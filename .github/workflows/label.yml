@@ -1,11 +1,12 @@
-# Automatically apply size labels (size:XS to size:XXL) to pull requests based on effective changed
-# lines (excluding test files in mixed PRs) and mark unlabelled issues with needs-triage.
-# Reads only the GitHub API and event payload and never checks out untrusted pull request code.
+# Automatically apply both type labels (from conventional title prefix) and diff-size labels
+# (size:XS to size:XXL, excluding test files in mixed PRs) to pull requests, and mark unlabelled
+# issues or unmapped pull requests with needs-triage. Reads only the GitHub API and event payload
+# and never checks out untrusted pull request code.
 name: Label
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
   issues:
     types: [opened]
 
@@ -65,6 +66,23 @@ jobs:
             process.exit(0)
           }
 
+          const toAdd = []
+          const typeLabels = new Set(['bug', 'enhancement', 'documentation', 'performance', 'security', 'question'])
+          const prefixMap = {
+            fix: 'bug',
+            feat: 'enhancement',
+            docs: 'documentation',
+            perf: 'performance',
+            security: 'security',
+          }
+          const match = /^([a-z]+)(?:\([^)]*\))?!?:/.exec((item.title ?? '').trim().toLowerCase())
+          const mapped = match ? prefixMap[match[1]] : undefined
+          if (mapped) {
+            if (!existing.has(mapped)) toAdd.push(mapped)
+          } else if (![...existing].some(name => typeLabels.has(name)) && !existing.has('needs-triage')) {
+            toAdd.push('needs-triage')
+          }
+
           const files = []
           for (let page = 1; page <= 30; page++) {
             const batch = await gh('GET', `/pulls/${item.number}/files?per_page=100&page=${page}`)
@@ -89,7 +107,9 @@ jobs:
               await gh('DELETE', `/issues/${item.number}/labels/${encodeURIComponent(label)}`)
             }
           }
-          if (!existing.has(sizeLabel)) {
-            await gh('POST', `/issues/${item.number}/labels`, { labels: [sizeLabel] })
+          if (!existing.has(sizeLabel)) toAdd.push(sizeLabel)
+
+          if (toAdd.length > 0) {
+            await gh('POST', `/issues/${item.number}/labels`, { labels: toAdd })
           }
           EOF

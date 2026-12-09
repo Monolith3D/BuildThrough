@@ -11,7 +11,7 @@ Write every issue and PR for a human reader first: plain title and 1 to 2 plain-
 - Accepted Ideas become issues labelled `enhancement` and `accepted`, then `planned` when scheduled.
 - Link finished issues with `Fixes #n`. Small obvious fixes need no issue.
 
-| Issue label | Meaning |
+| Label | Meaning |
 | --- | --- |
 | `bug` | Broken or incorrect behaviour |
 | `enhancement` | Improvement or new capability |
@@ -28,7 +28,7 @@ Write every issue and PR for a human reader first: plain title and 1 to 2 plain-
 ## Pull requests
 
 - One problem per PR from `main`, with a plain-English conventional title stating the user-visible outcome (e.g. `fix(joins): spring clips no longer fail collision checks on earlier path segments`).
-- PR titles carry type and area (`fix`, `feat`, `docs`, `perf`). PR labels carry diff size (`size:XS` to `size:XXL`, applied automatically, excluding tests in mixed PRs) and review state (`needs-rebase`, `DO NOT MERGE`).
+- PRs carry both type labels (`fix` -> `bug`, `feat` -> `enhancement`, `docs` -> `documentation`, `perf` -> `performance`, `security` -> `security`, or `needs-triage`) and diff-size labels (`size:XS` to `size:XXL`, excluding tests in mixed PRs), applied automatically, plus review labels (`needs-rebase`, `DO NOT MERGE`).
 - Fill in the template: plain-English problem and fix first, real-data verification, and before/after pictures for visible changes. "Tests pass" is not evidence.
 - Frontier models are preferred for agent-authored changes, signed as [AGENTS.md](../AGENTS.md) says. A maintainer may decline any PR and will say why.
 
