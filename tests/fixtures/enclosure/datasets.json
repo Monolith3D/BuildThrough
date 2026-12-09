@@ -1,0 +1,40 @@
+{
+ "schemaVersion": 3,
+ "datasets": {
+  "frame-tree": {
+   "project": "frame-tree",
+   "projectLabel": "Frame tree fixture",
+   "label": "Frame tree fixture",
+   "generated": "frame",
+   "manifest": "tests/fixtures/enclosure/projects/frame-tree/manifest.json",
+   "base": "tests/fixtures/enclosure/projects/frame-tree/",
+   "seq": "frame-tree",
+   "instanced": true,
+   "lib": "tests/fixtures/enclosure/projects/frame-tree/shared.glb",
+   "matrix": "tests/fixtures/enclosure/projects/frame-tree/decision_matrix.json",
+   "appearances": "tests/fixtures/enclosure/projects/frame-tree/appearances.json",
+   "derivedDir": "tests/fixtures/enclosure/projects/frame-tree/derived/",
+   "derived": {
+    "bom": false,
+    "provenance": false
+   }
+  },
+  "enclosure": {
+   "project": "enclosure",
+   "projectLabel": "Enclosure fixture",
+   "label": "Enclosure fixture",
+   "manifest": "tests/fixtures/enclosure/projects/enclosure/manifest.json",
+   "base": "tests/fixtures/enclosure/projects/enclosure/",
+   "seq": "enclosure",
+   "instanced": true,
+   "lib": "tests/fixtures/enclosure/projects/enclosure/shared.glb",
+   "matrix": "tests/fixtures/enclosure/projects/enclosure/decision_matrix.json",
+   "appearances": "tests/fixtures/enclosure/projects/enclosure/appearances.json",
+   "derivedDir": "tests/fixtures/enclosure/projects/enclosure/derived/",
+   "derived": {
+    "bom": false,
+    "provenance": false
+   }
+  }
+ }
+}

@@ -1,0 +1,46 @@
+import { compileKernel, instantiateKernel } from './kernel.js';
+import type { CompiledKernel } from './kernel.js';
+import { assembleStep } from './assembler.js';
+import type { AssemblyInput } from './assembler.js';
+
+interface AssembleMessage { type:'assemble';id:number;input:AssemblyInput }
+
+let compiled:Promise<CompiledKernel>|null=null;
+let queue:Promise<void>=Promise.resolve();
+
+function post(message:unknown,transfer:Transferable[]=[]){
+  (self as unknown as {postMessage:(message:unknown,transfer:Transferable[])=>void}).postMessage(message,transfer);
+}
+
+async function fetchFile(url:string):Promise<Uint8Array>{
+  let response:Response;
+  try{ response=await fetch(url); }
+  catch(_){ throw new Error('it could not be downloaded'); }
+  if(!response.ok) throw new Error(response.status===404?'it is not published (HTTP 404)':'it could not be downloaded (HTTP '+response.status+')');
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function assemble({id,input}:AssembleMessage){
+  const cold=!compiled;
+  compiled=compiled||compileKernel({onProgress:progress=>post({type:'progress',id,...progress})});
+  let kernel:CompiledKernel;
+  let oc:Awaited<ReturnType<typeof instantiateKernel>>['oc'];
+  let initMs:number;
+  try{
+    kernel=await compiled;
+    ({oc,initMs}=await instantiateKernel(kernel));
+  }catch(error){ compiled=null;throw error; }
+  const {step,stats}=await assembleStep(oc,input,{
+    fetchFile,
+    progress:progress=>post({type:'progress',id,...progress})
+  });
+  post({type:'done',id,step,stats,kernel:{...kernel.timings,cold,instanceMs:initMs}},[step.buffer]);
+}
+
+self.onmessage=(event:MessageEvent<AssembleMessage>)=>{
+  const data=event.data;
+  if(!data||data.type!=='assemble') return;
+  queue=queue.then(()=>assemble(data)).catch((error:unknown)=>{
+    post({type:'error',id:data.id,message:error instanceof Error?error.message:String(error)});
+  });
+};

@@ -1,0 +1,32 @@
+{
+  "schema_version": 3,
+  "tessellation": {
+    "preferred_mesh_source": "Use a matching component-aware OBJ export when supplied; otherwise tessellate STEP at the one export resolution of pipeline/mesh_rules.ts."
+  },
+  "normals": {
+    "vertex_normals_required": true,
+    "smooth_normals_required": true
+  },
+  "units": {
+    "obj_vertices": "cm",
+    "transform_matrix_translation": "cm",
+    "manifest_center": "mm",
+    "glb_vertices": "mm"
+  },
+  "tolerances": {
+    "placement_mm": 0.05,
+    "sync_translation_mm": 1.0,
+    "sync_centroid_mm": 2.0
+  },
+  "materials": {
+    "policy": "Preserve source material names and PBR values; project appearance overrides are data, not pipeline code."
+  },
+  "manifest": {
+    "schema_version": "manifest-v3",
+    "required_part_fields": ["occId", "geomId", "componentId", "sourcePath", "path", "comp", "m", "c"]
+  },
+  "format": {
+    "geometry_once_occurrence_manifest_required": true,
+    "required_files": ["manifest.json", "shared.glb", "appearances.json"]
+  }
+}

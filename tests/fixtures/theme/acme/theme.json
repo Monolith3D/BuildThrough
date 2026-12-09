@@ -1,0 +1,12 @@
+{
+  "name": "Acme Builder",
+  "wordmark": "ACME",
+  "lockups": {
+    "Builder": "builder"
+  },
+  "prefix": "Acme",
+  "publicOrigin": "https://build.acme.example",
+  "home": {
+    "main": "https://acme.example/#projects"
+  }
+}

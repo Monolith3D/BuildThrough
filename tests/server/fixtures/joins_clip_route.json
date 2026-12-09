@@ -1,0 +1,27 @@
+{
+  "format": "monolith-join-graph-v2",
+  "dataset": "enclosure",
+  "rev": 1,
+  "presentation": {},
+  "positions": {},
+  "joins": [
+    {
+      "id": "p2_flap_rail_a_first_inserts",
+      "verb": "join",
+      "chapter": "Prepare the printed parts",
+      "base": { "part": { "name": "*mm_flap_rail_a_x2", "in": ["*_Left_Flap"] } },
+      "inputs": [
+        { "part": { "name": "M3_Threaded_Insert", "in": ["*Flap_Rail_Unit_A*", "*_Left_Flap"] }, "how": { "kind": "place", "dir": "axis", "distance": 20 } }
+      ]
+    },
+    {
+      "id": "p2_flap_rail_a_first_latches",
+      "verb": "join",
+      "chapter": "Prepare the printed parts",
+      "base": { "result": "p2_flap_rail_a_first_inserts" },
+      "inputs": [
+        { "part": { "name": "latch_pin_x60", "in": ["*Flap_Rail_Unit_A*", "*_Left_Flap"] }, "how": { "kind": "place", "dir": "base:+z", "distance": 20 } }
+      ]
+    }
+  ]
+}

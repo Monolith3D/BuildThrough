@@ -1,0 +1,211 @@
+{
+  "about": "Carrier carts (core/carts.ts carry): the expectations core/cart-carry.test.ts asserts against the Builder's derivation.",
+  "manifest": {
+    "fixture:1": {
+      "parts": [
+        {"occId": "o1", "rel": ["Front right corner:1", "Machined FL 9mm:1", "Body:1"]},
+        {"occId": "o2", "rel": ["Front right corner:1", "Cast FL 9mm:1", "Body:1"]},
+        {"occId": "o3", "rel": ["Front right corner:1", "Machined FL 9mm:1", "M5x10 BHCS:1"]},
+        {"occId": "o4", "rel": ["Front right corner:1", "Cast FL 9mm:1", "M5x10 BHCS:2"]},
+        {"occId": "o5", "rel": ["Front right mount:1", "Printed FI 6mm:1", "Mount:1"]},
+        {"occId": "o6", "rel": ["_Frames:1", "Frame:1"]},
+        {"occId": "o7", "rel": ["Front right corner:2", "Machined FL 9mm:1", "Late:1"]},
+        {"occId": "o8", "path": "Rear right corner:1+Machined FL 9mm inset:1+Body:1"}
+      ]
+    }
+  },
+  "sequence": {
+    "version": 2,
+    "_rev": 0,
+    "format": "monolith-sequence-doc-v2",
+    "dataset": "",
+    "seq": {
+      "timelineVersion": 1,
+      "stageOrder": ["st1", "st2"],
+      "steps": [
+        {"key": "s1", "id": "s1", "stageId": "st1", "title": "Milled body"},
+        {"key": "s2", "id": "s2", "stageId": "st1", "title": "The rest"},
+        {"key": "s3", "id": "s3", "stageId": "st1", "title": "Slide the side in"},
+        {"key": "s4", "id": "s4", "stageId": "st2", "title": "Late part"},
+        {"key": "s5", "id": "s5", "stageId": "st2", "title": "Second carrier"},
+        {"key": "s6", "id": "s6", "stageId": "st2", "title": "Take one out"}
+      ],
+      "groups": [
+        {"id": "a_body_m", "name": "Milled body", "parent": null, "members": ["occ|o1"]},
+        {"id": "a_body_s", "name": "SLM body", "parent": null, "members": ["occ|o2"]},
+        {"id": "a_screw_m", "name": "M5x10 BHCS", "parent": null, "members": ["occ|o3"]},
+        {"id": "a_screw_s", "name": "M5x10 BHCS", "parent": null, "members": ["occ|o4"]},
+        {"id": "a_mount", "name": "Mount", "parent": null, "members": ["occ|o5"]},
+        {"id": "a_frame", "name": "Frame", "parent": null, "members": ["occ|o6"]},
+        {"id": "a_late", "name": "Late part", "parent": null, "members": ["occ|o7"]},
+        {"id": "a_rear", "name": "Rear body", "parent": null, "members": ["occ|o8"]},
+        {"id": "a_mixed", "name": "Across two stations", "parent": null, "members": ["occ|o1", "occ|o5"]},
+        {"id": "a_ghost", "name": "Unknown member", "parent": null, "members": ["occ|o9", "occ|o2"]},
+        {"id": "a_ctx", "name": "Context copy of the screw", "parent": null, "members": ["occ|o3"]}
+      ],
+      "roleGroup": {},
+      "carts": [
+        {"id": "c_milled", "label": "Milled joint", "history": [{"step": "s1", "add": ["a_body_m"]}, {"step": "s2", "add": ["a_screw_m"]}]},
+        {"id": "c_slm", "label": "SLM joint", "history": [{"step": "s2", "add": ["a_body_s", "a_screw_s"]}]},
+        {"id": "c_mount", "label": "Mount", "history": [{"step": "s2", "add": ["a_mount", "a_mixed"]}]},
+        {"id": "c_ghost", "label": "Ghost", "history": [{"step": "s2", "add": ["a_ghost", "a_rear"]}]},
+        {"id": "c_late", "label": "Late", "history": [{"step": "s4", "add": ["a_late"]}]},
+        {"id": "c_side", "label": "Right side", "history": [{"step": "s3", "add": ["a_mount", "a_ctx"], "carry": ["Front right corner", "Rear right corner"]}]},
+        {"id": "c_later", "label": "Later carrier", "history": [{"step": "s5", "carry": ["Front right corner"]}, {"step": "s6", "remove": ["a_body_s"]}]}
+      ],
+      "stageTimelines": {
+        "st1": {
+          "version": 1, "id": "st1", "label": "Stage one",
+          "initial": {"visible": ["occ|o6"], "pose": {"occ|o1": [-50, 0, 0], "occ|o3": [-50, 0, 0], "occ|o5": [-50, 0, 0]}, "rotation": {}, "rotationPivot": {}},
+          "motionModel": "source-inherited-v1",
+          "segments": [
+            {"kind": "step", "stepKey": "s1", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 0, "visibility": {"reveal": [], "hide": []}, "tracks": []},
+             "visibility": {"reveal": [], "hide": []}, "tracks": [], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_milled", "name": "Milled body"}]},
+            {"kind": "step", "stepKey": "s2", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": [], "hide": []}, "tracks": []},
+             "visibility": {"reveal": [], "hide": []}, "tracks": [], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_slm", "name": "SLM joint"}]},
+            {"kind": "step", "stepKey": "s3", "durationMs": 500,
+             "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_side"], "hide": []}, "tracks": []},
+             "visibility": {"reveal": [], "hide": []},
+             "tracks": [
+               {"id": "t1", "target": "occ|o1", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [-50, 0, 0], "to": [0, 0, 0], "set": "c_side", "behaviors": {"screwIn": false}, "xf": "s3_xf00"},
+               {"id": "t2", "target": "occ|o3", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [-50, 0, 0], "to": [0, 0, 0], "set": "c_side"},
+               {"id": "t3", "target": "occ|o5", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [-50, 0, 0], "to": [0, 0, 0], "set": "c_side"}
+             ],
+             "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_side", "name": "Right side"}]}
+          ]
+        },
+        "st2": {
+          "version": 1, "id": "st2", "label": "Stage two",
+          "initial": {"visible": ["occ|o1", "occ|o2", "occ|o3", "occ|o4", "occ|o5", "occ|o8"], "pose": {"occ|o1": [0, 0, 30]}, "rotation": {}, "rotationPivot": {}},
+          "motionModel": "source-inherited-v1",
+          "segments": [
+            {"kind": "step", "stepKey": "s4", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 0, "visibility": {"reveal": ["set|c_late"], "hide": []}, "tracks": []},
+             "visibility": {"reveal": [], "hide": []}, "tracks": [], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_late", "name": "Late"}]},
+            {"kind": "step", "stepKey": "s5", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_later"], "hide": []}, "tracks": []},
+             "visibility": {"reveal": [], "hide": []},
+             "tracks": [
+               {"id": "t4", "target": "occ|o1", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, 30], "to": [0, 0, 0], "set": "c_later"},
+               {"id": "t5", "target": "occ|o3", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, 20], "to": [0, 0, 0], "set": "c_later"}
+             ],
+             "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_later", "name": "Later carrier"}]},
+            {"kind": "step", "stepKey": "s6", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": [], "hide": ["set|c_later"]}, "tracks": []},
+             "visibility": {"reveal": [], "hide": []}, "tracks": [], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_later", "name": "Later carrier"}]}
+          ]
+        }
+      },
+      "authority": {"version": 1, "authoring": "sequence"}
+    }
+  },
+  "expect": {
+    "stations": {"o1": "Front right corner", "o7": "Front right corner", "o8": "Rear right corner", "o6": "_Frames", "o9": null},
+    "rows": {"o1": "Machined FL 9mm", "o6": "", "o8": "Machined FL 9mm inset"},
+    "members": {
+      "c_side": {"s2": [], "s3": ["a_mount", "a_ctx", "a_body_m", "a_body_s", "a_screw_m", "a_screw_s", "a_rear"], "s6": ["a_mount", "a_ctx", "a_body_m", "a_body_s", "a_screw_m", "a_screw_s", "a_rear"]},
+      "c_later": {"s4": [], "s5": ["a_body_m", "a_body_s", "a_screw_m", "a_screw_s", "a_late"], "s6": ["a_body_m", "a_screw_m", "a_screw_s", "a_late"]},
+      "c_milled": {"s3": ["a_body_m", "a_screw_m"]}
+    },
+    "carried": {
+      "c_side": {"s3": ["a_body_m", "a_body_s", "a_screw_m", "a_screw_s", "a_rear"]},
+      "c_later": {"s6": ["a_body_m", "a_screw_m", "a_screw_s", "a_late"]}
+    },
+    "withoutStations": {"c_side": {"s3": ["a_mount", "a_ctx"]}, "c_later": {"s5": []}},
+    "carrierTracks": {
+      "s3:step": ["carry|c_side|occ|o2", "carry|c_side|occ|o4", "carry|c_side|occ|o8"],
+      "s3:bridge": [],
+      "s5:step": [],
+      "s6:step": []
+    },
+    "carrierTrackShape": {"id": "carry|c_side|occ|o2", "target": "occ|o2", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [-50, 0, 0], "to": [0, 0, 0], "set": "c_side"},
+    "invalidEvents": [
+      {"event": {"step": "s1", "carry": []}, "message": "seq.carts[0].history[0].carry must be a non-empty list of station names"},
+      {"event": {"step": "s1", "carry": ["Front right corner", 3]}, "message": "seq.carts[0].history[0].carry must be a non-empty list of station names"},
+      {"event": {"step": "s1", "carry": "Front right corner"}, "message": "seq.carts[0].history[0].carry must be a non-empty list of station names"},
+      {"event": {"step": "s1"}, "message": "seq.carts[0].history[0] must add, remove or carry atoms, or nest or release carts"},
+      {"event": {"step": "s1", "carry": ["Front right corner"], "bogus": 1}, "message": "seq.carts[0].history[0] has unknown fields bogus"}
+    ]
+  },
+  "builds": {
+    "about": "Per-build 'installed before': two builds, FL (flying) and FI (fixed). b1 is FL only, b2 FI only, b3 both (shared idler hardware), b4 an FL tensioner built on the bench at s1 and fastened at s4, b5 the FL bracket the right side's authored move holds. c_side MOVES at s3 in a stage only FL plays; c_ctx only shows its cart at s5, in a stage tail FL plays.",
+    "manifest": {
+      "fixture:1": {
+        "parts": [
+          {"occId": "b1", "rel": ["Right corner:1", "FL row:1", "Body:1"]},
+          {"occId": "b2", "rel": ["Right corner:1", "FI row:1", "Body:1"]},
+          {"occId": "b3", "rel": ["Right corner:1", "FL row:1", "Shared idler:1"]},
+          {"occId": "b4", "rel": ["Right corner:1", "FL row:1", "Tensioner:1"]},
+          {"occId": "b5", "rel": ["Right corner:1", "FL row:1", "Bracket:1"]}
+        ]
+      }
+    },
+    "matrix": {
+      "axes": [{"id": "type", "values": [{"code": "FL"}, {"code": "FI"}]}],
+      "rows": [
+        {"id": "r_fl", "name": "FL row", "section": "sec_right", "kind": "sub", "cells": {"type": {"FL": "need"}}, "occurrences": ["b1", "b3", "b4", "b5"]},
+        {"id": "r_fi", "name": "FI row", "section": "sec_right", "kind": "sub", "cells": {"type": {"FI": "need"}}, "occurrences": ["b2", "b3"]}
+      ]
+    },
+    "sequence": {
+      "version": 2, "_rev": 0, "format": "monolith-sequence-doc-v2", "dataset": "",
+      "seq": {
+        "timelineVersion": 1,
+        "stageOrder": ["bench", "side"],
+        "steps": [
+          {"key": "s1", "id": "s1", "stageId": "bench", "title": "FL body, shared idler and tensioner on the bench"},
+          {"key": "s2", "id": "s2", "stageId": "bench", "title": "FI body on the bench"},
+          {"key": "s3", "id": "s3", "stageId": "side", "title": "Slide the right side in"},
+          {"key": "s4", "id": "s4", "stageId": "side", "title": "Fasten the tensioner"},
+          {"key": "s5", "id": "s5", "stageId": "side", "title": "Show the side"},
+          {"key": "s6", "id": "s6", "stageId": "side", "title": "Fasten the bracket"}
+        ],
+        "groups": [
+          {"id": "a_fl", "name": "FL body", "parent": null, "members": ["occ|b1"]},
+          {"id": "a_fi", "name": "FI body", "parent": null, "members": ["occ|b2"]},
+          {"id": "a_shared", "name": "Shared idler", "parent": null, "members": ["occ|b3"]},
+          {"id": "a_tens", "name": "Tensioner", "parent": null, "members": ["occ|b4"]},
+          {"id": "a_bracket", "name": "Bracket", "parent": null, "members": ["occ|b5"]}
+        ],
+        "roleGroup": {},
+        "carts": [
+          {"id": "c_bench_fl", "label": "FL bench", "history": [{"step": "s1", "add": ["a_fl", "a_shared", "a_tens"]}]},
+          {"id": "c_bench_fi", "label": "FI bench", "history": [{"step": "s2", "add": ["a_fi"]}]},
+          {"id": "c_side", "label": "Right side", "history": [{"step": "s3", "add": ["a_bracket"], "carry": ["Right corner"]}]},
+          {"id": "c_tens", "label": "Tensioner", "history": [{"step": "s4", "add": ["a_tens"]}]},
+          {"id": "c_ctx", "label": "Side so far", "history": [{"step": "s5", "carry": ["Right corner"]}]},
+          {"id": "c_seat", "label": "Bracket", "history": [{"step": "s6", "add": ["a_bracket"]}]}
+        ],
+        "stageTimelines": {
+          "bench": {
+            "version": 1,
+            "id": "bench",
+            "label": "Bench",
+            "initial": {"visible": [], "pose": {}, "rotation": {}, "rotationPivot": {}},
+            "motionModel": "source-inherited-v1",
+            "segments": [
+              {"kind": "step", "stepKey": "s1", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 0, "visibility": {"reveal": ["set|c_bench_fl"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "u1", "target": "occ|b1", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fl"}, {"id": "u2", "target": "occ|b3", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fl"}, {"id": "u3", "target": "occ|b4", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fl"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_bench_fl", "name": "FL bench"}]},
+              {"kind": "step", "stepKey": "s2", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_bench_fi"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "u4", "target": "occ|b2", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fi"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_bench_fi", "name": "FI bench"}]}
+            ]
+          },
+          "side": {
+            "version": 1,
+            "id": "side",
+            "label": "Side",
+            "initial": {"visible": [], "pose": {}, "rotation": {}, "rotationPivot": {}},
+            "motionModel": "source-inherited-v1",
+            "segments": [
+              {"kind": "step", "stepKey": "s3", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 0, "visibility": {"reveal": ["set|c_side"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "v1", "target": "occ|b5", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_side"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_side", "name": "Right side"}]},
+              {"kind": "step", "stepKey": "s4", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_tens"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "v2", "target": "occ|b4", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_tens"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_tens", "name": "Tensioner"}]},
+              {"kind": "step", "stepKey": "s5", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_ctx"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_ctx", "name": "Side so far"}]},
+              {"kind": "step", "stepKey": "s6", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": [], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "v3", "target": "occ|b5", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_seat"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_seat", "name": "Bracket"}]}
+            ]
+          }
+        }
+      }
+    },
+    "expect": {
+      "withTree": {"c_side@s3": ["a_fl"], "c_ctx@s5": ["a_fl", "a_shared", "a_tens"]},
+      "withoutTree": {"c_side@s3": ["a_fl", "a_fi", "a_shared"], "c_ctx@s5": ["a_fl", "a_fi", "a_shared", "a_tens"]},
+      "buildCount": 2,
+      "occurrenceBuilds": {"b1": ["FL"], "b2": ["FI"], "b3": ["FL", "FI"], "b9": ["FL", "FI"]}
+    }
+  }
+}

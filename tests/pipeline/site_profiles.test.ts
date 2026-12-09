@@ -1,0 +1,255 @@
+// A site profile (sites/<site>.json) and the command that builds its site (scripts/site.ts): the profile's rules,
+// where each project folder comes from, the settings it is packaged with, and what the command asks the packager.
+import '../server/enclosure_fixture.support.ts';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
+import type { Profile } from '../../scripts/site.ts';
+import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
+import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } from '../../server/project_files.ts';
+import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
+import { sha256File } from '../../pipeline/builder_bundle_files.ts';
+import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/package_builder_deploy.ts';
+import { configuredPage } from '../../scripts/download_page.ts';
+import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
+
+type Dict = Record<string, unknown>;
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
+const FIXTURE_THEME = path.join(ROOT, 'tests', 'fixtures', 'theme', 'acme');
+
+function temporary(action: (dir: string) => void): void {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-'))), saved = process.env[PROJECTS_ENV];
+  try {
+    action(dir);
+  } finally {
+    if (saved === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const write = (file: string, value: unknown): void => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+};
+
+function must<T>(value: T | undefined): T {
+  assert.ok(value !== undefined);
+  return value;
+}
+
+/** A project folder `<dir>/<id>` with its project document and a sequence of two stages. */
+function projectFolder(dir: string, id: string, settings: Dict = {}): string {
+  write(path.join(dir, id, PROJECT_DOCUMENT), { format: 'builder-project-v1', id, registry: { project: id, projectLabel: id, label: id, seq: id, instanced: true, derived: {} }, settings });
+  write(path.join(dir, id, 'guide', 'sequence.json'), { seq: { stageOrder: ['first', 'second'] } });
+  return path.join(dir, id);
+}
+
+test('a profile names its theme, its projects and its switches, and nothing else', () => {
+  temporary(dir => {
+    const file = path.join(dir, 'site.json');
+    const relTheme = path.relative(dir, FIXTURE_THEME);
+    const profile = (value: Dict): Profile => { write(file, { format: 'builder-site-v1', theme: relTheme, projects: [{ path: 'here' }], ...value }); return readProfile(file); };
+    assert.deepEqual(profile({ projects: [{ path: 'here' }, { repo: 'acme/widget', folder: 'builder' }, { repo: 'acme/widget', folder: 'b', ref: 'abc123' }] }).projects,
+      [{ path: 'here' }, { repo: 'acme/widget', folder: 'builder', ref: 'main' }, { repo: 'acme/widget', folder: 'b', ref: 'abc123' }], 'a repository is read at main unless pinned');
+    assert.deepEqual(profile({ switches: { stageReleases: { here: 'all' } } }).switches, { projectAvailability: {}, phaseSurfaces: {}, stageReleases: { here: 'all' }, deployFlags: {} });
+    assert.equal(profile({}).theme, relTheme, 'a theme folder relative to the profile is accepted');
+    assert.equal(profile({ theme: undefined }).theme, null, 'a profile without a theme is the neutral Builder');
+    assert.throws(() => {
+      write(file, { format: 'builder-site-v1', brand: 'acme', projects: [{ path: 'here' }] });
+      readProfile(file);
+    }, /"brand" was renamed to "theme"/);
+    for (const [value, why] of [
+      [{ format: 'other' }, /format must be builder-site-v1/], [{ theme: 'nonexistent-theme' }, /theme must name a theme in themes\/ or a theme folder path/], [{ host: {} }, /unknown fields: host/],
+      [{ projects: [] }, /at least one project/], [{ projects: [{ path: 'here', ref: 'main' }] }, /must be \{ "path" \} or/],
+      [{ projects: [{ repo: 'widget', folder: 'b' }] }, /repo must be <owner>\/<name>/], [{ projects: [{ repo: 'acme/widget', folder: '../b' }] }, /folder must be a folder inside/],
+      [{ switches: { features: {} } }, /switches may hold only/], [{ switches: { stageReleases: { here: 'some' } } }, /"released" or "all"/],
+      [{ switches: { phaseSurfaces: { here: true } } }, /surfaces set true or false/], [{ switches: { deployFlags: { guidedSetup: 'yes' } } }, /flags true or false/],
+    ] as const) assert.throws(() => profile(value), why, JSON.stringify(value));
+  });
+});
+
+test('a repository\'s project folder is checked out at its ref, and nothing else of the repository', () => {
+  temporary(dir => {
+    const work = path.join(dir, 'work'), git = (...args: string[]): string => {
+      const result = spawnSync('git', ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.invalid', '-C', work, ...args], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    fs.mkdirSync(work);
+    git('init', '-q', '-b', 'main');
+    write(path.join(work, 'builder', PROJECT_DOCUMENT), 'first');
+    write(path.join(work, 'other', PROJECT_DOCUMENT), 'other-first');
+    write(path.join(work, 'cad', 'part.step'), 'not a project file');
+    git('add', '.');
+    git('commit', '-q', '-m', 'first');
+    const first = git('rev-parse', 'HEAD');
+    write(path.join(work, 'builder', PROJECT_DOCUMENT), 'second');
+    write(path.join(work, 'other', PROJECT_DOCUMENT), 'other-second');
+    git('commit', '-q', '-am', 'second');
+    fs.mkdirSync(path.join(dir, 'remotes', 'acme'), { recursive: true });
+    spawnSync('git', ['clone', '-q', '--bare', work, path.join(dir, 'remotes', 'acme', 'widget.git')]);
+    const saved = { ...process.env };
+    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${dir}/remotes/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' });
+    try {
+      const cache = path.join(dir, 'cache'), main = fetchProject({ repo: 'acme/widget', folder: 'builder', ref: 'main' }, cache);
+      assert.equal(fs.readFileSync(path.join(main, PROJECT_DOCUMENT), 'utf8'), 'second');
+      assert.equal(fs.existsSync(path.join(main, '..', 'cad')), false, 'only the project folder is checked out');
+      const other = fetchProject({ repo: 'acme/widget', folder: 'other', ref: 'main' }, cache);
+      assert.equal(fs.readFileSync(path.join(other, PROJECT_DOCUMENT), 'utf8'), 'other-second', 'a second folder at the same commit gets its own sparse checkout');
+      assert.equal(fs.existsSync(path.join(other, '..', 'builder')), false, 'separate folders do not bleed into one worktree');
+      const pinned = fetchProject({ repo: 'acme/widget', folder: 'builder', ref: first }, cache);
+      assert.equal(fs.readFileSync(path.join(pinned, PROJECT_DOCUMENT), 'utf8'), 'first', 'a pinned commit keeps its own checkout');
+      assert.throws(() => fetchProject({ repo: 'acme/widget', folder: 'missing-dir', ref: 'main' }, cache), /has no folder missing-dir/);
+      assert.throws(() => fetchProject({ repo: 'acme/widget', folder: 'builder', ref: 'gone' }, cache), /has no branch or commit gone/);
+    } finally {
+      for (const key of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+  });
+});
+
+test('a project folder of this checkout is written out in the project folder\'s shape, and read back as the same row', () => {
+  temporary(dir => {
+    const profile: Profile = { theme: FIXTURE_THEME, projects: [{ path: path.relative(dir, path.join(FIXTURE_DIR, 'projects', 'enclosure')) }], switches: { projectAvailability: {}, phaseSurfaces: {}, stageReleases: {}, deployFlags: {} } };
+    const [folder] = resolveProjects(profile, dir, dir);
+    assert.equal(folder, path.join(dir, 'stage', 'enclosure'));
+    for (const file of ['model/manifest.json', 'model/shared.glb', 'model/decision_matrix.json', 'guide/joins/facts.json']) assert.ok(fs.existsSync(path.join(dir, 'stage', 'enclosure', file)), file);
+    configureProjects([path.join(dir, 'stage')]);
+    const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, 'datasets.json'), 'utf8')) as { datasets: Record<string, Dict> };
+    const asked = Object.fromEntries(Object.entries(must(fixture.datasets['enclosure'])).map(([field, value]) => [field, typeof value === 'string' ? value.replace('tests/fixtures/enclosure/', 'variants/') : value]));
+    assert.deepEqual((projectsRegistry().datasets as Dict)['enclosure'], asked, 'the row the Builder is served for it, at variants/');
+    assert.throws(() => resolveProjects({ ...profile, projects: [{ path: '.' }] }, dir, dir), /holds no project.json and is no project folder of this checkout/);
+  });
+});
+
+test('a site is packaged with the Builder\'s settings, each project\'s own entries, then the profile\'s switches', () => {
+  temporary(dir => {
+    const folders = [projectFolder(dir, 'widget', { phaseSurfaces: { 'builder.verify': false } }), projectFolder(dir, 'gadget', { projectAvailability: true })];
+    const profile: Profile = {
+      theme: FIXTURE_THEME, projects: [],
+      switches: { projectAvailability: { gadget: false }, phaseSurfaces: { widget: { 'builder.step-download': true } }, stageReleases: { widget: 'all', gadget: 'released' }, deployFlags: {} },
+    };
+    const settings = siteSettings(profile, folders);
+    assert.deepEqual(settings['projectAvailability'], { gadget: false });
+    assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.verify': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
+    assert.deepEqual(settings['stageReleases'], { widget: { first: true, second: true } }, '"all" ships every stage of its sequence');
+    assert.equal(settings['_rev'], (JSON.parse(fs.readFileSync(path.join(ROOT, 'variants', '_settings', 'builder.json'), 'utf8')) as Dict)['_rev'], 'the Builder\'s own settings underneath');
+    assert.throws(() => siteSettings({ ...profile, switches: { ...profile.switches, projectAvailability: { other: true } } }, folders), /names other, which the profile does not list/);
+  });
+});
+
+test('the command packages the profile\'s project folders in its order, captures the cards it could not place, verifies the bundle and checks what it ships', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-'))), saved = { ...siteHooks }, env = process.env[PROJECTS_ENV];
+  try {
+    const folders = [projectFolder(dir, 'widget', { projectPresentation: { thumbnailConfig: 'W-1' } }), projectFolder(dir, 'gadget', { projectAvailability: false })];
+    const file = path.join(dir, 'site.json'), out = path.join(dir, 'out'), cache = path.join(dir, 'cache'), calls: string[][] = [], captured: unknown[] = [];
+    const relTheme = path.relative(dir, FIXTURE_THEME);
+    write(file, { format: 'builder-site-v1', theme: relTheme, projects: [{ path: 'widget' }, { path: 'gadget' }], switches: { deployFlags: { guidedSetup: true } } });
+    let shipped = ['widget'], placed: string | null = null;
+    siteHooks.packager = args => {
+      calls.push(args);
+      write(path.join(out, 'bundle-manifest.json'), { datasets: shipped });
+      const report = args.indexOf('--report');
+      if (report >= 0) write(must(args[report + 1]), { verification: { cards: { widget: { project: 'widget', path: 'card', inputs: 'h1', from: placed } } } });
+      return 0;
+    };
+    siteHooks.captureCards = (bundle, wanted, store) => { captured.push([bundle, wanted, store]); placed = 'store'; return Promise.resolve([]); };
+    assert.equal(await buildSite(file, out, cache), 0);
+    const settingsFile = path.join(cache, 'sites', 'site.settings.json'), report = path.join(cache, 'sites', 'site.report.json'), store = path.join(cache, 'cards');
+    const packaging = ['--out', out, '--settings', settingsFile, '--projects', folders[0] as string, '--projects', folders[1] as string, '--deploy-flags', '{"guidedSetup":true}', '--theme', FIXTURE_THEME, '--cards', store, '--report', report];
+    assert.deepEqual(calls, [packaging, packaging, ['--verify-only', out, '--projects', folders[0] as string, '--projects', folders[1] as string]],
+      'packaged again once its missing card is captured');
+    assert.deepEqual(captured, [[out, [{ dataset: 'widget', project: 'widget', inputs: 'h1', code: 'W-1' }], store]], 'the card shows the project\'s presentation build');
+    assert.deepEqual((JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Dict)['projectAvailability'], { gadget: false });
+    calls.length = 0;
+    assert.equal(await buildSite(file, out, cache), 0);
+    assert.equal(calls.length, 2, 'every card placed: packaged once and verified');
+    shipped = ['widget', 'gadget'];
+    assert.equal(await buildSite(file, out, cache), 1, 'a bundle that ships a project switched off fails');
+    placed = null;
+    siteHooks.captureCards = () => Promise.resolve([]);
+    assert.equal(await buildSite(file, out, cache), 1, 'a card still missing after its capture fails');
+  } finally {
+    Object.assign(siteHooks, saved);
+    if (env === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = env;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A project a site offers with no 3D model (core/download-page.ts): what its page keeps, and what a bundle may ship for it.
+const SOURCE = {
+  project: 'demo', label: 'Demo',
+  matrix: {
+    version: 1, _rev: 4, note: 'authoring note', codeOrder: ['drive'],
+    axes: [{ id: 'drive', label: 'Drive', values: [{ code: 'a', label: 'A', default: true, codeParts: ['A'] }] }],
+    sections: [{ id: 'sec', label: 'Frame assembly', sourcePath: '_Frame' }],
+    rows: [{ id: 'row', name: 'Frame', section: 'sec', kind: 'subassembly', sourcePath: '_Frame', occurrences: ['occ_screw', 'occ_plate', 'occ_spare'], cells: { drive: { a: 'need' } }, files: [{ label: 'STEP', url: 'files/Frame.step' }] }],
+  },
+  bom: {
+    schemaVersion: 2,
+    data: [
+      { name: 'M3x8 BHCS', componentId: 'cmp_screw', geomId: 'geo_screw', categories: { '*': 'self-sourced' }, url: 'files/screw.step' },
+      { name: 'Side_plate', componentId: 'cmp_plate', geomId: 'geo_plate', categories: { '*': 'sheet metal' } },
+    ],
+    occurrences: { occ_screw: { item: 'cmp_screw' }, occ_plate: { item: 'cmp_plate' }, occ_spare: { item: 'cmp_screw' } },
+    rules: { categories: { default: 'self-sourced', order: ['sheet metal', 'self-sourced'], rules: [{ cat: 'sheet metal', names: ['Side_plate'] }] } },
+  },
+  partNames: { version: 1, names: { 'M3x8 BHCS': 'Machine Screw', Side_plate: 'Side plate' }, ordering: { 'M3x8 BHCS': { shop: 'fasteners', file: 'files/screw.step', fileLabel: 'STEP' } } },
+  sequence: { seq: { groups: [{ bomExclude: true, members: ['occ|occ_spare'] }] } },
+};
+
+test('a page keeps every line of the bill of materials by name and count, and nothing of the model', () => {
+  const { page, report } = configuredPage(SOURCE);
+  assert.deepEqual(report, { lines: 2, occurrences: 2 });
+  assert.deepEqual(downloadPageProblems(page, 'demo'), []);
+  const text = JSON.stringify(page);
+  for (const withheld of ['.step', 'sourcePath', 'authoring note', 'occ_spare', 'Frame assembly', 'fileLabel']) assert.ok(!text.includes(withheld), withheld);
+  const configure = page.configure as { matrix: { rows: { occurrences: string[] }[] }; bom: { data: { name: string }[]; rules: { categories: { order: string[] } } } };
+  assert.deepEqual(configure.matrix.rows[0]?.occurrences, ['occ_screw', 'occ_plate']);
+  assert.deepEqual(configure.bom.data.map(row => row.name), ['M3x8 BHCS', 'Side_plate']);
+  assert.deepEqual(configure.bom.rules.categories.order, ['sheet metal', 'self-sourced']);
+});
+
+test('a page preserves option when predicates so allowed configurations stay identical, while stripping matrix.source', () => {
+  const matrix = {
+    version: 1, _rev: 2, note: 'authoring note', source: 'private-planning-sheet.xlsx',
+    codeOrder: ['frame', 'panel', 'motor'],
+    axes: [
+      { id: 'frame', label: 'Frame', values: [{ code: '20', label: '2020', default: true }, { code: '40', label: '4040' }] },
+      { id: 'panel', label: 'Panels', values: [{ code: 'Y', label: 'Yes', default: true }, { code: 'N', label: 'No' }] },
+      { id: 'motor', label: 'Motor', values: [{ code: 'S', label: 'Short', default: true }, { code: 'L', label: 'Long' }] },
+    ],
+    sections: [{ id: 'OPT', label: 'Options' }],
+    rows: [
+      { id: 'opt_panel_Y', section: 'OPT', kind: 'option', optAxis: 'panel', optCode: 'Y', when: { frame: ['20'] }, cells: { motor: { L: 'out' } } },
+    ],
+  };
+  const { page } = configuredPage({ ...SOURCE, matrix });
+  const projected = (page.configure as { matrix: BuildMatrix & { source?: unknown; rows: { when?: unknown }[] } }).matrix;
+  assert.equal('source' in projected, false, 'authoring-only matrix.source is stripped');
+  assert.deepEqual(projected.rows[0]?.when, { frame: ['20'] }, 'option exclusion when predicate is preserved');
+  const allowed = (doc: BuildMatrix) => matrixBuildConfigs(doc).filter(cfg => buildConfigState(doc, cfg).valid);
+  assert.deepEqual(allowed(projected), allowed(matrix as BuildMatrix), 'allowed configurations match before and after projection');
+  assert.equal(buildConfigState(projected, { frame: '40', panel: 'Y', motor: 'L' }).valid, true, '4040 + Panels + Long motor stays allowed');
+  assert.equal(buildConfigState(projected, { frame: '20', panel: 'Y', motor: 'L' }).valid, false, '2020 + Panels + Long motor stays excluded');
+});
+
+test('a bundle ships a page and the files it names, and never a model file', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-download-page-'));
+  const pages = path.join(root, 'pages'), out = path.join(root, 'out');
+  fs.mkdirSync(path.join(pages, 'tool'), { recursive: true });
+  fs.writeFileSync(path.join(pages, 'tool', 'tool.zip'), 'package');
+  const file = { name: 'Tool', path: 'variants/_downloads/tool/tool.zip', bytes: 7, sha256: sha256File(path.join(pages, 'tool', 'tool.zip')) };
+  const page = { format: DOWNLOAD_PAGE_FORMAT, project: 'tool', label: 'Tool', files: [file] };
+  fs.writeFileSync(path.join(pages, 'tool.json'), JSON.stringify(page));
+  assert.deepEqual(copyDownloadPages(out, pages), ['variants/_downloads/tool.json', file.path]);
+  assert.equal(downloadPageFileProblem(out, 'variants/_downloads/tool.json', ['tool']), null);
+  assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool.json', [])), /withheld surface data shipped/);
+  assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool/part.stl', ['tool'])), /model file shipped/);
+  fs.writeFileSync(path.join(out, file.path), 'changed');
+  assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool.json', ['tool'])), /not the file the page names/);
+  assert.match(downloadPageProblems({ ...page, files: [{ ...file, path: 'variants/_downloads/tool/part.step' }] }, 'tool').join(), /model file/);
+});

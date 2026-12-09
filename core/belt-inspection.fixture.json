@@ -1,0 +1,101 @@
+{
+ "_source": "Synthetic inspection step checking two unchanged belt smart objects.",
+ "seq": {
+  "timelineVersion": 1,
+  "stageOrder": [
+   "stage_overview"
+  ],
+  "steps": [
+   {
+    "key": "js_belt_check",
+    "id": "js_belt_check",
+    "title": "Belt path check",
+    "stageId": "stage_overview",
+    "group": "Overview",
+    "inspection": true,
+    "focus": [
+     "occ|occ_carriage"
+    ],
+    "views": {
+     "0": {
+      "r": [
+       0.35,
+       -0.35,
+       0.14,
+       0.85
+      ],
+      "f": 0,
+      "z": 0.55
+     }
+    }
+   }
+  ],
+  "groups": [],
+  "roleGroup": {},
+  "stageTimelines": {
+   "stage_overview": {
+    "version": 1,
+    "id": "stage_overview",
+    "label": "Overview",
+    "initial": {
+     "visible": [
+      "occ|occ_rail",
+      "occ|occ_frame",
+      "occ|occ_carriage"
+     ],
+     "pose": {},
+     "rotation": {},
+     "rotationPivot": {}
+    },
+    "segments": [
+     {
+      "kind": "step",
+      "stepKey": "js_belt_check",
+      "durationMs": 500,
+      "bridgeBefore": {
+       "kind": "bridge",
+       "durationMs": 0,
+       "visibility": {
+        "reveal": [
+         "belt|belt_lower",
+         "belt|belt_upper"
+        ],
+        "hide": []
+       },
+       "tracks": []
+      },
+      "visibility": {
+       "reveal": [],
+       "hide": []
+      },
+      "tracks": [],
+      "behaviors": {},
+      "focusEffective": [
+       "occ|occ_carriage"
+      ]
+     }
+    ],
+    "smartObjects": [
+     {
+      "id": "belt_lower",
+      "kind": "belt",
+      "descriptor": "example/belt-lower-v1",
+      "initialState": "tension_final",
+      "stepStates": {
+       "js_belt_check": "tension_final"
+      }
+     },
+     {
+      "id": "belt_upper",
+      "kind": "belt",
+      "descriptor": "example/belt-upper-v1",
+      "initialState": "tension_final",
+      "stepStates": {
+       "js_belt_check": "tension_final"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

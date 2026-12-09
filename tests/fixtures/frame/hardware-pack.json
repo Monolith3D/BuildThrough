@@ -1,0 +1,21 @@
+{
+  "format": "monolith-library-pack-v1",
+  "pack": "synthetic-frame-hardware",
+  "toleranceMm": 0.15,
+  "parts": {
+    "M5x8 BHCS": {
+      "libraryKey": "fasteners/m5x8.sc",
+      "catalogue": "m5x8-bhcs",
+      "rotationRows": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      "translationMm": [0, 0, 0],
+      "placementBoxMm": [[-4.75, -4.75, -5.375], [4.75, 4.75, 5.375]]
+    },
+    "corner-single": {
+      "libraryKey": "brackets/corner-single.sc",
+      "catalogue": "corner-single",
+      "rotationRows": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      "translationMm": [0, 0, 0],
+      "placementBoxMm": [[0, 0, 0], [14, 35, 35]]
+    }
+  }
+}

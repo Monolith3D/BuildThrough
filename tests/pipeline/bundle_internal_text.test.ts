@@ -1,0 +1,197 @@
+// A deploy bundle ships no internal working text.
+//
+// The compiler removes the comments of the TypeScript it emits (tsconfig.json
+// removeComments), and the deploy policy's internalTextLeaks scans the whole
+// text of every shipped file for internal wording.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
+import * as packager from '../../pipeline/package_builder_deploy.ts';
+import { NO_PRIVATE_TERMS, pinPrivateTerms } from '../../pipeline/private_terms.ts';
+
+// The generic patterns only: a checkout's private term list is tested where it is kept.
+pinPrivateTerms(NO_PRIVATE_TERMS);
+
+// Fixtures the repository boundary scan would flag are assembled from pieces.
+const j = (...pieces: string[]): string => pieces.join('');
+const MAINT = j('maint', 'ainer');
+const RUL = j('rul', 'ing');
+
+test('internal text patterns catch working notes', () => {
+  const cases: Record<string, string> = {
+    'maintainer reference': j('the ', MAINT, ' asked for a wider frame'),
+    'work marker': 'TODO: split this stage',
+    'working date': 'settled 2026-09-05',
+    'tester reference': 'a tester reported low contrast',
+    [j(RUL, ' reference')]: j('per the ', RUL, ' above'),
+    [j('review', ' lane')]: j('built in la', 'ne-bundle-comments'),
+    'unshipped document': 'seeded from Sample_Configurator.xlsx',
+  };
+  for (const [expected, text] of Object.entries(cases)) {
+    const found = deployPolicy.internalTextLeaks('core/example.js', text);
+    assert.ok(found.some(([reason]) => reason.startsWith(expected)), JSON.stringify([expected, text, found]));
+  }
+});
+
+test('internal text patterns leave shipped wording alone', () => {
+  for (const [relative, text] of [
+    ['core/build-lanes.js', 'const lane=lanes[0]; return canonicalBuildConfig(lane);'],
+    ['core/studio.css', '.timeline-steps-lane .timeline-lane-label{ color:var(--txt); }'],
+    ['core/progress-constants.js', "export const BUNDLE_VERSION = '2026-09-04a';"],
+    ['variants/projects/example/decision_matrix.json', '{"material": "Kit", "url": "https://example.invalid"}'],
+  ] as const) {
+    assert.deepEqual(deployPolicy.internalTextLeaks(relative, text), [], `${relative}: ${text}`);
+  }
+});
+
+test('stripping internal JSON fields removes only the declared paths', () => {
+  const document = {
+    format: 'monolith-smart-objects-v1',
+    descriptors: {
+      'example/z-belt-v1': {
+        kind: 'belt', model: 'z-belt',
+        provenance: { model: 'a measurement record that never ships' },
+        stateNotes: { slack: 'a working note on the slack state' },
+        states: { slack: { bend: 1 } },
+      },
+      'example/z-belt-lf-v1': {
+        extends: 'example/z-belt-v1',
+        placement: { note: 'a working note on the placement', anchors: ['a'] },
+      },
+    },
+  };
+  // The two descriptors the assertions below read from the pruned copy.
+  type Pruned = { descriptors: { 'example/z-belt-v1': { states: unknown }; 'example/z-belt-lf-v1': { placement: unknown } } };
+  const [pruned, removed] = deployPolicy.stripInternalJsonFields('variants/projects/example/smart_objects.json', document) as [Pruned, string[]];
+  assert.deepEqual(removed, [
+    'descriptors/example/z-belt-lf-v1/placement/note',
+    'descriptors/example/z-belt-v1/provenance',
+    'descriptors/example/z-belt-v1/stateNotes',
+  ]);
+  assert.deepEqual(pruned.descriptors['example/z-belt-v1'].states, { slack: { bend: 1 } });
+  assert.deepEqual(pruned.descriptors['example/z-belt-lf-v1'].placement, { anchors: ['a'] });
+  // The source document is never mutated: the packager still copies from it.
+  assert.ok('provenance' in document.descriptors['example/z-belt-v1']);
+
+  const [matrix, matrixRemoved] = deployPolicy.stripInternalJsonFields('variants/projects/example/decision_matrix.json', { source: 'Sample_Configurator.xlsx', rows: [1] });
+  assert.deepEqual(matrixRemoved, ['source']);
+  assert.deepEqual(matrix, { rows: [1] });
+  const [form, formRemoved] = deployPolicy.stripInternalJsonFields('variants/_forms/example.json', { questionProtocol: { q_009: { use: 'TODO: what this question is for' } }, questions: [] });
+  assert.deepEqual(formRemoved, ['questionProtocol']);
+  assert.deepEqual(form, { questions: [] });
+  // A path with no declared fields is copied through untouched.
+  const [same, sameRemoved] = deployPolicy.stripInternalJsonFields('variants/projects/example/manifest.json', { source: 'keep' });
+  assert.deepEqual(sameRemoved, []);
+  assert.deepEqual(same, { source: 'keep' });
+});
+
+test('verify refuses a shipped authoring-only field', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-verify-authoring-'));
+  try {
+    // A content-addressed data file is judged by the logical path its policy names.
+    const logical = 'variants/projects/example/sizing.json';
+    const physical = 'variants/projects/example/sizing.0123abcd.json';
+    const logicalPaths = new Map([[physical, logical]]);
+    const sizing = { schema: 1, baselineMm: 300, containers: {}, parts: {}, belts: {} };
+    fs.mkdirSync(path.join(out, 'variants', 'projects', 'example'), { recursive: true });
+    fs.writeFileSync(path.join(out, physical), JSON.stringify({ ...sizing, note: 'how these rules were derived' }));
+    const leaked: string[] = [];
+    packager.verifyTextPrivacy(out, leaked, logicalPaths);
+    assert.deepEqual(leaked, [`authoring-only JSON field shipped: ${physical}:note`]);
+    fs.writeFileSync(path.join(out, physical), JSON.stringify(sizing));
+    const clean: string[] = [];
+    packager.verifyTextPrivacy(out, clean, logicalPaths);
+    assert.deepEqual(clean, []);
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('path helpers, fnmatch, provenance stripping, leak detectors, forbidden paths, and importmap parsing', () => {
+  assert.equal(deployPolicy.pathName('a/b/file.js'), 'file.js');
+  assert.equal(deployPolicy.pathName('./file.js/'), 'file.js');
+  assert.equal(deployPolicy.pathName(''), '');
+  assert.equal(deployPolicy.pathSuffix('archive.tar.gz'), '.gz');
+  assert.equal(deployPolicy.pathSuffix('..'), '');
+  assert.equal(deployPolicy.pathSuffix('.hidden'), '');
+  assert.equal(deployPolicy.pathStem('archive.tar.gz'), 'archive.tar');
+  assert.equal(deployPolicy.pathStem('..'), '..');
+  assert.equal(deployPolicy.pathStem('.hidden'), '.hidden');
+
+  assert.equal(deployPolicy.fnmatch('core/a.js', 'core/*.js'), true);
+  assert.equal(deployPolicy.fnmatch('core/a.js', 'core/?.js'), true);
+  assert.equal(deployPolicy.fnmatch('core/ab.js', 'core/?.js'), false);
+  assert.equal(deployPolicy.fnmatch('a', '[abc]'), true);
+  assert.equal(deployPolicy.fnmatch('d', '[abc]'), false);
+  assert.equal(deployPolicy.fnmatch('d', '[!abc]'), true);
+  assert.equal(deployPolicy.fnmatch('a', '[!abc]'), false);
+  assert.equal(deployPolicy.fnmatch('^', '[^a]'), true);
+  assert.equal(deployPolicy.fnmatch(']', '[]]'), true);
+  assert.equal(deployPolicy.fnmatch('[abc', '[abc'), true);
+  assert.equal(deployPolicy.fnmatch('a.b+c(1)', 'a.b+c(1)'), true);
+
+  // Multiline leak line numbering, allowlist containment, and private term problem reporting.
+  assert.deepEqual(deployPolicy.internalTextLeaks('core/a.js', 'clean\nline 2\nTODO: fix'), [['work marker ("TODO")', 3]]);
+  assert.deepEqual(deployPolicy.internalTextLeaks('NOTICE.txt', 'See CONTRIBUTING.md for terms'), []);
+  assert.deepEqual(deployPolicy.internalTextLeaks('vendor/three/a.js', 'TODO: upstream'), []);
+  assert.deepEqual(deployPolicy.internalTextLeaks('assets/vendor/a.js', 'TODO: upstream'), []);
+  assert.deepEqual(deployPolicy.internalTextLeaks('THIRD_PARTY_LICENSE.txt', 'TODO: notice'), []);
+  assert.deepEqual(deployPolicy.internalTextLeaks('NOTICE.txt', 'CONTRIBUTING.md.md'), [['unshipped document ("CONTRIBUTING.md.md")', 1]]);
+  pinPrivateTerms({ source: 'synthetic', text: [], paths: [], problems: ['bad private terms'] });
+  try {
+    assert.deepEqual(deployPolicy.internalTextLeaks('core/clean.js', 'plain'), [['bad private terms', 0]]);
+  } finally {
+    pinPrivateTerms(NO_PRIVATE_TERMS);
+  }
+
+  // Provenance key pruning traverses nested objects and arrays without mutating input.
+  const beltDoc = {
+    source: 'cad',
+    belts: [{ id: 'a', note: 'internal', nested: { lineage: 'x', keep: 1 } }],
+    measurementArtifacts: ['m1'],
+  };
+  const [prunedBelt, removedBelt] = deployPolicy.stripProvenanceJsonKeys('variants/projects/sample/xy_belt_paths.json', beltDoc);
+  assert.deepEqual(removedBelt, ['belts/0/nested/lineage', 'belts/0/note', 'measurementArtifacts', 'source']);
+  assert.deepEqual(prunedBelt, { belts: [{ id: 'a', nested: { keep: 1 } }] });
+  assert.equal(beltDoc.source, 'cad');
+  assert.deepEqual(deployPolicy.stripProvenanceJsonKeys('core/other.json', beltDoc), [beltDoc, []]);
+  assert.deepEqual(deployPolicy.shippedAuthoringFields('variants/projects/sample/xy_belt_paths.json', beltDoc), removedBelt);
+
+  // Local path and credential scanners report exact labels and 1-based lines.
+  const localSample = ['ok', j('C:', '\\dev\\file.txt'), j('/', 'Users', '/alice/work'), j('/', 'home', '/bob/repo'), 'prefixC:\\not-start'].join('\n');
+  assert.deepEqual(deployPolicy.localTextLeaks(localSample), [['local-path', 2], ['local-path', 3], ['local-path', 4]]);
+
+  const credSample = [
+    j('-----', 'BEGIN RSA ', 'PRIVATE KEY', '-----'),
+    j('g', 'hp_', 'a'.repeat(36)),
+    j('s', 'k-proj-', 'b'.repeat(24)),
+    j('AK', 'IA', '0123456789ABCDEF'),
+    j('xo', 'xb-1234567890-abc'),
+  ].join('\n');
+  assert.deepEqual(deployPolicy.publicCredentialLeaks(credSample), [
+    ['private key', 1],
+    ['GitHub token', 2],
+    ['OpenAI API key', 3],
+    ['AWS access key', 4],
+    ['Slack token', 5],
+  ]);
+
+  // Forbidden bundle paths catch leading-dot files, uppercase suffixes, extensions, names, and path segments.
+  assert.equal(deployPolicy.forbiddenBundlePathReason('./studio.html'), 'forbidden bundle file');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('///core/stands-for-lint.js'), 'forbidden bundle file');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('./.bak'), 'forbidden bundle suffix');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('.bak'), 'forbidden bundle suffix');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('core/foo.TEST.TS'), 'forbidden bundle suffix');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('docs/part.STEP'), 'forbidden bundle extension');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('a\\authoring\\tool.js'), 'forbidden bundle path');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('variants/projects/demo/manifest.json'), null);
+
+  // Importmap parsing handles valid, single-quoted, malformed, and missing tags.
+  assert.deepEqual(deployPolicy.importmapImports("<script type='importmap'>{\"imports\":{\"three\":\"./t.js\"}}</script>"), { three: './t.js' });
+  assert.deepEqual(deployPolicy.importmapImports('<script type="importmap">{bad json}</script>'), {});
+  assert.deepEqual(deployPolicy.importmapImports('<script type="importmap">{"imports":123}</script>'), {});
+  assert.deepEqual(deployPolicy.importmapImports('<html></html>'), {});
+});

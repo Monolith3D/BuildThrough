@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { at } from './checked.js';
+import { builderAppSource } from '../builder/app-source.support.ts';
+
+globalThis.location = ({ search: '', pathname: '/builder.html' }) as unknown as Location;
+
+const { configurableAxes, configurableAxisStates } = await import('./config-ui.js');
+
+const axes = [
+  { id: 'finish', values: [{ code: 'matte' }, { code: 'satin' }, { code: 'gloss' }] },
+  { id: 'mount', values: [{ code: 'fixed' }, { code: 'flying' }] },
+  { id: 'size', values: [{ code: 'small' }, { code: 'large' }] },
+  { id: 'power', values: [{ code: 'low' }, { code: 'high' }] },
+];
+const exclusions = new Set([
+  'finish|gloss',
+  'mount|flying',
+  'size|small',
+  'size|large',
+]);
+
+test('forced single-choice fields stay visible and inapplicable fields hide', () => {
+  assert.deepEqual(
+    configurableAxes(axes, exclusions).map(axis => axis.id),
+    ['finish', 'mount', 'power'],
+    'the configurator keeps forced single-choice fields visible and hides only inapplicable fields',
+  );
+  assert.deepEqual(
+    configurableAxisStates(axes, exclusions).map(state => [state.axis.id, state.on]),
+    [['finish', true], ['mount', true], ['size', false], ['power', true]],
+    'inactive option rows remain represented so Configure can animate them closed',
+  );
+  assert.equal(at(axes, 0).values.map(value => value.code).join(','), 'matte,satin,gloss', 'filtering does not mutate matrix fields');
+  assert.deepEqual(configurableAxes([...axes, { id: 'with_mod', values: [{ code: 'Y', label: 'Included' }, { code: 'N', label: 'Not included' }] }], exclusions).map(axis => axis.id),
+    ['finish', 'mount', 'power'], 'inclusion fields are never configurable axes');
+  assert.deepEqual(configurableAxes(null, exclusions), [], 'missing fields produce an empty configuration surface');
+});
+
+const source = readFileSync(new URL('./config-ui.ts', import.meta.url), 'utf8');
+const { installFakeDom } = await import('./config-ui-dom.support.ts');
+const dom = installFakeDom('cfgSel');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
+const { buildConfigPanel, tabRowScrollTo } = await import('./config-ui.js');
+
+test('the open tab scrolls into view clear of the edge fades, moving the row as little as possible', () => {
+  assert.equal(tabRowScrollTo(0, 300, 40, 100, 28), 0, 'a tab in view leaves the row where it is');
+  assert.equal(tabRowScrollTo(0, 300, 400, 470, 28), 198, 'a tab hidden on the right comes in to sit clear of the right fade');
+  assert.equal(tabRowScrollTo(300, 300, 100, 160, 28), 72, 'a tab hidden on the left comes in to sit clear of the left fade');
+  assert.equal(tabRowScrollTo(200, 300, 10, 60, 28), 0, 'never past the start of the row');
+  assert.equal(tabRowScrollTo(0, 100, 200, 400, 28), 172, 'a tab wider than the row shows its start');
+});
+
+test('the wiring the DOM cannot see', () => {
+  const builderApp = builderAppSource;
+  const styles = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');
+
+  assert.match(source, /seg\.className = 'seg fused stepper';/, 'a stepper wears the same fused well the choice fields wear');
+  assert.match(source, /function isStepper\(seg/, 'and the thumb passes know to leave it alone');
+  assert.match(source, /if\(isStepper\(seg\)\) return;/g, 'the guard is on the passes that iterate every fused segment');
+  assert.equal((source.match(/if\(isStepper\(seg\)\) return;/g) || []).length, 3, 'captureThumbs, positionThumbs and repositionThumbs all skip it');
+  assert.match(source, /seg\.appendChild\(down\);\s*seg\.appendChild\(box\);\s*seg\.appendChild\(up\);/, 'minus, box, plus - the tab order is the DOM order');
+  assert.match(source, /b\.setAttribute\('aria-label', verb \+ ' ' \+ name\)/, 'each button says which field it moves');
+  assert.match(source, /if\(opts\.sizeCommand\)\{ runCommand\(opts\.sizeCommand, \{key:id, value\}\); return; \}/, 'a set number goes through the shell\'s own command');
+  assert.match(builderApp, /sizeCommand:'builder\.config\.size-set'/, 'the Builder names its command');
+  assert.match(builderApp, /size\[key\]=dim\?clampDimension\(dim,value\):Number\(value\)\|\|0;/, 'and clamps a declared key through its declaration');
+  assert.match(styles, /\.cfg-selector \.seg\.fused\.stepper \.stab\{/, 'the buttons are styled as part of the fused well');
+  assert.match(styles, /\.cfg-selector \.seg\.fused \.stepin\{/, 'the box inside the well has a rule of its own');
+  const declared = (name: string) => at(styles.match(new RegExp('\\.cfg-selector \\.seg\\.fused\\.stepper \\.stab' + name + '\\{[^}]*\\}')) || [''], 0);
+  assert.match(declared(':hover:not\\(:disabled\\)'), /background:/, 'hover has its own state, and it never lifts a button that cannot move');
+  assert.match(declared(':disabled'), /background:/, 'a button that cannot move states its own resting fill');
+});
+
+test('Configure never draws an Included or Not included control, even for a mod tab without tab.include', async () => {
+  const { tabStrip } = await import('./config-ui-dom.support.ts');
+  const priorMatrix = MATRIX_STATE.MAT;
+  const priorConfig = { ...CONFIGURATION_STATE.treeCfg };
+  const priorTabs = { ...(CONFIGURATION_STATE.cfgTab || {}) };
+  try {
+    setMatrix('MAT', {
+      version: 1,
+      tabs: [
+        { id: 'base', label: 'Base', include: 'with_base' },
+        { id: 'mod', label: 'Mod' },
+        { id: 'extra', label: 'Extra' },
+      ],
+      axes: [
+        { id: 'with_base', label: 'Base', tab: 'base', values: [{ code: 'Y', label: 'Included', default: true }, { code: 'N', label: 'Not included' }] },
+        { id: 'drive', label: 'Drive', tab: 'base', values: [{ code: '2', label: '2WD' }, { code: 'A', label: 'AWD', default: true }] },
+        { id: 'with_mod', label: 'Mod', tab: 'mod', values: [{ code: 'Y', label: 'Included', default: true }, { code: 'N', label: 'Not included' }] },
+        { id: 'mod_handles', label: 'Handles', tab: 'mod', values: [{ code: 'N', label: 'No handle', default: true }, { code: 'H', label: 'Handle' }] },
+        { id: 'with_extra_mod', label: 'Extra', tab: 'extra', values: [{ code: 'Y', label: 'Included', default: true }, { code: 'N', label: 'Not included' }] },
+        { id: 'extra_style', label: 'Style', tab: 'extra', values: [{ code: 'A', label: 'Flat', default: true }, { code: 'B', label: 'Ribbed' }] },
+        { id: 'with_orphan', label: 'Orphan', values: [{ code: 'Y', label: 'Included', default: true }, { code: 'N', label: 'Not included' }] },
+      ],
+      sections: [{ id: 'OPT', label: 'Options' }],
+      rows: [],
+    });
+    const render = () => buildConfigPanel({ target: 'cfgSel', rerender: render, preview: () => {}, syncUrl: () => {} });
+    const axisIds = () => dom.host.querySelectorAll('.cs').map(cell => cell.dataset.axisId).filter(Boolean);
+    const buttonTexts = () => dom.host.querySelectorAll('.stab').map(button => button.textContent);
+
+    setConfiguration('treeCfg', {
+      with_base: 'Y', drive: 'A',
+      with_mod: 'Y', mod_handles: 'N',
+      with_extra_mod: 'Y', extra_style: 'A',
+      with_orphan: 'Y',
+    });
+    render(); dom.flushFrames();
+    assert.deepEqual(tabStrip(dom.tabs).labels, ['Base', 'Mod', 'Extra']);
+    for (const tabId of ['base', 'mod', 'extra']) {
+      tabStrip(dom.tabs).click(tabId); dom.flushFrames();
+      assert.equal(axisIds().some(id => String(id).startsWith('with_')), false, `${tabId} draws no inclusion control`);
+      assert.equal(buttonTexts().some(text => /included/i.test(text)), false, `${tabId} draws no Included or Not included button`);
+    }
+    tabStrip(dom.tabs).click('mod'); dom.flushFrames();
+    assert.deepEqual(axisIds(), ['mod_handles'], 'mod tab shows only its real options');
+    tabStrip(dom.tabs).click('extra'); dom.flushFrames();
+    assert.deepEqual(axisIds(), ['extra_style'], 'extra tab shows only its real options');
+
+    setConfiguration('treeCfg', {
+      ...CONFIGURATION_STATE.treeCfg,
+      with_mod: 'N',
+      with_extra_mod: 'N',
+    });
+    render(); dom.flushFrames();
+    assert.deepEqual(tabStrip(dom.tabs).labels, [], 'excluded mod tabs leave Configure even without tab.include');
+    assert.deepEqual(axisIds(), ['drive'], 'only included project options remain');
+  } finally {
+    setMatrix('MAT', priorMatrix);
+    setConfiguration('treeCfg', priorConfig);
+    setConfiguration('cfgTab', priorTabs);
+  }
+});

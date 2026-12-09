@@ -1,0 +1,18 @@
+{
+  "name": "rail-9",
+  "profile": "rail-9",
+  "units": "mm",
+  "widthU_mm": 9,
+  "widthV_mm": 6.5,
+  "mountingFaceV_mm": -3.25,
+  "curveCount": 6,
+  "source": "synthetic test fixture",
+  "curves": [
+    { "t": "line", "a": [-4.5, -3.25], "b": [4.5, -3.25] },
+    { "t": "line", "a": [4.5, -3.25], "b": [4.5, 2.75] },
+    { "t": "line", "a": [4.5, 2.75], "b": [4.0, 3.25] },
+    { "t": "line", "a": [4.0, 3.25], "b": [-4.0, 3.25] },
+    { "t": "line", "a": [-4.0, 3.25], "b": [-4.5, 2.75] },
+    { "t": "line", "a": [-4.5, 2.75], "b": [-4.5, -3.25] }
+  ]
+}

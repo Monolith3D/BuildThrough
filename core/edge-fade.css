@@ -1,0 +1,155 @@
+/* Builder - EDGE FADES ON THE ISLAND SCROLLERS: no scroll bars, edge fades instead, so
+   there is not yet another thing taking space away from the content.
+
+   The island spec's option B, applied to every scroller in the island: no bar at any width,
+   a symmetric inset, and a 28px fade at whichever end has more.
+
+     * A classic scrollbar is the only element in the island that changes the layout by existing.
+       scrollbar-gutter:stable bought the jump back by paying the 15px always, which is why the
+       desktop Configure scroller read 17px on the left and 7px on the right. The bar comes out on
+       EVERY surface here - not only inside the <=900 block core/studio.css already had - so there is
+       nothing to reserve, nothing to shift, and the inset goes symmetric on the island's own pad. core/studio.css is untouched: these rules only need to outrank it.
+     * A fixed bottom fade lies at the end of the list: it keeps saying more when there is none.
+       So each end is gated on scroll position. The gate itself is the .fade-top / .fade-bottom pair
+       from core/edge-fade.ts, on every browser: it is the only one that is right the moment a
+       scroller stops overflowing. (A scroll-driven animation is NOT: in Edge an
+       animation whose timeline goes inactive - the tracker list shrinking back inside the island
+       body - holds its last value, so the island kept a 28px top fade on a list with nothing above
+       it. Exactly the dishonest fade the spec rules out.)
+     * Where scroll-driven animations land (the @supports block below) they still do the part they
+       are good at, with animation-fill-mode:none so they can only ever contribute INSIDE their
+       range: --ef-top ramps in across the first 28px of scroll and --ef-bottom ramps out across the
+       last 28px, and outside those two windows - and whenever the timeline is inactive - the classes
+       own the value. Pure CSS where it lands, honest everywhere.
+     * "A mask makes the faded row unreadable but still tappable, and it clips focus rings inside the
+       scroller" - so it stays at the 28px the narrow block already used and never covers a whole
+       control (the shortest control in these scrollers is a 44px touch row).
+
+   WHO THIS COVERS, and why the two halves below are scoped differently. FIVE scrollers wear these
+   classes: the Builder island's option list, its step body and its playback drawer - and the EDITOR's
+   own Configure list plus the timeline View-As list, which are the same `.cfg-selector` component
+   mounted outside an island. The two halves answer two different questions.
+     * THE BAR comes off inside the ISLAND only, because there the fade REPLACES it, which is the whole
+       point (no extra element takes away from the space). The editor's two lists
+       keep the bar they were built with - the View-As list asks for a thin one over a stable gutter in
+       as many words (core/studio.css .timeline-view-as-config) - so taking it off them would be a
+       design change on the author's own editing surfaces.
+     * THE FADE covers all five. It is not a substitute for anything: it answers "is there more below",
+       and it is honest, so on a list that fits it paints nothing at all. A permanent mask could only
+       ever paint in the state where it lies, so the editor's two lists get the honest one here too.
+
+   Loaded from builder.html right after core/studio.css. Installed by core/boot.js. */
+
+@property --ef-top{ syntax:"<length>"; inherits:false; initial-value:0px; }
+@property --ef-bottom{ syntax:"<length>"; inherits:false; initial-value:0px; }
+@property --ef-left{ syntax:"<length>"; inherits:false; initial-value:0px; }
+@property --ef-right{ syntax:"<length>"; inherits:false; initial-value:0px; }
+
+/* EVERY SCROLLER THAT FADES - every option list, wherever it is mounted, plus the island's own step
+   body and playback drawer. Written as one :is() list so the whole group carries the specificity of
+   its heaviest arm (#pvIsland.island .island-body, which core/studio.css declares
+   last), and .fade-* adds one class on top of it.
+   The island arm names the two islands that carry a body scroller: Assemble's (#pvIsland) and the
+   Introduction's (#introCol, whose paragraphs are an .island-body under the page's thumb, so longer
+   text uses the same fade, without a scroll bar).
+   The `.cfg-selector` arm is deliberately UNSCOPED: the option list is one component, and it answers
+   "is there more below" the same way in the Builder island, in the editor's Configure panel and in the
+   timeline View-As panel. Neither a width nor which app mounted it enters that question. */
+:is(.cfg-selector,
+    :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){
+  --ef-size:28px; --ef-top:0px; --ef-bottom:0px;
+  scroll-padding-block:var(--ef-size);   /* a control the keyboard focuses is scrolled clear of the fade, not left half under it */
+}
+
+/* THE BAR, off INSIDE THE ISLAND ONLY - the one place the fade is what replaces it. */
+:is(.island .cfg-selector,
+    :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){
+  scrollbar-width:none;      /* at EVERY width, not only <=900 */
+  scrollbar-gutter:auto;     /* nothing to reserve once the bar is gone */
+}
+:is(.island .cfg-selector,
+    :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer))::-webkit-scrollbar{ width:0; height:0; }
+
+/* The symmetric inset the removed gutter pays for: only the Configure selector was asymmetric
+   (17px left / 7px right on the dock). It is the island's own pad now, the one inset every row of the
+   island starts on (18px on a sidebar, 16px on a bottom bar). Longhands, so the vertical padding each
+   width already sets is left alone. The island body and drawer are already symmetric on
+   var(--island-pad) and stay aligned with the head and foot that share it. */
+.island .cfg-selector{ padding-left:var(--island-pad); padding-right:var(--island-pad); }
+
+/* ONE mask, two variables. Only drawn when an end actually has more (the class path), and the
+   gradient's own stops collapse to nothing when a variable is 0. */
+:is(.cfg-selector,
+    :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)):is(.fade-top,.fade-bottom){
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 var(--ef-top), #000 calc(100% - var(--ef-bottom)), transparent 100%);
+  mask-image:linear-gradient(to bottom, transparent 0, #000 var(--ef-top), #000 calc(100% - var(--ef-bottom)), transparent 100%);
+  -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;
+}
+:is(.cfg-selector,
+    :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)).fade-top{ --ef-top:var(--ef-size); }
+:is(.cfg-selector,
+    :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)).fade-bottom{ --ef-bottom:var(--ef-size); }
+
+/* THE BUILD PAGE says only that it goes on. Its stages start below a phone's first screen, so the page's bottom edge
+   wears the island's 28px fade while there is more below, gated the same honest way, and never at the end. No top
+   fade: the page's head sits under the top bar, which already marks the page as scrolled. The bar stays, as on the
+   other pages. */
+#buildPanel{ --ef-size:28px; --ef-bottom:0px; scroll-padding-bottom:var(--ef-size); }
+#buildPanel.fade-bottom{ --ef-bottom:var(--ef-size); }
+#buildPanel.fade-bottom{
+  -webkit-mask-image:linear-gradient(to bottom, #000 calc(100% - var(--ef-bottom)), transparent 100%);
+  mask-image:linear-gradient(to bottom, #000 calc(100% - var(--ef-bottom)), transparent 100%);
+  -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;
+}
+@supports (animation-timeline:scroll(self)){
+  #buildPanel{ animation:ef-fade-bottom linear none; animation-timeline:scroll(self); animation-range:calc(100% - var(--ef-size)) 100%; }
+  @media (prefers-reduced-motion:reduce){ #buildPanel{ animation-name:none; } }
+}
+
+/* THE CONFIGURE TABS run across: one row of page tabs that scrolls sideways (core/studio.css .cfgtabs) wears the same
+   28px fade on the side where more tabs are hidden, gated the same honest way (.fade-left / .fade-right from
+   core/edge-fade.ts) and ramped the same way below. A row that fits paints nothing. */
+.cfgtabs{ --ef-size:28px; --ef-left:0px; --ef-right:0px; scroll-padding-inline:var(--ef-size); }
+.cfgtabs.fade-left{ --ef-left:var(--ef-size); }
+.cfgtabs.fade-right{ --ef-right:var(--ef-size); }
+.cfgtabs:is(.fade-left,.fade-right){
+  -webkit-mask-image:linear-gradient(to right, transparent 0, #000 var(--ef-left), #000 calc(100% - var(--ef-right)), transparent 100%);
+  mask-image:linear-gradient(to right, transparent 0, #000 var(--ef-left), #000 calc(100% - var(--ef-right)), transparent 100%);
+  -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;
+}
+
+@keyframes ef-fade-top{ from{ --ef-top:0px; } to{ --ef-top:28px; } }
+@keyframes ef-fade-bottom{ from{ --ef-bottom:28px; } to{ --ef-bottom:0px; } }
+@keyframes ef-fade-left{ from{ --ef-left:0px; } to{ --ef-left:28px; } }
+@keyframes ef-fade-right{ from{ --ef-right:28px; } to{ --ef-right:0px; } }
+
+/* THE RAMPS, where scroll-driven animations land. animation-fill-mode:none is the whole safety
+   argument: an animation outside its range - or on an inactive timeline, which is what a scroller
+   that fits has - contributes NOTHING, so the class gate above is always the value of record and a
+   fade can never outlive the overflow that justified it. Inside the two 28px windows the animation
+   wins the cascade and the fade ramps with the scroll instead of snapping on at the first pixel. */
+@supports (animation-timeline:scroll(self)){
+  :is(.cfg-selector,
+      :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){
+    animation-name:ef-fade-top, ef-fade-bottom;
+    animation-timing-function:linear;
+    animation-fill-mode:none;
+    animation-timeline:scroll(self), scroll(self);
+    animation-range:0px var(--ef-size), calc(100% - var(--ef-size)) 100%;
+  }
+  /* core/studio.css forces every animation to 0.01ms under the OS reduced-motion pref, which would
+     collapse both ramps into a step. Hand these scrollers back to the class gate, which draws the
+     same 28px without motion. */
+  @media (prefers-reduced-motion:reduce){
+    :is(.cfg-selector,
+        :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){ animation-name:none; }
+  }
+  .cfgtabs{
+    animation-name:ef-fade-left, ef-fade-right;
+    animation-timing-function:linear;
+    animation-fill-mode:none;
+    animation-timeline:scroll(self inline), scroll(self inline);
+    animation-range:0px var(--ef-size), calc(100% - var(--ef-size)) 100%;
+  }
+  @media (prefers-reduced-motion:reduce){ .cfgtabs{ animation-name:none; } }
+}

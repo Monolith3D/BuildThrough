@@ -1,0 +1,165 @@
+/* THE BUILDER'S ROLES. Every colour, size and radius the Builder draws is one of these names; a rule never spells a
+   value (a tint is rgba(var(--<role>-rgb), alpha), so it follows its role). A reskin edits roles, never call sites.
+   Roles that share a value today are still separate names, because a design may move one without the other (a chip
+   is not a field). The home page restates the same roles under the same names, so the two read as one system.
+   Two layers:
+   1. THE PALETTE on :root, the Builder's names for the shared app contract (assets/monolith-ui-contracts.css,
+      generated from the shared UI contract). Edit shared colours at that source, never here, except THE HUE below.
+   2. THE SKIN on body: shape, size and every component role. It is declared on body, not :root, because several
+      roles are computed from others that core/studio.css restates per device and island placement on body
+      (--cfgdone-inset reads --island-floor, --dlg-r reads --dlg-btn-h), and a role computes where it is declared. */
+:root{
+  --bg:var(--m-ui-color-canvas); --panel:var(--m-ui-color-surface); --panel2:var(--m-ui-color-surface-raised);
+  --code:var(--m-ui-color-control-well);   /* the control well */
+  --hover-face:var(--m-ui-state-hover);
+  --line:var(--m-ui-color-border); --line-strong:var(--m-ui-color-border-strong);
+  --primary:var(--m-ui-color-action); --primary-hi:var(--m-ui-color-action-hover);
+  --accent:var(--m-ui-color-accent); --link:var(--m-ui-color-link); --wash:var(--m-ui-color-selection);
+  --bad:var(--m-ui-color-danger); --bad-rest:var(--m-ui-color-danger-rest); --bad-fill:var(--m-ui-color-danger-fill);
+  --bad-press:rgba(239,83,80,.16);   /* pressed danger */
+  /* THE HUE IS GREY: the accent family, the ink on a filled primary, the lit primary, the showroom's ground, weave and light
+     (core/showroom.css), the thumbnail plate (core/studio.css, core/thumb-backdrop.ts), the dark mock covers, the dialog
+     backdrop, the scrollbars, a few tinted inks and shades and a QR code. The primary is light grey under dark ink and the
+     accent near-white: they lead by brightness where a theme's hue leads by colour. A theme (themes/<name>/) restates
+     exactly these names. The 3D code reads them too: the highlight and the Introduction's way in follow --accent
+     (core/appearance.ts, builder/introduction-surface.ts), and the scene is lit in --glow-rgb unless the look sets its own
+     colour (core/environment.ts). */
+  --m-ui-color-action:#d9d9d9; --m-ui-color-action-hover:#ebebeb; --m-ui-color-accent:#fafafa; --m-ui-color-link:#fafafa; --on-primary-rgb:21,21,21;
+  --m-ui-color-selection:rgba(var(--accent-rgb),.16); --m-ui-state-selected-border:var(--m-ui-color-accent); --m-ui-color-on-action:rgb(var(--on-primary-rgb));
+  --accent-rgb:250,250,250; --accent-pale-rgb:255,255,255; --primary-rgb:217,217,217; --primary-hi-rgb:235,235,235; --lit:linear-gradient(180deg,#e0e0e0,#d0d0d0);
+  --glow-rgb:147,147,147; --glow-edge-rgb:122,122,122; --strand-rgb:163,163,163; --strand-deep-rgb:100,100,100; --thumb-bg0:#f2f2f2; --thumb-bg1:#e6e6e6;
+  --thumb-bg2:#d2d2d2; --plate-shade-rgb:39,39,39; --plate-ink-rgb:70,70,70; --plate-ink-deep-rgb:53,53,53; --plate-letter-rgb:30,30,30; --mock-centre:#151515;
+  --mock-centre-sheet:#141414; --mock-edge:#0c0c0c; --cover-base:#181818; --pick-scrim-rgb:18,18,18; --choice-detail-rgb:227,227,227; --qr-dark:#0c0c0c; --qr-light:#fff;
+  --stage-top-rgb:15,15,15; --stage-mid-rgb:9,9,9; --stage-floor-rgb:5,5,5; --weave-shade-rgb:10,10,10; --weave-deep-rgb:5,5,5; --dialog-scrim-rgb:5,5,5;
+  --cover-chip-rgb:9,9,9; --cover-lock-rgb:8,8,8; --scroll-thumb-rgb:177,177,177; --scroll-thumb-hi-rgb:189,189,189; --fused-tick-rgb:222,222,222;
+  --elev:var(--m-ui-elevation-raised);   /* the resting card */
+  --elev-float:0 8px 28px rgba(0,0,0,.42);   /* the ONE floating elevation: islands, rails, popovers */
+  --m-ui-type-family:"Inter",system-ui,"Segoe UI","Helvetica Neue",Arial,sans-serif;   /* the Builder's face, chosen over the contract's Roboto, until the home page moves with it under one shared owner */
+  --font:var(--m-ui-type-family);
+  /* THE BUILDER'S SIZES, PROPORTIONED FOR INTER. Inter draws larger than Roboto at the same pixel size, and the shared
+     20/16/14 scale set the page leads, card notes and step titles a size above the titles and the header journey they
+     sit beside. The Builder keeps the sizes its pages had before the face changed: a 13px body, 15px names and card
+     titles, an 18px step title. The header journey and the labels are unchanged. */
+  --m-ui-type-body:13px; --m-ui-type-section:15px; --m-ui-type-title:18px; --fast:var(--m-ui-motion-fast) ease;
+  /* COLOUR CHANNELS, so a tint of a role follows the role: rgba(var(--accent-rgb),.16) is the accent at 16%. The
+     contract gives no channels, so each restates the role beside it; the computed table pins every pair. */
+  --ink-rgb:255,255,255; --panel-rgb:27,27,27; --bg-rgb:21,21,21;   /* the hue's channels are in THE HUE */
+  /* the inks are white at alpha steps, which the contract's solid greys do not match yet. --low clears 4.5:1 on
+     --panel (.38 was ~3.7:1) */
+  --ink-strong:rgb(var(--ink-rgb)); --txt:rgba(var(--ink-rgb),.87); --muted:rgba(var(--ink-rgb),.58); --low:rgba(var(--ink-rgb),.46);
+  --note-ink:rgba(var(--ink-rgb),.66);   /* running text a shade under --txt: a step description, a lead */
+  --accent-hi:var(--link); --accent-pale:rgb(var(--accent-pale-rgb));   /* the lighter accent inks: done marks, active tabs, crumbs */
+  --primary-hi-ink:var(--m-ui-color-on-action-hover);   /* ink on a hovered filled primary: white on --primary-hi is 3.7:1, this is 4.9:1 (the shared button's own hover) */
+  --progress:var(--primary-hi);   /* a progress fill: the tile rail, the package rail, the playback rail */
+  --lit-edge:inset 0 1px 0 rgba(var(--ink-rgb),.18); --lit-ink:rgb(var(--on-primary-rgb));   /* the edge and ink of a filled primary */
+  --card-pad-x:15px;   /* a card's inner pad: its head, rows, notes, chevrons and foot button sit this far in */
+  --r-inset:12px;   /* a surface inside a surface (the home page's role, same value): a part's well, a failure inside its card */
+  --glass:rgba(var(--panel-rgb),.94);   /* solid chrome over the scene: page header, transport and tree bars */
+  --cover-scrim:linear-gradient(180deg,rgba(var(--ink-rgb),.05) 0%,rgba(var(--ink-rgb),0) 30%);   /* the ONE cover overlay, a top sheen; the opaque .stage-thumb hides anything painted under it */
+  --mono:var(--font);   /* the Builder sets technical values in its one family, not a monospace */ }
+body{
+  /* SHAPE. Small things are pills, big things are 16px rounded rectangles: no big pills, no small squares. */
+  --r-surface:16px;   /* cards, tiles, dialogs, BOM card, package card */
+  --r-segment:999px;  /* segmented trays */
+  --r-control:999px;  /* buttons, icon buttons, cluster */
+  --r-field:999px;    /* inputs and selects on a single line */
+  --r-chip:999px;     /* category tags (.bcname), step-count badge */
+  --r-keycap:999px;   /* kbd hints */
+  --r-pill:999px; --radius-pill:var(--r-pill);
+  --r-nested:3px;   /* a mark inside a control or a cover mock: inline keycaps, ticks, mock bars, inline focus rings */
+  --r-fine:2px; --r-thumb:8px;   /* colour swatches and part marks; scrollbar thumbs */
+  /* SIZE. One control size on every device, pointer and touch. */
+  --touch-target:36px;   /* every .dev-touch bump reads this: one line resizes them all */
+  --ctl-icon:36px; --ctl-icon-touch:36px; --ctl-view:36px; --ctl-icon-mark:17px;
+  --ctl-btn-h:42px;   /* a standalone button: Done, dialog primary, Download package */
+  --tile-action-h:36px; --tile-foot-h:44px; --header-h:54px;
+  --label-size:11px;   /* a tag, a kicker: the smallest text there is */
+  --ctl-label-size:13px;   /* a control's label: a pill in a tray, an entry action, a dialog button, Back, a crumb (the home page restates it as each of those roles) */
+  /* THE TRAY: it holds its pills 3px in, so a pill inside a pill is concentric; the chosen one is a wash, never a
+     fill. A pill in a tray is the one control size, its 13px label on a 16px line; the label over a tray and an
+     unchosen pill share one quiet ink */
+  --tray-pad:3px; --tray-gap:2px; --tray-edge:rgba(var(--ink-rgb),.1); --tray-bg:rgba(var(--panel-rgb),.72);
+  --tray-on:rgba(var(--accent-rgb),.2); --tray-on-ink:var(--accent-pale); --tray-item-r:999px;
+  --tray-item-size:var(--ctl-label-size); --tray-item-lh:16px; --tray-item-pad-y:calc((var(--ctl-icon) - var(--tray-item-lh)) / 2); --tray-step-w:var(--ctl-icon);
+  --tray-ink:rgba(var(--ink-rgb),.62); --field-label-ink:rgba(var(--ink-rgb),.62);
+  /* the corner cluster is one tray: its buttons carry no face of their own until they are on */
+  --cluster-btn-bg:transparent; --cluster-btn-edge:transparent; --cluster-btn-ink:rgba(var(--ink-rgb),.72);
+  --cluster-on-bg:rgba(var(--accent-rgb),.2); --cluster-on-edge:transparent; --cluster-on-ink:var(--accent); --cluster-on-shadow:none;
+  /* Done is a standalone 42px pill set in from the island's edges, lit rather than printed */
+  --cfgdone-pad:0 15px; --cfgdone-r:999px; --cfgdone-edge:0; --cfgdone-inset:14px var(--island-pad) var(--island-floor);
+  --cfgdone-size:14px; --cfgdone-fill:var(--lit); --cfgdone-h:var(--ctl-btn-h); --cfgdone-shadow:var(--lit-edge);
+  /* an option group's label sits on its own line box, and a closed option detail gives back its 7px row gap and its
+     2px of edge */
+  --field-label-lh:normal; --field-detail-closed:9px;
+  /* THE KEYCAP (core/types.css .kbd): a hairline pill around a label-size label, pointer only, and on a lit button (-on) its
+     edge and ink take the button's own ink. The button it sits in spaces it with its own gap */
+  --kbd-h:18px; --kbd-min-w:0px; --kbd-pad:0 6px; --kbd-gap:0px; --kbd-font:500 var(--label-size)/1 var(--mono); --kbd-bg:transparent;
+  --kbd-edge:rgba(var(--ink-rgb),.16); --kbd-edge-bottom:1px; --kbd-ink:rgba(var(--ink-rgb),.55); --kbd-shadow:none;
+  --kbd-on-bg:transparent; --kbd-on-edge:rgba(var(--on-primary-rgb),.35); --kbd-on-ink:var(--lit-ink);
+  /* THE ISLAND: the head's hairline, and the transport, a tray with no rule over the foot, its segments pills on the
+     tray with no dividers, Next lit */
+  --island-head-edge:1px solid var(--line); --island-foot-edge:0 solid transparent;
+  --seg-pad:0 12px; --seg-r:var(--tray-item-r); --seg-size:14px; --seg-bg:transparent; --seg-ink:rgba(var(--ink-rgb),.72); --seg-divider:0 solid transparent;
+  --seg-spent-ink:rgba(var(--ink-rgb),.3);
+  /* a playback toggle: its ink while off, and its face while on */
+  --tgl-ink:var(--muted); --tgl-on-bg:var(--wash); --tgl-on-ink:var(--link); --tgl-on-edge:rgba(var(--accent-rgb),.4);
+  /* the island has no card: the page ground darkens the scene toward it, solid up to 40px short of its edge, at .6
+     at the edge and clear 40px past it, at every size and on every side (core/studio.css THE ISLAND SCRIM). Solid is
+     opaque: nothing of the scene shows through it, and on a pointer nothing is drawn behind it (core/viewport.ts) */
+  --island-scrim-solid:1; --island-scrim-edge:.6; --island-scrim-fade:40px;
+  /* a bottom bar starts its content 10px under its top edge and keeps a 22px floor (the safe area, where larger) */
+  --island-bar-top:10px; --island-bar-floor:22px;
+  /* what a foot keeps under its last control: 16px on a touch sidebar, 2px inside a pointer island's 16px inset, none
+     on a bottom bar, whose own floor is under it (core/studio.css restates it per device and placement) */
+  --island-floor:16px;
+  /* where Configure's option list starts under the cluster strip: 14px and its own 4 (core/studio.css restates it
+     under the header's clearance and on a bottom bar) */
+  --cfg-list-top:18px;
+  /* the parts list's rows sit on their own 22px lines with 6px between them, so they do not read as one block, and
+     the next stage's tile turned on its side (a phone, a short sidebar) gives its cover this track */
+  --pvtrack-row-gap:6px; --pvnext-cover-w:137px;
+  /* THE STAGE TILE: one unbroken 6px rail along the cover's bottom edge, a stage reads as how far, not as how many
+     steps. Replay is quiet but legible, Resume is the tray's own wash, Play is lit */
+  --tile-rail-h:6px; --tile-rail-break:0px;
+  --tile-foot-done-ink:rgba(var(--ink-rgb),.72); --tile-foot-resume-bg:rgba(var(--accent-rgb),.2); --tile-foot-resume-ink:var(--accent-pale); --tile-foot-resume-weight:600;
+  /* an entry row's action is a standalone pill in a wash, not a bare link */
+  --entry-act-bg:rgba(var(--accent-rgb),.14); --entry-act-ink:var(--accent-pale); --entry-act-r:var(--r-pill); --entry-act-size:var(--ctl-label-size);
+  /* THE BILL OF MATERIALS HAS ONE LEFT EDGE: every row is name, count, chevron on the card's inner pad, ruled above
+     rather than below, the count in the accent at the row's own size at every width, an open row a faint accent wash
+     with its name at 600 (core/studio.css, THE BILL OF MATERIALS IN THE BUILDER). 14px on a 20px line on every device */
+  --bom-cell-rule:0 none; --bom-row-rule:1px solid var(--line); --bom-stack-rule:0 none;
+  --bom-row-size:13px; --bom-qty-size:13px; --bom-touch-size:14px; --bom-touch-qty-size:14px;
+  --bom-row-lh:20px; --bom-head-lh:20px; --bom-row-pad-y:10px; --bom-qty-stack-size:var(--bom-qty-size); --bom-qty-stack-ink:var(--accent);
+  --bom-open-bg:rgba(var(--accent-rgb),.06); --bom-open-weight:600; --bom-chev-size:10px; --bom-count-size:12px; --bom-count-weight:400;
+  /* an open row's drawer reads at the row's own size and line, its link notes at 12px */
+  --bom-desc-size:1em; --bom-desc-lh:var(--bom-row-lh); --bom-link-size:1em; --bom-meta-size:12px;
+  /* every disclosure row's chevron is one drawn 16px mark in the accent, filling the row's 16px chevron column */
+  --bom-chev-glyph:''; --bom-chev-w:16px; --bom-chev-h:16px; --bom-chev-fill:var(--accent);
+  --bom-chev-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  /* A row that carries a tick box (the packaged sheet's tick column) gives it a leading column as wide as the chevron's */
+  --bom-tick-w:16px;
+  /* THE MARK: the one box the Builder draws for "this one". A choice row wears it (core/chrome.css .chrome-choice-mark)
+     and so does a tick box, filled in the primary with a ring once chosen. A tick draws its check in the lit ink. */
+  --mark-size:13px; --mark-edge:rgba(var(--ink-rgb),.34); --mark-fill:var(--m-ui-state-active);
+  --mark-on-edge:var(--accent); --mark-on-fill:var(--primary); --mark-on-ring:0 0 0 3px rgba(var(--primary-rgb),.16);
+  --mark-hover-edge:rgba(var(--accent-rgb),.42); --mark-check-ink:var(--lit-ink);
+  --mark-check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.4 6.6 11.4 12.5 4.8' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  /* a Download or About card: the count beside its title at 500 */
+  --deliv-count-weight:500;
+  /* A DIALOG IS ONE BOX, CONCENTRIC. Its buttons are the 42px standalone pills, the same on a pointer and on touch,
+     set in from the card's edges by one inset, and the card's radius is that inset plus the pill's own radius plus its
+     1px edge, so the corners run parallel (8 + 21 + 1 = 30). The close is the 36px control in the head's corner, set
+     in by what keeps its corner parallel to the card's too (30 - 18 - 1 = 11). No head or foot band: one surface. */
+  --dlg-inset:8px; --dlg-btn-h:var(--ctl-btn-h); --dlg-r:calc(var(--dlg-inset) + var(--dlg-btn-h) / 2 + 1px);
+  --dlg-close-h:var(--ctl-icon); --dlg-close-inset:calc(var(--dlg-r) - var(--dlg-close-h) / 2 - 1px);
+  --dlg-shadow:0 16px 40px -12px rgba(0,0,0,.6);
+  --dlg-head-rule:0 none; --dlg-head-bg:transparent; --dlg-foot-rule:0 none; --dlg-foot-bg:transparent;
+  --dlg-title-size:var(--m-ui-type-title); --dlg-title-lh:1.3; --dlg-title-weight:700;
+  --dlg-msg-size:14px; --dlg-msg-lh:1.55; --dlg-msg-ink:var(--note-ink);
+  --dlg-close-bg:rgba(var(--ink-rgb),.04); --dlg-close-ink:rgba(var(--ink-rgb),.72);
+  --dlg-btn-font:600 var(--ctl-label-size)/1 var(--font); --dlg-btn-bg:rgba(var(--ink-rgb),.06); --dlg-btn-edge:rgba(var(--ink-rgb),.1); --dlg-btn-bg-hover:rgba(var(--ink-rgb),.1);
+  --qrlink-r:10px; --qrlink-size:12px; --qrcard-r:10px;
+  /* the Introduction's pages, the hero and a deciding page alike: title, paragraphs, the gap between the kicker,
+     the title and the body, the gap between paragraphs, and the measure (core/studio.css restates them per device) */
+  --intro-title-size:28px; --intro-text-size:15px; --intro-gap:14px; --intro-para-gap:14px; --intro-measure:48ch;
+  --intro-kicker-track:.11em; }

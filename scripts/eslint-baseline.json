@@ -1,0 +1,371 @@
+{
+  "format": "monolith-eslint-baseline-v1",
+  "files": {
+    "builder/boot-gate-source.test.ts": {
+      "garden/no-source-text": 2
+    },
+    "builder/callout-pin.layout.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "builder/header-module-source.test.ts": {
+      "garden/no-source-text": 4
+    },
+    "builder/initial-route.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "builder/island-endscroll-source.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "builder/legend-copies.test.ts": {
+      "garden/no-source-text": 3
+    },
+    "builder/playback.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "builder/reader-surfaces-source.test.ts": {
+      "garden/no-source-text": 15
+    },
+    "builder/route-lease.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/boot-concurrency.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/config-ui.test.ts": {
+      "garden/no-source-text": 2
+    },
+    "core/consumer-magazine-motion.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 13
+    },
+    "core/environment-fallback.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 5
+    },
+    "core/gizmo-views.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 4,
+      "@typescript-eslint/restrict-template-expressions": 1
+    },
+    "core/island-body.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/island-foot.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/island-frame.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/island-head.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/island-rhythm.test.ts": {
+      "garden/no-source-text": 2
+    },
+    "core/look-intensity-grid.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/narration-duplicates.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 8
+    },
+    "core/parametric-scene.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-non-null-assertion": 9,
+      "@typescript-eslint/no-unsafe-assignment": 7
+    },
+    "core/parts-tracker.test.ts": {
+      "garden/no-source-text": 2
+    },
+    "core/path-belt-driver.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 4
+    },
+    "core/path-belt.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 17,
+      "@typescript-eslint/no-unsafe-assignment": 1,
+      "@typescript-eslint/no-unsafe-member-access": 4
+    },
+    "core/playback-parity.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 8
+    },
+    "core/scene-environment.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/size-recipe.test.ts": {
+      "@typescript-eslint/no-explicit-any": 4,
+      "@typescript-eslint/no-non-null-assertion": 31,
+      "@typescript-eslint/no-unnecessary-type-assertion": 1,
+      "@typescript-eslint/no-unsafe-argument": 3,
+      "@typescript-eslint/no-unsafe-assignment": 6,
+      "@typescript-eslint/no-unsafe-call": 1,
+      "@typescript-eslint/no-unsafe-member-access": 19,
+      "@typescript-eslint/no-unsafe-return": 1,
+      "@typescript-eslint/restrict-template-expressions": 4
+    },
+    "core/stage-tile-cover.test.ts": {
+      "garden/no-source-text": 2
+    },
+    "core/stage-tracker.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/step-assembly-source.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/step-callout.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "core/step-note.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "scripts/affected.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "scripts/check_stage_admission.test.ts": {
+      "@typescript-eslint/no-unsafe-assignment": 13,
+      "@typescript-eslint/no-unsafe-call": 5,
+      "@typescript-eslint/no-unsafe-member-access": 30,
+      "@typescript-eslint/no-unsafe-return": 1
+    },
+    "tests/pipeline/builder_data_assets.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "tests/pipeline/builder_runtime_assets.test.ts": {
+      "garden/no-source-text": 9
+    },
+    "tests/pipeline/deploy_builder.test.ts": {
+      "garden/no-source-text": 7
+    },
+    "tests/pipeline/package_builder_deploy.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 1,
+      "garden/no-source-text": 4
+    },
+    "tests/server/authoring_fixture.support.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-unsafe-member-access": 2
+    },
+    "tests/server/browser_build.test.ts": {
+      "garden/no-source-text": 1
+    },
+    "tests/server/builder_contexts.test.ts": {
+      "@typescript-eslint/no-unsafe-assignment": 1,
+      "@typescript-eslint/no-unsafe-member-access": 1
+    },
+    "tests/server/builder_static_transport.test.ts": {
+      "garden/no-source-text": 2
+    },
+    "tests/server/cad_source_identity.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 3
+    },
+    "tests/server/frames_builder_step_shots.test.ts": {
+      "@typescript-eslint/no-explicit-any": 4,
+      "@typescript-eslint/no-implied-eval": 3,
+      "@typescript-eslint/no-unsafe-assignment": 2,
+      "@typescript-eslint/no-unsafe-call": 3,
+      "@typescript-eslint/no-unsafe-return": 1
+    },
+    "tests/server/joins.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-meaningless-void-operator": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 31,
+      "@typescript-eslint/no-unsafe-argument": 15,
+      "@typescript-eslint/no-unsafe-assignment": 13,
+      "@typescript-eslint/no-unsafe-call": 34,
+      "@typescript-eslint/no-unsafe-member-access": 74,
+      "@typescript-eslint/no-unsafe-return": 22,
+      "@typescript-eslint/restrict-template-expressions": 1
+    },
+    "tests/server/joins_author.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-meaningless-void-operator": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 12,
+      "@typescript-eslint/no-unsafe-assignment": 3,
+      "@typescript-eslint/no-unsafe-call": 2,
+      "@typescript-eslint/no-unsafe-member-access": 2,
+      "@typescript-eslint/no-unsafe-return": 3
+    },
+    "tests/server/joins_callout_label.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-non-null-assertion": 7,
+      "@typescript-eslint/no-unnecessary-type-assertion": 1,
+      "@typescript-eslint/no-unsafe-argument": 7,
+      "@typescript-eslint/no-unsafe-assignment": 4,
+      "@typescript-eslint/no-unsafe-call": 6,
+      "@typescript-eslint/no-unsafe-member-access": 10,
+      "@typescript-eslint/no-unsafe-return": 3
+    },
+    "tests/server/joins_configure.test.ts": {
+      "@typescript-eslint/no-explicit-any": 7,
+      "@typescript-eslint/no-unsafe-argument": 1,
+      "@typescript-eslint/no-unsafe-assignment": 9,
+      "@typescript-eslint/no-unsafe-call": 10,
+      "@typescript-eslint/no-unsafe-member-access": 24,
+      "@typescript-eslint/no-unsafe-return": 5
+    },
+    "tests/server/joins_deflection_bound.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 45,
+      "@typescript-eslint/no-unnecessary-type-assertion": 5,
+      "@typescript-eslint/no-unsafe-argument": 1,
+      "@typescript-eslint/no-unsafe-assignment": 3,
+      "@typescript-eslint/no-unsafe-member-access": 3
+    },
+    "tests/server/joins_gate.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-non-null-assertion": 22,
+      "@typescript-eslint/no-unsafe-assignment": 2,
+      "@typescript-eslint/no-unsafe-call": 3,
+      "@typescript-eslint/no-unsafe-member-access": 39
+    },
+    "tests/server/joins_ground.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 7
+    },
+    "tests/server/joins_landing.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 13,
+      "@typescript-eslint/no-unsafe-argument": 26,
+      "@typescript-eslint/no-unsafe-assignment": 20,
+      "@typescript-eslint/no-unsafe-call": 9,
+      "@typescript-eslint/no-unsafe-member-access": 43,
+      "@typescript-eslint/no-unsafe-return": 14
+    },
+    "tests/server/joins_pivot.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 52,
+      "@typescript-eslint/no-unnecessary-type-assertion": 2,
+      "@typescript-eslint/no-unsafe-argument": 5,
+      "@typescript-eslint/no-unsafe-assignment": 2,
+      "@typescript-eslint/no-unsafe-member-access": 9,
+      "@typescript-eslint/restrict-template-expressions": 2
+    },
+    "tests/server/joins_playback2.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-non-null-assertion": 9,
+      "@typescript-eslint/no-unnecessary-type-assertion": 6,
+      "@typescript-eslint/no-unsafe-argument": 18,
+      "@typescript-eslint/no-unsafe-assignment": 21,
+      "@typescript-eslint/no-unsafe-call": 18,
+      "@typescript-eslint/no-unsafe-member-access": 72,
+      "@typescript-eslint/no-unsafe-return": 9
+    },
+    "tests/server/joins_port_intent.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-non-null-assertion": 7,
+      "@typescript-eslint/no-unsafe-assignment": 1,
+      "@typescript-eslint/no-unsafe-call": 2,
+      "@typescript-eslint/no-unsafe-member-access": 8
+    },
+    "tests/server/joins_port_proof.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-non-null-assertion": 15,
+      "@typescript-eslint/no-unnecessary-type-assertion": 3,
+      "@typescript-eslint/no-unsafe-call": 5,
+      "@typescript-eslint/no-unsafe-member-access": 11
+    },
+    "tests/server/joins_proof.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-meaningless-void-operator": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 4,
+      "@typescript-eslint/no-unsafe-argument": 8,
+      "@typescript-eslint/no-unsafe-assignment": 12,
+      "@typescript-eslint/no-unsafe-call": 4,
+      "@typescript-eslint/no-unsafe-member-access": 21
+    },
+    "tests/server/joins_reads.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 6,
+      "@typescript-eslint/no-unsafe-argument": 1,
+      "@typescript-eslint/no-unsafe-call": 1,
+      "@typescript-eslint/no-unsafe-member-access": 4,
+      "@typescript-eslint/no-unsafe-return": 2
+    },
+    "tests/server/joins_review2.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-meaningless-void-operator": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 9,
+      "@typescript-eslint/no-unsafe-argument": 6,
+      "@typescript-eslint/no-unsafe-assignment": 3,
+      "@typescript-eslint/no-unsafe-call": 6,
+      "@typescript-eslint/no-unsafe-member-access": 11,
+      "@typescript-eslint/no-unsafe-return": 7
+    },
+    "tests/server/joins_review3.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-meaningless-void-operator": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 11,
+      "@typescript-eslint/no-unsafe-argument": 7,
+      "@typescript-eslint/no-unsafe-assignment": 7,
+      "@typescript-eslint/no-unsafe-call": 4,
+      "@typescript-eslint/no-unsafe-member-access": 14,
+      "@typescript-eslint/no-unsafe-return": 2
+    },
+    "tests/server/joins_review5.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 6
+    },
+    "tests/server/joins_review5_clip.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 13,
+      "@typescript-eslint/no-unnecessary-type-assertion": 2
+    },
+    "tests/server/joins_round6.test.ts": {
+      "@typescript-eslint/no-explicit-any": 2,
+      "@typescript-eslint/no-unnecessary-type-assertion": 4,
+      "@typescript-eslint/no-unsafe-argument": 5,
+      "@typescript-eslint/no-unsafe-assignment": 22,
+      "@typescript-eslint/no-unsafe-call": 20,
+      "@typescript-eslint/no-unsafe-member-access": 69,
+      "@typescript-eslint/no-unsafe-return": 11
+    },
+    "tests/server/joins_scene.test.ts": {
+      "@typescript-eslint/no-explicit-any": 1,
+      "@typescript-eslint/no-unnecessary-type-assertion": 4,
+      "@typescript-eslint/no-unsafe-argument": 2,
+      "@typescript-eslint/no-unsafe-assignment": 1,
+      "@typescript-eslint/no-unsafe-call": 1,
+      "@typescript-eslint/no-unsafe-member-access": 11,
+      "@typescript-eslint/no-unsafe-return": 4,
+      "@typescript-eslint/restrict-template-expressions": 1
+    },
+    "tests/server/joins_seated_contact.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 6,
+      "@typescript-eslint/no-unsafe-assignment": 1,
+      "@typescript-eslint/no-unsafe-member-access": 6
+    },
+    "tests/server/joins_sizes.support.ts": {
+      "@typescript-eslint/no-explicit-any": 2,
+      "@typescript-eslint/no-unnecessary-type-assertion": 1
+    },
+    "tests/server/joins_sizes.test.ts": {
+      "@typescript-eslint/no-explicit-any": 2,
+      "@typescript-eslint/no-non-null-assertion": 6,
+      "@typescript-eslint/no-unsafe-assignment": 1,
+      "@typescript-eslint/no-unsafe-call": 2,
+      "@typescript-eslint/no-unsafe-member-access": 5
+    },
+    "tests/server/joins_start_path.test.ts": {
+      "@typescript-eslint/no-explicit-any": 2,
+      "@typescript-eslint/no-non-null-assertion": 37,
+      "@typescript-eslint/no-unnecessary-type-assertion": 7,
+      "@typescript-eslint/no-unsafe-argument": 7,
+      "@typescript-eslint/no-unsafe-assignment": 6,
+      "@typescript-eslint/no-unsafe-call": 9,
+      "@typescript-eslint/no-unsafe-member-access": 25,
+      "@typescript-eslint/no-unsafe-return": 3
+    },
+    "tests/server/joins_teaching.test.ts": {
+      "@typescript-eslint/no-non-null-assertion": 16
+    },
+    "tests/server/joins_views.test.ts": {
+      "@typescript-eslint/no-explicit-any": 2,
+      "@typescript-eslint/no-non-null-assertion": 9,
+      "@typescript-eslint/no-unnecessary-type-assertion": 11,
+      "@typescript-eslint/no-unsafe-argument": 17,
+      "@typescript-eslint/no-unsafe-assignment": 7,
+      "@typescript-eslint/no-unsafe-call": 6,
+      "@typescript-eslint/no-unsafe-member-access": 28,
+      "@typescript-eslint/no-unsafe-return": 5
+    },
+    "tests/server/joins_working.test.ts": {
+      "@typescript-eslint/no-explicit-any": 22,
+      "@typescript-eslint/no-non-null-assertion": 86,
+      "@typescript-eslint/no-unnecessary-type-assertion": 5,
+      "@typescript-eslint/no-unsafe-argument": 9,
+      "@typescript-eslint/no-unsafe-assignment": 6,
+      "@typescript-eslint/no-unsafe-call": 6,
+      "@typescript-eslint/no-unsafe-member-access": 43,
+      "@typescript-eslint/no-unsafe-return": 5
+    }
+  }
+}

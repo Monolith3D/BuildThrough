@@ -1,0 +1,17 @@
+{
+  "name": "SYN-2040",
+  "profile": "2040",
+  "units": "mm",
+  "widthU_mm": 40,
+  "widthV_mm": 20,
+  "curveCount": 6,
+  "source": "synthetic test fixture",
+  "curves": [
+    { "t": "line", "a": [-20, -10], "b": [20, -10] },
+    { "t": "line", "a": [20, -10], "b": [20, 10] },
+    { "t": "line", "a": [20, 10], "b": [-20, 10] },
+    { "t": "line", "a": [-20, 10], "b": [-20, -10] },
+    { "t": "circle", "c": [-10, 0], "r": 2.1 },
+    { "t": "circle", "c": [10, 0], "r": 2.1 }
+  ]
+}

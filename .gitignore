@@ -1,0 +1,74 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# JavaScript and editor state
+node_modules/
+.idea/
+.vscode/
+*.swp
+
+# The browser runtime compiled from the .ts beside each file (tsconfig.json).
+# npm run build, the dev server and the Builder packager write it.
+/assets/monolith-ui-primitives.js
+/assets/monolith-ui-primitives.js.map
+/builder/**/*.js
+/builder/**/*.js.map
+/core/**/*.js
+/core/**/*.js.map
+
+# Workspace-local control surfaces at any depth
+**/.*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/.github/**
+!/.githooks/
+/.githooks/*
+!/.githooks/pre-commit
+!/**/.gitkeep
+
+# Secrets and machine-local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.log
+*.orig
+*.rej
+*.tmp
+
+# Projects kept outside the repository: a local registry of their datasets (the schema of
+# core/datasets.registry.json, merged on every read) and their data, usually a link to private storage.
+/core/datasets.local.json
+/variants/private
+/variants/_settings/builder.local.json
+/variants/_printers/bases.local.json
+/variants/_printers/parts/
+
+# Builder scratch state. Durable local runtime state is outside this repository.
+.studio-state/
+.tmp/
+_qa/
+studio-wip.html
+variants/_backup/
+# A join graph's local author notes (server/joins/store.ts).
+variants/_joins/*/graph.notes.json
+pipeline/_work/
+
+# Local visual checks
+_design/_probe_shots/
+_design/smoke_out/
+_design/.guide-mobile-audit/
+_design/wip-iterations/
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+
+# Local tool cache
+.impeccable/

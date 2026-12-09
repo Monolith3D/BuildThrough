@@ -1,0 +1,4 @@
+# The OpenCascade Python environment of the nightly native geometry job, matching the local OCP version.
+cadquery-ocp==7.9.3.1.1
+numpy==2.4.6
+scipy==1.17.1

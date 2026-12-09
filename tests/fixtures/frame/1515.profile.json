@@ -1,0 +1,16 @@
+{
+  "name": "SYN-1515",
+  "profile": "1515",
+  "units": "mm",
+  "widthU_mm": 15,
+  "widthV_mm": 15,
+  "curveCount": 5,
+  "source": "synthetic test fixture",
+  "curves": [
+    { "t": "line", "a": [-7.5, -7.5], "b": [7.5, -7.5] },
+    { "t": "line", "a": [7.5, -7.5], "b": [7.5, 7.5] },
+    { "t": "line", "a": [7.5, 7.5], "b": [-7.5, 7.5] },
+    { "t": "line", "a": [-7.5, 7.5], "b": [-7.5, -7.5] },
+    { "t": "circle", "c": [0, 0], "r": 1.65 }
+  ]
+}

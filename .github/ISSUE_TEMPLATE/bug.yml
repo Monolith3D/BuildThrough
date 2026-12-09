@@ -1,0 +1,63 @@
+name: Bug report
+description: Report something in the Builder that is broken or gives a wrong result
+title: "[Bug]: "
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One problem per issue keeps the fix and the discussion in one place. Search the open issues first.
+        Ideas and feature requests belong in [Ideas](https://github.com/Monolith3D/BuildThrough/discussions/categories/ideas) in Discussions.
+        A security problem goes to a [private report](https://github.com/Monolith3D/BuildThrough/security/advisories/new) instead. Questions and build help are quicker on the [Monolith Discord](https://discord.gg/monolith3d).
+        If a guide step, a part or a bill of materials could make a build unsafe, say so in the first line.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where it happens
+      options:
+        - The hosted Builder
+        - A Builder served from a checkout
+        - Import of a STEP export
+        - The join graph, its command line or its MCP server
+        - Packaging a Builder bundle
+        - The checks, tests or repository tooling
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: Project and configuration
+      description: The project the address names, and the options you chose in Configure, if it happens in a guide.
+      placeholder: "<project>, <configuration>, stage 3 step 4"
+  - type: textarea
+    id: what
+    attributes:
+      label: The problem
+      description: Describe the result you got and the result you were looking for.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Number each action from a fresh page load or a clean checkout to the problem. For a command, include the full command line and what it printed.
+      placeholder: |
+        1. Open the Builder on a project
+        2. Choose a build size in Configure
+        3. Go to stage 2, step 5
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and platform
+      description: Copy the whole version line from the Builder's About page, commit included, or give the commit of your checkout. Add the browser and operating system.
+      placeholder: "2026.11.03 · 1a2b3c4, Firefox 140, Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Attachments
+      description: Drag images, a screen recording or a log file here. Crop or blur anything personal, and never paste secrets.

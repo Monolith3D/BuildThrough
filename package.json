@@ -1,0 +1,31 @@
+{
+  "name": "buildthrough",
+  "description": "Interactive 3D assembly guides made from a project's CAD",
+  "license": "MIT",
+  "repository": "github:Monolith3D/BuildThrough",
+  "engines": { "node": ">=24.2" },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/typecheck.ts",
+    "serve": "node scripts/serve.ts",
+    "typecheck": "node scripts/typecheck.ts --noEmit",
+    "typecheck:node": "node scripts/typecheck-node.ts",
+    "typecheck:tests": "node scripts/typecheck-tests.ts",
+    "lint": "node scripts/check.ts --lower-lint-baseline",
+    "test": "node scripts/run_js_tests.ts",
+    "check": "node scripts/check.ts",
+    "parity": "node scripts/engine_parity.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "@types/three": "0.179.0",
+    "eslint": "10.11.0",
+    "playwright": "1.63.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.70.1"
+  },
+  "dependencies": {
+    "three": "0.179.1"
+  }
+}

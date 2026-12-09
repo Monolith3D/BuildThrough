@@ -1,0 +1,40 @@
+import { readBuilderRoute } from '../core/builder-route.js';
+import { loadBuilderSettings } from '../core/builder-settings.js';
+import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
+import { DOWNLOADS_SURFACE } from '../core/download-page.js';
+import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
+import { SETTINGS_STATE } from '../core/state-settings.js';
+import { admittedProject, needsProjectRuntime } from './project-gallery.js';
+import { showErrorBanner } from '../core/status-chrome.js';
+
+(function measureScrollbarGutter(){
+  try{
+    const probe=document.createElement('div');
+    probe.style.cssText='position:absolute;top:-9999px;left:-9999px;width:100px;height:100px;overflow-y:scroll;scrollbar-gutter:stable;scrollbar-width:thin';
+    document.body.appendChild(probe);
+    const gutter=probe.offsetWidth-probe.clientWidth;
+    probe.remove();
+    document.documentElement.style.setProperty('--sb-gutter', Math.max(0,gutter)+'px');
+  }catch(_){ document.documentElement.style.setProperty('--sb-gutter','0px'); }
+})();
+
+try{
+  await loadBuilderSettings();
+  const route=readBuilderRoute(location);
+  const surfaces=(SETTINGS_STATE.BUILDER_SETTINGS as {phaseSurfaces?:unknown}|null)?.phaseSurfaces;
+  if(route.project&&configuredSurfaceEnabled(DOWNLOADS_SURFACE,route.project,surfaces)){
+    await (await import('./downloads-entry.js')).bootDownloads(route.project);
+  } else {
+  const picker=projectsListedHere()?await import('./project-picker.js'):null;
+  const items=picker?await picker.installProjectPicker():[];
+  if(picker&&!route.project) picker.renderProjectPicker(items);
+  else if(!admittedProject(route)) leaveForProjects({replace:true});
+  else if(needsProjectRuntime(route)) await import('./app.js');
+  else if(!await (await import('./gallery-entry.js')).bootGallery()) await import('./app.js');
+  }
+}catch(error){
+  document.getElementById('loadOverlay')?.remove();
+  document.body.classList.add('bootfailed');
+  showErrorBanner(error instanceof Error?error.message:String(error), {prefix:'This build could not load: ', recover:{home:()=>leaveForProjects()}});
+  console.error(error);
+}

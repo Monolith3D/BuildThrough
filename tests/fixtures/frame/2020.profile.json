@@ -1,0 +1,16 @@
+{
+  "name": "SYN-2020",
+  "profile": "2020",
+  "units": "mm",
+  "widthU_mm": 20,
+  "widthV_mm": 20,
+  "curveCount": 5,
+  "source": "synthetic test fixture",
+  "curves": [
+    { "t": "line", "a": [-10, -10], "b": [10, -10] },
+    { "t": "line", "a": [10, -10], "b": [10, 10] },
+    { "t": "line", "a": [10, 10], "b": [-10, 10] },
+    { "t": "line", "a": [-10, 10], "b": [-10, -10] },
+    { "t": "circle", "c": [0, 0], "r": 2.1 }
+  ]
+}

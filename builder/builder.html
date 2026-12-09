@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>BuildThrough</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!-- Inter, the Builder's one family, loaded at the weights its roles use: without a loaded face each platform drew the
+     Builder in its own system face (San Francisco, Segoe, Ubuntu). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/assets/monolith-ui-contracts.css">
+<link rel="stylesheet" href="/assets/monolith-ui-primitives.css">
+<script src="/assets/monolith-ui-primitives.js" defer></script>
+<link rel="stylesheet" href="core/tokens.css">   <!-- design tokens: the single :root source -->
+<link rel="stylesheet" href="core/types.css">    <!-- named text/style TYPES (.t-title, …), after tokens, before <style> -->
+<link rel="stylesheet" href="core/showroom.css">  <!-- CORE: showroom backdrop -->
+<link rel="stylesheet" href="core/chrome.css">    <!-- CORE: shared chrome (dialogs) -->
+<!-- SHARED PRE-PAINT BLOCK. The inline block below sets the device mode synchronously, before first paint, so it
+     cannot become a module or a fetched file. core/pre-paint-block.test.ts pins it. -->
+<script>
+/* DEVICE MODE - interaction model, NOT viewport size. A fine pointer (mouse/trackpad) anywhere ⇒ keyboard-capable ⇒
+   DESKTOP (html.dev-pointer, keycaps shown). Pure touch (no fine pointer at all) ⇒ html.dev-touch (keycaps hidden - no
+   keyboard to advertise). `any-pointer:fine` keeps a touchscreen laptop / 2-in-1 in desktop mode (it has a trackpad+keyboard).
+   Set SYNCHRONOUSLY here (before any paint) so keycaps never flash; re-evaluated live so pairing a mouse to a tablet flips it.
+   This is the device axis; @media width still owns pure layout (columns, bottom-sheet, hiding the journey/name). */
+(function(){ var c=document.documentElement.classList, mm=window.matchMedia;
+  if(!mm){ c.add('dev-pointer'); return; }   // no matchMedia (ancient) → safe default = desktop (keycaps shown, harmless)
+  var fine=mm('(hover:hover) and (pointer:fine)'), anyFine=mm('(any-pointer:fine)');
+  function apply(){ var d=fine.matches||anyFine.matches; c.toggle('dev-pointer',d); c.toggle('dev-touch',!d); }
+  apply();
+  try{ fine.addEventListener('change',apply); anyFine.addEventListener('change',apply); }
+  catch(e){ try{ fine.addListener(apply); anyFine.addListener(apply); }catch(_){} }   // Safari <14 fallback
+})();
+</script>
+<link rel="stylesheet" href="core/studio.css">
+<link rel="stylesheet" href="core/edge-fade.css">   <!-- island edge fades: no scrollbar, a 28px fade at whichever end has more -->
+</head>
+<body class="m-ui-root">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<script type="module" src="./builder/main.js"></script>
+</body>
+</html>

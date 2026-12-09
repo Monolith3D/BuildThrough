@@ -1,0 +1,228 @@
+# The repository's checks. One Linux job, `checks`, checks a pull request into main once it is
+# ready for review, running only what its change needs (scripts/ci/plan.ts). A draft runs nothing.
+# The nightly run and a manual run check main fully, and also run the native geometry tests and the
+# Windows-only tests on a Windows runner. No separately configured secret is used: private CAD
+# sources, private records and the private-term list stay on the machines that have them, and the
+# tests that need them skip here with a reason.
+name: Checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its superseded run.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: checks
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: plan
+        name: Plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          args=(--event "$EVENT")
+          if [ -n "$BASE" ]; then args+=(--base "$BASE"); fi
+          node scripts/ci/plan.ts "${args[@]}"
+
+      - name: Repository check
+        run: node scripts/check_repository.ts
+      - name: Dataset integrity
+        run: node pipeline/check_dataset_native.ts
+      - name: Dataset conformance
+        run: node pipeline/check_dataset_conformance.ts --all
+      - name: Strict TypeScript
+        run: node scripts/typecheck.ts
+      - name: Node-side TypeScript
+        run: node scripts/typecheck-node.ts
+      - name: Test fixture TypeScript
+        run: node scripts/typecheck-tests.ts
+      # The ESLint ratchet (scripts/eslint-baseline.json) fails when any file or rule rises above its baseline.
+      - name: ESLint ratchet
+        env:
+          # The type-aware rules hold the whole program in memory, past Node's default heap.
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          node scripts/check.ts --lower-lint-baseline
+          git diff --quiet scripts/eslint-baseline.json || echo "::notice::The lint baseline can come down: node scripts/check.ts --lower-lint-baseline"
+      # The source server boots read-only and serves the registry and its resources.
+      - name: Source HTTP smoke
+        run: |
+          node --input-type=module -e "import { httpSmoke } from './scripts/check.ts'; process.exitCode = (await httpSmoke(process.execPath)) ? 0 : 1;"
+      - name: CI helper tests
+        run: node --test 'scripts/ci/*.test.ts'
+      - name: Workflow lint
+        env:
+          ACTIONLINT: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT}/actionlint_${ACTIONLINT}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      # What the tests and packaging need, fetched only when they run, and cached.
+      - if: steps.plan.outputs.browser == 'true'
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.browser == 'true'
+        id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.plan.outputs.browser == 'true' && steps.chromium.outputs.cache-hit != 'true'
+        run: node node_modules/playwright/cli.js install chromium
+      - if: steps.plan.outputs.tests != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: scripts/ci/requirements.txt
+      # numpy for the tests that drive the Python mesh helpers.
+      - if: steps.plan.outputs.tests != ''
+        run: python -m pip install -r scripts/ci/requirements.txt
+      # The STEP kernel, checked against its pinned hashes (scripts/cache-step-kernel.ts).
+      - if: steps.plan.outputs.tests != '' || steps.plan.outputs.packaging == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/step-kernel
+          key: step-kernel-${{ hashFiles('scripts/cache-step-kernel.ts') }}
+
+      - if: steps.plan.outputs.tests != ''
+        name: JavaScript tests
+        env:
+          FILES: ${{ steps.plan.outputs.tests }}
+          STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
+        run: |
+          # shellcheck disable=SC2086 # the file list splits on spaces
+          node scripts/ci/run-tests.ts --require-step-kernel $FILES
+      # The size ratchet (scripts/garden.ts).
+      - if: steps.plan.outputs.garden == 'true'
+        name: Garden
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
+        run: node scripts/garden.ts check --base "$BASE"
+      # The test files with full-only cases, which the test step skips, run here with --full.
+      - if: steps.plan.outputs.packaging == 'true'
+        name: Packaging tests, full-only cases included
+        env:
+          FILES: ${{ steps.plan.outputs.full_files }}
+          STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
+        run: |
+          # shellcheck disable=SC2086 # the file list splits on spaces
+          node scripts/ci/run-tests.ts --full $FILES
+      # The generated-Builder browser journey of `node scripts/check.ts --full` stays local: without a
+      # GPU, Configure renders too slowly for its waits.
+      # Only when the registry lists a project: a checkout without one has no bundle to make.
+      - if: steps.plan.outputs.release == 'true'
+        name: Enabled release package
+        run: node pipeline/package_builder_deploy.ts --out "$RUNNER_TEMP/builder" --report "$RUNNER_TEMP/package.json"
+
+  # Nightly and manual runs only. The native CAD worker reads its memory through the Windows API,
+  # so the native geometry tests and the WINDOWS_ONLY files of scripts/ci/plan.ts run here,
+  # with OpenCascade from PyPI and SolidCraft from its official release, until they run on Linux.
+  windows:
+    name: Native geometry and Windows-only tests
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOLIDCRAFT: 0.18.4
+      SOLIDCRAFT_SHA256: 25b4f7e6a2089f12ffbd84d66a33808ddf3c883c9b4b121539af34a075523062
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: plan
+        name: Plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/plan.ts --event "$EVENT"
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.chromium.outputs.cache-hit != 'true'
+        run: node node_modules/playwright/cli.js install chromium
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/step-kernel
+          key: step-kernel-${{ hashFiles('scripts/cache-step-kernel.ts') }}
+          enableCrossOsArchive: true
+      # The OpenCascade bindings from PyPI, in a cached virtual environment.
+      - id: venv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/occt-venv
+          key: occt-venv-${{ runner.os }}-py3.11-${{ hashFiles('scripts/ci/requirements-native.txt') }}
+      - if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv ~/occt-venv
+          ~/occt-venv/Scripts/python.exe -m pip install --no-cache-dir -r scripts/ci/requirements-native.txt
+      # SolidCraft from the official release, pinned and checked against its SHA256SUMS.txt.
+      - id: solidcraft
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/solidcraft
+          key: solidcraft-${{ runner.os }}-${{ env.SOLIDCRAFT }}-${{ env.SOLIDCRAFT_SHA256 }}
+      - if: steps.solidcraft.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/tangency-labs/solidcraft/releases/download/v${SOLIDCRAFT}"
+          archive="solidcraft-${SOLIDCRAFT}-windows-x64-portable.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -O "$base/$archive" -O "$base/SHA256SUMS.txt"
+          grep " $archive\$" SHA256SUMS.txt | sha256sum -c -
+          echo "$SOLIDCRAFT_SHA256  $archive" | sha256sum -c -
+          7z x -y -o"$HOME/solidcraft" "$archive" > /dev/null
+      - name: Engines
+        run: |
+          cli=$(find ~/solidcraft -type f -name solidcraft-cli.exe | head -n 1)
+          test -n "$cli"
+          "$cli" --version
+          python=~/occt-venv/Scripts/python.exe
+          "$python" -c "import OCP, numpy, scipy; print('OCP', OCP.__version__)"
+          {
+            echo "SOLIDCRAFT_CLI=$(cygpath -w "$cli")"
+            echo "STUDIO_NATIVE_OCCT_PYTHON=$(cygpath -w "$python")"
+            echo "JOINS_OCCT_PYTHON=$(cygpath -w "$python")"
+          } >> "$GITHUB_ENV"
+      - name: Tests
+        env:
+          FILES: ${{ steps.plan.outputs.windows_files }}
+          JOINS_LANES: '1'
+          STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
+        # One file at a time: the native engines are sized for a single file here.
+        run: |
+          # shellcheck disable=SC2086 # the file list splits on spaces
+          node scripts/ci/run-tests.ts --require-step-kernel --jobs=1 $FILES

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "_rev": 1,
+  "records": {
+    "config.option.vertical.20": { "body": "2020 vertical uprights." },
+    "config.option.vertical.44": { "body": "4040 vertical uprights." },
+    "config.option.vertical.44R": { "body": "4040 rounded vertical uprights." },
+    "config.option.horizontal.20": { "body": "2020 horizontal members." },
+    "config.option.horizontal.24": { "body": "2040 horizontal members." },
+    "config.option.horizontal.M": { "body": "4040 horizontal members." },
+    "config.option.brackets.N": { "body": "No corner brackets." },
+    "config.option.brackets.M": { "body": "Bolt-on corner brackets." },
+    "config.option.door.N": { "body": "No front door." },
+    "config.option.door.E": { "body": "External overlap door." },
+    "config.option.door.F": { "body": "Flush inset door." },
+    "config.option.doorprofile.15": { "body": "1515 door frame." },
+    "config.option.doorprofile.20": { "body": "2020 door frame." },
+    "config.option.panel.3": { "body": "3 mm panels." },
+    "config.option.panel.5": { "body": "5 mm panels." },
+    "config.option.gasket.N": { "body": "No panel gasket." },
+    "config.option.gasket.2": { "body": "2 mm panel gasket." },
+    "config.option.spacing.S": { "body": "Standard fastener spacing." },
+    "config.option.spacing.T": { "body": "Tight fastener spacing." },
+    "config.option.coverage.S": { "body": "Standard panel coverage." },
+    "config.option.coverage.F": { "body": "Full panel coverage." },
+    "config.option.finish.B": { "body": "Black anodized extrusions." },
+    "config.option.finish.N": { "body": "Natural anodized extrusions." }
+  }
+}

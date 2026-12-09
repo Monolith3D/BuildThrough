@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {test} from 'node:test';
+import {box,writeGlb} from './glb.support.ts';
+import type {Mesh} from './glb.support.ts';
+import {emptyGraph,normalizeJoin} from '../../server/joins/model.ts';
+import type {Problem} from '../../server/joins/model.ts';
+import type {Occurrence,Project,Sample} from '../../server/joins/project.ts';
+import {buildModel} from '../../server/joins/resolve.ts';
+import {differences} from '../../server/joins/repeat.ts';
+import {transformPoint} from '../../server/joins/vec.ts';
+import type {Vec3} from '../../server/joins/vec.ts';
+
+// A hollow prism with a deliberately displaced component origin. Opposite cap
+// quads use different diagonals, so surface equivalence needs more than equal triangles.
+function tube(holeOffset=0):Mesh {
+  const vertices:number[][]=[],faces:number[][]=[];
+  for(const z of [-4,4])for(const [radius,dx] of [[3,0],[1,holeOffset]] as const)for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]] as const)vertices.push([5+x*radius+dx,y*radius,z]);
+  const quad=(a:number,b:number,c:number,d:number,flip=false)=>faces.push(...(flip?[[a,b,d],[b,c,d]]:[[a,b,c],[a,c,d]]));
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4;quad(i,j,j+8,i+8);quad(i+4,i+12,j+12,j+4);
+    quad(i,i+4,j+4,j,i%2===0);quad(i+8,j+8,j+12,i+12,i%2===1);
+  }
+  return{vertices,faces};
+}
+function fixture(holeOffset=0,shift=0,meshPresent=true){
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'joins-shape-repeat-'));
+  const mesh=tube(holeOffset),occ=new Map<string,Occurrence>();
+  for(const [id,geomId,world] of [
+    ['bodyA','body',[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]],
+    ['bodyB','body',[[1,0,0,100],[0,1,0,0],[0,0,1,0],[0,0,0,1]]],
+    ['tubeA','tube',[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]],
+    ['tubeB','tube',[[-1,0,0,110+shift],[0,-1,0,0],[0,0,1,0],[0,0,0,1]]],
+  ] as [string,string,number[][]][]){
+    const local=geomId==='tube'?{min:[2,-3,-4] as Vec3,max:[8,3,4] as Vec3}:{min:[-10,-10,-1] as Vec3,max:[10,10,1] as Vec3};
+    const corners=Array.from({length:8},(_,i)=>transformPoint(world,[i&1?local.max[0]:local.min[0],i&2?local.max[1]:local.min[1],i&4?local.max[2]:local.min[2]]));
+    const min=[0,1,2].map(i=>Math.min(...corners.map(p=>p[i]??0))) as Vec3,max=[0,1,2].map(i=>Math.max(...corners.map(p=>p[i]??0))) as Vec3;
+    occ.set(id,{key:'occ|'+id,occId:id,geomId,name:geomId,path:[id],scope:[],world,box:{min,max},local,center:min.map((v,i)=>(v+(max[i]??0))/2) as Vec3,fastener:null,deflection:null});
+  }
+  fs.mkdirSync(path.join(root,'core'));fs.writeFileSync(path.join(root,'core/datasets.registry.json'),JSON.stringify({datasets:{fixture:{manifest:'manifest.json',lib:'library.glb'}}}));
+  fs.writeFileSync(path.join(root,'manifest.json'),JSON.stringify({parts:[...occ.values()].map(p=>({occId:p.occId,geomId:p.geomId,comp:p.geomId,obj:'components/'+p.geomId+'.obj'}))}));
+  if(meshPresent)fs.writeFileSync(path.join(root,'library.glb'),writeGlb([['body',box([20,20,2])],['tube',mesh]]));
+  const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:id=>occ.get(id)};
+  const project={dataset:'fixture',projectId:'fixture',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},references:new Map(),connections:[],connectionsOf:new Map(),omitted:new Set(),contentHash:'one',factsHash:'one',evaluator:null} as unknown as Project;
+  const graph=emptyGraph('fixture'),problems:Problem[]=[];
+  const join=normalizeJoin({id:'fit',base:{part:{occ:['bodyA','bodyB']}},inputs:[{part:{occ:['tubeA','tubeB']},how:{kind:'place',dir:'+z',distance:20}}]},problems);assert.ok(join);assert.deepEqual(problems,[]);graph.joins=[join];graph.presentation={steps:{fit:{title:'Fit the tube',copies:'Build the other unit'}}};
+  const model=buildModel(project,graph),sm=model.samples[0];assert.ok(sm);
+  return{root,model,sm};
+}
+
+test('full mesh symmetry proves one repeated unit despite distinct imported origins and cap diagonals',()=>{
+  const f=fixture();try{
+    const witness=differences(f.model,f.sm,'fit',['bodyA','tubeA'],['bodyB','tubeB'],'bodyA','bodyB');
+    assert.deepEqual(witness.differs,[]);assert.equal(witness.mapping.get('tubeA'),'tubeB');
+    assert.equal(f.sm.copies.classes.get('fit')?.length,1);
+  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('an asymmetric through-hole with identical outside bounds is not a repeated fit',()=>{
+  const f=fixture(.5);try{assert.equal(f.sm.copies.classes.get('fit')?.length,2);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+for(const [name,shift,mesh] of [['displaced geometry',.01,true],['unavailable geometry',0,false]] as const)test('symmetry does not admit '+name,()=>{
+  const f=fixture(0,shift,mesh);try{assert.equal(f.sm.copies.classes.get('fit')?.length,2);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});

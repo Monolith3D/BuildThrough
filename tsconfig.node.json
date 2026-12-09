@@ -1,0 +1,32 @@
+// The Node-side half of the app, type-checked.
+//
+// The browser project (tsconfig.json) is the TypeScript the pages load. The
+// Node-run TypeScript (scripts/, the pipeline's .ts helpers and the test
+// runner) runs natively under Node 24's type stripping, so it may only use
+// erasable syntax and imports its sibling .ts files by their real names. One of
+// them, scripts/validate_sequence_doc.ts, is the gate every authoring write
+// passes through.
+//
+// Node's globals are named here and nowhere else. The browser project carries
+// `"types": []`, so nothing auto-loads them into a DOM module, where Node's `setTimeout`
+// (returning `Timeout`) would shadow the DOM's (returning `number`) in a dozen files.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "sourceMap": false,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["node"]
+  },
+  "include": [
+    "scripts/**/*.ts",
+    "pipeline/**/*.ts",
+    "server/**/*.ts",
+    "types/step-kernel.d.ts"
+  ],
+  "exclude": ["node_modules/**", "**/*.test.ts"]
+}

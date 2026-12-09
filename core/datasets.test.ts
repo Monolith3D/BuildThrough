@@ -1,0 +1,89 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildDatasets, validateDatasetRegistry } from './datasets.js';
+import { buildProjects } from './projects.js';
+import { must } from './checked.js';
+
+// Registry documents as JSON: the cases below write fields and values the validator must refuse.
+const sample: {schemaVersion:number; datasets:{'sample-project':Record<string,unknown>}}={
+  schemaVersion:3,
+  datasets:{
+    'sample-project':{
+      project:'sample-project', projectLabel:'Sample Project', label:'Main assembly',
+      manifest:'variants/projects/sample-project/manifest.json',
+      base:'variants/projects/sample-project/', seq:'sample-project', instanced:true,
+      lib:'variants/projects/sample-project/shared.glb',
+      appearances:'variants/projects/sample-project/appearances.json',
+      derivedDir:'variants/projects/sample-project/derived/',
+      derived:{bom:true, provenance:true}
+    }
+  }
+};
+// Built from the sample by the first test and read again by the generator test.
+let datasets: Record<string,import('./datasets.js').DatasetRow> | undefined;
+
+test('a sample registry builds its derived paths and projects', () => {
+  assert.equal(validateDatasetRegistry(sample), true);
+  datasets=buildDatasets(sample);
+  assert.equal(must(datasets['sample-project'],'the sample-project row').matrix, 'variants/projects/sample-project/decision_matrix.json');
+  assert.equal(must(datasets['sample-project'],'the sample-project row').derivedPaths.bom, 'variants/projects/sample-project/derived/bom.json');
+  assert.equal(must(datasets['sample-project'],'the sample-project row').derivedPaths.provenance, 'variants/projects/sample-project/derived/provenance.json');
+  assert.deepEqual(buildProjects(datasets), {
+    labels:{'sample-project':'Main assembly'},
+    // description is a declared slot with no data behind it yet: a project that says nothing about
+    // itself carries the empty string rather than an absent key, so the tile has one thing to read.
+    projects:{'sample-project':{label:'Sample Project', description:'', sets:['sample-project']}}
+  });
+});
+
+test('the validator refuses bad schema, paths and fields', () => {
+  const badSchema=structuredClone(sample);
+  badSchema.schemaVersion=2;
+  assert.throws(()=>validateDatasetRegistry(badSchema), /schemaVersion must be 3/);
+  const unsafe=structuredClone(sample);
+  unsafe.datasets['sample-project'].lib='../outside.glb';
+  assert.throws(()=>validateDatasetRegistry(unsafe), /invalid path field lib/);
+  const crossProjectMesh=structuredClone(sample);
+  crossProjectMesh.datasets['sample-project'].lib='variants/projects/another-project/shared.glb';
+  assert.throws(()=>validateDatasetRegistry(crossProjectMesh), /mesh library must be project-local/);
+  const chunked=structuredClone(sample);
+  chunked.datasets['sample-project'].libParts=['variants/projects/sample-project/shared.b.glb'];
+  assert.ok(validateDatasetRegistry(chunked),'a chunked library lists its remaining chunks');
+  const strayChunk=structuredClone(sample);
+  strayChunk.datasets['sample-project'].libParts=['variants/projects/another-project/shared.b.glb'];
+  assert.throws(()=>validateDatasetRegistry(strayChunk), /mesh library parts must be project-local/);
+  const crossProjectMatrix=structuredClone(sample);
+  crossProjectMatrix.datasets['sample-project'].matrix='variants/projects/another-project/decision_matrix.json';
+  assert.throws(()=>validateDatasetRegistry(crossProjectMatrix), /decision tree must be project-local/);
+  const unknown=structuredClone(sample);
+  unknown.datasets['sample-project'].obsoleteField=true;
+  assert.throws(()=>validateDatasetRegistry(unknown), /unknown fields/);
+});
+
+test('a generated project names a known generator', () => {
+  // A generated project names WHICH generator draws its parts. The list is closed: a value no module
+  // answers to would boot a project with nothing in it and no error, so it is refused at the registry.
+  const generated=structuredClone(sample);
+  generated.datasets['sample-project'].generated='frame';
+  assert.equal(validateDatasetRegistry(generated), true);
+  assert.equal(must(buildDatasets(generated)['sample-project'],'the generated row').generated, 'frame');
+  assert.equal(must(must(datasets,'the datasets the first test built')['sample-project'],'the sample-project row').generated, undefined, 'a baked-CAD project carries no generator');
+  for(const bad of ['panel','',true,null,['frame']]){
+    const broken=structuredClone(sample);
+    broken.datasets['sample-project'].generated=bad;
+    assert.throws(()=>validateDatasetRegistry(broken), /generated must be one of: frame/);
+  }
+});
+
+
+test('optional part-name presence is a boolean and reaches the runtime row',()=>{
+ for(const present of [true,false]){
+  const registry=structuredClone(sample);
+  registry.datasets['sample-project'].partNames=present;
+  assert.equal(validateDatasetRegistry(registry),true);
+  assert.equal(buildDatasets(registry)['sample-project']?.partNames,present);
+ }
+ const invalid=structuredClone(sample);
+ invalid.datasets['sample-project'].partNames='false';
+ assert.throws(()=>validateDatasetRegistry(invalid),/partNames must be boolean/);
+});

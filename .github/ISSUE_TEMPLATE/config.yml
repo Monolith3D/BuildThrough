@@ -1,0 +1,12 @@
+# Issues open from the bug form. Ideas, questions, build help and security reports have their own routes below.
+blank_issues_enabled: false
+contact_links:
+  - name: Ideas and feature requests
+    url: https://github.com/Monolith3D/BuildThrough/discussions/categories/ideas
+    about: Suggest a capability or an improvement in Discussions, where it can take shape before it is code.
+  - name: Questions and build help
+    url: https://discord.gg/monolith3d
+    about: The Monolith Discord is the place for build questions, sourcing and getting unstuck.
+  - name: Report a security vulnerability
+    url: https://github.com/Monolith3D/BuildThrough/security/advisories/new
+    about: Report it privately, never in a public issue.

@@ -1,0 +1,50 @@
+// The tests, type-checked.
+//
+// Every test is TypeScript and runs natively under Node 24's type stripping
+// through run_js_tests.ts, so it may only use erasable syntax and imports its
+// sibling .ts helpers by their real names. The browser modules it exercises are
+// imported by their .ts names or by their emitted .js names, which Bundler
+// resolution maps back to the .ts source for the checker.
+//
+// The app's options apply unchanged, noUncheckedIndexedAccess included. A
+// fixture handed to a typed export is checked against that export's type, so an
+// incomplete fixture fails here instead of quietly taking a different branch in
+// the test. A stand-in that is partial on purpose says so where it is built
+// (core/state-doubles.support.ts, core/timeline-fixtures.support.ts). A value a
+// test expects to exist is read through core/checked.ts (browser-side tests) or
+// server/checked.ts (Node-side tests), so a missing one fails with its name.
+//
+// types/json-unknown.d.ts is left out: a test reads its own fixture files and
+// names their type where it parses them, as the Node project does.
+//
+// Node globals are named here for the same reason tsconfig.node.json names
+// them: the tests import Node builtins, and the browser project carries
+// `"types": []` so its DOM modules keep the DOM `setTimeout`. That is also why a
+// few browser modules the tests import report Node's `Timeout` where they store
+// a DOM timer id: typecheck-tests.ts leaves those to tsconfig.json.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "sourceMap": false,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
+    "paths": {
+      "@builder/*": ["./*"],
+      "*": ["./node_modules/@types/*", "./node_modules/*"]
+    }
+  },
+  "include": [
+    "builder/**/*.test.ts",
+    "core/**/*.test.ts",
+    "core/**/*.support.ts",
+    "scripts/**/*.test.ts",
+    "tests/**/*.test.ts",
+    "tests/**/*.support.ts",
+    "types/**/*.d.ts"
+  ],
+  "exclude": ["node_modules/**", "types/json-unknown.d.ts"]
+}

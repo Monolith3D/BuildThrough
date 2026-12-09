@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js is required for the Builder pre-commit checks." >&2
+  exit 2
+fi
+
+# Where a larger repository holds the Builder in a builder/ folder, the checks run there, for a commit that changes it.
+top=$(git rev-parse --show-toplevel)
+if [ ! -f "$top/scripts/check_repository.ts" ] && [ -f "$top/builder/scripts/check_repository.ts" ]; then
+  if git diff --cached --quiet -- "$top/builder"; then
+    exit 0
+  fi
+  cd "$top/builder"
+fi
+
+node scripts/clean_repository_transients.ts --apply
+node scripts/check_repository.ts
+node scripts/check_repository.ts --staged
+git diff --cached --check -- .

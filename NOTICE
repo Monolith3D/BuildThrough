@@ -1,0 +1,149 @@
+BuildThrough
+Copyright (c) 2026 Monolith3D contributors.
+The software is licensed under the MIT License (LICENSE). That licence grants
+no rights to the names, logos and other marks in this repository.
+
+Project geometry keeps the licence of its source repository, which each
+project's metadata (project.json, or datasets.registry.json in a packaged
+bundle) names as repo and repoLicense. The software licence does not replace
+it. A packaged Builder carries the same statement in
+assets/project-geometry-license.txt, and this file and the MIT License at its
+root as NOTICE.txt and LICENSE.txt.
+
+Reference parts a project shows beside its build (for example stock parts of
+the printer it fits) carry their own source and licence in that project's
+data. A packaged Builder lists them on its About page under Narration
+geometry and ships the GPL-3.0 text for those under it
+(assets/licences/GPL-3.0.txt).
+
+This file lists the third-party code and assets that are in this repository,
+in a packaged Builder, or used by the Builder at run time, with their
+licences. A packaged Builder lists the same projects on its About page.
+
+
+SHIPPED IN THIS REPOSITORY OR IN A PACKAGED BUILDER
+
+three.js 0.179.1 (r179)
+  Licence: MIT
+  Source: https://github.com/mrdoob/three.js/tree/r179
+  Use: draws the 3D view, with its OrbitControls, GLTFLoader and RGBELoader
+  add-ons. Installed from npm (package.json). Packaging copies the files it
+  needs and the licence into a bundle, in its vendor folder for three.
+  Licence text: the LICENSE file of the installed three package, and
+  <bundle>/vendor/three/LICENSE.txt in a bundle.
+
+JSZip 3.10.1
+  Licence: MIT, chosen from MIT or GPL-3.0-or-later
+  Source: https://github.com/Stuk/jszip
+  Use: packs a download into one zip file. assets/vendor/jszip-3.10.1.min.js
+  is JSZip's published browser build, which embeds the components below.
+  Licence text: assets/vendor/jszip-3.10.1.LICENSE.txt
+  Embedded components, whose copyright lines and licence texts follow
+  JSZip's own in that licence file:
+    pako 1.0.x, MIT and Zlib, https://github.com/nodeca/pako
+    lie 3.3.x, MIT, https://github.com/calvinmetcalf/lie
+    immediate 3.0.x, MIT, https://github.com/calvinmetcalf/immediate
+    setimmediate 1.0.x, MIT, https://github.com/YuzuJS/setImmediate
+
+node-qrcode 1.5.4
+  Licence: MIT
+  Source: https://github.com/soldair/node-qrcode
+  Use: draws the QR code for sharing a build. assets/vendor/qrcode-1.5.4.mjs
+  is an ES module build of the package, which embeds the component below.
+  Licence text: assets/vendor/qrcode-1.5.4.LICENSE.txt
+  Embedded component, whose copyright line and licence text follow
+  node-qrcode's own in that licence file:
+    dijkstrajs 1.0.x, MIT, https://github.com/tcort/dijkstrajs
+
+Studio Small 08 HDRI, by Sergej Majboroda, 1K
+  Licence: CC0 1.0
+  Source: https://polyhaven.com/a/studio_small_08
+  Use: lights the 3D view.
+  Licence text: assets/environments/studio_small_08.license.txt
+
+Portions of the CPython standard library
+  Licence: Python-2.0, the PSF License Agreement and its predecessors
+  Source: https://github.com/python/cpython
+  Use: the preview server's error page, its directory listing and its table
+  of file types (server/studio_app.ts) are taken from the http.server and
+  mimetypes modules. Copyright (c) 2001-2024 Python Software Foundation.
+  All Rights Reserved. The preview server is not part of a packaged Builder.
+  Licence text: server/LICENSE-PYTHON.txt
+
+Declarations derived from replicad-opencascadejs 1.1.0
+  Licence: LGPL-2.1-only
+  Source: the replicad_single.d.ts declaration file of the published package
+  (see below)
+  core/step-assembly/occt-types.ts holds a subset of the TypeScript
+  declarations that replicad-opencascadejs 1.1.0 publishes in
+  that file: the classes, overloads, methods and enums the
+  Builder calls, so that a call outside them is a type error. The
+  declarations are taken from that LGPL-2.1-only package and remain under
+  LGPL-2.1-only. The MIT licence of the rest of this repository does not
+  apply to them. The file compiles to no code.
+
+
+LOADED AT RUN TIME, NOT DISTRIBUTED
+
+replicad-opencascadejs 1.1.0
+  Licence: LGPL-2.1-only
+  Source: https://github.com/sgenoud/replicad/tree/main/packages/replicad-opencascadejs
+  Published: https://www.jsdelivr.com/package/npm/replicad-opencascadejs?version=1.1.0
+  Use: the WebAssembly build of Open CASCADE Technology that writes the
+  whole-build STEP file. The Builder loads it unmodified from jsDelivr the
+  first time a download includes that file (core/step-assembly/kernel.ts). It
+  is not stored in this repository or in a bundle. The test tooling fetches
+  the same two files and checks them against pinned hashes
+  (scripts/cache-step-kernel.ts).
+  Licence text: assets/licences/LGPL-2.1.txt
+
+Inter, a typeface by The Inter Project Authors
+  Licence: OFL-1.1, the SIL Open Font License 1.1
+  Source: https://github.com/rsms/inter
+  Published: https://fonts.google.com/specimen/Inter
+  Use: the Builder's typeface. builder.html loads it from Google Fonts, so
+  opening the Builder makes the browser request the stylesheet from
+  fonts.googleapis.com and the font files from fonts.gstatic.com. It is not
+  stored in this repository or in a bundle. Without it the Builder draws
+  with the system fonts tokens.css names after Inter.
+  Licence text: https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt
+
+Open CASCADE Technology (OCCT), as built into replicad-opencascadejs 1.1.0
+  Licence: LGPL-2.1 with the Open CASCADE exception 1.0
+  Source: https://github.com/Open-Cascade-SAS/OCCT
+  Use: the CAD kernel inside replicad-opencascadejs. The Builder's STEP
+  download makes use of facilities provided by the Open CASCADE Technology
+  software.
+  Licence text: assets/licences/LGPL-2.1.txt, and OCCT_LGPL_EXCEPTION.txt in
+  the OCCT repository.
+
+
+EXTERNAL ENGINES, CONFIGURED AND NOT DISTRIBUTED
+
+Exact geometry checks while authoring use engines that you install yourself
+and select through configuration (see the contributing guide). This
+repository and a packaged Builder contain neither of them. The nightly Windows
+job of .github/workflows/checks.yml installs them on its runner only,
+SolidCraft from its official release and OCP from PyPI.
+
+SolidCraft
+  Licence: MIT or Apache-2.0
+  Source: https://github.com/tangency-labs/solidcraft
+  Use: its headless command line runs exact join checks.
+  Selected by: SOLIDCRAFT_CLI, STUDIO_GEOMETRY_ENGINE
+
+OCP, the cadquery-ocp package
+  Licence: Apache-2.0, binding Open CASCADE Technology (LGPL-2.1 with the
+  Open CASCADE exception)
+  Source: https://github.com/CadQuery/OCP
+  Use: Python bindings to OpenCascade for the native geometry worker and the
+  join workers.
+  Selected by: STUDIO_NATIVE_OCCT_PYTHON, JOINS_OCCT_PYTHON
+
+
+DEVELOPMENT TOOLS
+
+The development dependencies in package.json, pnpm-lock.yaml,
+scripts/ci/requirements.txt and scripts/ci/requirements-native.txt
+are installed to build, check and test the Builder. They are not part of a
+packaged Builder, and each keeps its own licence.

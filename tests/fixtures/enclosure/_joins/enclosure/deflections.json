@@ -1,0 +1,41 @@
+{
+ "format": "monolith-join-deflections-v1",
+ "dataset": "enclosure",
+ "rev": 1,
+ "declarations": [
+  {
+   "component": "*_seal_tape_*",
+   "deflects": "spring",
+   "into": [
+    "*_back_sheet",
+    "*_wall_sheet_*",
+    "*_lid_sheet",
+    "HFSB5-2020-*"
+   ],
+   "reason": "The seal tape is a spring: modelled free, it is compressed by the sheet and the frame at its seat."
+  },
+  {
+   "component": "latch_pin_x60",
+   "deflects": "flexure",
+   "into": [
+    "*_back_sheet",
+    "*_wall_sheet_*",
+    "*_flap_sheet_*",
+    "*_lid_sheet",
+    "*_seal_tape_*",
+    "[a]_gusset*",
+    "[a]_knuckle_*",
+    "HFSB5-2020-*",
+    {
+     "pattern": "*mm_flap_rail_a_x2",
+     "maxMm": 1.6
+    },
+    {
+     "pattern": "*mm_cross_rail_x8",
+     "maxMm": 1.9
+    }
+   ],
+   "reason": "The latch pin is a snap latch that deflects into the printed seats it is pushed into."
+  }
+ ]
+}

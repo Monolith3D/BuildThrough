@@ -1,0 +1,21 @@
+{
+  "name": "SYN-4040 rounded",
+  "profile": "4040-rounded",
+  "units": "mm",
+  "widthU_mm": 40,
+  "widthV_mm": 40,
+  "roundedCornerUV": [-20, -20],
+  "curveCount": 9,
+  "source": "synthetic test fixture",
+  "curves": [
+    { "t": "line", "a": [0, -20], "b": [20, -20] },
+    { "t": "line", "a": [20, -20], "b": [20, 20] },
+    { "t": "line", "a": [20, 20], "b": [-20, 20] },
+    { "t": "line", "a": [-20, 20], "b": [-20, 0] },
+    { "t": "arc", "a": [-20, 0], "m": [-14.1421356237, -14.1421356237], "b": [0, -20] },
+    { "t": "circle", "c": [-10, -10], "r": 2.1 },
+    { "t": "circle", "c": [10, -10], "r": 2.1 },
+    { "t": "circle", "c": [10, 10], "r": 2.1 },
+    { "t": "circle", "c": [-10, 10], "r": 2.1 }
+  ]
+}

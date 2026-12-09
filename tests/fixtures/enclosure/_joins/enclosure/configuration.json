@@ -1,0 +1,118 @@
+{
+ "format": "monolith-join-configuration-v1",
+ "about": "A synthetic enclosure in two families, FL and FI (whose uprights come in two halves), offered at 250 to 600 mm per build axis in 50 mm steps, played at every offered size from the family's reference tree through the size recipe. Seven stored CAD trees are its samples.",
+ "space": {
+  "axes": [
+   {
+    "id": "family",
+    "values": [
+     "FL",
+     "FI"
+    ]
+   }
+  ],
+  "dimensions": [
+   {
+    "id": "build_x",
+    "label": "Build X",
+    "min": 250,
+    "max": 600,
+    "step": 50,
+    "default": 250
+   },
+   {
+    "id": "build_y",
+    "label": "Build Y",
+    "min": 250,
+    "max": 600,
+    "step": 50,
+    "default": 250
+   },
+   {
+    "id": "build_z",
+    "label": "Build Z",
+    "min": 250,
+    "max": 600,
+    "step": 50,
+    "default": 250
+   }
+  ]
+ },
+ "samples": [
+  {
+   "params": {
+    "family": "FL",
+    "build_x": 250,
+    "build_y": 250,
+    "build_z": 250
+   },
+   "tree": "FL_250"
+  },
+  {
+   "params": {
+    "family": "FL",
+    "build_x": 300,
+    "build_y": 300,
+    "build_z": 300
+   },
+   "tree": "FL_300"
+  },
+  {
+   "params": {
+    "family": "FL",
+    "build_x": 350,
+    "build_y": 350,
+    "build_z": 350
+   },
+   "tree": "FL_350"
+  },
+  {
+   "params": {
+    "family": "FI",
+    "build_x": 250,
+    "build_y": 250,
+    "build_z": 250
+   },
+   "tree": "FI_250"
+  },
+  {
+   "params": {
+    "family": "FI",
+    "build_x": 300,
+    "build_y": 300,
+    "build_z": 250
+   },
+   "tree": "FI_300"
+  },
+  {
+   "params": {
+    "family": "FI",
+    "build_x": 300,
+    "build_y": 300,
+    "build_z": 300
+   },
+   "tree": "FI_300_Cube"
+  },
+  {
+   "params": {
+    "family": "FI",
+    "build_x": 350,
+    "build_y": 350,
+    "build_z": 250
+   },
+   "tree": "FI_350"
+  }
+ ],
+ "evaluator": {
+  "kind": "solidcraft-parametric",
+  "about": "A parametric model of the enclosure in the folder JOINS_PARAMETRIC_ROOT names, evaluated headless by its script. No such model ships with the fixture.",
+  "rootEnv": "JOINS_PARAMETRIC_ROOT",
+  "script": "scripts/evaluate_enclosure.py",
+  "rows": {
+   "FL": "FL",
+   "FI": "FI"
+  },
+  "step": "Enclosure-{key}.step",
+  "measure": "Enclosure-{key}-measure.json"
+ }
+}

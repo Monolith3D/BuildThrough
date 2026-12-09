@@ -1,0 +1,5 @@
+Project geometry licenses
+
+All project geometry included in this distribution retains its original license
+from its respective source repository. The software license does not replace or
+override these geometry licenses.

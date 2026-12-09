@@ -1,0 +1,4 @@
+html:root{
+  --m-ui-color-action:#2d7d6f; --m-ui-color-action-hover:#3b9989; --m-ui-color-accent:#52b8a5; --m-ui-color-link:#71cbb9;
+  --accent-rgb:82,184,165; --accent-pale-rgb:157,224,211; --primary-rgb:45,125,111; --primary-hi-rgb:59,153,137; --on-primary-rgb:255,255,255;
+}

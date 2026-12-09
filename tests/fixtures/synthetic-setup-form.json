@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "_rev": 1,
+  "title": "Choose a frame layout",
+  "intro": "Pick the frame style that matches the build.",
+  "questions": [
+    {
+      "id": "q_frame",
+      "type": "single",
+      "label": "Which frame style are you building?",
+      "short": "Frame style",
+      "required": true,
+      "answers": [
+        {
+          "id": "a_flying",
+          "label": "Flying frame",
+          "route": {
+            "tree": {
+              "family": "FL"
+            }
+          }
+        },
+        {
+          "id": "a_fixed",
+          "label": "Fixed frame",
+          "route": {
+            "tree": {
+              "family": "FI"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

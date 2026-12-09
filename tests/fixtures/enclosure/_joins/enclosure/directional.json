@@ -1,0 +1,23 @@
+{
+ "format": "monolith-directional-facts-v1",
+ "ratio": 1.05,
+ "minimumMm": 0.15,
+ "geometries": {
+  "geo_76a6746470657579": {
+   "names": [
+    "M3_Threaded_Insert"
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "trailing": [
+    0,
+    0,
+    1
+   ],
+   "leadingRadius": 2.15
+  }
+ }
+}

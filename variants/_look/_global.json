@@ -1,0 +1,278 @@
+{
+ "version": 2,
+ "_rev": 62,
+ "exposure": 1.0,
+ "env": 1.0,
+ "mats": {
+  "n:epx-86fr-with-carbon-m2-m3-l1-3d-printers": {
+   "color": [
+    0.006995410187265387,
+    0.006995410187265387,
+    0.006995410187265387
+   ],
+   "metal": 0.0,
+   "rough": 0.25,
+   "opacity": 1.0
+  },
+  "n:aluminum-bead-blasted": {
+   "color": [
+    0.01270047762911578,
+    0.01270047762911578,
+    0.01270047762911578
+   ],
+   "metal": 1.0,
+   "rough": 0.6,
+   "opacity": 1.0
+  },
+  "n:aluminum-satin": {
+   "color": [
+    0.5775804404296506,
+    0.5775804404296506,
+    0.5775804404296506
+   ],
+   "metal": 0.8,
+   "rough": 0.25,
+   "opacity": 1.0
+  },
+  "n:stainless-steel-satin": {
+   "color": [
+    0.596078431372549,
+    0.596078431372549,
+    0.596078431372549
+   ],
+   "metal": 1.0,
+   "rough": 0.1,
+   "opacity": 1.0
+  },
+  "n:steel-satin": {
+   "color": [
+    0.35294117647058826,
+    0.35294117647058826,
+    0.35294117647058826
+   ],
+   "metal": 1.0,
+   "rough": 0.1,
+   "opacity": 1.0
+  },
+  "n:paint-metallic-black": {
+   "color": [
+    0.007240172700408986,
+    0.007240172700408986,
+    0.007240172700408986
+   ],
+   "metal": 0.75,
+   "rough": 0.25,
+   "opacity": 1.0
+  },
+  "n:aluminum-bead-blasted-2": {
+   "color": [
+    0.5652253014475705,
+    0.5652253014475705,
+    0.5652253014475705
+   ],
+   "metal": 1.0,
+   "rough": 0.7,
+   "opacity": 1.0
+  },
+  "n:abs-black": {
+   "color": [
+    0.04,
+    0.04,
+    0.04
+   ],
+   "metal": 0.0,
+   "rough": 0.78,
+   "opacity": 1.0
+  },
+  "n:abs-purple": {
+   "color": [
+    0.048063273137578806,
+    0.0,
+    0.15377991485084594
+   ],
+   "metal": 0.0,
+   "rough": 0.65,
+   "opacity": 1.0
+  },
+  "n:acrylic-clear": {
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "metal": 0.0,
+   "rough": 0.0,
+   "opacity": 0.05
+  },
+  "n:brass-polished": {
+   "color": [
+    0.89626935,
+    0.59720179,
+    0.20155625
+   ],
+   "metal": 1.0,
+   "rough": 0.07745967,
+   "opacity": 1.0
+  },
+  "n:paint-enamel-glossy-black": {
+   "color": [
+    0.00972122,
+    0.00972122,
+    0.00972122
+   ],
+   "metal": 0.0,
+   "rough": 0.07745967,
+   "opacity": 1.0
+  },
+  "n:polyurethane": {
+   "color": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "metal": 0.0,
+   "rough": 0.2,
+   "opacity": 1.0
+  },
+  "n:abs-white": {
+   "color": [
+    0.9215818562772946,
+    0.9215818562772946,
+    0.8962693533742664
+   ],
+   "metal": 0.0,
+   "rough": 0.3,
+   "opacity": 1.0
+  },
+  "n:plastic-matte-red": {
+   "color": [
+    0.5775804404296506,
+    0.006995410187265387,
+    0.006995410187265387
+   ],
+   "metal": 0.0,
+   "rough": 0.45,
+   "opacity": 1.0
+  },
+  "n:rubber-black": {
+   "color": [
+    0.0212,
+    0.0212,
+    0.0223
+   ],
+   "metal": 0.0,
+   "rough": 0.86,
+   "opacity": 1.0
+  },
+  "n:gates-belt-face": {
+   "color": [
+    0.03200289035588686,
+    0.01339030136629394,
+    0.007402145269356798
+   ],
+   "metal": 0.0,
+   "rough": 0.95,
+   "opacity": 1.0
+  },
+  "n:steel-black-nickel": {
+   "color": [
+    0.024421726920417573,
+    0.017119829003061377,
+    0.01280557287684608
+   ],
+   "metal": 1.0,
+   "rough": 0.24,
+   "opacity": 1.0
+  },
+  "n:aluminum-anodized-glossy-grey": {
+   "color": [
+    0.08021982031446832,
+    0.08021982031446832,
+    0.08021982031446832
+   ],
+   "metal": 1.0,
+   "rough": 0.18,
+   "opacity": 1.0
+  },
+  "n:mirror": {
+   "color": [
+    0.92,
+    0.92,
+    0.93
+   ],
+   "metal": 1.0,
+   "rough": 0.04,
+   "opacity": 1.0
+  },
+  "n:plastic-molded-black": {
+   "color": [
+    0.018,
+    0.018,
+    0.019
+   ],
+   "metal": 0.0,
+   "rough": 0.4,
+   "opacity": 1.0
+  },
+  "n:powder-coat-rough-black": {
+   "color": [
+    0.03,
+    0.03,
+    0.03
+   ],
+   "metal": 0.0,
+   "rough": 0.78,
+   "opacity": 1.0
+  },
+  "n:cork": {
+   "color": [
+    0.4621,
+    0.2542,
+    0.1022
+   ],
+   "metal": 0.0,
+   "rough": 0.9,
+   "opacity": 1.0
+  }
+ },
+ "light": {
+  "ambientR": 0.41254261348390375,
+  "ambientG": 0.18782077230067787,
+  "ambientB": 0.9734452903984125,
+  "ambientTint": 0.2,
+  "cameraStrength": 5,
+  "cameraTemperature": 6000,
+  "az": 325,
+  "el": 40,
+  "shadow": 0.3,
+  "blur": 4,
+  "bounce": 4
+ },
+ "lightV": 10,
+ "matV": 7,
+ "materialNames": {
+  "n:aluminum-bead-blasted": "Aluminum - Bead Blasted, Black Anodized",
+  "n:epx-86fr-with-carbon-m2-m3-l1-3d-printers": "EPX 86FR (with Carbon M2 M3 L1 3D Printers)",
+  "n:aluminum-satin": "Aluminum - Satin",
+  "n:stainless-steel-satin": "Stainless Steel - Satin",
+  "n:steel-satin": "Steel - Satin",
+  "n:paint-metallic-black": "Paint - Metallic (Black)",
+  "n:aluminum-bead-blasted-2": "Aluminum - Bead Blasted",
+  "n:abs-black": "ABS (Black)",
+  "n:abs-purple": "ABS (Purple)",
+  "n:acrylic-clear": "Acrylic (Clear)",
+  "n:brass-polished": "Brass - Polished",
+  "n:paint-enamel-glossy-black": "Paint - Enamel Glossy (Black)",
+  "n:polyurethane": "Polyurethane",
+  "n:abs-white": "ABS (White)",
+  "n:plastic-matte-red": "Plastic - Matte (Red)",
+  "n:rubber-black": "Rubber (Black)",
+  "n:gates-belt-face": "Gates Belt Tooth Fabric",
+  "n:steel-black-nickel": "Steel - Black Nickel",
+  "n:aluminum-anodized-glossy-grey": "Aluminum - Anodized Glossy (Grey)",
+  "n:plastic-molded-black": "Plastic - Molded (Black)",
+  "n:powder-coat-rough-black": "Powder Coat - Rough (Black)",
+  "n:mirror": "Mirror",
+  "n:cork": "Cork"
+ }
+}
