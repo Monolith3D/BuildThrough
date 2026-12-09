@@ -28,7 +28,7 @@ Pull requests from anyone are welcome: fixes and new features alike. An idea tha
 
 - One problem per pull request, on a branch from `main`, with a plain conventional title such as `fix(engine): a screw with a held nut no longer collides`.
 - Fill in the template: how you found the problem, what you ran on real data and what you saw, and before and after pictures for a visible change. "Tests pass" is not evidence.
-- If an agent did the work, name the model and harness. No model is excluded.
+- Work done with any model is welcome, signed the way [AGENTS.md](../AGENTS.md) says.
 - A maintainer may decline a pull request that follows these rules, and will say why.
 
 ## Checks
