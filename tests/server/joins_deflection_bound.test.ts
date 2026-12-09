@@ -14,6 +14,8 @@ import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import type { Project } from '../../server/joins/project.ts';
 import type { SweepSpec } from '../../server/joins/geometry.ts';
+import { checkPhases } from '../../server/joins/operations.ts';
+import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-deflection-bound-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -34,16 +36,19 @@ const probe = (depth: number) => ({
   depth: async (poses: Map<string, { offset: number[] }>) => new Map([['clip|receiver', Math.max(0, depth + poses.get('clip')!.offset[0]!)]])
 });
 
-test('maxMm 1.5 permits a 1 mm snap and refuses a 10 mm pass-through', async () => {
-  const small = await testing.sweepWith(fixture(1, 1.5), probe(1));
-  assert.equal(small.status, 'clear', JSON.stringify(small));
-  assert.deepEqual(small.deflection, [['clip', 'receiver']]);
-  const deep = await testing.sweepWith(fixture(10, 1.5), probe(10));
-  assert.equal(deep.status, 'collision', JSON.stringify(deep));
-  assert.match(deep.findings[0]!.reason!, /exceeding declared deflection.*10 mm.*1.5 mm/);
-  assert.deepEqual(deep.deflection, []);
-  const legacy = await testing.sweepWith(fixture(10), probe(10));
-  assert.equal(legacy.status, 'clear');
+test('maxMm 0.651 permits a spring compressed on every leg of a path and refuses a 10 mm pass-through', async () => {
+  // Lowered onto the spring at the end of its first leg (depth at z = 0), then slid across it into the seat.
+  const project = await loadProject('enclosure'), samples = [...project.checkSamples.values()].slice(0, 1), graph = emptyGraph('enclosure');
+  const [clip, spring] = ['clip_x60', '_rear_panel'].map(name => [...samples[0]?.occIds ?? []].find(id => project.occ.get(id)?.name.endsWith(name)));
+  graph.joins = [{ id: 'spring', verb: 'reference', parts: [{ occ: [spring] }] }, { id: 'fit', base: { result: 'spring' }, inputs: [{ part: { occ: [clip] }, how: { kind: 'path', via: [[0, 6, 35], [0, 6, 0]] } }] }].flatMap(j => normalizeJoin(j, []) ?? []);
+  const op = buildModel(project, graph, samples).samples[0]?.operations.get('fit')?.[0] ?? assert.fail('no operation');
+  assert.deepEqual(op.phases.map(ph => ph.label), ['to waypoint 2', 'into the seat']);
+  const path = (depth: number, maxMm?: number) => testing.sweepWith({ ...fixture(depth, maxMm), phases: checkPhases(op), box: () => ({ min: [-40, -40, -40], max: [40, 40, 40] }) }, { ...probe(depth), depth: async poses => new Map([['clip|receiver', Math.max(0, depth - (poses.get('clip')?.offset[2] ?? 0))]]) });
+  const small = await path(0.6, 0.651), deep = await path(10, 0.651);
+  assert.deepEqual([small.status, small.deflection], ['clear', [['clip', 'receiver']]], JSON.stringify(small));
+  assert.deepEqual([deep.status, deep.deflection], ['collision', []]);
+  assert.match(deep.findings[0]?.reason ?? '', /exceeding declared deflection: 10 mm overlap exceeds maxMm 0.651 mm/);
+  assert.equal((await path(10)).status, 'clear', 'an unbounded declaration');
 });
 
 test('bounded deflection is checked beyond the seat, not waived for the pair', async () => {

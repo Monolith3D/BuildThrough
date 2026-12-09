@@ -109,18 +109,17 @@ test('legacy acceptance requires the same scoped finding and survives a history 
   assert.equal(acceptedPhysicalIssue(reopened, after), null, 'missing evidence fails closed');
 });
 
-test('a stored acceptance still names its finding once lowering held tilted excuses a bounded flexure', () => {
+test('a stored acceptance still names its finding once a leg short of the seat excuses a declared deflection', () => {
   const f = fixture();
-  // The operation as it was checked before: a leg lowered held tilted that excused nothing.
+  // The operation as it was checked before: a leg short of the seat that excused nothing.
   const leg = at(f.op.phases, 0);
-  leg.label = 'lowered, held tilted';
   leg.permits = { seat: false, deflection: false, thread: false };
   const before = f.issue();
   const serialized = legacy({ ...before, proofIdentity: physicalIdentities(f.model, f.sm, f.catalog, true)('fit') }).identity;
   assert.deepEqual(before.formerIdentities, [serialized], 'nothing to bridge before the change but the proof serialization');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: before.code as 'SWEEP_COLLISION', identity: before.identity, decision: 'sanction' }] };
-  // The same leg now excuses a declared flexure within its bound: the operation, and so the finding, has a new identity.
-  leg.permits = { seat: false, deflection: true, thread: false, boundedFlexure: true };
+  // The same leg now excuses a declared spring within its bound: the operation, and so the finding, has a new identity.
+  leg.permits = { seat: false, deflection: true, thread: false };
   const after = f.issue();
   assert.notEqual(after.identity, before.identity);
   assert.ok(after.formerIdentities?.includes(before.identity), 'the finding remembers the identity it had');
@@ -133,7 +132,6 @@ test('a stored acceptance still names its finding once lowering held tilted excu
 test('a legacy acceptance whose witness was measured before lowering excused a flexure still accepts the same finding', () => {
   const f = fixture();
   const leg = at(f.op.phases, 0);
-  leg.label = 'lowered, held tilted';
   leg.permits = { seat: false, deflection: false, thread: false };
   const before = f.issue(), old = legacy(before);
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: old.code as 'SWEEP_COLLISION', identity: old.identity, decision: 'sanction' }] };

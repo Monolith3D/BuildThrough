@@ -55,8 +55,8 @@ export function phasePose(phase: Pick<Phase, 'from' | 'to'>, f: number): Pose {
 }
 
 const NONE: Permits = { seat: false, deflection: false, thread: false };
-const LOWERED: Permits = { seat: false, deflection: true, thread: false, boundedFlexure: true };
-const LOWERED_LABEL = 'lowered, held tilted';
+export const LEG: Permits = { seat: false, deflection: true, thread: false };
+const LOWERED: Permits = { ...LEG, boundedFlexure: true };
 export function ownRotations(op: Operation): Operation {
   const reads = new Set([...op.movers, ...op.present, ...op.displaced.map(([p]) => p), ...(op.concurrent ?? []).flatMap(c => [...c.movers, ...c.displaced.map(([p]) => p)])]);
   const own = (m: Map<string, FrameRotation>): Map<string, FrameRotation> => new Map([...m].filter(([p]) => reads.has(p)));
@@ -64,10 +64,9 @@ export function ownRotations(op: Operation): Operation {
   if (!extra(op.rotations) && !(op.concurrent ?? []).some(c => extra(c.rotations))) return op;
   return { ...op, ...(op.rotations ? { rotations: own(op.rotations) } : {}), ...(op.concurrent ? { concurrent: op.concurrent.map(c => ({ ...c, ...(c.rotations ? { rotations: own(c.rotations) } : {}) })) } : {}) };
 }
-export function beforeLoweredFlexure(op: Operation): Operation | null {
-  const lowered = (ph: Phase): boolean => ph.label === LOWERED_LABEL && ph.permits.boundedFlexure === true;
-  if (!op.phases.some(lowered)) return null;
-  return { ...op, phases: op.phases.map(ph => lowered(ph) ? { ...ph, permits: NONE } : ph) };
+export function beforeLegDeflection(op: Operation): Operation | null {
+  const leg = (ph: Phase): boolean => ph.kind === 'line' && ph.permits.deflection && !ph.permits.seat;
+  return op.phases.some(leg) ? { ...op, phases: op.phases.map(ph => leg(ph) ? { ...ph, permits: NONE } : ph) } : null;
 }
 const ZERO: Vec3 = [0, 0, 0];
 const pose = (offset: Vec3, angle = 0): Pose => ({ offset: [...offset] as Vec3, angle });
@@ -101,7 +100,7 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
     for (const v of legs) {
       const to = pose(add(frame, v), angle);
       if (!tilted && len(sub(from.offset, to.offset)) < 1e-9) continue;
-      if (!samePose(from, to)) out.push({ kind: tilted ? 'line' : 'turn', from, to, permits: NONE, label: tilted ? 'carried held tilted' : 'tilted during entry', weight: 1 });
+      if (!samePose(from, to)) out.push({ kind: tilted ? 'line' : 'turn', from, to, permits: tilted ? LOWERED : NONE, label: tilted ? 'carried held tilted' : 'tilted during entry', weight: 1 });
       from = to; tilted = true;
     }
     out.push({ kind: 'turn', from, to: pose(from.offset), permits: NONE, label: 'levelled clear of the seat', weight: 1 });
@@ -114,7 +113,7 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
     const out: Phase[] = pickupTurn(a, start, angle, add(frame, legs[0] ?? ZERO), inSight);
     let from = pose(start.offset, angle);
     for (const to of points) {
-      if (!samePose(from, to)) out.push({ kind: 'line', from, to, permits: LOWERED, label: LOWERED_LABEL, weight: 1 });
+      if (!samePose(from, to)) out.push({ kind: 'line', from, to, permits: LOWERED, label: 'lowered, held tilted', weight: 1 });
       from = to;
     }
     const moving = len(sub(from.offset, frame)) > 1e-6;
@@ -128,7 +127,7 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
   if (a.hinge && a.kind === 'unit') {
     const at = add(frame, a.legs[0] ?? ZERO);
     const out: Phase[] = [];
-    if (len(sub(start.offset, at)) > 1e-6) out.push({ kind: 'line', from: pose(start.offset), to: pose(at), permits: NONE, label: 'carried to its start', weight: 1 });
+    if (len(sub(start.offset, at)) > 1e-6) out.push({ kind: 'line', from: pose(start.offset), to: pose(at), permits: LEG, label: 'carried to its start', weight: 1 });
     out.push({ kind: 'turn', from: pose(at), to: pose(at, angle), permits: NONE, label: 'swung open at the start', weight: 1 });
     if (len(sub(at, frame)) > 1e-6) out.push({ kind: 'line', from: pose(at, angle), to: pose(frame, angle), permits: { seat: true, deflection: true, thread: false }, label: 'lowered, held open', weight: 1 });
     out.push({ kind: 'turn', from: pose(frame, angle), to: pose(frame), permits: { seat: true, deflection: false, thread: false }, label: 'swung closed at the seat', weight: 1 });
@@ -142,7 +141,7 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
     const to = elemAt(points, k);
     if (len(sub(from.offset, to.offset)) < 1e-6) { from = to; continue; }
     const last = k === points.length - 1;
-    out.push({ kind: 'line', from:{...from,offset:[...from.offset]}, to:{...to,offset:[...to.offset]}, permits: last ? into : NONE, label: last ? 'into the seat' : k === 0 && a.kind === 'unit' ? 'from its bench spot' : `to waypoint ${k + 1}`, weight: 1, ...(last && a.screw ? { screwIn: true } : {}) });
+    out.push({ kind: 'line', from:{...from,offset:[...from.offset]}, to:{...to,offset:[...to.offset]}, permits: last ? into : LEG, label: last ? 'into the seat' : k === 0 && a.kind === 'unit' ? 'from its bench spot' : `to waypoint ${k + 1}`, weight: 1, ...(last && a.screw ? { screwIn: true } : {}) });
     from = to;
   }
   return out;

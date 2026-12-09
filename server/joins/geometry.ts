@@ -11,7 +11,7 @@ import type { Instance } from './resolve.ts';
 import { playedOperations } from './guide.ts';
 import { instanceKey, windowKey } from './repeat.ts';
 import type { Operation, Phase, Pose } from './operations.ts';
-import { beforeLoweredFlexure, checkPhases, ownRotations, phasePose } from './operations.ts';
+import { LEG, beforeLegDeflection, checkPhases, ownRotations, phasePose } from './operations.ts';
 import type { FrameRotation } from './working.ts';
 import { IDENTITY, transformedBox } from './working.ts';
 import type { Box, Vec3 } from './vec.ts';
@@ -1558,11 +1558,9 @@ async function checkJoinsRead(project: Project, model: GraphModel, joins: string
 }
 
 function probeOp(op: Operation, legs: Vec3[]): Operation {
-  const into = { seat: true, deflection: true, thread: op.screw };
-  const none = { seat: false, deflection: false, thread: false };
   const points: Vec3[] = [...legs.map(v => add(op.frame, v)), op.frame];
-  const phases: Phase[] = [];
-  for (let k = 0; k < points.length - 1; k++) phases.push({ kind: 'line', from: { offset: points[k] as Vec3, angle: 0 }, to: { offset: points[k + 1] as Vec3, angle: 0 }, permits: k === points.length - 2 ? into : none, label: k === points.length - 2 ? 'into the seat' : `to waypoint ${k + 2}`, weight: 1 });
+  const phases = points.slice(1).map((to, k): Phase => ({ kind: 'line', from: { offset: points[k] as Vec3, angle: 0 }, to: { offset: to, angle: 0 }, weight: 1,
+    ...(k === points.length - 2 ? { permits: { seat: true, deflection: true, thread: op.screw }, label: 'into the seat' } : { permits: LEG, label: `to waypoint ${k + 2}` }) }));
   return { ...op, hinge: null, phases, start: phases[0]?.from ?? { offset: op.frame, angle: 0 }, end: { offset: op.frame, angle: 0 }, returns: false };
 }
 
@@ -1697,9 +1695,9 @@ function operationIdentities(project: Project, sm: SampleModel, catalog: Catalog
   return op => {
     const known = ops.get(op);
     if (known?.project === project && known.sm === sm && known.catalog === catalog) return known;
-    const identity = of(op, false), before = beforeLoweredFlexure(op);
-    const played = sm.frames.get(op.instance)?.kind === 'bench' ? (['played', 'unit'] as const).flatMap(way => [of(op, false, way), of(op, true, way), ...(before ? [of(before, true, way)] : [])]) : [];
-    const kept = { project, sm, catalog, identity, former: [...new Set([of(op, true), ...(before ? [of(before, true)] : []), ...played])].filter(id => id !== identity) };
+    const identity = of(op, false), before = beforeLegDeflection(op), ways = sm.frames.get(op.instance)?.kind === 'bench' ? (['played', 'unit'] as const) : [];
+    const former = (before ? [op, before] : [op]).flatMap(o => [false, true].flatMap(every => [of(o, every), ...ways.map(way => of(o, every, way))]));
+    const kept = { project, sm, catalog, identity, former: [...new Set(former)].filter(id => id !== identity) };
     ops.set(op, kept);
     return kept;
   };
