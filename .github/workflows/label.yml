@@ -1,0 +1,74 @@
+# Automatically label new pull requests from their conventional title prefix and mark unlabelled
+# issues or pull requests with needs-triage. Reads only the GitHub event payload and never checks out
+# untrusted pull request code.
+name: Label
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  label:
+    name: label
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Apply labels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs'
+
+          const payload = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
+          const repo = payload.repository?.full_name
+          const item = process.env.EVENT_NAME === 'issues' ? payload.issue : payload.pull_request
+          if (!repo || !item?.number) process.exit(0)
+
+          const existing = new Set((item.labels ?? []).map(label => label.name))
+          const typeLabels = new Set(['bug', 'enhancement', 'documentation', 'performance', 'security', 'question'])
+          const prefixMap = {
+            fix: 'bug',
+            feat: 'enhancement',
+            docs: 'documentation',
+            perf: 'performance',
+            security: 'security',
+          }
+
+          const toAdd = []
+          if (process.env.EVENT_NAME === 'issues') {
+            if (existing.size === 0) toAdd.push('needs-triage')
+          } else {
+            const match = /^([a-z]+)(?:\([^)]*\))?!?:/.exec((item.title ?? '').trim().toLowerCase())
+            const mapped = match ? prefixMap[match[1]] : undefined
+            if (mapped) {
+              if (!existing.has(mapped)) toAdd.push(mapped)
+            } else if (![...existing].some(name => typeLabels.has(name)) && !existing.has('needs-triage')) {
+              toAdd.push('needs-triage')
+            }
+          }
+
+          if (toAdd.length === 0) process.exit(0)
+
+          const response = await fetch(`https://api.github.com/repos/${repo}/issues/${item.number}/labels`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+              Accept: 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+            body: JSON.stringify({ labels: toAdd }),
+          })
+          if (!response.ok) {
+            const body = await response.text()
+            throw new Error(`GitHub API ${response.status}: ${body}`)
+          }
+          EOF

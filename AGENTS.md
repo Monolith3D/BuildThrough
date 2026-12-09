@@ -2,7 +2,7 @@
 
 Read [README.md](README.md) first, [docs/AUTHORING.md](docs/AUTHORING.md) before authoring a guide, and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a pull request. Never open a pull request unless your user asks.
 
-End every issue, pull request and comment with `Model and harness: <model>, <harness>`.
+End every issue, pull request and comment with `Model and harness: <model>, <harness>`. Apply matching labels from [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) whenever you open an issue or pull request.
 
 Fix causes where they belong: one owner per concept, no second path beside the old one, no new finding code or exception list for a symptom. Delete code made unneeded. State measured time before and after for speed claims.
 
