@@ -1,21 +1,21 @@
 <!--
 Read .github/CONTRIBUTING.md first. One problem per pull request, drafts included.
-Title: a conventional commit title in plain language, such as
-"fix(engine): a screw with a held nut no longer collides" or "feat(reader): <what someone can do now>".
+Title: a plain-English conventional commit title describing the visible outcome, such as
+"fix(joins): spring clips no longer fail collision checks on earlier path segments".
+Avoid internal jargon in the title and opening sentences.
 -->
 
 ## Problem
 
-<!-- The problem in a sentence or two, or what the feature lets someone do. -->
-
-## How it was found
-
-<!-- Where it showed up: the project, the configuration and the step, or the command and what it printed. For a
-feature, what you were trying to do. -->
+<!-- 1 to 2 plain-English sentences a human can read without knowing internal symbols: what is broken or missing, and what it looks like to a user or author. -->
 
 ## Change
 
-<!-- How it is solved. If it touches several areas, say why this one problem needs each. -->
+<!-- 1 to 2 plain-English sentences explaining how this solves the problem before listing code details or file paths. -->
+
+## How it was found
+
+<!-- Where it showed up: the project, configuration and step, or the command and what it printed. For a feature, what you were trying to do. -->
 
 ## Verification
 

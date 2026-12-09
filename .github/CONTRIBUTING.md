@@ -1,6 +1,8 @@
 # Contributing
 
-Pull requests from anyone are welcome: fixes and new features alike. Ideas go to [Ideas](https://github.com/Monolith3D/BuildThrough/discussions/categories/ideas), bugs to an issue, and security reports to [SECURITY.md](SECURITY.md).
+Pull requests from anyone are welcome. Ideas go to [Ideas](https://github.com/Monolith3D/BuildThrough/discussions/categories/ideas), bugs to an issue, and security reports to [SECURITY.md](SECURITY.md).
+
+Write every issue and PR for a human reader first: plain title and 1 to 2 plain-English opening sentences stating what is broken or missing and how it is solved, before file paths or code details.
 
 ## Issues
 
@@ -9,9 +11,7 @@ Pull requests from anyone are welcome: fixes and new features alike. Ideas go to
 - Accepted Ideas become issues labelled `enhancement` and `accepted`, then `planned` when scheduled.
 - Link finished issues with `Fixes #n`. Small obvious fixes need no issue.
 
-The labels below apply to both issues and pull requests:
-
-| Label | Meaning |
+| Issue label | Meaning |
 | --- | --- |
 | `bug` | Broken or incorrect behaviour |
 | `enhancement` | Improvement or new capability |
@@ -24,19 +24,15 @@ The labels below apply to both issues and pull requests:
 | `accepted`, `planned` | Accepted feature, then scheduled |
 | `duplicate`, `invalid`, `wontfix` | Closed without work, reason in comment |
 | `good first issue`, `help wanted` | Open for anyone to pick up |
-| `DO NOT MERGE` | Experimental pull request |
 
 ## Pull requests
 
-- One problem per PR, branched from `main`, with a conventional title such as `fix(engine): a screw with a held nut no longer collides`.
-- Label every PR from the table above (`fix` -> `bug`, `feat` -> `enhancement`, `docs` -> `documentation`, `perf` -> `performance`, `security` -> `security`). A workflow adds the matching label from the title, or `needs-triage` when none fits.
-- Fill in the template: how you found it, what you ran on real data, and before/after pictures for visible changes. "Tests pass" is not evidence.
-- Work done with any model is welcome, signed the way [AGENTS.md](../AGENTS.md) says.
-- A maintainer may decline a pull request that follows these rules, and will say why.
+- One problem per PR from `main`, with a plain-English conventional title stating the user-visible outcome (e.g. `fix(joins): spring clips no longer fail collision checks on earlier path segments`).
+- PR titles carry type and area (`fix`, `feat`, `docs`, `perf`). PR labels carry diff size (`size:XS` to `size:XXL`, applied automatically, excluding tests in mixed PRs) and review state (`needs-rebase`, `DO NOT MERGE`).
+- Fill in the template: plain-English problem and fix first, real-data verification, and before/after pictures for visible changes. "Tests pass" is not evidence.
+- Frontier models are preferred for agent-authored changes, signed as [AGENTS.md](../AGENTS.md) says. A maintainer may decline any PR and will say why.
 
 ## Checks
-
-Set up once, then run the gate before pushing:
 
 ```sh
 pnpm build
@@ -46,6 +42,4 @@ node scripts/install_git_hooks.ts
 node scripts/check.ts --affected origin/main
 ```
 
-[AGENTS.md](../AGENTS.md) lists the gate and code rules and applies to people too.
-
-Project regression tests live in `<project-folder>/checks/tests/` and run with `node scripts/run_js_tests.ts --projects <project-folder>`. Exact join checks need OpenCascade ([README](../README.md#author-a-guide)).
+[AGENTS.md](../AGENTS.md) lists the gate and code rules and applies to people too. Project tests live in `<project-folder>/checks/tests/` (`node scripts/run_js_tests.ts --projects <project-folder>`). Exact join checks need OpenCascade ([README](../README.md#author-a-guide)).

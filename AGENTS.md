@@ -1,23 +1,23 @@
 # Agents
 
-Read [README.md](README.md) first, [docs/AUTHORING.md](docs/AUTHORING.md) before authoring a guide, and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a pull request. Never open a pull request unless your user asks.
+Read [README.md](README.md), [docs/AUTHORING.md](docs/AUTHORING.md) before authoring a guide, and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a PR. Never open a PR unless asked.
 
-End every issue, pull request and comment with `Model and harness: <model>, <harness>`. Apply matching labels from [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) whenever you open an issue or pull request.
+Write every issue and PR for a human reader first: plain title and 1 to 2 plain-English sentences stating what it solves and how, with no internal jargon. End every issue, PR and comment with `Model and harness: <model>, <harness>`. Apply matching issue labels from [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
-Fix causes where they belong: one owner per concept, no second path beside the old one, no new finding code or exception list for a symptom. Delete code made unneeded. State measured time before and after for speed claims.
+Fix causes at their owner: one owner per concept, no second path beside the old one, no new finding code or exception list for a symptom. Delete unneeded code. State measured before/after times for speed claims.
 
 ## Checks
 
-`node scripts/check.ts --affected origin/main` is the gate to pass before pushing. It runs:
+Pass `node scripts/check.ts --affected origin/main` before pushing:
 
-- Repository check: layout, no secrets, no extra root docs or scripts (`node scripts/check_repository.ts`, also run by `node scripts/install_git_hooks.ts`).
+- Repository check (`node scripts/check_repository.ts`, also run by `node scripts/install_git_hooks.ts`): layout, no secrets, no extra root docs or scripts.
 - Type checks.
-- Lint ratchet (`pnpm lint`): strict area imports, no word from `BUILDER_PROJECT_NAMES`, and no test asserting on source text. Counts in `scripts/eslint-baseline.json` only go down.
-- Size ratchet (`node scripts/garden.ts check`): source lines, comment lines, test files, document and MCP bytes, and unused exports stay at or below `scripts/size-baseline.json`. Lower on shrink (`--lower`), or raise in the same commit with a reason in the PR.
-- Affected tests, a package build and a boot of the server.
+- Lint ratchet (`pnpm lint`): area imports, no `BUILDER_PROJECT_NAMES` words, no source-text assertions. `scripts/eslint-baseline.json` only drops.
+- Size ratchet (`node scripts/garden.ts check`): source lines, comments, tests, doc/MCP bytes and unused exports stay at or below `scripts/size-baseline.json` (`--lower` on shrink, or justify raises in the PR).
+- Affected tests, package build and server boot.
 
-The gate does not compare guides. After changing the engine, compiler or packager, run `node scripts/pinned_guides.ts check --base origin/main --projects <project-folder>` and `node scripts/played_cameras.ts check --projects <project-folder>` on a project you have: guides and cameras must come out unchanged unless meant to move.
+After engine, compiler or packager changes, also run `node scripts/pinned_guides.ts check --base origin/main --projects <dir>` and `node scripts/played_cameras.ts check --projects <dir>`: guides and cameras must stay unchanged unless meant to move.
 
 ## Documentation
 
-Most code changes need no documentation change. The tool descriptions in `scripts/joins_mcp.ts` own the exact schema fields. Add no file catalogs, feature lists, plans or scratch files. Rewrite or delete stale text where it stands.
+Most code changes need no doc update. `scripts/joins_mcp.ts` owns schema fields. Add no file catalogs, feature lists, plans or scratch files. Rewrite or delete stale text in place.
