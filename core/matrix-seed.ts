@@ -30,9 +30,7 @@ export interface MatrixSeedSemantics {
 
 function cloneJson<T>(value:T):T{ return JSON.parse(JSON.stringify(value)) as T; }
 
-function isCadSection(section:unknown):boolean{
-  return !!section&&typeof section==='object'&&(section as MatrixSection).sourceType===CAD_SECTION;
-}
+const isCadSection=(section:unknown):boolean=>!!section&&typeof section==='object'&&(section as MatrixSection).sourceType===CAD_SECTION;
 
 function sectionId(section:string|MatrixSection|null|undefined){
   return typeof section==='string' ? section : String(section&&section.id||'');
@@ -102,24 +100,10 @@ export function importedMatrixStructure(manifest:ManifestDocument|null|undefined
       const sourcePath=sectionSource+'+'+subassemblySource;
       const sid=stableMatrixId('sec',sectionSource);
       const rid=stableMatrixId('sub',sourcePath);
-      if(!sections.has(sid)) sections.set(sid,{
-        id:sid,
-        label:semantics.label(sectionSource)||sectionSource,
-        sourceType:CAD_SECTION,
-        sourcePath:sectionSource
-      });
+      if(!sections.has(sid)) sections.set(sid,{id:sid,label:semantics.label(sectionSource)||sectionSource,sourceType:CAD_SECTION,sourcePath:sectionSource});
       let row=rows.get(rid);
       if(!row){
-        row={
-          id:rid,
-          name:semantics.label(subassemblySource)||subassemblySource,
-          section:sid,
-          kind:'subassembly',
-          sourceType:CAD_SUBASSEMBLY,
-          sourcePath,
-          occurrences:[],
-          cells:{}
-        };
+        row={id:rid,name:semantics.label(subassemblySource)||subassemblySource,section:sid,kind:'subassembly',sourceType:CAD_SUBASSEMBLY,sourcePath,occurrences:[],cells:{}};
         rows.set(rid,row);
       }
       const occurrence=semantics.text(part&&part.occId).trim();

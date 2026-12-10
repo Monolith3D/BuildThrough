@@ -183,10 +183,7 @@ export function normalizeDatasetRow(datasetId: string, raw: unknown): JsonObject
   for (const field of OPTIONAL_PATH_FIELDS) {
     const value = Object.hasOwn(result, field) ? result[field] : null;
     if (value !== null && (typeof value !== 'string' || !isSafeRel(value))) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);
-    if (value !== null) {
-      const resolved = resolveRel(value);
-      if (field === 'matrix') matrix = resolved;
-    }
+    if (value !== null) { const resolved = resolveRel(value); if (field === 'matrix') matrix = resolved; }
   }
   const folder = documentsDir(result);
   const base = projectBase(folder, String(result.project));

@@ -233,7 +233,7 @@ test('segment, label, id, path fallback, and reconcile edge cases stay determini
   corrupt.version = Number.NaN;
   const firstRow = must(corrupt.rows[0], 'first row');
   firstRow.cells = ['not-an-object'] as unknown as Record<string, Record<string, 'need' | 'forbid'>>;
-  const firstSec = must(corrupt.sections[0], 'first section') as import('./matrix-document.js').MatrixSection;
+  const firstSec = must(corrupt.sections[0], 'first section');
   corrupt.sections.push('manual_string_section' as unknown as import('./matrix-document.js').MatrixSection);
   corrupt.sections.push(firstSec.id as unknown as import('./matrix-document.js').MatrixSection);
   const byIdRow = { ...must(corrupt.rows[1], 'second row'), sourcePath: 'stale+path', occurrences: [], cells: { k: { v: 'need' as const } } };

@@ -113,13 +113,8 @@ function stepStageKey(step:ViewStep|null|undefined){
   return String(step.stageId||step.group||step.stepGroup||'');
 }
 
-function validStepIndex(steps:ViewStep[]|null|undefined,stepIdx:number):steps is ViewStep[]{
-  return Array.isArray(steps)&&Number.isInteger(stepIdx)&&stepIdx>=0&&stepIdx<steps.length;
-}
-
-function cleanFocus(list:unknown):string[]{
-  return Array.isArray(list)?[...new Set(list.filter((value):value is string=>typeof value==='string'&&value.length>0))]:[];
-}
+const validStepIndex=(steps:ViewStep[]|null|undefined,stepIdx:number):steps is ViewStep[]=>Array.isArray(steps)&&Number.isInteger(stepIdx)&&stepIdx>=0&&stepIdx<steps.length;
+const cleanFocus=(list:unknown):string[]=>Array.isArray(list)?[...new Set(list.filter((value):value is string=>typeof value==='string'&&value.length>0))]:[];
 
 export function previousStepInStage(steps:ViewStep[]|null|undefined, stepIdx:number){
   if(!validStepIndex(steps,stepIdx) || stepIdx===0) return -1;

@@ -274,9 +274,9 @@ test('playback planning keeps xf bundle timing for every member and handles lega
   assert.deepEqual(cell.parts['occ|c'],{slot:0,start:50,duration:1,stagger:120});
 
   const legacyStep={key:'legacy',id:'legacy',stageId:'s',anim:{duration:400,stagger:150},staggerIn:['g2','g1'],start:{visible:['occ|a'],pose:{'occ|a':[0,0,-10]}},finish:{visible:['occ|a'],pose:{'occ|a':[0,0,0]}}};
-  setSequence('SEQ',{steps:[legacyStep],groups:[{id:'g1',name:'G1',spread:8},{id:'g2',name:'G2',spread:0}],roleGroup:{'occ|a':'g1'}} as never);
+  setSequence('SEQ',{steps:[legacyStep],groups:[{id:'g1',name:'G1',spread:8},{id:'g2',name:'G2',spread:0}],roleGroup:{'occ|a':'g1'}});
   setSequence('seqRev',(SEQUENCE_STATE.seqRev||0)+1);
-  const legacyBundles=playbackTransformBundles(legacyStep as never);
+  const legacyBundles=playbackTransformBundles(legacyStep);
   assert.deepEqual(legacyBundles.map(item=>({t:item.target,d:item.durationMs,s:item.behaviors.staggerMs,m:item.behaviors.magazine,sp:item.behaviors.spreadMm})),[
     {t:'g1',d:400,s:150,m:true,sp:8},
     {t:'g2',d:400,s:150,m:false,sp:0},
@@ -285,7 +285,7 @@ test('playback planning keeps xf bundle timing for every member and handles lega
   assert.equal(legacyCompiled.motion.cells['0']?.parts['occ|a']?.stagger,400);
   assert.equal(legacyCompiled.motion.cells['0']?.parts['occ|a']?.spreadGroup,'g1');
 
-  setMatrix('MAT',{version:1,axes:[{id:'mode',label:'Mode',values:[{code:'base',label:'Base',default:true}]}],sections:[],rows:[]} as never);
+  setMatrix('MAT',{version:1,axes:[{id:'mode',label:'Mode',values:[{code:'base',label:'Base',default:true}]}],sections:[],rows:[]});
   setModel('BUILD',null); setModel('VIEW_BUILD',null); setCursor('previewVariant',null);
   ST._logicalBuildPaths=new Map([[0,[{spec:{exclude:new Set(['occ|c'])}},{spec:{keep:new Set(['occ|a','occ|b'])}}]]]) as never;
   const setSeq={
@@ -333,7 +333,7 @@ test('playback runtime helpers cover slot offsets, timeline cache, unison magazi
   assert.equal(playbackSlotOffset({offset:Number.NaN}),0);
 
   const {setMatrix}=await import('./state-matrix.js');
-  setMatrix('MAT',{version:1,axes:[{id:'mode',label:'Mode',values:[{code:'base',label:'Base',default:true}]}],sections:[],rows:[]} as never);
+  setMatrix('MAT',{version:1,axes:[{id:'mode',label:'Mode',values:[{code:'base',label:'Base',default:true}]}],sections:[],rows:[]});
   setModel('BUILD',{variants:new Set([0]),keep:new Set(['p']),config:{mode:'base'}} as never);
   const frameState=playbackFrameState({pose:{'p#build:base':[1,2,3]},rotation:{'p#build:base':[0,0,0,1]}});
   assert.equal(frameState.poses('p'),'build:base');
@@ -421,7 +421,7 @@ test('playback runtime helpers cover slot offsets, timeline cache, unison magazi
   assert.ok(screwMesh.quaternion.angleTo(new THREE.Quaternion())<1e-9);
   assert.ok(screwMesh.position.distanceTo(new THREE.Vector3(11,2,23))<1e-9);
 
-  setSequence('SEQ',{steps:[],groups:[],roleGroup:{}} as never);
+  setSequence('SEQ',{steps:[],groups:[],roleGroup:{}});
   const rotRow={...fullRow,screw:false};
   const half=Math.SQRT1_2;
   applyPlaybackRuntimeRow(rotRow,{tt:0,timelineState:{rotation:{bolt:[0,half,0,half]},rotationPivot:{bolt:[1,2,3]}}});
