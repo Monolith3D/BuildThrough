@@ -3,7 +3,7 @@
 <p align="center">Interactive 3D assembly guides made from a project's CAD, with configuration, a bill of materials and file downloads.</p>
 
 <p align="center">
-  <a href="https://build.monolith3d.xyz"><strong>See it running</strong></a> ·
+  <a href="https://build.monolith3d.xyz/#gantry"><strong>See it running</strong></a> ·
   <a href="docs/AUTHORING.md">Authoring</a> ·
   <a href=".github/CONTRIBUTING.md">Contributing</a> ·
   <a href="https://discord.gg/monolith3d">Discord</a>
