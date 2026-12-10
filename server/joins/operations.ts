@@ -126,10 +126,11 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
     ...arrivalPhases({...a,alignment:false,hinge:null},frame,pose(start.offset)),
   ];
   if (a.hinge && a.kind === 'unit') {
-    const at = add(frame, a.legs[0] ?? ZERO);
+    let at = add(frame, a.legs[0] ?? ZERO);
     const out: Phase[] = [];
     if (len(sub(start.offset, at)) > 1e-6) out.push({ kind: 'line', from: pose(start.offset), to: pose(at), permits: NONE, label: 'carried to its start', weight: 1 });
     out.push({ kind: 'turn', from: pose(at), to: pose(at, angle), permits: NONE, label: 'swung open at the start', weight: 1 });
+    for (const to of a.legs.slice(1).map(v => add(frame, v))) { if (len(sub(to, at)) > 1e-6) out.push({ kind: 'line', from: pose(at, angle), to: pose(to, angle), permits: NONE, label: 'carried held open', weight: 1 }); at = to; }
     if (len(sub(at, frame)) > 1e-6) out.push({ kind: 'line', from: pose(at, angle), to: pose(frame, angle), permits: { seat: true, deflection: true, thread: false }, label: 'lowered, held open', weight: 1 });
     out.push({ kind: 'turn', from: pose(frame, angle), to: pose(frame), permits: { seat: true, deflection: false, thread: false }, label: 'swung closed at the seat', weight: 1 });
     return out;

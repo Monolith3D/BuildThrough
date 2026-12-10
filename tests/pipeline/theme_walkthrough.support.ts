@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import type { Browser, Page } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { advanceAssemblyStep } from '../../scripts/builder-journey-navigation.ts';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { PROJECT_DOCUMENT } from '../../server/project_files.ts';
@@ -139,19 +139,21 @@ export async function freePortInRange(min = 8830, max = 8899): Promise<number> {
   throw new Error(`No free port in ${min}..${max}`);
 }
 
-async function waitForHttp(url: string, timeoutMs: number): Promise<void> {
+async function waitForHttp(url: string, timeoutMs: number, exited: Promise<string>): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  const died = exited.then((reason): never => { throw new Error(`Preview server ${reason} before ${url} answered`); });
+  died.catch(() => undefined);
   while (Date.now() < deadline) {
-    const ok = await new Promise<boolean>(resolve => {
-      const req = http.get(url, { agent: false, timeout: 1000 }, res => {
+    const ok = await Promise.race([died, new Promise<boolean>(resolve => {
+      const req = http.get(url, { agent: false, timeout: 5000 }, res => {
         res.resume();
         resolve((res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300);
       });
       req.on('error', () => resolve(false));
       req.on('timeout', () => { req.destroy(); resolve(false); });
-    });
+    })]);
     if (ok) return;
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await Promise.race([died, new Promise(resolve => setTimeout(resolve, 150))]);
   }
   throw new Error(`Timed out waiting for ${url}`);
 }
@@ -177,9 +179,9 @@ export async function startPreviewServer(options: {
   let logs = '';
   child.stdout?.on('data', (chunk: Buffer) => { logs += chunk.toString('utf8'); });
   child.stderr?.on('data', (chunk: Buffer) => { logs += chunk.toString('utf8'); });
-  const exited = new Promise<void>(resolve => {
-    child.once('exit', () => resolve());
-    child.once('error', () => resolve());
+  const exited = new Promise<string>(resolve => {
+    child.once('exit', (code, signal) => resolve(`exited with ${signal ?? `code ${String(code)}`}`));
+    child.once('error', error => resolve(`failed to start: ${error.message}`));
   });
   const close = async (): Promise<void> => {
     if (child.exitCode === null && child.signalCode === null) {
@@ -195,7 +197,7 @@ export async function startPreviewServer(options: {
   };
   const base = `http://127.0.0.1:${port}`;
   try {
-    await waitForHttp(`${base}/builder.html`, 20_000);
+    await waitForHttp(`${base}/builder.html`, 60_000, exited);
   } catch (error) {
     await close();
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n${logs}`);
@@ -260,26 +262,27 @@ async function readStepState(page: Page): Promise<WalkthroughSnapshot['step1']> 
 
 export async function runThemeWalkthrough(browser: Browser, projectDir: string, theme: string | null): Promise<WalkthroughSnapshot> {
   const server = await startPreviewServer({ projectDir, theme });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  page.setDefaultTimeout(30_000);
-  const pageErrors: string[] = [];
-  const httpErrors: string[] = [];
-  page.on('pageerror', error => pageErrors.push(String(error)));
-  const optionalPaths = new Set(['/favicon.ico', '/catalogue.json', '/variants/_printers/bases.local.json']);
-  const optionalSuffixes = ['/thumbnail.jpg', '/smart_objects.json', '/members.json', '/part_names.json', '/introduction.json', '/size_playback.json', '/frame_catalog.json'];
-  const optionalPrefixes = ['/variants/_builder_copy/', '/variants/_look/', '/variants/_authored/', '/variants/_forms/', '/variants/_rules/'];
-  page.on('response', response => {
-    const pathname = new URL(response.url()).pathname;
-    if (response.status() >= 400 && !optionalPaths.has(pathname) && !optionalSuffixes.some(s => pathname.endsWith(s)) && !optionalPrefixes.some(p => pathname.startsWith(p))) {
-      httpErrors.push(`${response.status()} ${response.url()}`);
-    }
-  });
-  const relativeUrl = (): string => {
-    const parsed = new URL(page.url());
-    return parsed.pathname + parsed.search + parsed.hash;
-  };
+  let context: BrowserContext | null = null;
   try {
+    context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    const pageErrors: string[] = [];
+    const httpErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(String(error)));
+    const optionalPaths = new Set(['/favicon.ico', '/catalogue.json', '/variants/_printers/bases.local.json']);
+    const optionalSuffixes = ['/thumbnail.jpg', '/smart_objects.json', '/members.json', '/part_names.json', '/introduction.json', '/size_playback.json', '/frame_catalog.json'];
+    const optionalPrefixes = ['/variants/_builder_copy/', '/variants/_look/', '/variants/_authored/', '/variants/_forms/', '/variants/_rules/'];
+    page.on('response', response => {
+      const pathname = new URL(response.url()).pathname;
+      if (response.status() >= 400 && !optionalPaths.has(pathname) && !optionalSuffixes.some(s => pathname.endsWith(s)) && !optionalPrefixes.some(p => pathname.startsWith(p))) {
+        httpErrors.push(`${response.status()} ${response.url()}`);
+      }
+    });
+    const relativeUrl = (): string => {
+      const parsed = new URL(page.url());
+      return parsed.pathname + parsed.search + parsed.hash;
+    };
     const addresses: string[] = [];
     await page.goto(`${server.base}/builder.html`);
     await page.locator('body.booted').waitFor({ state: 'attached' });
@@ -350,7 +353,7 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     assert.deepEqual(httpErrors, [], 'no failed HTTP responses');
     return { addresses, pickerTiles, configureBefore, configureAfter, stageTiles, step1, step2, topLeftTitle };
   } finally {
-    await context.close();
+    await context?.close();
     await server.close();
   }
 }
