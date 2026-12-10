@@ -1062,7 +1062,7 @@ function catalogPlaceNow(project: Project, build: Sample): CatalogPlace {
   };
   const orderedFiles = [...files].sort((a, b) => { const x = keyPath(a), y = keyPath(b); return x < y ? -1 : x > y ? 1 : 0; });
   const request = ids.map(id => { const s = source.get(id); return s ? `${id}=${keyPath(s.file)}:${s.local ? JSON.stringify(s.local) : s.names ? JSON.stringify(s.names) : pathKey(s)}${s.partFrame ? ':pf=' + JSON.stringify(s.partFrame) : ''}${s.transform ? ':tr=' + JSON.stringify(s.transform) : ''}` : `${id}=none`; }).join(';');
-  const version = build.geometry ? 'catalog-eval-2|' : 'catalog-1|';
+  const version = build.geometry ? `catalog-eval-2|${STEP_SLICE_FORMAT}|` : 'catalog-1|';
   const key = crypto.createHash('sha256').update(version + orderedFiles.map(f => fileSha(f)).join('|') + '|' + request).digest('hex').slice(0, 32);
   return { key: `${key}|${build.seatsHash}|${String(build.geometry?.offset)}`, file: path.join(catalogDir(project), `${build.key.replace(/[^A-Za-z0-9=,_-]+/g, '_')}-${key}.json`), ids, files, source };
 }
