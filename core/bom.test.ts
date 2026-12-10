@@ -139,6 +139,23 @@ test('configured BOM, bomExclude and assembly files',()=>{
   assert.deepEqual(must(reimport.rows.find(row=>row.sourcePath==='Frame+Large'),'the Frame+Large row').files,[{label:'STEP',url:largeStep}], 'reimport preserves links for unchanged CAD assembly identities');
 });
 
+test('a BOM file keeps its explicit inclusion after the runtime seals its URL',()=>{
+  const file='assets/layout.jpg', id='a'.repeat(64), prior=globalThis.document;
+  globalThis.document={
+    documentElement:{dataset:{builderBundle:id,builderRuntime:id}},
+    getElementById:()=>({textContent:JSON.stringify({version:1,id,files:{[file]:id}})}),
+  } as unknown as Document;
+  try{
+    setMatrix('MAT',{version:1,sections:[],axes:[],rows:[{id:'installed',occurrences:['occ_a1']}]});
+    setModel('BUILD',null);
+    setModel('MANIFEST',manifest);
+    setAuthored('AUTHORED',emptyAuthored());
+    setBuilderDocs('_deliv',{bom:{data:[{...at(rows,0),url:file}]}});
+    assert.deepEqual(allFileParts().map(row=>row.url),['./_runtime/'+id+'/'+file]);
+    assert.match(bomCsv(url=>'../Docs/'+url.split('/').pop()),/Bracket,1,Parts,,,\.\.\/Docs\/layout\.jpg/);
+  }finally{ globalThis.document=prior; }
+});
+
 test('native BOM issues',()=>{
   setMatrix('MAT', null);
   // A whole BuildSpec: `vkeys` is the legacy selector census this case turns on.

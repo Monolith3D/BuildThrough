@@ -569,6 +569,13 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     const authored = fs.existsSync(authoredPath) ? readJsonText(authoredPath) : {};
     const builderProjectPath = bundlePath(datasetId, row, 'builderProject');
     writeJson(path.join(outDir, builderProjectPath), builderProjectProjection.projectAuthoredDoc(authored, seq));
+    for (const relative of builderProjectProjection.projectDownloads(authored, String(row.base))) {
+      const source = sourceFile(packagerConfig.ROOT, relative);
+      if (!isRegularFile(source) || path.dirname(resolvePath(source)) !== path.join(resolvePath(paths.root), 'downloads'))
+        throw new OperationError(`${datasetId}: project download missing or unsafe: ${relative}`);
+      copy(source, outDir, relative);
+      copied.push(relative);
+    }
     copied.push(builderProjectPath);
     copied.push(sequenceRelative);
     const skeletons: [string, Dict][] = [
@@ -1700,6 +1707,17 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   let generated = ids.some(datasetId => (datasets[datasetId] as Dict).generated === 'frame');
   generated = generated || ids.some(datasetId => fs.existsSync(path.join(outDir, String((datasets[datasetId] as Dict).base), folderName('members'))));
   const settingsPath = builderFile(outDir, 'settings');
+  const projectDownloads = new Set(ids.flatMap(datasetId => {
+    const row = datasets[datasetId] as Dict;
+    const file = path.join(outDir, bundlePath(datasetId, row, 'builderProject'));
+    return fs.existsSync(file) ? builderProjectProjection.projectDownloads(readJsonText(file), String(row.base)) : [];
+  }));
+  for (const relative of projectDownloads) {
+    const file = path.join(outDir, relative);
+    if (!isRegularFile(file)) violations.push(`project download missing: ${relative}`);
+    else if (/\.jpe?g$/i.test(relative) && builderProjectProjection.unsafeProjectJpeg(fs.readFileSync(file)))
+      violations.push(`project photo must be a single JPEG without private metadata: ${relative}`);
+  }
   let bundleSettings: Dict = {};
   try {
     const parsed = readJsonText(settingsPath);
@@ -1776,6 +1794,8 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
       if (problem) violations.push(problem);
     } else if (area === PROJECTS_AREA && parts.length > 2 && !projects.has(at(parts, 2))) {
       violations.push(`withheld project data shipped: ${relative}`);
+    } else if (area === PROJECTS_AREA && parts[3] === 'downloads' && !projectDownloads.has(relative)) {
+      violations.push(`undeclared project download shipped: ${relative}`);
     } else if (surfaceFiles.has(relative)) {
       violations.push(`withheld surface data shipped: ${relative}`);
     } else if (derivedPossible.has(relative) && !derivedDeclared.has(relative)) {
@@ -2211,6 +2231,8 @@ async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
       continue;
     }
     if (relative.split('/').some(part => FORBIDDEN_PARTS.has(part.toLowerCase()))) violations.push(`forbidden path: ${relative}`);
+    if (relative.startsWith(PROJECTS_DIR) && /^[^/]+\/downloads\/[^/]+$/.test(relative.slice(PROJECTS_DIR.length))
+      && deployPolicy.pathSuffix(item).toLowerCase() === '.step') continue;
     if (FORBIDDEN_SUFFIXES.has(deployPolicy.pathSuffix(item).toLowerCase())) violations.push(`source geometry forbidden: ${relative}`);
     const forbidden = deployPolicy.forbiddenBundlePathReason(relative);
     if (forbidden) violations.push(`${forbidden}: ${relative}`);

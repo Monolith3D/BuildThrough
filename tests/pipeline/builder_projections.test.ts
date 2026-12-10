@@ -36,6 +36,40 @@ test('the public project document keeps only public fields', () => {
   for (const hidden of ['steps', 'groups', 'inserts', 'deletedKeys', 'roleGroup', '_rev']) assert.ok(!(hidden in document));
 });
 
+test('only explicit links under the owning project are bundled as project downloads', () => {
+  const base = 'variants/projects/sample/';
+  const print = base + 'downloads/Clamp.stl';
+  const drawing = base + 'downloads/Outline.dxf';
+  const authored = { geometryMeta: { geo_a: { links: [
+    { url: print }, { url: print }, { url: drawing },
+    { url: 'https://example.com/Clamp.stl' },
+    { url: 'variants/projects/other/downloads/Other.stl' },
+    { url: base + 'downloads/../Other.stl' },
+    { url: base + 'downloads/other%2fMarker.step' },
+    { url: base + 'downloads/preview.html' },
+  ] } } };
+  assert.deepEqual(project.projectDownloads(project.projectAuthoredDoc(authored, 'sample'), base), [print, drawing]);
+});
+
+test('project JPEGs allow colour profiles and reject metadata in later scans or appended images', () => {
+  const start = Buffer.from([255, 0xd8]);
+  const scan = Buffer.from([255, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 6, 255, 0, 255, 0xd0, 7]);
+  const end = Buffer.from([255, 0xd9]);
+  const segment = (marker: number, label: string) => {
+    const payload = Buffer.from(label);
+    return Buffer.concat([Buffer.from([255, marker, 0, payload.length + 2]), payload]);
+  };
+  const jpeg = Buffer.concat([start, segment(0xe2, 'ICC_PROFILE\0\x01\x01profile'), scan, scan, end]);
+  assert.equal(project.unsafeProjectJpeg(jpeg), false);
+  for (const marker of [0xe1, 0xe2, 0xed, 0xfe]) {
+    const metadata = segment(marker, 'MPF\0');
+    assert.equal(project.unsafeProjectJpeg(Buffer.concat([start, metadata, scan, end])), true);
+    assert.equal(project.unsafeProjectJpeg(Buffer.concat([start, scan, metadata, scan, end])), true);
+  }
+  assert.equal(project.unsafeProjectJpeg(Buffer.concat([jpeg, jpeg])), true);
+  assert.equal(project.unsafeProjectJpeg(jpeg.subarray(0, -2)), true);
+});
+
 function sequenceDocument(): SequenceDoc {
   return {
     version: 1,

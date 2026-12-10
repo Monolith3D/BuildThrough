@@ -336,6 +336,7 @@
   :is(#pkgList,#aboutVersions) .pkgrow{ display:flex; align-items:baseline; justify-content:space-between; gap:12px;
     padding:10px var(--card-pad-x); border-top:1px solid var(--line); font-size:var(--bom-row-size); color:var(--pkgrow-ink, var(--txt)); }   /* the parts rows' own size */
   :is(#pkgList,#aboutVersions) .pkgrow span{ flex:0 0 auto; color:var(--pkgrow-note-ink, var(--low)); font-family:var(--mono); font-size:var(--m-ui-type-meta); }
+  #pkgList .pkgrow > span{ flex:0 1 auto; min-width:0; overflow-wrap:anywhere; text-align:end; }
   #aboutVersions .pkgrow span{ color:var(--txt); }   /* values, not links: the accent means a link or a choice */
   #aboutLicences table.bom td.qty{ max-width:none; }   /* a licence id (LGPL-2.1) is wider than the BOM's 8ch quantity and must not be clipped */
   #aboutLicences .about-ver{ margin-left:6px; font-family:var(--mono); font-size:11px; color:var(--low); }
