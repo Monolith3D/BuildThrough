@@ -154,14 +154,11 @@ kept: { invariants?: ReturnType<typeof modelInvariants> } }
 let lastChecked: {
   dataset: string; content: string; directional: string; text: string;
   base: MechanicsModel; own: Problem[]; kept: Checked['kept'];
-  graph: Graph; presentation: string; checked: Checked;
+  graph: Graph; checked: Checked;
 } | null = null;
 function mechanicalKey(graph: Graph): string {
   const continued = Object.entries(graph.presentation?.steps ?? {}).flatMap(([id, s]) => s.continues ? [[id, s.continues]] : []);
   return JSON.stringify([physicalOf(resolveMechanics(graph).graph), graph.presentation?.chapterOrder ?? null, continued]);
-}
-function presentationKey(graph: Graph): string {
-  return JSON.stringify([graph.presentation, graph.vars ?? null, graph.joins.map(j => j.rests ?? null)]);
 }
 function finishChecked(base: MechanicsModel, own: Problem[], kept: Checked['kept'], graph: Graph): Checked {
   const model = finishModel(base, graph);
@@ -174,12 +171,11 @@ function cloneChecked(checked: Checked): Checked {
   return { ...checked, problems: [...checked.problems], errors: [...checked.errors], warnings: [...checked.warnings], raw: [...checked.raw] };
 }
 export function checkGraph(project: Project, graph: Graph): Checked {
-  const text = mechanicalKey(graph), presentation = presentationKey(graph);
+  const text = mechanicalKey(graph);
   if (lastChecked && lastChecked.dataset === project.dataset && lastChecked.content === project.contentHash && lastChecked.directional === (project.directionalHash ?? '') && lastChecked.text === text) {
-    if (lastChecked.graph === graph && lastChecked.presentation === presentation) return cloneChecked(lastChecked.checked);
+    if (lastChecked.graph === graph) return cloneChecked(lastChecked.checked);
     const checked = finishChecked(lastChecked.base, lastChecked.own, lastChecked.kept, graph);
     lastChecked.graph = graph;
-    lastChecked.presentation = presentation;
     lastChecked.checked = checked;
     return cloneChecked(checked);
   }
@@ -189,7 +185,7 @@ export function checkGraph(project: Project, graph: Graph): Checked {
   const own = [...unknownParts(project, graph), ...omittedInUse(base.model)];
   const kept: Checked['kept'] = {};
   const checked = finishChecked(base, own, kept, graph);
-  lastChecked = { dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, presentation, checked };
+  lastChecked = { dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, checked };
   return cloneChecked(checked);
 }
 export const checkCounters = { fresh: 0 };

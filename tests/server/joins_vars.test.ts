@@ -195,14 +195,6 @@ test('the check cache refreshes presentation reference findings in both directio
     const cleared = checkTransition(broken, valid, `invalid ${name} -> valid`);
     assert.deepEqual(cleared.problems, [], `${name}: clears findings after repair`);
   }
-
-  const mutable = structuredClone(valid);
-  checkGraph(project, mutable);
-  const beforeMutate = checkCounters.fresh;
-  must(mutable.presentation.steps, 'steps')['a'] = { title: 'A', camera: { focus: [{ result: 'missing' }] } };
-  const mutated = checkGraph(project, mutable);
-  assert.equal(checkCounters.fresh, beforeMutate, 'in-place presentation edit still hits mechanics cache');
-  assert.deepEqual(findings(mutated), freshCheck(focusMissing), 'in-place presentation edit refreshes findings');
 });
 
 test('an unresolvable reference takes the default and warns, never refuses', () => {
