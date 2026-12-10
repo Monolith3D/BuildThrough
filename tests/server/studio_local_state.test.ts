@@ -71,3 +71,45 @@ test('registry backups go outside the repository', () => {
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('tilde expansion, nested checkout naming, default fallback, and layout guards hold across forms', () => {
+  const folder = temporary();
+  const savedLocalAppData = process.env.LOCALAPPDATA;
+  try {
+    const repo = path.join(folder, 'OuterRepo');
+    const nestedApp = path.join(repo, 'builder');
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(nestedApp, { recursive: true });
+    const standalone = path.join(folder, 'StandaloneRepo');
+    fs.mkdirSync(path.join(standalone, '.git'), { recursive: true });
+
+    delete process.env.LOCALAPPDATA;
+    assert.equal(withEnv('', () => defaultStateRoot(nestedApp)), resolvePath(path.join(os.homedir(), '.local', 'state', 'Monolith', 'Studio', 'OuterRepo')));
+    assert.equal(withEnv('', () => defaultStateRoot(standalone)), resolvePath(path.join(os.homedir(), '.local', 'state', 'Monolith', 'Studio', 'StandaloneRepo')));
+
+    assert.equal(withEnv('  ~  ', () => defaultStateRoot(standalone)), resolvePath(os.homedir()));
+    assert.equal(withEnv('~/custom-state', () => defaultStateRoot(standalone)), resolvePath(path.join(os.homedir(), 'custom-state')));
+    assert.equal(withEnv('~\\win-state', () => defaultStateRoot(standalone)), resolvePath(path.join(os.homedir(), 'win-state')));
+    process.env.LOCALAPPDATA = '  ~/appdata-root  ';
+    assert.equal(withEnv('', () => defaultStateRoot(standalone)), resolvePath(path.join(os.homedir(), 'appdata-root', 'Monolith', 'Studio', 'StandaloneRepo')));
+
+    const external = path.join(folder, 'external-state');
+    const layout = stateLayout(standalone, external);
+    assert.deepEqual(layout, {
+      root: resolvePath(external),
+      intake: path.join(resolvePath(external), 'intake'),
+      transactions: path.join(resolvePath(external), 'transactions'),
+      history: path.join(resolvePath(external), 'history'),
+      registryBackups: path.join(resolvePath(external), 'registry-backups'),
+    });
+    assert.equal(stateLayout(standalone, '~/layout-tilde').root, resolvePath(path.join(os.homedir(), 'layout-tilde')));
+    assert.equal(stateLayout(standalone, '   ').root, withEnv('', () => defaultStateRoot(standalone)));
+    assert.throws(() => stateLayout(standalone, standalone), /outside the application repository/);
+    assert.throws(() => stateLayout(standalone, path.join(standalone, 'sub')), /outside the application repository/);
+    assert.throws(() => withEnv(standalone, () => defaultStateRoot(standalone)), /outside the application repository/);
+  } finally {
+    if (savedLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = savedLocalAppData;
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

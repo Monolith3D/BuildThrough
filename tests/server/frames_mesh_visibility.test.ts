@@ -279,3 +279,130 @@ test('orthographic stops measure depth-offset parts with orthographic projection
   assert.ok(orthoHidden && orthoHidden.share >= 0.99, `orthographic parallel rays fully occlude aligned back part: ${JSON.stringify(orthoHidden)}`);
   assert.ok(perspHidden && perspHidden.share < 0.2, `perspective diverging rays look past the aligned front blocker: ${JSON.stringify(perspHidden)}`);
 });
+
+test('camera frame math covers aspect parsing, FOV scaling, projection metrics, aggregate fallbacks, rect unions, and rays', async () => {
+  const cf = await import('../../server/frames/camera_frame.ts');
+  const { numberValueOf } = await import('../../server/json_value.ts');
+  const n = (v: unknown): number => numberValueOf(v);
+
+  assert.equal(cf.DEFAULT_ASPECT_LABEL, '16:9');
+  assert.ok(Math.abs(cf.DEFAULT_ASPECT - 16 / 9) < 1e-12);
+  assert.deepEqual(cf.upOf([]), [0, 1, 0]);
+  const qx90 = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+  const upX = cf.upOf(qx90);
+  assert.ok(Math.abs(upX[0]) < 1e-12 && Math.abs(upX[1]) < 1e-12 && Math.abs(upX[2] + 1) < 1e-12);
+  const qy90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+  const upY = cf.upOf(qy90);
+  assert.ok(Math.abs(upY[1] - 1) < 1e-12);
+  const qz90 = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  const upZ = cf.upOf(qz90);
+  assert.ok(Math.abs(upZ[0] - 1) < 1e-12 && Math.abs(upZ[1]) < 1e-12);
+  const qMix = [0.2, 0.3, 0.4, Math.sqrt(1 - 0.04 - 0.09 - 0.16)];
+  const upMix = cf.upOf(qMix);
+  assert.ok(Math.abs(Math.hypot(...upMix) - 1) < 1e-12);
+
+  assert.ok(Math.abs(cf.parseAspect(' 16:9 ') - 16 / 9) < 1e-12);
+  assert.ok(Math.abs(cf.parseAspect('9:19.5') - 9 / 19.5) < 1e-12);
+  assert.equal(cf.parseAspect('0.3'), 0.3);
+  assert.equal(cf.parseAspect('8'), 8);
+  for (const bad of ['0:9', '9:0', '-1:2', '1:-2', '16:9:4', 'abc']) {
+    assert.throws(() => cf.parseAspect(bad), err => err instanceof cf.ArgumentTypeError && err.message.includes('--aspect must be W:H'));
+  }
+  for (const outOfRange of ['0.29', '8.01', 'Infinity', 'NaN']) {
+    assert.throws(() => cf.parseAspect(outOfRange), err => err instanceof cf.ArgumentTypeError && err.message.includes('between 0.3 and 8'));
+  }
+
+  assert.ok(Math.abs(cf.referenceFovDegrees(16 / 9) - cf.FOV_DEGREES) < 1e-9);
+  const portraitFov = cf.referenceFovDegrees(9 / 19.5);
+  assert.ok(portraitFov > cf.FOV_DEGREES + 20);
+
+  const m = [2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 0, 10, 20, 30, 1];
+  assert.deepEqual(cf.transformPoint([1, 2, 3], m), [12, 26, 42]);
+  const corners = cf.bboxCorners([[1, 2, 3], [4, 5, 6]]);
+  assert.equal(corners.length, 8);
+  assert.deepEqual(corners[0], [1, 2, 3]);
+  assert.deepEqual(corners[7], [4, 5, 6]);
+
+  const wide = new cf.CameraFrame({
+    target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1],
+    aspect: 16 / 9, fovDegrees: cf.FOV_DEGREES, tanVertical: cf.REFERENCE_TAN_HALF_V, tanHorizontal: cf.REFERENCE_TAN_HALF_V * (16 / 9),
+    distance: 200, zoom: 1, margin: cf.FIT_MARGIN,
+  });
+  const wideJson = wide.toJson();
+  assert.equal(wideJson['projection'], 'perspective');
+  assert.ok(n(wideJson['extraWidthMm']) > 0);
+  assert.equal(n(wideJson['extraHeightMm']), 0);
+  const tallTanV = Math.tan(cf.radians(portraitFov * 0.5));
+  const tallOrtho = new cf.CameraFrame({
+    target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1],
+    aspect: 9 / 19.5, fovDegrees: portraitFov, tanVertical: tallTanV, tanHorizontal: tallTanV * (9 / 19.5),
+    distance: 200, zoom: 1, margin: cf.FIT_MARGIN, orthographic: true,
+  });
+  const tallJson = tallOrtho.toJson();
+  assert.equal(tallJson['projection'], 'orthographic');
+  assert.ok(n(tallJson['extraHeightMm']) > 0);
+  assert.equal(n(tallJson['extraWidthMm']), 0);
+
+  assert.equal(cf.inFrameShare([0.2, 0.3, 0.8, 0.9]), 1);
+  assert.equal(cf.inFrameShare([-0.5, 0, 0.5, 1]), 0.5);
+  assert.equal(cf.inFrameShare([1.5, 0, 2, 1]), 0);
+  assert.equal(cf.inFrameShare([0.5, 0.5, 0.5, 0.5]), 1);
+  assert.equal(cf.inFrameShare([-0.1, 0.5, -0.1, 0.5]), 0);
+  assert.equal(cf.inFrameShare([0, 1.1, 0, 1.1]), 0);
+  assert.equal(cf.inFrameShare([0, 0, 0, 1]), 1);
+
+  assert.equal(cf.projectedMetrics([])['screenBox'], null);
+  assert.equal(cf.projectedMetrics([[0.5, 0.5, cf.NEAR], [Number.NaN, 0.5, 10]])['screenBox'], null);
+  const oddMetrics = cf.projectedMetrics([[-0.5, 0.2, 30], [0.5, 0.8, 10], [1.2, 0.5, 20]]);
+  assert.equal(n(oddMetrics['depth']), 20);
+  assert.ok(Math.abs(n(oddMetrics['cornerInFrameFraction']) - 1 / 3) < 1e-6);
+  assert.ok(n(oddMetrics['inFrameFraction']) > 0 && n(oddMetrics['inFrameFraction']) < 1);
+  const evenMetrics = cf.projectedMetrics([[0.2, 0.2, 10], [0.4, 0.4, 20], [0.6, 0.6, 40], [0.8, 0.8, 30]]);
+  assert.equal(n(evenMetrics['depth']), 25);
+  const flatLine = cf.projectedMetrics([[0.5, 0.2, 10], [0.5, 0.8, 10]]);
+  assert.equal(n(flatLine['inFrameFraction']), 0);
+  const outsideBox = cf.projectedMetrics([[2, 2, 10], [3, 3, 20]]);
+  assert.equal(outsideBox['clippedScreenBox'], null);
+
+  assert.equal(cf.aggregateMetrics([])['screenBox'], null);
+  assert.equal(cf.aggregateMetrics([{ screenBox: null }])['screenBox'], null);
+  const agg = cf.aggregateMetrics([
+    { screenBox: [0.1, 0.2, 0.5, 0.6], depth: 10, depthRank: 3 },
+    { screenBox: [0.3, 0.1, 0.9, 0.8], depth: 30, depthRank: 1 },
+  ]);
+  assert.deepEqual((agg['screenBox'] as unknown[]).map(n), [0.1, 0.1, 0.9, 0.8]);
+  assert.equal(n(agg['depth']), 20);
+  assert.equal(agg['depthRank'], 2);
+  assert.equal(agg['nearestDepthRank'], 1);
+  const noDepthAgg = cf.aggregateMetrics([{ screenBox: [0.2, 0.2, 0.4, 0.4] }]);
+  assert.equal(noDepthAgg['depth'], null);
+  assert.equal(noDepthAgg['depthRank'], null);
+  assert.equal(noDepthAgg['nearestDepthRank'], null);
+
+  assert.equal(cf.rectUnionArea([]), 0);
+  assert.equal(cf.rectUnionArea([[2, 2, 3, 3]], [0, 0, 1, 1]), 0);
+  assert.ok(Math.abs(cf.rectUnionArea([
+    [0, 0, 2, 2],
+    [1, 0.5, 3, 1.5],
+    [0, 3, 2, 4],
+    [5, 0, 6, 1],
+  ]) - (4 + 1 + 2 + 1)) < 1e-12);
+  assert.ok(Math.abs(cf.rectUnionArea([[-1, -1, 0.5, 2], [0, 0, 2, 0.5]], [0, 0, 1, 1]) - 0.75) < 1e-12);
+
+  const [perspOrigin, perspDir] = cf.rayForFrame(wide, 0.75, 0.25);
+  assert.deepEqual(perspOrigin, [0, 0, 200]);
+  assert.ok(Math.abs(Math.hypot(...perspDir) - 1) < 1e-12);
+  assert.ok(perspDir[0] > 0 && perspDir[1] > 0 && perspDir[2] < 0);
+  const orthoOut: Vec3 = [1 / 3, 2 / 3, 2 / 3];
+  const obliqueOrtho = new cf.CameraFrame({
+    target: [0, 0, 0], position: [100, 200, 200], right: [0, -Math.SQRT1_2, Math.SQRT1_2], up: [Math.SQRT1_2, 0.5, 0.5], outward: orthoOut,
+    aspect: 9 / 19.5, fovDegrees: portraitFov, tanVertical: tallTanV, tanHorizontal: tallTanV * (9 / 19.5),
+    distance: 200, zoom: 1, margin: cf.FIT_MARGIN, orthographic: true,
+  });
+  const [orthoOrigin, orthoDir] = cf.rayForFrame(obliqueOrtho, 0.75, 0.25);
+  assert.deepEqual(orthoDir, [-1 / 3, -2 / 3, -2 / 3]);
+  assert.ok(orthoOrigin[0] > 0 && orthoOrigin[1] > 0 && orthoOrigin[2] > 200);
+
+  assert.equal(cf.cornerDepths({ cornersNormalized: [[0, 0, 5], [0, 0, Number.NaN], [0, 0, 2]], depth: 9 }, Math.min), 2);
+  assert.equal(cf.cornerDepths({ cornersNormalized: [], depth: 9 }, Math.min), 9);
+});
