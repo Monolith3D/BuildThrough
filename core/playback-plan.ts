@@ -117,7 +117,8 @@ export function playbackBuildSlots(step:TimelineStep,bundles:PlaybackTransformBu
         if(path.spec.exclude) return !path.spec.exclude.has(key);
         return !path.spec.keep||path.spec.keep.has(key);
       };
-      moversArr.filter(here).forEach(key=>local.set(key,0));
+      const moversHere=new Set(moversArr.filter(here));
+      moversHere.forEach(key=>local.set(key,0));
       bundles.forEach(bundle=>{
         const members=bundleMembers(bundle,movers).filter(here);
         if(!members.length) return;
@@ -125,7 +126,7 @@ export function playbackBuildSlots(step:TimelineStep,bundles:PlaybackTransformBu
         const groups=bundle.xf&&bundle.groups&&bundle.groups.length>1?bundle.groups:[];
         if(groups.length) bundle.tracks.forEach(track=>{const base=at(String(track.target||'').split('#'),0),group=trackSlotGroup(bundle,track);if(base&&group&&(!groupOf.has(base)||group!==track.set)) groupOf.set(base,group);});
         const participants=members.map(id=>({id,representative:bundleParticipantKey(bundle,id),group:groupOf.get(id)||''}));
-        const spatial=playbackAutoOrder(step as PlaybackOrderingStep,playbackParticipantLeaders(participants),movers,bundle.behaviors.magazine===true||Number(bundle.behaviors.spreadMm)>0);
+        const spatial=playbackAutoOrder(step as PlaybackOrderingStep,playbackParticipantLeaders(participants),moversHere,bundle.behaviors.magazine===true||Number(bundle.behaviors.spreadMm)>0,vi);
         const plan=playbackParticipantSlots(participants,spatial,{groups,participantOrder:bundleParticipantOrder(bundle,members)});
         plan.slots.forEach((slot,key)=>local.set(key,slot));
       });
