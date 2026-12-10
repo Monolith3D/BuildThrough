@@ -9,7 +9,7 @@ name: Checks
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
@@ -116,11 +116,14 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the file list splits on spaces
           node scripts/ci/run-tests.ts --require-step-kernel $FILES
-      # The size ratchet (scripts/garden.ts).
+      # The size check (scripts/garden.ts): code growth against the base, judged by the type in the pull request's title
+      # and its growth-approved label, which is why a title or label change runs the checks again.
       - if: steps.plan.outputs.garden == 'true'
         name: Garden
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          GARDEN_PR_TITLE: ${{ github.event.pull_request.title }}
+          GARDEN_GROWTH_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'growth-approved') }}
           STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
         run: node scripts/garden.ts check --base "$BASE"
       # The test files with full-only cases, which the test step skips, run here with --full.
