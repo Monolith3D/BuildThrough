@@ -184,6 +184,11 @@ test('the highlight holds the keys the next step opens with',async()=>{
   assert.equal(heldHighlightUnit(push,[unit(['occ|tie'],[0,400]),unit(['occ|rear_extrusion'],[400,900])]),null,'a part the next step only reaches later is not held');
   assert.equal(heldHighlightUnit([unit(['occ|rear_extrusion'],[0,400]),unit(['occ|tnut_a'],[400,900])],shift),null,'only the unit a step ends on can hold');
 
+  // A SMART OBJECT RUNNING THE WHOLE STEP ALONGSIDE A MID-STEP PART: the unit still lit at step end holds, not the one that started last.
+  const overlapping=[unit(['route|cable'],[0,1000],'Cable'),unit(['occ|clip'],[500,800],'Clip')];
+  assert.equal(heldHighlightUnit(overlapping,routeOn,1000),overlapping[0],'the unit still running at step end stays held even when another unit started later');
+  assert.equal(heldHighlightUnit(overlapping,[unit(['occ|clip'],[0,500])],1000),null,'a mid-step unit that already finished before step end is not held');
+
   assert.equal(heldHighlightUnit(push,[]),null,'the end of the stage holds nothing');
   assert.equal(heldHighlightUnit(push,null),null,'no next step holds nothing');
   assert.equal(heldHighlightUnit([],shift),null,'a step with no units holds nothing');

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 
 globalThis.location = ({ search: '', pathname: '/studio.html' } as unknown) as Location;
-const { activeHighlightUnit, heldHighlightUnit } = await import('../core/playback-units.js');
+const { HIGHLIGHT_END_T, activeHighlightUnit, heldHighlightUnit } = await import('../core/playback-units.js');
 
 type Unit = { keys: string[]; win: [number, number] };
 type HighlightApi = Pick<typeof import('./app-highlight.js'), 'rebuildUnits' | 'updateMoveHighlight' | 'clearMoveHighlight'>;
@@ -29,6 +29,7 @@ const cursor = { cur: 0, t: 0, previewVariant: 0 };
 const surfaces = { builderPreview: true };
 const player: Record<string, unknown> = {};
 const materials = new Map(STEPS.flat().flatMap(unit => unit.keys).map(key => [key, new THREE.MeshStandardMaterial({ name: key })]));
+let isRewinding = false;
 const doubles: Record<string, unknown> = {
   PLAYER_STATE: player, CURSOR_STATE: cursor, SURFACES_STATE: surfaces,
   SEQUENCE_STATE: { SEQ: { steps: STEPS.map((_, index) => ({ index })) } },
@@ -36,11 +37,11 @@ const doubles: Record<string, unknown> = {
   setPlayer: (key: string, value: unknown) => { player[key] = value; },
   stepMotionInvolved: (step: { index: number }) => STEPS[step.index]?.flatMap(unit => unit.keys) ?? [],
   stepHasResolvedFaceHighlights: () => false, consumerStepTiming: () => ({ span: 1000 }),
-  playbackSubstepUnits: (index: number) => STEPS[index] ?? [], activeHighlightUnit, heldHighlightUnit,
+  playbackSubstepUnits: (index: number) => STEPS[index] ?? [], HIGHLIGHT_END_T, activeHighlightUnit, heldHighlightUnit,
   builderCalloutName: (_seq: unknown, _head: number, keys: string[]) => keys.join(' + '),
   displayedStep: (index: number) => index, chainNext: (index: number) => LINKED[index] ?? null,
   adjacentPreviewStep: (dir: number) => STEPS[cursor.cur + dir] && LINKED[cursor.cur] == null ? cursor.cur + dir : null,
-  manualJobsActive: () => false, rewinding: () => false, $: () => null, selEmissive: () => 1,
+  manualJobsActive: () => false, rewinding: () => isRewinding, $: () => null, selEmissive: () => 1,
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 // Every module the highlight pass imports, apart from three, answers from the doubles above.
@@ -48,7 +49,7 @@ const STUBS: Record<string, string[]> = {
   '../core/state-player.js': ['PLAYER_STATE', 'setPlayer'], '../core/state-cursor.js': ['CURSOR_STATE'],
   '../core/state-surfaces.js': ['SURFACES_STATE'], '../core/state-sequence.js': ['SEQUENCE_STATE'], '../core/state-model.js': ['MODEL_STATE'],
   '../core/checked.js': ['at'], '../core/consumer-player.js': ['consumerStepTiming'],
-  '../core/playback-units.js': ['activeHighlightUnit', 'heldHighlightUnit', 'playbackSubstepUnits'],
+  '../core/playback-units.js': ['HIGHLIGHT_END_T', 'activeHighlightUnit', 'heldHighlightUnit', 'playbackSubstepUnits'],
   '../core/callout-name.js': ['builderCalloutName', 'manualPartName'], '../core/narration-duplicates.js': ['narrationCalloutRows'],
   '../core/appearance.js': ['selEmissive', 'setPartHighlight'], '../core/sequence.js': ['meshInBuild', 'stepInvolved', 'stepMotionInvolved'],
   '../core/scoped-operations.js': ['stepHasResolvedFaceHighlights'], './app.js': ['$'], './app-frame-loop.js': ['invalidate'],
@@ -67,7 +68,7 @@ registerHooks({ resolve(specifier, context, next) {
 
 let opened = 0;
 async function stage() {
-  now = 0; lit.clear(); Object.assign(cursor, { cur: 0, t: 0 }); surfaces.builderPreview = true;
+  now = 0; isRewinding = false; lit.clear(); Object.assign(cursor, { cur: 0, t: 0 }); surfaces.builderPreview = true;
   Object.assign(player, { hlUnits: [], manualJobs: [], _hlPrev: new Set(), _fade: new Map(), annoSpan: 1000, pvTrans: null, camTween: null });
   const api = await import(new URL(`./app-highlight.ts?stage=${String(++opened)}`, import.meta.url).href) as HighlightApi;
   const frame = (ms = 50) => { now += ms; api.updateMoveHighlight(); };
@@ -125,4 +126,7 @@ test('leaving the stage or rewinding never leaves a held highlight lit', async (
   s.go(1, 1);
   cursor.t = 0.5; s.frame(); s.frame(200);
   assert.deepEqual([...lit.keys()], ['route|cable'], 'scrubbing back into the step shows only the unit running there');
+  isRewinding = true;
+  s.frame(); s.frame(200);
+  assert.equal(lit.size, 0, 'rewinding drops active highlights cleanly');
 });

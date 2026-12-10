@@ -112,8 +112,12 @@ export function activeHighlightUnit<U extends HighlightWindow>(units:readonly U[
   return act||nxt;
 }
 
-export function heldHighlightUnit<U extends {keys:string[]}>(units:readonly U[]|null|undefined,nextUnits:readonly HighlightWindow[]|null|undefined):U|null{
-  const last=units&&units.length?units[units.length-1]:null;
+export const HIGHLIGHT_END_T=0.999;
+
+export function heldHighlightUnit<U extends HighlightWindow>(units:readonly U[]|null|undefined,nextUnits:readonly HighlightWindow[]|null|undefined,span?:number):U|null{
+  const list=units||[];
+  const endSpan=typeof span==='number'&&span>0?span:list.reduce((max,unit)=>Math.max(max,unit.win[1]),0);
+  const last=(endSpan>0?activeHighlightUnit(list,endSpan*HIGHLIGHT_END_T):null)??list[list.length-1]??null;
   const opening=last?activeHighlightUnit(nextUnits,0):null;
   if(!last||!opening) return null;
   const continuing=new Set(opening.keys);

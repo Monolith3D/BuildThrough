@@ -6,7 +6,7 @@ import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { at } from '../core/checked.js';
 import { consumerStepTiming } from '../core/consumer-player.js';
-import { activeHighlightUnit, heldHighlightUnit, playbackSubstepUnits } from '../core/playback-units.js';
+import { HIGHLIGHT_END_T, activeHighlightUnit, heldHighlightUnit, playbackSubstepUnits } from '../core/playback-units.js';
 import { builderCalloutName, manualPartName } from '../core/callout-name.js';
 import { narrationCalloutRows } from '../core/narration-duplicates.js';
 import { selEmissive, setPartHighlight } from '../core/appearance.js';
@@ -51,7 +51,7 @@ function highlightHold(): HighlightUnit | null {
   const next=nextPlaybackStep();
   if(next==null) return null;
   const keys=previewStepKeys(next);
-  try{ return heldHighlightUnit(PLAYER_STATE.hlUnits,keys.length?playbackSubstepUnits(next,CURSOR_STATE.previewVariant,keys):[]); }catch(_){ return null; }
+  try{ return heldHighlightUnit(PLAYER_STATE.hlUnits,keys.length?playbackSubstepUnits(next,CURSOR_STATE.previewVariant,keys):[],PLAYER_STATE.annoSpan||1); }catch(_){ return null; }
 }
 
 export function rebuildUnits(): void {
@@ -171,13 +171,13 @@ export function updateMoveHighlight(): void {
   const now=performance.now();
   const pulse=0.5+0.5*Math.max(0,Math.sin(now/170));
   const inPv=!!(SURFACES_STATE.builderPreview&&CURSOR_STATE.previewVariant!=null&&!PLAYER_STATE.pvTrans&&!PLAYER_STATE.camTween);
-  const holding=!!(SURFACES_STATE.builderPreview&&CURSOR_STATE.previewVariant!=null&&CURSOR_STATE.t>=0.999&&_hlHold&&!manualJobsActive());
+  const holding=!!(SURFACES_STATE.builderPreview&&CURSOR_STATE.previewVariant!=null&&CURSOR_STATE.t>=HIGHLIGHT_END_T&&_hlHold&&!manualJobsActive());
   if(inPv && manualJobsActive()){
     const jobs=PLAYER_STATE.manualJobs.filter((job: ManualMotionJob)=>job.step===CURSOR_STATE.cur);
     jobs.forEach((job: ManualMotionJob)=>(job.highlightKeys||job.keys||[]).forEach((key: string)=>want.set(key, pulse)));
     const last=jobs[jobs.length-1];
     if(last){ barName=last.name||''; barUnit=last; barIv=pulse; invalidate(); }
-  } else if(inPv && CURSOR_STATE.t<0.999 && PLAYER_STATE.hlUnits&&PLAYER_STATE.hlUnits.length && !rewinding()){
+  } else if(inPv && CURSOR_STATE.t<HIGHLIGHT_END_T && PLAYER_STATE.hlUnits&&PLAYER_STATE.hlUnits.length && !rewinding()){
     const target=activeHighlightUnit(PLAYER_STATE.hlUnits,CURSOR_STATE.t*(PLAYER_STATE.annoSpan||1));
     if(target){
       target.keys.forEach((key: string)=>want.set(key, pulse));
