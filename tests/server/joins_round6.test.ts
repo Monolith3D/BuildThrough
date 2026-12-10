@@ -108,9 +108,11 @@ test('1b: the gate op answers each rule for the graph as it is, on the API and t
     const timeless = (a: Json): Json => { const { ms: _ms, ...rest } = a; return rest; };
     assert.deepEqual(timeless(JSON.parse(warm.stdout) as Json), timeless(parsed));
   } finally {
-    const exited = new Promise(resolve => server.once('exit', resolve));
-    server.kill('SIGTERM');
-    await exited;
+    if (server.exitCode === null && server.signalCode === null) {
+      const exited = new Promise(resolve => server.once('exit', resolve));
+      server.kill('SIGTERM');
+      await exited;
+    }
   }
   // A repeat join is retired: copies are instances of one join, derived and proven.
   const refused = await write({ op: 'add', join: { id: 'bad', chapter: 'Fit', repeat: true, base: { result: 'rear' }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] } });

@@ -494,7 +494,10 @@ export function occtPython(): string {
   return python;
 }
 
-const flattenCommand = (): { file: string; args: string[] } => ({ file: occtPython(), args: ['-I', '-B', path.join(BUILDER_ROOT, 'scripts', 'joins_flatten_step.py'), '--worker'] });
+let customFlattenCommand: (() => { file: string; args: string[] }) | null = null;
+const flattenCommand = (): { file: string; args: string[] } => customFlattenCommand
+  ? customFlattenCommand()
+  : ({ file: occtPython(), args: ['-I', '-B', path.join(BUILDER_ROOT, 'scripts', 'joins_flatten_step.py'), '--worker'] });
 
 function readReplies(proc: ChildProcessWithoutNullStreams, waiting: ((reply: Json) => void)[], ready: () => void): void {
   let buffer = '';
@@ -1205,6 +1208,7 @@ export const testingWorker = {
   request: (body: Json, timeoutMs?: number): Promise<Json> => flattenWorkerOf().request(body, timeoutMs),
   running: (): boolean => flattenWorkerOf().running,
   kill: (): void => flattenWorkerOf().kill(),
+  setCommand: (command: (() => { file: string; args: string[] }) | null): void => { customFlattenCommand = command; },
   catalogFile: (project: Project, build: Sample): string => catalogPlace(project, build).file,
   forgetCatalogs: (): void => { catalogs.clear(); partAnswers.clear(); },
   fillPartAnswersTo: (count: number): void => { let i = 0; while (partAnswers.size < count) partAnswers.set(`placeholder:${i++}`, {}); },

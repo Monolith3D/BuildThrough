@@ -24,7 +24,7 @@ const sha = (text: string): string => crypto.createHash('sha256').update(text).d
 const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 function fixture(t: TestContext) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-cache-'))
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-cache-')))
   const env = ['JOINS_CAD_SOURCE_ROOT', 'JOINS_CAD_SOURCE_KEY_ROOT', 'MONOLITH_STUDIO_STATE_ROOT']
   const was = env.map(key => process.env[key])
   t.after(() => {

@@ -11,22 +11,28 @@ import type { TestContext } from 'node:test'
 import type { Project, Sample } from '../../server/joins/project.ts'
 import { agreedFrame, buildSources, solidCatalog, testingWorker } from '../../server/joins/solidcraft.ts'
 
-const WORKER = `#!/usr/bin/env python3
-import hashlib, json, os, sys
-log = os.environ['FAKE_OCCT_LOG']
-print(json.dumps({'ready': True}), flush=True)
-for line in sys.stdin:
-    request = json.loads(line)
-    with open(log, 'a') as f:
-        f.write(json.dumps({'source': os.path.basename(os.path.dirname(request['source'])) + '/' + os.path.basename(request['source']), 'paths': sorted(request.get('occ', {}).values()), **({'without': sorted(request['without'].values())} if 'without' in request else {})}) + '\\n')
-    solids, why = {}, {}
-    for occ, where in request.get('occ', {}).items():
-        if 'gone' in where:
-            why[occ] = 'no instance at ' + where
-            continue
-        identity = hashlib.sha256((open(request['source']).read() + where).encode()).hexdigest()[:16]
-        solids[occ] = [{'hash': identity, 'matrix': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'box': [0, 0, 0, 1, 1, 1]}]
-    print(json.dumps({'ok': True, 'solids': solids, 'missing': [], 'why': why}), flush=True)
+const WORKER = `import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+const log = process.env['FAKE_OCCT_LOG'];
+process.stdout.write(JSON.stringify({ ready: true }) + '\\n');
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const request = JSON.parse(line);
+  const entry = {
+    source: path.basename(path.dirname(request.source)) + '/' + path.basename(request.source),
+    paths: Object.values(request.occ ?? {}).sort(),
+    ...(request.without ? { without: Object.values(request.without).sort() } : {}),
+  };
+  fs.appendFileSync(log, JSON.stringify(entry) + '\\n');
+  const solids = {}, why = {};
+  for (const [occ, where] of Object.entries(request.occ ?? {})) {
+    if (String(where).includes('gone')) { why[occ] = 'no instance at ' + where; continue; }
+    const identity = crypto.createHash('sha256').update(fs.readFileSync(request.source, 'utf8') + where).digest('hex').slice(0, 16);
+    solids[occ] = [{ hash: identity, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], box: [0, 0, 0, 1, 1, 1] }];
+  }
+  process.stdout.write(JSON.stringify({ ok: true, solids, missing: [], why }) + '\\n');
+}
 `
 
 function fixture(t: TestContext) {
@@ -35,15 +41,16 @@ function fixture(t: TestContext) {
   const was = env.map(key => process.env[key])
   t.after(() => {
     testingWorker.kill()
+    testingWorker.setCommand(null)
     testingWorker.forgetCatalogs()
     env.forEach((key, i) => { if (was[i] === undefined) delete process.env[key]; else process.env[key] = was[i] })
     fs.rmSync(dir, { recursive: true, force: true })
   })
   delete process.env['JOINS_CAD_SOURCE_KEY_ROOT']
   delete process.env['STUDIO_NATIVE_OCCT_PYTHON']
-  const worker = path.join(dir, 'worker.py')
-  fs.writeFileSync(worker, WORKER, { mode: 0o755 })
-  process.env['JOINS_OCCT_PYTHON'] = worker
+  const worker = path.join(dir, 'worker.mjs')
+  fs.writeFileSync(worker, WORKER)
+  testingWorker.setCommand(() => ({ file: process.execPath, args: [worker] }))
   process.env['FAKE_OCCT_LOG'] = path.join(dir, 'requests.jsonl')
   process.env['JOINS_CAD_SOURCE_ROOT'] = path.join(dir, 'cad')
   for (const station of ['frame', 'motor']) {

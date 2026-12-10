@@ -59,11 +59,22 @@ try:
                                        'from':{'a':[1,0,0,0,0,1,0,0,0,0,1,100]},
                                        'to':{'a':[1,0,0,0,0,1,0,0,0,0,1,36]},
                                        'touch':0.02,'cap':5,'maxMs':10,'minLength':100})
+    assert len(calls) == 1, 'point refinement must not overrun its budget inside advancement'
+    first_event = advanced['events'][0]
+    assert first_event.get('paused') is True and first_event.get('at') == 0.0 and 'continue' in first_event, advanced
+    clock[0] = 0.0
+    calls.clear()
+    resumed = worker.distance_advance({'made':{'a':[mesh],'b':[mesh]}},
+                                     {'key':'made','pairs':[['a','b']],'starts':[0.0],
+                                      'continues':[first_event['continue']],
+                                      'from':{'a':[1,0,0,0,0,1,0,0,0,0,1,100]},
+                                      'to':{'a':[1,0,0,0,0,1,0,0,0,0,1,36]},
+                                      'touch':0.02,'cap':5,'maxMs':10,'minLength':100})
 finally:
     worker.time.time, worker.mesh_bounds, worker.swept_bounds = old_time, old_bound, old_swept
     worker.fine_of = old_fine
-assert len(calls) == 1, 'point refinement must not overrun its budget inside advancement'
-assert advanced['events'] == [{'undecided':True,'at':0.0}], advanced
+assert len(calls) == 1, 'resumed point refinement must not overrun its budget either'
+assert resumed['events'] == [{'undecided':True,'at':0.0}], resumed
 
 # Coincident copies keep the same solid but stress broad-phase candidate construction.
 # The guard fails before any large candidate allocation on the old implementation.
