@@ -31,6 +31,7 @@ interface ProjectSelectorHooks {
   leaveForProjects(replace:boolean):void;
   crumbs(project:string,label:string):SelectorCrumb[];
   takeIncludes(project:string):Record<string,string>|null;
+  takeSize?(project:string):Record<string,number>|null;
   buildChoice(project:string,config:Readonly<Record<string,unknown>>):BuildChoice|null;
   buildParts(project:string,config:Readonly<Record<string,unknown>>):BuildPart[]|null;
 }
@@ -55,6 +56,10 @@ export function projectFileLabel(project:string,label:string):string {
 
 export function takeSelectorIncludes(project:string):Record<string,string>|null {
   return hooks?hooks.takeIncludes(project):null;
+}
+
+export function takeSelectorSize(project:string):Record<string,number>|null {
+  return hooks?.takeSize?hooks.takeSize(project):null;
 }
 
 export function selectorBuildChoice(project:string,config:Readonly<Record<string,unknown>>):BuildChoice|null {

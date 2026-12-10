@@ -4,8 +4,9 @@ import { at, must } from './checked.js';
 export type BuildConfig=Record<string,string>;
 export interface MatrixValue { code:string;label?:string;default?:boolean;codeParts?:string[] }
 export type MatrixLabelRules=Record<string,Record<string,Record<string,string>>>;
-export interface MatrixAxis { id:string;label?:string;values:MatrixValue[];codeFields?:string[];labelsWhen?:MatrixLabelRules;tab?:string }
-export interface MatrixDimension { id:string;label?:string;unit?:string;min:number;max:number;step:number;default:number;when?:Record<string,string[]>;tab?:string;tabs?:string[];surface?:string }
+export interface MatrixAxis { id:string;label?:string;values:MatrixValue[];codeFields?:string[];labelsWhen?:MatrixLabelRules;tab?:string;fromDimensions?:string[] }
+export interface MatrixDimensionBounds { when:Record<string,string[]>;min?:number;max?:number;step?:number;snap?:boolean }
+export interface MatrixDimension { id:string;label?:string;unit?:string;min:number;max:number;step:number;default:number;snap?:boolean;when?:Record<string,string[]>;bounds?:MatrixDimensionBounds[];tab?:string;tabs?:string[];surface?:string }
 export interface MatrixTab { id:string;label:string;include?:string }
 export interface BuildMatrix { axes?:MatrixAxis[];rows?:MatrixRow[];codeOrder?:string[];dimensions?:MatrixDimension[];tabs?:MatrixTab[] }
 interface StepGate { when?:{options?:Record<string,string|string[]>} }
@@ -63,6 +64,14 @@ export function codePositionsOf(axis:MatrixAxis|null|undefined):string[]{
   return fields.length?fields:[String(axis?.id||'')];
 }
 
+export function sizeKeyed(axis:MatrixAxis|null|undefined):boolean{
+  return Array.isArray(axis?.fromDimensions)&&axis.fromDimensions.length>0;
+}
+
+export function unstoredSizeKey(matrix:BuildMatrix|null|undefined,config:BuildConfig|null|undefined):MatrixAxis|null{
+  return axesOf(matrix).find(axis=>sizeKeyed(axis)&&config?.[axis.id]!=null&&!(axis.values||[]).some(value=>value.code===config[axis.id]))||null;
+}
+
 export function valueCodeParts(axis:MatrixAxis|null|undefined,value:MatrixValue|null|undefined):string[]{
   const width=codePositionsOf(axis).length;
   const codeParts=value?.codeParts;
@@ -73,11 +82,11 @@ export function valueCodeParts(axis:MatrixAxis|null|undefined,value:MatrixValue|
 export const SINGLE_BUILD_CODE='ALL';
 
 export function singleBuildMatrix(matrix:BuildMatrix|null|undefined):boolean{
-  return !!matrix&&!axesOf(matrix).length;
+  return !!matrix&&!axesOf(matrix).some(axis=>!sizeKeyed(axis));
 }
 
 export function configurableMatrix(matrix:BuildMatrix|null|undefined):boolean{
-  return !!matrix&&(axesOf(matrix).length>0||(Array.isArray(matrix.dimensions)&&matrix.dimensions.length>0));
+  return !!matrix&&(axesOf(matrix).some(axis=>!sizeKeyed(axis))||(Array.isArray(matrix.dimensions)&&matrix.dimensions.length>0));
 }
 
 export function codeHeadLength(matrix:BuildMatrix|null|undefined):number{
@@ -85,7 +94,7 @@ export function codeHeadLength(matrix:BuildMatrix|null|undefined):number{
 }
 
 export function codePositions(matrix:BuildMatrix|null|undefined):string[]{
-  const own=axesOf(matrix).flatMap(axis=>codePositionsOf(axis));
+  const own=axesOf(matrix).filter(axis=>!sizeKeyed(axis)).flatMap(axis=>codePositionsOf(axis));
   const codeOrder=matrix?.codeOrder;
   const pinned=Array.isArray(codeOrder)?codeOrder.map(position=>String(position)):[];
   if(!pinned.length) return own;
@@ -218,8 +227,15 @@ function optionRulesOut(row:MatrixRow|undefined,axisId:string,code:string|undefi
 
 export function resolveBuildConfig(matrix:BuildMatrix|null|undefined,config:BuildConfig|null|undefined,sticky?:string):BuildConfig{
   const axes=axesOf(matrix);
-  let out=canonicalBuildConfig(matrix,config);
+  const out=canonicalBuildConfig(matrix,config);
   if(!axes.length) return out;
+  const spelled=axes.filter(sizeKeyed).flatMap(axis=>config?.[axis.id]!=null?[[axis.id,String(config[axis.id])] as const]:[]);
+  const settled=resolveChoices(matrix,axes,out,sticky);
+  spelled.forEach(([id,code])=>{ settled[id]=code; });
+  return settled;
+}
+
+function resolveChoices(matrix:BuildMatrix|null|undefined,axes:MatrixAxis[],out:BuildConfig,sticky?:string):BuildConfig{
   const options=optionRows(matrix);
   const stickyAxis=sticky?axes.find(axis=>axis.id===sticky):undefined;
   for(const keep of stickyAxis?[stickyAxis,undefined]:[undefined]){
@@ -261,6 +277,7 @@ export function configCode(matrix:BuildMatrix|null|undefined,config:BuildConfig|
   if(!axes.length) return '';
   const letters:Record<string,string>={};
   for(const axis of axes){
+    if(sizeKeyed(axis)) continue;
     const positions=codePositionsOf(axis);
     const selected=config?.[axis.id];
     const value=(axis.values||[]).find(candidate=>candidate.code===selected);
@@ -285,6 +302,7 @@ export function parseConfigCode(matrix:BuildMatrix|null|undefined,code:unknown):
   const out:BuildConfig={};
   const wide:{axis:MatrixAxis;letters:Record<string,string>}[]=[];
   for(const axis of axes){
+    if(sizeKeyed(axis)) continue;
     const fields=codePositionsOf(axis);
     const letters:Record<string,string>={};
     fields.forEach(field=>{ letters[field]=must(spelled[field],`build-code position ${field}`); });

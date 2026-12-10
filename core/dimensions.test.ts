@@ -8,10 +8,10 @@ globalThis.location=({search:'', pathname:'/builder.html'}) as unknown as Locati
 
 const { CONFIGURATION_STATE, setConfiguration }=await import('./state-configuration.js');
 const { setMatrix }=await import('./state-matrix.js');
-const { configCode, parseConfigCode }=await import('./build-lanes.js');
-const { clampDimension, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimensionValues, matrixDimensions, parseDimensionCode, stepDimension }=await import('./dimensions.js');
+const { configCode, configurableMatrix, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey }=await import('./build-lanes.js');
+const { applySizeKeys, clampDimension, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, parseDimensionCode, stepDimension, unstoredSizeText }=await import('./dimensions.js');
 const { cfgCode }=await import('./util.js');
-const { applyCfgCode }=await import('./config-resolve.js');
+const { applyCfgCode, cfgCodeHonoured }=await import('./config-resolve.js');
 const { at, must }=await import('./checked.js');
 
 // Two fields and four numbers: the shape the frame build volume + top hat
@@ -183,5 +183,82 @@ test('when: a number the choices made leave without meaning', () => {
   assert.equal(cfgCode(), '2-Y-400-350-250-0', 'the address of a build spells what the build is made with');
   setConfiguration('treeCfg', {drive:'A', belt:'Y'});
   assert.equal(cfgCode(), 'A-Y-400-350-250-100');
+  setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
+});
+
+test('conditional bounds tighten min, max, step, snap and fixed values without mutating stored size', () => {
+  const boundedDims=[
+    {id:'frame_x', label:'Frame X', unit:'mm', min:150, max:500, step:10, default:300, bounds:[{when:{belt:['Y']}, min:250, max:350, step:50, snap:true}]},
+    {id:'top_hat', label:'Top hat', unit:'mm', min:0, max:200, step:10, default:0, bounds:[{when:{belt:['Y']}, min:0, max:0}]},
+  ];
+  const bounded={...plain, dimensions:boundedDims};
+  const fx=at(boundedDims,0), th=at(boundedDims,1);
+  assert.deepEqual(effectiveDimension(fx, {belt:'N'}), fx);
+  assert.deepEqual(
+    {min:effectiveDimension(fx, {belt:'Y'}).min, max:effectiveDimension(fx, {belt:'Y'}).max, step:effectiveDimension(fx, {belt:'Y'}).step, snap:effectiveDimension(fx, {belt:'Y'}).snap},
+    {min:250, max:350, step:50, snap:true}
+  );
+  assert.equal(clampDimension(fx, 280, {belt:'N'}), 280);
+  assert.equal(clampDimension(fx, 280, {belt:'Y'}), 300, 'snap rounds to the nearest bounded step');
+  assert.equal(clampDimension(fx, 400, {belt:'Y'}), 350, 'clamps to the tightened max');
+  assert.equal(clampDimension(fx, 200, {belt:'Y'}), 250, 'clamps to the tightened min');
+  assert.equal(clampDimension(th, 100, {belt:'Y'}), 0, 'min===max locks a dimension to its fixed value');
+  assert.equal(stepDimension(fx, 250, 1, {belt:'Y'}), 300);
+  assert.equal(stepDimension(fx, 350, 1, {belt:'Y'}), 350);
+  assert.equal(stepDimension(fx, 300, -1, {belt:'Y'}), 250);
+  assert.equal(stepDimension(th, 0, 1, {belt:'Y'}), 0);
+  const offGrid={id:'w', min:225, max:330, step:50, default:225, snap:true};
+  assert.equal(effectiveDimension(offGrid).max, 325, 'snap trims max down to the highest reachable grid point');
+  assert.equal(stepDimension(offGrid, 225, 1), 275);
+  assert.equal(stepDimension(offGrid, 275, 1), 325);
+  assert.equal(stepDimension(offGrid, 275, -1), 225, 'stepping back down from an off-zero min never stalls');
+  const held={frame_x:320, top_hat:100};
+  assert.deepEqual(effectiveDimensionValues(bounded, held, {drive:'A', belt:'Y'}), {frame_x:300, top_hat:0});
+  assert.deepEqual(effectiveDimensionValues(bounded, held, {drive:'A', belt:'N'}), {frame_x:320, top_hat:100});
+  assert.equal(dimensionCode(bounded, held, {drive:'A', belt:'Y'}), '300-0');
+  setMatrix('MAT', bounded);
+  setConfiguration('treeCfg', {});
+  setConfiguration('cfgSize', null);
+  assert.equal(applyCfgCode('A-Y-320-100'), true);
+  assert.deepEqual({...must<Record<string,number>>(CONFIGURATION_STATE.cfgSize,'bounded applied size')}, {frame_x:300, top_hat:0});
+  assert.equal(cfgCodeHonoured('A-Y-320-100'), false, 'off-step or out-of-bounds link sizes report as not honoured');
+  assert.equal(cfgCodeHonoured('A-Y-300-0'), true, 'in-bounds snapped link sizes report as honoured');
+  setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
+});
+
+test('size-keyed axes derive their code from dimensions, stay out of the code head, and surface unstored sizes', () => {
+  const tree={
+    version:1,
+    axes:[
+      {id:'family', values:[{code:'V2', default:true},{code:'VT'}]},
+      {id:'size', label:'Size', fromDimensions:['frame_x','frame_y','frame_z'], values:[{code:'250X250X250'},{code:'300X300X300', default:true}]}
+    ],
+    dimensions:dimensions.slice(0,3),
+    sections:[],
+    rows:[]
+  };
+  assert.equal(sizeKeyed(at(tree.axes,1)), true);
+  assert.equal(sizeKeyed(at(tree.axes,0)), false);
+  assert.equal(configCode(tree, {family:'V2', size:'300X300X300'}), 'V2');
+  assert.deepEqual(parseConfigCode(tree, 'VT-300-300-300'), {family:'VT'});
+  assert.deepEqual(dimensionTail(tree, 'VT-300X300X300'), ['300','300','300'], 'legacy single-token size tail expands onto its dimensions');
+  const onlyKeyed={...tree, axes:[at(tree.axes,1)]};
+  assert.equal(singleBuildMatrix(onlyKeyed), true);
+  assert.equal(configurableMatrix(onlyKeyed), true);
+  const cfg:Record<string,string>={family:'V2', size:'300X300X300'};
+  assert.equal(applySizeKeys(tree, cfg, {frame_x:250, frame_y:250, frame_z:250}), true);
+  assert.equal(cfg.size, '250X250X250');
+  assert.equal(unstoredSizeKey(tree, cfg), null);
+  assert.equal(applySizeKeys(tree, cfg, {frame_x:320, frame_y:320, frame_z:320}), true);
+  assert.equal(cfg.size, '320X320X320');
+  assert.equal(unstoredSizeKey(tree, cfg)?.id, 'size');
+  assert.equal(resolveBuildConfig(tree, cfg).size, '320X320X320', 'resolveBuildConfig preserves an unstored size key');
+  assert.match(unstoredSizeText('Panels', '320X320X320', ['250X250X250','300X300X300']), /320 × 320 × 320 mm.*250 × 250 × 250 mm/);
+  setMatrix('MAT', tree);
+  setConfiguration('treeCfg', {});
+  setConfiguration('cfgSize', null);
+  assert.equal(applyCfgCode('V2-250X250X250'), true);
+  assert.equal(CONFIGURATION_STATE.treeCfg.size, '250X250X250');
+  assert.equal(cfgCodeHonoured('V2-250X250X250'), true);
   setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
 });

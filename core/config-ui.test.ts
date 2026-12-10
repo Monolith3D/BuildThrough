@@ -65,7 +65,7 @@ test('the wiring the DOM cannot see', () => {
   assert.match(source, /b\.setAttribute\('aria-label', verb \+ ' ' \+ name\)/, 'each button says which field it moves');
   assert.match(source, /if\(opts\.sizeCommand\)\{ runCommand\(opts\.sizeCommand, \{key:id, value\}\); return; \}/, 'a set number goes through the shell\'s own command');
   assert.match(builderApp, /sizeCommand:'builder\.config\.size-set'/, 'the Builder names its command');
-  assert.match(builderApp, /size\[key\]=dim\?clampDimension\(dim,value\):Number\(value\)\|\|0;/, 'and clamps a declared key through its declaration');
+  assert.match(builderApp, /size\[key\]=dim\?clampDimension\(dim,value,CONFIGURATION_STATE\.treeCfg\):Number\(value\)\|\|0;/, 'and clamps a declared key through its declaration');
   assert.match(styles, /\.cfg-selector \.seg\.fused\.stepper \.stab\{/, 'the buttons are styled as part of the fused well');
   assert.match(styles, /\.cfg-selector \.seg\.fused \.stepin\{/, 'the box inside the well has a rule of its own');
   const declared = (name: string) => at(styles.match(new RegExp('\\.cfg-selector \\.seg\\.fused\\.stepper \\.stab' + name + '\\{[^}]*\\}')) || [''], 0);
@@ -132,5 +132,53 @@ test('Configure never draws an Included or Not included control, even for a mod 
     setMatrix('MAT', priorMatrix);
     setConfiguration('treeCfg', priorConfig);
     setConfiguration('cfgTab', priorTabs);
+  }
+});
+
+test('steppers follow updated conditional bounds in place, hide size-keyed pills, and report unstored sizes', () => {
+  const priorMatrix = MATRIX_STATE.MAT;
+  const priorConfig = { ...CONFIGURATION_STATE.treeCfg };
+  const priorSize = CONFIGURATION_STATE.cfgSize ? { ...CONFIGURATION_STATE.cfgSize } : null;
+  try {
+    setMatrix('MAT', {
+      version: 1,
+      axes: [
+        { id: 'mode', label: 'Mode', values: [{ code: 'free', label: 'Free', default: true }, { code: 'locked', label: 'Locked' }] },
+        { id: 'size', label: 'Size', fromDimensions: ['bx'], values: [{ code: '250' }, { code: '300', default: true }, { code: '350' }] },
+      ],
+      dimensions: [
+        { id: 'bx', label: 'Build X', unit: 'mm', min: 150, max: 500, step: 10, default: 300, bounds: [{ when: { mode: ['locked'] }, min: 250, max: 350, step: 50, snap: true }] },
+        { id: 'th', label: 'Top hat', unit: 'mm', min: 0, max: 200, step: 10, default: 0, bounds: [{ when: { mode: ['locked'] }, min: 0, max: 0 }] },
+      ],
+      sections: [],
+      rows: [],
+    });
+    const render = () => buildConfigPanel({ target: 'cfgSel', rerender: render, preview: () => {}, syncUrl: () => {} });
+    setConfiguration('treeCfg', { mode: 'free', size: '300' });
+    setConfiguration('cfgSize', { bx: 300, th: 50 });
+    render(); dom.flushFrames();
+    assert.deepEqual(dom.host.querySelectorAll('.cs').map(c => c.dataset.axisId).filter(Boolean), ['mode'], 'size-keyed axis is not drawn as pills');
+    const bxCell = dom.host.querySelectorAll('.cs').find(c => c.dataset.dimId === 'bx');
+    const thCell = dom.host.querySelectorAll('.cs').find(c => c.dataset.dimId === 'th');
+    assert.ok(bxCell && thCell, 'both dimension steppers mount');
+    const bxUp = bxCell.querySelectorAll('.stab').find(b => b.classList.contains('stepup')) as unknown as { onclick: () => void; disabled?: boolean };
+    const bxIn = bxCell.querySelector('.stepin') as unknown as { value: string; disabled?: boolean };
+    const thIn = thCell.querySelector('.stepin') as unknown as { value: string; disabled?: boolean };
+    bxUp.onclick();
+    assert.equal(CONFIGURATION_STATE.cfgSize?.bx, 310, 'free mode steps by 10');
+    assert.ok(dom.host.querySelector('[data-size-unstored]'), 'unstored size notice appears at 310');
+
+    setConfiguration('treeCfg', { mode: 'locked', size: '300' });
+    render(); dom.flushFrames();
+    assert.equal(bxIn.value, '300', 'switching to locked snaps displayed value to 300');
+    assert.equal(thIn.value, '0', 'fixed top hat snaps displayed value to 0');
+    assert.equal(thIn.disabled, true, 'fixed dimension disables input');
+    bxUp.onclick();
+    assert.equal(CONFIGURATION_STATE.cfgSize?.bx, 350, 'reused stepper steps by updated conditional step 50');
+    assert.equal(bxUp.disabled, true, 'reused stepper disables + at conditional max 350');
+  } finally {
+    setMatrix('MAT', priorMatrix);
+    setConfiguration('treeCfg', priorConfig);
+    setConfiguration('cfgSize', priorSize);
   }
 });

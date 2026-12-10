@@ -26,7 +26,7 @@ import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { showLoadingOverlay } from '../core/status-chrome.js';
 import { hideLoadOverlayAfterSettled } from '../core/boot.js';
 import { esc } from '../core/util.js';
-import { dimensionApplies, matrixDimensions } from '../core/dimensions.js';
+import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, fieldTab, matrixTabs, tabIncludeField } from '../core/build-lanes.js';
 import { buildChoiceCellHTML, buildChoiceRows, choiceStripGroups, deliverablesFacts, deliverablesMeta, partChoiceRows, selectOverviewChoiceRows } from './overview-summary.js';
 import type { BomCategory, ModeKeyResult, StageRun } from './reader-surfaces.js';
@@ -65,8 +65,9 @@ export function createStagesScreen(R: ReaderContext): () => void {
   }
 
   function compactConfigRows(): ReturnType<typeof buildChoiceRows> {
-    const rows=buildChoiceRows(configRows(), summaryCfg(), CONFIGURATION_STATE.cfgSize, appliedDimensions());
     const dims=appliedDimensions();
+    const size=dims.length ? effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg) : CONFIGURATION_STATE.cfgSize;
+    const rows=buildChoiceRows(configRows(), summaryCfg(), size, dims);
     const pair=dims.length===2&&(dims[0]?.unit||'')===(dims[1]?.unit||'') ? dims.map(dim=>rows.find(row=>row.id===dim.id)) : [];
     const [a,b]=pair;
     if(a&&b){

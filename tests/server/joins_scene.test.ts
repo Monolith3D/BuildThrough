@@ -230,6 +230,40 @@ test('a project with no options is read as ALL, and with no parametric model it 
   assert.equal((await sceneForBuilder('single', 'ALL-300', { evaluate: false })).status, 400);
 });
 
+test('paramsFromCode enforces conditional dimension bounds and skips size-keyed axes', async (t) => {
+  const dir = scenario('bounded-scene');
+  const matrixFile = path.join(dir, 'decision_matrix.json');
+  fs.writeFileSync(matrixFile, JSON.stringify({
+    version: 1,
+    axes: [
+      { id: 'family', values: [{ code: 'FI', default: true }, { code: 'FL' }] },
+      { id: 'size', fromDimensions: ['build_x', 'build_y', 'build_z'], values: [{ code: '250X250X250' }, { code: '300X300X300' }] },
+    ],
+    dimensions: [
+      { id: 'build_x', min: 150, max: 600, step: 10, default: 300, surface: 'builder.parametric-scene', bounds: [{ when: { family: ['FI'] }, min: 250, max: 350, step: 50, snap: true }] },
+      { id: 'build_y', min: 150, max: 600, step: 10, default: 300, surface: 'builder.parametric-scene', bounds: [{ when: { family: ['FI'] }, min: 250, max: 350, step: 50, snap: true }] },
+      { id: 'build_z', min: 150, max: 600, step: 10, default: 250, surface: 'builder.parametric-scene', bounds: [{ when: { family: ['FI'] }, min: 250, max: 250 }] },
+      { id: 'top_hat', min: 0, max: 200, step: 10, default: 0, when: { family: ['FI'] } },
+    ],
+    sections: [],
+    rows: [],
+  }));
+  const registryEnv = 'MONOLITH_STUDIO_LOCAL_REGISTRY', was = process.env[registryEnv];
+  const registry = JSON.parse(fs.readFileSync(String(was), 'utf8')) as { datasets: Record<string, Record<string, unknown>> };
+  registry.datasets['bounded'] = { ...registry.datasets['enclosure'], project: 'bounded', matrix: matrixFile };
+  process.env[registryEnv] = path.join(dir, 'datasets.json');
+  fs.writeFileSync(String(process.env[registryEnv]), JSON.stringify(registry));
+  t.after(() => { process.env[registryEnv] = was; });
+  const refused = (code: string) => (e: unknown): boolean => e instanceof Refused && e.problems[0]?.code === code;
+  const project = await loadProject('bounded');
+  assert.deepEqual(await paramsFromCode(project, 'FI-300-350-250'), { family: 'FI', size: '300X350X250', build_x: 300, build_y: 350, build_z: 250, top_hat: 0 });
+  assert.deepEqual(await paramsFromCode(project, 'FI-250X250X250'), { family: 'FI', size: '250X250X250', build_x: 250, build_y: 250, build_z: 250, top_hat: 0 });
+  assert.deepEqual(await paramsFromCode(project, 'FL-420-420-310'), { family: 'FL', size: '420X420X310', build_x: 420, build_y: 420, build_z: 310, top_hat: 0 });
+  for (const bad of ['FI-400-300-250', 'FI-270-300-250', 'FI-300-300-300', 'FI--300-250']) {
+    await assert.rejects(paramsFromCode(project, bad), refused('BAD_SIZE'), bad);
+  }
+});
+
 test('a catalog read once is known from the state root in a later process, without the worker', async (t) => {
   const dir = scenario('known');
   const { knownCatalog, testingWorker } = await import('../../server/joins/solidcraft.ts');

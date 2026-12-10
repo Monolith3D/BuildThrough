@@ -7,9 +7,9 @@ import { optExclusions, pickCfgValue } from './config-resolve.js';
 import { cfgDetail, cfgDetailId } from './config-detail.js';
 import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
-import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, tabIncludeField } from './build-lanes.js';
+import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey } from './build-lanes.js';
 import type { MatrixAxis, MatrixDimension, MatrixTab } from './build-lanes.js';
-import { clampDimension, dimensionApplies, dimensionValues, matrixDimensions, offeredDimensions, stepDimension } from './dimensions.js';
+import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, stepDimension, unstoredSizeText } from './dimensions.js';
 import { runCommand } from './app-control.js';
 import { printerGantrySelection } from './printer-config.js';
 import { selectorBuildChoice } from './project-selector.js';
@@ -22,6 +22,7 @@ type DetailInput=unknown;
 interface SegmentOption { value:string;label:string;axisLabel?:string;on?:boolean }
 interface ConfigurableAxisState { axis:MatrixAxis;on:boolean }
 type FusedSegment=HTMLSpanElement&{_fsKey?:string;_thumbWidth?:number};
+type StepperCell=HTMLSpanElement&{_dim?:MatrixDimension};
 interface BuildConfigPanelOptions {
   target?:CfgTarget;rerender?:()=>void;preview?:(fit?:boolean)=>void;syncUrl?:()=>void;
   titleTarget?:string|false;
@@ -337,9 +338,10 @@ export function mkFusedSeg(key:string, options:SegmentOption[], selVal:string|un
 }
 
 export function mkStepper(dim:MatrixDimension, value:number, onSet:(value:number)=>void, target:CfgTarget='cfgSel'){
-  const w = document.createElement('span');
+  const w = document.createElement('span') as StepperCell;
   w.className = 'cs';
   w.dataset.dimId = dim.id;
+  w._dim = dim;
   const name = dim.label||dim.id;
   const lab = document.createElement('span');
   lab.className = 'csl';
@@ -364,14 +366,16 @@ export function mkStepper(dim:MatrixDimension, value:number, onSet:(value:number
     unit.textContent = dim.unit;
     box.appendChild(unit);
   }
-  const read = () => clampDimension(dim, input.value);
+  const active = () => w._dim || dim;
+  const read = () => clampDimension(active(), input.value);
   const ends = () => {
-    const now = read();
-    down.disabled = now<=dim.min;
-    up.disabled = now>=dim.max;
+    const cur = active(), now = read(), locked = cur.min>=cur.max || w.dataset.applies==='0';
+    input.disabled = locked;
+    down.disabled = locked || now<=cur.min;
+    up.disabled = locked || now>=cur.max;
   };
   const commit = (next:number) => {
-    const settled = clampDimension(dim, next);
+    const settled = clampDimension(active(), next);
     input.value = String(settled);
     ends();
     setConfiguration('cfgDetailKey', '');
@@ -383,7 +387,7 @@ export function mkStepper(dim:MatrixDimension, value:number, onSet:(value:number
     b.className = 'stab ' + cls;
     b.textContent = glyph;
     b.setAttribute('aria-label', verb + ' ' + name);
-    b.onclick = () => commit(stepDimension(dim, read(), direction));
+    b.onclick = () => commit(stepDimension(active(), read(), direction));
   };
   arm(down, 'stepdn', '−', 'Decrease', -1);
   arm(up, 'stepup', '+', 'Increase', 1);
@@ -394,7 +398,7 @@ export function mkStepper(dim:MatrixDimension, value:number, onSet:(value:number
     if(key==='Enter'){ if(event.preventDefault) event.preventDefault(); commit(read()); return; }
     if(key!=='ArrowUp'&&key!=='ArrowDown') return;
     if(event.preventDefault) event.preventDefault();
-    commit(stepDimension(dim, read(), key==='ArrowUp' ? 1 : -1));
+    commit(stepDimension(active(), read(), key==='ArrowUp' ? 1 : -1));
   });
   seg.appendChild(down);
   seg.appendChild(box);
@@ -405,18 +409,22 @@ export function mkStepper(dim:MatrixDimension, value:number, onSet:(value:number
 }
 
 function syncStepper(cell:HTMLElement, dim:MatrixDimension, value:number, applies=true){
+  (cell as StepperCell)._dim = dim;
   const input = cell.querySelector('.stepin');
   if(!(input instanceof HTMLElement)) return;
   const field = input as HTMLElement&{value?:string;disabled?:boolean};
-  const text = String(clampDimension(dim, value));
+  const settled = clampDimension(dim, value);
+  const text = String(settled);
   if(field.value !== text) field.value = text;
-  field.disabled = !applies;
+  const locked = !applies || dim.min>=dim.max;
+  field.disabled = locked;
   cell.dataset.applies = applies?'1':'0';
+  cell.dataset.locked = dim.min>=dim.max?'1':'0';
   cell.querySelectorAll('.stab').forEach(button => {
     if(!(button instanceof HTMLElement)) return;
     const b = button as HTMLElement&{disabled?:boolean};
     const up = b.classList.contains('stepup');
-    b.disabled = !applies || (up ? clampDimension(dim, text)>=dim.max : clampDimension(dim, text)<=dim.min);
+    b.disabled = locked || (up ? settled>=dim.max : settled<=dim.min);
   });
 }
 
@@ -519,7 +527,7 @@ function setRowOpen(cell:HTMLElement, open:boolean, animate:boolean, marginBotto
 
 export function configurableAxisStates(axes:MatrixAxis[]|null|undefined, exclusions:Iterable<string>|null|undefined):ConfigurableAxisState[]{
   const ex = exclusions instanceof Set ? exclusions : new Set(exclusions || []);
-  return (Array.isArray(axes) ? axes : []).filter(axis => !isIncludeField(null, axis.id)).map(axis => ({
+  return (Array.isArray(axes) ? axes : []).filter(axis => !isIncludeField(null, axis.id) && !sizeKeyed(axis)).map(axis => ({
     axis,
     on:(Array.isArray(axis&&axis.values) ? axis.values : [])
       .some(value => !ex.has(axis.id + '|' + value.code))
@@ -680,7 +688,7 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
     return !include || CONFIGURATION_STATE.treeCfg?.[include] !== 'N';
   });
   const leftOut = new Set(tabs.filter(tab => !inBuild.includes(tab)).map(tab => tab.id));
-  const allCells = configurableAxisStates(MATRIX_STATE.MAT.axes.filter(axis => !isIncludeField(MATRIX_STATE.MAT, axis.id)), ex);
+  const allCells = configurableAxisStates(MATRIX_STATE.MAT.axes.filter(axis => !isIncludeField(MATRIX_STATE.MAT, axis.id) && !sizeKeyed(axis)), ex);
   const allDimStates = offeredDimensions(MATRIX_STATE.MAT).map(dim => ({dim:dim.tabs ? {...dim, tab:fieldTab(MATRIX_STATE.MAT, dim, CONFIGURATION_STATE.treeCfg)||''} : dim, on:dimensionApplies(dim, CONFIGURATION_STATE.treeCfg)}));
   const live = ttl ? liveConfigTabs(inBuild, [
     ...allCells.map(state => ({tab:state.axis.tab, on:state.on})),
@@ -705,6 +713,7 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
   const setDim = (id:string, value:number) => {
     if(opts.sizeCommand){ runCommand(opts.sizeCommand, {key:id, value}); return; }
     setConfiguration('cfgSize', {...(CONFIGURATION_STATE.cfgSize||{}), [id]:value});
+    applySizeKeys(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize);
     rerender();
     preview();
   };
@@ -765,13 +774,14 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
     if(shownDims.some(dim => dim.id===cell.dataset.dimId)) existingDims.set(cell.dataset.dimId,cell); else cell.remove();
   });
   if(shownDims.length){
-    const sizes = dimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize);
+    const sizes = effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg);
     dimStates.forEach(({dim,on},index) => {
+      const eff = effectiveDimension(dim, CONFIGURATION_STATE.treeCfg);
       const prior = existingDims.get(dim.id)||null;
       const wasOpen = prior ? prior.dataset.on !== '0' : on;
       const wasLast = !!prior&&prior.classList.contains('clast');
-      const cell = prior || mkStepper(dim, must(sizes[dim.id],'size of '+dim.id), value => setDim(dim.id, value), host);
-      syncStepper(cell, dim, must(sizes[dim.id],'size of '+dim.id), on);
+      const cell = prior || mkStepper(eff, must(sizes[dim.id],'size of '+dim.id), value => setDim(dim.id, value), host);
+      syncStepper(cell, eff, must(sizes[dim.id],'size of '+dim.id), on);
       const isLast = on&&index===lastOpenDim;
       cell.classList.toggle('clast', isLast);
       host.appendChild(cell);
@@ -782,6 +792,14 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
     });
   }
   host.querySelector('[data-printer-clearance]')?.remove();
+  host.querySelector('[data-size-unstored]')?.remove();
+  const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
+  if(unstored && shownDims.length){
+    const notice=document.createElement('div');notice.className='cfgdn';
+    notice.dataset.sizeUnstored=unstored.id;notice.setAttribute('role','status');
+    notice.textContent=unstoredSizeText(String(PROJECT_STATE.DS?.label||'project'),String(CONFIGURATION_STATE.treeCfg[unstored.id]),unstored.values.map(value=>value.code));
+    host.appendChild(notice);
+  }
   const activeTabEntry = live.find(tab => tab.id === activeTab);
   if(PROJECT_STATE.DS?.generated==='frame'&&activeTabEntry&&MATRIX_STATE.MAT.axes.some(axis=>(axis.id==='family'||axis.id==='type'||axis.id==='shortshaft')&&axis.tab===activeTab)){
     const warnings=printerGantrySelection(CONFIGURATION_STATE.treeCfg||{},MATRIX_STATE.MAT).warnings;
