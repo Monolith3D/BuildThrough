@@ -6,7 +6,7 @@ import { readText } from '../server/files.ts';
 import { compareCodePoints, filledText, isFilled, isObject, kindOf, ownValue, storedText } from '../server/json_value.ts';
 import { rulePattern } from '../server/rule_pattern.ts';
 import { foldCase, trimText } from '../server/text.ts';
-import { objectKeys, parse, setKey } from '../server/storage_json.ts';
+import { objectKeys, parse, plain, setKey } from '../server/storage_json.ts';
 import { got } from '../server/checked.ts';
 
 type Dict = Record<string, unknown>;
@@ -363,7 +363,7 @@ export class BomRules {
       purchasedComponents: new Set((purchased as string[]).map(name => trimText(name))),
       ignoreContainers: new Set(containers.map(name => trimText(name))),
       separateParts,
-      sized: rawSized ? structuredClone(rawSized) : undefined,
+      sized: rawSized ? plain(rawSized) : undefined,
     });
   }
 

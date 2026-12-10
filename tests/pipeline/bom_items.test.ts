@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import * as bom from '../../pipeline/bom_items.ts';
 import * as derived from '../../pipeline/refresh_derived_data.ts';
 import { must } from '../../server/checked.ts';
+import { parse } from '../../server/storage_json.ts';
 
 type Dict = Record<string, unknown>;
 // Type aliases rather than interfaces, so a document record casts to them.
@@ -399,4 +400,7 @@ test('sized rules survive BomRules parsing, echo, and derived BOM generation', (
   const generated = bom.bomItemsDocument(fixtureParts(), rules) as { rules?: { sized?: unknown } };
   assert.deepEqual(generated.rules?.sized, sized);
   assertRejects({ sized: [] }, 'sized must be an object');
+  const fromStorage = bom.BomRules.fromDocument(parse('{"version":2,"sized":{"at":{"build_x":250},"lengths":{"strip":{"mm":712.8,"per":{"build_x":1.0,"build_z":2.0},"supply":"Foam tape"}}}}'));
+  const wire = JSON.parse(JSON.stringify(bom.bomItemsDocument(fixtureParts(), fromStorage))) as { rules?: { sized?: { lengths?: { strip?: { per?: Record<string, unknown> } } } } };
+  assert.deepEqual(wire.rules?.sized?.lengths?.strip?.per, { build_x: 1, build_z: 2 });
 });
