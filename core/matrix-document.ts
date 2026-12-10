@@ -35,6 +35,7 @@ function validateAxis(axis:unknown,path:string,tabs:Set<string>):string[]{
   const values=record.values as unknown[];
   if(!values.length) problems.push(problemAt(valuesPath,'a field with no values can never be answered'));
   const seen=new Set<string>();
+  const sizeCount=Array.isArray(record.fromDimensions)?record.fromDimensions.length:0;
   values.forEach((value,index)=>{
     const valuePath=childPath(valuesPath,index);
     const shape=requireRecord(value,valuePath);
@@ -45,6 +46,11 @@ function validateAxis(axis:unknown,path:string,tabs:Set<string>):string[]{
     if(typeof entry.code==='string'){
       if(seen.has(entry.code)) problems.push(problemAt(codePath,'duplicate value code '+JSON.stringify(entry.code)));
       seen.add(entry.code);
+      if(sizeCount){
+        const parts=entry.code.split('X');
+        if(parts.length!==sizeCount||parts.some(part=>!/^-?\d+(?:\.\d+)?$/.test(part)))
+          problems.push(problemAt(codePath,'size-keyed code must be '+sizeCount+' numbers joined by uppercase X: '+JSON.stringify(entry.code)));
+      }
     }
     if(entry.label!==undefined) problems.push(...requireString(entry.label,childPath(valuePath,'label')));
     if(entry.default!==undefined) problems.push(...requireBoolean(entry.default,childPath(valuePath,'default')));

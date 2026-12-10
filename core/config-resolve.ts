@@ -16,7 +16,8 @@ export function optExclusions(){ return optionExclusions(MATRIX_STATE.MAT,CONFIG
 export function normalizeCfg(sticky?:string){ if(!MATRIX_STATE.MAT) return;
   applySizeKeys(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,CONFIGURATION_STATE.cfgSize);
   const resolved=resolveBuildConfig(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,sticky);
-  MATRIX_STATE.MAT.axes.forEach(axis=>{ const code=resolved[axis.id]; if(code!=null&&code!==CONFIGURATION_STATE.treeCfg[axis.id]) CONFIGURATION_STATE.treeCfg[axis.id]=code; }); }
+  MATRIX_STATE.MAT.axes.forEach(axis=>{ const code=resolved[axis.id]; if(code!=null&&code!==CONFIGURATION_STATE.treeCfg[axis.id]) CONFIGURATION_STATE.treeCfg[axis.id]=code; });
+  applySizeKeys(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,CONFIGURATION_STATE.cfgSize); }
 let cfgIntent:BuildConfig|null=null, cfgIntentLeft='';
 export function forgetCfgIntent(){ cfgIntent=null; }
 export function pickCfgValue(axisId:string,value:string){
@@ -25,12 +26,13 @@ export function pickCfgValue(axisId:string,value:string){
   cfgIntent[axisId]=value;
   CONFIGURATION_STATE.treeCfg[axisId]=value; normalizeCfg(axisId);
   restoreCfgIntent(axisId);
+  if(MATRIX_STATE.MAT) applySizeKeys(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,CONFIGURATION_STATE.cfgSize);
   cfgIntentLeft=JSON.stringify(CONFIGURATION_STATE.treeCfg);
   return CONFIGURATION_STATE.treeCfg; }
 function restoreCfgIntent(picked:string){ const matrix=MATRIX_STATE.MAT; if(!matrix||!cfgIntent) return;
   for(const axis of matrix.axes){
     const wanted=cfgIntent[axis.id];
-    if(axis.id===picked||wanted==null||wanted===CONFIGURATION_STATE.treeCfg[axis.id]) continue;
+    if(axis.id===picked||sizeKeyed(axis)||wanted==null||wanted===CONFIGURATION_STATE.treeCfg[axis.id]) continue;
     const candidate={...CONFIGURATION_STATE.treeCfg,[axis.id]:wanted};
     const resolved=resolveBuildConfig(matrix,candidate);
     if(matrix.axes.every(other=>resolved[other.id]===candidate[other.id])) CONFIGURATION_STATE.treeCfg[axis.id]=wanted;

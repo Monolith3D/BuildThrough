@@ -51,8 +51,9 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
   if (!family) return refuse(`${code} names no family of ${project.dataset}`);
   const declared = Array.isArray(matrix['dimensions']) ? matrix['dimensions'] as Json[] : [];
   const rawTail = String(code).split('-').slice((lanes['codeHeadLength'] as (m: unknown) => number)(matrix));
-  const keyedTail = declared.length ? (dims['dimensionTail'] as (m: unknown, c: unknown) => string[])(matrix, code) : [];
+  const keyedTail = declared.length ? (dims['dimensionTail'] as (m: unknown, c: unknown, d?: unknown) => string[])(matrix, code, declared) : [];
   const tail = keyedTail.length ? keyedTail : rawTail;
+  const expanded = rawTail.length === 1 && keyedTail.length > 0 && (keyedTail.length !== 1 || keyedTail[0] !== rawTail[0]);
   if (tail.length > declared.length) refuse(`${code} has ${tail.length} size numbers, ${project.dataset} declares ${declared.length}`, 'BAD_SIZE');
   const applies = dims['dimensionApplies'] as (d: unknown, c: unknown) => boolean;
   const effective = dims['effectiveDimension'] as (d: unknown, c: unknown) => { min: number; max: number; step: number; default: number; snap?: boolean };
@@ -69,6 +70,7 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
     const d = declared[k] as Json, id = String(d['id']);
     const eff = effective(d, config);
     const min = Number(eff.min), max = Number(eff.max), step = Number(eff.step ?? 1), byDefault = clamp(d, eff.default, config);
+    if (text === '' && expanded) return;
     const v = Number(text);
     if (text === '' || !Number.isFinite(v)) refuse(`${id} "${text}" in ${code} is not a number`, 'BAD_SIZE');
     if (!applies(d, config)) {
@@ -84,7 +86,7 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
     if (project.space.dimensions.some(s => s.id === id)) params[id] = v;
   });
   const keyed: Record<string, string> = { ...config };
-  (dims['applySizeKeys'] as (m: unknown, c: Record<string, string>, s: Record<string, number>) => boolean)(matrix, keyed, sizeValues);
+  (dims['applySizeKeys'] as (m: unknown, c: Record<string, string>, s: Record<string, number>, d?: unknown) => boolean)(matrix, keyed, sizeValues, declared);
   (Array.isArray(matrix['axes']) ? matrix['axes'] as Json[] : []).filter(isSizeKeyed).forEach(a => {
     const id = String(a['id']);
     if (id in params && keyed[id] !== undefined) params[id] = keyed[id];

@@ -4,7 +4,7 @@ import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { takeSelectorIncludes, takeSelectorSize } from './project-selector.js';
-import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
+import { dimensionValues, matrixDimensions } from './dimensions.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData, readJsonSnapshot, copyJsonSourceHash } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
@@ -93,7 +93,7 @@ async function loadMatrixDocument():Promise<MatrixDocument>{
   if(picked){ setConfiguration('treeCfg', {...CONFIGURATION_STATE.treeCfg, ...picked}); normalizeCfg(); }
   const carried=takeSelectorSize(PROJECT_STATE.projKey||'');
   if(carried&&matrixDimensions(MATRIX_STATE.MAT).length){
-    setConfiguration('cfgSize', effectiveDimensionValues(MATRIX_STATE.MAT, carried, CONFIGURATION_STATE.treeCfg));
+    setConfiguration('cfgSize', dimensionValues(MATRIX_STATE.MAT, carried));
     normalizeCfg();
   }
   try{

@@ -5,7 +5,7 @@ globalThis.location = ({ search: '', hash: '', pathname: '/builder.html' }) as u
 
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { applyCfgCode, currentBuildId, pickCfgValue } = await import('./config-resolve.js');
+const { applyCfgCode, currentBuildId, normalizeCfg, pickCfgValue } = await import('./config-resolve.js');
 const { PROJECT_STATE, setProject } = await import('./state-project.js');
 
 const cfg = () => ({ ...CONFIGURATION_STATE.treeCfg });
@@ -55,5 +55,40 @@ test('a project with no options keys its saved state by project, while its addre
   } finally {
     setMatrix('MAT', original);
     setProject('dsKey', originalKey);
+  }
+});
+
+test('normalizeCfg and pickCfgValue recompute size keys after exclusions and intent restoration change active bounds', () => {
+  const original = MATRIX_STATE.MAT;
+  const originalConfig = { ...CONFIGURATION_STATE.treeCfg };
+  const originalSize = CONFIGURATION_STATE.cfgSize;
+  try {
+    setMatrix('MAT', {
+      version: 1,
+      axes: [
+        { id: 'family', values: [{ code: 'FL', default: true }, { code: 'FI' }] },
+        { id: 'mod', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+        { id: 'size', fromDimensions: ['bx'], values: [{ code: '250' }, { code: '300', default: true }, { code: '350' }] },
+      ],
+      dimensions: [
+        { id: 'bx', min: 150, max: 500, step: 10, default: 300, bounds: [{ when: { family: ['FI'] }, min: 250, max: 350, step: 50, snap: true }] },
+      ],
+      sections: [],
+      rows: [
+        { id: 'opt_mod_Y', kind: 'option', optAxis: 'mod', optCode: 'Y', cells: { family: { FL: 'out' } } },
+      ],
+    });
+    setConfiguration('cfgSize', { bx: 320 });
+    setConfiguration('treeCfg', { family: 'FL', mod: 'N', size: '300' });
+    normalizeCfg();
+    assert.deepEqual(cfg(), { family: 'FL', mod: 'N', size: '320' });
+    pickCfgValue('mod', 'Y');
+    assert.deepEqual(cfg(), { family: 'FI', mod: 'Y', size: '300' }, 'size key reflects FI bounds immediately after exclusion flips family');
+    pickCfgValue('mod', 'N');
+    assert.deepEqual(cfg(), { family: 'FL', mod: 'N', size: '320' }, 'size key reflects FL bounds again after intent restoration flips family back');
+  } finally {
+    setMatrix('MAT', original);
+    setConfiguration('treeCfg', originalConfig);
+    setConfiguration('cfgSize', originalSize);
   }
 });

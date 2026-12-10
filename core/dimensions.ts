@@ -85,9 +85,9 @@ export function dimensionApplies(dimension:MatrixDimension,config:Record<string,
   });
 }
 
-export function effectiveDimensionValues(matrix:BuildMatrix|null|undefined,size:Record<string,number>|null|undefined,config:Record<string,unknown>|null|undefined):Record<string,number>{
+export function effectiveDimensionValues(matrix:BuildMatrix|null|undefined,size:Record<string,number>|null|undefined,config:Record<string,unknown>|null|undefined,dimensions:readonly MatrixDimension[]=matrixDimensions(matrix)):Record<string,number>{
   const out:Record<string,number>={};
-  matrixDimensions(matrix).forEach(dimension=>{
+  dimensions.forEach(dimension=>{
     out[dimension.id]=dimensionApplies(dimension,config)
       ? clampDimension(dimension,size?size[dimension.id]:undefined,config)
       : clampDimension(dimension,dimension.default,config);
@@ -109,17 +109,17 @@ export function parseDimensionCode(matrix:BuildMatrix|null|undefined,parts:reado
   return out;
 }
 
-export function dimensionTail(matrix:BuildMatrix|null|undefined,code:unknown):string[]{
-  if(!matrixDimensions(matrix).length) return [];
+export function dimensionTail(matrix:BuildMatrix|null|undefined,code:unknown,dimensions:readonly MatrixDimension[]=matrixDimensions(matrix)):string[]{
+  if(!dimensions.length) return [];
   const tail=String(code??'').split('-').slice(codeHeadLength(matrix));
   const keyed=tail.length===1?matrixAxes(matrix).find(axis=>sizeKeyed(axis)&&axis.values.some(value=>value.code.toUpperCase()===String(tail[0]).toUpperCase())):null;
   if(!keyed) return tail;
   const numbers=String(tail[0]).toUpperCase().split('X');
-  return matrixDimensions(matrix).map(dimension=>{ const at=(keyed.fromDimensions||[]).indexOf(dimension.id); return at<0?'':String(numbers[at]??''); });
+  return dimensions.map(dimension=>{ const at=(keyed.fromDimensions||[]).indexOf(dimension.id); return at<0?'':String(numbers[at]??''); });
 }
 
-export function applySizeKeys(matrix:BuildMatrix|null|undefined,config:BuildConfig,size:Record<string,number>|null|undefined):boolean{
-  const values=effectiveDimensionValues(matrix,size,config);
+export function applySizeKeys(matrix:BuildMatrix|null|undefined,config:BuildConfig,size:Record<string,number>|null|undefined,dimensions:readonly MatrixDimension[]=matrixDimensions(matrix)):boolean{
+  const values=effectiveDimensionValues(matrix,size,config,dimensions);
   let changed=false;
   matrixAxes(matrix).filter(sizeKeyed).forEach(axis=>{
     const code=(axis.fromDimensions||[]).map(id=>String(values[id])).join('X');

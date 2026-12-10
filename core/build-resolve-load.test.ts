@@ -209,8 +209,10 @@ test('validateMatrixDocument checks fromDimensions, snap and conditional dimensi
   };
   assert.deepEqual(validateMatrixDocument(base), []);
   const badRef = structuredClone(base) as Record<string, unknown>;
-  (badRef.axes as Array<Record<string, unknown>>)[1] = { id: 'size', fromDimensions: ['bx', 'missing'], values: [{ code: '300X300', default: true }] };
-  assert.ok(validateMatrixDocument(badRef).some(p => p.includes('names no size the tree declares')));
+  (badRef.axes as Array<Record<string, unknown>>)[1] = { id: 'size', fromDimensions: ['bx', 'missing'], values: [{ code: '300x300', default: true }, { code: '300' }] };
+  const refProblems = validateMatrixDocument(badRef);
+  assert.ok(refProblems.some(p => p.includes('names no size the tree declares')));
+  assert.ok(refProblems.filter(p => p.includes('size-keyed code must be 2 numbers joined by uppercase X')).length === 2);
   const badBounds = structuredClone(base) as Record<string, unknown>;
   (badBounds.dimensions as Array<Record<string, unknown>>)[0] = {
     id: 'bx', min: 150, max: 500, step: 10, default: 300,
@@ -259,8 +261,12 @@ test('loadMatrix carries selector sizes through conditional bounds and keeps uns
     setProject('projKey', 'carry-test');
     setModel('MANIFEST', {});
     await loadMatrix();
-    assert.deepEqual(CONFIGURATION_STATE.cfgSize, { bx: 300 }, 'carried size snaps into active conditional bounds');
-    assert.equal(CONFIGURATION_STATE.treeCfg.size, '300');
+    assert.deepEqual(CONFIGURATION_STATE.cfgSize, { bx: 320 }, 'carried raw size is preserved across option toggles');
+    assert.equal(CONFIGURATION_STATE.treeCfg.size, '300', 'active size key snaps into active conditional bounds');
+    CONFIGURATION_STATE.treeCfg.with_mod = 'N';
+    const { normalizeCfg } = await import('./config-resolve.js');
+    normalizeCfg();
+    assert.equal(CONFIGURATION_STATE.treeCfg.size, '320', 'turning the option off restores the held custom size key');
     const unstored = buildSpecFromMatrix({ with_mod: 'N', size: '320' });
     assert.ok(unstored, 'an unstored size-keyed build still yields a spec instead of null');
     assert.equal(unstored.config.size, '320');
