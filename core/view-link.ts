@@ -113,8 +113,16 @@ function stepStageKey(step:ViewStep|null|undefined){
   return String(step.stageId||step.group||step.stepGroup||'');
 }
 
+function validStepIndex(steps:ViewStep[]|null|undefined,stepIdx:number):steps is ViewStep[]{
+  return Array.isArray(steps)&&Number.isInteger(stepIdx)&&stepIdx>=0&&stepIdx<steps.length;
+}
+
+function cleanFocus(list:unknown):string[]{
+  return Array.isArray(list)?[...new Set(list.filter((value):value is string=>typeof value==='string'&&value.length>0))]:[];
+}
+
 export function previousStepInStage(steps:ViewStep[]|null|undefined, stepIdx:number){
-  if(!Array.isArray(steps) || !Number.isInteger(stepIdx) || stepIdx<=0 || stepIdx>=steps.length) return -1;
+  if(!validStepIndex(steps,stepIdx) || stepIdx===0) return -1;
   const stage=stepStageKey(steps[stepIdx]);
   for(let index=stepIdx-1;index>=0;index--){
     if(stepStageKey(steps[index])===stage) return index;
@@ -133,8 +141,7 @@ interface ResolvedStepView {
 }
 
 export function resolveStepViewDetails(steps:ViewStep[]|null|undefined, stepIdx:number, variantId:string|number, visited:Set<number>=new Set()):ResolvedStepView|null{
-  if(!Array.isArray(steps) || !Number.isInteger(stepIdx) || stepIdx<0 || stepIdx>=steps.length) return null;
-  if(visited.has(stepIdx)) return null;
+  if(!validStepIndex(steps,stepIdx) || visited.has(stepIdx)) return null;
   const step=steps[stepIdx];
   if(!step) return null;
   const link=normalizeOrientationLink(step.orientationLink);
@@ -147,13 +154,12 @@ export function resolveStepViewDetails(steps:ViewStep[]|null|undefined, stepIdx:
     const resolved=resolveStepViewDetails(steps,previous,variantId,nextVisited);
     return resolved?{view:resolved.view,kind:'inherited',sourceIdx:resolved.kind==='inherited'?resolved.sourceIdx:previous}:null;
   }
-  const sourceIdx=stepIndexByKey(steps,link.stepKey);
-  if(sourceIdx<0 || sourceIdx===stepIdx) return null;
   const status=orientationLinkStatus(steps,stepIdx);
-  if(!status.ok||!hasExplicitStepView(steps[sourceIdx])||normalizeOrientationLink(steps[sourceIdx]?.orientationLink)) return null;
-  const source=steps[sourceIdx]?.views?.[variantId]??null;
-  const view=link.transform===ORIENTATION_LINK_EXACT_TRANSFORM?source:mirrorViewAcrossYZ(source);
-  return view==null?null:{view,kind:link.transform===ORIENTATION_LINK_EXACT_TRANSFORM?'link:identity':'link:mirror-yz',sourceIdx};
+  if(!status.ok || status.sourceIdx<0) return null;
+  const source=steps[status.sourceIdx]?.views?.[variantId]??null;
+  const exact=link.transform===ORIENTATION_LINK_EXACT_TRANSFORM;
+  const view=exact?source:mirrorViewAcrossYZ(source);
+  return view==null?null:{view,kind:exact?'link:identity':'link:mirror-yz',sourceIdx:status.sourceIdx};
 }
 
 function coverOf(step:ViewStep|null|undefined):StepCover|null{
@@ -167,29 +173,25 @@ export function coverOwnsFocus(step:ViewStep|null|undefined){
 }
 
 export function resolveCoverView(steps:ViewStep[]|null|undefined,stepIdx:number,variantId:string|number):CameraView|number[]|null{
-  if(!Array.isArray(steps)||!Number.isInteger(stepIdx)||stepIdx<0||stepIdx>=steps.length) return null;
+  if(!validStepIndex(steps,stepIdx)) return null;
   const own=coverOf(steps[stepIdx])?.views?.[String(variantId)];
   if(own!=null) return own;
   return resolveStepView(steps,stepIdx,variantId);
 }
 
 export function resolveCoverFocus(steps:ViewStep[]|null|undefined,stepIdx:number):string[]{
-  if(!Array.isArray(steps)||!Number.isInteger(stepIdx)||stepIdx<0||stepIdx>=steps.length) return [];
+  if(!validStepIndex(steps,stepIdx)) return [];
   const cover=coverOf(steps[stepIdx]);
-  if(cover&&Object.prototype.hasOwnProperty.call(cover,'focus')){
-    return Array.isArray(cover.focus)?[...new Set(cover.focus.filter(value=>typeof value==='string'&&value))]:[];
-  }
+  if(cover&&Object.prototype.hasOwnProperty.call(cover,'focus')) return cleanFocus(cover.focus);
   return resolveStepFocus(steps,stepIdx);
 }
 
 export function resolveStepFocus(steps:ViewStep[]|null|undefined, stepIdx:number, cover=false):string[]{
   if(cover) return resolveCoverFocus(steps,stepIdx);
-  if(!Array.isArray(steps) || !Number.isInteger(stepIdx) || stepIdx<0 || stepIdx>=steps.length) return [];
+  if(!validStepIndex(steps,stepIdx)) return [];
   const step=steps[stepIdx];
   if(!step) return [];
-  if(Object.prototype.hasOwnProperty.call(step,'focus')){
-    return Array.isArray(step.focus)?[...new Set(step.focus.filter(value=>typeof value==='string'&&value))]:[];
-  }
+  if(Object.prototype.hasOwnProperty.call(step,'focus')) return cleanFocus(step.focus);
   const previous=previousStepInStage(steps,stepIdx);
   return previous<0?[]:resolveStepFocus(steps,previous);
 }
@@ -223,7 +225,7 @@ function focusSetMembers(sequence:ViewSequence|null|undefined,stepIdx:number,set
 }
 
 export function focusOrigin(steps:ViewStep[]|null|undefined,stepIdx:number,cover=false):{kind:'own'|'inherited'|'none';sourceIdx:number}{
-  if(!Array.isArray(steps)||!Number.isInteger(stepIdx)||stepIdx<0||stepIdx>=steps.length) return {kind:'none',sourceIdx:-1};
+  if(!validStepIndex(steps,stepIdx)) return {kind:'none',sourceIdx:-1};
   if(cover&&coverOwnsFocus(steps[stepIdx])) return {kind:'own',sourceIdx:stepIdx};
   let cursor=stepIdx;
   while(cursor>=0){
@@ -255,23 +257,23 @@ export function resolvedFocusSet(sequence:ViewSequence|null|undefined,stepIdx:nu
 }
 
 export function orientationLinkStatus(steps:ViewStep[]|null|undefined, stepIdx:number){
-  const step=Array.isArray(steps)?steps[stepIdx]:null;
+  const step=validStepIndex(steps,stepIdx)?steps[stepIdx]:null;
   const raw=step&&step.orientationLink;
   if(raw==null) return {linked:false,ok:true,sourceIdx:-1,link:null};
   const link=normalizeOrientationLink(raw);
   if(!link) return {linked:true,ok:false,sourceIdx:-1,link:null,reason:'Invalid orientation link'};
   const sourceIdx=stepIndexByKey(steps,link.stepKey);
-  if(sourceIdx<0) return {linked:true,ok:false,sourceIdx:-1,link,reason:'Orientation link source is missing or ambiguous'};
+  if(sourceIdx<0 || !Array.isArray(steps)) return {linked:true,ok:false,sourceIdx:-1,link,reason:'Orientation link source is missing or ambiguous'};
   const seen=new Set([stepIdx]); let cursor=sourceIdx;
   while(cursor>=0){
     if(seen.has(cursor)) return {linked:true,ok:false,sourceIdx,link,reason:'Orientation link is circular'};
     seen.add(cursor);
-    const nestedStep=steps?.[cursor];
+    const nestedStep=steps[cursor];
     const nested=normalizeOrientationLink(nestedStep&&nestedStep.orientationLink);
     if(!nested) break;
     cursor=stepIndexByKey(steps,nested.stepKey);
     if(cursor<0) return {linked:true,ok:false,sourceIdx,link,reason:'Orientation link chain has a missing step'};
   }
-  if(!hasExplicitStepView(steps?.[sourceIdx])||normalizeOrientationLink(steps?.[sourceIdx]?.orientationLink)) return {linked:true,ok:false,sourceIdx,link,reason:'Orientation link source has no explicit camera'};
+  if(!hasExplicitStepView(steps[sourceIdx])||normalizeOrientationLink(steps[sourceIdx]?.orientationLink)) return {linked:true,ok:false,sourceIdx,link,reason:'Orientation link source has no explicit camera'};
   return {linked:true,ok:true,sourceIdx,link};
 }

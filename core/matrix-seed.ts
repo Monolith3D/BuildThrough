@@ -30,6 +30,10 @@ export interface MatrixSeedSemantics {
 
 function cloneJson<T>(value:T):T{ return JSON.parse(JSON.stringify(value)) as T; }
 
+function isCadSection(section:unknown):boolean{
+  return !!section&&typeof section==='object'&&(section as MatrixSection).sourceType===CAD_SECTION;
+}
+
 function sectionId(section:string|MatrixSection|null|undefined){
   return typeof section==='string' ? section : String(section&&section.id||'');
 }
@@ -73,7 +77,7 @@ function partPath(part:ManifestPart){
 const NATIVE:MatrixSeedSemantics={
   entries:Object.entries,clone:cloneJson,segment:matrixSourceSegment,label:matrixSourceLabel,text:value=>String(value||''),sectionKey:sectionId,
   key:(first,second)=>String(first||second||''),hasId:value=>!!value,
-  version:value=>Number.isFinite(+value)?+value:1,cells:value=>!!value&&typeof value==='object',
+  version:value=>typeof value==='number'&&Number.isFinite(value)?value:1,cells:value=>!!value&&typeof value==='object'&&!Array.isArray(value),
   equal:(a,b)=>a===b||(Number.isNaN(a)&&Number.isNaN(b)),compare:sourceCompare,
   occurrences:value=>value.slice().sort(),path:partPath,merge:(previous,imported)=>({...previous,...imported})
 };
@@ -93,8 +97,8 @@ export function importedMatrixStructure(manifest:ManifestDocument|null|undefined
       }
       const fallback=semantics.segment(entry&&(entry.variant||entry.doc)||entryKey);
       const sectionSource=path[0]||fallback;
+      if(!sectionSource) return;
       const subassemblySource=path[1]||sectionSource;
-      if(!sectionSource||!subassemblySource) return;
       const sourcePath=sectionSource+'+'+subassemblySource;
       const sid=stableMatrixId('sec',sectionSource);
       const rid=stableMatrixId('sub',sourcePath);
@@ -104,19 +108,23 @@ export function importedMatrixStructure(manifest:ManifestDocument|null|undefined
         sourceType:CAD_SECTION,
         sourcePath:sectionSource
       });
-      if(!rows.has(rid)) rows.set(rid,{
-        id:rid,
-        name:semantics.label(subassemblySource)||subassemblySource,
-        section:sid,
-        kind:'subassembly',
-        sourceType:CAD_SUBASSEMBLY,
-        sourcePath,
-        occurrences:[],
-        cells:{}
-      });
+      let row=rows.get(rid);
+      if(!row){
+        row={
+          id:rid,
+          name:semantics.label(subassemblySource)||subassemblySource,
+          section:sid,
+          kind:'subassembly',
+          sourceType:CAD_SUBASSEMBLY,
+          sourcePath,
+          occurrences:[],
+          cells:{}
+        };
+        rows.set(rid,row);
+      }
       const occurrence=semantics.text(part&&part.occId).trim();
-      const row=rows.get(rid);
-      if(occurrence&&row&&row.occurrences&&!row.occurrences.includes(occurrence)) row.occurrences.push(occurrence);
+      const rowOccurrences=row.occurrences as string[];
+      if(occurrence&&!rowOccurrences.includes(occurrence)) rowOccurrences.push(occurrence);
     });
   });
   const sectionList=[...sections.values()].sort((a,b)=>semantics.compare(a.sourcePath,b.sourcePath));
@@ -133,7 +141,7 @@ export function seedMatrixFromManifest(manifest:ManifestDocument|null|undefined,
 }
 
 export function reconcileMatrixWithManifest(document:SeedMatrixDocument|null|undefined, manifest:ManifestDocument|null|undefined,semantics:MatrixSeedSemantics=NATIVE){
-  const original=document&&typeof document==='object' ? document : {version:1,axes:[],sections:[],rows:[]};
+  const original=document&&typeof document==='object'&&!Array.isArray(document) ? document : {version:1,axes:[],sections:[],rows:[]};
   const next=semantics.clone(original);
   next.version=semantics.version(next.version);
   next.axes=Array.isArray(next.axes)?next.axes:[];
@@ -141,7 +149,7 @@ export function reconcileMatrixWithManifest(document:SeedMatrixDocument|null|und
   next.rows=Array.isArray(next.rows)?next.rows:[];
 
   const knownSectionSources=new Set(next.sections
-    .filter(section=>section&&typeof section==='object'&&section.sourceType===CAD_SECTION)
+    .filter(isCadSection)
     .map(section=>semantics.segment(section.sourcePath))
     .filter(Boolean));
   next.rows.forEach(row=>{
@@ -153,7 +161,7 @@ export function reconcileMatrixWithManifest(document:SeedMatrixDocument|null|und
   const existingImportedSections=new Map<string|undefined,MatrixSection>();
   const existingImportedRows=new Map<string|undefined,MatrixRow>();
   next.sections.forEach(section=>{
-    if(section&&typeof section==='object'&&section.sourceType===CAD_SECTION){
+    if(isCadSection(section)){
       existingImportedSections.set(semantics.key(section.sourcePath,section.id),section);
       existingImportedSections.set(semantics.text(section.id),section);
     }
@@ -182,10 +190,12 @@ export function reconcileMatrixWithManifest(document:SeedMatrixDocument|null|und
     const key=row.occurrences?.length?JSON.stringify(row.occurrences):'';
     if(key) olds[i]??=take(next.rows.find(prior=>prior&&prior.sourceType===CAD_SUBASSEMBLY&&!claimed.has(prior)&&JSON.stringify(semantics.occurrences(prior.occurrences||[]))===key));
   });
-  const namesItsPath=(prior:MatrixRow|undefined)=>!prior||!prior.occurrences?.length||semantics.equal(prior.id,stableMatrixId('sub',prior.sourcePath));
-  imported.rows.forEach((row,i)=>{ const prior=existingImportedRows.get(row.id); if(namesItsPath(prior)) olds[i]??=take(prior); });
+  imported.rows.forEach((row,i)=>{
+    const prior=existingImportedRows.get(row.id);
+    if(prior&&(!prior.occurrences?.length||semantics.equal(prior.id,stableMatrixId('sub',prior.sourcePath)))) olds[i]??=take(prior);
+  });
   const used=new Set(olds.map(prior=>prior&&semantics.text(prior.id)).filter(Boolean));
-  const freeId=(row:MatrixRow)=>{ let id=semantics.text(row.id), n=1; while(used.has(semantics.text(id))) id=stableMatrixId('sub',row.sourcePath+'#'+(++n)); used.add(semantics.text(id)); return id; };
+  const freeId=(row:MatrixRow)=>{ let id=semantics.text(row.id), n=1; while(used.has(id)) id=stableMatrixId('sub',row.sourcePath+'#'+(++n)); used.add(id); return id; };
   const mergedRows=imported.rows.map((row,i)=>{
     const old=olds[i];
     if(!old) createdRows++;
@@ -200,10 +210,7 @@ export function reconcileMatrixWithManifest(document:SeedMatrixDocument|null|und
   const importedSectionIds=new Set(mergedSections.map(section=>section.id));
   const importedRowIds=mergedRows.map(row=>row.id);
   const importedSourcePaths=mergedRows.map(row=>row.sourcePath);
-  const manualSections=next.sections.filter(section=>{
-    if(section&&typeof section==='object'&&section.sourceType===CAD_SECTION) return false;
-    return !importedSectionIds.has(semantics.sectionKey(section));
-  });
+  const manualSections=next.sections.filter(section=>!isCadSection(section)&&!importedSectionIds.has(semantics.sectionKey(section)));
   const manualRows=next.rows.filter(row=>{
     if(!row||row.sourceType===CAD_SUBASSEMBLY) return false;
     return !importedRowIds.some(id=>semantics.equal(id,row.id))&&!importedSourcePaths.some(source=>semantics.equal(source,row.supersededBySourcePath));

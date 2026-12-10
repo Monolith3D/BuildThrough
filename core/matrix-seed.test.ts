@@ -168,3 +168,83 @@ test('a new part at a renamed row\'s first path never takes that row by its id',
   eq(must(gone.find(row=>row.occurrences?.includes('occ_x')),'new at A after removal').cells, {}, 'a new part at the first path never inherits the cells of a removed renamed part');
 });
 
+test('segment, label, id, path fallback, and reconcile edge cases stay deterministic', async () => {
+  const { MATRIX_SOURCE_TYPES, matrixSourceLabel, matrixSourceSegment, stableMatrixId } = await import('./matrix-seed.js');
+  assert.deepEqual(MATRIX_SOURCE_TYPES, { section: 'cad-section', subassembly: 'cad-subassembly' });
+  assert.equal(matrixSourceSegment('  Part_A:12  '), 'Part_A');
+  assert.equal(matrixSourceSegment('Part_B#34'), 'Part_B');
+  assert.equal(matrixSourceSegment('Part:abc'), 'Part:abc');
+  assert.equal(matrixSourceSegment(null), '');
+  assert.equal(matrixSourceLabel('_IV__Front--Mount_Plate:2'), 'Front Mount Plate');
+  assert.equal(matrixSourceLabel('12_Bracket#3'), 'Bracket');
+  assert.match(stableMatrixId('sec', 'frame'), /^sec_[0-9a-f]{8}$/);
+  assert.equal(stableMatrixId('sec', null), stableMatrixId('sec', ''));
+
+  const fallbackManifest = {
+    'fallback_doc:1': {
+      variant: 'Variant_Alpha:1',
+      parts: [
+        { occId: ' occ_1 ', sourcePath: 'Root:1+_I_Beta:1+Sub_One:2+Leaf:1' },
+        { occId: 'occ_1', sourcePath: 'Root:1+_I_Beta:1+Sub_One:2+Leaf:2' },
+        { occId: 'occ_2', path: 'Single_Node:1' },
+        { occId: 'occ_3' },
+      ],
+    },
+    'doc_only:1': {
+      doc: 'Doc_Group:2',
+      parts: [{ occId: 'occ_4' }],
+    },
+    'empty_key': {
+      parts: [{ occId: 'occ_5', rel: [] }],
+    },
+    'tie_case:1': {
+      parts: [
+        { occId: 'occ_a', rel: ['_V_alpha:1', 'Item:1'] },
+        { occId: 'occ_b', rel: ['_I_Alpha:1', 'Item:1'] },
+      ],
+    },
+  } as unknown as import('./bom.js').ManifestDocument;
+  const imported = importedMatrixStructure(fallbackManifest);
+  assert.ok(imported.sections.some(s => s.sourcePath === 'Variant_Alpha'));
+  assert.ok(imported.sections.some(s => s.sourcePath === 'Doc_Group'));
+  assert.ok(imported.sections.some(s => s.sourcePath === 'empty_key'));
+  assert.ok(imported.sections.some(s => s.sourcePath === 'Single_Node'));
+  const subOne = must(imported.rows.find(r => r.sourcePath === '_I_Beta+Sub_One'), 'Sub_One row');
+  assert.deepEqual(subOne.occurrences, ['occ_1']);
+  assert.equal(subOne.kind, 'subassembly');
+  const alphaIdx = imported.sections.findIndex(s => s.sourcePath === '_I_Alpha');
+  const lowerIdx = imported.sections.findIndex(s => s.sourcePath === '_V_alpha');
+  assert.ok(alphaIdx >= 0 && lowerIdx > alphaIdx);
+  assert.deepEqual(importedMatrixStructure(null), { sections: [], rows: [] });
+
+  const fromInvalidDoc = reconcileMatrixWithManifest([] as unknown as import('./matrix-seed.js').SeedMatrixDocument, manifest);
+  assert.equal(fromInvalidDoc.document.version, 1);
+  assert.equal(fromInvalidDoc.changed, true);
+  assert.equal(fromInvalidDoc.createdSections, 2);
+  assert.equal(fromInvalidDoc.createdRows, 4);
+  assert.equal(fromInvalidDoc.importedSections, 2);
+  assert.equal(fromInvalidDoc.importedRows, 4);
+  const stable = reconcileMatrixWithManifest(fromInvalidDoc.document, manifest);
+  assert.equal(stable.changed, false);
+  assert.equal(stable.createdSections, 0);
+  assert.equal(stable.createdRows, 0);
+
+  const corrupt = JSON.parse(JSON.stringify(fromInvalidDoc.document)) as import('./matrix-seed.js').SeedMatrixDocument;
+  corrupt.version = Number.NaN;
+  const firstRow = must(corrupt.rows[0], 'first row');
+  firstRow.cells = ['not-an-object'] as unknown as Record<string, Record<string, 'need' | 'forbid'>>;
+  const firstSec = must(corrupt.sections[0], 'first section') as import('./matrix-document.js').MatrixSection;
+  corrupt.sections.push('manual_string_section' as unknown as import('./matrix-document.js').MatrixSection);
+  corrupt.sections.push(firstSec.id as unknown as import('./matrix-document.js').MatrixSection);
+  const byIdRow = { ...must(corrupt.rows[1], 'second row'), sourcePath: 'stale+path', occurrences: [], cells: { k: { v: 'need' as const } } };
+  corrupt.rows[1] = byIdRow;
+  corrupt.rows.push({ id: must(firstRow.id, 'first row id'), name: 'Manual duplicate id', section: 'manual', kind: 'subassembly', cells: {} });
+  const repaired = reconcileMatrixWithManifest(corrupt, manifest);
+  assert.equal(repaired.document.version, 1);
+  assert.deepEqual(must(repaired.document.rows.find(r => r.id === firstRow.id), 'repaired row').cells, {});
+  assert.deepEqual(must(repaired.document.rows.find(r => r.id === byIdRow.id), 'matched by id').cells, { k: { v: 'need' } });
+  assert.equal(repaired.document.rows.filter(r => r.id === firstRow.id).length, 1);
+  assert.ok(repaired.document.sections.includes('manual_string_section' as unknown as import('./matrix-document.js').MatrixSection));
+  assert.equal(repaired.document.sections.filter(s => (typeof s === 'string' ? s : s.id) === firstSec.id).length, 1);
+});
+
