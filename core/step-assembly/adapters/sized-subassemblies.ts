@@ -20,12 +20,12 @@ import type { SizingDocument, SizingRule } from '../../configure-sizing.js';
 import { memberDrawingSources } from '../../generated-members.js';
 import type { SectionProfile } from '../../frame-geometry.js';
 import { FINISH, multiply, sourceId, treeName } from '../assembler.js';
-import { must } from '../../checked.js';
+import { at, must } from '../../checked.js';
 import type { MeshLibrary, MeshLibraryEntry } from '../../meshlib.js';
 import type { AssemblyInput, BeltPart, BuildPart, ExtrusionPart, Matrix16, RailPart, StepSource } from '../assembler.js';
 import { partKey } from '../match.js';
-import { configureHidden, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
-import type { ConfigureHidden, ConfigureSequence, HiddenPart, ManifestPart, MissingSource, ResolvedStepBuild, StepAdapter, StepManifest } from '../adapter.js';
+import { configureHidden, fetchRowRecipes, RECIPE_LINK, recipeSources, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
+import type { CadRecipe, ConfigureHidden, ConfigureSequence, HiddenPart, ManifestPart, MissingSource, ResolvedStepBuild, StepAdapter, StepManifest } from '../adapter.js';
 
 export interface StepManifestOptions {
   config:Record<string,unknown>;
@@ -45,6 +45,8 @@ export interface StepManifestOptions {
   name?:string;
   groups:{frame:string;belts:string};
   seats?:Readonly<Record<string,{matrix:readonly number[]}>>|null;
+  recipes?:ReadonlyMap<string,CadRecipe>|undefined;
+  frameSeats?:Readonly<Record<string,{matrix:readonly number[]}>>|null|undefined;
 }
 
 export interface ZBeltSource {
@@ -55,6 +57,7 @@ export interface ZBeltSource {
 }
 
 const translation=([x,y,z]:readonly [number,number,number]):Matrix16=>[1,0,0,x,0,1,0,y,0,0,1,z,0,0,0,1];
+const RECIPE_MATCH_MM=0.5;
 export function rowMajor(matrix:THREE.Matrix4):number[]{
   const e=matrix.elements;
   return [e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14],0,0,0,1];
@@ -132,13 +135,53 @@ export function sizedSubassembliesStepManifest(o:StepManifestOptions):StepManife
   const sources:(StepSource&{section?:string})[]=[];
   const fileOfSection=new Map<string,string>(), fileOfKind=new Map<string,string>(), fileOfPath=new Map<string,string>();
   const seatedSections=new Set<string>(), seatedKinds=new Set<string>();
-  ((matrix?.rows||[])).filter(row=>row.kind!=='option'&&winners.has(String(row.id||row.name))).forEach(row=>{
+  const claimed=new Set<string>(), recipeSections=new Map<string,number>();
+  const winning=((matrix?.rows||[])).filter(row=>row.kind!=='option'&&winners.has(String(row.id||row.name)));
+  winning.forEach(row=>{
+    const section=labels.get(String(row.section||''))||'';
+    const link=rowStepLink(row);
+    if(link&&RECIPE_LINK.test(link)&&!/belt/i.test(section)) recipeSections.set(link,(recipeSections.get(link)||0)+1);
+  });
+  winning.forEach(row=>{
     const section=labels.get(String(row.section||''))||'';
     const link=rowStepLink(row);
     const url=link?o.sourceUrl(link):null;
     if(!link||!url||/belt/i.test(section)) return;
     const station=o.sizing.containers[section]?.station;
     const source={url,folder:subassemblyFolderLabel(link),label:subassemblyFileLabel(link)};
+    if(RECIPE_LINK.test(link)){
+      if(station){
+        if(fileOfSection.has(section)) return;
+        fileOfSection.set(section,link);seatedSections.add(section);seatedKinds.add(stationKind(station));
+      }
+      const recipe=o.recipes?.get(link);
+      if(!recipe){ missing.push({what:source.label,file:source.label,reason:'its recipe could not be read'});return; }
+      if(station){
+        const seat=o.seats?.[String(row.id||'')];
+        if(!seat){ missing.push({what:source.label,file:source.label,reason:'no seat measured for this recipe ('+STEP_SEATS_FILE+')'});return; }
+        const now=multiply(translation(stationDelta(must(o.sizing.containers[section],'the station rule of '+section),x,y)),seat.matrix);
+        const place=(recipeSections.get(link)||0)>1?section:undefined;
+        sources.push(...recipeSources(recipe,link,o.sourceUrl,place,instance=>[multiply(now,instance.m)],missing));
+        return;
+      }
+      const seat=o.frameSeats?.[String(row.id||'')];
+      if(!seat){ missing.push({what:source.label,file:source.label,reason:'no seat measured for this recipe ('+STEP_SEATS_FILE+')'});return; }
+      sources.push(...recipeSources(recipe,link,o.sourceUrl,undefined,instance=>{
+        const c=Array.isArray(instance.c)&&instance.c.length>=3
+          ? multiply(seat.matrix,[1,0,0,at(instance.c,0),0,1,0,at(instance.c,1),0,0,1,at(instance.c,2),0,0,0,1])
+          : null;
+        const key=partKey(instance.name);
+        const part=c&&inBuild.find(candidate=>!claimed.has(candidate.occId)&&partKey(candidate.comp)===key
+          &&Array.isArray(candidate.c)&&candidate.c.length>=3
+          &&Math.hypot(at(candidate.c,0)-at(c,3),at(candidate.c,1)-at(c,7),at(candidate.c,2)-at(c,11))<=RECIPE_MATCH_MM);
+        if(!part) return [];
+        claimed.add(part.occId);
+        const rule=sizingRuleFor(o.sizing,part.occId,part.path);
+        if(rule?.member||hidden.has(part.occId)) return [];
+        return sizedPlacements(rule,multiply(seat.matrix,instance.m),x,y,baseline);
+      },missing));
+      return;
+    }
     if(!station){
       if(row.sourcePath) fileOfPath.set(String(row.sourcePath).split('+').map(matrixSourceSegment).join('+'),url);
       if(!sources.some(known=>known.url===url)) sources.push(source);
@@ -167,6 +210,7 @@ export function sizedSubassembliesStepManifest(o:StepManifestOptions):StepManife
 
   const parts:BuildPart[]=[];
   inBuild.forEach(part=>{
+    if(claimed.has(part.occId)) return;
     const rule=sizingRuleFor(o.sizing,part.occId,part.path);
     if(rule?.member) return;
     let at:number[];
@@ -358,9 +402,12 @@ export const sizedSubassembliesAdapter:StepAdapter={
     await Promise.all(profiles.map(async id=>{
       sections[id]=drawn[id]||await context.fetchJson(profileFilePath(id)) as SectionProfile;
     }));
-    const seatsDoc=await context.fetchJson(context.base+STEP_SEATS_FILE) as {seats?:Record<string,{matrix:readonly number[]}>}|null;
+    const seatsDoc=await context.fetchJson(context.base+STEP_SEATS_FILE) as {seats?:Record<string,{matrix:readonly number[]}>;frames?:Record<string,{matrix:readonly number[]}>}|null;
     if(!seatsDoc||typeof seatsDoc.seats!=='object'||!seatsDoc.seats) throw new Error(STEP_SEATS_FILE+' has an invalid shape');
-    return sizedSubassembliesStepManifest({config:context.config,build:context.build,hidden:context.hidden,matrix:context.matrix,size,sizing,members,parts:context.parts,sequence:context.sequence,seats:seatsDoc.seats,
+    const build=settledBuild(context.config,context.build);
+    const recipes=await fetchRowRecipes(context,build);
+    return sizedSubassembliesStepManifest({config:context.config,build,hidden:context.hidden,matrix:context.matrix,size,sizing,members,parts:context.parts,sequence:context.sequence,seats:seatsDoc.seats,
+      recipes,frameSeats:seatsDoc.frames||null,
       sourceUrl:context.sourceUrl,nameOf:context.nameOf,sections,
       fastenerMesh:drawnWith?libraryFastenerMeshes(drawnWith.library):()=>null,
       zBelt:zBeltSourceFrom(context.smartObjects as Parameters<typeof zBeltSourceFrom>[0],context.sequence as Parameters<typeof zBeltSourceFrom>[1]),

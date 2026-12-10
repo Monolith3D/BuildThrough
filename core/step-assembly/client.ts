@@ -18,7 +18,7 @@ import { chosenGantrySize, sizingBaselineMm, sizingDocument } from '../configure
 import type { SizingDocument } from '../configure-sizing.js';
 import { must } from '../checked.js';
 import { stepAdapterFor } from './adapters/index.js';
-import { configureHidden, resolvedStepBuild } from './adapter.js';
+import { configureHidden, RECIPE_LINK, resolvedStepBuild } from './adapter.js';
 import type { ConfigureHidden, ManifestPart, MissingSource, ResolvedStepBuild, StepAdapter } from './adapter.js';
 import type { MatrixConfig } from '../matrix-selection.js';
 import type { AssemblyProgress, AssemblyStats } from './assembler.js';
@@ -69,7 +69,7 @@ interface TreeWithFiles { rows?:readonly {files?:readonly {url?:string}[]}[] }
 export function linksStepFiles(matrix:TreeWithFiles|null|undefined,page=pageUrl()):boolean{
   return (matrix?.rows||[]).some(row=>(row.files||[]).some(file=>{
     const url=String(file?.url||'');
-    return /\.(?:step|stp)$/i.test(url)&&!!(githubFile(url)||sameSiteFile(url,page));
+    return (/\.(?:step|stp)$/i.test(url)||RECIPE_LINK.test(url))&&!!(githubFile(url)||sameSiteFile(url,page));
   }));
 }
 
@@ -97,7 +97,7 @@ export function stepDownloadFileName():string{
 }
 
 async function fetchJson(url:string,noStore=false):Promise<unknown>{
-  const response=await (staticBundleId()?fetchData(url):fetch(url,noStore?{cache:'no-store'}:{}));
+  const response=await (staticBundleId()&&!/^https?:\/\//i.test(url)?fetchData(url):fetch(url,noStore?{cache:'no-store'}:{}));
   if(!response.ok) throw new Error(url.split('/').pop()+' HTTP '+response.status);
   return response.json();
 }
