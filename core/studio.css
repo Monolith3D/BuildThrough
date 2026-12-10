@@ -1905,15 +1905,21 @@ body.builder #buildTiles > .pick-bar{ grid-column:1/-1; display:flex; align-item
 .btile.locked .cover > .pick-check{ opacity:.4; }
 #buildTiles.selecting .btile.picked{ --tile-ring:0 0 0 2px var(--accent); }
 /* A COMBINED BUILD NAMES ITS PARTS (builder/reader-stages.ts, builder/reader-deliverables.ts): on Assemble a part's name
-   heads its own run of stage tiles, on Download its own run of categories, in the page kicker's type with its rule. */
-body.builder #buildTiles > .build-part-head{ grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-top:10px; }
-.build-part-head .build-part-name{ font:600 12px/1 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.14em; display:flex; align-items:center; gap:14px; flex:1 1 100%; }
+   is a button that opens and closes its own choices and stage tiles, on Download it heads its own run of categories,
+   in the page kicker's type with its rule. */
+body.builder #buildTiles > .build-part-head{ grid-column:1/-1; display:flex; align-items:center; gap:10px; width:100%; min-height:var(--ctl-btn-h); margin:0; padding:0; border:0; border-radius:var(--r-control); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.build-part-head::before{ content:var(--bom-chev-glyph); flex:0 0 auto; width:var(--bom-chev-w); height:var(--bom-chev-h); background-color:var(--bom-chev-fill); -webkit-mask:var(--bom-chev-mask); mask:var(--bom-chev-mask); transition:transform .15s ease; }   /* the BOM category's chevron, pointing down while the part is open */
+.build-part-head[aria-expanded="true"]::before{ transform:rotate(90deg); }
+.build-part-head .build-part-name{ font:600 12px/1 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.14em; display:flex; align-items:center; gap:14px; flex:1 1 auto; min-width:0; }
 .build-part-head .build-part-name::after{ content:''; flex:1; height:1px; background:linear-gradient(to right,rgba(var(--accent-rgb),.34),rgba(255,255,255,.06) 40%,rgba(255,255,255,.05)); }
-.build-part-head .build-part-note{ font-size:var(--ctl-label-size); color:var(--low); }
+body.builder #buildTiles .build-part-body{ display:contents; }   /* the part's strip, tiles and note stay items of the stage grid */
+body.builder #buildTiles .build-part-body[hidden]{ display:none; }
+body.builder #buildTiles .build-part-body > .build-choice-strip{ grid-column:1/-1; width:100%; max-width:none; margin:0; }
+body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size:var(--ctl-label-size); color:var(--low); }
 .delivsec .bompart-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0; padding:14px var(--card-pad-x) 8px; border-top:1px solid var(--line);
   font:600 12px/1.2 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
 .delivsec .bompart-head .bccount{ font-family:inherit; text-transform:none; letter-spacing:0; font-weight:500; color:var(--low); }
-/* ...and its choices, a strip per part under the part's name (builder/reader-stages.ts partedChoiceRows). */
+/* ...and on Download its choices, a strip per part under the part's name (builder/reader-stages.ts renderBuildChoiceStrip). */
 .build-choice-strip.parted{ display:block; border:0; border-radius:0; background:none; box-shadow:none; overflow:visible; }
 .build-choice-strip.parted > .build-choice-strip{ width:100%; margin:6px 0 14px; }
 .build-choice-strip.parted > .build-choice-strip:last-child{ margin-bottom:0; }
