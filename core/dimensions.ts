@@ -1,4 +1,4 @@
-import { codePositions, matrixAxes } from './build-lanes.js';
+import { codeHeadLength } from './build-lanes.js';
 import type { BuildMatrix, MatrixDimension } from './build-lanes.js';
 
 interface DimensionSurfaceGate { available(surface:string):boolean;offered(surface:string):boolean }
@@ -69,6 +69,6 @@ export function parseDimensionCode(matrix:BuildMatrix|null|undefined,parts:reado
 }
 
 export function dimensionTail(matrix:BuildMatrix|null|undefined,code:unknown):string[]{
-  if(!matrixDimensions(matrix).length||!matrixAxes(matrix).length) return [];
-  return String(code??'').split('-').slice(codePositions(matrix).length);
+  if(!matrixDimensions(matrix).length) return [];
+  return String(code??'').split('-').slice(codeHeadLength(matrix));
 }

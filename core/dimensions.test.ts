@@ -144,6 +144,21 @@ test('the live address the app writes and reads', () => {
   assert.equal(CONFIGURATION_STATE.cfgSize, null, 'a project with no declared numbers is handed none');
 });
 
+test('a project with no options and declared numbers keeps its sizes after ALL', () => {
+  const single={axes:[], rows:[], sections:[], version:1, dimensions};
+  assert.deepEqual(dimensionTail(single, 'ALL-400-350-300-0'), ['400','350','300','0'], 'ALL is the code, never the first size');
+  assert.deepEqual(dimensionTail(single, 'ALL'), [], 'the bare code has no tail');
+  setMatrix('MAT', single);
+  setConfiguration('treeCfg', {});
+  setConfiguration('cfgSize', {frame_x:400, frame_z:300});
+  assert.equal(cfgCode(), 'ALL-400-350-300-0', 'the one build spells its code and its numbers');
+  setConfiguration('cfgSize', null);
+  assert.equal(applyCfgCode('ALL-400-350-300-0'), true);
+  assert.deepEqual({...must<Record<string,number>>(CONFIGURATION_STATE.cfgSize,'the applied size')}, {frame_x:400, frame_y:350, frame_z:300, top_hat:0}, 'the numbers land');
+  assert.equal(applyCfgCode('A-Y-400-350-300-0'), false, 'a code naming options this project lacks is refused');
+  setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
+});
+
 // ── `when`: a number the choices made leave without meaning ─────────────────
 // A top hat sits over a fixed gantry. On a flying one the row stays and the
 // control is off (disabled hides the data, not the UI), the BUILD is made with the

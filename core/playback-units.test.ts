@@ -155,39 +155,41 @@ test('naming looks past riders',async()=>{
   assert.equal(stepSetUnitName(riderSeq,0,['belt|xy_lower'],riderName),'XY belt · lower plane','a unit of riders alone still names itself');
 });
 
-// ── THE HIGHLIGHT HOLDS ACROSS A SAME-CART BOUNDARY: a selection set that continues from one step to
-// the next stays highlighted, in the selector wording too. Working on the rear extrusion, for example,
-// keeps it highlighted because the same selection set carries across the steps. The rule is a pure function of the two steps' units and of who owns their parts there.
-test('the highlight holds across a same-cart boundary',async()=>{
-  const {heldHighlightUnit,unitCartOwner}=await import('./playback-units.js');
-  const owner=(table: Record<string,string>)=>(key: string)=>table[key]||null;
-  const extrusion=owner({'occ|rear_extrusion':'cart_rear_extrusion','occ|context_part':'cart_printer_context'});
-  const tnuts=owner({'occ|tnut_a':'cart_tnut','occ|tnut_b':'cart_tnut'});
+// ── THE HIGHLIGHT HOLDS ACROSS A STEP BOUNDARY: a part or smart object the next step opens with stays lit
+// from the end of one step into the next, whether or not a cart owns it. Parts that do not continue fade.
+test('the highlight holds the keys the next step opens with',async()=>{
+  const {activeHighlightUnit,heldHighlightUnit}=await import('./playback-units.js');
+  const unit=(keys: string[],win: [number,number],name='')=>({keys,win,name});
 
-  assert.equal(unitCartOwner(['occ|rear_extrusion'],extrusion),'cart_rear_extrusion','a unit belongs to the cart holding its part');
-  assert.equal(unitCartOwner(['occ|rear_extrusion','belt|xy_lower'],extrusion),'cart_rear_extrusion','a rider with no cart is a passenger, not a vote');
-  assert.equal(unitCartOwner(['occ|rear_extrusion','occ|context_part'],extrusion),null,'a unit split across two carts belongs to neither');
-  assert.equal(unitCartOwner([],extrusion),null,'an empty unit owns nothing');
-  assert.equal(unitCartOwner(['occ|rear_extrusion#2'],extrusion),'cart_rear_extrusion','a slot suffix still finds the cart membership');
+  const opening=[unit(['route|cable','occ|clip'],[200,900]),unit(['occ|bracket'],[0,600])];
+  assert.equal(activeHighlightUnit(opening,0),opening[1],'the unit running at a moment is the lit one');
+  assert.equal(activeHighlightUnit([unit(['occ|later'],[400,900])],0)?.keys[0],'occ|later','before any unit runs the next one to start is lit');
+  assert.equal(activeHighlightUnit([unit(['occ|done'],[0,500])],500),null,'nothing is lit once every unit has finished');
 
-  const shift=[{keys:['occ|rear_extrusion'],name:'Rear extrusion'}];
-  const push=[{keys:['occ|rear_extrusion']}];
-  const screws=[{keys:['occ|tnut_a','occ|tnut_b']}];
+  // A SMART OBJECT WITH NO CART: the cable routed at the end of one step is routed on at the start of the next.
+  const routed=[unit(['occ|bracket'],[0,500]),unit(['route|cable'],[500,1000],'Cable')];
+  const routeOn=[unit(['route|cable'],[0,800]),unit(['occ|tie'],[800,1000])];
+  assert.equal(heldHighlightUnit(routed,routeOn),routed[1],'a smart object the next step opens with stays held');
 
-  // SAME CART HOLDS: "Insert one end of the rear extrusion" into "Shift the rear extrusion to the side".
-  assert.equal(heldHighlightUnit(shift,extrusion,push,extrusion),shift[0],'the same cart across the boundary holds the unit that just landed');
-  // DIFFERENT CART CLEARS: the T-nut step before it hands over to the extrusion - today's behaviour.
-  assert.equal(heldHighlightUnit(screws,tnuts,push,extrusion),null,'a different cart next clears the highlight with the step');
-  // SYMMETRIC BACKWARDS: the same pair read from the other side - Previous lands on the earlier step's
-  // END, and the rule (this step, its progress, the step after it) answers there identically.
-  assert.equal(heldHighlightUnit(push,extrusion,shift,extrusion),push[0],'arriving at a step end backwards holds on the same cart');
-  assert.equal(heldHighlightUnit(push,extrusion,screws,tnuts),null,'arriving backwards at a boundary between carts still clears');
+  // A STANDALONE PART WITH NO CART: the same extrusion pushed in one step and shifted in the next.
+  const push=[unit(['occ|rear_extrusion'],[0,700],'Rear extrusion')];
+  const shift=[unit(['occ|rear_extrusion'],[0,500])];
+  assert.equal(heldHighlightUnit(push,shift),push[0],'a standalone part the next step opens with stays held');
+  assert.equal(heldHighlightUnit(shift,push),shift[0],'arriving at a step end backwards answers the same way');
 
-  // The stage's last step has nothing after it, and a unit belonging to no single cart cannot hold.
-  assert.equal(heldHighlightUnit(shift,extrusion,[],extrusion),null,'the end of the stage holds nothing');
-  assert.equal(heldHighlightUnit(shift,extrusion,null,extrusion),null,'no next step holds nothing');
-  assert.equal(heldHighlightUnit([],extrusion,push,extrusion),null,'a step with no units holds nothing');
-  assert.equal(heldHighlightUnit([{keys:['occ|rear_extrusion','occ|context_part']}],extrusion,push,extrusion),null,'a unit split across carts never holds');
-  // Only the LAST unit of a step can hold: an earlier unit has already been handed over inside the step.
-  assert.equal(heldHighlightUnit([{keys:['occ|rear_extrusion']},{keys:['occ|tnut_a']}],key=>({...{'occ|rear_extrusion':'cart_rear_extrusion','occ|tnut_a':'cart_tnut'}})[key]||null,push,extrusion),null,'a step ending on another cart clears even when an earlier unit shared the next one');
+  // ONLY WHAT CONTINUES: the part that stays is held under the unit's own name, the one that does not fades.
+  const pair=[unit(['occ|rear_extrusion','occ|tnut_a'],[0,700],'Extrusion and T-nut')];
+  assert.deepEqual(heldHighlightUnit(pair,shift),{keys:['occ|rear_extrusion'],win:[0,700],name:'Extrusion and T-nut'},'a part that does not continue is dropped from the hold');
+  assert.equal(heldHighlightUnit([unit(['occ|tnut_a','occ|tnut_b'],[0,500])],shift),null,'a step whose last parts do not continue holds nothing');
+  assert.equal(heldHighlightUnit(push,[unit(['occ|tie'],[0,400]),unit(['occ|rear_extrusion'],[400,900])]),null,'a part the next step only reaches later is not held');
+  assert.equal(heldHighlightUnit([unit(['occ|rear_extrusion'],[0,400]),unit(['occ|tnut_a'],[400,900])],shift),null,'only the unit a step ends on can hold');
+
+  // A SMART OBJECT RUNNING THE WHOLE STEP ALONGSIDE A MID-STEP PART: the unit still lit at step end holds, not the one that started last.
+  const overlapping=[unit(['route|cable'],[0,1000],'Cable'),unit(['occ|clip'],[500,800],'Clip')];
+  assert.equal(heldHighlightUnit(overlapping,routeOn,1000),overlapping[0],'the unit still running at step end stays held even when another unit started later');
+  assert.equal(heldHighlightUnit(overlapping,[unit(['occ|clip'],[0,500])],1000),null,'a mid-step unit that already finished before step end is not held');
+
+  assert.equal(heldHighlightUnit(push,[]),null,'the end of the stage holds nothing');
+  assert.equal(heldHighlightUnit(push,null),null,'no next step holds nothing');
+  assert.equal(heldHighlightUnit([],shift),null,'a step with no units holds nothing');
 });
