@@ -34,7 +34,7 @@ export interface TrackBehaviors {
 export interface PivotFrame { target:string; point:number[] }
 export interface TimelineTrack {
   id:string; target:string; channel:string; startMs:number; durationMs:number;
-  from:unknown; to:unknown; pivot?:unknown; pivotFrame?:PivotFrame; behaviors?:TrackBehaviors;
+  from:unknown; to:unknown; mid?:unknown; pivot?:unknown; pivotFrame?:PivotFrame; behaviors?:TrackBehaviors;
   set?:string;
   setName?:string;
   calloutOwner?:string;
@@ -790,7 +790,7 @@ function meaningfulBehaviors(value:TrackBehaviors|undefined):TrackBehaviors{
 
 function blanketSignature(track:TimelineTrack){
   return JSON.stringify([
-    String(track.channel||''),track.from??null,track.to??null,number(track.startMs,0),number(track.durationMs,0),
+    String(track.channel||''),track.from??null,track.to??null,track.mid??null,number(track.startMs,0),number(track.durationMs,0),
     track.pivot??null,meaningfulBehaviors(track.behaviors)
   ]);
 }
@@ -832,6 +832,7 @@ export function carrierTracks(seq:TimelineSequence,segment:TimelineSegment,phase
           startMs:number(template.startMs,0),durationMs:number(template.durationMs,0),
           from:clone(template.from),to:clone(template.to),set:String(set.id)
         };
+        if(template.mid!==undefined) track.mid=clone(template.mid);
         if(template.pivot!==undefined) track.pivot=clone(template.pivot);
         if(Object.keys(behaviors).length) track.behaviors=clone(behaviors);
         if(xf) track.xf=xf;
@@ -967,7 +968,7 @@ export function timelineStepMovingTargets(seq:TimelineSequence,stepOrIndex:Timel
   if(!record) return [];
   const step=seq.steps[record.documentIndex];
   const scoped=!!step?.scopedOperations?.length||step?.inspection===true;
-  const targets=new Set(timelineRecordTracks(record).filter(track=>!scoped||!same(track.from,track.to)).map(track=>track.target));
+  const targets=new Set(timelineRecordTracks(record).filter(track=>!scoped||!same(track.from,track.to)||track.mid!=null).map(track=>track.target));
   const localSets=segmentSetMembers(record.segment,seq), visibility=record.segment.visibility;
   unique([...(visibility?.reveal||[]),...(visibility?.hide||[])]).forEach(key=>{
     if(key.startsWith('set|')) (localSets.get(key.slice(4))||[]).forEach(member=>targets.add(member));
@@ -1047,6 +1048,7 @@ interface CompiledSampleTrack {
   durationMs:number;
   from:Vector;
   to:Vector;
+  mid?:Vector;
   pivot:Vector;
   pivotFrame?:PivotFrame;
 }
@@ -1068,6 +1070,7 @@ function compiledSampleRecord(record:TimelineRecord,expand:VisibilityExpander):C
     durationMs:Math.max(1,number(track.durationMs,1)),
     from:track.channel==='rotation'?quat(track.from):vec3(track.from),
     to:track.channel==='rotation'?quat(track.to):vec3(track.to),
+    ...(track.channel==='rotation'&&track.mid!=null?{mid:quat(track.mid)}:{}),
     pivot:vec3(track.pivot),
     ...(track.behaviors?.progress?{progress:track.behaviors.progress}:{}),
     ...(track.pivotFrame?{pivotFrame:track.pivotFrame}:{})
@@ -1096,7 +1099,9 @@ export function sampleTimelineRecordState(record:TimelineRecord,timeMs:number,ex
     if(track.channel==='translation'){
       state.pose[track.target]=track.from.map((v,i)=>lerp(v,at(track.to,i),p));
     } else if(track.channel==='rotation'){
-      state.rotation[track.target]=slerpQuaternion(track.from,track.to,p);
+      state.rotation[track.target]=track.mid
+        ?(p<=0.5?slerpQuaternion(track.from,track.mid,p*2):slerpQuaternion(track.mid,track.to,(p-0.5)*2))
+        :slerpQuaternion(track.from,track.to,p);
       state.rotationPivot[track.target]=track.pivotFrame?trackPivot(track):track.pivot.slice();
     }
   });
@@ -1202,7 +1207,7 @@ export function validateStageTimelineSequence(seq:unknown){
     if(!Array.isArray(tracks)){ errors.push(prefix+' must be a list'); return; }
     tracks.forEach((track,trackIndex)=>{
       const tp=prefix+'['+trackIndex+']';
-      if(!strict(track,['id','target','channel','startMs','durationMs','from','to','pivot','pivotFrame','behaviors','set','setName','calloutOwner','xf','slotSet'],tp)) return;
+      if(!strict(track,['id','target','channel','startMs','durationMs','from','to','mid','pivot','pivotFrame','behaviors','set','setName','calloutOwner','xf','slotSet'],tp)) return;
       if('slotSet' in track&&(typeof track.slotSet!=='string'||!track.slotSet.trim())) errors.push(tp+'.slotSet must be non-empty');
       if('setName' in track&&typeof track.setName!=='string') errors.push(tp+'.setName must be a string (empty requests native part names/counts)');
       if('calloutOwner' in track&&(typeof track.calloutOwner!=='string'||!track.calloutOwner.trim())) errors.push(tp+'.calloutOwner must be non-empty');
@@ -1213,6 +1218,7 @@ export function validateStageTimelineSequence(seq:unknown){
       if(typeof track.channel!=='string'||!['translation','rotation'].includes(track.channel)) errors.push(tp+'.channel must be translation or rotation');
       if(track.channel==='rotation'){
         quaternion(track.from,tp+'.from'); quaternion(track.to,tp+'.to');
+        if(track.mid!=null) quaternion(track.mid,tp+'.mid');
         finiteVector(track.pivot,3,tp+'.pivot');
         if(track.pivotFrame!=null){
           const frame=track.pivotFrame as unknown as Record<string,unknown>;
@@ -1222,6 +1228,7 @@ export function validateStageTimelineSequence(seq:unknown){
           }
         }
       }else{
+        if(track.mid!=null) errors.push(tp+'.mid is for a rotation');
         if(track.pivotFrame!=null) errors.push(tp+'.pivotFrame is for a rotation');
         finiteVector(track.from,3,tp+'.from'); finiteVector(track.to,3,tp+'.to');
       }

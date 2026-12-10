@@ -24,7 +24,7 @@ import type { StepAssemblyContext } from '../core/step-assembly/client.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
 import { bomDetail, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowKey, catalogueRecordFor, stripBomDetails } from './bom-details.js';
 import { closeBomPreview, openBomPreview } from './bom-preview.js';
-import { PACKAGE_NOTICE_NAME, packageNoticeText } from './about-surface.js';
+import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { BomDocument, BomItem, BomSource } from '../core/bom.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { BomDetail, BomPreviewIndex } from './bom-details.js';
@@ -636,7 +636,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     readonly thumbShot: string;
     readonly thumbFallbackUrl: string;
     readonly projectLabel: string;
-    readonly buildName: string;
+    readonly title: string;
     readonly buildId: string;
   }
 
@@ -658,7 +658,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     readonly sheet: SheetSnapshot;
   }
 
-  function captureSheetSnapshot(label: string, activeBuildId: string): SheetSnapshot {
+  function captureSheetSnapshot(names: {label: string; title: string}, activeBuildId: string): SheetSnapshot {
     const stylesheetHrefs=[...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
       .filter(el=>{ try{ return new URL(el.href, location.href).origin===location.origin; }catch(_){ return false; } })
       .map(el=>el.href);
@@ -684,7 +684,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     const thumbFallbackUrl=base ? thumbnailUrl(base, (SETTINGS_STATE.BUILDER_SETTINGS&&SETTINGS_STATE.BUILDER_SETTINGS._rev)||0) : '';
     return Object.freeze({
       stylesheetHrefs:Object.freeze(stylesheetHrefs), head, body, strip, mark, lockupId, lockupHref,
-      thumbShot, thumbFallbackUrl, projectLabel:label, buildName:buildName(), buildId:activeBuildId
+      thumbShot, thumbFallbackUrl, projectLabel:names.label, title:names.title, buildId:activeBuildId
     });
   }
 
@@ -695,7 +695,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     if(!rows.length&&!wholeBuild&&!generated.length) return null;
     const dataset=PROJECT_STATE.DS;
     const datasetKey=String(PROJECT_STATE.dsKey||'');
-    const label=projectLabel();
+    const names=packageSheetNames(String(PROJECT_STATE.projKey||''), projectLabel(), buildName()), label=names.label;
     const buildId=currentBuildId();
     const stem=buildDownloadStem();
     const stepFileName=stem+'.step';
@@ -710,7 +710,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       stepFileName,
       stepContext,
       zipFileName:stem+'-files.zip',
-      sheet:captureSheetSnapshot(label, buildId)
+      sheet:captureSheetSnapshot(names, buildId)
     });
   }
 
@@ -797,7 +797,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       });
     });
     const out=(el: HTMLElement | null): string=>el?el.outerHTML:'';
-    const title=[sheet.projectLabel, sheet.buildName].filter(Boolean).join(' | ')||THEME.prefix||THEME.name;
+    const title=sheet.title||THEME.prefix||THEME.name;
     return '<!doctype html>\n<html lang="en" class="dev-pointer pkgsheet">'
       +'<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
       +'<title>'+esc(title)+'</title><style>'+css+'\n'

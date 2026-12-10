@@ -1,5 +1,6 @@
 import { runtimeResourceURL } from '../core/data-transport.js';
 import { EXTERNAL_MARK_HTML, escHTML as esc } from '../core/primitives.js';
+import { projectFileLabel } from '../core/project-selector.js';
 
 interface LicenceEntry {
   name:string;
@@ -59,6 +60,11 @@ export function geometryGroup(project:AboutProject):LicenceGroup{
 }
 
 export const PACKAGE_NOTICE_NAME='NOTICE.txt';
+
+export function packageSheetNames(project:string, label:string, build:string):{label:string;title:string}{
+  const named=projectFileLabel(project,label);
+  return {label:named, title:[named,build].filter(Boolean).join(' | ')};
+}
 
 export function packageNoticeText(project:AboutProject, urls:readonly string[]):string{
   const repos=new Map<string,string>(project.repo?[[project.repo,'main']]:[]);
