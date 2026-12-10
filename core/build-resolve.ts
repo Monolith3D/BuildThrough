@@ -3,11 +3,12 @@ import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js'
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { takeSelectorIncludes } from './project-selector.js';
+import { takeSelectorIncludes, takeSelectorSize } from './project-selector.js';
+import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData, readJsonSnapshot, copyJsonSourceHash } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
-import { resolveBuildConfig } from './build-lanes.js';
+import { resolveBuildConfig, unstoredSizeKey } from './build-lanes.js';
 import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-resolve.js';
 import { BUILDER_DEPLOY } from './constants.js';
 import { loadForm } from './form.js';
@@ -90,6 +91,11 @@ async function loadMatrixDocument():Promise<MatrixDocument>{
   normalizeCfg();
   const picked=takeSelectorIncludes(PROJECT_STATE.projKey||'');
   if(picked){ setConfiguration('treeCfg', {...CONFIGURATION_STATE.treeCfg, ...picked}); normalizeCfg(); }
+  const carried=takeSelectorSize(PROJECT_STATE.projKey||'');
+  if(carried&&matrixDimensions(MATRIX_STATE.MAT).length){
+    setConfiguration('cfgSize', effectiveDimensionValues(MATRIX_STATE.MAT, carried, CONFIGURATION_STATE.treeCfg));
+    normalizeCfg();
+  }
   try{
     const code=routeConfigCode();
     if(code&&!applyCfgCode(code)&&BUILDER_DEPLOY) showErrorBanner('This link\'s build code is not one this Builder knows, so the default build is shown.', {prefix:'', dismiss:'OK', tone:'info'});
@@ -166,7 +172,7 @@ export function buildSpecFromMatrix(config:MatrixConfig):BuildSpec|null{
   const rows=selectedMatrixRows(resolved);
   const variants=variantsForRows(rows);
   const keep=keepKeysFor(resolved,rows);
-  if(!variants.size&&!keep.size) return null;
+  if(!variants.size&&!keep.size&&!unstoredSizeKey(MATRIX_STATE.MAT,resolved)) return null;
   const spec:BuildSpec={
     config:resolved,
     variants,

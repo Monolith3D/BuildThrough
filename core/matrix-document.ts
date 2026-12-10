@@ -27,6 +27,7 @@ function validateAxis(axis:unknown,path:string,tabs:Set<string>):string[]{
   if(record.label!==undefined) problems.push(...requireString(record.label,childPath(path,'label')));
   problems.push(...validateTabRef(record.tab,childPath(path,'tab'),tabs));
   if(record.codeFields!==undefined) problems.push(...requireStringArray(record.codeFields,childPath(path,'codeFields'),{nonEmpty:true}));
+  if(record.fromDimensions!==undefined) problems.push(...requireStringArray(record.fromDimensions,childPath(path,'fromDimensions'),{nonEmpty:true}));
   if(record.labelsWhen!==undefined) problems.push(...requireRecord(record.labelsWhen,childPath(path,'labelsWhen')));
   const valuesPath=childPath(path,'values');
   const valueProblems=requireArray(record.values,valuesPath);
@@ -128,7 +129,35 @@ function validateDimension(dimension:unknown,path:string,taken:Set<string>,axes:
   if(min!=null&&max!=null&&!(min<max)) problems.push(problemAt(childPath(path,'min'),'must be below max'));
   if(step!=null&&!(step>0)) problems.push(problemAt(childPath(path,'step'),'must be above zero'));
   if(fallback!=null&&min!=null&&max!=null&&(fallback<min||fallback>max)) problems.push(problemAt(childPath(path,'default'),'must be between min and max'));
+  if(record.snap!==undefined&&typeof record.snap!=='boolean') problems.push(problemAt(childPath(path,'snap'),'must be true or false'));
   problems.push(...validateWhen(record.when,childPath(path,'when'),axes));
+  if(record.bounds!==undefined){
+    const boundsPath=childPath(path,'bounds');
+    const boundsShape=requireArray(record.bounds,boundsPath);
+    problems.push(...boundsShape);
+    if(!boundsShape.length) (record.bounds as unknown[]).forEach((entry,index)=>{
+      const entryPath=childPath(boundsPath,index);
+      const entryShape=requireRecord(entry,entryPath);
+      problems.push(...entryShape);
+      if(entryShape.length) return;
+      const rule=entry as Record<string,unknown>;
+      if(!isRecord(rule.when)||!Object.keys(rule.when).length) problems.push(problemAt(childPath(entryPath,'when'),'must name at least one field condition'));
+      else problems.push(...validateWhen(rule.when,childPath(entryPath,'when'),axes));
+      const rMin=rule.min!==undefined?(requireFiniteNumber(rule.min,childPath(entryPath,'min')).length?null:rule.min as number):min;
+      const rMax=rule.max!==undefined?(requireFiniteNumber(rule.max,childPath(entryPath,'max')).length?null:rule.max as number):max;
+      if(rule.min!==undefined) problems.push(...requireFiniteNumber(rule.min,childPath(entryPath,'min')));
+      if(rule.max!==undefined) problems.push(...requireFiniteNumber(rule.max,childPath(entryPath,'max')));
+      if(rule.step!==undefined){
+        const stepProblems=requireFiniteNumber(rule.step,childPath(entryPath,'step'));
+        problems.push(...stepProblems);
+        if(!stepProblems.length&&!((rule.step as number)>0)) problems.push(problemAt(childPath(entryPath,'step'),'must be above zero'));
+      }
+      if(rule.snap!==undefined&&typeof rule.snap!=='boolean') problems.push(problemAt(childPath(entryPath,'snap'),'must be true or false'));
+      if(min!=null&&rMin!=null&&rMin<min) problems.push(problemAt(childPath(entryPath,'min'),'must be within the dimension min'));
+      if(max!=null&&rMax!=null&&rMax>max) problems.push(problemAt(childPath(entryPath,'max'),'must be within the dimension max'));
+      if(rMin!=null&&rMax!=null&&rMin>rMax) problems.push(problemAt(childPath(entryPath,'min'),'must not exceed max'));
+    });
+  }
   return problems;
 }
 
@@ -253,6 +282,13 @@ export function validateMatrixDocument(doc:unknown):string[]{
       });
     }
   }
+
+  const declared=new Set((Array.isArray(doc.dimensions)?doc.dimensions:[]).map(dimension=>isRecord(dimension)?dimension.id:null));
+  (Array.isArray(doc.axes)?doc.axes:[]).forEach((axis,index)=>{
+    if(isRecord(axis)&&Array.isArray(axis.fromDimensions)) axis.fromDimensions.forEach((id,at)=>{
+      if(!declared.has(id)) problems.push(problemAt(childPath(childPath(childPath('axes',index),'fromDimensions'),at),'names no size the tree declares: '+JSON.stringify(id)));
+    });
+  });
 
   const sectionProblems=requireArray(doc.sections,'sections');
   problems.push(...sectionProblems);

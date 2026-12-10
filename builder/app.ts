@@ -35,7 +35,7 @@ import { applyViewComposition, refreshViewComposition } from '../core/viewport-s
 import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb } from '../core/consumer-thumbs.js';
 import { loadMatrix } from '../core/build-resolve.js';
 import type { BuildSpec } from '../core/build-resolve.js';
-import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent } from '../core/config-resolve.js';
+import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normalizeCfg } from '../core/config-resolve.js';
 import { confirmDialog, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
 import { buildConfigPanel, repositionThumbs } from '../core/config-ui.js';
@@ -504,7 +504,8 @@ function setBuilderConfigSize(detail?: unknown): void {
   const dim=matrixDimensions(MATRIX_STATE.MAT).find(entry=>entry.id===key);
   const size=CONFIGURATION_STATE.cfgSize||{};
   setConfiguration('cfgSize', size);
-  size[key]=dim?clampDimension(dim,value):Number(value)||0;
+  size[key]=dim?clampDimension(dim,value,CONFIGURATION_STATE.treeCfg):Number(value)||0;
+  normalizeCfg();
   buildCfgBar();
   applyCfgPreview();
 }

@@ -45,6 +45,7 @@ test('without the selector the shared pages name the project alone and leave for
   selector.installProjectSelectorHooks(null);
   assert.deepEqual(selector.projectCrumbs('alpha', 'Alpha Assembly'), [{ label: 'Alpha Assembly' }]);
   assert.equal(selector.takeSelectorIncludes('fixed-base'), null);
+  assert.equal(selector.takeSelectorSize('fixed-base'), null);
   assert.equal(selector.selectorBuildChoice('fixed-base', {}), null);
   assert.equal(selector.selectorBuildParts('fixed-base', {}), null, 'a build is one project');
   assert.equal(selector.projectName('alpha', 'Alpha Assembly'), 'Alpha Assembly');
@@ -60,6 +61,7 @@ test('the loaded selector names the way back to itself, the crumbs and the ticke
     leaveForProjects: replace => { calls.push(replace); },
     crumbs: (project, label) => [{ label: 'Fixed base' }, { label: `${project}:${label}`, ...(project === 'fixed-base' ? { fileLabel: 'Frame and Doors' } : {}) }],
     takeIncludes: project => project === 'fixed-base' ? { with_frame: 'Y' } : null,
+    takeSize: project => project === 'fixed-base' ? { build_x: 300 } : null,
     buildChoice: project => project === 'fixed-base' ? { id: 'printer', label: 'Printer', value: 'fixed-base', options: [], pick: value => { calls.push(value); } } : null,
     buildParts: project => project === 'fixed-base' ? [{ label: 'Frame', fields: ['with_frame'], guide: false }] : null,
   });
@@ -69,6 +71,7 @@ test('the loaded selector names the way back to itself, the crumbs and the ticke
     assert.deepEqual(calls, [true]);
     assert.deepEqual(selector.projectCrumbs('fixed-base', 'Fixed base'), [{ label: 'Fixed base' }, { label: 'fixed-base:Fixed base', fileLabel: 'Frame and Doors' }]);
     assert.deepEqual(selector.takeSelectorIncludes('fixed-base'), { with_frame: 'Y' });
+    assert.deepEqual(selector.takeSelectorSize('fixed-base'), { build_x: 300 });
     selector.selectorBuildChoice('fixed-base', {})?.pick('flying-base');
     assert.deepEqual(calls, [true, 'flying-base']);
     assert.equal(selector.selectorBuildChoice('alpha', {}), null);

@@ -107,6 +107,7 @@ function includedItems(base:string,config:Readonly<Record<string,unknown>>,items
 }
 
 const PENDING='monolith.pendingIncludes';
+const PENDING_SIZE='monolith.pendingSize';
 function setPendingFields(project:string,fields:Record<string,string>):void{
   try{
     localStorage.setItem(PENDING,JSON.stringify({project,fields}));
@@ -120,6 +121,21 @@ function takePendingFields(project:string):Record<string,string>|null{
     if(!raw||raw.project!==project||!raw.fields) return null;
     localStorage.removeItem(PENDING);
     return raw.fields;
+  }catch(_){ return null; }
+}
+function setPendingSize(project:string,size:Record<string,number>|null|undefined):void{
+  try{
+    if(!size||!Object.keys(size).length){ localStorage.removeItem(PENDING_SIZE); return; }
+    localStorage.setItem(PENDING_SIZE,JSON.stringify({project,size}));
+  }catch(_){ }
+}
+function takePendingSize(project:string):Record<string,number>|null{
+  try{
+    const raw=JSON.parse(localStorage.getItem(PENDING_SIZE)||'null') as {project?:string;size?:Record<string,unknown>}|null;
+    if(!raw||raw.project!==project||!raw.size||typeof raw.size!=='object') return null;
+    localStorage.removeItem(PENDING_SIZE);
+    const out=Object.fromEntries(Object.entries(raw.size).filter(([,value])=>typeof value==='number'&&Number.isFinite(value))) as Record<string,number>;
+    return Object.keys(out).length?out:null;
   }catch(_){ return null; }
 }
 
@@ -137,8 +153,9 @@ function boot(address:string,{replace=false}:{replace?:boolean}={}):void{
   location.reload();
 }
 
-function openBuild(base:string,fields:Record<string,string>,replace=false):void{
+function openBuild(base:string,fields:Record<string,string>,replace=false,size?:Record<string,number>|null):void{
   setPendingFields(base,fields);
+  setPendingSize(base,size);
   const url=new URL(pickerAddress());
   url.hash=formatBuilderHash({project:base,view:'config'});
   boot(url.toString(),{replace});
@@ -173,7 +190,7 @@ function printerChoice(project:string,config:Readonly<Record<string,unknown>>):B
       const fields=new Set(held.flatMap(item=>bases[project]?.parts?.find(part=>part.id===item.part)?.fields||[]));
       const pages=new Set(matrixTabs(MATRIX_STATE.MAT).filter(tab=>{ const include=tabIncludeField(MATRIX_STATE.MAT,tab); return !!include&&fields.has(include); }).map(tab=>tab.id));
       const answers=Object.fromEntries(matrixAxes(MATRIX_STATE.MAT).filter(axis=>axis.tab&&pages.has(axis.tab)&&typeof config[axis.id]==='string').map(axis=>[axis.id,String(config[axis.id])]));
-      openBuild(base,{...answers,...includeFields(must(bases[base],'printer build '+base),held)},true);
+      openBuild(base,{...answers,...includeFields(must(bases[base],'printer build '+base),held)},true,CONFIGURATION_STATE.cfgSize);
     }};
 }
 
@@ -186,6 +203,7 @@ export async function installProjectPicker():Promise<PickItem[]>{
     leaveForProjects:replace=>boot(pickerAddress(pickOf(readBuilderRoute(location).project)),{replace}),
     crumbs:(project,label)=>pickerCrumbs((bases[project]?openItemsOf(project):[]).map(item=>item.label),bases[project]?.printer||'',label),
     takeIncludes:takePendingFields,
+    takeSize:takePendingSize,
     buildChoice:printerChoice,
     buildParts:(project,config)=>{
       const parts=bases[project]?.parts||[];

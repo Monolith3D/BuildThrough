@@ -191,3 +191,84 @@ test('a decision tree fetched for a project the page no longer holds installs no
     setBuilderDocs('FORM', null);
   }
 });
+
+test('validateMatrixDocument checks fromDimensions, snap and conditional dimension bounds', async () => {
+  const { validateMatrixDocument } = await import('./matrix-document.js');
+  const base = {
+    version: 1,
+    axes: [
+      { id: 'with_mod', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'size', fromDimensions: ['bx', 'by'], values: [{ code: '300X300', default: true }] },
+    ],
+    dimensions: [
+      { id: 'bx', min: 150, max: 500, step: 10, default: 300, snap: false, bounds: [{ when: { with_mod: ['Y'] }, min: 250, max: 350, step: 50, snap: true }] },
+      { id: 'by', min: 150, max: 500, step: 10, default: 300 },
+    ],
+    sections: [],
+    rows: [],
+  };
+  assert.deepEqual(validateMatrixDocument(base), []);
+  const badRef = structuredClone(base) as Record<string, unknown>;
+  (badRef.axes as Array<Record<string, unknown>>)[1] = { id: 'size', fromDimensions: ['bx', 'missing'], values: [{ code: '300X300', default: true }] };
+  assert.ok(validateMatrixDocument(badRef).some(p => p.includes('names no size the tree declares')));
+  const badBounds = structuredClone(base) as Record<string, unknown>;
+  (badBounds.dimensions as Array<Record<string, unknown>>)[0] = {
+    id: 'bx', min: 150, max: 500, step: 10, default: 300,
+    bounds: [
+      { when: {}, min: 100, max: 600, step: 0, snap: 'yes' },
+      { when: { with_mod: ['Y'] }, min: 350, max: 250 },
+    ],
+  };
+  const problems = validateMatrixDocument(badBounds);
+  assert.ok(problems.some(p => p.includes('must name at least one field condition')));
+  assert.ok(problems.some(p => p.includes('must be within the dimension min')));
+  assert.ok(problems.some(p => p.includes('must be within the dimension max')));
+  assert.ok(problems.some(p => p.includes('must be above zero')));
+  assert.ok(problems.some(p => p.includes('must be true or false')));
+  assert.ok(problems.some(p => p.includes('must not exceed max')));
+});
+
+test('loadMatrix carries selector sizes through conditional bounds and keeps unstored size specs alive', async () => {
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { CONFIGURATION_STATE } = await import('./state-configuration.js');
+  const originalFetch = globalThis.fetch;
+  const doc = {
+    version: 1,
+    axes: [
+      { id: 'with_mod', values: [{ code: 'Y' }, { code: 'N', default: true }] },
+      { id: 'size', fromDimensions: ['bx'], values: [{ code: '300', default: true }] },
+    ],
+    dimensions: [
+      { id: 'bx', min: 150, max: 500, step: 10, default: 300, bounds: [{ when: { with_mod: ['Y'] }, min: 250, max: 350, step: 50, snap: true }] },
+    ],
+    sections: [],
+    rows: [{ id: 'r300', name: 'R300', occurrences: ['occ_body'], cells: { size: { '300': 'need' } } }],
+  };
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).includes('decision_matrix.json')) return { ok: true, status: 200, json: async () => doc };
+    return { ok: true, status: 200, json: async () => ({ ok: true, doc: null }) };
+  }) as unknown as typeof globalThis.fetch;
+  installProjectSelectorHooks({
+    projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+    takeIncludes: project => project === 'carry-test' ? { with_mod: 'Y' } : null,
+    takeSize: project => project === 'carry-test' ? { bx: 320 } : null,
+    buildChoice: () => null, buildParts: () => null,
+  });
+  try {
+    reset();
+    setProject('projKey', 'carry-test');
+    setModel('MANIFEST', {});
+    await loadMatrix();
+    assert.deepEqual(CONFIGURATION_STATE.cfgSize, { bx: 300 }, 'carried size snaps into active conditional bounds');
+    assert.equal(CONFIGURATION_STATE.treeCfg.size, '300');
+    const unstored = buildSpecFromMatrix({ with_mod: 'N', size: '320' });
+    assert.ok(unstored, 'an unstored size-keyed build still yields a spec instead of null');
+    assert.equal(unstored.config.size, '320');
+  } finally {
+    globalThis.fetch = originalFetch;
+    installProjectSelectorHooks(null);
+    setMatrix('MAT', null);
+    setConfiguration('cfgSize', null);
+    setConfiguration('treeCfg', {});
+  }
+});

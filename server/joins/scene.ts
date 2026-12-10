@@ -42,31 +42,52 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
   const dims = await import(pathToFileURL(path.join(project.root, 'core', 'dimensions.js')).href) as Json;
   const refuse = (message: string, kind = 'UNKNOWN_CONFIG'): never => { throw new Refused([{ code: kind, message }]); };
   const parsed = (lanes['parseConfigCode'] as (m: unknown, c: unknown) => Record<string, string> | null)(matrix, code), config = parsed ?? {};
-  const axes = Array.isArray(matrix['axes']) ? (matrix['axes'] as Json[]).map(a => String(a['id'])) : [];
+  const isSizeKeyed = lanes['sizeKeyed'] as (a: unknown) => boolean;
+  const axes = Array.isArray(matrix['axes']) ? (matrix['axes'] as Json[]).filter(a => !isSizeKeyed(a)).map(a => String(a['id'])) : [];
   const unnamed = axes.filter(id => !config[id]);
   const why = unnamed.length ? `: it names no ${unnamed.join(', ')}` : axes.length ? '' : `: its one build is ${String(lanes['SINGLE_BUILD_CODE'])}`;
   if (!parsed || unnamed.length) refuse(`${code} is not a configuration code of ${project.dataset}${why}`);
   const family = project.samples.find(s => s.stored && Object.entries(config).every(([k, v]) => String(s.params[k]) === String(v)));
   if (!family) return refuse(`${code} names no family of ${project.dataset}`);
-  const tail = String(code).split('-').slice((lanes['codeHeadLength'] as (m: unknown) => number)(matrix));
   const declared = Array.isArray(matrix['dimensions']) ? matrix['dimensions'] as Json[] : [];
+  const rawTail = String(code).split('-').slice((lanes['codeHeadLength'] as (m: unknown) => number)(matrix));
+  const keyedTail = declared.length ? (dims['dimensionTail'] as (m: unknown, c: unknown) => string[])(matrix, code) : [];
+  const tail = keyedTail.length ? keyedTail : rawTail;
   if (tail.length > declared.length) refuse(`${code} has ${tail.length} size numbers, ${project.dataset} declares ${declared.length}`, 'BAD_SIZE');
   const applies = dims['dimensionApplies'] as (d: unknown, c: unknown) => boolean;
+  const effective = dims['effectiveDimension'] as (d: unknown, c: unknown) => { min: number; max: number; step: number; default: number; snap?: boolean };
+  const clamp = dims['clampDimension'] as (d: unknown, v: unknown, c: unknown) => number;
   const params: Params = {
     ...Object.fromEntries(project.space.axes.map(a => [a.id, family.params[a.id] as string | number])),
-    ...Object.fromEntries(project.space.dimensions.map(d => [d.id, d.default])),
+    ...Object.fromEntries(project.space.dimensions.map(d => {
+      const raw = declared.find(entry => String(entry['id']) === d.id);
+      return [d.id, raw ? clamp(raw, d.default, config) : d.default];
+    })),
   };
+  const sizeValues: Record<string, number> = Object.fromEntries(declared.map(d => [String(d['id']), clamp(d, d['default'], config)]));
   tail.forEach((text, k) => {
     const d = declared[k] as Json, id = String(d['id']);
-    const min = Number(d['min']), max = Number(d['max']), step = Number(d['step'] ?? 1), byDefault = Number(d['default']);
+    const eff = effective(d, config);
+    const min = Number(eff.min), max = Number(eff.max), step = Number(eff.step ?? 1), byDefault = clamp(d, eff.default, config);
     const v = Number(text);
     if (text === '' || !Number.isFinite(v)) refuse(`${id} "${text}" in ${code} is not a number`, 'BAD_SIZE');
     if (!applies(d, config)) {
       if (v !== byDefault) refuse(`${id} does not apply to ${family.label}: its place in the code holds the default ${byDefault}`, 'BAD_SIZE');
       return;
     }
-    if (v < min || v > max || (step > 0 && Math.abs((v - min) / step - Math.round((v - min) / step)) > 1e-9)) refuse(`${id} ${v} is not offered: ${min} to ${max} in steps of ${step}`, 'BAD_SIZE');
+    if (min === max) {
+      if (v !== min) refuse(`${id} ${v} is not offered: fixed at ${min}`, 'BAD_SIZE');
+    } else if (v < min || v > max || (step > 0 && Math.abs((v - min) / step - Math.round((v - min) / step)) > 1e-9)) {
+      refuse(`${id} ${v} is not offered: ${min} to ${max} in steps of ${step}`, 'BAD_SIZE');
+    }
+    sizeValues[id] = v;
     if (project.space.dimensions.some(s => s.id === id)) params[id] = v;
+  });
+  const keyed: Record<string, string> = { ...config };
+  (dims['applySizeKeys'] as (m: unknown, c: Record<string, string>, s: Record<string, number>) => boolean)(matrix, keyed, sizeValues);
+  (Array.isArray(matrix['axes']) ? matrix['axes'] as Json[] : []).filter(isSizeKeyed).forEach(a => {
+    const id = String(a['id']);
+    if (id in params && keyed[id] !== undefined) params[id] = keyed[id];
   });
   return params;
 }
