@@ -10,6 +10,7 @@ import * as dsreg from './dataset_registry.ts';
 import { must } from '../server/checked.ts';
 import { bundleProblems, requiresPartLibrary } from './mesh_rules.ts';
 import { readGlbBytes } from './quantize_glb.ts';
+import { manifestParts } from '../core/manifest.ts';
 
 type Dict = Record<string, unknown>;
 
@@ -61,29 +62,6 @@ function issue(code: string, message: string, detail: Dict = {}): Dict {
 
 function finiteList(value: unknown, length: number): boolean {
   return Array.isArray(value) && value.length === length && value.every(item => (isNumber(item) || typeof item === 'boolean') && Number.isFinite(numberValueOf(item)));
-}
-
-function manifestParts(document: unknown, issues: Dict[]): Dict[] {
-  if (!isObject(document) || !objectKeys(document).length) {
-    issues.push(issue('manifest-shape', 'manifest must be a non-empty object'));
-    return [];
-  }
-  const parts: Dict[] = [];
-  for (const entryId of objectKeys(document)) {
-    const entry = document[entryId];
-    if (!isObject(entry) || !Array.isArray(entry.parts)) {
-      issues.push(issue('manifest-entry', `${entryId}: entry must contain a parts array`));
-      continue;
-    }
-    (entry.parts as unknown[]).forEach((part, index) => {
-      if (!isObject(part)) {
-        issues.push(issue('manifest-part', `${entryId}[${index}]: part must be an object`));
-        return;
-      }
-      parts.push(part);
-    });
-  }
-  return parts;
 }
 
 interface GeometryCounts { name: string; vertices: number; faces: number }
@@ -203,7 +181,17 @@ export function checkDataset(dataset: DatasetPaths, _profile: Dict | null = null
       issues.push(issue('manifest-invalid', `could not parse manifest: ${error instanceof Error ? error.message : String(error)}`));
     }
   }
-  const parts = manifestParts(manifest, issues);
+  let parts: Dict[] = [];
+  if (!isObject(manifest) || !objectKeys(manifest).length) {
+    issues.push(issue('manifest-shape', 'manifest must be a non-empty object'));
+  } else {
+    parts = manifestParts(manifest, {
+      keys: objectKeys,
+      topLevel: false,
+      onInvalidEntry: entryId => { issues.push(issue('manifest-entry', `${entryId}: entry must contain a parts array`)); },
+      onInvalidPart: (entryId, index) => { issues.push(issue('manifest-part', `${entryId}[${index}]: part must be an object`)); },
+    });
+  }
   const geometryIds = new Set(parts.filter(part => isFilled(part.geomId)).map(part => storedText(part.geomId)));
   let [names, glb, glbIssues] = geometryNames(dataset.glb, dataset.generated ?? false);
   issues.push(...glbIssues);

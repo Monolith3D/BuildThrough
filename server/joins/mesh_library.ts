@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { readGlb } from '../glb.ts';
-import { manifestObjects, manifestParts, objectMesh } from '../studio_geometry_meshes.ts';
+import { manifestParts } from '../../core/manifest.ts';
+import { manifestObjects, objectMesh } from '../studio_geometry_meshes.ts';
 import type { Project } from './project.ts';
 import { sourceFile } from '../project_files.ts';
 

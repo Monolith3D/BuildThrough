@@ -16,6 +16,7 @@ import { BomRules, BomRulesError, bomItemsDocument, loadRules, rulesFromBomDocum
 import * as dsreg from './dataset_registry.ts';
 import { got, must } from '../server/checked.ts';
 import { dataFolder, projectAddress } from '../server/project_files.ts';
+import { manifestParts } from '../core/manifest.ts';
 
 type Dict = Record<string, unknown>;
 
@@ -65,22 +66,14 @@ export function relToBuilder(target: string): string {
   return asPosix(resolved);
 }
 
-export function manifestParts(manifest: unknown): Dict[] {
-  if (!isObject(manifest)) throw new RefreshError('manifest root must be an object');
-  const parts: Dict[] = [];
-  for (const [entryId, entry] of Object.entries(manifest)) {
-    const list = isObject(entry) ? entry.parts : null;
-    if (!Array.isArray(list)) throw new RefreshError(`manifest entry ${show(entryId)} must contain a parts array`);
-    for (const part of list) {
-      if (!isObject(part)) throw new RefreshError(`manifest entry ${show(entryId)} contains a non-object part`);
-      parts.push(part);
-    }
-  }
-  return parts;
-}
-
 export function bomDocument(manifest: unknown, rules: BomRules = new BomRules()): Dict {
-  return bomItemsDocument(manifestParts(manifest), rules);
+  const parts = manifestParts(manifest, {
+    topLevel: false,
+    onInvalidRoot: () => { throw new RefreshError('manifest root must be an object'); },
+    onInvalidEntry: entryId => { throw new RefreshError(`manifest entry ${show(entryId)} must contain a parts array`); },
+    onInvalidPart: entryId => { throw new RefreshError(`manifest entry ${show(entryId)} contains a non-object part`); },
+  });
+  return bomItemsDocument(parts, rules);
 }
 
 function bomRulesFor(manifestPath: string, bomPath: string | null = null): BomRules {

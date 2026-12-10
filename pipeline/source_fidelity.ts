@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { manifestParts } from '../core/manifest.ts';
 import { at, f32At, f64At, got, i32At, numAt } from '../server/checked.ts';
 import { transformPoints } from '../server/numeric.ts';
 import type { Mat, Vec3 } from '../server/numeric.ts';
@@ -345,14 +346,6 @@ export function glbLibrary(target: string): Library {
   return library;
 }
 
-export function manifestParts(doc: Dict): Dict[] {
-  const out: Dict[] = [];
-  for (const entry of Object.values(doc)) {
-    for (const part of ((isObject(entry) && Object.hasOwn(entry, 'parts') ? entry.parts : []) as Dict[])) out.push(part);
-  }
-  return out;
-}
-
 function item(row: Dict, key: string): unknown {
   if (!isObject(row) || !Object.hasOwn(row, key)) throw new MissingKeyError(key);
   return row[key];
@@ -522,7 +515,7 @@ export function validate(contract: Dict, rows: Dict[], library: Library, final =
 export function validatePackage(root: string): Dict {
   const contract = parseBytes(fs.readFileSync(path.join(root, CONTRACT_FILE))) as Dict;
   const manifest = parseBytes(fs.readFileSync(path.join(root, 'manifest.json'))) as Dict;
-  const rows = manifestParts(manifest);
+  const rows = manifestParts(manifest, { keys: objectKeys });
   const report = validate(contract, rows, glbLibrary(path.join(root, 'shared.glb')));
   const identities = parseBytes(fs.readFileSync(path.join(root, 'identities.json'))) as Dict;
   const failures = report.failures as Dict[];

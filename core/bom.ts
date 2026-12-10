@@ -18,6 +18,7 @@ import { FRAME_KEY_PREFIX, carriesOwnGantry, frameBuild, frameBuildLines, frameG
 import { frameCutFiles } from './frame-dxf.js';
 import type { BuildPart } from './project-selector.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName } from './part-names.js';
+import { manifestParts } from './manifest.js';
 
 const BOM_CAT_ORDER=['Parts','Hardware','Motion','Files'];
 const ANY_BUILD='*';
@@ -132,12 +133,6 @@ export function bomItemForOccurrence(occId:string):BomOccurrenceItem|null{
   const row=bomTemplates(bomSourceRows(source)).get(item);
   if(!row) return null;
   return {item,unit:String(ref.unit||id),row};
-}
-
-export function manifestParts(manifest:ManifestDocument|null|undefined=MODEL_STATE.MANIFEST):ManifestPart[]{
-  return Object.values(manifest&&typeof manifest==='object'?manifest:{})
-    .flatMap(entry=>entry&&Array.isArray(entry.parts)?entry.parts:[])
-    .filter(part=>part&&typeof part==='object');
 }
 
 function normalizeExternalLinks(links:ExternalLinkInput[]|null|undefined):ExternalLink[]{

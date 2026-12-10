@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { geomHash } from '../pipeline/asset_identity.ts';
+import { manifestEntries, manifestParts } from '../core/manifest.ts';
 import { componentObjects, objectPathFor } from '../pipeline/project_manifest.ts';
 import { readGlb } from './glb.ts';
 import type { GlbScene } from './glb.ts';
@@ -52,20 +53,15 @@ function posixStem(value: string): string {
   return dot > 0 && dot < name.length - 1 ? name.slice(0, dot) : name;
 }
 
-export function manifestParts(document: unknown): Dict[] {
-  if (isObject(document) && Array.isArray(document.parts)) return document.parts as Dict[];
-  for (const value of isObject(document) ? Object.values(document) : []) {
-    if (isObject(value) && Array.isArray(value.parts)) return value.parts as Dict[];
-  }
-  throw new InputError('manifest has no parts list');
-}
-
 export function manifestObjects(document: unknown): Map<string, string> {
-  if (isObject(document) && Array.isArray(document.parts)) return componentObjects(document);
-  for (const value of isObject(document) ? Object.values(document) : []) {
-    if (isObject(value) && Array.isArray(value.parts)) return componentObjects(value);
+  const objects = new Map<string, string>();
+  for (const [, entry] of manifestEntries(document, { keys: objectKeys })) {
+    if (!Array.isArray(entry.parts)) continue;
+    for (const [comp, objectPath] of componentObjects(entry)) {
+      if (!objects.has(comp)) objects.set(comp, objectPath);
+    }
   }
-  return new Map();
+  return objects;
 }
 
 export function meshNodesForObject(scene: GlbScene, objectPath: string): { node: string; geometry: string; matrix: Mat }[] {
@@ -415,7 +411,10 @@ export function loadGeometryCatalog(manifestPath: string, glbPath: string, cache
   const members = membersPath === 'beside' ? memberCachePath(path.join(path.dirname(glbPath), 'derived')) : membersPath;
   const captured = inputs ?? captureInputs([glbPath, manifestPath, ...(members !== null ? [members] : [])], [...(members !== null ? [members] : [])]);
   const manifest = parseBytes(captured.bytes(manifestPath) as Buffer);
-  const parts = manifestParts(manifest);
+  const parts = manifestParts(manifest, {
+    keys: objectKeys,
+    onMissingParts: () => { throw new InputError('manifest has no parts list'); },
+  });
   const objects = manifestObjects(manifest);
   const sourceHash = must(captured.hashes.get(glbPath), 'the GLB hash');
   const scene = readGlb(captured.bytes(glbPath) as Buffer);

@@ -1,6 +1,7 @@
 import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
-import { bomIdentity, bomItemForOccurrence, manifestParts, ownerBomMember } from '../core/bom.js';
+import { bomIdentity, bomItemForOccurrence, ownerBomMember } from '../core/bom.js';
+import { manifestParts } from '../core/manifest.js';
 import { FRAME_KEY_PREFIX } from '../core/frame-build.js';
 import { catalogueDetail } from '../core/catalogue.js';
 import { EXTERNAL_MARK_HTML, escHTML } from '../core/primitives.js';
@@ -91,7 +92,7 @@ export function bomPreviewIndex(registry:ReadonlyMap<string,BuilderRegistryEntry
   };
   const source=BUILDER_DOCS_STATE._deliv?BUILDER_DOCS_STATE._deliv.bom:null;
   const mapped=!!source&&!Array.isArray(source)&&!!source.occurrences&&typeof source.occurrences==='object';
-  const parts=mapped?null:new Map(manifestParts().map(part=>[String(part.occId||'').trim(),part] as const));
+  const parts=mapped?null:new Map(manifestParts(MODEL_STATE.MANIFEST).map(part=>[String(part.occId||'').trim(),part] as const));
   let selected:Iterable<string>=[];
   try{ selected=ownerBomMember().occurrences; }catch{ selected=[]; }
   for(const raw of selected){

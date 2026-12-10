@@ -11,6 +11,7 @@ import { copyObject, deepCopy, dumps, isNumber, objectFrom, objectKeys, parse, s
 import { trimText } from '../server/text.ts';
 import { at, got } from '../server/checked.ts';
 import { compensatedSum } from '../server/numeric.ts';
+import { manifestParts } from '../core/manifest.ts';
 
 type Dict = Record<string, unknown>;
 
@@ -132,18 +133,6 @@ function cleanLeaf(partPath: string, fallback: string): string {
   return trimText(leaf.replace(/(?::\p{Nd}+|#\p{Nd}+)(?=\n?$)/u, '')) || fallback;
 }
 
-export function manifestParts(manifest: unknown): Dict[] {
-  if (!isObject(manifest)) return [];
-  const out: Dict[] = [];
-  for (const key of objectKeys(manifest)) {
-    const entry = manifest[key];
-    if (!isObject(entry)) continue;
-    const parts = entry.parts;
-    for (const part of isFilled(parts) ? iterated(parts) : []) if (isObject(part)) out.push(part);
-  }
-  return out;
-}
-
 function distance(a: unknown, b: unknown): number {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 3 || b.length !== 3) return Infinity;
   return compensatedSum([0, 1, 2].map(index => (numberFrom(a[index]) - numberFrom(b[index])) ** 2)) ** 0.5;
@@ -168,7 +157,7 @@ function pushTo<T>(map: Map<string, T[]>, key: string, value: T): void {
 function oldIndexes(oldManifest: unknown): [Map<string, Dict[]>, Map<string, Dict[]>] {
   const exact = new Map<string, Dict[]>();
   const byGeom = new Map<string, Dict[]>();
-  for (const part of manifestParts(oldManifest)) {
+  for (const part of manifestParts(oldManifest, { keys: objectKeys })) {
     const geomId = text(part.geomId);
     const sourcePath = partSource(part);
     if (geomId && isFilled(part.occId)) {
@@ -202,7 +191,7 @@ function minScore(scores: Score[]): Score {
 }
 
 function pathAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld: Set<string>, reservedNew: Set<string>, conflict: Conflict = () => false): Map<string, Dict> {
-  const oldParts = manifestParts(oldManifest);
+  const oldParts = manifestParts(oldManifest, { keys: objectKeys });
   const oldByPath = new Map<string, Dict[]>();
   const oldBySubpath = new Map<string, Dict[]>();
   for (const part of oldParts) {
@@ -304,7 +293,7 @@ interface ContainerMatches { assignments: Map<string, Dict>; renames: ContainerR
 const CONTAINER_EXPLAINS = 0.5;
 
 function containerAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld: Set<string>, reservedNew: Set<string>, conflict: Conflict = () => false): ContainerMatches {
-  const allOld = manifestParts(oldManifest);
+  const allOld = manifestParts(oldManifest, { keys: objectKeys });
   const oldRoots = new Set(allOld.map(part => pathSegments(partSource(part))[0]).filter(root => root !== undefined));
   const newRoots = new Set(occurrences.map(row => pathSegments(rowText(row, 'path'))[0]).filter(root => root !== undefined));
   const newRoot = oldRoots.size === 1 && newRoots.size === 1 ? at([...newRoots], 0) : null;
@@ -504,7 +493,7 @@ function fusionAssignments(occurrences: Dict[], options: BuildOptions, oldManife
   const fusionPaths = options.fusionPaths, oldPaths = options.oldFusionPaths;
   if (!fusionPaths?.size || !oldPaths?.size) return assignments;
   const oldByPath = new Map<string, Dict[]>();
-  for (const part of manifestParts(oldManifest)) {
+  for (const part of manifestParts(oldManifest, { keys: objectKeys })) {
     const occId = text(part.occId);
     const fusion = oldPaths.get(occId);
     if (occId && fusion && !reservedOld.has(occId)) pushTo(oldByPath, fusion.path, part);
@@ -565,7 +554,7 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   const reservedOld = new Set<string>();
   const confirmed = new Map<string, Dict>();
   const unapplied: { path: string; occId: string; reason: string }[] = [];
-  const oldById = new Map(manifestParts(oldManifest).map(part => [text(part.occId), part]));
+  const oldById = new Map(manifestParts(oldManifest, { keys: objectKeys }).map(part => [text(part.occId), part]));
   const newByPath = new Map(orderedOccurrences.map(row => [rowText(row, 'path'), row]));
   const oldIdSet = new Set(oldById.keys());
   oldIdSet.delete('');
@@ -725,7 +714,7 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
     return open.length ? [{ path: newPath, newOccId: id, candidates: open.map(([occId, evidence]) => ({ occId, ...evidence })) }] : [];
   });
   const oldIds = new Set<string>();
-  for (const part of manifestParts(oldManifest)) if (isFilled(part.occId)) oldIds.add(storedText(part.occId));
+  for (const part of manifestParts(oldManifest, { keys: objectKeys })) if (isFilled(part.occId)) oldIds.add(storedText(part.occId));
   const orphaned = [...oldIds].filter(occId => !usedOld.has(occId)).sort(compareCodePoints);
   const entryId = datasetId + ':1';
   const manifest = objectFrom([[entryId, {
