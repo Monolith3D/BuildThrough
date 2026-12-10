@@ -7,13 +7,15 @@ import type { Project, Sample, Seat } from '../../server/joins/project.ts';
 import { addParts, emptyBuild, testingWorker } from '../../server/joins/solidcraft.ts';
 import type { SolidCraftProcess } from '../../server/joins/solidcraft.ts';
 
-const WORKER = `#!/usr/bin/env python3
-import json,sys
-print(json.dumps({'ready':True}),flush=True)
-for line in sys.stdin:
- r=json.loads(line)
- open(r['out'],'w').write('temporary STEP')
- print(json.dumps({'ok':True,'placed':{i:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] for i in r['occ']},'missing':[]}),flush=True)
+const WORKER = `import fs from 'node:fs';
+import readline from 'node:readline';
+process.stdout.write(JSON.stringify({ ready: true }) + '\\n');
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const r = JSON.parse(line);
+  fs.writeFileSync(r.out, 'temporary STEP');
+  const placed = Object.fromEntries(Object.keys(r.occ ?? {}).map(i => [i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]));
+  process.stdout.write(JSON.stringify({ ok: true, placed, missing: [] }) + '\\n');
+}
 `;
 const seat = (x=10, half=1): Seat => ({world:[[1,0,0,x],[0,1,0,0],[0,0,1,0],[0,0,0,1]],box:{min:[x-half,-1,-1],max:[x+half,1,1]},local:{min:[-half,-1,-1],max:[half,1,1]},center:[x,0,0],fastener:null});
 
@@ -21,10 +23,10 @@ test('a temporary tool reuses only its source part registration at the identical
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tool-registration-'));
   const keys=['JOINS_CAD_SOURCE_ROOT','JOINS_CAD_SOURCE_KEY_ROOT','MONOLITH_STUDIO_STATE_ROOT','MONOLITH_STUDIO_REVISION_DIR','JOINS_OCCT_PYTHON','STUDIO_NATIVE_OCCT_PYTHON'];
   const was=keys.map(key=>process.env[key]);
-  t.after(()=>{testingWorker.kill();testingWorker.forgetCatalogs();keys.forEach((key,i)=>{if(was[i]===undefined)delete process.env[key];else process.env[key]=was[i];});fs.rmSync(dir,{recursive:true,force:true});});
+  t.after(()=>{testingWorker.kill();testingWorker.setCommand(null);testingWorker.forgetCatalogs();keys.forEach((key,i)=>{if(was[i]===undefined)delete process.env[key];else process.env[key]=was[i];});fs.rmSync(dir,{recursive:true,force:true});});
   delete process.env['JOINS_CAD_SOURCE_KEY_ROOT'];delete process.env['STUDIO_NATIVE_OCCT_PYTHON'];
-  const worker=path.join(dir,'worker.py');fs.writeFileSync(worker,WORKER,{mode:0o755});
-  process.env['JOINS_OCCT_PYTHON']=worker;process.env['JOINS_CAD_SOURCE_ROOT']=path.join(dir,'cad');process.env['MONOLITH_STUDIO_STATE_ROOT']=path.join(dir,'state');process.env['MONOLITH_STUDIO_REVISION_DIR']=path.join(dir,'project-revisions');
+  const worker=path.join(dir,'worker.mjs');fs.writeFileSync(worker,WORKER);
+  testingWorker.setCommand(()=>({file:process.execPath,args:[worker]}));process.env['JOINS_CAD_SOURCE_ROOT']=path.join(dir,'cad');process.env['MONOLITH_STUDIO_STATE_ROOT']=path.join(dir,'state');process.env['MONOLITH_STUDIO_REVISION_DIR']=path.join(dir,'project-revisions');
   fs.mkdirSync(path.join(dir,'cad','fixture'),{recursive:true});fs.writeFileSync(path.join(dir,'cad','fixture','row@v1.step'),'source bytes');
   const root=path.join(dir,'app'),identity=path.join(root,'variants','projects','fixture','fusion_identity.json');fs.mkdirSync(path.dirname(identity),{recursive:true});
   fs.writeFileSync(identity,JSON.stringify({sources:[],occurrences:{part:{station:'fixture',row:'row',version:1,path:'fixture+part:1'}}}));
