@@ -357,6 +357,7 @@ async function main(): Promise<void> {
   process.setMaxListeners(process.getMaxListeners() + jobs);
   const testArgv = [...(requireKernel ? ['--require-step-kernel'] : []), ...(full ? ['--full'] : [])];
   const execArgv = ['--import', pathToFileURL(import.meta.filename).href];
+  const limitOf = (rel: string): number => longer[rel]?.seconds ?? fileLimit;
   const beside = ordered.length - alone.length;
   let next = 0;
   async function runFiles(until: number): Promise<void> {
@@ -366,7 +367,8 @@ async function main(): Promise<void> {
       const result = results.get(block.rel) as FileResult;
       if (index >= beside) print(index, process.stdout, '  runs alone: ' + (aloneMap[block.rel] ?? '') + '\n');
       const started = performance.now(), clocksBefore = clocks();
-      for await (const event of run({ files: [file], cwd: ROOT, concurrency: 1, isolation: 'process', execArgv, argv: testArgv }) as AsyncIterable<TestEvent>) report(event, index, result);
+      const timeout = Math.max(limitOf(block.rel) * 3, 180) * 1000;
+      for await (const event of run({ files: [file], cwd: ROOT, concurrency: 1, isolation: 'process', execArgv, argv: testArgv, timeout }) as AsyncIterable<TestEvent>) report(event, index, result);
       result.seconds = Math.round((performance.now() - started) / 100) / 10;
       result.idle = idleSince(clocksBefore);
       block.ended = true;
@@ -415,7 +417,6 @@ async function main(): Promise<void> {
     console.log('\n' + files.length + ' files, ' + Math.min(jobs, files.length) + ' at a time' + (alone.length ? ', then ' + alone.length + ' alone' : '') + ': ' + Math.round((performance.now() - began) / 1000) + ' s. Slowest (s, processors idle while it ran):');
     for (const { rel, seconds: took, idle } of timed.slice(0, 10)) console.log('  ' + took.toFixed(1).padStart(7) + '  ' + percent(idle).padStart(4) + '  ' + rel);
   }
-  const limitOf = (rel: string): number => longer[rel]?.seconds ?? fileLimit;
   const over = timed.filter(entry => entry.seconds > limitOf(entry.rel));
   for (const { rel, seconds: took, idle } of over) {
     const was = typeof times[rel] === 'number' ? ', ' + times[rel] + ' s in the run before' : '';

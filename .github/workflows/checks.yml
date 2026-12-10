@@ -218,6 +218,7 @@ jobs:
             echo "JOINS_OCCT_PYTHON=$(cygpath -w "$python")"
           } >> "$GITHUB_ENV"
       - name: Tests
+        timeout-minutes: 25
         env:
           FILES: ${{ steps.plan.outputs.windows_files }}
           JOINS_LANES: '1'

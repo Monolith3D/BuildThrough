@@ -48,13 +48,13 @@ async function answerAll(parsed: unknown, onProgress: Progress): Promise<{ body:
 function socketPath(): string {
   const env = Object.keys(process.env).filter(k => /^(BUILDER_|JOINS_|MONOLITH_|STUDIO_|SOLIDCRAFT_)/.test(k)).sort().map(k => `${k}=${process.env[k]}`);
   const id = crypto.createHash('sha256').update(JSON.stringify([import.meta.dirname, process.cwd(), env])).digest('hex').slice(0, 16);
-  return path.join(os.tmpdir(), `monolith-joins-${id}.sock`);
+  return process.platform === 'win32' ? `\\\\.\\pipe\\monolith-joins-${id}` : path.join(os.tmpdir(), `monolith-joins-${id}.sock`);
 }
 
 async function serve(): Promise<number> {
   const socket = socketPath();
   if (await viaWarm(null)) { process.stderr.write(`a warm process already serves ${socket}\n`); return 1; }
-  fs.rmSync(socket, { force: true });
+  if (process.platform !== 'win32') fs.rmSync(socket, { force: true });
   let queue: Promise<void> = Promise.resolve();
   const server = net.createServer(connection => {
     readline.createInterface({ input: connection }).once('line', line => {
@@ -69,7 +69,7 @@ async function serve(): Promise<number> {
   process.stderr.write(`warm join API serving ${socket}: calls from this checkout and environment answer here, stop it with kill ${process.pid}\n`);
   await new Promise<void>(resolve => { for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => resolve()); });
   server.close();
-  fs.rmSync(socket, { force: true });
+  if (process.platform !== 'win32') fs.rmSync(socket, { force: true });
   await closeSession();
   await closeRender();
   closeReads();

@@ -13,14 +13,14 @@ import type { Project, Sample, Seat } from '../../server/joins/project.ts'
 import type { Vec3 } from '../../server/joins/vec.ts'
 import { placementsFrame, seatGap, solidCatalog, testingWorker } from '../../server/joins/solidcraft.ts'
 
-const WORKER = `#!/usr/bin/env python3
-import json, os, sys
-parts = json.loads(os.environ['FAKE_PARTS'])
-print(json.dumps({'ready': True}), flush=True)
-for line in sys.stdin:
-    request = json.loads(line)
-    solids = {occ: [{'hash': where, **parts[where]}] for occ, where in request.get('occ', {}).items()}
-    print(json.dumps({'ok': True, 'solids': solids, 'missing': [], 'why': {}}), flush=True)
+const WORKER = `import readline from 'node:readline';
+const parts = JSON.parse(process.env['FAKE_PARTS'] ?? '{}');
+process.stdout.write(JSON.stringify({ ready: true }) + '\\n');
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const request = JSON.parse(line);
+  const solids = Object.fromEntries(Object.entries(request.occ ?? {}).map(([occ, where]) => [occ, [{ hash: where, ...parts[where] }]]));
+  process.stdout.write(JSON.stringify({ ok: true, solids, missing: [], why: {} }) + '\\n');
+}
 `
 
 const moved = (x: number, y: number, z: number): Mat => [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]]
@@ -63,15 +63,16 @@ function fixture(t: TestContext): { project: Project; sample: Sample } {
   const was = env.map(key => process.env[key])
   t.after(() => {
     testingWorker.kill()
+    testingWorker.setCommand(null)
     testingWorker.forgetCatalogs()
     env.forEach((key, i) => { if (was[i] === undefined) delete process.env[key]; else process.env[key] = was[i] })
     fs.rmSync(dir, { recursive: true, force: true })
   })
   delete process.env['JOINS_CAD_SOURCE_KEY_ROOT']
   delete process.env['STUDIO_NATIVE_OCCT_PYTHON']
-  const worker = path.join(dir, 'worker.py')
-  fs.writeFileSync(worker, WORKER, { mode: 0o755 })
-  process.env['JOINS_OCCT_PYTHON'] = worker
+  const worker = path.join(dir, 'worker.mjs')
+  fs.writeFileSync(worker, WORKER)
+  testingWorker.setCommand(() => ({ file: process.execPath, args: [worker] }))
   process.env['FAKE_PARTS'] = JSON.stringify(SOURCE)
   process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, 'state')
   process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(dir, 'project-revisions')
