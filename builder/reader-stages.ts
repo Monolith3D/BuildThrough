@@ -32,7 +32,7 @@ import { buildChoiceCellHTML, buildChoiceRows, choiceStripGroups, deliverablesFa
 import type { BomCategory, ModeKeyResult, StageRun } from './reader-surfaces.js';
 import type { ReaderContext } from './reader-context.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
-import { contributorGuideHash } from '../core/contributors.js';
+import { contributorGuideHash, onContributorArrived } from '../core/contributors.js';
 
 export function createStagesScreen(R: ReaderContext): () => void {
   let options: ReaderContext['options'], $: ReaderContext['$'], enterSurface: ReaderContext['enterSurface'],
@@ -544,6 +544,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
   function downloadOpened(): boolean { try{ return localStorage.getItem(downloadKey())==='1'; }catch(_){ return false; } }
   function markDownloadOpened(): void { try{ localStorage.setItem(downloadKey(), '1'); }catch(_){ } }
   Object.assign(R, { renderBuildChoiceStrip, thumbsSettled, enterBuilder, exitBuilder, stageMembersBefore, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles, markDownloadOpened });
+  onContributorArrived(()=>{ if(SURFACES_STATE.builderOn) buildBuildTiles(); });
   return () => { ({ options, $, enterSurface, exitSurface, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, setDocTitle, syncBuildUrl,
     buildName, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables, pathWithheld, labels,
     api, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds, setProjectJourney, phaseIntro, escText, guideTileState, stageRuns,

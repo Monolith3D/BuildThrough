@@ -84,15 +84,26 @@ export function includedContributors():{part:BuildPart;contributor:Contributor}[
 
 const globRe=(glob:string)=>new RegExp('^'+glob.split('*').map(text=>text.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')+'$');
 
+function hideSlot(slot:DatasetSlot):void{
+  slot.registry.forEach(entry=>entry.meshes.forEach(mesh=>{ mesh.visible=false; mesh.layers.set(FRAME_LAYER); }));
+}
+function detachSlot(slot:DatasetSlot|null):void{
+  if(!slot) return;
+  hideSlot(slot);
+  slot.cells.forEach(cell=>{ cell.group.parent?.remove(cell.group); });
+}
+
 async function load(part:BuildPart):Promise<void>{
   const id=String(part.project), ds=DATASETS[id];
   if(!hooks||!ds||loading.has(id)||failed.has(id)) return;
   const lease=projectLease();
   loading.add(id);
+  let slot:DatasetSlot|null=null;
   try{
-    const slot=await hooks.loadDataset(hooks.loader,id,ds);
-    if(!lease.current()) return;
     if(!ds.matrix) throw new Error('no decision tree');
+    slot=await hooks.loadDataset(hooks.loader,id,ds);
+    hideSlot(slot);
+    if(!lease.current()){ detachSlot(slot); return; }
     const [matrixResponse,bom]=await Promise.all([
       fetchData(ds.matrix),
       ds.derivedPaths.bom?fetchData(ds.derivedPaths.bom).then(response=>response.ok?response.json() as Promise<BomSource>:null):Promise.resolve(null)
@@ -100,7 +111,7 @@ async function load(part:BuildPart):Promise<void>{
     if(!matrixResponse.ok) throw new Error('decision tree HTTP '+matrixResponse.status);
     const matrixDoc:unknown=await matrixResponse.json();
     const { doc }=await fetchSequenceDoc(ds.seq||id,{surface:'builder'});
-    if(!lease.current()) return;
+    if(!lease.current()){ detachSlot(slot); return; }
     const seq=(doc as {seq?:ConfigureHideSequence&{steps?:unknown[]}}|null)?.seq;
     const hasGuide=!!(seq&&Array.isArray(seq.steps)&&seq.steps.length);
     const hides=configureGroupHides(seq?{groups:seq.groups||[],roleGroup:seq.roleGroup||{}}:null);
@@ -110,18 +121,18 @@ async function load(part:BuildPart):Promise<void>{
     slot.MAT=matrix;
     const context=Object.entries(part.context||{}).map(([fields,containers])=>{
       const patterns=containers.map(globRe), keys=new Set<string>();
-      slot.registry.forEach((entry,key)=>{ if(String(entry.path||'').split('+').some(segment=>patterns.some(re=>re.test(segment.replace(/:\d+$/,''))))) keys.add(key); });
+      slot?.registry.forEach((entry,key)=>{ if(String(entry.path||'').split('+').some(segment=>patterns.some(re=>re.test(segment.replace(/:\d+$/,''))))) keys.add(key); });
       return {fields:fields.split(','),keys};
     });
-    slot.registry.forEach(entry=>entry.meshes.forEach(mesh=>{ mesh.visible=false; mesh.layers.set(FRAME_LAYER); }));
     const sizes=await readSizeDocumentsFor(matrix,String(ds.base||''));
-    if(!lease.current()) return;
+    if(!lease.current()){ detachSlot(slot); return; }
     failed.delete(id);
     loaded.set(id,{slot,matrix,bom,config:{},hides,context,problem:'',problemAt:'',hasGuide,sizes});
     setSlots([...slots().filter(other=>other.id!==id),slot]);
     hooks.ready();
     arrivals.forEach(listener=>listener());
   }catch(error){
+    detachSlot(slot);
     const message=error instanceof Error?error.message:String(error||'failed to load');
     if(lease.current()){
       failed.set(id,message);
@@ -144,10 +155,13 @@ function modelFrameBox(){
   return placementsBox(framePlacements(buildFrameModel(input)).filter(item=>placementGroup(item)==='printer-frame'));
 }
 
-function drawnKeys(contributor:Contributor,spec:BuildSpec):Set<string>{
+function hiddenContextKeys(contributor:Contributor):Set<string>{
   const config=CONFIGURATION_STATE.treeCfg||{};
-  const keys=new Set<string>();
-  const hidden=new Set(contributor.context.filter(item=>item.fields.every(field=>config[field]==='Y')).flatMap(item=>[...item.keys]));
+  return new Set(contributor.context.filter(item=>item.fields.every(field=>config[field]==='Y')).flatMap(item=>[...item.keys]));
+}
+
+function drawnKeys(contributor:Contributor,spec:BuildSpec):Set<string>{
+  const keys=new Set<string>(), hidden=hiddenContextKeys(contributor);
   contributor.slot.registry.forEach((_,key)=>{ if(!spec.exclude?.has(key)&&!hidden.has(key)&&!contributor.hides(key)) keys.add(key); });
   return keys;
 }
@@ -211,7 +225,7 @@ function seatContributor(contributor:Contributor,spec:BuildSpec,ownerCell:THREE.
       if(mesh.geometry.boundingBox) box.union(partBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix));
     }
   }
-  if(box.isEmpty()){ contributor.problem=''; return false; }
+  if(box.isEmpty()){ contributor.problem='its frame context matched no parts'; return false; }
   const size=box.getSize(new THREE.Vector3()), want=new THREE.Vector3(model.max[0]-model.min[0],model.max[1]-model.min[1],model.max[2]-model.min[2]);
   if(Math.max(Math.abs(size.x-want.x),Math.abs(size.y-want.y),Math.abs(size.z-want.z))>FIT_TOLERANCE_MM){
     contributor.problem=`its frame is ${size.toArray().map(v=>v.toFixed(1)).join(' × ')} mm, the build's ${want.toArray().map(v=>v.toFixed(1)).join(' × ')} mm`;
@@ -282,7 +296,11 @@ export function contributorGuideHash(part:BuildPart):string{
 const problemKey=(config:BuildConfig)=>JSON.stringify(config)+JSON.stringify(CONFIGURATION_STATE.treeCfg||{});
 
 export function selectedContributorOccurrences(contributor:Contributor):string[]{
-  return [...selectedOccurrenceIds(contributor.matrix,contributor.config)];
+  const hidden=hiddenContextKeys(contributor);
+  return [...selectedOccurrenceIds(contributor.matrix,contributor.config)].filter(id=>{
+    const key=occurrenceRegistryKey(id);
+    return !hidden.has(key)&&!contributor.hides(key);
+  });
 }
 
 export function resetContributorsForTest():void{

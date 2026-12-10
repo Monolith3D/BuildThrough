@@ -337,11 +337,15 @@ export function applyFrameCompatibility(tree: Matrix): void {
 
 export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; include?: string }[]; codeOrder: string[] }, mods: readonly PrinterMod[]): void {
   const noFrame = tree.rows.find(row => row.id === 'opt_with_frame_N');
-  for (const mod of mods.filter(mod => mod.part)) {
+  const partMods = mods.filter(mod => mod.part);
+  for (const mod of partMods) {
     const partId = String(mod.part), include = `with_${partId}`, label = mod.label ?? mod.project;
     (tree.tabs ??= []).push({ id: partId, label });
     tree.axes.push({ id: include, label, tab: partId, values: [{ code: 'N', label: 'Not included', default: true }, { code: 'Y', label: 'Included' }] });
     tree.codeOrder.push(include);
+  }
+  for (const mod of partMods) {
+    const partId = String(mod.part), include = `with_${partId}`, label = mod.label ?? mod.project;
     const cells: Record<string, Record<string, 'need' | 'out'>> = {};
     for (const [field, keep] of Object.entries(mod.allows ?? {})) {
       const axis = must(tree.axes.find(a => a.id === field), `${label} allows values of ${field}, which the build does not have`);
