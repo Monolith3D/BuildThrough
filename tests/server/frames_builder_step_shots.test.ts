@@ -58,6 +58,14 @@ test('a single field is a code, and a malformed code is refused', () => {
   assert.throws(() => shots.addressCode('FL+A'), shots.SystemExit);
 });
 
+test('the one build of a project with no options is addressed as ALL', () => {
+  assert.equal(shots.addressCode('ALL'), 'ALL');
+  assert.equal(shots.addressCode('all'), 'ALL');
+  assert.equal(shots.addressCode('ALL-250'), 'ALL-250');
+  assert.equal(shots.builderHash('single', 'ALL', 'base-plate', 2), '#single/ALL/base-plate/2');
+  assert.throws(() => shots.addressCode(''), (error: Error) => error instanceof shots.SystemExit && /--code "" /.test(error.message) && /\bALL\b/.test(error.message), 'an empty code is refused and the refusal names ALL');
+});
+
 test('builder hash grammar', () => {
   assert.equal(shots.builderHash('beta-module', '5-fi', 'prepare', 3), '#beta-module/5-FI/prepare/3');
   assert.throws(() => shots.builderHash('Beta Module', '5-FI', 'prepare', 1), shots.SystemExit);

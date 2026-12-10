@@ -3,7 +3,7 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
-import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig } from './build-lanes.js';
+import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix } from './build-lanes.js';
 import type { BuildConfig } from './build-lanes.js';
 import { clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
 import { upgradePrinterCode } from './printer-config.js';
@@ -51,4 +51,4 @@ export function cfgCodeHonoured(code:unknown){
     && matrixDimensions(MATRIX_STATE.MAT).every((dim,index)=>{ const spelled=dimensionTail(MATRIX_STATE.MAT,code)[index];
       const raw=spelled==null||String(spelled).trim()==='' ? NaN : Number(spelled);
       return !Number.isFinite(raw) || clampDimension(dim,raw)===Math.round(raw); }); }
-export function currentBuildId(){ return cfgCode() || routeConfigCode() || PROJECT_STATE.dsKey || ''; }
+export function currentBuildId(){ return (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.dsKey || ''; }
