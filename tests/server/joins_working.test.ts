@@ -10,8 +10,9 @@ import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { testing } from '../../server/joins/geometry.ts';
-import { invertRigid, transformPoint } from '../../server/joins/vec.ts';
+import { invertRigid, transformDir, transformPoint } from '../../server/joins/vec.ts';
 import { IDENTITY, applyWorkingFrameTracks, rotationAt, sameRotation, sameTransform, transformedBox, turnMatrix } from '../../server/joins/working.ts';
+import { sampleTimelineState, validateStageTimelineSequence, type TimelineSequence } from '../../core/stage-timeline.js';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { checkPhases } from '../../server/joins/operations.ts';
 import { must } from '../../server/checked.ts';
@@ -498,4 +499,73 @@ test('a zero working frame adds no hold track: the plate stays out of the step\'
   };
   assert.deepEqual(movers(true),movers(false));
   assert.ok(!movers(true).includes('occ|'+sheet));
+});
+
+test('180-degree turns emit a midpoint quaternion so playback follows the swept arc in both directions',()=>{
+  const rotateVec=(q:readonly number[],v:Vec3):Vec3=>{
+    const [qx=0,qy=0,qz=0,qw=1]=q, [vx,vy,vz]=v;
+    const tx=2*(qy*vz-qz*vy), ty=2*(qz*vx-qx*vz), tz=2*(qx*vy-qy*vx);
+    return [vx+qw*tx+(qy*tz-qz*ty), vy+qw*ty+(qz*tx-qx*tz), vz+qw*tz+(qx*ty-qy*tx)];
+  };
+  const probes:Vec3[]=[[1,0,0],[0,1,0],[0,0,1]];
+  const checkTurn=(joins:unknown[],joinId:string,partId:string,expectMid:boolean)=>{
+    const m=buildModel(project,graph(joins),[sample]), sm=must(m.samples[0],'sample');
+    assert.deepEqual(sm.problems,[]);
+    const op=must(sm.operations.get(joinId)?.[0],'operation');
+    const phase=must(op.phases.find(ph=>ph.kind==='turn'),'turn phase');
+    const c=compileGraph(m);
+    assert.deepEqual(c.errors,[]);
+    const seq=(c.doc as {seq:TimelineSequence}).seq;
+    assert.deepEqual(validateStageTimelineSequence(seq),[]);
+    const stepKey=`js_${joinId}`;
+    const tracks=Object.values(seq.stageTimelines??{}).flatMap(st=>st.segments).find(seg=>seg.stepKey===stepKey)?.tracks??[];
+    const rot=tracks.find(t=>t.channel==='rotation'&&t.target==='occ|'+partId);
+    assert.ok(rot);
+    assert.equal(rot.mid!==undefined,expectMid);
+    const stepIndex=seq.steps.findIndex(s=>s.key===stepKey);
+    assert.ok(stepIndex>=0);
+    const sampled:Vec3[][]=[];
+    for(const u of [0,0.25,0.5,0.75,1]){
+      const q=must(sampleTimelineState(seq,stepIndex,u*500).rotation['occ|'+partId],'sampled rotation');
+      const swept=rotationAt(op,partId,{offset:phase.from.offset,angle:phase.from.angle+(phase.to.angle-phase.from.angle)*u})?.matrix??IDENTITY;
+      const vecs=probes.map(v=>rotateVec(q,v));
+      sampled.push(vecs);
+      probes.forEach((v,i)=>{
+        const want=transformDir(swept,v), got=must(vecs[i],'rotated probe');
+        assert.ok(Math.hypot(got[0]-want[0],got[1]-want[1],got[2]-want[2])<1e-6);
+      });
+    }
+    return sampled;
+  };
+  for(const axis of ['+x','+y'] as const){
+    const pos=checkTurn([
+      {id:'sheet',verb:'given',parts:[{occ:[sheet]}],chapter:'Bench',workingFrame:{axis:'+x',pivot,angle:90}},
+      {id:'flip',verb:'actuate',base:{result:'sheet'},motion:{kind:'turn',axis,pivot,angle:180},chapter:'Bench'},
+    ],'flip',sheet,true);
+    const neg=checkTurn([
+      {id:'sheet',verb:'given',parts:[{occ:[sheet]}],chapter:'Bench',workingFrame:{axis:'+x',pivot,angle:90}},
+      {id:'flip',verb:'actuate',base:{result:'sheet'},motion:{kind:'turn',axis,pivot,angle:-180},chapter:'Bench'},
+    ],'flip',sheet,true);
+    const midDelta=probes.reduce((best,_,i)=>{
+      const a=must(pos[2]?.[i],'pos mid'), b=must(neg[2]?.[i],'neg mid');
+      return Math.max(best,Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]));
+    },0);
+    assert.ok(midDelta>1.9,'opposite 180-degree working-frame turns swing across opposite sides');
+  }
+  const part=must([...sample.occIds].find(p=>project.occ.get(p)?.name==='[a]_gusset_x12'&&project.occ.get(p)?.path.some(n=>n.includes('_Back'))),'gusset');
+  const atSeat=must(sample.seat(part),'seat');
+  const partPivot={part:{occ:[part]},point:transformPoint(invertRigid(atSeat.world),atSeat.center)};
+  const alignPos=checkTurn([
+    {id:'receiver',verb:'reference',parts:[{occ:[sheet]}]},
+    {id:'align',base:{result:'receiver'},inputs:[{part:{occ:[part]},how:{kind:'place',dir:'-y',distance:150,align:{axis:'+x',pivot:partPivot,angle:180}}}]},
+  ],'align',part,true);
+  const alignNeg=checkTurn([
+    {id:'receiver',verb:'reference',parts:[{occ:[sheet]}]},
+    {id:'align',base:{result:'receiver'},inputs:[{part:{occ:[part]},how:{kind:'place',dir:'-y',distance:150,align:{axis:'+x',pivot:partPivot,angle:-180}}}]},
+  ],'align',part,true);
+  assert.ok(Math.hypot((alignPos[2]?.[1]?.[1]??0)-(alignNeg[2]?.[1]?.[1]??0),(alignPos[2]?.[1]?.[2]??0)-(alignNeg[2]?.[1]?.[2]??0))>1.9);
+  checkTurn([
+    {id:'sheet',verb:'given',parts:[{occ:[sheet]}],chapter:'Bench',workingFrame:{axis:'+x',pivot,angle:90}},
+    {id:'quarter',verb:'actuate',base:{result:'sheet'},motion:{kind:'turn',axis:'+x',pivot,angle:-90},chapter:'Bench'},
+  ],'quarter',sheet,false);
 });

@@ -14,7 +14,7 @@ import { must, numAt } from '../../server/checked.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph, layoutCopyGrids } from '../../server/joins/compile.ts';
-import { copyGridFor } from '../../server/joins/guide.ts';
+import { copyGridFor, copyGridStats } from '../../server/joins/guide.ts';
 import type { CopyGrid, CopyLayout } from '../../server/joins/guide.ts';
 import { builderCamera, fitExtent, screenShift, translatedFitDistance, viewBasis } from '../../server/joins/framing.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
@@ -105,21 +105,24 @@ test('the fit of a grid read from the unit\'s extent is the Builder fit of every
   }
 });
 
-test('a large copies step is laid out within a bound, and every size reuses the reference choice', () => {
-  // 63 copies of a 30-part unit: every shape, axis and side is still weighed, in well under a compile's budget. The
-  // bounds leave room for a loaded CI machine (about 15 ms quiet); the unbounded search took 11 to 18 s.
+test('a large copies step searches with bounded crossing work and every size reuses the memoized shape', () => {
+  // 63 copies of a 30-part unit: the unbounded search took 11 to 18 s. Counting searches and crossing checks
+  // guards that regression without timing a busy machine.
   let seed = 7; const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const parts = Array.from({ length: 30 }, () => { const c = [rnd() * 60 - 30, rnd() * 60 - 30, rnd() * 10 - 5], h = [2 + rnd() * 8, 2 + rnd() * 8, 1 + rnd() * 3]; return { min: c.map((v, i) => v - numAt(h, i)) as Vec3, max: c.map((v, i) => v + numAt(h, i)) as Vec3 }; });
   const plate = (step: number): CopyLayout => ({ axes: [[0, -1, 0], [1, 0, 0]], steps: [step, step], unit: [70, 70, 15], gap: 15, parts });
   copyGridFor(plate(85), 15, view('TOP'));
   for (const name of ['HOME', 'FRONT+TOP', 'BACK+LEFT+TOP']) {
-    const started = performance.now();
+    const before = copyGridStats();
     const chosen = must(copyGridFor(plate(85), 63, view(name)), name);
-    const took = performance.now() - started;
-    assert.ok(took < 500, `${name} took ${took.toFixed(1)} ms`);
-    // Another size: the same choice, at once, written with its own steps.
-    const again = performance.now(), sized = must(copyGridFor(plate(120), 63, view(name)), name);
-    assert.ok(performance.now() - again < 50, name);
+    const afterFirst = copyGridStats();
+    assert.equal(afterFirst.searches, before.searches + 1, `${name} searches once`);
+    assert.ok(afterFirst.crossingChecks - before.crossingChecks < 4000, `${name} pruned crossing checks (${afterFirst.crossingChecks - before.crossingChecks})`);
+    const sized = must(copyGridFor(plate(120), 63, view(name)), name);
+    const afterSized = copyGridStats();
+    assert.equal(afterSized.searches, afterFirst.searches, `${name} reuses memoized shape without searching again`);
+    assert.equal(afterSized.hits, afterFirst.hits + 1, `${name} records a memo hit`);
+    assert.equal(afterSized.crossingChecks, afterFirst.crossingChecks, `${name} runs zero crossing checks on a memo hit`);
     assert.deepEqual([sized.columns, sized.offset.map(Math.sign), sized.rowOffset.map(Math.sign)], [chosen.columns, chosen.offset.map(Math.sign), chosen.rowOffset.map(Math.sign)]);
     assert.equal(Math.max(...sized.offset.map(Math.abs), ...sized.rowOffset.map(Math.abs)), 120);
   }

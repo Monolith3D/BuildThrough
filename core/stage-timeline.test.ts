@@ -295,3 +295,30 @@ test('a graph-compiled continued magazine enters in place; every other entry kee
   assert.deepEqual(of(seq({version:1,authoring:'sequence',stages:{other:{joinGraphRev:3127}}}),1),[],'a retained stage beside native chapters keeps the slide');
   assert.equal(of(seq({version:1,authoring:'sequence',stages:{mount:{joinGraphRev:3127}}}),1).length,6,'a native chapter of a composed guide enters in place');
 });
+
+test('rotation track midpoint disambiguates 180-degree turns and validates strictly',()=>{
+  const s=Math.SQRT1_2;
+  const make=(mid:number[],channel:'rotation'|'translation'='rotation'):TimelineSequence=>({
+    timelineVersion:1,stageOrder:['s'],groups:[],roleGroup:{},carts:[],
+    steps:[{key:'turn',stageId:'s'}],
+    stageTimelines:{s:{version:1,id:'s',label:'S',initial:{visible:['occ|p'],pose:{},rotation:{},rotationPivot:{}},
+      segments:[{kind:'step',stepKey:'turn',durationMs:500,bridgeBefore:{kind:'bridge',durationMs:0,visibility:{reveal:[],hide:[]},tracks:[]},visibility:{reveal:[],hide:[]},behaviors:{},focusEffective:[],
+        tracks:[channel==='rotation'
+          ?{id:'r1',target:'occ|p',channel:'rotation',startMs:0,durationMs:500,from:[s,0,0,s],mid,to:[-s,0,0,s],pivot:[0,0,0]}
+          :{id:'t1',target:'occ|p',channel:'translation',startMs:0,durationMs:500,from:[0,0,0],to:[10,0,0],mid}]}]}}
+  });
+  const plus=make([1,0,0,0]), minus=make([0,0,0,1]);
+  assert.deepEqual(validateStageTimelineSequence(plus),[]);
+  assert.deepEqual(validateStageTimelineSequence(minus),[]);
+  assert.ok(validateStageTimelineSequence(make([2,0,0,0])).some(e=>e.includes('.mid must be a unit quaternion')));
+  assert.ok(validateStageTimelineSequence(make([1,0,0,0],'translation')).some(e=>e.includes('.mid is for a rotation')));
+  const rotY=(q:readonly number[])=>[2*(at(q,0)*at(q,1)-at(q,3)*at(q,2)),1-2*(at(q,0)*at(q,0)+at(q,2)*at(q,2)),2*(at(q,1)*at(q,2)+at(q,3)*at(q,0))];
+  const qPlus25=must(sampleTimelineState(plus,0,125).rotation['occ|p'],'plus quarter');
+  const qMinus25=must(sampleTimelineState(minus,0,125).rotation['occ|p'],'minus quarter');
+  const qPlus50=must(sampleTimelineState(plus,0,250).rotation['occ|p'],'plus half');
+  const qMinus50=must(sampleTimelineState(minus,0,250).rotation['occ|p'],'minus half');
+  assert.ok(Math.abs(at(rotY(qPlus25),1)+s)<1e-6 && Math.abs(at(rotY(qPlus25),2)-s)<1e-6);
+  assert.ok(Math.abs(at(rotY(qMinus25),1)-s)<1e-6 && Math.abs(at(rotY(qMinus25),2)-s)<1e-6);
+  assert.ok(Math.abs(at(rotY(qPlus50),1)+1)<1e-6);
+  assert.ok(Math.abs(at(rotY(qMinus50),1)-1)<1e-6);
+});

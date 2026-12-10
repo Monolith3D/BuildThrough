@@ -1,6 +1,6 @@
 interface SlotTrack {
   channel?:unknown; target?:unknown; startMs?:unknown; durationMs?:unknown;
-  from?:unknown; to?:unknown; pivot?:unknown; pivotFrame?:unknown;
+  from?:unknown; to?:unknown; mid?:unknown; pivot?:unknown; pivotFrame?:unknown;
 }
 
 export interface SlotExtent { lo:number; hi:number }
@@ -11,9 +11,9 @@ const trackEnd=(track:SlotTrack)=>trackStart(track)+Math.max(1,finite(track.dura
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
 export function trackChangesPlacement(track:SlotTrack,tracks:readonly SlotTrack[]):boolean{
-  if(!same(track.from,track.to)||trackStart(track)>0) return true;
+  if(!same(track.from,track.to)||track.mid!=null&&(!same(track.mid,track.from)||!same(track.mid,track.to))||trackStart(track)>0) return true;
   return tracks.some(other=>other!==track&&other.target===track.target&&other.channel===track.channel
-    &&(!same(other.from,track.from)||!same(other.to,track.to)||!same(other.pivot,track.pivot)||!same(other.pivotFrame,track.pivotFrame)));
+    &&(!same(other.from,track.from)||!same(other.to,track.to)||!same(other.mid,track.mid)||!same(other.pivot,track.pivot)||!same(other.pivotFrame,track.pivotFrame)));
 }
 
 export function rotationChangesPlacement(tracks:readonly SlotTrack[]):boolean{

@@ -87,6 +87,39 @@ export function renderBuildChoiceStripRows<T>(host:HTMLElement|null|undefined, r
   return host;
 }
 
+export interface PartCollapse { scope(key:string):void; open(label:string):boolean; set(label:string,open:boolean):void }
+export function partCollapse():PartCollapse{
+  let scope='';
+  const shut=new Set<string>();
+  return {
+    scope:key=>{ if(key!==scope){ scope=key; shut.clear(); } },
+    open:label=>!shut.has(label),
+    set:(label,open)=>{ if(open) shut.delete(label); else shut.add(label); }
+  };
+}
+
+export function partSectionEl(host:HTMLElement,label:string,collapse:PartCollapse,fillStrip?:(strip:HTMLElement)=>void):HTMLElement{
+  const doc=host.ownerDocument, open=collapse.open(label);
+  const head=doc.createElement('button'); head.type='button'; head.className='build-part-head';
+  const body=doc.createElement('div'); body.className='build-part-body'; body.id='build-part-'+String(host.querySelectorAll('.build-part-body').length+1); body.hidden=!open;
+  head.setAttribute('aria-expanded', String(open)); head.setAttribute('aria-controls', body.id);
+  const name=doc.createElement('span'); name.className='build-part-name'; name.textContent=label; head.appendChild(name);
+  head.addEventListener('click',()=>{
+    const opening=body.hidden;
+    body.hidden=!opening;
+    head.setAttribute('aria-expanded', String(opening));
+    collapse.set(label, opening);
+  });
+  host.append(head, body);
+  if(fillStrip){
+    const strip=doc.createElement('div'); strip.className='build-choice-strip';
+    strip.setAttribute('role','group'); strip.setAttribute('aria-label',label+' options');
+    body.appendChild(strip);
+    fillStrip(strip);
+  }
+  return body;
+}
+
 export function setChromeQuestionSurface(host:HTMLElement|null|undefined, html:string, {flow=false}:{flow?:boolean}={}){
   if(!host) return host;
   host.innerHTML=flow ? '<div class="chrome-flow">'+html+'</div>' : html;
