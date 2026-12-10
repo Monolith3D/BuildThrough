@@ -30,4 +30,4 @@ to this pull request and never commit them. Write "No visible change" otherwise.
 
 <!-- The issue or discussion this answers, as "Fixes #123" or a link. Write "None" otherwise. -->
 
-Model and harness: <!-- the model that did the work and the harness it ran in (or none) -->
+Model: <!-- the model that did the work (or none), e.g. Written by <Model> on behalf of <handle> -->
