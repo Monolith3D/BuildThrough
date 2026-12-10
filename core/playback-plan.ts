@@ -53,6 +53,8 @@ interface PlaybackPlanCacheEntry {
 }
 
 const compiledPlaybackCache=new WeakMap<TimelineStep,PlaybackPlanCacheEntry>();
+const isMagazineBundle=(behaviors:PlaybackTransformBundle['behaviors']|undefined)=>behaviors?.magazine===true||Number(behaviors?.spreadMm)>0;
+const bundlePlanId=(bundle:PlaybackTransformBundle)=>bundle.xf?('xf|'+bundle.xf):('set|'+bundle.set);
 
 function stepSequence(){
   if(!SEQUENCE_STATE.SEQ) throw new Error('Playback planning requires an active sequence.');
@@ -78,7 +80,7 @@ export function playbackTransformBundles(step:TimelineStep):PlaybackTransformBun
       bundles.push({target,startMs:0,durationMs:duration,tracks:[],behaviors:{magazine:spread>0,staggerMs:stagger,spreadMm:spread}});
     });
   }
-  return [...bundles.values()].sort((a,b)=>a.startMs-b.startMs||a.target.localeCompare(b.target));
+  return bundles.sort((a,b)=>a.startMs-b.startMs||a.target.localeCompare(b.target));
 }
 
 function transformMembers(target:string,movers:Set<string>):string[]{
@@ -126,7 +128,7 @@ export function playbackBuildSlots(step:TimelineStep,bundles:PlaybackTransformBu
         const groups=bundle.xf&&bundle.groups&&bundle.groups.length>1?bundle.groups:[];
         if(groups.length) bundle.tracks.forEach(track=>{const base=at(String(track.target||'').split('#'),0),group=trackSlotGroup(bundle,track);if(base&&group&&(!groupOf.has(base)||group!==track.set)) groupOf.set(base,group);});
         const participants=members.map(id=>({id,representative:bundleParticipantKey(bundle,id),group:groupOf.get(id)||''}));
-        const spatial=playbackAutoOrder(step as PlaybackOrderingStep,playbackParticipantLeaders(participants),moversHere,bundle.behaviors.magazine===true||Number(bundle.behaviors.spreadMm)>0,vi);
+        const spatial=playbackAutoOrder(step as PlaybackOrderingStep,playbackParticipantLeaders(participants),moversHere,isMagazineBundle(bundle.behaviors),vi);
         const plan=playbackParticipantSlots(participants,spatial,{groups,participantOrder:bundleParticipantOrder(bundle,members)});
         plan.slots.forEach((slot,key)=>local.set(key,slot));
       });
@@ -141,10 +143,10 @@ function timelineSpreadGroups(step:TimelineStep,bundles:PlaybackTransformBundle[
   const sequence=stepSequence(), index=sequence.steps.indexOf(step), selected=new Set(step.staggerIn||[]);
   const setGroups:SpreadGroupPlanSource[]=[];
   bundles.forEach(bundle=>{
-    if(bundle.behaviors.magazine!==true&&!(Number(bundle.behaviors.spreadMm)>0)) return;
+    if(!isMagazineBundle(bundle.behaviors)) return;
     if((bundle.set||bundle.xf)&&bundle.targets&&bundle.targets.length){
       const spread=Number(bundle.behaviors.spreadMm)||0;
-      if(spread>0) setGroups.push({id:bundle.xf?('xf|'+bundle.xf):('set|'+bundle.set),spread,members:new Set(bundle.targets.map(target=>at(String(target||'').split('#'),0)))});
+      if(spread>0) setGroups.push({id:bundlePlanId(bundle),spread,members:new Set(bundle.targets.map(target=>at(String(target||'').split('#'),0)))});
       return;
     }
     selected.add(at(String(bundle.target).split('#'),0));
@@ -155,9 +157,9 @@ function timelineSpreadGroups(step:TimelineStep,bundles:PlaybackTransformBundle[
   }).filter(group=>group.spread>0));
 }
 
-function buildMagazinePlans(step:TimelineStep,S0:Partial<TimelineState>,S1:Partial<TimelineState>,slots:Map<number,Map<string,number>>,bundles:PlaybackTransformBundle[]):MagazinePlans{
+function buildMagazinePlans(step:TimelineStep,S0:Partial<TimelineState>,S1:Partial<TimelineState>,poses0:ReturnType<typeof buildOverrides>,poses1:ReturnType<typeof buildOverrides>,slots:Map<number,Map<string,number>>,bundles:PlaybackTransformBundle[]):MagazinePlans{
   const plans:MagazinePlans=new Map();
-  timelineSpreadGroups(step,bundles).forEach(group=>{ const poses0=buildOverrides(S0.pose), poses1=buildOverrides(S1.pose);
+  timelineSpreadGroups(step,bundles).forEach(group=>{
     slots.forEach((cellSlots,cv)=>{
       const bySlot=new Map<number,string[]>();
       cellSlots.forEach((slot,key)=>{
@@ -193,13 +195,13 @@ export function compilePlaybackStep(index:number):CompiledPlaybackStep{
   const S0=step.start||{visible:[],pose:{}},S1=step.finish||{visible:[],pose:{}},poses0=buildOverrides(S0.pose),poses1=buildOverrides(S1.pose),dur=(step.anim&&step.anim.duration)||600,delay=0;
   const record=timelineRecord(sequence,index),bundles=playbackTransformBundles(step),slots=playbackBuildSlots(step,bundles),movers=movingParts(step),moverSet=new Set(movers);
   const motionFor=(key:string,cv:number)=>{
-    const tracks=playbackTimelineTracks(record,key,cv),ids=new Set(tracks.map(track=>[track.target,+track.startMs||0,+track.durationMs||dur].join('|')));
-    const hits=(item:PlaybackTransformBundle)=>(item.set&&item.targets?item.targets:[item.target]).some(target=>ids.has([target,item.startMs,item.durationMs].join('|')));
+    const tracks=playbackTimelineTracks(record,key,cv),ids=new Set(tracks.map(track=>[track.target,+track.startMs||0,+track.durationMs||1].join('|')));
+    const hits=(item:PlaybackTransformBundle)=>((item.set||item.xf)&&item.targets?item.targets:[item.target]).some(target=>ids.has([target,item.startMs,item.durationMs].join('|')));
     const bundle=bundles.find(item=>hits(item)&&item.tracks.some(track=>track.channel==='translation'))
       ||bundles.find(item=>hits(item))
       ||(!record?bundles.find(item=>transformMembers(item.target,new Set([key])).includes(key)):null)||null;
-    const duration=bundle?.durationMs||dur,raw=Math.max(0,Number(bundle?.behaviors.staggerMs)||0),magazine=bundle?.behaviors.magazine===true||Number(bundle?.behaviors.spreadMm)>0;
-    return {bundle,start:bundle?.startMs||0,duration,stagger:safeMagazineStagger(duration,raw,magazine)};
+    const duration=bundle?.durationMs||dur,raw=Math.max(0,Number(bundle?.behaviors.staggerMs)||0);
+    return {bundle,start:bundle?.startMs||0,duration,stagger:safeMagazineStagger(duration,raw,isMagazineBundle(bundle?.behaviors))};
   };
   const timelineTargets=timelineRecordTracks(record).map(track=>track.target);
   const isScrew=(key:string,cv:number)=>{
@@ -207,8 +209,8 @@ export function compilePlaybackStep(index:number):CompiledPlaybackStep{
     if(scoped) targets.push(scoped);
     return timelineTrackBehavior(sequence,index,targets).screwIn===true;
   };
-  const magazinePlans=buildMagazinePlans(step,S0,S1,slots,bundles),cells:Record<string,PlaybackCellPlan>={};
-  const stag=Math.max(0,...bundles.map(bundle=>safeMagazineStagger(bundle.durationMs,Math.max(0,Number(bundle.behaviors.staggerMs)||0),bundle.behaviors.magazine===true||Number(bundle.behaviors.spreadMm)>0)));
+  const magazinePlans=buildMagazinePlans(step,S0,S1,poses0,poses1,slots,bundles),cells:Record<string,PlaybackCellPlan>={};
+  const stag=Math.max(0,...bundles.map(bundle=>safeMagazineStagger(bundle.durationMs,Math.max(0,Number(bundle.behaviors.staggerMs)||0),isMagazineBundle(bundle.behaviors))));
   slots.forEach((cellSlots,cv)=>{
     const parts:Record<string,PlaybackPartPlan>={},visibleStart=new Set(S0.visible||[]),visibleFinish=new Set(S1.visible||[]);
     let span=dur;
@@ -237,8 +239,8 @@ export function compilePlaybackStep(index:number):CompiledPlaybackStep{
       if(isScrew(key,cv)&&dist>1e-3) part.screw=true;
       let group=ancestorsOf(key).find(id=>magazinePlans.has(id));
       if(!group){
-        const owner=bundles.find(item=>(item.set||item.xf)&&item.targets&&(item.behaviors.magazine===true||Number(item.behaviors.spreadMm)>0)&&item.targets.some(target=>at(String(target||'').split('#'),0)===key));
-        if(owner){ const planId=owner.xf?('xf|'+owner.xf):('set|'+owner.set); if(magazinePlans.has(planId)) group=planId; }
+        const owner=bundles.find(item=>(item.set||item.xf)&&item.targets&&isMagazineBundle(item.behaviors)&&item.targets.some(target=>at(String(target||'').split('#'),0)===key));
+        if(owner){ const planId=bundlePlanId(owner); if(magazinePlans.has(planId)) group=planId; }
       }
       if(group&&dist>1e-3&&timing.stagger>0){
         const plan=magazinePlans.get(group)?.get(cv),order=plan&&plan.orderBySlot.get(slot),interval=plan&&plan.intervalBySlot.get(slot),offset=plan&&plan.offsetBySlot.get(slot);

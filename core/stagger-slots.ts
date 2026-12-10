@@ -11,7 +11,7 @@ const trackEnd=(track:SlotTrack)=>trackStart(track)+Math.max(1,finite(track.dura
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
 export function trackChangesPlacement(track:SlotTrack,tracks:readonly SlotTrack[]):boolean{
-  if(!same(track.from,track.to)||track.mid!=null&&(!same(track.mid,track.from)||!same(track.mid,track.to))||trackStart(track)>0) return true;
+  if(!same(track.from,track.to)||(track.mid!=null&&!same(track.mid,track.from))||trackStart(track)>0) return true;
   return tracks.some(other=>other!==track&&other.target===track.target&&other.channel===track.channel
     &&(!same(other.from,track.from)||!same(other.to,track.to)||!same(other.mid,track.mid)||!same(other.pivot,track.pivot)||!same(other.pivotFrame,track.pivotFrame)));
 }
@@ -37,9 +37,9 @@ export function staggerSlotOffsets(extents:ReadonlyMap<number,SlotExtent>,count:
   const window:SlotExtent={lo:start,hi:start+duration};
   const extentOf=(slot:number)=>extents.get(slot)??window;
   const runsPast=(slot:number)=>{ const extent=extentOf(slot); return extent.lo<window.lo-1e-9||extent.hi>window.hi+1e-9; };
-  const offsets:number[]=[];
   let extended=false;
-  for(let slot=0;slot<count;slot+=1) if(stagger>0&&runsPast(slot)) extended=true;
+  if(stagger>0) for(let slot=0;slot<count;slot+=1) if(runsPast(slot)){ extended=true; break; }
+  const offsets:number[]=[];
   for(let slot=0;slot<count;slot+=1){
     if(!extended){ offsets.push(slot*stagger); continue; }
     if(slot===0){ offsets.push(0); continue; }
