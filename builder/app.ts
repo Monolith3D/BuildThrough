@@ -39,6 +39,7 @@ import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent } from '
 import { confirmDialog, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
 import { buildConfigPanel, repositionThumbs } from '../core/config-ui.js';
+import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { configureSizingBoxKey } from '../core/configure-sizing.js';
 import { showErrorBanner, showFatalPage, webglOK } from '../core/status-chrome.js';
@@ -767,6 +768,14 @@ async function applyInitialRoute(){
     setConfiguration('configured', !!code);
     return (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()).then(()=>{
       if(!navigation.current()) return;
+      if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
+        setConfiguration('configured', true);
+        setConfiguration('treeCfg', {});
+        applyMatrixBuild();
+        enterBuilder();
+        finishInitialRoute('builder');
+        return;
+      }
       enterConfig();
       finishInitialRoute('config');
     });
@@ -786,6 +795,15 @@ async function applyInitialRoute(){
     setConfiguration('configured', false);
     const view=initialRouteView(sp,'builder',route);
     if(view==='intro'){ await introduction.load(); if(!navigation.current()) return; }
+    else if(view!=='about'&&(MATRIX_STATE.MAT||PROJECT_STATE.DS?.matrix)){
+      await (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix());
+      if(!navigation.current()) return;
+      if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
+        setConfiguration('configured', true);
+        setConfiguration('treeCfg', {});
+        applyMatrixBuild();
+      }
+    }
     if(view==='builder') enterBuilder();
     finishInitialRoute(view);
   }

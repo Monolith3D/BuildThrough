@@ -426,7 +426,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
       const cs=configTileState();
       const cfgTitle=(cs&&cs.title) || copyText('builder.tile.configure', 'title', 'Configure your build');
       const ct=configureTile({
-        title:cfgTitle, meta:cs?cs.meta:CONFIGURE_START_NOTE, facts:cs?.facts||'', action:cs?cs.pv:(CONFIGURATION_STATE.configured?'Reconfigure':labels.configureStart),
+        title:cfgTitle, meta:cs?cs.meta:copyText('builder.tile.configure', 'note', CONFIGURE_START_NOTE), facts:cs?.facts||'', action:cs?cs.pv:(CONFIGURATION_STATE.configured?'Reconfigure':labels.configureStart),
         onOpen:()=>{ enterConfig(); histPush('config'); } });
       if(unconfig) ct.classList.add('entry-lead');
       entry.appendChild(ct);
@@ -450,13 +450,15 @@ export function createStagesScreen(R: ReaderContext): () => void {
     };
     if(withheld){
       const withheldPath=!unwritten;
-      if(withheldPath&&hasResolvedBuild()){
+      const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
+      const downloadShown=surfaceIds.has('builder.download')||downloadPending;
+      if(withheldPath&&hasResolvedBuild()&&downloadShown){
         appendDeliverablesTile();
-        if(!entryPlaced) host.appendChild(entry);
+        if(!entryPlaced){ host.appendChild(entry); entryPlaced=true; }
       }
-      const toDownload=withheldPath&&deliverables()&&!downloadOpened();
+      const toDownload=withheldPath&&surfaceIds.has('builder.download')&&!downloadOpened();
       if(toDownload) activePhase=projectSurfacePhase('builder.download')||activePhase;
-      const [introId, introFallback]=!deliverables()
+      const [introId, introFallback]=!surfaceIds.has('builder.download')
         ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
         : packageWithheld()
           ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO]
@@ -470,10 +472,15 @@ export function createStagesScreen(R: ReaderContext): () => void {
       return;
     }
     if(!staged){ setProjectJourney(activePhase); return; }
-    if(hasConfig) appendDeliverablesTile();
+    const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
+    const downloadIssue=deliverables()&&(!!BUILDER_DOCS_STATE._deliv?.sourceFailed||(!!BUILDER_DOCS_STATE._deliv&&!!bomNativeIssue()));
+    if(surfaceIds.has('builder.download')||downloadPending||downloadIssue){
+      appendDeliverablesTile();
+      if(!entryPlaced){ host.appendChild(entry); entryPlaced=true; }
+    }
     const thumbs=getThumbs(()=>{ if(SURFACES_STATE.builderOn&&!SURFACES_STATE.builderPreview&&!SURFACES_STATE.configOn) buildBuildTiles(); });
     const pr=progForBuild() as {groups: Record<string, {r: number}>}; persistReconcile();
-    const mustDownload=deliverables()&&!downloadOpened();
+    const mustDownload=surfaceIds.has('builder.download')&&!downloadOpened();
     const parts=buildParts();
     const guidePart=parts?.find(part=>part.guide);
     const partRows=parts ? partedChoiceRows(compactConfigRows(), parts).parts : [];

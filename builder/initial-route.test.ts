@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { readBuilderRoute, legacyAddressToHash } from '../core/builder-route.js';
+import { configurableMatrix } from '../core/build-lanes.js';
 import { allLeases } from '../core/state-lease.js';
 
 // Execute the shipped bootstrap function with its I/O boundaries controlled.
@@ -15,19 +16,19 @@ assert.ok(declaration,'the deployed entry owns initial routing');
 const bootstrap=declaration.getText(parsed);
 const code='M-FI-A-9-0-P-S-NP-NP-N-N';
 function deferred(){let resolve=(_value?:unknown):void=>{},reject=(_reason?:unknown):void=>{};const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
-function fixture(hash:string,{project='example',matrixReady=false,target}: {project?:string; matrixReady?:boolean; target?:string}={}){
+function fixture(hash:string,{project='example',matrixReady=false,target,ds={},matrixDoc}: {project?:string; matrixReady?:boolean; target?:string; ds?:Record<string,unknown>; matrixDoc?:object}={}){
   const location=new URL('https://builder.invalid/builder.html'+hash);
-  const ST:{projKey:string;MAT:object|null;configured:boolean;_navTok:number;_baseView?:string;DS:object}={projKey:project,MAT:matrixReady?{}:null,configured:false,_navTok:0,DS:{}};
+  const ST:{projKey:string;MAT:object|null;configured:boolean;treeCfg:Record<string,string>;_navTok:number;_baseView?:string;DS:Record<string,unknown>}={projKey:project,MAT:matrixReady?(matrixDoc||{}):null,configured:false,treeCfg:{},_navTok:0,DS:ds};
   const calls:string[]=[],matrix=deferred(),intro=deferred();
   // The route and project leases read the fixture record, like the owners they stand for.
   const routeLease=()=>{const token=ST._navTok;return {current:()=>token===ST._navTok};};
   const projectLease=()=>{const ds=ST.DS;return {current:()=>ds===ST.DS};};
   const setSurfaces=(key:'_baseView',value:string)=>(ST[key]=value);
-  const setConfiguration=(key:'configured',value:boolean)=>(ST[key]=value);
+  const setConfiguration=(key:'configured'|'treeCfg',value:boolean|Record<string,string>)=>{ if(key==='configured') ST.configured=value as boolean; else ST.treeCfg=value as Record<string,string>; };
   const run=runInNewContext('('+bootstrap+')',{
-    ST,PROJECT_STATE:ST,MATRIX_STATE:ST,SURFACES_STATE:ST,setSurfaces,CONFIGURATION_STATE:ST,setConfiguration,routeLease,projectLease,allLeases,location,URLSearchParams,readBuilderRoute,legacyAddressToHash,
+    ST,PROJECT_STATE:ST,MATRIX_STATE:ST,SURFACES_STATE:ST,setSurfaces,CONFIGURATION_STATE:ST,setConfiguration,configurableMatrix,routeLease,projectLease,allLeases,location,URLSearchParams,readBuilderRoute,legacyAddressToHash,
     history:{state:{},replaceState(_state:unknown,_title:unknown,url:string){location.href=new URL(url,location).href;}},
-    loadMatrix(){calls.push('matrix');return matrix.promise;},
+    loadMatrix(){calls.push('matrix');return matrix.promise.then(value=>{ if(matrixDoc) ST.MAT=matrixDoc; return value; });},
     applyMatrixBuild(){calls.push('resolve-build');},
     initialRouteView(_query:unknown,fallback:string,route:{view?:string}){return target||route.view||fallback;},
     introduction:{load(){calls.push('introduction');return intro.promise;}},
@@ -108,4 +109,26 @@ test('an entry for a replaced project stands down',async()=>{
   f.ST.DS={};   // another project loaded in place
   f.matrix.resolve({});await pending;
   assert.deepEqual(f.calls,['matrix','resolve-build']);
+});
+test('zero-axis projects auto-configure on entry and skip empty Configure routes',async()=>{
+  const single={axes:[],rows:[]};
+  const landing=fixture('#example',{ds:{matrix:'variants/projects/example/decision_matrix.json'},matrixDoc:single});
+  const pending=landing.run();
+  landing.matrix.resolve(single);await pending;
+  assert.deepEqual(landing.calls,['matrix','resolve-build','stage-picker','finish:builder']);
+  assert.equal(landing.ST.configured,true);
+  assert.deepEqual({...landing.ST.treeCfg},{});
+
+  const directConfig=fixture('#example/configure',{ds:{matrix:'variants/projects/example/decision_matrix.json'},matrixDoc:single});
+  const pendingConfig=directConfig.run();
+  directConfig.matrix.resolve(single);await pendingConfig;
+  assert.deepEqual(directConfig.calls,['matrix','resolve-build','stage-picker','finish:builder']);
+  assert.equal(directConfig.ST.configured,true);
+
+  const dimensional={axes:[],dimensions:[{id:'x',min:200,max:400,step:10,default:300}],rows:[]};
+  const sized=fixture('#example',{ds:{matrix:'variants/projects/example/decision_matrix.json'},matrixDoc:dimensional});
+  const pendingSized=sized.run();
+  sized.matrix.resolve(dimensional);await pendingSized;
+  assert.deepEqual(sized.calls,['matrix','stage-picker','finish:builder']);
+  assert.equal(sized.ST.configured,false);
 });

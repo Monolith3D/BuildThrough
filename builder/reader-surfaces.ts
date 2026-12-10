@@ -12,7 +12,7 @@ import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at } from '../core/checked.js';
-import { aggregateBom, allFileParts } from '../core/bom.js';
+import { aggregateBom, allFileParts, generatedPackageFiles } from '../core/bom.js';
 import '../core/part-names.js';
 import '../core/doc-check.js';
 import { buildSpecFromMatrix } from '../core/build-resolve.js';
@@ -35,7 +35,7 @@ import { isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailabilit
 import { currentStageReleaseView } from '../core/stage-release.js';
 import '../core/introduction.js';
 import '../core/project-thumbnail-sidecar.js';
-import '../core/build-lanes.js';
+import { configurableMatrix } from '../core/build-lanes.js';
 import '../core/config-ui.js';
 import '../core/status-chrome.js';
 import '../core/boot.js';
@@ -328,13 +328,14 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   }
 
   function hasProjectConfig(): boolean {
-    return !!(PROJECT_STATE.DS&&PROJECT_STATE.DS.matrix);
+    if(!(PROJECT_STATE.DS&&PROJECT_STATE.DS.matrix)) return false;
+    return MATRIX_STATE.MAT ? configurableMatrix(MATRIX_STATE.MAT) : true;
   }
 
   function currentProjectSurfaceIds(): Set<string> {
     let hasDownload=false, hasPrepare=false;
     if(deliverables()){
-      try{ hasDownload=aggregateBom().some(([,items])=>items&&items.length) || offeredFileParts().length>0; }catch(_){}
+      try{ hasDownload=aggregateBom().some(([,items])=>items&&items.length) || offeredFileParts().length>0 || offeredWholeBuild() || (!packageWithheld()&&generatedPackageFiles().length>0); }catch(_){}
       try{ const docs=BUILDER_DOCS_STATE._deliv&&BUILDER_DOCS_STATE._deliv.preflight; hasPrepare=!!(docs&&Object.values(docs).some(entry=>hasPreflightEntries(entry)&&entry.preflight.length)); }catch(_){}
     }
     const ids=new Set<string>([...phaseSurfaceAvailability({

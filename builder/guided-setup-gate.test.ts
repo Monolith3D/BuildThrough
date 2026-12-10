@@ -120,3 +120,55 @@ test('a guide entry superseded while the matrix loads enters nothing', async ()=
     setBuilderDocs('FORM', savedForm);
   }
 });
+
+test('zero-axis projects skip empty Configure and Download gates and keep Configure copy project-neutral', async ()=>{
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
+  const { setSequence, SEQUENCE_STATE }=await import('../core/state-sequence.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { datasetRow }=await import('../core/state-doubles.support.ts');
+  const { CONFIGURE_START_NOTE }=await import('./configure-tile.js');
+  assert.ok(!/printer/i.test(CONFIGURE_START_NOTE), 'default Configure note is project-neutral');
+
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, seq:SEQUENCE_STATE.SEQ, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
+  const seq={steps:[{key:'s1',id:'s1',stageId:'frame',group:'Frame',title:'Mount bracket',start:{visible:[],pose:{}},finish:{visible:['occ|a'],pose:{}},focus:['occ|a']}],groups:[],roleGroup:{}} as unknown as typeof SEQUENCE_STATE.SEQ;
+  const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
+  const findByClass=(root:El, cls:string):El[]=>{
+    const out:El[]=[];
+    const visit=(node:El)=>{ if(node.className.split(/\s+/).includes(cls)) out.push(node); node.children.forEach(visit); };
+    visit(root);
+    return out;
+  };
+  try{
+    setProject('projKey','single'); setProject('dsKey','single');
+    setProject('DS', datasetRow({project:'single',seq:'single',matrix:'variants/projects/single/decision_matrix.json',derived:{bom:false,provenance:false}}));
+    setModel('registry', new Map([['occ|a', {members:new Set([0]),meshes:[]}]]) as unknown as typeof MODEL_STATE.registry);
+    setModel('MANIFEST', {assembly:{parts:[{occId:'a',name:'Bracket',componentId:'cmp_a',geomId:'geo_a'}]}});
+    setSequence('SEQ', seq); setModel('BUILD', build); setBuilderDocs('_deliv', null);
+    setMatrix('MAT', {version:1,axes:[],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]});
+    setConfiguration('configured', true); setConfiguration('treeCfg', {});
+
+    const h=harness({deliverablesEnabled:()=>true});
+    h.api.enterBuilder();
+    assert.equal(findByClass(h.hosts.buildTiles,'cfgtile').length, 0, 'zero-axis project renders no empty Configure tile');
+    assert.equal(findByClass(h.hosts.buildTiles,'delivtile').length, 0, 'zero-file project renders no empty Download tile');
+    const stages=findByClass(h.hosts.buildTiles,'stagetile');
+    assert.equal(stages.length, 1, 'stage tile renders directly');
+    assert.equal(stages[0]?.className.split(/\s+/).includes('seqlocked'), false, 'Stage 1 is not locked behind an empty Download gate');
+    assert.equal(stages[0]?.className.split(/\s+/).includes('ready'), true, 'Stage 1 is immediately ready');
+
+    setBuilderDocs('_deliv', {bom:{schemaVersion:2,data:[{name:'Bracket',category:'Parts',quantity:1,componentId:'cmp_a',geomId:'geo_a',url:'files/bracket.stl'}],occurrences:{a:{item:'cmp_a'}},rules:{version:1,ignoreComponents:[],aliases:{}}},preflight:{}});
+    h.api.buildBuildTiles();
+    assert.equal(findByClass(h.hosts.buildTiles,'delivtile').length, 1, 'zero-axis project with files still renders Download');
+    assert.equal(findByClass(h.hosts.buildTiles,'stagetile')[0]?.className.split(/\s+/).includes('seqlocked'), true, 'Stage 1 waits for real Download files');
+
+    setMatrix('MAT', {version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true}]}],rows:[],sections:[]});
+    setConfiguration('configured', false);
+    setBuilderDocs('BUILDER_COPY', {version:1,_rev:1,records:{'builder.tile.configure':{note:'Choose the size for your enclosure'}}});
+    h.api.buildBuildTiles();
+    const cfgTile=findByClass(h.hosts.buildTiles,'cfgtile')[0];
+    assert.ok(cfgTile&&cfgTile.innerHTML.includes('Choose the size for your enclosure'), 'Configure tile note routes through copyText');
+  }finally{
+    setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
+    setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv); setBuilderDocs('BUILDER_COPY', saved.copy);
+  }
+});

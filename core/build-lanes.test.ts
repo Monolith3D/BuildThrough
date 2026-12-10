@@ -16,6 +16,7 @@ import {
   codeHeadLength,
   codePositions,
   configCode,
+  configurableMatrix,
   fieldInBuild,
   fieldOnTab,
   fieldTab,
@@ -349,4 +350,8 @@ test('override token specificity, tie-breaking, and step gate edge cases',()=>{
   assert.equal(clearStepBuildGate({}), false);
   assert.equal(stepBuildSummary({},laneMatrix), 'All builds');
   assert.equal(stepBuildSummary({when:{options:{extra:['p','q']}}},laneMatrix), 'p / q','unlisted gate axes still appear in summary');
+  assert.equal(configurableMatrix(null), false);
+  assert.equal(configurableMatrix({axes:[]}), false);
+  assert.equal(configurableMatrix({axes:[],dimensions:[{id:'x',min:200,max:400,step:10,default:300}]}), true);
+  assert.equal(configurableMatrix(laneMatrix), true);
 });
