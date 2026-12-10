@@ -106,6 +106,8 @@ test('the fit of a grid read from the unit\'s extent is the Builder fit of every
 });
 
 test('a large copies step searches with bounded crossing work and every size reuses the memoized shape', () => {
+  // 63 copies of a 30-part unit: the unbounded search took 11 to 18 s. Counting searches and crossing checks
+  // guards that regression without timing a busy machine.
   let seed = 7; const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const parts = Array.from({ length: 30 }, () => { const c = [rnd() * 60 - 30, rnd() * 60 - 30, rnd() * 10 - 5], h = [2 + rnd() * 8, 2 + rnd() * 8, 1 + rnd() * 3]; return { min: c.map((v, i) => v - numAt(h, i)) as Vec3, max: c.map((v, i) => v + numAt(h, i)) as Vec3 }; });
   const plate = (step: number): CopyLayout => ({ axes: [[0, -1, 0], [1, 0, 0]], steps: [step, step], unit: [70, 70, 15], gap: 15, parts });

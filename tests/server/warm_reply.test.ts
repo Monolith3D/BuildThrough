@@ -15,7 +15,6 @@ const [socketPath, gatePath] = process.argv.slice(1);
 const server = net.createServer(connection => {
   connection.once('data', async () => {
     await finalReply(connection, { answer: 'x'.repeat(8 << 20) });
-    process.stdout.write('next-job\\n');
     const limit = Date.now() + 15000;
     while (!fs.existsSync(gatePath) && Date.now() < limit) {}
     process.exit(fs.existsSync(gatePath) ? 0 : 2);

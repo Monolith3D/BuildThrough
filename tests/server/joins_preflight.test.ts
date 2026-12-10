@@ -93,7 +93,7 @@ test('catalog failures remain explicit and do not turn physical operations into 
 });
 
 test('worker readiness consumes the request budget', async () => {
-  const worker = new FlattenWorker(() => ({ file: process.execPath, args: ['-e', 'process.stdin.resume()'] }));
+  const worker = new FlattenWorker(() => ({ file: process.execPath, args: ['-e', 'setTimeout(() => console.log(JSON.stringify({ready:true})), 300); process.stdin.on("data", () => console.log(JSON.stringify({ok:true})))'] }));
   try { await assert.rejects(worker.request({ catalog: true }, 40), GeometryUnavailable); }
   finally { worker.kill(); }
 });
@@ -106,16 +106,17 @@ test('worker startup and reply share one budget', async () => {
 
 test('cache lock waiting observes its remaining budget before an unrelated later release', async () => {
   const lock = path.join(root, 'budget.lock'), release = tryLock(lock); assert.ok(release);
+  const timer = setTimeout(release, 120);
   try { await assert.rejects(withLock(lock, async () => true, 40), LockBusy); }
-  finally { release(); }
+  finally { clearTimeout(timer); release(); }
 });
 
 test('exact measurement receives the remaining budget without a five-second floor', async () => {
   let timeout = 0;
   const sc = { batch: async (_commands: unknown[], timeoutMs: number) => { timeout = timeoutMs; return [{ distance_mm: 1 }]; } };
   const geometry = { occurrence: new Map([['a', { bodies: ['A'] }], ['b', { bodies: ['B'] }]]) };
-  await testing.distances(sc as never, geometry as never, [], [['a', 'b']], performance.now() + 1000);
-  assert.ok(timeout > 0 && timeout <= 1000);
+  await testing.distances(sc as never, geometry as never, [], [['a', 'b']], performance.now() + 40);
+  assert.ok(timeout > 0 && timeout <= 40);
 });
 
 
@@ -133,8 +134,9 @@ test('the catalog passes its request deadline into the shared cache lock', async
     }
     assert.ok(file);
     const release = tryLock(file + '.lock'); assert.ok(release);
-    try { await assert.rejects(solidCatalog(project, fixed, performance.now() + 60), LockBusy); }
-    finally { release(); }
+    const timer = setTimeout(release, 300);
+    try { await assert.rejects(solidCatalog(project, fixed, performance.now() + 100), LockBusy); }
+    finally { clearTimeout(timer); release(); }
     assert.equal(testingWorker.running(), false);
   } finally { delete process.env['JOINS_CAD_SOURCE_ROOT']; }
 });
@@ -199,11 +201,11 @@ test('a catalog that this request does not need is not described as a failed sou
 test('an expired worker is detached before the next request and its late exit cannot consume that reply', async () => {
   let starts = 0;
   const worker = new FlattenWorker(() => ({ file: process.execPath, args: ['-e', ++starts === 1
-    ? 'process.on("SIGTERM", () => setTimeout(() => process.exit(), 50)); console.log(JSON.stringify({ready:true})); process.stdin.resume()'
-    : 'console.log(JSON.stringify({ready:true})); process.stdin.on("data", () => console.log(JSON.stringify({ok:true})))'] }));
+    ? 'process.on("SIGTERM", () => setTimeout(() => process.exit(), 100)); console.log(JSON.stringify({ready:true})); process.stdin.resume()'
+    : 'console.log(JSON.stringify({ready:true})); process.stdin.on("data", () => setTimeout(() => console.log(JSON.stringify({ok:true})), 300))'] }));
   try {
     await assert.rejects(worker.request({ catalog: true }, 100), GeometryUnavailable);
-    assert.equal((await worker.request({ catalog: true }, 10000))['ok'], true);
+    assert.equal((await worker.request({ catalog: true }, 1500))['ok'], true);
     assert.equal(starts, 2);
   } finally { worker.kill(); }
 });
@@ -217,8 +219,8 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
       const pairs = body['pairs'] as unknown[] ?? [];
       if (body['scene']) {
         this.scenes++;
-        await delay(Math.min(100, timeoutMs));
-        if (timeoutMs < 100) throw new GeometryUnavailable('mesh preparation exhausted the native wait');
+        await delay(Math.min(150, timeoutMs));
+        if (timeoutMs < 150) throw new GeometryUnavailable('mesh preparation exhausted the native wait');
         return { ok: true, meshed: Object.keys(body['occ'] as Record<string, unknown>) };
       }
       if (body['fit']) return {ok:true,fits:pairs.map(()=>({fits:false}))};
@@ -229,10 +231,10 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
   }
   const worker = new SlowMeshes(); lane.worker = worker;
   try {
-    const first = await checkJoins(project, f.model, ['fit'], ['family=FI'], { timeoutMs: 10000, arrivalTimeoutMs: 50 });
+    const first = await checkJoins(project, f.model, ['fit'], ['family=FI'], { timeoutMs: 2000, arrivalTimeoutMs: 80 });
     assert.match((first['results'] as JoinSampleResult[])[0]?.arrivals[0]?.reason ?? '', /time budget ran out/);
     const loaded = worker.scenes; assert.ok(loaded > 0);
-    const second = await checkJoins(project, f.model, ['fit'], ['family=FI'], { timeoutMs: 10000, arrivalTimeoutMs: 5000 });
+    const second = await checkJoins(project, f.model, ['fit'], ['family=FI'], { timeoutMs: 2000, arrivalTimeoutMs: 80 });
     assert.equal((second['results'] as JoinSampleResult[])[0]?.arrivals[0]?.status, 'clear', JSON.stringify(second));
     assert.equal(worker.scenes, loaded, 'prepared meshes survive the arrival timeout');
   } finally {
@@ -244,8 +246,8 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
 test('MCP catalog and join notifications all advance the transport progress counter', () => {
   const store = path.join(root, 'mcp-progress'), dir = path.join(store, 'enclosure'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify(fixture().graph));
-  const request = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_verify', arguments: { mode: 'check', dataset: 'enclosure', config: 'FI', join: 'fit', timeoutMs: 5000 }, _meta: { progressToken: 'preflight' } } };
-  const proc = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { input: JSON.stringify(request) + '\n', encoding: 'utf8', timeout: 30000, env: { ...process.env, JOINS_STORE_DIR: store } });
+  const request = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_verify', arguments: { mode: 'check', dataset: 'enclosure', config: 'FI', join: 'fit', timeoutMs: 1000 }, _meta: { progressToken: 'preflight' } } };
+  const proc = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { input: JSON.stringify(request) + '\n', encoding: 'utf8', timeout: 15000, env: { ...process.env, JOINS_STORE_DIR: store } });
   assert.equal(proc.status, 0, proc.stderr);
   const messages = proc.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line) as { method?: string; params?: { progress: number; total: number } });
   const progress = messages.filter(message => message.method === 'notifications/progress').map(message => message.params);
