@@ -28,6 +28,7 @@ Write every issue and PR for a human reader first: plain title and 1 to 2 plain-
 ## Pull requests
 
 - One problem per PR from `main`, with a plain-English conventional title stating the user-visible outcome (e.g. `fix(joins): spring clips no longer fail collision checks on earlier path segments`).
+- Keep this repo engine-only: never commit project CAD, project geometry, hardware catalogs, or project rules/copy. Read external project data and use synthetic fixtures.
 - PRs carry both type labels (`fix` -> `bug`, `feat` -> `enhancement`, `docs` -> `documentation`, `perf` -> `performance`, `security` -> `security`, or `needs-triage`) and diff-size labels (`size:XS` to `size:XXL`, excluding tests in mixed PRs), applied automatically, plus review labels (`needs-rebase`, `DO NOT MERGE`).
 - Fill in the template: plain-English problem and fix first, real-data verification, and before/after pictures for visible changes. "Tests pass" is not evidence.
 - Frontier models are preferred for agent-authored changes, signed as [AGENTS.md](../AGENTS.md) says. A maintainer may decline any PR and will say why.
