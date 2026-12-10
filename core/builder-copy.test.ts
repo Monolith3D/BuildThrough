@@ -47,6 +47,20 @@ test('live copy load',async()=>{
   assert.deepEqual(BUILDER_DOCS_STATE._builderCopyLoadStatus, {reason:'loaded',detail:'',source:'api',loaded:true,blocksSave:false});
 });
 
+test('missing durable copy from API does not probe static fallback',async()=>{
+  setProject('DS', datasetRow({seq:'sample-project'}));
+  const urls:string[]=[];
+  globalThis.fetch=(async (url:string)=>{
+    urls.push(String(url));
+    if(String(url).startsWith('/load-builder-copy')) return {ok:true,json:async()=>({ok:true,doc:null})};
+    throw new Error('unexpected '+url);
+  }) as unknown as typeof globalThis.fetch;
+  await loadBuilderCopy();
+  assert.deepEqual(urls, ['/load-builder-copy?dataset=sample-project']);
+  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.reason, 'missing-durable');
+  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave, false);
+});
+
 test('static fallback',async()=>{
   globalThis.fetch=(async (url:string)=>{
     if(String(url).startsWith('/load-builder-copy')) return {ok:false,status:503,json:async()=>({})};

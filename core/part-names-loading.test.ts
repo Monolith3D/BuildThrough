@@ -12,6 +12,16 @@ test('an explicitly absent optional names table makes no request and clears the 
   assert.deepEqual(calls,[]);
   assert.equal(partNamesDocument(),null);
   assert.equal(tablePartName('Screw'),null);
+
+  const prevDoc=globalThis.document;
+  globalThis.document=({
+    documentElement:{dataset:{}},
+    getElementById:(id:string)=>id==='builder-absent-files'?{textContent:JSON.stringify({version:1,files:['variants/projects/dev-absent/part_names.json']})}:null
+  }) as unknown as Document;
+  try{
+    await loadPartNames('variants/projects/dev-absent/',true);
+    assert.deepEqual(calls,[]);
+  }finally{globalThis.document=prevDoc;}
  }finally{globalThis.fetch=oldFetch;setPartNames(null);}
 });
 

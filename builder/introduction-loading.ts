@@ -1,4 +1,4 @@
-import { fetchData } from '../core/data-transport.js';
+import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { beginIntroductionLoad, setBuilderDocs } from '../core/state-builder-docs.js';
 import { projectLease } from '../core/state-project.js';
 import { introductionDocValid } from '../core/introduction.js';
@@ -35,10 +35,10 @@ export function createLazyIntroductionSurface(options:IntroductionSurfaceOptions
 }
 
 export async function loadIntroductionDocument(base:string):Promise<IntroductionDocument|null>{
-  const root=String(base||'').replace(/\/+$/,'');
-  if(!root) return null;
+  const root=String(base||'').replace(/\/+$/,''), path=root+'/introduction.json';
+  if(!root||bundleLacksData(path)) return null;
   try{
-    const response=await fetchData(root+'/introduction.json');
+    const response=await fetchData(path);
     if(!response.ok) return null;
     const document:unknown=await response.json();
     return introductionDocValid(document)?document:null;

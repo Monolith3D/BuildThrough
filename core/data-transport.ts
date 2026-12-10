@@ -35,20 +35,26 @@ function isDataIdentity(value:unknown):value is DataIdentity{
 }
 
 const runtimeIdentities=new WeakMap<Document,RuntimeIdentity>();
-export function runtimeResourceURL(path:string):string{
+function runtimeIdentity():RuntimeIdentity|undefined{
   const doc=globalThis.document, id=doc?.documentElement?.dataset?.builderRuntime;
-  if(!staticBundleId()||!id) return path;
+  if(!staticBundleId()||!id) return undefined;
   let value=runtimeIdentities.get(doc);
   if(!value){
-    const source=doc.getElementById('builder-runtime-identity')?.textContent;
+    const source=doc.getElementById?.('builder-runtime-identity')?.textContent;
     const parsed=source?JSON.parse(source):null;
     if(!/^[a-f0-9]{64}$/.test(id)||!isRuntimeIdentity(parsed,id))
       throw new Error('Invalid Builder runtime identity. Reload the current release.');
     value=parsed;runtimeIdentities.set(doc,value);
   }
+  return value;
+}
+
+export function runtimeResourceURL(path:string):string{
+  const value=runtimeIdentity();
+  if(!value) return path;
   const end=path.search(/[?#]/), base=end<0?path:path.slice(0,end), suffix=end<0?'':path.slice(end);
   const logical=base.replace(/^\.\//,'').replace(/^\/(?!\/)/,'');
-  return Object.prototype.hasOwnProperty.call(value.files,logical)?'./_runtime/'+id+'/'+logical+suffix:path;
+  return Object.prototype.hasOwnProperty.call(value.files,logical)?'./_runtime/'+value.id+'/'+logical+suffix:path;
 }
 
 const dataIdentities=new WeakMap<Document,DataIdentity>();
@@ -73,11 +79,37 @@ function dataHash(path:string):string|undefined{
   return Object.prototype.hasOwnProperty.call(hashes,key)?hashes[key]:undefined;
 }
 
+const absentFileLists=new WeakMap<Document,ReadonlySet<string>>();
+function absentFiles():ReadonlySet<string>|undefined{
+  if(staticBundleId()) return undefined;
+  const doc=globalThis.document;
+  if(!doc||typeof doc.getElementById!=='function') return undefined;
+  let cached=absentFileLists.get(doc);
+  if(!cached){
+    const source=doc.getElementById('builder-absent-files')?.textContent;
+    if(!source) return undefined;
+    try{
+      const parsed:unknown=JSON.parse(source);
+      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||!('version' in parsed)||parsed.version!==1||!('files' in parsed)||!Array.isArray(parsed.files)) return undefined;
+      cached=new Set(parsed.files.filter((entry):entry is string=>typeof entry==='string'&&plainBundlePath(entry)));
+      absentFileLists.set(doc,cached);
+    }catch(_){ return undefined; }
+  }
+  return cached;
+}
+
 export function bundleLacksData(path:string):boolean{
-  const hashes=dataIdentity()?.files;
-  if(!hashes) return false;
-  const key=at(path.split(/[?#]/,1),0).replace(/^\.\//,'');
-  return !Object.prototype.hasOwnProperty.call(hashes,key);
+  const key=at(path.split(/[?#]/,1),0).replace(/^\.\//,'').replace(/^\/(?!\/)/,'');
+  if(staticBundleId()){
+    if(key.endsWith('.json')){
+      const hashes=dataIdentity()?.files;
+      return hashes ? !Object.prototype.hasOwnProperty.call(hashes,key) : false;
+    }
+    const runtime=runtimeIdentity()?.files;
+    return runtime ? !Object.prototype.hasOwnProperty.call(runtime,key) : false;
+  }
+  const absent=absentFiles();
+  return absent ? absent.has(key) : false;
 }
 
 export function dataResourceURL(path:string):string{

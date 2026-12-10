@@ -1,5 +1,5 @@
 import { isRecord } from './doc-check.js';
-import { fetchData } from './data-transport.js';
+import { bundleLacksData, fetchData } from './data-transport.js';
 
 interface PartKitDocument {
   id:string;
@@ -165,10 +165,10 @@ export function categoryDisplayName(category:string):string{
 
 export async function loadPartNames(base:string,present=true):Promise<void>{
   table=null;
-  const root=String(base||'').replace(/\/?$/,'/');
-  if(!base||!present) return;
+  const root=String(base||'').replace(/\/?$/,'/'), path=root+'part_names.json';
+  if(!base||!present||bundleLacksData(path)) return;
   try{
-    const response=await fetchData(root+'part_names.json');
+    const response=await fetchData(path);
     if(response.ok) setPartNames(await response.json());
   }catch(_){ }
 }

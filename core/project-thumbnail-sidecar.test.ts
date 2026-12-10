@@ -19,4 +19,12 @@ test('a record proves a card only for the inputs and the image it names', () => 
 test('the card address is keyed by the settings revision', () => {
   assert.equal(thumbnailUrl('variants/projects/alpha', 12), 'variants/projects/alpha/thumbnail.jpg?v=12');
   assert.equal(thumbnailUrl('variants/projects/alpha/', undefined), 'variants/projects/alpha/thumbnail.jpg?v=0', 'a base with a trailing slash is not doubled');
+  const prevDoc=globalThis.document;
+  globalThis.document=({
+    documentElement:{dataset:{}},
+    getElementById:(id:string)=>id==='builder-absent-files'?{textContent:JSON.stringify({version:1,files:['variants/projects/alpha/thumbnail.jpg']})}:null
+  }) as unknown as Document;
+  try{
+    assert.equal(thumbnailUrl('variants/projects/alpha/', 12), '');
+  }finally{globalThis.document=prevDoc;}
 });

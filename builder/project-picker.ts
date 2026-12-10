@@ -1,4 +1,4 @@
-import { fetchData, runtimeResourceURL } from '../core/data-transport.js';
+import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { formatBuilderHash, readBuilderRoute } from '../core/builder-route.js';
 import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type SelectorCrumb } from '../core/project-selector.js';
 import { builderShellHTML } from './shell.js';
@@ -22,6 +22,7 @@ interface BasesIndex { format:'monolith-bases-v1';bases:Bases }
 
 let bases:Bases={};
 async function loadBases():Promise<Bases>{
+  if(bundleLacksData(BASES_INDEX)){ bases={}; return bases; }
   try{
     const response=await fetchData(BASES_INDEX);
     const doc=response.ok?await response.json() as BasesIndex:null;

@@ -134,6 +134,20 @@ async function loadBuilderSequence(options:GuideLoadOwnership): Promise<{nSteps:
   if(!options.owns()) throw new Error('Assembly load superseded');
   const doc=loaded.doc;
   if(!sequenceDocValid(doc)){
+    if(!doc&&!loaded.failure&&!staticBundleId()){
+      const sequence=canonicalSequence(defaultSEQ());
+      setSequence('SEQ', sequence);
+      setSequence('SEQDOC', null);
+      setSequence('_sequenceStaticFallback', false);
+      setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT,null));
+      migrateGroups(sequence);
+      hydrateTimelineRuntime(sequence,{mode:'reader'});
+      if(readBuilderRoute(location).view!=='config') prepareGuideScene();
+      syncSmartObjectRegistry(sequence);
+      setSequence('CONFIGURE_SCENE', null);
+      setCursor('cur', 0);
+      return {nSteps:0, source:'durable'};
+    }
     const reason=loaded.failure || (doc?'invalid durable sequence':'durable sequence is missing');
     throw new Error('Builder sequence unavailable: '+reason);
   }

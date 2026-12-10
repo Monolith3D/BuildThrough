@@ -146,3 +146,56 @@ test('a project the local registry lists is served at variants/ from its own fol
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('builder.html lists absent optional project files and omits present or unshared ones', async () => {
+  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-absent-files-')));
+  try {
+    const registry = path.join(root, 'core', 'datasets.registry.json');
+    fs.mkdirSync(path.dirname(registry), { recursive: true });
+    fs.writeFileSync(registry, encoded({
+      schemaVersion: 3,
+      datasets: { alpha: defaultDatasetRow('alpha') },
+    }));
+    fs.writeFileSync(path.join(root, 'core', 'datasets.local.json'), encoded({
+      schemaVersion: 3,
+      datasets: { secret: defaultDatasetRow('secret') },
+    }));
+    const alphaDir = path.join(root, 'variants', 'projects', 'alpha');
+    fs.mkdirSync(alphaDir, { recursive: true });
+    fs.writeFileSync(path.join(alphaDir, 'part_names.json'), '{"version":1,"names":{}}');
+    registryConfig.BUILDER_ROOT = root;
+    registryConfig.REGISTRY_PATH = registry;
+    const parseAbsent = (html: string): string[] => {
+      const match = /<script type="application\/json" id="builder-absent-files">([\s\S]*?)<\/script>/.exec(html);
+      assert.ok(match && match[1], 'builder.html injects builder-absent-files');
+      const doc = JSON.parse(match[1]) as { version: number; files: string[] };
+      assert.equal(doc.version, 1);
+      return doc.files;
+    };
+    const served = await serveApp({ root });
+    try {
+      const reply = await served.request('GET', '/builder.html');
+      assert.equal(reply.status, 200);
+      const absent = parseAbsent(reply.body.toString('utf8'));
+      assert.ok(!absent.includes('variants/projects/alpha/part_names.json'), 'existing optional file is omitted');
+      assert.ok(absent.includes('variants/projects/alpha/smart_objects.json'), 'missing optional JSON is listed');
+      assert.ok(absent.includes('variants/projects/alpha/thumbnail.jpg'), 'missing thumbnail is listed');
+      assert.ok(absent.includes('variants/projects/secret/part_names.json'), 'local project missing file is listed locally');
+      assert.ok(absent.includes('variants/_printers/bases.local.json'), 'missing printer bases index is listed');
+    } finally {
+      await served.close();
+    }
+    const sharedServed = await serveApp({ root, shared: [] });
+    try {
+      const reply = await sharedServed.request('GET', '/builder.html');
+      assert.equal(reply.status, 200);
+      const absent = parseAbsent(reply.body.toString('utf8'));
+      assert.ok(absent.includes('variants/projects/alpha/smart_objects.json'), 'tracked project remains listed');
+      assert.ok(!absent.some(entry => entry.includes('/secret/')), 'unshared local project paths are never leaked');
+    } finally {
+      await sharedServed.close();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
