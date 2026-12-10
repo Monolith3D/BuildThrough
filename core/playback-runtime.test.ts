@@ -327,8 +327,8 @@ test('playback planning keeps xf bundle timing for every member and handles lega
       segments:[{kind:'step',stepKey:'s3',durationMs:600,bridgeBefore:{kind:'bridge',durationMs:0,visibility:{reveal:[],hide:[]},tracks:[]},
         tracks:[
           {id:'ma',target:'occ|a',channel:'translation',startMs:100,durationMs:200,from:[0,0,-30],to:[0,0,0]},
-          {id:'mb',target:'occ|b',channel:'translation',startMs:300,durationMs:200,from:[0,0,-30],to:[0,0,0],xf:'xf_mix'},
-          {id:'ra',target:'occ|a',channel:'rotation',startMs:300,durationMs:200,from:[0,0,0,1],to:[0,1,0,0],xf:'xf_mix'},
+          {id:'mb',target:'occ|b',channel:'translation',startMs:50,durationMs:200,from:[0,0,-30],to:[0,0,0],xf:'xf_mix'},
+          {id:'ra',target:'occ|a',channel:'rotation',startMs:50,durationMs:200,from:[0,0,0,1],to:[0,1,0,0],xf:'xf_mix'},
         ],visibility:{reveal:[],hide:[]},behaviors:{},focusEffective:[]}]}},
   } as unknown as import('./stage-timeline.js').TimelineSequence;
   hydrateTimelineRuntime(mixedSeq);
@@ -336,7 +336,7 @@ test('playback planning keeps xf bundle timing for every member and handles lega
   setSequence('seqRev',(SEQUENCE_STATE.seqRev||0)+1);
   const mixedCompiled=compilePlaybackStep(0);
   assert.equal(mixedCompiled.motion.cells['0']?.parts['occ|a']?.start,100,'separate rotation in a shared xf bundle never steals another part translation start');
-  assert.equal(mixedCompiled.motion.cells['0']?.parts['occ|b']?.start,300);
+  assert.equal(mixedCompiled.motion.cells['0']?.parts['occ|b']?.start,50);
   setMatrix('MAT',null);
 });
 
