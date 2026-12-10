@@ -16,11 +16,10 @@
    (the --sm size variant). The existing selectors are grouped here so the look is single-sourced with zero markup churn;
    .t-section / .t-section--sm are the reusable classes for new elements. ── */
 .t-section, .t-section--sm,
-.sec h2, .preflight-sec .pft,
-.steps li.stepgrp, table.bom th, .tg th.axg, .tg tr.sec th, .uihdr
+.preflight-sec .pft, table.bom th
   { font-weight:700; color:var(--low); text-transform:uppercase; letter-spacing:.04em; }
-.t-section, .sec h2, .preflight-sec .pft { font-size:12px; }
-.t-section--sm, .steps li.stepgrp, table.bom th, .tg th.axg, .tg tr.sec th, .uihdr { font-size:11px; }
+.t-section, .preflight-sec .pft { font-size:12px; }
+.t-section--sm, table.bom th { font-size:11px; }
 
 /* KICKER: the accent eyebrow. Kickers are the accent / 600 / UPPERCASE / .08em,
    the OPPOSITE of the muted section header). 11px = the --sm variant. ── */
@@ -35,13 +34,13 @@
 
 /* DANGER: destructive action. Red family at rest-tint var(--bad-rest)=#e8a09a, full red var(--bad) on hover.
    Reusable color type; the existing destructive buttons resolve the same rest-tint via var(--bad-rest). ── */
-.danger, #orientBar #orRevert, #treeBar #tExit{ color:var(--bad-rest); }
+.danger{ color:var(--bad-rest); }
 /* The Builder island's back button (#pvExitTop) is NOT in this family any more (it is not highlighted
    in red, just with a regular highlight): its end-of-stage look is the corner
    cluster's own .on highlight, core/studio.css THE ISLAND CORNER. */
-.danger:hover, #orientBar #orRevert:hover, #treeBar #tExit:hover{ color:var(--bad); border-color:var(--bad); }
+.danger:hover{ color:var(--bad); border-color:var(--bad); }
 /* PRESSED - the level the family was missing. Without it .play button:active painted the red Exit in the accent. */
-.danger:active, .danger.shortcut-pressed, #orientBar #orRevert:active, #treeBar #tExit:active
+.danger:active, .danger.shortcut-pressed
   { color:var(--bad); border-color:var(--bad); background:var(--bad-press); }
 
 /* CARD SHELL: panel fill, hairline, 8px radius. Eight surfaces spelled this identically and three more
@@ -59,10 +58,8 @@
      out of sequence  - exists and is reachable, but it is not your turn yet
    Only the first is "disabled". Grouping the existing selectors here single-sources the value. ── */
 .is-inert,
-.builder-menu-btn:disabled, .studio-import-watch:disabled,
-button.b:disabled, .timeline-stage-arrows button:disabled,
-.timeline-nav-picker:disabled, .timeline-stage-manage:disabled,
-#filesSec .dlbtn:disabled, .play button:disabled, .dbtn:disabled, .shtoggle.disabled, .btile.locked
+button.b:disabled,
+.play button:disabled, .dbtn:disabled, .btile.locked
   { opacity:.42; cursor:default; }
 
 /* FILLED PRIMARY: the ONE filled action per surface. 12 sites spelled this identically and disagreed only on
@@ -75,9 +72,9 @@ button.b:disabled, .timeline-stage-arrows button:disabled,
    A stage tile states its own foot in every state, hovered or not (core/studio.css), so the hover fill leaves it out
    without adding weight. ── */
 .is-primary,
-.play button.primary, #orientBar #orOk,
-.btile.inprogress .pv, .btile:hover:where(:not(.stagetile)) .pv, #filesSec .dlbtn,
-#cfgBar .cfgdone, .timeline-view-as-panel .cfgdone, #pkgSec .cfgdone, #treeBar .b.primary,
+.play button.primary,
+.btile.inprogress .pv, .btile:hover:where(:not(.stagetile)) .pv,
+#cfgBar .cfgdone, #pkgSec .cfgdone,
 .dbtn.dok, .dlg .dbtn.dok
   { background:var(--primary); border-color:var(--primary-hi); color:var(--lit-ink); }
 /* LIT PRIMARY: the Builder's filled primary, lit rather than printed - the two token hues as a gradient under a top
@@ -89,24 +86,24 @@ button.b:disabled, .timeline-stage-arrows button:disabled,
 
 /* ── KEYCAP - the mono raised cap (3px bottom border, --code fill) for hotkey hints. 3 byte-identical blocks fold here;
    .kbd is the reusable class. On a filled-primary button the cap inverts to read on the accent fill. ── */
-.kbd, .play button kbd, #treeBar .b kbd, .bartop .b kbd
+.kbd, .play button kbd, .bartop .b kbd
   { display:inline-flex; align-items:center; justify-content:center; min-width:var(--kbd-min-w); height:var(--kbd-h); padding:var(--kbd-pad); margin-left:var(--kbd-gap);
     background:var(--kbd-bg); border:1px solid var(--kbd-edge); border-bottom-width:var(--kbd-edge-bottom); border-radius:var(--r-keycap);
     font:var(--kbd-font); font-variant-numeric:tabular-nums; color:var(--kbd-ink); box-shadow:var(--kbd-shadow); }
-.primary .kbd, .play button.primary kbd, #orientBar #orOk kbd, #treeBar .b.primary kbd, .cfgdone .kbd, .island-foot > .b:last-child:not(:disabled) .kbd
+.primary .kbd, .play button.primary kbd, .cfgdone .kbd, .island-foot > .b:last-child:not(:disabled) .kbd
   { background:var(--kbd-on-bg); border-color:var(--kbd-on-edge); color:var(--kbd-on-ink); }
 /* DEVICE-MODE variant (not viewport size): keycaps advertise keyboard hotkeys → hide them in touch mode (no keyboard).
    The global keydown handler stays bound (inert on touch); only the visual hint is gated. html.dev-touch is set
    synchronously by the head device-mode script, so there's no first-paint flash. (The .play .navbtn nav-glyph keycap is
    repurposed as the mobile nav arrow at small width → handled separately, not hidden here.) */
-.dev-touch .bartop .b kbd, .dev-touch #treeBar .b kbd { display:none; }
+.dev-touch .bartop .b kbd { display:none; }
 /* play/preview bar (.play isn't a .bartop, its buttons aren't .b) - hide its hotkey keycaps too, but KEEP the .navbtn
    ← → kbds: at narrow width those are restyled into the bare nav arrows (the button's only label) and read as
    directional icons on touch, not key hints. So exclude .navbtn, hide the rest (B/R/M/D/Space/A/Esc). */
 .dev-touch .play button:not(.navbtn) kbd { display:none; }
 
 /* ── META - 12px low-emphasis meta / counter text (var(--low)). The quiet line under a name, the crumbs, counts. ── */
-.t-meta, .play .lbl2, .btile .meta, .crumbs, #treeTop .ttl .counts { font-size:12px; color:var(--low); }
+.t-meta, .btile .meta, .crumbs { font-size:12px; color:var(--low); }
 
 /* ── MONO NAME - build / project / file names rendered mono (12px / 400 / var(--muted)). ── */
 .t-mono-name, #buildName, #delivName, #guideName { font-size:12px; font-weight:400; color:var(--muted); font-family:var(--mono); font-variant-numeric:tabular-nums; }   /* the name span carries the type, not the header it sits in: #guideName used to be left out of its own family because the selector named three of the four headers */

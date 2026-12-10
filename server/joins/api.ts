@@ -11,15 +11,15 @@ import { buildSources } from './engine.ts';
 import { declareDeflection, deflectionRev, listDeflections, removeDeflection } from './facts.ts';
 import { declareOmission, listOmissions, removeOmission } from './omissions.ts';
 import { smartDescriptors } from './smart.ts';
-import type { GraphModel, SampleModel } from './resolve.ts';
-import { buildModel, closeNames, partsText, resolveSelector, selectorText, dirText, looseInstanceProblems, forwardMemberIdentities, structure, suppliedFormOf } from './resolve.ts';
+import type { GraphModel, MechanicsModel, SampleModel } from './resolve.ts';
+import { buildMechanics, buildModel, closeNames, finishModel, partsText, resolveSelector, selectorText, dirText, looseInstanceProblems, forwardMemberIdentities, structure, suppliedFormOf } from './resolve.ts';
 import { builderBeatMs, compileGraph, layoutCopyGrids, partNamesOf } from './compile.ts';
 import type { CompileResult } from './compile.ts';
 import { sizeFiles, sizePlayback } from './sizes.ts';
 import { coverTileProblems, notCoverProblem, notGizmoProblem, presentationProblems, storedRuleBreakingViews, writtenCamera } from './views.ts';
 import { groundFacesOf } from './ground.ts';
 import { gizmoView } from '../../core/gizmo-views.ts';
-import { CAMERA_SUBJECT, localView, referenceProblems, referencesOf, resolveCameras, resolveMechanics } from './vars.ts';
+import { localView, referenceProblems, referencesOf, resolveMechanics } from './vars.ts';
 import { checkInvariants, modelInvariants, violationKey, asProblem, type InvariantReport, type Violation } from './invariants.ts';
 import type { SizePlayback } from './sizes.ts';
 import { assertAuthoredCopy, authoredCopyOffences, copyContext, effectiveCopyContext, partNamesFile, PART_NAMES_MARKER, validateCopy, validateCopyString, type CopyContext, type CopyOffence } from './copy.ts';
@@ -151,40 +151,44 @@ function unknownParts(project: Project, graph: Graph): Problem[] {
 
 export interface Checked { model: GraphModel; problems: Problem[]; errors: Problem[]; warnings: Problem[]; raw: Problem[]
 kept: { invariants?: ReturnType<typeof modelInvariants> } }
-let lastChecked: { dataset: string; content: string; directional: string; text: string; checked: Checked; graph: Graph } | null = null;
+let lastChecked: {
+  dataset: string; content: string; directional: string; text: string;
+  base: MechanicsModel; own: Problem[]; kept: Checked['kept'];
+  graph: Graph; checked: Checked;
+} | null = null;
 function mechanicalKey(graph: Graph): string {
   const continued = Object.entries(graph.presentation?.steps ?? {}).flatMap(([id, s]) => s.continues ? [[id, s.continues]] : []);
   return JSON.stringify([physicalOf(resolveMechanics(graph).graph), graph.presentation?.chapterOrder ?? null, continued]);
 }
+function finishChecked(base: MechanicsModel, own: Problem[], kept: Checked['kept'], graph: Graph): Checked {
+  const model = finishModel(base, graph);
+  const cameraProblems = presentationProblems(model.graph, groundFacesOf(model));
+  const problems = [...own, ...graphProblems(model), ...cameraProblems];
+  const raw = [...own, ...model.problems, ...model.samples.flatMap(sm => sm.problems), ...cameraProblems].filter(p => !p.warning);
+  return { model, problems, errors: problems.filter(p => !p.warning), warnings: problems.filter(p => p.warning), raw, kept };
+}
+function cloneChecked(checked: Checked): Checked {
+  return { ...checked, problems: [...checked.problems], errors: [...checked.errors], warnings: [...checked.warnings], raw: [...checked.raw] };
+}
 export function checkGraph(project: Project, graph: Graph): Checked {
-  const withCameras = (checked: Checked): Checked => {
-    const cameraProblems = presentationProblems(checked.model.graph, groundFacesOf(checked.model));
-    const blocking = cameraProblems.filter(p => !p.warning);
-    return { ...checked, problems: [...checked.problems, ...cameraProblems], errors: [...checked.errors, ...blocking], warnings: [...checked.warnings, ...cameraProblems.filter(p => p.warning)], raw: [...checked.raw, ...blocking] };
-  };
   const text = mechanicalKey(graph);
   if (lastChecked && lastChecked.dataset === project.dataset && lastChecked.content === project.contentHash && lastChecked.directional === (project.directionalHash ?? '') && lastChecked.text === text) {
-    const known = lastChecked.checked;
-    if (lastChecked.graph === graph) return withCameras(known);
-    const cameras = resolveCameras(known.model, resolveMechanics(graph).graph);
-    const fresh = (list: Problem[]): Problem[] => [...list.filter(p => p.subject !== CAMERA_SUBJECT), ...cameras.problems];
-    const warnings = fresh(known.warnings);
-    return withCameras({ ...known, model: { ...known.model, graph: cameras.graph, problems: fresh(known.model.problems) }, problems: fresh(known.problems), warnings });
+    if (lastChecked.graph === graph) return cloneChecked(lastChecked.checked);
+    const checked = finishChecked(lastChecked.base, lastChecked.own, lastChecked.kept, graph);
+    lastChecked.graph = graph;
+    lastChecked.checked = checked;
+    return cloneChecked(checked);
   }
   lastChecked = null;
-  const checked = checkGraphFresh(project, graph);
-  lastChecked = { dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, checked, graph };
-  return withCameras(checked);
+  checkCounters.fresh++;
+  const base = buildMechanics(project, graph);
+  const own = [...unknownParts(project, graph), ...omittedInUse(base.model)];
+  const kept: Checked['kept'] = {};
+  const checked = finishChecked(base, own, kept, graph);
+  lastChecked = { dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, checked };
+  return cloneChecked(checked);
 }
 export const checkCounters = { fresh: 0 };
-function checkGraphFresh(project: Project, graph: Graph): Checked {
-  checkCounters.fresh++;
-  const model = buildModel(project, graph);
-  const own = [...unknownParts(project, graph), ...omittedInUse(model)];
-  const problems = [...own, ...graphProblems(model)];
-  const raw = [...own, ...model.problems, ...model.samples.flatMap(sm => sm.problems)].filter(p => !p.warning);
-  return { model, problems, errors: problems.filter(p => !p.warning), warnings: problems.filter(p => p.warning), raw, kept: {} };
-}
 
 function omittedInUse(model: GraphModel): Problem[] {
   const out: Problem[] = [];
