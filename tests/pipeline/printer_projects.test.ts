@@ -439,3 +439,46 @@ test('buildPinnedPackage writes a package-owned derived directory instead of sym
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('applyMods wires data-driven mod tabs, allows, excludes, conditional bounds, sizes, and frame requirement', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const tree = {
+    axes: [
+      { id: 'with_frame', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'with_panels', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'with_doors', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'vertical', values: [{ code: '20', default: true }, { code: '40' }] },
+    ],
+    tabs: [{ id: 'frame', label: 'Frame' }, { id: 'panels', label: 'Structural panels' }],
+    codeOrder: ['with_frame', 'with_panels', 'with_doors', 'vertical'],
+    dimensions: [
+      { id: 'build_x', min: 150, max: 500, step: 10, default: 300, tab: 'frame' },
+      { id: 'top_hat_extra', min: 0, max: 200, step: 10, default: 0, tab: 'frame' },
+    ],
+    rows: [
+      { id: 'opt_with_frame_N', kind: 'option', optAxis: 'with_frame', optCode: 'N', cells: { with_panels: { Y: 'out' } } },
+    ],
+  };
+  applyMods(tree, [{
+    project: 'custom-panels',
+    part: 'custom_panels',
+    label: 'Custom Panels',
+    pin: { family: 'V2' },
+    requires: ['frame'],
+    excludes: ['panels', 'doors'],
+    allows: { vertical: ['20'] },
+    bounds: {
+      build_x: { min: 250, max: 350, step: 50, snap: true },
+      top_hat_extra: { min: 0, max: 0 },
+    },
+    sizes: ['build_x'],
+  }]);
+  assert.ok(tree.axes.some(a => a.id === 'with_custom_panels'));
+  assert.ok(tree.codeOrder.includes('with_custom_panels'));
+  const optY = tree.rows.find(r => r.id === 'opt_with_custom_panels_Y') as { cells: Record<string, Record<string, string>> };
+  assert.deepEqual(optY.cells, { vertical: { '40': 'out' }, with_panels: { Y: 'out' }, with_doors: { Y: 'out' } });
+  assert.equal((tree.rows[0]?.cells as Record<string, Record<string, string>>)?.with_custom_panels?.Y, 'out');
+  assert.deepEqual((tree.dimensions[0] as { bounds?: unknown[] }).bounds, [{ when: { with_custom_panels: ['Y'] }, min: 250, max: 350, step: 50, snap: true }]);
+  assert.deepEqual((tree.dimensions[1] as { bounds?: unknown[] }).bounds, [{ when: { with_custom_panels: ['Y'] }, min: 0, max: 0 }]);
+  assert.deepEqual((tree.dimensions[0] as { tabs?: string[] }).tabs, ['frame', 'custom_panels']);
+});

@@ -10,6 +10,7 @@ import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey } from './build-lanes.js';
 import type { MatrixAxis, MatrixDimension, MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, stepDimension, unstoredSizeText } from './dimensions.js';
+import { contributorProblems, setLiveConfigPages } from './contributors.js';
 import { runCommand } from './app-control.js';
 import { printerGantrySelection } from './printer-config.js';
 import { selectorBuildChoice } from './project-selector.js';
@@ -695,6 +696,7 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
     ...allDimStates.map(state => ({tab:state.dim.tab, on:state.on}))
   ]) : [];
   const activeTab = activeConfigTab(live);
+  if(ttl) setLiveConfigPages(live.map(tab=>tab.id));
   if(ttl) setConfiguration('cfgPreviewTab', {...(CONFIGURATION_STATE.cfgPreviewTab||{}),[configTabScope()]:activeTab});
   const onPage = (field:{tab?:string}) => activeTab ? fieldOnTab(field, activeTab) : !leftOut.has(field.tab||'');
   const cells = allCells.filter(state => onPage(state.axis));
@@ -793,11 +795,19 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
   }
   host.querySelector('[data-printer-clearance]')?.remove();
   host.querySelector('[data-size-unstored]')?.remove();
+  host.querySelector('[data-contributor-problem]')?.remove();
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if(unstored && shownDims.length){
     const notice=document.createElement('div');notice.className='cfgdn';
     notice.dataset.sizeUnstored=unstored.id;notice.setAttribute('role','status');
     notice.textContent=unstoredSizeText(String(PROJECT_STATE.DS?.label||'project'),String(CONFIGURATION_STATE.treeCfg[unstored.id]),unstored.values.map(value=>value.code));
+    host.appendChild(notice);
+  }
+  const problems = contributorProblems();
+  if(problems.length){
+    const notice=document.createElement('div');notice.className='cfgdn';
+    notice.dataset.contributorProblem='1';notice.setAttribute('role','status');
+    notice.textContent=problems.join(' ');
     host.appendChild(notice);
   }
   const activeTabEntry = live.find(tab => tab.id === activeTab);

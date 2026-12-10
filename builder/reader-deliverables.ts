@@ -5,6 +5,7 @@ import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.j
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { fetchData } from '../core/data-transport.js';
+import { onContributorArrived } from '../core/contributors.js';
 import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument } from '../core/bom.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
@@ -265,6 +266,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
   const BOM_3D_CUBE='<span class="bom3d" role="img" aria-label="3D view"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg></span>';
 
   let catalogue: CatalogueSnapshot | null=null;
+  onContributorArrived(()=>{ if(SURFACES_STATE.delivOn&&BUILDER_DOCS_STATE._deliv){ buildBomTable(); buildFilesSection(); } });
   function askCatalogue(): void {
     void loadCatalogue().then(snapshot=>{
       if(!snapshot||JSON.stringify(snapshot)===JSON.stringify(catalogue)) return;

@@ -16,7 +16,7 @@ import { extrusionMesh, frameProfileFiles, frameRailProfileFiles, gasketMesh, ga
 import { HARDWARE_APPEARANCE, HARDWARE_PARTS, type HardwareInstance, type HardwarePart } from './frame-hardware.js';
 import { printerGantrySelection, printerRearShiftMm } from './printer-config.js';
 import { placementsBox, type FramePlacement, type PlacementBox } from './frame-placement.js';
-import { FRAME_GROUP_INCLUDE, FRAME_KEY_PREFIX, carriesOwnGantry, frameBuild, frameGenerated, hardwareGroup, instanceName, placementGroup } from './frame-build.js';
+import { FRAME_GROUP_INCLUDE, FRAME_KEY_PREFIX, FRAME_LAYER, carriesOwnGantry, frameBuild, frameGenerated, hardwareGroup, instanceName, placementGroup } from './frame-build.js';
 import { invalidate } from './instance.js';
 import { collectMaterials } from './materials.js';
 import { refreshTransparentEdges } from './transparent-material.js';
@@ -352,7 +352,6 @@ export function frameSceneBoxKey(){ return liveBox?liveBox.min.join(',')+'|'+liv
 
 const boxKey=(box:PlacementBox|null)=>box?box.min.join(',')+'|'+box.max.join(','):'';
 
-const FRAME_LAYER=1;
 function layerFrameMeshes(){
   if(!carriesOwnGantry()) return;
   const put=(mesh:THREE.Object3D)=>mesh.traverse(node=>node.layers.set(FRAME_LAYER));
