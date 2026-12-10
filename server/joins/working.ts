@@ -4,6 +4,7 @@ import { add, boxOf, invertRigid, len, mul, sub, transformDir, transformPoint, t
 import type { SampleModel } from './resolve.ts';
 import type { Beat, Operation, Pose } from './operations.ts';
 
+export const HALF_TURN_RAD = Math.PI - 1e-2;
 export interface FrameRotation { matrix: Mat; pivot: Vec3; part: string; local: Vec3; axis?: Vec3 }
 export const IDENTITY: Mat = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
 export function turnMatrix(axis: Vec3, origin: Vec3, angle: number): Mat {
@@ -47,7 +48,7 @@ export function matrixQuaternion(m: Mat): number[] {
   return q.map(v=>v/n);
 }
 
-interface FrameTrack { id:string; target:string; channel:string; from:number[]; to:number[]; pivot?:number[]; pivotFrame?:{target:string;point:number[]}; startMs:number;durationMs:number;behaviors?:Record<string,unknown> }
+interface FrameTrack { id:string; target:string; channel:string; from:number[]; to:number[]; mid?:number[]; pivot?:number[]; pivotFrame?:{target:string;point:number[]}; startMs:number;durationMs:number;behaviors?:Record<string,unknown> }
 export function applyWorkingFrameTracks(tracks:FrameTrack[], sm:SampleModel, join:string, beats:Beat[], index:number, visible:Iterable<string>, beatKey:string, ms:number, from=0):void {
   const own=(target:string,channel:'translation'|'rotation')=>tracks.slice(from).find(t=>t.target===target&&t.channel===channel);
   const rotations=new Map(sm.rotationsBefore?.get(join));
@@ -85,10 +86,11 @@ export function applyWorkingFrameTracks(tracks:FrameTrack[], sm:SampleModel, joi
     const old=own(target,'rotation');
     const part=a?.op.hinge?.part??known.part, seat=sm.sample.seat(part);
     const local=seat?transformPoint(invertRigid(seat.world),pivot):pivot;
-    const values={from:matrixQuaternion(r0?.matrix??IDENTITY),to:matrixQuaternion(r1?.matrix??IDENTITY),pivot:[...pivot],pivotFrame:{target:'occ|'+part,point:[...local]}};
+    const mid=a?.op.hinge&&Math.abs(a.to.angle-a.from.angle)>=HALF_TURN_RAD?matrixQuaternion(rotationAt(a.op,p,{offset:a.from.offset,angle:(a.from.angle+a.to.angle)/2})?.matrix??IDENTITY):undefined;
+    const values={from:matrixQuaternion(r0?.matrix??IDENTITY),to:matrixQuaternion(r1?.matrix??IDENTITY),...(mid?{mid}:{}),pivot:[...pivot],pivotFrame:{target:'occ|'+part,point:[...local]}};
     const moved=own(target,'translation') as (FrameTrack&{xf?:string;set?:string;slot?:number})|undefined;
     const bundle=moved?{...(moved.xf?{xf:moved.xf}:{}),...(moved.set?{set:moved.set}:{}),...(moved.slot!==undefined?{slot:moved.slot}:{})}:{};
-    if(old) Object.assign(old,values,bundle);
+    if(old){ Object.assign(old,values,bundle); if(!mid) delete old.mid; }
     else tracks.push({id:'r_'+beatKey+'_'+p,target,channel:'rotation',startMs:0,durationMs:ms,...values,...bundle});
     if(len(correction)>1e-9) {
       const translation=own(target,'translation');
