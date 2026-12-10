@@ -16,7 +16,7 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
   const {consumerStepTiming,applyConsumerState}=await import('./core/consumer-player.js');
   const {playbackTimelineTracks}=await import('./core/playback-plan.js');
   const {timelineRecord}=await import('./core/stage-timeline.js');
-  const turns=t=>JSON.stringify(t.from)!==JSON.stringify(t.to);
+  const turns=t=>t.mid!=null||JSON.stringify(t.from)!==JSON.stringify(t.to);
   const steps=[];
   for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){
     const timing=consumerStepTiming(index), plan=applyConsumerState(index,0), record=timelineRecord(SEQUENCE_STATE.SEQ,index), rows=[];

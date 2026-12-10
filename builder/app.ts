@@ -8,7 +8,6 @@ import { createLazyIntroductionSurface, loadProjectIntroduction } from './introd
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
-import { setPanels } from '../core/state-panels.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
 import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
 import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.js';
@@ -276,7 +275,6 @@ setBuilderDocs('FORM', null);
 setConfiguration('treeCfg', {});
 setConfiguration('guideAnswers', {});
 setConfiguration('guideReview', false);
-setPanels('treeExpanded', new Set());
 setConfiguration('cfgSize', null);
 setAuthored('AUTHORED', {v:1,_rev:0,steps:{},groups:{},geometryRoles:{},geometryMeta:{},geometryAppearances:{},roleGroup:{},deletedKeys:{},inserts:[],_insSeq:0});
 setPlayer('annoSpan', 1);

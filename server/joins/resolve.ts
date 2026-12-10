@@ -1950,15 +1950,26 @@ function looseInstances(model: Pick<GraphModel, 'graph' | 'samples' | 'walk' | '
   return out;
 }
 
-export function structure(written: Graph): { uses: Map<string, Use[]>; walk: string[]; chainStart: Map<string, string>; branchParent: Map<string, string>; chapterOf: Map<string, string | null>; problems: Problem[] } {
-  const graph = withRest(written);
+function presentationReferenceProblems(graph: Graph): Problem[] {
+  const byId = new Set(graph.joins.map(j => j.id));
   const problems: Problem[] = [];
-  const byId = new Map(graph.joins.map(j => [j.id, j]));
-  const uses = new Map<string, Use[]>();
   for (const ref of presentationReferences(graph)) {
     if (ref.from.endsWith('.camera.orientationLink')) continue;
     if (!byId.has(ref.join)) problems.push({ code: 'UNKNOWN_RESULT', join: ref.join, message: `${ref.from} refers to ${ref.join}, which is not a join`, alternatives: graph.joins.slice(-6).map(j => j.id) });
   }
+  return problems;
+}
+
+export function structure(written: Graph): { uses: Map<string, Use[]>; walk: string[]; chainStart: Map<string, string>; branchParent: Map<string, string>; chapterOf: Map<string, string | null>; problems: Problem[] } {
+  const graph = withRest(written);
+  const own = structureMechanics(graph);
+  return { ...own, problems: [...presentationReferenceProblems(graph), ...own.problems] };
+}
+
+function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: string[]; chainStart: Map<string, string>; branchParent: Map<string, string>; chapterOf: Map<string, string | null>; problems: Problem[] } {
+  const problems: Problem[] = [];
+  const byId = new Map(graph.joins.map(j => [j.id, j]));
+  const uses = new Map<string, Use[]>();
   for (const join of graph.joins) for (const use of resultUses(join)) {
     if (!byId.has(use.result)) {
       problems.push({ code: 'UNKNOWN_RESULT', join: join.id, message: `${join.id} uses the result of ${use.result}, which is not a join`, alternatives: graph.joins.slice(-6).map(j => j.id) });
@@ -2254,10 +2265,16 @@ function batchSegments(project: Project, graph: Graph, models: readonly SampleMo
 
 const rockOf = (how: How): (WorkingFrame & Pick<Rock, 'coupled' | 'slideIn'>) | undefined => how.rock && typeof how.rock.angle === 'number' ? { ...how.rock, angle: how.rock.angle } : undefined;
 
-export function buildModel(project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project, authored.covers)): GraphModel {
-  const mechanics = resolveMechanics(authored), graph = mechanics.graph;
-  const { uses, walk, chainStart, branchParent, chapterOf, problems } = structure(graph);
-  problems.push(...mechanics.problems);
+export interface MechanicsModel {
+  model: GraphModel
+  structural: Problem[]
+  expansion: Problem[]
+}
+
+export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project, authored.covers)): MechanicsModel {
+  const graph = resolveMechanics(authored).graph;
+  const { uses, walk, chainStart, branchParent, chapterOf, problems: structural } = structureMechanics(graph);
+  const problems: Problem[] = [];
   for (const join of graph.joins) if (join.verb === 'smart' && join.descriptor && !smartDescriptor(project, join.descriptor)) {
     problems.push({ code: 'UNKNOWN_SMART', join: join.id, message: `${join.id} declares a smart object of descriptor ${join.descriptor}, which the project's smart_objects.json does not register` });
   }
@@ -2268,7 +2285,7 @@ export function buildModel(project: Project, authored: Graph, samples: readonly 
   }
   const models: SampleModel[] = [];
   const steps: GuideStep[] = [];
-  if (!problems.some(p => p.code === 'CYCLE')) {
+  if (!structural.some(p => p.code === 'CYCLE')) {
     for (const sample of samples) models.push(expandSample(project, graph, sample, walk));
     oneMotionPerFamily(project, models);
     for (const m of models) m.frames = framesOf(m, project, graph);
@@ -2338,10 +2355,25 @@ export function buildModel(project: Project, authored: Graph, samples: readonly 
       else problems.push({ code: 'FILTER_EMPTY', join, message: `${where}: its count, in or origin keeps none of the result's instances at any configuration, so ${join} would do nothing`, alternatives: ['check in against where the instances sit (brief), or remove it'] });
     }
   }
-  const model: GraphModel = { graph, project, samples: models, walk, uses, chainStart, branchParent, chapterOf, steps, problems };
-  const cameras = resolveCameras(model, graph);
-  problems.push(...cameras.problems);
-  return { ...model, graph: cameras.graph };
+  const model: GraphModel = { graph, project, samples: models, walk, uses, chainStart, branchParent, chapterOf, steps, problems: [] };
+  return { model, structural, expansion: problems };
+}
+
+export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
+  const mechanics = resolveMechanics(authored), graph = mechanics.graph;
+  const cameras = resolveCameras(base.model, graph);
+  const problems = [
+    ...presentationReferenceProblems(graph),
+    ...base.structural,
+    ...mechanics.problems,
+    ...base.expansion,
+    ...cameras.problems,
+  ];
+  return { ...base.model, graph: cameras.graph, problems };
+}
+
+export function buildModel(project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project, authored.covers)): GraphModel {
+  return finishModel(buildMechanics(project, authored, samples), authored);
 }
 
 function oneMotionPerFamily(project: Project, models: SampleModel[]): void {

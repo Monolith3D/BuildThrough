@@ -5,18 +5,13 @@
   /* design tokens (:root) live in core/tokens.css, linked in <head>. Edit colors there. */
   *{ box-sizing:border-box; }
   html,body{ margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--txt); font:13px/1.5 var(--font); }
-  #c{ width:max(1px, calc(100% - var(--builder-viewport-right-inset, 0px))); height:max(1px, calc(100% - var(--builder-viewport-bottom-inset, 0px))); touch-action:none; }   /* the render viewport stops before docked authoring surfaces; OrbitControls still own touch gestures */
+  #c{ touch-action:none; }   /* OrbitControls own touch gestures */
   /* THE WORDMARK: the name a page signs itself with, in the load overlay and every page header. By default it is that
      name as text in the primary colour. A theme (themes/<name>/, core/theme.ts) may draw it with its own art: its
      stylesheet paints the outlines over this text, which stays what a screen reader and a page search get. */
   .lockup{ color:var(--primary-hi); font-weight:700; letter-spacing:.11em; }
-  :root{ --builder-menu-h:26px; --timeline-h:284px; --timeline-float-gap:16px; --timeline-inspector-w:380px; }
-  .app{ display:flex; height:calc(100dvh - var(--builder-menu-h)); height:calc(var(--app-h, 100dvh) - var(--builder-menu-h)); }
-  .builder-menu{ position:relative; height:100%; display:inline-flex; align-items:stretch; }
-  .builder-menu-btn{ height:100%; padding:0 8px; border:0; border-radius:0; background:transparent; color:var(--txt); font:inherit; font-size:12px; cursor:default; }
-  .builder-menu:hover .builder-menu-btn, .builder-menu.open .builder-menu-btn, .builder-menu-btn:focus-visible{ outline:none; background:rgba(var(--accent-rgb),.16); color:var(--link); }
-  .builder-menu-btn:disabled{ color:var(--low); }
-  .builder-menu:hover .builder-menu-btn:disabled{ background:transparent; color:var(--low); }
+  :root{ --timeline-float-gap:16px; }
+  .app{ display:flex; height:100dvh; height:var(--app-h, 100dvh); }
   .err-banner{ position:fixed; left:14px; right:14px; top:calc(var(--header-h) + 8px); width:fit-content; margin-inline:auto; z-index:9999; max-width:560px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:rgba(40,28,28,.94); border:1px solid var(--bad-rest); border-radius:var(--r-surface); padding:10px 12px; box-shadow:var(--elev); backdrop-filter:blur(6px); font:var(--m-ui-type-body)/1.4 var(--font); color:var(--ink-strong); }
   .err-banner > div{ text-wrap:balance; }   /* centred between both insets, so a phone gives it the whole width; under the header, clear of the journey */
   .err-banner.info{ background:rgba(var(--panel-rgb),.96); border-color:var(--line-strong); color:var(--txt); }   /* a notice, not a failure */
@@ -25,13 +20,12 @@
   .fatal-page{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:32px; text-align:center; font:15px var(--font); color:#fff; background:var(--bg); }
   .fatal-page-box{ max-width:460px; }
   .fatal-page-title{ font-weight:700; font-size:17px; margin-bottom:10px; }
-  .ui-scroll, .side, .ordrop-menu, #buildPanel, #delivPanel, #aboutPanel, #guidePanel, #treeGridWrap, .cfg-selector, .command-palette-list, .material-library-list { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:rgba(var(--scroll-thumb-rgb),.46) transparent; }
-  .ui-scroll::-webkit-scrollbar, .side::-webkit-scrollbar, .ordrop-menu::-webkit-scrollbar, #buildPanel::-webkit-scrollbar, #delivPanel::-webkit-scrollbar, #aboutPanel::-webkit-scrollbar, #guidePanel::-webkit-scrollbar, #treeGridWrap::-webkit-scrollbar, .cfg-selector::-webkit-scrollbar, .command-palette-list::-webkit-scrollbar, .material-library-list::-webkit-scrollbar { width:7px; height:7px; }
-  .ui-scroll::-webkit-scrollbar-track, .side::-webkit-scrollbar-track, .ordrop-menu::-webkit-scrollbar-track, #buildPanel::-webkit-scrollbar-track, #delivPanel::-webkit-scrollbar-track, #aboutPanel::-webkit-scrollbar-track, #guidePanel::-webkit-scrollbar-track, #treeGridWrap::-webkit-scrollbar-track, .cfg-selector::-webkit-scrollbar-track, .command-palette-list::-webkit-scrollbar-track, .material-library-list::-webkit-scrollbar-track { background:transparent; }
-  .ui-scroll::-webkit-scrollbar-thumb, .side::-webkit-scrollbar-thumb, .ordrop-menu::-webkit-scrollbar-thumb, #buildPanel::-webkit-scrollbar-thumb, #delivPanel::-webkit-scrollbar-thumb, #aboutPanel::-webkit-scrollbar-thumb, #guidePanel::-webkit-scrollbar-thumb, #treeGridWrap::-webkit-scrollbar-thumb, .cfg-selector::-webkit-scrollbar-thumb, .command-palette-list::-webkit-scrollbar-thumb, .material-library-list::-webkit-scrollbar-thumb { background:rgba(var(--scroll-thumb-rgb),.38); border-radius:var(--r-thumb); border:2px solid transparent; background-clip:content-box; }
-  .ui-scroll::-webkit-scrollbar-thumb:hover, .side::-webkit-scrollbar-thumb:hover, .ordrop-menu::-webkit-scrollbar-thumb:hover, #buildPanel::-webkit-scrollbar-thumb:hover, #delivPanel::-webkit-scrollbar-thumb:hover, #aboutPanel::-webkit-scrollbar-thumb:hover, #guidePanel::-webkit-scrollbar-thumb:hover, #treeGridWrap::-webkit-scrollbar-thumb:hover, .cfg-selector::-webkit-scrollbar-thumb:hover, .command-palette-list::-webkit-scrollbar-thumb:hover, .material-library-list::-webkit-scrollbar-thumb:hover { background:rgba(var(--scroll-thumb-hi-rgb),.54); background-clip:content-box; }
-  .ui-scroll::-webkit-scrollbar-button, .side::-webkit-scrollbar-button, .ordrop-menu::-webkit-scrollbar-button, #buildPanel::-webkit-scrollbar-button, #delivPanel::-webkit-scrollbar-button, #aboutPanel::-webkit-scrollbar-button, #guidePanel::-webkit-scrollbar-button, #treeGridWrap::-webkit-scrollbar-button, .cfg-selector::-webkit-scrollbar-button, .command-palette-list::-webkit-scrollbar-button, .material-library-list::-webkit-scrollbar-button { display:none; width:0; height:0; }
-  body, body.builder, body.config, body.deliv{ --builder-menu-h:0px; }
+  #buildPanel, #delivPanel, #aboutPanel, #guidePanel, .cfg-selector { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:rgba(var(--scroll-thumb-rgb),.46) transparent; }
+  #buildPanel::-webkit-scrollbar, #delivPanel::-webkit-scrollbar, #aboutPanel::-webkit-scrollbar, #guidePanel::-webkit-scrollbar, .cfg-selector::-webkit-scrollbar { width:7px; height:7px; }
+  #buildPanel::-webkit-scrollbar-track, #delivPanel::-webkit-scrollbar-track, #aboutPanel::-webkit-scrollbar-track, #guidePanel::-webkit-scrollbar-track, .cfg-selector::-webkit-scrollbar-track { background:transparent; }
+  #buildPanel::-webkit-scrollbar-thumb, #delivPanel::-webkit-scrollbar-thumb, #aboutPanel::-webkit-scrollbar-thumb, #guidePanel::-webkit-scrollbar-thumb, .cfg-selector::-webkit-scrollbar-thumb { background:rgba(var(--scroll-thumb-rgb),.38); border-radius:var(--r-thumb); border:2px solid transparent; background-clip:content-box; }
+  #buildPanel::-webkit-scrollbar-thumb:hover, #delivPanel::-webkit-scrollbar-thumb:hover, #aboutPanel::-webkit-scrollbar-thumb:hover, #guidePanel::-webkit-scrollbar-thumb:hover, .cfg-selector::-webkit-scrollbar-thumb:hover { background:rgba(var(--scroll-thumb-hi-rgb),.54); background-clip:content-box; }
+  #buildPanel::-webkit-scrollbar-button, #delivPanel::-webkit-scrollbar-button, #aboutPanel::-webkit-scrollbar-button, #guidePanel::-webkit-scrollbar-button, .cfg-selector::-webkit-scrollbar-button { display:none; width:0; height:0; }
   /* showroom backdrop (.stage/.weave/.weaveGlow/#c/.hud) -> core/showroom.css */
   /* playback bar - importance-centred 4+4 flank: toggles left, [Previous|step name|Next] pager
      in the true middle (the name slot flexes, sized for 60-70 chars), Play/Play-all/Exit right.
@@ -74,16 +68,6 @@
   }
 
   h1{ margin:0; padding:14px 16px 3px; }   /* The sidebar title uses .t-title as its shared base. */
-  .sub{ color:var(--muted); font-size:11.5px; padding:0 16px 10px; border-bottom:1px solid var(--line); }
-  .sec{ border-bottom:1px solid var(--line); padding:10px 16px 13px; }
-  /* section labels: muted-gray uppercase (docs dev-feed-month style) - the accent is NOT for headers */
-  .sec h2{ margin:0 0 8px; }   /* type = .t-section (12px) */
-  .steps{ list-style:none; margin:0; padding:0; }
-  .steps li{ padding:7px 9px; border-radius:4px; cursor:pointer; display:flex; gap:9px; align-items:center; transition:color 140ms ease, background 140ms ease; }
-  .steps li:hover{ background:var(--panel2); color:var(--link); }
-  .steps li.active{ background:var(--wash); color:var(--link); font-weight:500; }
-  .steps li .n{ color:var(--low); font-size:12px; width:18px; font-family:var(--mono); font-variant-numeric:tabular-nums; } .steps li .g{ color:var(--muted); cursor:grab; }
-  .steps li .st{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
   .row{ display:flex; gap:7px; flex-wrap:wrap; align-items:center; margin-top:8px; }
 
@@ -100,13 +84,6 @@
   .stab + .stab{ border-left:1px solid var(--line); }
   .stab:hover{ color:var(--txt); }
   .stab.on{ background:var(--wash); color:var(--link); font-weight:600; }
-  /* collapsible sidebar sections (every blue category folds like Lighting) */
-  details.sec>summary{ display:flex; align-items:center; gap:7px; cursor:pointer; list-style:none; user-select:none; margin:0; }
-  details.sec>summary::-webkit-details-marker{ display:none; }
-  details.sec>summary::before{ content:'▾'; color:var(--low); font-size:9px; width:9px; flex:0 0 auto; }
-  details.sec:not([open])>summary::before{ content:'▸'; }
-  details.sec>summary h2{ margin:0; }
-  details.sec[open]>summary{ margin-bottom:9px; }
 
   /* builder-facing build surface: step groups as tiles (Hub gallery-tile kit, builder palette) */
   :root{ --builder-page-max:1280px; --builder-page-pad-x:22px; --builder-page-pad-narrow:16px; --builder-page-head-top:20px; --builder-page-body-top:14px; --builder-page-body-bottom:40px; }
@@ -114,8 +91,8 @@
      page content alike, so the lockup and the first word of the page always start on one x. */
   @media(max-width:979px){ body{ --builder-page-pad-x:var(--builder-page-pad-narrow); } }
   #buildPanel, #delivPanel, #aboutPanel, #guidePanel{ display:none; scrollbar-gutter:auto; }
-  body.builder .side, body.builder .play, body.builder .hud,
-  body.builder #c, body.builder .weave, body.builder .weaveGlow, body.builder #orientBar, body.builder #orTop,
+  body.builder .play, body.builder .hud,
+  body.builder #c, body.builder .weave, body.builder .weaveGlow,
   body.builder #pvTop, body.builder #pvCap{ display:none !important; }
   body.builder #buildPanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
   /* ── STAGE BARS - ONE source (DIR: control bars share one anatomy). Solid header bars = .bartop (buildTop/
@@ -127,7 +104,6 @@
   body.config #cfgTop.floatbar.builder-page-top, body.preview #pvTop.floatbar.builder-page-top{ display:grid; }   /* the 3-zone grid survives the display switch on both floating headers */
   .bartop .ttl{ display:flex; align-items:center; gap:8px; }   /* title TEXT is .t-title (17px/600) - this keeps only the lockup-row layout; gap 9->8 to match the sidebar h1 */
   .bartop .acts{ margin-left:auto; display:flex; gap:8px; }
-  #bProjects, #bShare, #delivBack{ display:none !important; }   /* breadcrumbs + share QR own these flows now */
   .floatbar .ttl, .floatbar .acts{ pointer-events:auto; }   /* the floating config bar's interactive bits still take clicks */
   .bartop .b{ padding:7px 13px; font:inherit; font-size:12px; display:inline-flex; align-items:center; }   /* look + hover inherited from button.b (it's a button.b); only bar padding/layout differ */
   /* .bartop .b kbd → folded into the .kbd keycap primitive in core/types.css (was a smaller 18/11 re-derivation) */
@@ -261,19 +237,17 @@
      never during a normal boot, so nothing here can reach a booting or booted canvas. */
   body.bootfailed #c{ visibility:hidden !important; }
   /* deployable builder mode (?builder=1): tiles + preview ONLY, zero authoring chrome or nav */
-  .side, .hud{ display:none !important; }   /* never show the authoring sidebar (also kills the load flash) */
-  #bBack, #bExit, #bDeploy{ display:none; }   /* no path back to authoring, and no link-to-itself */
-  #builderTgl, body.preview #builderTgl, body.builder #builderTgl, body.config #builderTgl, body.deliv #builderTgl, body.guide #builderTgl{ display:none; }
+  .hud{ display:none !important; }
   /* Configure view: the live 3D preview shows behind a bottom options bar (the configurator without the matrix) */
-  body.config .side, body.config .hud, body.config #buildPanel, body.config .play{ display:none !important; }
+  body.config .hud, body.config #buildPanel, body.config .play{ display:none !important; }
   body.config #cfgBar{ display:flex; }
   /* Deliverables view */
-  body.deliv .side, body.deliv .play, body.deliv .hud, body.deliv #c, body.deliv .weave, body.deliv .weaveGlow, body.deliv #orientBar, body.deliv #buildPanel, body.deliv #guidePanel, body.deliv #cfgBar, body.deliv #pvTop, body.deliv #pvCap{ display:none !important; }
+  body.deliv .play, body.deliv .hud, body.deliv #c, body.deliv .weave, body.deliv .weaveGlow, body.deliv #buildPanel, body.deliv #guidePanel, body.deliv #cfgBar, body.deliv #pvTop, body.deliv #pvCap{ display:none !important; }
   body.deliv #delivPanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
   /* About view: the Download page's frame with other cards in it (builder/about-surface.ts) */
-  body.about .side, body.about .play, body.about .hud, body.about #c, body.about .weave, body.about .weaveGlow, body.about #orientBar, body.about #buildPanel, body.about #guidePanel, body.about #delivPanel, body.about #cfgBar, body.about #pvTop, body.about #pvCap{ display:none !important; }
+  body.about .play, body.about .hud, body.about #c, body.about .weave, body.about .weaveGlow, body.about #buildPanel, body.about #guidePanel, body.about #delivPanel, body.about #cfgBar, body.about #pvTop, body.about #pvCap{ display:none !important; }
   body.about #aboutPanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
-  body.guide .side, body.guide .play, body.guide .hud, body.guide #c, body.guide .weave, body.guide .weaveGlow, body.guide #orientBar, body.guide #buildPanel, body.guide #delivPanel, body.guide #cfgBar, body.guide #pvTop, body.guide #pvCap{ display:none !important; }
+  body.guide .play, body.guide .hud, body.guide #c, body.guide .weave, body.guide .weaveGlow, body.guide #buildPanel, body.guide #delivPanel, body.guide #cfgBar, body.guide #pvTop, body.guide #pvCap{ display:none !important; }
   body.guide #guidePanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
   /* #delivName → type .t-mono-name (types.css) */
   #delivBody, #guideBody, .builder-page-body{ max-width:var(--builder-page-max); width:100%; margin:0 auto; padding:var(--builder-page-body-top) var(--builder-page-pad-x) calc(44px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; display:flex; flex-direction:column; gap:28px; }
@@ -389,8 +363,7 @@
   }
 
 
-  .dlbtn:hover:not(:disabled), .b.primary:hover{ color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }   /* the ink on a hovered filled primary, in the primitive (the fills are their contexts') */
-  #filesSec .dlprog{ font-size:var(--m-ui-type-meta); color:var(--link); font-family:var(--mono); min-height:1em; }
+  .b.primary:hover{ color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }   /* the ink on a hovered filled primary, in the primitive (the fills are their contexts') */
   table.bom{ width:100%; border-collapse:collapse; }
   table.bom th{ text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); }   /* type = .t-section (11px) */
   table.bom td{ font-size:var(--bom-row-size); line-height:var(--bom-row-lh); color:var(--txt); padding:9px 10px; border-bottom:var(--bom-cell-rule); vertical-align:top; }
@@ -1067,7 +1040,7 @@
      THE FOOT below, where the island is one component in two modes and its foot is one module serving
      both. Only the hover stays here, because that belongs to the primary FILL (core/types.css names the
      fill, the edge and the text colour for every primary action) and not to the box. */
-  #cfgBar .cfgdone:hover, .timeline-view-as-panel .cfgdone:hover, #pkgSec .cfgdone:hover:not(:disabled){ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
+  #cfgBar .cfgdone:hover, #pkgSec .cfgdone:hover:not(:disabled){ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
   /* THE EDITOR'S OWN CONFIGURE PANEL at 900 and below - and NOTHING about the island any more.
      This one width query used to decide four unrelated things for the Builder as well: the island's
      box, its scroller's inset, its scrollbar, and a permanent bottom fade. Under the two axes none of
@@ -1404,9 +1377,6 @@
      commit button, so it rides the same declarations. */
   #cfgBar .cfgdone, .timeline-view-as-panel .cfgdone{ flex:0 0 auto; align-self:stretch; height:var(--cfgdone-h); margin:var(--cfgdone-inset); padding:var(--cfgdone-pad);
     border-top:var(--cfgdone-edge); border-radius:var(--cfgdone-r); background:var(--cfgdone-fill); box-shadow:var(--cfgdone-shadow); font-size:var(--cfgdone-size); font-family:inherit; line-height:inherit; }
-  /* The editor's View As commit keeps its edge and square corners; Download package is the pill above. Neither
-     takes the commit's leading: their own line-height is the UA one. The fill is core/types.css's. */
-  .timeline-view-as-panel .cfgdone{ border:0; border-radius:0; border-top:1px solid var(--primary-hi); font-family:inherit; }
   /* ASSEMBLE'S MODE - the same box, three times, on the foot's second grid row under the rail, with
      hairline dividers BETWEEN the segments so the bar reads as one control with three parts rather than
      as three controls. */
@@ -1663,33 +1633,8 @@
   #pvIsland .pvnext:not(.pvcollapsed){ margin-top:auto; }
   .pvnext:not(.pvcollapsed){ padding-top:var(--island-mod-gap); border-top:1px solid var(--line); }   /* the auto margin is no gap when the body is full, so the block keeps the modules' own rule and pad under the list */
 
-  /* EXCEL-STYLE matrix scaled to fill the screen width; full option titles in the sticky header, checkbox cells */
-  table.tg{ width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; font-size:11px; }
-  .tg th, .tg td{ padding:0; }
-  .tg thead th{ position:sticky; top:0; z-index:3; background:var(--panel2); border-bottom:1px solid var(--line); }
-  .tg thead tr.r2 th{ top:26px; }
-
-  .tg tbody tr:hover td.cell{ background:rgba(var(--accent-rgb),.05); }
-  /* section header rows (collapsible) */
-  .tg tr.sec th{ position:sticky; left:0; background:var(--panel2);
-    text-align:left; padding:7px 12px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); cursor:pointer; user-select:none; z-index:2; }   /* type = .t-section (11px) */
-  .tg tr.sec th .ct{ color:var(--muted); font-weight:600; margin-left:8px; text-transform:none; letter-spacing:0; }
-
-  /* 3-state checkbox cells */
-  /* the WHOLE cell is the 3-state checkbox: empty = independent, wash + ✓ = needed, red + ✗ = ruled-out */
-  .tg td.cell{ text-align:center; border-left:1px solid rgba(255,255,255,.05); border-bottom:1px solid rgba(255,255,255,.05); padding:7px 0; cursor:pointer;
-    font-weight:700; font-size:13px; color:transparent; user-select:none; transition:background 140ms ease, color 140ms ease, box-shadow 140ms ease; }
-  .tg td.cell:hover{ box-shadow:inset 0 0 0 2px var(--accent); }
-  .tg td.cell.need{ background:var(--wash); color:var(--link); }
-  .tg td.cell.out{ background:rgba(232,160,154,.18); color:var(--bad-rest); }
-  .tg td.cell.dirty{ box-shadow:inset 0 0 0 2px var(--accent); }   /* edited since the last save - highlights the changes you make */
-
-
-  /* #tExit → folded into .danger in core/types.css */
-  /* #treeBar .b kbd → .kbd keycap primitive (types.css) */
   /* preview mode = consumer manual view for one variant (authoring chrome hidden) */
   .pvchrome{ display:none; }
-  body.preview .side{ display:none; }
   body.preview .hud{ display:none; }
   #playAll.on, :is(.play,#pvIsland) .tgl.on{ background:var(--tgl-on-bg); color:var(--tgl-on-ink); border-color:var(--tgl-on-edge); }   /* selected = tonal wash, never a fill */
   :is(.play,#pvIsland) .tgl{ color:var(--tgl-ink); } :is(.play,#pvIsland) .tgl:hover{ color:var(--link); }
@@ -1796,19 +1741,11 @@
      it. Do not reintroduce a background, gradient or blur on #pvCap or its children. */
   :is(#pvCap,#pvIsland) .pvStep{ display:block; }   /* the preview step counter - type .t-kicker (types.css). The .pvflank pair that used to carry it never rendered: .play sets overflow:hidden and is their containing block. */
   #pvCap .pvDesc{ color:var(--muted); font-size:13.5px; line-height:1.65; white-space:pre-wrap; }
-  .slid{ display:flex; align-items:center; gap:8px; margin:5px 0; color:var(--muted); font-size:12px; }
-  .slid input[type=range]{ flex:1; accent-color:var(--accent); } .slid b{ width:36px; text-align:right; color:var(--txt); font-variant-numeric:tabular-nums; font-family:var(--mono); font-size:12px; }
 
   .look-lock-note{ padding:8px 9px; border:1px solid var(--line); border-radius:4px; background:rgba(255,255,255,.03); color:var(--muted); font:600 11px/1.35 var(--mono); font-variant-numeric:tabular-nums; }
   [data-look-locked="1"]{ opacity:.82; }
 
-  @keyframes project-import-spin{ to{ transform:rotate(360deg); } }
-
-  .uihdr{ display:flex; align-items:center; margin:14px 0 2px; border-top:1px solid var(--line); padding-top:10px; }   /* type = .t-section (11px) */
-  .rs{ flex:0 0 auto; background:none; border:0; color:var(--muted); cursor:pointer; font-size:13px; line-height:1; padding:0 2px; }
-  .rs:hover{ color:var(--accent); }
   details>summary{ cursor:pointer; color:var(--muted); list-style:none; } details[open]>summary{ color:var(--txt); }
-  .note{ color:var(--muted); font-size:11px; }
 
   /* ── TOUCH CANVAS: THE RENDER IS THE SCENE AREA ──────────────────────────────────────────────────────
      Kept at the very END of the file on purpose - it owns the CANVAS ELEMENT only, so the island's own
@@ -1842,9 +1779,9 @@
      (the surface reads the same breakpoint: 760px or portrait). The way in is a button the surface places on the
      X carriage once the camera has closed on it. Motion is the surface's: reduced-motion is honoured there. */
   #introPanel{ display:none; }
-  body.intro .side, body.intro .play, body.intro .hud, body.intro #orientBar, body.intro #orTop,
+  body.intro .play, body.intro .hud,
   body.intro #buildPanel, body.intro #guidePanel, body.intro #delivPanel, body.intro #cfgBar, body.intro #cfgTop,
-  body.intro #pvTop, body.intro #pvCap, body.intro #pvIsland, body.intro #viewCtl, body.intro #treePanel{ display:none !important; }
+  body.intro #pvTop, body.intro #pvCap, body.intro #pvIsland, body.intro #viewCtl{ display:none !important; }
   body.intro #introTop.floatbar.builder-page-top{ display:grid; }
   body.intro #introPanel{ display:block; position:absolute; inset:0; z-index:10; background:transparent; overflow:hidden; touch-action:none; overscroll-behavior:contain; }
   /* THE PROSE IS THE THIRD ISLAND: another sidebar beside the assembly and configure sidebars, built
