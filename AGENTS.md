@@ -13,7 +13,7 @@ Pass `node scripts/check.ts --affected origin/main` before pushing:
 - Repository check (`node scripts/check_repository.ts`, also run by `node scripts/install_git_hooks.ts`): layout, no secrets, no extra root docs or scripts.
 - Type checks.
 - Lint ratchet (`pnpm lint`): area imports, no `BUILDER_PROJECT_NAMES` words, no source-text assertions. `scripts/eslint-baseline.json` only drops.
-- Size ratchet (`node scripts/garden.ts check`): source lines, comments, tests, doc/MCP bytes and unused exports stay at or below `scripts/size-baseline.json` (`--lower` on shrink, or justify raises in the PR).
+- Size check (`node scripts/garden.ts check`): only a `feat` adds over 100 code lines without the `growth-approved` label. Comments, test files, doc/MCP bytes and unused exports stay within `scripts/size-baseline.json`.
 - Affected tests, package build and server boot.
 
 After engine, compiler or packager changes, also run `node scripts/pinned_guides.ts check --base origin/main --projects <dir>` and `node scripts/played_cameras.ts check --projects <dir>`: guides and cameras must stay unchanged unless meant to move.

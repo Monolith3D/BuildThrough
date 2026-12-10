@@ -305,15 +305,17 @@ async function judge(ts: TS, box: string, scratch: string, file: string, names: 
 }
 
 export const SIZE_BASELINE = 'scripts/size-baseline.json';
-const ALLOWED_LINES: Record<string, number> = { engineSourceLines: 60, commentLines: 0, testFiles: 3, weeds: 0 };
+const ALLOWED_LINES: Record<string, number> = { commentLines: 0, testFiles: 3, weeds: 0 };
+const GROWTH_LIMIT = 100;
 
 export function sizeAllowance(key: string, baseline: number): number {
   if (key in ALLOWED_LINES) return ALLOWED_LINES[key] ?? 0;
   return key.endsWith('Bytes') ? Math.max(64, Math.floor(baseline / 100)) : 0;
 }
-const ENGINE = /^(server\/joins|core|pipeline)\/.+\.(ts|mjs|js|py|css)$/;
+const CODE = /^(core|builder|server|pipeline|scripts)\/.+\.(ts|mjs|js|py|css)$/;
 const COMMENT_SOURCE = /^(core|builder|server|pipeline|scripts)\/.+\.(ts|mjs|js)$/;
 const TEST_CODE = /(^|\/)tests\/|\.(test|support)\.[cm]?[jt]s$|\.d\.[cm]?ts$/;
+const TEST_SOURCE = /(?<!\.d)\.[cm]?[jt]s$/;
 const ROOT_DOCUMENTS = ['README.md', 'AGENTS.md', '.github/CONTRIBUTING.md'];
 
 function countCommentLines(ts: TS, file: string, text: string): number {
@@ -341,9 +343,7 @@ export async function measureSize(root = ROOT): Promise<Record<string, number>> 
   const ts = await typescript();
   const tracked = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root).split('\0')
     .filter(file => !TEST_CODE.test(file) && fs.existsSync(path.join(root, file)));
-  const files = tracked.filter(file => ENGINE.test(file));
   const commentFiles = tracked.filter(file => COMMENT_SOURCE.test(file));
-  const lines = (text: string): number => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
   const requests = ['initialize', 'tools/list'].map((method, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, method, params: {} })).join('\n') + '\n';
   const mcp = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { cwd: root, input: requests, encoding: 'utf8', timeout: 60000, maxBuffer: 2 ** 28 });
   if (mcp.status !== 0) throw new Error(`scripts/joins_mcp.ts: ${mcp.stderr.trim()}`);
@@ -351,7 +351,6 @@ export async function measureSize(root = ROOT): Promise<Record<string, number>> 
   const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
   const bytes = (text: string): number => Buffer.byteLength(text);
   return {
-    engineSourceLines: files.reduce((sum, file) => sum + lines(read(file)), 0),
     commentLines: commentFiles.reduce((sum, file) => sum + countCommentLines(ts, file, read(file)), 0),
     testFiles: (await import('./affected.ts')).jsTestFiles(root).length,
     mcpInstructionsBytes: bytes(String(init?.['instructions'])),
@@ -438,6 +437,61 @@ function finish(kit: Toolkit): void {
   fs.rmSync(kit.scratch, { recursive: true, force: true });
 }
 
+interface CodeSize { folders: Record<string, number>; tests: number }
+
+const counted = (file: string): boolean => TEST_CODE.test(file) ? TEST_SOURCE.test(file) : CODE.test(file);
+
+function codeSize(files: Array<[string, string]>): CodeSize {
+  const size: CodeSize = { folders: {}, tests: 0 };
+  for (const [file, text] of files) {
+    const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+    const folder = file.slice(0, file.indexOf('/'));
+    if (TEST_CODE.test(file)) size.tests += lines;
+    else size.folders[folder] = (size.folders[folder] ?? 0) + lines;
+  }
+  return size;
+}
+
+function checkoutCode(): Array<[string, string]> {
+  return git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']).split('\0')
+    .filter(file => counted(file) && fs.existsSync(path.join(ROOT, file)))
+    .map(file => [file, fs.readFileSync(path.join(ROOT, file), 'utf8')]);
+}
+
+function commitCode(rev: string): Array<[string, string]> {
+  const files = git(['ls-tree', '-r', '-z', '--name-only', rev]).split('\0').filter(counted);
+  const batch = spawnSync('git', ['cat-file', '--batch'], { cwd: ROOT, input: files.map(file => `${rev}:./${file}\n`).join(''), maxBuffer: 2 ** 28 });
+  if (batch.status !== 0) throw new Error(`git cat-file --batch: ${batch.stderr.toString().trim()}`);
+  let at = 0;
+  return files.map(file => {
+    const header = batch.stdout.indexOf(10, at);
+    const bytes = Number(batch.stdout.subarray(at, header).toString().split(' ')[2]);
+    at = header + bytes + 2;
+    return [file, batch.stdout.subarray(header + 1, header + 1 + bytes).toString('utf8')];
+  });
+}
+
+function growthAllowed(base: string): boolean {
+  const fork = spawnSync('git', ['merge-base', base, 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+  const from = codeSize(commitCode(fork.status === 0 ? fork.stdout.trim() : base)), to = codeSize(checkoutCode());
+  const signed = (n: number): string => `${n > 0 ? '+' : ''}${String(n)}`;
+  const total = (size: CodeSize): number => Object.values(size.folders).reduce((sum, n) => sum + n, 0);
+  const folders = [...new Set([...Object.keys(from.folders), ...Object.keys(to.folders)])].sort();
+  const added = total(to) - total(from);
+  console.log(`code lines: ${String(total(to))}, ${signed(added)} against ${base} (${folders.map(folder => `${folder} ${signed((to.folders[folder] ?? 0) - (from.folders[folder] ?? 0))}`).join(', ')})`);
+  console.log(`test lines: ${String(to.tests)}, ${signed(to.tests - from.tests)} against ${base}`);
+  if (added <= GROWTH_LIMIT) return true;
+  const title = process.env['GARDEN_PR_TITLE'] ?? '';
+  const feature = title ? /^feat(\([^)]*\))?!?:/.test(title) : git(['rev-parse', '--abbrev-ref', 'HEAD']).startsWith('feat/');
+  const approved = process.env['GARDEN_GROWTH_APPROVED'] === 'true';
+  if (feature || approved) {
+    console.log(`more than ${String(GROWTH_LIMIT)} added code lines: allowed ${feature ? 'for a feature' : 'by the growth-approved label'}`);
+    return true;
+  }
+  console.log(`FAIL: ${String(added)} added code lines in a change that is not a feature. A fix, refactor or docs change may add ${String(GROWTH_LIMIT)}. Make it smaller, move the new capability into its own feat pull request, or ask a maintainer for the growth-approved label.`);
+  return false;
+}
+
 async function check(base: string | undefined, lower: boolean): Promise<number> {
   const file = path.join(ROOT, SIZE_BASELINE);
   const committed = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, number>;
@@ -452,10 +506,9 @@ async function check(base: string | undefined, lower: boolean): Promise<number> 
   const shown = base ? spawnSync('git', ['show', `${base}:./${SIZE_BASELINE}`], { cwd: ROOT, encoding: 'utf8' }) : null;
   const before = shown?.status === 0 ? JSON.parse(shown.stdout) as Record<string, number> : {};
   for (const [key, value] of Object.entries(committed)) if (key in before && value > (before[key] ?? 0)) console.log(`This change raises ${key}: ${String(before[key])} -> ${String(value)}`);
-  if (above.length) {
-    console.log(`FAIL: above ${SIZE_BASELINE} by more than its allowance. Make it smaller, or raise the number in the same commit.`);
-    return 1;
-  }
+  const grows = base ? growthAllowed(base) : true;
+  if (above.length) console.log(`FAIL: above ${SIZE_BASELINE} by more than its allowance. Make it smaller, or raise the number in the same commit.`);
+  if (above.length || !grows) return 1;
   if (lower) {
     fs.writeFileSync(file, JSON.stringify(Object.fromEntries(now.map(([key, value]) => [key, Math.min(value, committed[key] ?? value)])), null, 2) + '\n');
     console.log(`Lowered ${SIZE_BASELINE} to what is measured.`);
