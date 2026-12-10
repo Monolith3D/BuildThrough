@@ -399,8 +399,8 @@ export function createStagesScreen(R: ReaderContext): () => void {
     let activePhase=unconfig?(projectSurfacePhase('builder.configure')||projectSurfacePhase('builder.guide')):projectSurfacePhase('builder.stage-tiles');
     const buildIntro=unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
     setPageIntro('buildHd', activePhase||'', phaseIntro(activePhase, buildIntro));
-    const unwritten=!!(PROJECT_STATE.DS&&PROJECT_STATE.DS.generated&&SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
-    const withheld=hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld());
+    const unwritten=!!(SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
+    const withheld=(!hasConfig&&unwritten)||(hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld()));
     const sequence=SEQUENCE_STATE.SEQ;
     const staged=!withheld&&!(hasConfig&&(!CONFIGURATION_STATE.configured||!hasResolvedBuild()))&&!!sequence?.steps;
     renderBuildChoiceStrip('buildChoiceStrip', staged);

@@ -33,6 +33,19 @@ test('the API form doc loads with a clean status',async()=>{
   eq(BUILDER_DOCS_STATE._formLoadStatus, {reason:'loaded', detail:'', source:'api', loaded:true, blocksSave:false}, 'API form load records clean status');
 });
 
+test('missing durable form from API does not probe static fallback',async()=>{
+  const urls:string[]=[];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(String(url));
+    if(String(url).startsWith('/load-form')) return {ok:true, json:async()=>({ok:true, doc:null})};
+    throw new Error('unexpected '+url);
+  }) as unknown as typeof globalThis.fetch;
+  await loadForm();
+  eq(urls, ['/load-form?dataset=sample-project'], 'absent API form does not fetch static fallback');
+  eq(BUILDER_DOCS_STATE._formLoadStatus.reason, 'missing-durable', 'absent API form records missing-durable');
+  eq(BUILDER_DOCS_STATE._formLoadStatus.blocksSave, false, 'absent API form does not block saves');
+});
+
 test('the static form fallback loads when the API fails',async()=>{
   globalThis.fetch = (async (url: string) => {
     if(String(url).startsWith('/load-form')) return {ok:false, status:503, json:async()=>({})};

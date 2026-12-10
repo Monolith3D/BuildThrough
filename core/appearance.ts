@@ -8,7 +8,7 @@ import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { SETTINGS_STATE, setSettings } from './state-settings.js';
 import { at } from './checked.js';
-import { staticBundleId, fetchData } from './data-transport.js';
+import { bundleLacksData, fetchData, staticBundleId } from './data-transport.js';
 import { BUILDER_DEPLOY, LSLOOK, LSLOOK_GLOBAL, LSLOOK_LOCK } from './constants.js';
 import { readableTransparentMaterial, syncTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
@@ -424,7 +424,7 @@ export async function loadLook(opts:LoadLookOptions={}){
     else failure='load-look HTTP '+r.status;
   }catch(e){ loadError=e; failure=errorMessage(e)||'load-look failed'; }
   if(!load.current()) return;
-  if(!doc && lookDataset){
+  if(!doc && lookDataset && (failure||staticBundleId()) && !bundleLacksData('variants/_look/'+encodeURIComponent(lookDataset)+'.json')){
     const staticLook=await loadStaticLook(lookDataset);
     if(staticLook.doc){ doc=staticLook.doc; failure=''; staticFallback=true; }
     else if(!failure&&staticBundleId()) failure=staticLook.failure;

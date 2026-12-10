@@ -60,6 +60,15 @@ test('Introduction loading: dormant engine, shared preparation, delegation and d
       return new Response(JSON.stringify(document));
     };
     assert.equal(await loadIntroductionDocument(''),null);assert.equal(fetches,0);
+    const prevDoc=globalThis.document;
+    globalThis.document=({
+      documentElement:{dataset:{}},
+      getElementById:(id:string)=>id==='builder-absent-files'?{textContent:JSON.stringify({version:1,files:['project/introduction.json']})}:null
+    }) as unknown as Document;
+    try{
+      assert.equal(await loadIntroductionDocument('project'),null);
+      assert.equal(fetches,0);
+    }finally{globalThis.document=prevDoc;}
     assert.deepEqual(await loadIntroductionDocument('project///'),document);
     globalThis.fetch=async()=>new Response('{}');
     assert.equal(await loadIntroductionDocument('project'),null);

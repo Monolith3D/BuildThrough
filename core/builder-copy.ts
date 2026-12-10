@@ -1,6 +1,6 @@
 import { BUILDER_DOCS_STATE, beginBuilderCopyLoad, setBuilderDocs } from './state-builder-docs.js';
 import { PROJECT_STATE } from './state-project.js';
-import { staticBundleId, fetchData } from './data-transport.js';
+import { bundleLacksData, fetchData, staticBundleId } from './data-transport.js';
 import { THEME } from './theme.js';
 
 type BuilderCopyField='title'|'intro'|'body'|'note';
@@ -55,9 +55,10 @@ export async function loadBuilderCopy(){
     }
   }catch(e){ if(owns()) setBuilderDocs('builderCopyLoadError', e); failure=loadMessage(e); }
   if(!owns()) return BUILDER_DOCS_STATE.BUILDER_COPY;
-  if(!doc && ds){
+  const staticPath=ds?'variants/_builder_copy/'+encodeURIComponent(ds)+'.json':'';
+  if(!doc && staticPath && (failure||staticBundleId()) && !bundleLacksData(staticPath)){
     try{
-      const r=await fetchData('variants/_builder_copy/'+encodeURIComponent(ds)+'.json');
+      const r=await fetchData(staticPath);
       if(r.ok){ doc=await r.json(); source='static'; }
       else if(!failure&&staticBundleId()) failure='builder copy file HTTP '+r.status;
     }catch(e){ if(!failure) failure=loadMessage(e); }
