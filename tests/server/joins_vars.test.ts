@@ -125,6 +125,78 @@ test('the check cache follows a changed value: the mechanics re-expand, a camera
   assert.equal(view(at(25, 'BACK')), 'BACK', 'the same mechanics with another view resolves the camera afresh');
 });
 
+test('the check cache refreshes presentation reference findings in both directions without re-expanding mechanics', async () => {
+  const { checkCounters, checkGraph } = await import('../../server/joins/api.ts');
+  const project = corners(10);
+  const valid = project.graphOf({ steps: { a: { title: 'A' } } });
+  let bust = 0;
+  const findings = (checked: ReturnType<typeof checkGraph>) => ({
+    modelProblems: checked.model.problems,
+    problems: checked.problems,
+    errors: checked.errors,
+    warnings: checked.warnings,
+    raw: checked.raw,
+  });
+  const freshCheck = (graph: Graph) => {
+    checkGraph({ ...project, contentHash: `bust-${++bust}` }, valid);
+    const before = checkCounters.fresh;
+    const checked = checkGraph(project, graph);
+    assert.equal(checkCounters.fresh, before + 1, 'fresh check expands mechanics');
+    return findings(checked);
+  };
+  const checkTransition = (from: Graph, to: Graph, label: string) => {
+    const expected = freshCheck(to);
+    checkGraph({ ...project, contentHash: `bust-${++bust}` }, valid);
+    checkGraph(project, from);
+    const before = checkCounters.fresh;
+    const warm = checkGraph(project, to);
+    assert.equal(checkCounters.fresh, before, `${label}: reuses cached mechanics model`);
+    assert.deepEqual(findings(warm), expected, `${label}: warm findings match fresh check`);
+    return warm;
+  };
+  const focusMissing = structuredClone(valid);
+  must(focusMissing.presentation.steps, 'steps')['a'] = { title: 'A', camera: { focus: [{ result: 'missing' }] } };
+  const dupFocus = structuredClone(valid);
+  must(dupFocus.presentation.steps, 'steps')['a'] = { title: 'A', camera: { focus: [{ result: 'missing' }, { result: 'missing' }] } };
+  const otherMissing = structuredClone(valid);
+  must(otherMissing.presentation.steps, 'steps')['a'] = { title: 'A', camera: { focus: [{ result: 'other_missing' }] } };
+  const coverFocusMissing = project.graphOf({ steps: { a: { title: 'A', camera: { cover: { focus: [{ result: 'missing_cover' }] } } } } });
+  const headFocusMissing = project.graphOf({ steps: { a: { title: 'A', camera: { heads: { '1': { focus: [{ result: 'missing_head' }], reason: 'Frame head' } } } } } });
+  const chapterCoverMissing = project.graphOf({ chapters: { 'Corner 0': { cover: 'missing_join' } }, steps: { a: { title: 'A' } } });
+  const unknownStep = project.graphOf({ steps: { a: { title: 'A' }, ghost: { title: 'Ghost' } } });
+  const missingSpacing = project.graphOf({ steps: { a: { title: 'A', spacing: { var: 'missing_gap' } } } });
+  const missingView = project.graphOf({ steps: { a: { title: 'A', camera: { view: { var: 'missing_view' } } } } });
+
+  const addedFocus = checkTransition(valid, focusMissing, 'valid -> invalid step focus');
+  assert.ok(addedFocus.errors.some(p => p.code === 'UNKNOWN_RESULT' && p.join === 'missing'));
+  assert.ok(addedFocus.raw.some(p => p.code === 'UNKNOWN_RESULT' && p.join === 'missing'));
+  const restoredFocus = checkTransition(focusMissing, valid, 'invalid step focus -> valid');
+  assert.deepEqual(restoredFocus.errors, []);
+  assert.deepEqual(restoredFocus.raw, []);
+
+  const dupChecked = checkTransition(valid, dupFocus, 'valid -> duplicate invalid step focus');
+  assert.equal(dupChecked.errors.filter(p => p.code === 'UNKNOWN_RESULT').length, 1);
+  assert.equal(dupChecked.raw.filter(p => p.code === 'UNKNOWN_RESULT').length, 2);
+  checkTransition(dupFocus, valid, 'duplicate invalid step focus -> valid');
+
+  const swapped = checkTransition(focusMissing, otherMissing, 'invalid step focus -> other invalid step focus');
+  assert.deepEqual(swapped.errors.map(p => p.join), ['other_missing']);
+
+  for (const [name, broken, expectedCode] of [
+    ['cover focus', coverFocusMissing, 'UNKNOWN_RESULT'],
+    ['head focus', headFocusMissing, 'UNKNOWN_RESULT'],
+    ['chapter cover', chapterCoverMissing, 'UNKNOWN_RESULT'],
+    ['unknown step', unknownStep, 'UNKNOWN_RESULT'],
+    ['spacing var', missingSpacing, 'VAR_UNRESOLVED'],
+    ['view var', missingView, 'VAR_UNRESOLVED'],
+  ] as const) {
+    const added = checkTransition(valid, broken, `valid -> invalid ${name}`);
+    assert.ok(added.problems.some(p => p.code === expectedCode), `${name}: reports ${expectedCode}`);
+    const cleared = checkTransition(broken, valid, `invalid ${name} -> valid`);
+    assert.deepEqual(cleared.problems, [], `${name}: clears findings after repair`);
+  }
+});
+
 test('an unresolvable reference takes the default and warns, never refuses', () => {
   const project = corners();
   const missing = project.graphOf();
