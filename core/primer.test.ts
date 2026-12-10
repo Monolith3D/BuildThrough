@@ -51,6 +51,9 @@ test('what a document gets wrong is named, and fails it', () => {
     ['stage link without a stage', d => { delete link(d, 1, 0, 0).stage; }, /"stage" goes with to "stage"/],
     ['unknown link target', d => { Object.assign(link(d, 0, 0, 0), { to: 'guide' }); }, /"to" must be one of/],
     ['help without an address', d => { at(d.help || [], 0).href = 'not-an-address'; }, /help 1: "href" must be an http\(s\) address/],
+    ['link target given as a list', d => { Object.assign(link(d, 0, 0, 0), { to: ['config'] }); }, /link 1: "to" must be one of/],
+    ['link address given as a list', d => { Object.assign(link(d, 1, 0, 1), { href: ['https://example.com'] }); }, /link 2: "href" must be an http\(s\) address/],
+    ['help address given as a list', d => { Object.assign(at(d.help || [], 0), { href: ['https://example.com'] }); }, /help 1: "href" must be an http\(s\) address/],
     ['wrong version', d => { Object.assign(d, { version: 2 }); }, /version must be 1/],
   ];
   for (const [name, change, reason] of cases) {

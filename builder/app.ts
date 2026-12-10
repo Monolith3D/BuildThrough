@@ -838,7 +838,10 @@ loadDataset(loader, {
     await loadBuilderProject();
     const project=String(PROJECT_STATE.projKey||(PROJECT_STATE.DS&&PROJECT_STATE.DS.project)||PROJECT_STATE.dsKey||'');
     await Promise.all([loadProjectIntroduction(isPhaseSurfaceAvailable('builder.introduction', project), PROJECT_STATE.DS&&PROJECT_STATE.DS.base||''),
-      loadProjectPrimer(PROJECT_STATE.DS&&PROJECT_STATE.DS.base||'')]);
+      loadProjectPrimer(PROJECT_STATE.DS&&PROJECT_STATE.DS.base||'', async()=>{
+        if(!MATRIX_STATE.MAT&&PROJECT_STATE.DS?.matrix){ try{ await loadMatrix(); }catch(_){} }
+        return MATRIX_STATE.MAT;
+      })]);
   },
   loadSequence:loadBuilderAssembly,
   layout:layout,

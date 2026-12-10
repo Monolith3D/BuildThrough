@@ -45,7 +45,7 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
   list(doc.help, 'help').forEach((row, i) => {
     const where = `help ${i + 1}`;
     keys(row, where, ['label', 'href'], ['note']); str(row, 'label', where); str(row, 'note', where);
-    if (!HREF.test(String(row.href))) out.push(`${where}: "href" must be an http(s) address`);
+    if (typeof row.href !== 'string' || !HREF.test(row.href)) out.push(`${where}: "href" must be an http(s) address`);
   });
   const axes = matrix ? new Map(matrixAxes(matrix).map(axis => [axis.id, new Set(axis.values.map(value => value.code))])) : null;
   const sectionIds = new Set<string>(), itemIds = new Set<string>();
@@ -78,8 +78,8 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
         const where = `${at} link ${i + 1}`;
         keys(link, where, ['label'], ['to', 'stage', 'href']); str(link, 'label', where);
         if (('to' in link) === ('href' in link)) out.push(`${where}: give exactly one of "to" and "href"`);
-        if ('href' in link && !HREF.test(String(link.href))) out.push(`${where}: "href" must be an http(s) address`);
-        if ('to' in link && !TARGETS.includes(String(link.to))) out.push(`${where}: "to" must be one of ${TARGETS.join(', ')}`);
+        if ('href' in link && (typeof link.href !== 'string' || !HREF.test(link.href))) out.push(`${where}: "href" must be an http(s) address`);
+        if ('to' in link && (typeof link.to !== 'string' || !TARGETS.includes(link.to))) out.push(`${where}: "to" must be one of ${TARGETS.join(', ')}`);
         if ((link.to === 'stage') !== ('stage' in link)) out.push(`${where}: "stage" goes with to "stage", and only there`);
         else if ('stage' in link) str(link, 'stage', where);
       });

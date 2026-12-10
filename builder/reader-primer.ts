@@ -18,7 +18,7 @@ export function createPrimerScreen(R: ReaderContext): () => void {
     histPush: ReaderContext['histPush'], histReplace: ReaderContext['histReplace'], gotoProjects: ReaderContext['gotoProjects'], applyView: ReaderContext['applyView'],
     renderBuildChoiceStrip: ReaderContext['renderBuildChoiceStrip'], setProjectJourney: ReaderContext['setProjectJourney'],
     deliverables: ReaderContext['deliverables'], pathWithheld: ReaderContext['pathWithheld'], stageRuns: ReaderContext['stageRuns'],
-    playGroup: ReaderContext['playGroup'];
+    playGroup: ReaderContext['playGroup'], hasProjectConfig: ReaderContext['hasProjectConfig'];
 
   const opened=new Set<string>();
   let wired=false;
@@ -44,7 +44,7 @@ export function createPrimerScreen(R: ReaderContext): () => void {
     if(link.href) return true;
     if(link.to==='deliv') return deliverables()&&forBuild();
     if(link.to==='stage') return !!stageRun(link.stage||'');
-    return link.to==='config';
+    return link.to==='config'&&hasProjectConfig();
   }
   function follow(to: string, stage: string): void {
     if(to==='config'){ applyView('config'); histPush('config'); }
@@ -120,5 +120,5 @@ export function createPrimerScreen(R: ReaderContext): () => void {
   }
   Object.assign(R, { enterPrimer, exitPrimer, primerAvailable, redrawPrimer });
   return () => { ({ $, enterSurface, exitSurface, setDocTitle, projectLabel, onPrimerEscape, api, setCrumbs, enterBuilder, exitBuilder, histPush, histReplace,
-    gotoProjects, applyView, renderBuildChoiceStrip, setProjectJourney, deliverables, pathWithheld, stageRuns, playGroup } = R); };
+    gotoProjects, applyView, renderBuildChoiceStrip, setProjectJourney, deliverables, pathWithheld, stageRuns, playGroup, hasProjectConfig } = R); };
 }

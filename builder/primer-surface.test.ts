@@ -1,0 +1,40 @@
+// Boot reads primer.json before the decision matrix is loaded, so the loader asks for the matrix
+// itself: a "when" code the matrix lacks must keep the page away even on that first load.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { BuildMatrix } from '../core/build-lanes.js';
+
+const { loadProjectPrimer } = await import('./primer-surface.js');
+const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('../core/state-builder-docs.js');
+const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js');
+
+const matrix = { axes: [{ id: 'drive', values: [{ code: '2' }, { code: '4' }] }] };
+const primer = (codes: string[]) => ({
+  version: 1, title: 'Before you build', lead: 'Read first.',
+  sections: [{ id: 'choose', title: 'Choose', items: [{ id: 'frame', tag: 'Check', title: 'Frame', short: 'x', when: { drive: codes } }] }],
+});
+const served = (body: unknown): typeof fetch => () => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+
+const loaded = (): { title: string } | null => BUILDER_DOCS_STATE.PRIMER;
+
+async function boot(codes: string[]): Promise<number> {
+  setMatrix('MAT', null);
+  setBuilderDocs('PRIMER', null);
+  let loads = 0;
+  const ensureMatrix = async () => {
+    if (!MATRIX_STATE.MAT) { loads++; await Promise.resolve(); setMatrix('MAT', matrix as never); }
+    return MATRIX_STATE.MAT as BuildMatrix | null;
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try { await loadProjectPrimer('variants/projects/demo', ensureMatrix, served(primer(codes))); }
+  finally { console.warn = warn; }
+  return loads;
+}
+
+test('a primer is checked against a matrix that loads only after boot asks for it', async () => {
+  assert.equal(await boot(['6']), 1, 'the matrix is loaded for the check');
+  assert.equal(loaded(), null, 'a "when" code the matrix lacks keeps the page away');
+  await boot(['4']);
+  assert.equal(loaded()?.title, 'Before you build', 'a valid primer loads');
+});

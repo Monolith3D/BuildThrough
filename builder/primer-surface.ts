@@ -6,7 +6,9 @@ import { EXTERNAL_MARK_HTML, escHTML as esc } from '../core/primitives.js';
 import type { BuildMatrix } from '../core/build-lanes.js';
 import { primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.js';
 
-export async function loadPrimerDocument(base: string, matrix?: BuildMatrix | null, fetchImpl: typeof fetch = globalThis.fetch): Promise<PrimerDocument | null> {
+export type MatrixSource = () => Promise<BuildMatrix | null | undefined>;
+
+export async function loadPrimerDocument(base: string, ensureMatrix: MatrixSource = () => Promise.resolve(null), fetchImpl: typeof fetch = globalThis.fetch): Promise<PrimerDocument | null> {
   const root = String(base || '').replace(/\/+$/, '');
   const path = root + '/primer.json';
   if (!root || bundleLacksData(path)) return null;
@@ -14,7 +16,7 @@ export async function loadPrimerDocument(base: string, matrix?: BuildMatrix | nu
     const response = await fetchData(path, fetchImpl);
     if (!response.ok) return null;
     const doc: unknown = await response.json();
-    const problems = primerProblems(doc, matrix);
+    const problems = primerProblems(doc, await ensureMatrix());
     if (problems.length) { console.warn('[primer] ' + path + ' is left out: ' + problems.join('; ')); return null; }
     return doc as PrimerDocument;
   } catch (error) {
@@ -23,9 +25,9 @@ export async function loadPrimerDocument(base: string, matrix?: BuildMatrix | nu
   }
 }
 
-export async function loadProjectPrimer(base: string): Promise<void> {
+export async function loadProjectPrimer(base: string, ensureMatrix: MatrixSource = () => Promise.resolve(MATRIX_STATE.MAT), fetchImpl: typeof fetch = globalThis.fetch): Promise<void> {
   const project = projectLease();
-  const primer = await loadPrimerDocument(base, MATRIX_STATE.MAT);
+  const primer = await loadPrimerDocument(base, ensureMatrix, fetchImpl);
   if (project.current()) setBuilderDocs('PRIMER', primer);
 }
 
