@@ -8,6 +8,7 @@ import { MODEL_STATE } from './state-model.js';
 import { at } from './checked.js';
 import { THEME } from './theme.js';
 import { configChoiceRows, currentBuildId } from './config-summary.js';
+import { runtimeResourceURL } from './data-transport.js';
 import { selectedOccurrenceIds } from './matrix-selection.js';
 import { buildConfigLabel } from './build-lanes.js';
 import { childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
@@ -162,12 +163,16 @@ function orderingFileLinks(item:BomItem|null|undefined):ExternalLinkInput[]{
   return selected.length?selected:linksOf([String(item.name||'')]);
 }
 
-export function bomItemLinks(item:BomItem|null|undefined){
+function bomSourceLinks(item:BomItem|null|undefined){
   return normalizeExternalLinks([
     ...(item&&item.url?[{title:item.fileLabel||'File',url:item.url}]:[]),
     ...(item&&Array.isArray(item.external_links)?item.external_links:[]),
     ...orderingFileLinks(item)
   ]);
+}
+
+export function bomItemLinks(item:BomItem|null|undefined){
+  return bomSourceLinks(item).map(link=>({...link,url:runtimeResourceURL(link.url)}));
 }
 
 export function isDownloadableFileUrl(value:unknown){
@@ -598,11 +603,12 @@ export function configuredBom():Array<[string,BomItem[]]>{ return bomSections().
 export function allFileParts(){
   const seen=new Set<string>(), files:Array<BomItem&{url:string;fileLabel:string}>=[];
   aggregateBom().flatMap(([category,items])=>items.map(item=>({category,...item}))).forEach(item=>{
-    bomItemLinks(item).forEach(link=>{
-      if(seen.has(link.url)) return;
+    bomSourceLinks(item).forEach(link=>{
       if(link.url!==item.url&&!isDownloadableFileUrl(link.url)) return;
-      seen.add(link.url);
-      files.push({...item,url:link.url,fileLabel:link.title});
+      const url=runtimeResourceURL(link.url);
+      if(seen.has(url)) return;
+      seen.add(url);
+      files.push({...item,url,fileLabel:link.title});
     });
   });
   return files;
@@ -634,7 +640,7 @@ export function bomShopGroups<T extends BomItem>(items:T[]):Array<[string,T[]]>{
     .map(([shop,list])=>[shop,[...list].sort((a,b)=>shown(a).localeCompare(shown(b),undefined,{numeric:true}))]);
 }
 
-export function bomCsv(){
+export function bomCsvWriter():(sourceUrl?:(url:string)=>string)=>string{
   const quote=(value:unknown)=>{
     const text=String(value==null?'':value);
     return /[",\n\r]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
@@ -647,19 +653,26 @@ export function bomCsv(){
   const withOrdering=everyRow.some(row=>!!partOrdering(String(row.name||'')));
   const withProject=everyRow.some(row=>!!row.section);
   const withDonor=everyRow.some(row=>!!row.donor);
-  const header=[...(withProject?['Project']:[]),'Part Name','Quantity','Category','Kit','Per Kit','Source',...(withOrdering?['Where to buy','Order','Specification']:[]),...(withUnit?['Unit']:[]),...(withNote?['Note']:[]),...(withDonor?['Donor']:[])];
-  const lines=[header.map(quote).join(',')];
+  const header=[...(withProject?['Project']:[]),'Part Name','Quantity','Category','Kit','Per Kit','Source',...(withOrdering?['Where to buy','Order','Specification']:[]),...(withUnit?['Unit']:[]),...(withNote?['Note']:[]),...(withDonor?['Donor']:[])].map(quote).join(',');
   const ordered=(row:BomItem)=>{
     const ordering=row.donor?null:partOrdering(String(row.name||''));
     return [ordering?.shop?shopDisplayName(ordering.shop):'',orderHint(ordering,row.quantity),ordering?.spec||''];
   };
-  const line=(row:BomItem,category:string,kit:string)=>lines.push([...(withProject?[row.section||'']:[]),itemDisplayName(category,String(row.name||'')),row.quantity,categoryDisplayName(category),kit,
-    row.perKit??'',bomItemLinks(row).map(link=>link.url).join(' | '),...(withOrdering?ordered(row):[]),...(withUnit?[row.unit??'']:[]),...(withNote?[unquantified(row)?row.note:'']:[]),...(withDonor?[row.donor??'']:[])].map(quote).join(','));
+  const entries:Array<{before:unknown[];urls:string[];after:unknown[]}>=[];
+  const collect=(row:BomItem,category:string,kit:string)=>entries.push({
+    before:[...(withProject?[row.section||'']:[]),itemDisplayName(category,String(row.name||'')),row.quantity,categoryDisplayName(category),kit,row.perKit??''],
+    urls:bomItemLinks(row).map(link=>link.url),
+    after:[...(withOrdering?ordered(row):[]),...(withUnit?[row.unit??'']:[]),...(withNote?[unquantified(row)?row.note:'']:[]),...(withDonor?[row.donor??'']:[])],
+  });
   groups.forEach(([category,items])=>bomShopGroups(items).forEach(([,list])=>list.forEach(item=>{
-    line(item,category,'');
-    (item.kit?.items||[]).forEach(member=>line(member,category,String(item.name||'')));
+    collect(item,category,'');
+    (item.kit?.items||[]).forEach(member=>collect(member,category,String(item.name||'')));
   })));
-  return lines.join('\r\n');
+  return (sourceUrl=(url:string)=>url)=>[header,...entries.map(entry=>[...entry.before,entry.urls.map(sourceUrl).join(' | '),...entry.after].map(quote).join(','))].join('\r\n');
+}
+
+export function bomCsv(sourceUrl=(url:string)=>url){
+  return bomCsvWriter()(sourceUrl);
 }
 
 export function packageFolder(row:BomItem|null|undefined):string{

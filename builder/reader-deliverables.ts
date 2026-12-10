@@ -5,7 +5,7 @@ import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.j
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { fetchData } from '../core/data-transport.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsvWriter, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument } from '../core/bom.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -28,7 +28,7 @@ import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './abo
 import type { BomDocument, BomItem, BomSource } from '../core/bom.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { BomDetail, BomPreviewIndex } from './bom-details.js';
-import type { FailureLike, DeliveryFileRow, FailureDetailsOptions, ModeKeyResult, PreflightDocument, ErrorWithStatus, LoadDeliverablesOptions, BomCategory, BuilderBomItem, ZipConstructor, ZipFolder, PreflightSection } from './reader-surfaces.js';
+import type { FailureLike, DeliveryFileRow, FailureDetailsOptions, ModeKeyResult, PreflightDocument, ErrorWithStatus, LoadDeliverablesOptions, BomCategory, BuilderBomItem, ZipConstructor, PreflightSection } from './reader-surfaces.js';
 import type { ReaderContext } from './reader-context.js';
 
 export function createDeliverablesScreen(R: ReaderContext): () => void {
@@ -561,7 +561,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       return '<div class="pkgrow pkgfolder'+cls+'">'+FOLDER_MARK_HTML+esc(folder)+'<span>'+esc(note)+'</span></div>';
     };
     list.replaceChildren(htmlFragmentEl(
-      '<div class="pkgrow">'+esc(PACKAGE_SHEET_NAME)+'<span>open this first</span></div>'
+      '<div class="pkgrow">'+esc(PACKAGE_SHEET_NAME)+'<span>extract the ZIP, then open this</span></div>'
       +'<div class="pkgrow">checklist.js<span>the sheet\'s tick boxes</span></div>'
       +'<div class="pkgrow">'+esc(PACKAGE_NOTICE_NAME)+'<span>where the files come from, and their licences</span></div>'
       +ordered.map(([folder,count])=>folderRow(folder,count)).join('')));
@@ -649,7 +649,8 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     readonly rows: readonly DeliveryFileRow[];
     readonly wholeBuild: boolean;
     readonly generated: readonly ReturnType<typeof generatedPackageFiles>[number][];
-    readonly bomCsvText: string;
+    readonly formatBomCsv: (sourceUrl?: (url: string) => string) => string;
+    readonly baseHref: string;
     readonly noticeText: string;
     readonly publicLink: string;
     readonly stepFileName: string;
@@ -704,7 +705,8 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     return Object.freeze({
       dataset, datasetKey, projectLabel:label, buildId, stem,
       rows:Object.freeze(rows), wholeBuild, generated:Object.freeze(generated),
-      bomCsvText:bomCsv(),
+      formatBomCsv:bomCsvWriter(),
+      baseHref:location.href,
       noticeText:packageNoticeText({label, repo:source&&source.repo, repoLicense:source&&source.repoLicense}, rows.map(row=>row.url)),
       publicLink:publicBuildLink(),
       stepFileName,
@@ -714,8 +716,14 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     });
   }
 
-  async function packagePageHtml(sheet: SheetSnapshot, link: string, qrSvg: string, checklist: string,
-                                 failedUrls: ReadonlySet<string> = new Set(), stepNote=''): Promise<string> {
+  function packageSourceUrl(url: string, files: ReadonlyMap<string,string>, prefix='', baseHref=location.href): string {
+    const file=files.get(url);
+    if(file) return prefix+file.split('/').map(encodeURIComponent).join('/');
+    return URL.canParse(url,baseHref)?new URL(url,baseHref).href:url;
+  }
+
+  async function packagePageHtml(sheet: SheetSnapshot, link: string, qrSvg: string, checklist: string, files: ReadonlyMap<string,string>,
+                                 failedUrls: ReadonlySet<string> = new Set(), stepNote='', baseHref=location.href): Promise<string> {
     const css=(await Promise.all(sheet.stylesheetHrefs.map(href=>
       fetch(href).then(r=>r.ok?r.text():'').catch(()=>'')))).join('\n');
     const head=sheet.head, body=sheet.body, strip=sheet.strip, mark=sheet.mark;
@@ -787,6 +795,10 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       root.querySelector('#bomDonorControl')?.remove();
       stripBomDetails(root);
       markMissingFileRows(root, failedUrls);
+      root.querySelectorAll<HTMLAnchorElement>('td.filescell a[href]').forEach(anchor=>{
+        const href=anchor.getAttribute('href');
+        if(href) anchor.setAttribute('href',packageSourceUrl(href,files,'',baseHref));
+      });
       const bomSec=root.querySelector('#bomSec');
       const lines=filesFailureLines(failedUrls.size, stepNote);
       if(bomSec&&lines.length){ const missHost=document.createElement('div'); missHost.id='filesFailures'; missHost.replaceChildren(...lines); bomSec.appendChild(missHost); }
@@ -870,7 +882,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
           stepNote='The whole-build STEP could not be made, so it is not in the zip. '+stepFailureReason(error);
         }
       }
-      const folderFor=(row: DeliveryFileRow): ZipFolder=>zip.folder(packageFolder(row));
+      const packagedFiles=new Map<string,string>();
       const failed: FailureLike[]=[]; let done=0; const total=rows.length, CONC=3, TIMEOUT=30000;
       const fetchOne=async (row: DeliveryFileRow): Promise<void>=>{
         const ctrl=new AbortController(), to=setTimeout(()=>ctrl.abort(),TIMEOUT);
@@ -881,13 +893,15 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
             err.status=resp.status;
             throw err;
           }
-          folderFor(row).file(packagedFileName(row), await resp.arrayBuffer());
+          const folder=packageFolder(row), name=packagedFileName(row);
+          zip.folder(folder).file(name, await resp.arrayBuffer());
+          packagedFiles.set(row.url,folder+'/'+name);
         }
         catch(e){ failed.push(Object.assign(fetchFailure('file', row.url, e), {name:row.name||fileName(row.url), category:row.category||''})); }
         finally{ clearTimeout(to); done++; setP('Fetching the files · '+done+' of '+total+'…', fetchFrom+(DL_FETCH_TO-fetchFrom)*(done/total)); }
       };
       for(let i=0;i<rows.length;i+=CONC) await Promise.all(rows.slice(i,i+CONC).map(fetchOne));
-      zip.file(PACKAGE_BOM_FOLDER+'/'+PACKAGE_BOM_NAME, snapshot.bomCsvText);
+      zip.file(PACKAGE_BOM_FOLDER+'/'+PACKAGE_BOM_NAME, snapshot.formatBomCsv(url=>packageSourceUrl(url,packagedFiles,'../',snapshot.baseHref)));
       zip.file(PACKAGE_NOTICE_NAME, snapshot.noticeText);
       generated.forEach(file=>zip.folder(file.folder).file(file.name, file.text));
       const link=snapshot.publicLink;
@@ -896,7 +910,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
         .then(r=>r.ok?r.text():'').catch(()=>'');
       if(checklist) zip.file('checklist.js', checklist);
       const failedUrls=new Set(failed.map(miss=>String(miss.url||'')));
-      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, link, qrSvg, checklist, failedUrls, stepNote));
+      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, link, qrSvg, checklist, packagedFiles, failedUrls, stepNote, snapshot.baseHref));
       setP('Packing the files…', DL_ZIP_CREEP, true);
       const blob=await zip.generateAsync({type:'blob'});
       clickDownloadBlob(blob, snapshot.zipFileName);
