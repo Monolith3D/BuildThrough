@@ -79,6 +79,9 @@ test('normalizeCfg and pickCfgValue recompute size keys after exclusions and int
       ],
     });
     setConfiguration('cfgSize', { bx: 320 });
+    setConfiguration('treeCfg', { family: 'FL', mod: 'Y', size: '320' });
+    normalizeCfg('mod');
+    assert.deepEqual(cfg(), { family: 'FI', mod: 'Y', size: '300' }, 'normalizeCfg alone recomputes the key after resolution flips family');
     setConfiguration('treeCfg', { family: 'FL', mod: 'N', size: '300' });
     normalizeCfg();
     assert.deepEqual(cfg(), { family: 'FL', mod: 'N', size: '320' });
