@@ -58,7 +58,7 @@ const isSwept = (proof: OpResult['proof']): boolean => proof === 'opencascade' |
 export interface Finding { mover: string; moverPart: string; blocker: string; blockerPart: string; phase: string; atMm: number; reason?: string; accepted?: Said }
 export interface OpResult {
   instance: string; input: number; order: number; parts: string; kind: string
-  status: 'clear' | 'collision' | 'unchecked'
+  status: 'clear' | 'collision' | 'unchecked' | 'accepted'
   proof: 'boxes' | SweepProof | 'none'
   findings: Finding[]
   seatPartners: { mover: string; partner: string }[]
@@ -70,7 +70,7 @@ export interface OpResult {
   reused?: boolean
   unitParts?: { total: number; swept: number; reused: number; clearByBoxes: number }
 }
-export interface JoinSampleResult { join: string; sample: string; config: string; cached: boolean; ms: number; status: 'clear' | 'collision' | 'unchecked'; arrivals: OpResult[]; notRun?: boolean }
+export interface JoinSampleResult { join: string; sample: string; config: string; cached: boolean; ms: number; status: 'clear' | 'collision' | 'unchecked' | 'accepted'; arrivals: OpResult[]; notRun?: boolean }
 
 interface HingeFrame { axis: Vec3; origin: Vec3 }
 
@@ -877,7 +877,7 @@ function splitPieces(op: Operation, concurrent: boolean): Piece[] {
   return (op.concurrent ?? []).flatMap(c => split({ ...op, present: c.movers, displaced: c.displaced, ...(c.rotations ? { rotations: new Map([...(op.rotations ?? []), ...c.rotations]) } : {}) }, c.phases, true));
 }
 
-interface PieceResult { status: OpResult['status']; proof: OpResult['proof']; probes: number; bounds?: number; findings: Finding[]; seatPartners: OpResult['seatPartners']; deflectionExcused: string[]; threadExcused: string[]; reason?: string; reused?: boolean }
+interface PieceResult { status: 'clear' | 'collision' | 'unchecked'; proof: OpResult['proof']; probes: number; bounds?: number; findings: Finding[]; seatPartners: OpResult['seatPartners']; deflectionExcused: string[]; threadExcused: string[]; reason?: string; reused?: boolean }
 
 const nameOf = (project: Project, id: string): string => project.occ.get(id)?.name ?? id;
 
@@ -1512,9 +1512,11 @@ async function checkJoinsRead(project: Project, model: GraphModel, joins: string
   }, {fresh: true});
   const count = (list: JoinSampleResult[]) => {
     const arrivals = list.flatMap(r => r.arrivals);
+    const accepted = list.filter(r => r.status === 'accepted').length;
     return {
       checks: list.length,
       clear: list.filter(r => r.status === 'clear').length,
+      ...(accepted ? { accepted } : {}),
       collision: list.filter(r => r.status === 'collision').length,
       unchecked: list.filter(r => r.status === 'unchecked').length,
       arrivals: arrivals.length,
@@ -1524,9 +1526,31 @@ async function checkJoinsRead(project: Project, model: GraphModel, joins: string
       collidingArrivals: arrivals.filter(a => a.status === 'collision').length,
     };
   };
+  const walkAt = new Map(order.map((id, i) => [id, i]));
+  const familyAt = new Map(checks.map(({ family }, i) => [familyLabel(family), i]));
+  results.sort((a, b) => (familyAt.get(a.family) ?? 0) - (familyAt.get(b.family) ?? 0) || (walkAt.get(a.join) ?? 0) - (walkAt.get(b.join) ?? 0));
+  let covered = 0;
+  const said = !model.graph.acceptances?.length ? results : results.map(r => {
+    const arrivals = r.arrivals.map(a => {
+      const findings = a.findings.map(f => {
+        const wide = projectAcceptanceOf(model, { code: 'SWEEP_COLLISION', parts: [f.mover, f.blocker] });
+        if (!wide) return f;
+        covered++;
+        return { ...f, accepted: saidProjectWide(wide) };
+      });
+      const status: OpResult['status'] = a.status === 'collision' && findings.length > 0 && findings.every(f => f.accepted) ? 'accepted' : a.status;
+      return { ...a, status, findings };
+    });
+    const status: JoinSampleResult['status'] = r.status !== 'collision' ? r.status
+      : arrivals.some(a => a.status === 'collision') ? 'collision'
+      : arrivals.some(a => a.status === 'unchecked') ? 'unchecked'
+      : arrivals.some(a => a.status === 'accepted') ? 'accepted'
+      : r.status;
+    return { ...r, status, arrivals };
+  });
   const familiesOut = checks.map(({ family, sm }) => withProofScope(() => {
     const label = familyLabel(family);
-    const here = results.filter(r => r.family === label);
+    const here = said.filter(r => r.family === label);
     const catalog = catalogs.get(sm.sample.key);
     const open: { join: string; why: string }[] = [];
     const required = movingJoins(model, sm);
@@ -1542,18 +1566,8 @@ async function checkJoinsRead(project: Project, model: GraphModel, joins: string
     const status = open.length ? `partly checked: ${required.length - open.length} of ${required.length} joins have current answers (${open.slice(0, 6).map(o => `${o.join}: ${o.why}`).join('; ')})` : 'checked';
     return { family: label, checkedAt: sm.sample.label, status, joins: required.length, ...count(here), ...(open.length ? { notChecked: open.map(o => o.join) } : {}) };
   }, {fresh: true}));
-  const walkAt = new Map(order.map((id, i) => [id, i]));
-  const familyAt = new Map(checks.map(({ family }, i) => [familyLabel(family), i]));
-  results.sort((a, b) => (familyAt.get(a.family) ?? 0) - (familyAt.get(b.family) ?? 0) || (walkAt.get(a.join) ?? 0) - (walkAt.get(b.join) ?? 0));
-  let covered = 0;
-  const said = !model.graph.acceptances?.length ? results : results.map(r => ({ ...r, arrivals: r.arrivals.map(a => ({ ...a, findings: a.findings.map(f => {
-    const wide = projectAcceptanceOf(model, { code: 'SWEEP_COLLISION', parts: [f.mover, f.blocker] });
-    if (!wide) return f;
-    covered++;
-    return { ...f, accepted: saidProjectWide(wide) };
-  }) })) }));
-  const whole = said.filter(r => r.status === 'collision' && r.arrivals.every(a => a.status !== 'collision' || (a.findings.length > 0 && a.findings.every(f => f.accepted)))).length;
-  const summary = { ...count(results), ...(covered ? { acceptedProjectWide: { findings: covered, joins: whole } } : {}), ran, cached: hits, lanes: laneUse, ms: Math.round(performance.now() - t0) };
+  const whole = said.filter(r => r.status === 'accepted').length;
+  const summary = { ...count(said), ...(covered ? { acceptedProjectWide: { findings: covered, joins: whole } } : {}), ran, cached: hits, lanes: laneUse, ms: Math.round(performance.now() - t0) };
   return { summary, families: familiesOut, session: sessionInfo(), results: said };
 }
 
