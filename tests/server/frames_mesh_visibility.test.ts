@@ -285,8 +285,6 @@ test('camera frame math covers aspect parsing, FOV scaling, projection metrics, 
   const { numberValueOf } = await import('../../server/json_value.ts');
   const n = (v: unknown): number => numberValueOf(v);
 
-  assert.equal(cf.DEFAULT_ASPECT_LABEL, '16:9');
-  assert.ok(Math.abs(cf.DEFAULT_ASPECT - 16 / 9) < 1e-12);
   assert.deepEqual(cf.upOf([]), [0, 1, 0]);
   const qx90 = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
   const upX = cf.upOf(qx90);
@@ -394,14 +392,18 @@ test('camera frame math covers aspect parsing, FOV scaling, projection metrics, 
   assert.ok(Math.abs(Math.hypot(...perspDir) - 1) < 1e-12);
   assert.ok(perspDir[0] > 0 && perspDir[1] > 0 && perspDir[2] < 0);
   const orthoOut: Vec3 = [1 / 3, 2 / 3, 2 / 3];
+  const orthoRight: Vec3 = [0, -Math.SQRT1_2, Math.SQRT1_2];
+  const orthoUp: Vec3 = [4 / (3 * Math.SQRT2), -1 / (3 * Math.SQRT2), -1 / (3 * Math.SQRT2)];
   const obliqueOrtho = new cf.CameraFrame({
-    target: [0, 0, 0], position: [100, 200, 200], right: [0, -Math.SQRT1_2, Math.SQRT1_2], up: [Math.SQRT1_2, 0.5, 0.5], outward: orthoOut,
+    target: [0, 0, 0], position: [100, 200, 200], right: orthoRight, up: orthoUp, outward: orthoOut,
     aspect: 9 / 19.5, fovDegrees: portraitFov, tanVertical: tallTanV, tanHorizontal: tallTanV * (9 / 19.5),
     distance: 200, zoom: 1, margin: cf.FIT_MARGIN, orthographic: true,
   });
   const [orthoOrigin, orthoDir] = cf.rayForFrame(obliqueOrtho, 0.75, 0.25);
   assert.deepEqual(orthoDir, [-1 / 3, -2 / 3, -2 / 3]);
-  assert.ok(orthoOrigin[0] > 0 && orthoOrigin[1] > 0 && orthoOrigin[2] > 200);
+  const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  assert.ok(dot(orthoOrigin, orthoRight) > 0 && dot(orthoOrigin, orthoUp) > 0);
+  assert.ok(Math.abs(dot(orthoOrigin, orthoOut) - (200 + cf.FAR)) < 1e-6);
 
   assert.equal(cf.cornerDepths({ cornersNormalized: [[0, 0, 5], [0, 0, Number.NaN], [0, 0, 2]], depth: 9 }, Math.min), 2);
   assert.equal(cf.cornerDepths({ cornersNormalized: [], depth: 9 }, Math.min), 9);

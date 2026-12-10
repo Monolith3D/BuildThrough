@@ -18,7 +18,7 @@ import * as writer from '../../pipeline/dataset_registry_write.ts';
 import { validateDatasetRegistry } from '../../core/datasets.js';
 import * as descriptions from '../../pipeline/refresh_project_descriptions.ts';
 import { FileSystemError } from '../../server/errors.ts';
-import { replaceFile } from '../../server/files.ts';
+import { replaceFile, resolvePath } from '../../server/files.ts';
 import { parseBytes } from '../../server/storage_json.ts';
 import { applyFiles, captureTargets } from '../../server/studio_file_transaction.ts';
 import { at, must } from '../../server/checked.ts';
@@ -386,5 +386,5 @@ test('dataset registry helpers validate ids, labels, derived maps, file kinds, u
   assert.equal(path.basename(registry.localRegistryPath(missingFile)), registry.LOCAL_REGISTRY_NAME);
   assert.equal(registry.pathForReport(path.join(registry.registryConfig.BUILDER_ROOT, 'core', 'datasets.registry.json')), 'core/datasets.registry.json');
   const outsidePath = path.resolve(os.tmpdir(), 'outside-report-target.json');
-  assert.equal(registry.pathForReport(outsidePath), outsidePath.split(path.sep).join('/'));
+  assert.equal(registry.pathForReport(outsidePath), resolvePath(outsidePath).split(path.sep).join('/'));
 });

@@ -195,10 +195,10 @@ export function compilePlaybackStep(index:number):CompiledPlaybackStep{
   const S0=step.start||{visible:[],pose:{}},S1=step.finish||{visible:[],pose:{}},poses0=buildOverrides(S0.pose),poses1=buildOverrides(S1.pose),dur=(step.anim&&step.anim.duration)||600,delay=0;
   const record=timelineRecord(sequence,index),bundles=playbackTransformBundles(step),slots=playbackBuildSlots(step,bundles),movers=movingParts(step),moverSet=new Set(movers);
   const motionFor=(key:string,cv:number)=>{
-    const tracks=playbackTimelineTracks(record,key,cv),ids=new Set(tracks.map(track=>[track.target,+track.startMs||0,+track.durationMs||1].join('|')));
-    const hits=(item:PlaybackTransformBundle)=>((item.set||item.xf)&&item.targets?item.targets:[item.target]).some(target=>ids.has([target,item.startMs,item.durationMs].join('|')));
-    const bundle=bundles.find(item=>hits(item)&&item.tracks.some(track=>track.channel==='translation'))
-      ||bundles.find(item=>hits(item))
+    const tracks=playbackTimelineTracks(record,key,cv),owned=new Set(tracks);
+    const trans=new Set(tracks.filter(track=>track.channel==='translation'));
+    const bundle=bundles.find(item=>item.tracks.some(track=>trans.has(track)))
+      ||bundles.find(item=>item.tracks.some(track=>owned.has(track)))
       ||(!record?bundles.find(item=>transformMembers(item.target,new Set([key])).includes(key)):null)||null;
     const duration=bundle?.durationMs||dur,raw=Math.max(0,Number(bundle?.behaviors.staggerMs)||0);
     return {bundle,start:bundle?.startMs||0,duration,stagger:safeMagazineStagger(duration,raw,isMagazineBundle(bundle?.behaviors))};

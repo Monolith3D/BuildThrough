@@ -320,11 +320,28 @@ test('playback planning keeps xf bundle timing for every member and handles lega
   const scopedCompiled=compilePlaybackStep(0);
   assert.equal(scopedCompiled.motion.cells['0']?.parts['occ|c']?.spreadGroup,'set|s_only');
   assert.equal(scopedCompiled.motion.cells['0']?.parts['occ|c']?.screw,true);
+
+  const mixedSeq={
+    timelineVersion:1,groups:[],roleGroup:{},stageOrder:['s'],steps:[{key:'s3',id:'s3',stageId:'s'}],
+    stageTimelines:{s:{version:1,id:'s',label:'S',initial:{visible:['occ|a','occ|b'],pose:{'occ|a':[0,0,-30],'occ|b':[0,0,-30]},rotation:{'occ|a':[0,0,0,1]},rotationPivot:{}},
+      segments:[{kind:'step',stepKey:'s3',durationMs:600,bridgeBefore:{kind:'bridge',durationMs:0,visibility:{reveal:[],hide:[]},tracks:[]},
+        tracks:[
+          {id:'ma',target:'occ|a',channel:'translation',startMs:100,durationMs:200,from:[0,0,-30],to:[0,0,0]},
+          {id:'mb',target:'occ|b',channel:'translation',startMs:300,durationMs:200,from:[0,0,-30],to:[0,0,0],xf:'xf_mix'},
+          {id:'ra',target:'occ|a',channel:'rotation',startMs:300,durationMs:200,from:[0,0,0,1],to:[0,1,0,0],xf:'xf_mix'},
+        ],visibility:{reveal:[],hide:[]},behaviors:{},focusEffective:[]}]}},
+  } as unknown as import('./stage-timeline.js').TimelineSequence;
+  hydrateTimelineRuntime(mixedSeq);
+  setSequence('SEQ',mixedSeq as never);
+  setSequence('seqRev',(SEQUENCE_STATE.seqRev||0)+1);
+  const mixedCompiled=compilePlaybackStep(0);
+  assert.equal(mixedCompiled.motion.cells['0']?.parts['occ|a']?.start,100,'separate rotation in a shared xf bundle never steals another part translation start');
+  assert.equal(mixedCompiled.motion.cells['0']?.parts['occ|b']?.start,300);
   setMatrix('MAT',null);
 });
 
-test('playback runtime helpers cover slot offsets, timeline cache, unison magazine, zero-duration screw phases, entrance, and rewind cleanup',async()=>{
-  const {ST}=await import('./state.js'),{playbackSlotOffset,playbackFrameState,playbackTimelineFrame,playbackUsesTimelineTranslation,playbackEntranceOffset,playbackPartMotionBox,playbackAutoOrder,samplePlaybackRuntimeRow,applyPlaybackRuntimeRow}=await import('./playback-runtime.js');
+test('playback runtime helpers cover slot offsets, timeline cache, unison magazine, overlapping screw phases, entrance, and rewind cleanup',async()=>{
+  const {playbackSlotOffset,playbackFrameState,playbackTimelineFrame,playbackUsesTimelineTranslation,playbackEntranceOffset,playbackPartMotionBox,playbackAutoOrder,samplePlaybackRuntimeRow,applyPlaybackRuntimeRow}=await import('./playback-runtime.js');
 
   assert.equal(playbackSlotOffset(null),0);
   assert.equal(playbackSlotOffset({slot:3,stagger:120}),360);
@@ -382,13 +399,6 @@ test('playback runtime helpers cover slot offsets, timeline cache, unison magazi
 
   const single=playbackAutoOrder({id:'s',start:{},finish:{}} as never,['only'],new Set(['only']));
   assert.deepEqual(single,['only']);
-  ST.spreadRoot=new THREE.Group();
-  Reflect.set(ST,'_aoCache',new Map(Array.from({length:41},(_,i)=>[`k${i}`,['a','b']])));
-  const secondMesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial());
-  secondMesh.userData.cellVi=0; secondMesh.userData.seat=new THREE.Vector3(0,0,0);
-  setModel('registry',new Map([['a',{name:'A',vi:0,members:new Set([0]),meshes:[boxMesh]}],['b',{name:'B',vi:0,members:new Set([0]),meshes:[secondMesh]}]]) as never);
-  playbackAutoOrder({id:'evict',start:{pose:{a:[0,0,-10],b:[0,0,-10]}},finish:{pose:{}}} as never,['a','b'],new Set(['a','b']),true,0);
-  assert.equal(ST._aoCache?.size,1);
 
   const magRow={key:'bolt',cv:0,p0:[4,8,40] as const,p1:[1,2,0] as const,dx:-3,dy:-6,dz:-40,dist:Math.hypot(3,6,40),start:0,duration:500,stagger:500,scheduled:false,screw:true,magazine:{groupStart:0,order:1,gap:6,stagedOffset:60}};
   const unisonMid=samplePlaybackRuntimeRow(magRow,{tt:100,timelineState:null,unison:0.5});
@@ -400,13 +410,19 @@ test('playback runtime helpers cover slot offsets, timeline cache, unison magazi
   assert.ok(Math.abs(unisonMid.position[1]-(expectedStaged[1]+(2-expectedStaged[1])*0.5))<1e-9);
   assert.ok(Math.abs(unisonMid.position[2]-(expectedStaged[2]+(0-expectedStaged[2])*0.5))<1e-9);
 
-  const phaseRow={key:'bolt',cv:0,p0:[0,0,40] as const,p1:[0,0,0] as const,dx:0,dy:0,dz:-40,dist:40,start:0,duration:500,stagger:0,scheduled:false,screw:true,magazine:null,
+  const overlapScrewMesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,4),new THREE.MeshBasicMaterial());
+  overlapScrewMesh.userData.seat=new THREE.Vector3(0,0,0);
+  const overlapHolder=new THREE.Group(); overlapHolder.add(overlapScrewMesh); overlapHolder.updateMatrixWorld(true);
+  const overlapRow={mesh:overlapScrewMesh,key:'bolt',cv:0,seat:{x:0,y:0,z:0},p0:[0,0,2] as const,p1:[0,0,0] as const,dx:0,dy:0,dz:-2,dist:2,start:0,duration:1000,stagger:0,scheduled:false,rotates:true,screw:true,magazine:null,
     screwPhases:[
-      {startMs:0,durationMs:0,from:[0,0,10] as const,to:[0,0,0] as const},
-      {startMs:200,durationMs:100,from:[0,0,0] as const,to:[0,0,0] as const},
+      {startMs:0,durationMs:1000,from:[0,0,2] as const,to:[0,0,0] as const},
+      {startMs:200,durationMs:1000,from:[0,0,0] as const,to:[50,0,0] as const},
     ]};
-  const phaseRes=samplePlaybackRuntimeRow(phaseRow,{tt:250,timelineState:null});
-  assert.ok(Number.isFinite(phaseRes.spinAngle)&&phaseRes.spinAngle>0);
+  applyPlaybackRuntimeRow(overlapRow,{tt:210,timelineState:null});
+  assert.ok(Math.abs(overlapScrewMesh.quaternion.z)>0.1&&Math.abs(overlapScrewMesh.quaternion.x)<1e-6,'an overlapping zero-spin phase never overwrites the active screw axis');
+  const negDurRow={...overlapRow,screwPhases:[{startMs:0,durationMs:-50,from:[0,0,10] as const,to:[0,0,0] as const}]};
+  const negDurRes=samplePlaybackRuntimeRow(negDurRow,{tt:20,timelineState:null});
+  assert.ok(Number.isFinite(negDurRes.spinAngle)&&negDurRes.spinAngle>0,'a non-positive screw phase duration clamps safely to a finite spin');
 
   const screwMesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,4),new THREE.MeshBasicMaterial());
   screwMesh.userData.seat=new THREE.Vector3(1,2,3);

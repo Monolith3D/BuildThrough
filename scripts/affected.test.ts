@@ -548,7 +548,7 @@ test('importMaps ignores invalid or array maps, moduleCandidates picks longest p
     assert.ok(lines[0]?.includes(selection.base.slice(0, 12)));
     assert.ok(lines.includes('changed: 2 file(s)'));
     assert.ok(lines.includes('  builder/leaf.ts'));
-    assert.ok(lines.some(line => line.includes('affected: 2 of 15 tests')));
+    assert.ok(lines.some(line => /^affected: 2 of \d+ tests$/.test(line)));
   } finally {
     fs.rmSync(gitRoot, { recursive: true, force: true });
   }

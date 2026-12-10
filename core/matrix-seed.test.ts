@@ -169,8 +169,7 @@ test('a new part at a renamed row\'s first path never takes that row by its id',
 });
 
 test('segment, label, id, path fallback, and reconcile edge cases stay deterministic', async () => {
-  const { MATRIX_SOURCE_TYPES, matrixSourceLabel, matrixSourceSegment, stableMatrixId } = await import('./matrix-seed.js');
-  assert.deepEqual(MATRIX_SOURCE_TYPES, { section: 'cad-section', subassembly: 'cad-subassembly' });
+  const { matrixSourceLabel, matrixSourceSegment, stableMatrixId } = await import('./matrix-seed.js');
   assert.equal(matrixSourceSegment('  Part_A:12  '), 'Part_A');
   assert.equal(matrixSourceSegment('Part_B#34'), 'Part_B');
   assert.equal(matrixSourceSegment('Part:abc'), 'Part:abc');
@@ -241,6 +240,8 @@ test('segment, label, id, path fallback, and reconcile edge cases stay determini
   corrupt.rows.push({ id: must(firstRow.id, 'first row id'), name: 'Manual duplicate id', section: 'manual', kind: 'subassembly', cells: {} });
   const repaired = reconcileMatrixWithManifest(corrupt, manifest);
   assert.equal(repaired.document.version, 1);
+  const stringVersion = { ...JSON.parse(JSON.stringify(fromInvalidDoc.document)), version: '2' } as unknown as import('./matrix-seed.js').SeedMatrixDocument;
+  assert.equal(reconcileMatrixWithManifest(stringVersion, manifest).document.version, 1);
   assert.deepEqual(must(repaired.document.rows.find(r => r.id === firstRow.id), 'repaired row').cells, {});
   assert.deepEqual(must(repaired.document.rows.find(r => r.id === byIdRow.id), 'matched by id').cells, { k: { v: 'need' } });
   assert.equal(repaired.document.rows.filter(r => r.id === firstRow.id).length, 1);

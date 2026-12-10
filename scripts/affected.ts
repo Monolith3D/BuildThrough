@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isInside, samePath } from '../server/files.ts';
+import { isInside } from '../server/files.ts';
 import { BUILDER_FILES, PROJECT_DOCUMENT, configureProjects, projectAddress, projectsRoots } from '../server/project_files.ts';
 import { releasedProjectFolders } from './site.ts';
 
@@ -94,7 +94,7 @@ export async function changedFiles(root: string, baseRef: string, folders?: read
 export function projectFolderChanges(root: string, range: readonly string[], explicitFolders?: readonly string[]): string[] {
   const top = spawnSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).stdout.trim();
   const supplied = explicitFolders ?? (projectsRoots().length ? projectsRoots() : releasedProjectFolders());
-  const folders = supplied.filter(folder => top && (samePath(folder, top) || isInside(folder, top)) && fs.existsSync(path.join(folder, PROJECT_DOCUMENT)));
+  const folders = supplied.filter(folder => top && isInside(folder, top) && fs.existsSync(path.join(folder, PROJECT_DOCUMENT)));
   if (!folders.length) return [];
   const diff = spawnSync('git', ['-C', top, 'diff', '--name-only', '--no-renames', '-z', ...range, '--', ...folders], { encoding: 'utf8', maxBuffer: 2 ** 28 });
   if (diff.status !== 0) throw new AffectedError(`git diff of the project folders failed: ${diff.stderr.trim()}`);
