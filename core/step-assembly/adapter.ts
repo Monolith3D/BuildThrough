@@ -8,7 +8,8 @@ import { configureHiddenOccurrences, wholeBuildTab } from '../configure-hidden.j
 import { matrixSourceLabel } from '../matrix-seed.js';
 import type { ConfigureHidden, ConfigureHideGroup, ConfigureHideSequence } from '../configure-hidden.js';
 import type { PlacementPart } from '../placement.js';
-import { multiply, treeName } from './assembler.js';
+import { RECIPE_VERSION_RE } from '../dataset-schema.js';
+import { matrixProblems, multiply, treeName } from './assembler.js';
 import type { AssemblyInput, Matrix16, StepSource } from './assembler.js';
 
 export interface ManifestPart extends PlacementPart { occId:string;comp:string;path:string;name?:string;rel?:readonly string[];
@@ -46,7 +47,7 @@ export function configureHidden(config:MatrixConfig,sequence:ConfigureSequence|n
   return configureHiddenOccurrences(config,sequence,wholeBuildTab(matrixTabs(matrix)),occurrenceIds);
 }
 
-export const RECIPE_LINK=/\/CAD\/Recipes\/.+\.json$/i;
+export const RECIPE_LINK=/(?:^|\/)CAD\/Recipes\/(?!versions\/).+\.json$/i;
 
 export interface CadRecipeInstance {
   part:string;
@@ -117,11 +118,36 @@ export function subassemblyFolderLabel(url:string):string{
   return repositoryLabel(seg)||'Subassemblies';
 }
 
+function isPlainObject(value:unknown):value is Record<string,unknown>{
+  return !!value&&typeof value==='object'&&!Array.isArray(value);
+}
+
+function isSafeRecipePath(file:unknown):file is string{
+  if(typeof file!=='string'||!file||file.startsWith('/')||/[\\:?#]/.test(file)) return false;
+  return file.split('/').every(seg=>seg.length>0&&seg!=='.'&&seg!=='..');
+}
+
+function isSafeStepPath(file:unknown):file is string{
+  return isSafeRecipePath(file)&&/\.(?:step|stp)$/i.test(file);
+}
+
+function recipeRoot(recipeLink:string):string{
+  if(/\/CAD\/Recipes\/.+$/i.test(recipeLink)) return recipeLink.replace(/\/CAD\/Recipes\/.+$/i,'');
+  if(/^CAD\/Recipes\/.+$/i.test(recipeLink)) return '';
+  return recipeLink.replace(/(\/(?:blob|raw)\/[^/]+)\/.*$/,'$1');
+}
+
 export function recipePartLink(recipeLink:string,file:string):string{
-  const encoded=file.replace(/^\/+/,'').split('/').map(encodeURIComponent).join('/');
+  if(!isSafeRecipePath(file)) return '';
+  const encoded=file.split('/').map(encodeURIComponent).join('/');
   if(/\/CAD\/Recipes\/.+$/i.test(recipeLink)) return recipeLink.replace(/\/CAD\/Recipes\/.+$/i,'/'+encoded);
   if(/^CAD\/Recipes\/.+$/i.test(recipeLink)) return encoded;
   return recipeLink.replace(/(\/(?:blob|raw)\/[^/]+\/).*$/,'$1'+encoded);
+}
+
+export function recipeVersionLink(recipeLink:string,version:string):string{
+  if(!RECIPE_VERSION_RE.test(version)) return '';
+  return recipePartLink(recipeLink,'CAD/Recipes/versions/'+version+'.json');
 }
 
 function cleanMatrix16(m:readonly number[]):number[]{
@@ -135,18 +161,19 @@ function cleanMatrix16(m:readonly number[]):number[]{
 }
 
 function globMatch(text:string,pattern:string):boolean{
+  const compact=pattern.replace(/\*+/g,'*');
   let re='^';
-  for(let i=0;i<pattern.length;i++){
-    const ch=pattern.charAt(i);
+  for(let i=0;i<compact.length;i++){
+    const ch=compact.charAt(i);
     if(ch==='*'){ re+='.*';continue; }
     if(ch==='?'){ re+='.';continue; }
     if(ch==='['){
       let j=i+1;
-      if(j<pattern.length&&pattern.charAt(j)==='!') j++;
-      if(j<pattern.length&&pattern.charAt(j)===']') j++;
-      while(j<pattern.length&&pattern.charAt(j)!==']') j++;
-      if(j<pattern.length){
-        let body=pattern.slice(i+1,j).replace(/\\/g,'\\\\');
+      if(j<compact.length&&compact.charAt(j)==='!') j++;
+      if(j<compact.length&&compact.charAt(j)===']') j++;
+      while(j<compact.length&&compact.charAt(j)!==']') j++;
+      if(j<compact.length){
+        let body=compact.slice(i+1,j).replace(/\\/g,'\\\\');
         if(body.startsWith('!')) body='^'+body.slice(1);
         else if(body.startsWith('^')) body='\\'+body;
         re+='['+body+']';
@@ -240,10 +267,54 @@ export function applyRecipeOverlay(recipe:CadRecipe,overlays:readonly RecipeVers
   };
 }
 
+function isCadRecipeInstance(value:unknown):value is CadRecipeInstance{
+  if(!isPlainObject(value)) return false;
+  if(typeof value.part!=='string'||!value.part.trim()||typeof value.name!=='string'||!value.name.trim()) return false;
+  if(matrixProblems(value.m).length) return false;
+  if(value.c!==undefined&&(!Array.isArray(value.c)||value.c.length!==3||!value.c.every(v=>typeof v==='number'&&Number.isFinite(v)))) return false;
+  if(value.group!==undefined&&typeof value.group!=='string') return false;
+  return true;
+}
+
 export function isCadRecipe(value:unknown):value is CadRecipe{
-  if(!value||typeof value!=='object') return false;
-  const doc=value as Record<string,unknown>;
-  return typeof doc.recipe==='string'&&Array.isArray(doc.instances)&&!!doc.files&&typeof doc.files==='object'&&!Array.isArray(doc.files);
+  if(!isPlainObject(value)) return false;
+  if(typeof value.recipe!=='string'||!value.recipe.trim()) return false;
+  if(!Array.isArray(value.instances)||!value.instances.every(isCadRecipeInstance)) return false;
+  if(!isPlainObject(value.files)) return false;
+  return Object.entries(value.files).every(([key,file])=>key.trim().length>0&&isSafeStepPath(file));
+}
+
+function isRecipePartSwap(value:unknown):value is RecipePartSwap{
+  if(!isPlainObject(value)) return false;
+  if(typeof value.replacePart!=='string'||!value.replacePart.trim()||typeof value.withPart!=='string'||!value.withPart.trim()) return false;
+  if(value.file!==undefined&&!isSafeStepPath(value.file)) return false;
+  if(value.transform!==undefined&&matrixProblems(value.transform).length) return false;
+  if(value.matchRecipes!==undefined&&typeof value.matchRecipes!=='string'&&(!Array.isArray(value.matchRecipes)||!value.matchRecipes.every(p=>typeof p==='string'))) return false;
+  if(value.renameInstance!==undefined&&typeof value.renameInstance!=='boolean') return false;
+  if(value.status!==undefined&&typeof value.status!=='string') return false;
+  return true;
+}
+
+function isRecipeOverride(value:unknown):value is RecipeOverride{
+  if(!isPlainObject(value)) return false;
+  if(value.removeParts!==undefined&&(!Array.isArray(value.removeParts)||!value.removeParts.every(p=>typeof p==='string'))) return false;
+  if(value.replaceInstances!==undefined&&(!Array.isArray(value.replaceInstances)||!value.replaceInstances.every(isCadRecipeInstance))) return false;
+  if(value.addInstances!==undefined&&(!Array.isArray(value.addInstances)||!value.addInstances.every(isCadRecipeInstance))) return false;
+  if(value.files!==undefined&&(!isPlainObject(value.files)||!Object.entries(value.files).every(([key,file])=>key.trim().length>0&&isSafeStepPath(file)))) return false;
+  if(value.status!==undefined&&typeof value.status!=='string') return false;
+  if(value.notes!==undefined&&typeof value.notes!=='string') return false;
+  return true;
+}
+
+export function isRecipeVersionOverlay(value:unknown):value is RecipeVersionOverlay{
+  if(!isPlainObject(value)) return false;
+  if(value.version!==undefined&&(typeof value.version!=='string'||!RECIPE_VERSION_RE.test(value.version))) return false;
+  if(value.extends!==undefined&&value.extends!==null&&(typeof value.extends!=='string'||!RECIPE_VERSION_RE.test(value.extends))) return false;
+  if(value.channel!==undefined&&typeof value.channel!=='string') return false;
+  if(value.description!==undefined&&typeof value.description!=='string') return false;
+  if(value.partSwaps!==undefined&&(!Array.isArray(value.partSwaps)||!value.partSwaps.every(isRecipePartSwap))) return false;
+  if(value.recipeOverrides!==undefined&&(!isPlainObject(value.recipeOverrides)||!Object.values(value.recipeOverrides).every(isRecipeOverride))) return false;
+  return true;
 }
 
 export function recipeSources(
@@ -260,7 +331,8 @@ export function recipeSources(
     const seats=seated(instance);
     if(!seats.length) return;
     const file=recipe.files[instance.part];
-    const url=file?sourceUrl(recipePartLink(link,file)):null;
+    const resolved=file?recipePartLink(link,file):'';
+    const url=resolved?sourceUrl(resolved):null;
     if(!url){ missing.push({what:instance.part,file:label,reason:'its recipe names no part file for it'});return; }
     const sub=instance.group?instance.group.split('/').map(treeName).filter(Boolean):[];
     const group=[folder,label,...(place?[place]:[]),...sub], partName=treeName(instance.name);
@@ -272,8 +344,42 @@ export function recipeSources(
   return [...out.values()];
 }
 
+const MAX_OVERLAY_DEPTH=8;
+
+async function fetchRootOverlayChain(
+  context:Pick<StepAdapterContext,'sourceUrl'|'fetchJson'>,
+  sampleLink:string,
+  version:string
+):Promise<RecipeVersionOverlay[]|null>{
+  const chain:RecipeVersionOverlay[]=[];
+  const seen=new Set<string>();
+  let cur:string|null|undefined=version;
+  while(cur){
+    if(seen.has(cur)) throw new Error('Recipe version cycle at '+cur);
+    if(seen.size>=MAX_OVERLAY_DEPTH) throw new Error('Recipe version chain is too deep at '+cur);
+    seen.add(cur);
+    const link=recipeVersionLink(sampleLink,cur);
+    const url=link?context.sourceUrl(link):null;
+    if(!url){
+      if(cur===version) return null;
+      throw new Error('Recipe version '+cur+' could not be loaded');
+    }
+    let raw:unknown;
+    try{ raw=await context.fetchJson(url); }
+    catch(_){
+      if(cur===version) return null;
+      throw new Error('Recipe version '+cur+' could not be loaded');
+    }
+    if(!isRecipeVersionOverlay(raw)) throw new Error('Recipe version '+cur+' has an invalid shape');
+    chain.push(raw);
+    cur=raw.extends;
+  }
+  chain.reverse();
+  return chain;
+}
+
 export async function fetchRowRecipes(
-  context:Pick<StepAdapterContext,'matrix'|'sourceUrl'|'fetchJson'>,
+  context:Pick<StepAdapterContext,'matrix'|'sourceUrl'|'fetchJson'|'recipeVersion'|'recipeOverlays'>,
   build:ResolvedStepBuild,
   overlays:readonly RecipeVersionOverlay[]=[]
 ):Promise<Map<string,CadRecipe>>{
@@ -281,11 +387,31 @@ export async function fetchRowRecipes(
   const winners=new Set(build.rows.map(String));
   const links=new Set((matrix?.rows||[]).filter(row=>row.kind!=='option'&&winners.has(String(row.id||row.name)))
     .map(row=>rowStepLink(row)).filter((link):link is string=>!!link&&RECIPE_LINK.test(link)));
+  const direct=overlays.length?overlays:context.recipeOverlays?.length?context.recipeOverlays:null;
+  if(direct&&!direct.every(isRecipeVersionOverlay)) throw new Error('Recipe overlay has an invalid shape');
+  const rootOverlays=new Map<string,readonly RecipeVersionOverlay[]>();
+  const version=direct?undefined:context.recipeVersion?.trim()||undefined;
+  if(version&&links.size){
+    if(!RECIPE_VERSION_RE.test(version)) throw new Error('Invalid recipe version '+version);
+    const sampleByRoot=new Map<string,string>();
+    for(const link of links){
+      const root=recipeRoot(link);
+      if(!sampleByRoot.has(root)) sampleByRoot.set(root,link);
+    }
+    let resolvedRoots=0;
+    await Promise.all([...sampleByRoot.entries()].map(async ([root,sampleLink])=>{
+      const chain=await fetchRootOverlayChain(context,sampleLink,version);
+      if(chain){ resolvedRoots++; rootOverlays.set(root,chain); }
+    }));
+    if(!resolvedRoots) throw new Error('Recipe version '+version+' could not be loaded');
+  }
   const recipes=new Map<string,CadRecipe>();
   await Promise.all([...links].map(async link=>{
     const url=context.sourceUrl(link);
     const recipe=url?await context.fetchJson(url).catch(()=>null):null;
-    if(isCadRecipe(recipe)) recipes.set(link,overlays.length?applyRecipeOverlay(recipe,overlays):recipe);
+    if(!isCadRecipe(recipe)) return;
+    const active=direct||rootOverlays.get(recipeRoot(link))||[];
+    recipes.set(link,active.length?applyRecipeOverlay(recipe,active):recipe);
   }));
   return recipes;
 }
@@ -306,6 +432,8 @@ export interface StepAdapterContext {
   ownGantry?:boolean|undefined;
   gantrySize?:Readonly<{x:number;y:number}>|null|undefined;
   sizing?:SizingDocument|null|undefined;
+  recipeVersion?:string|undefined;
+  recipeOverlays?:readonly RecipeVersionOverlay[]|undefined;
   sourceUrl:(url:string)=>string|null;
   nameOf:(comp:string,occId?:string)=>string;
   fetchJson:(path:string)=>Promise<unknown>;

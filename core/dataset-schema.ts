@@ -1,5 +1,6 @@
 export const SCHEMA_VERSION=3;
 export const DATASET_ID_RE=/^[a-z0-9][a-z0-9-]*$/;
+export const RECIPE_VERSION_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const REQUIRED_PATH_FIELDS=['manifest','base','lib','appearances','derivedDir'] as const;
 export const OPTIONAL_PATH_FIELDS=['matrix','form'] as const;
 export const DERIVED_FILES={bom:'bom.json',provenance:'provenance.json'} as const;
@@ -10,7 +11,7 @@ export const PRINTER_ROLES=['frame','gantry','mod'] as const;
 export const ROW_FIELDS:ReadonlySet<string>=new Set([
   'project','projectLabel','label','seq','instanced','derived',...REQUIRED_PATH_FIELDS,...OPTIONAL_PATH_FIELDS,
   'repo','repoLicense','description','generated','libParts','modelChunks','sceneLibraries','partNames','compose','printer',
-  'stepAdapter','kitRepository',
+  'stepAdapter','kitRepository','recipeVersion',
   'geometry',
 ]);
 
@@ -61,6 +62,7 @@ export function checkDatasetRow(id:string,row:Row,documentsDir:string):void{
   if(row.repo!==undefined&&(typeof row.repo!=='string'||!REPO_RE.test(row.repo))) throw new Error(`${id}: repo must be owner/name`);
   if(row.kitRepository!==undefined&&(typeof row.kitRepository!=='string'||!REPO_RE.test(row.kitRepository))) throw new Error(`${id}: kitRepository must be owner/name`);
   if(row.stepAdapter!==undefined&&(typeof row.stepAdapter!=='string'||!DATASET_ID_RE.test(row.stepAdapter))) throw new Error(`${id}: stepAdapter must be an adapter id`);
+  if(row.recipeVersion!==undefined&&(typeof row.recipeVersion!=='string'||!RECIPE_VERSION_RE.test(row.recipeVersion))) throw new Error(`${id}: recipeVersion must be a version slug`);
   if(row.repoLicense!==undefined&&(typeof row.repoLicense!=='string'||!row.repoLicense.trim()||row.repoLicense.length>60||/[\r\n]/.test(row.repoLicense))) throw new Error(`${id}: repoLicense must be one short line`);
   if(row.description!==undefined){
     if(typeof row.description!=='string') throw new Error(`${id}: description must be a string`);

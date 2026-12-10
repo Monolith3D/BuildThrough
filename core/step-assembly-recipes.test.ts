@@ -23,14 +23,17 @@ const {
   configureHidden,
   fetchRowRecipes,
   isCadRecipe,
+  isRecipeVersionOverlay,
   recipePartLink,
+  recipeVersionLink,
   rowStepLink,
   subassemblyFileLabel,
   subassemblyFolderLabel,
 } = await import('./step-assembly/adapter.js');
+const { checkDatasetRow, RECIPE_VERSION_RE } = await import('./dataset-schema.js');
 const { IDENTITY, multiply } = await import('./step-assembly/assembler.js');
 const { invertRigid } = await import('./step-assembly/step-structure.js');
-const { linksStepFiles, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.js');
+const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.js');
 const {
   SIZED_SUBASSEMBLY_GROUPS,
   sizedSubassembliesAdapter,
@@ -796,4 +799,238 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
   });
   assert.deepEqual(broken.input.sources, []);
   assert.deepEqual(broken.missing, [{ what: 'compact panel mount', file: 'compact panel mount', reason: 'its recipe could not be read' }]);
+});
+
+test('recipe and overlay validators reject path traversal, version links, bad matrices, and malformed schemas', () => {
+  const motionLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/Front_left/Printed_2WD_FL_6mm.json';
+  const versionUrl = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/versions/1.6-dev.json';
+  assert.equal(RECIPE_LINK.test('CAD/Recipes/Front_left/Printed_2WD_FL_6mm.json'), true);
+  assert.equal(RECIPE_LINK.test(versionUrl), false);
+  assert.equal(RECIPE_LINK.test('CAD/Recipes/versions/1.5-public.json'), false);
+  assert.equal(linksStepFiles({ rows: [{ files: [{ url: versionUrl }] }] }), false);
+
+  assert.equal(recipeVersionLink(motionLink, '1.6-dev'), versionUrl);
+  assert.equal(recipeVersionLink('CAD/Recipes/compact.json', '1.5-public'), 'CAD/Recipes/versions/1.5-public.json');
+  assert.equal(recipeVersionLink(motionLink, '../escape'), '');
+  assert.equal(recipeVersionLink(motionLink, 'bad/slash'), '');
+  assert.equal(recipePartLink(motionLink, '../secret.step'), '');
+  assert.equal(recipePartLink(motionLink, 'CAD/Parts/../../secret.step'), '');
+  assert.equal(recipePartLink(motionLink, '/etc/passwd'), '');
+  assert.equal(recipePartLink(motionLink, 'https://evil.example/part.step'), '');
+  assert.equal(recipePartLink(motionLink, 'CAD\\Parts\\a.step'), '');
+
+  const validRecipe: CadRecipe = {
+    recipe: 'Station/Base',
+    files: { PartA: 'CAD/Parts/Printed/PartA.step' },
+    instances: [{ part: 'PartA', name: 'PartA:1', m: [...IDENTITY], c: [0, 0, 0] }],
+  };
+  assert.equal(isCadRecipe(validRecipe), true);
+  assert.equal(isCadRecipe({ ...validRecipe, recipe: '   ' }), false);
+  assert.equal(isCadRecipe({ ...validRecipe, files: { PartA: '../escape.step' } }), false);
+  assert.equal(isCadRecipe({ ...validRecipe, files: { PartA: 'CAD/Parts/not-a-step.json' } }), false);
+  assert.equal(isCadRecipe({ ...validRecipe, instances: [{ part: 'PartA', name: 'PartA:1', m: [1, 0, 0] }] }), false);
+  assert.equal(isCadRecipe({ ...validRecipe, instances: [{ part: 'PartA', name: 'PartA:1', m: [...IDENTITY.slice(0, 15), 2] }] }), false);
+  assert.equal(isCadRecipe({ ...validRecipe, instances: [{ part: 'PartA', name: 'PartA:1', m: [...IDENTITY], c: [1, Number.NaN, 0] }] }), false);
+
+  const validOverlay: RecipeVersionOverlay = {
+    version: '1.6-dev',
+    channel: 'dev',
+    extends: '1.5-public',
+    partSwaps: [{
+      matchRecipes: ['Station/*'],
+      replacePart: 'PartA',
+      withPart: 'PartB',
+      file: 'CAD/Parts/Printed/PartB.step',
+      transform: translationMatrix(0, 0, 1),
+      renameInstance: true,
+    }],
+    recipeOverrides: {
+      'Station/Base': {
+        removeParts: ['OldPart'],
+        addInstances: [{ part: 'Washer', name: 'Washer:1', m: [...IDENTITY] }],
+        files: { Washer: 'CAD/Parts/Standard/Washer.step' },
+      },
+    },
+  };
+  assert.equal(isRecipeVersionOverlay(validOverlay), true);
+  assert.equal(isRecipeVersionOverlay({ ...validOverlay, version: '../bad' }), false);
+  assert.equal(isRecipeVersionOverlay({ ...validOverlay, extends: 'a/b' }), false);
+  assert.equal(isRecipeVersionOverlay({ ...validOverlay, partSwaps: [{ replacePart: 'A', withPart: 'B', file: '../bad.step' }] }), false);
+  assert.equal(isRecipeVersionOverlay({ ...validOverlay, partSwaps: [{ replacePart: 'A', withPart: 'B', transform: [1, 2, 3] }] }), false);
+  assert.equal(isRecipeVersionOverlay({ ...validOverlay, recipeOverrides: { X: { files: { A: 'CAD/Parts/bad.json' } } } }), false);
+
+  assert.equal(RECIPE_VERSION_RE.test('1.6-dev'), true);
+  assert.equal(RECIPE_VERSION_RE.test('../1.6'), false);
+  const baseRow = {
+    project: 'sample', projectLabel: 'Sample', label: 'Sample',
+    manifest: 'variants/projects/sample/manifest.json',
+    base: 'variants/projects/sample/',
+    lib: 'variants/projects/sample/shared.glb',
+    appearances: 'variants/projects/sample/appearances.json',
+    derivedDir: 'variants/projects/sample/derived/',
+    seq: 'variants/projects/sample/seq.json',
+    instanced: true,
+    derived: { bom: true, provenance: true },
+  };
+  assert.doesNotThrow(() => checkDatasetRow('sample', { ...baseRow, recipeVersion: '1.6-dev' }, 'variants/'));
+  assert.throws(() => checkDatasetRow('sample', { ...baseRow, recipeVersion: '../bad' }, 'variants/'), /recipeVersion/);
+});
+
+test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and recipeVersion extends chains', async () => {
+  const fx = buildSizedSubassemblyFixture();
+  const config: Record<string, string> = { type: 'FL', drive: 'A', belt: '9' };
+  const sequence: ConfigureSequence = { groups: [] };
+  const frontLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Front_left/Kit_AWD_FL_9mm.json';
+  const zJointLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Z_joint/Kit_Hybrid_FL_9mm_A.json';
+  const xEndstopLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/X_endstop/X_endstop.json';
+  const xExtrusionLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/Extrusions/X_extrusion.json';
+
+  const baseRecipes = new Map<string, CadRecipe>([
+    [frontLink, {
+      recipe: 'Front_left/Kit_AWD_FL_9mm',
+      files: { 'KIT9-FLA': 'CAD/Parts/CNC milled/KIT9-FLA.step' },
+      instances: [{ part: 'KIT9-FLA', name: 'KIT9-FLA:1', m: [...IDENTITY] }],
+    }],
+    [zJointLink, {
+      recipe: 'Z_joint/Kit_Hybrid_FL_9mm_A',
+      files: { 'KIT9-ZJA': 'CAD/Parts/CNC milled/KIT9-ZJA.step' },
+      instances: [{ part: 'KIT9-ZJA', name: 'KIT9-ZJA:1', m: [...IDENTITY] }],
+    }],
+    [xEndstopLink, {
+      recipe: 'X_endstop/X_endstop',
+      files: { 'X_endstop_body': 'CAD/Parts/FDM printed/X_endstop_body.step' },
+      instances: [{ part: 'X_endstop_body', name: 'X_endstop_body:1', m: [...IDENTITY] }],
+    }],
+    [xExtrusionLink, {
+      recipe: 'Extrusions/X_extrusion',
+      files: {},
+      instances: [],
+    }],
+  ]);
+
+  const v15Public: RecipeVersionOverlay = {
+    version: '1.5-public',
+    channel: 'public',
+    extends: null,
+    partSwaps: [{
+      matchRecipes: 'X_endstop/*',
+      replacePart: 'X_endstop_body',
+      withPart: 'X_endstop_body_r15',
+      file: 'CAD/Parts/FDM printed/X_endstop_body_r15.step',
+      renameInstance: true,
+    }],
+  };
+  const v16Dev: RecipeVersionOverlay = {
+    version: '1.6-dev',
+    channel: 'dev',
+    extends: '1.5-public',
+    partSwaps: [{
+      matchRecipes: 'X_endstop/*',
+      replacePart: 'X_endstop_body_r15',
+      withPart: 'X_endstop_body_r16',
+      file: 'CAD/Parts/FDM printed/X_endstop_body_r16.step',
+      transform: translationMatrix(0, 0, 2),
+      renameInstance: true,
+    }],
+  };
+
+  const versionDocs = new Map<string, unknown>([
+    [must(sourceUrl(recipeVersionLink(xEndstopLink, '1.5-public')), 'v15 url'), v15Public],
+    [must(sourceUrl(recipeVersionLink(xEndstopLink, '1.6-dev')), 'v16 url'), v16Dev],
+  ]);
+
+  setMatrix('MAT', fx.recipeMatrix);
+  setProject('DS', datasetRow({ project: 'motion', base: 'variants/projects/motion/' }));
+  setProject('projKey', 'motion');
+  setModel('registry', new Map());
+
+  const fetchWithVersions = async (path: string): Promise<unknown> => {
+    if (path.endsWith('members.json')) return fx.members;
+    if (path.endsWith('step_seats.json')) return { seats: fx.seats, frames: fx.frameSeats };
+    if (path.endsWith('.profile.json')) {
+      const id = must(path.split('/').pop(), 'profile').replace('.profile.json', '');
+      return fx.sections[id];
+    }
+    if (versionDocs.has(path)) return versionDocs.get(path);
+    for (const [link, rec] of baseRecipes) if (sourceUrl(link) === path) return rec;
+    throw new Error('HTTP 404 ' + path);
+  };
+
+  const versioned = await sizedSubassembliesAdapter.manifest({
+    project: 'motion', base: 'variants/projects/motion/', label: 'Motion Assembly',
+    config, build: null, matrix: fx.recipeMatrix, parts: fx.parts, sequence,
+    smartObjects: null, sizing: fx.sizing, recipeVersion: '1.6-dev',
+    sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
+  });
+  assert.deepEqual(versioned.missing, []);
+  const endstopR16 = must(versioned.input.sources.find(s => s.url.endsWith('/Motion_CAD/main/CAD/Parts/FDM%20printed/X_endstop_body_r16.step')), 'v16 swapped endstop');
+  assert.equal(endstopR16.partName, 'X endstop body r16');
+  assert.ok(near(at(must(endstopR16.seats, 'r16 seats'), 0), translationMatrix(-120, 0, 22), 1e-9));
+  assert.ok(versioned.input.sources.some(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/CNC%20milled/KIT9-FLA.step')), 'secondary repo without 1.6-dev keeps base recipes');
+
+  const directOverlayResult = await stationFilesAdapter.manifest({
+    project: 'addon', base: 'variants/projects/addon/', label: 'Addon',
+    config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
+    matrix: {
+      axes: [{ id: 'size', values: [{ code: '1', default: true }] }],
+      rows: [{ id: 'row-a', section: 'Main', occurrences: ['occ-a'], files: [{ url: xEndstopLink }] }],
+    } as unknown as MatrixDocument,
+    parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
+    sequence, smartObjects: null, recipeOverlays: [v15Public, v16Dev],
+    sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
+  });
+  assert.deepEqual(directOverlayResult.missing, []);
+  assert.ok(directOverlayResult.input.sources.some(s => s.url.endsWith('/CAD/Parts/FDM%20printed/X_endstop_body_r16.step')));
+
+  await assert.rejects(
+    () => fetchRowRecipes(
+      { matrix: fx.recipeMatrix, sourceUrl, fetchJson: fetchWithVersions, recipeVersion: '9.9-missing' },
+      { config, rows: ['row-xend'] },
+    ),
+    /could not be loaded/,
+  );
+
+  const cyclicDocs = new Map<string, unknown>([
+    [must(sourceUrl(recipeVersionLink(xEndstopLink, 'loop-a')), 'loop-a'), { version: 'loop-a', extends: 'loop-b' }],
+    [must(sourceUrl(recipeVersionLink(xEndstopLink, 'loop-b')), 'loop-b'), { version: 'loop-b', extends: 'loop-a' }],
+  ]);
+  await assert.rejects(
+    () => fetchRowRecipes(
+      {
+        matrix: fx.recipeMatrix, sourceUrl, recipeVersion: 'loop-a',
+        fetchJson: async url => { if (cyclicDocs.has(url)) return cyclicDocs.get(url); throw new Error('404'); },
+      },
+      { config, rows: ['row-xend'] },
+    ),
+    /cycle/i,
+  );
+
+  const brokenParentDocs = new Map<string, unknown>([
+    [must(sourceUrl(recipeVersionLink(xEndstopLink, 'child-only')), 'child'), { version: 'child-only', extends: 'missing-parent' }],
+  ]);
+  await assert.rejects(
+    () => fetchRowRecipes(
+      {
+        matrix: fx.recipeMatrix, sourceUrl, recipeVersion: 'child-only',
+        fetchJson: async url => { if (brokenParentDocs.has(url)) return brokenParentDocs.get(url); throw new Error('404'); },
+      },
+      { config, rows: ['row-xend'] },
+    ),
+    /missing-parent/,
+  );
+
+  const prevLocation = globalThis.location;
+  try {
+    setMatrix('MAT', fx.recipeMatrix);
+    setProject('DS', datasetRow({ project: 'motion', base: 'variants/projects/motion/', stepAdapter: 'sized-subassemblies', recipeVersion: '1.5-public' }));
+    setProject('projKey', 'motion');
+    globalThis.location = ({ search: '?builder=1', pathname: '/builder.html', hostname: 'example.test', href: 'https://example.test/builder.html?builder=1' }) as unknown as Location;
+    assert.equal(captureStepAssemblyContext()?.recipeVersion, '1.5-public');
+    globalThis.location = ({ search: `?builder=1&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev`, pathname: '/builder.html', hostname: 'localhost', href: `http://localhost:8785/builder.html?builder=1&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev` }) as unknown as Location;
+    assert.equal(captureStepAssemblyContext()?.recipeVersion, '1.6-dev');
+    globalThis.location = ({ search: `?builder=1&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev`, pathname: '/builder.html', hostname: 'example.test', href: `https://example.test/builder.html?builder=1&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev` }) as unknown as Location;
+    assert.equal(captureStepAssemblyContext()?.recipeVersion, '1.5-public', 'query param override is local-only');
+  } finally {
+    globalThis.location = prevLocation;
+  }
 });
