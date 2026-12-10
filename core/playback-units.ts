@@ -101,29 +101,25 @@ export function playbackSubstepUnits(index:number,variant:number|null|undefined,
   return [...units.values()].sort((a,b)=>a.win[0]-b.win[0]||a.win[1]-b.win[1]);
 }
 
-export function unitCartOwner(keys:Iterable<string>,owner:(key:string)=>string|null|undefined):string|null{
-  let found:string|null=null;
-  for(const raw of keys){
-    const key=String(raw), base=at(key.split('#'),0);
-    const id=owner(key)||(base!==key?owner(base):null)||null;
-    if(!id) continue;
-    if(found==null) found=id;
-    else if(found!==id) return null;
+type HighlightWindow={keys:string[];win:readonly [number,number]};
+
+export function activeHighlightUnit<U extends HighlightWindow>(units:readonly U[]|null|undefined,tt:number):U|null{
+  let act:U|null=null,nxt:U|null=null;
+  for(const unit of units||[]){
+    if(tt>=unit.win[0]&&tt<unit.win[1]&&(!act||unit.win[0]>act.win[0])) act=unit;
+    if(unit.win[0]>tt&&(!nxt||unit.win[0]<nxt.win[0])) nxt=unit;
   }
-  return found;
+  return act||nxt;
 }
 
-export function heldHighlightUnit<U extends {keys:string[]}>(
-  units:readonly U[]|null|undefined,
-  currentOwner:(key:string)=>string|null|undefined,
-  nextUnits:readonly {keys:string[]}[]|null|undefined,
-  nextOwner:(key:string)=>string|null|undefined
-):U|null{
+export function heldHighlightUnit<U extends {keys:string[]}>(units:readonly U[]|null|undefined,nextUnits:readonly HighlightWindow[]|null|undefined):U|null{
   const last=units&&units.length?units[units.length-1]:null;
-  if(!last) return null;
-  const cart=unitCartOwner(last.keys,currentOwner);
-  if(!cart) return null;
-  return (nextUnits||[]).some(unit=>unit&&unitCartOwner(unit.keys,nextOwner)===cart) ? last : null;
+  const opening=last?activeHighlightUnit(nextUnits,0):null;
+  if(!last||!opening) return null;
+  const continuing=new Set(opening.keys);
+  const keys=last.keys.filter(key=>continuing.has(key));
+  if(!keys.length) return null;
+  return keys.length===last.keys.length?last:{...last,keys};
 }
 
 export function playbackMagazinePeerKeys(index:number,variant:number|null|undefined,seedKeys:Iterable<string>):string[]{

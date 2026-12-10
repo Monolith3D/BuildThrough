@@ -6,7 +6,7 @@ import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { at } from '../core/checked.js';
 import { consumerStepTiming } from '../core/consumer-player.js';
-import { heldHighlightUnit, playbackSubstepUnits } from '../core/playback-units.js';
+import { activeHighlightUnit, heldHighlightUnit, playbackSubstepUnits } from '../core/playback-units.js';
 import { builderCalloutName, manualPartName } from '../core/callout-name.js';
 import { narrationCalloutRows } from '../core/narration-duplicates.js';
 import { selEmissive, setPartHighlight } from '../core/appearance.js';
@@ -14,7 +14,7 @@ import { meshInBuild, stepInvolved, stepMotionInvolved } from '../core/sequence.
 import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
 import { $ } from './app.js';
 import { invalidate } from './app-frame-loop.js';
-import { onTrackerBomArrived, trackerAttachContents, trackerCartOwners, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerRowDecorate, trackerStepUnits } from './app-tracker.js';
+import { onTrackerBomArrived, trackerAttachContents, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerRowDecorate } from './app-tracker.js';
 import { TRACKER_SINGLE_COUNT, trackerLegendCopies, trackerLegendRows, trackerParts } from '../core/stage-tracker.js';
 import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playback.js';
 import { displayedStep, chainNext, adjacentPreviewStep } from './app-stage-nav.js';
@@ -25,8 +25,8 @@ export interface HighlightUnit {
   name: string;
 }
 
-function previewStepKeys(): string[] {
-  const step=SEQUENCE_STATE.SEQ&&SEQUENCE_STATE.SEQ.steps&&SEQUENCE_STATE.SEQ.steps[CURSOR_STATE.cur];
+function previewStepKeys(index: number): string[] {
+  const step=SEQUENCE_STATE.SEQ&&SEQUENCE_STATE.SEQ.steps&&SEQUENCE_STATE.SEQ.steps[index];
   if(!step||CURSOR_STATE.previewVariant==null) return [];
   try{
     const moving=stepMotionInvolved(step,CURSOR_STATE.previewVariant);
@@ -50,21 +50,13 @@ function highlightHold(): HighlightUnit | null {
   if(!SURFACES_STATE.builderPreview||CURSOR_STATE.previewVariant==null||!PLAYER_STATE.hlUnits.length) return null;
   const next=nextPlaybackStep();
   if(next==null) return null;
-  const here=trackerCartOwners(CURSOR_STATE.cur), there=trackerCartOwners(next);
-  const nextUnits=trackerStepUnits(next);
-  const held=heldHighlightUnit(PLAYER_STATE.hlUnits,key=>here.get(key)||null,nextUnits,key=>there.get(key)||null);
-  if(!held) return null;
-  const ownedBy=(owners: Map<string,string>, cart: string, keys: readonly string[])=>new Set(keys.filter(key=>(owners.get(key)||owners.get(String(key).split('#')[0]||''))===cart));
-  const cart=held.keys.map(key=>here.get(key)).find(Boolean);
-  if(!cart) return null;
-  const lit=ownedBy(here,cart,held.keys);
-  const same=nextUnits.some(unit=>{ const moved=ownedBy(there,cart,unit.keys); return moved.size===lit.size&&[...lit].every(key=>moved.has(key)); });
-  return same?held:null;
+  const keys=previewStepKeys(next);
+  try{ return heldHighlightUnit(PLAYER_STATE.hlUnits,keys.length?playbackSubstepUnits(next,CURSOR_STATE.previewVariant,keys):[]); }catch(_){ return null; }
 }
 
 export function rebuildUnits(): void {
   setPlayer('hlUnits', []);
-  const keys=previewStepKeys();
+  const keys=previewStepKeys(CURSOR_STATE.cur);
   if(keys.length){
     const T=consumerStepTiming(CURSOR_STATE.cur), variant=CURSOR_STATE.previewVariant;
     setPlayer('annoSpan', T.span);
@@ -186,14 +178,7 @@ export function updateMoveHighlight(): void {
     const last=jobs[jobs.length-1];
     if(last){ barName=last.name||''; barUnit=last; barIv=pulse; invalidate(); }
   } else if(inPv && CURSOR_STATE.t<0.999 && PLAYER_STATE.hlUnits&&PLAYER_STATE.hlUnits.length && !rewinding()){
-    const tt=CURSOR_STATE.t*(PLAYER_STATE.annoSpan||1);
-    const units=PLAYER_STATE.hlUnits;
-    let act: HighlightUnit | null=null, nxt: HighlightUnit | null=null;
-    for(const unit of units){
-      if(tt>=unit.win[0] && tt<unit.win[1] && (!act||unit.win[0]>act.win[0])) act=unit;
-      if(unit.win[0]>tt && (!nxt||unit.win[0]<nxt.win[0])) nxt=unit;
-    }
-    const target=act||nxt;
+    const target=activeHighlightUnit(PLAYER_STATE.hlUnits,CURSOR_STATE.t*(PLAYER_STATE.annoSpan||1));
     if(target){
       target.keys.forEach((key: string)=>want.set(key, pulse));
       barName=target.name;

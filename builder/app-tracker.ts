@@ -140,7 +140,7 @@ function trackerUnitsBefore(index: number): TrackerUnitBefore[] {
     keys:[...new Set(cartAtomsAt(sequence,cart.id,stepKey).flatMap(atom=>members.get(atom)||[atom]))].filter(trackerLivePart)}));
 }
 
-export function trackerStepUnits(index: number): TrackerUnit[] {
+function trackerStepUnits(index: number): TrackerUnit[] {
   const cache=trackerCache();
   if(!cache) return [];
   const cached=cache.units.get(index);
@@ -193,7 +193,7 @@ function trackerAssembled(): ReadonlySet<string> {
   return assembled;
 }
 
-export function trackerCartOwners(index: number): Map<string,string> {
+function trackerCartOwners(index: number): Map<string,string> {
   const cache=trackerCache();
   const known=cache&&cache.owners.get(index);
   if(known) return known;
