@@ -39,8 +39,6 @@ const FULL_ONLY_REASON = 'full only';
 const KERNEL = 'core/step-assembly-kernel.test.ts';
 const ALONE: Record<string, string> = {
   'tests/pipeline/builder_journey.test.ts': 'it holds a real browser to waits of a few seconds',
-  'tests/server/joins_copy_layout.test.ts': 'it times a layout against a bound in milliseconds',
-  'tests/server/joins_preflight.test.ts': 'it times a worker process against a budget in milliseconds',
 };
 const TIMES = join(ROOT, 'node_modules', '.cache', 'run_js_tests.json');
 const OUTSIDE_INPUT = /: (?:needs the released project data of |no standard components catalogue: )/;
