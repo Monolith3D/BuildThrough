@@ -5,7 +5,7 @@ export type BuildConfig=Record<string,string>;
 export interface MatrixValue { code:string;label?:string;default?:boolean;codeParts?:string[] }
 export type MatrixLabelRules=Record<string,Record<string,Record<string,string>>>;
 export interface MatrixAxis { id:string;label?:string;values:MatrixValue[];codeFields?:string[];labelsWhen?:MatrixLabelRules;tab?:string }
-export interface MatrixDimension { id:string;label?:string;unit?:string;min:number;max:number;step:number;default:number;when?:Record<string,string[]>;tab?:string;tabs?:string[];surface?:string }
+export interface MatrixDimension { id:string;label?:string;unit?:string;min:number;max:number;step:number;default:number;when?:Record<string,string[]>;held?:{when:Record<string,string[]>;value:number}[];tab?:string;tabs?:string[];surface?:string }
 export interface MatrixTab { id:string;label:string;include?:string }
 export interface BuildMatrix { axes?:MatrixAxis[];rows?:MatrixRow[];codeOrder?:string[];dimensions?:MatrixDimension[];tabs?:MatrixTab[] }
 interface StepGate { when?:{options?:Record<string,string|string[]>} }

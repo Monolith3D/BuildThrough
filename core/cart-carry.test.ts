@@ -220,3 +220,20 @@ test('the live tree keeps every field the sequence scopes by, and only those no 
     setCartStationResolver(null);
   }
 });
+
+test('cart membership respects conditional option omissions even without scoped tracks',()=>{
+  const tree={
+    axes:[{id:'homing',values:[{code:'W'},{code:'S'}]},{id:'housing',values:[{code:'P'},{code:'M'}]}],
+    rows:[
+      {kind:'option',optAxis:'homing',optCode:'S',when:{housing:['P']},omitOccurrences:['holder']},
+      {cells:{},occurrences:['holder','drive']},
+    ],
+  };
+  const model=must(cartBuildModelFromMatrix(tree,[]),'cart model');
+  const present=(id:string,a:string,b:string)=>!!((model.occurrence(id)[0]??0)&(model.scope?.(`build:${a}|${b}`)[0]??0));
+  assert.equal(model.count,4);
+  assert.equal(present('holder','W','P'),true);
+  assert.equal(present('holder','S','P'),false);
+  assert.equal(present('holder','S','M'),true);
+  assert.equal(present('drive','S','P'),true);
+});

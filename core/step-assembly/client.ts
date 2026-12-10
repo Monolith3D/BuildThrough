@@ -17,6 +17,7 @@ import { partNamesDocument } from '../part-names.js';
 import { chosenGantrySize, sizingBaselineMm, sizingDocument } from '../configure-sizing.js';
 import type { SizingDocument } from '../configure-sizing.js';
 import { must } from '../checked.js';
+import { omittedOccurrences } from '../matrix-selection-domain.js';
 import { stepAdapterFor } from './adapters/index.js';
 import { configureHidden, resolvedStepBuild } from './adapter.js';
 import type { ConfigureHidden, ManifestPart, MissingSource, ResolvedStepBuild, StepAdapter } from './adapter.js';
@@ -77,6 +78,7 @@ export function stepDownloadOffered():boolean{
   const key=project();
   const answer=adapter();
   if(!key||!MATRIX_STATE.MAT||!answer) return false;
+  if(omittedOccurrences(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg||{}).size) return false;
   if(answer.sourcesFromTree!==false&&!linksStepFiles(MATRIX_STATE.MAT)) return false;
   if(isPhaseSurfaceOffered(STEP_DOWNLOAD_SURFACE,key)) return true;
   return isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE,key)&&urlParams().has('stepdownload');

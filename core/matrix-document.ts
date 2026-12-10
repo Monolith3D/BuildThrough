@@ -129,6 +129,18 @@ function validateDimension(dimension:unknown,path:string,taken:Set<string>,axes:
   if(step!=null&&!(step>0)) problems.push(problemAt(childPath(path,'step'),'must be above zero'));
   if(fallback!=null&&min!=null&&max!=null&&(fallback<min||fallback>max)) problems.push(problemAt(childPath(path,'default'),'must be between min and max'));
   problems.push(...validateWhen(record.when,childPath(path,'when'),axes));
+  if(record.held!==undefined){
+    const holdsPath=childPath(path,'held'), shape=requireArray(record.held,holdsPath);
+    problems.push(...shape);
+    if(!shape.length) (record.held as unknown[]).forEach((hold,index)=>{
+      const at=childPath(holdsPath,index), invalid=requireRecord(hold,at);
+      if(invalid.length){ problems.push(...invalid); return; }
+      const {when,value}=hold as Record<string,unknown>;
+      if(!when||typeof when!=='object'||!Object.keys(when).length) problems.push(problemAt(childPath(at,'when'),'must name the choices holding the dimension'));
+      problems.push(...validateWhen(when,childPath(at,'when'),axes));
+      if(typeof value!=='number'||!Number.isInteger(value)||min==null||max==null||value<min||value>max) problems.push(problemAt(childPath(at,'value'),'must be a whole number in range'));
+    });
+  }
   return problems;
 }
 
@@ -178,6 +190,10 @@ function validateRow(row:unknown,path:string,axes:AxisFacts,sections:Set<string>
 
   if(record.occurrences!==undefined) problems.push(...requireStringArray(record.occurrences,childPath(path,'occurrences'),{nonEmpty:true}));
   if(record.smartObjects!==undefined) problems.push(...requireStringArray(record.smartObjects,childPath(path,'smartObjects'),{nonEmpty:true}));
+  if(record.omitOccurrences!==undefined){
+    problems.push(...requireStringArray(record.omitOccurrences,childPath(path,'omitOccurrences'),{nonEmpty:true}));
+    if(record.kind!=='option') problems.push(problemAt(childPath(path,'omitOccurrences'),'requires an option row'));
+  }
 
   if(record.files!==undefined){
     const filesPath=childPath(path,'files');

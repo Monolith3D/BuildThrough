@@ -170,3 +170,21 @@ test('when: a number the choices made leave without meaning', () => {
   assert.equal(cfgCode(), 'A-Y-400-350-250-100');
   setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
 });
+
+test('held: a dimension resolves to its held value when matching choices are active', async () => {
+  const { validateMatrixDocument }=await import('./matrix-document.js');
+  const heldDimensions=dimensions.map(dimension=>dimension.id==='frame_x'?{...dimension, held:[{when:{drive:['2']}, value:300}]}:dimension);
+  const heldMatrix={...plain, dimensions:heldDimensions};
+  const frameX=at(heldDimensions, 0);
+  assert.equal(dimensionApplies(frameX, {drive:'2'}), false);
+  assert.equal(dimensionApplies(frameX, {drive:'A'}), true);
+  assert.deepEqual(effectiveDimensionValues(heldMatrix, {frame_x:350}, {drive:'2'}), {frame_x:300, frame_y:350, frame_z:250, top_hat:0});
+  assert.deepEqual(effectiveDimensionValues(heldMatrix, {frame_x:350}, {drive:'A'}), {frame_x:350, frame_y:350, frame_z:250, top_hat:0});
+  assert.equal(dimensionCode(heldMatrix, {frame_x:350}, {drive:'2'}), '300-350-250-0');
+  assert.equal(dimensionCode(heldMatrix, {frame_x:350}, {drive:'A'}), '350-350-250-0');
+  assert.deepEqual(validateMatrixDocument(heldMatrix), []);
+  const invalidHeld={...plain, dimensions:[{...x, held:[{when:{}, value:9999}]}]};
+  const problems=validateMatrixDocument(invalidHeld);
+  assert.ok(problems.some(p=>p.includes('must name the choices holding the dimension')));
+  assert.ok(problems.some(p=>p.includes('must be a whole number in range')));
+});

@@ -7,6 +7,7 @@ export interface MatrixRow {
   when?:Record<string,string[]>;
   cells?:Record<string,Record<string,string>>;occurrences?:string[];
   smartObjects?:string[];
+  omitOccurrences?:string[];
   sourceOccurrences?:string[];
   files?:MatrixFileLink[];
 }
@@ -52,7 +53,13 @@ export function selectedOccurrenceIds(matrix:MatrixSelectionSource|null|undefine
       if(id) occurrences.add(id);
     });
   });
+  for(const id of omittedOccurrences(matrix,config)) occurrences.delete(id);
   return occurrences;
+}
+
+export function omittedOccurrences(matrix:MatrixSelectionSource|null|undefined,config:MatrixConfig):Set<string>{
+  return new Set((matrix?.rows??[]).flatMap(row=>row.kind==='option'&&row.optAxis&&config[row.optAxis]===row.optCode
+    &&Object.entries(row.when??{}).every(([axis,values])=>values.includes(config[axis]??'')) ? row.omitOccurrences??[] : []));
 }
 
 export interface MatrixExclusion {
@@ -74,7 +81,7 @@ export function matrixExclusion(matrix:MatrixSelectionSource|null|undefined,conf
   winners.forEach(row=>(Array.isArray(row.occurrences)?row.occurrences:[]).forEach(occurrence=>{
     const id=String(occurrence||'').trim(); if(id) winnerIds.add(id);
   }));
-  const excludedOccurrenceIds=new Set<string>();
+  const excludedOccurrenceIds=omittedOccurrences(matrix,config);
   let losingBoundRows=0;
   for(const row of losers){
     const bound=Array.isArray(row.occurrences)?row.occurrences:[];

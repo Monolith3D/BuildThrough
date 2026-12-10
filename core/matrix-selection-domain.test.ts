@@ -111,3 +111,24 @@ test('the cart build model leaves out fields no part depends on', async () => {
   assert.equal(combined.count,2);
   assert.deepEqual([...must(combined.scope,'scope')('build:B')],[2],'the cart scope still addresses the guide field');
 });
+
+test('option omitOccurrences displaces selected occurrences and validates only on option rows', async () => {
+  const { validateMatrixDocument }=await import('./matrix-document.js');
+  const tree={
+    version:1,
+    axes:[{id:'homing',values:[{code:'W'},{code:'S'}]},{id:'housing',values:[{code:'P'},{code:'M'}]}],
+    sections:[],
+    rows:[
+      {id:'opt-omit',kind:'option',optAxis:'homing',optCode:'S',when:{housing:['P']},omitOccurrences:['holder']},
+      {id:'parts',cells:{},occurrences:['holder','drive']},
+    ],
+  };
+  assert.deepEqual([...domain.omittedOccurrences(tree,{homing:'S',housing:'P'})],['holder']);
+  assert.deepEqual([...domain.omittedOccurrences(tree,{homing:'S',housing:'M'})],[]);
+  assert.deepEqual([...domain.selectedOccurrenceIds(tree,{homing:'S',housing:'P'})],['drive']);
+  assert.deepEqual([...domain.selectedOccurrenceIds(tree,{homing:'W',housing:'P'})],['holder','drive']);
+  assert.deepEqual([...domain.matrixExclusion(tree,{homing:'S',housing:'P'}).excludedOccurrenceIds],['holder']);
+  assert.deepEqual(validateMatrixDocument(tree),[]);
+  const badRow={...tree,rows:[{id:'part-omit',cells:{},omitOccurrences:['holder']}]};
+  assert.ok(validateMatrixDocument(badRow).some(p=>p.includes('requires an option row')));
+});

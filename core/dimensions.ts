@@ -40,6 +40,7 @@ export function dimensionValues(matrix:BuildMatrix|null|undefined,size:Record<st
 }
 
 export function dimensionApplies(dimension:MatrixDimension,config:Record<string,unknown>|null|undefined):boolean{
+  if(heldDimension(dimension,config)!==undefined) return false;
   const when=dimension.when;
   if(!when||typeof when!=='object') return true;
   return Object.keys(when).every(axisId=>{
@@ -48,9 +49,13 @@ export function dimensionApplies(dimension:MatrixDimension,config:Record<string,
   });
 }
 
+function heldDimension(dimension:MatrixDimension,config:Record<string,unknown>|null|undefined):number|undefined{
+  return dimension.held?.find(hold=>Object.entries(hold.when).every(([axis,values])=>values.includes(String(config?.[axis]))))?.value;
+}
+
 export function effectiveDimensionValues(matrix:BuildMatrix|null|undefined,size:Record<string,number>|null|undefined,config:Record<string,unknown>|null|undefined):Record<string,number>{
   const values=dimensionValues(matrix,size);
-  matrixDimensions(matrix).forEach(dimension=>{ if(!dimensionApplies(dimension,config)) values[dimension.id]=dimension.default; });
+  matrixDimensions(matrix).forEach(dimension=>{ if(!dimensionApplies(dimension,config)) values[dimension.id]=heldDimension(dimension,config)??dimension.default; });
   return values;
 }
 

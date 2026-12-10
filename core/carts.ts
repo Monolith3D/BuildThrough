@@ -1,4 +1,4 @@
-import { rowSelected } from './matrix-selection-domain.js';
+import { omittedOccurrences, rowSelected } from './matrix-selection-domain.js';
 import type { MatrixRow } from './matrix-selection-domain.js';
 import type { TimelineSequence, TimelineSegment, StepSet } from './stage-timeline.js';
 import { isIncludeField, matrixAxes, matrixBuildConfigs, matrixTabs, optionRuleDependencies, tabIncludeField, type BuildMatrix } from './build-lanes.js';
@@ -291,7 +291,10 @@ function partBuildTree(tree:BuildMatrix,scopes:readonly string[]|undefined):{tre
     if(row.kind==='option'){
       const source=owners.get(String(row.optAxis));
       if(source===undefined) continue;
-      for(const target of optionRuleDependencies(row)){
+      const omits=!!row.omitOccurrences?.length;
+      if(omits) relevant.add(source);
+      const dependencies=omits?[...optionRuleDependencies(row),...Object.keys(row.when??{})]:optionRuleDependencies(row);
+      for(const target of dependencies){
         const destination=owners.get(target);
         if(destination!==undefined) parents[root(destination)]=root(source);
       }
@@ -322,9 +325,17 @@ export function cartBuildModelFromMatrix(matrix:unknown,scopes?:readonly string[
   if(!matrix||typeof matrix!=='object') return null;
   const combined=matrix as BuildMatrix;
   const guideTab=matrixTabs(combined).find(tab=>tabIncludeField(combined,tab)==='with_gantry');
-  const axesInGuide=guideTab?matrixAxes(combined).filter(axis=>axis.tab===guideTab.id&&!isIncludeField(combined,axis.id)):matrixAxes(combined);
-  const ids=new Set(axesInGuide.map(axis=>axis.id));
-  const guide=guideTab?{...combined,axes:axesInGuide,rows:(combined.rows??[]).filter(row=>row.kind!=='option'||ids.has(row.optAxis??''))}:combined;
+  const allAxes=matrixAxes(combined);
+  const scopeAxes=guideTab?allAxes.filter(axis=>axis.tab===guideTab.id&&!isIncludeField(combined,axis.id)):allAxes;
+  const scopeIds=new Set(scopeAxes.map(axis=>axis.id));
+  const ids=new Set(scopeIds);
+  const omissionRows=(combined.rows??[]).filter(row=>row.kind==='option'&&row.omitOccurrences?.length);
+  for(const row of omissionRows){
+    if(row.optAxis) ids.add(row.optAxis);
+    Object.keys(row.when??{}).forEach(id=>ids.add(id));
+  }
+  const extra=allAxes.filter(axis=>ids.has(axis.id)&&!scopeIds.has(axis.id));
+  const guide=guideTab?{...combined,axes:[...scopeAxes,...extra],rows:(combined.rows??[]).filter(row=>row.kind!=='option'||ids.has(row.optAxis??''))}:combined;
   const parts=partBuildTree(guide,scopes);
   if(!parts) return null;
   const tree=parts.tree;
@@ -332,7 +343,7 @@ export function cartBuildModelFromMatrix(matrix:unknown,scopes?:readonly string[
   if(!configs.length) return null;
   const axes=matrixAxes(tree), count=configs.length, all=bitsAll(count);
   const byOccurrence=new Map<string,Uint32Array>();
-  const byValue=matrixAxes(guide).map(axis=>{
+  const byValue=scopeAxes.map(axis=>{
     const taken=parts.leftOut.get(axis.id);
     if(taken) return new Map([...taken].map(code=>[code,all]));
     const values=new Map<string,Uint32Array>();
@@ -353,6 +364,14 @@ export function cartBuildModelFromMatrix(matrix:unknown,scopes?:readonly string[
       const key=occurrenceKey(occurrence), known=byOccurrence.get(key);
       if(known) bitsOr(known,bits); else byOccurrence.set(key,bits.slice());
     });
+  });
+  const omissions={axes,rows:(tree.rows??[]).filter(row=>row.kind==='option'&&row.omitOccurrences?.length)};
+  if(omissions.rows.length) configs.forEach((config,index)=>{
+    for(const id of omittedOccurrences(omissions,config)){
+      const key=occurrenceKey(id), bits=byOccurrence.get(key)??all.slice();
+      bits[index>>>5]=(bits[index>>>5] as number)&~(1<<(index&31));
+      byOccurrence.set(key,bits);
+    }
   });
   return cartMembershipModel(count,byOccurrence,all,byValue);
 }

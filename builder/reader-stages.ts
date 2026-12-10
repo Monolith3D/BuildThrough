@@ -447,19 +447,20 @@ export function createStagesScreen(R: ReaderContext): () => void {
       entry.appendChild(dt);
     };
     if(hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld())){
-      const withheldPath=!unwritten;
-      if(withheldPath&&hasResolvedBuild()){
+      const offered = deliverables();
+      const showDownload = hasResolvedBuild() && (!unwritten || (offered && !!PROJECT_STATE.DS?.derivedPaths?.bom));
+      if(showDownload){
         appendDeliverablesTile();
         if(!entryPlaced) host.appendChild(entry);
       }
-      const toDownload=withheldPath&&deliverables()&&!downloadOpened();
+      const toDownload=showDownload&&offered&&!downloadOpened();
       if(toDownload) activePhase=projectSurfacePhase('builder.download')||activePhase;
-      const [introId, introFallback]=!deliverables()
+      const [introId, introFallback]=!offered
         ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
         : packageWithheld()
           ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO]
           : ['builder.page.withheld-path', WITHHELD_PATH_INTRO];
-      setPageIntro('buildHd', activePhase||'', unwritten ? UNWRITTEN_GUIDE_INTRO : copyText(introId, 'intro', introFallback));
+      setPageIntro('buildHd', activePhase||'', unwritten&&!showDownload ? UNWRITTEN_GUIDE_INTRO : copyText(introId, 'intro', introFallback));
       const st=tileEl({ cls:'soontile', coverCls:'stagecover',
         name:escText(copyText('builder.tile.withheld-path', 'title', WITHHELD_PATH_TITLE)),
         meta:unwritten ? '' : escText(copyText('builder.tile.withheld-path', 'note', WITHHELD_PATH_NOTE)), pv:LOCKED_LABEL });

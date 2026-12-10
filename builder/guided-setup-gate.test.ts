@@ -63,12 +63,26 @@ const ls=new Map<string,string>();
 globalThis.localStorage=({getItem:(k:string)=>ls.has(k)?ls.get(k):null, setItem:(k:string,v:unknown)=>ls.set(k,String(v)), removeItem:(k:string)=>ls.delete(k), clear(){ ls.clear(); }}) as unknown as Storage;
 globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({}), text:async()=>''})) as unknown as typeof globalThis.fetch;
 
-const { setConfiguration }=await import('../core/state-configuration.js');
+const { CONFIGURATION_STATE, setConfiguration }=await import('../core/state-configuration.js');
 const { SURFACES_STATE, setSurfaces, supersedeRoute }=await import('../core/state-surfaces.js');
 const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('../core/state-builder-docs.js');
 const { MATRIX_STATE, setMatrix }=await import('../core/state-matrix.js');
+const { MODEL_STATE, setModel }=await import('../core/state-model.js');
+const { PROJECT_STATE, setProject }=await import('../core/state-project.js');
+const { SEQUENCE_STATE, setSequence }=await import('../core/state-sequence.js');
+const { emptyDataset }=await import('../core/projects.js');
 const { hasQuestionnaire }=await import('../core/questionnaire.js');
 const { createReaderSurfaces }=await import('./reader-surfaces.js');
+
+function tilesOf(root: El, cls: string): El[] {
+  const out: El[]=[];
+  const walk=(node: El)=>{
+    if(node.className.split(/\s+/).includes(cls)) out.push(node);
+    node.children.forEach(walk);
+  };
+  walk(root);
+  return out;
+}
 
 const SURFACE_CLASS: Partial<Record<string,string>>={builder:'builder', guide:'guide', config:'config', deliverables:'deliv', 'builder-preview':'preview'};
 function harness(overrides: Partial<Parameters<typeof createReaderSurfaces>[0]>={}){
@@ -118,5 +132,35 @@ test('a guide entry superseded while the matrix loads enters nothing', async ()=
   }finally{
     setMatrix('MAT', savedMatrix);
     setBuilderDocs('FORM', savedForm);
+  }
+});
+
+test('a configured generated project keeps its Download tile only when its unwritten guide has deliverables',()=>{
+  const savedDataset=PROJECT_STATE.DS, savedSeq=SEQUENCE_STATE.SEQ, savedBuild=MODEL_STATE.BUILD, savedConfigured=CONFIGURATION_STATE.configured;
+  const dataset={...emptyDataset(), id:'sample', project:'sample', label:'Sample', projectLabel:'Sample',
+    matrix:'variants/projects/sample/decision_matrix.json', generated:'frame' as const, derivedPaths:{bom:'variants/projects/sample/bom.json'}};
+  try {
+    setConfiguration('configured', true);
+    setSequence('SEQ', {steps:[], groups:[], roleGroup:{}});
+    setModel('BUILD', {keep:new Set(['occ|a']), vars:new Set(), variants:new Set()} as unknown as typeof MODEL_STATE.BUILD);
+    setProject('DS', dataset);
+    const h = harness({deliverablesEnabled:()=>true});
+    h.api.enterBuilder();
+    assert.equal(tilesOf(h.hosts.buildTiles, 'stagetile').length, 0);
+    assert.equal(tilesOf(h.hosts.buildTiles, 'delivtile').length, 1);
+
+    setProject('DS', {...dataset, derivedPaths:{}});
+    h.api.buildBuildTiles();
+    assert.equal(tilesOf(h.hosts.buildTiles, 'delivtile').length, 0);
+
+    setProject('DS', dataset);
+    const withheld = harness({deliverablesEnabled:()=>false});
+    withheld.api.enterBuilder();
+    assert.equal(tilesOf(withheld.hosts.buildTiles, 'delivtile').length, 0);
+  } finally {
+    setProject('DS', savedDataset);
+    setSequence('SEQ', savedSeq);
+    setModel('BUILD', savedBuild);
+    setConfiguration('configured', savedConfigured);
   }
 });
