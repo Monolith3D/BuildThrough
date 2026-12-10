@@ -65,6 +65,10 @@ function commonBases(picked:PickItem[]):string[]|null{
   return common;
 }
 const listed=(labels:string[])=>labels.length<2?labels.join(''):labels.slice(0,-1).join(', ')+' and '+labels[labels.length-1];
+export function buildTitle(labels:string[],printer?:string):string{
+  if(labels.length<2) return labels.join('');
+  return `${labels.length} combined projects${printer?` for ${printer}`:''}`;
+}
 
 export function lockReason(item:PickItem,picked:PickItem[],items:PickItem[]):string{
   const others=picked.filter(other=>other.id!==item.id);
@@ -179,7 +183,7 @@ export async function installProjectPicker():Promise<PickItem[]>{
     leaveForProjects:replace=>boot(pickerAddress(pickOf(readBuilderRoute(location).project)),{replace}),
     crumbs:(project,label):SelectorCrumb[]=>{
       const held=bases[project]?openItemsOf(project):[];
-      return [{label:held.length?listed(held.map(item=>item.label)):label}];
+      return [{label:held.length?buildTitle(held.map(item=>item.label),bases[project]?.printer):label}];
     },
     takeIncludes:takePendingFields,
     buildChoice:printerChoice,
