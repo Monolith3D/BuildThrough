@@ -14,7 +14,7 @@ import type { SceneMesh } from '../../server/joins/scene.ts';
 import * as native from '../../server/joins/solidcraft.ts';
 import { memoryEngine } from './joins_memory_engine.ts';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-scene-engine-'));
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'joins-scene-engine-')));
 const previousState = process.env['MONOLITH_STUDIO_STATE_ROOT'];
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = root;
 test.after(() => {

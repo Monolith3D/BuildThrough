@@ -23,7 +23,7 @@ assert 'one' not in parts and 'proper rigid' in why['one']
 with tempfile.TemporaryDirectory() as folder:
     source = Path(folder) / 'source.step'
     source.write_text('source cache fixture')
-    known['stamp'] = source.stat().st_mtime_ns
+    known['stamp'] = worker.stamp_of(str(source))
     output = Path(folder) / 'selected.step'
     receipt = worker.extract_subtree({str(source): known}, {'source': str(source), 'extract': 'Root', 'exclude': ['Other'], 'out': str(output)})
     assert receipt['sourcePaths'] == ['Root+Keep:1']
