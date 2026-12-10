@@ -62,7 +62,11 @@ interface Answer { ok: boolean; rev: number; problems?: { code: string }[] }
 interface Written extends Answer { findings: unknown[]; warnings: { code: string; subject?: string; message: string }[] }
 interface Report extends Answer { steps: { join: string; check: string }[]; physical: { findings: Issue[]; accepted: Accepted[] } }
 interface Summary extends Answer { physical: { status: string; accepted: number; acceptedProjectWide?: number } }
-interface Checked extends Answer { summary: { acceptedProjectWide?: { findings: number; joins: number } }; results: { status: string; arrivals: { findings: { blockerPart: string; accepted?: Said }[] }[] }[] }
+interface Checked extends Answer {
+  summary: { checks: number; clear: number; accepted?: number; collision: number; unchecked: number; collidingArrivals: number; acceptedProjectWide?: { findings: number; joins: number } }
+  families: { family: string; accepted?: number; collision: number }[]
+  results: { status: string; arrivals: { status: string; findings: { blockerPart: string; accepted?: Said }[] }[] }[]
+}
 interface Gated extends Answer { gate: { accepted: { code: string; identity: string; severity: string; accepted: Said }[] } }
 const engine = memoryEngine(catalog);
 const ask = <T extends Answer>(req: Json): Promise<T> => withGeometryEngine(engine, () => handle({ dataset: 'enclosure', ...req } as never)) as unknown as Promise<T>;
@@ -177,4 +181,24 @@ test('a project-wide acceptance is protected, shows in history and reads back at
   const receipts = fs.readFileSync(storePaths('enclosure').history, 'utf8').trim().split('\n').map(line => JSON.parse(line) as Receipt).filter(r => r.acceptances);
   assert.deepEqual(receipts.map(r => [r.op, r.acceptances?.before?.length ?? 0, r.acceptances?.after?.length ?? 0]), [['set-acceptance', 0, 1], ['batch', 1, 2], ['set-acceptance', 2, 1]]);
   assert.equal(must(receipts.at(-1), 'the removal').reason, 'The acceptance of tape contact was withdrawn.');
+});
+
+test('a join whose every contact is accepted project-wide reads accepted in check and compile alike', async () => {
+  const cover = await write({ op: 'batch', ops: [
+    { op: 'set-acceptance', name: 'tape', acceptance: tape },
+    { op: 'set-acceptance', name: 'frame', acceptance: { ...tape, components: ['HFSB5-*'], reason: 'Rear panel seats flush against the frame extrusion.' } },
+  ] });
+  assert.equal(cover.ok, true, said(cover));
+  const compiled = await read();
+  assert.deepEqual(compiled.check, ['accepted'], 'compile marks the wholly covered join accepted');
+  const checked = await ask<Checked>({ op: 'check', joins: ['install'] });
+  assert.equal(checked.ok, true, said(checked));
+  assert.ok(checked.results.length > 0);
+  assert.ok(checked.results.every(r => r.status === 'accepted'), 'every result row reads accepted');
+  assert.ok(checked.results.every(r => r.arrivals.every(a => a.status === 'accepted')), 'every wholly covered arrival reads accepted');
+  assert.equal(checked.summary.collision, 0, 'summary counts zero open collisions');
+  assert.equal(checked.summary.collidingArrivals, 0, 'summary counts zero colliding arrivals');
+  assert.equal(checked.summary.accepted, checked.results.length, 'summary counts every accepted join');
+  assert.deepEqual(checked.summary.acceptedProjectWide, { findings: rowsOf(checked).length, joins: checked.results.length });
+  assert.ok(checked.families.every(f => f.collision === 0 && f.accepted === 1), 'family summaries agree with the overall summary');
 });

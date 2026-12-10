@@ -204,3 +204,111 @@ test('the retired distance lock', () => {
   assert.equal('lockDistance' in must(mirrorViewAcrossYZ(legacy), 'the mirrored legacy view'),false,'the mirror transform does not reproduce the retired flag');
   assert.equal('lockDistance' in must(mirrorViewAcrossYZ(source), 'the mirrored source view'),false,'an ordinary source mirrors without inventing the field');
 });
+
+test('view-link boundaries, pole camera basis, stepKey precedence, focus origins, cart sets, and link chain errors', async () => {
+  const { stepKey } = await import('./view-link.js');
+  assert.equal(hasExplicitStepView(null), false);
+  assert.equal(hasExplicitStepView({ views: {} }), false);
+  assert.equal(hasExplicitStepView({ views: { '0': null as unknown as CameraView, '1': source } }), true);
+
+  assert.equal(normalizeOrientationLink(null), null);
+  assert.equal(normalizeOrientationLink([]), null);
+  assert.equal(normalizeOrientationLink({ stepKey: '   ' }), null);
+  assert.deepEqual(normalizeOrientationLink({ stepKey: '  s1  ' }), { stepKey: 's1', transform: 'mirror-yz' });
+
+  assert.equal(mirrorViewAcrossYZ(null), null);
+  assert.equal(mirrorViewAcrossYZ([0, 0, 1]), null);
+  assert.equal(mirrorViewAcrossYZ([Number.NaN, 0, 0, 1]), null);
+  assert.equal(mirrorViewAcrossYZ([0, 0, 0, 0]), null);
+  const fromArray = must(mirrorViewAcrossYZ([0, 0, 0, 2]), 'array view');
+  assert.equal(fromArray.f, 0);
+  assert.equal(fromArray.z, 1);
+  assert.ok(Math.abs(new THREE.Quaternion().fromArray(fromArray.r).length() - 1) < 1e-9);
+  const flipped = must(mirrorViewAcrossYZ({ r: [0, 0, 0, 1], f: 1, z: -2, ground: { face: 'TOP' } }), 'flipped view');
+  assert.equal(flipped.f, 1);
+  assert.equal(flipped.z, 1);
+  assert.equal(flipped.ground?.face, 'TOP');
+  const poleMirrored = must(mirrorViewAcrossYZ(source, new THREE.Vector3(0, 1, 0)), 'pole camera mirror');
+  assert.ok(Math.abs(new THREE.Quaternion().fromArray(poleMirrored.r).length() - 1) < 1e-9);
+
+  assert.equal(stepKey(null), '');
+  assert.equal(stepKey({ key: '  k1  ', _k: 'k2', id: 'k3' }), 'k1');
+  assert.equal(stepKey({ key: '   ', _k: ' k2 ', id: 'k3' }), 'k2');
+  assert.equal(stepKey({ id: ' k3 ' }), 'k3');
+
+  const stageSteps: ViewSteps = [
+    { key: 'a', group: 'g1', focus: ['p1', '', 'p1', 42 as unknown as string] },
+    { key: 'b', stepGroup: 'g2' },
+    { key: 'c', stepGroup: 'g1', cover: [] as unknown as NonNullable<ViewSteps[number]['cover']> },
+  ];
+  assert.equal(previousStepInStage(null, 0), -1);
+  assert.equal(previousStepInStage(stageSteps, 0), -1);
+  assert.equal(previousStepInStage(stageSteps, 1.5), -1);
+  assert.equal(previousStepInStage(stageSteps, 99), -1);
+  assert.equal(previousStepInStage(stageSteps, 2), 0);
+  assert.deepEqual(resolveStepFocus(stageSteps, 0), ['p1']);
+  assert.deepEqual(resolveStepFocus(stageSteps, 1), []);
+  assert.deepEqual(resolveStepFocus(stageSteps, 99), []);
+  assert.deepEqual(resolveCoverFocus(stageSteps, 99), []);
+  assert.equal(resolveCoverView(stageSteps, 99, '0'), null);
+  assert.equal(resolveStepViewDetails(stageSteps, -1, '0'), null);
+  assert.deepEqual(focusOrigin(stageSteps, 99), { kind: 'none', sourceIdx: -1 });
+  assert.deepEqual(focusOrigin(stageSteps, 1), { kind: 'none', sourceIdx: -1 });
+  assert.deepEqual(focusOrigin(stageSteps, 0), { kind: 'own', sourceIdx: 0 });
+  assert.deepEqual(focusOrigin(stageSteps, 2), { kind: 'inherited', sourceIdx: 0 });
+  assert.equal(coverOwnsFocus(stageSteps[2]), false);
+
+  const trackSetSeq = {
+    steps: [
+      { key: 's1', stageId: 'st', focus: ['set|trSet', 'set|cart_1'] },
+      { key: 'dup', stageId: 'st' },
+    ],
+    groups: [{ id: 'grp_x' }],
+    roleGroup: { 'occ|m1': 'grp_x' },
+    carts: [{ id: 'cart_1', label: 'Cart 1', history: [{ step: 's1', add: ['grp_x', 'occ|m2'] }] }],
+    stageTimelines: {
+      st: {
+        segments: [
+          {
+            stepKey: 's1',
+            sets: [],
+            tracks: [{ target: 'occ|a', set: 'trSet', setName: 'Track Set' }],
+            bridgeBefore: { tracks: [{ target: 'occ|b', set: 'brSet', setName: 'Bridge Set' }] },
+          },
+          { stepKey: 'dup', sets: [], tracks: [] },
+        ],
+      },
+      st2: { segments: [{ stepKey: 'dup', sets: [], tracks: [] }] },
+    },
+  } as unknown as ViewSequence;
+  const sets = stepLocalSets(trackSetSeq, 0);
+  assert.ok(sets.some(s => s.id === 'trSet' && s.name === 'Track Set'));
+  assert.ok(sets.some(s => s.id === 'brSet' && s.name === 'Bridge Set'));
+  assert.deepEqual(stepLocalSets(trackSetSeq, 1), []);
+  assert.deepEqual([...resolvedFocusSet(null, 0)], []);
+  const expanded = resolvedFocusSet(trackSetSeq, 0, Number.NaN);
+  assert.ok(expanded.has('occ|a'));
+  assert.ok(expanded.has('occ|m1'));
+  assert.ok(expanded.has('occ|m2'));
+
+  const chainSteps: ViewSteps = [
+    { key: 'base', views: { '0': source } },
+    { key: 'mid', orientationLink: { stepKey: 'base', transform: 'identity' } },
+    { key: 'leaf', orientationLink: { stepKey: 'mid', transform: 'identity' } },
+    { key: 'broken', orientationLink: { stepKey: 'ghost', transform: 'identity' } },
+    { key: 'chainMissing', orientationLink: { stepKey: 'broken', transform: 'identity' } },
+    { key: 'self', orientationLink: { stepKey: 'self', transform: 'identity' } },
+    { key: 'badLink', orientationLink: { stepKey: '', transform: 'identity' } },
+    { key: 'dupKey', views: { '0': source } },
+    { key: 'dupKey', views: { '0': source } },
+    { key: 'ambig', orientationLink: { stepKey: 'dupKey', transform: 'identity' } },
+  ];
+  assert.deepEqual(orientationLinkStatus(chainSteps, 0), { linked: false, ok: true, sourceIdx: -1, link: null });
+  assert.equal(orientationLinkStatus(chainSteps, 2).reason, 'Orientation link source has no explicit camera');
+  assert.equal(orientationLinkStatus(chainSteps, 3).reason, 'Orientation link source is missing or ambiguous');
+  assert.equal(orientationLinkStatus(chainSteps, 4).reason, 'Orientation link chain has a missing step');
+  assert.equal(orientationLinkStatus(chainSteps, 5).reason, 'Orientation link is circular');
+  assert.equal(orientationLinkStatus(chainSteps, 6).reason, 'Invalid orientation link');
+  assert.equal(orientationLinkStatus(chainSteps, 9).reason, 'Orientation link source is missing or ambiguous');
+  assert.equal(resolveStepViewDetails(chainSteps, 2, '0'), null);
+});

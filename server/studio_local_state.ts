@@ -7,7 +7,13 @@ import { isInside, resolvePath, samePath } from './files.ts';
 export const STATE_ROOT_ENV = 'MONOLITH_STUDIO_STATE_ROOT';
 
 function expandUser(value: string): string {
-  return value === '~' || value.startsWith('~/') || value.startsWith('~\\') ? path.join(os.homedir(), value.slice(1)) : value;
+  return value === '~' || value.startsWith('~/') || value.startsWith('~\\') ? path.join(os.homedir(), value.slice(2)) : value;
+}
+
+function assertOutsideRepo(target: string, app: string): void {
+  if (samePath(target, app) || isInside(target, app)) {
+    throw new InputError('Builder local state root must be outside the application repository');
+  }
 }
 
 function checkoutName(root: string): string {
@@ -27,9 +33,7 @@ export function defaultStateRoot(appRoot: string): string {
     const base = localBase ? expandUser(localBase) : path.join(os.homedir(), '.local', 'state');
     target = resolvePath(path.join(base, 'Monolith', 'Studio', checkoutName(root)));
   }
-  if (samePath(target, root) || isInside(target, root)) {
-    throw new InputError('Builder local state root must be outside the application repository');
-  }
+  assertOutsideRepo(target, root);
   return target;
 }
 
@@ -42,11 +46,9 @@ export interface StateLayout {
 }
 
 export function stateLayout(appRoot: string, stateRoot: string | null = null): StateLayout {
-  const root = stateRoot !== null ? resolvePath(stateRoot) : defaultStateRoot(appRoot);
-  const app = resolvePath(appRoot);
-  if (samePath(root, app) || isInside(root, app)) {
-    throw new InputError('Builder local state root must be outside the application repository');
-  }
+  const trimmed = stateRoot !== null ? stateRoot.trim() : '';
+  const root = trimmed ? resolvePath(expandUser(trimmed)) : defaultStateRoot(appRoot);
+  assertOutsideRepo(root, resolvePath(appRoot));
   return {
     root,
     intake: path.join(root, 'intake'),

@@ -159,8 +159,7 @@ export function projectPoints(points: Vec3[], camera: CameraFrame): Vec3[] {
 export const toRect = (values: readonly number[]): Rect => [numAt(values, 0), numAt(values, 1), numAt(values, 2), numAt(values, 3)];
 export const rectArea = (rect: Rect | null): number => (rect === null ? 0.0 : Math.max(0.0, rect[2] - rect[0]) * Math.max(0.0, rect[3] - rect[1]));
 
-function clipRect(rect: Rect | null): Rect | null {
-  if (rect === null) return null;
+function clipRect(rect: Rect): Rect | null {
   const clipped: Rect = [Math.max(0.0, rect[0]), Math.max(0.0, rect[1]), Math.min(1.0, rect[2]), Math.min(1.0, rect[3])];
   return clipped[2] > clipped[0] && clipped[3] > clipped[1] ? clipped : null;
 }
@@ -175,7 +174,6 @@ export function inFrameShare(rect: Rect): number {
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;
-  if (!sorted.length) return Number.NaN;
   return sorted.length % 2 ? numAt(sorted, middle) : (numAt(sorted, middle - 1) + numAt(sorted, middle)) / 2;
 }
 
@@ -216,12 +214,13 @@ export function aggregateMetrics(records: Record<string, unknown>[]): Record<str
   const clipped = clipRect(rect);
   const rawArea = rectArea(rect), clippedArea = rectArea(clipped);
   const { center, centerOffset } = centerOf(rect);
+  const depths = valid.filter(row => row['depth'] !== null && row['depth'] !== undefined).map(row => num(row['depth']));
   const ranks = valid.filter(row => row['depthRank'] !== null && row['depthRank'] !== undefined).map(row => Math.trunc(num(row['depthRank'])));
   return {
     screenBox: jsonVec(rect), clippedScreenBox: clipped ? jsonVec(clipped) : null,
     inFrameFraction: round(rawArea > 1.0e-15 ? clippedArea / rawArea : 0.0), cornerInFrameFraction: null,
     projectedAreaFraction: round(rawArea), screenAreaFraction: round(clippedArea), center, centerOffset,
-    depth: round(median(valid.filter(row => row['depth'] !== null && row['depth'] !== undefined).map(row => num(row['depth'])))),
+    depth: depths.length ? round(median(depths)) : null,
     depthRank: ranks.length ? pyRoundInt(median(ranks)) : null,
     nearestDepthRank: ranks.length ? Math.min(...ranks) : null,
   };
@@ -229,12 +228,12 @@ export function aggregateMetrics(records: Record<string, unknown>[]): Record<str
 
 export function rectUnionArea(rectangles: readonly (readonly unknown[])[], clip: readonly unknown[] | null = null): number {
   const rects: Rect[] = [];
+  const bounds = clip !== null ? toRect(clip.map(num)) : null;
   for (const source of rectangles) {
     let [x0, y0, x1, y1] = source.map(num) as Rect;
-    if (clip !== null) {
-      const c = toRect(clip.map(num));
-      x0 = Math.max(x0, c[0]); y0 = Math.max(y0, c[1]);
-      x1 = Math.min(x1, c[2]); y1 = Math.min(y1, c[3]);
+    if (bounds !== null) {
+      x0 = Math.max(x0, bounds[0]); y0 = Math.max(y0, bounds[1]);
+      x1 = Math.min(x1, bounds[2]); y1 = Math.min(y1, bounds[3]);
     }
     if (x1 > x0 && y1 > y0) rects.push([x0, y0, x1, y1]);
   }
@@ -243,7 +242,6 @@ export function rectUnionArea(rectangles: readonly (readonly unknown[])[], clip:
   let area = 0.0;
   for (let index = 0; index + 1 < xs.length; index++) {
     const left = numAt(xs, index), right = numAt(xs, index + 1);
-    if (right <= left) continue;
     const intervals = rects.filter(rect => rect[0] < right && rect[2] > left).map(rect => [rect[1], rect[3]] as const)
       .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     let covered = 0.0;
