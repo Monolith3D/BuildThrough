@@ -16,11 +16,9 @@ test('a theme changes nothing but looks across project picker, Configure, stage 
   fs.writeFileSync(path.join(oneFileTheme, 'theme.json'), JSON.stringify({ name: 'My Guides' }));
   const browser = await launchHeadlessBrowser();
   try {
-    const [unthemed, fixture, oneFile] = await Promise.all([
-      runThemeWalkthrough(browser, projectDir, null),
-      runThemeWalkthrough(browser, projectDir, FIXTURE_THEME),
-      runThemeWalkthrough(browser, projectDir, oneFileTheme),
-    ]);
+    const unthemed = await runThemeWalkthrough(browser, projectDir, null);
+    const fixture = await runThemeWalkthrough(browser, projectDir, FIXTURE_THEME);
+    const oneFile = await runThemeWalkthrough(browser, projectDir, oneFileTheme);
 
     assert.equal(unthemed.topLeftTitle, NEUTRAL_THEME.name);
     assert.equal(fixture.topLeftTitle, 'ACME Builder');
