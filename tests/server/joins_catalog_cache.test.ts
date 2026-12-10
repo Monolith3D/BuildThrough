@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import type { Project, Sample } from '../../server/joins/project.ts'
 import { knownCatalog, solidCatalog, testingWorker } from '../../server/joins/solidcraft.ts'
+import { STEP_SLICE_FORMAT } from '../../server/joins/stepslice.ts'
 
 interface FixtureOccurrence {
   station: string
@@ -114,7 +115,7 @@ test('model evaluation catalog keys ignore a stored CAD key root', t => {
   const f = fixture(t)
   const step = path.join(f.dir, 'evaluation.step')
   fs.writeFileSync(step, 'evaluation bytes')
-  const sample = { ...f.sample, geometry: { step, solids: new Map([['a', ['solid-a']]]) } } as unknown as Sample
+  const sample = { ...f.sample, geometry: { step, solids: new Map([['a', ['solid-a']]]), offset: [0, 0, 0] } } as unknown as Sample
   const key = testingWorker.catalogFile(f.project, sample)
   process.env['JOINS_CAD_SOURCE_KEY_ROOT'] = 'D:\\original'
   assert.equal(testingWorker.catalogFile(f.project, sample), key)
@@ -203,4 +204,25 @@ test('a source or identity file replaced with the same size and time is read aga
   const identityFile = path.join(f.project.root, 'variants/projects/fixture/fusion_identity.json')
   replace(identityFile, fs.readFileSync(identityFile, 'utf8').replace('part:2', 'part:3'))
   assert.notEqual(testingWorker.catalogFile(f.project, f.sample), key)
+})
+
+test('evaluation catalog keys follow STEP split format and invalidate when format bumps', async t => {
+  const f = fixture(t)
+  t.after(() => testingWorker.setEvalFormat(null))
+  const step = path.join(f.dir, 'evaluation.step')
+  fs.writeFileSync(step, 'evaluation bytes')
+  const sample = { ...f.sample, geometry: { step, solids: new Map([['a', ['solid-a']]]), offset: [0, 0, 0] } } as unknown as Sample
+  const storedKeyBefore = testingWorker.catalogFile(f.project, f.sample)
+  const evalFile = testingWorker.catalogFile(f.project, sample)
+  f.seed(evalFile)
+  assert.equal(knownCatalog(f.project, sample)?.solids.get('a')?.[0]?.hash, 'original-brep-identity')
+  testingWorker.forgetCatalogs()
+  assert.equal((await solidCatalog(f.project, sample)).solids.get('a')?.[0]?.hash, 'original-brep-identity')
+  assert.equal(testingWorker.running(), false)
+  testingWorker.setEvalFormat(`joins-flat-step-2|${STEP_SLICE_FORMAT}-next`)
+  assert.equal(testingWorker.catalogFile(f.project, f.sample), storedKeyBefore, 'stored occurrence catalog key stays unchanged')
+  const bumpedFile = testingWorker.catalogFile(f.project, sample)
+  assert.notEqual(bumpedFile, evalFile, 'bumping split format moves evaluation catalog to a fresh cache key')
+  assert.equal(knownCatalog(f.project, sample), null, 'warm lookup misses until regenerated under bumped format')
+  assert.equal(fs.existsSync(evalFile), true, 'existing derived cache file is preserved on disk')
 })

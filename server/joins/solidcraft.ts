@@ -787,6 +787,7 @@ async function once<T>(file: string, make: () => Promise<T>, read: () => T, dead
 const unique = (file: string): string => `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.partial`;
 
 const FLAT_STEP_FORMAT = 'joins-flat-step-2';
+let evalCatalogFormat = `${FLAT_STEP_FORMAT}|${STEP_SLICE_FORMAT}`;
 async function flatParts(project: Project, file: string, parts: RequestedPart[], deadline?: number): Promise<{ step: string; placed: Record<string, number[]>; why: Record<string, string>; ms: number }> {
   remainingMs(deadline);
   const named = parts.some(p => p.names);
@@ -1041,7 +1042,7 @@ function placeInputs(project: Project, files: readonly string[]): string {
   const identity = path.join(folder, 'fusion_identity.json');
   const imported = path.join(folder, CAD_SOURCES_FILE);
   const root = process.env['JOINS_CAD_SOURCE_ROOT'] ?? process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '';
-  return JSON.stringify([settings, collisionProxyStamp(), catalogDir(project), project.root, project.projectId, project.dataset, fileStamp(identity), fileStamp(imported), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')), root ? fileStamp(path.join(root, NATIVE_LIBRARY_INDEX)) : '', files.map(fileStamp)]);
+  return JSON.stringify([evalCatalogFormat, settings, collisionProxyStamp(), catalogDir(project), project.root, project.projectId, project.dataset, fileStamp(identity), fileStamp(imported), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')), root ? fileStamp(path.join(root, NATIVE_LIBRARY_INDEX)) : '', files.map(fileStamp)]);
 }
 function catalogPlace(project: Project, build: Sample): CatalogPlace {
   const known = places.get(build);
@@ -1062,7 +1063,7 @@ function catalogPlaceNow(project: Project, build: Sample): CatalogPlace {
   };
   const orderedFiles = [...files].sort((a, b) => { const x = keyPath(a), y = keyPath(b); return x < y ? -1 : x > y ? 1 : 0; });
   const request = ids.map(id => { const s = source.get(id); return s ? `${id}=${keyPath(s.file)}:${s.local ? JSON.stringify(s.local) : s.names ? JSON.stringify(s.names) : pathKey(s)}${s.partFrame ? ':pf=' + JSON.stringify(s.partFrame) : ''}${s.transform ? ':tr=' + JSON.stringify(s.transform) : ''}` : `${id}=none`; }).join(';');
-  const version = build.geometry ? 'catalog-eval-2|' : 'catalog-1|';
+  const version = build.geometry ? `catalog-eval-2|${evalCatalogFormat}|` : 'catalog-1|';
   const key = crypto.createHash('sha256').update(version + orderedFiles.map(f => fileSha(f)).join('|') + '|' + request).digest('hex').slice(0, 32);
   return { key: `${key}|${build.seatsHash}|${String(build.geometry?.offset)}`, file: path.join(catalogDir(project), `${build.key.replace(/[^A-Za-z0-9=,_-]+/g, '_')}-${key}.json`), ids, files, source };
 }
@@ -1210,6 +1211,7 @@ export const testingWorker = {
   kill: (): void => flattenWorkerOf().kill(),
   setCommand: (command: (() => { file: string; args: string[] }) | null): void => { customFlattenCommand = command; },
   catalogFile: (project: Project, build: Sample): string => catalogPlace(project, build).file,
+  setEvalFormat: (format: string | null): void => { evalCatalogFormat = format ?? `${FLAT_STEP_FORMAT}|${STEP_SLICE_FORMAT}`; catalogs.clear(); },
   forgetCatalogs: (): void => { catalogs.clear(); partAnswers.clear(); },
   fillPartAnswersTo: (count: number): void => { let i = 0; while (partAnswers.size < count) partAnswers.set(`placeholder:${i++}`, {}); },
   partAnswersKept: PART_ANSWERS_KEPT,
