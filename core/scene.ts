@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ST } from './state.js';
 import { setPanels } from './state-panels.js';
-import { setSelection } from './state-selection.js';
 import { setPlayer } from './state-player.js';
 import { setCursor } from './state-cursor.js';
 import { setConfiguration } from './state-configuration.js';
@@ -53,7 +52,6 @@ export function initScene(canvas:HTMLCanvasElement){
   ST.scene.add(ST.pivot);
   setModel('registry', new Map());
   setModel('variants', []);
-  setSelection('SEL', new Set()); setSelection('lastClick', null); setSelection('visOrder', []);
   setSequence('SEQ', null); setCursor('cur', 0); setCursor('t', 0); setPlayer('playing', false); setPlayer('playDir', 1); setPlayer('playStart', 0); setPlayer('playSpan', 1);
   setPlayer('replayPhase', 0); setPlayer('replayHome', 1);
   setPlayer('playAll', false); setPlayer('repeatAll', false); setPlayer('animOn', true); setPlayer('descOn', true);
@@ -62,7 +60,7 @@ export function initScene(canvas:HTMLCanvasElement){
   setSurfaces('configOn', false); setConfiguration('configured', false);
   setCursor('activeStage', 'start');
   ST.spreadRoot=new THREE.Group(); ST.pivot.add(ST.spreadRoot);
-  setModel('cells', []); setPanels('spread', 120); setModel('nVar', 0); setPanels('spreadByDs', {}); setPanels('spreadSaved', false);
+  setModel('cells', []); setPanels('spread', 120); setModel('nVar', 0); setPanels('spreadSaved', false);
   ST._m4 = ST._m4 || new THREE.Matrix4();
   ST.hooks = ST.hooks || {};
 }
