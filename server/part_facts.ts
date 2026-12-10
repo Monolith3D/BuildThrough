@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { InputError } from './errors.ts'
 import { isFilled, storedText } from './json_value.ts'
-import { JsonFloat, parseBytes } from './storage_json.ts'
+import { JsonFloat, dumps, parseBytes } from './storage_json.ts'
 import type { JsonValue } from './storage_json.ts'
 import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, headDirection, isBoreSeatedComponent, isDirectionalComponent, isFastenerComponent, isTNutComponent, leadingRadius, loadGeometryCatalog, screwAxisCandidate, screwAxisEntry, trailingEnd } from './studio_geometry_meshes.ts'
 import type { GeometryCatalog, LocalMesh } from './studio_geometry_meshes.ts'
@@ -36,19 +37,18 @@ export function fastenerLike(names: Iterable<string>): boolean {
   return [...names].some(name => isFastenerComponent(name) || isTNutComponent(name) || isBoreSeatedComponent(name))
 }
 
+const plainNum = (value: unknown): number => value instanceof JsonFloat ? value.value : Number(value)
+const round6 = (value: number): number => Math.round(value * 1e6) / 1e6 + 0
+
 export function fastenerFact(names: readonly string[], mesh: LocalMesh, roundSeats: ReadonlySet<string>): FastenerFact | null {
   if (names.some(name => roundSeats.has(componentBaseName(name)))) return null
   const entry = screwAxisEntry(names, mesh.vertices)
   if (entry === null) return null
-  const plain = (value: unknown): number => value instanceof JsonFloat ? value.value : Number(value)
-  const local = (entry['local'] as unknown[] | null | undefined ?? []).map(plain), axis = unit(local)
+  const local = (entry['local'] as unknown[] | null | undefined ?? []).map(plainNum), axis = unit(local)
   if (axis === null) return null
   const head = headDirection(mesh.vertices, axis)
-  return { axis: local, score: plain(entry['score'] ?? 0), head: head === null ? null : head.map(plain) }
+  return { axis: local, score: plainNum(entry['score'] ?? 0), head: head === null ? null : head.map(plainNum) }
 }
-
-const plainNum = (value: unknown): number => value instanceof JsonFloat ? value.value : Number(value)
-const round6 = (value: number): number => Math.round(value * 1e6) / 1e6 + 0
 
 interface LoadedPartCatalog {
   entries: Map<string, LocalMesh>
@@ -142,10 +142,6 @@ function partFactsFromCatalog(catalog: LoadedPartCatalog, dataset: string, exist
   }
 }
 
-export function buildDirectionalFacts(modelDir: string): Record<string, unknown> {
-  return directionalFromCatalog(loadPartCatalog(modelDir)).doc
-}
-
 export interface WrittenPartFacts {
   factsFile: string
   directionalFile: string
@@ -154,15 +150,23 @@ export interface WrittenPartFacts {
   directionalWithTrailing: number
 }
 
+function readExistingFacts(priorFile: string): unknown {
+  if (!fs.existsSync(priorFile)) return null
+  try {
+    return parseBytes(fs.readFileSync(priorFile))
+  } catch (error) {
+    throw new InputError(`cannot read ${priorFile}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 function writeLoadedPartFacts(catalog: LoadedPartCatalog, options: { dataset: string; factsDir: string; existingFactsFile?: string }): WrittenPartFacts {
   const factsFile = path.join(options.factsDir, 'facts.json')
   const directionalFile = path.join(options.factsDir, 'directional.json')
-  const priorFile = options.existingFactsFile ?? factsFile
-  const existing: unknown = fs.existsSync(priorFile) ? JSON.parse(fs.readFileSync(priorFile, 'utf8')) : null
+  const existing = readExistingFacts(options.existingFactsFile ?? factsFile)
   const facts = partFactsFromCatalog(catalog, options.dataset, existing)
   const directional = directionalFromCatalog(catalog)
   fs.mkdirSync(options.factsDir, { recursive: true })
-  fs.writeFileSync(factsFile, JSON.stringify(facts.doc, null, 2) + '\n')
+  fs.writeFileSync(factsFile, dumps(facts.doc, { indent: 2, ensureAscii: false }) + '\n')
   fs.writeFileSync(directionalFile, JSON.stringify(directional.doc, null, 2) + '\n')
   return {
     factsFile,

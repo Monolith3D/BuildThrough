@@ -1,13 +1,7 @@
 import path from 'node:path';
-import { DIRECTIONAL_FACTS_FORMAT, buildDirectionalFacts, partFactsDir, writeProjectPartFacts } from '../server/part_facts.ts';
+import { partFactsDir, writeProjectPartFacts } from '../server/part_facts.ts';
 import { projectFolder } from '../server/dataset_documents.ts';
 import { PROJECTS_ENV, takeProjectsOption } from '../server/project_files.ts';
-
-export { DIRECTIONAL_FACTS_FORMAT };
-
-export function directionalFacts(root: string, dataset: string): Record<string, unknown> {
-  return buildDirectionalFacts(projectFolder(root, dataset));
-}
 
 export function main(argv: readonly string[], write: (text: string) => void = text => { process.stdout.write(text); }, root = path.resolve(import.meta.dirname, '..')): number {
   const usage = 'usage: node scripts/directional_facts.ts [--projects <folder>] <dataset> [<dataset> ...]\n';

@@ -151,23 +151,34 @@ test('directional_facts --projects writes fastener and directional facts for an 
     assert.equal(dirDoc.format, DIRECTIONAL_FACTS_FORMAT);
     assert.deepEqual(dirDoc.geometries['geo_insert']?.trailing, [0, 0, 1]);
 
-    // Existing connections and roundSeat exclusions survive regeneration.
-    const withPrior = {
+    // Existing connections, float formatting, and roundSeat exclusions survive regeneration.
+    const priorRaw = JSON.stringify({
       ...factsDoc,
-      connections: { format: 'monolith-connections-v1', dataset: 'screw-demo', rules: {}, connections: [{ id: 'c_keep', kind: 'fastens', status: 'verified', members: [] }] },
-      parts: { ...factsDoc.parts, seats: { kept: true }, fasteners: { ...factsDoc.parts.fasteners, roundSeat: ['M3xD5x4 threaded insert'] } },
-    };
-    fs.writeFileSync(factsPath, JSON.stringify(withPrior));
+      connections: { format: 'monolith-connections-v1', dataset: 'screw-demo', rules: {}, connections: [{ id: 'c_keep', kind: 'fastens', status: 'verified', members: [], depth: '__FLOAT_38__', dir: ['__FLOAT_NEG1__', 0, 0] }] },
+      parts: { ...factsDoc.parts, seats: { kept: true, z: '__FLOAT_38__' }, fasteners: { ...factsDoc.parts.fasteners, roundSeat: ['M3xD5x4 threaded insert'] } },
+    }, null, 2).replace(/"__FLOAT_38__"/g, '38.0').replace(/"__FLOAT_NEG1__"/g, '-1.0') + '\n';
+    fs.writeFileSync(factsPath, priorRaw);
     writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') });
-    const preserved = JSON.parse(fs.readFileSync(factsPath, 'utf8')) as {
+    const preservedText = fs.readFileSync(factsPath, 'utf8');
+    assert.ok(preservedText.includes('"depth": 38.0'), 'whole-number floats in authored connections stay formatted with .0');
+    assert.ok(preservedText.includes('-1.0'), 'negative whole-number floats stay formatted with .0');
+    const preserved = JSON.parse(preservedText) as {
       connections: { connections: Array<{ id: string }> };
       parts: { seats: unknown; fasteners: { roundSeat: string[]; geometries: Record<string, unknown> } };
     };
     assert.equal(preserved.connections.connections[0]?.id, 'c_keep', 'existing connections are preserved');
-    assert.deepEqual(preserved.parts.seats, { kept: true }, 'existing seats are preserved');
+    assert.deepEqual(preserved.parts.seats, { kept: true, z: 38 }, 'existing seats are preserved');
     assert.deepEqual(preserved.parts.fasteners.roundSeat, ['M3xD5x4 threaded insert'], 'roundSeat list is preserved');
     assert.equal(preserved.parts.fasteners.geometries['geo_insert'], undefined, 'roundSeat exclusion is honored');
     assert.ok(preserved.parts.fasteners.geometries['geo_screw'], 'unexcluded screw remains');
+
+    // Corrupt existing facts.json aborts with a path-named error instead of wiping authored data.
+    fs.writeFileSync(factsPath, '{corrupt');
+    assert.throws(
+      () => writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') }),
+      (error: unknown) => error instanceof Error && error.message.includes('facts.json'),
+    );
+    assert.equal(fs.readFileSync(factsPath, 'utf8'), '{corrupt', 'corrupt facts.json is never overwritten');
 
     // Without facts.json the join engine flags the screw as NOT_A_FASTENER.
     fs.rmSync(factsPath, { force: true });

@@ -262,9 +262,12 @@ test('external project rollback restores prior state on failure and refuses path
     const projectDoc = readJson(projectDocPath) as { settings: Dict };
     projectDoc.settings = { projectAvailability: true };
     fs.writeFileSync(projectDocPath, JSON.stringify(projectDoc, null, 2) + '\n', 'utf8');
+    const authoredFacts = fs.readFileSync(factsPath, 'utf8').replace('"connections": []', '"connections": [{"id": "c_roll", "depth": 38.0}]');
+    fs.writeFileSync(factsPath, authoredFacts, 'utf8');
     const savedBeforeFail = {
       projectDoc: fs.readFileSync(projectDocPath, 'utf8'),
       matrix: fs.readFileSync(matrixPath, 'utf8'),
+      facts: fs.readFileSync(factsPath, 'utf8'),
     };
 
     const failJob = await runGreenImport(DATASET);
@@ -280,10 +283,12 @@ test('external project rollback restores prior state on failure and refuses path
     }
     assert.equal(fs.readFileSync(projectDocPath, 'utf8'), savedBeforeFail.projectDoc);
     assert.equal(fs.readFileSync(matrixPath, 'utf8'), savedBeforeFail.matrix);
+    assert.equal(fs.readFileSync(factsPath, 'utf8'), savedBeforeFail.facts);
 
     const secondJob = await runGreenImport(DATASET);
     const secondRecord = builderImport.promote(DATASET, secondJob.job_id, { projectDir });
     assert.equal((readJson(matrixPath) as Dict)._rev, 2);
+    assert.ok(fs.readFileSync(factsPath, 'utf8').includes('"depth": 38.0'), 're-promote preserves authored float formatting in facts.json');
 
     const indexPath = builderImport.importConfig.TRANSACTION_INDEX;
     const savedIndex = fs.readFileSync(indexPath, 'utf8');
