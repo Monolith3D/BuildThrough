@@ -2,7 +2,7 @@
 
 Read [README.md](README.md), [docs/AUTHORING.md](docs/AUTHORING.md) before authoring a guide, and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a PR. Never open a PR unless asked.
 
-Write every issue and PR for a human reader first: plain title and 1 to 2 plain-English sentences stating what it solves and how, with no internal jargon. End every issue, PR and comment with one line naming the model that wrote it (for example, `Written by <Model> on behalf of <handle>` or `Model: <model>`), without naming harnesses or internal provider pools. Apply matching issue labels from [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
+Write every issue and PR for a human reader first: plain title and 1 to 2 plain-English sentences stating what it solves and how, with no internal jargon. End every issue, PR, and comment with one line naming only the model that wrote it, for example `Written by <Model> on behalf of <handle>`. Apply matching issue labels from [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 Fix causes at their owner: one owner per concept, no second path beside the old one, no new finding code or exception list for a symptom. Delete unneeded code. State measured before/after times for speed claims.
 
