@@ -6,7 +6,7 @@ import { setAuthored } from './state-authored.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { at, must } from './checked.js';
 // The loaded sequence, read where the test expects it present (the owner types it nullable).
@@ -680,4 +680,43 @@ test('validateBomDocument and validateManifestDocument refuse malformed shapes w
   assert.ok(validateManifestDocument({v:{variant:1,doc:2,objects:{a:3},parts:[
     {occId:1,rel:[2],ungrouped:'no',cfg:{a:1},m:[1,2],c:[1,2],meshFrame:{matrixMm:[1],geometryId:'',geometryHash:'',referenceHash:''}}
   ]}}).length>=10);
+});
+
+test('sized BOM rules compute sheet cut dimensions, released per-size print STLs, and rounded supply lengths',()=>{
+  const sized={
+    at:{build_x:250,build_y:250,build_z:250},
+    lengths:{'Side tape':{mm:400,per:{build_y:1},supply:'Foam tape'}},
+    sheets:{'Side panel':{thicknessMm:3,cut:[{mm:350,per:{build_y:1}},{mm:400,per:{build_z:1}}] as [{mm:number;per:Record<string,number>},{mm:number;per:Record<string,number>}]}},
+    supplies:{'Foam tape':{roundUpM:1}},
+    prints:{
+      root:'https://example.invalid/repo/blob/main/',
+      files:{Corner:'STLs/corner.stl'},
+      types:{side:{label:'Horizontal side',folder:'STLs/Horizontals',released:[{mm:278,file:'STLs/Horizontals/250_side.stl'},{mm:328,file:'STLs/Horizontals/300_side.stl'},{mm:378,file:'STLs/Horizontals/350_side.stl'}]}},
+      occurrences:{occ_x:{mm:278,per:{build_x:1},type:'side'},occ_y:{mm:278,per:{build_y:1},type:'side'}},
+    },
+  };
+  assert.equal(sizeLawMm({mm:400,per:{build_y:1}},sized.at,{build_y:350}),500);
+  const occMap:Record<string,string>={occ_x:'cmp_rail',occ_y:'cmp_rail'};
+  const res=sizedBomRows([
+    {name:'Side tape',quantity:4,category:'self-sourced'},
+    {name:'Side panel',quantity:2,category:'self-sourced'},
+    {name:'Rail',quantity:2,category:'printed',componentId:'cmp_rail'},
+    {name:'Corner',quantity:12,category:'printed'},
+    {name:'M3 nut',quantity:32,category:'self-sourced'},
+  ],sized,{build_x:300,build_y:350,build_z:300},{ids:['occ|occ_x','occ|occ_y'],itemOf:id=>occMap[id]});
+  assert.equal(res.rows.length,5,'consumed length strips drop and sized rails split per released length');
+  assert.equal(res.rows[0]?.description,'3 mm sheet, cut to 450 × 450 mm');
+  assert.deepEqual(res.rows.filter(r=>r.fileFolder==='STLs/Horizontals').map(r=>[r.name,r.quantity,r.url]),[
+    ['Horizontal side 328 mm',1,'https://example.invalid/repo/blob/main/STLs/Horizontals/300_side.stl'],
+    ['Horizontal side 378 mm',1,'https://example.invalid/repo/blob/main/STLs/Horizontals/350_side.stl'],
+  ]);
+  assert.equal(packageFolder(res.rows.find(r=>r.fileFolder==='STLs/Horizontals')),'STLs/Horizontals');
+  assert.equal(res.rows.find(r=>r.name==='Corner')?.url,'https://example.invalid/repo/blob/main/STLs/corner.stl');
+  assert.equal(res.lengths.get('Foam tape'),2000);
+  const supplies=supplyRows({schemaVersion:2,data:[],rules:{sized,supplies:[{name:'Foam tape',category:'self-sourced',unit:'m',quantityFrom:'sizedLength'}]}},{},res.lengths);
+  assert.equal(supplies[0]?.quantity,2);
+  assert.deepEqual(validateBomDocument({schemaVersion:2,data:[],rules:{sized}}),[]);
+  const badSized=validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},supplies:{'Foam tape':{roundUpM:-1}},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}});
+  assert.ok(badSized.length>=6);
+  assert.ok(badSized.some(p=>p.includes('must be above zero')));
 });

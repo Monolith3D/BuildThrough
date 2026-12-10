@@ -12,6 +12,7 @@ import type { FramePlacement } from './frame-placement.js';
 
 export const FRAME_KEY_PREFIX='frame|';
 export const FRAME_GENERATOR='frame';
+export const FRAME_LAYER=1;
 export function frameGenerated(){ return PROJECT_STATE.DS?.generated===FRAME_GENERATOR; }
 export function carriesOwnGantry(){ return !!PROJECT_STATE.DS?.printer?.source; }
 

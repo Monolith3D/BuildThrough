@@ -18,12 +18,14 @@ const LOCAL_REGISTRY = BUILDER_FILES.localRegistry;
 const PRIVATE = PRIVATE_DIR;
 
 type Pin = Record<string, string | string[]>;
-export interface PrinterRecord { label: string; frame?: { generator: string; pin: Pin }; gantry?: { project: string; label?: string; pin: Pin }; mods?: { project: string; pin: Pin }[] }
+export interface PrinterModBound { min?: number; max?: number; step?: number; snap?: boolean }
+export interface PrinterMod { project: string; pin: Pin; requires?: string[]; part?: string; label?: string; note?: string; allows?: Record<string, string[]>; excludes?: string[]; bounds?: Record<string, PrinterModBound>; sizes?: string[]; context?: Record<string, string[]> }
+export interface PrinterRecord { label: string; frame?: { generator: string; pin: Pin; tabLabels?: Record<string, string> }; gantry?: { project: string; label?: string; pin: Pin }; mods?: PrinterMod[] }
 export interface PrintersDocument { format: string; printers: Record<string, PrinterRecord> }
 interface AxisValue { code: string; label?: string; default?: boolean; codeParts?: string[] }
 interface Axis { id: string; values: AxisValue[]; tab?: string; label?: string; codeFields?: string[] }
 interface Row extends MatrixRow { id: string; kind: string }
-interface Matrix { axes: Axis[]; rows: Row[]; note?: string; tabs?: { id: string; label: string; include?: string }[]; dimensions?: { id: string; when?: Record<string, string[]> }[] }
+interface Matrix { axes: Axis[]; rows: Row[]; note?: string; tabs?: { id: string; label: string; include?: string }[]; dimensions?: { id: string; when?: Record<string, string[]>; bounds?: ({ when: Record<string, string[]> } & PrinterModBound)[]; tab?: string; tabs?: string[] }[] }
 
 export function readPrinters(file?: string | null): PrintersDocument {
   if (!file) return { format: PRINTERS_FORMAT, printers: {} };
@@ -333,6 +335,46 @@ export function applyFrameCompatibility(tree: Matrix): void {
   }
 }
 
+export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; include?: string }[]; codeOrder: string[] }, mods: readonly PrinterMod[]): void {
+  const noFrame = tree.rows.find(row => row.id === 'opt_with_frame_N');
+  const partMods = mods.filter(mod => mod.part);
+  for (const mod of partMods) {
+    const partId = String(mod.part), include = `with_${partId}`, label = mod.label ?? mod.project;
+    (tree.tabs ??= []).push({ id: partId, label });
+    tree.axes.push({ id: include, label, tab: partId, values: [{ code: 'N', label: 'Not included', default: true }, { code: 'Y', label: 'Included' }] });
+    tree.codeOrder.push(include);
+  }
+  for (const mod of partMods) {
+    const partId = String(mod.part), include = `with_${partId}`, label = mod.label ?? mod.project;
+    const cells: Record<string, Record<string, 'need' | 'out'>> = {};
+    for (const [field, keep] of Object.entries(mod.allows ?? {})) {
+      const axis = must(tree.axes.find(a => a.id === field), `${label} allows values of ${field}, which the build does not have`);
+      cells[field] = Object.fromEntries(axis.values.filter(v => !keep.includes(v.code)).map(v => [v.code, 'out' as const]));
+    }
+    for (const excluded of mod.excludes ?? []) {
+      const otherInclude = `with_${excluded}`;
+      if (tree.axes.some(a => a.id === otherInclude)) cells[otherInclude] = { Y: 'out' };
+    }
+    tree.rows.push(
+      { id: `opt_${include}_N`, name: `${label} - Not included`, section: 'OPT', kind: 'option', optAxis: include, optCode: 'N', cells: {} },
+      { id: `opt_${include}_Y`, name: `${label} - Included`, section: 'OPT', kind: 'option', optAxis: include, optCode: 'Y', cells },
+    );
+    if (noFrame && (mod.requires ?? []).includes('frame')) {
+      noFrame.cells = { ...(noFrame.cells ?? {}), [include]: { Y: 'out' } };
+    }
+    for (const dimension of tree.dimensions ?? []) {
+      const bound = mod.bounds?.[dimension.id];
+      if (bound) dimension.bounds = [...(dimension.bounds ?? []), { when: { [include]: ['Y'] }, ...bound }];
+      if ((mod.sizes ?? []).includes(dimension.id)) {
+        const tabs = [...(dimension.tabs ?? (dimension.tab ? [dimension.tab] : []))];
+        if (!tabs.includes(partId)) tabs.push(partId);
+        dimension.tabs = tabs;
+        delete dimension.tab;
+      }
+    }
+  }
+}
+
 export async function joinFrame(
   root: string, id: string, record: PrinterRecord, sourceDir: string, source: string, pack: string,
   options: { frameCopy?: string | null | undefined; catalog?: string | null | undefined } = {},
@@ -348,7 +390,8 @@ export async function joinFrame(
   const gantryPage = must(frameTree.axes.find(axis => axis.id === 'family')?.tab ?? frameTree.tabs?.[0]?.id, 'frameTree family tab');
   for (const axis of tree.axes) axis.tab ??= gantryPage;
   tree.axes.push(...frameOnly);
-  tree.tabs = frameTree.tabs ?? [];
+  const tabLabels = record.frame?.tabLabels ?? {};
+  tree.tabs = (frameTree.tabs ?? []).map(tab => tabLabels[tab.id] ? { ...tab, label: must(tabLabels[tab.id], `tab label for ${tab.id}`) } : tab);
   tree.codeOrder = [...tree.codeOrder, ...frameOnly.map(axis => axis.id)];
   const frameDims = new Set((frameTree.dimensions ?? []).map(d => d.id));
   for (const dimension of tree.dimensions ?? []) { if (frameDims.has(dimension.id)) { delete dimension.tab; dimension['tabs'] = ['frame', gantryPage]; } else dimension.tab ??= gantryPage; }
@@ -369,7 +412,7 @@ export async function joinFrame(
   const sections = new Set((tree.sections ?? []).map(section => section.id));
   for (const section of frameTree.sections ?? []) if (!sections.has(section.id) && added.includes(section.id)) (tree.sections ??= []).push(section);
   const includes = [[gantryPage, printerPageLabel(frameTree.tabs, gantryPage, record.gantry?.label ?? gantryPage)] as const,
-    ...(Object.keys(PRINTER_PAGE_LABELS) as PrinterPage[]).map(page => [page, printerPageLabel(frameTree.tabs, page)] as const)];
+    ...(Object.keys(PRINTER_PAGE_LABELS) as PrinterPage[]).map(page => [page, printerPageLabel(tree.tabs, page)] as const)];
   for (const [page, label] of includes) {
     const id = `with_${page}`;
     const at = tree.axes.findIndex(axis => axis.tab === page);
@@ -385,6 +428,7 @@ export async function joinFrame(
   for (const value of finish.values) tree.rows.push({ id: `opt_${finish.id}_${value.code}`, name: `${finish.label} - ${value.label}`, section: 'OPT', kind: 'option', optAxis: finish.id, optCode: value.code, cells: {} });
   const noFrame = must(tree.rows.find(row => row.id === 'opt_with_frame_N'), 'tree.rows.find(row => row.id === "opt_with_frame_N")');
   noFrame.cells = { with_panels: { Y: 'out' }, with_doors: { Y: 'out' }, [finish.id]: Object.fromEntries(finishCodes.map(code => [code, 'out'])) };
+  applyMods(tree, record.mods ?? []);
   applyFrameCompatibility(tree);
   for (const tab of tree.tabs ?? []) if (tree.axes.some(axis => axis.id === `with_${tab.id}`)) (tab as { include?: string }).include = `with_${tab.id}`;
   tree.note = `${record.label}: the ${must(record.gantry, 'record.gantry').project} package with the frame tree's own questions (pipeline/build_printer_projects.ts joinFrame). ${tree.note ?? ''}`.trim();
@@ -433,7 +477,7 @@ export function frameModTree<T extends Matrix & { tabs?: { id: string; label: st
   return tree;
 }
 
-export interface BasePart { id: string; label: string; note: string; fields: string[]; requires: string[]; perPrinter?: boolean; guide?: boolean }
+export interface BasePart { id: string; label: string; note: string; fields: string[]; requires: string[]; perPrinter?: boolean; guide?: boolean; project?: string; pin?: Pin; excludes?: string[]; context?: Record<string, string[]> }
 export interface BasesIndex { format: 'monolith-bases-v1'; bases: Record<string, { label: string; printer: string; parts: BasePart[] }> }
 
 function resolveFrameCopy(root: string, explicit?: string, printersFile?: string): string | null {
@@ -491,11 +535,17 @@ export async function buildPrinterProjects(options: { root?: string | undefined;
       if (presentationCode) presentationCodes.set(baseId, presentationCode);
       reports.push(report); written.push(baseId);
     }
+    const tabLabels = base.frame?.tabLabels ?? {};
     const parts: BasePart[] = [
       { id: gantryPartId, label: base.gantry?.label ?? printerPageLabel(sourceTabs, gantryPartId), note: 'X and Y motion', fields: [`with_${gantryPartId}`], requires: [], perPrinter: true, guide: true },
-      { id: 'frame', label: printerPageLabel(sourceTabs, 'frame'), note: 'Extrusion frame, sized to your build', fields: ['with_frame'], requires: [] },
-      { id: 'panels', label: printerPageLabel(sourceTabs, 'panels'), note: 'Structural side panels', fields: ['with_panels'], requires: ['frame'] },
-      { id: 'doors', label: printerPageLabel(sourceTabs, 'doors'), note: 'External or flush doors', fields: ['with_doors'], requires: ['frame'] },
+      { id: 'frame', label: tabLabels['frame'] ?? printerPageLabel(sourceTabs, 'frame'), note: 'Extrusion frame, sized to your build', fields: ['with_frame'], requires: [] },
+      { id: 'panels', label: tabLabels['panels'] ?? printerPageLabel(sourceTabs, 'panels'), note: 'Structural side panels', fields: ['with_panels'], requires: ['frame'] },
+      { id: 'doors', label: tabLabels['doors'] ?? printerPageLabel(sourceTabs, 'doors'), note: 'External or flush doors', fields: ['with_doors'], requires: ['frame'] },
+      ...(base.mods ?? []).filter(mod => mod.part).map(mod => ({
+        id: String(mod.part), label: mod.label ?? mod.project, note: mod.note ?? '', fields: [`with_${String(mod.part)}`],
+        requires: mod.requires ?? [], project: mod.project, pin: mod.pin,
+        ...(mod.excludes?.length ? { excludes: mod.excludes } : {}), ...(mod.context ? { context: mod.context } : {}),
+      })),
     ];
     index.bases[baseId] = { label: base.label, printer: base.printer ?? base.label, parts };
   }

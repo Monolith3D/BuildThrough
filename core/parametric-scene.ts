@@ -7,11 +7,12 @@ import { effectiveDimensionValues } from './dimensions.js';
 import { effectiveMatrixMm } from './placement.js';
 import { hydrateTimelineRuntime, setTimelinePivotResolver, sizeTableStages } from './stage-timeline.js';
 import type { PivotFrame, TimelineSequence } from './stage-timeline.js';
+import type { BuilderRegistryEntry } from './state.js';
 import { invalidate } from './instance.js';
 import { extrusionMesh } from './frame-geometry.js';
 import type { SectionProfile } from './frame-geometry.js';
-import { recipeFamily, sizeMovesAt, sizedScene, stretchCut } from './size-recipe.js';
-import type { Box3, SizePlaybackDoc, SizeRecipe, SizedScene, Vec3 } from './size-recipe.js';
+import { recipeFamily, regionMove, sizeMovesAt, sizedScene, stretchCut } from './size-recipe.js';
+import type { Box3, SizePlaybackDoc, SizeRecipe, SizedRegions, SizedScene, Vec3 } from './size-recipe.js';
 import { PARAMETRIC_SURFACE, onSizeDocuments, sizeDocuments, sizeDocumentsRead } from './size-documents.js';
 import type { SizeDocuments } from './size-documents.js';
 import { syncNarrationDuplicateRegistry } from './narration-duplicates.js';
@@ -19,7 +20,10 @@ import { refreshTransparentEdges } from './transparent-material.js';
 
 export { PARAMETRIC_SURFACE };
 
-const originals = new Map<THREE.Mesh, { geometry: THREE.BufferGeometry; seat: THREE.Vector3; hadSeat: boolean }>();
+interface Original { geometry: THREE.BufferGeometry; seat: THREE.Vector3; hadSeat: boolean }
+type Originals = Map<THREE.Mesh, Original>;
+type Registry = Map<string, BuilderRegistryEntry>;
+const originals: Originals = new Map();
 const pointOriginals: { owner: Record<string, unknown>; key: string; value: unknown }[] = [];
 let applied: string | null = null;
 let appliedSeq: TimelineSequence | null = null;
@@ -71,38 +75,38 @@ function wantedSize(recipe: SizeRecipe): { family: string; size: Record<string, 
   return { family, size, key: family + ' ' + Object.keys(size).map(id => size[id]).join(' ') };
 }
 
-function restOf(mesh: THREE.Mesh): { seat: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 } {
-  const was = originals.get(mesh);
+function restOf(mesh: THREE.Mesh, store: Originals = originals): { seat: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 } {
+  const was = store.get(mesh);
   const seat = was ? was.seat : (mesh.userData.seat ?? mesh.position);
   const quat = mesh.userData.baseQuat ?? mesh.quaternion;
   return { seat, quat, scale: mesh.scale };
 }
 
-function referenceBoxOf(key: string): Box3 | null {
-  const entry = MODEL_STATE.registry?.get(key);
+function referenceBoxOf(key: string, registry: Registry | null | undefined = MODEL_STATE.registry, store: Originals = originals): Box3 | null {
+  const entry = registry?.get(key);
   if (!entry || !entry.meshes?.length) return null;
   const box = new THREE.Box3(), part = new THREE.Box3(), m = new THREE.Matrix4();
   for (const mesh of entry.meshes) {
-    const geometry = originals.get(mesh)?.geometry ?? mesh.geometry;
+    const geometry = store.get(mesh)?.geometry ?? mesh.geometry;
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) continue;
-    const rest = restOf(mesh);
+    const rest = restOf(mesh, store);
     m.compose(rest.seat, rest.quat, rest.scale);
     box.union(part.copy(geometry.boundingBox).applyMatrix4(m));
   }
   return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
 }
 
-function remember(mesh: THREE.Mesh): void {
-  if (originals.has(mesh)) return;
+function remember(mesh: THREE.Mesh, store: Originals = originals): void {
+  if (store.has(mesh)) return;
   const seat = mesh.userData.seat;
-  originals.set(mesh, { geometry: mesh.geometry, seat: (seat ?? mesh.position).clone(), hadSeat: !!seat });
+  store.set(mesh, { geometry: mesh.geometry, seat: (seat ?? mesh.position).clone(), hadSeat: !!seat });
 }
 
-function stretchMeshes(meshes: readonly THREE.Mesh[], lo: Vec3, hi: Vec3, stretch: readonly boolean[], seatShift: Vec3): void {
+function stretchMeshes(meshes: readonly THREE.Mesh[], lo: Vec3, hi: Vec3, stretch: readonly boolean[], seatShift: Vec3, regions?: readonly (SizedRegions | null)[], store: Originals = originals): void {
   const worlds = meshes.map(mesh => {
-    const rest = restOf(mesh);
-    const geometry = originals.get(mesh)?.geometry ?? mesh.geometry;
+    const rest = restOf(mesh, store);
+    const geometry = store.get(mesh)?.geometry ?? mesh.geometry;
     const position = geometry.getAttribute('position');
     const world = new Float32Array(position.count * 3), v = new THREE.Vector3();
     for (let i = 0; i < position.count; i++) {
@@ -112,7 +116,7 @@ function stretchMeshes(meshes: readonly THREE.Mesh[], lo: Vec3, hi: Vec3, stretc
     return { mesh, rest, geometry, world };
   });
   const cuts = [0, 1, 2].map(axis => {
-    if (!stretch[axis]) return null;
+    if (!stretch[axis] || regions?.[axis]) return null;
     const values: number[] = [];
     for (const w of worlds) for (let i = axis; i < w.world.length; i += 3) values.push(w.world[i] as number);
     return stretchCut(values);
@@ -123,7 +127,8 @@ function stretchMeshes(meshes: readonly THREE.Mesh[], lo: Vec3, hi: Vec3, stretc
     const local = new Float32Array(world.length), v = new THREE.Vector3();
     for (let i = 0; i < world.length; i += 3) {
       const p = [0, 1, 2].map(axis => {
-        const x = world[i + axis] as number, cut = cuts[axis];
+        const x = world[i + axis] as number, cut = cuts[axis], declared = regions?.[axis];
+        if (declared) return x + regionMove(declared, x);
         return x + ((cut !== null && cut !== undefined && x > cut ? hi[axis] : lo[axis]) ?? 0);
       });
       v.set(p[0] as number, p[1] as number, p[2] as number).sub(seat).applyQuaternion(inverse).divide(rest.scale);
@@ -137,9 +142,9 @@ function stretchMeshes(meshes: readonly THREE.Mesh[], lo: Vec3, hi: Vec3, stretc
   }
 }
 
-function memberGeometry(section: SectionProfile, lengthMm: number, matrix: readonly number[], mesh: THREE.Mesh, seat: THREE.Vector3): THREE.BufferGeometry {
+function memberGeometry(section: SectionProfile, lengthMm: number, matrix: readonly number[], mesh: THREE.Mesh, seat: THREE.Vector3, store: Originals = originals): THREE.BufferGeometry {
   const data = extrusionMesh(section, lengthMm);
-  const rest = restOf(mesh);
+  const rest = restOf(mesh, store);
   const place = new THREE.Matrix4().fromArray(matrix);
   const toLocal = new THREE.Matrix4().compose(seat, rest.quat, rest.scale).invert().multiply(place);
   const geometry = new THREE.BufferGeometry();
@@ -154,41 +159,40 @@ function memberGeometry(section: SectionProfile, lengthMm: number, matrix: reado
 
 const emptyGeometry = new THREE.BufferGeometry();
 
-function applyScene(scene: SizedScene, sections: Map<string, SectionProfile>): void {
-  const registry = MODEL_STATE.registry;
+function applyScene(scene: SizedScene, sections: Map<string, SectionProfile>, registry: Registry | null | undefined = MODEL_STATE.registry, store: Originals = originals): Map<string, [number, number, number]> {
   const next = new Map<string, [number, number, number]>();
   for (const [occId, part] of scene.parts) {
-    const key = 'occ|' + occId, entry = registry.get(key);
+    const key = 'occ|' + occId, entry = registry?.get(key);
     if (!entry) continue;
     next.set(key, part.shift);
     const meshes = entry.meshes || [];
-    meshes.forEach(remember);
-    if (part.stretch.some(Boolean)) stretchMeshes(meshes, part.lo, part.hi, part.stretch, part.shift);
-    meshes.forEach(mesh => { const was = originals.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...part.shift))); });
+    meshes.forEach(mesh => remember(mesh, store));
+    if (part.stretch.some(Boolean)) stretchMeshes(meshes, part.lo, part.hi, part.stretch, part.shift, part.regions, store);
+    meshes.forEach(mesh => { const was = store.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...part.shift))); });
   }
   for (const [occId, member] of scene.members) {
-    const key = 'occ|' + occId, entry = registry.get(key);
+    const key = 'occ|' + occId, entry = registry?.get(key);
     if (!entry) continue;
     next.set(key, member.shift);
     const meshes = entry.meshes || [];
-    meshes.forEach(remember);
+    meshes.forEach(mesh => remember(mesh, store));
     const section = sections.get(member.profile);
-    const ref = referenceBoxOf(key);
+    const ref = referenceBoxOf(key, registry, store);
     if (section) {
       meshes.forEach((mesh, index) => {
-        const was = originals.get(mesh);
+        const was = store.get(mesh);
         if (!was) return;
         const seat = was.seat.clone().add(new THREE.Vector3(...member.shift));
-        mesh.geometry = index === 0 ? memberGeometry(section, member.lengthMm, member.matrix, mesh, seat) : emptyGeometry;
+        mesh.geometry = index === 0 ? memberGeometry(section, member.lengthMm, member.matrix, mesh, seat, store) : emptyGeometry;
         refreshTransparentEdges(mesh);
       });
     } else if (ref) {
       const lo = member.box.min.map((v, i) => v - (ref.min[i] as number)) as Vec3, hi = member.box.max.map((v, i) => v - (ref.max[i] as number)) as Vec3;
-      stretchMeshes(meshes, lo, hi, [0, 1, 2].map(i => Math.abs((lo[i] as number) - (hi[i] as number)) > 1e-6), member.shift);
+      stretchMeshes(meshes, lo, hi, [0, 1, 2].map(i => Math.abs((lo[i] as number) - (hi[i] as number)) > 1e-6), member.shift, undefined, store);
     }
-    meshes.forEach(mesh => { const was = originals.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...member.shift))); });
+    meshes.forEach(mesh => { const was = store.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...member.shift))); });
   }
-  shiftOf = next;
+  return next;
 }
 
 function applyPlayback(seq: TimelineSequence, playback: SizePlaybackDoc, family: string, size: Record<string, number>): boolean {
@@ -281,7 +285,7 @@ export function syncParametricScene(): boolean {
     if (applied !== null) restore();
     const scene = sizedScene(recipe, CONFIGURATION_STATE.treeCfg || {}, want.size, id => referenceBoxOf('occ|' + id));
     if (!scene) return false;
-    applyScene(scene, sections);
+    shiftOf = applyScene(scene, sections);
     applied = want.key;
     appliedDocs = documents;
   } else if (appliedSeq && appliedSeq !== seq) {
@@ -333,3 +337,32 @@ function resolvePivot(frame: PivotFrame): number[] | null {
 setTimelinePivotResolver(resolvePivot);
 
 export const parametricSceneTesting = { resolvePivot, shifts: () => shiftOf, restore, referenceBoxOf, applied: () => applied };
+
+const contributorSizes = new Map<string, { key: string; registry: Registry; store: Originals; scene: SizedScene }>();
+export function sizeContributorScene(id: string, registry: Registry, recipe: SizeRecipe, config: Readonly<Record<string, unknown>>, size: Readonly<Record<string, number>>, sections: Map<string, SectionProfile>): SizedScene | null {
+  const family = recipeFamily(recipe, config);
+  if (!family) return null;
+  const reference = recipe.families[family]?.size || {};
+  const at: Record<string, number> = {};
+  for (const dim of Object.keys(reference)) at[dim] = typeof size[dim] === 'number' && Number.isFinite(size[dim]) ? size[dim] : reference[dim] as number;
+  const key = family + ' ' + Object.keys(at).map(dim => at[dim]).join(' ');
+  const was = contributorSizes.get(id);
+  if (was && was.key === key && was.registry === registry) return was.scene;
+  const store: Originals = was && was.registry === registry ? was.store : new Map<THREE.Mesh, Original>();
+  store.forEach((original, mesh) => {
+    if (mesh.geometry !== original.geometry) {
+      const sized = mesh.geometry;
+      mesh.geometry = original.geometry;
+      refreshTransparentEdges(mesh);
+      if (sized !== emptyGeometry) sized.dispose();
+    }
+    reseat(mesh, original.seat);
+    if (!original.hadSeat) delete mesh.userData.seat;
+  });
+  store.clear();
+  const scene = sizedScene(recipe, config, at, occ => referenceBoxOf('occ|' + occ, registry, store));
+  if (!scene) { contributorSizes.delete(id); return null; }
+  if (!scene.reference) applyScene(scene, sections, registry, store);
+  contributorSizes.set(id, { key, registry, store, scene });
+  return scene;
+}

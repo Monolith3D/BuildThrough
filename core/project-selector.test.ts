@@ -102,6 +102,19 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.equal(reason('addon', 'frame'), 'Opens on its own');
   assert.equal(reason('frame', 'addon'), 'Not with Addon');
   assert.deepEqual(picker.admissible([by('panels'), by('doors')], items), [], 'what needs the frame leaves with it');
+
+  const withMod = {
+    'fixed-base': {
+      label: 'Fixed base', printer: 'Fixed',
+      parts: [...parts, { id: 'custom_panels', label: 'Custom Panels', note: 'Custom', fields: ['with_custom_panels'], requires: ['frame'], project: 'custom-panels', excludes: ['panels', 'doors'] }],
+    },
+  };
+  const modItems = picker.pickItems(withMod, ['custom-panels']);
+  assert.equal(modItems.filter(item => item.id === 'custom-panels').length, 0, 'mod project is not duplicated as a standalone tile');
+  const modBy = (id: string) => modItems.find(item => item.id === id) ?? assert.fail(id);
+  assert.equal(picker.lockReason(modBy('custom_panels'), [modBy('frame'), modBy('panels')], modItems), 'Not with Panels');
+  assert.equal(picker.lockReason(modBy('doors'), [modBy('frame'), modBy('custom_panels')], modItems), 'Not with Custom Panels');
+  assert.equal(picker.lockReason(modBy('custom_panels'), [modBy('frame')], modItems), '');
   assert.deepEqual(picker.includeFields(bases['flying-base'], [by('flying-base-motion'), by('frame')]), { with_motion: 'Y', with_frame: 'Y', with_panels: 'N', with_doors: 'N' });
   assert.deepEqual(picker.pickerCrumbs(['Motion for Fixed', 'Frame'], 'Fixed', 'Fixed base'), [{ label: '2 combined projects for Fixed', fileLabel: 'Motion for Fixed and Frame' }],
     'a combined build says how many projects it combines and its printer, and its files name every project');

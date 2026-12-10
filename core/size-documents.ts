@@ -51,8 +51,12 @@ async function optionalJson(path: string, label: string, problemsOf: (doc: unkno
 }
 
 async function readSizeDocuments(): Promise<SizeDocuments | null> {
-  if (!treeDeclaresSizes(MATRIX_STATE.MAT)) return null;
-  const base = String(PROJECT_STATE.DS?.base || '').replace(/\/?$/, '/');
+  return readSizeDocumentsFor(MATRIX_STATE.MAT, String(PROJECT_STATE.DS?.base || ''));
+}
+
+export async function readSizeDocumentsFor(tree: unknown, datasetBase: string): Promise<SizeDocuments | null> {
+  if (!treeDeclaresSizes(tree)) return null;
+  const base = datasetBase.replace(/\/?$/, '/');
   const recipe = await optionalJson(base + SIZE_RECIPE_FILE, 'Size recipe', sizeRecipeProblems) as SizeRecipe | null;
   if (!recipe) return null;
   let playback: SizePlaybackDoc | null = null;

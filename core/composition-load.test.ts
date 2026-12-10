@@ -170,3 +170,176 @@ test('two projects loaded at once, and the single project that must not notice',
     {...standMember, source:{schemaVersion:2,data:[],rules:{categories:{order:['Parts','Extrusion']}}}}
   ]),['Motion','Parts','Extrusion']);
 });
+
+test('contributors report HTTP load failures without infinite retry, seat frameless mods, and gate guide hashes on written steps', async () => {
+  const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+  const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { currentBomRows } = await import('./bom.js');
+  const { contributorConfig, contributorGuideHash, contributorProblems, includedContributors, resetContributorsForTest, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorCfg = { ...CONFIGURATION_STATE.treeCfg };
+  const priorSize = CONFIGURATION_STATE.cfgSize ? { ...CONFIGURATION_STATE.cfgSize } : null;
+  const priorCells = MODEL_STATE.cells;
+  const priorMod = DATASETS['mod-a'];
+  const ownerGroup = new THREE.Group();
+  const spreadParent = new THREE.Group();
+  const modGroup = new THREE.Group();
+  const modMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10));
+  const frameCtxMesh = new THREE.Mesh(new THREE.BoxGeometry(410, 410, 430));
+  const waitTurn = () => new Promise<void>(resolve => setTimeout(resolve, 15));
+
+  try {
+    resetContributorsForTest();
+    setProject('projKey', 'owner-base');
+    setProject('DS', datasetRow({ id: 'owner-base', project: 'owner-base', generated: 'frame' }));
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'owner:1' } as never]);
+    setMatrix('MAT', {
+      version: 1,
+      axes: [
+        { id: 'family', values: [{ code: 'FL', default: true }] },
+        { id: 'vertical', values: [{ code: '20', default: true }] },
+        { id: 'horizontal', values: [{ code: '20', default: true }] },
+        { id: 'with_frame', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+        { id: 'with_mod', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      ],
+      dimensions: [
+        { id: 'build_x', min: 250, max: 350, step: 50, default: 300 },
+        { id: 'build_y', min: 250, max: 350, step: 50, default: 300 },
+        { id: 'build_z', min: 250, max: 350, step: 50, default: 300 },
+      ],
+      sections: [],
+      rows: [],
+    });
+    setConfiguration('treeCfg', { family: 'FL', vertical: '20', horizontal: '20', with_frame: 'Y', with_mod: 'Y' });
+    setConfiguration('cfgSize', { build_x: 300, build_y: 300, build_z: 300 });
+    const modPart: import('./project-selector.js').BuildPart = { label: 'Side Mod', fields: ['with_mod'], guide: false, project: 'mod-a', pin: { family: 'V2' } };
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [{ label: 'Frame', fields: ['with_frame'], guide: false }, modPart],
+    });
+    DATASETS['mod-a'] = datasetRow({
+      id: 'mod-a', project: 'mod-a', seq: 'mod-a', base: 'm/', matrix: 'm/decision_matrix.json',
+      derivedPaths: { bom: 'm/derived/bom.json', preflight: '' },
+    });
+
+    let loadCalls = 0;
+    let matrixStatus = 500;
+    let seqSteps: unknown[] = [];
+    const modMatrix = {
+      version: 1,
+      axes: [
+        { id: 'family', values: [{ code: 'V2', default: true }] },
+        { id: 'size', fromDimensions: ['build_x', 'build_y', 'build_z'], values: [{ code: '300X300X300', default: true }] },
+      ],
+      dimensions: [
+        { id: 'build_x', min: 250, max: 350, step: 50, default: 300 },
+        { id: 'build_y', min: 250, max: 350, step: 50, default: 300 },
+        { id: 'build_z', min: 250, max: 350, step: 50, default: 300 },
+      ],
+      sections: [],
+      rows: [{ id: 'r1', name: 'Mod panel', occurrences: ['occ_m1', 'occ_ctx'], cells: { family: { V2: 'need' }, size: { '300X300X300': 'need' } } }],
+    };
+    const modBom = {
+      schemaVersion: 2,
+      data: [
+        { name: 'Mod clip', componentId: 'c1', category: 'self-sourced' },
+        { name: 'Context extrusion', componentId: 'c_ctx', category: 'self-sourced' },
+      ],
+      occurrences: { occ_m1: { item: 'c1' }, occ_ctx: { item: 'c_ctx' } },
+    };
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('decision_matrix.json')) return { ok: matrixStatus === 200, status: matrixStatus, json: async () => modMatrix };
+      if (String(url).includes('bom.json')) return { ok: true, status: 200, json: async () => modBom };
+      if (String(url).includes('_sequence') || String(url).includes('seq')) return { ok: true, status: 200, json: async () => ({ ok: true, doc: { seq: { steps: seqSteps, groups: [], roleGroup: {} } } }) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof globalThis.fetch;
+
+    const makeSlot = () => {
+      modMesh.visible = true;
+      frameCtxMesh.visible = true;
+      spreadParent.add(modGroup);
+      return {
+        id: 'mod-a', role: 'contributor' as const, ds: DATASETS['mod-a'],
+        MANIFEST: { 'm:1': { parts: [
+          { occId: 'occ_m1', rel: ['Mod:1', 'clip:1'], comp: 'clip', name: 'Mod clip' },
+          { occId: 'occ_ctx', rel: ['Mod:1', 'Mod_Frame:1', 'bar:1'], comp: 'bar', name: 'Context extrusion' },
+        ] } },
+        MAT: null, BUILD: null, APPR: {}, MATERIAL_BINDINGS: {}, FACE_GROUPS: null,
+        registry: new Map([
+          ['occ|occ_m1', { meshes: [modMesh], name: 'Mod clip', occId: 'occ_m1', path: 'Mod:1+clip:1' }],
+          ['occ|occ_ctx', { meshes: [frameCtxMesh], name: 'Context extrusion', occId: 'occ_ctx', path: 'Mod:1+Mod_Frame:1+bar:1' }],
+        ]),
+        variants: [], cells: [{ group: modGroup, vi: 0, vkey: 'm:1' }],
+      };
+    };
+
+    setContributorHooks({
+      loader: {},
+      loadDataset: async () => { loadCalls++; return makeSlot() as never; },
+      ready: () => {},
+    });
+
+    syncContributors();
+    await waitTurn();
+    assert.equal(loadCalls, 1);
+    assert.equal(modMesh.visible, false, 'failed contributor hides meshes instead of leaving them visible at origin');
+    assert.equal(modGroup.parent, null, 'failed contributor detaches its cells from the scene parent');
+    assert.ok(contributorProblems().some(msg => msg.includes('could not load: decision tree HTTP 500')), 'surfaces HTTP failure');
+    syncContributors();
+    await waitTurn();
+    assert.equal(loadCalls, 1, 'failed contributor does not retry infinitely');
+
+    resetContributorsForTest();
+    matrixStatus = 200;
+    seqSteps = [];
+    setContributorHooks({
+      loader: {},
+      loadDataset: async () => { loadCalls++; return makeSlot() as never; },
+      ready: () => {},
+    });
+    syncContributors();
+    await waitTurn();
+    syncContributors();
+    assert.equal(includedContributors().length, 1);
+    assert.deepEqual(contributorProblems(), []);
+    assert.equal(modMesh.visible, true, 'frameless contributor seats onto the frame and becomes visible');
+    assert.equal(contributorGuideHash(modPart), '', 'unwritten contributor guide produces no guide tile hash');
+    assert.ok(currentBomRows().some(row => row.name === 'Mod clip' && row.section === 'Side Mod'), 'merges contributor BOM under its section');
+    assert.deepEqual(contributorConfig(modMatrix as never, { family: 'V2' }, { build_x: 300, build_y: 300, build_z: 300 }), { family: 'V2', size: '300X300X300' });
+
+    resetContributorsForTest();
+    modPart.context = { with_frame: ['*_Frame'] };
+    seqSteps = [{ title: 'Step 1' }];
+    setContributorHooks({
+      loader: {},
+      loadDataset: async () => makeSlot() as never,
+      ready: () => {},
+    });
+    syncContributors();
+    await waitTurn();
+    syncContributors();
+    const loadedMod = includedContributors()[0]?.contributor;
+    assert.ok(loadedMod);
+    assert.deepEqual(selectedContributorOccurrences(loadedMod), ['occ_m1'], 'context-hidden frame parts are excluded from contributor BOM occurrences');
+    assert.ok(!currentBomRows().some(row => row.name === 'Context extrusion'), 'context-matched frame extrusions are not duplicated in the BOM');
+    assert.match(contributorGuideHash(modPart), /^#mod-a\/V2-300-300-300$/, 'written contributor guide links directly to its printer and size');
+  } finally {
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setMatrix('MAT', priorMat);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setModel('cells', priorCells);
+    if (priorMod) DATASETS['mod-a'] = priorMod; else delete DATASETS['mod-a'];
+  }
+});

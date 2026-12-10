@@ -32,6 +32,7 @@ import { buildChoiceCellHTML, buildChoiceRows, choiceStripGroups, deliverablesFa
 import type { BomCategory, ModeKeyResult, StageRun } from './reader-surfaces.js';
 import type { ReaderContext } from './reader-context.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
+import { contributorGuideHash, onContributorArrived } from '../core/contributors.js';
 
 export function createStagesScreen(R: ReaderContext): () => void {
   let options: ReaderContext['options'], $: ReaderContext['$'], enterSurface: ReaderContext['enterSurface'],
@@ -519,8 +520,16 @@ export function createStagesScreen(R: ReaderContext): () => void {
     }
     if(guidePart&&!guideBody&&rowsOf(guidePart).length) partSection(guidePart);
     (parts||[]).filter(part=>part!==guidePart).forEach(part=>{
+      const own=part.project?contributorGuideHash(part):'';
+      const body=partSection(part);
+      if(own){
+        const tile=tileEl({ cls:'stagetile', coverCls:'stagecover', name:escText(part.label+' guide'), meta:escText('Opens its stages for this build'), pv:'Open' });
+        wireTile(tile, ()=>{ const url=new URL(location.href); url.hash=own; history.pushState(null,'',url.toString()); location.reload(); });
+        body.appendChild(tile);
+        return;
+      }
       const note=document.createElement('p'); note.className='build-part-note'; note.textContent='No assembly guide yet. Its parts and cut files are in Download.';
-      partSection(part).appendChild(note);
+      body.appendChild(note);
     });
     if(anyStage) activePhase=allDone?(projectSurfacePhase('builder.verify')||projectSurfacePhase('builder.stage-tiles')):(progressPhase||firstOpenPhase||projectSurfacePhase('builder.stage-tiles'));
     if(mustDownload&&!progressPhase) activePhase=projectSurfacePhase('builder.download')||activePhase;
@@ -535,6 +544,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
   function downloadOpened(): boolean { try{ return localStorage.getItem(downloadKey())==='1'; }catch(_){ return false; } }
   function markDownloadOpened(): void { try{ localStorage.setItem(downloadKey(), '1'); }catch(_){ } }
   Object.assign(R, { renderBuildChoiceStrip, thumbsSettled, enterBuilder, exitBuilder, stageMembersBefore, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles, markDownloadOpened });
+  onContributorArrived(()=>{ if(SURFACES_STATE.builderOn) buildBuildTiles(); });
   return () => { ({ options, $, enterSurface, exitSurface, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, setDocTitle, syncBuildUrl,
     buildName, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables, pathWithheld, labels,
     api, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds, setProjectJourney, phaseIntro, escText, guideTileState, stageRuns,

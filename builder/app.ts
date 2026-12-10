@@ -23,7 +23,7 @@ import { SETTINGS_STATE } from '../core/state-settings.js';
 import { at, must } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
 import { DATASETS } from '../core/datasets.js';
-import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadDataset, loadedFrameSceneBoxKey, setBuildState, syncLoadedFrameLayer } from '../core/boot.js';
+import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadContributorDataset, loadDataset, loadedFrameSceneBoxKey, registerContributors, setBuildState, syncLoadedFrameLayer } from '../core/boot.js';
 import { setParametricHooks } from '../core/parametric-scene.js';
 import { loadBuilderProject } from '../core/builder-project.js';
 import { builderSourceRevisions, installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
@@ -61,6 +61,7 @@ import { canonicalSequence, hydrateTimelineRuntime, sequenceSmartObjects } from 
 import { sequenceCarries } from '../core/carts.js';
 import { syncNarrationDuplicateRegistry } from '../core/narration-duplicates.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
+import { setContributorHooks, syncContributors } from '../core/contributors.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
 import { cfgCode, clone, prettyBuildId } from '../core/util.js';
 import type { RoutedView } from './reader-surfaces.js';
@@ -327,6 +328,8 @@ setProject('LS', 'monolith_studio_seq_v4'+PROJECT_STATE.DS.seq);
 const loader=new GLTFLoader();
 
 setParametricHooks({ changed: forgetFits, refresh: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); } });
+registerContributors(syncContributors);
+setContributorHooks({ loader, loadDataset: loadContributorDataset, ready: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); if(SURFACES_STATE.configOn) buildCfgBar(); } });
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
   if(SURFACES_STATE.configOn){
