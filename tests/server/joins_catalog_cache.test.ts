@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import type { Project, Sample } from '../../server/joins/project.ts'
 import { knownCatalog, solidCatalog, testingWorker } from '../../server/joins/solidcraft.ts'
+import { STEP_SLICE_FORMAT } from '../../server/joins/stepslice.ts'
 
 interface FixtureOccurrence {
   station: string
@@ -118,6 +119,15 @@ test('model evaluation catalog keys ignore a stored CAD key root', t => {
   const key = testingWorker.catalogFile(f.project, sample)
   process.env['JOINS_CAD_SOURCE_KEY_ROOT'] = 'D:\\original'
   assert.equal(testingWorker.catalogFile(f.project, sample), key)
+})
+
+test('model evaluation catalog keys follow the STEP split format', t => {
+  const f = fixture(t)
+  const step = path.join(f.dir, 'evaluation.step')
+  fs.writeFileSync(step, 'evaluation bytes')
+  const sample = { ...f.sample, geometry: { step, solids: new Map([['a', ['solid-a']]]) } } as unknown as Sample
+  const key = sha(`catalog-eval-2|${STEP_SLICE_FORMAT}|${sha('evaluation bytes')}|a=${step}:["solid-a"];b=none`).slice(0, 32)
+  assert.equal(testingWorker.catalogFile(f.project, sample), path.join(f.dir, 'state', 'joins', 'catalog', `fixture-${key}.json`))
 })
 
 test('a stored-source key root must be absolute', t => {

@@ -698,7 +698,21 @@ async function onRequest(id: Id, method: string, params: Json): Promise<void> {
   fail(id, -32601, `unknown method ${method}`);
 }
 
-takeProjectsOption(process.argv.slice(2));
+function flushStdout(): Promise<void> {
+  return new Promise(resolve => {
+    if (process.stdout.writableEnded || process.stdout.destroyed) { resolve(); return; }
+    const done = (): void => { process.stdout.off('error', done); resolve(); };
+    process.stdout.once('error', done);
+    process.stdout.write('', done);
+  });
+}
+
+const cliArgs = takeProjectsOption(process.argv.slice(2));
+if (cliArgs.includes('--help') || cliArgs.includes('-h')) {
+  process.stdout.write('usage: node scripts/joins_mcp.ts [--projects <folder>...]\n');
+  await flushStdout();
+  process.exit(0);
+}
 const lines = readline.createInterface({ input: process.stdin });
 let drainPromise: Promise<void> | null = null;
 function scheduleDrain(): void {
@@ -776,6 +790,7 @@ lines.on('close', () => {
     while (inflight.size) await Promise.all([...inflight]);
     closeReads();
     await Promise.all([closeSession(), closeRender()]);
+    await flushStdout();
     process.exit(0);
   })();
 });

@@ -410,3 +410,33 @@ test('lightweight ping responds while a slow tool call is active, and cancellati
   const after = JSON.parse(received[2]?.result?.content?.[0]?.text ?? '{}') as { seen?: string[] };
   assert.deepEqual(after.seen, ['slow', 'ran-after'], 'cancelled queued request must be skipped before execution');
 });
+
+test('joins_mcp prints usage on --help and flushes responses larger than 8 KB on piped stdin EOF', async t => {
+  const repo = path.resolve(import.meta.dirname, '../..');
+  const help = spawnSync(process.execPath, ['scripts/joins_mcp.ts', '--help'], { cwd: repo, encoding: 'utf8', timeout: 10000 });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /usage: node scripts\/joins_mcp\.ts/);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-mcp-drain-'));
+  const big = 'x'.repeat(131072);
+  const fakeApi = `export async function handle() { return { ok: true, payload: ${JSON.stringify(big)} }; }`;
+  const loader = path.join(temp, 'mcp-drain-hook.mjs');
+  fs.writeFileSync(loader, `import { registerHooks } from 'node:module';
+    registerHooks({ resolve(specifier, context, next) {
+      if (specifier === '../server/joins/api.ts') return { url: ${JSON.stringify('data:text/javascript,' + encodeURIComponent(fakeApi))}, shortCircuit: true };
+      return next(specifier, context);
+    } });`);
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const child = spawn(process.execPath, ['--import', loader, 'scripts/joins_mcp.ts'], { cwd: repo, stdio: ['pipe', 'pipe', 'pipe'] });
+  const chunks: Buffer[] = [];
+  let errors = '';
+  child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+  child.stderr.setEncoding('utf8').on('data', (data: string) => { errors += data; });
+  const exited = once(child, 'exit');
+  const ended = once(child.stdout, 'end');
+  child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_read', arguments: { mode: 'ops', dataset: 'big' } } }) + '\n');
+  assert.equal((await exited)[0], 0, errors);
+  await ended;
+  const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8').trim()) as { result?: { content?: { text?: string }[] } };
+  const body = JSON.parse(parsed.result?.content?.[0]?.text ?? '{}') as { payload?: string };
+  assert.equal(body.payload?.length, big.length, 'full 128 KB JSON-RPC payload must arrive intact over a pipe');
+});
