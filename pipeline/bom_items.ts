@@ -288,8 +288,9 @@ export class BomRules {
   readonly purchasedComponents: ReadonlySet<string>;
   readonly ignoreContainers: ReadonlySet<string>;
   readonly separateParts: readonly SeparatePart[];
+  readonly sized: Dict | undefined;
 
-  constructor(fields: { ignoreComponents?: ReadonlySet<string>; aliases?: Record<string, string>; categories?: CategoryRules; supplies?: readonly SupplyItem[]; version?: number; assemblyComponents?: ReadonlySet<string>; purchasedComponents?: ReadonlySet<string>; ignoreContainers?: ReadonlySet<string>; separateParts?: readonly SeparatePart[] } = {}) {
+  constructor(fields: { ignoreComponents?: ReadonlySet<string>; aliases?: Record<string, string>; categories?: CategoryRules; supplies?: readonly SupplyItem[]; version?: number; assemblyComponents?: ReadonlySet<string>; purchasedComponents?: ReadonlySet<string>; ignoreContainers?: ReadonlySet<string>; separateParts?: readonly SeparatePart[]; sized?: Dict | undefined } = {}) {
     this.ignoreComponents = fields.ignoreComponents ?? new Set();
     this.aliases = fields.aliases ?? {};
     this.categories = fields.categories ?? new CategoryRules();
@@ -299,10 +300,11 @@ export class BomRules {
     this.purchasedComponents = fields.purchasedComponents ?? new Set();
     this.ignoreContainers = fields.ignoreContainers ?? new Set();
     this.separateParts = fields.separateParts ?? [];
+    this.sized = fields.sized;
   }
 
   withCategories(categories: CategoryRules): BomRules {
-    return new BomRules({ ignoreComponents: this.ignoreComponents, aliases: { ...this.aliases }, categories, supplies: this.supplies, version: this.version, assemblyComponents: this.assemblyComponents, purchasedComponents: this.purchasedComponents, ignoreContainers: this.ignoreContainers, separateParts: this.separateParts });
+    return new BomRules({ ignoreComponents: this.ignoreComponents, aliases: { ...this.aliases }, categories, supplies: this.supplies, version: this.version, assemblyComponents: this.assemblyComponents, purchasedComponents: this.purchasedComponents, ignoreContainers: this.ignoreContainers, separateParts: this.separateParts, sized: this.sized });
   }
 
   alias(name: string): string | undefined {
@@ -349,6 +351,8 @@ export class BomRules {
     });
     const separateKeys = separateParts.map(entry => entry.container + '\u{0}' + entry.component);
     if (new Set(separateKeys).size !== separateKeys.length) throw new BomRulesError('two separateParts entries name the same component in the same container');
+    const rawSized = document.sized;
+    if (rawSized !== undefined && !isObject(rawSized)) throw new BomRulesError('sized must be an object');
     return new BomRules({
       ignoreComponents: new Set(ignore.map(name => trimText(name))),
       aliases: aliasMap,
@@ -359,6 +363,7 @@ export class BomRules {
       purchasedComponents: new Set((purchased as string[]).map(name => trimText(name))),
       ignoreContainers: new Set(containers.map(name => trimText(name))),
       separateParts,
+      sized: rawSized ? structuredClone(rawSized) : undefined,
     });
   }
 
@@ -376,13 +381,14 @@ export class BomRules {
         .sort((a, b) => compareCodePoints(a.container, b.container) || compareCodePoints(a.component, b.component))
         .map(entry => ({ container: entry.container, component: entry.component, name: entry.name }));
     }
+    if (this.sized) document.sized = structuredClone(this.sized);
     return document;
   }
 
   isEmpty(): boolean {
     return !this.ignoreComponents.size && !objectKeys(this.aliases).length
       && this.categories.isEmpty() && !this.supplies.length && !this.assemblyComponents.size && !this.purchasedComponents.size && !this.ignoreContainers.size
-      && !this.separateParts.length;
+      && !this.separateParts.length && !this.sized;
   }
 }
 

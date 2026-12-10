@@ -99,6 +99,7 @@ async function load(part:BuildPart):Promise<void>{
   const lease=projectLease();
   loading.add(id);
   let slot:DatasetSlot|null=null;
+  let ready=false;
   try{
     if(!ds.matrix) throw new Error('no decision tree');
     slot=await hooks.loadDataset(hooks.loader,id,ds);
@@ -129,8 +130,7 @@ async function load(part:BuildPart):Promise<void>{
     failed.delete(id);
     loaded.set(id,{slot,matrix,bom,config:{},hides,context,problem:'',problemAt:'',hasGuide,sizes});
     setSlots([...slots().filter(other=>other.id!==id),slot]);
-    hooks.ready();
-    arrivals.forEach(listener=>listener());
+    ready=true;
   }catch(error){
     detachSlot(slot);
     const message=error instanceof Error?error.message:String(error||'failed to load');
@@ -140,6 +140,10 @@ async function load(part:BuildPart):Promise<void>{
     }
     console.error('[contributor]',id,error);
   }finally{ loading.delete(id); }
+  if(ready){
+    hooks.ready();
+    arrivals.forEach(listener=>listener());
+  }
 }
 
 export function contributorConfig(matrix:MatrixDocument,pin:Readonly<Record<string,string|string[]>>,size:Record<string,number>|null|undefined):BuildConfig{
