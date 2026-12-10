@@ -18,7 +18,7 @@ import * as writer from '../../pipeline/dataset_registry_write.ts';
 import { validateDatasetRegistry } from '../../core/datasets.js';
 import * as descriptions from '../../pipeline/refresh_project_descriptions.ts';
 import { FileSystemError } from '../../server/errors.ts';
-import { replaceFile } from '../../server/files.ts';
+import { replaceFile, resolvePath } from '../../server/files.ts';
 import { parseBytes } from '../../server/storage_json.ts';
 import { applyFiles, captureTargets } from '../../server/studio_file_transaction.ts';
 import { at, must } from '../../server/checked.ts';
@@ -318,4 +318,73 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
   const twoLabels = { schemaVersion: 3, datasets: { sample: row, second: { ...row, label: 'Second', projectLabel: 'Another' } } };
   assert.throws(() => validateDatasetRegistry(structuredClone(twoLabels)), /projectLabel disagrees within project sample/);
   assert.throws(() => registry.validateRegistry(structuredClone(twoLabels)), /projectLabel disagrees within project sample/);
+});
+
+test('dataset registry helpers validate ids, labels, derived maps, file kinds, updates, and report paths', () => {
+  assert.equal(registry.safeDatasetId(' Demo-One '), 'demo-one');
+  for (const bad of ['', '   ', '-lead', 'bad_id', null]) {
+    assert.throws(() => registry.safeDatasetId(bad), err => err instanceof registry.DatasetRegistryError && /dataset id must match/.test(err.message));
+  }
+
+  const titled = registry.defaultDatasetRow('alpha-two');
+  assert.equal(titled.label, 'Alpha Two');
+  assert.equal(titled.projectLabel, 'Alpha Two');
+  assert.equal(registry.defaultDatasetRow('alpha-two', '   ').label, 'Alpha Two');
+  assert.equal(registry.defaultDatasetRow('alpha-two', '  Custom Name  ').label, 'Custom Name');
+  assert.equal(registry.jsonBytes({ note: 'hé' }).toString('utf8'), '{\n  "note": "hé"\n}\n');
+
+  assert.throws(() => registry.normalizeDerived(null), /derived must be an object/);
+  assert.throws(() => registry.normalizeDerived({ z: true, a: false }), /unknown derived keys: a, z/);
+  const derivedMap = registry.normalizeDerived({ bom: true });
+  assert.equal(derivedMap.bom, true);
+  assert.equal(derivedMap.provenance, false);
+
+  assert.throws(() => registry.normalizeDatasetRow('demo', null), /dataset row must be an object/);
+  const minimal = registry.normalizeDatasetRow('demo', { label: '  Demo Label  ', projectLabel: '  Demo Project  ', seq: '  demo  ' });
+  assert.equal(minimal.label, 'Demo Label');
+  assert.equal(minimal.projectLabel, 'Demo Project');
+  assert.equal(minimal.seq, 'demo');
+  assert.equal(minimal.instanced, true);
+  for (const field of ['projectLabel', 'label', 'seq'] as const) {
+    assert.throws(() => registry.normalizeDatasetRow('demo', { ...minimal, [field]: '   ' }), new RegExp(`demo: missing ${field}`));
+    assert.throws(() => registry.normalizeDatasetRow('demo', { ...minimal, [field]: 123 }), new RegExp(`demo: missing ${field}`));
+  }
+  assert.throws(() => registry.normalizeDatasetRow('demo', { ...minimal, form: '../outside.json' }), /demo: invalid path field form/);
+  assert.throws(() => registry.normalizeDatasetRow('demo', { ...minimal, form: 99 }), /demo: invalid path field form/);
+
+  assert.throws(() => registry.validateRegistry(null), /registry root must be an object/);
+  assert.throws(() => registry.validateRegistry({ schemaVersion: 2, datasets: {} }), /schemaVersion must be 3/);
+  assert.throws(() => registry.validateRegistry({ schemaVersion: 3, datasets: [] }), /registry\.datasets must be an object/);
+  assert.throws(() => registry.validateRegistry({ schemaVersion: 3, datasets: { Sample: registry.defaultDatasetRow('sample') } }), /dataset key is not normalized: Sample/);
+
+  const baseReg: registry.Registry = { schemaVersion: 3, datasets: { sample: registry.defaultDatasetRow('sample') } };
+  assert.equal(registry.validateRegistry(baseReg), true);
+  assert.deepEqual(registry.datasetIds(baseReg), ['sample']);
+  assert.equal(registry.resolveDatasetId('SAMPLE', baseReg), 'sample');
+  assert.throws(() => registry.resolveDatasetId('missing', baseReg), /unknown dataset: missing/);
+  assert.throws(() => registry.registryWithDataset(baseReg, 'sample', registry.defaultDatasetRow('sample'), false), /dataset already exists: sample/);
+  const updated = registry.registryWithDataset(baseReg, 'sample', { ...registry.defaultDatasetRow('sample'), label: 'Updated' }, true);
+  assert.equal(must(updated.datasets.sample, 'updated row').label, 'Updated');
+
+  const p = registry.paths('sample', updated);
+  assert.equal(p.derived.bom, true);
+  assert.equal(p.derived.provenance, true);
+  assert.throws(() => p.derivedFile('ghost'), /sample: unknown derived artifact ghost/);
+  assert.equal(registry.datasetFile(p, 'manifest'), p.manifest);
+  assert.equal(registry.datasetFile(p, 'meshLibrary'), p.glb);
+  assert.equal(registry.datasetFile(p, 'appearances'), p.appearances);
+  assert.equal(registry.datasetFile(p, 'decisionTree'), p.matrix);
+  assert.equal(registry.datasetFile(p, 'form'), null);
+  assert.equal(registry.datasetFile(p, 'bom'), p.derivedFile('bom'));
+  assert.equal(registry.datasetFile(p, 'materialBindings'), path.join(p.root, 'material_bindings.json'));
+  assert.equal(registry.datasetFile(p, 'sequence'), null);
+  const noBomReg: registry.Registry = { schemaVersion: 3, datasets: { sample: { ...registry.defaultDatasetRow('sample'), derived: { bom: false } } } };
+  assert.equal(registry.datasetFile(registry.paths('sample', noBomReg), 'bom'), null);
+
+  const missingFile = path.join(os.tmpdir(), `missing-registry-${process.pid}-${Date.now()}.json`);
+  assert.equal(registry.registryRev(missingFile), '');
+  assert.equal(path.basename(registry.localRegistryPath(missingFile)), registry.LOCAL_REGISTRY_NAME);
+  assert.equal(registry.pathForReport(path.join(registry.registryConfig.BUILDER_ROOT, 'core', 'datasets.registry.json')), 'core/datasets.registry.json');
+  const outsidePath = path.resolve(os.tmpdir(), 'outside-report-target.json');
+  assert.equal(registry.pathForReport(outsidePath), resolvePath(outsidePath).split(path.sep).join('/'));
 });

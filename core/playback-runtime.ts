@@ -72,24 +72,25 @@ export interface PlaybackOrderingStep extends BuilderSequenceStep {
 }
 
 const orderVector=new THREE.Vector3(), orderBoxScratch=new THREE.Box3(), orderMatrix=new THREE.Matrix4();
-const motionVector=new THREE.Vector3(), motionBoxScratch=new THREE.Box3();
+
+function unionPartBounds(box:THREE.Box3,key:string,stage:Partial<TimelineState>|undefined,cv:number|undefined,poses:ReturnType<typeof buildOverrides>,worldSpace:boolean){
+  const entry=MODEL_STATE.registry.get(key); if(!entry) return;
+  const pose=effPose(stage,key,cv,poses);
+  entry.meshes.forEach(mesh=>{
+    const meshCv=mesh.userData.cellVi!=null?mesh.userData.cellVi:entry.vi;
+    if((cv!=null&&meshCv!=null&&meshCv!==cv)||!mesh.geometry||!meshInBuild(key,mesh)||!inVar(entry,cv)) return;
+    if(!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bounds=mesh.geometry.boundingBox; if(!bounds) return;
+    const seat=mesh.userData.seat||{x:0,y:0,z:0}, baseQuat=mesh.userData.baseQuat||mesh.quaternion;
+    orderMatrix.compose(orderVector.set((seat.x||0)+pose[0],(seat.y||0)+pose[1],(seat.z||0)+pose[2]),baseQuat,mesh.scale);
+    if(worldSpace&&mesh.parent) orderMatrix.premultiply(mesh.parent.matrixWorld);
+    box.union(orderBoxScratch.copy(bounds).applyMatrix4(orderMatrix));
+  });
+}
 
 function playbackUnitWorldBox(keys:string[],stage:Partial<TimelineState>|undefined,cv?:number){
   const box=new THREE.Box3(), poses=buildOverrides(stage?.pose);
-  keys.forEach(key=>{
-    const entry=MODEL_STATE.registry.get(key); if(!entry) return;
-    const pose=effPose(stage,key,cv,poses);
-    entry.meshes.forEach(mesh=>{
-      const meshCv=mesh.userData.cellVi!=null?mesh.userData.cellVi:entry.vi;
-      if((cv!=null&&meshCv!=null&&meshCv!==cv)||!mesh.geometry||!meshInBuild(key,mesh)||!inVar(entry,cv)) return;
-      if(!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      const bounds=mesh.geometry.boundingBox; if(!bounds) return;
-      const seat=mesh.userData.seat||{x:0,y:0,z:0}, baseQuat=mesh.userData.baseQuat||mesh.quaternion;
-      orderMatrix.compose(orderVector.set(seat.x+pose[0],seat.y+pose[1],seat.z+pose[2]),baseQuat,mesh.scale);
-      if(mesh.parent) orderMatrix.premultiply(mesh.parent.matrixWorld);
-      box.union(orderBoxScratch.copy(bounds).applyMatrix4(orderMatrix));
-    });
-  });
+  keys.forEach(key=>unionPartBounds(box,key,stage,cv,poses,true));
   return box.isEmpty()?null:box;
 }
 
@@ -113,18 +114,8 @@ export function playbackAutoOrder(step:PlaybackOrderingStep,units:string[],mover
 }
 
 export function playbackPartMotionBox(key:string,stage:Partial<TimelineState>|undefined,cv?:number,poses=buildOverrides(stage?.pose)){
-  const entry=MODEL_STATE.registry.get(key), box=new THREE.Box3();
-  if(!entry) return null;
-  const pose=effPose(stage,key,cv,poses);
-  entry.meshes.forEach(mesh=>{
-    const meshCv=mesh.userData.cellVi!=null?mesh.userData.cellVi:entry.vi;
-    if((cv!=null&&meshCv!=null&&meshCv!==cv)||!mesh.geometry||!meshInBuild(key,mesh)||!inVar(entry,cv)) return;
-    if(!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    const bounds=mesh.geometry.boundingBox; if(!bounds) return;
-    const seat=mesh.userData.seat||{x:0,y:0,z:0}, baseQuat=mesh.userData.baseQuat||mesh.quaternion;
-    orderMatrix.compose(motionVector.set((seat.x||0)+pose[0],(seat.y||0)+pose[1],(seat.z||0)+pose[2]),baseQuat,mesh.scale);
-    box.union(motionBoxScratch.copy(bounds).applyMatrix4(orderMatrix));
-  });
+  const box=new THREE.Box3();
+  unionPartBounds(box,key,stage,cv,poses,false);
   return box.isEmpty()?null:box;
 }
 
@@ -195,25 +186,27 @@ export function samplePlaybackRuntimeRow(row:Omit<PlaybackRuntimeRow,'mesh'|'sea
       if(frame.tt<=phase.startMs)continue;
       const dx=phase.to[0]-phase.from[0],dy=phase.to[1]-phase.from[1],dz=phase.to[2]-phase.from[2],dist=Math.hypot(dx,dy,dz);
       if(dist<=1e-9)continue;
-      const motion=rightHandScrewMotion((frame.tt-phase.startMs)/phase.durationMs,dx,dy,dz,dist,screwMotion);
-      spinAngle+=motion.angle;screwAxis.set(motion.axisX,motion.axisY,motion.axisZ);
+      const motion=rightHandScrewMotion((frame.tt-phase.startMs)/Math.max(1,phase.durationMs),dx,dy,dz,dist,screwMotion);
+      spinAngle+=motion.angle;
+      if(motion.angle) screwAxis.set(motion.axisX,motion.axisY,motion.axisZ);
     }
   }
   const unison=frame.unison;
   if(unison!=null){ progress=unison; spinAngle=0; }
   let startPose:PlaybackVector3=p0, interpolate=true;
   if(magazine){
-    const feed=magazineFeed(frame.tt-magazine.groupStart,duration,stagger);
-    const feedDistance=magazineFeedDistance(feed,magazine.order,magazine.gap);
-    const staged=magazineQueuePose(p0,p1,magazine.stagedOffset,0);
     if(unison!=null){
+      const staged=magazineQueuePose(p0,p1,magazine.stagedOffset,0);
       startPose=[
         staged[0]+(p1[0]-staged[0])*unison,
         staged[1]+(p1[1]-staged[1])*unison,
         staged[2]+(p1[2]-staged[2])*unison,
       ];
       interpolate=false;
-    }else startPose=magazineQueuePose(p0,p1,magazine.stagedOffset,feedDistance);
+    }else{
+      const feed=magazineFeed(frame.tt-magazine.groupStart,duration,stagger);
+      startPose=magazineQueuePose(p0,p1,magazine.stagedOffset,magazineFeedDistance(feed,magazine.order,magazine.gap));
+    }
   }
   if(screw&&magazine&&unison==null&&!row.screwPhases){
     const mx=p1[0]-startPose[0],my=p1[1]-startPose[1],mz=p1[2]-startPose[2];
@@ -250,11 +243,11 @@ export function applyPlaybackRuntimeRow(row:PlaybackRuntimeRow,frame:PlaybackFra
       playbackEntranceOffset(entranceOffset,mesh.parent,entranceDistance,entranceRight,progress);
       mesh.position.set(bx+entranceOffset.x,by+entranceOffset.y,bz+entranceOffset.z);
     }else mesh.position.set(bx,by,bz);
-    if(mesh.userData.spun){ mesh.quaternion.copy(must(mesh.userData.baseQuat,'rest orientation')); mesh.userData.spun=false; }
-  }
-  if(!spinAngle&&mesh.userData.timelineRotated){
-    mesh.quaternion.copy(must(mesh.userData.baseQuat,'rest orientation'));
-    mesh.userData.timelineRotated=false;
+    if(mesh.userData.spun||mesh.userData.timelineRotated){
+      mesh.quaternion.copy(must(mesh.userData.baseQuat,'rest orientation'));
+      mesh.userData.spun=false;
+      mesh.userData.timelineRotated=false;
+    }
   }
   if(row.rotates) applyTimelineRotation(mesh,frame.timelineState,frame.rotations,key,cv,seat.x,seat.y,seat.z,mesh.position.x-seat.x,mesh.position.y-seat.y,mesh.position.z-seat.z);
   return result;
