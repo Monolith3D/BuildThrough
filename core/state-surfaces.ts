@@ -11,6 +11,7 @@ interface SurfacesFields {
   configOn: boolean;
   delivOn: boolean;
   aboutOn: boolean;
+  primerOn: boolean;
   guideOn: boolean;
   introOn: boolean;
   introScene: boolean;

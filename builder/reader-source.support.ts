@@ -7,6 +7,7 @@ const readerSurfacesPaths=[
   './reader-guide.ts',
   './reader-stages.ts',
   './reader-about.ts',
+  './reader-primer.ts',
   './reader-introduction.ts',
 ];
 

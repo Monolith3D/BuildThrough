@@ -140,5 +140,24 @@ export const builderShellHTML = (theme:Theme=THEME):string => String.raw`<div id
         </div>
       </div>
     </div>
+    <div id="primerPanel" class="builder-page">
+      ${builderPageTopHTML({id:'primerTop', journey:true, theme})}
+      ${builderPageIntroHTML({id:'primerHd', crumbs:true})}
+      <div id="primerChoiceStrip" class="build-choice-strip" aria-label="Current build choices" hidden></div>
+      <div id="primerBody" class="builder-page-body">
+        <div class="delivcol" id="primerSections"></div>
+        <div class="delivcol delivcol-side">
+          <section class="delivsec" id="primerGlanceSec">
+            <div class="delivhead"><h3>At a glance</h3></div>
+            <div id="primerGlance" class="pkglist"></div>
+          </section>
+          <button type="button" class="cfgdone" id="primerGo">Configure your build</button>
+          <section class="delivsec" id="primerHelpSec">
+            <div class="delivhead"><h3>Where to ask</h3></div>
+            <div id="primerHelp" class="pkglist"></div>
+          </section>
+        </div>
+      </div>
+    </div>
   </div>
 </div>`;

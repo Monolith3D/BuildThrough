@@ -49,7 +49,8 @@ export function createStagesScreen(R: ReaderContext): () => void {
     stageRuns: ReaderContext['stageRuns'], loadDeliverables: ReaderContext['loadDeliverables'], countedParts: ReaderContext['countedParts'],
     bindResilienceActions: ReaderContext['bindResilienceActions'], enterDeliverables: ReaderContext['enterDeliverables'],
     enterGuide: ReaderContext['enterGuide'], introductionGuides: ReaderContext['introductionGuides'],
-    introductionListed: ReaderContext['introductionListed'], enterIntroduction: ReaderContext['enterIntroduction'], histPush: ReaderContext['histPush'], gotoProjects: ReaderContext['gotoProjects'];
+    introductionListed: ReaderContext['introductionListed'], enterIntroduction: ReaderContext['enterIntroduction'], histPush: ReaderContext['histPush'], gotoProjects: ReaderContext['gotoProjects'],
+    primerAvailable: ReaderContext['primerAvailable'], applyView: ReaderContext['applyView'];
 
   const collapsedParts=partCollapse();
 
@@ -415,6 +416,12 @@ export function createStagesScreen(R: ReaderContext): () => void {
         name:escText(introTitle), meta:escText(introNote), pv:'Read' });
       wireTile(it, ()=>{ enterIntroduction(); histPush('intro'); }); entry.appendChild(it);
     }
+    const primer=BUILDER_DOCS_STATE.PRIMER;
+    if(primer&&primerAvailable()){
+      const pt=tileEl({ cls:'guidetile primertile', coverCls:'guidecover', coverInner:guideCoverInner(),
+        name:escText(primer.title), meta:escText('What to decide, buy and check first'), pv:'Read' });
+      wireTile(pt, ()=>{ applyView('primer'); histPush('primer'); }); entry.appendChild(pt);
+    }
     if(hasGuide){
       const gs=guideTileState();
       const guideTitle=copyText('builder.tile.guide', 'title', 'Guided setup');
@@ -549,5 +556,5 @@ export function createStagesScreen(R: ReaderContext): () => void {
     buildName, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables, pathWithheld, labels,
     api, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds, setProjectJourney, phaseIntro, escText, guideTileState, stageRuns,
     loadDeliverables, countedParts, bindResilienceActions, enterDeliverables, enterGuide, introductionGuides, introductionListed, enterIntroduction,
-    histPush, gotoProjects } = R); };
+    histPush, gotoProjects, primerAvailable, applyView } = R); };
 }

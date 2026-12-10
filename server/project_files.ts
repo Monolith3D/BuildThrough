@@ -88,6 +88,7 @@ export const PROJECT_FILES = {
   provenance: { place: derived(DERIVED_FILES.provenance, 'provenance'), ships: ['builder.download'], declared: true, publish: true, payload: true },
   payload: { place: project('payload.json'), ships: 'present', publish: true },
   introduction: { place: project('introduction.json'), ships: ['builder.introduction'], publish: true },
+  primer: { place: project('primer.json'), ships: 'present', publish: true },
   sizing: { place: project('sizing.json'), ships: ['builder.configure-sizing', 'builder.step-download'], publish: true, authoringFields: [['note']] },
   stepSeats: { place: project('step_seats.json'), ships: ['builder.step-download'], publish: true },
   cadSources: { place: project('cad_sources.json'), ships: ['builder.step-download'], publish: true },

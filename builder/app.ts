@@ -5,6 +5,7 @@ import { createReaderSurfaces } from './reader-surfaces.js';
 import { createBuilderGuideSession } from './guide-session.js';
 import type { GuideLoadOwnership } from './guide-session.js';
 import { createLazyIntroductionSurface, loadProjectIntroduction } from './introduction-loading.js';
+import { loadProjectPrimer } from './primer-surface.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
@@ -73,8 +74,8 @@ import { go, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js
 
 installAppHeight(()=>{ repositionThumbs(); if(frameCfg()) refitConfigureHome(); });
 
-type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'builder-preview';
-type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'guideOn' | 'introOn' | 'builderPreview';
+type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
+type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'builderPreview';
 type ModeKeyHandler = (event: KeyboardEvent) => boolean | 'handled';
 
 mountShellHTML(builderShellHTML());
@@ -283,10 +284,12 @@ setSurfaces('_vnav', false);
 setSurfaces('_baseView', 'builder');
 setSurfaces('delivOn', false);
 setSurfaces('aboutOn', false);
+setSurfaces('primerOn', false);
 setSurfaces('guideOn', false);
 setSurfaces('introOn', false);
 setSurfaces('introScene', false);
 setBuilderDocs('INTRO', null);
+setBuilderDocs('PRIMER', null);
 setBuilderDocs('_deliv', null);
 setMatrix('MAT', null);
 setBuilderDocs('FORM', null);
@@ -380,8 +383,8 @@ export function activePreviewVariant(){
   return playbackVariant()??readerSurfaces.activePreviewVariant();
 }
 
-const SURFACE_CLASSES: Record<SurfaceId, string>={builder:'builder',guide:'guide',intro:'intro',config:'config',deliverables:'deliv',about:'about','builder-preview':'preview'};
-const SURFACE_FLAGS: Record<SurfaceId, SurfaceFlag>={builder:'builderOn',guide:'guideOn',intro:'introOn',config:'configOn',deliverables:'delivOn',about:'aboutOn','builder-preview':'builderPreview'};
+const SURFACE_CLASSES: Record<SurfaceId, string>={builder:'builder',guide:'guide',intro:'intro',config:'config',deliverables:'deliv',about:'about',primer:'primer','builder-preview':'preview'};
+const SURFACE_FLAGS: Record<SurfaceId, SurfaceFlag>={builder:'builderOn',guide:'guideOn',intro:'introOn',config:'configOn',deliverables:'delivOn',about:'aboutOn',primer:'primerOn','builder-preview':'builderPreview'};
 const SURFACE_IDS=Object.keys(SURFACE_CLASSES) as SurfaceId[];
 export function exitSurface(id: SurfaceId): void { exitSurfaceMode(id, {className:SURFACE_CLASSES[id], flag:SURFACE_FLAGS[id]}); }
 export function enterSurface(id: SurfaceId, onKey: ModeKeyHandler): void {
@@ -432,6 +435,7 @@ export const readerSurfaces=createReaderSurfaces({
   onGuideEscape:()=>runCommand('builder.guide.back'),
   onDeliverablesEscape:()=>runCommand('builder.deliverables.back'),
   onAboutEscape:()=>runCommand('builder.about.back'),
+  onPrimerEscape:()=>runCommand('builder.primer.back'),
 });
 
 export function enterBuilder(){ readerSurfaces.enterBuilder(); }
@@ -666,6 +670,8 @@ function registerBuilderCommands(){ if(ST._builderCommandsReady) return; ST._bui
   registerCommand('builder.deliverables.back', histBack);
   registerCommand('builder.about.open', ()=>{ applyView('about'); readerSurfaces.histPush('about'); });
   registerCommand('builder.about.back', histBack);
+  registerCommand('builder.primer.open', ()=>{ applyView('primer'); readerSurfaces.histPush('primer'); });
+  registerCommand('builder.primer.back', histBack);
   registerCommand('builder.configure.open', openConfigure);
   registerCommand('builder.open-tab', openBuilderTab);
   registerCommand('builder.share.copy', copyBuilderShare);
@@ -739,10 +745,12 @@ function wireControls(){
     if(route.project&&route.project!==PROJECT_STATE.projKey){ location.reload(); return; }
     const leavingConfigure=SURFACES_STATE.configOn&&route.view!=='config'&&route.code===CONFIGURATION_STATE._cfgEntryCode;
     if(route.code&&route.view!=='intro'&&cfgCode()&&route.code!==cfgCode()&&!leavingConfigure){ location.reload(); return; }
+    if(route.code&&route.view!=='intro'&&route.view!=='config'&&!CONFIGURATION_STATE.configured&&!SURFACES_STATE.configOn){ location.reload(); return; }
     setSurfaces('_vnav', true);
     try{
       if(route.view==='preview'){ if(SURFACES_STATE.builderPreview) exitGroupPreview(); readerSurfaces.applyView('preview'); }
       else if(route.view==='intro'&&SURFACES_STATE.introOn) introduction.goTo(Math.max(0,route.page-1));
+      else if(route.view==='primer'&&SURFACES_STATE.primerOn) readerSurfaces.redrawPrimer();
       else applyView(route.view);
     }
     finally{ setSurfaces('_vnav', false); }
@@ -754,7 +762,7 @@ function wireControls(){
     if(ST._dlgOpen) return;
     const tag=(e.target instanceof Element ? e.target.tagName : '').toLowerCase();
     if(tag==='input'||tag==='textarea'||tag==='select') return;
-    if(e.key==='Escape'){ if(SURFACES_STATE.builderPreview||SURFACES_STATE.configOn||SURFACES_STATE.delivOn||SURFACES_STATE.aboutOn||SURFACES_STATE.guideOn) runBuilderShortcut('builder.preview.exit','pvExitTop'); else if(SURFACES_STATE.introOn) runCommand('builder.introduction.back'); else if(SURFACES_STATE.builderOn) runCommand('builder.projects.open'); return; }
+    if(e.key==='Escape'){ if(SURFACES_STATE.builderPreview||SURFACES_STATE.configOn||SURFACES_STATE.delivOn||SURFACES_STATE.aboutOn||SURFACES_STATE.primerOn||SURFACES_STATE.guideOn) runBuilderShortcut('builder.preview.exit','pvExitTop'); else if(SURFACES_STATE.introOn) runCommand('builder.introduction.back'); else if(SURFACES_STATE.builderOn) runCommand('builder.projects.open'); return; }
     if(e.key==='ArrowLeft'){ e.preventDefault(); runBuilderShortcut('builder.step.prev','prev'); }
     else if(e.key==='ArrowRight'){ e.preventDefault(); runBuilderShortcut('builder.step.next','next'); }
     else if(e.key===' '){ e.preventDefault(); runBuilderShortcut('builder.play.toggle','playBtn'); }
@@ -829,7 +837,8 @@ loadDataset(loader, {
   loadProjectData:async()=>{
     await loadBuilderProject();
     const project=String(PROJECT_STATE.projKey||(PROJECT_STATE.DS&&PROJECT_STATE.DS.project)||PROJECT_STATE.dsKey||'');
-    await loadProjectIntroduction(isPhaseSurfaceAvailable('builder.introduction', project), PROJECT_STATE.DS&&PROJECT_STATE.DS.base||'');
+    await Promise.all([loadProjectIntroduction(isPhaseSurfaceAvailable('builder.introduction', project), PROJECT_STATE.DS&&PROJECT_STATE.DS.base||''),
+      loadProjectPrimer(PROJECT_STATE.DS&&PROJECT_STATE.DS.base||'')]);
   },
   loadSequence:loadBuilderAssembly,
   layout:layout,

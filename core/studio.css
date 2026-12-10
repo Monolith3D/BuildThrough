@@ -20,12 +20,12 @@
   .fatal-page{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:32px; text-align:center; font:15px var(--font); color:#fff; background:var(--bg); }
   .fatal-page-box{ max-width:460px; }
   .fatal-page-title{ font-weight:700; font-size:17px; margin-bottom:10px; }
-  #buildPanel, #delivPanel, #aboutPanel, #guidePanel, .cfg-selector { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:rgba(var(--scroll-thumb-rgb),.46) transparent; }
-  #buildPanel::-webkit-scrollbar, #delivPanel::-webkit-scrollbar, #aboutPanel::-webkit-scrollbar, #guidePanel::-webkit-scrollbar, .cfg-selector::-webkit-scrollbar { width:7px; height:7px; }
-  #buildPanel::-webkit-scrollbar-track, #delivPanel::-webkit-scrollbar-track, #aboutPanel::-webkit-scrollbar-track, #guidePanel::-webkit-scrollbar-track, .cfg-selector::-webkit-scrollbar-track { background:transparent; }
-  #buildPanel::-webkit-scrollbar-thumb, #delivPanel::-webkit-scrollbar-thumb, #aboutPanel::-webkit-scrollbar-thumb, #guidePanel::-webkit-scrollbar-thumb, .cfg-selector::-webkit-scrollbar-thumb { background:rgba(var(--scroll-thumb-rgb),.38); border-radius:var(--r-thumb); border:2px solid transparent; background-clip:content-box; }
-  #buildPanel::-webkit-scrollbar-thumb:hover, #delivPanel::-webkit-scrollbar-thumb:hover, #aboutPanel::-webkit-scrollbar-thumb:hover, #guidePanel::-webkit-scrollbar-thumb:hover, .cfg-selector::-webkit-scrollbar-thumb:hover { background:rgba(var(--scroll-thumb-hi-rgb),.54); background-clip:content-box; }
-  #buildPanel::-webkit-scrollbar-button, #delivPanel::-webkit-scrollbar-button, #aboutPanel::-webkit-scrollbar-button, #guidePanel::-webkit-scrollbar-button, .cfg-selector::-webkit-scrollbar-button { display:none; width:0; height:0; }
+  #buildPanel, #delivPanel, #aboutPanel, #primerPanel, #guidePanel, .cfg-selector { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:rgba(var(--scroll-thumb-rgb),.46) transparent; }
+  #buildPanel::-webkit-scrollbar, #delivPanel::-webkit-scrollbar, #aboutPanel::-webkit-scrollbar, #primerPanel::-webkit-scrollbar, #guidePanel::-webkit-scrollbar, .cfg-selector::-webkit-scrollbar { width:7px; height:7px; }
+  #buildPanel::-webkit-scrollbar-track, #delivPanel::-webkit-scrollbar-track, #aboutPanel::-webkit-scrollbar-track, #primerPanel::-webkit-scrollbar-track, #guidePanel::-webkit-scrollbar-track, .cfg-selector::-webkit-scrollbar-track { background:transparent; }
+  #buildPanel::-webkit-scrollbar-thumb, #delivPanel::-webkit-scrollbar-thumb, #aboutPanel::-webkit-scrollbar-thumb, #primerPanel::-webkit-scrollbar-thumb, #guidePanel::-webkit-scrollbar-thumb, .cfg-selector::-webkit-scrollbar-thumb { background:rgba(var(--scroll-thumb-rgb),.38); border-radius:var(--r-thumb); border:2px solid transparent; background-clip:content-box; }
+  #buildPanel::-webkit-scrollbar-thumb:hover, #delivPanel::-webkit-scrollbar-thumb:hover, #aboutPanel::-webkit-scrollbar-thumb:hover, #primerPanel::-webkit-scrollbar-thumb:hover, #guidePanel::-webkit-scrollbar-thumb:hover, .cfg-selector::-webkit-scrollbar-thumb:hover { background:rgba(var(--scroll-thumb-hi-rgb),.54); background-clip:content-box; }
+  #buildPanel::-webkit-scrollbar-button, #delivPanel::-webkit-scrollbar-button, #aboutPanel::-webkit-scrollbar-button, #primerPanel::-webkit-scrollbar-button, #guidePanel::-webkit-scrollbar-button, .cfg-selector::-webkit-scrollbar-button { display:none; width:0; height:0; }
   /* showroom backdrop (.stage/.weave/.weaveGlow/#c/.hud) -> core/showroom.css */
   /* playback bar - importance-centred 4+4 flank: toggles left, [Previous|step name|Next] pager
      in the true middle (the name slot flexes, sized for 60-70 chars), Play/Play-all/Exit right.
@@ -90,7 +90,7 @@
   /* THE BUILDER'S PAGE PAD narrows once, at 980px: 22px on a wide page, 16px on a narrow one, for the page header and the
      page content alike, so the lockup and the first word of the page always start on one x. */
   @media(max-width:979px){ body{ --builder-page-pad-x:var(--builder-page-pad-narrow); } }
-  #buildPanel, #delivPanel, #aboutPanel, #guidePanel{ display:none; scrollbar-gutter:auto; }
+  #buildPanel, #delivPanel, #aboutPanel, #primerPanel, #guidePanel{ display:none; scrollbar-gutter:auto; }
   body.builder .play, body.builder .hud,
   body.builder #c, body.builder .weave, body.builder .weaveGlow,
   body.builder #pvTop, body.builder #pvCap{ display:none !important; }
@@ -229,7 +229,7 @@
      and the error banner, nothing else. visibility, not display,
      so the chrome keeps its real box while it waits and the reveal under the load cover costs no reflow. Only
      the deployed Builder adds `bootgate`; the editor's own Builder view is untouched. */
-  body.bootgate:not(.booted) :is(.play,#pvTop,#pvCap,#pvIsland,#viewCtl,#cfgTop,#cfgBar,#introTop,#introPanel,#buildPanel,#guidePanel,#delivPanel,#aboutPanel){ visibility:hidden !important; }
+  body.bootgate:not(.booted) :is(.play,#pvTop,#pvCap,#pvIsland,#viewCtl,#cfgTop,#cfgBar,#introTop,#introPanel,#buildPanel,#guidePanel,#delivPanel,#aboutPanel,#primerPanel){ visibility:hidden !important; }
   /* The failure half. Geometry loads before the sequence, so a failed boot otherwise left a half-loaded
      printer standing behind the banner; the model goes with the chrome. Only the
      render viewport is dropped - .weave and .weaveGlow are CSS backdrop and stay, so what is left is the
@@ -244,9 +244,9 @@
   /* Deliverables view */
   body.deliv .play, body.deliv .hud, body.deliv #c, body.deliv .weave, body.deliv .weaveGlow, body.deliv #buildPanel, body.deliv #guidePanel, body.deliv #cfgBar, body.deliv #pvTop, body.deliv #pvCap{ display:none !important; }
   body.deliv #delivPanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
-  /* About view: the Download page's frame with other cards in it (builder/about-surface.ts) */
-  body.about .play, body.about .hud, body.about #c, body.about .weave, body.about .weaveGlow, body.about #buildPanel, body.about #guidePanel, body.about #delivPanel, body.about #cfgBar, body.about #pvTop, body.about #pvCap{ display:none !important; }
-  body.about #aboutPanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
+  /* About and Before you build: the Download page's frame with other cards in it (builder/about-surface.ts, builder/primer-surface.ts) */
+  body:is(.about,.primer) .play, body:is(.about,.primer) .hud, body:is(.about,.primer) #c, body:is(.about,.primer) .weave, body:is(.about,.primer) .weaveGlow, body:is(.about,.primer) #buildPanel, body:is(.about,.primer) #guidePanel, body:is(.about,.primer) #delivPanel, body:is(.about,.primer) #cfgBar, body:is(.about,.primer) #pvTop, body:is(.about,.primer) #pvCap{ display:none !important; }
+  body.about #aboutPanel, body.primer #primerPanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
   body.guide .play, body.guide .hud, body.guide #c, body.guide .weave, body.guide .weaveGlow, body.guide #buildPanel, body.guide #delivPanel, body.guide #cfgBar, body.guide #pvTop, body.guide #pvCap{ display:none !important; }
   body.guide #guidePanel{ display:flex; flex-direction:column; position:absolute; inset:0; z-index:10; background:var(--bg); }
   /* #delivName → type .t-mono-name (types.css) */
@@ -256,14 +256,14 @@
      zip - the thing the reader came for - parked at the end of a section that never owned it. 816 + 404
      + the 16 gap IS the 1236 the column already was, so nothing outside this page moves. The card is the
      stage tile's own frame: --panel, one hairline, 8px. No new tokens. */
-  #delivBody, #aboutBody{ display:grid; grid-template-columns:minmax(0,816fr) minmax(0,404fr); gap:16px; align-items:start; }
+  #delivBody, #aboutBody, #primerBody{ display:grid; grid-template-columns:minmax(0,816fr) minmax(0,404fr); gap:16px; align-items:start; }
   /* The packaged page is this body with the package column taken out of it (it would be pointing at
      itself), and one column must then spend the whole row rather than sit in the 816 track with 404 of
      nothing beside it. Stated here so the sheet inherits its layout from the same stylesheet it copies. */
   #delivBody:not(:has(.delivcol-side)){ grid-template-columns:minmax(0,1fr); }
-  #delivBody .delivcol-side[hidden], #delivBody .delivsec[hidden]{ display:none; }   /* a build without a package: no package column, no Files card */
+  #delivBody .delivcol-side[hidden], #delivBody .delivsec[hidden], #primerBody .delivsec[hidden]{ display:none; }   /* a build without a package: no package column, no Files card. A primer without glance or help rows: no such card */
   #delivBody:has(> .delivcol-side[hidden]){ grid-template-columns:minmax(0,1fr); }
-  :is(#delivBody,#aboutBody) .delivcol{ min-width:0; display:flex; flex-direction:column; gap:16px; }
+  :is(#delivBody,#aboutBody,#primerBody) .delivcol{ min-width:0; display:flex; flex-direction:column; gap:16px; }
   .delivsec{ min-width:0; display:flex; flex-direction:column; overflow:hidden; }   /* the frame itself is .surface-card in core/types.css - the shell .bomcat and the stage tile already wear, so this page joins it rather than re-spelling --panel + hairline + 8px a ninth time */
   /* The head is ONE block - title, count, note - instead of a heading with a grey line loose beneath it
      on the page background. The note sits under the title rather than beside it because it is a sentence
@@ -306,13 +306,32 @@
   /* YOUR PACKAGE - the zip's own card, naming what is inside it. The formats were undiscoverable: the
      BOM ships as a .csv and the build as a .txt and nothing on the page said so. Rows share table.bom's
      metrics so the card reads as the same object as the two beside it. */
-  #pkgList, #aboutVersions{ display:flex; flex-direction:column; }
-  :is(#pkgList,#aboutVersions) .pkgrow{ display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+  #pkgList, #aboutVersions, #primerGlance, #primerHelp{ display:flex; flex-direction:column; }
+  :is(#pkgList,#aboutVersions,#primerGlance,#primerHelp) .pkgrow{ display:flex; align-items:baseline; justify-content:space-between; gap:12px;
     padding:10px var(--card-pad-x); border-top:1px solid var(--line); font-size:var(--bom-row-size); color:var(--pkgrow-ink, var(--txt)); }   /* the parts rows' own size */
-  :is(#pkgList,#aboutVersions) .pkgrow span{ flex:0 0 auto; color:var(--pkgrow-note-ink, var(--low)); font-family:var(--mono); font-size:var(--m-ui-type-meta); }
-  #aboutVersions .pkgrow span{ color:var(--txt); }   /* values, not links: the accent means a link or a choice */
+  :is(#pkgList,#aboutVersions,#primerGlance) .pkgrow span{ flex:0 0 auto; color:var(--pkgrow-note-ink, var(--low)); font-family:var(--mono); font-size:var(--m-ui-type-meta); }
+  :is(#aboutVersions,#primerGlance) .pkgrow span{ color:var(--txt); }   /* values, not links: the accent means a link or a choice */
   #aboutLicences table.bom td.qty{ max-width:none; }   /* a licence id (LGPL-2.1) is wider than the BOM's 8ch quantity and must not be clipped */
   #aboutLicences .about-ver{ margin-left:6px; font-family:var(--mono); font-size:11px; color:var(--low); }
+  /* BEFORE YOU BUILD (builder/primer-surface.ts): an item is a BOM category row. Its summary is the category label as the
+     item's tag, then the title over its short answer. Opened, its paragraphs and then its links. An item with nothing to open
+     is the same row without the arrow. The page's one action stands between the side cards, outside them. */
+  #primerBody #primerGo{ margin:0; }
+  #primerGlance .pkgrow span{ flex:0 1 auto; text-align:right; }   /* a long value wraps in its row rather than widening the page */
+  #primerHelp .pkgrow{ flex-direction:column; align-items:flex-start; gap:2px; }
+  .primer-head{ display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:10px; row-gap:3px; align-items:baseline; }
+  .primer-head > .bcname{ min-width:5.4em; box-sizing:border-box; text-align:center; }   /* every tag one width, so the titles line up */
+  .primer-head > .delivnote{ grid-column:2; font-weight:400; }
+  .delivsec .bomcat > summary > .primer-head{ grid-column:1; grid-row:1; }
+  .primer-sum{ display:grid; grid-template-columns:minmax(0,1fr) auto 16px; column-gap:12px; align-items:center; padding:11px var(--card-pad-x);
+    font-size:var(--bom-row-size); line-height:var(--bom-head-lh); font-weight:600; color:var(--txt); }   /* the summary's own box, with nothing to press */
+  .primer-body{ padding:0 var(--card-pad-x) 14px; }
+  .primer-body p{ margin:0 0 10px; font-size:var(--m-ui-type-body); color:var(--muted); line-height:1.55; }
+  .primer-links{ display:flex; flex-wrap:wrap; column-gap:18px; row-gap:16px; padding-top:4px; }
+  :is(.primer-links > a, .primer-links > button, #primerHelp a){ display:inline-flex; align-items:center; gap:6px; padding:8px 0; margin:-8px 0; border:0; background:none;
+    color:var(--link); font:inherit; font-size:var(--m-ui-type-body); text-decoration:none; cursor:pointer; }   /* a link's look and its 36px target, a button where it stays in the Builder */
+  :is(.primer-links > a, .primer-links > button, #primerHelp a):hover{ text-decoration:underline; }
+  :is(.primer-links, #primerHelp) svg{ flex:0 0 auto; width:12px; height:12px; }
   /* A folder row says so with the mark, and the loose files at the zip's root sit level with the names
      beside it - the indent is the glyph's own width, so nothing has to be nudged by hand. */
   #pkgList .pkgfolder{ gap:8px; justify-content:flex-start; }
@@ -325,8 +344,8 @@
   /* The action is the .cfgdone primitive the Configure island ends on: the 42px standalone pill, lit, set in
      from the card's edges by the card's own 15px pad, so Done and Download package are one button. */
   .cfgdone{ border:0; border-radius:var(--cfgdone-r); box-shadow:var(--cfgdone-shadow); font-family:inherit; font-size:var(--cfgdone-size); font-weight:600; }   /* the commit's look, the primitive's own */
-  #pkgSec .cfgdone{ flex:0 0 auto; align-self:stretch; box-sizing:border-box; height:var(--ctl-btn-h); margin:4px var(--card-pad-x) var(--card-pad-x); padding:var(--cfgdone-pad); cursor:pointer; transition:background .12s; }
-  #pkgSec .cfgdone{ display:flex; align-items:center; justify-content:center; gap:10px; }   /* label then mark, spaced as Done's are */
+  :is(#pkgSec .cfgdone, #primerGo){ flex:0 0 auto; align-self:stretch; box-sizing:border-box; height:var(--ctl-btn-h); margin:4px var(--card-pad-x) var(--card-pad-x); padding:var(--cfgdone-pad); cursor:pointer; transition:background .12s; }
+  :is(#pkgSec .cfgdone, #primerGo){ display:flex; align-items:center; justify-content:center; gap:10px; }   /* label then mark, spaced as Done's are */
   #pkgSec .cfgdone > svg{ flex:0 0 auto; width:15px; height:15px; }
   #pkgSec .cfgdone:disabled{ opacity:.5; cursor:default; }
   /* THE PACKAGING DRAWER. It drops open under the action bar when there is something to say, and closes
@@ -358,8 +377,14 @@
      980 is the breakpoint the build-choice band already turns at, and below it the 404 column could not
      hold its rows anyway. */
   @media(max-width:980px){
-    #delivBody, #aboutBody{ grid-template-columns:minmax(0,1fr); }
+    #delivBody, #aboutBody, #primerBody{ grid-template-columns:minmax(0,1fr); }
     :is(#delivBody,#aboutBody) .delivcol-side{ order:-1; }
+    #primerBody .delivcol-side{ display:contents; }   /* the primer's side cards follow its sections, and its one action leads them */
+    #primerBody .delivcol-side > .delivsec{ order:1; }
+    #primerGo{ order:-1; }
+    .primer-head{ grid-template-columns:minmax(0,1fr); }   /* one column: the tag stands over its title, so the answer has the row's full width */
+    .primer-head > .bcname{ justify-self:start; }
+    .primer-head > .delivnote{ grid-column:1; }
   }
 
 
@@ -574,7 +599,7 @@
     .pkgsheet :is(.pkgtop, table.bom tr, .bomcat > summary, .build-choice-strip){ break-inside:avoid; }
   }
   /* Download and About start 18px under the page head and end 40px above the page foot, as the tile pages do. */
-  :is(#delivBody,#aboutBody){ padding-top:18px; padding-bottom:calc(var(--builder-page-body-bottom) + env(safe-area-inset-bottom, 0px)); }
+  :is(#delivBody,#aboutBody,#primerBody){ padding-top:18px; padding-bottom:calc(var(--builder-page-body-bottom) + env(safe-area-inset-bottom, 0px)); }
   /* AN OPEN ROW SHOWS THE PART, THEN SAYS WHAT IT IS. This block is the drawer's one composition owner. The part turns
      in a 4:3 well at the left, on a stage cover's plate (its backdrop and weave are the .cover.stagecover rules), with a
      hairline edge and the inset corner inside the card, so every picture of a part in the Builder is the same object.
@@ -609,8 +634,14 @@
   }
   /* TWO COLUMNS ARE FOR A POINTER. A touch screen reads Download and About as one column even when it is wider than
      980px - a tablet held landscape is a reading surface, not a desk - with the package (and the versions) first. */
-  .dev-touch :is(#delivBody,#aboutBody){ grid-template-columns:minmax(0,1fr); }
+  .dev-touch :is(#delivBody,#aboutBody,#primerBody){ grid-template-columns:minmax(0,1fr); }
   .dev-touch :is(#delivBody,#aboutBody) .delivcol-side{ order:-1; }
+  .dev-touch #primerBody .delivcol-side{ display:contents; }
+  .dev-touch #primerBody .delivcol-side > .delivsec{ order:1; }
+  .dev-touch #primerGo{ order:-1; }
+  .dev-touch .primer-head{ grid-template-columns:minmax(0,1fr); }
+  .dev-touch .primer-head > .bcname{ justify-self:start; }
+  .dev-touch .primer-head > .delivnote{ grid-column:1; }
   .preflight-sec{ margin-bottom:14px; }
   .preflight-sec .pft{ margin-bottom:6px; }   /* type = .t-section (12px) */
   .preflight-sec ul{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }   /* the only disc-bulleted list in the builder - check rows instead */
@@ -688,7 +719,7 @@
      the page pad on a pointer and 16px on every touch device. */
   .builder-page-top.floatbar{ --builder-header-pad-end:calc(var(--island-dock-inset) + var(--island-pad)); }
   .dev-touch .builder-page-top.floatbar{ --builder-header-pad-x:var(--builder-page-pad-narrow); }
-  :is(#buildPanel,#delivPanel,#aboutPanel,#guidePanel){ overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable; }
+  :is(#buildPanel,#delivPanel,#aboutPanel,#primerPanel,#guidePanel){ overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable; }
   .builder-page-top .t-title{ display:flex; align-items:center; gap:8px; }
   .builder-page-top .journey{ position:static; left:auto; top:auto; transform:none; gap:7px; }   /* in flow now - the absolute centring hack is gone */
   .builder-page-top .journey .jn{ padding-top:0; }
@@ -723,18 +754,18 @@
   .builder-page-top .acts{ position:static; right:auto; top:auto; width:auto; min-width:0; margin-left:0; flex-wrap:nowrap; justify-content:flex-end; transform:none; }   /* the grid's third zone right-aligns it; no absolute offset to hand-tune */
   .builder-page-top .acts .b{ flex:0 0 auto; }
 
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd){ padding-top:18px; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .crumbs{ gap:9px; margin-bottom:11px; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .crumbs .clink{ display:flex; align-items:center; gap:7px; height:var(--ctl-icon); margin-block:-3px; padding:0 4px 0 0; }   /* the one control size to the finger, the 30px line to the eye.  colour/weight now come from chrome.css - base and builder agree on loud-link crumbs */
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd){ padding-top:18px; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs{ gap:9px; margin-bottom:11px; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .clink{ display:flex; align-items:center; gap:7px; height:var(--ctl-icon); margin-block:-3px; padding:0 4px 0 0; }   /* the one control size to the finger, the 30px line to the eye.  colour/weight now come from chrome.css - base and builder agree on loud-link crumbs */
   /* ONE ARROW, AT THE HEAD OF THE TRAIL. It is the back affordance for the whole crumb row, and the row
      already separates its own segments with >. On a two-link trail it was drawn on both, so Download read
      "< All projects / < Gantry / Download" - two backs, one of which points forward. Guided setup
      has had two links since it was written and carried the same double arrow. */
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .crumbs .clink:first-child::before{ content:'\2039'; color:var(--accent-hi); font-size:16px; font-weight:500; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .crumbs .csep{ font-size:0; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .crumbs .csep::before{ content:'/'; color:rgba(255,255,255,.28); font-size:var(--m-ui-type-body); }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .k{ display:flex; align-items:center; gap:14px; }   /* type .t-kicker--page owns the font; this is the layout only */
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd) .k::after{ content:''; flex:1; height:1px; background:linear-gradient(to right,rgba(var(--accent-rgb),.34),rgba(255,255,255,.06) 40%,rgba(255,255,255,.05)); }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .clink:first-child::before{ content:'\2039'; color:var(--accent-hi); font-size:16px; font-weight:500; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .csep{ font-size:0; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .csep::before{ content:'/'; color:rgba(255,255,255,.28); font-size:var(--m-ui-type-body); }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .k{ display:flex; align-items:center; gap:14px; }   /* type .t-kicker--page owns the font; this is the layout only */
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .k::after{ content:''; flex:1; height:1px; background:linear-gradient(to right,rgba(var(--accent-rgb),.34),rgba(255,255,255,.06) 40%,rgba(255,255,255,.05)); }
   body.builder #buildTiles{ padding-top:18px; grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr)); }   /* the stage grid is counted from the page like the project grid: floor((content + 16) / 356) columns, the empty ones kept, so two stages sit in two of the three columns rather than stretching. The entry row spans every column on its own. */
 
   :is(.guidetile,.cfgtile,.delivtile), body.builder #buildTiles :is(.guidetile,.cfgtile,.delivtile){ position:relative; min-height:76px; background:var(--panel); border-color:var(--line); border-radius:var(--r-surface); box-shadow:none; transform:none; transition:transform .22s cubic-bezier(.2,.8,.2,1),border-color .22s cubic-bezier(.2,.8,.2,1); }   /* one curve with the stage tiles; scoped to the three entry classes, the base .btile keeps its 140ms */
@@ -1040,7 +1071,7 @@
      THE FOOT below, where the island is one component in two modes and its foot is one module serving
      both. Only the hover stays here, because that belongs to the primary FILL (core/types.css names the
      fill, the edge and the text colour for every primary action) and not to the box. */
-  #cfgBar .cfgdone:hover, #pkgSec .cfgdone:hover:not(:disabled){ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
+  #cfgBar .cfgdone:hover, #pkgSec .cfgdone:hover:not(:disabled), #primerGo:hover{ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
   /* THE EDITOR'S OWN CONFIGURE PANEL at 900 and below - and NOTHING about the island any more.
      This one width query used to decide four unrelated things for the Builder as well: the island's
      box, its scroller's inset, its scrollbar, and a permanent bottom fade. Under the two axes none of
