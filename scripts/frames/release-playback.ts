@@ -16,7 +16,7 @@ export async function readerConfigurations(base: string, project: string): Promi
   const { isPhaseSurfaceWithheldForBuild } = await import(base + 'core/phase-surfaces.js') as typeof import('../../core/phase-surfaces.ts');
   const matrix = MATRIX_STATE.MAT;
   const configs = lanes.matrixBuildConfigs(matrix);
-  if (!configs.length) return [{ code: '', options: {}, released: !isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, {}) }];
+  if (!configs.length) return [{ code: lanes.configCode(matrix, {}), options: {}, released: !isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, {}) }];
   return configs.map(config => {
     const { inactiveAxes } = lanes.buildConfigState(matrix, config);
     const options: Record<string, string> = {};

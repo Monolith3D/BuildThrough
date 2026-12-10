@@ -13,6 +13,7 @@ import {
   canonicalBuildConfig,
   clearStepBuildGate,
   codeFieldsOf,
+  codeHeadLength,
   codePositions,
   configCode,
   fieldInBuild,
@@ -27,6 +28,7 @@ import {
   resolveAxisValue,
   resolveBuildConfig,
   selectBuildOverrideToken,
+  SINGLE_BUILD_CODE,
   setStepOptionEnabled,
   stepBuildSummary,
   stepMatchesConfig,
@@ -216,6 +218,17 @@ test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip
   assert.deepEqual(parseConfigCode(composite,'np-m-ft-y'), cfg,'lowercase codes resolve composite axes case-insensitively');
   assert.equal(parseConfigCode(composite,'NP-M'), null,'short codes are refused');
   assert.equal(parseConfigCode({axes:[]},'M'), null);
+  assert.equal(configCode({axes:[]},{}), SINGLE_BUILD_CODE,'a matrix with no axes names its one build');
+  assert.equal(configCode({},{}), SINGLE_BUILD_CODE,'a matrix that lists no axes is the same one build');
+  assert.equal(configCode(null,{}), '','no matrix names no build');
+  assert.deepEqual(parseConfigCode({axes:[]},SINGLE_BUILD_CODE), {},'the one build reads back as no options');
+  assert.deepEqual(parseConfigCode({axes:[]},'all-250'), {},'the one build is read case-insensitively and ahead of its sizes');
+  assert.equal(parseConfigCode({axes:[]},''), null,'an empty code names nothing');
+  assert.equal(parseConfigCode(null,SINGLE_BUILD_CODE), null,'no matrix reads no build');
+  assert.equal(parseConfigCode(composite,SINGLE_BUILD_CODE), null,'a matrix with options does not read the one-build code');
+  assert.equal(codeHeadLength({axes:[]}), 1);
+  assert.equal(codeHeadLength(composite), 4);
+  assert.equal(codeHeadLength(null), 0);
   assert.equal(configCode(composite,{material:'M',protrusion:'UNKNOWN',endstop:'Y'}), '','unknown composite value yields empty code');
   assert.equal(configCode(composite,{material:'M',protrusion:'FT_NP'}), '','missing required axis yields empty code');
   assert.equal(configCode({axes:[{id:'x',values:[{code:'a'}]}]},{x:'raw'}), 'RAW','unknown single-position value falls back to uppercase raw string');

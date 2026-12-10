@@ -35,6 +35,8 @@ const {
   switchProgressToCurrentBuild
 } = await import('./store.js');
 const { must } = await import('./checked.js');
+const { setProject } = await import('./state-project.js');
+const { cfgCode } = await import('./util.js');
 // One stage of test steps: its group, how many steps, and the key prefix (the group when absent).
 type StepSpec=[group: string, n: number, prefix?: string];
 
@@ -233,4 +235,28 @@ test('compact Configure recognizes saved guide progress',()=>{
   eq(progressForCode('alpha-fast'),true,'the loaded guide owns progress identity');
   eq(JSON.parse(must(localStorage.getItem(PROG_KEY),'the saved progress')),progress,'reading Configure progress never rewrites the saved record');
   setSequence('CONFIGURE_SCENE', null);setSequence('SEQDOC', null);
+});
+
+test('two projects with no options never read each other\'s progress',()=>{
+  setMatrix('MAT', {version:1,sections:[],axes:[],rows:[]});
+  setConfiguration('cfgSize', null);
+  setConfiguration('treeCfg', {});
+  setSequence('SEQ', {steps:testSteps([['Assembly',4,'assembly']]),groups:[],roleGroup:{}});
+  localStorage.clear();
+  eq(cfgCode(), 'ALL', 'both projects spell the same one-build code');
+  setPlayer('builderPlayGroup', 'Assembly');
+  setPlayer('builderPlayStart', 0);
+  setPlayer('builderPlayEnd', 3);
+  setPlayer('builderPlaySteps', [0,1,2,3]);
+  setProject('dsKey', 'first-single');
+  recordReach(2);
+  eq(Object.keys(readStore().builds), ['first-single'], 'progress is saved under the project, not under ALL');
+  eq(must(progForBuild().groups['Assembly'],'the first project progress').r, 2, 'the project reads its own place back');
+  setProject('dsKey', 'second-single');
+  eq(progForBuild().groups, {}, 'another project with the same code starts fresh');
+  setProject('dsKey', null);
+  setPlayer('builderPlayGroup', null);
+  setPlayer('builderPlayStart', null);
+  setPlayer('builderPlayEnd', null);
+  setPlayer('builderPlaySteps', []);
 });
