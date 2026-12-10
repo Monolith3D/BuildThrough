@@ -369,7 +369,7 @@ export function sizedBomRows(rows:BomItem[],sized:BomSizedRules|null|undefined,s
   for(const row of rows){
     const name=String(row.name||'');
     const made=straights?.get(String(row.componentId||''));
-    if(made){ out.push(...made.map(line=>{ const {mergedFrom:_m,cadNames:_c,...rest}=row; const own=`${String(row.componentId||'')}@${String(line.url||line.name||'')}`; return {...rest,...line,componentId:own,geomId:own}; })); continue; }
+    if(made){ out.push(...made.map(line=>{ const {mergedFrom:_m,cadNames:_c,...rest}=row; const own=`${String(row.componentId||'')}@${String(line.name||line.url||'')}`; return {...rest,...line,componentId:own,geomId:own}; })); continue; }
     const file=sized.prints?.files[name];
     if(sized.prints&&file){ out.push({...row,url:sized.prints.root+file,fileLabel:'STL'}); continue; }
     const strip=sized.lengths?.[name];
@@ -912,7 +912,12 @@ function validateSizedRules(sized:unknown,path:string):string[]{
     if(!Array.isArray(entry.cut)||entry.cut.length!==2) return [...out,problemAt(childPath(entryPath,'cut'),'must be two size laws')];
     return [...out,...entry.cut.flatMap((law,index)=>validateSizeLaw(law,childPath(childPath(entryPath,'cut'),index)))];
   });
-  each('supplies',(entry,entryPath)=>entry.roundUpM===undefined?[]:requireFiniteNumber(entry.roundUpM,childPath(entryPath,'roundUpM')));
+  each('supplies',(entry,entryPath)=>{
+    if(entry.roundUpM===undefined) return [];
+    const roundPath=childPath(entryPath,'roundUpM');
+    const p=requireFiniteNumber(entry.roundUpM,roundPath);
+    return p.length||Number(entry.roundUpM)>0?p:[problemAt(roundPath,'must be above zero')];
+  });
   if(record.prints!==undefined){
     const printsPath=childPath(path,'prints'), printsShape=requireRecord(record.prints,printsPath);
     if(printsShape.length) problems.push(...printsShape);

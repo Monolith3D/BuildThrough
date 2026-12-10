@@ -716,5 +716,7 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   const supplies=supplyRows({schemaVersion:2,data:[],rules:{sized,supplies:[{name:'Foam tape',category:'self-sourced',unit:'m',quantityFrom:'sizedLength'}]}},{},res.lengths);
   assert.equal(supplies[0]?.quantity,2);
   assert.deepEqual(validateBomDocument({schemaVersion:2,data:[],rules:{sized}}),[]);
-  assert.ok(validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}}).length>=5);
+  const badSized=validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},supplies:{'Foam tape':{roundUpM:-1}},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}});
+  assert.ok(badSized.length>=6);
+  assert.ok(badSized.some(p=>p.includes('must be above zero')));
 });

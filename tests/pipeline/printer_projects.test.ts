@@ -465,18 +465,23 @@ test('applyMods wires data-driven mod tabs, allows, excludes, conditional bounds
     label: 'Custom Panels',
     pin: { family: 'V2' },
     requires: ['frame'],
-    excludes: ['panels', 'doors'],
+    excludes: ['panels', 'doors', 'later_mod'],
     allows: { vertical: ['20'] },
     bounds: {
       build_x: { min: 250, max: 350, step: 50, snap: true },
       top_hat_extra: { min: 0, max: 0 },
     },
     sizes: ['build_x'],
+  }, {
+    project: 'later-mod',
+    part: 'later_mod',
+    label: 'Later Mod',
+    pin: {},
   }]);
   assert.ok(tree.axes.some(a => a.id === 'with_custom_panels'));
   assert.ok(tree.codeOrder.includes('with_custom_panels'));
   const optY = tree.rows.find(r => r.id === 'opt_with_custom_panels_Y') as { cells: Record<string, Record<string, string>> };
-  assert.deepEqual(optY.cells, { vertical: { '40': 'out' }, with_panels: { Y: 'out' }, with_doors: { Y: 'out' } });
+  assert.deepEqual(optY.cells, { vertical: { '40': 'out' }, with_panels: { Y: 'out' }, with_doors: { Y: 'out' }, with_later_mod: { Y: 'out' } });
   assert.equal((tree.rows[0]?.cells as Record<string, Record<string, string>>)?.with_custom_panels?.Y, 'out');
   assert.deepEqual((tree.dimensions[0] as { bounds?: unknown[] }).bounds, [{ when: { with_custom_panels: ['Y'] }, min: 250, max: 350, step: 50, snap: true }]);
   assert.deepEqual((tree.dimensions[1] as { bounds?: unknown[] }).bounds, [{ when: { with_custom_panels: ['Y'] }, min: 0, max: 0 }]);
