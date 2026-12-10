@@ -1,7 +1,17 @@
 // Which end of a round part trails (its wide end: a knurl, a flange), read from its mesh (scripts/directional_facts.ts).
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, isDirectionalComponent, leadingRadius, trailingEnd } from '../../server/studio_geometry_meshes.ts';
+import { main as directionalFactsMain } from '../../scripts/directional_facts.ts';
+import { ASSEMBLY_FACTS_FORMAT, DIRECTIONAL_FACTS_FORMAT, FASTENER_FACTS_FORMAT, writeProjectPartFacts } from '../../server/part_facts.ts';
+import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects } from '../../server/project_files.ts';
+import { loadProject } from '../../server/joins/project.ts';
+import { buildModel } from '../../server/joins/resolve.ts';
+import { seedMatrixFromManifest } from '../../server/studio_matrix_seed.ts';
+import { box, writeGlb, type Mesh } from './glb.support.ts';
 
 /** A turned profile about z: [z, radius] stations, each a ring of `segments` vertices. */
 function turned(profile: [number, number][], segments: number[] | number = 24): Float64Array {
@@ -49,4 +59,171 @@ test('the ends differ by at least the ratio and the least difference in millimet
 test('inserts, bearings and bushings are the directional parts by name', () => {
   for (const name of ['M3xD5x4 threaded insert', 'M3 heat set insert', 'F695 flanged bearing', '695 bearing', 'flanged bushing']) assert.ok(isDirectionalComponent(name), name);
   for (const name of ['M3x10 BHCS', 'D6x40 M3 spacer', 'frame']) assert.ok(!isDirectionalComponent(name), name);
+});
+
+function turnedMesh(profile: [number, number][], segments = 24): Mesh {
+  const vertices: number[][] = [];
+  const faces: number[][] = [];
+  for (const [z, r] of profile) {
+    for (let k = 0; k < segments; k++) {
+      const a = (2 * Math.PI * k) / segments;
+      vertices.push([r * Math.cos(a), r * Math.sin(a), z]);
+    }
+  }
+  for (let ring = 0; ring + 1 < profile.length; ring++) {
+    const a0 = ring * segments, b0 = (ring + 1) * segments;
+    for (let k = 0; k < segments; k++) {
+      const k1 = (k + 1) % segments;
+      faces.push([a0 + k, b0 + k, a0 + k1], [b0 + k, b0 + k1, a0 + k1]);
+    }
+  }
+  return { vertices, faces };
+}
+
+test('directional_facts --projects writes fastener and directional facts for an external project and prevents NOT_A_FASTENER', async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'part-facts-ext-'));
+  const projectDir = path.join(scratch, 'screw-demo');
+  const modelDir = path.join(projectDir, 'model');
+  const derivedDir = path.join(modelDir, 'derived');
+  fs.mkdirSync(derivedDir, { recursive: true });
+  const savedProjects = process.env[PROJECTS_ENV];
+  try {
+    const screwMesh = turnedMesh([[0, 1.5], [10, 1.5], [10, 2.75], [13, 2.75]]);
+    const insertMesh = turnedMesh([[0, 2.15], [1.1, 2.15], [1.3, 2.5], [4, 2.5]]);
+    const bracketMesh = box([30, 20, 6]);
+    const glb = writeGlb([['geo_screw', screwMesh], ['geo_insert', insertMesh], ['geo_bracket', bracketMesh]]);
+    fs.writeFileSync(path.join(modelDir, 'shared.glb'), glb);
+    const boundsOf = (mesh: Mesh): [number[], number[]] => [
+      [0, 1, 2].map(i => Math.min(...mesh.vertices.map(v => v[i] ?? 0))),
+      [0, 1, 2].map(i => Math.max(...mesh.vertices.map(v => v[i] ?? 0))),
+    ];
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const manifest = {
+      'screw-demo:1': {
+        doc: 'screw-demo', variant: 'screw-demo',
+        objects: { 'M3x10 SHCS': 'geo_screw', 'M3xD5x4 threaded insert': 'geo_insert', Bracket: 'geo_bracket' },
+        parts: [
+          { occId: 'occ_screw', geomId: 'geo_screw', componentId: 'cmp_screw', name: 'M3x10 SHCS', comp: 'M3x10 SHCS', rel: ['Assembly:1', 'M3x10 SHCS:1'], path: 'Assembly:1+M3x10 SHCS:1', m: identity, c: [0, 0, 6.5] },
+          { occId: 'occ_insert', geomId: 'geo_insert', componentId: 'cmp_insert', name: 'M3xD5x4 threaded insert', comp: 'M3xD5x4 threaded insert', rel: ['Assembly:1', 'M3xD5x4 threaded insert:1'], path: 'Assembly:1+M3xD5x4 threaded insert:1', m: identity, c: [0, 0, 2] },
+          { occId: 'occ_bracket', geomId: 'geo_bracket', componentId: 'cmp_bracket', name: 'Bracket', comp: 'Bracket', rel: ['Assembly:1', 'Bracket:1'], path: 'Assembly:1+Bracket:1', m: identity, c: [0, 0, 0] },
+        ],
+      },
+    };
+    fs.writeFileSync(path.join(modelDir, 'manifest.json'), JSON.stringify(manifest));
+    fs.writeFileSync(path.join(derivedDir, 'bbox_index.json'), JSON.stringify({
+      format: 'monolith-studio-bbox-index-v2',
+      geometries: {
+        geo_screw: { nodes: ['geo_screw'], bounds: boundsOf(screwMesh) },
+        geo_insert: { nodes: ['geo_insert'], bounds: boundsOf(insertMesh) },
+        geo_bracket: { nodes: ['geo_bracket'], bounds: boundsOf(bracketMesh) },
+      },
+    }));
+    fs.writeFileSync(path.join(modelDir, 'decision_matrix.json'), JSON.stringify(seedMatrixFromManifest(manifest)));
+    fs.writeFileSync(path.join(modelDir, 'appearances.json'), JSON.stringify({ schema: 1, materials: {}, aliases: {}, map: {} }));
+    fs.writeFileSync(path.join(projectDir, PROJECT_DOCUMENT), JSON.stringify({
+      format: PROJECT_FORMAT,
+      id: 'screw-demo',
+      registry: { project: 'screw-demo', projectLabel: 'Screw Demo', label: 'Screw Demo', seq: 'screw-demo', instanced: true, derived: { bom: false, provenance: false } },
+      settings: {},
+    }));
+
+    let stdout = '';
+    const code = directionalFactsMain(['--projects', projectDir, 'screw-demo'], text => { stdout += text; });
+    assert.equal(code, 0, stdout);
+    assert.match(stdout, /2 fastener geometries/);
+    assert.match(stdout, /1 directional geometries, 1 with a trailing end/);
+
+    const factsPath = path.join(projectDir, 'guide', 'joins', 'facts.json');
+    const dirPath = path.join(projectDir, 'guide', 'joins', 'directional.json');
+    const factsDoc = JSON.parse(fs.readFileSync(factsPath, 'utf8')) as {
+      format: string;
+      parts: { fasteners: { format: string; geometries: Record<string, { axis: number[]; score: number; head: number[] | null }> } };
+    };
+    const dirDoc = JSON.parse(fs.readFileSync(dirPath, 'utf8')) as {
+      format: string;
+      geometries: Record<string, { axis: number[]; trailing: number[] | null; leadingRadius?: number }>;
+    };
+    assert.equal(factsDoc.format, ASSEMBLY_FACTS_FORMAT);
+    assert.equal(factsDoc.parts.fasteners.format, FASTENER_FACTS_FORMAT);
+    assert.ok(factsDoc.parts.fasteners.geometries['geo_screw']?.head, 'socket-head screw has a measured head direction');
+    assert.ok(factsDoc.parts.fasteners.geometries['geo_insert'], 'threaded insert has fastener axis facts');
+    assert.equal(factsDoc.parts.fasteners.geometries['geo_bracket'], undefined, 'bracket is not classified as a fastener');
+    assert.equal(dirDoc.format, DIRECTIONAL_FACTS_FORMAT);
+    assert.deepEqual(dirDoc.geometries['geo_insert']?.trailing, [0, 0, 1]);
+
+    // Existing connections, float formatting, and roundSeat exclusions survive regeneration.
+    const priorRaw = JSON.stringify({
+      ...factsDoc,
+      connections: { format: 'monolith-connections-v1', dataset: 'screw-demo', rules: {}, connections: [{ id: 'c_keep', kind: 'fastens', status: 'verified', members: [], depth: '__FLOAT_38__', dir: ['__FLOAT_NEG1__', 0, 0] }] },
+      parts: { ...factsDoc.parts, seats: { kept: true, z: '__FLOAT_38__' }, fasteners: { ...factsDoc.parts.fasteners, roundSeat: ['M3xD5x4 threaded insert'] } },
+    }, null, 2).replace(/"__FLOAT_38__"/g, '38.0').replace(/"__FLOAT_NEG1__"/g, '-1.0') + '\n';
+    fs.writeFileSync(factsPath, priorRaw);
+    writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') });
+    const preservedText = fs.readFileSync(factsPath, 'utf8');
+    assert.ok(preservedText.includes('"depth": 38.0'), 'whole-number floats in authored connections stay formatted with .0');
+    assert.ok(preservedText.includes('-1.0'), 'negative whole-number floats stay formatted with .0');
+    const preserved = JSON.parse(preservedText) as {
+      connections: { connections: Array<{ id: string }> };
+      parts: { seats: unknown; fasteners: { roundSeat: string[]; geometries: Record<string, unknown> } };
+    };
+    assert.equal(preserved.connections.connections[0]?.id, 'c_keep', 'existing connections are preserved');
+    assert.deepEqual(preserved.parts.seats, { kept: true, z: 38 }, 'existing seats are preserved');
+    assert.deepEqual(preserved.parts.fasteners.roundSeat, ['M3xD5x4 threaded insert'], 'roundSeat list is preserved');
+    assert.equal(preserved.parts.fasteners.geometries['geo_insert'], undefined, 'roundSeat exclusion is honored');
+    assert.ok(preserved.parts.fasteners.geometries['geo_screw'], 'unexcluded screw remains');
+
+    // Corrupt existing facts.json aborts with a path-named error instead of wiping authored data.
+    fs.writeFileSync(factsPath, '{corrupt');
+    assert.throws(
+      () => writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') }),
+      (error: unknown) => error instanceof Error && error.message.includes('facts.json'),
+    );
+    assert.equal(fs.readFileSync(factsPath, 'utf8'), '{corrupt', 'corrupt facts.json is never overwritten');
+
+    // Without facts.json the join engine flags the screw as NOT_A_FASTENER.
+    fs.rmSync(factsPath, { force: true });
+    configureProjects([projectDir]);
+    const withoutFacts = await loadProject('screw-demo');
+    assert.equal(withoutFacts.occ.get('occ_screw')?.fastener, null);
+    const screwGraph = {
+      format: 'monolith-join-graph-v2' as const,
+      dataset: 'screw-demo',
+      rev: 1,
+      positions: {},
+      presentation: {},
+      stages: [{ id: 's', label: 'Assembly' }],
+      joins: [
+        {
+          id: 'fasten_screw',
+          verb: 'join' as const,
+          stage: 's',
+          title: 'Fasten socket screw',
+          base: { result: 'rest' },
+          inputs: [{ part: { occ: ['occ_screw'] }, how: { kind: 'screw' as const, distance: 12 } }],
+        },
+      ],
+    };
+    const missingModel = buildModel(withoutFacts, screwGraph);
+    const missingSample = missingModel.samples[0];
+    assert.ok(missingSample, 'zero-axis project resolves a sample build');
+    const missingProblems = [...missingModel.problems, ...missingSample.problems];
+    assert.ok(missingProblems.some(p => p.code === 'NOT_A_FASTENER' && !p.warning), 'missing facts.json emits NOT_A_FASTENER');
+
+    // Restore clean facts without roundSeat exclusion and verify join engine resolution.
+    writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') });
+    const project = await loadProject('screw-demo');
+    assert.ok(project.occ.get('occ_screw')?.fastener?.head, 'loadProject populates fastener facts on the screw');
+    assert.ok(project.occ.get('occ_insert')?.directional?.trailing, 'loadProject populates directional facts on the insert');
+    assert.equal(project.occ.get('occ_bracket')?.fastener, null);
+
+    const model = buildModel(project, screwGraph);
+    const sample = model.samples[0];
+    assert.ok(sample, 'project resolves a sample build');
+    assert.deepEqual([...model.problems, ...sample.problems], [], 'screw join resolves cleanly with generated facts.json');
+    assert.ok(sample.operations.get('fasten_screw')?.[0]?.screw, 'screw join compiles as a screw operation along its measured head side');
+  } finally {
+    if (savedProjects === undefined) delete process.env[PROJECTS_ENV];
+    else process.env[PROJECTS_ENV] = savedProjects;
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
 });
