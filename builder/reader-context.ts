@@ -24,6 +24,7 @@ export interface ReaderContext {
   onGuideEscape: (api: ReaderSurfaces) => void;
   onDeliverablesEscape: (api: ReaderSurfaces) => void;
   onAboutEscape: (api: ReaderSurfaces) => void;
+  onPrimerEscape: (api: ReaderSurfaces) => void;
   packageWithheld: () => boolean;
   offeredFileParts: () => (BomItem & { url: string; fileLabel: string; })[];
   offeredWholeBuild: () => boolean;
@@ -56,6 +57,10 @@ export interface ReaderContext {
   exitDeliverables: () => void;
   enterAbout: () => void;
   exitAbout: () => void;
+  enterPrimer: () => void;
+  exitPrimer: () => void;
+  primerAvailable: () => boolean;
+  redrawPrimer: () => void;
   enterGuide: () => void;
   exitGuide: () => void;
   introductionAvailable: () => boolean;

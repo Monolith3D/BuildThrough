@@ -1,7 +1,7 @@
 import { MEMBER_JOIN, parseMemberIds } from './composition.js';
 import { at, must } from './checked.js';
 
-export type BuilderRouteView='projects'|'builder'|'config'|'deliv'|'guide'|'preview'|'intro'|'about';
+export type BuilderRouteView='projects'|'builder'|'config'|'deliv'|'guide'|'preview'|'intro'|'about'|'primer';
 
 export interface BuilderRoute {
   project:string;
@@ -14,8 +14,8 @@ export interface BuilderRoute {
 
 const INTRO_WORD='introduction';
 
-const VIEW_WORDS:Record<string,BuilderRouteView>={configure:'config', deliverables:'deliv', guide:'guide', about:'about'};
-const WORD_OF_VIEW:Record<string,string>={config:'configure', deliv:'deliverables', guide:'guide', about:'about'};
+const VIEW_WORDS:Record<string,BuilderRouteView>={configure:'config', deliverables:'deliv', guide:'guide', about:'about', primer:'primer'};
+const WORD_OF_VIEW:Record<string,string>={config:'configure', deliv:'deliverables', guide:'guide', about:'about', primer:'primer'};
 const CODE_MEMBER='(?:[A-Z0-9_]+(?:-[A-Z0-9_]+)+|[A-Z0-9_]*[A-Z][A-Z0-9_]*)';
 const CODE_RE=new RegExp('^'+CODE_MEMBER+'(?:\\+'+CODE_MEMBER+')*$');
 const PROJECT_RE=/^[a-z0-9][a-z0-9_-]*(?:\+[a-z0-9][a-z0-9_-]*)*$/;
@@ -70,7 +70,7 @@ export function parseBuilderHash(hash:string):BuilderRoute|null{
   if(i<parts.length&&isConfigCode(at(parts,i))){ route.code=at(parts,i); i++; }
   if(!route.code){
     const word=parts[i]?.toLowerCase();
-    if(word==='configure'||word==='about') route.view=must(VIEW_WORDS[word],'view word '+word);
+    if(word==='configure'||word==='about'||word==='primer') route.view=must(VIEW_WORDS[word],'view word '+word);
     return route;
   }
   if(i<parts.length){
@@ -89,7 +89,7 @@ export function parseLegacyQuery(search:string):BuilderRoute|null{
   if(!project&&!code&&!view&&!stage) return null;
   const route:BuilderRoute={project, code:isConfigCode(code)?code:'', view:'builder', stage:'', step:0, page:0};
   if(view==='projects') route.view='projects';
-  else if(view==='config'||view==='deliv'||view==='guide'||view==='about') route.view=view;
+  else if(view==='config'||view==='deliv'||view==='guide'||view==='about'||view==='primer') route.view=view;
   else if(view==='preview'||stage){ route.view='preview'; route.stage=stage; }
   return route;
 }
@@ -109,7 +109,7 @@ export function formatBuilderHash(route:Partial<BuilderRoute>):string{
     if(code) parts.push(code);
     return '#'+parts.map(encodeSegment).join('/');
   }
-  if(!code&&(route.view==='config'||route.view==='about')) parts.push(must(WORD_OF_VIEW[route.view],'word of view '+route.view));
+  if(!code&&(route.view==='config'||route.view==='about'||route.view==='primer')) parts.push(must(WORD_OF_VIEW[route.view],'word of view '+route.view));
   if(code){
     parts.push(code);
     const view=route.view||'builder';

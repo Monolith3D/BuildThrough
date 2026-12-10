@@ -53,11 +53,12 @@ import { createGuideScreen } from './reader-guide.js';
 import { createIntroductionScreen } from './reader-introduction.js';
 import { createDeliverablesScreen } from './reader-deliverables.js';
 import { createAboutScreen } from './reader-about.js';
+import { createPrimerScreen } from './reader-primer.js';
 import type { ReaderContext } from './reader-context.js';
 
-export type RoutedView = 'builder' | 'guide' | 'intro' | 'config' | 'deliv' | 'about' | 'preview';
+export type RoutedView = 'builder' | 'guide' | 'intro' | 'config' | 'deliv' | 'about' | 'primer' | 'preview';
 export type ModeKeyResult = true | 'handled';
-export type ReaderSurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'builder-preview';
+export type ReaderSurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
 
 export interface ReaderSurfaces {
   activePreviewVariant: () => number;
@@ -78,10 +79,13 @@ export interface ReaderSurfaces {
   enterBuilder: () => void;
   enterDeliverables: () => void;
   enterAbout: () => void;
+  enterPrimer: () => void;
   enterGuide: () => void;
   enterIntroduction: () => void;
   exitIntroduction: () => void;
   introductionAvailable: () => boolean;
+  primerAvailable: () => boolean;
+  redrawPrimer: () => void;
   introductionBack: () => void;
   introductionRouteChanged: () => void;
   thumbsSettled: () => Promise<void>;
@@ -89,6 +93,7 @@ export interface ReaderSurfaces {
   exitBuilder: () => void;
   exitDeliverables: () => void;
   exitAbout: () => void;
+  exitPrimer: () => void;
   exitGuide: () => void;
   finishInitialRoute: (view: string) => void;
   hasProjectConfig: () => boolean;
@@ -164,6 +169,7 @@ export interface ReaderSurfaceOptions {
   onGuideEscape?: (api: ReaderSurfaces) => void;
   onDeliverablesEscape?: (api: ReaderSurfaces) => void;
   onAboutEscape?: (api: ReaderSurfaces) => void;
+  onPrimerEscape?: (api: ReaderSurfaces) => void;
   showBuilderCrumbs?: () => boolean;
   showDeliverablesCrumbs?: () => boolean;
   warnDuplicateStage?: boolean;
@@ -282,6 +288,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   const onGuideEscape = options.onGuideEscape || (()=>histBack());
   const onDeliverablesEscape = options.onDeliverablesEscape || (()=>histBack());
   const onAboutEscape = options.onAboutEscape || (()=>histBack());
+  const onPrimerEscape = options.onPrimerEscape || (()=>histBack());
   const packageWithheld = options.packageWithheld || (()=>isPhaseSurfaceWithheldForBuild('builder.download', String(PROJECT_STATE.projKey||''), CONFIGURATION_STATE.treeCfg));
   const offeredFileParts=()=>packageWithheld() ? [] : allFileParts();
   const offeredWholeBuild=()=>!packageWithheld()&&stepDownloadOffered();
@@ -451,7 +458,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
 
   function curView(): RoutedView {
     const b=document.body.classList;
-    return b.contains('preview')?'preview':b.contains('config')?'config':b.contains('guide')?'guide':b.contains('intro')?'intro':b.contains('deliv')?'deliv':b.contains('about')?'about':'builder';
+    return b.contains('preview')?'preview':b.contains('config')?'config':b.contains('guide')?'guide':b.contains('intro')?'intro':b.contains('deliv')?'deliv':b.contains('about')?'about':b.contains('primer')?'primer':'builder';
   }
 
   function curDepth(): number {
@@ -459,7 +466,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
     return (entry&&typeof entry.d==='number')?entry.d:0;
   }
 
-  const ROUTED_VIEWS: ReadonlySet<string>=new Set<RoutedView>(['builder','guide','intro','config','deliv','about','preview']);
+  const ROUTED_VIEWS: ReadonlySet<string>=new Set<RoutedView>(['builder','guide','intro','config','deliv','about','primer','preview']);
 
   function routeView(view: string | null): RoutedView | '' {
     return view&&ROUTED_VIEWS.has(view)?view as RoutedView:'';
@@ -521,7 +528,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   }
 
   function applyView(requested: RoutedView): void {
-    const view: RoutedView=requested==='guide'&&!guidedSetup() ? 'builder' : requested==='intro'&&!introductionAvailable() ? 'builder' : requested;
+    const view: RoutedView=requested==='guide'&&!guidedSetup() ? 'builder' : requested==='intro'&&!introductionAvailable() ? 'builder' : requested==='primer'&&!primerAvailable() ? 'builder' : requested;
     const target: RoutedView=view==='deliv'&&!deliverables() ? 'builder' : view;
     if(options.prepareView?.(target,()=>applyView(target))) return;
     if(curView()===target) return;
@@ -530,6 +537,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
     else if(SURFACES_STATE.introOn) exitIntroduction();
     else if(SURFACES_STATE.delivOn) exitDeliverables();
     else if(SURFACES_STATE.aboutOn) exitAbout();
+    else if(SURFACES_STATE.primerOn) exitPrimer();
     else if(SURFACES_STATE.builderPreview) exitGroupPreview();
     if(target==='builder'){ if(!SURFACES_STATE.builderOn) enterBuilder(); }
     else if(target==='guide'){ if(!SURFACES_STATE.guideOn) enterGuide(); }
@@ -537,6 +545,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
     else if(target==='config'){ if(!SURFACES_STATE.configOn) enterConfig(); }
     else if(target==='deliv'){ if(!SURFACES_STATE.delivOn) enterDeliverables(); }
     else if(target==='about'){ if(!SURFACES_STATE.aboutOn) enterAbout(); }
+    else if(target==='primer'){ if(!SURFACES_STATE.primerOn) enterPrimer(); }
     else if(target==='preview'){ if(!enterRoutePreview()) enterBuilder(); }
   }
 
@@ -545,6 +554,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
     const view=routeView(route.view);
     if(view==='intro') return introductionAvailable()?'intro':'builder';
     if(view==='guide'&&!guidedSetup()) return 'builder';
+    if(view==='primer'&&!primerAvailable()) return 'builder';
     if(view==='deliv'&&!deliverables()) return 'builder';
     if(view==='deliv'&&!CONFIGURATION_STATE.configured) return 'builder';
     if(view==='preview'&&!CONFIGURATION_STATE.configured) return 'builder';
@@ -561,12 +571,12 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   }
   const R = { options, $, enterSurface, exitSurface, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, captureBuildThumb, setDocTitle,
     syncBuildUrl, ensureGuidePanel, showError, buildName, projectLabel, historyEnabled, onFilesSection,
-    onBuilderEscape, onGuideEscape, onDeliverablesEscape, onAboutEscape, packageWithheld, offeredFileParts, offeredWholeBuild,
+    onBuilderEscape, onGuideEscape, onDeliverablesEscape, onAboutEscape, onPrimerEscape, packageWithheld, offeredFileParts, offeredWholeBuild,
     guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds, setProjectJourney,
     phaseIntro, escText, stageRuns, histReplace, histPush, gotoProjects, applyView } as ReaderContext;
-  const links = [createStagesScreen(R), createGuideScreen(R), createIntroductionScreen(R), createDeliverablesScreen(R), createAboutScreen(R)];
+  const links = [createStagesScreen(R), createGuideScreen(R), createIntroductionScreen(R), createDeliverablesScreen(R), createAboutScreen(R), createPrimerScreen(R)];
   const { thumbsSettled, enterBuilder, exitBuilder, loadDeliverables, buildBomTable, buildFilesSection, downloadPackage, preflightCopyId,
-    buildPreflight, enterDeliverables, exitDeliverables, enterAbout, exitAbout, enterGuide, exitGuide, introductionAvailable, introductionGuides,
+    buildPreflight, enterDeliverables, exitDeliverables, enterAbout, exitAbout, enterPrimer, exitPrimer, primerAvailable, redrawPrimer, enterGuide, exitGuide, introductionAvailable, introductionGuides,
     introductionListed, enterIntroduction, exitIntroduction, introductionBack, introductionRouteChanged, stageMembersBefore, buildMembers,
     currentStageNumber, nextStageTile, buildBuildTiles } = R;
 
@@ -590,16 +600,20 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
     enterBuilder,
     enterDeliverables,
     enterAbout,
+    enterPrimer,
     enterGuide,
     enterIntroduction,
     exitIntroduction,
     introductionAvailable,
+    primerAvailable,
+    redrawPrimer,
     introductionBack,
     introductionRouteChanged,
     enterRoutePreview,
     exitBuilder,
     exitDeliverables,
     exitAbout,
+    exitPrimer,
     exitGuide,
     finishInitialRoute,
     hasProjectConfig,

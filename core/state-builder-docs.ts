@@ -12,6 +12,7 @@ interface BuilderDocsFields {
   BUILDER_COPY: BuilderCopyDocument;
   _builderCopyLoadStatus: BuilderCopyLoadStatus;
   INTRO: import('./introduction.js').IntroductionDocument | null;
+  PRIMER: import('./primer.js').PrimerDocument | null;
   _builderProjectStaticFallback: boolean;
   _deliv: BuilderDeliverables | null;
   _delivFailures: Record<string,BuilderFailure>;

@@ -29,7 +29,7 @@
 /* PAGE EYEBROW: the wide-tracked 11px/.14em mono kicker over a page head. It used to live as a
    body.builderdeploy override that silently beat .t-kicker--sm's .08em - named here so the two are
    distinguishable types rather than a drift. Layout (the flex row + rule) stays on the instance. */
-.t-kicker--page, #buildHd .k, #delivHd .k, #aboutHd .k, #guideHd .k
+.t-kicker--page, #buildHd .k, #delivHd .k, #aboutHd .k, #primerHd .k, #guideHd .k
   { font:600 11px/1 var(--mono); font-variant-numeric:tabular-nums; color:var(--accent); text-transform:uppercase; letter-spacing:.14em; }
 
 /* DANGER: destructive action. Red family at rest-tint var(--bad-rest)=#e8a09a, full red var(--bad) on hover.
@@ -74,14 +74,14 @@ button.b:disabled,
 .is-primary,
 .play button.primary,
 .btile.inprogress .pv, .btile:hover:where(:not(.stagetile)) .pv,
-#cfgBar .cfgdone, #pkgSec .cfgdone,
+#cfgBar .cfgdone, #pkgSec .cfgdone, #primerGo,
 .dbtn.dok, .dlg .dbtn.dok
   { background:var(--primary); border-color:var(--primary-hi); color:var(--lit-ink); }
 /* LIT PRIMARY: the Builder's filled primary, lit rather than printed - the two token hues as a gradient under a top
    highlight, the label in the primary's ink. It comes after FILLED PRIMARY so a site listed in both reads lit. .is-lit is the
    reusable class; the Download package foot and the Builder's dialog primary wear it (a danger action stays red). The keyboard ring is stated with it, because the highlight is
    a shadow and would otherwise replace the ring. ── */
-.is-lit, #pkgSec .cfgdone, .dlg .dbtn.dok:not(.danger)
+.is-lit, #pkgSec .cfgdone, #primerGo, .dlg .dbtn.dok:not(.danger)
   { background:var(--lit); box-shadow:var(--lit-edge); border-color:transparent; color:var(--lit-ink); }
 
 /* ── KEYCAP - the mono raised cap (3px bottom border, --code fill) for hotkey hints. 3 byte-identical blocks fold here;

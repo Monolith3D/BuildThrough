@@ -25,7 +25,7 @@ interface ModeOptions {
   classes?:readonly string[];returnTo?:UiMode['returnTo'];onExit?:UiMode['onExit'];onKey?:UiMode['onKey'];
   restoreFocus?:boolean;onEnter?:(mode:UiMode)=>void;exitDetail?:unknown;
 }
-export type SurfaceFlag='builderOn'|'configOn'|'delivOn'|'aboutOn'|'guideOn'|'introOn'|'builderPreview';
+export type SurfaceFlag='builderOn'|'configOn'|'delivOn'|'aboutOn'|'primerOn'|'guideOn'|'introOn'|'builderPreview';
 interface SurfaceOptions extends ModeOptions { flag?:SurfaceFlag;detail?:unknown;className?:string }
 
 const later=(fn:()=>void)=>{ if(typeof requestAnimationFrame==='function') requestAnimationFrame(fn); else setTimeout(fn,0); };
