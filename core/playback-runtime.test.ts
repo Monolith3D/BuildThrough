@@ -71,3 +71,59 @@ test('queued driving keeps the existing slow stroke length after its feeder adva
     assert.ok(Math.abs(samplePlaybackRuntimeRow(row,{tt:750,timelineState:null}).position[2]-5*sign)<1e-8,'rewind uses the same physical stroke');
   }
 });
+
+test('automatic animation ordering ignores inactive configuration meshes and scopes its cache per configuration',async()=>{
+  const {ST}=await import('./state.js'),{SEQUENCE_STATE}=await import('./state-sequence.js'),{setMatrix}=await import('./state-matrix.js'),{setSurfaces}=await import('./state-surfaces.js'),{setPlayer}=await import('./state-player.js'),{setCursor}=await import('./state-cursor.js'),{indexOccurrenceSlots}=await import('./instance.js'),{hydrateTimelineRuntime}=await import('./stage-timeline.js'),{compilePlaybackStep}=await import('./playback-plan.js');
+  const makeMesh=(cellVi:number,z:number)=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial());
+    m.userData.cellVi=cellVi; m.userData.geometryMeshIndex=cellVi; m.userData.seat=new THREE.Vector3(0,0,z);
+    return m;
+  };
+  const run=(withCell1:boolean,activeCell:number,opts:{pose0?:[number,number,number];manual?:boolean}={})=>{
+    const a0=makeMesh(0,0), b0=makeMesh(0,10), a1=makeMesh(1,20), b1=makeMesh(1,0);
+    ST.spreadRoot=new THREE.Group();
+    [a0,b0,...(withCell1?[a1,b1]:[])].forEach(m=>ST.spreadRoot.add(m));
+    ST._ucM4=new THREE.Matrix4(); ST._logicalBuildPaths=null; ST.fitPass=true;
+    setSurfaces('configOn',false); setSurfaces('introScene',false); setMatrix('MAT',null); setPlayer('unison',null); setCursor('previewVariant',activeCell);
+    const members=withCell1?new Set([0,1]):new Set([0]);
+    setModel('registry',new Map([
+      ['occ|a',{name:'A',vi:0,members,meshes:withCell1?[a0,a1]:[a0]}],
+      ['occ|b',{name:'B',vi:0,members,meshes:withCell1?[b0,b1]:[b0]}],
+    ]) as never);
+    setModel('variants',withCell1?[{vi:0,vkey:'c0',label:'c0'},{vi:1,vkey:'c1',label:'c1'}] as never:[{vi:0,vkey:'c0',label:'c0'}] as never);
+    setModel('BUILD',{variants:new Set([activeCell]),keep:new Set(['occ|a','occ|b']),config:{cell:String(activeCell)}} as never);
+    setModel('VIEW_BUILD',null);
+    const behaviors={magazine:true,staggerMs:500,spreadMm:12,...(opts.manual?{manualOrder:true,participantOrder:['occ|a','occ|b']}:{})};
+    const initialPose:Record<string,number[]>={'occ|a':[0,0,-40],'occ|b':[0,0,-40],...(opts.pose0?{'occ|a#0':opts.pose0}:{})};
+    const seq={timelineVersion:1,groups:[],roleGroup:{},stageOrder:['s'],steps:[{key:'st',id:'st',stageId:'s'}],stageTimelines:{s:{version:1,id:'s',label:'S',initial:{visible:['occ|a','occ|b'],pose:initialPose,rotation:{},rotationPivot:{}},segments:[{kind:'step',stepKey:'st',durationMs:500,bridgeBefore:{kind:'bridge',durationMs:0,visibility:{reveal:[],hide:[]},tracks:[]},tracks:[{id:'ta',target:'occ|a',channel:'translation',startMs:0,durationMs:500,from:[0,0,-40],to:[0,0,0],xf:'xf_mag',behaviors},{id:'tb',target:'occ|b',channel:'translation',startMs:0,durationMs:500,from:[0,0,-40],to:[0,0,0],xf:'xf_mag',behaviors}],visibility:{reveal:[],hide:[]},behaviors:{},focusEffective:[]}]}}} as unknown as import('./stage-timeline.js').TimelineSequence;
+    hydrateTimelineRuntime(seq);
+    setSequence('SEQ',seq as never);
+    indexOccurrenceSlots(new Map([['occ|a',{name:'A',vi:0,members,meshes:withCell1?[a0,a1]:[a0]}],['occ|b',{name:'B',vi:0,members,meshes:withCell1?[b0,b1]:[b0]}]]));
+    const compiled=compilePlaybackStep(0);
+    return compiled.slots.get(activeCell);
+  };
+  const seqRev=(SEQUENCE_STATE.seqRev||0)+1;
+  setSequence('seqRev',seqRev);
+  const c0WithBoth=run(true,0);
+  const c0Alone=run(false,0);
+  assert.equal(c0WithBoth?.get('occ|b'),0,'cell 0 plays b first even when cell 1 meshes are registered');
+  assert.equal(c0WithBoth?.get('occ|a'),1);
+  assert.deepEqual([...(c0WithBoth?.entries()??[])],[...(c0Alone?.entries()??[])]);
+  run(true,0);
+  const switchTo=(cell:number)=>{
+    setCursor('previewVariant',cell);
+    setModel('BUILD',{variants:new Set([cell]),keep:new Set(['occ|a','occ|b']),config:{cell:String(cell)}} as never);
+    return compilePlaybackStep(0).slots.get(cell);
+  };
+  const c1=switchTo(1);
+  assert.equal(c1?.get('occ|a'),0,'cell 1 plays opposite order a first on the same warm registry');
+  assert.equal(c1?.get('occ|b'),1);
+  const c0Again=switchTo(0);
+  assert.equal(c0Again?.get('occ|b'),0,'switching back to cell 0 stays correct with warm caches');
+  assert.equal(c0Again?.get('occ|a'),1);
+  const c0Shifted=run(true,0,{pose0:[0,0,-15]});
+  assert.equal(c0Shifted?.get('occ|a'),0,'configured cell pose participates in automatic ordering');
+  const c0Manual=run(true,0,{manual:true});
+  assert.equal(c0Manual?.get('occ|a'),0,'explicit manualOrder remains authoritative');
+  assert.equal(c0Manual?.get('occ|b'),1);
+});

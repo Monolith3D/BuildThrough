@@ -4,7 +4,8 @@ import { playbackSpatialOrder } from './playback-ordering.js';
 import type { OrderingBox } from './playback-ordering.js';
 import { magazineFeed, magazineFeedDistance, magazineQueuePose } from './magazine-motion.js';
 import { initSpin } from './meshlib.js';
-import { meshInBuild } from './sequence.js';
+import { activeBuild, meshInBuild } from './sequence.js';
+import { narrationDuplicateRegistryRevision } from './narration-duplicates.js';
 import { ST } from './state.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE } from './state-model.js';
@@ -72,18 +73,27 @@ export interface PlaybackOrderingStep extends BuilderSequenceStep {
 
 const orderVector=new THREE.Vector3(), orderBoxScratch=new THREE.Box3(), orderMatrix=new THREE.Matrix4();
 const motionVector=new THREE.Vector3(), motionBoxScratch=new THREE.Box3();
+let orderScopeSeq=0;
+const orderScopeIds=new WeakMap<object,number>();
+function orderScopeId(value:object|null|undefined){
+  if(!value) return 0;
+  let id=orderScopeIds.get(value);
+  if(!id){ id=++orderScopeSeq; orderScopeIds.set(value,id); }
+  return id;
+}
 
-function playbackUnitWorldBox(keys:string[],stage:Partial<TimelineState>|undefined){
+function playbackUnitWorldBox(keys:string[],stage:Partial<TimelineState>|undefined,cv?:number){
   const box=new THREE.Box3(), poses=buildOverrides(stage?.pose);
   keys.forEach(key=>{
     const entry=MODEL_STATE.registry.get(key); if(!entry) return;
-    const pose=effPose(stage,key,undefined,poses);
+    const pose=effPose(stage,key,cv,poses);
     entry.meshes.forEach(mesh=>{
-      if(!mesh.geometry) return;
+      const meshCv=mesh.userData.cellVi!=null?mesh.userData.cellVi:entry.vi;
+      if((cv!=null&&meshCv!=null&&meshCv!==cv)||!mesh.geometry||!meshInBuild(key,mesh)||!inVar(entry,cv)) return;
       if(!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const bounds=mesh.geometry.boundingBox; if(!bounds) return;
-      const seat=mesh.userData.seat||{x:0,y:0,z:0};
-      orderMatrix.compose(orderVector.set(seat.x+pose[0],seat.y+pose[1],seat.z+pose[2]),mesh.quaternion,mesh.scale);
+      const seat=mesh.userData.seat||{x:0,y:0,z:0}, baseQuat=mesh.userData.baseQuat||mesh.quaternion;
+      orderMatrix.compose(orderVector.set(seat.x+pose[0],seat.y+pose[1],seat.z+pose[2]),baseQuat,mesh.scale);
       if(mesh.parent) orderMatrix.premultiply(mesh.parent.matrixWorld);
       box.union(orderBoxScratch.copy(bounds).applyMatrix4(orderMatrix));
     });
@@ -91,15 +101,16 @@ function playbackUnitWorldBox(keys:string[],stage:Partial<TimelineState>|undefin
   return box.isEmpty()?null:box;
 }
 
-export function playbackAutoOrder(step:PlaybackOrderingStep,units:string[],movers:Set<string>,fromStart=false){
+export function playbackAutoOrder(step:PlaybackOrderingStep,units:string[],movers:Set<string>,fromStart=false,cv?:number){
   if(units.length<2) return units;
   const cache=ST._aoCache||(ST._aoCache=new Map<string,string[]>());
-  const cacheKey=step.id+':'+SEQUENCE_STATE.seqRev+':'+(fromStart?'c:':'')+units.join('¦');
+  const build=activeBuild(), buildTag=build?`${orderScopeId(build)}:${build.config?JSON.stringify(build.config):''}`:'';
+  const cacheKey=`${step.id}:${SEQUENCE_STATE.seqRev}:${orderScopeId(MODEL_STATE.registry)}:${narrationDuplicateRegistryRevision()}:${cv??''}:${buildTag}:${fromStart?'c:':''}${units.join('¦')}`;
   const cached=cache.get(cacheKey); if(cached) return cached;
   ST.spreadRoot.updateMatrixWorld(true);
   const info=units.map(id=>{
     const keys=MODEL_STATE.registry.has(id)?[id]:groupMembers(id).filter(key=>movers.has(key));
-    const b0=playbackUnitWorldBox(keys,step.start), b1=playbackUnitWorldBox(keys,step.finish);
+    const b0=playbackUnitWorldBox(keys,step.start,cv), b1=playbackUnitWorldBox(keys,step.finish,cv);
     const bounds=(box:THREE.Box3|null):OrderingBox|null=>box?[box.min.toArray(),box.max.toArray()]:null;
     return {id,b0:bounds(b0),b1:bounds(b1)};
   });
