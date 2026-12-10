@@ -30,9 +30,10 @@ setSmartObjectMaterialHooks({join:joinOrCollectMaterials,leave:leaveMaterialBuck
 
 interface FrameRuntime { syncFrameScene:()=>({created:number;removed:number;hardwareAdded:number;hardwareRemoved:number}|null);syncFrameLayer:(camera:THREE.Camera|null|undefined)=>void;frameSceneBoxKey:()=>string;disposeFrameScene:()=>void }
 interface PrinterGantryRuntime { syncPrinterGantry:()=>boolean }
-let frameScene:FrameRuntime|null=null, printerGantry:PrinterGantryRuntime|null=null;
+let frameScene:FrameRuntime|null=null, printerGantry:PrinterGantryRuntime|null=null, syncContributorsHook:(()=>void)|null=null;
 export const registerFrameScene=(runtime:FrameRuntime)=>{ frameScene=runtime; };
 export const registerPrinterGantry=(runtime:PrinterGantryRuntime)=>{ printerGantry=runtime; };
+export const registerContributors=(sync:(()=>void)|null)=>{ syncContributorsHook=sync; };
 export const syncLoadedFrameLayer=(camera:THREE.Camera|null|undefined)=>frameScene?.syncFrameLayer(camera);
 export const loadedFrameSceneBoxKey=()=>frameScene?frameScene.frameSceneBoxKey():'';
 const hasBeltDescriptor=(doc:unknown)=>objectDoc(doc)&&objectDoc(doc.descriptors)&&Object.values(doc.descriptors).some(entry=>objectDoc(entry)&&entry.kind==='belt');
@@ -107,6 +108,7 @@ function tagVariant(vi:number,vkey:string,info:VariantManifest,root:THREE.Object
 export function setBuildState(spec:BuildSpec|null|undefined){
   setModel('BUILD', spec||null);
   const frame=frameScene?.syncFrameScene()??null;
+  syncContributorsHook?.();
   const gantryChanged=printerGantry?.syncPrinterGantry()??false;
   syncParametricScene();
   syncSceneAssetSeats(spec?.config||{});
