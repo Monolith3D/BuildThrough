@@ -4,6 +4,7 @@ import {
   buildChoiceCellHTML,
   buildChoiceRows,
   buildChoiceSizeRow,
+  choiceStripGroups,
   deliverablesFacts,
   deliverablesMeta,
   partChoiceRows,
@@ -80,4 +81,13 @@ test('a combined build splits its choices into the shared ones and one list per 
   assert.deepEqual(split.shared.map(row=>row.id), ['material'], 'the parts list row is left out, the rest belongs to the whole build');
   assert.deepEqual(split.parts.map(({part, rows})=>[part.label, rows.map(row=>row.id)]), [['Frame',['size']],['Doors',['hinge']],['Panels',[]]],
     'every part keeps its place, with or without choices of its own');
+});
+
+test('a combined build keeps every part\'s choices in the top strip until the overview draws a section for each part', () => {
+  const frame={label:'Frame'}, doors={label:'Doors'};
+  const split={shared:[{id:'material'}], parts:[{part:frame, rows:[{id:'size'}]}, {part:doors, rows:[]}]};
+  assert.deepEqual(choiceStripGroups(split, false)?.map(({label, rows})=>[label, rows.map(row=>row.id)]), [['Whole build',['material']],['Frame',['size']]],
+    'before the stages can show (not configured, not resolved, withheld or unwritten) the strip names each part over its own choices');
+  assert.equal(choiceStripGroups(split, true), null, 'once each part has its section the strip keeps only the shared choices');
+  assert.deepEqual(choiceStripGroups({shared:[], parts:[{part:frame, rows:[]}]}, false), [], 'a part with no choices leaves no empty group');
 });

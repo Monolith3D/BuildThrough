@@ -136,6 +136,11 @@ export function partChoiceRows<P, R extends BuildChoiceRow>(rows: readonly R[], 
   return {shared:kept.filter(row=>!partOf(String(row.id))), parts:parts.map(part=>({part, rows:kept.filter(row=>partOf(String(row.id))===part)}))};
 }
 
+export function choiceStripGroups<R>(split: {shared: R[]; parts: {part: {label: string}; rows: R[]}[]}, sectioned: boolean): {label: string; rows: R[]}[] | null {
+  if(sectioned) return null;
+  return [{label:'Whole build', rows:split.shared}, ...split.parts.map(({part, rows})=>({label:part.label, rows}))].filter(group=>group.rows.length>0);
+}
+
 export function deliverablesMeta(stats: DeliverablesStats = {}): string {
   const files=Number(stats.files)||0, kits=Number(stats.kits)||0, lines=Math.max(0,(Number(stats.lines)||0)-(stats.kitRows==null ? kits : Number(stats.kitRows)||0));
   return files+' file'+(files===1?'':'s')+' · '+lines+' distinct item'+(lines===1?'':'s')+(kits?' · '+kits+' kit'+(kits===1?'':'s'):'');
