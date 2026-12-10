@@ -9,7 +9,7 @@ name: Checks
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
@@ -116,8 +116,8 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the file list splits on spaces
           node scripts/ci/run-tests.ts --require-step-kernel $FILES
-      # The size check (scripts/garden.ts): code growth against the base, judged by the pull request's type and its
-      # growth-approved label, which is why a label change runs the checks again.
+      # The size check (scripts/garden.ts): code growth against the base, judged by the type in the pull request's title
+      # and its growth-approved label, which is why a title or label change runs the checks again.
       - if: steps.plan.outputs.garden == 'true'
         name: Garden
         env:
