@@ -3,8 +3,8 @@
 This document is addressed to the AI agent that authors the guide. BuildThrough serves it through `joins_guide`. The
 person steering the agent needs only the README.
 
-You author an assembly guide by taking the assembled CAD apart. Each removal is a join in the project's join graph.
-BuildThrough compiles the graph and plays it backwards as the guide. A person steers you from that playback.
+You plan a guide by taking the assembled CAD apart, then write each step as a join in the project's join graph, in
+assembly order. BuildThrough plays the graph forward as the guide. A person steers you from that playback.
 
 Four rules come first:
 
@@ -20,42 +20,88 @@ Four rules come first:
 
 ## The model
 
-- **The rest** is the assembled machine. Every part starts there.
-- **A join** is one removal. Its parts come off a base: the rest, a part, or a unit taken off earlier.
-- **A unit** is something taken off whole and then taken apart further. It lies on a bench on one face, and that face is
-  also the ground its cameras stand on.
-- **A chapter** is a run of joins that the reader sees as one stage. The reader's steps are derived from the joins, in
-  reverse order.
-- **Authority runs one way:** CAD, then disassembly and motion, then cameras, then titles and text. Nothing downstream
-  changes anything upstream. Never flip or move a part to show a face.
+- **The rest** is what no join takes: the machine left after every removal. The guide starts from it.
+- **A join** is one assembly step. Its inputs go onto its base (the rest, a part, or a unit built earlier), and its
+  result is the base with them seated. `how.dir` points the way an input leaves its seat, outward, and the guide plays
+  that motion in reverse to seat it.
+- **A unit** is built on a bench, then installed whole. It lies on one face, which is also the ground its cameras stand
+  on.
+- **A chapter** is a run of joins that the reader sees as one stage. The reader's steps follow `walk`, the graph's
+  assembly order.
+- **Authority runs one way:** CAD, then motion, then cameras, then titles and text. Nothing downstream changes anything
+  upstream. Never flip or move a part to show a face.
 - **Every step has a state:** `unchecked`, `checking`, `clear`, `collision` or `accepted`. `unchecked` is never a pass.
 - **A write is refused only when it is malformed or names an old revision.** Everything else is stored and answered
   with findings.
 
-## The loop
+Planning runs backwards and the graph runs forwards. The first removal you plan is the last step of the guide. Each
+deeper removal goes before it in the graph: base it on `{ "result": "rest" }` and rebase the join that took the rest on
+it, or `move` it with `after: "rest"`. A bench unit is built in forward order, then a join installs its result:
+
+```json
+[
+  { "id": "bracket", "chapter": "Bracket", "base": { "part": "Bracket" },
+    "rests": { "face": "BOTTOM", "reason": "Largest flat face." },
+    "inputs": [{ "part": "Insert_M3*", "how": { "kind": "place", "dir": "axis", "distance": 15 } }] },
+  { "id": "fit_bracket", "chapter": "Frame", "base": { "result": "rest" },
+    "inputs": [{ "result": "bracket", "how": { "kind": "place", "dir": "+z", "distance": 60 } }] }
+]
+```
+
+## A new project, from CAD to a playable guide
+
+Stop at each checkpoint until the person steering confirms it.
+
+1. **Discover the geometry.** Read the CAD folder (STEP assemblies, subassemblies, loose parts) or your CAD tool's MCP.
+   Report what exists, what is missing and how cleanly the CAD separates variants before you write any file.
+2. **Ask for sources and state your assumptions.** Ask which local sources you may use (docs, BOM, README, release or
+   build notes, a knowledge folder) and record their paths in the knowledge folder. List your assumptions about the
+   design and the build style so wrong ones are corrected now. Offer a web search for similar designs or mechanisms if
+   it would help, and never run one without explicit permission.
+3. **Clarify configurations.** Confirm the options a builder chooses (variants, sizes, hardware kits, add-ons), which
+   combinations are valid or exclusive, and which CAD parts belong to each.
+4. **Write the decision matrix and import.** Write `<project-folder>/project.json` and
+   `<project-folder>/model/decision_matrix.json`, run `scripts/import_project.ts`, and check in Configure that every
+   choice swaps the right parts and fills the BOM. Checkpoint: Configure and the BOM.
+5. **Lay out the stages.** Propose the stages in real build order: bench units, then installs on the main assembly.
+   Checkpoint: the stage list and its order.
+6. **Lay out the steps and the motion.** Plan each stage backwards from the assembled CAD and write it forwards, as
+   [The stage loop](#the-stage-loop) says. Set each unit's ground (`rests`), group repeated hardware, and prove the sweeps
+   clear with `check` and `invariants`.
+7. **Agree the camera style.** Show the person a few key choices (cover angles, bench framing, orthographic or
+   perspective, zoom), record what they confirm in the knowledge folder and apply it to the whole guide. Use
+   `joins_camera` with `mode: "data"` for numeric framing, occlusion and coverage across every step, and `mode: "shots"`
+   and `mode: "motion"` to look at the rendered key frames and tight motions yourself.
+8. **Iterate until clean.** `build` so the person can play the guide in a browser. Record every steer on its join or in
+   the knowledge folder, fix motion, camera and text findings in batches, and repeat until neither of you finds
+   anything wrong.
+9. **Walk through it as a builder.** Open the project in a browser on a desktop and a phone. Switch configurations,
+   check BOM quantities and part names, download a STEP file and open it, and step through every stage for anything
+   missing, mislabelled or wrong in the options, parts, downloads or text.
+
+## The stage loop
 
 Names in backticks are join operations. Send them through the MCP tools or `node scripts/joins.ts '<request>'`
 (`node scripts/joins.ts serve` keeps one process warm).
 
-1. **Read what exists.** The knowledge folder, the manuals, the reviewer's notes, then `graph`, `report` and `compile`
-   with `write: false`.
-2. **Read the geometry before you write.** `inventory`, your CAD tool's own MCP if you have one, and the geometry reads,
-   batched in one call.
-3. **Plan the removals.** Take the unfinished chapter that `chapters` marks `last`: the one closest to the assembled
-   machine. Decide what comes off first, which way it leaves (through the side where it touches nothing, a screw along
-   its bore, a shared cylindrical face as a pivot) and whether it goes to the bench whole.
+1. **Read what exists.** The knowledge folder and notes, then `graph`, `report` and `compile` with `write: false`.
+2. **Read the geometry.** `inventory`, your CAD tool's MCP and the geometry reads, batched in one call.
+3. **Plan the removals.** Take the unfinished chapter that `graph` lists `last` in `chapters`: the one closest to the
+   assembled machine. Decide what comes off first, which way it leaves (through the side where it touches nothing, a
+   screw along its bore, a shared cylindrical face as a pivot) and whether it goes to the bench whole.
 4. **Rest each unit on one face.** Read `rest-faces`. Default to the largest footprint, or to the print bed face of a
    lone printed part, with the work reachable. Any other face needs a reason. Use `hand: true` only for work held in the
    air because no face is stable.
-5. **Write the stage in one `batch`.** State every distance, clear spot and hinged path. Share repeated values through
-   `set-var`, stagger repeated hardware, and add titles and cameras. Read what the write says it affected.
-6. **Look.** `motions`, then the `camera` shots of every step you changed and every camera the write made stale, then
-   the lint.
-7. **Fix everything you found in one batch.** Try it with `check` and `propose` first.
-8. **Measure.** `check` one configuration, then every covered one. You are done when every part of every covered
+5. **Write the stage in one `batch`,** in assembly order. State every distance, clear spot and hinged path. Share
+   repeated values through `set-var`, stagger repeated hardware, and add titles and cameras. Read what the write says
+   it affected.
+6. **Look.** `motions`, then the `camera` shots of every changed step and every camera the write made stale, then the
+   lint.
+7. **Fix everything you found in one batch.** Try it first with `check` and its `propose` list.
+8. **Measure.** `check` one configuration, then every covered one. The stage is done when every part of every covered
    configuration arrives in a step that is `clear`, or `accepted` with a reason a reader understands.
-9. **Build and hand over.** `build` makes the guide playable. A chapter that plays with its findings listed is worth
-   more than a complete measurement of a chapter nobody authored.
+9. **Build.** `build` makes the guide playable. A chapter that plays with its findings listed is worth more than a
+   complete measurement of a chapter nobody authored.
 
 ## Collisions and acceptances
 
@@ -83,9 +129,9 @@ Names in backticks are join operations. Send them through the MCP tools or `node
 
 ## Cameras
 
-A step's camera has three parts: a direction (`view`, a direction of the view cube), the parts it aims at (`focus`) and
-a zoom. The Builder fits the aimed-at parts, at the step's start and at its end, into a 4:3 picture with a 35 degree
-lens, then divides by the zoom. Nothing else moves the camera.
+A step's camera has three parts: a direction (`view`, a view cube cell such as `FRONT+RIGHT+TOP`), the parts it aims at
+(`focus`) and a zoom. The Builder fits the aimed-at parts, at the step's start and at its end, into a 4:3 picture with
+a 35 degree lens, then divides by the zoom. Nothing else moves the camera.
 
 Each of the three comes from the step if it is written there, else from the step before it in the same stage. A stage
 whose first step writes no direction opens from the home view.

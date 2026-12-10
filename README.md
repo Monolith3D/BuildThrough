@@ -39,7 +39,7 @@ A project folder is what BuildThrough creates when you import a project's CAD, w
 
 ## Author a guide
 
-The agent takes the assembled CAD apart one removal at a time, and BuildThrough plays that backwards as the guide.
+The agent plans the guide by taking the assembled CAD apart one removal at a time, writes the steps in assembly order, and BuildThrough plays them as the guide.
 
 You need:
 
