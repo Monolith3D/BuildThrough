@@ -14,6 +14,7 @@ interface DatasetRegistryRow {
   repo?:string;
   kitRepository?:string;
   stepAdapter?:string;
+  recipeVersion?:string;
   description?:string;
   repoLicense?:string;
   generated?:DatasetGenerator;

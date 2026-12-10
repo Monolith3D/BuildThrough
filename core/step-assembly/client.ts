@@ -18,7 +18,7 @@ import { chosenGantrySize, sizingBaselineMm, sizingDocument } from '../configure
 import type { SizingDocument } from '../configure-sizing.js';
 import { must } from '../checked.js';
 import { stepAdapterFor } from './adapters/index.js';
-import { configureHidden, resolvedStepBuild } from './adapter.js';
+import { configureHidden, RECIPE_LINK, resolvedStepBuild } from './adapter.js';
 import type { ConfigureHidden, ManifestPart, MissingSource, ResolvedStepBuild, StepAdapter } from './adapter.js';
 import type { MatrixConfig } from '../matrix-selection.js';
 import type { AssemblyProgress, AssemblyStats } from './assembler.js';
@@ -27,6 +27,7 @@ import type { KernelProgress, KernelTimings } from './kernel.js';
 export const STEP_DOWNLOAD_SURFACE='builder.step-download';
 export const SOURCE_MIRROR='https://raw.githubusercontent.com/';
 export const LOCAL_SOURCE_PARAM='stepSource';
+export const LOCAL_RECIPE_VERSION_PARAM='recipeVersion';
 
 export interface StepDownloadProgress { phase:'prepare'|'kernel'|'files'|'read'|'generate'|'write';fraction:number;text:string }
 export interface AssembledStep {
@@ -69,7 +70,7 @@ interface TreeWithFiles { rows?:readonly {files?:readonly {url?:string}[]}[] }
 export function linksStepFiles(matrix:TreeWithFiles|null|undefined,page=pageUrl()):boolean{
   return (matrix?.rows||[]).some(row=>(row.files||[]).some(file=>{
     const url=String(file?.url||'');
-    return /\.(?:step|stp)$/i.test(url)&&!!(githubFile(url)||sameSiteFile(url,page));
+    return (/\.(?:step|stp)$/i.test(url)||RECIPE_LINK.test(url))&&!!(githubFile(url)||sameSiteFile(url,page));
   }));
 }
 
@@ -97,7 +98,7 @@ export function stepDownloadFileName():string{
 }
 
 async function fetchJson(url:string,noStore=false):Promise<unknown>{
-  const response=await (staticBundleId()?fetchData(url):fetch(url,noStore?{cache:'no-store'}:{}));
+  const response=await (staticBundleId()&&!/^https?:\/\//i.test(url)?fetchData(url):fetch(url,noStore?{cache:'no-store'}:{}));
   if(!response.ok) throw new Error(url.split('/').pop()+' HTTP '+response.status);
   return response.json();
 }
@@ -144,6 +145,7 @@ export interface StepAssemblyContext {
   readonly sequence:ReturnType<typeof currentAssemblySource>;
   readonly smartObjects:unknown;
   readonly groupNames:Readonly<Record<string,string>>|undefined;
+  readonly recipeVersion:string|undefined;
   readonly sourceUrl:(url:string)=>string|null;
   readonly nameOf:(comp:string,occId?:string)=>string;
 }
@@ -261,7 +263,10 @@ export function captureStepAssemblyContext(options:{fileName?:string|undefined}=
   const rawGroups=partNamesDocument()?.groups;
   const groupNames=rawGroups?Object.freeze({...rawGroups}):undefined;
   const local=localPage();
-  const asked=urlParams().get(LOCAL_SOURCE_PARAM);
+  const params=urlParams();
+  const asked=params.get(LOCAL_SOURCE_PARAM);
+  const askedVersion=local?(params.get(LOCAL_RECIPE_VERSION_PARAM)||'').trim():'';
+  const recipeVersion=askedVersion||dataset?.recipeVersion||undefined;
   const page=pageUrl();
   const sourceUrl=(url:string):string|null=>stepSourceUrl(url,local,asked,page);
   const partNamesByOcc=new Map<string,string>();
@@ -277,7 +282,7 @@ export function captureStepAssemblyContext(options:{fileName?:string|undefined}=
   };
   return Object.freeze({
     project:key,dsKey:PROJECT_STATE.dsKey,dataset,base,label,fileName,matrix,adapter:answer,
-    config,cfgSize,ownGantry,gantrySize,sizing,build,hidden,parts,sequence,smartObjects,groupNames,sourceUrl,nameOf
+    config,cfgSize,ownGantry,gantrySize,sizing,build,hidden,parts,sequence,smartObjects,groupNames,recipeVersion,sourceUrl,nameOf
   });
 }
 
@@ -294,6 +299,7 @@ export async function assembleBuildStep(onProgress:(progress:StepDownloadProgres
     hidden:context.hidden,parts:context.parts,sequence:context.sequence,smartObjects:smart,
     matrix:context.matrix,dataset:context.dataset,cfgSize:context.cfgSize,
     ownGantry:context.ownGantry,gantrySize:context.gantrySize,sizing:context.sizing,
+    recipeVersion:context.recipeVersion,
     sourceUrl:context.sourceUrl,nameOf:context.nameOf,
     fetchJson:path=>fetchJson(path,true)});
   const {sources,parts,extrusions,rails}=manifest.input;
