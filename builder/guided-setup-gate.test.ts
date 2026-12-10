@@ -161,6 +161,18 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
     assert.equal(findByClass(h.hosts.buildTiles,'delivtile').length, 1, 'zero-axis project with files still renders Download');
     assert.equal(findByClass(h.hosts.buildTiles,'stagetile')[0]?.className.split(/\s+/).includes('seqlocked'), true, 'Stage 1 waits for real Download files');
 
+    setProject('DS', datasetRow({project:'single',seq:'single',matrix:'variants/projects/single/decision_matrix.json',derived:{bom:true,provenance:false}}));
+    setBuilderDocs('_deliv', null);
+    h.api.buildBuildTiles();
+    assert.equal(findByClass(h.hosts.buildTiles,'delivtile').length, 1, 'pending BOM keeps Download tile visible');
+    assert.equal(findByClass(h.hosts.buildTiles,'stagetile')[0]?.className.split(/\s+/).includes('seqlocked'), true, 'Stage 1 stays locked while BOM is loading');
+
+    setProject('DS', datasetRow({project:'single',seq:'single',generated:'frame',matrix:'variants/projects/single/decision_matrix.json',derived:{bom:false,provenance:false}}));
+    setSequence('SEQ', {steps:[],groups:[],roleGroup:{}});
+    h.api.buildBuildTiles();
+    assert.equal(findByClass(h.hosts.buildTiles,'soontile').length, 1, 'unwritten zero-axis generated project still renders the coming-soon tile');
+    setSequence('SEQ', seq);
+
     setMatrix('MAT', {version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true}]}],rows:[],sections:[]});
     setConfiguration('configured', false);
     setBuilderDocs('BUILDER_COPY', {version:1,_rev:1,records:{'builder.tile.configure':{note:'Choose the size for your enclosure'}}});

@@ -14,6 +14,9 @@ const parsed=ts.createSourceFile('app.js',source,ts.ScriptTarget.Latest,true,ts.
 const declaration=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='applyInitialRoute');
 assert.ok(declaration,'the deployed entry owns initial routing');
 const bootstrap=declaration.getText(parsed);
+const assemblyDecl=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='loadBuilderAssembly');
+assert.ok(assemblyDecl,'the deployed entry owns assembly loading');
+const assemblyLoader=assemblyDecl.getText(parsed);
 const code='M-FI-A-9-0-P-S-NP-NP-N-N';
 function deferred(){let resolve=(_value?:unknown):void=>{},reject=(_reason?:unknown):void=>{};const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
 function fixture(hash:string,{project='example',matrixReady=false,target,ds={},matrixDoc}: {project?:string; matrixReady?:boolean; target?:string; ds?:Record<string,unknown>; matrixDoc?:object}={}){
@@ -131,4 +134,43 @@ test('zero-axis projects auto-configure on entry and skip empty Configure routes
   sized.matrix.resolve(dimensional);await pendingSized;
   assert.deepEqual(sized.calls,['matrix','stage-picker','finish:builder']);
   assert.equal(sized.ST.configured,false);
+});
+test('a failed matrix on a plain project link falls through to the picker instead of failing boot',async()=>{
+  const f=fixture('#example',{ds:{matrix:'variants/projects/example/decision_matrix.json'}});
+  const pending=f.run();
+  f.matrix.reject(new Error('stale matrix'));
+  await pending;
+  assert.deepEqual(f.calls,['matrix','stage-picker','finish:builder']);
+  assert.equal(f.ST.configured,false);
+});
+test('direct Configure links on zero-axis projects load the guide sequence instead of an empty Configure scene',async()=>{
+  const runAssembly=(matrixDoc:object)=>{
+    const location=new URL('https://builder.invalid/builder.html#example/configure');
+    const state:{DS:{matrix:string};dsKey:string;MAT:object|null;MANIFEST:object;SEQ:object|null;CONFIGURE_SCENE:object|null;SEQDOC:object|null;BUILDER_SOURCE_REVISIONS:object|null;BUILDER_PROJECT:object|null}={
+      DS:{matrix:'variants/projects/example/decision_matrix.json'},dsKey:'example',MAT:null,MANIFEST:{},SEQ:null,CONFIGURE_SCENE:null,SEQDOC:null,BUILDER_SOURCE_REVISIONS:null,BUILDER_PROJECT:null,
+    };
+    const calls:string[]=[];
+    const run=runInNewContext('('+assemblyLoader+')',{
+      location,readBuilderRoute,configurableMatrix,
+      PROJECT_STATE:state,MATRIX_STATE:state,MODEL_STATE:state,BUILDER_DOCS_STATE:state,
+      projectLease:()=>({current:()=>true}),
+      beginSequenceLoad:()=>({current:()=>true}),
+      async loadMatrix(){ calls.push('matrix'); state.MAT=matrixDoc; },
+      async fetchConfigureScene(){ calls.push('configure-scene'); return {parts:[]}; },
+      setSequence(key:'CONFIGURE_SCENE'|'SEQ'|'SEQDOC'|'BUILDER_SOURCE_REVISIONS',value:object|null){ state[key]=value; },
+      builderSourceRevisions:()=>({}),
+      syncSmartObjectRegistry(){ calls.push('sync-smart'); },
+      guideSession:{ async loadInitial(){ calls.push('load-initial'); state.SEQ={steps:[{id:'s1'}]}; } },
+    }) as ()=>Promise<void>;
+    return run().then(()=>({calls,state}));
+  };
+  const zero=await runAssembly({axes:[],rows:[]});
+  assert.deepEqual(zero.calls,['matrix','load-initial']);
+  assert.ok(zero.state.SEQ,'zero-axis direct Configure route loads the guide sequence');
+  assert.equal(zero.state.CONFIGURE_SCENE,null);
+
+  const configurable=await runAssembly({axes:[{id:'size',values:[{code:'S'}]}],rows:[]});
+  assert.deepEqual(configurable.calls,['matrix','configure-scene','sync-smart']);
+  assert.equal(configurable.state.SEQ,null);
+  assert.ok(configurable.state.CONFIGURE_SCENE);
 });

@@ -217,14 +217,16 @@ async function loadBuilderAssembly():Promise<void>{
   if(readBuilderRoute(location).view==='config'){
     const project=projectLease(), load=beginSequenceLoad();
     if(!MATRIX_STATE.MAT&&PROJECT_STATE.DS.matrix) await loadMatrix();
-    const scene=await fetchConfigureScene(PROJECT_STATE.dsKey||'',MODEL_STATE.MANIFEST,MATRIX_STATE.MAT);
-    if(!project.current()) throw new Error('Assembly load superseded');
-    if(scene){
-      if(!load.current()) return;
-      setSequence('CONFIGURE_SCENE', scene);setSequence('SEQ', null);setSequence('SEQDOC', null);
-      setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT,scene));
-      syncSmartObjectRegistry(scene);
-      return;
+    if(!MATRIX_STATE.MAT||configurableMatrix(MATRIX_STATE.MAT)){
+      const scene=await fetchConfigureScene(PROJECT_STATE.dsKey||'',MODEL_STATE.MANIFEST,MATRIX_STATE.MAT);
+      if(!project.current()) throw new Error('Assembly load superseded');
+      if(scene){
+        if(!load.current()) return;
+        setSequence('CONFIGURE_SCENE', scene);setSequence('SEQ', null);setSequence('SEQDOC', null);
+        setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT,scene));
+        syncSmartObjectRegistry(scene);
+        return;
+      }
     }
   }
   await guideSession.loadInitial();
@@ -796,7 +798,7 @@ async function applyInitialRoute(){
     const view=initialRouteView(sp,'builder',route);
     if(view==='intro'){ await introduction.load(); if(!navigation.current()) return; }
     else if(view!=='about'&&(MATRIX_STATE.MAT||PROJECT_STATE.DS?.matrix)){
-      await (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix());
+      try{ await (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()); }catch(_){}
       if(!navigation.current()) return;
       if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
         setConfiguration('configured', true);
@@ -830,7 +832,7 @@ loadDataset(loader, {
   fitAll:fitAll,
   requireMaterialReferences:true
 }).then(async ()=>{
-  if(readBuilderRoute(location).view!=='config') go(Math.min(CURSOR_STATE.cur, must(SEQUENCE_STATE.SEQ,'Builder sequence').steps.length-1));
+  if(SEQUENCE_STATE.SEQ&&(readBuilderRoute(location).view!=='config'||(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)))) go(Math.min(CURSOR_STATE.cur, must(SEQUENCE_STATE.SEQ,'Builder sequence').steps.length-1));
   await applyInitialRoute();
   markBootComplete();
   requestBuilderFrame();

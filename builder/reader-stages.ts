@@ -400,7 +400,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
     const buildIntro=unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
     setPageIntro('buildHd', activePhase||'', phaseIntro(activePhase, buildIntro));
     const unwritten=!!(SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
-    const withheld=(!hasConfig&&unwritten)||(hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld()));
+    const withheld=(!hasConfig||CONFIGURATION_STATE.configured)&&(unwritten||pathWithheld());
     const sequence=SEQUENCE_STATE.SEQ;
     const staged=!withheld&&!(hasConfig&&(!CONFIGURATION_STATE.configured||!hasResolvedBuild()))&&!!sequence?.steps;
     renderBuildChoiceStrip('buildChoiceStrip', staged);
@@ -458,7 +458,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
       }
       const toDownload=withheldPath&&surfaceIds.has('builder.download')&&!downloadOpened();
       if(toDownload) activePhase=projectSurfacePhase('builder.download')||activePhase;
-      const [introId, introFallback]=!surfaceIds.has('builder.download')
+      const [introId, introFallback]=!downloadShown
         ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
         : packageWithheld()
           ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO]
@@ -480,7 +480,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
     }
     const thumbs=getThumbs(()=>{ if(SURFACES_STATE.builderOn&&!SURFACES_STATE.builderPreview&&!SURFACES_STATE.configOn) buildBuildTiles(); });
     const pr=progForBuild() as {groups: Record<string, {r: number}>}; persistReconcile();
-    const mustDownload=surfaceIds.has('builder.download')&&!downloadOpened();
+    const mustDownload=(surfaceIds.has('builder.download')||downloadPending)&&!downloadOpened();
     const parts=buildParts();
     const guidePart=parts?.find(part=>part.guide);
     const partRows=parts ? partedChoiceRows(compactConfigRows(), parts).parts : [];
