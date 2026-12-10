@@ -65,6 +65,9 @@ function commonBases(picked:PickItem[]):string[]|null{
   return common;
 }
 const listed=(labels:string[])=>labels.length<2?labels.join(''):labels.slice(0,-1).join(', ')+' and '+labels[labels.length-1];
+export function combinedTitle(labels:string[],printer=''):string{
+  return labels.length<2?labels.join(''):`${labels.length} combined projects${printer?` for ${printer}`:''}`;
+}
 
 export function lockReason(item:PickItem,picked:PickItem[],items:PickItem[]):string{
   const others=picked.filter(other=>other.id!==item.id);
@@ -178,8 +181,8 @@ export async function installProjectPicker():Promise<PickItem[]>{
     projectsAddress:()=>pickerAddress(pickOf(readBuilderRoute(location).project)),
     leaveForProjects:replace=>boot(pickerAddress(pickOf(readBuilderRoute(location).project)),{replace}),
     crumbs:(project,label):SelectorCrumb[]=>{
-      const held=bases[project]?openItemsOf(project):[];
-      return [{label:held.length?listed(held.map(item=>item.label)):label}];
+      const labels=(bases[project]?openItemsOf(project):[]).map(item=>item.label);
+      return [{label:combinedTitle(labels,bases[project]?.printer)||label,fileLabel:listed(labels)||label}];
     },
     takeIncludes:takePendingFields,
     buildChoice:printerChoice,

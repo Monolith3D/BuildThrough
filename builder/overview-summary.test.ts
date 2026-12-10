@@ -6,6 +6,7 @@ import {
   buildChoiceSizeRow,
   deliverablesFacts,
   deliverablesMeta,
+  partChoiceRows,
   selectOverviewChoiceRows
 } from './overview-summary.js';
 import { at, must } from '../core/checked.js';
@@ -70,4 +71,13 @@ test('a BOM row is an item', () => {
   assert.equal(deliverablesMeta({files:1,lines:6,kits:1}), '1 file · 5 distinct items · 1 kit', 'a kit is counted as a kit, as the BOM total counts it');
   assert.equal(deliverablesMeta({files:1,lines:7,kits:3,kitRows:2}), '1 file · 5 distinct items · 3 kits', 'kits count by how many the build needs: one main kit and two sub-assembly kits are 3 kits on two rows');
   assert.equal(deliverablesFacts('supplemental'), 'Supplemental BOM');
+});
+
+test('a combined build splits its choices into the shared ones and one list per part', () => {
+  const frame={label:'Frame'}, doors={label:'Doors'}, panels={label:'Panels'};
+  const owner: Record<string, typeof frame>={size:frame, hinge:doors};
+  const split=partChoiceRows([{id:'parts'},{id:'material'},{id:'size'},{id:'hinge'}], [frame, doors, panels], id=>owner[id]);
+  assert.deepEqual(split.shared.map(row=>row.id), ['material'], 'the parts list row is left out, the rest belongs to the whole build');
+  assert.deepEqual(split.parts.map(({part, rows})=>[part.label, rows.map(row=>row.id)]), [['Frame',['size']],['Doors',['hinge']],['Panels',[]]],
+    'every part keeps its place, with or without choices of its own');
 });

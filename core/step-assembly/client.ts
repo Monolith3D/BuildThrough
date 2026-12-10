@@ -9,7 +9,7 @@ import { themePrefixed, buildFileStem } from '../build-file-stem.js';
 import { THEME } from '../theme.js';
 import { bomItemForOccurrence, itemDisplayName, manifestParts } from '../bom.js';
 import { DS_LABELS } from '../projects.js';
-import { projectName } from '../project-selector.js';
+import { projectFileLabel } from '../project-selector.js';
 import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
 import { activeBuild } from '../sequence.js';
@@ -88,7 +88,7 @@ export function stepProjectLabel(key:string,prefix=THEME.prefix):string{
 }
 
 export function buildDownloadStem():string{
-  const key=project(), name=projectName(key,DS_LABELS[key]||key);
+  const key=project(), name=projectFileLabel(key,DS_LABELS[key]||key);
   return buildFileStem(key,cfgCode(),name?{...DS_LABELS,[key]:name}:DS_LABELS);
 }
 

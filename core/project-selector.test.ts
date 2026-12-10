@@ -48,6 +48,7 @@ test('without the selector the shared pages name the project alone and leave for
   assert.equal(selector.selectorBuildChoice('fixed-base', {}), null);
   assert.equal(selector.selectorBuildParts('fixed-base', {}), null, 'a build is one project');
   assert.equal(selector.projectName('alpha', 'Alpha Assembly'), 'Alpha Assembly');
+  assert.equal(selector.projectFileLabel('alpha', 'Alpha Assembly'), 'Alpha Assembly');
   const settings = { projectsHome: { dev: 'https://home.example/#projects', main: 'https://live.example/#projects' } };
   assert.equal(projectsHomeAddress(settings, 'localhost'), 'https://home.example/#projects');
 });
@@ -57,7 +58,7 @@ test('the loaded selector names the way back to itself, the crumbs and the ticke
   selector.installProjectSelectorHooks({
     projectsAddress: () => 'http://localhost/builder.html',
     leaveForProjects: replace => { calls.push(replace); },
-    crumbs: (project, label) => [{ label: 'Fixed base' }, { label: `${project}:${label}` }],
+    crumbs: (project, label) => [{ label: 'Fixed base' }, { label: `${project}:${label}`, ...(project === 'fixed-base' ? { fileLabel: 'Frame and Doors' } : {}) }],
     takeIncludes: project => project === 'fixed-base' ? { with_frame: 'Y' } : null,
     buildChoice: project => project === 'fixed-base' ? { id: 'printer', label: 'Printer', value: 'fixed-base', options: [], pick: value => { calls.push(value); } } : null,
     buildParts: project => project === 'fixed-base' ? [{ label: 'Frame', fields: ['with_frame'], guide: false }] : null,
@@ -66,13 +67,15 @@ test('the loaded selector names the way back to itself, the crumbs and the ticke
     assert.equal(projectsHomeAddress({ projectsHome: { dev: 'https://home.example/#projects' } }, 'localhost'), 'http://localhost/builder.html');
     leaveForProjects({ replace: true });
     assert.deepEqual(calls, [true]);
-    assert.deepEqual(selector.projectCrumbs('fixed-base', 'Fixed base'), [{ label: 'Fixed base' }, { label: 'fixed-base:Fixed base' }]);
+    assert.deepEqual(selector.projectCrumbs('fixed-base', 'Fixed base'), [{ label: 'Fixed base' }, { label: 'fixed-base:Fixed base', fileLabel: 'Frame and Doors' }]);
     assert.deepEqual(selector.takeSelectorIncludes('fixed-base'), { with_frame: 'Y' });
     selector.selectorBuildChoice('fixed-base', {})?.pick('flying-base');
     assert.deepEqual(calls, [true, 'flying-base']);
     assert.equal(selector.selectorBuildChoice('alpha', {}), null);
     assert.deepEqual(selector.selectorBuildParts('fixed-base', {}), [{ label: 'Frame', fields: ['with_frame'], guide: false }]);
     assert.equal(selector.projectName('fixed-base', 'Fixed base'), 'fixed-base:Fixed base', 'a build is named by its last crumb');
+    assert.equal(selector.projectFileLabel('fixed-base', 'Fixed base'), 'Frame and Doors', 'its files keep the crumb\'s full name');
+    assert.equal(selector.projectFileLabel('alpha', 'Alpha'), 'alpha:Alpha', 'a crumb without one names its files by its label');
   } finally {
     selector.installProjectSelectorHooks(null);
   }
@@ -97,4 +100,9 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.equal(reason('frame', 'addon'), 'Not with Addon');
   assert.deepEqual(picker.admissible([by('panels'), by('doors')], items), [], 'what needs the frame leaves with it');
   assert.deepEqual(picker.includeFields(bases['flying-base'], [by('flying-base-motion'), by('frame')]), { with_motion: 'Y', with_frame: 'Y', with_panels: 'N', with_doors: 'N' });
+  assert.equal(picker.combinedTitle(['Motion for Fixed', 'Frame'], 'Fixed'), '2 combined projects for Fixed', 'a combined build says how many projects it combines and its printer');
+  assert.equal(picker.combinedTitle(['Motion for Flying', 'Frame', 'Panels', 'Doors'], 'Flying'), '4 combined projects for Flying');
+  assert.equal(picker.combinedTitle(['Frame', 'Doors']), '2 combined projects', 'no printer, no printer in the title');
+  assert.equal(picker.combinedTitle(['Frame'], 'Fixed'), 'Frame', 'one project keeps its own name');
+  assert.equal(picker.combinedTitle([], 'Fixed'), '', 'nothing held leaves the project label to the caller');
 });

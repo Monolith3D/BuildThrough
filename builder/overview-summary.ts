@@ -131,6 +131,11 @@ export function selectOverviewChoiceRows(
   return selected.slice(0, Math.max(0, limit));
 }
 
+export function partChoiceRows<P, R extends BuildChoiceRow>(rows: readonly R[], parts: readonly P[], partOf: (id: string)=>P | undefined): {shared: R[]; parts: {part: P; rows: R[]}[]} {
+  const kept=rows.filter(row=>row.id!=='parts');
+  return {shared:kept.filter(row=>!partOf(String(row.id))), parts:parts.map(part=>({part, rows:kept.filter(row=>partOf(String(row.id))===part)}))};
+}
+
 export function deliverablesMeta(stats: DeliverablesStats = {}): string {
   const files=Number(stats.files)||0, kits=Number(stats.kits)||0, lines=Math.max(0,(Number(stats.lines)||0)-(stats.kitRows==null ? kits : Number(stats.kitRows)||0));
   return files+' file'+(files===1?'':'s')+' · '+lines+' distinct item'+(lines===1?'':'s')+(kits?' · '+kits+' kit'+(kits===1?'':'s'):'');
