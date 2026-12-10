@@ -402,7 +402,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
       key: paramsKey(params), params,
       family: space.axes.map(axis => `${axis.id}=${params[axis.id] ?? ''}`).join(',') || 'all',
       label: [axisValues.join(' '), dims.join('x')].filter(Boolean).join(' ') || 'All',
-      code: tree ? builderCode(matrix, lib.configCode(matrix, Object.fromEntries(space.axes.map(a => [a.id, String(params[a.id] ?? '')]))), params) : Object.keys(evaluation).length ? lib.configCode(matrix, evaluation) : '',
+      code: tree ? builderCode(matrix, lib.configCode(matrix, Object.fromEntries(space.axes.map(a => [a.id, String(params[a.id] ?? '')]))), params) : Object.keys(evaluation).length || !space.axes.length ? lib.configCode(matrix, evaluation) : '',
       evaluation: tree ? `tree=${tree}` : Object.keys(evaluation).length ? Object.entries(evaluation).map(([k, v]) => `${k}=${v}`).join(',') : 'manifest',
       occIds, seatsHash: '',
       seat: staticSeat, stored: true,

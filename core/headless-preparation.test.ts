@@ -86,7 +86,10 @@ test('a zero-axis project keeps its one-path carry fallback',()=>{
   setMatrix('MAT', matrix);
   const result=bootHeadlessBuilder('empty',{sequenceDoc:document});
   assert.equal(PROJECT_STATE.projKey,'empty');
-  assert.equal(result.configs.length,0);
+  assert.deepEqual(result.configs,[{}],'its one build is the empty selection');
+  assert.deepEqual([...result.byCode.keys()],['ALL'],'its one build is addressed as ALL');
+  assert.ok(result.applyCode('ALL'),'the one build has a build spec to play');
+  assert.throws(()=>result.applyCode(''),/not an allowed build/,'an empty code is still no build');
   assert.deepEqual(cartCarriedAtomsAt(SEQUENCE_STATE.SEQ,'c_side','s3'),fixture.expect.withoutTree['c_side@s3']);
   assert.deepEqual(sources(),['occ|b1','occ|b2','occ|b3','occ|b5']);
 });

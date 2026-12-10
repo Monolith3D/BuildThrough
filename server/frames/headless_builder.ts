@@ -17,7 +17,7 @@ import { indexOccurrenceSlots, occPosKey } from '../../core/instance.js';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { syncNarrationDuplicateRegistry } from '../../core/narration-duplicates.js';
 import { registerSmartObjectDriver, syncSmartObjectRegistry } from '../../core/smart-objects.js';
-import { codePositions, configCode, matrixBuildConfigs } from '../../core/build-lanes.js';
+import { codePositions, configCode, matrixBuildConfigs, singleBuildMatrix } from '../../core/build-lanes.js';
 import { buildSpecFromMatrix } from '../../core/build-resolve.js';
 import { defCfg, normalizeCfg } from '../../core/config-resolve.js';
 import { fGroupOf } from '../../core/util.js';
@@ -163,7 +163,7 @@ export function bootHeadlessBuilder(project: string, options: {sequenceDoc?: unk
   const codeOf=(config: BuildConfig)=>configCode(reconciled.document, config);
   let configs: BuildConfig[]|undefined;
   let byCode: Map<string,BuildConfig>|undefined;
-  const buildConfigs=()=>configs??=matrixBuildConfigs(reconciled.document);
+  const buildConfigs=()=>configs??=singleBuildMatrix(reconciled.document)?[{}]:matrixBuildConfigs(reconciled.document);
   const codeIndex=()=>byCode??=new Map(buildConfigs().map(config=>[codeOf(config), config]));
   const specs=new Map<string, NonNullable<ReturnType<typeof buildSpecFromMatrix>>>();
 

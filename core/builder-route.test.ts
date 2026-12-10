@@ -115,6 +115,14 @@ test('a single-field code is read from the address and spelled back', () => {
   assert.equal(routeConfigCode({hash:'',search:'?project=sheets&c=F2_250'}),'F2_250');
 });
 
+test('the one build of a project with no options has stage and step links', () => {
+  assert.deepEqual(parseBuilderHash('#single/ALL/base-plate/2'),{project:'single', code:'ALL', view:'preview', stage:'base-plate', step:2, page:0});
+  assert.deepEqual(parseBuilderHash('#single/ALL/base-plate'),{project:'single', code:'ALL', view:'preview', stage:'base-plate', step:0, page:0});
+  for(const hash of ['#single/ALL','#single/ALL/base-plate','#single/ALL/base-plate/2','#single/ALL-250/base-plate/3']) assert.equal(formatBuilderHash(must(parseBuilderHash(hash),'route')),hash,'address round-trip: '+hash);
+  assert.equal(formatBuilderHash({project:'single', code:'ALL', view:'preview', stage:'base-plate', step:3}),'#single/ALL/base-plate/3');
+  assert.equal(routeConfigCode({hash:'#single/ALL/base-plate/2'}),'ALL');
+});
+
 test('a lower-case stage slug after a project is still not a code', () => {
   assert.deepEqual(parseBuilderHash('#sheets/prepare-the-printed-parts'),{project:'sheets', code:'', view:'builder', stage:'', step:0, page:0});
   assert.deepEqual(parseBuilderHash('#sheets/belts'),{project:'sheets', code:'', view:'builder', stage:'', step:0, page:0});
