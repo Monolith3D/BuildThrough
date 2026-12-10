@@ -47,7 +47,7 @@ function valueOf(graph: Pick<Graph, 'vars'>, ref: VarRef, type: VarType): { valu
   if (v.type !== type) return { problem: `names ${ref.var}, a ${v.type}, where a ${type} belongs` };
   return { value: v.value, why: v.why };
 }
-export const CAMERA_SUBJECT = 'camera';
+const CAMERA_SUBJECT = 'camera';
 const warn = (join: string, path: string, problem: string, camera = false): Problem => ({ code: 'VAR_UNRESOLVED', join, warning: true, ...(camera ? { subject: CAMERA_SUBJECT } : {}), message: `${join} ${path} ${problem}: it takes the field's default` });
 
 const mechanicsMemo = new WeakMap<Graph, { graph: Graph; problems: Problem[] }>();
