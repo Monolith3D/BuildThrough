@@ -390,3 +390,13 @@ test('a refinement never gives the components it excepts', () => {
   assertRejects({ default: 'self-sourced', order: ['self-sourced'], rules: [{ cat: 'self-sourced', names: ['x'], exceptNames: 'x' }] },
     'a non-list exceptNames', doc => bom.CategoryRules.fromDocument(doc));
 });
+
+test('sized rules survive BomRules parsing, echo, and derived BOM generation', () => {
+  const sized = { at: { build_x: 250 }, supplies: { 'Foam tape': { roundUpM: 1 } } };
+  const rules = bom.BomRules.fromDocument({ sized });
+  assert.equal(rules.isEmpty(), false);
+  assert.deepEqual(rules.echo().sized, sized);
+  const generated = bom.bomItemsDocument(fixtureParts(), rules) as { rules?: { sized?: unknown } };
+  assert.deepEqual(generated.rules?.sized, sized);
+  assertRejects({ sized: [] }, 'sized must be an object');
+});
