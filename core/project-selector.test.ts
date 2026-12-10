@@ -97,4 +97,9 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.equal(reason('frame', 'addon'), 'Not with Addon');
   assert.deepEqual(picker.admissible([by('panels'), by('doors')], items), [], 'what needs the frame leaves with it');
   assert.deepEqual(picker.includeFields(bases['flying-base'], [by('flying-base-motion'), by('frame')]), { with_motion: 'Y', with_frame: 'Y', with_panels: 'N', with_doors: 'N' });
+  assert.equal(picker.combinedBuildLabel([], 'Standalone'), 'Standalone');
+  assert.equal(picker.combinedBuildLabel([by('frame')], 'Fallback', bases['flying-base']), 'Frame');
+  assert.equal(picker.combinedBuildLabel([by('flying-base-motion'), by('frame')], 'Fallback', bases['flying-base']), 'Flying · 2 combined projects');
+  assert.equal(picker.combinedBuildLabel([by('fixed-base-motion'), by('frame'), by('panels'), by('doors')], 'Fallback', bases['fixed-base']), 'Fixed · 4 combined projects');
+  assert.equal(picker.combinedBuildLabel([by('frame'), by('panels')], 'Fallback', { printer: '' }), '2 combined projects');
 });

@@ -66,6 +66,14 @@ function commonBases(picked:PickItem[]):string[]|null{
 }
 const listed=(labels:string[])=>labels.length<2?labels.join(''):labels.slice(0,-1).join(', ')+' and '+labels[labels.length-1];
 
+export function combinedBuildLabel(held:readonly PickItem[],fallback:string,base?:Pick<BaseRecord,'printer'>|null):string{
+  if(!held.length) return fallback;
+  if(held.length===1) return held[0]?.label||fallback;
+  const count=`${held.length} combined projects`;
+  const platform=base?.printer?.trim();
+  return platform?`${platform} · ${count}`:count;
+}
+
 export function lockReason(item:PickItem,picked:PickItem[],items:PickItem[]):string{
   const others=picked.filter(other=>other.id!==item.id);
   const alone=others.find(other=>other.project);
@@ -178,8 +186,9 @@ export async function installProjectPicker():Promise<PickItem[]>{
     projectsAddress:()=>pickerAddress(pickOf(readBuilderRoute(location).project)),
     leaveForProjects:replace=>boot(pickerAddress(pickOf(readBuilderRoute(location).project)),{replace}),
     crumbs:(project,label):SelectorCrumb[]=>{
-      const held=bases[project]?openItemsOf(project):[];
-      return [{label:held.length?listed(held.map(item=>item.label)):label}];
+      const base=bases[project];
+      const held=base?openItemsOf(project):[];
+      return [{label:combinedBuildLabel(held,label,base)}];
     },
     takeIncludes:takePendingFields,
     buildChoice:printerChoice,
