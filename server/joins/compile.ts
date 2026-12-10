@@ -26,7 +26,7 @@ import { effectiveView, viewRotation } from './camera_check.ts';
 import { smartDescriptor, smartTarget } from './smart.ts';
 import { FRAME_CONTEXT_GENERATOR, FRAME_CONTEXT_KIND, FRAME_HOST_AXES } from '../../core/frame-context.js';
 import type { FrameContextSpec } from '../../core/frame-context.js';
-import { applyWorkingFrameTracks } from './working.ts';
+import { HALF_TURN_RAD, applyWorkingFrameTracks } from './working.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BUILDER_ROOT } from './project.ts';
@@ -39,7 +39,7 @@ const BEAT_MS = 500;
 const BRIDGE_MS = 500;
 
 type Json = Record<string, unknown>;
-export interface Track { id: string; target: string; channel: 'translation' | 'rotation'; startMs: number; durationMs: number; from: number[]; to: number[]; pivot?: number[]; pivotFrame?: { target: string; point: number[] }; behaviors?: Json; set?: string; setName?: string; calloutOwner?: string; xf?: string; slotSet?: string; slot?: number; cfg?: string }
+export interface Track { id: string; target: string; channel: 'translation' | 'rotation'; startMs: number; durationMs: number; from: number[]; to: number[]; mid?: number[]; pivot?: number[]; pivotFrame?: { target: string; point: number[] }; behaviors?: Json; set?: string; setName?: string; calloutOwner?: string; xf?: string; slotSet?: string; slot?: number; cfg?: string }
 
 let builderBeat: Promise<number> | null = null;
 export function builderBeatMs(): Promise<number> {
@@ -576,7 +576,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
       for (const t of tracks) {
         const part = partOfPose.get(t.target), sm = t.cfg ? bySampleKey.get(t.cfg) : undefined;
         if (part && !sm) unscopable.add(part);
-        else if (part && sm) into(byTrack, t.id, () => ({ part, played: [] })).played.push([sm, JSON.stringify([t.channel, t.from, t.to, t.pivot ?? null, t.startMs, t.durationMs])]);
+        else if (part && sm) into(byTrack, t.id, () => ({ part, played: [] })).played.push([sm, JSON.stringify([t.channel, t.from, t.to, t.mid ?? null, t.pivot ?? null, t.startMs, t.durationMs])]);
       }
       for (const { part, played } of byTrack.values()) conflict(part, played);
     }
@@ -623,7 +623,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
     for (const t of tracks) {
       const prior = seen.get(t.id);
       if (!prior) { seen.set(t.id, t); kept.push(t); continue; }
-      if (JSON.stringify([prior.from, prior.to, prior.slot, prior.pivot ?? null, prior.startMs, prior.durationMs]) !== JSON.stringify([t.from, t.to, t.slot, t.pivot ?? null, t.startMs, t.durationMs])) {
+      if (JSON.stringify([prior.from, prior.to, prior.mid ?? null, prior.slot, prior.pivot ?? null, prior.startMs, prior.durationMs]) !== JSON.stringify([t.from, t.to, t.mid ?? null, t.slot, t.pivot ?? null, t.startMs, t.durationMs])) {
         errors.push(trackCollision(`${t.target} would move two different ways in ${stepKey} (${t.channel})`));
         continue;
       }
@@ -1219,9 +1219,11 @@ const beatKeyOf = (planKey: string, beat: number): string => beat ? `${planKey}_
 
 function rotationTrack(id: string, part: string, op: Operation, fromAngle: number, toAngle: number, beatMs: number): Track {
   const hinge = op.hinge as NonNullable<Operation['hinge']>;
+  const mid = Math.abs(toAngle - fromAngle) >= HALF_TURN_RAD ? quaternion(hinge.axis, (fromAngle + toAngle) / 2 * 180 / Math.PI) : undefined;
   return {
     id, target: key(part), channel: 'rotation', startMs: 0, durationMs: beatMs,
     from: quaternion(hinge.axis, fromAngle * 180 / Math.PI), to: quaternion(hinge.axis, toAngle * 180 / Math.PI),
+    ...(mid ? { mid } : {}),
     pivot: r3(hinge.origin), pivotFrame: { target: key(hinge.part), point: r3(hinge.local) }, slot: 0,
   };
 }

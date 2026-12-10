@@ -23,7 +23,7 @@ export function selectorAdmits(project:string,settings:unknown=SETTINGS_STATE.BU
   return !platform||projectSelectorOn(project,settings);
 }
 
-export interface SelectorCrumb { label:string;onClick?:()=>void;href?:string }
+export interface SelectorCrumb { label:string;fileLabel?:string;onClick?:()=>void;href?:string }
 export interface BuildChoice { id:string;label:string;value:string;options:{value:string;label:string}[];pick(value:string):void }
 export interface BuildPart { label:string;fields:string[];guide:boolean }
 interface ProjectSelectorHooks {
@@ -46,6 +46,11 @@ export function projectCrumbs(project:string,label:string):SelectorCrumb[] {
 export function projectName(project:string,label:string):string {
   const crumbs=projectCrumbs(project,label);
   return crumbs[crumbs.length-1]?.label||label;
+}
+
+export function projectFileLabel(project:string,label:string):string {
+  const last=projectCrumbs(project,label).at(-1);
+  return last?.fileLabel||last?.label||label;
 }
 
 export function takeSelectorIncludes(project:string):Record<string,string>|null {

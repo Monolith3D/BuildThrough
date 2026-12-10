@@ -41,14 +41,14 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
   const lanes = await import(pathToFileURL(path.join(project.root, 'core', 'build-lanes.js')).href) as Json;
   const dims = await import(pathToFileURL(path.join(project.root, 'core', 'dimensions.js')).href) as Json;
   const refuse = (message: string, kind = 'UNKNOWN_CONFIG'): never => { throw new Refused([{ code: kind, message }]); };
-  const config = (lanes['parseConfigCode'] as (m: unknown, c: unknown) => Record<string, string> | null)(matrix, code) ?? {};
+  const parsed = (lanes['parseConfigCode'] as (m: unknown, c: unknown) => Record<string, string> | null)(matrix, code), config = parsed ?? {};
   const axes = Array.isArray(matrix['axes']) ? (matrix['axes'] as Json[]).map(a => String(a['id'])) : [];
   const unnamed = axes.filter(id => !config[id]);
-  if (!axes.length || unnamed.length) refuse(`${code} is not a configuration code of ${project.dataset}${unnamed.length ? `: it names no ${unnamed.join(', ')}` : ''}`);
+  const why = unnamed.length ? `: it names no ${unnamed.join(', ')}` : axes.length ? '' : `: its one build is ${String(lanes['SINGLE_BUILD_CODE'])}`;
+  if (!parsed || unnamed.length) refuse(`${code} is not a configuration code of ${project.dataset}${why}`);
   const family = project.samples.find(s => s.stored && Object.entries(config).every(([k, v]) => String(s.params[k]) === String(v)));
   if (!family) return refuse(`${code} names no family of ${project.dataset}`);
-  const positions = (lanes['codePositions'] as (m: unknown) => unknown[])(matrix).length;
-  const tail = String(code).split('-').slice(positions);
+  const tail = String(code).split('-').slice((lanes['codeHeadLength'] as (m: unknown) => number)(matrix));
   const declared = Array.isArray(matrix['dimensions']) ? matrix['dimensions'] as Json[] : [];
   if (tail.length > declared.length) refuse(`${code} has ${tail.length} size numbers, ${project.dataset} declares ${declared.length}`, 'BAD_SIZE');
   const applies = dims['dimensionApplies'] as (d: unknown, c: unknown) => boolean;
@@ -77,6 +77,7 @@ const sha = (data: string | Uint8Array): string => crypto.createHash('sha256').u
 export async function parametricScene(project: Project, params: Params): Promise<Scene> {
   const family = familyOf(project, params);
   const ref = project.references.get(family);
+  if (!ref && !project.evaluator) throw new Refused([{ code: 'NO_REFERENCE', message: `${project.dataset} has no parametric model, so no configuration has a scene to pose: its parts sit where the imported CAD placed them`, alternatives: ['read its parts with joins_read mode "inventory" or "part", or measure them with joins_geometry'] }]);
   if (!ref) throw new Refused([{ code: 'NO_REFERENCE', message: `${project.dataset} has no parametric reference for ${family}: the model was not evaluated at a stored tree of that family` }]);
   const key = paramsKey(params);
   const entry = listEvaluations(project.root, project.dataset).find(e => paramsKey(e.params as Params) === key);

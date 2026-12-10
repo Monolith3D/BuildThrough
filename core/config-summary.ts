@@ -1,4 +1,4 @@
-import { axisValueLabel, buildConfigState, configCode, fieldInBuild, matrixAxes } from './build-lanes.js';
+import { axisValueLabel, buildConfigState, configCode, fieldInBuild, matrixAxes, singleBuildMatrix } from './build-lanes.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
@@ -11,6 +11,7 @@ type ConfigSelection=Record<string,string>;
 interface ConfigChoiceRow { id:string;label:string;value:string }
 
 export function currentBuildId(){
+  if(singleBuildMatrix(MATRIX_STATE.MAT)) return PROJECT_STATE.dsKey || '';
   return (CONFIGURATION_STATE.treeCfg?configCode(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg):'') || routeConfigCode() || PROJECT_STATE.dsKey || '';
 }
 

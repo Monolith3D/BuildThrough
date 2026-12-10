@@ -15,7 +15,7 @@ import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
 import { confirmDialog } from '../core/chrome.js';
-import { actionDetailsEl, clearEl, renderBuildChoiceStripRows, setPageIntro, tileEl } from '../core/primitives.js';
+import { actionDetailsEl, clearEl, partCollapse, partSectionEl, renderBuildChoiceStripRows, setPageIntro, tileEl } from '../core/primitives.js';
 import { guideCoverInner, hasQuestionnaire } from '../core/questionnaire.js';
 import { inBuild } from '../core/sequence.js';
 import { timelineVisible } from '../core/stage-timeline.js';
@@ -28,10 +28,10 @@ import { hideLoadOverlayAfterSettled } from '../core/boot.js';
 import { esc } from '../core/util.js';
 import { dimensionApplies, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, fieldTab, matrixTabs, tabIncludeField } from '../core/build-lanes.js';
-import { buildChoiceCellHTML, buildChoiceRows, deliverablesFacts, deliverablesMeta, selectOverviewChoiceRows } from './overview-summary.js';
+import { buildChoiceCellHTML, buildChoiceRows, choiceStripGroups, deliverablesFacts, deliverablesMeta, partChoiceRows, selectOverviewChoiceRows } from './overview-summary.js';
 import type { BomCategory, ModeKeyResult, StageRun } from './reader-surfaces.js';
 import type { ReaderContext } from './reader-context.js';
-import { projectCrumbs, selectorBuildParts } from '../core/project-selector.js';
+import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
 
 export function createStagesScreen(R: ReaderContext): () => void {
   let options: ReaderContext['options'], $: ReaderContext['$'], enterSurface: ReaderContext['enterSurface'],
@@ -49,6 +49,8 @@ export function createStagesScreen(R: ReaderContext): () => void {
     bindResilienceActions: ReaderContext['bindResilienceActions'], enterDeliverables: ReaderContext['enterDeliverables'],
     enterGuide: ReaderContext['enterGuide'], introductionGuides: ReaderContext['introductionGuides'],
     introductionListed: ReaderContext['introductionListed'], enterIntroduction: ReaderContext['enterIntroduction'], histPush: ReaderContext['histPush'], gotoProjects: ReaderContext['gotoProjects'];
+
+  const collapsedParts=partCollapse();
 
   function summaryCfg(): Record<string, string> {
     return Object.assign({}, CONFIGURATION_STATE.treeCfg||{});
@@ -82,42 +84,39 @@ export function createStagesScreen(R: ReaderContext): () => void {
   }
 
   type ChoiceRow=ReturnType<typeof compactConfigRows>[number];
-  function partedChoiceRows(rows: ChoiceRow[]): {label: string; rows: ChoiceRow[]}[] | null {
-    const parts=selectorBuildParts(String(PROJECT_STATE.projKey||''), CONFIGURATION_STATE.treeCfg||{});
-    if(!parts) return null;
+  function partedChoiceRows(rows: ChoiceRow[], parts: BuildPart[]): ReturnType<typeof partChoiceRows<BuildPart, ChoiceRow>> {
     const tabs=matrixTabs(MATRIX_STATE.MAT), dims=matrixDimensions(MATRIX_STATE.MAT), axes=MATRIX_STATE.MAT?.axes||[];
     const tabOf=(id: string): string=>{ const dim=dims.find(item=>item.id===(id==='size' ? appliedDimensions()[0]?.id : id)); return axes.find(axis=>axis.id===id)?.tab??(dim ? fieldTab(MATRIX_STATE.MAT, dim, CONFIGURATION_STATE.treeCfg) : undefined)??''; };
     const partOf=(id: string)=>{ const include=tabIncludeField(MATRIX_STATE.MAT,tabs.find(tab=>tab.id===tabOf(id))); return include ? parts.find(part=>part.fields.includes(include)) : undefined; };
-    const kept=rows.filter(row=>row.id!=='parts');
-    return [{label:'Whole build', rows:kept.filter(row=>!partOf(String(row.id)))}, ...parts.map(part=>({label:part.label, rows:kept.filter(row=>partOf(String(row.id))===part)}))]
-      .filter(group=>group.rows.length>0);
+    return partChoiceRows(rows, parts, partOf);
   }
 
-  function renderBuildChoiceStrip(hostId='buildChoiceStrip'): void {
+  function buildParts(): BuildPart[] | null {
+    return selectorBuildParts(String(PROJECT_STATE.projKey||''), CONFIGURATION_STATE.treeCfg||{});
+  }
+
+  function showChoiceStrip(host: HTMLElement, shown: boolean): void {
+    host.hidden=!shown;
+    host.onclick=null;
+    host.onkeydown=null;
+    host.removeAttribute('tabindex');
+    host.removeAttribute('title');
+    if(shown){ host.setAttribute('role','group'); host.setAttribute('aria-label','Selected build options'); }
+    else{ clearEl(host); host.removeAttribute('role'); host.removeAttribute('aria-label'); }
+  }
+
+  function renderBuildChoiceStrip(hostId='buildChoiceStrip', sectioned=false): void {
     const host=$(hostId);
     if(!host) return;
     const rows=(CONFIGURATION_STATE.configured||hasResolvedBuild()) ? compactConfigRows() : [];
-    if(!rows.length){
-      host.hidden=true;
-      clearEl(host);
-      host.onclick=null;
-      host.onkeydown=null;
-      host.removeAttribute('role');
-      host.removeAttribute('tabindex');
-      host.removeAttribute('title');
-      host.removeAttribute('aria-label');
-      return;
-    }
-    host.hidden=false;
-    host.setAttribute('role','group');
-    host.setAttribute('aria-label','Selected build options');
-    host.removeAttribute('tabindex');
-    host.removeAttribute('title');
-    host.onclick=null;
-    host.onkeydown=null;
-    const groups=partedChoiceRows(rows);
+    const parts=rows.length ? buildParts() : null;
+    const split=parts ? partedChoiceRows(rows, parts) : null;
+    const groups=split ? choiceStripGroups(split, sectioned) : null;
+    const flat=split ? split.shared : rows;
     host.classList.toggle('parted', !!groups);
-    if(!groups){ renderBuildChoiceStripRows(host, rows, buildChoiceCellHTML); return; }
+    showChoiceStrip(host, groups ? groups.length>0 : flat.length>0);
+    if(host.hidden) return;
+    if(!groups){ renderBuildChoiceStripRows(host, flat, buildChoiceCellHTML); return; }
     clearEl(host);
     for(const group of groups){
       const head=document.createElement('div'); head.className='build-choice-part'; head.textContent=group.label;
@@ -400,7 +399,11 @@ export function createStagesScreen(R: ReaderContext): () => void {
     let activePhase=unconfig?(projectSurfacePhase('builder.configure')||projectSurfacePhase('builder.guide')):projectSurfacePhase('builder.stage-tiles');
     const buildIntro=unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
     setPageIntro('buildHd', activePhase||'', phaseIntro(activePhase, buildIntro));
-    renderBuildChoiceStrip();
+    const unwritten=!!(PROJECT_STATE.DS&&PROJECT_STATE.DS.generated&&SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
+    const withheld=hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld());
+    const sequence=SEQUENCE_STATE.SEQ;
+    const staged=!withheld&&!(hasConfig&&(!CONFIGURATION_STATE.configured||!hasResolvedBuild()))&&!!sequence?.steps;
+    renderBuildChoiceStrip('buildChoiceStrip', staged);
     const entry=document.createElement('div'); entry.className='buildentry';
     if(introductionListed()){
       const introTitle=copyText('builder.tile.introduction', 'title', 'Introduction');
@@ -433,7 +436,6 @@ export function createStagesScreen(R: ReaderContext): () => void {
       host.appendChild(entry);
       entryPlaced=true;
     }
-    const unwritten=!!(PROJECT_STATE.DS&&PROJECT_STATE.DS.generated&&SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
     const appendDeliverablesTile=(): void=>{
       const delivOffered=deliverables();
       if(delivOffered) ensureDeliverablesTileData();
@@ -446,7 +448,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
       if(delivOffered&&!downloadOpened()) dt.classList.add('entry-lead');
       entry.appendChild(dt);
     };
-    if(hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld())){
+    if(withheld){
       const withheldPath=!unwritten;
       if(withheldPath&&hasResolvedBuild()){
         appendDeliverablesTile();
@@ -467,19 +469,22 @@ export function createStagesScreen(R: ReaderContext): () => void {
       setProjectJourney(activePhase);
       return;
     }
-    const sequence=SEQUENCE_STATE.SEQ;
-    if((hasConfig&&(!CONFIGURATION_STATE.configured||!hasResolvedBuild()))||!sequence||!sequence.steps){ setProjectJourney(activePhase); return; }
+    if(!staged){ setProjectJourney(activePhase); return; }
     if(hasConfig) appendDeliverablesTile();
     const thumbs=getThumbs(()=>{ if(SURFACES_STATE.builderOn&&!SURFACES_STATE.builderPreview&&!SURFACES_STATE.configOn) buildBuildTiles(); });
     const pr=progForBuild() as {groups: Record<string, {r: number}>}; persistReconcile();
     const mustDownload=deliverables()&&!downloadOpened();
-    const parts=selectorBuildParts(String(PROJECT_STATE.projKey||''), CONFIGURATION_STATE.treeCfg||{});
+    const parts=buildParts();
     const guidePart=parts?.find(part=>part.guide);
-    const partHead=(label: string, note=''): HTMLElement=>{
-      const head=document.createElement('div'); head.className='build-part-head';
-      head.innerHTML='<span class="build-part-name">'+escText(label)+'</span>'+(note?'<span class="build-part-note">'+escText(note)+'</span>':'');
-      return head;
+    const partRows=parts ? partedChoiceRows(compactConfigRows(), parts).parts : [];
+    const rowsOf=(part: BuildPart): ChoiceRow[]=>partRows.find(group=>group.part===part)?.rows||[];
+    collapsedParts.scope(String(PROJECT_STATE.projKey||'')+'|'+String(currentBuildId()||''));
+    const partSection=(part: BuildPart): HTMLElement=>{
+      const rows=rowsOf(part);
+      return partSectionEl(host, part.label, collapsedParts, rows.length ? strip=>renderBuildChoiceStripRows(strip, rows, buildChoiceCellHTML) : undefined);
     };
+    let guideBody: HTMLElement | null=null;
+    const stageHost=(): HTMLElement=>guidePart ? (guideBody??=partSection(guidePart)) : host;
     let gi=0, reachable=!mustDownload, firstOpenPhase: string | null=null, progressPhase: string | null=null;
     const seenStage=new Set<string>();
     let anyStage=false, allDone=true;
@@ -490,12 +495,11 @@ export function createStagesScreen(R: ReaderContext): () => void {
       seenStage.add(g);
       const built=stageTileEl(run, {thumbs, progress:pr, index:gi, reachable});
       if(!built) return;
-      if(!anyStage&&guidePart) host.appendChild(partHead(guidePart.label));
       anyStage=true;
       if(!built.isDone){ allDone=false; if(!firstOpenPhase) firstOpenPhase=stagePhase(g); }
       const node=pr.groups[g];
       if(built.isDone||(node&&typeof node.r==='number'&&node.r>=0)) progressPhase=stagePhase(g);
-      host.appendChild(built.tile);
+      stageHost().appendChild(built.tile);
       if(!built.isDone) reachable=false;
     });
     if(currentStageReleaseView(String(PROJECT_STATE.projKey||'')).comingSoon){
@@ -503,9 +507,13 @@ export function createStagesScreen(R: ReaderContext): () => void {
       const st=tileEl({ cls:'soontile', coverCls:'stagecover',
         name:escText(copyText('builder.tile.withheld-path', 'title', WITHHELD_PATH_TITLE)),
         meta:escText(copyText('builder.tile.withheld-path', 'note', WITHHELD_PATH_NOTE)), pv:LOCKED_LABEL });
-      wireTile(st, ()=>{}, true); host.appendChild(st);
+      wireTile(st, ()=>{}, true); stageHost().appendChild(st);
     }
-    (parts||[]).filter(part=>part!==guidePart).forEach(part=>host.appendChild(partHead(part.label, 'No assembly guide yet. Its parts and cut files are in Download.')));
+    if(guidePart&&!guideBody&&rowsOf(guidePart).length) partSection(guidePart);
+    (parts||[]).filter(part=>part!==guidePart).forEach(part=>{
+      const note=document.createElement('p'); note.className='build-part-note'; note.textContent='No assembly guide yet. Its parts and cut files are in Download.';
+      partSection(part).appendChild(note);
+    });
     if(anyStage) activePhase=allDone?(projectSurfacePhase('builder.verify')||projectSurfacePhase('builder.stage-tiles')):(progressPhase||firstOpenPhase||projectSurfacePhase('builder.stage-tiles'));
     if(mustDownload&&!progressPhase) activePhase=projectSurfacePhase('builder.download')||activePhase;
     setProjectJourney(activePhase);

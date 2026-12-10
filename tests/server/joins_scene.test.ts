@@ -30,7 +30,8 @@ const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { loadProject } = await import('../../server/joins/project.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
 const { readGraph } = await import('../../server/joins/store.ts');
-const { paramsFromCode, sceneForBuilder } = await import('../../server/joins/scene.ts');
+const { parametricScene, paramsFromCode, sceneForBuilder } = await import('../../server/joins/scene.ts');
+const { Refused } = await import('../../server/joins/model.ts');
 const { splitStep, sliceStep } = await import('../../server/joins/stepslice.ts');
 const { transformPoint } = await import('../../server/joins/vec.ts');
 
@@ -200,6 +201,33 @@ test('a Builder code names its family and size, and a size nothing evaluated is 
   assert.equal(builder.status, 400);
   const unknown = await sceneForBuilder('enclosure', 'QQ', { evaluate: false });
   assert.equal(unknown.status, 400);
+});
+
+// A single imported STEP: its decision matrix lists no axes, so its one build is ALL, any size numbers ride after
+// ALL, and with no parametric model the scene refusal points at the reads that do answer.
+test('a project with no options is read as ALL, and with no parametric model it names the reads that answer', async (t) => {
+  const dir = scenario('single');
+  const width = { id: 'width', min: 200, max: 400, step: 50, default: 250 };
+  const matrixFile = path.join(dir, 'decision_matrix.json');
+  fs.writeFileSync(matrixFile, JSON.stringify({ version: 1, axes: [], sections: [], rows: [], dimensions: [width] }));
+  const registryEnv = 'MONOLITH_STUDIO_LOCAL_REGISTRY', was = process.env[registryEnv];
+  const registry = JSON.parse(fs.readFileSync(String(was), 'utf8')) as { datasets: Record<string, Record<string, unknown>> };
+  registry.datasets['single'] = { ...registry.datasets['enclosure'], project: 'single', matrix: matrixFile };
+  process.env[registryEnv] = path.join(dir, 'datasets.json');
+  fs.writeFileSync(String(process.env[registryEnv]), JSON.stringify(registry));
+  t.after(() => { process.env[registryEnv] = was; });
+  const refused = (code: string, message = /./) => (e: unknown): boolean => e instanceof Refused && e.problems[0]?.code === code && message.test(e.problems[0].message);
+  const project = await loadProject('single');
+  assert.deepEqual(project.samples.filter(s => s.stored).map(s => [s.code, s.label]), [['ALL', '250']], 'the one stored sample is addressed as ALL');
+  assert.deepEqual(await paramsFromCode(project, 'ALL'), { width: 250 }, 'the bare code is the default size');
+  assert.deepEqual(await paramsFromCode(project, 'ALL-300'), { width: 300 }, 'ALL is the code and 300 the size, never a size of its own');
+  assert.deepEqual(await paramsFromCode(project, 'all-350'), { width: 350 });
+  for (const bad of ['', 'M', 'FI-300']) await assert.rejects(paramsFromCode(project, bad), refused('UNKNOWN_CONFIG', /one build is ALL/), JSON.stringify(bad));
+  for (const bad of ['ALL-275', 'ALL-300-300']) await assert.rejects(paramsFromCode(project, bad), refused('BAD_SIZE'), bad);
+  await assert.rejects(parametricScene(project, { width: 300 }), (e: unknown) => refused('NO_REFERENCE', /no parametric model/)(e) && e instanceof Refused && /inventory/.test(String(e.problems[0]?.alternatives)));
+  const read = await handle({ op: 'scene', dataset: 'single', config: 'ALL' });
+  assert.match(JSON.stringify(read), /"code":"NO_REFERENCE"/);
+  assert.equal((await sceneForBuilder('single', 'ALL-300', { evaluate: false })).status, 400);
 });
 
 test('a catalog read once is known from the state root in a later process, without the worker', async (t) => {

@@ -28,7 +28,7 @@ const CODE_RE = /^(?:[A-Z0-9_]+(?:-[A-Z0-9_]+)+|[A-Z0-9_]*[A-Z][A-Z0-9_]*)$/;
 export function addressCode(code: unknown): string {
   const spelled = strip(strOr(code, '')).toUpperCase();
   if (!CODE_RE.test(spelled)) {
-    throw new SystemExit(`--code ${show(code)} is not a configuration code (one or more hyphen-joined fields, e.g. BUILD_250, A-1-2 or OPT_001-OPT_001)`);
+    throw new SystemExit(`--code ${show(code)} is not a configuration code (one or more hyphen-joined fields, e.g. BUILD_250, A-1-2 or OPT_001-OPT_001, or ALL for a project with no configuration options)`);
   }
   return spelled;
 }

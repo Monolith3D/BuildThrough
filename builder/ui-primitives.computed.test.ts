@@ -85,6 +85,11 @@ const stripVars = (cells: number, width: number, vars: string): string => strip(
 const strip = (cells: number, width: number): string => '<div style="width:' + width + 'px"><div class="build-choice-strip">'
   + Array.from({ length: cells }, (_, i) => '<span class="build-choice-cell" data-axis="a' + i + '"><b>Axis ' + i + '</b><span>Value</span></span>').join('')
   + '</div></div>';
+// builder/reader-stages.ts partSection, as a string: the part's button, then its body of choices and tiles. The head and
+// strip are what core/primitives.ts partSectionEl builds, which the part-section test at the end of this file checks.
+const PART_HEAD_AND_STRIP = '<button type="button" class="build-part-head" aria-expanded="true" aria-controls="build-part-1"><span class="build-part-name">Frame</span></button>'
+  + '<div class="build-part-body" id="build-part-1"><div class="build-choice-strip" role="group" aria-label="Frame options"><span class="build-choice-cell" data-axis="a"><b>Axis</b><span>Value</span></span></div>';
+const PART_SECTION = PART_HEAD_AND_STRIP + stageTile('ready', 1) + '<p class="build-part-note">No assembly guide yet.</p></div>';
 // builder/app-highlight.ts installsRowEl and builder/app-tracker.ts trackerRowEl, as strings.
 const LEGEND = '<div class="pvInstalls-row named" data-unit="0"><span class="pvInstalls-dot" aria-hidden="true"></span><span class="pvtrack-n">2x</span><span class="pvtrack-nm pvPart">M3x8 screw</span></div>'
   + '<div class="pvInstalls-row" data-unit="1"><span class="pvInstalls-dot" aria-hidden="true"></span><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Belt clamp</span></div>';
@@ -398,6 +403,21 @@ const ROWS: Row[] = [
   { desc: 'the lit foot keeps the hairline above it, flush and framed on top only',
     body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.ready .pv',
     expect: { ...hairline('top'), 'border-left-width': '0px', 'border-bottom-width': '0px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', color: C.onPrimary } },
+
+  // ── A COMBINED BUILD'S PART SECTIONS (builder/reader-stages.ts buildBuildTiles) ──────────────────
+  // Each part's name is a full-width button that opens and closes its own choices strip and stage tiles.
+  { desc: 'a part heading is a quiet full-width button in the stage grid',
+    body: STAGES, fill: [['#buildTiles', PART_SECTION]], target: '#buildTiles > .build-part-head',
+    expect: { 'grid-column-start': '1', 'grid-column-end': '-1', display: 'flex', 'min-height': '42px', 'background-color': C.clear, ...noBorder, cursor: 'pointer' } },
+  { desc: 'its chevron points down while the part is open',
+    body: STAGES, fill: [['#buildTiles', PART_SECTION]], target: '#buildTiles > .build-part-head', pseudo: '::before',
+    expect: { width: '16px', height: '16px', 'background-color': C.accent, transform: 'matrix(0, 1, -1, 0, 0, 0)' } },
+  { desc: 'and its choices, tiles and note stay items of the stage grid, the strip across every column',
+    body: STAGES, fill: [['#buildTiles', PART_SECTION]], target: '#buildTiles .build-part-body > .build-choice-strip',
+    expect: { 'grid-column-start': '1', 'grid-column-end': '-1', 'margin-top': '0px' } },
+  { desc: 'a closed part hides its choices, tiles and note',
+    body: STAGES, fill: [['#buildTiles', PART_SECTION.replace('aria-expanded="true"', 'aria-expanded="false"').replace('class="build-part-body"', 'class="build-part-body" hidden')]],
+    target: '#buildTiles .build-part-body', expect: { display: 'none' } },
 
   // ── THE BUILD-CHOICE STRIP (renderBuildChoiceStrip) ─────────────────────────────────────────────
   // THE STRIP SHOWS EVERY CHOICE, EACH LABEL ON ONE LINE: core/primitives.ts stripLayout picks the columns (unit-tested in
@@ -1898,4 +1918,59 @@ test('the page journey sits on the screen centre on every page and every device 
       if (at.end !== null) assert.ok(Math.abs(at.end - at.inset) <= 0.5, device.name + ' ' + header + ': the About ends at ' + at.end + ', off the floating header\'s inset ' + at.inset);
     }
   }
+});
+
+// A COMBINED BUILD'S PART SECTION, RUN. The device page builds a section with the real core/primitives.ts partSectionEl
+// and fills its strip with the real renderBuildChoiceStripRows, the way builder/reader-stages.ts does. Its markup is
+// PART_SECTION's, its strip is laid out the moment it is filled, its heading opens and closes its body, a closed part
+// stays closed when the same build is drawn again, and another build starts with every part open.
+test('a part section is the markup the rows above pin, lays out its strip at once and keeps its state for one build only', async () => {
+  await measure({ desc: 'part section', target: '#buildTiles', device: deviceNamed('laptop'), body: STAGES, expect: {} });
+  const open = await pageFor('device');
+  const cell = '<span class="build-choice-cell" data-axis="a"><b>Axis</b><span>Value</span></span>';
+  const seen = await open.page.evaluate(async (html: string) => {
+    const modulePath = '/core/primitives.js';
+    const primitives = await import(modulePath) as typeof import('../core/primitives.js');
+    const host = document.querySelector<HTMLElement>('#buildTiles');
+    if (!host) throw new Error('no stage grid');
+    const collapse = primitives.partCollapse();
+    let laid = '';
+    const draw = (build: string): void => {
+      host.replaceChildren();
+      collapse.scope(build);
+      primitives.partSectionEl(host, 'Frame', collapse, strip => {
+        primitives.renderBuildChoiceStripRows(strip, [html], row => row);
+        laid = strip.style.getPropertyValue('--strip-cols');
+      });
+    };
+    const part = () => {
+      const head = host.querySelector<HTMLButtonElement>('.build-part-head'), body = host.querySelector<HTMLElement>('.build-part-body');
+      if (!head || !body) throw new Error('no part section');
+      return { head, body };
+    };
+    const state = () => {
+      const { head, body } = part();
+      return { expanded: head.getAttribute('aria-expanded'), hidden: body.hidden, display: getComputedStyle(body).display };
+    };
+    draw('fixed-base|A');
+    const copy = host.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[style]').forEach(el => el.removeAttribute('style'));
+    const first = { markup: copy.innerHTML, laid, state: state() };
+    part().head.click();
+    const closed = state();
+    draw('fixed-base|A');
+    const redrawn = state();
+    part().head.click();
+    const reopened = state();
+    part().head.click();
+    draw('fixed-base|B');
+    return { first, closed, redrawn, reopened, nextBuild: state() };
+  }, cell);
+  assert.equal(seen.first.markup, PART_HEAD_AND_STRIP + '</div>', 'the fixture the rows above measure is the markup partSectionEl builds');
+  assert.equal(seen.first.laid, '1', 'the strip is in the page when it is filled, so it is laid out at once, not on a later resize');
+  assert.deepEqual(seen.first.state, { expanded: 'true', hidden: false, display: 'contents' }, 'a part starts open');
+  assert.deepEqual(seen.closed, { expanded: 'false', hidden: true, display: 'none' }, 'its heading closes it');
+  assert.deepEqual(seen.redrawn, { expanded: 'false', hidden: true, display: 'none' }, 'and it stays closed when the same build is drawn again');
+  assert.deepEqual(seen.reopened, { expanded: 'true', hidden: false, display: 'contents' }, 'its heading opens it again');
+  assert.deepEqual(seen.nextBuild, { expanded: 'true', hidden: false, display: 'contents' }, 'a part closed in one build is open in the next');
 });

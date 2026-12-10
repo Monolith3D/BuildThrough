@@ -70,6 +70,16 @@ export function valueCodeParts(axis:MatrixAxis|null|undefined,value:MatrixValue|
   return parts.length===width?parts:[String(value?.code??'')];
 }
 
+export const SINGLE_BUILD_CODE='ALL';
+
+export function singleBuildMatrix(matrix:BuildMatrix|null|undefined):boolean{
+  return !!matrix&&!axesOf(matrix).length;
+}
+
+export function codeHeadLength(matrix:BuildMatrix|null|undefined):number{
+  return singleBuildMatrix(matrix)?1:codePositions(matrix).length;
+}
+
 export function codePositions(matrix:BuildMatrix|null|undefined):string[]{
   const own=axesOf(matrix).flatMap(axis=>codePositionsOf(axis));
   const codeOrder=matrix?.codeOrder;
@@ -242,6 +252,7 @@ export function resolveBuildConfig(matrix:BuildMatrix|null|undefined,config:Buil
 function codeCase(value:unknown){ return String(value==null?'':value).toUpperCase(); }
 
 export function configCode(matrix:BuildMatrix|null|undefined,config:BuildConfig|null|undefined){
+  if(singleBuildMatrix(matrix)) return SINGLE_BUILD_CODE;
   const axes=axesOf(matrix);
   if(!axes.length) return '';
   const letters:Record<string,string>={};
@@ -258,9 +269,11 @@ export function configCode(matrix:BuildMatrix|null|undefined,config:BuildConfig|
 }
 
 export function parseConfigCode(matrix:BuildMatrix|null|undefined,code:unknown):BuildConfig|null{
-  const axes=axesOf(matrix);
-  if(!axes.length||!code) return null;
+  if(!code) return null;
   const parts=String(code).split('-');
+  if(singleBuildMatrix(matrix)) return codeCase(parts[0])===SINGLE_BUILD_CODE?{}:null;
+  const axes=axesOf(matrix);
+  if(!axes.length) return null;
   const order=codePositions(matrix);
   if(parts.length<order.length) return null;
   const spelled:Record<string,string>={};

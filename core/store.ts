@@ -11,6 +11,7 @@ import { isPhaseName } from './primitives.js';
 import { timelineVisible } from './stage-timeline.js';
 import { consumerPreviewVariant, stepAffectsVariant } from './sequence.js';
 import { cfgCode } from './util.js';
+import { singleBuildMatrix } from './build-lanes.js';
 import type { TimelineStep,TimelineSequence } from './stage-timeline.js';
 import type { BuildSpec } from './build-resolve.js';
 import type { BuilderRegistryEntry } from './state.js';
@@ -23,7 +24,7 @@ interface LiveEntry { s:TimelineStep;i:number }
 interface LiveTopology { seq:TimelineSequence|null;registry:Map<string,BuilderRegistryEntry>|null;build:BuildSpec|null;key:string;entries:LiveEntry[];groups:Record<string,LiveGroup> }
 
 function cfgCodeForProgress(){ try{ return cfgCode() || ''; }catch(_){ return ''; } }
-function buildKey(){ try{ return cfgCodeForProgress() || routeConfigCode() || (typeof PROJECT_STATE.dsKey!=='undefined'&&PROJECT_STATE.dsKey) || 'build'; }catch(_){ return 'build'; } }
+function buildKey(){ try{ return (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCodeForProgress() || routeConfigCode()) || (typeof PROJECT_STATE.dsKey!=='undefined'&&PROJECT_STATE.dsKey) || 'build'; }catch(_){ return 'build'; } }
 
 function configurableProject(){ try{ return !!(MATRIX_STATE.MAT&&Array.isArray(MATRIX_STATE.MAT.axes)&&MATRIX_STATE.MAT.axes.length); }catch(_){ return false; } }
 function progressKeyReady(){ return !configurableProject() || !!cfgCodeForProgress(); }

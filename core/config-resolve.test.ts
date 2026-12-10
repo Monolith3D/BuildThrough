@@ -5,7 +5,8 @@ globalThis.location = ({ search: '', hash: '', pathname: '/builder.html' }) as u
 
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { applyCfgCode, pickCfgValue } = await import('./config-resolve.js');
+const { applyCfgCode, currentBuildId, pickCfgValue } = await import('./config-resolve.js');
+const { PROJECT_STATE, setProject } = await import('./state-project.js');
 
 const cfg = () => ({ ...CONFIGURATION_STATE.treeCfg });
 
@@ -38,5 +39,21 @@ test('inclusion fields cannot be picked through Configure, while saved links car
   } finally {
     setMatrix('MAT', original);
     setConfiguration('treeCfg', originalConfig);
+  }
+});
+
+test('a project with no options keys its saved state by project, while its address code is ALL', () => {
+  const original = MATRIX_STATE.MAT, originalKey = PROJECT_STATE.dsKey;
+  try {
+    setMatrix('MAT', { version: 1, axes: [], sections: [], rows: [] });
+    setConfiguration('treeCfg', {});
+    assert.equal(applyCfgCode('ALL'), true, 'the one-build link opens');
+    for (const dataset of ['first-single', 'second-single']) {
+      setProject('dsKey', dataset);
+      assert.equal(currentBuildId(), dataset, 'thumbnails and download state stay with ' + dataset);
+    }
+  } finally {
+    setMatrix('MAT', original);
+    setProject('dsKey', originalKey);
   }
 });

@@ -362,14 +362,21 @@ function rowSpan(outline: readonly Point2[], y: number): Point2 | null {
 const SCREEN_EPS_MM = 0.5;
 export const COPY_COVER_SHARE = 0.25;
 
+export function copyGridStats(): { searches: number; hits: number; crossingChecks: number } {
+  return { ...copyGridCounts };
+}
+
 export function copyGridFor(layout: CopyLayout, copies: number, q: readonly number[]): CopyGridChoice | null {
   if (copies < 1) return null;
   const key = JSON.stringify([layout.axes, layout.unit, layout.gap, layout.parts, copies, q]);
   let shape = copyShapes.get(key);
   if (shape === undefined) {
     if (copyShapes.size >= COPY_SHAPE_MEMO) copyShapes.clear();
+    copyGridCounts.searches++;
     shape = chooseCopyShape(layout, copies, q);
     copyShapes.set(key, shape);
+  } else {
+    copyGridCounts.hits++;
   }
   if (!shape) return null;
   const { along, sc, sr, ...rest } = shape;
@@ -380,6 +387,7 @@ export function copyGridFor(layout: CopyLayout, copies: number, q: readonly numb
 
 type CopyShape = Omit<CopyGridChoice, 'offset' | 'rowOffset'> & { along: 0 | 1; sc: number; sr: number };
 const copyShapes = new Map<string, CopyShape | null>();
+const copyGridCounts = { searches: 0, hits: 0, crossingChecks: 0 };
 const COPY_SHAPE_MEMO = 512;
 
 function chooseCopyShape(layout: CopyLayout, copies: number, q: readonly number[]): CopyShape | null {
@@ -455,7 +463,7 @@ function chooseCopyShape(layout: CopyLayout, copies: number, q: readonly number[
   let kept = clear.filter(c => c.dist <= largest * (1 + COPY_SIDE_SLACK)), fewest = Infinity;
   for (const c of [...kept].sort((a, b) => a.dist - b.dist)) {
     let n = 0;
-    for (let p = 1; p < c.flat.length && n <= fewest; p++) if (crosses(c.flat[p] as Point2)) n++;
+    for (let p = 1; p < c.flat.length && n <= fewest; p++) { copyGridCounts.crossingChecks++; if (crosses(c.flat[p] as Point2)) n++; }
     c.crossing = n;
     fewest = Math.min(fewest, n);
   }
