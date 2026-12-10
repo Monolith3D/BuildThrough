@@ -83,7 +83,7 @@ test('automatic animation ordering ignores inactive configuration meshes and sco
     const a0=makeMesh(0,0), b0=makeMesh(0,10), a1=makeMesh(1,20), b1=makeMesh(1,0);
     ST.spreadRoot=new THREE.Group();
     [a0,b0,...(withCell1?[a1,b1]:[])].forEach(m=>ST.spreadRoot.add(m));
-    ST._ucM4=new THREE.Matrix4(); ST._logicalBuildPaths=null; ST.fitPass=true;
+    ST._ucM4=new THREE.Matrix4(); ST._logicalBuildPaths=null; ST.fitPass=true; Reflect.set(ST,'_aoCache',undefined);
     setSurfaces('configOn',false); setSurfaces('introScene',false); setMatrix('MAT',null); setPlayer('unison',null); setCursor('previewVariant',activeCell);
     const members=withCell1?new Set([0,1]):new Set([0]);
     setModel('registry',new Map([
@@ -126,4 +126,26 @@ test('automatic animation ordering ignores inactive configuration meshes and sco
   const c0Manual=run(true,0,{manual:true});
   assert.equal(c0Manual?.get('occ|a'),0,'explicit manualOrder remains authoritative');
   assert.equal(c0Manual?.get('occ|b'),1);
+});
+
+test('two build paths in one cell keep their own automatic order for a shared group unit',async()=>{
+  const {ST}=await import('./state.js'),{playbackAutoOrder}=await import('./playback-runtime.js');
+  const mesh=(z:number)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial());m.userData.cellVi=0;m.userData.seat=new THREE.Vector3(0,0,z);return m;};
+  const a=mesh(0),b=mesh(20),c=mesh(10);
+  ST.spreadRoot=new THREE.Group();[a,b,c].forEach(m=>ST.spreadRoot.add(m));
+  const members=new Set([0]);
+  setModel('registry',new Map([['occ|a',{name:'A',vi:0,members,meshes:[a]}],['occ|b',{name:'B',vi:0,members,meshes:[b]}],['occ|c',{name:'C',vi:0,members,meshes:[c]}]]) as never);
+  setModel('BUILD',null);setModel('VIEW_BUILD',null);
+  setSequence('SEQ',{steps:[],groups:[{id:'g',name:'G'}],roleGroup:{'occ|a':'g','occ|b':'g'}});
+  const pose={'occ|a':[0,0,-40],'occ|b':[0,0,-40],'occ|c':[0,0,-40]};
+  const step={id:'st',start:{pose},finish:{pose:{}}} as unknown as import('./playback-runtime.js').PlaybackOrderingStep;
+  const near=new Set(['occ|a','occ|c']),far=new Set(['occ|b','occ|c']);
+  const order=(movers:Set<string>)=>playbackAutoOrder(step,['g','occ|c'],movers,true,0);
+  const fresh=(movers:Set<string>)=>{Reflect.set(ST,'_aoCache',undefined);return order(movers);};
+  const nearOrder=fresh(near),farOrder=fresh(far);
+  assert.notDeepEqual(nearOrder,farOrder,'the group sits on opposite sides of the single part in the two paths');
+  Reflect.set(ST,'_aoCache',undefined);
+  assert.deepEqual(order(near),nearOrder);
+  assert.deepEqual(order(far),farOrder,'the second path is not handed the first path order');
+  assert.deepEqual(order(near),nearOrder,'the first path still reads its own order from the warm cache');
 });

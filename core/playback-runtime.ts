@@ -73,14 +73,6 @@ export interface PlaybackOrderingStep extends BuilderSequenceStep {
 
 const orderVector=new THREE.Vector3(), orderBoxScratch=new THREE.Box3(), orderMatrix=new THREE.Matrix4();
 const motionVector=new THREE.Vector3(), motionBoxScratch=new THREE.Box3();
-let orderScopeSeq=0;
-const orderScopeIds=new WeakMap<object,number>();
-function orderScopeId(value:object|null|undefined){
-  if(!value) return 0;
-  let id=orderScopeIds.get(value);
-  if(!id){ id=++orderScopeSeq; orderScopeIds.set(value,id); }
-  return id;
-}
 
 function playbackUnitWorldBox(keys:string[],stage:Partial<TimelineState>|undefined,cv?:number){
   const box=new THREE.Box3(), poses=buildOverrides(stage?.pose);
@@ -104,12 +96,12 @@ function playbackUnitWorldBox(keys:string[],stage:Partial<TimelineState>|undefin
 export function playbackAutoOrder(step:PlaybackOrderingStep,units:string[],movers:Set<string>,fromStart=false,cv?:number){
   if(units.length<2) return units;
   const cache=ST._aoCache||(ST._aoCache=new Map<string,string[]>());
-  const build=activeBuild(), buildTag=build?`${orderScopeId(build)}:${build.config?JSON.stringify(build.config):''}`:'';
-  const cacheKey=`${step.id}:${SEQUENCE_STATE.seqRev}:${orderScopeId(MODEL_STATE.registry)}:${narrationDuplicateRegistryRevision()}:${cv??''}:${buildTag}:${fromStart?'c:':''}${units.join('¦')}`;
+  const expanded=units.map(id=>({id,keys:MODEL_STATE.registry.has(id)?[id]:groupMembers(id).filter(key=>movers.has(key))}));
+  const config=activeBuild()?.config;
+  const cacheKey=`${step.id}:${SEQUENCE_STATE.seqRev}:${narrationDuplicateRegistryRevision()}:${cv??''}:${config?JSON.stringify(config):''}:${fromStart?'c:':''}${expanded.map(unit=>`${unit.id}=${unit.keys.join(',')}`).join('¦')}`;
   const cached=cache.get(cacheKey); if(cached) return cached;
   ST.spreadRoot.updateMatrixWorld(true);
-  const info=units.map(id=>{
-    const keys=MODEL_STATE.registry.has(id)?[id]:groupMembers(id).filter(key=>movers.has(key));
+  const info=expanded.map(({id,keys})=>{
     const b0=playbackUnitWorldBox(keys,step.start,cv), b1=playbackUnitWorldBox(keys,step.finish,cv);
     const bounds=(box:THREE.Box3|null):OrderingBox|null=>box?[box.min.toArray(),box.max.toArray()]:null;
     return {id,b0:bounds(b0),b1:bounds(b1)};
