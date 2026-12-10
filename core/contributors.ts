@@ -146,11 +146,13 @@ async function load(part:BuildPart):Promise<void>{
   }
 }
 
+const contributorDimensions=(matrix:MatrixDocument)=>Array.isArray(matrix.dimensions)?matrix.dimensions:[];
+
 export function contributorConfig(matrix:MatrixDocument,pin:Readonly<Record<string,string|string[]>>,size:Record<string,number>|null|undefined):BuildConfig{
   const config:BuildConfig={};
   for(const axis of matrix.axes||[]){ const fallback=axis.values.find(value=>value.default)||axis.values[0]; if(fallback) config[axis.id]=fallback.code; }
   for(const [axis,value] of Object.entries(pin)){ const first=Array.isArray(value)?value[0]:value; if(first!=null) config[axis]=first; }
-  applySizeKeys(matrix,config,size);
+  applySizeKeys(matrix,config,size,contributorDimensions(matrix));
   return resolveBuildConfig(matrix,config);
 }
 
@@ -293,7 +295,7 @@ export function contributorGuideHash(part:BuildPart):string{
   const contributor=loaded.get(String(part.project));
   if(!contributor||!contributor.hasGuide) return '';
   const size=ownerSize();
-  const tail=dimensionCode(contributor.matrix,size,contributor.config);
+  const tail=dimensionCode(contributor.matrix,size,contributor.config,contributorDimensions(contributor.matrix));
   return formatBuilderHash({project:String(part.project),code:[configCode(contributor.matrix,contributor.config),tail].filter(Boolean).join('-'),view:'builder'});
 }
 

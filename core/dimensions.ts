@@ -95,10 +95,9 @@ export function effectiveDimensionValues(matrix:BuildMatrix|null|undefined,size:
   return out;
 }
 
-export function dimensionCode(matrix:BuildMatrix|null|undefined,size:Record<string,number>|null|undefined,config:Record<string,unknown>|null|undefined=null):string{
-  const dimensions=matrixDimensions(matrix);
+export function dimensionCode(matrix:BuildMatrix|null|undefined,size:Record<string,number>|null|undefined,config:Record<string,unknown>|null|undefined=null,dimensions:readonly MatrixDimension[]=matrixDimensions(matrix)):string{
   if(!dimensions.length) return '';
-  const values=effectiveDimensionValues(matrix,size,config);
+  const values=effectiveDimensionValues(matrix,size,config,dimensions);
   return dimensions.map(dimension=>String(values[dimension.id])).join('-');
 }
 

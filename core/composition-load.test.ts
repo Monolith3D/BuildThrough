@@ -177,6 +177,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
   const { installProjectSelectorHooks } = await import('./project-selector.js');
   const { DATASETS } = await import('./datasets.js');
   const { currentBomRows } = await import('./bom.js');
+  const { setDimensionSurfaceGate } = await import('./dimensions.js');
   const { contributorConfig, contributorGuideHash, contributorProblems, includedContributors, resetContributorsForTest, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
 
   const priorFetch = globalThis.fetch;
@@ -330,7 +331,24 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     assert.deepEqual(selectedContributorOccurrences(loadedMod), ['occ_m1'], 'context-hidden frame parts are excluded from contributor BOM occurrences');
     assert.ok(!currentBomRows().some(row => row.name === 'Context extrusion'), 'context-matched frame extrusions are not duplicated in the BOM');
     assert.match(contributorGuideHash(modPart), /^#mod-a\/V2-300-300-300$/, 'written contributor guide links directly to its printer and size');
+
+    setDimensionSurfaceGate({ available: () => false, offered: () => false });
+    const gatedMatrix = {
+      ...modMatrix,
+      dimensions: modMatrix.dimensions.map(dim => ({ ...dim, surface: 'builder.parametric-scene' })),
+    };
+    assert.deepEqual(
+      contributorConfig(gatedMatrix, { family: 'V2' }, { build_x: 300, build_y: 300, build_z: 300 }),
+      { family: 'V2', size: '300X300X300' },
+      'contributor size keys resolve from contributor dimensions even when the host lacks that surface',
+    );
+    loadedMod.matrix = gatedMatrix;
+    loadedMod.context = [];
+    syncContributors();
+    assert.deepEqual(contributorProblems(), [], 'host surface gate does not produce undefined size warnings for contributors');
+    assert.match(contributorGuideHash(modPart), /^#mod-a\/V2-300-300-300$/, 'contributor guide hash keeps dimensions when the host lacks that surface');
   } finally {
+    setDimensionSurfaceGate(null);
     resetContributorsForTest();
     installProjectSelectorHooks(null);
     globalThis.fetch = priorFetch;
