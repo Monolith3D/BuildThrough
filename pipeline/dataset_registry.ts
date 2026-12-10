@@ -117,7 +117,7 @@ function title(text: string): string {
 export function defaultDatasetRow(datasetId: string, label: string | null = null): JsonObject {
   const id = safeDatasetId(datasetId);
   const paths = newRowPaths(id);
-  const display = String(label || title(id.replace(/-/g, ' '))).trim();
+  const display = String(label ?? '').trim() || title(id.replace(/-/g, ' '));
   return {
     project: id,
     projectLabel: display,
@@ -171,26 +171,31 @@ export function normalizeDatasetRow(datasetId: string, raw: unknown): JsonObject
     if (typeof value !== 'string' || !value.trim()) throw new DatasetRegistryError(`${id}: missing ${field}`);
     result[field] = value.trim();
   }
+  const resolvedPaths = new Map<string, string>();
   for (const field of REQUIRED_PATH_FIELDS) {
     const value = result[field];
     if (typeof value !== 'string' || !isSafeRel(value)) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);
-    resolveRel(value);
+    const resolved = resolveRel(value);
+    if (resolved === null) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);
+    resolvedPaths.set(field, resolved);
   }
+  let matrix: string | null = null;
   for (const field of OPTIONAL_PATH_FIELDS) {
     const value = Object.hasOwn(result, field) ? result[field] : null;
     if (value !== null && (typeof value !== 'string' || !isSafeRel(value))) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);
-    if (value !== null) resolveRel(value);
+    if (value !== null) {
+      const resolved = resolveRel(value);
+      if (field === 'matrix') matrix = resolved;
+    }
   }
   const folder = documentsDir(result);
   const base = projectBase(folder, String(result.project));
   if (filledText(result.base).replace(/\/?$/, '/') !== base) throw new DatasetRegistryError(`${id}: base must be ${base}`);
-  const projectRoot = resolveRel(base);
-  const meshLibrary = resolveRel(result.lib);
-  if (projectRoot === null || meshLibrary === null) throw new DatasetRegistryError(`${id}: invalid path field lib`);
+  const projectRoot = resolvedPaths.get('base') as string;
+  const meshLibrary = resolvedPaths.get('lib') as string;
   if (!isInside(meshLibrary, projectRoot)) {
     throw new DatasetRegistryError(`${id}: mesh library must be project-local under ${base}`);
   }
-  const matrix = resolveRel(result.matrix);
   const expectedMatrix = path.join(projectRoot, PROJECT_BASE_FILES.matrix);
   if (matrix !== null && !samePath(matrix, expectedMatrix)) {
     throw new DatasetRegistryError(`${id}: decision tree must be project-local at ${base}${PROJECT_BASE_FILES.matrix}`);
