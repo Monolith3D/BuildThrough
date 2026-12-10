@@ -40,7 +40,7 @@ import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent } from '
 import { confirmDialog, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
 import { buildConfigPanel, repositionThumbs } from '../core/config-ui.js';
-import { clampDimension, matrixDimensions } from '../core/dimensions.js';
+import { applySizeKeys, clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { configureSizingBoxKey } from '../core/configure-sizing.js';
 import { showErrorBanner, showFatalPage, webglOK } from '../core/status-chrome.js';
 import { initSpaceMouse } from '../core/spacemouse.js';
@@ -61,6 +61,7 @@ import { canonicalSequence, hydrateTimelineRuntime, sequenceSmartObjects } from 
 import { sequenceCarries } from '../core/carts.js';
 import { syncNarrationDuplicateRegistry } from '../core/narration-duplicates.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
+import { setContributorHooks } from '../core/contributors.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
 import { cfgCode, clone, prettyBuildId } from '../core/util.js';
 import type { RoutedView } from './reader-surfaces.js';
@@ -312,6 +313,7 @@ setProject('LS', 'monolith_studio_seq_v4'+PROJECT_STATE.DS.seq);
 const loader=new GLTFLoader();
 
 setParametricHooks({ changed: forgetFits, refresh: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); } });
+setContributorHooks({ loader, ready: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); if(SURFACES_STATE.configOn) buildCfgBar(); } });
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
   if(SURFACES_STATE.configOn){
@@ -490,6 +492,7 @@ function setBuilderConfigSize(detail?: unknown): void {
   const size=CONFIGURATION_STATE.cfgSize||{};
   setConfiguration('cfgSize', size);
   size[key]=dim?clampDimension(dim,value):Number(value)||0;
+  applySizeKeys(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,size);
   buildCfgBar();
   applyCfgPreview();
 }

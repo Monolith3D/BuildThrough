@@ -25,12 +25,13 @@ export function selectorAdmits(project:string,settings:unknown=SETTINGS_STATE.BU
 
 export interface SelectorCrumb { label:string;onClick?:()=>void;href?:string }
 export interface BuildChoice { id:string;label:string;value:string;options:{value:string;label:string}[];pick(value:string):void }
-export interface BuildPart { label:string;fields:string[];guide:boolean }
+export interface BuildPart { label:string;fields:string[];guide:boolean;project?:string;pin?:Record<string,string|string[]>;context?:Record<string,string[]> }
 interface ProjectSelectorHooks {
   projectsAddress():string;
   leaveForProjects(replace:boolean):void;
   crumbs(project:string,label:string):SelectorCrumb[];
   takeIncludes(project:string):Record<string,string>|null;
+  takeSize(project:string):Record<string,number>|null;
   buildChoice(project:string,config:Readonly<Record<string,unknown>>):BuildChoice|null;
   buildParts(project:string,config:Readonly<Record<string,unknown>>):BuildPart[]|null;
 }
@@ -50,6 +51,10 @@ export function projectName(project:string,label:string):string {
 
 export function takeSelectorIncludes(project:string):Record<string,string>|null {
   return hooks?hooks.takeIncludes(project):null;
+}
+
+export function takeSelectorSize(project:string):Record<string,number>|null {
+  return hooks?hooks.takeSize(project):null;
 }
 
 export function selectorBuildChoice(project:string,config:Readonly<Record<string,unknown>>):BuildChoice|null {

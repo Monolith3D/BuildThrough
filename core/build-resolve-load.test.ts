@@ -191,3 +191,31 @@ test('a decision tree fetched for a project the page no longer holds installs no
     setBuilderDocs('FORM', null);
   }
 });
+
+// The Printer choice carries the build's sizes into the other printer's tree (builder/project-picker.ts): the tree
+// takes each size it declares, within its own range, opens what it alone has at its default, and drops the rest.
+test('a build opened by the Printer choice takes the carried sizes its tree declares, clamped, once', async () => {
+  const { installProjectSelectorHooks }=await import('./project-selector.js');
+  const { CONFIGURATION_STATE }=await import('./state-configuration.js');
+  const sized=(id:string, max=600)=>({id,label:id,unit:'mm',min:150,max,step:50,default:250});
+  const carried:Array<Record<string,number>|null>=[{build_x:300,build_y:400,build_z:350,top_hat_extra:50},{build_x:333,build_y:287,build_z:418},null];
+  installProjectSelectorHooks({projectsAddress:()=>'',leaveForProjects(){},crumbs:(_project,label)=>[{label}],takeIncludes:()=>null,
+    takeSize:project=>project==='sample'?carried.shift()??null:null,buildChoice:()=>null,buildParts:()=>null});
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=(async (url:string)=>{
+    if(String(url).includes('decision_matrix.json')) return {ok:true,status:200,json:async()=>({...matrix(),dimensions:[sized('build_x'),sized('build_y'),sized('build_z',400)]})};
+    return {ok:true,status:200,json:async()=>({ok:true,doc:null})};
+  }) as unknown as typeof globalThis.fetch;
+  try{
+    const load=async()=>{ reset(); setModel('MANIFEST', {}); setProject('projKey','sample'); setConfiguration('cfgSize', null); await loadMatrix(); return CONFIGURATION_STATE.cfgSize; };
+    eq(await load(), {build_x:300,build_y:400,build_z:350}, 'the sizes it declares, and the top hat it does not is dropped');
+    eq(await load(), {build_x:333,build_y:287,build_z:400}, 'an off-grid size stays as typed, and its own range has the last word');
+    eq(await load(), null, 'without a carried size the build opens at its defaults');
+  } finally {
+    globalThis.fetch=originalFetch;
+    installProjectSelectorHooks(null);
+    Reflect.set(PROJECT_STATE,'projKey','');
+    setConfiguration('cfgSize', null);
+    setMatrix('MAT', null);
+  }
+});

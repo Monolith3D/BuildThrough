@@ -378,3 +378,38 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
     if (savedRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', savedRevokeObjectURL);
   }
 });
+
+// A project whose repository publishes its builds' BOMs and files (core/published-files.ts) has them read with
+// the BOM, after it. A project without the document (a 404) has none, and one that does not validate fails as
+// the BOM does, so a build never quietly falls back to the parts the scene shows.
+test('the published build files are read after the BOM, a missing one is none and an invalid one fails the BOM', async () => {
+  const published={format:'monolith-published-files-v1',repository:'https://github.com/example/parts/blob/main/',everyBuild:[],
+    builds:[{when:{family:'FI',build_x:'300',build_y:'300',build_z:'250'},bom:'BOM/small.csv',sha256:'a',files:['BOM/small.csv'],rows:[{category:'Hardware',name:'M3 nut',quantity:4}]}]};
+  const savedFetch=globalThis.fetch;
+  globalThis.fetch=((url:string,options:{cache?:string})=>{
+    calls.push({url,options});
+    return new Promise(resolve=>pending.push({url,resolve}));
+  }) as unknown as typeof globalThis.fetch;
+  try{
+    const load=async (prefix:string, reply:(url:string)=>void)=>{
+      setProject('DS', datasetRow({seq:prefix,base:prefix+'/',derivedPaths:{bom:prefix+'/bom.json'}})); setBuilderDocs('_deliv', null); setBuilderDocs('_delivFailures', {});
+      const loading=api.loadDeliverables();
+      answer(prefix+'/bom.json',rows('scene part'));
+      await tick();
+      reply(prefix+'/published.json');
+      await loading;
+    };
+    await load('pub', url=>answer(url,published));
+    assert.equal(deliv().published?.builds[0]?.bom,'BOM/small.csv');
+    assert.equal(deliv().sourceFailed,false);
+    await load('nopub', url=>answer(url,null,404));
+    assert.equal(deliv().published,null,'no document, no published builds');
+    assert.equal(deliv().sourceFailed,false,'and no failure');
+    await load('badpub', url=>answer(url,{...published,repository:'nowhere'}));
+    assert.equal(deliv().published,null);
+    assert.equal(deliv().sourceFailed,true,'an invalid document fails as the BOM does');
+    assert.ok(bomFailure().message);
+  } finally {
+    globalThis.fetch=savedFetch;
+  }
+});

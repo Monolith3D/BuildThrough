@@ -1,11 +1,15 @@
-import { runtimeResourceURL } from '../core/data-transport.js';
+import { bundleLacksData, runtimeResourceURL } from '../core/data-transport.js';
 import { ST } from '../core/state.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { fetchData } from '../core/data-transport.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument } from '../core/bom.js';
+import { readStl, stretchTriangles, writeStl } from '../core/stl-stretch.js';
+import { onContributorArrived } from '../core/contributors.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, currentPublishedBuild, downloadBomIssue, downloadBomRows, generatedPackageFiles, itemDisplayName, packageFolder, validateBomDocument } from '../core/bom.js';
+import { PUBLISHED_FILES_NAME, validatePublishedFiles } from '../core/published-files.js';
+import type { PublishedFilesDocument } from '../core/published-files.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -93,7 +97,9 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
   }
 
   function packagedFileName(row: DeliveryFileRow): string {
-    const leaf=fileName(row.url);
+    const own=(row as {fileName?: unknown}).fileName;
+    const leaf=typeof own==='string'&&own ? fileName(own) : fileName(row.url);
+    if((row as {published?: unknown}).published) return leaf;
     const qty=Number((row as {quantity?: unknown}).quantity);
     return Number.isFinite(qty)&&qty>=1 ? Math.round(qty)+'x_'+leaf : leaf;
   }
@@ -219,6 +225,30 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     }
   }
 
+  async function loadPublished(force: boolean, owns: ()=>boolean): Promise<PublishedFilesDocument|null> {
+    const base=String(PROJECT_STATE.DS?.base||'');
+    if(!base) return null;
+    const url=base+PUBLISHED_FILES_NAME;
+    if(bundleLacksData(url)) return null;
+    try{
+      const fetchImpl:typeof fetch=(path,init)=>fetch(path,{...init,...(force?{cache:'no-store' as const}:{})});
+      const response=await fetchData(url,fetchImpl);
+      if(response.status===404) return null;
+      if(!response.ok){
+        const err: ErrorWithStatus=new Error('HTTP '+response.status);
+        err.status=response.status;
+        throw err;
+      }
+      const doc: unknown=await response.json();
+      const problems=validatePublishedFiles(doc);
+      if(problems.length) throw documentRefusal('published files', url, problems);
+      return doc as PublishedFilesDocument;
+    }catch(e){
+      if(owns()) setDelivFailure('bom', fetchFailure('bom', url, e));
+      return null;
+    }
+  }
+
   let delivPending:{dataset:typeof PROJECT_STATE.DS;key:string;promise:Promise<unknown>}|null=null;
   const delivSourceKey=()=>JSON.stringify(PROJECT_STATE.DS?.derivedPaths||{});
   async function loadDeliverables(opts: LoadDeliverablesOptions = {}): Promise<unknown> {
@@ -234,12 +264,16 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     delivPending=request;
     const owns=()=>delivPending===request&&PROJECT_STATE.DS===dataset&&delivSourceKey()===key;
     request.promise=(async()=>{
-      const [bom,pf]=await Promise.all([
-        opts.kind && opts.kind!=='bom' ? Promise.resolve(current.bom||[]) : loadDeliverableItem('bom',paths.bom,!!opts.force,owns),
+      const bomAndPublished=async(): Promise<[BomSource, PublishedFilesDocument|null]>=>{
+        const bom=await loadDeliverableItem('bom',paths.bom,!!opts.force,owns);
+        return [bom, await loadPublished(!!opts.force,owns)];
+      };
+      const [[bom,published],pf]=await Promise.all([
+        opts.kind && opts.kind!=='bom' ? Promise.resolve<[BomSource, PublishedFilesDocument|null]>([current.bom||[], current.published??null]) : bomAndPublished(),
         opts.kind && opts.kind!=='preflight' ? Promise.resolve(current.preflight||{}) : loadDeliverableItem('preflight',paths.preflight,!!opts.force,owns)
       ]);
       if(!owns()) return null;
-      setBuilderDocs('_deliv', {bom, preflight:pf, sourceFailed:hasDelivFailures(), failures:delivFailures()});
+      setBuilderDocs('_deliv', {bom, preflight:pf, published, sourceFailed:hasDelivFailures(), failures:delivFailures()});
       return BUILDER_DOCS_STATE._deliv;
     })();
     try{ return await request.promise; }
@@ -265,6 +299,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
   const BOM_3D_CUBE='<span class="bom3d" role="img" aria-label="3D view"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg></span>';
 
   let catalogue: CatalogueSnapshot | null=null;
+  onContributorArrived(()=>{ if(SURFACES_STATE.delivOn&&BUILDER_DOCS_STATE._deliv){ buildBomTable(); buildFilesSection(); } });
   function askCatalogue(): void {
     void loadCatalogue().then(snapshot=>{
       if(!snapshot||JSON.stringify(snapshot)===JSON.stringify(catalogue)) return;
@@ -457,9 +492,9 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       if(note) note.textContent='This list updates automatically from the parts in your selected configuration.';
       return;
     }
-    const sections=bomSections();
+    const sections=bomSections(downloadBomRows());
     const cats=sections.flatMap(section=>section.categories) as BomCategory[];
-    const nativeIssue=bomNativeIssue();
+    const nativeIssue=downloadBomIssue();
     if(nativeIssue){
       host.replaceChildren(actionDetailsEl({
         className:'deliv-failure',
@@ -543,14 +578,14 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       const folder=packageFolder(file);
       folders.set(folder, (folders.get(folder)||0)+1);
     });
-    folders.set(PACKAGE_BOM_FOLDER, 1);
+    if(!currentPublishedBuild()) folders.set(PACKAGE_BOM_FOLDER, 1);
     generatedPackageFiles().forEach(file=>folders.set(file.folder, (folders.get(file.folder)||0)+1));
     const wholeBuild=offeredWholeBuild();
     if(wholeBuild) folders.set(STEP_FOLDER, (folders.get(STEP_FOLDER)||0)+1);
     const ordered=[...folders.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
     const report=currentPackageReport(), missing=new Map<string,number>();
     if(report){
-      report.failures.forEach(failure=>{ const folder=packageFolder({category:String(failure.category||''), url:String(failure.url||'')}); missing.set(folder,(missing.get(folder)||0)+1); });
+      report.failures.forEach(failure=>{ const folder=packageFolder({category:String(failure.category||''), url:String(failure.url||''), published:failure.published===true, folder:String(failure.folder||'')}); missing.set(folder,(missing.get(folder)||0)+1); });
       if(wholeBuild&&report.stepNote) missing.set(STEP_FOLDER,(missing.get(STEP_FOLDER)||0)+1);
     }
     const folderNote=(folder: string, count: number): string=>
@@ -588,7 +623,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       return;
     }
     const files=offeredFileParts();
-    const nativeIssue=bomNativeIssue();
+    const nativeIssue=downloadBomIssue();
     if(nativeIssue){
       setPackageProgress(held?'':'Resolve the BOM issue before packaging files.', null);
       btn.disabled=true;
@@ -650,6 +685,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     readonly wholeBuild: boolean;
     readonly generated: readonly ReturnType<typeof generatedPackageFiles>[number][];
     readonly bomCsvText: string;
+    readonly published: boolean;
     readonly noticeText: string;
     readonly publicLink: string;
     readonly stepFileName: string;
@@ -705,6 +741,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       dataset, datasetKey, projectLabel:label, buildId, stem,
       rows:Object.freeze(rows), wholeBuild, generated:Object.freeze(generated),
       bomCsvText:bomCsv(),
+      published:!!currentPublishedBuild(),
       noticeText:packageNoticeText({label, repo:source&&source.repo, repoLicense:source&&source.repoLicense}, rows.map(row=>row.url)),
       publicLink:publicBuildLink(),
       stepFileName,
@@ -872,8 +909,30 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       }
       const folderFor=(row: DeliveryFileRow): ZipFolder=>zip.folder(packageFolder(row));
       const failed: FailureLike[]=[]; let done=0; const total=rows.length, CONC=3, TIMEOUT=30000;
+      const bases=new Map<string,Promise<ArrayBuffer>>();
+      const baseOf=(url: string, signal: AbortSignal): Promise<ArrayBuffer>=>{
+        let got=bases.get(url);
+        if(!got){
+          got=fetch(rawFileUrl(url),{signal}).then(resp=>{
+            if(!resp.ok){ const err: ErrorWithStatus=new Error('HTTP '+resp.status); err.status=resp.status; throw err; }
+            return resp.arrayBuffer();
+          });
+          bases.set(url,got);
+        }
+        return got;
+      };
       const fetchOne=async (row: DeliveryFileRow): Promise<void>=>{
         const ctrl=new AbortController(), to=setTimeout(()=>ctrl.abort(),TIMEOUT);
+        const made=(row as {generate?: {base:string;axis:number;cuts:number[];deltaMm:number}}).generate;
+        if(made){
+          try{
+            const base=readStl(await baseOf(made.base, ctrl.signal));
+            folderFor(row).file(packagedFileName(row), writeStl(stretchTriangles(base, made.axis, made.cuts, made.deltaMm), THEME.name+': '+String(row.name||'')).slice().buffer);
+          }
+          catch(e){ failed.push(Object.assign(fetchFailure('file', row.url, e), {name:row.name||fileName(row.url), category:row.category||''})); }
+          finally{ clearTimeout(to); done++; setP('Fetching the files · '+done+' of '+total+'…', fetchFrom+(DL_FETCH_TO-fetchFrom)*(done/total)); }
+          return;
+        }
         try{
           const resp=await fetch(rawFileUrl(row.url),{signal:ctrl.signal});
           if(!resp.ok){
@@ -883,11 +942,11 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
           }
           folderFor(row).file(packagedFileName(row), await resp.arrayBuffer());
         }
-        catch(e){ failed.push(Object.assign(fetchFailure('file', row.url, e), {name:row.name||fileName(row.url), category:row.category||''})); }
+        catch(e){ failed.push(Object.assign(fetchFailure('file', row.url, e), {name:row.name||fileName(row.url), category:row.category||'', ...((row as {published?: unknown}).published ? {published:true, folder:String((row as {folder?: unknown}).folder||'')} : {})})); }
         finally{ clearTimeout(to); done++; setP('Fetching the files · '+done+' of '+total+'…', fetchFrom+(DL_FETCH_TO-fetchFrom)*(done/total)); }
       };
       for(let i=0;i<rows.length;i+=CONC) await Promise.all(rows.slice(i,i+CONC).map(fetchOne));
-      zip.file(PACKAGE_BOM_FOLDER+'/'+PACKAGE_BOM_NAME, snapshot.bomCsvText);
+      if(!snapshot.published) zip.file(PACKAGE_BOM_FOLDER+'/'+PACKAGE_BOM_NAME, snapshot.bomCsvText);
       zip.file(PACKAGE_NOTICE_NAME, snapshot.noticeText);
       generated.forEach(file=>zip.folder(file.folder).file(file.name, file.text));
       const link=snapshot.publicLink;
@@ -980,10 +1039,10 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     setProjectJourney(activePhase);
     renderBuildChoiceStrip('delivChoiceStrip');
     const dn=$('delivName'); if(dn) dn.textContent=buildName();
-    const deliverableIntro=packageWithheld()
+    const deliverableIntro=()=>packageWithheld()
       ? copyText('builder.page.download-bom', 'intro', 'The parts list for your selected configuration.')
       : 'Everything your configuration needs, generated from the resolved build.';
-    setPageIntro('delivHd', activePhase||'Download', deliverableIntro);
+    setPageIntro('delivHd', activePhase||'Download', deliverableIntro());
     if(options.showDeliverablesCrumbs ? options.showDeliverablesCrumbs() : true){
       setCrumbs('delivHd', [
         {label:'All projects', onClick:gotoProjects, to:'projects'},
@@ -1003,7 +1062,7 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       buildBomTable(); buildPreflight(); buildFilesSection();
       const phase=projectSurfacePhase('builder.download');
       setProjectJourney(phase);
-      setPageIntro('delivHd', phase||'Download', deliverableIntro);
+      setPageIntro('delivHd', phase||'Download', deliverableIntro());
     } });
   }
 

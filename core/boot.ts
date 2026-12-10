@@ -11,6 +11,7 @@ import { documentRefusal } from './doc-check.js';
 import { loadBuilderCopy } from './builder-copy.js';
 import { addCell } from './instance.js';
 import { syncParametricScene } from './parametric-scene.js';
+import { syncContributors } from './contributors.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './frame-geometry.js';
@@ -107,6 +108,7 @@ function tagVariant(vi:number,vkey:string,info:VariantManifest,root:THREE.Object
 export function setBuildState(spec:BuildSpec|null|undefined){
   setModel('BUILD', spec||null);
   const frame=frameScene?.syncFrameScene()??null;
+  syncContributors();
   const gantryChanged=printerGantry?.syncPrinterGantry()??false;
   syncParametricScene();
   syncSceneAssetSeats(spec?.config||{});

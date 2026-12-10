@@ -1,6 +1,6 @@
 import { frameSizeTranslation } from './z-corner.js';
-import { codePositions, configCode, parseConfigCode, type BuildMatrix } from './build-lanes.js';
-import { must } from './checked.js';
+import { codePositions, codePositionsOf, configCode, parseConfigCode, type BuildMatrix, type MatrixAxis } from './build-lanes.js';
+import { at, must } from './checked.js';
 import { FRAME_AXES } from './frame-config.js';
 import { buildFrameModel, type FrameInput, type FrameModel } from './frame-model.js';
 import type { FramePlacement } from './frame-placement.js';
@@ -15,7 +15,7 @@ interface PrinterGantrySelection {
 
 export function upgradePrinterCode(matrix:BuildMatrix,code:unknown):unknown{
   const parts=String(code||'').split('-');
-  if(![10,14].includes(parts.length)||!matrix.axes?.some(a=>a.id==='protrusion')) return migrateDoorNone(matrix,withFinish(matrix,code));
+  if(![10,14].includes(parts.length)||!matrix.axes?.some(a=>a.id==='protrusion')) return migrateDoorNone(matrix,withLateFields(matrix,code));
   const ids=['family','vertical','horizontal','door','doorprofile','brackets','panel','gasket','spacing','coverage'];
   const door=matrix.axes.find(a=>a.id===FRAME_AXES.door);
   const dropped=!!door&&!door.values?.some(v=>v.code==='N')&&parts[3]==='N';
@@ -37,14 +37,37 @@ function migrateDoorNone(matrix:BuildMatrix,code:unknown):unknown{
   return parts.join('-');
 }
 
-function withFinish(matrix:BuildMatrix,code:unknown):unknown{
-  const order=codePositions(matrix), at=order.indexOf(FRAME_AXES.finish);
-  if(code==null||at<0||at!==order.length-1) return code;
-  const parts=String(code).split('-'), token=parts[at];
-  if(parts.length<at||token!==undefined&&!/^\d+$/.test(token)) return code;
-  const axis=must(matrix.axes?.find(a=>a.id===FRAME_AXES.finish),'the finish field');
-  const fallback=must(axis.values?.find(v=>v.default)||axis.values?.[0],'the finish default').code;
-  return [...parts.slice(0,at),fallback,...parts.slice(at)].join('-');
+function appendedInclude(axis:MatrixAxis|undefined):boolean{
+  const codes=(axis?.values||[]).map(value=>value.code).sort().join();
+  return !!axis&&axis.id.startsWith('with_')&&codes==='N,Y'&&axis.values.find(value=>value.default)?.code==='N';
+}
+
+function withLateFields(matrix:BuildMatrix,code:unknown):unknown{
+  if(code==null||code==='') return code;
+  const parts=String(code).split('-');
+  const order=codePositions(matrix);
+  const axisAt=(position:string)=>matrix.axes?.find(axis=>codePositionsOf(axis).includes(position));
+  let first=order.length;
+  while(first>0){
+    const axis=axisAt(at(order,first-1));
+    if(!appendedInclude(axis)&&axis?.id!==FRAME_AXES.finish) break;
+    first--;
+  }
+  if(first===order.length||parts.length<first) return code;
+  let present=0;
+  for(let index=first;index<order.length;index++){
+    const token=parts[index];
+    if(token==null||/^\d+$/.test(token)) break;
+    const axis=must(axisAt(at(order,index)),'the late field at '+index);
+    if(!axis.values.some(value=>value.code===token.toUpperCase())) return code;
+    present++;
+  }
+  if(first+present===order.length) return code;
+  const defaults=order.slice(first+present).map(position=>{
+    const axis=must(axisAt(position),'the late field '+position);
+    return must(axis.values.find(value=>value.default)||axis.values[0],'the default of '+axis.id).code;
+  });
+  return [...parts.slice(0,first+present),...defaults,...parts.slice(first+present)].join('-');
 }
 
 const STATIONS:readonly (readonly [string,string,string?])[]=[

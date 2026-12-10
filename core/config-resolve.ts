@@ -3,9 +3,9 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
-import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig } from './build-lanes.js';
+import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig, sizeKeyed } from './build-lanes.js';
 import type { BuildConfig } from './build-lanes.js';
-import { clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
+import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
 import { upgradePrinterCode } from './printer-config.js';
 import type * as THREE from 'three';
 
@@ -14,6 +14,7 @@ export interface CapturedVariantPart { vis:boolean;pos:THREE.Vector3[] }
 export function defCfg():BuildConfig{ const config:BuildConfig={}; (MATRIX_STATE.MAT?MATRIX_STATE.MAT.axes:[]).forEach(axis=>{ const values=axis.values||[], fallback=values.find(value=>value.default)||values[0]; if(fallback) config[axis.id]=fallback.code; }); return config; }
 export function optExclusions(){ return optionExclusions(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg); }
 export function normalizeCfg(sticky?:string){ if(!MATRIX_STATE.MAT) return;
+  applySizeKeys(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,CONFIGURATION_STATE.cfgSize);
   const resolved=resolveBuildConfig(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg,sticky);
   MATRIX_STATE.MAT.axes.forEach(axis=>{ const code=resolved[axis.id]; if(code!=null&&code!==CONFIGURATION_STATE.treeCfg[axis.id]) CONFIGURATION_STATE.treeCfg[axis.id]=code; }); }
 let cfgIntent:BuildConfig|null=null, cfgIntentLeft='';
@@ -46,7 +47,7 @@ export function applyCfgCode(code:unknown){
 export function cfgCodeHonoured(code:unknown){
   if(PROJECT_STATE.DS?.generated==='frame'&&MATRIX_STATE.MAT) code=upgradePrinterCode(MATRIX_STATE.MAT,code);
   const parsed=parseConfigCode(MATRIX_STATE.MAT,code); if(!parsed) return false;
-  return (MATRIX_STATE.MAT?.axes||[]).every(axis=>parsed[axis.id]!==undefined)
+  return (MATRIX_STATE.MAT?.axes||[]).every(axis=>sizeKeyed(axis)||parsed[axis.id]!==undefined)
     && Object.entries(parsed).every(([axis,value])=>CONFIGURATION_STATE.treeCfg[axis]===value)
     && matrixDimensions(MATRIX_STATE.MAT).every((dim,index)=>{ const spelled=dimensionTail(MATRIX_STATE.MAT,code)[index];
       const raw=spelled==null||String(spelled).trim()==='' ? NaN : Number(spelled);

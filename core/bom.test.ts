@@ -6,7 +6,8 @@ import { setAuthored } from './state-authored.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
+import type { BomSizeLaw } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { at, must } from './checked.js';
 // The loaded sequence, read where the test expects it present (the owner types it nullable).
@@ -680,4 +681,41 @@ test('validateBomDocument and validateManifestDocument refuse malformed shapes w
   assert.ok(validateManifestDocument({v:{variant:1,doc:2,objects:{a:3},parts:[
     {occId:1,rel:[2],ungrouped:'no',cfg:{a:1},m:[1,2],c:[1,2],meshFrame:{matrixMm:[1],geometryId:'',geometryHash:'',referenceHash:''}}
   ]}}).length>=10);
+});
+
+test('a parametric project buys its strips and sheets at the build\'s size',()=>{
+  const sized={at:{build_x:250,build_y:250,build_z:250},
+    lengths:{tape_side:{supply:'Foam tape',mm:1529.6,per:{build_y:2,build_z:2}},strip:{supply:'VHB tape',mm:86.2}},
+    sheets:{side_panel:{thicknessMm:3,cut:[{mm:384,per:{build_y:1}},{mm:404,per:{build_z:1}}] as [BomSizeLaw,BomSizeLaw]}},
+    supplies:{'Foam tape':{roundUpM:1},'VHB tape':{roundUpM:0.5}}};
+  const sampleRows=[{name:'tape_side',quantity:2},{name:'strip',quantity:14},{name:'side_panel',quantity:2},{name:'clip',quantity:60}];
+  const sizedAt=sizedBomRows(sampleRows,sized,{build_x:320,build_y:290,build_z:335});
+  assert.deepEqual(sizedAt.rows.map(row=>row.name),['side_panel','clip'],'strips leave the piece lines');
+  assert.equal(sizedAt.rows[0]?.description,'3 mm sheet, cut to 489 \u00d7 424 mm');
+  assert.equal(Math.round((sizedAt.lengths.get('Foam tape')??0)*10)/10,2*(1529.6+2*40+2*85));
+  assert.equal(Math.round((sizedAt.lengths.get('VHB tape')??0)*10)/10,1206.8);
+  const source={data:[],rules:{sized,supplies:[{name:'Foam tape',category:'Parts',unit:'m',quantityFrom:'sizedLength'},{name:'VHB tape',category:'Parts',unit:'m',quantityFrom:'sizedLength'}]}};
+  assert.deepEqual(supplyRows(source,{},sizedAt.lengths).map(row=>[row.name,row.quantity,row.unit]),[['Foam tape',4,'m'],['VHB tape',1.5,'m']],'rounded up to what each is bought in');
+  assert.deepEqual(sizeLawMm({mm:404,per:{build_z:1}},sized.at,{}),404,'a size without the dimension reads the rules\' own');
+});
+
+test('a printed straight is one line per length: its released file where released, else made from the nearest base that reaches it',()=>{
+  const prints={root:'files/',files:{clip:'STLs/clip.stl'},
+    types:{side:{label:'Horizontal side',folder:'STLs/Horizontals',stem:'horizontal_side',axis:1,
+      released:[{mm:278,file:'STLs/H/250.stl'},{mm:328,file:'STLs/H/300.stl'}],
+      bases:[{mm:328,file:'STLs/H/300.stl',cuts:[-180,10],minMm:300},{mm:378,file:'STLs/H/350.stl',cuts:[-200,25],minMm:300}]}},
+    occurrences:{a:{type:'side',mm:278,per:{build_x:1}},b:{type:'side',mm:278,per:{build_y:1}},c:{type:'side',mm:278,per:{build_y:1}}}};
+  const sized={at:{build_x:250,build_y:250,build_z:250},prints};
+  const sampleRows=[{name:'side_x8',componentId:'cmp_side',quantity:3,category:'Parts'},{name:'clip',componentId:'cmp_clip',quantity:60,category:'Parts'}];
+  const view={ids:['occ|a','occ|b','occ|c'],itemOf:()=>'cmp_side'};
+  const sizedAt=sizedBomRows(sampleRows,sized,{build_x:300,build_y:290,build_z:250},view).rows;
+  assert.deepEqual(sizedAt.map(row=>[row.name,row.quantity]),[['Horizontal side 318 mm',2],['Horizontal side 328 mm',1],['clip',60]]);
+  assert.equal(sizedAt[1]?.url,'files/STLs/H/300.stl','a released length is the released file');
+  assert.equal(sizedAt[1]?.generate,undefined);
+  assert.deepEqual(sizedAt[0]?.generate,{base:'files/STLs/H/300.stl',axis:1,cuts:[-180,10],deltaMm:-10},'another is made from the nearest base');
+  assert.notEqual(sizedAt[0]?.componentId,sizedAt[1]?.componentId,'two lengths are two parts');
+  assert.equal(sizedAt[2]?.url,'files/STLs/clip.stl');
+  const short=sizedBomRows(sampleRows,sized,{build_x:260,build_y:260,build_z:250},view).rows;
+  assert.ok(short[0]?.note?.includes('No file reaches 288 mm'),'a length no base reaches says so and carries no file');
+  assert.equal(short[0]?.url,undefined);
 });

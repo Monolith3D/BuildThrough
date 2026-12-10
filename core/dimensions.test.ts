@@ -170,3 +170,28 @@ test('when: a number the choices made leave without meaning', () => {
   assert.equal(cfgCode(), 'A-Y-400-350-250-100');
   setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
 });
+
+test('a size-keyed field: the sizes pick the stored geometry, and an ungenerated size picks none', async () => {
+  const { applySizeKeys }=await import('./dimensions.js');
+  const { codePositions, resolveBuildConfig, unstoredSizeKey }=await import('./build-lanes.js');
+  const { validateMatrixDocument }=await import('./matrix-document.js');
+  const keyed={version:1, sections:[], rows:[],
+    axes:[{id:'family', values:[{code:'FL', default:true}, {code:'FI'}]},
+      {id:'size', fromDimensions:['build_x','build_y','build_z'], values:[{code:'250X250X250', default:true}, {code:'300X400X350'}]}],
+    dimensions:['build_x','build_y','build_z'].map(id=>({id, min:150, max:600, step:50, default:250}))};
+  assert.deepEqual(validateMatrixDocument(keyed), []);
+  assert.deepEqual(codePositions(keyed), ['family'], 'the tail spells the sizes, so the code does not');
+  const sampleCfg={family:'FI', size:'250X250X250'};
+  assert.equal(applySizeKeys(keyed, sampleCfg, {build_x:300, build_y:400, build_z:350}), true);
+  assert.equal(sampleCfg.size, '300X400X350');
+  assert.equal(unstoredSizeKey(keyed, sampleCfg), null);
+  applySizeKeys(keyed, sampleCfg, {build_x:300, build_y:400, build_z:351});
+  assert.equal(must(unstoredSizeKey(keyed, sampleCfg), 'unstored').id, 'size', 'a typed size with no geometry is reported');
+  assert.equal(resolveBuildConfig(keyed, sampleCfg).size, '300X400X351', 'never moved onto the nearest stored size');
+  assert.equal(validateMatrixDocument({...keyed, axes:[{id:'size', fromDimensions:['depth'], values:[{code:'1'}]}]}).length, 1);
+  const { parseConfigCode }=await import('./build-lanes.js');
+  const { dimensionTail }=await import('./dimensions.js');
+  assert.deepEqual(parseConfigCode(keyed, 'FI-300-400-350'), {family:'FI'}, 'an address reads its letters without the size field');
+  assert.deepEqual(dimensionTail(keyed, 'FI-300-400-350'), ['300','400','350']);
+  assert.deepEqual(dimensionTail(keyed, 'FI-300X400X350'), ['300','400','350'], 'an address that spelled the size as a letter names those sizes');
+});

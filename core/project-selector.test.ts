@@ -45,6 +45,7 @@ test('without the selector the shared pages name the project alone and leave for
   selector.installProjectSelectorHooks(null);
   assert.deepEqual(selector.projectCrumbs('alpha', 'Alpha Assembly'), [{ label: 'Alpha Assembly' }]);
   assert.equal(selector.takeSelectorIncludes('fixed-base'), null);
+  assert.equal(selector.takeSelectorSize('fixed-base'), null);
   assert.equal(selector.selectorBuildChoice('fixed-base', {}), null);
   assert.equal(selector.selectorBuildParts('fixed-base', {}), null, 'a build is one project');
   assert.equal(selector.projectName('alpha', 'Alpha Assembly'), 'Alpha Assembly');
@@ -59,6 +60,7 @@ test('the loaded selector names the way back to itself, the crumbs and the ticke
     leaveForProjects: replace => { calls.push(replace); },
     crumbs: (project, label) => [{ label: 'Fixed base' }, { label: `${project}:${label}` }],
     takeIncludes: project => project === 'fixed-base' ? { with_frame: 'Y' } : null,
+    takeSize: project => project === 'fixed-base' ? { build_x: 300 } : null,
     buildChoice: project => project === 'fixed-base' ? { id: 'printer', label: 'Printer', value: 'fixed-base', options: [], pick: value => { calls.push(value); } } : null,
     buildParts: project => project === 'fixed-base' ? [{ label: 'Frame', fields: ['with_frame'], guide: false }] : null,
   });
@@ -68,6 +70,8 @@ test('the loaded selector names the way back to itself, the crumbs and the ticke
     assert.deepEqual(calls, [true]);
     assert.deepEqual(selector.projectCrumbs('fixed-base', 'Fixed base'), [{ label: 'Fixed base' }, { label: 'fixed-base:Fixed base' }]);
     assert.deepEqual(selector.takeSelectorIncludes('fixed-base'), { with_frame: 'Y' });
+    assert.deepEqual(selector.takeSelectorSize('fixed-base'), { build_x: 300 });
+    assert.equal(selector.takeSelectorSize('alpha'), null);
     selector.selectorBuildChoice('fixed-base', {})?.pick('flying-base');
     assert.deepEqual(calls, [true, 'flying-base']);
     assert.equal(selector.selectorBuildChoice('alpha', {}), null);
@@ -97,4 +101,25 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.equal(reason('frame', 'addon'), 'Not with Addon');
   assert.deepEqual(picker.admissible([by('panels'), by('doors')], items), [], 'what needs the frame leaves with it');
   assert.deepEqual(picker.includeFields(bases['flying-base'], [by('flying-base-motion'), by('frame')]), { with_motion: 'Y', with_frame: 'Y', with_panels: 'N', with_doors: 'N' });
+  // A mod part that is its own project: one item, opening that project on its own, never beside a part it excludes.
+  const { PROJECTS } = await import('./projects.js');
+  const hadAlpha = Object.prototype.hasOwnProperty.call(PROJECTS, 'alpha');
+  const savedAlpha = PROJECTS['alpha'];
+  PROJECTS['alpha'] = { label: 'Alpha', sets: [] };
+  try {
+    const mod = { ...part('printed'), label: 'Printed', project: 'alpha', excludes: ['panels'] };
+    const withMod = { 'fixed-base': { ...bases['fixed-base'], parts: [...parts, mod] }, 'flying-base': { ...bases['flying-base'], parts: [...parts, mod] } };
+    const modItems = picker.pickItems(withMod, ['alpha']);
+    const printed = modItems.find(item => item.id === 'printed') ?? assert.fail('printed');
+    assert.equal(printed.opens, 'alpha');
+    assert.equal(modItems.filter(item => item.project === 'alpha').length, 0, 'its project is not listed again');
+    const panels = modItems.find(item => item.id === 'panels') ?? assert.fail('panels');
+    const frame = modItems.find(item => item.id === 'frame') ?? assert.fail('frame');
+    assert.equal(picker.lockReason(panels, [frame, printed], modItems), 'Not with Printed');
+    assert.equal(picker.lockReason(printed, [frame, panels], modItems), 'Not with Panels');
+    assert.equal(picker.lockReason(printed, [frame], modItems), '');
+  } finally {
+    if (hadAlpha && savedAlpha) PROJECTS['alpha'] = savedAlpha;
+    else delete PROJECTS['alpha'];
+  }
 });

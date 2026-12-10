@@ -1,5 +1,5 @@
-import { codePositions, matrixAxes } from './build-lanes.js';
-import type { BuildMatrix, MatrixDimension } from './build-lanes.js';
+import { codePositions, matrixAxes, sizeKeyed } from './build-lanes.js';
+import type { BuildConfig, BuildMatrix, MatrixDimension } from './build-lanes.js';
 
 interface DimensionSurfaceGate { available(surface:string):boolean;offered(surface:string):boolean }
 let surfaceGate:DimensionSurfaceGate|null=null;
@@ -70,5 +70,24 @@ export function parseDimensionCode(matrix:BuildMatrix|null|undefined,parts:reado
 
 export function dimensionTail(matrix:BuildMatrix|null|undefined,code:unknown):string[]{
   if(!matrixDimensions(matrix).length||!matrixAxes(matrix).length) return [];
-  return String(code??'').split('-').slice(codePositions(matrix).length);
+  const tail=String(code??'').split('-').slice(codePositions(matrix).length);
+  const keyed=tail.length===1?matrixAxes(matrix).find(axis=>sizeKeyed(axis)&&axis.values.some(value=>value.code.toUpperCase()===String(tail[0]).toUpperCase())):null;
+  if(!keyed) return tail;
+  const numbers=String(tail[0]).toUpperCase().split('X');
+  return matrixDimensions(matrix).map(dimension=>{ const at=(keyed.fromDimensions||[]).indexOf(dimension.id); return at<0?'':String(numbers[at]??''); });
+}
+
+export function applySizeKeys(matrix:BuildMatrix|null|undefined,config:BuildConfig,size:Record<string,number>|null|undefined):boolean{
+  const values=effectiveDimensionValues(matrix,size,config);
+  let changed=false;
+  matrixAxes(matrix).filter(sizeKeyed).forEach(axis=>{
+    const code=(axis.fromDimensions||[]).map(id=>String(values[id])).join('X');
+    if(config[axis.id]!==code){ config[axis.id]=code; changed=true; }
+  });
+  return changed;
+}
+
+export function unstoredSizeText(label:string,code:string,stored:readonly string[]):string{
+  const spell=(value:string)=>value.split('X').join(' × ')+' mm';
+  return `No ${label} geometry is generated at ${spell(code)}. Generated sizes: ${stored.map(spell).join(', ')}.`;
 }

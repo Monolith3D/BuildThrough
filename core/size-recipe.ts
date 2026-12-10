@@ -6,7 +6,8 @@ const SIZE_RECIPE_FORMAT='monolith-size-recipe-v1';
 export type Vec3=[number,number,number];
 export interface Box3 { min:Vec3;max:Vec3 }
 type SizeAnchor='min'|'mid'|'max'|number;
-type SizeAxisRule=SizeAnchor|readonly [SizeAnchor,SizeAnchor];
+interface SizeRegions { cuts:readonly number[];at:readonly SizeAnchor[] }
+type SizeAxisRule=SizeAnchor|readonly [SizeAnchor,SizeAnchor]|SizeRegions;
 interface SizeHold { dim:string;at:readonly number[];add:readonly (readonly number[])[] }
 interface SizePartRule { x:SizeAxisRule;y:SizeAxisRule;z:SizeAxisRule;hold?:readonly SizeHold[] }
 interface SizeFamily { tree:string;size:Readonly<Record<string,number>> }
@@ -25,7 +26,8 @@ export interface SizeRecipe {
   parts:Readonly<Record<string,Readonly<Record<string,SizePartRule>>>>;
 }
 
-interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];box:Box3 }
+interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];box:Box3;regions?:[SizedRegions|null,SizedRegions|null,SizedRegions|null] }
+export interface SizedRegions { cuts:readonly number[];moves:number[] }
 interface SizedMember {
   role:string;pos:string;profile:string;lengthMm:number;
   matrix:number[];
@@ -44,6 +46,9 @@ const AXES=['x','y','z'] as const;
 const isRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const finite=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value);
 const isAnchor=(value:unknown):value is SizeAnchor=>value==='min'||value==='mid'||value==='max'||finite(value);
+const isRegions=(value:unknown):value is SizeRegions=>isRecord(value)&&Array.isArray(value['cuts'])&&Array.isArray(value['at']);
+const regionsOk=(value:SizeRegions)=>value.cuts.every(finite)&&value.cuts.every((c,k)=>k===0||c>(value.cuts[k-1] as number))
+  &&value.at.length===value.cuts.length+1&&value.at.every(isAnchor);
 
 export function sizeRecipeProblems(doc:unknown):string[]{
   const problems:string[]=[];
@@ -72,8 +77,8 @@ export function sizeRecipeProblems(doc:unknown):string[]{
       if(!isRecord(rule)){ problems.push(`parts.${id}.${occ} must be an object`); continue; }
       for(const axis of AXES){
         const value=rule[axis];
-        const ok=isAnchor(value)||Array.isArray(value)&&value.length===2&&value.every(isAnchor);
-        if(!ok){ problems.push(`parts.${id}.${occ}.${axis} must be an anchor or two`); break; }
+        const ok=isAnchor(value)||Array.isArray(value)&&value.length===2&&value.every(isAnchor)||isRegions(value)&&regionsOk(value);
+        if(!ok){ problems.push(`parts.${id}.${occ}.${axis} must be an anchor, two, or ascending cuts with one anchor more`); break; }
       }
       const hold=rule['hold'];
       if(hold!==undefined&&!(Array.isArray(hold)&&hold.every(h=>isRecord(h)&&typeof h['dim']==='string'&&Array.isArray(h['at'])&&h['at'].length>0
@@ -192,8 +197,16 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
       for(let i=0;i<3;i++) held[i]=(held[i] as number)+(a[i] as number)-(b[i] as number);
     }
     const lo:Vec3=[0,0,0], hi:Vec3=[0,0,0], stretch:[boolean,boolean,boolean]=[false,false,false];
+    const regions:[SizedRegions|null,SizedRegions|null,SizedRegions|null]=[null,null,null];
     AXES.forEach((axis,i)=>{
       const r=rule[axis];
+      if(isRegions(r)){
+        const moves=r.at.map(a=>round4(anchorShift(i,a)+(held[i] as number)));
+        regions[i]={cuts:r.cuts,moves};
+        lo[i]=moves[0] as number; hi[i]=moves[moves.length-1] as number;
+        stretch[i]=new Set(r.at.map(anchorFraction)).size>1;
+        return;
+      }
       const pair=Array.isArray(r)?r as readonly [SizeAnchor,SizeAnchor]:[r as SizeAnchor,r as SizeAnchor] as const;
       lo[i]=round4(anchorShift(i,pair[0])+(held[i] as number));
       hi[i]=round4(anchorShift(i,pair[1])+(held[i] as number));
@@ -201,9 +214,15 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
     });
     const shift=[0,1,2].map(i=>round4(((lo[i] as number)+(hi[i] as number))/2)) as Vec3;
     const box:Box3={min:ref.min.map((v,i)=>v+(lo[i] as number)) as Vec3,max:ref.max.map((v,i)=>v+(hi[i] as number)) as Vec3};
-    parts.set(occId,{lo,hi,shift,stretch,box});
+    parts.set(occId,{lo,hi,shift,stretch,box,...(regions.some(Boolean)?{regions}:{})});
   }
   return {family,tree:fam.tree,size:at,reference,frame,referenceFrame,parts,members};
+}
+
+export function regionMove(regions:SizedRegions,x:number):number{
+  let k=0;
+  while(k<regions.cuts.length&&x>(regions.cuts[k] as number)) k++;
+  return regions.moves[k] as number;
 }
 
 export function stretchCut(values:ArrayLike<number>):number|null{

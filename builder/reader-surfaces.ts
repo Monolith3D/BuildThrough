@@ -12,7 +12,7 @@ import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at } from '../core/checked.js';
-import { aggregateBom, allFileParts } from '../core/bom.js';
+import { aggregateBom, allFileParts, downloadBomRows, publishedPackageState } from '../core/bom.js';
 import '../core/part-names.js';
 import '../core/doc-check.js';
 import { buildSpecFromMatrix } from '../core/build-resolve.js';
@@ -182,6 +182,8 @@ export interface FailureLike {
   message: string;
   name?: string;
   category?: string;
+  published?: boolean;
+  folder?: string;
 }
 
 export interface ErrorWithStatus extends Error {
@@ -282,7 +284,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   const onGuideEscape = options.onGuideEscape || (()=>histBack());
   const onDeliverablesEscape = options.onDeliverablesEscape || (()=>histBack());
   const onAboutEscape = options.onAboutEscape || (()=>histBack());
-  const packageWithheld = options.packageWithheld || (()=>isPhaseSurfaceWithheldForBuild('builder.download', String(PROJECT_STATE.projKey||''), CONFIGURATION_STATE.treeCfg));
+  const packageWithheld = options.packageWithheld || (()=>isPhaseSurfaceWithheldForBuild('builder.download', String(PROJECT_STATE.projKey||''), CONFIGURATION_STATE.treeCfg) || publishedPackageState()==='unpublished');
   const offeredFileParts=()=>packageWithheld() ? [] : allFileParts();
   const offeredWholeBuild=()=>!packageWithheld()&&stepDownloadOffered();
   const guidedSetup = options.guidedSetupEnabled || deployGuidedSetupEnabled;
@@ -334,7 +336,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   function currentProjectSurfaceIds(): Set<string> {
     let hasDownload=false, hasPrepare=false;
     if(deliverables()){
-      try{ hasDownload=aggregateBom().some(([,items])=>items&&items.length) || offeredFileParts().length>0; }catch(_){}
+      try{ hasDownload=aggregateBom(downloadBomRows()).some(([,items])=>items&&items.length) || offeredFileParts().length>0; }catch(_){}
       try{ const docs=BUILDER_DOCS_STATE._deliv&&BUILDER_DOCS_STATE._deliv.preflight; hasPrepare=!!(docs&&Object.values(docs).some(entry=>hasPreflightEntries(entry)&&entry.preflight.length)); }catch(_){}
     }
     const ids=new Set<string>([...phaseSurfaceAvailability({

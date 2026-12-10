@@ -12,10 +12,11 @@ import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
 import { matrixAxes, matrixTabs, tabIncludeField } from '../core/build-lanes.js';
+import { dimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { must } from '../core/checked.js';
 
 const BASES_INDEX='variants/_printers/bases.local.json';
-interface BasePart { id:string;label:string;note:string;fields:string[];requires:string[];perPrinter?:boolean;guide?:boolean }
+interface BasePart { id:string;label:string;note:string;fields:string[];requires:string[];perPrinter?:boolean;guide?:boolean;project?:string;pin?:Record<string,string|string[]>;excludes?:string[];context?:Record<string,string[]> }
 interface BaseRecord { label:string;printer:string;parts?:BasePart[] }
 type Bases=Record<string,BaseRecord>;
 interface BasesIndex { format:'monolith-bases-v1';bases:Bases }
@@ -31,7 +32,7 @@ async function loadBases():Promise<Bases>{
   return bases;
 }
 
-interface PickItem { id:string;label:string;note:string;cover:string;part:string;bases:string[];requires:string[];project?:string }
+interface PickItem { id:string;label:string;note:string;cover:string;part:string;bases:string[];requires:string[];project?:string;opens?:string;excludes?:string[] }
 
 const PARTS_DIR='variants/_printers/parts/';
 export function partCoverUrl(base:string,part:string):string{ return runtimeResourceURL(`${PARTS_DIR}${base}-${part}.jpg`); }
@@ -45,10 +46,13 @@ export function pickItems(all:Bases,projects:string[]=[]):PickItem[]{
     if(!part) continue;
     const shared=part.perPrinter?null:items.find(item=>!item.project&&item.id===part.id);
     if(shared){ shared.bases.push(base); continue; }
+    const opens=part.project&&PROJECTS[part.project]?part.project:'';
     items.push({id:part.perPrinter?`${base}-${part.id}`:part.id,label:part.perPrinter?`${part.label} for ${record.printer}`:part.label,note:part.note,
-      cover:partCoverUrl(base,part.id),part:part.id,bases:[base],requires:part.requires});
+      cover:opens?thumbnailUrl(String(DATASETS[PROJECTS[opens]?.sets[0]||'']?.base||''),0):partCoverUrl(base,part.id),part:part.id,bases:[base],requires:part.requires,
+      ...(opens?{opens}:{}),...(part.excludes?.length?{excludes:part.excludes}:{})});
   }
   const sources=new Set(Object.keys(all).map(base=>DATASETS[PROJECTS[base]?.sets[0]||'']?.printer?.source||''));
+  for(const record of Object.values(all)) for(const part of record.parts||[]) if(part.project) sources.add(part.project);
   for(const project of projects){
     if(platformProject(project)||sources.has(project)) continue;
     const dataset=DATASETS[PROJECTS[project]?.sets[0]||''];
@@ -76,6 +80,8 @@ export function lockReason(item:PickItem,picked:PickItem[],items:PickItem[]):str
     const fits=others.find(other=>!other.bases.some(base=>item.bases.includes(base)));
     return `Not with the ${fits?.label||listed(others.map(other=>other.label))}`;
   }
+  const clash=others.find(other=>item.excludes?.includes(other.part)||other.excludes?.includes(item.part));
+  if(clash) return `Not with ${clash.label}`;
   const missing=item.requires.filter(need=>!others.some(other=>other.part===need));
   return missing.length?`Needs the ${listed(missing.map(need=>items.find(other=>other.part===need)?.label||need))}`:'';
 }
@@ -107,6 +113,21 @@ function setPendingFields(project:string,fields:Record<string,string>):void{
     if(tabs&&typeof tabs==='object'&&tabs[project]){ delete tabs[project]; localStorage.setItem('monolith_builder_config_tab_v1',JSON.stringify(tabs)); }
   }catch(_){ }
 }
+const PENDING_SIZE='monolith.pendingSize';
+function setPendingSize(project:string,size:Record<string,number>|null):void{
+  try{
+    if(size) localStorage.setItem(PENDING_SIZE,JSON.stringify({project,size}));
+    else localStorage.removeItem(PENDING_SIZE);
+  }catch(_){ }
+}
+function takePendingSize(project:string):Record<string,number>|null{
+  try{
+    const raw=JSON.parse(localStorage.getItem(PENDING_SIZE)||'null') as {project?:string;size?:Record<string,unknown>}|null;
+    if(!raw||raw.project!==project||!raw.size||typeof raw.size!=='object') return null;
+    localStorage.removeItem(PENDING_SIZE);
+    return Object.fromEntries(Object.entries(raw.size).filter(([,value])=>typeof value==='number'&&Number.isFinite(value))) as Record<string,number>;
+  }catch(_){ return null; }
+}
 function takePendingFields(project:string):Record<string,string>|null{
   try{
     const raw=JSON.parse(localStorage.getItem(PENDING)||'null') as {project?:string;fields?:Record<string,string>}|null;
@@ -130,15 +151,16 @@ function boot(address:string,{replace=false}:{replace?:boolean}={}):void{
   location.reload();
 }
 
-function openBuild(base:string,fields:Record<string,string>,replace=false):void{
+function openBuild(base:string,fields:Record<string,string>,replace=false,size:Record<string,number>|null=null):void{
   setPendingFields(base,fields);
+  setPendingSize(base,size);
   const url=new URL(pickerAddress());
   url.hash=formatBuilderHash({project:base,view:'config'});
   boot(url.toString(),{replace});
 }
 
 function openItems(picked:PickItem[]):void{
-  const alone=picked.find(item=>item.project)?.project;
+  const alone=picked.find(item=>item.project)?.project||(picked.length===1?picked[0]?.opens:'');
   if(alone){
     const url=new URL(pickerAddress());
     url.hash=formatBuilderHash({project:alone,view:'builder'});
@@ -166,7 +188,8 @@ function printerChoice(project:string,config:Readonly<Record<string,unknown>>):B
       const fields=new Set(held.flatMap(item=>bases[project]?.parts?.find(part=>part.id===item.part)?.fields||[]));
       const pages=new Set(matrixTabs(MATRIX_STATE.MAT).filter(tab=>{ const include=tabIncludeField(MATRIX_STATE.MAT,tab); return !!include&&fields.has(include); }).map(tab=>tab.id));
       const answers=Object.fromEntries(matrixAxes(MATRIX_STATE.MAT).filter(axis=>axis.tab&&pages.has(axis.tab)&&typeof config[axis.id]==='string').map(axis=>[axis.id,String(config[axis.id])]));
-      openBuild(base,{...answers,...includeFields(must(bases[base],'printer build '+base),held)},true);
+      const size=matrixDimensions(MATRIX_STATE.MAT).length&&CONFIGURATION_STATE.cfgSize?dimensionValues(MATRIX_STATE.MAT,CONFIGURATION_STATE.cfgSize):null;
+      openBuild(base,{...answers,...includeFields(must(bases[base],'printer build '+base),held)},true,size);
     }};
 }
 
@@ -182,13 +205,15 @@ export async function installProjectPicker():Promise<PickItem[]>{
       return [{label:held.length?listed(held.map(item=>item.label)):label}];
     },
     takeIncludes:takePendingFields,
+    takeSize:takePendingSize,
     buildChoice:printerChoice,
     buildParts:(project,config)=>{
       const parts=bases[project]?.parts||[];
       if(!parts.length) return null;
       return includedItems(project,config,allItems).map(item=>{
         const part=parts.find(candidate=>candidate.id===item.part);
-        return {label:item.label,fields:part?.fields||[],guide:!!part?.guide};
+        const context=Object.fromEntries(Object.entries(part?.context||{}).map(([host,containers])=>[(parts.find(other=>other.id===host)?.fields||[]).join(','),containers]));
+        return {label:item.label,fields:part?.fields||[],guide:!!part?.guide,...(part?.project?{project:part.project,pin:part.pin||{},context}:{})};
       });
     },
   });

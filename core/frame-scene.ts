@@ -352,7 +352,7 @@ export function frameSceneBoxKey(){ return liveBox?liveBox.min.join(',')+'|'+liv
 
 const boxKey=(box:PlacementBox|null)=>box?box.min.join(',')+'|'+box.max.join(','):'';
 
-const FRAME_LAYER=1;
+export const FRAME_LAYER=1;
 function layerFrameMeshes(){
   if(!carriesOwnGantry()) return;
   const put=(mesh:THREE.Object3D)=>mesh.traverse(node=>node.layers.set(FRAME_LAYER));

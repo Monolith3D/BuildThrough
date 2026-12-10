@@ -10,7 +10,7 @@ import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at } from '../core/checked.js';
-import { bomNativeIssue, configuredBom, generatedPackageFiles } from '../core/bom.js';
+import { downloadBom, downloadBomIssue, generatedPackageFiles } from '../core/bom.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
@@ -32,6 +32,7 @@ import { buildChoiceCellHTML, buildChoiceRows, deliverablesFacts, deliverablesMe
 import type { BomCategory, ModeKeyResult, StageRun } from './reader-surfaces.js';
 import type { ReaderContext } from './reader-context.js';
 import { projectCrumbs, selectorBuildParts } from '../core/project-selector.js';
+import { contributorGuideHash } from '../core/contributors.js';
 
 export function createStagesScreen(R: ReaderContext): () => void {
   let options: ReaderContext['options'], $: ReaderContext['$'], enterSurface: ReaderContext['enterSurface'],
@@ -183,8 +184,8 @@ export function createStagesScreen(R: ReaderContext): () => void {
         pv:labels.deliverablesOpen
       };
     }
-    const cats=configuredBom() as BomCategory[];
-    const nativeIssue=bomNativeIssue();
+    const cats=downloadBom() as BomCategory[];
+    const nativeIssue=downloadBomIssue();
     if(nativeIssue){
       return {
         title:tileTitle,
@@ -505,7 +506,14 @@ export function createStagesScreen(R: ReaderContext): () => void {
         meta:escText(copyText('builder.tile.withheld-path', 'note', WITHHELD_PATH_NOTE)), pv:LOCKED_LABEL });
       wireTile(st, ()=>{}, true); host.appendChild(st);
     }
-    (parts||[]).filter(part=>part!==guidePart).forEach(part=>host.appendChild(partHead(part.label, 'No assembly guide yet. Its parts and cut files are in Download.')));
+    (parts||[]).filter(part=>part!==guidePart).forEach(part=>{
+      const own=part.project?contributorGuideHash(part):'';
+      host.appendChild(partHead(part.label, own?'Its own assembly guide, at this printer and size.':'No assembly guide yet. Its parts and cut files are in Download.'));
+      if(!own) return;
+      const tile=tileEl({ cls:'stagetile', coverCls:'stagecover', name:escText(part.label+' guide'), meta:escText('Opens its stages for this build'), pv:'Open' });
+      wireTile(tile, ()=>{ const url=new URL(location.href); url.hash=own; history.pushState(null,'',url.toString()); location.reload(); });
+      host.appendChild(tile);
+    });
     if(anyStage) activePhase=allDone?(projectSurfacePhase('builder.verify')||projectSurfacePhase('builder.stage-tiles')):(progressPhase||firstOpenPhase||projectSurfacePhase('builder.stage-tiles'));
     if(mustDownload&&!progressPhase) activePhase=projectSurfacePhase('builder.download')||activePhase;
     setProjectJourney(activePhase);

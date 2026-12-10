@@ -7,9 +7,10 @@ import { optExclusions, pickCfgValue } from './config-resolve.js';
 import { cfgDetail, cfgDetailId } from './config-detail.js';
 import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
-import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, tabIncludeField } from './build-lanes.js';
+import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey } from './build-lanes.js';
 import type { MatrixAxis, MatrixDimension, MatrixTab } from './build-lanes.js';
-import { clampDimension, dimensionApplies, dimensionValues, matrixDimensions, offeredDimensions, stepDimension } from './dimensions.js';
+import { contributorProblems, setLiveConfigPages } from './contributors.js';
+import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, matrixDimensions, offeredDimensions, stepDimension, unstoredSizeText } from './dimensions.js';
 import { runCommand } from './app-control.js';
 import { printerGantrySelection } from './printer-config.js';
 import { selectorBuildChoice } from './project-selector.js';
@@ -680,13 +681,14 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
     return !include || CONFIGURATION_STATE.treeCfg?.[include] !== 'N';
   });
   const leftOut = new Set(tabs.filter(tab => !inBuild.includes(tab)).map(tab => tab.id));
-  const allCells = configurableAxisStates(MATRIX_STATE.MAT.axes.filter(axis => !isIncludeField(MATRIX_STATE.MAT, axis.id)), ex);
+  const allCells = configurableAxisStates(MATRIX_STATE.MAT.axes.filter(axis => !isIncludeField(MATRIX_STATE.MAT, axis.id) && !sizeKeyed(axis)), ex);
   const allDimStates = offeredDimensions(MATRIX_STATE.MAT).map(dim => ({dim:dim.tabs ? {...dim, tab:fieldTab(MATRIX_STATE.MAT, dim, CONFIGURATION_STATE.treeCfg)||''} : dim, on:dimensionApplies(dim, CONFIGURATION_STATE.treeCfg)}));
   const live = ttl ? liveConfigTabs(inBuild, [
     ...allCells.map(state => ({tab:state.axis.tab, on:state.on})),
     ...allDimStates.map(state => ({tab:state.dim.tab, on:state.on}))
   ]) : [];
   const activeTab = activeConfigTab(live);
+  if(ttl) setLiveConfigPages(live.map(tab=>tab.id));
   if(ttl) setConfiguration('cfgPreviewTab', {...(CONFIGURATION_STATE.cfgPreviewTab||{}),[configTabScope()]:activeTab});
   const onPage = (field:{tab?:string}) => activeTab ? fieldOnTab(field, activeTab) : !leftOut.has(field.tab||'');
   const cells = allCells.filter(state => onPage(state.axis));
@@ -705,6 +707,7 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
   const setDim = (id:string, value:number) => {
     if(opts.sizeCommand){ runCommand(opts.sizeCommand, {key:id, value}); return; }
     setConfiguration('cfgSize', {...(CONFIGURATION_STATE.cfgSize||{}), [id]:value});
+    applySizeKeys(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize);
     rerender();
     preview();
   };
@@ -782,6 +785,21 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
     });
   }
   host.querySelector('[data-printer-clearance]')?.remove();
+  host.querySelector('[data-size-unstored]')?.remove();
+  const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
+  if(unstored && shownDims.length){
+    const notice=document.createElement('div');notice.className='cfgdn';
+    notice.dataset.sizeUnstored=unstored.id;notice.setAttribute('role','status');
+    notice.textContent=unstoredSizeText(String(PROJECT_STATE.DS?.label||'project'),String(CONFIGURATION_STATE.treeCfg[unstored.id]),unstored.values.map(value=>value.code));
+    host.appendChild(notice);
+  }
+  const problems=contributorProblems();
+  if(problems.length){
+    const notice=document.createElement('div');notice.className='cfgdn';
+    notice.dataset.sizeUnstored='contributors';notice.setAttribute('role','status');
+    notice.textContent=problems.join(' ');
+    host.appendChild(notice);
+  }
   const activeTabEntry = live.find(tab => tab.id === activeTab);
   if(PROJECT_STATE.DS?.generated==='frame'&&activeTabEntry&&MATRIX_STATE.MAT.axes.some(axis=>(axis.id==='family'||axis.id==='type'||axis.id==='shortshaft')&&axis.tab===activeTab)){
     const warnings=printerGantrySelection(CONFIGURATION_STATE.treeCfg||{},MATRIX_STATE.MAT).warnings;

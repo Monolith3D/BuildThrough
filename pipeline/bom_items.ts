@@ -278,6 +278,12 @@ export class SupplyItem {
 
 export interface SeparatePart { readonly container: string; readonly component: string; readonly name: string }
 
+function sizedRules(value: unknown): Dict | null {
+  if (value === null || value === undefined) return null;
+  if (!isObject(value) || !isObject(value['at'])) throw new BomRulesError('sized must be an object with an at size');
+  return value;
+}
+
 export class BomRules {
   readonly ignoreComponents: ReadonlySet<string>;
   readonly aliases: Readonly<Record<string, string>>;
@@ -287,9 +293,10 @@ export class BomRules {
   readonly assemblyComponents: ReadonlySet<string>;
   readonly purchasedComponents: ReadonlySet<string>;
   readonly ignoreContainers: ReadonlySet<string>;
+  readonly sized: Dict | null;
   readonly separateParts: readonly SeparatePart[];
 
-  constructor(fields: { ignoreComponents?: ReadonlySet<string>; aliases?: Record<string, string>; categories?: CategoryRules; supplies?: readonly SupplyItem[]; version?: number; assemblyComponents?: ReadonlySet<string>; purchasedComponents?: ReadonlySet<string>; ignoreContainers?: ReadonlySet<string>; separateParts?: readonly SeparatePart[] } = {}) {
+  constructor(fields: { ignoreComponents?: ReadonlySet<string>; aliases?: Record<string, string>; categories?: CategoryRules; supplies?: readonly SupplyItem[]; version?: number; assemblyComponents?: ReadonlySet<string>; purchasedComponents?: ReadonlySet<string>; ignoreContainers?: ReadonlySet<string>; separateParts?: readonly SeparatePart[]; sized?: Dict | null } = {}) {
     this.ignoreComponents = fields.ignoreComponents ?? new Set();
     this.aliases = fields.aliases ?? {};
     this.categories = fields.categories ?? new CategoryRules();
@@ -298,11 +305,12 @@ export class BomRules {
     this.assemblyComponents = fields.assemblyComponents ?? new Set();
     this.purchasedComponents = fields.purchasedComponents ?? new Set();
     this.ignoreContainers = fields.ignoreContainers ?? new Set();
+    this.sized = fields.sized ?? null;
     this.separateParts = fields.separateParts ?? [];
   }
 
   withCategories(categories: CategoryRules): BomRules {
-    return new BomRules({ ignoreComponents: this.ignoreComponents, aliases: { ...this.aliases }, categories, supplies: this.supplies, version: this.version, assemblyComponents: this.assemblyComponents, purchasedComponents: this.purchasedComponents, ignoreContainers: this.ignoreContainers, separateParts: this.separateParts });
+    return new BomRules({ ignoreComponents: this.ignoreComponents, aliases: { ...this.aliases }, categories, supplies: this.supplies, version: this.version, assemblyComponents: this.assemblyComponents, purchasedComponents: this.purchasedComponents, ignoreContainers: this.ignoreContainers, separateParts: this.separateParts, sized: this.sized });
   }
 
   alias(name: string): string | undefined {
@@ -359,6 +367,7 @@ export class BomRules {
       purchasedComponents: new Set((purchased as string[]).map(name => trimText(name))),
       ignoreContainers: new Set(containers.map(name => trimText(name))),
       separateParts,
+      sized: sizedRules(ownValue(document, 'sized', null)),
     });
   }
 
@@ -371,6 +380,7 @@ export class BomRules {
     if (this.assemblyComponents.size) document.assemblyComponents = [...this.assemblyComponents].sort(compareCodePoints);
     if (this.purchasedComponents.size) document.purchasedComponents = [...this.purchasedComponents].sort(compareCodePoints);
     if (this.ignoreContainers.size) document.ignoreContainers = [...this.ignoreContainers].sort(compareCodePoints);
+    if (this.sized) document.sized = this.sized;
     if (this.separateParts.length) {
       document.separateParts = [...this.separateParts]
         .sort((a, b) => compareCodePoints(a.container, b.container) || compareCodePoints(a.component, b.component))
@@ -382,7 +392,7 @@ export class BomRules {
   isEmpty(): boolean {
     return !this.ignoreComponents.size && !objectKeys(this.aliases).length
       && this.categories.isEmpty() && !this.supplies.length && !this.assemblyComponents.size && !this.purchasedComponents.size && !this.ignoreContainers.size
-      && !this.separateParts.length;
+      && !this.separateParts.length && !this.sized;
   }
 }
 

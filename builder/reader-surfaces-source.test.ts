@@ -286,8 +286,10 @@ test('the stage tracker', () => {
   // enter path and the load-settled path have to agree, or the kicker changes under the reader when the
   // deliverables finish loading.
   assert.match(source,/const activePhase=projectSurfacePhase\('builder\.download'\);/,'the page reads its phase from the one surface it is');
-  assert.match(source,/setPageIntro\('delivHd', activePhase\|\|'Download', deliverableIntro\);/,'and the eyebrow is that phase, not a literal naming two');
-  assert.match(source,/const phase=projectSurfacePhase\('builder\.download'\);[\s\S]{0,140}?setPageIntro\('delivHd', phase\|\|'Download', deliverableIntro\);/,'the load-settled path says the same thing, so the eyebrow does not change under the reader');
+  assert.match(source,/setPageIntro\('delivHd', activePhase\|\|'Download', deliverableIntro\(\)\);/,'and the eyebrow is that phase, not a literal naming two');
+  // The intro under it is read again once the documents load: a project that publishes its builds offers a package
+  // only for those (core/published-files.ts), which is known only then.
+  assert.match(source,/const phase=projectSurfacePhase\('builder\.download'\);[\s\S]{0,140}?setPageIntro\('delivHd', phase\|\|'Download', deliverableIntro\(\)\);/,'the load-settled path says the same thing, so the eyebrow does not change under the reader');
   assert.doesNotMatch(source,/builder\.prepare/,'and nothing on this surface claims the Prepare phase any more');
   assert.match(styles,/\.guidetile \.body::before\{ background-image:url\("data:image\/svg\+xml,[^}]*rx='1\.5'[^}]*rx='2'/,'Guided setup uses discrete rounded SVG bars instead of gradient smears');
   assert.match(styles,/\.cfgtile \.body::before\{ background-image:url\("data:image\/svg\+xml,[^}]*x='11' y='0' width='6' height='9' rx='2'/,'Configure uses the concept slider-bar SVG geometry');

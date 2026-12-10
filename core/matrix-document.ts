@@ -27,6 +27,7 @@ function validateAxis(axis:unknown,path:string,tabs:Set<string>):string[]{
   if(record.label!==undefined) problems.push(...requireString(record.label,childPath(path,'label')));
   problems.push(...validateTabRef(record.tab,childPath(path,'tab'),tabs));
   if(record.codeFields!==undefined) problems.push(...requireStringArray(record.codeFields,childPath(path,'codeFields'),{nonEmpty:true}));
+  if(record.fromDimensions!==undefined) problems.push(...requireStringArray(record.fromDimensions,childPath(path,'fromDimensions'),{nonEmpty:true}));
   if(record.labelsWhen!==undefined) problems.push(...requireRecord(record.labelsWhen,childPath(path,'labelsWhen')));
   const valuesPath=childPath(path,'values');
   const valueProblems=requireArray(record.values,valuesPath);
@@ -253,6 +254,13 @@ export function validateMatrixDocument(doc:unknown):string[]{
       });
     }
   }
+
+  const declared=new Set((Array.isArray(doc.dimensions)?doc.dimensions:[]).map(dimension=>isRecord(dimension)?dimension.id:null));
+  (Array.isArray(doc.axes)?doc.axes:[]).forEach((axis,index)=>{
+    if(isRecord(axis)&&Array.isArray(axis.fromDimensions)) axis.fromDimensions.forEach((id,at)=>{
+      if(!declared.has(id)) problems.push(problemAt(childPath(childPath(childPath('axes',index),'fromDimensions'),at),'names no size the tree declares: '+JSON.stringify(id)));
+    });
+  });
 
   const sectionProblems=requireArray(doc.sections,'sections');
   problems.push(...sectionProblems);

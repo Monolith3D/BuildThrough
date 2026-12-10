@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildFrameModel } from './frame-model.js';
 import { framePlacements } from './frame-placement.js';
-import { holdAt, sizeRecipeProblems, sizedScene, stretchCut } from './size-recipe.js';
+import { holdAt, regionMove, sizeRecipeProblems, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
+import { at, must } from './checked.js';
 
 const read=(file:string):any=>JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
 const recipe=read('tests/fixtures/enclosure/projects/enclosure/size_recipe.json') as SizeRecipe;
@@ -119,4 +120,22 @@ test('a part stretches in the widest span that holds none of its vertices',()=>{
   // A straight 100 long: its features at both ends (vertices at 0, 2, 5 and 90, 95, 100).
   assert.equal(stretchCut([0,2,5,90,95,100,0,5]),47.5);
   assert.equal(stretchCut([3,3,3]),null);
+});
+
+test('a part with regions moves each region with its own anchor, as the native split-and-pull construction does',()=>{
+  const family=at(Object.keys(recipe.families),0);
+  const occ=at(Object.keys(must(recipe.parts[family],'the first family')),0);
+  const rail:SizeRecipe={...recipe,parts:{...recipe.parts,[family]:{[occ]:{x:{cuts:[-75,-45,45,75],at:['min',0.25,'mid',0.75,'max']},y:'mid',z:'min'}}}};
+  assert.deepEqual(sizeRecipeProblems(rail),[]);
+  const ref=must(referenceBox(occ),'the reference box');
+  const base=must(recipe.families[family],'the family').size;
+  const wider=must(sizedScene(rail,{[recipe.axis]:family},{...base,build_x:Number(base['build_x'])+100},referenceBox),'the wider scene');
+  const part=must(wider.parts.get(occ),'the sized rail');
+  const region=must(at(must(part.regions,'the rail regions'),0),'the first region');
+  assert.deepEqual(region.moves,[-50,-25,0,25,50],'each region moves by its anchor of the 100 mm growth');
+  for(const [x,move] of [[-80,-50],[-60,-25],[0,0],[60,25],[80,50]] as const) assert.equal(regionMove(region,x),move);
+  assert.ok(Math.abs(at(part.box.min,0)-(at(ref.min,0)-50))<1e-6&&Math.abs(at(part.box.max,0)-(at(ref.max,0)+50))<1e-6,'the box follows the end regions');
+  assert.equal(part.stretch[0],true);
+  const bad={...rail,parts:{[family]:{[occ]:{x:{cuts:[10,5],at:['min','mid','max']},y:'mid',z:'min'}}}};
+  assert.ok(sizeRecipeProblems(bad).some(p=>p.includes('ascending cuts')),'cuts must ascend with one anchor more');
 });

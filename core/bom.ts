@@ -14,8 +14,11 @@ import { childPath, isRecord, problemAt, requireArray, requireBoolean, requireEn
 import type { BuildConfig } from './build-lanes.js';
 import { PROJECT_STATE } from './state-project.js';
 import { selectorBuildParts } from './project-selector.js';
+import { includedContributors, selectedContributorOccurrences } from './contributors.js';
 import { FRAME_KEY_PREFIX, carriesOwnGantry, frameBuild, frameBuildLines, frameGenerated } from './frame-build.js';
 import { frameCutFiles } from './frame-dxf.js';
+import { publishedBomItems, publishedBuildFor, publishedPackageFiles } from './published-files.js';
+import type { PublishedBuild, PublishedFilesDocument } from './published-files.js';
 import type { BuildPart } from './project-selector.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName } from './part-names.js';
 
@@ -39,6 +42,10 @@ export interface BomItem {
   perKit?:number;
   donor?:string;
   cadNames?:string[];
+  folder?:string;
+  published?:boolean;
+  fileFolder?:string;fileName?:string;
+  generate?:{base:string;axis:number;cuts:number[];deltaMm:number};
 }
 export interface ManifestPart extends BomItem {
   occId?:string;rel?:string[];comp?:string;path?:string;sourcePath?:string;sec?:string;fgroup?:string;
@@ -59,7 +66,24 @@ export interface BomDocumentRules {
   categories?:BomCategoryRules;supplies?:BomSupply[];
   purchasedComponents?:string[];ignoreContainers?:string[];
   separateParts?:Array<{container:string;component:string;name:string}>;
+  sized?:BomSizedRules;
 }
+export interface BomSizeLaw { mm:number;per?:Record<string,number> }
+export interface BomSizedRules {
+  at:Record<string,number>;
+  lengths?:Record<string,BomSizeLaw&{supply:string}>;
+  sheets?:Record<string,{thicknessMm:number;cut:[BomSizeLaw,BomSizeLaw]}>;
+  supplies?:Record<string,{roundUpM?:number}>;
+  prints?:BomPrints;
+}
+export interface BomPrints {
+  root:string;
+  release?:{repository:string;commit:string};
+  files:Record<string,string>;
+  types:Record<string,{label:string;folder:string;stem:string;axis:number;released:{mm:number;file:string}[];bases:{mm:number;file:string;cuts:number[];minMm?:number}[]}>;
+  occurrences:Record<string,BomSizeLaw&{type:string}>;
+}
+export interface BomOccurrenceView { ids:Iterable<string>;itemOf:(id:string)=>string|undefined }
 export interface BomDocument { schemaVersion?:number;data?:BomItem[];occurrences?:Record<string,BomOccurrenceRef>;rules?:BomDocumentRules }
 export type BomSource=BomItem[]|BomDocument;
 export interface BomOccurrenceItem { item:string;unit:string;row:BomItem }
@@ -297,6 +321,72 @@ export const SUPPLY_QUANTITY_UNAVAILABLE='Quantity unavailable for this build.';
 
 type SupplyQuantity={quantity:number}|{unavailable:string};
 
+const lengthText=(mm:number)=>String(Math.round(mm*1000)/1000);
+function printedStraights(prints:BomPrints,at:Record<string,number>,size:Readonly<Record<string,unknown>>|null|undefined,view:BomOccurrenceView):Map<string,BomItem[]>{
+  const groups=new Map<string,Map<string,{type:string;mm:number;count:number}>>();
+  for(const raw of view.ids){
+    const id=String(raw).replace(/^occ\|/,''), law=prints.occurrences[id], item=view.itemOf(id);
+    if(!law||!item||!prints.types[law.type]) continue;
+    const mm=Math.round(sizeLawMm(law,at,size)*1000)/1000, key=law.type+'|'+lengthText(mm);
+    const byItem=groups.get(item)||new Map<string,{type:string;mm:number;count:number}>();
+    const group=byItem.get(key)||{type:law.type,mm,count:0};
+    group.count++; byItem.set(key,group); groups.set(item,byItem);
+  }
+  const out=new Map<string,BomItem[]>();
+  groups.forEach((byItem,item)=>out.set(item,[...byItem.values()].sort((a,b)=>a.mm-b.mm).map(({type,mm,count})=>{
+    const kind=prints.types[type] as BomPrints['types'][string];
+    const fileName=`${kind.stem}_${lengthText(mm)}mm.stl`;
+    const line:BomItem={name:`${kind.label} ${lengthText(mm)} mm`,quantity:count,fileLabel:'STL',fileFolder:kind.folder,fileName};
+    const released=kind.released.find(entry=>Math.abs(entry.mm-mm)<0.01);
+    if(released) return {...line,url:prints.root+released.file,description:`Printed to ${lengthText(mm)} mm: the released ${released.file.split('/').pop()}.`};
+    const base=kind.bases.filter(entry=>mm>=(entry.minMm??-Infinity)).sort((a,b)=>Math.abs(a.mm-mm)-Math.abs(b.mm-mm))[0];
+    if(!base) return {...line,note:`No file reaches ${lengthText(mm)} mm: the released parts cannot be stretched to this length without closing a constant section.`};
+    return {...line,url:`${prints.root}${base.file}#${lengthText(mm)}mm`,
+      description:`Printed to ${lengthText(mm)} mm: made for this build from the released ${base.file.split('/').pop()}, stretched at its constant sections.`,
+      generate:{base:prints.root+base.file,axis:kind.axis,cuts:[...base.cuts],deltaMm:Math.round((mm-base.mm)*1000)/1000}};
+  })));
+  return out;
+}
+
+export function sizeLawMm(law:BomSizeLaw,at:Record<string,number>,size:Readonly<Record<string,unknown>>|null|undefined):number{
+  let mm=law.mm;
+  for(const [dim,per] of Object.entries(law.per||{})){
+    const value=size&&typeof size[dim]==='number'&&Number.isFinite(size[dim])?size[dim]:at[dim];
+    if(typeof value==='number'&&typeof at[dim]==='number') mm+=per*(value-at[dim]);
+  }
+  return mm;
+}
+const cutMm=(mm:number)=>String(Math.round(mm));
+
+export function sizedBomRows(rows:BomItem[],sized:BomSizedRules|null|undefined,size:Readonly<Record<string,unknown>>|null|undefined,view?:BomOccurrenceView):{rows:BomItem[];lengths:Map<string,number>}{
+  const lengths=new Map<string,number>();
+  if(!sized) return {rows,lengths};
+  const out:BomItem[]=[];
+  const rowOf=new Map<string,string>();
+  rows.forEach(row=>[row.componentId,...(row.mergedFrom||[])].forEach(id=>{ if(id&&row.componentId) rowOf.set(id,row.componentId); }));
+  const straights=sized.prints&&view?printedStraights(sized.prints,sized.at,size,{ids:[...view.ids],itemOf:id=>{ const item=view.itemOf(id); return item?rowOf.get(item)||item:undefined; }}):null;
+  for(const row of rows){
+    const name=String(row.name||'');
+    const made=straights?.get(String(row.componentId||''));
+    if(made){ out.push(...made.map(line=>{ const {mergedFrom:_m,cadNames:_c,...rest}=row; const own=`${String(row.componentId||'')}@${String(line.fileName||line.name||'')}`; return {...rest,...line,componentId:own,geomId:own}; })); continue; }
+    const file=sized.prints?.files[name];
+    if(file){ out.push({...row,url:sized.prints?.root+file,fileLabel:'STL'}); continue; }
+    const strip=sized.lengths?.[name];
+    if(strip){
+      lengths.set(strip.supply,(lengths.get(strip.supply)||0)+(Number(row.quantity)||0)*sizeLawMm(strip,sized.at,size));
+      continue;
+    }
+    const sheet=sized.sheets?.[name];
+    if(sheet){
+      const [a,b]=sheet.cut.map(law=>sizeLawMm(law,sized.at,size));
+      out.push({...row,description:`${sheet.thicknessMm} mm sheet, cut to ${cutMm(Math.max(a??0,b??0))} × ${cutMm(Math.min(a??0,b??0))} mm`});
+      continue;
+    }
+    out.push(row);
+  }
+  return {rows:out,lengths};
+}
+
 const SUPPLY_QUANTITIES:Record<string,()=>SupplyQuantity>={
   beltLength:()=>{
     const exact=exactBeltLength?exactBeltLength():null;
@@ -307,14 +397,22 @@ const SUPPLY_QUANTITIES:Record<string,()=>SupplyQuantity>={
   }
 };
 
-export function supplyRows(source:BomSource|null|undefined=bomSource(), cfg:Record<string,unknown>|null|undefined=CONFIGURATION_STATE.treeCfg):BomItem[]{
+function sizedSupply(name:string,measured:ReadonlyMap<string,number>,sized:BomSizedRules|null):SupplyQuantity{
+  const mm=measured.get(name)||0;
+  if(!(mm>0)) return {unavailable:''};
+  const step=sized?.supplies?.[name]?.roundUpM||0.1;
+  return {quantity:Math.round(Math.ceil(mm/1000/step-1e-9)*step*1000)/1000};
+}
+
+export function supplyRows(source:BomSource|null|undefined=bomSource(), cfg:Record<string,unknown>|null|undefined=CONFIGURATION_STATE.treeCfg,measured:ReadonlyMap<string,number>=new Map()):BomItem[]{
   const supplies=!source||Array.isArray(source)||!source.rules ? [] : source.rules.supplies;
+  const sized=!source||Array.isArray(source)||!source.rules ? null : source.rules.sized||null;
   if(!Array.isArray(supplies)) return [];
   const config=cfg||{};
   return supplies.filter(supply=>supply&&supply.name&&supply.category&&Object.entries(supply.when||{}).every(
     ([axis,codes])=>Array.isArray(codes)&&codes.map(String).includes(String(config[axis]??''))
   )).map(supply=>{
-    const compute=supply.quantityFrom?SUPPLY_QUANTITIES[supply.quantityFrom]:undefined;
+    const compute=supply.quantityFrom==='sizedLength'?()=>sizedSupply(String(supply.name),measured,sized):supply.quantityFrom?SUPPLY_QUANTITIES[supply.quantityFrom]:undefined;
     const answer:SupplyQuantity=supply.quantity!==undefined?{quantity:supply.quantity}:compute?compute():{unavailable:''};
     const row:BomItem={category:String(supply.category),name:String(supply.name)};
     if('quantity' in answer&&answer.quantity>0){
@@ -360,7 +458,10 @@ export function memberBomRows(member:BomMember):BomItem[]{
     message:BOM_ISSUE_MESSAGES[configured.reason||'']||'The configured BOM could not be generated from imported project data.'
   };
   if(!configured.applied) return [];
-  const rows=[...configured.rows,...supplyRows(member.source,member.cfg)];
+  const occurrenceMap=bomOccurrences(member.source);
+  const view:BomOccurrenceView={ids:member.occurrences,itemOf:id=>occurrenceMap?.[id]?.item};
+  const sized=sizedBomRows(configured.rows,!member.source||Array.isArray(member.source)?null:member.source.rules?.sized,CONFIGURATION_STATE.cfgSize,view);
+  const rows=[...sized.rows,...supplyRows(member.source,member.cfg,sized.lengths)];
   return member.project?rows.map(row=>({...row,project:member.project})):rows;
 }
 
@@ -373,6 +474,20 @@ function currentFrameBuild(){
 }
 const partOf=(parts:BuildPart[],include:string)=>parts.find(part=>part.fields.includes(include));
 
+function publishedFiles():PublishedFilesDocument|null{
+  return BUILDER_DOCS_STATE._deliv&&BUILDER_DOCS_STATE._deliv.published||null;
+}
+
+export function currentPublishedBuild(cfg:Record<string,unknown>|null|undefined=CONFIGURATION_STATE.treeCfg,size:Record<string,number>|null|undefined=CONFIGURATION_STATE.cfgSize):PublishedBuild|null{
+  if(buildParts()) return null;
+  return publishedBuildFor(publishedFiles(),MATRIX_STATE.MAT,cfg,size);
+}
+
+export function publishedPackageState():'published'|'unpublished'|'none'{
+  if(buildParts()||!publishedFiles()) return 'none';
+  return currentPublishedBuild()?'published':'unpublished';
+}
+
 export function currentBomRows():BomItem[]{
   const parts=buildParts();
   if(!parts) return memberBomRows(ownerBomMember());
@@ -384,8 +499,21 @@ export function currentBomRows():BomItem[]{
     const part=partOf(parts,line.include);
     return part?[{name:line.name,quantity:line.quantity,category:'self-sourced',componentId:FRAME_KEY_PREFIX+(line.piece||line.name),section:part.label}]:[];
   }):[];
-  return [...own,...frame];
+  const mods=includedContributors().flatMap(({part,contributor})=>memberBomRows({project:String(part.project),source:contributor.bom,manifest:contributor.slot.MANIFEST,
+    occurrences:selectedContributorOccurrences(contributor),geometryMeta:{},material:'',cfg:contributor.config}).map(row=>({...row,section:part.label})));
+  return [...own,...frame,...mods];
 }
+
+export function downloadBomRows():BomItem[]{
+  const doc=publishedFiles(), released=currentPublishedBuild();
+  return doc&&released?publishedBomItems(doc,released):currentBomRows();
+}
+
+export function downloadBomIssue(){
+  return publishedFiles()&&currentPublishedBuild()?null:bomNativeIssue();
+}
+
+export function downloadBom():Array<[string,BomItem[]]>{ return bomSections(downloadBomRows()).flatMap(section=>section.categories); }
 
 export interface GeneratedPackageFile { folder:string;name:string;text:string }
 export function generatedPackageFiles():GeneratedPackageFile[]{
@@ -597,13 +725,19 @@ export function configuredBom():Array<[string,BomItem[]]>{ return bomSections().
 
 export function allFileParts(){
   const seen=new Set<string>(), files:Array<BomItem&{url:string;fileLabel:string}>=[];
-  aggregateBom().flatMap(([category,items])=>items.map(item=>({category,...item}))).forEach(item=>{
+  aggregateBom(downloadBomRows()).flatMap(([category,items])=>items.map(item=>({category,...item}))).forEach(item=>{
     bomItemLinks(item).forEach(link=>{
       if(seen.has(link.url)) return;
       if(link.url!==item.url&&!isDownloadableFileUrl(link.url)) return;
       seen.add(link.url);
       files.push({...item,url:link.url,fileLabel:link.title});
     });
+  });
+  const doc=publishedFiles(), released=currentPublishedBuild();
+  if(doc&&released) publishedPackageFiles(doc,released).forEach(file=>{
+    if(seen.has(file.url)) return;
+    seen.add(file.url);
+    files.push(file);
   });
   return files;
 }
@@ -639,7 +773,7 @@ export function bomCsv(){
     const text=String(value==null?'':value);
     return /[",\n\r]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
   };
-  const groups=configuredBom();
+  const groups=downloadBom();
   const unquantified=(row:BomItem)=>row.quantity==null&&!!row.note;
   const everyRow=groups.flatMap(([,items])=>items.flatMap(item=>[item,...(item.kit?.items||[])]));
   const withNote=everyRow.some(unquantified);
@@ -667,6 +801,8 @@ export function packageFolder(row:BomItem|null|undefined):string{
   return row?.section ? row.section+'/'+folder : folder;
 }
 function fileKindFolder(row:BomItem|null|undefined):string{
+  if(row&&row.published&&row.folder) return row.folder;
+  if(row&&row.fileFolder) return row.fileFolder;
   const category=String(row&&row.category||'');
   const type=category+' '+String(row&&row.url||'');
   if(/DXF/i.test(type)) return 'DXFs';
@@ -781,6 +917,45 @@ function validateBomRow(row:unknown,path:string,{schema2}:{schema2:boolean}):str
   return problems;
 }
 
+function validateSizeLaw(law:unknown,path:string):string[]{
+  const shape=requireRecord(law,path);
+  if(shape.length) return shape;
+  const record=law as Record<string,unknown>;
+  const problems=requireFiniteNumber(record.mm,childPath(path,'mm'));
+  if(record.per!==undefined){
+    const perShape=requireRecord(record.per,childPath(path,'per'));
+    if(perShape.length) problems.push(...perShape);
+    else for(const [dim,value] of Object.entries(record.per as Record<string,unknown>)) problems.push(...requireFiniteNumber(value,childPath(childPath(path,'per'),dim)));
+  }
+  return problems;
+}
+function validateSizedRules(sized:unknown,path:string):string[]{
+  const shape=requireRecord(sized,path);
+  if(shape.length) return shape;
+  const record=sized as Record<string,unknown>;
+  const problems:string[]=[];
+  const atShape=requireRecord(record.at,childPath(path,'at'));
+  if(atShape.length) problems.push(...atShape);
+  else for(const [dim,value] of Object.entries(record.at as Record<string,unknown>)) problems.push(...requireFiniteNumber(value,childPath(childPath(path,'at'),dim)));
+  const each=(field:string,check:(entry:Record<string,unknown>,entryPath:string)=>string[])=>{
+    if(record[field]===undefined) return;
+    const fieldPath=childPath(path,field), fieldShape=requireRecord(record[field],fieldPath);
+    if(fieldShape.length){ problems.push(...fieldShape); return; }
+    for(const [name,entry] of Object.entries(record[field] as Record<string,unknown>)){
+      const entryPath=childPath(fieldPath,name), entryShape=requireRecord(entry,entryPath);
+      problems.push(...(entryShape.length?entryShape:check(entry as Record<string,unknown>,entryPath)));
+    }
+  };
+  each('lengths',(entry,entryPath)=>[...validateSizeLaw(entry,entryPath),...requireString(entry.supply,childPath(entryPath,'supply'),{nonEmpty:true})]);
+  each('sheets',(entry,entryPath)=>{
+    const out=requireFiniteNumber(entry.thicknessMm,childPath(entryPath,'thicknessMm'));
+    if(!Array.isArray(entry.cut)||entry.cut.length!==2) return [...out,problemAt(childPath(entryPath,'cut'),'must be two size laws')];
+    return [...out,...entry.cut.flatMap((law,index)=>validateSizeLaw(law,childPath(childPath(entryPath,'cut'),index)))];
+  });
+  each('supplies',(entry,entryPath)=>entry.roundUpM===undefined?[]:requireFiniteNumber(entry.roundUpM,childPath(entryPath,'roundUpM')));
+  return problems;
+}
+
 function validateBomRules(rules:unknown,path:string):string[]{
   const problems=requireRecord(rules,path);
   if(problems.length) return problems;
@@ -818,6 +993,7 @@ function validateBomRules(rules:unknown,path:string):string[]{
       if(categories.rules!==undefined) problems.push(...requireArray(categories.rules,childPath(catPath,'rules')));
     }
   }
+  if(record.sized!==undefined) problems.push(...validateSizedRules(record.sized,childPath(path,'sized')));
   if(record.supplies!==undefined){
     const suppliesPath=childPath(path,'supplies');
     const shape=requireArray(record.supplies,suppliesPath);

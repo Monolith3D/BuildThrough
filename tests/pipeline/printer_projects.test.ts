@@ -16,7 +16,7 @@ import { must } from '../../server/checked.ts';
 import { STANDARD_COMPONENTS_ENV } from '../../server/project_files.ts';
 import { buildConfigState, configCode, parseConfigCode, resolveBuildConfig, type BuildMatrix } from '../../core/build-lanes.js';
 import { frameTree } from '../../core/frame-tree.support.ts';
-import { applyFrameCompatibility } from '../../pipeline/build_printer_projects.ts';
+import { applyFrameCompatibility, applyMods } from '../../pipeline/build_printer_projects.ts';
 
 const tree = () => ({
   axes: [{ id: 'type', values: [{ code: 'FL', label: 'Flying' }, { code: 'FI', label: 'Fixed', default: true }] }, { id: 'drive', values: [{ code: '2' }, { code: 'A' }] }],
@@ -149,6 +149,29 @@ test('the synthetic pack fixture and empty printers read', () => {
   assert.equal(must(spec.parts['M5x8 BHCS'], 'spec.parts["M5x8 BHCS"]').libraryKey, 'fasteners/m5x8.sc');
   assert.equal(must(spec.parts['corner-single'], 'spec.parts["corner-single"]').libraryKey, 'brackets/corner-single.sc');
   assert.deepEqual(readPrinters().printers, {}, 'with no printers file named, no printer bases are built in');
+});
+
+test('applyMods adds a mod include field and page, keeps allowed values and holds declared sizes', () => {
+  const mods = [
+    { project: 'heater', pin: { mount: 'frame' }, requires: ['frame'] },
+    {
+      project: 'enclosure', part: 'printed_enclosure', label: 'Printed Enclosure',
+      pin: { family: 'FI' },
+      allows: { vertical: ['20'], horizontal: ['20'], with_panels: ['N'], with_doors: ['N'] },
+      requires: ['frame'], excludes: ['panels', 'doors'], holds: ['top_hat_extra'],
+      context: { frame: ['*_Frame'] }, sizes: ['build_x', 'build_y', 'build_z'],
+    },
+  ];
+  const sample = { ...frameTree(), codeOrder: [] as string[] };
+  for (const part of ['panels', 'doors']) { sample.axes.push({ id: `with_${part}`, values: [{ code: 'Y' }, { code: 'N' }] }); sample.rows.push({ id: `opt_with_${part}_Y`, kind: 'option', optAxis: `with_${part}`, optCode: 'Y', section: 'OPT', cells: {} }); }
+  applyMods(sample as Parameters<typeof applyMods>[0], mods);
+  assert.deepEqual((sample.tabs ?? []).map(tab => tab.id).slice(-1), ['printed_enclosure']);
+  const config = { ...Object.fromEntries(sample.axes.map(axis => [axis.id, must(axis.values[0], 'value').code])), with_printed_enclosure: 'Y' };
+  const out = [...buildConfigState(sample, config).exclusions].sort();
+  assert.deepEqual(out.filter(key => /^(vertical|horizontal|with_panels|with_doors)\|/.test(key)), ['horizontal|24', 'horizontal|M', 'vertical|44', 'vertical|44R', 'with_doors|Y', 'with_panels|Y']);
+  assert.deepEqual((sample.dimensions ?? []).find(d => d.id === 'top_hat_extra')?.when, { family: ['FI'], with_printed_enclosure: ['N'] }, 'the top hat stays stock');
+  assert.equal(resolveBuildConfig(sample, { ...config, with_printed_enclosure: 'N' }).with_printed_enclosure, 'N');
+  assert.deepEqual((sample.dimensions ?? []).find(d => d.id === 'build_z')?.tabs, ['frame', 'printed_enclosure'], 'Z stays reachable without the Frame');
 });
 
 test('a smart object\'s cells under a pin: never-selectable becomes never, not unconditional', async () => {

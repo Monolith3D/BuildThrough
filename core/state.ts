@@ -6,6 +6,7 @@ import type { AppCommand, SaveStatus, UiMode } from './app-control.js';
 import type { BuildSpec, MatrixDocument } from './build-resolve.js';
 import type { MaterialBucket, MaterialValues } from './materials.js';
 import type { BomDocument, BomItem, ManifestDocument } from './bom.js';
+import type { PublishedFilesDocument } from './published-files.js';
 import type { FaceGroupCatalog } from './face-highlights.js';
 import type { ScopedOperation } from './scoped-operations.js';
 import type { ThumbCaptureTarget } from './thumb-target.js';
@@ -105,7 +106,7 @@ interface BuilderVariantFrame {
 export interface BuilderFailure { kind:string;url:string;status:string|number;message:string;name?:string;category?:string }
 interface BuilderPreflightSection { id?:string;title?:string;items?:unknown[] }
 interface BuilderPreflightDocument { preflight:BuilderPreflightSection[];bom_mode?:string }
-export interface BuilderDeliverables { bom?:BomItem[]|BomDocument;preflight?:Record<string,BuilderPreflightDocument>;sourceFailed?:boolean;failures?:Record<string,BuilderFailure> }
+export interface BuilderDeliverables { bom?:BomItem[]|BomDocument;preflight?:Record<string,BuilderPreflightDocument>;published?:PublishedFilesDocument|null;sourceFailed?:boolean;failures?:Record<string,BuilderFailure> }
 export interface BuilderSequenceLoadStatus { reason:string;detail:string;recoveryAvailable:boolean;blocksSave?:boolean }
 interface BuilderLogicalBuildPath { config:BuildConfig;spec:BuildSpec }
 interface BuilderLogicalBuildPaths { matrix:MatrixDocument;registry:Map<string,BuilderRegistryEntry>;paths:BuilderLogicalBuildPath[] }
