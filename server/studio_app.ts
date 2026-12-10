@@ -25,8 +25,8 @@ import * as builderVersion from '../pipeline/builder_version.ts';
 import * as datasetRegistry from '../pipeline/dataset_registry.ts';
 import { configureRegistryBackupRoot } from '../pipeline/dataset_registry_write.ts';
 import { LOCAL_SETTINGS_NAME, localShare, mergeLocalBuilderSettings } from './dataset_documents.ts';
-import { BUILDER_FILES, DATA_DIR, areaFolder, builderFile, builderRegistry, documentPath, projectSource, projectsRoots, settingsWithProjects } from './project_files.ts';
-import { sharedNames, sharedRequest } from './network_share.ts';
+import { BUILDER_FILES, DATA_DIR, areaFolder, builderFile, builderRegistry, documentPath, folderName, projectSource, projectsRoots, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
+import { sharedNames, sharedPath, sharedRequest } from './network_share.ts';
 import { loadTheme, themePage, themeSettings, type SiteTheme } from './theme.ts';
 import { threePackageFile } from '../pipeline/three_package.ts';
 import { PART_STEP_DIR, partStepFile } from '../pipeline/frame_hardware_steps.ts';
@@ -43,6 +43,14 @@ const SHARED_UI_ASSETS: Record<string, string> = {
 };
 const READ_ONLY_TEXT = 'server is read-only (LAN serving)';
 const NOT_SHARED_TEXT = 'not shared with the network';
+const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail'];
+const PRINTER_BASES_INDEX = `${DATA_DIR}_printers/bases.local.json`;
+
+function injectAbsentFiles(html: string, files: readonly string[]): string {
+  if (!files.length || html.split('</head>').length !== 2) return html;
+  const tag = '<script type="application/json" id="builder-absent-files">' + JSON.stringify({ version: 1, files }).replace(/</g, '\\u003c') + '</script>';
+  return html.replace('</head>', () => tag + '</head>');
+}
 
 function mtimeSeconds(target: string): number {
   try {
@@ -853,6 +861,35 @@ class BuilderRequest {
     return path.join(base, ...parts);
   }
 
+  private absentOptionalFiles(): string[] {
+    let raw: Dict;
+    try {
+      raw = datasetRegistry.readRegistryDocument();
+    } catch {
+      return [];
+    }
+    const served = builderRegistry(raw);
+    const datasets = isObject(served['datasets']) ? served['datasets'] : {};
+    const candidates = new Set<string>([PRINTER_BASES_INDEX]);
+    const bases = new Set<string>();
+    for (const row of Object.values(datasets)) {
+      if (!isObject(row)) continue;
+      const base = filledText(row['base']).replace(/\/?$/, '/');
+      if (base && base !== '/') bases.add(base);
+    }
+    for (const base of bases) {
+      for (const kind of OPTIONAL_PROJECT_FILES) candidates.add(base + folderName(kind));
+    }
+    const absent: string[] = [];
+    for (const rel of candidates) {
+      if (appState.shared !== null && rel !== PRINTER_BASES_INDEX && !sharedPath(rel, raw)) continue;
+      if (appState.theme?.files.has(rel)) continue;
+      const target = BuilderRequest.dataFile(path.join(appState.dataRoot, ...rel.split('/')));
+      if (!isFile(target)) absent.push(rel);
+    }
+    return absent.sort(compareCodePoints);
+  }
+
   private sendHead(withBody = false): void {
     let target = this.translatePath();
     if (samePath(target, builderFile(appState.dataRoot, 'registry')) && (projectsRoots().length || fs.existsSync(datasetRegistry.localRegistryPath()))) {
@@ -866,8 +903,9 @@ class BuilderRequest {
       this.send(200, [['Content-type', 'application/json'], ['Content-Length', String(body.length)]], withBody && this.method !== 'HEAD' ? body : null);
       return;
     }
-    if (appState.theme && samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {
-      const body = Buffer.from(themePage(readText(target), appState.theme), 'utf8');
+    if (samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {
+      const themed = appState.theme ? themePage(readText(target), appState.theme) : readText(target);
+      const body = Buffer.from(injectAbsentFiles(themed, this.absentOptionalFiles()), 'utf8');
       this.send(200, [['Content-type', guessType(target)], ['Content-Length', String(body.length)]], withBody && this.method !== 'HEAD' ? body : null);
       return;
     }

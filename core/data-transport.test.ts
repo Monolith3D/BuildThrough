@@ -259,6 +259,29 @@ test('a bundle knows which data files it does not carry', () => {
     assert.equal(bundleLacksData('variants/projects/beta/smart_objects.json'),false,'a bundle without a list knows nothing');
     globalThis.document=({documentElement:{dataset:{}}}) as unknown as Document;
     assert.equal(bundleLacksData('variants/projects/beta/smart_objects.json'),false,'nor does a local page');
+
+    globalThis.document=({
+      documentElement:{dataset:{}},
+      getElementById:(id:string)=>id==='builder-absent-files'
+        ? {textContent:JSON.stringify({version:1,files:['variants/projects/beta/part_names.json','variants/projects/beta/thumbnail.jpg']})}
+        : null
+    }) as unknown as Document;
+    assert.equal(bundleLacksData('variants/projects/beta/part_names.json'),true,'a dev page skips optional files the server marked absent');
+    assert.equal(bundleLacksData('./variants/projects/beta/thumbnail.jpg?v=0'),true,'including non-JSON optional assets with query strings');
+    assert.equal(bundleLacksData('variants/projects/beta/smart_objects.json'),false,'files not marked absent are still fetched');
+
+    const runtimeId='f'.repeat(64);
+    const runtimeDoc={version:1,id:runtimeId,files:{'variants/projects/alpha/thumbnail.jpg':'a'.repeat(64)}};
+    globalThis.document=({
+      documentElement:{dataset:{builderBundle:'c'.repeat(64),builderRuntime:runtimeId}},
+      getElementById:(id:string)=>id==='builder-runtime-identity'
+        ? {textContent:JSON.stringify(runtimeDoc)}
+        : id==='builder-absent-files'
+          ? {textContent:JSON.stringify({version:1,files:['variants/projects/alpha/thumbnail.jpg']})}
+          : null
+    }) as unknown as Document;
+    assert.equal(bundleLacksData('variants/projects/alpha/thumbnail.jpg'),false,'a static bundle trusts its runtime identity over dev absent lists');
+    assert.equal(bundleLacksData('variants/projects/beta/thumbnail.jpg'),true,'a non-JSON asset missing from the static runtime identity is absent');
   }finally{
     globalThis.document=previous;
   }

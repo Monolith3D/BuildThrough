@@ -399,8 +399,8 @@ export function createStagesScreen(R: ReaderContext): () => void {
     let activePhase=unconfig?(projectSurfacePhase('builder.configure')||projectSurfacePhase('builder.guide')):projectSurfacePhase('builder.stage-tiles');
     const buildIntro=unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
     setPageIntro('buildHd', activePhase||'', phaseIntro(activePhase, buildIntro));
-    const unwritten=!!(PROJECT_STATE.DS&&PROJECT_STATE.DS.generated&&SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
-    const withheld=hasConfig&&CONFIGURATION_STATE.configured&&(unwritten||pathWithheld());
+    const unwritten=!!(SEQUENCE_STATE.SEQ&&Array.isArray(SEQUENCE_STATE.SEQ.steps)&&!SEQUENCE_STATE.SEQ.steps.length);
+    const withheld=(!hasConfig||CONFIGURATION_STATE.configured)&&(unwritten||pathWithheld());
     const sequence=SEQUENCE_STATE.SEQ;
     const staged=!withheld&&!(hasConfig&&(!CONFIGURATION_STATE.configured||!hasResolvedBuild()))&&!!sequence?.steps;
     renderBuildChoiceStrip('buildChoiceStrip', staged);
@@ -426,7 +426,7 @@ export function createStagesScreen(R: ReaderContext): () => void {
       const cs=configTileState();
       const cfgTitle=(cs&&cs.title) || copyText('builder.tile.configure', 'title', 'Configure your build');
       const ct=configureTile({
-        title:cfgTitle, meta:cs?cs.meta:CONFIGURE_START_NOTE, facts:cs?.facts||'', action:cs?cs.pv:(CONFIGURATION_STATE.configured?'Reconfigure':labels.configureStart),
+        title:cfgTitle, meta:cs?cs.meta:copyText('builder.tile.configure', 'note', CONFIGURE_START_NOTE), facts:cs?.facts||'', action:cs?cs.pv:(CONFIGURATION_STATE.configured?'Reconfigure':labels.configureStart),
         onOpen:()=>{ enterConfig(); histPush('config'); } });
       if(unconfig) ct.classList.add('entry-lead');
       entry.appendChild(ct);
@@ -450,13 +450,15 @@ export function createStagesScreen(R: ReaderContext): () => void {
     };
     if(withheld){
       const withheldPath=!unwritten;
-      if(withheldPath&&hasResolvedBuild()){
+      const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
+      const downloadShown=surfaceIds.has('builder.download')||downloadPending;
+      if(withheldPath&&hasResolvedBuild()&&downloadShown){
         appendDeliverablesTile();
-        if(!entryPlaced) host.appendChild(entry);
+        if(!entryPlaced){ host.appendChild(entry); entryPlaced=true; }
       }
-      const toDownload=withheldPath&&deliverables()&&!downloadOpened();
+      const toDownload=withheldPath&&surfaceIds.has('builder.download')&&!downloadOpened();
       if(toDownload) activePhase=projectSurfacePhase('builder.download')||activePhase;
-      const [introId, introFallback]=!deliverables()
+      const [introId, introFallback]=!downloadShown
         ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
         : packageWithheld()
           ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO]
@@ -470,10 +472,15 @@ export function createStagesScreen(R: ReaderContext): () => void {
       return;
     }
     if(!staged){ setProjectJourney(activePhase); return; }
-    if(hasConfig) appendDeliverablesTile();
+    const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
+    const downloadIssue=deliverables()&&(!!BUILDER_DOCS_STATE._deliv?.sourceFailed||(!!BUILDER_DOCS_STATE._deliv&&!!bomNativeIssue()));
+    if(surfaceIds.has('builder.download')||downloadPending||downloadIssue){
+      appendDeliverablesTile();
+      if(!entryPlaced){ host.appendChild(entry); entryPlaced=true; }
+    }
     const thumbs=getThumbs(()=>{ if(SURFACES_STATE.builderOn&&!SURFACES_STATE.builderPreview&&!SURFACES_STATE.configOn) buildBuildTiles(); });
     const pr=progForBuild() as {groups: Record<string, {r: number}>}; persistReconcile();
-    const mustDownload=deliverables()&&!downloadOpened();
+    const mustDownload=(surfaceIds.has('builder.download')||downloadPending)&&!downloadOpened();
     const parts=buildParts();
     const guidePart=parts?.find(part=>part.guide);
     const partRows=parts ? partedChoiceRows(compactConfigRows(), parts).parts : [];

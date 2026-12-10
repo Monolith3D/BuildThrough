@@ -1,6 +1,6 @@
 import { escHTML, tileEl, wireActionTile } from '../core/primitives.js';
 
-export const CONFIGURE_START_NOTE='Pick the options that fit your printer';
+export const CONFIGURE_START_NOTE='Pick the options that fit your build';
 
 export function configureTile({title,meta='',facts='',action,onOpen}:{
   title:string;meta?:string;facts?:string;action:string;onOpen:()=>void;

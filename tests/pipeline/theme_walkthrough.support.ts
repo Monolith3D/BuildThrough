@@ -30,7 +30,9 @@ export function stageWalkthroughProject(rootDir: string): string {
   const projectDir = path.join(rootDir, 'enclosure');
   fs.mkdirSync(path.join(projectDir, 'model'), { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'guide'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'profiles'), { recursive: true });
   fs.cpSync(FIXTURE_ENCLOSURE, path.join(projectDir, 'model'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'frame', '2020.profile.json'), path.join(projectDir, 'profiles', '2020.profile.json'));
   const bindings = path.join(projectDir, 'model', 'material_bindings.json');
   if (!fs.existsSync(bindings)) fs.writeFileSync(bindings, JSON.stringify({ version: 1, bindings: {} }) + '\n');
   const rawMatrix = JSON.parse(fs.readFileSync(path.join(FIXTURE_ENCLOSURE, 'decision_matrix.json'), 'utf8')) as {
@@ -270,12 +272,10 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     const pageErrors: string[] = [];
     const httpErrors: string[] = [];
     page.on('pageerror', error => pageErrors.push(String(error)));
-    const optionalPaths = new Set(['/favicon.ico', '/catalogue.json', '/variants/_printers/bases.local.json']);
-    const optionalSuffixes = ['/thumbnail.jpg', '/smart_objects.json', '/members.json', '/part_names.json', '/introduction.json', '/size_playback.json', '/frame_catalog.json'];
-    const optionalPrefixes = ['/variants/_builder_copy/', '/variants/_look/', '/variants/_authored/', '/variants/_forms/', '/variants/_rules/'];
+    const optionalPaths = new Set(['/favicon.ico', '/catalogue.json']);
     page.on('response', response => {
       const pathname = new URL(response.url()).pathname;
-      if (response.status() >= 400 && !optionalPaths.has(pathname) && !optionalSuffixes.some(s => pathname.endsWith(s)) && !optionalPrefixes.some(p => pathname.startsWith(p))) {
+      if (response.status() >= 400 && !optionalPaths.has(pathname)) {
         httpErrors.push(`${response.status()} ${response.url()}`);
       }
     });

@@ -39,6 +39,7 @@ const FULL_ONLY_REASON = 'full only';
 const KERNEL = 'core/step-assembly-kernel.test.ts';
 const ALONE: Record<string, string> = {
   'tests/pipeline/builder_journey.test.ts': 'it holds a real browser to waits of a few seconds',
+  'tests/pipeline/theme_parity.test.ts': 'it runs three Playwright theme walkthroughs in a real browser',
   'tests/server/joins_preflight.test.ts': 'it times a worker process against a budget in milliseconds',
 };
 const TIMES = join(ROOT, 'node_modules', '.cache', 'run_js_tests.json');

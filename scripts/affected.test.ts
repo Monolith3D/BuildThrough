@@ -481,7 +481,75 @@ test('projectFolderChanges reads only supplied project folders and ignores non-b
     fs.writeFileSync(path.join(proj, 'README.md'), 'updated\n');
     assert.deepEqual(affected.projectFolderChanges(builder, [base], []), []);
     assert.deepEqual(affected.projectFolderChanges(builder, [base], [proj]), ['variants/projects/demo/manifest.json']);
+
+    const dotDotProj = path.join(repo, '..dotproj', 'Builder');
+    fs.mkdirSync(path.join(dotDotProj, 'model'), { recursive: true });
+    fs.writeFileSync(path.join(dotDotProj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'dotproj', registry: { project: 'dotproj', seq: 'dotproj' }, settings: {} }));
+    fs.writeFileSync(path.join(dotDotProj, 'model', 'manifest.json'), '{}');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'add dotdot proj');
+    const base2 = git(repo, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(dotDotProj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'dotproj', registry: { project: 'dotproj', seq: 'dotproj' }, settings: { cfgCameraDir: null } }));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-affected-outside-'));
+    try {
+      fs.writeFileSync(path.join(outside, 'project.json'), '{}');
+      assert.deepEqual(affected.projectFolderChanges(builder, [base2], [dotDotProj, outside]), ['core/datasets.registry.json', 'variants/_settings/builder.json']);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('importMaps ignores invalid or array maps, moduleCandidates picks longest prefix, and selectAffected runs end-to-end', async () => {
+  withFixture(root => {
+    fs.writeFileSync(path.join(root, 'bad.html'), '<script type="importmap">{not json}</script><script type="importmap">{"imports":["./a.js"]}</script>');
+    fs.writeFileSync(path.join(root, 'multi.html'), '<script type="importmap">{"imports":{"pkg/":"./p1/","pkg/sub/":"./p2/"}}</script>');
+    const maps = affected.importMaps(root, ['missing.html', 'bad.html', 'multi.html']);
+    assert.deepEqual([...maps], [['pkg/', 'p1/'], ['pkg/sub/', 'p2/']]);
+    assert.deepEqual(affected.moduleCandidates('pkg/sub/mod.mjs', 'a.ts', maps), ['p2/mod.mts', 'p2/mod.mjs']);
+    assert.deepEqual(affected.moduleCandidates('pkg/other.cjs', 'a.ts', maps), ['p1/other.cts', 'p1/other.cjs']);
+    assert.deepEqual(affected.moduleCandidates('./plain', 'core/a.ts', maps), ['core/plain.ts', 'core/plain.mts', 'core/plain.js', 'core/plain.mjs', 'core/plain/index.ts', 'core/plain/index.js']);
+    assert.deepEqual(affected.moduleCandidates('unmapped-pkg', 'core/a.ts', maps), []);
+
+    const quotedInsideTemplate = affected.namesIn("const cmd = `run 'core/util.ts' \"/route/ignored\"`;\nconst win = 'core\\\\util.ts?v=1#hash';\n");
+    assert.ok(quotedInsideTemplate.includes('core/util.ts'));
+    assert.ok(!quotedInsideTemplate.includes('/route/ignored'));
+    assert.ok(quotedInsideTemplate.includes('core\\\\util.ts?v=1#hash'));
+
+    fs.writeFileSync(path.join(root, 'core/mod.mts'), 'export const v = 1;\n');
+    fs.writeFileSync(path.join(root, 'tests/server/mod.test.ts'), "const p = './assets/logo.png'; const m = 'core/mod.mjs';\nvoid p; void m;\n");
+    const allFiles = [...Object.keys(FIXTURE), 'core/mod.mts', 'tests/server/mod.test.ts'];
+    const graph = affected.buildGraph(root, allFiles);
+    const modSel = affected.select(graph, ['core/mod.mts'], affected.jsTestFiles(root));
+    assert.ok(modSel.javascript.some(item => item.file === 'tests/server/mod.test.ts'));
+    const logoSel = affected.select(graph, ['assets/logo.png'], affected.jsTestFiles(root));
+    assert.ok(logoSel.javascript.some(item => item.file === 'tests/server/mod.test.ts'));
+  });
+
+  const gitRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-affected-e2e-'));
+  try {
+    for (const [name, text] of Object.entries(FIXTURE)) {
+      fs.mkdirSync(path.dirname(path.join(gitRoot, name)), { recursive: true });
+      fs.writeFileSync(path.join(gitRoot, name), text);
+    }
+    git(gitRoot, 'init', '-q', '-b', 'trunk');
+    git(gitRoot, 'add', '.');
+    git(gitRoot, 'commit', '-q', '-m', 'init');
+    git(gitRoot, 'checkout', '-q', '-b', 'feature');
+    fs.writeFileSync(path.join(gitRoot, 'builder/leaf.ts'), "import { twice } from '../core/util.js';\nexport const leaf = twice(2);\n");
+    fs.rmSync(path.join(gitRoot, 'builder/other.ts'));
+    const selection = await affected.selectAffected(gitRoot, 'trunk', []);
+    assert.equal(selection.full, null);
+    assert.deepEqual(selection.changed, ['builder/leaf.ts', 'builder/other.ts']);
+    assert.deepEqual(selection.javascript.map(item => item.file), ['builder/leaf.test.ts', 'builder/other.test.ts']);
+    const lines = affected.selectionLines(selection);
+    assert.ok(lines[0]?.includes(selection.base.slice(0, 12)));
+    assert.ok(lines.includes('changed: 2 file(s)'));
+    assert.ok(lines.includes('  builder/leaf.ts'));
+    assert.ok(lines.some(line => /^affected: 2 of \d+ tests$/.test(line)));
+  } finally {
+    fs.rmSync(gitRoot, { recursive: true, force: true });
   }
 });

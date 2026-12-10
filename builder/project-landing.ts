@@ -6,6 +6,7 @@ import { projectCrumbs } from '../core/project-selector.js';
 import { PROJECTS } from '../core/projects.js';
 import { loadBuilderProject } from '../core/builder-project.js';
 import { copyText, loadBuilderCopy } from '../core/builder-copy.js';
+import { fetchData } from '../core/data-transport.js';
 import { isProjectEnabled } from '../core/project-availability.js';
 import { guidedSetupEnabled } from '../core/deploy-flags.js';
 import { isPhaseSurfaceOffered, phaseNarration, projectJourney, projectSurfacePhase } from '../core/phase-surfaces.js';
@@ -19,6 +20,18 @@ export function canRenderProjectLanding(project:string):boolean {
   const dataset=DATASETS[PROJECTS[project]?.sets[0]||''];
   return !!dataset?.matrix && isProjectEnabled(project) && !guidedSetupEnabled()
     && !isPhaseSurfaceOffered('builder.introduction',project);
+}
+
+export async function landingHasChoices(project:string):Promise<boolean> {
+  const path=DATASETS[PROJECTS[project]?.sets[0]||'']?.matrix;
+  if(!path) return false;
+  try{
+    const response=await fetchData(path);
+    if(!response.ok) return true;
+    const doc=await response.json() as {axes?:unknown;dimensions?:unknown}|null;
+    if(!doc||typeof doc!=='object') return true;
+    return (Array.isArray(doc.axes)&&doc.axes.length>0)||(Array.isArray(doc.dimensions)&&doc.dimensions.length>0);
+  }catch(_){ return true; }
 }
 
 export async function loadProjectLanding(project:string):Promise<Lease> {
@@ -42,7 +55,7 @@ export function renderProjectLanding(project:string,onConfigure:()=>void,onProje
   setJourney(phase,projectJourney({surfaceIds:['builder.configure']}));
   const entry=document.createElement('div');
   entry.className='buildentry';
-  const tile=configureTile({title:copyText('builder.tile.configure','title','Configure your build'),meta:CONFIGURE_START_NOTE,action:'Configure',onOpen:onConfigure});
+  const tile=configureTile({title:copyText('builder.tile.configure','title','Configure your build'),meta:copyText('builder.tile.configure','note',CONFIGURE_START_NOTE),action:'Configure',onOpen:onConfigure});
   tile.classList.add('entry-lead');
   entry.appendChild(tile);
   host.replaceChildren(entry);

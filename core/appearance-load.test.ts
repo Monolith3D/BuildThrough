@@ -56,8 +56,13 @@ test('missing durable look doc',async()=>{
     lightV:4,
     matV:6
   }));
-  globalThis.fetch = (async () => ({ok:true, json:async()=>({ok:true, doc:null})})) as unknown as typeof globalThis.fetch;
+  const urls:string[]=[];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(String(url));
+    return {ok:true, json:async()=>({ok:true, doc:null})};
+  }) as unknown as typeof globalThis.fetch;
   await loadLook();
+  eq(urls.includes('variants/_look/overlay.json'), false, 'absent project look from API does not probe static project look');
   eq(ST.renderer.toneMappingExposure, 1, 'missing durable look doc does not apply localStorage exposure');
   eq(ST.envIntensity, 1, 'missing durable look doc uses the current environment profile instead of localStorage');
   eq(at(MODEL_STATE.matBuckets,0).cur.color, [1,1,1], 'missing durable look doc does not apply localStorage material');

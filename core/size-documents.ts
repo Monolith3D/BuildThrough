@@ -74,6 +74,7 @@ async function readSizeDocuments(): Promise<SizeDocuments | null> {
   const sections = new Map<string, SectionProfile>();
   await Promise.all(profiles.map(async profile => {
     const path = profileFilePath(profileFiles[profile]);
+    if (bundleLacksData(path)) return;
     try {
       const response = await fetchData(path);
       const doc = response.ok ? await response.json() : null;

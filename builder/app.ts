@@ -39,6 +39,7 @@ import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent } from '
 import { confirmDialog, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
 import { buildConfigPanel, repositionThumbs } from '../core/config-ui.js';
+import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { configureSizingBoxKey } from '../core/configure-sizing.js';
 import { showErrorBanner, showFatalPage, webglOK } from '../core/status-chrome.js';
@@ -134,6 +135,20 @@ async function loadBuilderSequence(options:GuideLoadOwnership): Promise<{nSteps:
   if(!options.owns()) throw new Error('Assembly load superseded');
   const doc=loaded.doc;
   if(!sequenceDocValid(doc)){
+    if(!doc&&!loaded.failure&&!staticBundleId()){
+      const sequence=canonicalSequence(defaultSEQ());
+      setSequence('SEQ', sequence);
+      setSequence('SEQDOC', null);
+      setSequence('_sequenceStaticFallback', false);
+      setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT,null));
+      migrateGroups(sequence);
+      hydrateTimelineRuntime(sequence,{mode:'reader'});
+      if(readBuilderRoute(location).view!=='config') prepareGuideScene();
+      syncSmartObjectRegistry(sequence);
+      setSequence('CONFIGURE_SCENE', null);
+      setCursor('cur', 0);
+      return {nSteps:0, source:'durable'};
+    }
     const reason=loaded.failure || (doc?'invalid durable sequence':'durable sequence is missing');
     throw new Error('Builder sequence unavailable: '+reason);
   }
@@ -202,14 +217,16 @@ async function loadBuilderAssembly():Promise<void>{
   if(readBuilderRoute(location).view==='config'){
     const project=projectLease(), load=beginSequenceLoad();
     if(!MATRIX_STATE.MAT&&PROJECT_STATE.DS.matrix) await loadMatrix();
-    const scene=await fetchConfigureScene(PROJECT_STATE.dsKey||'',MODEL_STATE.MANIFEST,MATRIX_STATE.MAT);
-    if(!project.current()) throw new Error('Assembly load superseded');
-    if(scene){
-      if(!load.current()) return;
-      setSequence('CONFIGURE_SCENE', scene);setSequence('SEQ', null);setSequence('SEQDOC', null);
-      setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT,scene));
-      syncSmartObjectRegistry(scene);
-      return;
+    if(!MATRIX_STATE.MAT||configurableMatrix(MATRIX_STATE.MAT)){
+      const scene=await fetchConfigureScene(PROJECT_STATE.dsKey||'',MODEL_STATE.MANIFEST,MATRIX_STATE.MAT);
+      if(!project.current()) throw new Error('Assembly load superseded');
+      if(scene){
+        if(!load.current()) return;
+        setSequence('CONFIGURE_SCENE', scene);setSequence('SEQ', null);setSequence('SEQDOC', null);
+        setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT,scene));
+        syncSmartObjectRegistry(scene);
+        return;
+      }
     }
   }
   await guideSession.loadInitial();
@@ -753,6 +770,14 @@ async function applyInitialRoute(){
     setConfiguration('configured', !!code);
     return (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()).then(()=>{
       if(!navigation.current()) return;
+      if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
+        setConfiguration('configured', true);
+        setConfiguration('treeCfg', {});
+        applyMatrixBuild();
+        enterBuilder();
+        finishInitialRoute('builder');
+        return;
+      }
       enterConfig();
       finishInitialRoute('config');
     });
@@ -772,6 +797,15 @@ async function applyInitialRoute(){
     setConfiguration('configured', false);
     const view=initialRouteView(sp,'builder',route);
     if(view==='intro'){ await introduction.load(); if(!navigation.current()) return; }
+    else if(view!=='about'&&(MATRIX_STATE.MAT||PROJECT_STATE.DS?.matrix)){
+      try{ await (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()); }catch(_){}
+      if(!navigation.current()) return;
+      if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
+        setConfiguration('configured', true);
+        setConfiguration('treeCfg', {});
+        applyMatrixBuild();
+      }
+    }
     if(view==='builder') enterBuilder();
     finishInitialRoute(view);
   }
@@ -798,7 +832,7 @@ loadDataset(loader, {
   fitAll:fitAll,
   requireMaterialReferences:true
 }).then(async ()=>{
-  if(readBuilderRoute(location).view!=='config') go(Math.min(CURSOR_STATE.cur, must(SEQUENCE_STATE.SEQ,'Builder sequence').steps.length-1));
+  if(SEQUENCE_STATE.SEQ&&(readBuilderRoute(location).view!=='config'||(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)))) go(Math.min(CURSOR_STATE.cur, must(SEQUENCE_STATE.SEQ,'Builder sequence').steps.length-1));
   await applyInitialRoute();
   markBootComplete();
   requestBuilderFrame();

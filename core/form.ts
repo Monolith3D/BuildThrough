@@ -1,6 +1,6 @@
 import { BUILDER_DOCS_STATE, beginFormLoad, setBuilderDocs } from './state-builder-docs.js';
 import { PROJECT_STATE } from './state-project.js';
-import { staticBundleId, fetchData } from './data-transport.js';
+import { bundleLacksData, fetchData, staticBundleId } from './data-transport.js';
 import { loadResponse } from './save-response.js';
 
 export type TreeRoute=Record<string,string>;
@@ -108,7 +108,7 @@ export async function loadForm(){
     }catch(e){ if(owns()) setBuilderDocs('formLoadError', e); failure=loadMessage(e); }
   }
   if(!owns()) return BUILDER_DOCS_STATE.FORM;
-  if(!doc && fp){
+  if(!doc && fp && (failure||staticBundleId()) && !bundleLacksData(fp)){
     try{
       const r=await fetchData(fp);
       if(r.ok){ doc=await r.json(); source='static'; }

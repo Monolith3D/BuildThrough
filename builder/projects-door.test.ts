@@ -71,3 +71,27 @@ test('no projects surface is routed, mounted or offered', () => {
   assert.doesNotMatch(builderShellHTML(), /projPanel|projTiles|projHd|projTop/, 'the shell mounts no project selector');
   assert.ok(!PHASE_SURFACES.some(surface => surface.id === 'builder.projects'), 'no project picker surface is registered');
 });
+
+test('landingHasChoices skips the Configure landing only for zero-axis, zero-dimension matrices', async () => {
+  const { landingHasChoices } = await import('./project-landing.js');
+  const { DATASETS } = await import('../core/datasets.js');
+  const { PROJECTS } = await import('../core/projects.js');
+  const { datasetRow } = await import('../core/state-doubles.support.ts');
+  const savedFetch = globalThis.fetch;
+  PROJECTS['probe'] = { label: 'Probe', description: '', sets: ['probe'] };
+  DATASETS['probe'] = datasetRow({ project: 'probe', seq: 'probe', matrix: 'variants/projects/probe/decision_matrix.json' });
+  try {
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ axes: [], rows: [] }) })) as unknown as typeof fetch;
+    assert.equal(await landingHasChoices('probe'), false, 'zero-axis matrix skips Configure landing');
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ axes: [{ id: 'a', values: [{ code: '1' }] }], rows: [] }) })) as unknown as typeof fetch;
+    assert.equal(await landingHasChoices('probe'), true, 'matrix with axes keeps Configure landing');
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ axes: [], dimensions: [{ id: 'x', min: 100, max: 200, step: 10, default: 150 }], rows: [] }) })) as unknown as typeof fetch;
+    assert.equal(await landingHasChoices('probe'), true, 'matrix with dimensions keeps Configure landing');
+    globalThis.fetch = (async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch;
+    assert.equal(await landingHasChoices('probe'), true, 'unreadable matrix falls back safely');
+  } finally {
+    delete PROJECTS['probe'];
+    delete DATASETS['probe'];
+    globalThis.fetch = savedFetch;
+  }
+});

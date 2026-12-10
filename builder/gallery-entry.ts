@@ -1,7 +1,7 @@
 import { THEME } from '../core/theme.js';
 import { builderShellHTML } from './shell.js';
 import { admittedProject, confirmGalleryProjectDownload, navigateToProject, needsProjectRuntime } from './project-gallery.js';
-import { canRenderProjectLanding, loadProjectLanding, renderProjectLanding } from './project-landing.js';
+import { canRenderProjectLanding, landingHasChoices, loadProjectLanding, renderProjectLanding } from './project-landing.js';
 import { formatBuilderHash, readBuilderRoute } from '../core/builder-route.js';
 import { leaveForProjects } from '../core/projects-home.js';
 import { mountShellHTML } from '../core/primitives.js';
@@ -14,6 +14,7 @@ export async function bootGallery():Promise<boolean>{
   const route=readBuilderRoute(location);
   if(!admittedProject(route)){ leaveForProjects({replace:true}); return true; }
   if(needsProjectRuntime(route)||!canRenderProjectLanding(route.project)) return false;
+  if(!await landingHasChoices(route.project)) return false;
   const loaded=await loadProjectLanding(route.project);
   if(!loaded.current()||JSON.stringify(readBuilderRoute(location))!==JSON.stringify(route)){ location.reload(); return true; }
   mountShellHTML(builderShellHTML());
