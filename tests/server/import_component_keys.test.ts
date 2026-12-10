@@ -137,7 +137,7 @@ test('first-time --promote into a new external project folder writes project.jso
     assert.equal(projectDoc.id, DATASET);
     assert.equal(projectDoc.registry.project, DATASET);
     assert.deepEqual(projectDoc.settings, {});
-    for (const rel of ['model/manifest.json', 'model/shared.glb', 'model/decision_matrix.json', 'model/appearances.json', 'model/cad_sources.json', 'model/derived/bom.json', 'model/derived/provenance.json', 'model/derived/bbox_index.json']) {
+    for (const rel of ['model/manifest.json', 'model/shared.glb', 'model/decision_matrix.json', 'model/appearances.json', 'model/cad_sources.json', 'model/derived/bom.json', 'model/derived/provenance.json', 'model/derived/bbox_index.json', 'guide/joins/facts.json', 'guide/joins/directional.json']) {
       assert.ok(fs.existsSync(path.join(projectDir, rel)), `missing ${rel}`);
     }
     assert.ok(fs.statSync(path.join(projectDir, 'guide')).isDirectory());
@@ -189,6 +189,11 @@ test('re-import --promote into an existing external project folder preserves set
     const lookPath = path.join(projectDir, 'guide', 'look.json');
     const lookText = '{"version":2,"_rev":5}\n';
     fs.writeFileSync(lookPath, lookText, 'utf8');
+    const factsPath = path.join(projectDir, 'guide', 'joins', 'facts.json');
+    const priorFacts = readJson(factsPath) as { connections: { connections: unknown[] }; parts: { fasteners: { roundSeat: string[] } } };
+    priorFacts.connections.connections.push({ id: 'keep_conn', kind: 'fastens', status: 'verified', members: [] });
+    priorFacts.parts.fasteners.roundSeat.push('Custom Round Part');
+    fs.writeFileSync(factsPath, JSON.stringify(priorFacts, null, 2) + '\n', 'utf8');
 
     const beforeManifest = readJson(path.join(projectDir, 'model', 'manifest.json')) as Record<string, { parts: { occId: string }[] }>;
     const beforeOccIds = Object.values(beforeManifest).flatMap(entry => entry.parts.map(part => part.occId));
@@ -213,6 +218,9 @@ test('re-import --promote into an existing external project folder preserves set
       phaseSurfaces: { 'builder.configure-sizing': true },
     });
     assert.equal(fs.readFileSync(lookPath, 'utf8'), lookText);
+    const afterFacts = readJson(factsPath) as { connections: { connections: Array<{ id: string }> }; parts: { fasteners: { roundSeat: string[] } } };
+    assert.equal(afterFacts.connections.connections[0]?.id, 'keep_conn');
+    assert.deepEqual(afterFacts.parts.fasteners.roundSeat, ['Custom Round Part']);
     assert.equal((readJson(path.join(projectDir, 'model', 'decision_matrix.json')) as Dict)._rev, 2);
     const afterManifest = readJson(path.join(projectDir, 'model', 'manifest.json')) as Record<string, { parts: { occId: string }[] }>;
     assert.deepEqual(Object.values(afterManifest).flatMap(entry => entry.parts.map(part => part.occId)), beforeOccIds);
@@ -234,13 +242,19 @@ test('external project rollback restores prior state on failure and refuses path
   try {
     const matrixPath = path.join(projectDir, 'model', 'decision_matrix.json');
     const projectDocPath = path.join(projectDir, PROJECT_DOCUMENT);
+    const factsPath = path.join(projectDir, 'guide', 'joins', 'facts.json');
+    const directionalPath = path.join(projectDir, 'guide', 'joins', 'directional.json');
 
     const firstRecord = builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id, { projectDir });
     assert.equal(fs.existsSync(projectDocPath), true);
+    assert.equal(fs.existsSync(factsPath), true);
+    assert.equal(fs.existsSync(directionalPath), true);
     assert.equal((readJson(matrixPath) as Dict)._rev, 1);
     builderImport.rollback(String(firstRecord.record_id));
     assert.equal(fs.existsSync(projectDocPath), false);
     assert.equal(fs.existsSync(matrixPath), false);
+    assert.equal(fs.existsSync(factsPath), false);
+    assert.equal(fs.existsSync(directionalPath), false);
 
     builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id, { projectDir });
     assert.equal((readJson(matrixPath) as Dict)._rev, 1);

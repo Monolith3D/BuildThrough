@@ -32,9 +32,10 @@ import * as fileTransaction from './studio_file_transaction.ts';
 import type { TransactionFile } from './studio_file_transaction.ts';
 import { loadLibraryDoc, validateBindingTargets } from './studio_material_library.ts';
 import {
-  BUILDER_FILES, DERIVED_DIR, PROJECT_DOCUMENT, builderFile, dataFolder, folderFile, folderName, foldProject, newRowPaths, projectFolders, projectsRoots, readerRow,
+  BUILDER_FILES, DERIVED_DIR, PROJECT_DOCUMENT, builderFile, dataFolder, folderFile, folderName, foldProject, newRowPaths, projectFileRel, projectFolders, projectsRoots, readerRow,
 } from './project_files.ts';
 import type { ProjectFileKind, ProjectFolder } from './project_files.ts';
+import { writeCatalogPartFacts } from './part_facts.ts';
 import { reconcileMatrixWithManifest, seedMatrixFromManifest } from './studio_matrix_seed.ts';
 
 type Dict = Record<string, unknown>;
@@ -720,8 +721,13 @@ function promotionGeometry(args: Dict): Dict {
   const issues = refreshDerivedData.validateGenerated(dataset, { manifestPath, glbPath: promotedGlb, artifacts: generated });
   const bboxIndex = path.join(String(args.generatedDir), BBOX_INDEX_FILE);
   const members = memberCachePath(String(args.liveDerivedDir));
-  loadGeometryCatalog(manifestPath, promotedGlb, bboxIndex, fs.existsSync(members) ? members : null, null, String(args.liveGlbPath));
-  return { quantization, generated: [...generated], issues, bboxIndex };
+  const catalog = loadGeometryCatalog(manifestPath, promotedGlb, bboxIndex, fs.existsSync(members) ? members : null, null, String(args.liveGlbPath));
+  const writtenFacts = writeCatalogPartFacts(catalog, {
+    dataset,
+    factsDir: path.join(String(args.generatedDir), 'joins'),
+    existingFactsFile: String(args.liveFactsPath),
+  });
+  return { quantization, generated: [...generated], issues, bboxIndex, factsFile: writtenFacts.factsFile, directionalFile: writtenFacts.directionalFile };
 }
 
 function materialSig(name: unknown): string {
@@ -1161,6 +1167,11 @@ function* promoteSteps(dataset: string, jobId: string, options: PromoteOptions):
   const liveMatrixPath = projectDir !== null ? inProject('decisionTree') : targetPath(storedText(row.matrix));
   const liveAppearancesPath = projectDir !== null ? inProject('appearances') : targetPath(storedText(row.appearances));
   const liveFaceGroupsPath = inProject('faceGroups');
+  const liveFactsDir = projectDir !== null
+    ? projectTarget(projectDir, must(folderFile('joins'), 'joins folder path'))
+    : targetPath(projectFileRel(datasetId, row, 'joins'));
+  const liveFactsPath = path.join(liveFactsDir, 'facts.json');
+  const liveDirectionalPath = path.join(liveFactsDir, 'directional.json');
   const liveDerivedDir = projectDir !== null
     ? projectTarget(projectDir, path.posix.join('model', DERIVED_DIR.slice(0, -1)))
     : targetPath(storedText(row.derivedDir));
@@ -1170,7 +1181,7 @@ function* promoteSteps(dataset: string, jobId: string, options: PromoteOptions):
 
   const expectedTargets = fileTransaction.captureTargets([
     builderFile(importConfig.BUILDER_DIR, 'globalLook'),
-    liveMatrixPath, liveManifestPath, liveGlbPath, liveAppearancesPath,
+    liveMatrixPath, liveManifestPath, liveGlbPath, liveAppearancesPath, liveFactsPath, liveDirectionalPath,
     ...PROMOTED_RECORDS.map(inProject),
     ...[...Object.values(dsreg.DERIVED_FILES), BBOX_INDEX_FILE].map(derivedTarget),
   ]);
@@ -1202,8 +1213,8 @@ function* promoteSteps(dataset: string, jobId: string, options: PromoteOptions):
   const provenanceManifestPath = projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.manifest)) : liveManifestPath;
   const provenanceGlbPath = projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.lib)) : liveGlbPath;
   const provenanceFaceGroupsPath = projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.base), folderName('faceGroups')) : liveFaceGroupsPath;
-  const geometry = yield* work<{ quantization: Dict; generated: [string, string][]; issues: string[]; bboxIndex: string }>('promotionGeometry', {
-    dataset: datasetId, row, workDir, promotedGlb, generatedDir, liveManifestPath, liveGlbPath, liveFaceGroupsPath,
+  const geometry = yield* work<{ quantization: Dict; generated: [string, string][]; issues: string[]; bboxIndex: string; factsFile: string; directionalFile: string }>('promotionGeometry', {
+    dataset: datasetId, row, workDir, promotedGlb, generatedDir, liveManifestPath, liveGlbPath, liveFaceGroupsPath, liveFactsPath,
     provenanceManifestPath, provenanceGlbPath, provenanceFaceGroupsPath,
     liveDerivedDir, appearanceSource,
   });
@@ -1234,6 +1245,8 @@ function* promoteSteps(dataset: string, jobId: string, options: PromoteOptions):
   ];
   for (const [name, source] of generated) pairs.push([source, derivedTarget(must(dsreg.DERIVED_FILES[name], `the derived file name for ${name}`))]);
   pairs.push([geometry.bboxIndex, derivedTarget(BBOX_INDEX_FILE)]);
+  pairs.push([geometry.factsFile, liveFactsPath]);
+  pairs.push([geometry.directionalFile, liveDirectionalPath]);
   pairs.push([candidatePath, registryFile]);
 
   const expectedHashes = new Map<string, string | null>();
