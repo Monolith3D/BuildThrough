@@ -76,6 +76,10 @@ export function singleBuildMatrix(matrix:BuildMatrix|null|undefined):boolean{
   return !!matrix&&!axesOf(matrix).length;
 }
 
+export function configurableMatrix(matrix:BuildMatrix|null|undefined):boolean{
+  return !!matrix&&(axesOf(matrix).length>0||(Array.isArray(matrix.dimensions)&&matrix.dimensions.length>0));
+}
+
 export function codeHeadLength(matrix:BuildMatrix|null|undefined):number{
   return singleBuildMatrix(matrix)?1:codePositions(matrix).length;
 }
