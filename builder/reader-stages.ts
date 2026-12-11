@@ -457,10 +457,11 @@ export function createStagesScreen(R: ReaderContext): () => void {
       if(delivOffered&&!downloadOpened()) dt.classList.add('entry-lead');
       entry.appendChild(dt);
     };
+    const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
+    const downloadIssue=deliverables()&&(!!BUILDER_DOCS_STATE._deliv?.sourceFailed||(!!BUILDER_DOCS_STATE._deliv&&!!bomNativeIssue()));
     if(withheld){
       const withheldPath=!unwritten;
-      const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
-      const downloadShown=surfaceIds.has('builder.download')||downloadPending;
+      const downloadShown=surfaceIds.has('builder.download')||downloadPending||downloadIssue;
       if(withheldPath&&hasResolvedBuild()&&downloadShown){
         appendDeliverablesTile();
         if(!entryPlaced){ host.appendChild(entry); entryPlaced=true; }
@@ -481,9 +482,8 @@ export function createStagesScreen(R: ReaderContext): () => void {
       return;
     }
     if(!staged){ setProjectJourney(activePhase); return; }
-    const downloadPending=deliverables()&&!!PROJECT_STATE.DS?.derived?.bom&&!BUILDER_DOCS_STATE._deliv;
-    const downloadIssue=deliverables()&&(!!BUILDER_DOCS_STATE._deliv?.sourceFailed||(!!BUILDER_DOCS_STATE._deliv&&!!bomNativeIssue()));
-    if(surfaceIds.has('builder.download')||downloadPending||downloadIssue){
+    const downloadLocked=!deliverables()&&(hasConfig||!!PROJECT_STATE.DS?.derived?.bom);
+    if(surfaceIds.has('builder.download')||downloadPending||downloadIssue||downloadLocked){
       appendDeliverablesTile();
       if(!entryPlaced){ host.appendChild(entry); entryPlaced=true; }
     }

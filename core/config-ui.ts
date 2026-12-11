@@ -782,8 +782,9 @@ export function buildConfigPanel(opts:BuildConfigPanelOptions={}){
       const prior = existingDims.get(dim.id)||null;
       const wasOpen = prior ? prior.dataset.on !== '0' : on;
       const wasLast = !!prior&&prior.classList.contains('clast');
-      const cell = prior || mkStepper(eff, must(sizes[dim.id],'size of '+dim.id), value => setDim(dim.id, value), host);
-      syncStepper(cell, eff, must(sizes[dim.id],'size of '+dim.id), on);
+      const shown = on ? must(sizes[dim.id],'size of '+dim.id) : clampDimension(eff, CONFIGURATION_STATE.cfgSize?.[dim.id]);
+      const cell = prior || mkStepper(eff, shown, value => setDim(dim.id, value), host);
+      syncStepper(cell, eff, shown, on);
       const isLast = on&&index===lastOpenDim;
       cell.classList.toggle('clast', isLast);
       host.appendChild(cell);

@@ -184,3 +184,74 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
     setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv); setBuilderDocs('BUILDER_COPY', saved.copy);
   }
 });
+
+test('Download stays a locked tile when deliverables are off and a withheld path keeps the retry tile', async ()=>{
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
+  const { setSequence, SEQUENCE_STATE }=await import('../core/state-sequence.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { setSettings, SETTINGS_STATE }=await import('../core/state-settings.js');
+  const { datasetRow }=await import('../core/state-doubles.support.ts');
+  const { LOCKED_LABEL }=await import('../core/deploy-flags.js');
+  const { CONFIGURATION_STATE }=await import('../core/state-configuration.js');
+
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, seq:SEQUENCE_STATE.SEQ, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, settings:SETTINGS_STATE.BUILDER_SETTINGS, configured:CONFIGURATION_STATE.configured, treeCfg:CONFIGURATION_STATE.treeCfg, flags:globalThis.MONOLITH_DEPLOY_FLAGS, getById:document.getElementById.bind(document)};
+  const seq={steps:[{key:'s1',id:'s1',stageId:'frame',group:'Frame',title:'Mount bracket',start:{visible:[],pose:{}},finish:{visible:['occ|a'],pose:{}},focus:['occ|a']}],groups:[],roleGroup:{}} as unknown as typeof SEQUENCE_STATE.SEQ;
+  const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
+  const sizedMatrix={version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true},{code:'L',label:'Large'}]}],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]};
+  const findByClass=(root:El, cls:string):El[]=>{
+    const out:El[]=[];
+    const visit=(node:El)=>{ if(node.className.split(/\s+/).includes(cls)) out.push(node); node.children.forEach(visit); };
+    visit(root);
+    return out;
+  };
+  const lead=new El('p');
+  const buildHd=new El('div');
+  buildHd.querySelector=(selector?:string)=>selector==='.lead' ? lead : null;
+  try{
+    document.getElementById=((id:string)=>id==='buildHd' ? buildHd : null) as unknown as typeof document.getElementById;
+    setProject('projKey','sized'); setProject('dsKey','sized');
+    setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:false,provenance:false}}));
+    setModel('registry', new Map([['occ|a', {members:new Set([0]),meshes:[]}]]) as unknown as typeof MODEL_STATE.registry);
+    setModel('MANIFEST', {assembly:{parts:[{occId:'a',name:'Bracket',componentId:'cmp_a',geomId:'geo_a'}]}});
+    setSequence('SEQ', seq); setModel('BUILD', build); setBuilderDocs('_deliv', null);
+    setMatrix('MAT', sizedMatrix);
+    setConfiguration('configured', true); setConfiguration('treeCfg', {size:'S'});
+
+    globalThis.MONOLITH_DEPLOY_FLAGS={deliverables:false};
+    const h=harness();
+    h.api.enterBuilder();
+    const locked=findByClass(h.hosts.buildTiles,'delivtile');
+    assert.equal(locked.length, 1, 'a configurable build keeps its Download tile while deliverables are off');
+    assert.equal(locked[0]?.classList.contains('locked'), true, 'the Download tile renders locked');
+    assert.equal(locked[0]?.getAttribute('aria-disabled'), 'true');
+    assert.equal(locked[0]?.onclick, null, 'a locked Download tile opens nothing');
+    assert.ok(locked[0]?.innerHTML.includes(LOCKED_LABEL), 'the locked Download tile names its locked state');
+    assert.equal(findByClass(h.hosts.buildTiles,'stagetile')[0]?.className.split(/\s+/).includes('seqlocked'), false, 'Stage 1 does not wait for a locked Download');
+
+    setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:false,provenance:false}}));
+    setMatrix('MAT', {version:1,axes:[],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]});
+    setConfiguration('treeCfg', {});
+    h.api.buildBuildTiles();
+    assert.equal(findByClass(h.hosts.buildTiles,'delivtile').length, 0, 'a zero-axis zero-file project renders no locked Download tile');
+    globalThis.MONOLITH_DEPLOY_FLAGS=saved.flags;
+
+    setMatrix('MAT', sizedMatrix);
+    setConfiguration('treeCfg', {size:'S'});
+    setSettings('BUILDER_SETTINGS', {...saved.settings, withheldSurfacePaths:{sized:{'builder.stage-preview':{size:['S']}}}});
+    setBuilderDocs('_deliv', {sourceFailed:true, failures:{}});
+    for(const offered of [true, false]){
+      lead.textContent='';
+      const w=harness({deliverablesEnabled:()=>offered});
+      w.api.enterBuilder();
+      assert.equal(findByClass(w.hosts.buildTiles,'soontile').length, 1, 'the withheld path renders its locked guide tile');
+      assert.equal(findByClass(w.hosts.buildTiles,'delivtile').length, offered ? 1 : 0, offered ? 'a failed Download keeps its retry tile on a withheld path' : 'no Download tile while deliverables are off');
+      assert.equal(/Download/.test(lead.textContent), offered, offered ? 'withheld copy points at Download' : 'withheld copy without Download names no Download');
+    }
+  }finally{
+    document.getElementById=saved.getById;
+    globalThis.MONOLITH_DEPLOY_FLAGS=saved.flags;
+    setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
+    setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv);
+    setSettings('BUILDER_SETTINGS', saved.settings); setConfiguration('configured', saved.configured); setConfiguration('treeCfg', saved.treeCfg);
+  }
+});
