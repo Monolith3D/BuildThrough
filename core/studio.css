@@ -221,7 +221,7 @@
   #loadOverlay .lo-bar{ width:220px; height:4px; border-radius:var(--r-nested); background:rgba(255,255,255,.1); overflow:hidden; margin:0 auto 12px; }
   #loadOverlay .lo-bar span{ display:block; width:38%; height:100%; background:var(--accent); border-radius:var(--r-nested); animation:loSlide 1.1s ease-in-out infinite; }
   #loadOverlay .lo-bar span.counted{ animation:none; transition:width .2s ease; }   /* a counted wait fills rather than slides */
-  #loadOverlay .lo-txt{ font-size:var(--m-ui-type-body); color:var(--muted); letter-spacing:.02em; text-align:center; }
+  #loadOverlay .lo-txt{ font-size:var(--m-ui-type-body); color:var(--muted); letter-spacing:.02em; text-align:center; font-variant-numeric:tabular-nums; }
   @keyframes loSlide{ 0%{ transform:translateX(-120%); } 100%{ transform:translateX(320%); } }
   /* BOOT GATE - the deployed Builder mounts its whole shell at once (builder/shell.js), so the play bar and
      every header, caption, control and panel exist before the sequence, matrix and project have loaded. Until
@@ -1903,6 +1903,13 @@
      primitive, pinned over the scene, wrapping, and never in the way of a click. */
   .environment-notice{ position:fixed; left:var(--m-ui-space-4); bottom:var(--m-ui-space-4); z-index:30;
     max-width:min(420px, calc(100vw - 2 * var(--m-ui-space-4))); white-space:normal; pointer-events:none; }
+  .asset-dl-status{ position:fixed; left:var(--m-ui-space-4); bottom:var(--m-ui-space-4); z-index:30; pointer-events:none;
+    width:min(300px, calc(100vw - 2 * var(--m-ui-space-4))); padding:8px 16px 10px; background:var(--panel); border:1px solid var(--line);
+    border-radius:var(--r-control); font-size:var(--m-ui-type-body); color:var(--muted); }
+  .asset-dl-status .lo-txt{ font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:6px; }
+  .asset-dl-status .lo-bar{ height:3px; border-radius:var(--r-nested); background:var(--line); overflow:hidden; }
+  .asset-dl-status .lo-bar span{ display:block; width:38%; height:100%; background:var(--accent); border-radius:var(--r-nested); animation:loSlide 1.1s ease-in-out infinite; }
+  .asset-dl-status .lo-bar span.counted{ animation:none; transition:width .2s ease; }
   /* THE FOCUS RING, ONE FOR EVERY CONTROL. Keyboard focus is an outline, never a box-shadow: composition sets
      box-shadow on tiles, trays and lit buttons at every specificity, and a shadow ring lost to those rules on the
      option pills, the entry rows, Next and the parts rows. An outline collides with none of them. It sits 2px out,

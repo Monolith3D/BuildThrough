@@ -43,7 +43,7 @@ const SHARED_UI_ASSETS: Record<string, string> = {
 };
 const READ_ONLY_TEXT = 'server is read-only (LAN serving)';
 const NOT_SHARED_TEXT = 'not shared with the network';
-const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail'];
+const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail', 'payload'];
 const PRINTER_BASES_INDEX = `${DATA_DIR}_printers/bases.local.json`;
 
 function injectAbsentFiles(html: string, files: readonly string[]): string {

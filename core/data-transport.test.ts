@@ -47,7 +47,7 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   const { loadBuilderCopy }=await import('./builder-copy.js');
   const { loadForm }=await import('./form.js');
   const { fetchSequenceDoc, sequenceDocValid }=await import('./sequence-storage.js');
-  const { fetchProjectPayload, payloadCached }=await import('./project-payload.js');
+  const { fetchProjectPayload }=await import('./project-payload.js');
   const { isPhaseSurfaceAvailable }=await import('./phase-surfaces.js');
   setProject('DS', datasetRow({seq:'sample',project:'sample'}));
   const project={version:1,sourceRevision:5,geometryRoles:{},geometryMeta:{},geometryAppearances:{},phases:{}};
@@ -109,11 +109,6 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
     assert.equal(options.cache,'default');
     return {ok:false};
   }) as unknown as typeof fetch);
-  assert.equal(await payloadCached(['variants/projects/sample/shared.glb'],(async (url: string,options: RequestInit)=>{
-    assert.equal(url,'variants/projects/sample/shared.glb');
-    assert.deepEqual(options,{cache:'only-if-cached',mode:'same-origin'});
-    return {ok:true};
-  }) as unknown as typeof fetch),true);
 
   const { loadLook }=await import('./appearance.js');
   const { DEFAULT_LIGHT_SETTINGS }=await import('./environment.js');

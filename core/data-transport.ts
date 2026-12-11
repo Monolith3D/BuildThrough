@@ -1,4 +1,5 @@
 import { at, must } from './checked.js';
+import { trackFetchResponse } from './download-progress.js';
 
 export function staticBundleId(doc:Document|undefined=globalThis.document):string|null{
   const value=doc?.documentElement?.dataset?.builderBundle;
@@ -130,6 +131,7 @@ export function fetchData(path:string,fetchImpl:typeof fetch=globalThis.fetch):P
   const hash=dataHash(path);
   const integrity=hash?'sha256-'+btoa(String.fromCharCode(...must(hash.match(/../g),'data hash bytes').map(byte=>parseInt(byte,16)))):undefined;
   return fetchImpl(dataResourceURL(path),{cache:staticBundleId()?'default':'no-store',...(integrity?{integrity}:{})})
+    .then(response=>trackFetchResponse(path,response))
     .catch((error: unknown)=>{
       if(hash&&(error as Error|null|undefined)?.name!=='AbortError') throw new Error('Builder data could not be loaded or verified. Reload the current release.');
       throw error;

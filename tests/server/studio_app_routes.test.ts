@@ -181,6 +181,7 @@ test('builder.html lists absent optional project files and omits present or unsh
       assert.ok(absent.includes('variants/projects/alpha/smart_objects.json'), 'missing optional JSON is listed');
       assert.ok(absent.includes('variants/projects/alpha/thumbnail.jpg'), 'missing thumbnail is listed');
       assert.ok(absent.includes('variants/projects/alpha/primer.json'), 'missing primer is listed');
+      assert.ok(absent.includes('variants/projects/alpha/payload.json'), 'missing download sidecar is listed, so boot progress never asks for it');
       assert.ok(absent.includes('variants/projects/secret/part_names.json'), 'local project missing file is listed locally');
       assert.ok(absent.includes('variants/_printers/bases.local.json'), 'missing printer bases index is listed');
     } finally {

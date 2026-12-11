@@ -43,7 +43,10 @@ import { buildConfigPanel, repositionThumbs } from '../core/config-ui.js';
 import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { configureSizingBoxKey } from '../core/configure-sizing.js';
-import { showErrorBanner, showFatalPage, webglOK } from '../core/status-chrome.js';
+import { showErrorBanner, showFatalPage, updateAssetDownloadPill, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
+import { createDownloadTracker, createTrackedGltfLoader, expectedBootAssetKeys, followDownloads, formatByteProgress, normalizeAssetKey, setActiveDownloadTracker, activeDownloadTracker, type DownloadTracker } from '../core/download-progress.js';
+import { fetchProjectPayload } from '../core/project-payload.js';
+import type { DatasetRow } from '../core/datasets.js';
 import { initSpaceMouse } from '../core/spacemouse.js';
 import { installAppHeight } from '../core/viewport.js';
 import { syncIslandCorner } from '../core/island-corner.js';
@@ -328,11 +331,56 @@ setProject('DS', DATASETS[bootDsKey] || emptyDataset());
 setProject('_manPath', PROJECT_STATE.DS.manifest);
 setProject('LS', 'monolith_studio_seq_v4'+PROJECT_STATE.DS.seq);
 
-const loader=new GLTFLoader();
+const loader=createTrackedGltfLoader(new GLTFLoader());
+
+let bootTracking=false, stopBootFollow:(()=>void)|null=null;
+const bootTracker=createDownloadTracker();
+function finishBootDownload(failed=false):void{
+  if(!bootTracking) return;
+  bootTracking=false;
+  stopBootFollow?.();stopBootFollow=null;
+  if(activeDownloadTracker()===bootTracker) setActiveDownloadTracker(null);
+  if(failed||!bootTracker.snapshot().started) return;
+  bootTracker.pruneSeeded();
+  updateLoadingOverlayProgress({text:'Preparing the 3D scene\u2026',fraction:1});
+}
+
+const contributorDownloads=new Map<string,string>();
+let contributorTracker:DownloadTracker|null=null, stopContributorFollow:(()=>void)|null=null;
+function contributorDownloadText(loaded:number,total:number|null):string{
+  const label=contributorDownloads.size===1?'Downloading '+[...contributorDownloads.values()].join(''):'Downloading 3D assets';
+  return formatByteProgress(loaded,total,label)||label+'\u2026';
+}
+function endContributorDownloads():void{
+  stopContributorFollow?.();stopContributorFollow=null;
+  if(activeDownloadTracker()===contributorTracker) setActiveDownloadTracker(null);
+  contributorTracker=null;
+  updateAssetDownloadPill(null);
+}
+async function loadTrackedContributor(target:typeof loader,id:string,ds:DatasetRow){
+  if(bootTracking||!ds||ds.empty) return loadContributorDataset(target,id,ds);
+  if(!contributorTracker){
+    const tracker=createDownloadTracker();
+    contributorTracker=tracker;
+    setActiveDownloadTracker(tracker);
+    stopContributorFollow=followDownloads(tracker,snap=>{
+      if(snap.started) updateAssetDownloadPill({text:contributorDownloadText(snap.loaded,snap.total),fraction:snap.fraction});
+    });
+  }
+  const tracker=contributorTracker;
+  contributorDownloads.set(id,String(PROJECTS[id]?.label||DS_LABELS[id]||ds.label||'3D assets'));
+  const keys=new Set([ds.lib,...(ds.libParts||[]),ds.manifest,ds.appearances,ds.materialBindings,ds.faceGroups,ds.smartObjects].filter(Boolean).map(normalizeAssetKey));
+  void fetchProjectPayload(ds.base).then(payload=>{ if(payload&&contributorTracker===tracker) tracker.seed(payload.assets,keys); });
+  try{ return await loadContributorDataset(target,id,ds); }
+  finally{
+    contributorDownloads.delete(id);
+    if(!contributorDownloads.size) endContributorDownloads();
+  }
+}
 
 setParametricHooks({ changed: forgetFits, refresh: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); } });
 registerContributors(syncContributors);
-setContributorHooks({ loader, loadDataset: loadContributorDataset, ready: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); if(SURFACES_STATE.configOn) buildCfgBar(); } });
+setContributorHooks({ loader, loadDataset: loadTrackedContributor, ready: () => { if(!MODEL_STATE.BUILD) return; forgetFits(); setBuild(MODEL_STATE.BUILD); if(SURFACES_STATE.configOn) buildCfgBar(); } });
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
   if(SURFACES_STATE.configOn){
@@ -782,6 +830,7 @@ async function applyInitialRoute(){
     setConfiguration('configured', !!code);
     return (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()).then(()=>{
       if(!navigation.current()) return;
+      finishBootDownload();
       if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
         setConfiguration('configured', true);
         setConfiguration('treeCfg', {});
@@ -798,6 +847,7 @@ async function applyInitialRoute(){
     setSurfaces('_baseView', 'builder');
     setConfiguration('configured', true);
     return (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()).then(()=>{
+      finishBootDownload();
       applyMatrixBuild();
       if(!navigation.current()) return;
       const view=initialRouteView(sp, 'builder', route);
@@ -812,12 +862,14 @@ async function applyInitialRoute(){
     else if(view!=='about'&&(MATRIX_STATE.MAT||PROJECT_STATE.DS?.matrix)){
       try{ await (MATRIX_STATE.MAT?Promise.resolve(MATRIX_STATE.MAT):loadMatrix()); }catch(_){}
       if(!navigation.current()) return;
+      finishBootDownload();
       if(MATRIX_STATE.MAT&&!configurableMatrix(MATRIX_STATE.MAT)){
         setConfiguration('configured', true);
         setConfiguration('treeCfg', {});
         applyMatrixBuild();
       }
     }
+    finishBootDownload();
     if(view==='builder') enterBuilder();
     finishInitialRoute(view);
   }
@@ -826,6 +878,18 @@ async function applyInitialRoute(){
 
 wireControls();
 const bootLease=projectLease();
+if(PROJECT_STATE.DS&&!PROJECT_STATE.DS.empty){
+  const bootDs=PROJECT_STATE.DS;
+  bootTracking=true;
+  setActiveDownloadTracker(bootTracker);
+  stopBootFollow=followDownloads(bootTracker,snap=>{
+    if(!snap.started) return;
+    updateLoadingOverlayProgress({text:formatByteProgress(snap.loaded,snap.total,'Downloading 3D assets')||'Loading the Builder\u2026',fraction:snap.fraction});
+  });
+  void fetchProjectPayload(bootDs.base).then(payload=>{
+    if(payload&&bootLease.current()&&bootTracking) bootTracker.seed(payload.assets,expectedBootAssetKeys(bootDs,readBuilderRoute(location).view,!!staticBundleId(),String(PROJECT_STATE.dsKey||'')));
+  });
+}
 loadDataset(loader, {
   loadEmptySequence:()=>{
     const blank=canonicalSequence(defaultSEQ());
@@ -852,6 +916,7 @@ loadDataset(loader, {
   await applyInitialRoute();
   markBootComplete();
   requestBuilderFrame();
+  finishBootDownload();
   if(!bootLease.current()) return;
   if(staticBundleId()||(PROJECT_STATE.DS&&!PROJECT_STATE.DS.empty&&!BUILDER_DOCS_STATE._builderProjectStaticFallback&&!SEQUENCE_STATE._sequenceStaticFallback)){
     setSequence('_builderFreshnessGuard', installBuilderFreshnessGuard({
@@ -862,6 +927,7 @@ loadDataset(loader, {
   await readerSurfaces.thumbsSettled();
   await hideLoading();
 }).catch((error: unknown)=>{
+  finishBootDownload(true);
   hideLoadingNow();
   const e=error as Error;
   const h=$('hudT'); if(h) h.textContent='LOAD ERROR: '+String(e);
