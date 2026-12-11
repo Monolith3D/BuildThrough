@@ -204,7 +204,7 @@ test('an introduction entry superseded while the matrix loads enters nothing', a
 
 // Switching active build state while downloadPackage() is awaiting the STEP worker must keep Build A's
 // STEP filename, BOM CSV, NOTICE, build sheet, and ZIP filename intact.
-test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name when switching to Build B mid-download', async () => {
+test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name when switching to Build B mid-download', { timeout: 5000 }, async () => {
   const { CONFIGURATION_STATE, setConfiguration } = await import('../core/state-configuration.js');
   const { setModel } = await import('../core/state-model.js');
   const { ST } = await import('../core/state.js');
@@ -261,12 +261,14 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
     addEventListener() {},
   };
 
+  let announcePost = (): void => {};
+  const assembling = new Promise<void>(resolve => { announcePost = resolve; });
   class FakeWorker {
     onmessage: ((event: MessageEvent<Record<string, unknown>>) => void) | null = null;
     onerror: ((event: ErrorEvent) => void) | null = null;
     posted: Record<string, unknown>[] = [];
     constructor() { workers.push(this); }
-    postMessage(msg: Record<string, unknown>): void { this.posted.push(msg); }
+    postMessage(msg: Record<string, unknown>): void { this.posted.push(msg); announcePost(); }
     terminate(): void {}
   }
   const workers: FakeWorker[] = [];
@@ -334,9 +336,7 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
     });
 
     // Wait until the worker receives the STEP assemble message for Build A.
-    for (let i = 0; i < 40 && !(workers.at(-1)?.posted.length); i++) {
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
+    await assembling;
     const worker = must(workers.at(-1), 'the STEP worker for Build A');
     assert.equal(worker.posted.length, 1);
     const posted = at(worker.posted, 0);

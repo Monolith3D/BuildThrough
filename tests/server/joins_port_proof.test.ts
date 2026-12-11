@@ -192,12 +192,12 @@ test('an acceptance with a reason and no decision record makes its step accepted
   assert.equal(acceptedPhysicalIssue(citedModel, { ...issue, code: 'CAD_GEOMETRY_GAP' }), null, 'failed geometry cannot be waived into clearance');
 });
 
-test('S2: coalesced background work releases every pending identity and never grants clearance', async () => {
+test('S2: coalesced background work releases every pending identity and never grants clearance', { timeout: 5000 }, async t => {
   const { enableBackgroundProof, runProof, scheduleProof, proofIdle, proofQueue } = await import('../../server/joins/proof.ts');
   enableBackgroundProof(true);
   let release!: () => void;
   const first = runProof('coalesced-fixture', ['held'], () => new Promise<void>(resolve => { release = resolve; }));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  while (!proofQueue('coalesced-fixture').running && !t.signal.aborted) await new Promise(resolve => setImmediate(resolve));
   scheduleProof('coalesced-fixture', ['one'], async () => ({ rev: 1, unchecked: new Map() }));
   scheduleProof('coalesced-fixture', ['two', 'two'], async () => ({ rev: 2, unchecked: new Map() }));
   assert.deepEqual(new Set(proofQueue('coalesced-fixture').pending), new Set(['held', 'one', 'two']));

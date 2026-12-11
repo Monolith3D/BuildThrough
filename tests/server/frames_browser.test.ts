@@ -37,7 +37,7 @@ test('the browser bridge waits for late events and clears its receive timeouts',
   const { socket } = await openFramePage(browser, { width: 320, height: 240 });
   const c = new Cdp(socket);
   const drained = c.drain(0.02);
-  const timer = setTimeout(() => session.emit('Runtime.consoleAPICalled', { type: 'error', args: [{ value: 'late event' }] }), 5);
+  session.emit('Runtime.consoleAPICalled', { type: 'error', args: [{ value: 'late event' }] });
   try {
     await drained;
     assert.deepEqual(c.takeErrors(), ['console.error: late event']);
@@ -48,7 +48,6 @@ test('the browser bridge waits for late events and clears its receive timeouts',
     page.emit('close');
     await assert.rejects(pending, /frame page closed/);
   } finally {
-    clearTimeout(timer);
     page.emit('close');
   }
 });

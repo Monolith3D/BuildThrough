@@ -100,7 +100,7 @@ test('the rows that read the checkout as it stands end before tsc rewrites it, a
     const script = command[1] ?? '';
     events.push('start ' + script);
     if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
-    await new Promise(resolve => setTimeout(resolve, 40));
+    await new Promise(resolve => setImmediate(resolve));
     events.push('end ' + script);
     return { label, command, ok: true, returnCode: 0, output: '' };
   };
@@ -459,11 +459,15 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
     const { default: config } = await import(pathToFileURL(path.join(BUILDER, 'eslint.config.js')).href + '?named=1') as { default: { plugins?: Record<string, object> }[] };
     const garden = config.find(block => block.plugins?.['garden'])?.plugins?.['garden'];
     const lint = (file: string, code: string): string[] => new Linter({ cwd: BUILDER })
-      .verify(code, [{ files: ['**/*.ts'], plugins: { garden: garden ?? {} }, rules: { 'garden/boundaries': 'error', 'garden/no-project-names': 'error' } }], path.join(BUILDER, file))
+      .verify(code, [{ files: ['**/*.ts'], plugins: { garden: garden ?? {} }, rules: { 'garden/boundaries': 'error', 'garden/no-project-names': 'error', 'garden/no-test-timers': 'error' } }], path.join(BUILDER, file))
       .map(message => `${String(message.line)} ${String(message.ruleId)}`);
     assert.deepEqual(lint('core/x.ts', `import a from '../server/a.ts';\nimport b from './b.js';\nexport { c } from '../builder/c.js';`), ['1 garden/boundaries', '3 garden/boundaries']);
     assert.deepEqual(lint('server/x.ts', `import a from '../pipeline/a.ts';\nawait import('../core/a.support.ts');\nawait import('../serve.ts');`), ['2 garden/boundaries', '3 garden/boundaries']);
     assert.deepEqual(lint('serve.ts', `import a from './server/a.ts';`), []);
+    assert.deepEqual(lint('core/x.test.ts', `import { setTimeout as sleep } from 'node:timers/promises';\nawait new Promise(done => setTimeout(done, 10));\nconst poll = setInterval(look, 5);\nawait page.waitForTimeout(100);`),
+      ['1 garden/no-test-timers', '2 garden/no-test-timers', '3 garden/no-test-timers', '4 garden/no-test-timers']);
+    assert.deepEqual(lint('core/x.test.ts', `await new Promise(done => setImmediate(done));\nawait page.waitForFunction(ready);\nconst slowProgram = 'setTimeout(reply, 300)';\ntest('x', { timeout: 500 }, run);`), [],
+      'a turn, a condition, a script for another program and the test timeout are not timers the test waits on');
     const [id, name, term] = [String(listed.ids[0]), String(listed.names[0]), String(listed.terms[0])];
     assert.deepEqual(lint('server/x.ts', `if (id === '${id}') read('variants/projects/${id}/m.json', 'the gantry size', 'gantry-y');\nsay(\`For \${id}, the ${name}\`);`),
       ['1 garden/no-project-names', '1 garden/no-project-names', '2 garden/no-project-names']);

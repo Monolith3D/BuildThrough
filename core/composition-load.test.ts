@@ -171,7 +171,7 @@ test('two projects loaded at once, and the single project that must not notice',
   ]),['Motion','Parts','Extrusion']);
 });
 
-test('contributors report HTTP load failures without infinite retry, seat frameless mods, and gate guide hashes on written steps', async () => {
+test('contributors report HTTP load failures without infinite retry, seat frameless mods, and gate guide hashes on written steps', { timeout: 5000 }, async () => {
   const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
   const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
   const { installProjectSelectorHooks } = await import('./project-selector.js');
@@ -193,7 +193,8 @@ test('contributors report HTTP load failures without infinite retry, seat framel
   const modGroup = new THREE.Group();
   const modMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10));
   const frameCtxMesh = new THREE.Mesh(new THREE.BoxGeometry(410, 410, 430));
-  const waitTurn = () => new Promise<void>(resolve => setTimeout(resolve, 15));
+  let announceReady = (): void => {};
+  const syncUntilReady = () => { const ready = new Promise<void>(resolve => { announceReady = resolve; }); syncContributors(); return ready; };
 
   try {
     resetContributorsForTest();
@@ -284,17 +285,16 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     setContributorHooks({
       loader: {},
       loadDataset: async () => { loadCalls++; return makeSlot() as never; },
-      ready: () => {},
+      ready: () => announceReady(),
     });
 
-    syncContributors();
-    await waitTurn();
+    await syncUntilReady();
     assert.equal(loadCalls, 1);
     assert.equal(modMesh.visible, false, 'failed contributor hides meshes instead of leaving them visible at origin');
     assert.equal(modGroup.parent, null, 'failed contributor detaches its cells from the scene parent');
     assert.ok(contributorProblems().some(msg => msg.includes('could not load: decision tree HTTP 500')), 'surfaces HTTP failure');
     syncContributors();
-    await waitTurn();
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(loadCalls, 1, 'failed contributor does not retry infinitely');
 
     resetContributorsForTest();
@@ -303,10 +303,9 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     setContributorHooks({
       loader: {},
       loadDataset: async () => { loadCalls++; return makeSlot() as never; },
-      ready: () => {},
+      ready: () => announceReady(),
     });
-    syncContributors();
-    await waitTurn();
+    await syncUntilReady();
     syncContributors();
     assert.equal(includedContributors().length, 1);
     assert.deepEqual(contributorProblems(), []);
@@ -321,10 +320,9 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     setContributorHooks({
       loader: {},
       loadDataset: async () => makeSlot() as never,
-      ready: () => {},
+      ready: () => announceReady(),
     });
-    syncContributors();
-    await waitTurn();
+    await syncUntilReady();
     syncContributors();
     const loadedMod = includedContributors()[0]?.contributor;
     assert.ok(loadedMod);

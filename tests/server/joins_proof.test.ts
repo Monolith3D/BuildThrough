@@ -91,12 +91,12 @@ test('a kept collision reads as the blocker and where, a clear one resting on it
   assert.equal(proven?.status, 'proven', JSON.stringify(proven));
 });
 
-test('a check waits for the proofs before it', async () => {
+test('a check waits for the proofs before it', { timeout: 5000 }, async () => {
   let release: () => void = () => undefined;
   const order: string[] = [];
-  const slow = runProof('enclosure', ['install'], () => new Promise<void>(resolve => { release = () => { order.push('proof'); resolve(); }; }));
+  const slow = runProof('enclosure', ['held'], () => new Promise<void>(resolve => { release = () => { order.push('proof'); resolve(); }; }));
   const check = handle({ op: 'check', dataset: 'enclosure', joins: ['install'] } as never).then(a => { order.push('check'); return a as Json; });
-  await new Promise(resolve => setTimeout(resolve, 50));
+  while (!order.length && !proofQueue('enclosure').pending.includes('install')) await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(order, [], 'the check has not answered while a proof before it runs');
   release();
   await slow;

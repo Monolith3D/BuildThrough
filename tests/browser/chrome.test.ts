@@ -50,17 +50,15 @@ async function focused(page: Page): Promise<string> {
 }
 
 async function settledDialog(page: Page): Promise<void> {
-  // show() focuses synchronously, on the next frame and after 40 ms. Wait for
-  // both browser queues before sending keys, including on a busy test host.
-  await page.evaluate(() => Promise.all([
-    new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-    new Promise<void>(resolve => setTimeout(resolve, 60)),
-  ]));
+  // show() focuses synchronously, on the next frame and after 40 ms. Run the
+  // page clock past both before sending keys, including on a busy test host.
+  await page.clock.runFor(60);
 }
 
 test('dialog tab order contains panel, heading and boundary focus, then restores the opener', async () => {
   const page = await browser.newPage();
   try {
+    await page.clock.install();
     await page.goto(base);
     await page.locator('#opener').focus();
     await page.evaluate(async () => {

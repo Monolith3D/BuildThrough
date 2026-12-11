@@ -61,7 +61,7 @@ function slowOnLanes(p: Project, n: number, sweptOn: number[]): GeometryEngine {
     lanesFor: (k: number) => Array.from({ length: Math.max(1, Math.min(k, n)) }, (_, id) => ({ id, state: {} })),
     inLane: (l, work) => lane.run(l.id, work),
     withGeometry: (project, sample, catalog, work, deadline) => { sweptOn.push(lane.getStore() ?? -1); return engine.withGeometry(project, sample, catalog, work, deadline); },
-    distanceBounds: async (...args) => { await new Promise(resolve => setTimeout(resolve, 5)); return engine.distanceBounds(...args); },
+    distanceBounds: async (...args) => { await new Promise(resolve => setImmediate(resolve)); return engine.distanceBounds(...args); },
   };
 }
 type Result = { join: string; status: string; arrivals: { status: string; findings: unknown[]; probes: number }[] };

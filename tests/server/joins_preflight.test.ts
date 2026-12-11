@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { emptyGraph } from '../../server/joins/model.ts';
 import { loadProject } from '../../server/joins/project.ts';
@@ -77,7 +76,7 @@ test('a context-only check prepares no catalogs', async () => {
 
 test('expired source preparation starts no further catalogs and leaves required operations unchecked', async () => {
   let calls = 0;
-  const result = await checkJoins(project, fixture(true), ['fit'], families, { timeoutMs: 1 }, async () => { calls++; await delay(10); throw new GeometryUnavailable('source budget expired'); });
+  const result = await checkJoins(project, fixture(true), ['fit'], families, { timeoutMs: 1 }, async (_project, _sample, deadline = 0) => { calls++; while (performance.now() <= deadline) await new Promise(resolve => setImmediate(resolve)); throw new GeometryUnavailable('source budget expired'); });
   assert.ok(calls <= 1);
   const rows = result['results'] as JoinSampleResult[];
   assert.equal(rows.length, families.length);
@@ -104,11 +103,10 @@ test('worker startup and reply share one budget', async () => {
   finally { worker.kill(); }
 });
 
-test('cache lock waiting observes its remaining budget before an unrelated later release', async () => {
+test('cache lock waiting observes its remaining budget before an unrelated later release', { timeout: 5000 }, async () => {
   const lock = path.join(root, 'budget.lock'), release = tryLock(lock); assert.ok(release);
-  const timer = setTimeout(release, 120);
   try { await assert.rejects(withLock(lock, async () => true, 40), LockBusy); }
-  finally { clearTimeout(timer); release(); }
+  finally { release(); }
 });
 
 test('exact measurement receives the remaining budget without a five-second floor', async () => {
@@ -120,7 +118,7 @@ test('exact measurement receives the remaining budget without a five-second floo
 });
 
 
-test('the catalog passes its request deadline into the shared cache lock', async () => {
+test('the catalog passes its request deadline into the shared cache lock', { timeout: 5000 }, async () => {
   process.env['JOINS_CAD_SOURCE_ROOT'] = path.join(root, 'sources');
   let file = '';
   try {
@@ -134,9 +132,8 @@ test('the catalog passes its request deadline into the shared cache lock', async
     }
     assert.ok(file);
     const release = tryLock(file + '.lock'); assert.ok(release);
-    const timer = setTimeout(release, 300);
     try { await assert.rejects(solidCatalog(project, fixed, performance.now() + 100), LockBusy); }
-    finally { clearTimeout(timer); release(); }
+    finally { release(); }
     assert.equal(testingWorker.running(), false);
   } finally { delete process.env['JOINS_CAD_SOURCE_ROOT']; }
 });
@@ -219,7 +216,7 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
       const pairs = body['pairs'] as unknown[] ?? [];
       if (body['scene']) {
         this.scenes++;
-        await delay(Math.min(150, timeoutMs));
+        await new Promise(resolve => setTimeout(resolve, Math.min(150, timeoutMs)));
         if (timeoutMs < 150) throw new GeometryUnavailable('mesh preparation exhausted the native wait');
         return { ok: true, meshed: Object.keys(body['occ'] as Record<string, unknown>) };
       }

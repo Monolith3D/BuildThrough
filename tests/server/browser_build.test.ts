@@ -234,7 +234,7 @@ test('ensureOutput removes orphaned .js and .js.map files whose .ts source was d
   fs.rmSync(manualJs, { force: true });
 });
 
-test('warm ensureOutput reuses watched validation without re-statting every file and invalidates on edits', async () => {
+test('warm ensureOutput reuses watched validation without re-statting every file and invalidates on edits', { timeout: 10000 }, async t => {
   assert.equal(browserBuild.ensureOutput(project, 'src/a.js')?.error, null);
   const state = globalThis.__builderBrowserBuild?.get(path.resolve(project));
   assert.ok(state);
@@ -256,7 +256,7 @@ test('warm ensureOutput reuses watched validation without re-statting every file
   // Editing an imported dependency invalidates via fs.watch (or TTL) and reports the new diagnostic.
   const before = read('src/a.js');
   touchLater('src/b.ts', 'export function twice(value: number): string { return String(value * 2); }\n');
-  await new Promise(resolve => setTimeout(resolve, 60));
+  while (!state.dirty && !t.signal.aborted) await new Promise(resolve => setImmediate(resolve));
   assert.match(browserBuild.ensureOutput(project, 'src/a.js')?.error ?? '', /TS2322/);
   assert.equal(read('src/a.js'), before);
   touchLater('src/b.ts', 'export function twice(value: number): number { return value * 2; }\n');

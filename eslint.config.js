@@ -146,6 +146,20 @@ const garden = {
         };
       },
     },
+    'no-test-timers': {
+      meta: { type: 'problem', schema: [], messages: { timer: 'A test may not wait on a timer ({{name}}). Wait for the event or the condition itself, yield a turn with setImmediate, and bound a test that can hang with the timeout option of test().' } },
+      create(context) {
+        return {
+          CallExpression(node) {
+            const callee = node.callee.type === 'MemberExpression' ? node.callee.property : node.callee;
+            if (callee.type === 'Identifier' && ['setTimeout', 'setInterval', 'waitForTimeout'].includes(callee.name)) context.report({ node, messageId: 'timer', data: { name: callee.name } });
+          },
+          ImportDeclaration(node) {
+            if (/^(node:)?timers\/promises$/.test(String(node.source.value))) context.report({ node, messageId: 'timer', data: { name: node.source.value } });
+          },
+        };
+      },
+    },
     'no-source-text': {
       meta: { type: 'problem', schema: [], messages: { source: 'This test reads a source file to assert on its text. Test the behaviour instead (scripts/garden.ts).' } },
       create(context) {
@@ -246,6 +260,7 @@ export default defineConfig(
     languageOptions: testProject,
     rules: {
       'garden/no-source-text': 'error',
+      'garden/no-test-timers': 'error',
       // Async test doubles stand in for fetch and loaders: a throw inside them must reject, not throw.
       '@typescript-eslint/require-await': 'off',
     },

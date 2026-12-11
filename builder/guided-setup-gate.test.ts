@@ -57,8 +57,8 @@ globalThis.document=({
 globalThis.window=(globalThis) as unknown as Window & typeof globalThis;
 globalThis.history=({state:null, replaceState(){}, pushState(){}, back(){}, go(){}}) as unknown as History;
 globalThis.matchMedia=(()=>({matches:false, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){}})) as unknown as typeof globalThis.matchMedia;
-globalThis.requestAnimationFrame=(fn)=>setTimeout(fn, 0);
-globalThis.cancelAnimationFrame=(id)=>clearTimeout(id);
+globalThis.requestAnimationFrame=(fn)=>setImmediate(fn, performance.now()) as unknown as number;
+globalThis.cancelAnimationFrame=(id)=>clearImmediate(id as unknown as NodeJS.Immediate);
 const ls=new Map<string,string>();
 globalThis.localStorage=({getItem:(k:string)=>ls.has(k)?ls.get(k):null, setItem:(k:string,v:unknown)=>ls.set(k,String(v)), removeItem:(k:string)=>ls.delete(k), clear(){ ls.clear(); }}) as unknown as Storage;
 globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({}), text:async()=>''})) as unknown as typeof globalThis.fetch;

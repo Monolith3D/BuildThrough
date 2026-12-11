@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -141,23 +142,14 @@ export async function freePortInRange(min = 8830, max = 8899): Promise<number> {
   throw new Error(`No free port in ${min}..${max}`);
 }
 
-async function waitForHttp(url: string, timeoutMs: number, exited: Promise<string>): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+async function waitForHttp(url: string, timeoutMs: number, exited: Promise<string>, listening: Promise<void>): Promise<void> {
   const died = exited.then((reason): never => { throw new Error(`Preview server ${reason} before ${url} answered`); });
-  died.catch(() => undefined);
-  while (Date.now() < deadline) {
-    const ok = await Promise.race([died, new Promise<boolean>(resolve => {
-      const req = http.get(url, { agent: false, timeout: 5000 }, res => {
-        res.resume();
-        resolve((res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300);
-      });
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => { req.destroy(); resolve(false); });
-    })]);
-    if (ok) return;
-    await Promise.race([died, new Promise(resolve => setTimeout(resolve, 150))]);
-  }
-  throw new Error(`Timed out waiting for ${url}`);
+  const late = once(AbortSignal.timeout(timeoutMs), 'abort').then((): never => { throw new Error(`Timed out waiting for ${url}`); });
+  await Promise.race([died, late, listening]);
+  const status = await new Promise<number>((resolve, reject) => {
+    http.get(url, { agent: false, signal: AbortSignal.timeout(timeoutMs) }, res => { res.resume(); resolve(res.statusCode ?? 0); }).on('error', reject);
+  });
+  if (status < 200 || status >= 300) throw new Error(`${url} answered ${String(status)}`);
 }
 
 export async function startPreviewServer(options: {
@@ -179,7 +171,11 @@ export async function startPreviewServer(options: {
     env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: stateDir },
   });
   let logs = '';
-  child.stdout?.on('data', (chunk: Buffer) => { logs += chunk.toString('utf8'); });
+  const base = `http://127.0.0.1:${port}`;
+  const listening = new Promise<void>(resolve => child.stdout?.on('data', (chunk: Buffer) => {
+    logs += chunk.toString('utf8');
+    if (logs.includes(`${base}/builder.html`)) resolve();
+  }));
   child.stderr?.on('data', (chunk: Buffer) => { logs += chunk.toString('utf8'); });
   const exited = new Promise<string>(resolve => {
     child.once('exit', (code, signal) => resolve(`exited with ${signal ?? `code ${String(code)}`}`));
@@ -188,7 +184,7 @@ export async function startPreviewServer(options: {
   const close = async (): Promise<void> => {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');
-      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 3000))]);
+      await Promise.race([exited, once(AbortSignal.timeout(3000), 'abort')]);
       if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGKILL');
         await exited;
@@ -197,9 +193,8 @@ export async function startPreviewServer(options: {
     claimedPorts.delete(port);
     fs.rmSync(stateDir, { recursive: true, force: true });
   };
-  const base = `http://127.0.0.1:${port}`;
   try {
-    await waitForHttp(`${base}/builder.html`, 60_000, exited);
+    await waitForHttp(`${base}/builder.html`, 60_000, exited, listening);
   } catch (error) {
     await close();
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n${logs}`);

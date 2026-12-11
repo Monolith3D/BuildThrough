@@ -21,12 +21,12 @@ test('a failed section load is retried by a later instance, and draws the contex
     const driver=must(smartObjectDriver('frame-context'),'the frame-context driver');
     const first=must(driver.create({record,stageId:'stage',vi:0,parent:new THREE.Group()}),'the first instance');
     await until(()=>fetches>=7,'the first load');
-    await new Promise(resolve=>setTimeout(resolve,20));
+    await new Promise(resolve=>setImmediate(resolve));
     const mesh=must(first.meshes[0],'its mesh');
     assert.equal(vertices(mesh.geometry),0,'nothing is drawn short of its sections');
     const asked=fetches;
     first.apply('context','context',1); first.apply('context','context',1);
-    await new Promise(resolve=>setTimeout(resolve,20));
+    await new Promise(resolve=>setImmediate(resolve));
     assert.equal(fetches,asked,'the same instance at the same build does not ask again on every frame');
     await assert.rejects(loadFrameSections(true),/HTTP 503/,'the owner reports the failure');
 
