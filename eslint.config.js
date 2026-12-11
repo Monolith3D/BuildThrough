@@ -146,6 +146,32 @@ const garden = {
         };
       },
     },
+    'no-test-timers': {
+      meta: { type: 'problem', schema: [], messages: { timer: 'A test may not wait on a timer ({{name}}). Wait for the event or the condition itself, yield a turn with setImmediate, and bound a test that can hang with the timeout option of test().' } },
+      create(context) {
+        const timer = name => /^(setTimeout|setInterval|waitForTimeout)$/.test(name);
+        const replaced = node => node.parent.type === 'AssignmentExpression' && node.parent.left === node;
+        const report = (node, name) => { context.report({ node, messageId: 'timer', data: { name } }); };
+        const imported = node => { if (node.source.type === 'Literal' && /^(node:)?timers\/promises$/.test(String(node.source.value))) report(node, node.source.value); };
+        return {
+          Identifier(node) {
+            const parent = node.parent;
+            if (!timer(node.name) || ['TSTypeQuery', 'TSQualifiedName', 'MethodDefinition', 'PropertyDefinition'].includes(parent.type)) return;
+            if (parent.type === 'Property' && (parent.parent.type !== 'ObjectPattern' || parent.key !== node)) return;
+            if (parent.type === 'ImportSpecifier' && (parent.imported !== node || /^(node:)?timers\/promises$/.test(String(parent.parent.source.value)))) return;
+            if (parent.type === 'MemberExpression' && parent.property === node && replaced(parent)) return;
+            report(node, node.name);
+          },
+          Literal(node) {
+            const parent = node.parent;
+            if (typeof node.value !== 'string' || !timer(node.value)) return;
+            if (parent.type === 'MemberExpression' ? parent.property === node && !replaced(parent) : parent.type === 'Property' && parent.key === node && parent.parent.type === 'ObjectPattern') report(node, node.value);
+          },
+          ImportDeclaration: imported,
+          ImportExpression: imported,
+        };
+      },
+    },
     'no-source-text': {
       meta: { type: 'problem', schema: [], messages: { source: 'This test reads a source file to assert on its text. Test the behaviour instead (scripts/garden.ts).' } },
       create(context) {
@@ -246,6 +272,7 @@ export default defineConfig(
     languageOptions: testProject,
     rules: {
       'garden/no-source-text': 'error',
+      'garden/no-test-timers': 'error',
       // Async test doubles stand in for fetch and loaders: a throw inside them must reject, not throw.
       '@typescript-eslint/require-await': 'off',
     },

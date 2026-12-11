@@ -26,6 +26,6 @@ export async function until(condition:()=>boolean,what:string,ms=5000):Promise<v
   const end=Date.now()+ms;
   while(!condition()){
     if(Date.now()>end) throw new Error('timed out waiting for '+what);
-    await new Promise(resolve=>setTimeout(resolve,2));
+    await new Promise(resolve=>setImmediate(resolve));
   }
 }

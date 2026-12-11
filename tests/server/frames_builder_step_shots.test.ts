@@ -149,9 +149,9 @@ test('Cdp keeps events and hands out error texts', async () => {
     sent: Json[] = [];
     constructor(frames: Json[]) { this.frames = [...frames]; }
     send(data: string): void { this.sent.push(JSON.parse(data) as Json); }
-    async recv(timeoutMs?: number): Promise<string | undefined> {
+    async recv(): Promise<string | undefined> {
       if (!this.frames.length) {
-        await new Promise(resolve => setTimeout(resolve, Math.min(timeoutMs ?? 1000, 1000)));
+        await new Promise(resolve => setImmediate(resolve));
         if (!this.frames.length) return undefined;
       }
       return JSON.stringify(this.frames.shift());

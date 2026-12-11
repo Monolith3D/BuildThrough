@@ -79,7 +79,7 @@ test('concurrent loads share one decision tree download', async () => {
   globalThis.fetch=(async (url:string)=>{
     if(String(url).includes('decision_matrix.json')){
       matrixFetches++;
-      await new Promise(done=>setTimeout(done,0));
+      await new Promise(done=>setImmediate(done));
       return {ok:true,status:200,json:async()=>matrix()};
     }
     return {ok:true,status:200,json:async()=>({ok:true,doc:null})};

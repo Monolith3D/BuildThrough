@@ -183,7 +183,7 @@ test('a STEP failure keeps its reason without developer detail',()=>{
   assert.match(client,/if\(response\.status===404\) return null;/,'only an absent smart-objects file means none');
 });
 
-test('instantiateKernel rejects promptly when WebAssembly.instantiate fails instead of hanging', async () => {
+test('instantiateKernel rejects promptly when WebAssembly.instantiate fails instead of hanging', { timeout: 5000 }, async () => {
   const { instantiateKernel } = await import('./step-assembly/kernel.js');
   const savedInstantiate = WebAssembly.instantiate;
   WebAssembly.instantiate = (): Promise<never> => Promise.reject(new Error('wasm instantiate boom'));
@@ -197,18 +197,13 @@ test('instantiateKernel rejects promptly when WebAssembly.instantiate fails inst
       },
       timings: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: false, wasmBytes: 0 },
     };
-    const outcome = await Promise.race([
-      instantiateKernel(compiled).then(() => 'resolved', (error: unknown) => error),
-      new Promise<string>(resolve => setTimeout(() => resolve('hung'), 300)),
-    ]);
-    assert.ok(outcome instanceof Error, 'rejected promptly rather than hanging: ' + String(outcome));
-    assert.match(outcome.message, /wasm instantiate boom/);
+    await assert.rejects(instantiateKernel(compiled), /wasm instantiate boom/);
   } finally {
     WebAssembly.instantiate = savedInstantiate;
   }
 });
 
-test('assembleBuildStep locks its filename snapshot across mid-download build switches and retires a stuck worker on timeout or abort', async () => {
+test('assembleBuildStep locks its filename snapshot across mid-download build switches and retires a stuck worker on timeout or abort', { timeout: 5000 }, async () => {
   const { assembleBuildStep, captureStepAssemblyContext } = await import('./step-assembly/client.js');
   const { setConfiguration } = await import('./state-configuration.js');
   const { setModel } = await import('./state-model.js');
@@ -223,15 +218,20 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     postMessage: (msg: Record<string, unknown>) => void;
     terminate: () => void;
   }> = [];
+  let onPost = (): void => {};
   class FakeWorker {
     onmessage: ((event: MessageEvent<Record<string, unknown>>) => void) | null = null;
     onerror: ((event: ErrorEvent) => void) | null = null;
     posted: Record<string, unknown>[] = [];
     terminated = false;
     constructor() { workers.push(this); }
-    postMessage(msg: Record<string, unknown>): void { this.posted.push(msg); }
+    postMessage(msg: Record<string, unknown>): void { this.posted.push(msg); onPost(); }
     terminate(): void { this.terminated = true; }
   }
+  const posted = (count: number): Promise<void> => new Promise(resolve => {
+    onPost = () => { if (workers.reduce((sum, worker) => sum + worker.posted.length, 0) >= count) resolve(); };
+    onPost();
+  });
   globalThis.Worker = FakeWorker as unknown as typeof Worker;
   globalThis.fetch = (async () => ({ ok: false, status: 404, json: async () => ({}) })) as unknown as typeof fetch;
   try {
@@ -270,7 +270,7 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     setProject('DS', datasetRow({ project: 'other-proj', base: 'variants/projects/other-proj/', stepAdapter: 'station-files' }));
     setProject('projKey', 'other-proj');
     const jobA = assembleBuildStep(() => {}, { snapshot: snapshotA });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await posted(1);
     const activeWorker = must(workers.at(-1), 'the STEP worker');
     assert.equal(activeWorker.posted.length, 1);
     const postedA = at(activeWorker.posted, 0);
@@ -318,7 +318,7 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     setProject('DS', datasetRow({ project: 'other-proj', base: 'variants/projects/other-proj/', stepAdapter: 'station-files' }));
     setProject('projKey', 'other-proj');
     const frameJob = assembleBuildStep(() => {}, { snapshot: frameSnapshot });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await posted(2);
     const framePosted = at(activeWorker.posted, 1);
     const frameJobId = Number(framePosted.id);
     assert.match(String((framePosted.input as { name?: string } | undefined)?.name ?? ''), /250 x 250/, 'frame worker receives captured 250x250 size');
@@ -366,7 +366,7 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
       return { ok: false, status: 404, json: async () => ({}) };
     }) as unknown as typeof fetch;
     const partLibJob = assembleBuildStep(() => {}, { snapshot: partLibSnap });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await posted(3);
     const partLibPosted = at(activeWorker.posted, 2);
     const partLibJobId = Number(partLibPosted.id);
     const partLibSources = ((partLibPosted.input as { sources?: Array<{ url?: string }> } | undefined)?.sources ?? []).map(s => String(s.url ?? ''));
@@ -398,7 +398,7 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     // 3. AbortSignal retires the worker promptly.
     const ac = new AbortController();
     const aborted = assembleBuildStep(() => {}, { signal: ac.signal, timeoutMs: 5000 });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await posted(5);
     const secondWorker = must(workers.at(-1), 'the fresh STEP worker');
     assert.notEqual(secondWorker, activeWorker, 'a fresh worker is spawned after retirement');
     ac.abort();

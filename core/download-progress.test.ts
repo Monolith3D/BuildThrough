@@ -261,18 +261,27 @@ test('totals from headers, compression and failures', () => {
   eq([repeat.snapshot().loaded, repeat.snapshot().started], [20, 2], 'two reads of one path are two transfers');
 });
 
-test('updates are coalesced to one render per frame', async () => {
-  const tracker=createDownloadTracker();
-  const renders:number[]=[];
-  const stop=followDownloads(tracker, snap=>{ renders.push(snap.loaded); });
-  const handle=tracker.begin(GLB, 100);
-  handle.advance(10); handle.advance(10); handle.advance(10);
-  await new Promise(resolve=>setTimeout(resolve, 80));
-  eq(renders, [30], 'one render carries the latest bytes');
-  handle.advance(10);
-  stop();
-  await new Promise(resolve=>setTimeout(resolve, 80));
-  eq(renders, [30], 'a stopped follower renders nothing more');
+test('updates are coalesced to one render per frame', () => {
+  const frames=new Map<number,()=>void>();
+  let last=0;
+  const drawFrame=():void=>{ const due=[...frames.values()]; frames.clear(); for(const run of due) run(); };
+  const scope=globalThis as {requestAnimationFrame?:unknown;cancelAnimationFrame?:unknown};
+  scope.requestAnimationFrame=(run:()=>void):number=>{ frames.set(++last, run); return last; };
+  scope.cancelAnimationFrame=(id:number):void=>{ frames.delete(id); };
+  try{
+    const tracker=createDownloadTracker();
+    const renders:number[]=[];
+    const stop=followDownloads(tracker, snap=>{ renders.push(snap.loaded); });
+    const handle=tracker.begin(GLB, 100);
+    handle.advance(10); handle.advance(10); handle.advance(10);
+    eq(renders, [], 'nothing renders before the frame');
+    drawFrame();
+    eq(renders, [30], 'one render carries the latest bytes');
+    handle.advance(10);
+    stop();
+    drawFrame();
+    eq(renders, [30], 'a stopped follower renders nothing more');
+  }finally{ delete scope.requestAnimationFrame; delete scope.cancelAnimationFrame; }
 });
 
 test('streamed reads count every byte once', async () => {

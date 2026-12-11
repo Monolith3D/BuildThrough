@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { emptyGraph } from '../../server/joins/model.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
@@ -17,6 +17,14 @@ import { writeAnswer } from '../../server/joins/answers.ts';
 import { tryLock, withLock, LockBusy } from '../../server/joins/locks.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-preflight-'));
+const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+/** Moves performance.now() forward for the code under test, so a time budget runs out without waiting for it. */
+function movedClock(t: TestContext): (ms: number) => void {
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  return ms => { ahead += ms; };
+}
 process.env['JOINS_STORE_DIR'] = path.join(root, 'graph');
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
@@ -75,9 +83,10 @@ test('a context-only check prepares no catalogs', async () => {
   assert.ok((result['results'] as JoinSampleResult[]).every(row => row.status === 'clear' && !row.arrivals.length));
 });
 
-test('expired source preparation starts no further catalogs and leaves required operations unchecked', async () => {
+test('expired source preparation starts no further catalogs and leaves required operations unchecked', async t => {
   let calls = 0;
-  const result = await checkJoins(project, fixture(true), ['fit'], families, { timeoutMs: 1 }, async () => { calls++; await delay(10); throw new GeometryUnavailable('source budget expired'); });
+  const pass = movedClock(t);
+  const result = await checkJoins(project, fixture(true), ['fit'], families, { timeoutMs: 1 }, async () => { calls++; pass(10); throw new GeometryUnavailable('source budget expired'); });
   assert.ok(calls <= 1);
   const rows = result['results'] as JoinSampleResult[];
   assert.equal(rows.length, families.length);
@@ -104,11 +113,17 @@ test('worker startup and reply share one budget', async () => {
   finally { worker.kill(); }
 });
 
-test('cache lock waiting observes its remaining budget before an unrelated later release', async () => {
+test('cache lock waiting observes its remaining budget before an unrelated later release', { timeout: 5000 }, async t => {
   const lock = path.join(root, 'budget.lock'), release = tryLock(lock); assert.ok(release);
-  const timer = setTimeout(release, 120);
-  try { await assert.rejects(withLock(lock, async () => true, 40), LockBusy); }
-  finally { clearTimeout(timer); release(); }
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let outcome = 'waiting';
+  void withLock(lock, async () => true, 40).then(() => { outcome = 'locked'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
+  try {
+    t.mock.timers.tick(39); await turn();
+    assert.equal(outcome, 'waiting', 'inside its 40 ms budget it keeps waiting');
+    t.mock.timers.tick(1); await turn();
+    assert.equal(outcome, 'busy', 'at 40 ms it gives up, with the lock still held');
+  } finally { release(); }
 });
 
 test('exact measurement receives the remaining budget without a five-second floor', async () => {
@@ -120,7 +135,7 @@ test('exact measurement receives the remaining budget without a five-second floo
 });
 
 
-test('the catalog passes its request deadline into the shared cache lock', async () => {
+test('the catalog passes its request deadline into the shared cache lock', { timeout: 5000 }, async t => {
   process.env['JOINS_CAD_SOURCE_ROOT'] = path.join(root, 'sources');
   let file = '';
   try {
@@ -134,9 +149,19 @@ test('the catalog passes its request deadline into the shared cache lock', async
     }
     assert.ok(file);
     const release = tryLock(file + '.lock'); assert.ok(release);
-    const timer = setTimeout(release, 300);
-    try { await assert.rejects(solidCatalog(project, fixed, performance.now() + 100), LockBusy); }
-    finally { clearTimeout(timer); release(); }
+    const frozen = Math.floor(performance.now());
+    t.mock.method(performance, 'now', () => frozen);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    try {
+      for (const budget of [100, 250]) {
+        let outcome = 'waiting';
+        void solidCatalog(project, fixed, frozen + budget).then(() => { outcome = 'cataloged'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
+        t.mock.timers.tick(budget - 1); await turn();
+        assert.equal(outcome, 'waiting', `one millisecond before its ${String(budget)} ms request deadline the catalog still waits for the lock`);
+        t.mock.timers.tick(1); await turn();
+        assert.equal(outcome, 'busy', `at its ${String(budget)} ms request deadline it gives up, with the lock still held`);
+      }
+    } finally { release(); }
     assert.equal(testingWorker.running(), false);
   } finally { delete process.env['JOINS_CAD_SOURCE_ROOT']; }
 });
@@ -210,8 +235,8 @@ test('an expired worker is detached before the next request and its late exit ca
   } finally { worker.kill(); }
 });
 
-test('mesh preparation can exceed an arrival budget and remain available to the next sweep', async () => {
-  const f = cachedFixture('slow-preparation', true), lane = currentLane(), previousWorker = lane.worker;
+test('mesh preparation can exceed an arrival budget and remain available to the next sweep', async t => {
+  const f = cachedFixture('slow-preparation', true), lane = currentLane(), previousWorker = lane.worker, pass = movedClock(t);
   const previousLanes = process.env['JOINS_LANES']; process.env['JOINS_LANES'] = '1';
   class SlowMeshes extends FlattenWorker {
     scenes = 0;
@@ -219,7 +244,7 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
       const pairs = body['pairs'] as unknown[] ?? [];
       if (body['scene']) {
         this.scenes++;
-        await delay(Math.min(150, timeoutMs));
+        pass(Math.min(150, timeoutMs));
         if (timeoutMs < 150) throw new GeometryUnavailable('mesh preparation exhausted the native wait');
         return { ok: true, meshed: Object.keys(body['occ'] as Record<string, unknown>) };
       }

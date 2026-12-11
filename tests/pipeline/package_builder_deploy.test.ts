@@ -461,11 +461,10 @@ try {
 fs.writeFileSync(path.join(signals, 'result-' + label), JSON.stringify(result));
 `);
   const run = (label: string): Promise<{ code: number | null; stderr: string }> => new Promise(resolve => {
-    const child = spawn(process.execPath, ['--no-warnings', script, out, signals, label], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, ['--no-warnings', script, out, signals, label], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 60000 });
     let stderr = '';
     child.stderr.on('data', chunk => { stderr += String(chunk); });
-    const timer = setTimeout(() => child.kill(), 60000);
-    child.on('close', code => { clearTimeout(timer); resolve({ code, stderr }); });
+    child.on('close', code => { resolve({ code, stderr }); });
   });
   const jobs = await Promise.all(['one', 'two'].map(run));
   for (const job of jobs) assert.equal(job.code, 0, job.stderr);
@@ -1085,7 +1084,7 @@ test('shared bundle lock wait falls back to polling when fs.watch throws EMFILE 
 
   const emfile = Object.assign(new Error('too many open files'), { code: 'EMFILE' });
   const waitThrow = lockReleased(lock, done, () => { throw emfile; });
-  setTimeout(() => { fs.rmSync(lock, { recursive: true, force: true }); }, 60);
+  fs.rmSync(lock, { recursive: true, force: true });
   await waitThrow;
 
   fs.mkdirSync(lock);
@@ -1096,7 +1095,7 @@ test('shared bundle lock wait falls back to polling when fs.watch throws EMFILE 
   const waitErr = lockReleased(lock, done, () => fake as unknown as Pick<fs.FSWatcher, 'close' | 'on'>);
   fake.emit('error', emfile);
   assert.equal(closed, 1);
-  setTimeout(() => { fs.writeFileSync(done, '{}'); }, 60);
+  fs.writeFileSync(done, '{}');
   await waitErr;
   assert.equal(closed, 1);
 }));

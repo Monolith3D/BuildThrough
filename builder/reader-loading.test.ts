@@ -116,14 +116,20 @@ test('static data uses the bundle cache key, an explicit retry bypasses it', asy
 
 // Accelerate the clock, not the request: a never-resolving body must release
 // the queue and retain its timeout diagnostic even if it completes much later.
-test('a never-resolving body releases the queue and keeps its timeout diagnostic', async () => {
-  const realTimer=globalThis.setTimeout;
-  globalThis.setTimeout=((fn:(...args:unknown[])=>void,delay?:number,...args:unknown[])=>realTimer(fn,delay===30000?15:delay,...args)) as unknown as typeof globalThis.setTimeout;
+test('a never-resolving body releases the queue and keeps its timeout diagnostic', { timeout: 5000 }, async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
   setProject('DS', source('timeout')); setBuilderDocs('_deliv', null);
   let lateBody:((value:unknown)=>void)|undefined;
+  let announceBody=():void=>{};
+  const bodyAwaited=new Promise<void>(resolve=>{announceBody=resolve;});
   globalThis.fetch=(async(url:string)=>({ok:true,json:()=>url.includes('/bom.json')
-    ? new Promise(resolve=>{lateBody=resolve;}) : Promise.resolve({})})) as unknown as typeof globalThis.fetch;
-  await api.loadDeliverables();
+    ? new Promise(resolve=>{lateBody=resolve;announceBody();}) : Promise.resolve({})})) as unknown as typeof globalThis.fetch;
+  let loaded=false;
+  const loading=api.loadDeliverables().then(()=>{loaded=true;});
+  await bodyAwaited; t.mock.timers.tick(29999); await tick();
+  assert.equal(loaded,false,'inside the 30 s limit the read is still waited for');
+  t.mock.timers.tick(1);
+  await loading;
   assert.equal(deliv().sourceFailed,true);
   assert.match(bomFailure().message,/timed out/);
   const timeoutFailure=bomFailure();
@@ -134,7 +140,6 @@ test('a never-resolving body releases the queue and keeps its timeout diagnostic
   assert.equal(firstBomName(),'after timeout');
   assert.equal(deliv().sourceFailed,false);
   assert.match(timeoutFailure.message,/timed out/);
-  globalThis.setTimeout=realTimer;
 });
 // A cold Configure scene is usable while its guide is still loading. Reader
 // navigation must not abandon its selection or enter a destination early.
@@ -204,7 +209,7 @@ test('an introduction entry superseded while the matrix loads enters nothing', a
 
 // Switching active build state while downloadPackage() is awaiting the STEP worker must keep Build A's
 // STEP filename, BOM CSV, NOTICE, build sheet, and ZIP filename intact.
-test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name when switching to Build B mid-download', async () => {
+test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name when switching to Build B mid-download', { timeout: 5000 }, async () => {
   const { CONFIGURATION_STATE, setConfiguration } = await import('../core/state-configuration.js');
   const { setModel } = await import('../core/state-model.js');
   const { ST } = await import('../core/state.js');
@@ -261,12 +266,14 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
     addEventListener() {},
   };
 
+  let announcePost = (): void => {};
+  const assembling = new Promise<void>(resolve => { announcePost = resolve; });
   class FakeWorker {
     onmessage: ((event: MessageEvent<Record<string, unknown>>) => void) | null = null;
     onerror: ((event: ErrorEvent) => void) | null = null;
     posted: Record<string, unknown>[] = [];
     constructor() { workers.push(this); }
-    postMessage(msg: Record<string, unknown>): void { this.posted.push(msg); }
+    postMessage(msg: Record<string, unknown>): void { this.posted.push(msg); announcePost(); }
     terminate(): void {}
   }
   const workers: FakeWorker[] = [];
@@ -334,9 +341,7 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
     });
 
     // Wait until the worker receives the STEP assemble message for Build A.
-    for (let i = 0; i < 40 && !(workers.at(-1)?.posted.length); i++) {
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
+    await assembling;
     const worker = must(workers.at(-1), 'the STEP worker for Build A');
     assert.equal(worker.posted.length, 1);
     const posted = at(worker.posted, 0);
