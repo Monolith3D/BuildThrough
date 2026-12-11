@@ -21,6 +21,57 @@ export function showLoadingOverlay(opts = {}) {
   return el;
 }
 
+interface ByteProgressView { text:string;fraction:number|null;label?:string }
+
+function paintProgress(text:Element, track:Element, bar:HTMLElement|null, opts:ByteProgressView) {
+  text.textContent = opts.text;
+  track.setAttribute('role', 'progressbar');
+  track.setAttribute('aria-label', opts.label || 'Asset download');
+  track.setAttribute('aria-valuemin', '0');
+  track.setAttribute('aria-valuemax', '100');
+  track.setAttribute('aria-valuetext', opts.text);
+  if (opts.fraction !== null) {
+    const pct = Math.max(0, Math.min(100, Math.round(opts.fraction * 100)));
+    bar?.classList.add('counted');
+    if (bar) bar.style.width = (pct > 0 ? Math.max(2, pct) : 0) + '%';
+    track.setAttribute('aria-valuenow', String(pct));
+  } else {
+    bar?.classList.remove('counted');
+    if (bar) bar.style.width = '';
+    track.removeAttribute('aria-valuenow');
+  }
+}
+
+export function updateLoadingOverlayProgress(opts:ByteProgressView):void {
+  if (typeof document === 'undefined') return;
+  const overlay = document.getElementById('loadOverlay');
+  const text = overlay?.querySelector('.lo-txt'), track = overlay?.querySelector('.lo-bar');
+  if (!text || !track) return;
+  text.setAttribute('aria-live', 'polite');
+  paintProgress(text, track, track.querySelector('span'), opts);
+}
+
+export function updateAssetDownloadPill(opts:ByteProgressView|null):void {
+  if (typeof document === 'undefined' || !document.body) return;
+  let pill = document.getElementById('assetDownloadStatus');
+  if (!opts) { pill?.remove(); return; }
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'assetDownloadStatus';
+    pill.className = 'asset-dl-status';
+    pill.setAttribute('role', 'status');
+    pill.setAttribute('aria-live', 'polite');
+    const text = document.createElement('div'), track = document.createElement('div');
+    text.className = 'lo-txt';
+    track.className = 'lo-bar';
+    track.appendChild(document.createElement('span'));
+    pill.append(text, track);
+    document.body.appendChild(pill);
+  }
+  const text = pill.querySelector('.lo-txt'), track = pill.querySelector('.lo-bar');
+  if (text && track) paintProgress(text, track, track.querySelector('span'), opts);
+}
+
 export function showErrorBanner(msg:unknown, opts:ErrorBannerOptions = {}) {
   if (typeof document === 'undefined') return null;
   const id = opts.id || 'errBanner';
