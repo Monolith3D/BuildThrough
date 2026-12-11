@@ -182,3 +182,42 @@ test('steppers follow updated conditional bounds in place, hide size-keyed pills
     setConfiguration('cfgSize', priorSize);
   }
 });
+
+test('a dimension row closing on its condition keeps the held value in its box', () => {
+  const priorMatrix = MATRIX_STATE.MAT;
+  const priorConfig = { ...CONFIGURATION_STATE.treeCfg };
+  const priorSize = CONFIGURATION_STATE.cfgSize ? { ...CONFIGURATION_STATE.cfgSize } : null;
+  try {
+    setMatrix('MAT', {
+      version: 1,
+      axes: [{ id: 'mode', label: 'Mode', values: [{ code: 'free', label: 'Free', default: true }, { code: 'locked', label: 'Locked' }] }],
+      dimensions: [{ id: 'gap', label: 'Gap', unit: 'mm', min: 0, max: 300, step: 50, default: 0, when: { mode: ['free'] } }],
+      sections: [],
+      rows: [],
+    });
+    const render = () => buildConfigPanel({ target: 'cfgSel', rerender: render, preview: () => {}, syncUrl: () => {} });
+    setConfiguration('treeCfg', { mode: 'free' });
+    setConfiguration('cfgSize', { gap: 100 });
+    render(); dom.flushFrames();
+    const cell = dom.host.querySelectorAll('.cs').find(c => c.dataset.dimId === 'gap');
+    assert.ok(cell, 'the dimension stepper mounts');
+    const input = cell.querySelector('.stepin') as unknown as { value: string; disabled?: boolean };
+    assert.equal(input.value, '100');
+
+    setConfiguration('treeCfg', { mode: 'locked' });
+    render(); dom.flushFrames();
+    assert.equal(cell.dataset.on, '0', 'the row closes when its condition no longer holds');
+    assert.equal(input.disabled, true, 'a closing row takes no input');
+    assert.equal(input.value, '100', 'the closing box keeps the held value instead of the default');
+
+    setConfiguration('treeCfg', { mode: 'free' });
+    render(); dom.flushFrames();
+    assert.equal(cell.dataset.on, '1', 'the row opens again');
+    assert.equal(input.disabled, false, 'an open row takes input again');
+    assert.equal(input.value, '100', 'the reopened box shows the held value');
+  } finally {
+    setMatrix('MAT', priorMatrix);
+    setConfiguration('treeCfg', priorConfig);
+    setConfiguration('cfgSize', priorSize);
+  }
+});
