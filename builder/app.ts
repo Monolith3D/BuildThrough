@@ -887,7 +887,7 @@ if(PROJECT_STATE.DS&&!PROJECT_STATE.DS.empty){
     updateLoadingOverlayProgress({text:formatByteProgress(snap.loaded,snap.total,'Downloading 3D assets')||'Loading the Builder\u2026',fraction:snap.fraction});
   });
   void fetchProjectPayload(bootDs.base).then(payload=>{
-    if(payload&&bootLease.current()&&bootTracking) bootTracker.seed(payload.assets,expectedBootAssetKeys(bootDs,readBuilderRoute(location).view,!!staticBundleId()));
+    if(payload&&bootLease.current()&&bootTracking) bootTracker.seed(payload.assets,expectedBootAssetKeys(bootDs,readBuilderRoute(location).view,!!staticBundleId(),String(PROJECT_STATE.dsKey||'')));
   });
 }
 loadDataset(loader, {

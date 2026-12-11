@@ -148,6 +148,17 @@ test('expected boot assets', () => {
   assert.ok(!expectedBootAssetKeys(datasetRow(flat), 'builder', true).has(GLB), 'a non-instanced project boots without the mesh library');
 });
 
+test('a static Configure boot waits for the assembled preview, not the guide', () => {
+  const ds=datasetRow({base:'variants/projects/alpha/', seq:'alpha', manifest:MANIFEST});
+  const config=expectedBootAssetKeys(ds, 'config', true, 'alpha_ds');
+  assert.ok(config.has('variants/_configure/alpha_ds.json'), 'Configure waits for its assembled preview');
+  assert.ok(!config.has('variants/_sequence/alpha.json'), 'Configure never loads the guide');
+  assert.ok(expectedBootAssetKeys(ds, 'config', true).has('variants/_configure/alpha.json'), 'the preview key falls back to the guide name');
+  const builder=expectedBootAssetKeys(ds, 'builder', true, 'alpha_ds');
+  assert.ok(builder.has('variants/_sequence/alpha.json'), 'the guide view waits for the guide');
+  assert.ok(![...builder].some(key=>key.startsWith('variants/_configure/')), 'the guide view never loads the assembled preview');
+});
+
 test('a payload seeds the bar before bytes arrive, without backwards jumps', () => {
   const tracker=createDownloadTracker();
   const seen:number[]=[];

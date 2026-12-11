@@ -40,12 +40,16 @@ export function uncompressedContentLength(response:Pick<Response,'headers'>):num
   return Number.isInteger(length)&&length>0?length:null;
 }
 
-export function expectedBootAssetKeys(ds:DatasetRow,routeView:string,staticBundle:boolean):Set<string>{
+export function expectedBootAssetKeys(ds:DatasetRow,routeView:string,staticBundle:boolean,dsKey=''):Set<string>{
   const paths:(string|undefined)[]=[ds.manifest,ds.appearances,ds.materialBindings,ds.faceGroups,ds.smartObjects];
   if(ds.instanced) paths.push(ds.lib,...(ds.libParts||[]));
   if(ds.seq){
     paths.push(`variants/_builder_project/${ds.seq}.json`,`variants/_builder_copy/${ds.seq}.json`,`variants/_look/${ds.seq}.json`);
-    if(staticBundle) paths.push(`variants/_sequence/${ds.seq}.json`);
+  }
+  if(staticBundle){
+    const configureKey=dsKey||ds.seq;
+    if(routeView==='config'){ if(configureKey) paths.push(`variants/_configure/${configureKey}.json`); }
+    else if(ds.seq) paths.push(`variants/_sequence/${ds.seq}.json`);
   }
   if(ds.matrix&&routeView!=='about') paths.push(ds.matrix);
   paths.push(...(ds.sceneLibraries||[]),...Object.values(ds.modelChunks||{}).flat());
