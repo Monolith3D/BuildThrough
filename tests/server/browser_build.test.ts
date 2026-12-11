@@ -256,8 +256,9 @@ test('warm ensureOutput reuses watched validation without re-statting every file
   // Editing an imported dependency invalidates via fs.watch (or TTL) and reports the new diagnostic.
   const before = read('src/a.js');
   touchLater('src/b.ts', 'export function twice(value: number): string { return String(value * 2); }\n');
-  while (!state.dirty && !t.signal.aborted) await new Promise(resolve => setImmediate(resolve));
-  assert.match(browserBuild.ensureOutput(project, 'src/a.js')?.error ?? '', /TS2322/);
+  const noticed = (): boolean => /TS2322/.test(browserBuild.ensureOutput(project, 'src/a.js')?.error ?? '');
+  while (!noticed() && !t.signal.aborted) await new Promise(resolve => setImmediate(resolve));
+  assert.ok(noticed(), 'the edit is noticed and its diagnostic reported');
   assert.equal(read('src/a.js'), before);
   touchLater('src/b.ts', 'export function twice(value: number): number { return value * 2; }\n');
   assert.deepEqual(browserBuild.refresh(project).failed, {});

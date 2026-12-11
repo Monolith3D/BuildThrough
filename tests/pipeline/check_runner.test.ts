@@ -464,10 +464,10 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
     assert.deepEqual(lint('core/x.ts', `import a from '../server/a.ts';\nimport b from './b.js';\nexport { c } from '../builder/c.js';`), ['1 garden/boundaries', '3 garden/boundaries']);
     assert.deepEqual(lint('server/x.ts', `import a from '../pipeline/a.ts';\nawait import('../core/a.support.ts');\nawait import('../serve.ts');`), ['2 garden/boundaries', '3 garden/boundaries']);
     assert.deepEqual(lint('serve.ts', `import a from './server/a.ts';`), []);
-    assert.deepEqual(lint('core/x.test.ts', `import { setTimeout as sleep } from 'node:timers/promises';\nawait new Promise(done => setTimeout(done, 10));\nconst poll = setInterval(look, 5);\nawait page.waitForTimeout(100);`),
-      ['1 garden/no-test-timers', '2 garden/no-test-timers', '3 garden/no-test-timers', '4 garden/no-test-timers']);
-    assert.deepEqual(lint('core/x.test.ts', `await new Promise(done => setImmediate(done));\nawait page.waitForFunction(ready);\nconst slowProgram = 'setTimeout(reply, 300)';\ntest('x', { timeout: 500 }, run);`), [],
-      'a turn, a condition, a script for another program and the test timeout are not timers the test waits on');
+    assert.deepEqual(lint('core/x.test.ts', `import { setTimeout as sleep } from 'node:timers/promises';\nawait new Promise(done => setTimeout(done, 10));\nconst poll = setInterval(look, 5);\nawait page.waitForTimeout(100);\nconst real = globalThis.setTimeout;\nglobalThis['setInterval'](look, 5);\nawait import('node:timers/promises');`),
+      [1, 2, 3, 4, 5, 6, 7].map(line => `${String(line)} garden/no-test-timers`));
+    assert.deepEqual(lint('core/x.test.ts', `await new Promise(done => setImmediate(done));\nawait page.waitForFunction(ready);\nconst slowProgram = 'setTimeout(reply, 300)';\ntest('x', { timeout: 500 }, run);\nglobalThis.setTimeout = fake;\nmock.timers.enable({ apis: ['setTimeout'] });\nconst fakes = { setTimeout: fake };\nconst sandbox = { console, setTimeout };`), [],
+      'a turn, a condition, a script for another program, the test timeout, a replaced clock and a timer handed to the code under test are not timers the test waits on');
     const [id, name, term] = [String(listed.ids[0]), String(listed.names[0]), String(listed.terms[0])];
     assert.deepEqual(lint('server/x.ts', `if (id === '${id}') read('variants/projects/${id}/m.json', 'the gantry size', 'gantry-y');\nsay(\`For \${id}, the ${name}\`);`),
       ['1 garden/no-project-names', '1 garden/no-project-names', '2 garden/no-project-names']);

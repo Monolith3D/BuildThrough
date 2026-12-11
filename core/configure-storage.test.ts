@@ -56,11 +56,17 @@ test('local guide projection identifies the canonical source',async()=>{
   assert.equal(await jsonSourceHash(projected),scene.sourceHashes.sequence);
 });
 
-test('a timed-out optional preview falls back to the guide',async()=>{
-  const originalTimer=globalThis.setTimeout;
-  globalThis.setTimeout=((fn:(...args:unknown[])=>void,ms?:number,...args:unknown[])=>originalTimer(fn,ms===30000?5:ms,...args)) as unknown as typeof globalThis.setTimeout;
+test('a timed-out optional preview falls back to the guide',{timeout:5000},async t=>{
+  manifest??=await readJsonSnapshot(new Response(manifestText));matrix??=await readJsonSnapshot(new Response(matrixText));
+  t.mock.timers.enable({apis:['setTimeout']});
+  const turn=():Promise<void>=>new Promise(resolve=>setImmediate(resolve));
   globalThis.fetch=(async(_url:unknown,{signal}:{signal:AbortSignal})=>new Promise((_resolve,reject)=>
 signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))))) as unknown as typeof globalThis.fetch;
-  assert.equal(await fetchConfigureScene('sample',manifest,matrix),null,'timed-out optional preview falls back to the guide');
-  globalThis.setTimeout=originalTimer;
+  let scene:unknown='waiting';
+  const fetched=fetchConfigureScene('sample',manifest,matrix).then(value=>{scene=value;});
+  await turn(); t.mock.timers.tick(29999); await turn();
+  assert.equal(scene,'waiting','inside the 30 s limit the preview is still waited for');
+  t.mock.timers.tick(1);
+  await fetched;
+  assert.equal(scene,null,'timed-out optional preview falls back to the guide');
 });

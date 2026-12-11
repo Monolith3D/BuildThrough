@@ -149,14 +149,23 @@ const garden = {
     'no-test-timers': {
       meta: { type: 'problem', schema: [], messages: { timer: 'A test may not wait on a timer ({{name}}). Wait for the event or the condition itself, yield a turn with setImmediate, and bound a test that can hang with the timeout option of test().' } },
       create(context) {
+        const timer = name => /^(setTimeout|setInterval|waitForTimeout)$/.test(name);
+        const replaced = node => node.parent.type === 'AssignmentExpression' && node.parent.left === node;
+        const report = (node, name) => { context.report({ node, messageId: 'timer', data: { name } }); };
+        const imported = node => { if (node.source.type === 'Literal' && /^(node:)?timers\/promises$/.test(String(node.source.value))) report(node, node.source.value); };
         return {
-          CallExpression(node) {
-            const callee = node.callee.type === 'MemberExpression' ? node.callee.property : node.callee;
-            if (callee.type === 'Identifier' && ['setTimeout', 'setInterval', 'waitForTimeout'].includes(callee.name)) context.report({ node, messageId: 'timer', data: { name: callee.name } });
+          Identifier(node) {
+            const parent = node.parent;
+            if (!timer(node.name) || ['TSTypeQuery', 'TSQualifiedName', 'ImportSpecifier', 'Property', 'MethodDefinition', 'PropertyDefinition'].includes(parent.type)) return;
+            if (parent.type === 'MemberExpression' && parent.property === node && replaced(parent)) return;
+            report(node, node.name);
           },
-          ImportDeclaration(node) {
-            if (/^(node:)?timers\/promises$/.test(String(node.source.value))) context.report({ node, messageId: 'timer', data: { name: node.source.value } });
+          Literal(node) {
+            const parent = node.parent;
+            if (typeof node.value === 'string' && timer(node.value) && parent.type === 'MemberExpression' && parent.property === node && !replaced(parent)) report(node, node.value);
           },
+          ImportDeclaration: imported,
+          ImportExpression: imported,
         };
       },
     },
