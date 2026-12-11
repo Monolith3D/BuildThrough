@@ -149,16 +149,18 @@ test('the catalog passes its request deadline into the shared cache lock', { tim
     }
     assert.ok(file);
     const release = tryLock(file + '.lock'); assert.ok(release);
-    const frozen = performance.now();
+    const frozen = Math.floor(performance.now());
     t.mock.method(performance, 'now', () => frozen);
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
-    let outcome = 'waiting';
-    void solidCatalog(project, fixed, frozen + 100).then(() => { outcome = 'cataloged'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
     try {
-      t.mock.timers.tick(99); await turn();
-      assert.equal(outcome, 'waiting', 'one millisecond before its 100 ms request deadline the catalog still waits for the lock');
-      t.mock.timers.tick(1); await turn();
-      assert.equal(outcome, 'busy', 'at the request deadline it gives up, with the lock still held');
+      for (const budget of [100, 250]) {
+        let outcome = 'waiting';
+        void solidCatalog(project, fixed, frozen + budget).then(() => { outcome = 'cataloged'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
+        t.mock.timers.tick(budget - 1); await turn();
+        assert.equal(outcome, 'waiting', `one millisecond before its ${String(budget)} ms request deadline the catalog still waits for the lock`);
+        t.mock.timers.tick(1); await turn();
+        assert.equal(outcome, 'busy', `at its ${String(budget)} ms request deadline it gives up, with the lock still held`);
+      }
     } finally { release(); }
     assert.equal(testingWorker.running(), false);
   } finally { delete process.env['JOINS_CAD_SOURCE_ROOT']; }
