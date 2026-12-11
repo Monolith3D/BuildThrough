@@ -43,6 +43,7 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
     setSmartObjectMaterialHooks(){},joinOrCollectMaterials(){},leaveMaterialBuckets(){},
     anchorSlot:()=>({role:'owner'}),contributorSlot:(id:string,ds:unknown)=>({id,ds}),setSlots:(slots:unknown)=>{ST.SLOTS=slots;},
     runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
+    readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
     readJsonSnapshot:(response:{json():unknown})=>response.json(),MANIFEST_DOCUMENT_LABEL:'manifest',APPEARANCE_DOCUMENT_LABEL:'appearance',
     validateManifestDocument:()=>[],validateAppearanceDocument:()=>[],appearanceMap:(value:unknown)=>value,
