@@ -1,6 +1,6 @@
 import { THEME } from '../core/theme.js';
 import { builderShellHTML } from './shell.js';
-import { admittedProject, confirmGalleryProjectDownload, navigateToProject, needsProjectRuntime } from './project-gallery.js';
+import { admittedProject, navigateToProject, needsProjectRuntime } from './project-gallery.js';
 import { canRenderProjectLanding, landingHasChoices, loadProjectLanding, renderProjectLanding } from './project-landing.js';
 import { formatBuilderHash, readBuilderRoute } from '../core/builder-route.js';
 import { leaveForProjects } from '../core/projects-home.js';
@@ -8,7 +8,6 @@ import { mountShellHTML } from '../core/primitives.js';
 import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
 import { installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
 import { installAppHeight } from '../core/viewport.js';
-import { showErrorBanner } from '../core/status-chrome.js';
 
 export async function bootGallery():Promise<boolean>{
   const route=readBuilderRoute(location);
@@ -23,15 +22,7 @@ export async function bootGallery():Promise<boolean>{
   initAppControl();
   const onKey=(event:KeyboardEvent)=>{ handleModeKey(event); };
   document.addEventListener('keydown',onKey);
-  let opening=false;
-  const open=(view:'config'|'about')=>{
-    if(opening) return;
-    opening=true;
-    void confirmGalleryProjectDownload(route.project).then(accepted=>{
-      if(accepted) navigateToProject(route.project,view);
-    }).catch((error: unknown)=>{ showErrorBanner(error instanceof Error?error.message:String(error)); })
-      .finally(()=>{ opening=false; });
-  };
+  const open=(view:'config'|'about')=>{ navigateToProject(route.project,view); };
   const projects=()=>leaveForProjects();
   renderProjectLanding(route.project,()=>open('config'),projects);
   const about=document.getElementById('aboutOpen');

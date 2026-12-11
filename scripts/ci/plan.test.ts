@@ -72,6 +72,9 @@ test('nightly and manual runs check everything, the native and Windows-only test
 test('a pull request never runs on Windows, and documentation the selector reaches nothing from runs no test', () => {
   const docs = out(pr(['README.md', 'docs/system-map.md']));
   assert.deepEqual([docs['tests'], docs['packaging'], docs['windows_files'], docs['browser'], docs['garden']], ['', 'false', '', 'false', 'true']);
+  const queued = (changed: string[]) => out(plan({ event: 'merge_group', base: 'b' }, ROOT, { changedFiles: () => changed, affectedSelection: () => NOTHING }));
+  assert.deepEqual(queued(['README.md']), docs, 'the merge queue plans a change as its pull request did');
+  assert.deepEqual(queued(['server/joins/solidcraft.ts']), out(pr(['server/joins/solidcraft.ts'])));
   const code = out(pr(['server/joins/solidcraft.ts']));
   assert.equal(code['windows_files'], '');
 });

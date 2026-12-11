@@ -1,5 +1,6 @@
 # The repository's checks. One Linux job, `checks`, checks a pull request into main once it is
 # ready for review, running only what its change needs (scripts/ci/plan.ts). A draft runs nothing.
+# The merge queue runs the same job once more on the change as it will land on the newest main.
 # The nightly run and a manual run check main fully, and also run the native geometry tests and the
 # Windows-only tests on a Windows runner. No separately configured secret is used: private CAD
 # sources, private records and the private-term list stay on the machines that have them, and the
@@ -10,6 +11,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
@@ -38,7 +41,7 @@ jobs:
         name: Plan
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           args=(--event "$EVENT")
           if [ -n "$BASE" ]; then args+=(--base "$BASE"); fi
@@ -117,7 +120,8 @@ jobs:
           # shellcheck disable=SC2086 # the file list splits on spaces
           node scripts/ci/run-tests.ts --require-step-kernel $FILES
       # The size check (scripts/garden.ts): code growth against the base, judged by the type in the pull request's title
-      # and its growth-approved label, which is why a title or label change runs the checks again.
+      # and its growth-approved label, which is why a title or label change runs the checks again. The merge queue
+      # has no title or label, so there it gets no base and judges no growth: the pull request's own run did.
       - if: steps.plan.outputs.garden == 'true'
         name: Garden
         env:
@@ -142,12 +146,12 @@ jobs:
         name: Enabled release package
         run: node pipeline/package_builder_deploy.ts --out "$RUNNER_TEMP/builder" --report "$RUNNER_TEMP/package.json"
 
-  # Nightly and manual runs only. The native CAD worker reads its memory through the Windows API,
+  # Nightly and manual runs only, never a pull request or the merge queue. The native CAD worker reads its memory through the Windows API,
   # so the native geometry tests and the WINDOWS_ONLY files of scripts/ci/plan.ts run here,
   # with OpenCascade from PyPI and SolidCraft from its official release, until they run on Linux.
   windows:
     name: Native geometry and Windows-only tests
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:

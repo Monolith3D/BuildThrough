@@ -1,4 +1,5 @@
 import { bundleLacksData, fetchData, readJsonSnapshot, runtimeResourceURL } from './data-transport.js';
+import { readResponseBytes } from './download-progress.js';
 import { loadPartNames } from './part-names.js';
 import { PANELS_STATE, setPanels } from './state-panels.js';
 import { CURSOR_STATE, setCursor } from './state-cursor.js';
@@ -46,10 +47,10 @@ async function loadModelFiles(loader:BootLoader,files:readonly string[],kind:str
   if(files.length===1) return loader.loadAsync(runtimeResourceURL(String(files[0])));
   if(!loader.parseAsync) throw new Error('this loader cannot read a chunked '+kind);
   const urls=files.map(path=>runtimeResourceURL(path));
-  const chunks=await Promise.all(urls.map(async url=>{
+  const chunks=await Promise.all(urls.map(async (url,index)=>{
     const response=await fetch(url);
     if(!response.ok) throw new Error(kind+' part '+url+': HTTP '+response.status);
-    return new Uint8Array(await response.arrayBuffer());
+    return readResponseBytes(response,String(files[index]));
   }));
   const joined=new Uint8Array(chunks.reduce((sum,chunk)=>sum+chunk.length,0));
   let offset=0;

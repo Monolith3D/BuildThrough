@@ -61,7 +61,7 @@ export function plan(input: PlanInput, root: string = ROOT, hooks: { changedFile
   const fullOnly = testsMatching(root, all, FULL_ONLY);
   const linux = (files: string[]): string[] => files.filter(file => !(file in WINDOWS_ONLY));
 
-  if (input.event !== 'pull_request' || !input.base) {
+  if (!['pull_request', 'merge_group'].includes(input.event) || !input.base) {
     const why = `a ${input.event} run checks everything`;
     const windows = all.filter(file => file in WINDOWS_ONLY || testsMatching(root, [file], ENGINE).length > 0);
     return { mode: 'full', reason: why, changed: [], selector: 'every test', tests: linux(all), packaging: why, full: fullOnly, windows, garden: false };
