@@ -158,13 +158,14 @@ const garden = {
             const parent = node.parent;
             if (!timer(node.name) || ['TSTypeQuery', 'TSQualifiedName', 'MethodDefinition', 'PropertyDefinition'].includes(parent.type)) return;
             if (parent.type === 'Property' && (parent.parent.type !== 'ObjectPattern' || parent.key !== node)) return;
-            if (parent.type === 'ImportSpecifier' && (parent.imported !== node || /timers\/promises$/.test(String(parent.parent.source.value)))) return;
+            if (parent.type === 'ImportSpecifier' && (parent.imported !== node || /^(node:)?timers\/promises$/.test(String(parent.parent.source.value)))) return;
             if (parent.type === 'MemberExpression' && parent.property === node && replaced(parent)) return;
             report(node, node.name);
           },
           Literal(node) {
             const parent = node.parent;
-            if (typeof node.value === 'string' && timer(node.value) && parent.type === 'MemberExpression' && parent.property === node && !replaced(parent)) report(node, node.value);
+            if (typeof node.value !== 'string' || !timer(node.value)) return;
+            if (parent.type === 'MemberExpression' ? parent.property === node && !replaced(parent) : parent.type === 'Property' && parent.key === node && parent.parent.type === 'ObjectPattern') report(node, node.value);
           },
           ImportDeclaration: imported,
           ImportExpression: imported,

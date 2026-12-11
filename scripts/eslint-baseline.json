@@ -261,7 +261,7 @@
     "tests/server/joins_proof.test.ts": {
       "@typescript-eslint/no-explicit-any": 1,
       "@typescript-eslint/no-meaningless-void-operator": 1,
-      "@typescript-eslint/no-unnecessary-type-assertion": 4,
+      "@typescript-eslint/no-unnecessary-type-assertion": 3,
       "@typescript-eslint/no-unsafe-argument": 8,
       "@typescript-eslint/no-unsafe-assignment": 12,
       "@typescript-eslint/no-unsafe-call": 4,
