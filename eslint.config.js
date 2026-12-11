@@ -156,7 +156,9 @@ const garden = {
         return {
           Identifier(node) {
             const parent = node.parent;
-            if (!timer(node.name) || ['TSTypeQuery', 'TSQualifiedName', 'ImportSpecifier', 'Property', 'MethodDefinition', 'PropertyDefinition'].includes(parent.type)) return;
+            if (!timer(node.name) || ['TSTypeQuery', 'TSQualifiedName', 'MethodDefinition', 'PropertyDefinition'].includes(parent.type)) return;
+            if (parent.type === 'Property' && (parent.parent.type !== 'ObjectPattern' || parent.key !== node)) return;
+            if (parent.type === 'ImportSpecifier' && (parent.imported !== node || /timers\/promises$/.test(String(parent.parent.source.value)))) return;
             if (parent.type === 'MemberExpression' && parent.property === node && replaced(parent)) return;
             report(node, node.name);
           },

@@ -60,11 +60,13 @@ test('a timed-out optional preview falls back to the guide',{timeout:5000},async
   manifest??=await readJsonSnapshot(new Response(manifestText));matrix??=await readJsonSnapshot(new Response(matrixText));
   t.mock.timers.enable({apis:['setTimeout']});
   const turn=():Promise<void>=>new Promise(resolve=>setImmediate(resolve));
-  globalThis.fetch=(async(_url:unknown,{signal}:{signal:AbortSignal})=>new Promise((_resolve,reject)=>
-signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))))) as unknown as typeof globalThis.fetch;
+  let announceRequest=():void=>{};
+  const requested=new Promise<void>(resolve=>{announceRequest=resolve;});
+  globalThis.fetch=(async(_url:unknown,{signal}:{signal:AbortSignal})=>new Promise((_resolve,reject)=>{
+    signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')));announceRequest();})) as unknown as typeof globalThis.fetch;
   let scene:unknown='waiting';
   const fetched=fetchConfigureScene('sample',manifest,matrix).then(value=>{scene=value;});
-  await turn(); t.mock.timers.tick(29999); await turn();
+  await requested; t.mock.timers.tick(29999); await turn();
   assert.equal(scene,'waiting','inside the 30 s limit the preview is still waited for');
   t.mock.timers.tick(1);
   await fetched;

@@ -17,6 +17,7 @@ import { writeAnswer } from '../../server/joins/answers.ts';
 import { tryLock, withLock, LockBusy } from '../../server/joins/locks.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-preflight-'));
+const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 /** Moves performance.now() forward for the code under test, so a time budget runs out without waiting for it. */
 function movedClock(t: TestContext): (ms: number) => void {
   const real = performance.now.bind(performance);
@@ -115,7 +116,6 @@ test('worker startup and reply share one budget', async () => {
 test('cache lock waiting observes its remaining budget before an unrelated later release', { timeout: 5000 }, async t => {
   const lock = path.join(root, 'budget.lock'), release = tryLock(lock); assert.ok(release);
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
-  const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
   let outcome = 'waiting';
   void withLock(lock, async () => true, 40).then(() => { outcome = 'locked'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
   try {
@@ -135,7 +135,7 @@ test('exact measurement receives the remaining budget without a five-second floo
 });
 
 
-test('the catalog passes its request deadline into the shared cache lock', { timeout: 5000 }, async () => {
+test('the catalog passes its request deadline into the shared cache lock', { timeout: 5000 }, async t => {
   process.env['JOINS_CAD_SOURCE_ROOT'] = path.join(root, 'sources');
   let file = '';
   try {
@@ -149,8 +149,15 @@ test('the catalog passes its request deadline into the shared cache lock', { tim
     }
     assert.ok(file);
     const release = tryLock(file + '.lock'); assert.ok(release);
-    try { await assert.rejects(solidCatalog(project, fixed, performance.now() + 100), (error: unknown) => error instanceof LockBusy && / for 0 s$/.test(error.message)); }
-    finally { release(); }
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    let outcome = 'waiting';
+    void solidCatalog(project, fixed, performance.now() + 100).then(() => { outcome = 'cataloged'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
+    try {
+      t.mock.timers.tick(50); await turn();
+      assert.equal(outcome, 'waiting', 'inside its 100 ms request deadline the catalog keeps waiting for the lock');
+      t.mock.timers.tick(50); await turn();
+      assert.equal(outcome, 'busy', 'at the request deadline it gives up, with the lock still held');
+    } finally { release(); }
     assert.equal(testingWorker.running(), false);
   } finally { delete process.env['JOINS_CAD_SOURCE_ROOT']; }
 });

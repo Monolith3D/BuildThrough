@@ -120,11 +120,13 @@ test('a never-resolving body releases the queue and keeps its timeout diagnostic
   t.mock.timers.enable({apis:['setTimeout']});
   setProject('DS', source('timeout')); setBuilderDocs('_deliv', null);
   let lateBody:((value:unknown)=>void)|undefined;
+  let announceBody=():void=>{};
+  const bodyAwaited=new Promise<void>(resolve=>{announceBody=resolve;});
   globalThis.fetch=(async(url:string)=>({ok:true,json:()=>url.includes('/bom.json')
-    ? new Promise(resolve=>{lateBody=resolve;}) : Promise.resolve({})})) as unknown as typeof globalThis.fetch;
+    ? new Promise(resolve=>{lateBody=resolve;announceBody();}) : Promise.resolve({})})) as unknown as typeof globalThis.fetch;
   let loaded=false;
   const loading=api.loadDeliverables().then(()=>{loaded=true;});
-  await tick(); t.mock.timers.tick(29999); await tick();
+  await bodyAwaited; t.mock.timers.tick(29999); await tick();
   assert.equal(loaded,false,'inside the 30 s limit the read is still waited for');
   t.mock.timers.tick(1);
   await loading;
