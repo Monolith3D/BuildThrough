@@ -350,32 +350,40 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     });
     host.addEventListener('toggle', event=>{
       const kit=event.target;
-      if(!(kit instanceof HTMLDetailsElement)||!kit.classList.contains('bomkitlist')) return;
+      if(!(kit instanceof HTMLDetailsElement)) return;
       const drawer=openBomKey!==null ? bomDrawerOf(host, openBomKey) : null;
-      if(kit.open){
+      if(!kit.classList.contains('bomkitlist')){
+        if(!kit.open&&openBomKey!==null&&drawer&&kit.contains(drawer)) closeBomRow(host, openBomKey);
+      } else if(kit.open){
         host.querySelectorAll<HTMLDetailsElement>('details.bomkitlist[open]').forEach(other=>{ if(other!==kit) other.open=false; });
         if(openBomKey!==null&&!(drawer&&kit.contains(drawer))) closeBomRow(host, openBomKey);
       } else if(openBomKey!==null&&drawer&&kit.contains(drawer)) closeBomRow(host, openBomKey);
     }, true);
   }
 
-  interface BomTableState { cats: Set<string>; kits: Set<string>; open: string | null; focus: string | null; focusKit: string | null }
+  interface BomTableState { cats: Set<string>; kits: Set<string>; closedShops: Set<string>; open: string | null; focus: string | null; focusKit: string | null; focusShop: string | null }
 
   function bomTableState(host: HTMLElement): BomTableState {
     const active=document.activeElement;
-    let focus: string | null=null, focusKit: string | null=null;
+    let focus: string | null=null, focusKit: string | null=null, focusShop: string | null=null;
     if(active&&host.contains(active)){
       const toggle=active.closest('[data-bom-toggle]');
       if(toggle) focus=toggle.getAttribute('data-bom-toggle');
       else if(active.closest('tr.bomdrawer')) focus=openBomKey;
-      else focusKit=active.closest('tr.bomkit')?.getAttribute('data-bom-key')??null;
+      else{
+        const kit=active.closest('tr.bomkit');
+        if(kit) focusKit=kit.getAttribute('data-bom-key');
+        else focusShop=active.closest('details.bomshop')?.getAttribute('data-bom-shop')??null;
+      }
     }
     return {
       cats:new Set([...host.querySelectorAll('details.bomcat[open]')].map(el=>el.getAttribute('data-bom-cat')||'')),
       kits:new Set([...host.querySelectorAll('details.bomkitlist[open]')].map(el=>el.closest('tr.bomkit')?.getAttribute('data-bom-key')||'')),
+      closedShops:new Set([...host.querySelectorAll('details.bomshop:not([open])')].map(el=>el.getAttribute('data-bom-shop')||'')),
       open:openBomKey,
       focus,
       focusKit,
+      focusShop,
     };
   }
 
@@ -388,9 +396,15 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       const summary=row.querySelector('summary');
       if(key===kept.focusKit&&summary instanceof HTMLElement) kitSummary=summary;
     }
+    let shopSummary: HTMLElement | null=null;
+    for(const el of host.querySelectorAll<HTMLDetailsElement>('details.bomshop')){
+      const key=el.getAttribute('data-bom-shop')||'';
+      if(kept.closedShops.has(key)) el.open=false;
+      if(key&&key===kept.focusShop&&el.firstElementChild instanceof HTMLElement) shopSummary=el.firstElementChild;
+    }
     if(kept.open!==null&&bomRows.has(kept.open)) setBomRowOpen(host, kept.open, true, false);
     const toggle=kept.focus!==null ? bomToggleFor(host, kept.focus) : null;
-    const refocus=toggle||kitSummary;
+    const refocus=toggle||kitSummary||shopSummary;
     if(refocus) refocus.focus({preventScroll:true});
   }
 
@@ -521,9 +535,14 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
       const count = cat==='CAD assembly (.STEP)' ? its.length+' assembl'+(its.length===1?'y':'ies')
         : allKits ? kitCountText(its.reduce((s,it)=>s+(Number(it.quantity)||1),0))
         : its.length+' distinct item'+(its.length===1?'':'s')+' · '+q+' part'+(q===1?'':'s');
-      const body=bomShopGroups(its).map(([shop,list])=>(shop?'<tr class="bomshop"><th colspan="3" scope="colgroup">'+esc(shopDisplayName(shop))+'</th></tr>':'')
-        +list.map(it=>rowHtml(it,cat)).join('')).join('');
-      return '<details class="bomcat" data-bom-cat="'+esc(scope+cat)+'"><summary><span class="bcname">'+esc(categoryDisplayName(cat))+'</span><span class="bccount">'+count+'</span></summary><table class="bom"><tbody>'+body+'</tbody></table></details>';
+      const body=bomShopGroups(its).map(([shop,list])=>{
+        const table='<table class="bom"><tbody>'+list.map(it=>rowHtml(it,cat)).join('')+'</tbody></table>';
+        if(!shop) return table;
+        const sq=list.reduce((a,it)=>a+countedParts(it),0);
+        const shopCount=list.length+' distinct item'+(list.length===1?'':'s')+(sq?' · '+sq+' part'+(sq===1?'':'s'):'');
+        return '<details class="bomshop" open data-bom-shop="'+esc(scope+cat+'|'+shop)+'"><summary><span class="bomshop-name">'+esc(shopDisplayName(shop))+'</span><span class="bccount">'+shopCount+'</span></summary>'+table+'</details>';
+      }).join('');
+      return '<details class="bomcat" data-bom-cat="'+esc(scope+cat)+'"><summary><span class="bcname">'+esc(categoryDisplayName(cat))+'</span><span class="bccount">'+count+'</span></summary>'+body+'</details>';
     };
     host.replaceChildren(htmlFragmentEl(sections.map(section=>{
       scope=section.label?section.label+'|':'';

@@ -383,3 +383,194 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
     if (savedRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', savedRevokeObjectURL);
   }
 });
+
+// The BOM table's shop disclosures on a small element tree: enough of the DOM for buildBomTable and its
+// disclosure handlers (the generated markup, simple selectors, focus, and a toggle event after an open change).
+type FakeChild = FakeBomElement | { text: string; parentElement: FakeBomElement | null };
+class FakeBomElement {
+  tagName: string;
+  attrs = new Map<string, string>();
+  kids: FakeChild[] = [];
+  parentElement: FakeBomElement | null = null;
+  listeners: Record<string, ((event: { target: unknown }) => void)[]> = {};
+  content: FakeBomElement | null = null;
+  constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+  get children(): FakeBomElement[] { return this.kids.filter((kid): kid is FakeBomElement => kid instanceof FakeBomElement); }
+  get id(): string { return this.attrs.get('id') ?? ''; }
+  get lineage(): FakeBomElement[] { return [this, ...(this.parentElement?.lineage ?? [])]; }
+  get textContent(): string { return this.kids.map(kid => kid instanceof FakeBomElement ? kid.textContent : kid.text).join(''); }
+  set textContent(text: string) { this.kids = [{ text, parentElement: this }]; }
+  get classList() {
+    const list = () => (this.attrs.get('class') ?? '').split(/\s+/).filter(Boolean);
+    return {
+      contains: (name: string) => list().includes(name),
+      add: (name: string) => { if (!list().includes(name)) this.attrs.set('class', [...list(), name].join(' ')); },
+      remove: (name: string) => { this.attrs.set('class', list().filter(value => value !== name).join(' ')); },
+    };
+  }
+  getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
+  setAttribute(name: string, value: string): void { this.attrs.set(name, String(value)); }
+  removeAttribute(name: string): void { this.attrs.delete(name); }
+  hasAttribute(name: string): boolean { return this.attrs.has(name); }
+  get open(): boolean { return this.attrs.has('open'); }
+  set open(value: boolean) {
+    if (value === this.open) return;
+    if (value) this.attrs.set('open', ''); else this.attrs.delete('open');
+    queueMicrotask(() => this.lineage.forEach(at => (at.listeners.toggle ?? []).forEach(fn => fn({ target: this }))));
+  }
+  set innerHTML(html: string) { this.content = fakeBomFragment(html); }
+  get firstElementChild(): FakeBomElement | null { return this.children[0] ?? null; }
+  get nextElementSibling(): FakeBomElement | null {
+    const siblings = this.parentElement?.children ?? [];
+    return siblings[siblings.indexOf(this) + 1] ?? null;
+  }
+  matches(selector: string): boolean {
+    return selector.split(',').some(part => {
+      let rest = part.trim();
+      const not = /:not\(\[([\w-]+)\]\)/.exec(rest);
+      if (not) { if (this.attrs.has(not[1] ?? '')) return false; rest = rest.replace(not[0], ''); }
+      const tag = /^[a-z][\w-]*/i.exec(rest)?.[0];
+      if (tag && tag.toUpperCase() !== this.tagName) return false;
+      return [...rest.matchAll(/\.([\w-]+)/g)].every(m => this.classList.contains(m[1] ?? ''))
+        && [...rest.matchAll(/\[([\w-]+)\]/g)].every(m => this.attrs.has(m[1] ?? ''));
+    });
+  }
+  querySelectorAll(selector: string): FakeBomElement[] {
+    return this.children.flatMap(kid => [...(kid.matches(selector) ? [kid] : []), ...kid.querySelectorAll(selector)]);
+  }
+  querySelector(selector: string): FakeBomElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  closest(selector: string): FakeBomElement | null { return this.lineage.find(at => at.matches(selector)) ?? null; }
+  contains(other: unknown): boolean { return other instanceof FakeBomElement && other.lineage.includes(this); }
+  append(...nodes: FakeChild[]): void {
+    for (const node of nodes) {
+      if (node instanceof FakeBomElement && node.tagName === '#FRAGMENT') { this.append(...node.kids); continue; }
+      node.parentElement = this; this.kids.push(node);
+    }
+  }
+  replaceChildren(...nodes: FakeChild[]): void { this.kids = []; this.append(...nodes); }
+  remove(): void {
+    const parent = this.parentElement;
+    if (parent) parent.kids = parent.kids.filter(kid => kid !== this);
+    this.parentElement = null;
+  }
+  insertAdjacentHTML(where: string, html: string): void {
+    assert.equal(where, 'afterend');
+    const parent = must(this.parentElement, 'a parent for the inserted markup'), added = fakeBomFragment(html).kids;
+    added.forEach(kid => { kid.parentElement = parent; });
+    parent.kids.splice(parent.kids.indexOf(this) + 1, 0, ...added);
+  }
+  addEventListener(type: string, fn: (event: { target: unknown }) => void): void { (this.listeners[type] ??= []).push(fn); }
+  focus(): void { fakeBomDocument.activeElement = this; }
+  getBoundingClientRect(): { top: number } { return { top: 0 }; }
+}
+class FakeBomDetails extends FakeBomElement {}
+class FakeBomButton extends FakeBomElement {}
+const fakeBomElement = (tag: string): FakeBomElement => tag === 'details' ? new FakeBomDetails(tag) : tag === 'button' ? new FakeBomButton(tag) : new FakeBomElement(tag);
+const fakeBomDocument = {
+  activeElement: null as FakeBomElement | null,
+  documentElement: { dataset: {} },
+  body: { classList: { contains: () => false }, addEventListener() {} },
+  createElement: fakeBomElement,
+  getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {},
+};
+function fakeBomFragment(html: string): FakeBomElement {
+  const root = new FakeBomElement('#fragment');
+  const decode = (text: string) => text.replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  let at = root;
+  for (const token of html.matchAll(/<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|[^<]+/g)) {
+    if (token[1]) { at = must(at.parentElement, 'an open tag for </' + token[1] + '>'); continue; }
+    if (!token[2]) { at.append({ text: decode(token[0]), parentElement: null }); continue; }
+    const el = fakeBomElement(token[2].toLowerCase());
+    for (const attr of (token[3] ?? '').matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) el.attrs.set(attr[1] ?? '', decode(attr[2] ?? ''));
+    at.append(el);
+    if (!token[4] && !/^(br|img|input|hr|meta|link|source)$/i.test(token[2])) at = el;
+  }
+  return root;
+}
+
+async function withShopBom(run: (host: FakeBomElement, bom: ReturnType<typeof createReaderSurfaces>) => Promise<void>): Promise<void> {
+  const { setConfiguration } = await import('../core/state-configuration.js');
+  const { setModel } = await import('../core/state-model.js');
+  const { setPartNames } = await import('../core/part-names.js');
+  const saved = { document: globalThis.document, Element: globalThis.Element, HTMLElement: globalThis.HTMLElement,
+    HTMLDetailsElement: globalThis.HTMLDetailsElement, HTMLButtonElement: globalThis.HTMLButtonElement, HTMLCanvasElement: globalThis.HTMLCanvasElement };
+  const fakes = { document: fakeBomDocument, Element: FakeBomElement, HTMLElement: FakeBomElement,
+    HTMLDetailsElement: FakeBomDetails, HTMLButtonElement: FakeBomButton, HTMLCanvasElement: class extends FakeBomElement {} };
+  Object.assign(globalThis, fakes);
+  const parts = ['Rail', 'Carriage', 'Bolt', 'Spacer', 'Bracket'];
+  try {
+    setMatrix('MAT', { schema: 2, axes: [{ id: 'size', label: 'Size', values: [{ code: 'A', label: 'A', default: true }] }],
+      rows: [{ id: 'all', name: 'All', section: 'Frame', cells: { size: { A: 'need' } }, occurrences: parts.map(name => 'occ-' + name) }] } as unknown as import('../core/build-resolve.js').MatrixDocument);
+    setProject('DS', datasetRow({ project: 'shop-bom' }));
+    setConfiguration('treeCfg', { size: 'A' });
+    setSequence('SEQ', null);
+    setModel('MANIFEST', { assembly: { parts: parts.map(name => ({ occId: 'occ-' + name, name, componentId: 'c-' + name })) } });
+    setPartNames({ version: 1, names: {}, shops: [{ id: 'rails', name: 'Linear motion' }, { id: 'bolts', name: 'Fasteners' }],
+      ordering: { Rail: { shop: 'rails' }, Carriage: { shop: 'rails' }, Bolt: { shop: 'bolts' } } });
+    setBuilderDocs('_delivFailures', {});
+    setBuilderDocs('_deliv', { preflight: {}, bom: parts.map(name => ({ name, componentId: 'c-' + name, category: name === 'Bracket' ? 'Printed' : 'Motion', url: 'https://example.com/' + name })) });
+    const host = new FakeBomElement('div');
+    host.attrs.set('id', 'bomTable');
+    const bom = createReaderSurfaces({ $: id => id === 'bomTable' ? host as unknown as HTMLElement : null, enterSurface() {}, exitSurface() {}, historyEnabled: false });
+    await run(host, bom);
+  } finally {
+    Object.assign(globalThis, saved);
+    setPartNames(null);
+    fakeBomDocument.activeElement = null;
+  }
+}
+const bomCategory = (host: FakeBomElement, cat: string) => must(host.querySelectorAll('details.bomcat').find(el => el.getAttribute('data-bom-cat') === cat), 'the ' + cat + ' category');
+const bomShop = (host: FakeBomElement, key: string) => must(host.querySelectorAll('details.bomshop').find(el => el.getAttribute('data-bom-shop') === key), 'the ' + key + ' shop');
+
+test('a BOM category with shops opens a disclosure per shop after its ungrouped rows, a category without shops stays one table', async () => {
+  await withShopBom(async (host, bom) => {
+    bom.buildBomTable();
+    const motion = bomCategory(host, 'Motion');
+    assert.deepEqual(motion.children.map(el => el.tagName + (el.matches('details.bomshop[open]') ? '.bomshop[open]' : '')),
+      ['SUMMARY', 'TABLE', 'DETAILS.bomshop[open]', 'DETAILS.bomshop[open]'], 'ungrouped rows first, then each shop, open');
+    assert.deepEqual(motion.querySelectorAll('details.bomshop').map(el => el.getAttribute('data-bom-shop')), ['Motion|rails', 'Motion|bolts']);
+    const rails = bomShop(host, 'Motion|rails');
+    assert.equal(rails.querySelector('.bomshop-name')?.textContent, 'Linear motion');
+    assert.equal(rails.firstElementChild?.querySelector('.bccount')?.textContent, '2 distinct items · 2 parts');
+    assert.deepEqual(rails.querySelectorAll('tr').map(row => row.querySelector('.bomname')?.textContent), ['Carriage', 'Rail']);
+    assert.equal(bomShop(host, 'Motion|bolts').firstElementChild?.querySelector('.bccount')?.textContent, '1 distinct item · 1 part');
+    assert.equal(motion.querySelector('table.bom')?.querySelectorAll('tr').length, 1, 'the ungrouped table holds the ungrouped row alone');
+    assert.equal(host.querySelectorAll('tr.bomshop').length, 0, 'no shop heading row is left inside a table');
+    const printed = bomCategory(host, 'Printed');
+    assert.deepEqual(printed.children.map(el => el.tagName), ['SUMMARY', 'TABLE']);
+    assert.equal(printed.querySelectorAll('details.bomshop').length, 0);
+  });
+});
+
+test('a rebuilt BOM keeps each shop the reader shut and returns focus to the shop head that had it', async () => {
+  await withShopBom(async (host, bom) => {
+    bom.buildBomTable();
+    bomShop(host, 'Motion|rails').open = false;
+    await tick();
+    const head = must(bomShop(host, 'Motion|bolts').firstElementChild, 'the bolts shop head');
+    head.focus();
+    bom.buildBomTable();
+    const rails = bomShop(host, 'Motion|rails'), bolts = bomShop(host, 'Motion|bolts');
+    assert.equal(rails.open, false, 'the shut shop stays shut');
+    assert.equal(bolts.open, true, 'the other shop stays open');
+    assert.ok(bolts.firstElementChild !== head, 'the table was rebuilt');
+    assert.ok(fakeBomDocument.activeElement === bolts.firstElementChild, 'focus returns to the rebuilt shop head');
+  });
+});
+
+test('shutting a BOM shop closes the part drawer open inside it', async () => {
+  await withShopBom(async (host, bom) => {
+    bom.buildBomTable();
+    const rails = bomShop(host, 'Motion|rails'), toggle = must(rails.querySelector('button[data-bom-toggle]'), 'a part toggle in the shop');
+    (host.listeners.click ?? []).forEach(fn => fn({ target: toggle }));
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(rails.querySelectorAll('tr.bomdrawer').length, 1, 'the drawer opened inside the shop');
+    bomShop(host, 'Motion|bolts').open = false;
+    await tick();
+    assert.equal(rails.querySelectorAll('tr.bomdrawer').length, 1, 'shutting another shop leaves the drawer open');
+    rails.open = false;
+    await tick();
+    assert.equal(rails.querySelectorAll('tr.bomdrawer').length, 0, 'shutting its shop closes the drawer');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  });
+});
