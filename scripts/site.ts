@@ -16,6 +16,7 @@ import { projectSceneAssets } from '../server/scene_assets.ts';
 import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/theme.ts';
 import { dumps, parse } from '../server/storage_json.ts';
 import { writeProjectPage } from './download_page.ts';
+import type { WithheldOptions } from './download_page.ts';
 import type { WantedCard } from './frames/project_cards.ts';
 
 type Row = Record<string, unknown>;
@@ -24,7 +25,7 @@ const PACKAGER = path.join(ROOT, 'pipeline', 'package_builder_deploy.ts');
 export const PROFILE_FORMAT = 'builder-site-v1';
 export const PAGE_DOCUMENT = 'download-page.json';
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
-const SWITCHES = ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'deployFlags'];
+const SWITCHES = ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'deployFlags', 'withheldOptions'];
 
 export type SiteProject = { path: string } | { repo: string; folder: string; ref: string };
 export interface Profile {
@@ -32,7 +33,10 @@ export interface Profile {
   printers?: string | null;
   standardComponents?: string | null;
   projects: SiteProject[];
-  switches: { projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean> };
+  switches: {
+    projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean>;
+    withheldOptions: Record<string, WithheldOptions>;
+  };
 }
 
 export const siteHooks = {
@@ -82,17 +86,20 @@ export function readProfile(file: string): Profile {
     return { repo: repo as string, folder: folder as string, ref: ref as string };
   });
   if (!isRecord(switches) || Object.keys(switches).some(key => !SWITCHES.includes(key))) return refuse(`switches may hold only ${SWITCHES.join(', ')}`);
-  const { projectAvailability = {}, phaseSurfaces = {}, stageReleases = {}, deployFlags = {} } = switches;
+  const { projectAvailability = {}, phaseSurfaces = {}, stageReleases = {}, deployFlags = {}, withheldOptions = {} } = switches;
   if (!booleans(projectAvailability)) refuse('switches.projectAvailability must map projects to true or false');
   if (!isRecord(phaseSurfaces) || !Object.values(phaseSurfaces).every(booleans)) refuse('switches.phaseSurfaces must map projects to surfaces set true or false');
   if (!isRecord(stageReleases) || !Object.values(stageReleases).every(value => value === 'released' || value === 'all')) refuse('switches.stageReleases must map projects to "released" or "all"');
   if (!booleans(deployFlags)) refuse('switches.deployFlags must set flags true or false');
+  const codes = (value: unknown): boolean => Array.isArray(value) && value.length > 0 && value.every(code => typeof code === 'string' && code.length > 0);
+  if (!isRecord(withheldOptions) || !Object.values(withheldOptions).every(fields => isRecord(fields) && Object.values(fields).every(codes)))
+    refuse('switches.withheldOptions must map projects to option fields and the value codes the site leaves out');
   return {
     theme: theme ?? null,
     ...(typeof printers === 'string' ? { printers } : {}),
     ...(typeof standardComponents === 'string' ? { standardComponents } : {}),
     projects: listed,
-    switches: { projectAvailability, phaseSurfaces, stageReleases, deployFlags } as Profile['switches'],
+    switches: { projectAvailability, phaseSurfaces, stageReleases, deployFlags, withheldOptions } as Profile['switches'],
   };
 }
 
@@ -219,8 +226,11 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   fs.rmSync(pagesDir, { recursive: true, force: true });
   const paged = projectFolders().filter(project => surfaces[String(project.row['project'] ?? project.id)]?.[DOWNLOADS_SURFACE] === true);
   const pages: string[] = [];
+  const projectName = (project: { id: string; row: Row }): string => String(project.row['project'] ?? project.id);
+  for (const name of Object.keys(profile.switches.withheldOptions)) if (!paged.some(project => projectName(project) === name))
+    throw new Error(`switches.withheldOptions names ${name}, which the site does not offer as a page with no 3D model`);
   for (const project of paged) {
-    const written = writeProjectPage(project.folder, pagesDir);
+    const written = await writeProjectPage(project.folder, pagesDir, undefined, profile.switches.withheldOptions[projectName(project)]);
     pages.push(written.project);
     process.stdout.write(`page ${written.project}: ${written.report.lines} lines, no model and no file link\n`);
   }

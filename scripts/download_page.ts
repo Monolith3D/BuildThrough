@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DOWNLOAD_PAGE_FORMAT } from '../core/download-page.ts';
 import type { DownloadPage } from '../core/download-page.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
@@ -11,20 +12,87 @@ const isRecord = (value: unknown): value is Row => !!value && typeof value === '
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 const bare = (id: unknown): string => String(id ?? '').replace(/^occ\|/, '').trim();
 
-export interface PageSource { project: string; label: string; intro?: string; matrix: unknown; bom: unknown; partNames?: unknown; sequence?: unknown }
+export type WithheldOptions = Record<string, string[]>;
+export interface Withholding { matrix: Row; occurrences: Set<string>; partNameKey: (name: string) => string }
+export interface PageSource { project: string; label: string; intro?: string; matrix: unknown; bom: unknown; partNames?: unknown; sequence?: unknown; withholding?: Withholding }
 export interface PageReport { lines: number; occurrences: number }
 
+const ROOT = path.resolve(import.meta.dirname, '..');
+type Config = Record<string, string>;
+interface Selection {
+  matrixBuildConfigs: (matrix: unknown) => Config[];
+  selectedMatrixRows: (matrix: unknown, config: Config) => Row[];
+  matrixExclusion: (matrix: unknown, config: Config) => { excludedOccurrenceIds: Set<string> };
+  partNameKey: (name: string) => string;
+}
+async function coreSelection(): Promise<Selection> {
+  const load = async (name: string): Promise<Row> => await import(pathToFileURL(path.join(ROOT, 'core', name)).href) as Row;
+  const [lanes, selection, names] = await Promise.all([load('build-lanes.js'), load('matrix-selection-domain.js'), load('part-names.js')]);
+  return {
+    matrixBuildConfigs: lanes['matrixBuildConfigs'] as Selection['matrixBuildConfigs'], selectedMatrixRows: selection['selectedMatrixRows'] as Selection['selectedMatrixRows'],
+    matrixExclusion: selection['matrixExclusion'] as Selection['matrixExclusion'], partNameKey: names['partNameKey'] as Selection['partNameKey'],
+  };
+}
+
+export async function withholdOptions(project: string, matrix: Row, withheld: WithheldOptions): Promise<Withholding> {
+  const { matrixBuildConfigs, selectedMatrixRows, matrixExclusion, partNameKey } = await coreSelection();
+  const axes = Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : [];
+  const refuse = (why: string): never => { throw new Error(`${project}: withheld options ${why}`); };
+  for (const [field, codes] of Object.entries(withheld)) {
+    const axis = axes.find(item => item['id'] === field);
+    if (!axis) refuse(`name ${field}, which the decision tree does not ask`);
+    const values = (axis?.['values'] ?? []) as Row[];
+    for (const code of codes) if (!values.some(value => value['code'] === code)) refuse(`name ${field}.${code}, which ${field} does not offer`);
+    if (values.every(value => codes.includes(String(value['code'])))) refuse(`leave ${field} with no value to choose`);
+  }
+  const out = (field: unknown, code: unknown): boolean => (withheld[String(field)] ?? []).includes(String(code));
+  const kept = axes.map(axis => {
+    const codes = withheld[String(axis['id'])];
+    if (!codes) return axis;
+    const values = (axis['values'] as Row[]).filter(value => !codes.includes(String(value['code'])));
+    const fallback = values.some(value => value['default'] === true) ? values : values.map((value, at) => at ? value : { ...value, default: true });
+    return { ...axis, values: fallback };
+  });
+  const when = (row: Row): Row => {
+    if (!isRecord(row['when'])) return row;
+    const limits = Object.fromEntries(Object.entries(row['when']).map(([field, codes]) => [field, (codes as string[]).filter(code => !out(field, code))]));
+    const empty = Object.entries(limits).find(([, codes]) => !codes.length);
+    if (empty) refuse(`leave ${String(row['id'])} with no ${empty[0]} value it allows`);
+    return { ...row, when: limits };
+  };
+  const options = (matrix['rows'] as Row[]).filter(row => !(row['kind'] === 'option' && out(row['optAxis'], row['optCode']))).map(when);
+  const tree = { ...matrix, axes: kept, rows: options };
+  const configs = matrixBuildConfigs(tree);
+  if (!configs.length) refuse('leave no build to choose');
+  const selected = new Set<unknown>(), excluded = new Map<string, number>();
+  for (const config of configs) {
+    for (const row of selectedMatrixRows(tree, config)) selected.add(row);
+    for (const id of matrixExclusion(tree, config).excludedOccurrenceIds) excluded.set(id, (excluded.get(id) ?? 0) + 1);
+  }
+  const never = new Set([...excluded].filter(([, count]) => count === configs.length).map(([id]) => bare(id)));
+  const cells = (row: Row): Row => isRecord(row['cells']) ? { ...row, cells: Object.fromEntries(Object.entries(row['cells']).map(([field, marks]) =>
+    [field, Object.fromEntries(Object.entries(marks as Row).filter(([code]) => !out(field, code)))])) } : row;
+  const rows = options.filter(row => row['kind'] === 'option' || selected.has(row)).map(cells);
+  return { matrix: { ...matrix, axes: kept, rows }, occurrences: never, partNameKey };
+}
+
 export function configuredPage(source: PageSource): { page: DownloadPage; report: PageReport } {
-  const { matrix, bom } = source;
+  const { bom, withholding } = source;
+  const matrix = withholding ? withholding.matrix : source.matrix;
   if (!isRecord(matrix) || !Array.isArray(matrix['rows']) || !isRecord(bom) || !Array.isArray(bom['data']) || !isRecord(bom['occurrences']))
     throw new Error(`${source.project}: a page needs a decision tree and a bill of materials that maps occurrences to items`);
+  const gone = withholding?.occurrences ?? new Set<string>();
+  const sourceOccurrences = Object.entries(bom['occurrences']);
+  const reached = new Set(sourceOccurrences.filter(([id]) => !gone.has(bare(id))).map(([, ref]) => isRecord(ref) ? String(ref['item']) : ''));
+  const lost = new Set(sourceOccurrences.filter(([id]) => gone.has(bare(id))).map(([, ref]) => isRecord(ref) ? String(ref['item']) : '').filter(item => !reached.has(item)));
   const rules = isRecord(bom['rules']) ? bom['rules'] : {}, categories = isRecord(rules['categories']) ? rules['categories'] : {};
-  const data = (bom['data'] as Row[]).map(({ mergedFrom: _merged, url: _url, external_links: _links, fileLabel: _file, ...row }) => row);
+  const data = (bom['data'] as Row[]).filter(row => !lost.has(String(row['componentId'])) && !lost.has(String(row['geomId'])))
+    .map(({ mergedFrom: _merged, url: _url, external_links: _links, fileLabel: _file, ...row }) => row);
   const items = new Set(data.flatMap(row => [row['componentId'], row['geomId']]).filter(Boolean).map(String));
   const sequence = isRecord(source.sequence) && isRecord(source.sequence['seq']) ? source.sequence['seq'] : source.sequence;
   const groups = isRecord(sequence) && Array.isArray(sequence['groups']) ? sequence['groups'] as Row[] : [];
   const excluded = new Set(groups.filter(group => group['bomExclude'] === true).flatMap(group => Array.isArray(group['members']) ? group['members'].map(bare) : []));
-  const occurrences = Object.fromEntries(Object.entries(bom['occurrences']).filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !excluded.has(bare(id))));
+  const occurrences = Object.fromEntries(sourceOccurrences.filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !excluded.has(bare(id)) && !gone.has(bare(id))));
   const { note: _note, _rev: _revision, source: _source, ...tree } = matrix;
   const rows = (matrix['rows'] as Row[]).map(({ id, section, kind, optAxis, optCode, when, cells, occurrences: held }) => ({
     id, section, kind, ...(optAxis === undefined ? {} : { optAxis, optCode }), ...(when === undefined ? {} : { when }), cells,
@@ -37,7 +105,14 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     const { file: _file, fileLabel: _label, ...rest } = entry;
     return [name, rest];
   })) : value;
-  const partNames = table ? { ...table, ordering: unlinked(table['ordering']) } : undefined;
+  const key = withholding?.partNameKey ?? ((name: string) => name);
+  const named = new Set(data.map(row => key(String(row['name'] ?? ''))));
+  const dropped = new Set((bom['data'] as Row[]).map(row => key(String(row['name'] ?? ''))).filter(name => !named.has(name)));
+  const keep = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) => !dropped.has(key(name)))) : value;
+  const partNames = table ? {
+    ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts']) } : {}),
+    ordering: unlinked(keep(table['ordering'])),
+  } : undefined;
   const supplies = rules['supplies'];
   const page: DownloadPage = {
     format: DOWNLOAD_PAGE_FORMAT, project: source.project, label: source.label, ...(source.intro ? { intro: source.intro } : {}),
@@ -50,15 +125,17 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   return { page, report: { lines: data.length, occurrences: Object.keys(occurrences).length } };
 }
 
-export function writeProjectPage(folder: string, out: string, intro?: string): { file: string; project: string; report: PageReport } {
+export async function writeProjectPage(folder: string, out: string, intro?: string, withheld?: WithheldOptions): Promise<{ file: string; project: string; report: PageReport }> {
   const document = readJson(path.join(folder, PROJECT_DOCUMENT)) as { id?: string; registry?: Row };
   const registry = document.registry ?? {}, project = String(registry['project'] ?? document.id ?? path.basename(folder));
   const at = (kind: Parameters<typeof folderFile>[0]): string => path.join(folder, folderFile(kind) as string);
   const optional = (file: string): unknown => fs.existsSync(file) ? readJson(file) : undefined;
+  const matrix = readJson(at('decisionTree'));
+  const withholding = withheld && Object.keys(withheld).length && isRecord(matrix) && Array.isArray(matrix['rows']) ? await withholdOptions(project, matrix, withheld) : null;
   const { page, report } = configuredPage({
     project, label: String(registry['projectLabel'] ?? registry['label'] ?? project), ...(intro ? { intro } : {}),
-    matrix: readJson(at('decisionTree')), bom: readJson(at('bom')),
-    partNames: optional(at('partNames')), sequence: optional(at('sequence')),
+    matrix, bom: readJson(at('bom')),
+    partNames: optional(at('partNames')), sequence: optional(at('sequence')), ...(withholding ? { withholding } : {}),
   });
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${project}.json`);
@@ -66,13 +143,13 @@ export function writeProjectPage(folder: string, out: string, intro?: string): {
   return { file, project, report };
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const parser = new CliParser('download_page.ts', 'Write the page document of a project offered with no 3D model.');
   parser.positional('folder');
   parser.option('--out', { required: true, help: 'the pages folder the document is written to' });
   parser.option('--intro', { help: 'the sentence under the page title' });
   const args = parser.parse(argv);
-  const { file, report } = writeProjectPage(path.resolve(String(args.folder)), path.resolve(String(args.out)), args.intro ? String(args.intro) : undefined);
+  const { file, report } = await writeProjectPage(path.resolve(String(args.folder)), path.resolve(String(args.out)), args.intro ? String(args.intro) : undefined);
   process.stdout.write(`${file}: ${report.lines} lines over ${report.occurrences} occurrences, no model and no file link\n`);
   return 0;
 }
