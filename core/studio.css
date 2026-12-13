@@ -344,10 +344,10 @@
   /* The action is the .cfgdone primitive the Configure island ends on: the 42px standalone pill, lit, set in
      from the card's edges by the card's own 15px pad, so Done and Download package are one button. */
   .cfgdone{ border:0; border-radius:var(--cfgdone-r); box-shadow:var(--cfgdone-shadow); font-family:inherit; font-size:var(--cfgdone-size); font-weight:600; }   /* the commit's look, the primitive's own */
-  :is(#pkgSec .cfgdone, #primerGo){ flex:0 0 auto; align-self:stretch; box-sizing:border-box; height:var(--ctl-btn-h); margin:4px var(--card-pad-x) var(--card-pad-x); padding:var(--cfgdone-pad); cursor:pointer; transition:background .12s; }
-  :is(#pkgSec .cfgdone, #primerGo){ display:flex; align-items:center; justify-content:center; gap:10px; }   /* label then mark, spaced as Done's are */
-  #pkgSec .cfgdone > svg{ flex:0 0 auto; width:15px; height:15px; }
-  #pkgSec .cfgdone:disabled{ opacity:.5; cursor:default; }
+  :is(.delivsec .cfgdone, #primerGo){ flex:0 0 auto; align-self:stretch; box-sizing:border-box; height:var(--ctl-btn-h); margin:4px var(--card-pad-x) var(--card-pad-x); padding:var(--cfgdone-pad); cursor:pointer; transition:background .12s; }
+  :is(.delivsec .cfgdone, #primerGo){ display:flex; align-items:center; justify-content:center; gap:10px; }   /* label then mark, spaced as Done's are */
+  .delivsec .cfgdone > svg{ flex:0 0 auto; width:15px; height:15px; }
+  .delivsec .cfgdone:disabled{ opacity:.5; cursor:default; }
   /* THE PACKAGING DRAWER. It drops open under the action bar when there is something to say, and closes
      to nothing when there is not - :has on the line's own emptiness, so no state has to be told to shut it.
      THE RAIL IS THE STAGE TILE'S BAR WITH THE BREAKS TAKEN OUT: same 7px, same
@@ -1068,7 +1068,7 @@
      THE FOOT below, where the island is one component in two modes and its foot is one module serving
      both. Only the hover stays here, because that belongs to the primary FILL (core/types.css names the
      fill, the edge and the text colour for every primary action) and not to the box. */
-  #cfgBar .cfgdone:hover, #pkgSec .cfgdone:hover:not(:disabled), #primerGo:hover{ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
+  #cfgBar .cfgdone:hover, .delivsec .cfgdone:hover:not(:disabled), #primerGo:hover{ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
   /* THE EDITOR'S OWN CONFIGURE PANEL at 900 and below - and NOTHING about the island any more.
      This one width query used to decide four unrelated things for the Builder as well: the island's
      box, its scroller's inset, its scrollbar, and a permanent bottom fade. Under the two axes none of

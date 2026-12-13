@@ -1,5 +1,6 @@
 import { THEME } from '../core/theme.js';
 import { builderShellHTML } from './shell.js';
+import { bomCsv } from '../core/bom.js';
 import { formatBuilderHash, readBuilderRoute, routeConfigCode } from '../core/builder-route.js';
 import { applyCfgCode, defCfg, normalizeCfg } from '../core/config-resolve.js';
 import { buildConfigPanel } from '../core/config-ui.js';
@@ -10,7 +11,7 @@ import type { DownloadFile, DownloadPage } from '../core/download-page.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument } from '../core/matrix-document.js';
 import type { MatrixDocument } from '../core/matrix-document.js';
 import { setPartNames } from '../core/part-names.js';
-import { mountShellHTML, setCrumbs, setJourney, setPageIntro } from '../core/primitives.js';
+import { DOWNLOAD_MARK_HTML, clickDownloadBlob, mountShellHTML, setCrumbs, setJourney, setPageIntro } from '../core/primitives.js';
 import { leaveForProjects, projectsHomeAddress } from '../core/projects-home.js';
 import { enterMode, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl } from '../core/app-control.js';
 import type { BuilderCopyDocument } from '../core/builder-copy.js';
@@ -27,6 +28,7 @@ import type { ModeKeyResult, ReaderSurfaceId } from './reader-surfaces.js';
 const PAGE_LABEL='Download page';
 const homeAddress=():string|undefined=>{ try{ return projectsHomeAddress()||undefined; }catch(_){ return undefined; } };
 const fileSize=(bytes:number):string=>bytes<1024?bytes+' B':bytes<1048576?Math.round(bytes/1024)+' kB':(bytes/1048576).toFixed(1)+' MB';
+const fileStem=(text:string):string=>text.trim().replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
 
 async function loadPage(project:string):Promise<DownloadPage>{
   const path=downloadPagePath(project), response=await fetchData(path);
@@ -85,7 +87,8 @@ function showConfigured(project:string,page:DownloadPage,configure:NonNullable<D
   if(code) applyCfgCode(code);
   setConfiguration('configured',true);
   setPartNames(configure.partNames);
-  setBuilderDocs('BUILDER_COPY',(configure.copy as BuilderCopyDocument|undefined)||{version:1,_rev:0,records:{}});
+  const copy=(configure.copy as BuilderCopyDocument|undefined)||{version:1,_rev:0,records:{}};
+  setBuilderDocs('BUILDER_COPY',page.intro?{...copy,records:{...copy.records,'builder.page.download-bom':{...copy.records['builder.page.download-bom'],intro:page.intro}}}:copy);
   setBuilderDocs('_deliv',{bom:configure.bom as never,preflight:{},sourceFailed:false,failures:{}});
   const classes:Record<ReaderSurfaceId,string>={builder:'builder',guide:'guide',intro:'intro',config:'config',deliverables:'deliv',about:'about',primer:'primer','builder-preview':'preview'};
   const surfaces=createReaderSurfaces({
@@ -108,7 +111,20 @@ function showConfigured(project:string,page:DownloadPage,configure:NonNullable<D
   card.innerHTML='<div class="delivhead"><h3>Configure your build</h3><div class="delivnote">'+esc(CONFIGURE_START_NOTE)+'</div></div>';
   if(!options) throw new Error('The Configure options host is missing');
   card.appendChild(options);
+  const csv=document.createElement('button');
+  csv.type='button';
+  csv.className='cfgdone is-lit';
+  csv.id='dlBom';
+  csv.innerHTML='Download BOM (.csv)'+DOWNLOAD_MARK_HTML;
+  csv.onclick=()=>{
+    const chosen=cfgCode();
+    clickDownloadBlob(new Blob([bomCsv()],{type:'text/csv;charset=utf-8'}),(fileStem(page.label)||fileStem(project)||'build')+(chosen?'-'+chosen:'')+'-BOM.csv');
+  };
+  card.appendChild(csv);
   column.appendChild(card);
+  if(page.files?.length) column.appendChild(filesPanel(page.files));
+  const notes=notesPanel(page);
+  if(notes) column.appendChild(notes);
   document.getElementById('delivBody')?.appendChild(column);
   surfaces.enterDeliverables();
   setCrumbs('delivHd',[{label:'All projects',onClick:()=>leaveForProjects(),href:homeAddress()},{label:page.label}]);

@@ -18,6 +18,7 @@ import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/packa
 import { chromium, type Page } from 'playwright';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
+import { partNameKey } from '../../core/part-names.js';
 
 type Dict = Record<string, unknown>;
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -320,19 +321,27 @@ test('a page carries the copy of the options it offers and the names of its own 
     'config.option.feet.i': { body: 'Rolling feet.' }, 'config.option.heater.off': { body: 'No heater.' },
     'config.option.heater.on': { body: 'Active heating.' }, 'builder.stage.frame': { title: 'Frame' },
   } };
-  const partNames = { ...HEATED.partNames, names: { ...HEATED.partNames.names, Cover: 'Cover', Cover__Heater_variant: 'Cover' } };
-  const { page } = configuredPage({ ...HEATED, partNames, copy, withholding: await withholdOptions('demo', HEATED.matrix, { heater: ['on'] }) });
-  const configure = page.configure as { copy: { records: Dict }; partNames: { names: Dict } };
+  const bom = { ...HEATED.bom, data: HEATED.bom.data.map(row => row.name === 'Cover' ? { ...row, name: 'Cover__variant_standard' } : row) };
+  const partNames = {
+    ...HEATED.partNames,
+    names: { ...HEATED.partNames.names, Cover: 'Cover', Cover__variant_heater: 'Heater cover', Cover__geo_heater: 'Heater cover geo' },
+    callouts: { Cover: 'Cover', Cover__variant_standard: 'Standard cover', Cover__variant_heater: 'Heater cover' },
+    ordering: { ...HEATED.partNames.ordering, Cover: { shop: 'printed' }, Cover__variant_heater: { shop: 'heater' } },
+  };
+  const { page } = configuredPage({ ...HEATED, bom, partNames, copy, partNameKey, withholding: await withholdOptions('demo', HEATED.matrix, { heater: ['on'] }) });
+  const configure = page.configure as { copy: { records: Dict }; partNames: { names: Dict; callouts: Dict; ordering: Dict } };
   assert.deepEqual(Object.keys(configure.copy.records), ['config.option.feet.i', 'config.option.heater.off'], 'only the options the page offers');
-  assert.deepEqual(Object.keys(configure.partNames.names), ['M3 nut', 'Cover'], 'a name no line of the page carries is left out');
+  assert.deepEqual(Object.keys(configure.partNames.names), ['M3 nut', 'Cover'], 'withheld variant keys are left out even when the base part survives');
+  assert.deepEqual(Object.keys(configure.partNames.callouts), ['Cover', 'Cover__variant_standard'], 'callouts keep normalized and surviving raw names only');
+  assert.deepEqual(Object.keys(configure.partNames.ordering), ['M3 nut', 'Cover'], 'ordering leaves out withheld variant keys');
 });
 
 // The page in a real browser with the shipped stylesheets: the Builder's own Download step beside its own Configure
 // options, recounting the bill of materials on every choice and reading no data but the page.
-async function pageView(width: number, look: (tab: Page, asked: string[]) => Promise<void>): Promise<void> {
+async function pageView(width: number, look: (tab: Page, asked: string[]) => Promise<void>, extra: Dict = {}): Promise<void> {
   const copy = { version: 1, _rev: 0, records: { 'config.option.feet.i': { body: 'Rolling feet.' }, 'config.option.heater.on': { body: 'Active heating.' } } };
   const bom = { ...HEATED.bom, data: HEATED.bom.data.map(row => row.name === 'Cover' ? { ...row, categories: { '*': 'included in another purchase' } } : row) };
-  const document = configuredPage({ ...HEATED, bom, copy, withholding: await withholdOptions('demo', HEATED.matrix, { heater: ['on'] }) }).page;
+  const document = { ...configuredPage({ ...HEATED, bom, copy, partNameKey, withholding: await withholdOptions('demo', HEATED.matrix, { heater: ['on'] }) }).page, ...extra };
   const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'];
   const html = '<!doctype html><html class="dev-pointer"><head><script type="importmap">'
     + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
@@ -387,9 +396,42 @@ test('a page opens on the Download step with the Configure options beside it, an
     await tab.waitForFunction(() => document.getElementById('bomCount')?.textContent === '3 distinct items · 3 parts');
     assert.equal(new URL(tab.url()).hash, '#demo/0-I/deliverables', 'the address names the chosen build');
     assert.match(await tab.locator('#delivChoiceStrip').innerText(), /Isolation/, 'the choice strip follows the choice');
+    const [download] = await Promise.all([tab.waitForEvent('download'), tab.locator('#dlBom').click()]);
+    assert.equal(download.suggestedFilename(), 'Demo-0-I-BOM.csv', 'CSV filename tracks the chosen build');
+    const csvPath = await download.path();
+    assert.ok(csvPath);
+    const csvText = fs.readFileSync(csvPath, 'utf8');
+    assert.match(csvText, /Part Name,Quantity,Category/);
+    assert.match(csvText, /Foot,1,/);
+    assert.ok(!/PTC heater/i.test(csvText));
     assert.deepEqual(asked.filter(file => file.startsWith('/variants/') || /\.(glb|gltf|bin|stl|step|stp|3mf)$/i.test(file)), ['/variants/_downloads/demo.json'],
       'the page is the only data the view reads, and no model file is asked for');
   });
+});
+
+test('a hybrid configured page also shows its files, notes and related links', async () => {
+  const extra = {
+    intro: 'Custom page intro.',
+    files: [{ name: 'Release notes', path: 'variants/_downloads/demo/notes.zip', bytes: 2048, sha256: 'a'.repeat(64), note: 'Latest package' }],
+    sections: [{ title: 'Included', lines: ['Bill of materials'] }],
+    links: [{ label: 'Project home', href: 'https://example.invalid/demo', note: 'Overview' }],
+  };
+  await pageView(1280, async tab => {
+    const seen = await tab.evaluate(() => ({
+      lead: document.querySelector('#delivHd .lead')?.textContent,
+      csv: document.getElementById('dlBom')?.textContent?.trim(),
+      fileLink: document.querySelector('.delivcol-side .dlfile a.dlget')?.textContent,
+      fileHref: document.querySelector('.delivcol-side .dlfile a.dlget')?.getAttribute('href'),
+      noteHeading: document.querySelector('.delivcol-side .dlnotes .dlh3')?.textContent,
+      relatedLink: document.querySelector('.delivcol-side .dlnotes a')?.getAttribute('href'),
+    }));
+    assert.equal(seen.lead, 'Custom page intro.');
+    assert.equal(seen.csv, 'Download BOM (.csv)');
+    assert.equal(seen.fileLink, 'Release notes');
+    assert.match(seen.fileHref ?? '', /variants\/_downloads\/demo\/notes\.zip$/);
+    assert.equal(seen.noteHeading, 'Included');
+    assert.equal(seen.relatedLink, 'https://example.invalid/demo');
+  }, extra);
 });
 
 test('on a phone the Configure options of a page come before its bill of materials', async () => {

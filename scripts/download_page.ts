@@ -110,10 +110,13 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     return [name, rest];
   })) : value;
   const key = source.partNameKey ?? ((name: string) => name);
-  const named = new Set(data.map(row => key(String(row['name'] ?? ''))));
-  const keep = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) => named.has(key(name)))) : value;
+  const raw = new Set(data.map(row => String(row['name'] ?? '').trim()).filter(Boolean));
+  const named = new Set([...raw].map(key));
+  const keep = (value: unknown, exact = false): unknown => isRecord(value)
+    ? Object.fromEntries(Object.entries(value).filter(([name]) => named.has(name) || (exact && raw.has(name))))
+    : value;
   const partNames = table ? {
-    ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts']) } : {}),
+    ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}),
     ordering: unlinked(keep(table['ordering'])),
   } : undefined;
   const supplies = rules['supplies'];
