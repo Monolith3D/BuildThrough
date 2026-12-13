@@ -313,6 +313,11 @@ test('the first structural opening is retained after read-only inspections',()=>
   assert.deepEqual([...result],[[1,['waiting','body']],[2,['pin']]],'the new prefix cannot steal the original first opening, and later openings remain context');
 });
 
+function appTrackerFunctions(names:ReadonlySet<string>):string{
+  const parsed=ts.createSourceFile('app-tracker.ts',fs.readFileSync(new URL('../builder/app-tracker.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
+  return parsed.statements.filter(node=>ts.isFunctionDeclaration(node)&&node.name!==undefined&&names.has(node.name.text)).map(node=>node.getText(parsed)).join('\n');
+}
+
 // Execute the actual Builder adapter functions against the real hydrated timeline and involvement
 // predicates. Only the picker is supplied by the fixture, so changing the adapter's step metadata
 // or its mover fallback changes these assertions, rather than a second copy of that wiring.
@@ -341,10 +346,8 @@ async function builderTrackerFixture(first:Partial<TimelineStep>,moving=false){
     setModel('registry',new Map(['body','pin'].map(id=>['occ|'+id,{meshes:[],members:new Set([0]),geomId:id}])));
     setModel('BUILD',null);setModel('VIEW_BUILD',null);setCursor('previewVariant',0);setMatrix('MAT',null);
     setSequence('SEQ',hydrateTimelineRuntime(canonicalSequence(sequence)));nextSeqRev();
-    const source=fs.readFileSync(new URL('../builder/app-tracker.ts',import.meta.url),'utf8');
-    const parsed=ts.createSourceFile('app-tracker.ts',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
     const names=new Set(['trackerStepRawKeys','trackerLivePart','trackerIntroducedIndex']);
-    const functions=parsed.statements.filter(node=>ts.isFunctionDeclaration(node)&&node.name!==undefined&&names.has(node.name.text)).map(node=>node.getText(parsed)).join('\n');
+    const functions=appTrackerFunctions(names);
     assert.equal(functions.match(/function /g)?.length,names.size,'all production adapter functions are exercised');
     const api=runInNewContext(stripTypeScriptTypes(functions)+'\n({raw:trackerStepRawKeys,introductions:()=>trackerIntroducedIndex({introduced:null})})',{
       SEQUENCE_STATE,MODEL_STATE,CURSOR_STATE,stepMotionInvolved,stepInvolved,stepHasResolvedFaceHighlights,
@@ -475,4 +478,21 @@ test('the landed rows\' tint lives inside the step that landed them', () => {
   assert.equal(trackerTintAfter(landed,[],true,2700,life),null,'until the fade has run out');
   assert.equal(trackerTintAfter(landed,[],false,1100,life),null,'a jump, Previous or another stage reads plainly, however soon after the arrival');
   assert.deepEqual(trackerTintAfter(landed,['Spacer'],false,1200,life),{names:['Spacer'],at:1200},'the next arrival replaces the last one');
+});
+
+// An assembled cart folds to one row only when it holds more than one kind of part. A cart of two
+// identical spacers keeps both spacers counted, and a real subassembly still counts once.
+test('an assembled cart of one part type never folds its copies into one',()=>{
+  const fold=appTrackerFunctions(new Set(['trackerFoldKeys']));
+  assert.match(fold,/^function trackerFoldKeys\(/,'the Builder adapter folds keys');
+  const bom: Record<string,{unit:string;item:string}>={
+    'occ|s1':{unit:'bom|s1',item:'spacer'},'occ|s2':{unit:'bom|s2',item:'spacer'},
+    'occ|p':{unit:'bom|p',item:'plate'},'occ|w':{unit:'bom|w',item:'screw'}};
+  const owners=new Map([['occ|s1','spacers'],['occ|s2','spacers'],['occ|p','sub'],['occ|w','sub']]);
+  const api=runInNewContext(stripTypeScriptTypes(fold)+'\ntrackerFoldKeys',{
+    trackerAssembled:()=>new Set(owners.keys()),trackerCartOwners:()=>owners,trackerCache:()=>null,
+    trackerBomUnit:(key:string)=>bom[key]||null,trackerCartKey,trackerSplitKeys,Map,Set
+  }) as (index:number,keys:readonly string[])=>string[];
+  assert.deepEqual(api(0,['occ|s1','occ|s2']),['bom|s1','bom|s2'],'two identical spacers stay two');
+  assert.deepEqual(api(0,['occ|p','occ|w']),[trackerCartKey('sub')],'a plate and its screw stay one subassembly');
 });

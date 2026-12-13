@@ -225,8 +225,9 @@ function trackerCartLabel(id: string): string {
 }
 
 function trackerFoldKeys(index: number, keys: readonly string[], units?: ReadonlyMap<string,string>): string[] {
-  const assembled=trackerAssembled(), owners=trackerCartOwners(index), cache=trackerCache();
-  const cartOf=(key: string): string|null=>units?.get(key) ?? (assembled.has(key)?owners.get(key) ?? null:null);
+  const assembled=trackerAssembled(), owners=trackerCartOwners(index), cache=trackerCache(), items=new Map<string,Set<string>>();
+  keys.forEach(key=>{ const owner=owners.get(key), hit=owner?trackerBomUnit(key):null; if(owner&&hit) items.set(owner,(items.get(owner)??new Set<string>()).add(hit.item)); });
+  const cartOf=(key: string): string|null=>{ const owner=assembled.has(key)?owners.get(key):undefined; return units?.get(key) ?? (owner&&(items.get(owner)?.size??0)>1?owner:null); };
   const folded=new Set(keys.filter(key=>!!cartOf(key)));
   if(cache) keys.forEach(key=>{
     const owner=cartOf(key);
