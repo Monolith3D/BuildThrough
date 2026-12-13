@@ -65,6 +65,7 @@ export interface ReaderSurfaces {
   applyMatrixBuild: () => unknown;
   applyView: (view: RoutedView) => void;
   buildBomTable: () => void;
+  renderBuildChoiceStrip: (hostId?: string) => void;
   buildBuildTiles: () => void;
   buildFilesSection: () => void;
   buildPreflight: () => void;
@@ -578,7 +579,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
   const { thumbsSettled, enterBuilder, exitBuilder, loadDeliverables, buildBomTable, buildFilesSection, downloadPackage, preflightCopyId,
     buildPreflight, enterDeliverables, exitDeliverables, enterAbout, exitAbout, enterPrimer, exitPrimer, primerAvailable, redrawPrimer, enterGuide, exitGuide, introductionAvailable, introductionGuides,
     introductionListed, enterIntroduction, exitIntroduction, introductionBack, introductionRouteChanged, stageMembersBefore, buildMembers,
-    currentStageNumber, nextStageTile, buildBuildTiles } = R;
+    currentStageNumber, nextStageTile, buildBuildTiles, renderBuildChoiceStrip } = R;
 
   const api: ReaderSurfaces = {
     thumbsSettled,
@@ -586,6 +587,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions): ReaderSurfa
     applyMatrixBuild,
     applyView,
     buildBomTable,
+    renderBuildChoiceStrip,
     buildBuildTiles,
     buildFilesSection,
     buildPreflight,

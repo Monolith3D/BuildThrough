@@ -6,7 +6,7 @@ export const MODEL_FILE=/\.(glb|gltf|bin|stl|3mf|step|stp|iges|igs|obj|f3d|sc|dx
 export interface DownloadFile { name:string;path:string;bytes:number;sha256:string;note?:string }
 export interface DownloadPage {
   format:typeof DOWNLOAD_PAGE_FORMAT;project:string;label:string;intro?:string;
-  configure?:{matrix:unknown;bom:unknown;partNames?:unknown};
+  configure?:{matrix:unknown;bom:unknown;partNames?:unknown;copy?:unknown};
   files?:DownloadFile[];
   sections?:{title:string;lines:string[]}[];
   links?:{label:string;href:string;note?:string}[];

@@ -1,8 +1,5 @@
 import { THEME } from '../core/theme.js';
 import { builderShellHTML } from './shell.js';
-import { bomCsv, bomShopGroups, configuredBom, itemDisplayName } from '../core/bom.js';
-import type { BomItem } from '../core/bom.js';
-import { buildConfigLabel } from '../core/build-lanes.js';
 import { formatBuilderHash, readBuilderRoute, routeConfigCode } from '../core/builder-route.js';
 import { applyCfgCode, defCfg, normalizeCfg } from '../core/config-resolve.js';
 import { buildConfigPanel } from '../core/config-ui.js';
@@ -12,21 +9,24 @@ import { downloadPagePath, downloadPageProblems } from '../core/download-page.js
 import type { DownloadFile, DownloadPage } from '../core/download-page.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument } from '../core/matrix-document.js';
 import type { MatrixDocument } from '../core/matrix-document.js';
-import { categoryDisplayName, orderHint, partOrdering, setPartNames } from '../core/part-names.js';
-import { clickDownloadBlob, mountShellHTML, setCrumbs, setJourney, setPageIntro } from '../core/primitives.js';
+import { setPartNames } from '../core/part-names.js';
+import { mountShellHTML, setCrumbs, setJourney, setPageIntro } from '../core/primitives.js';
 import { leaveForProjects, projectsHomeAddress } from '../core/projects-home.js';
-import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
+import { enterMode, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl } from '../core/app-control.js';
+import type { BuilderCopyDocument } from '../core/builder-copy.js';
 import { setBuilderDocs } from '../core/state-builder-docs.js';
-import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.js';
-import { MATRIX_STATE, setMatrix } from '../core/state-matrix.js';
+import { setConfiguration } from '../core/state-configuration.js';
+import { setMatrix } from '../core/state-matrix.js';
 import { setProject } from '../core/state-project.js';
 import { cfgCode, esc } from '../core/util.js';
 import { installAppHeight } from '../core/viewport.js';
+import { CONFIGURE_START_NOTE } from './configure-tile.js';
+import { createReaderSurfaces } from './reader-surfaces.js';
+import type { ModeKeyResult, ReaderSurfaceId } from './reader-surfaces.js';
 
 const PAGE_LABEL='Download page';
 const homeAddress=():string|undefined=>{ try{ return projectsHomeAddress()||undefined; }catch(_){ return undefined; } };
 const fileSize=(bytes:number):string=>bytes<1024?bytes+' B':bytes<1048576?Math.round(bytes/1024)+' kB':(bytes/1048576).toFixed(1)+' MB';
-const fileStem=(text:string):string=>text.trim().replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
 
 async function loadPage(project:string):Promise<DownloadPage>{
   const path=downloadPagePath(project), response=await fetchData(path);
@@ -35,46 +35,6 @@ async function loadPage(project:string):Promise<DownloadPage>{
   const problems=downloadPageProblems(fetched,project);
   if(problems.length) throw documentRefusal(PAGE_LABEL,path,problems);
   return fetched as DownloadPage;
-}
-
-interface BomLine { category:string;name:string;quantity:string;seller:string;url:string;buy:string }
-
-function bomLines():BomLine[]{
-  return configuredBom().flatMap(([category,items])=>bomShopGroups(items).flatMap(([,list])=>list).map((item:BomItem):BomLine=>{
-    const ordering=item.kit||item.donor?null:partOrdering(String(item.name||''));
-    return {
-      category:categoryDisplayName(category),name:itemDisplayName(category,String(item.name||'')),
-      quantity:item.quantity==null?'':String(item.quantity)+(item.unit?' '+item.unit:''),
-      seller:ordering?.url?ordering.seller||'':'',url:ordering?.url||'',
-      buy:[ordering?.option,orderHint(ordering,item.quantity)].filter(Boolean).join(' · '),
-    };
-  }));
-}
-
-function lineCell(line:BomLine):string{
-  const offer=line.url?'<a href="'+esc(line.url)+'" target="_blank" rel="noopener">'+esc(line.seller)+'</a>':'';
-  const detail=[offer,esc(line.buy)].filter(Boolean).join(' · ');
-  return esc(line.name)+(detail?'<span class="dlbuy">'+detail+'</span>':'');
-}
-
-function bomPanel(page:DownloadPage):HTMLElement{
-  const lines=bomLines(), build=buildConfigLabel(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg||{})||'', code=cfgCode();
-  const pieces=configuredBom().reduce((sum,[,items])=>sum+items.reduce((count,item)=>count+(item.unit||typeof item.quantity!=='number'?0:item.quantity),0),0);
-  const name=fileStem(page.label)+(code?'-'+code:'')+'-BOM.csv';
-  const card=document.createElement('section');
-  card.className='dlcard surface-card';
-  card.dataset['build']=code;
-  card.innerHTML='<h2 class="dlh">Bill of materials</h2>'
-    +'<p class="dlfor">For this build: <b>'+esc(build||code)+'</b></p>'
-    +'<p class="dlcount"><b>'+lines.length+'</b> lines, <b>'+pieces+'</b> pieces'+(code?' <span class="dlcode">'+esc(code)+'</span>':'')+'</p>'
-    +'<button type="button" class="dlget btn primary">Download BOM (.csv)</button>'
-    +'<p class="dlnote">'+esc(name)+'. The file is made from the choices on this page when you download it.</p>'
-    +'<div class="dllist" role="table" aria-label="Lines in this bill of materials">'
-    +lines.map((line,at)=>(line.category!==lines[at-1]?.category?'<div class="dlcat" role="row"><span role="columnheader">'+esc(line.category)+'</span></div>':'')
-      +'<div class="dlrow" role="row"><span role="cell">'+lineCell(line)+'</span><span role="cell" class="dlqty">'+esc(line.quantity)+'</span></div>').join('')+'</div>';
-  const button=card.querySelector<HTMLButtonElement>('.dlget');
-  if(button) button.onclick=()=>clickDownloadBlob(new Blob([bomCsv()],{type:'text/csv;charset=utf-8'}),name);
-  return card;
 }
 
 function filesPanel(files:DownloadFile[]):HTMLElement{
@@ -99,63 +59,83 @@ function notesPanel(page:DownloadPage):HTMLElement|null{
   return card;
 }
 
+function showFiles(page:DownloadPage):void{
+  document.body.classList.add('builder','preconfig');
+  enterMode('builder',{onKey:()=>'handled'});
+  const about=document.getElementById('aboutOpen');
+  (about?.closest('.island-corner')||about)?.remove();
+  setPageIntro('buildHd','Download',page.intro||'');
+  setCrumbs('buildHd',[{label:'All projects',onClick:()=>leaveForProjects(),href:homeAddress()},{label:page.label}]);
+  setJourney('Download',['Download']);
+  const layout=document.createElement('div'), stage=document.createElement('div');
+  layout.className='dlpage dlpage-plain';
+  stage.className='dlstage';
+  stage.replaceChildren(...[page.files?.length?filesPanel(page.files):null,notesPanel(page)].filter((panel):panel is HTMLElement=>!!panel));
+  layout.appendChild(stage);
+  document.getElementById('buildTiles')?.replaceChildren(layout);
+}
+
+function showConfigured(project:string,page:DownloadPage,configure:NonNullable<DownloadPage['configure']>):void{
+  const problems=validateMatrixDocument(configure.matrix);
+  if(problems.length) throw documentRefusal(MATRIX_DOCUMENT_LABEL,downloadPagePath(project),problems);
+  setMatrix('MAT',configure.matrix as MatrixDocument);
+  setConfiguration('treeCfg',defCfg());
+  normalizeCfg();
+  const code=routeConfigCode();
+  if(code) applyCfgCode(code);
+  setConfiguration('configured',true);
+  setPartNames(configure.partNames);
+  setBuilderDocs('BUILDER_COPY',(configure.copy as BuilderCopyDocument|undefined)||{version:1,_rev:0,records:{}});
+  setBuilderDocs('_deliv',{bom:configure.bom as never,preflight:{},sourceFailed:false,failures:{}});
+  const classes:Record<ReaderSurfaceId,string>={builder:'builder',guide:'guide',intro:'intro',config:'config',deliverables:'deliv',about:'about',primer:'primer','builder-preview':'preview'};
+  const surfaces=createReaderSurfaces({
+    $:id=>document.getElementById(id),
+    enterSurface:(id,onKey:(event:KeyboardEvent)=>ModeKeyResult)=>{ enterSurfaceMode(id,[id],{classes:[classes[id]],onKey:event=>{ const result=onKey(event); return result==='handled'?{preventDefault:false,stopPropagation:false}:result; }}); },
+    exitSurface:id=>{ exitSurfaceMode(id,{className:classes[id]}); },
+    historyEnabled:false,
+    projectLabel:()=>page.label,
+    setDocTitle:()=>{ document.title=page.label+' | '+THEME.name; },
+    deliverablesEnabled:()=>true,
+    packageWithheld:()=>true,
+    showDeliverablesCrumbs:()=>false,
+    onDeliverablesEscape:()=>leaveForProjects(),
+  });
+  document.getElementById('pkgCol')?.remove();
+  const column=document.createElement('div'), card=document.createElement('section'), options=document.getElementById('cfgSel');
+  column.className='delivcol delivcol-side';
+  card.className='delivsec';
+  card.id='cfgSec';
+  card.innerHTML='<div class="delivhead"><h3>Configure your build</h3><div class="delivnote">'+esc(CONFIGURE_START_NOTE)+'</div></div>';
+  if(!options) throw new Error('The Configure options host is missing');
+  card.appendChild(options);
+  column.appendChild(card);
+  document.getElementById('delivBody')?.appendChild(column);
+  surfaces.enterDeliverables();
+  setCrumbs('delivHd',[{label:'All projects',onClick:()=>leaveForProjects(),href:homeAddress()},{label:page.label}]);
+  const syncUrl=():void=>{
+    const url=new URL(location.href);
+    url.hash=formatBuilderHash({project,code:cfgCode(),view:'deliv'});
+    history.replaceState(history.state,'',url.toString());
+  };
+  const counted=():void=>{ surfaces.renderBuildChoiceStrip('delivChoiceStrip'); surfaces.buildBomTable(); };
+  const rerender=():void=>{ buildConfigPanel({target:options,titleTarget:false,rerender,preview:counted,syncUrl}); };
+  rerender();
+}
+
 export async function bootDownloads(project:string):Promise<void>{
   const page=await loadPage(project), configure=page.configure;
   setProject('projKey',project);
   setProject('dsKey',project);
-  if(configure){
-    const problems=validateMatrixDocument(configure.matrix);
-    if(problems.length) throw documentRefusal(MATRIX_DOCUMENT_LABEL,downloadPagePath(project),problems);
-    setMatrix('MAT',configure.matrix as MatrixDocument);
-    setConfiguration('treeCfg',defCfg());
-    normalizeCfg();
-    const code=routeConfigCode();
-    if(code) applyCfgCode(code);
-    setPartNames(configure.partNames);
-    setBuilderDocs('_deliv',{bom:configure.bom as never,preflight:{},sourceFailed:false,failures:{}});
-  }
   mountShellHTML(builderShellHTML());
-  document.body.classList.add('bootgate','builder','preconfig','downloads-only');
+  document.body.classList.add('bootgate');
   installAppHeight();
   initAppControl();
   document.addEventListener('keydown',event=>{ handleModeKey(event); });
-  enterMode('builder',{onKey:()=>'handled'});
   document.title=page.label+' | '+THEME.name;
-  const about=document.getElementById('aboutOpen');
-  (about?.closest('.island-corner')||about)?.remove();
-  const phase=configure?'Configure':'Download';
-  setPageIntro('buildHd',phase,page.intro||(configure?'Configure your build and download its bill of materials, counted for your choices. Printed, made and cut-to-file parts are listed by name and count. Their files follow when the CAD of this project is released.':''));
-  setCrumbs('buildHd',[{label:'All projects',onClick:()=>leaveForProjects(),href:homeAddress()},{label:page.label}]);
-  setJourney(phase,[phase]);
-  const host=document.getElementById('buildTiles');
-  if(!host) throw new Error('The page host is missing');
-  const layout=document.createElement('div'), stage=document.createElement('div');
-  layout.className='dlpage'+(configure?'':' dlpage-plain');
-  stage.className='dlstage';
-  layout.appendChild(stage);
-  const draw=():void=>{
-    const panels=[configure?bomPanel(page):null,page.files?.length?filesPanel(page.files):null,notesPanel(page)].filter((panel):panel is HTMLElement=>!!panel);
-    stage.replaceChildren(...panels);
-  };
-  if(configure){
-    const options=document.createElement('aside'), list=document.createElement('span');
-    options.className='dlopts surface-card';
-    options.innerHTML='<h2 class="dlh">Configure your build</h2>';
-    list.id='dlSel';
-    options.appendChild(list);
-    layout.appendChild(options);
-    const syncUrl=():void=>{
-      const url=new URL(location.href);
-      url.hash=formatBuilderHash({project,code:cfgCode(),view:'builder'});
-      history.replaceState(history.state,'',url.toString());
-    };
-    const rerender=():void=>{ buildConfigPanel({target:list,titleTarget:false,rerender,preview:draw,syncUrl}); };
-    host.replaceChildren(layout);
-    rerender();
-  } else host.replaceChildren(layout);
-  draw();
-  const opened=JSON.stringify({...readBuilderRoute(location),code:''});
-  window.addEventListener('hashchange',()=>{ if(JSON.stringify({...readBuilderRoute(location),code:''})!==opened) location.reload(); });
+  if(configure) showConfigured(project,page,configure);
+  else showFiles(page);
+  const opened=JSON.stringify({...readBuilderRoute(location),code:'',view:''});
+  window.addEventListener('hashchange',()=>{ if(JSON.stringify({...readBuilderRoute(location),code:'',view:''})!==opened) location.reload(); });
   document.body.classList.add('booted');
   document.getElementById('loadOverlay')?.remove();
 }
