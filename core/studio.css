@@ -436,12 +436,11 @@
     table.bom tr.bomkit{ flex-direction:row; align-items:baseline; gap:10px; }
     table.bom tr.bomkit > td.qty{ order:0; flex:0 0 auto; font-size:var(--bom-qty-size); color:var(--accent); }
     table.bom tr.bomkit > td:not(.qty){ flex:1 1 auto; }
-    .delivsec .bomcat table.bom tr.bomshop > th{ padding:4px 0 0; }   /* the heading sits on the row's own stacked pad */
   }
-  .bomcat > summary{ list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:11px 14px; font-size:var(--bom-row-size); line-height:var(--bom-head-lh); font-weight:600; color:var(--txt); }
-  .bomcat > summary::-webkit-details-marker{ display:none; }
-  .bomcat > summary::before{ content:'▸'; color:var(--accent); font-size:var(--bom-chev-size); transition:transform .15s ease; content:var(--bom-chev-glyph); width:var(--bom-chev-w); height:var(--bom-chev-h); background-color:var(--bom-chev-fill); -webkit-mask:var(--bom-chev-mask); mask:var(--bom-chev-mask); }
-  .bomcat[open] > summary::before{ transform:rotate(90deg); }
+  :is(.bomcat, .bomshop) > summary{ list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:11px 14px; font-size:var(--bom-row-size); line-height:var(--bom-head-lh); font-weight:600; color:var(--txt); }
+  :is(.bomcat, .bomshop) > summary::-webkit-details-marker{ display:none; }
+  :is(.bomcat, .bomshop) > summary::before{ content:'▸'; color:var(--accent); font-size:var(--bom-chev-size); transition:transform .15s ease; content:var(--bom-chev-glyph); width:var(--bom-chev-w); height:var(--bom-chev-h); background-color:var(--bom-chev-fill); -webkit-mask:var(--bom-chev-mask); mask:var(--bom-chev-mask); }
+  :is(.bomcat, .bomshop)[open] > summary::before{ transform:rotate(90deg); }
   /* .bcname is the shared category label token - stated once, down with the parts tracker that wears
      the same drawing, so the two surfaces naming the same categories cannot come apart. */
   .bomcat .bccount{ margin-left:auto; font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:var(--bom-count-size); color:var(--low); font-weight:var(--bom-count-weight); }
@@ -449,9 +448,11 @@
   .bomcat[open] table.bom{ border-top:1px solid var(--line); }
   .bomcat table.bom td:first-child{ padding-left:14px; } .bomcat table.bom td:last-child{ padding-right:14px; }
   .bomcat table.bom tr:last-child td{ border-bottom:none; }
-  /* A SHOP HEADING GROUPS THE LINES BOUGHT FROM ONE SHOP (core/bom.ts bomShopGroups): a quiet section label on the
-     row's own pad, ruled like any row, never a line to tick or count. Type = .t-section--sm via table.bom th. */
-  .bomcat table.bom tr.bomshop > th{ padding:12px 14px 4px; border-bottom:0; color:var(--low); font-weight:600; }
+  /* A SHOP DISCLOSURE GROUPS THE LINES BOUGHT FROM ONE SHOP (core/bom.ts bomShopGroups): open by default, a quiet
+     accent label on no wash, ruled above, its count and chevron in the category head's columns. Never a line to tick. */
+  .bomshop{ border-top:1px solid var(--line); }
+  .bomshop > summary{ padding:10px 14px; line-height:16px; }
+  .bomshop-name{ min-width:0; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; line-height:16px; color:var(--accent); }
   /* A KIT IS ONE LINE: its name and what it holds, the contents one disclosure away, indented under it. */
   .bomkitlist > summary{ list-style:none; cursor:pointer; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
   .bomkitlist > summary::-webkit-details-marker{ display:none; }
@@ -537,11 +538,17 @@
   .delivsec table.bom tr:has(.bom3d) > td:not(.qty):not(.filescell) > .delivnote,
   .delivsec table.bom tr:has(.bom3d) > td.filescell{ padding-left:24px; }   /* a row's note and its files start under its name, not under the cube */
   /* A category head is the same three columns: its tag, its count, its chevron. */
-  .delivsec .bomcat > summary{ display:grid; grid-template-columns:minmax(0,1fr) auto 16px; column-gap:12px; align-items:center; }
-  .delivsec .bomcat > summary::before{ grid-column:3; grid-row:1; justify-self:end; transform:rotate(90deg); }
-  .delivsec .bomcat[open] > summary::before{ transform:rotate(-90deg); }
-  .delivsec .bomcat > summary > .bcname{ grid-column:1; grid-row:1; justify-self:start; }
-  .delivsec .bomcat > summary > .bccount{ grid-column:2; grid-row:1; margin-left:0; }
+  .delivsec :is(.bomcat, .bomshop) > summary{ display:grid; grid-template-columns:minmax(0,1fr) auto 16px; column-gap:12px; align-items:center; }
+  .delivsec :is(.bomcat, .bomshop) > summary::before{ grid-column:3; grid-row:1; justify-self:end; transform:rotate(90deg); }
+  .delivsec :is(.bomcat, .bomshop)[open] > summary::before{ transform:rotate(-90deg); }
+  .delivsec :is(.bomcat, .bomshop) > summary > :is(.bcname, .bomshop-name){ grid-column:1; grid-row:1; justify-self:start; }
+  .delivsec :is(.bomcat, .bomshop) > summary > .bccount{ grid-column:2; grid-row:1; margin-left:0; }
+  .delivsec .bomshop > summary{ padding:10px var(--card-pad-x); }
+  @container (max-width:520px){
+    .delivsec .bomshop > summary{ grid-template-columns:minmax(0,1fr) 16px; row-gap:2px; }
+    .delivsec .bomshop > summary > .bccount{ grid-column:1; grid-row:2; justify-self:start; }
+    .delivsec .bomshop > summary::before{ grid-column:2; grid-row:1 / span 2; }
+  }
   #bomSec{ --deliv-count-weight:400; }   /* the bill of materials counts in the regular weight, the other cards' counts at 500 */
   .delivsec:has(.bomcat) > .delivhead h3{ padding-right:28px; }   /* a card of category rows (the BOM, About's licences) ends its count where the category counts end, clear of the chevron column */
   /* ABOUT'S LICENCES ARE THE SAME ROWS WITHOUT A DISCLOSURE: the name and what it does on the card's inner pad, the
@@ -596,7 +603,7 @@
      a row, a group head or the head card never splits across two pages. */
   @media print{
     html.pkgsheet{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-    .pkgsheet :is(.pkgtop, table.bom tr, .bomcat > summary, .build-choice-strip){ break-inside:avoid; }
+    .pkgsheet :is(.pkgtop, table.bom tr, .bomcat > summary, .bomshop > summary, .build-choice-strip){ break-inside:avoid; }
   }
   /* Download and About start 18px under the page head and end 40px above the page foot, as the tile pages do. */
   :is(#delivBody,#aboutBody,#primerBody){ padding-top:18px; padding-bottom:calc(var(--builder-page-body-bottom) + env(safe-area-inset-bottom, 0px)); }

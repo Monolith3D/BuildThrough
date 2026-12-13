@@ -107,7 +107,11 @@ const BOM_G = '<details class="bomcat" open><summary><span class="bcname">Hardwa
   + '<div class="bomdrawer-text"><p class="bomdrawer-desc delivnote">M3 x 8 mm button head screw</p></div></div><div class="bomdrawer-src"><section class="bomdrawer-sec"><h4 class="t-section--sm">Buy this part</h4><ul class="bomdrawer-links"><li id="bomLink"><a href="#z">West3D</a><span class="bomdrawer-meta">US · 100 pcs</span></li></ul></section></div></div></td></tr>'
   + '<tr id="bomPlain"><td class="qty">24x</td><td>M3 T-nut</td><td class="filescell"></td></tr>'
   + '<tr id="bomFiles"><td class="qty">1x</td><td>Belt clamp</td><td class="filescell"><a href="#x">STL</a> <a href="#y">STEP</a></td></tr>'
-  + '</tbody></table></details>';
+  + '</tbody></table>'
+  + '<details class="bomshop" open id="bomShop"><summary><span class="bomshop-name">Linear motion</span><span class="bccount">2 distinct items · 6 parts</span></summary>'
+  + '<table class="bom"><tbody><tr><td class="qty">4x</td><td>MGN12 carriage</td><td class="filescell"></td></tr><tr><td class="qty">2x</td><td>MGN12 rail</td><td class="filescell"></td></tr></tbody></table></details>'
+  + '<details class="bomshop" id="bomShopShut"><summary><span class="bomshop-name">Fasteners</span><span class="bccount">1 distinct item · 8 parts</span></summary>'
+  + '<table class="bom"><tbody><tr><td class="qty">8x</td><td>M5 T-nut</td><td class="filescell"></td></tr></tbody></table></details></details>';
 // assets/package/checklist.js, as the packaged sheet runs it: a tick cell leads each BOM row, the label around the
 // hidden native box and the chrome mark that draws it. The second row is ticked.
 const TICK_CELL = (checked: boolean): string => '<td class="bomtick"><label class="chrome-tick"><input type="checkbox" class="chrome-choice-native"'
@@ -946,6 +950,29 @@ const ROWS: Row[] = [
     expect: { 'grid-column-start': '3', 'font-size': '10px', transform: 'matrix(0, -1, 1, 0, 0, 0)' } },
   { desc: 'its count is 12px in the low ink',
     body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomTable .bomcat .bccount', expect: { 'font-size': '12px', 'font-weight': '400', color: C.low } },
+  { desc: 'a BOM subgroup is ruled above and wears no wash',
+    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop', expect: { ...hairline('top'), 'background-color': C.clear } },
+  { desc: 'its head is the category head grid on the card inner pad, with no wash',
+    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary',
+    expect: { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'padding-top': '10px', 'padding-bottom': '10px', 'padding-left': '15px', 'padding-right': '15px', 'background-color': C.clear } },
+  { desc: 'its name leads in the accent ink, 11px uppercase on a 16px line',
+    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop .bomshop-name',
+    expect: { 'grid-column-start': '1', color: C.accent, 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'line-height': '16px' } },
+  { desc: 'its chevron sits in the third column, turned up while the subgroup is open',
+    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary', pseudo: '::before',
+    expect: { 'grid-column-start': '3', transform: 'matrix(0, -1, 1, 0, 0, 0)' } },
+  { desc: 'and turned down while it is shut',
+    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShopShut > summary', pseudo: '::before',
+    expect: { 'grid-column-start': '3', transform: 'matrix(0, 1, -1, 0, 0, 0)' } },
+  { desc: 'on a phone a BOM subgroup head keeps the card inner pad and no wash, in two columns',
+    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary',
+    expect: { 'grid-template-columns': /^[\d.]+px 16px$/, 'padding-top': '10px', 'padding-bottom': '10px', 'padding-left': '15px', 'padding-right': '15px', 'background-color': C.clear } },
+  { desc: 'its count stacks under the name on the same left edge',
+    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary > .bccount',
+    expect: { 'grid-column-start': '1', 'grid-row-start': '2', 'justify-self': 'start' } },
+  { desc: 'and its chevron keeps the second column',
+    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary', pseudo: '::before',
+    expect: { 'grid-column-start': '2' } },
   { desc: 'licence rows are ruled above',
     body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES]], target: '#licRow2', expect: hairline('top') },
   { desc: 'version rows are ruled above, the number in the accent at 11px',
