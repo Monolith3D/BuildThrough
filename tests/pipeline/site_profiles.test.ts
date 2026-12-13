@@ -14,7 +14,7 @@ import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } f
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/package_builder_deploy.ts';
-import { configuredPage } from '../../scripts/download_page.ts';
+import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
 
 type Dict = Record<string, unknown>;
@@ -55,7 +55,9 @@ test('a profile names its theme, its projects and its switches, and nothing else
     const profile = (value: Dict): Profile => { write(file, { format: 'builder-site-v1', theme: relTheme, projects: [{ path: 'here' }], ...value }); return readProfile(file); };
     assert.deepEqual(profile({ projects: [{ path: 'here' }, { repo: 'acme/widget', folder: 'builder' }, { repo: 'acme/widget', folder: 'b', ref: 'abc123' }] }).projects,
       [{ path: 'here' }, { repo: 'acme/widget', folder: 'builder', ref: 'main' }, { repo: 'acme/widget', folder: 'b', ref: 'abc123' }], 'a repository is read at main unless pinned');
-    assert.deepEqual(profile({ switches: { stageReleases: { here: 'all' } } }).switches, { projectAvailability: {}, phaseSurfaces: {}, stageReleases: { here: 'all' }, deployFlags: {} });
+    assert.deepEqual(profile({ switches: { stageReleases: { here: 'all' } } }).switches, { projectAvailability: {}, phaseSurfaces: {}, stageReleases: { here: 'all' }, deployFlags: {}, withheldOptions: {} });
+    assert.deepEqual(profile({ switches: { withheldOptions: { here: { heater: ['on'] } } } }).switches.withheldOptions, { here: { heater: ['on'] } });
+    assert.throws(() => profile({ switches: { withheldOptions: { here: { heater: [] } } } }), /withheldOptions must map projects/);
     assert.equal(profile({}).theme, relTheme, 'a theme folder relative to the profile is accepted');
     assert.equal(profile({ theme: undefined }).theme, null, 'a profile without a theme is the neutral Builder');
     assert.throws(() => {
@@ -113,7 +115,7 @@ test('a repository\'s project folder is checked out at its ref, and nothing else
 
 test('a project folder of this checkout is written out in the project folder\'s shape, and read back as the same row', () => {
   temporary(dir => {
-    const profile: Profile = { theme: FIXTURE_THEME, projects: [{ path: path.relative(dir, path.join(FIXTURE_DIR, 'projects', 'enclosure')) }], switches: { projectAvailability: {}, phaseSurfaces: {}, stageReleases: {}, deployFlags: {} } };
+    const profile: Profile = { theme: FIXTURE_THEME, projects: [{ path: path.relative(dir, path.join(FIXTURE_DIR, 'projects', 'enclosure')) }], switches: { projectAvailability: {}, phaseSurfaces: {}, stageReleases: {}, deployFlags: {}, withheldOptions: {} } };
     const [folder] = resolveProjects(profile, dir, dir);
     assert.equal(folder, path.join(dir, 'stage', 'enclosure'));
     for (const file of ['model/manifest.json', 'model/shared.glb', 'model/decision_matrix.json', 'guide/joins/facts.json']) assert.ok(fs.existsSync(path.join(dir, 'stage', 'enclosure', file)), file);
@@ -130,7 +132,7 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
     const folders = [projectFolder(dir, 'widget', { phaseSurfaces: { 'builder.verify': false } }), projectFolder(dir, 'gadget', { projectAvailability: true })];
     const profile: Profile = {
       theme: FIXTURE_THEME, projects: [],
-      switches: { projectAvailability: { gadget: false }, phaseSurfaces: { widget: { 'builder.step-download': true } }, stageReleases: { widget: 'all', gadget: 'released' }, deployFlags: {} },
+      switches: { projectAvailability: { gadget: false }, phaseSurfaces: { widget: { 'builder.step-download': true } }, stageReleases: { widget: 'all', gadget: 'released' }, deployFlags: {}, withheldOptions: {} },
     };
     const settings = siteSettings(profile, folders);
     assert.deepEqual(settings['projectAvailability'], { gadget: false });
@@ -235,6 +237,63 @@ test('a page preserves option when predicates so allowed configurations stay ide
   assert.deepEqual(allowed(projected), allowed(matrix as BuildMatrix), 'allowed configurations match before and after projection');
   assert.equal(buildConfigState(projected, { frame: '40', panel: 'Y', motor: 'L' }).valid, true, '4040 + Panels + Long motor stays allowed');
   assert.equal(buildConfigState(projected, { frame: '20', panel: 'Y', motor: 'L' }).valid, false, '2020 + Panels + Long motor stays excluded');
+});
+
+// A site can leave option values out of a page: a heater the site does not offer yet, with the parts only it brings.
+const HEATED = {
+  ...SOURCE,
+  matrix: {
+    version: 1, codeOrder: ['heater', 'feet'],
+    axes: [
+      { id: 'heater', label: 'Heater', values: [{ code: 'on', label: 'Heater', default: true, codeParts: ['H'] }, { code: 'off', label: 'None', codeParts: ['0'] }] },
+      { id: 'feet', label: 'Feet', values: [{ code: 'r', label: 'Rubber', default: true, codeParts: ['R'] }, { code: 'i', label: 'Isolation', codeParts: ['I'] }] },
+    ],
+    sections: [{ id: 'OPT' }, { id: 'sec' }],
+    rows: [
+      { id: 'opt_heater_on', section: 'OPT', kind: 'option', optAxis: 'heater', optCode: 'on', cells: {} },
+      { id: 'opt_heater_off', section: 'OPT', kind: 'option', optAxis: 'heater', optCode: 'off', cells: {} },
+      { id: 'opt_feet_r', section: 'OPT', kind: 'option', optAxis: 'feet', optCode: 'r', cells: {} },
+      { id: 'opt_feet_i', section: 'OPT', kind: 'option', optAxis: 'feet', optCode: 'i', when: { heater: ['on', 'off'] }, cells: {} },
+      { id: 'heater', section: 'sec', kind: 'subassembly', occurrences: ['occ_heater', 'occ_nut_h'], cells: { heater: { on: 'need' } } },
+      { id: 'cover', section: 'sec', kind: 'subassembly', occurrences: ['occ_cover', 'occ_nut_c'], cells: { heater: { on: 'out' } } },
+      { id: 'foot', section: 'sec', kind: 'subassembly', occurrences: ['occ_foot'], cells: { feet: { i: 'need' } } },
+    ],
+  },
+  bom: {
+    schemaVersion: 2,
+    data: [
+      { name: 'PTC heater', componentId: 'cmp_heater', categories: { '*': 'self-sourced' } },
+      { name: 'M3 nut', componentId: 'cmp_nut', categories: { '*': 'self-sourced' } },
+      { name: 'Cover', componentId: 'cmp_cover', categories: { '*': 'printed' } },
+      { name: 'Foot', componentId: 'cmp_foot', categories: { '*': 'self-sourced' } },
+    ],
+    occurrences: { occ_heater: { item: 'cmp_heater' }, occ_nut_h: { item: 'cmp_nut' }, occ_nut_c: { item: 'cmp_nut' }, occ_cover: { item: 'cmp_cover' }, occ_foot: { item: 'cmp_foot' } },
+    rules: { categories: { default: 'self-sourced', order: ['printed', 'self-sourced'] } },
+  },
+  partNames: { version: 1, names: { 'PTC heater': 'Heater, PTC 300 W', 'M3 nut': 'Hex nut, M3' }, ordering: { 'PTC heater': { shop: 'printer' }, 'M3 nut': { shop: 'fasteners' } } },
+  sequence: undefined,
+};
+
+test('a withheld option value takes out its choice and the parts only it brings, and keeps every remaining build whole', async () => {
+  const withheld = (codes: Record<string, string[]>) => withholdOptions('demo', HEATED.matrix, codes);
+  const full = configuredPage(HEATED).page, { page } = configuredPage({ ...HEATED, withholding: await withheld({ heater: ['on'] }) });
+  type Projected = { matrix: BuildMatrix & { rows: { id: string; cells: Record<string, Record<string, string>>; when?: Record<string, string[]> }[] }; bom: { data: { name: string }[]; occurrences: Record<string, unknown> }; partNames: { names: Record<string, string>; ordering: Record<string, unknown> } };
+  const before = full.configure as Projected, after = page.configure as Projected;
+  assert.deepEqual(downloadPageProblems(page, 'demo'), []);
+  assert.ok(!JSON.stringify(page).includes('heater_on') && !JSON.stringify(page).includes('PTC'), 'nothing of the withheld heater is left');
+  assert.deepEqual(after.matrix.axes?.[0]?.values, [{ code: 'off', label: 'None', codeParts: ['0'], default: true }]);
+  assert.deepEqual(after.matrix.rows.map(row => row.id), ['opt_heater_off', 'opt_feet_r', 'opt_feet_i', 'cover', 'foot']);
+  assert.deepEqual(after.matrix.rows.find(row => row.id === 'cover')?.cells, { heater: {} });
+  assert.deepEqual(after.matrix.rows.find(row => row.id === 'opt_feet_i')?.when, { heater: ['off'] });
+  assert.deepEqual(after.bom.data.map(row => row.name), ['M3 nut', 'Cover', 'Foot']);
+  assert.deepEqual(Object.keys(after.bom.occurrences).sort(), ['occ_cover', 'occ_foot', 'occ_nut_c']);
+  assert.deepEqual(Object.keys(after.partNames.names), ['M3 nut']);
+  assert.deepEqual(Object.keys(after.partNames.ordering), ['M3 nut']);
+  const remaining = matrixBuildConfigs(after.matrix).map(config => JSON.stringify(config));
+  assert.deepEqual(remaining, matrixBuildConfigs(before.matrix).filter(config => config['heater'] === 'off').map(config => JSON.stringify(config)));
+  await assert.rejects(withheld({ heater: ['on', 'off'] }), /leave heater with no value/);
+  await assert.rejects(withheld({ heater: ['gas'] }), /heater does not offer/);
+  await assert.rejects(withheld({ fan: ['on'] }), /does not ask/);
 });
 
 test('a bundle ships a page and the files it names, and never a model file', () => {
