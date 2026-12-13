@@ -16,6 +16,9 @@ interface PartOrdering {
   hint?:string;
   file?:string;
   fileLabel?:string;
+  seller?:string;
+  url?:string;
+  option?:string;
 }
 interface PartShop { id:string; name:string }
 interface PartDonor {
@@ -77,6 +80,9 @@ function validOrdering(ordering:unknown,shops:PartShop[]|undefined):boolean{
     if(value.pack!==undefined&&!(Number.isInteger(value.pack)&&value.pack>1)) return false;
     if(value.file!==undefined&&!filledText(value.file)) return false;
     if(value.fileLabel!==undefined&&(!filledText(value.fileLabel)||value.file===undefined)) return false;
+    if(value.url!==undefined&&!(filledText(value.url)&&/^https:\/\/[^\s/]+\.[^\s]+$/.test(value.url)&&filledText(value.seller))) return false;
+    if(value.seller!==undefined&&value.url===undefined) return false;
+    if(value.option!==undefined&&(!filledText(value.option)||value.url===undefined)) return false;
     return true;
   });
 }

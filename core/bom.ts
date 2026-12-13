@@ -740,13 +740,14 @@ export function bomCsv(){
   const withNote=everyRow.some(unquantified);
   const withUnit=everyRow.some(row=>!!row.unit);
   const withOrdering=everyRow.some(row=>!!partOrdering(String(row.name||'')));
+  const withOffer=everyRow.some(row=>!row.donor&&!!partOrdering(String(row.name||''))?.url);
   const withProject=everyRow.some(row=>!!row.section);
   const withDonor=everyRow.some(row=>!!row.donor);
-  const header=[...(withProject?['Project']:[]),'Part Name','Quantity','Category','Kit','Per Kit','Source',...(withOrdering?['Where to buy','Order','Specification']:[]),...(withUnit?['Unit']:[]),...(withNote?['Note']:[]),...(withDonor?['Donor']:[])];
+  const header=[...(withProject?['Project']:[]),'Part Name','Quantity','Category','Kit','Per Kit','Source',...(withOrdering?['Where to buy',...(withOffer?['Seller','Offer link','Option']:[]),'Order','Specification']:[]),...(withUnit?['Unit']:[]),...(withNote?['Note']:[]),...(withDonor?['Donor']:[])];
   const lines=[header.map(quote).join(',')];
   const ordered=(row:BomItem)=>{
     const ordering=row.donor?null:partOrdering(String(row.name||''));
-    return [ordering?.shop?shopDisplayName(ordering.shop):'',orderHint(ordering,row.quantity),ordering?.spec||''];
+    return [ordering?.shop?shopDisplayName(ordering.shop):'',...(withOffer?[ordering?.seller||'',ordering?.url||'',ordering?.option||'']:[]),orderHint(ordering,row.quantity),ordering?.spec||''];
   };
   const line=(row:BomItem,category:string,kit:string)=>lines.push([...(withProject?[row.section||'']:[]),itemDisplayName(category,String(row.name||'')),row.quantity,categoryDisplayName(category),kit,
     row.perKit??'',bomItemLinks(row).map(link=>link.url).join(' | '),...(withOrdering?ordered(row):[]),...(withUnit?[row.unit??'']:[]),...(withNote?[unquantified(row)?row.note:'']:[]),...(withDonor?[row.donor??'']:[])].map(quote).join(','));
