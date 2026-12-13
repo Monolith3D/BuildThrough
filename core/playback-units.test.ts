@@ -155,6 +155,22 @@ test('naming looks past riders',async()=>{
   assert.equal(stepSetUnitName(riderSeq,0,['belt|xy_lower'],riderName),'XY belt · lower plane','a unit of riders alone still names itself');
 });
 
+// Two sibling sets that carry one name are that name together, and sets with different names are not.
+test('sibling sets that share a name read as that name',async()=>{
+  const {stepSetUnitName}=await import('./playback-units.js');
+  const sibling=(second:string)=>({
+    groups:[],
+    steps:[{key:'s1',id:'s1',stageId:'st'}],
+    stageOrder:['st'],
+    stageTimelines:{st:{segments:[{kind:'step',stepKey:'s1',durationMs:500,visibility:{reveal:[],hide:[]},tracks:[],
+      sets:[{id:'set_left',name:'Subassembly',members:['occ|a1','occ|a2']},{id:'set_right',name:second,members:['occ|b1','occ|b2']}]}]}}
+  });
+  const partName=(key:string)=>key.endsWith('1')?'Bracket':'Screw';
+  const keys=['occ|a1','occ|a2','occ|b1','occ|b2'];
+  assert.equal(stepSetUnitName(sibling('Subassembly'),0,keys,partName),'Subassembly','sibling sets of one name keep it');
+  assert.equal(stepSetUnitName(sibling('Other subassembly'),0,keys,partName),null,'sibling sets of different names still have no single name');
+});
+
 // ── THE HIGHLIGHT HOLDS ACROSS A STEP BOUNDARY: a part or smart object the next step opens with stays lit
 // from the end of one step into the next, whether or not a cart owns it. Parts that do not continue fade.
 test('the highlight holds the keys the next step opens with',async()=>{

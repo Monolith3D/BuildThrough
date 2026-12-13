@@ -255,3 +255,45 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     setSettings('BUILDER_SETTINGS', saved.settings); setConfiguration('configured', saved.configured); setConfiguration('treeCfg', saved.treeCfg);
   }
 });
+
+test('a stage tile counts only the bill of materials parts its own stage adds', async ()=>{
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
+  const { setSequence, SEQUENCE_STATE }=await import('../core/state-sequence.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { datasetRow }=await import('../core/state-doubles.support.ts');
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, seq:SEQUENCE_STATE.SEQ, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, deliv:BUILDER_DOCS_STATE._deliv};
+  const step=(key:string, group:string, start:string[], finish:string[])=>({key, id:key, stageId:group.toLowerCase(), group, title:key, start:{visible:start, pose:{}}, finish:{visible:finish, pose:{}}});
+  const seq={steps:[
+    step('s1','Frame',[],['occ|a']),
+    step('s2','Panel',['occ|a'],['occ|a','occ|b']),
+    step('s3','Panel',['occ|a','occ|b'],['occ|a','occ|n1','occ|alt']),
+    step('s4','Fasteners',['occ|a','occ|b'],['occ|a','occ|b','occ|ctx','occ|n1','occ|n2','tmpdup|copy']),
+  ],groups:[],roleGroup:{}} as unknown as typeof SEQUENCE_STATE.SEQ;
+  const part=(occId:string, members=[0])=>({members:new Set(members), meshes:[], occId});
+  const registry=new Map<string,object>([['occ|a',part('a')],['occ|b',part('b')],['occ|n1',part('n1')],['occ|n2',part('n2')],['occ|alt',part('alt',[1])],['occ|ctx',part('ctx')],['tmpdup|copy',{members:new Set([0]), meshes:[], narrationOnly:true}]]);
+  const bom={schemaVersion:2, data:['a','b','n'].map(id=>({name:id, category:'Parts', quantity:1, componentId:'cmp_'+id, geomId:'geo_'+id})),
+    occurrences:{a:{item:'cmp_a'}, b:{item:'cmp_b'}, n1:{item:'cmp_n'}, n2:{item:'cmp_n'}}, rules:{version:1, ignoreComponents:[], aliases:{}}};
+  const findByClass=(root:El, cls:string):El[]=>{
+    const out:El[]=[];
+    const visit=(node:El)=>{ if(node.className.split(/\s+/).includes(cls)) out.push(node); node.children.forEach(visit); };
+    visit(root);
+    return out;
+  };
+  try{
+    setProject('projKey','staged'); setProject('dsKey','staged');
+    setProject('DS', datasetRow({project:'staged',seq:'staged',matrix:'variants/projects/staged/decision_matrix.json',derived:{bom:false,provenance:false}}));
+    setModel('registry', registry as unknown as typeof MODEL_STATE.registry);
+    setModel('BUILD', {vars:new Set([0]), variants:new Set([0]), keep:new Set(['occ|a','occ|b','occ|ctx','occ|n1','occ|n2']), config:{}} as unknown as typeof MODEL_STATE.BUILD);
+    setSequence('SEQ', seq);
+    setMatrix('MAT', {version:1, axes:[], rows:[], sections:[]});
+    setConfiguration('configured', true); setConfiguration('treeCfg', {});
+    setBuilderDocs('_deliv', {bom, preflight:{}});
+    const h=harness({deliverablesEnabled:()=>false});
+    h.api.enterBuilder();
+    const facts=findByClass(h.hosts.buildTiles,'stagetile').map(tile=>/<div class="facts">([^<]*)<\/div>/.exec(tile.innerHTML)?.[1]||'');
+    assert.deepEqual(facts,['1 part','1 part','2 parts'],'the fastener stage counts its two screws, not the panel again, the reference prop or the narration copy');
+  }finally{
+    setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
+    setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setBuilderDocs('_deliv', saved.deliv);
+  }
+});

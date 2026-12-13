@@ -62,7 +62,7 @@ export function stepSetUnitName(seq:UnitNameSequence,index:number,keys:string[],
   setEntries.forEach(({set,members})=>members.forEach(base=>{ if(base&&!owners.has(base)) owners.set(base,{id:set.id,name:set.name}); }));
   tracks.forEach(track=>{ const base=at(String(track.target||'').split('#'),0); if(base&&track.set&&!owners.has(base)) owners.set(base,{id:track.set,name:track.setName}); });
   const first=owners.get(at(bases,0)); if(!first) return null;
-  if(!bases.every(base=>owners.get(base)?.id===first.id)) return null;
+  if(!bases.every(base=>{ const owner=owners.get(base); return !!owner&&(owner.id===first.id||(!!first.name&&owner.name===first.name)); })) return null;
   return first.name||null;
 }
 

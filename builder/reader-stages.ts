@@ -10,7 +10,7 @@ import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at } from '../core/checked.js';
-import { bomNativeIssue, configuredBom, generatedPackageFiles } from '../core/bom.js';
+import { bomItemForOccurrence, bomNativeIssue, configuredBom, generatedPackageFiles } from '../core/bom.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
@@ -18,7 +18,7 @@ import { confirmDialog } from '../core/chrome.js';
 import { actionDetailsEl, clearEl, partCollapse, partSectionEl, renderBuildChoiceStripRows, setPageIntro, tileEl } from '../core/primitives.js';
 import { guideCoverInner, hasQuestionnaire } from '../core/questionnaire.js';
 import { inBuild } from '../core/sequence.js';
-import { timelineVisible } from '../core/stage-timeline.js';
+import { isNarrationDuplicateTarget, timelineVisible } from '../core/stage-timeline.js';
 import { persistReconcile, progForBuild, resumeFrom, stagePhase } from '../core/store.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { LOCKED_LABEL, UNWRITTEN_GUIDE_INTRO, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
@@ -290,10 +290,12 @@ export function createStagesScreen(R: ReaderContext): () => void {
     const {g,start:i,end,steps}=run;
     const n=steps.length;
     const sub=at(sequence.steps,i).title||'', th=ctx.thumbs[g];
-    const priorStep=i>0 ? sequence.steps[i-1] : null;
-    const priorVis=new Set(timelineVisible(sequence,priorStep,'finish'));
-    const parts=timelineVisible(sequence,at(sequence.steps,end),'finish')
-      .filter((key: string)=>MODEL_STATE.registry.has(key)&&inBuild(key)&&!priorVis.has(key)).length;
+    const runs=stageRuns(), atRun=runs.findIndex(r=>r.g===run.g&&r.start===run.start), bomed=!!(BUILDER_DOCS_STATE._deliv?.bom as {occurrences?:unknown}|undefined)?.occurrences;
+    const priorVis=new Set(runs.slice(0,Math.max(0,atRun)).flatMap(earlier=>timelineVisible(sequence,at(sequence.steps,earlier.end),'finish')));
+    const parts=timelineVisible(sequence,at(sequence.steps,end),'finish').filter((key: string)=>{
+      const entry=MODEL_STATE.registry.get(key);
+      return !!entry&&!entry.narrationOnly&&!isNarrationDuplicateTarget(key)&&inBuild(key)&&!priorVis.has(key)&&(!bomed||!entry.occId||!!bomItemForOccurrence(entry.occId));
+    }).length;
     const node=ctx.progress.groups[g], r=node?Math.min(node.r,n-1):-1;
     const isDone=!!(node&&n>0&&r>=n-1), isPartial=!!(node&&!isDone&&r>=0);
     const seqLocked=!ctx.reachable&&!node;

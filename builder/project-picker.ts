@@ -3,7 +3,9 @@ import { formatBuilderHash, readBuilderRoute } from '../core/builder-route.js';
 import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type SelectorCrumb } from '../core/project-selector.js';
 import { builderShellHTML } from './shell.js';
 import { clearEl, escHTML as esc, mountShellHTML, setCrumbs, setJourney, setPageIntro, tileEl, wireActionTile } from '../core/primitives.js';
-import { enterMode, initAppControl } from '../core/app-control.js';
+import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
+import { THEME } from '../core/theme.js';
+import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import { installAppHeight } from '../core/viewport.js';
 import { DATASETS } from '../core/datasets.js';
 import { PROJECTS } from '../core/projects.js';
@@ -234,6 +236,7 @@ function projectTile(item:PickItem,action:string,onOpen:()=>void,locked:boolean,
 }
 
 const START='Get started';
+let pickerKeys=false;
 function addressPicks(items:PickItem[]):PickItem[]|null{
   try{
     const raw=new URLSearchParams(location.search).get('pick');
@@ -257,8 +260,26 @@ export function renderProjectPicker(items:PickItem[]):void{
   const fromAddress=combinable?addressPicks(items):null;
   let selecting=fromAddress!==null;
   let picked:PickItem[]=fromAddress||[];
-  let refocus='';
-  enterMode('builder',{onKey:event=>{ if(event.key==='Escape'&&selecting){ selecting=false; picked=[]; draw(); return true; } return 'handled'; }});
+  let refocus='', aboutOpen=false, builderVersion:BuilderVersionAnswer|undefined, versionAsk:Promise<BuilderVersionAnswer>|null=null;
+  if(!pickerKeys){ pickerKeys=true; document.addEventListener('keydown',event=>{ handleModeKey(event); }); }
+  const about=document.getElementById('aboutOpen');
+  const showAbout=()=>renderAbout(document,{projectLabel:'',sequenceRevision:null,builderVersion});
+  const closeAbout=()=>{ aboutOpen=false; document.body.classList.remove('about'); document.body.classList.add('builder'); document.title=THEME.name; about?.focus(); };
+  if(about) about.onclick=()=>{
+    aboutOpen=true;
+    document.body.classList.remove('builder');
+    document.body.classList.add('about');
+    setCrumbs('aboutHd',[{label:'All projects',onClick:closeAbout},{label:'About'}]);
+    setPageIntro('aboutHd','About','Which Builder this is, and the licences of the open-source code and assets it runs on.');
+    showAbout();
+    document.title='About | '+THEME.name;
+    if(builderVersion===undefined) void (versionAsk??=fetchBuilderVersion()).then(answer=>{ builderVersion=answer; if(aboutOpen) showAbout(); });
+  };
+  enterMode('builder',{onKey:event=>{
+    if(event.key==='Escape'&&aboutOpen){ closeAbout(); return true; }
+    if(event.key==='Escape'&&selecting){ selecting=false; picked=[]; draw(); return true; }
+    return 'handled';
+  }});
   const toggle=(item:PickItem)=>{
     picked=picked.some(other=>other.id===item.id)?admissible(picked.filter(other=>other.id!==item.id),items):[...picked,item];
     refocus=item.id;

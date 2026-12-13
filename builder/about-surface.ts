@@ -146,7 +146,7 @@ export function versionRowsHTML(facts:AboutFacts):string{
   const builder=facts.builderVersion===undefined ? 'Loading…' : builderVersionText(facts.builderVersion);
   const sequence=facts.graphRevision!=null ? 'Graph revision '+facts.graphRevision : facts.sequenceRevision==null ? 'None' : 'Revision '+facts.sequenceRevision;
   return '<div class="pkgrow">Builder<span>'+esc(builder)+'</span></div>'
-    +'<div class="pkgrow">'+esc(facts.projectLabel)+' assembly sequence<span>'+esc(sequence)+'</span></div>';
+    +(facts.projectLabel?'<div class="pkgrow">'+esc(facts.projectLabel)+' assembly sequence<span>'+esc(sequence)+'</span></div>':'');
 }
 
 export function renderAbout(doc:Document, facts:AboutFacts):void{
