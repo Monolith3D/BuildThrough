@@ -334,6 +334,21 @@ test('the CSV carries how each line is ordered, grouped by shop',async ()=>{
       +'NEMA17 S45R,1,Parts,,,,Printer parts shop,,"NEMA17, 45 mm shaft"\r\n'
       +'"Bracket, black",2,Parts,,,,Fastener shop,Order 1 pack of 10,"Angle bracket, 3 mm, ""black"""',
       'three columns follow the six, and the lines come in the shop order the page shows');
+    setPartNames({version:1,names:{Bracket:'Bracket, black'},shops:[{id:'printer',name:'Printer parts shop'},{id:'fasteners',name:'Fastener shop'}],ordering:{
+      Bracket:{spec:'Angle bracket, 3 mm',shop:'fasteners',pack:10,seller:'Bracket Store',url:'https://shop.example/item/42',option:'Black, 10 pieces'},
+      'NEMA17 S45R':{spec:'NEMA17, 45 mm shaft',shop:'printer'}
+    }});
+    assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Where to buy,Seller,Offer link,Option,Order,Specification\r\n'
+      +'NEMA17 S45R,1,Parts,,,,Printer parts shop,,,,,"NEMA17, 45 mm shaft"\r\n'
+      +'"Bracket, black",2,Parts,,,,Fastener shop,Bracket Store,https://shop.example/item/42,"Black, 10 pieces",Order 1 pack of 10,"Angle bracket, 3 mm"',
+      'a line with a recorded offer names its seller, its page and the option to select there');
+    setPartNames({version:1,names:{Bracket:'Bracket, black'},shops:[{id:'fasteners',name:'Fastener shop'}],ordering:{
+      Bracket:{spec:'+3 mm',shop:'fasteners',seller:'=1+1',url:'https://shop.example/item/42',option:'=HYPERLINK("https://attacker.example","Choose black")'}
+    }});
+    assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Where to buy,Seller,Offer link,Option,Order,Specification\r\n'
+      +'NEMA17 S45R,1,Parts,,,,,,,,,\r\n'
+      +'"Bracket, black",2,Parts,,,,Fastener shop,\'=1+1,https://shop.example/item/42,"\'=HYPERLINK(""https://attacker.example"",""Choose black"")",,\'+3 mm',
+      'formula-leading CSV strings are escaped with a leading apostrophe');
     setPartNames({version:1,names:{Bracket:'Bracket, black'}});
     assert.match(bomCsv(),/^Part Name,Quantity,Category,Kit,Per Kit,Source\r\n/,'a table without ordering adds no columns');
   }finally{

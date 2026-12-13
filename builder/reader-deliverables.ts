@@ -501,11 +501,12 @@ export function createDeliverablesScreen(R: ReaderContext): () => void {
     const kitNames=new Map<string,string>();
     let scope='';
     const rowHtml=(it: BuilderBomItem, cat: string, kitId=''): string=>{
-      const link=bomItemLinks(it).map(source=>'<a href="'+esc(source.url)+'" target="_blank" rel="noopener">'+esc(source.title||'Source')+EXTERNAL_MARK_HTML+'</a>').join(' ');
+      const ordering=it.kit||it.donor ? null : partOrdering(String(it.name||''));
+      const offer=ordering&&ordering.url ? [{url:ordering.url,title:ordering.seller||''}] : [];
+      const link=[...offer,...bomItemLinks(it)].map(source=>'<a href="'+esc(source.url)+'" target="_blank" rel="noopener">'+esc(source.title||'Source')+EXTERNAL_MARK_HTML+'</a>').join(' ');
       const qty = it.quantity!=null ? (it.unit?it.quantity+' '+esc(it.unit):it.quantity+'x') : '';
       const perKit=it.perKit&&String(it.perKit)!==String(it.quantity) ? it.quantity+' used \u00b7 '+it.perKit+' in the kit' : '';
-      const ordering=it.kit||it.donor ? null : partOrdering(String(it.name||''));
-      const detail=[perKit,it.donor,orderHint(ordering,it.quantity),ordering?.spec,it.description,it.note].filter(Boolean).map(value=>esc(value)).join(' · ');
+      const detail=[perKit,it.donor,ordering?.option?'Option: '+ordering.option:'',orderHint(ordering,it.quantity),ordering?.spec,it.description,it.note].filter(Boolean).map(value=>esc(value)).join(' · ');
       const key=bomRowKey(scope+cat,it,kitId), name=itemDisplayName(cat,it.name);
       const tickText=String(name)+[it.perKit ? it.perKit+' per kit' : '',it.description,it.note].filter(Boolean).map(value=>String(value)).join(' - ');
       const info=bomDetail(catalogueRecordFor(catalogue, owner, it), it.kit ? it.name : name);

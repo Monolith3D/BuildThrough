@@ -12,7 +12,7 @@ import { downloadPagePath, downloadPageProblems } from '../core/download-page.js
 import type { DownloadFile, DownloadPage } from '../core/download-page.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument } from '../core/matrix-document.js';
 import type { MatrixDocument } from '../core/matrix-document.js';
-import { categoryDisplayName, setPartNames } from '../core/part-names.js';
+import { categoryDisplayName, orderHint, partOrdering, setPartNames } from '../core/part-names.js';
 import { clickDownloadBlob, mountShellHTML, setCrumbs, setJourney, setPageIntro } from '../core/primitives.js';
 import { leaveForProjects, projectsHomeAddress } from '../core/projects-home.js';
 import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
@@ -37,11 +37,24 @@ async function loadPage(project:string):Promise<DownloadPage>{
   return fetched as DownloadPage;
 }
 
-function bomLines():{category:string;name:string;quantity:string}[]{
-  return configuredBom().flatMap(([category,items])=>bomShopGroups(items).flatMap(([,list])=>list).map((item:BomItem)=>({
-    category:categoryDisplayName(category),name:itemDisplayName(category,String(item.name||'')),
-    quantity:item.quantity==null?'':String(item.quantity)+(item.unit?' '+item.unit:''),
-  })));
+interface BomLine { category:string;name:string;quantity:string;seller:string;url:string;buy:string }
+
+function bomLines():BomLine[]{
+  return configuredBom().flatMap(([category,items])=>bomShopGroups(items).flatMap(([,list])=>list).map((item:BomItem):BomLine=>{
+    const ordering=item.kit||item.donor?null:partOrdering(String(item.name||''));
+    return {
+      category:categoryDisplayName(category),name:itemDisplayName(category,String(item.name||'')),
+      quantity:item.quantity==null?'':String(item.quantity)+(item.unit?' '+item.unit:''),
+      seller:ordering?.url?ordering.seller||'':'',url:ordering?.url||'',
+      buy:[ordering?.option,orderHint(ordering,item.quantity)].filter(Boolean).join(' · '),
+    };
+  }));
+}
+
+function lineCell(line:BomLine):string{
+  const offer=line.url?'<a href="'+esc(line.url)+'" target="_blank" rel="noopener">'+esc(line.seller)+'</a>':'';
+  const detail=[offer,esc(line.buy)].filter(Boolean).join(' · ');
+  return esc(line.name)+(detail?'<span class="dlbuy">'+detail+'</span>':'');
 }
 
 function bomPanel(page:DownloadPage):HTMLElement{
@@ -58,7 +71,7 @@ function bomPanel(page:DownloadPage):HTMLElement{
     +'<p class="dlnote">'+esc(name)+'. The file is made from the choices on this page when you download it.</p>'
     +'<div class="dllist" role="table" aria-label="Lines in this bill of materials">'
     +lines.map((line,at)=>(line.category!==lines[at-1]?.category?'<div class="dlcat" role="row"><span role="columnheader">'+esc(line.category)+'</span></div>':'')
-      +'<div class="dlrow" role="row"><span role="cell">'+esc(line.name)+'</span><span role="cell" class="dlqty">'+esc(line.quantity)+'</span></div>').join('')+'</div>';
+      +'<div class="dlrow" role="row"><span role="cell">'+lineCell(line)+'</span><span role="cell" class="dlqty">'+esc(line.quantity)+'</span></div>').join('')+'</div>';
   const button=card.querySelector<HTMLButtonElement>('.dlget');
   if(button) button.onclick=()=>clickDownloadBlob(new Blob([bomCsv()],{type:'text/csv;charset=utf-8'}),name);
   return card;
