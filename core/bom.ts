@@ -731,7 +731,8 @@ export function bomShopGroups<T extends BomItem>(items:T[]):Array<[string,T[]]>{
 
 export function bomCsv(){
   const quote=(value:unknown)=>{
-    const text=String(value==null?'':value);
+    const raw=String(value==null?'':value);
+    const text=typeof value==='string'&&(/^[\t\r ]*[=+\-@]|^[\t\r]/.test(raw))?'\''+raw:raw;
     return /[",\n\r]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
   };
   const groups=configuredBom();

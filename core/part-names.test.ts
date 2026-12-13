@@ -43,6 +43,10 @@ test('a table with ordering and shops is well formed, and a broken one is refuse
   assert.ok(broken({ a: { seller: 'Shop', url: 'https://shop.example/item/1', option: 'Black' } }), 'an offer names its seller, page and option');
   assert.equal(broken({ a: { url: 'https://shop.example/item/1' } }), false, 'an offer page without its seller');
   assert.equal(broken({ a: { seller: 'Shop', url: 'http://shop.example/item/1' } }), false, 'an offer page that is not HTTPS');
+  assert.equal(broken({ a: { seller: 'Shop', url: 'https://user:pw@shop.example/item' } }), false, 'an offer page carrying credentials');
+  assert.equal(broken({ a: { seller: 'Shop', url: 'https://user@shop.example/item' } }), false, 'an offer page carrying a username');
+  assert.equal(broken({ a: { seller: 'Shop', url: 'https://shop.example:bogus/item' } }), false, 'a malformed offer URL');
+  assert.equal(broken({ a: { seller: 'Shop', url: ' https://shop.example/item/1 ' } }), false, 'an offer URL with surrounding whitespace');
   assert.equal(broken({ a: { seller: 'Shop' } }), false, 'a seller without a page');
   assert.equal(broken({ a: { option: 'Black' } }), false, 'an option without a page');
   assert.ok(validPartNamesDocument({ version: 1, names: {} }), 'a table without ordering keeps working');

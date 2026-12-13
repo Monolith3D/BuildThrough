@@ -68,6 +68,14 @@ function validShops(shops:unknown):shops is PartShop[]{
   });
 }
 
+function validOfferUrl(url:unknown):boolean{
+  if(typeof url!=='string'||!filledText(url)||/\s/.test(url)) return false;
+  try{
+    const parsed=new URL(url);
+    return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&parsed.hostname.includes('.');
+  }catch(_){ return false; }
+}
+
 function validOrdering(ordering:unknown,shops:PartShop[]|undefined):boolean{
   if(!ordering||typeof ordering!=='object'||Array.isArray(ordering)) return false;
   const known=new Set((shops||[]).map(shop=>shop.id));
@@ -80,7 +88,7 @@ function validOrdering(ordering:unknown,shops:PartShop[]|undefined):boolean{
     if(value.pack!==undefined&&!(Number.isInteger(value.pack)&&value.pack>1)) return false;
     if(value.file!==undefined&&!filledText(value.file)) return false;
     if(value.fileLabel!==undefined&&(!filledText(value.fileLabel)||value.file===undefined)) return false;
-    if(value.url!==undefined&&!(filledText(value.url)&&/^https:\/\/[^\s/]+\.[^\s]+$/.test(value.url)&&filledText(value.seller))) return false;
+    if(value.url!==undefined&&!(validOfferUrl(value.url)&&filledText(value.seller))) return false;
     if(value.seller!==undefined&&value.url===undefined) return false;
     if(value.option!==undefined&&(!filledText(value.option)||value.url===undefined)) return false;
     return true;
