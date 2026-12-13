@@ -124,6 +124,36 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.deepEqual(picker.pickerCrumbs([], 'Fixed', 'Fixed base'), [{ label: 'Fixed base', fileLabel: 'Fixed base' }], 'nothing held keeps the project label');
 });
 
+test('a page offered with no 3D model has a tile of its own, named by its page, after the printer parts', async () => {
+  const picker = await import('../builder/project-picker.js');
+  const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');
+  const { DOWNLOADS_SURFACE, DOWNLOAD_PAGE_FORMAT, downloadPagePath } = await import('./download-page.js');
+  const page = { format: DOWNLOAD_PAGE_FORMAT, project: 'paged', label: 'Paged', intro: 'Options and a parts list', configure: { matrix: {}, bom: {} } };
+  const fetched: string[] = [];
+  const settings = SETTINGS_STATE.BUILDER_SETTINGS, fetchBefore = globalThis.fetch, windowBefore = Reflect.get(globalThis, 'window');
+  globalThis.fetch = (async (url: string) => {
+    fetched.push(String(url));
+    return String(url) === downloadPagePath('paged') ? new Response(JSON.stringify(page)) : new Response('', { status: 404 });
+  }) as typeof fetch;
+  Reflect.set(globalThis, 'window', { addEventListener: () => {} });
+  try {
+    setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null,
+      phaseSurfaces: { 'fixed-base': { 'builder.project-selector': true }, paged: { [DOWNLOADS_SURFACE]: true }, shut: { [DOWNLOADS_SURFACE]: false } } });
+    const items = await picker.installProjectPicker();
+    assert.deepEqual(items.map(item => [item.id, item.label, item.note, item.project]), [['paged', 'Paged', 'Options and a parts list', 'paged']], 'the page is listed by the label its page gives');
+    assert.ok(!fetched.includes(downloadPagePath('shut')), 'a page switched off is not fetched');
+    const parts = [{ id: 'frame', label: 'Frame', note: '', fields: ['with_frame'], requires: [] }];
+    const listed = picker.pickItems({ 'fixed-base': { label: 'Fixed base', printer: 'Fixed', parts } }, [], [page]);
+    assert.deepEqual(listed.map(item => item.id), ['frame', 'paged'], 'the printer parts keep their tiles and order');
+    assert.equal(picker.lockReason(listed[1] ?? assert.fail('paged'), [listed[0] ?? assert.fail('frame')], listed), 'Opens on its own');
+  } finally {
+    setSettings('BUILDER_SETTINGS', settings);
+    globalThis.fetch = fetchBefore;
+    Reflect.set(globalThis, 'window', windowBefore);
+    selector.installProjectSelectorHooks(null);
+  }
+});
+
 test('a combined build shows its count title on screen and names every project in its downloads', async () => {
   const picker = await import('../builder/project-picker.js');
   const about = await import('../builder/about-surface.js');
