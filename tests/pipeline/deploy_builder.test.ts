@@ -95,7 +95,8 @@ test('package, verify and stage', temporary(async root => {
   const provenance = JSON.parse(fs.readFileSync(path.join(staging, 'source-provenance.json'), 'utf8')) as { sourceCommit: unknown; sourceTreeClean: unknown };
   assert.ok(provenance.sourceCommit === COMMIT && provenance.sourceTreeClean === true);
   assert.ok(!fs.existsSync(path.join(staging, 'old.txt')));
-  assert.ok(fs.existsSync(path.join(out, deploy.REPORT_NAME)));
+  assert.ok(fs.existsSync(deploy.reportPath(out)));
+  assert.ok(!fs.existsSync(path.join(out, deploy.REPORT_NAME)), 'deploy receipt stays outside the verified bundle');
 }));
 
 test('a verify failure stops staging', temporary(async root => {

@@ -85,11 +85,27 @@ function globalPattern(source: string, flags = ''): RegExp { return new RegExp(s
 
 export const AUTHOR_ONLY_CORE_MODULES = ['core/stands-for-lint.js', 'core/carrier-lint.js', 'core/empty-atom-lint.js'] as const;
 export const FORBIDDEN_BUNDLE_EXTS = ['.py', '.bak', '.xlsx', '.md', '.map', '.step', '.stp', '.obj', '.mtl'] as const;
-export const FORBIDDEN_BUNDLE_NAME_SUFFIXES = ['.bak', '.changelog.md', '.test.ts'] as const;
+export const FORBIDDEN_BUNDLE_NAME_SUFFIXES = ['.bak', '.changelog.md', '.test.ts', '.report.json', '_report.json', '-report.json'] as const;
 export const FORBIDDEN_BUNDLE_PATH_PARTS = [
-  'pipeline/', 'authoring/', '_design/', '_qa/', BUILDER_FILES.transactions, BUILDER_FILES.history, areaFolderRel('authored'), `${PRIVATE_DIR}/`,
+  'pipeline/', 'authoring/', '_design/', '_qa/', 'diagnostics/', '_diagnostics/', 'reports/', '_reports/', 'audit/', '_audit/',
+  BUILDER_FILES.transactions, BUILDER_FILES.history, areaFolderRel('authored'), `${PRIVATE_DIR}/`,
 ] as const;
 export const FORBIDDEN_BUNDLE_NAMES = ['studio.html', BUILDER_FILES.localRegistry, ...AUTHOR_ONLY_CORE_MODULES] as const;
+export const FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES = new Set([
+  'known-issues.json', 'known_issues.json', 'internal-issues.json', 'internal_issues.json',
+  'pipeline-issues.json', 'pipeline_issues.json', 'ui-issues.json', 'ui_issues.json',
+  'issues.json', 'diagnostics.json', 'pipeline-warnings.json', 'pipeline_warnings.json',
+  'build-warnings.json', 'build_warnings.json', 'stale-cards.json', 'stale_cards.json',
+  'card-status.json', 'card_status.json', 'attention.json', 'thumbnail.json',
+]);
+export const FORBIDDEN_BUNDLE_DIAGNOSTIC_KEYS = new Set([
+  'stalecards', 'stalethumbnails', 'skippedcaptures', 'failedcaptures',
+  'cardstatus', 'thumbnailstatus',
+  'internalissues', 'internaluiissues', 'pipelineissues', 'knownissues', 'uiissues',
+  'pipelinewarnings', 'internalwarnings', 'buildwarnings',
+  'pipelinediagnostics', 'internaldiagnostics', 'builddiagnostics',
+  'reviewissues', 'reviewfindings', 'agentattention',
+]);
 export const ALLOWED_EXTERNAL_DYNAMIC_IMPORTS: readonly string[] = [
   'https://cdn.jsdelivr.net/npm/replicad-opencascadejs@1.1.0/dist/replicad_single.js',
 ];
@@ -119,6 +135,16 @@ export const INTERNAL_TEXT_PATTERNS: readonly (readonly [string, RegExp])[] = [
   ['measurement artifact metadata', globalPattern(`${B}measurementArtifacts?${B}`, 'i')],
   ['authoring instruction', globalPattern(`${B}hand-editable${B}`, 'i')],
   ['authoring guidance', globalPattern(`${B}candidate${S}+carts?${B}|${B}twin'?s?${S}+occurrences?${B}`, 'i')],
+  ['pipeline diagnostic wording', globalPattern(
+    `${B}(?:internal(?:(?:${S}|[_-])+ui)?(?:${S}|[_-])+(?:issues?|warnings?|diagnostics?|errors?|notices?)`
+    + `|pipeline(?:${S}|[_-])+(?:issues?|warnings?|diagnostics?|errors?|imperfections?)`
+    + `|known[ _-]?issues?|ui[ _-]?issues?`
+    + `|(?:build|packaging)[ _-]?(?:warnings?|diagnostics?|reports?)`
+    + `|review[ _-]?(?:issues?|findings?|diagnostics?)`
+    + `|stale[ _-]?(?:thumbnails?|cards?)`
+    + `|(?:skipped|failed)[ _-]?captures?`
+    + `|capture(?:${S}|[_-])+(?:failed|skipped|warnings?|diagnostics?)`
+    + `|agent[ _-]?attention)${B}`, 'i')],
 ];
 
 export const INTERNAL_TEXT_ALLOWLIST: readonly (readonly [string, string, RegExp])[] = [
@@ -228,6 +254,24 @@ export function shippedAuthoringFields(relativePath: string, document: unknown):
   return [...stripInternalJsonFields(relativePath, document)[1], ...stripProvenanceJsonKeys(relativePath, document)[1]];
 }
 
+function collectDiagnosticKeys(node: unknown, found: string[], trail: string[]): void {
+  if (isObject(node)) {
+    for (const key of objectKeys(node)) {
+      const next = [...trail, key];
+      if (FORBIDDEN_BUNDLE_DIAGNOSTIC_KEYS.has(key.toLowerCase().replace(/[_-]/g, ''))) found.push(next.join('/'));
+      collectDiagnosticKeys(node[key], found, next);
+    }
+    return;
+  }
+  if (Array.isArray(node)) node.forEach((value, index) => { collectDiagnosticKeys(value, found, [...trail, String(index)]); });
+}
+
+export function shippedPipelineDiagnosticFields(document: unknown): string[] {
+  const found: string[] = [];
+  collectDiagnosticKeys(document, found, []);
+  return found.sort(compareCodePoints);
+}
+
 export function stripInternalJsonFields(relativePath: string, document: unknown): [unknown, string[]] {
   const fieldPaths = internalJsonFieldPaths(relativePath);
   if (!fieldPaths.length) return [document, []];
@@ -259,9 +303,10 @@ export function forbiddenBundlePathReason(pathText: string): string | null {
   const normalized = lstripDotSlash(pathText.replace(/\\/g, '/'));
   const lower = normalized.toLowerCase();
   if ((FORBIDDEN_BUNDLE_NAMES as readonly string[]).includes(normalized)) return 'forbidden bundle file';
+  if (FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES.has(pathName(lower))) return 'internal pipeline diagnostic file';
   if (FORBIDDEN_BUNDLE_NAME_SUFFIXES.some(suffix => lower.endsWith(suffix))) return 'forbidden bundle suffix';
   if ((FORBIDDEN_BUNDLE_EXTS as readonly string[]).includes(pathSuffix(normalized).toLowerCase())) return 'forbidden bundle extension';
-  if (FORBIDDEN_BUNDLE_PATH_PARTS.some(part => normalized.includes(part))) return 'forbidden bundle path';
+  if (FORBIDDEN_BUNDLE_PATH_PARTS.some(part => lower.includes(part.toLowerCase()))) return 'forbidden bundle path';
   return null;
 }
 

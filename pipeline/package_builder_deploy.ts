@@ -791,7 +791,7 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
     const stale = !found && provenCard(own, record, null);
     if (found || stale) copyFile2(found ? found[1] : own, path.join(outDir, rel(own)));
     placed[datasetId] = { project: projectOf(datasetId, registry.datasets[datasetId] as Dict), path: rel(own), inputs, from: found ? found[0] : stale ? 'stale' : null };
-    if (stale) say(`  WARNING card ${datasetId}: STALE. Nothing captured inputs ${inputs}, so the earlier capture its folder's ${folderName('thumbnail')} holds ships flagged stale. Capture it again as soon as possible`);
+    if (stale) say(`  card ${datasetId}: stale earlier capture (inputs ${inputs}), the site build must re-render it`);
     else say(`  card ${datasetId}: ${found ? `the capture ${found[0] === 'project' ? 'its project folder holds' : 'in the store'}` : 'none yet'}, inputs ${inputs}`
       + (!found && isRegularFile(own) ? `. Its folder's ${folderName('thumbnail')} is not a capture and is left out` : ''));
   }
@@ -1534,6 +1534,12 @@ export function verifyLoadingBudgets(outDir: string, closure: Dict, violations: 
   return { ok: !issues.length, basis: 'decoded-artifact-bytes-and-static-imports', measurements, violations: issues };
 }
 
+function collectJsonStrings(node: unknown, out: string[]): void {
+  if (typeof node === 'string') { out.push(node); return; }
+  if (Array.isArray(node)) { for (const item of node) collectJsonStrings(item, out); return; }
+  if (isObject(node)) for (const key of objectKeys(node)) collectJsonStrings(node[key], out);
+}
+
 export function verifyTextPrivacy(outDir: string, violations: string[], logicalPaths: Map<string, string> | null = null): void {
   const files = sortedPaths(rglob(outDir).filter(item => isRegularFile(item) && TEXT_SUFFIXES.has(deployPolicy.pathSuffix(item).toLowerCase())));
   for (const item of files) {
@@ -1542,9 +1548,9 @@ export function verifyTextPrivacy(outDir: string, violations: string[], logicalP
     for (const [reason, line] of deployPolicy.localTextLeaks(text)) violations.push(`${reason} in ${relative}:${line}`);
     for (const [label, line] of deployPolicy.publicCredentialLeaks(text)) violations.push(`credential shape (${label}) in ${relative}:${line}`);
     const policyPath = logicalPaths?.get(relative) ?? relative;
-    for (const [reason, line] of deployPolicy.internalTextLeaks(policyPath, text)) violations.push(`internal text: ${reason} in ${relative}:${line}`);
+    const rawInternal = deployPolicy.internalTextLeaks(policyPath, text);
+    for (const [reason, line] of rawInternal) violations.push(`internal text: ${reason} in ${relative}:${line}`);
     if (deployPolicy.pathSuffix(item).toLowerCase() !== '.json') continue;
-    if (!deployPolicy.internalJsonFieldPaths(policyPath).length && !deployPolicy.provenanceJsonKeys(policyPath).length) continue;
     let document: unknown;
     try {
       document = parse(text);
@@ -1553,6 +1559,27 @@ export function verifyTextPrivacy(outDir: string, violations: string[], logicalP
       violations.push(`invalid JSON: ${relative}`);
       continue;
     }
+    const strings: string[] = [];
+    collectJsonStrings(document, strings);
+    if (strings.length) {
+      const decoded = strings.join('\n'), seenReasons = new Set(rawInternal.map(([reason]) => reason));
+      for (const [reason] of deployPolicy.internalTextLeaks(policyPath, decoded)) {
+        if (seenReasons.has(reason)) continue;
+        seenReasons.add(reason);
+        violations.push(`internal text: ${reason} in ${relative} (decoded JSON)`);
+      }
+      if (!deployPolicy.localTextLeaks(text).length && deployPolicy.localTextLeaks(decoded).length) {
+        violations.push(`local-path in ${relative} (decoded JSON)`);
+      }
+      const seenCreds = new Set(deployPolicy.publicCredentialLeaks(text).map(([label]) => label));
+      for (const [label] of deployPolicy.publicCredentialLeaks(decoded)) {
+        if (seenCreds.has(label)) continue;
+        seenCreds.add(label);
+        violations.push(`credential shape (${label}) in ${relative} (decoded JSON)`);
+      }
+    }
+    for (const field of deployPolicy.shippedPipelineDiagnosticFields(document)) violations.push(`internal pipeline diagnostic JSON field shipped: ${relative}:${field}`);
+    if (!deployPolicy.internalJsonFieldPaths(policyPath).length && !deployPolicy.provenanceJsonKeys(policyPath).length) continue;
     for (const field of deployPolicy.shippedAuthoringFields(policyPath, document)) violations.push(`authoring-only JSON field shipped: ${relative}:${field}`);
   }
 }
@@ -1577,6 +1604,8 @@ export function verifyManifest(outDir: string, violations: string[]): Dict {
     return { files: 0, datasets: [] };
   }
   const doc = isObject(document) ? document : {};
+  const allowed = new Set(['schemaVersion', 'artifact', 'datasets', 'files']);
+  if (objectKeys(doc).some(key => !allowed.has(key))) violations.push(`unexpected ${MANIFEST_NAME} fields`);
   if (!jsonEquals(doc.schemaVersion ?? null, 2) || doc.artifact !== 'monolith-builder-bundle') violations.push(`invalid ${MANIFEST_NAME} contract`);
   const expected = manifest(outDir);
   if (!jsonEquals(doc.files ?? null, expected)) violations.push(`${MANIFEST_NAME} does not match bundle bytes`);

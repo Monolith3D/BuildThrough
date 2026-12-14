@@ -292,9 +292,15 @@ export async function copyBundleToStaging(outInput: string, stagingInput: string
   }
 }
 
+export function reportPath(outDir: string): string {
+  const resolved = resolvePath(outDir);
+  return path.join(path.dirname(resolved), `${path.basename(resolved)}.${REPORT_NAME}`);
+}
+
 function writeReport(outDir: string, report: Dict): void {
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, REPORT_NAME), dumps(report, { indent: 2, ensureAscii: false }) + '\n', 'utf8');
+  const target = reportPath(outDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, dumps(report, { indent: 2, ensureAscii: false }) + '\n', 'utf8');
 }
 
 interface DeployReport extends Dict {

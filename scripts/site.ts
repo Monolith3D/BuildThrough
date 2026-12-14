@@ -277,14 +277,13 @@ export async function buildSite(profileFile: string, out: string, cache: string)
       await siteHooks.captureCards(out, wanted, store);
       for (const card of wanted) process.stdout.write(`card ${card.dataset}: captured into ${path.join(store, card.dataset, card.inputs)}.jpg (its record beside it)\n`);
     } catch (error) {
-      process.stderr.write(`site.ts: capturing the cards of ${wanted.map(card => card.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.stderr.write(`site.ts: rendering project picker thumbnails for ${wanted.map(card => card.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
     }
     if (runPackager(packaging) !== 0) return 1;
-    const cards = placedCards(report), left = cards.filter(([, card]) => card.from === null).map(([dataset]) => dataset);
-    const stale = cards.filter(([, card]) => card.from === 'stale').map(([dataset]) => dataset);
-    if (stale.length) process.stderr.write(`site.ts: WARNING STALE cards ship for ${stale.join(', ')}, each an earlier capture. Capture them again as soon as possible\n`);
+    const left = missingCards(report, settings).map(card => card.dataset);
     if (left.length) {
-      process.stderr.write(`site.ts: no card placed for ${left.join(', ')} after capturing it\n`);
+      process.stderr.write(`site.ts: no current project picker thumbnail placed for ${left.join(', ')} after rendering it\n`);
       return 1;
     }
   }
