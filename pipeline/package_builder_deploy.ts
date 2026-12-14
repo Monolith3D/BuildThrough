@@ -761,7 +761,7 @@ function bundledPayloadRows(outDir: string, datasetId: string, registry: Registr
   return rows;
 }
 
-export interface CardPlacement { project: string; path: string; inputs: string; from: 'project' | 'store' | null }
+export interface CardPlacement { project: string; path: string; inputs: string; from: 'project' | 'store' | 'stale' | null }
 
 function cardInputs(outDir: string, datasetId: string, registry: Registry, settings: Dict): string {
   const row = registry.datasets[datasetId] as Dict, paths = packagerHooks.datasetPaths(datasetId, registry);
@@ -776,7 +776,7 @@ function cardInputs(outDir: string, datasetId: string, registry: Registry, setti
   })));
 }
 
-function provenCard(image: string, record: string, inputs: string): boolean {
+function provenCard(image: string, record: string, inputs: string | null): boolean {
   try { return isRegularFile(image) && cardRecordProves(readJsonText(record), inputs, sha256File(image)); } catch { return false; }
 }
 
@@ -788,10 +788,12 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
     const sources: [CardPlacement['from'], string, string][] = [['project', own, record]];
     if (cards) sources.push(['store', path.join(cards, datasetId, `${inputs}.jpg`), path.join(cards, datasetId, `${inputs}.json`)]);
     const found = sources.find(([, image, proof]) => provenCard(image, proof, inputs));
-    if (found) copyFile2(found[1], path.join(outDir, rel(own)));
-    placed[datasetId] = { project: projectOf(datasetId, registry.datasets[datasetId] as Dict), path: rel(own), inputs, from: found ? found[0] : null };
-    say(`  card ${datasetId}: ${found ? `the capture ${found[0] === 'project' ? 'its project folder holds' : 'in the store'}` : 'none yet'}, inputs ${inputs}`
-      + (!found && isRegularFile(own) ? `. Its folder's ${folderName('thumbnail')} is not a capture of these inputs and is left out` : ''));
+    const stale = !found && provenCard(own, record, null);
+    if (found || stale) copyFile2(found ? found[1] : own, path.join(outDir, rel(own)));
+    placed[datasetId] = { project: projectOf(datasetId, registry.datasets[datasetId] as Dict), path: rel(own), inputs, from: found ? found[0] : stale ? 'stale' : null };
+    if (stale) say(`  WARNING card ${datasetId}: STALE. Nothing captured inputs ${inputs}, so the earlier capture its folder's ${folderName('thumbnail')} holds ships flagged stale. Capture it again as soon as possible`);
+    else say(`  card ${datasetId}: ${found ? `the capture ${found[0] === 'project' ? 'its project folder holds' : 'in the store'}` : 'none yet'}, inputs ${inputs}`
+      + (!found && isRegularFile(own) ? `. Its folder's ${folderName('thumbnail')} is not a capture and is left out` : ''));
   }
   return placed;
 }
@@ -2061,6 +2063,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     data,
     removedJsonFields: removedFields,
     cards,
+    staleCards: objectKeys(cards).filter(id => cards[id]?.from === 'stale'),
   });
   return result;
 }

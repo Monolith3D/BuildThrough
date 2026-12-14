@@ -9,8 +9,8 @@ export interface ProjectCardRecord {
 }
 const HASH=/^[0-9a-f]{64}$/;
 
-export function cardRecordProves(record:unknown, inputs:string, image:string):boolean{
+export function cardRecordProves(record:unknown, inputs:string|null, image:string):boolean{
   if(!record||typeof record!=='object') return false;
   const doc=record as Partial<ProjectCardRecord>;
-  return HASH.test(inputs)&&doc.inputs===inputs&&HASH.test(image)&&doc.image===image;
+  return HASH.test(doc.inputs??'')&&(inputs===null||doc.inputs===inputs)&&HASH.test(image)&&doc.image===image;
 }
