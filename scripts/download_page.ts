@@ -13,8 +13,12 @@ const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'ut
 const bare = (id: unknown): string => String(id ?? '').replace(/^occ\|/, '').trim();
 
 export type WithheldOptions = Record<string, string[]>;
-export interface Withholding { matrix: Row; occurrences: Set<string>; partNameKey: (name: string) => string }
-export interface PageSource { project: string; label: string; intro?: string; matrix: unknown; bom: unknown; partNames?: unknown; sequence?: unknown; withholding?: Withholding }
+export interface Withholding { matrix: Row; occurrences: Set<string> }
+export interface PageSource {
+  project: string; label: string; intro?: string; matrix: unknown; bom: unknown; partNames?: unknown; copy?: unknown; sequence?: unknown; withholding?: Withholding;
+  partNameKey?: (name: string) => string;
+}
+export interface PageOptions { intro?: string; withheld?: WithheldOptions }
 export interface PageReport { lines: number; occurrences: number }
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -35,7 +39,7 @@ async function coreSelection(): Promise<Selection> {
 }
 
 export async function withholdOptions(project: string, matrix: Row, withheld: WithheldOptions): Promise<Withholding> {
-  const { matrixBuildConfigs, selectedMatrixRows, matrixExclusion, partNameKey } = await coreSelection();
+  const { matrixBuildConfigs, selectedMatrixRows, matrixExclusion } = await coreSelection();
   const axes = Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : [];
   const refuse = (why: string): never => { throw new Error(`${project}: withheld options ${why}`); };
   for (const [field, codes] of Object.entries(withheld)) {
@@ -73,7 +77,7 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
   const cells = (row: Row): Row => isRecord(row['cells']) ? { ...row, cells: Object.fromEntries(Object.entries(row['cells']).map(([field, marks]) =>
     [field, Object.fromEntries(Object.entries(marks as Row).filter(([code]) => !out(field, code)))])) } : row;
   const rows = options.filter(row => row['kind'] === 'option' || selected.has(row)).map(cells);
-  return { matrix: { ...matrix, axes: kept, rows }, occurrences: never, partNameKey };
+  return { matrix: { ...matrix, axes: kept, rows }, occurrences: never };
 }
 
 export function configuredPage(source: PageSource): { page: DownloadPage; report: PageReport } {
@@ -105,27 +109,34 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     const { file: _file, fileLabel: _label, ...rest } = entry;
     return [name, rest];
   })) : value;
-  const key = withholding?.partNameKey ?? ((name: string) => name);
-  const named = new Set(data.map(row => key(String(row['name'] ?? ''))));
-  const dropped = new Set((bom['data'] as Row[]).map(row => key(String(row['name'] ?? ''))).filter(name => !named.has(name)));
-  const keep = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) => !dropped.has(key(name)))) : value;
+  const key = source.partNameKey ?? ((name: string) => name);
+  const raw = new Set(data.map(row => String(row['name'] ?? '').trim()).filter(Boolean));
+  const named = new Set([...raw].map(key));
+  const keep = (value: unknown, exact = false): unknown => isRecord(value)
+    ? Object.fromEntries(Object.entries(value).filter(([name]) => named.has(name) || (exact && raw.has(name))))
+    : value;
   const partNames = table ? {
-    ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts']) } : {}),
+    ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}),
     ordering: unlinked(keep(table['ordering'])),
   } : undefined;
   const supplies = rules['supplies'];
+  const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
+    (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));
+  const records = isRecord(source.copy) && isRecord(source.copy['records']) ? Object.entries(source.copy['records']).filter(([id]) => offered.has(id)) : [];
   const page: DownloadPage = {
     format: DOWNLOAD_PAGE_FORMAT, project: source.project, label: source.label, ...(source.intro ? { intro: source.intro } : {}),
     configure: {
       matrix: { ...tree, rows, ...(sections ? { sections } : {}) },
       bom: { schemaVersion: bom['schemaVersion'], data, occurrences, rules: { categories: { default: categories['default'], order: categories['order'] }, ...(supplies === undefined ? {} : { supplies }) } },
       ...(partNames ? { partNames } : {}),
+      ...(records.length ? { copy: { version: 1, _rev: 0, records: Object.fromEntries(records) } } : {}),
     },
   };
   return { page, report: { lines: data.length, occurrences: Object.keys(occurrences).length } };
 }
 
-export async function writeProjectPage(folder: string, out: string, intro?: string, withheld?: WithheldOptions): Promise<{ file: string; project: string; report: PageReport }> {
+export async function writeProjectPage(folder: string, out: string, options: PageOptions = {}): Promise<{ file: string; project: string; report: PageReport }> {
+  const { intro, withheld } = options;
   const document = readJson(path.join(folder, PROJECT_DOCUMENT)) as { id?: string; registry?: Row };
   const registry = document.registry ?? {}, project = String(registry['project'] ?? document.id ?? path.basename(folder));
   const at = (kind: Parameters<typeof folderFile>[0]): string => path.join(folder, folderFile(kind) as string);
@@ -135,7 +146,8 @@ export async function writeProjectPage(folder: string, out: string, intro?: stri
   const { page, report } = configuredPage({
     project, label: String(registry['projectLabel'] ?? registry['label'] ?? project), ...(intro ? { intro } : {}),
     matrix, bom: readJson(at('bom')),
-    partNames: optional(at('partNames')), sequence: optional(at('sequence')), ...(withholding ? { withholding } : {}),
+    partNames: optional(at('partNames')), copy: optional(at('builderCopy')), sequence: optional(at('sequence')), ...(withholding ? { withholding } : {}),
+    partNameKey: (await coreSelection()).partNameKey,
   });
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${project}.json`);
@@ -149,7 +161,9 @@ export async function main(argv: string[]): Promise<number> {
   parser.option('--out', { required: true, help: 'the pages folder the document is written to' });
   parser.option('--intro', { help: 'the sentence under the page title' });
   const args = parser.parse(argv);
-  const { file, report } = await writeProjectPage(path.resolve(String(args.folder)), path.resolve(String(args.out)), args.intro ? String(args.intro) : undefined);
+  const { file, report } = await writeProjectPage(path.resolve(String(args.folder)), path.resolve(String(args.out)), {
+    ...(args.intro ? { intro: String(args.intro) } : {}),
+  });
   process.stdout.write(`${file}: ${report.lines} lines over ${report.occurrences} occurrences, no model and no file link\n`);
   return 0;
 }

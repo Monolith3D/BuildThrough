@@ -15,6 +15,9 @@ import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
 import { matrixAxes, matrixTabs, tabIncludeField } from '../core/build-lanes.js';
 import { must } from '../core/checked.js';
+import { DOWNLOADS_SURFACE, downloadPagePath, downloadPageProblems, type DownloadPage } from '../core/download-page.js';
+import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
+import { SETTINGS_STATE } from '../core/state-settings.js';
 
 const BASES_INDEX='variants/_printers/bases.local.json';
 interface BasePart { id:string;label:string;note:string;fields:string[];requires:string[];perPrinter?:boolean;guide?:boolean;project?:string;pin?:Record<string,string|string[]>;excludes?:string[];context?:Record<string,string[]> }
@@ -34,12 +37,26 @@ async function loadBases():Promise<Bases>{
   return bases;
 }
 
+type PageTile=Pick<DownloadPage,'project'|'label'|'intro'>;
+async function loadPages():Promise<PageTile[]>{
+  const surfaces=(SETTINGS_STATE.BUILDER_SETTINGS as {phaseSurfaces?:unknown}|null)?.phaseSurfaces;
+  const named=Object.keys(surfaces&&typeof surfaces==='object'?surfaces:{}).filter(project=>!PROJECTS[project]&&configuredSurfaceEnabled(DOWNLOADS_SURFACE,project,surfaces));
+  const pages=await Promise.all(named.map(async project=>{
+    try{
+      const response=await fetchData(downloadPagePath(project));
+      const doc:unknown=response.ok?await response.json():null;
+      return downloadPageProblems(doc,project).length?null:doc as DownloadPage;
+    }catch(_){ return null; }
+  }));
+  return pages.filter((page):page is DownloadPage=>!!page);
+}
+
 interface PickItem { id:string;label:string;note:string;cover:string;part:string;bases:string[];requires:string[];project?:string;opens?:string;excludes?:string[] }
 
 const PARTS_DIR='variants/_printers/parts/';
 export function partCoverUrl(base:string,part:string):string{ return runtimeResourceURL(`${PARTS_DIR}${base}-${part}.jpg`); }
 
-export function pickItems(all:Bases,projects:string[]=[]):PickItem[]{
+export function pickItems(all:Bases,projects:string[]=[],pages:PageTile[]=[]):PickItem[]{
   const items:PickItem[]=[];
   const order:string[]=[];
   for(const record of Object.values(all)) for(const part of record.parts||[]) if(!order.includes(part.id)) order.push(part.id);
@@ -62,6 +79,7 @@ export function pickItems(all:Bases,projects:string[]=[]):PickItem[]{
     items.push({id:project,label:String(PROJECTS[project]?.label||dataset?.label||project),note:String(dataset?.description||''),
       cover:base?thumbnailUrl(base,0):'',part:'',bases:[],requires:[],project});
   }
+  for(const page of pages) items.push({id:page.project,label:page.label,note:page.intro||'',cover:'',part:'',bases:[],requires:[],project:page.project});
   return items;
 }
 
@@ -202,8 +220,9 @@ function printerChoice(project:string,config:Readonly<Record<string,unknown>>):B
 }
 
 export async function installProjectPicker():Promise<PickItem[]>{
+  const pages=loadPages();
   if(projectSelectorOffered()) await loadBases();
-  allItems=pickItems(bases,Object.keys(PROJECTS).filter(project=>isProjectEnabled(project)));
+  allItems=pickItems(bases,Object.keys(PROJECTS).filter(project=>isProjectEnabled(project)),await pages);
   const pickOf=(project:string)=>{ const held=bases[project]?openItemsOf(project):[]; return held.length>1?held.map(item=>item.id):[]; };
   installProjectSelectorHooks({
     projectsAddress:()=>pickerAddress(pickOf(readBuilderRoute(location).project)),

@@ -344,10 +344,10 @@
   /* The action is the .cfgdone primitive the Configure island ends on: the 42px standalone pill, lit, set in
      from the card's edges by the card's own 15px pad, so Done and Download package are one button. */
   .cfgdone{ border:0; border-radius:var(--cfgdone-r); box-shadow:var(--cfgdone-shadow); font-family:inherit; font-size:var(--cfgdone-size); font-weight:600; }   /* the commit's look, the primitive's own */
-  :is(#pkgSec .cfgdone, #primerGo){ flex:0 0 auto; align-self:stretch; box-sizing:border-box; height:var(--ctl-btn-h); margin:4px var(--card-pad-x) var(--card-pad-x); padding:var(--cfgdone-pad); cursor:pointer; transition:background .12s; }
-  :is(#pkgSec .cfgdone, #primerGo){ display:flex; align-items:center; justify-content:center; gap:10px; }   /* label then mark, spaced as Done's are */
-  #pkgSec .cfgdone > svg{ flex:0 0 auto; width:15px; height:15px; }
-  #pkgSec .cfgdone:disabled{ opacity:.5; cursor:default; }
+  :is(.delivsec .cfgdone, #primerGo){ flex:0 0 auto; align-self:stretch; box-sizing:border-box; height:var(--ctl-btn-h); margin:4px var(--card-pad-x) var(--card-pad-x); padding:var(--cfgdone-pad); cursor:pointer; transition:background .12s; }
+  :is(.delivsec .cfgdone, #primerGo){ display:flex; align-items:center; justify-content:center; gap:10px; }   /* label then mark, spaced as Done's are */
+  .delivsec .cfgdone > svg{ flex:0 0 auto; width:15px; height:15px; }
+  .delivsec .cfgdone:disabled{ opacity:.5; cursor:default; }
   /* THE PACKAGING DRAWER. It drops open under the action bar when there is something to say, and closes
      to nothing when there is not - :has on the line's own emptiness, so no state has to be told to shut it.
      THE RAIL IS THE STAGE TILE'S BAR WITH THE BREAKS TAKEN OUT: same 7px, same
@@ -542,6 +542,7 @@
   .delivsec :is(.bomcat, .bomshop) > summary::before{ grid-column:3; grid-row:1; justify-self:end; transform:rotate(90deg); }
   .delivsec :is(.bomcat, .bomshop)[open] > summary::before{ transform:rotate(-90deg); }
   .delivsec :is(.bomcat, .bomshop) > summary > :is(.bcname, .bomshop-name){ grid-column:1; grid-row:1; justify-self:start; }
+  .delivsec .bomcat > summary > .bcname{ max-width:100%; box-sizing:border-box; white-space:normal; }   /* a long tag wraps inside its column on a phone instead of running under the count */
   .delivsec :is(.bomcat, .bomshop) > summary > .bccount{ grid-column:2; grid-row:1; margin-left:0; }
   .delivsec .bomshop > summary{ padding:10px var(--card-pad-x); }
   @container (max-width:520px){
@@ -798,38 +799,25 @@
   /* Outside the deployed Builder - the authoring overlay's own build panel - the wrapper is not there at
      all as far as layout is concerned, so the editor grid keeps the tiles it always had. */
   .buildentry{ display:contents; }
-  /* A PROJECT OFFERED WITH NO 3D MODEL (builder/downloads-entry.ts): its downloads take the place the 3D view has on
-     every other project, beside the options on a wide screen and directly below them on a narrow one. */
-  .dlpage{ grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,380px); gap:16px; align-items:start; }
+  /* A PAGE OF FILES (builder/downloads-entry.ts): its files and notes in one column under the Download title. */
+  .dlpage{ grid-column:1 / -1; display:grid; gap:16px; align-items:start; }
   .dlpage-plain{ grid-template-columns:minmax(0,1fr); max-width:760px; }
   .dlstage{ display:flex; flex-direction:column; gap:16px; min-width:0; }
-  .dlcard, .dlopts{ padding:var(--card-pad-x); box-sizing:border-box; min-width:0; }
-  .dlopts{ position:sticky; top:12px; }
-  .dlopts .cfg-selector{ display:block; padding:6px 0 0; }
+  .dlcard{ padding:var(--card-pad-x); box-sizing:border-box; min-width:0; }
   .dlh{ margin:0 0 6px; font-size:17px; font-weight:600; color:var(--ink-strong); }
   .dlh3{ margin:12px 0 4px; font-size:14px; font-weight:600; color:var(--ink-strong); }
   .dlh3:first-child{ margin-top:0; }
-  .dlfor, .dlcount, .dlnote, .dlsum{ margin:0 0 6px; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
-  .dlfor b, .dlcount b{ color:var(--txt); font-weight:600; }
-  .dlcode{ margin-left:6px; font-family:var(--mono, ui-monospace, monospace); font-size:12px; }
+  .dlnote, .dlsum{ margin:0 0 6px; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
   .dlsum code{ font-size:11px; }
   .dlget{ display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; min-height:var(--cfgdone-h); margin:10px 0 8px; padding:var(--cfgdone-pad);
     border:0; border-top:var(--cfgdone-edge); border-radius:var(--cfgdone-r); background:var(--cfgdone-fill); box-shadow:var(--cfgdone-shadow); color:inherit;
     font:600 var(--cfgdone-size)/1.2 inherit; text-decoration:none; cursor:pointer; }
   .dlget:hover{ background:var(--primary-hi); color:var(--primary-hi-ink); }
-  .dllist{ margin-top:10px; max-height:46vh; overflow:auto; border-top:1px solid var(--line); scrollbar-width:thin; }
-  .dlrow{ display:flex; justify-content:space-between; gap:12px; padding:6px 2px; border-bottom:1px solid var(--line); font-size:13px; }
-  .dlcat{ padding:12px 2px 5px; border-bottom:1px solid var(--line); color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
-  .dlqty{ flex:0 0 auto; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .dlbuy{ display:block; margin-top:2px; color:var(--muted); font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
-  .dlbuy a{ color:var(--primary-hi); }
   .dlnotes ul{ margin:0; padding-left:18px; color:var(--txt); font-size:13px; line-height:1.5; }
   .dlnotes a{ color:var(--primary-hi); }
-  @media (max-width:860px){
-    .dlpage{ grid-template-columns:minmax(0,1fr); }
-    .dlopts{ order:-1; position:static; }
-    .dllist{ max-height:none; }
-  }
+  /* A PROJECT OFFERED WITH NO 3D MODEL (builder/downloads-entry.ts): the Configure options take the Download page's side
+     column, the place of the package a project that ships its files offers. The list grows with its card instead of scrolling inside it. */
+  #cfgSec > .cfg-selector{ overflow:visible; scrollbar-gutter:auto; padding:0 var(--card-pad-x) var(--card-pad-x); }
   /* THE ENTRY ROW IS ITS OWN ROW, AND IT DIVIDES ITSELF. Configure, Download & prepare and Guided setup are
      utility rows, not stage covers, so inside the stage grid a PAIR of them held two of three tracks with a
      hole beside it: two tiles did not split the row properly. The wrapper
@@ -1080,7 +1068,7 @@
      THE FOOT below, where the island is one component in two modes and its foot is one module serving
      both. Only the hover stays here, because that belongs to the primary FILL (core/types.css names the
      fill, the edge and the text colour for every primary action) and not to the box. */
-  #cfgBar .cfgdone:hover, #pkgSec .cfgdone:hover:not(:disabled), #primerGo:hover{ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
+  #cfgBar .cfgdone:hover, .delivsec .cfgdone:hover:not(:disabled), #primerGo:hover{ background:var(--primary-hi); color:var(--primary-hi-ink); --kbd-on-ink:currentColor; --kbd-on-edge:currentColor; }
   /* THE EDITOR'S OWN CONFIGURE PANEL at 900 and below - and NOTHING about the island any more.
      This one width query used to decide four unrelated things for the Builder as well: the island's
      box, its scroller's inset, its scrollbar, and a permanent bottom fade. Under the two axes none of

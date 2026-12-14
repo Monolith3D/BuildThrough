@@ -230,7 +230,8 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   for (const name of Object.keys(profile.switches.withheldOptions)) if (!paged.some(project => projectName(project) === name))
     throw new Error(`switches.withheldOptions names ${name}, which the site does not offer as a page with no 3D model`);
   for (const project of paged) {
-    const written = await writeProjectPage(project.folder, pagesDir, undefined, profile.switches.withheldOptions[projectName(project)]);
+    const withheld = profile.switches.withheldOptions[projectName(project)];
+    const written = await writeProjectPage(project.folder, pagesDir, withheld ? { withheld } : {});
     pages.push(written.project);
     process.stdout.write(`page ${written.project}: ${written.report.lines} lines, no model and no file link\n`);
   }
