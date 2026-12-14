@@ -12,6 +12,8 @@ import { writeAnswer } from '../../server/joins/answers.ts';
 import { commitGraph, readGraph, storePaths, writeOutput } from '../../server/joins/store.ts';
 import type { Graph } from '../../server/joins/model.ts';
 import type { Catalog } from '../../server/joins/solidcraft.ts';
+import { PartSet, sharingParts } from '../../server/joins/part_set.ts';
+import { Timeline } from '../../server/joins/timeline.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'operation-identity-'));
 process.env['JOINS_STORE_DIR'] = root;
@@ -218,7 +220,7 @@ test('the bench plane reads the turn of every part of the join at its end, shown
   const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'member', local: [0, 0, 0] as [number, number, number] };
   const member = must(at(must(f.sm.nodes.get('fit'), 'fit node').instances, 0).partsAfter[0], 'an instance member');
   // Out of sight in every step of the join (a copied arrival shown only by a continuation).
-  for (const st of f.model.steps.filter(s => s.join === 'fit')) { const state = got(f.sm.states, st.key); state.start.delete(member); state.finish.delete(member); }
+  for (const st of f.model.steps.filter(s => s.join === 'fit')) { const state = got(f.sm.states, st.key); state.start = new Set([...state.start].filter(p => p !== member)); state.finish = new Set([...state.finish].filter(p => p !== member)); }
   const proof = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
   f.sm.rotationsAfter?.set('fit', new Map([...(f.sm.rotationsAfter.get('fit') ?? []), [member, { ...turned, part: member }]]));
   assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
@@ -272,4 +274,22 @@ test('the streamed operation identity is the hash of the whole record it always 
   for (const op of got(f.sm.operations, 'fit')) for (const every of [false, true]) assert.equal(operationIdentity(project, f.sm, f.catalog, op, every), reference(op, every));
   // Through proofOf, where each part is serialized once for the family: the same identity.
   assert.equal(f.issue().operationIdentity, reference(f.op, false));
+});
+
+test('a timeline reads back like the map it replaces at every snapshot, and part sets like sets', () => {
+  let seed = 7;
+  const rnd = (n: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const timeline = new Timeline<number>(), map = new Map<string, number>(), views: [ReadonlyMap<string, number>, [string, number][]][] = [];
+  for (let k = 0; k < 3000; k++) {
+    const key = `k${rnd(12)}`, op = rnd(10);
+    if (op < 6) { timeline.set(key, op); map.set(key, op); } else if (op < 9) { timeline.delete(key); map.delete(key); } else { timeline.clear(); map.clear(); }
+    if (!rnd(5)) views.push([timeline.view(), [...map]]);
+    assert.deepEqual([...timeline], [...map]);
+  }
+  for (const [view, was] of views) { assert.deepEqual([...new Map(view)], was); assert.equal(view.size, was.length); for (const [key, value] of was) assert.equal(view.get(key), value); }
+  const parts = new PartSet(['b', 'a', 'b', 'c']);
+  assert.deepEqual([...parts], ['b', 'a', 'c']);
+  assert.deepEqual([parts.size, parts.has('a'), parts.has('d'), JSON.stringify(parts)], [3, true, false, '{}']);
+  sharingParts(() => assert.equal(PartSet.of(['x', 'y']), PartSet.of(['x', 'y'])));
+  assert.notEqual(PartSet.of(['x', 'y']), PartSet.of(['x', 'y']));
 });

@@ -1,3 +1,4 @@
+import { PartSet } from './part_set.ts';
 import { buildOverrideToken } from '../../core/build-lanes.js';
 import { occurrenceTarget as key, isStandIn } from './tools.ts';
 import type { Graph, Join, Problem, Ref, Teaching } from './model.ts';
@@ -236,7 +237,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
   const hideByStep = new Map<string, Set<string>>();
   const revealByStep = new Map<string, Set<string>>();
   const subjectByStep = new Map<string, Set<string>>();
-  const shownByStep = new Map<string, Map<SampleModel, Set<string>>>();
+  const shownByStep = new Map<string, Map<SampleModel, ReadonlySet<string>>>();
   const beatsOfStep = new Map<string, number>();
   const jumps: Problem[] = [];
   const misordered: Problem[] = [];
@@ -431,7 +432,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
         lintRowOrder(misordered, step, sm, rows);
         beatsOfStep.set(step.key, Math.max(beatsOfStep.get(step.key) ?? 1, Math.max(-1, ...rows) + 1));
         if (!beats.length) {
-          const shown = into(into(shownByStep, step.key, () => new Map<SampleModel, Set<string>>()), sm, () => new Set<string>());
+          const shown = into(into(shownByStep, step.key, () => new Map<SampleModel, ReadonlySet<string>>()), sm, () => new Set<string>()) as Set<string>;
           for (const target of sceneStart.keys()) shown.add(target);
           for (const p of sm.nodes.get(step.join)?.worked?.get(state.played?.id ?? '') ?? []) if (state.start.has(p)) into(subjectByStep, step.key, () => new Set<string>()).add(key(p));
           const tracks: Track[] = [];
@@ -462,7 +463,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
             const receivers = state.played ? [...state.played.baseParts, ...state.played.startParts, ...state.played.partsAfter.filter(p => joined.has(p))] : [];
             const subject = into(subjectByStep, beatKey, () => new Set<string>());
             for (const p of [...receivers, ...beat.workingSet]) if (visible.has(p)) subject.add(key(p));
-            const shown = into(into(shownByStep, beatKey, () => new Map<SampleModel, Set<string>>()), sm, () => new Set<string>());
+            const shown = into(into(shownByStep, beatKey, () => new Map<SampleModel, ReadonlySet<string>>()), sm, () => new Set<string>()) as Set<string>;
             for (const p of visible) shown.add(key(p));
             for(const member of sceneStart.values())if(member.kind!=='occurrence')shown.add(member.target);
           }
@@ -553,7 +554,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
           });
           for (const [p, h] of held) if (!turning.has(p) && visible.has(p)) tracks.push(rotationTrack(`r_${beatKey}_${p}`, p, h.op, h.angle, h.angle, beatMs));
           applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, ownFrom);
-          for (const t of tracks.slice(ownFrom)) t.cfg ??= sm.sample.key;
+          for (let t = ownFrom; t < tracks.length; t++) (tracks[t] as Track).cfg ??= sm.sample.key;
           const played = into(motion, beatKey, () => new Map<SampleModel, string[]>());
           played.set(sm, beatTimeline(beat));
         });
@@ -561,6 +562,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
         for (const p of state.finish) if (!lastShown.has(p)) into(revealByStep, step.key, () => new Set<string>()).add(key(p));
       });
     }
+    for (const shown of shownByStep.values()) { const own = shown.get(sm); if (own) shown.set(sm, PartSet.of(own)); }
   }
 
   const bySampleKey = new Map(samples.map(sm => [sm.sample.key, sm]));

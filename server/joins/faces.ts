@@ -160,7 +160,15 @@ const SEATED_OPENING_STEP = Math.PI / 36;
 const SEATED_OPENING_MAX = 2 * Math.PI / 3;
 type SeatRay = { dir: Vec3; outline: number; reach: number; from: number };
 
+const seatedMemo = new WeakMap<readonly PartMesh[], WeakMap<Seat, WeakMap<Seat, boolean>>>();
 export function seatedWithin(part: Seat, holder: Seat, meshes: readonly PartMesh[]): boolean {
+  const byPart = seatedMemo.get(meshes) ?? new WeakMap<Seat, WeakMap<Seat, boolean>>(), byHolder = byPart.get(part) ?? new WeakMap<Seat, boolean>();
+  seatedMemo.set(meshes, byPart.set(part, byHolder));
+  let seated = byHolder.get(holder);
+  if (seated === undefined) byHolder.set(holder, seated = measureSeated(part, holder, meshes));
+  return seated;
+}
+function measureSeated(part: Seat, holder: Seat, meshes: readonly PartMesh[]): boolean {
   if (!meshes.length || !boxesOverlap(part.box, holder.box, SEATED_SLACK_MM)) return false;
   const axes: Vec3[] = part.local ? [0, 1, 2].map(j => unit([0, 1, 2].map(i => part.world[i]?.[j] ?? 0) as Vec3)) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   const box = part.local ?? part.box;

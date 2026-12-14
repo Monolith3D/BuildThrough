@@ -16,6 +16,7 @@ import { IDENTITY, matrixQuaternion, rotationAt, sameRotation, sameTransform, tu
 import { transformedBox } from './working.ts';
 import { magazineQueuePlan } from '../../core/magazine-motion.js';
 import { ease, screwProgress, screwTimeSplit } from '../../core/util.js';
+import { Snapshot, Timeline } from './timeline.ts';
 
 export interface Pose { offset: Vec3; angle: number; fromStart?: Vec3 }
 interface Permits { seat: boolean; deflection: boolean; thread: boolean; boundedFlexure?: true }
@@ -165,32 +166,42 @@ function retainedThreadContact(op: Operation, sm: SampleModel): void {
   for (const ph of op.phases) ph.permits = { ...ph.permits, thread: ph === last && axial === true };
 }
 
-function shareSnapshots<K, V>(): (current: ReadonlyMap<K, V>) => ReadonlyMap<K, V> {
-  let previous: ReadonlyMap<K, V> | undefined;
+function shareSnapshots<V>(): (current: Timeline<V> | ReadonlyMap<string, V>) => ReadonlyMap<string, V> {
+  let previous: ReadonlyMap<string, V> | undefined;
   return current => {
     if (previous && previous.size === current.size) {
       let same = true;
       for (const [key, value] of current) if (!previous.has(key) || previous.get(key) !== value) { same = false; break; }
       if (same) return previous;
     }
-    return previous = new Map(current);
+    return previous = current instanceof Timeline ? current.view() : current instanceof Snapshot ? current : new Map(current);
   };
 }
+
+const turnLayers = new WeakMap<ReadonlyMap<string, FrameRotation>, { op: object; over: Map<string, FrameRotation>; added: string[] }>();
+const setTurn = (op: Pick<Operation, 'rotations'>, part: string, rotation: FrameRotation): void => {
+  if (!(op.rotations instanceof Snapshot)) { op.rotations?.set(part, rotation); return; }
+  const was: ReadonlyMap<string, FrameRotation> = op.rotations;
+  let layer = turnLayers.get(was);
+  if (layer?.op !== op) { const over = new Map<string, FrameRotation>(), added: string[] = []; turnLayers.set(op.rotations = new Snapshot(p => over.get(p) ?? was.get(p), function* () { yield* was.keys(); yield* added; }, () => was.size + added.length), layer = { op, over, added }); }
+  if (!layer.over.has(part) && !was.has(part)) layer.added.push(part);
+  layer.over.set(part, rotation);
+};
 
 export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?: (occId: string) => string; partOf?: (occId: string) => string; threadsInto?: (occId: string) => string[]; steps?: readonly GuideStep[]; states?: ReadonlyMap<string, StepState>; segmentOf?: SegmentOf }, sm: SampleModel): { ops: Map<string, Operation[]>; problems: Problem[]; initial: (occId: string) => Vec3; after: Map<string, ReadonlyMap<string, Vec3>>; before: Map<string, ReadonlyMap<string, Vec3>>; gaps: Map<string, Vec3> } {
   const ops = new Map<string, Operation[]>();
   const problems: Problem[] = [];
-  const poses = new Map<string, Vec3>();
-  const poseSnapshot = shareSnapshots<string, Vec3>(), rotationSnapshot = shareSnapshots<string, FrameRotation>();
+  const poses = new Timeline<Vec3>();
+  const poseSnapshot = shareSnapshots<Vec3>(), rotationSnapshot = shareSnapshots<FrameRotation>();
   const gaps = new Map<string, Vec3>();
-  const rotations=new Map<string,FrameRotation>();
-  const admitted = [...admittedOccurrences(sm.sample)];
+  const rotations=new Timeline<FrameRotation>();
+  const admitted = [...admittedOccurrences(sm.sample)], admittedSet = new Set(admitted);
   for(const p of admitted) { const r=sm.frames.get(sm.instanceOf.get(p)??'')?.rotation; if(r) rotations.set(p,r); }
   const rotationOf=(p:string):FrameRotation|undefined=>rotations.get(p);
   const turnsNow = (movers: readonly string[] = [], moving?: FrameRotation): Map<string, FrameRotation> => {
-    const out = new Map<string, FrameRotation>(), moved = new Set(movers);
-    for (const p of admitted) { const r = moved.has(p) ? moving : rotations.get(p); if (r) out.set(p, r); }
-    return out;
+    const version = rotations.version, moved = new Set(movers.filter(p => admittedSet.has(p)));
+    const read = (p: string): FrameRotation | undefined => moved.has(p) ? moving : admittedSet.has(p) ? rotations.valueAt(p, version) : undefined;
+    return new Snapshot(read, function* () { for (const p of admitted) if (read(p)) yield p; });
   };
   sm.rotationsBefore=new Map(); sm.rotationsAfter=new Map();
   const waiting = new Map<string, { start: Vec3; seat: Vec3; rotation?: FrameRotation }>();
@@ -370,7 +381,7 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
             byOff.set(key, { off, movers: [...(byOff.get(key)?.movers ?? []), p], already: !!now, state });
           }
           [...byOff.values()].forEach(({ off, movers, already, state }, n) => {
-            const held: Operation = { ...op, key: `${op.key}|held${n ? n + 1 : ''}`, movers, ...(state ? { fastenerState: state } : {}), ...(op.rotations ? { rotations: new Map(op.rotations) } : {}), phases: op.phases.map(ph => ({ ...ph, from: { ...ph.from }, to: { ...ph.to } })) };
+            const held: Operation = { ...op, key: `${op.key}|held${n ? n + 1 : ''}`, movers, ...(state ? { fastenerState: state } : {}), ...(op.rotations ? { rotations: op.rotations instanceof Snapshot ? op.rotations : new Map(op.rotations) } : {}), phases: op.phases.map(ph => ({ ...ph, from: { ...ph.from }, to: { ...ph.to } })) };
             const rides = already || !!a.short;
             const out = (at: Pose): Vec3 => already && op.hinge && Math.abs(at.angle) > 1e-12 ? transformDir(turnMatrix(op.hinge.axis, ZERO, at.angle), off) : off;
             if (rides) for (const ph of held.phases) { ph.from = { ...ph.from, offset: add(ph.from.offset, out(ph.from)) }; ph.to = { ...ph.to, offset: add(ph.to.offset, out(ph.to)) }; }
@@ -469,7 +480,7 @@ function waitingParts(list: Operation[], teaching?: Teaching, segmentOf?: Segmen
           const rel = sub(at, op.frame);
           if (!isZero(rel, 1e-6)) displaced.set(p, rel); else displaced.delete(p);
           const rotation = group.find(next => next.movers.includes(p))?.rotations?.get(p);
-          if (rotation) op.rotations?.set(p, rotation);
+          if (rotation) setTurn(op, p, rotation);
         }
         op.displaced = [...displaced].sort((x, y) => (x[0] < y[0] ? -1 : 1));
       };
@@ -480,7 +491,7 @@ function waitingParts(list: Operation[], teaching?: Teaching, segmentOf?: Segmen
             if (!op.present.includes(p)) op.present.push(p);
             displaced.set(p, sub(next.start.offset, op.frame));
             const rotation = next.rotations?.get(p);
-            if (rotation) op.rotations?.set(p, rotation);
+            if (rotation) setTurn(op, p, rotation);
           }
           op.present.sort(); op.displaced = [...displaced].sort((a,b)=>a[0]<b[0]?-1:1);
           wait(op, ahead);
@@ -504,7 +515,7 @@ function waitingParts(list: Operation[], teaching?: Teaching, segmentOf?: Segmen
           for (const [p, at] of later) if (!op.movers.includes(p)) {
             extra.set(p, at);
             const rotation = group.find(next => next.movers.includes(p))?.rotations?.get(p);
-            if (rotation) op.rotations?.set(p, rotation);
+            if (rotation) setTurn(op, p, rotation);
           }
           for (const [p, m] of moved) if (m.instance !== op.instance && !op.movers.includes(p) && !op.present.includes(p)) extra.set(p, m.at);
           if (!extra.size) continue;

@@ -203,7 +203,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
         const extraStart = [...state.start].filter(p => !ownParts.has(p) && !unitArrivals.has(p));
         if (extra.length || extraStart.length) shows({ invariant: 6, code: 'BENCH_EXTRA_UNIT', join: step.join, sample, step: step.key, part: extra[0] ?? extraStart[0], message: `${step.key} is bench work and shows ${[...extra, ...extraStart].slice(0, 3).map(name).join(', ')}, which is neither the unit it works on nor what arrives into it` });
         const why = 'bench work shows all of the unit it works on and what has arrived into it';
-        const boundaries: [string, Set<string>, string[]][] = [['start', state.start, own], ...state.beats.map((b, k): [string, Set<string>, string[]] => [`beat ${k + 1}`, b, [...own, ...dueAt(k)]]), ['finish', state.finish, [...expectedFinish]]];
+        const boundaries: [string, ReadonlySet<string>, string[]][] = [['start', state.start, own], ...state.beats.map((b, k): [string, ReadonlySet<string>, string[]] => [`beat ${k + 1}`, b, [...own, ...dueAt(k)]]), ['finish', state.finish, [...expectedFinish]]];
         for (const [label, shown, required] of boundaries) if (report('BENCH_SUBJECT_HIDDEN', label, [...new Set(required)].filter(p => !shown.has(p)), why)) break;
       } else if (benchStep) {
         const all = new Set(instances.flatMap(i => i.partsAfter));
@@ -217,7 +217,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
         const standIn = new Set([...represented, ...owed]);
         const requiredAt = (due: string[]): string[] => { const now = new Set(due); return [...new Set([...[...installed].filter(p => (now.has(p) || !arriving.includes(p)) && !away.has(p) && !standIn.has(p)), ...own, ...due])]; };
         const why = `in place everything installed so far stays, with the unit worked on and what has arrived${step.kind === 'copies' ? ', and the copies show once done (render-only copies standing for them)' : ''}`;
-        const boundaries: [string, Set<string>, string[]][] = [['start', state.start, requiredAt([])], ...state.beats.map((b, k): [string, Set<string>, string[]] => [`beat ${k + 1}`, b, requiredAt(dueAt(k))]), ['finish', state.finish, [...new Set([...installed, ...own, ...done, ...arriving])].filter(p => !away.has(p) && !standIn.has(p))]];
+        const boundaries: [string, ReadonlySet<string>, string[]][] = [['start', state.start, requiredAt([])], ...state.beats.map((b, k): [string, ReadonlySet<string>, string[]] => [`beat ${k + 1}`, b, requiredAt(dueAt(k))]), ['finish', state.finish, [...new Set([...installed, ...own, ...done, ...arriving])].filter(p => !away.has(p) && !standIn.has(p))]];
         for (const [label, shown, required] of boundaries) if (report('INSTALLED_HIDDEN', label, required.filter(p => !shown.has(p)), why)) break;
         const real = [...new Set([state.start, ...state.beats, state.finish].flatMap(shown => [...shown]))].filter(p => standIn.has(p) || away.has(p));
         if (real.length) shows({ invariant: 6, code: 'COPY_SHOWN_IN_PLACE', join: step.join, sample, step: step.key, part: real[0], message: `${step.key} shows ${real.slice(0, 3).map(name).join(', ')} where ${real.length === 1 ? 'it lies' : 'they lie'}, and a render-only copy stands for ${real.length === 1 ? 'it' : 'them'}: copies show as render-only copies only` });

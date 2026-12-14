@@ -1743,7 +1743,7 @@ export function physicalIdentity(model: GraphModel, sm: SampleModel, id: string,
 export function physicalIdentities(model: GraphModel, sm: SampleModel, catalog: Catalog | null = knownCatalog(model.project, geometrySample(sm)), everyRotation = false): (id: string) => string {
   const solids = catalog ? crypto.createHash('sha256').update(JSON.stringify([catalog.key, [...catalog.solids], [...catalog.missing]])).digest('hex') : '';
   const key = `${physicalContentKey(model)}|${sm.sample.key}|${sm.sample.family}|${sm.sample.seatsHash}|${solids}|${everyRotation}`;
-  if (keptIdentities.size > 64) keptIdentities.clear();
+  if (keptIdentities.size > 4096) keptIdentities.clear();
   const known = keptIdentities.get(key) ?? new Map<string, string>(), memo = once(() => identityMemo(model, everyRotation));
   keptIdentities.set(key, known);
   return id => { let identity = known.get(id); if (identity === undefined) known.set(id, identity = identityWith(model, sm, id, catalog, memo())); return identity; };

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cameraOf, type Camera, type Graph, type Join, type StepPresentation } from '../joins/model.ts';
@@ -456,26 +457,23 @@ export function staleCamerasOf(
   return order.flatMap(id => { const item = out.get(id); return item ? [item] : []; });
 }
 
-function stageStepSignature(model: StageModelSnapshot | null, stageKey: string): string {
-  if (!model?.steps?.length || !model.samples?.length) return '';
-  const stored = model.samples.filter(sm => sm.sample.stored);
-  const rows: string[] = [];
-  for (const sm of stored) {
-    for (const step of model.steps) {
-      const ch = model.chapterOf?.get(step.join) ?? null;
-      const key = ch ? `ch:${ch}` : `br:${model.chainStart?.get(step.join) ?? step.join}`;
-      if (key !== stageKey) continue;
-      const st = sm.states.get(step.key);
-      if (!st?.active) continue;
-      rows.push(`${sm.sample.key}|${step.key}|${st.bench ? 'b' : 'm'}|${[...st.start].sort().join(',')}|${[...st.finish].sort().join(',')}`);
-    }
+export interface StageDigest extends CameraGraphModel { uses?: StageModelSnapshot['uses']; signatures: ReadonlyMap<string, string>; breaks: StageContinuityBreak[] }
+
+export function stageDigest(model: StageModelSnapshot | null): StageDigest | null {
+  if (!model) return null;
+  const rows = new Map<string, crypto.Hash>();
+  const stored = model.steps?.length ? (model.samples ?? []).filter(sm => sm.sample.stored) : [];
+  for (const sm of stored) for (const step of model.steps ?? []) {
+    const st = sm.states.get(step.key), key = stageKeyOf(step.join, new Map(), model.chapterOf ?? null, model.chainStart ?? null), hash = rows.get(key);
+    const row = st?.active ? `${sm.sample.key}|${step.key}|${st.bench ? 'b' : 'm'}|${[...st.start].sort().join(',')}|${[...st.finish].sort().join(',')}` : null;
+    if (row !== null) { if (hash) hash.update('\n' + row); else rows.set(key, crypto.createHash('sha256').update(row)); }
   }
-  return rows.join('\n');
+  return { walk: model.walk ?? null, uses: model.uses ?? null, chapterOf: model.chapterOf ?? null, chainStart: model.chainStart ?? null, signatures: new Map([...rows].map(([key, hash]) => [key, hash.digest('hex')])), breaks: continuityBreaks(model) };
 }
 
 export function affectedStagesOf(
-  before: StageModelSnapshot | null,
-  after: StageModelSnapshot | null,
+  before: StageDigest | null,
+  after: StageDigest | null,
   touchedIds: readonly string[],
 ): AffectedStage[] {
   if (!after?.walk?.length && !before?.walk?.length) return [];
@@ -492,7 +490,7 @@ export function affectedStagesOf(
       }
     }
   }
-  const keyOf = (m: StageModelSnapshot, id: string): { key: string; chapter: string | null; branch?: string } => {
+  const keyOf = (m: StageDigest, id: string): { key: string; chapter: string | null; branch?: string } => {
     const ch = m.chapterOf?.get(id) ?? null;
     if (ch) return { key: `ch:${ch}`, chapter: ch };
     const branch = m.chainStart?.get(id) ?? id;
@@ -527,7 +525,7 @@ export function affectedStagesOf(
     }
     for (const stageKey of afterOrder) {
       if (stages.has(stageKey)) continue;
-      if (stageStepSignature(before, stageKey) !== stageStepSignature(after, stageKey)) {
+      if ((before.signatures.get(stageKey) ?? '') !== (after.signatures.get(stageKey) ?? '')) {
         const firstJoin = (after.walk ?? []).find(id => keyOf(after, id).key === stageKey);
         if (firstJoin) ensure(keyOf(after, firstJoin), false);
       }
@@ -547,9 +545,13 @@ function continuityBreakKey(b: StageContinuityBreak): string {
   return `${b.fromChapter ?? ''}|${b.fromBranch ?? ''}|${b.toChapter ?? ''}|${b.toBranch ?? ''}|${b.fromStep}|${b.toStep}|${b.sample}|${b.missing.join(',')}`;
 }
 
-export function stageContinuityOf(model: StageModelSnapshot | null, before?: StageModelSnapshot | null): StageContinuityBreak[] {
-  if (!model?.steps?.length || !model.samples?.length) return [];
-  const prior = before ? new Set(stageContinuityOf(before).map(continuityBreakKey)) : null;
+export function stageContinuityOf(model: StageDigest | null, before?: StageDigest | null): StageContinuityBreak[] {
+  const prior = before ? new Set(before.breaks.map(continuityBreakKey)) : null;
+  return (model?.breaks ?? []).filter(item => !prior?.has(continuityBreakKey(item)));
+}
+
+function continuityBreaks(model: StageModelSnapshot): StageContinuityBreak[] {
+  if (!model.steps?.length || !model.samples?.length) return [];
   const breaks: StageContinuityBreak[] = [];
   for (const sm of model.samples) {
     if (!sm.sample.stored) continue;
@@ -566,7 +568,7 @@ export function stageContinuityOf(model: StageModelSnapshot | null, before?: Sta
             toChapter: to.chapter, ...(to.branch ? { toBranch: to.branch } : {}),
             fromStep: prev.step.key, toStep: step.key, sample: sm.sample.key, missing,
           };
-          if (!prior || !prior.has(continuityBreakKey(item))) breaks.push(item);
+          breaks.push(item);
         }
       }
       const gone = new Set(st.arrivals.filter(a => a.kind === 'leave').flatMap(a => a.occ));

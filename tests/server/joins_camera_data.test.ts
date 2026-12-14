@@ -360,7 +360,7 @@ test('START vs FINISH occlusion thresholds, mover vs receiver cut severity, and 
 });
 
 test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact write blast radius', async () => {
-  const { affectedStagesOf, stageContinuityOf, staleCamerasOf } = await import('../../server/frames/camera_contract.ts');
+  const { affectedStagesOf, stageContinuityOf, stageDigest, staleCamerasOf } = await import('../../server/frames/camera_contract.ts');
   type MiniGraph = Parameters<typeof staleCamerasOf>[0];
   const beforeGraph: MiniGraph = {
     joins: [
@@ -430,11 +430,11 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
       ]),
     }],
   };
-  assert.deepEqual(affectedStagesOf(stageModelBefore, stageModelBefore, ['a']), [
+  assert.deepEqual(affectedStagesOf(stageDigest(stageModelBefore), stageDigest(stageModelBefore), ['a']), [
     { chapter: 'S1', joins: ['a'], direct: true },
     { chapter: 'S2', joins: ['c'], direct: false },
   ], 'S1 is direct, S2 is downstream via uses, unrelated S3 stays clean');
-  assert.deepEqual(stageContinuityOf(stageModelBefore), [], 'continuous machine stages produce no breaks');
+  assert.deepEqual(stageContinuityOf(stageDigest(stageModelBefore)), [], 'continuous machine stages produce no breaks');
 
   const brokenModel = {
     ...stageModelBefore,
@@ -452,8 +452,8 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
       ]),
     }],
   };
-  assert.deepEqual(stageContinuityOf(brokenModel, stageModelBefore), [
+  assert.deepEqual(stageContinuityOf(stageDigest(brokenModel), stageDigest(stageModelBefore)), [
     { fromChapter: null, fromBranch: 'branch_a', toChapter: 'S2', fromStep: 'js_a', toStep: 'js_c', sample: 'A', missing: ['p2'] },
   ], 'departing tool is ignored, unnamed branch uses clean fromBranch without NUL, and new break is reported');
-  assert.deepEqual(stageContinuityOf(brokenModel, brokenModel), [], 'pre-existing continuity breaks are not repeated on unrelated writes');
+  assert.deepEqual(stageContinuityOf(stageDigest(brokenModel), stageDigest(brokenModel)), [], 'pre-existing continuity breaks are not repeated on unrelated writes');
 });

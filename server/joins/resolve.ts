@@ -25,6 +25,7 @@ import type { Copies } from './repeat.ts';
 import { copiesOf } from './repeat.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { guideSteps, planBeats, playedOperations, stepStates } from './guide.ts';
+import { PartSet } from './part_set.ts';
 
 export interface Hinged { axis: Vec3; origin: Vec3; angle: number; through: string[] }
 export interface Arrival {
@@ -88,7 +89,7 @@ export interface SampleModel {
   frames: Map<string, ResultFrame>
   instanceOf: Map<string, string>
   problems: Problem[]
-  present: Map<string, Set<string>>
+  present: Map<string, ReadonlySet<string>>
   installedInto: Map<string, { join: string; into: string; arrival: Arrival }>
   filterHits: Map<string, number>
   operations: Map<string, Operation[]>
@@ -2286,7 +2287,9 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
   const models: SampleModel[] = [];
   const steps: GuideStep[] = [];
   if (!structural.some(p => p.code === 'CYCLE')) {
-    for (const sample of samples) models.push(expandSample(project, graph, sample, walk));
+    const lists = new Map<number, string[][]>(), same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((p, i) => p === b[i]);
+    const shared = (list: string[]): string[] => { let h = list.length; for (const p of list) for (let i = 0; i < p.length; i++) h = (h * 31 + p.charCodeAt(i)) | 0; const known = lists.get(h) ?? []; lists.set(h, known); return known.find(other => same(other, list)) ?? (known.push(Object.freeze(list) as string[]), list); };
+    for (const sample of samples) { const m = expandSample(project, graph, sample, walk); for (const node of m.nodes.values()) for (const inst of node.instances) { inst.baseParts = shared(inst.baseParts); inst.partsAfter = shared(inst.partsAfter); } models.push(m); }
     oneMotionPerFamily(project, models);
     for (const m of models) m.frames = framesOf(m, project, graph);
     const base = { graph, project, walk, uses, chainStart, branchParent, chapterOf, problems, samples: models, steps };
@@ -2511,7 +2514,7 @@ function expandSample(project: Project, graph: Graph, given: Sample, walk: strin
       message: `${id} works on ${node.instances.length} instances and ${describeInstance(ctx, inst)} receives nothing: the instances of one join are copies that get the same work, never a tray`,
       alternatives: ['give the instances that get this work a base of their own (a selector or in)', 'take only those instances with count or in'] });
   }
-  const present = new Map<string, Set<string>>();
+  const present = new Map<string, ReadonlySet<string>>();
   const instanceOf = new Map<string, string>();
   const inPlace = new Set<string>();
   const parts = new Map<string, Set<string>>();
@@ -2519,7 +2522,7 @@ function expandSample(project: Project, graph: Graph, given: Sample, walk: strin
   for (const id of walk) {
     const node = ctx.nodes.get(id);
     if (!node?.exists) continue;
-    if (node.lifetime === 'step') { for (const inst of node.instances) present.set(`${id}|${inst.id}`, new Set([...inst.startParts, ...inst.baseParts])); continue; }
+    if (node.lifetime === 'step') { for (const inst of node.instances) present.set(`${id}|${inst.id}`, PartSet.of([...inst.startParts, ...inst.baseParts])); continue; }
     for (const inst of node.instances) {
       const mine = parts.get(inst.id) ?? new Set<string>();
       parts.set(inst.id, mine);
@@ -2528,7 +2531,7 @@ function expandSample(project: Project, graph: Graph, given: Sample, walk: strin
         if (!instanceOf.has(p)) instanceOf.set(p, inst.id);
       }
       const onBench = benchOf(inst.id);
-      present.set(`${id}|${inst.id}`, onBench ? new Set(mine) : new Set([...inPlace, ...mine]));
+      present.set(`${id}|${inst.id}`, PartSet.of(onBench ? mine : [...inPlace, ...mine]));
       for (const a of inst.arrivals) {
         if (a.kind === 'path') a.distance = len(a.legs[0] ?? [0, 0, 0]);
         else if (a.dir && !stateMove(a)) {
@@ -2545,7 +2548,7 @@ function expandSample(project: Project, graph: Graph, given: Sample, walk: strin
   return { sample, nodes: ctx.nodes, walk, owner: new Map([...ctx.claims].filter(([id])=>sample.occIds.has(id))), frames: new Map(), instanceOf, problems: ctx.problems, present, installedInto, filterHits: ctx.filterHits, operations: new Map(), initialPose: () => [0, 0, 0], posesAfter: new Map(), posesBefore: new Map(), copies: { instances: new Map(), windows: new Map(), classes: new Map() }, states: new Map() };
 }
 
-function connectionOrder(ctx: Ctx, walk: string[], present: Map<string, Set<string>>): void {
+function connectionOrder(ctx: Ctx, walk: string[], present: ReadonlyMap<string, ReadonlySet<string>>): void {
   const sample = ctx.sample.label;
   const arrivedAt = new Map<string, { join: string; order: number; blind: boolean }>();
   const blindArrivals = new Map<string, { at: number; order: number; receiver: ReadonlySet<string> }[]>();

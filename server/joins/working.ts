@@ -49,9 +49,17 @@ export function matrixQuaternion(m: Mat): number[] {
 }
 
 interface FrameTrack { id:string; target:string; channel:string; from:number[]; to:number[]; mid?:number[]; pivot?:number[]; pivotFrame?:{target:string;point:number[]}; startMs:number;durationMs:number;behaviors?:Record<string,unknown> }
+const rotatingTargets=new WeakMap<FrameTrack[],{seen:number;targets:Set<string>}>();
+function rotating(tracks:FrameTrack[]):Set<string>{
+  const known=rotatingTargets.get(tracks)??{seen:0,targets:new Set<string>()};
+  for(rotatingTargets.set(tracks,known);known.seen<tracks.length;known.seen++){ const t=tracks[known.seen]; if(t?.channel==='rotation') known.targets.add(t.target); }
+  return known.targets;
+}
 export function applyWorkingFrameTracks(tracks:FrameTrack[], sm:SampleModel, join:string, beats:Beat[], index:number, visible:Iterable<string>, beatKey:string, ms:number, from=0):void {
-  const own=(target:string,channel:'translation'|'rotation')=>tracks.slice(from).find(t=>t.target===target&&t.channel===channel);
-  const rotations=new Map(sm.rotationsBefore?.get(join));
+  const firstOwn=new Map<string,FrameTrack>();
+  let indexed=Math.min(from,tracks.length);
+  const own=(target:string,channel:'translation'|'rotation'):FrameTrack|undefined=>{ for(;indexed<tracks.length;indexed++){ const t=tracks[indexed] as FrameTrack, k=t.target+'\u0000'+t.channel; if(!firstOwn.has(k)) firstOwn.set(k,t); } return firstOwn.get(target+'\u0000'+channel); };
+  const before=sm.rotationsBefore?.get(join), turned=new Map<string,FrameRotation|undefined>(), rotations={get:(p:string)=>turned.has(p)?turned.get(p):before?.get(p),set:(p:string,r:FrameRotation)=>turned.set(p,r),delete:(p:string)=>turned.set(p,undefined)};
   const active=new Map<string,{op:Operation;from:Pose;to:Pose}>();
   for(let b=0;b<=index;b++) for(const move of beats[b]?.moves ?? []) for(const op of move.ops) {
     const ph=op.phases[move.phase];
@@ -79,7 +87,7 @@ export function applyWorkingFrameTracks(tracks:FrameTrack[], sm:SampleModel, joi
     const known=base??held??sm.rotationsBefore?.get(join)?.get(p);
     if(!known) continue;
     const r0=a?rotationAt(a.op,p,a.from):held, r1=a?rotationAt(a.op,p,a.to):held;
-    if(!a&&sameRotation(r0,undefined)&&sameRotation(r1,undefined)&&!tracks.some(t=>t.target==='occ|'+p&&t.channel==='rotation')) continue;
+    if(!a&&sameRotation(r0,undefined)&&sameRotation(r1,undefined)&&!rotating(tracks).has('occ|'+p)) continue;
     const pivot=(a?.op.hinge&&base)?transformPoint(invertRigid(base.matrix),a.op.hinge.origin):known.pivot;
     const correction=sub(transformPoint((r0?.matrix??IDENTITY),pivot),pivot);
     const target='occ|'+p;

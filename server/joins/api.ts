@@ -1,3 +1,4 @@
+import { sharingParts } from './part_set.ts';
 import fs from 'node:fs';
 import { acceptanceHistoryDigest } from './acceptance_history.ts';
 import path from 'node:path';
@@ -42,7 +43,7 @@ import type { Vec3 } from './vec.ts';
 import { round, roundVec, boxSize } from './vec.ts';
 import { must } from '../checked.ts';
 import { lookJoins, renderJoin, renderSamples, renderScope, inheritedCameraProblem, type LookProgress } from './render.ts';
-import { affectedCamerasOf, affectedStagesOf, cameraEditedJoins, stageContinuityOf, staleCamerasOf, zoomWithoutFocusLint } from '../frames/camera_contract.ts';
+import { affectedCamerasOf, affectedStagesOf, cameraEditedJoins, stageContinuityOf, stageDigest, staleCamerasOf, zoomWithoutFocusLint } from '../frames/camera_contract.ts';
 import { cameraData } from './camera_data.ts';
 import { hardwareLint, type LintFinding } from './hardware_lint.ts';
 import { playedOverlaps } from './played_overlap.ts';
@@ -181,7 +182,7 @@ export function checkGraph(project: Project, graph: Graph): Checked {
   }
   lastChecked = null;
   checkCounters.fresh++;
-  const base = buildMechanics(project, graph);
+  const base = sharingParts(() => buildMechanics(project, graph));
   const own = [...unknownParts(project, graph), ...omittedInUse(base.model)];
   const kept: Checked['kept'] = {};
   const checked = finishChecked(base, own, kept, graph);
@@ -925,7 +926,8 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       const reason = typeof req['reason'] === 'string' ? req['reason'].trim() : '';
       if (!reason) throw new Refused([{ code: 'WRITE_REASON_REQUIRED', message: 'Every graph write records reason: the physical purpose or presentation intent of this change' }]);
       const tb = clock();
-      const beforeRead = resolveGraph(project, graph), before = 'checked' in beforeRead ? beforeRead.checked : null;
+      let before = ((read: ReturnType<typeof resolveGraph>) => 'checked' in read ? read.checked : null)(resolveGraph(project, graph));
+      const resolvedBefore = !!before;
       timings['checkBefore'] = ms(tb);
       const inputIdentity = proofInputIdentity(project);
       const copy: CopyOffence[] = [];
@@ -945,6 +947,13 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       timings['reverse'] = ms(tr);
       const references = freshReferenceProblems(graph, applied.graph);
       add('reference', references);
+      const enforced = (r: InvariantReport) => r.violations.filter(x => x.invariant !== 3 && x.invariant !== 4);
+      const invariantsAt = (c: Checked, g: Graph): InvariantReport => checkInvariants(c.model, g, {}, c.kept.invariants ??= modelInvariants(c.model));
+      const standing = new Set((before?.raw ?? []).map(problemKey));
+      const standingViolations = new Set(before ? enforced(invariantsAt(before, graph)).map(violationKey) : []);
+      const partsBefore = (before?.model.samples ?? []).flatMap(sm => touched.flatMap(id => (sm.nodes.get(id)?.instances ?? []).flatMap(instance => instance.partsAfter)));
+      const stagesBefore = before ? stageDigest(before.model) : null;
+      before = null;
       const afterRead = resolveGraph(project, applied.graph), checked = 'checked' in afterRead ? afterRead.checked : null;
       const keys = { problems: references.map(problemKey), invariants: [] as string[] };
       if (!checked) add('unresolved', [(afterRead as { unresolved: Problem }).unresolved]);
@@ -952,13 +961,9 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         const tl = clock();
         add('forward', newForwardProblems(standingMembers, forwardMemberIdentities(checked.model), () => [...reverseAuthoringProblems(applied.graph, supplied), ...looseInstanceProblems(checked.model)], migrating).filter(p => !forwardJoins.some(f => f.join === p.join)));
         timings['reverse'] += ms(tl);
-        const standing = new Set((before?.raw ?? []).map(problemKey));
         const fresh = checked.raw.filter(p => !standing.has(problemKey(p)));
         add('graph', fresh);
       }
-      const enforced = (r: InvariantReport) => r.violations.filter(x => x.invariant !== 3 && x.invariant !== 4);
-      const invariantsAt = (c: Checked, g: Graph): InvariantReport => checkInvariants(c.model, g, {}, c.kept.invariants ??= modelInvariants(c.model));
-      const standingViolations = new Set(before ? enforced(invariantsAt(before, graph)).map(violationKey) : []);
       const freshViolationsOf = (r: InvariantReport) => enforced(r).filter(x => !standingViolations.has(violationKey(x)));
       const violations = (fresh: Violation[]): void => { add('invariant', fresh.map(asProblem)); keys.invariants.push(...fresh.map(violationKey)); };
       if (checked) violations(freshViolationsOf(invariantsAt(checked, applied.graph)).filter(x => x.invariant !== 5));
@@ -986,8 +991,8 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       const committed = commitGraph(dataset, expected, current => {
         if (JSON.stringify(current) !== JSON.stringify(graph) || proofInputIdentity(project) !== inputIdentity) throw new Refused([{ code: 'PROOF_INPUTS_CHANGED', message: 'The graph or physical inputs changed during the write, nothing was written' }]);
         record['touched'] = touched;
-        const parts = new Set<string>();
-        for (const c of [before, checked]) for (const sm of c?.model.samples ?? []) for (const id of touched) for (const instance of sm.nodes.get(id)?.instances ?? []) for (const p of instance.partsAfter) parts.add(p);
+        const parts = new Set<string>(partsBefore);
+        for (const sm of checked?.model.samples ?? []) for (const id of touched) for (const instance of sm.nodes.get(id)?.instances ?? []) for (const p of instance.partsAfter) parts.add(p);
         record['anchors'] = { joins: touched, parts: [...parts].sort(), positions: Object.keys({ ...graph.positions, ...applied.graph.positions }).filter(k => JSON.stringify(graph.positions[k]) !== JSON.stringify(applied.graph.positions[k])), presentation: applied.presentation ?? [] };
         record['physical'] = physical;
         record['physicalInputs'] = inputIdentity;
@@ -997,13 +1002,15 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       const tm = clock();
       const migration = checked ? migrationOf(applied.graph, checked.model, supplied, false) : {};
       timings['migration'] = ms(tm);
-      const findings = found.map(f => findingOf(f.problem, f.kind, checked?.model ?? before?.model ?? null));
+      const findingModel = checked?.model ?? (resolvedBefore ? checkGraph(project, graph).model : null);
+      const findings = found.map(f => findingOf(f.problem, f.kind, findingModel));
       const tlint = clock();
       const camEdited = cameraEditedJoins(graph, applied.graph, applied.presentation ?? []);
       const affectedCameras = affectedCamerasOf(applied.graph, checked?.model ?? null, camEdited, graph);
       const staleCameras = staleCamerasOf(graph, applied.graph, checked?.model ?? null, touched, camEdited);
-      const affectedStages = before && checked ? affectedStagesOf(before.model, checked.model, touched) : [];
-      const stageContinuity = checked ? stageContinuityOf(checked.model, before?.model ?? null) : [];
+      const stagesAfter = checked ? stageDigest(checked.model) : null;
+      const affectedStages = stagesBefore && stagesAfter ? affectedStagesOf(stagesBefore, stagesAfter, touched) : [];
+      const stageContinuity = stagesAfter ? stageContinuityOf(stagesAfter, stagesBefore) : [];
       const lint = checked ? lintFindings([...hardwareLint(checked.model, touched, applied.graph), ...zoomWithoutFocusLint(applied.graph, camEdited, checked.model)], checked.model) : [];
       timings['lint'] = ms(tlint);
       return answer({
@@ -1530,7 +1537,7 @@ async function guideOf(project: Project, graph: Graph, inputs: string, keep: boo
   done('check', tc);
   const loose = looseInstanceProblems(checked.model).filter(p => !forward.some(f => f.join === p.join));
   const t2 = clock();
-  const compiled = compileGraph(checked.model, { beatMs });
+  const compiled = sharingParts(() => compileGraph(checked.model, { beatMs }));
   const tt = clock();
   frameCopies(compiled.doc, new Set(compiled.cameraSlots.filter(s => s.keepsView).map(s => s.key)));
   const copyViews = layoutCopyGrids(compiled.doc, compiled.copyLayouts);

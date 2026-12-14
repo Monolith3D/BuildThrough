@@ -3,7 +3,7 @@ import type { Arrival, GraphModel, Instance, SampleModel } from './resolve.ts';
 import type { Beat, Operation } from './operations.ts';
 import { beatsOf } from './operations.ts';
 import type { RunLayout, SegmentOf } from './operations.ts';
-import type { Graph } from './model.ts';
+import type { Graph, Join } from './model.ts';
 import { literalOf, movesInUnit, presentationOf, resultUses, statesUnit, teachingOf } from './model.ts';
 import { instanceKey, windowKey } from './repeat.ts';
 import { occurrenceTarget,isStandIn,realOf } from './tools.ts';
@@ -12,6 +12,7 @@ import { narrationDuplicateTarget,narrationPatternId } from '../../core/narratio
 import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { groundFacesOf } from './ground.ts';
 import { sampleHasOccurrence } from './project.ts';
+import { PartSet } from './part_set.ts';
 import { singularName } from './copy.ts';
 import type { Box, Vec3 } from './vec.ts';
 import { cross,dot,transformBox } from './vec.ts';
@@ -43,16 +44,17 @@ export interface StepState {
   arrivals: Arrival[]
   finished: Instance[]
   represented?: Represented[]
-  away?: Set<string>
-  hiddenInstalled?: Set<string>
-  start: Set<string>
-  finish: Set<string>
+  away?: ReadonlySet<string>
+  hiddenInstalled?: ReadonlySet<string>
+  start: ReadonlySet<string>
+  finish: ReadonlySet<string>
   plan: Beat[]
   authoredPlan?: Beat[]
-  beats: Set<string>[]
+  beats: ReadonlySet<string>[]
   bench: boolean
 }
 
+type DraftState = Omit<StepState, 'active' | 'start' | 'finish' | 'away' | 'hiddenInstalled'> & { start: Set<string>; finish: Set<string>; away?: Set<string>; hiddenInstalled?: Set<string> };
 export const stepJoin = (model: Pick<GraphModel, 'graph'>, id: string): boolean => { const v = model.graph.joins.find(j => j.id === id)?.verb; return !!v && v !== 'given' && v !== 'reference' && v !== 'smart'; };
 export const stageKeyOf = (model: Pick<GraphModel, 'chapterOf' | 'chainStart'>, id: string): string => model.chapterOf.get(id) ?? '\u0000' + (model.chainStart.get(id) ?? id);
 
@@ -116,10 +118,12 @@ export function playedArrivals(sm: SampleModel, join: string, inst: Instance): A
 export function stepStates(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleModel, steps: readonly GuideStep[]): Map<string, StepState> {
   const out = new Map<string, StepState>();
   const walkAt = new Map(model.walk.map((id, i) => [id, i]));
-  const fixtures = (upTo: number): string[] => model.walk.slice(0, upTo + 1).filter(id => !stepJoin(model, id)).flatMap(id => (sm.nodes.get(id)?.instances ?? []).flatMap(i => i.startParts).filter(id=>sm.sample.occIds.has(id)));
+  const verbs = new Map<string, Join['verb']>([...model.graph.joins].reverse().map(join => [join.id, join.verb]));
+  const fixed: string[] = [], fixedUpTo = model.walk.map(id => { const verb = verbs.get(id); if (!verb || verb === 'given' || verb === 'reference' || verb === 'smart') for (const i of sm.nodes.get(id)?.instances ?? []) for (const p of i.startParts) if (sm.sample.occIds.has(p)) fixed.push(p); return fixed.length; });
+  const fixtures = (upTo: number): string[] => fixed.slice(0, fixedUpTo[Math.min(upTo, fixedUpTo.length - 1)] ?? 0);
   const installed = new Set<string>();
   const isBench = (inst: Instance): boolean => sm.frames.get(inst.id)?.kind === 'bench';
-  let previous: { stage: string; finish: Set<string>; bench: boolean; join: string; context: StepState['context'] } | null = null;
+  let previous: { stage: string; finish: ReadonlySet<string>; bench: boolean; join: string; context: StepState['context'] } | null = null;
   const continued = (step: GuideStep): boolean => !!previous && previous.stage === step.stage && presentationOf(model.graph, step.join).continues === previous.join;
   const movedBy = new Map<string, Set<string>>();
   for (const step of steps) {
@@ -137,7 +141,7 @@ export function stepStates(model: Pick<GraphModel, 'graph' | 'walk'>, sm: Sample
   steps.forEach((step, index) => {
     if (step.stage !== away.stage) away = { stage: step.stage, parts: new Set<string>(), inPlace: new Set<string>() };
     for (const p of movedBy.get(step.key) ?? []) { away.parts.delete(p); away.inPlace.delete(p); }
-    const takenLater = new Set(steps.slice(index + 1).filter(st => st.stage === step.stage).flatMap(st => [...(movedBy.get(st.key) ?? [])]));
+    const takenLater = (): ReadonlySet<string> => new Set(steps.slice(index + 1).filter(st => st.stage === step.stage).flatMap(st => [...(movedBy.get(st.key) ?? [])]));
     const state = stateOf(step, takenLater);
     if (away.parts.size) {
       for (const set of [state.start, state.finish]) for (const p of away.parts) set.delete(p);
@@ -152,18 +156,19 @@ export function stepStates(model: Pick<GraphModel, 'graph' | 'walk'>, sm: Sample
     const active = !!state.played || !!state.smart || (step.kind === 'copies'
       ? !!state.represented?.length
       : state.finished.length > 0 && (introduces || !!state.represented?.length));
-    out.set(step.key, { ...state, active });
-    previous = { stage: step.stage, finish: gone.size ? new Set([...state.finish].filter(p => !gone.has(p))) : state.finish, bench: state.bench, join: step.join, context: state.context };
+    const kept: StepState = { ...state, start: PartSet.of(state.start), finish: PartSet.of(state.finish), ...(state.away ? { away: PartSet.of(state.away) } : {}), ...(state.hiddenInstalled ? { hiddenInstalled: PartSet.of(state.hiddenInstalled) } : {}), active };
+    out.set(step.key, kept);
+    previous = { stage: step.stage, finish: gone.size ? new Set([...state.finish].filter(p => !gone.has(p))) : kept.finish, bench: state.bench, join: step.join, context: state.context };
   });
   return out;
 
-  function stateOf(step: GuideStep, takenLater: ReadonlySet<string>): Omit<StepState, 'active'> {
+  function stateOf(step: GuideStep, takenLater: () => ReadonlySet<string>): DraftState {
     const node = sm.nodes.get(step.join);
     const at = walkAt.get(step.join) ?? 0;
     const inPlace = new Set([...installed, ...fixtures(at)]);
     const there = (inst: Instance): string[] => [...(sm.present.get(`${step.join}|${inst.id}`) ?? [])].filter(p => inPlace.has(p));
     const own = (inst: Instance): string[] => [...inst.startParts, ...inst.baseParts];
-    let state: Omit<StepState, 'active'>;
+    let state: DraftState;
     const sets = Object.entries(node?.join.sets ?? {}).filter(([k]) => sm.nodes.get(k)?.exists);
     const inUnit = node?.join.verb === 'actuate' || node?.join.verb === 'push' || statesUnit(node?.join);
     const smartOf = (played: Instance | null): Pick<StepState, 'smart'> => sets.length && step.kind === 'taught' && (played || !inUnit) ? { smart: Object.fromEntries(sets) } : {};
@@ -195,12 +200,12 @@ export function stepStates(model: Pick<GraphModel, 'graph' | 'walk'>, sm: Sample
       const all = node?.exists ? [...node.instances] : [];
       const bench = all.length > 0 && all.every(isBench);
       if (bench) {
-        const represented = representedCopies(sm, step.join, all, takenLater);
+        const represented = representedCopies(sm, step.join, all, takenLater());
         const hidden = new Set(represented.flatMap(r => r.copies.flat()));
         const start = new Set(all.flatMap(i => i.partsAfter).filter(p => !hidden.has(p)));
         state = { played: null, arrivals: [], finished: all, represented, start, finish: new Set(start), plan: [], beats: [], bench };
       } else {
-        const represented = representedCopies(sm, step.join, all, takenLater);
+        const represented = representedCopies(sm, step.join, all, takenLater());
         const hidden = new Set(represented.flatMap(r => r.copies.flat()));
         const start = new Set([...inPlace, ...all.flatMap(there), ...all.flatMap(i => i.partsAfter)].filter(p => !hidden.has(p)));
         state = { played: null, arrivals: [], finished: all, represented, start, finish: new Set(start), plan: [], beats: [], bench };
@@ -244,7 +249,7 @@ export function planBeats(graph: Graph, sm: SampleModel, steps: readonly GuideSt
     const shown = new Set(state.start);
     state.beats = state.plan.map(beat => {
       if (!beat.continues) for (const p of beat.workingSet) shown.add(p);
-      return new Set(shown);
+      return PartSet.of(shown);
     });
   }
 }
