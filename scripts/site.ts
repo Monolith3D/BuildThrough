@@ -200,10 +200,13 @@ export function siteSettings(profile: Profile, folders: readonly string[]): Row 
   return settings;
 }
 
+function placedCards(report: string): [string, { project: string; inputs: string; from: string | null }][] {
+  return Object.entries(((JSON.parse(fs.readFileSync(report, 'utf8')) as { verification?: { cards?: Record<string, { project: string; inputs: string; from: string | null }> } }).verification?.cards) ?? {});
+}
+
 function missingCards(report: string, settings: Row): WantedCard[] {
-  const cards = ((JSON.parse(fs.readFileSync(report, 'utf8')) as { verification?: { cards?: Record<string, { project: string; inputs: string; from: string | null }> } }).verification?.cards) ?? {};
   const presentation = (settings['projectPresentation'] ?? {}) as Record<string, { thumbnailConfig?: unknown } | undefined>;
-  return Object.entries(cards).filter(([, card]) => card.from === null).map(([dataset, card]) => {
+  return placedCards(report).filter(([, card]) => card.from === null || card.from === 'stale').map(([dataset, card]) => {
     const code = presentation[card.project]?.thumbnailConfig;
     return { dataset, project: card.project, inputs: card.inputs, code: typeof code === 'string' ? code : '' };
   });
@@ -270,12 +273,17 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   if (runPackager(packaging) !== 0) return 1;
   const wanted = missingCards(report, settings);
   if (wanted.length) {
-    await siteHooks.captureCards(out, wanted, store);
-    for (const card of wanted) process.stdout.write(`card ${card.dataset}: captured into ${path.join(store, card.dataset, card.inputs)}.jpg (its record beside it)\n`);
+    try {
+      await siteHooks.captureCards(out, wanted, store);
+      for (const card of wanted) process.stdout.write(`card ${card.dataset}: captured into ${path.join(store, card.dataset, card.inputs)}.jpg (its record beside it)\n`);
+    } catch (error) {
+      process.stderr.write(`site.ts: rendering project picker thumbnails for ${wanted.map(card => card.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
     if (runPackager(packaging) !== 0) return 1;
     const left = missingCards(report, settings).map(card => card.dataset);
     if (left.length) {
-      process.stderr.write(`site.ts: no card placed for ${left.join(', ')} after capturing it\n`);
+      process.stderr.write(`site.ts: no current project picker thumbnail placed for ${left.join(', ')} after rendering it\n`);
       return 1;
     }
   }

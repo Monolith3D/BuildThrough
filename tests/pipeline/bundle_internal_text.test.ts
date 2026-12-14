@@ -188,10 +188,57 @@ test('path helpers, fnmatch, provenance stripping, leak detectors, forbidden pat
   assert.equal(deployPolicy.forbiddenBundlePathReason('docs/part.STEP'), 'forbidden bundle extension');
   assert.equal(deployPolicy.forbiddenBundlePathReason('a\\authoring\\tool.js'), 'forbidden bundle path');
   assert.equal(deployPolicy.forbiddenBundlePathReason('variants/projects/demo/manifest.json'), null);
+  for (const diagPath of [
+    'diagnostics/status.json', 'DIAGNOSTICS/status.json', 'reports/site.json', 'audit/check.json', 'known-issues.json',
+    'variants/internal-issues.json', 'ui-issues.json', 'stale-cards.json', 'site.report.json',
+    'variants/projects/demo/thumbnail.json',
+  ]) {
+    assert.ok(deployPolicy.forbiddenBundlePathReason(diagPath), `expected diagnostic path to be refused: ${diagPath}`);
+  }
 
   // Importmap parsing handles valid, single-quoted, malformed, and missing tags.
   assert.deepEqual(deployPolicy.importmapImports("<script type='importmap'>{\"imports\":{\"three\":\"./t.js\"}}</script>"), { three: './t.js' });
   assert.deepEqual(deployPolicy.importmapImports('<script type="importmap">{bad json}</script>'), {});
   assert.deepEqual(deployPolicy.importmapImports('<script type="importmap">{"imports":123}</script>'), {});
   assert.deepEqual(deployPolicy.importmapImports('<html></html>'), {});
+});
+
+test('packaging refuses internal pipeline diagnostics in shipped UI text, JSON data and bundle manifests', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-verify-diagnostics-'));
+  try {
+    fs.mkdirSync(path.join(out, 'builder'), { recursive: true });
+    fs.mkdirSync(path.join(out, 'variants'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'builder', 'notice.js'),
+      'export const id = "internal-issues", msg = "Internal UI issue list: stale thumbnail detected after skipped capture";\n');
+    fs.writeFileSync(path.join(out, 'variants', 'state.json'),
+      JSON.stringify({ ok: true, nested: { STALE_CARDS: ['demo'], knownIssues: ['capture skipped'] } }));
+    fs.writeFileSync(path.join(out, 'variants', 'escaped.json'),
+      '{"message":"stale thumbna\\u0069l","fallback":"Thumbnail capture failed. Using the previous image.","skip":"Thumbnail capture skipped"}');
+    const found: string[] = [];
+    packager.verifyTextPrivacy(out, found);
+    assert.ok(found.some(v => v.includes('pipeline diagnostic wording') && v.includes('builder/notice.js')), found.join(' | '));
+    assert.ok(found.some(v => v.includes('internal pipeline diagnostic JSON field shipped: variants/state.json:nested/STALE_CARDS')), found.join(' | '));
+    assert.ok(found.some(v => v.includes('internal pipeline diagnostic JSON field shipped: variants/state.json:nested/knownIssues')), found.join(' | '));
+    assert.ok(found.some(v => v.includes('stale thumbnail') && v.includes('variants/escaped.json (decoded JSON)')), found.join(' | '));
+    assert.ok(found.some(v => v.includes('capture failed') && v.includes('variants/escaped.json')), found.join(' | '));
+    assert.ok(found.some(v => v.includes('capture skipped') && v.includes('variants/escaped.json')), found.join(' | '));
+
+    fs.writeFileSync(path.join(out, 'builder', 'notice.js'),
+      'export const msg = "The bill of materials could not be fetched for this build.";\n');
+    fs.writeFileSync(path.join(out, 'variants', 'state.json'), JSON.stringify({ datasets: ['demo'] }));
+    fs.rmSync(path.join(out, 'variants', 'escaped.json'));
+    const clean: string[] = [];
+    packager.verifyTextPrivacy(out, clean);
+    assert.deepEqual(clean, [], 'user-facing bundle error messages remain allowed');
+
+    const rows = packager.manifest(out);
+    fs.writeFileSync(path.join(out, packager.MANIFEST_NAME), JSON.stringify({
+      schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: ['demo'], files: rows, staleCards: ['demo'],
+    }));
+    const manifestViolations: string[] = [];
+    packager.verifyManifest(out, manifestViolations);
+    assert.ok(manifestViolations.some(v => v.includes(`unexpected ${packager.MANIFEST_NAME} fields`)), manifestViolations.join(' | '));
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
 });

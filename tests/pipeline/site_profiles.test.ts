@@ -177,6 +177,26 @@ test('the command packages the profile\'s project folders in its order, captures
     placed = null;
     siteHooks.captureCards = () => Promise.resolve([]);
     assert.equal(await buildSite(file, out, cache), 1, 'a card still missing after its capture fails');
+    placed = 'stale';
+    shipped = ['widget'];
+    calls.length = 0;
+    captured.length = 0;
+    siteHooks.captureCards = (bundle, wanted, store) => { captured.push([bundle, wanted, store]); placed = 'store'; return Promise.resolve([]); };
+    assert.equal(await buildSite(file, out, cache), 0, 'a stale thumbnail is re-rendered and replaced during the site build');
+    assert.equal(calls.length, 3, 're-packaged and verified after rendering the stale thumbnail');
+    assert.equal(captured.length, 1, 'capture runs for a stale thumbnail');
+    placed = 'stale';
+    calls.length = 0;
+    siteHooks.captureCards = () => Promise.reject(new Error('no GPU'));
+    assert.equal(await buildSite(file, out, cache), 1, 'a failed thumbnail render fails the site build instead of shipping a stale picture');
+    assert.equal(calls.length, 1, 'does not re-package or verify after a failed render');
+    placed = 'stale';
+    calls.length = 0;
+    siteHooks.captureCards = () => Promise.resolve([]);
+    assert.equal(await buildSite(file, out, cache), 1, 'a stale thumbnail left unreplaced after rendering fails the site build');
+    placed = null;
+    siteHooks.captureCards = () => Promise.reject(new Error('no GPU'));
+    assert.equal(await buildSite(file, out, cache), 1, 'a failed capture with no earlier one fails the build');
   } finally {
     Object.assign(siteHooks, saved);
     if (env === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = env;

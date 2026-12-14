@@ -95,7 +95,7 @@ export function renderProjectThumbnail(fit:ThumbnailFit):string{
     applyCanonicalConfigureState({baseline:true});
     ST.spreadRoot.updateMatrixWorld(true);
     const samples=fit.fitSamples({asIs:true});
-    if(!samples.pts.length) throw new ProjectThumbnailBlankError('project thumbnail capture skipped: nothing is visible to frame in this build');
+    if(!samples.pts.length) throw new ProjectThumbnailBlankError('project thumbnail has nothing visible to frame in this build');
     ST.fitAspect=TILE_CROP_ASPECT;
     if(perspective){ perspective.aspect=TILE_CROP_ASPECT; perspective.updateProjectionMatrix(); }
     fit.fitTo(samples, projectPictureDir(String(PROJECT_STATE.projKey||'')), 1, {cover:PROJECT_TILE_COVER, normalized:false});

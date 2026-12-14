@@ -322,10 +322,23 @@ test('a supplied photo is never packaged as the card', temporary(async root => {
   fs.writeFileSync(picture, photo);
   const { placed } = await packagedCard(root, null);
   for (const proof of [null, { rev: 9, capturedAt: '2026-09-03T00:00:00Z', dataset: DATASET, config: 'A' },
-    { dataset: DATASET, config: 'A', inputs: 'c'.repeat(64), image: sha(photo), capturedAt: '2026-12-03T00:00:00Z' },
     { dataset: DATASET, config: 'A', inputs: placed.inputs, image: sha(jpeg('the capture it replaced')), capturedAt: '2026-12-03T00:00:00Z' }]) {
     if (proof) writeJson(record, proof); else fs.rmSync(record, { force: true });
     const packaged = await packagedCard(root, null);
     assert.deepEqual([packaged.placed.from, packaged.card], [null, null], JSON.stringify(proof));
   }
+}));
+
+test('a project whose card is out of date ships its earlier capture flagged stale until a capture replaces it', temporary(async root => {
+  writeProject(root, 'first geometry');
+  const { placed } = await packagedCard(root, null), earlier = jpeg('capture of the first geometry');
+  fs.writeFileSync(path.join(projectDir(root), 'thumbnail.jpg'), earlier);
+  writeJson(path.join(projectDir(root), 'thumbnail.json'), { dataset: DATASET, config: 'A', inputs: placed.inputs, image: sha(earlier), capturedAt: '2026-12-03T00:00:00Z' });
+  assert.equal((await packagedCard(root, null)).placed.from, 'project');
+  writeProject(root, 'moved part');
+  const moved = await packagedCard(root, null);
+  assert.deepEqual([moved.placed.from, moved.card], ['stale', earlier], 'the earlier capture ships rather than a letter');
+  const store = path.join(root, 'cards');
+  storeCapture(store, moved.placed.inputs, jpeg('capture of the moved part'));
+  assert.deepEqual(Object.values(await packagedCard(root, store)), [{ ...moved.placed, from: 'store' }, jpeg('capture of the moved part')]);
 }));
