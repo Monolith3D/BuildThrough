@@ -577,7 +577,7 @@ export function gateGuide(raw: unknown, graph?: Graph, options: GateOptions = {}
       const c=gateContext(doc,graph,options);
       if(graph && (doc.dataset!==graph.dataset || (doc.seq.authority?.joinGraphRev!==undefined && doc.seq.authority.joinGraphRev!==graph.rev))) failures.push(fail('chapters','GRAPH_REV_MISMATCH','The compiled guide and its graph must name the same dataset and revision'));
       const rules=[checkCameras,checkFocusShown,checkCameraClear,checkMotion,checkTiming,checkChapters,checkOffsets,checkVisibility,checkCopy];
-      for(const rule of rules) failures.push(...rule(c));
+      for(const rule of rules) for(const found of rule(c)) failures.push(found);
     } catch(error) {
       failures.push(fail('chapters','GATE_INPUT_INVALID',error instanceof Error?error.message:String(error)));
     }
