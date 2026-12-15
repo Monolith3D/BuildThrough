@@ -47,9 +47,11 @@ export interface GantryBeltLengths {
 }
 
 export interface SizedScene { write(): string; undo(): void; errors: string[] }
+export interface DatumBounds { min: [number, number, number]; max: [number, number, number] }
 interface SizingEngine {
   plan(doc: SizingDocument, size: GantrySize): SizedScene;
   beltLengths(doc: SizingDocument, config: Record<string, unknown> | null | undefined, x: number, y: number): GantryBeltLengths;
+  datumBounds?(doc: SizingDocument, occId: string, path: string, size: GantrySize, config: Record<string, unknown>, baseBox: () => DatumBounds | null): DatumBounds | null;
 }
 let engine: SizingEngine | null = null;
 export function registerSizingEngine(value: SizingEngine | null) { engine = value; }
@@ -151,6 +153,13 @@ let sized: { key: string; scene: SizedScene; boxKey: string } | null = null;
 let pending = false;
 
 export function configureSizingActive() { return !!sized; }
+
+export function sizedDatumBounds(occId: string, path: string, baseBox: () => DatumBounds | null): DatumBounds | null {
+  const size = chosenGantrySize();
+  if (!engine?.datumBounds || !sizingDoc || !size) return baseBox();
+  const live = configureSizingActive();
+  return engine.datumBounds(sizingDoc, occId, path, size, CONFIGURATION_STATE.treeCfg || {}, live ? () => null : baseBox) ?? baseBox();
+}
 export function configureSizingBoxKey() { return sized ? sized.boxKey : ''; }
 
 export function restoreConfigureBaseline() {

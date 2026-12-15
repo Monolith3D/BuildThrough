@@ -1,4 +1,4 @@
-import { MEMBER_JOIN, parseMemberIds } from './composition.js';
+import { MEMBER_JOIN, parseMemberIds } from './member-ids.js';
 import { at, must } from './checked.js';
 
 export type BuilderRouteView = 'projects' | 'builder' | 'config' | 'deliv' | 'guide' | 'preview' | 'intro' | 'about' | 'primer';

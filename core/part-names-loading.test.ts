@@ -1,6 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {loadPartNames,partNamesDocument,setPartNames,tablePartName} from './part-names.js';
+import {loadPartNames,partNamesDocument,partOrdering,readPartNames,setPartNames,tablePartName} from './part-names.js';
+
+test('reading contributor files never replaces the active project table',async()=>{
+ const oldFetch=globalThis.fetch;
+ const owner={version:1,names:{},ordering:{Plate:{file:'owner.stl'}}};
+ setPartNames(owner);
+ try{
+  globalThis.fetch=async()=>Response.json({version:1,names:{},ordering:{Plate:{file:'other.stl'}}});
+  const other=await readPartNames('variants/projects/other/');
+  assert.equal(partOrdering('Plate',other)?.file,'other.stl');
+  assert.equal(partOrdering('Plate')?.file,'owner.stl');
+  globalThis.fetch=async()=>Response.json({version:1,names:{},ordering:{Plate:{file:123}}});
+  assert.equal(await readPartNames('variants/projects/invalid/'),null);
+  assert.equal(partNamesDocument(),owner);
+ }finally{globalThis.fetch=oldFetch;setPartNames(null);}
+});
 
 test('an explicitly absent optional names table makes no request and clears the prior project',async()=>{
  const oldFetch=globalThis.fetch;

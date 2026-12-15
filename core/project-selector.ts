@@ -3,6 +3,7 @@ import { SETTINGS_STATE } from './state-settings.js';
 import { asRecord } from './doc-check.js';
 import { DATASETS } from './datasets.js';
 import { PROJECTS } from './projects.js';
+import type { CompositionRulesDocument } from './composition.js';
 
 export const PROJECT_SELECTOR_SURFACE = 'builder.project-selector';
 export interface SelectorCrumb {
@@ -29,7 +30,8 @@ export interface BuildPart {
   guide: boolean;
   project?: string;
   pin?: PartPin;
-  context?: Record<string, string[]>
+  context?: Record<string, string[]>;
+  rules?: CompositionRulesDocument
 }
 interface ProjectSelectorHooks {
   projectsAddress(): string;

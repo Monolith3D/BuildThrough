@@ -121,10 +121,10 @@ function tagVariant(vi: number, vkey: string, info: { parts?: ManifestPart[] }, 
 export function setBuildState(spec: BuildSpec | null | undefined) {
   setModel('BUILD', spec || null);
   const frame = frameScene?.syncFrameScene() ?? null;
-  syncContributorsHook?.();
   const gantryChanged = printerGantry?.syncPrinterGantry() ?? false;
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
+  syncContributorsHook?.();
   if (gantryChanged || (frame && (frame.created || frame.removed || frame.hardwareAdded || frame.hardwareRemoved))) refreshBuildKeep(MODEL_STATE.BUILD);
   if (SEQUENCE_STATE.SEQ && Array.isArray(SEQUENCE_STATE.SEQ.steps)) setCursor('cur', Math.max(0, Math.min(CURSOR_STATE.cur, Math.max(0, SEQUENCE_STATE.SEQ.steps.length - 1))));
   return SEQUENCE_STATE.SEQ;
@@ -220,7 +220,7 @@ function projectDocumentRequests(ds: DatasetRow, manifestPath: string) {
 }
 
 export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise<void> {
-  registerAnchorSlot();
+  setSlots([anchorSlot()]);
   if (!PROJECT_STATE.DS || PROJECT_STATE.DS.empty) {
     hooks.loadUI?.();
     setModel('APPR', {});
