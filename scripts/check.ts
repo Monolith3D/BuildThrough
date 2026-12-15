@@ -314,7 +314,6 @@ function writeExternalLintTsconfig(holder: string, dirs: readonly string[]): str
   const file = path.join(holder, 'tsconfig.tests.ext.json');
   fs.writeFileSync(file, JSON.stringify({
     extends: path.join(ROOT, 'tsconfig.tests.json'),
-    compilerOptions: { typeRoots: [path.join(ROOT, 'node_modules/@types')], paths: { '@builder/*': [path.join(ROOT, '*')], '*': [path.join(ROOT, 'node_modules/@types/*'), path.join(ROOT, 'node_modules/*')] } },
     include: dirs.flatMap(dir => [path.join(dir, '**/*.test.ts'), path.join(dir, '**/*.support.ts')]),
   }));
   return file;
