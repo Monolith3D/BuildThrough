@@ -417,3 +417,41 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     if (priorMod) DATASETS['mod-a'] = priorMod; else delete DATASETS['mod-a'];
   }
 });
+
+test('a mount anchor that follows the add-on\'s own options seats each stack height flush, and the checker refuses an uncovered choice', async () => {
+  const { seatPlacements } = await import('./contributors.js');
+  const { validateMatrixDocument } = await import('./matrix-document.js');
+  const seats = [{ id: 'seat-a', at: [100, 50, 30] }];
+  const anchors = [{ when: { height: ['T'] }, at: [0, 0, 20] }, { at: [0, 0, 10] }];
+  const mount = { seats: ['seat-a'], stack: ['x'], anchors };
+  const landed = (height: string, z: number) => must(seatPlacements({ seats } as never, mount as never, {}, {}, { height })[0], height)
+    .elements.slice(12, 15).map((value, index) => Math.round(value + (index === 2 ? z : 0)));
+  assert.deepEqual(landed('T', 20), [100, 50, 30], 'the tall stack\'s anchor lands on the seat');
+  assert.deepEqual(landed('S', 10), [100, 50, 30], 'the short stack\'s anchor lands on the seat, the fallback anchor matching');
+  assert.deepEqual(seatPlacements({ seats } as never, { seats: ['seat-a'], stack: ['x'], at: [0, 0, 10] } as never, {}, {}).length, 1, 'a single anchor still places the stack');
+
+  const doc = (mounted: unknown, rows: unknown[] = []) => ({ version: 1, sections: [], rows, mount: mounted, axes: [
+    { id: 'height', values: [{ code: 'T', default: true }, { code: 'S' }] }, { id: 'lid', values: [{ code: 'N', default: true }, { code: 'Y' }] }] });
+  assert.deepEqual(validateMatrixDocument(doc(mount)), []);
+  assert.deepEqual(validateMatrixDocument(doc({ seats: ['seat-a'], stack: ['x'], at: [0, 0, 10] })), [], 'a single unconditional anchor stays valid');
+  assert.deepEqual(validateMatrixDocument(doc({ ...mount, anchors: [anchors[0]] })), ['mount.anchors: no anchor matches height S']);
+  const byLid = [{ when: { height: ['T'] }, at: [0, 0, 20] }, { when: { height: ['S'], lid: ['N'] }, at: [0, 0, 10] }];
+  assert.deepEqual(validateMatrixDocument(doc({ ...mount, anchors: byLid })), ['mount.anchors: no anchor matches height S, lid Y']);
+  const lidNeedsTall = [{ id: 'opt_lid_Y', kind: 'option', optAxis: 'lid', optCode: 'Y', cells: { height: { S: 'out' } } }];
+  assert.deepEqual(validateMatrixDocument(doc({ ...mount, anchors: byLid }, lidNeedsTall)), [], 'a choice the tree\'s rules rule out needs no anchor');
+  assert.deepEqual(validateMatrixDocument(doc({ ...mount, at: [0, 0, 1] })), ['mount.anchors: replaces at and rotate: give one or the other']);
+  assert.deepEqual(validateMatrixDocument(doc({ ...mount, anchors: [{ when: { depth: ['D'] } }] })), ['mount.anchors[0].when.depth: names a field the tree does not have']);
+});
+
+test('anchor coverage follows the rules of every field, and a malformed tree gets diagnostics instead of a throw', async () => {
+  const { validateMatrixDocument } = await import('./matrix-document.js');
+  const mount = { seats: ['seat-a'], stack: ['x'], anchors: [{ when: { a: ['A'] }, at: [0, 0, 10] }] };
+  const axes = [{ id: 'a', values: [{ code: 'A', default: true }, { code: 'B' }] }, { id: 'b', values: [{ code: 'X', default: true }] }];
+  const rows = [{ id: 'opt_b_X', kind: 'option', optAxis: 'b', optCode: 'X', cells: { a: { B: 'out' } } }];
+  assert.deepEqual(validateMatrixDocument({ version: 1, sections: [], axes, rows, mount }), [], 'a B no choice can reach needs no anchor');
+  assert.deepEqual(validateMatrixDocument({ version: 1, sections: [], axes, rows: [], mount }), ['mount.anchors: no anchor matches a B'], 'a reachable B still does');
+  for (const malformed of [undefined, {}, [null]]) {
+    const problems = validateMatrixDocument({ version: 1, sections: [], rows: [], axes: malformed, mount: { seats: ['seat-a'], stack: ['x'], anchors: [{}] } });
+    assert.ok(problems.length, `axes ${JSON.stringify(malformed)} is reported, not thrown`);
+  }
+});

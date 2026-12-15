@@ -13,7 +13,7 @@ import { configCode, matrixAxes, matrixTabs, resolveBuildConfig, unstoredSizeKey
 import { applySizeKeys, dimensionCode, effectiveDimension, effectiveDimensionValues, unstoredSizeText } from './dimensions.js';
 import { formatBuilderHash } from './builder-route.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
-import { validateMatrixDocument } from './matrix-document.js';
+import { mountAnchor, validateMatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { frameInputFromConfig } from './frame-config.js';
 import { buildFrameModel } from './frame-model.js';
@@ -242,8 +242,10 @@ function placeMatrix(place:SeatPlace,size:Readonly<Record<string,number>>):THREE
   return new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(turn),new THREE.Vector3(1,1,1));
 }
 
-export function seatPlacements(base:MatrixDocument|null|undefined,mount:MatrixMount,config:Readonly<Record<string,unknown>>,size:Readonly<Record<string,number>>):THREE.Matrix4[]{
-  const origin=placeMatrix(mount,size).invert();
+export function seatPlacements(base:MatrixDocument|null|undefined,mount:MatrixMount,config:Readonly<Record<string,unknown>>,size:Readonly<Record<string,number>>,own:Readonly<Record<string,unknown>>={}):THREE.Matrix4[]{
+  const anchor=mountAnchor(mount,own);
+  if(!anchor) return [];
+  const origin=placeMatrix(anchor,size).invert();
   return mount.seats.flatMap(id=>{
     const seat=(base?.seats||[]).find(item=>item.id===id&&Object.entries(item.when||{}).every(([field,codes])=>codes.includes(String(config[field]??''))));
     return seat?[placeMatrix(seat,size).multiply(origin)]:[];
@@ -262,7 +264,7 @@ function seatMounted(contributor:Contributor,mount:MatrixMount,keys:Set<string>,
   cell.position.copy(ownerCell.position);
   cell.quaternion.copy(ownerCell.quaternion);
   cell.scale.copy(ownerCell.scale);
-  const placements=seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},size);
+  const placements=seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},size,contributor.config);
   const stack=[...stackKeys(contributor,mount)].filter(key=>keys.has(key));
   const signature=JSON.stringify([placements.map(matrix=>matrix.elements),stack]);
   if(contributor.mounted?.signature!==signature){
@@ -276,13 +278,13 @@ function seatMounted(contributor:Contributor,mount:MatrixMount,keys:Set<string>,
       return group;
     })};
   }
-  contributor.problem=!placements.length?'no seat it mounts at is offered with these choices':!stack.length?'its stack matched no parts':'';
+  contributor.problem=!mountAnchor(mount,contributor.config)?'no mount anchor matches its choices':!placements.length?'no seat it mounts at is offered with these choices':!stack.length?'its stack matched no parts':'';
   return !contributor.problem;
 }
 
 export function contributorSets(contributor:Contributor):number{
   const mount=contributor.matrix.mount;
-  return mount?seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},ownerSize()).length:1;
+  return mount?seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},ownerSize(),contributor.config).length:1;
 }
 
 const box=new THREE.Box3(), partBox=new THREE.Box3();
