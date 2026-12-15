@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { buildSources, emptyBuild, GeometryUnavailable, solidCatalog, sourcePartsRequest, testingWorker, ReadsWorker, readsWorker } from '../../server/joins/solidcraft.ts';
-import { STANDARD_COMPONENTS_ENV, partLibraryStepEntries } from '../../pipeline/frame_hardware_steps.ts';
+import { STANDARD_COMPONENTS_ENV, partLibraryStepEntries } from '../../pipeline/standard_components.ts';
 import type { Project, Sample } from '../../server/joins/project.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-native-source-'));

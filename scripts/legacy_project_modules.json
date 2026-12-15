@@ -1,33 +1,4 @@
 {
-  "quarantined": [
-    "core/belt-driver/xy_belt_data.ts",
-    "core/belt-driver/xy_belt_model.ts",
-    "core/belt-driver/z_belt_model.ts",
-    "core/frame-build.ts",
-    "core/frame-config.ts",
-    "core/frame-context-driver.ts",
-    "core/frame-context.ts",
-    "core/frame-geometry.ts",
-    "core/frame-hardware.ts",
-    "core/frame-model.ts",
-    "core/frame-placement.ts",
-    "core/frame-scene.ts",
-    "core/gantry-sizing.ts",
-    "core/legacy-project-plugin.ts",
-    "core/printer-config.ts",
-    "core/printer-gantry.ts",
-    "core/step-assembly/adapters/frame.ts",
-    "core/step-assembly/adapters/sized-subassemblies.ts",
-    "pipeline/build_printer_projects.ts",
-    "pipeline/frame_hardware_steps.ts",
-    "server/legacy_project_plugin.ts"
-  ],
-  "importers": {
-    "core/project-plugins.ts": [
-      "core/legacy-project-plugin.ts"
-    ],
-    "server/plugin_runtime.ts": [
-      "server/legacy_project_plugin.ts"
-    ]
-  }
+  "quarantined": [],
+  "importers": {}
 }

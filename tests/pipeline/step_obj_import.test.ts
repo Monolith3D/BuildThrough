@@ -20,7 +20,7 @@ import { kernelSkip, writeAssemblyStep, writeBoxStep } from './step_kernel.suppo
 import { CHORD_CAP_MM, DIAGONAL_DIVISOR, MESH_METHOD, chordToleranceMm } from '../../pipeline/mesh_rules.ts';
 import { edgeToleranceMm, missesChord, ruleMesh } from '../../pipeline/step_obj_import.ts';
 import { MAX_CHORD_DEGREES, MAX_RADIAL_NORMAL_ERROR_DEGREES, cylinderBandQuality } from '../../pipeline/render_mesh_quality.ts';
-import { catalogueFile, readCatalogue } from '../../pipeline/frame_hardware_steps.ts';
+import { catalogueFile, readCatalogue } from '../../pipeline/standard_components.ts';
 import type { Oc } from '../../pipeline/step_kernel.ts';
 import type { TopoDS_Face, TopoDS_Shape } from '../../core/step-assembly/occt-types.js';
 import type { AssemblyOccurrence, AssemblyProduct } from './step_kernel.support.ts';

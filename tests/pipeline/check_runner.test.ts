@@ -477,9 +477,9 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
     // Legacy project module quarantine and test-file neutrality checks.
     assert.deepEqual(lint('core/new-neutral.ts', `import a from './frame-model.js';\nexport { b } from './printer-config.js';\nawait import('./gantry-sizing.js');`),
       ['1 garden/boundaries', '2 garden/boundaries', '3 garden/boundaries']);
-    assert.deepEqual(lint('core/project-plugins.ts', `import a from './legacy-project-plugin.js';`), []);
+    assert.deepEqual(lint('core/project-plugins.ts', `import a from './legacy-project-plugin.js';`), ['1 garden/boundaries']);
     assert.deepEqual(lint('core/config-resolve.ts', `import a from './printer-config.js';`), ['1 garden/boundaries']);
-    assert.deepEqual(lint('core/frame-scene.ts', `import a from './frame-model.js';`), []);
+    assert.deepEqual(lint('core/frame-scene.ts', `import a from './frame-model.js';`), ['1 garden/boundaries']);
     const join = (a: string, b: string): string => a + b;
     assert.deepEqual(lint('core/new-neutral.test.ts', `const a = '${join('Isolation ', 'Foot')}';\nconst b = '${join('Mesh ', 'Skirts')}';\nconst c = '${join('v2-', 'base')}';`),
       ['1 garden/no-project-names', '2 garden/no-project-names', '3 garden/no-project-names']);

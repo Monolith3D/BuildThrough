@@ -37,6 +37,7 @@ const TEST_DIRS = ['core', 'builder', 'scripts', 'tests/server', 'tests/pipeline
 const TEST_SUFFIXES = ['.test.ts'];
 const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
 const PLUGINS_ENV = 'BUILDER_PLUGINS';
+const STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
 const PROJECT_DOCUMENT = 'project.json';
 const FLAGS = ['--require-step-kernel', '--full'];
 const FILE_LIMIT_SECONDS = 60;
@@ -110,6 +111,14 @@ function sitePluginFolders(file: string): string[] {
   const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
   const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['plugins']) ? (doc as Record<string, unknown>)['plugins'] as unknown[] : [];
   return listed.flatMap(e => typeof e === 'string' && e.trim() ? [resolve(dirname(abs), e)] : []);
+}
+
+function siteStandardComponentsDir(file: string): string | null {
+  const abs = resolve(file);
+  if (!existsSync(abs) || !statSync(abs).isFile()) return null;
+  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
+  const raw = typeof doc === 'object' && doc !== null && !Array.isArray(doc) ? (doc as Record<string, unknown>)['standardComponents'] : null;
+  return typeof raw === 'string' && raw.trim() ? resolve(dirname(abs), raw) : null;
 }
 
 export function externalTestDirs(options: ExternalOptions = {}): { projects: string[]; dirs: string[] } {
@@ -195,6 +204,8 @@ async function main(): Promise<void> {
   if (parsed.projects.length || parsed.site) process.env[RELEASED_ENV] = external.projects.join(delimiter);
   const resolvedPlugins = parsed.plugins.length ? parsed.plugins.map(e => resolve(e)) : parsed.site ? sitePluginFolders(parsed.site) : [];
   if (resolvedPlugins.length && (parsed.plugins.length || !process.env[PLUGINS_ENV])) process.env[PLUGINS_ENV] = uniqueResolved(resolvedPlugins).join(delimiter);
+  const siteStandard = parsed.site ? siteStandardComponentsDir(parsed.site) : null;
+  if (siteStandard && !process.env[STANDARD_COMPONENTS_ENV]) process.env[STANDARD_COMPONENTS_ENV] = siteStandard;
 
   const longer: Record<string, { seconds: number; why: string }> = { ...LONGER };
   const aloneMap: Record<string, string> = { ...ALONE };

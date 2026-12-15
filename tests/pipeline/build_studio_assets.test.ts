@@ -1,10 +1,13 @@
 // Project GLB material identity and surface groups (pipeline/build_studio_assets.ts).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as assets from '../../pipeline/build_studio_assets.ts';
+import { packGlb, placedPartGroups, readPackSpec, type Group } from '../../pipeline/build_library_pack.ts';
+import { STANDARD_COMPONENTS_ENV } from '../../server/project_files.ts';
 
 import { must } from '../../server/checked.ts';
 
@@ -114,4 +117,24 @@ test('surface groups join shallow folds and stop at sharp ones', () => {
 test('sani', () => {
   assert.equal(assets.sani('_M3x6 BHCS (black)_'), 'M3x6_BHCS_black');
   assert.equal(assets.sani('1515 Corner-angle'), '1515_Corner_angle');
+});
+
+test('library pack places parts by recorded transform, packs GLBs, reads specs, and requires explicit inputs', () => {
+  const row = { libraryKey: 'Fasteners/x.sc', rotationRows: [[0, 0, -1], [0, 1, 0], [1, 0, 0]] as [[number, number, number], [number, number, number], [number, number, number]], translationMm: [2, 0, 0] as [number, number, number], placementBoxMm: [[2, 0, 0], [3, 1, 1]] as [[number, number, number], [number, number, number]] };
+  const groups: Group[] = [['Steel - Satin', [[0, 0, -1], [1, 0, 0], [0, 1, 0]], [[0, 0, 1], [0, 0, 1], [0, 0, 1]], [0, 1, 2]]];
+  const { groups: placed, boxErrorMm } = placedPartGroups(groups, row);
+  assert.deepEqual(must(placed[0], 'placed[0]')[1], [[3, 0, 0], [2, 0, 1], [2, 1, 0]]);
+  assert.equal(boxErrorMm, 0);
+
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const spec = readPackSpec(path.join(root, 'tests/fixtures/frame/hardware-pack.json'));
+  assert.deepEqual(Object.keys(spec.parts), ['M5x8 BHCS', 'corner-single']);
+  assert.equal(must(spec.parts['M5x8 BHCS'], 'm5x8').libraryKey, 'fasteners/m5x8.sc');
+
+  const glb = packGlb([{ part: 'a', extras: {}, groups }], {});
+  assert.equal(glb.readUInt32LE(0), 0x46546c67);
+
+  const run = spawnSync(process.execPath, ['pipeline/build_library_pack.ts', 'pack.json', 'pack.glb'], { cwd: root, encoding: 'utf8', env: { ...process.env, [STANDARD_COMPONENTS_ENV]: '' } });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, new RegExp(`--library <dir> or set ${STANDARD_COMPONENTS_ENV}`));
 });

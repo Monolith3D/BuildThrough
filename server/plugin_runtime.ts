@@ -6,7 +6,6 @@ import { standardComponentsRoot } from './project_files.ts';
 
 const BUILDER_ROOT = path.resolve(import.meta.dirname, '..');
 const loadedByGraph = new Set<string>();
-const legacyLoadedByGraph = new Set<string>();
 
 export interface NodePluginOptions {
   plugins?: readonly (string | SitePlugin)[];
@@ -30,11 +29,6 @@ export async function ensureNodePluginsLoaded(options: NodePluginOptions = {}): 
     const mod = await import(url) as { register?: (host: { builderRoot: string; standardComponentsRoot: () => string | null; plugins: readonly SitePlugin[] }) => void | Promise<void> };
     if (typeof mod.register === 'function') await mod.register({ builderRoot, standardComponentsRoot, plugins: list });
     loadedByGraph.add(key);
-  }
-  if (process.env['BUILDER_DISABLE_LEGACY_PLUGINS'] !== '1' && !legacyLoadedByGraph.has(tag)) {
-    const legacy = await import('./legacy_project_plugin.ts');
-    await legacy.registerLegacyNodePlugin({ builderRoot, graphTag: tag });
-    legacyLoadedByGraph.add(tag);
   }
   return list;
 }

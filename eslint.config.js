@@ -62,6 +62,7 @@ function namesSource(node, scope, depth = 0) {
 // area, and no area may import it.
 const BOUNDARIES = JSON.parse(readFileSync(resolve(ROOT, 'scripts/boundaries.json'), 'utf8'));
 const LEGACY_PROJECT_MODULES = JSON.parse(readFileSync(resolve(ROOT, 'scripts/legacy_project_modules.json'), 'utf8'));
+const LEGACY_MODULE_PATH_RE = /^(?:core|builder|pipeline|server|scripts)\/(?:.+\/)?(?:(?:.*[_-])?(?:gantry|printer|xy_belt|z_belt)|frame[-_](?:model|build|config|context|geometry|hardware|placement|scene)|legacy[-_]project[-_]plugin)/i;
 const QUARANTINED_MODULES = new Set(LEGACY_PROJECT_MODULES.quarantined);
 const QUARANTINED_IMPORTERS = Object.fromEntries(
   Object.entries(LEGACY_PROJECT_MODULES.importers).map(([file, targets]) => [file, new Set(targets)]),
@@ -138,7 +139,7 @@ const garden = {
           if (QUARANTINED_MODULES.has(file)) return;
           const rawTarget = relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/');
           const target = resolveLegacyTarget(rawTarget);
-          if (QUARANTINED_MODULES.has(target) && !QUARANTINED_IMPORTERS[file]?.has(target)) {
+          if ((QUARANTINED_MODULES.has(target) || LEGACY_MODULE_PATH_RE.test(target)) && !QUARANTINED_IMPORTERS[file]?.has(target)) {
             context.report({ node: source, messageId: 'quarantined', data: { from: file, to: target } });
           }
         };

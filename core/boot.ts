@@ -25,18 +25,12 @@ import type * as THREE from 'three';
 import { refreshBuildKeep, type BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { MANIFEST_DOCUMENT_LABEL, validateManifestDocument, type ManifestDocument, type ManifestPart } from './bom.js';
-import { ensureBrowserPlugins, loadSitePlugins, registerSceneGenerator, sceneGenerators } from './project-plugins.js';
+import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators } from './project-plugins.js';
 import { loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
 setSmartObjectMaterialHooks({ join: joinOrCollectMaterials, leave: leaveMaterialBuckets });
 
-interface FrameRuntime {
-  syncFrameScene: () => ({ created: number; removed: number; hardwareAdded: number; hardwareRemoved: number } | null);
-  syncFrameLayer: (camera: THREE.Camera | null | undefined) => void;
-  frameSceneBoxKey: () => string;
-  disposeFrameScene: () => void
-}
 interface BootAsset { scene: THREE.Object3D }
 interface BootLoader {
   loadAsync: (path: string) => Promise<BootAsset>;
@@ -54,33 +48,6 @@ interface BootHooks {
 type DocumentValidator = (document: unknown) => string[];
 
 let syncContributorsHook: (() => void) | null = null;
-export function registerFrameScene(runtime: FrameRuntime): void {
-  if (sceneGenerators().some(item => item.id === 'frame')) return;
-  registerSceneGenerator({
-    id: 'frame',
-    phase: 'before-contributors',
-    applies: ds => ds?.generated === 'frame',
-    load: async () => {},
-    sync: () => {
-      const r = runtime.syncFrameScene();
-      return { registryChanged: !!(r && (r.created || r.removed || r.hardwareAdded || r.hardwareRemoved)) };
-    },
-    dispose: () => runtime.disposeFrameScene(),
-    boxKey: () => runtime.frameSceneBoxKey(),
-    syncCameraLayers: camera => runtime.syncFrameLayer(camera),
-  });
-}
-export function registerPrinterGantry(runtime: { syncPrinterGantry: () => boolean }): void {
-  if (sceneGenerators().some(item => item.id === 'printer-gantry')) return;
-  registerSceneGenerator({
-    id: 'printer-gantry',
-    phase: 'before-contributors',
-    applies: ds => ds?.generated === 'frame' && !(ds.printer as { source?: unknown } | undefined)?.source,
-    load: async () => {},
-    sync: () => ({ registryChanged: runtime.syncPrinterGantry() }),
-    dispose: () => { runtime.syncPrinterGantry(); },
-  });
-}
 export const registerContributors = (sync: (() => void) | null) => { syncContributorsHook = sync; };
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));

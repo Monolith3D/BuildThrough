@@ -1,12 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import type { MatrixDocument } from './build-resolve.js';
-import type { SizingDocument } from './configure-sizing.js';
-import type { SectionProfile } from './frame-geometry.js';
-import type { MemberSpec } from './generated-members.js';
-import type { CadRecipe, CadRecipeInstance, ConfigureSequence, ManifestPart, RecipeVersionOverlay } from './step-assembly/adapter.js';
-import { at, must } from './checked.js';
+import type { CadRecipe, ConfigureSequence, ManifestPart, RecipeVersionOverlay } from './step-assembly/adapter.js';
+import { must } from './checked.js';
 
 globalThis.location = ({ search: '?builder=1', pathname: '/builder.html', hostname: 'localhost', href: 'http://localhost:8785/builder.html' }) as unknown as Location;
 
@@ -14,9 +10,6 @@ const { setMatrix } = await import('./state-matrix.js');
 const { setProject } = await import('./state-project.js');
 const { setModel } = await import('./state-model.js');
 const { datasetRow } = await import('./state-doubles.support.ts');
-const { effectiveMatrixMm } = await import('./placement.js');
-const { railHoles } = await import('./frame-model.js');
-const { tangentFromWraps } = await import('./belt-driver/path_solver.js');
 const {
   RECIPE_LINK,
   applyRecipeOverlay,
@@ -31,41 +24,13 @@ const {
   subassemblyFolderLabel,
 } = await import('./step-assembly/adapter.js');
 const { checkDatasetRow, RECIPE_VERSION_RE } = await import('./dataset-schema.js');
-const { IDENTITY, multiply } = await import('./step-assembly/assembler.js');
-const { invertRigid } = await import('./step-assembly/step-structure.js');
+const { IDENTITY } = await import('./step-assembly/assembler.js');
 const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.js');
-const {
-  SIZED_SUBASSEMBLY_GROUPS,
-  sizedSubassembliesAdapter,
-  sizedSubassembliesStepManifest,
-} = await import('./step-assembly/adapters/sized-subassemblies.js');
 const { stationFilesAdapter, stationFilesStepManifest } = await import('./step-assembly/adapters/station-files.js');
 const { matrixBuildConfigs } = await import('./build-lanes.js');
 
-const read = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
-const near = (a: readonly number[], b: readonly number[], tol = 1e-6): boolean =>
-  a.length === b.length && a.every((v, i) => Math.abs(v - at(b, i)) <= tol);
-const translationOf = (m: readonly number[]): [number, number, number] => [at(m, 3), at(m, 7), at(m, 11)];
 const translationMatrix = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 const sourceUrl = (url: string): string | null => stepSourceUrl(url, false, null);
-
-function syntheticBeltReference() {
-  const n0 = { id: 'front_left_pulley', center_mm: [-120, -120] as [number, number], radius_mm: 8 };
-  const n1 = { id: 'rear_left_pulley', center_mm: [-120, 120] as [number, number], radius_mm: 8 };
-  const n2 = { id: 'carriage_clamp', center_mm: [0, 120] as [number, number], radius_mm: 5 };
-  return {
-    nodes: [n0, n1, n2],
-    topology: {
-      tangents: [
-        tangentFromWraps(n0, n1, 'cw', 'cw'),
-        tangentFromWraps(n1, n2, 'cw', 'cw'),
-      ],
-      arcsByNode: {
-        rear_left_pulley: { direction: 'cw' as const, fitErrorMm: 0 },
-      },
-    },
-  };
-}
 
 test('recipePartLink resolves part STEPs for top-level repos, nested project folders, relative links, and local ?stepSource URLs', () => {
   const motionLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/Front_left/Printed_2WD_FL_6mm.json';
@@ -314,337 +279,6 @@ test('fetchRowRecipes loads winning recipe links in parallel and applies version
   assert.equal(fetched.has(unusedLink), false);
 });
 
-function buildSizedSubassemblyFixture() {
-  const sections: Record<string, SectionProfile> = {
-    '2020': read('tests/fixtures/frame/2020.profile.json') as SectionProfile,
-    'rail-12': read('tests/fixtures/frame/rail-12.profile.json') as SectionProfile,
-  };
-  const members: MemberSpec[] = [
-    {
-      comp: 'X_beam',
-      kind: 'extrusion',
-      profile: '2020',
-      lengthMm: 330,
-      rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-      translationMm: [0, 0, 0],
-      cadBoundsMm: { min: [-10, -10, 0], max: [10, 10, 330] },
-      finish: { body: 'Black', cutEnd: 'Satin' },
-    },
-    {
-      comp: 'X_rail',
-      kind: 'rail',
-      profile: 'rail-12',
-      lengthMm: 300,
-      holes: { pitchMm: 25, throughDiaMm: 3.5, counterboreDiaMm: 6, counterboreDepthMm: 3.5, leadInChamferMm: 0.4 },
-      rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-      translationMm: [0, 0, 0],
-      cadBoundsMm: { min: [-6, -4, 0], max: [6, 4, 300] },
-      finish: { body: 'Steel', cutEnd: 'Steel' },
-    },
-  ];
-  const baseHoles = railHoles(300, 25).map(h => h - 150);
-  const parts: ManifestPart[] = [
-    { occId: 'occ-fl', comp: 'Front_left_mount', path: 'Front left:1+Front_left_mount:1', m: translationMatrix(-100, -100, 0), c: [-100, -100, 0] },
-    { occId: 'occ-zj-fl', comp: 'Z_joint_block', path: 'Front left Z joint:1+Z_joint_block:1', m: translationMatrix(-100, -100, 50), c: [-100, -100, 50] },
-    { occId: 'occ-zj-rr', comp: 'Z_joint_block', path: 'Rear right Z joint:1+Z_joint_block:1', m: translationMatrix(100, 100, 50), c: [100, 100, 50] },
-    { occId: 'occ-xend', comp: 'X_endstop_body', path: 'X endstop:1+X_endstop_body:1', m: translationMatrix(-120, 0, 20), c: [-120, 0, 20] },
-    { occId: 'occ-x-beam', comp: 'X_beam', path: 'Extrusions:1+_X-extrusion_assembly:1+X_beam:1', m: translationMatrix(0, 23.5, 0), c: [0, 23.5, 0] },
-    { occId: 'occ-x-rail', comp: 'X_rail', path: 'Extrusions:1+_X-extrusion_assembly:1+X_rail:1', m: translationMatrix(0, 9.5, 0), c: [0, 9.5, 0] },
-    { occId: 'occ-x-carriage', comp: 'Carriage_block', path: 'Extrusions:1+_X-extrusion_assembly:1+Carriage_block:1', m: translationMatrix(0, 9.5, 5), c: [0, 9.5, 5] },
-    ...baseHoles.map((hx, idx): ManifestPart => ({
-      occId: `occ-x-screw-${idx}`,
-      comp: '_M3x8 SHCS',
-      path: `Extrusions:1+_X-extrusion_assembly:1+_M3x8 SHCS:${idx + 1}`,
-      m: translationMatrix(hx, 9.5, 2),
-      c: [hx, 9.5, 2],
-    })),
-  ];
-  const partRules: SizingDocument['parts'] = {
-    'occ-x-beam': { member: { family: '*', role: 'x-beam', lengthMm: 330 } },
-    'occ-x-rail': { member: { family: '*', role: 'x-rail', lengthMm: 300 } },
-    'occ-x-carriage': { station: 'x_carriage' },
-  };
-  baseHoles.forEach((_, idx) => { partRules[`occ-x-screw-${idx}`] = { hole: idx }; });
-  const beltRef = syntheticBeltReference();
-  const sizing: SizingDocument = {
-    schema: 1,
-    baselineMm: 250,
-    containers: {
-      'Front left': { station: 'front_left' },
-      'Front left Z joint': { station: 'z_joint', corner: 'front_left' },
-      'Rear right Z joint': { station: 'z_joint', corner: 'rear_right' },
-      'X endstop': { station: 'x_endstop' },
-    },
-    parts: partRules,
-    belts: { awd: beltRef, '2wd': beltRef },
-  };
-
-  const frontStep = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Front_left/Kit_AWD_FL_9mm.step';
-  const zJointStep = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Z_joint/Kit_Hybrid_FL_9mm_A.step';
-  const xEndstopStep = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/X_endstop/X_endstop.step';
-  const xExtrusionStep = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Extrusions/X_extrusion.step';
-
-  const makeMatrix = (toRecipe: boolean): MatrixDocument => {
-    const convert = (url: string): string => toRecipe ? url.replace(/\/CAD\/(.+)\.step$/i, '/CAD/Recipes/$1.json') : url;
-    return {
-      schema: 2,
-      axes: [
-        { id: 'type', label: 'Type', values: [{ code: 'FL', label: 'Flying', default: true }] },
-        { id: 'drive', label: 'Drive', values: [{ code: 'A', label: 'AWD', default: true }] },
-        { id: 'belt', label: 'Belt', values: [{ code: '9', label: '9 mm', default: true }] },
-      ],
-      sections: [
-        { id: 'sec-fl', label: 'Front left' },
-        { id: 'sec-zj-fl', label: 'Front left Z joint' },
-        { id: 'sec-zj-rr', label: 'Rear right Z joint' },
-        { id: 'sec-xend', label: 'X endstop' },
-        { id: 'sec-ext', label: 'Extrusions' },
-      ],
-      rows: [
-        { id: 'row-fl', name: 'Front left kit', section: 'sec-fl', cells: { type: { FL: 'need' } }, occurrences: ['occ-fl'], files: [{ url: convert(frontStep) }] },
-        { id: 'row-zj-fl', name: 'Z joint FL', section: 'sec-zj-fl', cells: { type: { FL: 'need' } }, occurrences: ['occ-zj-fl'], files: [{ url: convert(zJointStep) }] },
-        { id: 'row-zj-rr', name: 'Z joint RR', section: 'sec-zj-rr', cells: { type: { FL: 'need' } }, occurrences: ['occ-zj-rr'], files: [{ url: convert(zJointStep) }] },
-        { id: 'row-xend', name: 'X endstop', section: 'sec-xend', cells: { type: { FL: 'need' } }, occurrences: ['occ-xend'], files: [{ url: convert(xEndstopStep) }] },
-        {
-          id: 'row-xext',
-          name: 'X extrusion',
-          section: 'sec-ext',
-          sourcePath: 'Extrusions+_X-extrusion_assembly',
-          cells: { type: { FL: 'need' } },
-          occurrences: ['occ-x-beam', 'occ-x-rail', 'occ-x-carriage', ...baseHoles.map((_, i) => `occ-x-screw-${i}`)],
-          files: [{ url: convert(xExtrusionStep) }],
-        },
-      ],
-    } as unknown as MatrixDocument;
-  };
-
-  const seats: Record<string, { matrix: number[] }> = {
-    'row-fl': { matrix: translationMatrix(-100, -100, 0) },
-    'row-zj-fl': { matrix: translationMatrix(-100, -100, 50) },
-    'row-zj-rr': { matrix: translationMatrix(100, 100, 50) },
-    'row-xend': { matrix: translationMatrix(-120, 0, 20) },
-  };
-  const frameSeatMatrix = [0, 0, 1, 100, 0, 1, 0, 23.5, -1, 0, 0, 0, 0, 0, 0, 1];
-  const frameSeats: Record<string, { matrix: number[] }> = {
-    'row-xext': { matrix: frameSeatMatrix },
-  };
-  return { sections, members, parts, sizing, legacyMatrix: makeMatrix(false), recipeMatrix: makeMatrix(true), seats, frameSeats, frameSeatMatrix };
-}
-
-test('sizedSubassembliesStepManifest places station recipes (including multi-corner rows) and frame recipes at exact legacy seats', async () => {
-  const fx = buildSizedSubassemblyFixture();
-  const config: Record<string, string> = { type: 'FL', drive: 'A', belt: '9' };
-  const sequence: ConfigureSequence = { groups: [] };
-
-  setMatrix('MAT', fx.legacyMatrix);
-  setProject('DS', datasetRow({ project: 'motion', base: 'variants/projects/motion/' }));
-  setProject('projKey', 'motion');
-  setModel('registry', new Map());
-
-  const legacy250 = sizedSubassembliesStepManifest({
-    config, size: { x: 250, y: 250 }, sizing: fx.sizing, members: fx.members, parts: fx.parts, sequence,
-    sourceUrl, sections: fx.sections, groups: SIZED_SUBASSEMBLY_GROUPS, nameOf: comp => comp, seats: fx.seats,
-  });
-  const legacy600 = sizedSubassembliesStepManifest({
-    config, size: { x: 600, y: 400 }, sizing: fx.sizing, members: fx.members, parts: fx.parts, sequence,
-    sourceUrl, sections: fx.sections, groups: SIZED_SUBASSEMBLY_GROUPS, nameOf: comp => comp, seats: fx.seats,
-  });
-
-  const frontLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Front_left/Kit_AWD_FL_9mm.json';
-  const zJointLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Z_joint/Kit_Hybrid_FL_9mm_A.json';
-  const xEndstopLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/X_endstop/X_endstop.json';
-  const xExtrusionLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/Extrusions/X_extrusion.json';
-
-  const frontM1 = translationMatrix(5, -3, 12);
-  const frontM2 = translationMatrix(15, -3, 12);
-  const zJointM = [0, -1, 0, 7, 1, 0, 0, -4, 0, 0, 1, 2.5, 0, 0, 0, 1];
-  const xEndstopM = translationMatrix(-2, 4, 8);
-
-  const invFrameSeat = invertRigid(fx.frameSeatMatrix);
-  const xAssemblyParts = fx.parts.filter(part => part.path.includes('_X-extrusion_assembly:1+'));
-  const xFiles: Record<string, string> = {};
-  const xInstances: CadRecipeInstance[] = xAssemblyParts.map((part, idx) => {
-    const worldM = effectiveMatrixMm(part);
-    const localM = multiply(invFrameSeat, worldM);
-    const cWorld = must(part.c, 'part center ' + part.occId);
-    const cLocalM = multiply(invFrameSeat, translationMatrix(at(cWorld, 0), at(cWorld, 1), at(cWorld, 2)));
-    const stem = part.comp.replace(/^_+/, '');
-    xFiles[stem] = `CAD/Parts/Standard/${stem}.step`;
-    return {
-      part: stem,
-      name: `${part.comp}:${idx + 1}`,
-      m: localM,
-      c: translationOf(cLocalM),
-    };
-  });
-
-  const recipes = new Map<string, CadRecipe>([
-    [frontLink, {
-      format: 'cad-recipe-v1',
-      recipe: 'Front_left/Kit_AWD_FL_9mm',
-      files: {
-        'KIT9-FLA': 'CAD/Parts/CNC milled/KIT9-FLA.step',
-        'M3x8 SHCS': 'CAD/Parts/Standard/M3x8 SHCS.step',
-      },
-      instances: [
-        { part: 'KIT9-FLA', name: 'KIT9-FLA:1', m: frontM1 },
-        { part: 'M3x8 SHCS', name: 'M3x8 SHCS:1', group: 'Hardware/Screws', m: frontM1 },
-        { part: 'M3x8 SHCS', name: 'M3x8 SHCS:2', group: 'Hardware/Screws', m: frontM2 },
-      ],
-    }],
-    [zJointLink, {
-      format: 'cad-recipe-v1',
-      recipe: 'Z_joint/Kit_Hybrid_FL_9mm_A',
-      files: { 'KIT9-ZJA': 'CAD/Parts/CNC milled/KIT9-ZJA.step' },
-      instances: [{ part: 'KIT9-ZJA', name: 'KIT9-ZJA:1', m: zJointM }],
-    }],
-    [xEndstopLink, {
-      format: 'cad-recipe-v1',
-      recipe: 'X_endstop/X_endstop',
-      files: { 'X_endstop_body': 'CAD/Parts/FDM printed/X_endstop_body.step' },
-      instances: [{ part: 'X_endstop_body', name: 'X_endstop_body:1', m: xEndstopM }],
-    }],
-    [xExtrusionLink, {
-      format: 'cad-recipe-v1',
-      recipe: 'Extrusions/X_extrusion',
-      files: xFiles,
-      instances: xInstances,
-    }],
-  ]);
-
-  for (const [x, y, legacy] of [[250, 250, legacy250], [600, 400, legacy600]] as const) {
-    const manifest = sizedSubassembliesStepManifest({
-      config, size: { x, y }, sizing: fx.sizing, members: fx.members, matrix: fx.recipeMatrix, parts: fx.parts, sequence,
-      sourceUrl, sections: fx.sections, groups: SIZED_SUBASSEMBLY_GROUPS, nameOf: comp => comp,
-      seats: fx.seats, recipes, frameSeats: fx.frameSeats,
-    });
-    assert.deepEqual(manifest.missing, [], `${x}x${y}: zero missing sources with recipes + frameSeats`);
-
-    const legacyFront = must(legacy.input.sources.find(s => s.folder === 'Front left'), 'legacy front left');
-    const legacyFrontSeat = at(must(legacyFront.seats, 'legacy front seat'), 0);
-    const recFrontBody = must(manifest.input.sources.find(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/CNC%20milled/KIT9-FLA.step')), 'recipe front body');
-    assert.deepEqual(recFrontBody.group, ['Front left', 'Kit AWD FL 9mm']);
-    assert.equal(recFrontBody.partName, 'KIT9-FLA');
-    assert.ok(near(at(must(recFrontBody.seats, 'front body seats'), 0), multiply(legacyFrontSeat, frontM1), 1e-9));
-
-    const recFrontScrews = must(manifest.input.sources.find(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/Standard/M3x8%20SHCS.step')), 'recipe front screws');
-    assert.deepEqual(recFrontScrews.group, ['Front left', 'Kit AWD FL 9mm', 'Hardware', 'Screws']);
-    assert.equal(must(recFrontScrews.seats, 'front screw seats').length, 2);
-    assert.ok(near(at(must(recFrontScrews.seats, 'front screw seats'), 0), multiply(legacyFrontSeat, frontM1), 1e-9));
-    assert.ok(near(at(must(recFrontScrews.seats, 'front screw seats'), 1), multiply(legacyFrontSeat, frontM2), 1e-9));
-
-    const recZJoints = manifest.input.sources.filter(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/CNC%20milled/KIT9-ZJA.step'));
-    assert.equal(recZJoints.length, 2, `${x}x${y}: shared Z joint recipe expands once per corner`);
-    for (const corner of ['Front left Z joint', 'Rear right Z joint']) {
-      const legCorner = must(legacy.input.sources.find(s => s.place === corner), 'legacy ' + corner);
-      const recCorner = must(recZJoints.find(s => s.group?.includes(corner)), 'recipe ' + corner);
-      assert.deepEqual(recCorner.group, ['Z joint', 'Kit Hybrid FL 9mm A', corner]);
-      assert.ok(near(at(must(recCorner.seats, corner + ' seats'), 0), multiply(at(must(legCorner.seats, 'leg seat'), 0), zJointM), 1e-9));
-    }
-
-    const legEndstop = must(legacy.input.sources.find(s => s.folder === 'X endstop'), 'legacy X endstop');
-    const recEndstop = must(manifest.input.sources.find(s => s.url.endsWith('/Motion_CAD/main/CAD/Parts/FDM%20printed/X_endstop_body.step')), 'recipe X endstop');
-    assert.deepEqual(recEndstop.group, ['X endstop', 'X endstop']);
-    const expectedEndstopSeat = multiply(at(must(legEndstop.seats, 'legacy endstop seat'), 0), xEndstopM);
-    assert.ok(near(at(must(recEndstop.seats, 'recipe endstop seat'), 0), expectedEndstopSeat, 1e-9));
-
-    const claimedIds = new Set(xAssemblyParts.map(p => p.occId));
-    assert.ok(!manifest.input.parts.some(p => p.id && claimedIds.has(p.id)), `${x}x${y}: all X extrusion parts claimed by frame recipe`);
-    assert.ok(!manifest.input.sources.some(s => s.url.includes('X_beam') || s.url.includes('X_rail')), `${x}x${y}: generated members excluded from frame recipe sources`);
-
-    const legacyXParts = legacy.input.parts.filter(p => p.id && claimedIds.has(p.id) && p.shown);
-    const recXSources = manifest.input.sources.filter(s => s.group?.[0] === 'Extrusions' && s.group?.[1] === 'X extrusion');
-    const legacySeatsTotal = legacyXParts.reduce((n, p) => n + p.placements.length, 0);
-    const recSeatsTotal = recXSources.reduce((n, s) => n + (s.seats?.length || 0), 0);
-    assert.equal(recSeatsTotal, legacySeatsTotal, `${x}x${y}: frame recipe emits exact legacy placement count (${legacySeatsTotal})`);
-    if (x === 600) {
-      const screwSource = must(recXSources.find(s => s.partName === 'M3x8 SHCS'), 'X rail screws source at 600x400');
-      assert.equal(must(screwSource.seats, 'screw seats').length, railHoles(650, 25).length, 'X rail screws scale to 600 mm rail hole count');
-    }
-    for (const legPart of legacyXParts) {
-      const recMatching = recXSources.filter(s => s.label === legPart.name.replace(/^_+/, ''));
-      const recSeats = recMatching.flatMap(s => s.seats || []);
-      for (const lp of legPart.placements) {
-        assert.ok(recSeats.some(rs => near(rs, lp, 1e-5)), `${x}x${y}: ${legPart.name} lands at exact legacy placement`);
-      }
-    }
-  }
-
-  const fetchedUrls: string[] = [];
-  const adapterResult = await sizedSubassembliesAdapter.manifest({
-    project: 'motion',
-    base: 'variants/projects/motion/',
-    label: 'Motion Assembly',
-    config,
-    build: null,
-    matrix: fx.recipeMatrix,
-    parts: fx.parts,
-    sequence,
-    smartObjects: null,
-    sizing: fx.sizing,
-    sourceUrl,
-    nameOf: comp => comp,
-    fetchJson: async (path: string) => {
-      fetchedUrls.push(path);
-      if (path.endsWith('members.json')) return fx.members;
-      if (path.endsWith('step_seats.json')) return { seats: fx.seats, frames: fx.frameSeats };
-      if (path.endsWith('.profile.json')) {
-        const id = must(path.split('/').pop(), 'profile').replace('.profile.json', '');
-        return fx.sections[id];
-      }
-      for (const [link, rec] of recipes) {
-        if (sourceUrl(link) === path) return rec;
-      }
-      throw new Error('unexpected fetch ' + path);
-    },
-  });
-  assert.deepEqual(adapterResult.missing, [], 'sizedSubassembliesAdapter reports zero missing recipes or seats');
-  assert.ok(adapterResult.input.sources.some(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/CNC%20milled/KIT9-FLA.step')));
-  assert.ok(adapterResult.input.sources.some(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/CNC%20milled/KIT9-ZJA.step')));
-  assert.ok(adapterResult.input.sources.some(s => s.url.endsWith('/Motion_CAD/main/CAD/Parts/FDM%20printed/X_endstop_body.step')));
-  assert.ok(adapterResult.input.sources.some(s => s.group?.[0] === 'Extrusions' && s.group?.[1] === 'X extrusion'));
-  assert.ok(fetchedUrls.includes(must(sourceUrl(frontLink), 'front url')));
-  assert.ok(fetchedUrls.includes(must(sourceUrl(zJointLink), 'z joint url')));
-  assert.ok(fetchedUrls.includes(must(sourceUrl(xExtrusionLink), 'x extrusion url')));
-  assert.equal(fetchedUrls.filter(u => u === sourceUrl(zJointLink)).length, 1, 'shared Z_joint recipe fetched once across 2 corners');
-});
-
-test('sizedSubassembliesStepManifest reports unreadable recipes, missing seats, and missing part files cleanly', () => {
-  const fx = buildSizedSubassemblyFixture();
-  const config: Record<string, string> = { type: 'FL', drive: 'A', belt: '9' };
-  const sequence: ConfigureSequence = { groups: [] };
-  const frontLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Front_left/Kit_AWD_FL_9mm.json';
-  const xExtrusionLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/Extrusions/X_extrusion.json';
-
-  const missingRecipe = sizedSubassembliesStepManifest({
-    config, size: { x: 250, y: 250 }, sizing: fx.sizing, members: fx.members, matrix: fx.recipeMatrix, parts: fx.parts, sequence,
-    sourceUrl, sections: fx.sections, groups: SIZED_SUBASSEMBLY_GROUPS, seats: fx.seats, recipes: new Map(), frameSeats: {},
-  });
-  assert.ok(missingRecipe.missing.some(m => m.what === 'Kit AWD FL 9mm' && /could not be read/.test(m.reason)));
-  assert.ok(missingRecipe.missing.some(m => m.what === 'X extrusion' && /could not be read/.test(m.reason)));
-
-  const brokenFront: CadRecipe = {
-    recipe: 'Front_left/Kit_AWD_FL_9mm',
-    files: {},
-    instances: [{ part: 'Ghost_part', name: 'Ghost_part:1', m: [...IDENTITY] }],
-  };
-  const emptyFrame: CadRecipe = { recipe: 'Extrusions/X_extrusion', files: {}, instances: [] };
-  const missingPart = sizedSubassembliesStepManifest({
-    config, size: { x: 250, y: 250 }, sizing: fx.sizing, members: fx.members, matrix: fx.recipeMatrix, parts: fx.parts, sequence,
-    sourceUrl, sections: fx.sections, groups: SIZED_SUBASSEMBLY_GROUPS, seats: fx.seats,
-    recipes: new Map([[frontLink, brokenFront], [xExtrusionLink, emptyFrame]]), frameSeats: {},
-  });
-  assert.ok(missingPart.missing.some(m => m.what === 'Ghost_part' && /names no part file/.test(m.reason)));
-  assert.ok(missingPart.missing.some(m => m.what === 'X extrusion' && /no seat measured/.test(m.reason)));
-
-  const noStationSeat = sizedSubassembliesStepManifest({
-    config, size: { x: 250, y: 250 }, sizing: fx.sizing, members: fx.members, matrix: fx.recipeMatrix, parts: fx.parts, sequence,
-    sourceUrl, sections: fx.sections, groups: SIZED_SUBASSEMBLY_GROUPS, seats: {},
-    recipes: new Map([[frontLink, brokenFront]]), frameSeats: {},
-  });
-  assert.ok(noStationSeat.missing.some(m => m.what === 'Kit AWD FL 9mm' && /no seat measured/.test(m.reason)));
-});
-
 test('stationFilesStepManifest and stationFilesAdapter support recipes across configs matching legacy behavior', async () => {
   const variantByCode: Record<string, string> = {
     '1-P': 'compact_panel_mount',
@@ -876,38 +510,14 @@ test('recipe and overlay validators reject path traversal, version links, bad ma
   assert.throws(() => checkDatasetRow('sample', { ...baseRow, recipeVersion: '../bad' }, 'variants/'), /recipeVersion/);
 });
 
-test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and recipeVersion extends chains', async () => {
-  const fx = buildSizedSubassemblyFixture();
-  const config: Record<string, string> = { type: 'FL', drive: 'A', belt: '9' };
+test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains', async () => {
   const sequence: ConfigureSequence = { groups: [] };
-  const frontLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Front_left/Kit_AWD_FL_9mm.json';
-  const zJointLink = 'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Recipes/Z_joint/Kit_Hybrid_FL_9mm_A.json';
   const xEndstopLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/X_endstop/X_endstop.json';
-  const xExtrusionLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/Extrusions/X_extrusion.json';
-
-  const baseRecipes = new Map<string, CadRecipe>([
-    [frontLink, {
-      recipe: 'Front_left/Kit_AWD_FL_9mm',
-      files: { 'KIT9-FLA': 'CAD/Parts/CNC milled/KIT9-FLA.step' },
-      instances: [{ part: 'KIT9-FLA', name: 'KIT9-FLA:1', m: [...IDENTITY] }],
-    }],
-    [zJointLink, {
-      recipe: 'Z_joint/Kit_Hybrid_FL_9mm_A',
-      files: { 'KIT9-ZJA': 'CAD/Parts/CNC milled/KIT9-ZJA.step' },
-      instances: [{ part: 'KIT9-ZJA', name: 'KIT9-ZJA:1', m: [...IDENTITY] }],
-    }],
-    [xEndstopLink, {
-      recipe: 'X_endstop/X_endstop',
-      files: { 'X_endstop_body': 'CAD/Parts/FDM printed/X_endstop_body.step' },
-      instances: [{ part: 'X_endstop_body', name: 'X_endstop_body:1', m: [...IDENTITY] }],
-    }],
-    [xExtrusionLink, {
-      recipe: 'Extrusions/X_extrusion',
-      files: {},
-      instances: [],
-    }],
-  ]);
-
+  const baseRecipe: CadRecipe = {
+    recipe: 'X_endstop/X_endstop',
+    files: { 'X_endstop_body': 'CAD/Parts/FDM printed/X_endstop_body.step' },
+    instances: [{ part: 'X_endstop_body', name: 'X_endstop_body:1', m: [...IDENTITY] }],
+  };
   const v15Public: RecipeVersionOverlay = {
     version: '1.5-public',
     channel: 'public',
@@ -933,48 +543,37 @@ test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and 
       renameInstance: true,
     }],
   };
-
   const versionDocs = new Map<string, unknown>([
     [must(sourceUrl(recipeVersionLink(xEndstopLink, '1.5-public')), 'v15 url'), v15Public],
     [must(sourceUrl(recipeVersionLink(xEndstopLink, '1.6-dev')), 'v16 url'), v16Dev],
   ]);
-
-  setMatrix('MAT', fx.recipeMatrix);
-  setProject('DS', datasetRow({ project: 'motion', base: 'variants/projects/motion/' }));
-  setProject('projKey', 'motion');
-  setModel('registry', new Map());
+  const recipeMatrix = {
+    axes: [{ id: 'size', values: [{ code: '1', default: true }] }],
+    rows: [{ id: 'row-a', section: 'Main', occurrences: ['occ-a'], files: [{ url: xEndstopLink }] }],
+  } as unknown as MatrixDocument;
 
   const fetchWithVersions = async (path: string): Promise<unknown> => {
-    if (path.endsWith('members.json')) return fx.members;
-    if (path.endsWith('step_seats.json')) return { seats: fx.seats, frames: fx.frameSeats };
-    if (path.endsWith('.profile.json')) {
-      const id = must(path.split('/').pop(), 'profile').replace('.profile.json', '');
-      return fx.sections[id];
-    }
     if (versionDocs.has(path)) return versionDocs.get(path);
-    for (const [link, rec] of baseRecipes) if (sourceUrl(link) === path) return rec;
+    if (sourceUrl(xEndstopLink) === path) return baseRecipe;
     throw new Error('HTTP 404 ' + path);
   };
 
-  const versioned = await sizedSubassembliesAdapter.manifest({
-    project: 'motion', base: 'variants/projects/motion/', label: 'Motion Assembly',
-    config, build: null, matrix: fx.recipeMatrix, parts: fx.parts, sequence,
-    smartObjects: null, sizing: fx.sizing, recipeVersion: '1.6-dev',
+  const versionedResult = await stationFilesAdapter.manifest({
+    project: 'addon', base: 'variants/projects/addon/', label: 'Addon',
+    config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
+    matrix: recipeMatrix,
+    parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
+    sequence, smartObjects: null, recipeVersion: '1.6-dev',
     sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
   });
-  assert.deepEqual(versioned.missing, []);
-  const endstopR16 = must(versioned.input.sources.find(s => s.url.endsWith('/Motion_CAD/main/CAD/Parts/FDM%20printed/X_endstop_body_r16.step')), 'v16 swapped endstop');
-  assert.equal(endstopR16.partName, 'X endstop body r16');
-  assert.ok(near(at(must(endstopR16.seats, 'r16 seats'), 0), translationMatrix(-120, 0, 22), 1e-9));
-  assert.ok(versioned.input.sources.some(s => s.url.endsWith('/Hardware_Kits/main/CAD/Parts/CNC%20milled/KIT9-FLA.step')), 'secondary repo without 1.6-dev keeps base recipes');
+  assert.deepEqual(versionedResult.missing, []);
+  const swapped = must(versionedResult.input.sources.find(s => s.url.endsWith('/CAD/Parts/FDM%20printed/X_endstop_body_r16.step')), 'v16 swapped part');
+  assert.equal(swapped.partName, 'X endstop body r16');
 
   const directOverlayResult = await stationFilesAdapter.manifest({
     project: 'addon', base: 'variants/projects/addon/', label: 'Addon',
     config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
-    matrix: {
-      axes: [{ id: 'size', values: [{ code: '1', default: true }] }],
-      rows: [{ id: 'row-a', section: 'Main', occurrences: ['occ-a'], files: [{ url: xEndstopLink }] }],
-    } as unknown as MatrixDocument,
+    matrix: recipeMatrix,
     parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
     sequence, smartObjects: null, recipeOverlays: [v15Public, v16Dev],
     sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
@@ -984,8 +583,8 @@ test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and 
 
   await assert.rejects(
     () => fetchRowRecipes(
-      { matrix: fx.recipeMatrix, sourceUrl, fetchJson: fetchWithVersions, recipeVersion: '9.9-missing' },
-      { config, rows: ['row-xend'] },
+      { matrix: recipeMatrix, sourceUrl, fetchJson: fetchWithVersions, recipeVersion: '9.9-missing' },
+      { config: { size: '1' }, rows: ['row-a'] },
     ),
     /could not be loaded/,
   );
@@ -997,10 +596,10 @@ test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and 
   await assert.rejects(
     () => fetchRowRecipes(
       {
-        matrix: fx.recipeMatrix, sourceUrl, recipeVersion: 'loop-a',
+        matrix: recipeMatrix, sourceUrl, recipeVersion: 'loop-a',
         fetchJson: async url => { if (cyclicDocs.has(url)) return cyclicDocs.get(url); throw new Error('404'); },
       },
-      { config, rows: ['row-xend'] },
+      { config: { size: '1' }, rows: ['row-a'] },
     ),
     /cycle/i,
   );
@@ -1011,21 +610,19 @@ test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and 
   await assert.rejects(
     () => fetchRowRecipes(
       {
-        matrix: fx.recipeMatrix, sourceUrl, recipeVersion: 'child-only',
+        matrix: recipeMatrix, sourceUrl, recipeVersion: 'child-only',
         fetchJson: async url => { if (brokenParentDocs.has(url)) return brokenParentDocs.get(url); throw new Error('404'); },
       },
-      { config, rows: ['row-xend'] },
+      { config: { size: '1' }, rows: ['row-a'] },
     ),
     /missing-parent/,
   );
 
-  const { ensureBrowserPlugins } = await import('./project-plugins.js');
-  await ensureBrowserPlugins('step:sized-subassemblies');
   const prevLocation = globalThis.location;
   try {
-    setMatrix('MAT', fx.recipeMatrix);
-    setProject('DS', datasetRow({ project: 'motion', base: 'variants/projects/motion/', stepAdapter: 'sized-subassemblies', recipeVersion: '1.5-public' }));
-    setProject('projKey', 'motion');
+    setMatrix('MAT', recipeMatrix);
+    setProject('DS', datasetRow({ project: 'addon', base: 'variants/projects/addon/', stepAdapter: 'station-files', recipeVersion: '1.5-public' }));
+    setProject('projKey', 'addon');
     globalThis.location = ({ search: '?builder=1', pathname: '/builder.html', hostname: 'example.test', href: 'https://example.test/builder.html?builder=1' }) as unknown as Location;
     assert.equal(captureStepAssemblyContext()?.recipeVersion, '1.5-public');
     globalThis.location = ({ search: `?builder=1&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev`, pathname: '/builder.html', hostname: 'localhost', href: `http://localhost:8785/builder.html?builder=1&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev` }) as unknown as Location;

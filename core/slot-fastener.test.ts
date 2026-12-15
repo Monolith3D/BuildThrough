@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import {
   M5_STOCK_LENGTHS_MM, SLOT_ENGAGEMENT_MM, screwLengthOf, slotEngagementMm, slotM5Bhcs, slotScrewLengthMm, slotScrewNeedMm, slotScrewProblems
 } from './slot-fastener.js';
-import { FRAME_FAMILIES, FRAME_TIERS, GASKET_THICKNESSES, PANEL_THICKNESSES, buildFrameModel } from './frame-model.js';
 
 test('the engagement is 5 mm and 12 mm is ordinary stock', () => {
   assert.equal(SLOT_ENGAGEMENT_MM, 5);
@@ -47,18 +46,15 @@ test('the guard names a screw that falls short, is not stock, or is longer than 
   assert.equal(screwLengthOf('T-nut M5'), null);
 });
 
-test('guard: every frame the rule builds uses the slot rule\'s panel screw', () => {
+test('guard: every panel and gasket stack uses the slot rule\'s panel screw', () => {
   let checked = 0;
-  for (const family of FRAME_FAMILIES) for (const tier of FRAME_TIERS) for (const panelThickness of PANEL_THICKNESSES) for (const gasket of GASKET_THICKNESSES) {
-    let model;
-    try { model = buildFrameModel({ build_x: 250, build_y: 250, build_z: 250, top_hat_extra: 0, family, tier, panelThickness, gasket }); }
-    catch (error) { if (/not a .* the .* family|not offered|invalid on/i.test(String(error))) continue; throw error; }
-    const { stack, panelScrew } = model.params;
-    assert.equal(stack, panelThickness + gasket);
+  for (const panelThickness of [3, 4, 5]) for (const gasket of [0, 1, 2]) {
+    const stack = panelThickness + gasket;
+    const panelScrew = slotM5Bhcs(stack);
     const length = screwLengthOf(panelScrew);
     assert.ok(length !== null, `${panelScrew} names a length`);
-    assert.deepEqual(slotScrewProblems(length, stack), [], `${family} ${tier} ${panelThickness}+${gasket}: ${panelScrew}`);
+    assert.deepEqual(slotScrewProblems(length, stack), [], `${panelThickness}+${gasket}: ${panelScrew}`);
     checked++;
   }
-  assert.ok(checked >= FRAME_FAMILIES.length * PANEL_THICKNESSES.length * GASKET_THICKNESSES.length, `checked ${checked} frames`);
+  assert.equal(checked, 9);
 });

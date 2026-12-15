@@ -4,6 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { at, must } from './checked.js';
+import { pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor } from './belt-driver/path_belt_model.js';
+import { SmartBeltSolver } from './belt-driver/path_solver.js';
+
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 
 const THREE=await import('three');
@@ -147,4 +151,83 @@ test('custom belt models plug in via registerBeltModel and unknown models are re
   const inst=driver.create({record:{id:'b2',kind:'belt',descriptor:'test/custom',initialState:'s',stepStates:{}},stageId:'stage',vi:0,parent:new THREE.Group()});
   assert.ok(inst);
   assert.equal(created, 1);
+});
+
+test('path ribbons wind outward for both tooth sides and mirror smooth idlers', () => {
+  const close = (actual: number, expected: number, label: string, tolerance = 1e-5) =>
+    assert.ok(Math.abs(actual - expected) < tolerance, `${label}: ${actual} != ${expected}`);
+  const appearance = { body: 'Rubber - Soft', teeth: 'Belt Tooth Face' };
+  const xyLower = {
+    kind: 'belt', model: 'path-belt', label: 'test XY belt, lower plane', topology: 'open', plane: { zMm: -30, widthMm: 6 }, appearance, teethSide: 'right',
+    nodes: [
+      { id: 'anchor_left', centreMm: [-10, 0], radiusMm: 0 },
+      { id: 'left_idler', centreMm: [-70, -6], radiusMm: 5.69, wrap: 'ccw' },
+      { id: 'left_return', centreMm: [-70, -60], radiusMm: 5.69, wrap: 'ccw' },
+      { id: 'left_motor', centreMm: [-72, -72], radiusMm: 6.05, wrap: 'cw' },
+      { id: 'left_rear', centreMm: [-72, 72], radiusMm: 6.05, wrap: 'cw' },
+      { id: 'right_rear', centreMm: [72, 72], radiusMm: 6.05, wrap: 'cw' },
+      { id: 'right_joint', centreMm: [72, 6], radiusMm: 6.05, wrap: 'cw' },
+      { id: 'anchor_right', centreMm: [4, 0], radiusMm: 0 },
+    ],
+    states: { start: { routeMm: 0 }, tensioned: {} },
+  };
+  type TestNode = { id: string; centreMm: number[]; radiusMm: number; wrap?: string };
+  const xyUpper = {
+    ...xyLower, label: 'test XY belt, upper plane', plane: { zMm: -10, widthMm: 6 }, teethSide: undefined,
+    nodes: (xyLower.nodes as TestNode[]).map(node => ({
+      ...node, id: 'upper_' + node.id, centreMm: [-(node.centreMm[0] ?? 0), node.centreMm[1] ?? 0],
+      ...(node.wrap ? { wrap: node.wrap === 'cw' ? 'ccw' : 'cw' } : {}),
+    })),
+  };
+  const zLoop = {
+    kind: 'belt', model: 'path-belt', label: 'test closed Z belt', topology: 'closed', plane: { zMm: -260, widthMm: 6 }, appearance, materialLengthMm: 658.009,
+    nodes: [
+      { id: 'z_front_right', centreMm: [91, -91], radiusMm: 6.05, wrap: 'ccw' },
+      { id: 'z_rear', centreMm: [0, 91], radiusMm: 6.05, wrap: 'ccw' },
+      { id: 'z_front_left', centreMm: [-91, -91], radiusMm: 6.05, wrap: 'ccw' },
+      { id: 'z_tensioner', centreMm: [0, -48], radiusMm: 5.69, wrap: 'cw' },
+    ],
+    states: { tensioned: {} },
+  };
+  const pathBelts: Record<string, unknown> = { 'test/xy-belt-upper-v1': xyUpper, 'test/xy-belt-lower-v1': xyLower, 'test/z-belt-v1': zLoop };
+  setModel('smartObjectDescriptors', { format: 'monolith-smart-objects-v1', descriptors: pathBelts });
+  const driver = must(smartObjectDriver('belt'), 'belt driver');
+  for (const id of Object.keys(pathBelts)) {
+    const instance = must(driver.create({ record: { id, kind: 'belt', descriptor: id, initialState: 'tensioned', stepStates: {} }, stageId: 'test', vi: 0, parent: new THREE.Group() }), 'path belt');
+    instance.apply('tensioned', 'tensioned', 1);
+    const ribbon = at(instance.meshes, 0);
+    const geometry = ribbon.geometry;
+    const positions = geometry.getAttribute('position'), normals = geometry.getAttribute('normal');
+    const indices = must(geometry.index, 'ribbon indices');
+    let checked = 0;
+    for (let i = 0; i < Math.min(indices.count, geometry.drawRange.count); i += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(i));
+      const b = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(i + 1));
+      const c = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(i + 2));
+      const face = b.sub(a).cross(c.sub(a));
+      if (face.lengthSq() < 1e-14) continue;
+      for (let j = i; j < i + 3; j++) {
+        const stored = new THREE.Vector3().fromBufferAttribute(normals, indices.getX(j));
+        assert.ok(face.dot(stored) > 0, `${id} triangle ${i / 3} faces its stored normals`);
+      }
+      checked++;
+    }
+    assert.ok(checked > 100, `${id} checked the routed ribbon faces`);
+    instance.dispose?.();
+  }
+  for (const id of ['test/xy-belt-upper-v1', 'test/xy-belt-lower-v1']) {
+    const descriptor = validatePathBeltDescriptor(pathBelts[id]);
+    const pose = pathBeltPose(descriptor, 'tensioned', 'tensioned', 1);
+    for (const tooth of pathBeltTeeth(pose, descriptor)) {
+      const sample = SmartBeltSolver.pointAtDistance(pose.geometry.path, tooth.materialDistance);
+      const primitive = must(pose.geometry.path.primitives[sample.primitiveIndex], 'tooth primitive');
+      if (primitive.type !== 'arc') continue;
+      const radial: [number, number] = [tooth.point[0] - primitive.center[0], tooth.point[1] - primitive.center[1]];
+      close(radial[0] * tooth.normal[1] - radial[1] * tooth.normal[0], 0, `${id} radial`, 1e-8);
+      const dot = radial[0] * tooth.normal[0] + radial[1] * tooth.normal[1];
+      assert.equal(dot > 0, primitive.radius < 6, `${id}: back contacts smooth idler, teeth contact toothed pulley`);
+    }
+  }
+  const lower = validatePathBeltDescriptor(xyLower);
+  assert.throws(() => validatePathBeltDescriptor({ ...lower, teethSide: 'up' }), /teethSide must be left or right/);
 });
