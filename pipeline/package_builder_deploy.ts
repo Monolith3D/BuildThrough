@@ -789,9 +789,9 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
     if (cards) sources.push(['store', path.join(cards, datasetId, `${inputs}.jpg`), path.join(cards, datasetId, `${inputs}.json`)]);
     const found = sources.find(([, image, proof]) => provenCard(image, proof, inputs));
     const stale = !found && provenCard(own, record, null);
-    if (found || stale) copyFile2(found ? found[1] : own, path.join(outDir, rel(own)));
+    if (found) copyFile2(found[1], path.join(outDir, rel(own)));
     placed[datasetId] = { project: projectOf(datasetId, registry.datasets[datasetId] as Dict), path: rel(own), inputs, from: found ? found[0] : stale ? 'stale' : null };
-    if (stale) say(`  card ${datasetId}: stale earlier capture (inputs ${inputs}), the site build must re-render it`);
+    if (stale) say(`  card ${datasetId}: stale earlier capture left out (inputs ${inputs}), the site build must re-render it`);
     else say(`  card ${datasetId}: ${found ? `the capture ${found[0] === 'project' ? 'its project folder holds' : 'in the store'}` : 'none yet'}, inputs ${inputs}`
       + (!found && isRegularFile(own) ? `. Its folder's ${folderName('thumbnail')} is not a capture and is left out` : ''));
   }
@@ -2071,7 +2071,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
   rebuildDerivedProvenance(outDir, registry);
   data.push(...await writeConfigureScenes(outDir, registry));
   const cards = placeCards(outDir, registry, bundleSettings, options.cards ? resolvePath(options.cards) : null);
-  data.push(...Object.values(cards).flatMap(card => card.from ? [card.path] : []));
+  data.push(...Object.values(cards).flatMap(card => card.from === 'project' || card.from === 'store' ? [card.path] : []));
   for (const relative of rebuildPayloadSidecars(outDir, registry)) say(`  payload sidecar rebuilt from bundle bytes: ${relative}`);
   if (removedFields.length) say(`  authoring-only JSON fields removed: ${removedFields.length}`);
   stampDataIdentity(outDir);
