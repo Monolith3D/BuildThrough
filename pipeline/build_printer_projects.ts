@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { codePositions, isIncludeField } from '../core/build-lanes.js';
+import { axisIncludeField, codePositions, isIncludeField } from '../core/build-lanes.js';
 import { FRAME_AXES, FRAME_FINISH_BY_CODE, FRAME_FINISH_LABELS, FRAME_TIER_BY_PROFILE, PRINTER_PAGE_LABELS, printerPageLabel, type PrinterPage } from '../core/frame-config.js';
 import { DEFAULT_FRAME_RULES, GASKET_THICKNESSES, frameSupportsFullCoverage } from '../core/frame-model.js';
 import { printerRearShiftMm } from '../core/printer-config.js';
@@ -43,7 +43,8 @@ interface PrinterMod {
   excludes?: string[];
   bounds?: Record<string, PrinterModBound>;
   sizes?: string[];
-  context?: Record<string, string[]>
+  context?: Record<string, string[]>;
+  openWithRequired?: boolean
 }
 interface PrinterRecord {
   label: string;
@@ -547,6 +548,7 @@ export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; i
     const partId = String(mod.part);
     const include = `with_${partId}`;
     const label = mod.label ?? mod.project;
+    if (mod.openWithRequired && !(mod.requires?.length)) throw new Error(`${label}: openWithRequired needs at least one entry in requires`);
     const cells: Record<string, Record<string, 'need' | 'out'>> = {};
     for (const [field, keep] of Object.entries(mod.allows ?? {})) {
       const axis = must(tree.axes.find(a => a.id === field), `${label} allows values of ${field}, which the build does not have`);
@@ -618,16 +620,21 @@ function appendModChoices(tree: Matrix & { codeOrder: string[] }, mod: PrinterMo
     }
   }
   const local = [...rows];
-  for (const [field, { from, map }] of follows) for (const [code, allowed] of Object.entries(map)) {
+  const addMappedRule = (field: string, optAxis: string, optCode: string, allowed: readonly string[], rowId: string, name: string, guard?: Record<string, string[]>) => {
     const out = must(mapped.get(field), field).filter(v => !allowed.includes(v));
     const cells: Record<string, Record<string, 'out'>> = out.length ? { [field]: Object.fromEntries(out.map(v => [v, 'out' as const])) } : {};
-    const rowId = `opt_${from}_${code}_${field}_with_${partId}`, name = `${label} - ${from} ${code}`;
     for (const row of local) {
       if (row.optAxis === field || !allowed.every(v => row.cells?.[field]?.[v] === 'out')) continue;
-      if (row.when) add({ id: `${rowId}_${row.id}`, name, section: 'OPT', kind: 'option', optAxis: from, optCode: code, cells: { [String(row.optAxis)]: { [String(row.optCode)]: 'out' } }, when: row.when });
+      if (row.when) add({ id: `${rowId}_${row.id}`, name, section: 'OPT', kind: 'option', optAxis, optCode, cells: { [String(row.optAxis)]: { [String(row.optCode)]: 'out' } }, when: { ...row.when, ...guard } });
       else cells[String(row.optAxis)] = { ...cells[String(row.optAxis)], [String(row.optCode)]: 'out' };
     }
-    if (Object.keys(cells).length) add({ id: rowId, name, section: 'OPT', kind: 'option', optAxis: from, optCode: code, cells });
+    if (Object.keys(cells).length) add({ id: rowId, name, section: 'OPT', kind: 'option', optAxis, optCode, cells, ...(guard ? { when: guard } : {}) });
+  };
+  for (const [field, { from, map, whenExcluded }] of follows) {
+    const include = whenExcluded !== undefined ? must(axisIncludeField(tree, from), `${label}: ${from} has no include field`) : undefined;
+    const guard = include ? { [include]: ['Y'] } : undefined;
+    for (const [code, allowed] of Object.entries(map)) addMappedRule(field, from, code, allowed, `opt_${from}_${code}_${field}_with_${partId}`, `${label} - ${from} ${code}`, guard);
+    if (include && whenExcluded) addMappedRule(field, include, 'N', whenExcluded, `opt_${include}_N_${field}_with_${partId}`, `${label} - without ${from}`);
   }
   tree.axes.push(...axes.map(a => ({ ...a, tab: partId })));
   tree.codeOrder.push(...codePositions({ axes, ...(own.codeOrder ? { codeOrder: own.codeOrder } : {}) }));
@@ -638,7 +645,7 @@ function appendModChoices(tree: Matrix & { codeOrder: string[] }, mod: PrinterMo
 
 function followedValues(tree: Matrix, addOn: Matrix, follows: ReadonlyMap<string, PinMap>, label: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const [field, { from, map }] of follows) {
+  for (const [field, { from, map, whenExcluded }] of follows) {
     const base = tree.axes.find(a => a.id === from);
     if (!base) throw new Error(`${label}: its ${field} follows ${from}, which the build does not have`);
     const own = addOn.axes.find(a => a.id === field);
@@ -650,7 +657,11 @@ function followedValues(tree: Matrix, addOn: Matrix, follows: ReadonlyMap<string
     }
     const unmapped = base.values.filter(v => !map[v.code]?.length).map(v => v.code);
     if (unmapped.length) throw new Error(`${label}: its ${field} map gives no value for ${from} ${unmapped.join(', ')}`);
-    const kept = new Set(Object.values(map).flat());
+    if (whenExcluded !== undefined) {
+      if (!axisIncludeField(tree, from)) throw new Error(`${label}: its ${field} map sets whenExcluded, but ${from} is not on an optional tab`);
+      if (!Array.isArray(whenExcluded) || !whenExcluded.length || !whenExcluded.every(v => typeof v === 'string')) throw new Error(`${label}: its ${field} map gives whenExcluded ${JSON.stringify(whenExcluded)}, not a non-empty list of values`);
+    }
+    const kept = new Set([...Object.values(map).flat(), ...(whenExcluded ?? [])]);
     const unknown = [...kept].filter(code => !own.values.some(v => v.code === code));
     if (unknown.length) throw new Error(`${label}: its ${field} map names ${unknown.join(', ')}, which the add-on does not offer`);
     out.set(field, own.values.map(v => v.code).filter(code => kept.has(code)));
@@ -784,7 +795,8 @@ export interface BasePart {
   project?: string;
   pin?: PartPin;
   excludes?: string[];
-  context?: Record<string, string[]>
+  context?: Record<string, string[]>;
+  openWithRequired?: boolean
 }
 export interface BasesIndex {
   format: 'monolith-bases-v1';
@@ -865,7 +877,7 @@ export async function buildPrinterProjects(options: { root?: string | undefined;
         ...(base.mods ?? []).filter(m => m.part).map(m => ({
           id: String(m.part), label: m.label ?? m.project, note: m.note ?? '', fields: [`with_${String(m.part)}`],
           requires: m.requires ?? [], project: m.project, pin: m.pin,
-          ...(m.excludes?.length ? { excludes: m.excludes } : {}), ...(m.context ? { context: m.context } : {}),
+          ...(m.excludes?.length ? { excludes: m.excludes } : {}), ...(m.context ? { context: m.context } : {}), ...(m.openWithRequired ? { openWithRequired: true } : {}),
         })),
       ],
     };

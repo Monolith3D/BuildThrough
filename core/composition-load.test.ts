@@ -1515,3 +1515,173 @@ test('composition fixes: owner modify delta, mount stack removal, project switch
     if (priorMountAddon) DATASETS['mount-mod'] = priorMountAddon; else delete DATASETS['mount-mod'];
   }
 });
+
+test('mounted add-ons with a size recipe stretch to host dimensions, re-seat on size change, and report out-of-range bounds', async () => {
+  const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+  const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { setDimensionSurfaceGate } = await import('./dimensions.js');
+  const { contributorProblems, followPin, includedContributors, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorCfg = CONFIGURATION_STATE.treeCfg;
+  const priorSize = CONFIGURATION_STATE.cfgSize;
+  const priorCells = MODEL_STATE.cells;
+  const priorMod = DATASETS['sized-mount'];
+
+  const ownerGroup = new THREE.Group();
+  const makeBoxMesh = () => {
+    const geom = new THREE.BoxGeometry(200, 200, 40);
+    geom.translate(0, 0, 20);
+    const mesh = new THREE.Mesh(geom);
+    mesh.userData = { seat: new THREE.Vector3(0, 0, 0), cellVi: 0 };
+    return mesh;
+  };
+  const modBox = makeBoxMesh();
+  const makeSlot = () => {
+    const slot = contributorSlot('sized-mount', DATASETS['sized-mount'] as never);
+    slot.MANIFEST = { _main: { parts: [{ occId: 'occ_rim', comp: 'rim', name: 'Rim' }] } };
+    slot.registry = new Map([['occ|occ_rim', { meshes: [modBox], name: 'Rim', occId: 'occ_rim', path: 'Rim:1' } as never]]);
+    slot.cells = [{ group: new THREE.Group(), vi: 0, vkey: 'main' } as never];
+    return slot;
+  };
+  const recipe = {
+    format: 'monolith-size-recipe-v1',
+    axis: 'family',
+    families: { P1: { tree: 'P1', size: { build_x: 250, build_y: 250 } } },
+    stretch: {
+      box: { P1: { min: [-100, -100, 0], max: [100, 100, 40] } },
+      hold: { x: 'mid', y: 'mid', z: 'min' },
+      grow: { x: { build_x: 1 }, y: { build_y: 1 } },
+    },
+    parts: { P1: { occ_rim: { x: ['min', 'max'], y: ['min', 'max'], z: 'min' } } },
+  };
+  const modMatrix = {
+    version: 1,
+    axes: [{ id: 'family', values: [{ code: 'P1', default: true }, { code: 'P2' }] }],
+    dimensions: [
+      { id: 'build_x', label: 'Build X', surface: 'builder.parametric-scene', min: 150, max: 600, step: 10, default: 250 },
+      { id: 'build_y', label: 'Build Y', surface: 'builder.parametric-scene', min: 150, max: 600, step: 10, default: 250 },
+    ],
+    mount: { seats: ['top-seat'], stack: ['Rim:1'], at: [0, 0, 0] },
+    sections: [{ id: 's1', label: 'Rim' }],
+    rows: [{ id: 'r1', kind: 'part', section: 's1', occurrences: ['occ_rim'], cells: {} }],
+  };
+  let pinFamily = 'P1';
+  try {
+    setDimensionSurfaceGate({ available: () => true, offered: () => true });
+    DATASETS['sized-mount'] = datasetRow({ id: 'sized-mount', base: 'sized-mount/', matrix: 'sized-mount/decision_matrix.json', derivedPaths: {}, partNames: false });
+    setProject('projKey', 'owner-host');
+    setProject('DS', datasetRow({ id: 'owner-host' }));
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'main' } as never]);
+    setMatrix('MAT', {
+      version: 1,
+      tabs: [{ id: 'frame', label: 'Frame', include: 'with_frame' }, { id: 'doors', label: 'Doors', include: 'with_doors' }, { id: 'rim', label: 'Rim', include: 'with_rim' }],
+      axes: [
+        { id: 'with_frame', tab: 'frame', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+        { id: 'with_doors', tab: 'doors', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+        { id: 'door', tab: 'doors', values: [{ code: 'E', default: true }, { code: 'F' }] },
+        { id: 'with_rim', tab: 'rim', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      ],
+      dimensions: [
+        { id: 'build_x', min: 150, max: 800, step: 10, default: 250 },
+        { id: 'build_y', min: 150, max: 800, step: 10, default: 250 },
+        { id: 'build_z', min: 150, max: 800, step: 10, default: 250 },
+      ],
+      seats: [{ id: 'top-seat', at: [0, 0, { size: 'build_z', times: 1, plus: 60 }] }],
+      sections: [],
+      rows: [],
+    } as never);
+    setConfiguration('treeCfg', { with_frame: 'Y', with_doors: 'Y', door: 'E', with_rim: 'Y' });
+    setConfiguration('cfgSize', { build_x: 250, build_y: 250, build_z: 250 });
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [{ label: 'Rim', fields: ['with_rim'], guide: false, project: 'sized-mount', pin: { family: pinFamily } }],
+    });
+    globalThis.fetch = (async (url: string | URL) => {
+      const target = String(url);
+      if (target.endsWith('sized-mount/decision_matrix.json')) return new Response(JSON.stringify(modMatrix), { status: 200 });
+      if (target.endsWith('sized-mount/size_recipe.json')) return new Response(JSON.stringify(recipe), { status: 200 });
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+
+    let readyResolve: (() => void) | null = null;
+    const ready = () => new Promise<void>(resolve => { readyResolve = resolve; });
+    setContributorHooks({
+      loader: {},
+      loadDataset: async () => makeSlot() as never,
+      ready: () => { readyResolve?.(); readyResolve = null; },
+    });
+    const loadedPromise = ready();
+    syncContributors();
+    await loadedPromise;
+    syncContributors();
+
+    const loaded = must(includedContributors()[0]?.contributor, 'sized mounted contributor');
+    const worldBox = () => {
+      const group = must(loaded.mounted?.groups[0], 'mounted group');
+      group.updateMatrixWorld(true);
+      const copy = must(group.children[0] as import('three').Mesh | undefined, 'mounted mesh copy');
+      copy.geometry.computeBoundingBox();
+      return must(copy.geometry.boundingBox, 'mounted box').clone().applyMatrix4(copy.matrixWorld);
+    };
+    const roundBox = (b: import('three').Box3) => [b.min.toArray().map(Math.round), b.max.toArray().map(Math.round)];
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(roundBox(worldBox()), [[-100, -100, 310], [100, 100, 350]], 'at reference size the mounted stack sits at its seat with reference dimensions');
+
+    setConfiguration('cfgSize', { build_x: 350, build_y: 300, build_z: 400 });
+    syncContributors();
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(roundBox(worldBox()), [[-150, -125, 460], [150, 125, 500]], 'when host dimensions grow, the mounted stack stretches and seats at the resized seat');
+
+    setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'owner tree'), seats: [{ id: 'top-seat', at: [0, 0, 100] }] } as never);
+    setConfiguration('cfgSize', { build_x: 400, build_y: 300, build_z: 400 });
+    syncContributors();
+    assert.deepEqual(roundBox(worldBox()), [[-175, -125, 100], [175, 125, 140]], 'even with a fixed seat matrix, a host size change invalidates the mounted clone cache and re-stretches');
+
+    setConfiguration('cfgSize', { build_x: 250, build_y: 250, build_z: 250 });
+    syncContributors();
+    assert.deepEqual(roundBox(worldBox()), [[-100, -100, 100], [100, 100, 140]], 'returning to the reference size restores reference geometry');
+
+    setConfiguration('cfgSize', { build_x: 700, build_y: 300, build_z: 250 });
+    syncContributors();
+    assert.deepEqual(contributorProblems(), ['Rim is not drawn: it is offered at 150 to 600 mm on Build X.']);
+    assert.equal(loaded.mounted?.groups.every(group => !group.visible), true, 'out-of-range mounted stack is hidden');
+
+    setConfiguration('cfgSize', { build_x: 350, build_y: 300, build_z: 250 });
+    pinFamily = 'P2';
+    syncContributors();
+    assert.deepEqual(contributorProblems(), ['Rim is not drawn: its size recipe cannot place it for this printer.']);
+    assert.equal(loaded.mounted, undefined, 'failed sizing drops stale mounted groups instead of keeping disposed geometry');
+
+    pinFamily = 'P1';
+    syncContributors();
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(roundBox(worldBox()), [[-150, -125, 100], [150, 125, 140]], 'recovering to a supported family rebuilds stretched mounted geometry cleanly');
+
+    const mapped = { front: { from: 'door', map: { E: ['E'], F: ['F'] }, whenExcluded: ['F'] } };
+    assert.deepEqual(followPin(mapped, { with_doors: 'Y', door: 'E' }, { front: 'F' }, MATRIX_STATE.MAT), { front: ['E'] });
+    assert.deepEqual(followPin(mapped, { with_doors: 'Y', door: 'F' }, { front: 'F' }, MATRIX_STATE.MAT), { front: 'F' });
+    assert.deepEqual(followPin(mapped, { with_doors: 'N', door: 'E' }, { front: 'E' }, MATRIX_STATE.MAT), { front: ['F'] }, 'excluding the source tab switches the mapped pin to whenExcluded even while the hidden field stays at its default');
+    const multiFallback = { front: { from: 'door', map: { E: ['E'], F: ['F'] }, whenExcluded: ['F', 'N'] } };
+    assert.deepEqual(followPin(multiFallback, { with_doors: 'N', door: 'E' }, { front: 'N' }, MATRIX_STATE.MAT), { front: 'N' }, 'an allowed choice under whenExcluded is preserved');
+    assert.deepEqual(followPin(multiFallback, { with_doors: 'N', door: 'E' }, { front: 'E' }, MATRIX_STATE.MAT), { front: ['F', 'N'] }, 'a disallowed choice under whenExcluded falls back to the allowed list');
+  } finally {
+    setDimensionSurfaceGate(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setMatrix('MAT', priorMat);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setModel('cells', priorCells);
+    if (priorMod) DATASETS['sized-mount'] = priorMod; else delete DATASETS['sized-mount'];
+  }
+});

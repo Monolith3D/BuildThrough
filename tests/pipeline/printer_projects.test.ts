@@ -830,3 +830,59 @@ test('a mapped pin picks the add-on value whose mount anchor seats the stack in 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('a mapped pin falls back to whenExcluded when its source tab is excluded and validates its shape', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const { contributorConfig, followPin } = await import('../../core/contributors.js');
+  const optionalBase = () => ({
+    tabs: [{ id: 'frame', label: 'Frame' }, { id: 'doors', label: 'Doors' }],
+    axes: [
+      { id: 'with_frame', tab: 'frame', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'with_doors', tab: 'doors', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'door', tab: 'doors', values: [{ code: 'E', default: true }, { code: 'F' }] },
+    ],
+    codeOrder: ['with_frame', 'with_doors', 'door'],
+    rows: [
+      { id: 'opt_with_frame_N', kind: 'option', optAxis: 'with_frame', optCode: 'N', cells: { with_doors: { Y: 'out' } } },
+      { id: 'opt_with_doors_N', kind: 'option', optAxis: 'with_doors', optCode: 'N', cells: {} },
+      { id: 'opt_door_E', kind: 'option', optAxis: 'door', optCode: 'E', cells: {} },
+      { id: 'opt_door_F', kind: 'option', optAxis: 'door', optCode: 'F', cells: {} },
+    ] as { id: string; kind: string; optAxis: string; optCode: string; cells: Record<string, Record<string, 'need' | 'out'>>; when?: Record<string, string[]> }[],
+  });
+
+  const tree = optionalBase();
+  const source = strapTree();
+  const mod = { ...addOnMod, pin: { family: 'FI', grip: { from: 'door', map: { E: ['A'], F: ['B'] }, whenExcluded: ['B'] } } };
+  applyMods(tree, [mod], new Map([['side-addon', { tree: source }]]));
+  assert.deepEqual(must(tree.rows.find(row => row.id === 'opt_door_E_grip_with_side_addon'), 'door E row').when, { with_doors: ['Y'] });
+  assert.deepEqual(must(tree.rows.find(row => row.id === 'opt_door_F_grip_with_side_addon'), 'door F row').when, { with_doors: ['Y'] });
+  assert.deepEqual(must(tree.rows.find(row => row.id === 'opt_with_doors_N_grip_with_side_addon'), 'without doors row').cells, { grip: { A: 'out' } });
+
+  const matrix = tree as unknown as BuildMatrix;
+  assert.equal(resolveBuildConfig(matrix, { with_frame: 'Y', with_doors: 'Y', door: 'E', with_side_addon: 'Y', grip: 'B', cover: 'S' })['grip'], 'A');
+  assert.equal(resolveBuildConfig(matrix, { with_frame: 'Y', with_doors: 'Y', door: 'F', with_side_addon: 'Y', grip: 'A', cover: 'S' })['grip'], 'B');
+  const noDoors = resolveBuildConfig(matrix, { with_frame: 'Y', with_doors: 'N', door: 'E', with_side_addon: 'Y', grip: 'A', cover: 'S' });
+  assert.equal(noDoors['grip'], 'B', 'excluding the doors tab maps grip to whenExcluded even while hidden door stays E');
+  const drawn = contributorConfig(source as never, followPin(mod.pin, noDoors, { grip: 'A', cover: 'S' }, matrix), null, { grip: 'A', cover: 'S' });
+  assert.equal(drawn['grip'], 'B', 'runtime contributor follows whenExcluded and agrees with Configure');
+
+  const extraTree = optionalBase();
+  const extraSource = strapTree();
+  must(extraSource.axes.find(axis => axis.id === 'cover'), 'cover').values.push({ code: 'X', label: 'Vented', default: false });
+  extraSource.rows.push({ id: 'opt_cover_X', name: 'Cover - Vented', section: 'opt', kind: 'option', optAxis: 'cover', optCode: 'X', cells: { grip: { C: 'out' } } } as never);
+  const extraMod = { ...addOnMod, pin: { family: 'FI', grip: { from: 'door', map: { E: ['A'], F: ['B'] }, whenExcluded: ['C'] } } };
+  applyMods(extraTree, [extraMod], new Map([['side-addon', { tree: extraSource }]]));
+  const extraGrip = must((extraTree.axes as { id: string; values: { code: string }[] }[]).find(axis => axis.id === 'grip'), 'grip');
+  assert.deepEqual(extraGrip.values.map(v => v.code), ['A', 'B', 'C'], 'a value used only by whenExcluded stays in the combined axis');
+  const extraNoDoors = resolveBuildConfig(extraTree, { with_frame: 'Y', with_doors: 'N', door: 'E', with_side_addon: 'Y', grip: 'A', cover: 'X' });
+  assert.deepEqual([extraNoDoors['grip'], extraNoDoors['cover']], ['C', 'S'], 'an add-on option incompatible with whenExcluded is ruled out when the source tab is excluded');
+
+  assert.throws(() => applyMods(reachBase(), [{ ...addOnMod, pin: { family: 'FI', grip: { from: 'reach', map: { S: ['A'], L: ['B'] }, whenExcluded: ['B'] } } }], new Map([['side-addon', { tree: strapTree() }]])),
+    /Side add-on: its grip map sets whenExcluded, but reach is not on an optional tab/);
+  assert.throws(() => applyMods(optionalBase(), [{ ...addOnMod, pin: { family: 'FI', grip: { from: 'door', map: { E: ['A'], F: ['B'] }, whenExcluded: [] } } }], new Map([['side-addon', { tree: strapTree() }]])),
+    /Side add-on: its grip map gives whenExcluded \[\], not a non-empty list of values/);
+  assert.throws(() => applyMods(optionalBase(), [{ ...addOnMod, pin: { family: 'FI', grip: { from: 'door', map: { E: ['A'], F: ['B'] }, whenExcluded: ['Z'] } } }], new Map([['side-addon', { tree: strapTree() }]])),
+    /Side add-on: its grip map names Z, which the add-on does not offer/);
+  assert.throws(() => applyMods(optionalBase(), [{ ...addOnMod, openWithRequired: true }], new Map([['side-addon', { tree: strapTree() }]])),
+    /Side add-on: openWithRequired needs at least one entry in requires/);
+});

@@ -9,7 +9,7 @@ import type { DatasetRow } from './datasets.js';
 import { fetchData } from './data-transport.js';
 import { selectorBuildParts } from './project-selector.js';
 import { anchorSlot, setSlots, slots } from './dataset-slots.js';
-import { configCode, matrixAxes, matrixTabs, resolveBuildConfig, unstoredSizeKey } from './build-lanes.js';
+import { axisIncludeField, configCode, matrixAxes, matrixTabs, resolveBuildConfig, unstoredSizeKey } from './build-lanes.js';
 import { applySizeKeys, dimensionCode, effectiveDimension, effectiveDimensionValues, unstoredSizeText } from './dimensions.js';
 import { formatBuilderHash } from './builder-route.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
@@ -26,7 +26,7 @@ import { fetchSequenceDoc } from './sequence-storage.js';
 import { configureGroupHides } from './configure-hidden.js';
 import type { ConfigureHideSequence } from './configure-hidden.js';
 import type { BuildPart, PartPin } from './project-selector.js';
-import type { BuildConfig } from './build-lanes.js';
+import type { BuildConfig, BuildMatrix } from './build-lanes.js';
 import type { MatrixDocument, MatrixMount, SeatPlace } from './matrix-document.js';
 import { loadOptionalCompositionRules, recomputeBuildComposition, resolveOwnerComposition, setCompositionMemberProvider } from './build-resolve.js';
 import type { BuildSpec } from './build-resolve.js';
@@ -38,6 +38,7 @@ import type { DatasetSlot } from './dataset-slots.js';
 import { readSizeDocumentsFor } from './size-documents.js';
 import type { SizeDocuments } from './size-documents.js';
 import { sizeContributorScene } from './parametric-scene.js';
+import type { SizedScene } from './size-recipe.js';
 
 const FIT_TOLERANCE_MM=0.01;
 
@@ -49,7 +50,7 @@ export interface Contributor {
   problem:string;problemAt:string;
   hasGuide:boolean;
   sizes?:SizeDocuments|null;
-  mounted?:{signature:string;groups:THREE.Group[]};
+  mounted?:{signature:string;scene?:SizedScene|null;groups:THREE.Group[]};
   rules?:CompositionRulesDocument|null;
   sequence?:CompositionSequenceLike|null;
 }
@@ -192,7 +193,7 @@ async function load(part:BuildPart):Promise<void>{
 
 const contributorDimensions=(matrix:MatrixDocument)=>Array.isArray(matrix.dimensions)?matrix.dimensions:[];
 
-const partPin=(part:BuildPart)=>followPin(part.pin||{},CONFIGURATION_STATE.treeCfg||{},ownerChoices(part));
+const partPin=(part:BuildPart)=>followPin(part.pin||{},CONFIGURATION_STATE.treeCfg||{},ownerChoices(part),MATRIX_STATE.MAT);
 
 function ownerChoices(part:BuildPart):BuildConfig{
   const config=CONFIGURATION_STATE.treeCfg||{};
@@ -200,10 +201,12 @@ function ownerChoices(part:BuildPart):BuildConfig{
   return Object.fromEntries(tab?matrixAxes(MATRIX_STATE.MAT).filter(axis=>axis.tab===tab.id&&!part.fields.includes(axis.id)&&config[axis.id]!=null).map(axis=>[axis.id,String(config[axis.id])]):[]);
 }
 
-export function followPin(pin:Readonly<PartPin>,build:Readonly<BuildConfig>,choices:Readonly<BuildConfig>):Record<string,string|string[]>{
+export function followPin(pin:Readonly<PartPin>,build:Readonly<BuildConfig>,choices:Readonly<BuildConfig>,matrix?:BuildMatrix|null):Record<string,string|string[]>{
   return Object.fromEntries(Object.entries(pin).flatMap(([field,value]):[string,string|string[]][]=>{
     if(typeof value==='string'||Array.isArray(value)) return [[field,value]];
-    const listed=value.map[String(build[value.from])], allowed=Array.isArray(listed)?listed:[], chosen=choices[field];
+    const include=value.whenExcluded!==undefined?axisIncludeField(matrix,value.from):undefined;
+    const listed=include&&String(build[include]??'')==='N'?value.whenExcluded:value.map[String(build[value.from])];
+    const allowed=Array.isArray(listed)?listed:[], chosen=choices[field];
     return allowed.length?[[field,chosen!=null&&allowed.includes(chosen)?chosen:allowed]]:[];
   }));
 }
@@ -330,7 +333,7 @@ export function syncContributors():void{
     if(item.mount){
       const blocked=blockedIn(resolved,item.id);
       if(blocked) item.seat=false;
-      else item.seat=seatMounted(item.contributor,item.mount,drawnKeys(item.contributor,item.spec,resolved),ownerCell,size,resolved?.byProject.get(item.id)?.modified);
+      else item.seat=seatMounted(item.contributor,item.id,item.mount,drawnKeys(item.contributor,item.spec,resolved),ownerCell,size,resolved?.byProject.get(item.id)?.modified);
       item.contributor.problemAt=problemKey(item.contributor.config);
       if(!item.seat&&!blocked) again=true;
       continue;
@@ -347,7 +350,7 @@ export function syncContributors():void{
     applyDeltas(resolved);
     for(const item of active){
       if(item.mount&&item.seat&&!blockedIn(resolved,item.id))
-        item.seat=seatMounted(item.contributor,item.mount,drawnKeys(item.contributor,item.spec,resolved),ownerCell,size,resolved?.byProject.get(item.id)?.modified);
+        item.seat=seatMounted(item.contributor,item.id,item.mount,drawnKeys(item.contributor,item.spec,resolved),ownerCell,size,resolved?.byProject.get(item.id)?.modified);
       else if(item.datum&&item.seat&&!blockedIn(resolved,item.id)){
         const seat=resolved?.byProject.get(item.id)?.seat;
         if(seat&&resolved) item.seat=seatByResolvedDatum(item.contributor,seat,resolved,ownerCell);
@@ -432,19 +435,40 @@ function stackKeys(contributor:Contributor,mount:MatrixMount):Set<string>{
   return keys;
 }
 
-function seatMounted(contributor:Contributor,mount:MatrixMount,keys:Set<string>,ownerCell:THREE.Object3D|undefined,size:Record<string,number>,modified?:ReadonlyMap<string,CompositionPlacement>):boolean{
+function sizeRangeProblem(matrix:MatrixDocument,config:BuildConfig,at:Record<string,number>):string{
+  const outside=(matrix.dimensions||[]).map(dim=>effectiveDimension(dim,config))
+    .filter(dim=>typeof at[dim.id]==='number'&&((at[dim.id] as number)<dim.min||(at[dim.id] as number)>dim.max));
+  if(!outside.length) return '';
+  const [first]=outside, same=outside.every(dim=>dim.min===first?.min&&dim.max===first.max);
+  return same&&first?`it is offered at ${first.min} to ${first.max} mm on ${outside.map(dim=>dim.label||dim.id).join(', ')}`
+    :`it is offered at ${outside.map(dim=>`${dim.label||dim.id} ${dim.min} to ${dim.max} mm`).join(', ')}`;
+}
+
+function seatMounted(contributor:Contributor,id:string,mount:MatrixMount,keys:Set<string>,ownerCell:THREE.Object3D|undefined,size:Record<string,number>,modified?:ReadonlyMap<string,CompositionPlacement>):boolean{
   const seated=0, cell=contributor.slot.cells[seated]?.group;
   if(!cell||!ownerCell){ contributor.problem='no base to mount on'; return false; }
   cell.position.copy(ownerCell.position);
   cell.quaternion.copy(ownerCell.quaternion);
   cell.scale.copy(ownerCell.scale);
+  let scene:SizedScene|null=null;
+  if(contributor.sizes){
+    const range=sizeRangeProblem(contributor.matrix,contributor.config,size);
+    if(range){ contributor.problem=range; return false; }
+    scene=sizeContributorScene(id,contributor.slot.registry,contributor.sizes.recipe,contributor.config,size);
+    if(!scene){
+      contributor.mounted?.groups.forEach(group=>group.removeFromParent());
+      delete contributor.mounted;
+      contributor.problem='its size recipe cannot place it for this printer';
+      return false;
+    }
+  }
   const placements=seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},size,contributor.config);
   const stack=[...stackKeys(contributor,mount)].filter(key=>keys.has(key));
   const deltas=stack.map(key=>modified?.get(occurrenceOf(key))?.delta??null);
-  const signature=JSON.stringify([placements.map(matrix=>matrix.elements),stack,deltas]);
-  if(contributor.mounted?.signature!==signature){
+  const signature=JSON.stringify([placements.map(matrix=>matrix.elements),stack,deltas,scene?[scene.family,scene.size]:null]);
+  if(contributor.mounted?.signature!==signature||contributor.mounted?.scene!==scene){
     contributor.mounted?.groups.forEach(group=>group.removeFromParent());
-    contributor.mounted={signature,groups:placements.map(matrix=>{
+    contributor.mounted={signature,scene,groups:placements.map(matrix=>{
       const group=new THREE.Group();
       group.matrixAutoUpdate=false;
       group.matrix.copy(matrix);
@@ -578,14 +602,8 @@ function seatParametric(contributor:Contributor,id:string,ownerCell:THREE.Object
   const model=PROJECT_STATE.DS?.generated===FRAME_GENERATOR?modelFrameBox():null;
   const sizes=contributor.sizes;
   if(!cell||!ownerCell||!model||!sizes){ contributor.problem='no frame model to stand on'; return false; }
-  const outside=(contributor.matrix.dimensions||[]).map(dim=>effectiveDimension(dim,contributor.config))
-    .filter(dim=>typeof at[dim.id]==='number'&&((at[dim.id] as number)<dim.min||(at[dim.id] as number)>dim.max));
-  if(outside.length){
-    const [first]=outside, same=outside.every(dim=>dim.min===first?.min&&dim.max===first.max);
-    contributor.problem=same&&first?`it is offered at ${first.min} to ${first.max} mm on ${outside.map(dim=>dim.label||dim.id).join(', ')}`
-      :`it is offered at ${outside.map(dim=>`${dim.label||dim.id} ${dim.min} to ${dim.max} mm`).join(', ')}`;
-    return false;
-  }
+  const range=sizeRangeProblem(contributor.matrix,contributor.config,at);
+  if(range){ contributor.problem=range; return false; }
   const scene=sizeContributorScene(id,contributor.slot.registry,sizes.recipe,contributor.config,at);
   if(!scene){ contributor.problem='its size recipe cannot place it for this printer'; return false; }
   const size=[0,1,2].map(i=>(scene.bounds.max[i] as number)-(scene.bounds.min[i] as number));

@@ -178,8 +178,53 @@ test('a part that opens its own project opens alone, and its requirement applies
     assert.deepEqual(picker.admissible([by('mounted')], items).map(item => item.id), ['mounted']);
     assert.equal(reason('mounted', 'base_a'), '', 'with its requirement it combines');
     assert.equal(reason('mounted', 'part_x'), 'Needs the Base A', 'with another part but not its requirement it is locked');
+    assert.deepEqual(picker.openSelection([by('mounted')], items)?.project, 'mounted', 'without openWithRequired it still opens standalone');
   } finally {
     delete PROJECTS['mounted'];
+  }
+});
+
+test('a base part with openWithRequired opens combined with its required parts by default and never standalone', async () => {
+  const picker = await import('../builder/project-picker.js');
+  const { PROJECTS } = await import('./projects.js');
+  const { DATASETS } = await import('./datasets.js');
+  PROJECTS['top-addon'] = { label: 'Top Add-on', sets: ['top-addon'] };
+  DATASETS['top-addon'] = { id: 'top-addon', base: 'projects/top-addon/' } as never;
+  try {
+    const parts = [
+      { id: 'frame', label: 'Frame', note: '', fields: ['with_frame'], requires: [] },
+      { id: 'part_x', label: 'Part X', note: '', fields: ['with_part_x'], requires: [] },
+      { id: 'top_addon', label: 'Top Add-on', note: '', fields: ['with_top_addon'], requires: ['frame'], project: 'top-addon', openWithRequired: true },
+      { id: 'cap', label: 'Cap', note: '', fields: ['with_cap'], requires: ['top_addon'], openWithRequired: true },
+      { id: 'broken', label: 'Broken', note: '', fields: ['with_broken'], requires: ['missing'], openWithRequired: true },
+    ];
+    const bases = {
+      'base-a': { label: 'Base A', printer: 'Printer A', parts },
+      'base-b': { label: 'Base B', printer: 'Printer B', parts },
+    };
+    const items = picker.pickItems(bases, ['top-addon']);
+    const by = (id: string) => items.find(item => item.id === id) ?? assert.fail(id);
+    assert.equal(items.filter(item => item.id === 'top-addon').length, 0, 'no duplicate standalone project tile');
+    assert.equal(by('top_addon').opens, undefined, 'openWithRequired disables standalone opening');
+    assert.match(by('top_addon').cover, /projects\/top-addon\//, 'the tile still uses its project thumbnail');
+    assert.deepEqual(by('top_addon').bases, ['base-a', 'base-b'], 'the combined-by-default part still spans both bases');
+    const reason = (id: string, ...picked: string[]) => picker.lockReason(by(id), picked.map(by), items);
+    assert.equal(reason('top_addon'), '', 'tapped alone it is unlocked');
+    assert.equal(reason('top_addon', 'frame'), '', 'with its requirement it combines');
+    assert.equal(reason('top_addon', 'part_x'), 'Needs the Frame', 'with an unrelated part and no frame it stays locked');
+    assert.equal(reason('broken'), 'Needs the missing', 'an unsatisfiable openWithRequired stays locked');
+    const opened = picker.openSelection([by('top_addon')], items);
+    assert.equal(opened?.project, undefined, 'it never opens standalone');
+    assert.equal(opened?.base, 'base-a');
+    assert.deepEqual(opened?.picked.map(item => item.id), ['top_addon', 'frame'], 'tapping it opens combined with its required part');
+    const transitive = picker.openSelection([by('cap')], items);
+    assert.deepEqual(transitive?.picked.map(item => item.id), ['cap', 'top_addon', 'frame'], 'transitive requirements are included together');
+    const combined = picker.openSelection([by('frame'), by('top_addon')], items);
+    assert.deepEqual(combined?.picked.map(item => item.id), ['frame', 'top_addon'], 'already-combined picks pass through unchanged');
+    assert.equal(picker.openSelection([by('broken')], items), null);
+  } finally {
+    delete PROJECTS['top-addon'];
+    delete DATASETS['top-addon'];
   }
 });
 
