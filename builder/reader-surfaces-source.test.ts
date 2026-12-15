@@ -432,7 +432,7 @@ test('the supplied belt row opens onto the belt in the coil it is bought in', as
   // 'start' state: the leading end out and the rest of the same fixed length resting in a coil.
   const details=readFileSync(new URL('./bom-details.ts',import.meta.url),'utf8');
   const preview=readFileSync(new URL('./bom-preview.ts',import.meta.url),'utf8');
-  const belt=readFileSync(new URL('../core/belt-driver/index.ts',import.meta.url),'utf8');
+  const belt=readFileSync(new URL('../core/belt-driver/xy_belt_model.ts',import.meta.url),'utf8');
   assert.match(details,/rule\.quantityFrom\s*===\s*'beltLength'/,'the row is the supply rule that measures belt length');
   assert.match(details,/if\s*\(beltRows\.has\(String\(row\.name\s*\|\|\s*''\)\)\)\s*\{\s*const key\s*=\s*beltPreviewKey\(\);\s*return key\s*\?\s*\[key\]\s*:\s*\[\];\s*\}/,'and is named by the smart object that can show itself');
   assert.match(belt,/this\.api\.poseFor\(selection\.family,\s*selection\.variantKey,\s*'start',\s*'start',\s*0\)/,'the belt shows its start state');

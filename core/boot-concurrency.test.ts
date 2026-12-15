@@ -35,6 +35,8 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
     './frame-scene.js':{loadFrameSections:()=>{events.push('sections');return sections.promise;},loadFrameHardware:()=>{events.push('hardware');return hardware.promise;}},
     './printer-gantry.js':{loadPrinterGantry:()=>{events.push('gantry');return gantry.promise;}},
     './belt-driver/index.js':{loadBeltDescriptorData:()=>{events.push('belts');return Promise.resolve();}},
+    './belt-driver/xy_belt_model.js':{},
+    './belt-driver/z_belt_model.js':{},
   };
   const dependencies={
     ST,PANELS_STATE:ST,setPanels:(key:string,value:unknown)=>(ST[key]=value),PROJECT_STATE:ST,setProject:(key:string,value:unknown)=>(ST[key]=value),MODEL_STATE:ST,setModel:(key:string,value:unknown)=>(ST[key]=value),
@@ -149,11 +151,15 @@ test('plain projects load neither the frame generator nor the belt driver; belt 
   plain.settle();
   await plain.boot.loadDataset(plain.loader,plain.hooks);
   assert.deepEqual(plain.imports,[]);
-  const belted=fixture({generated:'',smartDescriptors:{'demo/belt':{kind:'belt'}}});
+  const belted=fixture({generated:'',smartDescriptors:{'demo/belt':{kind:'belt',model:'path-belt'}}});
   belted.settle();
   await belted.boot.loadDataset(belted.loader,belted.hooks);
   assert.deepEqual(belted.imports,['./belt-driver/index.js']);
   assert.ok(belted.events.includes('belts'));
+  const legacyBelted=fixture({generated:'',smartDescriptors:{'demo/xy':{kind:'belt',model:'xy-belt'},'demo/z':{kind:'belt',model:'z-belt'}}});
+  legacyBelted.settle();
+  await legacyBelted.boot.loadDataset(legacyBelted.loader,legacyBelted.hooks);
+  assert.deepEqual(legacyBelted.imports,['./belt-driver/index.js','./belt-driver/xy_belt_model.js','./belt-driver/z_belt_model.js']);
 });
 
 // A project loaded in place while this one waits (core/state-project.ts projectLease): the stale load

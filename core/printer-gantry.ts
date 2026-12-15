@@ -15,9 +15,11 @@ import { extrusionMesh, frameProfileFiles, frameRailProfileFiles, isSectionProfi
 import { validBeltReference } from './configure-sizing.js';
 import { activeFrameRules, railHoles } from './frame-model.js';
 import { collectMaterials } from './materials.js';
+import { materialSigFromName } from './material-identity.js';
 import { reapplyLookMaterials } from './appearance.js';
 import { registerPrinterGantry } from './boot.js';
-import { createInstalledXYBelt, createInstalledZBelt } from './belt-driver/index.js';
+import { createInstalledXYBelt } from './belt-driver/xy_belt_model.js';
+import { createInstalledZBelt } from './belt-driver/z_belt_model.js';
 import { buildPath, type BeltPath, type PathNode, type Topology } from './belt-driver/path_solver.js';
 
 interface BeltReference { nodes: PathNode[]; topology: Topology }
@@ -37,7 +39,7 @@ interface Preview {
   belts: Record<'awd' | '2wd', BeltReference>;
   zBeltSeat?: ZBeltSeat
 }
-interface SmartBeltDescriptors { descriptors: Record<string, { model?: string; modelOverrides?: unknown }> }
+interface SmartBeltDescriptors { descriptors: Record<string, { model?: string; modelOverrides?: unknown; appearance?: { teeth?: unknown } }> }
 
 const text = (value: unknown): value is string => typeof value === 'string';
 
@@ -69,7 +71,9 @@ interface Loaded {
   railLabel: string;
   zBeltSpec: Record<string, number>;
   zBeltSeat: ZBeltSeat | null;
-  zIdlerSeat: THREE.Vector3
+  zIdlerSeat: THREE.Vector3;
+  xyToothMaterialId: string | undefined;
+  zToothMaterialId: string | undefined
 }
 interface Loader { loadAsync: (path: string) => Promise<{ scene: THREE.Object3D }> }
 const PREFIX = 'printer|gantry|';
@@ -191,7 +195,11 @@ async function readPrinterGantry(loader: Loader): Promise<void> {
     spacerBounds.union(must(mesh.geometry.boundingBox, 'spacer bounding box').clone().applyMatrix4(new THREE.Matrix4().fromArray(part.matrix).transpose()));
   }
   const zIdlerSeat = new THREE.Vector3(spacerBounds.max.x, spacerBounds.max.y - 5, (spacerBounds.min.z + spacerBounds.max.z) / 2);
-  loaded = { parts, preview, beam, beamLabel, rail, railLabel, zBeltSpec, zBeltSeat, zIdlerSeat };
+  const toothMaterialId = (model: string): string | undefined => {
+    const teeth = Object.values(smartBelts.descriptors).find(entry => entry.model === model && isRecord(entry.appearance) && text(entry.appearance.teeth))?.appearance?.teeth;
+    return text(teeth) ? materialSigFromName(teeth) || undefined : undefined;
+  };
+  loaded = { parts, preview, beam, beamLabel, rail, railLabel, zBeltSpec, zBeltSeat, zIdlerSeat, xyToothMaterialId: toothMaterialId('xy-belt'), zToothMaterialId: toothMaterialId('z-belt') };
 }
 
 function printerZBeltMatrix(corner: string, x: number, y: number, fit: number, seat: ZBeltSeat): THREE.Matrix4 {
@@ -200,8 +208,8 @@ function printerZBeltMatrix(corner: string, x: number, y: number, fit: number, s
   return new THREE.Matrix4().set(-sx, 0, 0, sx * seat.xMm + dx, 0, 0, sx, sy * (seat.yMm - fit) + dy, 0, 1, 0, 0, 0, 0, 0, 1);
 }
 
-export function printerBeltMesh(path: BeltPath, upper: boolean, width = 9, drive: 'awd' | '2wd' = 'awd'): THREE.Mesh {
-  const mesh = createInstalledXYBelt(path, width);
+export function printerBeltMesh(path: BeltPath, upper: boolean, width = 9, drive: 'awd' | '2wd' = 'awd', toothMaterialId?: string): THREE.Mesh {
+  const mesh = createInstalledXYBelt(path, width, toothMaterialId);
   if (upper !== (drive === 'awd')) mesh.rotation.y = Math.PI;
   mesh.position.z = (upper ? 1 : -1) * (2 + width / 2);
   return mesh;
@@ -308,11 +316,11 @@ meshes, members: new Set([0]), vi: 0, name, comp: name, generatedGroup: group,
   add('x-rail', loaded.railLabel + ' rail × ' + railLength + ' mm', new THREE.Mesh(rail, finish('Steel - Satin', 0xaaaaaa, 1)), [0, 0, 0], true);
   const path = printerBeltPath(loaded.preview.belts[selection.drive], input.build_x, input.build_y, selection.frontFit, selection.rearFit);
   for (const upper of [false, true]) add('belt-' + (upper ? 'upper' : 'lower'), `GT2 ${selection.width} mm belt`,
-    printerBeltMesh(path, upper, selection.width, selection.drive), [0, 0, 0], true);
+    printerBeltMesh(path, upper, selection.width, selection.drive, loaded.xyToothMaterialId), [0, 0, 0], true);
   if (input.family === 'FL') for (const corner of ['front_right', 'front_left', 'rear_left', 'rear_right']) {
     const fit = corner.startsWith('front') ? selection.frontFit : selection.rearFit;
     if (loaded.zBeltSeat) {
-      const belt = createInstalledZBelt(loaded.zBeltSpec, input.build_z - 250);
+      const belt = createInstalledZBelt(loaded.zBeltSpec, input.build_z - 250, loaded.zToothMaterialId);
       belt.applyMatrix4(printerZBeltMatrix(corner, input.build_x, input.build_y, fit, loaded.zBeltSeat));
       Object.assign(belt.userData, { station: 'z_belt' });
       add('z-belt-' + corner, 'GT2 9 mm Z belt', belt, [0, 0, 0], true, undefined, 'printer-frame');

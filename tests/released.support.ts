@@ -81,7 +81,8 @@ export function servedText(address: string): string {
   const rel = (address.split(/[?#]/)[0] ?? '').replace(/^\.?\//, '');
   if (projectsRoots().length && rel === BUILDER_FILES.registry) return JSON.stringify(projectsRegistry());
   if (projectsRoots().length && rel === BUILDER_FILES.settings) {
-    return JSON.stringify(settingsWithProjects(JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8')) as Record<string, unknown>));
+    const file = path.join(ROOT, rel);
+    return JSON.stringify(settingsWithProjects(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> : {}));
   }
   return fs.readFileSync(sourceFile(ROOT, rel), 'utf8');
 }

@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 
 export interface CoreModules {
   'belt-driver/index.js': typeof import('../../core/belt-driver/index.ts');
+  'belt-driver/xy_belt_model.js': Record<string, unknown>;
+  'belt-driver/z_belt_model.js': Record<string, unknown>;
   'build-lanes.js': typeof import('../../core/build-lanes.ts');
   'build-resolve.js': typeof import('../../core/build-resolve.ts');
   'callout-name.js': typeof import('../../core/callout-name.ts');

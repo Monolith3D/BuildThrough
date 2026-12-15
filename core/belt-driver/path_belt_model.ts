@@ -9,6 +9,13 @@ const PATH_BELT_LENGTH_TOLERANCE_MM = 0.01;
 export const PATH_BELT_SAMPLE_SPACING_MM = 1;
 export const PATH_BELT_MAX_LENGTH_MM = 2000;
 export const PATH_BELT_TOOTH_PITCH_MM = 2;
+export const PATH_BELT_PROFILE = Object.freeze({
+  thicknessMm: 1.38,
+  backingDepthMm: 0.63,
+  toothDepthMm: 0.75,
+  pitchMm: PATH_BELT_TOOTH_PITCH_MM,
+  pitchLineOffsetMm: 0.254,
+});
 const PATH_BELT_TOOTH_PHASE_MM = 1;
 const COMMON_RADIUS_MAX_MM = 25;
 const MIN_EFFECTIVE_RADIUS_MM = 0.5;

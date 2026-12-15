@@ -62,7 +62,8 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
   const manifest = JSON.parse(text(`${projectDir}/manifest.json`)) as CensusManifest;
   const matrix = JSON.parse(text(`${projectDir}/decision_matrix.json`)) as MatrixDocument;
   const sequenceDoc = (options.sequenceDoc || JSON.parse(text(options.sequenceFile ?? `${areaFolderRel('sequence')}${project}.json`))) as SequenceDocument;
-  const settings = settingsWithProjects(JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown>) as BuilderSettings;
+  const settingsPath = pathResolve(sourceFile(root, BUILDER_FILES.settings));
+  const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {}) as BuilderSettings;
   const descriptorPath = `${projectDir}/smart_objects.json`;
   if (options.smartObjects == null) options.onRead?.(pathResolve(sourceFile(root, descriptorPath)));
   const descriptors: DescriptorDoc = options.smartObjects != null ? structuredClone(options.smartObjects)

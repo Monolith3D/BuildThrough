@@ -1225,7 +1225,11 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const hasSmart = stagesList.some(s => asList(s.smartObjects).length > 0);
   const hasDuplicates = stagesList.some(s => asList(s.narrationDuplicates).length > 0);
   if (hasSmart) {
+    const descriptors = asRecord(asRecord(input.smartObjects).descriptors);
+    const models = new Set(Object.values(descriptors).map(d => asRecord(d).model));
     const [{ loadBeltDescriptorData }] = await loadCore(input.builderRoot, ['belt-driver/index.js']);
+    if (models.has('xy-belt')) await loadCore(input.builderRoot, ['belt-driver/xy_belt_model.js']);
+    if (models.has('z-belt')) await loadCore(input.builderRoot, ['belt-driver/z_belt_model.js']);
     await loadBeltDescriptorData(input.smartObjects, projectBase, sourceJson);
   }
   if (stagesList.some(s => asList<Json>(s.smartObjects).some(r => r.kind === 'frame-context'))) {

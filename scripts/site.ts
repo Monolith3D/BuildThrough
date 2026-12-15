@@ -43,6 +43,10 @@ export const siteHooks = {
 };
 
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
+const trackedSettings = (): Row => {
+  const file = builderFile(ROOT, 'settings');
+  return fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8')) as Row : { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, withheldSurfacePaths: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
+};
 const projectName = (project: { id: string; row: Row }): string => String(project.row['project'] ?? project.id);
 const resolveThemeSpec = (theme: string, profileDir: string): string => isThemeName(theme) && fs.existsSync(path.join(ROOT, THEMES_ROOT, theme, THEME_DOCUMENT)) ? theme : path.resolve(profileDir, theme);
 const booleans = (value: unknown): value is Record<string, boolean> => isObject(value) && Object.values(value).every(v => typeof v === 'boolean');
@@ -155,14 +159,14 @@ export function resolveProjects(profile: Profile, profileDir: string, cache: str
     const localFile = builderFile(ROOT, 'localSettings');
     const own = Object.keys(registry.datasets).map(id => dsreg.paths(id, registry)).find(p => resolvePath(p.root) === folder);
     if (!own) throw new Error(`${entry.path} holds no ${PROJECT_DOCUMENT} and is no project folder of this checkout`);
-    const tracked = parse(fs.readFileSync(builderFile(ROOT, 'settings'), 'utf8')) as Row;
+    const tracked = trackedSettings();
     return stageProject(own.id, own, fs.existsSync(localFile) ? mergeLocalBuilderSettings(tracked, parse(fs.readFileSync(localFile, 'utf8')) as Row) : tracked, path.join(cache, 'stage'));
   });
 }
 
 export function siteSettings(profile: Profile, folders: readonly string[]): Row {
   configureProjects(folders);
-  const settings = settingsWithProjects(parse(fs.readFileSync(builderFile(ROOT, 'settings'), 'utf8')) as Row);
+  const settings = settingsWithProjects(trackedSettings());
   const named = new Map(projectFolders().map(p => [projectName(p), p]));
   for (const key of ['projectAvailability', 'phaseSurfaces'] as const) for (const [name, value] of Object.entries<unknown>(profile.switches[key])) {
     if (!named.has(name)) throw new Error(`switches.${key} names ${name}, which the profile does not list`);

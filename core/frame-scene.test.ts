@@ -642,9 +642,13 @@ test('the panel stack and the spacing, through the same seam', async () => {
     apply(base);
     assert.equal([...MODEL_STATE.registry.keys()].filter(key=>key.startsWith('frame|gasket')).length, 0, 'no gasket and no strip by default');
 
-    // The look the Builder boots with: the Builder material library, and a generated
+    // The look the Builder boots with: a material library containing Cork, and a generated
     // project's binding of "Gasket (2mm)" to its "Cork".
-    const library=read('variants/_look/_global.json') as LookDocument;
+    const library: LookDocument={
+      version:2,_rev:1,exposure:1,env:1,lightV:10,matV:7,
+      mats:{'n:cork':{color:[0.4621,0.2542,0.1022],metal:0,rough:0.9,opacity:1}},
+      materialNames:{'n:cork':'Cork'}
+    };
     const priorBindings=MODEL_STATE.MATERIAL_BINDINGS, priorReferences=SETTINGS_STATE.MATERIAL_REFERENCE_DOC;
     setModel('MATERIAL_BINDINGS', {'n:gasket-2mm':'n:cork'});
     setSettings('MATERIAL_REFERENCE_DOC', library);
