@@ -461,7 +461,7 @@ export async function buildPinnedPackage(root: string, sourceId: string, id: str
   }
   const sourceCopy = readJsonIf(projectFile(root, sourceId, sourceRow, 'builderCopy')) as CopyDocument | null;
   if (sourceCopy) writeJson(projectFile(root, id, packageRow, 'builderCopy'), composeBuilderCopy(packageTree, [sourceCopy]));
-  const sourceCode = (readJson(builderFile(root, 'settings')) as { projectPresentation?: Record<string, { thumbnailConfig?: string }> }).projectPresentation?.[sourceId]?.thumbnailConfig;
+  const sourceCode = (readJsonIf(builderFile(root, 'settings')) as { projectPresentation?: Record<string, { thumbnailConfig?: string }> } | null)?.projectPresentation?.[sourceId]?.thumbnailConfig;
   let presentationCode: string | null = null;
   if (typeof sourceCode === 'string') {
     const parsed = parseConfigCode(matrix, sourceCode);
@@ -838,7 +838,7 @@ export async function buildPrinterProjects(options: { root?: string | undefined;
   const reports: PackageReport[] = [];
   const packageSources = new Map<string, string>();
   const presentationCodes = new Map<string, string>();
-  const settings = readJson(builderFile(root, 'settings')) as Record<string, Json>;
+  const settings = (readJsonIf(builderFile(root, 'settings')) ?? {}) as Record<string, Json>;
   const index: BasesIndex = { format: 'monolith-bases-v1', bases: {} };
   const sourceMatrix = readJson(path.join(sourceProject, 'decision_matrix.json')) as { tabs?: { id: string; label?: string }[]; axes?: { id: string; tab?: string }[] };
   const sourceTabs = sourceMatrix.tabs;

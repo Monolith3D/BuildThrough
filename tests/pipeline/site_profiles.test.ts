@@ -141,7 +141,9 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
     assert.deepEqual(settings['projectAvailability'], { gadget: false });
     assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.verify': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
     assert.deepEqual(settings['stageReleases'], { widget: { first: true, second: true } }, '"all" ships every stage of its sequence');
-    assert.equal(settings['_rev'], (JSON.parse(fs.readFileSync(path.join(ROOT, 'variants', '_settings', 'builder.json'), 'utf8')) as Dict)['_rev'], 'the Builder\'s own settings underneath');
+    const trackedPath = path.join(ROOT, 'variants', '_settings', 'builder.json');
+    const expectedRev = fs.existsSync(trackedPath) ? (JSON.parse(fs.readFileSync(trackedPath, 'utf8')) as Dict)['_rev'] : 0;
+    assert.equal(settings['_rev'], expectedRev, 'the Builder\'s own settings underneath');
     assert.throws(() => siteSettings({ ...profile, switches: { ...profile.switches, projectAvailability: { other: true } } }, folders), /names other, which the profile does not list/);
   });
 });
