@@ -14,10 +14,14 @@ export const COMPOSITION_RULES_LABEL = 'Project composition rules';
 
 const OCCURRENCE_ACTIONS=['add','replace','reuse','remove','modify'] as const;
 const TARGET_MATCH_MODES=['all','active'] as const;
+const SEAT_AXES=['x','y','z'] as const;
+const SEAT_ANCHORS=['min','center','max'] as const;
 
 export type OccurrenceAction=typeof OCCURRENCE_ACTIONS[number];
 export type OccurrenceStatus='active'|'removed'|'replaced'|'modified'|'reused-alias';
 export type TargetMatchMode=typeof TARGET_MATCH_MODES[number];
+export type SeatAxis=typeof SEAT_AXES[number];
+export type SeatAnchor=typeof SEAT_ANCHORS[number];
 export type CompositionConflictCode=
   'duplicate-member'|'missing-prerequisite'|'dependency-cycle'|'ambiguous-target'|'missing-target'|
   'competing-replacement'|'incompatible-actions'|'placement-conflict'|'competing-modification'|'duplicate-occurrence';
@@ -80,6 +84,19 @@ export interface CompositionBounds {
   max:readonly [number,number,number];
 }
 
+export interface CompositionSeatGroup {
+  anchor:SeatAnchor;
+  occurrences?:readonly string[];
+  match?:readonly string[];
+}
+
+export interface CompositionSeatSpan {
+  axis:SeatAxis;
+  minLengthMm?:number;
+  maxLengthMm?:number;
+  groups?:readonly CompositionSeatGroup[];
+}
+
 export interface CompositionSeatRule {
   id:string;
   when?:Record<string,string[]>;
@@ -90,6 +107,7 @@ export interface CompositionSeatRule {
   sourceOccurrence?:string;
   referenceBounds?:CompositionBounds;
   toleranceMm?:number;
+  span?:CompositionSeatSpan;
   reason?:string;
 }
 
@@ -200,6 +218,7 @@ export interface ResolvedSeat {
   sourceOccurrenceId?:string;
   referenceBounds?:CompositionBounds;
   toleranceMm?:number;
+  span?:CompositionSeatSpan;
   reason?:string;
 }
 
@@ -416,6 +435,46 @@ function validateBounds(bounds:unknown,path:string):string[]{
   return problems;
 }
 
+function validateSeatSpan(span:unknown,path:string):string[]{
+  const problems=requireRecord(span,path);
+  if(problems.length) return problems;
+  const r=span as Record<string,unknown>;
+  problems.push(...requireEnum(r.axis,childPath(path,'axis'),SEAT_AXES));
+  for(const field of ['minLengthMm','maxLengthMm'] as const){
+    if(r[field]!==undefined){
+      const fp=childPath(path,field), fe=requireFiniteNumber(r[field],fp);
+      problems.push(...fe);
+      if(!fe.length&&(r[field] as number)<=0) problems.push(problemAt(fp,'must be > 0'));
+    }
+  }
+  if(typeof r.minLengthMm==='number'&&Number.isFinite(r.minLengthMm)&&typeof r.maxLengthMm==='number'&&Number.isFinite(r.maxLengthMm)&&r.minLengthMm>r.maxLengthMm)
+    problems.push(problemAt(path,'minLengthMm exceeds maxLengthMm'));
+  if(r.groups!==undefined){
+    const gp=childPath(path,'groups'), gs=requireArray(r.groups,gp);
+    if(gs.length) problems.push(...gs);
+    else if(!(r.groups as unknown[]).length) problems.push(problemAt(gp,'must not be empty'));
+    else (r.groups as unknown[]).forEach((entry,i)=>{
+      const ep=childPath(gp,i), es=requireRecord(entry,ep);
+      if(es.length){ problems.push(...es); return; }
+      const g=entry as Record<string,unknown>;
+      problems.push(...requireEnum(g.anchor,childPath(ep,'anchor'),SEAT_ANCHORS));
+      const hasOcc=g.occurrences!==undefined, hasMatch=g.match!==undefined;
+      if(hasOcc){
+        const op=childPath(ep,'occurrences'), oe=requireStringArray(g.occurrences,op,{nonEmpty:true});
+        problems.push(...oe);
+        if(!oe.length&&!(g.occurrences as unknown[]).length) problems.push(problemAt(op,'must not be empty'));
+      }
+      if(hasMatch){
+        const mp=childPath(ep,'match'), me=requireStringArray(g.match,mp,{nonEmpty:true});
+        problems.push(...me);
+        if(!me.length&&!(g.match as unknown[]).length) problems.push(problemAt(mp,'must not be empty'));
+      }
+      if(!hasOcc&&!hasMatch) problems.push(problemAt(ep,'group requires occurrences or match'));
+    });
+  }
+  return problems;
+}
+
 function validateConditionMap(when:unknown,path:string):string[]{
   const problems=requireRecord(when,path);
   if(problems.length) return problems;
@@ -489,6 +548,7 @@ export function validateCompositionRulesDocument(doc:unknown):string[]{
       problems.push(...te);
       if(!te.length&&(r.toleranceMm as number)<0) problems.push(problemAt(childPath(p,'toleranceMm'),'must be >= 0'));
     }
+    if(r.span!==undefined) problems.push(...validateSeatSpan(r.span,childPath(p,'span')));
   });
   const seenRules=new Set<string>();
   checkList(doc.interactions,'interactions',(r,p)=>{
@@ -796,7 +856,8 @@ function resolvePhysicalBuildPass(input:PhysicalBuildInput,preRefused:ReadonlySe
         ruleId:rule.id,project:member.project,targetProject:targetRec.originProject,
         targetOccurrenceId:targetRec.occurrenceId,targetQualifiedId:targetRec.qualifiedId,
         ...(srcOcc?{sourceOccurrenceId:srcOcc}:{}),...(rule.referenceBounds?{referenceBounds:rule.referenceBounds}:{}),
-        ...(rule.toleranceMm!==undefined?{toleranceMm:rule.toleranceMm}:{}),...(rule.reason?{reason:rule.reason}:{})
+        ...(rule.toleranceMm!==undefined?{toleranceMm:rule.toleranceMm}:{}),...(rule.span?{span:rule.span}:{}),
+        ...(rule.reason?{reason:rule.reason}:{})
       });
     }
   }

@@ -3,7 +3,6 @@ import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
-import { SURFACES_STATE } from './state-surfaces.js';
 import { DATASETS } from './datasets.js';
 import type { DatasetRow } from './datasets.js';
 import { fetchData } from './data-transport.js';
@@ -31,7 +30,7 @@ import type { MatrixDocument, MatrixMount, SeatPlace } from './matrix-document.j
 import { loadOptionalCompositionRules, recomputeBuildComposition, resolveOwnerComposition, setCompositionMemberProvider } from './build-resolve.js';
 import type { BuildSpec } from './build-resolve.js';
 import { extractMatrixCompositionRules, projectCompositionRules, validateCompositionRulesDocument } from './composition.js';
-import type { CompositionMemberInput, CompositionPlacement, CompositionRulesDocument, CompositionSequenceLike, ResolvedPhysicalBuild, ResolvedSeat } from './composition.js';
+import type { CompositionMemberInput, CompositionPlacement, CompositionRulesDocument, CompositionSequenceLike, ResolvedPhysicalBuild, ResolvedSeat, SeatAnchor, SeatAxis } from './composition.js';
 import type { BomSource } from './bom.js';
 import { readPartNames, type PartNamesDocument } from './part-names.js';
 import type { DatasetSlot } from './dataset-slots.js';
@@ -72,12 +71,6 @@ const arrivals=new Set<()=>void>();
 export function onContributorArrived(listener:()=>void):()=>void{ arrivals.add(listener); return ()=>arrivals.delete(listener); }
 
 let activeOwnerDs:DatasetRow|null=null;
-let livePages:string[]|null=null;
-export function setLiveConfigPages(ids:string[]):void{
-  const changed=JSON.stringify(ids)!==JSON.stringify(livePages);
-  livePages=ids;
-  if(changed) syncContributors();
-}
 
 function ensureCurrentOwner():void{
   const current=PROJECT_STATE.DS||null;
@@ -88,7 +81,6 @@ function ensureCurrentOwner():void{
   loaded.clear();
   loading.clear();
   failed.clear();
-  livePages=null;
   activeOwnerDs=current;
   if(activeSlots&&activeSlots.length>1) setSlots([anchorSlot()]);
 }
@@ -242,7 +234,6 @@ function contributorMemberInputs():CompositionMemberInput[]{
   return includedContributors().map(({part,contributor})=>{
     const config=contributorConfig(contributor.matrix,partPin(part),size,ownerChoices(part));
     const references=[...hiddenContextKeys(contributor)].map(occurrenceOf);
-    contributor.slot.registry.forEach((_,key)=>{ if(contributor.hides(key)) references.push(occurrenceOf(key)); });
     return {
       project:String(part.project),
       role:'contributor' as const,
@@ -273,14 +264,20 @@ function drawnKeys(contributor:Contributor,spec:BuildSpec,resolved?:ResolvedPhys
 const blockedIn=(resolved:ResolvedPhysicalBuild|null,id:string)=>!!resolved&&resolved.conflicts.some(conflict=>conflict.projects.includes(id));
 const resolveBuildComposition=()=>MODEL_STATE.BUILD?recomputeBuildComposition(MODEL_STATE.BUILD):resolveOwnerComposition(CONFIGURATION_STATE.treeCfg||{});
 
+type Vec3Tuple=readonly [number,number,number];
+const AXIS_INDEX:Readonly<Record<SeatAxis,0|1|2>>={x:0,y:1,z:2};
+function combineDeltas(a?:Vec3Tuple,b?:Vec3Tuple):Vec3Tuple|undefined{
+  if(!a) return b;
+  if(!b) return a;
+  return [a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+}
+
 export function syncContributors():void{
   const parts=contributorParts();
   const shown=new Set<string>();
   const ownerCell=MODEL_STATE.cells?.[0]?.group;
-  const tabs=matrixTabs(MATRIX_STATE.MAT);
-  const activeTab=SURFACES_STATE.configOn?(CONFIGURATION_STATE.cfgPreviewTab?.[String(PROJECT_STATE.projKey||PROJECT_STATE.dsKey||'project')]||''):'';
   const size=ownerSize();
-  const active:{id:string;contributor:Contributor;spec:BuildSpec;onPage:boolean;seat:boolean;mount:MatrixMount|undefined;datum:boolean}[]=[];
+  const active:{id:string;contributor:Contributor;spec:BuildSpec;seat:boolean;mount:MatrixMount|undefined;datum:boolean;seatShifts?:Map<string,Vec3Tuple>|undefined}[]=[];
   for(const {part,included} of parts){
     if(!included) continue;
     const id=String(part.project), contributor=loaded.get(id);
@@ -291,20 +288,12 @@ export function syncContributors():void{
     const spec:BuildSpec={config:contributor.config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude,keep:new Set([...selected].map(occurrenceRegistryKey))};
     contributor.slot.BUILD=spec;
     const mount=contributor.matrix.mount;
-    let page=tabs.findIndex(tab=>tab.include&&part.fields.includes(tab.include));
-    const ownPage=tabs[page];
-    if(ownPage&&livePages&&livePages.length>1&&!livePages.includes(ownPage.id)){
-      const hosts=contributor.context.flatMap(item=>item.fields);
-      const hostPage=Math.max(-1,...tabs.map((tab,index)=>tab.include&&hosts.includes(tab.include)&&livePages?.includes(tab.id)?index:-1));
-      page=hostPage>=0?hostPage:tabs.findIndex(tab=>livePages?.includes(tab.id));
-    }
-    const onPage=!activeTab||page<0||tabs.findIndex(tab=>tab.id===activeTab)>=page;
     const datum=!mount&&!!contributorRules(part,contributor)?.seats?.length;
     let seat=true;
     if(mount||datum) contributor.problem='';
     else seat=fallbackSeat(contributor,id,spec,ownerCell,size);
     contributor.problemAt=problemKey(contributor.config);
-    active.push({id,contributor,spec,onPage,seat,mount,datum});
+    active.push({id,contributor,spec,seat,mount,datum});
     shown.add(id);
   }
   const ownerExcludedBefore=new Set(MODEL_STATE.BUILD?.exclude||[]);
@@ -324,53 +313,74 @@ export function syncContributors():void{
       });
     }
   };
-  let resolved=resolveBuildComposition(), again=false;
-  applyDeltas(resolved);
-  for(const item of active){
-    if(item.mount){
-      const blocked=blockedIn(resolved,item.id);
-      if(blocked) item.seat=false;
-      else item.seat=seatMounted(item.contributor,item.mount,drawnKeys(item.contributor,item.spec,resolved),ownerCell,size,resolved?.byProject.get(item.id)?.modified);
-      item.contributor.problemAt=problemKey(item.contributor.config);
-      if(!item.seat&&!blocked) again=true;
-      continue;
-    }
-    if(!item.datum) continue;
-    const blocked=blockedIn(resolved,item.id), seat=resolved?.byProject.get(item.id)?.seat;
-    if(blocked){ item.seat=false; resetCellTransform(item.contributor.slot,ownerCell); }
-    else item.seat=seat&&resolved?seatByResolvedDatum(item.contributor,seat,resolved,ownerCell):fallbackSeat(item.contributor,item.id,item.spec,ownerCell,size);
-    item.contributor.problemAt=problemKey(item.contributor.config);
-    if(!item.seat&&!blocked) again=true;
-  }
-  if(again){
+  const seatOrder=(res:ResolvedPhysicalBuild|null)=>{
+    if(!res||active.length<2) return active;
+    const byId=new Map(active.map(item=>[item.id,item]));
+    const visited=new Set<string>(), out:typeof active=[];
+    const visit=(item:(typeof active)[number])=>{
+      if(visited.has(item.id)) return;
+      visited.add(item.id);
+      const target=res.byProject.get(item.id)?.seat?.targetProject;
+      if(target&&target!==item.id){
+        const dep=byId.get(target);
+        if(dep) visit(dep);
+      }
+      out.push(item);
+    };
+    active.forEach(visit);
+    return out;
+  };
+  let resolved:ResolvedPhysicalBuild|null=null;
+  for(let pass=0;pass<=active.length;pass++){
     resolved=resolveBuildComposition();
     applyDeltas(resolved);
-    for(const item of active){
-      if(item.mount&&item.seat&&!blockedIn(resolved,item.id))
-        item.seat=seatMounted(item.contributor,item.mount,drawnKeys(item.contributor,item.spec,resolved),ownerCell,size,resolved?.byProject.get(item.id)?.modified);
-      else if(item.datum&&item.seat&&!blockedIn(resolved,item.id)){
-        const seat=resolved?.byProject.get(item.id)?.seat;
-        if(seat&&resolved) item.seat=seatByResolvedDatum(item.contributor,seat,resolved,ownerCell);
+    let failedNew=false;
+    for(const item of seatOrder(resolved)){
+      if(!item.mount&&!item.datum) continue;
+      const blocked=blockedIn(resolved,item.id);
+      if(blocked||!item.seat){
+        item.seat=false;
+        item.seatShifts=undefined;
+        if(!item.mount) resetCellTransform(item.contributor.slot,ownerCell);
+        continue;
       }
+      const keys=drawnKeys(item.contributor,item.spec,resolved);
+      const modified=resolved?.byProject.get(item.id)?.modified;
+      if(item.mount){
+        item.seat=seatMounted(item.contributor,item.mount,keys,ownerCell,size,modified);
+      }else{
+        const seat=resolved?.byProject.get(item.id)?.seat;
+        if(seat&&resolved){
+          const seated=seatByResolvedDatum(item.contributor,seat,resolved,ownerCell,keys,modified);
+          item.seat=seated.ok;
+          item.seatShifts=seated.shifts;
+        }else{
+          item.seatShifts=undefined;
+          item.seat=fallbackSeat(item.contributor,item.id,item.spec,ownerCell,size);
+        }
+      }
+      item.contributor.problemAt=problemKey(item.contributor.config);
+      if(!item.seat) failedNew=true;
     }
+    if(!failedNew) break;
   }
   if(MODEL_STATE.registry){
     const excluded=MODEL_STATE.BUILD?.exclude, keep=MODEL_STATE.BUILD?.keep;
     ownerExcludedBefore.forEach(key=>{ if(!excluded?.has(key)&&(!keep||keep.has(key))) MODEL_STATE.registry.get(key)?.meshes.forEach(mesh=>{ mesh.visible=true; }); });
     excluded?.forEach(key=>MODEL_STATE.registry.get(key)?.meshes.forEach(mesh=>{ mesh.visible=false; }));
   }
-  for(const {id,contributor,spec,onPage,seat,mount} of active){
+  for(const {id,contributor,spec,seat,mount,seatShifts} of active){
     const blocked=blockedIn(resolved,id), keys=drawnKeys(contributor,spec,resolved), modified=resolved?.byProject.get(id)?.modified;
     const placed=seat&&!blocked;
     if(!mount&&!placed) resetCellTransform(contributor.slot,ownerCell);
     contributor.slot.registry.forEach((entry,key)=>{
-      const delta=placed?modified?.get(occurrenceOf(key))?.delta:undefined;
+      const delta=placed?combineDeltas(modified?.get(occurrenceOf(key))?.delta,seatShifts?.get(key)):undefined;
       entry.meshes.forEach(mesh=>{
         restoreMeshSeat(mesh,delta);
-        mesh.visible=!mount&&onPage&&placed&&keys.has(key);
+        mesh.visible=!mount&&placed&&keys.has(key);
       });
     });
-    contributor.mounted?.groups.forEach(group=>{ group.visible=!!mount&&onPage&&placed; });
+    contributor.mounted?.groups.forEach(group=>{ group.visible=!!mount&&placed; });
   }
   loaded.forEach((contributor,id)=>{
     if(shown.has(id)) return;
@@ -465,7 +475,7 @@ export function contributorSets(contributor:Contributor):number{
   return mount?seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},ownerSize(),contributor.config).length:1;
 }
 
-const box=new THREE.Box3(), partBox=new THREE.Box3(), carrierBox=new THREE.Box3(), ownBox=new THREE.Box3();
+const box=new THREE.Box3(), partBox=new THREE.Box3(), carrierBox=new THREE.Box3(), ownBox=new THREE.Box3(), occBox=new THREE.Box3();
 const rootInverse=new THREE.Matrix4(), meshInRoot=new THREE.Matrix4();
 
 function resetCellTransform(slot:DatasetSlot,ownerCell:THREE.Object3D|undefined):void{
@@ -516,10 +526,17 @@ function carrierDatumBox(seat:ResolvedSeat,resolved:ResolvedPhysicalBuild,ownerC
   return true;
 }
 
-function seatByResolvedDatum(contributor:Contributor,seat:ResolvedSeat,resolved:ResolvedPhysicalBuild,ownerCell:THREE.Object3D|undefined):boolean{
+function seatByResolvedDatum(
+  contributor:Contributor,
+  seat:ResolvedSeat,
+  resolved:ResolvedPhysicalBuild,
+  ownerCell:THREE.Object3D|undefined,
+  keys:ReadonlySet<string>,
+  modified?:ReadonlyMap<string,CompositionPlacement>
+):{ok:boolean;shifts?:Map<string,Vec3Tuple>|undefined}{
   const cell=contributor.slot.cells[0]?.group;
-  if(!cell||!ownerCell){ contributor.problem='no host cell to stand on'; return false; }
-  const refuse=(problem:string)=>{ contributor.problem=problem; resetCellTransform(contributor.slot,ownerCell); return false; };
+  if(!cell||!ownerCell){ contributor.problem='no host cell to stand on'; return {ok:false}; }
+  const refuse=(problem:string)=>{ contributor.problem=problem; resetCellTransform(contributor.slot,ownerCell); return {ok:false}; };
   if(!carrierDatumBox(seat,resolved,ownerCell,carrierBox)) return refuse(`the build has no matching seat for ${seat.targetOccurrenceId}`);
   if(seat.referenceBounds){
     ownBox.min.fromArray(seat.referenceBounds.min);
@@ -527,15 +544,74 @@ function seatByResolvedDatum(contributor:Contributor,seat:ResolvedSeat,resolved:
   }else if(seat.sourceOccurrenceId) meshesBoxIn(cell,contributor.slot.registry.get(occurrenceRegistryKey(seat.sourceOccurrenceId))?.meshes||[],ownBox);
   else ownBox.makeEmpty();
   if(ownBox.isEmpty()) return refuse(`its seat datum ${seat.ruleId} matched no geometry`);
+  const tol=seat.toleranceMm??FIT_TOLERANCE_MM;
   const want=carrierBox.getSize(new THREE.Vector3()), size=ownBox.getSize(new THREE.Vector3());
-  if(Math.max(Math.abs(size.x-want.x),Math.abs(size.y-want.y),Math.abs(size.z-want.z))>(seat.toleranceMm??FIT_TOLERANCE_MM))
+  const span=seat.span;
+  const skipAxis=span?AXIS_INDEX[span.axis]:-1;
+  if(([0,1,2] as const).some(i=>i!==skipAxis&&Math.abs(size.getComponent(i)-want.getComponent(i))>tol))
     return refuse(`its seat datum is ${size.toArray().map(v=>v.toFixed(1)).join(' × ')} mm, the build's ${want.toArray().map(v=>v.toFixed(1)).join(' × ')} mm`);
+  const shifts=new Map<string,Vec3Tuple>();
+  if(span){
+    const axisIdx=AXIS_INDEX[span.axis];
+    const ownSpan=size.getComponent(axisIdx), wantSpan=want.getComponent(axisIdx);
+    if(ownSpan<=0||wantSpan<=0)
+      return refuse(`its seat datum is ${size.toArray().map(v=>v.toFixed(1)).join(' × ')} mm, the build's ${want.toArray().map(v=>v.toFixed(1)).join(' × ')} mm`);
+    if(span.minLengthMm!==undefined&&wantSpan+tol<span.minLengthMm)
+      return refuse(`its seat datum length is ${wantSpan.toFixed(1)} mm, minimum ${span.minLengthMm.toFixed(1)} mm`);
+    if(span.maxLengthMm!==undefined&&wantSpan-tol>span.maxLengthMm)
+      return refuse(`its seat datum length is ${wantSpan.toFixed(1)} mm, maximum ${span.maxLengthMm.toFixed(1)} mm`);
+    const halfDelta=(wantSpan-ownSpan)/2;
+    const ownMid=(ownBox.min.getComponent(axisIdx)+ownBox.max.getComponent(axisIdx))/2;
+    const spanChanged=Math.abs(wantSpan-ownSpan)>tol;
+    const groups=span.groups?.map(group=>({
+      anchor:group.anchor,
+      occs:new Set((group.occurrences||[]).map(occurrenceOf)),
+      patterns:(group.match||[]).map(globRe)
+    }));
+    for(const key of keys){
+      const entry=contributor.slot.registry.get(key);
+      if(!entry||!entry.meshes.length) continue;
+      const occId=occurrenceOf(key);
+      let anchor:SeatAnchor;
+      if(groups){
+        const names=[String(entry.occId||occId),occId,...String(entry.path||'').split('+').filter(Boolean)];
+        const matched=new Set<SeatAnchor>();
+        for(const group of groups){
+          if(group.occs.has(occId)||(entry.occId&&group.occs.has(occurrenceOf(entry.occId)))||names.some(name=>group.patterns.some(re=>re.test(name))))
+            matched.add(group.anchor);
+        }
+        if(matched.size>1) return refuse(`part ${occId} matches conflicting seat anchors in ${seat.ruleId}`);
+        if(!matched.size) return refuse(`part ${occId} is not assigned to a seat group in ${seat.ruleId}`);
+        anchor=[...matched][0] as SeatAnchor;
+      }else{
+        const cellOnly=cellMeshes(entry,0);
+        meshesBoxIn(cell,cellOnly.length?cellOnly:entry.meshes,occBox);
+        if(occBox.isEmpty()) continue;
+        const lo=occBox.min.getComponent(axisIdx), hi=occBox.max.getComponent(axisIdx);
+        if(hi<=ownMid+tol&&lo<ownMid-tol) anchor='min';
+        else if(lo>=ownMid-tol&&hi>ownMid+tol) anchor='max';
+        else if(!spanChanged) anchor='center';
+        else return refuse(`part ${occId} crosses the seat midpoint on ${span.axis} in ${seat.ruleId}`);
+      }
+      const move=anchor==='min'?-halfDelta:anchor==='max'?halfDelta:0;
+      if(move){
+        const vec:[number,number,number]=[0,0,0];
+        vec[axisIdx]=move;
+        shifts.set(key,vec);
+      }
+    }
+  }
   const shift=carrierBox.getCenter(new THREE.Vector3()).sub(ownBox.getCenter(new THREE.Vector3())).applyQuaternion(ownerCell.quaternion).multiply(ownerCell.scale);
   cell.position.copy(ownerCell.position).add(shift);
   cell.quaternion.copy(ownerCell.quaternion);
   cell.scale.copy(ownerCell.scale);
+  shifts.forEach((seatShift,key)=>{
+    const delta=combineDeltas(modified?.get(occurrenceOf(key))?.delta,seatShift);
+    contributor.slot.registry.get(key)?.meshes.forEach(mesh=>restoreMeshSeat(mesh,delta));
+  });
+  cell.updateMatrixWorld(true);
   contributor.problem='';
-  return true;
+  return shifts.size?{ok:true,shifts}:{ok:true};
 }
 function seatContributor(contributor:Contributor,spec:BuildSpec,ownerCell:THREE.Object3D|undefined):boolean{
   const cell=contributor.slot.cells[0]?.group;
@@ -605,6 +681,7 @@ function seatParametric(contributor:Contributor,id:string,ownerCell:THREE.Object
 
 export function contributorProblems():string[]{
   const size=ownerSize();
+  const seenSeatReasons=new Set<string>();
   const problems=contributorParts().flatMap(({part,included})=>{
     if(!included) return [];
     const id=String(part.project);
@@ -615,11 +692,21 @@ export function contributorProblems():string[]{
     const config=contributorConfig(contributor.matrix,partPin(part),size,ownerChoices(part));
     const unstored=unstoredSizeKey(contributor.matrix,config);
     if(unstored) return [unstoredSizeText(part.label,String(config[unstored.id]),unstored.values.map(value=>value.code))];
-    return contributor.problem&&contributor.problemAt===problemKey(config)?[`${part.label} is not drawn: ${contributor.problem}.`]:[];
+    if(contributor.problem&&contributor.problemAt===problemKey(config)){
+      seenSeatReasons.add(contributor.problem);
+      return [`${part.label} is not drawn: ${contributor.problem}.`];
+    }
+    return [];
   });
   const resolved=MODEL_STATE.BUILD?.resolvedBuild;
-  for(const text of [...(resolved?.conflicts||[]).map(conflict=>conflict.message),...(resolved?.unsupported||[]).map(notice=>`Unsupported combination (${notice.project}): ${notice.reason}`)])
+  for(const conflict of resolved?.conflicts||[]){
+    if(conflict.code==='placement-conflict'&&seenSeatReasons.has(conflict.message)) continue;
+    if(!problems.includes(conflict.message)) problems.push(conflict.message);
+  }
+  for(const notice of resolved?.unsupported||[]){
+    const text=`Unsupported combination (${notice.project}): ${notice.reason}`;
     if(!problems.includes(text)) problems.push(text);
+  }
   return problems;
 }
 
@@ -636,9 +723,10 @@ const problemKey=(config:BuildConfig)=>JSON.stringify([config,CONFIGURATION_STAT
 export function selectedContributorOccurrences(contributor:Contributor):string[]{
   const resolved=MODEL_STATE.BUILD?.resolvedBuild?.byProject.get(contributor.slot.id);
   const hidden=hiddenContextKeys(contributor), mount=contributor.matrix.mount, stack=mount?stackKeys(contributor,mount):null;
+  const bomExcluded=new Set((contributor.sequence?.groups||[]).flatMap(group=>group?.bomExclude?(group.members||[]).map(occurrenceOf):[]));
   return [...(resolved?resolved.purchasable:selectedOccurrenceIds(contributor.matrix,contributor.config))].filter(id=>{
     const key=occurrenceRegistryKey(id);
-    return !hidden.has(key)&&!contributor.hides(key)&&(!stack||stack.has(key));
+    return !hidden.has(key)&&!bomExcluded.has(id)&&(!stack||stack.has(key));
   });
 }
 
@@ -648,6 +736,5 @@ export function resetContributorsForTest():void{
   loading.clear();
   failed.clear();
   activeOwnerDs=null;
-  livePages=null;
   hooks=null;
 }

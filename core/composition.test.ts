@@ -594,4 +594,64 @@ test('source-backed seat rules validate, resolve active carrier targets across s
   assert.equal(mixedBuild.byProject.get('bad')?.purchasable.size,0,'conflicted add-on contributes nothing');
   assert.equal(mixedBuild.byProject.get('base')?.modified.has('beam_1'),false,'refused modify is dropped even when another add-on validly reuses the same occurrence');
   assert.equal(mixedBuild.byProject.get('base')?.reused.has('beam_1'),true,'the valid add-on reuse still survives');
+
+  const spanAutoDoc:CompositionRulesDocument={
+    schemaVersion:COMPOSITION_RULES_SCHEMA_VERSION,
+    project:'end-addon',
+    seats:[{
+      id:'seat-auto',
+      target:{project:'host',occurrenceId:'beam_near'},
+      referenceBounds:{min:[-100,0,-10],max:[100,20,10]},
+      toleranceMm:0.05,
+      span:{axis:'x',minLengthMm:150,maxLengthMm:300}
+    }]
+  };
+  assert.deepEqual(validateCompositionRulesDocument(spanAutoDoc),[],'valid auto-split span seat rule passes validation');
+
+  const spanGroupsDoc:CompositionRulesDocument={
+    schemaVersion:COMPOSITION_RULES_SCHEMA_VERSION,
+    project:'end-addon',
+    seats:[{
+      id:'seat-groups',
+      target:{project:'host',occurrenceId:'beam_near'},
+      referenceBounds:{min:[-100,0,-10],max:[100,20,10]},
+      span:{
+        axis:'y',
+        groups:[
+          {anchor:'min',occurrences:['left_cap']},
+          {anchor:'center',match:['Mid_*']},
+          {anchor:'max',occurrences:['right_cap'],match:['Right_*']}
+        ]
+      }
+    }]
+  };
+  assert.deepEqual(validateCompositionRulesDocument(spanGroupsDoc),[],'valid grouped span seat rule passes validation');
+
+  const badSpanProblems=validateCompositionRulesDocument({
+    schemaVersion:1,project:'end-addon',
+    seats:[
+      {id:'bad-axis',target:{project:'host',occurrenceId:'beam_near'},referenceBounds:{min:[0,0,0],max:[10,10,10]},span:{axis:'w',minLengthMm:0,maxLengthMm:-5}},
+      {id:'bad-range',target:{project:'host',occurrenceId:'beam_near'},referenceBounds:{min:[0,0,0],max:[10,10,10]},span:{axis:'x',minLengthMm:300,maxLengthMm:200,groups:[]}},
+      {id:'bad-group',target:{project:'host',occurrenceId:'beam_near'},referenceBounds:{min:[0,0,0],max:[10,10,10]},span:{axis:'z',groups:[{anchor:'left'},{anchor:'min',occurrences:[],match:[]}]}}
+    ]
+  });
+  assert.ok(badSpanProblems.some(p=>p.includes('span.axis')),'rejects invalid span axis');
+  assert.ok(badSpanProblems.some(p=>p.includes('minLengthMm')),'rejects non-positive minLengthMm');
+  assert.ok(badSpanProblems.some(p=>p.includes('maxLengthMm')),'rejects non-positive maxLengthMm');
+  assert.ok(badSpanProblems.some(p=>p.includes('minLengthMm exceeds maxLengthMm')),'rejects inverted span length bounds');
+  assert.ok(badSpanProblems.some(p=>p.includes('groups: must not be empty')),'rejects empty span groups');
+  assert.ok(badSpanProblems.some(p=>p.includes('anchor')),'rejects invalid group anchor');
+  assert.ok(badSpanProblems.some(p=>p.includes('group requires occurrences or match')),'rejects group without selectors');
+  assert.ok(badSpanProblems.some(p=>p.includes('occurrences: must not be empty')),'rejects empty occurrences selector');
+  assert.ok(badSpanProblems.some(p=>p.includes('match: must not be empty')),'rejects empty match selector');
+
+  const resolvedSpan=resolvePhysicalBuild({
+    owner:'base',
+    members:[
+      {project:'base',sourceProject:'host',role:'owner',config:{},occurrences:['beam_near']},
+      {project:'end-addon',role:'contributor',config:{},occurrences:['left_cap','right_cap'],rules:spanAutoDoc}
+    ]
+  });
+  assert.equal(resolvedSpan.ok,true);
+  assert.deepEqual(resolvedSpan.byProject.get('end-addon')?.seat?.span,{axis:'x',minLengthMm:150,maxLengthMm:300},'resolved seat carries span settings');
 });
