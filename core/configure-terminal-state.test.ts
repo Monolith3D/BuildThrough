@@ -1,14 +1,11 @@
-// Configure poses smart objects at their TERMINAL state - the most-assembled
-// state the configuration reaches - not at whatever state the last authored step
+// Configure poses smart objects at their TERMINAL state, the most-assembled
+// state the configuration reaches, not at whatever state the last authored step
 // happens to park them in.
 //
-// The XY belts made the difference visible: the closing "Adjust the belt tension"
-// chain tensions fully (tension_final) and then backs the tensioner off again
-// (tension_17_5, the pre-tension pose whose coil reserve is still unconsumed), so
-// reading the last authored entry showed Configure a coiled belt next to a
-// tensioner body Configure had already returned to its static seat. The belt
-// belongs in its last fully tensioned position, not in that intermediate, still
-// coiled state.
+// When a closing step chain advances a smart object to its final tensioned
+// state and then steps back to an intermediate pre-tension state to demonstrate
+// adjustment, Configure still poses the terminal state instead of the backed-off
+// intermediate state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { at, must } from './checked.js';
@@ -41,20 +38,19 @@ function lastAuthoredState(seq:TimelineSequence,stageId:string,record:SmartObjec
   return record.initialState;
 }
 
-// A stage that threads, tensions, and then deliberately backs off again - the
-// shape of the real belt stage's closing chain.
+// A stage that threads, tensions, and then deliberately backs off again.
 function fixture(){
   const seq=migrateSequenceToStageTimelines({
     subassembly:'Fixture', unit:'mm', groups:[], roleGroup:{},
     steps:[
       {id:'a',group:'Front',start:{visible:['pin'],pose:{pin:[0,0,20]}},finish:{visible:['pin'],pose:{pin:[0,0,0]}},anim:{duration:500}},
-      {id:'b',group:'Front',start:{visible:['pin'],pose:{}},finish:{visible:['pin','belt|z_belt'],pose:{}},anim:{duration:500}},
-      {id:'c',group:'Front',start:{visible:['pin','belt|z_belt'],pose:{}},finish:{visible:['pin','belt|z_belt'],pose:{}},anim:{duration:500}},
-      {id:'e',group:'Front',start:{visible:['pin','belt|z_belt'],pose:{}},finish:{visible:['pin','belt|z_belt'],pose:{}},anim:{duration:500}}
+      {id:'b',group:'Front',start:{visible:['pin'],pose:{}},finish:{visible:['pin','belt|loop_a'],pose:{}},anim:{duration:500}},
+      {id:'c',group:'Front',start:{visible:['pin','belt|loop_a'],pose:{}},finish:{visible:['pin','belt|loop_a'],pose:{}},anim:{duration:500}},
+      {id:'e',group:'Front',start:{visible:['pin','belt|loop_a'],pose:{}},finish:{visible:['pin','belt|loop_a'],pose:{}},anim:{duration:500}}
     ]
   });
   firstStage(seq).smartObjects=[{
-    id:'z_belt', kind:'belt', descriptor:'gantry/z-belt-v1', initialState:'staged',
+    id:'loop_a', kind:'belt', descriptor:'fixture/loop-v1', initialState:'staged',
     stepStates:{b:'threaded',c:'tensioned',e:'threaded'}
   }];
   return seq;
@@ -128,7 +124,7 @@ test('the rail only ever promotes a state the document authored',()=>{
   // A whole BuildSpec: `exclude` is the drop this case turns on. The object's
   // own key is excluded, the way the decision tree drops a smart object whose
   // descriptor cells the configuration does not select.
-  setModel('BUILD', {config:{},variants:new Set<number>(),vars:new Set<number>(),vkeys:[],rows:[],exclude:new Set(['belt|z_belt'])});
+  setModel('BUILD', {config:{},variants:new Set<number>(),vars:new Set<number>(),vkeys:[],rows:[],exclude:new Set(['belt|loop_a'])});
   setSequence('seqRev', (SEQUENCE_STATE.seqRev||0)+1);
   assert.equal(smartObjectConfigureState(SEQUENCE_STATE.SEQ,s4,r4,{meshes:[],apply(){},stateOrder:()=>['staged','threaded','tensioned']},0),'threaded','a configuration that reaches no state falls back to the authored final');
   setModel('BUILD', null);
@@ -138,14 +134,14 @@ test('the rail only ever promotes a state the document authored',()=>{
 // No dummy timeline or steps array is installed while the guide is absent.
 test('the registry and driver lifecycle also accepts a Configure document',()=>{
   const {seq,applied}=scene(['staged','threaded','tensioned']);
-  seq.groups.push({id:'belt-atom',name:'Belt',members:['belt|z_belt']});
+  seq.groups.push({id:'belt-atom',name:'Belt',members:['belt|loop_a']});
   const doc=configureSceneFromSequence(seq,{dataset:'fixture',revision:1,sourceHashes:{sequence:'1'.repeat(64),matrix:'2'.repeat(64),manifest:'3'.repeat(64)}});
   setSequence('SEQ', null);setSequence('CONFIGURE_SCENE', doc);nextSeqRev();
   const synced=syncSmartObjectRegistry();
   assert.equal(synced.instances,2);
   assert.deepEqual(synced.errors,[]);
   assert.equal(currentAssemblySource(),doc);
-  assert.deepEqual(groupsOf('belt|z_belt'),['belt-atom']);
+  assert.deepEqual(groupsOf('belt|loop_a'),['belt-atom']);
   assert.equal(must(groupById('belt-atom'),'the belt-atom group').name,'Belt');
   applied.length=0;
   applySmartObjectsConfigureState();

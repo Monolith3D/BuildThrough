@@ -61,7 +61,19 @@ function namesSource(node, scope, depth = 0) {
 // support file belongs to the tests wherever it sits. A root file such as serve.ts is an entry point: it may import any
 // area, and no area may import it.
 const BOUNDARIES = JSON.parse(readFileSync(resolve(ROOT, 'scripts/boundaries.json'), 'utf8'));
+const LEGACY_PROJECT_MODULES = JSON.parse(readFileSync(resolve(ROOT, 'scripts/legacy_project_modules.json'), 'utf8'));
+const QUARANTINED_MODULES = new Set(LEGACY_PROJECT_MODULES.quarantined);
+const QUARANTINED_IMPORTERS = Object.fromEntries(
+  Object.entries(LEGACY_PROJECT_MODULES.importers).map(([file, targets]) => [file, new Set(targets)]),
+);
 const areaOf = file => /\.(test|support)\.[cm]?[jt]s$/.test(file) ? 'tests' : file.includes('/') ? file.split('/')[0] : 'the root';
+const resolveLegacyTarget = rawTarget => {
+  if (rawTarget.endsWith('.js')) return `${rawTarget.slice(0, -3)}.ts`;
+  if (rawTarget.endsWith('.mjs')) return `${rawTarget.slice(0, -4)}.mts`;
+  if (QUARANTINED_MODULES.has(`${rawTarget}.ts`)) return `${rawTarget}.ts`;
+  if (QUARANTINED_MODULES.has(`${rawTarget}/index.ts`)) return `${rawTarget}/index.ts`;
+  return rawTarget;
+};
 // The projects shared code must not name, from the term file named in BUILDER_PROJECT_NAMES (empty when unset), so
 // the rule still knows them when a project's data lives outside the repository: a string that is an id or holds one as
 // a path segment (variants/projects/<id>/, #<id>, <id>.json), or that holds a project's name, with a space or an
@@ -79,7 +91,12 @@ const BUILTIN_NEUTRAL_TERMS = [
   joinTerm('Open', 'Builds'), joinTerm('Gates ', 'Belt'), joinTerm('MG', 'N9'), joinTerm('MG', 'N12'),
   joinTerm('EPX ', '86FR'), joinTerm('Carbon ', 'M2'), joinTerm('Chamber ', 'Heaters'),
   joinTerm('Monolith ', 'Gantry'), joinTerm('Monolith ', 'Zero'), joinTerm('Cloaked', 'Wayne'),
+  joinTerm('Isolation ', 'Foot'), joinTerm('Vibration Isolation ', 'Feet'),
+  joinTerm('Mesh ', 'Skirts'), joinTerm('Perforated Mesh ', 'Skirts'),
+  joinTerm('Motorized Belt ', 'Tensioner'), joinTerm('v2-', 'base'), joinTerm('vt-', 'base'),
+  joinTerm('Monolith ', 'Panels'), joinTerm('Monolith ', 'Frame'),
 ];
+const LEGACY_EXTRUSION_RE = new RegExp(`(?<![A-Za-z])${joinTerm('HF', 'SB5')}(?![A-Za-z])`, 'gi');
 const BUILTIN_TERM_PARTS = BUILTIN_NEUTRAL_TERMS.map(term => `(?<![A-Za-z])${literally(term)}(?![A-Za-z])`);
 const BUILTIN_NEUTRAL = new RegExp(BUILTIN_TERM_PARTS.join('|'), 'i');
 const ID_PART = PROJECT_NAMES.ids?.length ? `(?:^|[/#])(?:${PROJECT_NAMES.ids.map(literally).join('|')})(?:$|[/.])` : null;
@@ -105,31 +122,54 @@ const DATA_PATH = /^variants$|(?:^|[^\w.-])variants\//;
 const garden = {
   rules: {
     boundaries: {
-      meta: { type: 'problem', schema: [], messages: { area: '{{from}} may not import {{to}} (scripts/boundaries.json).' } },
+      meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+          area: '{{from}} may not import {{to}} (scripts/boundaries.json).',
+          quarantined: '{{from}} may not add an import of quarantined legacy project module {{to}} (scripts/legacy_project_modules.json).',
+        },
+      },
       create(context) {
         const file = relative(ROOT, context.filename).split('\\').join('/');
         const from = areaOf(file);
-        if (from === 'the root') return {};
+        const checkQuarantine = source => {
+          if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) return;
+          if (QUARANTINED_MODULES.has(file)) return;
+          const rawTarget = relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/');
+          const target = resolveLegacyTarget(rawTarget);
+          if (QUARANTINED_MODULES.has(target) && !QUARANTINED_IMPORTERS[file]?.has(target)) {
+            context.report({ node: source, messageId: 'quarantined', data: { from: file, to: target } });
+          }
+        };
         const check = source => {
           if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) return;
-          const to = areaOf(relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/'));
-          if (to !== from && !(BOUNDARIES[from] ?? []).includes(to)) context.report({ node: source, messageId: 'area', data: { from, to } });
+          const rawTarget = relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/');
+          const to = areaOf(rawTarget);
+          if (from !== 'the root' && to !== from && !(BOUNDARIES[from] ?? []).includes(to)) {
+            context.report({ node: source, messageId: 'area', data: { from, to } });
+          }
+          checkQuarantine(source);
         };
         return {
           ImportDeclaration: node => { check(node.source); },
           ExportAllDeclaration: node => { check(node.source); },
           ExportNamedDeclaration: node => { check(node.source); },
           ImportExpression: node => { check(node.source); },
+          TSImportType: node => { checkQuarantine(node.argument?.type === 'TSLiteralType' ? node.argument.literal : node.source); },
         };
       },
     },
     'no-project-names': {
       meta: { type: 'problem', schema: [], messages: { project: 'Shared code names a project ({{name}}). Read it from the project\'s data instead.' } },
       create(context) {
-        const allowBeltId = relative(ROOT, context.filename).split('\\').join('/') === 'core/belt-driver/index.ts';
+        const rel = relative(ROOT, context.filename).split('\\').join('/');
+        const allowBeltId = rel === 'core/belt-driver/index.ts';
+        const allowLegacyExtrusionTest = /^tests\/server\/joins.*\.test\.ts$/.test(rel);
         const findMatch = (text, pattern) => {
           if (allowBeltId && text === `n:${joinTerm('gates-', 'belt')}-face`) return null;
-          return pattern?.exec(text)?.[0] ?? BUILTIN_NEUTRAL.exec(text)?.[0] ?? null;
+          const candidate = allowLegacyExtrusionTest ? text.replace(LEGACY_EXTRUSION_RE, ' ') : text;
+          return pattern?.exec(candidate)?.[0] ?? BUILTIN_NEUTRAL.exec(candidate)?.[0] ?? null;
         };
         const check = (node, text, pattern = PROJECT) => {
           const name = findMatch(text, pattern);
@@ -283,6 +323,7 @@ export default defineConfig(
     files: TESTS,
     languageOptions: testProject,
     rules: {
+      'garden/no-project-names': 'error',
       'garden/no-source-text': 'error',
       'garden/no-test-timers': 'error',
       // Async test doubles stand in for fetch and loaders: a throw inside them must reject, not throw.

@@ -543,3 +543,65 @@ test('checked documents may only name existing tracked paths, headings, scripts 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('legacy project module quarantine rejects stale entries and new legacy-named modules', () => {
+  const manifest = {
+    quarantined: ['core/printer-config.ts', 'core/frame-model.ts'],
+    importers: { 'core/config-resolve.ts': ['core/printer-config.ts'] },
+  };
+  const files: Record<string, string> = {
+    [policy.LEGACY_MODULES_PATH]: JSON.stringify(manifest),
+    'core/printer-config.ts': 'export const cfg = 1;\n',
+    'core/frame-model.ts': 'export const m = 1;\n',
+    'core/config-resolve.ts': "import { cfg } from './printer-config.js';\nexport const out = cfg;\n",
+    'core/printer-extra.test.ts': 'export const ok = 1;\n',
+  };
+  const read = (target: string): string | null => files[target] ?? null;
+  assert.deepEqual(policy.legacyProjectModuleFindings(new Set(Object.keys(files)), read), []);
+
+  const badManifest = {
+    quarantined: ['core/printer-config.ts', 'core/printer-config.ts', 'core/gone-frame.ts'],
+    importers: {
+      'core/printer-config.ts': ['core/printer-config.ts'],
+      'core/missing-importer.ts': ['core/printer-config.ts'],
+      'core/config-resolve.ts': ['core/printer-config.ts', 'core/printer-config.ts', 'core/unknown.ts'],
+    },
+  };
+  const brokenFiles: Record<string, string> = {
+    [policy.LEGACY_MODULES_PATH]: JSON.stringify(badManifest),
+    'core/printer-config.ts': 'export const cfg = 1;\n',
+    'core/config-resolve.ts': 'export const out = 1;\n',
+    'core/printer-new.ts': 'export const bad = 1;\n',
+    'core/gantry-helper.ts': 'export const bad = 2;\n',
+    'core/frame-model-v2.ts': 'export const bad = 3;\n',
+  };
+  const findings = policy.legacyProjectModuleFindings(new Set(Object.keys(brokenFiles)), t => brokenFiles[t] ?? null);
+  for (const expected of [
+    'duplicate quarantined legacy module',
+    'stale quarantined legacy module',
+    'quarantined module listed as importer',
+    'stale legacy importer',
+    'duplicate legacy import edge',
+    'unknown quarantined target',
+    'stale legacy import edge',
+    'unquarantined legacy project module: core/printer-new.ts',
+    'unquarantined legacy project module: core/gantry-helper.ts',
+    'unquarantined legacy project module: core/frame-model-v2.ts',
+  ]) {
+    assert.ok(findings.some(item => item.includes(expected)), `${expected}: ${JSON.stringify(findings)}`);
+  }
+
+  const j = (a: string, b: string): string => a + b;
+  const { root, git } = hygieneRepo('builder-repository-builtin-terms-');
+  try {
+    const file = path.join(root, 'core', 'leak.test.ts');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `const a = '${j('Isolation ', 'Foot')}';\nconst b = '${j('Motorized Belt ', 'Tensioner')}';\n`, 'utf8');
+    git('add', 'core/leak.test.ts');
+    const [staged] = policy.stagedProblems(root);
+    assert.ok(staged.some(item => item.includes(`core/leak.test.ts:1: ${j('Isolation ', 'Foot')}`)), JSON.stringify(staged));
+    assert.ok(staged.some(item => item.includes(`core/leak.test.ts:2: ${j('Motorized Belt ', 'Tensioner')}`)), JSON.stringify(staged));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
