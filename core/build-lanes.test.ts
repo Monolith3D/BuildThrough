@@ -41,47 +41,47 @@ const eq=(actual:unknown, expected:unknown, msg:string)=>assert.equal(JSON.strin
 
 const matrix: import('./build-lanes.js').BuildMatrix={
   axes:[
-    {id:'size',label:'Size',values:[{code:'100',label:'100W'},{code:'500',label:'500W'}]},
-    {id:'mount',label:'Mount',values:[{code:'panel',label:'Panel'},{code:'extrusion',label:'Extrusion'}]},
+    {id:'size',label:'Size',values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]},
+    {id:'mount',label:'Mount',values:[{code:'wall',label:'Wall'},{code:'rail',label:'Rail'}]},
   ],
   rows:[
-    {kind:'option',optAxis:'size',optCode:'500',cells:{mount:{extrusion:'out'}}},
+    {kind:'option',optAxis:'size',optCode:'large',cells:{mount:{rail:'out'}}},
   ],
 };
 
 test('logical build configs, keys and labels',()=>{
-  eq(buildConfigAllowed(matrix,{size:'500',mount:'extrusion'}),false,'excluded configuration is invalid');
+  eq(buildConfigAllowed(matrix,{size:'large',mount:'rail'}),false,'excluded configuration is invalid');
   eq(matrixBuildConfigs(matrix).length,3,'enumerates only valid logical builds');
-  eq(buildConfigKey(matrix,{size:'100',mount:'panel'}),'100|panel','stable config key follows matrix axes');
-  eq(buildConfigLabel(matrix,{size:'100',mount:'panel'}),'100W · Panel','human label follows matrix axes');
-  eq(buildOverrideToken(matrix,{size:'100',mount:'panel'}),'build:100|panel','override token is namespaced');
+  eq(buildConfigKey(matrix,{size:'small',mount:'wall'}),'small|wall','stable config key follows matrix axes');
+  eq(buildConfigLabel(matrix,{size:'small',mount:'wall'}),'Small · Wall','human label follows matrix axes');
+  eq(buildOverrideToken(matrix,{size:'small',mount:'wall'}),'build:small|wall','override token is namespaced');
 });
 
 test('occurrence build lanes',()=>{
   const occurrenceMatrix={
     axes:[
-      {id:'drive',label:'Drive',values:[{code:'2',label:'2WD'},{code:'A',label:'AWD'}]},
-      {id:'finish',label:'Finish',values:[{code:'FT',label:'Full travel'},{code:'NP',label:'No protrusion'}]},
-      {id:'endstop',label:'Endstop',values:[{code:'switch',label:'Switch'},{code:'sensorless',label:'Sensorless'}]},
+      {id:'mode',label:'Mode',values:[{code:'S',label:'Single'},{code:'D',label:'Dual'}]},
+      {id:'finish',label:'Finish',values:[{code:'FL',label:'Flush'},{code:'EX',label:'Extended'}]},
+      {id:'sensor',label:'Sensor',values:[{code:'contact',label:'Contact'},{code:'optical',label:'Optical'}]},
     ],
     rows:[
-      {id:'two-wheel',kind:'assembly',occurrences:['shared-screw'],cells:{drive:{'2':'need'},finish:{FT:'need'}}},
-      {id:'all-wheel',kind:'assembly',occurrences:['shared-screw'],cells:{drive:{A:'need'},finish:{NP:'need'}}},
+      {id:'single-unit',kind:'assembly',occurrences:['shared-screw'],cells:{mode:{S:'need'},finish:{FL:'need'}}},
+      {id:'dual-unit',kind:'assembly',occurrences:['shared-screw'],cells:{mode:{D:'need'},finish:{EX:'need'}}},
     ],
   };
-  eq(occurrenceRelevantAxes(occurrenceMatrix,'shared-screw'),['drive','finish'],'occurrence dependencies come from the matrix rows that actually contain it');
+  eq(occurrenceRelevantAxes(occurrenceMatrix,'shared-screw'),['mode','finish'],'occurrence dependencies come from the matrix rows that actually contain it');
   const occurrenceConfigs=[
-    {drive:'2',finish:'FT',endstop:'switch'},
-    {drive:'2',finish:'FT',endstop:'sensorless'},
-    {drive:'A',finish:'NP',endstop:'switch'},
-    {drive:'A',finish:'NP',endstop:'sensorless'},
+    {mode:'S',finish:'FL',sensor:'contact'},
+    {mode:'S',finish:'FL',sensor:'optical'},
+    {mode:'D',finish:'EX',sensor:'contact'},
+    {mode:'D',finish:'EX',sensor:'optical'},
   ];
   const occurrenceLanes=projectOccurrenceBuildLanes(occurrenceMatrix,occurrenceConfigs,occurrenceRelevantAxes(occurrenceMatrix,'shared-screw'));
   eq(occurrenceLanes.length,2,'irrelevant configuration axes do not multiply occurrence override lanes');
-  eq(occurrenceLanes.map(lane=>lane.label),['2WD · Full travel','AWD · No protrusion'],'lane labels contain only occurrence-relevant differences');
-  eq(at(occurrenceLanes,0).token,'build:2|FT|','projected lane tokens preserve omitted axes as wildcards');
-  eq(selectBuildOverrideToken(occurrenceMatrix,{drive:'2',finish:'FT',endstop:'sensorless'},occurrenceLanes.map(lane=>lane.token)),'build:2|FT|','projected override matches every full build in its occurrence path');
-  eq(projectOccurrenceBuildLanes(occurrenceMatrix,occurrenceConfigs,['drive','finish','endstop']).length,4,'a genuinely relevant varying axis remains independently authorable');
+  eq(occurrenceLanes.map(lane=>lane.label),['Single · Flush','Dual · Extended'],'lane labels contain only occurrence-relevant differences');
+  eq(at(occurrenceLanes,0).token,'build:S|FL|','projected lane tokens preserve omitted axes as wildcards');
+  eq(selectBuildOverrideToken(occurrenceMatrix,{mode:'S',finish:'FL',sensor:'optical'},occurrenceLanes.map(lane=>lane.token)),'build:S|FL|','projected override matches every full build in its occurrence path');
+  eq(projectOccurrenceBuildLanes(occurrenceMatrix,occurrenceConfigs,['mode','finish','sensor']).length,4,'a genuinely relevant varying axis remains independently authorable');
 });
 
 test('inactive dependent fields',()=>{
@@ -108,17 +108,17 @@ test('inactive dependent fields',()=>{
 
 test('step option gate',()=>{
   const step: Parameters<typeof setStepOptionEnabled>[0]={};
-  eq(stepOptionValues(step,matrix,'size'),['100','500'],'ungated axis exposes every option');
-  eq(setStepOptionEnabled(step,matrix,'size','500',false),true,'can narrow a step');
-  eq(step.when,{options:{size:'100'}},'single remaining option uses compact schema');
-  eq(stepMatchesConfig(step,{size:'100',mount:'panel'}),true,'narrowed step matches selected build');
-  eq(stepMatchesConfig(step,{size:'500',mount:'panel'}),false,'narrowed step rejects other build');
-  eq(stepBuildSummary(step,matrix),'100W','summary uses human option labels');
-  eq(setStepOptionEnabled(step,matrix,'size','100',false),false,'cannot disable the last option on an axis');
-  eq(setStepOptionEnabled(step,matrix,'size','500',true),true,'re-enabling every option clears the axis gate');
+  eq(stepOptionValues(step,matrix,'size'),['small','large'],'ungated axis exposes every option');
+  eq(setStepOptionEnabled(step,matrix,'size','large',false),true,'can narrow a step');
+  eq(step.when,{options:{size:'small'}},'single remaining option uses compact schema');
+  eq(stepMatchesConfig(step,{size:'small',mount:'wall'}),true,'narrowed step matches selected build');
+  eq(stepMatchesConfig(step,{size:'large',mount:'wall'}),false,'narrowed step rejects other build');
+  eq(stepBuildSummary(step,matrix),'Small','summary uses human option labels');
+  eq(setStepOptionEnabled(step,matrix,'size','small',false),false,'cannot disable the last option on an axis');
+  eq(setStepOptionEnabled(step,matrix,'size','large',true),true,'re-enabling every option clears the axis gate');
   eq(step.when,undefined,'all options restores native shared behavior');
-  step.when={options:{size:'100',mount:['panel','extrusion']}};
-  eq(stepBuildSummary(step,matrix),'100W · Panel / Extrusion','multi-option summary is explicit');
+  step.when={options:{size:'small',mount:['wall','rail']}};
+  eq(stepBuildSummary(step,matrix),'Small · Wall / Rail','multi-option summary is explicit');
   eq(clearStepBuildGate(step),true,'gate can be removed');
   eq(step.when,undefined,'clearing restores all builds');
 });
@@ -127,23 +127,23 @@ test('resolveBuildConfig',()=>{
   // resolveBuildConfig: the one resolver every configuration entry goes through.
   const treeMatrix={
     axes:[
-      {id:'size',label:'Size',values:[{code:'100',label:'100W'},{code:'500',label:'500W'}]},
-      {id:'mount',label:'Mount',values:[{code:'panel'},{code:'extrusion'},{code:'fixed'},{code:'flying'}]},
+      {id:'size',label:'Size',values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]},
+      {id:'mount',label:'Mount',values:[{code:'wall'},{code:'rail'},{code:'fixed'},{code:'floating'}]},
     ],
     rows:[
-      {kind:'option',optAxis:'size',optCode:'100',cells:{mount:{fixed:'out',flying:'out'}}},
-      {kind:'option',optAxis:'size',optCode:'500',cells:{mount:{extrusion:'out'}}},
+      {kind:'option',optAxis:'size',optCode:'small',cells:{mount:{fixed:'out',floating:'out'}}},
+      {kind:'option',optAxis:'size',optCode:'large',cells:{mount:{rail:'out'}}},
     ],
   };
-  const offered={size:'100',mount:'panel'};
+  const offered={size:'small',mount:'wall'};
   eq(resolveBuildConfig(treeMatrix,offered),offered,'an offered configuration comes back unchanged');
-  eq(resolveBuildConfig(treeMatrix,{size:'100',mount:'fixed'}),{size:'100',mount:'panel'},'a ruled-out value moves to the nearest surviving one');
-  eq(resolveBuildConfig(treeMatrix,{size:'100',mount:'fixed'},'mount'),{size:'500',mount:'fixed'},'a sticky pick stays and the choice that ruled it out moves');
-  eq(resolveBuildConfig(treeMatrix,{size:'500',mount:'extrusion'},'mount'),{size:'100',mount:'extrusion'},'sticky: Extrusion is only offered under 100W');
-  eq(resolveBuildConfig(treeMatrix,{size:'500',mount:'extrusion'},'size'),{size:'500',mount:'panel'},'sticky Size: the ruled-out mount moves instead');
-  const input={size:'100',mount:'fixed'};
+  eq(resolveBuildConfig(treeMatrix,{size:'small',mount:'fixed'}),{size:'small',mount:'wall'},'a ruled-out value moves to the nearest surviving one');
+  eq(resolveBuildConfig(treeMatrix,{size:'small',mount:'fixed'},'mount'),{size:'large',mount:'fixed'},'a sticky pick stays and the choice that ruled it out moves');
+  eq(resolveBuildConfig(treeMatrix,{size:'large',mount:'rail'},'mount'),{size:'small',mount:'rail'},'sticky: Rail is only offered under Small');
+  eq(resolveBuildConfig(treeMatrix,{size:'large',mount:'rail'},'size'),{size:'large',mount:'wall'},'sticky Size: the ruled-out mount moves instead');
+  const input={size:'small',mount:'fixed'};
   resolveBuildConfig(treeMatrix,input,'mount');
-  eq(input,{size:'100',mount:'fixed'},'resolving does not mutate its input');
+  eq(input,{size:'small',mount:'fixed'},'resolving does not mutate its input');
   const noRoom={
     axes:[
       {id:'a',values:[{code:'a1'},{code:'a2'}]},
@@ -161,63 +161,63 @@ test('resolveBuildConfig',()=>{
 test('inclusion fields are recognized without tab.include and never flipped by a Configure pick',()=>{
   const combined: import('./build-lanes.js').BuildMatrix={
     tabs:[
-      {id:'gantry',label:'Gantry',include:'with_gantry'},
-      {id:'mod',label:'Mod'},
+      {id:'core',label:'Core',include:'with_core'},
+      {id:'addon',label:'Addon'},
       {id:'extra',label:'Extra'},
     ],
     axes:[
-      {id:'with_gantry',tab:'gantry',values:[{code:'Y',default:true},{code:'N'}]},
-      {id:'drive',tab:'gantry',values:[{code:'2',label:'2WD'},{code:'A',label:'AWD'}]},
-      {id:'with_mod',tab:'mod',values:[{code:'Y',default:true},{code:'N'}]},
-      {id:'mod_style',tab:'mod',values:[{code:'S',label:'Standard'},{code:'H',label:'Handled'}]},
-      {id:'with_extra_mod',tab:'extra',values:[{code:'Y',default:true},{code:'N'}]},
+      {id:'with_core',tab:'core',values:[{code:'Y',default:true},{code:'N'}]},
+      {id:'mode',tab:'core',values:[{code:'S',label:'Single'},{code:'D',label:'Dual'}]},
+      {id:'with_addon',tab:'addon',values:[{code:'Y',default:true},{code:'N'}]},
+      {id:'addon_style',tab:'addon',values:[{code:'S',label:'Standard'},{code:'H',label:'Handled'}]},
+      {id:'with_extra_addon',tab:'extra',values:[{code:'Y',default:true},{code:'N'}]},
       {id:'extra_finish',tab:'extra',values:[{code:'B',label:'Black'},{code:'S',label:'Silver'}]},
     ],
     rows:[
-      {kind:'option',optAxis:'with_mod',optCode:'Y',cells:{drive:{'2':'out'}}},
+      {kind:'option',optAxis:'with_addon',optCode:'Y',cells:{mode:{S:'out'}}},
     ],
   };
-  assert.equal(isIncludeField(combined,'with_gantry'),true);
-  assert.equal(isIncludeField(combined,'with_mod'),true);
-  assert.equal(isIncludeField(combined,'with_extra_mod'),true);
-  assert.equal(isIncludeField(combined,'drive'),false);
-  assert.equal(tabIncludeField(combined,combined.tabs?.[0]),'with_gantry');
-  assert.equal(tabIncludeField(combined,combined.tabs?.[1]),'with_mod');
-  assert.equal(tabIncludeField(combined,combined.tabs?.[2]),'with_extra_mod');
-  const allOn={with_gantry:'Y',drive:'A',with_mod:'Y',mod_style:'H',with_extra_mod:'Y',extra_finish:'B'};
-  assert.equal(fieldInBuild(combined,{id:'with_mod',tab:'mod'},allOn),false,'an inclusion field is never a build choice');
-  assert.equal(fieldInBuild(combined,{id:'mod_style',tab:'mod'},allOn),true);
-  assert.equal(fieldInBuild(combined,{id:'mod_style',tab:'mod'},{...allOn,with_mod:'N'}),false,'a mod page without tab.include still hides its fields when with_mod is N');
-  assert.equal(fieldInBuild(combined,{id:'extra_finish',tab:'extra'},{...allOn,with_extra_mod:'N'}),false,'a mod page whose inclusion field sits on the tab still hides when N');
-  assert.equal(buildConfigLabel(combined,allOn),'AWD · Handled · Black','build labels omit inclusion fields');
-  assert.equal(buildConfigLabel(combined,{...allOn,with_mod:'N',with_extra_mod:'N'}),'AWD','build labels omit choices on excluded pages');
-  const stickyPick=resolveBuildConfig(combined,{...allOn,drive:'2'},'drive');
-  assert.equal(stickyPick.with_mod,'Y','a Configure pick never removes an included project from the build');
-  assert.equal(stickyPick.drive,'A','the ruled-out Configure choice yields instead of changing project inclusion');
+  assert.equal(isIncludeField(combined,'with_core'),true);
+  assert.equal(isIncludeField(combined,'with_addon'),true);
+  assert.equal(isIncludeField(combined,'with_extra_addon'),true);
+  assert.equal(isIncludeField(combined,'mode'),false);
+  assert.equal(tabIncludeField(combined,combined.tabs?.[0]),'with_core');
+  assert.equal(tabIncludeField(combined,combined.tabs?.[1]),'with_addon');
+  assert.equal(tabIncludeField(combined,combined.tabs?.[2]),'with_extra_addon');
+  const allOn={with_core:'Y',mode:'D',with_addon:'Y',addon_style:'H',with_extra_addon:'Y',extra_finish:'B'};
+  assert.equal(fieldInBuild(combined,{id:'with_addon',tab:'addon'},allOn),false,'an inclusion field is never a build choice');
+  assert.equal(fieldInBuild(combined,{id:'addon_style',tab:'addon'},allOn),true);
+  assert.equal(fieldInBuild(combined,{id:'addon_style',tab:'addon'},{...allOn,with_addon:'N'}),false,'an addon page without tab.include still hides its fields when with_addon is N');
+  assert.equal(fieldInBuild(combined,{id:'extra_finish',tab:'extra'},{...allOn,with_extra_addon:'N'}),false,'an addon page whose inclusion field sits on the tab still hides when N');
+  assert.equal(buildConfigLabel(combined,allOn),'Dual · Handled · Black','build labels omit inclusion fields');
+  assert.equal(buildConfigLabel(combined,{...allOn,with_addon:'N',with_extra_addon:'N'}),'Dual','build labels omit choices on excluded pages');
+  const stickyPick=resolveBuildConfig(combined,{...allOn,mode:'S'},'mode');
+  assert.equal(stickyPick.with_addon,'Y','a Configure pick never removes an included project from the build');
+  assert.equal(stickyPick.mode,'D','the ruled-out Configure choice yields instead of changing project inclusion');
 });
 
 test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip case-insensitively',()=>{
   const composite: import('./build-lanes.js').BuildMatrix={
     axes:[
-      {id:'material',values:[{code:'M',label:'Milled'},{code:'P',label:'Printed'}]},
-      {id:'protrusion',codeFields:['front','rear'],values:[
-        {code:'FT_FT',label:'Both FT',codeParts:['FT','FT']},
-        {code:'FT_NP',label:'Front FT Rear NP',codeParts:['FT','NP']},
-        {code:'NP_NP',label:'Both NP',codeParts:['NP','NP']}
+      {id:'material',values:[{code:'M',label:'Machined'},{code:'P',label:'Printed'}]},
+      {id:'profile',codeFields:['front','rear'],values:[
+        {code:'A1_A1',label:'Both A1',codeParts:['A1','A1']},
+        {code:'A1_B1',label:'Front A1 Rear B1',codeParts:['A1','B1']},
+        {code:'B1_B1',label:'Both B1',codeParts:['B1','B1']}
       ]},
-      {id:'endstop',values:[{code:'Y'},{code:'N'}]}
+      {id:'latch',values:[{code:'Y'},{code:'N'}]}
     ],
     codeOrder:['rear','material','ghost','front','rear']
   };
   assert.deepEqual(codeFieldsOf(composite.axes?.[1]), ['front','rear']);
   assert.deepEqual(codeFieldsOf({id:'x',values:[],codeFields:['','a']}), ['a']);
-  assert.deepEqual(codePositions(composite), ['rear','material','front','endstop'],'codeOrder pins known positions once and appends unlisted axes');
+  assert.deepEqual(codePositions(composite), ['rear','material','front','latch'],'codeOrder pins known positions once and appends unlisted axes');
 
-  const cfg={material:'M',protrusion:'FT_NP',endstop:'Y'};
-  assert.equal(configCode(composite,cfg), 'NP-M-FT-Y');
-  assert.deepEqual(parseConfigCode(composite,'NP-M-FT-Y'), cfg);
-  assert.deepEqual(parseConfigCode(composite,'np-m-ft-y'), cfg,'lowercase codes resolve composite axes case-insensitively');
-  assert.equal(parseConfigCode(composite,'NP-M'), null,'short codes are refused');
+  const cfg={material:'M',profile:'A1_B1',latch:'Y'};
+  assert.equal(configCode(composite,cfg), 'B1-M-A1-Y');
+  assert.deepEqual(parseConfigCode(composite,'B1-M-A1-Y'), cfg);
+  assert.deepEqual(parseConfigCode(composite,'b1-m-a1-y'), cfg,'lowercase codes resolve composite axes case-insensitively');
+  assert.equal(parseConfigCode(composite,'B1-M'), null,'short codes are refused');
   assert.equal(parseConfigCode({axes:[]},'M'), null);
   assert.equal(configCode({axes:[]},{}), SINGLE_BUILD_CODE,'a matrix with no axes names its one build');
   assert.equal(configCode({},{}), SINGLE_BUILD_CODE,'a matrix that lists no axes is the same one build');
@@ -230,22 +230,22 @@ test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip
   assert.equal(codeHeadLength({axes:[]}), 1);
   assert.equal(codeHeadLength(composite), 4);
   assert.equal(codeHeadLength(null), 0);
-  assert.equal(configCode(composite,{material:'M',protrusion:'UNKNOWN',endstop:'Y'}), '','unknown composite value yields empty code');
-  assert.equal(configCode(composite,{material:'M',protrusion:'FT_NP'}), '','missing required axis yields empty code');
+  assert.equal(configCode(composite,{material:'M',profile:'UNKNOWN',latch:'Y'}), '','unknown composite value yields empty code');
+  assert.equal(configCode(composite,{material:'M',profile:'A1_B1'}), '','missing required axis yields empty code');
   assert.equal(configCode({axes:[{id:'x',values:[{code:'a'}]}]},{x:'raw'}), 'RAW','unknown single-position value falls back to uppercase raw string');
 
-  const patched={material:'M',protrusion:'FT_FT',endstop:'Y'};
-  applyCodeFieldLetters(composite,patched,{rear:'NP'});
-  assert.equal(patched.protrusion, 'FT_NP','applyCodeFieldLetters preserves untouched positions from current value');
-  assert.equal(canonicalBuildConfig(composite,{material:'M',front:'NP',rear:'NP',endstop:'Y'}).protrusion, 'NP_NP','canonicalBuildConfig resolves composite axis from letter fields');
+  const patched={material:'M',profile:'A1_A1',latch:'Y'};
+  applyCodeFieldLetters(composite,patched,{rear:'B1'});
+  assert.equal(patched.profile, 'A1_B1','applyCodeFieldLetters preserves untouched positions from current value');
+  assert.equal(canonicalBuildConfig(composite,{material:'M',front:'B1',rear:'B1',latch:'Y'}).profile, 'B1_B1','canonicalBuildConfig resolves composite axis from letter fields');
 
   const constrained: import('./build-lanes.js').BuildMatrix={
     ...composite,
-    rows:[{kind:'option',optAxis:'material',optCode:'P',cells:{protrusion:{NP_NP:'out'}}}]
+    rows:[{kind:'option',optAxis:'material',optCode:'P',cells:{profile:{B1_B1:'out'}}}]
   };
-  assert.equal(resolveAxisValue(constrained,{material:'P',protrusion:'FT_NP'},constrained.axes?.[1],{front:'NP',rear:'NP'}), 'FT_NP','non-varying front position is ignored when matching live rear letter');
-  assert.equal(resolveAxisValue(constrained,{material:'M',protrusion:'FT_NP'},constrained.axes?.[1],{front:'FT'}), 'FT_NP','current value is kept when multiple choices match');
-  assert.equal(resolveAxisValue(constrained,{material:'M'},constrained.axes?.[1],{front:'ZZ',rear:'ZZ'}), 'FT_FT','unmatched letters fall back to first allowed value');
+  assert.equal(resolveAxisValue(constrained,{material:'P',profile:'A1_B1'},constrained.axes?.[1],{front:'B1',rear:'B1'}), 'A1_B1','non-varying front position is ignored when matching live rear letter');
+  assert.equal(resolveAxisValue(constrained,{material:'M',profile:'A1_B1'},constrained.axes?.[1],{front:'A1'}), 'A1_B1','current value is kept when multiple choices match');
+  assert.equal(resolveAxisValue(constrained,{material:'M'},constrained.axes?.[1],{front:'ZZ',rear:'ZZ'}), 'A1_A1','unmatched letters fall back to first allowed value');
   assert.equal(resolveAxisValue(constrained,{},null,{}), null);
 });
 

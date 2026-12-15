@@ -21,6 +21,7 @@ export const LOCAL_NOTES_NAMES = new Set(['graph.notes.json']);
 export const PROJECT_NAMES_ENV = 'BUILDER_PROJECT_NAMES';
 export const BOUNDARY_ALLOWLIST_PATH = 'scripts/repository_boundary_allowlist.json';
 export const BOUNDARY_BASELINE_PATH = 'scripts/repository_boundary_baseline.json';
+export const LEGACY_MODULES_PATH = 'scripts/legacy_project_modules.json';
 export const BOUNDARY_DATA_KEYS: readonly string[] = ['stepWhy', 'evidence', 'corrects', 'receipt'];
 
 const GITHUB_FILE_LIMIT = 100 * 1024 * 1024, ROOT_REVIEW_RULES_FILE = 'AGENTS.md';
@@ -33,7 +34,7 @@ const LOCAL_CACHE_ROOT_DIRS = new Set(['.impeccable']);
 const LOCAL_WORKFLOW_PARTS = new Set(['agents', 'conversation-exports', 'conversation_exports', 'prompts', 'session-notes', 'session_notes', 'skills', 'task-notes', 'task_notes', 'transcripts', 'workspace-claims', 'workspace-snapshots', 'workspace_claims', 'workspace_snapshots']);
 const LOCAL_WORKFLOW_NAMES = new Set(['agents.md', 'prompt.md', 'prompts.md', 'session.md', 'skill.md', 'task.md', 'tasks.md', 'transcript.md']);
 const ALLOWED_HIDDEN_PATHS = new Set(['.gitattributes', '.gitignore', '.githooks/pre-commit', `${DATA_DIR}.gitkeep`]);
-const REQUIRED_FILES = ['.githooks/pre-commit', 'scripts/serve.ts', 'scripts/install_git_hooks.ts', 'builder/builder.html', 'server/studio_app.ts', 'scripts/run_js_tests.ts', 'docs/AUTHORING.md', BUILDER_FILES.registry, 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.ts'] as const;
+const REQUIRED_FILES = ['.githooks/pre-commit', 'scripts/serve.ts', 'scripts/install_git_hooks.ts', 'builder/builder.html', 'server/studio_app.ts', 'scripts/run_js_tests.ts', 'docs/AUTHORING.md', BUILDER_FILES.registry, LEGACY_MODULES_PATH, 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.ts'] as const;
 const SENSITIVE_NAMES = new Set(['credentials.json', 'secrets.json']);
 const FORBIDDEN_SUFFIXES = new Set(['.log', '.orig', '.rej', '.tmp']);
 
@@ -167,6 +168,10 @@ const BUILTIN_NEUTRALITY_LIST = [
   T_EXT, joinParts('HF', 'S5'), joinParts('HF', 'S3'), joinParts('HB', 'LTSB5'), joinParts('HB', 'LTDB5'),
   joinParts('Open', 'Builds'), T_BELT, joinParts('MG', 'N9'), T_RAIL12, T_RESIN, T_PRINTER,
   joinParts('Chamber ', 'Heaters'), joinParts('Monolith ', 'Gantry'), joinParts('Monolith ', 'Zero'), joinParts('Cloaked', 'Wayne'),
+  joinParts('Isolation ', 'Foot'), joinParts('Vibration Isolation ', 'Feet'),
+  joinParts('Mesh ', 'Skirts'), joinParts('Perforated Mesh ', 'Skirts'),
+  joinParts('Motorized Belt ', 'Tensioner'), joinParts('v2-', 'base'), joinParts('vt-', 'base'),
+  joinParts('Monolith ', 'Panels'), joinParts('Monolith ', 'Frame'),
 ];
 const BUILTIN_NEUTRALITY_RE = new RegExp(`${NO_ALNUM_BEFORE}(?:${BUILTIN_NEUTRALITY_LIST.map(phrasePattern).join('|')})${NO_ALNUM_AFTER}`, 'giu');
 
@@ -874,6 +879,61 @@ export function pythonSyntaxErrors(jobs: SyntaxJob[]): Array<string | null> {
 const homeName = (): string => foldCase(path.basename(os.homedir()));
 const isUnicodeError = (error: unknown): error is Error => error instanceof Error && error.constructor === InvalidUtf8Error;
 
+const LEGACY_MODULE_PATH_RE = /^(?:core|builder|pipeline|server|scripts)\/(?:.+\/)?(?:(?:.*[_-])?(?:gantry|printer|xy_belt|z_belt|generated[-_]member)|frame[-_](?:model|build|config|context|geometry|hardware|placement|scene))/i;
+const IMPORT_SPEC_RE = /(?:(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|import\s*\(\s*)(['"])(\.[^'"]+)\1/g;
+
+function resolveLegacyRelative(fromFile: string, specText: string, trackedFiles: ReadonlySet<string>): string {
+  let rel = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), specText));
+  if (rel.endsWith('.js')) rel = `${rel.slice(0, -3)}.ts`;
+  else if (rel.endsWith('.mjs')) rel = `${rel.slice(0, -4)}.mts`;
+  if (!trackedFiles.has(rel)) {
+    if (trackedFiles.has(`${rel}.ts`)) rel = `${rel}.ts`;
+    else if (trackedFiles.has(`${rel}/index.ts`)) rel = `${rel}/index.ts`;
+  }
+  return rel;
+}
+
+export function legacyProjectModuleFindings(trackedFiles: ReadonlySet<string>, read: (target: string) => string | null): string[] {
+  const raw = read(LEGACY_MODULES_PATH);
+  if (raw === null) return [];
+  const parsed = tryParseJson(raw);
+  if (!parsed.ok || !isObject(parsed.value)) return [`invalid ${LEGACY_MODULES_PATH}: ${parsed.ok ? 'expected an object' : parsed.error}`];
+  const problems: string[] = [];
+  const qSet = new Set<string>();
+  for (const mod of stringList(parsed.value['quarantined'], 'quarantined', true, LEGACY_MODULES_PATH, problems)) {
+    if (qSet.has(mod)) problems.push(`duplicate quarantined legacy module in ${LEGACY_MODULES_PATH}: ${mod}`);
+    qSet.add(mod);
+    if (!trackedFiles.has(mod)) problems.push(`stale quarantined legacy module in ${LEGACY_MODULES_PATH}: ${mod}`);
+  }
+  const importersVal = parsed.value['importers'];
+  if (!isObject(importersVal)) problems.push(`invalid ${LEGACY_MODULES_PATH}: importers must be an object`);
+  else {
+    for (const [file, targets] of Object.entries(importersVal)) {
+      const list = stringList(targets, `importers.${file}`, true, LEGACY_MODULES_PATH, problems);
+      if (qSet.has(file)) problems.push(`quarantined module listed as importer in ${LEGACY_MODULES_PATH}: ${file}`);
+      const text = trackedFiles.has(file) ? read(file) : null;
+      if (text === null) {
+        problems.push(`stale legacy importer in ${LEGACY_MODULES_PATH}: ${file}`);
+        continue;
+      }
+      const actual = new Set<string>();
+      for (const m of text.matchAll(IMPORT_SPEC_RE)) actual.add(resolveLegacyRelative(file, m[2] ?? '', trackedFiles));
+      const seen = new Set<string>();
+      for (const target of list) {
+        if (seen.has(target)) problems.push(`duplicate legacy import edge in ${LEGACY_MODULES_PATH}: ${file} -> ${target}`);
+        seen.add(target);
+        if (!qSet.has(target)) problems.push(`unknown quarantined target for ${file} in ${LEGACY_MODULES_PATH}: ${target}`);
+        else if (!actual.has(target)) problems.push(`stale legacy import edge in ${LEGACY_MODULES_PATH}: ${file} -> ${target}`);
+      }
+    }
+  }
+  for (const rel of [...trackedFiles].sort(compareCodePoints)) {
+    if (!/\.(?:ts|mts|py)$/.test(rel) || /\.(?:test|support)\.ts$/.test(rel) || qSet.has(rel)) continue;
+    if (LEGACY_MODULE_PATH_RE.test(rel)) problems.push(`unquarantined legacy project module: ${rel}`);
+  }
+  return problems;
+}
+
 function checkTrackedDocuments(trackedFiles: ReadonlySet<string>, read: (target: string) => string | null, problems: string[]): void {
   const trackedDirs = directoriesOf(trackedFiles);
   const packageScripts = parsePackageScripts(read('package.json'));
@@ -959,7 +1019,10 @@ export function stagedProblems(root: string = ROOT): [string[], number, Boundary
     }
     scanTextFindings(relative, scanned.text, home, projectNames, true, problems);
   }
-  checkTrackedDocuments(new Set(indexNames.map(posix)), stagedReader(root), problems);
+  const stagedFiles = new Set(indexNames.map(posix));
+  const stagedRead = stagedReader(root);
+  checkTrackedDocuments(stagedFiles, stagedRead, problems);
+  problems.push(...legacyProjectModuleFindings(stagedFiles, stagedRead));
   applyPythonSyntax(syntaxJobs, syntaxAt, problems, 'staged Python syntax error');
   const { verdict } = boundaryStagedScan(root, { indexNames, names, stagedCache });
   problems.push(...verdict.problems);
@@ -1067,7 +1130,9 @@ export function treeProblems(root: string = ROOT): { problems: string[]; files: 
     if (scanned.text !== null) scanTextFindings(relative, scanned.text, home, projectNames, tracked === null || tracked.has(relative), problems);
   }
   const trackedFiles = tracked !== null ? new Set([...tracked].filter(rel => fileSizes.has(rel) || isFile(path.join(root, rel)))) : new Set(files.map(e => e.relative));
-  checkTrackedDocuments(trackedFiles, worktreeReader(root), problems);
+  const worktreeRead = worktreeReader(root);
+  checkTrackedDocuments(trackedFiles, worktreeRead, problems);
+  problems.push(...legacyProjectModuleFindings(trackedFiles, worktreeRead));
   applyPythonSyntax(syntaxJobs, syntaxAt, problems, 'Python syntax error');
   const boundary = boundaryTreeScan(root, { worktreePaths: tracked, files, fileSizes, textCache }).verdict;
   problems.push(...boundary.problems);

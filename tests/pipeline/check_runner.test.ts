@@ -473,6 +473,21 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
       ['1 garden/no-project-names', '1 garden/no-project-names', '2 garden/no-project-names']);
     assert.deepEqual(lint('server/x.ts', `// ${term} kit\nconst ${term.toLowerCase()}Kit = 'seldom';\nconst frame = '${term}';`),
       ['1 garden/no-project-names', '2 garden/no-project-names', '3 garden/no-project-names']);
+
+    // Legacy project module quarantine and test-file neutrality checks.
+    assert.deepEqual(lint('core/new-neutral.ts', `import a from './frame-model.js';\nexport { b } from './printer-config.js';\nawait import('./gantry-sizing.js');`),
+      ['1 garden/boundaries', '2 garden/boundaries', '3 garden/boundaries']);
+    assert.deepEqual(lint('core/config-resolve.ts', `import a from './printer-config.js';`), []);
+    assert.deepEqual(lint('core/frame-scene.ts', `import a from './frame-model.js';`), []);
+    const join = (a: string, b: string): string => a + b;
+    assert.deepEqual(lint('core/new-neutral.test.ts', `const a = '${join('Isolation ', 'Foot')}';\nconst b = '${join('Mesh ', 'Skirts')}';\nconst c = '${join('v2-', 'base')}';`),
+      ['1 garden/no-project-names', '2 garden/no-project-names', '3 garden/no-project-names']);
+    assert.deepEqual(lint('tests/server/joins_sample.test.ts', `const ok = '${join('HF', 'SB5')}';\nconst bad = '${join('HF', 'SB5')} ${join('Vo', 'ron')}';`),
+      ['2 garden/no-project-names']);
+    const testBlock = config.find(block => Array.isArray((block as { files?: unknown[] }).files)
+      && ((block as { files: unknown[] }).files).includes('**/*.test.ts')
+      && !((block as { files: unknown[] }).files).includes('core/**/*.ts')) as { rules?: Record<string, unknown> } | undefined;
+    assert.equal(testBlock?.rules?.['garden/no-project-names'], 'error');
   } finally {
     if (saved === undefined) delete process.env['BUILDER_PROJECT_NAMES'];
     else process.env['BUILDER_PROJECT_NAMES'] = saved;
