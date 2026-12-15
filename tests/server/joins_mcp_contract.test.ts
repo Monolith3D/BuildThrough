@@ -138,6 +138,8 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
   assert.match(presDesc, /free quaternions refused/);
   assert.deepEqual(presProps?.['phase']?.enum, ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', 'Verify', null]);
   assert.equal(presProps?.['label']?.minLength, undefined, 'an empty label restores the native part name');
+  assert.deepEqual(presProps?.['scope']?.enum, ['scoped', 'full']);
+  assert.equal(presProps?.['scope']?.default, 'scoped');
   assert.equal(tools.get('joins_verify')?.inputSchema.properties['limit']?.minimum, 0, 'limit 0 asks for counts only');
   assert.equal(presProps?.['label']?.maxLength, 60);
   for (const term of ['batches', 'concurrent', 'magazine', 'copies', 'stops']) {

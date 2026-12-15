@@ -76,13 +76,17 @@ export interface SupportEvidence {
   collisions?: JoinProof['collisions'];
   why?: string
 }
-interface GateOptions {
+export interface GateScope {
+  onlyJoins?: ReadonlySet<string>;
+  onlySamples?: ReadonlySet<string>
+}
+interface GateOptions extends GateScope {
   model?: GraphModel;
   compiledCopy?: CopyCompilation;
   support?: SupportEvidence[]
   sizePlayback?: { graphRev?: number; families?: Record<string, { grid?: Record<string, number[]>; moves?: unknown[]; copies?: Record<string, Record<string, unknown>> }> } | null | undefined
 }
-interface GateContext {
+interface GateContext extends GateScope {
   doc: GuideDocument;
   seq: TimelineSequence;
   graph: Graph | undefined;
@@ -163,9 +167,27 @@ export function gateContext(raw: unknown, graph?: Graph, options: GateOptions = 
     members: groupMemberIndex(seq), parents: new Map((seq.groups ?? []).map(g => [g.id, g.parent ?? ''])),
     joinOf: joinMatcher((graph?.joins ?? []).map(j => j.id)), sizePlayback: options.sizePlayback,
     configKeys: new WeakMap(), tokenMatches: new Map(), tokenSelections: new Map(), poseChains: new Map(),
+    ...(options.onlyJoins ? { onlyJoins: options.onlyJoins } : {}),
+    ...(options.onlySamples ? { onlySamples: options.onlySamples } : {}),
   };
 }
-const checkedSamplesOf = (model: GraphModel): SampleModel[] => model.samples.filter(s => isCheckedSample(model.project, s.sample));
+const inJoinScope = (c: GateContext, stepKey: string): boolean => {
+  if (!c.onlyJoins) return true;
+  const j = c.joinOf(stepKey);
+  return !j || c.onlyJoins.has(j);
+};
+const scopedSamplesOf = (c: GateContext, samples: readonly SampleModel[]): SampleModel[] =>
+  c.onlySamples ? samples.filter(sm => c.onlySamples?.has(sm.sample.key)) : [...samples];
+const checkedSamplesOf = (c: GateContext, model: GraphModel, samples: readonly SampleModel[] = scopedSamplesOf(c, model.samples)): SampleModel[] => {
+  const out = samples.filter(s => isCheckedSample(model.project, s.sample));
+  if (!c.onlySamples) return out;
+  const families = new Set(out.map(s => s.sample.family));
+  for (const s of samples) if (!families.has(s.sample.family)) {
+    families.add(s.sample.family);
+    out.push(s);
+  }
+  return out;
+};
 const expand = (c: GateContext, record: TimelineRecord, token: string): string[] => token.startsWith('set|') ? segmentSetMembers(record.segment, c.seq).get(token.slice(4)) ?? [] : c.members.get(token) ?? [token];
 
 const ZERO3: Vec3 = [0, 0, 0], ZERO_BASE = { vec: ZERO3, scoped: false } as const;
@@ -310,8 +332,11 @@ export const viewOf = (c: GateContext, index: number, variant: string): CameraVi
 
 function checkCameraClear(c: GateContext): GateFailure[] {
   if (!c.model) return [];
+  const model = c.model;
+  const checked = c.onlySamples ? checkedSamplesOf(c, model) : undefined;
+  const only = c.onlyJoins ? new Set(c.records.filter(r => inJoinScope(c, r.segment.stepKey)).map(r => r.segment.stepKey)) : undefined;
   const failures: GateFailure[] = [], seen = new Set<string>();
-  for (const cover of [false, true]) for (const hit of cameraInside(c.doc, c.model, cover, undefined, c.copyPlayback, undefined, true)) if (!seen.has(hit.step)) {
+  for (const cover of [false, true]) for (const hit of cameraInside(c.doc, model, cover, undefined, c.copyPlayback, only, true, checked)) if (!seen.has(hit.step)) {
     seen.add(hit.step);
     failures.push(fail('cameras', 'CAMERA_INSIDE_PART', `The camera stands inside ${hit.part}, or within ${CAMERA_CLEAR_MM} mm of it, when the step's view fits its focus: the reader sees a flat fill (a zoom of ${hit.clearZoom.toFixed(3)} keeps it clear)`, c.recordByKey.get(hit.step), hit.part, undefined, { sample: hit.sample }));
   }
@@ -321,6 +346,7 @@ function checkCameraClear(c: GateContext): GateFailure[] {
 export function checkFocusShown(c: GateContext): GateFailure[] {
   const failures: GateFailure[] = [];
   for (const r of c.records) {
+    if (!inJoinScope(c, r.segment.stepKey)) continue;
     const step = c.byKey.get(r.segment.stepKey) as (TimelineStep & { focus?: string[] }) | undefined;
     const carried = !step?.focus && !step?.continues;
     const focus = (step?.focus ?? (carried ? resolveStepFocus(c.steps, c.stepIndex.get(r.segment.stepKey) ?? -1) : [])).map(String);
@@ -383,6 +409,7 @@ export function checkCameras(c: GateContext): GateFailure[] {
     for (const variant of variants) if (!coverViewName(asView(resolveCoverView(c.steps, index, variant)) ?? { r: [...IDENTITY] })) camFail('COVER_NOT_SQUARE', 'The stage tile is not seen square: its view is no face or face-and-top-or-bottom-edge cell rolled 0 or 180 degrees', record, `cover.views.${variant}`, { step: key });
   });
   for (const r of c.records) {
+    if (!inJoinScope(c, r.segment.stepKey)) continue;
     const index = c.stepIndex.get(r.segment.stepKey) ?? -1;
     for (const variant of variants) {
       const v = viewOf(c, index, variant);
@@ -417,10 +444,12 @@ export function checkMotion(c: GateContext): GateFailure[] {
   const recordOfJoin = new Map<string, TimelineRecord>();
   for (const r of c.records) {
     const j = c.joinOf(r.segment.stepKey);
-    if (j && !recordOfJoin.has(j)) recordOfJoin.set(j, r);
+    if (j && (!c.onlyJoins || c.onlyJoins.has(j)) && !recordOfJoin.has(j)) recordOfJoin.set(j, r);
   }
-  const joins = [...recordOfJoin.keys()], leadingByJoin = new Map<string, GateFailure[]>();
-  for (const sm of model.samples) if (sm.problems?.length) {
+  const joins = [...recordOfJoin.keys()];
+  const leadingByJoin = new Map<string, GateFailure[]>();
+  const activeSamples = scopedSamplesOf(c, model.samples);
+  for (const sm of activeSamples) if (sm.problems?.length) {
     let unproven: Set<string> | null = null;
     for (const p of sm.problems) if (p.code === 'ARRIVAL_FROM_LEADING_SIDE' && p.join && recordOfJoin.has(p.join)) {
       if (!unproven) {
@@ -439,7 +468,7 @@ export function checkMotion(c: GateContext): GateFailure[] {
   const accept = acceptanceLookup(model);
   const shared = identityShared(model);
   const perJoin: GateFailure[][] = joins.map(() => []);
-  for (const sm of checkedSamplesOf(model)) {
+  for (const sm of checkedSamplesOf(c, model, activeSamples)) {
     let idOf: ((join: string) => string) | null = null;
     for (let ji = 0; ji < joins.length; ji++) {
       const join = joins[ji] as string;
@@ -477,6 +506,7 @@ export function checkTiming(c: GateContext): GateFailure[] {
     return slotsByJoin;
   };
   for (const r of c.records) {
+    if (!inJoinScope(c, r.segment.stepKey)) continue;
     const join = c.joinOf(r.segment.stepKey);
     const trackMemo = new Map<TimelineTrack, boolean>();
     const scheduled = (t: TimelineTrack): boolean => {
@@ -532,7 +562,7 @@ export function checkChapters(c: GateContext): GateFailure[] {
     if (!label || labels.has(label)) failures.push(fail('chapters', 'CHAPTER_DUPLICATE', 'Every stage has one distinct chapter label', undefined, undefined, undefined, { stage: id }));
     labels.add(label ?? '');
   }
-  if (c.graph) {
+  if (c.graph && !c.onlySamples) {
     const st = c.model?.walk && c.model?.chapterOf && c.model?.chainStart ? c.model : structure(c.graph);
     const declared: string[] = [];
     const joinById = new Map(withRest(c.graph).joins.map(x => [x.id, x]));
@@ -576,7 +606,7 @@ export function checkOffsets(c: GateContext): GateFailure[] {
   let maxStartWalk = -1;
   let maxResultWalk = -1;
   let previous: TimelineRecord | undefined;
-  const activeSamples = model ? model.samples : [];
+  const activeSamples = model ? scopedSamplesOf(c, model.samples) : [];
   let stateBases: WeakMap<Record<string, number[]>, Map<string, BaseEntry>> | null = new WeakMap();
   const baseOf = (state: TimelineState, part: string): BaseEntry => {
     const byPart = memoWeak(stateBases as WeakMap<Record<string, number[]>, Map<string, BaseEntry>>, state.pose, () => new Map());
@@ -602,6 +632,10 @@ export function checkOffsets(c: GateContext): GateFailure[] {
   };
   for (let index = 0; index < c.records.length; index++) {
     const r = c.records[index] as TimelineRecord, out = perRecord[index] as GateFailure[];
+    if (!inJoinScope(c, r.segment.stepKey)) {
+      previous = r;
+      continue;
+    }
     const recTracks = timelineRecordTracks(r);
     const tracks = [...recTracks, ...(r.segment.bridgeBefore?.tracks ?? [])];
     const prev = previous?.stageId === r.stageId ? previous : null;
@@ -688,7 +722,7 @@ export function checkOffsets(c: GateContext): GateFailure[] {
       for (let i = 0; i < after.length; i++) if (!set.has(after[i] as string)) (out ??= []).push(after[i] as string);
       return out ?? EMPTY_STRINGS;
     };
-    const checkedSet = new Set(checkedSamplesOf(model));
+    const checkedSet = new Set(checkedSamplesOf(c, model, activeSamples));
     const initNonZeroBySm = new Map<SampleModel, Map<string, Vec3>>();
     const everNonZeroInit = new Set<string>();
     const maxFirstWritten = new Map<string, number>();
@@ -1154,7 +1188,7 @@ export function checkVisibility(c: GateContext): GateFailure[] {
   const failures: GateFailure[] = [];
   const model = c.model;
   const walkAt = walkIndex(model);
-  const checkedSamples = model ? checkedSamplesOf(model) : [];
+  const checkedSamples = model ? checkedSamplesOf(c, model) : [];
   const everUnowned = new Set<string>(), maxOwnerWalkIdx = new Map<string, number>();
   if (model) for (const sm of checkedSamples) for (const id of sm.sample.occIds) {
     const owner = sm.owner.get(id);
@@ -1166,6 +1200,7 @@ export function checkVisibility(c: GateContext): GateFailure[] {
     if (prev === undefined || oi > prev) maxOwnerWalkIdx.set(id, oi);
   }
   c.records.forEach((r, ri) => {
+    if (!inJoinScope(c, r.segment.stepKey)) return;
     if (r.segment.visibility?.reveal?.length || r.segment.visibility?.hide?.length) failures.push(fail('visibility', 'SEGMENT_VISIBILITY', 'An incoming transition owns the complete scene change, ordinary steps own motion only', r));
     const bridge = r.segment.bridgeBefore;
     if (c.byKey.get(r.segment.stepKey)?.continues && (bridge?.visibility?.hide?.length || bridge?.visibility?.reveal?.some(target => !introducedContext(c, r, target)))) failures.push(fail('visibility', 'CHAIN_VISIBILITY', 'A continuous follower inherits the introduced working set without a transition', r));
@@ -1224,7 +1259,7 @@ export function checkVisibility(c: GateContext): GateFailure[] {
     for (const sm of checkedSamples) {
       let represented: Set<string> | null = null;
       for (const [part, owner] of sm.owner) {
-        if (part.startsWith('occ|') ? shown.has(part) : shownBare.has(part)) continue;
+        if ((c.onlyJoins && !c.onlyJoins.has(owner.join)) || (part.startsWith('occ|') ? shown.has(part) : shownBare.has(part))) continue;
         represented ??= representedIntroductions(c, sm, dupIndex, dupRecords, () => (allScenes ??= guideScenes(model).states));
         if (!represented.has(part)) failures.push(fail('visibility', 'INTRODUCTION_MISSING', 'An authored part is never shown', byJoin.get(owner.join), occ(part), undefined, { sample: sm.sample.label }));
       }
@@ -1309,10 +1344,10 @@ function writtenSizePlayback(project: Project): GateOptions['sizePlayback'] {
     return { families: {} };
   }
 }
-export async function gateCompiledGuide(doc: unknown, graph?: Graph, project?: Project, sizePlayback?: GateOptions['sizePlayback'], compiledCopy?: CopyCompilation, model?: GraphModel, support?: SupportEvidence[]): Promise<GateReport> {
+export async function gateCompiledGuide(doc: unknown, graph?: Graph, project?: Project, sizePlayback?: GateOptions['sizePlayback'], compiledCopy?: CopyCompilation, model?: GraphModel, support?: SupportEvidence[], scope?: GateScope): Promise<GateReport> {
   if (!graph) return gateGuide(doc);
   const p = project ?? await loadProject(graph.dataset), built = model ?? buildModel(p, graph);
-  return gateGuide(doc, graph, { model: built, compiledCopy: compiledCopy ?? compileGraph(built), support: support ?? supportFromProofStore(p, built), sizePlayback: sizePlayback === undefined ? writtenSizePlayback(p) : sizePlayback });
+  return gateGuide(doc, graph, { model: built, compiledCopy: compiledCopy ?? compileGraph(built), support: support ?? supportFromProofStore(p, built), sizePlayback: sizePlayback === undefined ? writtenSizePlayback(p) : sizePlayback, ...scope });
 }
 
 interface GateRatchet { added: GateFailure[]; carried: GateFailure[]; fixed: GateFailure[] }
@@ -1446,8 +1481,8 @@ export function ratchetGate(candidate: { doc: unknown; report: GateReport }, ser
   }
   return { added, carried, fixed: [...left.values()].flat() };
 }
-export function gateAgainstServed(candidate: { doc: unknown; compiledCopy: CopyCompilation; sizePlayback: GateOptions['sizePlayback'] }, served: { doc: unknown; sizePlayback: GateOptions['sizePlayback'] }, graph: Graph, project: Project, model: GraphModel, support?: SupportEvidence[]): GateRatchet & { report: GateReport; served: boolean } {
-  const options = { model, support: support ?? supportFromProofStore(project, model) };
+export function gateAgainstServed(candidate: { doc: unknown; compiledCopy: CopyCompilation; sizePlayback: GateOptions['sizePlayback'] }, served: { doc: unknown; sizePlayback: GateOptions['sizePlayback'] }, graph: Graph, project: Project, model: GraphModel, support?: SupportEvidence[], scope?: GateScope): GateRatchet & { report: GateReport; served: boolean } {
+  const options = { model, support: support ?? supportFromProofStore(project, model), ...scope };
   const report = gateGuide(candidate.doc, graph, { ...options, compiledCopy: candidate.compiledCopy, sizePlayback: candidate.sizePlayback });
   const before = gateGuide(served.doc, graph, { ...options, sizePlayback: served.sizePlayback });
   const guide = !before.failures.some(f => f.code === 'SEQUENCE_SHAPE' || f.code === 'GATE_INPUT_INVALID');

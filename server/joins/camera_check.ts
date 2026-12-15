@@ -131,11 +131,11 @@ interface HeldFit { fit: CameraFit; flat: boolean }
 const makeMomentVis = (common: StaticVis[], staticOpt: StaticVis[], dynamic: DynamicVis[]): MomentVis =>
   ({ common, staticOpt, dynamic, commonResolved: false, commonFocused: [], commonAll: [], camHitCache: new Map(), commonClear: new WeakMap() });
 
-export function cameraInside(doc: unknown, model: GraphModel, cover = false, onFit?: (step: string, sample: string, dist: number) => void, playback?: CameraPlayback, onlySteps?: ReadonlySet<string>, firstPerStep = false): CameraInside[] {
+export function cameraInside(doc: unknown, model: GraphModel, cover = false, onFit?: (step: string, sample: string, dist: number) => void, playback?: CameraPlayback, onlySteps?: ReadonlySet<string>, firstPerStep = false, checked?: readonly SampleModel[]): CameraInside[] {
   const seq = ((doc as Json)['seq'] ?? doc) as TimelineSequence, records: TimelineRecord[] = [];
   visitTimelineStages(seq, r => records.push(r));
   const steps = seq.steps, members = groupMemberIndex(seq);
-  const samples = model.project?.checkSamples ? model.samples.filter(s => typeof s.sample?.seat === 'function' && s.sample.occIds && isCheckedSample(model.project, s.sample)) : [];
+  const samples = model.project?.checkSamples ? (checked ?? model.samples).filter(s => typeof s.sample?.seat === 'function' && s.sample.occIds && (!!checked || isCheckedSample(model.project, s.sample))) : [];
   if (!samples.length) return [];
   const indexOf = new Map<string, number>(), stepKeys = steps.map(keyOf);
   stepKeys.forEach((k, i) => { if (!indexOf.has(k)) indexOf.set(k, i); });

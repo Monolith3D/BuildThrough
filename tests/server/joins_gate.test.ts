@@ -9,10 +9,14 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { checkCameras, checkFocusShown, checkMotion, checkTiming, checkChapters, checkOffsets, checkVisibility, checkCopy, gateContext, gateGuide, GATE_RULES, gizmoViews, guideOwnerRoot, ratchetGate } from '../../server/joins/gate.ts';
 import type { Graph } from '../../server/joins/model.ts';
+import { SCOPE_BASELINE_FORMAT, computeSpatialScope, diffBaselineSamples, graphDiff, parseScope, readScopeBaseline, sampleSig } from '../../server/joins/scope.ts';
+import { referencesOf } from '../../server/joins/vars.ts';
+import { enableBackgroundProof, proofIdle, proofQueue, runProof, scheduleProof } from '../../server/joins/proof.ts';
 import type { Operation } from '../../server/joins/operations.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { physicalIdentity } from '../../server/joins/geometry.ts';
-import { checkCounters, handle, proofInputIdentity } from '../../server/joins/api.ts';
+import { checkCounters, handle, openFailuresOf, proofInputIdentity } from '../../server/joins/api.ts';
+import { maxPatchSamples } from '../../server/joins/patch.ts';
 import { BitBuilder, PartSet, PartTable, sharingParts } from '../../server/joins/part_set.ts';
 import { Snapshot, Timeline } from '../../server/joins/timeline.ts';
 import { loadProject } from '../../server/joins/project.ts';
@@ -540,6 +544,86 @@ test('offsets do not search future arrivals for already correct stationary parts
   assert.ok(checkOffsets(context).some(p => p.code === 'PART_NOT_WHERE_CHECKED' && p.part === 'occ|witness_0'), 'a real stationary pose mismatch still fails');
 });
 
+test('spatial scoping selects direct, downstream, and motion-envelope overlapping joins and distinct local builds, failing closed on global edits or missing bounds', () => {
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => ({ min: [x0, y0, z0] as [number, number, number], max: [x1, y1, z1] as [number, number, number] });
+  const occ = (id: string, name: string, b: ReturnType<typeof box>) => ({ occId: id, name, path: ['Root:1', name + ':1'], box: b, center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2] as [number, number, number], world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] });
+  const occs = new Map([
+    ['a', occ('a', 'BaseA', box(0, 0, 0, 20, 20, 20))],
+    ['b_opt1', occ('b_opt1', 'JointB1', box(0, 0, 20, 20, 20, 40))],
+    ['b_opt2', occ('b_opt2', 'JointB2', box(0, 0, 20, 20, 20, 40))],
+    ['c_near', occ('c_near', 'NearPlate', box(0, 0, 55, 20, 20, 65))],
+    ['d_down', occ('d_down', 'CapD', box(0, 0, 40, 20, 20, 45))],
+    ['far_1', occ('far_1', 'FarX1', box(500, 500, 0, 520, 520, 20))],
+    ['far_2', occ('far_2', 'FarX2', box(500, 500, 0, 520, 520, 20))],
+    ['far_3', occ('far_3', 'FarY1', box(500, 600, 0, 520, 620, 20))],
+    ['far_4', occ('far_4', 'FarY2', box(500, 600, 0, 520, 620, 20))],
+  ]);
+  const makeSample = (zOpt: 'z1' | 'z2', fx: 'x1' | 'x2', fy: 'y1' | 'y2') => {
+    const ids = new Set(['a', zOpt === 'z1' ? 'b_opt1' : 'b_opt2', 'c_near', 'd_down', fx === 'x1' ? 'far_1' : 'far_2', fy === 'y1' ? 'far_3' : 'far_4']);
+    const key = `fx=${fx},fy=${fy},z=${zOpt}`, label = `${zOpt} ${fx} ${fy}`;
+    return { key, label, family: key, code: key, stored: true, params: { z: zOpt, fx, fy }, occIds: ids, seat: (id: string) => ids.has(id) ? occs.get(id) : undefined, seatsHash: key };
+  };
+  const samples = [
+    makeSample('z1', 'x1', 'y1'), makeSample('z1', 'x1', 'y2'), makeSample('z1', 'x2', 'y1'), makeSample('z1', 'x2', 'y2'),
+    makeSample('z2', 'x1', 'y1'), makeSample('z2', 'x1', 'y2'), makeSample('z2', 'x2', 'y1'), makeSample('z2', 'x2', 'y2'),
+  ];
+  const project = {
+    dataset: 'scoped-fixture', root: process.cwd(), contentHash: 'c1', directionalHash: 'd1',
+    space: { axes: [{ id: 'z', values: ['z1', 'z2'] }, { id: 'fx', values: ['x1', 'x2'] }, { id: 'fy', values: ['y1', 'y2'] }], dimensions: [] },
+    occ: occs, samples, checkSamples: new Map(samples.map(s => [s.family, s])), connections: [], connectionsOf: new Map(), omitted: new Set(), references: new Map(),
+  } as unknown as Parameters<typeof computeSpatialScope>[0];
+  const before: Graph = {
+    format: 'monolith-join-graph-v2', dataset: 'scoped-fixture', rev: 1, positions: {}, presentation: {},
+    joins: [
+      { id: 'base_a', verb: 'given', parts: [{ occ: ['a'] }] },
+      { id: 'fit_b', verb: 'join', base: { result: 'base_a' }, inputs: [{ part: { occ: ['b_opt1', 'b_opt2'] }, how: { kind: 'place', dir: '+z', distance: 25 } }] },
+      { id: 'fit_d', verb: 'join', base: { result: 'fit_b' }, inputs: [{ part: { occ: ['d_down'] }, how: { kind: 'place', dir: '+z', distance: 10 } }] },
+      { id: 'near_j', verb: 'join', base: { result: 'base_a' }, inputs: [{ part: { occ: ['c_near'] }, how: { kind: 'place', dir: '+x', distance: 10 } }] },
+      { id: 'far_j', verb: 'join', base: { result: 'base_a' }, inputs: [{ part: { occ: ['far_1', 'far_2', 'far_3', 'far_4'] }, how: { kind: 'place', dir: '+z', distance: 10 } }] },
+    ],
+  };
+  const after = structuredClone(before);
+  after.rev = 2;
+  must(must(after.joins[1], 'fit_b').inputs?.[0], 'input').how.distance = 30;
+  const scoped = computeSpatialScope(project, before, after, { requested: null, seedJoins: ['fit_b'] });
+  assert.equal(scoped.mode, 'scoped');
+  assert.ok(scoped.joins.has('fit_b'), 'direct edited join is included');
+  assert.ok(scoped.joins.has('fit_d'), 'downstream join using fit_b is included');
+  assert.ok(scoped.joins.has('near_j'), 'non-participant join inside motion envelope (20..70 overlaps 55..65) is included spatially');
+  assert.ok(scoped.spatialJoins.has('near_j'), 'near_j was brought in by spatial overlap');
+  assert.ok(!scoped.joins.has('far_j'), 'far-away unrelated join is skipped');
+  assert.equal(scoped.samples.length, 2, '8 builds deduplicate to 2 geometrically distinct local Z-joint neighborhoods');
+  const full = computeSpatialScope(project, before, after, { requested: 'full', seedJoins: ['fit_b'] });
+  assert.equal(full.mode, 'full');
+  assert.equal(full.samples.length, 8);
+  assert.equal(full.joins.size, 5);
+  const configDiff = diffBaselineSamples(project, { format: SCOPE_BASELINE_FORMAT, rev: 1, graphSha: null, contentHash: 'c0', directionalHash: 'd1', samples: Object.fromEntries(samples.slice(0, 4).map(s => [s.key, sampleSig(project, s as never)])) }, samples as never);
+  assert.equal(configDiff.newSamples.size, 4);
+  assert.deepEqual([...configDiff.newParts], ['b_opt2']);
+  const expanded = computeSpatialScope(project, before, before, { requested: null, seedParts: configDiff.newParts, newSampleKeys: configDiff.newSamples });
+  assert.equal(expanded.mode, 'scoped');
+  assert.ok(expanded.joins.has('fit_b') && expanded.joins.has('near_j') && !expanded.joins.has('far_j'));
+  assert.equal(expanded.samples.length, 1, 'only the 1 distinct new z2 geometry is needed among the 4 new builds');
+  const globalAfter = { ...after, covers: [{ z: 'z1' }] };
+  assert.equal(computeSpatialScope(project, before, globalAfter).mode, 'full', 'global covers change fails closed to full');
+  const missingBox = new Map(occs);
+  missingBox.set('b_opt1', { ...must(occs.get('b_opt1'), 'b_opt1'), box: undefined as never });
+  const missingSamples = samples.map(s => ({ ...s, seat: (id: string) => s.occIds.has(id) ? missingBox.get(id) : undefined }));
+  assert.equal(computeSpatialScope({ ...project, occ: missingBox, samples: missingSamples } as never, before, after, { seedJoins: ['fit_b'] }).mode, 'full', 'missing bounds fail closed to full');
+  assert.equal(parseScope(undefined), null);
+  assert.equal(parseScope('scoped'), 'scoped');
+  assert.equal(parseScope('full'), 'full');
+  assert.throws(() => parseScope('invalid'));
+});
+
+test('gateGuide respects onlyJoins and onlySamples without missing in-scope failures', () => {
+  const f = fixture();
+  f.track.to = [0, 0, 2];
+  const inScope = gateGuide(f.doc, f.graph, { model: f.model, support: f.support, onlyJoins: new Set(['fit']), onlySamples: new Set([must(f.model.samples[0], 'sample').sample.key]) });
+  assert.ok(inScope.failures.some(p => p.code === 'RESULT_SPLIT'), 'in-scope failure is caught');
+  const outScope = gateGuide(f.doc, f.graph, { model: f.model, support: f.support, onlyJoins: new Set(['other']), onlySamples: new Set([must(f.model.samples[0], 'sample').sample.key]) });
+  assert.ok(!outScope.failures.some(p => p.code === 'RESULT_SPLIT'), 'out-of-scope join is skipped');
+});
 
 interface PatchTestHarness {
   dataset: string
@@ -678,13 +762,94 @@ function createPatchParityHarness(): PatchTestHarness {
   };
 }
 
+test('incremental patched build matches full build SHA-256 byte-for-byte across text, camera, label, teaching and distance edits', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const init = await h.run({ op: 'build', expectedRev: h.rev(), scope: 'full', sizes: false });
+    assert.equal(init.ok, true, JSON.stringify(init.problems ?? init.error));
+    assert.ok(fs.existsSync(storePaths(h.dataset).patchCache), 'full build persists patch cache');
+
+    const edits: { name: string; req: Record<string, unknown> }[] = [
+      { name: 'set-text', req: { op: 'set-text', id: 'mount', title: 'Install the bracket and cap', body: 'Seat both parts flush.' } },
+      { name: 'set-camera', req: { op: 'set-camera', id: 'mount', camera: { view: 'FRONT+RIGHT+TOP', zoom: 1.2, focus: [{ part: { occ: ['occ_base', 'occ_cap'] } }], reason: 'Frame the bracket seat' } } },
+      { name: 'set-label', req: { op: 'set-label', id: 'mount', input: 0, label: 'Side bracket' } },
+      { name: 'set-teaching-split', req: { op: 'batch', ops: [{ op: 'set-teaching', id: 'mount', teaching: { batches: [[0], [1]] } }, { op: 'set-text', id: 'mount', heads: ['Seat the top cap'] }] } },
+      { name: 'set-teaching-reorder', req: { op: 'set-teaching', id: 'mount', teaching: { batches: [[1], [0]] } } },
+      { name: 'edit-distance', req: { op: 'edit', id: 'mount', set: { inputs: [{ part: { occ: ['occ_opt_a', 'occ_opt_b'] }, how: { kind: 'place', dir: '+z', distance: 35 } }, { part: { occ: ['occ_cap'] }, how: { kind: 'place', dir: '+z', distance: 25 } }] } } },
+    ];
+
+    for (const { name, req } of edits) {
+      const write = await h.run({ ...req, expectedRev: h.rev(), reason: `Verify incremental patch for ${name}` });
+      assert.equal(write.ok, true, `${name} write failed: ${JSON.stringify(write.problems ?? write.error)}`);
+      const patched = await h.run({ op: 'build', expectedRev: h.rev(), sizes: false });
+      assert.equal(patched.ok, true, `${name} patched build failed: ${JSON.stringify(patched.problems ?? patched.error)}`);
+      assert.equal(patched.scope?.mode, 'scoped', `${name} should build in scoped mode`);
+      assert.equal(patched.scope?.impactedBuilds, 2, `${name} should scope to 2 of 4 builds`);
+      assert.notEqual(patched.ms['patch'], undefined, `${name} should use incremental patch`);
+      const patchedSha = h.sha();
+      const full = await h.run({ op: 'build', expectedRev: h.rev(), scope: 'full', sizes: false });
+      assert.equal(full.ok, true, `${name} full build failed: ${JSON.stringify(full.problems ?? full.error)}`);
+      assert.equal(full.ms['patch'], undefined, `${name} full build bypasses patch`);
+      assert.equal(patchedSha, h.sha(), `${name} patched sequence.json must be SHA-256 byte-identical to full build`);
+    }
+  } finally {
+    h.close();
+  }
+});
+
+test('incremental patch safety guards fall back cleanly to full compile with SHA-256 parity', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const init = await h.run({ op: 'build', expectedRev: h.rev(), scope: 'full', sizes: false });
+    assert.equal(init.ok, true, JSON.stringify(init.problems ?? init.error));
+
+    const verifyFallback = async (name: string, writeReq: Record<string, unknown>, beforeBuild?: () => void) => {
+      const write = await h.run({ ...writeReq, expectedRev: h.rev(), reason: `Verify safety guard fallback for ${name}` });
+      assert.equal(write.ok, true, `${name} write failed: ${JSON.stringify(write.problems ?? write.error)}`);
+      beforeBuild?.();
+      const scoped = await h.run({ op: 'build', expectedRev: h.rev(), sizes: false });
+      assert.equal(scoped.ok, true, `${name} build failed: ${JSON.stringify(scoped.problems ?? scoped.error)}`);
+      assert.equal(scoped.ms['patch'], undefined, `${name} must fall back to full compile`);
+      const fallbackSha = h.sha();
+      const full = await h.run({ op: 'build', expectedRev: h.rev(), scope: 'full', sizes: false });
+      assert.equal(full.ok, true, `${name} full build failed: ${JSON.stringify(full.problems ?? full.error)}`);
+      assert.equal(fallbackSha, h.sha(), `${name} fallback sequence.json must match full build SHA-256`);
+    };
+
+    await verifyFallback('missing-patch-cache', { op: 'set-text', id: 'mount', title: 'Fit bracket cleanly' }, () => {
+      fs.rmSync(storePaths(h.dataset).patchCache, { force: true });
+    });
+    await verifyFallback('workingFrame-change', { op: 'edit', id: 'mount', set: { workingFrame: { offset: [0, 0, 12] } } });
+    await verifyFallback('chapterOrder-change', { op: 'set-presentation', presentation: { chapterOrder: ['Far Module', 'Main Assembly'] } });
+    await verifyFallback('covers-change', { op: 'set-covers', covers: [{ side: 'A' }] });
+    await verifyFallback('covers-restore', { op: 'set-covers', covers: null });
+    await verifyFallback('add-join', {
+      op: 'batch',
+      ops: [
+        { op: 'add', join: { id: 'spare_fit', verb: 'join', chapter: 'Main Assembly', base: { result: 'cap_lock' }, inputs: [{ part: { occ: ['occ_spare'] }, how: { kind: 'place', dir: '+z', distance: 12 } }] } },
+        { op: 'set-text', id: 'spare_fit', title: 'Fit the spare pin' },
+      ],
+    });
+    await verifyFallback('delete-join', { op: 'delete', id: 'spare_fit' });
+  } finally {
+    h.close();
+  }
+});
+
+test('maxPatchSamples scales patch threshold dynamically while keeping 64-build floor', () => {
+  assert.equal(maxPatchSamples(384, true), 192);
+  assert.equal(maxPatchSamples(384, false), 153);
+  assert.equal(maxPatchSamples(100, true), 64);
+  assert.equal(maxPatchSamples(100, false), 64);
+  assert.equal(maxPatchSamples(4, false), 64);
+});
 
 test('full gate reuses checked graph without duplicate checkGraph and proofInputIdentity invalidates deterministically', async () => {
   const h = createPatchParityHarness();
   const savedCadRoot = process.env['JOINS_CAD_SOURCE_ROOT'];
   try {
     const beforeFresh = checkCounters.fresh;
-    const gated = await h.run({ op: 'gate' });
+    const gated = await h.run({ op: 'gate', scope: 'full' });
     assert.equal(gated.ok, true, JSON.stringify(gated.problems ?? gated.error));
     assert.equal(checkCounters.fresh - beforeFresh, 1, 'full gate checks the graph once and reuses it in compileNow');
 
@@ -759,4 +924,581 @@ test('Timeline, Snapshot, PartSet and BitBuilder preserve versioned history, imm
     s1.forEachDiff(s2, p => rem.push(p), p => add.push(p));
     assert.deepEqual(rem, ['p1']); assert.deepEqual(add, ['p67']);
   }, table);
+});
+
+// Round 1 review regressions: verified gate baseline, scoped honesty, graph diff coverage, sample retention and proof coalescing.
+type Obj = Record<string, unknown>;
+const dig = (v: unknown, ...keys: (string | number)[]): unknown => keys.reduce<unknown>((o, k) => o !== null && typeof o === 'object' ? (o as Record<string | number, unknown>)[k] : undefined, v);
+const scopeOfAnswer = (a: unknown): Obj => dig(a, 'scope') as Obj;
+const editBaseline = (dataset: string, change: (b: Obj) => void): void => {
+  const file = storePaths(dataset).scope, b = JSON.parse(fs.readFileSync(file, 'utf8')) as Obj;
+  change(b);
+  fs.writeFileSync(file, JSON.stringify(b));
+};
+const NO_OPEN_FAILURES = { openFailureJoins: [], openFailureFamilies: [], openFailureSamples: [], hasGlobalFailure: false };
+const clearFailures = (b: Obj): void => { Object.assign(b, NO_OPEN_FAILURES); };
+
+test('only a full gate writes the verified baseline, and open failures, inputs, matrix and samples steer the next scope', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const built = await h.run({ op: 'build', expectedRev: h.rev(), scope: 'full', sizes: false });
+    assert.equal(built.ok, true, JSON.stringify(built.problems ?? built.error));
+    assert.equal(fs.existsSync(storePaths(h.dataset).scope), false, 'build never writes the gate baseline');
+    assert.equal((await h.run({ op: 'compile', write: true, arrivals: false })).ok, true);
+    assert.equal(fs.existsSync(storePaths(h.dataset).scope), false, 'compile never writes the gate baseline');
+    const noBaseline = await h.run({ op: 'gate' });
+    assert.deepEqual([scopeOfAnswer(noBaseline)['mode'], scopeOfAnswer(noBaseline)['reason']], ['full', 'no-baseline'], 'a served sequence is no verified baseline');
+    const written = must(readScopeBaseline(h.dataset), 'baseline');
+    assert.ok(written.nonMatrixContentHash && written.proofInputIdentity && Array.isArray(written.openFailureJoins) && Array.isArray(written.openFailureSamples) && typeof written.hasGlobalFailure === 'boolean');
+    const before = fs.readFileSync(storePaths(h.dataset).scope, 'utf8');
+    assert.equal((await h.run({ op: 'compile', write: true, arrivals: false })).ok, true);
+    assert.equal(fs.readFileSync(storePaths(h.dataset).scope, 'utf8'), before, 'a later compile leaves the baseline as the gate wrote it');
+
+    const gateWith = async (change: (b: Obj) => void): Promise<Obj> => { editBaseline(h.dataset, change); return scopeOfAnswer(await h.run({ op: 'gate' })); };
+    const clean = NO_OPEN_FAILURES;
+    const open = await gateWith(b => { Object.assign(b, clean, { openFailureJoins: ['far_mount'] }); });
+    assert.equal(open['mode'], 'scoped', JSON.stringify(open));
+    assert.ok((open['joins'] as string[]).includes('far_mount'), 'an open failure of the baseline revision is checked again with no edit');
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: h.rev(), reason: 'Baseline regression edit' })).ok, true);
+    const edited = await gateWith(b => { Object.assign(b, clean); });
+    assert.equal(edited['mode'], 'scoped', JSON.stringify(edited));
+    assert.ok((edited['joins'] as string[]).includes('mount') && !(edited['joins'] as string[]).includes('far_mount'), 'a clean baseline scopes to the edit');
+    const cases: [string, (b: Obj) => void][] = [
+      ['open-global-failure', b => { Object.assign(b, clean, { hasGlobalFailure: true }); }],
+      ['project-inputs-changed', b => { Object.assign(b, clean, { nonMatrixContentHash: 'other' }); }],
+      ['project-inputs-changed', b => { Object.assign(b, clean, { directionalHash: 'other' }); }],
+      ['project-inputs-changed', b => { Object.assign(b, clean, { proofInputIdentity: 'other' }); }],
+      ['matrix-changed', b => { Object.assign(b, clean, { contentHash: 'other' }); }],
+      ['samples-removed', b => { Object.assign(b, clean); (b['samples'] as Obj)['side=Z'] = 'gone'; }],
+      ['samples-changed', b => { Object.assign(b, clean); const s = b['samples'] as Obj; s[must(Object.keys(s)[0], 'sample')] = 'other'; }],
+      ['new-samples-unscoped', b => { Object.assign(b, clean); const s = b['samples'] as Obj; delete s[must(Object.keys(s)[0], 'sample')]; }],
+      ['no-baseline', b => { Object.assign(b, clean, { format: 'monolith-join-scope-v1' }); }],
+      ['no-baseline', b => { Object.assign(b, clean); delete b['openFailureJoins']; }],
+      ...['openFailureFamilies', 'openFailureSamples', 'hasGlobalFailure', 'proofInputIdentity', 'nonMatrixContentHash'].map((field): [string, (b: Obj) => void] => ['no-baseline', b => { Object.assign(b, clean); delete b[field]; }]),
+    ];
+    for (const [reason, change] of cases) {
+      const fresh = must(readScopeBaseline(h.dataset), 'baseline');
+      editBaseline(h.dataset, b => Object.assign(b, fresh, { rev: written.rev, graphSha: written.graphSha }));
+      const got = await gateWith(change);
+      assert.deepEqual([got['mode'], got['reason']], ['full', reason]);
+    }
+    fs.rmSync(storePaths(h.dataset).scope);
+    assert.equal(scopeOfAnswer(await h.run({ op: 'gate' }))['reason'], 'no-baseline');
+  } finally {
+    h.close();
+  }
+});
+
+test('a scoped compile marks out-of-scope joins unchecked, never proven, and its receipt never answers a full read', async () => {
+  const h = createPatchParityHarness();
+  try {
+    assert.equal((await h.run({ op: 'gate' })).ok, true);
+    editBaseline(h.dataset, clearFailures);
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: h.rev(), reason: 'Scoped compile edit' })).ok, true);
+    const scopedRev = h.rev();
+    const report = await h.run({ op: 'compile', report: 'full', arrivals: false });
+    assert.equal(report.ok, true, JSON.stringify(report.problems ?? report.error));
+    assert.equal(dig(report, 'scope', 'mode'), 'scoped');
+    const far = (dig(report, 'steps') as Obj[]).filter(st => st['join'] === 'far_mount');
+    assert.ok(far.length && far.every(st => st['check'] === 'unchecked'), 'a join outside the scope is not clear');
+    assert.notEqual(dig(report, 'physical', 'status'), 'proven');
+    assert.notEqual(dig(report, 'lintScope', 'model'), 'every join');
+    const summary = await h.run({ op: 'compile', arrivals: false });
+    assert.equal(dig(summary, 'scope', 'mode'), 'scoped');
+    assert.notEqual(dig(summary, 'verdict'), 'pass');
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket again', expectedRev: h.rev(), reason: 'Move past the scoped receipt' })).ok, true);
+    const past = await h.run({ op: 'compile', rev: scopedRev, write: false, arrivals: false });
+    assert.equal(dig(past, 'kept'), undefined, 'a scoped receipt never satisfies a full read');
+    assert.equal(dig(past, 'regenerated'), true);
+  } finally {
+    h.close();
+  }
+});
+
+test('a scoped gate reports the same coverage whether the checked graph is warm or cold, and records no full sequence sha', async () => {
+  const h = createPatchParityHarness();
+  try {
+    assert.equal((await h.run({ op: 'gate' })).ok, true);
+    editBaseline(h.dataset, clearFailures);
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: h.rev(), reason: 'Warm cold gate edit' })).ok, true);
+    const pick = (a: unknown) => ({ scope: dig(a, 'scope'), steps: dig(a, 'steps'), sha: dig(a, 'scopedSequenceSha'), full: dig(a, 'sequenceSha'), copy: dig(a, 'copy', 'offences'), failures: dig(a, 'gate', 'failures'), findings: dig(a, 'gate', 'findings'), invariants: dig(a, 'invariants', 'violations') });
+    const cold = await h.run({ op: 'gate' });
+    assert.equal(dig(cold, 'scope', 'mode'), 'scoped');
+    assert.equal((await h.run({ op: 'report' })).ok, true, 'a report warms the full checked graph');
+    const warm = await h.run({ op: 'gate' });
+    assert.deepEqual(pick(warm), pick(cold));
+    assert.equal(dig(cold, 'sequenceSha'), null);
+    const receipts = fs.readFileSync(storePaths(h.dataset).history.replace(/\.history\.jsonl$/, '.reports.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l) as unknown);
+    const last = receipts.at(-1);
+    assert.equal(dig(last, 'summary', 'scope', 'mode'), 'scoped');
+    assert.equal(dig(last, 'summary', 'sequenceSha'), null);
+  } finally {
+    h.close();
+  }
+});
+
+test('check with propose and scope full measures every join, not only the touched ones', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const propose = [{ op: 'set-text', id: 'mount', title: 'Proposed title' }];
+    const full = await h.run({ op: 'check', propose, scope: 'full', timeoutMs: 20000, arrivalTimeoutMs: 20000 });
+    assert.equal(full.ok, true, JSON.stringify(full.problems ?? full.error));
+    assert.equal(dig(full, 'scope', 'mode'), 'full');
+    const joins = new Set((dig(full, 'results') as Obj[]).map(r => r['join']));
+    for (const id of ['mount', 'cap_lock', 'far_mount']) assert.ok(joins.has(id), `${id} is measured`);
+  } finally {
+    h.close();
+  }
+});
+
+test('graphDiff fails closed on guide-wide presentation, chapter and walk edits and finds every position and var reference', () => {
+  const base: Graph = {
+    format: 'monolith-join-graph-v2', dataset: 'diff', rev: 1, positions: { 'p"q': { occ: ['a'] } }, vars: { v: { type: 'view', value: 'FRONT', why: 'shared chapter view' } },
+    presentation: { title: 'Guide', home: 'FRONT', chapters: { Build: { camera: { view: { var: 'v' } } } }, steps: { two: { camera: { view: 'TOP', focus: [{ part: { position: 'p"q' } }] } } } },
+    joins: [{ id: 'one', verb: 'join', chapter: 'Build', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['b'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] }, { id: 'two', verb: 'join', chapter: 'Build', base: { result: 'one' }, inputs: [{ part: { occ: ['c'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] }],
+  } as unknown as Graph;
+  const after = (change: (g: Graph) => void): Graph => { const g = structuredClone(base); change(g); return g; };
+  const second = (g: Graph) => must(g.joins[1], 'second join'), chapters = (g: Graph) => must(g.presentation.chapters, 'chapters');
+  for (const [reason, change] of [
+    ['presentation-home-changed', (g: Graph) => { g.presentation.home = 'TOP'; }],
+    ['presentation-title-changed', (g: Graph) => { g.presentation.title = 'Another'; }],
+    ['presentation-chapters-changed', (g: Graph) => { chapters(g)['Build'] = { camera: { view: 'TOP' } }; }],
+    ['chapter-or-walk-changed', (g: Graph) => { second(g).chapter = 'Other'; }],
+    ['chapter-or-walk-changed', (g: Graph) => { second(g).walk = 'early'; }],
+    ['chapter-var-changed', (g: Graph) => { must(g.vars?.['v'], 'var').value = 'TOP'; }],
+  ] as [string, (g: Graph) => void][]) {
+    const d = graphDiff(base, after(change));
+    assert.deepEqual([d.global, d.reason], [true, reason]);
+  }
+  assert.ok(referencesOf(base).some(r => r.scope === 'chapter' && r.join === 'Build' && r.name === 'v'), 'a chapter camera var is a reference');
+  const moved = graphDiff(base, after(g => { g.positions['p"q'] = { occ: ['c'] }; }));
+  assert.equal(moved.global, false);
+  assert.ok(moved.joins.has('two'), 'a step camera naming a position with escaped characters is found');
+  const chapterPos = after(g => { chapters(g)['Build'] = { camera: { view: 'TOP', focus: [{ part: { position: 'p"q' } }] } }; });
+  const chapterMoved = structuredClone(chapterPos);
+  chapterMoved.positions['p"q'] = { occ: ['c'] };
+  assert.equal(graphDiff(chapterPos, chapterMoved).reason, 'chapter-position-changed');
+});
+
+test('scoped samples keep distant movers that sweep the change apart and always keep each family check sample', () => {
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => ({ min: [x0, y0, z0] as [number, number, number], max: [x1, y1, z1] as [number, number, number] });
+  const occ = (id: string, b: ReturnType<typeof box>, dx = 0) => ({ occId: id, name: id, path: ['Root:1', id + ':1'], box: { min: [b.min[0] + dx, b.min[1], b.min[2]], max: [b.max[0] + dx, b.max[1], b.max[2]] }, center: [0, 0, 0], world: [[1, 0, 0, dx], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] });
+  const occs = new Map([['a', occ('a', box(0, 0, 0, 20, 20, 20))], ['b', occ('b', box(0, 0, 20, 20, 20, 40))], ['m', occ('m', box(200, 0, 20, 210, 10, 30))], ['p', occ('p', box(300, 0, 0, 310, 10, 10))], ['far', occ('far', box(900, 900, 0, 910, 910, 10))]]);
+  const shiftedM = occ('m', box(200, 0, 20, 210, 10, 30), 15);
+  const sample = (key: string, family: string, shift: boolean) => {
+    const ids = new Set(occs.keys());
+    return { key, label: key, family, code: key, stored: true, params: { k: key }, occIds: ids, seat: (id: string) => id === 'm' && shift ? shiftedM : occs.get(id), seatsHash: key };
+  };
+  const s1 = sample('s1', 'F', false), s2 = sample('s2', 'F', true), s3 = sample('s3', 'G', false), samples = [s1, s2, s3];
+  const project = { dataset: 'mover', root: process.cwd(), contentHash: 'c', directionalHash: 'd', space: { axes: [], dimensions: [] }, occ: occs, samples, checkSamples: new Map([['F', s1], ['G', s3]]), connections: [], connectionsOf: new Map(), omitted: new Set(), references: new Map() } as unknown as Parameters<typeof computeSpatialScope>[0];
+  const before: Graph = {
+    format: 'monolith-join-graph-v2', dataset: 'mover', rev: 1, positions: {}, presentation: {},
+    joins: [
+      { id: 'fit_b', verb: 'join', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['b'] }, how: { kind: 'place', dir: '+z', distance: 20 } }] },
+      { id: 'sweep', verb: 'join', base: { part: { occ: ['p'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '-x', distance: 200 } }] },
+      { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+    ],
+  } as unknown as Graph;
+  const after = structuredClone(before);
+  must(must(after.joins[0], 'fit_b').inputs?.[0], 'input').how.distance = 30;
+  const scoped = computeSpatialScope(project, before, after, { seedJoins: ['fit_b'] });
+  assert.equal(scoped.mode, 'scoped');
+  assert.ok(scoped.spatialJoins.has('sweep'), 'the distant mover sweeps the changed region');
+  assert.ok(['s1', 's2'].every(k => scoped.samples.some(s => s.key === k)), 'two placements of the distant mover are two configurations');
+  const expanded = computeSpatialScope(project, before, before, { seedParts: ['b'], newSampleKeys: new Set(['s2']) });
+  assert.equal(expanded.mode, 'scoped');
+  assert.ok(expanded.samples.some(s => s.key === 's1'), 'the family check sample stays in scope beside its new member');
+  const f = fixture(), original = must(f.model.samples[0], 'sample').sample;
+  original.key = 'fixture=250'; original.family = 'fixture';
+  must(f.model.samples[0], 'sample').sample = { ...original, key: 'fixture=300' };
+  f.track.to = [0, 0, 2];
+  assert.ok(checkOffsets(gateContext(f.doc, f.graph, { model: f.model, support: f.support, onlySamples: new Set(['fixture=300']) })).some(p => p.code === 'RESULT_SPLIT'), 'a scoped family without its check sample is still judged');
+});
+
+test('the background proof queue merges joins and families of every queued request and keeps unrelated unchecked rows', async () => {
+  const dataset = 'proof-coalesce';
+  enableBackgroundProof(true);
+  try {
+    const hold = (): { release: () => void; done: Promise<void> } => { let release = (): void => {}; const gate = new Promise<void>(r => { release = r; }); return { release: () => release(), done: runProof(dataset, [], () => gate) }; };
+    let blocker = hold();
+    const calls: { joins: string[] | null; families: string[] | null; which: string }[] = [];
+    const work = (which: string, unchecked: [string, string][]) => async (scope: { joins: string[] | null; families: string[] | null }) => { calls.push({ ...scope, which }); return { rev: 1, unchecked: new Map(unchecked) }; };
+    scheduleProof(dataset, ['a'], work('full', [['F1|x', 'kept'], ['F2|a', 'stale']]));
+    blocker.release(); await blocker.done; await proofIdle(dataset);
+    blocker = hold();
+    scheduleProof(dataset, ['a'], work('first', []), { joins: ['a'], families: ['F2'] });
+    scheduleProof(dataset, ['b'], work('second', []), { joins: ['b'], families: ['F3'] });
+    assert.deepEqual(proofQueue(dataset).pending.sort(), ['a', 'b']);
+    blocker.release(); await blocker.done; await proofIdle(dataset);
+    assert.deepEqual(calls.map(c => c.which), ['full', 'second'], 'one run, with the later callback');
+    assert.deepEqual([calls[1]?.joins?.sort(), calls[1]?.families?.sort()], [['a', 'b'], ['F2', 'F3']]);
+    assert.deepEqual([...proofQueue(dataset).unchecked.keys()], ['F1|x'], 'a partial run replaces only the rows it measured');
+    blocker = hold();
+    scheduleProof(dataset, ['a'], work('scoped', []), { joins: ['a'], families: ['F2'] });
+    scheduleProof(dataset, ['c'], work('whole', []));
+    blocker.release(); await blocker.done; await proofIdle(dataset);
+    assert.deepEqual([calls.at(-1)?.which, calls.at(-1)?.joins, calls.at(-1)?.families], ['whole', null, null], 'a full request dominates a scoped one');
+  } finally {
+    enableBackgroundProof(false);
+  }
+});
+
+function motionFixture() {
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => ({ min: [x0, y0, z0] as [number, number, number], max: [x1, y1, z1] as [number, number, number] });
+  const ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const occ = (id: string, b: ReturnType<typeof box>) => ({ occId: id, name: id, path: ['Root:1', id + ':1'], box: b, center: [0, 0, 0], world: ident });
+  const occs = new Map([['a', occ('a', box(0, 0, 0, 20, 20, 10))], ['m', occ('m', box(0, 0, 10, 10, 10, 20))], ['pin', occ('pin', box(50, 0, 10, 52, 2, 20))], ['p', occ('p', box(100, 0, 10, 110, 10, 20))], ['q', occ('q', box(100, 0, 20, 110, 10, 30))], ['far', occ('far', box(900, 900, 0, 910, 910, 10))]]);
+  const sample = (key: string, family: string) => ({ key, label: key, family, code: key, stored: true, params: { k: key }, occIds: new Set(occs.keys()), seat: (id: string) => occs.get(id), seatsHash: key });
+  const samples = [sample('f1', 'F'), sample('f2', 'F'), sample('g1', 'G')];
+  const project = { dataset: 'motion', root: process.cwd(), contentHash: 'c', directionalHash: 'd', space: { axes: [], dimensions: [] }, occ: occs, samples, checkSamples: new Map([['F', samples[0]], ['G', samples[2]]]), connections: [], connectionsOf: new Map(), omitted: new Set(), references: new Map() } as unknown as Parameters<typeof computeSpatialScope>[0];
+  const graph = (motion: Json): Graph => ({
+    format: 'monolith-join-graph-v2', dataset: 'motion', rev: 1, positions: {}, presentation: {},
+    joins: [
+      { id: 'fit_m', verb: 'join', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m', 'pin'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+      { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], motion },
+      { id: 'fit_q', verb: 'join', base: { part: { occ: ['p'] } }, inputs: [{ part: { occ: ['q'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+      { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+    ],
+  } as unknown as Graph);
+  const editQ = (g: Graph): Graph => { const out = structuredClone(g); must(must(out.joins[2], 'fit_q').inputs?.[0], 'input').how.distance = 6; return out; };
+  return { project, samples, graph, editQ };
+}
+
+test('an actuate sweeps the region its motion travels, a translate or a turn about its pivot, and an unbounded motion fails closed', () => {
+  const { project, graph, editQ } = motionFixture();
+  for (const motion of [{ kind: 'translate', dir: '+x', distance: 100 }, { kind: 'hinge', axis: '+y', through: { occ: ['pin'] }, angle: 180 }, { kind: 'turn', axis: '+y', pivot: { part: { occ: ['pin'] }, at: [0.5, 0.5, 0.5] }, angle: 180 }]) {
+    const g = graph(motion), scoped = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'] });
+    assert.equal(scoped.mode, 'scoped', motion.kind);
+    assert.ok(scoped.spatialJoins.has('slide'), `the ${motion.kind} actuate reaches the edited join`);
+    assert.ok(!scoped.joins.has('far_j'));
+  }
+  const short = graph({ kind: 'translate', dir: '+x', distance: 5 });
+  assert.ok(!computeSpatialScope(project, short, editQ(short), { seedJoins: ['fit_q'] }).joins.has('slide'), 'a short travel stays clear of the edit');
+  const unbounded = graph({ kind: 'translate', dir: '+x' }), edited = structuredClone(unbounded);
+  must(edited.joins[1], 'slide').name = 'Slide';
+  assert.deepEqual([computeSpatialScope(project, unbounded, edited, { seedJoins: ['slide'] }).mode, computeSpatialScope(project, unbounded, edited, { seedJoins: ['slide'] }).reason], ['full', 'motion-bounds-missing']);
+  assert.ok(computeSpatialScope(project, unbounded, editQ(unbounded), { seedJoins: ['fit_q'] }).spatialJoins.has('slide'), 'an unbounded actuate elsewhere is kept in scope');
+});
+
+test('an open failure keeps its family in scope through deduplication, and a failure outside any join or build is global', () => {
+  const { project, graph, editQ } = motionFixture();
+  const g = graph({ kind: 'translate', dir: '+x', distance: 5 }), plain = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'] });
+  assert.equal(plain.samples.length, 1, 'identical builds deduplicate to one');
+  const forced = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'], forceFamilies: ['G', 'F'] });
+  assert.deepEqual([...forced.families].sort(), ['F', 'G']);
+  assert.ok(forced.samples.some(s => s.key === 'g1'), 'the check sample of the failing family is kept');
+  assert.equal(computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'], forceFamilies: ['gone'] }).reason, 'open-failure-family-missing');
+  const open = openFailuresOf(project, g, [[{ join: 'fit_q', sample: 'g1' }, { step: 'js_slide', sample: 'f1, f2' }]], new Map([['js_slide', 'slide']]));
+  assert.deepEqual([[...open.joins].sort(), [...open.families].sort(), open.global], [['fit_q', 'slide'], ['F', 'G'], false]);
+  assert.equal(openFailuresOf(project, g, [[{ join: 'Build' }]], new Map()).global, true, 'a chapter name is no join');
+  assert.equal(openFailuresOf(project, g, [[{ join: 'fit_q', sample: 'unknown build' }]], new Map()).global, true, 'an unknown build is global');
+});
+
+test('a sample whose signature changed or a recombination of known parts fails closed, and narration parts count as the build\'s parts', () => {
+  const { project, samples } = motionFixture();
+  const sig = (list: typeof samples) => Object.fromEntries(list.map(s => [s.key, sampleSig(project, s as never)]));
+  const baseline: Parameters<typeof diffBaselineSamples>[1] & object = { format: SCOPE_BASELINE_FORMAT, rev: 1, graphSha: null, contentHash: 'c', directionalHash: 'd', samples: sig(samples), openFailureJoins: [] };
+  assert.equal(diffBaselineSamples(project, baseline, samples as never).newSamples.size, 0);
+  const relabelled = samples.map(s => s.key === 'f2' ? { ...s, label: 'renamed' } : s);
+  assert.deepEqual([...diffBaselineSamples(project, baseline, relabelled as never).changedSamples], ['f2'], 'a relabel is a changed build');
+  const recombined = diffBaselineSamples(project, { ...baseline, samples: sig(samples.slice(0, 2)) }, samples as never);
+  assert.deepEqual([[...recombined.newSamples], recombined.newParts.size], [['g1'], 0], 'a recombination of seen parts names no new part');
+  const narrated = [...samples.slice(0, 2), { ...must(samples[2], 'g1'), narration: new Map([['ghost', {}]]) }];
+  assert.deepEqual([...diffBaselineSamples(project, { ...baseline, samples: sig(samples.slice(0, 2)) }, narrated as never).newParts], ['ghost']);
+});
+
+test('adding or deleting a join in a chapter that stays stays scoped, a new, emptied or reordered chapter is global', () => {
+  const base: Graph = {
+    format: 'monolith-join-graph-v2', dataset: 'chapters', rev: 1, positions: {}, presentation: {},
+    joins: [{ id: 'one', verb: 'join', chapter: 'Build', base: { part: { occ: ['a'] } }, inputs: [] }, { id: 'two', verb: 'join', chapter: 'Build', base: { result: 'one' }, inputs: [] }, { id: 'three', verb: 'join', chapter: 'Finish', base: { result: 'two' }, inputs: [] }],
+  } as unknown as Graph;
+  const after = (change: (g: Graph) => void): Graph => { const g = structuredClone(base); change(g); return g; };
+  const add = (chapter: string, at = 2, walk?: unknown) => after(g => { g.joins.splice(at, 0, { id: 'new', verb: 'join', chapter, base: { result: 'one' }, inputs: [], ...(walk ? { walk } : {}) } as unknown as Graph['joins'][number]); });
+  const kept = graphDiff(base, add('Build'));
+  assert.deepEqual([kept.global, [...kept.joins]], [false, ['new']], 'a join added to an existing chapter is a scoped seed');
+  const removed = graphDiff(base, after(g => { g.joins.splice(1, 1); }));
+  assert.deepEqual([removed.global, [...removed.joins]], [false, ['two']], 'deleting a join its chapter outlives is scoped');
+  assert.equal(graphDiff(base, add('Finish', 0)).global, false, 'declaring a join earlier keeps the walk, so the chapters keep their order');
+  const dependencyMove = after(g => {
+    must(g.joins[2], 'three').base = { part: { occ: ['q'] } };
+    must(g.joins[0], 'one').base = { result: 'three' };
+  });
+  for (const [what, g] of [['new chapter', add('Other')], ['emptied chapter', after(g => { g.joins.splice(2, 1); })], ['chapters reordered in the walk', dependencyMove], ['added walk', add('Build', 2, 'early')]] as [string, Graph][])
+    assert.deepEqual([graphDiff(base, g).global, graphDiff(base, g).reason], [true, 'chapter-or-walk-changed'], what);
+});
+
+test('view var and orientation link peers of an edited join come into scope without widening its builds', () => {
+  const { project, graph, editQ } = motionFixture();
+  const g = graph({ kind: 'translate', dir: '+x', distance: 5 });
+  g.vars = { shared: { type: 'view', value: 'FRONT', why: 'one stack view' } };
+  g.presentation = { steps: { fit_q: { camera: { view: { var: 'shared' } } }, far_j: { camera: { view: { var: 'shared' } } }, slide: { camera: { orientationLink: { join: 'far_j', transform: 'identity' } } } } } as unknown as Graph['presentation'];
+  const plain = computeSpatialScope(project, graph({ kind: 'translate', dir: '+x', distance: 5 }), editQ(graph({ kind: 'translate', dir: '+x', distance: 5 })), { seedJoins: ['fit_q'] });
+  const linked = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'] });
+  assert.ok(linked.joins.has('far_j') && linked.joins.has('slide'), 'the view var peer and the join linked to it follow');
+  assert.equal(linked.samples.length, plain.samples.length);
+  assert.ok(!linked.graphJoins.has('far_j'));
+});
+
+test('a scoped compile of every join in fewer builds is scoped, never proven or passed', async () => {
+  const h = createPatchParityHarness();
+  try {
+    assert.equal((await h.run({ op: 'delete', id: 'far_mount', expectedRev: h.rev(), reason: 'One module only' })).ok, true);
+    assert.equal((await h.run({ op: 'gate' })).ok, true);
+    editBaseline(h.dataset, clearFailures);
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: h.rev(), reason: 'Partial build compile' })).ok, true);
+    const report = await h.run({ op: 'compile', report: 'full', arrivals: false });
+    assert.equal(report.ok, true, JSON.stringify(report.problems ?? report.error));
+    assert.equal(dig(report, 'scope', 'mode'), 'scoped');
+    assert.ok((dig(report, 'steps') as Obj[]).every(st => st['join'] === 'mount' || st['join'] === 'cap_lock'));
+    assert.ok((dig(report, 'scope', 'impactedBuilds') as number) < (dig(report, 'scope', 'totalBuilds') as number));
+    assert.ok(['scoped', 'incomplete'].includes(String(dig(report, 'physical', 'status'))), String(dig(report, 'physical', 'status')));
+    assert.notEqual(dig(await h.run({ op: 'compile', arrivals: false }), 'verdict'), 'pass');
+  } finally {
+    h.close();
+  }
+});
+
+test('a past compile receipt without a full scope never answers a full read', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const pastRev = h.rev(), history = storePaths(h.dataset).history;
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: h.rev(), reason: 'Move past the legacy receipt' })).ok, true);
+    const { appendReportReceipt } = await import('../../server/joins/history.ts');
+    appendReportReceipt(history, 'compile', pastRev, null, { format: 'monolith-join-compile-summary-v1', graphRev: pastRev, verdict: 'pass', steps: 1 });
+    const past = await h.run({ op: 'compile', rev: pastRev, write: false, arrivals: false });
+    assert.equal(past.ok, true, JSON.stringify(past.problems ?? past.error));
+    assert.deepEqual([dig(past, 'kept'), dig(past, 'regenerated')], [undefined, true]);
+  } finally {
+    h.close();
+  }
+});
+
+test('check with propose measures every join only when scope full is asked for, with or without config', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const measured = (a: unknown): string[] => [...new Set((dig(a, 'results') as Obj[]).map(r => String(r['join'])))].sort();
+    const full = await h.run({ op: 'check', propose: [{ op: 'set-text', id: 'mount', title: 'Proposed title' }], scope: 'full', config: 'all', timeoutMs: 20000, arrivalTimeoutMs: 20000 });
+    assert.equal(full.ok, true, JSON.stringify(full.problems ?? full.error));
+    assert.deepEqual(measured(full), ['cap_lock', 'far_mount', 'mount']);
+    const implicit = await h.run({ op: 'check', propose: [{ op: 'edit', id: 'mount', set: { chapter: 'Elsewhere' } }], timeoutMs: 20000, arrivalTimeoutMs: 20000 });
+    assert.equal(implicit.ok, true, JSON.stringify(implicit.problems ?? implicit.error));
+    assert.deepEqual([dig(implicit, 'scope', 'mode'), measured(implicit)], ['full', ['mount']], 'a fallback to full keeps the touched joins');
+  } finally {
+    h.close();
+  }
+});
+
+test('a warm write reports the same affected stages as a cold one', async () => {
+  const write = async (warm: boolean): Promise<Obj> => {
+    const h = createPatchParityHarness();
+    try {
+      if (warm) assert.equal((await h.run({ op: 'report' })).ok, true);
+      else assert.equal((await h.run({ op: 'check', propose: [{ op: 'edit', id: 'cap_lock', set: { inputs: [{ part: { occ: ['occ_collar'] }, how: { kind: 'place', dir: '+z', distance: 17 } }] } }], scope: 'full', geometry: false })).ok, true);
+      const fresh = checkCounters.fresh, answer = await h.run({ op: 'edit', id: 'cap_lock', set: { inputs: [{ part: { occ: ['occ_collar'] }, how: { kind: 'place', dir: '+z', distance: 16 } }] }, expectedRev: h.rev(), reason: 'A longer collar approach' });
+      assert.equal(answer.ok, true, JSON.stringify(answer.problems ?? answer.error));
+      if (warm) assert.equal(checkCounters.fresh - fresh, 0, 'the write reads the warm checked graph');
+      return { scope: dig(answer, 'scope'), stages: dig(answer, 'affectedStages') ?? [] };
+    } finally {
+      h.close();
+    }
+  };
+  const cold = await write(false), warm = await write(true);
+  assert.equal(dig(warm, 'scope', 'mode'), 'scoped');
+  assert.deepEqual([warm['scope'], warm['stages']], [cold['scope'], cold['stages']]);
+});
+
+// Round 3 review regressions: warm stage parity, camera reach, chained motion, exact failing builds, moved seats, walk order and presentation proposals.
+type Bounds = [number, number, number, number, number, number];
+function boxProject(parts: Record<string, Bounds>, keys: string[] = ['s1', 's2', 's3']) {
+  const ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const occs = new Map(Object.entries(parts).map(([id, [x0, y0, z0, x1, y1, z1]]) => [id, { occId: id, name: id, path: ['Root:1', id + ':1'], box: { min: [x0, y0, z0], max: [x1, y1, z1] }, center: [0, 0, 0], world: ident }]));
+  const samples = keys.map(key => ({ key, label: key, family: key, code: key, stored: true, params: { k: key }, occIds: new Set(occs.keys()), seat: (id: string) => occs.get(id), seatsHash: key }));
+  const project = { dataset: 'boxes', root: process.cwd(), contentHash: 'c', directionalHash: 'd', space: { axes: [], dimensions: [] }, occ: occs, samples, checkSamples: new Map(samples.map(s => [s.family, s])), connections: [], connectionsOf: new Map(), omitted: new Set(), references: new Map() } as unknown as Parameters<typeof computeSpatialScope>[0];
+  return { project, samples };
+}
+const boxGraph = (joins: unknown[], presentation: unknown = {}): Graph => ({ format: 'monolith-join-graph-v2', dataset: 'boxes', rev: 1, positions: {}, presentation, joins } as unknown as Graph);
+
+test('a warm presentation-only write reports the same affected stages and stage continuity as a cold one', async () => {
+  const write = async (warm: boolean): Promise<Obj> => {
+    const h = createPatchParityHarness();
+    try {
+      if (warm) assert.equal((await h.run({ op: 'report' })).ok, true);
+      else assert.equal((await h.run({ op: 'check', propose: [{ op: 'edit', id: 'cap_lock', set: { inputs: [{ part: { occ: ['occ_collar'] }, how: { kind: 'place', dir: '+z', distance: 17 } }] } }], scope: 'full', geometry: false })).ok, true);
+      const answer = await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: h.rev(), reason: 'A presentation-only write' });
+      assert.equal(answer.ok, true, JSON.stringify(answer.problems ?? answer.error));
+      return { scope: dig(answer, 'scope'), stages: dig(answer, 'affectedStages') ?? [], continuity: dig(answer, 'stageContinuity') ?? [] };
+    } finally {
+      h.close();
+    }
+  };
+  const cold = await write(false), warm = await write(true);
+  assert.equal(dig(warm, 'scope', 'mode'), 'scoped');
+  assert.ok((dig(warm, 'scope', 'impactedBuilds') as number) < (dig(warm, 'scope', 'totalBuilds') as number), 'the write stays selective');
+  assert.deepEqual(warm, cold);
+});
+
+test('a camera edit reaches chapter links, inherited followers and the join it links to, and each linked join keeps a build that activates it', () => {
+  const { project } = boxProject({ a: [0, 0, 0, 10, 10, 10], b: [0, 0, 10, 10, 10, 20], c: [300, 0, 0, 310, 10, 10], d: [600, 0, 0, 610, 10, 10] });
+  const joins = [
+    { id: 'fit_b', verb: 'join', chapter: 'Main', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['b'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'fit_c', verb: 'join', chapter: 'Main', base: { part: { occ: ['c'] } }, inputs: [] },
+    { id: 'fit_d', verb: 'join', chapter: 'Side', base: { part: { occ: ['d'] } }, inputs: [] },
+  ];
+  const editB = (g: Graph): Graph => {
+    const out = structuredClone(g);
+    must(must(out.joins[0], 'fit_b').inputs?.[0], 'input').how.distance = 6;
+    return out;
+  };
+  const chapterLinked = boxGraph(joins, { chapters: { Side: { camera: { orientationLink: { join: 'fit_b', transform: 'identity' } } } } });
+  assert.ok(computeSpatialScope(project, chapterLinked, editB(chapterLinked), { seedJoins: ['fit_b'] }).joins.has('fit_d'), 'a chapter default link follows its source');
+
+  const inherited = boxGraph(joins, { steps: { fit_b: { camera: { view: 'FRONT', reason: 'front' } } } });
+  const turned = structuredClone(inherited);
+  must(turned.presentation.steps?.['fit_b']?.camera, 'camera').view = 'TOP';
+  const carried = computeSpatialScope(project, inherited, turned);
+  assert.equal(carried.mode, 'scoped');
+  assert.ok(carried.joins.has('fit_c') && !carried.joins.has('fit_d'), 'the follower that carries the camera on comes in, another chapter does not');
+
+  const linking = boxGraph(joins, { steps: { fit_d: { camera: { orientationLink: { join: 'fit_c', transform: 'identity' } } } } });
+  const mirrored = structuredClone(linking);
+  must(mirrored.presentation.steps?.['fit_d']?.camera?.orientationLink, 'link').transform = 'mirror-yz';
+  assert.ok(computeSpatialScope(project, linking, mirrored).joins.has('fit_c'), 'the link target of a changed linked camera stays in scope');
+
+  const guarded = boxGraph([...joins.slice(0, 2), { ...joins[2], verb: 'actuate', returns: true, motion: { kind: 'translate', dir: '+z', distance: 1, when: { k: ['s3'] } } }], { steps: { fit_d: { camera: { orientationLink: { join: 'fit_b', transform: 'identity' } } } } });
+  const scoped = computeSpatialScope(project, guarded, editB(guarded), { seedJoins: ['fit_b'] });
+  assert.equal(scoped.mode, 'scoped');
+  assert.ok(scoped.joins.has('fit_d') && scoped.samples.some(s => s.key === 's3'), 'the linked join keeps the one build its guard plays in');
+  assert.ok(scoped.samples.length < scoped.totalBuilds);
+});
+
+test('a motion over parts an earlier one-way motion moved fails closed, and the old graph reads its own units', () => {
+  const { project } = boxProject({ a: [0, 0, 0, 10, 10, 10], m: [0, 0, 10, 10, 10, 20], p: [200, 0, 0, 210, 10, 10], q: [200, 0, 10, 210, 10, 20], det: [0, 100, 0, 10, 110, 10], far: [900, 900, 0, 910, 910, 10] });
+  const joins = (returns: boolean) => [
+    { id: 'fit_m', verb: 'join', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], ...(returns ? { returns: true } : {}), motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'lift', verb: 'actuate', base: { result: 'slide' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+z', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ];
+  const longer = (g: Graph): Graph => {
+    const out = structuredClone(g);
+    must(must(out.joins[2], 'lift').motion, 'motion').distance = 6;
+    return out;
+  };
+  const oneWay = boxGraph(joins(false));
+  assert.deepEqual([computeSpatialScope(project, oneWay, longer(oneWay)).mode, computeSpatialScope(project, oneWay, longer(oneWay)).reason], ['full', 'chained-motion']);
+  const returning = boxGraph(joins(true));
+  assert.equal(computeSpatialScope(project, returning, longer(returning)).mode, 'scoped', 'a motion that goes back leaves its parts where the next one finds them');
+
+  const units = (liftBase: string) => boxGraph([
+    { id: 'fit_m', verb: 'join', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'fit_q', verb: 'join', base: { part: { occ: ['p'] } }, inputs: [{ part: { occ: ['q'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'lift', verb: 'actuate', base: { result: liftBase }, returns: true, motion: { kind: 'translate', dir: '+y', distance: 100 } },
+    { id: 'det_j', verb: 'join', base: { part: { occ: ['det'] } }, inputs: [] },
+  ]);
+  const moved = computeSpatialScope(project, units('fit_m'), units('fit_q'));
+  assert.equal(moved.mode, 'scoped');
+  assert.ok(moved.joins.has('det_j'), 'the old sweep of the unit lift carried before the edit reaches the detector');
+});
+
+test('an exact failing build stays in scope through deduplication, while a family-only failure keeps its family', () => {
+  const { project, graph, editQ } = motionFixture();
+  const g = graph({ kind: 'translate', dir: '+x', distance: 5 });
+  const open = openFailuresOf(project, g, [[{ join: 'fit_q', sample: 'g1' }, { step: 'js_slide', sample: 'f1, f2' }, { join: 'fit_q', sample: 'F' }]], new Map([['js_slide', 'slide']]));
+  assert.deepEqual([[...open.samples].sort(), [...open.families].sort()], [['f1', 'f2', 'g1'], ['F', 'G']]);
+  assert.equal(openFailuresOf(project, g, [[{ join: 'fit_q', sample: 'F' }]], new Map()).samples.size, 0, 'a family name names no single build');
+  const plain = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'] });
+  const forced = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'], forceSamples: ['f2'] });
+  assert.ok(!plain.samples.some(s => s.key === 'f2') && forced.samples.some(s => s.key === 'f2'), 'the failing f2 survives beside its identical f1');
+  assert.equal(computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'], forceSamples: ['gone'] }).reason, 'open-failure-sample-missing');
+});
+
+test('a new build names the existing parts it moves, and any new build that adds nothing new fails closed', () => {
+  const { project, samples } = motionFixture();
+  const sig = (list: readonly { key: string }[]) => Object.fromEntries(list.map(s => [s.key, sampleSig(project, s as never)]));
+  const baseline: Parameters<typeof diffBaselineSamples>[1] & object = { format: SCOPE_BASELINE_FORMAT, rev: 1, graphSha: null, contentHash: 'c', directionalHash: 'd', samples: sig(samples.slice(0, 2)), openFailureJoins: [] };
+  const g1 = must(samples[2], 'g1');
+  const shifted = { ...must(project.occ.get('m'), 'm'), world: [[1, 0, 0, 40], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] };
+  const movedSeat = { ...g1, seat: (id: string) => id === 'm' ? shifted : g1.seat(id) };
+  const moved = diffBaselineSamples(project, baseline, [...samples.slice(0, 2), movedSeat] as never);
+  assert.deepEqual([[...moved.newParts], moved.hasUnscopedNewSample], [['m'], false], 'a bracket moved in the new size seeds its joints');
+  const ghost = { ...g1, narration: new Map([['ghost', {}]]) };
+  const recombined = { ...g1, key: 'g2', label: 'g2', code: 'g2', seatsHash: 'g2' };
+  const mixed = diffBaselineSamples(project, baseline, [...samples.slice(0, 2), ghost, recombined] as never);
+  assert.deepEqual([[...mixed.newParts], mixed.hasUnscopedNewSample], [['ghost'], true], 'one recombined build fails closed beside one that adds a part');
+});
+
+test('check with a presentation-only proposal measures no join unless scope full is asked for', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const measured = (a: unknown): string[] => [...new Set(((dig(a, 'results') as Obj[] | undefined) ?? []).map(r => String(r['join'])))].sort();
+    const propose = [{ op: 'set-text', id: 'mount', title: 'Proposed title' }];
+    for (const extra of [{}, { config: 'all' }]) {
+      const answer = await h.run({ op: 'check', propose, ...extra, timeoutMs: 20000, arrivalTimeoutMs: 20000 });
+      assert.equal(answer.ok, true, JSON.stringify(answer.problems ?? answer.error));
+      assert.deepEqual(measured(answer), [], JSON.stringify(extra));
+    }
+    const full = await h.run({ op: 'check', propose, scope: 'full', timeoutMs: 20000, arrivalTimeoutMs: 20000 });
+    assert.deepEqual(measured(full), ['cap_lock', 'far_mount', 'mount']);
+  } finally {
+    h.close();
+  }
+});
+
+test('uses resolves a chapter camera mirror plane var to its plane', async () => {
+  const { usesOf } = await import('../../server/joins/uses.ts');
+  const authored = boxGraph([{ id: 'one', verb: 'join', chapter: 'Frame', base: { part: { occ: ['a'] } }, inputs: [] }], { chapters: { Frame: { camera: { view: { var: 'side', mirror: { var: 'flip' } } } } } });
+  authored.vars = { side: { type: 'view', value: 'FRONT', why: 'the open side' }, flip: { type: 'plane', value: 'YZ', why: 'the far side mirrors it' } };
+  const resolved = structuredClone(authored);
+  must(resolved.presentation.chapters?.['Frame']?.camera, 'camera').view = 'BACK';
+  const model = { graph: resolved, samples: [], project: { checkSamples: new Map() } } as unknown as GraphModel;
+  const users = (usesOf(model, authored, { var: 'flip' })['users'] as { items: unknown[] }).items;
+  assert.deepEqual(users, [{ chapter: 'Frame', field: 'camera.view.mirror', resolves: 'YZ' }]);
+});
+
+test('presentation-only edits stay scoped even when downstream actuates are chained, and zero-angle workingFrame does not trigger chained-motion', () => {
+  const { project } = boxProject({ a: [0, 0, 0, 10, 10, 10], m: [0, 0, 10, 10, 10, 20], far: [900, 900, 0, 910, 910, 10] });
+  const baseJoins = (wfAngle: number) => [
+    { id: 'fit_m', verb: 'join', workingFrame: { axis: [0, 0, 1], angle: wfAngle }, base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'lift', verb: 'actuate', base: { result: 'slide' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+z', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ];
+  const zeroWf = boxGraph(baseJoins(0), { steps: { fit_m: { title: 'Fit M' } } });
+  const titled = structuredClone(zeroWf);
+  must(titled.presentation.steps?.['fit_m'], 'step').title = 'Fit M cleanly';
+  const presScope = computeSpatialScope(project, zeroWf, titled, { presentationSeeds: ['fit_m'] });
+  assert.deepEqual([presScope.mode, presScope.reason, [...presScope.joins]], ['scoped', 'presentation-edit', ['fit_m']]);
+  const noopPres = computeSpatialScope(project, zeroWf, zeroWf, { presentationSeeds: ['fit_m'] });
+  assert.deepEqual([noopPres.mode, noopPres.reason, [...noopPres.joins]], ['scoped', 'presentation-edit', ['fit_m']]);
+  const openSeedScope = computeSpatialScope(project, zeroWf, titled, { seedJoins: ['lift'] });
+  assert.deepEqual([openSeedScope.mode, openSeedScope.reason], ['full', 'chained-motion'], 'an open mechanical seed still fails closed on chained motion');
+
+  const mechGraph = boxGraph([
+    { id: 'fit_m', verb: 'join', workingFrame: { axis: [0, 0, 1], angle: 0 }, base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ]);
+  const mechEdit = structuredClone(mechGraph);
+  must(must(mechEdit.joins[1], 'slide').motion, 'motion').distance = 8;
+  assert.equal(computeSpatialScope(project, mechGraph, mechEdit).mode, 'scoped', 'zero-angle workingFrame leaves parts at their CAD seats');
+
+  const rotatedGraph = boxGraph([
+    { id: 'fit_m', verb: 'join', workingFrame: { axis: [0, 0, 1], angle: 90 }, base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ]);
+  const rotatedEdit = structuredClone(rotatedGraph);
+  must(must(rotatedEdit.joins[1], 'slide').motion, 'motion').distance = 8;
+  assert.deepEqual([computeSpatialScope(project, rotatedGraph, rotatedEdit).mode, computeSpatialScope(project, rotatedGraph, rotatedEdit).reason], ['full', 'chained-motion']);
+});
+
+test('openFailuresOf maps step copy offences via where.step to their join without marking them global', () => {
+  const { project, graph } = motionFixture();
+  const g = graph({ kind: 'translate', dir: '+x', distance: 5 });
+  const stepOffence = { code: 'COPY_INVALID', where: { path: 'seq.steps[0].title', step: 'js_fit_q_b2' } };
+  const openStep = openFailuresOf(project, g, [[stepOffence]], new Map([['js_fit_q_b2', 'fit_q']]));
+  assert.deepEqual([[...openStep.joins], openStep.global], [['fit_q'], false]);
+  const guideOffence = { code: 'COPY_INVALID', where: { path: 'seq.title' } };
+  const openGuide = openFailuresOf(project, g, [[guideOffence]], new Map([['js_fit_q_b2', 'fit_q']]));
+  assert.equal(openGuide.global, true);
 });

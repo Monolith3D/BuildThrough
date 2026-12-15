@@ -1,8 +1,18 @@
+import { familyLabel } from './project.ts';
+
+export interface ProofScope { joins: string[] | null; families: string[] | null }
+type ProofWork = (scope: ProofScope) => Promise<{ rev: number; unchecked: Map<string, string> }>;
+interface Scheduled {
+  marks: string[];
+  joins: Set<string> | null;
+  families: Set<string> | null;
+  work: ProofWork
+}
 interface Queue {
   tail: Promise<void>;
   running: number;
   queued: boolean;
-  scheduled: string[] | null;
+  scheduled: Scheduled | null;
   joins: Map<string, number>;
   unchecked: Map<string, string>;
   last: { rev: number; at: string; ms: number } | null
@@ -37,25 +47,52 @@ export function runProof<T>(dataset: string, joins: readonly string[], work: () 
   return job;
 }
 
-export function scheduleProof(dataset: string, joins: readonly string[], work: () => Promise<{ rev: number; unchecked: Map<string, string> }>): void {
+const widen = (into: Set<string> | null, more: readonly string[] | null | undefined): Set<string> | null => {
+  if (!into || !more) return null;
+  for (const v of more) into.add(v);
+  return into;
+};
+
+export function scheduleProof(dataset: string, joins: readonly string[], work: ProofWork, scope: { joins?: readonly string[] | null; families?: readonly string[] | null } = {}): void {
   if (!background) return;
   const q = queueOf(dataset);
+  const wantJoins = scope.joins ?? null;
+  const wantFamilies = scope.families ?? null;
   if (q.queued && q.scheduled) {
-    for (const j of joins) if (!q.scheduled.includes(j)) {
-      q.scheduled.push(j);
+    const s = q.scheduled;
+    for (const j of joins) if (!s.marks.includes(j)) {
+      s.marks.push(j);
       q.joins.set(j, (q.joins.get(j) ?? 0) + 1);
     }
+    s.joins = widen(s.joins, wantJoins);
+    s.families = widen(s.families, wantFamilies);
+    s.work = work;
     return;
   }
-  const scheduled = [...new Set(joins)], t0 = performance.now();
+  const scheduled: Scheduled = { marks: [...new Set(joins)], joins: wantJoins ? new Set(wantJoins) : null, families: wantFamilies ? new Set(wantFamilies) : null, work };
+  const t0 = performance.now();
   q.queued = true;
   q.scheduled = scheduled;
   const stamp = (rev: number) => ({ rev, at: new Date().toISOString(), ms: Math.round(performance.now() - t0) });
-  void runProof(dataset, scheduled, async () => {
+  void runProof(dataset, scheduled.marks, async () => {
     q.queued = false;
     q.scheduled = null;
-    const r = await work();
-    q.unchecked = r.unchecked;
+    const ran: ProofScope = { joins: scheduled.joins ? [...scheduled.joins] : null, families: scheduled.families ? [...scheduled.families] : null };
+    const r = await scheduled.work(ran);
+    if (!ran.joins && !ran.families) q.unchecked = r.unchecked;
+    else {
+      const inJoins = ran.joins ? new Set(ran.joins) : null;
+      const inFamilies = ran.families ? new Set(ran.families.flatMap(f => [f, familyLabel(f)])) : null;
+      const next = new Map<string, string>();
+      for (const [key, why] of q.unchecked) {
+        const cut = key.lastIndexOf('|');
+        const family = key.slice(0, cut);
+        const join = key.slice(cut + 1);
+        if ((inJoins && !inJoins.has(join)) || (inFamilies && !inFamilies.has(family))) next.set(key, why);
+      }
+      for (const [key, why] of r.unchecked) next.set(key, why);
+      q.unchecked = next;
+    }
     q.last = stamp(r.rev);
     return r;
   }).catch((error: unknown) => {

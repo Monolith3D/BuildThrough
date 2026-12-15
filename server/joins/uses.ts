@@ -122,6 +122,8 @@ export function usesOf(model: GraphModel, authored: Graph, req: { join?: string;
   if (req.var !== undefined) {
     const value = authored.vars?.[req.var];
     const resolved = (r: typeof refs[number]): unknown => {
+      const plane = r.type === 'plane' ? authored.vars?.[r.name] : undefined;
+      if (r.type === 'plane') return plane?.type === 'plane' ? plane.value : null;
       const holder: unknown = r.scope === 'join' ? graph.joins.find(j => j.id === r.join) : r.scope === 'chapter' ? graph.presentation.chapters?.[r.join] : graph.presentation.steps?.[r.join];
       const link = r.scope === 'presentation' && (r.path === 'camera.view' || r.path === 'camera.zoom') ? presentationOf(graph, r.join).camera?.orientationLink : undefined;
       const source = link ? graph.joins.find(j => j.id === link.join) : undefined;
