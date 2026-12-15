@@ -1515,3 +1515,424 @@ test('composition fixes: owner modify delta, mount stack removal, project switch
     if (priorMountAddon) DATASETS['mount-mod'] = priorMountAddon; else delete DATASETS['mount-mod'];
   }
 });
+
+test('per-end datum seats shift each end across lengths, keep Configure-hidden parts in BOM and Download, and draw on every tab', async () => {
+  const { setProject, PROJECT_STATE } = await import('./state-project.js');
+  const { setMatrix, MATRIX_STATE } = await import('./state-matrix.js');
+  const { setModel, MODEL_STATE } = await import('./state-model.js');
+  const { setSurfaces, SURFACES_STATE } = await import('./state-surfaces.js');
+  const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
+  const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('./state-builder-docs.js');
+  const { anchorSlot, contributorSlot, setSlots, slots } = await import('./dataset-slots.js');
+  const { buildSpecFromMatrix } = await import('./build-resolve.js');
+  const { registerContributors, setBuildState } = await import('./boot.js');
+  const { applyCanonicalConfigureState } = await import('./configure-state.js');
+  const { contributorProblems, includedContributors, resetContributorsForTest, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { allFileParts, currentBomRows } = await import('./bom.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorDsKey = PROJECT_STATE.dsKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorBuild = MODEL_STATE.BUILD;
+  const priorManifest = MODEL_STATE.MANIFEST;
+  const priorCfg = CONFIGURATION_STATE.treeCfg;
+  const priorSize = CONFIGURATION_STATE.cfgSize;
+  const priorPreviewTab = CONFIGURATION_STATE.cfgPreviewTab;
+  const priorConfigOn = SURFACES_STATE.configOn;
+  const priorDeliv = BUILDER_DOCS_STATE._deliv;
+  const priorCells = MODEL_STATE.cells;
+  const priorRegistry = MODEL_STATE.registry;
+  const priorSpanAddon = DATASETS['span-addon'];
+
+  const ownerMat = {
+    version: 1,
+    tabs: [
+      { id: 'base', label: 'Base' },
+      { id: 'addon', label: 'Span Addon', include: 'with_span' },
+    ],
+    axes: [
+      { id: 'with_span', tab: 'addon', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+      { id: 'addon_mode', tab: 'addon', values: [{ code: 'E', default: true }, { code: 'R' }, { code: 'G' }, { code: 'S' }, { code: 'C' }, { code: 'U' }] },
+    ],
+    sections: [],
+    rows: [
+      { id: 'r_rail', kind: 'part', occurrences: ['occ_rail'], cells: {} },
+      { id: 'r_stock', kind: 'part', occurrences: ['occ_stock'], cells: {} },
+    ],
+  };
+
+  const addonMat = {
+    version: 1,
+    sections: [],
+    axes: [{ id: 'addon_mode', values: [{ code: 'E', default: true }, { code: 'R' }, { code: 'G' }, { code: 'S' }, { code: 'C' }, { code: 'U' }] }],
+    rows: [
+      { id: 'r_left', kind: 'part', occurrences: ['occ_left'], cells: {} },
+      { id: 'r_right', kind: 'part', occurrences: ['occ_right'], cells: {} },
+      { id: 'r_pad', kind: 'part', occurrences: ['occ_pad'], cells: {} },
+      { id: 'r_bom_out', kind: 'part', occurrences: ['occ_bom_out'], cells: {} },
+      { id: 'r_mid', kind: 'part', occurrences: ['occ_mid'], cells: { addon_mode: { E: 'out', R: 'out', G: 'need', S: 'need', C: 'need', U: 'need' } } },
+    ],
+    composition: {
+      schemaVersion: 1,
+      project: 'span-addon',
+      seats: [
+        {
+          id: 'seat-ends',
+          sourceWhen: { addon_mode: ['E', 'S'] },
+          target: { project: 'rail-host', occurrenceId: 'occ_rail' },
+          referenceBounds: { min: [-120, -10, -10], max: [120, 10, 10] },
+          toleranceMm: 0.05,
+          span: { axis: 'x', minLengthMm: 180, maxLengthMm: 320 },
+        },
+        {
+          id: 'seat-rigid',
+          sourceWhen: { addon_mode: ['R'] },
+          target: { project: 'rail-host', occurrenceId: 'occ_rail' },
+          referenceBounds: { min: [-120, -10, -10], max: [120, 10, 10] },
+          toleranceMm: 0.05,
+        },
+        {
+          id: 'seat-groups',
+          sourceWhen: { addon_mode: ['G'] },
+          target: { project: 'rail-host', occurrenceId: 'occ_rail' },
+          referenceBounds: { min: [-120, -10, -10], max: [120, 10, 10] },
+          toleranceMm: 0.05,
+          span: {
+            axis: 'x',
+            groups: [
+              { anchor: 'min', match: ['EndMin_*'] },
+              { anchor: 'center', occurrences: ['occ_mid'] },
+              { anchor: 'max', occurrences: ['occ_right'] },
+            ],
+          },
+        },
+        {
+          id: 'seat-conflict',
+          sourceWhen: { addon_mode: ['C'] },
+          target: { project: 'rail-host', occurrenceId: 'occ_rail' },
+          referenceBounds: { min: [-120, -10, -10], max: [120, 10, 10] },
+          span: {
+            axis: 'x',
+            groups: [
+              { anchor: 'min', match: ['EndMin_*', 'Mid_*'] },
+              { anchor: 'max', occurrences: ['occ_mid', 'occ_right'] },
+            ],
+          },
+        },
+        {
+          id: 'seat-unassigned',
+          sourceWhen: { addon_mode: ['U'] },
+          target: { project: 'rail-host', occurrenceId: 'occ_rail' },
+          referenceBounds: { min: [-120, -10, -10], max: [120, 10, 10] },
+          span: {
+            axis: 'x',
+            groups: [
+              { anchor: 'min', match: ['EndMin_*'] },
+              { anchor: 'max', occurrences: ['occ_right'] },
+            ],
+          },
+        },
+      ],
+      interactions: [
+        { id: 'replace-stock', sourceProject: 'span-addon', action: 'replace', target: { project: 'rail-host', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_left'] },
+        { id: 'mod-right', sourceProject: 'span-addon', sourceWhen: { addon_mode: ['G'] }, action: 'modify', target: { project: 'span-addon', occurrenceId: 'occ_right' }, placement: { delta: [3, 0, 0] } },
+      ],
+    },
+  };
+
+  const addonBom = {
+    schemaVersion: 2,
+    data: [
+      { name: 'End Cap Left', category: 'FDM printed', componentId: 'cmp_left', geomId: 'geo_left' },
+      { name: 'End Cap Right', category: 'FDM printed', componentId: 'cmp_right', geomId: 'geo_right' },
+      { name: 'View Hidden Pad', category: 'FDM printed', componentId: 'cmp_pad', geomId: 'geo_pad' },
+      { name: 'Excluded Context Pin', category: 'self-sourced', componentId: 'cmp_pin', geomId: 'geo_pin' },
+      { name: 'Center Clip', category: 'FDM printed', componentId: 'cmp_mid', geomId: 'geo_mid' },
+    ],
+    occurrences: {
+      occ_left: { item: 'cmp_left' },
+      occ_right: { item: 'cmp_right' },
+      occ_pad: { item: 'cmp_pad' },
+      occ_bom_out: { item: 'cmp_pin' },
+      occ_mid: { item: 'cmp_mid' },
+    },
+  };
+  const addonPartNames = {
+    version: 1,
+    names: {
+      'End Cap Left': 'End Cap Left',
+      'End Cap Right': 'End Cap Right',
+      'View Hidden Pad': 'View Hidden Pad',
+      'Center Clip': 'Center Clip',
+    },
+    ordering: {
+      'End Cap Left': { file: 'https://example.invalid/files/left_cap.stl', fileLabel: 'STL' },
+      'View Hidden Pad': { file: 'https://example.invalid/files/hidden_pad.stl', fileLabel: 'STL' },
+      'Excluded Context Pin': { file: 'https://example.invalid/files/excluded_pin.stl', fileLabel: 'STL' },
+    },
+  };
+  const addonSeq = {
+    seq: {
+      steps: [],
+      groups: [
+        { id: 'grp_view_only', members: ['occ|occ_pad'], cfgExclude: true },
+        { id: 'grp_bom_out', members: ['occ|occ_bom_out'], cfgExclude: true, bomExclude: true },
+      ],
+      roleGroup: {},
+    },
+  };
+
+  const ownerBom = {
+    schemaVersion: 2,
+    data: [
+      { name: 'Datum Rail', category: 'self-sourced', componentId: 'cmp_rail', geomId: 'geo_rail' },
+      { name: 'Stock Stop', category: 'FDM printed', componentId: 'cmp_stock', geomId: 'geo_stock' },
+    ],
+    occurrences: {
+      occ_rail: { item: 'cmp_rail' },
+      occ_stock: { item: 'cmp_stock' },
+    },
+  };
+
+  const makeBoxMesh = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d));
+    mesh.position.set(x, y, z);
+    mesh.userData = { seat: new THREE.Vector3(x, y, z), cellVi: 0 };
+    return mesh;
+  };
+
+  const ownerGroup = new THREE.Group();
+  let railMesh = makeBoxMesh(240, 20, 20, 0, 50, -20);
+  const stockMesh = makeBoxMesh(10, 10, 10, 0, 0, 0);
+  ownerGroup.add(railMesh, stockMesh);
+
+  const setRailDims = (lengthX: number, sizeY = 20, sizeZ = 20, centerX = 0) => {
+    ownerGroup.remove(railMesh);
+    railMesh = makeBoxMesh(lengthX, sizeY, sizeZ, centerX, 50, -20);
+    ownerGroup.add(railMesh);
+    MODEL_STATE.registry.set('occ|occ_rail', { meshes: [railMesh], name: 'Datum Rail', occId: 'occ_rail', vi: 0, members: new Set([0]) });
+  };
+
+  const addonGroup = new THREE.Group();
+  const leftMesh = makeBoxMesh(20, 10, 10, -100, 0, 0);
+  const rightMesh = makeBoxMesh(20, 10, 10, 100, 0, 0);
+  const padMesh = makeBoxMesh(40, 10, 10, 0, 0, 0);
+  const bomOutMesh = makeBoxMesh(6, 6, 6, 0, 0, 0);
+  const midMesh = makeBoxMesh(30, 10, 10, 0, 0, 0);
+  addonGroup.add(leftMesh, rightMesh, padMesh, bomOutMesh, midMesh);
+
+  DATASETS['span-addon'] = datasetRow({
+    id: 'span-addon',
+    project: 'span-addon',
+    seq: 'span-addon',
+    base: 'variants/projects/span-addon/',
+    matrix: 'variants/projects/span-addon/decision_matrix.json',
+    derivedPaths: { bom: 'variants/projects/span-addon/derived/bom.json' },
+    partNames: true,
+  });
+
+  globalThis.fetch = ((input: string | URL) => {
+    const url = String(input);
+    if (url.endsWith('span-addon/decision_matrix.json')) return Promise.resolve(new Response(JSON.stringify(addonMat), { status: 200 }));
+    if (url.endsWith('span-addon/derived/bom.json')) return Promise.resolve(new Response(JSON.stringify(addonBom), { status: 200 }));
+    if (url.endsWith('span-addon/part_names.json')) return Promise.resolve(new Response(JSON.stringify(addonPartNames), { status: 200 }));
+    if (url.includes('/load-sequence?dataset=span-addon') || url.endsWith('_sequence/span-addon.json')) return Promise.resolve(new Response(JSON.stringify(addonSeq), { status: 200 }));
+    return Promise.resolve(new Response('', { status: 404 }));
+  }) as typeof fetch;
+
+  let readyDone: (() => void) | null = null;
+  const waitReady = () => new Promise<void>(resolve => { readyDone = resolve; });
+
+  try {
+    resetContributorsForTest();
+    registerContributors(syncContributors);
+    const ownerDs = datasetRow({ id: 'rail-host', project: 'rail-host', seq: 'rail-host', base: 'variants/projects/rail-host/', derivedPaths: { bom: '' } });
+    setProject('DS', ownerDs);
+    setProject('projKey', 'rail-host');
+    setProject('dsKey', 'rail-host');
+    setMatrix('MAT', ownerMat as never);
+    setBuilderDocs('_deliv', { bom: ownerBom });
+    setModel('MANIFEST', {
+      'v:1': {
+        parts: [
+          { occId: 'occ_rail', comp: 'Rail', name: 'Datum Rail', componentId: 'cmp_rail', geomId: 'geo_rail' },
+          { occId: 'occ_stock', comp: 'Stock', name: 'Stock Stop', componentId: 'cmp_stock', geomId: 'geo_stock' },
+        ],
+      },
+    });
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([
+      ['occ|occ_rail', { meshes: [railMesh], name: 'Datum Rail', occId: 'occ_rail', vi: 0, members: new Set([0]) } as never],
+      ['occ|occ_stock', { meshes: [stockMesh], name: 'Stock Stop', occId: 'occ_stock', vi: 0, members: new Set([0]) } as never],
+    ]));
+    setSlots([anchorSlot()]);
+
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [
+        { label: 'Rail Host', fields: [], guide: true },
+        { label: 'Span Addon', fields: ['with_span'], guide: false, project: 'span-addon', pin: {} },
+      ],
+    });
+    setContributorHooks({
+      loader: {},
+      loadDataset: async (_loader, id) => {
+        const slot = contributorSlot(id, must(DATASETS[id], 'span-addon dataset'));
+        slot.MANIFEST = {};
+        slot.registry = new Map([
+          ['occ|occ_left', { meshes: [leftMesh], name: 'End Cap Left', occId: 'occ_left', path: 'EndMin_Left:1' } as never],
+          ['occ|occ_right', { meshes: [rightMesh], name: 'End Cap Right', occId: 'occ_right', path: 'EndMax_Right:1' } as never],
+          ['occ|occ_pad', { meshes: [padMesh], name: 'View Hidden Pad', occId: 'occ_pad', path: 'Pad:1' } as never],
+          ['occ|occ_bom_out', { meshes: [bomOutMesh], name: 'Excluded Context Pin', occId: 'occ_bom_out', path: 'Pin:1' } as never],
+          ['occ|occ_mid', { meshes: [midMesh], name: 'Center Clip', occId: 'occ_mid', path: 'Mid_Clip:1' } as never],
+        ]);
+        slot.cells = [{ group: addonGroup, vi: 0, vkey: 'a:1' } as never];
+        setSlots([...slots(), slot]);
+        return slot;
+      },
+      ready: () => { readyDone?.(); readyDone = null; },
+    });
+
+    setSurfaces('configOn', true);
+    setConfiguration('cfgPreviewTab', { 'rail-host': 'base' });
+    setConfiguration('treeCfg', { with_span: 'Y', addon_mode: 'E' });
+    const firstReady = waitReady();
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    await firstReady;
+    applyCanonicalConfigureState();
+
+    assert.deepEqual(contributorProblems(), [], 'per-end seat succeeds at authored length');
+    assert.equal(leftMesh.visible, true, 'included add-on draws on the earlier base tab');
+    assert.equal(rightMesh.visible, true, 'right end draws on the earlier base tab');
+    assert.equal(padMesh.visible, false, 'cfgExclude-only part remains hidden in Configure view');
+    assert.equal(bomOutMesh.visible, false, 'bomExclude part remains hidden in Configure view');
+    assert.equal(stockMesh.visible, false, 'replaced stock part is hidden');
+
+    const loadedAddon = must(includedContributors()[0]?.contributor, 'loaded span addon');
+    assert.deepEqual(selectedContributorOccurrences(loadedAddon).sort(), ['occ_left', 'occ_pad', 'occ_right'],
+      'combined BOM keeps Configure-hidden parts and excludes bomExclude parts');
+    assert.ok(currentBomRows().some(row => row.name === 'View Hidden Pad' && row.section === 'Span Addon'),
+      'Configure-hidden part appears in combined BOM');
+    assert.equal(currentBomRows().some(row => row.name === 'Excluded Context Pin'), false,
+      'bomExclude part stays out of combined BOM');
+    const urls = allFileParts().map(file => file.url);
+    assert.ok(urls.includes('https://example.invalid/files/hidden_pad.stl'), 'Configure-hidden part STL stays in Download');
+    assert.ok(urls.includes('https://example.invalid/files/left_cap.stl'), 'visible contributor STL stays in Download');
+    assert.equal(urls.includes('https://example.invalid/files/excluded_pin.stl'), false, 'bomExclude STL stays out of Download');
+
+    setConfiguration('cfgPreviewTab', { 'rail-host': 'addon' });
+    applyCanonicalConfigureState();
+    assert.equal(leftMesh.visible, true, 'included add-on draws on its own tab');
+    setConfiguration('cfgPreviewTab', { 'rail-host': 'base' });
+    applyCanonicalConfigureState();
+    assert.equal(leftMesh.visible, true, 'switching back to the base tab keeps the add-on visible');
+
+    setRailDims(200);
+    applyCanonicalConfigureState();
+    assert.deepEqual(contributorProblems(), [], 'shorter rail length succeeds with per-end seat');
+    assert.equal(addonGroup.position.x + leftMesh.position.x, -80, 'min-end part follows shorter min end (+20 mm)');
+    assert.equal(addonGroup.position.x + rightMesh.position.x, 80, 'max-end part follows shorter max end (-20 mm)');
+    assert.equal(addonGroup.position.y, 50, 'cross-section Y translation tracks carrier datum');
+    assert.equal(addonGroup.position.z, -20, 'cross-section Z translation tracks carrier datum');
+
+    setRailDims(300, 20, 20, 15);
+    applyCanonicalConfigureState();
+    assert.deepEqual(contributorProblems(), [], 'longer off-center rail succeeds with per-end seat');
+    assert.equal(addonGroup.position.x + leftMesh.position.x, -115, 'min-end part stays 20 mm from carrier min (-135)');
+    assert.equal(addonGroup.position.x + rightMesh.position.x, 145, 'max-end part stays 20 mm from carrier max (+165)');
+
+    applyCanonicalConfigureState();
+    assert.equal(addonGroup.position.x + leftMesh.position.x, -115, 'repeated sync does not accumulate min-end shifts');
+    assert.equal(addonGroup.position.x + rightMesh.position.x, 145, 'repeated sync does not accumulate max-end shifts');
+
+    setRailDims(200, 25, 20);
+    applyCanonicalConfigureState();
+    assert.deepEqual(contributorProblems(), ['Span Addon is not drawn: its seat datum is 240.0 × 20.0 × 20.0 mm, the build\'s 200.0 × 25.0 × 20.0 mm.'],
+      'cross-section mismatch still refuses even with span and prints the not-drawn notice once');
+    assert.equal(leftMesh.visible, false);
+    assert.equal(stockMesh.visible, true, 'refused seat restores replaced stock part');
+
+    setRailDims(160);
+    applyCanonicalConfigureState();
+    assert.ok(contributorProblems().some(msg => msg.includes('minimum 180.0 mm')), 'length below minLengthMm refuses');
+    assert.equal(stockMesh.visible, true);
+
+    setRailDims(340);
+    applyCanonicalConfigureState();
+    assert.ok(contributorProblems().some(msg => msg.includes('maximum 320.0 mm')), 'length above maxLengthMm refuses');
+    assert.equal(stockMesh.visible, true);
+
+    setRailDims(200);
+    setConfiguration('treeCfg', { with_span: 'Y', addon_mode: 'R' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.ok(contributorProblems().some(msg => msg.includes('seat datum is')), 'rigid seat rule without span keeps strict length check');
+    assert.equal(leftMesh.visible, false);
+    assert.equal(stockMesh.visible, true);
+
+    setRailDims(240);
+    applyCanonicalConfigureState();
+    assert.deepEqual(contributorProblems(), [], 'rigid seat rule succeeds at authored length');
+    assert.equal(leftMesh.visible, true);
+
+    setRailDims(200);
+    setConfiguration('treeCfg', { with_span: 'Y', addon_mode: 'S' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.ok(contributorProblems().some(msg => msg.includes('crosses the seat midpoint')), 'auto-split refuses a drawn part that spans the midpoint when length changes');
+    assert.equal(leftMesh.visible, false);
+    assert.equal(stockMesh.visible, true);
+
+    setConfiguration('treeCfg', { with_span: 'Y', addon_mode: 'G' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.deepEqual(contributorProblems(), [], 'explicit span groups assign min, center, and max anchors');
+    assert.equal(addonGroup.position.x + leftMesh.position.x, -80, 'min group moves +20 mm on 200 mm rail');
+    assert.equal(addonGroup.position.x + midMesh.position.x, 0, 'center group stays centered on 200 mm rail');
+    assert.equal(addonGroup.position.x + rightMesh.position.x, 83, 'max group combines -20 mm span shift with +3 mm modify delta');
+
+    setConfiguration('treeCfg', { with_span: 'Y', addon_mode: 'C' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.ok(contributorProblems().some(msg => msg.includes('conflicting seat anchors')), 'conflicting anchor groups refuse cleanly');
+    assert.equal(stockMesh.visible, true);
+
+    setConfiguration('treeCfg', { with_span: 'Y', addon_mode: 'U' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.ok(contributorProblems().some(msg => msg.includes('not assigned to a seat group')), 'unassigned drawn part refuses cleanly when groups are declared');
+    assert.equal(stockMesh.visible, true);
+
+    setConfiguration('treeCfg', { with_span: 'N', addon_mode: 'G' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(leftMesh.visible, false, 'excluded add-on hides on every tab');
+    assert.equal(leftMesh.position.x, -100, 'excluded add-on restores mesh seat');
+    assert.equal(rightMesh.position.x, 100, 'excluded add-on restores modified mesh seat');
+    assert.equal(stockMesh.visible, true, 'excluded add-on restores stock part');
+  } finally {
+    registerContributors(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setSurfaces('configOn', priorConfigOn);
+    setBuilderDocs('_deliv', priorDeliv);
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setProject('dsKey', priorDsKey);
+    setMatrix('MAT', priorMat);
+    setModel('BUILD', priorBuild);
+    setModel('MANIFEST', priorManifest);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setConfiguration('cfgPreviewTab', priorPreviewTab);
+    setModel('cells', priorCells);
+    setModel('registry', priorRegistry);
+    if (priorSpanAddon) DATASETS['span-addon'] = priorSpanAddon; else delete DATASETS['span-addon'];
+  }
+});

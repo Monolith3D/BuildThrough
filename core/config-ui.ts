@@ -10,7 +10,7 @@ import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, stepDimension, unstoredSizeText } from './dimensions.js';
-import { contributorProblems, setLiveConfigPages } from './contributors.js';
+import { contributorProblems } from './contributors.js';
 import { runCommand } from './app-control.js';
 import { printerGantrySelection } from './printer-config.js';
 import { selectorBuildChoice } from './project-selector.js';
@@ -599,7 +599,6 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   const live = ttl ? liveConfigTabs(inBuild, [...allCells.map(s => ({ tab: s.axis.tab, on: s.on })), ...allDimStates.map(s => ({ tab: s.dim.tab, on: s.on }))]) : [];
   const activeTab = activeConfigTab(live);
   if (ttl) {
-    setLiveConfigPages(live.map(t => t.id));
     setConfiguration('cfgPreviewTab', { ...(CONFIGURATION_STATE.cfgPreviewTab || {}), [configTabScope()]: activeTab });
   }
   const onPage = (field: { tab?: string }) => activeTab ? fieldOnTab(field, activeTab) : !leftOut.has(field.tab || '');
