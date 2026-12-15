@@ -329,16 +329,24 @@ test('a supplied photo is never packaged as the card', temporary(async root => {
   }
 }));
 
-test('a project whose card is out of date ships its earlier capture flagged stale until a capture replaces it', temporary(async root => {
+test('a project whose thumbnail is out of date is marked stale and left out until a fresh capture replaces it', temporary(async root => {
   writeProject(root, 'first geometry');
+  writeJson(path.join(projectDir(root), 'payload.json'), { bytes: 0, assets: [] });
   const { placed } = await packagedCard(root, null), earlier = jpeg('capture of the first geometry');
   fs.writeFileSync(path.join(projectDir(root), 'thumbnail.jpg'), earlier);
   writeJson(path.join(projectDir(root), 'thumbnail.json'), { dataset: DATASET, config: 'A', inputs: placed.inputs, image: sha(earlier), capturedAt: '2026-12-03T00:00:00Z' });
   assert.equal((await packagedCard(root, null)).placed.from, 'project');
   writeProject(root, 'moved part');
   const moved = await packagedCard(root, null);
-  assert.deepEqual([moved.placed.from, moved.card], ['stale', earlier], 'the earlier capture ships rather than a letter');
-  const store = path.join(root, 'cards');
-  storeCapture(store, moved.placed.inputs, jpeg('capture of the moved part'));
-  assert.deepEqual(Object.values(await packagedCard(root, store)), [{ ...moved.placed, from: 'store' }, jpeg('capture of the moved part')]);
+  assert.deepEqual([moved.placed.from, moved.card], ['stale', null], 'an outdated thumbnail is never copied into the bundle');
+  await withRoot(root, () => withPaths(fixturePaths(projectDir(root), ROW), () => packager.rebuildPayloadSidecars(path.join(root, 'out'), REGISTRY)));
+  const stalePayload = JSON.parse(fs.readFileSync(path.join(root, 'out', BASE, 'payload.json'), 'utf8')) as { assets: { path: string }[] };
+  assert.ok(!stalePayload.assets.some(item => item.path.endsWith('thumbnail.jpg')), 'an outdated thumbnail is absent from payload bytes');
+  const store = path.join(root, 'cards'), fresh = jpeg('capture of the moved part');
+  storeCapture(store, moved.placed.inputs, fresh);
+  const replaced = await packagedCard(root, store);
+  assert.deepEqual([replaced.placed, replaced.card], [{ ...moved.placed, from: 'store' }, fresh]);
+  await withRoot(root, () => withPaths(fixturePaths(projectDir(root), ROW), () => packager.rebuildPayloadSidecars(path.join(root, 'out'), REGISTRY)));
+  const freshPayload = JSON.parse(fs.readFileSync(path.join(root, 'out', BASE, 'payload.json'), 'utf8')) as { assets: { path: string }[] };
+  assert.ok(freshPayload.assets.some(item => item.path.endsWith('thumbnail.jpg')), 'a current thumbnail is counted in payload bytes');
 }));
