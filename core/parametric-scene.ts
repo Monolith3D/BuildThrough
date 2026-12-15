@@ -9,8 +9,6 @@ import { hydrateTimelineRuntime, setTimelinePivotResolver, sizeTableStages } fro
 import type { PivotFrame, TimelineSequence } from './stage-timeline.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { invalidate } from './instance.js';
-import { extrusionMesh } from './frame-geometry.js';
-import type { SectionProfile } from './frame-geometry.js';
 import { recipeFamily, regionMove, sizeMovesAt, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizePlaybackDoc, SizeRecipe, SizedRegions, SizedScene, Vec3 } from './size-recipe.js';
 import { PARAMETRIC_SURFACE, onSizeDocuments, sizeDocuments, sizeDocumentsRead } from './size-documents.js';
@@ -142,24 +140,7 @@ function stretchMeshes(meshes: readonly THREE.Mesh[], lo: Vec3, hi: Vec3, stretc
   }
 }
 
-function memberGeometry(section: SectionProfile, lengthMm: number, matrix: readonly number[], mesh: THREE.Mesh, seat: THREE.Vector3, store: Originals = originals): THREE.BufferGeometry {
-  const data = extrusionMesh(section, lengthMm);
-  const rest = restOf(mesh, store);
-  const place = new THREE.Matrix4().fromArray(matrix);
-  const toLocal = new THREE.Matrix4().compose(seat, rest.quat, rest.scale).invert().multiply(place);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
-  geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
-  if (Array.isArray(mesh.material)) data.groups.forEach(group => geometry.addGroup(group.start, group.count, group.material === 'cutEnd' ? 1 : 0));
-  geometry.applyMatrix4(toLocal);
-  geometry.computeBoundingBox(); geometry.computeBoundingSphere();
-  return geometry;
-}
-
-const emptyGeometry = new THREE.BufferGeometry();
-
-function applyScene(scene: SizedScene, sections: Map<string, SectionProfile>, registry: Registry | null | undefined = MODEL_STATE.registry, store: Originals = originals): Map<string, [number, number, number]> {
+function applyScene(scene: SizedScene, registry: Registry | null | undefined = MODEL_STATE.registry, store: Originals = originals): Map<string, [number, number, number]> {
   const next = new Map<string, [number, number, number]>();
   for (const [occId, part] of scene.parts) {
     const key = 'occ|' + occId, entry = registry?.get(key);
@@ -169,28 +150,6 @@ function applyScene(scene: SizedScene, sections: Map<string, SectionProfile>, re
     meshes.forEach(mesh => remember(mesh, store));
     if (part.stretch.some(Boolean)) stretchMeshes(meshes, part.lo, part.hi, part.stretch, part.shift, part.regions, store);
     meshes.forEach(mesh => { const was = store.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...part.shift))); });
-  }
-  for (const [occId, member] of scene.members) {
-    const key = 'occ|' + occId, entry = registry?.get(key);
-    if (!entry) continue;
-    next.set(key, member.shift);
-    const meshes = entry.meshes || [];
-    meshes.forEach(mesh => remember(mesh, store));
-    const section = sections.get(member.profile);
-    const ref = referenceBoxOf(key, registry, store);
-    if (section) {
-      meshes.forEach((mesh, index) => {
-        const was = store.get(mesh);
-        if (!was) return;
-        const seat = was.seat.clone().add(new THREE.Vector3(...member.shift));
-        mesh.geometry = index === 0 ? memberGeometry(section, member.lengthMm, member.matrix, mesh, seat, store) : emptyGeometry;
-        refreshTransparentEdges(mesh);
-      });
-    } else if (ref) {
-      const lo = member.box.min.map((v, i) => v - (ref.min[i] as number)) as Vec3, hi = member.box.max.map((v, i) => v - (ref.max[i] as number)) as Vec3;
-      stretchMeshes(meshes, lo, hi, [0, 1, 2].map(i => Math.abs((lo[i] as number) - (hi[i] as number)) > 1e-6), member.shift, undefined, store);
-    }
-    meshes.forEach(mesh => { const was = store.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...member.shift))); });
   }
   return next;
 }
@@ -247,7 +206,7 @@ function restore(): void {
       const sized = mesh.geometry;
       mesh.geometry = was.geometry;
       refreshTransparentEdges(mesh);
-      if (sized !== emptyGeometry) sized.dispose();
+      sized.dispose();
     }
     reseat(mesh, was.seat);
     if (!was.hadSeat) delete mesh.userData.seat;
@@ -270,7 +229,7 @@ export function syncParametricScene(): boolean {
   if (appliedDocs && appliedDocs !== documents) { restore(); invalidate(); }
   if (!documents) return syncWithoutRecipe();
   if (unavailable) { unavailable = false; notice?.(null); }
-  const { recipe, playback, sections } = documents;
+  const { recipe, playback } = documents;
   const want = MODEL_STATE.registry ? wantedSize(recipe) : null;
   const seq = SEQUENCE_STATE.SEQ;
   if (!want) {
@@ -285,7 +244,7 @@ export function syncParametricScene(): boolean {
     if (applied !== null) restore();
     const scene = sizedScene(recipe, CONFIGURATION_STATE.treeCfg || {}, want.size, id => referenceBoxOf('occ|' + id));
     if (!scene) return false;
-    shiftOf = applyScene(scene, sections);
+    shiftOf = applyScene(scene);
     applied = want.key;
     appliedDocs = documents;
   } else if (appliedSeq && appliedSeq !== seq) {
@@ -339,7 +298,7 @@ setTimelinePivotResolver(resolvePivot);
 export const parametricSceneTesting = { resolvePivot, shifts: () => shiftOf, restore, referenceBoxOf, applied: () => applied };
 
 const contributorSizes = new Map<string, { key: string; registry: Registry; store: Originals; scene: SizedScene }>();
-export function sizeContributorScene(id: string, registry: Registry, recipe: SizeRecipe, config: Readonly<Record<string, unknown>>, size: Readonly<Record<string, number>>, sections: Map<string, SectionProfile>): SizedScene | null {
+export function sizeContributorScene(id: string, registry: Registry, recipe: SizeRecipe, config: Readonly<Record<string, unknown>>, size: Readonly<Record<string, number>>): SizedScene | null {
   const family = recipeFamily(recipe, config);
   if (!family) return null;
   const reference = recipe.families[family]?.size || {};
@@ -354,7 +313,7 @@ export function sizeContributorScene(id: string, registry: Registry, recipe: Siz
       const sized = mesh.geometry;
       mesh.geometry = original.geometry;
       refreshTransparentEdges(mesh);
-      if (sized !== emptyGeometry) sized.dispose();
+      sized.dispose();
     }
     reseat(mesh, original.seat);
     if (!original.hadSeat) delete mesh.userData.seat;
@@ -362,7 +321,7 @@ export function sizeContributorScene(id: string, registry: Registry, recipe: Siz
   store.clear();
   const scene = sizedScene(recipe, config, at, occ => referenceBoxOf('occ|' + occ, registry, store));
   if (!scene) { contributorSizes.delete(id); return null; }
-  if (!scene.reference) applyScene(scene, sections, registry, store);
+  if (!scene.reference) applyScene(scene, registry, store);
   contributorSizes.set(id, { key, registry, store, scene });
   return scene;
 }

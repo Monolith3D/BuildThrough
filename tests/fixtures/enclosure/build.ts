@@ -2,8 +2,9 @@
 // sheet on each face, held by printed gussets, knuckles, rails and flap rails with their inserts, screws, nuts,
 // latch pins and pivot pins. Two families (FL and FI, the FI splitting each upright in two halves joined by a screw
 // and a nut) and seven stored sizes, one CAD tree each. The frame is the generated frame (core/frame-model.ts) at each
-// size, FL on the flying frame and FI on the fixed one, so the size recipe binds it. Every other part is a
-// box placed from the frame's box, every fact is written here from the layout, nothing comes from a project's CAD.
+// size, FL on the flying frame and FI on the fixed one. Every other part is a box placed from the frame's box, and the
+// size recipe stretches that box with the build size. Every fact is written here from the layout, nothing comes from a
+// project's CAD.
 // The files are committed: rerun after changing this script (after the browser build, which it reads).
 //
 // Run from the repository root: node tests/fixtures/enclosure/build.ts
@@ -77,7 +78,7 @@ function component(name: string, size: Vec, fastener?: { head: boolean }): Compo
 const geomId = (comp: string): string => 'geo_' + hash('geometry ' + comp);
 
 /** A placed part. `key` names it the same in every tree (sizes and tree names left out), for the size recipe. */
-interface Part { occId: string; comp: string; rel: string[]; path: string; rot: Rot; at: Vec; key: string; member?: string }
+interface Part { occId: string; comp: string; rel: string[]; path: string; rot: Rot; at: Vec; key: string }
 const parts: Part[] = [];
 const connections: Json[] = [];
 
@@ -242,7 +243,7 @@ for (const s of SAMPLES) {
     const M = m.matrix, rot: Rot = [[M[0]!, M[4]!, M[8]!], [M[1]!, M[5]!, M[9]!], [M[2]!, M[6]!, M[10]!]];
     const at = add(add([M[12]!, M[13]!, M[14]!], shift), apply(rot, [0, 0, m.lengthMm / 2]));
     const part = place(frame, component(`HFSB5-2020-${m.lengthMm}`, [20, 20, m.lengthMm]), at, rot);
-    part.member = part.key = `${m.role}|${m.pos}`;
+    part.key = `${m.role}|${m.pos}`;
   }
   // Each sheet in a frame whose local +z points out of the box, its origin on the frame's outer face.
   const side = (name: string, out: keyof typeof OUT, at: Vec): Frame => sub(root, `${s.tree}_${name}`, at, OUT[out]);
@@ -296,9 +297,9 @@ const worldBox = (p: Part): { min: Vec; max: Vec } => {
 };
 const byTree = (tree: string): Map<string, Part> => new Map(parts.filter(p => p.rel[0] === `${tree}:1`).map(p => [p.key, p]));
 const recipe = { format: 'monolith-size-recipe-v1',
-  about: 'The enclosure at any offered size, from the reference tree of its family (FL_250, FI_250), on the generated 2020 frame: FL on the flying frame, FI on the fixed one.',
+  about: 'The enclosure at any offered size, from the reference tree of its family (FL_250, FI_250): its box grows with the build size, centred in x and y and standing on its floor.',
   axis: 'family', families: {} as Json,
-  frame: { generator: 'frame', input: { tier: '2020', door: 'none', brackets: 'none' }, family: FRAME_FAMILY, hold: { x: 'mid', y: 'mid', z: 'min' }, members: {} as Record<string, Json> },
+  stretch: { box: {} as Json, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 }, y: { build_y: 1 }, z: { build_z: 1 } } },
   parts: {} as Record<string, Json> };
 for (const family of ['FL', 'FI'] as const) {
   const [reference, other, check] = family === 'FL' ? ['FL_250', 'FL_350', 'FL_300'] : ['FI_250', 'FI_300_Cube', 'FI_350'];
@@ -306,9 +307,13 @@ for (const family of ['FL', 'FI'] as const) {
   (recipe.families as Json)[family] = { tree: reference, size: { build_x: ref.x, build_y: ref.y, build_z: ref.z } };
   const [a, b, c] = [reference, other, check].map(byTree) as [Map<string, Part>, Map<string, Part>, Map<string, Part>];
   const [fa, fb, fc] = [reference, other, check].map(t => boxes.get(t)) as { min: Vec; max: Vec }[];
-  const members: Json = {}, rules: Json = {};
+  const sizeOf = (t: string): Vec => { const s = SAMPLES.find(x => x.tree === t) as typeof SAMPLES[number]; return [s.x, s.y, s.z]; };
+  for (const [t, f] of [[other, fb], [check, fc]] as const) for (let i = 0; i < 3; i++) {
+    if (Math.abs((f!.max[i]! - f!.min[i]!) - (fa!.max[i]! - fa!.min[i]!) - (sizeOf(t)[i]! - sizeOf(reference)[i]!)) > 1e-6) throw new Error(`${t}: the box does not grow 1 mm per mm of build size`);
+  }
+  (recipe.stretch.box as Json)[family] = { min: fa!.min.map(round), max: fa!.max.map(round) };
+  const rules: Json = {};
   for (const [key, p] of a) {
-    if (p.member) { members[p.occId] = p.member; continue; }
     const q = b.get(key), r = c.get(key);
     if (!q || !r) throw new Error(`${key}: not in every tree of ${family}`);
     const [pa, pb, pc] = [p, q, r].map(worldBox) as { min: Vec; max: Vec }[];
@@ -329,7 +334,6 @@ for (const family of ['FL', 'FI'] as const) {
     }
     rules[p.occId] = rule;
   }
-  recipe.frame.members[family] = members;
   recipe.parts[family] = rules;
 }
 

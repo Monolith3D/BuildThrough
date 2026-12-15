@@ -20,16 +20,15 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 fs.mkdirSync(path.join(root, 'core'));
 fs.mkdirSync(path.join(root, 'fixture'));
 // The real recipe interpreter, with its browser-built dependencies. No project data is copied.
-for (const name of ['size-recipe', 'frame-model', 'slot-fastener', 'frame-placement', 'checked']) fs.copyFileSync(path.join(ROOT, 'core', name + '.js'), path.join(root, 'core', name + '.js'));
+for (const name of ['size-recipe', 'checked']) fs.copyFileSync(path.join(ROOT, 'core', name + '.js'), path.join(root, 'core', name + '.js'));
 fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ type: 'module' }));
 fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { fixture: { base: 'fixture/' } } }));
 
 const referenceSize = { build_x: 250, build_y: 250, build_z: 250 };
 const recipe = {
   format: 'monolith-size-recipe-v1', axis: 'family', families: { A: { tree: 'T', size: referenceSize } },
-  frame: { generator: 'frame', input: { tier: '2020' }, family: { A: 'FL' }, hold: { x: 'mid', y: 'mid', z: 'min' },
-    members: { A: { post: 'vertical|front-left', rail: 'bottom-x|front' } } },
-  parts: { A: { plate: { x: ['min', 'max'], y: 'mid', z: 'min' } } },
+  stretch: { box: { A: { min: [-205, -205, 0], max: [185, -185, 430] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 }, z: { build_z: 1 } } },
+  parts: { A: { plate: { x: ['min', 'max'], y: 'mid', z: 'min' }, post: { x: 'min', y: 'min', z: ['min', 'max'] }, rail: { x: ['min', 'max'], y: 'min', z: 'min' } } },
 };
 fs.writeFileSync(path.join(root, 'fixture/size_recipe.json'), JSON.stringify(recipe));
 
@@ -242,7 +241,7 @@ test('Builder playback uses the published local pivot and held placement at both
   setSequence('SEQ', sequence as never);
   hydrateTimelineRuntime(sequence);
   assert.deepEqual(validateStageTimelineSequence(sequence), []);
-  setSizeDocuments({ recipe: recipe as never, playback, sections: new Map() });
+  setSizeDocuments({ recipe: recipe as never, playback });
   const steps = sequence.steps!.map((_, i) => i);
   assert.ok(steps.length > 0);
   const read = () => steps.map(i => [0, 250, 500].map(ms => sampleTimelineState(sequence, i, ms)));

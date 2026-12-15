@@ -67,8 +67,7 @@
     },
     "core/parametric-scene.test.ts": {
       "@typescript-eslint/no-explicit-any": 1,
-      "@typescript-eslint/no-non-null-assertion": 9,
-      "@typescript-eslint/no-unsafe-assignment": 7
+      "@typescript-eslint/no-non-null-assertion": 9
     },
     "core/parts-tracker.test.ts": {
       "garden/no-source-text": 2
@@ -89,14 +88,13 @@
     },
     "core/size-recipe.test.ts": {
       "@typescript-eslint/no-explicit-any": 4,
-      "@typescript-eslint/no-non-null-assertion": 31,
+      "@typescript-eslint/no-non-null-assertion": 27,
       "@typescript-eslint/no-unnecessary-type-assertion": 1,
       "@typescript-eslint/no-unsafe-argument": 3,
       "@typescript-eslint/no-unsafe-assignment": 6,
       "@typescript-eslint/no-unsafe-call": 1,
       "@typescript-eslint/no-unsafe-member-access": 19,
-      "@typescript-eslint/no-unsafe-return": 1,
-      "@typescript-eslint/restrict-template-expressions": 4
+      "@typescript-eslint/no-unsafe-return": 1
     },
     "core/stage-tile-cover.test.ts": {
       "garden/no-source-text": 2

@@ -1,11 +1,10 @@
 // A tree with sizes in the Builder (core/parametric-scene.ts): a size moves the reference tree's parts
 // where the size recipe puts them, in place of the seat a playback plan already holds, stretches the
-// parts that span the frame, draws the frame from the frame model, moves the sequence's bench points by
+// parts that span the recipe's box, moves the sequence's bench points by
 // the write-sequence's tables, resolves a rotation pivot against its hinge part where the size seats it, and
 // puts everything back for the reference size. Nothing is fetched or evaluated when a size is chosen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 globalThis.location=(({search:'?builder=1',pathname:'/builder.html'} as unknown) as Location);
 globalThis.window=(({} as unknown) as Window & typeof globalThis);
 
@@ -17,8 +16,6 @@ const { setMatrix }=await import('./state-matrix.js');
 const { setSequence }=await import('./state-sequence.js');
 const { parametricSceneTesting, setParametricHooks, syncParametricScene, SIZE_UNAVAILABLE_NOTICE }=await import('./parametric-scene.js');
 const { PARAMETRIC_SURFACE, setSizeDocuments }=await import('./size-documents.js');
-const { buildFrameModel }=await import('./frame-model.js');
-const { framePlacements }=await import('./frame-placement.js');
 const { syncTransparentEdges }=await import('./transparent-material.js');
 const { migrateSequenceToStageTimelines, sampleTimelineState, validateStageTimelineSequence }=await import('./stage-timeline.js');
 
@@ -26,10 +23,9 @@ setDimensionSurfaceGate({available:()=>true,offered:()=>true});
 type Mesh=InstanceType<typeof THREE.Mesh>;
 const REFERENCE={build_x:250,build_y:250,build_z:250};
 const GRID={build_x:[250,300,350,400,450,500,550,600],build_y:[250,300,350,400,450,500,550,600],build_z:[250,300,350,400,450,500,550,600]};
-const section=JSON.parse(fs.readFileSync(new URL('../tests/fixtures/frame/2020.profile.json',import.meta.url),'utf8'));
 
-// A flying gantry frame at 250 with two of its members bound, a straight across it and a nut at its high
-// x, a tree that declares the three sizes, and a sequence whose one track ends at a bench point.
+// A box at 250 with a post on its low x and y corner, a rail along its low y floor edge, a straight across it and a
+// nut at its high x, a tree that declares the three sizes, and a sequence whose one track ends at a bench point.
 function fixture(){
   const registry=new Map<string,any>();
   const add=(id:string,geometry:ConstructorParameters<typeof THREE.Mesh>[0],at:[number,number,number])=>{
@@ -49,9 +45,8 @@ function fixture(){
   const recipe={
     format:'monolith-size-recipe-v1',axis:'family',
     families:{A:{tree:'T',size:REFERENCE}},
-    frame:{generator:'frame',input:{tier:'2020',door:'none',brackets:'none'},family:{A:'FL'},hold:{x:'mid',y:'mid',z:'min'},
-      members:{A:{post:'vertical|front-left',rail:'bottom-x|front'}}},
-    parts:{A:{beam:{x:['min','max'],y:'mid',z:'min'},nut:{x:'max',y:'min',z:'min'}}}
+    stretch:{box:{A:{min:[-205,-205,0],max:[205,205,430]}},hold:{x:'mid',y:'mid',z:'min'},grow:{x:{build_x:1},y:{build_y:1},z:{build_z:1}}},
+    parts:{A:{post:{x:'min',y:'min',z:['min','max']},rail:{x:['min','max'],y:'min',z:'min'},beam:{x:['min','max'],y:'mid',z:'min'},nut:{x:'max',y:'min',z:'min'}}}
   };
   const playback={format:'monolith-size-playback-v1',dataset:'fixture',graphRev:7,families:{A:{size:REFERENCE,grid:GRID,
     moves:[[{dims:['build_x'],values:[0,10,20,30,40,50,60,70]},{dims:[],values:[0]},{dims:[],values:[0]}]],
@@ -72,7 +67,7 @@ function fixture(){
 const worldBox=(mesh:Mesh)=>{ mesh.updateMatrixWorld(true); const b=new THREE.Box3().setFromObject(mesh); return [...b.min.toArray(),...b.max.toArray()].map(v=>Math.round(v*1000)/1000); };
 const at=(size:Partial<typeof REFERENCE>)=>{ setConfiguration('cfgSize',{...REFERENCE,...size}); return syncParametricScene(); };
 
-test('transparent edges follow parametric stretching and generated members, then restore their cached reference bounds',()=>{
+test('transparent edges follow parametric stretching, then restore their cached reference bounds',()=>{
   const {meshes:{beam,post,nut},recipe,playback}=fixture();
   const parts=[beam,post];
   for(const mesh of parts){ mesh.material.opacity=0.3; syncTransparentEdges(mesh); }
@@ -83,7 +78,7 @@ test('transparent edges follow parametric stretching and generated members, then
     mesh.geometry.computeBoundingBox(); overlays[i]!.geometry.computeBoundingBox();
     assert.ok(overlays[i]!.geometry.boundingBox!.equals(mesh.geometry.boundingBox!),`${i}: edges match the current part`);
   });
-  setSizeDocuments({recipe:recipe as never,playback:playback as never,sections:new Map([['2020',section]])});
+  setSizeDocuments({recipe:recipe as never,playback:playback as never});
   matchingBounds();
   for(const build_x of [350,600]){
     assert.equal(at({build_x}),true);
@@ -114,7 +109,7 @@ test('R4: a rigid repeated attachment follows its destination on a receiver that
   (recipe.parts.A as Record<string,unknown>)['other']={x:'min',y:'min',z:'min'};
   const stage=Object.values(seq.stageTimelines!)[0]!, key=stage.segments[0]!.stepKey;
   stage.narrationDuplicates=[{id:'attachment',sourceTarget:'occ|nut',createdAtStepKey:key,copies:1,offset:[20,0,0],standsFor:['occ|other'],destinations:[{source:'occ|nut',target:'occ|other'}]}];
-  setSizeDocuments({recipe:recipe as never,playback:playback as never,sections:new Map([['2020',section]])});
+  setSizeDocuments({recipe:recipe as never,playback:playback as never});
   const {syncNarrationDuplicateRegistry}=await import('./narration-duplicates.js');
   syncNarrationDuplicateRegistry(seq);
   const copy=()=>MODEL_STATE.registry.get('tmpdup|attachment')!.meshes[0]!;
@@ -129,25 +124,20 @@ test('R4: a rigid repeated attachment follows its destination on a receiver that
   setSizeDocuments(null);
 });
 
-test('a size recipe plays a size at once: seats moved, a straight stretched, the frame drawn by the frame model, bench points moved, all put back',()=>{
+test('a size recipe plays a size at once: seats moved, straights stretched, bench points moved, all put back',()=>{
   const {meshes:{post,rail,beam,nut},recipe,playback,segment}=fixture();
   const beamGeometry=beam.geometry, postGeometry=post.geometry, nutSeat=nut.userData.seat as InstanceType<typeof THREE.Vector3>;
-  setSizeDocuments({recipe:recipe as never,playback:playback as never,sections:new Map([['2020',section]])});
+  setSizeDocuments({recipe:recipe as never,playback:playback as never});
   assert.equal(syncParametricScene(),false,'the reference size is the tree as it is');
 
   assert.equal(at({build_x:350}),true);
-  // The frame is the frame model's at 350: its members at the model's placements, held on the reference's middle and floor.
-  const model=framePlacements(buildFrameModel({tier:'2020',family:'FL',door:'none',brackets:'none',build_x:350,build_y:250,build_z:250,top_hat_extra:0}));
-  const zMin=Math.min(...model.filter(p=>p.kind==='member'&&['vertical','bottom-x','bottom-y','top-x','top-y'].includes(p.role)).map(p=>p.bbox.min[2]));
-  const vertical=model.find(p=>p.role==='vertical'&&p.pos==='front-left');
-  assert.ok(vertical);
-  assert.deepEqual(worldBox(post),[vertical.bbox.min[0],vertical.bbox.min[1],vertical.bbox.min[2]-zMin,vertical.bbox.max[0],vertical.bbox.max[1],vertical.bbox.max[2]-zMin].map(v=>Math.round(v*1000)/1000));
-  assert.notEqual(post.geometry,postGeometry,'drawn from the frame model');
-  assert.deepEqual(worldBox(rail).slice(0,1),[-235],'the ring member runs the 470 mm span');
-  // The straight spans the frame's growth: 100 mm longer, its ends 50 mm further out each.
+  // The box is 100 mm wider about its middle: the post rides its low x face, the rail runs its 470 mm floor edge.
+  assert.deepEqual(worldBox(post),[-255,-205,0,-235,-185,430]);
+  assert.deepEqual(worldBox(rail),[-235,-205,0,235,-185,20]);
+  // The straight spans the box's growth: 100 mm longer, its ends 50 mm further out each.
   assert.deepEqual(worldBox(beam),[-200,-5,95,200,5,105]);
   assert.notEqual(beam.geometry,beamGeometry);
-  // The nut keeps its distance from the frame's high x face: 50 mm out, in its own seat vector.
+  // The nut keeps its distance from the box's high x face: 50 mm out, in its own seat vector.
   assert.equal(nut.userData.seat,nutSeat);
   assert.deepEqual(nutSeat.toArray(),[200,0,50]);
   // The bench point the write-sequence tabulated moves by its table at 350.
@@ -163,9 +153,28 @@ test('a size recipe plays a size at once: seats moved, a straight stretched, the
   setSizeDocuments(null);
 });
 
+test('a recipe that names some parts moves them on every grown axis, keeps the others, and puts everything back',()=>{
+  const {meshes:{post,rail,beam,nut},playback}=fixture();
+  const recipe={format:'monolith-size-recipe-v1',axis:'family',families:{A:{tree:'T',size:REFERENCE}},
+    stretch:{box:{A:{min:[-205,-205,0],max:[205,205,430]}},hold:{x:'mid',y:'mid',z:'min'},grow:{x:{build_x:1},y:{build_y:1},z:{build_z:1}}},
+    parts:{A:{beam:{x:['min','max'],y:'mid',z:'min'},nut:{x:'max',y:'min',z:'min'}}}};
+  const geometries=[post,rail,beam,nut].map(mesh=>mesh.geometry), before=[post,rail,beam,nut].map(worldBox);
+  setSizeDocuments({recipe:recipe as never,playback:playback as never});
+  assert.equal(syncParametricScene(),false,'the reference size is the tree as it is');
+  assert.equal(at({build_x:350,build_y:300}),true);
+  // The box grows 100 on x about its middle and 50 on y from its middle: the beam spans it, the nut rides its high x and low y.
+  assert.deepEqual(worldBox(beam),[-200,-5,95,200,5,105]);
+  assert.deepEqual(worldBox(nut),[197,-28,47,203,-22,53]);
+  assert.deepEqual([worldBox(post),worldBox(rail)],before.slice(0,2),'parts the recipe does not name keep their seats');
+  assert.equal(at({}),true);
+  assert.deepEqual([post,rail,beam,nut].map(worldBox),before);
+  assert.deepEqual([post,rail,beam,nut].map(mesh=>mesh.geometry),geometries);
+  setSizeDocuments(null);
+});
+
 test('a size arriving while a part is posed off its seat moves the seat and keeps the pose',()=>{
   const {meshes:{nut},recipe,playback}=fixture();
-  setSizeDocuments({recipe:recipe as never,playback:playback as never,sections:new Map([['2020',section]])});
+  setSizeDocuments({recipe:recipe as never,playback:playback as never});
   // The step on screen has the nut staged 30 mm out.
   nut.position.set(150,30,50);
   at({build_x:350});
@@ -178,7 +187,7 @@ test('a size arriving while a part is posed off its seat moves the seat and keep
 
 test('a rotation pivot is its point on the hinge part, wherever the size seats that part',()=>{
   const {recipe,playback,segment,seq}=fixture();
-  setSizeDocuments({recipe:recipe as never,playback:playback as never,sections:new Map([['2020',section]])});
+  setSizeDocuments({recipe:recipe as never,playback:playback as never});
   const frame={target:'occ|nut',point:[3,0,0]};
   assert.deepEqual(parametricSceneTesting.resolvePivot(frame)?.map(x=>Math.round(x*1e6)/1e6),[153,0,50]);
   // A rotation track about it plays there at the reference seats, and follows the nut at a size.
@@ -226,7 +235,7 @@ test('a narration copy goes through the size recipe with its first copy: its sha
   stage.narrationDuplicates=[{id:'beam_copy',sourceTarget:'occ|beam',createdAtStepKey:key,copies:1,offset:[0,20,0]}];
   // The write-sequence says the copy's offset moves with build_x (the first copy grows wider at a size).
   const sized={...playback,families:{A:{...playback.families.A,moves:[...playback.families.A.moves,[{dims:[],values:[0]},{dims:['build_x'],values:[0,5,10,15,20,25,30,35]},{dims:[],values:[0]}]],copies:{[Object.keys(seq.stageTimelines??{})[0] as string]:{beam_copy:{offset:1}}}}}};
-  setSizeDocuments({recipe:recipe as never,playback:sized as never,sections:new Map([['2020',section]])});
+  setSizeDocuments({recipe:recipe as never,playback:sized as never});
   const {syncNarrationDuplicateRegistry}=await import('./narration-duplicates.js');
   syncNarrationDuplicateRegistry(seq);
   const copy=()=>MODEL_STATE.registry.get('tmpdup|beam_copy') as {meshes:Mesh[]};

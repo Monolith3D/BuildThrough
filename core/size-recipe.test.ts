@@ -1,12 +1,10 @@
 // The size recipe (core/size-recipe.ts) against the design it describes: the enclosure fixture's recipe
 // (tests/fixtures/enclosure) played at the sizes of the seven stored CAD trees puts every part of its family's
-// reference tree within 0.5 mm of where that tree has it, the frame it sits on is the generated 2020 frame at
-// that size, and a held correction is linear between its sizes and held beyond.
+// reference tree within 0.5 mm of where that tree has it, the box it stretches grows with the build size, and a held
+// correction is linear between its sizes and held beyond.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildFrameModel } from './frame-model.js';
-import { framePlacements } from './frame-placement.js';
 import { holdAt, regionMove, sizeRecipeProblems, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
 import { at, must } from './checked.js';
@@ -43,35 +41,15 @@ test('the fixture recipe is a size recipe',()=>{
   assert.deepEqual(sizeRecipeProblems({...recipe,format:'x'}),['format must be monolith-size-recipe-v1']);
 });
 
-test('the frame the sheets sit on is the generated 2020 frame, exactly the reference tree\'s at its own size',()=>{
+test('the box grows with the build size from the reference tree\'s own, which plays as stored',()=>{
   for(const family of ['FL','FI']){
-    const scene=sizedScene(recipe,{family},{build_x:250,build_y:250,build_z:250},referenceBox);
-    assert.ok(scene&&scene.reference);
-    assert.equal(scene.members.size,12);
-    for(const [id,member] of scene.members){
-      const ref=referenceBox(id) as Box3;
-      for(let i=0;i<3;i++){
-        assert.ok(Math.abs(member.box.min[i]!-ref.min[i]!)<0.005&&Math.abs(member.box.max[i]!-ref.max[i]!)<0.005,`${family} ${member.role} ${member.pos}: ${member.box.min} ${member.box.max} is ${ref.min} ${ref.max}`);
-      }
-    }
+    const scene=must(sizedScene(recipe,{family},{build_x:250,build_y:250,build_z:250},referenceBox),family);
+    assert.ok(scene.reference);
+    assert.deepEqual(scene.bounds,scene.referenceBounds);
     for(const part of scene.parts.values()) assert.deepEqual([...part.lo,...part.hi],[0,0,0,0,0,0]);
   }
-  // At another size the members are the frame model's own, moved only to stand where the tree stands.
-  const scene=sizedScene(recipe,{family:'FI'},{build_x:450,build_y:300,build_z:600},referenceBox);
-  assert.ok(scene);
-  const model=framePlacements(buildFrameModel({tier:'2020',family:'FI',door:'none',brackets:'none',build_x:450,build_y:300,build_z:600,top_hat_extra:0}))
-    .filter(p=>p.kind==='member');
-  const zMin=Math.min(...model.filter(p=>['vertical','bottom-x','bottom-y','top-x','top-y'].includes(p.role)).map(p=>p.bbox.min[2]));
-  for(const member of scene.members.values()){
-    const m=model.find(p=>p.role===member.role&&p.pos===member.pos);
-    assert.ok(m);
-    assert.equal(member.lengthMm,m.lengthMm);
-    assert.deepEqual(member.box.min.map(v=>Math.round(v*1e4)/1e4),[m.bbox.min[0],m.bbox.min[1],m.bbox.min[2]-zMin].map(v=>Math.round(v*1e4)/1e4));
-  }
-  // Render bounds are float32 and can be re-encoded by an asset refresh.
-  const micron=(values:readonly number[])=>values.map(value=>Math.round(value*1e3)/1e3);
-  assert.deepEqual(micron(scene.frame.min),[-305,-230,0]);
-  assert.deepEqual(micron(scene.frame.max),[305,230,850]);
+  const scene=must(sizedScene(recipe,{family:'FI'},{build_x:450,build_y:300,build_z:600},referenceBox),'FI');
+  assert.deepEqual(scene.bounds,{min:[-305,-230,0],max:[305,230,850]});
 });
 
 test('at every stored size, every part is within 0.5 mm of where the stored tree has it',()=>{
@@ -83,7 +61,7 @@ test('at every stored size, every part is within 0.5 mm of where the stored tree
     const stored=parts.filter(p=>p.tree===sample.tree);
     const free=new Set(stored.map(p=>p.occId));
     let seat=0, corner=0, matched=0;
-    const predicted=[...scene.parts].map(([id,p])=>[id,p.box] as const).concat([...scene.members].map(([id,m])=>[id,m.box] as const));
+    const predicted=[...scene.parts].map(([id,p])=>[id,p.box] as const);
     for(const [id,box] of predicted){
       const name=neutral(byId.get(id)!.name);
       let best:Part|null=null, gap=Infinity;
@@ -122,7 +100,7 @@ test('a part stretches in the widest span that holds none of its vertices',()=>{
   assert.equal(stretchCut([3,3,3]),null);
 });
 
-test('multi-region rules and frameless referenceBox recipes place parts without embedded frame members',()=>{
+test('multi-region rules move each region of a part by its own anchor',()=>{
   const family=at(Object.keys(recipe.families),0);
   const occ=at(Object.keys(must(recipe.parts[family],'the first family')),0);
   const rail:SizeRecipe={...recipe,parts:{...recipe.parts,[family]:{[occ]:{x:{cuts:[-75,-45,45,75],at:['min',0.25,'mid',0.75,'max']},y:'mid',z:'min'}}}};
@@ -139,14 +117,30 @@ test('multi-region rules and frameless referenceBox recipes place parts without 
   const badCuts={...rail,parts:{[family]:{[occ]:{x:{cuts:[10,5],at:['min','mid','max']},y:'mid',z:'min'}}}};
   assert.ok(sizeRecipeProblems(badCuts).some(p=>p.includes('ascending cuts')));
 
-  const frameless:SizeRecipe={
-    ...rail,
-    frame:{...recipe.frame,members:{},referenceBox:{[family]:wider.referenceFrame}},
-  };
-  assert.deepEqual(sizeRecipeProblems(frameless),[]);
-  const noMembers=must(sizedScene(frameless,{[recipe.axis]:family},{...base,build_x:Number(base['build_x'])+100},id=>id===occ?ref:null),'frameless sized scene');
-  assert.deepEqual(noMembers.frame,wider.frame,'frameless recipe resolves the exact same frame box');
-  assert.deepEqual(noMembers.parts.get(occ)?.box,part.box,'frameless recipe places parts identically');
-  const badBox={...frameless,frame:{...frameless.frame,referenceBox:{[family]:{min:[10,0,0] as Vec3,max:[0,10,10] as Vec3}}}};
-  assert.ok(sizeRecipeProblems(badBox).some(p=>p.includes('referenceBox')));
+});
+
+test('a box held on one face per axis grows by mm per mm of each size axis it names',()=>{
+  const family=at(Object.keys(recipe.families),0), occ='plate';
+  const plate:Box3={min:[-50,-20,0],max:[50,20,4]};
+  const one:SizeRecipe={format:'monolith-size-recipe-v1',axis:'family',families:{[family]:{tree:'T',size:{build_x:300,build_y:300}}},
+    stretch:{box:{[family]:{min:[-100,-100,0],max:[100,100,50]}},hold:{x:'mid',y:'min',z:'min'},grow:{x:{build_x:1},y:{build_y:0.5,build_x:0.25}}},
+    parts:{[family]:{[occ]:{x:['min','max'],y:'max',z:'min'}}}};
+  assert.deepEqual(sizeRecipeProblems(one),[]);
+  const scene=must(sizedScene(one,{family},{build_x:400,build_y:200},id=>id===occ?plate:null),'the scene');
+  assert.deepEqual(scene.bounds,{min:[-150,-100,0],max:[150,75,50]});
+  assert.deepEqual(scene.referenceBounds,{min:[-100,-100,0],max:[100,100,50]});
+  assert.deepEqual(must(scene.parts.get(occ),'the plate').box,{min:[-100,-45,0],max:[100,-5,4]});
+  assert.equal(sizedScene(one,{family},{build_x:100,build_y:0},()=>plate),null,'a box grown to nothing places nothing');
+});
+
+test('validation names what a stretch lacks',()=>{
+  const {stretch,...none}=recipe;
+  assert.deepEqual(sizeRecipeProblems(none),['stretch must give box, hold and grow']);
+  assert.deepEqual(sizeRecipeProblems({...recipe,stretch:{...stretch,hold:{...stretch.hold,y:'side'},box:{},grow:{x:{build_w:1},w:{build_x:1}}}}),[
+    'stretch.hold.y must be min, mid or max',
+    ...Object.keys(recipe.families).map(id=>`stretch.box.${id} must be {min: [x, y, z], max: [x, y, z]} with min below max`),
+    ...Object.keys(recipe.families).map(id=>`stretch.grow.x names build_w, which families.${id}.size does not give`),
+    'stretch.grow.w must map size axes to mm per mm on x, y or z',
+  ]);
+  assert.deepEqual(sizeRecipeProblems({...recipe,stretch:{...stretch,grow:{}}}),['stretch.grow must grow at least one axis by a size axis']);
 });

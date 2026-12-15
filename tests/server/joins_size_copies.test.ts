@@ -33,14 +33,14 @@ process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state')
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions')
 test.after(() => fs.rmSync(root, { recursive: true, force: true }))
 fs.mkdirSync(path.join(root, 'core'))
-for (const file of ['size-recipe.js', 'frame-model.js', 'slot-fastener.js', 'frame-placement.js', 'checked.js']) {
+for (const file of ['size-recipe.js', 'checked.js']) {
   fs.copyFileSync(path.resolve(import.meta.dirname, '../../core', file), path.join(root, 'core', file))
 }
 fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), registryWithFixture())
 const reference = { build_x: 250, build_y: 250, build_z: 250 }
 const recipe: SizeRecipe = {
   format: 'monolith-size-recipe-v1', axis: 'family', families: { A: { tree: 'T', size: reference } },
-  frame: { generator: 'frame', input: { tier: '2020', door: 'none', brackets: 'none' }, family: { A: 'FL' }, hold: { x: 'mid', y: 'mid', z: 'min' }, members: { A: { frame: 'bottom-x|front', frame_back: 'bottom-x|rear' } } },
+  stretch: { box: { A: { min: [-50, -20, -5], max: [50, 420, 5] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 }, y: { build_y: 1 } } },
   parts: { A: {} },
 }
 const occ = new Map<string, Occurrence>()
@@ -52,7 +52,8 @@ for (let i = 0; i < 4; i++) for (const insert of [false, true]) {
     box: { min: center.map((v, k) => v - (half[k] ?? 0)) as Vec3, max: center.map((v, k) => v + (half[k] ?? 0)) as Vec3 },
     local: { min: half.map(v => -v) as Vec3, max: half }, center, fastener: null, deflection: null })
 }
-recipe.parts = { A: Object.fromEntries([...occ.keys()].map(id => [id, { x: id.startsWith('rail') ? ['min', 'max'] : 'mid', y: id.startsWith('rail') ? ['min', 'max'] : 'mid', z: 'min' }])) }
+recipe.parts = { A: { ...Object.fromEntries([...occ.keys()].map(id => [id, { x: id.startsWith('rail') ? ['min', 'max'] : 'mid', y: id.startsWith('rail') ? ['min', 'max'] : 'mid', z: 'min' }])),
+  frame: { x: ['min', 'max'], y: 'min', z: 'min' }, frame_back: { x: ['min', 'max'], y: 'max', z: 'min' } } }
 const frame = occ.get('rail0')
 assert.ok(frame)
 occ.set('frame', { ...frame, key: 'occ|frame', occId: 'frame', geomId: 'frame', name: 'Frame' })
@@ -125,7 +126,7 @@ for (const chaptered of [true, false]) for (const internalFirst of [false, true]
   setSequence('SEQ', written)
   setConfiguration('treeCfg', { family: 'A' })
   setConfiguration('cfgSize', { ...reference })
-  setSizeDocuments({ recipe, playback: table, sections: new Map() })
+  setSizeDocuments({ recipe, playback: table })
   try {
     for (const size of [reference, { build_x: 600, build_y: 250, build_z: 250 }, { build_x: 250, build_y: 600, build_z: 250 }, { build_x: 600, build_y: 600, build_z: 250 }, offGrid]) {
       const at = await recipeSample(project, parsed, 'A', size)

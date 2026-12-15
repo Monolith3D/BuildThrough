@@ -258,15 +258,15 @@ function seatParametric(contributor:Contributor,id:string,ownerCell:THREE.Object
       :`it is offered at ${outside.map(dim=>`${dim.label||dim.id} ${dim.min} to ${dim.max} mm`).join(', ')}`;
     return false;
   }
-  const scene=sizeContributorScene(id,contributor.slot.registry,sizes.recipe,contributor.config,at,sizes.sections);
+  const scene=sizeContributorScene(id,contributor.slot.registry,sizes.recipe,contributor.config,at);
   if(!scene){ contributor.problem='its size recipe cannot place it for this printer'; return false; }
-  const size=[0,1,2].map(i=>(scene.frame.max[i] as number)-(scene.frame.min[i] as number));
+  const size=[0,1,2].map(i=>(scene.bounds.max[i] as number)-(scene.bounds.min[i] as number));
   const want=[model.max[0]-model.min[0],model.max[1]-model.min[1],model.max[2]-model.min[2]];
   if(size.some((v,i)=>Math.abs(v-(want[i] as number))>FIT_TOLERANCE_MM)){
     contributor.problem=`its frame is ${size.map(v=>v.toFixed(1)).join(' × ')} mm, the build's ${want.map(v=>v.toFixed(1)).join(' × ')} mm`;
     return false;
   }
-  const shift=new THREE.Vector3(model.min[0]-scene.frame.min[0],model.min[1]-scene.frame.min[1],model.min[2]-scene.frame.min[2])
+  const shift=new THREE.Vector3(model.min[0]-scene.bounds.min[0],model.min[1]-scene.bounds.min[1],model.min[2]-scene.bounds.min[2])
     .applyQuaternion(ownerCell.quaternion).multiply(ownerCell.scale);
   cell.position.copy(ownerCell.position).add(shift);
   cell.quaternion.copy(ownerCell.quaternion);

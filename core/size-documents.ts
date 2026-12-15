@@ -1,10 +1,6 @@
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
-import { DEFAULT_FRAME_RULES, FRAME_CATALOG_FILE, isFrameCatalog, setFrameCatalog } from './frame-model.js';
-import type { ExtrusionProfile, FrameTier } from './frame-model.js';
-import { frameProfileFiles, isSectionProfile, profileFilePath } from './frame-geometry.js';
-import type { SectionProfile } from './frame-geometry.js';
 import { sizePlaybackProblems, sizeRecipeProblems } from './size-recipe.js';
 import type { SizePlaybackDoc, SizeRecipe } from './size-recipe.js';
 
@@ -12,7 +8,7 @@ export const PARAMETRIC_SURFACE = 'builder.parametric-scene';
 const SIZE_RECIPE_FILE = 'size_recipe.json';
 const SIZE_PLAYBACK_FILE = 'size_playback.json';
 
-export interface SizeDocuments { recipe: SizeRecipe; playback: SizePlaybackDoc | null; sections: Map<string, SectionProfile> }
+export interface SizeDocuments { recipe: SizeRecipe; playback: SizePlaybackDoc | null }
 
 let documents: SizeDocuments | null = null;
 let readFor: unknown = null;
@@ -62,31 +58,7 @@ export async function readSizeDocumentsFor(tree: unknown, datasetBase: string): 
   let playback: SizePlaybackDoc | null = null;
   try { playback = await optionalJson(base + SIZE_PLAYBACK_FILE, 'Size playback', sizePlaybackProblems) as SizePlaybackDoc | null; }
   catch (error) { console.warn('[sizes] the size playback could not be read: bench spots stay where the reference size has them', error); }
-  const catalogPath = base + FRAME_CATALOG_FILE;
-  if (!bundleLacksData(catalogPath)) {
-    try {
-      const response = await fetchData(catalogPath);
-      if (response.ok) {
-        const doc = await response.json();
-        if (isFrameCatalog(doc)) setFrameCatalog(doc);
-      }
-    } catch { }
-  }
-  const tier = DEFAULT_FRAME_RULES.tiers[recipe.frame.input.tier as FrameTier];
-  const profiles = tier ? [...new Set<ExtrusionProfile>([tier.verticalProfile, tier.bandProfile])] : [];
-  const profileFiles = frameProfileFiles();
-  const sections = new Map<string, SectionProfile>();
-  await Promise.all(profiles.map(async profile => {
-    const path = profileFilePath(profileFiles[profile]);
-    if (bundleLacksData(path)) return;
-    try {
-      const response = await fetchData(path);
-      const doc = response.ok ? await response.json() : null;
-      if (isSectionProfile(doc)) sections.set(profile, doc);
-      else console.warn('[sizes] the frame section ' + path + ' did not load: its members are stretched instead');
-    } catch (error) { console.warn('[sizes] the frame section ' + path + ' did not load', error); }
-  }));
-  return { recipe, playback, sections };
+  return { recipe, playback };
 }
 
 export async function loadSizeDocuments(): Promise<void> {
