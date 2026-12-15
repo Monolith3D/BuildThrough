@@ -17,10 +17,17 @@ export interface MatrixDocument extends BuildMatrix {
   codeOrder?: string[];
   dimensions?: MatrixDimension[];
   tabs?: MatrixTab[];
+  seats?: MatrixSeat[];
+  mount?: MatrixMount;
   source?: string;
   note?: string;
 }
 export const MATRIX_DOCUMENT_LABEL = 'Decision tree';
+
+export type SeatCoordinate = number | { size: string; times?: number; plus?: number };
+export interface SeatPlace { at?: [SeatCoordinate, SeatCoordinate, SeatCoordinate]; rotate?: [number, number, number] }
+export interface MatrixSeat extends SeatPlace { id: string; when?: Record<string, string[]> }
+export interface MatrixMount extends SeatPlace { seats: string[]; stack: string[] }
 
 const MATRIX_CELL_MARKS = ['need', 'out'] as const;
 const SLUG_ID_RE = /^[a-z][a-z0-9_]*$/;
@@ -89,6 +96,52 @@ function validateAxis(axis: unknown, path: string, tabs: Set<string>): string[] 
     if (entry.codeParts !== undefined) problems.push(...requireStringArray(entry.codeParts, childPath(valuePath, 'codeParts')));
   });
   return problems;
+}
+
+function validatePlace(record: Record<string, unknown>, path: string, sizes: Set<unknown>): string[] {
+  const problems: string[] = [];
+  const triple = (field: 'at' | 'rotate', check: (value: unknown, at: string) => string[]) => {
+    const value = record[field], at = childPath(path, field);
+    if (value === undefined) return;
+    if (!Array.isArray(value) || value.length !== 3) {
+      problems.push(problemAt(at, 'must list x, y and z'));
+      return;
+    }
+    value.forEach((entry, index) => problems.push(...check(entry, childPath(at, index))));
+  };
+  triple('at', (value, at) => {
+    if (!isRecord(value)) return requireFiniteNumber(value, at);
+    const found = sizes.has(value.size) ? [] : [problemAt(childPath(at, 'size'), 'names no size the tree declares: ' + JSON.stringify(value.size))];
+    for (const field of ['times', 'plus'] as const) if (value[field] !== undefined) found.push(...requireFiniteNumber(value[field], childPath(at, field)));
+    return found;
+  });
+  triple('rotate', requireFiniteNumber);
+  return problems;
+}
+
+function validateSeats(doc: Record<string, unknown>, codesByAxis: AxisCodes): string[] {
+  const sizes = new Set((Array.isArray(doc.dimensions) ? doc.dimensions : []).map(d => isRecord(d) ? d.id : null));
+  const problems: string[] = [];
+  if (doc.seats !== undefined) problems.push(...checkArrayItems(doc.seats, 'seats', (seat, path) => {
+    const shape = requireRecord(seat, path);
+    if (shape.length) return shape;
+    const record = seat as Record<string, unknown>;
+    return [...requireString(record.id, childPath(path, 'id'), { nonEmpty: true }), ...validatePlace(record, path, sizes), ...validateWhen(record.when, childPath(path, 'when'), codesByAxis)];
+  }));
+  if (doc.mount === undefined) return problems;
+  const shape = requireRecord(doc.mount, 'mount');
+  if (shape.length) return [...problems, ...shape];
+  const record = doc.mount as Record<string, unknown>;
+  for (const field of ['seats', 'stack'] as const) {
+    const at = childPath('mount', field), list = record[field];
+    problems.push(...requireStringArray(list, at, { nonEmpty: true }));
+    if (Array.isArray(list) && !list.length) problems.push(problemAt(at, 'must list at least one'));
+  }
+  const seats = record.seats;
+  if (Array.isArray(seats)) seats.forEach((seat, index) => {
+    if (seats.indexOf(seat) < index) problems.push(problemAt(childPath(childPath('mount', 'seats'), index), 'repeats seat ' + JSON.stringify(seat)));
+  });
+  return [...problems, ...validatePlace(record, 'mount', sizes)];
 }
 
 function validateDimension(dimension: unknown, path: string, taken: Set<string>, codesByAxis: AxisCodes, tabs: Set<string>): string[] {
@@ -263,5 +316,5 @@ export function validateMatrixDocument(doc: unknown): string[] {
       });
     }
   }
-  return [...problems, ...checkOptionalStrings(doc, '', ['source', 'note'])];
+  return [...problems, ...validateSeats(doc, codesByAxis), ...checkOptionalStrings(doc, '', ['source', 'note'])];
 }

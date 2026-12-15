@@ -23,6 +23,21 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 8. **Iterate.** Run `build` for live playback, log steers, fix findings in batches, and repeat until clean.
 9. **Walkthrough.** Verify desktop and phone: switch configs, check BOM counts/names, open a downloaded STEP file, and step every stage.
 
+## Add-ons on mount seats
+
+An add-on that fits at fixed points of a base, such as one set of parts at each of several fixed points, is placed at seats the base
+declares.
+
+- The base's decision matrix lists `seats`. Each has an `id`, an `at` position `[x, y, z]` in mm in the base's
+  model, an optional `rotate` `[x, y, z]` in degrees and an optional `when` (fields to values, as on a row). A
+  coordinate may follow a size: `{ "size": "build_x", "times": 0.5, "plus": 20 }`. An id may be listed once per set of
+  choices, and the first entry whose `when` matches is the seat.
+- The add-on's decision matrix has a `mount`: the `seats` it uses, the `stack` of its parts placed once per seat
+  (globs matched against an occurrence id or an assembly path segment such as `Part:1`), and where that stack sits in
+  its own model (`at`, `rotate`).
+- In a combined build the stack is drawn at every seat the base's choices offer, and the BOM and downloads count one
+  set per seat. The add-on's other parts are neither drawn nor counted. Shown alone, the add-on is unchanged.
+
 ## How the graph works
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.

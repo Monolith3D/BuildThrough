@@ -686,3 +686,32 @@ test('an address saved before an add-on\'s questions keeps its size even when an
   assert.equal(upgraded, 'A-Y-Q-S-300', 'a saved prefix preserves earlier add-on choices and keeps the dimension tail');
   assert.deepEqual(dimensionTail(partial, upgraded), ['300']);
 });
+
+test('a base\'s mount seats follow its pin into the combined build, and an add-on may only mount at seats the build declares', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const { validateMatrixDocument } = await import('../../core/matrix-document.js');
+  const seatAt = (id: string, x: number, y: number, when: Record<string, string[]>) => ({ id, at: [{ size: 'build_x', times: x, plus: 20 * x }, { size: 'build_y', times: y, plus: 20 * y }, 0], rotate: [0, 0, x * y > 0 ? 0 : 90], when });
+  const seats = [seatAt('seat-a', -0.5, -0.5, { family: ['FI'] }), seatAt('seat-b', 0.5, -0.5, { family: ['FI'], vertical: ['20'] }), seatAt('seat-a', -0.6, -0.6, { family: ['FL'] })];
+  const mounted = { ...addOnTree(), mount: { seats: ['seat-a', 'seat-b'], stack: ['Part:1'] } };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'printer-join-seats-'));
+  try {
+    const { sourceDir, pack, targetProj } = stageJoin(tmp);
+    fs.writeFileSync(path.join(sourceDir, 'projects', 'frame-src', 'decision_matrix.json'), JSON.stringify({ ...frameTree(), seats }));
+    const record = { label: 'Fixed test', gantry: { project: 'host', pin: { type: 'FI' } }, frame: { generator: 'frame', pin: { family: 'FI', door: ['E', 'F'] } }, mods: [addOnMod] };
+    await joinFrame(tmp, 'fi-test', record, sourceDir, 'frame-src', pack, { mods: new Map([['side-addon', { tree: mounted }]]) });
+    const joined = JSON.parse(fs.readFileSync(path.join(targetProj, 'decision_matrix.json'), 'utf8')) as { seats?: { id: string; when?: Record<string, string[]> }[] };
+    assert.deepEqual(joined.seats?.map(seat => [seat.id, seat.when]), [['seat-a', { type: ['FI'] }], ['seat-b', { vertical: ['20'], type: ['FI'] }]],
+      'the other platform\'s seat goes with the pin, and the frame\'s platform reads as the build\'s');
+    assert.deepEqual(validateMatrixDocument(joined), []);
+    assert.deepEqual(mounted.mount, { seats: ['seat-a', 'seat-b'], stack: ['Part:1'] }, 'the add-on\'s own tree is untouched');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  const base = { axes: [], codeOrder: [], rows: [], seats: [{ id: 'seat-a' }] };
+  assert.throws(() => applyMods(base, [addOnMod], new Map([['side-addon', { tree: mounted }]])), /Side add-on: it mounts at seat seat-b, which the build does not declare/);
+  assert.deepEqual(validateMatrixDocument({ version: 1, axes: [], sections: [], rows: [], seats: [{ id: 'a', at: [0, 0, { size: 'build_q' }], rotate: [0, 0, 'x'] }, { id: 'b', at: [0, 0] }], mount: { seats: [], stack: ['Part'] } }), [
+    'seats[0].at[2].size: names no size the tree declares: "build_q"', 'seats[0].rotate[2]: must be a finite number, not a string', 'seats[1].at: must list x, y and z', 'mount.seats: must list at least one',
+  ]);
+  assert.deepEqual(validateMatrixDocument({ version: 1, axes: [], sections: [], rows: [], seats: [{ id: 'seat-a' }], mount: { seats: ['seat-a', 'seat-a'], stack: ['Part'] } }), ['mount.seats[1]: repeats seat "seat-a"'],
+    'a seat listed twice would count its stack twice');
+});

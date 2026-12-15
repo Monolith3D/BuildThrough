@@ -20,12 +20,13 @@ import { buildFrameModel } from './frame-model.js';
 import { framePlacements, placementsBox } from './frame-placement.js';
 import { FRAME_GENERATOR, FRAME_LAYER, placementGroup } from './frame-build.js';
 import { occurrenceRegistryKey } from './util.js';
+import { cellMeshes } from './meshlib.js';
 import { fetchSequenceDoc } from './sequence-storage.js';
 import { configureGroupHides } from './configure-hidden.js';
 import type { ConfigureHideSequence } from './configure-hidden.js';
 import type { BuildPart } from './project-selector.js';
 import type { BuildConfig } from './build-lanes.js';
-import type { MatrixDocument } from './matrix-document.js';
+import type { MatrixDocument, MatrixMount, SeatPlace } from './matrix-document.js';
 import type { BuildSpec } from './build-resolve.js';
 import type { BomSource } from './bom.js';
 import type { DatasetSlot } from './dataset-slots.js';
@@ -42,6 +43,7 @@ export interface Contributor {
   problem:string;problemAt:string;
   hasGuide:boolean;
   sizes?:SizeDocuments|null;
+  mounted?:{signature:string;groups:THREE.Group[]};
 }
 
 export interface ContributorHooks<Loader=unknown> {
@@ -201,6 +203,7 @@ export function syncContributors():void{
     const selected=selectedOccurrenceIds(contributor.matrix,contributor.config);
     const spec:BuildSpec={config:contributor.config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude,keep:new Set([...selected].map(occurrenceRegistryKey))};
     contributor.slot.BUILD=spec;
+    const mount=contributor.matrix.mount;
     let page=tabs.findIndex(tab=>tab.include&&part.fields.includes(tab.include));
     const ownPage=tabs[page];
     if(ownPage&&livePages&&livePages.length>1&&!livePages.includes(ownPage.id)){
@@ -209,16 +212,67 @@ export function syncContributors():void{
       page=hostPage>=0?hostPage:tabs.findIndex(tab=>livePages?.includes(tab.id));
     }
     const onPage=!activeTab||page<0||tabs.findIndex(tab=>tab.id===activeTab)>=page;
-    const seat=contributor.sizes?seatParametric(contributor,id,ownerCell,size):seatContributor(contributor,spec,ownerCell);
-    contributor.problemAt=problemKey(contributor.config);
     const keys=drawnKeys(contributor,spec);
-    contributor.slot.registry.forEach((entry,key)=>entry.meshes.forEach(mesh=>{ mesh.visible=onPage&&seat&&keys.has(key); }));
+    const seat=mount?seatMounted(contributor,mount,keys,ownerCell,size):contributor.sizes?seatParametric(contributor,id,ownerCell,size):seatContributor(contributor,spec,ownerCell);
+    contributor.problemAt=problemKey(contributor.config);
+    contributor.slot.registry.forEach((entry,key)=>entry.meshes.forEach(mesh=>{ mesh.visible=!mount&&onPage&&seat&&keys.has(key); }));
+    contributor.mounted?.groups.forEach(group=>{ group.visible=!!mount&&onPage&&seat; });
     shown.add(id);
   }
   loaded.forEach((contributor,id)=>{
     if(shown.has(id)) return;
     contributor.slot.registry.forEach(entry=>entry.meshes.forEach(mesh=>{ mesh.visible=false; }));
+    contributor.mounted?.groups.forEach(group=>{ group.visible=false; });
   });
+}
+
+function placeMatrix(place:SeatPlace,size:Readonly<Record<string,number>>):THREE.Matrix4{
+  const [x,y,z]=(place.at||[0,0,0]).map(value=>typeof value==='number'?value:(value.plus||0)+(value.times??1)*(size[value.size]??0));
+  const turn=new THREE.Euler(...(place.rotate||[0,0,0]).map(degrees=>THREE.MathUtils.degToRad(degrees)) as [number,number,number]);
+  return new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(turn),new THREE.Vector3(1,1,1));
+}
+
+export function seatPlacements(base:MatrixDocument|null|undefined,mount:MatrixMount,config:Readonly<Record<string,unknown>>,size:Readonly<Record<string,number>>):THREE.Matrix4[]{
+  const origin=placeMatrix(mount,size).invert();
+  return mount.seats.flatMap(id=>{
+    const seat=(base?.seats||[]).find(item=>item.id===id&&Object.entries(item.when||{}).every(([field,codes])=>codes.includes(String(config[field]??''))));
+    return seat?[placeMatrix(seat,size).multiply(origin)]:[];
+  });
+}
+
+function stackKeys(contributor:Contributor,mount:MatrixMount):Set<string>{
+  const patterns=mount.stack.map(globRe), keys=new Set<string>();
+  contributor.slot.registry.forEach((entry,key)=>{ if([String(entry.occId||''),...String(entry.path||'').split('+')].some(name=>patterns.some(re=>re.test(name)))) keys.add(key); });
+  return keys;
+}
+
+function seatMounted(contributor:Contributor,mount:MatrixMount,keys:Set<string>,ownerCell:THREE.Object3D|undefined,size:Record<string,number>):boolean{
+  const seated=0, cell=contributor.slot.cells[seated]?.group;
+  if(!cell||!ownerCell){ contributor.problem='no base to mount on'; return false; }
+  cell.position.copy(ownerCell.position);
+  cell.quaternion.copy(ownerCell.quaternion);
+  cell.scale.copy(ownerCell.scale);
+  const placements=seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},size);
+  const stack=[...stackKeys(contributor,mount)].filter(key=>keys.has(key));
+  const signature=JSON.stringify([placements.map(matrix=>matrix.elements),stack]);
+  if(contributor.mounted?.signature!==signature){
+    contributor.mounted?.groups.forEach(group=>group.removeFromParent());
+    contributor.mounted={signature,groups:placements.map(matrix=>{
+      const group=new THREE.Group();
+      group.matrixAutoUpdate=false;
+      group.matrix.copy(matrix);
+      for(const key of stack){ const entry=contributor.slot.registry.get(key); for(const mesh of entry?cellMeshes(entry,seated):[]){ const copy=mesh.clone(); copy.visible=true; group.add(copy); } }
+      cell.add(group);
+      return group;
+    })};
+  }
+  contributor.problem=!placements.length?'no seat it mounts at is offered with these choices':!stack.length?'its stack matched no parts':'';
+  return !contributor.problem;
+}
+
+export function contributorSets(contributor:Contributor):number{
+  const mount=contributor.matrix.mount;
+  return mount?seatPlacements(MATRIX_STATE.MAT,mount,CONFIGURATION_STATE.treeCfg||{},ownerSize()).length:1;
 }
 
 const box=new THREE.Box3(), partBox=new THREE.Box3();
@@ -315,10 +369,10 @@ export function contributorGuideHash(part:BuildPart):string{
 const problemKey=(config:BuildConfig)=>JSON.stringify(config)+JSON.stringify(CONFIGURATION_STATE.treeCfg||{});
 
 export function selectedContributorOccurrences(contributor:Contributor):string[]{
-  const hidden=hiddenContextKeys(contributor);
+  const hidden=hiddenContextKeys(contributor), mount=contributor.matrix.mount, stack=mount?stackKeys(contributor,mount):null;
   return [...selectedOccurrenceIds(contributor.matrix,contributor.config)].filter(id=>{
     const key=occurrenceRegistryKey(id);
-    return !hidden.has(key)&&!contributor.hides(key);
+    return !hidden.has(key)&&!contributor.hides(key)&&(!stack||stack.has(key));
   });
 }
 
