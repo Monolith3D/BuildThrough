@@ -37,6 +37,7 @@ export interface BuilderMeshUserData {
   partKey?: string | undefined;
   /** The mesh's REST position; every pose is expressed relative to it. */
   seat?: THREE.Vector3 | undefined;
+  compositionDelta?: { delta: readonly [number, number, number]; pos: readonly [number, number, number] } | undefined;
   /** Which variant cell owns this mesh; `null`/absent means every cell. */
   cellVi?: number | undefined;
   /** Index of this mesh inside its shared geometry, for face addressing. */

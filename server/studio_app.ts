@@ -142,7 +142,7 @@ export const DEFAULT_PORT = 8785;
 const SHARED_UI_ASSETS: Record<string, string> = Object.fromEntries(
   ['monolith-ui-contracts.css', 'monolith-ui-primitives.css', 'monolith-ui-primitives.js'].map(f => [`assets/${f}`, path.join(APP_DIR, 'assets', f)]),
 );
-const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail', 'payload'];
+const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'composition', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail', 'payload'];
 const PRINTER_BASES_INDEX = `${DATA_DIR}_printers/bases.local.json`;
 
 function injectAbsentFiles(html: string, files: readonly string[]): string {

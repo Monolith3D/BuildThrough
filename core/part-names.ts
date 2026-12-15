@@ -123,9 +123,9 @@ export function calloutPartName(comp: string): string | null {
   const key = String(comp || '').trim();
   return table.callouts[key] || table.callouts[partNameKey(key)] || null;
 }
-export function partOrdering(comp: string): PartOrdering | null {
+export function partOrdering(comp: string, source: PartNamesDocument | null = table): PartOrdering | null {
   const key = partNameKey(comp);
-  return table?.ordering && Object.hasOwn(table.ordering, key) ? table.ordering[key] || null : null;
+  return source?.ordering && Object.hasOwn(source.ordering, key) ? source.ordering[key] || null : null;
 }
 export const partShops = (): PartShop[] => table?.shops || [];
 export const shopDisplayName = (id: string): string => partShops().find(s => s.id === id)?.name || String(id || '');
@@ -138,12 +138,18 @@ export function orderHint(ordering: PartOrdering | null | undefined, quantity: n
   return [packs ? `Order ${packs} pack${packs === 1 ? '' : 's'} of ${ordering.pack}` : '', ordering.hint || ''].filter(Boolean).join('. ');
 }
 
-export async function loadPartNames(base: string, present = true): Promise<void> {
-  table = null;
+export async function readPartNames(base: string, present = true): Promise<PartNamesDocument | null> {
   const path = String(base || '').replace(/\/?$/, '/') + 'part_names.json';
-  if (!base || !present || bundleLacksData(path)) return;
+  if (!base || !present || bundleLacksData(path)) return null;
   try {
     const r = await fetchData(path);
-    if (r.ok) setPartNames(await r.json());
+    const doc: unknown = r.ok ? await r.json() : null;
+    if (validPartNamesDocument(doc)) return doc;
   } catch (_) {}
+  return null;
+}
+
+export async function loadPartNames(base: string, present = true): Promise<void> {
+  table = null;
+  table = await readPartNames(base, present);
 }

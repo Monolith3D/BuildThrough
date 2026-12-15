@@ -15,7 +15,7 @@ import { generatedMembersFor, memberDatumMatrix, memberDrawingSources, memberLib
 import { beltDescriptor } from './belt-driver/index.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { setExactBeltLength } from './bom.js';
-import { gantryBeltAnswer, registerSizingEngine, sizingBaselineMm, type GantryBeltLengths, type GantrySize, type SizingDocument, type SizingMember, type SizingRule } from './configure-sizing.js';
+import { gantryBeltAnswer, registerSizingEngine, sizingBaselineMm, type DatumBounds, type GantryBeltLengths, type GantrySize, type SizingDocument, type SizingMember, type SizingRule } from './configure-sizing.js';
 import { sourceProjectOf } from './datasets.js';
 
 export const BELT_END_ALLOWANCE_MM = 70;
@@ -60,20 +60,52 @@ function framePlacementsAt(family: FrameFamily, x: number, y: number, withFixedR
   return placements;
 }
 
+const memberKind = (member: SizingMember) => member.role.endsWith('-rail') ? 'rail' : 'member';
+function memberFramePlacement(member: SizingMember, x: number, y: number, configFamily: string, tier: FrameTier): FramePlacement | undefined {
+  const rear = member.role === 'rear', kind = memberKind(member);
+  const family: FrameFamily = rear ? (configFamily === 'FL' ? 'FL' : 'FI') : (member.family === 'FL' ? 'FL' : 'FI');
+  return framePlacementsAt(family, x, y, rear && family === 'FL', member.role === 'gantry-y' ? tier : '2020')
+    .find(entry => entry.kind === kind && entry.role === member.role && (member.pos == null || entry.pos === member.pos));
+}
+const memberRearShift = (member: SizingMember) => member.role === 'rear' && member.variant ? rearVariantShift(member.variant) : 0;
+
 export function memberPlacement(member: SizingMember, x: number, y: number, configFamily: string, tier: FrameTier = '2020') {
   if (member.role === 'x-beam' || member.role === 'x-rail') {
     const part = member.role === 'x-beam' ? printerXBeam(x) : printerXRail(x);
     return { matrix: new THREE.Matrix4().set(...part.matrix), lengthMm: part.lengthMm };
   }
-  const rear = member.role === 'rear';
-  const family: FrameFamily = rear ? (configFamily === 'FL' ? 'FL' : 'FI') : (member.family === 'FL' ? 'FL' : 'FI');
-  const kind = member.role.endsWith('-rail') ? 'rail' : 'member';
-  const item = framePlacementsAt(family, x, y, rear && family === 'FL', member.role === 'gantry-y' ? tier : '2020')
-    .find(entry => entry.kind === kind && entry.role === member.role && (member.pos == null || entry.pos === member.pos));
-  if (!item) throw new Error('The Printer frame has no ' + kind + ' ' + member.role + ' ' + (member.pos || ''));
+  const item = memberFramePlacement(member, x, y, configFamily, tier);
+  if (!item) throw new Error('The Printer frame has no ' + memberKind(member) + ' ' + member.role + ' ' + (member.pos || ''));
   const matrix = new THREE.Matrix4().fromArray(item.matrix);
-  if (rear && member.variant) matrix.elements[13] += rearVariantShift(member.variant);
+  matrix.elements[13] += memberRearShift(member);
   return { matrix, lengthMm: item.lengthMm, profile: item.profile };
+}
+
+const shifted = (box: DatumBounds, [dx, dy, dz]: readonly number[]): DatumBounds => ({
+  min: [box.min[0] + (dx ?? 0), box.min[1] + (dy ?? 0), box.min[2] + (dz ?? 0)],
+  max: [box.max[0] + (dx ?? 0), box.max[1] + (dy ?? 0), box.max[2] + (dz ?? 0)],
+});
+
+function datumBounds(doc: SizingDocument, occId: string, path: string, size: GantrySize, config: Record<string, unknown>, baseBox: () => DatumBounds | null): DatumBounds | null {
+  const rule = sizingRuleFor(doc, occId, path);
+  const member = rule?.member;
+  if (member) {
+    if (member.role === 'x-beam' || member.role === 'x-rail') {
+      const box = baseBox();
+      if (!box) return null;
+      const part = member.role === 'x-beam' ? printerXBeam(size.x) : printerXRail(size.x);
+      const cx = (box.min[0] + box.max[0]) / 2, half = part.lengthMm / 2;
+      return { min: [cx - half, box.min[1], box.min[2]], max: [cx + half, box.max[1], box.max[2]] };
+    }
+    const printer = printerConfigFor(config);
+    const item = memberFramePlacement(member, size.x, size.y, String(printer.family || 'FI'), combinedFrameTier(printer));
+    if (item) return shifted({ min: [item.bbox.min[0], item.bbox.min[1], item.bbox.min[2]], max: [item.bbox.max[0], item.bbox.max[1], item.bbox.max[2]] }, [0, memberRearShift(member), 0]);
+  }
+  if (!rule?.station) return null;
+  const box = baseBox();
+  if (!box) return null;
+  try { return shifted(box, stationDelta(rule, size.x, size.y)); }
+  catch { return box; }
 }
 
 export function gantryBeltPathAt(doc: SizingDocument, config: Record<string, unknown> | null | undefined, x: number, y: number) {
@@ -279,5 +311,6 @@ registerSizingEngine({
     const state = planSizedState(doc, size);
     return { errors: state.errors, write: () => writeSizedState(state), undo: () => undoSizedState(state) };
   },
-  beltLengths: gantryBeltLengths
+  beltLengths: gantryBeltLengths,
+  datumBounds
 });

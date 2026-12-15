@@ -18,7 +18,7 @@ import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { FRAME_GROUP_INCLUDE, FRAME_KEY_PREFIX, bomName, carriesOwnGantry, frameBuild, frameBuildLines, frameGenerated, placementGroup, type FrameBuild } from './frame-build.js';
 import { plateSection, type PlateOutline, type SectionCurve } from './frame-geometry.js';
 import type { FramePlacement } from './frame-placement.js';
-import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName } from './part-names.js';
+import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument } from './part-names.js';
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
@@ -53,6 +53,7 @@ export interface BomItem {
   perKit?: number;
   donor?: string;
   cadNames?: string[];
+  orderingFiles?: ExternalLinkInput[];
   fileFolder?: string;
   cutOutline?: PlateOutline;
 }
@@ -125,6 +126,7 @@ export type BomSource = BomItem[] | BomDocument;
 export interface BomOccurrenceItem { item: string; unit: string; row: BomItem }
 export interface BomMember {
   project: string;
+  partNames?: PartNamesDocument | null;
   source: BomSource | null;
   manifest: ManifestDocument | null;
   occurrences: Iterable<string>;
@@ -214,10 +216,11 @@ function normalizeExternalLinks(links: ExternalLinkInput[] | null | undefined): 
   return (Array.isArray(links) ? links : []).map(l => ({ title: String(l?.title || l?.label || 'Source').trim() || 'Source', url: String(l?.url || '').trim() }))
     .filter(l => !!l.url && !seen.has(l.url) && (seen.add(l.url), true));
 }
-function orderingFileLinks(item: BomItem | null | undefined): ExternalLinkInput[] {
+function orderingFileLinks(item: BomItem | null | undefined, source: PartNamesDocument | null = partNamesDocument()): ExternalLinkInput[] {
   if (!item || item.kit) return [];
+  if (item.orderingFiles) return item.orderingFiles;
   const linksOf = (names: readonly string[]) => names.flatMap(n => {
-    const o = partOrdering(n);
+    const o = partOrdering(n, source);
     return o?.file ? [{ title: o.fileLabel || 'File', url: o.file }] : [];
   });
   const selected = linksOf(item.cadNames || []);
@@ -518,9 +521,10 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
 
 export function ownerBomMember(): BomMember {
   const excluded = bomExcludedMembers(), supplyAxis = partNamesDocument()?.supplyAxis;
+  const resolved = MODEL_STATE.BUILD?.resolvedBuild, purchasable = resolved?.byProject.get(resolved.owner)?.purchasable;
   return {
     project: '', source: bomSource(), manifest: MODEL_STATE.MANIFEST,
-    occurrences: [...(selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg) || [])].filter(id => !excluded.has(stripOcc(id))),
+    occurrences: [...(purchasable || selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg) || [])].filter(id => !excluded.has(stripOcc(id))),
     geometryMeta: AUTHORED_STATE.AUTHORED?.geometryMeta || {},
     material: supplyAxis ? String(CONFIGURATION_STATE.treeCfg?.[supplyAxis] ?? '') : '',
     cfg: CONFIGURATION_STATE.treeCfg
@@ -539,7 +543,7 @@ export function memberBomRows(member: BomMember): BomItem[] {
   const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
   const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
   const rows = [...counted, ...supplyRows(member.source, member.cfg, lengths, sets)];
-  return member.project ? rows.map(row => ({ ...row, project: member.project })) : rows;
+  return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
@@ -567,7 +571,7 @@ export function currentBomRows(): BomItem[] {
   const mods = includedContributors().flatMap(({ part, contributor }) => {
     const sets = contributorSets(contributor);
     return sets ? memberBomRows({
-      project: String(part.project), source: contributor.bom, manifest: contributor.slot.MANIFEST,
+      project: String(part.project), partNames: contributor.partNames ?? null, source: contributor.bom, manifest: contributor.slot.MANIFEST,
       occurrences: selectedContributorOccurrences(contributor), geometryMeta: {}, material: '', cfg: contributor.config, sets
     }).map(row => ({ ...row, section: part.label })) : [];
   });

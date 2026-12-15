@@ -179,6 +179,7 @@ test('builder.html lists absent optional project files and omits present or unsh
       const absent = parseAbsent(reply.body.toString('utf8'));
       assert.ok(!absent.includes('variants/projects/alpha/part_names.json'), 'existing optional file is omitted');
       assert.ok(absent.includes('variants/projects/alpha/smart_objects.json'), 'missing optional JSON is listed');
+      assert.ok(absent.includes('variants/projects/alpha/composition.json'), 'missing composition rules file is listed');
       assert.ok(absent.includes('variants/projects/alpha/thumbnail.jpg'), 'missing thumbnail is listed');
       assert.ok(absent.includes('variants/projects/alpha/primer.json'), 'missing primer is listed');
       assert.ok(absent.includes('variants/projects/alpha/payload.json'), 'missing download sidecar is listed, so boot progress never asks for it');

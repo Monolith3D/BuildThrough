@@ -455,3 +455,1063 @@ test('anchor coverage follows the rules of every field, and a malformed tree get
     assert.ok(problems.length, `axes ${JSON.stringify(malformed)} is reported, not thrown`);
   }
 });
+
+test('single upstream resolution feeds buildSpecFromMatrix, owner BOM, CSV, downloads and round-trips to standalone', async () => {
+  const { buildSpecFromMatrix, setCompositionMemberProvider } = await import('./build-resolve.js');
+  const { clearProjectCompositionRules, setProjectCompositionRules } = await import('./composition.js');
+  const { setConfiguration } = await import('./state-configuration.js');
+  const { setBuilderDocs } = await import('./state-builder-docs.js');
+  const { allFileParts, bomCsv, bomSections, currentBomRows, ownerBomMember } = await import('./bom.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+
+  const priorProj = PROJECT_STATE.projKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorBuild = MODEL_STATE.BUILD;
+  const priorManifest = MODEL_STATE.MANIFEST;
+  try {
+    clearProjectCompositionRules();
+    installProjectSelectorHooks(null);
+    setProject('projKey', 'host-proj');
+    const hostMat = partial<import('./build-resolve.js').MatrixDocument>({
+      version: 1,
+      axes: [{ id: 'kind', values: [{ code: 'A', default: true }] }],
+      sections: [{ id: 'hw' }],
+      rows: [{ id: 'r1', section: 'hw', cells: {}, occurrences: ['occ_keep', 'occ_reuse', 'occ_stock'] }],
+    });
+    const hostBom = {
+      schemaVersion: 2,
+      data: [
+        { name: 'Keep Bracket', category: 'Parts', componentId: 'cmp_keep', url: 'https://example.invalid/keep.stl' },
+        { name: 'Stock Part', category: 'Parts', componentId: 'cmp_rep', url: 'https://example.invalid/stock.stl' },
+        { name: 'Carrier Part', category: 'Parts', componentId: 'cmp_reuse', url: 'https://example.invalid/carrier-part.stl' },
+      ],
+      occurrences: {
+        occ_keep: { item: 'cmp_keep' },
+        occ_stock: { item: 'cmp_rep' },
+        occ_reuse: { item: 'cmp_reuse' },
+      },
+    };
+    setMatrix('MAT', hostMat);
+    setModel('MANIFEST', { v: { parts: [
+      { occId: 'occ_keep', comp: 'Keep Bracket', componentId: 'cmp_keep' },
+      { occId: 'occ_stock', comp: 'Stock Part', componentId: 'cmp_rep' },
+      { occId: 'occ_reuse', comp: 'Carrier Part', componentId: 'cmp_reuse' },
+    ] } });
+    setConfiguration('treeCfg', { kind: 'A' });
+    setBuilderDocs('_deliv', { bom: hostBom });
+
+    setCompositionMemberProvider(null);
+    const standaloneSpec = must(buildSpecFromMatrix({ kind: 'A' }), 'standalone spec');
+    setModel('BUILD', standaloneSpec);
+    const standaloneCsv = bomCsv();
+    const standaloneFiles = allFileParts().map(f => f.url).sort();
+    assert.deepEqual([...ownerBomMember().occurrences].sort(), ['occ_keep', 'occ_reuse', 'occ_stock']);
+    assert.equal(standaloneFiles.length, 3);
+
+    setProjectCompositionRules('mod-b', {
+      schemaVersion: 1,
+      project: 'mod-b',
+      interactions: [
+        { id: 'replace-stock', sourceProject: 'mod-b', action: 'replace', target: { project: 'host-proj', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_swap'] },
+        { id: 'reuse-carrier', sourceProject: 'mod-b', action: 'reuse', target: { project: 'host-proj', occurrenceId: 'occ_reuse' }, sourceOccurrences: ['occ_ctx_carrier'] },
+      ],
+    });
+    setCompositionMemberProvider(() => [{
+      project: 'mod-b',
+      role: 'contributor',
+      section: 'Mod B',
+      config: {},
+      occurrences: ['occ_swap', 'occ_ctx_carrier'],
+      rules: {
+        schemaVersion: 1,
+        project: 'mod-b',
+        interactions: [
+          { id: 'replace-stock', sourceProject: 'mod-b', action: 'replace', target: { project: 'host-proj', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_swap'] },
+          { id: 'reuse-carrier', sourceProject: 'mod-b', action: 'reuse', target: { project: 'host-proj', occurrenceId: 'occ_reuse' }, sourceOccurrences: ['occ_ctx_carrier'] },
+        ],
+      },
+    }]);
+
+    const combinedSpec = must(buildSpecFromMatrix({ kind: 'A' }), 'combined spec');
+    setModel('BUILD', combinedSpec);
+    assert.equal(combinedSpec.resolvedBuild?.ok, true);
+    assert.ok(combinedSpec.exclude?.has('occ|occ_stock'), 'replaced owner occurrence excluded from model BuildSpec');
+    assert.deepEqual([...ownerBomMember().occurrences].sort(), ['occ_keep', 'occ_reuse'], 'BOM consumes exact same upstream resolved occurrences');
+    assert.equal(currentBomRows().some(r => r.name === 'Stock Part'), false);
+    assert.equal(bomSections()[0]?.categories.flatMap(([, items]) => items).some(r => r.name === 'Stock Part'), false);
+    assert.equal(allFileParts().some(f => f.url.endsWith('stock.stl')), false, 'replaced part file dropped from downloads');
+
+    setCompositionMemberProvider(null);
+    clearProjectCompositionRules();
+    const restoredSpec = must(buildSpecFromMatrix({ kind: 'A' }), 'restored spec');
+    setModel('BUILD', restoredSpec);
+    assert.equal(bomCsv(), standaloneCsv, 'standalone CSV restored identically after removal');
+    assert.deepEqual(allFileParts().map(f => f.url).sort(), standaloneFiles, 'standalone files restored identically after removal');
+  } finally {
+    setCompositionMemberProvider(null);
+    clearProjectCompositionRules();
+    setProject('projKey', priorProj);
+    setMatrix('MAT', priorMat);
+    setModel('BUILD', priorBuild);
+    setModel('MANIFEST', priorManifest);
+  }
+});
+
+test('packaged native rules load through production matrix and sidecar paths across derived owner, standalone restoration, project switching, and refusals', async () => {
+  const { buildSpecFromMatrix, loadMatrix } = await import('./build-resolve.js');
+  const { reconcileMatrixWithManifest } = await import('./matrix-seed.js');
+  const { registerContributors, setBuildState } = await import('./boot.js');
+  const { applyCanonicalConfigureState } = await import('./configure-state.js');
+  const { contributorProblems, includedContributors, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
+  const { setBuilderDocs } = await import('./state-builder-docs.js');
+  const { allFileParts, bomCsv, currentBomRows } = await import('./bom.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorDsKey = PROJECT_STATE.dsKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorBuild = MODEL_STATE.BUILD;
+  const priorManifest = MODEL_STATE.MANIFEST;
+  const priorCfg = { ...CONFIGURATION_STATE.treeCfg };
+  const priorSize = CONFIGURATION_STATE.cfgSize ? { ...CONFIGURATION_STATE.cfgSize } : null;
+  const priorCells = MODEL_STATE.cells;
+  const priorRegistry = MODEL_STATE.registry;
+  const priorAddon = DATASETS['addon-pkg'];
+  const priorBad = DATASETS['addon-bad'];
+  const priorSidecar = DATASETS['addon-sidecar'];
+
+  const ownerGroup = new THREE.Group();
+  const stockMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10));
+  stockMesh.userData.seat = new THREE.Vector3(0, 0, 0);
+  const keepMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10));
+  keepMesh.userData.seat = new THREE.Vector3(5, 0, 0);
+
+  const slideMesh = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5));
+  slideMesh.position.set(10, 20, 0);
+  slideMesh.userData.seat = new THREE.Vector3(10, 20, 0);
+  const swapMesh = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5));
+  swapMesh.userData.seat = new THREE.Vector3(0, 0, 0);
+  const addonGroup = new THREE.Group();
+  const spreadParent = new THREE.Group();
+
+  let announceReady = (): void => {};
+  const waitReady = () => new Promise<void>(resolve => { announceReady = resolve; });
+
+  const ownerManifest = {
+    'v:1': {
+      parts: [
+        { occId: 'occ_keep', rel: ['Core:1', 'Core:1', 'Keep:1'], comp: 'Keep', componentId: 'cmp_keep', name: 'Keep Part' },
+        { occId: 'occ_stock', rel: ['Core:1', 'Core:1', 'Stock:1'], comp: 'Stock', componentId: 'cmp_stock', name: 'Stock Part' },
+      ],
+    },
+  };
+  const ownerMatrix = reconcileMatrixWithManifest({
+    version: 1,
+    axes: [
+      { id: 'with_host', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'kind', values: [{ code: 'A', default: true }, { code: '2' }] },
+      { id: 'family', values: [{ code: 'FI', default: true }] },
+      { id: 'vertical', values: [{ code: '20', default: true }] },
+      { id: 'horizontal', values: [{ code: '20', default: true }] },
+      { id: 'with_frame', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'with_addon', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+      { id: 'with_bad', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+      { id: 'with_sidecar', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+    ],
+    dimensions: [
+      { id: 'build_x', min: 250, max: 350, step: 50, default: 300 },
+      { id: 'build_y', min: 250, max: 350, step: 50, default: 300 },
+      { id: 'build_z', min: 250, max: 350, step: 50, default: 300 },
+    ],
+    sections: [],
+    rows: [],
+  }, ownerManifest).document;
+  const ownerBom = {
+    schemaVersion: 2,
+    data: [
+      { name: 'Keep Part', category: 'Parts', componentId: 'cmp_keep', url: 'https://example.invalid/keep.stl' },
+      { name: 'Stock Part', category: 'Parts', componentId: 'cmp_stock', url: 'https://example.invalid/stock.stl' },
+    ],
+    occurrences: { occ_keep: { item: 'cmp_keep' }, occ_stock: { item: 'cmp_stock' } },
+  };
+  const addonRules = {
+    schemaVersion: 1,
+    project: 'addon-pkg',
+    requires: [{ project: 'host-source', config: { kind: ['A'] }, dimensions: { build_x: { equals: 300 }, build_y: { equals: 300 } }, reason: 'Requires 300 mm kind A host.' }],
+    interactions: [
+      { id: 'replace-stock', sourceProject: 'addon-pkg', action: 'replace', target: { project: 'host-source', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_swap'] },
+      { id: 'shift-slide', sourceProject: 'addon-pkg', action: 'modify', target: { project: 'addon-pkg', occurrenceId: 'occ_slide' }, placement: { delta: [12.5, 0, 0] } },
+    ],
+  };
+  const addonMatrix = {
+    version: 1,
+    axes: [{ id: 'mode', values: [{ code: 'W', default: true }] }],
+    sections: [],
+    rows: [{ id: 'r_addon', name: 'Addon', cells: {}, occurrences: ['occ_swap', 'occ_slide'] }],
+    composition: addonRules,
+  };
+  const addonBom = {
+    schemaVersion: 2,
+    data: [
+      { name: 'Swap Unit', category: 'Parts', componentId: 'cmp_swap', url: 'https://example.invalid/swap.stl' },
+      { name: 'Slide Block', category: 'Hardware', componentId: 'cmp_slide' },
+    ],
+    occurrences: { occ_swap: { item: 'cmp_swap' }, occ_slide: { item: 'cmp_slide' } },
+  };
+  const sidecarRules = {
+    schemaVersion: 1,
+    project: 'addon-sidecar',
+    interactions: [{ id: 'sidecar-replace', sourceProject: 'addon-sidecar', action: 'replace', target: { project: 'host-source', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_side'] }],
+  };
+
+  try {
+    resetContributorsForTest();
+    registerContributors(syncContributors);
+    const baseDs = datasetRow({
+      id: 'derived-base', project: 'derived-base', seq: 'derived-base', base: 'variants/projects/derived-base/',
+      matrix: 'variants/projects/derived-base/decision_matrix.json', generated: 'frame',
+      printer: { id: 'derived-base', label: 'Derived Base', role: 'frame', source: 'host-source' },
+      derivedPaths: { bom: 'variants/projects/derived-base/derived/bom.json' },
+    });
+    const standaloneDs = datasetRow({
+      id: 'host-source', project: 'host-source', seq: 'host-source', base: 'variants/projects/host-source/',
+      matrix: 'variants/projects/host-source/decision_matrix.json',
+      derivedPaths: { bom: 'variants/projects/host-source/derived/bom.json' },
+    });
+    DATASETS['addon-pkg'] = datasetRow({
+      id: 'addon-pkg', project: 'addon-pkg', seq: 'addon-pkg', base: 'variants/projects/addon-pkg/',
+      matrix: 'variants/projects/addon-pkg/decision_matrix.json',
+      derivedPaths: { bom: 'variants/projects/addon-pkg/derived/bom.json' },
+    });
+    DATASETS['addon-bad'] = datasetRow({
+      id: 'addon-bad', project: 'addon-bad', seq: 'addon-bad', base: 'variants/projects/addon-bad/',
+      matrix: 'variants/projects/addon-bad/decision_matrix.json',
+      derivedPaths: { bom: 'variants/projects/addon-bad/derived/bom.json' },
+    });
+    DATASETS['addon-sidecar'] = datasetRow({
+      id: 'addon-sidecar', project: 'addon-sidecar', seq: 'addon-sidecar', base: 'variants/projects/addon-sidecar/',
+      matrix: 'variants/projects/addon-sidecar/decision_matrix.json',
+      derivedPaths: { bom: 'variants/projects/addon-sidecar/derived/bom.json' },
+    });
+
+    const files: Record<string, { status: number; body: unknown }> = {
+      'variants/projects/derived-base/decision_matrix.json': { status: 200, body: ownerMatrix },
+      'variants/projects/addon-pkg/decision_matrix.json': { status: 200, body: addonMatrix },
+      'variants/projects/addon-pkg/derived/bom.json': { status: 200, body: addonBom },
+      'variants/projects/addon-bad/decision_matrix.json': { status: 200, body: { ...addonMatrix, composition: { ...addonRules, project: 'wrong-id' } } },
+      'variants/projects/addon-sidecar/decision_matrix.json': { status: 200, body: { version: 1, axes: [], sections: [], rows: [{ id: 'rs', name: 'Side', cells: {}, occurrences: ['occ_side'] }] } },
+      'variants/projects/addon-sidecar/composition.json': { status: 200, body: sidecarRules },
+      'variants/projects/addon-sidecar/derived/bom.json': { status: 200, body: { schemaVersion: 2, data: [{ name: 'Side Unit', category: 'Parts', componentId: 'cmp_side' }], occurrences: { occ_side: { item: 'cmp_side' } } } },
+    };
+    globalThis.fetch = (async (url: string) => {
+      const key = String(url).split('?')[0] || '';
+      if (key.includes('_sequence') || key.includes('/load-sequence')) return { ok: true, status: 200, json: async () => ({ ok: true, doc: { seq: { steps: [], groups: [], roleGroup: {} } } }) };
+      const hit = files[key];
+      if (!hit) return { ok: false, status: 404, json: async () => ({}) };
+      return { ok: hit.status === 200, status: hit.status, json: async () => hit.body };
+    }) as unknown as typeof globalThis.fetch;
+
+    setProject('projKey', 'derived-base');
+    setProject('dsKey', 'derived-base');
+    setProject('DS', baseDs);
+    setModel('MANIFEST', ownerManifest);
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([
+      ['occ|occ_keep', { meshes: [keepMesh], name: 'Keep Part', occId: 'occ_keep', vi: 0, members: new Set([0]) } as never],
+      ['occ|occ_stock', { meshes: [stockMesh], name: 'Stock Part', occId: 'occ_stock', vi: 0, members: new Set([0]) } as never],
+    ]));
+    setBuilderDocs('_deliv', { bom: ownerBom });
+    setConfiguration('cfgSize', { build_x: 300, build_y: 300, build_z: 300 });
+
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: (project, cfg) => project === 'derived-base' ? [
+        ...(cfg['with_host'] !== 'N' ? [{ label: 'Host Guide', fields: ['with_host'], guide: true }] : []),
+        { label: 'Frame', fields: ['with_frame'], guide: false },
+        ...(cfg['with_addon'] !== 'N' ? [{ label: 'Native Addon', fields: ['with_addon'], guide: false, project: 'addon-pkg', pin: {} }] : []),
+        ...(cfg['with_bad'] !== 'N' ? [{ label: 'Bad Addon', fields: ['with_bad'], guide: false, project: 'addon-bad', pin: {} }] : []),
+        ...(cfg['with_sidecar'] !== 'N' ? [{ label: 'Sidecar Addon', fields: ['with_sidecar'], guide: false, project: 'addon-sidecar', pin: {} }] : []),
+      ] : null,
+    });
+
+    setContributorHooks({
+      loader: {},
+      loadDataset: async (_loader, id) => {
+        spreadParent.add(addonGroup);
+        if (id === 'addon-sidecar') {
+          return {
+            id, role: 'contributor' as const, ds: must(DATASETS[id], 'sidecar dataset'),
+            MANIFEST: { 's:1': { parts: [{ occId: 'occ_side', comp: 'Side', name: 'Side Unit' }] } },
+            MAT: null, BUILD: null, APPR: {}, MATERIAL_BINDINGS: {}, FACE_GROUPS: null,
+            registry: new Map([['occ|occ_side', { meshes: [new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2))], name: 'Side Unit', occId: 'occ_side' }]]),
+            variants: [], cells: [{ group: new THREE.Group(), vi: 0, vkey: 's:1' }],
+          } as never;
+        }
+        return {
+          id, role: 'contributor' as const, ds: must(DATASETS[id], 'addon dataset'),
+          MANIFEST: { 'a:1': { parts: [{ occId: 'occ_swap', comp: 'Swap', name: 'Swap Unit' }, { occId: 'occ_slide', comp: 'Slide', name: 'Slide Block' }] } },
+          MAT: null, BUILD: null, APPR: {}, MATERIAL_BINDINGS: {}, FACE_GROUPS: null,
+          registry: new Map([
+            ['occ|occ_swap', { meshes: [swapMesh], name: 'Swap Unit', occId: 'occ_swap' }],
+            ['occ|occ_slide', { meshes: [slideMesh], name: 'Slide Block', occId: 'occ_slide' }],
+          ]),
+          variants: [], cells: [{ group: addonGroup, vi: 0, vkey: 'a:1' }],
+        } as never;
+      },
+      ready: () => announceReady(),
+    });
+
+    await loadMatrix();
+    const standaloneSpec = must(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg), 'standalone base spec');
+    setBuildState(standaloneSpec);
+    applyCanonicalConfigureState();
+    const standaloneCsv = bomCsv();
+    const standaloneFiles = allFileParts().map(f => f.url).sort();
+    assert.equal(stockMesh.visible, true, 'standalone owner shows stock part');
+    assert.ok(currentBomRows().some(r => r.name === 'Stock Part'));
+
+    setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, with_addon: 'Y' });
+    const ready = waitReady();
+    const composedSpec = must(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg), 'composed spec');
+    setBuildState(composedSpec);
+    await ready;
+    setBuildState(MODEL_STATE.BUILD);
+    applyCanonicalConfigureState();
+
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, true, 'native matrix.composition resolved through derived owner sourceProject');
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.owner, 'derived-base');
+    assert.deepEqual(contributorProblems(), []);
+    assert.equal(stockMesh.visible, false, 'the replaced owner mesh is hidden in Configure');
+    assert.equal(swapMesh.visible, true);
+    assert.equal(slideMesh.position.x, 22.5, 'modified contributor mesh shifted by +12.5 mm');
+    assert.equal(currentBomRows().some(r => r.name === 'Stock Part'), false, 'replaced stock part dropped from BOM');
+    assert.ok(currentBomRows().some(r => r.name === 'Swap Unit' && r.section === 'Native Addon'));
+    assert.equal(allFileParts().some(f => f.url.endsWith('stock.stl')), false, 'replaced stock STL dropped from downloads');
+    assert.ok(allFileParts().some(f => f.url.endsWith('swap.stl')), 'replacement STL added to downloads');
+
+    setConfiguration('cfgSize', { build_x: 250, build_y: 250, build_z: 250 });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, false, 'unsupported 250 mm size refused');
+    assert.ok(contributorProblems().some(p => p.includes('Requires 300 mm kind A host')));
+    assert.equal(swapMesh.visible, false, 'refused contributor is hidden');
+    assert.equal(stockMesh.visible, true, 'refused contributor does not hide owner stock part');
+    assert.ok(currentBomRows().some(r => r.name === 'Stock Part'), 'refused contributor does not strip owner BOM');
+
+    setConfiguration('cfgSize', { build_x: 300, build_y: 300, build_z: 300 });
+    setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, with_addon: 'N' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(bomCsv(), standaloneCsv, 'standalone CSV restored identically when contributor toggled off');
+    assert.deepEqual(allFileParts().map(f => f.url).sort(), standaloneFiles, 'standalone downloads restored identically');
+    assert.equal(slideMesh.position.x, 10, 'contributor mesh restored to base seat when toggled off');
+    assert.equal(swapMesh.visible, false);
+
+    setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, with_bad: 'Y' });
+    const badReady = waitReady();
+    syncContributors();
+    await badReady;
+    assert.ok(contributorProblems().some(p => p.includes('composition rules are refused')), 'mismatched rules.project refused cleanly');
+
+    setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, with_bad: 'N', with_sidecar: 'Y' });
+    const sideReady = waitReady();
+    syncContributors();
+    await sideReady;
+    setBuildState(MODEL_STATE.BUILD);
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, true, 'sidecar composition.json loaded natively');
+    assert.equal(currentBomRows().some(r => r.name === 'Stock Part'), false);
+
+    setProject('projKey', 'host-source');
+    setProject('dsKey', 'host-source');
+    setProject('DS', standaloneDs);
+    syncContributors();
+    assert.equal(includedContributors().length, 0, 'project switch clears loaded contributors');
+    assert.deepEqual(contributorProblems(), [], 'project switch clears prior contributor errors');
+
+    files['variants/projects/host-source/decision_matrix.json'] = { status: 200, body: { ...ownerMatrix, composition: { schemaVersion: 99, project: 'host-source' } } };
+    await assert.rejects(loadMatrix(), /unsupported schemaVersion/, 'owner loadMatrix refuses invalid embedded composition rules');
+  } finally {
+    registerContributors(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setProject('dsKey', priorDsKey);
+    setMatrix('MAT', priorMat);
+    setModel('BUILD', priorBuild);
+    setModel('MANIFEST', priorManifest);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setModel('cells', priorCells);
+    setModel('registry', priorRegistry);
+    if (priorAddon) DATASETS['addon-pkg'] = priorAddon; else delete DATASETS['addon-pkg'];
+    if (priorBad) DATASETS['addon-bad'] = priorBad; else delete DATASETS['addon-bad'];
+    if (priorSidecar) DATASETS['addon-sidecar'] = priorSidecar; else delete DATASETS['addon-sidecar'];
+  }
+});
+
+test('resolved datum seating shifts the contributor cell once, keeps local modify shifts, restores on toggles, and refuses an unsupported fit', async () => {
+  const { buildSpecFromMatrix } = await import('./build-resolve.js');
+  const { registerContributors, setBuildState } = await import('./boot.js');
+  const { applyCanonicalConfigureState } = await import('./configure-state.js');
+  const { contributorProblems, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorDsKey = PROJECT_STATE.dsKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorBuild = MODEL_STATE.BUILD;
+  const priorManifest = MODEL_STATE.MANIFEST;
+  const priorCfg = { ...CONFIGURATION_STATE.treeCfg };
+  const priorSize = CONFIGURATION_STATE.cfgSize ? { ...CONFIGURATION_STATE.cfgSize } : null;
+  const priorCells = MODEL_STATE.cells;
+  const priorRegistry = MODEL_STATE.registry;
+  const priorSeatAddon = DATASETS['seat-addon'];
+
+  const ownerGroup = new THREE.Group();
+  ownerGroup.position.set(12, -8, 5);
+  const beamNear = new THREE.Mesh(new THREE.BoxGeometry(280, 20, 20));
+  beamNear.position.set(0, 220, 0);
+  beamNear.userData.seat = beamNear.position.clone();
+  const beamFar = new THREE.Mesh(new THREE.BoxGeometry(280, 20, 20));
+  beamFar.position.set(0, 226, 0);
+  beamFar.userData.seat = beamFar.position.clone();
+  const beamShort = new THREE.Mesh(new THREE.BoxGeometry(230, 20, 20));
+  beamShort.position.set(0, 195, 0);
+  beamShort.userData.seat = beamShort.position.clone();
+  const stockMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10));
+  stockMesh.userData.seat = new THREE.Vector3(0, 0, 0);
+  ownerGroup.add(beamNear, beamFar, beamShort, stockMesh);
+
+  const addonGroup = new THREE.Group();
+  const spreadParent = new THREE.Group();
+  spreadParent.add(ownerGroup, addonGroup);
+  const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 10));
+  bodyMesh.position.set(56.5, 210, 0);
+  bodyMesh.userData.seat = bodyMesh.position.clone();
+  const slideRight = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 8));
+  slideRight.position.set(83, 203.1, -6.5);
+  slideRight.userData.seat = slideRight.position.clone();
+  const slideLeft = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 8));
+  slideLeft.position.set(-83, 203.1, 6.5);
+  slideLeft.userData.seat = slideLeft.position.clone();
+  addonGroup.add(bodyMesh, slideRight, slideLeft);
+
+  let announceReady = (): void => {};
+  const waitReady = () => new Promise<void>(resolve => { announceReady = resolve; });
+
+  const ownerManifest = {
+    'v:1': {
+      parts: [
+        { occId: 'occ_beam_near', comp: 'BeamNear', path: 'Base:1+BeamNear:1', m: [1,0,0,0, 0,1,0,22, 0,0,1,0, 0,0,0,1] },
+        { occId: 'occ_beam_far', comp: 'BeamFar', path: 'Base:1+BeamFar:1', m: [1,0,0,0, 0,1,0,22.6, 0,0,1,0, 0,0,0,1] },
+        { occId: 'occ_beam_short', comp: 'BeamShort', path: 'Base:1+BeamShort:1', m: [1,0,0,0, 0,1,0,19.5, 0,0,1,0, 0,0,0,1] },
+        { occId: 'occ_stock', comp: 'Stock', path: 'Rear:1+Stock:1', m: [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] },
+      ],
+    },
+  };
+  const ownerMatrix = {
+    version: 1,
+    axes: [
+      { id: 'layout', values: [{ code: 'NEAR', default: true }, { code: 'FAR' }, { code: 'SHORT' }] },
+      { id: 'with_addon', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+    ],
+    sections: [],
+    rows: [
+      { id: 'r_near', name: 'Near beam', cells: { layout: { NEAR: 'need' } }, occurrences: ['occ_beam_near', 'occ_stock'] },
+      { id: 'r_far', name: 'Far beam', cells: { layout: { FAR: 'need' } }, occurrences: ['occ_beam_far', 'occ_stock'] },
+      { id: 'r_short', name: 'Short beam', cells: { layout: { SHORT: 'need' } }, occurrences: ['occ_beam_short', 'occ_stock'] },
+    ],
+  };
+  const addonRules = {
+    schemaVersion: 1,
+    project: 'seat-addon',
+    seats: [{
+      id: 'seat-on-beam',
+      match: 'active',
+      targets: [
+        { project: 'host-source', occurrenceId: 'occ_beam_near' },
+        { project: 'host-source', occurrenceId: 'occ_beam_far' },
+        { project: 'host-source', occurrenceId: 'occ_beam_short' },
+      ],
+      referenceBounds: { min: [-140, 209.999, -10.001], max: [140, 230.001, 10.001] },
+      toleranceMm: 0.05,
+    }],
+    interactions: [
+      { id: 'rep-stock', sourceProject: 'seat-addon', action: 'replace', target: { project: 'host-source', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_body'] },
+      { id: 'shift-r', sourceProject: 'seat-addon', action: 'modify', target: { project: 'seat-addon', occurrenceId: 'occ_slide_r' }, placement: { delta: [12.5, 0, 0] } },
+      { id: 'shift-l', sourceProject: 'seat-addon', action: 'modify', target: { project: 'seat-addon', occurrenceId: 'occ_slide_l' }, placement: { delta: [-12.5, 0, 0] } },
+    ],
+  };
+  const addonMatrix = {
+    version: 1,
+    axes: [{ id: 'mode', values: [{ code: 'A', default: true }] }],
+    sections: [],
+    rows: [{ id: 'r_addon', name: 'Addon', cells: {}, occurrences: ['occ_body', 'occ_slide_r', 'occ_slide_l'] }],
+    composition: addonRules,
+  };
+  const addonManifest = {
+    'a:1': {
+      parts: [
+        { occId: 'occ_body', comp: 'Body', path: 'Addon:1+Body:1', m: [1,0,0,5.65, 0,1,0,21, 0,0,1,0, 0,0,0,1] },
+        { occId: 'occ_slide_r', comp: 'SlideR', path: 'Addon:1+SlideR:1', m: [1,0,0,8.3, 0,1,0,20.31, 0,0,1,-0.65, 0,0,0,1] },
+        { occId: 'occ_slide_l', comp: 'SlideL', path: 'Addon:1+SlideL:1', m: [1,0,0,-8.3, 0,1,0,20.31, 0,0,1,0.65, 0,0,0,1] },
+      ],
+    },
+  };
+
+  try {
+    resetContributorsForTest();
+    registerContributors(syncContributors);
+    const hostDs = datasetRow({
+      id: 'host-base', project: 'host-base', seq: 'host-base', base: 'variants/projects/host-base/',
+      matrix: 'variants/projects/host-base/decision_matrix.json',
+      printer: { id: 'host-base', label: 'Host Base', role: 'frame', source: 'host-source' },
+      derivedPaths: { bom: '' },
+    });
+    DATASETS['seat-addon'] = datasetRow({
+      id: 'seat-addon', project: 'seat-addon', seq: 'seat-addon', base: 'variants/projects/seat-addon/',
+      matrix: 'variants/projects/seat-addon/decision_matrix.json', derivedPaths: { bom: '' },
+    });
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('decision_matrix.json')) return { ok: true, status: 200, json: async () => addonMatrix };
+      if (String(url).includes('_sequence') || String(url).includes('/load-sequence')) return { ok: true, status: 200, json: async () => ({ ok: true, doc: { seq: { steps: [], groups: [], roleGroup: {} } } }) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof globalThis.fetch;
+
+    setProject('projKey', 'host-base');
+    setProject('dsKey', 'host-base');
+    setProject('DS', hostDs);
+    setMatrix('MAT', ownerMatrix as never);
+    setModel('MANIFEST', ownerManifest as never);
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([
+      ['occ|occ_beam_near', { meshes: [beamNear], name: 'BeamNear', occId: 'occ_beam_near', vi: 0, members: new Set([0]) } as never],
+      ['occ|occ_beam_far', { meshes: [beamFar], name: 'BeamFar', occId: 'occ_beam_far', vi: 0, members: new Set([0]) } as never],
+      ['occ|occ_beam_short', { meshes: [beamShort], name: 'BeamShort', occId: 'occ_beam_short', vi: 0, members: new Set([0]) } as never],
+      ['occ|occ_stock', { meshes: [stockMesh], name: 'Stock', occId: 'occ_stock', vi: 0, members: new Set([0]) } as never],
+    ]));
+
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [
+        { label: 'Host', fields: [], guide: true },
+        { label: 'Seat Addon', fields: ['with_addon'], guide: false, project: 'seat-addon', pin: {} },
+      ],
+    });
+    setContributorHooks({
+      loader: {},
+      loadDataset: async (_loader, id) => ({
+        id, role: 'contributor' as const, ds: must(DATASETS[id], 'seat addon dataset'),
+        MANIFEST: addonManifest, MAT: null, BUILD: null, APPR: {}, MATERIAL_BINDINGS: {}, FACE_GROUPS: null,
+        registry: new Map([
+          ['occ|occ_body', { meshes: [bodyMesh], name: 'Body', occId: 'occ_body' }],
+          ['occ|occ_slide_r', { meshes: [slideRight], name: 'SlideR', occId: 'occ_slide_r' }],
+          ['occ|occ_slide_l', { meshes: [slideLeft], name: 'SlideL', occId: 'occ_slide_l' }],
+        ]),
+        variants: [], cells: [{ group: addonGroup, vi: 0, vkey: 'a:1' }],
+      } as never),
+      ready: () => announceReady(),
+    });
+
+    setConfiguration('treeCfg', { layout: 'NEAR', with_addon: 'Y' });
+    const ready = waitReady();
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    await ready;
+    setBuildState(MODEL_STATE.BUILD);
+    applyCanonicalConfigureState();
+
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, true);
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(addonGroup.position.clone().sub(ownerGroup.position).toArray().map(v => +v.toFixed(4)), [0, 0, 0]);
+    assert.equal(slideRight.position.x, 95.5);
+    assert.equal(slideLeft.position.x, -95.5);
+
+    setConfiguration('treeCfg', { layout: 'FAR', with_addon: 'Y' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, true);
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(addonGroup.position.clone().sub(ownerGroup.position).toArray().map(v => +v.toFixed(4)), [0, 6, 0]);
+    assert.equal(bodyMesh.position.y, 210, 'the local body position is unchanged and the 6 mm shift lives once on the cell');
+    assert.equal(slideRight.position.x, 95.5);
+    assert.equal(slideRight.position.y, 203.1);
+    assert.equal(slideLeft.position.x, -95.5);
+    assert.equal(slideLeft.position.y, 203.1);
+
+    setConfiguration('treeCfg', { layout: 'SHORT', with_addon: 'Y' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, false, 'a mismatched 230 mm carrier datum fails the fit check');
+    assert.ok(MODEL_STATE.BUILD?.resolvedBuild?.conflicts.some(c => c.code === 'placement-conflict'));
+    assert.ok(contributorProblems().some(msg => msg.includes('280.0') && msg.includes('230.0')));
+    assert.equal(bodyMesh.visible, false);
+    assert.equal(stockMesh.visible, true, 'refused fit preserves owner occurrence');
+    assert.deepEqual(addonGroup.position.clone().sub(ownerGroup.position).toArray(), [0, 0, 0]);
+
+    setConfiguration('treeCfg', { layout: 'NEAR', with_addon: 'Y' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(MODEL_STATE.BUILD?.resolvedBuild?.ok, true, 'toggling back to the near layout restores the seated build');
+    assert.equal(bodyMesh.visible, true);
+    assert.deepEqual(addonGroup.position.clone().sub(ownerGroup.position).toArray().map(v => +v.toFixed(4)), [0, 0, 0]);
+
+    setConfiguration('treeCfg', { layout: 'FAR', with_addon: 'N' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(bodyMesh.visible, false);
+    assert.equal(slideRight.position.x, 83, 'toggling the contributor off restores the slide base seat');
+    assert.deepEqual(addonGroup.position.clone().sub(ownerGroup.position).toArray(), [0, 0, 0], 'toggling contributor off resets cell transform');
+  } finally {
+    registerContributors(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setProject('dsKey', priorDsKey);
+    setMatrix('MAT', priorMat);
+    setModel('BUILD', priorBuild);
+    setModel('MANIFEST', priorManifest);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setModel('cells', priorCells);
+    setModel('registry', priorRegistry);
+    if (priorSeatAddon) DATASETS['seat-addon'] = priorSeatAddon; else delete DATASETS['seat-addon'];
+  }
+});
+test('an add-on tab answer drives its composition member, its resolved occurrences and its BOM rows', async () => {
+  const { buildSpecFromMatrix } = await import('./build-resolve.js');
+  const { registerContributors, setBuildState } = await import('./boot.js');
+  const { applyCanonicalConfigureState } = await import('./configure-state.js');
+  const { contributorProblems, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
+  const { setBuilderDocs } = await import('./state-builder-docs.js');
+  const { currentBomRows } = await import('./bom.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorDsKey = PROJECT_STATE.dsKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorBuild = MODEL_STATE.BUILD;
+  const priorManifest = MODEL_STATE.MANIFEST;
+  const priorCfg = { ...CONFIGURATION_STATE.treeCfg };
+  const priorCells = MODEL_STATE.cells;
+  const priorRegistry = MODEL_STATE.registry;
+  const priorStyleAddon = DATASETS['style-addon'];
+
+  const ownerGroup = new THREE.Group();
+  const beamMesh = new THREE.Mesh(new THREE.BoxGeometry(100, 10, 10));
+  beamMesh.userData.seat = beamMesh.position.clone();
+  const stockMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10));
+  stockMesh.position.set(0, 20, 0);
+  stockMesh.userData.seat = stockMesh.position.clone();
+  ownerGroup.add(beamMesh, stockMesh);
+  const addonGroup = new THREE.Group();
+  const plainMesh = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4));
+  plainMesh.userData.seat = plainMesh.position.clone();
+  const handleMesh = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4));
+  handleMesh.userData.seat = handleMesh.position.clone();
+  addonGroup.add(plainMesh, handleMesh);
+  new THREE.Group().add(ownerGroup, addonGroup);
+
+  let announceReady = (): void => {};
+  const waitReady = () => new Promise<void>(resolve => { announceReady = resolve; });
+
+  const addonMatrix = {
+    version: 1,
+    axes: [{ id: 'addon_style', values: [{ code: 'P', default: true }, { code: 'H' }] }],
+    sections: [],
+    rows: [
+      { id: 'r_plain', name: 'Plain', cells: { addon_style: { P: 'need' } }, occurrences: ['occ_plain'] },
+      { id: 'r_handle', name: 'Handle', cells: { addon_style: { H: 'need' } }, occurrences: ['occ_handle'] },
+    ],
+    composition: {
+      schemaVersion: 1,
+      project: 'style-addon',
+      seats: [{ id: 'seat-on-beam', target: { project: 'tab-base', occurrenceId: 'occ_beam' }, referenceBounds: { min: [-50, -5, -5], max: [50, 5, 5] } }],
+      interactions: [
+        { id: 'swap-plain', sourceProject: 'style-addon', action: 'replace', sourceWhen: { addon_style: ['P'] }, target: { project: 'tab-base', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_plain'] },
+        { id: 'swap-handle', sourceProject: 'style-addon', action: 'replace', sourceWhen: { addon_style: ['H'] }, target: { project: 'tab-base', occurrenceId: 'occ_stock' }, replacementOccurrences: ['occ_handle'] },
+      ],
+    },
+  };
+  const addonBom = {
+    schemaVersion: 2,
+    data: [
+      { name: 'Plain Part', category: 'Parts', componentId: 'cmp_plain' },
+      { name: 'Handle Part', category: 'Parts', componentId: 'cmp_handle' },
+    ],
+    occurrences: { occ_plain: { item: 'cmp_plain' }, occ_handle: { item: 'cmp_handle' } },
+  };
+
+  try {
+    resetContributorsForTest();
+    registerContributors(syncContributors);
+    DATASETS['style-addon'] = datasetRow({
+      id: 'style-addon', project: 'style-addon', seq: 'style-addon', base: 'variants/projects/style-addon/',
+      matrix: 'variants/projects/style-addon/decision_matrix.json', derivedPaths: { bom: 'variants/projects/style-addon/derived/bom.json' },
+    });
+    globalThis.fetch = (async (url: string) => {
+      const key = String(url);
+      if (key.includes('decision_matrix.json')) return { ok: true, status: 200, json: async () => addonMatrix };
+      if (key.includes('derived/bom.json')) return { ok: true, status: 200, json: async () => addonBom };
+      if (key.includes('_sequence') || key.includes('/load-sequence')) return { ok: true, status: 200, json: async () => ({ ok: true, doc: { seq: { steps: [], groups: [], roleGroup: {} } } }) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof globalThis.fetch;
+
+    setProject('projKey', 'tab-base');
+    setProject('dsKey', 'tab-base');
+    setProject('DS', datasetRow({ id: 'tab-base', project: 'tab-base', seq: 'tab-base', derivedPaths: { bom: '' } }));
+    setMatrix('MAT', {
+      version: 1,
+      tabs: [{ id: 'addon', label: 'Style Addon', include: 'with_addon' }],
+      axes: [
+        { id: 'with_addon', tab: 'addon', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+        { id: 'addon_style', tab: 'addon', values: [{ code: 'P', default: true }, { code: 'H' }] },
+      ],
+      sections: [],
+      rows: [{ id: 'r_base', name: 'Base', cells: {}, occurrences: ['occ_beam', 'occ_stock'] }],
+    });
+    setModel('MANIFEST', { 'v:1': { parts: [
+      { occId: 'occ_beam', comp: 'Beam', name: 'Beam', componentId: 'cmp_beam' },
+      { occId: 'occ_stock', comp: 'Stock', name: 'Stock Part', componentId: 'cmp_stock' },
+    ] } });
+    setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [
+      { name: 'Beam', category: 'Parts', componentId: 'cmp_beam' },
+      { name: 'Stock Part', category: 'Parts', componentId: 'cmp_stock' },
+    ], occurrences: { occ_beam: { item: 'cmp_beam' }, occ_stock: { item: 'cmp_stock' } } } });
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([
+      ['occ|occ_beam', { meshes: [beamMesh], name: 'Beam', occId: 'occ_beam', vi: 0, members: new Set([0]) } as never],
+      ['occ|occ_stock', { meshes: [stockMesh], name: 'Stock Part', occId: 'occ_stock', vi: 0, members: new Set([0]) } as never],
+    ]));
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [
+        { label: 'Base', fields: [], guide: true },
+        { label: 'Style Addon', fields: ['with_addon'], guide: false, project: 'style-addon', pin: {} },
+      ],
+    });
+    setContributorHooks({
+      loader: {},
+      loadDataset: async (_loader, id) => ({
+        id, role: 'contributor' as const, ds: must(DATASETS[id], 'style addon dataset'),
+        MANIFEST: {},
+        MAT: null, BUILD: null, APPR: {}, MATERIAL_BINDINGS: {}, FACE_GROUPS: null,
+        registry: new Map([
+          ['occ|occ_plain', { meshes: [plainMesh], name: 'Plain Part', occId: 'occ_plain' }],
+          ['occ|occ_handle', { meshes: [handleMesh], name: 'Handle Part', occId: 'occ_handle' }],
+        ]),
+        variants: [], cells: [{ group: addonGroup, vi: 0, vkey: 'a:1' }],
+      } as never),
+      ready: () => announceReady(),
+    });
+
+    const pick = (answer: string) => {
+      setConfiguration('treeCfg', { with_addon: 'Y', addon_style: answer });
+      setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+      applyCanonicalConfigureState();
+    };
+    setConfiguration('treeCfg', { with_addon: 'Y', addon_style: 'H' });
+    const ready = waitReady();
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    await ready;
+    pick('H');
+
+    const resolved = must(MODEL_STATE.BUILD?.resolvedBuild, 'the resolved build');
+    assert.equal(resolved.ok, true);
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual([...must(resolved.byProject.get('style-addon'), 'the add-on projection').purchasable], ['occ_handle'], 'the tab answer reaches the add-on member');
+    assert.deepEqual(currentBomRows().map(row => [row.name, row.section]), [['Beam', 'Base'], ['Handle Part', 'Style Addon']]);
+    assert.equal(stockMesh.visible, false, 'the replaced base part is hidden in Configure');
+    assert.equal(handleMesh.visible, true);
+    assert.equal(plainMesh.visible, false);
+
+    pick('P');
+    assert.deepEqual([...must(MODEL_STATE.BUILD?.resolvedBuild?.byProject.get('style-addon'), 'the add-on projection').purchasable], ['occ_plain']);
+    assert.deepEqual(currentBomRows().map(row => row.name), ['Beam', 'Plain Part']);
+    assert.equal(plainMesh.visible, true);
+    assert.equal(handleMesh.visible, false);
+
+    setConfiguration('treeCfg', { with_addon: 'N', addon_style: 'P' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.deepEqual(currentBomRows().map(row => row.name), ['Beam', 'Stock Part'], 'leaving the add-on out restores the base BOM');
+    assert.equal(stockMesh.visible, true, 'and shows the base part again');
+  } finally {
+    registerContributors(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setProject('dsKey', priorDsKey);
+    setMatrix('MAT', priorMat);
+    setModel('BUILD', priorBuild);
+    setModel('MANIFEST', priorManifest);
+    setConfiguration('treeCfg', priorCfg);
+    setModel('cells', priorCells);
+    setModel('registry', priorRegistry);
+    if (priorStyleAddon) DATASETS['style-addon'] = priorStyleAddon; else delete DATASETS['style-addon'];
+  }
+});
+
+test('composition fixes: owner modify delta, mount stack removal, project switch cache reset, and x-beam datum bounds', async () => {
+  const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+  const { SURFACES_STATE, setSurfaces } = await import('./state-surfaces.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { includedContributors, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { registerContributors, setBuildState } = await import('./boot.js');
+  const { buildSpecFromMatrix } = await import('./build-resolve.js');
+  const { applyCanonicalConfigureState } = await import('./configure-state.js');
+  const { setSizingDocument, sizedDatumBounds } = await import('./configure-sizing.js');
+  const { setDimensionSurfaceGate } = await import('./dimensions.js');
+  await import('./gantry-sizing.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS;
+  const priorProj = PROJECT_STATE.projKey;
+  const priorDsKey = PROJECT_STATE.dsKey;
+  const priorMat = MATRIX_STATE.MAT;
+  const priorBuild = MODEL_STATE.BUILD;
+  const priorManifest = MODEL_STATE.MANIFEST;
+  const priorCfg = CONFIGURATION_STATE.treeCfg;
+  const priorSize = CONFIGURATION_STATE.cfgSize;
+  const priorCells = MODEL_STATE.cells;
+  const priorRegistry = MODEL_STATE.registry;
+  const priorConfigOn = SURFACES_STATE.configOn;
+  const priorMountAddon = DATASETS['mount-mod'];
+
+  const ownerMat = {
+    version: 1, sections: [],
+    axes: [{ id: 'with_mod', values: [{ code: 'N', default: true }, { code: 'Y' }] }],
+    seats: [
+      { id: 'seat-a', at: [10, 0, 0] as [number, number, number] },
+      { id: 'seat-b', at: [20, 0, 0] as [number, number, number] },
+    ],
+    dimensions: [
+      { id: 'build_x', min: 200, max: 400, step: 50, default: 250, surface: 'builder.configure-sizing' },
+      { id: 'build_y', min: 200, max: 400, step: 50, default: 250, surface: 'builder.configure-sizing' },
+    ],
+    rows: [
+      { id: 'r_base', kind: 'part', occurrences: ['occ_shift'], cells: {} },
+    ],
+  };
+  const addonMat = {
+    version: 1, sections: [],
+    axes: [{ id: 'kind', values: [{ code: 'A', default: true }] }],
+    mount: { seats: ['seat-a', 'seat-b'], stack: ['Clip*'], at: [0, 0, 0] },
+    rows: [{ id: 'r_clip', kind: 'part', occurrences: ['occ_clip', 'occ_pad'], cells: { kind: { A: 'need' } } }],
+    composition: {
+      schemaVersion: 1,
+      project: 'mount-mod',
+      interactions: [
+        { id: 'shift-owner', sourceProject: 'mount-mod', action: 'modify', target: { project: 'owner-a', occurrenceId: 'occ_shift' }, placement: { delta: [3, 0, 0] } },
+        { id: 'drop-clip', sourceProject: 'mount-mod', action: 'remove', target: { project: 'mount-mod', occurrenceId: 'occ_clip' } },
+        { id: 'shift-pad', sourceProject: 'mount-mod', action: 'modify', target: { project: 'mount-mod', occurrenceId: 'occ_pad' }, placement: { delta: [3, 0, 0] } },
+      ],
+    },
+  };
+
+  DATASETS['mount-mod'] = datasetRow({ id: 'mount-mod', base: 'mount-mod/', matrix: 'mount-mod/decision_matrix.json', derivedPaths: {}, partNames: false });
+  globalThis.fetch = ((input: string | URL) => {
+    const url = String(input);
+    if (url.endsWith('mount-mod/decision_matrix.json')) return Promise.resolve(new Response(JSON.stringify(addonMat), { status: 200 }));
+    return Promise.resolve(new Response('', { status: 404 }));
+  }) as typeof fetch;
+
+  const shiftMesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+  shiftMesh.position.set(5, 0, 0);
+  shiftMesh.userData = { seat: new THREE.Vector3(5, 0, 0), cellVi: 0 };
+  const ownerGroup = new THREE.Group();
+  ownerGroup.add(shiftMesh);
+
+  const clipMesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+  clipMesh.name = 'RemovedClip';
+  clipMesh.userData = { seat: new THREE.Vector3(0, 0, 0), cellVi: 0 };
+  const padMesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+  padMesh.name = 'KeptPad';
+  padMesh.userData = { seat: new THREE.Vector3(0, 0, 0), cellVi: 0 };
+  const addonGroup = new THREE.Group();
+  addonGroup.add(clipMesh, padMesh);
+
+  let loadCount = 0;
+  let readyDone: (() => void) | null = null;
+  const waitReady = () => new Promise<void>(resolve => { readyDone = resolve; });
+
+  try {
+    resetContributorsForTest();
+    registerContributors(syncContributors);
+    const dsA = datasetRow({ id: 'owner-a', base: 'owner-a/' });
+    const dsB = datasetRow({ id: 'owner-b', base: 'owner-b/' });
+    setProject('DS', dsA);
+    setProject('projKey', 'owner-a');
+    setProject('dsKey', 'owner-a');
+    setMatrix('MAT', ownerMat as never);
+    setModel('MANIFEST', { 'v:1': { parts: [{ occId: 'occ_shift', comp: 'Shift', name: 'Shift' }] } });
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([['occ|occ_shift', { meshes: [shiftMesh], name: 'Shift', occId: 'occ_shift', vi: 0, members: new Set([0]) } as never]]));
+    setSlots([anchorSlot()]);
+
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [
+        { label: 'Owner', fields: [], guide: true },
+        { label: 'Mount Mod', fields: ['with_mod'], guide: false, project: 'mount-mod', pin: {} },
+      ],
+    });
+    setContributorHooks({
+      loader: {},
+      loadDataset: async (_loader, id) => {
+        loadCount += 1;
+        const slot = contributorSlot(id, must(DATASETS[id], 'mount-mod dataset'));
+        slot.MANIFEST = {};
+        slot.registry = new Map([
+          ['occ|occ_clip', { meshes: [clipMesh], name: 'Clip', occId: 'occ_clip', path: 'Clip:1' } as never],
+          ['occ|occ_pad', { meshes: [padMesh], name: 'ClipPad', occId: 'occ_pad', path: 'ClipPad:1' } as never],
+        ]);
+        slot.cells = [{ group: addonGroup, vi: 0, vkey: 'a:1' } as never];
+        setSlots([...slots(), slot]);
+        return slot;
+      },
+      ready: () => { readyDone?.(); readyDone = null; },
+    });
+
+    setConfiguration('treeCfg', { with_mod: 'Y' });
+    const firstReady = waitReady();
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    await firstReady;
+    applyCanonicalConfigureState();
+
+    const mounted = includedContributors()[0]?.contributor;
+    assert.ok(mounted, 'mount add-on loaded');
+    assert.equal(mounted.mounted?.groups.length, 2, 'two seat groups built');
+    assert.deepEqual(mounted.mounted?.groups.map(group => group.children.map(child => child.name)), [['KeptPad'], ['KeptPad']],
+      'removed mounted occurrence is absent from every seat stack');
+    assert.deepEqual(mounted.mounted?.groups.map(group => group.children[0]?.position.x), [3, 3],
+      'mounted copies apply composition placement modifications');
+    assert.equal(shiftMesh.position.x, 8, 'owner placement modify delta moves the owner mesh in Configure');
+    applyCanonicalConfigureState();
+    assert.equal(shiftMesh.position.x, 8, 'repeated canonical Configure calls do not drift the owner mesh');
+    assert.deepEqual(mounted.mounted?.groups.map(group => group.children[0]?.position.x), [3, 3],
+      'mounted copies keep their modified position across repeated canonical Configure calls');
+
+    setConfiguration('treeCfg', { with_mod: 'N' });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    applyCanonicalConfigureState();
+    assert.equal(shiftMesh.position.x, 5, 'leaving the add-on out restores the owner mesh position');
+
+    setConfiguration('treeCfg', { with_mod: 'Y' });
+    setProject('DS', dsB);
+    setSlots([anchorSlot()]);
+    setProject('DS', dsA);
+    setSlots([anchorSlot()]);
+    assert.equal(includedContributors().length, 0, 'switching projects clears stale contributors absent from slots()');
+    const reloadReady = waitReady();
+    syncContributors();
+    await reloadReady;
+    assert.equal(loadCount, 2, 'returning to project A reloads and registers the contributor slot again');
+    assert.ok(slots().some(slot => slot.id === 'mount-mod'), 'reloaded contributor is registered in slots()');
+
+    setDimensionSurfaceGate({ available: () => true, offered: () => true });
+    setSurfaces('configOn', false);
+    setConfiguration('cfgSize', { build_x: 350, build_y: 250 });
+    setSizingDocument({
+      schema: 1, baselineMm: 250, containers: {},
+      parts: { occ_xbeam: { member: { family: '*', role: 'x-beam', lengthMm: 330 } } },
+      belts: {
+        awd: { nodes: [], topology: { tangents: [], arcsByNode: {} } },
+        '2wd': { nodes: [], topology: { tangents: [], arcsByNode: {} } },
+      },
+    }, 'owner-a/');
+    const xBeamBox = sizedDatumBounds('occ_xbeam', '', () => ({ min: [-165, 13.5, -10], max: [165, 33.5, 10] }));
+    assert.deepEqual(xBeamBox, { min: [-215, 13.5, -10], max: [215, 33.5, 10] },
+      'x-beam datum bounds follow the selected build_x outside Configure');
+
+    setDimensionSurfaceGate(null);
+    setSizingDocument(null);
+    resetContributorsForTest();
+    const datumGroup = new THREE.Group();
+    const datumPart = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+    datumPart.position.set(5, 0, 0);
+    datumPart.userData = { seat: new THREE.Vector3(5, 0, 0), cellVi: 0 };
+    datumGroup.add(datumPart);
+    const datumMat = {
+      version: 1, sections: [],
+      axes: [{ id: 'kind', values: [{ code: 'A', default: true }] }],
+      rows: [{ id: 'r_d', kind: 'part', occurrences: ['occ_d'], cells: { kind: { A: 'need' } } }],
+      composition: {
+        schemaVersion: 1,
+        project: 'mount-mod',
+        seats: [{ id: 'seat-shifted', target: { project: 'owner-a', occurrenceId: 'occ_shift' }, sourceOccurrence: 'occ_d', toleranceMm: 0.05 }],
+        interactions: [
+          { id: 'shift-target', sourceProject: 'mount-mod', action: 'modify', target: { project: 'owner-a', occurrenceId: 'occ_shift' }, placement: { delta: [3, 0, 0] } },
+          { id: 'shift-source', sourceProject: 'mount-mod', action: 'modify', target: { project: 'mount-mod', occurrenceId: 'occ_d' }, placement: { delta: [3, 0, 0] } },
+        ],
+      },
+    };
+    globalThis.fetch = ((input: string | URL) => {
+      if (String(input).endsWith('mount-mod/decision_matrix.json')) return Promise.resolve(new Response(JSON.stringify(datumMat), { status: 200 }));
+      return Promise.resolve(new Response('', { status: 404 }));
+    }) as typeof fetch;
+    setContributorHooks({
+      loader: {},
+      loadDataset: async (_loader, id) => {
+        const slot = contributorSlot(id, must(DATASETS[id], 'mount-mod dataset'));
+        slot.MANIFEST = {};
+        slot.registry = new Map([['occ|occ_d', { meshes: [datumPart], name: 'DatumPart', occId: 'occ_d', path: 'DatumPart:1' } as never]]);
+        slot.cells = [{ group: datumGroup, vi: 0, vkey: 'a:1' } as never];
+        setSlots([...slots(), slot]);
+        return slot;
+      },
+      ready: () => { readyDone?.(); readyDone = null; },
+    });
+    setSlots([anchorSlot()]);
+    setConfiguration('treeCfg', { with_mod: 'Y' });
+    const datumReady = waitReady();
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    await datumReady;
+    applyCanonicalConfigureState();
+    assert.equal(shiftMesh.position.x, 8, 'owner beam stands at its modified position on the first canonical pass');
+    assert.equal(datumGroup.position.x + datumPart.position.x, 8, 'source datum modification is applied before datum seating on the first pass');
+    applyCanonicalConfigureState();
+    assert.equal(datumGroup.position.x + datumPart.position.x, 8, 'repeated canonical pass stays aligned');
+  } finally {
+    setDimensionSurfaceGate(null);
+    setSizingDocument(null);
+    registerContributors(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setSurfaces('configOn', priorConfigOn);
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setProject('dsKey', priorDsKey);
+    setMatrix('MAT', priorMat);
+    setModel('BUILD', priorBuild);
+    setModel('MANIFEST', priorManifest);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setModel('cells', priorCells);
+    setModel('registry', priorRegistry);
+    if (priorMountAddon) DATASETS['mount-mod'] = priorMountAddon; else delete DATASETS['mount-mod'];
+  }
+});
