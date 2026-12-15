@@ -189,7 +189,7 @@ function missingCards(report: string, settings: Row): WantedCard[] {
   });
 }
 
-export async function buildSite(profileFile: string, out: string, cache: string): Promise<number> {
+export async function buildSite(profileFile: string, out: string, cache: string, reviewStls?: string): Promise<number> {
   configureProjects([]);
   const profile = readProfile(profileFile);
   const profileDir = path.dirname(path.resolve(profileFile));
@@ -241,7 +241,8 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const packaging = [
     '--out', out, '--settings', settingsFile, ...projects,
     ...(Object.keys(profile.switches.deployFlags).length ? ['--deploy-flags', JSON.stringify(profile.switches.deployFlags)] : []),
-    ...(profile.theme ? ['--theme', resolveThemeSpec(profile.theme, profileDir)] : []), ...(pages.length ? ['--pages', pagesDir] : []), '--cards', store, '--report', report,
+    ...(profile.theme ? ['--theme', resolveThemeSpec(profile.theme, profileDir)] : []), ...(pages.length ? ['--pages', pagesDir] : []),
+    ...(reviewStls !== undefined ? ['--review-stls', reviewStls] : []), '--cards', store, '--report', report,
   ];
   const runPackager = (args: string[]): number => packagerEnv ? siteHooks.packager(args, packagerEnv) : siteHooks.packager(args);
   if (runPackager(packaging) !== 0) return 1;
@@ -278,9 +279,12 @@ export function main(argv: string[]): Promise<number> {
   const args = new CliParser('site.ts', 'Build a Builder site from its profile.')
     .positional('command', { choices: ['build'] }).positional('profile')
     .option('--out', { required: true, help: 'the folder the bundle is written to' })
+    .option('--review-stls', { help: 'explicit review files grouped by shipped project under <project>/STLs/' })
     .option('--cache', { default: path.join(os.tmpdir(), 'builder-sites'), help: 'where fetched repositories and written project folders are kept' })
     .parse(argv);
-  return buildSite(String(args.profile), path.resolve(String(args.out)), path.resolve(String(args.cache)));
+  const rawReviewStls = args.review_stls as string | null;
+  const reviewStls = rawReviewStls === null ? undefined : (rawReviewStls.trim() ? path.resolve(rawReviewStls) : '');
+  return buildSite(String(args.profile), path.resolve(String(args.out)), path.resolve(String(args.cache)), reviewStls);
 }
 
 runCli(import.meta.url, main);

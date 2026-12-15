@@ -1452,20 +1452,38 @@ function collectJsonStrings(node: unknown, out: string[]): void {
   else if (isObject(node)) for (const key of objectKeys(node)) collectJsonStrings(node[key], out);
 }
 
+function textPrivacyFindings(relative: string, policyPath: string, text: string): {
+  local: [string, number][];
+  creds: [string, number][];
+  internal: [string, number][];
+  messages: string[]
+} {
+  const local = deployPolicy.localTextLeaks(text);
+  const creds = deployPolicy.publicCredentialLeaks(text);
+  const internal = deployPolicy.internalTextLeaks(policyPath, text);
+  return {
+    local, creds, internal,
+    messages: [
+      ...local.map(([reason, line]) => `${reason} in ${relative}:${line}`),
+      ...creds.map(([label, line]) => `credential shape (${label}) in ${relative}:${line}`),
+      ...internal.map(([reason, line]) => `internal text: ${reason} in ${relative}:${line}`),
+    ],
+  };
+}
+
+const isPrivacyTarget = (target: string): boolean => TEXT_SUFFIXES.has(suffixOf(target)) || suffixOf(target) === '.stl';
+
 export function verifyTextPrivacy(outDir: string, violations: string[], logicalPaths: Map<string, string> | null = null, scan?: BundleScan): void {
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   const targets = scan
-    ? scan.entries.filter(e => !e.inTopGit && e.isFile && TEXT_SUFFIXES.has(suffixOf(e.relative))).map(e => [e.full, e.relative] as const)
-    : sortedPaths(rglob(outDir).filter(i => isRegularFile(i) && TEXT_SUFFIXES.has(suffixOf(i)))).map(i => [i, posixRelative(i, outDir)] as const);
+    ? scan.entries.filter(e => !e.inTopGit && e.isFile && isPrivacyTarget(e.relative)).map(e => [e.full, e.relative] as const)
+    : sortedPaths(rglob(outDir).filter(i => isRegularFile(i) && isPrivacyTarget(i))).map(i => [i, posixRelative(i, outDir)] as const);
   for (const [item, relative] of targets) {
-    const text = decoder.decode(fs.readFileSync(item)).replace(/\r\n?/g, '\n');
+    const rawBytes = fs.readFileSync(item);
+    const text = suffixOf(relative) === '.stl' ? stlPrivacyText(rawBytes) : decoder.decode(rawBytes).replace(/\r\n?/g, '\n');
     const policyPath = logicalPaths?.get(relative) ?? relative;
-    const rawLocal = deployPolicy.localTextLeaks(text);
-    const rawCreds = deployPolicy.publicCredentialLeaks(text);
-    const rawInternal = deployPolicy.internalTextLeaks(policyPath, text);
-    for (const [reason, line] of rawLocal) violations.push(`${reason} in ${relative}:${line}`);
-    for (const [label, line] of rawCreds) violations.push(`credential shape (${label}) in ${relative}:${line}`);
-    for (const [reason, line] of rawInternal) violations.push(`internal text: ${reason} in ${relative}:${line}`);
+    const { local: rawLocal, creds: rawCreds, internal: rawInternal, messages } = textPrivacyFindings(relative, policyPath, text);
+    violations.push(...messages);
     if (suffixOf(item) !== '.json') continue;
     let document: unknown;
     try {
@@ -1707,6 +1725,8 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (area === RULES_AREA && !((generated || sized) && relative.startsWith(BUILDER_FILES.profiles) && relative.endsWith('.profile.json'))) violations.push(`rule data shipped without a generated project to read it: ${relative}`);
     else if ((BY_DATASET.includes(area) && !Object.hasOwn(datasets, stem)) || (BY_SEQUENCE.includes(area) && stem !== GLOBAL_LOOK && !sequences.has(stem))) violations.push(`withheld project data shipped: ${relative}`);
   }
+  const downloadProjects = new Set([...projects].filter(project => got(states, project)['builder.download'] === true));
+  verifyReviewFilesScope(outDir, projects, downloadProjects, violations);
   return { projects: [...projects].sort(compareCodePoints), withheld, runtimeAssets, selectorPlatforms: offered, downloadPages: pages };
 }
 
@@ -1809,6 +1829,309 @@ function outputSnapshot(outDir: string): string | null {
   return JSON.stringify(rows.sort((a, b) => compareCodePoints(a[0], b[0]) || compareCodePoints(a[1] ?? '', b[1] ?? '')));
 }
 
+const REVIEW_FILES_DIR = 'review-files';
+const REVIEW_STL_PROJECT = /^[a-z0-9][a-z0-9._-]*$/i;
+const REVIEW_STL_FILE = /^[a-z0-9][a-z0-9 ._-]*\.stl$/i;
+const STL_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const STL_SOLID_LINE = /^solid(?:[ \t]+.*)?$/i;
+const STL_ENDSOLID_LINE = /^endsolid(?:[ \t]+.*)?$/i;
+const STL_UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
+const STL_UTF8_LOOSE = new TextDecoder('utf-8', { ignoreBOM: true });
+
+function validReviewStlProjectName(name: string): boolean {
+  return REVIEW_STL_PROJECT.test(name) && !name.includes('..');
+}
+
+function validReviewStlFileName(name: string): boolean {
+  return REVIEW_STL_FILE.test(name) && !name.includes('..');
+}
+
+function isFiniteThree(parts: readonly string[], start: number): boolean {
+  if (parts.length !== start + 3) return false;
+  for (let i = start; i < start + 3; i += 1) {
+    const token = parts[i];
+    if (!token || !STL_NUMBER.test(token) || !Number.isFinite(Number(token))) return false;
+  }
+  return true;
+}
+
+function decodeBinaryStlHeader(bytes: Buffer): string {
+  return STL_UTF8_LOOSE.decode(bytes.subarray(0, Math.min(bytes.length, 80))).replace(/\0+/g, '\n').replace(/\r\n?/g, '\n');
+}
+
+function inspectAsciiStl(bytes: Buffer): string | null {
+  if (bytes.includes(0)) return null;
+  let text: string;
+  try {
+    text = STL_UTF8_STRICT.decode(bytes).replace(/\r\n?/g, '\n');
+  } catch {
+    return null;
+  }
+  const lines = text.split('\n');
+  const meta: [number, string][] = [];
+  let state: 'solid' | 'facet' | 'outer' | 'vertex' | 'endloop' | 'endfacet' = 'solid';
+  let solids = 0, facets = 0, vertices = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = (lines[i] ?? '').trim();
+    if (!trimmed) continue;
+    if (state === 'solid') {
+      if (!STL_SOLID_LINE.test(trimmed)) return null;
+      meta.push([i, trimmed]);
+      facets = 0;
+      state = 'facet';
+    } else if (state === 'facet') {
+      if (STL_ENDSOLID_LINE.test(trimmed)) {
+        if (!facets) return null;
+        meta.push([i, trimmed]);
+        solids += 1;
+        state = 'solid';
+      } else {
+        const parts = trimmed.split(/[ \t]+/);
+        if (parts[0]?.toLowerCase() !== 'facet' || parts[1]?.toLowerCase() !== 'normal' || !isFiniteThree(parts, 2)) return null;
+        state = 'outer';
+      }
+    } else if (state === 'outer') {
+      const parts = trimmed.split(/[ \t]+/);
+      if (parts.length !== 2 || parts[0]?.toLowerCase() !== 'outer' || parts[1]?.toLowerCase() !== 'loop') return null;
+      vertices = 0;
+      state = 'vertex';
+    } else if (state === 'vertex') {
+      const parts = trimmed.split(/[ \t]+/);
+      if (parts[0]?.toLowerCase() !== 'vertex' || !isFiniteThree(parts, 1)) return null;
+      vertices += 1;
+      if (vertices === 3) state = 'endloop';
+    } else if (state === 'endloop') {
+      if (trimmed.toLowerCase() !== 'endloop') return null;
+      state = 'endfacet';
+    } else {
+      if (trimmed.toLowerCase() !== 'endfacet') return null;
+      facets += 1;
+      state = 'facet';
+    }
+  }
+  if (state !== 'solid' || !solids) return null;
+  let out = '', line = 0;
+  for (const [index, entry] of meta) {
+    out += '\n'.repeat(index - line) + entry;
+    line = index;
+  }
+  return out;
+}
+
+function inspectStlBytes(bytes: Buffer): { ok: true; text: string } | { ok: false } {
+  if (!bytes.length || bytes.length > HOST_FILE_LIMIT_BYTES) return { ok: false };
+  if (bytes.length >= 84) {
+    const triangles = bytes.readUInt32LE(80);
+    if (triangles > 0 && bytes.length === 84 + triangles * 50) {
+      for (let i = 0; i < triangles; i += 1) {
+        const base = 84 + i * 50;
+        for (let k = 0; k < 48; k += 4) if (!Number.isFinite(bytes.readFloatLE(base + k))) return { ok: false };
+      }
+      return { ok: true, text: decodeBinaryStlHeader(bytes) };
+    }
+  }
+  const ascii = inspectAsciiStl(bytes);
+  return ascii !== null ? { ok: true, text: ascii } : { ok: false };
+}
+
+function stlPrivacyText(bytes: Buffer): string {
+  const inspected = inspectStlBytes(bytes);
+  if (inspected.ok) return inspected.text;
+  return STL_UTF8_LOOSE.decode(bytes).replace(/\0+/g, '\n').replace(/\r\n?/g, '\n');
+}
+
+type SafeDirResult =
+  | { ok: true; dir: string }
+  | { ok: false; reason: 'missing' | 'symlink' | 'not-directory' };
+
+function openSafeDirectory(dirPath: string, expectedParent?: string): SafeDirResult {
+  const normalized = path.resolve(dirPath);
+  const parent = path.dirname(normalized);
+  const expected = expectedParent !== undefined
+    ? path.join(expectedParent, path.basename(normalized))
+    : normalized === parent
+      ? resolvePath(normalized)
+      : path.join(resolvePath(parent), path.basename(normalized));
+  if (WINDOWS) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(normalized);
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+      return { ok: false, reason: code === 'ENOENT' ? 'missing' : 'not-directory' };
+    }
+    if (stat.isSymbolicLink()) return { ok: false, reason: 'symlink' };
+    if (!stat.isDirectory()) return { ok: false, reason: 'not-directory' };
+    const resolved = resolvePath(normalized);
+    if (!samePath(resolved, expected)) return { ok: false, reason: 'symlink' };
+    return { ok: true, dir: resolved };
+  }
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+  let fd: number;
+  try {
+    fd = fs.openSync(normalized, flags);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+    if (code === 'ENOENT') return { ok: false, reason: 'missing' };
+    if (code === 'ELOOP') return { ok: false, reason: 'symlink' };
+    return { ok: false, reason: 'not-directory' };
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isDirectory()) return { ok: false, reason: 'not-directory' };
+    if (process.platform === 'linux' && fs.existsSync('/proc/self/fd')) {
+      const opened = fs.readlinkSync(`/proc/self/fd/${fd}`);
+      if (!samePath(opened, expected)) return { ok: false, reason: 'symlink' };
+      return { ok: true, dir: opened };
+    }
+    if (isLink(normalized)) return { ok: false, reason: 'symlink' };
+    const resolved = resolvePath(normalized);
+    if (!samePath(resolved, expected)) return { ok: false, reason: 'symlink' };
+    return { ok: true, dir: resolved };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function readSafeReviewFile(source: string, expectedRoot: string, label: string): { bytes: Buffer; stat: fs.Stats } {
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+  let fd: number;
+  try {
+    fd = fs.openSync(source, flags);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+    if (code === 'ELOOP') throw new InputError(`Review STL symlink refused: ${label}`);
+    throw new InputError(`Review STL source is invalid or unreadable: ${label}`);
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new InputError(`Review STL source is invalid or escapes root: ${label}`);
+    if (stat.size > HOST_FILE_LIMIT_BYTES) throw new InputError(`The review STLs folder contains an invalid STL file: ${label}`);
+    if (process.platform === 'linux' && fs.existsSync('/proc/self/fd')) {
+      const opened = fs.readlinkSync(`/proc/self/fd/${fd}`);
+      if (!samePath(opened, source) || !isInside(opened, expectedRoot)) {
+        throw new InputError(`Review STL source is invalid or escapes root: ${label}`);
+      }
+    } else if (isLink(source) || !isInside(resolvePath(source), expectedRoot)) {
+      throw new InputError(`Review STL source is invalid or escapes root: ${label}`);
+    }
+    const bytes = fs.readFileSync(fd);
+    if (bytes.length > HOST_FILE_LIMIT_BYTES) throw new InputError(`The review STLs folder contains an invalid STL file: ${label}`);
+    return { bytes, stat };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function verifyReviewFilesScope(outDir: string, projects: ReadonlySet<string>, downloadProjects: ReadonlySet<string>, violations: string[]): void {
+  const reviewDir = openSafeDirectory(path.join(outDir, REVIEW_FILES_DIR), resolvePath(outDir));
+  if (!reviewDir.ok) {
+    if (reviewDir.reason === 'missing') return;
+    violations.push(reviewDir.reason === 'symlink' ? `symlink forbidden: ${REVIEW_FILES_DIR}` : `invalid review files root: ${REVIEW_FILES_DIR}`);
+    return;
+  }
+  const reviewRoot = reviewDir.dir;
+  const projectEntries = fs.readdirSync(reviewRoot, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name));
+  if (!projectEntries.length) { violations.push(`empty review files root: ${REVIEW_FILES_DIR}`); return; }
+  for (const project of projectEntries) {
+    const projectRel = `${REVIEW_FILES_DIR}/${project.name}`;
+    if (project.isSymbolicLink()) { violations.push(`symlink forbidden: ${projectRel}`); continue; }
+    if (!project.isDirectory() || !validReviewStlProjectName(project.name)) { violations.push(`invalid review files entry: ${projectRel}`); continue; }
+    if (!projects.has(project.name)) { violations.push(`withheld project review files shipped: ${projectRel}`); continue; }
+    if (!downloadProjects.has(project.name)) { violations.push(`withheld surface review files shipped: ${projectRel}`); continue; }
+    const projectChecked = openSafeDirectory(path.join(reviewRoot, project.name), reviewRoot);
+    if (!projectChecked.ok) {
+      violations.push(projectChecked.reason === 'symlink' ? `symlink forbidden: ${projectRel}` : `invalid review files entry: ${projectRel}`);
+      continue;
+    }
+    const projectDir = projectChecked.dir;
+    const children = fs.readdirSync(projectDir, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name));
+    if (!children.some(child => child.name === 'STLs')) { violations.push(`review STLs directory missing: ${projectRel}/STLs`); continue; }
+    for (const child of children) {
+      const childRel = `${projectRel}/${child.name}`;
+      if (child.isSymbolicLink()) { violations.push(`symlink forbidden: ${childRel}`); continue; }
+      if (child.name !== 'STLs' || !child.isDirectory()) { violations.push(`invalid review files entry: ${childRel}`); continue; }
+      const stlsChecked = openSafeDirectory(path.join(projectDir, 'STLs'), projectDir);
+      if (!stlsChecked.ok) {
+        violations.push(stlsChecked.reason === 'symlink' ? `symlink forbidden: ${childRel}` : `invalid review files entry: ${childRel}`);
+        continue;
+      }
+      const stlsDir = stlsChecked.dir;
+      const entries = fs.readdirSync(stlsDir, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name));
+      if (!entries.length) { violations.push(`empty review STLs directory: ${childRel}`); continue; }
+      for (const file of entries) {
+        const fileRel = `${childRel}/${file.name}`;
+        if (file.isSymbolicLink()) { violations.push(`symlink forbidden: ${fileRel}`); continue; }
+        if (!file.isFile() || !validReviewStlFileName(file.name)) { violations.push(`invalid review STL shipped: ${fileRel}`); continue; }
+        const full = path.join(stlsDir, file.name);
+        let bytes: Buffer;
+        try {
+          bytes = readSafeReviewFile(full, reviewRoot, fileRel).bytes;
+        } catch (error) {
+          violations.push(errorText(error).includes('symlink') ? `symlink forbidden: ${fileRel}` : `invalid review STL shipped: ${fileRel}`);
+          continue;
+        }
+        if (!inspectStlBytes(bytes).ok) violations.push(`invalid review STL shipped: ${fileRel}`);
+      }
+    }
+  }
+}
+
+export function copyReviewStls(outDir: string, rootInput: string, allowedProjects: ReadonlySet<string>): string[] {
+  if (!rootInput.trim()) throw new InputError('Review STLs path must not be empty');
+  const safeRoot = openSafeDirectory(rootInput);
+  if (!safeRoot.ok) {
+    if (safeRoot.reason === 'missing') throw new InputError(`Review STLs directory does not exist: ${rootInput}`);
+    if (safeRoot.reason === 'symlink') throw new InputError(`Review STLs symlink refused: ${rootInput}`);
+    throw new InputError(`Review STLs root must be a directory: ${rootInput}`);
+  }
+  if (isLink(outDir)) throw new InputError('bundle output must not be a link');
+  fs.mkdirSync(outDir, { recursive: true });
+  const root = safeRoot.dir, outRoot = resolvePath(outDir), files: string[] = [];
+  const projects = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name));
+  if (!projects.length) throw new InputError(`Review STLs root contains no project directories: ${rootInput}`);
+  for (const project of projects) {
+    if (project.isSymbolicLink()) throw new InputError(`Review STLs symlink refused: ${project.name}`);
+    if (!project.isDirectory()) throw new InputError(`Review STLs root contains an invalid entry: ${project.name}`);
+    if (!validReviewStlProjectName(project.name) || !allowedProjects.has(project.name)) {
+      throw new InputError(`Review files are not from a shipped project with downloads enabled: ${project.name}`);
+    }
+    const projectChecked = openSafeDirectory(path.join(root, project.name), root);
+    if (!projectChecked.ok) throw new InputError(`Review STLs project directory escapes root: ${project.name}`);
+    const projectDir = projectChecked.dir;
+    const children = fs.readdirSync(projectDir, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name));
+    const stlsEntry = children.length === 1 ? children[0] : undefined;
+    if (!stlsEntry || stlsEntry.name !== 'STLs' || stlsEntry.isSymbolicLink() || !stlsEntry.isDirectory()) {
+      throw new InputError(`Review STLs must be stored only in a project STLs directory: ${project.name}`);
+    }
+    const stlsChecked = openSafeDirectory(path.join(projectDir, 'STLs'), projectDir);
+    if (!stlsChecked.ok) throw new InputError(`Review STLs directory escapes root: ${project.name}/STLs`);
+    const directory = stlsChecked.dir;
+    const entries = fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name));
+    if (!entries.length) throw new InputError(`Review STLs directory is empty: ${project.name}/STLs`);
+    for (const file of entries) {
+      if (file.isSymbolicLink()) throw new InputError(`Review STL symlink refused: ${project.name}/STLs/${file.name}`);
+      if (!file.isFile() || !validReviewStlFileName(file.name)) {
+        throw new InputError(`The review STLs folder contains an invalid entry: ${project.name}/${file.name}`);
+      }
+      const source = path.join(directory, file.name);
+      const { bytes, stat } = readSafeReviewFile(source, root, `${project.name}/${file.name}`);
+      const inspected = inspectStlBytes(bytes);
+      if (!inspected.ok) throw new InputError(`The review STLs folder contains an invalid STL file: ${project.name}/${file.name}`);
+      const target = `${REVIEW_FILES_DIR}/${project.name}/STLs/${file.name}`;
+      const privacy = textPrivacyFindings(target, target, inspected.text).messages;
+      if (privacy.length) throw new InputError(`Review STL metadata failed privacy check: ${privacy[0]}`);
+      const destination = path.resolve(outRoot, target);
+      if (!isInside(destination, outRoot)) throw new InputError(`Review STL destination escapes bundle root: ${target}`);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, bytes);
+      fs.utimesSync(destination, stat.atime, stat.mtime);
+      files.push(target);
+    }
+  }
+  return files;
+}
+
 export interface BuildOptions {
   sourceProvenance?: Dict | null;
   includeDisabled?: boolean;
@@ -1816,6 +2139,7 @@ export interface BuildOptions {
   flags?: Record<string, boolean> | null;
   theme?: string | null;
   pages?: string | null;
+  reviewStls?: string | null;
   cards?: string | null
 }
 
@@ -1911,6 +2235,11 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
   let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease });
   data.push(...copySelectorData(outDir, projects, bundleSettings));
   if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
+  if (options.reviewStls !== undefined && options.reviewStls !== null) {
+    const surfaces = (bundleSettings.phaseSurfaces ?? {}) as Record<string, Record<string, boolean> | undefined>;
+    const allowedReviewProjects = new Set(projects.filter(project => surfaces[project]?.['builder.download'] === true));
+    data.push(...copyReviewStls(outDir, options.reviewStls, allowedReviewProjects));
+  }
   if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
   const stamp = builderVersion.builderVersion();
   writeJson(path.join(outDir, builderVersion.FILE_NAME), stamp);
@@ -2185,6 +2514,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--deploy-flags', { help: 'a JSON object of deploy flags set in place of their defaults' })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears (server/theme.ts); without it the site is neutral' })
     .option('--pages', { help: 'a pages folder: the projects this site offers with no 3D model (core/download-page.ts)' })
+    .option('--review-stls', { help: 'explicit review files grouped by shipped project under <project>/STLs/' })
     .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' });
   if (hasLegacyBrandOption(argv)) return usageError(parser, LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
@@ -2200,7 +2530,7 @@ export async function main(argv: string[]): Promise<number> {
     [Boolean(verifyOnly && datasets.length), '--dataset is only valid with --out'],
     [Boolean(verifyOnly && args.include_disabled), '--include-disabled is only valid with --out'],
     [Boolean(verifyOnly && (settingsPath || args.deploy_flags)), '--settings and --deploy-flags are only valid with --out'],
-    [Boolean(verifyOnly && (args.theme || args.pages || args.cards)), '--theme, --pages and --cards are only valid with --out'],
+    [Boolean(verifyOnly && (args.theme || args.pages || args.cards || args.review_stls !== null)), '--theme, --pages, --cards and --review-stls are only valid with --out'],
     [Boolean(reportPath && outDir && isInside(resolvePath(reportPath), outDir)), '--report must be outside the bundle so it cannot alter verified bytes'],
   ] as [boolean, string][]).find(([failed]) => failed);
   if (bad) return usageError(parser, bad[1]);
@@ -2211,7 +2541,7 @@ export async function main(argv: string[]): Promise<number> {
     const flags = args.deploy_flags ? { ...deployScope.deployFlagDefaults(), ...deployFlagsOf(JSON.parse(String(args.deploy_flags))) } : null;
     result = verifyOnly ? await verify(verifyOnly) : await packageBundle(out as string, datasets.length ? datasets : null, {
       includeDisabled: Boolean(args.include_disabled), settings: parsedSettings as Dict | null, flags,
-      theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null,
+      theme: args.theme as string | null, pages: args.pages as string | null, reviewStls: args.review_stls as string | null, cards: args.cards as string | null,
     });
     receipt = reportPath ? artifactReceipt(outDir, result) : null;
   } catch (error) {

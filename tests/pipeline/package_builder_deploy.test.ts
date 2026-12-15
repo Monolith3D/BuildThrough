@@ -1099,3 +1099,262 @@ test('shared bundle lock wait falls back to polling when fs.watch throws EMFILE 
   await waitErr;
   assert.equal(closed, 1);
 }));
+
+function binaryStl(triangles = 1): Buffer {
+  const bytes = Buffer.alloc(84 + triangles * 50);
+  bytes.write('Fixture STL', 0, 'ascii');
+  bytes.writeUInt32LE(triangles, 80);
+  return bytes;
+}
+
+const ASCII_STL = Buffer.from('solid part\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid part\n', 'utf8');
+
+test('copyReviewStls seals valid project STLs before manifest hashing and fails closed on scope, symlink, traversal and invalid file errors', temporary(async directory => {
+  const out = path.join(directory, 'bundle');
+  const root = path.join(directory, 'review-stls');
+  const stls = path.join(root, 'alpha', 'STLs');
+  fs.mkdirSync(stls, { recursive: true });
+  const binPart = path.join(stls, 'Housing A.stl');
+  const asciiPart = path.join(stls, 'Bracket_1.stl');
+  fs.writeFileSync(binPart, binaryStl(2));
+  fs.writeFileSync(asciiPart, ASCII_STL);
+
+  const copied = packager.copyReviewStls(out, root, new Set(['alpha']));
+  assert.deepEqual(copied, ['review-files/alpha/STLs/Bracket_1.stl', 'review-files/alpha/STLs/Housing A.stl']);
+  assert.deepEqual(fs.readFileSync(path.join(out, 'review-files/alpha/STLs/Housing A.stl')), fs.readFileSync(binPart));
+  assert.deepEqual(fs.readFileSync(path.join(out, 'review-files/alpha/STLs/Bracket_1.stl')), fs.readFileSync(asciiPart));
+
+  for (const name of ['builder.html', 'index.html']) fs.writeFileSync(path.join(out, name), '<!doctype html><html><head></head><body></body></html>\n');
+  packager.writeJson(path.join(out, 'builder-version.json'), { version: '2026.12.13', commit: 'abc1234' });
+  const beforeSealId = packager.stampStaticBundle(out);
+  const rows = packager.manifest(out);
+  packager.writeJson(path.join(out, packager.MANIFEST_NAME), { schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: ['alpha'], files: rows });
+  const housingRow = rows.find(row => row.path === 'review-files/alpha/STLs/Housing A.stl');
+  assert.ok(housingRow, 'sealed review STL must appear in bundle-manifest.json');
+  assert.equal(housingRow.size, binaryStl(2).length);
+  assert.equal(housingRow.sha256, crypto.createHash('sha256').update(binaryStl(2)).digest('hex'));
+  const violations: string[] = [];
+  packager.verifyManifest(out, violations);
+  packager.verifyStaticBundle(out, violations);
+  assert.deepEqual(violations, []);
+  fs.writeFileSync(path.join(out, 'review-files/alpha/STLs/Housing A.stl'), binaryStl(3));
+  assert.notEqual(packager.bundleIdentity(out), beforeSealId, 'bundle identity must bind review STL bytes');
+
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-empty-arg'), '', new Set(['alpha'])), /must not be empty/);
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-missing'), path.join(directory, 'missing'), new Set(['alpha'])), /does not exist/);
+  const emptyRoot = path.join(directory, 'empty-root');
+  fs.mkdirSync(emptyRoot);
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-empty'), emptyRoot, new Set(['alpha'])), /no project directories/);
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-unshipped'), root, new Set(['beta'])), /not from a shipped project/);
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-none'), root, new Set()), /not from a shipped project/);
+
+  const symlinkRoot = path.join(directory, 'symlink-root');
+  fs.symlinkSync(root, symlinkRoot, 'dir');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-symroot'), symlinkRoot, new Set(['alpha'])), /symlink refused/);
+
+  const symlinkProjRoot = path.join(directory, 'symproj-root');
+  fs.mkdirSync(symlinkProjRoot);
+  fs.symlinkSync(path.join(root, 'alpha'), path.join(symlinkProjRoot, 'alpha'), 'dir');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-symproj'), symlinkProjRoot, new Set(['alpha'])), /symlink refused/);
+
+  const symlinkStlsRoot = path.join(directory, 'symstls-root');
+  fs.mkdirSync(path.join(symlinkStlsRoot, 'alpha'), { recursive: true });
+  fs.symlinkSync(stls, path.join(symlinkStlsRoot, 'alpha', 'STLs'), 'dir');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-symstls'), symlinkStlsRoot, new Set(['alpha'])), /STLs directory/);
+
+  const symlinkFileRoot = path.join(directory, 'symfile-root');
+  fs.mkdirSync(path.join(symlinkFileRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.symlinkSync(binPart, path.join(symlinkFileRoot, 'alpha', 'STLs', 'Linked.stl'), 'file');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-symfile'), symlinkFileRoot, new Set(['alpha'])), /symlink refused/);
+
+  const extraChildRoot = path.join(directory, 'extra-child-root');
+  fs.mkdirSync(path.join(extraChildRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(extraChildRoot, 'alpha', 'STLs', 'Part.stl'), binaryStl(1));
+  fs.writeFileSync(path.join(extraChildRoot, 'alpha', 'note.txt'), 'unexpected');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-extra'), extraChildRoot, new Set(['alpha'])), /only in a project STLs directory/);
+
+  const badNameRoot = path.join(directory, 'bad-name-root');
+  fs.mkdirSync(path.join(badNameRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(badNameRoot, 'alpha', 'STLs', 'bad..part.stl'), binaryStl(1));
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-badname'), badNameRoot, new Set(['alpha'])), /invalid entry/);
+
+  const badExtRoot = path.join(directory, 'bad-ext-root');
+  fs.mkdirSync(path.join(badExtRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(badExtRoot, 'alpha', 'STLs', 'part.step'), 'ISO-10303-21');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-badext'), badExtRoot, new Set(['alpha'])), /invalid entry/);
+
+  const corruptRoot = path.join(directory, 'corrupt-root');
+  fs.mkdirSync(path.join(corruptRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(corruptRoot, 'alpha', 'STLs', 'corrupt.stl'), 'not actually stl bytes');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-corrupt'), corruptRoot, new Set(['alpha'])), /invalid STL file/);
+
+  const nanBin = binaryStl(1);
+  nanBin.writeFloatLE(Number.NaN, 84 + 12);
+  const nanBinRoot = path.join(directory, 'nan-bin-root');
+  fs.mkdirSync(path.join(nanBinRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(nanBinRoot, 'alpha', 'STLs', 'nan.stl'), nanBin);
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-nanbin'), nanBinRoot, new Set(['alpha'])), /invalid STL file/);
+
+  const incompleteAsciiRoot = path.join(directory, 'incomplete-ascii-root');
+  fs.mkdirSync(path.join(incompleteAsciiRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(incompleteAsciiRoot, 'alpha', 'STLs', 'incomplete.stl'), 'solid part\nfacet normal\nendsolid part\n');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-incascii'), incompleteAsciiRoot, new Set(['alpha'])), /invalid STL file/);
+
+  const twoVertexRoot = path.join(directory, 'two-vertex-root');
+  fs.mkdirSync(path.join(twoVertexRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(twoVertexRoot, 'alpha', 'STLs', 'two.stl'), 'solid part\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nendloop\nendfacet\nendsolid part\n');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-twovertex'), twoVertexRoot, new Set(['alpha'])), /invalid STL file/);
+
+  const asciiLeakRoot = path.join(directory, 'ascii-leak-root');
+  fs.mkdirSync(path.join(asciiLeakRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(asciiLeakRoot, 'alpha', 'STLs', 'leak.stl'), 'solid /home/example/confidential.step\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid part\n');
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-asciileak'), asciiLeakRoot, new Set(['alpha'])), /privacy check/);
+
+  const binLeak = binaryStl(1);
+  binLeak.write('/home/example/secret.step', 0, 'utf8');
+  const binLeakRoot = path.join(directory, 'bin-leak-root');
+  fs.mkdirSync(path.join(binLeakRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(binLeakRoot, 'alpha', 'STLs', 'binleak.stl'), binLeak);
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-binleak'), binLeakRoot, new Set(['alpha'])), /privacy check/);
+
+  const externalStl = path.join(directory, 'external.stl');
+  fs.writeFileSync(externalStl, binaryStl(1));
+  const raceRoot = path.join(directory, 'race-root');
+  const raceStls = path.join(raceRoot, 'alpha', 'STLs');
+  fs.mkdirSync(raceStls, { recursive: true });
+  const raceFile = path.join(raceStls, 'Swapped.stl');
+  fs.writeFileSync(raceFile, binaryStl(1));
+  const realReaddir = fs.readdirSync;
+  fs.readdirSync = ((target: fs.PathLike, options?: unknown) => {
+    const result = (realReaddir as (...args: unknown[]) => unknown)(target, options);
+    if (String(target) === packager.ensureSafeOutDir(raceStls)) {
+      fs.unlinkSync(raceFile);
+      fs.symlinkSync(externalStl, raceFile, 'file');
+    }
+    return result;
+  }) as typeof fs.readdirSync;
+  try {
+    const raceOut = path.join(directory, 'out-race');
+    assert.throws(() => packager.copyReviewStls(raceOut, raceRoot, new Set(['alpha'])), /symlink refused/);
+    assert.equal(fs.existsSync(path.join(raceOut, 'review-files/alpha/STLs/Swapped.stl')), false);
+  } finally {
+    fs.readdirSync = realReaddir;
+  }
+
+  const extTree = path.join(directory, 'ext-tree');
+  fs.mkdirSync(path.join(extTree, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(extTree, 'alpha', 'STLs', 'Part.stl'), binaryStl(3));
+  const swapRoot = path.join(directory, 'swap-root');
+  const swapMoved = path.join(directory, 'swap-root-moved');
+  fs.mkdirSync(path.join(swapRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(swapRoot, 'alpha', 'STLs', 'Part.stl'), binaryStl(1));
+  const realOpen = fs.openSync;
+  let swapped = false;
+  fs.openSync = ((target: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+    const fd = realOpen(target, flags, mode);
+    if (!swapped && String(target) === path.resolve(swapRoot)) {
+      swapped = true;
+      fs.renameSync(swapRoot, swapMoved);
+      fs.symlinkSync(extTree, swapRoot, 'dir');
+    }
+    return fd;
+  }) as typeof fs.openSync;
+  try {
+    const swapOut = path.join(directory, 'out-swap-root');
+    assert.throws(() => packager.copyReviewStls(swapOut, swapRoot, new Set(['alpha'])), /symlink refused|escapes root/);
+    assert.equal(fs.existsSync(path.join(swapOut, 'review-files/alpha/STLs/Part.stl')), false);
+  } finally {
+    fs.openSync = realOpen;
+  }
+
+  const emptyFileRoot = path.join(directory, 'empty-file-root');
+  fs.mkdirSync(path.join(emptyFileRoot, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(emptyFileRoot, 'alpha', 'STLs', 'empty.stl'), Buffer.alloc(0));
+  assert.throws(() => packager.copyReviewStls(path.join(directory, 'out-emptyfile'), emptyFileRoot, new Set(['alpha'])), /invalid STL file/);
+
+  assert.equal(await packager.main(['--verify-only', out, '--review-stls', root]), 2, '--review-stls is refused with --verify-only');
+}));
+
+test('verifyScope and verifyTextPrivacy enforce review-files project scope, download surface scope, STL validity and STL metadata privacy', temporary(directory => {
+  const root = path.join(directory, 'bundle');
+  packager.writeJson(path.join(root, 'core/datasets.registry.json'), { datasets: { alpha: { project: 'alpha', seq: 'alpha', derivedDir: 'variants/projects/alpha/derived' } } });
+  const settingsPath = path.join(root, 'variants/_settings/builder.json');
+  packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { alpha: surfaceRecord({ 'builder.download': true }) } });
+
+  const scan = (): string[] => {
+    const violations: string[] = [];
+    packager.verifyScope(root, violations);
+    return violations;
+  };
+  const scanPrivacy = (): string[] => {
+    const violations: string[] = [];
+    packager.verifyTextPrivacy(root, violations);
+    return violations;
+  };
+  assert.deepEqual(scan(), [], 'normal bundle without review-files passes unchanged');
+
+  const part = path.join(root, 'review-files/alpha/STLs/Part A.stl');
+  fs.mkdirSync(path.dirname(part), { recursive: true });
+  fs.writeFileSync(part, binaryStl(1));
+  assert.deepEqual(scan(), [], 'valid STL for shipped project with downloads enabled passes');
+  assert.deepEqual(scanPrivacy(), [], 'clean binary STL passes verifyTextPrivacy');
+
+  packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { alpha: surfaceRecord({ 'builder.download': false }) } });
+  assert.ok(scan().includes('withheld surface review files shipped: review-files/alpha'), 'withheld builder.download refuses review-files');
+
+  packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { alpha: surfaceRecord({ 'builder.download': true }) } });
+  const unshipped = path.join(root, 'review-files/beta/STLs/Other.stl');
+  fs.mkdirSync(path.dirname(unshipped), { recursive: true });
+  fs.writeFileSync(unshipped, binaryStl(1));
+  assert.ok(scan().includes('withheld project review files shipped: review-files/beta'), 'unshipped project review-files refused');
+  fs.rmSync(path.join(root, 'review-files/beta'), { recursive: true });
+
+  fs.writeFileSync(part, 'corrupt');
+  assert.ok(scan().includes('invalid review STL shipped: review-files/alpha/STLs/Part A.stl'), 'corrupt STL refused by verifyScope');
+  const nanStl = binaryStl(1);
+  nanStl.writeFloatLE(Number.NaN, 84 + 24);
+  fs.writeFileSync(part, nanStl);
+  assert.ok(scan().includes('invalid review STL shipped: review-files/alpha/STLs/Part A.stl'), 'NaN binary STL refused by verifyScope');
+  fs.writeFileSync(part, 'solid part\nfacet normal\nendsolid part\n');
+  assert.ok(scan().includes('invalid review STL shipped: review-files/alpha/STLs/Part A.stl'), 'incomplete ASCII STL refused by verifyScope');
+  fs.writeFileSync(part, 'solid /home/example/confidential.step\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid part\n');
+  assert.deepEqual(scan(), [], 'structurally valid ASCII STL passes shape check');
+  assert.ok(scanPrivacy().some(v => v.includes('local-path') && v.includes('review-files/alpha/STLs/Part A.stl:1')), 'ASCII STL metadata leak caught by verifyTextPrivacy');
+  const leakyBin = binaryStl(1);
+  leakyBin.write('TODO internal header', 0, 'utf8');
+  fs.writeFileSync(part, leakyBin);
+  assert.ok(scanPrivacy().some(v => v.includes('work marker') && v.includes('review-files/alpha/STLs/Part A.stl:1')), 'binary STL header leak caught by verifyTextPrivacy');
+  fs.writeFileSync(part, Buffer.from('x'.repeat(90) + '\0\n/home/example/secret.step\nTODO\nAKIA1234567890ABCDEF', 'utf8'));
+  const malformedPrivacy = scanPrivacy();
+  assert.ok(malformedPrivacy.some(v => v.includes('local-path')), 'malformed STL with NUL still reports local paths past byte 80');
+  assert.ok(malformedPrivacy.some(v => v.includes('work marker')), 'malformed STL with NUL still reports internal text past byte 80');
+  assert.ok(malformedPrivacy.some(v => v.includes('AWS access key')), 'malformed STL with NUL still reports credentials past byte 80');
+  fs.writeFileSync(part, binaryStl(1));
+  const extVerifyTree = path.join(directory, 'ext-verify-tree');
+  fs.mkdirSync(path.join(extVerifyTree, 'alpha', 'STLs'), { recursive: true });
+  fs.writeFileSync(path.join(extVerifyTree, 'alpha', 'STLs', 'Part A.stl'), binaryStl(2));
+  const reviewRoot = path.join(root, 'review-files');
+  const reviewMoved = path.join(directory, 'review-moved');
+  const realVerifyOpen = fs.openSync;
+  let verifySwapped = false;
+  fs.openSync = ((target: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+    const fd = realVerifyOpen(target, flags, mode);
+    if (!verifySwapped && String(target) === path.resolve(reviewRoot)) {
+      verifySwapped = true;
+      fs.renameSync(reviewRoot, reviewMoved);
+      fs.symlinkSync(extVerifyTree, reviewRoot, 'dir');
+    }
+    return fd;
+  }) as typeof fs.openSync;
+  try {
+    assert.ok(scan().some(v => v.includes('symlink forbidden: review-files')), 'review-files root swap to external symlink is caught by verifyScope');
+  } finally {
+    fs.openSync = realVerifyOpen;
+    if (verifySwapped) {
+      fs.unlinkSync(reviewRoot);
+      fs.renameSync(reviewMoved, reviewRoot);
+    }
+  }
+  fs.writeFileSync(path.join(root, 'review-files/alpha/stray.txt'), 'nope');
+  assert.ok(scan().includes('invalid review files entry: review-files/alpha/stray.txt'), 'stray file under review-files refused');
+}));

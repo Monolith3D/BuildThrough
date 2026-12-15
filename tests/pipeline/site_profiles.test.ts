@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
+import { buildSite, fetchProject, main as siteMain, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } from '../../server/project_files.ts';
@@ -467,4 +467,44 @@ test('on a phone the Configure options of a page come before its bill of materia
     assert.deepEqual(heads.map(head => head.tag), ['self-sourced', 'included in another purchase']);
     assert.ok(heads.every(head => head.clear), 'every category tag ends before its count');
   });
+});
+
+test('site.ts forwards --review-stls only when opted in and preserves empty value for fail-closed validation', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-stls-'))), saved = { ...siteHooks }, env = process.env[PROJECTS_ENV];
+  try {
+    const folder = projectFolder(dir, 'widget');
+    const file = path.join(dir, 'site.json'), out = path.join(dir, 'out'), cache = path.join(dir, 'cache'), review = path.join(dir, 'review-stls');
+    const relTheme = path.relative(dir, FIXTURE_THEME);
+    write(file, { format: 'builder-site-v1', theme: relTheme, projects: [{ path: 'widget' }] });
+    const calls: string[][] = [];
+    siteHooks.packager = args => {
+      calls.push(args);
+      write(path.join(out, 'bundle-manifest.json'), { datasets: ['widget'] });
+      const report = args.indexOf('--report');
+      if (report >= 0) write(must(args[report + 1]), { verification: { cards: {} } });
+      return 0;
+    };
+    assert.equal(await buildSite(file, out, cache, review), 0);
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0]?.includes('--review-stls'));
+    assert.equal(calls[0]?.[calls[0].indexOf('--review-stls') + 1], review);
+    assert.ok(!calls[1]?.includes('--review-stls'), '--verify-only never receives --review-stls');
+
+    calls.length = 0;
+    assert.equal(await siteMain(['build', file, '--out', out, '--cache', cache, '--review-stls', review]), 0);
+    assert.equal(calls[0]?.[calls[0].indexOf('--review-stls') + 1], review);
+
+    calls.length = 0;
+    assert.equal(await siteMain(['build', file, '--out', out, '--cache', cache, '--review-stls=']), 0);
+    assert.equal(calls[0]?.[calls[0].indexOf('--review-stls') + 1], '', 'empty --review-stls is forwarded as empty string, never resolved to cwd');
+
+    calls.length = 0;
+    assert.equal(await siteMain(['build', file, '--out', out, '--cache', cache]), 0);
+    assert.ok(!calls[0]?.includes('--review-stls'), 'normal site builds omit --review-stls');
+    assert.equal(calls[0]?.[calls[0].indexOf('--projects') + 1], folder);
+  } finally {
+    Object.assign(siteHooks, saved);
+    if (env === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = env;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
