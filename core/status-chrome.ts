@@ -1,29 +1,19 @@
 import { THEME } from './theme.js';
 
-interface LoadingOverlayOptions { text?:string;logo?:string }
-interface ErrorBannerOptions { id?:string;prefix?:string;dismiss?:string;recover?:{ home:()=>void };tone?:'error'|'info' }
-interface FatalPageOptions { title?:string }
+interface ByteProgressView { text: string; fraction: number | null; label?: string }
 
-function loadingOverlayHTML(opts:LoadingOverlayOptions = {}) {
-  const text = opts.text || 'Loading the Builder…';
-  const logo = opts.logo || THEME.wordmark || THEME.name;
-  return '<div id="loadOverlay"><div class="lo-box"><div class="lo-logo"><span class="lockup">' + logo +
-    '</span></div><div class="lo-bar"><span></span></div><div class="lo-txt">' + text + '</div></div></div>';
-}
-
-export function showLoadingOverlay(opts = {}) {
+export function showLoadingOverlay(opts: { text?: string; logo?: string } = {}) {
   if (typeof document === 'undefined' || !document.body) return null;
-  if (document.getElementById('loadOverlay')) return document.getElementById('loadOverlay');
+  const existing = document.getElementById('loadOverlay');
+  if (existing) return existing;
   const host = document.createElement('div');
-  host.innerHTML = loadingOverlayHTML(opts);
+  host.innerHTML = `<div id="loadOverlay"><div class="lo-box"><div class="lo-logo"><span class="lockup">${opts.logo || THEME.wordmark || THEME.name}</span></div><div class="lo-bar"><span></span></div><div class="lo-txt">${opts.text || 'Loading the Builder…'}</div></div></div>`;
   const el = host.firstElementChild;
-  if(el) document.body.appendChild(el);
+  if (el) document.body.appendChild(el);
   return el;
 }
 
-interface ByteProgressView { text:string;fraction:number|null;label?:string }
-
-function paintProgress(text:Element, track:Element, bar:HTMLElement|null, opts:ByteProgressView) {
+function paintProgress(text: Element, track: Element, bar: HTMLElement | null, opts: ByteProgressView) {
   text.textContent = opts.text;
   track.setAttribute('role', 'progressbar');
   track.setAttribute('aria-label', opts.label || 'Asset download');
@@ -42,79 +32,85 @@ function paintProgress(text:Element, track:Element, bar:HTMLElement|null, opts:B
   }
 }
 
-export function updateLoadingOverlayProgress(opts:ByteProgressView):void {
+export function updateLoadingOverlayProgress(opts: ByteProgressView): void {
   if (typeof document === 'undefined') return;
   const overlay = document.getElementById('loadOverlay');
-  const text = overlay?.querySelector('.lo-txt'), track = overlay?.querySelector('.lo-bar');
+  const text = overlay?.querySelector('.lo-txt');
+  const track = overlay?.querySelector('.lo-bar');
   if (!text || !track) return;
   text.setAttribute('aria-live', 'polite');
   paintProgress(text, track, track.querySelector('span'), opts);
 }
 
-export function updateAssetDownloadPill(opts:ByteProgressView|null):void {
+export function updateAssetDownloadPill(opts: ByteProgressView | null): void {
   if (typeof document === 'undefined' || !document.body) return;
   let pill = document.getElementById('assetDownloadStatus');
-  if (!opts) { pill?.remove(); return; }
+  if (!opts) {
+    pill?.remove();
+    return;
+  }
   if (!pill) {
     pill = document.createElement('div');
     pill.id = 'assetDownloadStatus';
     pill.className = 'asset-dl-status';
     pill.setAttribute('role', 'status');
     pill.setAttribute('aria-live', 'polite');
-    const text = document.createElement('div'), track = document.createElement('div');
-    text.className = 'lo-txt';
-    track.className = 'lo-bar';
-    track.appendChild(document.createElement('span'));
-    pill.append(text, track);
+    const t = document.createElement('div');
+    t.className = 'lo-txt';
+    const b = document.createElement('div');
+    b.className = 'lo-bar';
+    b.appendChild(document.createElement('span'));
+    pill.appendChild(t);
+    pill.appendChild(b);
     document.body.appendChild(pill);
   }
   const text = pill.querySelector('.lo-txt'), track = pill.querySelector('.lo-bar');
   if (text && track) paintProgress(text, track, track.querySelector('span'), opts);
 }
 
-export function showErrorBanner(msg:unknown, opts:ErrorBannerOptions = {}) {
+export function showErrorBanner(msg: unknown, opts: { id?: string; prefix?: string; dismiss?: string; recover?: { home: () => void }; tone?: 'error' | 'info' } = {}) {
   if (typeof document === 'undefined') return null;
-  const id = opts.id || 'errBanner';
-  const prefix = opts.prefix != null ? opts.prefix : 'Something went wrong: ';
+  const id = opts.id || 'errBanner', prefix = opts.prefix ?? 'Something went wrong: ';
   try {
-    let b = document.getElementById(id);
-    if (!b) {
-      b = document.createElement('div');
-      b.id = id;
-      const t = document.createElement('div'); t.id = id + 'Msg'; t.style.flex = '1'; b.appendChild(t);
-      document.body.appendChild(b);
+    let banner = document.getElementById(id);
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = id;
+      const t = document.createElement('div');
+      t.id = id + 'Msg';
+      t.style.flex = '1';
+      banner.appendChild(t);
+      document.body.appendChild(banner);
     }
-    const banner = b;
-    banner.className = 'err-banner' + (opts.tone === 'info' ? ' info' : '');
-    banner.setAttribute('role', opts.tone === 'info' ? 'status' : 'alert');
-    banner.querySelectorAll(':scope > .err-dismiss').forEach(x => x.remove());
-    const button = (label:string, run:()=>void) => {
-      const x = document.createElement('button'); x.type = 'button'; x.textContent = label; x.className = 'err-dismiss';
-      x.onclick = run; banner.appendChild(x); return x;
+    const el = banner;
+    el.className = 'err-banner' + (opts.tone === 'info' ? ' info' : '');
+    el.setAttribute('role', opts.tone === 'info' ? 'status' : 'alert');
+    el.querySelectorAll(':scope > .err-dismiss').forEach(x => x.remove());
+    const button = (label: string, run: () => void) => {
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.textContent = label;
+      x.className = 'err-dismiss';
+      x.onclick = run;
+      el.appendChild(x);
+      return x;
     };
-    let first: HTMLButtonElement | null = null;
     if (opts.recover) {
       const home = opts.recover.home;
-      first = button('Try again', () => location.reload());
+      button('Try again', () => location.reload()).focus();
       button('All projects', () => home());
-    } else button(opts.dismiss || 'Dismiss', () => banner.remove());
-    first?.focus();
-    const message=document.getElementById(id + 'Msg');
-    if(message) message.textContent = prefix + String(msg || 'unexpected error').slice(0, 200);
-    return b;
+    }
+    else button(opts.dismiss || 'Dismiss', () => el.remove());
+    const message = document.getElementById(id + 'Msg');
+    if (message) message.textContent = prefix + String(msg || 'unexpected error').slice(0, 200);
+    return banner;
   } catch (_) { return null; }
 }
 
-function fatalPageHTML(msg:string|null|undefined, opts:FatalPageOptions = {}) {
-  const title = opts.title || '3D not available';
-  const hint = msg || 'This interactive manual needs WebGL, which your browser or device has disabled or doesn’t support. Try a different browser, enable hardware acceleration, or update your graphics drivers.';
-  return '<div class="fatal-page"><div class="fatal-page-box"><div class="fatal-page-title">' + title + '</div>' + hint + '</div></div>';
-}
-
-export function showFatalPage(msg:string|null|undefined, opts:FatalPageOptions = {}) {
+export function showFatalPage(msg: string | null | undefined, opts: { title?: string } = {}) {
   if (typeof document === 'undefined' || !document.body) return null;
   const host = document.createElement('div');
-  host.innerHTML = fatalPageHTML(msg, opts);
+  host.innerHTML = `<div class="fatal-page"><div class="fatal-page-box"><div class="fatal-page-title">${opts.title || '3D not available'}</div>${msg || 'This interactive manual needs WebGL, which your browser or device has disabled or doesn’t support. Try a different browser, enable hardware acceleration, or update your graphics drivers.'}</div></div>`;
   document.body.replaceChildren(...host.childNodes);
   return document.body.firstElementChild;
 }
@@ -123,5 +119,7 @@ export function webglOK() {
   try {
     const c = document.createElement('canvas');
     return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
-  } catch (_) { return false; }
+  } catch (_) {
+    return false;
+  }
 }

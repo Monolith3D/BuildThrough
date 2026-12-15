@@ -18,7 +18,7 @@ import { parse } from '../../server/storage_json.ts';
 import { numberValueOf } from '../../server/json_value.ts';
 import { kernelSkip, writeAssemblyStep, writeBoxStep } from './step_kernel.support.ts';
 import { CHORD_CAP_MM, DIAGONAL_DIVISOR, MESH_METHOD, chordToleranceMm } from '../../pipeline/mesh_rules.ts';
-import { edgeToleranceMm, missesChord, ruleMesh } from '../../pipeline/step_mesh_probe.ts';
+import { edgeToleranceMm, missesChord, ruleMesh } from '../../pipeline/step_obj_import.ts';
 import { MAX_CHORD_DEGREES, MAX_RADIAL_NORMAL_ERROR_DEGREES, cylinderBandQuality } from '../../pipeline/render_mesh_quality.ts';
 import { catalogueFile, readCatalogue } from '../../pipeline/frame_hardware_steps.ts';
 import type { Oc } from '../../pipeline/step_kernel.ts';
@@ -192,14 +192,14 @@ test('component materials: fallback, alias recovery and placeholders', { skip },
     body(['_unmapped']),
     body(['Stainless_Steel_-_Satin']),
     body(['Stainless_Steel_-_Satin']),
-    body(['EPX_86FR_(with_Carbon_M2_M3_L1_3D_Printers)']),
+    body(['Resin_86FR']),
   ], out, new Map(), null, null);
   assert.ok(fs.existsSync(out), 'OBJ was not written');
   assert.ok(fs.existsSync(out.replace(/\.obj$/, '.mtl')), 'MTL was not written');
   assert.equal(fallback, 'Stainless Steel - Satin');
   assert.equal(record.fallback_appearance, 'Stainless Steel - Satin');
   assert.equal(record.fallback_source, 'obj_material');
-  assert.deepEqual(record.materials, ['EPX 86FR (with Carbon M2 M3 L1 3D Printers)', 'Stainless Steel - Satin', '_unmapped']);
+  assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin', '_unmapped']);
 
   const quarterTurn = [[0, -1, 0, 4], [1, 0, 0, -2], [0, 0, 1, 1], [0, 0, 0, 1]];
   const aliases = new Map([
@@ -289,22 +289,22 @@ test('generic SOLID products keep the parent hint, the names they had and their 
     { key: 's2', id: 'SOLID', name: 'SOLID', size: [300, 12, 8] },
     { key: 's3', id: 'SOLID', name: 'SOLID', size: [330, 20, 20] },
     { key: 's4', id: 'SOLID', name: 'SOLID', size: [330, 20, 21] },
-    { key: 'rail9', id: 'MGN9_rail_300mm', name: 'MGN9_rail_300mm', children: [{ product: 's1', name: 'SOLID:1', at: [0, 0, 0] }] },
-    { key: 'rail12', id: 'MGN12_rail_300mm', name: 'MGN12_rail_300mm', children: [{ product: 's2', name: 'SOLID:1', at: [0, 0, 0] }] },
-    { key: 'ext', id: 'HFSB5_2020_330', name: 'HFSB5_2020_330', children: [{ product: 's3', name: 'SOLID:1', at: [0, 0, 0] }, { product: 's4', name: 'SOLID:2', at: [0, 30, 0] }] },
+    { key: 'rail9', id: 'rail_9_300mm', name: 'rail_9_300mm', children: [{ product: 's1', name: 'SOLID:1', at: [0, 0, 0] }] },
+    { key: 'rail12', id: 'rail_12_300mm', name: 'rail_12_300mm', children: [{ product: 's2', name: 'SOLID:1', at: [0, 0, 0] }] },
+    { key: 'ext', id: 'EX_2020_330', name: 'EX_2020_330', children: [{ product: 's3', name: 'SOLID:1', at: [0, 0, 0] }, { product: 's4', name: 'SOLID:2', at: [0, 30, 0] }] },
   ];
   const occurrences: AssemblyOccurrence[] = [
-    { product: 'rail9', name: 'MGN9_rail_300mm:1', at: [0, 0, 0] }, { product: 'rail9', name: 'MGN9_rail_300mm:2', at: [0, 50, 0] },
-    { product: 'rail12', name: 'MGN12_rail_300mm:1', at: [0, 100, 0] }, { product: 'ext', name: 'HFSB5_2020_330:1', at: [0, 150, 0] },
+    { product: 'rail9', name: 'rail_9_300mm:1', at: [0, 0, 0] }, { product: 'rail9', name: 'rail_9_300mm:2', at: [0, 50, 0] },
+    { product: 'rail12', name: 'rail_12_300mm:1', at: [0, 100, 0] }, { product: 'ext', name: 'EX_2020_330:1', at: [0, 150, 0] },
   ];
   const comps = await componentsOf(root, products, occurrences);
-  assert.deepEqual([...comps.keys()].sort(), ['HFSB5_2020_330__SOLID', 'HFSB5_2020_330__SOLID_2', 'MGN12_rail_300mm__SOLID', 'MGN9_rail_300mm__SOLID']);
+  assert.deepEqual([...comps.keys()].sort(), ['EX_2020_330__SOLID', 'EX_2020_330__SOLID_2', 'rail_12_300mm__SOLID', 'rail_9_300mm__SOLID']);
   const parts = [...comps].flatMap(([comp, { paths }]) => paths.map(leaf => {
     const rel = leaf.split('+').slice(1);
     return { occId: `occ_${leaf}`, comp, name: rel[rel.length - 1], rel, path: leaf, componentId: `cmp_${comp}`, geomId: `geo_${comp}` };
   }));
   const rows = (bom.bomItemsDocument(parts) as { data: { name: string; quantity: number }[] }).data;
-  assert.deepEqual(rows.map(row => [row.name, row.quantity]).sort(), [['HFSB5_2020_330', 2], ['MGN12_rail_300mm', 1], ['MGN9_rail_300mm', 2]]);
+  assert.deepEqual(rows.map(row => [row.name, row.quantity]).sort(), [['EX_2020_330', 2], ['rail_12_300mm', 1], ['rail_9_300mm', 2]]);
 }));
 
 test('a new export of the same source gives every component the key it had', { skip }, () => withTemp('builder-step-keys-reexport-', async root => {

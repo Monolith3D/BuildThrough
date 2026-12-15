@@ -177,7 +177,7 @@ test('author gaps 7 and 14: answers are kept per sweep, and a declaration that o
   assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '-y', distance: 400 } }] } })).ok, true);
   const { buildModel } = await import('../../server/joins/resolve.ts');
   const { testing } = await import('../../server/joins/geometry.ts');
-  const { writeAnswer } = await import('../../server/joins/answers.ts');
+  const { writeAnswer } = await import('../../server/joins/geometry.ts');
   const keyNow = async () => {
     const project = await loadProject('enclosure');
     const sm = buildModel(project, readGraph('enclosure')).samples.find(m => m.sample.label === 'FI 250x250x250');

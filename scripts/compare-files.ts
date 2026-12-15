@@ -2,20 +2,18 @@ import fs from 'node:fs';
 
 export type Digests = ReadonlyMap<string, string>;
 export type PathMap = readonly (readonly [string, string])[];
-
 export interface FileComparison {
   same: number;
   changed: [string, string][];
   gone: [string, string][];
   added: string[];
   unused: [string, string][];
-  collisions: [string, string, string][];
+  collisions: [string, string, string][]
 }
 
-const cleanPath = (value: unknown): value is string => typeof value === 'string' && !/[\\:]/.test(value)
-  && value.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+const cleanPath = (v: unknown): v is string => typeof v === 'string' && !/[\\:]/.test(v) && v.split('/').every(p => p !== '' && p !== '.' && p !== '..');
 
-export function parsePathMap(value: unknown, normalize: (file: string) => string = file => file): PathMap {
+export function parsePathMap(value: unknown, normalize: (file: string) => string = f => f): PathMap {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('A path map is a JSON object of old paths to new paths');
   const entries: [string, string][] = [];
   for (const [from, to] of Object.entries(value)) {
@@ -28,9 +26,8 @@ export function parsePathMap(value: unknown, normalize: (file: string) => string
   return entries.sort(([a], [b]) => b.length - a.length || (a < b ? -1 : 1));
 }
 
-export function readPathMap(file: string | null | undefined, normalize?: (file: string) => string): PathMap {
-  return file ? parsePathMap(JSON.parse(fs.readFileSync(file, 'utf8')), normalize) : [];
-}
+export const readPathMap = (file: string | null | undefined, normalize?: (file: string) => string): PathMap =>
+  file ? parsePathMap(JSON.parse(fs.readFileSync(file, 'utf8')), normalize) : [];
 
 export function mapPath(map: PathMap, file: string): [string, number] {
   const at = map.findIndex(([from]) => file === from || file.startsWith(from + '/'));
@@ -45,28 +42,30 @@ export function compareFileSets(before: Digests, after: Digests, map: PathMap): 
     const [to, entry] = mapPath(map, file);
     used.add(entry);
     const first = landed.get(to);
-    if (first !== undefined) { result.collisions.push([first, file, to]); continue; }
+    if (first !== undefined) {
+      result.collisions.push([first, file, to]);
+      continue;
+    }
     landed.set(to, file);
     const digest = after.get(to);
     if (digest === undefined) result.gone.push([file, to]);
     else if (digest === before.get(file)) result.same++;
     else result.changed.push([file, to]);
   }
-  result.added = [...after.keys()].filter(file => !landed.has(file)).sort();
+  result.added = [...after.keys()].filter(f => !landed.has(f)).sort();
   result.unused = map.filter((_, at) => !used.has(at)).map(([from, to]) => [from, to]);
   return result;
 }
 
 export function report(result: FileComparison, kindOf: (before: string, after: string) => string, required: ReadonlySet<string>, print: (line: string) => void = console.log): boolean {
-  const moved = (from: string, to: string): string => from === to ? from : `${from} -> ${to}`;
   for (const [first, second, to] of result.collisions) print(`Path map collision: ${first} and ${second} both land on ${to}`);
   for (const [from, to] of result.unused) print(`Unused path map entry: ${from} -> ${to}`);
   for (const [from, to] of result.gone) print(`Only before: ${from}${from === to ? '' : ` (mapped to ${to})`}`);
   for (const file of result.added) print(`Only after: ${file}`);
   const kinds = new Map<string, string[]>();
   for (const [from, to] of result.changed) {
-    const kind = kindOf(from, to);
-    kinds.set(kind, [...(kinds.get(kind) ?? []), moved(from, to)]);
+    const k = kindOf(from, to);
+    kinds.set(k, [...(kinds.get(k) ?? []), from === to ? from : `${from} -> ${to}`]);
   }
   let failed = result.collisions.length + result.unused.length + result.gone.length + result.added.length > 0;
   for (const [kind, files] of [...kinds].sort(([a], [b]) => a < b ? -1 : 1)) {

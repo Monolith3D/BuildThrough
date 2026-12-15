@@ -1,6 +1,6 @@
 import * as shared from '../core/matrix-seed.ts';
 import { compareCodePoints, compareJson, filledText, isObject, jsonEquals, storedText } from './json_value.ts';
-import { WHITESPACE, foldCase } from './text.ts';
+import { foldCase } from './text.ts';
 import { copyObject, deepCopy, isNumber, objectKeys, recordKeyOrder, setKey } from './storage_json.ts';
 
 type Dict = Record<string, unknown>;
@@ -11,14 +11,11 @@ export const CAD_SECTION = shared.MATRIX_SOURCE_TYPES.section;
 export const CAD_SUBASSEMBLY = shared.MATRIX_SOURCE_TYPES.subassembly;
 
 export function matrixSourceSegment(value: unknown): string {
-  return filledText(value).trim().replace(/(?::\p{Nd}+|#\p{Nd}+)$/u, '').trim();
+  return shared.matrixSourceSegment(filledText(value));
 }
 
 export function matrixSourceLabel(value: unknown): string {
-  let text = matrixSourceSegment(value);
-  text = text.replace(/^_?(?:[ivxlcdm]+|\p{Nd}+)_+/iu, '');
-  text = text.replace(/[_-]+/g, ' ');
-  return text.replace(new RegExp(`${WHITESPACE}+`, 'g'), ' ').trim();
+  return shared.matrixSourceLabel(filledText(value));
 }
 
 export function partPath(part: Dict): string[] {
@@ -35,7 +32,10 @@ export function partPath(part: Dict): string[] {
 type Manifest = import('../core/bom.js').ManifestDocument;
 type Matrix = import('../core/matrix-seed.ts').SeedMatrixDocument;
 const semantics: import('../core/matrix-seed.ts').MatrixSeedSemantics = {
-  entries: value => objectKeys(value).flatMap(key => { const entry = value[key]; return entry ? [[key, entry] as const] : []; }),
+  entries: value => objectKeys(value).flatMap(key => {
+    const entry = value[key];
+    return entry ? [[key, entry] as const] : [];
+  }),
   clone: deepCopy, segment: matrixSourceSegment, label: matrixSourceLabel, text: value => filledText(value),
   sectionKey: value => typeof value === 'string' ? value : filledText(isObject(value) ? own(value, 'id') : null),
   key: (first, second) => filledText(first) || filledText(second), hasId: value => !!filledText(value),

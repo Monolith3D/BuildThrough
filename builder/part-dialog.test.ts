@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 
-const { catalogueToPaint }=await import('./part-dialog.js');
+const { catalogueToPaint }=await import('./bom-preview.js');
 const snapshot=(revision:string):CatalogueSnapshot=>({revision} as unknown as CatalogueSnapshot);
 
 test('a dialog redraws with a catalogue it has not painted, whoever stored it first', () => {

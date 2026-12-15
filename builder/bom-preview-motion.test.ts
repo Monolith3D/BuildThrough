@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { Quaternion, Vector3 }=await import('three');
-const { bomPreviewOrientation }=await import('./bom-preview-motion.js');
+const { bomPreviewOrientation }=await import('./bom-preview.js');
 
 test('preview starts assembled and an unchanged visible clock preserves the exact orientation',()=>{
   const target=new Quaternion();

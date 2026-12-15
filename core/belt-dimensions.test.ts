@@ -20,7 +20,7 @@ const close = (actual: number, expected: number, label: string, tolerance = 1e-5
 // mirrored routes, each backed onto a 10 mm smooth idler (radius 5.69) and toothed onto 20T pulleys
 // (radius 6.05), and one closed Z loop. Plain numbers, no project's data.
 const plane = (zMm: number) => ({zMm, widthMm: 6});
-const appearance = {body: 'Rubber - Soft', teeth: 'Gates Belt Face'};
+const appearance = {body: 'Rubber - Soft', teeth: 'Belt Tooth Face'};
 const XY_LOWER = {
   kind: 'belt', model: 'path-belt', label: 'test XY belt, lower plane', topology: 'open', plane: plane(-30), appearance, teethSide: 'right',
   nodes: [

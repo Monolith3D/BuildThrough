@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BuildMatrix } from '../core/build-lanes.js';
 
-const { loadProjectPrimer } = await import('./primer-surface.js');
+const { loadProjectPrimer } = await import('./reader-surfaces.js');
 const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('../core/state-builder-docs.js');
 const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js');
 

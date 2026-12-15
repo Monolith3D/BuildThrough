@@ -17,7 +17,7 @@ import { checkGraph } from '../../server/joins/api.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { checkJoins, physicalIdentity, proofOf, testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { checkCameras, gateContext, supportFromProofStore } from '../../server/joins/gate.ts';
 import { groundFacesOf, handFace, handJoins, restFaces } from '../../server/joins/ground.ts';
 import { cameraCells } from '../../server/joins/camera_data.ts';

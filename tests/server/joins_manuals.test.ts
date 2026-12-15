@@ -584,11 +584,11 @@ test('a unit split is reported only on a row the configuration is shown: the kep
   assert.deepEqual(compileGraph(buildModel(project, graph)).steps.find(s => s.key === 'js_bracket')?.samples, ['P']);
   // Its kept scene showing the duct without the fan it is joined to is shown to no reader: not reported.
   let model = buildModel(project, graph);
-  must(sample(model, 'E').states.get('js_bracket'), 'E bracket').start.delete('fan');
+  { const s = must(sample(model, 'E').states.get('js_bracket'), 'E bracket'); s.start = new Set([...s.start].filter(p => p !== 'fan')); }
   assert.deepEqual(splits(model), []);
   // The same split on the row the panel mount is shown is reported.
   model = buildModel(project, graph);
-  must(sample(model, 'P').states.get('js_bracket'), 'P bracket').start.delete('fan');
+  { const s = must(sample(model, 'P').states.get('js_bracket'), 'P bracket'); s.start = new Set([...s.start].filter(p => p !== 'fan')); }
   assert.deepEqual(splits(model), ['P|js_bracket']);
 });
 

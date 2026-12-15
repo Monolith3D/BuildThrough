@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 globalThis.location=({search:'',pathname:'/studio.html'}) as unknown as Location;
 const THREE=await import('three');
 const { ST }=await import('./state.js');
-const { setOrient }=await import('./state-orient.js');
+const { setOrient }=await import('./state.js');
 const { setCursor }=await import('./state-cursor.js');
 const { setSurfaces }=await import('./state-surfaces.js');
 const { setSequence }=await import('./state-sequence.js');

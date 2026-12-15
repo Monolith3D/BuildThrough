@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bundleParticipantOrder, trackSlotGroup, transformBundles } from './playback-bundles.js';
+import { bundleParticipantOrder, trackSlotGroup, transformBundles } from './playback-plan.js';
 import { playbackParticipantSlots } from './playback-ordering.js';
 import { at } from './checked.js';
 

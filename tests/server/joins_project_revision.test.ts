@@ -21,7 +21,7 @@ delete process.env['JOINS_SEQUENCE_DIR'];
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 const { commitGraph, commitSteps, graphAt, projectRevisionFloor, raiseRevisionMark, readGraph, revisionMark, seedRevisionMark, seedServedRevisionMarks, storePaths, storedGraphSha } = await import('../../server/joins/store.ts');
-const { readReceipts } = await import('../../server/joins/audit.ts');
+const { readReceipts } = await import('../../server/joins/history.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 /** The project's served sequence in the builder root, as the Builder serves it. */

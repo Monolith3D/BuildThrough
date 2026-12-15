@@ -8,9 +8,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import * as dataAssets from '../../pipeline/builder_data_assets.ts';
 import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
 import { NO_PRIVATE_TERMS, pinPrivateTerms } from '../../pipeline/private_terms.ts';
+import { InputError } from '../../server/errors.ts';
 
 // The generic patterns only: a checkout's private term list is tested where it is kept.
 pinPrivateTerms(NO_PRIVATE_TERMS);
@@ -240,5 +242,22 @@ test('packaging refuses internal pipeline diagnostics in shipped UI text, JSON d
     assert.ok(manifestViolations.some(v => v.includes(`unexpected ${packager.MANIFEST_NAME} fields`)), manifestViolations.join(' | '));
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('sealing Builder data refuses a broken or directory symlink among the data sources', () => {
+  for (const [name, link] of [['broken.json', (dir: string) => path.join(dir, 'missing.json')], ['folder.json', (dir: string) => fs.mkdtempSync(path.join(dir, 'outside-'))]] as const) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-seal-link-'));
+    try {
+      const root = path.join(dir, 'bundle'), data = path.join(root, 'variants', '_sequence');
+      fs.mkdirSync(data, { recursive: true });
+      for (const page of ['builder.html', 'index.html']) fs.writeFileSync(path.join(root, page), '<html><head></head><body></body></html>');
+      fs.writeFileSync(path.join(data, 'sample.json'), '{"value":1}');
+      fs.symlinkSync(link(dir), path.join(data, name));
+      assert.throws(() => dataAssets.seal(root), (error: unknown) => error instanceof InputError && error.message === 'linked Builder data source', name);
+      assert.ok(fs.existsSync(path.join(data, 'sample.json')), `${name}: a refused seal moves nothing`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });

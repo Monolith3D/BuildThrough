@@ -8,10 +8,12 @@ import { at, got, must } from '../../server/checked.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { acceptedPhysicalIssue, physicalIdentities, physicalIdentity, physicalIssues, proofOf, testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { commitGraph, readGraph, storePaths, writeOutput } from '../../server/joins/store.ts';
 import type { Graph } from '../../server/joins/model.ts';
 import type { Catalog } from '../../server/joins/solidcraft.ts';
+import { PartSet, sharingParts } from '../../server/joins/part_set.ts';
+import { Timeline } from '../../server/joins/timeline.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'operation-identity-'));
 process.env['JOINS_STORE_DIR'] = root;
@@ -218,7 +220,7 @@ test('the bench plane reads the turn of every part of the join at its end, shown
   const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'member', local: [0, 0, 0] as [number, number, number] };
   const member = must(at(must(f.sm.nodes.get('fit'), 'fit node').instances, 0).partsAfter[0], 'an instance member');
   // Out of sight in every step of the join (a copied arrival shown only by a continuation).
-  for (const st of f.model.steps.filter(s => s.join === 'fit')) { const state = got(f.sm.states, st.key); state.start.delete(member); state.finish.delete(member); }
+  for (const st of f.model.steps.filter(s => s.join === 'fit')) { const state = got(f.sm.states, st.key); state.start = new Set([...state.start].filter(p => p !== member)); state.finish = new Set([...state.finish].filter(p => p !== member)); }
   const proof = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
   f.sm.rotationsAfter?.set('fit', new Map([...(f.sm.rotationsAfter.get('fit') ?? []), [member, { ...turned, part: member }]]));
   assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
@@ -272,4 +274,97 @@ test('the streamed operation identity is the hash of the whole record it always 
   for (const op of got(f.sm.operations, 'fit')) for (const every of [false, true]) assert.equal(operationIdentity(project, f.sm, f.catalog, op, every), reference(op, every));
   // Through proofOf, where each part is serialized once for the family: the same identity.
   assert.equal(f.issue().operationIdentity, reference(f.op, false));
+});
+
+test('a timeline reads back like the map it replaces at every snapshot, and part sets like sets', () => {
+  let seed = 7;
+  const rnd = (n: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const timeline = new Timeline<number>(), map = new Map<string, number>(), views: [ReadonlyMap<string, number>, [string, number][]][] = [];
+  for (let k = 0; k < 3000; k++) {
+    const key = `k${rnd(12)}`, op = rnd(10);
+    if (op < 6) { timeline.set(key, op); map.set(key, op); } else if (op < 9) { timeline.delete(key); map.delete(key); } else { timeline.clear(); map.clear(); }
+    if (!rnd(5)) views.push([timeline.view(), [...map]]);
+    assert.deepEqual([...timeline], [...map]);
+  }
+  for (const [view, was] of views) { assert.deepEqual([...new Map(view)], was); assert.equal(view.size, was.length); for (const [key, value] of was) assert.equal(view.get(key), value); }
+  const parts = new PartSet(['b', 'a', 'b', 'c']);
+  assert.deepEqual([...parts], ['b', 'a', 'c']);
+  assert.deepEqual([parts.size, parts.has('a'), parts.has('d'), JSON.stringify(parts)], [3, true, false, '{}']);
+  sharingParts(() => assert.equal(PartSet.of(['x', 'y']), PartSet.of(['x', 'y'])));
+  assert.notEqual(PartSet.of(['x', 'y']), PartSet.of(['x', 'y']));
+});
+
+test('merkle physicalIdentity tracks earlier movers, ground faces, solids and parts without false invalidation', () => {
+  const f = fixture(), base = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
+  assert.equal(physicalIdentities(f.model, f.sm, f.catalog)('fit'), base);
+  const earlierOp = structuredClone(f.op);
+  earlierOp.join = 'frame';
+  earlierOp.key = 'earlier-frame';
+  earlierOp.movers = [at(f.op.present, 0)];
+  f.sm.operations.set('frame', [earlierOp]);
+  const withEarlier = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
+  assert.notEqual(withEarlier, base, 'an earlier op moving a present part invalidates physicalIdentity');
+  at(earlierOp.phases, 0).from.offset[0] += 5;
+  assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), withEarlier, 'editing an earlier op invalidates physicalIdentity');
+  const unrelatedOp = structuredClone(f.op);
+  unrelatedOp.join = 'frame';
+  unrelatedOp.key = 'unrelated';
+  unrelatedOp.movers = ['occ_unrelated_part'];
+  f.sm.operations.set('frame', [unrelatedOp]);
+  assert.equal(physicalIdentity(f.model, f.sm, 'fit', f.catalog), base, 'an earlier op moving an unrelated part leaves physicalIdentity unchanged');
+});
+
+test('a catalog without a content hash reads moved and resized solids, not only their shape hashes', () => {
+  const f = fixture(), id = at(f.op.present, 0), solid = at(got(f.catalog.solids, id), 0), before = physicalIdentities(f.model, f.sm, f.catalog)('fit');
+  assert.equal(f.catalog.contentSha, undefined);
+  solid.world = solid.world.map((row, r) => row.map((v, c) => c === 3 && r === 0 ? v + 7 : v));
+  const moved = physicalIdentities(f.model, f.sm, f.catalog)('fit');
+  assert.equal(moved, physicalIdentity(f.model, f.sm, 'fit', f.catalog));
+  assert.notEqual(moved, before);
+  solid.box = { min: [solid.box.min[0] - 3, solid.box.min[1], solid.box.min[2]], max: solid.box.max };
+  const resized = physicalIdentities(f.model, f.sm, f.catalog)('fit');
+  assert.notEqual(resized, moved);
+  assert.equal(resized, physicalIdentity(f.model, f.sm, 'fit', f.catalog));
+  assert.equal(physicalIdentities(f.model, f.sm, f.catalog)('fit'), physicalIdentity(f.model, f.sm, 'fit', f.catalog));
+  f.catalog.missing.set('occ_missing', 'no solid');
+  assert.equal(physicalIdentities(f.model, f.sm, f.catalog)('fit'), physicalIdentity(f.model, f.sm, 'fit', f.catalog));
+});
+
+test('a part set built while another is still reading its parts keeps both exact, and a throwing reader leaves none behind', () => {
+  sharingParts(() => {
+    const inners: PartSet[] = [];
+    const outer = PartSet.of((function* () {
+      yield 'a';
+      inners.push(PartSet.of(['b', 'c']));
+      inners.push(PartSet.of(['a']).union(PartSet.of(['z'])));
+      inners.push(PartSet.of(['a', 'q']).without(['q']));
+      yield 'd';
+    })());
+    assert.deepEqual([...outer].sort(), ['a', 'd']);
+    assert.deepEqual(inners.map(s => [...s].sort()), [['b', 'c'], ['a', 'z'], ['a']]);
+    const base = PartSet.of(['a', 'b', 'c', 'd']);
+    const trimmed = base.without((function* () { yield 'b'; assert.deepEqual([...PartSet.of(['c', 'n'])].sort(), ['c', 'n']); yield 'd'; })());
+    assert.deepEqual([...trimmed].sort(), ['a', 'c']);
+    assert.throws(() => PartSet.of((function* () { yield 'e'; PartSet.of((function* () { yield 'f'; throw new Error('inner'); })()); })()), /inner/);
+    assert.deepEqual([...PartSet.of(['g'])], ['g']);
+    assert.deepEqual([...PartSet.of((function* () { yield 'h'; assert.deepEqual([...PartSet.of(['i'])], ['i']); })())], ['h']);
+  });
+});
+
+test('an interned part set exposes its words read only', () => {
+  sharingParts(() => {
+    const set = PartSet.of(['a', 'b']), view = set.bitWords();
+    const writeWords = (): void => {
+      // @ts-expect-error the backing words are read only at the public boundary
+      set.words[0] = 0;
+    };
+    const writeBits = (): void => {
+      // @ts-expect-error bitWords() hands out read only bits
+      view.bits[0] = 0;
+    };
+    assert.equal(typeof writeWords, 'function');
+    assert.equal(typeof writeBits, 'function');
+    assert.equal(PartSet.of(['b', 'a']), set);
+    assert.deepEqual([...set], ['a', 'b']);
+  });
 });

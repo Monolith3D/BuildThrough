@@ -3,7 +3,7 @@ import type { SequenceDocument } from './sequence-storage.js';
 import type { SourceRevisions } from './builder-source-freshness.js';
 import type { BuilderFreshnessGuard, BuilderSequence, BuilderSequenceLoadStatus } from './state.js';
 import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 export interface SequenceFields {
   BUILDER_SOURCE_REVISIONS: SourceRevisions;

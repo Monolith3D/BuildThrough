@@ -10,7 +10,7 @@ import { projectSceneAssets } from '../../server/scene_assets.ts';
 import { parse } from '../../server/storage_json.ts';
 
 globalThis.location = ({ search: '', pathname: '/builder.html' }) as Location;
-const { playedSceneDescriptors, projectSceneDescriptors } = await import('../../pipeline/builder_scene_release.ts');
+const { playedSceneDescriptors, projectSceneDescriptors } = packager;
 
 // Two narration scenes whose imported part sits under the donor's CAD assembly `Donor` (fixture) and, at another seat,
 // under `Aside` (draft), in three projects: `sample` has its physical part under its own assembly `Root`, `coupled` has

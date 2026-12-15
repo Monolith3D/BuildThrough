@@ -1,5 +1,5 @@
 import type { Lease } from './state-lease.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 interface SurfacesFields {
   _phaseSurfaceIds: string[];

@@ -12,7 +12,7 @@ import { buildModel } from '../../server/joins/resolve.ts';
 import { turnMatrix } from '../../server/joins/working.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { reportReceipt, reportsFile } from '../../server/joins/revision_reports.ts';
+import { reportReceipt, reportsFile } from '../../server/joins/history.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-hardening-'));
 const storeDir = path.join(root, 'store');

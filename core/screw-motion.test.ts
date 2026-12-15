@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 
 const { SCREW_MIN_PHASE, SCREW_TURNS }=await import('./constants.js');
-const { rightHandScrewMotion }=await import('./screw-motion.js');
+const { rightHandScrewMotion }=await import('./playback-runtime.js');
 const { at }=await import('./checked.js');
 
 const EPS=1e-9;

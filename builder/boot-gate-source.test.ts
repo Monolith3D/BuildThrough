@@ -63,14 +63,14 @@ test('one marker, on the success continuation only', ()=>{
 assert.match(app, /document\.body\.classList\.add\('bootgate'\);/, 'the deployed Builder arms the gate as it mounts the shell');
 assert.equal((app.match(/'bootgate'/g)||[]).length, 1, 'the gate is armed in exactly one place');
 
-assert.match(app, /function markBootComplete\(\): void \{ bootComplete=true; document\.body\.classList\.add\('booted'\); \}/, 'one function opens the gate');
+assert.match(app, /function markBootComplete\(\): void \{\s*bootComplete\s*=\s*true;\s*document\.body\.classList\.add\('booted'\);\s*\}/, 'one function opens the gate');
 assert.equal((app.match(/classList\.add\('booted'\)/g)||[]).length, 1, "'booted' is added in exactly one place");
 assert.doesNotMatch(app, /classList\.toggle\('booted'|classList\.remove\('booted'/, 'the boot marker is never toggled or taken back');
 
 // It runs after the sequence (loadDataset's loadSequence hook), the project (loadProjectData) and the
 // matrix (applyInitialRoute) are all in, and after the surface has applied its own state classes.
 assert.match(app, /await applyInitialRoute\(\);\s*\n\s*markBootComplete\(\);/, 'the gate opens only once the route - and with it the matrix - has been applied');
-const bootChain=app.match(/\}\)\.then\(async \(\)=>\{[\s\S]*?\n\}\);\s*$/);
+const bootChain=app.match(/\}\)\.then\(async \(\)\s*=>\s*\{[\s\S]*?\n\}\);\s*$/);
 assert.ok(bootChain, 'the boot chain is still one then/catch pair at the end of the module');
 const halves=bootChain[0].split(/\}\)\.catch\(/);
 const catchHalf=halves[1];
@@ -86,24 +86,24 @@ assert.match(success, /markBootComplete\(\);[\s\S]*await readerSurfaces\.thumbsS
 // ── 3. the failure is banner-only ──────────────────────────────────────────────────────────────
 test('the failure is banner-only', ()=>{
 assert.match(failure, /hideLoadingNow\(\);/, 'a failed boot drops the load cover');
-assert.match(failure, /showError\(e\.message\|\|e\);/, 'a failed boot shows the error banner');
+assert.match(failure, /showError\(e\.message\s*\|\|\s*e\);/, 'a failed boot shows the error banner');
 
 // The window handlers report through the same seam, so an uncaught error during boot also uncovers the
 // page it is reporting on instead of leaving the reader staring at the loading bar forever - and takes
 // the same failure state with it.
 const seam=app.match(/function showError\(msg: unknown\): unknown \{[\s\S]*?\n\}/);
 assert.ok(seam, 'every failure still reports through one showError seam');
-assert.match(seam[0], /if\(!bootComplete\)\{/, 'the seam separates a boot failure from a later one');
+assert.match(seam[0], /if\s*\(!bootComplete\)\s*\{/, 'the seam separates a boot failure from a later one');
 assert.match(seam[0], /hideLoadOverlayNow\(\);/, 'an error before the reveal drops the cover');
 assert.match(seam[0], /document\.body\.classList\.add\('bootfailed'\);/, 'an error before the reveal seals the page as a failed boot');
-assert.match(app, /window\.addEventListener\('error', e=>reportRuntimeFailure\(/, 'uncaught errors go through the same seam');
-assert.match(app, /window\.addEventListener\('unhandledrejection', e=>reportRuntimeFailure\(/, 'rejected promises go through the same seam');
+assert.match(app, /window\.addEventListener\('error',\s*e\s*=>\s*reportRuntimeFailure\(/, 'uncaught errors go through the same seam');
+assert.match(app, /window\.addEventListener\('unhandledrejection',\s*e\s*=>\s*reportRuntimeFailure\(/, 'rejected promises go through the same seam');
 // An error that cannot name itself is not worth a banner once the app is up: WebKit reports a cross-origin
 // or internal throw as an empty message or the bare string "Script error.", and a reader on an iPad got that
 // banner over a Builder that was working. It goes to the console with its source instead.
-assert.match(app, /function unnamedFailure\(text: string\): boolean \{[\s\S]*?t==='script error'[\s\S]*?t==='promise rejection';/,
+assert.match(app, /function unnamedFailure\(text: string\): boolean \{[\s\S]*?t\s*===\s*'script error'[\s\S]*?t\s*===\s*'promise rejection';/,
   'an unnamed failure is recognised by its own predicate');
-assert.match(app, /if\(bootComplete&&unnamedFailure\(text\)\)\{[\s\S]*?console\.error\('\[builder\] uncaught'/,
+assert.match(app, /if\s*\(bootComplete\s*&&\s*unnamedFailure\(text\)\)\s*\{[\s\S]*?console\.error\('\[builder\] uncaught'/,
   'after boot an unnamed failure is logged with its source rather than shown');
 assert.match(app, /return showError\(text\);/,
   'and anything that names itself still raises the banner, at any time');
@@ -128,10 +128,10 @@ assert.doesNotMatch(success, /bootfailed/, 'the success continuation never marks
 
 // A matrix failure on the #project/CODE/stage/step route is a failed boot like any other: it must reach
 // the one catch above, not be swallowed into a half-open surface behind a banner.
-const route=app.match(/function applyInitialRoute\(\)\{[\s\S]*?\n\}/);
+const route=app.match(/function applyInitialRoute\(\)\s*\{[\s\S]*?\n\}/);
 assert.ok(route, 'the initial route is still one function');
 assert.doesNotMatch(route[0], /\.catch\(/, 'the route does not swallow a boot data failure');
-assert.match(route[0], /return \(MATRIX_STATE\.MAT\?Promise\.resolve\(MATRIX_STATE\.MAT\):loadMatrix\(\)\)\.then\(\(\)=>\{/, 'the route still loads the matrix for a coded address (unless a carrying sequence already waited for it)');
+assert.match(route[0], /return \(MATRIX_STATE\.MAT\s*\?\s*Promise\.resolve\(MATRIX_STATE\.MAT\)\s*:\s*loadMatrix\(\)\)\.then\(\(\)\s*=>\s*\{/, 'the route still loads the matrix for a coded address (unless a carrying sequence already waited for it)');
 
 // The banner's own dismissal is untouched by the gate: it is appended to <body>, outside the gated
 // shell, so Dismiss stays clickable with every control hidden.

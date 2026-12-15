@@ -4,9 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { emptyGraph } from '../server/joins/model.ts';
-import { main } from './authoring_eval.ts';
-import { CASES, DATASET } from './authoring_eval_cases.ts';
-import type { Outcome } from './authoring_eval_cases.ts';
+import { CASES, DATASET, main } from './authoring_eval.ts';
+import type { Outcome } from './authoring_eval.ts';
 
 function tempOut(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'authoring-eval-test-'));

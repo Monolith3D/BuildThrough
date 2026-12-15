@@ -37,7 +37,7 @@ test('Node cart input content identity',async()=>{
        export let installedModel=null;
        export function setCartBuildModel(model){installedModel=model;actual.setCartBuildModel(model);}`);
     // The adapter's other Builder imports are the real modules.
-    for(const name of ['stage-timeline.js','playback-bundles.js','state-model.js'])
+    for(const name of ['stage-timeline.js','state-model.js'])
       fs.writeFileSync(path.join(root,'core',name),`export * from ${JSON.stringify(new URL('./'+name,import.meta.url).href)};`);
     const adapter=await import(pathToFileURL(path.join(root,'scripts/cart_stations_node.ts')).href) as NodeAdapter;
     const carts=await import(pathToFileURL(path.join(root,'core/carts.js')).href) as WrappedCarts;

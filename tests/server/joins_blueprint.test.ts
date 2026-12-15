@@ -20,7 +20,7 @@ import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import { guideSteps, playedOperations } from '../../server/joins/guide.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import { testing as geometry } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import type { PhysicalIssue } from '../../server/joins/geometry.ts';
 import { fillAcceptances } from '../../server/joins/api.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
@@ -268,14 +268,14 @@ test('a complete guide holds all six invariants', () => {
 test('invariant 1: a part shown before a join names it is a violation', () => {
   const { project, graph } = bench();
   const model = buildModel(project, graph);
-  got(only(model).states, 'js_prep').start.add('sheet');
+  { const s = got(only(model).states, 'js_prep'); s.start = new Set([...s.start, 'sheet']); }
   assert.ok(codes(model).includes('1:SHOWN_BEFORE_NAMED'));
 });
 
 test('invariant 2: a unit shown in part, a unit moved in part, a missing taught step and an unproven copy are violations', () => {
   const { project, graph } = bench();
   let model = buildModel(project, graph);
-  got(only(model).states, 'js_rear').finish.delete('insert2');
+  { const s = got(only(model).states, 'js_rear'); s.finish = new Set([...s.finish].filter(p => p !== 'insert2')); }
   assert.ok(codes(model).includes('2:UNIT_SPLIT'), 'a corner shown without its insert');
   model = buildModel(project, graph);
   const op = must(playedOperations(only(model), 'rear').find(o => o.kind === 'unit'), 'unit operation');
@@ -316,17 +316,17 @@ test('invariant 5: an acceptance without its readable fields is a violation', ()
 test('invariant 6: on the bench one unit and what arrives, in place everything installed stays', () => {
   const { project, graph } = bench();
   let model = buildModel(project, graph);
-  got(only(model).states, 'js_prep').finish.add('corner1');
+  { const s = got(only(model).states, 'js_prep'); s.finish = new Set([...s.finish, 'corner1']); }
   assert.ok(codes(model).includes('6:BENCH_EXTRA_UNIT'), 'another bench unit in sight');
   model = buildModel(project, graph);
-  got(only(model).states, 'js_prep').start.delete('corner0');
+  { const s = got(only(model).states, 'js_prep'); s.start = new Set([...s.start].filter(p => p !== 'corner0')); }
   assert.ok(codes(model).includes('6:BENCH_SUBJECT_HIDDEN'), 'the unit worked on out of sight');
   model = buildModel(project, graph);
-  got(only(model).states, 'js_fit').start.delete('frame');
+  { const s = got(only(model).states, 'js_fit'); s.start = new Set([...s.start].filter(p => p !== 'frame')); }
   assert.ok(codes(model).includes('6:INSTALLED_HIDDEN'), 'the frame hidden in place');
   // Every boundary of a bench step: a beat, and the copies step showing more or less than its finished copies.
   model = buildModel(project, graph);
-  at(got(only(model).states, 'js_prep').beats, 0).add('corner1');
+  { const s = got(only(model).states, 'js_prep'); s.beats[0] = new Set([...at(s.beats, 0), 'corner1']); }
   assert.ok(codes(model).includes('6:BENCH_EXTRA_UNIT'), 'another bench unit in sight during a beat');
   // The bench copies step shows the taught unit finished and its copies as render-only copies standing for their
   // real parts, which stay out of sight (the shipped manuals' duplicate grid).
@@ -335,13 +335,13 @@ test('invariant 6: on the bench one unit and what arrives, in place everything i
   assert.deepEqual(copies.represented?.map(r => [r.kind, r.copies.length]), [['grid', 3]], 'three copies in a grid beside the taught corner');
   assert.ok(copies.finish.has('corner0') && !copies.finish.has('corner1') && !copies.finish.has('corner2') && !copies.finish.has('corner3'), 'the taught corner is shown, the copies are not');
   model = buildModel(project, graph);
-  got(only(model).states, 'js_prep_copies').finish.add('frame');
+  { const s = got(only(model).states, 'js_prep_copies'); s.finish = new Set([...s.finish, 'frame']); }
   assert.ok(codes(model).includes('6:BENCH_EXTRA_UNIT'), 'the bench copies step shows only its copies');
   model = buildModel(project, graph);
-  got(only(model).states, 'js_prep_copies').finish.add('corner2');
+  { const s = got(only(model).states, 'js_prep_copies'); s.finish = new Set([...s.finish, 'corner2']); }
   assert.ok(codes(model).includes('6:BENCH_EXTRA_UNIT'), 'a represented copy is never shown by its real parts');
   model = buildModel(project, graph);
-  got(only(model).states, 'js_prep_copies').finish.delete('corner0');
+  { const s = got(only(model).states, 'js_prep_copies'); s.finish = new Set([...s.finish].filter(p => p !== 'corner0')); }
   assert.ok(codes(model).includes('6:BENCH_SUBJECT_HIDDEN'), 'and the taught unit stays in sight');
   model = buildModel(project, graph);
   const state = got(only(model).states, 'js_prep_copies');
@@ -361,17 +361,17 @@ test('invariant 6 in place: the copies step and every beat keep what is installe
   const six = (model: GraphModel): string[] => codes(model).filter(c => c.startsWith('6:'));
   assert.deepEqual(six(buildModel(project, graph)), [], 'the guide as derived holds');
   let model = buildModel(project, graph);
-  for (const set of [got(only(model).states, 'js_prep_copies').start, got(only(model).states, 'js_prep_copies').finish]) set.delete('frame');
+  { const s = got(only(model).states, 'js_prep_copies'); s.start = new Set([...s.start].filter(p => p !== 'frame')); s.finish = new Set([...s.finish].filter(p => p !== 'frame')); }
   assert.deepEqual(six(model), ['6:INSTALLED_HIDDEN'], 'the frame hidden by the copies step');
   // The copies show as render-only copies, never as their real parts where they lie.
   model = buildModel(project, graph);
-  got(only(model).states, 'js_prep_copies').finish.add('insert2');
+  { const s = got(only(model).states, 'js_prep_copies'); s.finish = new Set([...s.finish, 'insert2']); }
   assert.ok(six(model).includes('6:COPY_SHOWN_IN_PLACE'), 'a copy shown as its real part');
   model = buildModel(project, graph);
-  got(only(model).states, 'js_prep_copies').start.add('insert2');
+  { const s = got(only(model).states, 'js_prep_copies'); s.start = new Set([...s.start, 'insert2']); }
   assert.ok(six(model).includes('6:COPY_SHOWN_IN_PLACE'), 'a copy shown as its real part when the step starts');
   model = buildModel(project, graph);
-  at(got(only(model).states, 'js_prep').beats, 0).delete('frame');
+  { const s = got(only(model).states, 'js_prep'); s.beats[0] = new Set([...at(s.beats, 0)].filter(p => p !== 'frame')); }
   assert.deepEqual(six(model), ['6:INSTALLED_HIDDEN'], 'the frame hidden during a beat, though shown at the start and the end');
 });
 
@@ -407,7 +407,7 @@ test('copies installed in place stay installed: taught for invariant 3, met by l
   const copiesState = got(only(screwed).states, 'js_screws_copies');
   assert.deepEqual(codes(screwed).filter(c => c.startsWith('6:')), [], 'as derived');
   copiesState.represented = [];
-  for (const set of [copiesState.start, copiesState.finish]) for (const p of ['screw1', 'screw2']) set.add(p);
+  copiesState.start = new Set([...copiesState.start, 'screw1', 'screw2']); copiesState.finish = new Set([...copiesState.finish, 'screw1', 'screw2']);
   assert.ok(codes(screwed).includes('6:COPY_NOT_REPRESENTED'), 'an attachment copy without its render-only copy');
 });
 
@@ -499,14 +499,14 @@ test('invariant 6 at every beat: the unit worked on and what has arrived stay sh
   const { project, graph } = bench();
   assert.deepEqual(six(buildModel(project, graph)), []);
   let model = buildModel(project, graph);
-  for (const p of ['corner0', 'insert0']) at(got(only(model).states, 'js_prep').beats, 0).delete(p);
+  { const s = got(only(model).states, 'js_prep'); s.beats[0] = new Set([...at(s.beats, 0)].filter(p => p !== 'corner0' && p !== 'insert0')); }
   assert.deepEqual(six(model), ['6:BENCH_SUBJECT_HIDDEN'], 'the unit worked on hidden during its beat');
   // In place: the corner and the insert that arrived in the first beat hidden during the second.
   const two = twoInputs();
   assert.deepEqual(six(buildModel(two.project, two.graph)), []);
   model = buildModel(two.project, two.graph);
   assert.equal(got(only(model).states, 'js_fit').beats.length, 2);
-  for (const p of ['corner', 'insert']) at(got(only(model).states, 'js_fit').beats, 1).delete(p);
+  { const s = got(only(model).states, 'js_fit'); s.beats[1] = new Set([...at(s.beats, 1)].filter(p => p !== 'corner' && p !== 'insert')); }
   assert.deepEqual(six(model), ['6:INSTALLED_HIDDEN'], 'the base and an earlier arrival hidden during a later beat');
 });
 

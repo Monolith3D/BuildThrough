@@ -86,8 +86,8 @@ test('the temporary guide is one legend row, and the second tensioner is named a
 test('the Builder legend keeps the copy rows its motion rows do not already hold', ()=>{
   const source=readFileSync(new URL('./app-highlight.ts',import.meta.url),'utf8');
   const render=must(source.match(/function renderInstalls\(host: HTMLElement, units: readonly HighlightUnit\[\]\): number \{[\s\S]*?\n\}/)?.[0],'renderInstalls');
-  assert.match(render,/const legend=trackerLegendRows\(units\.map\(/,'the motion rows come from trackerLegendRows');
-  assert.match(render,/trackerLegendCopies\(narrationCalloutRows\(SEQUENCE_STATE\.SEQ,CURSOR_STATE\.cur,manualPartName,[^\n]*\),legend\)\.forEach\(/,'the copy rows are filtered against them');
+  assert.match(render,/const legend\s*=\s*trackerLegendRows\(units\.map\(/,'the motion rows come from trackerLegendRows');
+  assert.match(render,/trackerLegendCopies\(narrationCalloutRows\(SEQUENCE_STATE\.SEQ,\s*CURSOR_STATE\.cur,\s*manualPartName,\s*[^\n]*\),\s*legend\)\.forEach\(/,'the copy rows are filtered against them');
   assert.ok(render.indexOf('trackerIntroducedRows(')<render.indexOf('trackerLegendCopies(')&&render.indexOf('trackerLegendCopies(')<render.indexOf('legend.forEach('),'introduced parts, then copies, then what moves, as before');
 });
 
@@ -98,9 +98,9 @@ test('the Builder legend keeps the copy rows its motion rows do not already hold
 test('the Builder legend names an introduced whole unit by its result and opens it to its parts', ()=>{
   const tracker=readFileSync(new URL('./app-tracker.ts',import.meta.url),'utf8');
   const rows=must(tracker.match(/export function trackerIntroducedRows\(index: number\): TrackerIntroducedRow\[\] \{[\s\S]*?\n\}/)?.[0],'trackerIntroducedRows');
-  assert.match(rows,/trackerAppearingUnits\(introduced,trackerUnitsBefore\(index\)\)/,'whole units come from the graph units as they stood before the step');
-  assert.match(rows,/trackerStepCartName\(index,unit\.id\)\|\|trackerCartLabel\(unit\.id\)/,'named as the step names its cart, else by the cart');
+  assert.match(rows,/trackerAppearingUnits\(introduced,\s*trackerUnitsBefore\(index\)\)/,'whole units come from the graph units as they stood before the step');
+  assert.match(rows,/trackerStepCartName\(index,\s*unit\.id\)\s*\|\|\s*trackerCartLabel\(unit\.id\)/,'named as the step names its cart, else by the cart');
   assert.ok(rows.indexOf('whole.units.forEach(')<rows.indexOf('whole.rest.forEach('),'the units first, then every other part by its BOM item, as before');
   const source=readFileSync(new URL('./app-highlight.ts',import.meta.url),'utf8');
-  assert.match(source,/if\(row\.assembly\) trackerAttachContents\(el,\(\)=>trackerKeysContents\(row\.keys\),'intro:'/,'the unit row opens to what it is made of');
+  assert.match(source,/if\s*\(row\.assembly\)\s*trackerAttachContents\(el,\s*\(\)\s*=>\s*trackerKeysContents\(row\.keys\),\s*'intro:'/,'the unit row opens to what it is made of');
 });

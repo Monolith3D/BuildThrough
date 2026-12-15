@@ -1,5 +1,6 @@
-import { JsonFloat, floatRepr, objectKeys } from './storage_json.ts';
+import { JsonFloat, compareCodePoints, floatRepr, objectKeys } from './storage_json.ts';
 import { InputError, WrongTypeError } from './errors.ts';
+export { compareCodePoints };
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -91,27 +92,10 @@ function jsonLess(a: unknown, b: unknown): boolean {
   if (isNumeric(a) && isNumeric(b)) return numberValueOf(a) < numberValueOf(b);
   if (typeof a === 'string' && typeof b === 'string') return compareCodePoints(a, b) < 0;
   if (Array.isArray(a) && Array.isArray(b)) {
-    const length = Math.min(a.length, b.length);
-    for (let i = 0; i < length; i++) {
-      if (jsonEquals(a[i], b[i])) continue;
-      return jsonLess(a[i], b[i]);
-    }
+    for (let i = 0, n = Math.min(a.length, b.length); i < n; i++) if (!jsonEquals(a[i], b[i])) return jsonLess(a[i], b[i]);
     return a.length < b.length;
   }
   throw new WrongTypeError(`cannot order ${kindOf(a)} against ${kindOf(b)}`);
-}
-
-export function compareCodePoints(a: string, b: string): number {
-  if (a === b) return 0;
-  const length = Math.min(a.length, b.length);
-  for (let i = 0; i < length; i++) {
-    const x = a.charCodeAt(i), y = b.charCodeAt(i);
-    if (x === y) continue;
-    const xs = x >= 0xd800 && x <= 0xdfff, ys = y >= 0xd800 && y <= 0xdfff;
-    if (xs !== ys) return xs ? 1 : -1;
-    return x - y;
-  }
-  return a.length - b.length;
 }
 
 export function show(value: unknown): string {
@@ -137,7 +121,7 @@ export function filledText(value: unknown, fallback = ''): string {
   return isFilled(value) ? storedText(value) : fallback;
 }
 
-export function literalText(value: unknown): string {
+function literalText(value: unknown): string {
   if (value === null || value === undefined) return 'None';
   if (value === true) return 'True';
   if (value === false) return 'False';
@@ -158,7 +142,7 @@ export function literalText(value: unknown): string {
 
 const NON_PRINTABLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/u;
 
-export function quotedText(text: string): string {
+function quotedText(text: string): string {
   const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
   let out = quote;
   for (const char of text) {
@@ -223,4 +207,42 @@ export function numberFrom(value: unknown): number {
     throw new InputError(`not a number: ${show(value)}`);
   }
   throw new WrongTypeError(`expected a number, got ${kindOf(value)}`);
+}
+
+export interface ManifestPartsOptions {
+  onInvalidRoot?: (empty: boolean) => void;
+  onInvalidEntry?: (entryId: string) => void;
+  onInvalidPart?: (entryId: string, index: number) => void;
+  onPart?: (part: JsonRecord, entryId: string, index: number) => void;
+}
+
+export function manifestParts(manifest: unknown, options: ManifestPartsOptions = {}): JsonRecord[] {
+  if (!isObject(manifest)) {
+    options.onInvalidRoot?.(false);
+    return [];
+  }
+  const keys = objectKeys(manifest);
+  if (!keys.length) {
+    options.onInvalidRoot?.(true);
+    return [];
+  }
+  const out: JsonRecord[] = [];
+  for (const entryId of keys) {
+    const entry = manifest[entryId];
+    const parts = isObject(entry) && Object.hasOwn(entry, 'parts') ? entry.parts : null;
+    if (!Array.isArray(parts)) {
+      options.onInvalidEntry?.(entryId);
+      continue;
+    }
+    for (let index = 0; index < parts.length; index += 1) {
+      const part: unknown = parts[index];
+      if (!isObject(part)) {
+        options.onInvalidPart?.(entryId, index);
+        continue;
+      }
+      options.onPart?.(part, entryId, index);
+      out.push(part);
+    }
+  }
+  return out;
 }

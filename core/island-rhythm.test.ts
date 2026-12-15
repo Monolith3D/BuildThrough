@@ -77,7 +77,7 @@ test('pvStep means one thing again', () => {
   assert.doesNotMatch(shell, /class="pvStep t-kicker"/, 'the playback kicker is not a step counter');
   assert.doesNotMatch(app, /'pvStep t-kicker'/, 'and neither is the next-stage kicker');
   assert.match(shell, /<div class="island-kicker t-kicker">Playback<\/div>/, 'the playback kicker is a block kicker');
-  assert.match(app, /kicker\.className='island-kicker t-kicker';/, 'and so is the next-stage one');
+  assert.match(app, /kicker\.className\s*=\s*'island-kicker t-kicker';/, 'and so is the next-stage one');
   // In the shipped shell .pvStep survives on exactly one node - the head's counter.
   assert.equal((builderShellHTML().match(/class="[^"]*\bpvStep\b[^"]*"/g) || []).length, 1,
     'one pvStep in the Builder shell, and it is the head counter');

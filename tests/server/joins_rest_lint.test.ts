@@ -65,6 +65,27 @@ test('a unit resting on a small face without a reason is REST_NOT_LARGEST, with 
   assert.deepEqual(run([step], { j: facts({ grounds: true, face: 'LEFT', hand: true }) }, { js_rest: 'j' }).findings.filter(x => x.code === 'REST_NOT_LARGEST'), [], 'a unit held in the hand rests on nothing');
 });
 
+test('hand: true on a unit with a stable resting face emits HAND_REST_HAS_STABLE_FACE, while a thin round rod stays clean', () => {
+  const step = { key: 'js_hand', parts: new Map([['occ|plate', placedBox('plate', [0, 0, 0], [100, 60, 4])]]), moving: [] };
+  const flat = run([step], { j: facts({ hand: true, face: 'BOTTOM', restReason: 'small part' }) }, { js_hand: 'j' });
+  const f = must(flat.findings.find(x => x.code === 'HAND_REST_HAS_STABLE_FACE'), JSON.stringify(flat.findings));
+  assert.equal(f.join, 'j');
+  assert.equal(f.warning, true);
+  assert.ok(['TOP', 'BOTTOM'].includes(String(f.detail?.['largest'])));
+  assert.ok(Number(f.detail?.['footprintMm2']) >= 6000);
+  assert.ok(Number(f.detail?.['tipDeg']) >= 10);
+
+  const rodPts: number[] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = (2 * Math.PI * i) / 24, x = 2.5 * Math.cos(a), y = 2.5 * Math.sin(a);
+    rodPts.push(x, y, 0, x, y, 36);
+  }
+  const rodMesh: Mesh = { tris: Float64Array.from(rodPts), min: [-2.5, -2.5, 0], max: [2.5, 2.5, 36] };
+  const rodStep = { key: 'js_rod', parts: new Map([['occ|rod', placedBox('rod', [-2.5, -2.5, 0], [2.5, 2.5, 36])]]), moving: [] };
+  const rodRun = readRests(rigOf([rodStep]), g => g === 'rod' ? rodMesh : null, ['A'], new Map([['js_rod', 'j']]), new Map([['j', facts({ hand: true, face: 'BOTTOM', restReason: 'rolls on every face' })]]));
+  assert.deepEqual(rodRun.findings, [], 'a thin round rod has no stable resting face so hand: true is clean');
+});
+
 test('a lone printed part resting on its print build-plate orientation is accepted (including with pre-installed hardware), while multi-part units without printFace still require largest footprint', () => {
   const lone = { key: 'js_rest', parts: new Map([['occ|plate', placedBox('plate', [0, 0, 0], [100, 60, 4])]]), moving: [] };
   assert.deepEqual(run([lone], { j: facts({ grounds: true, face: 'LEFT', printFace: 'LEFT' }) }, { js_rest: 'j' }).findings, [], 'lone printed part on its build-plate face needs no extra reason');

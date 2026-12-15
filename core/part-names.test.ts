@@ -18,14 +18,14 @@ test('the CSV prints the names a reader sees', () => {
   assert.match(bomCsv(), /^Part Name,Quantity,Category,Kit,Per Kit,Source/);
 });
 
-const orderingShops = [{ id: 'fasteners', name: 'Fastener shop' }, { id: 'printer', name: 'Printer parts shop' }];
+const orderingShops = [{ id: 'fasteners', name: 'Fastener shop' }, { id: 'mechanical', name: 'Mechanical parts shop' }];
 const orderingTable = {
   version: 1,
   names: { 'M3 square nut': 'Nut, Square, M3' },
   shops: orderingShops,
   ordering: {
     'M3 square nut': { spec: 'DIN 562 thin square nut, M3.', shop: 'fasteners', pack: 200 },
-    'Chain link': { shop: 'printer', hint: '13 links. A V0 chain kit holds 12.' },
+    'Chain link': { shop: 'mechanical', hint: '13 links. A standard chain kit holds 12.' },
     'Spacer': { shop: 'fasteners', pack: 10 },
   },
 };
@@ -60,8 +60,8 @@ test('a line reads its ordering by its CAD name, like its display name', () => {
     assert.equal(partOrdering('constructor'), null, 'only the table\'s own entries answer');
     assert.equal(partOrdering('M3 washer'), null, 'a part the table says nothing about');
     assert.equal(tablePartName('M3 square nut'), 'Nut, Square, M3', 'the names are untouched');
-    assert.deepEqual(partShops().map(shop => shop.id), ['fasteners', 'printer']);
-    assert.equal(shopDisplayName('printer'), 'Printer parts shop');
+    assert.deepEqual(partShops().map(shop => shop.id), ['fasteners', 'mechanical']);
+    assert.equal(shopDisplayName('mechanical'), 'Mechanical parts shop');
     assert.equal(shopDisplayName('elsewhere'), 'elsewhere', 'an unknown id reads as itself');
   } finally { setPartNames(null); }
   assert.equal(partOrdering('M3 square nut'), null, 'no table, no ordering');
@@ -73,7 +73,7 @@ test('the order hint says how many packs, then the table\'s own words', () => {
   assert.equal(orderHint({ pack: 10 }, 10), 'Order 1 pack of 10', 'exactly one pack');
   assert.equal(orderHint({ pack: 10 }, 11), 'Order 2 packs of 10');
   assert.equal(orderHint({ pack: 4 }, 17), 'Order 5 packs of 4');
-  assert.equal(orderHint({ hint: '13 links. A V0 chain kit holds 12.' }, 13), '13 links. A V0 chain kit holds 12.');
+  assert.equal(orderHint({ hint: '13 links. A standard chain kit holds 12.' }, 13), '13 links. A standard chain kit holds 12.');
   assert.equal(orderHint({ pack: 10, hint: 'Check the bore.' }, 3), 'Order 1 pack of 10. Check the bore.');
   assert.equal(orderHint({ pack: 10 }, undefined), '', 'no quantity, no pack count');
   assert.equal(orderHint({ spec: 'DIN 562' }, 5), '', 'a specification is not an order hint');
@@ -86,7 +86,7 @@ test('a category\'s lines group under their shops, in the table\'s shop order', 
   setPartNames(orderingTable);
   try {
     assert.deepEqual(bomShopGroups(rows).map(([shop, list]) => [shop, list.map(row => row.name)]),
-      [['', ['M3 washer']], ['fasteners', ['M3 square nut', 'Spacer']], ['printer', ['Chain link']]],
+      [['', ['M3 washer']], ['fasteners', ['M3 square nut', 'Spacer']], ['mechanical', ['Chain link']]],
       'lines without a shop first under no heading, then each shop in order, the lines by the name a reader sees');
     assert.deepEqual(bomShopGroups([{ name: 'Spacer', quantity: 1 }, { name: 'M3 square nut', quantity: 1 }]).map(([, list]) => list.map(row => row.name)),
       [['M3 square nut', 'Spacer']], 'Nut, Square, M3 reads before Spacer');

@@ -3,10 +3,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const WINDOWS = process.platform === 'win32';
-const UV_FS_O_EXLOCK = 0x10000000;
+const WINDOWS = process.platform === 'win32', UV_FS_O_EXLOCK = 0x10000000;
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 const busy = (error: unknown): boolean => ['EBUSY', 'EPERM', 'EACCES', 'EEXIST'].includes(String((error as NodeJS.ErrnoException)?.code));
+const once = (fn: () => void): (() => void) => {
+  let held = true;
+  return () => {
+    if (held) {
+      held = false;
+      fn();
+    }
+  };
+};
 
 export class LockBusy extends Error {}
 
@@ -15,9 +23,11 @@ export function tryLock(lockPath: string): (() => void) | null {
   if (WINDOWS) {
     try {
       const fd = fs.openSync(lockPath, fs.constants.O_RDWR | fs.constants.O_CREAT | UV_FS_O_EXLOCK);
-      try { fs.ftruncateSync(fd); fs.writeSync(fd, String(process.pid)); } catch { /* the lock is the handle, the pid only informs */ }
-      let held = true;
-      return () => { if (held) { held = false; try { fs.closeSync(fd); } catch { /* closed */ } } };
+      try {
+        fs.ftruncateSync(fd);
+        fs.writeSync(fd, String(process.pid));
+      } catch {}
+      return once(() => { try { fs.closeSync(fd); } catch {} });
     } catch (error) {
       if (busy(error)) return null;
       throw error;
@@ -29,38 +39,39 @@ export function tryLock(lockPath: string): (() => void) | null {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         fs.linkSync(owner, lockPath);
-        let held = true;
-        return () => { if (held) { held = false; try { fs.unlinkSync(lockPath); } catch { /* gone */ } } };
+        return once(() => fs.rmSync(lockPath, { force: true }));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         const holder = Number(fs.readFileSync(lockPath, 'utf8'));
         let alive = false;
-        try { if (holder) { process.kill(holder, 0); alive = true; } } catch { alive = false; }
+        try {
+          if (holder) {
+            process.kill(holder, 0);
+            alive = true;
+          }
+        } catch {}
         if (alive) return null;
         const aside = `${lockPath}.stale.${crypto.randomBytes(4).toString('hex')}`;
         try { fs.renameSync(lockPath, aside); } catch { continue; }
-        if (Number(fs.readFileSync(aside, 'utf8')) === holder) fs.unlinkSync(aside);
-        else try { fs.linkSync(aside, lockPath); fs.unlinkSync(aside); } catch { /* another owner took it */ }
+        if (Number(fs.readFileSync(aside, 'utf8')) === holder) fs.rmSync(aside, { force: true });
+        else try {
+          fs.linkSync(aside, lockPath);
+          fs.rmSync(aside, { force: true });
+        } catch {}
       }
     }
     return null;
-  } finally {
-    try { fs.unlinkSync(owner); } catch { /* gone */ }
-  }
+  } finally { fs.rmSync(owner, { force: true }); }
 }
 
 export async function withLock<T>(lockPath: string, action: () => Promise<T> | T, timeoutMs = 3600000): Promise<T> {
   const until = Date.now() + timeoutMs;
-  for (;;) {
+  for (; ;) {
     const release = tryLock(lockPath);
-    if (release) {
-      try { return await action(); } finally { release(); }
-    }
+    if (release) { try { return await action(); } finally { release(); } }
     if (Date.now() >= until) throw new LockBusy(`${path.basename(lockPath)} was held by another process for ${Math.round(timeoutMs / 1000)} s`);
     await sleep(Math.min(200, Math.max(1, until - Date.now())));
   }
 }
 
-export function admit(name: string): (() => void) | null {
-  return tryLock(path.join(os.tmpdir(), 'monolith-joins', `${name}.lock`));
-}
+export const admit = (name: string): (() => void) | null => tryLock(path.join(os.tmpdir(), 'monolith-joins', `${name}.lock`));

@@ -1,16 +1,145 @@
 import type { Arrival, GraphModel, Instance, NodeModel, SampleModel } from './resolve.ts';
-import type { Vec3 } from './vec.ts';
+import { registryRow, type Project } from './project.ts';
+import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
-import { boxDistance, dot, invertRigid, len, mul, sub, transformDir, transformPoint, unit } from './vec.ts';
+import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { at, numAt } from '../checked.ts';
-import { realOf, toolOf } from './tools.ts';
+import { memoWeak, occName, pushTo, realOf, toolOf } from './util.ts';
 import { inspectsUnit, presentationOf } from './model.ts';
-import { sameGeometryPlacement } from './symmetry.ts';
 
+type Point2 = [number, number];
+type Polygon2 = Point2[];
+interface Triangle { points: [Vec3, Vec3, Vec3]; normal: Vec3 }
+const PRECISION_MM = 1e-5;
+const MAX_WORK = 8_000_000;
+const MAX_PIECES = 4096;
+const MAX_MEMOS = 2048;
 const POSITION_MM = 0.1;
 const ANGLE_RAD = Math.PI / 180;
-const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const CONTACT_MM = 0.05;
+const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const symmetryLibs = new WeakMap<Project, { mesh: GeometryMeshes | null; matches: Map<string, boolean> }>();
+
+const cross2 = (a: Point2, b: Point2, p: Point2): number => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+const polyArea = (poly: Polygon2): number => Math.abs(poly.reduce((n, a, i) => {
+  const b = at(poly, (i + 1) % poly.length);
+  return n + a[0] * b[1] - a[1] * b[0];
+}, 0)) / 2;
+
+function splitPoly(poly: Polygon2, a: Point2, b: Point2, sign: number): { inside: Polygon2; outside: Polygon2 } {
+  const inside: Polygon2 = [], outside: Polygon2 = [];
+  poly.forEach((p, i) => {
+    const q = at(poly, (i + 1) % poly.length);
+    const d = sign * cross2(a, b, p);
+    const e = sign * cross2(a, b, q);
+    const pin = d >= 0;
+    const qin = e >= 0;
+    (pin ? inside : outside).push(p);
+    if (pin !== qin) {
+      const t = d / (d - e);
+      const hit: Point2 = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      inside.push(hit);
+      outside.push(hit);
+    }
+  });
+  return { inside, outside };
+}
+
+function subtractTri(poly: Polygon2, triangle: Polygon2): Polygon2[] {
+  const pieces: Polygon2[] = [];
+  const sign = cross2(at(triangle, 0), at(triangle, 1), at(triangle, 2)) >= 0 ? 1 : -1;
+  let remaining = poly;
+  for (let i = 0; i < 3 && remaining.length >= 3; i++) {
+    const part = splitPoly(remaining, at(triangle, i), at(triangle, (i + 1) % 3), sign);
+    if (part.outside.length >= 3 && polyArea(part.outside) > 1e-12) pieces.push(part.outside);
+    remaining = part.inside;
+  }
+  return pieces;
+}
+
+function placedTriangles(raw: Float64Array, matrix: Mat): Triangle[] {
+  const out: Triangle[] = [];
+  for (let i = 0; i < raw.length; i += 9) {
+    const pt = (n: number): Vec3 => transformPoint(matrix, [raw[i + n * 3] ?? NaN, raw[i + n * 3 + 1] ?? NaN, raw[i + n * 3 + 2] ?? NaN]);
+    const points: [Vec3, Vec3, Vec3] = [pt(0), pt(1), pt(2)];
+    if (points.some(p => p.some(v => !Number.isFinite(v)))) return [];
+    const normal = cross(sub(points[1], points[0]), sub(points[2], points[0]));
+    const length = len(normal);
+    if (length > 1e-10) out.push({ points, normal: normal.map(v => v / length) as Vec3 });
+  }
+  return out;
+}
+
+function pointTriangleDistance(p: Point2, triangle: Polygon2): number {
+  const sides = triangle.map((a, i) => cross2(a, at(triangle, (i + 1) % 3), p));
+  if (sides.every(v => v >= 0) || sides.every(v => v <= 0)) return 0;
+  return Math.min(...triangle.map((a, i) => {
+    const b = at(triangle, (i + 1) % 3);
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const sq = dx * dx + dy * dy;
+    const t = sq ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / sq)) : 0;
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  }));
+}
+
+function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
+  if (!raw.length || raw.length % 9) return false;
+  const a = placedTriangles(raw, left), b = placedTriangles(raw, right);
+  if (!a.length || !b.length) return false;
+  const bounds = (list: Triangle[]) => [0, 1, 2].flatMap(axis => {
+    let min = Infinity, max = -Infinity;
+    for (const t of list) for (const p of t.points) {
+      min = Math.min(min, p[axis] ?? NaN);
+      max = Math.max(max, p[axis] ?? NaN);
+    }
+    return [min, max];
+  });
+  const low = bounds(a), high = bounds(b);
+  if (low.some((v, i) => Math.abs(v - at(high, i)) > PRECISION_MM)) return false;
+  let work = 0;
+  const covers = (source: Triangle[], target: Triangle[]): boolean => source.every(s => {
+    const abs = s.normal.map(Math.abs);
+    const axis = abs.indexOf(Math.max(...abs));
+    const project = (p: Vec3): Point2 => p.filter((_, i) => i !== axis) as Point2;
+    const coplanar: Polygon2[] = [];
+    let pieces: Polygon2[] = [s.points.map(project)];
+    for (const t of target) {
+      if (++work > MAX_WORK) return false;
+      if (Math.abs(Math.abs(dot(s.normal, t.normal)) - 1) > 1e-7 || t.points.some(p => Math.abs(dot(s.normal, sub(p, s.points[0]))) > PRECISION_MM)) continue;
+      const other = t.points.map(project);
+      coplanar.push(other);
+      pieces = pieces.flatMap(p => subtractTri(p, other));
+      if (pieces.length > MAX_PIECES) return false;
+      if (!pieces.length) return true;
+    }
+    return pieces.every(poly => coplanar.some(other => poly.every(p => ++work <= MAX_WORK && pointTriangleDistance(p, other) <= PRECISION_MM)));
+  });
+  return covers(a, b) && covers(b, a);
+}
+
+export function sameGeometryPlacement(project: Project, geometry: string, left: Mat, right: Mat): boolean {
+  const library = memoWeak(symmetryLibs, project, () => {
+    let mesh: GeometryMeshes | null = null;
+    try {
+      const row = registryRow(project.dataset, project.root);
+      if (row.manifest && row.lib) mesh = geometryMeshes(project, row.manifest, row.lib);
+    } catch {}
+    return { mesh, matches: new Map() };
+  });
+  if (!library.mesh) return false;
+  const key = geometry + '|' + JSON.stringify(mul(invertRigid(left), right));
+  const known = library.matches.get(key);
+  if (known !== undefined) return known;
+  const mesh = library.mesh(geometry);
+  const same = !!mesh && surfaceEquivalent(mesh.tris, left, right);
+  if (library.matches.size >= MAX_MEMOS) {
+    const first = library.matches.keys().next().value;
+    if (first !== undefined) library.matches.delete(first);
+  }
+  library.matches.set(key, same);
+  return same;
+}
 
 export const repeatPartType = (model: Pick<GraphModel, 'project'>, id: string): string => {
   const tool = toolOf(id), body = model.project.occ.get(realOf(id))?.geomId;
@@ -18,71 +147,84 @@ export const repeatPartType = (model: Pick<GraphModel, 'project'>, id: string): 
 };
 
 export interface Witness { of: string; mapping: Map<string, string> }
-export interface Copies { instances: Map<string, Witness>; windows: Map<string, Witness>; classes: Map<string, string[][]> }
+export interface Copies {
+  instances: Map<string, Witness>;
+  windows: Map<string, Witness>;
+  classes: Map<string, string[][]>
+}
 export const instanceKey = (join: string, instance: string): string => `${join}|${instance}`;
 export const windowKey = (join: string, instance: string, order: number): string => `${join}|${instance}|${order}`;
 
 function arrivalOf(sm: SampleModel, join: string, part: string): Arrival | null {
-  for (let i = sm.walk.indexOf(join); i >= 0; i--) {
-    for (const inst of sm.nodes.get(at(sm.walk, i))?.instances ?? []) {
-      const arrival = inst.arrivals.find(a => a.occ.includes(part) && !a.unit);
-      if (arrival) return arrival;
-    }
+  for (let i = sm.walk.indexOf(join); i >= 0; i--) for (const inst of sm.nodes.get(at(sm.walk, i))?.instances ?? []) {
+    const arrival = inst.arrivals.find(a => a.occ.includes(part) && !a.unit);
+    if (arrival) return arrival;
   }
   return null;
 }
-const approach = (sm: SampleModel, join: string, part: string): Vec3 | null => arrivalOf(sm, join, part)?.dir ?? null;
 
 function mainPart(model: GraphModel, parts: readonly string[]): string {
   const structural = parts.filter(p => !model.project.occ.get(p)?.fastener);
   const volume = (p: string): number => {
     const box = model.project.occ.get(p)?.local ?? model.project.occ.get(p)?.box;
-    return box ? box.max.reduce((v, x, i) => v * (x - numAt(box.min, i)), 1) : 0;
+    return box ? boxVolume(box) : 0;
   };
   return [...structural].sort((a, b) => volume(b) - volume(a) || (a < b ? -1 : 1))[0] ?? parts[0] ?? '';
 }
 
 const angleMatches = (a: Vec3, b: Vec3): boolean => len(sub(unit(a), unit(b))) <= 2 * Math.sin(ANGLE_RAD / 2);
+const samePosition = (m: Mat, n: Mat): boolean => len(sub([numAt(at(m, 0), 3), numAt(at(m, 1), 3), numAt(at(m, 2), 3)], [numAt(at(n, 0), 3), numAt(at(n, 1), 3), numAt(at(n, 2), 3)])) <= POSITION_MM;
+const sameOrientation = (m: Mat, n: Mat): boolean => DIRECTIONS.every(axis => angleMatches(transformDir(m, axis), transformDir(n, axis)));
+const sameSeatOf = (m: Mat, n: Mat | undefined): boolean => !!n && samePosition(m, n) && sameOrientation(m, n);
 
-export function differences(model: GraphModel, sm: SampleModel, join: string, first: readonly string[], actual: readonly string[], main: string, destination: string): { mapping: Map<string, string>; differs: string[] } {
-  const name = (p: string): string => model.project.occ.get(p)?.name ?? p;
+export function differences(model: GraphModel, sm: SampleModel, join: string, first: readonly string[], actual: readonly string[], main: string, destination: string, lastArrival?: ReadonlyMap<string, Arrival>): { mapping: Map<string, string>; differs: string[] } {
+  const name = (p: string): string => occName(model.project, p);
   const group = (ids: readonly string[]): Map<string, string[]> => {
     const out = new Map<string, string[]>();
-    for (const p of ids) { const type = repeatPartType(model, p); out.set(type, [...(out.get(type) ?? []), p]); }
+    for (const p of ids) pushTo(out, repeatPartType(model, p), p);
     return out;
   };
-  const expected = group(first), found = group(actual), out: string[] = [], mapping = new Map<string, string>();
+  const expected = group(first);
+  const found = group(actual);
+  const out: string[] = [];
+  const mapping = new Map<string, string>();
   const frame = sm.sample.seat(main), targetFrame = sm.sample.seat(destination);
   if (!frame || !targetFrame) return { mapping, differs: ['the main part has no CAD seat'] };
-  const inverse = invertRigid(frame.world), targetInverse = invertRigid(targetFrame.world);
+  const inverse = invertRigid(frame.world);
+  const targetInverse = invertRigid(targetFrame.world);
   const seatDifference = (a: string, b: string): string | null => {
     const source = sm.sample.seat(a), target = sm.sample.seat(b);
     if (!source || !target) return 'has no CAD seat';
-    const left = mul(inverse, source.world), right = mul(targetInverse, target.world);
-    const sameSeat=len(sub(left.slice(0,3).map(row=>numAt(row,3)) as Vec3,right.slice(0,3).map(row=>numAt(row,3)) as Vec3))<=POSITION_MM;
-    const sameOrientation=DIRECTIONS.every(axis=>angleMatches(transformDir(left,axis),transformDir(right,axis)));
-    if(!sameSeat||(!source.fastener&&!target.fastener&&!sameOrientation)){
-      const geometry=model.project.occ.get(realOf(a))?.geomId;
-      if(!geometry||!sameGeometryPlacement(model.project,geometry,left,right))return sameSeat?'has a different seat orientation':'has a different relative seat';
+    const left = mul(inverse, source.world);
+    const right = mul(targetInverse, target.world);
+    const posOk = samePosition(left, right);
+    if (!posOk || (!source.fastener && !target.fastener && !sameOrientation(left, right))) {
+      const geometry = model.project.occ.get(realOf(a))?.geomId;
+      if (!geometry || !sameGeometryPlacement(model.project, geometry, left, right)) return posOk ? 'has a different seat orientation' : 'has a different relative seat';
     }
-    if (source.fastener || target.fastener) {
-      if (!source.fastener || !target.fastener || !angleMatches(transformDir(inverse, source.fastener.axis), transformDir(targetInverse, target.fastener.axis))) return 'has a different fastener axis';
-    }
-    const from = approach(sm, join, a), to = approach(sm, join, b);
+    if ((source.fastener || target.fastener) && (!source.fastener || !target.fastener || !angleMatches(transformDir(inverse, source.fastener.axis), transformDir(targetInverse, target.fastener.axis)))) return 'has a different fastener axis';
+    const turnA = lastArrival ? lastArrival.get(a) ?? null : arrivalOf(sm, join, a);
+    const turnB = lastArrival ? lastArrival.get(b) ?? null : arrivalOf(sm, join, b);
+    const from = turnA?.dir ?? null;
+    const to = turnB?.dir ?? null;
     if (!!from !== !!to || (from && to && !angleMatches(transformDir(inverse, from), transformDir(targetInverse, to)))) return 'has a different approach axis';
-    const turnA = arrivalOf(sm, join, a), turnB = arrivalOf(sm, join, b), hingeA = turnA?.hinge, hingeB = turnB?.hinge;
-    if (!!hingeA !== !!hingeB || (turnA?.coupled || false) !== (turnB?.coupled || false)) return 'has a different turn';
-    if (hingeA && hingeB && !sameTurn(turnIn(inverse, hingeA), turnIn(targetInverse, hingeB))) return 'has a different turn';
+    const hingeA = turnA?.hinge, hingeB = turnB?.hinge;
+    if (!!hingeA !== !!hingeB || Boolean(turnA?.coupled) !== Boolean(turnB?.coupled) || (hingeA && hingeB && !sameTurn(turnIn(inverse, hingeA), turnIn(targetInverse, hingeB)))) return 'has a different turn';
     return null;
   };
   for (const type of new Set([...expected.keys(), ...found.keys()])) {
-    const wanted = expected.get(type) ?? [], got = found.get(type) ?? [];
+    const wanted = expected.get(type) ?? [];
+    const got = found.get(type) ?? [];
+    const remaining = [...got];
     if (wanted.length > got.length) out.push(got.length ? `missing ${wanted.length - got.length} ${name(at(wanted, 0))}` : `no ${name(at(wanted, 0))}`);
     if (got.length > wanted.length) out.push(`adds ${got.length - wanted.length} ${name(at(got, 0))}`);
-    const remaining = [...got];
     for (const part of wanted) {
       const index = remaining.findIndex(other => !seatDifference(part, other));
-      if (index >= 0) { mapping.set(part, at(remaining, index)); remaining.splice(index, 1); continue; }
+      if (index >= 0) {
+        mapping.set(part, at(remaining, index));
+        remaining.splice(index, 1);
+        continue;
+      }
       if (remaining.length && wanted.length === got.length) out.push(`${name(part)} ${seatDifference(part, at(remaining.splice(0, 1), 0))}`);
     }
   }
@@ -90,7 +232,8 @@ export function differences(model: GraphModel, sm: SampleModel, join: string, fi
 }
 
 function turnIn(frame: Mat, hinge: { axis: Vec3; origin: Vec3; angle: number }): { axis: Vec3; origin: Vec3; angle: number } {
-  const axis = transformDir(frame, hinge.axis), origin = transformPoint(frame, hinge.origin);
+  const axis = transformDir(frame, hinge.axis);
+  const origin = transformPoint(frame, hinge.origin);
   return hinge.angle < 0 ? { axis: [-axis[0], -axis[1], -axis[2]], origin, angle: -hinge.angle } : { axis, origin, angle: hinge.angle };
 }
 function sameTurn(a: { axis: Vec3; origin: Vec3; angle: number }, b: { axis: Vec3; origin: Vec3; angle: number }): boolean {
@@ -99,38 +242,50 @@ function sameTurn(a: { axis: Vec3; origin: Vec3; angle: number }, b: { axis: Vec
   return len(sub(offset, [a.axis[0] * along, a.axis[1] * along, a.axis[2] * along])) <= POSITION_MM;
 }
 
-const carry = (sm: SampleModel, from: string, to: string): Mat | null => {
-  const a = sm.sample.seat(from), b = sm.sample.seat(to);
-  return a && b ? mul(b.world, invertRigid(a.world)) : null;
-};
-const sameSeat = (m: Mat, n: Mat): boolean => len(sub([numAt(at(m, 0), 3), numAt(at(m, 1), 3), numAt(at(m, 2), 3)], [numAt(at(n, 0), 3), numAt(at(n, 1), 3), numAt(at(n, 2), 3)])) <= POSITION_MM
-  && DIRECTIONS.every(axis => angleMatches(transformDir(m, axis), transformDir(n, axis)));
-const sameSeatOf = (m: Mat, n: Mat | undefined): boolean => !!n && sameSeat(m, n);
-
-function receiversOf(model: GraphModel, sm: SampleModel, window: readonly string[], around: Iterable<string>): string[] {
-  const mine = new Set(window), out = new Set<string>();
-  const tied = new Set(window.flatMap(p => (model.project.connectionsOf.get(p) ?? []).flatMap(c => c.members.map(m => m.occId))));
-  for (const p of around) {
-    if (mine.has(p)) continue;
-    const box = sm.sample.seat(p)?.box;
-    if (tied.has(p) || (box && window.some(w => { const b = sm.sample.seat(w)?.box; return !!b && boxDistance(b, box) <= CONTACT_MM; }))) out.add(p);
+function receiversOf(model: GraphModel, sm: SampleModel, window: readonly string[], around: readonly string[]): string[] {
+  if (!window.length || !around.length) return [];
+  const mine = new Set(window), winBoxes: Box[] = [];
+  let tied: Set<string> | null = null;
+  for (const p of window) {
+    const conns = model.project.connectionsOf.get(p);
+    if (conns) {
+      tied ??= new Set();
+      for (const c of conns) for (const m of c.members) tied.add(m.occId);
+    }
+    const b = sm.sample.seat(p)?.box;
+    if (b) winBoxes.push(b);
   }
-  return [...out].sort();
+  if (!tied && !winBoxes.length) return [];
+  const out = new Set<string>();
+  for (const p of around) {
+    if (mine.has(p) || out.has(p)) continue;
+    if (tied?.has(p)) {
+      out.add(p);
+      continue;
+    }
+    if (!winBoxes.length) continue;
+    const box = sm.sample.seat(p)?.box;
+    if (box && winBoxes.some(b => boxDistance(b, box) <= CONTACT_MM)) out.add(p);
+  }
+  return out.size ? [...out].sort() : [];
 }
 
-function windowWitness(model: GraphModel, sm: SampleModel, join: string, first: readonly string[], copy: readonly string[], firstAround: Iterable<string>, copyAround: Iterable<string>): { mapping: Map<string, string>; differs: string[] } {
+function windowWitness(model: GraphModel, sm: SampleModel, join: string, first: readonly string[], copy: readonly string[], firstReceivers: () => readonly string[], copyAround: readonly string[], lastArrival?: ReadonlyMap<string, Arrival>): { mapping: Map<string, string>; differs: string[] } {
   const main = mainPart(model, first);
   const anchor = copy.find(p => repeatPartType(model, p) === repeatPartType(model, main));
   if (!anchor) return { mapping: new Map(), differs: ['no part of the type of its first window'] };
-  const parts = differences(model, sm, join, first, copy, main, anchor);
+  const parts = differences(model, sm, join, first, copy, main, anchor, lastArrival);
   if (parts.differs.length) return parts;
-  const T = carry(sm, main, anchor);
+  const a = sm.sample.seat(main);
+  const b = sm.sample.seat(anchor);
+  const T = a && b ? mul(b.world, invertRigid(a.world)) : null;
   if (!T) return { mapping: new Map(), differs: ['no CAD seat'] };
-  const r1 = receiversOf(model, sm, first, firstAround), rk = receiversOf(model, sm, copy, copyAround);
-  const mapping = new Map(parts.mapping), left = new Set(rk);
+  const r1 = firstReceivers();
+  const rk = receiversOf(model, sm, copy, copyAround);
+  const mapping = new Map(parts.mapping);
+  const left = new Set(rk);
   for (const r of r1) {
-    const seat = sm.sample.seat(r);
-    const image = seat ? mul(T, seat.world) : null;
+    const seat = sm.sample.seat(r), image = seat ? mul(T, seat.world) : null;
     const match = image ? [...left].find(q => q !== r && repeatPartType(model, q) === repeatPartType(model, r) && sameSeatOf(image, sm.sample.seat(q)?.world)) : undefined;
     if (!match) return { mapping: new Map(), differs: [`its receiver ${model.project.occ.get(r)?.name ?? r} does not map onto a receiver of its own${rk.includes(r) ? ' (one part receives both)' : ''}`] };
     left.delete(match);
@@ -146,14 +301,12 @@ function unitMotionsDiffer(sm: SampleModel, a: Instance, b: Instance, mainA: str
   const ia = invertRigid(fa.world), ib = invertRigid(fb.world);
   const units = (inst: Instance): Arrival[] => inst.arrivals.filter(x => x.kind === 'unit').sort((x, y) => x.order - y.order || x.input - y.input);
   const ua = units(a), ub = units(b);
-  if (ua.length !== ub.length) return true;
-  return ua.some((x, k) => {
+  return ua.length !== ub.length || ua.some((x, k) => {
     const y = ub[k] as Arrival;
-    if (x.input !== y.input || !!x.rocking !== !!y.rocking || (x.coupled || false) !== (y.coupled || false) || !!x.slideIn !== !!y.slideIn) return true;
-    if (!!x.dir !== !!y.dir || (x.dir && y.dir && !angleMatches(transformDir(ia, x.dir), transformDir(ib, y.dir)))) return true;
-    if (x.legs.length !== y.legs.length || x.legs.some((v, i) => len(sub(transformDir(ia, v), transformDir(ib, y.legs[i] as Vec3))) > POSITION_MM)) return true;
-    if (!!x.hinge !== !!y.hinge) return true;
-    return !!x.hinge && !!y.hinge && !sameTurn(turnIn(ia, x.hinge), turnIn(ib, y.hinge));
+    return x.input !== y.input || !!x.rocking !== !!y.rocking || Boolean(x.coupled) !== Boolean(y.coupled) || !!x.slideIn !== !!y.slideIn
+      || !!x.dir !== !!y.dir || (!!x.dir && !!y.dir && !angleMatches(transformDir(ia, x.dir), transformDir(ib, y.dir)))
+      || x.legs.length !== y.legs.length || x.legs.some((v, i) => len(sub(transformDir(ia, v), transformDir(ib, y.legs[i] as Vec3))) > POSITION_MM)
+      || !!x.hinge !== !!y.hinge || (!!x.hinge && !!y.hinge && !sameTurn(turnIn(ia, x.hinge), turnIn(ib, y.hinge)));
   });
 }
 
@@ -165,28 +318,43 @@ function workDiffers(node: NodeModel, a: Instance, b: Instance, mapping: Readonl
 }
 
 function workedDiffers(node: NodeModel, a: Instance, b: Instance, mapping: ReadonlyMap<string, string>): boolean {
-  const first = (node.worked?.get(a.id) ?? []).map(p => mapping.get(p) ?? '').sort(), second = [...(node.worked?.get(b.id) ?? [])].sort();
+  const first = (node.worked?.get(a.id) ?? []).map(p => mapping.get(p) ?? '').sort();
+  const second = [...(node.worked?.get(b.id) ?? [])].sort();
   return first.length !== second.length || first.some((x, i) => x !== second[i]);
 }
 
 export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
   const copies: Copies = { instances: new Map(), windows: new Map(), classes: new Map() };
+  const lastArrival = new Map<string, Arrival>();
   for (const id of sm.walk) {
     const node = sm.nodes.get(id);
+    if (node) {
+      const insts = node.instances;
+      for (let k = insts.length - 1; k >= 0; k--) {
+        const arrivals = at(insts, k).arrivals;
+        for (let j = arrivals.length - 1; j >= 0; j--) {
+          const arrival = at(arrivals, j);
+          if (!arrival.unit) for (const p of arrival.occ) lastArrival.set(p, arrival);
+        }
+      }
+    }
     if (!node?.exists || node.join.verb === 'given' || node.join.verb === 'reference') continue;
     const inUnit = inspectsUnit(node.join);
     const idle = (i: Instance): boolean => ((node.join.verb === 'actuate' || node.join.verb === 'unscrew' || node.join.verb === 'retighten') && !i.arrivals.length)
       || (inUnit && !!node.join.parts?.length && !node.worked?.has(i.id));
-    if (node.join.verb !== 'join' && node.join.verb !== 'tool' && node.join.verb !== 'push' && node.join.verb !== 'prepare' && !inUnit) { copies.classes.set(id, node.instances.filter(i => !idle(i)).map(i => [i.id])); continue; }
+    if (node.join.verb !== 'join' && node.join.verb !== 'tool' && node.join.verb !== 'push' && node.join.verb !== 'prepare' && !inUnit) {
+      copies.classes.set(id, node.instances.filter(i => !idle(i)).map(i => [i.id]));
+      continue;
+    }
     const classes: Instance[][] = [];
     for (const inst of [...node.instances].filter(i => !idle(i)).sort((a, b) => a.index - b.index)) {
       let placed = false;
       for (const cls of classes) {
         const rep = at(cls, 0);
-        const repMain = rep.origin[0] ?? mainPart(model, rep.partsAfter), instMain = inst.origin[0] ?? mainPart(model, inst.partsAfter);
-        const w = differences(model, sm, id, rep.partsAfter, inst.partsAfter, repMain, instMain);
-        if (w.differs.length || w.mapping.size !== rep.partsAfter.length) continue;
-        if (unitMotionsDiffer(sm, rep, inst, repMain, instMain)) continue;
+        const repMain = rep.origin[0] ?? mainPart(model, rep.partsAfter);
+        const instMain = inst.origin[0] ?? mainPart(model, inst.partsAfter);
+        const w = differences(model, sm, id, rep.partsAfter, inst.partsAfter, repMain, instMain, lastArrival);
+        if (w.differs.length || w.mapping.size !== rep.partsAfter.length || unitMotionsDiffer(sm, rep, inst, repMain, instMain)) continue;
         if (node.join.verb === 'prepare' && workDiffers(node, rep, inst, w.mapping)) continue;
         if (inUnit && (workedDiffers(node, rep, inst, w.mapping) || (!!node.join.operations?.length && workDiffers(node, rep, inst, w.mapping)))) continue;
         cls.push(inst);
@@ -200,7 +368,6 @@ export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
     if (presentationOf(model.graph, id).teaching?.copies === false) continue;
     for (const inst of node.instances) {
       if (copies.instances.has(instanceKey(id, inst.id))) continue;
-      const before = [...(sm.present.get(`${id}|${inst.id}`) ?? []), ...inst.baseParts, ...inst.startParts];
       const orders = [...new Set(inst.arrivals.map(a => a.order))].sort((a, b) => a - b);
       const windowOf = (order: number): string[] => inst.arrivals.filter(a => a.order === order).flatMap(a => a.occ);
       const inputOf = (order: number): number[] => [...new Set(inst.arrivals.filter(a => a.order === order).map(a => a.input))];
@@ -210,11 +377,20 @@ export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
       const tail: number[] = [];
       for (let i = orders.length - 1; i >= 0 && own.includes(at(orders, i)); i--) tail.unshift(at(orders, i));
       const firstOrder = own[0];
-      if (firstOrder === undefined) continue;
-      const around = (order: number): string[] => [...before, ...inst.arrivals.filter(a => a.order < order).flatMap(a => a.occ)];
-      for (const order of [...tail].reverse()) {
+      if (firstOrder === undefined || !tail.length || at(tail, tail.length - 1) === firstOrder) continue;
+      const before = [...(sm.present.get(`${id}|${inst.id}`) ?? []), ...inst.baseParts, ...inst.startParts];
+      const around = (order: number): string[] => {
+        const list = [...before];
+        for (const a of inst.arrivals) if (a.order < order) for (const p of a.occ) list.push(p);
+        return list;
+      };
+      const firstWindow = windowOf(firstOrder);
+      let r1: string[] | undefined;
+      const firstReceivers = (): readonly string[] => r1 ??= receiversOf(model, sm, firstWindow, around(firstOrder));
+      for (let t = tail.length - 1; t >= 0; t--) {
+        const order = at(tail, t);
         if (order === firstOrder) break;
-        const w = windowWitness(model, sm, id, windowOf(firstOrder), windowOf(order), around(firstOrder), around(order));
+        const w = windowWitness(model, sm, id, firstWindow, windowOf(order), firstReceivers, around(order), lastArrival);
         if (w.differs.length) break;
         copies.windows.set(windowKey(id, inst.id, order), { of: windowKey(id, inst.id, firstOrder), mapping: w.mapping });
       }

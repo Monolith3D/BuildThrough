@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   affectedCamerasOf, affectedStagesOf, cameraEditedJoins, cameraVerdict, cutSeverity,
-  pruneRenderRoot, stageContinuityOf, staleCamerasOf, zoomWithoutFocusLint,
+  pruneRenderRoot, stageContinuityOf, stageDigest, staleCamerasOf, zoomWithoutFocusLint,
 } from '../../server/frames/camera_contract.ts';
 
 test('cameraVerdict fails below-bench, hidden movers/receivers, and mover cuts, while receiver cuts are non-blocking lint', () => {
@@ -203,7 +203,7 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
     steps: [{ key: 'js_s3', join: 's3_j', stage: 'S3' }],
     samples: [{ sample: { key: 'A', stored: true }, states: new Map([['js_s3', { active: true, bench: false, start: new Set(['p1', 'p2']), finish: new Set(['p1', 'p2']), arrivals: [] }]]) }],
   };
-  assert.deepEqual(affectedStagesOf(smBefore, smAfter, ['old_j', 'u1']), [
+  assert.deepEqual(affectedStagesOf(stageDigest(smBefore), stageDigest(smAfter), ['old_j', 'u1']), [
     { chapter: null, branch: 'br_u1', joins: ['u1'], direct: true },
     { chapter: 'S3', joins: [], direct: false },
     { chapter: 'Removed', joins: ['old_j'], direct: true },
@@ -226,7 +226,7 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
       ]),
     }],
   };
-  assert.deepEqual(stageContinuityOf(contModel), [
+  assert.deepEqual(stageContinuityOf(stageDigest(contModel)), [
     { fromChapter: 'S1', toChapter: null, toBranch: 'br_target', fromStep: 'js_1', toStep: 'js_2', sample: 'A', missing: ['p2'] },
   ]);
 });

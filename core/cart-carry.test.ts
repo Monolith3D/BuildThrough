@@ -99,7 +99,7 @@ test('compiled carrier motion', () => {
   const canonical=canonicalSequence(clone(fixture.sequence.seq));
   const index=(key:string)=>canonical.steps.findIndex(step=>step.key===key);
   const s3=index('s3');
-  check(same(timelineBoundary(canonical,s3,'bridge-start').pose['occ|o2'],[-50,0,0]),'the carried SLM body waits at the blanket source from the stage start, like the Milled one');
+  check(same(timelineBoundary(canonical,s3,'bridge-start').pose['occ|o2'],[-50,0,0]),'the carried printed body waits at the blanket source from the stage start, like the Milled one');
   check(same(timelineBoundary(canonical,s3,'start').pose['occ|o2'],[-50,0,0]),'and starts the step there');
   check(same(timelineBoundary(canonical,s3,'finish').pose['occ|o2'],[0,0,0]),'and lands with its cart');
   check(same(sampleTimelineState(canonical,s3,250).pose['occ|o8'],[-25,0,0]),'halfway through it is halfway, like every other member');

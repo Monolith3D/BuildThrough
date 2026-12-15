@@ -13,7 +13,7 @@ import { checkJoins, closeSession, testing } from '../../server/joins/geometry.t
 import type { CheckProgress, JoinSampleResult } from '../../server/joins/geometry.ts';
 import { FlattenWorker, GeometryUnavailable, currentLane, knownCatalog, solidCatalog, testingWorker } from '../../server/joins/solidcraft.ts';
 import type { Catalog } from '../../server/joins/solidcraft.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { tryLock, withLock, LockBusy } from '../../server/joins/locks.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-preflight-'));

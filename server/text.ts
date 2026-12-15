@@ -29,3 +29,7 @@ const FOLDS: Record<string, string> = { 'ß': 'ss', 'ẞ': 'ss', 'ſ': 's', 'ﬀ
 export function foldCase(text: string): string {
   return text.toLowerCase().replace(/[ßẞſﬀ-ﬆ]/g, char => FOLDS[char] ?? char);
 }
+
+export function sani(value: unknown): string {
+  return String(value ?? '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}

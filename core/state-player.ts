@@ -1,6 +1,6 @@
 import type { CameraTween, PreviewTransition } from './consumer-fit.js';
 import type { BuilderHighlightUnit, BuilderManualJob, BuilderReviewTransition } from './state.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 export interface PlayerFields {
   animOn: boolean;

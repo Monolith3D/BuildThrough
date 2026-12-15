@@ -7,81 +7,61 @@ import { must } from '../server/checked.ts';
 import { privateTerms } from './private_terms.ts';
 import { BUILDER_FILES, PRIVATE_DIR, areaFolderRel, authoringFieldGlobs, bundleGlob } from '../server/project_files.ts';
 
-export function pathName(value: string): string {
-  const parts = value.split(WINDOWS ? /[\\/]/ : /\//).filter(part => part !== '' && part !== '.');
-  return parts[parts.length - 1] ?? '';
-}
-
+export const pathName = (value: string): string => value.split(WINDOWS ? /[\\/]/ : /\//).filter(p => p !== '' && p !== '.').at(-1) ?? '';
 export function pathSuffix(value: string): string {
-  const name = pathName(value);
-  if (name === '..') return '';
-  const index = name.lastIndexOf('.');
-  return index > 0 ? name.slice(index) : '';
+  const n = pathName(value);
+  const i = n === '..' ? -1 : n.lastIndexOf('.');
+  return i > 0 ? n.slice(i) : '';
 }
-
 export function pathStem(value: string): string {
-  const name = pathName(value);
-  if (name === '..') return name;
-  const index = name.lastIndexOf('.');
-  return index > 0 ? name.slice(0, index) : name;
+  const n = pathName(value);
+  const i = n === '..' ? -1 : n.lastIndexOf('.');
+  return i > 0 ? n.slice(0, i) : n;
 }
 
-function fnmatchNormcase(value: string): string {
-  return WINDOWS ? value.replace(/\//g, '\\').toLowerCase() : value;
-}
-
+const normcase = (v: string): string => WINDOWS ? v.replace(/\//g, '\\').toLowerCase() : v;
 const FNMATCH_CACHE = new Map<string, RegExp>();
 
 function fnmatchRegex(pattern: string): RegExp {
   const cached = FNMATCH_CACHE.get(pattern);
   if (cached) return cached;
   const chars = [...pattern];
-  let out = '';
-  let index = 0;
-  for (;;) {
-    const char = chars[index];
-    if (char === undefined) break;
-    index += 1;
-    if (char === '*') {
-      while (chars[index] === '*') index += 1;
+  let out = '', i = 0;
+  while (i < chars.length) {
+    const ch = chars[i++];
+    if (ch === undefined) break;
+    if (ch === '*') {
+      while (chars[i] === '*') i++;
       out += '[\\s\\S]*';
-    } else if (char === '?') {
-      out += '[\\s\\S]';
-    } else if (char === '[') {
-      let end = index;
-      if (chars[end] === '!') end += 1;
-      if (chars[end] === ']') end += 1;
-      while (end < chars.length && chars[end] !== ']') end += 1;
-      if (end >= chars.length) {
-        out += '\\[';
-      } else {
-        let body = chars.slice(index, end).join('');
-        index = end + 1;
-        body = body.replace(/\\/g, '\\\\');
-        if (body.startsWith('!')) body = '^' + body.slice(1);
-        else if (body.startsWith('^')) body = '\\' + body;
+    }
+    else if (ch === '?') out += '[\\s\\S]';
+    else if (ch === '[') {
+      let end = i;
+      if (chars[end] === '!') end++;
+      if (chars[end] === ']') end++;
+      while (end < chars.length && chars[end] !== ']') end++;
+      if (end >= chars.length) out += '\\[';
+      else {
+        let body = chars.slice(i, end).join('').replace(/\\/g, '\\\\');
+        i = end + 1;
+        body = body.startsWith('!') ? '^' + body.slice(1) : body.startsWith('^') ? '\\' + body : body;
         out += body ? `[${body.replace(/\]/g, '\\]')}]` : '(?!)';
       }
-    } else {
-      out += char.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-    }
+    } else out += ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   }
   const compiled = new RegExp(`^(?:${out})$`, 'u');
   FNMATCH_CACHE.set(pattern, compiled);
   return compiled;
 }
 
-export function fnmatch(name: string, pattern: string): boolean {
-  return fnmatchRegex(fnmatchNormcase(pattern)).test(fnmatchNormcase(name));
-}
+export const fnmatch = (name: string, pattern: string): boolean => fnmatchRegex(normcase(pattern)).test(normcase(name));
 
 const W = '[\\p{L}\\p{N}_]';
 const D = '\\p{Nd}';
 const S = WHITESPACE;
 const B = `(?:(?<=${W})(?!${W})|(?<!${W})(?=${W}))`;
-const HUB_TOKEN_PREFIX = 'g' + 'h';
-
-function globalPattern(source: string, flags = ''): RegExp { return new RegExp(source, 'gu' + flags); }
+const HUB_TOKEN_PREFIX = 'g' + 'h', RUL = 'rul' + 'ing';
+const globalPattern = (source: string, flags = ''): RegExp => new RegExp(source, 'gu' + flags);
 
 export const AUTHOR_ONLY_CORE_MODULES = ['core/stands-for-lint.js', 'core/carrier-lint.js', 'core/empty-atom-lint.js'] as const;
 export const FORBIDDEN_BUNDLE_EXTS = ['.py', '.bak', '.xlsx', '.md', '.map', '.step', '.stp', '.obj', '.mtl'] as const;
@@ -99,21 +79,18 @@ export const FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES = new Set([
   'card-status.json', 'card_status.json', 'attention.json', 'thumbnail.json',
 ]);
 export const FORBIDDEN_BUNDLE_DIAGNOSTIC_KEYS = new Set([
-  'stalecards', 'stalethumbnails', 'skippedcaptures', 'failedcaptures',
-  'cardstatus', 'thumbnailstatus',
+  'stalecards', 'stalethumbnails', 'skippedcaptures', 'failedcaptures', 'cardstatus', 'thumbnailstatus',
   'internalissues', 'internaluiissues', 'pipelineissues', 'knownissues', 'uiissues',
-  'pipelinewarnings', 'internalwarnings', 'buildwarnings',
-  'pipelinediagnostics', 'internaldiagnostics', 'builddiagnostics',
+  'pipelinewarnings', 'internalwarnings', 'buildwarnings', 'pipelinediagnostics', 'internaldiagnostics', 'builddiagnostics',
   'reviewissues', 'reviewfindings', 'agentattention',
 ]);
-export const ALLOWED_EXTERNAL_DYNAMIC_IMPORTS: readonly string[] = [
-  'https://cdn.jsdelivr.net/npm/replicad-opencascadejs@1.1.0/dist/replicad_single.js',
-];
+export const ALLOWED_EXTERNAL_DYNAMIC_IMPORTS: readonly string[] = ['https://cdn.jsdelivr.net/npm/replicad-opencascadejs@1.1.0/dist/replicad_single.js'];
 export const REQUIRED_IMPORTMAP: Record<string, string> = { three: './vendor/three/three.module.js', 'three/addons/': './vendor/three/addons/' };
 
 const IMPORTMAP_RE = new RegExp(`<script[^>]*${B}type=['"]importmap['"][^>]*>([\\s\\S]*?)</script>`, 'iu');
 export const LOCAL_PATH_RE = /(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\/(?:Users|home)\/)/iu;
 const LOCAL_PATH_ALL = new RegExp(LOCAL_PATH_RE.source, 'giu');
+
 export const PUBLIC_CREDENTIAL_PATTERNS: readonly (readonly [string, RegExp])[] = [
   ['private key', globalPattern('-'.repeat(5) + 'BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY' + '-'.repeat(5))],
   ['GitHub token', globalPattern(`${B}(?:${HUB_TOKEN_PREFIX}[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})${B}`)],
@@ -122,7 +99,6 @@ export const PUBLIC_CREDENTIAL_PATTERNS: readonly (readonly [string, RegExp])[] 
   ['Slack token', globalPattern(`${B}xox[baprs]-[0-9A-Za-z-]{10,}${B}`)],
 ];
 
-const RUL = 'rul' + 'ing';
 export const INTERNAL_TEXT_PATTERNS: readonly (readonly [string, RegExp])[] = [
   ['maintainer reference', globalPattern(`${B}maintainers?${B}`, 'i')],
   ['work marker', globalPattern(`${B}(?:TODO|FIXME|XXX|HACK)${B}`)],
@@ -148,8 +124,7 @@ export const INTERNAL_TEXT_PATTERNS: readonly (readonly [string, RegExp])[] = [
 ];
 
 export const INTERNAL_TEXT_ALLOWLIST: readonly (readonly [string, string, RegExp])[] = [
-  ['the deployed cache-busting build stamp, read by the Builder', 'core/progress-constants.js',
-    globalPattern(`BUNDLE_VERSION${S}*=${S}*'20${D}${D}-${D}${D}-${D}${D}[a-z]?'`)],
+  ['the deployed cache-busting build stamp, read by the Builder', 'core/progress-constants.js', globalPattern(`BUNDLE_VERSION${S}*=${S}*'20${D}${D}-${D}${D}-${D}${D}[a-z]?'`)],
   ['third-party licence text shipped to satisfy its own terms', '*LICENSE*.txt', globalPattern('[\\s\\S]*')],
   ['third-party licence text shipped to satisfy its own terms', '*license*.txt', globalPattern('[\\s\\S]*')],
   ['the repository NOTICE, shipped byte for byte, names the contributing guide', 'NOTICE.txt', globalPattern('CONTRIBUTING\\.md')],
@@ -159,30 +134,21 @@ export const INTERNAL_TEXT_ALLOWLIST: readonly (readonly [string, string, RegExp
 
 function lineOf(text: string, index: number): number {
   let count = 1;
-  for (let position = text.indexOf('\n'); position !== -1 && position < index; position = text.indexOf('\n', position + 1)) count += 1;
+  for (let pos = text.indexOf('\n'); pos !== -1 && pos < index; pos = text.indexOf('\n', pos + 1)) count++;
   return count;
-}
-
-function allowedSpans(relativePath: string, text: string): [number, number][] {
-  const spans: [number, number][] = [];
-  for (const [, glob, pattern] of INTERNAL_TEXT_ALLOWLIST) {
-    if (!fnmatch(relativePath, glob)) continue;
-    for (const match of text.matchAll(pattern)) spans.push([match.index, match.index + match[0].length]);
-  }
-  return spans;
 }
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '..');
 
 export function internalTextLeaks(relativePath: string, text: string): [string, number][] {
-  const allowed = allowedSpans(relativePath, text);
-  const findings: [string, number][] = [];
+  const allowed: [number, number][] = INTERNAL_TEXT_ALLOWLIST
+    .filter(([, glob]) => fnmatch(relativePath, glob))
+    .flatMap(([, , pattern]) => [...text.matchAll(pattern)].map(m => [m.index, m.index + m[0].length] as [number, number]));
   const terms = privateTerms(REPOSITORY_ROOT);
-  for (const problem of terms.problems) findings.push([problem, 0]);
+  const findings: [string, number][] = terms.problems.map(problem => [problem, 0]);
   for (const [reason, pattern] of [...INTERNAL_TEXT_PATTERNS, ...terms.text]) {
-    for (const match of text.matchAll(pattern)) {
-      if (allowed.some(([start, end]) => start <= match.index && match.index + match[0].length <= end)) continue;
-      findings.push([`${reason} (${show(match[0])})`, lineOf(text, match.index)]);
+    for (const m of text.matchAll(pattern)) {
+      if (!allowed.some(([s, e]) => s <= m.index && m.index + m[0].length <= e)) findings.push([`${reason} (${show(m[0])})`, lineOf(text, m.index)]);
     }
   }
   return findings;
@@ -192,67 +158,64 @@ export const BUNDLE_INTERNAL_JSON_FIELDS: Record<string, readonly (readonly stri
   ...authoringFieldGlobs(),
   [`${BUILDER_FILES.profiles}*.profile.json`]: [['source']],
 };
-
 export const BUNDLE_PROVENANCE_JSON_KEYS: Record<string, readonly string[]> = {
   [bundleGlob('xyBeltPaths')]: ['source', 'note', 'lineage', 'measurementArtifacts'],
 };
 
-export function provenanceJsonKeys(relativePath: string): readonly string[] {
-  for (const [glob, keys] of Object.entries(BUNDLE_PROVENANCE_JSON_KEYS)) {
-    if (fnmatch(relativePath, glob)) return keys;
-  }
-  return [];
-}
+const matchGlob = <T>(table: Record<string, readonly T[]>, relativePath: string): readonly T[] =>
+  Object.entries(table).find(([glob]) => fnmatch(relativePath, glob))?.[1] ?? [];
+
+export const provenanceJsonKeys = (relativePath: string): readonly string[] => matchGlob(BUNDLE_PROVENANCE_JSON_KEYS, relativePath);
+export const internalJsonFieldPaths = (relativePath: string): readonly (readonly string[])[] => matchGlob(BUNDLE_INTERNAL_JSON_FIELDS, relativePath);
 
 function pruneJsonKeys(node: unknown, keys: readonly string[], removed: string[], trail: string[]): void {
   if (isObject(node)) {
-    for (const key of objectKeys(node).filter(item => keys.includes(item))) {
-      delete node[key];
-      removed.push([...trail, key].join('/'));
+    for (const key of objectKeys(node)) {
+      if (keys.includes(key)) {
+        delete node[key];
+        removed.push([...trail, key].join('/'));
+      }
+      else pruneJsonKeys(node[key], keys, removed, [...trail, key]);
     }
-    for (const key of objectKeys(node)) pruneJsonKeys(node[key], keys, removed, [...trail, key]);
-    return;
-  }
-  if (Array.isArray(node)) node.forEach((value, index) => { pruneJsonKeys(value, keys, removed, [...trail, String(index)]); });
-}
-
-export function stripProvenanceJsonKeys(relativePath: string, document: unknown): [unknown, string[]] {
-  const keys = provenanceJsonKeys(relativePath);
-  if (!keys.length) return [document, []];
-  const pruned = deepCopy(document);
-  const removed: string[] = [];
-  pruneJsonKeys(pruned, keys, removed, []);
-  return [pruned, removed.sort(compareCodePoints)];
-}
-
-export function internalJsonFieldPaths(relativePath: string): readonly (readonly string[])[] {
-  for (const [glob, fieldPaths] of Object.entries(BUNDLE_INTERNAL_JSON_FIELDS)) {
-    if (fnmatch(relativePath, glob)) return fieldPaths;
-  }
-  return [];
+  } else if (Array.isArray(node)) node.forEach((v, i) => pruneJsonKeys(v, keys, removed, [...trail, String(i)]));
 }
 
 function pruneJsonPath(node: unknown, fieldPath: readonly string[], removed: string[], trail: string[]): void {
-  const head = fieldPath[0];
+  const [head, ...rest] = fieldPath;
   if (!isObject(node) || head === undefined) return;
-  const rest = fieldPath.slice(1);
   if (head === '*') {
-    for (const key of objectKeys(node)) pruneJsonPath(node[key], rest, removed, [...trail, key]);
+    for (const k of objectKeys(node)) pruneJsonPath(node[k], rest, removed, [...trail, k]);
     return;
   }
   if (!rest.length) {
-    if (Object.prototype.hasOwnProperty.call(node, head)) {
+    if (Object.hasOwn(node, head)) {
       delete node[head];
       removed.push([...trail, head].join('/'));
     }
     return;
   }
-  pruneJsonPath(Object.prototype.hasOwnProperty.call(node, head) ? node[head] : null, rest, removed, [...trail, head]);
+  pruneJsonPath(Object.hasOwn(node, head) ? node[head] : null, rest, removed, [...trail, head]);
 }
 
-export function shippedAuthoringFields(relativePath: string, document: unknown): string[] {
-  return [...stripInternalJsonFields(relativePath, document)[1], ...stripProvenanceJsonKeys(relativePath, document)[1]];
+function stripMatched(hasItems: boolean, document: unknown, apply: (pruned: unknown, removed: string[]) => void): [unknown, string[]] {
+  if (!hasItems) return [document, []];
+  const pruned = deepCopy(document), removed: string[] = [];
+  apply(pruned, removed);
+  return [pruned, removed.sort(compareCodePoints)];
 }
+
+export const stripProvenanceJsonKeys = (relativePath: string, document: unknown): [unknown, string[]] => {
+  const keys = provenanceJsonKeys(relativePath);
+  return stripMatched(keys.length > 0, document, (pruned, removed) => pruneJsonKeys(pruned, keys, removed, []));
+};
+export const stripInternalJsonFields = (relativePath: string, document: unknown): [unknown, string[]] => {
+  const paths = internalJsonFieldPaths(relativePath);
+  return stripMatched(paths.length > 0, document, (pruned, removed) => {
+    for (const p of paths) pruneJsonPath(pruned, p, removed, []);
+  });
+};
+export const shippedAuthoringFields = (relativePath: string, document: unknown): string[] =>
+  [...stripInternalJsonFields(relativePath, document)[1], ...stripProvenanceJsonKeys(relativePath, document)[1]];
 
 function collectDiagnosticKeys(node: unknown, found: string[], trail: string[]): void {
   if (isObject(node)) {
@@ -261,9 +224,7 @@ function collectDiagnosticKeys(node: unknown, found: string[], trail: string[]):
       if (FORBIDDEN_BUNDLE_DIAGNOSTIC_KEYS.has(key.toLowerCase().replace(/[_-]/g, ''))) found.push(next.join('/'));
       collectDiagnosticKeys(node[key], found, next);
     }
-    return;
-  }
-  if (Array.isArray(node)) node.forEach((value, index) => { collectDiagnosticKeys(value, found, [...trail, String(index)]); });
+  } else if (Array.isArray(node)) node.forEach((v, i) => collectDiagnosticKeys(v, found, [...trail, String(i)]));
 }
 
 export function shippedPipelineDiagnosticFields(document: unknown): string[] {
@@ -272,53 +233,26 @@ export function shippedPipelineDiagnosticFields(document: unknown): string[] {
   return found.sort(compareCodePoints);
 }
 
-export function stripInternalJsonFields(relativePath: string, document: unknown): [unknown, string[]] {
-  const fieldPaths = internalJsonFieldPaths(relativePath);
-  if (!fieldPaths.length) return [document, []];
-  const pruned = deepCopy(document);
-  const removed: string[] = [];
-  for (const fieldPath of fieldPaths) pruneJsonPath(pruned, fieldPath, removed, []);
-  return [pruned, removed.sort(compareCodePoints)];
-}
-
-export function localTextLeaks(text: string): [string, number][] {
-  return [...text.matchAll(LOCAL_PATH_ALL)].map(match => ['local-path', lineOf(text, match.index)]);
-}
-
-export function publicCredentialLeaks(text: string): [string, number][] {
-  const out: [string, number][] = [];
-  for (const [label, pattern] of PUBLIC_CREDENTIAL_PATTERNS) {
-    for (const match of text.matchAll(pattern)) out.push([label, lineOf(text, match.index)]);
-  }
-  return out;
-}
-
-function lstripDotSlash(text: string): string {
-  let out = text;
-  while (out.startsWith('./') || out.startsWith('/')) out = out.startsWith('./') ? out.slice(2) : out.slice(1);
-  return out;
-}
+export const localTextLeaks = (text: string): [string, number][] => [...text.matchAll(LOCAL_PATH_ALL)].map(m => ['local-path', lineOf(text, m.index)]);
+export const publicCredentialLeaks = (text: string): [string, number][] =>
+  PUBLIC_CREDENTIAL_PATTERNS.flatMap(([label, pattern]) => [...text.matchAll(pattern)].map(m => [label, lineOf(text, m.index)] as [string, number]));
 
 export function forbiddenBundlePathReason(pathText: string): string | null {
-  const normalized = lstripDotSlash(pathText.replace(/\\/g, '/'));
+  const normalized = pathText.replace(/\\/g, '/').replace(/^(?:\.\/|\/)+/, '');
   const lower = normalized.toLowerCase();
   if ((FORBIDDEN_BUNDLE_NAMES as readonly string[]).includes(normalized)) return 'forbidden bundle file';
   if (FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES.has(pathName(lower))) return 'internal pipeline diagnostic file';
-  if (FORBIDDEN_BUNDLE_NAME_SUFFIXES.some(suffix => lower.endsWith(suffix))) return 'forbidden bundle suffix';
+  if (FORBIDDEN_BUNDLE_NAME_SUFFIXES.some(s => lower.endsWith(s))) return 'forbidden bundle suffix';
   if ((FORBIDDEN_BUNDLE_EXTS as readonly string[]).includes(pathSuffix(normalized).toLowerCase())) return 'forbidden bundle extension';
-  if (FORBIDDEN_BUNDLE_PATH_PARTS.some(part => lower.includes(part.toLowerCase()))) return 'forbidden bundle path';
+  if (FORBIDDEN_BUNDLE_PATH_PARTS.some(p => lower.includes(p.toLowerCase()))) return 'forbidden bundle path';
   return null;
 }
 
 export function importmapImports(html: string): Record<string, unknown> {
   const match = IMPORTMAP_RE.exec(html);
   if (!match) return {};
-  let document: unknown;
   try {
-    document = parse(must(match[1], 'importmap text'));
-  } catch {
-    return {};
-  }
-  const imports = isObject(document) ? document.imports : null;
-  return isObject(imports) ? imports : {};
+    const doc = parse(must(match[1], 'importmap text'));
+    return isObject(doc) && isObject(doc.imports) ? doc.imports : {};
+  } catch { return {}; }
 }

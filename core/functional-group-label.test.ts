@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { functionalGroupLabel } from './functional-group-label.js';
+import { functionalGroupLabel } from './callout-name.js';
 
 const groups=[
   {id:'mounts',name:'Front motor mounts'},

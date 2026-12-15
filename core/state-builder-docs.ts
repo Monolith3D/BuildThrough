@@ -3,7 +3,7 @@ import type { BuilderProjectDocument } from './builder-project.js';
 import type { FormDocument, FormLoadStatus } from './form.js';
 import type { BuilderDeliverables, BuilderFailure } from './state.js';
 import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 interface BuilderDocsFields {
   BUILDER_PROJECT: BuilderProjectDocument;
@@ -15,7 +15,7 @@ interface BuilderDocsFields {
   PRIMER: import('./primer.js').PrimerDocument | null;
   _builderProjectStaticFallback: boolean;
   _deliv: BuilderDeliverables | null;
-  _delivFailures: Record<string,BuilderFailure>;
+  _delivFailures: Record<string, BuilderFailure>;
   builderCopyLoadError: unknown;
   formLoadError: unknown;
 }
@@ -24,7 +24,9 @@ const owner = stateOwner<BuilderDocsFields>();
 export const BUILDER_DOCS_STATE: Readonly<BuilderDocsFields> = owner.state;
 export const setBuilderDocs = owner.set;
 
-const formLoads = generation(), copyLoads = generation(), introductionLoads = generation();
+const formLoads = generation();
+const copyLoads = generation();
+const introductionLoads = generation();
 export function beginFormLoad(): Lease {
   return formLoads.begin();
 }

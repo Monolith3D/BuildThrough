@@ -33,10 +33,10 @@ const CAPTURE_ASPECT=800/450;
 // ── 1. the picture ────────────────────────────────────────────────────────────────────────────────
 
 test('the stage capture is a 16:9 tile whose centre 4:3 is the reference frame', ()=>{
-  const begin=/function beginCapture\(\)\{[\s\S]*?\n\}/.exec(consumerThumbs)?.[0]||'';
-  assert.match(begin,/const W=800, H=450/);
-  assert.match(begin,/ST\.fitAspect=W\/H/);
-  assert.match(begin,/applyReferenceFov\(perspectiveCamera, W\/H\)/);
+  const begin=/function beginCapture\(\)\s*\{[\s\S]*?\n\}/.exec(consumerThumbs)?.[0]||'';
+  assert.match(begin,/const W\s*=\s*800[\s\S]*?H\s*=\s*450/);
+  assert.match(begin,/ST\.fitAspect\s*=\s*W\s*\/\s*H/);
+  assert.match(begin,/applyReferenceFov\(perspectiveCamera,\s*W\s*\/\s*H\)/);
   // 16:9 is wider than 4:3, so the capture keeps the reference field of view outright...
   assert.equal(referenceFovDegrees(CAPTURE_ASPECT), REFERENCE_FOV_DEGREES);
   // ...and the reference rectangle is then the full height and 4/3 / (16/9) of the width - which is
@@ -90,5 +90,5 @@ test('a stage without a cover that ends on a chain follower is framed as playbac
   const capture=/function captureJob\([\s\S]*?\n\}/.exec(consumerThumbs)?.[0]||'';
   // The fit is taken at the chain member that last had a camera, then the follower's own finish is rendered.
   assert.match(capture,/setCursor\('cur', cover \? index : chainCameraIndex\(/);
-  assert.match(capture,/fitStagePreview\(session\.vi\);\s*setCursor\('cur', index\);\s*applyConsumerState\(index,1\);/);
+  assert.match(capture,/fitStagePreview\(session\.vi\);\s*setCursor\('cur',\s*index\);\s*applyConsumerState\(index,\s*1\);/);
 });

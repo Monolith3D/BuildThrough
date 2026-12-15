@@ -9,7 +9,7 @@ import {
   deliverablesMeta,
   partChoiceRows,
   selectOverviewChoiceRows
-} from './overview-summary.js';
+} from './reader-stages.js';
 import { at, must } from '../core/checked.js';
 
 test('build choice rows and the rail size row', () => {

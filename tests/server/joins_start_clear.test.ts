@@ -18,7 +18,7 @@ import type { Box, Vec3 } from '../../server/joins/vec.ts';
 import type { Pose } from '../../server/joins/operations.ts';
 import { checkJoins, physicalIssues, proofOf, testing } from '../../server/joins/geometry.ts';
 import type { StartSpec, SweepSpec } from '../../server/joins/geometry.ts';
-import { answersDir } from '../../server/joins/answers.ts';
+import { answersDir } from '../../server/joins/geometry.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-start-clear-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');

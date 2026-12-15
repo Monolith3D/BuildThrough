@@ -26,7 +26,7 @@ const SAMPLE_CALLOUTS={
     'Hybrid_Z_joint_a':'Hybrid Z-joint A',
     'Kit_FT_spacer':'Kit FT spacer',
     'Printed_Hybrid_Z_joint_spacer_NP':'Z-joint spacer',
-    'MGN12_rail_300mm':'X rail',
+    'Rail12_300mm':'X rail',
   }
 };
 
@@ -109,7 +109,7 @@ test('riders and the last-resort count', ()=>{
 test('the surviving Frame X rail reads as X rail', ()=>{
   setPartNames(SAMPLE_CALLOUTS);
   try{
-    assert.equal(manualNameForComp('MGN12_rail_300mm__SOLID'),'X rail','SOLID X rail component maps to the callout name');
+    assert.equal(manualNameForComp('Rail12_300mm__SOLID'),'X rail','SOLID X rail component maps to the callout name');
   }finally{ setPartNames(null); }
 });
 

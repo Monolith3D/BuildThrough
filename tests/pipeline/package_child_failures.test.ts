@@ -19,16 +19,15 @@ test('a killed, unrunnable or statusless child is a failure that says why', () =
 type Spawned = { status: number | null; signal?: NodeJS.Signals | null; error?: Error; stdout?: string; stderr?: string };
 const played = (r: Spawned) => ({ pid: 0, output: [], stdout: r.stdout ?? '', stderr: r.stderr ?? '', status: r.status, signal: r.signal ?? null, ...(r.error ? { error: r.error } : {}) });
 
-test('the runtime closure refuses a killed, unrunnable or silent child, and reads a clean one', async () => {
+test('the runtime closure wraps in-process failures in OperationError and returns a clean result', async () => {
   const pkg = await import('../../pipeline/package_builder_deploy.ts');
-  const original = pkg.packagingHooks.spawn;
-  const closure = (r: Spawned) => {
-    pkg.packagingHooks.spawn = (file, args, options) => args.includes(pkg.RUNTIME_CLOSURE) ? played(r) : original(file, args, options);
-    try { return pkg.runtimeClosure(pkg.packagerConfig.ROOT); } finally { pkg.packagingHooks.spawn = original; }
-  };
-  assert.throws(() => closure({ status: null, signal: 'SIGKILL', stderr: 'closure killed' }), /runtime closure failed: the Builder runtime closure was killed by SIGKILL: closure killed/);
-  assert.throws(() => closure({ status: 0, stdout: '  ' }), /exited 0 and printed nothing/);
-  assert.deepEqual(closure({ status: 0, stdout: '{"files":[]}' }), { files: [] });
+  const original = pkg.packagingHooks.runtimeClosure;
+  try {
+    pkg.packagingHooks.runtimeClosure = () => { throw new Error('broken import graph'); };
+    assert.throws(() => pkg.runtimeClosure(pkg.packagerConfig.ROOT), (error: unknown) => error instanceof Error && error.name === 'OperationError' && /Builder runtime closure failed: broken import graph/.test(error.message));
+    pkg.packagingHooks.runtimeClosure = () => ({ files: [], computedImports: [], staticProfiles: {} });
+    assert.deepEqual(pkg.runtimeClosure(pkg.packagerConfig.ROOT), { files: [], computedImports: [], staticProfiles: {} });
+  } finally { pkg.packagingHooks.runtimeClosure = original; }
 });
 
 test('a killed TypeScript probe is no missing dependency: nothing is installed and the probe says why', async () => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {createLazyIntroductionSurface,loadIntroductionDocument,loadProjectIntroduction} from './introduction-loading.js';
+import {createLazyIntroductionSurface,loadIntroductionDocument,loadProjectIntroduction} from './reader-surfaces.js';
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { setProject } from '../core/state-project.js';
 import { datasetRow } from '../core/state-doubles.support.ts';

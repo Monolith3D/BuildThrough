@@ -3,7 +3,7 @@ import type { MaterialReferenceDocument } from './appearance.js';
 import type { MaterialValues } from './materials.js';
 import type { BuilderMaterialLibraryRow, TimerId } from './state.js';
 import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 interface SettingsFields {
   BUILDER_SETTINGS: BuilderSettingsDocument;

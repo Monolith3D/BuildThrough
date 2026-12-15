@@ -4,13 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const MAIN = 'https://monolith3d.xyz/#projects';
+const MAIN = 'https://projects.example/#projects';
 const DEV = 'https://preview.example/#projects';
 const visits: string[] = [];
 let hash = '';
 globalThis.location = ({
-  hostname: 'build.monolith3d.xyz', search: '', pathname: '/builder.html', origin: 'https://build.monolith3d.xyz',
-  get hash() { return hash; }, get href() { return 'https://build.monolith3d.xyz/builder.html' + hash; },
+  hostname: 'build.projects.example', search: '', pathname: '/builder.html', origin: 'https://build.projects.example',
+  get hash() { return hash; }, get href() { return 'https://build.projects.example/builder.html' + hash; },
   assign: (url: string) => { visits.push('assign ' + url); },
   replace: (url: string) => { visits.push('replace ' + url); },
   reload: () => { visits.push('reload'); },

@@ -2,7 +2,7 @@ import { must } from './checked.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {geometryWindow} from './geometry-window.js';
+import {geometryWindow} from './narration-duplicates.js';
 test('a local view clips the actual source triangles, attributes and groups without stretching its source',()=>{
  const source=new THREE.BoxGeometry(191.5,3,403),original=Array.from(source.getAttribute('position').array);
  const placement=new THREE.Matrix4().makeRotationZ(Math.PI/2).setPosition(195,-215,0),window={min:[190,-240,-20],max:[200,-180,20]};

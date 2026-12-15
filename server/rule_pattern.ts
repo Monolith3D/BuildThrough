@@ -4,21 +4,18 @@ import { WHITESPACE } from './text.ts';
 const JS_SYNTAX = new Set(['^', '$', '.', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '/']);
 const SPACE_CLASS = WHITESPACE.slice(1, -1);
 const CACHE = new Map<string, RegExp>();
-
-function unsupported(what: string): never {
+const unsupported = (what: string): never => {
   throw new SyntaxError(`pattern uses ${what}, which the Python pattern port does not translate`);
-}
+};
 
 export function rulePattern(pattern: string, ignoreCase = false): RegExp {
-  const key = (ignoreCase ? 'i' : '-') + pattern;
-  const cached = CACHE.get(key);
+  const key = (ignoreCase ? 'i' : '-') + pattern, cached = CACHE.get(key);
   if (cached) return cached;
-  const chars = [...pattern];
+  const chars = [...pattern], lead = /^\(\?([aiLmsux]+)\)/.exec(pattern);
   let out = '';
   let inClass = false;
   let flags = 'u' + (ignoreCase ? 'i' : '');
   let index = 0;
-  const lead = /^\(\?([aiLmsux]+)\)/.exec(pattern);
   if (lead) {
     const inline = lead[1] ?? '';
     if (/[^iu]/.test(inline)) unsupported(`the inline flags (?${inline})`);
@@ -47,29 +44,34 @@ export function rulePattern(pattern: string, ignoreCase = false): RegExp {
         out += '\\u{' + hex + '}';
         index += width;
       } else if (/[A-Za-z]/.test(next)) throw new SyntaxError(`bad escape \\${next}`);
-      else if (JS_SYNTAX.has(next) || (inClass && next === '-')) out += '\\' + next;
-      else out += '\\u{' + (next.codePointAt(0) ?? 0).toString(16) + '}';
+      else out += JS_SYNTAX.has(next) || (inClass && next === '-') ? '\\' + next : '\\u{' + (next.codePointAt(0) ?? 0).toString(16) + '}';
       continue;
     }
     if (inClass) {
       if (char === ']') inClass = false;
       out += char === '[' ? '\\[' : char;
-      index += 1;
+      index++;
       continue;
     }
     if (char === '[') {
       inClass = true;
       out += '[';
-      index += 1;
-      if (chars[index] === '^') { out += '^'; index += 1; }
-      if (chars[index] === ']') { out += '\\]'; index += 1; }
+      index++;
+      if (chars[index] === '^') {
+        out += '^';
+        index++;
+      }
+      if (chars[index] === ']') {
+        out += '\\]';
+        index++;
+      }
       continue;
     }
     if (char === '{') {
-      const quantifier = /^\{\d*(,\d*)?\}/.exec(chars.slice(index).join(''));
-      if (quantifier && !/^\{,?\}$/.test(quantifier[0])) {
-        out += quantifier[0].startsWith('{,') ? '{0' + quantifier[0].slice(1) : quantifier[0];
-        index += quantifier[0].length;
+      const q = /^\{\d*(,\d*)?\}/.exec(chars.slice(index).join(''));
+      if (q && !/^\{,?\}$/.test(q[0])) {
+        out += q[0].startsWith('{,') ? '{0' + q[0].slice(1) : q[0];
+        index += q[0].length;
         continue;
       }
       out += '\\{';
@@ -80,14 +82,15 @@ export function rulePattern(pattern: string, ignoreCase = false): RegExp {
       out += '(?<';
       index += 4;
       continue;
-    } else if (char === '(' && chars[index + 1] === '?' && chars[index + 2] === 'P' && chars[index + 3] === '=') {
+    }
+    else if (char === '(' && chars[index + 1] === '?' && chars[index + 2] === 'P' && chars[index + 3] === '=') {
       const end = chars.indexOf(')', index);
       if (end < 0) throw new SyntaxError('missing ), unterminated name');
       out += '\\k<' + chars.slice(index + 4, end).join('') + '>';
       index = end + 1;
       continue;
     } else out += char;
-    index += 1;
+    index++;
   }
   const compiled = new RegExp(out, flags);
   CACHE.set(key, compiled);

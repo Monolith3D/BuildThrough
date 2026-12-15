@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Location;
 
 const { ST } = await import('./state.js');
-const { LOOK_STATE, setLook } = await import('./state-look.js');
+const { LOOK_STATE, setLook } = await import('./state.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { PROJECT_STATE, setProject } = await import('./state-project.js');
 const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');

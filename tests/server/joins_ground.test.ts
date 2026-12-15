@@ -13,7 +13,7 @@ import { IDENTITY } from '../../server/joins/working.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { checkJoins, proofOf, testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { supportFromProofStore } from '../../server/joins/gate.ts';
 import { groundFacesOf, planeAt, planeGap } from '../../server/joins/ground.ts';
 import { groundViews } from '../../core/gizmo-views.ts';

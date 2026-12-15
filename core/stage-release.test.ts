@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import type { StepAdmissionInput } from './step-admission.js';
 import type { TimelineStep } from './stage-timeline.js';
 
-globalThis.location=({hostname:'build.monolith3d.xyz',search:'',pathname:'/builder'}) as unknown as Location;
+globalThis.location=({hostname:'build.example.org',search:'',pathname:'/builder'}) as unknown as Location;
 const store: Record<string,string>={};
 globalThis.localStorage=({
   getItem:(key: string)=>store[key]??null,

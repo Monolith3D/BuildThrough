@@ -8,7 +8,7 @@ import type { Graph, Problem } from '../../server/joins/model.ts';
 import type { Connection, Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { crissCross, fastenerApproachUneven, floatingStack, hardwareLint, screwApproachLong, tightenOrder } from '../../server/joins/hardware_lint.ts';
-import { compileSummary } from '../../server/joins/revision_reports.ts';
+import { compileSummary } from '../../server/joins/history.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import { must } from '../../server/checked.ts';
 import { boxCenter } from '../../server/joins/vec.ts';

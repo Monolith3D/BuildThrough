@@ -230,7 +230,7 @@ test('size-keyed axes derive their code from dimensions, stay out of the code he
   const tree={
     version:1,
     axes:[
-      {id:'family', values:[{code:'V2', default:true},{code:'VT'}]},
+      {id:'family', values:[{code:'P1', default:true},{code:'P2'}]},
       {id:'size', label:'Size', fromDimensions:['frame_x','frame_y','frame_z'], values:[{code:'250X250X250'},{code:'300X300X300', default:true}]}
     ],
     dimensions:dimensions.slice(0,3),
@@ -239,13 +239,13 @@ test('size-keyed axes derive their code from dimensions, stay out of the code he
   };
   assert.equal(sizeKeyed(at(tree.axes,1)), true);
   assert.equal(sizeKeyed(at(tree.axes,0)), false);
-  assert.equal(configCode(tree, {family:'V2', size:'300X300X300'}), 'V2');
-  assert.deepEqual(parseConfigCode(tree, 'VT-300-300-300'), {family:'VT'});
-  assert.deepEqual(dimensionTail(tree, 'VT-300X300X300'), ['300','300','300'], 'legacy single-token size tail expands onto its dimensions');
+  assert.equal(configCode(tree, {family:'P1', size:'300X300X300'}), 'P1');
+  assert.deepEqual(parseConfigCode(tree, 'P2-300-300-300'), {family:'P2'});
+  assert.deepEqual(dimensionTail(tree, 'P2-300X300X300'), ['300','300','300'], 'legacy single-token size tail expands onto its dimensions');
   const onlyKeyed={...tree, axes:[at(tree.axes,1)]};
   assert.equal(singleBuildMatrix(onlyKeyed), true);
   assert.equal(configurableMatrix(onlyKeyed), true);
-  const cfg:Record<string,string>={family:'V2', size:'300X300X300'};
+  const cfg:Record<string,string>={family:'P1', size:'300X300X300'};
   assert.equal(applySizeKeys(tree, cfg, {frame_x:250, frame_y:250, frame_z:250}), true);
   assert.equal(cfg.size, '250X250X250');
   assert.equal(unstoredSizeKey(tree, cfg), null);
@@ -257,8 +257,8 @@ test('size-keyed axes derive their code from dimensions, stay out of the code he
   setMatrix('MAT', tree);
   setConfiguration('treeCfg', {});
   setConfiguration('cfgSize', null);
-  assert.equal(applyCfgCode('V2-250X250X250'), true);
+  assert.equal(applyCfgCode('P1-250X250X250'), true);
   assert.equal(CONFIGURATION_STATE.treeCfg.size, '250X250X250');
-  assert.equal(cfgCodeHonoured('V2-250X250X250'), true);
+  assert.equal(cfgCodeHonoured('P1-250X250X250'), true);
   setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
 });

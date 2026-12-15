@@ -1,4 +1,4 @@
-// A store keeps a compact receipt of each compile and gate (server/joins/revision_reports.ts), never their full
+// A store keeps a compact receipt of each compile and gate (server/joins/history.ts), never their full
 // reports: compile-report.json is the head's summary, each revision keeps its summary receipt, a past revision's full
 // report is regenerated from its graph on demand, and a full gate's lists go only to the ephemeral root.
 // No geometry: SolidCraft is never started here.
@@ -21,7 +21,7 @@ process.env['MONOLITH_EPHEMERAL_DIR'] = path.join(root, 'ephemeral');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { raiseRevisionMark, storePaths } = await import('../../server/joins/store.ts');
-const { COMPILE_SUMMARY_FORMAT, compileSummary, reportsFile } = await import('../../server/joins/revision_reports.ts');
+const { COMPILE_SUMMARY_FORMAT, compileSummary, reportsFile } = await import('../../server/joins/history.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 type Json = Record<string, unknown>;

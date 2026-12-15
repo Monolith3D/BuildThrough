@@ -1,89 +1,75 @@
 import { must } from './checked.js';
-export type MatrixConfig = Record<string,string>;
-interface MatrixFileLink { label?:string;url:string }
+export type MatrixConfig = Record<string, string>;
 export interface MatrixRow {
-  id?:string;name?:string;kind?:string;source?:string;vkey?:string;sourcePath?:string;section?:string;
-  optAxis?:string;optCode?:string;sourceType?:string;supersededBySourcePath?:string;
-  when?:Record<string,string[]>;
-  cells?:Record<string,Record<string,string>>;occurrences?:string[];
-  smartObjects?:string[];
-  sourceOccurrences?:string[];
-  files?:MatrixFileLink[];
+  id?: string;
+  name?: string;
+  kind?: string;
+  source?: string;
+  vkey?: string;
+  sourcePath?: string;
+  section?: string;
+  optAxis?: string;
+  optCode?: string;
+  sourceType?: string;
+  supersededBySourcePath?: string;
+  when?: Record<string, string[]>;
+  cells?: Record<string, Record<string, string>>;
+  occurrences?: string[];
+  smartObjects?: string[];
+  sourceOccurrences?: string[];
+  files?: { label?: string; url: string }[];
 }
-
-interface MatrixSelectionSource { axes:readonly {id:string}[];rows?:readonly MatrixRow[] }
-
-export function cellSelected(marks:Readonly<Record<string,string>>|null|undefined,selected:string|undefined):boolean{
-  const cells=marks||{};
-  const required=Object.keys(cells).filter(code=>cells[code]==='need');
-  const excluded=Object.keys(cells).filter(code=>cells[code]==='out');
-  return !(selected!==undefined&&excluded.includes(selected))
-    &&(!required.length||(selected!==undefined&&required.includes(selected)));
-}
-
-export function rowSelected(axes:readonly {id:string}[],row:MatrixRow,config:MatrixConfig):boolean{
-  return axes.every(axis=>cellSelected(row.cells?.[axis.id],config[axis.id]));
-}
-
-export function cellsSelected(cells:Readonly<Record<string,Readonly<Record<string,string>>>>|undefined,config:Readonly<Record<string,unknown>>):boolean{
-  return Object.entries(cells||{}).every(([axis,marks])=>{
-    const selected=String(config[axis]??'');
-    return marks[selected]!=='out'&&cellSelected(marks,selected);
-  });
-}
-
-export function rowRuledOut(axes:readonly {id:string}[],row:MatrixRow,config:MatrixConfig):boolean{
-  return axes.some(axis=>{
-    const selected=config[axis.id];
-    return selected!=null&&row.cells?.[axis.id]?.[selected]==='out';
-  });
-}
-
-export function selectedMatrixRows(matrix:MatrixSelectionSource|null|undefined,config:MatrixConfig):MatrixRow[]{
-  if(!matrix||!Array.isArray(matrix.rows)) return [];
-  return (matrix.rows as readonly MatrixRow[]).filter(row=>row.kind!=='option'&&rowSelected(matrix.axes,row,config));
-}
-
-export function selectedOccurrenceIds(matrix:MatrixSelectionSource|null|undefined,config:MatrixConfig):Set<string>{
-  const occurrences=new Set<string>();
-  selectedMatrixRows(matrix,config).forEach(row=>{
-    (Array.isArray(row.occurrences)?row.occurrences:[]).forEach(occurrence=>{
-      const id=String(occurrence||'').trim();
-      if(id) occurrences.add(id);
-    });
-  });
-  return occurrences;
-}
-
 export interface MatrixExclusion {
-  excludedOccurrenceIds:Set<string>;
-  decidedSections:Set<string>;
-  winnerRows:number;
-  losingBoundRows:number;
+  excludedOccurrenceIds: Set<string>;
+  decidedSections: Set<string>;
+  winnerRows: number;
+  losingBoundRows: number
+}
+interface MatrixSelectionSource { axes: readonly { id: string }[]; rows?: readonly MatrixRow[] }
+
+export function cellSelected(marks: Readonly<Record<string, string>> | null | undefined, selected: string | undefined): boolean {
+  const cells = marks || {};
+  const req = Object.keys(cells).filter(c => cells[c] === 'need');
+  const exc = Object.keys(cells).filter(c => cells[c] === 'out');
+  return !(selected !== undefined && exc.includes(selected)) && (!req.length || (selected !== undefined && req.includes(selected)));
+}
+export const rowSelected = (axes: readonly { id: string }[], row: MatrixRow, config: MatrixConfig): boolean => axes.every(a => cellSelected(row.cells?.[a.id], config[a.id]));
+export const cellsSelected = (cells: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined, config: Readonly<Record<string, unknown>>): boolean =>
+  Object.entries(cells || {}).every(([axis, marks]) => {
+    const s = String(config[axis] ?? '');
+    return marks[s] !== 'out' && cellSelected(marks, s);
+  });
+export const rowRuledOut = (axes: readonly { id: string }[], row: MatrixRow, config: MatrixConfig): boolean =>
+  axes.some(a => {
+    const s = config[a.id];
+    return s != null && row.cells?.[a.id]?.[s] === 'out';
+  });
+export const selectedMatrixRows = (matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): MatrixRow[] => {
+  const rows: readonly MatrixRow[] = matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
+  return matrix ? rows.filter(r => r.kind !== 'option' && rowSelected(matrix.axes, r, config)) : [];
+};
+
+const addOccurrences = (rows: readonly MatrixRow[], into: Set<string>, skip?: Set<string>) => {
+  for (const r of rows) for (const o of Array.isArray(r.occurrences) ? r.occurrences : []) {
+    const id = String(o || '').trim();
+    if (id && !skip?.has(id)) into.add(id);
+  }
+};
+
+export function selectedOccurrenceIds(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> {
+  const out = new Set<string>();
+  addOccurrences(selectedMatrixRows(matrix, config), out);
+  return out;
 }
 
-export function matrixExclusion(matrix:MatrixSelectionSource|null|undefined,config:MatrixConfig):MatrixExclusion{
-  const rows=matrix&&Array.isArray(matrix.rows)?matrix.rows as readonly MatrixRow[]:[];
-  const winners:MatrixRow[]=[],losers:MatrixRow[]=[];
-  for(const row of rows){
-    if(row.kind==='option') continue;
-    (rowSelected(must(matrix,'matrix').axes,row,config)?winners:losers).push(row);
-  }
-  const decidedSections=new Set(winners.map(row=>String(row.section||'')));
-  const winnerIds=new Set<string>();
-  winners.forEach(row=>(Array.isArray(row.occurrences)?row.occurrences:[]).forEach(occurrence=>{
-    const id=String(occurrence||'').trim(); if(id) winnerIds.add(id);
-  }));
-  const excludedOccurrenceIds=new Set<string>();
-  let losingBoundRows=0;
-  for(const row of losers){
-    const bound=Array.isArray(row.occurrences)?row.occurrences:[];
-    if(!bound.length) continue;
-    losingBoundRows++;
-    bound.forEach(occurrence=>{
-      const id=String(occurrence||'').trim();
-      if(id&&!winnerIds.has(id)) excludedOccurrenceIds.add(id);
-    });
-  }
-  return {excludedOccurrenceIds,decidedSections,winnerRows:winners.length,losingBoundRows};
+export function matrixExclusion(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): MatrixExclusion {
+  const winners: MatrixRow[] = [], losers: MatrixRow[] = [];
+  const rows: readonly MatrixRow[] = matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
+  for (const row of rows)
+    if (row.kind !== 'option') (rowSelected(must(matrix, 'matrix').axes, row, config) ? winners : losers).push(row);
+  const winnerIds = new Set<string>(), excludedOccurrenceIds = new Set<string>();
+  addOccurrences(winners, winnerIds);
+  const boundLosers = losers.filter(r => Array.isArray(r.occurrences) && r.occurrences.length > 0);
+  addOccurrences(boundLosers, excludedOccurrenceIds, winnerIds);
+  return { excludedOccurrenceIds, decidedSections: new Set(winners.map(r => String(r.section || ''))), winnerRows: winners.length, losingBoundRows: boundLosers.length };
 }

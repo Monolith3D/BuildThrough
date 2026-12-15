@@ -1,18 +1,13 @@
-import { chromium } from 'playwright';
-import type { Browser, CDPSession, Page } from 'playwright';
+import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
 import type { DevToolsSocket } from './builder_step_shots.ts';
 
-function renderingArgs(): string[] {
-  return process.platform === 'win32'
-    ? ['--use-angle=d3d11', '--ignore-gpu-blocklist']
-    : process.env['MONOLITH_FRAMES_GPU'] === '1'
-      ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu']
-      : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-}
+const renderingArgs = (): string[] => process.platform === 'win32'
+  ? ['--use-angle=d3d11', '--ignore-gpu-blocklist']
+  : process.env['MONOLITH_FRAMES_GPU'] === '1'
+    ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu']
+    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-export function launchFrameBrowser(args: string[] = renderingArgs()): Promise<Browser> {
-  return chromium.launch({ headless: true, args });
-}
+export const launchFrameBrowser = (args: string[] = renderingArgs()): Promise<Browser> => chromium.launch({ headless: true, args });
 
 export async function openFramePage(browser: Browser, viewport: { width: number; height: number }): Promise<{ cdp: CDPSession; socket: DevToolsSocket; page: Page }> {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
@@ -30,9 +25,9 @@ export async function openFramePage(browser: Browser, viewport: { width: number;
   };
   page.once('close', () => {
     closed = new Error('frame page closed');
-    for (const receiver of receivers.splice(0)) {
-      clearTimeout(receiver.timer);
-      receiver.reject(closed);
+    for (const r of receivers.splice(0)) {
+      clearTimeout(r.timer);
+      r.reject(closed);
     }
   });
   cdp.on('Runtime.exceptionThrown', params => enqueue(JSON.stringify({ method: 'Runtime.exceptionThrown', params })));
@@ -40,8 +35,7 @@ export async function openFramePage(browser: Browser, viewport: { width: number;
   const socket: DevToolsSocket = {
     send: async raw => {
       const request = JSON.parse(raw) as { id: number; method: Parameters<CDPSession['send']>[0]; params: Record<string, unknown> };
-      const result = await cdp.send(request.method, request.params);
-      enqueue(JSON.stringify({ id: request.id, result }));
+      enqueue(JSON.stringify({ id: request.id, result: await cdp.send(request.method, request.params) }));
     },
     recv: timeoutMs => {
       const message = messages.shift();
@@ -51,8 +45,8 @@ export async function openFramePage(browser: Browser, viewport: { width: number;
       return new Promise((resolve, reject) => {
         const receiver: Receiver = { resolve, reject };
         if (timeoutMs !== undefined) receiver.timer = setTimeout(() => {
-          const index = receivers.indexOf(receiver);
-          if (index >= 0) receivers.splice(index, 1);
+          const i = receivers.indexOf(receiver);
+          if (i >= 0) receivers.splice(i, 1);
           resolve(undefined);
         }, timeoutMs);
         receivers.push(receiver);

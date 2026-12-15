@@ -19,20 +19,9 @@ function gitHead(root: string): [string, string] | null {
 }
 
 export function builderVersion(root: string = ROOT, local = false): Record<string, unknown> {
-  const head = gitHead(root);
-  let date: string, commit: string;
-  if (head) {
-    [date, commit] = head;
-  } else {
-    date = isoformat(runtime().utcNow()).slice(0, 10);
-    commit = (process.env.CF_PAGES_COMMIT_SHA || '').slice(0, 7);
-  }
-  const doc: Record<string, unknown> = { version: date.replace(/-/g, '.'), commit };
-  if (local) doc.local = true;
-  return doc;
+  const [date, commit] = gitHead(root) ?? [isoformat(runtime().utcNow()).slice(0, 10), (process.env.CF_PAGES_COMMIT_SHA || '').slice(0, 7)];
+  return { version: date.replace(/-/g, '.'), commit, ...(local ? { local: true } : {}) };
 }
 
-export function valid(doc: unknown): boolean {
-  return isObject(doc) && typeof doc.version === 'string' && VERSION_RE.test(doc.version)
-    && typeof (Object.prototype.hasOwnProperty.call(doc, 'commit') ? doc.commit : '') === 'string';
-}
+export const valid = (doc: unknown): boolean =>
+  isObject(doc) && typeof doc.version === 'string' && VERSION_RE.test(doc.version) && typeof (Object.hasOwn(doc, 'commit') ? doc.commit : '') === 'string';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {mock, test} from 'node:test';
-import {createBuilderGuideSession, type GuideLoadOwnership} from './guide-session.js';
+import {createBuilderGuideSession, type GuideLoadOwnership} from './reader-surfaces.js';
 import {at, must} from '../core/checked.js';
 
 const tick=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};

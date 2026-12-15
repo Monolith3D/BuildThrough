@@ -168,8 +168,8 @@ test('a promotion builds the bbox index with the dataset member cache, so an ord
 
 test('a GLB changed after the green job is not quantized or installed', { skip }, () => {
   const original = builderImport.importInternals.greenJobSteps;
-  builderImport.importInternals.greenJobSteps = function* (dataset, jobId) {
-    const result = yield* original(dataset, jobId);
+  builderImport.importInternals.greenJobSteps = (dataset, jobId) => {
+    const result = original(dataset, jobId);
     fs.writeFileSync(path.join(result[1], 'shared.glb'), 'changed after the gate');
     return result;
   };

@@ -11,7 +11,7 @@ assets/project-geometry-license.txt, and this file and the MIT License at its
 root as NOTICE.txt and LICENSE.txt.
 
 Reference parts a project shows beside its build (for example stock parts of
-the printer it fits) carry their own source and licence in that project's
+the assembly it fits) carry their own source and licence in that project's
 data. A packaged Builder lists them on its About page under Narration
 geometry and ships the GPL-3.0 text for those under it
 (assets/licences/GPL-3.0.txt).
