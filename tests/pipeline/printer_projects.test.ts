@@ -276,47 +276,52 @@ test('derived printer copy keeps only active options and shared frame copy cover
   }
 });
 
-test('joinFrame writes address-only inclusion fields with no Included or Not included labels and round-trips saved links', async () => {
+function stageJoin(tmp: string): { sourceDir: string; pack: string; targetDir: string; targetProj: string; writeHost: () => void } {
   const realRoot = path.resolve(import.meta.dirname, '..', '..');
+  fs.symlinkSync(path.join(realRoot, 'core'), path.join(tmp, 'core'));
+  const pack = path.join(tmp, 'frame-hardware.glb');
+  fs.writeFileSync(pack, 'glb');
+  const sourceDir = path.join(tmp, 'variants', 'private', 'frame-src');
+  const frameProj = path.join(sourceDir, 'projects', 'frame-src');
+  const targetDir = path.join(tmp, 'variants', 'private', 'fi-test');
+  const targetProj = path.join(targetDir, 'projects', 'fi-test');
+  fs.mkdirSync(frameProj, { recursive: true });
+  fs.mkdirSync(path.join(sourceDir, '_sequence'), { recursive: true });
+  fs.mkdirSync(targetProj, { recursive: true });
+  fs.mkdirSync(path.join(targetDir, '_sequence'), { recursive: true });
+  fs.writeFileSync(path.join(frameProj, 'decision_matrix.json'), JSON.stringify(frameTree()));
+  fs.writeFileSync(path.join(sourceDir, '_sequence', 'frame-src.json'), JSON.stringify({ seq: { groups: [] } }));
+  const hostDoc = {
+    version: 1,
+    axes: [
+      { id: 'type', label: 'Platform', values: [{ code: 'FI', label: 'Fixed', default: true }] },
+      { id: 'drive', label: 'Drive', values: [{ code: '2', label: '2WD' }, { code: 'A', label: 'AWD', default: true }] },
+      {
+        id: 'protrusion', label: 'Protrusion', codeFields: ['frontpr', 'rearpr'],
+        values: [['AL', 'FT', 'FT'], ['FR', 'FT', 'NP'], ['RE', 'NP', 'FT'], ['NO', 'NP', 'NP']].map(([code, ...codeParts]) => ({ code, label: code, codeParts, ...(code === 'NO' ? { default: true } : {}) })),
+      },
+    ],
+    codeOrder: ['type', 'drive', 'frontpr', 'rearpr'],
+    dimensions: [{ id: 'build_x', label: 'Build X', unit: 'mm', min: 150, max: 600, step: 50, default: 250 }],
+    sections: [{ id: 'OPT', label: 'Options' }],
+    rows: [
+      { id: 'opt_type_FI', name: 'Platform - Fixed', section: 'OPT', kind: 'option', optAxis: 'type', optCode: 'FI', cells: {} },
+      { id: 'opt_drive_2', name: 'Drive - 2WD', section: 'OPT', kind: 'option', optAxis: 'drive', optCode: '2', cells: {} },
+      { id: 'opt_drive_A', name: 'Drive - AWD', section: 'OPT', kind: 'option', optAxis: 'drive', optCode: 'A', cells: {} },
+      ...['AL', 'FR', 'RE', 'NO'].map(code => ({ id: `opt_protrusion_${code}`, name: `Protrusion - ${code}`, section: 'OPT', kind: 'option', optAxis: 'protrusion', optCode: code, cells: {} })),
+    ],
+  };
+  const writeHost = () => fs.writeFileSync(path.join(targetProj, 'decision_matrix.json'), JSON.stringify(hostDoc));
+  writeHost();
+  fs.writeFileSync(path.join(targetProj, 'manifest.json'), JSON.stringify({}));
+  fs.writeFileSync(path.join(targetDir, '_sequence', 'fi-test.json'), JSON.stringify({ seq: { groups: [] } }));
+  return { sourceDir, pack, targetDir, targetProj, writeHost };
+}
+
+test('joinFrame writes address-only inclusion fields with no Included or Not included labels and round-trips saved links', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'printer-join-frame-'));
   try {
-    fs.symlinkSync(path.join(realRoot, 'core'), path.join(tmp, 'core'));
-    const pack = path.join(tmp, 'frame-hardware.glb');
-    fs.writeFileSync(pack, 'glb');
-    const sourceDir = path.join(tmp, 'variants', 'private', 'frame-src');
-    const frameProj = path.join(sourceDir, 'projects', 'frame-src');
-    const targetDir = path.join(tmp, 'variants', 'private', 'fi-test');
-    const targetProj = path.join(targetDir, 'projects', 'fi-test');
-    fs.mkdirSync(frameProj, { recursive: true });
-    fs.mkdirSync(path.join(sourceDir, '_sequence'), { recursive: true });
-    fs.mkdirSync(targetProj, { recursive: true });
-    fs.mkdirSync(path.join(targetDir, '_sequence'), { recursive: true });
-    const frameDoc = frameTree();
-    fs.writeFileSync(path.join(frameProj, 'decision_matrix.json'), JSON.stringify(frameDoc));
-    fs.writeFileSync(path.join(sourceDir, '_sequence', 'frame-src.json'), JSON.stringify({ seq: { groups: [] } }));
-    const hostDoc = {
-      version: 1,
-      axes: [
-        { id: 'type', label: 'Platform', values: [{ code: 'FI', label: 'Fixed', default: true }] },
-        { id: 'drive', label: 'Drive', values: [{ code: '2', label: '2WD' }, { code: 'A', label: 'AWD', default: true }] },
-        {
-          id: 'protrusion', label: 'Protrusion', codeFields: ['frontpr', 'rearpr'],
-          values: [['AL', 'FT', 'FT'], ['FR', 'FT', 'NP'], ['RE', 'NP', 'FT'], ['NO', 'NP', 'NP']].map(([code, ...codeParts]) => ({ code, label: code, codeParts, ...(code === 'NO' ? { default: true } : {}) })),
-        },
-      ],
-      codeOrder: ['type', 'drive', 'frontpr', 'rearpr'],
-      dimensions: [{ id: 'build_x', label: 'Build X', unit: 'mm', min: 150, max: 600, step: 50, default: 250 }],
-      sections: [{ id: 'OPT', label: 'Options' }],
-      rows: [
-        { id: 'opt_type_FI', name: 'Platform - Fixed', section: 'OPT', kind: 'option', optAxis: 'type', optCode: 'FI', cells: {} },
-        { id: 'opt_drive_2', name: 'Drive - 2WD', section: 'OPT', kind: 'option', optAxis: 'drive', optCode: '2', cells: {} },
-        { id: 'opt_drive_A', name: 'Drive - AWD', section: 'OPT', kind: 'option', optAxis: 'drive', optCode: 'A', cells: {} },
-        ...['AL', 'FR', 'RE', 'NO'].map(code => ({ id: `opt_protrusion_${code}`, name: `Protrusion - ${code}`, section: 'OPT', kind: 'option', optAxis: 'protrusion', optCode: code, cells: {} })),
-      ],
-    };
-    fs.writeFileSync(path.join(targetProj, 'decision_matrix.json'), JSON.stringify(hostDoc));
-    fs.writeFileSync(path.join(targetProj, 'manifest.json'), JSON.stringify({}));
-    fs.writeFileSync(path.join(targetDir, '_sequence', 'fi-test.json'), JSON.stringify({ seq: { groups: [] } }));
+    const { sourceDir, pack, targetProj } = stageJoin(tmp);
     await joinFrame(tmp, 'fi-test', { label: 'Fixed test', gantry: { project: 'host', pin: { type: 'FI' } }, frame: { generator: 'frame', pin: { family: 'FI', door: ['E', 'F'] } } }, sourceDir, 'frame-src', pack);
     const joined = JSON.parse(fs.readFileSync(path.join(targetProj, 'decision_matrix.json'), 'utf8')) as BuildMatrix & {
       axes: { id: string; values: { code: string; label?: string }[] }[];
@@ -484,4 +489,200 @@ test('applyMods wires data-driven mod tabs, allows, excludes, conditional bounds
   assert.deepEqual((tree.dimensions[0] as { bounds?: unknown[] }).bounds, [{ when: { with_custom_panels: ['Y'] }, min: 250, max: 350, step: 50, snap: true }]);
   assert.deepEqual((tree.dimensions[1] as { bounds?: unknown[] }).bounds, [{ when: { with_custom_panels: ['Y'] }, min: 0, max: 0 }]);
   assert.deepEqual((tree.dimensions[0] as { tabs?: string[] }).tabs, ['frame', 'custom_panels']);
+});
+
+const addOnTree = () => ({
+  codeOrder: ['family', 'grip', 'cover'],
+  axes: [
+    { id: 'family', values: [{ code: 'FI', default: true }, { code: 'FL' }] },
+    { id: 'size', fromDimensions: ['build_x'], values: [{ code: '300', default: true }] },
+    { id: 'grip', label: 'Grip', values: [{ code: 'A', label: 'Clamp', default: true }, { code: 'B', label: 'Screw' }] },
+    { id: 'cover', label: 'Cover', values: [{ code: 'S', label: 'Solid', default: true }, { code: 'M', label: 'Mesh' }] },
+  ],
+  rows: [
+    { id: 'opt_family_FI', kind: 'option', optAxis: 'family', optCode: 'FI', cells: {} },
+    { id: 'opt_family_FL', kind: 'option', optAxis: 'family', optCode: 'FL', cells: {} },
+    { id: 'opt_grip_A', name: 'Grip - Clamp', section: 'opt', kind: 'option', optAxis: 'grip', optCode: 'A', cells: {}, omitOccurrences: ['occ_switch'] },
+    { id: 'opt_grip_B', name: 'Grip - Screw', section: 'opt', kind: 'option', optAxis: 'grip', optCode: 'B', cells: { cover: { M: 'out' }, family: { FI: 'need' } } },
+    { id: 'opt_cover_S', name: 'Cover - Solid', section: 'opt', kind: 'option', optAxis: 'cover', optCode: 'S', cells: {} },
+    { id: 'opt_cover_M', name: 'Cover - Mesh', section: 'opt', kind: 'option', optAxis: 'cover', optCode: 'M', cells: {} },
+    { id: 'clamp_part', kind: 'sub', occurrences: ['occ_clamp'], cells: { grip: { A: 'need' } } },
+  ],
+});
+const addOnCopy = () => ({ version: 1, _rev: 9, records: {
+  'builder.page.configure': { intro: 'The add-on alone' }, 'config.option.family.FI': { body: 'Fixed' },
+  'config.option.grip.A': { body: 'Clamps on' }, 'config.option.grip.B': { body: 'Screws on' }, 'config.option.cover.M': { body: 'Lets air through' },
+} });
+const addOnMod = { project: 'side-addon', part: 'side_addon', label: 'Side add-on', pin: { family: 'FI' } };
+
+test('an included add-on brings its own questions, rules and option copy under its own tab, after the build\'s fields', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const base = () => ({
+    axes: [{ id: 'with_frame', values: [{ code: 'Y', default: true }, { code: 'N' }] }, { id: 'vertical', values: [{ code: '20', default: true }, { code: '40' }] }],
+    tabs: [{ id: 'frame', label: 'Frame' }],
+    codeOrder: ['with_frame', 'vertical'],
+    rows: [{ id: 'opt_with_frame_N', kind: 'option', optAxis: 'with_frame', optCode: 'N', cells: {} }],
+  });
+  const source = addOnTree();
+  const tree = base();
+  const copies = applyMods(tree, [addOnMod, { project: 'later', part: 'later', pin: {} }], new Map([['side-addon', { tree: source, copy: addOnCopy() }]]));
+  assert.deepEqual(source, addOnTree(), 'the add-on\'s own tree is untouched');
+  assert.deepEqual(tree.codeOrder, ['with_frame', 'vertical', 'with_side_addon', 'with_later', 'grip', 'cover'], 'every include field keeps its place and the add-on\'s letters follow them');
+  assert.deepEqual((tree.axes as { id: string; tab?: string }[]).filter(axis => axis.tab === 'side_addon').map(axis => axis.id), ['with_side_addon', 'grip', 'cover'], 'the pinned family and the size key stay the add-on\'s own');
+  const added = tree.rows.filter(row => ['grip', 'cover'].includes(String(row.optAxis)));
+  assert.deepEqual(added.map(row => row.id), ['opt_grip_A', 'opt_grip_B', 'opt_cover_S', 'opt_cover_M'], 'only option rows join, the add-on\'s parts stay in its own tree');
+  assert.deepEqual(added.find(row => row.id === 'opt_grip_B'), { id: 'opt_grip_B', name: 'Grip - Screw', section: 'OPT', kind: 'option', optAxis: 'grip', optCode: 'B', cells: { cover: { M: 'out' } } },
+    'its rules between its own questions hold, the pinned family is answered, and its part occurrences are left behind');
+  assert.deepEqual(copies, [{ records: { 'config.option.grip.A': { body: 'Clamps on' }, 'config.option.grip.B': { body: 'Screws on' }, 'config.option.cover.M': { body: 'Lets air through' } } }],
+    'only the copy of the questions it adds, never its page copy or pinned options');
+
+  const clash = base();
+  clash.axes.push({ id: 'grip', values: [{ code: 'A', default: true }] });
+  assert.throws(() => applyMods(clash, [addOnMod], new Map([['side-addon', { tree: addOnTree() }]])), /Side add-on: its field grip is already a field of the build/);
+  const sized = addOnTree();
+  must(sized.rows.find(row => row.id === 'opt_cover_M'), 'opt_cover_M').cells = { size: { '300': 'out' } } as never;
+  assert.throws(() => applyMods(base(), [addOnMod], new Map([['side-addon', { tree: sized }]])), /its option opt_cover_M depends on size, which the combined build does not ask/);
+});
+
+test('a combined build with an add-on passes the joined tree checks, and an address saved before its questions opens unchanged', async () => {
+  const { upgradePrinterCode } = await import('../../core/printer-config.js');
+  const { dimensionTail } = await import('../../core/dimensions.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'printer-join-addon-'));
+  try {
+    const { sourceDir, pack, targetDir, targetProj, writeHost } = stageJoin(tmp);
+    const record = { label: 'Fixed test', gantry: { project: 'host', pin: { type: 'FI' } }, frame: { generator: 'frame', pin: { family: 'FI', door: ['E', 'F'] } }, mods: [addOnMod] };
+    const read = () => JSON.parse(fs.readFileSync(path.join(targetProj, 'decision_matrix.json'), 'utf8')) as BuildMatrix & { axes: { id: string; tab?: string; values: { code: string; default?: boolean }[] }[] };
+    await joinFrame(tmp, 'fi-test', record, sourceDir, 'frame-src', pack);
+    const before = read();
+    writeHost();
+    await joinFrame(tmp, 'fi-test', record, sourceDir, 'frame-src', pack, { mods: new Map([['side-addon', { tree: addOnTree(), copy: addOnCopy() }]]) });
+    const joined = read();
+    assert.deepEqual(joined.codeOrder, [...must(before.codeOrder, 'codeOrder'), 'grip', 'cover']);
+    assert.deepEqual(joined.axes.filter(axis => axis.tab === 'side_addon').map(axis => axis.id), ['with_side_addon', 'grip', 'cover']);
+    assert.equal(joined.tabs?.find(tab => tab.id === 'side_addon')?.include, 'with_side_addon', 'its questions are asked only while it is included');
+    const copy = JSON.parse(fs.readFileSync(path.join(targetDir, '_builder_copy', 'fi-test.json'), 'utf8')) as { records: Record<string, unknown> };
+    assert.deepEqual(Object.keys(copy.records).sort(), ['config.option.cover.M', 'config.option.grip.A', 'config.option.grip.B']);
+
+    const pick = (tree: typeof before) => Object.fromEntries(tree.axes.map(axis => [axis.id, must(axis.values.find(v => v.default) ?? axis.values[0], axis.id).code]));
+    const config = { ...pick(before), drive: '2', with_side_addon: 'Y' };
+    const old = `${configCode(before, config)}-400`;
+    const opened = upgradePrinterCode(joined, old);
+    assert.deepEqual(must(parseConfigCode(joined, opened), 'the older address'), { ...config, grip: 'A', cover: 'S' }, 'every field it spelled keeps its value and the add-on takes its defaults');
+    assert.deepEqual(dimensionTail(joined, opened), ['400'], 'its size still reads as its size');
+    const current = `${configCode(joined, { ...config, grip: 'B', cover: 'S' })}-400`;
+    assert.equal(upgradePrinterCode(joined, current), current, 'an address that spells the add-on is left alone');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+const modBase = () => ({
+  axes: [{ id: 'with_frame', values: [{ code: 'Y', default: true }, { code: 'N' }] }, { id: 'vertical', values: [{ code: '20', default: true }, { code: '40' }] }],
+  tabs: [{ id: 'frame', label: 'Frame' }],
+  codeOrder: ['with_frame', 'vertical'],
+  rows: [{ id: 'opt_with_frame_N', kind: 'option', optAxis: 'with_frame', optCode: 'N', cells: {} }],
+});
+
+test('a pinned add-on option keeps excluding the same add-on values, in the combined build and on the add-on alike', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const { contributorConfig } = await import('../../core/contributors.js');
+  const source = addOnTree();
+  must(source.rows.find(row => row.id === 'opt_family_FI'), 'opt_family_FI').cells = { cover: { M: 'out' } } as never;
+  const tree = modBase();
+  applyMods(tree, [addOnMod], new Map([['side-addon', { tree: source }]]));
+  assert.deepEqual(tree.rows.find(row => row.id === 'opt_family_FI_with_side_addon'), { id: 'opt_family_FI_with_side_addon', name: 'Side add-on - FI', section: 'OPT', kind: 'option', optAxis: 'with_side_addon', optCode: 'Y', cells: { cover: { M: 'out' } } },
+    'the pinned family\'s rule rides on the add-on being included');
+  const matrix = tree as unknown as BuildMatrix;
+  const asked = { with_frame: 'Y', vertical: '20', with_side_addon: 'Y', grip: 'A', cover: 'M' };
+  assert.equal(resolveBuildConfig(matrix, asked)['cover'], 'S', 'the combined build no longer offers the cover the pinned family rules out');
+  assert.equal(contributorConfig(source as never, addOnMod.pin, null, { cover: 'M' })['cover'], 'S', 'the add-on is drawn with the same answer the build shows');
+  assert.equal(resolveBuildConfig(matrix, { ...asked, with_side_addon: 'N' })['cover'], 'M', 'the rule waits until the add-on is included');
+
+  const multiPinSource = {
+    axes: [
+      { id: 'family', values: [{ code: 'A', default: true }, { code: 'B' }] },
+      { id: 'cover', values: [{ code: 'S', default: true }, { code: 'X' }] },
+      { id: 'grip', values: [{ code: 'S', default: true }, { code: 'T' }] },
+    ],
+    codeOrder: ['family', 'cover', 'grip'],
+    rows: [
+      { id: 'opt_cover_X_family', kind: 'option', optAxis: 'cover', optCode: 'X', cells: { family: { A: 'out' } } },
+      { id: 'opt_cover_X', kind: 'option', optAxis: 'cover', optCode: 'X', when: { family: ['B'] }, cells: { grip: { T: 'out' } } },
+    ],
+  };
+  const multiMod = { project: 'side-addon', part: 'side_addon', label: 'Side add-on', pin: { family: ['A', 'B'] } };
+  const multiTree = modBase();
+  applyMods(multiTree, [multiMod], new Map([['side-addon', { tree: multiPinSource }]]));
+  const multiCombined = resolveBuildConfig(multiTree, { with_frame: 'Y', vertical: '20', with_side_addon: 'Y', family: 'A', cover: 'X', grip: 'T' });
+  const multiContrib = contributorConfig(multiPinSource as never, multiMod.pin, null, { family: 'A', cover: 'X', grip: 'T' });
+  assert.deepEqual([multiCombined['family'], multiCombined['grip']], ['B', 'S'],
+    'a multi-value fixed pin keeps its options and conditional rules in Configure when a local rule switches its value');
+  assert.deepEqual([multiContrib['family'], multiContrib['grip']], ['B', 'S'],
+    'Configure and contributor agree on the multi-value fixed pin');
+
+  const blockedPinSource = {
+    axes: [
+      { id: 'family', values: [{ code: 'A', default: true }, { code: 'B' }, { code: 'C' }] },
+      { id: 'cover', values: [{ code: 'S', default: true }, { code: 'X' }] },
+    ],
+    codeOrder: ['family', 'cover'],
+    rows: [
+      { id: 'opt_cover_X', kind: 'option', optAxis: 'cover', optCode: 'X', cells: { family: { A: 'out', C: 'out' } } },
+    ],
+  };
+  for (const pin of [{ family: 'A' }, { family: ['A', 'C'] }] as Record<string, string | string[]>[]) {
+    const blockedTree = modBase();
+    const blockedMod = { project: 'side-addon', part: 'side_addon', label: 'Side add-on', pin };
+    applyMods(blockedTree, [blockedMod], new Map([['side-addon', { tree: blockedPinSource }]]));
+    const comb = resolveBuildConfig(blockedTree, { with_frame: 'Y', vertical: '20', with_side_addon: 'Y', family: 'A', cover: 'X' });
+    const contrib = contributorConfig(blockedPinSource as never, blockedMod.pin, null, { cover: 'X' });
+    assert.equal(comb['cover'], 'S', 'Configure rules out an option that excludes every allowed value of the pin');
+    assert.deepEqual([contrib['family'], contrib['cover']], ['A', 'S'], 'contributor stays on the pin and agrees with Configure');
+  }
+});
+
+test('an address saved before an add-on\'s questions keeps its size even when an add-on value reads like one', async () => {
+  const { upgradePrinterCode } = await import('../../core/printer-config.js');
+  const { dimensionTail } = await import('../../core/dimensions.js');
+  const matrix = {
+    axes: [
+      { id: 'family', values: [{ code: 'A', default: true }] },
+      { id: 'with_side_addon', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+      { id: 'cover', values: [{ code: 'S', default: true }, { code: '300' }] },
+    ],
+    codeOrder: ['family', 'with_side_addon', 'cover'],
+    dimensions: [{ id: 'build_x', min: 100, max: 500, step: 50, default: 250 }],
+    rows: [],
+  } as unknown as BuildMatrix;
+  const opened = upgradePrinterCode(matrix, 'A-Y-300');
+  assert.equal(opened, 'A-Y-S-300', 'the saved size stays the size and the add-on takes its default');
+  assert.deepEqual(dimensionTail(matrix, opened), ['300']);
+  assert.equal(upgradePrinterCode(matrix, 'A-Y-300-300'), 'A-Y-300-300', 'an address that spells the add-on and its size is left alone');
+  assert.equal(upgradePrinterCode(matrix, 'A-Y-S'), 'A-Y-S', 'an address that spells the add-on without a size is left alone');
+
+  const twoDim = {
+    ...matrix,
+    dimensions: [
+      { id: 'build_x', min: 100, max: 500, step: 50, default: 250 },
+      { id: 'build_y', min: 100, max: 500, step: 50, default: 250 },
+    ],
+  } as unknown as BuildMatrix;
+  assert.equal(upgradePrinterCode(twoDim, 'A-Y-300-400'), 'A-Y-S-300-400', 'a two-dimension address keeps both dimensions instead of consuming the first as a numeric add-on code');
+  assert.deepEqual(dimensionTail(twoDim, 'A-Y-S-300-400'), ['300', '400']);
+  assert.equal(upgradePrinterCode(twoDim, 'A-Y-300-300-400'), 'A-Y-300-300-400', 'a full two-dimension address with numeric add-on code stays unchanged');
+
+  const partial = {
+    axes: [
+      { id: 'family', values: [{ code: 'A', default: true }] },
+      { id: 'with_side_addon', values: [{ code: 'N', default: true }, { code: 'Y' }] },
+      { id: 'grip', values: [{ code: 'P', default: true }, { code: 'Q' }] },
+      { id: 'cover', values: [{ code: 'S', default: true }, { code: 'T' }] },
+    ],
+    codeOrder: ['family', 'with_side_addon', 'grip', 'cover'],
+    dimensions: [{ id: 'build_x', min: 100, max: 500, step: 50, default: 250 }],
+    rows: [],
+  } as unknown as BuildMatrix;
+  const upgraded = upgradePrinterCode(partial, 'A-Y-Q-300');
+  assert.equal(upgraded, 'A-Y-Q-S-300', 'a saved prefix preserves earlier add-on choices and keeps the dimension tail');
+  assert.deepEqual(dimensionTail(partial, upgraded), ['300']);
 });

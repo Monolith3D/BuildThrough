@@ -127,7 +127,9 @@ export function lockReason(item: PickItem, picked: PickItem[], items: PickItem[]
   const clash = others.find(o => item.excludes?.includes(o.part) || o.excludes?.includes(item.part));
   if (clash) return `Not with ${clash.label}`;
   const missing = item.requires.filter(need => !others.some(o => o.part === need));
-  return missing.length ? `Needs the ${listPhrase(missing.map(n => items.find(o => o.part === n)?.label || n))}` : '';
+  const takes = common ? item.bases.filter(b => common.includes(b)) : item.bases;
+  const named = (need: string) => items.filter(o => o.part === need && o.bases.some(b => takes.includes(b))).map(o => o.label).join(' or ') || items.find(o => o.part === need)?.label || need;
+  return missing.length ? `Needs the ${listPhrase(missing.map(named))}` : '';
 }
 
 export function admissible(picked: PickItem[], items: PickItem[]): PickItem[] {

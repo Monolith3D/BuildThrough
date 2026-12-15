@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isIncludeField } from '../core/build-lanes.js';
+import { codePositions, isIncludeField } from '../core/build-lanes.js';
 import { FRAME_AXES, FRAME_FINISH_BY_CODE, FRAME_FINISH_LABELS, FRAME_TIER_BY_PROFILE, PRINTER_PAGE_LABELS, printerPageLabel, type PrinterPage } from '../core/frame-config.js';
 import { DEFAULT_FRAME_RULES, GASKET_THICKNESSES, frameSupportsFullCoverage } from '../core/frame-model.js';
 import { printerRearShiftMm } from '../core/printer-config.js';
@@ -61,7 +61,8 @@ interface Axis {
   values: AxisValue[];
   tab?: string;
   label?: string;
-  codeFields?: string[]
+  codeFields?: string[];
+  fromDimensions?: string[]
 }
 interface Row extends MatrixRow {
   id: string;
@@ -218,7 +219,7 @@ export function pinMatrix<T extends Matrix>(matrix: T, pin: Pin): T {
     axis.values = keep.map((code, i) => ({ ...must(axis.values.find(v => v.code === code), 'axis.values.find'), default: i === 0 }));
   }
   out.rows = out.rows.filter(row => !(row.kind === 'option' && row.optAxis && removed.get(row.optAxis)?.has(row.optCode ?? ''))
-    && Object.entries(row.cells ?? {}).every(([axisId, cells]) => !removed.has(axisId) || !marksImpossible(cells, (out.axes.find(a => a.id === axisId)?.values ?? []).map(v => v.code))));
+    && (row.kind === 'option' || Object.entries(row.cells ?? {}).every(([axisId, cells]) => !removed.has(axisId) || !marksImpossible(cells, (out.axes.find(a => a.id === axisId)?.values ?? []).map(v => v.code)))));
   for (const row of out.rows) for (const [axisId, cells] of Object.entries(row.cells ?? {})) {
     const gone = removed.get(axisId);
     if (gone) for (const code of Object.keys(cells)) if (gone.has(code)) delete cells[code];
@@ -524,7 +525,9 @@ export function applyFrameCompatibility(tree: Matrix): void {
   }
 }
 
-export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; include?: string }[]; codeOrder: string[] }, mods: readonly PrinterMod[]): void {
+export interface ModSource { tree: Matrix & { codeOrder?: string[] }; copy?: CopyDocument | null }
+
+export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; include?: string }[]; codeOrder: string[] }, mods: readonly PrinterMod[], sources: ReadonlyMap<string, ModSource> = new Map()): CopyDocument[] {
   const noFrame = tree.rows.find(r => r.id === 'opt_with_frame_N');
   const partMods = mods.filter(m => m.part);
   for (const mod of partMods) {
@@ -558,11 +561,53 @@ export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; i
       }
     }
   }
+  return partMods.flatMap(mod => {
+    const source = sources.get(mod.project);
+    return source ? [appendModChoices(tree, mod, source)] : [];
+  });
+}
+
+function appendModChoices(tree: Matrix & { codeOrder: string[] }, mod: PrinterMod, source: ModSource): CopyDocument {
+  const partId = String(mod.part), label = mod.label ?? mod.project, own = pinMatrix(source.tree, mod.pin);
+  const fixed = new Set(Object.keys(mod.pin).filter(axisId => (pinned(mod.pin, axisId)?.length ?? 0) <= 1));
+  const axes = own.axes.filter(a => !fixed.has(a.id) && !a.fromDimensions?.length);
+  const taken = new Set(tree.axes.flatMap(a => [a.id, ...(a.codeFields ?? [])]));
+  const clash = axes.flatMap(a => [a.id, ...(a.codeFields ?? [])]).find(field => taken.has(field));
+  if (clash) throw new Error(`${label}: its field ${clash} is already a field of the build`);
+  const ids = new Set(axes.map(a => a.id)), rows: Row[] = [];
+  const asked = <T>(marks: Record<string, T> | undefined, rowId: string): Record<string, T> => Object.fromEntries(Object.entries(marks ?? {}).flatMap(([axisId, value]) => {
+    if (ids.has(axisId)) return [[axisId, value] as const];
+    if (!fixed.has(axisId)) throw new Error(`${label}: its option ${rowId} depends on ${axisId}, which the combined build does not ask`);
+    return [];
+  }));
+  const add = (row: Row) => {
+    if (tree.rows.some(other => other.id === row.id) || rows.some(other => other.id === row.id)) throw new Error(`${label}: its option ${row.id} is already a row of the build`);
+    rows.push(row);
+  };
+  const fixedWhen = (when: Record<string, string[]> | undefined) => Object.entries(when ?? {}).every(([axisId, codes]) => !fixed.has(axisId) || codes.includes(pinned(mod.pin, axisId)?.[0] ?? ''));
+  for (const row of own.rows) {
+    if (row.kind !== 'option' || !fixedWhen(row.when)) continue;
+    const when = asked(row.when, row.id), scoped = Object.keys(when).length ? { when } : {};
+    if (ids.has(String(row.optAxis))) {
+      add({ id: row.id, name: row.name ?? `${label} - ${String(row.optCode)}`, section: 'OPT', kind: 'option', optAxis: String(row.optAxis), optCode: String(row.optCode), cells: asked(row.cells, row.id), ...scoped });
+      if (Object.keys(mod.pin).some(axisId => (pinned(mod.pin, axisId) ?? []).every(c => row.cells?.[axisId]?.[c] === 'out'))) {
+        add({ id: `${row.id}_pin_${partId}`, name: `${label} - ${String(row.optCode)}`, section: 'OPT', kind: 'option', optAxis: `with_${partId}`, optCode: 'Y', cells: { [String(row.optAxis)]: { [String(row.optCode)]: 'out' } }, ...scoped });
+      }
+    } else if (fixed.has(String(row.optAxis)) && row.optCode === pinned(mod.pin, String(row.optAxis))?.[0]) {
+      const cells = asked(row.cells, row.id);
+      if (Object.keys(cells).length) add({ id: `${row.id}_with_${partId}`, name: `${label} - ${String(row.optCode)}`, section: 'OPT', kind: 'option', optAxis: `with_${partId}`, optCode: 'Y', cells, ...scoped });
+    }
+  }
+  tree.axes.push(...axes.map(a => ({ ...a, tab: partId })));
+  tree.codeOrder.push(...codePositions({ axes, ...(own.codeOrder ? { codeOrder: own.codeOrder } : {}) }));
+  tree.rows.push(...rows);
+  const keys = new Set(axes.flatMap(a => a.values.map(v => `config.option.${a.id}.${v.code}`)));
+  return { records: Object.fromEntries(Object.entries(source.copy?.records ?? {}).filter(([key]) => keys.has(key))) };
 }
 
 export async function joinFrame(
   root: string, id: string, record: PrinterRecord, sourceDir: string, source: string, pack: string,
-  options: { frameCopy?: string | null | undefined; catalog?: string | null | undefined } = {},
+  options: { frameCopy?: string | null | undefined; catalog?: string | null | undefined; mods?: ReadonlyMap<string, ModSource> } = {},
 ): Promise<{ family: string }> {
   const folder = path.join(root, PRIVATE, id);
   const project = path.join(folder, 'projects', id);
@@ -625,7 +670,7 @@ export async function joinFrame(
   tree.codeOrder.push(finish.id);
   for (const v of finish.values) tree.rows.push(optionRow(finish.id, v.code, `${finish.label} - ${v.label}`));
   must(tree.rows.find(r => r.id === 'opt_with_frame_N'), 'opt_with_frame_N').cells = { with_panels: { Y: 'out' }, with_doors: { Y: 'out' }, [finish.id]: Object.fromEntries(finishCodes.map(c => [c, 'out'])) };
-  applyMods(tree, record.mods ?? []);
+  const modCopies = applyMods(tree, record.mods ?? [], options.mods);
   applyFrameCompatibility(tree);
   for (const tab of tree.tabs ?? []) if (tree.axes.some(a => a.id === `with_${tab.id}`)) (tab as { include?: string }).include = `with_${tab.id}`;
   tree.note = `${record.label}: the ${must(record.gantry, 'record.gantry').project} package with the frame tree's own questions (pipeline/build_printer_projects.ts joinFrame). ${tree.note ?? ''}`.trim();
@@ -651,8 +696,8 @@ export async function joinFrame(
   fs.rmSync(path.join(project, 'material_bindings.json'), { force: true });
   writeJson(path.join(project, 'material_bindings.json'), { version: a.version ?? b.version ?? 1, sourceMaterials: { ...(b.sourceMaterials ?? {}), ...(a.sourceMaterials ?? {}) }, bindings: { ...(b.bindings ?? {}), ...(a.bindings ?? {}) } });
   const copyFile = path.join(folder, '_builder_copy', `${id}.json`);
-  const copySources = [options.frameCopy ? readJsonIf(options.frameCopy) : null, readJsonIf(path.join(sourceDir, '_builder_copy', `${source}.json`)), readJsonIf(copyFile)] as (CopyDocument | null)[];
-  if (copySources.some(Boolean)) writeJson(copyFile, composeBuilderCopy(ordered, copySources));
+  const [shared, frame, existing] = [options.frameCopy ? readJsonIf(options.frameCopy) : null, readJsonIf(path.join(sourceDir, '_builder_copy', `${source}.json`)), readJsonIf(copyFile)] as (CopyDocument | null)[];
+  if (shared || frame || existing || modCopies.some(copy => Object.keys(copy.records ?? {}).length)) writeJson(copyFile, composeBuilderCopy(ordered, [shared, frame, ...modCopies, existing]));
   if (options.catalog && fs.existsSync(options.catalog)) fs.copyFileSync(options.catalog, path.join(project, 'frame_catalog.json'));
   link(pack, path.join(project, 'hardware.glb'));
   return { family: pinned(must(record.frame, 'record.frame').pin, 'family')?.[0] ?? '' };
@@ -701,6 +746,15 @@ function resolveFrameCopy(root: string, explicit?: string, printersFile?: string
   return fs.existsSync(beside) ? beside : null;
 }
 
+function readModSources(root: string, mods: readonly PrinterMod[], datasets: Record<string, Json>): Map<string, ModSource> {
+  const out = new Map<string, ModSource>();
+  for (const mod of mods) if (mod.part && !out.has(mod.project)) {
+    const row = must(datasets[mod.project], `${mod.project}: the add-on is not a dataset of this checkout, so its questions cannot join the build`);
+    out.set(mod.project, { tree: readJson(projectFile(root, mod.project, row, 'decisionTree')) as ModSource['tree'], copy: readJsonIf(projectFile(root, mod.project, row, 'builderCopy')) as CopyDocument | null });
+  }
+  return out;
+}
+
 function resolveFrameCatalog(root: string, explicit?: string): string | null {
   if (explicit) return path.resolve(root, explicit);
   const standard = standardComponentsRoot();
@@ -724,6 +778,7 @@ export async function buildPrinterProjects(options: { root?: string | undefined;
   const registryFile = path.join(root, LOCAL_REGISTRY);
   const registry = (readJsonIf(registryFile) ?? { schemaVersion: 3, datasets: {} }) as { schemaVersion: number; datasets: Record<string, Json> };
   for (const [rowId, row] of Object.entries(registry.datasets)) if (rowId === source || (row as { printer?: unknown }).printer) delete registry.datasets[rowId];
+  const datasets = { ...((readJsonIf(builderFile(root, 'registry')) as { datasets?: Record<string, Json> } | null)?.datasets ?? {}), ...registry.datasets };
   for (const name of fs.existsSync(path.join(root, PRIVATE)) ? fs.readdirSync(path.join(root, PRIVATE)) : []) {
     if (Object.keys(printers.printers).some(id => name === id || name.startsWith(`${id}-`)) || (stalePrefix && name.startsWith(stalePrefix))) fs.rmSync(path.join(root, PRIVATE, name), { recursive: true, force: true });
   }
@@ -740,7 +795,7 @@ export async function buildPrinterProjects(options: { root?: string | undefined;
     const base = record as PrinterRecord & { printer?: string };
     if (base.gantry && base.frame) {
       const { row, report, presentationCode } = await buildPinnedPackage(root, base.gantry.project, baseId, base.label, base.gantry.pin);
-      await joinFrame(root, baseId, base, sourceDir, source, pack, { frameCopy, catalog });
+      await joinFrame(root, baseId, base, sourceDir, source, pack, { frameCopy, catalog, mods: readModSources(root, base.mods ?? [], datasets) });
       registry.datasets[baseId] = { ...row, generated: 'frame', printer: { id: baseId, label: base.label, role: 'frame', source: base.gantry.project } };
       packageSources.set(baseId, base.gantry.project);
       if (presentationCode) presentationCodes.set(baseId, presentationCode);

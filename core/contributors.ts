@@ -9,7 +9,7 @@ import type { DatasetRow } from './datasets.js';
 import { fetchData } from './data-transport.js';
 import { selectorBuildParts } from './project-selector.js';
 import { setSlots, slots } from './dataset-slots.js';
-import { configCode, matrixTabs, resolveBuildConfig, unstoredSizeKey } from './build-lanes.js';
+import { configCode, matrixAxes, matrixTabs, resolveBuildConfig, unstoredSizeKey } from './build-lanes.js';
 import { applySizeKeys, dimensionCode, effectiveDimension, effectiveDimensionValues, unstoredSizeText } from './dimensions.js';
 import { formatBuilderHash } from './builder-route.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
@@ -148,12 +148,25 @@ async function load(part:BuildPart):Promise<void>{
 
 const contributorDimensions=(matrix:MatrixDocument)=>Array.isArray(matrix.dimensions)?matrix.dimensions:[];
 
-export function contributorConfig(matrix:MatrixDocument,pin:Readonly<Record<string,string|string[]>>,size:Record<string,number>|null|undefined):BuildConfig{
+function ownerChoices(part:BuildPart):BuildConfig{
+  const config=CONFIGURATION_STATE.treeCfg||{};
+  const tab=matrixTabs(MATRIX_STATE.MAT).find(item=>item.include&&part.fields.includes(item.include));
+  return Object.fromEntries(tab?matrixAxes(MATRIX_STATE.MAT).filter(axis=>axis.tab===tab.id&&!part.fields.includes(axis.id)&&config[axis.id]!=null).map(axis=>[axis.id,String(config[axis.id])]):[]);
+}
+
+export function contributorConfig(matrix:MatrixDocument,pin:Readonly<Record<string,string|string[]>>,size:Record<string,number>|null|undefined,choices:Readonly<BuildConfig>={}):BuildConfig{
   const config:BuildConfig={};
   for(const axis of matrix.axes||[]){ const fallback=axis.values.find(value=>value.default)||axis.values[0]; if(fallback) config[axis.id]=fallback.code; }
-  for(const [axis,value] of Object.entries(pin)){ const first=Array.isArray(value)?value[0]:value; if(first!=null) config[axis]=first; }
+  for(const axis of matrix.axes||[]){ const chosen=choices[axis.id]; if(chosen!=null&&axis.values.some(value=>value.code===chosen)) config[axis.id]=chosen; }
+  for(const [axis,value] of Object.entries(pin)){ const allowed=Array.isArray(value)?value:[value], chosen=choices[axis]; if(allowed[0]!=null) config[axis]=chosen!=null&&allowed.includes(chosen)?chosen:allowed[0]; }
   applySizeKeys(matrix,config,size,contributorDimensions(matrix));
-  return resolveBuildConfig(matrix,config);
+  let out=resolveBuildConfig(matrix,config);
+  for(let pass=0;pass<Object.keys(pin).length;pass++){
+    let repaired=false;
+    for(const [axis,value] of Object.entries(pin)){ const allowed=Array.isArray(value)?value:[value]; if(out[axis]!=null&&allowed.length&&!allowed.includes(String(out[axis]))) for(const code of allowed){ const next=resolveBuildConfig(matrix,{...out,[axis]:code},axis,true); if(allowed.includes(String(next[axis]))){ out=next; repaired=true; break; } } }
+    if(!repaired) break;
+  }
+  return out;
 }
 
 function modelFrameBox(){
@@ -183,7 +196,7 @@ export function syncContributors():void{
     if(!included) continue;
     const id=String(part.project), contributor=loaded.get(id);
     if(!contributor){ void load(part); continue; }
-    contributor.config=contributorConfig(contributor.matrix,part.pin||{},size);
+    contributor.config=contributorConfig(contributor.matrix,part.pin||{},size,ownerChoices(part));
     const exclude=new Set([...matrixExclusion(contributor.matrix,contributor.config).excludedOccurrenceIds].map(occurrenceRegistryKey));
     const selected=selectedOccurrenceIds(contributor.matrix,contributor.config);
     const spec:BuildSpec={config:contributor.config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude,keep:new Set([...selected].map(occurrenceRegistryKey))};
@@ -284,7 +297,7 @@ export function contributorProblems():string[]{
     if(loadError) return [`${part.label} could not load: ${loadError}.`];
     const contributor=loaded.get(id);
     if(!contributor) return [];
-    const config=contributorConfig(contributor.matrix,part.pin||{},size);
+    const config=contributorConfig(contributor.matrix,part.pin||{},size,ownerChoices(part));
     const unstored=unstoredSizeKey(contributor.matrix,config);
     if(unstored) return [unstoredSizeText(part.label,String(config[unstored.id]),unstored.values.map(value=>value.code))];
     return contributor.problem&&contributor.problemAt===problemKey(config)?[`${part.label} is not drawn: ${contributor.problem}.`]:[];

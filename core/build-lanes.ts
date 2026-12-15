@@ -135,21 +135,22 @@ export function axisValueLabel(axis: MatrixAxis | null | undefined, value: Matri
 }
 
 function optionRows(matrix: BuildMatrix | null | undefined) {
-  const out = new Map<string, MatrixRow>();
-  for (const row of rowsOf(matrix)) if (row?.kind === 'option' && row.optAxis && row.optCode) out.set(row.optAxis + '|' + row.optCode, row);
+  const out = new Map<string, MatrixRow[]>();
+  for (const row of rowsOf(matrix)) if (row?.kind === 'option' && row.optAxis && row.optCode) out.set(row.optAxis + '|' + row.optCode, [...(out.get(row.optAxis + '|' + row.optCode) ?? []), row]);
   return out;
 }
 
 export function optionExclusions(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined, explain?: (key: string, axis: MatrixAxis) => void) {
   const options = optionRows(matrix), exclusions = new Set<string>();
   for (const axis of matrixAxes(matrix)) {
-    const row = options.get(axis.id + '|' + (config?.[axis.id] ?? ''));
-    if (!row?.cells || (row.when && !Object.entries(row.when).every(([id, codes]) => codes.includes(config?.[id] ?? '')))) continue;
-    for (const [target, marks] of Object.entries(row.cells)) for (const [code, mark] of Object.entries(marks || {})) {
-      if (mark !== 'out') continue;
-      const key = target + '|' + code;
-      if (explain && !exclusions.has(key)) explain(key, axis);
-      exclusions.add(key);
+    for (const row of options.get(axis.id + '|' + (config?.[axis.id] ?? '')) ?? []) {
+      if (!row.cells || (row.when && !Object.entries(row.when).every(([id, codes]) => codes.includes(config?.[id] ?? '')))) continue;
+      for (const [target, marks] of Object.entries(row.cells)) for (const [code, mark] of Object.entries(marks || {})) {
+        if (mark !== 'out') continue;
+        const key = target + '|' + code;
+        if (explain && !exclusions.has(key)) explain(key, axis);
+        exclusions.add(key);
+      }
     }
   }
   return exclusions;
@@ -219,9 +220,11 @@ export function canonicalBuildConfig(matrix: BuildMatrix | null | undefined, con
   return out;
 }
 
-const optionRulesOut = (row: MatrixRow | undefined, axisId: string, code: string | undefined) => !!(!row?.when && code != null && row?.cells?.[axisId]?.[code] === 'out');
+const rowApplies = (row: MatrixRow, config: BuildConfig | null | undefined) => !row.when || Object.entries(row.when).every(([id, codes]) => codes.includes(config?.[id] ?? ''));
+const optionRulesOut = (rows: MatrixRow[] | undefined, axisId: string, code: string | undefined, config?: BuildConfig | null, strict = false) =>
+  code != null && (rows ?? []).some(row => (strict ? rowApplies(row, config) : !row.when) && row.cells?.[axisId]?.[code] === 'out');
 
-export function resolveBuildConfig(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined, sticky?: string): BuildConfig {
+export function resolveBuildConfig(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined, sticky?: string, strict = false): BuildConfig {
   const axes = matrixAxes(matrix);
   let out = canonicalBuildConfig(matrix, config);
   if (!axes.length) return out;
@@ -234,16 +237,22 @@ export function resolveBuildConfig(matrix: BuildMatrix | null | undefined, confi
       out = state.config;
       let changed = false;
       const kept = keep ? out[keep.id] : undefined;
-      if (keep && kept != null && !state.inactiveAxes.has(keep.id) && state.exclusions.has(keep.id + '|' + kept)) {
+      const blocked = !keep || kept == null || (strict ? axes.some(a => isIncludeField(matrix, a.id) && optionRulesOut(options.get(a.id + '|' + out[a.id]), keep.id, kept, out, true)) : state.inactiveAxes.has(keep.id));
+      if (keep && kept != null && !blocked && state.exclusions.has(keep.id + '|' + kept)) {
         for (const axis of axes) {
-          if (axis.id === keep.id || isIncludeField(matrix, axis.id) || !optionRulesOut(options.get(axis.id + '|' + out[axis.id]), keep.id, kept)) continue;
-          const room = (axis.values || []).filter(value => !optionRulesOut(options.get(axis.id + '|' + value.code), keep.id, kept));
-          const open = room.filter(value => !state.exclusions.has(axis.id + '|' + value.code));
-          const choice = (open.length ? open : room)[0];
-          if (choice && choice.code !== out[axis.id]) {
-            out[axis.id] = choice.code;
-            changed = true;
+          if (axis.id === keep.id || isIncludeField(matrix, axis.id) || !optionRulesOut(options.get(axis.id + '|' + out[axis.id]), keep.id, kept, out, strict)) continue;
+          const room = (axis.values || []).filter(value => !optionRulesOut(options.get(axis.id + '|' + value.code), keep.id, kept, { ...out, [axis.id]: value.code }, strict));
+          const choice = room.find(value => !state.exclusions.has(axis.id + '|' + value.code)) ?? room[0];
+          if (choice && choice.code !== out[axis.id]) { out[axis.id] = choice.code; changed = true; }
+        }
+        if (strict && !changed) for (const hit of axes.flatMap(a => options.get(a.id + '|' + out[a.id]) ?? [])) {
+          if (!hit.when || !rowApplies(hit, out) || hit.cells?.[keep.id]?.[kept] !== 'out') continue;
+          for (const [condId, codes] of Object.entries(hit.when)) if (condId !== keep.id && !isIncludeField(matrix, condId)) {
+            const room = (axes.find(a => a.id === condId)?.values || []).filter(v => !codes.includes(v.code));
+            const choice = room.find(v => !state.exclusions.has(condId + '|' + v.code)) ?? room[0];
+            if (choice && choice.code !== out[condId]) { out[condId] = choice.code; changed = true; break; }
           }
+          if (changed) break;
         }
         if (changed) continue;
       }
@@ -359,7 +368,7 @@ export function coupledAxisComponents(matrix: BuildMatrix | null | undefined): M
     while (at(parents, index) !== index) index = at(parents, index);
     return index;
   };
-  for (const row of optionRows(matrix).values()) {
+  for (const row of [...optionRows(matrix).values()].flat()) {
     const source = owners.get(String(row.optAxis));
     if (source === undefined) continue;
     const targets = Object.entries(row.cells ?? {}).filter(([, marks]) => Object.values(marks ?? {}).includes('out')).map(([axis]) => axis);
