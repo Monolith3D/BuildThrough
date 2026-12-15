@@ -292,7 +292,12 @@ export function ensureConsumerStageThumb(g: string): string {
   return cache.thumbs[g] || '';
 }
 
-function frameProjectedSamples(rawPts: unknown, camera: THREE.Camera, controls: { target: THREE.Vector3; update(): void }, cover: number) {
+export function thumbBufferIsBlank(buffer: ArrayLike<number>): boolean {
+  for (let i = 3; i < buffer.length; i += 4) if ((buffer[i] ?? 0) > 0) return false;
+  return true;
+}
+
+export function frameProjectedSamples(rawPts: unknown, camera: THREE.Camera, controls: { target: THREE.Vector3; update(): void }, cover: number) {
   const raw = Array.isArray(rawPts) ? rawPts as unknown[] : [];
   const pts = raw.length && Array.isArray(raw[0]) ? (raw as number[][]).flat() : raw as number[];
   const persp = perspectiveOf(camera as THREE.PerspectiveCamera | THREE.OrthographicCamera);
@@ -323,8 +328,9 @@ function frameProjectedSamples(rawPts: unknown, camera: THREE.Camera, controls: 
     controls.target.add(shift);
     const binding = Math.max((maxX - minX) / 2, (maxY - minY) / 2);
     if (binding > 1e-6 && cover > 0) {
+      const back = persp.position.clone().sub(controls.target).normalize();
       const scale = binding / cover;
-      if (Number.isFinite(scale) && scale > 0) persp.position.copy(controls.target).addScaledVector(persp.position.clone().sub(controls.target).normalize(), dist * scale);
+      if (Number.isFinite(scale) && scale > 0 && back.lengthSq() > 1e-12) persp.position.copy(controls.target).addScaledVector(back, dist * scale);
     }
     controls.update();
   }
@@ -376,7 +382,9 @@ export function captureConfiguredBuildThumb(): string {
         persp.updateProjectionMatrix();
       }
       applyLight();
-      paintRenderOverThumbnailBackdrop(ctx, fgCtx, target.capture(ST.scene, camera), THUMB_W, THUMB_H);
+      const buffer = target.capture(ST.scene, camera);
+      if (thumbBufferIsBlank(buffer)) throw new Error('project thumbnail capture produced an empty frame');
+      paintRenderOverThumbnailBackdrop(ctx, fgCtx, buffer, THUMB_W, THUMB_H);
       return cv.toDataURL('image/jpeg', 0.88);
     } finally {
       renderer.setRenderTarget(oldTarget);

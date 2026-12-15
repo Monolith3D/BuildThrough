@@ -10,6 +10,7 @@
 
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Camera, Color, Object3D, WebGLRenderTarget } from 'three';
 import { at, must } from './checked.js';
 
 globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Location;
@@ -26,7 +27,7 @@ function el(box:Box, {display='block', visibility='visible', opacity='1'}={}){
 }
 globalThis.document = {
   body:{classList:({contains:()=>false}) as unknown as DOMTokenList},
-  querySelectorAll:()=>({forEach:(fn:(node:FakeElement)=>void)=>{ overlays.forEach(fn); }}),
+  querySelectorAll:()=>overlays,
   querySelector:()=>null,
   documentElement:{style:({setProperty(){}}) as unknown as CSSStyleDeclaration, dataset:{}}
 } as unknown as Document;
@@ -246,5 +247,206 @@ test("a project's picture is framed from its own presentation direction, else th
     for (const project of ['other','broken']) assert.ok(projectPictureDir(project).equals(configureIso()), project+' keeps the Configure view');
   } finally {
     setSettings('BUILDER_SETTINGS', before);
+  }
+});
+
+test('thumbnail framing keeps camera direction and rejects blank foreground captures', async () => {
+  const { captureConfiguredBuildThumb, frameProjectedSamples, thumbBufferIsBlank } = await import('../core/consumer-thumbs.js');
+  const { ST } = await import('../core/state.js');
+  const { MODEL_STATE, setModel } = await import('../core/state-model.js');
+  const { PROJECT_STATE, setProject } = await import('../core/state-project.js');
+  const { SETTINGS_STATE, setSettings } = await import('../core/state-settings.js');
+  const { anchorSlot, setSlots } = await import('../core/dataset-slots.js');
+
+  assert.equal(thumbBufferIsBlank(new Uint8Array(16)), true, 'all-zero RGBA buffer is blank');
+  assert.equal(thumbBufferIsBlank(new Uint8Array([255, 255, 255, 0, 120, 80, 40, 0])), true, 'RGB with zero alpha is blank');
+  assert.equal(thumbBufferIsBlank(new Uint8Array([0, 0, 0, 0, 10, 20, 30, 1])), false, 'any pixel with alpha > 0 is non-blank');
+
+  const pts = [
+    -150, -40, -150,  150, -40, -150,  -150, 40, -150,  150, 40, -150,
+    -150, -40,  150,  150, -40,  150,  -150, 40,  150,  150, 40,  150,
+  ];
+  const dir = new THREE.Vector3(0, 0.577858, 0.816137).normalize();
+  const fit = rectFit(pts, dir, 1, 0.72);
+  const cam = new THREE.PerspectiveCamera(35, 4 / 3, 0.1, 8000);
+  cam.position.copy(fit.target).addScaledVector(fit.f, fit.dist);
+  const controls = { target: fit.target.clone(), update() { cam.lookAt(this.target); } };
+  controls.update();
+
+  frameProjectedSamples(pts, cam, controls, 0.72);
+  const distAfter = cam.position.distanceTo(controls.target);
+  const dirAfter = cam.position.clone().sub(controls.target).normalize();
+  ok(distAfter > 100 && distAfter < 4000, `framed distance stays finite and well inside clip planes (${distAfter.toFixed(1)})`);
+  ok(dirAfter.distanceTo(dir) < 1e-6, 'framed camera preserves its viewing direction');
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const v = new THREE.Vector3();
+  for (let i = 0; i + 2 < pts.length; i += 3) {
+    v.set(at(pts, i), at(pts, i + 1), at(pts, i + 2)).project(cam);
+    minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
+    minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
+  }
+  near((minX + maxX) / 2, 0, 'projected bounds are centered horizontally', 0.02);
+  near((minY + maxY) / 2, 0, 'projected bounds are centered vertically', 0.02);
+  near(Math.max((maxX - minX) / 2, (maxY - minY) / 2), 0.72, 'binding extent reaches the target cover', 0.03);
+
+  const priorDoc = globalThis.document;
+  const priorGetComputedStyle = globalThis.getComputedStyle;
+  const priorRenderer = ST.renderer;
+  const priorScene = ST.scene;
+  const priorCam = ST.camera;
+  const priorCamP = ST.cameraP;
+  const priorControls = ST.controls;
+  const priorSpreadRoot = ST.spreadRoot;
+  const priorRegistry = MODEL_STATE.registry;
+  const priorCells = MODEL_STATE.cells;
+  const priorProjKey = PROJECT_STATE.projKey;
+  const priorSlots = PROJECT_STATE.SLOTS;
+  const priorSettings = SETTINGS_STATE.BUILDER_SETTINGS;
+  const priorL = ST.L;
+  const priorKeyLight = ST.keyLight;
+  const priorFillLight = ST.fillLight;
+  const priorRimLight = ST.rimLight;
+  const priorEnvQ = ST._envQ;
+  const priorLightCenter = ST.lightCenter;
+  const priorLightRadius = ST.lightRadius;
+  const priorWarn = console.warn;
+
+  let readAlpha = 0;
+  let capturedCamPos: number[] = [];
+  let capturedTarget: number[] = [];
+  const makeStubCtx = (canvas: { width: number; height: number }) => ({
+    canvas,
+    imageSmoothingEnabled: true,
+    imageSmoothingQuality: 'high',
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    rotate() {},
+    createPattern: () => ({}),
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    fillRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    clearRect() {},
+    drawImage() {},
+    createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {},
+    getImageData: (_x: number, _y: number, w: number, h: number) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      if (readAlpha > 0) for (let i = 3; i < data.length; i += 4) data[i] = readAlpha;
+      return { width: w, height: h, data };
+    },
+  });
+  const stubCanvas = () => {
+    const canvas = { width: 0, height: 0, getContext: () => ctx, toDataURL: () => 'data:image/jpeg;base64,TESTJPG' };
+    const ctx = makeStubCtx(canvas);
+    return canvas;
+  };
+
+  try {
+    console.warn = () => {};
+    ST.L = { az: 35, el: 40, cameraStrength: 1, cameraTemperature: 6500, blur: 1, shadow: 0, bounce: 0 } as never;
+    ST.keyLight = new THREE.DirectionalLight();
+    ST.fillLight = new THREE.DirectionalLight();
+    ST.rimLight = new THREE.DirectionalLight();
+    ST._envQ = new THREE.Quaternion();
+    ST.lightCenter = new THREE.Vector3();
+    ST.lightRadius = 500;
+    globalThis.document = { documentElement: {}, createElement: () => stubCanvas() } as unknown as Document;
+    globalThis.getComputedStyle = (() => ({ getPropertyValue: () => '' })) as unknown as typeof getComputedStyle;
+    const root = new THREE.Group();
+    const cellGroup = new THREE.Group();
+    const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(200, 40, 200));
+    boxMesh.userData = { seat: new THREE.Vector3(0, 0, 0), cellVi: 0 };
+    cellGroup.add(boxMesh);
+    root.add(cellGroup);
+    const scene = new THREE.Scene();
+    scene.add(root);
+    const liveCam = new THREE.PerspectiveCamera(35, 16 / 9, 0.1, 8000);
+    liveCam.position.set(100, 100, 100);
+    const liveControls = { target: new THREE.Vector3(0, 0, 0), object: liveCam, update() { liveCam.lookAt(this.target); } };
+    liveControls.update();
+    let activeTarget: WebGLRenderTarget | null = null;
+    const clearColor = new THREE.Color(0x000000);
+    let clearAlpha = 0;
+    const stubRenderer = {
+      getContext: () => ({ MAX_SAMPLES: 0x8D57, getParameter: () => 0 }),
+      getRenderTarget: () => activeTarget,
+      setRenderTarget: (t: WebGLRenderTarget | null) => { activeTarget = t; },
+      getClearColor: (out: Color) => out.copy(clearColor),
+      getClearAlpha: () => clearAlpha,
+      setClearColor: (c: number | Color, a = 1) => { clearColor.set(c); clearAlpha = a; },
+      render: (s: Object3D, c: Camera) => {
+        if (s === scene) {
+          capturedCamPos = c.position.toArray();
+          capturedTarget = liveControls.target.toArray();
+        }
+      },
+      readRenderTargetPixels: (_t: WebGLRenderTarget, _x: number, _y: number, _w: number, _h: number, buf: Uint8Array) => {
+        buf.fill(0);
+        if (readAlpha > 0) for (let i = 3; i < buf.length; i += 4) buf[i] = readAlpha;
+      },
+      toneMapping: THREE.NoToneMapping,
+      toneMappingExposure: 1,
+      outputColorSpace: THREE.SRGBColorSpace,
+    };
+
+    ST.renderer = stubRenderer as never;
+    ST.scene = scene;
+    ST.camera = liveCam;
+    ST.cameraP = liveCam;
+    ST.controls = liveControls as never;
+    ST.spreadRoot = root;
+    setProject('projKey', 'box-demo');
+    setSettings('BUILDER_SETTINGS', { ...priorSettings, cfgCameraDir: [0, 0.577858, 0.816137] });
+    setModel('cells', [{ group: cellGroup, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([['occ|box', { meshes: [boxMesh], name: 'Box', occId: 'box', vi: 0, members: new Set([0]) }]]));
+    setSlots([anchorSlot()]);
+
+    readAlpha = 0;
+    assert.equal(captureConfiguredBuildThumb(), '', 'a completely transparent foreground render returns empty string instead of a blank backdrop');
+    const capturedDist = new THREE.Vector3().fromArray(capturedCamPos).distanceTo(new THREE.Vector3().fromArray(capturedTarget));
+    ok(capturedDist > 100 && capturedDist < 4000, `captureConfiguredBuildThumb keeps valid camera distance (${capturedDist.toFixed(1)})`);
+
+    readAlpha = 255;
+    assert.equal(captureConfiguredBuildThumb(), 'data:image/jpeg;base64,TESTJPG', 'a non-blank foreground render produces a JPEG thumbnail');
+  } finally {
+    console.warn = priorWarn;
+    globalThis.document = priorDoc;
+    globalThis.getComputedStyle = priorGetComputedStyle;
+    ST.renderer = priorRenderer;
+    ST.scene = priorScene;
+    ST.camera = priorCam;
+    ST.cameraP = priorCamP;
+    ST.controls = priorControls;
+    ST.spreadRoot = priorSpreadRoot;
+    setModel('registry', priorRegistry);
+    setModel('cells', priorCells);
+    setProject('projKey', priorProjKey);
+    setSlots(priorSlots ?? []);
+    setSettings('BUILDER_SETTINGS', priorSettings);
+    if (ST._environmentTintTimer) {
+      clearTimeout(ST._environmentTintTimer);
+      ST._environmentTintTimer = null;
+    }
+    ST.L = priorL;
+    ST.keyLight = priorKeyLight;
+    ST.fillLight = priorFillLight;
+    ST.rimLight = priorRimLight;
+    ST._envQ = priorEnvQ;
+    ST.lightCenter = priorLightCenter;
+    ST.lightRadius = priorLightRadius;
   }
 });

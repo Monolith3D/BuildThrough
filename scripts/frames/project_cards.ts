@@ -24,7 +24,7 @@ export async function captureCard(base: string, code: string): Promise<{ image: 
     await settled();
     const next = captureConfiguredBuildThumb();
     if (next && next === image) break;
-    if (tries > 90) throw new Error('the project\'s picture did not settle in 90 seconds');
+    if (tries > 90) throw new Error(image ? 'the project\'s picture did not settle in 90 seconds' : 'the project\'s picture rendered no geometry in 90 seconds');
     image = next;
   }
   return { image, config: cfgCode(), honoured: !code || cfgCodeHonoured(code) };
