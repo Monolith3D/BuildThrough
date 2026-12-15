@@ -6,6 +6,9 @@ import path from 'node:path';
 import { paths } from '../../pipeline/dataset_registry.ts';
 import { stageProject } from '../../scripts/site.ts';
 import { LOCAL_REGISTRY_ENV, mergedRegistryDocument } from '../../server/dataset_documents.ts';
+import { ensureNodePluginsLoaded } from '../../server/plugin_runtime.ts';
+
+await ensureNodePluginsLoaded();
 
 export const FIXTURE_DATASET = 'enclosure';
 export const FIXTURE_DIR = path.resolve(import.meta.dirname, '..', 'fixtures', FIXTURE_DATASET);

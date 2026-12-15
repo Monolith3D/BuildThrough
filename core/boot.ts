@@ -14,7 +14,7 @@ import { addCell } from './instance.js';
 import { syncParametricScene } from './parametric-scene.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
-import type { SectionProfile } from './frame-geometry.js';
+import type { SectionProfile } from './profile-sweep.js';
 import { anchorSlot, contributorSlot, setSlots, type DatasetSlot } from './dataset-slots.js';
 import { sourceProjectOf, type DatasetRow } from './datasets.js';
 import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
@@ -25,7 +25,9 @@ import type * as THREE from 'three';
 import { refreshBuildKeep, type BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { MANIFEST_DOCUMENT_LABEL, validateManifestDocument, type ManifestDocument, type ManifestPart } from './bom.js';
+import { ensureBrowserPlugins, loadSitePlugins, registerSceneGenerator, sceneGenerators } from './project-plugins.js';
 import { loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
+import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
 setSmartObjectMaterialHooks({ join: joinOrCollectMaterials, leave: leaveMaterialBuckets });
 
@@ -51,14 +53,35 @@ interface BootHooks {
 }
 type DocumentValidator = (document: unknown) => string[];
 
-let frameScene: FrameRuntime | null = null;
-let printerGantry: { syncPrinterGantry: () => boolean } | null = null;
 let syncContributorsHook: (() => void) | null = null;
-export const registerFrameScene = (runtime: FrameRuntime) => { frameScene = runtime; };
-export const registerPrinterGantry = (runtime: { syncPrinterGantry: () => boolean }) => { printerGantry = runtime; };
+export function registerFrameScene(runtime: FrameRuntime): void {
+  if (sceneGenerators().some(item => item.id === 'frame')) return;
+  registerSceneGenerator({
+    id: 'frame',
+    phase: 'before-contributors',
+    applies: ds => ds?.generated === 'frame',
+    load: async () => {},
+    sync: () => {
+      const r = runtime.syncFrameScene();
+      return { registryChanged: !!(r && (r.created || r.removed || r.hardwareAdded || r.hardwareRemoved)) };
+    },
+    dispose: () => runtime.disposeFrameScene(),
+    boxKey: () => runtime.frameSceneBoxKey(),
+    syncCameraLayers: camera => runtime.syncFrameLayer(camera),
+  });
+}
+export function registerPrinterGantry(runtime: { syncPrinterGantry: () => boolean }): void {
+  if (sceneGenerators().some(item => item.id === 'printer-gantry')) return;
+  registerSceneGenerator({
+    id: 'printer-gantry',
+    phase: 'before-contributors',
+    applies: ds => ds?.generated === 'frame' && !(ds.printer as { source?: unknown } | undefined)?.source,
+    load: async () => {},
+    sync: () => ({ registryChanged: runtime.syncPrinterGantry() }),
+    dispose: () => { runtime.syncPrinterGantry(); },
+  });
+}
 export const registerContributors = (sync: (() => void) | null) => { syncContributorsHook = sync; };
-export const syncLoadedFrameLayer = (camera: THREE.Camera | null | undefined) => frameScene?.syncFrameLayer(camera);
-export const loadedFrameSceneBoxKey = () => frameScene ? frameScene.frameSceneBoxKey() : '';
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));
 const hasBeltDescriptor = (doc: unknown) => objectDoc(doc) && objectDoc(doc.descriptors) && Object.values(doc.descriptors).some(entry => objectDoc(entry) && entry.kind === 'belt');
@@ -127,12 +150,13 @@ function tagVariant(vi: number, vkey: string, info: { parts?: ManifestPart[] }, 
 
 export function setBuildState(spec: BuildSpec | null | undefined) {
   setModel('BUILD', spec || null);
-  const frame = frameScene?.syncFrameScene() ?? null;
-  const gantryChanged = printerGantry?.syncPrinterGantry() ?? false;
+  let changed = false;
+  for (const generator of sceneGenerators('before-contributors')) if (generator.sync().registryChanged) changed = true;
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
   syncContributorsHook?.();
-  if (gantryChanged || (frame && (frame.created || frame.removed || frame.hardwareAdded || frame.hardwareRemoved))) refreshBuildKeep(MODEL_STATE.BUILD);
+  for (const generator of sceneGenerators('after-contributors')) if (generator.sync().registryChanged) changed = true;
+  if (changed) refreshBuildKeep(MODEL_STATE.BUILD);
   if (SEQUENCE_STATE.SEQ && Array.isArray(SEQUENCE_STATE.SEQ.steps)) setCursor('cur', Math.max(0, Math.min(CURSOR_STATE.cur, Math.max(0, SEQUENCE_STATE.SEQ.steps.length - 1))));
   return SEQUENCE_STATE.SEQ;
 }
@@ -261,14 +285,13 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
     await overlayProjectMembers(library);
     owned();
     if (hasBeltDescriptor(smartObjectDoc)) {
-      const models = beltModelsOf(smartObjectDoc);
+      const beltModels = beltModelsOf(smartObjectDoc);
       const [belts] = await Promise.all([
         import('./belt-driver/index.js'),
-        models.has('xy-belt') ? import('./belt-driver/xy_belt_model.js') : null,
-        models.has('z-belt') ? import('./belt-driver/z_belt_model.js') : null,
+        ...[...beltModels].filter(m => m !== 'path-belt').map(m => ensureBrowserPlugins('belt:' + m)),
       ]);
       owned();
-      await belts.loadBeltDescriptorData(smartObjectDoc, String(PROJECT_STATE.DS.base || ''), url => fetchRequiredJson<unknown>(url, 'XY belt paths'));
+      await belts.loadBeltDescriptorData(smartObjectDoc, String(PROJECT_STATE.DS.base || ''), url => fetchRequiredJson<unknown>(url, 'Belt paths'));
       owned();
     }
     const narration = await loadSceneAssetLibrary(smartObjectDoc, url => fetchRequiredJson<unknown>(url, 'Scene asset'), url => loadProjectModel(loader, PROJECT_STATE.DS, url), library);
@@ -287,15 +310,19 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   }
   owned();
   const models = projectModelLoader(loader, PROJECT_STATE.DS);
-  const needFrame = PROJECT_STATE.DS.generated === 'frame';
-  const needGantry = needFrame && !PROJECT_STATE.DS.printer?.source;
-  if (!needFrame && frameScene) frameScene.disposeFrameScene();
-  if (!needGantry && printerGantry) printerGantry.syncPrinterGantry();
-  const [frameMod, gantryMod] = await Promise.all([needFrame ? import('./frame-scene.js') : null, needGantry ? import('./printer-gantry.js') : null]);
+  const ds = PROJECT_STATE.DS;
+  await loadSitePlugins();
   owned();
-  if (frameMod) frameScene = frameMod;
-  if (gantryMod) printerGantry = gantryMod;
-  await Promise.all([frameMod?.loadFrameSections(), frameMod?.loadFrameHardware(models), gantryMod?.loadPrinterGantry(models)]);
+  const pluginNeeds: string[] = [];
+  if (ds.generated) pluginNeeds.push('generator:' + String(ds.generated));
+  if (ds.stepAdapter && !stepAdapterFor(String(ds.project || ds.id || 'project'), ds)) pluginNeeds.push('step:' + String(ds.stepAdapter));
+  if (ds.printer && !ds.generated) pluginNeeds.push('generator:frame');
+  if (pluginNeeds.length) {
+    await Promise.all(pluginNeeds.map(need => ensureBrowserPlugins(need)));
+    owned();
+  }
+  for (const generator of sceneGenerators()) if (!generator.applies(ds)) generator.dispose();
+  await Promise.all(sceneGenerators().filter(generator => generator.applies(ds)).map(generator => generator.load({ ds, models })));
   owned();
   hooks.loadUI?.();
   await loadPartNames(String(PROJECT_STATE.DS.base || ''), PROJECT_STATE.DS.partNames !== false);

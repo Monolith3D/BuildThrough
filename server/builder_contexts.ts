@@ -12,7 +12,8 @@ const THREE_URL = pathToFileURL(path.join(THREE_PACKAGE_DIR, 'build', 'three.mod
 const TAG_RE = /[?&]builderctx=([^&#]+)/;
 const APP_TAG_RE = /[?&]builderapp=([^&#]+)/;
 const THREAD_GRAPH = 'thread';
-const HOOKS_VERSION = 2;
+const HOOKS_VERSION = 3;
+const CORE_IMPORT_PREFIX = 'buildthrough/core/';
 
 interface LoadedFile {
   size: bigint;
@@ -23,6 +24,7 @@ interface LoadedFile {
 interface SharedState {
   loadedByTag: Map<string, Map<string, LoadedFile>>;
   rootByName: Map<string, string>;
+  pluginRoots: Set<string>;
   generation: number;
   loadQueue?: Promise<void>
 }
@@ -35,7 +37,8 @@ export interface ContextSpec {
   callLocation: LocationStub;
   entries: string[];
   lateEntries?: { path: string; location: LocationStub }[];
-  root?: string
+  root?: string;
+  loadPlugins?: boolean
 }
 
 declare global {
@@ -43,8 +46,19 @@ declare global {
   var __builderShared: SharedState | undefined;
 }
 
-const shared: SharedState = globalThis.__builderShared ??= { loadedByTag: new Map(), rootByName: new Map(), generation: 0 };
-const { loadedByTag, rootByName } = shared;
+const shared: SharedState = globalThis.__builderShared ??= { loadedByTag: new Map(), rootByName: new Map(), pluginRoots: new Set(), generation: 0 };
+shared.pluginRoots ??= new Set();
+const { loadedByTag, rootByName, pluginRoots } = shared;
+
+export function registerPluginRoots(roots: readonly string[]): void {
+  for (const root of roots) pluginRoots.add(pathToFileURL(path.resolve(root) + path.sep).href);
+}
+
+const isPluginUrl = (url: string): boolean => {
+  const clean = url.replace(/[?#].*$/, '');
+  for (const root of pluginRoots) if (clean.startsWith(root)) return true;
+  return false;
+};
 
 const contextRoot = (tag: string | undefined): string => (tag && rootByName.get(tag.slice(0, tag.lastIndexOf('.')))) || ROOT_URL;
 const withTag = (url: string, tag: string, name = 'builderctx'): string => `${url}${url.includes('?') ? '&' : '?'}${name}=${tag}`;
@@ -61,7 +75,7 @@ function moduleGraph(url: string): string | null {
   const tag = TAG_RE.exec(url)?.[1];
   if (tag) return tag;
   const appTag = APP_TAG_RE.exec(url)?.[1];
-  return appTag ? 'app.' + appTag : (url.startsWith(ROOT_URL) || url.startsWith(THREE_PACKAGE_URL) ? THREAD_GRAPH : null);
+  return appTag ? 'app.' + appTag : (url.startsWith(ROOT_URL) || url.startsWith(THREE_PACKAGE_URL) || isPluginUrl(url) ? THREAD_GRAPH : null);
 }
 
 function recordLoad(graph: string, file: string, source: unknown): void {
@@ -87,10 +101,27 @@ function resolveTagged(specifier: string, context: ResolveHookContext, nextResol
   const tag = TAG_RE.exec(parent)?.[1];
   const appTag = tag ? undefined : APP_TAG_RE.exec(parent)?.[1];
   const active = appTag ?? tag, param = appTag ? 'builderapp' : 'builderctx';
-  if (specifier === 'three') return { url: active ? withTag(THREE_URL, active, param) : THREE_URL, shortCircuit: true };
-  const result = nextResolve(specifier, context);
   const root = appTag ? ROOT_URL : contextRoot(tag);
-  return active && (result.url.startsWith(root) || result.url.startsWith(THREE_PACKAGE_URL)) && !TAG_RE.test(result.url) && (!appTag || !APP_TAG_RE.test(result.url))
+  if (specifier === 'three') return { url: active ? withTag(THREE_URL, active, param) : THREE_URL, shortCircuit: true };
+  if (specifier.startsWith(CORE_IMPORT_PREFIX)) {
+    const sub = specifier.slice(CORE_IMPORT_PREFIX.length);
+    if (!sub || sub.includes('\\') || sub.split('/').some(part => !part || part === '.' || part === '..')) throw new Error(`invalid core import: ${specifier}`);
+    const targetUrl = new URL(`core/${sub}`, root).href;
+    return { url: active ? withTag(targetUrl, active, param) : targetUrl, shortCircuit: true };
+  }
+  if (specifier.startsWith('.') && specifier.endsWith('.js') && parent && isPluginUrl(parent)) {
+    const cleanParent = parent.replace(/[?#].*$/, '');
+    const candidateJs = fileURLToPath(new URL(specifier, cleanParent));
+    if (!fs.existsSync(candidateJs)) {
+      const candidateTs = candidateJs.slice(0, -3) + '.ts';
+      const candidateUrl = pathToFileURL(candidateTs).href;
+      if (isPluginUrl(candidateUrl) && fs.existsSync(candidateTs) && !fs.lstatSync(candidateTs).isSymbolicLink()) {
+        return { url: active ? withTag(candidateUrl, active, param) : candidateUrl, shortCircuit: true };
+      }
+    }
+  }
+  const result = nextResolve(specifier, context);
+  return active && (result.url.startsWith(root) || result.url.startsWith(THREE_PACKAGE_URL) || isPluginUrl(result.url)) && !TAG_RE.test(result.url) && (!appTag || !APP_TAG_RE.test(result.url))
     ? { ...result, url: withTag(result.url, active, param) } : result;
 }
 
@@ -152,6 +183,11 @@ export class BuilderContext {
         for (const late of this.spec.lateEntries ?? []) {
           setGlobalLocation(scope, late.location === undefined ? undefined : { ...late.location });
           modules.set(late.path, await import(withTag(new URL(late.path, this.rootUrl).href, tag)) as AnyModule);
+        }
+        if (this.spec.loadPlugins) {
+          setGlobalLocation(scope, this.spec.loadLocation === undefined ? undefined : { ...this.spec.loadLocation });
+          const { ensureNodePluginsLoaded } = await import('./plugin_runtime.ts');
+          await ensureNodePluginsLoaded({ ...(this.spec.root !== undefined ? { builderRoot: this.spec.root } : {}), graphTag: tag });
         }
       } catch (error) {
         forgetGraph(tag);
@@ -220,7 +256,7 @@ const BUILDER_PAGE = { search: '', pathname: '/builder.html' };
 export const SAMPLING_ENTRIES = ['core/playback-runtime.js', 'core/stage-timeline.js', 'core/playback-plan.js', 'core/instance.js', 'core/state.js', 'core/state-model.js', 'core/state-sequence.js'];
 
 export const GATE = new BuilderContext({
-  name: 'gate', loadLocation: undefined, callLocation: undefined,
+  name: 'gate', loadLocation: undefined, callLocation: undefined, loadPlugins: true,
   entries: ['scripts/validate_sequence_doc.ts', 'scripts/cart_stations_node.ts'],
   lateEntries: SAMPLING_ENTRIES.map(entry => ({ path: entry, location: BUILDER_PAGE })),
 });

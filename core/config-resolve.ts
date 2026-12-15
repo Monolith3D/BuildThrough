@@ -5,7 +5,7 @@ import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
 import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
-import { upgradePrinterCode } from './printer-config.js';
+import { upgradeConfigCode } from './project-plugins.js';
 import type * as THREE from 'three';
 
 export interface CapturedVariantPart { vis: boolean; pos: THREE.Vector3[] }
@@ -54,7 +54,7 @@ export function pickCfgValue(axisId: string, value: string) {
 }
 export const buildLabel = () => MATRIX_STATE.MAT ? buildConfigLabel(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '';
 export const buildLabelShort = () => buildLabel();
-const normalizedInputCode = (code: unknown) => PROJECT_STATE.DS?.generated === 'frame' && MATRIX_STATE.MAT ? upgradePrinterCode(MATRIX_STATE.MAT, code) : code;
+const normalizedInputCode = (code: unknown) => upgradeConfigCode(MATRIX_STATE.MAT, code, PROJECT_STATE.DS);
 export function applyCfgCode(code: unknown) {
   const normalized = normalizedInputCode(code);
   const parsed = parseConfigCode(MATRIX_STATE.MAT, normalized);

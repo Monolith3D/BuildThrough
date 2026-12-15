@@ -12,6 +12,8 @@ import { closeSession } from '../server/joins/geometry.ts';
 import { READ_OPS, closeReads, killReads } from '../server/joins/reads.ts';
 import { closeRender } from '../server/joins/render.ts';
 import { finalReply } from '../server/joins/warm_reply.ts';
+import { takePluginsOption } from '../server/plugins.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { takeProjectsOption } from '../server/project_files.ts';
 
 v8.setFlagsFromString('--heap-growing-percent=25');
@@ -116,24 +118,31 @@ async function viaWarm(text: string | null): Promise<{ body: unknown; failed: bo
 
 async function main(argv: string[]): Promise<number> {
   const arg = argv[0];
+  if (!arg || arg === '--help' || arg === '-h') {
+    process.stderr.write('usage: node scripts/joins.ts \'<request json>\' | - | ops | serve\nAUTHORING.md owns the authoring loop. op:"camera" (joins_camera) is the single camera owner with mode:"data" (4:3 measures, ranked views, verdict), mode:"shots" (START and END diagnostic PNGs), mode:"appearance" (real materials), and mode:"motion" (single-join motion frames).\nDefault render files use OS temp and are removed on exit (shots folders auto-prune after 6h). STUDIO_RENDER_DIR retains explicit output for the caller to delete after use.\n');
+    return arg ? 0 : 2;
+  }
   if (arg === 'gate') {
     if (!argv[1]) {
       process.stderr.write('usage: node scripts/joins.ts gate <sequence.json> [graph.json]\n');
       return 2;
     }
+    await ensureNodePluginsLoaded();
     const report = await gateFile(argv[1], argv[2]);
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return report.ok ? 0 : 1;
   }
-  if (arg === 'serve') return serve();
-  if (!arg || arg === '--help' || arg === '-h') {
-    process.stderr.write('usage: node scripts/joins.ts \'<request json>\' | - | ops | serve\nAUTHORING.md owns the authoring loop. op:"camera" (joins_camera) is the single camera owner with mode:"data" (4:3 measures, ranked views, verdict), mode:"shots" (START and END diagnostic PNGs), mode:"appearance" (real materials), and mode:"motion" (single-join motion frames).\nDefault render files use OS temp and are removed on exit (shots folders auto-prune after 6h). STUDIO_RENDER_DIR retains explicit output for the caller to delete after use.\n');
-    return arg ? 0 : 2;
+  if (arg === 'serve') {
+    await ensureNodePluginsLoaded();
+    return serve();
   }
   const text = arg === '-' ? fs.readFileSync(0, 'utf8') : arg === 'ops' ? '{"op":"ops"}'
     : (!arg.trim().startsWith('{') && !arg.trim().startsWith('[') && fs.existsSync(arg) ? fs.readFileSync(arg, 'utf8') : arg);
   const warm = await viaWarm(text);
-  if (!warm) process.stderr.write('cold process: the graph is read again for this call. node scripts/joins.ts serve & keeps it warm for every later call.\n');
+  if (!warm) {
+    process.stderr.write('cold process: the graph is read again for this call. node scripts/joins.ts serve & keeps it warm for every later call.\n');
+    await ensureNodePluginsLoaded();
+  }
   const { body, failed } = warm ?? await answerAll(JSON.parse(text) as unknown, toStderr);
   process.stdout.write(JSON.stringify(body, null, 2) + '\n');
   if (!warm) await shutdown();
@@ -146,4 +155,4 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
     void Promise.race([Promise.all([closeSession(), closeRender()]), new Promise(resolve => setTimeout(resolve, 5000))]).finally(() => process.exit(130));
   });
 }
-process.exitCode = await main(takeProjectsOption(process.argv.slice(2)));
+process.exitCode = await main(takePluginsOption(takeProjectsOption(process.argv.slice(2))));

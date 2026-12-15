@@ -3,7 +3,7 @@ import type { EmbindObject, STEPControl_Reader, StepData_StepModel, TDF_Label, T
 import { IDENTITY16, invertRigid, multiply, readStepStructure } from './step-structure.js';
 import type { Matrix16, StepItemColor, StepLeaf, StepStructure } from './step-structure.js';
 import { MATCH_TOLERANCE_MM, fileFrame, matchParts, partKey } from './match.js';
-import type { Point2, SectionArc, SectionCircle, SectionLine, SectionProfile } from '../frame-geometry.js';
+import type { Point2, SectionArc, SectionCircle, SectionLine, SectionProfile } from '../profile-sweep.js';
 import { srgbToLinear } from '../environment.js';
 import { at, must } from '../checked.js';
 

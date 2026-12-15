@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gizmoView } from '../../core/gizmo-views.ts';
-import { STANDARD_COMPONENTS_ENV, collisionProxyStamp } from '../../pipeline/frame_hardware_steps.ts';
+import { STANDARD_COMPONENTS_ENV, collisionProxyStamp } from '../../pipeline/standard_components.ts';
 import { NATIVE_LIBRARY_INDEX } from '../cad_source_identity.ts';
 import { FullOutputError, fullOutputCap, fullOutputPath, writeCappedJson } from '../check_output.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';

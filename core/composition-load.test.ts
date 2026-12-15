@@ -178,6 +178,8 @@ test('contributors report HTTP load failures without infinite retry, seat framel
   const { DATASETS } = await import('./datasets.js');
   const { currentBomRows } = await import('./bom.js');
   const { setDimensionSurfaceGate } = await import('./dimensions.js');
+  const { ensureBrowserPlugins } = await import('./project-plugins.js');
+  await ensureBrowserPlugins('generator:frame');
   const { contributorConfig, contributorGuideHash, followPin, contributorProblems, includedContributors, resetContributorsForTest, seatPlacements, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
 
   const priorFetch = globalThis.fetch;

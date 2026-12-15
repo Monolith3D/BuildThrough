@@ -1,4 +1,4 @@
-import { syncFrameLayer } from '../core/frame-scene.js';
+import { syncCameraLayers } from '../core/project-plugins.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
@@ -126,7 +126,7 @@ function frame(now = performance.now()): void {
     ST.renderCount++;
     if (!introduction.active()) ensureViewComposition(ST.camera);
     if (ST.renderer && ST.scene && ST.camera) {
-      syncFrameLayer(ST.camera);
+      syncCameraLayers(ST.camera);
       ST.renderer.render(ST.scene, ST.camera);
     }
   }

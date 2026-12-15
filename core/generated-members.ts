@@ -1,17 +1,13 @@
 import * as THREE from 'three';
 import { at } from './checked.js';
-import { extrusionMesh, frameProfileDir, profileFilePath, railMesh } from './frame-geometry.js';
-import { railFastenersLocal } from './frame-hardware.js';
-import { activeFrameRules, railHoles, round4 } from './frame-model.js';
+import { extrusionMesh, profileDir, profileFilePath, railHoles, railMesh, round4 } from './profile-sweep.js';
 import { sani } from './util.js';
-import type { MeshData, SectionProfile } from './frame-geometry.js';
-import type { HardwarePart } from './frame-hardware.js';
-import type { PlacementRailRef } from './frame-placement.js';
+import type { MeshData, SectionProfile } from './profile-sweep.js';
 import type { MeshLibrary, MeshLibraryEntry } from './meshlib.js';
-import type { MemberRotation, MemberSpec } from './generated-member-specs.js';
+import type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
 import { memberProfileIds } from './generated-member-specs.js';
 
-export type { MemberRotation, MemberSpec } from './generated-member-specs.js';
+export type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
 export {
   EXTRUSION_BODY_FINISH, EXTRUSION_CUT_END_FINISH, MEMBERS_FILE, RAIL_FINISH_NAME,
   RAIL_SCREW, RAIL_TNUT, X_RAIL_TNUT, generatedMemberProjects, generatedMembersFor, memberProfileIds, parseMemberSpecs, setGeneratedMembers,
@@ -112,33 +108,41 @@ function memberMaterial(name: string): THREE.MeshStandardMaterial {
   return material;
 }
 
-function memberRailDimensions(spec: MemberSpec): { widthMm: number; heightMm: number } | null {
-  const section = activeFrameRules().rail.sections[spec.profile];
-  if (section) return { widthMm: section.widthMm, heightMm: section.heightMm };
+const RAIL_NUT_ALONG_MM = 8.5, RAIL_NUT_ACROSS_MM = 2.517, RAIL_SLOT_LIP_MM = 2, RAIL_NUT_SHOULDER_MM = 2.05235;
+
+function memberRailHeightMm(spec: MemberSpec, section?: SectionProfile | null): number | null {
   const bounds = spec.cadBoundsMm, face = spec.counterboreFace;
-  if (!bounds || !face) return null;
-  const spans = [0, 1, 2].map(i => round4(at(bounds.max, i) - at(bounds.min, i)));
-  const heightMm = at(spans, face.axis);
-  const other = spans.filter((_, i) => i !== face.axis);
-  const widthMm = Math.min(at(other, 0), at(other, 1));
-  return widthMm > 0 && heightMm > 0 ? { widthMm, heightMm } : null;
+  if (bounds && face) {
+    const heightMm = round4(at(bounds.max, face.axis) - at(bounds.min, face.axis));
+    if (heightMm > 0) return heightMm;
+  }
+  const activeSection = section ?? drawnWith?.sections[spec.profile];
+  if (activeSection && typeof activeSection.widthV_mm === 'number' && activeSection.widthV_mm > 0) return activeSection.widthV_mm;
+  if (bounds && spec.rotation) {
+    const m = memberRotation(spec.rotation);
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(at(at(m, i), 1)) > 1 - 1e-6) {
+        const heightMm = round4(at(bounds.max, i) - at(bounds.min, i));
+        if (heightMm > 0) return heightMm;
+      }
+    }
+  }
+  return null;
 }
 
-function memberRailRef(spec: MemberSpec): PlacementRailRef {
+export function memberFastenerMatrices(spec: MemberSpec, part: MemberFastenerPart, section?: SectionProfile | null): THREE.Matrix4[] {
   const holes = spec.holes;
-  const dims = memberRailDimensions(spec);
-  if (spec.kind !== 'rail' || !holes || !dims) throw new RangeError('generated-members: ' + spec.comp + ' is not a rail with known section dimensions');
-  return {
-key: 'member|' + spec.comp, profile: spec.profile, widthMm: dims.widthMm, heightMm: dims.heightMm,
-    holes: railHoles(spec.lengthMm, holes.pitchMm), throughDiaMm: holes.throughDiaMm, counterboreDiaMm: holes.counterboreDiaMm,
-    counterboreDepthMm: holes.counterboreDepthMm, leadInChamferMm: holes.leadInChamferMm
-};
-}
-
-export function memberFastenerMatrices(spec: MemberSpec, part: HardwarePart): THREE.Matrix4[] {
+  const heightMm = memberRailHeightMm(spec, section);
+  if (spec.kind !== 'rail' || !holes || heightMm === null) throw new RangeError('generated-members: ' + spec.comp + ' is not a rail with known section dimensions');
   const datum = memberDatumMatrix(spec);
-  return railFastenersLocal(memberRailRef(spec)).filter(item => item.part === part)
-    .map(item => datum.clone().multiply(new THREE.Matrix4().fromArray(item.matrix)));
+  const seat = round4(heightMm / 2 - holes.counterboreDepthMm);
+  const nutY = round4(-heightMm / 2 - RAIL_SLOT_LIP_MM + RAIL_NUT_SHOULDER_MM);
+  return railHoles(spec.lengthMm, holes.pitchMm).map(z => {
+    const local = part === 'M3x8 SHCS'
+      ? [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, seat, z, 1]
+      : [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, RAIL_NUT_ACROSS_MM, nutY, round4(z + RAIL_NUT_ALONG_MM), 1];
+    return datum.clone().multiply(new THREE.Matrix4().fromArray(local));
+  });
 }
 
 function copiesGeometry(source: THREE.BufferGeometry, matrices: readonly THREE.Matrix4[]): THREE.BufferGeometry {
@@ -184,7 +188,7 @@ export function memberLibraryEntries(spec: MemberSpec, section: SectionProfile, 
       missing.push(spec.comp + ': ' + fastener.part);
       return;
     }
-    const matrices = memberFastenerMatrices(spec, fastener.part);
+    const matrices = memberFastenerMatrices(spec, fastener.part, section);
     sources.forEach(source => {
       const geometry = copiesGeometry(source.geom, matrices);
       geometry.name = memberLibraryKey(spec) + '--' + entries.length;
@@ -221,7 +225,7 @@ export function overlayGeneratedMembers(library: MeshLibrary, specs: readonly Me
   return report;
 }
 
-export async function loadMemberSections(specs: readonly MemberSpec[], read: (path: string) => Promise<SectionProfile>, dir: string = frameProfileDir()): Promise<Record<string, SectionProfile>> {
+export async function loadMemberSections(specs: readonly MemberSpec[], read: (path: string) => Promise<SectionProfile>, dir: string = profileDir()): Promise<Record<string, SectionProfile>> {
   const sections: Record<string, SectionProfile> = {};
   await Promise.all(memberProfileIds(specs).map(async id => {
     sections[id] = await read(profileFilePath(id, dir));

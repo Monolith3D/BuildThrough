@@ -1,4 +1,4 @@
-import { syncFrameLayer } from '../core/frame-scene.js';
+import { syncCameraLayers } from '../core/project-plugins.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
@@ -91,7 +91,7 @@ function launchManualUnit(unit: HighlightUnit | undefined, dir: number): boolean
   tickManualJobs();
   updateMoveHighlight();
   if (ST.renderer && ST.scene && ST.camera) {
-    syncFrameLayer(ST.camera);
+    syncCameraLayers(ST.camera);
     ST.renderer.render(ST.scene, ST.camera);
   }
   requestBuilderFrame();

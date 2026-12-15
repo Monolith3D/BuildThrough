@@ -7,7 +7,7 @@ import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
-import { combinedFrameTier, gantryIncludeField } from './frame-config.js';
+import { ensureBrowserPlugins } from './project-plugins.js';
 import { isRecord } from './doc-check.js';
 import type { PathNode, Topology } from './belt-driver/path_solver.js';
 
@@ -52,9 +52,11 @@ interface SizingEngine {
   plan(doc: SizingDocument, size: GantrySize): SizedScene;
   beltLengths(doc: SizingDocument, config: Record<string, unknown> | null | undefined, x: number, y: number): GantryBeltLengths;
   datumBounds?(doc: SizingDocument, occId: string, path: string, size: GantrySize, config: Record<string, unknown>, baseBox: () => DatumBounds | null): DatumBounds | null;
+  needsSizingAtBaseline?(matrix: unknown, config: Record<string, unknown> | null | undefined): boolean;
 }
 let engine: SizingEngine | null = null;
 export function registerSizingEngine(value: SizingEngine | null) { engine = value; }
+export function sizingEngine(): SizingEngine | null { return engine; }
 
 let sizingDoc: SizingDocument | null = null;
 let sizingBase = '';
@@ -100,7 +102,7 @@ export function ensureSizingDocument(fetchJson: (path: string) => Promise<unknow
   if (sizingLoad && sizingBase === base) return sizingLoad;
   sizingBase = base;
   sizingFailed = false;
-  sizingLoad = Promise.all([fetchJson(base + SIZING_FILE), engine ? null : import('./gantry-sizing.js')]).then(([doc]) => {
+  sizingLoad = Promise.all([fetchJson(base + SIZING_FILE), engine ? null : ensureBrowserPlugins('sizing')]).then(([doc]) => {
     if (!validSizingDocument(doc)) throw new Error(SIZING_FILE + ' has an invalid shape');
     if (sizingBase === base) sizingDoc = doc;
     return doc;
@@ -176,10 +178,8 @@ function sessionKey(size: GantrySize) {
 
 export function syncConfigureSizing(sizedView: boolean): boolean {
   const size = sizedView ? chosenGantrySize() : null;
-  const config = CONFIGURATION_STATE.treeCfg;
-  const family = config?.type ?? config?.family;
-  const widerFixedY = family === 'FI' && config?.[gantryIncludeField(MATRIX_STATE.MAT)] === 'Y' && combinedFrameTier(config) !== '2020';
-  if (!size || (isBaselineSize(size) && !widerFixedY) || !MODEL_STATE.registry || !engine) {
+  const needsAtBaseline = Boolean(engine?.needsSizingAtBaseline?.(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg));
+  if (!size || (isBaselineSize(size) && !needsAtBaseline) || !MODEL_STATE.registry || !engine) {
     const had = !!sized;
     restoreConfigureBaseline();
     return had;

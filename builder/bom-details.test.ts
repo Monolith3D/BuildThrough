@@ -14,6 +14,7 @@ import type { DeepPartial } from '../core/state-doubles.support.ts';
 // core/util.ts reaches three through core/constants.ts: resolve it to the vendored module.
 
 const { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl }=await import('./bom-details.js');
+const { registerGeneratorPlugin }=await import('../core/project-plugins.js');
 const { setBuilderDocs }=await import('../core/state-builder-docs.js');
 const { setMatrix }=await import('../core/state-matrix.js');
 const { setConfiguration }=await import('../core/state-configuration.js');
@@ -50,7 +51,17 @@ test('a preview turns ONE native unit: every body of one stepper, one screw of m
   assert.deepEqual(index.unitFor(row('Bracket')), ['b1']);
   assert.deepEqual(index.unitFor({...row('M3x8 BHCS'), kit:{id:'example-kit',items:[]}}), [], 'a kit line is a product, not a body');
   assert.deepEqual(index.unitFor({...row('Bracket'), project:'member'}), [], 'a composed member row is never drawn from the owner registry');
-  // A piece the frame rule draws turns one drawn piece of its name: a member, a plate, one fastener of many.
+  // A piece a generator plugin draws turns one drawn piece of its name: a member, a plate, one fastener of many.
+  registerGeneratorPlugin({
+    id: 'frame',
+    previewKeys(item, reg) {
+      const id = String(item.componentId || '');
+      if (!id.startsWith('frame|')) return null;
+      const piece = id.slice('frame|'.length);
+      for (const [key, entry] of reg) if (key.startsWith('frame|') && entry?.name === piece && (entry as { meshes?: unknown[] }).meshes?.length) return [key];
+      return [];
+    },
+  });
   const frame=bomPreviewIndex(new Map(registryEntries([
     ['frame|member|vertical|front-left',{name:'EX-2020-500',meshes:[{}]}],
     ['frame|hardware|M5x10 BHCS|printer-frame',{name:'M5x10 BHCS',meshes:[{}]}],

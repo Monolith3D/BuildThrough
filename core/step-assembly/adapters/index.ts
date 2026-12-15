@@ -1,16 +1,30 @@
-import { sizedSubassembliesAdapter } from './sized-subassemblies.js';
 import { stationFilesAdapter } from './station-files.js';
 import { partLibraryAdapter } from './part-library.js';
-import { frameStepAdapter } from './frame.js';
-import { FRAME_GENERATOR } from '../../frame-build.js';
 import { DATASETS } from '../../datasets.js';
 import type { StepAdapter } from '../adapter.js';
 
-const NAMED_ADAPTERS: Readonly<Record<string, StepAdapter>> = Object.freeze({ 'sized-subassemblies': sizedSubassembliesAdapter, 'station-files': stationFilesAdapter, 'part-library': partLibraryAdapter });
-const frameAdapter = frameStepAdapter(project => stepAdapterFor(project, DATASETS[project] || Object.values(DATASETS).find(e => e.project === project)));
+const namedAdapters = new Map<string, StepAdapter>([
+  ['station-files', stationFilesAdapter],
+  ['part-library', partLibraryAdapter],
+]);
+const generatedAdapters = new Map<string, StepAdapter>();
+
+const lookupProjectAdapter = (project: string): StepAdapter | null =>
+  stepAdapterFor(project, DATASETS[project] || Object.values(DATASETS).find(e => e.project === project));
+
+export function registerStepAdapter(id: string, adapter: StepAdapter): void {
+  namedAdapters.set(id, adapter);
+}
+
+export function registerGeneratedStepAdapter(
+  generatorId: string,
+  factory: (lookup: (project: string) => StepAdapter | null) => StepAdapter,
+): void {
+  generatedAdapters.set(generatorId, factory(lookupProjectAdapter));
+}
 
 export function stepAdapterFor(project: string, dataset: { generated?: unknown; stepAdapter?: unknown } | null | undefined): StepAdapter | null {
   if (!project) return null;
-  if (dataset?.generated) return dataset.generated === FRAME_GENERATOR ? frameAdapter : null;
-  return typeof dataset?.stepAdapter === 'string' ? NAMED_ADAPTERS[dataset.stepAdapter] || null : null;
+  if (dataset?.generated) return typeof dataset.generated === 'string' ? generatedAdapters.get(dataset.generated) ?? null : null;
+  return typeof dataset?.stepAdapter === 'string' ? namedAdapters.get(dataset.stepAdapter) ?? null : null;
 }

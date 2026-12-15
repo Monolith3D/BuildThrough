@@ -5,14 +5,13 @@ import { groupMemberIndex, sampleTimelineRecordState, sampleTimelineState, visit
 import type { GraphModel, SampleModel } from './resolve.ts';
 import type { Box, Vec3 } from './vec.ts';
 import { boxCorners, builderCamera, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
-import { FRAME_CONTEXT_KIND } from '../../core/frame-context.js';
+import { parseContextTarget } from '../../core/project-plugins.js';
 import { chainCameraIndex } from '../../core/step-chain.js';
 import { qmul, qrotate, type Quat } from '../../core/gizmo-views.ts';
 import type { CameraView } from '../../core/view-link.js';
 import { into } from './util.ts';
 import '../builder_contexts.ts';
 const { resolveStepFocus, resolveStepViewDetails, resolveCoverView, resolveCoverFocus } = await import('../../core/view-link.js');
-const CONTEXT_PREFIX = FRAME_CONTEXT_KIND + '|';
 
 type Json = Record<string, unknown>;
 export interface CameraInside {
@@ -301,8 +300,7 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
         const dynamic: DynamicVis[] = [];
         let idx = 0;
         for (const part of stateAt(m).visible) {
-          if (part.startsWith(CONTEXT_PREFIX)) dynamic.push({ idx: idx++, item: { kind: 'ctx', key: part, nodeId: part.slice(CONTEXT_PREFIX.length), focused: inFocus(part) } });
-          else if (part.startsWith('occ|')) {
+          if (part.startsWith('occ|')) {
             const id = bare(part);
             const f = inFocus(part);
             const cls = classifyOcc(id);
@@ -310,6 +308,12 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
             if (cls.kind === 'common') common.push({ idx: myIdx, key: part, id, focused: f, seat: cls.seat, placed: null });
             else if (cls.kind === 'staticOpt') staticOpt.push({ idx: myIdx, key: part, id, focused: f, seat: cls.seat, placed: null });
             else if (cls.kind === 'dynamic') dynamic.push({ idx: myIdx, item: { kind: 'occ', key: part, id, focused: f, slot: { seat: null, placed: null, more: null } } });
+          } else {
+            const ctx = parseContextTarget(part);
+            const bar = ctx ? -1 : part.indexOf('|');
+            const fallbackId = bar > 0 ? part.slice(bar + 1) : '';
+            const nodeId = ctx ? ctx.id : (fallbackId && samples.some(sm => sm.nodes?.get(fallbackId)?.context?.participants.some(p => p.kind === 'generated' && p.target === part)) ? fallbackId : null);
+            if (nodeId !== null) dynamic.push({ idx: idx++, item: { kind: 'ctx', key: part, nodeId, focused: inFocus(part) } });
           }
         }
         return visCache[m] = makeMomentVis(common, staticOpt, dynamic);
@@ -388,7 +392,7 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
         return placed;
       };
       const resolveCtx = (item: Extract<VisItem, { kind: 'ctx' }>, sm: SampleModel): PlacedPart | null => {
-        const context = sm.nodes?.get(item.nodeId)?.context?.participants.find(p => p.kind === 'generated');
+        const context = sm.nodes?.get(item.nodeId)?.context?.participants.find(p => p.kind === 'generated' && p.target === item.key);
         if (context?.kind !== 'generated') return null;
         const box = context.frame.box;
         let placed = ctxCache.get(box);

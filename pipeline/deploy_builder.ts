@@ -9,6 +9,7 @@ import { copyWithTimes, isInside, resolvePath, samePath, which } from '../server
 import { roundHalfEven } from '../server/rounding.ts';
 import { dumps } from '../server/storage_json.ts';
 import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption } from '../server/theme.ts';
+import { PLUGINS_ENV, configurePlugins } from '../server/plugins.ts';
 
 type Dict = Record<string, unknown>;
 export const REPORT_NAME = 'deploy-report.json';
@@ -27,7 +28,8 @@ export interface Options {
   pushStaging?: string | null;
   dryRun?: boolean;
   approveCommit?: string | null;
-  theme?: string | null
+  theme?: string | null;
+  plugins?: readonly string[] | null
 }
 export interface PackagerModule {
   packageBundle(outDir: string, datasets: string[] | null, options: packager.BuildOptions): Promise<Dict>;
@@ -235,7 +237,11 @@ export async function runDeploy(options: Options, dependencies: DeployDependenci
   report.stages.push({ stage: 'SOURCE', status: source.sourceTreeClean ? 'clean' : 'dirty', commit: source.sourceCommit ?? null });
   if (options.pushStaging && !source.sourceTreeClean) fail('SOURCE', ['release staging requires a clean committed Builder checkout']);
   if (options.pushStaging && !options.dryRun && options.approveCommit !== source.sourceCommit) fail('APPROVAL', [`release staging requires ${APPROVAL_OPTION} ${String(source.sourceCommit)}`]);
-  const packaged = await packagerModule.packageBundle(outDir, null, { sourceProvenance: { schemaVersion: 1, artifact: 'monolith-builder-source', sourceCommit: source.sourceCommit ?? null, sourceTreeClean: source.sourceTreeClean ?? null }, theme: options.theme ?? null });
+  const packaged = await packagerModule.packageBundle(outDir, null, {
+    sourceProvenance: { schemaVersion: 1, artifact: 'monolith-builder-source', sourceCommit: source.sourceCommit ?? null, sourceTreeClean: source.sourceTreeClean ?? null },
+    theme: options.theme ?? null,
+    ...(options.plugins?.length ? { plugins: options.plugins } : {}),
+  });
   report.stages.push({ stage: 'PACKAGE', status: 'run', fileCount: packaged.file_count ?? 0 });
   if (!packaged.ok) fail('PACKAGE', (packaged.violations && (packaged.violations as unknown[]).length) ? packaged.violations as unknown[] : ['package failed']);
   const verifiedBytes = options.pushStaging ? stagingInventory(outDir) : null;
@@ -270,7 +276,8 @@ export async function main(argv: string[], dependencies: DeployDependencies = {}
   const parser = new CliParser('deploy_builder.ts', 'Deploy the static Builder bundle.')
     .option('--out', { required: true }).option('--push-staging').option('--dry-run', { action: 'store_true' })
     .option(APPROVAL_OPTION, { help: 'exact source commit approved for a real local staging update' })
-    .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears; without it the site is neutral' });
+    .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears; without it the site is neutral' })
+    .option('--plugins', { action: 'append', help: `a site plugin folder (repeatable, also ${PLUGINS_ENV})` });
   const usageErr = (msg: string): number => {
     process.stderr.write(`${parser.usage()}\ndeploy_builder.ts: error: ${msg}\n`);
     return 2;
@@ -278,7 +285,13 @@ export async function main(argv: string[], dependencies: DeployDependencies = {}
   if (hasLegacyBrandOption(argv)) return usageErr(LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
   if (args.approve_commit && !args.push_staging) return usageErr(`${APPROVAL_OPTION} requires --push-staging`);
-  const options: Options = { out: args.out as string, pushStaging: (args.push_staging as string | null) ?? null, dryRun: Boolean(args.dry_run), approveCommit: (args.approve_commit as string | null) ?? null, theme: (args.theme as string | null) ?? null };
+  const cliPlugins = (args.plugins as string[] | null)?.length ? args.plugins as string[] : null;
+  if (cliPlugins) configurePlugins(cliPlugins);
+  const options: Options = {
+    out: args.out as string, pushStaging: (args.push_staging as string | null) ?? null, dryRun: Boolean(args.dry_run),
+    approveCommit: (args.approve_commit as string | null) ?? null, theme: (args.theme as string | null) ?? null,
+    ...(cliPlugins ? { plugins: cliPlugins } : {}),
+  };
   try {
     const report = await runDeploy(options, dependencies);
     process.stdout.write(`DEPLOY OK\n${dumps(report.bundle, { indent: 2 })}\n`);

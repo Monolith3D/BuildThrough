@@ -14,11 +14,8 @@ import { formatBuilderHash } from './builder-route.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { mountAnchor, validateMatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { frameInputFromConfig } from './frame-config.js';
-import { buildFrameModel } from './frame-model.js';
-import { framePlacements, placementsBox } from './frame-placement.js';
-import { FRAME_GENERATOR, FRAME_LAYER, placementGroup } from './frame-build.js';
 import { sizedDatumBounds, type DatumBounds } from './configure-sizing.js';
+import { OVERLAY_LAYER, generatorReferenceBox } from './project-plugins.js';
 import { occurrenceRegistryKey } from './util.js';
 import { cellMeshes } from './meshlib.js';
 import { fetchSequenceDoc } from './sequence-storage.js';
@@ -107,7 +104,7 @@ export function includedContributors():{part:BuildPart;contributor:Contributor}[
 const globRe=(glob:string)=>new RegExp('^'+glob.split('*').map(text=>text.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')+'$');
 
 function hideSlot(slot:DatasetSlot):void{
-  slot.registry.forEach(entry=>entry.meshes.forEach(mesh=>{ mesh.visible=false; mesh.layers.set(FRAME_LAYER); }));
+  slot.registry.forEach(entry=>entry.meshes.forEach(mesh=>{ mesh.visible=false; mesh.layers.set(OVERLAY_LAYER); }));
 }
 function detachSlot(slot:DatasetSlot|null):void{
   if(!slot) return;
@@ -215,10 +212,7 @@ export function contributorConfig(matrix:MatrixDocument,pin:Readonly<Record<stri
   return out;
 }
 
-function modelFrameBox(){
-  const input=frameInputFromConfig(MATRIX_STATE.MAT,CONFIGURATION_STATE.treeCfg||{},CONFIGURATION_STATE.cfgSize);
-  return placementsBox(framePlacements(buildFrameModel(input)).filter(item=>placementGroup(item)==='printer-frame'));
-}
+const referenceBox=()=>generatorReferenceBox({dataset:PROJECT_STATE.DS,matrix:MATRIX_STATE.MAT,config:CONFIGURATION_STATE.treeCfg||{},cfgSize:CONFIGURATION_STATE.cfgSize});
 
 function hiddenContextKeys(contributor:Contributor):Set<string>{
   const config=CONFIGURATION_STATE.treeCfg||{};
@@ -615,7 +609,7 @@ function seatByResolvedDatum(
 }
 function seatContributor(contributor:Contributor,spec:BuildSpec,ownerCell:THREE.Object3D|undefined):boolean{
   const cell=contributor.slot.cells[0]?.group;
-  const model=PROJECT_STATE.DS?.generated===FRAME_GENERATOR?modelFrameBox():null;
+  const model=referenceBox();
   if(!cell||!ownerCell||!model){ contributor.problem='no frame model to stand on'; return false; }
   if(!contributor.context.length){
     const shift=new THREE.Vector3((model.min[0]+model.max[0])/2,(model.min[1]+model.max[1])/2,model.min[2])
@@ -651,7 +645,7 @@ function seatContributor(contributor:Contributor,spec:BuildSpec,ownerCell:THREE.
 
 function seatParametric(contributor:Contributor,id:string,ownerCell:THREE.Object3D|undefined,at:Record<string,number>):boolean{
   const cell=contributor.slot.cells[0]?.group;
-  const model=PROJECT_STATE.DS?.generated===FRAME_GENERATOR?modelFrameBox():null;
+  const model=referenceBox();
   const sizes=contributor.sizes;
   if(!cell||!ownerCell||!model||!sizes){ contributor.problem='no frame model to stand on'; return false; }
   const outside=(contributor.matrix.dimensions||[]).map(dim=>effectiveDimension(dim,contributor.config))

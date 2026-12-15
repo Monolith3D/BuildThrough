@@ -3,7 +3,15 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import type { TimelineSequence } from '../core/stage-timeline.js';
 import { errorText } from '../server/errors.ts';
+import { takePluginsOption } from '../server/plugins.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
+import { takeProjectsOption } from '../server/project_files.ts';
 import { installCartStationsForDataset } from './cart_stations_node.ts';
+
+const isMain = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
+const builderRoot = resolve(import.meta.dirname, '..');
+const graphTag = new URL(import.meta.url).searchParams.get('builderctx') ?? '';
+if (!isMain) await ensureNodePluginsLoaded({ builderRoot, ...(graphTag ? { graphTag } : {}) });
 
 const { sequenceDocProblems } = await import('../core/sequence-storage.js');
 export { sequenceDocProblems };
@@ -38,12 +46,14 @@ export function verdict(doc: unknown): SequenceVerdict {
   return warnings.length ? { ok: true, problems, warnings } : { ok: true, problems };
 }
 
-function main(args: string[]): void {
-  const source = args.find(a => !a.startsWith('--'));
+async function main(args: string[]): Promise<void> {
+  const rest = takePluginsOption(takeProjectsOption(args));
+  const source = rest.find(a => !a.startsWith('--'));
   if (!source) {
-    process.stderr.write('usage: node scripts/validate_sequence_doc.ts <doc.json|->\n');
+    process.stderr.write('usage: node scripts/validate_sequence_doc.ts [--projects <folder>...] [--plugins <folder>...] <doc.json|->\n');
     process.exit(2);
   }
+  await ensureNodePluginsLoaded({ builderRoot });
   let envelope: SequenceVerdict;
   try { envelope = verdict(JSON.parse(fs.readFileSync(source === '-' ? 0 : source, 'utf8'))); }
   catch (error) {
@@ -54,4 +64,4 @@ function main(args: string[]): void {
   process.exit(envelope.problems.length ? 1 : 0);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (isMain) await main(process.argv.slice(2));

@@ -687,7 +687,7 @@ test('diagnostic tint skips hidden belt end markers and scopes movers/receivers 
       }),
     },
     './core/thumb-backdrop.js': { paintRenderOverThumbnailBackdrop: () => {} },
-    './core/frame-scene.js': { syncFrameLayer: () => {} },
+    './core/project-plugins.js': { syncCameraLayers: () => {} },
     './core/appearance.js': { applyLight: () => {} },
     './core/sequence.js': { stepMotionInvolved: () => ['occ|mover_a'] },
     './core/instance.js': { invalidate: () => {} },

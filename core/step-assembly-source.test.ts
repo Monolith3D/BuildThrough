@@ -289,6 +289,8 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     assert.match(assembled.fileName, /-A\.step$/, 'STEP filename stays Build A after switching to Build B before assembleBuildStep');
 
     // 1b. Frame adapter snapshot isolation: mutating cfgSize, MATRIX_STATE.MAT, and PROJECT_STATE.DS after capture preserves the captured 250x250 frame build.
+    const { ensureBrowserPlugins } = await import('./project-plugins.js');
+    await ensureBrowserPlugins('generator:frame');
     const frameMatrix: MatrixDocument = {
       schema: 2,
       axes: [{ id: 'with_gantry', label: 'Gantry', values: [{ code: 'N', label: 'No', default: true }] }],

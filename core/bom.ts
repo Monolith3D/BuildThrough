@@ -15,9 +15,8 @@ import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, i
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
 import { contributorSets, includedContributors, selectedContributorOccurrences } from './contributors.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
-import { FRAME_GROUP_INCLUDE, FRAME_KEY_PREFIX, bomName, carriesOwnGantry, frameBuild, frameBuildLines, frameGenerated, placementGroup, type FrameBuild } from './frame-build.js';
-import { plateSection, type PlateOutline, type SectionCurve } from './frame-geometry.js';
-import type { FramePlacement } from './frame-placement.js';
+import { generatorBomLines, generatorCutFiles } from './project-plugins.js';
+import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument } from './part-names.js';
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
@@ -548,14 +547,7 @@ export function memberBomRows(member: BomMember): BomItem[] {
 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
 const partOf = (parts: BuildPart[], include: string) => parts.find(part => part.fields.includes(include));
-function currentFrameBuild() {
-  if (!frameGenerated()) return null;
-  try {
-    return frameBuild(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg || {}, CONFIGURATION_STATE.cfgSize, { ownGantry: carriesOwnGantry() });
-  } catch (_) {
-    return null;
-  }
-}
+const generatorContext = () => ({ dataset: PROJECT_STATE.DS, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, cfgSize: CONFIGURATION_STATE.cfgSize });
 
 export function currentBomRows(): BomItem[] {
   const parts = buildParts();
@@ -563,11 +555,10 @@ export function currentBomRows(): BomItem[] {
   const guide = parts.find(part => part.guide);
   if (!guide) ST._bomNativeIssue = null;
   const own = guide ? memberBomRows(ownerBomMember()).map(row => ({ ...row, section: guide.label })) : [];
-  const build = currentFrameBuild();
-  const frame = build ? frameBuildLines(build).flatMap(line => {
+  const generated = generatorBomLines(generatorContext()).flatMap(line => {
     const part = partOf(parts, line.include);
-    return part ? [{ name: line.name, quantity: line.quantity, category: 'self-sourced', componentId: FRAME_KEY_PREFIX + (line.piece || line.name), section: part.label }] : [];
-  }) : [];
+    return part ? [{ name: line.name, quantity: line.quantity, category: line.category || 'self-sourced', componentId: line.componentId, section: part.label }] : [];
+  });
   const mods = includedContributors().flatMap(({ part, contributor }) => {
     const sets = contributorSets(contributor);
     return sets ? memberBomRows({
@@ -575,18 +566,18 @@ export function currentBomRows(): BomItem[] {
       occurrences: selectedContributorOccurrences(contributor), geometryMeta: {}, material: '', cfg: contributor.config, sets
     }).map(row => ({ ...row, section: part.label })) : [];
   });
-  return [...own, ...frame, ...mods];
+  return [...own, ...generated, ...mods];
 }
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
-  const parts = buildParts(), build = parts ? currentFrameBuild() : null;
-  const frame = parts && build ? frameCutFiles(build).flatMap(file => {
+  const parts = buildParts();
+  const generated = parts ? generatorCutFiles(generatorContext()).flatMap(file => {
     const part = partOf(parts, file.include);
     return part ? [{ folder: part.label + '/DXFs', name: file.name, text: file.text }] : [];
   }) : [];
   const sheets = currentBomRows().flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
   const taken = new Set<string>();
-  return [...frame, ...sheets].map(file => {
+  return [...generated, ...sheets].map(file => {
     const stem = file.name.slice(0, -4).replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').replace(/^[\s.]+|[\s.]+$/g, '') || 'sheet';
     const base = (/^(?:con|conin\$|conout\$|prn|aux|nul|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])[ \t]*(?:\.|$)/i.test(stem) ? '_' : '') + stem;
     let name = base + '.dxf';
@@ -993,32 +984,4 @@ export function validateBomDocument(doc: unknown): string[] {
   }
   problems.push(...checkOpt(doc, '', 'rules', validateBomRules));
   return problems;
-}
-
-const DXF_PLATES: readonly FramePlacement['kind'][] = ['panel', 'door-panel', 'gasket', 'gasket-strip'];
-const dxfNum = (v: number) => String(round3(v));
-function dxfEntity(curve: SectionCurve, du: number, dv: number): string[] {
-  if (curve.t === 'line') return ['0', 'LINE', '8', '0', '10', dxfNum(curve.a[0] + du), '20', dxfNum(curve.a[1] + dv), '30', '0', '11', dxfNum(curve.b[0] + du), '21', dxfNum(curve.b[1] + dv), '31', '0'];
-  if (curve.t === 'circle') return ['0', 'CIRCLE', '8', '0', '10', dxfNum(curve.c[0] + du), '20', dxfNum(curve.c[1] + dv), '30', '0', '40', dxfNum(curve.r)];
-  const [[ax, ay], [mx, my], [bx, by]] = [curve.a, curve.m, curve.b];
-  const s = (x: number, y: number) => x * x + y * y;
-  const d = 2 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my));
-  const cx = (s(ax, ay) * (my - by) + s(mx, my) * (by - ay) + s(bx, by) * (ay - my)) / d;
-  const cy = (s(ax, ay) * (bx - mx) + s(mx, my) * (ax - bx) + s(bx, by) * (mx - ax)) / d;
-  const ang = (x: number, y: number) => (Math.round(Math.atan2(y - cy, x - cx) * 180 / Math.PI * 1e6) / 1e6 + 360) % 360;
-  const [from, to] = (mx - ax) * (by - ay) - (my - ay) * (bx - ax) > 0 ? [ang(ax, ay), ang(bx, by)] : [ang(bx, by), ang(ax, ay)];
-  return ['0', 'ARC', '8', '0', '10', dxfNum(cx + du), '20', dxfNum(cy + dv), '30', '0', '40', dxfNum(Math.hypot(ax - cx, ay - cy)), '50', dxfNum(from), '51', dxfNum(to <= from ? to + 360 : to)];
-}
-const plateDxf = (plate: PlateOutline) => ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...plateSection(plate).curves.flatMap(c => dxfEntity(c, plate.widthMm / 2, plate.heightMm / 2)), '0', 'ENDSEC', '0', 'EOF'].join('\n') + '\n';
-export function frameCutFiles(build: FrameBuild): { name: string; text: string; quantity: number; include: string }[] {
-  const files = new Map<string, { name: string; text: string; quantity: number; include: string }>();
-  for (const item of build.placements) {
-    if (!DXF_PLATES.includes(item.kind) || !item.panel) continue;
-    const group = placementGroup(item);
-    if (group === 'printer-gantry') continue;
-    const name = bomName(item, build.partNames), found = files.get(name);
-    if (found) found.quantity++;
-    else files.set(name, { name: name + '.dxf', text: plateDxf(item.panel), quantity: 1, include: FRAME_GROUP_INCLUDE[group] });
-  }
-  return [...files.values()];
 }

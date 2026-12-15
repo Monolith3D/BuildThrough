@@ -27,8 +27,10 @@ import { configureRegistryBackupRoot } from '../pipeline/dataset_registry_write.
 import { LOCAL_SETTINGS_NAME, localShare, mergeLocalBuilderSettings } from './dataset_documents.ts';
 import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, builderFile, builderRegistry, dataArea, documentPath, folderName, projectSource, projectsRoots, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
 import { loadTheme, themePage, themeSettings, type SiteTheme } from './theme.ts';
+import { PLUGINS_DIR, loadPlugins, pluginBrowserFile, pluginsPage, type SitePlugin } from './plugins.ts';
+import { ensureNodePluginsLoaded } from './plugin_runtime.ts';
 import { threePackageFile } from '../pipeline/three_package.ts';
-import { PART_STEP_DIR, partStepFile } from '../pipeline/frame_hardware_steps.ts';
+import { PART_STEP_DIR, hardwarePackStepFile } from '../pipeline/standard_components.ts';
 
 type Dict = Record<string, unknown>;
 
@@ -95,7 +97,7 @@ function configuredCatalogueStore(): CatalogueStore | null {
   return configuredCatalogue;
 }
 
-const SHARE_RUNTIME = ['builder.html', 'favicon.svg', 'builder/', 'core/', 'assets/', 'vendor/three/'];
+const SHARE_RUNTIME = ['builder.html', 'favicon.svg', 'builder/', 'core/', 'assets/', 'vendor/three/', PLUGINS_DIR];
 const SHARE_COMMON = [BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.rules, BUILDER_FILES.library];
 const SHARE_GLOBAL_LOOK = path.posix.basename(BUILDER_FILES.globalLook, '.json');
 const DEFAULT_GLOBAL_LOOK: Dict = { version: 2, _rev: 0, exposure: 1, env: 1, mats: {}, materialNames: {}, light: {}, lightV: 10, matV: 7 };
@@ -163,7 +165,7 @@ const rootDirs = (root: string) => ({
 
 export const appState = {
   processStartedAt: runtime().time(), serveScriptMtimeAtStart: mtimeSeconds(SERVE_SCRIPT, true), ...rootDirs(APP_DIR),
-  readonly: false, shared: null as string[] | null, serverBound: false, extensionSpecs: [] as string[], theme: null as SiteTheme | null,
+  readonly: false, shared: null as string[] | null, serverBound: false, extensionSpecs: [] as string[], theme: null as SiteTheme | null, plugins: [] as SitePlugin[],
 };
 
 export interface CarriedState {
@@ -173,17 +175,19 @@ export interface CarriedState {
   shared: string[] | null;
   extensionSpecs: string[];
   theme?: string | null;
+  plugins?: string[];
 }
 
 export const exportState = (): CarriedState => ({
   processStartedAt: appState.processStartedAt, serveScriptMtimeAtStart: appState.serveScriptMtimeAtStart,
-  readonly: appState.readonly, shared: appState.shared, extensionSpecs: [...appState.extensionSpecs], theme: appState.theme?.dir ?? null,
+  readonly: appState.readonly, shared: appState.shared, extensionSpecs: [...appState.extensionSpecs],
+  theme: appState.theme?.dir ?? null, plugins: appState.plugins.map(plugin => plugin.dir),
 });
 
 export function adoptState(carried: CarriedState): Dict {
   appState.processStartedAt = carried.processStartedAt;
   appState.serveScriptMtimeAtStart = carried.serveScriptMtimeAtStart;
-  configureServerMode({ readonly: carried.readonly, shared: carried.shared, theme: carried.theme ?? null });
+  configureServerMode({ readonly: carried.readonly, shared: carried.shared, theme: carried.theme ?? null, plugins: carried.plugins ?? [] });
   appState.extensionSpecs = [...(carried.extensionSpecs ?? [])];
   const mount = configureBuilderDataRoot(APP_DIR);
   appState.serverBound = true;
@@ -193,11 +197,14 @@ export function adoptState(carried: CarriedState): Dict {
 export function lanCompanionPlan(options: { readonly: boolean; lanPort: number | null; share?: readonly string[] }): string[] | null {
   if (options.readonly || options.lanPort === null || Math.trunc(options.lanPort) <= 0) return null;
   return [process.execPath, SERVE_SCRIPT, '--host', '0.0.0.0', '--port', String(Math.trunc(options.lanPort)), '--readonly',
-  ...(options.share ?? []).flatMap(dataset => ['--share', dataset]), ...(appState.theme ? ['--theme', appState.theme.dir] : [])];
+  ...(options.share ?? []).flatMap(dataset => ['--share', dataset]),
+  ...(appState.theme ? ['--theme', appState.theme.dir] : []),
+  ...appState.plugins.flatMap(plugin => ['--plugins', plugin.dir])];
 }
 
-export function configureServerMode(options: { readonly?: boolean; shared?: readonly string[] | null; theme?: string | null } = {}): void {
+export function configureServerMode(options: { readonly?: boolean; shared?: readonly string[] | null; theme?: string | null; plugins?: readonly string[] | null } = {}): void {
   appState.theme = options.theme ? loadTheme(APP_DIR, options.theme) : null;
+  appState.plugins = options.plugins?.length ? loadPlugins(options.plugins) : [];
   appState.shared = options.shared == null ? null : [...options.shared];
   appState.readonly = Boolean(options.readonly) || appState.shared !== null;
   localShare.datasets = appState.shared === null ? null : new Set(appState.shared);
@@ -267,9 +274,14 @@ export const extensionServices = (): extensions.HostServices => ({
   errors: { AuthorizationError, OSError: FileSystemError, RuntimeError: OperationError, StaleRevError, ValueError: InputError },
 });
 
+export async function startPlugins(): Promise<void> {
+  await ensureNodePluginsLoaded({ plugins: appState.plugins });
+}
+
 export async function startExtensions(specs: readonly string[]): Promise<string[]> {
   extensions.resetExtensions();
   appState.extensionSpecs = [...specs];
+  await startPlugins();
   if (!specs.length) return [];
   if (appState.readonly) return [`  ext     ${specs.length} extension(s) not loaded: this server is read-only`];
   const loaded = await extensions.loadExtensions(specs, extensionServices());
@@ -748,12 +760,22 @@ class BuilderRequest {
     }
     if (samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {
       const themed = appState.theme ? themePage(readText(target), appState.theme) : readText(target);
-      this.sendBytes(200, guessType(target), injectAbsentFiles(themed, this.absentOptionalFiles()), withBody);
+      const plugged = pluginsPage(themed, appState.plugins);
+      this.sendBytes(200, guessType(target), injectAbsentFiles(plugged, this.absentOptionalFiles()), withBody);
       return;
     }
     const served = isInside(target, APP_DIR) ? slashRelative(target, APP_DIR) : '';
+    if (served.startsWith(PLUGINS_DIR)) {
+      const file = pluginBrowserFile(served, appState.plugins);
+      if (file === null) {
+        this.sendError(404, 'File not found');
+        return;
+      }
+      this.sendBytes(200, file.contentType, file.bytes, withBody);
+      return;
+    }
     if (served.startsWith(PART_STEP_DIR)) {
-      const body = partStepFile(served);
+      const body = hardwarePackStepFile(served);
       if (body === null) {
         this.sendError(404, 'File not found');
         return;
@@ -925,6 +947,7 @@ async function prepareBuilderCode(): Promise<void> {
   const broken = Object.keys(report.failed);
   if (broken.length) throw new Error(`Browser code does not compile: ${broken.join(', ')}. Fix the reported TypeScript errors and retry.`);
   try {
+    await ensureNodePluginsLoaded({ plugins: appState.plugins });
     await refreshAll();
     await gateReady();
   }

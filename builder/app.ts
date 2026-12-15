@@ -20,7 +20,8 @@ import { SETTINGS_STATE } from '../core/state-settings.js';
 import { at, must } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
 import { DATASETS, type DatasetRow } from '../core/datasets.js';
-import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadContributorDataset, loadDataset, loadedFrameSceneBoxKey, registerContributors, setBuildState, syncLoadedFrameLayer } from '../core/boot.js';
+import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadContributorDataset, loadDataset, registerContributors, setBuildState } from '../core/boot.js';
+import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
 import { setParametricHooks } from '../core/parametric-scene.js';
 import { loadBuilderProject } from '../core/builder-project.js';
 import { builderSourceRevisions, installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
@@ -160,10 +161,10 @@ async function loadBuilderSequence(options: GuideLoadOwnership): Promise<{ nStep
       throw new Error('Builder sequence unavailable: ' + (error instanceof Error ? error.message : String(error)));
     }
   }
-  if (sequenceSmartObjects(sequence).some(({ record }) => record.kind === 'frame-context')) {
-    const fc = await import('../core/frame-context-driver.js');
-    fc.setFrameContextHooks({ ready: refreshBuild });
-    await fc.prepareFrameContexts(sequence);
+  const contextKinds = new Set(sequenceSmartObjects(sequence).filter(({ record }) => record.context !== undefined || isContextGeneratorKind(record.kind)).map(({ record }) => record.kind));
+  for (const kind of contextKinds) {
+    await ensureBrowserPlugins('context:' + kind);
+    await contextGeneratorByKind(kind)?.prepareBrowser?.({ onReady: refreshBuild, sequence });
   }
   if (!options.owns()) throw new Error('Assembly load superseded');
   commit(sequence, doc, loaded.staticFallback);
@@ -366,7 +367,7 @@ function setBuild(spec: BuildSpec | null): void {
     applyBuildVisibility();
     fitAll();
     if (ST.renderer) {
-      syncLoadedFrameLayer(ST.camera);
+      syncCameraLayers(ST.camera);
       ST.renderer.render(ST.scene, ST.camera);
     }
   }
@@ -471,13 +472,13 @@ function exitConfig(configured = true, openBuilder = true) {
 function applyCfgPreview(fit = false): void {
   clearFaceHighlights();
   if (!MATRIX_STATE.MAT) return;
-  const framedBox = loadedFrameSceneBoxKey(), sizedBox = configureSizingBoxKey();
+  const framedBox = sceneGeneratorBoxKey(), sizedBox = configureSizingBoxKey();
   if (!configureShowcase.preserveSpinningView(() => applyMatrixBuild())) return;
   if (fit) {
     ST._resizeDirty = true;
     try { fitConfigureView(); } catch (_) {}
   }
-  else if (loadedFrameSceneBoxKey() !== framedBox || configureSizingBoxKey() !== sizedBox) {
+  else if (sceneGeneratorBoxKey() !== framedBox || configureSizingBoxKey() !== sizedBox) {
     if (!ST.camera || !ST.controls) { try { fitConfigureView(); } catch (_) {} }
     else {
       const direction = ST.camera.position.clone().sub(ST.controls.target);

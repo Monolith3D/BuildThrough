@@ -13,117 +13,21 @@
     "core/frame-placement.ts",
     "core/frame-scene.ts",
     "core/gantry-sizing.ts",
-    "core/generated-member-specs.ts",
-    "core/generated-members.ts",
+    "core/legacy-project-plugin.ts",
     "core/printer-config.ts",
     "core/printer-gantry.ts",
     "core/step-assembly/adapters/frame.ts",
     "core/step-assembly/adapters/sized-subassemblies.ts",
     "pipeline/build_printer_projects.ts",
     "pipeline/frame_hardware_steps.ts",
-    "scripts/generated_members_cache.ts"
+    "server/legacy_project_plugin.ts"
   ],
   "importers": {
-    "builder/app-frame-loop.ts": [
-      "core/frame-scene.ts"
+    "core/project-plugins.ts": [
+      "core/legacy-project-plugin.ts"
     ],
-    "builder/app-playback.ts": [
-      "core/frame-scene.ts"
-    ],
-    "builder/app-stage-nav.ts": [
-      "core/frame-scene.ts"
-    ],
-    "builder/app.ts": [
-      "core/frame-context-driver.ts"
-    ],
-    "builder/bom-details.ts": [
-      "core/frame-build.ts"
-    ],
-    "core/bom.ts": [
-      "core/frame-build.ts",
-      "core/frame-geometry.ts",
-      "core/frame-placement.ts"
-    ],
-    "core/boot.ts": [
-      "core/belt-driver/xy_belt_model.ts",
-      "core/belt-driver/z_belt_model.ts",
-      "core/frame-geometry.ts",
-      "core/frame-scene.ts",
-      "core/generated-members.ts",
-      "core/printer-gantry.ts"
-    ],
-    "core/config-resolve.ts": [
-      "core/printer-config.ts"
-    ],
-    "core/config-ui.ts": [
-      "core/printer-config.ts"
-    ],
-    "core/configure-document.ts": [
-      "core/frame-context.ts"
-    ],
-    "core/configure-sizing.ts": [
-      "core/frame-config.ts",
-      "core/gantry-sizing.ts"
-    ],
-    "core/consumer-thumbs.ts": [
-      "core/frame-scene.ts"
-    ],
-    "core/contributors.ts": [
-      "core/frame-build.ts",
-      "core/frame-config.ts",
-      "core/frame-model.ts",
-      "core/frame-placement.ts"
-    ],
-    "core/narration-duplicates.ts": [
-      "core/frame-context.ts"
-    ],
-    "core/stage-timeline.ts": [
-      "core/frame-context.ts"
-    ],
-    "core/step-assembly/adapters/index.ts": [
-      "core/frame-build.ts",
-      "core/step-assembly/adapters/frame.ts",
-      "core/step-assembly/adapters/sized-subassemblies.ts"
-    ],
-    "core/step-assembly/assembler.ts": [
-      "core/frame-geometry.ts"
-    ],
-    "pipeline/package_builder_deploy.ts": [
-      "pipeline/frame_hardware_steps.ts"
-    ],
-    "pipeline/step_obj_import.ts": [
-      "core/frame-geometry.ts",
-      "pipeline/frame_hardware_steps.ts"
-    ],
-    "server/frames/headless_builder.ts": [
-      "core/frame-context.ts"
-    ],
-    "server/frames/studio_checkout.ts": [
-      "core/frame-model.ts",
-      "core/frame-scene.ts",
-      "core/generated-members.ts"
-    ],
-    "server/joins/api.ts": [
-      "pipeline/frame_hardware_steps.ts"
-    ],
-    "server/joins/camera_check.ts": [
-      "core/frame-context.ts"
-    ],
-    "server/joins/compile.ts": [
-      "core/frame-context.ts"
-    ],
-    "server/joins/model.ts": [
-      "core/frame-context.ts",
-      "core/frame-model.ts"
-    ],
-    "server/joins/resolve.ts": [
-      "core/frame-context.ts"
-    ],
-    "server/joins/solidcraft.ts": [
-      "pipeline/frame_hardware_steps.ts"
-    ],
-    "server/studio_app.ts": [
-      "pipeline/frame_hardware_steps.ts"
+    "server/plugin_runtime.ts": [
+      "server/legacy_project_plugin.ts"
     ]
   }
 }

@@ -1,7 +1,6 @@
-import type { HardwarePart } from './frame-hardware.js';
-
+export type MemberFastenerPart = 'M3x8 SHCS' | 'T-nut M3';
 export type MemberRotation = readonly (readonly number[])[];
-interface MemberFastener { part: HardwarePart; library: string }
+interface MemberFastener { part: MemberFastenerPart; library: string }
 
 export interface MemberSpec {
   comp: string;

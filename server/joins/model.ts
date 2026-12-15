@@ -1,9 +1,8 @@
 import { GIZMO_FACES, authoredGizmoView, type CameraDirection, type GizmoFace } from '../../core/gizmo-views.ts';
 import { GIZMO_VIEW_SYNTAX, normalizeCameraView } from './views.ts';
 import { isPhaseName, type PhaseName } from '../../core/primitives.js';
-import { FRAME_CONTEXT_GENERATOR, frameContextRegionProblems, frameContextStandoffProblems, type FrameContextRegion } from '../../core/frame-context.js';
+import { contextGenerator, registeredContextGeneratorIds } from '../../core/project-plugins.js';
 import type { SceneCells } from '../../core/scene-assets.ts';
-import type { PanelRole } from '../../core/frame-model.js';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
@@ -117,11 +116,11 @@ interface ContextParticipant {
   clip?: boolean
 }
 interface InspectionContext {
-  generator?: typeof FRAME_CONTEXT_GENERATOR;
-  region?: FrameContextRegion;
+  generator?: string;
+  region?: unknown;
   choices?: Record<string, string>;
   compare?: Record<string, string>;
-  standoff?: Partial<Record<PanelRole, number>>;
+  standoff?: Record<string, number>;
   subjects?: string[];
   buildCells?: SceneCells;
   participants?: ContextParticipant[];
@@ -866,17 +865,26 @@ function normalizeAcceptance(value: unknown): Acceptance | null {
 }
 
 function normalizeContext(value: unknown, join: string | undefined, problems: Problem[]): InspectionContext | null {
-  const rec = checkObj(value, FIELDS.context, 'context', 'context is {generator: "frame", region, choices?, standoff?, subjects?, reason}', problems, join);
+  const rec = checkObj(value, FIELDS.context, 'context', 'context is {generator, region, choices?, standoff?, subjects?, reason}', problems, join);
   if (!rec) return null;
   const before = problems.length;
   const hasGen = rec['generator'] !== undefined;
   const cells = rec['buildCells'];
   const participants: ContextParticipant[] = [];
   const ids = new Set<string>();
+  const gen = hasGen ? contextGenerator(rec['generator']) : null;
+  let declared: ReturnType<NonNullable<typeof gen>['normalizeDeclared']> | null = null;
   if (hasGen) {
-    if (rec['generator'] !== FRAME_CONTEXT_GENERATOR) shape(problems, join, `context.generator names the generated design it shows: ${FRAME_CONTEXT_GENERATOR} (the Printer's frame and panels)`);
-    for (const m of frameContextRegionProblems(rec['region'])) shape(problems, join, 'context.' + m);
-  } else if (['region', 'choices', 'compare', 'standoff', 'subjects'].some(k => rec[k] !== undefined)) shape(problems, join, 'context frame fields need generator: "frame"');
+    if (!gen) {
+      const known = registeredContextGeneratorIds();
+      shape(problems, join, known.length
+        ? `context.generator names a registered context generator (${known.join(', ')})`
+        : 'context.generator names a registered context generator, none are loaded');
+    } else {
+      declared = gen.normalizeDeclared(rec);
+      for (const m of declared.problems) shape(problems, join, m.startsWith('context.') ? m : 'context.' + m);
+    }
+  } else if (['region', 'choices', 'compare', 'standoff', 'subjects'].some(k => rec[k] !== undefined)) shape(problems, join, 'context generator fields need context.generator');
   if (cells !== undefined && !isNonEmptyRecord(cells, m => isNonEmptyRecord(m, v => v === 'need' || v === 'out'))) shape(problems, join, 'context.buildCells names native matrix cells with need or out');
   if (rec['participants'] !== undefined) {
     if (!Array.isArray(rec['participants']) || !rec['participants'].length) shape(problems, join, 'context.participants is a non-empty list of {id, source, offset?, clip?}');
@@ -904,20 +912,18 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
   const compare = rec['compare'];
   const subjects = rec['subjects'];
   const reason = nonEmptyString(rec['reason']);
-  for (const m of frameContextStandoffProblems(rec['standoff'])) shape(problems, join, 'context.' + m);
   checkRules(problems, join, [
     [!hasGen && !participants.length, 'context needs a generator or read-only participants'],
     [choices !== undefined && !isNonEmptyRecord(choices, isNonEmptyStr), 'context.choices is {question id of the generator\'s tree: value code}'],
     [compare !== undefined && !isNonEmptyRecord(compare, isNonEmptyStr), 'context.compare is {host question id: the value code the compared build has}'],
-    [subjects !== undefined && !isNonEmptyList(subjects, isNonEmptyStr), 'context.subjects is a non-empty list of frame roles (vertical, door-vertical, back, ...)'],
+    [subjects !== undefined && !isNonEmptyList(subjects, isNonEmptyStr), 'context.subjects is a non-empty list of generated roles'],
     [!reason, 'context.reason says what the scene shows it for (the source page)'],
   ]);
   if (problems.length > before) return null;
-  const region = rec['region'] as FrameContextRegion;
   return {
-    ...(hasGen ? { generator: FRAME_CONTEXT_GENERATOR, region: { at: region.at, from: [...region.from], to: [...region.to] } } : {}),
+    ...(gen ? { generator: gen.id, ...(declared?.region !== undefined ? { region: declared.region } : {}) } : {}),
     ...(choices !== undefined ? { choices: { ...(choices as Record<string, string>) } } : {}), ...(compare !== undefined ? { compare: { ...(compare as Record<string, string>) } } : {}),
-    ...(rec['standoff'] !== undefined ? { standoff: { ...(rec['standoff'] as Partial<Record<PanelRole, number>>) } } : {}), ...(subjects !== undefined ? { subjects: [...new Set(subjects as string[])] } : {}),
+    ...(declared?.standoff !== undefined ? { standoff: declared.standoff } : {}), ...(subjects !== undefined ? { subjects: [...new Set(subjects as string[])] } : {}),
     ...(participants.length ? { participants } : {}), ...(cells !== undefined ? { buildCells: cells as SceneCells } : {}), reason: reason as string,
   };
 }

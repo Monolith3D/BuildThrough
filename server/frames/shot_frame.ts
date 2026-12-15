@@ -59,9 +59,9 @@ export function captureReferenceFrameJs(options: { width: number; height: number
   });
   return `(async()=>{
   const cfg=${payload}, imp=async s=>await import(s);
-  const [THREE,{ST},{MODEL_STATE},{CURSOR_STATE},{SEQUENCE_STATE},{applyReferenceFov},{matchOrthographic},{createThumbCaptureTarget},{paintRenderOverThumbnailBackdrop},{syncFrameLayer},{applyLight},{stepMotionInvolved},{invalidate},nav,hl]=await Promise.all([
+  const [THREE,{ST},{MODEL_STATE},{CURSOR_STATE},{SEQUENCE_STATE},{applyReferenceFov},{matchOrthographic},{createThumbCaptureTarget},{paintRenderOverThumbnailBackdrop},{syncCameraLayers},{applyLight},{stepMotionInvolved},{invalidate},nav,hl]=await Promise.all([
     'three','./core/state.js','./core/state-model.js','./core/state-cursor.js','./core/state-sequence.js','./core/reference-frame.js','./core/viewport-safe.js',
-    './core/thumb-target.js','./core/thumb-backdrop.js','./core/frame-scene.js','./core/appearance.js','./core/sequence.js','./core/instance.js','./builder/app-stage-nav.js','./builder/app-highlight.js',
+    './core/thumb-target.js','./core/thumb-backdrop.js','./core/project-plugins.js','./core/appearance.js','./core/sequence.js','./core/instance.js','./builder/app-stage-nav.js','./builder/app-highlight.js',
   ].map(imp));
   const W=cfg.width, H=cfg.height, aspect=W/H, camP=ST.cameraP, camO=ST.camera instanceof THREE.OrthographicCamera?ST.camera:null;
   const fitAspect0=ST.fitAspect, aspect0=camP.aspect, fov0=camP.fov, viewP0=camP.view?{...camP.view}:null;
@@ -108,7 +108,7 @@ export function captureReferenceFrameJs(options: { width: number; height: number
         if(instances&&typeof instances.values==='function') for(const inst of instances.values()) for(const mesh of inst&&inst.meshes||[]) swapMesh(mesh,role);
       }
     } else hl.clearMoveHighlight();
-    ST.scene.background=null; ST.renderer.setClearColor(0x000000,0); syncFrameLayer(ST.camera); applyLight();
+    ST.scene.background=null; ST.renderer.setClearColor(0x000000,0); syncCameraLayers(ST.camera); applyLight();
     const buf=target.capture(ST.scene,ST.camera), cv=document.createElement('canvas'), fg=document.createElement('canvas');
     cv.width=fg.width=W; cv.height=fg.height=H;
     const ctx=cv.getContext('2d'), fgCtx=fg.getContext('2d');
@@ -126,7 +126,7 @@ export function captureReferenceFrameJs(options: { width: number; height: number
     if(camO&&ortho0){ Object.assign(camO,ortho0.s); camO.position.copy(ortho0.pos); restoreView(camO,ortho0.view); camO.updateProjectionMatrix(); }
     ST.scene.background=oldBg; ST.renderer.setRenderTarget(oldTarget); ST.renderer.setClearColor(oldClear,oldAlpha);
     if(!cfg.tint) hl.updateMoveHighlight();
-    syncFrameLayer(ST.camera); applyLight(); invalidate();
+    syncCameraLayers(ST.camera); applyLight(); invalidate();
   }
 })()`;
 }

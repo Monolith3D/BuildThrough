@@ -11,6 +11,9 @@ import { upOf } from '../server/frames/camera_frame.ts';
 export { upOf };
 import { registryDocument } from '../server/dataset_documents.ts';
 import { PROJECTS_ENV, bundlePath, projectCheckFile, projectFile, projectFolders, sourceFile } from '../server/project_files.ts';
+import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
+import { profilePluginFolders } from './site.ts';
 import { TRUNK_REF, gitText, withProjects } from './script_utils.ts';
 
 type Json = Record<string, unknown>;
@@ -89,6 +92,7 @@ export const cameraPathModule = (root: string): string => {
 
 async function play(root: string, dataset: string, wanted: string[] | null): Promise<{ total: number; sequenceSha256: string; played: Played }> {
   const folders = projectFoldersAt();
+  await ensureNodePluginsLoaded({ builderRoot: root });
   return withProjects(folders, async () => {
     const row = registryAt(root, folders).datasets[dataset];
     if (!row) throw new Error(`${dataset} is not in ${root}'s registry`);
@@ -113,6 +117,8 @@ function playIn(root: string, dataset: string, codes: string[] | null, scratch: 
   const command = [process.execPath, '--max-old-space-size=6144', path.join(ROOT, 'scripts', 'played_cameras.ts'), 'play', '--root', root, '--dataset', dataset, '--out', out, ...(codes ? ['--codes', list] : [])];
   const env = { ...process.env };
   if (folders.length) env[PROJECTS_ENV] = folders.join(path.delimiter); else delete env[PROJECTS_ENV];
+  const plugins = pluginsRoots();
+  if (plugins.length) env[PLUGINS_ENV] = plugins.join(path.delimiter);
   run(process.platform === 'win32' ? command : ['nice', '-n', '10', ...command], { cwd: root, env });
   return JSON.parse(fs.readFileSync(out, 'utf8')) as Awaited<ReturnType<typeof play>>;
 }
@@ -234,31 +240,37 @@ function atRef<T>(ref: string | null, scratch: string, folders: readonly string[
 }
 
 export async function main(argv: string[]): Promise<number> {
-  const args = new CliParser('played_cameras.ts', 'Compare the cameras released guides play with their pins or a base.')
-    .positional('command', { choices: ['check', 'compare', 'record', 'play'] })
-    .option('--projects', { action: 'append', help: 'project folder or root (repeatable)' })
-    .option('--site', { help: 'site profile naming local project folders' })
-    .option('--only', { help: 'one dataset' })
-    .option('--base', { default: TRUNK_REF, help: 'compare: the ref played against this checkout' })
-    .option('--at', { help: 'record: the ref to record at (default this checkout)' })
-    .option('--pins', { help: 'override folder of pins (default: each project folder)' })
-    .option('--all', { action: 'store_true', help: 'one line per configuration and step, not per step' })
-    .option('--root', { help: 'play: the checkout that plays' })
-    .option('--dataset', { help: 'play: the dataset' })
-    .option('--codes', { help: 'play: a JSON list of configurations (default the cover)' })
-    .option('--out', { help: 'play: where its cameras are written' })
-    .parse(argv);
-  if (args.command === 'play') {
-    const codes = args.codes ? JSON.parse(fs.readFileSync(String(args.codes), 'utf8')) as string[] : null;
-    fs.writeFileSync(String(args.out), JSON.stringify(await play(path.resolve(String(args.root)), String(args.dataset), codes)));
-    return 0;
-  }
-  const cliProjects = args.projects as string[] | null;
-  return withProjects(cliProjects?.length ? cliProjects : null, () => {
-    const only = args.only as string | null;
-    const dir = args.pins ? path.resolve(String(args.pins)) : null;
-    const all = Boolean(args.all);
-    const site = args.site ? path.resolve(String(args.site)) : null;
+  const savedPlugins = process.env[PLUGINS_ENV];
+  try {
+    const args = new CliParser('played_cameras.ts', 'Compare the cameras released guides play with their pins or a base.')
+      .positional('command', { choices: ['check', 'compare', 'record', 'play'] })
+      .option('--projects', { action: 'append', help: 'project folder or root (repeatable)' })
+      .option('--site', { help: 'site profile naming local project folders' })
+      .option('--only', { help: 'one dataset' })
+      .option('--base', { default: TRUNK_REF, help: 'compare: the ref played against this checkout' })
+      .option('--at', { help: 'record: the ref to record at (default this checkout)' })
+      .option('--pins', { help: 'override folder of pins (default: each project folder)' })
+      .option('--all', { action: 'store_true', help: 'one line per configuration and step, not per step' })
+      .option('--root', { help: 'play: the checkout that plays' })
+      .option('--dataset', { help: 'play: the dataset' })
+      .option('--codes', { help: 'play: a JSON list of configurations (default the cover)' })
+      .option('--out', { help: 'play: where its cameras are written' })
+      .parse(takePluginsOption(argv));
+    if (args.command === 'play') {
+      const codes = args.codes ? JSON.parse(fs.readFileSync(String(args.codes), 'utf8')) as string[] : null;
+      fs.writeFileSync(String(args.out), JSON.stringify(await play(path.resolve(String(args.root)), String(args.dataset), codes)));
+      return 0;
+    }
+    const cliProjects = args.projects as string[] | null;
+    return withProjects(cliProjects?.length ? cliProjects : null, () => {
+      const only = args.only as string | null;
+      const dir = args.pins ? path.resolve(String(args.pins)) : null;
+      const all = Boolean(args.all);
+      const site = args.site ? path.resolve(String(args.site)) : null;
+      if (site && !pluginsRoots().length) {
+        const sitePlugins = profilePluginFolders(site);
+        if (sitePlugins.length) configurePlugins(sitePlugins);
+      }
     const folders = projectFoldersAt(site);
     if (!folders.length && !only) {
       console.log('played cameras: skipped, no project folders given (pass --projects, --site or set BUILDER_RELEASED_PROJECTS)');
@@ -311,7 +323,11 @@ export async function main(argv: string[]): Promise<number> {
     } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
     console.log(`played cameras ${failed ? 'DIFFER' : 'identical'}`);
     return failed ? 1 : 0;
-  });
+    });
+  } finally {
+    if (savedPlugins === undefined) delete process.env[PLUGINS_ENV];
+    else process.env[PLUGINS_ENV] = savedPlugins;
+  }
 }
 
 runCli(import.meta.url, main);
