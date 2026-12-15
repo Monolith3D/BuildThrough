@@ -37,6 +37,10 @@ declares.
   its own model (`at`, `rotate`).
 - In a combined build the stack is drawn at every seat the base's choices offer, and the BOM and downloads count one
   set per seat. The add-on's other parts are neither drawn nor counted. Shown alone, the add-on is unchanged.
+- An add-on's `pin` sets its fields in a combined build. A field may instead follow a base field:
+  `{ "from": "<base field>", "map": { "<base value>": ["<add-on value>"] } }`. Each base value needs an entry, and
+  each entry is a list. The combined build rules out the add-on values its base value does not list, and any add-on
+  option that would leave none of them. It hides values no entry lists.
 
 ## How the graph works
 

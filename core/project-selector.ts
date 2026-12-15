@@ -18,12 +18,17 @@ export interface BuildChoice {
   options: { value: string; label: string }[];
   pick(value: string): void
 }
+export interface PinMap {
+  from: string;
+  map: Record<string, string[]>
+}
+export type PartPin = Record<string, string | string[] | PinMap>;
 export interface BuildPart {
   label: string;
   fields: string[];
   guide: boolean;
   project?: string;
-  pin?: Record<string, string | string[]>;
+  pin?: PartPin;
   context?: Record<string, string[]>
 }
 interface ProjectSelectorHooks {

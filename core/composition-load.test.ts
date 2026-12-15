@@ -178,7 +178,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
   const { DATASETS } = await import('./datasets.js');
   const { currentBomRows } = await import('./bom.js');
   const { setDimensionSurfaceGate } = await import('./dimensions.js');
-  const { contributorConfig, contributorGuideHash, contributorProblems, includedContributors, resetContributorsForTest, seatPlacements, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { contributorConfig, contributorGuideHash, followPin, contributorProblems, includedContributors, resetContributorsForTest, seatPlacements, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
 
   const priorFetch = globalThis.fetch;
   const priorDs = PROJECT_STATE.DS;
@@ -313,6 +313,10 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     assert.equal(contributorGuideHash(modPart), '', 'unwritten contributor guide produces no guide tile hash');
     assert.ok(currentBomRows().some(row => row.name === 'Mod clip' && row.section === 'Side Mod'), 'merges contributor BOM under its section');
     assert.deepEqual(contributorConfig(modMatrix as never, { family: 'P1' }, { build_x: 300, build_y: 300, build_z: 300 }), { family: 'P1', size: '300X300X300' });
+    const followed = { style: 'S1', grip: { from: 'reach', map: { S: ['A', 'B'], L: ['B'] } } };
+    assert.deepEqual(followPin(followed, { reach: 'S' }, { grip: 'A' }), { style: 'S1', grip: 'A' }, 'the build\'s own choice of a mapped field stands where the map allows it');
+    assert.deepEqual(followPin(followed, { reach: 'L' }, { grip: 'A' }), { style: 'S1', grip: ['B'] }, 'a choice the build field rules out takes the mapped values');
+    assert.deepEqual(followPin({ style: 'S1', grip: { from: 'reach', map: { S: 'AB' as never } } }, { reach: 'S' }, { grip: 'A' }), { style: 'S1' }, 'a map entry that is not a list maps to nothing, never to a letter inside it');
 
     resetContributorsForTest();
     modPart.context = { with_frame: ['*_Frame'] };
@@ -385,6 +389,20 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     assert.deepEqual(clipRows(), [], 'an add-on with no seat is not counted');
     const placed = seatPlacements({ seats } as never, { seats: ['seat-b'], stack: ['x'] }, { vertical: '20' }, { build_x: 400, build_y: 200 });
     assert.deepEqual(placed.map(matrix => matrix.elements.slice(12, 15).map(Math.round)), [[200, -100, 0]], 'a seat follows the base\'s size');
+
+    const condMatrix = {
+      version: 1,
+      axes: [
+        { id: 'grip', values: [{ code: 'A', default: true }, { code: 'B' }] },
+        { id: 'cover', values: [{ code: 'S', default: true }, { code: 'X' }] },
+        { id: 'mode', values: [{ code: 'C', default: true }, { code: 'D' }] },
+      ],
+      rows: [
+        { id: 'opt_cover_X', kind: 'option', optAxis: 'cover', optCode: 'X', when: { mode: ['D'] }, cells: { grip: { B: 'out' } } },
+      ],
+    };
+    const repaired = contributorConfig(condMatrix as never, { grip: 'B' }, null, { cover: 'X', mode: 'D' });
+    assert.deepEqual([repaired.grip, repaired.cover, repaired.mode], ['B', 'S', 'D'], 'a conditional local rule moves off its conflicting option instead of pushing the contributor off its pin');
   } finally {
     setDimensionSurfaceGate(null);
     resetContributorsForTest();

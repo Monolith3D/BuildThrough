@@ -715,3 +715,89 @@ test('a base\'s mount seats follow its pin into the combined build, and an add-o
   assert.deepEqual(validateMatrixDocument({ version: 1, axes: [], sections: [], rows: [], seats: [{ id: 'seat-a' }], mount: { seats: ['seat-a', 'seat-a'], stack: ['Part'] } }), ['mount.seats[1]: repeats seat "seat-a"'],
     'a seat listed twice would count its stack twice');
 });
+
+const reachBase = () => ({
+  axes: [{ id: 'reach', values: [{ code: 'S', default: true }, { code: 'L' }] }],
+  codeOrder: ['reach'],
+  rows: [{ id: 'opt_reach_S', kind: 'option', optAxis: 'reach', optCode: 'S', cells: {} }, { id: 'opt_reach_L', kind: 'option', optAxis: 'reach', optCode: 'L', cells: {} }] as { id: string; kind: string; optAxis: string; optCode: string; cells: Record<string, Record<string, 'need' | 'out'>>; when?: Record<string, string[]> }[],
+});
+const strapTree = () => {
+  const own = addOnTree();
+  must(own.axes.find(axis => axis.id === 'grip'), 'grip').values.push({ code: 'C', label: 'Strap', default: false });
+  own.rows.push({ id: 'opt_grip_C', name: 'Grip - Strap', section: 'opt', kind: 'option', optAxis: 'grip', optCode: 'C', cells: {} });
+  return own;
+};
+const followsReach = (map: Record<string, string[]>) => ({ ...addOnMod, pin: { family: 'FI', grip: { from: 'reach', map } } });
+
+test('an add-on field whose pin follows a build field keeps only the values its map allows for each build value', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const standalone = strapTree();
+  const tree = reachBase();
+  applyMods(tree, [followsReach({ S: ['A', 'B'], L: ['B'] })], new Map([['side-addon', { tree: standalone }]]));
+  assert.deepEqual(standalone, strapTree(), 'the add-on shown alone keeps every option');
+  const grip = must((tree.axes as { id: string; values: { code: string; default?: boolean }[] }[]).find(axis => axis.id === 'grip'), 'grip');
+  assert.deepEqual(grip.values.map(value => [value.code, !!value.default]), [['A', true], ['B', false]], 'a value no build value maps to is hidden, and the default stays');
+  const cellsOf = (id: string) => must(tree.rows.find(row => row.id === id), id).cells;
+  assert.deepEqual(cellsOf('opt_reach_L_grip_with_side_addon'), { grip: { A: 'out' } }, 'the build field rules out what its value does not map to, on a row of its own');
+  assert.deepEqual(cellsOf('opt_reach_L'), {}, 'the build\'s own option row is left as it was');
+  assert.equal(tree.rows.some(row => row.id === 'opt_reach_S_grip_with_side_addon'), false, 'a build value that allows every kept value adds no rule');
+  assert.deepEqual(cellsOf('opt_grip_A'), {}, 'the add-on\'s own options never move the build');
+  assert.equal(tree.rows.some(row => row.id === 'opt_grip_C'), false);
+
+  const matrix = tree as unknown as BuildMatrix;
+  const saved = { reach: 'L', with_side_addon: 'Y', grip: 'A', cover: 'S' };
+  const opened = resolveBuildConfig(matrix, must(parseConfigCode(matrix, configCode(matrix, saved)), 'the saved address'));
+  assert.equal(opened['grip'], 'B', 'a saved address with a ruled-out value opens on the mapped one');
+  assert.equal(resolveBuildConfig(matrix, { ...saved, reach: 'S' })['grip'], 'A', 'a value the build field allows is kept');
+
+  const refused = (map: Record<string, unknown>, from = 'reach') => () => applyMods(reachBase(), [{ ...addOnMod, pin: { family: 'FI', grip: { from, map: map as Record<string, string[]> } } }], new Map([['side-addon', { tree: strapTree() }]]));
+  assert.throws(refused({ S: ['A'] }), /Side add-on: its grip map gives no value for reach L/);
+  assert.throws(refused({ S: ['A'], L: ['Z'] }), /Side add-on: its grip map names Z, which the add-on does not offer/);
+  assert.throws(refused({ S: ['A'], L: ['B'], M: ['B'] }), /Side add-on: its grip map names reach M, which the build does not offer/);
+  assert.throws(refused({ S: ['A'] }, 'depth'), /Side add-on: its grip follows depth, which the build does not have/);
+  assert.throws(refused({ S: 'AB', L: ['B'] }), /Side add-on: its grip map gives reach S "AB", not a list of values/, 'a map entry must be a list, never a string of letters');
+});
+
+test('a mapped pin holds when the build\'s own option row is conditional and when an add-on rule would push it off', async () => {
+  const { applyMods } = await import('../../pipeline/build_printer_projects.ts');
+  const { contributorConfig, followPin } = await import('../../core/contributors.js');
+  const conditional = reachBase();
+  conditional.axes.push({ id: 'depth', values: [{ code: 'D', default: true }, { code: 'E' }] });
+  conditional.codeOrder.push('depth');
+  must(conditional.rows.find(row => row.id === 'opt_reach_L'), 'opt_reach_L').when = { depth: ['D'] };
+  applyMods(conditional, [followsReach({ S: ['A', 'B'], L: ['B'] })], new Map([['side-addon', { tree: strapTree() }]]));
+  const asked = { reach: 'L', depth: 'E', with_side_addon: 'Y', grip: 'A', cover: 'S' };
+  assert.equal(resolveBuildConfig(conditional as unknown as BuildMatrix, asked)['grip'], 'B', 'the map holds even while the build row\'s own condition is false');
+
+  const crossed = strapTree();
+  must(crossed.axes.find(axis => axis.id === 'cover'), 'cover').values.push({ code: 'X', label: 'Vented', default: false });
+  crossed.rows.push({ id: 'opt_cover_X', name: 'Cover - Vented', section: 'opt', kind: 'option', optAxis: 'cover', optCode: 'X', cells: { grip: { B: 'out' } } } as never);
+  const tree = reachBase();
+  const mod = followsReach({ S: ['A', 'B'], L: ['B'] });
+  applyMods(tree, [mod], new Map([['side-addon', { tree: crossed }]]));
+  assert.deepEqual(must(tree.rows.find(row => row.id === 'opt_reach_L_grip_with_side_addon'), 'the mapped row').cells, { grip: { A: 'out' }, cover: { X: 'out' } }, 'an add-on option that would leave no mapped value is ruled out with the build value');
+  const opened = resolveBuildConfig(tree, { reach: 'L', with_side_addon: 'Y', grip: 'B', cover: 'X' });
+  assert.deepEqual([opened['grip'], opened['cover']], ['B', 'S'], 'the combined build keeps the mapped grip and moves the cover');
+  const drawn = contributorConfig(crossed as never, followPin(mod.pin, { reach: 'L' }, { grip: 'B', cover: 'X' }), null, { cover: 'X' });
+  assert.deepEqual([drawn['grip'], drawn['cover']], ['B', 'S'], 'the add-on is drawn on the mapped grip, never pushed off it by its own cover rule');
+
+  const constantMapSource = {
+    axes: [
+      { id: 'family', values: [{ code: 'FI', default: true }] },
+      { id: 'grip', values: [{ code: 'A', default: true }, { code: 'B' }] },
+      { id: 'cover', values: [{ code: 'S', default: true }, { code: 'X' }] },
+      { id: 'mode', values: [{ code: 'C', default: true }, { code: 'D' }] },
+    ],
+    codeOrder: ['family', 'grip', 'cover', 'mode'],
+    rows: [
+      { id: 'opt_cover_X', kind: 'option', optAxis: 'cover', optCode: 'X', when: { mode: ['D'] }, cells: { grip: { B: 'out' } } },
+    ],
+  };
+  const constBase = reachBase();
+  const constMod = followsReach({ S: ['B'], L: ['B'] });
+  applyMods(constBase, [constMod], new Map([['side-addon', { tree: constantMapSource }]]));
+  const constOpened = resolveBuildConfig(constBase, { reach: 'S', with_side_addon: 'Y', grip: 'B', cover: 'X', mode: 'D' });
+  const constDrawn = contributorConfig(constantMapSource as never, followPin(constMod.pin, { reach: 'S' }, constOpened), null, { cover: 'X', mode: 'D' });
+  assert.deepEqual([constOpened['grip'], constOpened['cover'], constOpened['mode']], ['B', 'S', 'D'], 'narrowing a mapped field to one value keeps local option exclusions alive');
+  assert.deepEqual([constDrawn['grip'], constDrawn['cover'], constDrawn['mode']], ['B', 'S', 'D'], 'Configure and contributor agree when every base value maps to the same single option');
+});
