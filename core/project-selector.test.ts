@@ -154,6 +154,29 @@ test('a page offered with no 3D model has a tile of its own, named by its page, 
   }
 });
 
+test('a part that opens its own project opens alone, and its requirement applies only in a combination', async () => {
+  const picker = await import('../builder/project-picker.js');
+  const { PROJECTS } = await import('./projects.js');
+  PROJECTS['mounted'] = { label: 'Mounted', sets: [] };
+  try {
+    const parts = [
+      { id: 'base_a', label: 'Base A', note: '', fields: ['with_base_a'], requires: [] },
+      { id: 'part_x', label: 'Part X', note: '', fields: ['with_part_x'], requires: [] },
+      { id: 'mounted', label: 'Mounted', note: '', fields: ['with_mounted'], requires: ['base_a'], project: 'mounted' },
+    ];
+    const items = picker.pickItems({ 'base-a': { label: 'Base', printer: 'Base', parts } }, ['mounted']);
+    const by = (id: string) => items.find(item => item.id === id) ?? assert.fail(id);
+    assert.equal(by('mounted').opens, 'mounted');
+    const reason = (id: string, ...picked: string[]) => picker.lockReason(by(id), picked.map(by), items);
+    assert.equal(reason('mounted'), '', 'picked alone it opens its project');
+    assert.deepEqual(picker.admissible([by('mounted')], items).map(item => item.id), ['mounted']);
+    assert.equal(reason('mounted', 'base_a'), '', 'with its requirement it combines');
+    assert.equal(reason('mounted', 'part_x'), 'Needs the Base A', 'with another part but not its requirement it is locked');
+  } finally {
+    delete PROJECTS['mounted'];
+  }
+});
+
 test('a combined build shows its count title on screen and names every project in its downloads', async () => {
   const picker = await import('../builder/project-picker.js');
   const about = await import('../builder/about-surface.js');
