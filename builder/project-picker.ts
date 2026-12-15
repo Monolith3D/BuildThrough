@@ -118,6 +118,7 @@ export function lockReason(item: PickItem, picked: PickItem[], items: PickItem[]
   const alone = others.find(o => o.project);
   if (alone) return `Not with ${alone.label}`;
   if (item.project) return others.length ? 'Opens on its own' : '';
+  if (item.opens && !others.length) return '';
   const common = commonBases(others);
   if (common && !item.bases.some(b => common.includes(b))) {
     const fits = others.find(o => !o.bases.some(b => item.bases.includes(b)));
