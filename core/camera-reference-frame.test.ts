@@ -32,7 +32,7 @@ globalThis.getComputedStyle = ((node:Partial<FakeElement>)=>node._style||{displa
 
 const THREE = await import('three');
 const { ST } = await import('../core/state.js');
-const { setOrient } = await import('../core/state-orient.js');
+const { setOrient } = await import('../core/state.js');
 const { setCursor } = await import('../core/state-cursor.js');
 const { rectFit } = await import('../core/camera-fit.js');
 const {

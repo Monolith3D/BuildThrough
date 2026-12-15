@@ -13,19 +13,18 @@ export interface CatalogueRecord {
   resources: CatalogueResource[];
   images?: CatalogueLink[];
 }
-interface CatalogueBinding { projectId: string; componentId?: string; kitId?: string; catalogueId: string }
 export interface CatalogueSnapshot {
   schema: 1;
   revision: string;
   publishedAt: string;
   records: CatalogueRecord[];
-  bindings: CatalogueBinding[];
+  bindings: { projectId: string; componentId?: string; kitId?: string; catalogueId: string }[];
 }
 
 function object(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected catalogue object');
   const row = value as Record<string, unknown>;
-  if (Object.keys(row).some(key => !keys.includes(key))) throw new Error('Unexpected catalogue field');
+  if (Object.keys(row).some(k => !keys.includes(k))) throw new Error('Unexpected catalogue field');
   return row;
 }
 function text(value: unknown): string {
@@ -34,11 +33,11 @@ function text(value: unknown): string {
 }
 function list(value: unknown): unknown[] {
   if (!Array.isArray(value) || value.length > 100000) throw new Error('Invalid catalogue list');
-  return value as unknown[];
+  return value;
 }
-function optionalText(row: Record<string, unknown>, keys: string[]): void {
-  for (const key of keys) if (row[key] !== undefined) text(row[key]);
-}
+const optionalText = (row: Record<string, unknown>, keys: string[]) => {
+  for (const k of keys) if (row[k] !== undefined) text(row[k]);
+};
 function link(value: unknown, extra: string[] = []): void {
   const row = object(value, ['label', 'url', ...extra]);
   text(row.label);
@@ -53,8 +52,8 @@ export function parseCatalogue(value: unknown): CatalogueSnapshot {
   text(doc.revision);
   if (!Number.isFinite(Date.parse(text(doc.publishedAt)))) throw new Error('Invalid publication date');
   const ids = new Set<string>();
-  for (const value of list(doc.records)) {
-    const row = object(value, ['id', 'kind', 'name', 'description', 'specification', 'notes', 'offers', 'githubSources', 'resources', 'images']);
+  for (const item of list(doc.records)) {
+    const row = object(item, ['id', 'kind', 'name', 'description', 'specification', 'notes', 'offers', 'githubSources', 'resources', 'images']);
     const id = text(row.id);
     if (ids.has(id)) throw new Error('Duplicate catalogue ID');
     ids.add(id);
@@ -62,19 +61,19 @@ export function parseCatalogue(value: unknown): CatalogueSnapshot {
     text(row.name);
     optionalText(row, ['description', 'specification']);
     if (row.notes !== undefined) list(row.notes).forEach(text);
-    list(row.offers).forEach(value => link(value, ['region', 'variant', 'packSize']));
-    list(row.githubSources).forEach(value => link(value));
-    list(row.resources).forEach(value => link(value, ['kind']));
-    if (row.images !== undefined) list(row.images).forEach(value => link(value));
+    list(row.offers).forEach(v => link(v, ['region', 'variant', 'packSize']));
+    list(row.githubSources).forEach(v => link(v));
+    list(row.resources).forEach(v => link(v, ['kind']));
+    if (row.images !== undefined) list(row.images).forEach(v => link(v));
   }
   const keys = new Set<string>();
-  for (const value of list(doc.bindings)) {
-    const row = object(value, ['projectId', 'componentId', 'kitId', 'catalogueId']);
+  for (const item of list(doc.bindings)) {
+    const row = object(item, ['projectId', 'componentId', 'kitId', 'catalogueId']);
     text(row.projectId);
     if (!ids.has(text(row.catalogueId))) throw new Error('Unresolved catalogue binding');
     if ((row.componentId === undefined) === (row.kitId === undefined)) throw new Error('Binding needs exactly one native identity');
     optionalText(row, ['componentId', 'kitId']);
-    if (row.kitId !== undefined && !(doc.records as CatalogueRecord[]).some(record => record.id === row.catalogueId && record.kind === 'product')) throw new Error('Kit bindings must target a product');
+    if (row.kitId !== undefined && !(doc.records as CatalogueRecord[]).some(r => r.id === row.catalogueId && r.kind === 'product')) throw new Error('Kit bindings must target a product');
     const key = JSON.stringify([row.projectId, row.componentId ?? null, row.kitId ?? null]);
     if (keys.has(key)) throw new Error('Ambiguous catalogue binding');
     keys.add(key);
@@ -82,10 +81,8 @@ export function parseCatalogue(value: unknown): CatalogueSnapshot {
   return value as CatalogueSnapshot;
 }
 
-export function catalogueDetail(snapshot: CatalogueSnapshot | null, projectId: string,
-  row: { componentId?: string; geomId?: string; kit?: { id: string } }): CatalogueRecord | null {
+export function catalogueDetail(snapshot: CatalogueSnapshot | null, projectId: string, row: { componentId?: string; geomId?: string; kit?: { id: string } }): CatalogueRecord | null {
   if (!snapshot) return null;
-  const binding = snapshot.bindings.find(binding => binding.projectId === projectId &&
-    (row.kit ? binding.kitId === row.kit.id : Boolean(row.componentId) && binding.componentId === row.componentId));
-  return binding ? snapshot.records.find(record => record.id === binding.catalogueId) ?? null : null;
+  const binding = snapshot.bindings.find(b => b.projectId === projectId && (row.kit ? b.kitId === row.kit.id : Boolean(row.componentId) && b.componentId === row.componentId));
+  return binding ? snapshot.records.find(r => r.id === binding.catalogueId) ?? null : null;
 }

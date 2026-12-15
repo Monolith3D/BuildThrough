@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import * as standards from '../../pipeline/standards_profile.ts';
+import * as standards from '../../pipeline/check_dataset_conformance.ts';
 
 test('the checked-in profile loads', () => {
   const document = standards.loadProfile();

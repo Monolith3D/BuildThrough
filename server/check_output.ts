@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isInside, resolvePath } from './files.ts';
 
 export const DEFAULT_FULL_OUTPUT_CAP_MB = 200;
 export const EXAMPLE_LIMIT = 20;
@@ -22,49 +23,30 @@ export function ephemeralRunDir(tool: string, env: NodeJS.ProcessEnv = process.e
   return dir;
 }
 
-function realish(file: string): string {
-  let at = path.resolve(file);
-  const rest: string[] = [];
-  for (;;) {
-    try { return path.join(fs.realpathSync(at), ...rest.reverse()); }
-    catch {
-      const parent = path.dirname(at);
-      if (parent === at) return path.resolve(file);
-      rest.push(path.basename(at));
-      at = parent;
-    }
-  }
-}
-
-function inside(child: string, parent: string): boolean {
-  const relative = path.relative(parent, child);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 function graphStoreOf(file: string): string | null {
   for (let at = path.dirname(file); ; at = path.dirname(at)) {
     try {
       if (fs.readdirSync(path.join(at, '.state')).some(name => name.endsWith('.history.jsonl'))) return at;
-    } catch { }
+    } catch {}
     if (path.dirname(at) === at) return null;
   }
 }
 
 export function refusedFullOutput(file: string, env: NodeJS.ProcessEnv = process.env, forbidden: readonly string[] = []): string | null {
-  const target = realish(file);
+  const target = resolvePath(file);
   const store = String(env['JOINS_STORE_DIR'] ?? '').trim();
-  if (store && inside(target, realish(store))) return `${file} is under the join store JOINS_STORE_DIR (${store}): a graph store keeps graphs, never check output`;
+  if (store && isInside(target, resolvePath(store))) return `${file} is under the join store JOINS_STORE_DIR (${store}): a graph store keeps graphs, never check output`;
   const workspace = String(env['MONOLITH_ROOT'] ?? '').trim();
   for (const dir of [String(env['MONOLITH_PROJECTS_DIR'] ?? '').trim(), workspace && path.join(workspace, 'projects')].filter(Boolean)) {
-    if (inside(target, realish(dir))) return `${file} is under ${dir}: project folders keep project data, never check output`;
+    if (isInside(target, resolvePath(dir))) return `${file} is under ${dir}: project folders keep project data, never check output`;
   }
   const graphStore = graphStoreOf(target);
   if (graphStore) return `${file} is inside the join graph store ${graphStore}: a graph store keeps graphs, never check output`;
-  if (workspace && inside(target, realish(workspace))) return `${file} is inside the workspace ${workspace}: single-use check output never goes there`;
-  for (const dir of forbidden) if (inside(target, realish(dir))) return `${file} is inside ${dir}: the repository keeps no check output`;
+  if (workspace && isInside(target, resolvePath(workspace))) return `${file} is inside the workspace ${workspace}: single-use check output never goes there`;
+  for (const dir of forbidden) if (isInside(target, resolvePath(dir))) return `${file} is inside ${dir}: the repository keeps no check output`;
   if (/\.finite-json$|\.compact\.json/i.test(path.basename(target))) return `${file} names a second format: a full output is written once, as plain JSON`;
   const root = ephemeralRoot(env);
-  if (!inside(target, realish(root))) return `${file} is outside the ephemeral root ${root} (MONOLITH_EPHEMERAL_DIR): full check output is single-use and lives only there`;
+  if (!isInside(target, resolvePath(root))) return `${file} is outside the ephemeral root ${root} (MONOLITH_EPHEMERAL_DIR): full check output is single-use and lives only there`;
   return null;
 }
 
@@ -86,7 +68,9 @@ export function writeCappedOutput(file: string, cap: number, produce: (write: (c
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const partial = `${file}.${process.pid}.partial`;
   let fd: number;
-  try { fd = fs.openSync(partial, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); }
+  try {
+    fd = fs.openSync(partial, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+  }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST' || (error as NodeJS.ErrnoException).code === 'ELOOP') throw new FullOutputError(`full output refused: ${partial} already exists, so nothing was written through it`);
     throw error;
@@ -111,10 +95,86 @@ export function writeCappedOutput(file: string, cap: number, produce: (write: (c
   return bytes;
 }
 
+function streamJson(root: unknown, write: (chunk: string) => void, flushAt: number): void {
+  const seen = new Set<object>();
+  let buf = '';
+  const emit = (text: string): void => {
+    buf += text;
+    if (buf.length >= flushAt) {
+      write(buf);
+      buf = '';
+    }
+  };
+  const unwrap = (raw: unknown, key: string): unknown => {
+    let value = raw;
+    if (value !== null && (typeof value === 'object' || typeof value === 'bigint')) {
+      const toJson = (value as { toJSON?: unknown }).toJSON;
+      if (typeof toJson === 'function') value = (toJson as (k: string) => unknown).call(value, key);
+    }
+    if (value instanceof Number) return Number(value);
+    if (value instanceof String) return String(value);
+    if (value instanceof Boolean) return value.valueOf();
+    return value;
+  };
+  const omitted = (value: unknown): boolean => value === undefined || typeof value === 'function' || typeof value === 'symbol';
+  const walk = (value: unknown): void => {
+    if (value === null) {
+      emit('null');
+      return;
+    }
+    if (typeof value === 'boolean') {
+      emit(value ? 'true' : 'false');
+      return;
+    }
+    if (typeof value === 'number') {
+      emit(Number.isFinite(value) ? String(value) : 'null');
+      return;
+    }
+    if (typeof value === 'string') {
+      emit(JSON.stringify(value));
+      return;
+    }
+    if (typeof value === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+    if (typeof value !== 'object') return;
+    if (seen.has(value)) throw new TypeError('Converting circular structure to JSON');
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        emit('[');
+        for (let i = 0; i < value.length; i++) {
+          if (i > 0) emit(',');
+          const item = unwrap(value[i], String(i));
+          if (omitted(item)) emit('null'); else walk(item);
+        }
+        emit(']');
+        return;
+      }
+      emit('{');
+      let first = true;
+      const record = value as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        const item = unwrap(record[key], key);
+        if (omitted(item)) continue;
+        if (!first) emit(',');
+        first = false;
+        emit(JSON.stringify(key) + ':');
+        walk(item);
+      }
+      emit('}');
+    } finally { seen.delete(value); }
+  };
+  const top = unwrap(root, '');
+  if (omitted(top)) write(JSON.stringify(root));
+  else {
+    walk(top);
+    if (buf.length) write(buf);
+  }
+}
+
 export function writeCappedJson(file: string, cap: number, value: unknown, chunks?: (value: unknown, write: (chunk: string) => void) => void): number {
   return writeCappedOutput(file, cap, write => {
     if (chunks) chunks(value, write);
-    else write(JSON.stringify(value));
+    else streamJson(value, write, Math.min(65536, Math.max(1, cap)));
     write('\n');
   });
 }

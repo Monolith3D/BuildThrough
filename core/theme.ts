@@ -11,16 +11,16 @@ export interface Theme {
 
 export const NEUTRAL_THEME: Theme = Object.freeze({ name: 'BuildThrough', wordmark: '', lockups: {}, prefix: '', publicOrigin: '', copy: {} });
 
-const isMap = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
-const strings = (value: unknown): boolean => isMap(value) && Object.values(value).every(item => typeof item === 'string');
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const strings = (value: unknown): boolean => isRecord(value) && Object.values(value).every(item => typeof item === 'string');
 
 export function parseTheme(value: unknown): Theme {
-  if (!isMap(value)) throw new TypeError('A theme is a JSON object');
+  if (!isRecord(value)) throw new TypeError('A theme is a JSON object');
   const out: Record<string, unknown> = { ...NEUTRAL_THEME };
   for (const [key, item] of Object.entries(value)) {
     const fits = key === 'lockups' ? strings(item)
-      : key === 'copy' ? isMap(item) && Object.values(item).every(strings)
-      : Object.hasOwn(NEUTRAL_THEME, key) && typeof item === 'string';
+      : key === 'copy' ? isRecord(item) && Object.values(item).every(strings)
+        : Object.hasOwn(NEUTRAL_THEME, key) && typeof item === 'string';
     if (!fits) throw new TypeError(`Theme field ${key} is not one of its fields, or not of its shape`);
     out[key] = item;
   }

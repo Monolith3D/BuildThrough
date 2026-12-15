@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { at } from './checked.js';
-const {registerRigid,samplePoints}=await import('./step-assembly/register.js');
+const {registerRigid,samplePoints}=await import('./step-assembly/assembler.js');
 
 // An asymmetric part: a T-nut-like block with a boss on one side and a hole off-centre.
 const part: number[]=[];

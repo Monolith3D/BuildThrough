@@ -102,10 +102,10 @@ test('component names use the Builder sanitizer', () => withTemp('builder-confor
 test('generated members resolve through their cache', () => withTemp('builder-conformance-', root => {
   // A generated member has no mesh in the project GLB. Its geometry is the
   // derived member cache, found under derived/ or named explicitly.
-  const paths = writeFixture(root, '_HFSB5-2020-370', 'unrelated_part');
+  const paths = writeFixture(root, '_EX-2020-370', 'unrelated_part');
   assert.equal(conformance.checkDataset(paths).ok, false);
   fs.mkdirSync(path.join(root, 'derived'));
-  writeMeshesGlb(path.join(root, 'derived', conformance.MEMBER_CACHE_NAME), ['HFSB5_2020_370--0']);
+  writeMeshesGlb(path.join(root, 'derived', conformance.MEMBER_CACHE_NAME), ['EX_2020_370--0']);
   const report = conformance.checkDataset(paths);
   assert.equal(report.ok, true, JSON.stringify(report));
   assert.equal((report.glb_summary as GlbSummary).generatedMembers.geometries, 1);

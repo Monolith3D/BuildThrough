@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { acceptanceHistoryDigest, acceptanceWitnesses } from '../../server/joins/acceptance_history.ts';
+import { acceptanceHistoryDigest, acceptanceWitnesses } from '../../server/joins/history.ts';
 import type { PhysicalIssue } from '../../server/joins/geometry.ts';
 import { commitGraph, physicalAcceptanceEvidence, storePaths } from '../../server/joins/store.ts';
 
@@ -72,7 +72,7 @@ test('an incomplete tail cannot become evidence when a later commit appends', ()
   assert.deepEqual(acceptanceWitnesses(file), []);
   commitGraph('partial', 0, graph => graph, {});
   // Force a fresh read of the exact file in a separate process.
-  const module = new URL('../../server/joins/acceptance_history.ts', import.meta.url).href;
+  const module = new URL('../../server/joins/history.ts', import.meta.url).href;
   const script = `import {acceptanceWitnesses} from ${JSON.stringify(module)}; console.log(JSON.stringify(acceptanceWitnesses(process.argv[1])));`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, file], { encoding: 'utf8' });
   assert.equal(child.status, 0, child.stderr);
@@ -88,7 +88,7 @@ test('a fresh process reads a large history in fixed-size chunks without readFil
     fs.writeSync(fd, JSON.stringify(row()) + '\n');
     fs.writeSync(fd, JSON.stringify(row({ ...evidence, identity: 'second', message: 'contact \u2603' })) + '\n');
   } finally { fs.closeSync(fd); }
-  const module = new URL('../../server/joins/acceptance_history.ts', import.meta.url).href;
+  const module = new URL('../../server/joins/history.ts', import.meta.url).href;
   const script = `import fs from 'node:fs';
     const {acceptanceWitnesses,acceptanceHistoryDigest}=await import(${JSON.stringify(module)});
     fs.readFileSync=()=>{throw new Error('whole-history read refused')};

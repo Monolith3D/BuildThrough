@@ -8,7 +8,7 @@ import { at, must } from './checked.js';
 globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Location;
 
 const { ST } = await import('./state.js');
-const { LOOK_STATE } = await import('./state-look.js');
+const { LOOK_STATE } = await import('./state.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
 const { LSLOOK_GLOBAL } = await import('./constants.js');

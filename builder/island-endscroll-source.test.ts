@@ -76,10 +76,10 @@ test('a phone and a short sidebar lay the same tile out as a row', () => {
     'the 4:3 is the picker tile\'s own and is not restated for this form');
   // The head keeps the SPLITTER - the number apart from the name, so a spacious island can set the number
   // as a figure - and is now its only reader; the joined "number · name" builder went with the line.
-  assert.match(app, /function stageKickerParts\(number: number, group: string\): \[string, string\] \{[\s\S]*?return \[number>0 \? String\(number\) : '', name\];\s*\}/,
+  assert.match(app, /function stageKickerParts\(number: number, group: string\): \[string, string\] \{[\s\S]*?return \[number\s*>\s*0\s*\?\s*String\(number\)\s*:\s*'',\s*name\];\s*\}/,
     'one builder for the two values: the number as a figure, and the name');
   assert.doesNotMatch(app, /stageKickerText/, 'and the joined run is gone with its only caller');
-  assert.match(app, /const \[figureText,nameText\]=SURFACES_STATE\.builderPreview\?stageKickerParts\(number,group\):\['',''\];/, 'the head kicker runs through it');
+  assert.match(app, /const \[figureText,\s*nameText\]\s*=\s*SURFACES_STATE\.builderPreview\s*\?\s*stageKickerParts\(number,\s*group\)\s*:\s*\['',\s*''\];/, 'the head kicker runs through it');
   assert.equal((app.match(/stageKickerParts\(/g) || []).length, 2, 'declared once, read by the head, nowhere else');
   // The .csl the line wore is two declarations now: the head's stage name is the accent page kicker, and the
   // configurator's field label stays the quiet one.
@@ -87,6 +87,6 @@ test('a phone and a short sidebar lay the same tile out as a row', () => {
     'the head kicker is the accent page kicker');   // its type: builder/ui-primitives.computed.test.ts
   assert.match(styles, /:is\(\.cfg-selector, \.pvnext\) \.csl\{ font-size:/, 'the field label is its own quiet declaration');
   // The number is the PICKER's number, handed over with the tile rather than re-derived beside it.
-  assert.match(readerSurfaces, /function nextStageTile\(\): \{tile: HTMLElement; name: string; number: number\} \| null \{/, 'the tile arrives with the number the picker gave it');
-  assert.match(readerSurfaces, /return built \? \{tile:built\.tile, name:run\.g, number:at\+2\} : null;/, 'and it is the same at+2 the tile was built with');
+  assert.match(readerSurfaces, /function nextStageTile\(\): \{\s*tile:\s*HTMLElement;\s*name:\s*string;\s*number:\s*number\s*\} \| null \{/, 'the tile arrives with the number the picker gave it');
+  assert.match(readerSurfaces, /return built \? \{\s*tile:\s*built\.tile,\s*name:\s*run\.g,\s*number:\s*at\s*\+\s*2\s*\} : null;/, 'and it is the same at+2 the tile was built with');
 });

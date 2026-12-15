@@ -956,7 +956,7 @@ test('full cover: the panels reach the outer slots, the screws zigzag',()=>{
 
 test('a build buys and cuts exactly the frame pieces it draws, filed under the part each belongs to', async () => {
   const { frameBuild, frameBuildLines } = await import('./frame-build.js');
-  const { frameCutFiles } = await import('./frame-dxf.js');
+  const { frameCutFiles } = await import('./bom.js');
   const whole = frameBuild(null, {}, null, { ownGantry: false });
   const lines = frameBuildLines(whole);
   assert.deepEqual([...new Set(lines.map(line => line.include))].sort(), ['with_doors', 'with_frame', 'with_panels']);

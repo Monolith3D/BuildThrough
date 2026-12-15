@@ -36,7 +36,7 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   // shipped settings authoritative even at / with browser migration data.
   globalThis.localStorage=({getItem:()=>JSON.stringify({version:1,projectAvailability:{phantom:true},cfgCamDir:[1,2,3]}),setItem(){}}) as unknown as Storage;
   const { ST }=await import('./state.js');
-  const { LOOK_STATE }=await import('./state-look.js');
+  const { LOOK_STATE }=await import('./state.js');
   const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('./state-builder-docs.js');
   const { setModel }=await import('./state-model.js');
   const { setProject }=await import('./state-project.js');

@@ -2,29 +2,23 @@ import { isObject } from '../server/json_value.ts';
 import { copyObject, objectKeys, setKey } from '../server/storage_json.ts';
 
 type Dict = Record<string, unknown>;
-
 const STEP_AUTHORING_FIELDS = ['internalWorkflow'];
 
 function without(record: unknown, fields: string[]): unknown {
-  if (!isObject(record) || !fields.some(field => Object.hasOwn(record, field))) return record;
+  if (!isObject(record) || !fields.some(f => Object.hasOwn(record, f))) return record;
   const trimmed = copyObject(record);
   for (const field of fields) delete trimmed[field];
   return trimmed;
 }
 
-function hasGroundReason(view: unknown): boolean { return isObject(view) && isObject(view.ground) && Object.hasOwn(view.ground, 'reason'); }
+const hasGroundReason = (v: unknown): boolean => isObject(v) && isObject(v.ground) && Object.hasOwn(v.ground, 'reason');
 
 function viewsWithoutReasons(views: unknown): unknown {
-  if (!isObject(views) || !objectKeys(views).some(key => hasGroundReason(views[key]))) return views;
+  if (!isObject(views) || !objectKeys(views).some(k => hasGroundReason(views[k]))) return views;
   const out: Dict = {};
   for (const key of objectKeys(views)) {
     const view = views[key];
-    const ground = isObject(view) ? view.ground : null;
-    if (isObject(view) && isObject(ground) && Object.hasOwn(ground, 'reason')) {
-      const trimmed = copyObject(view);
-      trimmed.ground = without(ground, ['reason']);
-      setKey(out, key, trimmed);
-    } else setKey(out, key, view);
+    setKey(out, key, hasGroundReason(view) ? Object.assign(copyObject(view as Dict), { ground: without((view as Dict).ground, ['reason']) }) : view);
   }
   return out;
 }
@@ -41,21 +35,14 @@ function projectStep(step: unknown): unknown {
   const coverViews = isObject(cover) ? viewsWithoutReasons(cover.views) : null;
   if (isObject(cover) && coverViews !== cover.views) {
     out = out === step ? copyObject(out as Dict) : out;
-    const trimmed = copyObject(cover);
-    trimmed.views = coverViews;
-    (out as Dict).cover = trimmed;
+    (out as Dict).cover = Object.assign(copyObject(cover), { views: coverViews });
   }
   return out;
 }
 
 export function projectSequenceDoc(document: unknown): unknown {
-  if (!isObject(document)) return document;
-  const sequence = document.seq;
-  if (!isObject(sequence)) return document;
-  const projectedSequence = copyObject(sequence);
-  const steps = projectedSequence.steps;
-  if (Array.isArray(steps)) projectedSequence.steps = steps.map(projectStep);
-  const projected = copyObject(document);
-  projected.seq = projectedSequence;
-  return projected;
+  if (!isObject(document) || !isObject(document.seq)) return document;
+  const seq = copyObject(document.seq);
+  if (Array.isArray(seq.steps)) seq.steps = seq.steps.map(projectStep);
+  return Object.assign(copyObject(document), { seq });
 }

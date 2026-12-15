@@ -88,16 +88,16 @@ test('recipePartLink resolves part STEPs for top-level repos, nested project fol
     'https://github.com/ExampleOrg/Hardware_Kits/blob/main/CAD/Parts/CNC%20milled/KIT9-ZJA.step',
   );
   assert.equal(
-    recipePartLink(nestedLink, 'CAD/Parts/SLM printed/compact_duct.step'),
-    'https://github.com/ExampleOrg/Addons/blob/main/Duct_Pack/CAD/Parts/SLM%20printed/compact_duct.step',
+    recipePartLink(nestedLink, 'CAD/Parts/Metal printed/compact_duct.step'),
+    'https://github.com/ExampleOrg/Addons/blob/main/Duct_Pack/CAD/Parts/Metal%20printed/compact_duct.step',
   );
   assert.equal(
-    stepSourceUrl(recipePartLink(nestedLink, 'CAD/Parts/SLM printed/compact_duct.step'), false, null),
-    SOURCE_MIRROR + 'ExampleOrg/Addons/main/Duct_Pack/CAD/Parts/SLM%20printed/compact_duct.step',
+    stepSourceUrl(recipePartLink(nestedLink, 'CAD/Parts/Metal printed/compact_duct.step'), false, null),
+    SOURCE_MIRROR + 'ExampleOrg/Addons/main/Duct_Pack/CAD/Parts/Metal%20printed/compact_duct.step',
   );
   assert.equal(
-    stepSourceUrl(recipePartLink(nestedLink, 'CAD/Parts/SLM printed/compact_duct.step'), true, 'http://127.0.0.1:8801'),
-    'http://127.0.0.1:8801/Addons/Duct_Pack/CAD/Parts/SLM%20printed/compact_duct.step',
+    stepSourceUrl(recipePartLink(nestedLink, 'CAD/Parts/Metal printed/compact_duct.step'), true, 'http://127.0.0.1:8801'),
+    'http://127.0.0.1:8801/Addons/Duct_Pack/CAD/Parts/Metal%20printed/compact_duct.step',
   );
   assert.equal(
     recipePartLink(rawNestedLink, 'CAD/Parts/Sheet metal/wide_plate_3mm.step'),
@@ -108,8 +108,8 @@ test('recipePartLink resolves part STEPs for top-level repos, nested project fol
     'http://127.0.0.1:8801/Motion_CAD/CAD/Parts/Standard/M3x8%20SHCS.step',
   );
   assert.equal(
-    recipePartLink(localNestedLink, 'CAD/Parts/SLM printed/compact_duct.step'),
-    'http://127.0.0.1:8801/Addons/Duct_Pack/CAD/Parts/SLM%20printed/compact_duct.step',
+    recipePartLink(localNestedLink, 'CAD/Parts/Metal printed/compact_duct.step'),
+    'http://127.0.0.1:8801/Addons/Duct_Pack/CAD/Parts/Metal%20printed/compact_duct.step',
   );
   assert.equal(
     recipePartLink('CAD/Recipes/Front_left/Printed_2WD_FL_6mm.json', 'CAD/Parts/Standard/M3x8 SHCS.step'),
@@ -731,7 +731,7 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
       channel: 'public',
       status: 'released',
       files: {
-        [`${variant}_duct`]: `CAD/Parts/SLM printed/${variant}_duct.step`,
+        [`${variant}_duct`]: `CAD/Parts/Metal printed/${variant}_duct.step`,
         'M3x8 BHCS': 'CAD/Parts/Standard/M3x8 BHCS.step',
       },
       instances: [
@@ -756,7 +756,7 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
 
     const expectedBase = SOURCE_MIRROR + 'ExampleOrg/Addons/main/Duct_Pack/CAD/Parts/';
     const ductSource = must(recManifest.input.sources.find(s => s.label === `${variant}_duct`), `${code}: duct source`);
-    assert.equal(ductSource.url, expectedBase + `SLM%20printed/${encodeURIComponent(variant + '_duct.step')}`);
+    assert.equal(ductSource.url, expectedBase + `Metal%20printed/${encodeURIComponent(variant + '_duct.step')}`);
     assert.equal(ductSource.folder, 'CAD');
     assert.deepEqual(ductSource.group, ['CAD', variant.replace(/_/g, ' ')]);
     assert.deepEqual(ductSource.seats, [ductM]);

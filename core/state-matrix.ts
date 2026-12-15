@@ -1,5 +1,5 @@
 import type { MatrixDocument } from './build-resolve.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 export interface MatrixFields {
   MAT: MatrixDocument | null;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { highlightBlend, highlightLightness } from './part-highlight.js';
-import type { HighlightRGB } from './part-highlight.js';
+import { highlightBlend, highlightLightness } from './appearance.js';
+import type { HighlightRGB } from './appearance.js';
 import { at } from './checked.js';
 
 // The playback highlight used to be purely additive emissive, which reads on black ABS and disappears

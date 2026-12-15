@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { registerHooks } from 'node:module';
-import type { ResolveFnOutput, ResolveHookContext } from 'node:module';
+import { registerHooks, type ResolveFnOutput, type ResolveHookContext } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { THREE_PACKAGE_DIR } from '../pipeline/three_package.ts';
@@ -12,17 +11,32 @@ const THREE_PACKAGE_URL = pathToFileURL(THREE_PACKAGE_DIR + path.sep).href;
 const THREE_URL = pathToFileURL(path.join(THREE_PACKAGE_DIR, 'build', 'three.module.js')).href;
 const TAG_RE = /[?&]builderctx=([^&#]+)/;
 const APP_TAG_RE = /[?&]builderapp=([^&#]+)/;
+const THREAD_GRAPH = 'thread';
+const HOOKS_VERSION = 2;
 
-interface LoadedFile { size: bigint; mtimeNs: bigint; ino: bigint; sha256: string }
-
+interface LoadedFile {
+  size: bigint;
+  mtimeNs: bigint;
+  ino: bigint;
+  sha256: string
+}
 interface SharedState {
   loadedByTag: Map<string, Map<string, LoadedFile>>;
   rootByName: Map<string, string>;
   generation: number;
-  loadQueue?: Promise<void>;
+  loadQueue?: Promise<void>
 }
-
-const HOOKS_VERSION = 2;
+type LocationStub = { search: string; pathname: string; hostname?: string } | undefined;
+type AnyModule = Record<string, unknown>;
+type NextResolve = (specifier: string, context?: Partial<ResolveHookContext>) => ResolveFnOutput;
+export interface ContextSpec {
+  name: string;
+  loadLocation: LocationStub;
+  callLocation: LocationStub;
+  entries: string[];
+  lateEntries?: { path: string; location: LocationStub }[];
+  root?: string
+}
 
 declare global {
   var __builderHooks: boolean | number | undefined;
@@ -30,60 +44,35 @@ declare global {
 }
 
 const shared: SharedState = globalThis.__builderShared ??= { loadedByTag: new Map(), rootByName: new Map(), generation: 0 };
-const loadedByTag = shared.loadedByTag;
-const rootByName = shared.rootByName;
+const { loadedByTag, rootByName } = shared;
 
-export const THREAD_GRAPH = 'thread';
+const contextRoot = (tag: string | undefined): string => (tag && rootByName.get(tag.slice(0, tag.lastIndexOf('.')))) || ROOT_URL;
+const withTag = (url: string, tag: string, name = 'builderctx'): string => `${url}${url.includes('?') ? '&' : '?'}${name}=${tag}`;
+const urlFile = (url: string): string => fileURLToPath(url.replace(/[?#].*$/, ''));
+const hashBytes = (bytes: Buffer | Uint8Array): string => crypto.createHash('sha256').update(bytes).digest('hex');
 
-function contextRoot(tag: string | undefined): string {
-  return (tag && rootByName.get(tag.slice(0, tag.lastIndexOf('.')))) || ROOT_URL;
-}
+export const appModuleUrl = (file: string, tag: string): string => withTag(pathToFileURL(file).href, tag, 'builderapp');
+export const appTagOf = (url: string): string | null => APP_TAG_RE.exec(url)?.[1] ?? null;
+export const appModuleFiles = (tag: string): string[] => [...(loadedByTag.get('app.' + tag)?.keys() ?? [])].sort();
+export const forgetGraph = (graph: string): void => { loadedByTag.delete(graph); };
 
-function withTag(url: string, tag: string, name = 'builderctx'): string {
-  return url + (url.includes('?') ? '&' : '?') + name + '=' + tag;
-}
-
-export function appModuleUrl(file: string, tag: string): string {
-  return withTag(pathToFileURL(file).href, tag, 'builderapp');
-}
-
-export function appTagOf(url: string): string | null {
-  return APP_TAG_RE.exec(url)?.[1] ?? null;
-}
-
-export function appModuleFiles(tag: string): string[] {
-  return [...(loadedByTag.get('app.' + tag)?.keys() ?? [])].sort();
-}
-
-export function moduleGraph(url: string): string | null {
+function moduleGraph(url: string): string | null {
   if (!url.startsWith('file:')) return null;
   const tag = TAG_RE.exec(url)?.[1];
   if (tag) return tag;
   const appTag = APP_TAG_RE.exec(url)?.[1];
-  if (appTag) return 'app.' + appTag;
-  return url.startsWith(ROOT_URL) || url.startsWith(THREE_PACKAGE_URL) ? THREAD_GRAPH : null;
-}
-
-function urlFile(url: string): string {
-  return fileURLToPath(url.replace(/[?#].*$/, ''));
+  return appTag ? 'app.' + appTag : (url.startsWith(ROOT_URL) || url.startsWith(THREE_PACKAGE_URL) ? THREAD_GRAPH : null);
 }
 
 function recordLoad(graph: string, file: string, source: unknown): void {
-  const files = loadedByTag.get(graph) ?? new Map<string, LoadedFile>();
-  loadedByTag.set(graph, files);
+  let files = loadedByTag.get(graph);
+  if (!files) loadedByTag.set(graph, files = new Map<string, LoadedFile>());
   if (files.has(file)) return;
   try {
     const info = fs.statSync(file, { bigint: true });
-    const bytes = source === null || source === undefined ? fs.readFileSync(file)
-      : typeof source === 'string' ? Buffer.from(source, 'utf8') : Buffer.from(source as Uint8Array);
-    files.set(file, { size: info.size, mtimeNs: info.mtimeNs, ino: info.ino, sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
-  } catch {
-    files.set(file, { size: -1n, mtimeNs: -1n, ino: -1n, sha256: '' });
-  }
-}
-
-export function forgetGraph(graph: string): void {
-  loadedByTag.delete(graph);
+    const bytes = source == null ? fs.readFileSync(file) : typeof source === 'string' ? Buffer.from(source, 'utf8') : Buffer.from(source as Uint8Array);
+    files.set(file, { size: info.size, mtimeNs: info.mtimeNs, ino: info.ino, sha256: hashBytes(bytes) });
+  } catch { files.set(file, { size: -1n, mtimeNs: -1n, ino: -1n, sha256: '' }); }
 }
 
 function withLocationLock<T>(action: () => Promise<T>): Promise<T> {
@@ -93,22 +82,16 @@ function withLocationLock<T>(action: () => Promise<T>): Promise<T> {
   return previous.then(action).finally(release);
 }
 
-type NextResolve = (specifier: string, context?: Partial<ResolveHookContext>) => ResolveFnOutput;
-
 function resolveTagged(specifier: string, context: ResolveHookContext, nextResolve: NextResolve): ResolveFnOutput {
-  const tag = TAG_RE.exec(context.parentURL ?? '')?.[1];
-  const appTag = tag ? undefined : APP_TAG_RE.exec(context.parentURL ?? '')?.[1];
-  if (appTag) {
-    if (specifier === 'three') return { url: withTag(THREE_URL, appTag, 'builderapp'), shortCircuit: true };
-    const result = nextResolve(specifier, context);
-    if ((result.url.startsWith(ROOT_URL) || result.url.startsWith(THREE_PACKAGE_URL)) && !TAG_RE.test(result.url) && !APP_TAG_RE.test(result.url)) return { ...result, url: withTag(result.url, appTag, 'builderapp') };
-    return result;
-  }
-  const root = contextRoot(tag);
-  if (specifier === 'three') return { url: tag ? withTag(THREE_URL, tag) : THREE_URL, shortCircuit: true };
+  const parent = context.parentURL ?? '';
+  const tag = TAG_RE.exec(parent)?.[1];
+  const appTag = tag ? undefined : APP_TAG_RE.exec(parent)?.[1];
+  const active = appTag ?? tag, param = appTag ? 'builderapp' : 'builderctx';
+  if (specifier === 'three') return { url: active ? withTag(THREE_URL, active, param) : THREE_URL, shortCircuit: true };
   const result = nextResolve(specifier, context);
-  if (tag && (result.url.startsWith(root) || result.url.startsWith(THREE_PACKAGE_URL)) && !TAG_RE.test(result.url)) return { ...result, url: withTag(result.url, tag) };
-  return result;
+  const root = appTag ? ROOT_URL : contextRoot(tag);
+  return active && (result.url.startsWith(root) || result.url.startsWith(THREE_PACKAGE_URL)) && !TAG_RE.test(result.url) && (!appTag || !APP_TAG_RE.test(result.url))
+    ? { ...result, url: withTag(result.url, active, param) } : result;
 }
 
 if (!globalThis.__builderHooks) {
@@ -116,8 +99,7 @@ if (!globalThis.__builderHooks) {
   registerHooks({
     resolve: resolveTagged,
     load(url, context, nextLoad) {
-      const graph = moduleGraph(url);
-      const result = nextLoad(url, context);
+      const graph = moduleGraph(url), result = nextLoad(url, context);
       if (graph !== null) recordLoad(graph, urlFile(url), result.source);
       return result;
     },
@@ -125,18 +107,16 @@ if (!globalThis.__builderHooks) {
   if (moduleGraph(import.meta.url) === THREAD_GRAPH) recordLoad(THREAD_GRAPH, urlFile(import.meta.url), null);
 }
 
-type LocationStub = { search: string; pathname: string; hostname?: string } | undefined;
+const setGlobalLocation = (scope: { location?: unknown }, value: LocationStub): void => {
+  if (value === undefined) delete scope.location; else scope.location = value;
+};
 
-export interface ContextSpec {
-  name: string;
-  loadLocation: LocationStub;
-  callLocation: LocationStub;
-  entries: string[];
-  lateEntries?: { path: string; location: LocationStub }[];
-  root?: string;
+function saveLocation(): { scope: { location?: unknown }; restore: () => void } {
+  const scope = globalThis as unknown as { location?: unknown };
+  const had = Object.prototype.hasOwnProperty.call(scope, 'location');
+  const previous = scope.location;
+  return { scope, restore: () => { if (had) scope.location = previous; else delete scope.location; } };
 }
-
-type AnyModule = Record<string, unknown>;
 
 export class BuilderContext {
   readonly spec: ContextSpec;
@@ -145,7 +125,6 @@ export class BuilderContext {
   private location: LocationStub;
   private modules: Map<string, AnyModule> | null = null;
   private loading: Promise<void> | null = null;
-
   private readonly rootUrl: string;
 
   constructor(spec: ContextSpec) {
@@ -155,34 +134,29 @@ export class BuilderContext {
     if (spec.root !== undefined) rootByName.set(spec.name, this.rootUrl);
   }
 
+  private runLoad(): Promise<void> {
+    const run = this.load().finally(() => { if (this.loading === run) this.loading = null; });
+    return this.loading = run;
+  }
+
   load(): Promise<void> {
     return withLocationLock(async () => {
       if (this.spec.root !== undefined) rootByName.set(this.spec.name, this.rootUrl);
-      shared.generation += 1;
-      this.generation = shared.generation;
+      this.generation = ++shared.generation;
       const tag = `${this.spec.name}.${this.generation}`;
       const modules = new Map<string, AnyModule>();
-      const scope = globalThis as unknown as { location?: unknown };
-      const hadLocation = Object.prototype.hasOwnProperty.call(scope, 'location');
-      const previous = scope.location;
+      const { scope, restore } = saveLocation();
       try {
-        if (this.spec.loadLocation === undefined) delete scope.location;
-        else scope.location = { ...this.spec.loadLocation };
-        for (const entry of this.spec.entries) {
-          modules.set(entry, await import(withTag(new URL(entry, this.rootUrl).href, tag)) as AnyModule);
-        }
+        setGlobalLocation(scope, this.spec.loadLocation === undefined ? undefined : { ...this.spec.loadLocation });
+        for (const entry of this.spec.entries) modules.set(entry, await import(withTag(new URL(entry, this.rootUrl).href, tag)) as AnyModule);
         for (const late of this.spec.lateEntries ?? []) {
-          if (late.location === undefined) delete scope.location;
-          else scope.location = { ...late.location };
+          setGlobalLocation(scope, late.location === undefined ? undefined : { ...late.location });
           modules.set(late.path, await import(withTag(new URL(late.path, this.rootUrl).href, tag)) as AnyModule);
         }
       } catch (error) {
         forgetGraph(tag);
         throw error;
-      } finally {
-        if (hadLocation) scope.location = previous;
-        else delete scope.location;
-      }
+      } finally { restore(); }
       if (this.tag) forgetGraph(this.tag);
       this.tag = tag;
       this.modules = modules;
@@ -190,21 +164,8 @@ export class BuilderContext {
     });
   }
 
-  ready(): Promise<void> {
-    if (this.loading !== null) return this.loading;
-    if (this.modules !== null) return Promise.resolve();
-    const run = this.load().finally(() => { if (this.loading === run) this.loading = null; });
-    this.loading = run;
-    return run;
-  }
-
-  get loaded(): boolean {
-    return this.modules !== null;
-  }
-
-  get generationTag(): string {
-    return this.modules === null ? '' : this.tag;
-  }
+  ready(): Promise<void> { return this.loading ?? (this.modules !== null ? Promise.resolve() : this.runLoad()); }
+  get loaded(): boolean { return this.modules !== null; }
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- callers name the module type they load, a typed view of an untyped import
   module<T = AnyModule>(entry: string): T {
@@ -214,17 +175,12 @@ export class BuilderContext {
   }
 
   call<T>(action: () => T): T {
-    const scope = globalThis as unknown as { location?: unknown };
-    const hadLocation = Object.prototype.hasOwnProperty.call(scope, 'location');
-    const previous = scope.location;
-    if (this.location === undefined) delete scope.location;
-    else scope.location = this.location;
-    try {
-      return action();
-    } finally {
+    const { scope, restore } = saveLocation();
+    setGlobalLocation(scope, this.location);
+    try { return action(); }
+    finally {
       this.location = Object.prototype.hasOwnProperty.call(scope, 'location') ? scope.location as LocationStub : undefined;
-      if (hadLocation) scope.location = previous;
-      else delete scope.location;
+      restore();
     }
   }
 
@@ -233,18 +189,10 @@ export class BuilderContext {
     if (!files) return false;
     for (const [file, seen] of files) {
       let info: fs.BigIntStats;
-      try {
-        info = fs.statSync(file, { bigint: true });
-      } catch {
-        return true;
-      }
+      try { info = fs.statSync(file, { bigint: true }); } catch { return true; }
       if (info.size === seen.size && info.mtimeNs === seen.mtimeNs && info.ino === seen.ino) continue;
       let digest = '';
-      try {
-        digest = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-      } catch {
-        return true;
-      }
+      try { digest = hashBytes(fs.readFileSync(file)); } catch { return true; }
       if (digest !== seen.sha256) return true;
       files.set(file, { size: info.size, mtimeNs: info.mtimeNs, ino: info.ino, sha256: digest });
     }
@@ -254,9 +202,7 @@ export class BuilderContext {
   async refresh(): Promise<boolean> {
     while (this.loading !== null) await this.loading;
     if (this.modules === null || !this.stale()) return false;
-    const run = this.load().finally(() => { if (this.loading === run) this.loading = null; });
-    this.loading = run;
-    await run;
+    await this.runLoad();
     return true;
   }
 
@@ -264,45 +210,31 @@ export class BuilderContext {
     if (this.tag) forgetGraph(this.tag);
     this.tag = '';
     this.modules = null;
-    if (this.spec.root !== undefined && rootByName.get(this.spec.name) === this.rootUrl) {
-      rootByName.delete(this.spec.name);
-    }
+    if (this.spec.root !== undefined && rootByName.get(this.spec.name) === this.rootUrl) rootByName.delete(this.spec.name);
   }
 
-  loadedFiles(): string[] {
-    return [...(loadedByTag.get(this.tag)?.keys() ?? [])].sort();
-  }
-
-  loadedHashes(): Map<string, string> {
-    return new Map([...(loadedByTag.get(this.tag) ?? [])].map(([file, seen]) => [file, seen.sha256]));
-  }
+  loadedFiles(): string[] { return [...(loadedByTag.get(this.tag)?.keys() ?? [])].sort(); }
 }
 
 const BUILDER_PAGE = { search: '', pathname: '/builder.html' };
-
 export const SAMPLING_ENTRIES = ['core/playback-runtime.js', 'core/stage-timeline.js', 'core/playback-plan.js', 'core/instance.js', 'core/state.js', 'core/state-model.js', 'core/state-sequence.js'];
 
 export const GATE = new BuilderContext({
-  name: 'gate',
-  loadLocation: undefined,
-  callLocation: undefined,
+  name: 'gate', loadLocation: undefined, callLocation: undefined,
   entries: ['scripts/validate_sequence_doc.ts', 'scripts/cart_stations_node.ts'],
   lateEntries: SAMPLING_ENTRIES.map(entry => ({ path: entry, location: BUILDER_PAGE })),
 });
 
 const ALL = new Set<BuilderContext>([GATE]);
-
-export function registerContext(context: BuilderContext): BuilderContext {
+export const registerContext = (context: BuilderContext): BuilderContext => {
   ALL.add(context);
   return context;
-}
-
+};
 export async function refreshAll(): Promise<string[]> {
   const reloaded: string[] = [];
   for (const context of ALL) if (await context.refresh()) reloaded.push(context.spec.name);
   return reloaded;
 }
-
 export function closeAll(): void {
   for (const context of ALL) context.close();
   const selfAppTag = appTagOf(import.meta.url);

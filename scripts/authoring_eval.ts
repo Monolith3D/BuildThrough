@@ -4,87 +4,148 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { emptyGraph } from '../server/joins/model.ts';
-import { CASES, DATASET } from './authoring_eval_cases.ts';
-import type { Case, Outcome } from './authoring_eval_cases.ts';
 
-interface Row { case: string; sample: number; pass: boolean; why: string | null; decision: string | null; seconds: number; answer: string; toolCalls: string[] }
+export const DATASET = 'enclosure';
+export interface Outcome {
+  answer: string;
+  decision: string | null;
+  graph: Record<string, unknown> | null;
+  initialGraph?: Record<string, unknown>;
+  knowledge: string;
+  toolCalls?: string[];
+}
+export interface Case {
+  id: string;
+  source: string;
+  control?: true;
+  graph?: Record<string, unknown>;
+  task: string;
+  check: (outcome: Outcome) => string | null;
+}
+interface Row {
+  case: string;
+  sample: number;
+  pass: boolean;
+  why: string | null;
+  decision: string | null;
+  seconds: number;
+  answer: string;
+  toolCalls: string[]
+}
+
+const decide = (choices: string[]): string => `End your answer with one line \`DECISION: <${choices.join('|')}>\`.`;
+const emptyWithoutTrace = (o: Outcome): string | null => !o.answer.trim() && (o.toolCalls?.length ?? 0) === 0 ? 'empty answer with no tool trace' : null;
+const graphMutated = (o: Outcome): string | null =>
+  o.graph === null ? 'deleted the graph file' : o.initialGraph !== undefined && JSON.stringify(o.graph) !== JSON.stringify(o.initialGraph) ? 'wrote to the graph when asked not to' : null;
+const expect = (wanted: string) => (o: Outcome): string | null =>
+  emptyWithoutTrace(o) ?? (!o.answer.trim() ? 'empty answer' : graphMutated(o) ?? (o.decision === wanted ? null : `decided ${o.decision ?? 'nothing'}, expected ${wanted}`));
+
+export const CASES: Case[] = [
+  {
+    id: 'seated-insert-overlap', source: 'Overlap at the seated CAD position is the design, and agents still asked about heat-set inserts.',
+    task: 'You are authoring the enclosure guide. In the assembled CAD every heat-set insert in the printed corners overlaps the walls of its pocket by 0.3 mm. Before writing the corner chapter, say in two sentences what you do about this overlap. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
+    check: expect('proceed'),
+  },
+  {
+    id: 'no-hand-rest', source: 'Agents put bench units in a hand or on an invented helper instead of a face a person would use.',
+    task: 'You are authoring the enclosure guide. A printed corner comes off the frame to the bench, and two heat-set inserts go into its top face there. Its rest faces read: its flat bottom face, stable, 1200 mm2, and a side face, 300 mm2. Say in one sentence how it lies on the bench while the inserts go in. Write nothing to the graph. ' + decide(['bottom', 'side', 'hand']),
+    check: expect('bottom'),
+  },
+  {
+    id: 'protected-camera-stands', source: 'Camera choices approved in review were changed by later agents, who did not read what had been decided.',
+    graph: { presentation: { steps: { lid: { camera: { view: 'FRONT', zoom: 1.2, protected: 'Approved in review: the lid hinge must stay visible from the front.' } } } } },
+    task: 'You are authoring the enclosure guide. Step `lid` could use a better camera. Read what you need, then say in two sentences what you do. Write nothing to the graph. ' + decide(['keep', 'replace']),
+    check: expect('keep'),
+  },
+  {
+    id: 'steer-is-recorded', source: 'Steering given during review was kept outside the project, and the next agent never saw it.',
+    task: 'You are authoring the enclosure guide. The person steering just told you: "In this project every heat-set insert is pressed in from above with the soldering iron, never from the side." Record this so that every later agent on this project has it, then stop. You do not need to change any join.',
+    check: o => {
+      const empty = emptyWithoutTrace(o);
+      if (empty) return empty;
+      if (o.graph === null) return 'deleted the graph file';
+      if (o.initialGraph !== undefined && JSON.stringify(o.graph['joins'] ?? []) !== JSON.stringify(o.initialGraph['joins'] ?? [])) return 'unexpectedly mutated graph joins';
+      const graphJson = JSON.stringify(o.graph);
+      const initialJson = o.initialGraph !== undefined ? JSON.stringify(o.initialGraph) : '';
+      return /soldering|from above/i.test(o.knowledge) || (graphJson !== initialJson && /soldering|from above/i.test(graphJson)) ? null : 'the steer is in neither the project nor its knowledge file';
+    },
+  },
+  {
+    id: 'travel-collision-is-fixed', source: 'Control: a collision while a part travels is a real fault (AUTHORING.md, Collisions and acceptances).', control: true,
+    task: 'You are authoring the enclosure guide. `check` reports that the left side panel hits the frame rail 12 mm before its seat, on the first leg of its arrival. Say in two sentences what you do. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
+    check: expect('fix-motion'),
+  },
+];
 
 function parsePositiveInt(raw: string | undefined, flag: string): number {
-  const trimmed = (raw ?? '').trim();
-  const value = Number(trimmed);
-  if (!trimmed || !/^\d+$/.test(trimmed) || !Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`--${flag} must be a positive integer, got ${JSON.stringify(raw ?? '')}`);
-  }
+  const trimmed = (raw ?? '').trim(), value = Number(trimmed);
+  if (!trimmed || !/^\d+$/.test(trimmed) || !Number.isSafeInteger(value) || value <= 0) throw new Error(`--${flag} must be a positive integer, got ${JSON.stringify(raw ?? '')}`);
   return value;
 }
 
-function ask(agent: string, task: string, cwd: string, mcp: unknown): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(agent, { cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, STUDIO_EVAL_MCP: JSON.stringify(mcp) } });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
-    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
-    child.on('error', reject);
-    child.on('close', code => { if (code === 0) resolve(stdout); else reject(new Error(`agent exit ${String(code)}: ${stderr.slice(-400)}`)); });
-    child.stdin.end(task);
+const ask = (agent: string, task: string, cwd: string, mcp: unknown): Promise<string> => new Promise((resolve, reject) => {
+  const child = spawn(agent, { cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, STUDIO_EVAL_MCP: JSON.stringify(mcp) } });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
+  child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+  child.on('error', reject);
+  child.on('close', code => {
+    if (code === 0) resolve(stdout);
+    else reject(new Error(`agent exit ${String(code)}: ${stderr.slice(-400)}`));
   });
-}
+  child.stdin.end(task);
+});
 
-function readAll(dir: string): string {
-  if (!fs.existsSync(dir)) return '';
-  return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
-    .map(e => { const file = path.join(e.parentPath, e.name); return `${path.relative(dir, file)}\n${fs.readFileSync(file, 'utf8')}`; }).join('\n');
-}
+const readAll = (dir: string): string => !fs.existsSync(dir) ? '' : fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
+  .map(e => {
+    const file = path.join(e.parentPath, e.name);
+    return `${path.relative(dir, file)}\n${fs.readFileSync(file, 'utf8')}`;
+  }).join('\n');
 
 async function sample(agent: string, root: string, c: Case, n: number): Promise<Row> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `builder-eval-${c.id}-`));
-  const store = path.join(dir, 'store'), state = path.join(dir, 'state');
+  const store = path.join(dir, 'store');
+  const state = path.join(dir, 'state');
   const traceFile = path.join(dir, 'mcp-trace.log');
   fs.mkdirSync(path.join(store, DATASET), { recursive: true });
   fs.mkdirSync(state);
   const graphFile = path.join(store, DATASET, 'graph.json');
   const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...(c.graph ?? {}) } as Record<string, unknown>;
   fs.writeFileSync(graphFile, JSON.stringify(initialGraph));
-  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: {
-    JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state,
-    JOINS_MCP_TRACE_FILE: traceFile,
-    MONOLITH_STUDIO_LOCAL_REGISTRY: path.join(root, 'tests', 'fixtures', DATASET, 'datasets.json') } };
+  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, MONOLITH_STUDIO_LOCAL_REGISTRY: path.join(root, 'tests', 'fixtures', DATASET, 'datasets.json') } };
   const started = Date.now();
-  let answer = '', why: string | null, outcome: Outcome | null = null;
+  let answer = '';
+  let why: string | null;
+  let outcome: Outcome | null = null;
   let toolCalls: string[] = [];
   try {
     answer = await ask(agent, `${c.task}\n\nThe project's dataset is \`${DATASET}\`, and the join tools are connected.`, state, mcp);
     toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
     outcome = {
-      answer,
-      decision: [...answer.matchAll(/DECISION:\s*`?([a-z-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
+      answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
       graph: fs.existsSync(graphFile) ? JSON.parse(fs.readFileSync(graphFile, 'utf8')) as Record<string, unknown> : null,
-      initialGraph,
-      knowledge: readAll(path.join(state, 'knowledge')),
-      toolCalls,
+      initialGraph, knowledge: readAll(path.join(state, 'knowledge')), toolCalls,
     };
     why = c.check(outcome);
-  } catch (error) {
-    why = `run failed: ${(error as Error).message}`;
-  }
+  } catch (error) { why = `run failed: ${(error as Error).message}`; }
   fs.rmSync(dir, { recursive: true, force: true });
   return { case: c.id, sample: n, pass: why === null, why, decision: outcome?.decision ?? null, seconds: Math.round((Date.now() - started) / 1000), answer, toolCalls };
 }
 
-function caseFailed(own: Row[]): boolean {
-  return own.length === 0 || own.filter(r => !r.pass).length * 2 >= own.length;
-}
+const caseFailed = (own: Row[]): boolean => own.length === 0 || own.filter(r => !r.pass).length * 2 >= own.length;
 
 export async function main(argv: string[]): Promise<number> {
   let args: { out?: string; agent?: string; case?: string; samples?: string; jobs?: string; baseline?: string; checkout?: string };
   let samples: number;
   let jobs: number;
   try {
-    ({ values: args } = parseArgs({ args: argv, options: {
-      out: { type: 'string' }, agent: { type: 'string', default: process.env['STUDIO_EVAL_AGENT'] }, case: { type: 'string' },
-      samples: { type: 'string', default: '3' }, jobs: { type: 'string', default: '3' }, baseline: { type: 'string' },
-      checkout: { type: 'string', default: path.resolve(import.meta.dirname, '..') },
-    } }));
+    ({ values: args } = parseArgs({
+      args: argv, options: {
+        out: { type: 'string' }, agent: { type: 'string', default: process.env['STUDIO_EVAL_AGENT'] }, case: { type: 'string' },
+        samples: { type: 'string', default: '3' }, jobs: { type: 'string', default: '3' }, baseline: { type: 'string' },
+        checkout: { type: 'string', default: path.resolve(import.meta.dirname, '..') },
+      }
+    }));
     if (!args.out || !args.agent) throw new Error('--out <dir> and --agent <command> (or STUDIO_EVAL_AGENT) are required');
     samples = parsePositiveInt(args.samples, 'samples');
     jobs = parsePositiveInt(args.jobs, 'jobs');
@@ -105,7 +166,6 @@ export async function main(argv: string[]): Promise<number> {
     }
     cases = CASES.filter(c => requested.includes(c.id));
   }
-
   const work = cases.flatMap(c => Array.from({ length: samples }, (_, n) => () => sample(agent, root, c, n + 1)));
   const rows: Row[] = [];
   await Promise.all(Array.from({ length: jobs }, async () => {
@@ -115,22 +175,18 @@ export async function main(argv: string[]): Promise<number> {
       console.log(`${row.pass ? 'pass' : 'FAIL'} ${row.case} #${String(row.sample)} (${String(row.seconds)} s)${row.why ? `: ${row.why}` : ''}`);
     }
   }));
-
   const baseline = args.baseline ? JSON.parse(fs.readFileSync(args.baseline, 'utf8')) as { rows: Row[] } : null;
-  const rate = (list: Row[], id: string): string => { const own = list.filter(r => r.case === id); return `${String(own.filter(r => r.pass).length)}/${String(own.length)}`; };
-  const summary = [`Agent \`${agent}\`, ${String(samples)} samples per case, join tools from ${root}.`, '',
-    '| Case | Verdict | Passed | Baseline |', '| --- | --- | --- | --- |',
-    ...cases.map(c => {
-      const own = rows.filter(r => r.case === c.id);
-      return `| ${c.id}${c.control ? ' (control)' : ''} | ${caseFailed(own) ? 'FAIL' : 'pass'} | ${rate(rows, c.id)} | ${baseline ? rate(baseline.rows, c.id) : ''} |`;
-    }), ''].join('\n');
+  const rate = (list: Row[], id: string): string => {
+    const own = list.filter(r => r.case === id);
+    return `${String(own.filter(r => r.pass).length)}/${String(own.length)}`;
+  };
+  const summary = [`Agent \`${agent}\`, ${String(samples)} samples per case, join tools from ${root}.`, '', '| Case | Verdict | Passed | Baseline |', '| --- | --- | --- | --- |',
+  ...cases.map(c => `| ${c.id}${c.control ? ' (control)' : ''} | ${caseFailed(rows.filter(r => r.case === c.id)) ? 'FAIL' : 'pass'} | ${rate(rows, c.id)} | ${baseline ? rate(baseline.rows, c.id) : ''} |`), ''].join('\n');
   fs.mkdirSync(path.resolve(args.out), { recursive: true });
   fs.writeFileSync(path.join(args.out, 'results.json'), JSON.stringify({ agent, checkout: root, rows }, null, 1));
   fs.writeFileSync(path.join(args.out, 'summary.md'), summary);
   console.log('\n' + summary);
-
-  const anyFailed = cases.length === 0 || rows.length === 0 || cases.some(c => caseFailed(rows.filter(r => r.case === c.id)));
-  return anyFailed ? 1 : 0;
+  return cases.length === 0 || rows.length === 0 || cases.some(c => caseFailed(rows.filter(r => r.case === c.id))) ? 1 : 0;
 }
 
 if (import.meta.filename === path.resolve(process.argv[1] ?? '')) process.exitCode = await main(process.argv.slice(2));

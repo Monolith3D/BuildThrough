@@ -15,8 +15,14 @@ interface SchemaProp {
   description?: string;
   examples?: unknown[];
   type?: string | string[];
-  enum?: string[];
+  enum?: (string | null)[];
   const?: unknown;
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  minLength?: number;
+  maxLength?: number;
   required?: string[];
   additionalProperties?: boolean;
   properties?: Record<string, SchemaProp>;
@@ -83,10 +89,14 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
     /initialVisible/,
     /REVERSE_AUTHORING_REQUIRED/,
     /never write full from\/to poses/,
-    /stationary step in the middle of a unit's build/,
+    /Stationary mid-unit work.*inspect/i,
     /joins_geometry op:"faces"/,
   ]) {
     assert.match(description, token, `missing join guidance: ${String(token)}`);
+  }
+  const joinVerbEnum = editProps?.['join']?.properties?.['verb']?.enum ?? [];
+  for (const verb of ['join', 'inspect', 'prepare', 'retighten', 'tool', 'push', 'smart']) {
+    assert.ok(joinVerbEnum.includes(verb), `join.verb schema missing ${verb}`);
   }
   assert.doesNotMatch(description, /via\?: \[\[x,y,z\]\|\{dir,distance\}\]/,
     'how.via must not advertise flat {dir,distance} waypoints');
@@ -96,29 +106,45 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
   assert.match(selectorDesc, /FILTER_EMPTY/);
   assert.match(selectorDesc, /seatedIn/);
 
-  assert.match(editDesc, /An inspect without a base moved after a join/);
+  assert.match(editDesc, /bare inspect moved after a join/i);
   assert.match(editProps?.['expectedRev']?.description ?? '', /facts.*rev.*omissionsRev/s);
   assert.match(editDesc, /declare-deflection.*facts.*rev/);
   assert.match(editDesc, /declare-omission.*omissionsRev/);
 
   const geometryTool = tools.get('joins_geometry');
   const geoDesc = geometryTool?.description ?? '';
+  const geoProps = geometryTool?.inputSchema.properties;
   assert.match(geoDesc, /face groups/);
   assert.match(geoDesc, /tap/);
   assert.match(geoDesc, /settledFootprintMm2/);
   assert.match(geoDesc, /REST_NOT_LARGEST/);
   assert.match(geoDesc, /printBuildPlate/);
-  assert.match(geometryTool?.inputSchema.properties['path']?.description ?? '', /Outward waypoints/i);
-  assert.match(geometryTool?.inputSchema.properties['via']?.description ?? '', /start first/i);
+  assert.match(geoProps?.['path']?.description ?? '', /Outward waypoints/i);
+  assert.match(geoProps?.['via']?.description ?? '', /start first/i);
+  assert.equal(geoProps?.['within']?.default, 5);
+  assert.equal(geoProps?.['within']?.maximum, 200);
+  assert.equal(geoProps?.['touch']?.default, 0.02);
+  assert.equal(geoProps?.['touch']?.maximum, 5);
+  assert.equal(geoProps?.['tolerance']?.default, 0.02);
+  assert.equal(geoProps?.['tolerance']?.maximum, 0.5);
+  assert.equal(geoProps?.['band']?.default, 0.2);
+  assert.equal(geoProps?.['band']?.maximum, 5);
+  assert.equal(geoProps?.['minTipDeg']?.default, 10);
+  assert.equal(geoProps?.['limit']?.default, 60);
 
   const presentation = tools.get('joins_presentation');
   const presDesc = presentation?.description ?? '';
+  const presProps = presentation?.inputSchema.properties;
   assert.match(presDesc, /free quaternions refused/);
+  assert.deepEqual(presProps?.['phase']?.enum, ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', 'Verify', null]);
+  assert.equal(presProps?.['label']?.minLength, undefined, 'an empty label restores the native part name');
+  assert.equal(tools.get('joins_verify')?.inputSchema.properties['limit']?.minimum, 0, 'limit 0 asks for counts only');
+  assert.equal(presProps?.['label']?.maxLength, 60);
   for (const term of ['batches', 'concurrent', 'magazine', 'copies', 'stops']) {
-    assert.ok(presDesc.includes(term), `joins_presentation description missing teaching term: ${term}`);
+    assert.ok(term in (presProps?.['teaching']?.properties ?? {}), `joins_presentation teaching schema missing: ${term}`);
   }
   for (const op of ['set-text', 'set-camera', 'set-teaching', 'set-label', 'set-narration', 'set-presentation']) {
-    assert.ok(presentation?.inputSchema.properties['op']?.enum?.includes(op), `missing presentation op: ${op}`);
+    assert.ok(presProps?.['op']?.enum?.includes(op), `missing presentation op: ${op}`);
     assert.ok(description.includes(op), `no route to presentation op ${op}`);
   }
   assert.ok(description.includes('joins_presentation'), 'join description must route presentation edits to joins_presentation');
@@ -149,7 +175,6 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
       'a preparation and an inspect in the chain continue their base even though no parts move');
   }
 
-  const presProps = presentation?.inputSchema.properties;
   for (const field of ['heads', 'classes']) assert.deepEqual(presProps?.[field]?.type, ['array', 'null']);
   assert.deepEqual(presProps?.['copies']?.type, ['string', 'null']);
 
@@ -157,6 +182,8 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
   assert.match(verifyDesc, /FASTENER_APPROACH_UNEVEN/);
   const verifyProps = tools.get('joins_verify')?.inputSchema.properties;
   assert.equal(verifyProps?.['residual'], undefined, 'retired residual migration field must not be exposed');
+  assert.equal(verifyProps?.['timeoutMs']?.default, 600000);
+  assert.equal(verifyProps?.['report']?.default, 'summary');
 
   const buildProps = tools.get('joins_build')?.inputSchema.properties;
   assert.match(buildProps?.['expectedRev']?.description ?? '', /ignored when storeOnly:true/);
@@ -216,11 +243,11 @@ test('the MCP serves AUTHORING.md as a tool and resource, its opening as instruc
   }
 
   const coveredOps = new Set<string>([
-    ...(tools.get('joins_read')?.inputSchema.properties['mode']?.enum ?? []),
-    ...(tools.get('joins_geometry')?.inputSchema.properties['op']?.enum ?? []),
-    ...(tools.get('joins_edit')?.inputSchema.properties['op']?.enum ?? []),
-    ...(tools.get('joins_presentation')?.inputSchema.properties['op']?.enum ?? []),
-    ...(tools.get('joins_verify')?.inputSchema.properties['mode']?.enum ?? []),
+    ...((tools.get('joins_read')?.inputSchema.properties['mode']?.enum ?? []).filter((v): v is string => typeof v === 'string')),
+    ...((tools.get('joins_geometry')?.inputSchema.properties['op']?.enum ?? []).filter((v): v is string => typeof v === 'string')),
+    ...((tools.get('joins_edit')?.inputSchema.properties['op']?.enum ?? []).filter((v): v is string => typeof v === 'string')),
+    ...((tools.get('joins_presentation')?.inputSchema.properties['op']?.enum ?? []).filter((v): v is string => typeof v === 'string')),
+    ...((tools.get('joins_verify')?.inputSchema.properties['mode']?.enum ?? []).filter((v): v is string => typeof v === 'string')),
     'camera',
     'build',
   ]);

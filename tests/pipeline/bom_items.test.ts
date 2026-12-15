@@ -42,14 +42,14 @@ function fixtureParts(): Dict[] {
     part('occ_m2a', '_stepper', ['_III_Mounts:1', '_10_Printed_mount:1', 'NEMA17 S45R:2', '_stepper:2']),
     part('occ_m2b', '_S45R shaft', ['_III_Mounts:1', '_10_Printed_mount:1', 'NEMA17 S45R:2', '_S45R shaft:2']),
     // a frame-like plain container: underscore leaves AND a sub-container, so nothing
-    part('occ_ext1', '_HFSB5-2020-370', ['_XI_Frames:1', 'FI_250_Frame:1', '_HFSB5-2020-370:1']),
-    part('occ_ext2', '_HFSB5-2020-330', ['_XI_Frames:1', 'FI_250_Frame:1', '_FI_Y_extrusion_assembly:1', '_HFSB5-2020-330:1']),
+    part('occ_ext1', '_EX-2020-370', ['_XI_Frames:1', 'S1_250_Frame:1', '_EX-2020-370:1']),
+    part('occ_ext2', '_EX-2020-330', ['_XI_Frames:1', 'S1_250_Frame:1', '_S1_Y_extrusion_assembly:1', '_EX-2020-330:1']),
     // a brace-like plain container with plain leaves: the leaves only
-    part('occ_br1', '2020_corner_bracket', ['_XI_Frames:1', 'FI_NP_rear_extrusion_brace:1', '2020_corner_bracket:1']),
-    part('occ_br2', 'M5x8 BHCS__FI_NP_rear_extrusion_brace', ['_XI_Frames:1', 'FI_NP_rear_extrusion_brace:1', 'M5x8 BHCS:7'], { name: 'M5x8 BHCS:7' }),
+    part('occ_br1', '2020_corner_bracket', ['_XI_Frames:1', 'S1_NP_rear_extrusion_brace:1', '2020_corner_bracket:1']),
+    part('occ_br2', 'M5x8 BHCS__S1_NP_rear_extrusion_brace', ['_XI_Frames:1', 'S1_NP_rear_extrusion_brace:1', 'M5x8 BHCS:7'], { name: 'M5x8 BHCS:7' }),
     // the ignore list: by component name, and by the instance name of an export artefact
-    part('occ_ign1', 'HFSB5-2020-500', ['_XI_Frames:1', 'FI_250_Frame:1', 'HFSB5-2020-500:1']),
-    part('occ_ign2', 'MGN12_rail_300mm__SOLID', ['_XI_Frames:1', '_X-extrusion_assembly:5', '_MGN12 rail - 300mm:1', '=>[0:1:1:1739]:1'], { name: '=>[0:1:1:1739]' }),
+    part('occ_ign1', 'EX-2020-500', ['_XI_Frames:1', 'S1_250_Frame:1', 'EX-2020-500:1']),
+    part('occ_ign2', 'rail_12_300mm__SOLID', ['_XI_Frames:1', '_X-extrusion_assembly:5', '_rail 12 - 300mm:1', '=>[0:1:1:1739]:1'], { name: '=>[0:1:1:1739]' }),
     // the alias: two CAD names on one component read as the catalog name
     part('occ_shim1', 'M5x0.5mm shim', ['_IV_Rear:1', '_33_Kit_rear:1', 'M5x0.5mm shim:89'], { componentId: 'cmp_shim05' }),
     part('occ_shim2', 'Shim 0.5mm', ['_I_X_axes:1', '_4_Printed_X_axis:1', 'Shim 0.5mm:3'], { componentId: 'cmp_shim05' }),
@@ -58,7 +58,7 @@ function fixtureParts(): Dict[] {
 
 const RULES = bom.BomRules.fromDocument({
   version: 1,
-  ignoreComponents: ['HFSB5-2020-500', '=>[0:1:1:1739]'],
+  ignoreComponents: ['EX-2020-500', '=>[0:1:1:1739]'],
   aliases: { 'M5x0.5mm shim': 'Shim 0.5mm' },
   note: 'fixture',
 });
@@ -103,7 +103,7 @@ test('an all-bodies container is one item per container occurrence', () => {
 
 test('a frame-like container with a sub-container is nothing', () => {
   const doc = bom.bomItemsDocument(fixtureParts(), RULES) as BomDoc;
-  assert.ok(!doc.data.some(row => row.name.startsWith('FI_250_Frame') || row.componentId === 'asm:fi-250-frame'));
+  assert.ok(!doc.data.some(row => row.name.startsWith('S1_250_Frame') || row.componentId === 'asm:s1-250-frame'));
   assert.ok(!('occ_ext1' in doc.occurrences) && !('occ_ext2' in doc.occurrences));
 });
 
@@ -178,23 +178,23 @@ test('a brace-like container contributes only its plain leaves', () => {
   const rows = rowsByName(doc);
   assert.equal(rows['2020_corner_bracket']?.quantity, 1);
   assert.equal(rows['M5x8 BHCS']?.quantity, 1, 'the export suffix never reaches the row name');
-  assert.ok(!doc.data.some(row => row.componentId === 'asm:vt-np-rear-extrusion-brace'));
+  assert.ok(!doc.data.some(row => row.componentId === 'asm:s1-np-rear-extrusion-brace'));
 });
 
 test('an ignored container keeps its whole subtree out of the BOM', () => {
   const parts = [
     ...fixtureParts(),
-    part('occ_stock1', '_Stock_rear_brace_L', ['_XI_Frames:1', '_Rear_extrusion_assembly_FI_FT:1', '_Stock_rear_brace_L:1']),
-    part('occ_stock2', 'M5x10 BHCS', ['_XI_Frames:1', '_Rear_extrusion_assembly_FI_FT:1', 'M5x10 BHCS:1']),
-    part('occ_stock3', 'M5 T-nut', ['_XI_Frames:1', '_Rear_extrusion_assembly_FI_FT:1', 'M5 T-nut:1']),
+    part('occ_stock1', '_Stock_rear_brace_L', ['_XI_Frames:1', '_Rear_extrusion_assembly_S1_FT:1', '_Stock_rear_brace_L:1']),
+    part('occ_stock2', 'M5x10 BHCS', ['_XI_Frames:1', '_Rear_extrusion_assembly_S1_FT:1', 'M5x10 BHCS:1']),
+    part('occ_stock3', 'M5 T-nut', ['_XI_Frames:1', '_Rear_extrusion_assembly_S1_FT:1', 'M5 T-nut:1']),
   ];
-  const rules = bom.BomRules.fromDocument({ ...RULES.echo(), ignoreContainers: [' _Rear_extrusion_assembly_FI_FT '] });
+  const rules = bom.BomRules.fromDocument({ ...RULES.echo(), ignoreContainers: [' _Rear_extrusion_assembly_S1_FT '] });
   const doc = bom.bomItemsDocument(parts, rules) as BomDoc;
   const rows = rowsByName(doc);
   assert.equal(rows['M5 T-nut']?.quantity, 2, 'the T-nuts elsewhere still count, the stock bracket ones do not');
   assert.ok(!('M5x10 BHCS' in rows), 'the stock bracket screws are no item');
   for (const occ of ['occ_stock1', 'occ_stock2', 'occ_stock3']) assert.ok(!(occ in doc.occurrences), occ);
-  assert.deepEqual(rules.echo().ignoreContainers, ['_Rear_extrusion_assembly_FI_FT']);
+  assert.deepEqual(rules.echo().ignoreContainers, ['_Rear_extrusion_assembly_S1_FT']);
   assert.deepEqual(bom.BomRules.fromDocument(rules.echo()).echo(), rules.echo());
   for (const invalid of ['_Box', [''], [1], null]) assertRejects({ ignoreContainers: invalid }, `ignoreContainers ${JSON.stringify(invalid)}`);
 });
@@ -204,7 +204,7 @@ test('a separate part counts on its own line inside its container', () => {
     ...fixtureParts(),
     // the nut a lead screw stepper ships with, beside the screw that fastens it, and the same nut bought for the other screws
     part('occ_nut_rear', 'TR8x8 Nut', ['_Bed:1', '_Rear_nut_assembly:1', 'TR8x8 Nut:2']),
-    part('occ_nut_rear_screw', 'M5x8 BHCS', ['_Bed:1', '_Rear_nut_assembly:1', 'M5x8 BHCS:1'], { componentId: 'cmp_m5x8_bhcs__vt_np_rear_extrusion_brace' }),
+    part('occ_nut_rear_screw', 'M5x8 BHCS', ['_Bed:1', '_Rear_nut_assembly:1', 'M5x8 BHCS:1'], { componentId: 'cmp_m5x8_bhcs__s1_np_rear_extrusion_brace' }),
     part('occ_nut_f1', 'TR8x8 Nut', ['_Bed:1', '_Front_nut_assembly:1', 'TR8x8 Nut:1']),
     part('occ_nut_f2', 'TR8x8 Nut', ['_Bed:1', '_Front_nut_assembly:2', 'TR8x8 Nut:1']),
   ];
@@ -230,10 +230,10 @@ test('a separate part counts on its own line inside its container', () => {
 test('the ignore list works by component and by artefact instance name', () => {
   const doc = bom.bomItemsDocument(fixtureParts(), RULES) as BomDoc;
   const names = new Set(Object.keys(rowsByName(doc)));
-  for (const name of ['HFSB5-2020-500', '=>[0:1:1:1739]', 'MGN12_rail_300mm']) assert.ok(!names.has(name));
+  for (const name of ['EX-2020-500', '=>[0:1:1:1739]', 'rail_12_300mm']) assert.ok(!names.has(name));
   assert.ok(!('occ_ign1' in doc.occurrences) && !('occ_ign2' in doc.occurrences));
   const without = bom.bomItemsDocument(fixtureParts(), new bom.BomRules()) as BomDoc;
-  assert.ok('HFSB5-2020-500' in rowsByName(without), 'without the rule the plain extrusion would be an item');
+  assert.ok('EX-2020-500' in rowsByName(without), 'without the rule the plain extrusion would be an item');
 });
 
 test('an alias merges the two CAD names under the catalog name', () => {
@@ -242,7 +242,7 @@ test('an alias merges the two CAD names under the catalog name', () => {
   assert.ok(!('M5x0.5mm shim' in rows));
   assert.equal(rows['Shim 0.5mm']?.quantity, 2);
   assert.equal(rows['Shim 0.5mm']?.componentId, 'cmp_shim05');
-  assert.deepEqual(doc.rules, { version: 1, ignoreComponents: ['=>[0:1:1:1739]', 'HFSB5-2020-500'], aliases: { 'M5x0.5mm shim': 'Shim 0.5mm' } });
+  assert.deepEqual(doc.rules, { version: 1, ignoreComponents: ['=>[0:1:1:1739]', 'EX-2020-500'], aliases: { 'M5x0.5mm shim': 'Shim 0.5mm' } });
   assert.ok(!('note' in doc.rules), 'the echo carries the rules, never the note');
 });
 
@@ -289,7 +289,7 @@ test('category rules resolve per build path', () => {
       default: 'self-sourced',
       order: ['kit', 'printed', 'reused', 'self-sourced'],
       rules: [
-        { cat: 'kit', namePattern: '^V29-' },
+        { cat: 'kit', namePattern: '^K29-' },
         { cat: 'kit', material: 'M', names: ['M5x10 LP SHCS'] },
         { cat: 'printed', names: ['Printed_spacer'] },
         { cat: 'reused', names: ['M5x10 LP SHCS', 'F695 flanged bearing'] },
@@ -301,7 +301,7 @@ test('category rules resolve per build path', () => {
   assert.equal(categories.categoryFor('M5x10 LP SHCS', 'M'), 'kit');
   assert.equal(categories.categoryFor('M5x10 LP SHCS', 'P'), 'reused');
   assert.equal(categories.categoryFor('M5x10 LP SHCS'), 'reused');
-  assert.equal(categories.categoryFor('V29-FLA', 'P'), 'kit', 'an unbound rule fires on every path');
+  assert.equal(categories.categoryFor('K29-FLA', 'P'), 'kit', 'an unbound rule fires on every path');
   assert.equal(categories.categoryFor('Nothing claims this'), 'self-sourced');
   // The row carries its fallback plus only the paths that answer differently.
   assert.deepEqual(categories.categoriesFor('M5x10 LP SHCS'), { '*': 'reused', M: 'kit' });
@@ -351,24 +351,24 @@ test('supplies are read, validated and echoed', () => {
 test('a refinement splits printed parts by material', () => {
   const rules = bom.CategoryRules.fromDocument({
     default: 'self-sourced',
-    order: ['FDM printed', 'SLM printed', 'self-sourced'],
+    order: ['FDM printed', 'SINT printed', 'self-sourced'],
     rules: [
       { cat: 'FDM printed', names: ['Joint_abs', 'Joint_metal'] },
-      { cat: 'SLM printed', refines: 'FDM printed', appearance: '^aluminum' },
+      { cat: 'SINT printed', refines: 'FDM printed', appearance: '^aluminum' },
     ],
   });
   const appearances = { Joint_abs: 'ABS (Black)', Joint_metal: 'Aluminum - Satin', Extrusion: 'Aluminum - Bead Blasted' };
   assert.equal(rules.categoryFor('Joint_metal'), 'FDM printed', 'unresolved, the appearance test names nothing');
   const resolved = rules.resolveAppearances(appearances);
   assert.equal(resolved.categoryFor('Joint_abs'), 'FDM printed');
-  assert.equal(resolved.categoryFor('Joint_metal'), 'SLM printed');
+  assert.equal(resolved.categoryFor('Joint_metal'), 'SINT printed');
   assert.equal(resolved.categoryFor('Extrusion'), 'self-sourced', 'a refinement never reaches a part its category does not give');
   const refinement = must(resolved.rules.find(rule => rule.refines), 'the refinement rule');
   assert.deepEqual(refinement.names, new Set(['Joint_metal']), 'the echo lists only parts the refinement can change');
   const echoed = bom.CategoryRules.fromDocument(resolved.echo());
   for (const name of Object.keys(appearances)) assert.equal(echoed.categoryFor(name), resolved.categoryFor(name));
-  for (const broken of [{ cat: 'SLM printed', appearance: '^aluminum' }, { cat: 'SLM printed', refines: 'Nobody gives this', appearance: '^aluminum' }]) {
-    assertRejects({ default: 'self-sourced', order: ['SLM printed', 'self-sourced'], rules: [broken] }, JSON.stringify(broken), doc => bom.CategoryRules.fromDocument(doc));
+  for (const broken of [{ cat: 'SINT printed', appearance: '^aluminum' }, { cat: 'SINT printed', refines: 'Nobody gives this', appearance: '^aluminum' }]) {
+    assertRejects({ default: 'self-sourced', order: ['SINT printed', 'self-sourced'], rules: [broken] }, JSON.stringify(broken), doc => bom.CategoryRules.fromDocument(doc));
   }
 });
 
@@ -376,14 +376,14 @@ test('a refinement never gives the components it excepts', () => {
   // A printed part can wear a metal appearance and still be FDM printed.
   const rules = bom.CategoryRules.fromDocument({
     default: 'self-sourced',
-    order: ['FDM printed', 'SLM printed', 'self-sourced'],
+    order: ['FDM printed', 'SINT printed', 'self-sourced'],
     rules: [
       { cat: 'FDM printed', names: ['Joint_metal', 'Bracket_steel'] },
-      { cat: 'SLM printed', refines: 'FDM printed', appearance: '^(aluminum|steel)', exceptNames: ['Bracket_steel'] },
+      { cat: 'SINT printed', refines: 'FDM printed', appearance: '^(aluminum|steel)', exceptNames: ['Bracket_steel'] },
     ],
   });
   const resolved = rules.resolveAppearances({ Joint_metal: 'Aluminum - Satin', Bracket_steel: 'Steel - Satin' });
-  assert.equal(resolved.categoryFor('Joint_metal'), 'SLM printed');
+  assert.equal(resolved.categoryFor('Joint_metal'), 'SINT printed');
   assert.equal(resolved.categoryFor('Bracket_steel'), 'FDM printed', 'the exception holds against the appearance test');
   const refinement = must(resolved.rules.find(rule => rule.refines), 'the refinement rule');
   assert.ok(!refinement.names.has('Bracket_steel'), 'the echo never lists an excepted component');

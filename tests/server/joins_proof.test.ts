@@ -26,7 +26,7 @@ const { loadProject } = await import('../../server/joins/project.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
 const { readGraph } = await import('../../server/joins/store.ts');
 const { testing, proofOf, operationIdentity, identityCounters } = await import('../../server/joins/geometry.ts');
-const { writeAnswer } = await import('../../server/joins/answers.ts');
+const { writeAnswer } = await import('../../server/joins/geometry.ts');
 
 type Json = Record<string, any>;
 let rev = 0;
@@ -106,4 +106,19 @@ test('a check waits for the proofs before it', { timeout: 5000 }, async t => {
   const answer = await check;
   assert.equal(answer.ok, true, why(answer));
   assert.deepEqual(order, ['proof', 'started', 'check']);
+});
+
+test('a chapter camera resolves its view and zoom vars, and uses reports the chapter with the resolved value', async () => {
+  const { usesOf } = await import('../../server/joins/uses.ts');
+  const project = await loadProject('enclosure'), authored = structuredClone(readGraph('enclosure'));
+  authored.vars = { ...authored.vars, 'chapter.view': { type: 'view', value: 'FRONT+RIGHT+TOP', why: 'The open side faces the reader' }, 'chapter.zoom': { type: 'zoom', value: 0.8, why: 'The whole frame fits' } };
+  authored.presentation = { ...authored.presentation, chapters: { Frame: { camera: { view: { var: 'chapter.view' }, zoom: { var: 'chapter.zoom' } } } } };
+  const model = buildModel(project, authored), camera = model.graph.presentation.chapters?.['Frame']?.camera;
+  assert.equal(camera?.view, 'FRONT+RIGHT+TOP');
+  assert.equal(camera?.zoom, 0.8);
+  assert.equal(camera?.reason, 'The open side faces the reader');
+  assert.ok(!model.problems.some(p => p.code === 'VAR_UNRESOLVED'), JSON.stringify(model.problems.filter(p => p.code === 'VAR_UNRESOLVED')));
+  const usersOf = (name: string): unknown => (usesOf(model, authored, { var: name })['users'] as { items: unknown[] }).items;
+  assert.deepEqual(usersOf('chapter.view'), [{ chapter: 'Frame', field: 'camera.view', resolves: 'FRONT+RIGHT+TOP' }]);
+  assert.deepEqual(usersOf('chapter.zoom'), [{ chapter: 'Frame', field: 'camera.zoom', resolves: 0.8 }]);
 });

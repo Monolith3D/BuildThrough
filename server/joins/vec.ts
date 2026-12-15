@@ -10,10 +10,10 @@ export const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s
 export const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const len = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
-export function unit(a: Vec3): Vec3 {
+export const unit = (a: Vec3): Vec3 => {
   const l = len(a);
   return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
-}
+};
 export const round = (value: number, digits = 3): number => {
   const f = 10 ** digits;
   const r = Math.round(value * f) / f;
@@ -21,11 +21,7 @@ export const round = (value: number, digits = 3): number => {
 };
 export const roundVec = (a: Vec3, digits = 3): Vec3 => [round(a[0], digits), round(a[1], digits), round(a[2], digits)];
 export const isZero = (a: Vec3, tol = 1e-9): boolean => Math.abs(a[0]) <= tol && Math.abs(a[1]) <= tol && Math.abs(a[2]) <= tol;
-
-export function asVec3(value: unknown): Vec3 | null {
-  if (!Array.isArray(value) || value.length !== 3 || !value.every(x => typeof x === 'number' && Number.isFinite(x))) return null;
-  return [value[0] as number, value[1] as number, value[2] as number];
-}
+export const asVec3 = (value: unknown): Vec3 | null => Array.isArray(value) && value.length === 3 && value.every(x => typeof x === 'number' && Number.isFinite(x)) ? [value[0], value[1], value[2]] : null;
 
 export function parseDirection(value: unknown): Vec3 | null {
   if (typeof value === 'string') {
@@ -45,115 +41,90 @@ export function parseDirection(value: unknown): Vec3 | null {
     return unit(out);
   }
   const vec = asVec3(value);
-  if (!vec || len(vec) < 1e-9) return null;
-  return unit(vec);
+  return vec && len(vec) >= 1e-9 ? unit(vec) : null;
 }
 
-export function transformPoint(m: Mat, p: Vec3): Vec3 {
-  const r0 = at(m, 0), r1 = at(m, 1), r2 = at(m, 2);
-  return [
-    at(r0, 0) * p[0] + at(r0, 1) * p[1] + at(r0, 2) * p[2] + at(r0, 3),
-    at(r1, 0) * p[0] + at(r1, 1) * p[1] + at(r1, 2) * p[2] + at(r1, 3),
-    at(r2, 0) * p[0] + at(r2, 1) * p[1] + at(r2, 2) * p[2] + at(r2, 3),
-  ];
-}
-
-export function transformDir(m: Mat, d: Vec3): Vec3 {
-  const r0 = at(m, 0), r1 = at(m, 1), r2 = at(m, 2);
-  return [
-    at(r0, 0) * d[0] + at(r0, 1) * d[1] + at(r0, 2) * d[2],
-    at(r1, 0) * d[0] + at(r1, 1) * d[1] + at(r1, 2) * d[2],
-    at(r2, 0) * d[0] + at(r2, 1) * d[1] + at(r2, 2) * d[2],
-  ];
-}
+export const transformPoint = (m: Mat, p: Vec3): Vec3 => [0, 1, 2].map(i => {
+  const r = at(m, i);
+  return at(r, 0) * p[0] + at(r, 1) * p[1] + at(r, 2) * p[2] + at(r, 3);
+}) as Vec3;
+export const transformDir = (m: Mat, d: Vec3): Vec3 => [0, 1, 2].map(i => {
+  const r = at(m, i);
+  return at(r, 0) * d[0] + at(r, 1) * d[1] + at(r, 2) * d[2];
+}) as Vec3;
 
 export function turnPoint(p: Vec3, axis: Vec3, origin: Vec3, radians: number): Vec3 {
-  const v = sub(p, origin), c = Math.cos(radians), s = Math.sin(radians), kv = cross(axis, v), kd = dot(axis, v);
+  const v = sub(p, origin);
+  const c = Math.cos(radians);
+  const s = Math.sin(radians);
+  const kv = cross(axis, v);
+  const kd = dot(axis, v);
   return add(origin, [v[0] * c + kv[0] * s + axis[0] * kd * (1 - c), v[1] * c + kv[1] * s + axis[1] * kd * (1 - c), v[2] * c + kv[2] * s + axis[2] * kd * (1 - c)]);
 }
-export function emptyBox(): Box { return { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] } }
+export const emptyBox = (): Box => ({ min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
 export function growBox(box: Box, p: Vec3): void {
   for (let i = 0; i < 3; i++) {
     box.min[i] = Math.min(at(box.min, i), at(p, i));
     box.max[i] = Math.max(at(box.max, i), at(p, i));
   }
 }
-export function unionBox(a: Box, b: Box): Box {
-  return { min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1]), Math.min(a.min[2], b.min[2])], max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1]), Math.max(a.max[2], b.max[2])] };
-}
-export function boxOf(boxes: readonly Box[]): Box {
-  let out = emptyBox();
-  for (const b of boxes) out = unionBox(out, b);
-  return out;
-}
+export const unionBox = (a: Box, b: Box): Box => ({ min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1]), Math.min(a.min[2], b.min[2])], max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1]), Math.max(a.max[2], b.max[2])] });
+export const boxOf = (boxes: readonly Box[]): Box => boxes.reduce(unionBox, emptyBox());
 export const boxCenter = (b: Box): Vec3 => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
 export const boxSize = (b: Box): Vec3 => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
+export const boxVolume = (b: Box, minAxis = 0): number => Math.max(minAxis, b.max[0] - b.min[0]) * Math.max(minAxis, b.max[1] - b.min[1]) * Math.max(minAxis, b.max[2] - b.min[2]);
 export const shiftBox = (b: Box, t: Vec3): Box => ({ min: add(b.min, t), max: add(b.max, t) });
+export const growBoxBy = (b: Box, by: number): Box => ({ min: [b.min[0] - by, b.min[1] - by, b.min[2] - by], max: [b.max[0] + by, b.max[1] + by, b.max[2] + by] });
+export const boxCorners = (b: Box): Vec3[] => Array.from({ length: 8 }, (_, k) => [k & 1 ? b.max[0] : b.min[0], k & 2 ? b.max[1] : b.min[1], k & 4 ? b.max[2] : b.min[2]] as Vec3);
+export function orthoBasis(axis: Vec3): [Vec3, Vec3] {
+  const a = unit(axis);
+  const u = unit(cross(a, Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+  return [u, cross(a, u)];
+}
+
+export function hull2(points: readonly (readonly [number, number])[], eps = 0): [number, number][] {
+  const pts: [number, number][] = points.map((p): [number, number] => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const turn = (o: [number, number], a: [number, number], b: [number, number]): number => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const chain = (input: [number, number][]): [number, number][] => {
+    const out: [number, number][] = [];
+    for (const q of input) {
+      while (out.length >= 2 && turn(out[out.length - 2] as [number, number], out[out.length - 1] as [number, number], q) <= eps) out.pop();
+      out.push(q);
+    }
+    out.pop();
+    return out;
+  };
+  return [...chain(pts), ...chain([...pts].reverse())];
+}
 
 export function transformBox(m: Mat, local: Box): Box {
   const out = emptyBox();
-  for (let k = 0; k < 8; k++) {
-    growBox(out, transformPoint(m, [k & 1 ? local.max[0] : local.min[0], k & 2 ? local.max[1] : local.min[1], k & 4 ? local.max[2] : local.min[2]]));
-  }
+  for (const c of boxCorners(local)) growBox(out, transformPoint(m, c));
   return out;
 }
-
-export function boxesOverlap(a: Box, b: Box, tol = 0): boolean {
-  for (let i = 0; i < 3; i++) if (at(a.max, i) < at(b.min, i) - tol || at(b.max, i) < at(a.min, i) - tol) return false;
-  return true;
-}
-
-export function boxDistance(a: Box, b: Box): number {
-  let s = 0;
-  for (let i = 0; i < 3; i++) {
-    const gap = Math.max(0, at(b.min, i) - at(a.max, i), at(a.min, i) - at(b.max, i));
-    s += gap * gap;
-  }
-  return Math.sqrt(s);
-}
-
+export const boxesOverlap = (a: Box, b: Box, tol = 0): boolean => [0, 1, 2].every(i => at(a.max, i) >= at(b.min, i) - tol && at(b.max, i) >= at(a.min, i) - tol);
+export const boxDistance = (a: Box, b: Box): number => Math.hypot(...[0, 1, 2].map(i => Math.max(0, at(b.min, i) - at(a.max, i), at(a.min, i) - at(b.max, i))));
 export function extentAlong(b: Box, d: Vec3): [number, number] {
   let lo = Infinity, hi = -Infinity;
-  for (let k = 0; k < 8; k++) {
-    const p: Vec3 = [k & 1 ? b.max[0] : b.min[0], k & 2 ? b.max[1] : b.min[1], k & 4 ? b.max[2] : b.min[2]];
+  for (const p of boxCorners(b)) {
     const s = dot(p, d);
     lo = Math.min(lo, s);
     hi = Math.max(hi, s);
   }
   return [lo, hi];
 }
-
-export function projectionsOverlap(a: Box, b: Box, d: Vec3, tol = 0): boolean {
-  const helper: Vec3 = Math.abs(d[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-  const u = unit(cross(d, helper)), w = cross(d, u);
-  for (const axis of [u, w]) {
-    const [a0, a1] = extentAlong(a, axis), [b0, b1] = extentAlong(b, axis);
-    if (a1 < b0 - tol || b1 < a0 - tol) return false;
-  }
-  return true;
-}
+export const projectionsOverlap = (a: Box, b: Box, d: Vec3, tol = 0): boolean => orthoBasis(d).every(axis => {
+  const [a0, a1] = extentAlong(a, axis);
+  const [b0, b1] = extentAlong(b, axis);
+  return a1 >= b0 - tol && b1 >= a0 - tol;
+});
 
 export function invertRigid(m: Mat): Mat {
-  const r = [0, 1, 2].map(i => [0, 1, 2].map(j => at(at(m, j), i)));
   const t: Vec3 = [at(at(m, 0), 3), at(at(m, 1), 3), at(at(m, 2), 3)];
-  const out: Mat = [0, 1, 2].map(i => {
-    const row = at(r, i);
+  return [...[0, 1, 2].map(i => {
+    const row = [0, 1, 2].map(j => at(at(m, j), i));
     return [at(row, 0), at(row, 1), at(row, 2), -(at(row, 0) * t[0] + at(row, 1) * t[1] + at(row, 2) * t[2])];
-  });
-  out.push([0, 0, 0, 1]);
-  return out;
+  }), [0, 0, 0, 1]];
 }
-
-export function mul(a: Mat, b: Mat): Mat {
-  const out: Mat = [];
-  for (let i = 0; i < 4; i++) {
-    const row: number[] = [];
-    for (let j = 0; j < 4; j++) {
-      let s = 0;
-      for (let k = 0; k < 4; k++) s += at(at(a, i), k) * at(at(b, k), j);
-      row.push(s);
-    }
-    out.push(row);
-  }
-  return out;
-}
+export const mul = (a: Mat, b: Mat): Mat => [0, 1, 2, 3].map(i => [0, 1, 2, 3].map(j => [0, 1, 2, 3].reduce((s, k) => s + at(at(a, i), k) * at(at(b, k), j), 0)));

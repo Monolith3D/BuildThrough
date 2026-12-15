@@ -179,7 +179,7 @@ test('re-import --promote into an existing external project folder preserves set
     const projectDoc = readJson(projectDocPath) as { format: string; id: string; registry: Dict; settings: Dict };
     projectDoc.registry.projectLabel = 'Custom External Label';
     projectDoc.registry.label = 'Custom External Label';
-    projectDoc.registry.repo = 'Monolith3D/Example_Project';
+    projectDoc.registry.repo = 'ExampleOrg/Example_Project';
     projectDoc.registry.description = 'External fixture description.';
     projectDoc.settings = {
       projectAvailability: true,
@@ -211,7 +211,7 @@ test('re-import --promote into an existing external project folder preserves set
 
     const afterDoc = readJson(projectDocPath) as { registry: Dict; settings: Dict };
     assert.equal(afterDoc.registry.projectLabel, 'Custom External Label');
-    assert.equal(afterDoc.registry.repo, 'Monolith3D/Example_Project');
+    assert.equal(afterDoc.registry.repo, 'ExampleOrg/Example_Project');
     assert.equal(afterDoc.registry.description, 'External fixture description.');
     assert.deepEqual(afterDoc.settings, {
       projectAvailability: true,

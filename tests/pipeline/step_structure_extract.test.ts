@@ -48,7 +48,7 @@ test('extraction is deterministic and well formed', { skip }, async () => {
 });
 
 test('STEP strings decode like the OpenCascade reader', { skip }, async () => {
-  const { decodeStepString } = await import('../../pipeline/step_text.ts');
+  const { decodeStepString } = structure;
   assert.equal(decodeStepString("It''s"), "It's");
   assert.equal(decodeStepString('a\\X2\\00E9\\X0\\b'), 'aéb');
   assert.equal(decodeStepString('\\X\\E9'), 'é');

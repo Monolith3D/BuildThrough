@@ -275,7 +275,7 @@ test('omit (F10, R6): a dataset declares duplicate representations it leaves out
 
 test('omit: a compound belt body the CAD draws beside a registered smart belt is declared as its duplicate', async () => {
   scenario('omit-smart');
-  const { declareOmission } = await import('../../server/joins/omissions.ts');
+  const { declareOmission } = await import('../../server/joins/declarations.ts');
   const names = ['XY_belt_pair', 'Frame', 'Idler', 'Motor', 'Carriage', 'Clamp', 'Pulley'];
   const project = { dataset: 'enclosure', occ: new Map(names.map((name, i) => [`occ_${i}`, { occId: `occ_${i}`, name }])) };
   const declare = (duplicates: string[], expectedRev = 0) => declareOmission(project, { expectedRev, component: 'XY_belt_pair', duplicates, reason: 'the CAD draws both XY belts as one body beside the smart belts the guide joins' }, () => null, () => [], ['p/xy-belt-upper-v1', 'p/xy-belt-lower-v1']);

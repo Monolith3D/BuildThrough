@@ -8,7 +8,7 @@ import {
   questionTreeRetirement,
   questionTreeRuleMatches,
   questionTreeRulesFor,
-} from './question-tree.js';
+} from './guide-router.js';
 
 import { must } from './checked.js';
 type FormDocument=import('./form.js').FormDocument;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {omittedOccurrences} from '../../server/joins/omissions.ts';
+import {omittedOccurrences} from '../../server/joins/declarations.ts';
 
 test('parked omissions cover their subtree without hiding identical fasteners elsewhere',()=>{
   const parts=[{occId:'heater-screw',name:'M3 screw',path:['Machine:1','Heater:1','M3 screw:1']},{occId:'frame-screw',name:'M3 screw',path:['Machine:1','Frame:1','M3 screw:1']}];
@@ -16,7 +16,7 @@ test('parked declarations round-trip and refuse claimed parts or unbounded scope
   const fs=await import('node:fs');
   const os=await import('node:os');
   const path=await import('node:path');
-  const {declareOmission,readOmissions}=await import('../../server/joins/omissions.ts');
+  const {declareOmission,readOmissions}=await import('../../server/joins/declarations.ts');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'parked-omissions-'));
   const previous=process.env['JOINS_STORE_DIR'];
   process.env['JOINS_STORE_DIR']=root;
@@ -43,7 +43,7 @@ test('a parked subtree does not clash with a duplicate it never covers',async()=
   const fs=await import('node:fs');
   const os=await import('node:os');
   const path=await import('node:path');
-  const {declareOmission,readOmissions}=await import('../../server/joins/omissions.ts');
+  const {declareOmission,readOmissions}=await import('../../server/joins/declarations.ts');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'parked-clash-'));
   const previous=process.env['JOINS_STORE_DIR'];
   process.env['JOINS_STORE_DIR']=root;
@@ -70,7 +70,7 @@ test('declareOmission, listOmissions and removeOmission enforce shape, broad, sm
   const fs=await import('node:fs');
   const os=await import('node:os');
   const path=await import('node:path');
-  const {declareOmission,listOmissions,omissionsFile,readOmissions,removeOmission}=await import('../../server/joins/omissions.ts');
+  const {declareOmission,listOmissions,omissionsFile,readOmissions,removeOmission}=await import('../../server/joins/declarations.ts');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'omissions-full-'));
   const previous=process.env['JOINS_STORE_DIR'];
   process.env['JOINS_STORE_DIR']=root;

@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { physicalIdentity, testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { withGeometryEngine } from '../../server/joins/engine.ts';
 import type { Catalog } from '../../server/joins/engine.ts';
 import { memoryEngine } from './joins_memory_engine.ts';

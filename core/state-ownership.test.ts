@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 import { allLeases, generation, leaseOf } from './state-lease.js';
 import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from './state-surfaces.js';
 

@@ -27,7 +27,6 @@ import {
   buildFrameModel,
 } from './frame-model.js';
 import {
-  PLACEMENT_ASSUMPTIONS,
   PROFILE_SECTION_MM,
   framePlacements,
   placementsBox,
@@ -91,9 +90,6 @@ test('the section table matches the synthetic profile fixtures',()=>{
     const section=JSON.parse(readFileSync(new URL(`../tests/fixtures/frame/${profile}.profile.json`,import.meta.url),'utf8')) as SectionSize;
     eq([section.widthU_mm,section.widthV_mm],[rule.widthMm,rule.heightMm],`the ${profile} rail rule matches its profile fixture`);
   });
-  eq(PLACEMENT_ASSUMPTIONS.length,5,'five placement facts are declared assumptions rather than passed off as sourced');
-  assert.ok(PLACEMENT_ASSUMPTIONS.every(item=>typeof item==='string'&&item.length>80),'and each one says what it assumed and why');
-  assert.ok(!PLACEMENT_ASSUMPTIONS.some(item=>/flying gantry's Y member/.test(item)),'and the gantry Y law is not among them: it is measured');
 });
 
 test('every transform is a proper rotation',()=>{

@@ -6,17 +6,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildPinnedPackage, buildPrinterProjects, composeBuilderCopy, filterSequence, joinFrame, pinMatrix, readPrinters } from '../../pipeline/build_printer_projects.ts';
+import { applyFrameCompatibility, buildPinnedPackage, buildPrinterProjects, composeBuilderCopy, filterSequence, joinFrame, pinMatrix, readGlbParts, readPrinters, subsetGlb } from '../../pipeline/build_printer_projects.ts';
 import { validateGenerated } from '../../pipeline/refresh_derived_data.ts';
 import { FRAME_FINISH_BY_CODE } from '../../core/frame-config.js';
 import { validateOptionCopy } from '../../pipeline/check_dataset_native.ts';
-import { readGlbParts, subsetGlb } from '../../pipeline/glb_subset.ts';
 import { packGlb, placedPartGroups, readPackSpec, type Group } from '../../pipeline/build_library_pack.ts';
 import { must } from '../../server/checked.ts';
 import { STANDARD_COMPONENTS_ENV } from '../../server/project_files.ts';
 import { buildConfigState, configCode, parseConfigCode, resolveBuildConfig, type BuildMatrix } from '../../core/build-lanes.js';
 import { frameTree } from '../../core/frame-tree.support.ts';
-import { applyFrameCompatibility } from '../../pipeline/build_printer_projects.ts';
 
 const tree = () => ({
   axes: [{ id: 'type', values: [{ code: 'FL', label: 'Flying' }, { code: 'FI', label: 'Fixed', default: true }] }, { id: 'drive', values: [{ code: '2' }, { code: 'A' }] }],
@@ -463,7 +461,7 @@ test('applyMods wires data-driven mod tabs, allows, excludes, conditional bounds
     project: 'custom-panels',
     part: 'custom_panels',
     label: 'Custom Panels',
-    pin: { family: 'V2' },
+    pin: { family: 'S2' },
     requires: ['frame'],
     excludes: ['panels', 'doors', 'later_mod'],
     allows: { vertical: ['20'] },

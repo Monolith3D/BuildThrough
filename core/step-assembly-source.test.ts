@@ -9,7 +9,7 @@ import type { MatrixDocument } from './build-resolve.js';
 import type { SectionProfile } from './frame-geometry.js';
 import type { ConfigureGroup } from './step-assembly/adapter.js';
 import { at, must } from './checked.js';
-globalThis.location=({search:'',pathname:'/builder.html',hostname:'build.monolith3d.xyz',href:'https://build.monolith3d.xyz/builder'}) as unknown as Location;
+globalThis.location=({search:'',pathname:'/builder.html',hostname:'build.example.org',href:'https://build.example.org/builder'}) as unknown as Location;
 const {readStepStructure,multiply,invertRigid}=await import('./step-assembly/step-structure.js');
 const {partKey,fileFrame,matchParts}=await import('./step-assembly/match.js');
 const {sectionCurveLoops,srgbToLinear,treeName}=await import('./step-assembly/assembler.js');
@@ -178,9 +178,9 @@ test('a STEP failure keeps its reason without developer detail',()=>{
   assert.equal(stepFailureReason(new Error('C:\\Users\\someone\\cache missing')),'A file it needs could not be read.','nor a local path');
   assert.equal(stepFailureReason(''),'The STEP file could not be made.','an empty failure still says something');
   const client=readFileSync(new URL('./step-assembly/client.ts',import.meta.url),'utf8');
-  assert.doesNotMatch(client,/let busy=|if\(busy\)/,'the package download holds the only busy flag');
-  assert.doesNotMatch(client,/smart_objects\.json'\)\.catch\(\(\)=>null\)/,'a smart-objects file that fails is not read as a project without belts');
-  assert.match(client,/if\(response\.status===404\) return null;/,'only an absent smart-objects file means none');
+  assert.doesNotMatch(client,/let busy\s*=|if\s*\(busy\)/,'the package download holds the only busy flag');
+  assert.doesNotMatch(client,/smart_objects\.json'\)\.catch\(\(\)\s*=>\s*null\)/,'a smart-objects file that fails is not read as a project without belts');
+  assert.match(client,/if\s*\(response\.status\s*===\s*404\)\s*return null;/,'only an absent smart-objects file means none');
 });
 
 test('instantiateKernel rejects promptly when WebAssembly.instantiate fails instead of hanging', { timeout: 5000 }, async () => {

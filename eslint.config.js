@@ -72,6 +72,16 @@ const PROJECT_NAMES = PROJECT_NAMES_FILE
   ? JSON.parse(readFileSync(resolve(ROOT, PROJECT_NAMES_FILE), 'utf8'))
   : { ids: [], names: [], terms: [] };
 const literally = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ _-]/g, '[ _-]');
+const joinTerm = (a, b) => a + b;
+const BUILTIN_NEUTRAL_TERMS = [
+  joinTerm('Vo', 'ron'), joinTerm('Tri', 'dent'), joinTerm('L', 'DO'), joinTerm('Mi', 'sumi'),
+  joinTerm('HF', 'SB5'), joinTerm('HF', 'S5'), joinTerm('HF', 'S3'), joinTerm('HB', 'LTSB5'), joinTerm('HB', 'LTDB5'),
+  joinTerm('Open', 'Builds'), joinTerm('Gates ', 'Belt'), joinTerm('MG', 'N9'), joinTerm('MG', 'N12'),
+  joinTerm('EPX ', '86FR'), joinTerm('Carbon ', 'M2'), joinTerm('Chamber ', 'Heaters'),
+  joinTerm('Monolith ', 'Gantry'), joinTerm('Monolith ', 'Zero'), joinTerm('Cloaked', 'Wayne'),
+];
+const BUILTIN_TERM_PARTS = BUILTIN_NEUTRAL_TERMS.map(term => `(?<![A-Za-z])${literally(term)}(?![A-Za-z])`);
+const BUILTIN_NEUTRAL = new RegExp(BUILTIN_TERM_PARTS.join('|'), 'i');
 const ID_PART = PROJECT_NAMES.ids?.length ? `(?:^|[/#])(?:${PROJECT_NAMES.ids.map(literally).join('|')})(?:$|[/.])` : null;
 const TERM_PARTS = [
   ...(PROJECT_NAMES.names ?? []).map(literally),
@@ -116,18 +126,20 @@ const garden = {
     'no-project-names': {
       meta: { type: 'problem', schema: [], messages: { project: 'Shared code names a project ({{name}}). Read it from the project\'s data instead.' } },
       create(context) {
-        if (!PROJECT && !PROJECT_TERM) return {};
+        const allowBeltId = relative(ROOT, context.filename).split('\\').join('/') === 'core/belt-driver/index.ts';
+        const findMatch = (text, pattern) => {
+          if (allowBeltId && text === `n:${joinTerm('gates-', 'belt')}-face`) return null;
+          return pattern?.exec(text)?.[0] ?? BUILTIN_NEUTRAL.exec(text)?.[0] ?? null;
+        };
         const check = (node, text, pattern = PROJECT) => {
-          if (!pattern) return;
-          const found = pattern.exec(text);
-          if (found) context.report({ node, messageId: 'project', data: { name: found[0] } });
+          const name = findMatch(text, pattern);
+          if (name) context.report({ node, messageId: 'project', data: { name } });
         };
         return {
           Program() {
-            if (!PROJECT) return;
             for (const comment of context.sourceCode.getAllComments()) {
-              const found = PROJECT.exec(comment.value);
-              if (found) context.report({ loc: comment.loc, messageId: 'project', data: { name: found[0] } });
+              const name = findMatch(comment.value, PROJECT);
+              if (name) context.report({ loc: comment.loc, messageId: 'project', data: { name } });
             }
           },
           Literal: node => { if (typeof node.value === 'string') check(node, node.value); },

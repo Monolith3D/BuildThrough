@@ -17,7 +17,7 @@ import type { Catalog } from '../../server/joins/engine.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import { testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import type { Box } from '../../server/joins/vec.ts';
 import { boxCenter } from '../../server/joins/vec.ts';

@@ -1,3 +1,4 @@
+import { isRecord } from '../doc-check.js';
 import type { MeasuredGroundTruth, PathNode, Vec2 } from './path_solver.js';
 
 export interface XYBeltNode extends PathNode {
@@ -47,10 +48,6 @@ function fail(where: string): never {
   throw new Error('XY belt data is invalid at ' + where);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 function isNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
@@ -61,7 +58,7 @@ function isVec2(value: unknown): value is Vec2 {
 
 function checkVariant(value: unknown, where: string): asserts value is XYBeltVariant {
   if (!isRecord(value) || typeof value.variant !== 'string') fail(where);
-  const {nodes, spans, arcs} = value;
+  const { nodes, spans, arcs } = value;
   if (!Array.isArray(nodes) || !nodes.every(node => isRecord(node) && typeof node.id === 'string'
     && isVec2(node.center_mm) && isNumber(node.radius_mm) && (node.tensioner === undefined || typeof node.tensioner === 'boolean'))) {
     fail(where + '.nodes');
@@ -98,7 +95,7 @@ function checkCarriers(value: unknown, families: Record<string, XYBeltFamily>): 
 
 export function readXYBeltData(value: unknown): XYBeltData {
   if (!isRecord(value)) fail('document');
-  const {profile, pairedBeltTransform, rearExtrusionContact, families} = value;
+  const { profile, pairedBeltTransform, rearExtrusionContact, families } = value;
   if (!isRecord(profile) || !isNumber(profile.thicknessMm) || !isNumber(profile.referenceWidthMm)
     || !Array.isArray(profile.supportedWidthsMm) || !profile.supportedWidthsMm.every(isNumber)) fail('profile');
   if (!isRecord(pairedBeltTransform) || !Array.isArray(pairedBeltTransform.planeCentersZMm)

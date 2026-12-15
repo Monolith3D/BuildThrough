@@ -104,12 +104,12 @@ const BOM_G = '<details class="bomcat" open><summary><span class="bcname">Hardwa
   + '<tr class="bomrow" id="bomShut"><td class="qty">2x</td><td><button type="button" class="bomtoggle" aria-expanded="false">GT2 20T pulley</button></td><td class="filescell"></td></tr>'
   + '<tr class="bomrow is-open" id="bomOpen"><td class="qty">12x</td><td><button type="button" class="bomtoggle" aria-expanded="true">M3x8 BHCS</button></td><td class="filescell"></td></tr>'
   + '<tr class="bomdrawer" id="bomDrawer"><td colspan="3"><div class="bomdrawer-in" role="region"><div class="bomdrawer-id"><div class="bomdrawer-preview"><canvas class="bomdrawer-canvas"></canvas></div>'
-  + '<div class="bomdrawer-text"><p class="bomdrawer-desc delivnote">M3 x 8 mm button head screw</p></div></div><div class="bomdrawer-src"><section class="bomdrawer-sec"><h4 class="t-section--sm">Buy this part</h4><ul class="bomdrawer-links"><li id="bomLink"><a href="#z">West3D</a><span class="bomdrawer-meta">US · 100 pcs</span></li></ul></section></div></div></td></tr>'
+  + '<div class="bomdrawer-text"><p class="bomdrawer-desc delivnote">M3 x 8 mm button head screw</p></div></div><div class="bomdrawer-src"><section class="bomdrawer-sec"><h4 class="t-section--sm">Buy this part</h4><ul class="bomdrawer-links"><li id="bomLink"><a href="#z">Example Shop</a><span class="bomdrawer-meta">US · 100 pcs</span></li></ul></section></div></div></td></tr>'
   + '<tr id="bomPlain"><td class="qty">24x</td><td>M3 T-nut</td><td class="filescell"></td></tr>'
   + '<tr id="bomFiles"><td class="qty">1x</td><td>Belt clamp</td><td class="filescell"><a href="#x">STL</a> <a href="#y">STEP</a></td></tr>'
   + '</tbody></table>'
   + '<details class="bomshop" open id="bomShop"><summary><span class="bomshop-name">Linear motion</span><span class="bccount">2 distinct items · 6 parts</span></summary>'
-  + '<table class="bom"><tbody><tr><td class="qty">4x</td><td>MGN12 carriage</td><td class="filescell"></td></tr><tr><td class="qty">2x</td><td>MGN12 rail</td><td class="filescell"></td></tr></tbody></table></details>'
+  + '<table class="bom"><tbody><tr><td class="qty">4x</td><td>Linear carriage</td><td class="filescell"></td></tr><tr><td class="qty">2x</td><td>Linear rail</td><td class="filescell"></td></tr></tbody></table></details>'
   + '<details class="bomshop" id="bomShopShut"><summary><span class="bomshop-name">Fasteners</span><span class="bccount">1 distinct item · 8 parts</span></summary>'
   + '<table class="bom"><tbody><tr><td class="qty">8x</td><td>M5 T-nut</td><td class="filescell"></td></tr></tbody></table></details></details>';
 // assets/package/checklist.js, as the packaged sheet runs it: a tick cell leads each BOM row, the label around the

@@ -1,4 +1,4 @@
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 interface CursorFields {
   activeStage: 'start' | 'finish';

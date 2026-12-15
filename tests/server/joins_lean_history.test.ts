@@ -1,4 +1,4 @@
-// A graph store's history keeps one receipt per write and nothing derived (server/joins/history_format.ts): the
+// A graph store's history keeps one receipt per write and nothing derived (server/joins/store.ts): the
 // physical report's standing and introduced findings are kept as tallies, so a long series of writes of a large graph
 // stays in the tens of megabytes. Reading every past revision back (graphAt), the receipts, the acceptance witnesses
 // and the draft debt are unchanged. A history written before the rule still reads, and the next write converts it
@@ -16,10 +16,10 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-lean-history-'));
 process.env['JOINS_STORE_DIR'] = root;
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 const { commitGraph, graphAt, leanHistory, leanSteps, readGraph, storePaths, writeOutput } = await import('../../server/joins/store.ts');
-const { appendReportReceipt, compileSummary } = await import('../../server/joins/revision_reports.ts');
-const { readReceipts } = await import('../../server/joins/audit.ts');
-const { acceptanceWitnesses } = await import('../../server/joins/acceptance_history.ts');
-const { LEAN_HISTORY_FORMAT, historyIdentity, readLeanMarker } = await import('../../server/joins/history_format.ts');
+const { appendReportReceipt, compileSummary } = await import('../../server/joins/history.ts');
+const { readReceipts } = await import('../../server/joins/history.ts');
+const { acceptanceWitnesses } = await import('../../server/joins/history.ts');
+const { LEAN_HISTORY_FORMAT, historyIdentity, readLeanMarker } = await import('../../server/joins/store.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 type Json = Record<string, unknown>;

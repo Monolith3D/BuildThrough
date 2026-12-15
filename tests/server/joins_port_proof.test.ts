@@ -9,7 +9,7 @@ import { gateGuide, gateContext, checkOffsets } from '../../server/joins/gate.ts
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { proofOf, physicalIdentity, physicalIssues, acceptedPhysicalIssue, testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 import { withGeometryEngine } from '../../server/joins/engine.ts';
 import type { Catalog } from '../../server/joins/engine.ts';
 import { memoryEngine } from './joins_memory_engine.ts';

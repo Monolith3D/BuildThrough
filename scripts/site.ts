@@ -7,23 +7,23 @@ import { DOWNLOADS_SURFACE, downloadFilesDir, downloadPageProblems } from '../co
 import * as dsreg from '../pipeline/dataset_registry.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { mergeLocalBuilderSettings } from '../server/dataset_documents.ts';
+import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
-import {
-  BUILDER_FILES, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders,
-  projectsRoots, settingsWithProjects, spec,
-} from '../server/project_files.ts';
+import { isObject } from '../server/json_value.ts';
+import { BUILDER_FILES, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders, projectsRoots, settingsWithProjects, spec } from '../server/project_files.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/theme.ts';
 import { dumps, parse } from '../server/storage_json.ts';
-import { writeProjectPage } from './download_page.ts';
-import type { WithheldOptions } from './download_page.ts';
+import { writeProjectPage, type WithheldOptions } from './download_page.ts';
 import type { WantedCard } from './frames/project_cards.ts';
+import { gitText } from './script_utils.ts';
 
 type Row = Record<string, unknown>;
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PACKAGER = path.join(ROOT, 'pipeline', 'package_builder_deploy.ts');
 export const PROFILE_FORMAT = 'builder-site-v1';
 export const PAGE_DOCUMENT = 'download-page.json';
+export const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const SWITCHES = ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'deployFlags', 'withheldOptions'];
 
@@ -33,106 +33,86 @@ export interface Profile {
   printers?: string | null;
   standardComponents?: string | null;
   projects: SiteProject[];
-  switches: {
-    projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean>;
-    withheldOptions: Record<string, WithheldOptions>;
-  };
+  switches: { projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean>; withheldOptions: Record<string, WithheldOptions> };
 }
 
 export const siteHooks = {
-  git: (args: string[]): string => run('git', args),
+  git: (args: string[]): string => gitText(args, { maxBuffer: 1 << 26 }).trim(),
   packager: (args: string[], env?: NodeJS.ProcessEnv): number => spawnSync(process.execPath, [PACKAGER, ...args], { cwd: ROOT, stdio: 'inherit', ...(env ? { env } : {}) }).status ?? 1,
   captureCards: async (bundle: string, wanted: WantedCard[], store: string): Promise<unknown> => (await import('./frames/project_cards.ts')).captureCards(bundle, wanted, store),
 };
 
-function run(command: string, args: string[]): string {
-  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26 });
-  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed: ${(result.stderr || result.error?.message || '').trim()}`);
-  return result.stdout.trim();
-}
-
-const isRecord = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
-const booleans = (value: unknown): value is Record<string, boolean> => isRecord(value) && Object.values(value).every(item => typeof item === 'boolean');
+const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
+const projectName = (project: { id: string; row: Row }): string => String(project.row['project'] ?? project.id);
+const resolveThemeSpec = (theme: string, profileDir: string): string => isThemeName(theme) && fs.existsSync(path.join(ROOT, THEMES_ROOT, theme, THEME_DOCUMENT)) ? theme : path.resolve(profileDir, theme);
+const booleans = (value: unknown): value is Record<string, boolean> => isObject(value) && Object.values(value).every(v => typeof v === 'boolean');
+const nonEmptyStr = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
 export function readProfile(file: string): Profile {
   const refuse = (why: string): never => { throw new Error(`${file}: ${why}`); };
-  const document: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!isRecord(document) || document['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
-  if ('brand' in document) refuse('"brand" was renamed to "theme"');
-  const unknown = Object.keys(document).filter(key => !['format', 'theme', 'printers', 'standardComponents', 'projects', 'switches'].includes(key));
+  const doc = readJson(file);
+  if (!isObject(doc) || doc['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
+  if ('brand' in doc) refuse('"brand" was renamed to "theme"');
+  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'printers', 'standardComponents', 'projects', 'switches'].includes(k));
   if (unknown.length) refuse(`unknown fields: ${unknown.join(', ')}`);
-  const theme = document['theme'], printers = document['printers'], standardComponents = document['standardComponents'], projects = document['projects'], switches = document['switches'] ?? {};
-  if (printers !== undefined && (typeof printers !== 'string' || !printers.trim())) refuse('printers must name a printers file path');
-  if (standardComponents !== undefined && (typeof standardComponents !== 'string' || !standardComponents.trim())) refuse('standardComponents must name a standard components folder path');
+  const { theme, printers, standardComponents, projects, switches = {} } = doc;
+  if (printers !== undefined && !nonEmptyStr(printers)) refuse('printers must name a printers file path');
+  if (standardComponents !== undefined && !nonEmptyStr(standardComponents)) refuse('standardComponents must name a standard components folder path');
   if (theme !== undefined) {
-    if (typeof theme !== 'string' || !theme.trim()) return refuse('theme must name a theme in themes/ or a theme folder path, or be left out for no theme');
-    const profileDir = path.dirname(path.resolve(file));
-    const resolved = isThemeName(theme) && fs.existsSync(path.join(ROOT, THEMES_ROOT, theme, THEME_DOCUMENT)) ? theme : path.resolve(profileDir, theme);
-    try {
-      loadTheme(ROOT, resolved);
-    } catch (error) {
-      return refuse(`theme must name a theme in themes/ or a theme folder path (${error instanceof Error ? error.message : String(error)})`);
+    if (!nonEmptyStr(theme)) return refuse('theme must name a theme in themes/ or a theme folder path, or be left out for no theme');
+    try { loadTheme(ROOT, resolveThemeSpec(theme, path.dirname(path.resolve(file)))); }
+    catch (error) {
+      return refuse(`theme must name a theme in themes/ or a theme folder path (${errorText(error)})`);
     }
   }
   if (!Array.isArray(projects) || !projects.length) return refuse('projects must list at least one project');
   const listed = projects.map((entry: unknown, at): SiteProject => {
     const where = `projects[${at}]`;
-    if (isRecord(entry) && Object.keys(entry).join() === 'path' && typeof entry['path'] === 'string' && entry['path']) return { path: entry['path'] };
-    if (!isRecord(entry) || Object.keys(entry).some(key => !['repo', 'folder', 'ref'].includes(key))) return refuse(`${where} must be { "path" } or { "repo", "folder", "ref" }`);
+    if (isObject(entry) && Object.keys(entry).join() === 'path' && typeof entry['path'] === 'string' && entry['path']) return { path: entry['path'] };
+    if (!isObject(entry) || Object.keys(entry).some(k => !['repo', 'folder', 'ref'].includes(k))) return refuse(`${where} must be { "path" } or { "repo", "folder", "ref" }`);
     const { repo, folder, ref = 'main' } = entry;
     if (typeof repo !== 'string' || !REPO.test(repo)) refuse(`${where}.repo must be <owner>/<name>`);
     if (typeof folder !== 'string' || !folder || path.isAbsolute(folder) || folder.split(/[\\/]/).includes('..')) refuse(`${where}.folder must be a folder inside the repository`);
     if (typeof ref !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(ref)) refuse(`${where}.ref must be a branch or a commit`);
     return { repo: repo as string, folder: folder as string, ref: ref as string };
   });
-  if (!isRecord(switches) || Object.keys(switches).some(key => !SWITCHES.includes(key))) return refuse(`switches may hold only ${SWITCHES.join(', ')}`);
+  if (!isObject(switches) || Object.keys(switches).some(k => !SWITCHES.includes(k))) return refuse(`switches may hold only ${SWITCHES.join(', ')}`);
   const { projectAvailability = {}, phaseSurfaces = {}, stageReleases = {}, deployFlags = {}, withheldOptions = {} } = switches;
   if (!booleans(projectAvailability)) refuse('switches.projectAvailability must map projects to true or false');
-  if (!isRecord(phaseSurfaces) || !Object.values(phaseSurfaces).every(booleans)) refuse('switches.phaseSurfaces must map projects to surfaces set true or false');
-  if (!isRecord(stageReleases) || !Object.values(stageReleases).every(value => value === 'released' || value === 'all')) refuse('switches.stageReleases must map projects to "released" or "all"');
+  if (!isObject(phaseSurfaces) || !Object.values(phaseSurfaces).every(booleans)) refuse('switches.phaseSurfaces must map projects to surfaces set true or false');
+  if (!isObject(stageReleases) || !Object.values(stageReleases).every(v => v === 'released' || v === 'all')) refuse('switches.stageReleases must map projects to "released" or "all"');
   if (!booleans(deployFlags)) refuse('switches.deployFlags must set flags true or false');
-  const codes = (value: unknown): boolean => Array.isArray(value) && value.length > 0 && value.every(code => typeof code === 'string' && code.length > 0);
-  if (!isRecord(withheldOptions) || !Object.values(withheldOptions).every(fields => isRecord(fields) && Object.values(fields).every(codes)))
-    refuse('switches.withheldOptions must map projects to option fields and the value codes the site leaves out');
-  return {
-    theme: theme ?? null,
-    ...(typeof printers === 'string' ? { printers } : {}),
-    ...(typeof standardComponents === 'string' ? { standardComponents } : {}),
-    projects: listed,
-    switches: { projectAvailability, phaseSurfaces, stageReleases, deployFlags, withheldOptions } as Profile['switches'],
-  };
+  const codes = (v: unknown): boolean => Array.isArray(v) && v.length > 0 && v.every(c => typeof c === 'string' && c.length > 0);
+  if (!isObject(withheldOptions) || !Object.values(withheldOptions).every(f => isObject(f) && Object.values(f).every(codes))) refuse('switches.withheldOptions must map projects to option fields and the value codes the site leaves out');
+  return { theme: theme ?? null, ...(typeof printers === 'string' ? { printers } : {}), ...(typeof standardComponents === 'string' ? { standardComponents } : {}), projects: listed, switches: { projectAvailability, phaseSurfaces, stageReleases, deployFlags, withheldOptions } as Profile['switches'] };
 }
 
 export function profileProjectFolders(file: string): string[] {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return [];
-  const document: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const projects = isRecord(document) && Array.isArray(document['projects']) ? document['projects'] as unknown[] : [];
-  return projects.flatMap(entry => isRecord(entry) && typeof entry['path'] === 'string' ? [path.resolve(path.dirname(file), entry['path'])] : [])
-    .filter(folder => fs.existsSync(path.join(folder, PROJECT_DOCUMENT)));
+  const doc = readJson(file);
+  const projects = isObject(doc) && Array.isArray(doc['projects']) ? doc['projects'] as unknown[] : [];
+  return projects.flatMap(e => isObject(e) && typeof e['path'] === 'string' ? [path.resolve(path.dirname(file), e['path'])] : []).filter(f => fs.existsSync(path.join(f, PROJECT_DOCUMENT)));
 }
 
-export const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
-
-export function releasedProjectFolders(site?: string | null): string[] {
-  if (site) return profileProjectFolders(site);
-  const named = process.env[RELEASED_ENV];
-  return named !== undefined ? named.split(path.delimiter).filter(Boolean).map(entry => path.resolve(ROOT, entry)) : [];
-}
-
-export function liveProjectFolders(site?: string | null): string[] {
-  return projectsRoots().length ? [] : releasedProjectFolders(site);
-}
+export const releasedProjectFolders = (site?: string | null): string[] =>
+  site ? profileProjectFolders(site) : (process.env[RELEASED_ENV] ?? '').split(path.delimiter).filter(Boolean).map(e => path.resolve(ROOT, e));
+export const liveProjectFolders = (site?: string | null): string[] => projectsRoots().length ? [] : releasedProjectFolders(site);
 
 export function fetchProject(project: { repo: string; folder: string; ref: string }, cache: string): string {
   const clone = path.join(cache, 'repos', ...project.repo.split('/'));
   if (!fs.existsSync(clone)) siteHooks.git(['clone', '--no-checkout', '--filter=blob:none', `https://github.com/${project.repo}.git`, clone]);
   else siteHooks.git(['-C', clone, 'fetch', '--prune', 'origin']);
-  const commitOf = (name: string): string | null => { try { return siteHooks.git(['-C', clone, 'rev-parse', '--verify', '--quiet', `${name}^{commit}`]); } catch { return null; } };
+  const commitOf = (name: string): string | null => {
+    try {
+      return siteHooks.git(['-C', clone, 'rev-parse', '--verify', '--quiet', `${name}^{commit}`]);
+    } catch {
+      return null;
+    }
+  };
   const commit = commitOf(`origin/${project.ref}`) ?? commitOf(project.ref);
   if (commit === null) throw new Error(`${project.repo} has no branch or commit ${project.ref}`);
   const folder = path.posix.normalize(project.folder.replace(/\\/g, '/')).replace(/^\/+|\/+$/g, '');
-  const folderKey = crypto.createHash('sha256').update(folder).digest('hex').slice(0, 16);
-  const checkout = path.join(cache, 'checkouts', ...project.repo.split('/'), `${commit}-${folderKey}`);
+  const checkout = path.join(cache, 'checkouts', ...project.repo.split('/'), `${commit}-${crypto.createHash('sha256').update(folder).digest('hex').slice(0, 16)}`);
   if (!fs.existsSync(checkout)) {
     siteHooks.git(['-C', clone, 'worktree', 'add', '--no-checkout', '--detach', checkout, commit]);
     siteHooks.git(['-C', checkout, 'sparse-checkout', 'set', '--no-cone', `/${folder}/`]);
@@ -144,12 +124,13 @@ export function fetchProject(project: { repo: string; folder: string; ref: strin
 }
 
 export function stageProject(datasetId: string, paths: dsreg.DatasetPaths, settings: Row, stage: string): string {
-  const to = path.join(stage, datasetId), row = paths.row, copy = { recursive: true, dereference: true };
+  const to = path.join(stage, datasetId);
+  const row = paths.row;
+  const copy = { recursive: true, dereference: true };
   fs.rmSync(to, { recursive: true, force: true });
   for (const kind of PROJECT_FILE_KINDS) {
     const own = folderFile(kind), from = projectFile(ROOT, datasetId, row, kind);
-    if (own === null || spec(kind).place.in === 'area') continue;
-    if (path.relative(paths.root, from) !== path.relative('model', own)) throw new Error(`${datasetId}: its ${kind} is not ${own} of its project folder`);
+    if (own !== null && spec(kind).place.in !== 'area' && path.relative(paths.root, from) !== path.relative('model', own)) throw new Error(`${datasetId}: its ${kind} is not ${own} of its project folder`);
   }
   fs.cpSync(paths.root, path.join(to, path.dirname(folderFile('manifest') as string)), copy);
   for (const kind of PROJECT_FILE_KINDS) {
@@ -170,43 +151,39 @@ export function resolveProjects(profile: Profile, profileDir: string, cache: str
     if (!('path' in entry)) return fetchProject(entry, cache);
     const folder = resolvePath(path.resolve(profileDir, entry.path));
     if (fs.existsSync(path.join(folder, PROJECT_DOCUMENT)) || fs.existsSync(path.join(folder, PAGE_DOCUMENT))) return folder;
-    const registry = dsreg.loadRegistry(), localFile = builderFile(ROOT, 'localSettings');
-    const own = Object.keys(registry.datasets).map(datasetId => dsreg.paths(datasetId, registry)).find(paths => resolvePath(paths.root) === folder);
+    const registry = dsreg.loadRegistry();
+    const localFile = builderFile(ROOT, 'localSettings');
+    const own = Object.keys(registry.datasets).map(id => dsreg.paths(id, registry)).find(p => resolvePath(p.root) === folder);
     if (!own) throw new Error(`${entry.path} holds no ${PROJECT_DOCUMENT} and is no project folder of this checkout`);
     const tracked = parse(fs.readFileSync(builderFile(ROOT, 'settings'), 'utf8')) as Row;
-    const settings = fs.existsSync(localFile) ? mergeLocalBuilderSettings(tracked, parse(fs.readFileSync(localFile, 'utf8')) as Row) : tracked;
-    return stageProject(own.id, own, settings, path.join(cache, 'stage'));
+    return stageProject(own.id, own, fs.existsSync(localFile) ? mergeLocalBuilderSettings(tracked, parse(fs.readFileSync(localFile, 'utf8')) as Row) : tracked, path.join(cache, 'stage'));
   });
 }
 
 export function siteSettings(profile: Profile, folders: readonly string[]): Row {
   configureProjects(folders);
   const settings = settingsWithProjects(parse(fs.readFileSync(builderFile(ROOT, 'settings'), 'utf8')) as Row);
-  const named = new Map(projectFolders().map(project => [String(project.row['project'] ?? project.id), project]));
-  const { stageReleases } = profile.switches;
+  const named = new Map(projectFolders().map(p => [projectName(p), p]));
   for (const key of ['projectAvailability', 'phaseSurfaces'] as const) for (const [name, value] of Object.entries<unknown>(profile.switches[key])) {
     if (!named.has(name)) throw new Error(`switches.${key} names ${name}, which the profile does not list`);
     const map: Row = { ...(settings[key] as Row | undefined) };
-    map[name] = isRecord(value) ? { ...(map[name] as Row | undefined), ...value } : value;
+    map[name] = isObject(value) ? { ...(map[name] as Row | undefined), ...value } : value;
     settings[key] = Object.fromEntries(Object.entries(map).sort(([a], [b]) => a < b ? -1 : 1));
   }
-  for (const [name, stages] of Object.entries(stageReleases)) {
+  for (const [name, stages] of Object.entries(profile.switches.stageReleases)) {
     const project = named.get(name);
     if (!project) throw new Error(`switches.stageReleases names ${name}, which the profile does not list`);
     if (stages === 'released') continue;
-    const sequence = JSON.parse(fs.readFileSync(path.join(project.folder, folderFile('sequence') as string), 'utf8')) as { seq?: { stageOrder?: string[] } };
-    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((sequence.seq?.stageOrder ?? []).map(stage => [stage, true])) };
+    const seq = readJson(path.join(project.folder, folderFile('sequence') as string)) as { seq?: { stageOrder?: string[] } };
+    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, true])) };
   }
   return settings;
 }
 
-function placedCards(report: string): [string, { project: string; inputs: string; from: string | null }][] {
-  return Object.entries(((JSON.parse(fs.readFileSync(report, 'utf8')) as { verification?: { cards?: Record<string, { project: string; inputs: string; from: string | null }> } }).verification?.cards) ?? {});
-}
-
 function missingCards(report: string, settings: Row): WantedCard[] {
+  const cards = ((readJson(report) as { verification?: { cards?: Record<string, { project: string; inputs: string; from: string | null }> } }).verification?.cards) ?? {};
   const presentation = (settings['projectPresentation'] ?? {}) as Record<string, { thumbnailConfig?: unknown } | undefined>;
-  return placedCards(report).filter(([, card]) => card.from === null || card.from === 'stale').map(([dataset, card]) => {
+  return Object.entries(cards).filter(([, card]) => card.from === null || card.from === 'stale').map(([dataset, card]) => {
     const code = presentation[card.project]?.thumbnailConfig;
     return { dataset, project: card.project, inputs: card.inputs, code: typeof code === 'string' ? code : '' };
   });
@@ -218,20 +195,18 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const profileDir = path.dirname(path.resolve(profileFile));
   const site = path.basename(profileFile, '.json');
   const standardDir = profile.standardComponents ? path.resolve(profileDir, profile.standardComponents) : null;
-  const packagerEnv = standardDir && !process.env[STANDARD_COMPONENTS_ENV]
-    ? { ...process.env, [STANDARD_COMPONENTS_ENV]: standardDir }
-    : undefined;
+  const packagerEnv = standardDir && !process.env[STANDARD_COMPONENTS_ENV] ? { ...process.env, [STANDARD_COMPONENTS_ENV]: standardDir } : undefined;
   const listed = resolveProjects(profile, profileDir, cache);
-  const authored = listed.filter(folder => fs.existsSync(path.join(folder, PAGE_DOCUMENT)));
-  const settings = siteSettings(profile, listed.filter(folder => !authored.includes(folder)));
+  const authored = listed.filter(f => fs.existsSync(path.join(f, PAGE_DOCUMENT)));
+  const settings = siteSettings(profile, listed.filter(f => !authored.includes(f)));
   const surfaces = (settings['phaseSurfaces'] ?? {}) as Record<string, Record<string, boolean> | undefined>;
   const pagesDir = path.join(cache, 'sites', `${site}.pages`);
   fs.rmSync(pagesDir, { recursive: true, force: true });
-  const paged = projectFolders().filter(project => surfaces[String(project.row['project'] ?? project.id)]?.[DOWNLOADS_SURFACE] === true);
+  const paged = projectFolders().filter(p => surfaces[projectName(p)]?.[DOWNLOADS_SURFACE] === true);
   const pages: string[] = [];
-  const projectName = (project: { id: string; row: Row }): string => String(project.row['project'] ?? project.id);
-  for (const name of Object.keys(profile.switches.withheldOptions)) if (!paged.some(project => projectName(project) === name))
-    throw new Error(`switches.withheldOptions names ${name}, which the site does not offer as a page with no 3D model`);
+  for (const name of Object.keys(profile.switches.withheldOptions)) {
+    if (!paged.some(p => projectName(p) === name)) throw new Error(`switches.withheldOptions names ${name}, which the site does not offer as a page with no 3D model`);
+  }
   for (const project of paged) {
     const withheld = profile.switches.withheldOptions[projectName(project)];
     const written = await writeProjectPage(project.folder, pagesDir, withheld ? { withheld } : {});
@@ -239,8 +214,9 @@ export async function buildSite(profileFile: string, out: string, cache: string)
     process.stdout.write(`page ${written.project}: ${written.report.lines} lines, no model and no file link\n`);
   }
   for (const folder of authored) {
-    const page = JSON.parse(fs.readFileSync(path.join(folder, PAGE_DOCUMENT), 'utf8')) as { project?: string; files?: { path: string }[] };
-    const project = String(page.project), problems = downloadPageProblems(page, project);
+    const page = readJson(path.join(folder, PAGE_DOCUMENT)) as { project?: string; files?: { path: string }[] };
+    const project = String(page.project);
+    const problems = downloadPageProblems(page, project);
     if (problems.length) throw new Error(`${path.join(folder, PAGE_DOCUMENT)}: ${problems.join('; ')}`);
     fs.mkdirSync(path.join(pagesDir, project), { recursive: true });
     fs.copyFileSync(path.join(folder, PAGE_DOCUMENT), path.join(pagesDir, `${project}.json`));
@@ -250,26 +226,24 @@ export async function buildSite(profileFile: string, out: string, cache: string)
     }
     pages.push(project);
   }
-  const folders = listed.filter(folder => !authored.includes(folder) && !paged.some(project => project.folder === folder));
+  const folders = listed.filter(f => !authored.includes(f) && !paged.some(p => p.folder === f));
   for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation', 'withheldSurfacePaths', 'unlistedSurfaces']) {
     const map = settings[key];
-    if (isRecord(map)) settings[key] = Object.fromEntries(Object.entries(map).filter(([name]) => !pages.includes(name)));
+    if (isObject(map)) settings[key] = Object.fromEntries(Object.entries(map).filter(([name]) => !pages.includes(name)));
   }
   configureProjects(folders);
   const settingsFile = path.join(cache, 'sites', `${site}.settings.json`);
+  const store = path.join(cache, 'cards');
+  const report = path.join(cache, 'sites', `${site}.report.json`);
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
   fs.writeFileSync(settingsFile, dumps(settings, { indent: 2, ensureAscii: false }) + '\n');
-  const projects = folders.flatMap(folder => ['--projects', folder]);
-  const flags = Object.keys(profile.switches.deployFlags).length ? ['--deploy-flags', JSON.stringify(profile.switches.deployFlags)] : [];
-  const themeSpec = profile.theme
-    ? (isThemeName(profile.theme) && fs.existsSync(path.join(ROOT, THEMES_ROOT, profile.theme, THEME_DOCUMENT))
-      ? profile.theme
-      : path.resolve(profileDir, profile.theme))
-    : null;
-  const theme = themeSpec ? ['--theme', themeSpec] : [];
-  const store = path.join(cache, 'cards'), report = path.join(cache, 'sites', `${site}.report.json`);
-  const packaging = ['--out', out, '--settings', settingsFile, ...projects, ...flags, ...theme, ...(pages.length ? ['--pages', pagesDir] : []), '--cards', store, '--report', report];
-  const runPackager = (args: string[]) => packagerEnv ? siteHooks.packager(args, packagerEnv) : siteHooks.packager(args);
+  const projects = folders.flatMap(f => ['--projects', f]);
+  const packaging = [
+    '--out', out, '--settings', settingsFile, ...projects,
+    ...(Object.keys(profile.switches.deployFlags).length ? ['--deploy-flags', JSON.stringify(profile.switches.deployFlags)] : []),
+    ...(profile.theme ? ['--theme', resolveThemeSpec(profile.theme, profileDir)] : []), ...(pages.length ? ['--pages', pagesDir] : []), '--cards', store, '--report', report,
+  ];
+  const runPackager = (args: string[]): number => packagerEnv ? siteHooks.packager(args, packagerEnv) : siteHooks.packager(args);
   if (runPackager(packaging) !== 0) return 1;
   const wanted = missingCards(report, settings);
   if (wanted.length) {
@@ -277,11 +251,11 @@ export async function buildSite(profileFile: string, out: string, cache: string)
       await siteHooks.captureCards(out, wanted, store);
       for (const card of wanted) process.stdout.write(`card ${card.dataset}: captured into ${path.join(store, card.dataset, card.inputs)}.jpg (its record beside it)\n`);
     } catch (error) {
-      process.stderr.write(`site.ts: rendering project picker thumbnails for ${wanted.map(card => card.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.stderr.write(`site.ts: rendering project picker thumbnails for ${wanted.map(c => c.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
       return 1;
     }
     if (runPackager(packaging) !== 0) return 1;
-    const left = missingCards(report, settings).map(card => card.dataset);
+    const left = missingCards(report, settings).map(c => c.dataset);
     if (left.length) {
       process.stderr.write(`site.ts: no current project picker thumbnail placed for ${left.join(', ')} after rendering it\n`);
       return 1;
@@ -289,24 +263,23 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   }
   if (runPackager(['--verify-only', out, ...projects]) !== 0) return 1;
   const available = settings['projectAvailability'] as Record<string, unknown> | undefined;
-  const expected = projectFolders().filter(project => available?.[String(project.row['project'] ?? project.id)] !== false).map(project => project.id);
-  const shipped = (JSON.parse(fs.readFileSync(path.join(out, 'bundle-manifest.json'), 'utf8')) as { datasets: string[] }).datasets;
+  const expected = projectFolders().filter(p => available?.[projectName(p)] !== false).map(p => p.id);
+  const shipped = (readJson(path.join(out, 'bundle-manifest.json')) as { datasets: string[] }).datasets;
   if (shipped.join() !== expected.join()) {
     process.stderr.write(`site.ts: the bundle ships ${shipped.join(', ')}, the profile names ${expected.join(', ')}\n`);
     return 1;
   }
   if (pages.length) process.stdout.write(`site ${site}: pages with no model: ${pages.join(', ')}\n`);
-  process.stdout.write(`site ${path.basename(profileFile, '.json')}: ${shipped.join(', ')} packaged into ${out} (${BUILDER_FILES.settings} from ${settingsFile})\n`);
+  process.stdout.write(`site ${site}: ${shipped.join(', ')} packaged into ${out} (${BUILDER_FILES.settings} from ${settingsFile})\n`);
   return 0;
 }
 
 export function main(argv: string[]): Promise<number> {
-  const parser = new CliParser('site.ts', 'Build a Builder site from its profile.');
-  parser.positional('command', { choices: ['build'] });
-  parser.positional('profile');
-  parser.option('--out', { required: true, help: 'the folder the bundle is written to' });
-  parser.option('--cache', { default: path.join(os.tmpdir(), 'builder-sites'), help: 'where fetched repositories and written project folders are kept' });
-  const args = parser.parse(argv);
+  const args = new CliParser('site.ts', 'Build a Builder site from its profile.')
+    .positional('command', { choices: ['build'] }).positional('profile')
+    .option('--out', { required: true, help: 'the folder the bundle is written to' })
+    .option('--cache', { default: path.join(os.tmpdir(), 'builder-sites'), help: 'where fetched repositories and written project folders are kept' })
+    .parse(argv);
   return buildSite(String(args.profile), path.resolve(String(args.out)), path.resolve(String(args.cache)));
 }
 

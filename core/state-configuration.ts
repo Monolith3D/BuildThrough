@@ -1,7 +1,7 @@
 import type { BuildConfig } from './build-lanes.js';
 import type { GuideAnswers } from './form.js';
 import type { BuilderGuideRecommendation } from './state.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 interface ConfigurationFields {
   guideAnswers: GuideAnswers;
@@ -13,9 +13,9 @@ interface ConfigurationFields {
   configured: boolean;
   guidePhase: string;
   guideReview: boolean;
-  cfgSize: Record<string,number> | null;
-  cfgTab: Record<string,string>;
-  cfgPreviewTab: Record<string,string>;
+  cfgSize: Record<string, number> | null;
+  cfgTab: Record<string, string>;
+  cfgPreviewTab: Record<string, string>;
   guideRecommendation: BuilderGuideRecommendation | null;
   guideStep: number;
 }

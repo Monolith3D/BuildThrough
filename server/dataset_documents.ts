@@ -1,43 +1,38 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  BUILDER_FILES, PRIVATE_DIR, builderFile, declares, projectAddress, projectFileRel, projectFolderRel, projectSource, projectsRegistry, projectsRoots, sourceFile,
-} from './project_files.ts';
-import type { ProjectFileKind } from './project_files.ts';
+import { BUILDER_FILES, PRIVATE_DIR, builderFile, declares, projectAddress, projectFileRel, projectFolderRel, projectSource, projectsRegistry, projectsRoots, sourceFile, type ProjectFileKind } from './project_files.ts';
 
 export const LOCAL_REGISTRY_NAME = path.posix.basename(BUILDER_FILES.localRegistry);
 export const LOCAL_REGISTRY_ENV = 'MONOLITH_STUDIO_LOCAL_REGISTRY';
-
+export const LOCAL_SETTINGS_NAME = path.posix.basename(BUILDER_FILES.localSettings);
 export class LocalRegistryError extends Error {}
 export class DatasetPathError extends Error {}
 
 const WINDOWS = process.platform === 'win32';
-
 type Row = Record<string, unknown>;
-const isRecord = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
-const text = (value: unknown): string => typeof value === 'string' ? value : '';
-
+const isRecord = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
+const text = (v: unknown): string => typeof v === 'string' ? v : '';
 const OWN_REGISTRY = builderFile(path.resolve(import.meta.dirname, '..'), 'registry');
 
-export function localRegistryFile(registryPath: string): string {
+export const localRegistryFile = (registryPath: string): string => {
   const named = process.env[LOCAL_REGISTRY_ENV];
   return named && path.resolve(registryPath) === OWN_REGISTRY ? named : path.join(path.dirname(registryPath), LOCAL_REGISTRY_NAME);
-}
+};
 
-function readDatasets(file: string): { document: unknown; datasets: unknown } {
+const readDatasets = (file: string): { document: unknown; datasets: unknown } => {
   const document: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
   return { document, datasets: isRecord(document) ? document['datasets'] : undefined };
-}
+};
 
 export function localDatasetIdsOf(registryPath: string): string[] {
   const local = localRegistryFile(registryPath);
   if (projectsRoots().length || !fs.existsSync(local)) return [];
-  const { datasets } = readDatasets(local), tracked = readDatasets(registryPath).datasets;
-  return isRecord(datasets) ? Object.keys(datasets).filter(id => !(isRecord(tracked) && Object.prototype.hasOwnProperty.call(tracked, id))) : [];
+  const { datasets } = readDatasets(local);
+  const tracked = readDatasets(registryPath).datasets;
+  return isRecord(datasets) ? Object.keys(datasets).filter(id => !(isRecord(tracked) && Object.hasOwn(tracked, id))) : [];
 }
 
 const toldSkipped = new Set<string>();
-
 export const localShare: { datasets: ReadonlySet<string> | null } = { datasets: null };
 
 export function mergedRegistryDocument(registryPath: string): Row {
@@ -53,9 +48,12 @@ export function mergedRegistryDocument(registryPath: string): Row {
   const merged: Row = { ...datasets };
   for (const [datasetId, row] of Object.entries(added.datasets)) {
     if (localShare.datasets !== null && !localShare.datasets.has(datasetId)) continue;
-    if (Object.prototype.hasOwnProperty.call(datasets, datasetId)) {
+    if (Object.hasOwn(datasets, datasetId)) {
       const told = `${local}|${datasetId}`;
-      if (!toldSkipped.has(told)) { toldSkipped.add(told); process.stderr.write(`${LOCAL_REGISTRY_NAME}: skipped ${datasetId}, which the tracked registry already lists (its tracked row is used: remove it from ${local})\n`); }
+      if (!toldSkipped.has(told)) {
+        toldSkipped.add(told);
+        process.stderr.write(`${LOCAL_REGISTRY_NAME}: skipped ${datasetId}, which the tracked registry already lists (its tracked row is used: remove it from ${local})\n`);
+      }
       continue;
     }
     merged[datasetId] = row;
@@ -73,41 +71,35 @@ export function registryDocument(root: string, options: { includeLocal?: boolean
 export function datasetRows(root: string, options: { includeLocal?: boolean } = {}): Record<string, Row> {
   if (!projectsRoots().length && !fs.existsSync(builderFile(root, 'registry'))) return {};
   const datasets = registryDocument(root, options)['datasets'];
-  if (!isRecord(datasets)) return {};
-  return Object.fromEntries(Object.entries(datasets).filter((entry): entry is [string, Row] => isRecord(entry[1])));
+  return isRecord(datasets) ? Object.fromEntries(Object.entries(datasets).filter((e): e is [string, Row] => isRecord(e[1]))) : {};
 }
 
-export function datasetRow(root: string, dataset: string, options: { includeLocal?: boolean } = {}): Row | null {
+export const datasetRow = (root: string, dataset: string, options: { includeLocal?: boolean } = {}): Row | null => {
   const rows = datasetRows(root, options);
-  return Object.prototype.hasOwnProperty.call(rows, dataset) ? rows[dataset] ?? null : null;
-}
+  return Object.hasOwn(rows, dataset) ? rows[dataset] ?? null : null;
+};
 
 export function requireDatasetRow(root: string, dataset: string, options: { includeLocal?: boolean } = {}): Row {
   const rows = datasetRows(root, options);
-  const row = Object.prototype.hasOwnProperty.call(rows, dataset) ? rows[dataset] : undefined;
+  const row = Object.hasOwn(rows, dataset) ? rows[dataset] : undefined;
   if (!row) throw new Error(`dataset ${dataset} is not in ${BUILDER_FILES.registry} (known: ${Object.keys(rows).join(', ')})`);
   return row;
 }
 
-function isAbsolutePath(value: string): boolean {
-  return WINDOWS ? /^[A-Za-z]:[\\/]/.test(value) || /^[\\/]{2}[^\\/]/.test(value) : value.startsWith('/');
-}
-
 export function isSafeDatasetRel(value: string): boolean {
   if (!value) return false;
-  const parts = value.split(WINDOWS ? /[\\/]/ : /\//);
-  return !isAbsolutePath(value) && !parts.includes('..');
+  const abs = WINDOWS ? /^[A-Za-z]:[\\/]/.test(value) || /^[\\/]{2}[^\\/]/.test(value) : value.startsWith('/');
+  return !abs && !value.split(WINDOWS ? /[\\/]/ : /\//).includes('..');
 }
 
 function realPathOrNearest(value: string): string {
-  const absolute = path.resolve(value);
-  const tail: string[] = [];
-  let head = absolute;
-  for (;;) {
+  const absolute = path.resolve(value), tail: string[] = [];
+  for (let head = absolute; ;) {
     try {
       const real = fs.realpathSync.native(head);
       return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch {
+    }
+    catch {
       const parent = path.dirname(head);
       if (parent === head) return absolute;
       tail.push(path.basename(head));
@@ -119,9 +111,7 @@ function realPathOrNearest(value: string): string {
 function insideRoot(child: string, parent: string, strict = false): boolean {
   const c = WINDOWS ? path.resolve(child).toLowerCase() : path.resolve(child);
   const p = WINDOWS ? path.resolve(parent).toLowerCase() : path.resolve(parent);
-  if (c === p) return !strict;
-  const withSep = p.endsWith(path.sep) ? p : p + path.sep;
-  return c.startsWith(withSep);
+  return c === p ? !strict : c.startsWith(p.endsWith(path.sep) ? p : p + path.sep);
 }
 
 export function resolveContainedDatasetPath(root: string, rel: string, options: { strict?: boolean } = {}): string {
@@ -136,11 +126,8 @@ export function resolveContainedDatasetPath(root: string, rel: string, options: 
   const named = path.resolve(resolvedRoot, rel);
   const realNamed = realPathOrNearest(named);
   const privateRoot = path.join(resolvedRoot, PRIVATE_DIR);
-  const inRoot = insideRoot(named, resolvedRoot, options.strict);
   const inPrivate = insideRoot(named, privateRoot, options.strict) && insideRoot(realNamed, realPathOrNearest(privateRoot), options.strict);
-  if (!inRoot || (!insideRoot(realNamed, realRoot, options.strict) && !inPrivate)) {
-    throw new DatasetPathError(`registry path escapes Builder root: ${rel}`);
-  }
+  if (!insideRoot(named, resolvedRoot, options.strict) || (!insideRoot(realNamed, realRoot, options.strict) && !inPrivate)) throw new DatasetPathError(`registry path escapes Builder root: ${rel}`);
   return named;
 }
 
@@ -153,24 +140,15 @@ export function safeDatasetFile(root: string, dataset: string, kind: ProjectFile
     if (rel.includes('\\') && rel.split(/[\\/]/).includes('..')) return null;
     const target = resolveContainedDatasetPath(root, rel, { strict: true });
     return fs.existsSync(target) && fs.statSync(target).isFile() ? target : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 export function projectFolder(root: string, project: string): string {
   const rows = Object.entries(datasetRows(root));
-  const found = rows.find(([, row]) => row['project'] === project) ?? rows.find(([datasetId]) => datasetId === project);
-  const base = text(found?.[1]['base']);
-  return sourceFile(root, base || projectFolderRel(project));
+  const found = rows.find(([, r]) => r['project'] === project) ?? rows.find(([id]) => id === project);
+  return sourceFile(root, text(found?.[1]['base']) || projectFolderRel(project));
 }
-
-export function datasetDocument(root: string, dataset: string, kind: ProjectFileKind): string {
-  const row = datasetRow(root, dataset);
-  return sourceFile(root, projectFileRel(dataset, row ?? {}, kind));
-}
-
-export const LOCAL_SETTINGS_NAME = path.posix.basename(BUILDER_FILES.localSettings);
+export const datasetDocument = (root: string, dataset: string, kind: ProjectFileKind): string => sourceFile(root, projectFileRel(dataset, datasetRow(root, dataset) ?? {}, kind));
 
 export function mergeLocalBuilderSettings(tracked: Row, local: Row, only: ReadonlySet<string> | null = null): Row {
   const out: Row = { ...tracked };
@@ -179,7 +157,7 @@ export function mergeLocalBuilderSettings(tracked: Row, local: Row, only: Readon
     if (!isRecord(add)) continue;
     const have = isRecord(tracked[key]) ? tracked[key] : {};
     const merged: Row = { ...have };
-    for (const [project, entry] of Object.entries(add)) if (!Object.prototype.hasOwnProperty.call(have, project) && (only === null || only.has(project))) merged[project] = entry;
+    for (const [project, entry] of Object.entries(add)) if (!Object.hasOwn(have, project) && (only === null || only.has(project))) merged[project] = entry;
     out[key] = merged;
   }
   return out;

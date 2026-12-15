@@ -52,11 +52,11 @@ test('a preview turns ONE native unit: every body of one stepper, one screw of m
   assert.deepEqual(index.unitFor({...row('Bracket'), project:'member'}), [], 'a composed member row is never drawn from the owner registry');
   // A piece the frame rule draws turns one drawn piece of its name: a member, a plate, one fastener of many.
   const frame=bomPreviewIndex(new Map(registryEntries([
-    ['frame|member|vertical|front-left',{name:'HFSB5-2020-500',meshes:[{}]}],
+    ['frame|member|vertical|front-left',{name:'EX-2020-500',meshes:[{}]}],
     ['frame|hardware|M5x10 BHCS|printer-frame',{name:'M5x10 BHCS',meshes:[{}]}],
     ['frame|panel|top|top',{name:'Top panel',meshes:[]}],
   ])));
-  assert.deepEqual(frame.unitFor({name:'HFSB5-2020-500',componentId:'frame|HFSB5-2020-500'}), ['frame|member|vertical|front-left']);
+  assert.deepEqual(frame.unitFor({name:'EX-2020-500',componentId:'frame|EX-2020-500'}), ['frame|member|vertical|front-left']);
   assert.deepEqual(frame.unitFor({name:'M5x10 BHCS',componentId:'frame|M5x10 BHCS'}), ['frame|hardware|M5x10 BHCS|printer-frame']);
   assert.deepEqual(frame.unitFor({name:'Top panel',componentId:'frame|Top panel'}), [], 'nothing drawn, nothing to turn');
   assert.deepEqual(frame.unitFor({name:'Foam Tape (3mm)',componentId:'frame|Foam Tape (3mm)'}), [], 'a supply the frame does not draw has none');
@@ -94,7 +94,7 @@ const snapshot=parseCatalogue({schema:1,revision:'test',publishedAt:'2026-10-11T
     offers:Array.from({length:9},(_,index)=>({label:'Seller '+index,url:'https://seller'+index+'.example/m3x8',region:index%2?'EU':'US',packSize:'100 pcs'})),
     githubSources:[{label:'Project repository',url:'https://github.com/example-org/example'}],
     resources:[{label:'Datasheet',url:'https://example.org/iso7380.pdf',kind:'reference-file'}]},
-  {id:'example-kit',kind:'product',name:'Supplier Hardware Kit',offers:[{label:'West3D',url:'https://west3d.example/kit',region:'US'}],githubSources:[],resources:[]},
+  {id:'example-kit',kind:'product',name:'Supplier Hardware Kit',offers:[{label:'Example Shop',url:'https://shop.example/kit',region:'US'}],githubSources:[],resources:[]},
   {id:'bracket',kind:'part',name:'Bracket',description:'Printed in ABS.',offers:[],githubSources:[],resources:[]},
   {id:'other',kind:'part',name:'Other',description:'Another project.',offers:[],githubSources:[],resources:[]},
 ],bindings:[

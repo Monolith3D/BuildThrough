@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { testing } from '../../server/joins/geometry.ts';
-import { declareDeflection, declarationsFile, listDeflections } from '../../server/joins/facts.ts';
+import { declareDeflection, declarationsFile, listDeflections } from '../../server/joins/declarations.ts';
 import { readDeclarations, expandDeclarations } from '../../server/joins/declarations.ts';
 import { DEFLECTION_FORMAT, deflectionFact, deflectionMaxMm, deflectsInto, readDeflections } from '../../server/part_facts.ts';
 import type { Authored } from '../../server/joins/declarations.ts';

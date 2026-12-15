@@ -17,7 +17,7 @@ import { IDENTITY } from '../../server/joins/working.ts';
 import { boxCenter } from '../../server/joins/vec.ts';
 import type { Box } from '../../server/joins/vec.ts';
 import { checkJoins, testing } from '../../server/joins/geometry.ts';
-import { writeAnswer } from '../../server/joins/answers.ts';
+import { writeAnswer } from '../../server/joins/geometry.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-sweep-order-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');

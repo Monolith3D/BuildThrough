@@ -5,22 +5,17 @@ import { fileURLToPath } from 'node:url';
 
 const manifestPath = String(process.env.STUDIO_AUTHORING_MODULE_MANIFEST || '');
 const recorded = new Set<string>();
-
-function record(url: string, source: unknown): void {
-  if (!manifestPath || !url.startsWith('file:')) return;
-  const file = fileURLToPath(url);
-  if (recorded.has(file)) return;
-  recorded.add(file);
-  const bytes = source === null || source === undefined ? fs.readFileSync(file)
-    : typeof source === 'string' ? Buffer.from(source, 'utf8') : Buffer.from(source as Uint8Array);
-  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-  fs.appendFileSync(manifestPath, JSON.stringify({ path: file, sha256 }) + '\n', 'utf8');
-}
-
 registerHooks({
   load(url, context, nextLoad) {
     const result = nextLoad(url, context);
-    record(url, result.source);
+    if (manifestPath && url.startsWith('file:')) {
+      const file = fileURLToPath(url);
+      if (!recorded.has(file)) {
+        recorded.add(file);
+        const bytes = result.source == null ? fs.readFileSync(file) : typeof result.source === 'string' ? Buffer.from(result.source, 'utf8') : Buffer.from(result.source as Uint8Array);
+        fs.appendFileSync(manifestPath, JSON.stringify({ path: file, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }) + '\n', 'utf8');
+      }
+    }
     return result;
   },
 });

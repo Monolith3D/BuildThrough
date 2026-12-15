@@ -1,45 +1,42 @@
-import { geometryMeshes } from './mesh_library.ts';
-import { BUILDER_ROOT, matrixFileOf, registryRow } from './project.ts';
+import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_library.ts';
 import type { Project } from './project.ts';
 import type { LintFinding } from './hardware_lint.ts';
 import type { CameraRig, MeshPlacements } from '../frames/camera_path.ts';
-import type { GeometryMeshes } from './mesh_library.ts';
 import type { MeshNode, MeshTree } from '../frames/mesh_visibility.ts';
+import { dot, round, sub, type Vec3 as V } from './vec.ts';
+import { into } from './util.ts';
 
 type Json = Record<string, unknown>;
-type V = [number, number, number];
-
 export const PLAYED_INSTANTS = 32;
 export const PAST_SEAT_MM = 0.3;
 export const EDGE_STEP_MM = 1.5;
-const SAME_POSE_MM = 0.01;
-const BOX_GAP_MM = 0.05;
+const SAME_POSE_MM = 0.01, BOX_GAP_MM = 0.05;
 
-export interface PlayedOverlapRun { findings: LintFinding[]; steps: number; pairs: number; samples: string[]; ms: number }
-
-export type PlayedRig = Pick<CameraRig, 'steps' | 'admits' | 'scene' | 'measurable' | 'placements'>;
+export interface PlayedOverlapRun {
+  findings: LintFinding[];
+  steps: number;
+  pairs: number;
+  samples: string[];
+  ms: number
+}
+export type PlayedRig = Pick<CameraRig, 'steps' | 'admits' | 'scene' | 'measurable' | 'placements'> & Partial<Pick<CameraRig, 'moving' | 'motionKey'>>;
 export type TreeOf = (geomId: string) => MeshTree | null;
 
-export async function playedOverlaps(project: Pick<Project, 'dataset' | 'root'> & Partial<Pick<Project, 'occ'>>, doc: Json, samples: readonly string[], joinOf: ReadonlyMap<string, string>, keys?: ReadonlySet<string>): Promise<PlayedOverlapRun> {
+export async function playedOverlaps(project: Pick<Project, 'dataset' | 'root'> & Partial<Pick<Project, 'occ'>>, doc: Json, samples: readonly string[], joinOf: ReadonlyMap<string, string>, keys?: ReadonlySet<string>, shared?: PlaybackRig): Promise<PlayedOverlapRun> {
   const t0 = performance.now();
-  const row = registryRow(project.dataset, project.root);
-  if (!row.manifest || !row.lib) return { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 };
-  const pathTool = await import('../frames/camera_path.ts');
+  const playback = shared ?? await openPlaybackRig(project, doc, { requireLibrary: true });
+  if (!playback?.library) return { findings: [], steps: 0, pairs: 0, samples: playback ? playback.rigCodes(samples) : [], ms: playback ? Math.round(performance.now() - t0) : 0 };
   const visibility = await import('../frames/mesh_visibility.ts');
-  const fs = await import('node:fs');
-  const { configCode, parseConfigCode } = await import('../../core/build-lanes.js');
-  const matrixFile = matrixFileOf(row, project.root);
-  const matrix = JSON.parse(fs.readFileSync(matrixFile, 'utf8')) as Parameters<typeof configCode>[0];
-  const codes = [...new Set(samples.map(code => { const parsed = parseConfigCode(matrix, code); return parsed ? configCode(matrix, parsed) : null; }).filter((c): c is string => !!c))];
-  const library = geometryMeshes(project, row.manifest, row.lib);
-  if (!library) return { findings: [], steps: 0, pairs: 0, samples: codes, ms: Math.round(performance.now() - t0) };
-  const rig = await pathTool.cameraRig(BUILDER_ROOT, project.root, project.dataset, doc);
-  const name = (key: string): string => project.occ?.get(key.replace(/^occ\|/, ''))?.name ?? key.replace(/^occ\|/, '');
+  const codes = playback.rigCodes(samples);
+  const library = playback.library;
+  const name = (key: string): string => {
+    const id = key.replace(/^occ\|/, '');
+    return project.occ?.get(id)?.name ?? id;
+  };
   try {
-    const read = readPlayedOverlaps(rig, geomId => visibility.geometryTree(library, geomId), library, codes, joinOf, name, keys);
-    return { ...read, samples: codes, ms: Math.round(performance.now() - t0) };
+    return { ...readPlayedOverlaps(playback.rig, geomId => visibility.geometryTree(library, geomId), library, codes, joinOf, name, keys), samples: codes, ms: Math.round(performance.now() - t0) };
   } finally {
-    rig.close();
+    if (!shared) playback.close();
     visibility.releaseGeometryTrees(library);
   }
 }
@@ -47,33 +44,44 @@ export async function playedOverlaps(project: Pick<Project, 'dataset' | 'root'> 
 export function readPlayedOverlaps(rig: PlayedRig, treeOf: TreeOf, library: GeometryMeshes, codes: readonly string[], joinOf: ReadonlyMap<string, string>, name: (key: string) => string, keys?: ReadonlySet<string>): { findings: LintFinding[]; steps: number; pairs: number } {
   const found = new Map<string, LintFinding>();
   const points = new Map<string, Float64Array>();
-  const pointsOf = (geomId: string): Float64Array => { let known = points.get(geomId); if (!known) points.set(geomId, known = surfacePoints(library(geomId)?.tris)); return known; };
-  let measured = 0, pairsTested = 0;
+  const pointsOf = (geomId: string): Float64Array => into(points, geomId, () => surfacePoints(library(geomId)?.tris));
   const instants = Array.from({ length: PLAYED_INSTANTS + 1 }, (_, k) => k / PLAYED_INSTANTS);
+  const r2 = (v: number): number => round(v, 2);
+  let measured = 0, pairsTested = 0;
   for (const [index, step] of rig.steps().entries()) {
     const key = String(step['key'] ?? '');
     if (keys && !keys.has(key)) continue;
-    const readSets = new Set<string>();
+    const readSets = new Set<string>(), seenMotion = new Set<string>();
     for (const code of codes) {
       if (found.has(key)) break;
       if (!rig.admits(code, index)) continue;
-      const movers = rig.scene(code, index).moving.filter(k => rig.measurable(k));
+      const movers = (rig.moving ? rig.moving(code, index) : rig.scene(code, index).moving).filter(k => rig.measurable(k));
       if (movers.length < 2) continue;
+      const preKey = rig.motionKey ? rig.motionKey(code, index, movers) : null;
+      if (preKey !== null) {
+        if (seenMotion.has(preKey)) continue;
+        seenMotion.add(preKey);
+      }
       const poses = instants.map(t => rig.placements(code, index, t, movers));
       const sig = trajectoryKey(movers, poses);
       if (readSets.has(sig)) continue;
       readSets.add(sig);
       measured++;
-      const start = poses[0] as Map<string, MeshPlacements>, end = poses[PLAYED_INSTANTS] as Map<string, MeshPlacements>;
+      const start = poses[0] as Map<string, MeshPlacements>;
+      const end = poses[PLAYED_INSTANTS] as Map<string, MeshPlacements>;
       const worst: { a: string; b: string; depth: number; seat: number; at: number; inside: number }[] = [];
       for (let i = 0; i < movers.length; i++) for (let j = i + 1; j < movers.length; j++) {
-        const a = movers[i] as string, b = movers[j] as string, ea = end.get(a), eb = end.get(b), sa = start.get(a), sb = start.get(b);
-        if (!ea || !eb || !sa || !sb || !ea.meshes.length || !eb.meshes.length) continue;
+        const a = movers[i] as string;
+        const b = movers[j] as string;
+        const ea = end.get(a);
+        const eb = end.get(b);
+        const sa = start.get(a);
+        const sb = start.get(b);
+        if (!ea?.meshes.length || !eb?.meshes.length || !sa || !sb) continue;
         let seat: number | null = null, deepest = { depth: 0, at: 0, inside: 0 };
         for (const [k, pose] of poses.entries()) {
           const pa = pose.get(a), pb = pose.get(b);
-          if (!pa || !pb || !boxesMeet(pa.box, pb.box)) continue;
-          if (k === 0 || k === PLAYED_INSTANTS || samePose(pa, pb, ea, eb) || samePose(pa, pb, sa, sb)) continue;
+          if (!pa || !pb || k === 0 || k === PLAYED_INSTANTS || !boxesMeet(pa.box, pb.box) || samePose(pa, pb, ea, eb) || samePose(pa, pb, sa, sb)) continue;
           pairsTested++;
           const now = pairDepth(pa, pb, treeOf, pointsOf);
           if (now.depth <= deepest.depth) continue;
@@ -85,73 +93,91 @@ export function readPlayedOverlaps(rig: PlayedRig, treeOf: TreeOf, library: Geom
       if (!worst.length) continue;
       worst.sort((x, y) => (y.depth - y.seat) - (x.depth - x.seat));
       const top = worst[0] as typeof worst[number], join = joinOf.get(key);
-      const round = (v: number): number => Math.round(v * 100) / 100;
       found.set(key, {
         code: 'PLAYED_PASS_THROUGH', ...(join ? { join } : {}), sample: code, subject: key, warning: true,
-        message: `${key}: ${name(top.a)} and ${name(top.b)} pass ${round(top.depth)} mm into each other at ${Math.round(top.at * 100)} percent of the step as the Builder plays it${top.seat > 0.05 ? ` (${round(top.seat)} mm where the step starts or ends them)` : ''}${worst.length > 1 ? `, and ${worst.length - 1} more moving pairs` : ''}: the check sweeps the motion the graph states, the reader sees this one`,
-        measured: `${round(top.depth)} mm deep at ${Math.round(top.at * 100)} percent of the step, ${round(top.seat)} mm at its start or end`,
+        message: `${key}: ${name(top.a)} and ${name(top.b)} pass ${r2(top.depth)} mm into each other at ${Math.round(top.at * 100)} percent of the step as the Builder plays it${top.seat > 0.05 ? ` (${r2(top.seat)} mm where the step starts or ends them)` : ''}${worst.length > 1 ? `, and ${worst.length - 1} more moving pairs` : ''}: the check sweeps the motion the graph states, the reader sees this one`,
+        measured: `${r2(top.depth)} mm deep at ${Math.round(top.at * 100)} percent of the step, ${r2(top.seat)} mm at its start or end`,
         expected: `two parts moving in one step no more than ${PAST_SEAT_MM} mm deeper into each other than where the step starts or ends them, at every played instant`,
-        verify: `compile: lint no longer lists PLAYED_PASS_THROUGH on ${key}`,
         score: top.depth - top.seat + worst.length / 1000,
         alternatives: ['play the parts in the order and slots the graph checks: a held fastener with its carrier, a stack deepest first in each configuration, or the moves in batches of their own'],
-        detail: {
-          step: key, sample: code,
-          pairs: worst.slice(0, 6).map(w => ({ a: name(w.a), aOccurrence: w.a.replace(/^occ\|/, ''), b: name(w.b), bOccurrence: w.b.replace(/^occ\|/, ''), depth: round(w.depth), seat: round(w.seat), at: round(w.at), pointsInside: w.inside })),
-          moversRead: movers.length,
-        },
+        detail: { step: key, sample: code, pairs: worst.slice(0, 6).map(w => ({ a: name(w.a), aOccurrence: w.a.replace(/^occ\|/, ''), b: name(w.b), bOccurrence: w.b.replace(/^occ\|/, ''), depth: r2(w.depth), seat: r2(w.seat), at: r2(w.at), pointsInside: w.inside })), moversRead: movers.length },
       });
     }
   }
   return { findings: [...found.values()].sort((a, b) => b.score - a.score), steps: measured, pairs: pairsTested };
 }
 
-const boxesMeet = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]): boolean => [0, 1, 2].every(i => (a[0]?.[i] ?? 0) < (b[1]?.[i] ?? 0) - BOX_GAP_MM && (b[0]?.[i] ?? 0) < (a[1]?.[i] ?? 0) - BOX_GAP_MM);
-
-function trajectoryKey(movers: readonly string[], poses: readonly Map<string, MeshPlacements>[]): string {
-  return JSON.stringify([...movers].sort().map(m => [
-    m,
-    poses.map(pose => pose.get(m)?.meshes.map(mesh => [mesh.geomId, mesh.matrix.map(v => (v === 0 ? 0 : Number.isFinite(v) ? v : String(v)))]) ?? null),
-  ]));
-}
-
-function carry(m: readonly number[], x: number, y: number, z: number): V {
-  return [(m[0] ?? 0) * x + (m[4] ?? 0) * y + (m[8] ?? 0) * z + (m[12] ?? 0), (m[1] ?? 0) * x + (m[5] ?? 0) * y + (m[9] ?? 0) * z + (m[13] ?? 0), (m[2] ?? 0) * x + (m[6] ?? 0) * y + (m[10] ?? 0) * z + (m[14] ?? 0)];
-}
-
+const boxesMeet = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]): boolean => {
+  const a0 = a[0];
+  const a1 = a[1];
+  const b0 = b[0];
+  const b1 = b[1];
+  return (a0?.[0] ?? 0) < (b1?.[0] ?? 0) - BOX_GAP_MM && (b0?.[0] ?? 0) < (a1?.[0] ?? 0) - BOX_GAP_MM
+    && (a0?.[1] ?? 0) < (b1?.[1] ?? 0) - BOX_GAP_MM && (b0?.[1] ?? 0) < (a1?.[1] ?? 0) - BOX_GAP_MM
+    && (a0?.[2] ?? 0) < (b1?.[2] ?? 0) - BOX_GAP_MM && (b0?.[2] ?? 0) < (a1?.[2] ?? 0) - BOX_GAP_MM;
+};
+const trajectoryKey = (movers: readonly string[], poses: readonly Map<string, MeshPlacements>[]): string =>
+  JSON.stringify([...movers].sort().map(m => [m, poses.map(pose => pose.get(m)?.meshes.map(mesh => [mesh.geomId, mesh.matrix.map(v => (v === 0 ? 0 : Number.isFinite(v) ? v : String(v)))]) ?? null)]));
+const carry = (m: readonly number[], x: number, y: number, z: number): V => [
+  (m[0] ?? 0) * x + (m[4] ?? 0) * y + (m[8] ?? 0) * z + (m[12] ?? 0),
+  (m[1] ?? 0) * x + (m[5] ?? 0) * y + (m[9] ?? 0) * z + (m[13] ?? 0),
+  (m[2] ?? 0) * x + (m[6] ?? 0) * y + (m[10] ?? 0) * z + (m[14] ?? 0),
+];
+const PROBES: readonly V[] = [[0, 0, 0], [100, 0, 0], [0, 100, 0], [0, 0, 100]];
 function samePose(a: MeshPlacements, b: MeshPlacements, endA: MeshPlacements, endB: MeshPlacements): boolean {
-  const ma = a.meshes[0], mb = b.meshes[0], na = endA.meshes[0], nb = endB.meshes[0];
-  if (!ma || !mb || !na || !nb) return false;
-  for (const probe of [[0, 0, 0], [100, 0, 0], [0, 100, 0], [0, 0, 100]] as V[]) {
-    const now = carry(mb.inverse, ...carry(ma.matrix, ...probe)), then = carry(nb.inverse, ...carry(na.matrix, ...probe));
-    if (Math.hypot(now[0] - then[0], now[1] - then[1], now[2] - then[2]) > SAME_POSE_MM) return false;
-  }
-  return true;
+  const ma = a.meshes[0];
+  const mb = b.meshes[0];
+  const na = endA.meshes[0];
+  const nb = endB.meshes[0];
+  return !!ma && !!mb && !!na && !!nb && PROBES.every(probe => {
+    const now = carry(mb.inverse, ...carry(ma.matrix, ...probe));
+    const then = carry(nb.inverse, ...carry(na.matrix, ...probe));
+    return Math.hypot(now[0] - then[0], now[1] - then[1], now[2] - then[2]) <= SAME_POSE_MM;
+  });
 }
 
 export function surfacePoints(tris: Float64Array | undefined): Float64Array {
   if (!tris) return new Float64Array(0);
   const out: number[] = [], seen = new Set<string>();
-  const push = (x: number, y: number, z: number): void => { const id = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`; if (!seen.has(id)) { seen.add(id); out.push(x, y, z); } };
+  const push = (x: number, y: number, z: number): void => {
+    const id = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(x, y, z);
+    }
+  };
   for (let i = 0; i + 8 < tris.length; i += 9) for (let e = 0; e < 3; e++) {
     const s = i + e * 3, t = i + ((e + 1) % 3) * 3;
-    const px = tris[s] ?? 0, py = tris[s + 1] ?? 0, pz = tris[s + 2] ?? 0, qx = tris[t] ?? 0, qy = tris[t + 1] ?? 0, qz = tris[t + 2] ?? 0;
+    const px = tris[s] ?? 0;
+    const py = tris[s + 1] ?? 0;
+    const pz = tris[s + 2] ?? 0;
+    const qx = tris[t] ?? 0;
+    const qy = tris[t + 1] ?? 0;
+    const qz = tris[t + 2] ?? 0;
     push(px, py, pz);
     const len = Math.hypot(qx - px, qy - py, qz - pz);
-    if (len > 2 * EDGE_STEP_MM) { const n = Math.floor(len / EDGE_STEP_MM); for (let k = 1; k < n; k++) { const f = k / n; push(px + (qx - px) * f, py + (qy - py) * f, pz + (qz - pz) * f); } }
+    if (len > 2 * EDGE_STEP_MM) for (let k = 1, n = Math.floor(len / EDGE_STEP_MM); k < n; k++) push(px + (qx - px) * k / n, py + (qy - py) * k / n, pz + (qz - pz) * k / n);
   }
   return Float64Array.from(out);
 }
 
 export function pairDepth(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, pointsOf: (geomId: string) => Float64Array): { depth: number; inside: number } {
-  const x = depthInside(a, b, treeOf, pointsOf), y = depthInside(b, a, treeOf, pointsOf);
+  const x = depthInside(a, b, treeOf, pointsOf);
+  const y = depthInside(b, a, treeOf, pointsOf);
   return { depth: Math.max(x.depth, y.depth), inside: x.inside + y.inside };
 }
 
-const DIRS: V[] = ([[1, 0.0123, 0.0071], [0.0091, 1, 0.0137], [0.0113, 0.0067, 1]] as V[]).map(d => { const n = Math.hypot(...d); return [d[0] / n, d[1] / n, d[2] / n]; });
+const DIRS: V[] = ([[1, 0.0123, 0.0071], [0.0091, 1, 0.0137], [0.0113, 0.0067, 1]] as V[]).map(d => {
+  const n = Math.hypot(...d);
+  return [d[0] / n, d[1] / n, d[2] / n];
+});
 
 function depthInside(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, pointsOf: (geomId: string) => Float64Array): { depth: number; inside: number } {
   const [low, high] = b.box;
-  const targets = b.meshes.flatMap(mesh => { const tree = treeOf(mesh.geomId); return tree?.root ? [{ tree, inverse: mesh.inverse }] : []; });
+  const targets = b.meshes.flatMap(mesh => {
+    const tree = treeOf(mesh.geomId);
+    return tree?.root ? [{ root: tree.root, inverse: mesh.inverse }] : [];
+  });
   let depth = 0, inside = 0;
   if (!targets.length) return { depth, inside };
   for (const mesh of a.meshes) {
@@ -159,8 +185,8 @@ function depthInside(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, point
     for (let i = 0; i + 2 < pts.length; i += 3) {
       const p = carry(m, pts[i] ?? 0, pts[i + 1] ?? 0, pts[i + 2] ?? 0);
       if (p[0] <= low[0] || p[0] >= high[0] || p[1] <= low[1] || p[1] >= high[1] || p[2] <= low[2] || p[2] >= high[2]) continue;
-      for (const { tree, inverse } of targets) {
-        const q = carry(inverse, ...p), root = tree.root as MeshNode, bb = root.bounds;
+      for (const { root, inverse } of targets) {
+        const q = carry(inverse, ...p), bb = root.bounds;
         if (q[0] <= (bb[0] ?? 0) || q[0] >= (bb[3] ?? 0) || q[1] <= (bb[1] ?? 0) || q[1] >= (bb[4] ?? 0) || q[2] <= (bb[2] ?? 0) || q[2] >= (bb[5] ?? 0)) continue;
         let votes = 0;
         for (const d of DIRS) if (crossings(q, d, root) % 2 === 1) votes++;
@@ -179,55 +205,115 @@ function crossings(p: V, d: V, node: MeshNode): number {
   const b = node.bounds;
   let t0 = 0, t1 = Infinity;
   for (let a = 0; a < 3; a++) {
-    const o = p[a] as number, inv = 1 / (d[a] as number), u = ((b[a] ?? 0) - o) * inv, v = ((b[a + 3] ?? 0) - o) * inv;
-    t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+    const o = p[a] as number;
+    const inv = 1 / (d[a] as number);
+    const u = ((b[a] ?? 0) - o) * inv;
+    const v = ((b[a + 3] ?? 0) - o) * inv;
+    t0 = Math.max(t0, Math.min(u, v));
+    t1 = Math.min(t1, Math.max(u, v));
     if (t0 > t1) return 0;
   }
-  if (node.triangles) {
-    let n = 0;
-    for (const [A, B, C] of node.triangles) {
-      const e1x = B[0] - A[0], e1y = B[1] - A[1], e1z = B[2] - A[2], e2x = C[0] - A[0], e2y = C[1] - A[1], e2z = C[2] - A[2];
-      const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
-      const det = e1x * px + e1y * py + e1z * pz;
-      if (Math.abs(det) < 1e-12) continue;
-      const inv = 1 / det, tx = p[0] - A[0], ty = p[1] - A[1], tz = p[2] - A[2];
-      const u = (tx * px + ty * py + tz * pz) * inv; if (u < 0 || u > 1) continue;
-      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
-      const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv; if (v < 0 || u + v > 1) continue;
-      if ((e2x * qx + e2y * qy + e2z * qz) * inv > 1e-9) n++;
-    }
-    return n;
+  if (!node.triangles) return (node.low ? crossings(p, d, node.low) : 0) + (node.high ? crossings(p, d, node.high) : 0);
+  let n = 0;
+  for (const [A, B, C] of node.triangles) {
+    const e1x = B[0] - A[0];
+    const e1y = B[1] - A[1];
+    const e1z = B[2] - A[2];
+    const e2x = C[0] - A[0];
+    const e2y = C[1] - A[1];
+    const e2z = C[2] - A[2];
+    const px = d[1] * e2z - d[2] * e2y;
+    const py = d[2] * e2x - d[0] * e2z;
+    const pz = d[0] * e2y - d[1] * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(det) < 1e-12) continue;
+    const inv = 1 / det;
+    const tx = p[0] - A[0];
+    const ty = p[1] - A[1];
+    const tz = p[2] - A[2];
+    const u = (tx * px + ty * py + tz * pz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = ty * e1z - tz * e1y;
+    const qy = tz * e1x - tx * e1z;
+    const qz = tx * e1y - ty * e1x;
+    const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+    if (v >= 0 && u + v <= 1 && (e2x * qx + e2y * qy + e2z * qz) * inv > 1e-9) n++;
   }
-  return (node.low ? crossings(p, d, node.low) : 0) + (node.high ? crossings(p, d, node.high) : 0);
+  return n;
 }
 
 function nearestSquared(p: V, root: MeshNode): number {
   let best = Infinity;
-  const boxSquared = (b: Float64Array): number => { let s = 0; for (let a = 0; a < 3; a++) { const lo = b[a] ?? 0, hi = b[a + 3] ?? 0, v = p[a] as number, d = v < lo ? lo - v : v > hi ? v - hi : 0; s += d * d; } return s; };
-  const visit = (node: MeshNode): void => {
-    if (boxSquared(node.bounds) >= best) return;
-    if (node.triangles) { for (const t of node.triangles) { const d = pointTriangleSquared(p, t[0], t[1], t[2]); if (d < best) best = d; } return; }
-    const kids = [node.low, node.high].filter((n): n is MeshNode => !!n).sort((x, y) => boxSquared(x.bounds) - boxSquared(y.bounds));
-    for (const kid of kids) visit(kid);
+  const boxSq = (b: Float64Array): number => {
+    let s = 0;
+    for (let a = 0; a < 3; a++) {
+      const lo = b[a] ?? 0;
+      const hi = b[a + 3] ?? 0;
+      const v = p[a] as number;
+      const d = v < lo ? lo - v : v > hi ? v - hi : 0;
+      s += d * d;
+    }
+    return s;
   };
-  visit(root);
+  const visit = (node: MeshNode, dNode: number): void => {
+    if (dNode >= best) return;
+    if (node.triangles) {
+      for (const [a, b, c] of node.triangles) {
+        const d = pointTriangleSquared(p, a, b, c);
+        if (d < best) best = d;
+      }
+      return;
+    }
+    const dl = node.low ? boxSq(node.low.bounds) : Infinity;
+    const dh = node.high ? boxSq(node.high.bounds) : Infinity;
+    if (dl <= dh) {
+      if (node.low) visit(node.low, dl);
+      if (node.high) visit(node.high, dh);
+    }
+    else {
+      if (node.high) visit(node.high, dh);
+      if (node.low) visit(node.low, dl);
+    }
+  };
+  visit(root, boxSq(root.bounds));
   return best;
 }
 
 function pointTriangleSquared(p: V, a: readonly number[], b: readonly number[], c: readonly number[]): number {
-  const sub = (x: readonly number[], y: readonly number[]): V => [(x[0] ?? 0) - (y[0] ?? 0), (x[1] ?? 0) - (y[1] ?? 0), (x[2] ?? 0) - (y[2] ?? 0)];
-  const dot = (x: V, y: V): number => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-  const len = (x: V): number => dot(x, x);
-  const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
-  const d1 = dot(ab, ap), d2 = dot(ac, ap); if (d1 <= 0 && d2 <= 0) return len(ap);
-  const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp); if (d3 >= 0 && d4 <= d3) return len(bp);
+  const A: V = [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0];
+  const B: V = [b[0] ?? 0, b[1] ?? 0, b[2] ?? 0];
+  const C: V = [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0];
+  const ab = sub(B, A);
+  const ac = sub(C, A);
+  const ap = sub(p, A);
+  const sq = (x: V): number => dot(x, x);
+  const d1 = dot(ab, ap), d2 = dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) return sq(ap);
+  const bp = sub(p, B);
+  const d3 = dot(ab, bp);
+  const d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return sq(bp);
   const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3); return len(sub(p, [(a[0] ?? 0) + v * ab[0], (a[1] ?? 0) + v * ab[1], (a[2] ?? 0) + v * ab[2]])); }
-  const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp); if (d6 >= 0 && d5 <= d6) return len(cp);
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    return sq(sub(ap, [v * ab[0], v * ab[1], v * ab[2]]));
+  }
+  const cp = sub(p, C);
+  const d5 = dot(ab, cp);
+  const d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return sq(cp);
   const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); return len(sub(p, [(a[0] ?? 0) + w * ac[0], (a[1] ?? 0) + w * ac[1], (a[2] ?? 0) + w * ac[2]])); }
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    return sq(sub(ap, [w * ac[0], w * ac[1], w * ac[2]]));
+  }
   const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return len(sub(p, [(b[0] ?? 0) + w * ((c[0] ?? 0) - (b[0] ?? 0)), (b[1] ?? 0) + w * ((c[1] ?? 0) - (b[1] ?? 0)), (b[2] ?? 0) + w * ((c[2] ?? 0) - (b[2] ?? 0))])); }
-  const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
-  return len(sub(p, [(a[0] ?? 0) + ab[0] * v + ac[0] * w, (a[1] ?? 0) + ab[1] * v + ac[1] * w, (a[2] ?? 0) + ab[2] * v + ac[2] * w]));
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+    return sq(sub(bp, [w * (C[0] - B[0]), w * (C[1] - B[1]), w * (C[2] - B[2])]));
+  }
+  const den = 1 / (va + vb + vc);
+  const v = vb * den;
+  const w = vc * den;
+  return sq(sub(ap, [ab[0] * v + ac[0] * w, ab[1] * v + ac[1] * w, ab[2] * v + ac[2] * w]));
 }

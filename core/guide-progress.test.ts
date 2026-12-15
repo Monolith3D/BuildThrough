@@ -5,7 +5,7 @@ import { setBuilderDocs } from './state-builder-docs.js';
 import type { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { setMatrix } from './state-matrix.js';
 import { setProject } from './state-project.js';
-import { LSGUIDE_PROGRESS, resetGuideProgress, restoreGuideProgress, saveGuideProgress } from './guide-progress.js';
+import { LSGUIDE_PROGRESS, resetGuideProgress, restoreGuideProgress, saveGuideProgress } from './questionnaire.js';
 import { must } from './checked.js';
 
 // The stored progress document, as far as these tests read it.

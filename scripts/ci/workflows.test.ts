@@ -1,12 +1,12 @@
 // Every workflow of this repository runs on GitHub's own runners. A public repository whose workflow ran on a
 // self-hosted runner would let a stranger's pull request run code on the machine that hosts it, so a job names one
 // GitHub-hosted image as a plain label: no `self-hosted`, no runner group, no label list and no expression that could
-// pick one. The pull request trigger names the trunk the scripts compare with (scripts/trunk.ts). The checks job runs
+// pick one. The pull request trigger names the trunk the scripts compare with (scripts/script_utils.ts). The checks job runs
 // this file: node --test 'scripts/ci/*.test.ts'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { TRUNK } from '../trunk.ts';
+import { TRUNK } from '../script_utils.ts';
 
 const WORKFLOWS = new URL('../../.github/workflows/', import.meta.url);
 // A GitHub-hosted image label: ubuntu-24.04, windows-2025, macos-15, ubuntu-latest, ubuntu-24.04-arm.

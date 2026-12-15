@@ -1,6 +1,6 @@
 import type { DatasetRow } from './datasets.js';
 import type { Lease } from './state-lease.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 interface ProjectFields {
   SLOTS?: import('./dataset-slots.js').DatasetSlot[];

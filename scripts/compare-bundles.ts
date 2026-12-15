@@ -4,8 +4,7 @@ import { address, identity as dataIdentity } from '../pipeline/builder_data_asse
 import { posixRelative, sha256File, walk } from '../pipeline/builder_bundle_files.ts';
 import { identity as runtimeIdentity, prefix } from '../pipeline/builder_runtime_assets.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
-import { compareFileSets, readPathMap, report } from './compare-files.ts';
-import type { Digests } from './compare-files.ts';
+import { compareFileSets, readPathMap, report, type Digests } from './compare-files.ts';
 import { DATA_DIR } from '../server/project_files.ts';
 
 const RUNTIME = /(^|\/)_runtime\/[0-9a-f]{64}(?=\/|$)/;
@@ -13,9 +12,7 @@ const DATA_ADDRESS = /^(variants\/.+)\.[0-9a-f]{64}(\.json)$/;
 const STAMPS = new Set(['builder-version.json', 'bundle-manifest.json']);
 const CODE = /\.(?:html|[cm]?js|css)$/;
 
-export function logicalPath(file: string): string {
-  return file.replace(RUNTIME, '$1_runtime').replace(DATA_ADDRESS, '$1$2');
-}
+export const logicalPath = (file: string): string => file.replace(RUNTIME, '$1_runtime').replace(DATA_ADDRESS, '$1$2');
 
 export function bundleDigests(root: string): Digests {
   if (!fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${root} is not a bundle folder`);
@@ -36,23 +33,17 @@ export function bundleDigests(root: string): Digests {
   return files;
 }
 
-export function kindOf(file: string): string {
-  if (STAMPS.has(path.posix.basename(file))) return 'Commit stamp';
-  if (file.replace(/^_runtime\//, '').startsWith(DATA_DIR)) return 'Data';
-  return CODE.test(file) ? 'Code' : 'Asset';
-}
+export const kindOf = (file: string): string =>
+  STAMPS.has(path.posix.basename(file)) ? 'Commit stamp' : file.replace(/^_runtime\//, '').startsWith(DATA_DIR) ? 'Data' : CODE.test(file) ? 'Code' : 'Asset';
 
 export function main(argv: string[]): number {
-  const parser = new CliParser('compare-bundles.ts', 'Compare two packaged Builder bundles: data byte-identical, code and assets listed.');
-  parser.positional('before');
-  parser.positional('after');
-  parser.option('--map', { help: 'a JSON object of moved paths, old to new (files or folders)' });
-  const args = parser.parse(argv);
-  const before = bundleDigests(path.resolve(String(args.before))), after = bundleDigests(path.resolve(String(args.after)));
-  const map = readPathMap(args.map as string | null, logicalPath);
-  const result = compareFileSets(before, after, map);
+  const args = new CliParser('compare-bundles.ts', 'Compare two packaged Builder bundles: data byte-identical, code and assets listed.')
+    .positional('before').positional('after').option('--map', { help: 'a JSON object of moved paths, old to new (files or folders)' }).parse(argv);
+  const before = bundleDigests(path.resolve(String(args.before)));
+  const after = bundleDigests(path.resolve(String(args.after)));
+  const result = compareFileSets(before, after, readPathMap(args.map as string | null, logicalPath));
   const failed = report(result, (from, to) => kindOf(from) === 'Data' || kindOf(to) === 'Data' ? 'Data' : kindOf(to), new Set(['Data']));
-  const data = [...before.keys()].filter(file => kindOf(file) === 'Data').length;
+  const data = [...before.keys()].filter(f => kindOf(f) === 'Data').length;
   console.log(`${before.size} files before, ${after.size} after, ${result.same} identical. ${failed ? 'Bundles DIFFER' : data ? `Data identical (${data} files)` : 'No project data in the bundles'}`);
   return failed ? 1 : 0;
 }

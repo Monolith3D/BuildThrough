@@ -1,14 +1,14 @@
-// Packaging executes the runtime policy and caches only immutable inputs
-// (pipeline/builder_deploy_scope.ts).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import * as scope from '../../pipeline/builder_deploy_scope.ts';
+import { PROJECTS_ENV } from '../../server/project_files.ts';
 
 const original = { ...scope.scopeHooks };
 afterEach(() => {
   Object.assign(scope.scopeHooks, original);
-  scope.clearPolicyCache();
 });
 
 test('packaging keeps strict boolean settings and flag precedence', () => {
@@ -25,50 +25,26 @@ test('packaging keeps strict boolean settings and flag precedence', () => {
   assert.ok(!('unknown' in state));
 });
 
-test('exact requests are reused without sharing mutable results', () => {
-  scope.clearPolicyCache();
-  let calls = 0;
-  const run = original.run;
-  scope.scopeHooks.run = (node, payload) => {
-    calls += 1;
-    return run(node, payload);
-  };
+test('policy evaluations return fresh isolated results and follow updated settings and flags', () => {
   const settings = { phaseSurfaces: { cached: { 'builder.introduction': false } } };
   const flags = { guidedSetup: false, deliverables: true };
   const first = scope.surfaceState('cached', settings, flags);
   first['builder.introduction'] = true;
   assert.ok(!scope.surfaceState('cached', settings, flags)['builder.introduction']);
-  assert.equal(calls, 1);
   settings.phaseSurfaces.cached['builder.introduction'] = true;
   assert.ok(scope.surfaceState('cached', settings, flags)['builder.introduction']);
-  assert.equal(calls, 2);
   flags.deliverables = false;
   assert.ok(!scope.surfaceState('cached', settings, flags)['builder.download']);
-  assert.equal(calls, 3);
 });
 
-test('a changed runtime policy cannot reuse a cached answer', () => {
-  scope.surfaceState('fixture', {});
-  scope.scopeHooks.policyIdentity = () => 'changed,changed';
-  assert.throws(() => scope.surfaceState('fixture', {}), /changed; restart packaging/);
-});
-
-test('missing Node never substitutes defaults', () => {
-  scope.clearPolicyCache();
-  scope.scopeHooks.node = () => null;
-  assert.throws(() => scope.surfaceState('missing-node', {}, {}), /Node\.js is required/);
-});
-
-test('a NODE override runs the same policy', () => {
-  scope.clearPolicyCache();
-  scope.scopeHooks.node = () => process.execPath;
-  assert.ok(scope.surfaceState('node-override', {}, { deliverables: true })['builder.download']);
-});
-
-test('a failed policy never substitutes defaults', () => {
-  scope.clearPolicyCache();
-  scope.scopeHooks.run = () => ({ status: 1, stdout: '', stderr: 'policy failure' });
-  assert.throws(() => scope.surfaceState('failed-policy', {}, {}), /policy failure/);
+test('deployFlagDefaults returns fresh defaults matching the runtime policy', () => {
+  const defaults = scope.deployFlagDefaults();
+  assert.equal(defaults.deliverables, true);
+  assert.equal(defaults.guidedSetup, false);
+  defaults.deliverables = false;
+  assert.equal(scope.deployFlagDefaults().deliverables, true);
+  assert.ok(scope.surfaceState('direct-flags', {}, { deliverables: true })['builder.download']);
+  assert.ok(!scope.surfaceState('direct-flags', {}, { deliverables: false })['builder.download']);
 });
 
 test('artifact assets ignore live flag defaults', () => {
@@ -78,27 +54,8 @@ test('artifact assets ignore live flag defaults', () => {
   assert.ok(!scope.runtimeAssetState(['fixture'], settings)['builder/downloads-entry.js']);
 });
 
-test('the bridge refuses requests without a project', () => {
-  const result = spawnSync(process.execPath, [scope.POLICY_FILES[1]], { input: JSON.stringify([{ project: '' }]), encoding: 'utf8' });
-  assert.notEqual(result.status, 0);
-  assert.ok(result.stderr.includes('Missing project key'));
-});
-
-test('a killed or statusless policy child is refused before its output is read or cached', () => {
-  scope.clearPolicyCache();
-  scope.scopeHooks.run = () => ({ status: null, stdout: '', stderr: 'policy killed' });
-  assert.throws(() => scope.surfaceState('killed-policy', {}, {}), /Builder surface policy failed: the Builder surface policy ended without an exit status: policy killed/);
-  // A real child that prints a complete answer and is then killed: the answer is never taken.
-  const run = original.run;
-  scope.scopeHooks.run = (node, payload) => {
-    const answer = run(node, payload);
-    const killed = spawnSync(node, ['-e', `process.stdout.write(${JSON.stringify(answer.stdout)}); process.stderr.write('policy killed'); process.kill(process.pid, 'SIGKILL')`], { encoding: 'utf8' });
-    return { status: killed.status, stdout: killed.stdout, stderr: killed.stderr, signal: killed.signal };
-  };
-  assert.throws(() => scope.surfaceState('killed-after-answer', {}, {}), /was killed by SIGKILL: policy killed/);
-  // Nothing was cached: a sound child answers the same request.
-  scope.scopeHooks.run = run;
-  assert.ok(typeof scope.surfaceState('killed-after-answer', {}, {}) === 'object');
+test('policy refuses requests without a project', () => {
+  assert.throws(() => scope.surfaceState('', {}, {}), /requires a project key/);
 });
 
 test('surface helpers: project shipping, unrecorded surfaces, shared project files, dataset scoping, and scope reports', () => {
@@ -179,12 +136,20 @@ test('surface helpers: project shipping, unrecorded surfaces, shared project fil
   assert.equal(projects[1]?.project, 'beta');
   assert.equal(projects[1]?.shipped, false);
   assert.deepEqual(projects[1]?.withheldSurfaces, surfaces);
+});
 
-  // Invalid policy response schema or length mismatch is refused.
-  scope.clearPolicyCache();
-  scope.scopeHooks.run = () => ({ status: 0, stdout: JSON.stringify({ schemaVersion: 2, states: [{}] }), stderr: '' });
-  assert.throws(() => scope.surfaceState('bad-schema', {}, {}), /Invalid Builder surface policy response/);
-  scope.clearPolicyCache();
-  scope.scopeHooks.run = () => ({ status: 0, stdout: JSON.stringify({ schemaVersion: 1, states: [] }), stderr: '' });
-  assert.throws(() => scope.surfaceState('bad-len', {}, {}), /Invalid Builder surface policy response/);
+test('settings reading tolerates a missing settings file but surfaces malformed project folders', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-scope-settings-')), before = process.env[PROJECTS_ENV];
+  try {
+    const settings = path.join(dir, 'settings.json'), projects = path.join(dir, 'projects', 'broken');
+    fs.writeFileSync(settings, JSON.stringify({ projectAvailability: {} }));
+    fs.mkdirSync(projects, { recursive: true });
+    fs.writeFileSync(path.join(projects, 'project.json'), JSON.stringify({ format: 'not-a-project' }));
+    process.env[PROJECTS_ENV] = path.join(dir, 'projects');
+    assert.deepEqual(scope.settingsDocument(path.join(dir, 'missing.json')), {}, 'an unreadable settings file reads as empty');
+    assert.throws(() => scope.settingsDocument(settings), /project\.json: format must be/, 'a malformed project folder is an error, not empty settings');
+  } finally {
+    if (before === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

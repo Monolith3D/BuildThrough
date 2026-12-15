@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { BuildSpec, VariantIndexRow } from './build-resolve.js';
 import type { MaterialBucket } from './materials.js';
 import type { BuilderFaceGroupCatalog, BuilderManifest, BuilderRegistryEntry, BuilderVariant } from './state.js';
-import { stateOwner } from './state-owner.js';
+import { stateOwner } from './state.js';
 
 export interface ModelFields {
   APPR: Record<string, string>;

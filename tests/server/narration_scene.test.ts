@@ -31,7 +31,7 @@ test('source results have scene membership without claiming build ownership, and
     const moving=buildModel(f.project,f.graph([{id:'source',verb:'reference',parts:[{occ:['donor']}]},{id:'base',verb:'given',parts:[{occ:['block']}]},{id:'bring',base:{result:'base'},inputs:[{result:'source',how:{kind:'place',dir:'+z',distance:20}}]}]));
     assert.ok(![...moving.problems,...moving.samples.flatMap(s=>s.problems)].some(p=>p.code==='REFERENCE_MOVES'));
     assert.deepEqual(checkInvariants(moving,moving.graph).violations.filter(v=>v.invariant!==3&&v.invariant!==4),[],'a source arrival is named by its resolved unit');
-    must(sm.states.get('js_build'),'build').start.add('donor');
+    {const s=must(sm.states.get('js_build'),'build');s.start=new Set([...s.start,'donor']);}
     assert.ok(checkInvariants(model,graph).violations.some(v=>v.code==='SHOWN_BEFORE_NAMED'&&v.part==='donor'),'a source still cannot leak into unrelated work');
   }finally{f.close();}
 });
@@ -162,7 +162,7 @@ for(const part of ['donor','pin'])test(`an inspected ${part} can carry into a st
   assert.ok(must(sm.states.get('js_wrap'),'inspection carry').finish.has(part));
   assert.deepEqual(checkInvariants(model,graph).violations.filter(v=>v.code==='SHOWN_BEFORE_NAMED'),[]);
   if(part==='donor'){
-   const outside=must(sm.states.get('js_tighten'),'new stage');assert.ok(!outside.finish.has(part));outside.start.add(part);outside.finish.add(part);
+   const outside=must(sm.states.get('js_tighten'),'new stage');assert.ok(!outside.finish.has(part));outside.start=new Set([...outside.start,part]);outside.finish=new Set([...outside.finish,part]);
    assert.ok(checkInvariants(model,graph).violations.some(v=>v.code==='SHOWN_BEFORE_NAMED'&&v.step==='js_tighten'),'an earlier scene does not globally name unrelated source visibility');
   }
  }finally{f.close();}

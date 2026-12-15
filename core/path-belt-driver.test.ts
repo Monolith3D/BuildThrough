@@ -35,7 +35,7 @@ function document(materialLengthMm: number, planeZ = PLANE_Z){
           slack:{offsets:{tensioner:[0,-5]}, commonRadiusMm:'hold-length'},
           seated:{offsets:{tensioner:[0,0]}, commonRadiusMm:'hold-length'},
         },
-        appearance:{body:'Rubber - Soft', teeth:'Gates Belt Face'},
+        appearance:{body:'Rubber - Soft', teeth:'Belt Tooth Face'},
       },
     },
   };

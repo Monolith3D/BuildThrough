@@ -42,10 +42,10 @@ test('a part left out of the build has no choices in its summary, and its switch
 test('size-keyed fields stay out of configChoiceRows because the dimensions carry them', () => {
   const tree = {
     axes: [
-      { id: 'family', label: 'Printer', values: [{ code: 'V2', label: 'Voron 2.4' }] },
+      { id: 'family', label: 'Platform', values: [{ code: 'P1', label: 'Platform A' }] },
       { id: 'size', label: 'Size', fromDimensions: ['bx', 'by'], values: [{ code: '300X300', label: '300 x 300' }] },
     ],
     rows: [],
   };
-  assert.deepEqual(configChoiceRows(tree, { family: 'V2', size: '300X300' }), [{ id: 'family', label: 'Printer', value: 'Voron 2.4' }]);
+  assert.deepEqual(configChoiceRows(tree, { family: 'P1', size: '300X300' }), [{ id: 'family', label: 'Platform', value: 'Platform A' }]);
 });

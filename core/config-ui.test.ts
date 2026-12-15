@@ -59,13 +59,13 @@ test('the wiring the DOM cannot see', () => {
 
   assert.match(source, /seg\.className = 'seg fused stepper';/, 'a stepper wears the same fused well the choice fields wear');
   assert.match(source, /function isStepper\(seg/, 'and the thumb passes know to leave it alone');
-  assert.match(source, /if\(isStepper\(seg\)\) return;/g, 'the guard is on the passes that iterate every fused segment');
-  assert.equal((source.match(/if\(isStepper\(seg\)\) return;/g) || []).length, 3, 'captureThumbs, positionThumbs and repositionThumbs all skip it');
+  assert.match(source, /if\s*\(isStepper\(seg\)\)\s*return;/g, 'the guard is on the passes that iterate every fused segment');
+  assert.equal((source.match(/if\s*\(isStepper\(seg\)\)\s*return;/g) || []).length, 3, 'captureThumbs, positionThumbs and repositionThumbs all skip it');
   assert.match(source, /seg\.appendChild\(down\);\s*seg\.appendChild\(box\);\s*seg\.appendChild\(up\);/, 'minus, box, plus - the tab order is the DOM order');
   assert.match(source, /b\.setAttribute\('aria-label', verb \+ ' ' \+ name\)/, 'each button says which field it moves');
-  assert.match(source, /if\(opts\.sizeCommand\)\{ runCommand\(opts\.sizeCommand, \{key:id, value\}\); return; \}/, 'a set number goes through the shell\'s own command');
-  assert.match(builderApp, /sizeCommand:'builder\.config\.size-set'/, 'the Builder names its command');
-  assert.match(builderApp, /size\[key\]=dim\?clampDimension\(dim,value,CONFIGURATION_STATE\.treeCfg\):Number\(value\)\|\|0;/, 'and clamps a declared key through its declaration');
+  assert.match(source, /if\s*\(opts\.sizeCommand\)\s*\{\s*runCommand\(opts\.sizeCommand,\s*\{\s*key:\s*id,\s*value\s*\}\);\s*return;\s*\}/, 'a set number goes through the shell\'s own command');
+  assert.match(builderApp, /sizeCommand:\s*'builder\.config\.size-set'/, 'the Builder names its command');
+  assert.match(builderApp, /size\[key\]\s*=\s*dim\s*\?\s*clampDimension\(dim,\s*value,\s*CONFIGURATION_STATE\.treeCfg\)\s*:\s*Number\(value\)\s*\|\|\s*0;/, 'and clamps a declared key through its declaration');
   assert.match(styles, /\.cfg-selector \.seg\.fused\.stepper \.stab\{/, 'the buttons are styled as part of the fused well');
   assert.match(styles, /\.cfg-selector \.seg\.fused \.stepin\{/, 'the box inside the well has a rule of its own');
   const declared = (name: string) => at(styles.match(new RegExp('\\.cfg-selector \\.seg\\.fused\\.stepper \\.stab' + name + '\\{[^}]*\\}')) || [''], 0);

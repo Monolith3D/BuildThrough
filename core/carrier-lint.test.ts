@@ -17,7 +17,7 @@ const same=(a: unknown,b: unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const fixture=JSON.parse(readFileSync(new URL('./cart-carry.fixture.json',import.meta.url),'utf8')) as CarryFixture;
 const stations=cartStationResolverFromManifest(fixture.manifest);
 // The pre-carry shape: the side cart lists the Milled parts it knew about and
-// took the SLM body but misses the SLM screw authored later, and the rear body.
+// took the printed body but misses the printed screw authored later, and the rear body.
 const handListed=()=>{
   const seq=clone(fixture.sequence.seq);
   const side=must(must(seq.carts,'carts').find(cart=>cart.id==='c_side'),'cart c_side');

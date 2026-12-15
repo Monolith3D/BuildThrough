@@ -1,6 +1,7 @@
 // Negative controls for every write-sequence rule. No CAD worker or live server is used.
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -11,6 +12,11 @@ import type { Graph } from '../../server/joins/model.ts';
 import type { Operation } from '../../server/joins/operations.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { physicalIdentity } from '../../server/joins/geometry.ts';
+import { checkCounters, handle, proofInputIdentity } from '../../server/joins/api.ts';
+import { BitBuilder, PartSet, PartTable, sharingParts } from '../../server/joins/part_set.ts';
+import { Snapshot, Timeline } from '../../server/joins/timeline.ts';
+import { loadProject } from '../../server/joins/project.ts';
+import { commitGraph, storePaths } from '../../server/joins/store.ts';
 import { at, must } from '../../server/checked.ts';
 import { narrationDuplicateTarget } from '../../core/stage-timeline.ts';
 type Json = Record<string, any>;
@@ -532,4 +538,225 @@ test('offsets do not search future arrivals for already correct stationary parts
   assert.ok(futureReads <= 12, `already checked parts need no future search, read ${futureReads} times`);
   sm.posesBefore.set('fit', new Map([['witness_0', [0, 0, 10]]]));
   assert.ok(checkOffsets(context).some(p => p.code === 'PART_NOT_WHERE_CHECKED' && p.part === 'occ|witness_0'), 'a real stationary pose mismatch still fails');
+});
+
+
+interface PatchTestHarness {
+  dataset: string
+  servedFile: string
+  sha: () => string
+  rev: () => number
+  run: (req: Record<string, unknown>) => Promise<{ ok: boolean; rev?: number; ms: Record<string, number>; scope?: { mode: string; impactedBuilds: number; totalBuilds: number }; problems?: { code: string; message?: string }[]; error?: string }>
+  close: () => void
+}
+
+function createPatchParityHarness(): PatchTestHarness {
+  const dataset = 'patch-parity';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-patch-parity-'));
+  const projDir = path.join(root, 'project');
+  const modelDir = path.join(projDir, 'model');
+  fs.mkdirSync(path.join(modelDir, 'derived'), { recursive: true });
+  fs.mkdirSync(path.join(projDir, 'guide'), { recursive: true });
+  fs.writeFileSync(path.join(projDir, 'project.json'), JSON.stringify({
+    format: 'builder-project-v1',
+    id: dataset,
+    registry: { projectLabel: 'Patch parity', label: 'Patch parity', instanced: true },
+    settings: {},
+  }));
+  const part = (occId: string, geomId: string, name: string, group: string, x: number, y: number, z: number) => ({
+    occId, geomId, componentId: `cmp_${geomId}`, name, comp: name,
+    rel: [group, `${name}:1`], path: `Root:1+${group}+${name}:1`,
+    m: [1, 0, 0, x / 10, 0, 1, 0, y / 10, 0, 0, 1, z / 10, 0, 0, 0, 1],
+    c: [x, y, z],
+  });
+  const parts = [
+    part('occ_base', 'geo_base', 'BasePlate', 'Main:1', 0, 0, 0),
+    part('occ_opt_a', 'geo_opt_a', 'BracketA', 'OptA:1', 0, 0, 15),
+    part('occ_opt_b', 'geo_opt_b', 'BracketB', 'OptB:1', 0, 0, 15),
+    part('occ_cap', 'geo_cap', 'TopCap', 'Main:1', 0, 0, 26),
+    part('occ_collar', 'geo_collar', 'Collar', 'Main:1', 0, 0, 34),
+    part('occ_spare', 'geo_spare', 'SparePin', 'Main:1', 0, 0, 42),
+    part('occ_far_base', 'geo_far_base', 'FarHousing', 'Far:1', 500, 500, 0),
+    part('occ_far_x', 'geo_far_x', 'FarInsertX', 'FarX:1', 500, 500, 15),
+    part('occ_far_y', 'geo_far_y', 'FarInsertY', 'FarY:1', 500, 500, 15),
+  ];
+  fs.writeFileSync(path.join(modelDir, 'manifest.json'), JSON.stringify({ main: { doc: dataset, variant: dataset, objects: {}, parts } }));
+  fs.writeFileSync(path.join(modelDir, 'appearances.json'), '{}');
+  fs.writeFileSync(path.join(modelDir, 'shared.glb'), '');
+  const boxGeom = (hx: number, hy: number, hz: number) => ({ objects: [], nodes: [], bounds: [[-hx, -hy, -hz], [hx, hy, hz]], extentsMm: [hx * 2, hy * 2, hz * 2], vertices: 8, triangles: 12 });
+  fs.writeFileSync(path.join(modelDir, 'derived', 'bbox_index.json'), JSON.stringify({
+    format: 'monolith-studio-bbox-index-v2',
+    geometries: {
+      geo_base: boxGeom(10, 10, 5), geo_opt_a: boxGeom(5, 5, 5), geo_opt_b: boxGeom(5, 5, 5),
+      geo_cap: boxGeom(5, 5, 3), geo_collar: boxGeom(5, 5, 2), geo_spare: boxGeom(3, 3, 4),
+      geo_far_base: boxGeom(10, 10, 5), geo_far_x: boxGeom(5, 5, 5), geo_far_y: boxGeom(5, 5, 5),
+    },
+  }));
+  fs.writeFileSync(path.join(modelDir, 'decision_matrix.json'), JSON.stringify({
+    version: 1,
+    axes: [
+      { id: 'side', label: 'Side', values: [{ code: 'A', label: 'A', default: true }, { code: 'B', label: 'B' }] },
+      { id: 'far', label: 'Far', values: [{ code: 'X', label: 'X', default: true }, { code: 'Y', label: 'Y' }] },
+    ],
+    dimensions: [],
+    sections: [{ id: 'OPT', label: 'Options' }, { id: 'PARTS', label: 'Parts' }],
+    rows: [
+      { id: 'opt_side_a', name: 'option:side.A', section: 'OPT', kind: 'option', optAxis: 'side', optCode: 'A', cells: {} },
+      { id: 'opt_side_b', name: 'option:side.B', section: 'OPT', kind: 'option', optAxis: 'side', optCode: 'B', cells: {} },
+      { id: 'opt_far_x', name: 'option:far.X', section: 'OPT', kind: 'option', optAxis: 'far', optCode: 'X', cells: {} },
+      { id: 'opt_far_y', name: 'option:far.Y', section: 'OPT', kind: 'option', optAxis: 'far', optCode: 'Y', cells: {} },
+      { id: 'sub_opt_a', name: 'Opt A', section: 'PARTS', kind: 'subassembly', occurrences: ['occ_opt_a'], cells: { side: { A: 'need', B: 'out' } } },
+      { id: 'sub_opt_b', name: 'Opt B', section: 'PARTS', kind: 'subassembly', occurrences: ['occ_opt_b'], cells: { side: { A: 'out', B: 'need' } } },
+      { id: 'sub_far_x', name: 'Far X', section: 'PARTS', kind: 'subassembly', occurrences: ['occ_far_x'], cells: { far: { X: 'need', Y: 'out' } } },
+      { id: 'sub_far_y', name: 'Far Y', section: 'PARTS', kind: 'subassembly', occurrences: ['occ_far_y'], cells: { far: { X: 'out', Y: 'need' } } },
+    ],
+  }));
+
+  const envKeys = ['BUILDER_PROJECTS', 'JOINS_STORE_DIR', 'JOINS_SEQUENCE_DIR', 'MONOLITH_STUDIO_REVISION_DIR', 'MONOLITH_STUDIO_STATE_ROOT', 'JOINS_DEFLECTION_FILE'] as const;
+  const savedEnv = new Map<string, string | undefined>(envKeys.map(k => [k, process.env[k]]));
+  process.env['BUILDER_PROJECTS'] = projDir;
+  process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
+  process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'served');
+  process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'revs');
+  process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
+  process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'deflection.json');
+  fs.mkdirSync(path.join(root, 'served'), { recursive: true });
+
+  const initial: Graph = {
+    format: 'monolith-join-graph-v2',
+    dataset,
+    rev: 0,
+    positions: {},
+    presentation: {
+      steps: {
+        mount: { title: 'Fit the bracket and cap' },
+        cap_lock: { title: 'Seat the collar' },
+        far_mount: { title: 'Mount the far insert' },
+      },
+    },
+    joins: [
+      {
+        id: 'mount', verb: 'join', chapter: 'Main Assembly',
+        base: { part: { occ: ['occ_base'] } },
+        inputs: [
+          { part: { occ: ['occ_opt_a', 'occ_opt_b'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
+          { part: { occ: ['occ_cap'] }, how: { kind: 'place', dir: '+z', distance: 25 } },
+        ],
+      },
+      {
+        id: 'cap_lock', verb: 'join', chapter: 'Main Assembly',
+        base: { result: 'mount' },
+        inputs: [{ part: { occ: ['occ_collar'] }, how: { kind: 'place', dir: '+z', distance: 15 } }],
+      },
+      {
+        id: 'far_mount', verb: 'join', chapter: 'Far Module',
+        base: { part: { occ: ['occ_far_base'] } },
+        inputs: [{ part: { occ: ['occ_far_x', 'occ_far_y'] }, how: { kind: 'place', dir: '+z', distance: 20 } }],
+      },
+    ],
+  };
+  let currentRev = commitGraph(dataset, 0, () => initial, { op: 'fixture', reason: 'Seed patch parity graph.' }).rev;
+  const servedFile = path.join(root, 'served', `${dataset}.json`);
+
+  return {
+    dataset,
+    servedFile,
+    sha: () => crypto.createHash('sha256').update(fs.readFileSync(servedFile)).digest('hex'),
+    rev: () => currentRev,
+    async run(req: Record<string, unknown>) {
+      const answer = await handle({ dataset, ...req } as Parameters<typeof handle>[0]);
+      if (answer.ok && typeof answer['rev'] === 'number') currentRev = answer['rev'];
+      return answer;
+    },
+    close() {
+      for (const [k, v] of savedEnv) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      fs.rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+
+test('full gate reuses checked graph without duplicate checkGraph and proofInputIdentity invalidates deterministically', async () => {
+  const h = createPatchParityHarness();
+  const savedCadRoot = process.env['JOINS_CAD_SOURCE_ROOT'];
+  try {
+    const beforeFresh = checkCounters.fresh;
+    const gated = await h.run({ op: 'gate' });
+    assert.equal(gated.ok, true, JSON.stringify(gated.problems ?? gated.error));
+    assert.equal(checkCounters.fresh - beforeFresh, 1, 'full gate checks the graph once and reuses it in compileNow');
+
+    const project = await loadProject(h.dataset);
+    const baseId = proofInputIdentity(project);
+    assert.equal(proofInputIdentity(project), baseId, 'memoized proofInputIdentity is stable when inputs are unchanged');
+
+    const omFile = path.join(storePaths(h.dataset).dir, 'omissions.json');
+    fs.writeFileSync(omFile, JSON.stringify({ rev: 1, omissions: [] }));
+    const afterOmission = proofInputIdentity(project);
+    assert.notEqual(afterOmission, baseId, 'omissions change invalidates proofInputIdentity');
+
+    const cadRoot = path.dirname(path.dirname(h.servedFile));
+    const stepFile = path.join(cadRoot, 'part.step');
+    const stepContent = 'ISO-10303-21;\nEND-ISO-10303-21;\n';
+    fs.writeFileSync(stepFile, stepContent);
+    const stepSha = crypto.createHash('sha256').update(stepContent).digest('hex');
+    const modelDir = path.join(cadRoot, 'project', 'model');
+    fs.writeFileSync(path.join(modelDir, 'cad_sources.json'), JSON.stringify({
+      schema: 'studio-cad-sources-v1',
+      files: { 'part.step': { name: 'part.step', sha256: stepSha } },
+      occurrences: { occ_base: { file: 'part.step', path: 'Root:1+BasePlate:1' } },
+    }));
+    process.env['JOINS_CAD_SOURCE_ROOT'] = cadRoot;
+    const withCad = proofInputIdentity(project);
+    assert.notEqual(withCad, afterOmission, 'adding cad_sources.json and CAD root invalidates memoized sources');
+    assert.equal(proofInputIdentity(project), withCad, 'memoized native CAD sources stay stable');
+
+    fs.writeFileSync(stepFile, stepContent + '/* edited */\n');
+    assert.notEqual(proofInputIdentity(project), withCad, 'editing a discovered CAD STEP file invalidates proofInputIdentity');
+  } finally {
+    if (savedCadRoot === undefined) delete process.env['JOINS_CAD_SOURCE_ROOT'];
+    else process.env['JOINS_CAD_SOURCE_ROOT'] = savedCadRoot;
+    h.close();
+  }
+});
+
+test('Timeline, Snapshot, PartSet and BitBuilder preserve versioned history, immutability and bitset ops', () => {
+  const tl = new Timeline<number>();
+  assert.equal(tl.version, 0); assert.equal(tl.size, 0); assert.equal(tl.get('a'), undefined); assert.equal(tl.has('a'), false);
+  const v0 = tl.view(); assert.equal(v0.size, 0); assert.equal(v0.get('a'), undefined);
+  tl.set('a', 1); tl.set('a', 1); assert.equal(tl.version, 1); assert.equal(tl.size, 1);
+  const v1 = tl.view(); assert.equal(tl.view(), v1);
+  tl.set('b', 2); tl.set('a', 3); tl.set('a', 4); tl.set('a', 5);
+  const v5 = tl.view(); assert.equal(v5.get('a'), 5); assert.equal(tl.valueAt('a', 3), 3); assert.equal(tl.valueAt('a', 0), undefined);
+  assert.equal(tl.delete('missing'), false); assert.equal(tl.delete('a'), true); assert.equal(tl.delete('a'), false);
+  const vDel = tl.view(); assert.equal(vDel.has('a'), false); assert.deepEqual([...vDel.keys()], ['b']);
+  tl.set('a', 9); assert.deepEqual([...tl.view().entries()], [['b', 2], ['a', 9]]);
+  assert.deepEqual([...v5.keys()], ['a', 'b']); assert.deepEqual([...v5.values()], [5, 2]);
+  const seen: [string, number][] = []; v5.forEach((val, key) => seen.push([key, val])); assert.deepEqual(seen, [['a', 5], ['b', 2]]);
+  assert.throws(() => (v5 as Map<string, number>).set('c', 1), /read only/);
+  assert.throws(() => (v5 as Map<string, number>).delete('a'), /read only/);
+  assert.throws(() => (v5 as Map<string, number>).clear(), /read only/);
+  const lazySnap = new Snapshot<number>(k => k === 'x' ? 7 : undefined, () => ['x']);
+  assert.equal(lazySnap.size, 1); assert.equal(lazySnap.has('x'), true);
+  const fnSnap = new Snapshot<number>(k => k === 'x' ? 7 : undefined, () => ['x'], () => 1);
+  assert.equal(fnSnap.size, 1);
+  tl.clear(); assert.equal(tl.size, 0); assert.deepEqual([...tl], []);
+
+  const table = new PartTable(Array.from({ length: 70 }, (_, i) => `p${i}`));
+  sharingParts(() => {
+    const s1 = PartSet.of(['p1', 'p35', 'p66']), s2 = PartSet.of(['p35', 'p66', 'p67']);
+    const b = new BitBuilder(s1, table).add('p2').delete('p1');
+    assert.deepEqual([...b.freeze()], ['p2', 'p35', 'p66']);
+    assert.deepEqual([...s1.without(s2)], ['p1']);
+    assert.deepEqual([...s1.union(s2)], ['p1', 'p35', 'p66', 'p67']);
+    const b4 = new BitBuilder(undefined, table).addIntersect4(s1, s2, s1, s2);
+    assert.deepEqual([...b4.freeze()], ['p35', 'p66']);
+    b4.deleteSpan(PartSet.of(['p35'])).addWhere(s1, p => p === 'p1');
+    assert.deepEqual([...b4.freeze()], ['p1', 'p66']);
+    const rem: string[] = [], add: string[] = [];
+    s1.forEachDiff(s2, p => rem.push(p), p => add.push(p));
+    assert.deepEqual(rem, ['p1']); assert.deepEqual(add, ['p67']);
+  }, table);
 });

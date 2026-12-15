@@ -220,7 +220,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     });
     setConfiguration('treeCfg', { family: 'FL', vertical: '20', horizontal: '20', with_frame: 'Y', with_mod: 'Y' });
     setConfiguration('cfgSize', { build_x: 300, build_y: 300, build_z: 300 });
-    const modPart: import('./project-selector.js').BuildPart = { label: 'Side Mod', fields: ['with_mod'], guide: false, project: 'mod-a', pin: { family: 'V2' } };
+    const modPart: import('./project-selector.js').BuildPart = { label: 'Side Mod', fields: ['with_mod'], guide: false, project: 'mod-a', pin: { family: 'P1' } };
     installProjectSelectorHooks({
       projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
       takeIncludes: () => null, buildChoice: () => null,
@@ -237,7 +237,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     const modMatrix = {
       version: 1,
       axes: [
-        { id: 'family', values: [{ code: 'V2', default: true }] },
+        { id: 'family', values: [{ code: 'P1', default: true }] },
         { id: 'size', fromDimensions: ['build_x', 'build_y', 'build_z'], values: [{ code: '300X300X300', default: true }] },
       ],
       dimensions: [
@@ -246,7 +246,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
         { id: 'build_z', min: 250, max: 350, step: 50, default: 300 },
       ],
       sections: [],
-      rows: [{ id: 'r1', name: 'Mod panel', occurrences: ['occ_m1', 'occ_ctx'], cells: { family: { V2: 'need' }, size: { '300X300X300': 'need' } } }],
+      rows: [{ id: 'r1', name: 'Mod panel', occurrences: ['occ_m1', 'occ_ctx'], cells: { family: { P1: 'need' }, size: { '300X300X300': 'need' } } }],
     };
     const modBom = {
       schemaVersion: 2,
@@ -312,7 +312,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     assert.equal(modMesh.visible, true, 'frameless contributor seats onto the frame and becomes visible');
     assert.equal(contributorGuideHash(modPart), '', 'unwritten contributor guide produces no guide tile hash');
     assert.ok(currentBomRows().some(row => row.name === 'Mod clip' && row.section === 'Side Mod'), 'merges contributor BOM under its section');
-    assert.deepEqual(contributorConfig(modMatrix as never, { family: 'V2' }, { build_x: 300, build_y: 300, build_z: 300 }), { family: 'V2', size: '300X300X300' });
+    assert.deepEqual(contributorConfig(modMatrix as never, { family: 'P1' }, { build_x: 300, build_y: 300, build_z: 300 }), { family: 'P1', size: '300X300X300' });
 
     resetContributorsForTest();
     modPart.context = { with_frame: ['*_Frame'] };
@@ -328,7 +328,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     assert.ok(loadedMod);
     assert.deepEqual(selectedContributorOccurrences(loadedMod), ['occ_m1'], 'context-hidden frame parts are excluded from contributor BOM occurrences');
     assert.ok(!currentBomRows().some(row => row.name === 'Context extrusion'), 'context-matched frame extrusions are not duplicated in the BOM');
-    assert.match(contributorGuideHash(modPart), /^#mod-a\/V2-300-300-300$/, 'written contributor guide links directly to its printer and size');
+    assert.match(contributorGuideHash(modPart), /^#mod-a\/P1-300-300-300$/, 'written contributor guide links directly to its platform and size');
 
     setDimensionSurfaceGate({ available: () => false, offered: () => false });
     const gatedMatrix = {
@@ -336,15 +336,15 @@ test('contributors report HTTP load failures without infinite retry, seat framel
       dimensions: modMatrix.dimensions.map(dim => ({ ...dim, surface: 'builder.parametric-scene' })),
     };
     assert.deepEqual(
-      contributorConfig(gatedMatrix, { family: 'V2' }, { build_x: 300, build_y: 300, build_z: 300 }),
-      { family: 'V2', size: '300X300X300' },
+      contributorConfig(gatedMatrix, { family: 'P1' }, { build_x: 300, build_y: 300, build_z: 300 }),
+      { family: 'P1', size: '300X300X300' },
       'contributor size keys resolve from contributor dimensions even when the host lacks that surface',
     );
     loadedMod.matrix = gatedMatrix;
     loadedMod.context = [];
     syncContributors();
     assert.deepEqual(contributorProblems(), [], 'host surface gate does not produce undefined size warnings for contributors');
-    assert.match(contributorGuideHash(modPart), /^#mod-a\/V2-300-300-300$/, 'contributor guide hash keeps dimensions when the host lacks that surface');
+    assert.match(contributorGuideHash(modPart), /^#mod-a\/P1-300-300-300$/, 'contributor guide hash keeps dimensions when the host lacks that surface');
   } finally {
     setDimensionSurfaceGate(null);
     resetContributorsForTest();

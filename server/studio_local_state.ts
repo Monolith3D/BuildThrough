@@ -24,15 +24,9 @@ function checkoutName(root: string): string {
 
 export function defaultStateRoot(appRoot: string): string {
   const root = resolvePath(appRoot);
-  const configured = String(process.env[STATE_ROOT_ENV] ?? '').trim();
-  let target: string;
-  if (configured) {
-    target = resolvePath(expandUser(configured));
-  } else {
-    const localBase = String(process.env.LOCALAPPDATA ?? '').trim();
-    const base = localBase ? expandUser(localBase) : path.join(os.homedir(), '.local', 'state');
-    target = resolvePath(path.join(base, 'Monolith', 'Studio', checkoutName(root)));
-  }
+  const configured = (process.env[STATE_ROOT_ENV] ?? '').trim();
+  const base = (process.env.LOCALAPPDATA ?? '').trim();
+  const target = resolvePath(configured ? expandUser(configured) : path.join(base ? expandUser(base) : path.join(os.homedir(), '.local', 'state'), 'Monolith', 'Studio', checkoutName(root)));
   assertOutsideRepo(target, root);
   return target;
 }
@@ -46,14 +40,9 @@ export interface StateLayout {
 }
 
 export function stateLayout(appRoot: string, stateRoot: string | null = null): StateLayout {
-  const trimmed = stateRoot !== null ? stateRoot.trim() : '';
+  const trimmed = stateRoot?.trim() ?? '';
   const root = trimmed ? resolvePath(expandUser(trimmed)) : defaultStateRoot(appRoot);
   assertOutsideRepo(root, resolvePath(appRoot));
-  return {
-    root,
-    intake: path.join(root, 'intake'),
-    transactions: path.join(root, 'transactions'),
-    history: path.join(root, 'history'),
-    registryBackups: path.join(root, 'registry-backups'),
-  };
+  const at = (name: string): string => path.join(root, name);
+  return { root, intake: at('intake'), transactions: at('transactions'), history: at('history'), registryBackups: at('registry-backups') };
 }

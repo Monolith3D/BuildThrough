@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CatalogueStore, CatalogueConflict } from '../../server/catalogue_store.ts';
+import { CatalogueStore, CatalogueConflict } from '../../server/studio_app.ts';
 import { serveApp } from './http.support.ts';
 test('real routes support read-only GET/HEAD/304 and reject malformed, stale and unauthorized writes', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalogue-http-'));

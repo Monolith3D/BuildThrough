@@ -1,21 +1,23 @@
 import fs from 'node:fs';
 import { datasetDocument } from './dataset_documents.ts';
+import { manifestParts } from './json_value.ts';
 import path from 'node:path';
-
-type Dict = Record<string, unknown>;
 
 const MOVE_MM = 0.01;
 const TURN_EPS = 1e-6;
 
-interface Part { occId: string; name: string; geomId: string; m: number[] }
+interface Part {
+  occId: string;
+  name: string;
+  geomId: string;
+  m: number[]
+}
 
 function partsOf(manifest: unknown): Map<string, Part> {
   const out = new Map<string, Part>();
-  for (const entry of Object.values((manifest ?? {}) as Dict)) {
-    for (const part of (((entry as Dict | null)?.parts ?? []) as Dict[])) {
-      const m = Array.isArray(part.m) ? part.m.map(value => Number((value as { value?: number })?.value ?? value)) : [];
-      out.set(String(part.occId), { occId: String(part.occId), name: String(part.name ?? part.comp ?? ''), geomId: String(part.geomId ?? ''), m });
-    }
+  for (const part of manifestParts(manifest)) {
+    const m = Array.isArray(part.m) ? part.m.map(value => Number((value as { value?: number })?.value ?? value)) : [];
+    out.set(String(part.occId), { occId: String(part.occId), name: String(part.name ?? part.comp ?? ''), geomId: String(part.geomId ?? ''), m });
   }
   return out;
 }
@@ -43,12 +45,18 @@ export function importChanges(liveManifest: unknown, importedManifest: unknown):
   for (const [id, part] of next) {
     changes.names[id] = part.name;
     const old = live.get(id);
-    if (!old) { changes.added.push(id); continue; }
+    if (!old) {
+      changes.added.push(id);
+      continue;
+    }
     changes.kept += 1;
     if (moved(old.m, part.m)) changes.moved.push(id);
     if (old.geomId !== part.geomId) changes.geometry.push(id);
   }
-  for (const [id, part] of live) if (!next.has(id)) { changes.removed.push(id); changes.names[id] = part.name; }
+  for (const [id, part] of live) if (!next.has(id)) {
+    changes.removed.push(id);
+    changes.names[id] = part.name;
+  }
   for (const list of [changes.moved, changes.geometry, changes.added, changes.removed]) list.sort();
   changes.allMeshesDiffer = changes.kept > 0 && changes.geometry.length === changes.kept;
   return changes;
@@ -59,7 +67,14 @@ export function reachingParts(changes: ImportChanges, meshSourceChanged: boolean
   return [...new Set([...changes.moved, ...changes.removed, ...geometry])].sort();
 }
 
-export interface AffectedJoin { join: string; verb: string; chapter: string; title?: string; roles: string[]; parts: string[] }
+export interface AffectedJoin {
+  join: string;
+  verb: string;
+  chapter: string;
+  title?: string;
+  roles: string[];
+  parts: string[]
+}
 
 export async function affectedJoins(dataset: string, ids: readonly string[], root?: string): Promise<AffectedJoin[] | null> {
   const builderRoot = root ?? path.resolve(import.meta.dirname, '..');
