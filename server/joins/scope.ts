@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { type Graph, type How, type Join, type Motion, type Selector, baseRefs, globMatch, isRest, literalOf, refuse } from './model.ts';
+import { affectedCamerasOf, cameraEditedJoins } from '../frames/camera_contract.ts';
+import { type Graph, type How, type Join, type Motion, type Selector, baseRefs, cameraOf, globMatch, isRest, literalOf, refuse } from './model.ts';
 import { type Project, type Sample, guideSamples } from './project.ts';
 import { type GraphModel, resolveSelector, structure } from './resolve.ts';
 import { storePaths } from './store.ts';
@@ -44,14 +45,24 @@ export interface ScopeBaseline {
   proofInputIdentity?: string;
   openFailureJoins?: string[];
   openFailureFamilies?: string[];
+  openFailureSamples?: string[];
   hasGlobalFailure?: boolean
 }
 export interface ScopeBaselineExtra {
   proofInputIdentity?: string;
   openFailureJoins?: Iterable<string>;
   openFailureFamilies?: Iterable<string>;
+  openFailureSamples?: Iterable<string>;
   hasGlobalFailure?: boolean
 }
+export interface BaselineSampleDiff {
+  newSamples: Set<string>;
+  newParts: Set<string>;
+  changedSamples: Set<string>;
+  removedSamples: Set<string>;
+  hasUnscopedNewSample: boolean
+}
+type Env = { boxes: Box[]; entries: [string, Box][]; missing: boolean; moved: Set<string> };
 
 const DEFAULT_MARGIN_MM = 2;
 const AUTO_CLEAR_MARGIN_MM = 250;
@@ -70,7 +81,18 @@ const sampleOccs = function*(s: Sample): Generator<string> {
 };
 const hasOcc = (s: Sample, id: string): boolean => s.occIds.has(id) || !!s.narration?.has(id);
 export const sampleSig = (project: Pick<Project, 'checkSamples'>, s: Sample): string => `${s.seatsHash}|${s.family}|${s.code ?? ''}|${s.label}|${project.checkSamples.get(s.family)?.key === s.key ? '1' : '0'}`;
-const chapterSequence = (g: Graph): string => JSON.stringify([...new Set(g.joins.flatMap(j => j.chapter ? [j.chapter] : []))]);
+const seatSig = (s: Sample, id: string): string => {
+  const seat = s.seat(id);
+  return seat ? JSON.stringify([seat.world, seat.box]) : 'none';
+};
+const sortedUnique = (values: Iterable<string> | undefined): string[] => [...new Set(values ?? [])].sort();
+const chapterSequence = (g: Graph): string => {
+  const { walk, chapterOf } = structure(g);
+  return JSON.stringify([...new Set(walk.flatMap(id => {
+    const chapter = chapterOf.get(id);
+    return chapter ? [chapter] : [];
+  }))]);
+};
 
 export function parseScope(raw: unknown): CheckScopeMode | null {
   if (raw === undefined) return null;
@@ -81,30 +103,41 @@ export function parseScope(raw: unknown): CheckScopeMode | null {
 export function readScopeBaseline(dataset: string): ScopeBaseline | null {
   try {
     const raw = JSON.parse(fs.readFileSync(storePaths(dataset).scope, 'utf8')) as unknown;
-    const valid = isRecord(raw) && raw['format'] === SCOPE_BASELINE_FORMAT && typeof raw['rev'] === 'number' && isRecord(raw['samples']) && Array.isArray(raw['openFailureJoins'])
-      && (typeof raw['nonMatrixContentHash'] === 'string' || typeof raw['proofInputIdentity'] === 'string');
+    if (!isRecord(raw)) return null;
+    const lists = ['openFailureJoins', 'openFailureFamilies', 'openFailureSamples'].every(k => Array.isArray(raw[k]));
+    const hashes = ['proofInputIdentity', 'nonMatrixContentHash'].every(k => typeof raw[k] === 'string' && raw[k] !== '');
+    const valid = raw['format'] === SCOPE_BASELINE_FORMAT && typeof raw['rev'] === 'number' && isRecord(raw['samples']) && lists && hashes && typeof raw['hasGlobalFailure'] === 'boolean';
     return valid ? raw as unknown as ScopeBaseline : null;
   } catch { return null; }
 }
 
 export function writeScopeBaseline(dataset: string, project: Project, rev: number, graphSha: string | null, extra: ScopeBaselineExtra = {}): void {
   const samples = Object.fromEntries(project.samples.map(s => [s.key, sampleSig(project, s)]));
-  const open = [...new Set(extra.openFailureJoins ?? [])].sort();
   const doc: ScopeBaseline = {
-    format: SCOPE_BASELINE_FORMAT, rev, graphSha, contentHash: project.contentHash, directionalHash: project.directionalHash ?? '', samples,
-    ...(project.nonMatrixContentHash !== undefined ? { nonMatrixContentHash: project.nonMatrixContentHash } : {}), ...(extra.proofInputIdentity ? { proofInputIdentity: extra.proofInputIdentity } : {}),
-    openFailureJoins: open, openFailureFamilies: [...new Set(extra.openFailureFamilies ?? [])].sort(), hasGlobalFailure: extra.hasGlobalFailure === true,
+    format: SCOPE_BASELINE_FORMAT,
+    rev,
+    graphSha,
+    contentHash: project.contentHash,
+    directionalHash: project.directionalHash ?? '',
+    samples,
+    nonMatrixContentHash: project.nonMatrixContentHash ?? project.contentHash,
+    ...(extra.proofInputIdentity ? { proofInputIdentity: extra.proofInputIdentity } : {}),
+    openFailureJoins: sortedUnique(extra.openFailureJoins),
+    openFailureFamilies: sortedUnique(extra.openFailureFamilies),
+    openFailureSamples: sortedUnique(extra.openFailureSamples),
+    hasGlobalFailure: extra.hasGlobalFailure === true,
   };
   atomicWriteFile(storePaths(dataset).scope, JSON.stringify(doc));
 }
 
-export function diffBaselineSamples(project: Pick<Project, 'checkSamples'>, baseline: ScopeBaseline | null, allSamples: readonly Sample[], known: readonly Sample[] = allSamples): { newSamples: Set<string>; newParts: Set<string>; changedSamples: Set<string>; removedSamples: Set<string> } {
+export function diffBaselineSamples(project: Pick<Project, 'checkSamples'>, baseline: ScopeBaseline | null, allSamples: readonly Sample[], known: readonly Sample[] = allSamples): BaselineSampleDiff {
   const newSamples = new Set<string>();
   const newParts = new Set<string>();
   const changedSamples = new Set<string>();
   const removedSamples = new Set<string>();
-  if (!baseline) return { newSamples, newParts, changedSamples, removedSamples };
+  if (!baseline) return { newSamples, newParts, changedSamples, removedSamples, hasUnscopedNewSample: false };
   const unchangedOccs = new Set<string>();
+  const unchanged: Sample[] = [];
   const changed: Sample[] = [];
   const knownKeys = new Set(known.map(s => s.key));
   for (const key of Object.keys(baseline.samples)) if (!knownKeys.has(key)) removedSamples.add(key);
@@ -115,10 +148,36 @@ export function diffBaselineSamples(project: Pick<Project, 'checkSamples'>, base
       changed.push(s);
       if (prior !== undefined) changedSamples.add(s.key);
     }
-    else for (const id of sampleOccs(s)) unchangedOccs.add(id);
+    else {
+      unchanged.push(s);
+      for (const id of sampleOccs(s)) unchangedOccs.add(id);
+    }
   }
-  if (changed.length && unchangedOccs.size) for (const s of changed) for (const id of sampleOccs(s)) if (!unchangedOccs.has(id)) newParts.add(id);
-  return { newSamples, newParts, changedSamples, removedSamples };
+  if (!changed.length) return { newSamples, newParts, changedSamples, removedSamples, hasUnscopedNewSample: false };
+  if (!unchangedOccs.size) return { newSamples, newParts, changedSamples, removedSamples, hasUnscopedNewSample: true };
+  const seenSeats = new Map<string, Set<string>>();
+  const seatsHashes = new Set<string>();
+  for (const s of unchanged) {
+    if (seatsHashes.has(s.seatsHash)) continue;
+    seatsHashes.add(s.seatsHash);
+    for (const id of sampleOccs(s)) {
+      let sigs = seenSeats.get(id);
+      if (!sigs) seenSeats.set(id, sigs = new Set());
+      sigs.add(seatSig(s, id));
+    }
+  }
+  let hasUnscopedNewSample = false;
+  for (const s of changed) {
+    let introduces = false;
+    for (const id of sampleOccs(s)) {
+      const sigs = seenSeats.get(id);
+      if (sigs && sigs.has(seatSig(s, id))) continue;
+      newParts.add(id);
+      introduces = true;
+    }
+    if (!introduces) hasUnscopedNewSample = true;
+  }
+  return { newSamples, newParts, changedSamples, removedSamples, hasUnscopedNewSample };
 }
 
 export function graphDiff(before: Graph, after: Graph): { global: boolean; reason?: string; joins: Set<string>; presentationOnly: boolean } {
@@ -154,14 +213,16 @@ export function graphDiff(before: Graph, after: Graph): { global: boolean; reaso
   }
   const bMap = new Map(before.joins.map(j => [j.id, j]));
   const aMap = new Map(after.joins.map(j => [j.id, j]));
+  let joinChanged = false;
   for (const id of new Set([...bMap.keys(), ...aMap.keys()])) {
     const bj = bMap.get(id), aj = aMap.get(id);
     if (!diffJson(bj, aj)) continue;
     if ((bj && isRest(bj)) || (aj && isRest(aj))) return global('rest-changed');
     if (bj && aj ? diffJson(bj.chapter, aj.chapter) || diffJson(bj.walk, aj.walk) : (bj ?? aj)?.walk !== undefined) return global('chapter-or-walk-changed');
-    if (!(bj && aj) && (bj ?? aj)?.chapter !== undefined && chapterSequence(before) !== chapterSequence(after)) return global('chapter-or-walk-changed');
+    joinChanged = true;
     joins.add(id);
   }
+  if (joinChanged && chapterSequence(before) !== chapterSequence(after)) return global('chapter-or-walk-changed');
   const bSteps = before.presentation?.steps ?? {}, aSteps = after.presentation?.steps ?? {};
   for (const id of changedKeys(bSteps, aSteps)) (bSteps[id]?.continues !== aSteps[id]?.continues ? joins : presJoins).add(id);
   if (!joins.size && presJoins.size) return { global: false, joins: presJoins, presentationOnly: true };
@@ -266,7 +327,7 @@ function expandHowBox(project: Project, parts: Iterable<string>, how: How | unde
 
 export function computeSpatialScope(
   project: Project, beforeGraph: Graph | null, afterGraph: Graph,
-  opts: { requested?: CheckScopeMode | null; seedJoins?: Iterable<string>; seedParts?: Iterable<string>; newSampleKeys?: ReadonlySet<string>; forceFamilies?: Iterable<string>; beforeModel?: GraphModel | null; reason?: string; marginMm?: number } = {},
+  opts: { requested?: CheckScopeMode | null; seedJoins?: Iterable<string>; seedParts?: Iterable<string>; newSampleKeys?: ReadonlySet<string>; forceFamilies?: Iterable<string>; forceSamples?: Iterable<string>; beforeModel?: GraphModel | null; reason?: string; marginMm?: number } = {},
 ): AuthoringScope {
   const allSamples = guideSamples(project, afterGraph.covers);
   const allJoins = afterGraph.joins.map(j => j.id);
@@ -291,7 +352,8 @@ export function computeSpatialScope(
 
   const resolvedAfter = resolveMechanics(afterGraph).graph;
   const resolvedBefore = beforeGraph ? resolveMechanics(beforeGraph).graph : null;
-  const usesAfter = structure(resolvedAfter).uses;
+  const structureAfter = structure(resolvedAfter);
+  const usesAfter = structureAfter.uses;
   const usesBefore = resolvedBefore ? structure(resolvedBefore).uses : null;
   const restIds = new Set([...resolvedAfter.joins, ...(resolvedBefore?.joins ?? [])].filter(isRest).map(j => j.id));
   const byIdAfter = new Map(resolvedAfter.joins.map(j => [j.id, j]));
@@ -360,6 +422,7 @@ export function computeSpatialScope(
     return parts;
   };
   for (const j of resolvedAfter.joins) joinDirectParts.set(j.id, collectJoin(resolvedAfter, j));
+  for (const j of resolvedBefore?.joins ?? []) if (!joinDirectParts.has(j.id)) joinDirectParts.set(j.id, collectJoin(resolvedBefore ?? resolvedAfter, j));
   for (const sm of opts.beforeModel?.samples ?? []) for (const [id, node] of sm.nodes) {
     let set = joinDirectParts.get(id);
     if (!set) joinDirectParts.set(id, set = new Set());
@@ -368,19 +431,25 @@ export function computeSpatialScope(
       for (const a of inst.arrivals) for (const p of a.occ) set.add(p);
     }
   }
-  const unitPartsCache = new Map<string, Set<string>>();
-  const unitPartsOf = (id: string, seen = new Set<string>()): Set<string> => {
-    const cached = unitPartsCache.get(id);
-    if (cached) return cached;
-    const out = new Set<string>(joinDirectParts.get(id) ?? []);
-    const j = byIdAfter.get(id);
-    if (seen.has(id) || !j) return out;
-    seen.add(id);
-    for (const ref of baseRefs(j)) if ('result' in ref && !restIds.has(ref.result)) for (const p of unitPartsOf(ref.result, seen)) out.add(p);
-    for (const input of j.inputs ?? []) if (input.result && !restIds.has(input.result)) for (const p of unitPartsOf(input.result, seen)) out.add(p);
-    unitPartsCache.set(id, out);
-    return out;
+  type UnitParts = (id: string) => Set<string>;
+  const unitPartsFor = (byId: ReadonlyMap<string, Join>): UnitParts => {
+    const cache = new Map<string, Set<string>>();
+    const unitParts = (id: string, seen = new Set<string>()): Set<string> => {
+      const cached = cache.get(id);
+      if (cached) return cached;
+      const out = new Set<string>(joinDirectParts.get(id) ?? []);
+      const j = byId.get(id);
+      if (seen.has(id) || !j) return out;
+      seen.add(id);
+      for (const ref of baseRefs(j)) if ('result' in ref && !restIds.has(ref.result)) for (const p of unitParts(ref.result, seen)) out.add(p);
+      for (const input of j.inputs ?? []) if (input.result && !restIds.has(input.result)) for (const p of unitParts(input.result, seen)) out.add(p);
+      cache.set(id, out);
+      return out;
+    };
+    return id => unitParts(id);
   };
+  const unitPartsOf = unitPartsFor(byIdAfter);
+  const unitPartsBefore = unitPartsFor(byIdBefore);
   const ownPartsOf = (id: string): Set<string> => {
     const j = byIdAfter.get(id);
     const out = new Set<string>(joinDirectParts.get(id) ?? []);
@@ -409,12 +478,22 @@ export function computeSpatialScope(
     }
     return points.length ? boxOf(points) : null;
   };
-  const motionEnv = (graph: Graph, j: Join, motion: Motion): { boxes: Box[]; entries: [string, Box][]; missing: boolean } => {
+  const motionParts = (graph: Graph, j: Join, unitParts: UnitParts): Set<string> => {
     const moved = new Set<string>();
+    if (j.parts?.length) for (const sel of j.parts) selectorMatches(project, graph, cover, sel, moved, seatBox);
+    else for (const p of unitParts(j.id)) moved.add(p);
+    return moved;
+  };
+  const inputParts = (graph: Graph, input: NonNullable<Join['inputs']>[number], unitParts: UnitParts): Set<string> => {
+    const moved = new Set<string>();
+    if (input.part) selectorMatches(project, graph, cover, input.part, moved, seatBox);
+    for (const sel of input.stack ?? []) selectorMatches(project, graph, cover, sel, moved, seatBox);
+    if (input.result && !restIds.has(input.result)) for (const p of unitParts(input.result)) moved.add(p);
+    return moved;
+  };
+  const motionEnv = (graph: Graph, motion: Motion, moved: ReadonlySet<string>): { boxes: Box[]; entries: [string, Box][]; missing: boolean } => {
     const boxes: Box[] = [];
     const entries: [string, Box][] = [];
-    if (j.parts?.length) for (const sel of j.parts) selectorMatches(project, graph, cover, sel, moved, seatBox);
-    else for (const p of unitPartsOf(j.id)) moved.add(p);
     if (!moved.size) return { boxes, entries, missing: true };
     const dist = typeof motion.distance === 'number' && Number.isFinite(motion.distance) ? motion.distance : undefined;
     const dir = motion.kind === 'translate' ? parseDirection(motion.dir) : null;
@@ -431,35 +510,56 @@ export function computeSpatialScope(
     }
     return { boxes, entries, missing: false };
   };
-  const computeEnv = (graph: Graph, j: Join): { boxes: Box[]; entries: [string, Box][]; missing: boolean } => {
+  const computeEnv = (graph: Graph, j: Join, unitParts: UnitParts, motionMoved: ReadonlySet<string> | null): Env => {
     const baseCheck = expandHowBox(project, joinDirectParts.get(j.id) ?? [], undefined, seatBox);
     const boxes = [...baseCheck.boxes];
     const entries: [string, Box][] = [...baseCheck.entries];
+    const moved = new Set<string>(motionMoved ?? []);
     let missing = baseCheck.missing;
     for (const input of j.inputs ?? []) {
-      const moved = new Set<string>();
-      if (input.part) selectorMatches(project, graph, cover, input.part, moved, seatBox);
-      for (const sel of input.stack ?? []) selectorMatches(project, graph, cover, sel, moved, seatBox);
-      if (input.result && !restIds.has(input.result)) for (const p of unitPartsOf(input.result)) moved.add(p);
-      const r = expandHowBox(project, moved, input.how, seatBox);
+      const parts = inputParts(graph, input, unitParts);
+      for (const p of parts) moved.add(p);
+      const r = expandHowBox(project, parts, input.how, seatBox);
       boxes.push(...r.boxes);
       entries.push(...r.entries);
       if (r.missing) missing = true;
     }
-    if (j.motion) {
-      const r = motionEnv(graph, j, j.motion);
+    if (j.motion && motionMoved) {
+      const r = motionEnv(graph, j.motion, motionMoved);
       boxes.push(...r.boxes);
       entries.push(...r.entries);
       if (r.missing) missing = true;
     }
-    return { boxes, entries, missing };
+    return { boxes, entries, missing, moved };
+  };
+  const walkEnvs = (graph: Graph, walk: readonly string[], byId: ReadonlyMap<string, Join>, unitParts: UnitParts, wanted: (id: string) => boolean): Map<string, Env | null> => {
+    const out = new Map<string, Env | null>();
+    const displaced = new Set<string>();
+    const order = [...new Set([...walk, ...byId.keys()])];
+    for (const id of order) {
+      const j = byId.get(id);
+      if (!j || isRest(j)) continue;
+      const motionMoved = j.motion ? motionParts(graph, j, unitParts) : null;
+      if (wanted(id)) {
+        const env = computeEnv(graph, j, unitParts, motionMoved);
+        out.set(id, someIn(env.moved, p => displaced.has(p)) ? null : env);
+      }
+      if (motionMoved && j.returns !== true) for (const p of motionMoved) displaced.add(p);
+      if (j.workingFrame) for (const p of unitParts(id)) displaced.add(p);
+    }
+    return out;
   };
   const joinEntries = new Map<string, [string, Box][]>();
-  for (const j of resolvedAfter.joins) if (!isRest(j)) {
-    const r = computeEnv(resolvedAfter, j);
-    joinEnv.set(j.id, r.boxes);
-    joinEntries.set(j.id, r.entries);
-    if (r.missing) joinMissing.add(j.id);
+  const joinChained = new Set<string>();
+  for (const [id, r] of walkEnvs(resolvedAfter, structureAfter.walk, byIdAfter, unitPartsOf, () => true)) {
+    if (!r) {
+      joinChained.add(id);
+      joinMissing.add(id);
+      continue;
+    }
+    joinEnv.set(id, r.boxes);
+    joinEntries.set(id, r.entries);
+    if (r.missing) joinMissing.add(id);
   }
   if (seedParts.size) {
     for (const j of resolvedAfter.joins) if (!isRest(j) && !graphJoins.has(j.id) && someIn(joinDirectParts.get(j.id) ?? [], p => seedParts.has(p))) enqueue(j.id);
@@ -470,15 +570,19 @@ export function computeSpatialScope(
   for (const id of graphJoins) {
     for (const p of ownPartsOf(id)) changedParts.add(p);
     for (const b of joinEnv.get(id) ?? []) changedBoxes.push(growBoxBy(b, margin));
+    if (joinChained.has(id)) return full('chained-motion');
     if (joinMissing.has(id)) return full('motion-bounds-missing');
   }
-  if (resolvedBefore) for (const id of graphJoins) {
-    const bj = byIdBefore.get(id);
-    if (!bj || isRest(bj)) continue;
-    for (const p of collectJoin(resolvedBefore, bj)) changedParts.add(p);
-    const r = computeEnv(resolvedBefore, bj);
-    for (const b of r.boxes) changedBoxes.push(growBoxBy(b, margin));
-    if (r.missing) return full('motion-bounds-missing');
+  if (resolvedBefore) {
+    const envsBefore = walkEnvs(resolvedBefore, structure(resolvedBefore).walk, byIdBefore, unitPartsBefore, id => graphJoins.has(id));
+    for (const [id, r] of envsBefore) {
+      const bj = byIdBefore.get(id);
+      if (!bj) continue;
+      for (const p of collectJoin(resolvedBefore, bj)) changedParts.add(p);
+      if (!r) return full('chained-motion');
+      for (const b of r.boxes) changedBoxes.push(growBoxBy(b, margin));
+      if (r.missing) return full('motion-bounds-missing');
+    }
   }
   for (const id of changedParts) {
     const b = seatBox(id);
@@ -504,9 +608,9 @@ export function computeSpatialScope(
   const links: [string, string][] = [];
   const viewUsers = new Map<string, Set<string>>();
   for (const g of beforeGraph ? [beforeGraph, afterGraph] : [afterGraph]) {
-    for (const [id, step] of Object.entries(g.presentation?.steps ?? {})) {
-      const link = step.camera?.orientationLink?.join;
-      if (link) links.push([id, link]);
+    for (const j of g.joins) {
+      const link = cameraOf(g, j)?.orientationLink?.join;
+      if (link) links.push([j.id, link]);
     }
     for (const r of referencesOf(g)) if (r.type === 'view' && r.scope !== 'chapter') {
       let users = viewUsers.get(r.name);
@@ -520,9 +624,21 @@ export function computeSpatialScope(
     linkedJoins.add(id);
     return true;
   };
+  const cameraChanged = new Set<string>();
+  if (beforeGraph) {
+    const stepIds = new Set([...Object.keys(beforeGraph.presentation?.steps ?? {}), ...Object.keys(afterGraph.presentation?.steps ?? {})]);
+    const changedVars = new Set(Object.keys({ ...beforeGraph.vars, ...afterGraph.vars }).filter(k => diffJson(beforeGraph.vars?.[k], afterGraph.vars?.[k])));
+    for (const id of cameraEditedJoins(beforeGraph, afterGraph, [...stepIds])) cameraChanged.add(id);
+    for (const r of referencesOf(afterGraph)) if (r.scope === 'presentation' && changedVars.has(r.name)) cameraChanged.add(r.join);
+    for (const a of affectedCamerasOf(afterGraph, structureAfter, [...cameraChanged])) cameraChanged.add(a.join);
+  }
+  for (const id of cameraChanged) link(id);
   for (let grew = true; grew;) {
     grew = false;
-    for (const [id, source] of links) if (linkedIn(source) && link(id)) grew = true;
+    for (const [id, source] of links) {
+      if (linkedIn(source) && link(id)) grew = true;
+      if (cameraChanged.has(id) && link(source)) grew = true;
+    }
     for (const users of viewUsers.values()) if (someIn(users, linkedIn)) for (const id of users) if (link(id)) grew = true;
   }
   const impactedJoins = new Set<string>([...graphJoins, ...spatialJoins]);
@@ -579,15 +695,30 @@ export function computeSpatialScope(
     kept.add(pick.key);
     impactedSamples.push(pick);
   }
-  for (const id of linkedJoins) {
-    impactedJoins.add(id);
-    const parts = joinDirectParts.get(id);
-    if (parts?.size && !impactedSamples.some(s => someIn(parts, p => hasOcc(s, p)))) {
-      const pick = allSamples.find(s => preferred.has(s) && someIn(parts, p => hasOcc(s, p))) ?? allSamples.find(s => someIn(parts, p => hasOcc(s, p)));
-      if (pick && !kept.has(pick.key)) {
-        kept.add(pick.key);
-        impactedSamples.push(pick);
-      }
+  for (const key of new Set(opts.forceSamples ?? [])) {
+    const pick = allByKey.get(key);
+    if (!pick) return full('open-failure-sample-missing');
+    if (!kept.has(key)) {
+      kept.add(key);
+      impactedSamples.push(pick);
+    }
+  }
+  for (const id of linkedJoins) impactedJoins.add(id);
+  const activates = (s: Sample, j: Join, parts: ReadonlySet<string>): boolean => {
+    const guards = joinWhens(j);
+    return (!guards.length || guards.some(w => whenMatches(w, s.params))) && someIn(parts, p => hasOcc(s, p));
+  };
+  for (const id of impactedJoins) {
+    const j = byIdAfter.get(id);
+    if (!j || isRest(j)) continue;
+    const parts = unitPartsOf(id);
+    if (!parts.size) return full('join-activation-unknown');
+    if (impactedSamples.some(s => activates(s, j, parts))) continue;
+    const active = allSamples.filter(s => activates(s, j, parts));
+    const pick = active.find(s => preferred.has(s)) ?? active[0];
+    if (pick && !kept.has(pick.key)) {
+      kept.add(pick.key);
+      impactedSamples.push(pick);
     }
   }
   for (const family of new Set(impactedSamples.map(s => s.family))) {

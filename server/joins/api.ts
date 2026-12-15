@@ -238,14 +238,22 @@ function resolveBaselineScope(project: Project, dataset: string, graph: Graph, r
   const before = baseline.rev === graph.rev ? { graph, sha256: currentSha } : graphAt(dataset, graph, baseline.rev);
   if (!before) return full('baseline-rev-unavailable');
   if (baseline.graphSha && before.sha256 && baseline.graphSha !== before.sha256) return full('baseline-graph-mismatch');
-  const { newSamples, newParts, changedSamples, removedSamples } = diffBaselineSamples(project, baseline, allSamples, project.samples);
+  const { newSamples, newParts, changedSamples, removedSamples, hasUnscopedNewSample } = diffBaselineSamples(project, baseline, allSamples, project.samples);
   if (removedSamples.size) return full('samples-removed');
   if (changedSamples.size) return full('samples-changed');
   if (baseline.contentHash !== project.contentHash && !newSamples.size) return full('matrix-changed');
-  if (newSamples.size && !newParts.size) return full('new-samples-unscoped');
+  if (newSamples.size && (!newParts.size || hasUnscopedNewSample)) return full('new-samples-unscoped');
   const known = new Set(graph.joins.map(j => j.id));
   const open = (baseline.openFailureJoins ?? []).filter(id => known.has(id));
-  return computeSpatialScope(project, before.graph, graph, { requested, seedJoins: open, seedParts: newParts, newSampleKeys: newSamples, forceFamilies: baseline.openFailureFamilies ?? [], reason: newSamples.size ? 'config-and-graph-impact' : open.length ? 'open-failures-and-graph-impact' : 'spatial-impact' });
+  return computeSpatialScope(project, before.graph, graph, {
+    requested,
+    seedJoins: open,
+    seedParts: newParts,
+    newSampleKeys: newSamples,
+    forceFamilies: baseline.openFailureFamilies ?? [],
+    forceSamples: baseline.openFailureSamples ?? [],
+    reason: newSamples.size ? 'config-and-graph-impact' : open.length ? 'open-failures-and-graph-impact' : 'spatial-impact',
+  });
 }
 
 const gateScopeOf = (scope?: AuthoringScope): GateScope | undefined =>
@@ -1061,7 +1069,10 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const standing = new Set((before?.raw ?? []).map(problemKey));
   const standingViolations = new Set(before ? enforced(invariantsAt(before, graph)).map(violationKey) : []);
   const partsBefore = (before?.model.samples ?? []).flatMap(sm => touched.flatMap(id => (sm.nodes.get(id)?.instances ?? []).flatMap(instance => instance.partsAfter)));
-  const stagesBefore = before ? stageDigest(writeScope.mode === 'scoped' && before.model.samples.length > writeScope.samples.length ? { ...before.model, samples: modelsAt(before.model.samples, writeScope.samples) } : before.model) : null;
+  const stageScope = writeScope;
+  const inStageScope = (model: GraphModel): GraphModel =>
+    stageScope.mode === 'scoped' && model.samples.length > stageScope.samples.length ? { ...model, samples: modelsAt(model.samples, stageScope.samples) } : model;
+  const stagesBefore = before ? stageDigest(inStageScope(before.model)) : null;
   before = null;
   const afterRead = resolveGraph(project, applied.graph, writeScope);
   const checked = 'checked' in afterRead ? afterRead.checked : null;
@@ -1117,7 +1128,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   timings['migration'] = ms(tm);
   const tlint = clock();
   const camEdited = cameraEditedJoins(graph, applied.graph, applied.presentation ?? []);
-  const stagesAfter = checked ? stageDigest(checked.model) : null;
+  const stagesAfter = checked ? stageDigest(inStageScope(checked.model)) : null;
   const affectedCameras = affectedCamerasOf(applied.graph, checked?.model ?? null, camEdited, graph);
   const staleCameras = staleCamerasOf(graph, applied.graph, checked?.model ?? null, touched, camEdited);
   const affectedStages = stagesBefore && stagesAfter ? affectedStagesOf(stagesBefore, stagesAfter, touched) : [];
@@ -1171,13 +1182,18 @@ const compactScope = (scope: AuthoringScope): Json => {
   return { mode: r.mode, reason: r.reason, impactedJoins: r.impactedJoins, totalJoins: r.totalJoins, impactedBuilds: r.impactedBuilds, totalBuilds: r.totalBuilds };
 };
 
-export type OpenFailures = { joins: Set<string>; families: Set<string>; global: boolean };
+export type OpenFailures = { joins: Set<string>; families: Set<string>; samples: Set<string>; global: boolean };
 export function openFailuresOf(project: Project, graph: Graph, lists: { join?: string | undefined; step?: string | null | undefined; sample?: string | undefined }[][], stepJoin: ReadonlyMap<string, string>): OpenFailures {
   const joins = new Set<string>();
   const families = new Set<string>();
+  const samples = new Set<string>();
   const knownJoins = new Set(graph.joins.map(j => j.id));
   const familiesOf = new Map<string, Set<string>>();
-  for (const s of guideSamples(project, graph.covers)) for (const name of [s.key, s.label, s.code, s.family, familyLabel(s.family)]) if (name) into(familiesOf, name, () => new Set<string>()).add(s.family);
+  const samplesOf = new Map<string, Set<string>>();
+  for (const s of guideSamples(project, graph.covers)) {
+    for (const name of [s.key, s.label, s.code, s.family, familyLabel(s.family)]) if (name) into(familiesOf, name, () => new Set<string>()).add(s.family);
+    for (const name of [s.key, s.label, s.code]) if (name) into(samplesOf, name, () => new Set<string>()).add(s.key);
+  }
   let global = false;
   const sampleFamilies = (sample: string): string[] | null => {
     const hits = familiesOf.has(sample) ? [familiesOf.get(sample)] : sample.split(', ').map(part => familiesOf.get(part));
@@ -1189,8 +1205,10 @@ export function openFailuresOf(project: Project, graph: Graph, lists: { join?: s
     if (!f.sample) continue;
     const found = sampleFamilies(f.sample);
     if (found) for (const family of found) families.add(family); else global = true;
+    const names = samplesOf.has(f.sample) ? [f.sample] : f.sample.split(', ');
+    for (const name of names) for (const key of samplesOf.get(name) ?? []) samples.add(key);
   }
-  return { joins, families, global };
+  return { joins, families, samples, global };
 }
 
 async function handleGate(project: Project, dataset: string, graph: Graph, pinnedGraphSha: string | null, req: Request, timings: Record<string, number>): Promise<Json> {
@@ -1203,7 +1221,7 @@ async function handleGate(project: Project, dataset: string, graph: Graph, pinne
   const limit = Math.max(0, Number(req['limit'] ?? 50));
   const lists: Json = { invariants: invariants.violations };
   const remember = (open: OpenFailures): void => {
-    if (scope.mode === 'full') writeScopeBaseline(dataset, project, graph.rev, pinnedGraphSha, { proofInputIdentity: gateInputs, openFailureJoins: open.joins, openFailureFamilies: open.families, hasGlobalFailure: open.global });
+    if (scope.mode === 'full') writeScopeBaseline(dataset, project, graph.rev, pinnedGraphSha, { proofInputIdentity: gateInputs, openFailureJoins: open.joins, openFailureFamilies: open.families, openFailureSamples: open.samples, hasGlobalFailure: open.global });
   };
   const gated = (out: Json): Json => {
     appendReportReceipt(storePaths(dataset).history, 'gate', graph.rev, pinnedGraphSha, gateSummary(out));
@@ -1221,7 +1239,7 @@ async function handleGate(project: Project, dataset: string, graph: Graph, pinne
   try { built = await compileNow(project, graph, timings, { scope, checked }); } catch (error) {
     if (!(error instanceof Refused)) throw error;
     lists['compiled'] = error.problems;
-    remember({ joins: new Set(), families: new Set(), global: true });
+    remember({ joins: new Set(), families: new Set(), samples: new Set(), global: true });
     return gated({ rev: graph.rev, graphFormat: GRAPH_FORMAT, scope: scope.report(), admitted: false, invariants: invariantPart, compiled: { ok: false, refused: error.problems.length, first: error.problems.slice(0, limit) } });
   }
   const copy = built.meta.findings.filter(f => f.kind === 'copy') as (Finding & CopyOffence)[];
@@ -1480,9 +1498,10 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
           : Array.isArray(req['joins']) ? (req['joins'] as unknown[]).map(String)
             : req['join'] !== undefined ? [String(req['join'])]
               : requestedScope === 'full' ? checked.model.walk
-                : checkScope?.mode === 'scoped' ? checked.model.walk.filter(id => checkScope.joins.has(id))
-                  : touched.length ? touched.filter(id => checked.model.walk.includes(id))
-                    : checked.model.walk;
+                : req['propose'] !== undefined && !touched.length ? []
+                  : checkScope?.mode === 'scoped' ? checked.model.walk.filter(id => checkScope.joins.has(id))
+                    : touched.length ? touched.filter(id => checked.model.walk.includes(id))
+                      : checked.model.walk;
         const tc = clock();
         const result = await runProof(dataset, joins, () => checkJoins(project, checked.model, joins, families, { timeoutMs: Number(req['timeoutMs'] ?? 600000), arrivalTimeoutMs: Number(req['arrivalTimeoutMs'] ?? 600000), force: req['force'] === true, ...(onProgress ? { onProgress } : {}) }));
         timings['geometry'] = ms(tc);

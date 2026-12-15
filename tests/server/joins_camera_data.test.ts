@@ -462,7 +462,7 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
 // Incremental patching (patch.ts) against a full compile: a scratch project with two identity classes on one join, a
 // camera linked to another join's view, and two option axes so a scoped build patches fewer configurations than exist.
 interface PatchRun { ok: boolean; rev?: number; ms: Record<string, number>; scope?: { mode: string; impactedBuilds: number; totalBuilds: number }; problems?: unknown; error?: unknown }
-async function patchHarness(dataset: string, steps: Record<string, unknown>, vars?: Graph['vars']) {
+async function patchHarness(dataset: string, steps: Record<string, unknown>, vars?: Graph['vars'], chapters?: Record<string, unknown>) {
   const { handle } = await import('../../server/joins/api.ts');
   const { commitGraph, storePaths } = await import('../../server/joins/store.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-patch-camera-')), projDir = path.join(dir, 'project'), modelDir = path.join(projDir, 'model');
@@ -499,7 +499,7 @@ async function patchHarness(dataset: string, steps: Record<string, unknown>, var
   fs.mkdirSync(path.join(dir, 'served'), { recursive: true });
   const place = (occ: string[], distance = 10) => ({ part: { occ }, how: { kind: 'place', dir: '+z', distance } });
   const graph: Graph = {
-    format: 'monolith-join-graph-v2', dataset, rev: 0, positions: {}, presentation: { steps } as Graph['presentation'], ...(vars ? { vars } : {}),
+    format: 'monolith-join-graph-v2', dataset, rev: 0, positions: {}, presentation: { steps, ...(chapters ? { chapters } : {}) } as Graph['presentation'], ...(vars ? { vars } : {}),
     joins: [
       { id: 'first', verb: 'join', chapter: 'Bench', base: { part: { occ: ['plate'] } }, inputs: [place(['pin']), place(['opt_a', 'opt_b'], 20)] },
       { id: 'prep', verb: 'join', chapter: 'Corners', base: { part: { name: 'Corner' } }, inputs: [{ part: { name: 'Insert*' }, how: { kind: 'place', dir: '+z', distance: 10 } }] },
@@ -677,6 +677,11 @@ test('validPatchCache accepts the served sequence it was built with and rejects 
     const project = await loadProject('patch-valid'), state = readGraphState('patch-valid');
     const valid = () => validPatchCache(project, 'patch-valid', state.graph, state.sha256);
     const ok = must(valid(), 'the fresh cache is valid');
+    assert.equal(h.cache()['format'], 'monolith-patch-cache-v2');
+    const current = h.cache();
+    h.writeCache({ ...current, format: 'monolith-patch-cache-v1' });
+    assert.equal(valid(), null, 'a cache written before the v2 hardening');
+    h.writeCache(current);
     assert.equal(ok.beforeGraph.rev, state.graph.rev);
     assert.equal(ok.allSamples.length, Object.keys(h.cache()['samples'] as Record<string, string>).length);
     const cache = h.cache(), served = fs.readFileSync(h.servedFile);
@@ -689,5 +694,68 @@ test('validPatchCache accepts the served sequence it was built with and rejects 
     assert.equal(valid(), null, 'served bytes that differ from the cache');
     fs.writeFileSync(h.servedFile, served);
     assert.notEqual(valid(), null, 'the restored served sequence is valid again');
+  } finally { h.close(); }
+});
+
+test('a focus edit onto a part only some builds hold, patched over fewer builds than exist, falls back and keeps every FOCUS_HIDDEN', { timeout: 120_000 }, async () => {
+  const h = await patchHarness('patch-focus-optional', camSteps({ focus: [{ part: { occ: ['insert0'] } }] }));
+  try {
+    assert.equal((await h.build(true)).ok, true);
+    assert.equal((await h.write({ op: 'set-camera', id: 'first', camera: { view: 'FRONT+RIGHT+TOP', reason: 'Show the option', focus: [{ part: { occ: ['opt_a'] } }] } })).ok, true);
+    const scoped = await h.build();
+    assert.ok(scoped.scope && scoped.scope.impactedBuilds < scoped.scope.totalBuilds, 'a scoped build over fewer builds than exist');
+    assert.equal(scoped.ms['patch'], undefined, 'the optional focus falls back to the full compile');
+    const scopedSha = h.sha(), scopedCache = h.cache();
+    await h.build(true);
+    assert.equal(scopedSha, h.sha(), 'the fallback matches the full compile');
+    const hidden = (cache: Record<string, unknown>) => sortedProblems((cache['baseErrors'] as Problem[]).filter(p => p.code === 'FOCUS_HIDDEN' && p.join === 'first'));
+    assert.ok(hidden(h.cache()).some(p => p.includes('"sample":"B Y"')), 'the full compile reports a build the scoped build does not compile');
+    assert.deepEqual(hidden(scopedCache), hidden(h.cache()));
+  } finally { h.close(); }
+});
+
+test('a set-teaching edit on a join aimed at a part only some builds hold matches the full compile on every build', { timeout: 120_000 }, async () => {
+  // Teaching is physical, so its patch compiles every build. prep aims at an insert every build holds, or also at an
+  // option part only side A builds hold, and either way the patch keeps exactly the findings of the full compile.
+  for (const [dataset, focus] of [['patch-teaching-uniform', ['insert0']], ['patch-teaching-optional', ['insert0', 'opt_a']]] as const) {
+    const h = await patchHarness(dataset, camSteps({ focus: [{ part: { occ: [...focus] } }] }));
+    try {
+      assert.equal((await h.build(true)).ok, true);
+      assert.equal((await h.write({ op: 'set-teaching', id: 'prep', teaching: { stops: true } })).ok, true);
+      const r = await scopedThenFull(h);
+      assert.notEqual(r.scoped.ms['patch'], undefined, `${dataset}: the teaching edit patches`);
+      assert.equal(r.scopedSha, r.fullSha, `${dataset}: the scoped build is byte-identical to the full compile`);
+      for (const list of ['baseErrors', 'baseWarnings', 'checkedErrors', 'checkedWarnings']) assert.deepEqual(sortedProblems(r.scopedCache[list]), sortedProblems(r.fullCache[list]), `${dataset} ${list}`);
+    } finally { h.close(); }
+  }
+});
+
+test('a camera edit on the join a chapter default links to matches the full compile', { timeout: 120_000 }, async () => {
+  const steps = { ...camSteps({ focus: [{ part: { occ: ['insert0'] } }] }), far_fit: { title: 'Fit the far pin' } };
+  const h = await patchHarness('patch-chapter-link', steps, undefined, { Far: { camera: { orientationLink: { join: 'first', transform: 'identity' } } } });
+  try {
+    assert.equal((await h.build(true)).ok, true);
+    const cams = (cache: Record<string, unknown>) => cache['resolvedCameras'] as Record<string, { orientationLink?: { join: string } }>;
+    assert.equal(cams(h.cache())['far_fit']?.orientationLink?.join, 'first', 'far_fit links to first through its chapter default');
+    for (const view of ['RIGHT', 'FRONT+LEFT+TOP']) {
+      assert.equal((await h.write({ op: 'set-camera', id: 'first', camera: { view, reason: 'Turn the first pin' } })).ok, true);
+      const r = await scopedThenFull(h);
+      assert.equal(r.scopedSha, r.fullSha, `${view}: the scoped build is byte-identical to the full compile`);
+      assert.deepEqual(r.scopedCache['resolvedCameras'], r.fullCache['resolvedCameras']);
+      assert.deepEqual(r.scopedCache['cameraSlots'], r.fullCache['cameraSlots']);
+      assert.deepEqual(r.scopedCache['stepViews'], r.fullCache['stepViews']);
+    }
+  } finally { h.close(); }
+});
+
+test('canPatchSequence refuses a spacing var whose value changed under the same reference', { timeout: 120_000 }, async () => {
+  const h = await patchHarness('patch-spacing-var', { ...camSteps({ focus: [{ part: { occ: ['insert0'] } }] }), prep: { title: 'Install the insert', spacing: { var: 'gap' } } },
+    { gap: { type: 'spacing', value: 5, why: 'Room between the copies' } });
+  try {
+    const { canPatchSequence } = await import('../../server/joins/patch.ts');
+    const { readGraphState } = await import('../../server/joins/store.ts');
+    const before = readGraphState('patch-spacing-var').graph, after = structuredClone(before);
+    must(after.vars?.['gap'], 'gap').value = 9;
+    assert.equal(canPatchSequence(before, after, new Set(before.joins.map(j => j.id))).ok, false);
   } finally { h.close(); }
 });

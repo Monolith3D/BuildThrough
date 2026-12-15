@@ -8,7 +8,7 @@ import { type CopyContext, type CopyOffence, copyContext, effectiveCopyContext, 
 import type { modelInvariants } from './invariants.ts';
 import { type Graph, type Problem, type Ref, type ResolvedCamera, cameraOf, isRest, isVarRef, physicalOf, presentationOf, resolvedCamera, reverseAuthoringProblems } from './model.ts';
 import { occTable, sharingParts } from './part_set.ts';
-import { type Project, type Sample, BUILDER_ROOT, guideSamples } from './project.ts';
+import { type Project, type Sample, BUILDER_ROOT, guideSamples, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type Instance, type MechanicsModel, type SampleModel, looseInstanceProblems, resolveSelector, stateMove, structure, suppliedFormOf } from './resolve.ts';
 import { type AuthoringScope, graphDiff } from './scope.ts';
 import { graphAt, graphText, readSequenceRevision, storePaths } from './store.ts';
@@ -18,7 +18,7 @@ import { type ViewEntry, applyStepViews, coverTileProblems } from './views.ts';
 const { resolveStepFocus } = await import('../../core/view-link.js');
 
 type Json = Record<string, unknown>;
-export const PATCH_CACHE_FORMAT = 'monolith-patch-cache-v1';
+export const PATCH_CACHE_FORMAT = 'monolith-patch-cache-v2';
 export const maxPatchSamples = (total: number, sameMech: boolean): number => Math.max(64, Math.floor(total * (sameMech ? 0.5 : 0.4)));
 const VIEW_PROBLEM_CODES = new Set(['CAMERA_LINK_INVALID', 'VIEW_NOT_GIZMO', 'VIEW_NOT_LEVEL', 'CAMERA_WITHOUT_VIEW', 'COVER_NOT_ADMITTED', 'COVER_NOT_SQUARE']);
 const NON_PATCHABLE_VERBS = new Set(['smart', 'tool', 'given', 'reference', 'state']);
@@ -181,6 +181,7 @@ export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoi
     if (!sameJson(bj.rests, aj.rests) || !sameJson(bj.workingFrame, aj.workingFrame) || (bj.name ?? null) !== (aj.name ?? null) || (bj.chapter ?? null) !== (aj.chapter ?? null) || !sameJson(bj.walk, aj.walk)) return { ok: false };
     const bp = presentationOf(beforeGraph, id), ap = presentationOf(afterGraph, id);
     if ((bp.continues ?? null) !== (ap.continues ?? null) || !sameJson(bp.spacing, ap.spacing) || !sameJson(bp.layout, ap.layout)) return { ok: false };
+    if (!sameJson(presentationOf(beforeMech, id).spacing, presentationOf(afterMech, id).spacing)) return { ok: false };
   }
   return { ok: true, directJoins, continuedJoins, sameMech: sameJson(physicalOf(beforeMech), physicalOf(afterMech)) };
 }
@@ -346,24 +347,25 @@ function patchInitialPose(servedPose: Record<string, number[]>, beforePose: Reco
   return out;
 }
 
-function focusChangedSafe(project: Project, beforeGraph: Graph, afterGraph: Graph, allSamples: readonly Sample[], patchSamples: readonly Sample[], joinId: string): { ok: boolean; mainChanged: boolean; coverChanged: boolean; teachingChanged: boolean; changedHeads: Set<string> } {
-  const bc = presentationOf(beforeGraph, joinId).camera, ac = presentationOf(afterGraph, joinId).camera;
+function focusChangedSafe(project: Project, beforeGraph: Graph, afterGraph: Graph, allSamples: readonly Sample[], patchSamples: readonly Sample[], joinId: string, divergentAxes: Record<string, string[]>): { ok: boolean; mainChanged: boolean; coverChanged: boolean; teachingChanged: boolean; changedHeads: Set<string> } {
+  const cameraIn = (g: Graph): ReturnType<typeof cameraOf> => {
+    const join = g.joins.find(j => j.id === joinId);
+    return join ? cameraOf(g, join) : undefined;
+  };
+  const bc = cameraIn(beforeGraph), ac = cameraIn(afterGraph);
   const mainChanged = !sameJson(bc?.focus, ac?.focus);
   const coverChanged = !sameJson(bc?.cover?.focus, ac?.cover?.focus);
   const headKeys = new Set([...Object.keys(bc?.heads ?? {}), ...Object.keys(ac?.heads ?? {})]);
   const changedHeads = new Set([...headKeys].filter(h => !sameJson(bc?.heads?.[h]?.focus, ac?.heads?.[h]?.focus)));
   const teachingChanged = !sameJson(presentationOf(beforeGraph, joinId).teaching, presentationOf(afterGraph, joinId).teaching);
   if (patchSamples.length >= allSamples.length) return { ok: true, mainChanged, coverChanged, teachingChanged, changedHeads };
-  const checkRefs = (refs: Ref[] | null | undefined): boolean => {
-    for (const ref of refs ?? []) {
-      if ('result' in ref) return false;
-      const inPatch = new Set<string>();
-      for (const s of patchSamples) for (const id of resolveSelector(project, afterGraph, s, ref.part)) inPatch.add(id);
-      for (const s of allSamples) for (const id of resolveSelector(project, afterGraph, s, ref.part)) if (!inPatch.has(id)) return false;
-    }
-    return true;
-  };
-  const ok = (!mainChanged || checkRefs(ac?.focus)) && (!coverChanged || checkRefs(ac?.cover?.focus)) && [...(teachingChanged ? headKeys : changedHeads)].every(h => checkRefs(ac?.heads?.[h]?.focus));
+  const everyBuildAlike = (refs: Ref[] | null | undefined): boolean => (refs ?? []).every(ref => {
+    if ('result' in ref) return false;
+    const [first, ...rest] = allSamples.map(s => resolveSelector(project, afterGraph, s, ref.part).filter(id => sampleHasOccurrence(s, id)).sort());
+    return !!first?.length && first.every(id => !divergentAxes[id]?.length) && rest.every(ids => sameStrings(ids, first));
+  });
+  const ok = (!(mainChanged || teachingChanged) || everyBuildAlike(ac?.focus)) && (!(coverChanged || teachingChanged) || everyBuildAlike(ac?.cover?.focus))
+    && [...(teachingChanged ? headKeys : changedHeads)].every(h => everyBuildAlike(ac?.heads?.[h]?.focus));
   return { ok, mainChanged, coverChanged, teachingChanged, changedHeads };
 }
 
@@ -482,7 +484,7 @@ export function compileJoinsPatch(args: {
     const sKeys = cache.stepViews.slice(sSpan.start, sSpan.end).map(v => v.key);
     const bKeys = beforeViews.slice(bSpan.start, bSpan.end).map(v => v.key);
     if (!sameStrings(sKeys, bKeys) || (continuedJoins.has(id) && (aSpan.end - aSpan.start) !== (bSpan.end - bSpan.start))) return null;
-    const focusInfo = focusChangedSafe(project, beforeGraph, afterGraph, allSamples, patchSamples, id);
+    const focusInfo = focusChangedSafe(project, beforeGraph, afterGraph, allSamples, patchSamples, id, cache.divergentAxes);
     if (!focusInfo.ok) return null;
     const afterJoin = afterGraph.joins.find(j => j.id === id);
     const heads = afterJoin ? cameraOf(afterGraph, afterJoin)?.heads : undefined;
