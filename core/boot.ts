@@ -17,7 +17,7 @@ import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGenerated
 import type { SectionProfile } from './frame-geometry.js';
 import { anchorSlot, contributorSlot, setSlots, type DatasetSlot } from './dataset-slots.js';
 import { sourceProjectOf, type DatasetRow } from './datasets.js';
-import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
+import { bindSlotMaterials, collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import { sani, sani3 } from './util.js';
@@ -313,6 +313,7 @@ export function registerAnchorSlot(): DatasetSlot[] {
 export async function loadContributorDataset(loader: BootLoader, id: string, ds: DatasetRow): Promise<DatasetSlot> {
   const slot = contributorSlot(id, ds);
   if (!ds || ds.empty) return slot;
+  const owner = projectLease();
   const [[manifest, appearance, materialBindingDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
   slot.APPR = appearanceMap(appearance);
   slot.MATERIAL_BINDINGS = bindingsOf(materialBindingDoc);
@@ -320,5 +321,10 @@ export async function loadContributorDataset(loader: BootLoader, id: string, ds:
   const library = buildMeshLib(asset.scene);
   await overlayProjectMembers(library, ds.project, ds.base);
   buildShared(Object.entries(manifest), library, slot);
+  const roots = (slot.cells || []).map(cell => cell.group).filter(Boolean);
+  if (roots.length) {
+    bindSlotMaterials(roots, slot.MATERIAL_BINDINGS);
+    if (owner.current()) joinOrCollectMaterials(roots);
+  }
   return slot;
 }

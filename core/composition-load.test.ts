@@ -1515,3 +1515,135 @@ test('composition fixes: owner modify delta, mount stack removal, project switch
     if (priorMountAddon) DATASETS['mount-mod'] = priorMountAddon; else delete DATASETS['mount-mod'];
   }
 });
+
+test('loading a contributor dataset binds and applies global library materials immediately and across rebuilds', async () => {
+  const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');
+  const { collectMaterials } = await import('./materials.js');
+  const { reapplyLookMaterials } = await import('./appearance.js');
+  const priorFetch = globalThis.fetch;
+  const priorPivot = ST.pivot;
+  const priorSpread = ST.spreadRoot;
+  const priorScene = ST.scene;
+  const priorDs = PROJECT_STATE.DS;
+  const priorBindings = MODEL_STATE.MATERIAL_BINDINGS;
+  const priorBuckets = MODEL_STATE.matBuckets;
+  const priorRefDoc = SETTINGS_STATE.MATERIAL_REFERENCE_DOC;
+  const priorM4 = ST._m4;
+  try {
+    ST.scene = new THREE.Scene();
+    ST.pivot = new THREE.Group();
+    ST.spreadRoot = new THREE.Group();
+    ST.pivot.add(ST.spreadRoot);
+    ST.scene.add(ST.pivot);
+    ST._m4 = new THREE.Matrix4();
+    ST.envIntensity = 1;
+    setProject('DS', datasetRow({ id: 'owner' }));
+    setModel('MATERIAL_BINDINGS', { 'n:shared-metal': 'n:owner-dark-metal' });
+    setModel('matBuckets', []);
+    setSettings('MATERIAL_REFERENCE_DOC', {
+      version: 2,
+      matV: 7,
+      mats: {
+        'n:owner-dark-metal': { color: [0.01, 0.01, 0.01], metal: 1, rough: 0.6, opacity: 1 },
+        'n:matte-black': { color: [0.04, 0.04, 0.04], metal: 0, rough: 0.78, opacity: 1 },
+        'n:matte-accent': { color: [0.05, 0, 0.15], metal: 0, rough: 0.65, opacity: 1 },
+        'n:bare-metal': { color: [0.56, 0.56, 0.56], metal: 1, rough: 0.7, opacity: 1 },
+      },
+    });
+    const ownerCell = new THREE.Group();
+    const ownerMat = new THREE.MeshStandardMaterial({ name: 'Shared Metal', color: new THREE.Color(0.5, 0.5, 0.5), metalness: 1, roughness: 0.4 });
+    const ownerMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ownerMat);
+    ownerCell.add(ownerMesh);
+    ST.spreadRoot.add(ownerCell);
+    collectMaterials();
+    reapplyLookMaterials();
+    assert.equal(ownerMat.roughness, 0.6, 'owner receives its library finish first');
+
+    const documents: Record<string, unknown> = {
+      'c/manifest.json': {
+        _main: {
+          parts: [
+            { occId: 'corner_a', comp: 'corner', name: 'Corner', m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+            { occId: 'clamp_a', comp: 'clamp', name: 'Clamp', m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+            { occId: 'brace_a', comp: 'brace', name: 'Brace', m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+          ],
+        },
+      },
+      'c/appearances.json': {},
+      'c/material_bindings.json': {
+        bindings: {
+          'n:source-color-009-010-014': 'n:matte-black',
+          'n:source-color-049-014-118': 'n:matte-accent',
+          'n:shared-metal': 'n:bare-metal',
+        },
+      },
+    };
+    globalThis.fetch = (async (path: string) => {
+      const doc = documents[String(path)];
+      return doc ? { ok: true, status: 200, json: async () => doc } : { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof globalThis.fetch;
+
+    const libScene = new THREE.Group();
+    const cornerLib = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: 'Source Color 009 010 014', color: new THREE.Color(0.035, 0.039, 0.055), metalness: 1, roughness: 0.417 }));
+    cornerLib.name = 'corner';
+    const clampLib = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: 'Source Color 049 014 118', color: new THREE.Color(0.192, 0.055, 0.463), metalness: 1, roughness: 0.417 }));
+    clampLib.name = 'clamp';
+    const braceLib = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: 'Shared Metal', color: new THREE.Color(0.4, 0.4, 0.4), metalness: 1, roughness: 0.417 }));
+    braceLib.name = 'brace';
+    libScene.add(cornerLib, clampLib, braceLib);
+
+    const slot = await loadContributorDataset({ loadAsync: async () => ({ scene: libScene }) }, 'addon-a', datasetRow({
+      id: 'addon-a', project: 'addon-a', instanced: true,
+      manifest: 'c/manifest.json', base: 'c/', lib: 'c/shared.glb',
+      appearances: 'c/appearances.json', materialBindings: 'c/material_bindings.json',
+      faceGroups: 'c/face_groups.json', smartObjects: 'c/smart_objects.json',
+    }));
+
+    type StandardMat = import('three').MeshStandardMaterial;
+    const cornerMat = must(slot.registry.get('occ|corner_a')?.meshes[0], 'corner mesh').material as StandardMat;
+    const clampMat = must(slot.registry.get('occ|clamp_a')?.meshes[0], 'clamp mesh').material as StandardMat;
+    const braceMat = must(slot.registry.get('occ|brace_a')?.meshes[0], 'brace mesh').material as StandardMat;
+
+    assert.equal(cornerMat.metalness, 0, 'bound contributor corner drops raw glTF metallic default');
+    assert.equal(cornerMat.roughness, 0.78, 'bound contributor corner gets library roughness immediately');
+    assert.deepEqual([cornerMat.color.r, cornerMat.color.g, cornerMat.color.b], [0.04, 0.04, 0.04], 'bound contributor corner gets library color');
+    assert.equal(clampMat.metalness, 0, 'bound contributor clamp drops raw glTF metallic default');
+    assert.equal(clampMat.roughness, 0.65, 'bound contributor clamp gets library roughness');
+    assert.equal(braceMat.roughness, 0.7, 'contributor binding wins over owner binding on shared source material name');
+    assert.equal(ownerMat.roughness, 0.6, 'owner mesh keeps its own binding after contributor joins');
+
+    // A later full material rebuild (for example after a generated frame resize) must keep every binding intact.
+    collectMaterials();
+    reapplyLookMaterials();
+    assert.equal(cornerMat.metalness, 0);
+    assert.equal(cornerMat.roughness, 0.78);
+    assert.equal(braceMat.roughness, 0.7);
+    assert.equal(ownerMat.roughness, 0.6);
+
+    // A second contributor whose target buckets already exist joins the fast path without dropping library values.
+    const existingScene = new THREE.Group();
+    const secondCorner = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: 'Source Color 009 010 014', color: new THREE.Color(0.5, 0.5, 0.5), metalness: 1, roughness: 0.417 }));
+    secondCorner.name = 'corner';
+    existingScene.add(secondCorner);
+    const secondSlot = await loadContributorDataset({ loadAsync: async () => ({ scene: existingScene }) }, 'addon-b', datasetRow({
+      id: 'addon-b', project: 'addon-b', instanced: true,
+      manifest: 'c/manifest.json', base: 'c/', lib: 'c/shared.glb',
+      appearances: 'c/appearances.json', materialBindings: 'c/material_bindings.json',
+      faceGroups: 'c/face_groups.json', smartObjects: 'c/smart_objects.json',
+    }));
+    const secondMat = must(secondSlot.registry.get('occ|corner_a')?.meshes[0], 'second corner mesh').material as StandardMat;
+    assert.equal(secondMat.metalness, 0, 'fast-path contributor join applies existing bucket metalness');
+    assert.equal(secondMat.roughness, 0.78, 'fast-path contributor join applies existing bucket roughness');
+    assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:matte-black')?.mats.includes(secondMat), 'fast-path contributor mesh joins the existing bucket');
+  } finally {
+    globalThis.fetch = priorFetch;
+    ST.pivot = priorPivot;
+    ST.spreadRoot = priorSpread;
+    ST.scene = priorScene;
+    ST._m4 = priorM4;
+    setProject('DS', priorDs as never);
+    setModel('MATERIAL_BINDINGS', priorBindings);
+    setModel('matBuckets', priorBuckets);
+    setSettings('MATERIAL_REFERENCE_DOC', priorRefDoc);
+  }
+});

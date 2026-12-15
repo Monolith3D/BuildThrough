@@ -12,7 +12,7 @@ const { partial, registryEntries } = await import('./state-doubles.support.ts');
 type Group = import('three').Group;
 type AuthoredDocument = import('./state-authored.js').AuthoredDocument;
 const { canonicalMaterialKey, legacyMaterialSigs, materialSigFromName } = await import('./material-identity.js');
-const { collectMaterials } = await import('./materials.js');
+const { bindSlotMaterials, collectMaterials } = await import('./materials.js');
 const { at, must } = await import('./checked.js');
 
 const eq=(actual: unknown, expected: unknown, msg: string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
@@ -115,4 +115,47 @@ test('a linked project keeps its canonical finish, and local authoring still win
   must(AUTHORED_STATE.AUTHORED.geometryAppearances,'the authored geometry appearances')['linked-geometry']={slots:{'n:aluminum-bead-blasted':'n:custom-finish'}};
   collectMaterials();
   assert.ok(MODEL_STATE.matBuckets.find(b=>b.sig==='n:custom-finish')?.keys.has('linked'),'explicit authoring overrides the imported identity');
+});
+
+test('contributor slot bindings isolate add-on materials from the owner bindings and authoring', () => {
+  setModel('registry', new Map(registryEntries([
+    ['shared_key', {name:'Owner bracket', geomId:'owner-geometry'}],
+  ])));
+  setAuthored('AUTHORED', partial<AuthoredDocument>({
+    geometryAppearances: {'owner-geometry': {slots: {'n:source-color-009-010-014': 'n:owner-override'}}},
+  }));
+  setModel('MATERIAL_BINDINGS', {
+    'n:aluminum-bead-blasted': 'n:owner-black',
+    'n:source-color-005-005-005': 'n:owner-coat',
+  });
+  const ownerMat = fakeMat('Aluminum - Bead Blasted', [0.01, 0.01, 0.01], 1, 0.6);
+  const addonBound = fakeMat('Source Color 009 010 014', [0.03, 0.04, 0.05], 1, 0.42);
+  const addonConflict = fakeMat('Aluminum - Bead Blasted', [0.56, 0.56, 0.56], 1, 0.7);
+  const addonUnbound = fakeMat('Source Color 005 005 005', [0.02, 0.02, 0.02], 1, 0.42);
+  const addonPreset = fakeMat('Source Color 009 010 014', [0.2, 0.2, 0.2], 0, 0.5);
+  addonPreset.userData = {materialId: 'n:preset-finish'};
+  const addonRoot = {
+    traverse(fn: (object: object) => void) {
+      fn({isMesh: true, userData: {partKey: 'shared_key'}, material: addonBound});
+      fn({isMesh: true, userData: {partKey: 'addon_b'}, material: addonConflict});
+      fn({isMesh: true, userData: {partKey: 'addon_c'}, material: addonUnbound});
+      fn({isMesh: true, userData: {partKey: 'addon_d'}, material: addonPreset});
+    },
+  } as unknown as Group;
+  bindSlotMaterials([addonRoot], {
+    'n:source-color-009-010-014': 'n:matte-dark',
+    'n:aluminum-bead-blasted': 'n:bare-metal',
+  });
+  ST.pivot = {
+    traverse(fn: (object: object) => void) {
+      fn({isMesh: true, userData: {partKey: 'shared_key'}, material: ownerMat});
+      addonRoot.traverse(fn);
+    },
+  } as unknown as Group;
+  collectMaterials();
+  assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:owner-black')?.mats.includes(ownerMat as never), 'owner keeps its own binding');
+  assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:matte-dark')?.mats.includes(addonBound as never), 'contributor resolves its own binding even when partKey matches an authored owner entry');
+  assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:bare-metal')?.mats.includes(addonConflict as never), 'contributor binding wins over a conflicting owner binding for the same source name');
+  assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:source-color-005-005-005')?.mats.includes(addonUnbound as never), 'unbound contributor source keeps its source sig instead of inheriting an owner binding');
+  assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:preset-finish')?.mats.includes(addonPreset as never), 'pre-tagged materialId on a contributor mesh is preserved');
 });

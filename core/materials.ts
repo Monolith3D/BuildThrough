@@ -1,8 +1,10 @@
 import { ST } from './state.js';
 import { MODEL_STATE } from './state-model.js';
 import { authoredAppearanceForKeySlot, reapplyLookMaterials, writeBucketValues } from './appearance.js';
-import { partMaterial } from './instance.js';
+import { BUILDER_DEPLOY } from './constants.js';
+import { invalidate, partMaterial } from './instance.js';
 import { displayMaterialName, legacyMaterialSigs, materialSigFromName } from './material-identity.js';
+import { syncTransparentEdges } from './transparent-material.js';
 import { clone, partTypeName } from './util.js';
 import * as THREE from 'three';
 
@@ -55,12 +57,26 @@ function materialBucketSig(m: THREE.MeshStandardMaterial, pk: string) {
   const c = m.color;
   const namedSig = m.name ? materialSigFromName(m.name) : '';
   const legacySigs = m.name ? legacyMaterialSigs(m.name) : [];
-  const authoredSig = pk && namedSig ? authoredAppearanceForKeySlot(pk, namedSig, legacySigs) : '';
+  const authoredSig = pk && namedSig && !m.userData?.slotBound ? authoredAppearanceForKeySlot(pk, namedSig, legacySigs) : '';
   const mappedValue = namedSig && MODEL_STATE.MATERIAL_BINDINGS?.[namedSig];
   const importedId: unknown = m.userData?.materialId;
   const sig = (MATERIAL_ID_RE.test(authoredSig) ? authoredSig : '') || (typeof importedId === 'string' && MATERIAL_ID_RE.test(importedId) ? importedId : '')
     || (typeof mappedValue === 'string' ? mappedValue : '') || namedSig || [Math.round(c.r * 50), Math.round(c.g * 50), Math.round(c.b * 50)].join(',');
   return { sig, namedSig, legacySigs };
+}
+
+export function bindSlotMaterials(roots: THREE.Object3D[], bindings: Readonly<Record<string, string>>) {
+  roots.forEach(root => forEachMeshMaterial(root, m => {
+    const data = (m.userData ??= {});
+    data.slotBound = true;
+    const imported: unknown = data.materialId;
+    if (typeof imported === 'string' && MATERIAL_ID_RE.test(imported)) return;
+    const namedSig = m.name ? materialSigFromName(m.name) : '';
+    if (!namedSig) return;
+    const mapped = bindings?.[namedSig];
+    const resolved = typeof mapped === 'string' && MATERIAL_ID_RE.test(mapped) ? mapped : namedSig;
+    if (MATERIAL_ID_RE.test(resolved)) data.materialId = resolved;
+  }));
 }
 
 function forEachMeshMaterial(root: THREE.Object3D, visit: (m: THREE.MeshStandardMaterial, pk: string, look: string) => void) {
@@ -104,6 +120,7 @@ export function collectMaterials() {
 }
 
 export function joinOrCollectMaterials(roots: THREE.Object3D[]) {
+  if (!ST.pivot || !Array.isArray(MODEL_STATE.matBuckets)) return;
   const by = new Map(MODEL_STATE.matBuckets.map(b => [b.sig, b]));
   const rows: { m: THREE.MeshStandardMaterial; pk: string; b: MaterialBucket }[] = [];
   let missing = false;
@@ -113,6 +130,7 @@ export function joinOrCollectMaterials(roots: THREE.Object3D[]) {
     else missing = true;
   }));
   if (missing) {
+    if (!ST.scene) return;
     collectMaterials();
     reapplyLookMaterials();
     return;
@@ -122,6 +140,10 @@ export function joinOrCollectMaterials(roots: THREE.Object3D[]) {
     if (pk) b.keys.add(pk);
     writeBucketValues(b, m);
   });
+  if (rows.length && BUILDER_DEPLOY) roots.forEach(root => root.traverse(object => {
+    if (object instanceof THREE.Mesh) syncTransparentEdges(object as THREE.Mesh);
+  }));
+  if (rows.length) invalidate();
 }
 
 export function joinSourceMaterialBuckets(pairs: [THREE.Material, THREE.Material][]) {
