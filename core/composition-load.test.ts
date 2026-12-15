@@ -345,6 +345,13 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     syncContributors();
     assert.deepEqual(contributorProblems(), [], 'host surface gate does not produce undefined size warnings for contributors');
     assert.match(contributorGuideHash(modPart), /^#mod-a\/P1-300-300-300$/, 'contributor guide hash keeps dimensions when the host lacks that surface');
+
+    const grip = { id: 'grip', values: [{ code: 'A', default: true }, { code: 'B' }] };
+    loadedMod.matrix = { ...gatedMatrix, axes: [...gatedMatrix.axes, grip] };
+    setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'owner tree'), tabs: [{ id: 'mod', label: 'Side Mod', include: 'with_mod' }], axes: [...must(MATRIX_STATE.MAT, 'owner tree').axes, { ...grip, tab: 'mod' }] });
+    setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, grip: 'B' });
+    syncContributors();
+    assert.equal(loadedMod.config.grip, 'B', 'the add-on is drawn and counted with the answer the build asked on its tab');
   } finally {
     setDimensionSurfaceGate(null);
     resetContributorsForTest();

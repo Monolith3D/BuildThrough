@@ -1,5 +1,6 @@
 import { frameSizeTranslation } from './z-corner.js';
-import { codePositions, configCode, parseConfigCode, type BuildMatrix } from './build-lanes.js';
+import { codePositions, codePositionsOf, configCode, isIncludeField, parseConfigCode, sizeKeyed, valueCodeParts, type BuildMatrix, type MatrixValue } from './build-lanes.js';
+import { matrixDimensions } from './dimensions.js';
 import { must } from './checked.js';
 import { FRAME_AXES } from './frame-config.js';
 import { buildFrameModel, type FrameInput, type FrameModel } from './frame-model.js';
@@ -27,7 +28,7 @@ const axisDefaults = (axes: { id: string; values?: { code: string; default?: boo
 
 export function upgradePrinterCode(matrix: BuildMatrix, code: unknown): unknown {
   const parts = String(code || '').split('-');
-  if (![10, 14].includes(parts.length) || !matrix.axes?.some(a => a.id === 'protrusion')) return migrateDoorNone(matrix, withFinish(matrix, code));
+  if (![10, 14].includes(parts.length) || !matrix.axes?.some(a => a.id === 'protrusion')) return withAddOnFields(matrix, migrateDoorNone(matrix, withFinish(matrix, code)));
   const ids = ['family', 'vertical', 'horizontal', 'door', 'doorprofile', 'brackets', 'panel', 'gasket', 'spacing', 'coverage'];
   const door = matrix.axes.find(a => a.id === FRAME_AXES.door);
   const dropped = !!door && !door.values?.some(v => v.code === 'N') && parts[3] === 'N';
@@ -48,6 +49,24 @@ function migrateDoorNone(matrix: BuildMatrix, code: unknown): unknown {
   const atWithDoors = order.indexOf('with_doors');
   if (atWithDoors >= 0 && atWithDoors < parts.length) parts[atWithDoors] = 'N';
   return parts.join('-');
+}
+
+function withAddOnFields(matrix: BuildMatrix, code: unknown): unknown {
+  const order = codePositions(matrix), axes = matrix.axes || [], parts = String(code ?? '').split('-');
+  const last = Math.max(-1, ...axes.filter(a => isIncludeField(matrix, a.id)).map(a => order.indexOf(a.id))), late = order.slice(last + 1);
+  if (code == null || last < 0 || !late.length || parts.length <= last) return code;
+  const owner = (position: string) => must(axes.find(a => codePositionsOf(a).includes(position)), `the field at ${position}`);
+  const letter = (position: string, value: MatrixValue | undefined) => value ? valueCodeParts(owner(position), value)[codePositionsOf(owner(position)).indexOf(position)] ?? '' : '';
+  const matches = (position: string, token: string | undefined) => owner(position).values.some(v => letter(position, v).toUpperCase() === String(token ?? '').toUpperCase());
+  const dims = matrixDimensions(matrix).length, sizeKeys = axes.filter(sizeKeyed).flatMap(a => a.values.map(v => v.code.toUpperCase()));
+  const sizeTail = (tail: string[]) => dims ? (tail.length >= 1 && tail.length <= dims && tail.every(t => /^\d+(\.\d+)?$/.test(t))) || (tail.length === 1 && sizeKeys.includes(String(tail[0]).toUpperCase())) : !tail.length;
+  const rest = parts.slice(last + 1);
+  let kept = -1;
+  for (let k = 0; k <= Math.min(late.length, rest.length) && kept < 0; k++) if (sizeTail(rest.slice(k)) && late.slice(0, k).every((pos, i) => matches(pos, rest[i]))) kept = k;
+  if (kept < 0 && rest.length <= late.length && late.slice(0, rest.length).every((pos, i) => matches(pos, rest[i]))) kept = rest.length;
+  if (kept < 0 || kept === late.length) return code;
+  const defaults = late.slice(kept).map(position => letter(position, owner(position).values.find(v => v.default) || owner(position).values[0]));
+  return [...parts.slice(0, last + 1), ...rest.slice(0, kept), ...defaults, ...rest.slice(kept)].join('-');
 }
 
 function withFinish(matrix: BuildMatrix, code: unknown): unknown {

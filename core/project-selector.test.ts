@@ -115,6 +115,12 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.equal(picker.lockReason(modBy('custom_panels'), [modBy('frame'), modBy('panels')], modItems), 'Not with Panels');
   assert.equal(picker.lockReason(modBy('doors'), [modBy('frame'), modBy('custom_panels')], modItems), 'Not with Custom Panels');
   assert.equal(picker.lockReason(modBy('custom_panels'), [modBy('frame')], modItems), '');
+  const onMotion = (id: string) => ({ id, label: 'Belt add-on', note: '', fields: [`with_${id}`], requires: ['motion'], project: id });
+  const oneBase = picker.pickItems({ ...bases, 'flying-base': { ...bases['flying-base'], parts: [...parts, onMotion('belt_addon')] } }, ['belt_addon']);
+  const addOn = oneBase.find(item => item.id === 'belt_addon') ?? assert.fail('belt add-on');
+  assert.equal(picker.lockReason(addOn, [], oneBase), 'Needs the Motion for Flying', 'an add-on one base takes names that base\'s part, not the first one listed');
+  const bothBases = picker.pickItems(Object.fromEntries(Object.entries(bases).map(([id, record]) => [id, { ...record, parts: [...parts, onMotion('belt_addon')] }])), ['belt_addon']);
+  assert.equal(picker.lockReason(bothBases.find(item => item.id === 'belt_addon') ?? assert.fail('belt add-on'), [], bothBases), 'Needs the Motion for Fixed or Motion for Flying');
   assert.deepEqual(picker.includeFields(bases['flying-base'], [by('flying-base-motion'), by('frame')]), { with_motion: 'Y', with_frame: 'Y', with_panels: 'N', with_doors: 'N' });
   assert.deepEqual(picker.pickerCrumbs(['Motion for Fixed', 'Frame'], 'Fixed', 'Fixed base'), [{ label: '2 combined projects for Fixed', fileLabel: 'Motion for Fixed and Frame' }],
     'a combined build says how many projects it combines and its printer, and its files name every project');
