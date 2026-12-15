@@ -36,6 +36,7 @@ const dataset = str('Dataset id');
 const expectedRev = num('Graph rev (stale refused)');
 const reason = str('Physical or presentation intent');
 const replaceIntent = bool('Replace protected intent');
+const scope = str('Check scope', { enum: ['scoped', 'full'], default: 'scoped' });
 const editExpectedRev = num('Rev guard: graph rev, facts rev (deflection), or facts omissionsRev (omission)');
 const config = desc('Params, sample, family, or list (default: evaluated samples)');
 const readConfig = desc('One config: sample, params, or family (default first)');
@@ -134,7 +135,7 @@ const TOOLS: ToolSpec[] = [
   }, ['dataset'], [...rules('op', GEOMETRY_OPS, { distance: ['op', 'a', 'b'], obstruction: ['op'], section: ['op'], 'free-directions': ['op'], 'geometry-status': ['op'] }, ['op', 'part']), { required: ['queries'] }]),
   toolSpec('joins_edit', false,
     'Mutate graph, declarations, revisions, or cache (affectedStages, staleCameras, stageContinuity, lint). move links after join or "rest" (bare inspect moved after a join joins it). declare-deflection uses facts rev, declare-omission uses omissionsRev. evaluate needs JOINS_PARAMETRIC_ROOT, 6 GB.', {
-    op: str('Mutation op', { enum: [...EDIT_OPS] }), dataset, expectedRev: editExpectedRev, reason, replaceIntent, join,
+    op: str('Mutation op', { enum: [...EDIT_OPS] }), dataset, expectedRev: editExpectedRev, reason, replaceIntent, scope, join,
     id: str('Join id'), set: obj('edit patch (null removes)'), after: str('move target id or "rest"'), ops: arr('batch ops', OBJ_ITEM),
     name: str('Var, position, or acceptance name'),
     type: str('set-var type', { enum: ['distance', 'spread', 'view', 'zoom', 'ground', 'spacing', 'plane', 'angle', 'direction'] }),
@@ -156,7 +157,7 @@ const TOOLS: ToolSpec[] = [
   toolSpec('joins_presentation', false,
     'Edit presentation after motion settles (returns affectedCameras). set-camera uses gizmo views (free quaternions refused, unset carries prior, rested keeps ground up, hand keeps insertion level). batch runs presentation ops only.', {
     op: str('Presentation op or batch', { enum: [...PRESENTATION_OPS, 'batch'] }),
-    dataset, expectedRev, reason, id: str('Join id'), replaceIntent,
+    dataset, expectedRev, reason, scope, id: str('Join id'), replaceIntent,
     camera: nullable('object', '{view,cover?,zoom?,focus?,projection?,heads?}', undefined, { properties: { projection: { type: 'string', enum: ['orthographic', 'perspective'] } } }),
     title: nullable('string', 'First step title'), heads: nullable('array', 'Later arrival titles', STR_ITEM),
     classes: nullable('array', 'Other class titles', STR_ITEM), copies: nullable('string', 'Remaining-copies title'), body: nullable('string', 'Step body'),
@@ -175,7 +176,7 @@ const TOOLS: ToolSpec[] = [
   }, ['id'])),
   toolSpec('joins_verify', true,
     'Read-only checks: check (OCCT sweeps, cached, propose), invariants (6), gate (invariants, compile, copy, rules), report, compile (dry-run lint, FASTENER_APPROACH_UNEVEN, refuses write:true).', {
-    mode: str('Mode', { enum: [...VERIFY_MODES] }), dataset, config,
+    mode: str('Mode', { enum: [...VERIFY_MODES] }), dataset, config, scope,
     join: str('check join id'), joins: arr('check join ids', STR_ITEM), chapter: str('check chapter'),
     propose: arr('check hypothetical writes', OBJ_ITEM), geometry: bool('check: false skips sweeps'), force: bool('check: ignore cache'),
     timeoutMs: num('check total deadline ms', { default: 600000, exclusiveMinimum: 0 }),
@@ -194,8 +195,8 @@ const TOOLS: ToolSpec[] = [
     tint: bool('false for real materials'), appearance: bool('true for untinted materials'), cover: bool('true renders chapter cover'),
   }, ['dataset']),
   toolSpec('joins_build', false,
-    `Compile graph to ${SEQUENCE_DOCUMENT} (auto-adopts first build). storeOnly:true writes store copy only.`, {
-    dataset,
+    `Compile graph to ${SEQUENCE_DOCUMENT} (auto-adopts first build, proof/gate scoped). storeOnly:true writes store copy only.`, {
+    dataset, scope,
     expectedRev: num('Graph rev (ignored when storeOnly:true)'),
     sizes: bool('Build size_playback.json (default true, storeOnly:true defaults false)'),
     storeOnly: bool('Store copy only'), arrivals: bool('storeOnly:true: false skips arrival lint'),

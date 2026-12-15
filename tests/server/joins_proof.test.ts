@@ -108,6 +108,17 @@ test('a check waits for the proofs before it', { timeout: 5000 }, async t => {
   assert.deepEqual(order, ['proof', 'started', 'check']);
 });
 
+test('a scoped proof clears the unchecked rows of the families it ran, whether keyed by family id or label', async () => {
+  enableBackgroundProof(true);
+  const dataset = 'proof-labels', both = new Map([['2WD 300|mount', 'no CAD'], ['4WD 300|mount', 'no CAD']]);
+  scheduleProof(dataset, ['mount'], async () => ({ rev: 1, unchecked: new Map(both) }));
+  await proofIdle(dataset);
+  assert.deepEqual([...proofQueue(dataset).unchecked.keys()], ['2WD 300|mount', '4WD 300|mount']);
+  scheduleProof(dataset, ['mount'], async () => ({ rev: 2, unchecked: new Map() }), { families: ['drive=2WD,frame=300'] });
+  await proofIdle(dataset);
+  assert.deepEqual([...proofQueue(dataset).unchecked.keys()], ['4WD 300|mount'], 'the family it proved is cleared, the other one stays');
+});
+
 test('a chapter camera resolves its view and zoom vars, and uses reports the chapter with the resolved value', async () => {
   const { usesOf } = await import('../../server/joins/uses.ts');
   const project = await loadProject('enclosure'), authored = structuredClone(readGraph('enclosure'));
@@ -121,4 +132,21 @@ test('a chapter camera resolves its view and zoom vars, and uses reports the cha
   const usersOf = (name: string): unknown => (usesOf(model, authored, { var: name })['users'] as { items: unknown[] }).items;
   assert.deepEqual(usersOf('chapter.view'), [{ chapter: 'Frame', field: 'camera.view', resolves: 'FRONT+RIGHT+TOP' }]);
   assert.deepEqual(usersOf('chapter.zoom'), [{ chapter: 'Frame', field: 'camera.zoom', resolves: 0.8 }]);
+});
+
+test('a scoped camera check still measures a family whose check sample is out of scope', async () => {
+  const { gateGuide } = await import('../../server/joins/gate.ts');
+  const { cameraInside } = await import('../../server/joins/camera_check.ts');
+  const { builderCamera, boxCorners } = await import('../../server/joins/framing.ts');
+  const { must } = await import('../../server/checked.ts');
+  const cube = { min: [-5, -5, -5], max: [5, 5, 5] }, eye: number[] = must(builderCamera(boxCorners(cube as never), [0, 0, 0, 1], 0.2), 'a fitted camera').camera;
+  const boxes = new Map<string, Json>([['cube', cube], ['blocker', { min: eye.map(v => v - 2), max: eye.map(v => v + 2) }]]);
+  const sample = (key: string) => ({ key, family: 'size', label: key, occIds: new Set(boxes.keys()), seat: (id: string) => ({ box: boxes.get(id), world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] }) });
+  const samples = [{ sample: sample('size=300') }], model = { project: { checkSamples: new Map([['size', sample('size=250')]]), occ: new Map() }, samples } as never;
+  const state = { visible: ['occ|cube', 'occ|blocker'], pose: {}, rotation: {}, rotationPivot: {} };
+  const doc = { format: 'monolith-sequence-doc-v2', seq: { steps: [{ key: 'fit', stageId: 'stage', focus: ['occ|cube'], views: { 0: { r: [0, 0, 0, 1], z: 0.2 } } }], groups: [], roleGroup: {}, stageOrder: ['stage'], stageTimelines: { stage: { id: 'stage', version: 1, initial: state, segments: [{ kind: 'step', stepKey: 'fit', durationMs: 500, tracks: [], visibility: { reveal: [], hide: [] } }] } } } };
+  assert.deepEqual(cameraInside(doc, model), [], 'unscoped, a size that is not the checked one is not measured');
+  assert.ok(cameraInside(doc, model, false, undefined, undefined, undefined, false, samples as never).some(hit => hit.part === 'occ|blocker'), 'the samples the caller scoped are measured');
+  const report = gateGuide(doc, undefined, { model, onlySamples: new Set(['size=300']) }) as Json;
+  assert.ok((report.failures as Json[]).some(f => f.code === 'CAMERA_INSIDE_PART'), JSON.stringify(report.failures).slice(0, 600));
 });

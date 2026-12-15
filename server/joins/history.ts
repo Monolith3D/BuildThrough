@@ -26,6 +26,8 @@ function examplesByCode(items: readonly Json[], perCode = 3, limit = EXAMPLE_LIM
 }
 
 const LINT_EXAMPLES = 5;
+const SCOPE_KEYS = ['mode', 'reason', 'impactedJoins', 'totalJoins', 'impactedBuilds', 'totalBuilds'];
+const scopeOf = (value: unknown): Json | null => isRecord(value) && typeof value['mode'] === 'string' ? Object.fromEntries(SCOPE_KEYS.filter(k => value[k] !== undefined).map(k => [k, value[k]])) : null;
 export function compileSummary(meta: Json): Json {
   const physical = recordOf(meta['physical']);
   const standing = objList(meta['standing']);
@@ -35,9 +37,11 @@ export function compileSummary(meta: Json): Json {
   const found = objList(meta['findings']);
   const examples = examplesByCode([...standing, ...found.filter(f => f['kind'] !== 'graph'), ...findings.filter(f => !accepted.some(a => a['identity'] === f['identity']))]);
   const warned = examplesByCode(warnings);
+  const scope = scopeOf(meta['scope']);
+  const clean = !standing.length && !found.length && physical['status'] !== 'incomplete';
   const out: Json = {
-    format: COMPILE_SUMMARY_FORMAT, dataset: meta['dataset'], graphRev: meta['graphRev'],
-    verdict: !standing.length && !found.length && physical['status'] !== 'incomplete' ? 'pass' : 'fail',
+    format: COMPILE_SUMMARY_FORMAT, dataset: meta['dataset'], graphRev: meta['graphRev'], ...(scope ? { scope } : {}),
+    verdict: !clean ? 'fail' : physical['status'] === 'scoped' ? 'scoped' : 'pass',
     steps: Array.isArray(meta['steps']) ? meta['steps'].length : meta['steps'], stats: meta['stats'] ?? null,
     ...(Array.isArray(meta['steps']) ? { checks: byCode(meta['steps'].map(step => ({ code: recordOf(step)['check'] }))) } : {}),
     physical: { status: physical['status'] ?? null, findings: findings.length, accepted: accepted.length, ...(accepted.some(a => a['projectWide']) ? { acceptedProjectWide: accepted.filter(a => a['projectWide']).length } : {}), byCode: byCode(findings) },
@@ -62,8 +66,9 @@ export function gateSummary(answer: Json): Json {
   const copy = recordOf(answer['copy']);
   const gate = recordOf(answer['gate']);
   const compiled = recordOf(answer['compiled']);
+  const scope = scopeOf(answer['scope']);
   return {
-    format: GATE_SUMMARY_FORMAT, rev: answer['rev'], admitted: answer['admitted'], sequenceSha: answer['sequenceSha'] ?? null, steps: answer['steps'] ?? null,
+    format: GATE_SUMMARY_FORMAT, rev: answer['rev'], ...(scope ? { scope } : {}), admitted: answer['admitted'], sequenceSha: answer['sequenceSha'] ?? null, ...(answer['scopedSequenceSha'] ? { scopedSequenceSha: answer['scopedSequenceSha'] } : {}), steps: answer['steps'] ?? null,
     invariants: { ok: invariants['ok'], violations: invariants['violations'] },
     ...(answer['compiled'] !== undefined ? { compiled: { ok: compiled['ok'], ...(compiled['refused'] !== undefined ? { refused: compiled['refused'] } : { findings: compiled['findings'] }) } } : {}),
     ...(answer['copy'] !== undefined ? { copy: { ok: copy['ok'], offences: copy['offences'], byRule: copy['byRule'] } } : {}),
@@ -95,6 +100,9 @@ function receiptsOf(file: string): ReportReceipt[] {
 
 export const reportReceipt = (history: string, kind: 'compile' | 'gate', rev: number, graphSha256: string | null): Json | null =>
   receiptsOf(reportsFile(history)).filter(r => r.kind === kind && r.rev === rev && r.graphSha256 === graphSha256).at(-1)?.summary ?? null;
+
+export const fullReportReceipt = (history: string, kind: 'compile' | 'gate', rev: number, graphSha256: string | null): Json | null =>
+  ((summary: Json | null) => summary && isRecord(summary['scope']) && summary['scope']['mode'] === 'full' ? summary : null)(reportReceipt(history, kind, rev, graphSha256));
 
 export function appendReportReceipt(history: string, kind: 'compile' | 'gate', rev: number, graphSha256: string | null, summary: Json): boolean {
   const file = reportsFile(history);

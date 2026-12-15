@@ -78,7 +78,9 @@ interface StorePaths {
   history: string;
   cache: string;
   renumber: string;
-  lean: string
+  lean: string;
+  scope: string;
+  patchCache: string
 }
 const DATASET_ID = /^[A-Za-z0-9_-]+$/;
 const isRev = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -93,7 +95,8 @@ export function storePaths(dataset: string, root = BUILDER_ROOT): StorePaths {
   return {
     dir, graph: path.join(dir, 'graph.json'), notes: path.join(dir, NOTES_FILE), sequence: path.join(dir, 'sequence.json'), report: path.join(dir, 'compile-report.json'),
     lock: path.join(state, `${dataset}.lock`), history: path.join(state, `${dataset}.history.jsonl`), cache: path.join(state, `${dataset}.geometry-cache.json`),
-    renumber: path.join(state, `${dataset}.renumber.json`), lean: path.join(state, `${dataset}.history.lean.json`),
+    renumber: path.join(state, `${dataset}.renumber.json`), lean: path.join(state, `${dataset}.history.lean.json`), scope: path.join(state, `${dataset}.scope.json`),
+    patchCache: path.join(state, `${dataset}.patch-cache.json`),
   };
 }
 

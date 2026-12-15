@@ -13,7 +13,7 @@ import { commitLock } from '../files.ts';
 import { affectedCamerasOf, affectedStagesOf, cameraEditedJoins, stageContinuityOf, stageDigest, staleCamerasOf, zoomWithoutFocusLint } from '../frames/camera_contract.ts';
 import { factsFileOf, partFactsDir } from '../part_facts.ts';
 import { areaFolderRel, builderFile, sourceFile } from '../project_files.ts';
-import { acceptanceHistoryDigest, appendReportReceipt, compileSummary, gateSummary, readReceipts, reportReceipt } from './history.ts';
+import { acceptanceHistoryDigest, appendReportReceipt, compileSummary, fullReportReceipt, gateSummary, readReceipts } from './history.ts';
 import { frameCopies } from './camera_check.ts';
 import { cameraData } from './camera_data.ts';
 import { type CompileResult, builderBeatMs, compileGraph, layoutCopyGrids, partNamesOf } from './compile.ts';
@@ -21,7 +21,7 @@ import { type CopyContext, type CopyOffence, PART_NAMES_MARKER, assertAuthoredCo
 import { buildSources, geometryEngine } from './engine.ts';
 import { EvaluationFailed, listEvaluations, runEvaluation } from './evaluate.ts';
 import { declareDeflection, declareOmission, deflectionRev, listDeflections, listOmissions, removeDeflection, removeOmission } from './declarations.ts';
-import { type GateFailure, type SupportEvidence, GATE_RULES, gateAgainstServed, gateCompiledGuide, supportFromProofRows } from './gate.ts';
+import { type GateFailure, type GateScope, type SupportEvidence, GATE_RULES, gateAgainstServed, gateCompiledGuide, supportFromProofRows } from './gate.ts';
 import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedBy, acceptedPhysicalIssue, cachedAnswers, checkJoins, closeSession, freeDirections, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
 import { groundFacesOf } from './ground.ts';
 import { type LintFinding, hardwareLint } from './hardware_lint.ts';
@@ -30,11 +30,13 @@ import { withLock } from './locks.ts';
 import { openPlaybackRig } from './mesh_library.ts';
 import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, baseRefs, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeCovers, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, physicalOf, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
 import { playedOverlaps } from './played_overlap.ts';
+import { type PatchCache, type PatchDeps, buildPatchCache, tryIncrementalBuild, validPatchCache, writePatchCache } from './patch.ts';
 import { type Params, type Project, type Sample, BUILDER_ROOT, Unevaluated, covered, familyLabel, fileStamp, guideSamples, hardwareOf, loadProject, matrixFileOf, modelsAt, paramsKey, pickSamples, registryRow, rowFolder } from './project.ts';
 import { backgroundProofEnabled, proofIdle, proofQueue, runProof, scheduleProof } from './proof.ts';
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
 import { differences, instanceKey, windowKey } from './repeat.ts';
 import { type GraphModel, type MechanicsModel, type SampleModel, buildMechanics, closeNames, dirText, finishModel, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, selectorText, structure, suppliedFormOf } from './resolve.ts';
+import { type AuthoringScope, computeSpatialScope, diffBaselineSamples, parseScope, readScopeBaseline, writeScopeBaseline } from './scope.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
 import { type SizePlayback, sizeFiles, sizePlayback } from './sizes.ts';
 import { buildSources as nativeBuildSources, fileSha, occtPython } from './solidcraft.ts';
@@ -79,6 +81,7 @@ const withProblems = <T>(fn: (problems: Problem[]) => T): T => {
 const requireRev = (req: Request, graph: Graph, op: 'renumber' | 'build'): void => {
   if (req['expectedRev'] !== graph.rev) refuse('STALE_REVISION', `${op} names expectedRev, the graph revision it ${op}s (now ${graph.rev})`, { alternatives: [`resend with expectedRev ${graph.rev}`] });
 };
+const filterChecked = (c: Checked, keep: (p: Problem) => boolean): Checked => ({ ...c, problems: c.problems.filter(keep), errors: c.errors.filter(keep), warnings: c.warnings.filter(keep), raw: c.raw.filter(keep) });
 
 const problemKey = (p: Problem): string => `${p.code}|${p.join ?? ''}|${p.sample ?? ''}|${p.subject ?? p.message.replace(/ (in|at) [A-Z][\w]* \d+x\d+x\d+/g, '')}`;
 function newForwardProblems(before: readonly ForwardIdentity[], after: readonly ForwardIdentity[], problems: () => Problem[], migrating: boolean): Problem[] {
@@ -124,9 +127,8 @@ function samplesOf(project: Project, wanted: unknown): Sample[] {
   }
 }
 
-function unknownParts(project: Project, graph: Graph): Problem[] {
+function unknownParts(project: Project, graph: Graph, samples = project.samples.filter(s => covered(graph.covers, s)), onlyJoins?: ReadonlySet<string>): Problem[] {
   const out: Problem[] = [];
-  const samples = project.samples.filter(s => covered(graph.covers, s));
   const check = (sel: Selector, where: string, join?: string) => {
     if (join !== undefined && sel.position && !graph.positions[sel.position]) return;
     if (join !== undefined && (sel.seatedIn || sel.along)) {
@@ -137,7 +139,7 @@ function unknownParts(project: Project, graph: Graph): Problem[] {
     }
     if (!samples.some(b => resolveSelector(project, graph, b, sel).length > 0)) out.push({ code: 'UNKNOWN_PART', ...(join !== undefined ? { join } : {}), message: `${where}: ${selectorText(sel)} names no part at any configuration${graph.covers ? ' the guide covers' : ''}`, alternatives: closeNames(project, sel.position ? (graph.positions[sel.position] ?? sel) : sel) });
   };
-  for (const j of graph.joins) {
+  for (const j of graph.joins) if (!onlyJoins || onlyJoins.has(j.id)) {
     baseRefs(j).forEach((ref, i) => {
       if ('part' in ref) check(ref.part, Array.isArray(j.base) ? `base[${i}]` : 'base', j.id);
     });
@@ -147,7 +149,7 @@ function unknownParts(project: Project, graph: Graph): Problem[] {
       (input.stack ?? []).forEach((s, k) => check(s, `inputs[${i}].stack[${k}]`, j.id));
     });
   }
-  for (const [name, sel] of Object.entries(graph.positions)) check(sel, `position ${name}`);
+  if (!onlyJoins) for (const [name, sel] of Object.entries(graph.positions)) check(sel, `position ${name}`);
   return out;
 }
 
@@ -191,6 +193,75 @@ export function checkGraph(project: Project, graph: Graph): Checked {
   return cloneChecked(checked);
 }
 export const checkCounters = { fresh: 0 };
+
+function scopedCheckGraph(project: Project, graph: Graph, scope: AuthoringScope, exact = false): Checked {
+  if (scope.mode === 'full') return checkGraph(project, graph);
+  const keep = (p: Problem): boolean => !p.join || scope.joins.has(p.join);
+  const hit = exact ? null : cachedCheckedOf(project, graph);
+  if (hit) return filterChecked(hit, keep);
+  if (scope.samples.length >= guideSamples(project, graph.covers).length) return filterChecked(checkGraph(project, graph), keep);
+  const base = sharingParts(() => buildMechanics(project, graph, scope.samples), occTable(project));
+  return filterChecked(finishChecked(base, [...unknownParts(project, graph, scope.samples, scope.joins), ...omittedInUse(base.model)], {}, graph), keep);
+}
+
+const patchDepsOf = (project: Project): PatchDeps => ({
+  checkSamples(graph, samples, joins, shared) {
+    const text = mechanicalKey(graph);
+    const base = shared && shared.text === text ? shared.base : sharingParts(() => buildMechanics(project, graph, samples), occTable(project));
+    return { checked: finishChecked(base, [...unknownParts(project, graph, samples, joins), ...omittedInUse(base.model)], {}, graph), base, text };
+  },
+  validateSequence,
+});
+
+type BaselineUse = 'verify' | 'build';
+function buildCacheScope(project: Project, dataset: string, graph: Graph, requested: ReturnType<typeof parseScope>, allSamples: readonly Sample[]): AuthoringScope | null {
+  const valid = validPatchCache(project, dataset, graph, storedGraphSha(dataset), allSamples);
+  return valid ? computeSpatialScope(project, valid.beforeGraph, graph, { requested, reason: 'build-cache-impact' }) : null;
+}
+
+function resolveBaselineScope(project: Project, dataset: string, graph: Graph, req: Request, use: BaselineUse = 'verify'): AuthoringScope {
+  const requested = parseScope(req['scope']);
+  const full = (reason: string): AuthoringScope => computeSpatialScope(project, null, graph, { requested: 'full', reason });
+  if (requested === 'full') return full('explicit-full');
+  const allSamples = guideSamples(project, graph.covers);
+  if (use === 'build') {
+    const cached = buildCacheScope(project, dataset, graph, requested, allSamples);
+    if (cached) return cached;
+  }
+  const baseline = readScopeBaseline(dataset);
+  if (!baseline) return full('no-baseline');
+  if (baseline.hasGlobalFailure) return full('open-global-failure');
+  const nonMatrixChanged = baseline.nonMatrixContentHash !== undefined && project.nonMatrixContentHash !== undefined ? baseline.nonMatrixContentHash !== project.nonMatrixContentHash : baseline.contentHash !== project.contentHash;
+  if (nonMatrixChanged || baseline.directionalHash !== (project.directionalHash ?? '') || (baseline.proofInputIdentity && baseline.proofInputIdentity !== proofInputIdentity(project, true))) return full('project-inputs-changed');
+  const currentSha = storedGraphSha(dataset);
+  if (baseline.rev === graph.rev && baseline.graphSha && currentSha && baseline.graphSha !== currentSha) return full('graph-rewritten-same-rev');
+  const before = baseline.rev === graph.rev ? { graph, sha256: currentSha } : graphAt(dataset, graph, baseline.rev);
+  if (!before) return full('baseline-rev-unavailable');
+  if (baseline.graphSha && before.sha256 && baseline.graphSha !== before.sha256) return full('baseline-graph-mismatch');
+  const { newSamples, newParts, changedSamples, removedSamples } = diffBaselineSamples(project, baseline, allSamples, project.samples);
+  if (removedSamples.size) return full('samples-removed');
+  if (changedSamples.size) return full('samples-changed');
+  if (baseline.contentHash !== project.contentHash && !newSamples.size) return full('matrix-changed');
+  if (newSamples.size && !newParts.size) return full('new-samples-unscoped');
+  const known = new Set(graph.joins.map(j => j.id));
+  const open = (baseline.openFailureJoins ?? []).filter(id => known.has(id));
+  return computeSpatialScope(project, before.graph, graph, { requested, seedJoins: open, seedParts: newParts, newSampleKeys: newSamples, forceFamilies: baseline.openFailureFamilies ?? [], reason: newSamples.size ? 'config-and-graph-impact' : open.length ? 'open-failures-and-graph-impact' : 'spatial-impact' });
+}
+
+const gateScopeOf = (scope?: AuthoringScope): GateScope | undefined =>
+  scope?.mode === 'scoped' ? { onlyJoins: scope.joins, onlySamples: new Set(scope.samples.map(s => s.key)) } : undefined;
+
+function filterInvariants(report: InvariantReport, scope: AuthoringScope): InvariantReport {
+  if (scope.mode !== 'scoped') return report;
+  const keep = (v: Violation): boolean => !v.join || scope.joins.has(v.join);
+  const violations = report.violations.filter(keep);
+  const information = report.information.filter(keep);
+  const invariants = Object.fromEntries(([1, 2, 3, 4, 5, 6] as const).map(n => {
+    const vc = violations.filter(x => x.invariant === n).length;
+    return [n, { ok: vc === 0, violations: vc, information: information.filter(x => x.invariant === n).length }];
+  })) as InvariantReport['invariants'];
+  return { ...report, ok: violations.length === 0, invariants, violations, information };
+}
 
 function omittedInUse(model: GraphModel): Problem[] {
   const out: Problem[] = [], seen = new Set<string>();
@@ -778,11 +849,17 @@ function proofSummary(project: Project, checked: Checked, only?: string): Json {
   });
   return { background: backgroundProofEnabled(), running: q.running, ...(q.last ? { last: q.last } : {}), families };
 }
-async function proveLatest(dataset: string): Promise<{ rev: number; unchecked: Map<string, string> }> {
+async function proveLatest(dataset: string, onlyJoins?: readonly string[], onlyFamilies?: readonly string[]): Promise<{ rev: number; unchecked: Map<string, string> }> {
   const project = await loadProject(dataset);
   const graph = readGraph(dataset);
-  const checked = checkGraph(project, graph);
-  const r = await checkJoins(project, checked.model, checked.model.walk, [...project.checkSamples.keys()], { timeoutMs: 3600000, arrivalTimeoutMs: 600000 });
+  const allSamples = guideSamples(project, graph.covers);
+  const picked = onlyFamilies?.length ? allSamples.filter(s => onlyFamilies.includes(s.family)) : allSamples;
+  const checked = onlyJoins?.length && picked.length < allSamples.length
+    ? scopedCheckGraph(project, graph, { mode: 'scoped', reason: 'background-proof', joins: new Set(onlyJoins), graphJoins: new Set(onlyJoins), spatialJoins: new Set(), samples: picked, families: new Set(picked.map(s => s.family)), totalJoins: graph.joins.length, totalBuilds: allSamples.length, report: () => ({ mode: 'scoped', reason: 'background-proof', impactedJoins: onlyJoins.length, totalJoins: graph.joins.length, impactedBuilds: picked.length, totalBuilds: allSamples.length }) })
+    : checkGraph(project, graph);
+  const joins = onlyJoins?.length ? checked.model.walk.filter(id => onlyJoins.includes(id)) : checked.model.walk;
+  const families = onlyFamilies?.length ? [...onlyFamilies] : [...project.checkSamples.keys()];
+  const r = await checkJoins(project, checked.model, joins, families, { timeoutMs: 3600000, arrivalTimeoutMs: 600000 });
   const unchecked = new Map<string, string>();
   for (const x of r['results'] as { family: string; join: string; status: string; arrivals: { reason?: string }[]; notRun?: boolean }[]) if (x.status === 'unchecked') unchecked.set(`${x.family}|${x.join}`, x.notRun ? 'not run within the budget' : (x.arrivals.find(a => a.reason)?.reason ?? 'unchecked').slice(0, 200));
   return { rev: graph.rev, unchecked };
@@ -790,7 +867,7 @@ async function proveLatest(dataset: string): Promise<{ rev: number; unchecked: M
 
 const proofSourceCache = new WeakMap<Project, { key: string; files: string[]; missing: string[]; stamps: string[] }>();
 
-export function proofInputIdentity(project: Project): string {
+export function proofInputIdentity(project: Project, forScope = false): string {
   const row = registryRow(project.dataset, project.root);
   const base = rowFolder(row, project.root);
   const paths = storePaths(project.dataset, project.root);
@@ -838,6 +915,10 @@ export function proofInputIdentity(project: Project): string {
       proofSourceCache.set(project, { key: sourceKey, files: list, missing: [...missing], stamps: list.map(fileStamp) });
     }
   }
+  if (forScope) {
+    files.delete(matrixFileOf(row, project.root));
+    files.delete(paths.history);
+  }
   const digests = [...files].sort().map(file => {
     if (file === paths.history) return [file, acceptanceHistoryDigest(file)];
     try { return [file, fileSha(file)]; } catch { return [file, 'missing']; }
@@ -880,8 +961,10 @@ const freshReferenceProblems = (before: Graph, after: Graph): Problem[] => {
   const standing = new Set(referenceProblems(before).map(p => p.message));
   return referenceProblems(after).filter(p => !standing.has(p.message));
 };
-export function resolveGraph(project: Project, graph: Graph): { checked: Checked } | { unresolved: Problem } {
-  try { return { checked: checkGraph(project, graph) }; } catch (error) {
+export function resolveGraph(project: Project, graph: Graph, scope?: AuthoringScope): { checked: Checked } | { unresolved: Problem } {
+  try {
+    return { checked: scope && scope.mode === 'scoped' ? scopedCheckGraph(project, graph, scope) : checkGraph(project, graph) };
+  } catch (error) {
     if (error instanceof Refused) throw error;
     return { unresolved: { code: 'GRAPH_UNRESOLVED', message: `the graph cannot be resolved: ${errMsg(error)}`, alternatives: ['change or undo the joins this write touched, then read graph again'] } };
   }
@@ -940,14 +1023,24 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   if (typeof expected !== 'number') refuse('STALE_REVISION', `every write names expectedRev, the revision it was made against (now ${graph.rev})`);
   if (expected !== graph.rev) throw new StaleRevision(graph.rev, expected);
   if (!reason) refuse('WRITE_REASON_REQUIRED', 'Every graph write records reason: the physical purpose or presentation intent of this change');
+  const requestedScope = parseScope(req['scope']);
+  const warmBefore = cachedCheckedOf(project, graph);
+  let writeScope: AuthoringScope | null = null;
+  if (requestedScope !== 'full' && op !== 'set-covers' && op !== 'set-acceptance' && op !== 'set-var') {
+    try {
+      const preview = applyOp(graph, req, warmBefore?.model ?? null, []);
+      writeScope = computeSpatialScope(project, graph, preview.graph, { requested: requestedScope, seedJoins: [...preview.touched, ...(preview.presentation ?? [])], beforeModel: warmBefore?.model ?? null, reason: 'write-spatial-impact' });
+    } catch { writeScope = null; }
+  }
   const tb = clock();
-  let before = ((read: ReturnType<typeof resolveGraph>) => 'checked' in read ? read.checked : null)(resolveGraph(project, graph));
+  let before = warmBefore ?? ((read: ReturnType<typeof resolveGraph>) => 'checked' in read ? read.checked : null)(resolveGraph(project, graph, writeScope ?? undefined));
   const resolvedBefore = !!before;
   timings['checkBefore'] = ms(tb);
   const inputIdentity = proofInputIdentity(project);
   const copy: CopyOffence[] = [];
   const applied = applyOp(graph, req, before?.model ?? null, copy);
   const touched = applied.touched;
+  writeScope ??= computeSpatialScope(project, graph, applied.graph, { requested: requestedScope, seedJoins: [...touched, ...(applied.presentation ?? [])], beforeModel: before?.model ?? null, reason: 'write-spatial-impact' });
   const stood = new Set(storedRuleBreakingViews(graph).values());
   const added = [...storedRuleBreakingViews(applied.graph)].filter(([, view]) => !stood.has(view));
   if (added.length) throw new Refused(added.map(([at, view]) => (at.endsWith('.cover.view') ? notCoverProblem : notGizmoProblem)(at, JSON.parse(view), undefined, true)));
@@ -963,14 +1056,14 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   timings['reverse'] = ms(tr);
   const references = freshReferenceProblems(graph, applied.graph);
   collected.add('reference', references);
-  const enforced = (r: InvariantReport) => r.violations.filter(x => x.invariant !== 3 && x.invariant !== 4);
+  const enforced = (r: InvariantReport) => filterInvariants(r, writeScope).violations.filter(x => x.invariant !== 3 && x.invariant !== 4);
   const invariantsAt = (c: Checked, g: Graph): InvariantReport => checkInvariants(c.model, g, {}, c.kept.invariants ??= modelInvariants(c.model));
   const standing = new Set((before?.raw ?? []).map(problemKey));
   const standingViolations = new Set(before ? enforced(invariantsAt(before, graph)).map(violationKey) : []);
   const partsBefore = (before?.model.samples ?? []).flatMap(sm => touched.flatMap(id => (sm.nodes.get(id)?.instances ?? []).flatMap(instance => instance.partsAfter)));
-  const stagesBefore = before ? stageDigest(before.model) : null;
+  const stagesBefore = before ? stageDigest(writeScope.mode === 'scoped' && before.model.samples.length > writeScope.samples.length ? { ...before.model, samples: modelsAt(before.model.samples, writeScope.samples) } : before.model) : null;
   before = null;
-  const afterRead = resolveGraph(project, applied.graph);
+  const afterRead = resolveGraph(project, applied.graph, writeScope);
   const checked = 'checked' in afterRead ? afterRead.checked : null;
   const keys = { problems: references.map(problemKey), invariants: [] as string[] };
   const freshViolationsOf = (r: InvariantReport) => enforced(r).filter(x => !standingViolations.has(violationKey(x)));
@@ -993,7 +1086,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
     copy.push(...authoredCopyOffences({}, project, graph, checked.model, [...touched, ...(applied.presentation ?? [])]));
     collected.add('copy', copy);
     unmatched.push(...fillAcceptances(graph, applied.graph, checked.model, () => {
-      const current = physicalIssues(proofOf(project, checked.model, proofQueue(dataset).unchecked));
+      const current = physicalIssues(proofOf(project, checked.model, proofQueue(dataset).unchecked, undefined, writeScope.mode === 'scoped' ? writeScope.joins : undefined, writeScope.mode === 'scoped' ? writeScope.families : undefined));
       const accept = acceptanceLookup(checked.model);
       physical['accepted'] = current.flatMap(issue => {
         const by = acceptedPhysicalIssue(checked.model, issue, [], accept);
@@ -1015,7 +1108,10 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
     Object.assign(record, { touched, physical, physicalInputs: inputIdentity, anchors: { joins: touched, parts: [...parts].sort(), positions: Object.keys({ ...graph.positions, ...applied.graph.positions }).filter(k => JSON.stringify(graph.positions[k]) !== JSON.stringify(applied.graph.positions[k])), presentation: applied.presentation ?? [] } });
     return applied.graph;
   }, record);
-  if (checked) scheduleProof(dataset, touched, () => proveLatest(dataset));
+  if (checked) {
+    const scoped = writeScope.mode === 'scoped', proofJoins = scoped ? [...writeScope.joins] : touched;
+    scheduleProof(dataset, proofJoins, run => proveLatest(dataset, run.joins ?? undefined, run.families ?? undefined), { joins: scoped ? proofJoins : null, families: scoped ? [...writeScope.families] : null });
+  }
   const tm = clock();
   const migration = checked ? migrationOf(applied.graph, checked.model, supplied, false) : {};
   timings['migration'] = ms(tm);
@@ -1029,8 +1125,8 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const lint = checked ? lintFindings([...hardwareLint(checked.model, touched, applied.graph), ...zoomWithoutFocusLint(applied.graph, camEdited, checked.model)], checked.model) : [];
   timings['lint'] = ms(tlint);
   return {
-    rev: committed.rev, touched, ...(applied.promotion ? { promotion: applied.promotion } : {}), ...(affectedCameras.length ? { affectedCameras } : {}), ...(staleCameras.length ? { staleCameras } : {}), ...(affectedStages.length ? { affectedStages } : {}), ...(stageContinuity.length ? { stageContinuity } : {}),
-    warnings: checked?.warnings ?? [], standing: checked?.errors ?? [], ...migration, physical, findings: collected.finish(checked?.model ?? (resolvedBefore ? checkGraph(project, graph).model : null)), ...(lint.length ? { lint } : {}),
+    rev: committed.rev, touched, scope: writeScope.report(), ...(applied.promotion ? { promotion: applied.promotion } : {}), ...(affectedCameras.length ? { affectedCameras } : {}), ...(staleCameras.length ? { staleCameras } : {}), ...(affectedStages.length ? { affectedStages } : {}), ...(stageContinuity.length ? { stageContinuity } : {}),
+    warnings: checked?.warnings ?? [], standing: checked?.errors ?? [], ...migration, physical, findings: collected.finish(checked?.model ?? (resolvedBefore ? scopedCheckGraph(project, graph, writeScope).model : null)), ...(lint.length ? { lint } : {}),
     ...(checked ? { summary: familySummaries(checked.model), stale: await geometryStatus(project, checked.model, touched) } : {}), proof: physical['status'],
   };
 }
@@ -1070,13 +1166,45 @@ async function handleCamera(project: Project, graph: Graph, op: string, req: Req
   return looked;
 }
 
+const compactScope = (scope: AuthoringScope): Json => {
+  const r = scope.report();
+  return { mode: r.mode, reason: r.reason, impactedJoins: r.impactedJoins, totalJoins: r.totalJoins, impactedBuilds: r.impactedBuilds, totalBuilds: r.totalBuilds };
+};
+
+export type OpenFailures = { joins: Set<string>; families: Set<string>; global: boolean };
+export function openFailuresOf(project: Project, graph: Graph, lists: { join?: string | undefined; step?: string | null | undefined; sample?: string | undefined }[][], stepJoin: ReadonlyMap<string, string>): OpenFailures {
+  const joins = new Set<string>();
+  const families = new Set<string>();
+  const knownJoins = new Set(graph.joins.map(j => j.id));
+  const familiesOf = new Map<string, Set<string>>();
+  for (const s of guideSamples(project, graph.covers)) for (const name of [s.key, s.label, s.code, s.family, familyLabel(s.family)]) if (name) into(familiesOf, name, () => new Set<string>()).add(s.family);
+  let global = false;
+  const sampleFamilies = (sample: string): string[] | null => {
+    const hits = familiesOf.has(sample) ? [familiesOf.get(sample)] : sample.split(', ').map(part => familiesOf.get(part));
+    return hits.every(Boolean) ? hits.flatMap(hit => [...hit ?? []]) : null;
+  };
+  for (const list of lists) for (const f of list) {
+    const join = f.join || (f.step ? stepJoin.get(f.step) : undefined);
+    if (join && knownJoins.has(join)) joins.add(join); else global = true;
+    if (!f.sample) continue;
+    const found = sampleFamilies(f.sample);
+    if (found) for (const family of found) families.add(family); else global = true;
+  }
+  return { joins, families, global };
+}
+
 async function handleGate(project: Project, dataset: string, graph: Graph, pinnedGraphSha: string | null, req: Request, timings: Record<string, number>): Promise<Json> {
+  const gateInputs = proofInputIdentity(project, true);
+  const scope = resolveBaselineScope(project, dataset, graph, req);
   const ti = clock();
-  const checked = checkGraph(project, graph);
-  const invariants = invariantsOf(checked, graph);
+  const checked = scopedCheckGraph(project, graph, scope, true);
+  const invariants = filterInvariants(invariantsOf(checked, graph), scope);
   timings['invariants'] = ms(ti);
   const limit = Math.max(0, Number(req['limit'] ?? 50));
   const lists: Json = { invariants: invariants.violations };
+  const remember = (open: OpenFailures): void => {
+    if (scope.mode === 'full') writeScopeBaseline(dataset, project, graph.rev, pinnedGraphSha, { proofInputIdentity: gateInputs, openFailureJoins: open.joins, openFailureFamilies: open.families, hasGlobalFailure: open.global });
+  };
   const gated = (out: Json): Json => {
     appendReportReceipt(storePaths(dataset).history, 'gate', graph.rev, pinnedGraphSha, gateSummary(out));
     if (req['full'] !== true) return out;
@@ -1090,22 +1218,31 @@ async function handleGate(project: Project, dataset: string, graph: Graph, pinne
   };
   const invariantPart = { ok: invariants.ok, invariants: invariants.invariants, violations: invariants.violations.length, first: invariants.violations.slice(0, limit), information: invariants.information };
   let built: Awaited<ReturnType<typeof compileNow>>;
-  try { built = await compileNow(project, graph, timings, { checked }); } catch (error) {
+  try { built = await compileNow(project, graph, timings, { scope, checked }); } catch (error) {
     if (!(error instanceof Refused)) throw error;
     lists['compiled'] = error.problems;
-    return gated({ rev: graph.rev, graphFormat: GRAPH_FORMAT, admitted: false, invariants: invariantPart, compiled: { ok: false, refused: error.problems.length, first: error.problems.slice(0, limit) } });
+    remember({ joins: new Set(), families: new Set(), global: true });
+    return gated({ rev: graph.rev, graphFormat: GRAPH_FORMAT, scope: scope.report(), admitted: false, invariants: invariantPart, compiled: { ok: false, refused: error.problems.length, first: error.problems.slice(0, limit) } });
   }
   const copy = built.meta.findings.filter(f => f.kind === 'copy') as (Finding & CopyOffence)[];
   const found = built.meta.findings.filter(f => f.kind !== 'copy');
   if (found.length) lists['compiled'] = found;
   const tq = clock();
-  const report = await gateCompiledGuide(built.doc, graph, project, undefined, { doc: built.doc, steps: built.meta.steps }, built.checked.model, built.support);
+  const report = await gateCompiledGuide(built.doc, graph, project, undefined, { doc: built.doc, steps: built.meta.steps }, built.checked.model, built.support, gateScopeOf(scope));
   timings['gate'] = ms(tq);
+  const physical = built.meta['physical'] as { findings: PhysicalIssue[]; accepted: { identity: string }[] } | undefined;
+  const acceptedIds = new Set((physical?.accepted ?? []).map(a => a.identity));
+  const stepJoin = new Map(built.meta.steps.map(st => [st.key, st.join]));
+  const open = openFailuresOf(project, graph, [
+    invariants.violations, found, copy, report.failures.filter(f => f.severity !== 'info'), report.findings.filter(f => f.severity === 'unproven' && !f.accepted),
+    (physical?.findings ?? []).filter(f => !acceptedIds.has(f.identity)),
+  ], stepJoin);
+  remember(open);
   const byRule = (list: { rule: string }[], rules: readonly string[]): Record<string, number> => Object.fromEntries(rules.map((r): [string, number] => [r, list.filter(x => x.rule === r).length]).filter(([, n]) => n || rules === GATE_RULES));
   Object.assign(lists, { copy, failures: report.failures, findings: report.findings });
   return gated({
-    rev: graph.rev, graphFormat: GRAPH_FORMAT, admitted: invariants.ok && !found.length && !copy.length && report.ok, invariants: invariantPart,
-    sequenceSha: report.sequenceSha, steps: built.meta.steps.length,
+    rev: graph.rev, graphFormat: GRAPH_FORMAT, scope: scope.report(), admitted: invariants.ok && !found.length && !copy.length && report.ok, invariants: invariantPart,
+    sequenceSha: scope.mode === 'full' ? report.sequenceSha : null, ...(scope.mode === 'scoped' ? { scopedSequenceSha: report.sequenceSha } : {}), steps: built.meta.steps.length,
     ...(found.length ? { compiled: { ok: false, findings: found.length, first: found.slice(0, limit) } } : {}),
     copy: { ok: !copy.length, offences: copy.length, byRule: byRule(copy, [...new Set(copy.map(o => o.rule))]), first: copy.slice(0, limit) },
     gate: { ok: report.ok, status: report.status, rules: report.rules, failures: report.failures.length, findings: report.findings.length, byRule: byRule(report.failures, GATE_RULES), first: report.failures.slice(0, limit), unproven: report.findings.filter(f => f.severity === 'unproven').slice(0, limit), accepted: report.findings.filter(f => f.accepted).slice(0, limit) },
@@ -1119,13 +1256,14 @@ async function handleCompile(project: Project, dataset: string, graph: Graph, pi
     if (req['write'] !== false) refuse('BAD_SHAPE', 'compile of a past revision regenerates its report and writes nothing: pass write: false');
     const past = Number.isInteger(rev) ? graphAt(dataset, graph, rev) : null;
     if (!past) refuse('UNKNOWN_REVISION', `${dataset} has no revision ${String(req['rev'])} its history can read back (it is at ${graph.rev})`);
-    const kept = req['report'] === 'full' ? null : reportReceipt(storePaths(dataset).history, 'compile', rev, past.sha256);
+    const kept = req['report'] === 'full' ? null : fullReportReceipt(storePaths(dataset).history, 'compile', rev, past.sha256);
     if (kept) return { rev, kept: true, ...kept };
     const regenerated = await compileNow(project, { ...past.graph, rev }, timings, req['arrivals'] !== false ? { arrivals: 'all' } : {});
     return { rev, regenerated: true, ...(req['report'] === 'full' ? regenerated.meta : compileSummary(regenerated.meta)) };
   }
   for (const flag of ['arrivals', 'sizes'] as const) if (req[flag] !== undefined && typeof req[flag] !== 'boolean') refuse('BAD_SHAPE', `compile ${flag} is true or false`);
-  const built = await compileNow(project, graph, timings, { keep: true, ...(onProgress ? { onProgress } : {}), ...(req['arrivals'] !== false ? { arrivals: 'all' as const } : {}) });
+  const scope = resolveBaselineScope(project, dataset, graph, req);
+  const built = await compileNow(project, graph, timings, { keep: true, scope, ...(onProgress ? { onProgress } : {}), ...(req['arrivals'] !== false ? { arrivals: 'all' as const } : {}) });
   if (req['sizes'] === true && req['write'] === false) refuse('BAD_SHAPE', 'compile sizes: true writes the size playback, so it needs write');
   const sizes = req['sizes'] === true ? await sizesNow(project, graph, timings, built, false) : null;
   const paths = storePaths(dataset);
@@ -1138,9 +1276,10 @@ async function handleCompile(project: Project, dataset: string, graph: Graph, pi
     writeOutput(paths.report, summary);
     if (sizes) writeOutput(sizeFile, sizes.doc);
     appendReportReceipt(paths.history, 'compile', graph.rev, pinnedGraphSha, summary);
+    if (scope.mode === 'full' && !project.space.dimensions.length) writePatchCache(dataset, buildPatchCache(project, graph, pinnedGraphSha, built.doc, built.guide));
   });
   timings['write'] = ms(t4);
-  return { rev: graph.rev, sequence: req['write'] !== false ? paths.sequence : null, ...(sizes ? { sizePlayback: sizeFile } : {}), ...(req['report'] === 'full' ? built.meta : summary) };
+  return { rev: graph.rev, scope: scope.report(), sequence: req['write'] !== false ? paths.sequence : null, ...(sizes ? { sizePlayback: sizeFile } : {}), ...(req['report'] === 'full' ? built.meta : summary) };
 }
 
 async function handleEvaluate(project: Project, dataset: string, req: Request, timings: Record<string, number>): Promise<Json> {
@@ -1306,31 +1445,48 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         return answer({ rev: graph.rev, problems: checked.problems, ...migrationOf(graph, checked.model, j => suppliedFormOf(project, graph, j), true), families: familySummaries(checked.model, b => asked.has(b) ? { missingParts: missingParts(project, b) } : {}), proof: proofSummary(project, checked) });
       }
       case 'check': {
-        let target = graph, touched: string[] = [];
+        const requestedScope = parseScope(req['scope']);
+        let target = graph;
+        let touched: string[] = [];
+        let checkScope: AuthoringScope | null = null;
         if (req['propose'] !== undefined) {
-          const base = checkGraph(project, graph);
-          const seq = runOpSequence(graph, req['propose'], base.model, { prefix: 'propose', allowBatch: true, emptyMessage: 'propose needs a list of write requests (add, edit, delete, move, set-position, batch)', badOpMessage: (i: number) => `propose op ${i} is not a graph write (${[...WRITE_OPS].join(', ')})` });
+          const warm = cachedCheckedOf(project, graph);
+          const proposeOpts = { prefix: 'propose', allowBatch: true, emptyMessage: 'propose needs a list of write requests (add, edit, delete, move, set-position, batch)', badOpMessage: (i: number) => `propose op ${i} is not a graph write (${[...WRITE_OPS].join(', ')})` };
+          if (requestedScope !== 'full' && req['config'] === undefined) {
+            try {
+              const pre = runOpSequence(graph, req['propose'], warm?.model ?? null, proposeOpts);
+              checkScope = computeSpatialScope(project, graph, pre.graph, { requested: requestedScope, seedJoins: pre.touched, beforeModel: warm?.model ?? null, reason: 'propose-spatial-impact' });
+            } catch { checkScope = null; }
+          }
+          const base = warm ?? (checkScope ? scopedCheckGraph(project, graph, checkScope) : checkGraph(project, graph));
+          const seq = runOpSequence(graph, req['propose'], base.model, proposeOpts);
           const badRefs = freshReferenceProblems(graph, seq.graph);
           if (badRefs.length) throw new Refused(badRefs);
+          checkScope ??= req['config'] === undefined ? computeSpatialScope(project, graph, seq.graph, { requested: requestedScope, seedJoins: seq.touched, beforeModel: base.model, reason: 'propose-spatial-impact' }) : null;
           const standing = new Set(base.errors.map(problemKey));
-          const fresh = checkGraph(project, seq.graph).errors.filter(p => !standing.has(problemKey(p)));
+          const afterChecked = checkScope ? scopedCheckGraph(project, seq.graph, checkScope) : checkGraph(project, seq.graph);
+          const fresh = afterChecked.errors.filter(p => !standing.has(problemKey(p)));
           if (fresh.length) throw new Refused(fresh);
           target = seq.graph;
           touched = [...new Set(seq.touched)];
+        } else if (typeof req['chapter'] !== 'string' && !Array.isArray(req['joins']) && req['join'] === undefined && req['config'] === undefined) {
+          checkScope = resolveBaselineScope(project, dataset, graph, req);
         }
-        const checked = checkGraph(project, target);
+        const checked = checkScope ? scopedCheckGraph(project, target, checkScope) : checkGraph(project, target);
         if (req['propose'] !== undefined) assertAuthoredCopy({}, project, graph, checked.model, touched);
-        if (req['geometry'] === false) return answer({ rev: graph.rev, proposed: true, committed: false, touched, proposedGraph: target, physical: { status: 'incomplete', measured: [] }, problems: checked.problems });
-        const families = [...new Set(samplesOf(project, req['config']).map(s => s.family))];
+        if (req['geometry'] === false) return answer({ rev: graph.rev, proposed: true, committed: false, touched, ...(checkScope ? { scope: checkScope.report() } : {}), proposedGraph: target, physical: { status: 'incomplete', measured: [] }, problems: checked.problems });
+        const families = checkScope?.mode === 'scoped' ? [...checkScope.families] : [...new Set(samplesOf(project, req['config']).map(s => s.family))];
         const joins = typeof req['chapter'] === 'string' ? joinsNamed(target, checked.model, req, 'check')
           : Array.isArray(req['joins']) ? (req['joins'] as unknown[]).map(String)
             : req['join'] !== undefined ? [String(req['join'])]
-              : touched.length ? touched.filter(id => checked.model.walk.includes(id))
-                : checked.model.walk;
+              : requestedScope === 'full' ? checked.model.walk
+                : checkScope?.mode === 'scoped' ? checked.model.walk.filter(id => checkScope.joins.has(id))
+                  : touched.length ? touched.filter(id => checked.model.walk.includes(id))
+                    : checked.model.walk;
         const tc = clock();
         const result = await runProof(dataset, joins, () => checkJoins(project, checked.model, joins, families, { timeoutMs: Number(req['timeoutMs'] ?? 600000), arrivalTimeoutMs: Number(req['arrivalTimeoutMs'] ?? 600000), force: req['force'] === true, ...(onProgress ? { onProgress } : {}) }));
         timings['geometry'] = ms(tc);
-        return answer({ rev: graph.rev, ...(req['propose'] !== undefined ? { proposed: true, committed: false, touched, proposedGraph: target } : {}), ...result });
+        return answer({ rev: graph.rev, ...(checkScope ? { scope: checkScope.report() } : {}), ...(req['propose'] !== undefined ? { proposed: true, committed: false, touched, proposedGraph: target } : {}), ...result });
       }
       case 'gate': return answer(await handleGate(project, dataset, graph, pinnedGraphSha, req, timings));
       case 'geometry-status': {
@@ -1361,7 +1517,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         timings['write'] = ms(tf);
         const reloaded = await loadProject(dataset);
         const checked = checkGraph(reloaded, graph);
-        scheduleProof(dataset, checked.model.walk, () => proveLatest(dataset));
+        scheduleProof(dataset, checked.model.walk, run => proveLatest(dataset, run.joins ?? undefined, run.families ?? undefined));
         return answer({ ...result, file: reloaded.deflectionFile, stale: await geometryStatus(reloaded, checked.model, checked.model.walk) });
       }
       case 'declare-omission':
@@ -1382,11 +1538,15 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       }
       case 'build': {
         requireRev(req, graph, 'build');
-        const compiledNow = await compileNow(project, graph, timings);
-        const built = { ...compiledNow, sizes: req['sizes'] === false ? null : await sizesNow(project, graph, timings, compiledNow, true) };
+        const scope = resolveBaselineScope(project, dataset, graph, req, 'build');
+        const patched = scope.mode === 'scoped' ? await tryIncrementalBuild(project, dataset, graph, pinnedGraphSha, scope, timings, patchDepsOf(project)) : null;
+        const compiledNow = patched
+          ? await finishCompileNow(project, graph, patched.guide, patched.doc, proofInputIdentity(project), timings, { scope })
+          : await compileNow(project, graph, timings, { scope });
+        const built = { ...compiledNow, sizes: req['sizes'] === false ? null : await sizesNow(project, graph, timings, compiledNow, true), patchCache: patched?.cache };
         const marker = path.join(storePaths(dataset).dir, 'authority.json');
         const autoAdopt = fs.existsSync(marker) ? undefined : { marker, authority: { format: 'monolith-join-authority-v1', dataset, sequence: `${areaFolderRel('sequence')}${dataset}.json`, adoptedRev: graph.rev, adoptedAt: new Date().toISOString(), replaces: null } };
-        return answer({ rev: graph.rev, ...await writeSequenceNow(dataset, graph, built, timings, autoAdopt, req['sizes'] === false ? sizePlaybackFile(project) : undefined) });
+        return answer({ rev: graph.rev, scope: scope.report(), ...await writeSequenceNow(dataset, graph, built, timings, autoAdopt, req['sizes'] === false ? sizePlaybackFile(project) : undefined, scope) });
       }
       default: refuse('UNKNOWN_OP', `unknown op ${op}`, { alternatives: [...OPS.read, ...OPS.write] });
     }
@@ -1435,7 +1595,7 @@ async function sizesNow(project: Project, graph: Graph, timings: Record<string, 
   return { doc, file: sizePlaybackFile(project) };
 }
 
-async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Json; meta: Json & { steps: CompileResult['steps']; standing: Problem[]; findings: Finding[] }; checked: Checked; support?: SupportEvidence[] | undefined; partNames: Record<string, string>; copy: CopyContext; inputs: string; sizes: { doc: SizePlayback; file: string } | null; guide: Guide }, timings: Record<string, number>, adopting?: { marker: string; authority: Json }, clearSizesFile?: string): Promise<Json> {
+async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Json; meta: Json & { steps: CompileResult['steps']; standing: Problem[]; findings: Finding[] }; checked: Checked; support?: SupportEvidence[] | undefined; partNames: Record<string, string>; copy: CopyContext; inputs: string; sizes: { doc: SizePlayback; file: string } | null; guide: Guide; patchCache?: PatchCache | undefined }, timings: Record<string, number>, adopting?: { marker: string; authority: Json }, clearSizesFile?: string, scope?: AuthoringScope): Promise<Json> {
   const project = await loadProject(dataset);
   const sameProject = built.checked.model.project.contentHash === project.contentHash && built.checked.model.project.directionalHash === project.directionalHash;
   const checked = sameProject ? built.checked : checkGraph(project, graph);
@@ -1460,7 +1620,7 @@ async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Jso
     }
   })() : null;
   const tq = clock();
-  const gate = gateAgainstServed({ doc: built.doc, compiledCopy: { doc: built.doc, steps: built.meta.steps }, sizePlayback: built.sizes ? built.sizes.doc : null }, { doc: servedDoc, sizePlayback: servedSizes }, graph, project, model, support);
+  const gate = gateAgainstServed({ doc: built.doc, compiledCopy: { doc: built.doc, steps: built.meta.steps }, sizePlayback: built.sizes ? built.sizes.doc : null }, { doc: servedDoc, sizePlayback: servedSizes }, graph, project, model, support, gateScopeOf(scope));
   timings['gate'] = ms(tq);
   const t1 = clock();
   const out = await withLock(paths.lock.replace(/\.lock$/, '.write-sequence.lock'), async () => {
@@ -1470,13 +1630,14 @@ async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Jso
     return commitLock(target, () => {
       const current = destination();
       if (current.sha !== replaced.sha) refuse('STALE_DESTINATION', `${target} is _rev ${String(current.rev)} sha256 ${String(current.sha)}, not the expected _rev ${String(replaced.rev)} sha256 ${String(replaced.sha)}: nothing was written`, { alternatives: ['build again'] });
-      const files = [paths.report, paths.sequence, target, ...(built.sizes ? [built.sizes.file] : clearSizesFile ? [clearSizesFile] : []), ...(adopting ? [adopting.marker] : [])];
+      const files = [paths.report, paths.sequence, target, paths.patchCache, ...(built.sizes ? [built.sizes.file] : clearSizesFile ? [clearSizesFile] : []), ...(adopting ? [adopting.marker] : [])];
       const before = files.map(file => ({ file, bytes: readIfFile(file) }));
       try {
         if (current.served !== null && current.served > graph.rev) refuse('REVISION_BELOW_SERVED', `${target} is _rev ${current.served}, above graph revision ${graph.rev}: a project's revision only goes up, nothing was written`, { alternatives: [`renumber with expectedRev ${graph.rev} (or write the graph) to take a revision above it, then build again`] });
         const graphSha256 = storedGraphSha(dataset);
         const written = { ...built.doc, _rev: graph.rev };
         const writtenText = graphText(written);
+        const writtenSha = sha256(writtenText);
         raiseRevisionMark(dataset, graph.rev, 'build');
         const sha = sha256(JSON.stringify(written));
         const summary = compileSummary({ ...built.meta, sequenceSha: sha, sequenceFile: path.relative(BUILDER_ROOT, target).split(path.sep).join('/') });
@@ -1484,6 +1645,7 @@ async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Jso
         appendReportReceipt(paths.history, 'compile', graph.rev, graphSha256, summary);
         atomicWriteFile(paths.sequence, Object.hasOwn(built.doc, '_rev') && built.doc['_rev'] === graph.rev ? writtenText : graphText(built.doc), { sync: true });
         atomicWriteFile(target, writtenText, { sync: true });
+        if (!project.space.dimensions.length) writePatchCache(dataset, built.patchCache ? { ...built.patchCache, graphSha: graphSha256, sequenceSha: writtenSha } : buildPatchCache(project, graph, graphSha256, written, built.guide, writtenSha));
         if (built.sizes) writeOutput(built.sizes.file, built.sizes.doc);
         else if (clearSizesFile) rmIfFile(clearSizesFile);
         const wroteMarker = !!adopting && !fs.existsSync(adopting.marker);
@@ -1511,11 +1673,14 @@ async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Jso
   const gateList = (list: GateFailure[]) => ({ ...counted(list), failures: list.slice(0, 50).map(f => ({ rule: f.rule, code: f.code, stage: f.stage, step: f.step, part: f.part, ...(f.severity ? { severity: f.severity } : {}) })) });
   const invariants = invariantsOf(checked, graph);
   const open = openFindings(project, graph, checked, sameProject ? (built.meta['physical'] as { findings: PhysicalIssue[] } | undefined)?.findings : undefined, invariants);
+  const totalBuilds = guideSamples(project, graph.covers).length;
+  const partial = model.samples.length < totalBuilds || scope?.mode === 'scoped';
+  const coverage = partial ? { mode: 'scoped', builds: model.samples.length, totalBuilds, ...(scope?.mode === 'scoped' ? { joins: scope.joins.size, totalJoins: scope.totalJoins } : {}), note: 'measured only in the builds and joins in scope: run gate with scope "full" for the whole guide' } : null;
   return {
-    ...out, steps: built.meta.steps.length, standing: built.meta.standing, report: paths.report,
+    ...out, ...(coverage ? { coverage } : {}), steps: built.meta.steps.length, standing: built.meta.standing, report: paths.report,
     gate: { status: gate.report.status, served: gate.served, new: gateList(gate.added), carried: gateList(gate.carried), fixed: gateList(gate.fixed) },
-    invariants: { ok: invariants.ok, ...counted(invariants.violations.map(x => ({ code: `INVARIANT_${x.invariant}_${x.code}` }))) },
-    findings: { compiled: counted(built.meta.findings), open: { count: open.length, first: open.slice(0, 50) }, physical: { status: physical.status, ...counted(physical.findings), accepted: physical.accepted.length, ...(physical.accepted.some(a => a.projectWide) ? { acceptedProjectWide: physical.accepted.filter(a => a.projectWide).length } : {}) }, warnings: counted((built.meta['warnings'] ?? []) as { code?: unknown }[]) },
+    invariants: { ok: invariants.ok, ...(coverage ? { scoped: true } : {}), ...counted(invariants.violations.map(x => ({ code: `INVARIANT_${x.invariant}_${x.code}` }))) },
+    findings: { compiled: counted(built.meta.findings), open: { count: open.length, ...(coverage ? { scoped: true } : {}), first: open.slice(0, 50) }, physical: { status: physical.status, ...counted(physical.findings), accepted: physical.accepted.length, ...(physical.accepted.some(a => a.projectWide) ? { acceptedProjectWide: physical.accepted.filter(a => a.projectWide).length } : {}) }, warnings: counted((built.meta['warnings'] ?? []) as { code?: unknown }[]) },
   };
 }
 
@@ -1578,7 +1743,7 @@ async function guideOf(project: Project, graph: Graph, inputs: string, keep: boo
   if (keep && !givenChecked) keptGuide = { project, graph: gText, inputs, beatMs, guide };
   return { guide, doc };
 }
-type CompileOpts = { untitled?: 'allow'; proof?: false; keep?: true; onProgress?: (p: Progress) => void; arrivals?: ArrivalScope; checked?: Checked };
+type CompileOpts = { untitled?: 'allow'; proof?: false; keep?: true; onProgress?: (p: Progress) => void; arrivals?: ArrivalScope; scope?: AuthoringScope; checked?: Checked };
 type CompileNowResult = { doc: Json; meta: Json & { steps: CompileResult['steps']; standing: Problem[]; findings: Finding[]; lint?: Finding[] }; checked: Checked; support?: SupportEvidence[]; partNames: Record<string, string>; copy: CopyContext; inputs: string; copyViews: Record<string, number[]>; cameraSlots: CompileResult['cameraSlots']; guide: Guide };
 async function compileNow(project: Project, graph: Graph, timings: Record<string, number>, opts: CompileOpts = {}): Promise<CompileNowResult> {
   const inputs = proofInputIdentity(project);
@@ -1618,8 +1783,10 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
     });
     return { doc, meta: { format: 'monolith-join-compile-report-v1', dataset: graph.dataset, graphRev: graph.rev, steps, stats: compiled.stats, warnings, standing: checked.errors, findings: reported }, checked, partNames, copy, inputs, copyViews, cameraSlots: compiled.cameraSlots, guide };
   }
-  const tp = clock(), queue = proofQueue(project.dataset);
-  const rows = proofOf(project, checked.model, queue.unchecked);
+  const scoped = opts.scope?.mode === 'scoped' ? opts.scope : null;
+  const tp = clock();
+  const queue = proofQueue(project.dataset);
+  const rows = proofOf(project, checked.model, queue.unchecked, undefined, scoped?.joins, scoped?.families);
   const findings = physicalIssues(rows);
   const support = supportFromProofRows(rows, queue);
   const accept = acceptanceLookup(checked.model);
@@ -1628,27 +1795,32 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
     return by ? [{ identity: f.identity, ...by }] : [];
   });
   const acceptedIds = new Set(accepted.map(a => a.identity));
-  const physical = { status: findings.some(f => !acceptedIds.has(f.identity)) ? 'incomplete' : accepted.length ? 'accepted-with-exceptions' : 'proven', findings, accepted };
+  const unmeasured = !!scoped && (scoped.families.size < new Set(guideSamples(project, graph.covers).map(s => s.family)).size || scoped.samples.length < scoped.totalBuilds || compiled.steps.some(step => !scoped.joins.has(step.join)));
+  const physical = { status: findings.some(f => !acceptedIds.has(f.identity)) ? 'incomplete' : unmeasured ? 'scoped' : accepted.length ? 'accepted-with-exceptions' : 'proven', findings, accepted };
   const open = new Set(rows.flatMap(f => f.joins.filter(j => j.status === 'pending' || j.status === 'unchecked').map(j => j.join)));
   const pendingSet = new Set(queue.pending);
   const findingsByJoin = new Map<string, PhysicalIssue[]>();
   for (const f of findings) pushTo(findingsByJoin, f.join, f);
   const checkOf = (join: string): string => {
+    if (scoped && !scoped.joins.has(join)) return 'unchecked';
     const own = findingsByJoin.get(join) ?? [];
     if (open.has(join) || own.some(f => f.code === 'CAD_GEOMETRY_GAP')) return pendingSet.has(join) ? 'checking' : 'unchecked';
     return own.some(f => !acceptedIds.has(f.identity)) ? 'collision' : own.length ? 'accepted' : 'clear';
   };
   done('proof', tp);
-  const tl = clock(), lintFound = hardwareLint(checked.model, undefined, graph);
+  const tl = clock();
+  const lintFound = hardwareLint(checked.model, scoped ? [...scoped.joins] : undefined, graph);
   let rests: Awaited<ReturnType<typeof restLint>> | null = null;
   let played: Awaited<ReturnType<typeof playedOverlaps>> | null = null;
   if (opts.arrivals) {
-    const docText = JSON.stringify(doc), scopeText = JSON.stringify(opts.arrivals);
+    const effectiveArrivals: ArrivalScope = opts.arrivals === 'all' && scoped ? [...scoped.joins] : opts.arrivals;
+    const docText = JSON.stringify(doc);
+    const scopeText = JSON.stringify([effectiveArrivals, scoped ? scoped.samples.map(s => s.code) : 'all']);
     const restsHit = keptRests && keptRests.project === project && keptRests.doc === docText && keptRests.scope === scopeText && keptRests.rev === graph.rev ? keptRests.run : null;
     const playedHit = keptPlayed && keptPlayed.project === project && keptPlayed.doc === docText && keptPlayed.scope === scopeText ? keptPlayed.run : null;
-    const joins = opts.arrivals === 'all' ? null : new Set(opts.arrivals);
+    const joins = effectiveArrivals === 'all' ? null : new Set(effectiveArrivals);
     const keys = joins ? new Set(compiled.steps.filter(st => joins.has(st.join)).map(st => st.key)) : undefined;
-    const codes = [...project.checkSamples.values()].filter(s => s.stored && covered(graph.covers, s)).map(s => s.code);
+    const codes = (scoped ? scoped.samples : [...project.checkSamples.values()]).filter(s => s.stored && covered(graph.covers, s)).map(s => s.code);
     const joinOf = new Map(compiled.steps.map(st => [st.key, st.join]));
     const empty = !!keys && !keys.size;
     const shared = (!restsHit || !playedHit) && !empty ? await openPlaybackRig(project, doc, { requireLib: true }) : null;
@@ -1667,8 +1839,8 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
     return { ...step, check: checkOf(step.join), ...(codes.length ? { findings: codes } : {}), ...(lints.length ? { lint: lints } : {}) };
   });
   const meta = {
-    format: 'monolith-join-compile-report-v1', dataset: graph.dataset, graphRev: graph.rev, steps, stats: compiled.stats, warnings, standing: checked.errors, findings: reported, physical, lint,
-    lintScope: { model: 'every join', rests: rests ? { steps: rests.steps, ms: rests.ms, scope: Array.isArray(opts.arrivals) ? 'joins named' : 'all' } : 'not measured', played: played ? { steps: played.steps, pairs: played.pairs, samples: played.samples, ms: played.ms } : 'not measured' },
+    format: 'monolith-join-compile-report-v1', dataset: graph.dataset, graphRev: graph.rev, ...(opts.scope ? { scope: compactScope(opts.scope) } : {}), steps, stats: compiled.stats, warnings, standing: checked.errors, findings: reported, physical, lint,
+    lintScope: { model: scoped ? `${scoped.joins.size} of ${scoped.totalJoins} joins in ${scoped.samples.length} of ${scoped.totalBuilds} builds (${scoped.reason})` : 'every join', rests: rests ? { steps: rests.steps, ms: rests.ms, scope: scoped ? 'scoped' : Array.isArray(opts.arrivals) ? 'joins named' : 'all' } : 'not measured', played: played ? { steps: played.steps, pairs: played.pairs, samples: played.samples, ms: played.ms } : 'not measured' },
   };
   if (proofInputIdentity(await loadProject(graph.dataset)) !== inputs) refuse('PROOF_INPUTS_CHANGED', 'Physical inputs changed during compilation, nothing was written');
   return { doc, meta, checked, support, partNames, copy, inputs, copyViews, cameraSlots: compiled.cameraSlots, guide };

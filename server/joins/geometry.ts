@@ -2673,7 +2673,7 @@ interface PieceEval {
   gap?: string;
   collisions: { mover: string; other: string; phase: string; at: number; reason?: string }[]
 }
-export function proofOf(project: Project, model: GraphModel, unchecked: ReadonlyMap<string, string> = new Map(), catalogOf: (sm: SampleModel) => Catalog | null = sm => knownCatalog(project, geometrySample(sm)), only?: string | ReadonlySet<string>): { family: string; checkedAt: string; joins: JoinProof[] }[] {
+export function proofOf(project: Project, model: GraphModel, unchecked: ReadonlyMap<string, string> = new Map(), catalogOf: (sm: SampleModel) => Catalog | null = sm => knownCatalog(project, geometrySample(sm)), only?: string | ReadonlySet<string>, onlyFamilies?: ReadonlySet<string>): { family: string; checkedAt: string; joins: JoinProof[] }[] {
   return withProofScope(() => {
     const wanted = only === undefined ? null : typeof only === 'string' ? new Set([only]) : only;
     const grounds = groundFacesOf(model);
@@ -2698,6 +2698,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
       (sampleBoxes[o + 3] as number) >= x0 && x1 >= (sampleBoxes[o] as number) && (sampleBoxes[o + 4] as number) >= y0 && y1 >= (sampleBoxes[o + 1] as number) && (sampleBoxes[o + 5] as number) >= z0 && z1 >= (sampleBoxes[o + 2] as number);
     try {
       for (const family of [...new Set(model.samples.map(m => m.sample.family))]) {
+        if (onlyFamilies && !onlyFamilies.has(family)) continue;
         const sm = familyCheck(project, model, family);
         if (!sm) continue;
         if (outerScope.answers.size > 32768) {
