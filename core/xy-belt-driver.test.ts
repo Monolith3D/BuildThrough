@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.window=(globalThis) as unknown as Window & typeof globalThis;
 globalThis.location=({search:'',pathname:'/builder.html',origin:'http://localhost'}) as unknown as Location;
 
-const {beltPlaneShiftMm}=await import('./belt-driver/index.js');
+const {beltPlaneShiftMm}=await import('./belt-driver/xy_belt_model.js');
 
 test('the 4 mm gap is the constant, not the centre line',async()=>{
   // ── THE 4 MM GAP IS THE CONSTANT, NOT THE CENTRE LINE ──

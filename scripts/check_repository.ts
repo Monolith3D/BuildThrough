@@ -160,13 +160,11 @@ const joinParts = (a: string, b: string): string => a + b;
 const normTerm = (text: string): string => foldCase(text).replace(/[_-]+/g, ' ');
 
 const T_EXT = joinParts('HF', 'SB5'), T_RAIL12 = joinParts('MG', 'N12');
-const T_BELT = joinParts('Gates ', 'Belt');
-const T_RESIN = joinParts('EPX ', '86FR');
-const T_PRINTER = joinParts('Carbon ', 'M2');
 const BUILTIN_NEUTRALITY_LIST = [
   joinParts('Vo', 'ron'), joinParts('Tri', 'dent'), joinParts('L', 'DO'), joinParts('Mi', 'sumi'),
   T_EXT, joinParts('HF', 'S5'), joinParts('HF', 'S3'), joinParts('HB', 'LTSB5'), joinParts('HB', 'LTDB5'),
-  joinParts('Open', 'Builds'), T_BELT, joinParts('MG', 'N9'), T_RAIL12, T_RESIN, T_PRINTER,
+  joinParts('Open', 'Builds'), joinParts('Gates ', 'Belt'), joinParts('MG', 'N9'), T_RAIL12,
+  joinParts('EPX ', '86FR'), joinParts('Carbon ', 'M2'),
   joinParts('Chamber ', 'Heaters'), joinParts('Monolith ', 'Gantry'), joinParts('Monolith ', 'Zero'), joinParts('Cloaked', 'Wayne'),
   joinParts('Isolation ', 'Foot'), joinParts('Vibration Isolation ', 'Feet'),
   joinParts('Mesh ', 'Skirts'), joinParts('Perforated Mesh ', 'Skirts'),
@@ -177,17 +175,12 @@ const BUILTIN_NEUTRALITY_RE = new RegExp(`${NO_ALNUM_BEFORE}(?:${BUILTIN_NEUTRAL
 
 interface NeutralityAllowance { terms: ReadonlySet<string>; max: number }
 const allowEntry = (max: number, ...terms: string[]): NeutralityAllowance => ({ terms: new Set(terms.map(normTerm)), max });
-const BUILTIN_NEUTRALITY_ALLOW_EXACT: Readonly<Record<string, NeutralityAllowance>> = {
-  'core/belt-driver/index.ts': allowEntry(1, T_BELT),
-  [`${DATA_DIR}_look/_global.json`]: allowEntry(9, T_PRINTER, T_RESIN, T_BELT),
-};
 const BUILTIN_NEUTRALITY_ALLOW_GLOBS: ReadonlyArray<readonly [string, NeutralityAllowance]> = [
   ['tests/fixtures/enclosure/*', allowEntry(352, T_EXT)],
   ['tests/server/joins*.test.ts', allowEntry(9, T_EXT)],
 ];
 
 function neutralityAllowance(rendered: string): NeutralityAllowance | null {
-  if (rendered in BUILTIN_NEUTRALITY_ALLOW_EXACT) return BUILTIN_NEUTRALITY_ALLOW_EXACT[rendered] ?? null;
   for (const [glob, entry] of BUILTIN_NEUTRALITY_ALLOW_GLOBS) {
     if (glob.endsWith('/*') ? rendered.startsWith(glob.slice(0, -1)) : fnmatch(rendered, glob)) return entry;
   }

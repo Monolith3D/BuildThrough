@@ -201,3 +201,35 @@ test('builder.html lists absent optional project files and omits present or unsh
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('missing global look and builder settings serve clean neutral defaults', async () => {
+  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-neutral-defaults-')));
+  try {
+    const registry = path.join(root, 'core', 'datasets.registry.json');
+    fs.mkdirSync(path.dirname(registry), { recursive: true });
+    fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: {} }));
+    const served = await serveApp({ root });
+    try {
+      const lookApi = await served.request('GET', '/load-look?dataset=_global');
+      assert.equal(lookApi.status, 200);
+      assert.equal((lookApi.json.doc as Dict).version, 2);
+      assert.deepEqual((lookApi.json.doc as Dict).mats, {});
+      const lookStatic = await served.request('GET', '/variants/_look/_global.json');
+      assert.equal(lookStatic.status, 200);
+      assert.deepEqual(lookStatic.json.mats, {});
+      const otherLook = await served.request('GET', '/load-look?dataset=missing');
+      assert.equal(otherLook.status, 200);
+      assert.equal(otherLook.json.doc, null);
+      const settingsApi = await served.request('GET', '/load-settings?name=builder');
+      assert.equal(settingsApi.status, 200);
+      assert.deepEqual((settingsApi.json.doc as Dict).projectAvailability, {});
+      const settingsStatic = await served.request('GET', '/variants/_settings/builder.json');
+      assert.equal(settingsStatic.status, 200);
+      assert.deepEqual(settingsStatic.json.projectAvailability, {});
+    } finally {
+      await served.close();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

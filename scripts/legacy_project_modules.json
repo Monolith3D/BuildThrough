@@ -39,18 +39,14 @@
     "builder/bom-details.ts": [
       "core/frame-build.ts"
     ],
-    "core/belt-driver/index.ts": [
-      "core/belt-driver/xy_belt_data.ts",
-      "core/belt-driver/xy_belt_model.ts",
-      "core/belt-driver/z_belt_model.ts",
-      "core/printer-config.ts"
-    ],
     "core/bom.ts": [
       "core/frame-build.ts",
       "core/frame-geometry.ts",
       "core/frame-placement.ts"
     ],
     "core/boot.ts": [
+      "core/belt-driver/xy_belt_model.ts",
+      "core/belt-driver/z_belt_model.ts",
       "core/frame-geometry.ts",
       "core/frame-scene.ts",
       "core/generated-members.ts",

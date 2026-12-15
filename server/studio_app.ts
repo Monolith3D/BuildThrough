@@ -98,6 +98,8 @@ function configuredCatalogueStore(): CatalogueStore | null {
 const SHARE_RUNTIME = ['builder.html', 'favicon.svg', 'builder/', 'core/', 'assets/', 'vendor/three/'];
 const SHARE_COMMON = [BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.rules, BUILDER_FILES.library];
 const SHARE_GLOBAL_LOOK = path.posix.basename(BUILDER_FILES.globalLook, '.json');
+const DEFAULT_GLOBAL_LOOK: Dict = { version: 2, _rev: 0, exposure: 1, env: 1, mats: {}, materialNames: {}, light: {}, lightV: 10, matV: 7 };
+const DEFAULT_BUILDER_SETTINGS: Dict = { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, withheldSurfacePaths: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
 const SHARE_DOCS = (['sequence', 'authored', 'look', 'form', 'builderCopy'] as const).map(kind => dataArea(areaFolderRel(kind)));
 const SHARE_ROUTES = new Map(Object.entries({
   '/catalogue.json': '', '/builder-version.json': '', '/load-settings': 'name',
@@ -209,10 +211,12 @@ export function unlistedShares(share: readonly string[]): string[] {
 function builderSettings(target: string): Dict | null {
   const local = path.join(appState.settingsDir, LOCAL_SETTINGS_NAME);
   if (!samePath(target, path.join(appState.settingsDir, path.basename(BUILDER_FILES.settings)))) return null;
-  if (projectsRoots().length) return themeSettings(settingsWithProjects(JSON.parse(readText(target)) as Dict), appState.theme);
+  const exists = fs.existsSync(target);
+  const tracked = exists ? JSON.parse(readText(target)) as Dict : DEFAULT_BUILDER_SETTINGS;
+  if (projectsRoots().length) return themeSettings(settingsWithProjects(tracked), appState.theme);
+  if (!(exists || fs.existsSync(local) || appState.theme)) return DEFAULT_BUILDER_SETTINGS;
   if (!(fs.existsSync(local) || appState.theme)) return null;
   const shared = appState.shared === null ? null : sharedNames(datasetRegistry.readRegistryDocument());
-  const tracked = JSON.parse(readText(target)) as Dict;
   return themeSettings(fs.existsSync(local) ? mergeLocalBuilderSettings(tracked, JSON.parse(readText(local)) as Dict, shared && new Set([...shared.keys, ...shared.projects])) : tracked, appState.theme);
 }
 
@@ -517,10 +521,10 @@ class BuilderRequest {
         const target = this.docPath('auth', dataset);
         return { ok: true, doc: builderProjectProjection.projectAuthoredDoc(fs.existsSync(target) ? parse(readText(target)) : {}, dataset) };
       }),
-      '/load-look': () => this.loadDoc('look', { staleIsConflict: true }),
+      '/load-look': () => this.loadDoc('look', { staleIsConflict: true, missing: target => samePath(target, builderFile(appState.dataRoot, 'globalLook')) ? DEFAULT_GLOBAL_LOOK : null }),
       '/load-builder-copy': () => this.loadDoc('builderCopy'),
       '/load-form': () => this.loadDoc('form'),
-      '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)) }),
+      '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)), missing: target => builderSettings(target) }),
       '/load-sequence': () => this.loadSequence(),
       '/load-configure': async () => { if (await this.requireBuilderCode()) await this.loadConfigure(); },
       '/load-configuration': async () => { if (await this.requireBuilderCode()) await this.loadConfiguration(); },
@@ -738,6 +742,10 @@ class BuilderRequest {
       this.sendBytes(200, 'application/json', JSON.stringify(settings, null, 2) + '\n', withBody);
       return;
     }
+    if (samePath(target, builderFile(appState.dataRoot, 'globalLook')) && !fs.existsSync(target)) {
+      this.sendBytes(200, 'application/json', JSON.stringify(DEFAULT_GLOBAL_LOOK, null, 2) + '\n', withBody);
+      return;
+    }
     if (samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {
       const themed = appState.theme ? themePage(readText(target), appState.theme) : readText(target);
       this.sendBytes(200, guessType(target), injectAbsentFiles(themed, this.absentOptionalFiles()), withBody);
@@ -868,10 +876,10 @@ class BuilderRequest {
     } catch (error) { this.sendJson(400, { ok: false, error: errorText(error) }); }
   }
 
-  private loadDoc(kind: 'look' | 'builderCopy' | 'form' | 'settings', options: { param?: string; fallback?: string; staleIsConflict?: boolean; transform?: (target: string) => unknown } = {}): void {
+  private loadDoc(kind: 'look' | 'builderCopy' | 'form' | 'settings', options: { param?: string; fallback?: string; staleIsConflict?: boolean; transform?: (target: string) => unknown; missing?: (target: string) => unknown } = {}): void {
     this.jsonRoute(() => {
       const target = this.docPath(kind, this.query(options.param ?? 'dataset', options.fallback ?? ''));
-      if (!fs.existsSync(target)) return { ok: true, doc: null };
+      if (!fs.existsSync(target)) return { ok: true, doc: options.missing ? options.missing(target) : null };
       return { ok: true, doc: options.transform ? options.transform(target) : parse(readText(target)) };
     }, { ...(options.staleIsConflict !== undefined ? { staleIsConflict: options.staleIsConflict } : {}) });
   }

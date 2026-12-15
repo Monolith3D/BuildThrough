@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { at, must } from './checked.js';
 import type { LookDocument } from './appearance.js';
 
@@ -16,13 +15,17 @@ function refuses(problems: string[], needle: string, msg: string) {
   ok(problems.some(problem => problem.includes(needle)), msg + ' (names ' + needle + '; got ' + JSON.stringify(problems.slice(0, 3)) + ')');
 }
 
-const read = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const put = (target: object, key: string | number, value: unknown) => { Reflect.set(target, key, value); };
 const drop = (target: object, key: string) => { Reflect.deleteProperty(target, key); };
 
 test('6. negative controls: the look', () => {
-  const look = read('variants/_look/_global.json') as LookDocument;
+  const look: LookDocument = {
+    version: 2, _rev: 1, exposure: 1, env: 1, lightV: 10, matV: 7,
+    mats: { 'n:aluminum-satin': { color: [0.58, 0.58, 0.58], metal: 0.8, rough: 0.25, opacity: 1 } },
+    materialNames: { 'n:aluminum-satin': 'Aluminum - Satin' },
+    light: { cameraStrength: 5, cameraTemperature: 6000, az: 325, el: 40, shadow: 0.3, blur: 4, bounce: 4 },
+  };
   const matsOf = (doc: LookDocument) => must(doc.mats, 'the look materials');
   {
     const broken = copy(look);

@@ -1,6 +1,14 @@
+import * as THREE from 'three';
 import { at } from '../checked.js';
+import { activeBuild } from '../sequence.js';
+import type { SmartObjectDrivenRotation } from '../smart-objects.js';
 import { SmartBeltSolver as solver, sampleBeltAtDistance, stepBeltTeeth, type BeltPath, type GroundTruthValidation, type LinePrimitive, type OmittedNodePath, type Primitive, type Vec2 } from './path_solver.js';
 import { GT2_PROFILE, readXYBeltData, type XYBeltCarriers, type XYBeltData, type XYBeltNode, type XYBeltVariant } from './xy_belt_data.js';
+import {
+  CarrierReader, NO_CARRIERS, REFERENCE_BELT_WIDTH_MM, RoutedBeltInstance, baseMatrixOf, beltConfig, beltConfigValue, carrierKey,
+  createInstalledBelt, createRibbonGeometry, placeBeltEndMarker, registerBeltModel, resolveToothedContacts, toothedContactTravel,
+  updateGT2Teeth, updateRoutedRibbon, wrapApex, zNormalOf, type BeltDescriptor, type RibbonSample
+} from './index.js';
 
 type XYStateKind = 'start' | 'before' | 'after' | 'between' | 'midway' | 'return' | 'tension';
 interface XYState {
@@ -489,3 +497,159 @@ export function registerXYBeltData(key: string, raw: unknown): XYBeltModelApi {
   return m;
 }
 export const xyBeltModelFor = (key: string | undefined): XYBeltModelApi | null => key ? modelsByPath.get(key) ?? null : null;
+
+export interface XYBeltSelection { family: string; variantKey: string; widthMm: number }
+
+export function beltPlaneShiftMm(base: THREE.Matrix4, placement: THREE.Matrix4, referenceWidthMm: number, widthMm: number, planeCentreMm: number): number {
+  const slack = (referenceWidthMm - widthMm) / 2;
+  if (!Number.isFinite(slack) || Math.abs(slack) < 1e-9) return 0;
+  const baseNormal = zNormalOf(base);
+  const centre = new THREE.Vector3().setFromMatrixPosition(base).dot(baseNormal);
+  if (Math.abs(Math.abs(centre) - Math.abs(planeCentreMm)) > 0.01) throw new Error('XY belt plane sits ' + centre.toFixed(3) + ' mm from the stack middle, not the measured ' + Math.abs(planeCentreMm) + ' mm');
+  return -Math.sign(centre) * Math.sign(zNormalOf(placement).dot(baseNormal)) * slack;
+}
+
+export function xyBeltSelectionFromConfig(descriptor: BeltDescriptor, config: Record<string, string>): XYBeltSelection {
+  const spec = descriptor.selection;
+  if (!spec) throw new Error('An XY belt descriptor requires selection');
+  const family = beltConfigValue(spec.family, config);
+  const platform = beltConfigValue(spec.platform, config);
+  const widthMm = beltConfigValue(spec.widthMm, config);
+  return { family, variantKey: variantKeyFor(family, { platform, frontNp: beltConfigValue(spec.frontNp, config), rearNp: beltConfigValue(spec.rearNp, config) }), widthMm };
+}
+
+function renderAnimatedXYBelt(ribbon: THREE.BufferGeometry, teeth: THREE.InstancedMesh, pose: XYPose, widthMm: number, centreZ: number) {
+  const { samples, path, coilLengthMm, materialLengthMm } = pose, rendered: RibbonSample[] = [at(samples, 0)];
+  for (let i = 1; i < samples.length; i++) {
+    const a = at(samples, i - 1), b = at(samples, i);
+    if (!a.reserve && (path.primitives[a.primitiveIndex]?.type === 'arc' || path.primitives[b.primitiveIndex]?.type === 'arc')) {
+      const d = (a.distanceAlong + b.distanceAlong) / 2;
+      rendered.push({ point: solver.pointAtDistance(path, d - coilLengthMm).point, distanceAlong: d });
+    }
+    rendered.push(b);
+  }
+  updateRoutedRibbon(ribbon, rendered, widthMm, centreZ, path, coilLengthMm);
+  updateGT2Teeth(teeth, xyBeltTeeth(samples, materialLengthMm, path, coilLengthMm), rendered, widthMm, centreZ, 'XY GT2 tooth count exceeded the fixed instance capacity', path, coilLengthMm);
+}
+
+export function createInstalledXYBelt(path: BeltPath, widthMm: number, toothMaterialId?: string): THREE.Mesh {
+  const samples = solver.samplePathPrefix(path, path.totalLength, 0.5);
+  const { ribbon, geometry, teeth } = createInstalledBelt({ stationCount: samples.length, toothCount: Math.ceil(path.totalLength / GT2_PROFILE.pitchMm) + 1, toothDepth: GT2_PROFILE.toothDepthMm, toothWidth: REFERENCE_BELT_WIDTH_MM, withUv: true, toothMaterialId });
+  updateRoutedRibbon(geometry, samples, widthMm, 0, path);
+  updateGT2Teeth(teeth, xyBeltTeeth(samples, path.totalLength, path), samples, widthMm, 0, 'XY GT2 tooth count exceeded the fixed instance capacity', path);
+  return ribbon;
+}
+
+class XYBeltInstance extends RoutedBeltInstance {
+  private readonly descriptor: BeltDescriptor; private readonly api: XYBeltModelApi; private readonly capacity: number; private readonly toothCapacity: number;
+  private selectionBuild: unknown = Symbol('unresolved'); private selection: XYBeltSelection | null = null; private planeShiftMm = 0;
+  private baseMatrix: THREE.Matrix4; private currentTarget: XYPose | null = null; private contacts: Map<string, string> | null = null;
+  constructor(descriptor: BeltDescriptor, vi: number, parent: THREE.Object3D) {
+    const api = xyBeltModelFor(descriptor.paths);
+    if (!api) throw new Error('XY belt paths are not loaded for ' + (descriptor.paths || 'descriptor'));
+    const capacity = 2 * (Number(api.spec.sampleCount) || 720) - 1;
+    const toothCapacity = Math.ceil(Number(api.spec.maxMaterialLengthMm || 1500) / (Number(api.spec.toothPitchMm) || 2)) + 8;
+    super(descriptor, vi, parent, Object.keys(api.carriers.occurrences).length ? new CarrierReader(api.carriers.occurrences, vi) : null, { capacity, toothCapacity, toothDepth: Number(api.spec.toothDepthMm), toothWidth: Number(api.spec.referenceWidthMm) || 9 });
+    this.descriptor = descriptor;
+    this.api = api;
+    this.capacity = capacity;
+    this.toothCapacity = toothCapacity;
+    this.baseMatrix = baseMatrixOf(descriptor);
+    this.resolveSelection();
+  }
+  private resolveSelection() {
+    this.selectionBuild = activeBuild();
+    this.selection = xyBeltSelectionFromConfig(this.descriptor, beltConfig(this.descriptor));
+    const placement = this.baseMatrix.clone();
+    if (this.selection.family === 'awd') placement.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
+    this.setPlacement(placement);
+    const planeCentres = this.api.spec.planeCentersZMm;
+    this.planeShiftMm = beltPlaneShiftMm(this.baseMatrix, placement, Number(this.api.spec.referenceWidthMm) || 9, this.selection.widthMm, Array.isArray(planeCentres) ? Math.max(...planeCentres.map(v => Math.abs(Number(v)))) : 6.5);
+    this.lastKey = '';
+    this.contacts = null;
+    this.drivenRows.length = 0;
+  }
+  private resolveContacts(path: BeltPath) {
+    return resolveToothedContacts(path, this.placementMatrix, this.spinAxis, this.vi, this.descriptor.pulleyComponents);
+  }
+  drivenRotations(): readonly SmartObjectDrivenRotation[] {
+    const target = this.currentTarget;
+    if (this.failed || !target) {
+      this.drivenRows.length = 0;
+      return this.drivenRows;
+    }
+    return this.runDriven('[builder] XY belt driver could not resolve its pulley contacts', () => {
+      const contacts = (this.contacts ??= this.resolveContacts(target.path));
+      if (!contacts.size) return;
+      for (const { node, travel, sweep } of toothedContactTravel(target.path, target.visibleDistance)) {
+        const key = contacts.get(node);
+        if (key) this.pushDriven(key, travel, sweep);
+      }
+    });
+  }
+  stateOrder() { return this.api.reviewStateIds; }
+  followsCarriers() { return !!this.carriers; }
+  apply(startState: string, endState: string, progress: number) {
+    this.runApply('[builder] XY belt driver failed; hiding the procedural belt', () => {
+      if (activeBuild() !== this.selectionBuild) this.resolveSelection();
+      const selection = this.selection;
+      if (!selection) return;
+      const carriers = this.carriers ? this.carriers.read(this.rig.root, this.rig.ribbon) : NO_CARRIERS;
+      const key = [selection.family, selection.variantKey, selection.widthMm, startState, endState, progress.toFixed(5)].join(':') + carrierKey(carriers);
+      if (key === this.lastKey) {
+        if (this.currentTarget) this.updateEndMarkers(this.currentTarget);
+        return;
+      }
+      this.lastKey = key;
+      if (carriers.size && !this.contacts) this.contacts = this.resolveContacts(this.api.reviewPoseFor(selection.family, selection.variantKey, startState, endState, progress).path);
+      const target = this.api.reviewPoseFor(selection.family, selection.variantKey, startState, endState, progress, carriers.size ? carriers : undefined);
+      this.currentTarget = target;
+      renderAnimatedXYBelt(this.rig.ribbon.geometry, this.rig.teethMesh, target, selection.widthMm, this.planeShiftMm);
+      this.updateEndMarkers(target);
+    });
+  }
+  private updateEndMarkers(target: XYPose) {
+    const s = target.samples;
+    let front: [number, number] | null = null;
+    for (let i = s.length - 1; i >= 0; i--) {
+      const row = at(s, i);
+      if (!row.reserve && row.pathDistanceAlong != null) {
+        front = row.point;
+        break;
+      }
+    }
+    placeBeltEndMarker(this.rig.endMarkers.start, s.length ? at(s, 0).point : null, this.planeShiftMm);
+    placeBeltEndMarker(this.rig.endMarkers.front, front, this.planeShiftMm);
+    placeBeltEndMarker(this.rig.endMarkers.node, target.activeNode ? wrapApex(target.path, target.activeNode) : null, this.planeShiftMm);
+  }
+  previewObject() {
+    if (this.failed) return null;
+    if (activeBuild() !== this.selectionBuild) this.resolveSelection();
+    const selection = this.selection;
+    if (!selection) return null;
+    const pose = this.api.poseFor(selection.family, selection.variantKey, 'start', 'start', 0);
+    const geometry = createRibbonGeometry(this.capacity, true, false);
+    const body = (this.rig.ribbon.material as THREE.Material).clone();
+    const tooth = (this.rig.teethMesh.material as THREE.Material).clone();
+    const ribbon = new THREE.Mesh(geometry, body);
+    const clonedToothGeometry = this.rig.teethMesh.geometry.clone();
+    const teeth = new THREE.InstancedMesh(clonedToothGeometry, tooth, this.toothCapacity);
+    teeth.count = 0;
+    renderAnimatedXYBelt(geometry, teeth, pose, selection.widthMm, 0);
+    ribbon.add(teeth);
+    return { object: ribbon, geometries: [geometry, clonedToothGeometry], materials: [body, tooth] };
+  }
+}
+
+registerBeltModel('xy-belt', {
+  create: (descriptor, vi, parent) => new XYBeltInstance(descriptor, vi, parent),
+  async loadData(descriptors, root, readJson) {
+    const paths = [...new Set(Object.values(descriptors).map(d => typeof d?.paths === 'string' ? d.paths.trim() : '').filter(Boolean))];
+    await Promise.all(paths.map(async rel => {
+      const url = rel.includes('/') ? rel : root + rel;
+      const loaded = await readJson(url);
+      registerXYBeltData(rel, loaded);
+      if (url !== rel) registerXYBeltData(url, loaded);
+    }));
+  },
+});

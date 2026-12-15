@@ -9,7 +9,7 @@ globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Locatio
 const THREE=await import('three');
 const {setModel}=await import('./state-model.js');
 const {smartObjectDriver}=await import('./smart-objects.js');
-await import('./belt-driver/index.js');   // importing the module registers the belt driver
+const { loadBeltDescriptorData, registerBeltModel }=await import('./belt-driver/index.js');   // importing the module registers the belt driver
 
 const DESCRIPTOR_ID='test/path-belt-z';
 const PLANE_Z=-265.25;
@@ -111,4 +111,40 @@ test('a descriptor the model refuses is refused at creation, so the sync names i
   setModel('smartObjectDescriptors', broken);
   const record={id:'z_belt_broken',kind:'belt',descriptor:DESCRIPTOR_ID,initialState:'slack',stepStates:{}};
   assert.throws(()=>driver.create({record,stageId:'stage',vi:0,parent:new THREE.Group()}),/topology must be open or closed/);
+});
+
+test('custom belt models plug in via registerBeltModel and unknown models are refused', async ()=>{
+  const driver=smartObjectDriver('belt');
+  assert.ok(driver);
+  const customDoc={
+    format:'monolith-smart-objects-v1',
+    descriptors:{
+      'test/unknown':{kind:'belt',model:'unregistered-model'},
+      'test/custom':{kind:'belt',model:'custom-test-model',paths:'custom.json'},
+    },
+  };
+  setModel('smartObjectDescriptors', customDoc);
+  assert.throws(
+    ()=>driver.create({record:{id:'b1',kind:'belt',descriptor:'test/unknown',initialState:'s',stepStates:{}},stageId:'stage',vi:0,parent:new THREE.Group()}),
+    /unsupported belt model unregistered-model/,
+  );
+  const loadedUrls: string[]=[];
+  let created=0;
+  registerBeltModel('custom-test-model', {
+    create(_descriptor, _vi, _parent){
+      created+=1;
+      return {meshes:[], apply(){}};
+    },
+    async loadData(descriptors, root, readJson){
+      for(const d of Object.values(descriptors)) if(d.model==='custom-test-model' && d.paths) {
+        loadedUrls.push(root + d.paths);
+        await readJson(root + d.paths);
+      }
+    },
+  });
+  await loadBeltDescriptorData(customDoc, 'fixture', async url => ({url}));
+  assert.deepEqual(loadedUrls, ['fixture/custom.json']);
+  const inst=driver.create({record:{id:'b2',kind:'belt',descriptor:'test/custom',initialState:'s',stepStates:{}},stageId:'stage',vi:0,parent:new THREE.Group()});
+  assert.ok(inst);
+  assert.equal(created, 1);
 });

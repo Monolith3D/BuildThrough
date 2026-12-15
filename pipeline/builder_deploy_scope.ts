@@ -24,8 +24,8 @@ export const SURFACES_NEEDING_PROFILES: readonly string[] = ['builder.configure-
 
 export const scopeHooks = {
   settingsDocument: (target: string | null = null): Dict => {
-    let doc: unknown = null;
-    try { doc = parse(readText(target ?? SETTINGS_PATH)); } catch { return {}; }
+    let doc: unknown = {};
+    try { doc = parse(readText(target ?? SETTINGS_PATH)); } catch {}
     return isObject(doc) ? settingsWithProjects(doc) : {};
   },
   deployFlagDefaults: (): Record<string, boolean> => ({ ...DEFAULT_DEPLOY_FLAGS }),

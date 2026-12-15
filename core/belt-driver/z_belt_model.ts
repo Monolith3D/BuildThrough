@@ -1,7 +1,15 @@
+import * as THREE from 'three';
 import { at } from '../checked.js';
+import { printerGantrySelection } from '../printer-config.js';
+import { activeBuild } from '../sequence.js';
+import { MODEL_STATE } from '../state-model.js';
 import { SmartBeltSolver as solver, sampleBeltAtDistance, stepBeltTeeth } from './path_solver.js';
 import type { BeltPath, PathNode, Topology, Vec2 } from './path_solver.js';
 import { GT2_PROFILE } from './xy_belt_data.js';
+import {
+  BaseBeltInstance, activeInBuild, baseMatrixOf, beltConfig, createInstalledBelt, localNormal, occurrenceMatrixMm,
+  placeBeltEndMarker, registerBeltModel, updateBeltRibbon, updateBeltTeeth, wrapApex, type BeltDescriptor
+} from './index.js';
 
 export interface ZBeltSpec {
   readonly outerRadius: number;
@@ -476,3 +484,151 @@ function createZBeltModel(overrides?: Readonly<Record<string, number>> | null): 
 }
 
 export const ZBeltModel: ZBeltModelApi = createZBeltModel();
+
+const RIBBON_CAPACITY = 512;
+const Z_RIBBON_TOLERANCE_MM = 0.04;
+const TOOTH_CAPACITY = 600;
+const pathRow = (path: string) => String(path || '').split('+')[1]?.replace(/:\d+$/, '') || '';
+
+export function resolveZBeltClampSeat<T>(
+  candidates: Iterable<T>,
+  options: { idOf: (item: T) => string; compOf: (item: T) => string | undefined; pathOf: (item: T) => string; container: string; components: ReadonlySet<string>; row: string | null | undefined; clampToBelt: readonly number[]; inCurrent: (item: T) => boolean; preferInCurrent?: boolean; matrixOf: (item: T) => readonly number[] }
+): { item: T; matrix: THREE.Matrix4; source: 'row' | 'build' | 'superset' } | null {
+  const prefix = options.container + ':', matched: Array<{ item: T; id: string; row: string }> = [];
+  for (const item of candidates) {
+    const comp = options.compOf(item), path = options.pathOf(item);
+    if (comp && options.components.has(comp) && path.startsWith(prefix)) matched.push({ item, id: options.idOf(item), row: pathRow(path) });
+  }
+  if (!matched.length) return null;
+  matched.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const { row, inCurrent, preferInCurrent = true } = options;
+  let chosen = matched.find(c => c.row === row && inCurrent(c.item)) || matched.find(c => c.row === row);
+  let source: 'row' | 'build' | 'superset' = 'row';
+  if (!chosen && preferInCurrent) {
+    chosen = matched.find(c => inCurrent(c.item));
+    source = 'build';
+  }
+  if (!chosen) {
+    chosen = at(matched, 0);
+    source = 'superset';
+  }
+  const m = options.matrixOf(chosen.item);
+  const matrix = new THREE.Matrix4().set(at(m, 0), at(m, 1), at(m, 2), at(m, 3), at(m, 4), at(m, 5), at(m, 6), at(m, 7), at(m, 8), at(m, 9), at(m, 10), at(m, 11), at(m, 12), at(m, 13), at(m, 14), at(m, 15))
+    .multiply(new THREE.Matrix4().fromArray(options.clampToBelt));
+  if (matrix.elements[6] < 0) matrix.multiply(new THREE.Matrix4().makeRotationX(Math.PI));
+  return { item: chosen.item, matrix, source };
+}
+
+export function resolveBeltPlacement(descriptor: BeltDescriptor, vi: number): { matrix: THREE.Matrix4; anchor: string | null; source?: string } {
+  const seat = descriptor.placement?.seat;
+  if (!seat) return { matrix: baseMatrixOf(descriptor), anchor: null };
+  const clamp = descriptor.clampSeat;
+  if (!clamp) throw new Error('A Z belt descriptor requires placement.seat and clampSeat');
+  if (!Array.isArray(clamp.clampToBelt) || clamp.clampToBelt.length !== 16) throw new Error('clampSeat.clampToBelt must be a 4x4 matrix');
+  const cfg = beltConfig(descriptor);
+  let row: string | null = null;
+  try {
+    row = printerGantrySelection({ ...cfg, family: cfg.family ?? cfg.type }).choices.find(c => c.station === seat.station && !c.corner)?.row || null;
+  } catch {}
+  const resolved = resolveZBeltClampSeat(MODEL_STATE.registry, {
+    idOf: ([key]) => key, compOf: ([, e]) => e.comp, pathOf: ([, e]) => String(e.path || e.sourcePath || ''),
+    container: seat.container, components: new Set(clamp.components || []), row, clampToBelt: clamp.clampToBelt,
+    inCurrent: ([k, e]) => activeInBuild(k, e, vi), preferInCurrent: Boolean(activeBuild()), matrixOf: ([k]) => occurrenceMatrixMm(k)
+  });
+  if (!resolved) throw new Error('No Z-belt clamp occurrence in ' + seat.container);
+  const [key, entry] = resolved.item;
+  return { matrix: resolved.matrix, anchor: String(entry.occId || key.replace(/^occ\|/, '')), source: resolved.source };
+}
+
+export const beltModelFor = (descriptor: BeltDescriptor): ZBeltModelApi => descriptor.modelOverrides && Object.keys(descriptor.modelOverrides).length ? ZBeltModel.withSpec(descriptor.modelOverrides) : ZBeltModel;
+
+export function resolveBeltState(descriptor: BeltDescriptor, stateId: string, api: ZBeltModelApi = beltModelFor(descriptor)): { progress: number; bend: number; entryDrop: number } {
+  const state = descriptor.states?.[stateId];
+  if (!state) throw new Error('Descriptor declares no belt state ' + stateId);
+  const entryDrop = typeof state.entryDrop === 'number' ? state.entryDrop : 0;
+  let progress: number;
+  if (typeof state.progress === 'number') progress = state.progress;
+  else if (Array.isArray(state.progressInto)) progress = api.progressInto(state.progressInto[0], state.progressInto[1], entryDrop);
+  else if (Array.isArray(state.progressPastClamp)) progress = api.progressInto(state.progressPastClamp[0], state.progressPastClamp[1] - api.spec.lowerY, entryDrop);
+  else if (Array.isArray(state.progressShortOf)) progress = api.progressShortOf(state.progressShortOf[0], state.progressShortOf[1], entryDrop);
+  else if (Array.isArray(state.progressThrough)) progress = api.progressThrough(state.progressThrough[0], entryDrop);
+  else if (typeof state.progressSpec === 'string') {
+    const value = api.spec[state.progressSpec];
+    if (typeof value !== 'number') throw new Error('Belt state ' + stateId + ' references unknown spec constant ' + state.progressSpec);
+    progress = value;
+  } else throw new Error('Belt state ' + stateId + ' declares no progress recipe');
+  return { progress, bend: typeof state.bend === 'number' ? state.bend : 1, entryDrop };
+}
+
+const updateZRibbon = (geometry: THREE.BufferGeometry, samples: ZSample[], spec: ZBeltSpec, path?: BeltPath) =>
+  updateBeltRibbon(geometry, samples, { halfWidth: spec.width / 2, outerOffset: spec.backingDepth, innerOffset: 0, inward: -1, overflowError: 'Belt sampling exceeded the fixed ribbon capacity', normalAt: i => localNormal(samples, i, path) });
+const updateZTeeth = (teethMesh: THREE.InstancedMesh, api: ZBeltModelApi, pose: ZPose, rendered: ZSample[]) =>
+  updateBeltTeeth(teethMesh, api.teeth(pose.samples, pose.materialLength, pose.path), { rendered, rootBase: api.spec.backingDepth, tip: api.spec.thickness, depth: api.spec.toothDepth, overflowError: 'GT2 tooth count exceeded the fixed instance capacity', normalAt: i => localNormal(rendered, i, pose.path) });
+
+export function createInstalledZBelt(overrides: Record<string, number>, heightDeltaMm: number, toothMaterialId?: string): THREE.Mesh {
+  if (!Number.isFinite(heightDeltaMm)) throw new RangeError('Z belt height must be finite');
+  const api = ZBeltModel.withSpec({ ...overrides, upperY: (overrides.upperY ?? ZBeltModel.spec.upperY) + heightDeltaMm });
+  const frame = api.frame(1);
+  const pose = api.pose(frame.travel, 1, 0, frame.threaded, frame.closure);
+  const samples = api.renderSamples(pose.samples, overrides.renderTolerance ?? Z_RIBBON_TOLERANCE_MM);
+  const spec = api.spec;
+  const { ribbon, geometry, teeth } = createInstalledBelt({ stationCount: samples.length, toothCount: Math.ceil(pose.materialLength / spec.toothPitch) + 1, toothDepth: spec.toothDepth, toothWidth: spec.width, withUv: false, toothMaterialId });
+  updateZRibbon(geometry, samples, spec, pose.path);
+  updateZTeeth(teeth, api, pose, samples);
+  ribbon.userData.beltLengthMm = pose.materialLength;
+  return ribbon;
+}
+
+class BeltInstance extends BaseBeltInstance<{ firstEnd: string; freeEnd: string; idler: string }> {
+  private readonly descriptor: BeltDescriptor; private readonly api: ZBeltModelApi;
+  private placementBuild: unknown = Symbol('unresolved'); placementSource: string | null = null;
+  private lastPoseKey = ''; private currentPose: ZPose | null = null;
+  constructor(descriptor: BeltDescriptor, vi: number, parent: THREE.Object3D) {
+    const api = beltModelFor(descriptor), spec = api.spec;
+    super(descriptor, vi, parent, { capacity: RIBBON_CAPACITY, toothCapacity: TOOTH_CAPACITY, toothDepth: spec.toothDepth, toothWidth: spec.width, withUv: false, markers: { firstEnd: 'first-end', freeEnd: 'free-end', idler: 'idler' } });
+    this.descriptor = descriptor;
+    this.api = api;
+    this.updatePlacement();
+  }
+  private updatePlacement() {
+    const { matrix, anchor, source } = resolveBeltPlacement(this.descriptor, this.vi);
+    this.placementBuild = activeBuild();
+    this.placementAnchor = anchor;
+    this.placementSource = source ?? null;
+    matrix.decompose(this.rig.root.position, this.rig.root.quaternion, this.rig.root.scale);
+  }
+  stateOrder() { return Object.keys(this.descriptor.states || {}); }
+  apply(startState: string, endState: string, progress: number) {
+    this.runApply('[builder] belt driver failed; hiding the procedural belt', () => {
+      if (activeBuild() !== this.placementBuild) this.updatePlacement();
+      const api = this.api;
+      const from = resolveBeltState(this.descriptor, startState, api);
+      const to = resolveBeltState(this.descriptor, endState, api);
+      const mix = (a: number, b: number) => a + (b - a) * progress;
+      const bend = mix(from.bend, to.bend);
+      const entryDrop = mix(from.entryDrop, to.entryDrop);
+      const frame = api.frame(mix(from.progress, to.progress));
+      const poseKey = [frame.travel, frame.threaded, frame.closure, bend, entryDrop].map(v => v.toFixed(5)).join(':');
+      if (poseKey === this.lastPoseKey) {
+        if (this.currentPose) this.updateEndMarkers(this.currentPose);
+        return;
+      }
+      this.lastPoseKey = poseKey;
+      this.currentPose = api.pose(frame.travel, bend, entryDrop, frame.threaded, frame.closure);
+      const rows = api.renderSamples(this.currentPose.samples, this.descriptor.modelOverrides?.renderTolerance ?? Z_RIBBON_TOLERANCE_MM);
+      updateZRibbon(this.rig.ribbon.geometry, rows, api.spec, this.currentPose.path);
+      updateZTeeth(this.rig.teethMesh, api, this.currentPose, rows);
+      this.updateEndMarkers(this.currentPose);
+    });
+  }
+  private updateEndMarkers(pose: ZPose) {
+    const s = pose.samples;
+    placeBeltEndMarker(this.rig.endMarkers.firstEnd, s.length ? at(s, 0).point : null);
+    placeBeltEndMarker(this.rig.endMarkers.freeEnd, s.length ? at(s, s.length - 1).point : null);
+    placeBeltEndMarker(this.rig.endMarkers.idler, wrapApex(pose.path, 'upper'));
+  }
+}
+
+registerBeltModel('z-belt', {
+  create: (descriptor, vi, parent) => new BeltInstance(descriptor, vi, parent),
+});

@@ -164,10 +164,8 @@ const garden = {
       meta: { type: 'problem', schema: [], messages: { project: 'Shared code names a project ({{name}}). Read it from the project\'s data instead.' } },
       create(context) {
         const rel = relative(ROOT, context.filename).split('\\').join('/');
-        const allowBeltId = rel === 'core/belt-driver/index.ts';
         const allowLegacyExtrusionTest = /^tests\/server\/joins.*\.test\.ts$/.test(rel);
         const findMatch = (text, pattern) => {
-          if (allowBeltId && text === `n:${joinTerm('gates-', 'belt')}-face`) return null;
           const candidate = allowLegacyExtrusionTest ? text.replace(LEGACY_EXTRUSION_RE, ' ') : text;
           return pattern?.exec(candidate)?.[0] ?? BUILTIN_NEUTRAL.exec(candidate)?.[0] ?? null;
         };

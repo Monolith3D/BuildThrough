@@ -62,6 +62,13 @@ export const loadedFrameSceneBoxKey = () => frameScene ? frameScene.frameSceneBo
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));
 const hasBeltDescriptor = (doc: unknown) => objectDoc(doc) && objectDoc(doc.descriptors) && Object.values(doc.descriptors).some(entry => objectDoc(entry) && entry.kind === 'belt');
+const beltModelsOf = (doc: unknown): Set<string> => {
+  const models = new Set<string>();
+  if (objectDoc(doc) && objectDoc(doc.descriptors)) {
+    for (const entry of Object.values(doc.descriptors)) if (objectDoc(entry) && entry.kind === 'belt' && typeof entry.model === 'string') models.add(entry.model);
+  }
+  return models;
+};
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error || '');
 const bindingsOf = (doc: { bindings?: Record<string, string> } | null | undefined) => doc?.bindings && typeof doc.bindings === 'object' ? doc.bindings : {};
 
@@ -254,7 +261,12 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
     await overlayProjectMembers(library);
     owned();
     if (hasBeltDescriptor(smartObjectDoc)) {
-      const belts = await import('./belt-driver/index.js');
+      const models = beltModelsOf(smartObjectDoc);
+      const [belts] = await Promise.all([
+        import('./belt-driver/index.js'),
+        models.has('xy-belt') ? import('./belt-driver/xy_belt_model.js') : null,
+        models.has('z-belt') ? import('./belt-driver/z_belt_model.js') : null,
+      ]);
       owned();
       await belts.loadBeltDescriptorData(smartObjectDoc, String(PROJECT_STATE.DS.base || ''), url => fetchRequiredJson<unknown>(url, 'XY belt paths'));
       owned();
