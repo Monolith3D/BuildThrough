@@ -70,6 +70,7 @@ export function frameContextStandoffProblems(value: unknown): string[] {
 }
 
 const INPUT_FIELDS = ['tier', 'family', 'door', 'brackets', 'panelThickness', 'gasket', 'spacing', 'coverage', 'build_z', 'top_hat_extra', 'rearShiftMm'];
+const OPTIONAL_INPUT_FIELDS = ['topPanel'];
 const INPUT_VALUES: Readonly<Record<string, readonly unknown[]>> = {
   tier: FRAME_TIERS, family: FRAME_FAMILIES, door: DOOR_STYLES, brackets: CORNER_BRACKET_CHOICES,
   panelThickness: PANEL_THICKNESSES, gasket: GASKET_THICKNESSES, spacing: SCREW_SPACINGS, coverage: PANEL_COVERAGES
@@ -83,6 +84,7 @@ function frameContextInputProblems(input: Readonly<Record<string, unknown>>, sta
   if (!finite('build_z') || !((input['build_z'] as number) > 0)) out.push(`build_z ${JSON.stringify(input['build_z'])} must be a positive number of mm`);
   if (!finite('top_hat_extra') || (input['top_hat_extra'] as number) < 0) out.push(`top_hat_extra ${JSON.stringify(input['top_hat_extra'])} must be a non-negative number of mm`);
   if (!finite('rearShiftMm')) out.push(`rearShiftMm ${JSON.stringify(input['rearShiftMm'])} must be a finite number of mm`);
+  if (input['topPanel'] !== undefined && typeof input['topPanel'] !== 'boolean') out.push(`topPanel ${JSON.stringify(input['topPanel'])} must be true or false`);
   if (out.length) return out;
   const { rearShiftMm, ...frame } = input as unknown as FrameContextInput;
   const placementOptions = isRecord(standoff) ? { standoff: standoff as Partial<Record<PanelRole, number>> } : {};
@@ -116,7 +118,7 @@ export function frameContextSpecProblems(value: unknown): string[] {
     if (Object.values(item['when']).some(v => !Array.isArray(v) || !v.length || v.some(c => typeof c !== 'string'))) out.push(`context.inputs[${i}].when is {axis: [codes]}`);
     const input = item['input'];
     const missing = INPUT_FIELDS.filter(k => input[k] === undefined);
-    const unknown = Object.keys(input).filter(k => !INPUT_FIELDS.includes(k));
+    const unknown = Object.keys(input).filter(k => !INPUT_FIELDS.includes(k) && !OPTIONAL_INPUT_FIELDS.includes(k));
     if (missing.length || unknown.length) {
       out.push(`context.inputs[${i}].input names the frame's ${INPUT_FIELDS.join(', ')}`);
       return;

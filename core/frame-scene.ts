@@ -402,7 +402,7 @@ export function syncFrameScene(): FrameSceneSync | null {
   const rearShift = printer ? printerRearShiftMm(printerGantrySelection(cfg, MATRIX_STATE.MAT)) : 0;
   const groupKey = (currentAssemblySource()?.groups || []).map(group => group.id).sort().join(',');
   const included = Object.values(FRAME_GROUP_INCLUDE).map(field => cfg[field] !== 'N');
-  const inputKey = [input.family, input.tier, input.door, input.brackets, input.panelThickness, input.gasket, input.spacing, input.coverage, input.finish, input.build_x, input.build_y, input.build_z, input.top_hat_extra, hardwareParts.size, printer, rearShift, groupKey, cfg[gantryIncludeField(MATRIX_STATE.MAT)], JSON.stringify(included)].join('|');
+  const inputKey = [input.family, input.tier, input.door, input.brackets, input.panelThickness, input.gasket, input.spacing, input.coverage, input.topPanel !== false, input.finish, input.build_x, input.build_y, input.build_z, input.top_hat_extra, hardwareParts.size, printer, rearShift, groupKey, cfg[gantryIncludeField(MATRIX_STATE.MAT)], JSON.stringify(included)].join('|');
   const intact = live.size > 0 && [...live.entries()].every(([key, inst]) => inst.mesh.parent === cell && MODEL_STATE.registry.get(key)?.meshes[0] === inst.mesh)
     && [...liveHardware.entries()].every(([key, item]) => item.meshes.every(mesh => mesh.parent === cell) && MODEL_STATE.registry.get(key)?.meshes === item.meshes);
   if (inputKey === liveInputKey && intact) return { instances: live.size, created: 0, removed: 0, regenerated: 0, hardware: liveHardwareCount, hardwareAdded: 0, hardwareRemoved: 0, boxChanged: false, box: liveBox };

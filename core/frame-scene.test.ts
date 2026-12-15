@@ -260,6 +260,10 @@ test("a configuration, read as the model's input", () => {
       'full cover reads as the model\'s own word, and an unknown code is the default');
     assert.deepEqual([frameInputFromConfig(tree,{gasket:'N'},null).gasket,frameInputFromConfig(tree,{gasket:'X'},null).gasket], [0,0], 'no gasket is 0, and an unknown code is the default');
     assert.deepEqual(['N','B','X'].map(finish=>frameInputFromConfig(tree,{finish},null).finish), ['natural','black','black'], 'the finish reads as the model\'s word, black by default');
+    assert.deepEqual(frameInputFromConfig(tree,{top_panel:'Y'},null), referenceInput, 'explicit top_panel Y keeps FrameInput identical');
+    assert.deepEqual(frameInputFromConfig(tree,{top_panel:'X'},null), referenceInput, 'an unknown top_panel code keeps the default');
+    assert.equal(frameInputFromConfig(tree,{top_panel:'N'},null).topPanel, false, 'top_panel N sets topPanel false');
+    assert.equal(frameInputFromConfig(tree,{top_panel:'n'},null).topPanel, false, 'lower-case top_panel reads too');
   }
   assert.equal(frameInputFromConfig(tree,{family:'FI',vertical:'44',horizontal:'24',door:'N',brackets:'N'},null).brackets, 'none', 'and a frame told to carry no corner brackets carries none');
   assert.equal(frameInputFromConfig(tree,{family:'FI',vertical:'44',horizontal:'24',door:'N'},{top_hat_extra:100}).top_hat_extra, 100, 'and a fixed one takes it');
@@ -717,6 +721,14 @@ test('the panel stack and the spacing, through the same seam', async () => {
       assert.equal(entryOf('frame|gasket-strip|side-left|left').name, 'Gasket strip 370x20',
         'the gantry-row strip is untouched: the gantry member shows the panel its 20 mm face, full cover or not');
       apply(base);
+      apply({...base,top_panel:'N'});
+      assert.equal(MODEL_STATE.registry.has('frame|panel|top|top'), false, 'top_panel N removes the top panel mesh from the scene');
+      assert.equal(MODEL_STATE.registry.has('frame|panel|side-left|left'), true, 'side panels remain in the scene');
+      assert.equal(MODEL_STATE.registry.has('frame|panel|back|rear'), true, 'back panel remains in the scene');
+      assert.deepEqual(counts(), modelCounts(), 'hardware counts drop the top panel fasteners in the scene');
+      apply({...base,top_panel:'Y'});
+      assert.equal(MODEL_STATE.registry.has('frame|panel|top|top'), true, 'switching top_panel back to Y restores the top panel mesh');
+      assert.deepEqual(counts(), modelCounts());
     }
     cell.children.forEach(child=>assert.ok((entryOf(partKeyOf(child)).meshes as import('three').Object3D[]).includes(child), 'nothing on the cell is an orphan'));
     setModel('MATERIAL_BINDINGS', priorBindings); setSettings('MATERIAL_REFERENCE_DOC', priorReferences);

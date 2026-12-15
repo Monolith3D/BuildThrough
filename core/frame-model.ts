@@ -35,6 +35,7 @@ export const GASKET_THICKNESSES: readonly GasketThickness[] = [0, 2];
 export const SCREW_SPACINGS: readonly ScrewSpacing[] = ['standard', 'tight'];
 export const PANEL_COVERAGES: readonly PanelCoverage[] = ['standard', 'full'];
 const EXTRUSION_FINISHES: readonly ExtrusionFinish[] = ['black', 'natural'];
+const TOP_PANEL_CHOICES: readonly boolean[] = [true, false];
 const PANEL_SCREWS: readonly PanelScrew[] = ['M5x8 BHCS', 'M5x10 BHCS', 'M5x12 BHCS'];
 export const DEFAULT_FRAME_FAMILY: FrameFamily = 'FI';
 export const DEFAULT_DOOR_STYLE: DoorStyle = 'overlap';
@@ -43,6 +44,7 @@ export const DEFAULT_PANEL_THICKNESS: PanelThickness = 3;
 export const DEFAULT_GASKET: GasketThickness = 0;
 export const DEFAULT_SCREW_SPACING: ScrewSpacing = 'standard';
 export const DEFAULT_PANEL_COVERAGE: PanelCoverage = 'standard';
+export const DEFAULT_TOP_PANEL = true;
 export const DEFAULT_EXTRUSION_FINISH: ExtrusionFinish = 'black';
 export const FRAME_CATALOG_FORMAT = 'builder-frame-catalog-v1' as const;
 export const FRAME_CATALOG_FILE = 'frame_catalog.json';
@@ -62,6 +64,7 @@ export interface FrameInput extends FrameVars {
   gasket?: GasketThickness;
   spacing?: ScrewSpacing;
   coverage?: PanelCoverage;
+  topPanel?: boolean;
   finish?: ExtrusionFinish;
 }
 export interface FrameRailSectionRule {
@@ -239,6 +242,7 @@ interface FrameParams extends FrameVars {
   gasket: GasketThickness;
   spacing: ScrewSpacing;
   coverage: PanelCoverage;
+  topPanel: boolean;
   finish: ExtrusionFinish;
   stack: number;
   panelScrew: PanelScrew;
@@ -420,6 +424,7 @@ export function frameParams(input: FrameInput, rules: FrameRules = DEFAULT_FRAME
   const spacing = pickEnum(input.spacing, DEFAULT_SCREW_SPACING, SCREW_SPACINGS, 'screw spacing');
   const requestedCoverage = pickEnum(input.coverage ?? undefined, DEFAULT_PANEL_COVERAGE, PANEL_COVERAGES, 'panel coverage');
   const coverage = frameSupportsFullCoverage(input.tier, rules) ? requestedCoverage : DEFAULT_PANEL_COVERAGE;
+  const topPanel = pickEnum(input.topPanel, DEFAULT_TOP_PANEL, TOP_PANEL_CHOICES, 'top panel');
   const finish = pickEnum(input.finish ?? undefined, DEFAULT_EXTRUSION_FINISH, EXTRUSION_FINISHES, 'extrusion finish');
   const stack = panelThickness + gasket, panelScrew = slotM5Bhcs(stack) as PanelScrew;
   if (!(PANEL_SCREWS as readonly string[]).includes(panelScrew)) throw new RangeError(`frame-model: a ${stack} mm panel stack takes ${panelScrew} by the slot rule, which the frame hardware does not carry`);
@@ -442,7 +447,7 @@ export function frameParams(input: FrameInput, rules: FrameRules = DEFAULT_FRAME
     z_offset: rules.z_offset, top_hat_stock: rules.top_hat_stock, pv: tier.pv, band_h: tier.band_h,
     h_len_x: build_x + rules.member_margin, h_len_y: build_y + rules.member_margin, clear_under, top_hat,
     frame_h: z_top_inner - z_bot_inner + 2 * tier.band_h, z_bot_inner, z_top_inner, vert_zc, gantry_row_v: familyRule.gantryRow ? -vert_zc : null,
-    panelThickness, gasket, spacing, coverage, finish, stack, panelScrew, pitch
+    panelThickness, gasket, spacing, coverage, topPanel, finish, stack, panelScrew, pitch
   };
 }
 const doorMountPoint = (params: FrameParams): FramePoint => ({ x: 0, y: round4(-(params.h_len_y / 2 + params.pv)), z: round4(params.vert_zc) });
@@ -535,12 +540,13 @@ function framePanels(params: FrameParams, rules: FrameRules = DEFAULT_FRAME_RULE
   const make = (role: PanelRole, w: number, h: number, holes: PanelHole[], mu: number, mv: number, r = rules.panel.corner_radius): FramePanel =>
     ({ role, widthMm: round4(w), heightMm: round4(h), thicknessMm: params.panelThickness, cornerRadiusMm: r, holeDiaMm: rules.panel.hole_dia, holes, marginUMm: mu, marginVMm: mv, count: 1 });
   const topCorner = tier.verticalProfile === '4040-rounded' && topM > rules.panel.outer_margin ? tier.pv / 2 : rules.panel.corner_radius;
-  return [
+  const panels = [
     make('side-left', sideW, wallH, sideHoles, wallU, wallV),
     make('side-right', sideW, wallH, sideHoles.map(h => ({ ...h })), wallU, wallV),
-    make('back', backW, wallH, perimeterHoles(panelHoleGrid(backW, wallH, rules, params.pitch), 'slot', backW, wallH, uLines, vLines), wallU, wallV),
-    make('top', topW, topH, perimeterHoles(panelHoleGrid(topW, topH, rules, params.pitch), 'end', topW, topH, topLines, topLines), topM, topM, topCorner)
+    make('back', backW, wallH, perimeterHoles(panelHoleGrid(backW, wallH, rules, params.pitch), 'slot', backW, wallH, uLines, vLines), wallU, wallV)
   ];
+  if (params.topPanel) panels.push(make('top', topW, topH, perimeterHoles(panelHoleGrid(topW, topH, rules, params.pitch), 'end', topW, topH, topLines, topLines), topM, topM, topCorner));
+  return panels;
 }
 
 function frameGaskets(params: FrameParams, panels: readonly FramePanel[], rules: FrameRules = DEFAULT_FRAME_RULES): FrameGasket[] {

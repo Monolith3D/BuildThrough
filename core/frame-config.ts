@@ -2,7 +2,7 @@ import { at } from './checked.js';
 import { effectiveDimensionValues } from './dimensions.js';
 import {
   DEFAULT_CORNER_BRACKETS, DEFAULT_DOOR_STYLE, DEFAULT_EXTRUSION_FINISH, DEFAULT_FRAME_FAMILY, DEFAULT_GASKET, DEFAULT_PANEL_COVERAGE, DEFAULT_PANEL_THICKNESS,
-  DEFAULT_SCREW_SPACING, type CornerBracketChoice, type DoorStyle, type ExtrusionFinish, type FrameFamily, type FrameInput, type FrameTier, type GasketThickness,
+  DEFAULT_SCREW_SPACING, DEFAULT_TOP_PANEL, type CornerBracketChoice, type DoorStyle, type ExtrusionFinish, type FrameFamily, type FrameInput, type FrameTier, type GasketThickness,
   type PanelCoverage, type PanelThickness, type ScrewSpacing
 } from './frame-model.js';
 import { tabIncludeField, type BuildMatrix } from './build-lanes.js';
@@ -23,6 +23,7 @@ export const FRAME_PANEL_BY_CODE: Readonly<Record<string, PanelThickness>> = fre
 export const FRAME_GASKET_BY_CODE: Readonly<Record<string, GasketThickness>> = freezeMap({ N: 0, '2': 2 });
 export const FRAME_SPACING_BY_CODE: Readonly<Record<string, ScrewSpacing>> = freezeMap({ S: 'standard', T: 'tight' });
 export const FRAME_COVERAGE_BY_CODE: Readonly<Record<string, PanelCoverage>> = freezeMap({ S: 'standard', F: 'full' });
+export const FRAME_TOP_PANEL_BY_CODE: Readonly<Record<string, boolean>> = freezeMap({ Y: true, N: false });
 export const FRAME_FINISH_BY_CODE: Readonly<Record<string, ExtrusionFinish>> = freezeMap({ B: 'black', N: 'natural' });
 export const FRAME_FINISH_LABELS: Readonly<Record<string, string>> = freezeMap({ B: 'Black anodized', N: 'Natural (clear) anodized' });
 export const PRINTER_PAGE_LABELS = freezeMap({ frame: 'Frame', panels: 'Panels', doors: 'Doors' });
@@ -30,7 +31,7 @@ export type PrinterPage = keyof typeof PRINTER_PAGE_LABELS;
 export const FRAME_FINISH_GANTRY_ROLES: readonly string[] = Object.freeze(['x-beam']);
 export const FRAME_AXES = freezeMap({
   family: 'family', vertical: 'vertical', horizontal: 'horizontal', door: 'door', doorprofile: 'doorprofile', brackets: 'brackets',
-  panel: 'panel', gasket: 'gasket', spacing: 'spacing', coverage: 'coverage', finish: 'finish'
+  panel: 'panel', gasket: 'gasket', spacing: 'spacing', coverage: 'coverage', top_panel: 'top_panel', finish: 'finish'
 });
 
 export function printerPageLabel(tabs: readonly { id: string; label?: string }[] | null | undefined, page: string,
@@ -59,6 +60,7 @@ export function frameInputFromConfig(matrix: BuildMatrix | null | undefined, con
   const code = (axisId: string) => String(config?.[axisId === FRAME_AXES.family && config[axisId] == null ? 'type' : axisId] ?? '').toUpperCase();
   const values = effectiveDimensionValues(matrix, size, config);
   const num = (id: FrameVar) => typeof values[id] === 'number' && Number.isFinite(values[id]) ? values[id] : FRAME_VAR_DEFAULTS[id];
+  const topPanel = FRAME_TOP_PANEL_BY_CODE[code(FRAME_AXES.top_panel)] ?? DEFAULT_TOP_PANEL;
   return {
     family: FRAME_FAMILY_BY_CODE[code(FRAME_AXES.family)] || DEFAULT_FRAME_FAMILY,
     tier: frameTierFromProfiles(code(FRAME_AXES.vertical), code(FRAME_AXES.horizontal)),
@@ -69,6 +71,7 @@ export function frameInputFromConfig(matrix: BuildMatrix | null | undefined, con
     spacing: FRAME_SPACING_BY_CODE[code(FRAME_AXES.spacing)] || DEFAULT_SCREW_SPACING,
     coverage: FRAME_COVERAGE_BY_CODE[code(FRAME_AXES.coverage)] || DEFAULT_PANEL_COVERAGE,
     finish: FRAME_FINISH_BY_CODE[code(FRAME_AXES.finish)] || DEFAULT_EXTRUSION_FINISH,
-    build_x: num('build_x'), build_y: num('build_y'), build_z: num('build_z'), top_hat_extra: num('top_hat_extra')
+    build_x: num('build_x'), build_y: num('build_y'), build_z: num('build_z'), top_hat_extra: num('top_hat_extra'),
+    ...(topPanel ? {} : { topPanel: false })
   };
 }

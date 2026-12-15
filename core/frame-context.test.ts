@@ -139,10 +139,12 @@ test('a record whose frame inputs the frame law cannot draw is refused, every in
     [{panelThickness:4},/panelThickness 4 is not one of the frame's/],
     [{top_hat_extra:-1},/top_hat_extra -1 must be a non-negative number/],
     [{rearShiftMm:'4'},/rearShiftMm "4" must be a finite number/],
+    [{topPanel:'no'},/topPanel "no" must be true or false/],
   ] as const){
     const problems=frameContextSpecProblems(record(change));
     assert.ok(problems.some(p=>p.startsWith('context.inputs[1].input: ')&&why.test(p)),JSON.stringify(change)+': '+problems.join('; '));
   }
+  assert.deepEqual(frameContextSpecProblems(record({topPanel:false})),[],'optional topPanel false is accepted by frame-context validation');
   // A standoff on a panel with a gasket under it is a frame the placement law refuses: refused before it is drawn.
   const gasketed={region:{at:'rear',from:[-1,-1,-1],to:[1,1,1]},standoff:{back:6},inputs:[{when:{type:['FI']},input:{...input,family:'FI',gasket:2}}]};
   assert.ok(frameContextSpecProblems(gasketed).some(p=>/frame law refuses it at .*gasket/.test(p)));

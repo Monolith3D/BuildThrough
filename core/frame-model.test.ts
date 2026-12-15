@@ -980,3 +980,73 @@ test('a build buys and cuts exactly the frame pieces it draws, filed under the p
     'full cover on round verticals covers the 40 mm bands: the walls grow up and down, the top both ways');
   assert.equal(frameBuildLines(rounded).find(line=>line.name==='EXT-B-2040-370'&&line.include==='with_frame')?.quantity,2);
 });
+
+test('omitting the top panel removes only the top plate, gasket, fasteners, BOM line, DXF and STEP piece while keeping side and back panels identical', async () => {
+  const { frameBuild, frameBuildLines } = await import('./frame-build.js');
+  const { frameCutFiles } = await import('./bom.js');
+  const { frameHardware } = await import('./frame-hardware.js');
+  const { framePlacements } = await import('./frame-placement.js');
+  const { frameStepParts } = await import('./step-assembly/adapters/frame.js');
+  const { applyMods } = await import('../pipeline/build_printer_projects.ts');
+  const { resolveBuildConfig } = await import('./build-lanes.js');
+
+  for (const family of ['FI', 'FL'] as const) {
+    for (const coverage of ['standard', 'full'] as const) {
+      const tier: FrameTier = coverage === 'full' ? '4040' : '2020';
+      const input = { family, tier, build_x: 250, build_y: 250, build_z: 250, top_hat_extra: 0, coverage, gasket: 2 as const };
+      const withTop = buildFrameModel(input);
+      const explicitTop = buildFrameModel({ ...input, topPanel: true });
+      assert.equal(JSON.stringify({ ...explicitTop, input: null }), JSON.stringify({ ...withTop, input: null }), `${family} ${coverage}: default matches explicit topPanel true`);
+      const noTop = buildFrameModel({ ...input, topPanel: false });
+      assert.deepEqual(noTop.panels.map(p => p.role), ['side-left', 'side-right', 'back']);
+      assert.deepEqual(noTop.panels, withTop.panels.filter(p => p.role !== 'top'), `${family} ${coverage}: side and back panels stay identical`);
+      assert.deepEqual(noTop.gaskets, withTop.gaskets.filter(g => g.role !== 'top'), `${family} ${coverage}: side and back gaskets stay identical`);
+      assert.deepEqual(noTop.gasketStrips, withTop.gasketStrips, `${family} ${coverage}: gantry-row gasket strips stay identical`);
+      const topPanel = must(withTop.panels.find(p => p.role === 'top'), 'top panel');
+      const topSlotHoles = topPanel.holes.filter(h => h.site === 'slot').length;
+      assert.equal(must(withTop.fasteners[withTop.params.panelScrew], 'with top screws') - must(noTop.fasteners[noTop.params.panelScrew], 'no top screws'), topPanel.holes.length, `${family} ${coverage}: drops top panel screws`);
+      assert.equal(withTop.fasteners['T-nut M5'] - noTop.fasteners['T-nut M5'], topSlotHoles, `${family} ${coverage}: drops top panel slot T-nuts`);
+      assert.equal(noTop.bom.some(row => row.name.startsWith('Top panel')), false);
+      const places = framePlacements(noTop);
+      assert.equal(places.some(p => p.role === 'top'), false);
+      assert.equal(frameHardware(noTop, places).some(h => h.owner.startsWith('panel-top|')), false);
+    }
+  }
+  assert.throws(() => buildFrameModel({ tier: '2020', build_x: 250, build_y: 250, build_z: 250, top_hat_extra: 0, topPanel: 'no' as unknown as boolean }), RangeError);
+
+  const fullBuild = frameBuild(null, { vertical: '44R', horizontal: 'M', coverage: 'F', gasket: '2', top_panel: 'Y' }, null, { ownGantry: true });
+  const defaultBuild = frameBuild(null, { vertical: '44R', horizontal: 'M', coverage: 'F', gasket: '2' }, null, { ownGantry: true });
+  assert.deepEqual(frameBuildLines(fullBuild), frameBuildLines(defaultBuild), 'explicit top_panel Y stays identical to omitted');
+  assert.deepEqual(frameCutFiles(fullBuild), frameCutFiles(defaultBuild));
+
+  const openTop = frameBuild(null, { vertical: '44R', horizontal: 'M', coverage: 'F', gasket: '2', top_panel: 'N' }, null, { ownGantry: true });
+  assert.equal(frameBuildLines(openTop).some(line => line.name.startsWith('Top panel')), false);
+  assert.deepEqual(frameCutFiles(openTop).filter(file => file.include === 'with_panels').map(file => file.name).sort(),
+    ['Back panel.dxf', 'Gasket 410x540 ring 20/40.dxf', 'Gasket strip 370x20.dxf', 'Side panel.dxf']);
+  const stepParts = frameStepParts(openTop, {});
+  assert.equal(stepParts.extrusions.some(item => item.role === 'top'), false, 'STEP export omits the top panel and its gasket');
+  assert.deepEqual(stepParts.extrusions.filter(item => item.role === 'side-left' || item.role === 'side-right' || item.role === 'back').map(item => item.role).sort(),
+    ['back', 'back', 'side-left', 'side-left', 'side-left', 'side-right', 'side-right', 'side-right']);
+
+  const modTree = {
+    tabs: [{ id: 'frame', label: 'Frame' }, { id: 'panels', label: 'Panels' }],
+    axes: [
+      { id: 'with_frame', tab: 'frame', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'with_panels', tab: 'panels', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      { id: 'top_panel', tab: 'panels', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+    ],
+    codeOrder: ['with_frame', 'with_panels', 'top_panel'],
+    rows: [
+      { id: 'opt_with_frame_N', kind: 'option', optAxis: 'with_frame', optCode: 'N', cells: { with_panels: { Y: 'out' } } },
+      { id: 'opt_top_panel_Y', kind: 'option', optAxis: 'top_panel', optCode: 'Y', cells: {} },
+      { id: 'opt_top_panel_N', kind: 'option', optAxis: 'top_panel', optCode: 'N', cells: {} },
+    ],
+  };
+  applyMods(modTree, [{ project: 'top-lid', part: 'top_lid', label: 'Top lid', requires: ['frame'], pin: {}, allows: { top_panel: ['N'] } }]);
+  const withLid = resolveBuildConfig(modTree, { with_frame: 'Y', with_panels: 'Y', top_panel: 'Y', with_top_lid: 'Y' });
+  const withoutLid = resolveBuildConfig(modTree, { with_frame: 'Y', with_panels: 'Y', top_panel: 'Y', with_top_lid: 'N' });
+  assert.equal(withLid['top_panel'], 'N', 'a mounted top add-on turns off the frame top panel through allows');
+  assert.equal(withoutLid['top_panel'], 'Y', 'without the add-on the frame keeps its top panel');
+  assert.deepEqual(frameBuild(modTree, withLid, null, { ownGantry: false }).model.panels.map(p => p.role), ['side-left', 'side-right', 'back']);
+  assert.deepEqual(frameBuild(modTree, withoutLid, null, { ownGantry: false }).model.panels.map(p => p.role), ['side-left', 'side-right', 'back', 'top']);
+});
