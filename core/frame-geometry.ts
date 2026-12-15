@@ -241,7 +241,8 @@ export function panelLoops(panel: PanelSpec, arcToleranceMm: number = DEFAULT_AR
   const r = positive(panel.holeDiaMm, 'panel hole diameter') / 2;
   return [makeLoop('outer', outer), ...(panel.holes || []).map(h => makeLoop('hole', circlePoints(h.u, h.v, r, arcToleranceMm, false)))];
 }
-export function plateSection(plate: PanelSpec & { ringWidthMm?: number; ringWidthVMm?: number }): SectionProfile {
+export type PlateOutline = Omit<PanelSpec, 'thicknessMm'> & { ringWidthMm?: number; ringWidthVMm?: number };
+export function plateSection(plate: PlateOutline): SectionProfile {
   const rect = (hw: number, hh: number, r: number): SectionCurve[] => {
     const k = Math.max(0, Math.min(r, hw, hh));
     const s = k * Math.SQRT1_2;

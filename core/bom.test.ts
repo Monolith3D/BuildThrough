@@ -6,7 +6,7 @@ import { setAuthored } from './state-authored.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { at, must } from './checked.js';
 // The loaded sequence, read where the test expects it present (the owner types it nullable).
@@ -734,4 +734,88 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   const badSized=validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},supplies:{'Foam tape':{roundUpM:-1}},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}});
   assert.ok(badSized.length>=6);
   assert.ok(badSized.some(p=>p.includes('must be above zero')));
+});
+
+test('a project sizes its own sheet and cut pieces from size expressions, and the package cuts the sheet at the chosen size',()=>{
+  setMatrix('MAT', {version:1,sections:[],axes:[{id:'style',values:[{code:'A'}]}],rows:[
+    {id:'all-parts',kind:'subassembly',occurrences:['occ_plate','occ_plate1','occ_plate2','occ_plate3','occ_plate4','occ_plate5','occ_plate6','occ_plate7','occ_plate8','occ_plate9','occ_plate10','occ_plate11','occ_plate12','occ_rod1','occ_rod2','occ_peg'],cells:{style:{A:'need'}}}
+  ],dimensions:[
+    {id:'size_a',label:'Size A',unit:'mm',min:100,max:500,step:10,default:200},
+    {id:'size_b',label:'Size B',unit:'mm',min:100,max:500,step:10,default:200}
+  ]});
+  setConfiguration('treeCfg', {style:'A'}); setModel('MANIFEST', null); setAuthored('AUTHORED', emptyAuthored()); setModel('BUILD', null);
+  type Sheets=NonNullable<import('./bom.js').BomSizedRules['sheets']>;
+  const bomWith=(sheets:Sheets,names:string[])=>({schemaVersion:2,data:[
+    ...names.map((name,i)=>({name,category:'Parts',quantity:1,componentId:'cmp_plate'+String(i),geomId:'',kind:'part' as const})),
+    {name:'Rod',category:'Parts',quantity:2,componentId:'cmp_rod',geomId:'',kind:'part' as const},
+    {name:'Peg',category:'Parts',quantity:1,componentId:'cmp_peg',geomId:'',kind:'part' as const}
+  ],occurrences:{...Object.fromEntries(names.map((_,i)=>['occ_plate'+(i?String(i):''),{item:'cmp_plate'+String(i)}])),occ_rod1:{item:'cmp_rod'},occ_rod2:{item:'cmp_rod'},occ_peg:{item:'cmp_peg'}},
+  rules:{sized:{at:{size_a:200,size_b:200},sheets,cuts:{Rod:{mm:'size_a + 55'}}}}});
+  const plate:Sheets[string]={thicknessMm:2,cut:[{mm:'size_a * 2 - 40'},{mm:'(size_b + 75) - 15'}],outline:{cornerRadiusMm:2}};
+  setBuilderDocs('_deliv', {bom:bomWith({Plate:plate},['Plate'])});
+  try{
+    for(const [a,b,width,height] of [[120,140,200,200],[200,160,360,220],[460,300,880,360],[250,410,460,470]] as const){
+      setConfiguration('cfgSize', {size_a:a,size_b:b});
+      const rows=currentBomRows();
+      assert.equal(rows.find(row=>row.name==='Plate')?.description,`2 mm sheet, cut to ${Math.max(width,height)} × ${Math.min(width,height)} mm`);
+      assert.equal(rows.find(row=>row.name==='Rod')?.description,`Cut to ${a+55} mm`,'the rod row shows its length at this size');
+      assert.equal(rows.find(row=>row.name==='Peg')?.description,undefined,'a row with no size rule is left alone');
+      const files=generatedPackageFiles();
+      assert.deepEqual(files.map(file=>[file.folder,file.name]),[['DXFs','Plate.dxf']],'only the outlined sheet is cut, into the DXF folder');
+      const groups=at(files,0).text.split('\n'), entities=(kind:string)=>groups.flatMap((code,index)=>code==='0'&&groups[index+1]===kind?[index+1]:[]);
+      const coord=(entity:number,code:string)=>{ for(let k=entity+1;k<groups.length&&groups[k]!=='0';k+=2) if(groups[k]===code) return Number(groups[k+1]); return NaN; };
+      const xs=entities('LINE').flatMap(e=>[coord(e,'10'),coord(e,'11')]), ys=entities('LINE').flatMap(e=>[coord(e,'20'),coord(e,'21')]);
+      assert.deepEqual([Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)],[0,width,0,height],'the sheet is the size it is cut to');
+      assert.deepEqual(entities('LINE').filter(e=>coord(e,'20')===0&&coord(e,'21')===0).map(e=>[coord(e,'10'),coord(e,'11')]),[[2,width-2]],'straight edges stop where the corners start');
+      assert.deepEqual(entities('ARC').map(e=>coord(e,'40')),[2,2,2,2],'four rounded corners');
+      assert.deepEqual(entities('ARC').map(e=>[coord(e,'10'),coord(e,'20')]).sort((p,q)=>at(p,0)-at(q,0)||at(p,1)-at(q,1)),
+        [[2,2],[2,height-2],[width-2,2],[width-2,height-2]]);
+    }
+    setConfiguration('cfgSize', {size_a:200,size_b:200});
+    const names=['../Plate','Cap/Top','Cap:Top',' .. ','CON','con.txt','LPT9','COM10','_CON','CON .txt','COM¹','CONIN$','conout$.log'];
+    setBuilderDocs('_deliv', {bom:bomWith(Object.fromEntries(names.map(name=>[name,plate])),names)});
+    assert.deepEqual(generatedPackageFiles().map(file=>file.folder+'/'+file.name),['DXFs/-Plate.dxf','DXFs/Cap-Top.dxf','DXFs/Cap-Top (2).dxf','DXFs/sheet.dxf','DXFs/_CON.dxf','DXFs/_con.txt.dxf','DXFs/_LPT9.dxf','DXFs/COM10.dxf','DXFs/_CON (2).dxf','DXFs/_CON .txt.dxf','DXFs/_COM¹.dxf','DXFs/_CONIN$.dxf','DXFs/_conout$.log.dxf'],
+      'a row name never climbs out of the folder, splits it, names a device or overwrites another file');
+  }finally{
+    setConfiguration('cfgSize', null);
+    setBuilderDocs('_deliv', {bom:doc2});
+    setMatrix('MAT', null);
+  }
+  const invalid={Infinity:'size_a / (size_a - 200)',NaN:'(size_a - 200) / (size_a - 200)',zero:'size_a - 200',negative:'size_a - 250',huge:'size_a'+' * 10'.repeat(304),tiny:'size_a'+' / 10'.repeat(102),under:'size_a / 201'};
+  const res=sizedBomRows([...Object.keys(invalid).map(name=>({name,quantity:1})),{name:'Rod',quantity:1},{name:'Pin',quantity:1}],
+    {at:{size_a:200},sheets:Object.fromEntries(Object.entries(invalid).map(([name,mm])=>[name,{thicknessMm:2,cut:[{mm},{mm:'90'}] as [{mm:string},{mm:string}],outline:{cornerRadiusMm:2}}])),cuts:{Rod:{mm:invalid.Infinity},Pin:{mm:'size_a / 200000000000'}}},{size_a:200});
+  for(const row of res.rows) assert.deepEqual([row.name,row.description,row.cutOutline,row.note],[row.name,undefined,undefined,NO_CUT_SIZE],`${String(row.name)}: no cut size, no DXF, and the row says why`);
+  assert.equal(sizedBomRows([{name:'Pin'}],{at:{size_a:200},cuts:{Pin:{mm:'size_a / 200'}}},{size_a:200}).rows[0]?.description,'Cut to 1 mm','1 mm is the shortest cut');
+  const sized=(rule:Record<string,unknown>)=>validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{size_a:200},...rule}}});
+  const long='size_a'+' + 1'.repeat(15000);
+  assert.deepEqual(sized({cuts:{a:{mm:long}}}),[]);
+  assert.equal(sizeLawMm({mm:long},{size_a:200},{size_a:100}),15100,'a long flat expression evaluates without deep recursion');
+  for(const deep of ['('.repeat(101)+'size_a'+')'.repeat(101),'-'.repeat(101)+'size_a']) assert.match(at(sized({cuts:{a:{mm:deep}}}),0),/more than 100 deep/);
+  assert.deepEqual(sized({cuts:{a:{mm:'('.repeat(99)+'size_a'+')'.repeat(99)}}}),[]);
+  assert.deepEqual(sized({cuts:{a:{mm:'size_a+1'}},sheets:{s:{thicknessMm:3,cut:[{mm:'size_a'},{mm:200}],outline:{cornerRadiusMm:0}}}}),[]);
+  assert.equal(sized({cuts:{a:{mm:'size_b + 1'}}}).length,1,'an expression names only the size axes the rules declare');
+  assert.equal(sized({cuts:{a:{mm:'size_a',per:{size_a:1}}}}).length,1,'an expression is the whole law');
+  assert.equal(sized({sheets:{s:{thicknessMm:3,cut:[{mm:1},{mm:1}],outline:{cornerRadiusMm:-1}}}}).length,1);
+});
+
+const evaluate=(text:string,values:Record<string,number>)=>{
+  const term=sizeExpression(text,Object.keys(values));
+  return typeof term==='string'?term:term(axis=>values[axis] as number);
+};
+
+test('a size expression is arithmetic on the size axes it is given',()=>{
+  const at={size_a:300,size_b:250};
+  assert.equal(evaluate('size_a + 37',at),337);
+  assert.equal(evaluate('size_a+size_b*2-10',at),790,'multiplication before addition');
+  assert.equal(evaluate('(size_a + size_b) / 2',at),275);
+  assert.equal(evaluate('-size_b + 2.5 * 2',at),-245);
+  assert.equal(evaluate('10 - 4 - 3',at),3,'left to right');
+  assert.equal(evaluate(' .5 ',at),0.5);
+});
+
+test('a size expression names nothing but its size axes and arithmetic',()=>{
+  const at={size_a:300};
+  for(const text of ['','  ','size_c + 1','Math.max(size_a, 1)','process.exit()','size_a; 1','size_a +','(size_a','size_a)','size_a ** 2','constructor','1e3','size_a size_a'])
+    assert.equal(typeof evaluate(text,at),'string',`"${text}" is refused with a reason`);
+  assert.match(String(evaluate('size_c + 1',at)),/size_c, which is not a size axis \(size_a\)/);
 });
