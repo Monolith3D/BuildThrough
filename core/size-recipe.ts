@@ -1,46 +1,33 @@
-import { buildFrameModel } from './frame-model.js';
-import type { CornerBracketChoice, DoorStyle, FrameFamily, FrameTier } from './frame-model.js';
-import { framePlacements } from './frame-placement.js';
-
 const SIZE_RECIPE_FORMAT='monolith-size-recipe-v1';
-const OUTER_FRAME_ROLES=new Set(['vertical','bottom-x','bottom-y','top-x','top-y']);
 export type Vec3=[number,number,number];
 export interface Box3 { min:Vec3;max:Vec3 }
-type SizeAnchor='min'|'mid'|'max'|number;
+type SizeFace='min'|'mid'|'max';
+type SizeAnchor=SizeFace|number;
 interface SizeRegions { cuts:readonly number[];at:readonly SizeAnchor[] }
 type SizeAxisRule=SizeAnchor|readonly [SizeAnchor,SizeAnchor]|SizeRegions;
 interface SizeHold { dim:string;at:readonly number[];add:readonly (readonly number[])[] }
 interface SizePartRule { x:SizeAxisRule;y:SizeAxisRule;z:SizeAxisRule;hold?:readonly SizeHold[] }
 interface SizeFamily { tree:string;size:Readonly<Record<string,number>> }
-interface SizeFrameBinding {
-  generator:'frame';
-  input:{tier:string;door?:string;brackets?:string;top_hat_extra?:number};
-  family:Readonly<Record<string,string>>;
-  hold:{x:'min'|'mid'|'max';y:'min'|'mid'|'max';z:'min'|'mid'|'max'};
-  members:Readonly<Record<string,Readonly<Record<string,string>>>>;
-  referenceBox?:Readonly<Record<string,Box3>>;
+interface SizeStretch {
+  box:Readonly<Record<string,Box3>>;
+  hold:{x:SizeFace;y:SizeFace;z:SizeFace};
+  grow:{x?:Readonly<Record<string,number>>;y?:Readonly<Record<string,number>>;z?:Readonly<Record<string,number>>};
 }
 export interface SizeRecipe {
   format:string;about?:string;
   axis:string;
   families:Readonly<Record<string,SizeFamily>>;
-  frame:SizeFrameBinding;
+  stretch:SizeStretch;
   parts:Readonly<Record<string,Readonly<Record<string,SizePartRule>>>>;
 }
 
 interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];box:Box3;regions?:[SizedRegions|null,SizedRegions|null,SizedRegions|null] }
 export interface SizedRegions { cuts:readonly number[];moves:number[] }
-interface SizedMember {
-  role:string;pos:string;profile:string;lengthMm:number;
-  matrix:number[];
-  box:Box3;shift:Vec3;
-}
 export interface SizedScene {
   family:string;tree:string;size:Record<string,number>;
   reference:boolean;
-  frame:Box3;referenceFrame:Box3;
+  bounds:Box3;referenceBounds:Box3;
   parts:Map<string,SizedPart>;
-  members:Map<string,SizedMember>;
 }
 type ReferenceBox=(occId:string)=>Box3|null|undefined;
 
@@ -55,6 +42,23 @@ const isBox3=(value:unknown):value is Box3=>isRecord(value)&&Array.isArray(value
   &&Array.isArray(value['max'])&&value['max'].length===3&&value['max'].every(finite)
   &&[0,1,2].every(i=>((value['min'] as number[])[i] as number)<((value['max'] as number[])[i] as number));
 
+function stretchProblems(stretch:unknown,families:Record<string,unknown>):string[]{
+  if(!isRecord(stretch)||!isRecord(stretch['box'])||!isRecord(stretch['hold'])||!isRecord(stretch['grow'])) return ['stretch must give box, hold and grow'];
+  const problems:string[]=[];
+  for(const axis of AXES) if(!['min','mid','max'].includes(String(stretch['hold'][axis]))) problems.push(`stretch.hold.${axis} must be min, mid or max`);
+  for(const id of Object.keys(families)) if(!isBox3(stretch['box'][id])) problems.push(`stretch.box.${id} must be {min: [x, y, z], max: [x, y, z]} with min below max`);
+  let grows=false;
+  for(const [axis,by] of Object.entries(stretch['grow'])){
+    if(!(AXES as readonly string[]).includes(axis)||!isRecord(by)||!Object.values(by).every(finite)){ problems.push(`stretch.grow.${axis} must map size axes to mm per mm on x, y or z`); continue; }
+    for(const dim of Object.keys(by)){
+      grows=true;
+      for(const [id,family] of Object.entries(families)) if(isRecord(family)&&isRecord(family['size'])&&!finite(family['size'][dim])) problems.push(`stretch.grow.${axis} names ${dim}, which families.${id}.size does not give`);
+    }
+  }
+  if(!grows) problems.push('stretch.grow must grow at least one axis by a size axis');
+  return problems;
+}
+
 export function sizeRecipeProblems(doc:unknown):string[]{
   const problems:string[]=[];
   if(!isRecord(doc)) return ['must be an object'];
@@ -65,19 +69,7 @@ export function sizeRecipeProblems(doc:unknown):string[]{
   for(const [id,family] of Object.entries(families||{})){
     if(!isRecord(family)||typeof family['tree']!=='string'||!isRecord(family['size'])||!Object.values(family['size']).every(finite)) problems.push(`families.${id} needs a tree and its size`);
   }
-  const frame=doc['frame'];
-  if(!isRecord(frame)||frame['generator']!=='frame'||!isRecord(frame['input'])||typeof frame['input']['tier']!=='string'
-    ||!isRecord(frame['family'])||!isRecord(frame['hold'])||!isRecord(frame['members'])) problems.push('frame must bind the frame generator: input, family, hold and members');
-  else{
-    for(const axis of AXES) if(!['min','mid','max'].includes(String(frame['hold'][axis]))) problems.push(`frame.hold.${axis} must be min, mid or max`);
-    for(const [id,members] of Object.entries(frame['members'])){
-      if(!isRecord(members)||!Object.values(members).every(v=>typeof v==='string'&&/^[a-z-]+\|[a-z-]+$/.test(v))) problems.push(`frame.members.${id} must map occurrences to role|pos`);
-    }
-    if(frame['referenceBox']!==undefined){
-      if(!isRecord(frame['referenceBox'])) problems.push('frame.referenceBox must map families to {min, max}');
-      else for(const [id,box] of Object.entries(frame['referenceBox'])) if(!isBox3(box)) problems.push(`frame.referenceBox.${id} must be {min: [x, y, z], max: [x, y, z]} with min below max`);
-    }
-  }
+  problems.push(...stretchProblems(doc['stretch'],families||{}));
   const parts=isRecord(doc['parts'])?doc['parts']:null;
   if(!parts) problems.push('parts must be an object per family');
   for(const [id,rules] of Object.entries(parts||{})){
@@ -121,35 +113,21 @@ export function holdAt(hold:SizeHold,value:number):Vec3{
 }
 
 const round4=(value:number)=>Math.round(value*1e4)/1e4;
-const boxOfBoxes=(boxes:readonly Box3[]):Box3|null=>{
-  if(!boxes.length) return null;
-  const min:Vec3=[Infinity,Infinity,Infinity], max:Vec3=[-Infinity,-Infinity,-Infinity];
-  for(const b of boxes) for(let i=0;i<3;i++){ min[i]=Math.min(min[i] as number,b.min[i] as number); max[i]=Math.max(max[i] as number,b.max[i] as number); }
-  return {min,max};
-};
-const facePoint=(box:Box3,i:number,face:'min'|'mid'|'max')=>face==='min'?box.min[i] as number:face==='max'?box.max[i] as number:((box.min[i] as number)+(box.max[i] as number))/2;
 
-interface FrameAt { box:Box3;members:Map<string,{role:string;pos:string;profile:string;lengthMm:number;matrix:number[];box:Box3}> }
-
-function frameAt(binding:SizeFrameBinding,family:string,size:Record<string,number>,wanted:ReadonlySet<string>):FrameAt|null{
-  const frameFamily=binding.family[family];
-  if(!frameFamily) return null;
-  const model=buildFrameModel({
-    tier:binding.input.tier as FrameTier,family:frameFamily as FrameFamily,
-    door:(binding.input.door||'none') as DoorStyle,brackets:(binding.input.brackets||'none') as CornerBracketChoice,
-    build_x:size['build_x'] as number,build_y:size['build_y'] as number,build_z:size['build_z'] as number,
-    top_hat_extra:finite(binding.input.top_hat_extra)?binding.input.top_hat_extra:0
-  });
-  const members=new Map<string,{role:string;pos:string;profile:string;lengthMm:number;matrix:number[];box:Box3}>();
-  for(const item of framePlacements(model)){
-    if(item.kind!=='member'||!item.profile) continue;
-    const key=item.role+'|'+item.pos;
-    if(wanted.size?!wanted.has(key):!OUTER_FRAME_ROLES.has(item.role)) continue;
-    members.set(key,{role:item.role,pos:item.pos,profile:item.profile,lengthMm:item.lengthMm,matrix:item.matrix.slice(),
-      box:{min:[...item.bbox.min] as Vec3,max:[...item.bbox.max] as Vec3}});
+function stretchedBox(stretch:SizeStretch,family:string,refSize:Record<string,number>,at:Record<string,number>):Box3|null{
+  const ref=stretch.box[family];
+  if(!ref) return null;
+  const min:Vec3=[0,0,0], max:Vec3=[0,0,0];
+  for(const [i,axis] of AXES.entries()){
+    const lo=ref.min[i] as number, was=(ref.max[i] as number)-lo;
+    let extent=was;
+    for(const [dim,per] of Object.entries(stretch.grow[axis]||{})) extent+=per*((at[dim] as number)-(refSize[dim] as number));
+    if(!(extent>0)) return null;
+    const held=anchorFraction(stretch.hold[axis]);
+    min[i]=lo+held*(was-extent);
+    max[i]=min[i]+extent;
   }
-  const box=boxOfBoxes([...members.values()].map(m=>m.box));
-  return box?{box,members}:null;
+  return {min,max};
 }
 
 export function recipeFamily(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined):string|null{
@@ -164,35 +142,14 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
   const refSize:Record<string,number>={...fam.size};
   const at:Record<string,number>={...refSize};
   for(const id of Object.keys(refSize)){ const v=size[id]; if(finite(v)) at[id]=v; }
-  const bound=recipe.frame.members[family]||{};
-  const wanted=new Set(Object.values(bound));
-  const now=frameAt(recipe.frame,family,at,wanted), was=frameAt(recipe.frame,family,refSize,wanted);
-  if(!now||!was) return null;
-  const boundKeys=Object.keys(bound);
-  const tree=boundKeys.length?boxOfBoxes(boundKeys.map(id=>referenceBox(id)).filter((b):b is Box3=>!!b)):recipe.frame.referenceBox?.[family]??null;
-  if(!tree) return null;
-  const holdShift=(f:FrameAt):Vec3=>AXES.map((axis,i)=>facePoint(tree,i,recipe.frame.hold[axis])-facePoint(f.box,i,recipe.frame.hold[axis])) as Vec3;
-  const tNow=holdShift(now), tWas=holdShift(was);
-  const moved=(box:Box3,t:Vec3):Box3=>({min:box.min.map((v,i)=>v+(t[i] as number)) as Vec3,max:box.max.map((v,i)=>v+(t[i] as number)) as Vec3});
-  const frame=moved(now.box,tNow), referenceFrame=moved(was.box,tWas);
+  const bounds=stretchedBox(recipe.stretch,family,refSize,at), referenceBounds=recipe.stretch.box[family];
+  if(!bounds||!referenceBounds) return null;
   const reference=Object.keys(refSize).every(id=>at[id]===refSize[id]);
-
-  const members=new Map<string,SizedMember>();
-  for(const [occId,key] of Object.entries(bound)){
-    const member=now.members.get(key);
-    const ref=referenceBox(occId);
-    if(!member||!ref) continue;
-    const box=moved(member.box,tNow);
-    const matrix=member.matrix.slice();
-    matrix[12]=(matrix[12] as number)+tNow[0]; matrix[13]=(matrix[13] as number)+tNow[1]; matrix[14]=(matrix[14] as number)+tNow[2];
-    const shift=[0,1,2].map(i=>round4(((box.min[i] as number)+(box.max[i] as number))/2-((ref.min[i] as number)+(ref.max[i] as number))/2)) as Vec3;
-    members.set(occId,{role:member.role,pos:member.pos,profile:member.profile,lengthMm:member.lengthMm,matrix,box,shift});
-  }
 
   const anchorShift=(i:number,anchor:SizeAnchor):number=>{
     const a=anchorFraction(anchor);
-    const lo=frame.min[i] as number, ext=(frame.max[i] as number)-lo;
-    const lo0=referenceFrame.min[i] as number, ext0=(referenceFrame.max[i] as number)-lo0;
+    const lo=bounds.min[i] as number, ext=(bounds.max[i] as number)-lo;
+    const lo0=referenceBounds.min[i] as number, ext0=(referenceBounds.max[i] as number)-lo0;
     return (lo+a*ext)-(lo0+a*ext0);
   };
   const parts=new Map<string,SizedPart>();
@@ -226,7 +183,7 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
     const box:Box3={min:ref.min.map((v,i)=>v+(lo[i] as number)) as Vec3,max:ref.max.map((v,i)=>v+(hi[i] as number)) as Vec3};
     parts.set(occId,{lo,hi,shift,stretch,box,...(regions.some(Boolean)?{regions}:{})});
   }
-  return {family,tree:fam.tree,size:at,reference,frame,referenceFrame,parts,members};
+  return {family,tree:fam.tree,size:at,reference,bounds,referenceBounds,parts};
 }
 
 export function regionMove(regions:SizedRegions,x:number):number{

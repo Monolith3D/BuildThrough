@@ -14,7 +14,7 @@ const isRecord = (value: unknown): value is Json => !!value && typeof value === 
 export const SIZE_PLAYBACK_FORMAT = 'monolith-size-playback-v1';
 
 interface SizedPartLike { shift: Vec3; box: Box }
-interface SizedSceneLike { parts: Map<string, SizedPartLike>; members: Map<string, SizedPartLike>; size: Record<string, number>; reference: boolean }
+interface SizedSceneLike { parts: Map<string, SizedPartLike>; size: Record<string, number>; reference: boolean }
 interface RecipeModule {
   sizeRecipeProblems: (doc: unknown) => string[]
   sizeTableAt: (table: SizeTable, grid: Record<string, number[]>, size: Record<string, number>) => number
@@ -57,7 +57,7 @@ export async function recipeSample(project: Project, recipe: SizeRecipeDoc, fami
   const seats = new Map<string, Seat>();
   for (const id of ref.occIds) {
     const base = ref.seat(id);
-    const sized = scene.parts.get(id) ?? scene.members.get(id);
+    const sized = scene.parts.get(id);
     if (!base) continue;
     if (!sized) { seats.set(id, base); continue; }
     seats.set(id, resizedSeat(base, { min: [...sized.box.min] as Vec3, max: [...sized.box.max] as Vec3 }, sized.shift));
