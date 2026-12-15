@@ -24,7 +24,7 @@ import { cellMeshes } from './meshlib.js';
 import { fetchSequenceDoc } from './sequence-storage.js';
 import { configureGroupHides } from './configure-hidden.js';
 import type { ConfigureHideSequence } from './configure-hidden.js';
-import type { BuildPart } from './project-selector.js';
+import type { BuildPart, PartPin } from './project-selector.js';
 import type { BuildConfig } from './build-lanes.js';
 import type { MatrixDocument, MatrixMount, SeatPlace } from './matrix-document.js';
 import type { BuildSpec } from './build-resolve.js';
@@ -150,10 +150,20 @@ async function load(part:BuildPart):Promise<void>{
 
 const contributorDimensions=(matrix:MatrixDocument)=>Array.isArray(matrix.dimensions)?matrix.dimensions:[];
 
+const partPin=(part:BuildPart)=>followPin(part.pin||{},CONFIGURATION_STATE.treeCfg||{},ownerChoices(part));
+
 function ownerChoices(part:BuildPart):BuildConfig{
   const config=CONFIGURATION_STATE.treeCfg||{};
   const tab=matrixTabs(MATRIX_STATE.MAT).find(item=>item.include&&part.fields.includes(item.include));
   return Object.fromEntries(tab?matrixAxes(MATRIX_STATE.MAT).filter(axis=>axis.tab===tab.id&&!part.fields.includes(axis.id)&&config[axis.id]!=null).map(axis=>[axis.id,String(config[axis.id])]):[]);
+}
+
+export function followPin(pin:Readonly<PartPin>,build:Readonly<BuildConfig>,choices:Readonly<BuildConfig>):Record<string,string|string[]>{
+  return Object.fromEntries(Object.entries(pin).flatMap(([field,value]):[string,string|string[]][]=>{
+    if(typeof value==='string'||Array.isArray(value)) return [[field,value]];
+    const listed=value.map[String(build[value.from])], allowed=Array.isArray(listed)?listed:[], chosen=choices[field];
+    return allowed.length?[[field,chosen!=null&&allowed.includes(chosen)?chosen:allowed]]:[];
+  }));
 }
 
 export function contributorConfig(matrix:MatrixDocument,pin:Readonly<Record<string,string|string[]>>,size:Record<string,number>|null|undefined,choices:Readonly<BuildConfig>={}):BuildConfig{
@@ -198,7 +208,7 @@ export function syncContributors():void{
     if(!included) continue;
     const id=String(part.project), contributor=loaded.get(id);
     if(!contributor){ void load(part); continue; }
-    contributor.config=contributorConfig(contributor.matrix,part.pin||{},size,ownerChoices(part));
+    contributor.config=contributorConfig(contributor.matrix,partPin(part),size,ownerChoices(part));
     const exclude=new Set([...matrixExclusion(contributor.matrix,contributor.config).excludedOccurrenceIds].map(occurrenceRegistryKey));
     const selected=selectedOccurrenceIds(contributor.matrix,contributor.config);
     const spec:BuildSpec={config:contributor.config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude,keep:new Set([...selected].map(occurrenceRegistryKey))};
@@ -351,7 +361,7 @@ export function contributorProblems():string[]{
     if(loadError) return [`${part.label} could not load: ${loadError}.`];
     const contributor=loaded.get(id);
     if(!contributor) return [];
-    const config=contributorConfig(contributor.matrix,part.pin||{},size,ownerChoices(part));
+    const config=contributorConfig(contributor.matrix,partPin(part),size,ownerChoices(part));
     const unstored=unstoredSizeKey(contributor.matrix,config);
     if(unstored) return [unstoredSizeText(part.label,String(config[unstored.id]),unstored.values.map(value=>value.code))];
     return contributor.problem&&contributor.problemAt===problemKey(config)?[`${part.label} is not drawn: ${contributor.problem}.`]:[];

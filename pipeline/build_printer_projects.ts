@@ -7,6 +7,7 @@ import { DEFAULT_FRAME_RULES, GASKET_THICKNESSES, frameSupportsFullCoverage } fr
 import { printerRearShiftMm } from '../core/printer-config.js';
 import type { MatrixRow } from '../core/matrix-selection-domain.js';
 import type { MatrixMount, MatrixSeat } from '../core/matrix-document.js';
+import type { PartPin, PinMap } from '../core/project-selector.js';
 import { generateDatasetArtifacts, validateGenerated } from './refresh_derived_data.ts';
 import { must } from '../server/checked.ts';
 import { encodeGlb, pad4, readGlbChunks } from '../server/glb.ts';
@@ -33,7 +34,7 @@ interface PrinterModBound {
 }
 interface PrinterMod {
   project: string;
-  pin: Pin;
+  pin: PartPin;
   requires?: string[];
   part?: string;
   label?: string;
@@ -572,10 +573,22 @@ export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; i
 }
 
 function appendModChoices(tree: Matrix & { codeOrder: string[] }, mod: PrinterMod, source: ModSource): CopyDocument {
-  const partId = String(mod.part), label = mod.label ?? mod.project, own = pinMatrix(source.tree, mod.pin);
+  const partId = String(mod.part), label = mod.label ?? mod.project;
+  const fixedPin: Pin = {}, follows = new Map<string, PinMap>();
+  for (const [field, value] of Object.entries(mod.pin)) {
+    if (typeof value === 'string' || Array.isArray(value)) fixedPin[field] = value;
+    else follows.set(field, value);
+  }
+  const mapped = followedValues(tree, source.tree, follows, label);
+  const own = pinMatrix(source.tree, { ...fixedPin, ...Object.fromEntries(mapped) });
+  for (const [field, codes] of mapped) {
+    const was = source.tree.axes.find(a => a.id === field)?.values.find(v => v.default)?.code;
+    const axis = must(own.axes.find(a => a.id === field), field);
+    if (was && codes.includes(was)) for (const v of axis.values) v.default = v.code === was;
+  }
   const missing = (own.mount?.seats ?? []).find(seat => !(tree.seats ?? []).some(other => other.id === seat));
   if (missing !== undefined) throw new Error(`${label}: it mounts at seat ${missing}, which the build does not declare`);
-  const fixed = new Set(Object.keys(mod.pin).filter(axisId => (pinned(mod.pin, axisId)?.length ?? 0) <= 1));
+  const fixed = new Set(Object.keys(fixedPin).filter(axisId => (pinned(fixedPin, axisId)?.length ?? 0) <= 1));
   const axes = own.axes.filter(a => !fixed.has(a.id) && !a.fromDimensions?.length);
   const taken = new Set(tree.axes.flatMap(a => [a.id, ...(a.codeFields ?? [])]));
   const clash = axes.flatMap(a => [a.id, ...(a.codeFields ?? [])]).find(field => taken.has(field));
@@ -590,25 +603,59 @@ function appendModChoices(tree: Matrix & { codeOrder: string[] }, mod: PrinterMo
     if (tree.rows.some(other => other.id === row.id) || rows.some(other => other.id === row.id)) throw new Error(`${label}: its option ${row.id} is already a row of the build`);
     rows.push(row);
   };
-  const fixedWhen = (when: Record<string, string[]> | undefined) => Object.entries(when ?? {}).every(([axisId, codes]) => !fixed.has(axisId) || codes.includes(pinned(mod.pin, axisId)?.[0] ?? ''));
+  const fixedWhen = (when: Record<string, string[]> | undefined) => Object.entries(when ?? {}).every(([axisId, codes]) => !fixed.has(axisId) || codes.includes(pinned(fixedPin, axisId)?.[0] ?? ''));
   for (const row of own.rows) {
     if (row.kind !== 'option' || !fixedWhen(row.when)) continue;
     const when = asked(row.when, row.id), scoped = Object.keys(when).length ? { when } : {};
     if (ids.has(String(row.optAxis))) {
       add({ id: row.id, name: row.name ?? `${label} - ${String(row.optCode)}`, section: 'OPT', kind: 'option', optAxis: String(row.optAxis), optCode: String(row.optCode), cells: asked(row.cells, row.id), ...scoped });
-      if (Object.keys(mod.pin).some(axisId => (pinned(mod.pin, axisId) ?? []).every(c => row.cells?.[axisId]?.[c] === 'out'))) {
+      if (Object.keys(fixedPin).some(axisId => (pinned(fixedPin, axisId) ?? []).every(c => row.cells?.[axisId]?.[c] === 'out'))) {
         add({ id: `${row.id}_pin_${partId}`, name: `${label} - ${String(row.optCode)}`, section: 'OPT', kind: 'option', optAxis: `with_${partId}`, optCode: 'Y', cells: { [String(row.optAxis)]: { [String(row.optCode)]: 'out' } }, ...scoped });
       }
-    } else if (fixed.has(String(row.optAxis)) && row.optCode === pinned(mod.pin, String(row.optAxis))?.[0]) {
+    } else if (fixed.has(String(row.optAxis)) && row.optCode === pinned(fixedPin, String(row.optAxis))?.[0]) {
       const cells = asked(row.cells, row.id);
       if (Object.keys(cells).length) add({ id: `${row.id}_with_${partId}`, name: `${label} - ${String(row.optCode)}`, section: 'OPT', kind: 'option', optAxis: `with_${partId}`, optCode: 'Y', cells, ...scoped });
     }
+  }
+  const local = [...rows];
+  for (const [field, { from, map }] of follows) for (const [code, allowed] of Object.entries(map)) {
+    const out = must(mapped.get(field), field).filter(v => !allowed.includes(v));
+    const cells: Record<string, Record<string, 'out'>> = out.length ? { [field]: Object.fromEntries(out.map(v => [v, 'out' as const])) } : {};
+    const rowId = `opt_${from}_${code}_${field}_with_${partId}`, name = `${label} - ${from} ${code}`;
+    for (const row of local) {
+      if (row.optAxis === field || !allowed.every(v => row.cells?.[field]?.[v] === 'out')) continue;
+      if (row.when) add({ id: `${rowId}_${row.id}`, name, section: 'OPT', kind: 'option', optAxis: from, optCode: code, cells: { [String(row.optAxis)]: { [String(row.optCode)]: 'out' } }, when: row.when });
+      else cells[String(row.optAxis)] = { ...cells[String(row.optAxis)], [String(row.optCode)]: 'out' };
+    }
+    if (Object.keys(cells).length) add({ id: rowId, name, section: 'OPT', kind: 'option', optAxis: from, optCode: code, cells });
   }
   tree.axes.push(...axes.map(a => ({ ...a, tab: partId })));
   tree.codeOrder.push(...codePositions({ axes, ...(own.codeOrder ? { codeOrder: own.codeOrder } : {}) }));
   tree.rows.push(...rows);
   const keys = new Set(axes.flatMap(a => a.values.map(v => `config.option.${a.id}.${v.code}`)));
   return { records: Object.fromEntries(Object.entries(source.copy?.records ?? {}).filter(([key]) => keys.has(key))) };
+}
+
+function followedValues(tree: Matrix, addOn: Matrix, follows: ReadonlyMap<string, PinMap>, label: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [field, { from, map }] of follows) {
+    const base = tree.axes.find(a => a.id === from);
+    if (!base) throw new Error(`${label}: its ${field} follows ${from}, which the build does not have`);
+    const own = addOn.axes.find(a => a.id === field);
+    if (!own) throw new Error(`${label}: its pin maps ${field}, which the add-on does not have`);
+    if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error(`${label}: its ${field} follows ${from} with no map`);
+    for (const [code, list] of Object.entries(map)) {
+      if (!base.values.some(v => v.code === code)) throw new Error(`${label}: its ${field} map names ${from} ${code}, which the build does not offer`);
+      if (!Array.isArray(list) || !list.every(v => typeof v === 'string')) throw new Error(`${label}: its ${field} map gives ${from} ${code} ${JSON.stringify(list)}, not a list of values`);
+    }
+    const unmapped = base.values.filter(v => !map[v.code]?.length).map(v => v.code);
+    if (unmapped.length) throw new Error(`${label}: its ${field} map gives no value for ${from} ${unmapped.join(', ')}`);
+    const kept = new Set(Object.values(map).flat());
+    const unknown = [...kept].filter(code => !own.values.some(v => v.code === code));
+    if (unknown.length) throw new Error(`${label}: its ${field} map names ${unknown.join(', ')}, which the add-on does not offer`);
+    out.set(field, own.values.map(v => v.code).filter(code => kept.has(code)));
+  }
+  return out;
 }
 
 export async function joinFrame(
@@ -735,7 +782,7 @@ export interface BasePart {
   perPrinter?: boolean;
   guide?: boolean;
   project?: string;
-  pin?: Pin;
+  pin?: PartPin;
   excludes?: string[];
   context?: Record<string, string[]>
 }

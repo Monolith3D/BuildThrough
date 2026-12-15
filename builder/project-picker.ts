@@ -1,6 +1,6 @@
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
-import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type SelectorCrumb } from '../core/project-selector.js';
+import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type PartPin, type SelectorCrumb } from '../core/project-selector.js';
 import { mountStaticBuilderPage } from './shell.js';
 import { clearEl, escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl, wireActionTile } from '../core/primitives.js';
 import { THEME } from '../core/theme.js';
@@ -31,7 +31,7 @@ interface BasePart {
   perPrinter?: boolean;
   guide?: boolean;
   project?: string;
-  pin?: Record<string, string | string[]>;
+  pin?: PartPin;
   excludes?: string[];
   context?: Record<string, string[]>
 }
