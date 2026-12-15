@@ -118,7 +118,13 @@ test('the real runtime closure keeps downloads', () => {
     'assets/vendor/qrcode-1.5.4.mjs', 'builder/introduction-surface.js', 'assets/monolith-ui-primitives.js', 'assets/package/checklist.js']) {
     assert.ok(files.has(name), name);
   }
-  assert.deepEqual(closure.computedImports, [{ file: 'core/step-assembly/kernel.js', expression: 'options.moduleUrl' }]);
+  assert.deepEqual(
+    [...(closure.computedImports as { file: string; expression: string }[])].sort((a, b) => a.file.localeCompare(b.file)),
+    [
+      { file: 'core/project-plugins.js', expression: 'moduleUrl' },
+      { file: 'core/step-assembly/kernel.js', expression: 'options.moduleUrl' },
+    ],
+  );
 });
 
 test('provenance checks the source before rebinding to the shipped bytes', temporary(async directory => {

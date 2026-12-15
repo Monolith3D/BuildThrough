@@ -12,7 +12,7 @@ import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeK
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, stepDimension, unstoredSizeText } from './dimensions.js';
 import { contributorProblems } from './contributors.js';
 import { runCommand } from './app-control.js';
-import { printerGantrySelection } from './printer-config.js';
+import { pluginConfigNotices } from './project-plugins.js';
 import { selectorBuildChoice } from './project-selector.js';
 
 type CfgTarget = string | HTMLElement;
@@ -669,14 +669,13 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
       });
     });
   }
-  for (const sel of ['[data-printer-clearance]', '[data-size-unstored]', '[data-contributor-problem]', '[data-build-choice]']) host.querySelector(sel)?.remove();
+  for (const sel of ['[data-plugin-notice]', '[data-printer-clearance]', '[data-size-unstored]', '[data-contributor-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
   const problems = contributorProblems();
   if (problems.length) appendConfigNotice(host, 'contributorProblem', '1', problems.join(' '));
-  if (PROJECT_STATE.DS?.generated === 'frame' && live.some(t => t.id === activeTab) && MATRIX_STATE.MAT.axes.some(a => (a.id === 'family' || a.id === 'type' || a.id === 'shortshaft') && a.tab === activeTab)) {
-    const warnings = printerGantrySelection(CONFIGURATION_STATE.treeCfg || {}, MATRIX_STATE.MAT).warnings;
-    if (warnings.length) appendConfigNotice(host, 'printerClearance', '', warnings.join(' '));
+  for (const notice of pluginConfigNotices({ dataset: PROJECT_STATE.DS, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, activeTab, liveTabs: live })) {
+    appendConfigNotice(host, 'pluginNotice', notice.key, notice.text);
   }
   const choice = selectorBuildChoice(PROJECT_STATE.projKey || '', CONFIGURATION_STATE.treeCfg || {});
   if (choice) {

@@ -14,9 +14,6 @@ export interface CoreModules {
   'constants.js': typeof import('../../core/constants.ts');
   'consumer-fit.js': typeof import('../../core/consumer-fit.ts');
   'consumer-player.js': typeof import('../../core/consumer-player.ts');
-  'frame-context-driver.js': Record<string, unknown>;
-  'frame-model.js': typeof import('../../core/frame-model.ts');
-  'frame-scene.js': typeof import('../../core/frame-scene.ts');
   'generated-members.js': typeof import('../../core/generated-members.ts');
   'loader.js': typeof import('../../core/loader.ts');
   'matrix-selection-domain.js': typeof import('../../core/matrix-selection-domain.ts');
@@ -27,6 +24,7 @@ export interface CoreModules {
   'placement.js': typeof import('../../core/placement.ts');
   'playback-plan.js': typeof import('../../core/playback-plan.ts');
   'playback-units.js': typeof import('../../core/playback-units.ts');
+  'project-plugins.js': typeof import('../../core/project-plugins.ts');
   'reference-frame.js': typeof import('../../core/reference-frame.ts');
   'scene-asset-runtime.js': typeof import('../../core/scene-asset-runtime.ts');
   'scoped-operations.js': typeof import('../../core/scoped-operations.ts');

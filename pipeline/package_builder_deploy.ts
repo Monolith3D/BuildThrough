@@ -32,9 +32,11 @@ import { lockedTargets } from '../server/studio_file_transaction.ts';
 import * as browserBuild from '../server/browser_build.ts';
 import { at, got, must } from '../server/checked.ts';
 import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption, loadTheme, siteThemeLeaks, themePage, themeSettings } from '../server/theme.ts';
+import { CORE_IMPORT_PREFIX, PLUGINS_DIR, PLUGINS_ENV, configurePlugins, loadPlugins, pluginEntryPaths, pluginManifestFromHtml, pluginsPage, pluginsRoots, stagePluginBrowserFiles } from '../server/plugins.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { stubPageAddress } from '../server/node_three.ts';
-import { FRAME_HARDWARE_INDEX, PART_STEP_DIR, frameHardwareSteps, partLibraryStepEntries, partStepFile, readPartLibraryStep, type PartLibraryStep } from './frame_hardware_steps.ts';
+import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
   BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
   projectFolders, settingsWithProjects, shippedAreas, sourceFile, spec,
@@ -63,7 +65,7 @@ export const SHARED_UI_ASSETS: Record<string, string> = {
   'assets/monolith-ui-primitives.css': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.css'),
   'assets/monolith-ui-primitives.js': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.js'),
 };
-const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'] };
+const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'] };
 const RUNTIME_RESOURCE_SCRIPTS: Record<string, string[]> = { 'builder/reader-deliverables.js': ['assets/package/checklist.js'] };
 export const LOADING_BUDGETS: Record<string, number> = { metadataModules: 256 * 1024, stylesheets: 384 * 1024, projectMetadata: 128 * 1024, configureScene: 2 * 1024 * 1024 };
 const METADATA_FORBIDDEN_MODULES = new Set(['builder/app.js', THREE_URL_PREFIX + 'three.module.js', 'core/boot.js', 'core/sequence-storage.js', 'core/stage-timeline.js']);
@@ -391,11 +393,15 @@ export function buildBrowserRuntime(): void {
   say(`  browser runtime: ${String(report.sources)} modules compiled, ${String(report.written.length)} output files changed on disk`);
 }
 
-function playedScenes(projectRoot: string, project: string, sequenceFile: string): Set<string> {
+function playedScenes(projectRoot: string, project: string, sequenceFile: string, pluginDirs: readonly string[] | null = null): Set<string> {
   const smartObjects = path.join(projectRoot, folderName('smartObjects'));
   if (!fs.existsSync(smartObjects) || !sceneDescriptorAssets(readJsonText(smartObjects)).size) return new Set();
   buildBrowserRuntime();
-  const result = packagingHooks.spawn(nodeExecutable(), [THIS_FILE, '--played-scenes', packagerConfig.ROOT, projectRoot, project, sequenceFile], { cwd: packagerConfig.ROOT, encoding: 'utf8', maxBuffer: 1 << 30 });
+  const spawnOptions: SpawnSyncOptionsWithStringEncoding = {
+    cwd: packagerConfig.ROOT, encoding: 'utf8', maxBuffer: 1 << 30,
+    ...(pluginDirs?.length ? { env: { ...process.env, [PLUGINS_ENV]: pluginDirs.join(path.delimiter) } } : {}),
+  };
+  const result = packagingHooks.spawn(nodeExecutable(), [THIS_FILE, '--played-scenes', packagerConfig.ROOT, projectRoot, project, sequenceFile], spawnOptions);
   const failure = childFailure(result, 'scene playback');
   if (failure) throw new OperationError(`scene playback failed: ${failure}`);
   const answer = String(result.stdout ?? '').trim().split('\n').pop() ?? '';
@@ -441,6 +447,21 @@ function copyThreeRuntime(outDir: string, runtimeFiles: ReadonlySet<string>): vo
     const source = threePackageFile(name);
     if (source === null || isLink(source) || !isRegularFile(source)) throw new OperationError(`invalid Three.js runtime file: ${name}`);
     copyTo(source, path.join(outDir, name));
+  }
+}
+
+function copyPluginRuntime(outDir: string, pluginMounts: Readonly<Record<string, string>>, runtimeFiles: ReadonlySet<string>): void {
+  for (const relative of [...runtimeFiles].filter(name => name.startsWith(PLUGINS_DIR)).sort(compareCodePoints)) {
+    if (relative.split('/').some(part => FORBIDDEN_PARTS.has(part.toLowerCase()))) throw new OperationError(`forbidden plugin path: ${relative}`);
+    if (FORBIDDEN_SUFFIXES.has(suffixOf(relative))) throw new OperationError(`forbidden plugin suffix: ${relative}`);
+    const reason = deployPolicy.forbiddenBundlePathReason(relative);
+    if (reason) throw new OperationError(`forbidden plugin file (${reason}): ${relative}`);
+    const mount = Object.entries(pluginMounts).find(([prefix]) => relative.startsWith(prefix));
+    if (!mount) throw new OperationError(`plugin file has no declared mount: ${relative}`);
+    const [prefix, stageRoot] = mount;
+    const source = path.resolve(stageRoot, ...relative.slice(prefix.length).split('/'));
+    if (!realInside(source, stageRoot) || isLink(source) || !isRegularFile(source)) throw new OperationError(`invalid plugin runtime file: ${relative}`);
+    copyTo(source, path.join(outDir, relative), true);
   }
 }
 
@@ -541,7 +562,8 @@ interface CopyOptions {
   bundleSettings?: Dict | null;
   settings?: Dict | null;
   flags?: Record<string, boolean> | null;
-  stageRelease?: builderStageRelease.StageRelease | null
+  stageRelease?: builderStageRelease.StageRelease | null;
+  pluginDirs?: readonly string[] | null
 }
 
 export function copyProjectData(outDir: string, registry: Registry, options: CopyOptions = {}): string[] {
@@ -570,7 +592,7 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     const faceGroups = path.join(paths.root, folderName('faceGroups'));
     if (sourceHashes?.has(faceGroups) && fs.existsSync(faceGroups) !== (sourceHashes.get(faceGroups) !== null)) throw new OperationError('source changed after provenance validation: face_groups.json presence');
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
-    const releasedScenes = playedScenes(paths.root, project, path.join(outDir, sequenceRelative));
+    const releasedScenes = playedScenes(paths.root, project, path.join(outDir, sequenceRelative), options.pluginDirs ?? null);
     const sceneAssets = projectSceneAssets(packagerConfig.ROOT, paths.root, releasedScenes);
     if (sceneAssets.references.length) row.sceneLibraries = [...new Set(sceneAssets.references.map(ref => ref.asset.library))].sort(compareCodePoints);
     else delete row.sceneLibraries;
@@ -650,12 +672,14 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
     shipped.push(relative);
   };
   if (options.includeFrame ?? true) {
-    const steps = frameHardwareSteps(packagerConfig.ROOT);
-    for (const refused of steps.refused) say(`  frame hardware STEP left out: ${refused.part}, ${refused.reason}`);
-    for (const relative of [FRAME_HARDWARE_INDEX, ...steps.parts.map(step => PART_STEP_DIR + step.file)]) {
-      const bytes = partStepFile(relative, packagerConfig.ROOT);
-      if (bytes === null) throw new OperationError(`a cleared frame hardware STEP could not be read: ${relative}`);
-      write(relative, bytes);
+    for (const pack of hardwarePackNames(packagerConfig.ROOT)) {
+      const steps = hardwarePackSteps(pack, packagerConfig.ROOT);
+      for (const refused of steps.refused) say(`  hardware pack ${pack} STEP left out: ${refused.part}, ${refused.reason}`);
+      for (const relative of [`${PART_STEP_DIR}${pack}.json`, ...steps.parts.map(step => PART_STEP_DIR + step.file)]) {
+        const bytes = hardwarePackStepFile(relative, packagerConfig.ROOT);
+        if (bytes === null) throw new OperationError(`a cleared hardware pack STEP could not be read: ${relative}`);
+        write(relative, bytes);
+      }
     }
   }
   for (const step of options.partLibrarySteps ?? []) {
@@ -1383,16 +1407,17 @@ function runtimeScripts(html: string): { entries: string[]; inline: { filename: 
   return { entries, inline };
 }
 
-export function runtimeClosure(root: string, auditAll = false, mounts: Readonly<Record<string, string>> = {}, withheldModules: readonly string[] = [], scan?: BundleScan): Dict {
+export function runtimeClosure(root: string, auditAll = false, mounts: Readonly<Record<string, string>> = {}, withheldModules: readonly string[] = [], scan?: BundleScan, pageHtml?: string): Dict {
   const sourcePage = path.join(root, 'builder', 'builder.html');
-  const html = fs.readFileSync(fs.existsSync(sourcePage) ? sourcePage : path.join(root, 'builder.html'), 'utf8').replace(/\r\n?/g, '\n');
+  const html = (pageHtml ?? fs.readFileSync(fs.existsSync(sourcePage) ? sourcePage : path.join(root, 'builder.html'), 'utf8')).replace(/\r\n?/g, '\n');
   const scripts = runtimeScripts(html);
   if (!scripts.entries.length) throw new OperationError('Builder has no script entrypoints');
   ensureTypeScript(nodeExecutable());
   const scriptPaths = auditAll ? (scan ? scan.entries.filter(e => !e.inTopGit && e.isFile && isScript(e.relative)).map(e => e.relative) : rglob(root).filter(isScript).map(i => posixRelative(i, root)).sort(compareCodePoints)) : [];
+  const lazyEntries = pluginEntryPaths(html);
   try {
     return packagingHooks.runtimeClosure({
-      root: resolvePath(root), entries: scripts.entries, inlineScripts: scripts.inline,
+      root: resolvePath(root), entries: scripts.entries, ...(lazyEntries.length ? { lazyEntries } : {}), inlineScripts: scripts.inline,
       staticProfiles: { metadata: [...scripts.entries, 'builder/gallery-entry.js'] }, auditEntries: scriptPaths,
       externalImports: deployPolicy.ALLOWED_EXTERNAL_DYNAMIC_IMPORTS, computedImports: COMPUTED_RUNTIME_IMPORTS, resourceScripts: RUNTIME_RESOURCE_SCRIPTS,
       importMap: Object.fromEntries(Object.entries(deployPolicy.importmapImports(html)).flatMap(([k, v]) => typeof v === 'string' ? [[k, v.replace(/^\.\//, '')]] : [])),
@@ -1502,6 +1527,54 @@ function verifyTheme(outDir: string, violations: string[]): void {
   const shipped = builderFile(outDir, 'registry');
   const rows = [dsreg.loadTrackedRegistry() as Dict, isRegularFile(shipped) ? readJson(shipped) as Dict : {}].flatMap(reg => Object.values(isObject(reg.datasets) ? reg.datasets : {}));
   violations.push(...siteThemeLeaks(outDir, packagerConfig.ROOT, rows.flatMap(r => isObject(r) ? [r.projectLabel, r.label].filter(isFilled).map(String) : [])));
+}
+
+function verifyPlugins(outDir: string, violations: string[], scan: BundleScan): Dict {
+  const parsedByPage = new Map<string, ReturnType<typeof pluginManifestFromHtml>>();
+  const expectedWithCore = { ...deployPolicy.REQUIRED_IMPORTMAP, [CORE_IMPORT_PREFIX]: './core/' };
+  for (const name of HTML_PAGES) {
+    const page = path.join(outDir, name);
+    if (!isRegularFile(page)) continue;
+    const html = fs.readFileSync(page, 'utf8');
+    const parsed = pluginManifestFromHtml(html);
+    parsedByPage.set(name, parsed);
+    for (const problem of parsed.invalid) violations.push(`${name} plugins manifest: ${problem}`);
+    if (parsed.present && !parsed.invalid.length && !parsed.modules.length) violations.push(`${name} plugins manifest declares no modules`);
+    const imports = deployPolicy.importmapImports(html);
+    if (!parsed.present) {
+      if (!jsonEquals(imports, deployPolicy.REQUIRED_IMPORTMAP)) violations.push(`${name} importmap differs from required importmap`);
+    } else if (!jsonEquals(imports, expectedWithCore)) {
+      violations.push(`${name} importmap must contain only the required importmap and ${CORE_IMPORT_PREFIX}`);
+    }
+  }
+  const builderParsed = parsedByPage.get('builder.html');
+  const indexParsed = parsedByPage.get('index.html');
+  if (builderParsed && indexParsed && (builderParsed.present !== indexParsed.present || !jsonEquals(builderParsed.modules, indexParsed.modules))) {
+    violations.push('index.html plugins manifest differs from builder.html');
+  }
+  const declaredIds = new Set<string>();
+  const declaredModules = builderParsed?.present && !builderParsed.invalid.length ? builderParsed.modules : [];
+  for (const item of declaredModules) {
+    const relPath = item.replace(/^\.\/(?:_runtime\/[a-f0-9]{64}\/)?/, '');
+    if (!scan.regularByRel.has(relPath)) violations.push(`declared plugin entry missing: ${relPath}`);
+    const tail = relPath.slice(PLUGINS_DIR.length);
+    const slash = tail.indexOf('/');
+    if (slash > 0) declaredIds.add(tail.slice(0, slash));
+  }
+  const pluginFiles: string[] = [];
+  for (const entry of scan.entries) {
+    if (entry.inTopGit || !entry.isFile || !entry.relative.startsWith(PLUGINS_DIR)) continue;
+    pluginFiles.push(entry.relative);
+    if (!builderParsed?.present) {
+      violations.push(`undeclared plugin file shipped: ${entry.relative}`);
+      continue;
+    }
+    const tail = entry.relative.slice(PLUGINS_DIR.length);
+    const slash = tail.indexOf('/');
+    const id = slash > 0 ? tail.slice(0, slash) : '';
+    if (!id || !declaredIds.has(id)) violations.push(`undeclared plugin file shipped: ${entry.relative}`);
+  }
+  return { declared: [...declaredIds].sort(compareCodePoints), modules: declaredModules, files: pluginFiles.length };
 }
 
 export function verifyManifest(outDir: string, violations: string[], scan?: BundleScan): Dict {
@@ -1816,7 +1889,8 @@ export interface BuildOptions {
   flags?: Record<string, boolean> | null;
   theme?: string | null;
   pages?: string | null;
-  cards?: string | null
+  cards?: string | null;
+  plugins?: readonly string[] | null
 }
 
 export async function packageBundle(outDirInput: string, datasets: string[] | null = null, options: BuildOptions = {}): Promise<Dict> {
@@ -1863,83 +1937,100 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
   const includeDisabled = options.includeDisabled ?? false;
   fs.mkdirSync(outDir);
   buildBrowserRuntime();
-  const pack = options.theme ? loadTheme(packagerConfig.ROOT, options.theme) : null;
-  const settings = options.settings ?? deployScope.scopeHooks.settingsDocument();
-  const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
-  const registry = registryWithPartNames(scopedRegistry(selectedRegistry(dsreg.loadTrackedRegistry(), datasets, includeDisabled, settings), includeDisabled, settings, flags));
-  const bundleSettings = themeSettings(builderSettings(registry, settings, flags), pack);
-  const stageRelease = includeDisabled ? builderStageRelease.keepEveryStage() : await builderStageRelease.prepareStageRelease(builderStageRelease.stageReleaseSources(
-    objectKeys(registry.datasets).map(id => {
-      const row = datasetRow(registry, id);
-      const paths = packagerHooks.datasetPaths(id, registry);
-      return { project: projectOf(id, row), seq: String(row.seq), sequencePath: sourceFile(packagerConfig.ROOT, bundlePath(id, row, 'sequence')), matrixPath: paths.matrix, manifestPath: paths.manifest };
-    })), settings);
-  builderStageRelease.applyToBundleSettings(bundleSettings, stageRelease);
-  for (const line of builderStageRelease.releaseReport(stageRelease)) say(`  stage left out: ${line}`);
-  const projects = [...new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))))].sort(compareCodePoints);
-  const pages = options.pages ? downloadPageProjects(options.pages) : [];
-  for (const page of pages) {
-    if (projects.includes(page)) throw new OperationError(`${page} is packaged with its model and has a page without one`);
-    (bundleSettings.phaseSurfaces as Dict)[page] = { [DOWNLOADS_SURFACE]: true };
-  }
-  const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
-  const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
-  const runtimeFiles = new Set(runtimeClosure(packagerConfig.ROOT, false, THREE_SERVED).files as string[]);
-  const builderOrRoot = (name: string): string => {
-    const nested = path.join(packagerConfig.ROOT, 'builder', name);
-    return fs.existsSync(nested) ? nested : path.join(packagerConfig.ROOT, name);
-  };
-  const sourcePage = builderOrRoot('builder.html');
-  copy(sourcePage, outDir, 'builder.html');
-  copy(builderOrRoot('favicon.svg'), outDir, 'favicon.svg');
-  copy(sourcePage, outDir, 'index.html');
-  const removedFields: string[] = [];
-  for (const directory of ['builder', 'core', 'assets']) copyRuntimeTree(path.join(packagerConfig.ROOT, directory), outDir, directory, removedFields, withheldFiles, runtimeFiles);
-  copyThreeRuntime(outDir, runtimeFiles);
-  copySharedUiAssets(outDir);
-  copyNotices(outDir);
-  if (pack) {
-    const themeRoot = resolvePath(pack.dir);
-    for (const [file, source] of pack.files) {
-      if (!isInside(resolvePath(source), themeRoot)) throw new OperationError(`source escapes theme root: ${source}`);
-      if (isLink(source) || !isRegularFile(source)) throw new OperationError(`invalid theme source: ${source}`);
-      copyTo(source, path.join(outDir, file));
+  const plugins = loadPlugins(options.plugins ?? pluginsRoots());
+  if (plugins.length) await ensureNodePluginsLoaded({ plugins });
+  const browserPlugins = plugins.filter(plugin => plugin.browser !== null);
+  const pluginStage = browserPlugins.length ? fs.mkdtempSync(path.join(os.tmpdir(), 'builder-plugins-stage-')) : null;
+  try {
+    const pluginMounts: Record<string, string> = {};
+    if (pluginStage !== null) {
+      for (const plugin of browserPlugins) pluginMounts[`${PLUGINS_DIR}${plugin.id}/`] = stagePluginBrowserFiles(plugin, pluginStage);
     }
-    for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), themePage(fs.readFileSync(path.join(outDir, name), 'utf8'), pack));
+    const pack = options.theme ? loadTheme(packagerConfig.ROOT, options.theme) : null;
+    const settings = options.settings ?? deployScope.scopeHooks.settingsDocument();
+    const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
+    const registry = registryWithPartNames(scopedRegistry(selectedRegistry(dsreg.loadTrackedRegistry(), datasets, includeDisabled, settings), includeDisabled, settings, flags));
+    const bundleSettings = themeSettings(builderSettings(registry, settings, flags), pack);
+    const stageRelease = includeDisabled ? builderStageRelease.keepEveryStage() : await builderStageRelease.prepareStageRelease(builderStageRelease.stageReleaseSources(
+      objectKeys(registry.datasets).map(id => {
+        const row = datasetRow(registry, id);
+        const paths = packagerHooks.datasetPaths(id, registry);
+        return { project: projectOf(id, row), seq: String(row.seq), sequencePath: sourceFile(packagerConfig.ROOT, bundlePath(id, row, 'sequence')), matrixPath: paths.matrix, manifestPath: paths.manifest };
+      })), settings);
+    builderStageRelease.applyToBundleSettings(bundleSettings, stageRelease);
+    for (const line of builderStageRelease.releaseReport(stageRelease)) say(`  stage left out: ${line}`);
+    const projects = [...new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))))].sort(compareCodePoints);
+    const pages = options.pages ? downloadPageProjects(options.pages) : [];
+    for (const page of pages) {
+      if (projects.includes(page)) throw new OperationError(`${page} is packaged with its model and has a page without one`);
+      (bundleSettings.phaseSurfaces as Dict)[page] = { [DOWNLOADS_SURFACE]: true };
+    }
+    const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
+    const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
+    const builderOrRoot = (name: string): string => {
+      const nested = path.join(packagerConfig.ROOT, 'builder', name);
+      return fs.existsSync(nested) ? nested : path.join(packagerConfig.ROOT, name);
+    };
+    const sourcePage = builderOrRoot('builder.html');
+    const pluginBuilderHtml = browserPlugins.length ? pluginsPage(fs.readFileSync(sourcePage, 'utf8'), plugins) : undefined;
+    const runtimeFiles = new Set(runtimeClosure(packagerConfig.ROOT, false, { ...THREE_SERVED, ...pluginMounts }, [], undefined, pluginBuilderHtml).files as string[]);
+    copy(sourcePage, outDir, 'builder.html');
+    copy(builderOrRoot('favicon.svg'), outDir, 'favicon.svg');
+    copy(sourcePage, outDir, 'index.html');
+    const removedFields: string[] = [];
+    for (const directory of ['builder', 'core', 'assets']) copyRuntimeTree(path.join(packagerConfig.ROOT, directory), outDir, directory, removedFields, withheldFiles, runtimeFiles);
+    copyThreeRuntime(outDir, runtimeFiles);
+    if (browserPlugins.length) copyPluginRuntime(outDir, pluginMounts, runtimeFiles);
+    copySharedUiAssets(outDir);
+    copyNotices(outDir);
+    if (pack) {
+      const themeRoot = resolvePath(pack.dir);
+      for (const [file, source] of pack.files) {
+        if (!isInside(resolvePath(source), themeRoot)) throw new OperationError(`source escapes theme root: ${source}`);
+        if (isLink(source) || !isRegularFile(source)) throw new OperationError(`invalid theme source: ${source}`);
+        copyTo(source, path.join(outDir, file));
+      }
+      for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), themePage(fs.readFileSync(path.join(outDir, name), 'utf8'), pack));
+    }
+    if (browserPlugins.length) {
+      for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), pluginsPage(fs.readFileSync(path.join(outDir, name), 'utf8'), plugins));
+    }
+    writeJson(builderFile(outDir, 'registry'), registry);
+    let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease, pluginDirs: plugins.length ? plugins.map(plugin => plugin.dir) : null });
+    data.push(...copySelectorData(outDir, projects, bundleSettings));
+    if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
+    if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
+    const stamp = builderVersion.builderVersion();
+    writeJson(path.join(outDir, builderVersion.FILE_NAME), stamp);
+    say(`  builder version: ${String(stamp.version)} ${String(stamp.commit)}`);
+    const renamedGeometry = addressGeometry(outDir, registry);
+    const datasetRows = Object.values(registry.datasets) as Dict[];
+    data = data.map(item => renamedGeometry.get(item) ?? item).concat(
+      datasetRows.flatMap(row => libraryFiles(row).slice(1)),
+      datasetRows.flatMap(row => isObject(row.modelChunks) ? Object.values(row.modelChunks).flatMap(files => (files as string[]).slice(1)) : []),
+    );
+    rebuildDerivedProvenance(outDir, registry);
+    data.push(...await writeConfigureScenes(outDir, registry));
+    const cards = placeCards(outDir, registry, bundleSettings, options.cards ? resolvePath(options.cards) : null);
+    data.push(...Object.values(cards).flatMap(card => card.from === 'project' || card.from === 'store' ? [card.path] : []));
+    for (const relative of rebuildPayloadSidecars(outDir, registry)) say(`  payload sidecar rebuilt from bundle bytes: ${relative}`);
+    if (removedFields.length) say(`  authoring-only JSON fields removed: ${removedFields.length}`);
+    stampDataIdentity(outDir);
+    const identities = (builderDataAssets.identity(outDir) as builderDataAssets.DataIdentity).files;
+    data = data.map(item => Object.hasOwn(identities, item) ? builderDataAssets.address(item, identities[item]) : item);
+    const runtime = builderRuntimeAssets.seal(outDir);
+    data = data.map(item => Object.hasOwn(runtime.files, item) ? builderRuntimeAssets.prefix(runtime) + item : item);
+    refreshAssetHeaders(outDir);
+    stampStaticBundle(outDir);
+    const rows = manifest(outDir);
+    writeJson(path.join(outDir, MANIFEST_NAME), { schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: objectKeys(registry.datasets), files: rows });
+    return Object.assign(await packagerHooks.verify(outDir), {
+      file_count: rows.length + 1, total_bytes: rows.reduce((sum, row) => sum + row.size, 0), data, removedJsonFields: removedFields, cards,
+      staleCards: objectKeys(cards).filter(id => cards[id]?.from === 'stale'),
+    });
+  } finally {
+    if (pluginStage !== null) fs.rmSync(pluginStage, { recursive: true, force: true });
   }
-  writeJson(builderFile(outDir, 'registry'), registry);
-  let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease });
-  data.push(...copySelectorData(outDir, projects, bundleSettings));
-  if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
-  if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
-  const stamp = builderVersion.builderVersion();
-  writeJson(path.join(outDir, builderVersion.FILE_NAME), stamp);
-  say(`  builder version: ${String(stamp.version)} ${String(stamp.commit)}`);
-  const renamedGeometry = addressGeometry(outDir, registry);
-  const datasetRows = Object.values(registry.datasets) as Dict[];
-  data = data.map(item => renamedGeometry.get(item) ?? item).concat(
-    datasetRows.flatMap(row => libraryFiles(row).slice(1)),
-    datasetRows.flatMap(row => isObject(row.modelChunks) ? Object.values(row.modelChunks).flatMap(files => (files as string[]).slice(1)) : []),
-  );
-  rebuildDerivedProvenance(outDir, registry);
-  data.push(...await writeConfigureScenes(outDir, registry));
-  const cards = placeCards(outDir, registry, bundleSettings, options.cards ? resolvePath(options.cards) : null);
-  data.push(...Object.values(cards).flatMap(card => card.from === 'project' || card.from === 'store' ? [card.path] : []));
-  for (const relative of rebuildPayloadSidecars(outDir, registry)) say(`  payload sidecar rebuilt from bundle bytes: ${relative}`);
-  if (removedFields.length) say(`  authoring-only JSON fields removed: ${removedFields.length}`);
-  stampDataIdentity(outDir);
-  const identities = (builderDataAssets.identity(outDir) as builderDataAssets.DataIdentity).files;
-  data = data.map(item => Object.hasOwn(identities, item) ? builderDataAssets.address(item, identities[item]) : item);
-  const runtime = builderRuntimeAssets.seal(outDir);
-  data = data.map(item => Object.hasOwn(runtime.files, item) ? builderRuntimeAssets.prefix(runtime) + item : item);
-  refreshAssetHeaders(outDir);
-  stampStaticBundle(outDir);
-  const rows = manifest(outDir);
-  writeJson(path.join(outDir, MANIFEST_NAME), { schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: objectKeys(registry.datasets), files: rows });
-  return Object.assign(await packagerHooks.verify(outDir), {
-    file_count: rows.length + 1, total_bytes: rows.reduce((sum, row) => sum + row.size, 0), data, removedJsonFields: removedFields, cards,
-    staleCards: objectKeys(cards).filter(id => cards[id]?.from === 'stale'),
-  });
 }
 
 export const verify = (outDir: string): Promise<Dict> => packagerHooks.verify(outDir);
@@ -2087,7 +2178,7 @@ async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
     if (relative.startsWith(PART_STEP_DIR)) {
       const bytes = fs.readFileSync(full);
       const expectedSha = partLibrarySteps.get(relative);
-      if (partStepFile(relative, packagerConfig.ROOT)?.equals(bytes) !== true && !(expectedSha !== undefined && sha256Bytes(bytes) === expectedSha)) violations.push(`part STEP not cleared to ship: ${relative}`);
+      if (hardwarePackStepFile(relative, packagerConfig.ROOT)?.equals(bytes) !== true && !(expectedSha !== undefined && sha256Bytes(bytes) === expectedSha)) violations.push(`part STEP not cleared to ship: ${relative}`);
       continue;
     }
     if (relative.split('/').some(part => FORBIDDEN_PARTS.has(part.toLowerCase()))) violations.push(`forbidden path: ${relative}`);
@@ -2101,6 +2192,7 @@ async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
   const loadingBudgets = verifyLoadingBudgets(outDir, runtimeClosureReport, violations, scan);
   verifyTextPrivacy(outDir, violations, null, scan);
   verifyTheme(outDir, violations);
+  const pluginsReport = verifyPlugins(outDir, violations, scan);
   const bundleManifest = verifyManifest(outDir, violations, scan);
   verifyStaticBundle(outDir, violations, scan);
   const dataIdentityReport = verifyDataIdentity(outDir, violations, scan);
@@ -2117,7 +2209,7 @@ async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
   return {
     ok: !violations.length, violations, file_count: scan.manifestRows().length,
     gateReports: {
-      runtimeClosure: runtimeClosureReport, loadingBudgets, bundleManifest, dataIdentity: dataIdentityReport,
+      runtimeClosure: runtimeClosureReport, loadingBudgets, plugins: pluginsReport, bundleManifest, dataIdentity: dataIdentityReport,
       sourceProvenance, registeredData, geometryCache, renderMeshQuality: renderMeshQualityReport,
       configureScenes, sharedUiAssets, deployScope: deployScopeReport, payloadSidecars, playedScenes: playedSceneReport, hostFileSizes,
     },
@@ -2172,6 +2264,7 @@ export async function main(argv: string[]): Promise<number> {
       return 2;
     }
     stubPageAddress('', '/builder.html');
+    await ensureNodePluginsLoaded();
     const played = await playedSceneDescriptors({ root, projectDir, project, document: JSON.parse(fs.readFileSync(sequenceFile, 'utf8')) as unknown });
     process.stdout.write(JSON.stringify({ played }) + '\n');
     return 0;
@@ -2182,6 +2275,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--include-disabled', { action: 'store_true', help: 'package projects and Builder surfaces this deployment does not offer (testing only)' })
     .option('--settings', { help: `package against this Builder settings document instead of ${BUILDER_FILES.settings} (testing only)` })
     .option('--projects', { action: 'append', help: `a projects root: its project folders take the place of the checkout's projects (repeatable, also ${PROJECTS_ENV})` })
+    .option('--plugins', { action: 'append', help: `a site plugin folder (repeatable, also ${PLUGINS_ENV})` })
     .option('--deploy-flags', { help: 'a JSON object of deploy flags set in place of their defaults' })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears (server/theme.ts); without it the site is neutral' })
     .option('--pages', { help: 'a pages folder: the projects this site offers with no 3D model (core/download-page.ts)' })
@@ -2189,6 +2283,7 @@ export async function main(argv: string[]): Promise<number> {
   if (hasLegacyBrandOption(argv)) return usageError(parser, LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
+  if ((args.plugins as string[] | null)?.length) configurePlugins(args.plugins as string[]);
   const out = args.out as string | null;
   const verifyOnly = args.verify_only as string | null;
   const datasets = args.datasets as string[];
@@ -2212,6 +2307,7 @@ export async function main(argv: string[]): Promise<number> {
     result = verifyOnly ? await verify(verifyOnly) : await packageBundle(out as string, datasets.length ? datasets : null, {
       includeDisabled: Boolean(args.include_disabled), settings: parsedSettings as Dict | null, flags,
       theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null,
+      plugins: (args.plugins as string[] | null)?.length ? args.plugins as string[] : null,
     });
     receipt = reportPath ? artifactReceipt(outDir, result) : null;
   } catch (error) {

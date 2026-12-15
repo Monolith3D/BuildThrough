@@ -9,6 +9,8 @@ import { closeReads, killReads } from '../server/joins/reads.ts';
 import { enableBackgroundProof } from '../server/joins/proof.ts';
 import { readGraph } from '../server/joins/store.ts';
 import { stateLayout } from '../server/studio_local_state.ts';
+import { takePluginsOption } from '../server/plugins.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { areaFolderRel, takeProjectsOption } from '../server/project_files.ts';
 import { isObject } from '../server/json_value.ts';
 
@@ -471,12 +473,13 @@ const flushStdout = (): Promise<void> => new Promise(resolve => {
   process.stdout.write('', done);
 });
 
-const cliArgs = takeProjectsOption(process.argv.slice(2));
+const cliArgs = takePluginsOption(takeProjectsOption(process.argv.slice(2)));
 if (cliArgs.includes('--help') || cliArgs.includes('-h')) {
-  process.stdout.write('usage: node scripts/joins_mcp.ts [--projects <folder>...]\n');
+  process.stdout.write('usage: node scripts/joins_mcp.ts [--projects <folder>...] [--plugins <folder>...]\n');
   await flushStdout();
   process.exit(0);
 }
+await ensureNodePluginsLoaded();
 
 async function executeRequest(id: Id, method: string, params: Json): Promise<void> {
   try { if (!cancelled.has(id)) await onRequest(id, method, params); }

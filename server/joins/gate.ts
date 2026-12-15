@@ -5,9 +5,11 @@ import { type BuildConfig, type BuildMatrix, buildOverrideTokenMatches, selectBu
 import { setEntryAtoms } from '../../core/carts.js';
 import { type GizmoFace, type Quat, GIZMO_CAMERA, GIZMO_FACES, coverViewName, groundUp, qangle, qaxis, qmul, qrotate, viewLevel } from '../../core/gizmo-views.ts';
 import { type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep, type TimelineTrack, groupMemberIndex, narrationDuplicatePattern, sampleTimelineState, segmentSetMembers, timelineRecordTracks, visitTimelineStages } from '../../core/stage-timeline.js';
+import { isContextGeneratorKind } from '../../core/project-plugins.js';
 import type { CameraView } from '../../core/view-link.js';
 import { at, must } from '../checked.ts';
 import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
+import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
 import { builderFile } from '../project_files.ts';
 import { canonicalText } from '../storage_json.ts';
 import { cameraInside, effectiveView } from './camera_check.ts';
@@ -1178,7 +1180,11 @@ function introducedContext(c: GateContext, r: TimelineRecord, target: string): b
     const found = dupIndexOf(c).get(target);
     return !!found && found.stageId === r.stageId && found.pattern.kind === 'context' && found.pattern.createdAtStepKey === r.segment.stepKey;
   }
-  if (target.startsWith('frame-context|')) return !!r.stage.smartObjects?.some(record => record.kind === 'frame-context' && record.role === 'narration' && target === `frame-context|${record.id}`);
+  const bar = target.indexOf('|');
+  if (bar > 0) {
+    const kind = target.slice(0, bar), id = target.slice(bar + 1);
+    if (r.stage.smartObjects?.some(record => record.kind === kind && record.id === id && record.role === 'narration' && (record.context !== undefined || isContextGeneratorKind(kind)))) return true;
+  }
   if (!target.startsWith('smart|')) return false;
   const join = c.joinOf(r.segment.stepKey);
   return !!join && !!c.model?.samples.some(sm => sm.nodes.get(join)?.context?.participants.some(part => part.kind === 'smart' && part.target === target && part.source !== target));
@@ -1489,6 +1495,7 @@ export function gateAgainstServed(candidate: { doc: unknown; compiledCopy: CopyC
   return { report, served: guide, ...ratchetGate({ doc: candidate.doc, report }, { doc: guide ? served.doc : null, report: { ...before, failures: guide ? before.failures.filter(f => f.code !== 'GRAPH_REV_MISMATCH') : [] } }, graph.joins.map(j => j.id)) };
 }
 export async function gateFile(sequenceFile: string, graphFile?: string): Promise<GateReport> {
+  await ensureNodePluginsLoaded();
   const doc = JSON.parse(fs.readFileSync(sequenceFile, 'utf8')) as GuideDocument;
   const sibling = path.join(path.dirname(sequenceFile), '..', '_joins', String(doc.dataset), 'graph.json');
   const file = graphFile ?? (fs.existsSync(sibling) ? sibling : undefined);
@@ -1496,6 +1503,7 @@ export async function gateFile(sequenceFile: string, graphFile?: string): Promis
   if (!graph) return gateGuide(doc);
   const owner = guideOwnerRoot(sequenceFile);
   if (owner === BUILDER_ROOT) return gateCompiledGuide(doc, graph);
+  await ensureNodePluginsLoaded({ builderRoot: owner });
   const mod = (name: string): string => pathToFileURL(path.join(owner, 'server', 'joins', name + '.ts')).href;
   const [projects, resolver, geometry, proof] = await Promise.all([
     import(mod('project')) as Promise<{ loadProject: typeof loadProject }>, import(mod('resolve')) as Promise<{ buildModel: typeof buildModel }>,

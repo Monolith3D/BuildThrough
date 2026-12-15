@@ -7,6 +7,7 @@ import { errorText } from '../server/errors.ts';
 export interface ClosureInput {
   root: string;
   entries: readonly string[];
+  lazyEntries?: readonly string[];
   inlineScripts?: readonly { filename: string; text: string }[];
   staticProfiles?: Readonly<Record<string, readonly string[]>>;
   auditEntries?: readonly string[];
@@ -44,8 +45,25 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
     e.add(to);
   };
 
+  const inside = (child: string, parent: string): boolean => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
+
   const mountedFile = (value: string): string | null => {
-    for (const [name, target] of mounts) if (name.endsWith('/') ? value.startsWith(name) : value === name) return path.join(target, value.slice(name.length));
+    for (const [name, target] of mounts) {
+      if (name.endsWith('/') ? value.startsWith(name) : value === name) {
+        const sub = value.slice(name.length);
+        if (name.endsWith('/') && (!sub || sub.split('/').some(part => !part || part === '.' || part === '..'))) {
+          throw new Error(`invalid dependency: ${value}`);
+        }
+        const mounted = path.join(target, sub);
+        if (fs.lstatSync(mounted).isSymbolicLink()) throw new Error(`symlink mounted dependency refused: ${value}`);
+        const realMounted = fs.realpathSync(mounted);
+        const realTarget = fs.realpathSync(target);
+        if (name.endsWith('/') ? !inside(realMounted, realTarget) : realMounted !== realTarget) {
+          throw new Error(`dependency escapes mount: ${value}`);
+        }
+        return realMounted;
+      }
+    }
     return null;
   };
 
@@ -67,7 +85,11 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
     if (exact !== undefined) return path.posix.normalize(exact);
     const prefix = Object.keys(input.importMap).filter(k => k.endsWith('/') && specifier.startsWith(k)).sort((a, b) => b.length - a.length)[0];
     const base = prefix === undefined ? undefined : input.importMap[prefix];
-    return base !== undefined && prefix !== undefined ? path.posix.normalize(base + specifier.slice(prefix.length)) : null;
+    if (base === undefined || prefix === undefined) return null;
+    const normalizedBase = path.posix.normalize(base);
+    const resolved = path.posix.normalize(normalizedBase + specifier.slice(prefix.length));
+    if (normalizedBase.endsWith('/') && !resolved.startsWith(normalizedBase)) throw new Error(`import ${specifier} escapes importmap prefix ${prefix}`);
+    return resolved;
   };
 
   const dependency = (specifier: string, importer: string, eager = false): void => {
@@ -145,6 +167,7 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
   };
 
   for (const entry of input.entries) visit(localFile(entry));
+  for (const entry of input.lazyEntries ?? []) visit(localFile(entry));
   for (const entry of input.inlineScripts ?? []) scan(entry.text, entry.filename);
   const files = [...modules].sort(), usedExceptions = [...exceptions];
   const staticProfiles = Object.fromEntries(Object.entries(input.staticProfiles ?? {}).map(([name, entries]) => [name, staticProfile(entries, new Set(files))]));

@@ -1,6 +1,6 @@
 import { sequenceSmartObjects, type SmartObjectRecord, type TimelineGroup, type TimelineSequence } from './stage-timeline.js';
 import { stepAdmissionInput, type StepAdmissionInput } from './step-admission.js';
-import { FRAME_CONTEXT_KIND } from './frame-context.js';
+import { isContextSmartRecord } from './project-plugins.js';
 import { isRecord } from './doc-check.js';
 
 const CONFIGURE_SCENE_FORMAT = 'monolith-configure-scene-v1';
@@ -20,7 +20,7 @@ export interface ConfigureSceneDocument {
 }
 
 export function configureSceneFromSequence(sequence: TimelineSequence, identity: { dataset: string; revision: number; sourceHashes: ConfigureSourceHashes }): ConfigureSceneDocument {
-  const objects = sequenceSmartObjects(sequence).filter(({ record }) => record.kind !== FRAME_CONTEXT_KIND).map(({ stageId, record }) => ({
+  const objects = sequenceSmartObjects(sequence).filter(({ record }) => !isContextSmartRecord(record)).map(({ stageId, record }) => ({
 stageId, record,
     stepOrder: (sequence.stageTimelines?.[stageId]?.segments || []).map(s => s.stepKey).filter(key => Object.hasOwn(record.stepStates, key))
 }));

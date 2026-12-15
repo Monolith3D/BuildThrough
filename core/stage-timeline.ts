@@ -7,7 +7,7 @@ import type { PhaseName } from './primitives.js';
 import { at, must } from './checked.js';
 import { isRecord } from './doc-check.js';
 import { ease, screwProgress } from './motion-progress.js';
-import { FRAME_CONTEXT_KIND, frameContextSpecProblems } from './frame-context.js';
+import { contextGeneratorByKind, isContextGeneratorKind } from './project-plugins.js';
 import { NARRATION_DUPLICATE_TARGET_PREFIX, narrationDuplicateTarget } from './narration-identity.js';
 export { NARRATION_DUPLICATE_TARGET_PREFIX, narrationDuplicateTarget } from './narration-identity.js';
 
@@ -1252,7 +1252,7 @@ export function validateStageTimelineSequence(seq: unknown) {
         [validOff && raw.kind !== 'context' && !(raw.offset as number[]).some(val => Math.abs(val) > 1e-9), prefix + '.offset must be non-zero'],
         [raw.kind !== undefined && raw.kind !== 'context', prefix + '.kind must be context'],
         [raw.kind === 'context' && (raw.copies !== 1 || raw.standsFor !== undefined || raw.destinations !== undefined || raw.columns !== undefined), prefix + ' context borrows one view, without assembled inventory or a copy grid'],
-        [raw.clip !== undefined && (raw.kind !== 'context' || typeof raw.clip !== 'string' || !sequenceSmartObjects(typedSeq).some(o => smartObjectTarget(o.record) === raw.clip && o.record.kind === FRAME_CONTEXT_KIND)), prefix + '.clip must name a generated frame context'],
+        [raw.clip !== undefined && (raw.kind !== 'context' || typeof raw.clip !== 'string' || !sequenceSmartObjects(typedSeq).some(o => smartObjectTarget(o.record) === raw.clip && (isContextGeneratorKind(o.record.kind) || o.record.context !== undefined))), prefix + '.clip must name a generated context'],
         [(init.visible || []).includes(target) || ['pose', 'rotation', 'rotationPivot'].some(f => Object.hasOwn((init as unknown as Record<string, Record<string, unknown>>)[f] || {}, target)), prefix + ' target must not appear in stage.initial'],
       ]);
       const standsFor = raw.standsFor == null ? [] : stringList(raw.standsFor, prefix + '.standsFor');
@@ -1272,14 +1272,15 @@ export function validateStageTimelineSequence(seq: unknown) {
       const id = typeof raw.id === 'string' ? raw.id : '';
       const kind = typeof raw.kind === 'string' ? raw.kind : '';
       const target = kind + '|' + id;
+      const contextGen = contextGeneratorByKind(kind);
       check([
         [raw.role !== undefined && raw.role !== 'build' && raw.role !== 'narration', prefix + '.role must be build or narration'],
         [raw.role === 'narration' && raw.represents !== undefined, prefix + ' narration never represents assembled inventory'],
-        [kind === FRAME_CONTEXT_KIND && isRecord(raw.stepStates) && Object.keys(raw.stepStates).length, prefix + '.stepStates must be empty: a context holds its initial state in its one step'],
-        [kind !== FRAME_CONTEXT_KIND && raw.context !== undefined, prefix + '.context belongs to a ' + FRAME_CONTEXT_KIND + ' record'],
+        [Boolean(contextGen) && isRecord(raw.stepStates) && Object.keys(raw.stepStates).length, prefix + '.stepStates must be empty: a context holds its initial state in its one step'],
+        [!contextGen && raw.context !== undefined, prefix + '.context requires a registered context generator'],
         [!SLUG_ID_RE.test(id), prefix + '.id must contain only letters, numbers, _, ~ or -'],
       ]);
-      if (kind === FRAME_CONTEXT_KIND) frameContextSpecProblems(raw.context).forEach(p => fail(prefix + '.' + p));
+      if (contextGen) contextGen.specProblems(raw.context).forEach(p => fail(prefix + '.' + p));
       if (raw.represents !== undefined) {
         const represents = stringList(raw.represents, prefix + '.represents');
         if (Array.isArray(raw.represents) && !raw.represents.length) fail(prefix + '.represents must not be empty (omit it instead)');

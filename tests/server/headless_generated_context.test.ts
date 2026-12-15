@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {test,after}from'node:test';
 import fs from'node:fs';import os from'node:os';import path from'node:path';
 globalThis.location=({search:'',pathname:'/builder.html'}) as Location;
+const{ensureNodePluginsLoaded}=await import('../../server/plugin_runtime.ts');
+await ensureNodePluginsLoaded();
 const{bootHeadlessBuilder}=await import('../../server/frames/headless_builder.ts');
 const{MODEL_STATE}=await import('../../core/state-model.js');
 const{SEQUENCE_STATE}=await import('../../core/state-sequence.js');

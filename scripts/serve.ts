@@ -11,6 +11,7 @@ import { CliParser, runCli } from '../server/cli_args.ts';
 import { errorText } from '../server/errors.ts';
 import { specsFromEnv } from '../server/extensions.ts';
 import { PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
+import { PLUGINS_ENV, configurePlugins, pluginsRoots } from '../server/plugins.ts';
 import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption } from '../server/theme.ts';
 
 type App = typeof import('../server/studio_app.ts');
@@ -174,6 +175,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--share', { action: 'append', help: 'a locally listed dataset a network preview serves beside the tracked projects (repeatable)' })
     .option('--extension', { action: 'append', help: 'a local extension module to load (repeatable, local authoring only; also MONOLITH_STUDIO_EXTENSIONS)' })
     .option('--projects', { action: 'append', help: `a projects root: its project folders take the place of the checkout's projects (repeatable, also ${PROJECTS_ENV})` })
+    .option('--plugins', { action: 'append', help: `a site plugin folder (repeatable, also ${PLUGINS_ENV})` })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the pages wear (server/theme.ts); without it they are neutral' });
   if (hasLegacyBrandOption(argv)) {
     process.stderr.write(`${parser.usage()}\nscripts/serve.ts: error: ${LEGACY_BRAND_OPTION_ERROR}\n`);
@@ -185,11 +187,12 @@ export async function main(argv: string[]): Promise<number> {
     return code;
   };
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
+  if ((args.plugins as string[] | null)?.length) configurePlugins(args.plugins as string[]);
   const hostName = String(args.host), share = (args.share ?? []) as string[];
   try {
-    app.configureServerMode({ readonly: Boolean(args.readonly), shared: reachesNetwork(app, hostName) ? share : null, theme: args.theme as string | null });
+    app.configureServerMode({ readonly: Boolean(args.readonly), shared: reachesNetwork(app, hostName) ? share : null, theme: args.theme as string | null, plugins: pluginsRoots() });
   }
-  catch (error) { return fail(`--theme: ${errorText(error)}`); }
+  catch (error) { return fail(errorText(error)); }
   let mount: Dict;
   try {
     mount = app.configureBuilderDataRoot(app.APP_DIR);
@@ -200,6 +203,8 @@ export async function main(argv: string[]): Promise<number> {
   if (unlisted.length) return fail(`--share ${unlisted.join(', ')}: the local registry lists no such dataset (the tracked projects are always shared)`);
   const port = args.port !== null ? Number(args.port) : app.DEFAULT_PORT;
   if (!fs.existsSync(path.join(app.APP_DIR, 'builder', 'builder.html'))) return fail(`builder/builder.html not found in ${app.APP_DIR}`, 1);
+  try { await app.startPlugins(); }
+  catch (error) { return fail(`cannot load the plugins: ${errorText(error)}`); }
   let extensionLines: string[];
   try { extensionLines = await app.startExtensions([...specsFromEnv(), ...((args.extension ?? []) as string[])]); }
   catch (error) { return fail(`cannot load the extensions: ${errorText(error)}`); }
@@ -212,6 +217,7 @@ export async function main(argv: string[]): Promise<number> {
     `  app     ${app.APP_DIR}`, `  data    ${String(mount.dataRoot)}`, `  state   ${String(mount.stateRoot)}`,
     ...(projectsRoots().length ? [`  projects ${projectsRoots().join(', ')}`] : []),
     ...(state.theme ? [`  theme   ${state.theme.name}`] : []),
+    ...(state.plugins.length ? [`  plugins ${state.plugins.map(plugin => plugin.id).join(', ')}`] : []),
     ...extensionLines,
     ...await seedRevisionMarksOnStart(state, String(mount.dataRoot), app.APP_DIR),
     `  open    http://${hostName}:${boundPort}/builder.html`,

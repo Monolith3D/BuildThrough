@@ -3,12 +3,13 @@ import { frameInputFromConfig, gantryIncludeField } from './frame-config.js';
 import { frameHardware, type HardwareInstance } from './frame-hardware.js';
 import { printerFrameModel, printerGantrySelection, printerRearShiftMm, shiftPrinterRear, type PrinterGantryConfig } from './printer-config.js';
 import { framePlacements, type FramePlacement } from './frame-placement.js';
+import { plateDxf } from './profile-sweep.js';
 import { PROJECT_STATE } from './state-project.js';
 import type { BuildMatrix } from './build-lanes.js';
 
 export const FRAME_KEY_PREFIX = 'frame|';
 export const FRAME_GENERATOR = 'frame';
-export const FRAME_LAYER = 1;
+export { OVERLAY_LAYER as FRAME_LAYER } from './project-plugins.js';
 export const frameGenerated = () => PROJECT_STATE.DS?.generated === FRAME_GENERATOR;
 export const carriesOwnGantry = () => !!PROJECT_STATE.DS?.printer?.source;
 
@@ -90,4 +91,18 @@ export function frameBuildLines(build: FrameBuild): { name: string; quantity: nu
   });
   if (build.placements.some(i => i.kind === 'door-panel')) add('Foam Tape (3mm)', 'printer-doors', build.model.door?.foamStripCount || 0, '');
   return lines;
+}
+
+const DXF_PLATES: readonly FramePlacement['kind'][] = ['panel', 'door-panel', 'gasket', 'gasket-strip'];
+export function frameCutFiles(build: FrameBuild): { name: string; text: string; quantity: number; include: string }[] {
+  const files = new Map<string, { name: string; text: string; quantity: number; include: string }>();
+  for (const item of build.placements) {
+    if (!DXF_PLATES.includes(item.kind) || !item.panel) continue;
+    const group = placementGroup(item);
+    if (group === 'printer-gantry') continue;
+    const name = bomName(item, build.partNames), found = files.get(name);
+    if (found) found.quantity++;
+    else files.set(name, { name: name + '.dxf', text: plateDxf(item.panel), quantity: 1, include: FRAME_GROUP_INCLUDE[group] });
+  }
+  return [...files.values()];
 }

@@ -1,4 +1,4 @@
-import { syncFrameLayer } from '../core/frame-scene.js';
+import { syncCameraLayers } from '../core/project-plugins.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
 import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
@@ -39,7 +39,7 @@ export function setProgress(v: number, { apply = true, render = true, highlight 
     updatePlayLabel();
   }
   if (render && ST.renderer) {
-    syncFrameLayer(ST.camera);
+    syncCameraLayers(ST.camera);
     ST.renderer.render(ST.scene, ST.camera);
   }
 }

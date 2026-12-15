@@ -26,7 +26,7 @@ import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
 import { readSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
 import { scenePlacementMatrix } from '../../core/z-corner.js';
-import { FRAME_CONTEXT_KIND, frameContextSpecProblems } from '../../core/frame-context.js';
+import { contextGeneratorByKind } from '../../core/project-plugins.js';
 
 export { occurrenceRegistryKey };
 
@@ -45,7 +45,12 @@ function stubDriver(descriptors: DescriptorDoc, geometry: THREE.BufferGeometry):
     create({ record }) {
       const own = table[record.descriptor];
       const descriptor = own?.extends ? { ...table[own.extends], ...own } : own;
-      if (record.kind === FRAME_CONTEXT_KIND ? frameContextSpecProblems(record.context).length : !descriptor) return null;
+      const gen = contextGeneratorByKind(record.kind);
+      if (gen) {
+        if (gen.specProblems(record.context).length) return null;
+      } else if (record.context !== undefined || !descriptor) {
+        return null;
+      }
       return { meshes: [new THREE.Mesh(geometry, new THREE.MeshBasicMaterial())], apply() {} };
     },
   };

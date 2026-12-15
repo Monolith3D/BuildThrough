@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { builderImport, builderThreeUrl, loadCore } from './studio_checkout.ts';
+import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import { manifestParts as listManifestParts } from '../json_value.ts';
 import { DERIVED_DIR, folderName } from '../project_files.ts';
@@ -80,6 +81,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
   ] = core;
 
   Object.assign(globalThis, { location: (globalThis as { location?: unknown }).location ?? { search: '?builder=1', pathname: '/builder.html' } });
+  await ensureNodePluginsLoaded({ builderRoot: codeRoot });
   const boot = bootHeadlessBuilder(project, { sequenceDoc: document, root: dataRoot, projectDir: projectFolder(dataRoot, project), ...(onRead ? { onRead } : {}) });
   const seq = SEQUENCE_STATE.SEQ;
   if (!seq) throw new Error('the ' + project + ' sequence did not load');

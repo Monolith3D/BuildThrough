@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type CollisionProxy, STANDARD_COMPONENTS_ENV, collisionProxyPath, collisionProxyStamp, designFromPart, readCatalogue, readCollisionProxies } from '../../pipeline/frame_hardware_steps.ts';
+import { type CollisionProxy, STANDARD_COMPONENTS_ENV, collisionProxyPath, collisionProxyStamp, designFromPart, readCatalogue, readCollisionProxies } from '../../pipeline/standard_components.ts';
 import { NATIVE_LIBRARY_INDEX, cadSourceOccurrences, nativeCadLibraryIndexPath, readNativeCadLibrarySources } from '../cad_source_identity.ts';
 import { CAD_SOURCES_FILE, readCadSources } from '../cad_sources.ts';
 import { present } from '../checked.ts';

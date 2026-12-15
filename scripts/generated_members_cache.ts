@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BufferAttribute, InterleavedBufferAttribute, Material } from 'three';
-import type { SectionProfile } from '../core/frame-geometry.js';
+import type { SectionProfile } from '../core/profile-sweep.js';
 import { parseMemberSpecs } from '../core/generated-member-specs.ts';
 import { f32At, numAt } from '../server/checked.ts';
 import { datasetRow } from '../server/dataset_documents.ts';
@@ -72,7 +72,7 @@ export function encodeGlb(meshes: CacheMesh[], extras: Record<string, unknown>):
     nodes.push({ name: mesh.name, mesh: gltfMeshes.length - 1 });
   }
   return packGlb({
-    asset: { version: '2.0', generator: 'Monolith Studio scripts/generated_members_cache.mjs', extras },
+    asset: { version: '2.0', generator: 'BuildThrough scripts/generated_members_cache.ts', extras },
     scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes: gltfMeshes, materials, accessors, bufferViews: views, buffers: [{ byteLength: offset }],
   }, Buffer.concat(chunks));
 }
@@ -81,7 +81,7 @@ export async function memberCacheBytes(project: string): Promise<{ bytes: Uint8A
   stubBuilderLocation();
   const row = registryRow(project);
   const [{ GLTFLoader }, { buildMeshLib }, { memberProfileIds, memberLibraryKey, overlayGeneratedMembers }, { profileFilePath }] = await Promise.all([
-    import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.js'), import('../core/generated-members.js'), import('../core/frame-geometry.js'),
+    import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.js'), import('../core/generated-members.js'), import('../core/profile-sweep.js'),
   ]);
   const specsFile = projectFile(BUILDER_ROOT, project, row, 'members');
   const specs = fs.existsSync(specsFile) ? parseMemberSpecs(JSON.parse(fs.readFileSync(specsFile, 'utf8'))) : [];
@@ -118,7 +118,7 @@ export async function memberCacheBytes(project: string): Promise<{ bytes: Uint8A
   }
   const members = specs.map(spec => spec.comp);
   return {
-    bytes: encodeGlb(meshes, { format: 'monolith-generated-members-v1', project, members, note: 'Derived: node scripts/generated_members_cache.mjs. Component-local millimetres, one node per library entry.' }),
+    bytes: encodeGlb(meshes, { format: 'builder-generated-members-v1', project, members, note: 'Derived: node scripts/generated_members_cache.ts. Component-local millimetres, one node per library entry.' }),
     members, meshes: meshes.length,
   };
 }

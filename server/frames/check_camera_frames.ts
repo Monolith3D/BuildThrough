@@ -23,6 +23,8 @@ import { frameCoverage, meshHiddenShare, meshTree, type PlacedMesh } from './mes
 import { alongDegrees, benchUp, facingOf, flatPart, travelOf } from './propose_cameras.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import { EXAMPLE_LIMIT, STEP_LIMIT, FullOutputError, bounded, ephemeralRunDir, exampleOf, fullOutputCap, fullOutputNote, fullOutputPath, writeCappedOutput } from '../check_output.ts';
+import { configurePlugins } from '../plugins.ts';
+import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
 import { builderFile, folderName, projectModelBase, sourceFile, standardComponentsRoot } from '../project_files.ts';
 
 const { CliParser } = await builderImport<typeof import('../cli_args.ts')>('server/cli_args.ts');
@@ -1010,7 +1012,7 @@ const CLI_OPTIONS: readonly [string, Parameters<InstanceType<typeof CliParser>['
   ['--all', { action: 'store_true', help: 'analyze every stage and step' }], ['--stage', { help: 'stage id or exact stage label' }],
   ['--step', { help: 'stage-local 1-based ordinal, step key, or exact title; requires --stage' }], ['--selftest', { action: 'store_true', help: 'run synthetic fixtures for every finding class' }],
   ['--dataset', { default: null, help: 'registered Builder dataset to review (core/datasets.registry.json); resolves --sequence, --manifest, --glb, --decision and --smart-objects' }],
-  ['--builder-root', { default: BUILDER_REPO }], ['--config', { action: 'append', default: [], help: 'Filter valid builds; all valid configurations by default' }],
+  ['--builder-root', { default: BUILDER_REPO }], ['--plugins', { action: 'append', default: [], help: 'plugin folder(s) providing site or context generators' }], ['--config', { action: 'append', default: [], help: 'Filter valid builds; all valid configurations by default' }],
   ['--verify-native-fit', { action: 'store_true', help: 'Compare every reused fit to uncached native focus fitting' }], ['--timeout', { type: 'float', default: 1800 }],
   ['--aspect', { default: DEFAULT_ASPECT_LABEL, help: 'viewport shape as W:H (16:9 default) or bare ratio' }],
   ['--min-frame-mm', { type: 'float', default: null, help: 'report frame-too-tight below MM on focused steps' }], ['--allow-tight', { action: 'append', default: [], help: 'step keys exempt from --min-frame-mm' }],
@@ -1042,6 +1044,8 @@ const fail = (message: string, code = 1): number => {
 
 export async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
+  const pluginArgs = asList<string>(args.plugins);
+  if (pluginArgs.length) configurePlugins(pluginArgs);
   if (args.selftest) return runSelftest();
   if (args.all && (args.stage || args.step)) return fail('--all cannot be combined with --stage or --step');
   if (args.step && !args.stage) return fail('--step uses stage-local addressing and requires --stage');
@@ -1142,7 +1146,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
       'state.js', 'state-model.js', 'state-sequence.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js',
       'stage-timeline.js', 'carts.js', 'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js',
       'sequence.js', 'orient-apply.js', 'consumer-player.js', 'consumer-fit.js', 'camera-fit.js', 'util.js', 'constants.js', 'reference-frame.js',
-      'scoped-operations.js', 'view-link.js', 'playback-units.js', 'playback-plan.js', 'callout-name.js', 'smart-objects.js', 'narration-duplicates.js', 'step-chain.js',
+      'scoped-operations.js', 'view-link.js', 'playback-units.js', 'playback-plan.js', 'callout-name.js', 'smart-objects.js', 'narration-duplicates.js', 'step-chain.js', 'project-plugins.js',
     ]),
   ]);
   const [
@@ -1152,7 +1156,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     { buildSpecFromMatrix }, { playbackVariant, stepAffectsBuildVariants, meshInBuild, stepMotionInvolved, inBuild }, { applyVariantOrient },
     { applyConsumerState }, { inFocus, stepFraming }, { effZoom, orthographicAt }, { inVar, visIn, buildOverrides }, { FIT_M, STATIC_FACE_FIT_M },
     { referenceFovDegrees: coreReferenceFov }, { stepHasResolvedFaceHighlights }, { resolveStepFocus, resolveStepView }, { playbackSubstepUnits },
-    { compilePlaybackStep }, { builderCalloutName }, { syncSmartObjectRegistry }, { syncNarrationDuplicateRegistry }, { displayedIndexOf, displayedStepIndexes },
+    { compilePlaybackStep }, { builderCalloutName }, { syncSmartObjectRegistry }, { syncNarrationDuplicateRegistry }, { displayedIndexOf, displayedStepIndexes }, { contextGeneratorByKind },
   ] = core;
   const sha256 = (data: Buffer | string): string => crypto.createHash('sha256').update(data).digest('hex');
   const started = performance.now();
@@ -1232,15 +1236,14 @@ export async function runBackend(input: BackendInput): Promise<void> {
     if (models.has('z-belt')) await loadCore(input.builderRoot, ['belt-driver/z_belt_model.js']);
     await loadBeltDescriptorData(input.smartObjects, projectBase, sourceJson);
   }
-  if (stagesList.some(s => asList<Json>(s.smartObjects).some(r => r.kind === 'frame-context'))) {
-    const [, { FRAME_CATALOG_FILE, isFrameCatalog, setFrameCatalog }, { setFrameSections, frameProfileFiles, frameRailProfileFiles, profileFilePath }] = await loadCore(input.builderRoot, ['frame-context-driver.js', 'frame-model.js', 'frame-scene.js']);
-    const standardDir = standardComponentsRoot();
-    const catalogFile = standardDir ? path.join(standardDir, FRAME_CATALOG_FILE) : null;
-    if (catalogFile && fs.existsSync(catalogFile)) {
-      const parsed: unknown = JSON.parse(fs.readFileSync(catalogFile, 'utf8'));
-      if (isFrameCatalog(parsed)) setFrameCatalog(parsed);
-    }
-    setFrameSections(Object.fromEntries([...Object.entries(frameProfileFiles()), ...Object.entries(frameRailProfileFiles())].map(([id, name]) => [id, JSON.parse(sourceBytes(profileFilePath(name)).toString('utf8')) as never])));
+  await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
+  const smartKinds = new Set(stagesList.flatMap(s => asList<Json>(s.smartObjects)).map(r => r.kind).filter((kind): kind is string => typeof kind === 'string' && kind.length > 0));
+  for (const kind of smartKinds) {
+    await contextGeneratorByKind(kind)?.prepareNode?.({
+      builderRoot: input.builderRoot,
+      standardComponentsDir: standardComponentsRoot(),
+      readBytes: sourceBytes,
+    });
   }
   const matrix = input.matrix as never;
   const configs = [...new Map(matrixBuildConfigs(matrix).map(c => {

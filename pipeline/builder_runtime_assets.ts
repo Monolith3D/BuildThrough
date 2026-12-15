@@ -12,6 +12,7 @@ import { codePointLength } from '../server/text.ts';
 import { dumps, objectKeys, parseBytes } from '../server/storage_json.ts';
 import { must } from '../server/checked.ts';
 import { THREE_URL_PREFIX } from './three_package.ts';
+import { PLUGINS_DIR } from '../server/plugins.ts';
 import { DATA_DIR, PROJECTS_DIR } from '../server/project_files.ts';
 
 export const DIRECTORY = '_runtime';
@@ -26,7 +27,7 @@ export interface RetainedRuntime { identity: RuntimeIdentity; sourceBundle: stri
 
 export function logicalPath(value: unknown): string {
   if (isUnsafeLogicalPath(value)
-    || !(['core/', 'builder/', THREE_URL_PREFIX, 'assets/'].some(p => (value as string).startsWith(p))
+    || !(['core/', 'builder/', THREE_URL_PREFIX, 'assets/', PLUGINS_DIR].some(p => (value as string).startsWith(p))
       || ['favicon.svg', 'builder-version.json'].includes(value as string)
       || ((value as string).startsWith(DATA_DIR) && !(value as string).endsWith('.json') && !ADDRESSED_GLB.test(value as string)))) {
     throw new InputError(`unsafe runtime asset path: ${String(value)}`);
@@ -62,7 +63,7 @@ function rewritePage(content: string, value: RuntimeIdentity, restore = false): 
     for (const old of [bytes, './' + bytes, '/' + bytes]) for (const q of ['"', "'"]) content = content.split(q + old + q).join(q + base + bytes + q);
   }
   const addons = THREE_URL_PREFIX + 'addons/';
-  return injectHeadTag(content.split('"./' + addons + '"').join('"' + base + addons + '"'),
+  return injectHeadTag(content.split('"./' + addons + '"').join('"' + base + addons + '"').split('"./core/"').join('"' + base + 'core/"'),
     '<script type="application/json" id="builder-runtime-identity">' + encoded(value) + '</script>', 'runtime page lacks a unique head');
 }
 

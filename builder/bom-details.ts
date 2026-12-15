@@ -3,7 +3,7 @@ import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { bomIdentity, bomItemForOccurrence, manifestParts, ownerBomMember, type BomItem } from '../core/bom.js';
-import { FRAME_KEY_PREFIX } from '../core/frame-build.js';
+import { resolveBomPreviewKeys } from '../core/project-plugins.js';
 import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
 import { escHTML, externalLinkHTML } from '../core/primitives.js';
 import { occurrenceRegistryKey } from '../core/util.js';
@@ -157,12 +157,8 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
         const key = beltPreviewKey();
         return key ? [key] : [];
       }
-      const id = String(row.componentId || '');
-      if (id.startsWith(FRAME_KEY_PREFIX)) {
-        const piece = id.slice(FRAME_KEY_PREFIX.length);
-        for (const [key, entry] of registry) if (key.startsWith(FRAME_KEY_PREFIX) && entry.name === piece && !entry.narrationOnly && entry.meshes.length) return [key];
-        return [];
-      }
+      const pluginKeys = resolveBomPreviewKeys(row, registry);
+      if (pluginKeys !== null) return pluginKeys;
       const keys = new Set([bomIdentity(row), ...(row.mergedFrom || []).map(m => bomIdentity({ componentId: m }))].filter(Boolean));
       for (const key of keys) for (const bodies of byItem.get(key)?.values() || []) if (bodies.length && bodies.every(drawn)) return bodies;
       return [];

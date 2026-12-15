@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { at, must } from './checked.js';
-import { FRAME_CONTEXT_KIND, frameContextInputFor, frameContextParts, type FrameContextSpec } from './frame-context.js';
+import { contextGeneratorByKind } from './project-plugins.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { activeBuild } from './sequence.js';
@@ -309,17 +309,17 @@ export function syncNarrationDuplicateRegistry(seq: TimelineSequence | null | un
       }
       let window: GeometryWindow | undefined;
       if (pattern.clip) {
-        const owner = sequenceSmartObjects(seq).find(o => smartObjectTarget(o.record) === pattern.clip && o.record.kind === FRAME_CONTEXT_KIND);
-        if (!owner) {
+        const owner = sequenceSmartObjects(seq).find(o => smartObjectTarget(o.record) === pattern.clip && contextGeneratorByKind(o.record.kind) !== null);
+        const gen = owner ? contextGeneratorByKind(owner.record.kind) : null;
+        if (!owner || !gen) {
           result.errors.push('Context ' + pattern.id + ' cannot resolve its window ' + pattern.clip);
           continue;
         }
-        const spec = owner.record.context as FrameContextSpec;
         const config = { ...(CONFIGURATION_STATE.treeCfg || {}), ...(activeBuild()?.config || {}) } as Record<string, string>;
         const size = effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, config);
-        const input = frameContextInputFor(spec, config);
-        if (!input) continue;
-        window = frameContextParts({ ...input, build_x: Number(size['build_x'] ?? 250), build_y: Number(size['build_y'] ?? 250) }, spec).region;
+        const box = gen.clipWindow(owner.record.context, config, size);
+        if (!box) continue;
+        window = box;
       }
       const count = clonePatternMeshes(seq, stageId, pattern, record.bridgeStart, keys, window);
       if (!count) {

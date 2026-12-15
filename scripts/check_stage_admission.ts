@@ -5,6 +5,9 @@ import type { BuilderSequence } from '../core/state.js';
 import { at } from '../server/checked.ts';
 import { datasetDocument, projectFolder } from '../server/dataset_documents.ts';
 import { stubPageAddress } from '../server/node_three.ts';
+import { takePluginsOption } from '../server/plugins.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
+import { takeProjectsOption } from '../server/project_files.ts';
 
 stubPageAddress('?builder=1', '/builder.html');
 
@@ -76,13 +79,14 @@ export function stageAdmissionReport(project: string, boot: ReturnType<typeof bo
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
+  const args = takePluginsOption(takeProjectsOption(process.argv.slice(2)));
   const opt = (name: string, fallback: string): string => {
     const i = args.indexOf(name);
     return (i >= 0 ? args[i + 1] : undefined) ?? fallback;
   };
   const project = opt('--project', '');
   if (!project) throw new Error('stage admission: pass --project <dataset>');
+  await ensureNodePluginsLoaded();
   const report = stageAdmissionReport(project, bootHeadlessBuilder(project, { projectDir: projectFolder(process.cwd(), project), sequenceFile: datasetDocument(process.cwd(), project, 'sequence') }), Number(opt('--configs', '0')) || 0);
   const jsonOut = opt('--json', '');
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(report, null, 1));

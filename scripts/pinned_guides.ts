@@ -6,7 +6,8 @@ import { posixRelative, walk } from '../pipeline/builder_bundle_files.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { BUILDER_FILES, DATA_DIR, PRIVATE_DIR, projectCheckFile, projectFolders, projectsRoots } from '../server/project_files.ts';
 import { LEGACY_BRAND_OPTION_ERROR, THEME_DOCUMENT, THEMES_ROOT, hasLegacyBrandOption, isThemeName } from '../server/theme.ts';
-import { releasedProjectFolders } from './site.ts';
+import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
+import { profilePluginFolders, releasedProjectFolders } from './site.ts';
 import { TRUNK_REF, gitText, runText, withProjects } from './script_utils.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -141,7 +142,9 @@ function compileAnchor(name: string, anchor: Anchor, head: string): Pin {
   try {
     const store = scratchStore(anchor, scratch);
     const folder = registryHas(path.join(ROOT, BUILDER_FILES.localRegistry), anchor.dataset) ? null : releasedFolderOf(anchor.dataset);
-    const answer = JSON.parse(run([process.execPath, 'scripts/joins.ts', ...(folder ? ['--projects', folder] : []), JSON.stringify({ op: 'compile', dataset: anchor.dataset, report: 'full' })], { env: { ...process.env, JOINS_STORE_DIR: store } })) as Json;
+    const plugins = pluginsRoots();
+    const env: NodeJS.ProcessEnv = { ...process.env, JOINS_STORE_DIR: store, ...(plugins.length ? { [PLUGINS_ENV]: plugins.join(path.delimiter) } : {}) };
+    const answer = JSON.parse(run([process.execPath, 'scripts/joins.ts', ...(folder ? ['--projects', folder] : []), JSON.stringify({ op: 'compile', dataset: anchor.dataset, report: 'full' })], { env })) as Json;
     if (answer['ok'] !== true) throw new Error(`${name}: compile refused: ${short(answer['problems'] ?? answer, 600)}`);
     const written = (file: string): Buffer => fs.readFileSync(path.join(store, anchor.dataset, file));
     return pinOf(head, Number(answer['rev']), written('sequence.json'), written('compile-report.json'), (answer['steps'] ?? []) as Json[]);
@@ -222,7 +225,9 @@ export function firstJsonDifference(a: unknown, b: unknown, at = ''): string | n
 
 function packageAt(root: string, out: string, folders: readonly string[], theme: string | null): Map<string, Buffer> {
   const themeArgs = theme && (isThemeName(theme) ? fs.existsSync(path.join(root, THEMES_ROOT, theme, THEME_DOCUMENT)) : fs.existsSync(path.join(theme, THEME_DOCUMENT))) ? ['--theme', theme] : [];
-  run([process.execPath, 'pipeline/package_builder_deploy.ts', '--out', out, ...themeArgs, ...folders.flatMap(f => ['--projects', f])], { cwd: root });
+  const plugins = pluginsRoots();
+  const env = plugins.length ? { ...process.env, [PLUGINS_ENV]: plugins.join(path.delimiter) } : process.env;
+  run([process.execPath, 'pipeline/package_builder_deploy.ts', '--out', out, ...themeArgs, ...folders.flatMap(f => ['--projects', f])], { cwd: root, env });
   return bundleFiles(out);
 }
 
@@ -347,11 +352,17 @@ export function main(argv: string[]): number {
     process.stderr.write(`${parser.usage()}\npinned_guides.ts: error: ${LEGACY_BRAND_OPTION_ERROR}\n`);
     return 2;
   }
-  const args = parser.parse(argv), cliProjects = args.projects as string[] | null;
-  return withProjects(cliProjects?.length ? cliProjects : null, () => {
-    const command = String(args.command);
-    const only = args.only as string | null;
-    const site = args.site ? path.resolve(String(args.site)) : null;
+  const savedPlugins = process.env[PLUGINS_ENV];
+  try {
+    const args = parser.parse(takePluginsOption(argv)), cliProjects = args.projects as string[] | null;
+    return withProjects(cliProjects?.length ? cliProjects : null, () => {
+      const command = String(args.command);
+      const only = args.only as string | null;
+      const site = args.site ? path.resolve(String(args.site)) : null;
+      if (site && !pluginsRoots().length) {
+        const sitePlugins = profilePluginFolders(site);
+        if (sitePlugins.length) configurePlugins(sitePlugins);
+      }
     const rawTheme = args.theme ? String(args.theme) : null;
     const theme = rawTheme ? (isThemeName(rawTheme) ? rawTheme : path.resolve(rawTheme)) : null;
     const folders = projectFoldersAt(site);
@@ -409,7 +420,11 @@ export function main(argv: string[]): number {
     }
     console.log(`${command} ${failed ? 'FAILED' : 'passed'}`);
     return failed ? 1 : 0;
-  });
+    });
+  } finally {
+    if (savedPlugins === undefined) delete process.env[PLUGINS_ENV];
+    else process.env[PLUGINS_ENV] = savedPlugins;
+  }
 }
 
 runCli(import.meta.url, main);

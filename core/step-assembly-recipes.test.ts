@@ -1019,6 +1019,8 @@ test('sizedSubassembliesAdapter and stationFilesAdapter wire recipeOverlays and 
     /missing-parent/,
   );
 
+  const { ensureBrowserPlugins } = await import('./project-plugins.js');
+  await ensureBrowserPlugins('step:sized-subassemblies');
   const prevLocation = globalThis.location;
   try {
     setMatrix('MAT', fx.recipeMatrix);

@@ -1,17 +1,30 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { availableParallelism, cpus, tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { run } from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ALIAS = '@builder/';
+const CORE_ALIAS = 'buildthrough/core/';
 const ROOT_URL = pathToFileURL(ROOT + sep).href;
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith(ALIAS)) return next(new URL(specifier.slice(ALIAS.length), ROOT_URL).href, context);
+    if (specifier.startsWith(CORE_ALIAS)) {
+      const sub = specifier.slice(CORE_ALIAS.length);
+      if (!sub || sub.includes('\\') || sub.split('/').some(part => !part || part === '.' || part === '..')) throw new Error(`invalid core import: ${specifier}`);
+      return next(new URL('core/' + sub, ROOT_URL).href, context);
+    }
+    if (specifier.startsWith('.') && specifier.endsWith('.js') && context.parentURL && context.parentURL.startsWith('file:') && !context.parentURL.startsWith(ROOT_URL)) {
+      const candidateJs = fileURLToPath(new URL(specifier, context.parentURL.replace(/[?#].*$/, '')));
+      if (!existsSync(candidateJs)) {
+        const candidateTs = candidateJs.slice(0, -3) + '.ts';
+        if (existsSync(candidateTs) && !lstatSync(candidateTs).isSymbolicLink()) return { url: pathToFileURL(candidateTs).href, shortCircuit: true };
+      }
+    }
     try { return next(specifier, context); }
     catch (error) {
       if (!/^(?:\.|\/|file:|node:)/.test(specifier) && context.parentURL && !context.parentURL.startsWith(ROOT_URL)) return next(specifier, { ...context, parentURL: ROOT_URL });
@@ -23,6 +36,7 @@ registerHooks({
 const TEST_DIRS = ['core', 'builder', 'scripts', 'tests/server', 'tests/pipeline'];
 const TEST_SUFFIXES = ['.test.ts'];
 const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
+const PLUGINS_ENV = 'BUILDER_PLUGINS';
 const PROJECT_DOCUMENT = 'project.json';
 const FLAGS = ['--require-step-kernel', '--full'];
 const FILE_LIMIT_SECONDS = 60;
@@ -48,9 +62,10 @@ export interface ExternalOptions {
   site?: string | null | undefined
 }
 
-export function parseExternalArgs(argv: readonly string[]): { projects: string[]; tests: string[]; site: string | null; rest: string[] } {
+export function parseExternalArgs(argv: readonly string[]): { projects: string[]; tests: string[]; plugins: string[]; site: string | null; rest: string[] } {
   const projects: string[] = [];
   const tests: string[] = [];
+  const plugins: string[] = [];
   const rest: string[] = [];
   let site: string | null = null;
   for (let i = 0; i < argv.length; i++) {
@@ -58,13 +73,15 @@ export function parseExternalArgs(argv: readonly string[]): { projects: string[]
     const take = (flag: string): string | null => arg === flag && i + 1 < argv.length ? argv[++i] as string : arg.startsWith(`${flag}=`) ? arg.slice(flag.length + 1) : null;
     const project = take('--projects');
     const testDir = project === null ? take('--tests') : null;
-    const siteArg = project === null && testDir === null ? take('--site') : null;
+    const pluginDir = project === null && testDir === null ? take('--plugins') : null;
+    const siteArg = project === null && testDir === null && pluginDir === null ? take('--site') : null;
     if (project !== null) projects.push(project);
     else if (testDir !== null) tests.push(testDir);
+    else if (pluginDir !== null) plugins.push(pluginDir);
     else if (siteArg !== null) site = siteArg;
     else rest.push(arg);
   }
-  return { projects, tests, site, rest };
+  return { projects, tests, plugins, site, rest };
 }
 
 const isDir = (folder: string): boolean => {
@@ -85,6 +102,14 @@ function siteProjectFolders(file: string): string[] {
   const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['projects']) ? (doc as Record<string, unknown>)['projects'] as unknown[] : [];
   return listed.flatMap(e => typeof e === 'object' && e !== null && !Array.isArray(e) && typeof (e as Record<string, unknown>)['path'] === 'string'
     ? [resolve(dirname(abs), (e as Record<string, unknown>)['path'] as string)] : []).filter(f => existsSync(join(f, PROJECT_DOCUMENT)));
+}
+
+function sitePluginFolders(file: string): string[] {
+  const abs = resolve(file);
+  if (!existsSync(abs) || !statSync(abs).isFile()) return [];
+  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
+  const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['plugins']) ? (doc as Record<string, unknown>)['plugins'] as unknown[] : [];
+  return listed.flatMap(e => typeof e === 'string' && e.trim() ? [resolve(dirname(abs), e)] : []);
 }
 
 export function externalTestDirs(options: ExternalOptions = {}): { projects: string[]; dirs: string[] } {
@@ -168,6 +193,8 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   if (parsed.projects.length || parsed.site) process.env[RELEASED_ENV] = external.projects.join(delimiter);
+  const resolvedPlugins = parsed.plugins.length ? parsed.plugins.map(e => resolve(e)) : parsed.site ? sitePluginFolders(parsed.site) : [];
+  if (resolvedPlugins.length && (parsed.plugins.length || !process.env[PLUGINS_ENV])) process.env[PLUGINS_ENV] = uniqueResolved(resolvedPlugins).join(delimiter);
 
   const longer: Record<string, { seconds: number; why: string }> = { ...LONGER };
   const aloneMap: Record<string, string> = { ...ALONE };

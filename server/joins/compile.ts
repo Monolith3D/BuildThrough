@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildOverrideToken } from '../../core/build-lanes.js';
-import { type FrameContextSpec, FRAME_CONTEXT_GENERATOR, FRAME_CONTEXT_KIND, FRAME_HOST_AXES } from '../../core/frame-context.js';
+import { contextGenerator } from '../../core/project-plugins.js';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import '../builder_contexts.ts';
 import { at as elemAt } from '../checked.ts';
@@ -2026,29 +2026,36 @@ function contextRecords(model: GraphModel, steps: ReadonlyMap<string, { stage: s
   const dimensions = new Set(model.project.space.dimensions.map(d => d.id));
   for (const { stage, join, samples } of steps.values()) {
     const declared = model.graph.joins.find(j => j.id === join)?.context;
-    if (!declared?.generator || !declared.region) continue;
+    if (!declared?.generator || declared.region === undefined) continue;
+    const gen = contextGenerator(declared.generator);
+    if (!gen) continue;
     const resolved = samples.flatMap(sm => {
       const c = sm.nodes.get(join)?.context?.participants.find(p => p.kind === 'generated');
       return c?.kind === 'generated' ? [{ params: sm.sample.params, input: c.frame.input }] : [];
     });
     const clashes = (axes: string[]): number => resolved.reduce((n, a, i) => n + resolved.slice(i + 1).filter(b => axes.every(axis => String(a.params[axis]) === String(b.params[axis])) && JSON.stringify(a.input) !== JSON.stringify(b.input)).length, 0);
-    const axes = Object.values(FRAME_HOST_AXES).filter(axis => model.project.space.axes.some(a => a.id === axis));
+    const axes = Object.values(gen.hostAxes ?? {}).filter(axis => model.project.space.axes.some(a => a.id === axis));
     const candidates = model.project.space.axes.map(a => a.id).filter(axis => !dimensions.has(axis) && !axes.includes(axis));
     while (clashes(axes) && candidates.length) {
       const best = candidates.reduce((b, axis) => clashes([...axes, axis]) < clashes([...axes, b]) ? axis : b);
       axes.push(best);
       candidates.splice(candidates.indexOf(best), 1);
     }
-    const inputs = new Map<string, { when: Record<string, Set<string>>; input: FrameContextSpec['inputs'][number]['input'] }>();
+    const inputs = new Map<string, { when: Record<string, Set<string>>; input: unknown }>();
     for (const r of resolved) {
       const entry = into(inputs, JSON.stringify(r.input), () => ({ when: Object.fromEntries(axes.map(axis => [axis, new Set<string>()])), input: r.input }));
       for (const axis of axes) entry.when[axis]?.add(String(r.params[axis] ?? ''));
     }
-    const context: FrameContextSpec = {
-      region: declared.region, ...(declared.standoff ? { standoff: declared.standoff } : {}), ...(declared.subjects ? { subjects: declared.subjects } : {}),
-      inputs: [...inputs.values()].map(e => ({ when: Object.fromEntries(Object.entries(e.when).map(([k, v]) => [k, [...v].sort()])), input: e.input })),
-    };
-    out.push({ stage, record: { id: join, kind: FRAME_CONTEXT_KIND, descriptor: FRAME_CONTEXT_GENERATOR, role: 'narration', ...(declared.buildCells ? { buildCells: declared.buildCells } : {}), initialState: declared.subjects?.length ? 'subject' : 'context', stepStates: {}, context } });
+    const groupedInputs = [...inputs.values()].map(e => ({ when: Object.fromEntries(Object.entries(e.when).map(([k, v]) => [k, [...v].sort()])), input: e.input }));
+    const compiled = gen.compileRecord({
+      generator: declared.generator,
+      region: declared.region,
+      ...(declared.choices ? { choices: declared.choices } : {}),
+      ...(declared.compare ? { compare: declared.compare } : {}),
+      ...(declared.standoff ? { standoff: declared.standoff } : {}),
+      ...(declared.subjects ? { subjects: declared.subjects } : {}),
+    }, groupedInputs);
+    out.push({ stage, record: { id: join, kind: gen.smartKind, descriptor: gen.id, role: 'narration', ...(declared.buildCells ? { buildCells: declared.buildCells } : {}), initialState: compiled.initialState, stepStates: {}, context: compiled.context } });
   }
   return out;
 }

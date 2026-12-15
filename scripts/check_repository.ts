@@ -872,7 +872,7 @@ export function pythonSyntaxErrors(jobs: SyntaxJob[]): Array<string | null> {
 const homeName = (): string => foldCase(path.basename(os.homedir()));
 const isUnicodeError = (error: unknown): error is Error => error instanceof Error && error.constructor === InvalidUtf8Error;
 
-const LEGACY_MODULE_PATH_RE = /^(?:core|builder|pipeline|server|scripts)\/(?:.+\/)?(?:(?:.*[_-])?(?:gantry|printer|xy_belt|z_belt|generated[-_]member)|frame[-_](?:model|build|config|context|geometry|hardware|placement|scene))/i;
+const LEGACY_MODULE_PATH_RE = /^(?:core|builder|pipeline|server|scripts)\/(?:.+\/)?(?:(?:.*[_-])?(?:gantry|printer|xy_belt|z_belt)|frame[-_](?:model|build|config|context|geometry|hardware|placement|scene))/i;
 const IMPORT_SPEC_RE = /(?:(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|import\s*\(\s*)(['"])(\.[^'"]+)\1/g;
 
 function resolveLegacyRelative(fromFile: string, specText: string, trackedFiles: ReadonlySet<string>): string {

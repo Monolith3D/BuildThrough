@@ -11,7 +11,7 @@ import { fitAll, fitSamples, fitStagePreview, fitTo } from './consumer-fit.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { projectPictureDir, useCam } from './camera-fit.js';
 import { PROJECT_TILE_COVER } from './constants.js';
-import { showFrameLayer } from './frame-scene.js';
+import { showOverlayLayers } from './project-plugins.js';
 import { routeConfigCode } from './builder-route.js';
 import { applyLight } from './appearance.js';
 import { buildLabel, currentBuildId } from './config-resolve.js';
@@ -349,7 +349,7 @@ export function captureConfiguredBuildThumb(): string {
     const oldAspect = persp ? persp.aspect : null;
     const oldFov = persp ? persp.fov : null;
     const oldView = persp?.view ? { ...persp.view } : null;
-    const restoreLayers = showFrameLayer(camera);
+    const restoreLayers = showOverlayLayers(camera);
     try {
       ST.fitAspect = THUMB_W / THUMB_H;
       if (persp) {

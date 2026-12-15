@@ -1,5 +1,8 @@
 import { at, must } from './checked.js';
+import { railHoles, round4 } from './profile-sweep.js';
 import { screwLengthOf, slotM5Bhcs, slotScrewProblems } from './slot-fastener.js';
+
+export { railHoles, round4 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -378,10 +381,6 @@ export interface FrameModel {
   bom: FrameBomRow[];
 }
 
-export const round4 = (value: number) => {
-  const r = Math.round(value * 1e4) / 1e4;
-  return r === 0 ? 0 : r;
-};
 const mmLabel = (value: number) => String(round4(value));
 export const extrusionPartName = (profile: ExtrusionProfile, lengthMm: number, finish: ExtrusionFinish = DEFAULT_EXTRUSION_FINISH, catalog: FrameCatalog = activeCatalog) => {
   const length = mmLabel(lengthMm), ext = catalog.extrusions;
@@ -609,14 +608,6 @@ function frameBedSupports(params: FrameParams, rules: FrameRules = DEFAULT_FRAME
   };
 }
 
-export function railHoles(lengthMm: number, pitchMm: number): number[] {
-  const length = positive(lengthMm, 'rail length');
-  const pitch = positive(pitchMm, 'rail hole pitch');
-  const count = Math.floor(length / pitch);
-  if (count < 1) return [];
-  const edge = (length - (count - 1) * pitch) / 2;
-  return Array.from({ length: count }, (_, i) => round4(edge + i * pitch));
-}
 function frameRails(params: FrameParams, rules: FrameRules = DEFAULT_FRAME_RULES): FrameRail[] {
   const rule = rules.rail;
   const rail = (role: RailRole, profile: RailProfile, lengthMm: number, count: number): FrameRail => {
