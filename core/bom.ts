@@ -16,8 +16,8 @@ import { selectorBuildParts, type BuildPart } from './project-selector.js';
 import { includedContributors, selectedContributorOccurrences } from './contributors.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { FRAME_GROUP_INCLUDE, FRAME_KEY_PREFIX, bomName, carriesOwnGantry, frameBuild, frameBuildLines, frameGenerated, placementGroup, type FrameBuild } from './frame-build.js';
-import { plateSection, type SectionCurve } from './frame-geometry.js';
-import type { FramePlacement, PlacementPanelRef } from './frame-placement.js';
+import { plateSection, type PlateOutline, type SectionCurve } from './frame-geometry.js';
+import type { FramePlacement } from './frame-placement.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName } from './part-names.js';
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
@@ -54,6 +54,7 @@ export interface BomItem {
   donor?: string;
   cadNames?: string[];
   fileFolder?: string;
+  cutOutline?: PlateOutline;
 }
 export interface ManifestPart extends BomItem {
   occId?: string;
@@ -86,7 +87,7 @@ export interface BomSupply {
   note?: string;
   when?: Record<string, string[]>
 }
-export interface BomSizeLaw { mm: number; per?: Record<string, number> }
+export interface BomSizeLaw { mm: number | string; per?: Record<string, number> }
 export interface BomReleasedPrintType { label: string; folder: string; released: { mm: number; file: string }[] }
 export interface BomPrints {
   root: string;
@@ -97,7 +98,8 @@ export interface BomPrints {
 export interface BomSizedRules {
   at: Record<string, number>;
   lengths?: Record<string, BomSizeLaw & { supply: string }>;
-  sheets?: Record<string, { thicknessMm: number; cut: [BomSizeLaw, BomSizeLaw] }>;
+  sheets?: Record<string, { thicknessMm: number; cut: [BomSizeLaw, BomSizeLaw]; outline?: { cornerRadiusMm: number } }>;
+  cuts?: Record<string, BomSizeLaw>;
   supplies?: Record<string, { roundUpM?: number }>;
   prints?: BomPrints;
 }
@@ -333,10 +335,75 @@ const SUPPLY_QUANTITIES: Record<string, () => SupplyQuantity> = {
   }
 };
 
+type SizeTerm = (value: (axis: string) => number) => number;
+const SIZE_TOKEN = /\s*(\d+(?:\.\d*)?|\.\d+|[A-Za-z_]\w*|[-+*/()])\s*/y;
+const SIZE_OPS: Readonly<Record<string, (a: number, b: number) => number>> = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => a / b };
+export function sizeExpression(text: string, axes: readonly string[]): SizeTerm | string {
+  const tokens: string[] = [];
+  for (let at = 0; at < text.length || !tokens.length;) {
+    SIZE_TOKEN.lastIndex = at;
+    const found = SIZE_TOKEN.exec(text);
+    if (!found) return `cannot read "${text.slice(at)}"`;
+    tokens.push(found[1] as string);
+    at = SIZE_TOKEN.lastIndex;
+  }
+  const code: (number | string)[] = [];
+  let k = 0, depth = 0;
+  const atom = (): void => {
+    const token = tokens[k++];
+    if (++depth > 100) throw new Error('nests brackets or signs more than 100 deep');
+    if (token === '(') {
+      chain(product, '+-');
+      if (tokens[k++] !== ')') throw new Error('misses a closing bracket');
+    } else if (token === '-') {
+      atom();
+      code.push('neg');
+    } else if (token !== undefined && /^[\d.]/.test(token)) code.push(Number(token));
+    else if (token !== undefined && axes.includes(token)) code.push('@' + token);
+    else throw new Error(token === undefined ? 'ends early' : `names ${token}, which is not a size axis (${axes.join(', ')})`);
+    depth--;
+  };
+  const product = (): void => chain(atom, '*/');
+  const chain = (next: () => void, ops: string): void => {
+    next();
+    while (tokens[k] !== undefined && ops.includes(tokens[k] as string)) {
+      const op = tokens[k++] as string;
+      next();
+      code.push(op);
+    }
+  };
+  try {
+    chain(product, '+-');
+    if (k !== tokens.length) return `cannot read "${tokens.slice(k).join(' ')}"`;
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return value => {
+    const stack: number[] = [];
+    for (const step of code) {
+      if (typeof step === 'number') stack.push(step);
+      else if (step === 'neg') stack.push(-(stack.pop() as number));
+      else if (step.startsWith('@')) stack.push(value(step.slice(1)));
+      else {
+        const b = stack.pop() as number, a = stack.pop() as number;
+        stack.push((SIZE_OPS[step] as (a: number, b: number) => number)(a, b));
+      }
+    }
+    return stack[0] as number;
+  };
+}
 export function sizeLawMm(law: BomSizeLaw, at: Record<string, number>, size: Readonly<Record<string, unknown>> | null | undefined): number {
+  const valueOf = (dim: string) => {
+    const value = size?.[dim];
+    return typeof value === 'number' && Number.isFinite(value) ? value : at[dim];
+  };
+  if (typeof law.mm === 'string') {
+    const term = sizeExpression(law.mm, Object.keys(at));
+    return typeof term === 'string' ? NaN : term(dim => valueOf(dim) as number);
+  }
   let mm = law.mm;
   for (const [dim, per] of Object.entries(law.per || {})) {
-    const value = size && typeof size[dim] === 'number' && Number.isFinite(size[dim]) ? size[dim] : at[dim];
+    const value = valueOf(dim);
     if (typeof value === 'number' && typeof at[dim] === 'number') mm += per * (value - at[dim]);
   }
   return mm;
@@ -369,6 +436,8 @@ function printedStraights(prints: BomPrints, at: Record<string, number>, size: R
   return out;
 }
 
+const validCut = (mm: number) => mm >= 1 && mm <= 1e6;
+export const NO_CUT_SIZE = 'Its size rule gives no cut length from 1 to 1,000,000 mm for this build.';
 export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView): { rows: BomItem[]; lengths: Map<string, number> } {
   const lengths = new Map<string, number>();
   if (!sized) return { rows, lengths };
@@ -402,8 +471,14 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
     }
     const sheet = sized.sheets?.[name];
     if (sheet) {
-      const [a, b] = sheet.cut.map(law => sizeLawMm(law, sized.at, size));
-      out.push({ ...row, description: `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a ?? 0, b ?? 0))} × ${Math.round(Math.min(a ?? 0, b ?? 0))} mm` });
+      const [a = NaN, b = NaN] = sheet.cut.map(law => sizeLawMm(law, sized.at, size));
+      if (!validCut(a) || !validCut(b)) out.push({ ...row, note: NO_CUT_SIZE });
+      else out.push({ ...row, ...(sheet.outline ? { cutOutline: { widthMm: a, heightMm: b, cornerRadiusMm: sheet.outline.cornerRadiusMm, holeDiaMm: 0, holes: [] } } : {}), description: `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a, b))} × ${Math.round(Math.min(a, b))} mm` });
+      continue;
+    }
+    const cut = sized.cuts?.[name], mm = cut ? sizeLawMm(cut, sized.at, size) : NaN;
+    if (cut) {
+      out.push(validCut(mm) ? { ...row, description: `Cut to ${String(round3(mm))} mm` } : { ...row, note: NO_CUT_SIZE });
       continue;
     }
     out.push(row);
@@ -492,10 +567,19 @@ export function currentBomRows(): BomItem[] {
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
   const parts = buildParts(), build = parts ? currentFrameBuild() : null;
-  if (!parts || !build) return [];
-  return frameCutFiles(build).flatMap(file => {
+  const frame = parts && build ? frameCutFiles(build).flatMap(file => {
     const part = partOf(parts, file.include);
     return part ? [{ folder: part.label + '/DXFs', name: file.name, text: file.text }] : [];
+  }) : [];
+  const sheets = currentBomRows().flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
+  const taken = new Set<string>();
+  return [...frame, ...sheets].map(file => {
+    const stem = file.name.slice(0, -4).replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').replace(/^[\s.]+|[\s.]+$/g, '') || 'sheet';
+    const base = (/^(?:con|conin\$|conout\$|prn|aux|nul|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])[ \t]*(?:\.|$)/i.test(stem) ? '_' : '') + stem;
+    let name = base + '.dxf';
+    for (let n = 2; taken.has((file.folder + '/' + name).toLowerCase()); n++) name = `${base} (${String(n)}).dxf`;
+    taken.add((file.folder + '/' + name).toLowerCase());
+    return { ...file, name };
   });
 }
 export const compositionBomRows = (members: BomMember[]): BomItem[] => members.flatMap(memberBomRows);
@@ -819,30 +903,36 @@ function validateBomRow(row: unknown, path: string, schema2: boolean): string[] 
     ...checkOpt(rec, p, 'items', (items, ip) => checkArrayItems(items, ip, (item, itemPath) => validateBomRow(item, itemPath, false)))
   ]);
 }
-const validateSizeLaw = (law: unknown, path: string): string[] => checkRecord(law, path, (r, p) => [
-  ...requireFiniteNumber(r.mm, childPath(p, 'mm')), ...checkOpt(r, p, 'per', (per, pp) => checkRecordEntries(per, pp, requireFiniteNumber))
-]);
+const validateSizeLaw = (law: unknown, path: string, axes: readonly string[]): string[] => checkRecord(law, path, (r, p) => {
+  if (typeof r.mm !== 'string') return [...requireFiniteNumber(r.mm, childPath(p, 'mm')), ...checkOpt(r, p, 'per', (per, pp) => checkRecordEntries(per, pp, requireFiniteNumber))];
+  const term = sizeExpression(r.mm, axes);
+  return [...(typeof term === 'string' ? [problemAt(childPath(p, 'mm'), term)] : []), ...checkOpt(r, p, 'per', (_v, pp) => [problemAt(pp, 'goes with a number, not an expression')])];
+});
 function validateSizedRules(sized: unknown, path: string): string[] {
-  return checkRecord(sized, path, (rec, p) => [
-    ...checkRecordEntries(rec.at, childPath(p, 'at'), requireFiniteNumber),
-    ...checkOpt(rec, p, 'lengths', (v, lp) => checkRecordItems(v, lp, (e, ep) => [...validateSizeLaw(e, ep), ...reqNonEmptyStr(e.supply, childPath(ep, 'supply'))])),
-    ...checkOpt(rec, p, 'sheets', (v, sp) => checkRecordItems(v, sp, (e, ep) => {
-      const out = requireFiniteNumber(e.thicknessMm, childPath(ep, 'thicknessMm'));
-      return !Array.isArray(e.cut) || e.cut.length !== 2 ? [...out, problemAt(childPath(ep, 'cut'), 'must be two size laws')] : [...out, ...e.cut.flatMap((law, i) => validateSizeLaw(law, childPath(childPath(ep, 'cut'), i)))];
-    })),
-    ...checkOpt(rec, p, 'supplies', (v, sp) => checkRecordItems(v, sp, (e, ep) => checkOpt(e, ep, 'roundUpM', (rv, rp) => {
-      const errs = requireFiniteNumber(rv, rp);
-      return errs.length || Number(rv) > 0 ? errs : [problemAt(rp, 'must be above zero')];
-    }))),
-    ...checkOpt(rec, p, 'prints', (v, pp) => checkRecord(v, pp, (prints, prPath) => [
-      ...requireString(prints.root, childPath(prPath, 'root')), ...checkOpt(prints, prPath, 'files', reqNonEmptyMap),
-      ...checkRecordItems(prints.types, childPath(prPath, 'types'), (kind, ep) => [
-        ...reqNonEmptyStr(kind.label, childPath(ep, 'label')), ...reqNonEmptyStr(kind.folder, childPath(ep, 'folder')),
-        ...checkArrayRecords(kind.released, childPath(ep, 'released'), (r, ip) => [...requireFiniteNumber(r.mm, childPath(ip, 'mm')), ...reqNonEmptyStr(r.file, childPath(ip, 'file'))])
-      ]),
-      ...checkRecordItems(prints.occurrences, childPath(prPath, 'occurrences'), (r, ep) => [...validateSizeLaw(r, ep), ...reqNonEmptyStr(r.type, childPath(ep, 'type'))])
-    ]))
-  ]);
+  return checkRecord(sized, path, (rec, p) => {
+    const axes = isRecord(rec.at) ? Object.keys(rec.at) : [];
+    return [
+      ...checkRecordEntries(rec.at, childPath(p, 'at'), requireFiniteNumber),
+      ...checkOpt(rec, p, 'lengths', (v, lp) => checkRecordItems(v, lp, (e, ep) => [...validateSizeLaw(e, ep, axes), ...reqNonEmptyStr(e.supply, childPath(ep, 'supply'))])),
+      ...checkOpt(rec, p, 'sheets', (v, sp) => checkRecordItems(v, sp, (e, ep) => {
+        const out = [...requireFiniteNumber(e.thicknessMm, childPath(ep, 'thicknessMm')), ...checkOpt(e, ep, 'outline', (o, op) => isRecord(o) && typeof o.cornerRadiusMm === 'number' && o.cornerRadiusMm >= 0 ? [] : [problemAt(op, 'must give cornerRadiusMm, zero or more')])];
+        return !Array.isArray(e.cut) || e.cut.length !== 2 ? [...out, problemAt(childPath(ep, 'cut'), 'must be two size laws')] : [...out, ...e.cut.flatMap((law, i) => validateSizeLaw(law, childPath(childPath(ep, 'cut'), i), axes))];
+      })),
+      ...checkOpt(rec, p, 'cuts', (v, cp) => checkRecordItems(v, cp, (e, ep) => validateSizeLaw(e, ep, axes))),
+      ...checkOpt(rec, p, 'supplies', (v, sp) => checkRecordItems(v, sp, (e, ep) => checkOpt(e, ep, 'roundUpM', (rv, rp) => {
+        const errs = requireFiniteNumber(rv, rp);
+        return errs.length || Number(rv) > 0 ? errs : [problemAt(rp, 'must be above zero')];
+      }))),
+      ...checkOpt(rec, p, 'prints', (v, pp) => checkRecord(v, pp, (prints, prPath) => [
+        ...requireString(prints.root, childPath(prPath, 'root')), ...checkOpt(prints, prPath, 'files', reqNonEmptyMap),
+        ...checkRecordItems(prints.types, childPath(prPath, 'types'), (kind, ep) => [
+          ...reqNonEmptyStr(kind.label, childPath(ep, 'label')), ...reqNonEmptyStr(kind.folder, childPath(ep, 'folder')),
+          ...checkArrayRecords(kind.released, childPath(ep, 'released'), (r, ip) => [...requireFiniteNumber(r.mm, childPath(ip, 'mm')), ...reqNonEmptyStr(r.file, childPath(ip, 'file'))])
+        ]),
+        ...checkRecordItems(prints.occurrences, childPath(prPath, 'occurrences'), (r, ep) => [...validateSizeLaw(r, ep, axes), ...reqNonEmptyStr(r.type, childPath(ep, 'type'))])
+      ]))
+    ];
+  });
 }
 function validateBomRules(rules: unknown, path: string): string[] {
   return checkRecord(rules, path, (rec, p) => [
@@ -906,7 +996,7 @@ function dxfEntity(curve: SectionCurve, du: number, dv: number): string[] {
   const [from, to] = (mx - ax) * (by - ay) - (my - ay) * (bx - ax) > 0 ? [ang(ax, ay), ang(bx, by)] : [ang(bx, by), ang(ax, ay)];
   return ['0', 'ARC', '8', '0', '10', dxfNum(cx + du), '20', dxfNum(cy + dv), '30', '0', '40', dxfNum(Math.hypot(ax - cx, ay - cy)), '50', dxfNum(from), '51', dxfNum(to <= from ? to + 360 : to)];
 }
-const plateDxf = (plate: PlacementPanelRef) => ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...plateSection(plate).curves.flatMap(c => dxfEntity(c, plate.widthMm / 2, plate.heightMm / 2)), '0', 'ENDSEC', '0', 'EOF'].join('\n') + '\n';
+const plateDxf = (plate: PlateOutline) => ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...plateSection(plate).curves.flatMap(c => dxfEntity(c, plate.widthMm / 2, plate.heightMm / 2)), '0', 'ENDSEC', '0', 'EOF'].join('\n') + '\n';
 export function frameCutFiles(build: FrameBuild): { name: string; text: string; quantity: number; include: string }[] {
   const files = new Map<string, { name: string; text: string; quantity: number; include: string }>();
   for (const item of build.placements) {
