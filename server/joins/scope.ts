@@ -68,6 +68,11 @@ const DEFAULT_MARGIN_MM = 2;
 const AUTO_CLEAR_MARGIN_MM = 250;
 const FALLBACK_FASTENER_MM = 80;
 const ACT_VERBS = new Set(['actuate', 'push', 'unscrew', 'retighten']);
+const movesWorkingFrame = (wf: Join['workingFrame']): boolean => {
+  if (!wf) return false;
+  if ('offset' in wf && Array.isArray(wf.offset) && wf.offset.some(v => typeof v !== 'number' || v !== 0)) return true;
+  return wf.angle !== undefined && (typeof wf.angle !== 'number' || wf.angle !== 0);
+};
 const diffJson = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 const someIn = <T>(iter: Iterable<T>, pred: (v: T) => boolean): boolean => {
   for (const v of iter) if (pred(v)) return true;
@@ -327,7 +332,7 @@ function expandHowBox(project: Project, parts: Iterable<string>, how: How | unde
 
 export function computeSpatialScope(
   project: Project, beforeGraph: Graph | null, afterGraph: Graph,
-  opts: { requested?: CheckScopeMode | null; seedJoins?: Iterable<string>; seedParts?: Iterable<string>; newSampleKeys?: ReadonlySet<string>; forceFamilies?: Iterable<string>; forceSamples?: Iterable<string>; beforeModel?: GraphModel | null; reason?: string; marginMm?: number } = {},
+  opts: { requested?: CheckScopeMode | null; seedJoins?: Iterable<string>; presentationSeeds?: Iterable<string>; seedParts?: Iterable<string>; newSampleKeys?: ReadonlySet<string>; forceFamilies?: Iterable<string>; forceSamples?: Iterable<string>; beforeModel?: GraphModel | null; reason?: string; marginMm?: number } = {},
 ): AuthoringScope {
   const allSamples = guideSamples(project, afterGraph.covers);
   const allJoins = afterGraph.joins.map(j => j.id);
@@ -338,15 +343,21 @@ export function computeSpatialScope(
   if (opts.requested === 'full') return full(opts.reason ?? 'explicit-full');
   if (!allSamples.length) return full('no-samples');
   const margin = opts.marginMm ?? DEFAULT_MARGIN_MM;
-  const seeds = new Set(opts.seedJoins ?? []);
+  const initialSeeds = [...(opts.seedJoins ?? [])];
+  const presSeeds = [...(opts.presentationSeeds ?? [])];
+  const seeds = new Set([...initialSeeds, ...presSeeds]);
   const seedParts = new Set(opts.seedParts ?? []);
   const newSamples = opts.newSampleKeys ?? new Set<string>();
   let reason = opts.reason ?? 'spatial-impact';
+  let presentationOnly = false;
   if (beforeGraph) {
     const diff = graphDiff(beforeGraph, afterGraph);
     if (diff.global) return full(diff.reason ?? 'global-graph-change');
     for (const id of diff.joins) seeds.add(id);
-    if (diff.presentationOnly && !seedParts.size && !newSamples.size) reason = 'presentation-edit';
+    if ((diff.presentationOnly || (!diff.joins.size && presSeeds.length > 0)) && !seedParts.size && !newSamples.size && !initialSeeds.length) {
+      reason = 'presentation-edit';
+      presentationOnly = true;
+    }
   }
   if (!seeds.size && !seedParts.size && !newSamples.size) return full('no-scoped-diff');
 
@@ -383,7 +394,8 @@ export function computeSpatialScope(
     }
   };
   for (const id of seeds) enqueue(id);
-  drainQueue();
+  if (!presentationOnly) drainQueue();
+  if (presentationOnly && !graphJoins.size) return full('rest-changed');
 
   const cover = allSamples.length <= 16 ? [...allSamples] : coveringSamples(allSamples, newSamples);
   const seatBoxes = new Map<string, Box | undefined>();
@@ -545,64 +557,80 @@ export function computeSpatialScope(
         out.set(id, someIn(env.moved, p => displaced.has(p)) ? null : env);
       }
       if (motionMoved && j.returns !== true) for (const p of motionMoved) displaced.add(p);
-      if (j.workingFrame) for (const p of unitParts(id)) displaced.add(p);
+      if (movesWorkingFrame(j.workingFrame)) for (const p of unitParts(id)) displaced.add(p);
     }
     return out;
   };
+  const addFocusParts = (graph: Graph, j: Join | undefined, unitParts: UnitParts, out: Set<string>): void => {
+    const cam = j ? cameraOf(graph, j) : undefined;
+    if (!cam) return;
+    const refs = [...(cam.focus ?? []), ...(cam.cover?.focus ?? []), ...Object.values(cam.heads ?? {}).flatMap(h => h.focus ?? [])];
+    for (const ref of refs) {
+      if ('part' in ref) selectorMatches(project, graph, cover, ref.part, out, seatBox);
+      else if (!restIds.has(ref.result)) for (const p of unitParts(ref.result)) out.add(p);
+    }
+  };
   const joinEntries = new Map<string, [string, Box][]>();
   const joinChained = new Set<string>();
-  for (const [id, r] of walkEnvs(resolvedAfter, structureAfter.walk, byIdAfter, unitPartsOf, () => true)) {
-    if (!r) {
-      joinChained.add(id);
-      joinMissing.add(id);
-      continue;
-    }
-    joinEnv.set(id, r.boxes);
-    joinEntries.set(id, r.entries);
-    if (r.missing) joinMissing.add(id);
-  }
-  if (seedParts.size) {
-    for (const j of resolvedAfter.joins) if (!isRest(j) && !graphJoins.has(j.id) && someIn(joinDirectParts.get(j.id) ?? [], p => seedParts.has(p))) enqueue(j.id);
-    drainQueue();
-  }
-
-  const changedParts = new Set<string>(seedParts), changedBoxes: Box[] = [];
-  for (const id of graphJoins) {
-    for (const p of ownPartsOf(id)) changedParts.add(p);
-    for (const b of joinEnv.get(id) ?? []) changedBoxes.push(growBoxBy(b, margin));
-    if (joinChained.has(id)) return full('chained-motion');
-    if (joinMissing.has(id)) return full('motion-bounds-missing');
-  }
-  if (resolvedBefore) {
-    const envsBefore = walkEnvs(resolvedBefore, structure(resolvedBefore).walk, byIdBefore, unitPartsBefore, id => graphJoins.has(id));
-    for (const [id, r] of envsBefore) {
-      const bj = byIdBefore.get(id);
-      if (!bj) continue;
-      for (const p of collectJoin(resolvedBefore, bj)) changedParts.add(p);
-      if (!r) return full('chained-motion');
-      for (const b of r.boxes) changedBoxes.push(growBoxBy(b, margin));
-      if (r.missing) return full('motion-bounds-missing');
-    }
-  }
-  for (const id of changedParts) {
-    const b = seatBox(id);
-    if (!b) return full('part-bounds-missing');
-    changedBoxes.push(growBoxBy(b, margin));
-  }
-  if (!changedBoxes.length) return full('no-spatial-bounds');
-
-  const superBox = boxOf(changedBoxes);
+  const changedParts = new Set<string>(seedParts);
   const spatialJoins = new Set<string>();
-  const connectedParts = new Set<string>();
-  const hitsChanged = (box: Box): boolean => boxesOverlap(box, superBox, 0) && changedBoxes.some(b => boxesOverlap(box, b, 0));
-  for (const p of changedParts) for (const c of project.connectionsOf.get(p) ?? []) for (const m of c.members) connectedParts.add(m.occId);
-  for (const j of resolvedAfter.joins) {
-    if (isRest(j) || graphJoins.has(j.id)) continue;
-    if (someIn(ownPartsOf(j.id), p => changedParts.has(p) || connectedParts.has(p))) {
-      graphJoins.add(j.id);
-      continue;
+  let hitsChanged: (box: Box) => boolean = () => false;
+  if (presentationOnly) {
+    for (const id of graphJoins) {
+      for (const p of ownPartsOf(id)) changedParts.add(p);
+      for (const p of unitPartsOf(id)) changedParts.add(p);
     }
-    if ((joinMissing.has(j.id) && ((j.inputs?.length ?? 0) > 0 || !!j.motion)) || (joinEnv.get(j.id) ?? []).some(hitsChanged)) spatialJoins.add(j.id);
+  } else {
+    for (const [id, r] of walkEnvs(resolvedAfter, structureAfter.walk, byIdAfter, unitPartsOf, () => true)) {
+      if (!r) {
+        joinChained.add(id);
+        joinMissing.add(id);
+        continue;
+      }
+      joinEnv.set(id, r.boxes);
+      joinEntries.set(id, r.entries);
+      if (r.missing) joinMissing.add(id);
+    }
+    if (seedParts.size) {
+      for (const j of resolvedAfter.joins) if (!isRest(j) && !graphJoins.has(j.id) && someIn(joinDirectParts.get(j.id) ?? [], p => seedParts.has(p))) enqueue(j.id);
+      drainQueue();
+    }
+    const changedBoxes: Box[] = [];
+    for (const id of graphJoins) {
+      for (const p of ownPartsOf(id)) changedParts.add(p);
+      for (const b of joinEnv.get(id) ?? []) changedBoxes.push(growBoxBy(b, margin));
+      if (joinChained.has(id)) return full('chained-motion');
+      if (joinMissing.has(id)) return full('motion-bounds-missing');
+    }
+    if (resolvedBefore) {
+      const envsBefore = walkEnvs(resolvedBefore, structure(resolvedBefore).walk, byIdBefore, unitPartsBefore, id => graphJoins.has(id));
+      for (const [id, r] of envsBefore) {
+        const bj = byIdBefore.get(id);
+        if (!bj) continue;
+        for (const p of collectJoin(resolvedBefore, bj)) changedParts.add(p);
+        if (!r) return full('chained-motion');
+        for (const b of r.boxes) changedBoxes.push(growBoxBy(b, margin));
+        if (r.missing) return full('motion-bounds-missing');
+      }
+    }
+    for (const id of changedParts) {
+      const b = seatBox(id);
+      if (!b) return full('part-bounds-missing');
+      changedBoxes.push(growBoxBy(b, margin));
+    }
+    if (!changedBoxes.length) return full('no-spatial-bounds');
+    const superBox = boxOf(changedBoxes);
+    const connectedParts = new Set<string>();
+    hitsChanged = (box: Box): boolean => boxesOverlap(box, superBox, 0) && changedBoxes.some(b => boxesOverlap(box, b, 0));
+    for (const p of changedParts) for (const c of project.connectionsOf.get(p) ?? []) for (const m of c.members) connectedParts.add(m.occId);
+    for (const j of resolvedAfter.joins) {
+      if (isRest(j) || graphJoins.has(j.id)) continue;
+      if (someIn(ownPartsOf(j.id), p => changedParts.has(p) || connectedParts.has(p))) {
+        graphJoins.add(j.id);
+        continue;
+      }
+      if ((joinMissing.has(j.id) && ((j.inputs?.length ?? 0) > 0 || !!j.motion)) || (joinEnv.get(j.id) ?? []).some(hitsChanged)) spatialJoins.add(j.id);
+    }
   }
   const linkedJoins = new Set<string>();
   const links: [string, string][] = [];
@@ -643,24 +671,32 @@ export function computeSpatialScope(
   }
   const impactedJoins = new Set<string>([...graphJoins, ...spatialJoins]);
   const sigOccs = new Set<string>(changedParts);
+  const addJoinFocus = (id: string): void => {
+    addFocusParts(resolvedAfter, byIdAfter.get(id), unitPartsOf, sigOccs);
+    if (resolvedBefore) addFocusParts(resolvedBefore, byIdBefore.get(id), unitPartsBefore, sigOccs);
+  };
   for (const id of graphJoins) {
     for (const p of ownPartsOf(id)) sigOccs.add(p);
     for (const p of joinDirectParts.get(id) ?? []) sigOccs.add(p);
+    addJoinFocus(id);
   }
+  for (const id of linkedJoins) addJoinFocus(id);
   for (const id of spatialJoins) {
     if (joinMissing.has(id)) {
       for (const p of ownPartsOf(id)) sigOccs.add(p);
       for (const p of joinDirectParts.get(id) ?? []) sigOccs.add(p);
     } else for (const [p, b] of joinEntries.get(id) ?? []) if (hitsChanged(b)) sigOccs.add(p);
   }
-  for (const id of project.occ.keys()) {
-    if (sigOccs.has(id)) continue;
-    const b = seatBox(id);
-    if (b && hitsChanged(b)) sigOccs.add(id);
+  if (!presentationOnly) {
+    for (const id of project.occ.keys()) {
+      if (sigOccs.has(id)) continue;
+      const b = seatBox(id);
+      if (b && hitsChanged(b)) sigOccs.add(id);
+    }
   }
   const nearbyOccs = [...sigOccs].sort();
 
-  const impactedJoinObjs = resolvedAfter.joins.filter(j => impactedJoins.has(j.id));
+  const impactedJoinObjs = resolvedAfter.joins.filter(j => impactedJoins.has(j.id) || (presentationOnly && linkedJoins.has(j.id)));
   const joinWhens = (j: Join): Record<string, string[]>[] => [...(j.motion?.when ? [j.motion.when] : []), ...(j.operations?.flatMap(o => o.when ? [o.when] : []) ?? [])];
   const whenGuards = impactedJoinObjs.flatMap(joinWhens);
   const contextAxes = new Set<string>();

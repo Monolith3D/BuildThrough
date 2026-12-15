@@ -1037,7 +1037,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   if (requestedScope !== 'full' && op !== 'set-covers' && op !== 'set-acceptance' && op !== 'set-var') {
     try {
       const preview = applyOp(graph, req, warmBefore?.model ?? null, []);
-      writeScope = computeSpatialScope(project, graph, preview.graph, { requested: requestedScope, seedJoins: [...preview.touched, ...(preview.presentation ?? [])], beforeModel: warmBefore?.model ?? null, reason: 'write-spatial-impact' });
+      writeScope = computeSpatialScope(project, graph, preview.graph, { requested: requestedScope, seedJoins: preview.touched, presentationSeeds: preview.presentation ?? [], beforeModel: warmBefore?.model ?? null, reason: 'write-spatial-impact' });
     } catch { writeScope = null; }
   }
   const tb = clock();
@@ -1048,7 +1048,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const copy: CopyOffence[] = [];
   const applied = applyOp(graph, req, before?.model ?? null, copy);
   const touched = applied.touched;
-  writeScope ??= computeSpatialScope(project, graph, applied.graph, { requested: requestedScope, seedJoins: [...touched, ...(applied.presentation ?? [])], beforeModel: before?.model ?? null, reason: 'write-spatial-impact' });
+  writeScope ??= computeSpatialScope(project, graph, applied.graph, { requested: requestedScope, seedJoins: touched, presentationSeeds: applied.presentation ?? [], beforeModel: before?.model ?? null, reason: 'write-spatial-impact' });
   const stood = new Set(storedRuleBreakingViews(graph).values());
   const added = [...storedRuleBreakingViews(applied.graph)].filter(([, view]) => !stood.has(view));
   if (added.length) throw new Refused(added.map(([at, view]) => (at.endsWith('.cover.view') ? notCoverProblem : notGizmoProblem)(at, JSON.parse(view), undefined, true)));
@@ -1183,7 +1183,7 @@ const compactScope = (scope: AuthoringScope): Json => {
 };
 
 export type OpenFailures = { joins: Set<string>; families: Set<string>; samples: Set<string>; global: boolean };
-export function openFailuresOf(project: Project, graph: Graph, lists: { join?: string | undefined; step?: string | null | undefined; sample?: string | undefined }[][], stepJoin: ReadonlyMap<string, string>): OpenFailures {
+export function openFailuresOf(project: Project, graph: Graph, lists: { join?: string | undefined; step?: string | null | undefined; where?: { path?: string | undefined; step?: string | undefined } | undefined; sample?: string | undefined }[][], stepJoin: ReadonlyMap<string, string>): OpenFailures {
   const joins = new Set<string>();
   const families = new Set<string>();
   const samples = new Set<string>();
@@ -1200,7 +1200,8 @@ export function openFailuresOf(project: Project, graph: Graph, lists: { join?: s
     return hits.every(Boolean) ? hits.flatMap(hit => [...hit ?? []]) : null;
   };
   for (const list of lists) for (const f of list) {
-    const join = f.join || (f.step ? stepJoin.get(f.step) : undefined);
+    const step = f.step ?? f.where?.step;
+    const join = f.join || (step ? stepJoin.get(step) : undefined);
     if (join && knownJoins.has(join)) joins.add(join); else global = true;
     if (!f.sample) continue;
     const found = sampleFamilies(f.sample);

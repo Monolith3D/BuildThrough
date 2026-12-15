@@ -1454,3 +1454,51 @@ test('uses resolves a chapter camera mirror plane var to its plane', async () =>
   const users = (usesOf(model, authored, { var: 'flip' })['users'] as { items: unknown[] }).items;
   assert.deepEqual(users, [{ chapter: 'Frame', field: 'camera.view.mirror', resolves: 'YZ' }]);
 });
+
+test('presentation-only edits stay scoped even when downstream actuates are chained, and zero-angle workingFrame does not trigger chained-motion', () => {
+  const { project } = boxProject({ a: [0, 0, 0, 10, 10, 10], m: [0, 0, 10, 10, 10, 20], far: [900, 900, 0, 910, 910, 10] });
+  const baseJoins = (wfAngle: number) => [
+    { id: 'fit_m', verb: 'join', workingFrame: { axis: [0, 0, 1], angle: wfAngle }, base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'lift', verb: 'actuate', base: { result: 'slide' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+z', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ];
+  const zeroWf = boxGraph(baseJoins(0), { steps: { fit_m: { title: 'Fit M' } } });
+  const titled = structuredClone(zeroWf);
+  must(titled.presentation.steps?.['fit_m'], 'step').title = 'Fit M cleanly';
+  const presScope = computeSpatialScope(project, zeroWf, titled, { presentationSeeds: ['fit_m'] });
+  assert.deepEqual([presScope.mode, presScope.reason, [...presScope.joins]], ['scoped', 'presentation-edit', ['fit_m']]);
+  const noopPres = computeSpatialScope(project, zeroWf, zeroWf, { presentationSeeds: ['fit_m'] });
+  assert.deepEqual([noopPres.mode, noopPres.reason, [...noopPres.joins]], ['scoped', 'presentation-edit', ['fit_m']]);
+  const openSeedScope = computeSpatialScope(project, zeroWf, titled, { seedJoins: ['lift'] });
+  assert.deepEqual([openSeedScope.mode, openSeedScope.reason], ['full', 'chained-motion'], 'an open mechanical seed still fails closed on chained motion');
+
+  const mechGraph = boxGraph([
+    { id: 'fit_m', verb: 'join', workingFrame: { axis: [0, 0, 1], angle: 0 }, base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ]);
+  const mechEdit = structuredClone(mechGraph);
+  must(must(mechEdit.joins[1], 'slide').motion, 'motion').distance = 8;
+  assert.equal(computeSpatialScope(project, mechGraph, mechEdit).mode, 'scoped', 'zero-angle workingFrame leaves parts at their CAD seats');
+
+  const rotatedGraph = boxGraph([
+    { id: 'fit_m', verb: 'join', workingFrame: { axis: [0, 0, 1], angle: 90 }, base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['m'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+    { id: 'slide', verb: 'actuate', base: { result: 'fit_m' }, parts: [{ occ: ['m'] }], returns: true, motion: { kind: 'translate', dir: '+x', distance: 5 } },
+    { id: 'far_j', verb: 'join', base: { part: { occ: ['far'] } }, inputs: [] },
+  ]);
+  const rotatedEdit = structuredClone(rotatedGraph);
+  must(must(rotatedEdit.joins[1], 'slide').motion, 'motion').distance = 8;
+  assert.deepEqual([computeSpatialScope(project, rotatedGraph, rotatedEdit).mode, computeSpatialScope(project, rotatedGraph, rotatedEdit).reason], ['full', 'chained-motion']);
+});
+
+test('openFailuresOf maps step copy offences via where.step to their join without marking them global', () => {
+  const { project, graph } = motionFixture();
+  const g = graph({ kind: 'translate', dir: '+x', distance: 5 });
+  const stepOffence = { code: 'COPY_INVALID', where: { path: 'seq.steps[0].title', step: 'js_fit_q_b2' } };
+  const openStep = openFailuresOf(project, g, [[stepOffence]], new Map([['js_fit_q_b2', 'fit_q']]));
+  assert.deepEqual([[...openStep.joins], openStep.global], [['fit_q'], false]);
+  const guideOffence = { code: 'COPY_INVALID', where: { path: 'seq.title' } };
+  const openGuide = openFailuresOf(project, g, [[guideOffence]], new Map([['js_fit_q_b2', 'fit_q']]));
+  assert.equal(openGuide.global, true);
+});
