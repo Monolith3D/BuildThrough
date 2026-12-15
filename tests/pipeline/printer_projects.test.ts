@@ -801,3 +801,32 @@ test('a mapped pin holds when the build\'s own option row is conditional and whe
   assert.deepEqual([constOpened['grip'], constOpened['cover'], constOpened['mode']], ['B', 'S', 'D'], 'narrowing a mapped field to one value keeps local option exclusions alive');
   assert.deepEqual([constDrawn['grip'], constDrawn['cover'], constDrawn['mode']], ['B', 'S', 'D'], 'Configure and contributor agree when every base value maps to the same single option');
 });
+
+test('a mapped pin picks the add-on value whose mount anchor seats the stack in the combined build', async () => {
+  const { contributorConfig, followPin, seatPlacements } = await import('../../core/contributors.js');
+  const { validateMatrixDocument } = await import('../../core/matrix-document.js');
+  const source = addOnTree();
+  must(source.axes.find(axis => axis.id === 'cover'), 'cover').values.push({ code: 'X', label: 'Vented' } as never);
+  source.rows.push({ id: 'opt_cover_X', name: 'Cover - Vented', section: 'opt', kind: 'option', optAxis: 'cover', optCode: 'X', cells: { grip: { B: 'out' } } } as never);
+  const mount = { seats: ['seat-a'], stack: ['Part:1'], anchors: [{ when: { grip: ['B'] }, at: [0, 0, 20] }, { when: { grip: ['A'] }, at: [0, 0, 10] }] };
+  const mounted = { ...source, mount };
+  const mod = { ...addOnMod, pin: { family: 'FI', grip: { from: 'drive', map: { '2': ['B'], A: ['A', 'B'] } } } };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'printer-join-anchor-'));
+  try {
+    const { sourceDir, pack, targetProj } = stageJoin(tmp);
+    fs.writeFileSync(path.join(sourceDir, 'projects', 'frame-src', 'decision_matrix.json'), JSON.stringify({ ...frameTree(), seats: [{ id: 'seat-a', at: [100, 50, 30], when: { family: ['FI'] } }] }));
+    const record = { label: 'Fixed test', gantry: { project: 'host', pin: { type: 'FI' } }, frame: { generator: 'frame', pin: { family: 'FI', door: ['E', 'F'] } }, mods: [mod] };
+    await joinFrame(tmp, 'fi-test', record, sourceDir, 'frame-src', pack, { mods: new Map([['side-addon', { tree: mounted as never }]]) });
+    const joined = JSON.parse(fs.readFileSync(path.join(targetProj, 'decision_matrix.json'), 'utf8')) as BuildMatrix & { axes: { id: string; values: { code: string; default?: boolean }[] }[] };
+    assert.deepEqual(validateMatrixDocument(joined), [], 'the mapped rows pass the joined tree checks');
+    const picked = Object.fromEntries(joined.axes.map(axis => [axis.id, must(axis.values.find(v => v.default) ?? axis.values[0], axis.id).code]));
+    const build = resolveBuildConfig(joined, { ...picked, drive: '2', with_side_addon: 'Y', grip: 'A', cover: 'X' });
+    assert.deepEqual([build['grip'], build['cover']], ['B', 'S'], 'the base value maps the grip and rules out the cover that would push it off');
+    const drawn = contributorConfig(mounted as never, followPin(mod.pin, build, { grip: 'A', cover: 'X' }), null, { grip: 'A', cover: 'X' });
+    assert.equal(drawn['grip'], 'B', 'the add-on is drawn on the mapped grip');
+    const placed = seatPlacements(joined as never, mount as never, build, {}, drawn).map(matrix => matrix.elements.slice(12, 15).map(Math.round));
+    assert.deepEqual(placed, [[100, 50, 10]], 'the mapped grip\'s anchor sits on the seat, not the other grip\'s');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

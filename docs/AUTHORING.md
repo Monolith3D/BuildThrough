@@ -35,6 +35,9 @@ declares.
 - The add-on's decision matrix has a `mount`: the `seats` it uses, the `stack` of its parts placed once per seat
   (globs matched against an occurrence id or an assembly path segment such as `Part:1`), and where that stack sits in
   its own model (`at`, `rotate`).
+- When the stack's height follows the add-on's own options, give `anchors` instead of `at` and `rotate`: a list of
+  `{ at, rotate, when }` over the add-on's fields, where the first match wins. The checker refuses a list that leaves a
+  combination of those fields uncovered when the tree's rules allow it.
 - In a combined build the stack is drawn at every seat the base's choices offer, and the BOM and downloads count one
   set per seat. The add-on's other parts are neither drawn nor counted. Shown alone, the add-on is unchanged.
 - An add-on's `pin` sets its fields in a combined build. A field may instead follow a base field:
