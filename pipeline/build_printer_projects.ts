@@ -6,6 +6,7 @@ import { FRAME_AXES, FRAME_FINISH_BY_CODE, FRAME_FINISH_LABELS, FRAME_TIER_BY_PR
 import { DEFAULT_FRAME_RULES, GASKET_THICKNESSES, frameSupportsFullCoverage } from '../core/frame-model.js';
 import { printerRearShiftMm } from '../core/printer-config.js';
 import type { MatrixRow } from '../core/matrix-selection-domain.js';
+import type { MatrixMount, MatrixSeat } from '../core/matrix-document.js';
 import { generateDatasetArtifacts, validateGenerated } from './refresh_derived_data.ts';
 import { must } from '../server/checked.ts';
 import { encodeGlb, pad4, readGlbChunks } from '../server/glb.ts';
@@ -75,7 +76,9 @@ interface Matrix {
   rows: Row[];
   note?: string;
   tabs?: { id: string; label: string; include?: string }[];
-  dimensions?: { id: string; when?: Record<string, string[]>; bounds?: ({ when: Record<string, string[]> } & PrinterModBound)[]; tab?: string; tabs?: string[] }[]
+  dimensions?: { id: string; when?: Record<string, string[]>; bounds?: ({ when: Record<string, string[]> } & PrinterModBound)[]; tab?: string; tabs?: string[] }[];
+  seats?: MatrixSeat[];
+  mount?: MatrixMount
 }
 
 export function readGlbParts(file: string): { gltf: Json; binary: Buffer } {
@@ -236,6 +239,7 @@ export function pinMatrix<T extends Matrix>(matrix: T, pin: Pin): T {
     delete row.cells;
   }
   if (out.dimensions) out.dimensions = out.dimensions.filter(applicable);
+  if (out.seats) out.seats = out.seats.filter(applicable);
   return out;
 }
 
@@ -569,6 +573,8 @@ export function applyMods(tree: Matrix & { tabs?: { id: string; label: string; i
 
 function appendModChoices(tree: Matrix & { codeOrder: string[] }, mod: PrinterMod, source: ModSource): CopyDocument {
   const partId = String(mod.part), label = mod.label ?? mod.project, own = pinMatrix(source.tree, mod.pin);
+  const missing = (own.mount?.seats ?? []).find(seat => !(tree.seats ?? []).some(other => other.id === seat));
+  if (missing !== undefined) throw new Error(`${label}: it mounts at seat ${missing}, which the build does not declare`);
   const fixed = new Set(Object.keys(mod.pin).filter(axisId => (pinned(mod.pin, axisId)?.length ?? 0) <= 1));
   const axes = own.axes.filter(a => !fixed.has(a.id) && !a.fromDimensions?.length);
   const taken = new Set(tree.axes.flatMap(a => [a.id, ...(a.codeFields ?? [])]));
@@ -633,14 +639,13 @@ export async function joinFrame(
     else dim.tab ??= gantryPage;
   }
   const haveDims = new Set((tree.dimensions ?? []).map(d => d.id));
-  tree.dimensions = [...(tree.dimensions ?? []), ...(frameTree.dimensions ?? []).filter(d => !haveDims.has(d.id)).map(d => {
-    const out = { ...d };
-    if (out.when?.['family']) {
-      out.when = { ...out.when, type: out.when['family'] };
-      delete out.when['family'];
-    }
-    return out;
-  })];
+  const asType = <T extends { when?: Record<string, string[]> }>(item: T): T => {
+    if (!item.when?.['family']) return { ...item };
+    const { family, ...rest } = item.when;
+    return { ...item, when: { ...rest, type: family } };
+  };
+  tree.dimensions = [...(tree.dimensions ?? []), ...(frameTree.dimensions ?? []).filter(d => !haveDims.has(d.id)).map(asType)];
+  if (frameTree.seats?.length) tree.seats = [...(tree.seats ?? []), ...frameTree.seats.map(asType)];
   const added: string[] = [];
   for (const row of frameTree.rows) {
     if (row.kind !== 'option' || !frameIds.has(String(row.optAxis))) continue;

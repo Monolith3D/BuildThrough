@@ -819,3 +819,15 @@ test('a size expression names nothing but its size axes and arithmetic',()=>{
     assert.equal(typeof evaluate(text,at),'string',`"${text}" is refused with a reason`);
   assert.match(String(evaluate('size_c + 1',at)),/size_c, which is not a size axis \(size_a\)/);
 });
+
+test('a mounted add-on counts its parts per seat and rounds its supply length after adding up every seat',()=>{
+  const source:BomPipelineDocument={schemaVersion:2,data:[
+    {name:'Clip',category:'Parts',quantity:1,componentId:'cmp_clip',geomId:'',kind:'part'},
+    {name:'Strip',category:'Parts',quantity:1,componentId:'cmp_strip',geomId:'',kind:'part'}
+  ],occurrences:{occ_clip:{item:'cmp_clip'},occ_strip:{item:'cmp_strip'}},rules:{version:1,ignoreComponents:[],aliases:{},
+    sized:{at:{},lengths:{Strip:{mm:150,supply:'Tape'}},supplies:{Tape:{roundUpM:0.1}}},
+    supplies:[{name:'Tape',category:'self-sourced',unit:'m',quantityFrom:'sizedLength'}]}};
+  const rows=(sets:number)=>memberBomRows({project:'addon',source,manifest:null,occurrences:['occ_clip','occ_strip'],geometryMeta:{},material:'',cfg:{},sets}).map(row=>[row.name,row.quantity]);
+  assert.deepEqual(rows(1),[['Clip',1],['Tape',0.2]]);
+  assert.deepEqual(rows(3),[['Clip',3],['Tape',0.5]],'three seats of 150 mm need 0.5 m, not three rounded 0.2 m');
+});

@@ -178,7 +178,7 @@ test('contributors report HTTP load failures without infinite retry, seat framel
   const { DATASETS } = await import('./datasets.js');
   const { currentBomRows } = await import('./bom.js');
   const { setDimensionSurfaceGate } = await import('./dimensions.js');
-  const { contributorConfig, contributorGuideHash, contributorProblems, includedContributors, resetContributorsForTest, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { contributorConfig, contributorGuideHash, contributorProblems, includedContributors, resetContributorsForTest, seatPlacements, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
 
   const priorFetch = globalThis.fetch;
   const priorDs = PROJECT_STATE.DS;
@@ -352,6 +352,39 @@ test('contributors report HTTP load failures without infinite retry, seat framel
     setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, grip: 'B' });
     syncContributors();
     assert.equal(loadedMod.config.grip, 'B', 'the add-on is drawn and counted with the answer the build asked on its tab');
+
+    const half = (axis: string, times: number) => ({ size: axis, times });
+    const seats = [
+      { id: 'seat-a', at: [half('build_x', -0.5), half('build_y', -0.5), 0] },
+      { id: 'seat-b', at: [half('build_x', 0.5), half('build_y', -0.5), 0], rotate: [0, 0, 90], when: { vertical: ['20'] } },
+    ];
+    const owner = must(MATRIX_STATE.MAT, 'owner tree');
+    setMatrix('MAT', { ...owner, seats, axes: owner.axes.map(axis => axis.id === 'vertical' ? { ...axis, values: [...axis.values, { code: '44' }] } : axis) } as never);
+    loadedMod.matrix = { ...loadedMod.matrix, mount: { seats: ['seat-a', 'seat-b', 'seat-c'], stack: ['clip:1'], at: [5, 0, 0] } } as never;
+    const clipRows = () => currentBomRows().filter(row => row.name === 'Mod clip').map(row => row.quantity);
+    const otherVariant = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20));
+    otherVariant.userData.cellVi = 1;
+    modMesh.userData.cellVi = 0;
+    must(loadedMod.slot.registry.get('occ|occ_m1'), 'the clip entry').meshes.push(otherVariant);
+    syncContributors();
+    const groups = must(loadedMod.mounted, 'the mounted stacks').groups;
+    assert.deepEqual(groups.map(group => group.children.map(child => 'geometry' in child && child.geometry === modMesh.geometry)), [[true], [true]],
+      'an occurrence drawn in two variants is copied once per seat, from the variant on show');
+    assert.deepEqual(groups.map(group => group.matrix.elements.slice(12, 15).map(Math.round)), [[-155, -150, 0], [150, -155, 0]], 'one stack per offered seat, its own origin on the seat, turned as the seat is');
+    assert.deepEqual(groups.map(group => group.children.length), [1, 1], 'only the stack is copied, the context stays behind');
+    assert.equal(modMesh.visible, false, 'the add-on\'s own copy is not drawn beside its stacks');
+    assert.deepEqual(clipRows(), [2], 'the BOM counts one set per seat');
+    assert.ok(!currentBomRows().some(row => row.name === 'Context extrusion'), 'parts outside the stack are not counted');
+    setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, vertical: '44' });
+    syncContributors();
+    assert.equal(must(loadedMod.mounted, 'the mounted stacks').groups.length, 1, 'a seat the base no longer offers loses its stack');
+    assert.deepEqual(clipRows(), [1]);
+    loadedMod.matrix = { ...loadedMod.matrix, mount: { seats: ['seat-c'], stack: ['clip:1'] } };
+    syncContributors();
+    assert.deepEqual(contributorProblems(), ['Side Mod is not drawn: no seat it mounts at is offered with these choices.']);
+    assert.deepEqual(clipRows(), [], 'an add-on with no seat is not counted');
+    const placed = seatPlacements({ seats } as never, { seats: ['seat-b'], stack: ['x'] }, { vertical: '20' }, { build_x: 400, build_y: 200 });
+    assert.deepEqual(placed.map(matrix => matrix.elements.slice(12, 15).map(Math.round)), [[200, -100, 0]], 'a seat follows the base\'s size');
   } finally {
     setDimensionSurfaceGate(null);
     resetContributorsForTest();

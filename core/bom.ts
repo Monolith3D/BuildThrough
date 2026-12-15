@@ -13,7 +13,7 @@ import { selectedOccurrenceIds } from './matrix-selection.js';
 import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { includedContributors, selectedContributorOccurrences } from './contributors.js';
+import { contributorSets, includedContributors, selectedContributorOccurrences } from './contributors.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { FRAME_GROUP_INCLUDE, FRAME_KEY_PREFIX, bomName, carriesOwnGantry, frameBuild, frameBuildLines, frameGenerated, placementGroup, type FrameBuild } from './frame-build.js';
 import { plateSection, type PlateOutline, type SectionCurve } from './frame-geometry.js';
@@ -130,7 +130,8 @@ export interface BomMember {
   occurrences: Iterable<string>;
   geometryMeta: GeometryMetadata;
   material: string;
-  cfg: Record<string, unknown> | null
+  cfg: Record<string, unknown> | null;
+  sets?: number
 }
 export interface GeneratedPackageFile { folder: string; name: string; text: string }
 export interface BomSection { label: string; categories: Array<[string, BomItem[]]> }
@@ -493,15 +494,17 @@ function sizedSupply(name: string, measured: ReadonlyMap<string, number>, sized:
   return { quantity: round3(Math.ceil(mm / 1000 / step - 1e-9) * step) };
 }
 
-export function supplyRows(source: BomSource | null | undefined = bomSource(), cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, measured: ReadonlyMap<string, number> = new Map()): BomItem[] {
+export function supplyRows(source: BomSource | null | undefined = bomSource(), cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, measured: ReadonlyMap<string, number> = new Map(), sets = 1): BomItem[] {
   const rules = bomRulesOf(source);
   const supplies = rules?.supplies;
   const sized = rules?.sized || null;
   if (!Array.isArray(supplies)) return [];
   const config = cfg || {};
   return supplies.filter(s => s?.name && s.category && matchesBomConfig(s.when, config)).map(supply => {
-    const compute = supply.quantityFrom === 'sizedLength' ? () => sizedSupply(String(supply.name), measured, sized) : supply.quantityFrom ? SUPPLY_QUANTITIES[supply.quantityFrom] : undefined;
-    const answer: SupplyQuantity = supply.quantity !== undefined ? { quantity: supply.quantity } : compute ? compute() : { unavailable: '' };
+    const measuredLength = supply.quantity === undefined && supply.quantityFrom === 'sizedLength';
+    const compute = measuredLength ? () => sizedSupply(String(supply.name), measured, sized) : supply.quantityFrom ? SUPPLY_QUANTITIES[supply.quantityFrom] : undefined;
+    const each: SupplyQuantity = supply.quantity !== undefined ? { quantity: supply.quantity } : compute ? compute() : { unavailable: '' };
+    const answer = sets === 1 || measuredLength || !('quantity' in each) ? each : { quantity: round3(each.quantity * sets) };
     const row: BomItem = { category: String(supply.category), name: String(supply.name) };
     if ('quantity' in answer && answer.quantity > 0) {
       row.quantity = answer.quantity;
@@ -532,7 +535,10 @@ export function memberBomRows(member: BomMember): BomItem[] {
   const view: BomOccurrenceView = { ids: member.occurrences, itemOf: id => occurrenceMap?.[id]?.item };
   const activeSize = matrixDimensions(MATRIX_STATE.MAT).length ? effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg) : CONFIGURATION_STATE.cfgSize;
   const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, activeSize, view);
-  const rows = [...sized.rows, ...supplyRows(member.source, member.cfg, sized.lengths)];
+  const sets = member.sets ?? 1;
+  const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
+  const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
+  const rows = [...counted, ...supplyRows(member.source, member.cfg, lengths, sets)];
   return member.project ? rows.map(row => ({ ...row, project: member.project })) : rows;
 }
 
@@ -558,10 +564,13 @@ export function currentBomRows(): BomItem[] {
     const part = partOf(parts, line.include);
     return part ? [{ name: line.name, quantity: line.quantity, category: 'self-sourced', componentId: FRAME_KEY_PREFIX + (line.piece || line.name), section: part.label }] : [];
   }) : [];
-  const mods = includedContributors().flatMap(({ part, contributor }) => memberBomRows({
-    project: String(part.project), source: contributor.bom, manifest: contributor.slot.MANIFEST,
-    occurrences: selectedContributorOccurrences(contributor), geometryMeta: {}, material: '', cfg: contributor.config
-  }).map(row => ({ ...row, section: part.label })));
+  const mods = includedContributors().flatMap(({ part, contributor }) => {
+    const sets = contributorSets(contributor);
+    return sets ? memberBomRows({
+      project: String(part.project), source: contributor.bom, manifest: contributor.slot.MANIFEST,
+      occurrences: selectedContributorOccurrences(contributor), geometryMeta: {}, material: '', cfg: contributor.config, sets
+    }).map(row => ({ ...row, section: part.label })) : [];
+  });
   return [...own, ...frame, ...mods];
 }
 
