@@ -149,8 +149,9 @@ test('a page offered with no 3D model has a tile of its own, named by its page, 
     assert.deepEqual(items.map(item => [item.id, item.label, item.note, item.project]), [['paged', 'Paged', 'Options and a parts list', 'paged']], 'the page is listed by the label its page gives');
     assert.ok(!fetched.includes(downloadPagePath('shut')), 'a page switched off is not fetched');
     const parts = [{ id: 'frame', label: 'Frame', note: '', fields: ['with_frame'], requires: [] }];
-    const listed = picker.pickItems({ 'fixed-base': { label: 'Fixed base', printer: 'Fixed', parts } }, [], [page]);
+    const listed = picker.pickItems({ 'fixed-base': { label: 'Fixed base', printer: 'Fixed', parts } }, [], [{ ...page, thumbnail: 'variants/_downloads/paged/thumbnail.jpg' }]);
     assert.deepEqual(listed.map(item => item.id), ['frame', 'paged'], 'the printer parts keep their tiles and order');
+    assert.equal(listed[1]?.cover, 'variants/_downloads/paged/thumbnail.jpg', 'a download page thumbnail resolves as the picker tile cover');
     assert.equal(picker.lockReason(listed[1] ?? assert.fail('paged'), [listed[0] ?? assert.fail('frame')], listed), 'Opens on its own');
   } finally {
     setSettings('BUILDER_SETTINGS', settings);

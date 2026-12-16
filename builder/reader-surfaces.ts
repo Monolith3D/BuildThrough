@@ -180,7 +180,7 @@ interface GuideSessionOptions<Sequence> {
 }
 type IntroductionModule = Pick<typeof import('./introduction-surface.js'), 'createIntroductionSurface'>;
 type MatrixSource = () => Promise<BuildMatrix | null | undefined>;
-interface PrimerView { config: Readonly<Record<string, unknown>> | null; linkShown: (link: PrimerLink) => boolean }
+export interface PrimerView { config: Readonly<Record<string, unknown>> | null; linkShown: (link: PrimerLink) => boolean }
 interface GuideAnswerState {
   answer?: string | string[];
   answers?: string[];
@@ -322,7 +322,7 @@ export async function loadProjectPrimer(base: string, ensureMatrix: MatrixSource
   if (project.current()) setBuilderDocs('PRIMER', primer);
 }
 
-function renderPrimer(doc: Document, primer: PrimerDocument, view: PrimerView, open: ReadonlySet<string>): void {
+export function renderPrimer(doc: Document, primer: PrimerDocument, view: PrimerView, open: ReadonlySet<string>): void {
   const linkHTML = (l: PrimerLink): string => l.href ? externalLinkHTML(l.href, l.label)
     : '<button type="button" data-to="' + escHTML(l.to || '') + '"' + (l.stage ? ' data-stage="' + escHTML(l.stage) + '"' : '') + '>' + escHTML(l.label) + '</button>';
   const itemHTML = (item: PrimerItem): string => {

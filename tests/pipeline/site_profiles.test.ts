@@ -13,7 +13,7 @@ import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } from '../../server/project_files.ts';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
-import { sha256File } from '../../pipeline/builder_bundle_files.ts';
+import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/package_builder_deploy.ts';
 import { chromium, type Page } from 'playwright';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
@@ -321,21 +321,83 @@ test('a withheld option value takes out its choice and the parts only it brings,
   await assert.rejects(withheld({ fan: ['on'] }), /does not ask/);
 });
 
-test('a bundle ships a page and the files it names, and never a model file', () => {
+test('a bundle ships a page, its thumbnail and the files it names, and never a model file', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-download-page-'));
   const pages = path.join(root, 'pages'), out = path.join(root, 'out');
   fs.mkdirSync(path.join(pages, 'tool'), { recursive: true });
   fs.writeFileSync(path.join(pages, 'tool', 'tool.zip'), 'package');
-  const file = { name: 'Tool', path: 'variants/_downloads/tool/tool.zip', bytes: 7, sha256: sha256File(path.join(pages, 'tool', 'tool.zip')) };
-  const page = { format: DOWNLOAD_PAGE_FORMAT, project: 'tool', label: 'Tool', files: [file] };
+  fs.writeFileSync(path.join(pages, 'tool', 'thumbnail.jpg'), 'jpeg');
+  const file = { name: 'Tool', path: 'variants/_downloads/tool/tool.zip', bytes: 7, sha256: sha256File(path.join(pages, 'tool', 'tool.zip')), contents: [{ name: 'tool.sh', note: 'Installer' }] };
+  const primer = { version: 1 as const, title: 'Before you build', lead: 'Check requirements.', sections: [{ id: 'fit', title: 'Compatibility', items: [{ id: 'host', tag: 'Check' as const, title: 'Host', short: 'Needs Linux.' }] }] };
+  const page = { format: DOWNLOAD_PAGE_FORMAT, project: 'tool', label: 'Tool', thumbnail: 'variants/_downloads/tool/thumbnail.jpg', primer, files: [file] };
   fs.writeFileSync(path.join(pages, 'tool.json'), JSON.stringify(page));
-  assert.deepEqual(copyDownloadPages(out, pages), ['variants/_downloads/tool.json', file.path]);
+  assert.deepEqual(copyDownloadPages(out, pages), ['variants/_downloads/tool.json', file.path, page.thumbnail]);
   assert.equal(downloadPageFileProblem(out, 'variants/_downloads/tool.json', ['tool']), null);
+  assert.equal(downloadPageFileProblem(out, page.thumbnail, ['tool']), null);
   assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool.json', [])), /withheld surface data shipped/);
   assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool/part.stl', ['tool'])), /model file shipped/);
+  fs.rmSync(path.join(out, page.thumbnail));
+  assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool.json', ['tool'])), /thumbnail\.jpg is missing/);
+  fs.writeFileSync(path.join(out, page.thumbnail), 'jpeg');
   fs.writeFileSync(path.join(out, file.path), 'changed');
   assert.match(String(downloadPageFileProblem(out, 'variants/_downloads/tool.json', ['tool'])), /not the file the page names/);
   assert.match(downloadPageProblems({ ...page, files: [{ ...file, path: 'variants/_downloads/tool/part.step' }] }, 'tool').join(), /model file/);
+  assert.match(downloadPageProblems({ ...page, thumbnail: 'variants/_downloads/tool/card.glb' }, 'tool').join(), /thumbnail must be an image/);
+  assert.match(downloadPageProblems({ ...page, primer: { version: 2 } }, 'tool').join(), /primer:/);
+  assert.match(downloadPageProblems({ ...page, files: [{ ...file, contents: [{ name: '' }] }] }, 'tool').join(), /contents must list/);
+});
+
+test('buildSite captures a native card for an authored download page with card.glb and never copies the model into pages', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-card-'))), saved = { ...siteHooks }, env = process.env[PROJECTS_ENV];
+  try {
+    const pageDir = path.join(dir, 'tool-page');
+    write(path.join(pageDir, 'files', 'tool.zip'), 'package');
+    const zipHash = sha256File(path.join(pageDir, 'files', 'tool.zip'));
+    write(path.join(pageDir, 'download-page.json'), {
+      format: DOWNLOAD_PAGE_FORMAT, project: 'tool', label: 'Tool',
+      files: [{ name: 'Tool (.zip)', path: 'variants/_downloads/tool/tool.zip', bytes: 7, sha256: zipHash }],
+    });
+    write(path.join(pageDir, 'card.glb'), 'fake-glb-bytes');
+    write(path.join(pageDir, 'card.json'), { thumbnailDir: [-0.1, 0.6, 0.8] });
+    const profileFile = path.join(dir, 'site.json'), out = path.join(dir, 'out'), cache = path.join(dir, 'cache');
+    write(profileFile, { format: 'builder-site-v1', theme: path.relative(dir, FIXTURE_THEME), projects: [{ path: 'tool-page' }] });
+    const captured: unknown[] = [];
+    let pagesDirSeen = '';
+    siteHooks.packager = args => {
+      const idx = args.indexOf('--pages');
+      if (idx >= 0) pagesDirSeen = must(args[idx + 1]);
+      write(path.join(out, 'bundle-manifest.json'), { datasets: [] });
+      const report = args.indexOf('--report');
+      if (report >= 0) write(must(args[report + 1]), { verification: { cards: {} } });
+      return 0;
+    };
+    siteHooks.captureModelCards = async (_bundle, wanted, store) => {
+      captured.push(wanted);
+      for (const card of wanted) {
+        const jpg = 'rendered-jpeg';
+        write(path.join(store, card.project, `${card.inputs}.jpg`), jpg);
+        write(path.join(store, card.project, `${card.inputs}.json`), { dataset: card.project, config: '', inputs: card.inputs, image: sha256Bytes(Buffer.from(jpg)), capturedAt: '2026-12-16T00:00:00Z' });
+      }
+      return [];
+    };
+    assert.equal(await buildSite(profileFile, out, cache), 0);
+    assert.equal(captured.length, 1);
+    const job = (captured[0] as { project: string; model: string; thumbnailDir?: readonly number[] }[])[0];
+    assert.equal(job?.project, 'tool');
+    assert.equal(job?.model, path.join(pageDir, 'card.glb'));
+    assert.deepEqual(job?.thumbnailDir, [-0.1, 0.6, 0.8]);
+    const writtenPage = JSON.parse(fs.readFileSync(path.join(pagesDirSeen, 'tool.json'), 'utf8')) as { thumbnail?: string };
+    assert.equal(writtenPage.thumbnail, 'variants/_downloads/tool/thumbnail.jpg');
+    assert.ok(fs.existsSync(path.join(pagesDirSeen, 'tool', 'thumbnail.jpg')));
+    assert.equal(fs.existsSync(path.join(pagesDirSeen, 'tool', 'card.glb')), false, 'card.glb never enters pagesDir');
+    captured.length = 0;
+    assert.equal(await buildSite(profileFile, out, cache), 0, 'warm store reuses the proven capture');
+    assert.equal(captured.length, 0);
+  } finally {
+    Object.assign(siteHooks, saved);
+    if (env === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = env;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a page carries the copy of the options it offers and the names of its own lines', async () => {
@@ -442,18 +504,85 @@ test('a hybrid configured page also shows its files, notes and related links', a
     const seen = await tab.evaluate(() => ({
       lead: document.querySelector('#delivHd .lead')?.textContent,
       csv: document.getElementById('dlBom')?.textContent?.trim(),
-      fileLink: document.querySelector('.delivcol-side .dlfile a.dlget')?.textContent,
-      fileHref: document.querySelector('.delivcol-side .dlfile a.dlget')?.getAttribute('href'),
-      noteHeading: document.querySelector('.delivcol-side .dlnotes .dlh3')?.textContent,
-      relatedLink: document.querySelector('.delivcol-side .dlnotes a')?.getAttribute('href'),
+      fileLink: document.querySelector('.delivcol-side .delivsec a.cfgdone')?.textContent?.trim(),
+      fileHref: document.querySelector('.delivcol-side .delivsec a.cfgdone')?.getAttribute('href'),
+      headings: [...document.querySelectorAll('.delivcol-side .delivsec .delivhead h3')].map(el => el.textContent?.trim()),
+      relatedLink: document.querySelector('.delivcol-side .delivsec .pkglist a')?.getAttribute('href'),
     }));
     assert.equal(seen.lead, 'Custom page intro.');
     assert.equal(seen.csv, 'Download BOM (.csv)');
     assert.equal(seen.fileLink, 'Release notes');
     assert.match(seen.fileHref ?? '', /variants\/_downloads\/demo\/notes\.zip$/);
-    assert.equal(seen.noteHeading, 'Included');
+    assert.ok(seen.headings.includes('Included'));
     assert.equal(seen.relatedLink, 'https://example.invalid/demo');
   }, extra);
+});
+
+test('a file-only page with a primer opens on Before you build and switches to the native Download surface', async () => {
+  const zipBody = Buffer.from('PK\x05\x06' + '\0'.repeat(18));
+  const pageDoc = {
+    format: DOWNLOAD_PAGE_FORMAT, project: 'demo', label: 'Demo Module',
+    intro: 'Download the Klipper module package and check its SHA-256.',
+    primer: {
+      version: 1, title: 'Before you build', lead: 'Check printer requirements and install steps before downloading.',
+      glance: [{ label: 'Firmware', value: 'Klipper or Kalico' }],
+      help: [{ label: 'Community Discord', href: 'https://example.invalid/discord', note: 'Ask before installing' }],
+      sections: [{
+        id: 'overview', title: 'Overview',
+        items: [{
+          id: 'fit', tag: 'Check', title: 'Printer requirements', short: 'AWD CoreXY with a toolhead accelerometer.',
+          body: 'Runs a short sweep with both motor pairs and calculates belt tension.',
+          links: [{ label: 'Open Download', to: 'deliv' }],
+        }],
+      }],
+    },
+    files: [{
+      name: 'Demo Module (.zip)', path: 'variants/_downloads/demo/demo.zip', bytes: zipBody.length, sha256: sha256Bytes(zipBody),
+      note: 'Module 1.0 · verified package',
+      contents: [{ name: 'install.sh', note: 'Installer script' }, { name: 'README.txt', note: 'Setup reference' }],
+    }],
+  };
+  const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'];
+  const html = '<!doctype html><html class="dev-pointer"><head><script type="importmap">'
+    + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
+    + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
+    + '</head><body class="m-ui-root"><script type="module">const entry="/builder/downloads-entry.js";(await import(entry)).bootDownloads("demo");</script></body></html>';
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost'), file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname));
+    if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
+    if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(pageDoc)); return; }
+    if (url.pathname === '/variants/_downloads/demo/demo.zip') { response.setHeader('Content-Type', 'application/zip'); response.end(zipBody); return; }
+    if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
+    response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
+    response.end(fs.readFileSync(file));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const address = server.address();
+    assert(address && typeof address !== 'string');
+    const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await tab.goto(`http://127.0.0.1:${String(address.port)}/#demo`);
+    await tab.waitForSelector('body.booted.primer #primerSections details.bomcat');
+    assert.equal(await tab.locator('#primerHd .k').textContent(), 'Before you build');
+    assert.equal(await tab.locator('#primerGo').textContent(), 'Go to Download');
+    assert.deepEqual(await tab.locator('#primerTop .journey .jstep .jlbl').allTextContents(), ['Plan', 'Download']);
+    await tab.locator('#primerSections details.bomcat summary').click();
+    assert.equal(await tab.locator('#primerSections details.bomcat').evaluate(el => (el as HTMLDetailsElement).open), true);
+    await tab.locator('#primerGo').click();
+    await tab.waitForSelector('body.booted.deliv #dlPkg');
+    assert.equal(new URL(tab.url()).hash, '#demo/deliverables');
+    assert.equal(await tab.locator('#bomCount').textContent(), '2 files');
+    assert.match(await tab.locator('#pkgList').innerText(), /demo\.zip/);
+    const [download] = await Promise.all([tab.waitForEvent('download'), tab.locator('#dlPkg').click()]);
+    assert.equal(download.suggestedFilename(), 'demo.zip');
+    await tab.locator('#delivHd .crumbs a.clink', { hasText: 'Demo Module' }).click();
+    await tab.waitForSelector('body.booted.primer #primerGo');
+    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally {
+    await browser.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
 
 test('on a phone the Configure options of a page come before its bill of materials', async () => {

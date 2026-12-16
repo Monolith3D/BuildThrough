@@ -37,7 +37,7 @@ interface BasePart {
 }
 interface BaseRecord { label: string; printer: string; parts?: BasePart[] }
 type Bases = Record<string, BaseRecord>;
-type PageTile = Pick<DownloadPage, 'project' | 'label' | 'intro'>;
+type PageTile = Pick<DownloadPage, 'project' | 'label' | 'intro' | 'thumbnail'>;
 interface PickItem {
   id: string;
   label: string;
@@ -104,7 +104,7 @@ export function pickItems(all: Bases, projects: string[] = [], pages: PageTile[]
     const ds = datasetFor(project), base = String(ds?.base || '');
     items.push({ id: project, label: String(PROJECTS[project]?.label || ds?.label || project), note: String(ds?.description || ''), cover: base ? thumbnailUrl(base, 0) : '', part: '', bases: [], requires: [], project });
   }
-  for (const page of pages) items.push({ id: page.project, label: page.label, note: page.intro || '', cover: '', part: '', bases: [], requires: [], project: page.project });
+  for (const page of pages) items.push({ id: page.project, label: page.label, note: page.intro || '', cover: page.thumbnail ? runtimeResourceURL(page.thumbnail) : '', part: '', bases: [], requires: [], project: page.project });
   return items;
 }
 
