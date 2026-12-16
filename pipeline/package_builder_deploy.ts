@@ -535,7 +535,7 @@ export function registryWithPartNames(registry: Registry): Registry {
 
 export function builderSettings(registry: Registry, settings: Dict | null = null, flags: Record<string, boolean> | null = null): Dict {
   const source = builderFile(packagerConfig.ROOT, 'settings');
-  const document: Dict = settings !== null ? deepCopy(settings) : fs.existsSync(source) ? settingsWithProjects(readJsonText(source) as Dict) : settingsSkeleton();
+  const document: Dict = settings !== null ? deepCopy(settings) : settingsWithProjects(fs.existsSync(source) ? readJsonText(source) as Dict : settingsSkeleton());
   const entries = datasetEntries(registry);
   const projectIds = new Set(entries.map(([id, row]) => projectOf(id, row)));
   const allowed = new Set([...projectIds, ...entries.map(([, row]) => String(row.seq)), ...entries.map(([id]) => id)]);
