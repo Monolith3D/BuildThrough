@@ -77,7 +77,7 @@ export function parseBuilderHash(hash: string): BuilderRoute | null {
   }
   if (!route.code) {
     const word = parts[i]?.toLowerCase();
-    if (word === 'configure' || word === 'about' || word === 'primer') route.view = must(VIEW_WORDS[word], 'view word ' + word);
+    if (word === 'configure' || word === 'about' || word === 'primer' || word === 'deliverables') route.view = must(VIEW_WORDS[word], 'view word ' + word);
     return route;
   }
   if (i < parts.length) {
@@ -129,7 +129,7 @@ export function formatBuilderHash(route: Partial<BuilderRoute>): string {
     if (code) parts.push(code);
     return '#' + parts.map(encodeSegment).join('/');
   }
-  if (!code && (route.view === 'config' || route.view === 'about' || route.view === 'primer')) parts.push(must(WORD_OF_VIEW[route.view], 'word of view ' + route.view));
+  if (!code && (route.view === 'config' || route.view === 'about' || route.view === 'primer' || route.view === 'deliv')) parts.push(must(WORD_OF_VIEW[route.view], 'word of view ' + route.view));
   if (code) {
     parts.push(code);
     const view = route.view || 'builder';

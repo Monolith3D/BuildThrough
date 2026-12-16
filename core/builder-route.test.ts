@@ -163,8 +163,8 @@ test('stage slugs', () => {
 
 // Configure and About are addressable before a configuration exists, without
 // changing how unconfigured stage slugs or configured/composed addresses read.
-test('Configure, About and Primer are addressable before and after configuration', () => {
-  for(const [word,view] of [['configure','config'],['about','about'],['primer','primer']]){
+test('Configure, About, Primer and Deliverables are addressable before and after configuration', () => {
+  for(const [word,view] of [['configure','config'],['about','about'],['primer','primer'],['deliverables','deliv']]){
     const hash='#alpha/'+word;
     assert.deepEqual(parseBuilderHash(hash),{project:'alpha',code:'',view,stage:'',step:0,page:0});
     assert.equal(formatBuilderHash(must(parseBuilderHash(hash),'route')),hash);

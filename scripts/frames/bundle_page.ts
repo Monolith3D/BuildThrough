@@ -11,7 +11,7 @@ export const BUNDLE_BROWSER_ARGS = process.platform === 'linux' ? ['--use-gl=ang
 const BOOT_SECONDS = 180;
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2' };
 
-export async function serveFolder(root: string): Promise<{ base: string; close: () => void }> {
+export async function serveFolder(root: string, extras: ReadonlyMap<string, string> = new Map()): Promise<{ base: string; close: () => void }> {
   const server = createServer((req, res) => {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -19,8 +19,9 @@ export async function serveFolder(root: string): Promise<{ base: string; close: 
         return;
       }
       const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
-      const file = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-      const info = file.startsWith(root + path.sep) ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
+      const extra = extras.get(pathname);
+      const file = extra ? path.resolve(extra) : path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+      const info = (extra || file.startsWith(root + path.sep)) ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
       if (!info?.isFile()) {
         res.writeHead(404).end();
         return;

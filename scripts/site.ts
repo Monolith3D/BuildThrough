@@ -4,20 +4,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DOWNLOADS_SURFACE, downloadFilesDir, downloadPageProblems } from '../core/download-page.ts';
+import { PROJECT_THUMBNAIL_NAME, cardRecordProves } from '../core/project-card-record.ts';
+import { sha256Bytes, sha256File } from '../pipeline/builder_bundle_files.ts';
+import * as builderDataAssets from '../pipeline/builder_data_assets.ts';
+import * as builderRuntimeAssets from '../pipeline/builder_runtime_assets.ts';
 import * as dsreg from '../pipeline/dataset_registry.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { mergeLocalBuilderSettings } from '../server/dataset_documents.ts';
 import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
 import { isObject } from '../server/json_value.ts';
-import { BUILDER_FILES, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders, projectsRoots, settingsWithProjects, spec } from '../server/project_files.ts';
+import { BUILDER_FILES, DATA_DIR, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders, projectsRoots, settingsWithProjects, spec } from '../server/project_files.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/theme.ts';
 import { PLUGINS_ENV, loadPlugins } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { dumps, parse } from '../server/storage_json.ts';
 import { writeProjectPage, type WithheldOptions } from './download_page.ts';
-import type { WantedCard } from './frames/project_cards.ts';
+import type { WantedCard, WantedModelCard } from './frames/project_cards.ts';
 import { gitText } from './script_utils.ts';
 
 type Row = Record<string, unknown>;
@@ -25,6 +29,8 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const PACKAGER = path.join(ROOT, 'pipeline', 'package_builder_deploy.ts');
 export const PROFILE_FORMAT = 'builder-site-v1';
 export const PAGE_DOCUMENT = 'download-page.json';
+export const PAGE_CARD_MODEL = 'card.glb';
+export const PAGE_CARD_CONFIG = 'card.json';
 export const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const SWITCHES = ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'deployFlags', 'withheldOptions'];
@@ -43,6 +49,7 @@ export const siteHooks = {
   git: (args: string[]): string => gitText(args, { maxBuffer: 1 << 26 }).trim(),
   packager: (args: string[], env?: NodeJS.ProcessEnv): number => spawnSync(process.execPath, [PACKAGER, ...args], { cwd: ROOT, stdio: 'inherit', ...(env ? { env } : {}) }).status ?? 1,
   captureCards: async (bundle: string, wanted: WantedCard[], store: string): Promise<unknown> => (await import('./frames/project_cards.ts')).captureCards(bundle, wanted, store),
+  captureModelCards: async (bundle: string, wanted: WantedModelCard[], store: string): Promise<unknown> => (await import('./frames/project_cards.ts')).captureModelCards(bundle, wanted, store),
 };
 
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -216,6 +223,121 @@ function missingCards(report: string, settings: Row): WantedCard[] {
   });
 }
 
+function readCardConfig(file: string): { thumbnailDir?: readonly [number, number, number]; materials?: Record<string, string> } {
+  if (!fs.existsSync(file)) return {};
+  const doc = readJson(file);
+  if (!isObject(doc)) throw new Error(`${file}: must be a JSON object`);
+  const unknown = Object.keys(doc).filter(k => k !== 'thumbnailDir' && k !== 'materials');
+  if (unknown.length) throw new Error(`${file}: unknown fields: ${unknown.join(', ')}`);
+  const out: { thumbnailDir?: readonly [number, number, number]; materials?: Record<string, string> } = {};
+  if (doc['thumbnailDir'] !== undefined) {
+    const dir = doc['thumbnailDir'];
+    if (!Array.isArray(dir) || dir.length !== 3 || !dir.every(v => typeof v === 'number' && Number.isFinite(v)) || !dir.some(v => v !== 0)) {
+      throw new Error(`${file}: thumbnailDir must be three finite numbers, not all zero`);
+    }
+    out.thumbnailDir = [dir[0] as number, dir[1] as number, dir[2] as number];
+  }
+  if (doc['materials'] !== undefined) {
+    const mats = doc['materials'];
+    if (!isObject(mats) || !Object.values(mats).every(nonEmptyStr)) throw new Error(`${file}: materials must map material names to Builder material keys`);
+    out.materials = Object.fromEntries(Object.entries(mats).sort(([a], [b]) => a < b ? -1 : 1)) as Record<string, string>;
+  }
+  return out;
+}
+
+function modelCardInputs(out: string, card: { model: string; thumbnailDir?: readonly [number, number, number]; materials?: Record<string, string> }, settings: Row): string {
+  const runtime = builderRuntimeAssets.identity(out);
+  const codeFiles = runtime
+    ? Object.fromEntries(Object.entries(runtime.files).filter(([k]) => !k.startsWith(DATA_DIR) && k !== 'builder-version.json').sort(([a], [b]) => a < b ? -1 : 1))
+    : {};
+  const dataFiles = builderDataAssets.identity(out)?.files ?? {};
+  const lookPath = path.join(out, BUILDER_FILES.globalLook);
+  const globalLook = dataFiles[BUILDER_FILES.globalLook] ?? (fs.existsSync(lookPath) ? sha256File(lookPath) : null);
+  return sha256Bytes(Buffer.from(dumps({
+    model: sha256File(card.model),
+    thumbnailDir: card.thumbnailDir ?? null,
+    materials: card.materials ?? null,
+    cfgCameraDir: settings['cfgCameraDir'] ?? null,
+    globalLook,
+    codeFiles,
+  }, { separators: [',', ':'], ensureAscii: false })));
+}
+
+function provenStoreCard(store: string, project: string, inputs: string): string | null {
+  const image = path.join(store, project, `${inputs}.jpg`);
+  const record = path.join(store, project, `${inputs}.json`);
+  try {
+    return fs.existsSync(image) && fs.existsSync(record) && cardRecordProves(readJson(record), inputs, sha256File(image)) ? image : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface AuthoredModelCard {
+  project: string;
+  folder: string;
+  model: string;
+  thumbnailDir?: readonly [number, number, number];
+  materials?: Record<string, string>;
+}
+
+export function prepareAuthoredPages(authored: readonly string[], pagesDir: string): { pages: string[]; modelCards: AuthoredModelCard[] } {
+  const pages: string[] = [];
+  const modelCards: AuthoredModelCard[] = [];
+  for (const folder of authored) {
+    const page = readJson(path.join(folder, PAGE_DOCUMENT)) as { project?: string; thumbnail?: string; files?: { path: string }[] };
+    const project = String(page.project);
+    const problems = downloadPageProblems(page, project);
+    if (problems.length) throw new Error(`${path.join(folder, PAGE_DOCUMENT)}: ${problems.join('; ')}`);
+    fs.mkdirSync(path.join(pagesDir, project), { recursive: true });
+    fs.copyFileSync(path.join(folder, PAGE_DOCUMENT), path.join(pagesDir, `${project}.json`));
+    for (const file of page.files ?? []) {
+      const name = file.path.slice(downloadFilesDir(project).length);
+      fs.copyFileSync(path.join(folder, 'files', name), path.join(pagesDir, project, name));
+    }
+    if (typeof page.thumbnail === 'string') {
+      const name = page.thumbnail.slice(downloadFilesDir(project).length);
+      const src = path.join(folder, 'files', name);
+      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(pagesDir, project, name));
+    }
+    const cardModel = path.join(folder, PAGE_CARD_MODEL);
+    if (fs.existsSync(cardModel)) {
+      const config = readCardConfig(path.join(folder, PAGE_CARD_CONFIG));
+      modelCards.push({ project, folder, model: cardModel, ...config });
+    }
+    pages.push(project);
+  }
+  return { pages, modelCards };
+}
+
+export function resolveModelCards(out: string, cards: readonly AuthoredModelCard[], settings: Row, store: string): { all: WantedModelCard[]; missing: WantedModelCard[] } {
+  const all: WantedModelCard[] = cards.map(card => ({
+    project: card.project,
+    model: card.model,
+    inputs: modelCardInputs(out, card, settings),
+    ...(card.thumbnailDir ? { thumbnailDir: card.thumbnailDir } : {}),
+    ...(card.materials ? { materials: card.materials } : {}),
+  }));
+  return { all, missing: all.filter(job => !provenStoreCard(store, job.project, job.inputs)) };
+}
+
+export function placeModelCards(pagesDir: string, jobs: readonly WantedModelCard[], store: string): string[] {
+  const missing: string[] = [];
+  for (const job of jobs) {
+    const proven = provenStoreCard(store, job.project, job.inputs);
+    if (!proven) {
+      missing.push(job.project);
+      continue;
+    }
+    fs.copyFileSync(proven, path.join(pagesDir, job.project, PROJECT_THUMBNAIL_NAME));
+    const pageFile = path.join(pagesDir, `${job.project}.json`);
+    const pageDoc = readJson(pageFile) as Row;
+    pageDoc['thumbnail'] = `${downloadFilesDir(job.project)}${PROJECT_THUMBNAIL_NAME}`;
+    fs.writeFileSync(pageFile, dumps(pageDoc, { indent: 2, ensureAscii: false }) + '\n');
+  }
+  return missing;
+}
+
 export async function buildSite(profileFile: string, out: string, cache: string): Promise<number> {
   configureProjects([]);
   const profile = readProfile(profileFile);
@@ -245,19 +367,8 @@ export async function buildSite(profileFile: string, out: string, cache: string)
     pages.push(written.project);
     process.stdout.write(`page ${written.project}: ${written.report.lines} lines, no model and no file link\n`);
   }
-  for (const folder of authored) {
-    const page = readJson(path.join(folder, PAGE_DOCUMENT)) as { project?: string; files?: { path: string }[] };
-    const project = String(page.project);
-    const problems = downloadPageProblems(page, project);
-    if (problems.length) throw new Error(`${path.join(folder, PAGE_DOCUMENT)}: ${problems.join('; ')}`);
-    fs.mkdirSync(path.join(pagesDir, project), { recursive: true });
-    fs.copyFileSync(path.join(folder, PAGE_DOCUMENT), path.join(pagesDir, `${project}.json`));
-    for (const file of page.files ?? []) {
-      const name = file.path.slice(downloadFilesDir(project).length);
-      fs.copyFileSync(path.join(folder, 'files', name), path.join(pagesDir, project, name));
-    }
-    pages.push(project);
-  }
+  const { pages: authoredPages, modelCards: authoredModelCards } = prepareAuthoredPages(authored, pagesDir);
+  pages.push(...authoredPages);
   const folders = listed.filter(f => !authored.includes(f) && !paged.some(p => p.folder === f));
   for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation', 'withheldSurfacePaths', 'unlistedSurfaces']) {
     const map = settings[key];
@@ -279,12 +390,29 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const runPackager = (args: string[]): number => packagerEnv ? siteHooks.packager(args, packagerEnv) : siteHooks.packager(args);
   if (runPackager(packaging) !== 0) return 1;
   const wanted = missingCards(report, settings);
-  if (wanted.length) {
-    try {
-      await siteHooks.captureCards(out, wanted, store);
-      for (const card of wanted) process.stdout.write(`card ${card.dataset}: captured into ${path.join(store, card.dataset, card.inputs)}.jpg (its record beside it)\n`);
-    } catch (error) {
-      process.stderr.write(`site.ts: rendering project picker thumbnails for ${wanted.map(c => c.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  const { all: modelJobs, missing: missingModelJobs } = resolveModelCards(out, authoredModelCards, settings, store);
+  if (wanted.length || modelJobs.length) {
+    if (wanted.length) {
+      try {
+        await siteHooks.captureCards(out, wanted, store);
+        for (const card of wanted) process.stdout.write(`card ${card.dataset}: captured into ${path.join(store, card.dataset, card.inputs)}.jpg (its record beside it)\n`);
+      } catch (error) {
+        process.stderr.write(`site.ts: rendering project picker thumbnails for ${wanted.map(c => c.dataset).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+        return 1;
+      }
+    }
+    if (missingModelJobs.length) {
+      try {
+        await siteHooks.captureModelCards(out, missingModelJobs, store);
+        for (const card of missingModelJobs) process.stdout.write(`card ${card.project}: captured into ${path.join(store, card.project, card.inputs)}.jpg (its record beside it)\n`);
+      } catch (error) {
+        process.stderr.write(`site.ts: rendering project picker thumbnails for ${missingModelJobs.map(c => c.project).join(', ')} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+        return 1;
+      }
+    }
+    const unplaced = placeModelCards(pagesDir, modelJobs, store);
+    if (unplaced.length) {
+      process.stderr.write(`site.ts: no current project picker thumbnail placed for ${unplaced.join(', ')} after rendering it\n`);
       return 1;
     }
     if (runPackager(packaging) !== 0) return 1;

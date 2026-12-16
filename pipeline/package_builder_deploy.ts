@@ -771,6 +771,13 @@ export function copyDownloadPages(outDir: string, pagesDir: string): string[] {
       copyTo(from, path.join(outDir, relative));
       written.push(relative);
     }
+    if (isObject(page) && typeof page.thumbnail === 'string') {
+      const relative = page.thumbnail;
+      const from = path.join(pagesDir, project, relative.slice(downloadFilesDir(project).length));
+      if (!isRegularFile(from) || MODEL_FILE.test(relative)) throw new OperationError(`download page ${project}: ${relative} is missing or not an image`);
+      copyTo(from, path.join(outDir, relative));
+      written.push(relative);
+    }
   }
   return written;
 }
@@ -793,6 +800,11 @@ export function downloadPageFileProblem(outDir: string, relative: string, pages:
     const filePath = String(file.path);
     const shipped = [path.join(outDir, filePath), ...runtimeIds.map(id => path.join(runtimeDir, id, filePath))].find(isRegularFile);
     if (!shipped || sha256File(shipped) !== file.sha256 || fs.statSync(shipped).size !== file.bytes) problems.push(`${filePath} is not the file the page names`);
+  }
+  if (isObject(page) && typeof page.thumbnail === 'string') {
+    const thumbPath = page.thumbnail;
+    const shipped = [path.join(outDir, thumbPath), ...runtimeIds.map(id => path.join(runtimeDir, id, thumbPath))].find(isRegularFile);
+    if (!shipped || MODEL_FILE.test(thumbPath)) problems.push(`${thumbPath} is missing`);
   }
   return problems.length ? `download page refused: ${relative}: ${problems.join('; ')}` : null;
 }
