@@ -1,3 +1,4 @@
+import { projectRecords } from './project-links.js';
 import { ST, type TimerId } from './state.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -449,7 +450,7 @@ function readRememberedTabs(): Record<string, string> {
   try {
     if (typeof localStorage === 'undefined') return {};
     const raw: unknown = JSON.parse(localStorage.getItem(LSCONFIG_TAB) || '{}');
-    return isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+    return isRecord(raw) ? projectRecords(Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string'))) : {};
   } catch (_) { return {}; }
 }
 const rememberedTab = () => {

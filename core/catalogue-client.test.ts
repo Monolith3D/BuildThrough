@@ -19,3 +19,15 @@ test('valid persisted cache works offline; corrupt cache never blocks BOM', asyn
   assert.equal((await createCatalogueClient(offline, { getItem: () => JSON.stringify(snapshot), setItem: () => {} })())?.revision, 'one');
   assert.equal(await createCatalogueClient(offline, { getItem: () => '{', setItem: () => {} })(), null);
 });
+
+test('a cached binding for a former name still finds the component offline', async () => {
+  const { installProjectLinks } = await import('./project-links.js');
+  const { catalogueDetail } = await import('./catalogue.js');
+  installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['sample'] }]);
+  try {
+    const doc = { ...snapshot, records: [{ id: 'item', kind: 'part', name: 'Bolt', offers: [], githubSources: [], resources: [], images: [] }],
+      bindings: [{ projectId: 'sample', componentId: 'native', catalogueId: 'item' }] };
+    const client = createCatalogueClient(async () => { throw new Error('offline'); }, { getItem: () => JSON.stringify(doc), setItem() {} });
+    assert.equal(catalogueDetail(await client(), 'a1', { componentId: 'native' })?.id, 'item');
+  } finally { installProjectLinks([]); }
+});

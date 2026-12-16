@@ -152,6 +152,7 @@ export async function writeProjectPage(folder: string, out: string, options: Pag
   });
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${project}.json`);
+  for (const key of ['slug', 'previousSlugs']) if (Object.hasOwn(registry, key)) Object.assign(page, { [key]: registry[key] });
   fs.writeFileSync(file, dumps(page, { ensureAscii: false }) + '\n');
   return { file, project, report };
 }

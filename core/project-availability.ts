@@ -1,3 +1,4 @@
+import { projectRecords } from './project-links.js';
 import { PROJECTS } from './projects.js';
 import { SETTINGS_STATE } from './state-settings.js';
 import { isLocalReview } from './deploy-flags.js';
@@ -13,7 +14,7 @@ function loadProjectAvailability(): Record<string, boolean> {
     if (typeof localStorage === 'undefined') return {};
     const raw = JSON.parse(localStorage.getItem(LSPROJECTS) || '{}');
     return raw && typeof raw === 'object' && !Array.isArray(raw)
-      ? Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'))
+      ? projectRecords(Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')))
       : {};
   } catch (_) { return {}; }
 }

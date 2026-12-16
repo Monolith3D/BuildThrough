@@ -1,6 +1,8 @@
+import type { ProjectLink } from './dataset-schema.js';
 type BoolMap = Record<string, boolean>;
 export interface BuilderSettingsDocument {
   version: number;
+  pageLinks?: ProjectLink[];
   _rev: number;
   projectAvailability: BoolMap;
   phaseSurfaces: Record<string, BoolMap>;

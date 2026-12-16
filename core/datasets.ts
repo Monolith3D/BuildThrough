@@ -1,15 +1,14 @@
 import REGISTRY from './datasets.registry.json' with { type: 'json' };
 
 import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PRINTER_ROLES, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
-import type { DerivedKey } from './dataset-schema.js';
+import type { DerivedKey, ProjectLink } from './dataset-schema.js';
 import { asRecord } from './doc-check.js';
 
 const DOCUMENTS_DIR = 'variants/';
 type DatasetGenerator = typeof GENERATORS[number];
 interface DatasetCompose { provides?: string[]; mounts?: string[] }
 
-interface DatasetRegistryRow {
-  project: string;
+interface DatasetRegistryRow extends ProjectLink {
   projectLabel: string;
   label: string;
   manifest: string;

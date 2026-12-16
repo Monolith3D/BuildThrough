@@ -25,6 +25,10 @@
   function load() {
     try {
       var raw = window.localStorage.getItem(key);
+      var former = (document.body.getAttribute('data-former-builds') || '').split(' ');
+      for (var i = 0; raw === null && i < former.length; i++) {
+        if (former[i]) raw = window.localStorage.getItem(PREFIX + former[i]);
+      }
       var parsed = raw ? JSON.parse(raw) : null;
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch (e) {

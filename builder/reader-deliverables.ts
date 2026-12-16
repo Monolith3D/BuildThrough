@@ -1,3 +1,4 @@
+import { projectKeys } from '../core/project-links.js';
 import { fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { ST } from '../core/state.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
@@ -350,7 +351,7 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   return Object.freeze({
     stylesheetHrefs: Object.freeze(stylesheetHrefs), head, body, strip, mark, lockupId, lockupHref,
     thumbShot, thumbFallbackUrl: base ? thumbnailUrl(base, SETTINGS_STATE.BUILDER_SETTINGS?._rev || 0) : '',
-    projectLabel: names.label, title: names.title, buildId: activeBuildId,
+    projectLabel: names.label, title: names.title, buildId: activeBuildId, formerBuilds: projectKeys(activeBuildId).slice(1),
   });
 }
 
@@ -387,6 +388,7 @@ async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, l
   const out = (el: HTMLElement | null): string => el ? el.outerHTML : '';
   return '<!doctype html>\n<html lang="en" class="dev-pointer pkgsheet"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'
     + esc(sheet.title || THEME.prefix || THEME.name) + '</title><style>' + cssParts.join('\n') + '\n' + markCss + '</style></head><body class="m-ui-root deliv"'
+    + (sheet.formerBuilds.length ? ' data-former-builds="' + esc(sheet.formerBuilds.join(' ')) + '"' : '')
     + (sheet.buildId ? ' data-package-build="' + esc(sheet.buildId) + '"' : '') + '><div class="app"><div class="stage"><div id="delivPanel" class="builder-page">'
     + shareHtml + out(sheet.head) + out(sheet.strip) + out(sheet.body) + '</div></div></div>'
     + '<script>document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){var t=b.getAttribute("data-copy");var say=function(ok){var o=b.textContent;b.textContent=ok?"Copied \\u2713":"Copy failed";setTimeout(function(){b.textContent=o;},1400);};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){say(true);},function(){say(false);});return;}try{window.prompt("Copy this link:",t);say(true);}catch(e){say(false);}});});<\/script>'

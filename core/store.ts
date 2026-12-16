@@ -1,3 +1,4 @@
+import { projectRecords, storedDatasetId } from './project-links.js';
 import { PLAYER_STATE } from './state-player.js';
 import { AUTHORED_STATE } from './state-authored.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -123,7 +124,9 @@ export function readStore(): ProgressStore {
     const now = progressStamp();
     if (Number(stamp.rev) !== now.rev || String(stamp.bundle) !== now.bundle) return emptyStore();
   }
-  return migrateStore(raw) || emptyStore();
+  const store = migrateStore(raw) || emptyStore();
+  store.builds = projectRecords(store.builds, storedDatasetId);
+  return store;
 }
 
 function writeStore(mut: (store: ProgressStore) => void) {

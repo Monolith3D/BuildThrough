@@ -66,3 +66,35 @@ test('a newer form revision and empty answers keep nothing', () => {
   assert.equal(saveGuideProgress(), true);
   assert.equal(Object.keys(storedProgress().scopes).length, 0);
 });
+
+test('form answers follow a renamed project and dataset until reset', async () => {
+  const { installProjectLinks } = await import('./project-links.js');
+  installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['sample-project'] }]);
+  try {
+    seed();
+    setConfiguration('guideAnswers', { goal: 'reuse' });
+    saveGuideProgress();
+    seed();
+    setProject('projKey', 'a1');
+    setProject('dsKey', 'a1');
+    assert.equal(restoreGuideProgress(), true);
+    assert.equal(CONFIGURATION_STATE.guideAnswers.goal, 'reuse');
+    resetGuideProgress();
+    setConfiguration('_guideProgressRestoredScope', '');
+    assert.equal(restoreGuideProgress(), false);
+  } finally { installProjectLinks([]); }
+});
+
+test('a project can change id while keeping its original dataset', async () => {
+  const { installProjectLinks } = await import('./project-links.js');
+  const row = { id: 'sample-project', project: 'a1', slug: 'sample-project' };
+  seed();
+  setConfiguration('guideAnswers', { goal: 'reuse' });
+  saveGuideProgress();
+  installProjectLinks([row]);
+  try {
+    seed();
+    setProject('projKey', 'a1');
+    assert.equal(restoreGuideProgress(), true);
+  } finally { installProjectLinks([]); }
+});

@@ -1,3 +1,4 @@
+import { projectKeys } from '../core/project-links.js';
 import { CONFIGURE_START_NOTE, configureTile } from './configure-tile.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
@@ -119,10 +120,11 @@ export const deliverablesFacts = (mode: string): string => mode === 'supplementa
 const tcopy = (id: string, key: 'title' | 'note', fb: string) => copyText('builder.tile.' + id, key, fb);
 const appliedDimensions = () => matrixDimensions(MATRIX_STATE.MAT).filter(dim => dimensionApplies(dim, CONFIGURATION_STATE.treeCfg) && fieldInBuild(MATRIX_STATE.MAT, dim, CONFIGURATION_STATE.treeCfg));
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
-const downloadKey = (): string => 'monolith.builder.download-opened:' + String(PROJECT_STATE.projKey || '') + ':' + String(currentBuildId() || '');
+const downloadKey = (project = PROJECT_STATE.projKey || '', build = currentBuildId() || ''): string => 'monolith.builder.download-opened:' + project + ':' + build;
 const downloadOpened = (): boolean => {
   try {
-    return localStorage.getItem(downloadKey()) === '1';
+    const builds = projectKeys(currentBuildId() || '');
+    return projectKeys(PROJECT_STATE.projKey || '').some(id => builds.some(build => localStorage.getItem(downloadKey(id, build)) === '1'));
   } catch (_) {
     return false;
   }
