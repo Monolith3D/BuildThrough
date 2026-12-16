@@ -52,7 +52,7 @@ export function validateOptionCopy(datasetId: string, matrixPath: string, copyPa
 export function validateDataset(datasetId: string, registry: dsreg.Registry): Dict[] {
   const ds = dsreg.paths(datasetId, registry), issues: Dict[] = [];
   for (const [label, target] of [['manifest', ds.manifest], ['geometry', ds.glb], ['appearances', ds.appearances]] as const) {
-    if (!fs.existsSync(target)) issues.push(issue('missing_input', `${datasetId}: ${label} missing`, { path: dsreg.relToBuilder(target) }));
+    if (!fs.existsSync(target)) issues.push(issue('missing_input', `${datasetId}: ${label} missing`, { path: dsreg.pathForReport(target) }));
   }
   if (issues.length) return issues;
   let manifest: unknown;
@@ -84,7 +84,7 @@ export function validateDataset(datasetId: string, registry: dsreg.Registry): Di
   for (const [name, enabled] of Object.entries(ds.derived)) {
     if (!enabled) continue;
     const target = ds.derivedFile(name);
-    if (!fs.existsSync(target)) issues.push(issue('missing_derived', `${datasetId}: ${name} missing`, { path: dsreg.relToBuilder(target) }));
+    if (!fs.existsSync(target)) issues.push(issue('missing_derived', `${datasetId}: ${name} missing`, { path: dsreg.pathForReport(target) }));
     else artifacts.set(name, target);
   }
   for (const message of refreshDerivedData.validateGenerated(datasetId, { manifestPath: ds.manifest, glbPath: ds.glb, artifacts })) issues.push(issue('derived_mismatch', message));

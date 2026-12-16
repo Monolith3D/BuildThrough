@@ -9,6 +9,7 @@ import * as native from '../../pipeline/check_dataset_native.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as derived from '../../pipeline/refresh_derived_data.ts';
 import { at } from '../../server/checked.ts';
+import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, foldProject } from '../../server/project_files.ts';
 
 type Dict = Record<string, unknown>;
 /** The glTF keys this fixture writes. */
@@ -23,6 +24,8 @@ interface ManifestDoc { assembly: { parts: { occId?: string; geomId?: string }[]
 interface GlbSummary { generatedMembers: { geometries: number } }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+/** The engine's synthetic enclosure project, whose model files a project folder borrows. */
+const FIXTURE = path.join(import.meta.dirname, '..', 'fixtures', 'enclosure', 'projects', 'enclosure');
 
 /** A GLB with one triangle mesh per name, each on a node of the same name. */
 function writeMeshesGlb(target: string, names: string[]): void {
@@ -152,6 +155,25 @@ test('native identities pass, and a missing identity fails', () => withTemp('bui
     fs.writeFileSync(paths.manifest, JSON.stringify(document));
     assert.ok(native.validateDataset('sample-project', registry).some(issue => issue.code === 'manifest_identity'));
   });
+}));
+
+test('a project folder outside the checkout reports its missing files instead of failing', () => withTemp('builder-native-external-', root => {
+  const saved = { ...dsreg.registryConfig }, savedProjects = process.env[PROJECTS_ENV];
+  try {
+    dsreg.registryConfig.BUILDER_ROOT = path.join(root, 'checkout');
+    const folder = path.join(root, 'projects', 'sample-project');
+    fs.mkdirSync(path.join(folder, 'model'), { recursive: true });
+    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify(foldProject('sample-project', dsreg.defaultDatasetRow('sample-project'), {})));
+    configureProjects([path.join(root, 'projects')]);
+    const issues = (): Dict[] => native.checkAll().issues as Dict[], codes = (): unknown[] => issues().map(row => row.code);
+    assert.deepEqual(codes(), ['missing_input', 'missing_input', 'missing_input']);
+    assert.equal(issues()[0]?.path, path.join(fs.realpathSync(folder), 'model', 'manifest.json').split(path.sep).join('/'), 'the report names the file it misses');
+    for (const name of ['manifest.json', 'shared.glb', 'appearances.json']) fs.copyFileSync(path.join(FIXTURE, name), path.join(folder, 'model', name));
+    assert.deepEqual(codes().filter(code => code === 'missing_derived'), ['missing_derived', 'missing_derived']);
+  } finally {
+    Object.assign(dsreg.registryConfig, saved);
+    if (savedProjects === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = savedProjects;
+  }
 }));
 
 test('an empty registry is valid', () => withTemp('builder-native-empty-', root => {
