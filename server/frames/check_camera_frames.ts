@@ -24,7 +24,7 @@ import { alongDegrees, benchUp, facingOf, flatPart, travelOf } from './propose_c
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import { EXAMPLE_LIMIT, STEP_LIMIT, FullOutputError, bounded, ephemeralRunDir, exampleOf, fullOutputCap, fullOutputNote, fullOutputPath, writeCappedOutput } from '../check_output.ts';
 import { configurePlugins } from '../plugins.ts';
-import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
+import { ensureNodePluginsLoaded, legacyPluginsEnabled } from '../plugin_runtime.ts';
 import { builderFile, folderName, projectModelBase, sourceFile, standardComponentsRoot } from '../project_files.ts';
 
 const { CliParser } = await builderImport<typeof import('../cli_args.ts')>('server/cli_args.ts');
@@ -1225,18 +1225,19 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const selectedKeys = new Set(input.stepKeys);
   const steps = asList<Json>(seq.steps).map((s, i) => ({ s, i })).filter(({ s }) => typeof s.key === 'string' && selectedKeys.has(s.key));
   if (steps.length !== selectedKeys.size) throw Error('Unknown or duplicate requested step');
+  const plugins = await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
   const stagesList = Object.values(asRecord(seq.stageTimelines)).map(asRecord);
   const hasSmart = stagesList.some(s => asList(s.smartObjects).length > 0);
   const hasDuplicates = stagesList.some(s => asList(s.narrationDuplicates).length > 0);
   if (hasSmart) {
     const descriptors = asRecord(asRecord(input.smartObjects).descriptors);
-    const models = new Set(Object.values(descriptors).map(d => asRecord(d).model));
+    const builtInModels = !plugins.length && legacyPluginsEnabled();
+    const models = new Set(builtInModels ? Object.values(descriptors).map(d => asRecord(d).model) : []);
     const [{ loadBeltDescriptorData }] = await loadCore(input.builderRoot, ['belt-driver/index.js']);
     if (models.has('xy-belt')) await loadCore(input.builderRoot, ['belt-driver/xy_belt_model.js']);
     if (models.has('z-belt')) await loadCore(input.builderRoot, ['belt-driver/z_belt_model.js']);
     await loadBeltDescriptorData(input.smartObjects, projectBase, sourceJson);
   }
-  await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
   const smartKinds = new Set(stagesList.flatMap(s => asList<Json>(s.smartObjects)).map(r => r.kind).filter((kind): kind is string => typeof kind === 'string' && kind.length > 0));
   for (const kind of smartKinds) {
     await contextGeneratorByKind(kind)?.prepareNode?.({

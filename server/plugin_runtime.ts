@@ -14,6 +14,8 @@ export interface NodePluginOptions {
   graphTag?: string;
 }
 
+export const legacyPluginsEnabled = (): boolean => process.env['BUILDER_DISABLE_LEGACY_PLUGINS'] !== '1';
+
 export async function ensureNodePluginsLoaded(options: NodePluginOptions = {}): Promise<SitePlugin[]> {
   const builderRoot = options.builderRoot ?? BUILDER_ROOT;
   const tag = options.graphTag ?? '';
@@ -31,7 +33,7 @@ export async function ensureNodePluginsLoaded(options: NodePluginOptions = {}): 
     if (typeof mod.register === 'function') await mod.register({ builderRoot, standardComponentsRoot, plugins: list });
     loadedByGraph.add(key);
   }
-  if (process.env['BUILDER_DISABLE_LEGACY_PLUGINS'] !== '1' && !legacyLoadedByGraph.has(tag)) {
+  if (legacyPluginsEnabled() && !legacyLoadedByGraph.has(tag)) {
     const legacy = await import('./legacy_project_plugin.ts');
     await legacy.registerLegacyNodePlugin({ builderRoot, graphTag: tag });
     legacyLoadedByGraph.add(tag);
