@@ -1,3 +1,4 @@
+import { projectRecords } from './project-links.js';
 import { builderSettingsSkeleton, cleanBoolMap, cleanDir, cleanNestedBoolMap, normalizeBuilderSettingsDoc, type BuilderSettingsDocument } from './builder-settings-document.js';
 export { normalizeBuilderSettingsDoc, type BuilderSettingsDocument } from './builder-settings-document.js';
 import { SETTINGS_STATE, beginSettingsLoad, setSettings, unsetSettings } from './state-settings.js';
@@ -31,7 +32,12 @@ function localSettingsDoc() {
   legacy.projectAvailability = cleanBoolMap(readJsonLocal(LSPROJECTS_LEGACY));
   legacy.phaseSurfaces = cleanNestedBoolMap(readJsonLocal(LSPHASE_SURFACES_LEGACY));
   legacy.cfgCameraDir = isRecord(ui) ? cleanDir(ui.cfgCamDir) : null;
-  return mergeSettings(legacy, normalizeBuilderSettingsDoc(readJsonLocal(LSBUILDER_SETTINGS)));
+  const local = mergeSettings(legacy, normalizeBuilderSettingsDoc(readJsonLocal(LSBUILDER_SETTINGS)));
+  for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation', 'withheldSurfacePaths', 'unlistedSurfaces'] as const) {
+    const map = local[key];
+    if (isRecord(map)) Object.assign(local, { [key]: projectRecords(map) });
+  }
+  return local;
 }
 function localContributesToDurable(durable: BuilderSettingsDocument, local: BuilderSettingsDocument) {
   if (Object.keys(local.projectAvailability).some(key => !Object.hasOwn(durable.projectAvailability, key))) return true;

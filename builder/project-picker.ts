@@ -1,3 +1,4 @@
+import { projectId, projectKeys, projectSlug } from '../core/project-links.js';
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
 import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type PartPin, type SelectorCrumb } from '../core/project-selector.js';
@@ -157,16 +158,23 @@ const setPending = (key: string, project: string, value: Record<string, unknown>
 function takePending<T>(key: string, project: string, accept: (value: Record<string, unknown>) => T | null): T | null {
   try {
     const raw = JSON.parse(localStorage.getItem(key) || 'null') as { project?: string; value?: unknown } | null;
-    if (!raw || raw.project !== project || !raw.value || typeof raw.value !== 'object' || Array.isArray(raw.value)) return null;
+    if (!raw || projectId(raw.project || '') !== project || !raw.value || typeof raw.value !== 'object' || Array.isArray(raw.value)) return null;
     localStorage.removeItem(key);
     return accept(raw.value as Record<string, unknown>);
   } catch (_) { return null; }
+}
+function itemLinks(item?: PickItem): string[] {
+  if (!item) return [];
+  const base = item.bases[0];
+  const prefix = base && item.id === base + '-' + item.part ? base : '';
+  const key = item.project || prefix || item.id;
+  return [projectSlug(key), ...projectKeys(key)].map(name => prefix ? name + '-' + item.part : name);
 }
 function pickerAddress(pick: string[] = []): string {
   if (typeof location === 'undefined') return '';
   const url = new URL(location.href);
   ['project', 'c', 'build', 'view', 'stage', 'p', 'base', 'parts', 'pick'].forEach(k => url.searchParams.delete(k));
-  if (pick.length) url.searchParams.set('pick', pick.join(','));
+  if (pick.length) url.searchParams.set('pick', pick.map(id => itemLinks(allItems.find(i => i.id === id))[0] ?? id).join(','));
   url.hash = '';
   return url.toString();
 }
@@ -178,8 +186,8 @@ function openBuild(base: string, fields: Record<string, string>, replace = false
   setPending(PENDING, base, fields);
   try {
     const tabs = JSON.parse(localStorage.getItem('monolith_builder_config_tab_v1') || '{}') as Record<string, string>;
-    if (tabs && typeof tabs === 'object' && tabs[base]) {
-      delete tabs[base];
+    if (tabs && typeof tabs === 'object' && projectKeys(base).some(key => tabs[key])) {
+      for (const key of projectKeys(base)) delete tabs[key];
       localStorage.setItem('monolith_builder_config_tab_v1', JSON.stringify(tabs));
     }
   } catch (_) {}
@@ -256,7 +264,7 @@ export function renderProjectPicker(items: PickItem[]): void {
   const fromAddress = combinable ? (() => {
     try {
       const raw = new URLSearchParams(location.search).get('pick');
-      return raw === null ? null : admissible(raw.split(',').map(id => items.find(i => i.id === id)).filter((i): i is PickItem => !!i), items);
+      return raw === null ? null : admissible(raw.split(',').map(id => items.find(i => itemLinks(i).includes(id))).filter((i): i is PickItem => !!i), items);
     }
     catch (_) { return null; }
   })() : null;

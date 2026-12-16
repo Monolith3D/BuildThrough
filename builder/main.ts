@@ -1,4 +1,6 @@
-import { readBuilderRoute } from '../core/builder-route.js';
+import { DATASETS } from '../core/datasets.js';
+import { installProjectLinks } from '../core/project-links.js';
+import { canonicalProjectAddress, readBuilderRoute } from '../core/builder-route.js';
 import { loadBuilderSettings } from '../core/builder-settings.js';
 import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
 import { DOWNLOADS_SURFACE } from '../core/download-page.js';
@@ -17,7 +19,17 @@ try {
 } catch (_) { document.documentElement.style.setProperty('--sb-gutter', '0px'); }
 
 try {
-  await loadBuilderSettings();
+  const datasets = Object.values(DATASETS);
+  installProjectLinks(datasets);
+  const settings = await loadBuilderSettings();
+  if (settings?.pageLinks) installProjectLinks([...datasets, ...settings.pageLinks]);
+  const redirect = () => {
+    const address = canonicalProjectAddress(location);
+    if (address) history.replaceState(history.state, '', address);
+  };
+  redirect();
+  window.addEventListener('hashchange', redirect);
+  window.addEventListener('popstate', redirect);
   const route = readBuilderRoute(location);
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
   if (route.project && configuredSurfaceEnabled(DOWNLOADS_SURFACE, route.project, surfaces)) {

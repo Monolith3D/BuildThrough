@@ -10,7 +10,7 @@ export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBind
 export const GENERATORS = ['frame'] as const;
 export const PRINTER_ROLES = ['frame', 'gantry', 'mod'] as const;
 export const ROW_FIELDS: ReadonlySet<string> = new Set([
-  'project', 'projectLabel', 'label', 'seq', 'instanced', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
+  'project', 'slug', 'previousSlugs', 'projectLabel', 'label', 'seq', 'instanced', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
   'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'compose', 'printer', 'stepAdapter', 'kitRepository', 'recipeVersion', 'geometry',
 ]);
 
@@ -92,7 +92,29 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
   }
 }
 
-export function checkProjectLabels(rows: Iterable<readonly [string, Row]>): void {
+export interface ProjectLink { project: string; slug?: string; previousSlugs?: string[] }
+
+export function projectLinkIndex(rows: Iterable<{ project?: unknown; slug?: unknown; previousSlugs?: unknown }>) {
+  const ids = new Map<string, string>(), names = new Map<string, string[]>();
+  const valid = (value: unknown): value is string => typeof value === 'string' && DATASET_ID_RE.test(value);
+  for (const { project, slug = project, previousSlugs = [] } of rows) {
+    const id = String(project);
+    if (slug !== project && !valid(slug)) throw new Error(id + ': invalid slug');
+    if (!Array.isArray(previousSlugs) || !previousSlugs.every(valid)) throw new Error(id + ': invalid previousSlugs');
+    const links = [String(slug), ...previousSlugs];
+    if (names.has(id) && JSON.stringify(names.get(id)) !== JSON.stringify(links)) throw new Error('slug history disagrees within project ' + id);
+    names.set(id, links);
+    for (const key of [id, ...links]) {
+      const owner = ids.get(key);
+      if (owner && owner !== id) throw new Error('project link "' + key + '" claimed by ' + owner + ' and ' + id);
+      ids.set(key, id);
+    }
+  }
+  return { ids, names };
+}
+
+export function checkProjectLabels(rows: readonly (readonly [string, Row])[]): void {
+  projectLinkIndex(rows.map(([, row]) => row));
   const labels = new Map<string, unknown>();
   for (const [id, row] of rows) {
     const project = String(row.project);

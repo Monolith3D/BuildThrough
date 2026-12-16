@@ -388,3 +388,17 @@ test('dataset registry helpers validate ids, labels, derived maps, file kinds, u
   const outsidePath = path.resolve(os.tmpdir(), 'outside-report-target.json');
   assert.equal(registry.pathForReport(outsidePath), resolvePath(outsidePath).split(path.sep).join('/'));
 });
+
+test('link names share one namespace with former names and project ids', () => {
+  const row = (id: string) => registry.defaultDatasetRow(id, id);
+  const a1 = { ...row('a1'), slug: 'desk', previousSlugs: ['table'] };
+  const doc = (other: Dict) => ({ schemaVersion: 3, datasets: { a1, b2: { ...row('b2'), ...other } } });
+  for (const validate of [registry.validateRegistry, validateDatasetRegistry]) {
+    assert.equal(validate(doc({})), true);
+    for (const slug of ['desk', 'table', 'a1']) assert.throws(() => validate(doc({ slug })), /link.*a1.*b2/);
+    assert.throws(() => validate(doc({ previousSlugs: ['desk'] })), /link.*a1.*b2/);
+    for (const fields of [{ slug: '' }, { slug: 'a+b' }, { previousSlugs: 'desk' }, { previousSlugs: ['a/b'] }])
+      assert.throws(() => validate(doc(fields)), /slug/i);
+  }
+  assert.throws(() => registry.validateRegistry({ schemaVersion: 3, datasets: { a1, other: { ...a1, slug: 'seat' } } }), /disagrees/);
+});

@@ -1,3 +1,4 @@
+import { projectId, projectRecords, storedDatasetId } from './project-links.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
@@ -37,7 +38,10 @@ function readGuideProgressStore(): GuideProgressStore {
     if (!isRecord(raw) || raw.v !== 1 || !isRecord(raw.scopes)) return { v: 1, scopes: {} };
     const scopes: GuideProgressStore['scopes'] = {};
     for (const [scope, entry] of Object.entries(raw.scopes)) if (isRecord(entry)) scopes[scope] = entry;
-    return { v: 1, scopes };
+    return { v: 1, scopes: projectRecords(scopes, key => {
+      const [project, dataset, ...form] = key.split('|');
+      return project && dataset ? [projectId(project), storedDatasetId(dataset), ...form].join('|') : key;
+    }) };
   } catch (_) { return { v: 1, scopes: {} }; }
 }
 function writeGuideProgressStore(store: GuideProgressStore) {

@@ -1,3 +1,4 @@
+import { projectId, projectSlug } from './project-links.js';
 import { MEMBER_JOIN, parseMemberIds } from './member-ids.js';
 import { at, must } from './checked.js';
 
@@ -115,13 +116,23 @@ export function parseLegacyQuery(search: string): BuilderRoute | null {
 }
 
 export function readBuilderRoute(loc: { hash?: string; search?: string } = typeof location !== 'undefined' ? location : {}): BuilderRoute {
-  return parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute();
+  const route = parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute();
+  route.project = route.project.split(MEMBER_JOIN).map(projectId).join(MEMBER_JOIN);
+  return route;
+}
+
+const linkSegment = (project: string) => project.split(MEMBER_JOIN).map(projectSlug).join(MEMBER_JOIN);
+
+export function canonicalProjectAddress(loc: URL | Location): string | null {
+  const route = parseBuilderHash(loc.hash) || parseLegacyQuery(loc.search);
+  if (!route?.project || linkSegment(route.project) === route.project) return null;
+  return builderRouteUrl(route, { href: loc.href, preserveBuilder: true });
 }
 
 export function formatBuilderHash(route: Partial<BuilderRoute>): string {
   const project = String(route.project || '').trim();
   if (!project || route.view === 'projects') return '';
-  const parts = [project];
+  const parts = [linkSegment(project)];
   const code = String(route.code || '').trim();
   if (route.view === 'intro') {
     parts.push(INTRO_WORD);

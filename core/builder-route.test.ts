@@ -174,3 +174,26 @@ test('Configure, About, Primer and Deliverables are addressable before and after
   assert.deepEqual(parseBuilderHash(configured),{project:'alpha',code:ALPHA,view:'primer',stage:'',step:0,page:0});
   assert.equal(formatBuilderHash(must(parseBuilderHash(configured),'route')),configured);
 });
+
+test('bookmarks resolve to ids and only current names leave the reader', async () => {
+  const { installProjectLinks } = await import('./project-links.js');
+  const { canonicalProjectAddress, builderRouteUrl } = await import('./builder-route.js');
+  installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table', 'bench'] }, { project: 'b2', slug: 'chair' }]);
+  try {
+    for (const name of ['table', 'bench', 'desk', 'a1']) {
+      const url = new URL('https://example.org/builder.html?lang=en#' + name + '/A-B/top/4');
+      const route = readBuilderRoute(url);
+      assert.equal(route.project, 'a1');
+      assert.equal(formatBuilderHash(route), '#desk/A-B/top/4');
+      assert.equal(canonicalProjectAddress(url), name === 'desk' ? null : 'https://example.org/builder.html?lang=en#desk/A-B/top/4');
+      assert.equal(builderRouteUrl({ project: name, view: 'config' }, { href: url.href }), 'https://example.org/builder.html?lang=en#desk/configure');
+    }
+    const query = new URL('https://example.org/?project=table&build=A-B&view=deliv&lang=en');
+    assert.equal(readBuilderRoute(query).project, 'a1');
+    assert.equal(canonicalProjectAddress(query), 'https://example.org/?lang=en#desk/A-B/deliverables');
+    assert.equal(canonicalProjectAddress(new URL('https://example.org/#other')), null);
+    const joined = readBuilderRoute({ hash: '#table+b2/introduction/2/A+B' });
+    assert.equal(joined.project, 'a1+b2');
+    assert.equal(formatBuilderHash(joined), '#desk+chair/introduction/2/A+B');
+  } finally { installProjectLinks([]); }
+});

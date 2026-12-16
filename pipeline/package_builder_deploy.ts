@@ -1,3 +1,4 @@
+import { projectLinkIndex } from '../core/dataset-schema.ts';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1993,10 +1994,17 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     for (const line of builderStageRelease.releaseReport(stageRelease)) say(`  stage left out: ${line}`);
     const projects = [...new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))))].sort(compareCodePoints);
     const pages = options.pages ? downloadPageProjects(options.pages) : [];
+    const pageRows = pages.map(project => {
+      const { slug, previousSlugs } = readJsonText(path.join(String(options.pages), project + '.json')) as Dict;
+      return { project, ...(slug !== undefined ? { slug } : {}), ...(previousSlugs !== undefined ? { previousSlugs } : {}) };
+    });
+    const pageLinks = pageRows.filter(row => row.slug !== undefined || row.previousSlugs !== undefined);
+    if (pageLinks.length) bundleSettings.pageLinks = pageLinks;
     for (const page of pages) {
       if (projects.includes(page)) throw new OperationError(`${page} is packaged with its model and has a page without one`);
       (bundleSettings.phaseSurfaces as Dict)[page] = { [DOWNLOADS_SURFACE]: true };
     }
+    projectLinkIndex([...Object.values(registry.datasets), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
     const builderOrRoot = (name: string): string => {

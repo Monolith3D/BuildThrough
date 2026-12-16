@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {test} from 'node:test'
 import {chromium, type Page} from 'playwright'
+import {launchHeadlessBrowser, runThemeWalkthrough, stageWalkthroughProject, startPreviewServer} from './theme_walkthrough.support.ts'
 import {advanceAssemblyStep} from '../../scripts/builder-journey-navigation.ts'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -114,4 +115,30 @@ test('software journey rejects missing resources and retains them in failed evid
   assert.match(String(receipt.error), /Failed release resources/)
   const errors = receipt.httpErrors as {url: string, status: number}[]
   assert.ok(errors.some(error => error.status === 404 && error.url.endsWith('/missing-runtime.js')))
+})
+
+test('the picker writes the current link and an old bookmark reopens the configured build', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'project-links-'))
+  const projectDir = stageWalkthroughProject(scratch)
+  const file = join(projectDir, 'project.json')
+  const doc = JSON.parse(readFileSync(file, 'utf8')) as { registry: Record<string, unknown> }
+  Object.assign(doc.registry, { slug: 'cabinet', previousSlugs: ['box'] })
+  writeFileSync(file, JSON.stringify(doc))
+  const browser = await launchHeadlessBrowser()
+  try {
+    const trip = await runThemeWalkthrough(browser, projectDir, null)
+    const configured = trip.addresses.find(address => /#cabinet\/[A-Z]/.test(address))
+    assert.ok(configured, trip.addresses.join(', '))
+    assert.ok(trip.addresses.every(address => !address.includes('#enclosure')))
+    const server = await startPreviewServer({ projectDir })
+    try {
+      const page = await browser.newPage()
+      await page.goto(server.base + configured.replace('#cabinet', '#box'))
+      await page.locator('body.booted').waitFor({ state: 'attached' })
+      assert.equal(page.url(), server.base + configured)
+    } finally { await server.close(); }
+  } finally {
+    await browser.close()
+    rmSync(scratch, { recursive: true, force: true })
+  }
 })

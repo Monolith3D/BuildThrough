@@ -260,3 +260,17 @@ test('two projects with no options never read each other\'s progress',()=>{
   setPlayer('builderPlayEnd', null);
   setPlayer('builderPlaySteps', []);
 });
+
+test('progress follows a former name while codes and newer records stay intact', async () => {
+  const { installProjectLinks } = await import('./project-links.js');
+  installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table'] }]);
+  try {
+    const saved = { tot: 1, ts: 1, groups: { base: { n: 1, r: 0 } } };
+    const builds = { table: saved, 'A-B': saved };
+    localStorage.setItem(PROG_KEY, JSON.stringify({ v: 3, builds }));
+    assert.deepEqual(readStore().builds, { a1: saved, 'A-B': saved });
+    const newer = { ...saved, ts: 2 };
+    localStorage.setItem(PROG_KEY, JSON.stringify({ v: 3, builds: { a1: newer, ...builds } }));
+    assert.deepEqual(readStore().builds, { a1: newer, 'A-B': saved });
+  } finally { installProjectLinks([]); }
+});

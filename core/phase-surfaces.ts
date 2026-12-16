@@ -1,3 +1,4 @@
+import { projectRecords } from './project-links.js';
 import { AUTHORED_STATE } from './state-authored.js';
 import { PROJECT_STATE } from './state-project.js';
 import { SETTINGS_STATE } from './state-settings.js';
@@ -72,7 +73,7 @@ function loadPhaseSurfaceAvailability(): PhaseAvailability {
     const out: PhaseAvailability = {};
     for (const [project, surfaces] of Object.entries(raw)) if (isRecord(surfaces))
       out[project] = Object.fromEntries(Object.entries(surfaces).filter((e): e is [string, boolean] => typeof e[1] === 'boolean'));
-    return out;
+    return projectRecords(out);
   } catch (_) { return {}; }
 }
 

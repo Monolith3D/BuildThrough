@@ -1,3 +1,4 @@
+import { projectKeys } from './project-links.js';
 import * as THREE from 'three';
 import { ORIENT_STATE, ST, setOrient } from './state.js';
 import { CURSOR_STATE, setCursor } from './state-cursor.js';
@@ -61,9 +62,9 @@ export interface ThumbnailCache {
 }
 
 const cacheKey = () => ([currentBuildId() || routeConfigCode(), buildLabel()].filter(Boolean).join('~') || 'build') + '|seq:' + (SEQUENCE_STATE.seqRev || 0) + '|steps:' + (SEQUENCE_STATE.SEQ ? SEQUENCE_STATE.SEQ.steps.length : 0);
-const storedKey = (key: string): string | null => {
+const storedKey = (key: string, project = PROJECT_STATE.projKey || ''): string | null => {
   const b = staticBundleId();
-  return b ? STORED_PREFIX + b + '|' + (PROJECT_STATE.projKey || '') + '|' + key : null;
+  return b ? STORED_PREFIX + b + '|' + project + '|' + key : null;
 };
 const nextTask = () => new Promise<void>(r => setTimeout(r, 0));
 const perspectiveOf = (cam: THREE.PerspectiveCamera | THREE.OrthographicCamera): THREE.PerspectiveCamera | null => 'isPerspectiveCamera' in cam && cam.isPerspectiveCamera === true ? cam : null;
@@ -86,7 +87,14 @@ function makeCanvas(w: number, h: number) {
 
 function readStoredCovers(key: string): Record<string, string> | null {
   try {
-    const stored = storedKey(key), text = stored ? sessionStorage.getItem(stored) : null;
+    let text: string | null = null;
+    const build = currentBuildId() || routeConfigCode();
+    for (const project of projectKeys(PROJECT_STATE.projKey || '')) {
+      for (const name of projectKeys(build)) {
+        const stored = storedKey(name + key.slice(build.length), project);
+        if (stored) text ??= sessionStorage.getItem(stored);
+      }
+    }
     const value: unknown = text ? JSON.parse(text) : null;
     return value && typeof value === 'object' ? value as Record<string, string> : null;
   } catch (_) { return null; }
