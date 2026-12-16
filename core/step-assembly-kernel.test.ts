@@ -13,7 +13,7 @@ import {pathToFileURL} from 'node:url';
 import {kernelFixture} from '../scripts/cache-step-kernel.ts';
 import type { TDF_Label, TopoDS_Shape } from './step-assembly/occt-types.js';
 import type { BuildPart, Matrix16 } from './step-assembly/assembler.js';
-import type { SectionProfile } from './frame-geometry.js';
+import type { SectionProfile } from './profile-sweep.js';
 import { at, must } from './checked.js';
 const {glue,wasm,cache,missing}=kernelFixture();
 const required=process.argv.includes('--require-step-kernel');
@@ -354,95 +354,5 @@ if(!missing.length){
     const broken=await assembleStep(oc,{...input,sources:[{url:'mem://sub.step',folder:'Test folder',label:'Test subassembly'}]},
       {fetchFile:async()=>new TextEncoder().encode('not a step file')});
     assert.match(must(at(broken.stats.sources,0).error,'the broken file error'),/not a readable STEP file/);
-  });
-
-  test('a frame build is written where the frame places it: members, rails and plates with their holes, rings and corners',async()=>{
-    const {frameBuild}=await import('./frame-build.js');
-    const {frameStepParts}=await import('./step-assembly/adapters/frame.js');
-    const {frameProfileFiles,frameRailProfileFiles,gasketMesh,gasketStripMesh,meshVolumeMm3,panelMesh}=await import('./frame-geometry.js');
-    const sections=Object.fromEntries(Object.entries({...frameProfileFiles(),...frameRailProfileFiles()}).map(([id,file])=>[id,read(`tests/fixtures/frame/${file}.profile.json`) as SectionProfile]));
-    // Full cover on round verticals (the R20 top corners), gaskets and an overlap door; a flush door; a flying gantry's Z rails.
-    for(const config of [{vertical:'44R',horizontal:'M',coverage:'F',gasket:'2'},{door:'F',gasket:'2'},{type:'FL',with_doors:'N'}]){
-      const build=frameBuild(null,config,null,{ownGantry:false});
-      const frame=frameStepParts(build,sections);
-      const {oc}=await instantiateKernel(compiled);
-      const {step,stats}=await assembleStep(oc,{name:'Frame',sources:[],parts:[],extrusions:frame.extrusions,rails:frame.rails,belts:[]},{fetchFile});
-      const label=JSON.stringify(config);
-      assert.equal(stats.generated.length,build.placements.length,label+': one solid per placed piece');
-      assert.equal(frame.missing.filter(item=>item.what!=='Foam Tape (3mm)').reduce((sum,item)=>sum+(item.count||0),0),build.hardware.length,label+': the hardware is named, never drawn');
-      // The generated solids come in the placements' order, extrusions and plates before rails.
-      build.placements.filter(item=>!item.rail).forEach((item,i)=>{
-        if(!item.panel) return;
-        const want=meshVolumeMm3(item.kind==='gasket'?gasketMesh({...item.panel,ringWidthMm:must(item.panel.ringWidthMm,'a ring')}):item.kind==='gasket-strip'?gasketStripMesh(item.panel):panelMesh(item.panel));
-        const got=at(stats.generated,i).volumeMm3;
-        assert.ok(Math.abs(got-want)<want*2e-3,label+': '+at(stats.generated,i).name+' is the plate the scene draws, '+got+' against '+want);
-      });
-      // Read back: every solid's box is a placement's box.
-      oc.FS.writeFile('/frame.step',step);
-      const reader=new oc.STEPControl_Reader();
-      reader.ReadFile('/frame.step');reader.TransferRoots(new oc.Message_ProgressRange());
-      const boxes:number[][]=[];
-      const solids=new oc.TopExp_Explorer(reader.Shape(1),oc.TopAbs_ShapeEnum.TopAbs_SOLID);
-      while(solids.More()){ const box=new oc.Bnd_Box();oc.BRepBndLib.AddOptimal(solids.Current(),box,false,false);boxes.push([box.GetXMin(),box.GetYMin(),box.GetZMin(),box.GetXMax(),box.GetYMax(),box.GetZMax()]);solids.Next(); }
-      assert.equal(boxes.length,build.placements.length,label+': the file holds every piece');
-      const left=[...boxes];
-      build.placements.forEach(item=>{
-        const want=[...item.bbox.min,...item.bbox.max];
-        const k=left.findIndex(box=>box.every((v,j)=>Math.abs(v-at(want,j))<0.02));
-        assert.ok(k>=0,label+': '+item.kind+' '+item.role+' '+item.pos+' at '+want.join(','));
-        left.splice(k,1);
-      });
-    }
-  });
-
-  test('every frame bracket, screw, T-nut and shim is the served standard component, where the scene draws it, as many as the BOM buys',async t=>{
-    const {frameBuild,frameBuildLines}=await import('./frame-build.js');
-    const {frameStepParts}=await import('./step-assembly/adapters/frame.js');
-    const {HARDWARE_PART_BOX_MM}=await import('./frame-hardware.js');
-    const {FRAME_CATALOG_FILE,hardwareLabel,isFrameCatalog,setFrameCatalog}=await import('./frame-model.js');
-    const {frameHardwareIndex,frameHardwareSteps,partStepFile}=await import('../pipeline/frame_hardware_steps.ts');
-    const {standardComponentsRoot}=await import('../server/project_files.ts');
-    const fs=await import('node:fs');
-    const path=await import('node:path');
-    const steps=frameHardwareSteps(), index=frameHardwareIndex(steps);
-    if(steps.unavailable){ t.skip(steps.unavailable);return; }
-    const bytes=new Map(steps.parts.map(step=>[step.file,partStepFile('files/STEP-parts/'+step.file)]));
-    if([...bytes.values()].some(file=>!file)){ t.skip('the standard component STEPs are not in this checkout');return; }
-    const standardDir=standardComponentsRoot();
-    const catalogFile=standardDir?path.join(standardDir,FRAME_CATALOG_FILE):null;
-    if(catalogFile&&fs.existsSync(catalogFile)){
-      const parsed:unknown=JSON.parse(fs.readFileSync(catalogFile,'utf8'));
-      if(isFrameCatalog(parsed)) setFrameCatalog(parsed);
-    }
-    try{
-    assert.equal(steps.parts.length,11,'every frame hardware part is cleared and served: '+JSON.stringify(steps.refused));
-    const fetchPart=async(url:string)=>must(bytes.get(url.replace('mem://files/STEP-parts/','')),url);
-    for(const config of [{type:'FL'},{vertical:'44',horizontal:'24',brackets:'M'},{panel:'5',gasket:'2'}]){
-      const build=frameBuild(null,config,null,{ownGantry:true}), label=JSON.stringify(config);
-      const frame=frameStepParts(build,{},index,link=>'mem://'+link);
-      assert.ok(!frame.missing.some(item=>item.what in index.parts),label+': no hardware is left missing');
-      const {oc}=await instantiateKernel(compiled);
-      const {step}=await assembleStep(oc,{name:'Hardware',sources:frame.sources,parts:[],extrusions:[],rails:[],belts:[]},{fetchFile:fetchPart});
-      oc.FS.writeFile('/hardware.step',step);
-      const reader=new oc.STEPControl_Reader();reader.ReadFile('/hardware.step');reader.TransferRoots(new oc.Message_ProgressRange());
-      const boxes:number[][]=[];
-      const solids=new oc.TopExp_Explorer(reader.Shape(1),oc.TopAbs_ShapeEnum.TopAbs_SOLID);
-      while(solids.More()){ const box=new oc.Bnd_Box();oc.BRepBndLib.AddOptimal(solids.Current(),box,false,false);boxes.push([box.GetXMin(),box.GetYMin(),box.GetZMin(),box.GetXMax(),box.GetYMax(),box.GetZMax()]);solids.Next(); }
-      const names=readStepStructure(new TextDecoder('latin1').decode(step)).leaves.map(leaf=>at(leaf.names,leaf.names.length-1).replace(/:\d+$/,'').replace(/ \(model: .*\)$/,''));
-      const lines=frameBuildLines(build);
-      for(const part of new Set(build.hardware.map(item=>hardwareLabel(item.part))))
-        assert.equal(names.filter(name=>name===part).length,lines.filter(line=>line.name===part).reduce((sum,line)=>sum+line.quantity,0),label+': '+part+' as many as the BOM buys');
-      assert.equal(boxes.length,build.hardware.length,label+': one solid per piece of hardware');
-      const left=[...boxes];
-      build.hardware.forEach(item=>{
-        const [lo,hi]=HARDWARE_PART_BOX_MM[item.part], m=item.matrix;
-        const corners=[0,1,2,3,4,5,6,7].map(c=>[0,1,2].map(k=>c&(1<<k)?at(hi,k):at(lo,k))).map(p=>[0,1,2].map(r=>at(m,r)*at(p,0)+at(m,4+r)*at(p,1)+at(m,8+r)*at(p,2)+at(m,12+r)));
-        const want=[0,1,2].map(k=>Math.min(...corners.map(p=>at(p,k)))).concat([0,1,2].map(k=>Math.max(...corners.map(p=>at(p,k)))));
-        const k=left.findIndex(box=>box.every((v,j)=>Math.abs(v-at(want,j))<0.2));
-        assert.ok(k>=0,label+': '+item.part+' '+item.owner+' at '+want.map(v=>v.toFixed(2)).join(','));
-        left.splice(k,1);
-      });
-    }
-    }finally{ setFrameCatalog(null); }
   });
 }

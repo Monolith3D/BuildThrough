@@ -13,15 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { box, writeGlb } from '../../server/glb.support.ts';
 import type { Mesh } from '../../server/glb.support.ts';
-import { buildFrameModel } from '../../../core/frame-model.js';
-import type { FrameFamily } from '../../../core/frame-model.js';
-import { framePlacements } from '../../../core/frame-placement.js';
-import { frameTree, withHost } from '../../../core/frame-tree.support.ts';
 
 type Json = Record<string, unknown>;
 type Vec = [number, number, number];
 type Rot = [Vec, Vec, Vec];
-type Family = FrameFamily;
+type Family = 'FL' | 'FI';
 
 export const DATASET = 'enclosure';
 const HERE = import.meta.dirname;
@@ -40,9 +36,7 @@ const SAMPLES: { family: Family; x: number; y: number; z: number; tree: string }
   { family: 'FI', x: 300, y: 300, z: 300, tree: 'FI_300_Cube' },
   { family: 'FI', x: 350, y: 350, z: 250, tree: 'FI_350' },
 ];
-/** The frame each family stands in, and the generated frame's members the fixture draws. */
-const FRAME_FAMILY: Record<Family, FrameFamily> = { FL: 'FL', FI: 'FI' };
-const FRAME_ROLES = new Set(['vertical', 'bottom-x', 'bottom-y', 'top-x', 'top-y']);
+/** The 12-member 2020 box frame geometry for the synthetic enclosure fixture. */
 
 const hash = (text: string, n = 16): string => crypto.createHash('sha256').update(text).digest('hex').slice(0, n);
 const I: Rot = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -221,28 +215,39 @@ function upright(frame: Frame, root: Frame, family: Family, size: number, height
   return a;
 }
 
-/** The generated frame's members at a size, moved so the frame's box is centred in x and y and stands on z = 0. */
+/** The 12-member 2020 box frame at a size, centred in x and y and standing on z = 0. */
 function frameMembers(family: Family, x: number, y: number, z: number) {
-  const model = buildFrameModel({ tier: '2020', family: FRAME_FAMILY[family], door: 'none', brackets: 'none', build_x: x, build_y: y, build_z: z, top_hat_extra: 0 });
-  const members = framePlacements(model).filter(item => item.kind === 'member' && FRAME_ROLES.has(item.role));
-  const lo: Vec = [Infinity, Infinity, Infinity], hi: Vec = [-Infinity, -Infinity, -Infinity];
-  for (const m of members) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i]!, m.bbox.min[i]!); hi[i] = Math.max(hi[i]!, m.bbox.max[i]!); }
-  const shift: Vec = [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]];
-  return { members, shift, box: { min: add(lo, shift), max: add(hi, shift) } };
+  const innerX = x + 120, innerY = y + 120, height = z + (family === 'FL' ? 180 : 250);
+  const W = innerX + 40, D = innerY + 40, cx = W / 2 - 10, cy = D / 2 - 10;
+  const rx: Rot = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+  const ry: Rot = [[1, 0, 0], [0, 0, -1], [0, 1, 0]];
+  const members: { role: string; pos: string; lengthMm: number; at: Vec; rot: Rot }[] = [
+    { role: 'vertical', pos: 'front-left', lengthMm: height, at: [-cx, -cy, height / 2], rot: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
+    { role: 'vertical', pos: 'front-right', lengthMm: height, at: [cx, -cy, height / 2], rot: [[-1, 0, 0], [0, 1, 0], [0, 0, -1]] },
+    { role: 'vertical', pos: 'rear-left', lengthMm: height, at: [-cx, cy, height / 2], rot: [[1, 0, 0], [0, -1, 0], [0, 0, -1]] },
+    { role: 'vertical', pos: 'rear-right', lengthMm: height, at: [cx, cy, height / 2], rot: [[-1, 0, 0], [0, -1, 0], [0, 0, 1]] },
+    { role: 'bottom-x', pos: 'front', lengthMm: innerX, at: [0, -cy, 10], rot: rx },
+    { role: 'bottom-x', pos: 'rear', lengthMm: innerX, at: [0, cy, 10], rot: rx },
+    { role: 'bottom-y', pos: 'left', lengthMm: innerY, at: [-cx, 0, 10], rot: ry },
+    { role: 'bottom-y', pos: 'right', lengthMm: innerY, at: [cx, 0, 10], rot: ry },
+    { role: 'top-x', pos: 'front', lengthMm: innerX, at: [0, -cy, height - 10], rot: rx },
+    { role: 'top-x', pos: 'rear', lengthMm: innerX, at: [0, cy, height - 10], rot: rx },
+    { role: 'top-y', pos: 'left', lengthMm: innerY, at: [-cx, 0, height - 10], rot: ry },
+    { role: 'top-y', pos: 'right', lengthMm: innerY, at: [cx, 0, height - 10], rot: ry },
+  ];
+  return { members, box: { min: [-W / 2, -D / 2, 0] as Vec, max: [W / 2, D / 2, height] as Vec } };
 }
 
 const boxes = new Map<string, { min: Vec; max: Vec }>();
 for (const s of SAMPLES) {
-  const { members, shift, box: frameBox } = frameMembers(s.family, s.x, s.y, s.z);
+  const { members, box: frameBox } = frameMembers(s.family, s.x, s.y, s.z);
   boxes.set(s.tree, frameBox);
   const [W, D, H] = [0, 1, 2].map(i => frameBox.max[i]! - frameBox.min[i]!) as Vec;
   const root: Frame = { rot: I, at: [0, 0, 0], rel: [`${s.tree}:1`], key: ['T:1'] };
-  // The frame: the generated members, each a 2020 extrusion named by its length, its section on the datum's origin.
+  // The frame: the 2020 members, each named by its length, centred on its origin.
   const frame = sub(root, `${s.tree}_Frame`);
   for (const m of members) {
-    const M = m.matrix, rot: Rot = [[M[0]!, M[4]!, M[8]!], [M[1]!, M[5]!, M[9]!], [M[2]!, M[6]!, M[10]!]];
-    const at = add(add([M[12]!, M[13]!, M[14]!], shift), apply(rot, [0, 0, m.lengthMm / 2]));
-    const part = place(frame, component(`HFSB5-2020-${m.lengthMm}`, [20, 20, m.lengthMm]), at, rot);
+    const part = place(frame, component(`HFSB5-2020-${m.lengthMm}`, [20, 20, m.lengthMm]), m.at, m.rot);
     part.key = `${m.role}|${m.pos}`;
   }
   // Each sheet in a frame whose local +z points out of the box, its origin on the frame's outer face.
@@ -485,7 +490,9 @@ write(path.join(JOINS_DIR, 'facts.json'), facts);
 write(path.join(JOINS_DIR, 'configuration.json'), configuration, 1);
 write(path.join(JOINS_DIR, 'directional.json'), directionalFacts, 1);
 write(path.join(JOINS_DIR, 'deflections.json'), deflections, 1);
-write(path.join(FRAME_DIR, 'decision_matrix.json'), withHost(frameTree()));
+// Preserve the committed frame-tree fixture decision matrix when regenerating the enclosure fixture.
+const frameMatrixFile = path.join(FRAME_DIR, 'decision_matrix.json');
+if (!fs.existsSync(frameMatrixFile)) write(frameMatrixFile, { version: 1, axes: [], sections: [], rows: [] });
 write(path.join(FRAME_DIR, 'manifest.json'), { [`${FRAME_DATASET}:1`]: { doc: FRAME_DATASET, variant: FRAME_DATASET, objects: {}, parts: [] } });
 write(path.join(FRAME_DIR, 'appearances.json'), { ...appearances, map: {} });
 write(path.join(FRAME_DIR, 'shared.glb'), writeGlb([]));

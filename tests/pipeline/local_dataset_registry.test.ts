@@ -12,7 +12,7 @@ import { forbiddenBundlePathReason } from '../../pipeline/builder_deploy_policy.
 import { buildDatasets, validateDatasetRegistry } from '../../core/datasets.js';
 import { storePaths } from '../../server/joins/store.ts';
 import { partFactsDir } from '../../server/part_facts.ts';
-import { LOCAL_REGISTRY_ENV, datasetRow, datasetRows, localRegistryFile, projectFolder, registryDocument, requireDatasetRow, safeDatasetFile } from '../../server/dataset_documents.ts';
+import { LOCAL_REGISTRY_ENV, datasetRow, datasetRows, localRegistryFile, mergeLocalBuilderSettings, projectFolder, registryDocument, requireDatasetRow, safeDatasetFile } from '../../server/dataset_documents.ts';
 import {
   PROJECTS_ENV, PROJECT_DOCUMENT, areaFolder, areaFolderRel, bundleGlob, bundlePath, configureProjects, dataArea, dataFolder, declares,
   documentsDir, foldProject, folderName, projectAddress, projectFile, projectFileRel, projectFolders, projectSource, projectsRoots,
@@ -378,4 +378,12 @@ test('project_files helpers: area/folder guards, declares, surface maps, travers
     fs.writeFileSync(path.join(second, PROJECT_DOCUMENT), JSON.stringify({ ...doc, id: 'alpha', registry: 'nope' }));
     assert.throws(() => projectFolders(), /registry must be an object/);
   });
+});
+
+test('local Builder settings add projects and never change a tracked one', () => {
+  const merged = mergeLocalBuilderSettings(
+    { version: 1, phaseSurfaces: { alpha: { a: true } }, projectsHome: { main: 'x' } },
+    { phaseSurfaces: { alpha: { a: false }, 'local-motion': { a: true } }, projectsHome: { main: 'y' } });
+  assert.deepEqual(merged['phaseSurfaces'], { alpha: { a: true }, 'local-motion': { a: true } });
+  assert.deepEqual(merged['projectsHome'], { main: 'x' }, 'only the per-project maps are merged');
 });

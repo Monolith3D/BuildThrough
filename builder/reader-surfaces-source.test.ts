@@ -428,14 +428,11 @@ test('the sheet says only what a file can do', () => {
 });
 
 test('the supplied belt row opens onto the belt in the coil it is bought in', async () => {
-  // A belt is bought by the metre and has no CAD body, so its row is shown by the project's procedural XY belt in its
-  // 'start' state: the leading end out and the rest of the same fixed length resting in a coil.
+  // A belt is bought by the metre and has no CAD body, so its row is shown by the smart object's preview.
   const details=readFileSync(new URL('./bom-details.ts',import.meta.url),'utf8');
   const preview=readFileSync(new URL('./bom-preview.ts',import.meta.url),'utf8');
-  const belt=readFileSync(new URL('../core/belt-driver/xy_belt_model.ts',import.meta.url),'utf8');
   assert.match(details,/rule\.quantityFrom\s*===\s*'beltLength'/,'the row is the supply rule that measures belt length');
   assert.match(details,/if\s*\(beltRows\.has\(String\(row\.name\s*\|\|\s*''\)\)\)\s*\{\s*const key\s*=\s*beltPreviewKey\(\);\s*return key\s*\?\s*\[key\]\s*:\s*\[\];\s*\}/,'and is named by the smart object that can show itself');
-  assert.match(belt,/this\.api\.poseFor\(selection\.family,\s*selection\.variantKey,\s*'start',\s*'start',\s*0\)/,'the belt shows its start state');
   assert.match(preview,/disposeOwned\(s\.materials,\s*s\.geometries,\s*s\.instanced\);/,'and the drawer disposes the coil it was handed');
   assert.match(preview,/instanced\.forEach\(mesh\s*=>\s*\{\s*mesh\.dispose\(\);\s*\}\);/,'its instanced teeth included, whose instance buffer only the mesh releases');
 });

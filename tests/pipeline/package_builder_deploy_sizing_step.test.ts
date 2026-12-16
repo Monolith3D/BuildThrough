@@ -11,10 +11,11 @@ import { restoreAfterEach, temporary } from './package_builder_deploy.support.ts
 restoreAfterEach();
 
 test('a frame hardware STEP ships only when its catalogue record carries cleared terms', temporary(async directory => {
-  const { FRAME_HARDWARE_INDEX, PART_STEP_DIR, STANDARD_COMPONENTS_ENV, catalogueFile, frameHardwareSteps, partStepFile, readCatalogue } = await import('../../pipeline/frame_hardware_steps.ts');
+  const { PART_STEP_DIR, STANDARD_COMPONENTS_ENV, catalogueFile, hardwarePackStepFile, hardwarePackSteps, partLibraryStepEntries, readCatalogue } = await import('../../pipeline/standard_components.ts');
   const { partStepLink } = await import('../../core/step-assembly/adapters/part-library.js');
-  const frame = await import('../../core/step-assembly/adapters/frame.js');
-  assert.equal(partStepLink(frame.FRAME_HARDWARE_INDEX), FRAME_HARDWARE_INDEX, 'the Builder reads the index where the site serves it');
+  const FRAME_HARDWARE_INDEX = PART_STEP_DIR + 'frame-hardware.json';
+  assert.equal(partStepLink('frame-hardware.json'), FRAME_HARDWARE_INDEX, 'the Builder reads the index where the site serves it');
+  assert.equal(typeof partLibraryStepEntries, 'function');
   // A Builder and a standard components folder named for it: a pack of two parts, one cleared, one not.
   const builder = path.join(directory, 'repo', 'builder'), standardDir = path.join(directory, 'repo', 'standard-components'), parts = path.join(standardDir, 'parts');
   fs.mkdirSync(builder, { recursive: true });fs.mkdirSync(path.join(standardDir, 'packs'), { recursive: true });fs.mkdirSync(parts, { recursive: true });
@@ -30,15 +31,15 @@ test('a frame hardware STEP ships only when its catalogue record carries cleared
   // Unnamed, and outside any repository that holds standard components, no part can be served, and it reports that plainly without crashing.
   const named = process.env[STANDARD_COMPONENTS_ENV];
   delete process.env[STANDARD_COMPONENTS_ENV];
-  const bare = frameHardwareSteps(builder);
+  const bare = hardwarePackSteps('frame-hardware', builder);
   assert.deepEqual(bare.parts, []);
   assert.deepEqual(bare.refused, []);
   assert.match(bare.unavailable ?? '', /no standard components catalogue/);
-  const none = frameHardwareSteps(builder, packFile);
+  const none = hardwarePackSteps('frame-hardware', builder, packFile);
   assert.deepEqual(none.parts, []);
   assert.match(none.unavailable ?? '', /no standard components catalogue/);
   assert.deepEqual(none.refused.map(item => [item.part, item.reason]), [['Cleared bracket', none.unavailable], ['Open screw', none.unavailable]]);
-  assert.equal(partStepFile(PART_STEP_DIR + 'cleared.step', builder), null);
+  assert.equal(hardwarePackStepFile(PART_STEP_DIR + 'cleared.step', builder), null);
   // The CAD import (pipeline/step_obj_import.ts) reads the same catalogue: none here, and named below.
   assert.deepEqual(readCatalogue(builder), {});
   assert.equal(catalogueFile('parts/cleared.step', builder), null);
@@ -46,13 +47,13 @@ test('a frame hardware STEP ships only when its catalogue record carries cleared
   try {
     assert.deepEqual(Object.keys(readCatalogue(builder)).sort(), ['cleared', 'open']);
     assert.equal(catalogueFile('parts/cleared.step', builder)?.toString(), 'cleared');
-    const steps = frameHardwareSteps(builder);
+    const steps = hardwarePackSteps('frame-hardware', builder);
     assert.equal(steps.unavailable, undefined);
     assert.deepEqual(steps.parts.map(step => step.part), ['Cleared bracket']);
     assert.deepEqual(steps.refused, [{ part: 'Open screw', reason: 'open has no cleared terms in the catalogue' }]);
-    assert.equal(partStepFile(PART_STEP_DIR + 'cleared.step', builder)?.toString(), 'cleared');
-    assert.equal(partStepFile(PART_STEP_DIR + 'open.step', builder), null, 'a part without cleared terms is never served');
-    assert.deepEqual(JSON.parse(String(partStepFile(FRAME_HARDWARE_INDEX, builder))),
+    assert.equal(hardwarePackStepFile(PART_STEP_DIR + 'cleared.step', builder)?.toString(), 'cleared');
+    assert.equal(hardwarePackStepFile(PART_STEP_DIR + 'open.step', builder), null, 'a part without cleared terms is never served');
+    assert.deepEqual(JSON.parse(String(hardwarePackStepFile(FRAME_HARDWARE_INDEX, builder))),
       { parts: { 'Cleared bracket': { file: 'cleared.step', matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1], credit: 'Maker' } } });
     // The packager ships exactly what is served.
     const root = packager.packagerConfig.ROOT;
@@ -65,18 +66,18 @@ test('a frame hardware STEP ships only when its catalogue record carries cleared
     // A part that lands off its placement box is refused, not drawn somewhere else.
     fs.writeFileSync(path.join(directory, 'repo', 'standard-components', 'catalogue.json'), JSON.stringify({ parts: {
       cleared: { ...record, boundsMm: [0, 0, 0, 2, 2, 3], step: 'parts/cleared.step', terms: { licence: 'GNU GPL v3' } } } }));
-    assert.match(frameHardwareSteps(builder).refused[0]?.reason ?? '', /cleared lands 1\.000 mm off/);
+    assert.match(hardwarePackSteps('frame-hardware', builder).refused[0]?.reason ?? '', /cleared lands 1\.000 mm off/);
     // A checkout without its LFS content holds a pointer, which is never served as the part.
     fs.writeFileSync(path.join(directory, 'repo', 'standard-components', 'catalogue.json'), JSON.stringify({ parts: { cleared: { ...record, step: 'parts/cleared.step', terms: { licence: 'GNU GPL v3' } } } }));
     fs.writeFileSync(path.join(parts, 'cleared.step'), 'version https://git-lfs.github.com/spec/v1\n');
-    assert.equal(partStepFile(PART_STEP_DIR + 'cleared.step', builder), null);
+    assert.equal(hardwarePackStepFile(PART_STEP_DIR + 'cleared.step', builder), null);
   } finally { if (named === undefined) delete process.env[STANDARD_COMPONENTS_ENV]; else process.env[STANDARD_COMPONENTS_ENV] = named; }
   const glb = encodeGlb([{ name: 'tri', positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), normals: null, indices: new Uint32Array([0, 1, 2]), material: 'm' }], { test: true });
   assert.equal(new DataView(glb.buffer, glb.byteOffset, glb.byteLength).getUint32(0, true), 0x46546c67);
 }));
 
 test('part-library STEPs declared by cad_sources.json are copied, sha256-verified, and fail closed when missing', temporary(async directory => {
-  const { PART_STEP_DIR, partLibraryStepEntries, readPartLibraryStep } = await import('../../pipeline/frame_hardware_steps.ts');
+  const { PART_STEP_DIR, partLibraryStepEntries, readPartLibraryStep } = await import('../../pipeline/standard_components.ts');
   const { CAD_SOURCES_SCHEMA } = await import('../../server/cad_sources.ts');
   const projectDir = path.join(directory, 'project'), cadRoot = path.join(directory, 'cad-root'), out = path.join(directory, 'bundle');
   const stepBytes = Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n');
@@ -132,7 +133,7 @@ test('part-library STEPs declared by cad_sources.json are copied, sha256-verifie
 }));
 
 test('part-library cad_sources.json rejects invalid schema and covers mixed flagged plus legacy occurrences', temporary(async directory => {
-  const { PART_STEP_DIR, partLibraryStepEntries } = await import('../../pipeline/frame_hardware_steps.ts');
+  const { PART_STEP_DIR, partLibraryStepEntries } = await import('../../pipeline/standard_components.ts');
   const { CAD_SOURCES_SCHEMA } = await import('../../server/cad_sources.ts');
   const projectDir = path.join(directory, 'project'), cadRoot = path.join(directory, 'cad-root'), out = path.join(directory, 'bundle');
   const flaggedBytes = Buffer.from('ISO-10303-21;\n/*flagged*/\nEND-ISO-10303-21;\n');

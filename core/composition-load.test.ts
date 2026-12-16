@@ -178,8 +178,16 @@ test('contributors report HTTP load failures without infinite retry, seat framel
   const { DATASETS } = await import('./datasets.js');
   const { currentBomRows } = await import('./bom.js');
   const { setDimensionSurfaceGate } = await import('./dimensions.js');
-  const { ensureBrowserPlugins } = await import('./project-plugins.js');
-  await ensureBrowserPlugins('generator:frame');
+  const { registerGeneratorPlugin } = await import('./project-plugins.js');
+  registerGeneratorPlugin({
+    id: 'frame',
+    contributorReferenceBox: ({ cfgSize }) => {
+      const w = Number(cfgSize?.build_x ?? 300) + 110;
+      const d = Number(cfgSize?.build_y ?? 300) + 110;
+      const h = Number(cfgSize?.build_z ?? 300) + 130;
+      return { min: [-w / 2, -d / 2, 0], max: [w / 2, d / 2, h] };
+    },
+  });
   const { contributorConfig, contributorGuideHash, followPin, contributorProblems, includedContributors, resetContributorsForTest, seatPlacements, selectedContributorOccurrences, setContributorHooks, syncContributors } = await import('./contributors.js');
 
   const priorFetch = globalThis.fetch;
@@ -1283,9 +1291,20 @@ test('composition fixes: owner modify delta, mount stack removal, project switch
   const { registerContributors, setBuildState } = await import('./boot.js');
   const { buildSpecFromMatrix } = await import('./build-resolve.js');
   const { applyCanonicalConfigureState } = await import('./configure-state.js');
-  const { setSizingDocument, sizedDatumBounds } = await import('./configure-sizing.js');
+  const { registerSizingEngine, setSizingDocument, sizedDatumBounds } = await import('./configure-sizing.js');
   const { setDimensionSurfaceGate } = await import('./dimensions.js');
-  await import('./gantry-sizing.js');
+  registerSizingEngine({
+    plan: () => ({ write: () => '', undo: () => {}, errors: [] }),
+    beltLengths: () => ({ drive: '2wd', widthMm: 6, perBeltMm: 1000, belts: 2, totalMm: 2000, purchaseM: 2 }),
+    datumBounds: (doc, occId, _path, size, _config, baseBox) => {
+      const rule = doc.parts[occId];
+      if (!rule?.member || rule.member.role !== 'x-beam') return null;
+      const base = baseBox();
+      if (!base) return null;
+      const halfDelta = (size.x - doc.baselineMm) / 2;
+      return { min: [base.min[0] - halfDelta, base.min[1], base.min[2]], max: [base.max[0] + halfDelta, base.max[1], base.max[2]] };
+    },
+  });
 
   const priorFetch = globalThis.fetch;
   const priorDs = PROJECT_STATE.DS;
@@ -1497,6 +1516,7 @@ test('composition fixes: owner modify delta, mount stack removal, project switch
     applyCanonicalConfigureState();
     assert.equal(datumGroup.position.x + datumPart.position.x, 8, 'repeated canonical pass stays aligned');
   } finally {
+    registerSizingEngine(null);
     setDimensionSurfaceGate(null);
     setSizingDocument(null);
     registerContributors(null);

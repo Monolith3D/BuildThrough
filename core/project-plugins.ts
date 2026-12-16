@@ -258,9 +258,6 @@ export function loadSitePlugins(): Promise<boolean> {
   return sitePluginsPromise;
 }
 
-export async function ensureBrowserPlugins(need?: string): Promise<void> {
-  if (await loadSitePlugins()) return;
-  if ((globalThis as { __BUILDER_NO_LEGACY_PLUGINS__?: boolean }).__BUILDER_NO_LEGACY_PLUGINS__) return;
-  const legacy = await import('./legacy-project-plugin.js');
-  await legacy.ensureLegacyBrowserPlugin(need);
+export async function ensureBrowserPlugins(_need?: string): Promise<void> {
+  await loadSitePlugins();
 }

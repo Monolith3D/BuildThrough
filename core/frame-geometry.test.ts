@@ -18,8 +18,6 @@ import {
   DEFAULT_ARC_TOLERANCE_MM,
   DEFAULT_PROFILE_DIR,
   extrusionMesh,
-  frameProfileDir,
-  frameProfileFiles,
   gasketLoops,
   gasketMesh,
   gasketStripLoops,
@@ -29,16 +27,16 @@ import {
   meshVolumeMm3,
   panelLoops,
   panelMesh,
+  profileDir,
   profileFilePath,
+  railHoles,
   railMesh,
   roundedRectLoop,
   sectionLoops,
-  setFrameProfileDir,
+  setProfileDir,
   triangleCount,
-} from './frame-geometry.js';
-import type { MeshData, PanelSpec, RailSpec, SectionLoop, SectionProfile } from './frame-geometry.js';
-import { DEFAULT_FRAME_RULES, FRAME_FAMILIES, FRAME_TIERS, buildFrameModel, railProfiles } from './frame-model.js';
-import type { ExtrusionProfile, FrameGasketStrip, RailProfile } from './frame-model.js';
+} from './profile-sweep.js';
+import type { GasketSpec, MeshData, PanelSpec, RailSpec, SectionLoop, SectionProfile } from './profile-sweep.js';
 import { at, must } from './checked.js';
 
 const eq=(actual:unknown,expected:unknown,label:string)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),label);
@@ -181,22 +179,13 @@ test('the meshes: extrusions',()=>{
 // sheet has to name the same files. A profile id with no section behind it is a
 // member the Builder cannot draw, which is worth catching here rather than there.
 test('the rounded 4040 and the 1515 sections',()=>{
-  const PROFILE_FILES:Readonly<Record<ExtrusionProfile,string>>=frameProfileFiles();
-  const profileIds=new Set([DEFAULT_FRAME_RULES.rear_profile,DEFAULT_FRAME_RULES.bedSupport.profile]);
-  FRAME_TIERS.forEach(tier=>{
-    const rule=DEFAULT_FRAME_RULES.tiers[tier];
-    [rule.verticalProfile,rule.bandProfile,rule.gantryProfile].forEach(id=>profileIds.add(id));
-  });
-  Object.values(DEFAULT_FRAME_RULES.door.flush).forEach(flush=>profileIds.add(flush.profile));
-  eq([...profileIds].sort(),Object.keys(PROFILE_FILES).sort(),'every profile id the frame rule can emit has a section');
-
-  const NEW_SECTIONS: {id:ExtrusionProfile; name:string; widthU:number; widthV:number; loops:number; length:number;
+  const NEW_SECTIONS: {id:string; file:string; name:string; widthU:number; widthV:number; loops:number; length:number;
     area?:number; loopDetail?:ReturnType<typeof sectionLoops>; triangles?:number}[]=[
-    {id:'4040-rounded',name:'SYN-4040 rounded',widthU:40,widthV:40,loops:5,length:540},
-    {id:'1515',name:'SYN-1515',widthU:15,widthV:15,loops:2,length:455}
+    {id:'4040-rounded',file:'4040-rounded',name:'SYN-4040 rounded',widthU:40,widthV:40,loops:5,length:540},
+    {id:'1515',file:'1515',name:'SYN-1515',widthU:15,widthV:15,loops:2,length:455}
   ];
   NEW_SECTIONS.forEach(entry=>{
-    const profile=profileFile(PROFILE_FILES[entry.id]);
+    const profile=profileFile(entry.file);
     const label=`${entry.name}-${entry.length}`;
     eq(profile.units,'mm',`${entry.name} is stored in millimetres`);
     eq(profile.name,entry.name,`${entry.name} carries no length in its name`);
@@ -238,7 +227,7 @@ test('the rounded 4040 and the 1515 sections',()=>{
     entry.area=area; entry.loopDetail=loops; entry.triangles=triangleCount(mesh);
   });
 
-  const rounded=profileFile(PROFILE_FILES['4040-rounded']);
+  const rounded=profileFile('4040-rounded');
   eq(rounded.roundedCornerUV,[-20,-20],'the rounded corner is recorded, so a later placement can turn it outward');
   const onArc=(profile:ProfileFile)=>at(sectionLoops(profile),0).points.filter(point=>
     Math.abs(Math.hypot(point.u,point.v)-20)<1e-3&&point.u<0&&point.v<0).length;
@@ -247,10 +236,14 @@ test('the rounded 4040 and the 1515 sections',()=>{
 });
 
 test('the two rail sections, and the rails swept from them',()=>{
-  const rails=railProfiles();
-  rails.forEach(id=>{
+  const RAIL_SPECS = [
+    { id: 'rail-9', widthMm: 9, heightMm: 6.5, hole_p: 20, hole_dia: 3.5, counterbore_dia: 6, counterbore_depth: 3.5, lead_in_chamfer: 0.2 },
+    { id: 'rail-12', widthMm: 12, heightMm: 8, hole_p: 25, hole_dia: 3.5, counterbore_dia: 6, counterbore_depth: 4.5, lead_in_chamfer: 0.2 },
+  ] as const;
+  let worstRailTriangles=0;
+  RAIL_SPECS.forEach(rule=>{
+    const id=rule.id;
     const profile=profileFile(id);
-    const rule=must(DEFAULT_FRAME_RULES.rail.sections[id],`${id} rule`);
     eq(profile.units,'mm',`${id} is stored in millimetres`);
     eq(profile.name,id,`${id} carries no length in its name`);
     eq(profile.profile,id,`${id} names the profile id the model knows it by`);
@@ -272,8 +265,8 @@ test('the two rail sections, and the rails swept from them',()=>{
     assert.ok(outer.areaMm2>0,`${id} is wound counter-clockwise`);
     const area=outer.areaMm2;
 
-    const count=Math.floor(300/rule.hole_p), edge=(300-(count-1)*rule.hole_p)/2;
-    const zs=Array.from({length:count},(_,i)=>edge+i*rule.hole_p);
+    const zs=railHoles(300,rule.hole_p);
+    const count=zs.length;
     const spec=(length:number,list:number[]):RailSpec=>({section:profile,lengthMm:length,holes:{
       zMm:list,throughDiaMm:rule.hole_dia,counterboreDiaMm:rule.counterbore_dia,
       counterboreDepthMm:rule.counterbore_depth,leadInChamferMm:rule.lead_in_chamfer
@@ -290,80 +283,65 @@ test('the two rail sections, and the rails swept from them',()=>{
     assert.ok(meshVolumeMm3(mesh)<solid,`${label}: the holes take material out (${(solid-meshVolumeMm3(mesh)).toFixed(1)} mm3 over ${count} holes)`);
 
     [120,199,200,201,300,455,650].forEach(length=>{
-      const n=Math.floor(length/rule.hole_p), e=(length-(n-1)*rule.hole_p)/2;
-      const list=Array.from({length:n},(_,i)=>e+i*rule.hole_p);
+      const list=railHoles(length,rule.hole_p);
       const bar=railMesh(spec(length,list));
       meshChecks(bar,`${id} rail - ${length}mm`);
-      near(meshVolumeMm3(bar),area*length-n*(solid-meshVolumeMm3(mesh))/count,Math.abs(area*length)*0.02,
+      near(meshVolumeMm3(bar),area*length-list.length*(solid-meshVolumeMm3(mesh))/count,Math.abs(area*length)*0.02,
         `${id} at ${length} mm: one hole's worth of material gone per hole`);
+      worstRailTriangles=Math.max(worstRailTriangles,triangleCount(bar));
     });
     const bare=railMesh(spec(rule.hole_p-1,[]));
     meshChecks(bare,`${id} shorter than one pitch`);
     near(meshVolumeMm3(bare),area*(rule.hole_p-1),Math.abs(area)*1e-3,`${id} shorter than one pitch is a plain bar`);
   });
-
-  const profiles:Record<RailProfile,ProfileFile>=Object.fromEntries(rails.map(id=>[id,profileFile(id)]));
-  let worstRailTriangles=0;
-  FRAME_FAMILIES.forEach(family=>FRAME_TIERS.forEach(tier=>{
-    buildFrameModel({build_x:400,build_y:300,build_z:350,top_hat_extra:0,tier,family}).rails.forEach(item=>{
-      const mesh=railMesh({section:must(profiles[item.profile],item.profile),lengthMm:item.lengthMm,holes:{
-        zMm:item.holes,throughDiaMm:item.throughDiaMm,counterboreDiaMm:item.counterboreDiaMm,
-        counterboreDepthMm:item.counterboreDepthMm,leadInChamferMm:item.leadInChamferMm
-      }});
-      meshChecks(mesh,`${family} ${tier} ${item.role}`);
-      worstRailTriangles=Math.max(worstRailTriangles,triangleCount(mesh));
-    });
-  }));
   assert.ok(worstRailTriangles<8000,`the busiest rail stays cheap (${worstRailTriangles} triangles at ${DEFAULT_ARC_TOLERANCE_MM} mm)`);
 });
 const RAIL_9:RailSpec={section:profileFile('rail-9'),lengthMm:300,
   holes:{zMm:[10,30],throughDiaMm:3.5,counterboreDiaMm:6,counterboreDepthMm:3.5,leadInChamferMm:0.2}};
 
+const SAMPLE_PANELS: readonly { label: string; spec: PanelSpec }[] = [
+  { label: 'standard 404 x 404', spec: { widthMm: 404, heightMm: 404, thicknessMm: 3, cornerRadiusMm: 3, holeDiaMm: 5.5, holes: [
+    { u: -195, v: -150 }, { u: -195, v: 0 }, { u: -195, v: 150 }, { u: 195, v: -150 }, { u: 195, v: 0 }, { u: 195, v: 150 },
+    { u: -120, v: -195 }, { u: 0, v: -195 }, { u: 120, v: -195 }, { u: -120, v: 195 }, { u: 0, v: 195 }, { u: 120, v: 195 },
+  ] } },
+  { label: 'wide 554 x 494', spec: { widthMm: 554, heightMm: 494, thicknessMm: 3, cornerRadiusMm: 3, holeDiaMm: 5.5, holes: [
+    { u: -270, v: -180 }, { u: -270, v: 0 }, { u: -270, v: 180 }, { u: 270, v: -180 }, { u: 270, v: 0 }, { u: 270, v: 180 },
+    { u: -180, v: -240 }, { u: 0, v: -240 }, { u: 180, v: -240 }, { u: -180, v: 240 }, { u: 0, v: 240 }, { u: 180, v: 240 },
+  ] } },
+  { label: 'double-row 444 x 444', spec: { widthMm: 444, heightMm: 444, thicknessMm: 5, cornerRadiusMm: 20, holeDiaMm: 5.5, holes: [
+    { u: -215, v: -150 }, { u: -195, v: -75 }, { u: -215, v: 0 }, { u: -195, v: 75 }, { u: -215, v: 150 },
+    { u: 215, v: -150 }, { u: 195, v: -75 }, { u: 215, v: 0 }, { u: 195, v: 75 }, { u: 215, v: 150 },
+    { u: -120, v: -215 }, { u: 0, v: -195 }, { u: 120, v: -215 }, { u: -120, v: 215 }, { u: 0, v: 195 }, { u: 120, v: 215 },
+  ] } },
+];
+
 // ── panels ──
 test('panels',()=>{
-  const PANEL_BUILDS: {label:string; input:import('./frame-model.js').FrameInput}[]=[
-    {label:'build 250',input:{build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2020'}},
-    {label:'300 x 400 x 300, +40 top hat',input:{build_x:300,build_y:400,build_z:300,top_hat_extra:40,tier:'2020'}},
-    {label:'the odd 337',input:{build_x:337,build_y:337,build_z:337,top_hat_extra:0,tier:'4040'}},
-    // Full cover: bigger plates whose holes sit on two
-    // lines per covered edge instead of one, so the triangulator meets a hole
-    // 30 mm in from an edge for the first time.
-    {label:'2040-4040 full cover',input:{build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2040-4040',coverage:'full'}},
-    {label:'4040 rounded full cover, tight',input:{build_x:337,build_y:300,build_z:400,top_hat_extra:100,tier:'4040 rounded',coverage:'full',spacing:'tight'}}
-  ];
   let worstPanelTriangles=0;
   const panelReport:string[]=[];
-  PANEL_BUILDS.forEach(({label,input})=>{
-    buildFrameModel(input).panels.forEach(panel=>{
-      const name=`${label} ${panel.role} ${panel.widthMm} x ${panel.heightMm}`;
-      const loops=panelLoops(panel);
-      eq(loops.length,panel.holes.length+1,`${name}: one loop per hole plus the outline`);
-      eq(loops.filter(loop=>loop.kind==='hole').length,panel.holes.length,`${name}: ${panel.holes.length} holes`);
-      const mesh=panelMesh(panel);
-      eq(mesh.groups.map(group=>group.material),['edge','face'],`${name}: rim and hole walls are separate from the two faces`);
-      const bounds=meshChecks(mesh,name);
-      const tessellated=loops.reduce((sum,loop)=>sum+loop.areaMm2,0);
-      near(capAreaMm2(mesh,'face'),tessellated,Math.abs(tessellated)*2e-6,`${name}: face area equals the plate minus its holes`);
-      near(meshVolumeMm3(mesh),tessellated*panel.thicknessMm,Math.abs(tessellated*panel.thicknessMm)*1e-3,`${name}: volume equals face area x thickness within 0.1%`);
-      // Against the ANALYTIC plate rather than against itself. A chord never sags
-      // more than the tolerance, so the tessellated area cannot differ from the
-      // true one by more than tolerance x the total arc length it replaced - four
-      // corner quadrants and one circle per hole.
-      const holeRadius=panel.holeDiaMm/2;
-      const analytic=panel.widthMm*panel.heightMm-(4-Math.PI)*panel.cornerRadiusMm**2-panel.holes.length*Math.PI*holeRadius**2;
-      const arcLength=2*Math.PI*panel.cornerRadiusMm+panel.holes.length*2*Math.PI*holeRadius;
-      near(tessellated,analytic,DEFAULT_ARC_TOLERANCE_MM*arcLength,`${name}: within a chord tolerance of the analytic rounded plate`);
-      near(bounds[0][1]-bounds[0][0],panel.widthMm,1e-3,`${name}: spans its width`);
-      near(bounds[1][1]-bounds[1][0],panel.heightMm,1e-3,`${name}: spans its height`);
-      eq([bounds[2][0],bounds[2][1]],[0,panel.thicknessMm],`${name}: sits on the z = 0 datum and runs +Z to its thickness`);
-      // Holes are holes: the plate centre of a perimeter-only panel is solid, and
-      // no hole may wander off the plate.
-      panel.holes.forEach(hole=>{
-        assert.ok(Math.abs(hole.u)+holeRadius<=panel.widthMm/2&&Math.abs(hole.v)+holeRadius<=panel.heightMm/2,`${name}: the hole at (${hole.u}, ${hole.v}) is fully on the plate`);
-      });
-      worstPanelTriangles=Math.max(worstPanelTriangles,triangleCount(mesh));
-      panelReport.push(`${label} ${panel.role}: ${panel.holes.length} holes, ${triangleCount(mesh)} triangles`);
+  SAMPLE_PANELS.forEach(({label,spec:panel})=>{
+    const name=`${label} ${panel.widthMm} x ${panel.heightMm}`;
+    const loops=panelLoops(panel);
+    eq(loops.length,panel.holes.length+1,`${name}: one loop per hole plus the outline`);
+    eq(loops.filter(loop=>loop.kind==='hole').length,panel.holes.length,`${name}: ${panel.holes.length} holes`);
+    const mesh=panelMesh(panel);
+    eq(mesh.groups.map(group=>group.material),['edge','face'],`${name}: rim and hole walls are separate from the two faces`);
+    const bounds=meshChecks(mesh,name);
+    const tessellated=loops.reduce((sum,loop)=>sum+loop.areaMm2,0);
+    near(capAreaMm2(mesh,'face'),tessellated,Math.abs(tessellated)*2e-6,`${name}: face area equals the plate minus its holes`);
+    near(meshVolumeMm3(mesh),tessellated*panel.thicknessMm,Math.abs(tessellated*panel.thicknessMm)*1e-3,`${name}: volume equals face area x thickness within 0.1%`);
+    const holeRadius=panel.holeDiaMm/2;
+    const analytic=panel.widthMm*panel.heightMm-(4-Math.PI)*panel.cornerRadiusMm**2-panel.holes.length*Math.PI*holeRadius**2;
+    const arcLength=2*Math.PI*panel.cornerRadiusMm+panel.holes.length*2*Math.PI*holeRadius;
+    near(tessellated,analytic,DEFAULT_ARC_TOLERANCE_MM*arcLength,`${name}: within a chord tolerance of the analytic rounded plate`);
+    near(bounds[0][1]-bounds[0][0],panel.widthMm,1e-3,`${name}: spans its width`);
+    near(bounds[1][1]-bounds[1][0],panel.heightMm,1e-3,`${name}: spans its height`);
+    eq([bounds[2][0],bounds[2][1]],[0,panel.thicknessMm],`${name}: sits on the z = 0 datum and runs +Z to its thickness`);
+    panel.holes.forEach(hole=>{
+      assert.ok(Math.abs(hole.u)+holeRadius<=panel.widthMm/2&&Math.abs(hole.v)+holeRadius<=panel.heightMm/2,`${name}: the hole at (${hole.u}, ${hole.v}) is fully on the plate`);
     });
+    worstPanelTriangles=Math.max(worstPanelTriangles,triangleCount(mesh));
+    panelReport.push(`${label}: ${panel.holes.length} holes, ${triangleCount(mesh)} triangles`);
   });
   assert.ok(worstPanelTriangles<6000,`the busiest panel stays cheap (${worstPanelTriangles} triangles at ${DEFAULT_ARC_TOLERANCE_MM} mm)`);
   console.log('frame-geometry panel triangles:\n  '+panelReport.join('\n  '));
@@ -377,68 +355,55 @@ test('panels',()=>{
 });
 
 // ── gaskets: the ring under a panel ──
-// A full gasket that follows the outline of the panel,
-// 20 mm wide, 2 mm thick, the panel's holes where they fall in the ring. Held to
-// the same facts as a panel: closed, wound outward, and the ANALYTIC ring area -
-// the rounded outline, less the square opening, less the holes - to a chord.
-const GASKET_BUILDS: {label:string; input:import('./frame-model.js').FrameInput}[]=[
-  {label:'FI build 250',input:{build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2020',gasket:2}},
-  {label:'FI 300 x 400 x 300 +40, tight',input:{build_x:300,build_y:400,build_z:300,top_hat_extra:40,tier:'2020',gasket:2,spacing:'tight'}},
-  {label:'FL 4040 600',input:{build_x:600,build_y:600,build_z:600,top_hat_extra:0,tier:'4040',family:'FL',gasket:2,panelThickness:5}},
-  {label:'FI 150 tight',input:{build_x:150,build_y:150,build_z:150,top_hat_extra:0,tier:'2020',gasket:2,spacing:'tight'}},
-  // MIXED-WIDTH RINGS (the gasket ring widens to 40 mm
-  // on a full-cover edge). On the 2040-4040 tier the wall rings are 40 down
-  // their legs and 20 across their ends while the top ring is 40 all round, so
-  // the seam lines the cap is split on no longer sit where the side bands end.
-  {label:'FI 2040-4040 full cover',input:{build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2040-4040',coverage:'full',gasket:2}},
-  {label:'FI 4040 full cover, tight',input:{build_x:300,build_y:400,build_z:300,top_hat_extra:40,tier:'4040',coverage:'full',gasket:2,spacing:'tight'}},
-  {label:'FL 4040 rounded 600 full cover',input:{build_x:600,build_y:600,build_z:600,top_hat_extra:0,tier:'4040 rounded',family:'FL',coverage:'full',gasket:2,panelThickness:5}}
+const SAMPLE_GASKETS: readonly { label: string; spec: GasketSpec }[] = [
+  { label: 'uniform 20 mm ring', spec: { widthMm: 404, heightMm: 404, thicknessMm: 2, cornerRadiusMm: 3, holeDiaMm: 5.5, ringWidthMm: 20, ringWidthVMm: 20, holes: [
+    { u: -195, v: -120 }, { u: -195, v: 0 }, { u: -195, v: 120 }, { u: 195, v: -120 }, { u: 195, v: 0 }, { u: 195, v: 120 },
+    { u: -120, v: -195 }, { u: 0, v: -195 }, { u: 120, v: -195 }, { u: -120, v: 195 }, { u: 0, v: 195 }, { u: 120, v: 195 },
+  ] } },
+  { label: 'mixed 40/20 ring', spec: { widthMm: 444, heightMm: 404, thicknessMm: 2, cornerRadiusMm: 3, holeDiaMm: 5.5, ringWidthMm: 40, ringWidthVMm: 20, holes: [
+    { u: -215, v: -120 }, { u: -195, v: 0 }, { u: -215, v: 120 }, { u: 215, v: -120 }, { u: 195, v: 0 }, { u: 215, v: 120 },
+    { u: -120, v: -195 }, { u: 0, v: -195 }, { u: 120, v: -195 }, { u: -120, v: 195 }, { u: 0, v: 195 }, { u: 120, v: 195 },
+  ] } },
+  { label: 'wide 40/40 rounded ring', spec: { widthMm: 524, heightMm: 524, thicknessMm: 2, cornerRadiusMm: 20, holeDiaMm: 5.5, ringWidthMm: 40, ringWidthVMm: 40, holes: [
+    { u: -255, v: -150 }, { u: -235, v: 0 }, { u: -255, v: 150 }, { u: 255, v: -150 }, { u: 235, v: 0 }, { u: 255, v: 150 },
+    { u: -150, v: -255 }, { u: 0, v: -235 }, { u: 150, v: -255 }, { u: -150, v: 255 }, { u: 0, v: 235 }, { u: 150, v: 255 },
+  ] } },
 ];
 test('gaskets: the ring under a panel',()=>{
   let worstGasketTriangles=0;
-  GASKET_BUILDS.forEach(({label,input})=>{
-    buildFrameModel(input).gaskets.forEach(gasket=>{
-      const name=`${label} ${gasket.role} gasket ${gasket.widthMm} x ${gasket.heightMm}`;
-      const loops=gasketLoops(gasket);
-      eq(loops.map(loop=>loop.kind),['outer','hole',...gasket.holes.map(()=>'hole')],`${name}: the outline, the opening, and one void per hole it carries`);
-      const mesh=gasketMesh(gasket);
-      eq(mesh.groups.map(group=>group.material),['edge','face'],`${name}: rim, opening and hole walls apart from the two faces`);
-      const bounds=meshChecks(mesh,name);
-      const tessellated=loops.reduce((sum,loop)=>sum+loop.areaMm2,0);
-      near(capAreaMm2(mesh,'face'),tessellated,Math.abs(tessellated)*2e-6,`${name}: face area equals the ring minus its holes`);
-      near(meshVolumeMm3(mesh),tessellated*gasket.thicknessMm,Math.abs(tessellated*gasket.thicknessMm)*1e-3,`${name}: volume equals face area x 2 mm within 0.1%`);
-      // The two bands are read separately: a full-cover ring can be 40 down its
-      // legs and 20 across its ends, so one number no longer describes the opening.
-      const ringU=gasket.ringWidthMm, ringV=gasket.ringWidthVMm, holeRadius=gasket.holeDiaMm/2;
-      const analytic=gasket.widthMm*gasket.heightMm-(4-Math.PI)*gasket.cornerRadiusMm**2
-        -(gasket.widthMm-2*ringU)*(gasket.heightMm-2*ringV)-gasket.holes.length*Math.PI*holeRadius**2;
-      const arcLength=2*Math.PI*gasket.cornerRadiusMm+gasket.holes.length*2*Math.PI*holeRadius;
-      near(tessellated,analytic,DEFAULT_ARC_TOLERANCE_MM*arcLength,`${name}: within a chord tolerance of the analytic ring`);
-      near(bounds[0][1]-bounds[0][0],gasket.widthMm,1e-3,`${name}: spans the panel's width`);
-      near(bounds[1][1]-bounds[1][0],gasket.heightMm,1e-3,`${name}: spans the panel's height`);
-      eq([bounds[2][0],bounds[2][1]],[0,2],`${name}: sits on the z = 0 datum and is 2 mm thick`);
-      // The opening is open: the ring's centre is not material.
-      assert.ok(!mesh.positions.some((value,index)=>index%3===0&&Math.abs(value)<gasket.widthMm/2-ringU-1e-6&&Math.abs(at(mesh.positions,index+1))<gasket.heightMm/2-ringV-1e-6),`${name}: no vertex inside the opening`);
-      worstGasketTriangles=Math.max(worstGasketTriangles,triangleCount(mesh));
-    });
+  SAMPLE_GASKETS.forEach(({label,spec:gasket})=>{
+    const name=`${label} gasket ${gasket.widthMm} x ${gasket.heightMm}`;
+    const loops=gasketLoops(gasket);
+    eq(loops.map(loop=>loop.kind),['outer','hole',...gasket.holes.map(()=>'hole')],`${name}: the outline, the opening, and one void per hole it carries`);
+    const mesh=gasketMesh(gasket);
+    eq(mesh.groups.map(group=>group.material),['edge','face'],`${name}: rim, opening and hole walls apart from the two faces`);
+    const bounds=meshChecks(mesh,name);
+    const tessellated=loops.reduce((sum,loop)=>sum+loop.areaMm2,0);
+    near(capAreaMm2(mesh,'face'),tessellated,Math.abs(tessellated)*2e-6,`${name}: face area equals the ring minus its holes`);
+    near(meshVolumeMm3(mesh),tessellated*gasket.thicknessMm,Math.abs(tessellated*gasket.thicknessMm)*1e-3,`${name}: volume equals face area x 2 mm within 0.1%`);
+    const ringU=gasket.ringWidthMm, ringV=gasket.ringWidthVMm ?? ringU, holeRadius=gasket.holeDiaMm/2;
+    const analytic=gasket.widthMm*gasket.heightMm-(4-Math.PI)*gasket.cornerRadiusMm**2
+      -(gasket.widthMm-2*ringU)*(gasket.heightMm-2*ringV)-gasket.holes.length*Math.PI*holeRadius**2;
+    const arcLength=2*Math.PI*gasket.cornerRadiusMm+gasket.holes.length*2*Math.PI*holeRadius;
+    near(tessellated,analytic,DEFAULT_ARC_TOLERANCE_MM*arcLength,`${name}: within a chord tolerance of the analytic ring`);
+    near(bounds[0][1]-bounds[0][0],gasket.widthMm,1e-3,`${name}: spans the panel's width`);
+    near(bounds[1][1]-bounds[1][0],gasket.heightMm,1e-3,`${name}: spans the panel's height`);
+    eq([bounds[2][0],bounds[2][1]],[0,2],`${name}: sits on the z = 0 datum and is 2 mm thick`);
+    assert.ok(!mesh.positions.some((value,index)=>index%3===0&&Math.abs(value)<gasket.widthMm/2-ringU-1e-6&&Math.abs(at(mesh.positions,index+1))<gasket.heightMm/2-ringV-1e-6),`${name}: no vertex inside the opening`);
+    worstGasketTriangles=Math.max(worstGasketTriangles,triangleCount(mesh));
   });
   assert.ok(worstGasketTriangles<6000,`the busiest gasket stays cheap (${worstGasketTriangles} triangles)`);
   console.log(`frame-geometry gasket triangles: worst ${worstGasketTriangles}`);
   {
-    // A MIXED ring in the head: 200 x 120 less an opening 200 - 2*40 by 120 - 2*20,
-    // which is the shape a 2040-4040 full-cover wall gasket is.
     const mixed=gasketMesh({widthMm:200,heightMm:120,thicknessMm:2,cornerRadiusMm:0,holeDiaMm:5.5,ringWidthMm:40,ringWidthVMm:20,holes:[]});
     near(meshVolumeMm3(mixed),(200*120-120*80)*2,1e-3,'a 200 x 120 ring 40 down its legs and 20 across its ends is 28800 mm3');
     eq(at(gasketLoops({widthMm:200,heightMm:120,thicknessMm:2,cornerRadiusMm:0,holeDiaMm:5.5,ringWidthMm:40,ringWidthVMm:20,holes:[]}),1).points.map(point=>[point.u,point.v]).sort(),
       [[-60,-40],[-60,40],[60,-40],[60,40]].sort(),'its opening is inset by each edge\'s own band');
-    // A hole that would have been in the opening of a 20 mm ring is on the band
-    // of a 40 mm one, which is exactly what the zigzag's inner line does.
     const inner=gasketMesh({widthMm:200,heightMm:120,thicknessMm:2,cornerRadiusMm:3,holeDiaMm:5.5,ringWidthMm:40,ringWidthVMm:20,holes:[{u:70,v:0}]});
     near(meshVolumeMm3(inner),(200*120-(4-Math.PI)*9-120*80-Math.PI*2.75**2)*2,DEFAULT_ARC_TOLERANCE_MM*(2*Math.PI*3+2*Math.PI*2.75)*2,
       'and a hole 30 mm in from the leg is cut out of it - the band reaches that far now');
     let strayed=''; try{ gasketMesh({widthMm:200,heightMm:120,thicknessMm:2,cornerRadiusMm:3,holeDiaMm:5.5,ringWidthMm:40,ringWidthVMm:20,holes:[{u:50,v:0}]}); }catch(error){ strayed=String((error as Error).message); }
     assert.ok(strayed.includes('not in the gasket ring'),'while one 10 mm further in is still refused: the mixed ring knows where its own material is');
-    // A ring with no holes is the case that checks in the head: 100 x 60 less 60 x 20, 2 thick.
     const bare=gasketMesh({widthMm:100,heightMm:60,thicknessMm:2,cornerRadiusMm:0,holeDiaMm:5.5,ringWidthMm:20,holes:[]});
     near(meshVolumeMm3(bare),(100*60-60*20)*2,1e-3,'a square 100 x 60 ring, 20 wide and 2 thick, is exactly 9600 mm3');
     meshChecks(bare,'the square ring');
@@ -447,34 +412,26 @@ test('gaskets: the ring under a panel',()=>{
   }
 });
 
-// ── gasket strips: under the FI side panels' gantry row ──
-// A straight rectangle with the
-// gantry row's kept holes, held to the same facts as the ring.
-const stripSpec=(strip:FrameGasketStrip):PanelSpec=>({widthMm:strip.lengthMm,heightMm:strip.widthMm,thicknessMm:strip.thicknessMm,cornerRadiusMm:0,holeDiaMm:strip.holeDiaMm,holes:strip.holes});
-test('gasket strips: under the FI side panels gantry row',()=>{
-  let stripCount=0;
-  GASKET_BUILDS.forEach(({label,input})=>{
-    const model=buildFrameModel(input);
-    eq(model.gasketStrips.length,model.params.family==='FI'?2:0,`${label}: ${model.params.family==='FI'?'a strip under each side panel\'s gantry row':'no gantry row, no strip'}`);
-    model.gasketStrips.forEach(strip=>{
-      const name=`${label} ${strip.role} gasket strip ${strip.lengthMm} x ${strip.widthMm}`;
-      const spec=stripSpec(strip);
-      const loops=gasketStripLoops(spec);
-      eq(loops.map(loop=>loop.kind),['outer',...strip.holes.map(()=>'hole')],`${name}: the outline and one void per hole`);
-      const mesh=gasketStripMesh(spec);
-      eq(mesh.groups.map(group=>group.material),['edge','face'],`${name}: rim and hole walls apart from the two faces`);
-      const bounds=meshChecks(mesh,name);
-      const tessellated=loops.reduce((sum,loop)=>sum+loop.areaMm2,0);
-      near(capAreaMm2(mesh,'face'),tessellated,Math.abs(tessellated)*2e-6,`${name}: face area equals the strip minus its holes`);
-      near(meshVolumeMm3(mesh),tessellated*strip.thicknessMm,Math.abs(tessellated*strip.thicknessMm)*1e-3,`${name}: volume equals face area x 2 mm within 0.1%`);
-      const holeRadius=strip.holeDiaMm/2;
-      near(tessellated,strip.lengthMm*strip.widthMm-strip.holes.length*Math.PI*holeRadius**2,DEFAULT_ARC_TOLERANCE_MM*strip.holes.length*2*Math.PI*holeRadius,`${name}: within a chord tolerance of the analytic strip`);
-      eq([bounds[0][1]-bounds[0][0],bounds[1][1]-bounds[1][0],bounds[2][0],bounds[2][1]],[strip.lengthMm,strip.widthMm,0,2],`${name}: its full length and width, on the z = 0 datum, 2 mm thick`);
-      stripCount++;
-    });
+// ── gasket strips ──
+const SAMPLE_STRIPS: readonly PanelSpec[] = [
+  { widthMm: 370, heightMm: 20, thicknessMm: 2, cornerRadiusMm: 0, holeDiaMm: 5.5, holes: [{ u: -120, v: 0 }, { u: 0, v: 0 }, { u: 120, v: 0 }] },
+  { widthMm: 470, heightMm: 20, thicknessMm: 2, cornerRadiusMm: 0, holeDiaMm: 5.5, holes: [{ u: -180, v: 0 }, { u: -60, v: 0 }, { u: 60, v: 0 }, { u: 180, v: 0 }] },
+];
+test('gasket strips',()=>{
+  SAMPLE_STRIPS.forEach((spec,idx)=>{
+    const name=`strip ${idx} ${spec.widthMm} x ${spec.heightMm}`;
+    const loops=gasketStripLoops(spec);
+    eq(loops.map(loop=>loop.kind),['outer',...spec.holes.map(()=>'hole')],`${name}: the outline and one void per hole`);
+    const mesh=gasketStripMesh(spec);
+    eq(mesh.groups.map(group=>group.material),['edge','face'],`${name}: rim and hole walls apart from the two faces`);
+    const bounds=meshChecks(mesh,name);
+    const tessellated=loops.reduce((sum,loop)=>sum+loop.areaMm2,0);
+    near(capAreaMm2(mesh,'face'),tessellated,Math.abs(tessellated)*2e-6,`${name}: face area equals the strip minus its holes`);
+    near(meshVolumeMm3(mesh),tessellated*spec.thicknessMm,Math.abs(tessellated*spec.thicknessMm)*1e-3,`${name}: volume equals face area x 2 mm within 0.1%`);
+    const holeRadius=spec.holeDiaMm/2;
+    near(tessellated,spec.widthMm*spec.heightMm-spec.holes.length*Math.PI*holeRadius**2,DEFAULT_ARC_TOLERANCE_MM*spec.holes.length*2*Math.PI*holeRadius,`${name}: within a chord tolerance of the analytic strip`);
+    eq([bounds[0][1]-bounds[0][0],bounds[1][1]-bounds[1][0],bounds[2][0],bounds[2][1]],[spec.widthMm,spec.heightMm,0,2],`${name}: its full length and width, on the z = 0 datum, 2 mm thick`);
   });
-  assert.ok(stripCount===2*GASKET_BUILDS.filter(({input})=>(input.family||'FI')==='FI').length,
-    `two strips on every FI build in the list, and none on an FL one (${stripCount})`);
   {
     const bare=gasketStripMesh({widthMm:370,heightMm:20,thicknessMm:2,cornerRadiusMm:3,holeDiaMm:5.5,holes:[]});
     near(meshVolumeMm3(bare),370*20*2,1e-3,'a bare 370 x 20 x 2 strip is exactly 14800 mm3 - square-cut whatever radius is asked for');
@@ -489,12 +446,9 @@ const bytes=(array:Float32Array|Uint32Array)=>Buffer.from(array.buffer,array.byt
 const twice=(make:()=>MeshData)=>{ const a=make(), b=make(); return (['positions','normals','indices'] satisfies (keyof MeshData)[]).every(field=>bytes(a[field])===bytes(b[field]))&&JSON.stringify(a.groups)===JSON.stringify(b.groups); };
 test('determinism',()=>{
   assert.ok(twice(()=>extrusionMesh(sections['4040'],540)),'the same extrusion input gives byte-identical arrays');
-  const panel250=at(buildFrameModel({build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2020'}).panels,0);
-  assert.ok(twice(()=>panelMesh(panel250)),'the same panel input gives byte-identical arrays');
-  const gasket250=at(buildFrameModel({build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2020',gasket:2}).gaskets,0);
-  assert.ok(twice(()=>gasketMesh(gasket250)),'the same gasket input gives byte-identical arrays');
-  const strip250=at(buildFrameModel({build_x:250,build_y:250,build_z:250,top_hat_extra:0,tier:'2020',gasket:2}).gasketStrips,0);
-  assert.ok(twice(()=>gasketStripMesh(stripSpec(strip250))),'the same gasket strip input gives byte-identical arrays');
+  assert.ok(twice(()=>panelMesh(at(SAMPLE_PANELS,0).spec)),'the same panel input gives byte-identical arrays');
+  assert.ok(twice(()=>gasketMesh(at(SAMPLE_GASKETS,0).spec)),'the same gasket input gives byte-identical arrays');
+  assert.ok(twice(()=>gasketStripMesh(at(SAMPLE_STRIPS,0))),'the same gasket strip input gives byte-identical arrays');
   assert.ok(twice(()=>railMesh(RAIL_9)),'the same rail input gives byte-identical arrays');
 });
 
@@ -535,13 +489,13 @@ test('a profile file is checked before it is meshed',()=>{
   assert.ok(!isSectionProfile({curves:[{t:'spline',a:[0,0]}]}),'an unknown curve kind is refused');
   assert.ok(!isSectionProfile({curves:[goodLine],widthU_mm:'20'}),'a declared width is a number');
   assert.ok(isSectionProfile({curves:[goodLine]}),'widths may be left out');
-  eq(frameProfileDir(),DEFAULT_PROFILE_DIR,'default profile dir');
-  setFrameProfileDir('custom/profiles');
+  eq(profileDir(),DEFAULT_PROFILE_DIR,'default profile dir');
+  setProfileDir('custom/profiles');
   try{
-    eq(frameProfileDir(),'custom/profiles/','custom profile dir adds trailing slash');
+    eq(profileDir(),'custom/profiles/','custom profile dir adds trailing slash');
     eq(profileFilePath('2020'),'custom/profiles/2020.profile.json','profileFilePath resolves against active dir');
   }finally{
-    setFrameProfileDir(null);
+    setProfileDir(null);
   }
-  eq(frameProfileDir(),DEFAULT_PROFILE_DIR,'reset restores default profile dir');
+  eq(profileDir(),DEFAULT_PROFILE_DIR,'reset restores default profile dir');
 });

@@ -14,14 +14,30 @@ const fixture=JSON.parse(fs.readFileSync(new URL('../../core/cart-carry.fixture.
 fixture.builds.matrix.rows.forEach(r=>Object.assign(r,{sourceType:'cad-subassembly',sourcePath:'Right corner+'+String(r['name'])}));
 fs.writeFileSync(path.join(base,'manifest.json'),JSON.stringify(fixture.builds.manifest));fs.writeFileSync(path.join(base,'decision_matrix.json'),JSON.stringify(fixture.builds.matrix));
 
-const {frameContextSpecProblems}=await import('../../core/frame-context.js');
-const context={region:{at:'rear-right',from:[-20,-20,-10],to:[20,20,10]},inputs:[{when:{type:['FL']},input:{family:'FL',tier:'2020',door:'none',brackets:'corner',panelThickness:3,gasket:0,spacing:'standard',coverage:'standard',build_z:250,top_hat_extra:0,rearShiftMm:0}}]};
-const key='frame-context|inline-view';
-const record={id:'inline-view',kind:'frame-context',descriptor:'frame',role:'narration',initial:'context',stepStates:{},context,buildCells:{type:{FL:'need'}}};
+const { registerContextGenerator } = await import('../../core/project-plugins.js');
+const specProblems = (spec: unknown): string[] => {
+  if (!spec || typeof spec !== 'object') return ['context spec must be an object'];
+  const doc = spec as { region?: { at?: unknown }; inputs?: unknown };
+  if (doc.region?.at !== 'rear-right') return ['region.at must be rear-right'];
+  if (!Array.isArray(doc.inputs) || !doc.inputs.length) return ['inputs must be non-empty'];
+  return [];
+};
+registerContextGenerator({
+  id: 'synth-context',
+  smartKind: 'synth-context',
+  normalizeDeclared: () => ({ problems: [] }),
+  specProblems,
+  resolveSample: () => ({ ok: true, input: {}, box: { min: [-20, -20, -10], max: [20, 20, 10] }, subject: false }),
+  compileRecord: () => ({ initialState: 'context', context: {} }),
+  clipWindow: () => ({ min: [-20, -20, -10], max: [20, 20, 10] }),
+});
+const context={region:{at:'rear-right',from:[-20,-20,-10],to:[20,20,10]},inputs:[{when:{type:['FL']},input:{family:'FL'}}]};
+const key='synth-context|inline-view';
+const record={id:'inline-view',kind:'synth-context',descriptor:'synth-context',role:'narration',initial:'context',stepStates:{},context,buildCells:{type:{FL:'need'}}};
 const document={seq:{timelineVersion:1,stageOrder:['work'],steps:[{key:'work',id:'work',stageId:'work',title:'Prepare the corner',focus:[key]}],groups:[],roleGroup:{},carts:[],stageTimelines:{work:{version:1,id:'work',label:'Work',smartObjects:[record],initial:{visible:[key],pose:{},rotation:{},rotationPivot:{}},segments:[{kind:'step',stepKey:'work',durationMs:500,tracks:[]}]}}}};
 const boot=(doc:unknown=document)=>bootHeadlessBuilder('fixture',{root,sequenceDoc:doc,smartObjects:{format:'monolith-smart-objects-v1',descriptors:{}}});
 after(()=>fs.rmSync(root,{recursive:true,force:true}));
-test('a valid inline context needs no project descriptor to retain its identity',()=>{assert.deepEqual(frameContextSpecProblems(context),[]);const b=boot();assert.ok(MODEL_STATE.registry.has(key),'valid inline context is present');assert.deepEqual(b.manifest,fixture.builds.manifest);});
+test('a valid inline context needs no project descriptor to retain its identity',()=>{assert.deepEqual(specProblems(context),[]);const b=boot();assert.ok(MODEL_STATE.registry.has(key),'valid inline context is present');assert.deepEqual(b.manifest,fixture.builds.manifest);});
 test('generated-only source instructions retain their native configured admission',()=>{const b=boot(),step=must(SEQUENCE_STATE.SEQ,'sequence').steps[0];assert.ok(step);let applicable=0;for(const config of b.configs){b.applyCode(b.codeOf(config));const actual=stepAffectsVariant(step,consumerPreviewVariant());assert.equal(actual,config['type']==='FL');if(actual)applicable++;}assert.ok(applicable>0);});
 test('invalid and missing inline context refuse registry admission',()=>{for(const context of [null,{}, {...record.context,region:{at:'invalid'}}]){const doc=structuredClone(document);Object.assign(must(doc.seq.stageTimelines.work.smartObjects[0],'record'),{context});boot(doc);assert.equal(MODEL_STATE.registry.has(key),false);}});
 test('ordinary missing descriptors still refuse registry admission',()=>{const doc=structuredClone(document);Object.assign(must(doc.seq.stageTimelines.work.smartObjects[0],'record'),{kind:'belt'});boot(doc);assert.equal(MODEL_STATE.registry.has(key),false);});

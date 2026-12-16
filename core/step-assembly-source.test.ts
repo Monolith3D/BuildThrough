@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import type { MatrixDocument } from './build-resolve.js';
-import type { SectionProfile } from './frame-geometry.js';
+import type { SectionProfile } from './profile-sweep.js';
 import type { ConfigureGroup } from './step-assembly/adapter.js';
 import { at, must } from './checked.js';
 globalThis.location=({search:'',pathname:'/builder.html',hostname:'build.example.org',href:'https://build.example.org/builder'}) as unknown as Location;
@@ -288,51 +288,58 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     const assembled = await jobA;
     assert.match(assembled.fileName, /-A\.step$/, 'STEP filename stays Build A after switching to Build B before assembleBuildStep');
 
-    // 1b. Frame adapter snapshot isolation: mutating cfgSize, MATRIX_STATE.MAT, and PROJECT_STATE.DS after capture preserves the captured 250x250 frame build.
-    const { ensureBrowserPlugins } = await import('./project-plugins.js');
-    await ensureBrowserPlugins('generator:frame');
-    const frameMatrix: MatrixDocument = {
+    // 1b. Generated adapter snapshot isolation: mutating cfgSize, MATRIX_STATE.MAT, and PROJECT_STATE.DS after capture preserves the captured 250x250 generated build.
+    const { registerGeneratedStepAdapter } = await import('./step-assembly/adapters/index.js');
+    registerGeneratedStepAdapter('frame', () => ({
+      id: 'frame',
+      available: () => true,
+      size: () => ({ x: 250, y: 250 }),
+      async manifest(ctx) {
+        const x = Number(ctx.cfgSize?.build_x ?? 250);
+        const y = Number(ctx.cfgSize?.build_y ?? 250);
+        return {
+          input: { name: `Synthetic ${x} x ${y}`, sources: [{ url: 'https://example.invalid/gen.step', folder: 'gen', label: 'Gen' }], parts: [], extrusions: [], rails: [], belts: [] },
+          config: ctx.config,
+          size: { x, y },
+          missing: [],
+          hidden: [],
+        };
+      },
+    }));
+    const genMatrix: MatrixDocument = {
       schema: 2,
-      axes: [{ id: 'with_gantry', label: 'Gantry', values: [{ code: 'N', label: 'No', default: true }] }],
+      axes: [{ id: 'mode', label: 'Mode', values: [{ code: 'A', label: 'A', default: true }] }],
       dimensions: [
         { id: 'build_x', label: 'X', min: 200, max: 400, step: 50, default: 250 },
         { id: 'build_y', label: 'Y', min: 200, max: 400, step: 50, default: 250 },
-        { id: 'build_z', label: 'Z', min: 200, max: 400, step: 50, default: 250 },
       ],
       rows: [],
     } as unknown as MatrixDocument;
-    const profile2020 = read('tests/fixtures/frame/2020.profile.json');
-    globalThis.fetch = (async (url: string | URL) => {
-      const text = String(url);
-      if (text.endsWith('.profile.json')) return { ok: true, status: 200, json: async () => profile2020 };
-      if (text.endsWith('frame-hardware.json')) return { ok: true, status: 200, json: async () => ({ parts: {} }) };
-      return { ok: false, status: 404, json: async () => ({}) };
-    }) as unknown as typeof fetch;
-    setMatrix('MAT', frameMatrix);
-    setProject('DS', datasetRow({ project: 'frame-snap', base: 'variants/projects/frame-snap/', generated: 'frame' }));
-    setProject('projKey', 'frame-snap');
-    setProject('dsKey', 'frame-snap');
-    setConfiguration('treeCfg', { with_gantry: 'N' });
-    setConfiguration('cfgSize', { build_x: 250, build_y: 250, build_z: 250 });
-    const frameSnapshot = must(captureStepAssemblyContext(), 'captured 250x250 frame STEP context');
-    setConfiguration('cfgSize', { build_x: 400, build_y: 400, build_z: 400 });
+    setMatrix('MAT', genMatrix);
+    setProject('DS', datasetRow({ project: 'gen-snap', base: 'variants/projects/gen-snap/', generated: 'frame' }));
+    setProject('projKey', 'gen-snap');
+    setProject('dsKey', 'gen-snap');
+    setConfiguration('treeCfg', { mode: 'A' });
+    setConfiguration('cfgSize', { build_x: 250, build_y: 250 });
+    const genSnapshot = must(captureStepAssemblyContext(), 'captured 250x250 generated STEP context');
+    setConfiguration('cfgSize', { build_x: 400, build_y: 400 });
     setMatrix('MAT', otherMatrix);
     setProject('DS', datasetRow({ project: 'other-proj', base: 'variants/projects/other-proj/', stepAdapter: 'station-files' }));
     setProject('projKey', 'other-proj');
-    const frameJob = assembleBuildStep(() => {}, { snapshot: frameSnapshot });
+    const genJob = assembleBuildStep(() => {}, { snapshot: genSnapshot });
     await posted(2);
-    const framePosted = at(activeWorker.posted, 1);
-    const frameJobId = Number(framePosted.id);
-    assert.match(String((framePosted.input as { name?: string } | undefined)?.name ?? ''), /250 x 250/, 'frame worker receives captured 250x250 size');
+    const genPosted = at(activeWorker.posted, 1);
+    const genJobId = Number(genPosted.id);
+    assert.match(String((genPosted.input as { name?: string } | undefined)?.name ?? ''), /250 x 250/, 'generated worker receives captured 250x250 size');
     activeWorker.onmessage?.({
       data: {
-        type: 'done', id: frameJobId, step: new Uint8Array([4, 5, 6]),
+        type: 'done', id: genJobId, step: new Uint8Array([4, 5, 6]),
         stats: { sources: [], placedFromFiles: 0, placedReused: 0, unplaced: [], generated: [] },
         kernel: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: true, wasmBytes: 0, cold: false, instanceMs: 0 },
       },
     } as unknown as MessageEvent<Record<string, unknown>>);
-    const frameAssembled = await frameJob;
-    assert.deepEqual(frameAssembled.size, { x: 250, y: 250 }, 'assembled frame STEP keeps captured 250x250 size');
+    const genAssembled = await genJob;
+    assert.deepEqual(genAssembled.size, { x: 250, y: 250 }, 'assembled generated STEP keeps captured 250x250 size');
 
     // 1c. Part-library membership snapshot isolation: clearing MATRIX_STATE.MAT during cad_sources.json fetch still excludes occ-b.
     const identityM = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
