@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { errorText } from '../server/errors.ts';
 import { isFilled, isObject, manifestParts, storedText } from '../server/json_value.ts';
+import { sizeKeyed } from '../core/matrix-axis.ts';
 import { projectFile, takeProjectsOption } from '../server/project_files.ts';
 import { dumps, objectKeys, parse } from '../server/storage_json.ts';
 import * as dsreg from './dataset_registry.ts';
@@ -25,7 +26,7 @@ export function validateOptionCopy(datasetId: string, matrixPath: string, copyPa
   const includeIds = new Set(isObject(matrix) && Array.isArray(matrix.tabs)
     ? matrix.tabs.flatMap(t => isObject(t) && typeof t.include === 'string' && t.include ? [t.include] : []) : []);
   for (const axis of isObject(matrix) && Array.isArray(matrix.axes) ? matrix.axes : []) {
-    if (!isObject(axis) || typeof axis.id !== 'string' || axis.id.startsWith('with_') || includeIds.has(axis.id) || !Array.isArray(axis.values)) continue;
+    if (!isObject(axis) || typeof axis.id !== 'string' || axis.id.startsWith('with_') || includeIds.has(axis.id) || sizeKeyed(axis) || !Array.isArray(axis.values)) continue;
     for (const val of axis.values) if (isObject(val) && typeof val.code === 'string') expected.add(`${OPTION_COPY_PREFIX}${axis.id}.${val.code}`);
   }
   if (!expected.size) return [];
@@ -45,7 +46,7 @@ export function validateOptionCopy(datasetId: string, matrixPath: string, copyPa
     if (!isObject(entry) || typeof entry.body !== 'string') issues.push(issue('missing_option_copy', `${datasetId}: missing Configure option description ${key}`, { key, path: label }));
     else if (FORBIDDEN_OPTION_PUNCT.test(entry.body)) issues.push(issue('option_copy_hygiene', `${datasetId}: ${key} uses a forbidden dash or semicolon`, { key, path: label }));
   }
-  for (const key of objectKeys(records)) if (key.startsWith(OPTION_COPY_PREFIX) && !expected.has(key)) issues.push(issue('stale_option_copy', `${datasetId}: ${key} does not match any decision_matrix option`, { key, path: label }));
+  for (const key of objectKeys(records)) if (key.startsWith(OPTION_COPY_PREFIX) && !expected.has(key)) issues.push(issue('stale_option_copy', `${datasetId}: ${key} does not match any Configure option`, { key, path: label }));
   return issues;
 }
 

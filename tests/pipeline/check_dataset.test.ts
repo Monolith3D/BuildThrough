@@ -236,3 +236,28 @@ test('Configure option descriptions must match decision_matrix options and follo
     assert.deepEqual(native.validateDataset('sample-project', registry).map(row => row.code), ['invalid_option_copy']);
   });
 }));
+
+test('size-keyed choices need no Configure description, and an ordinary axis named size still does', () => withTemp('builder-option-copy-size-', root => {
+  withSyntheticDataset(root, (registry, paths) => {
+    const matrixPath = path.join(paths.root, 'decision_matrix.json');
+    const copyPath = path.join(root, 'variants', '_builder_copy', 'sample-project.json');
+    const writeMatrix = (size: Dict) => fs.writeFileSync(matrixPath, JSON.stringify({ axes: [{ id: 'mode', values: [{ code: 'A' }] }, size], rows: [] }));
+    const writeCopy = (records: Record<string, unknown>) => {
+      fs.mkdirSync(path.dirname(copyPath), { recursive: true });
+      fs.writeFileSync(copyPath, JSON.stringify({ version: 1, _rev: 1, records }, null, 2) + '\n');
+    };
+    const codes = () => native.validateDataset('sample-project', registry).map(row => `${String(row.code)} ${String(row.key)}`).sort();
+    const sizes = [{ code: '250X250' }, { code: '300X300' }];
+
+    writeMatrix({ id: 'size', fromDimensions: ['span_x', 'span_y'], values: sizes });
+    writeCopy({ 'config.option.mode.A': { body: 'Approved text.' } });
+    assert.deepEqual(codes(), [], 'Configure sets a size-keyed axis from the size fields and lists none of its choices');
+    writeCopy({ 'config.option.mode.A': { body: 'Approved text.' }, 'config.option.size.250X250': { body: 'Never shown.' } });
+    assert.deepEqual(codes(), ['stale_option_copy config.option.size.250X250'], 'a description for a choice Configure never lists is stale');
+
+    writeMatrix({ id: 'size', values: sizes });
+    assert.deepEqual(codes(), ['missing_option_copy config.option.size.300X300'], 'an ordinary axis named size is a Configure choice');
+    writeMatrix({ id: 'size', fromDimensions: [], values: sizes });
+    assert.deepEqual(codes(), ['missing_option_copy config.option.size.300X300'], 'an empty fromDimensions keys nothing');
+  });
+}));
