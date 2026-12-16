@@ -275,11 +275,31 @@ test('face groups cannot appear or disappear after validation', temporary(async 
 const jpeg = (body: string): Buffer => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(body), Buffer.from([0xff, 0xd9])]);
 const sha = (bytes: Buffer): string => crypto.createHash('sha256').update(bytes).digest('hex');
 
+// The Builder's own files the packager copies beside the project data, written under `runtime/` and copied into each
+// fresh bundle: the card page, the code it runs, a plugin, the version stamp and another project's data.
+const PAGE = (head = ''): string => `<!doctype html><html><head>${head}<script>document.documentElement.classList.add('ready')</script></head>`
+  + '<body><h1>Builder</h1><script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script><script type="module" src="./builder/main.js"></script></body></html>';
+const PLUGINS = (...modules: string[]): string => `<script type="application/json" id="builder-plugins">${JSON.stringify({ version: 1, modules })}</script>`;
+const RUNTIME: Record<string, string> = {
+  'builder.html': PAGE(), 'builder/main.js': 'import "../core/scene.js";', 'core/scene.js': 'scene', 'core/camera.js': 'camera',
+  'vendor/three/three.module.js': 'three', 'assets/environments/studio.hdr': 'light', 'plugins/glow/index.js': 'glow', 'plugins/edge/index.js': 'edge',
+  'builder-version.json': '{"commit":"0000000"}', 'variants/projects/other/notes.txt': 'another project',
+};
+
+function writeRuntime(root: string, files: Record<string, string>): void {
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, 'runtime', name)), { recursive: true });
+    fs.writeFileSync(path.join(root, 'runtime', name), text);
+  }
+}
+
 /** Package the fixture into a fresh bundle and place its card: where it came from, and the bytes the bundle holds. */
 async function packagedCard(root: string, store: string | null): Promise<{ placed: packager.CardPlacement; card: Buffer | null }> {
   fs.rmSync(path.join(root, 'out'), { recursive: true, force: true });
   const copied = await run(root);
   assert.ok(!copied.includes(BASE + 'thumbnail.jpg'), 'a picture in the project folder is never copied as it stands');
+  if (!fs.existsSync(path.join(root, 'runtime'))) writeRuntime(root, RUNTIME);
+  fs.cpSync(path.join(root, 'runtime'), path.join(root, 'out'), { recursive: true });
   const placed = await withRoot(root, () => withPaths(fixturePaths(projectDir(root), ROW), () => packager.placeCards(path.join(root, 'out'), REGISTRY, {}, store)));
   const card = path.join(root, 'out', BASE, 'thumbnail.jpg');
   return { placed: got(new Map(Object.entries(placed)), DATASET), card: fs.existsSync(card) ? fs.readFileSync(card) : null };
@@ -355,4 +375,73 @@ test('a project whose thumbnail is out of date is marked stale and left out unti
   await withRoot(root, () => withPaths(fixturePaths(projectDir(root), ROW), () => packager.rebuildPayloadSidecars(path.join(root, 'out'), REGISTRY)));
   const freshPayload = JSON.parse(fs.readFileSync(path.join(root, 'out', BASE, 'payload.json'), 'utf8')) as { assets: { path: string }[] };
   assert.ok(freshPayload.assets.some(item => item.path.endsWith('thumbnail.jpg')), 'a current thumbnail is counted in payload bytes');
+}));
+
+test('a card drawn by other Builder code gets a new inputs key, and unrelated edits keep it', temporary(async root => {
+  const store = path.join(root, 'cards'), earlier = jpeg('capture by the first scene code');
+  writeProject(root);
+  const { placed } = await packagedCard(root, null);
+  storeCapture(store, placed.inputs, earlier);
+  writeRuntime(root, { 'builder-version.json': '{"commit":"1111111"}', 'builder.html': PAGE().replace('<h1>Builder</h1>', '<h1>Builder site</h1>'),
+    'variants/projects/other/notes.txt': 'another project, edited' });
+  const unrelated = await packagedCard(root, store);
+  assert.deepEqual([unrelated.placed.inputs, unrelated.placed.from, unrelated.card], [placed.inputs, 'store', earlier], 'page text, the version stamp and other data change nothing');
+  const keys = new Set([placed.inputs]);
+  for (const [file, text] of [['core/scene.js', 'scene, new lights'], ['core/camera.js', 'camera, new framing'], ['assets/environments/studio.hdr', 'warmer light'],
+    ['builder.html', PAGE().replace('</body>', '<script type="module" src="./core/camera.js"></script></body>')]] as const) {
+    writeRuntime(root, { [file]: text });
+    const changed = await packagedCard(root, store);
+    assert.ok(!keys.has(changed.placed.inputs), `${file} is part of what the card is drawn from, so its capture gets a file name of its own`);
+    keys.add(changed.placed.inputs);
+    assert.deepEqual([changed.placed.from, changed.card], [null, null]);
+    const fresh = jpeg(`capture after ${file} changed`);
+    storeCapture(store, changed.placed.inputs, fresh);
+    const again = await packagedCard(root, store), repeat = await packagedCard(root, store);
+    assert.deepEqual([again.placed.from, again.card, repeat.placed.inputs, repeat.card], ['store', fresh, changed.placed.inputs, fresh], 'the fresh capture holds while nothing changes');
+  }
+}));
+
+test('a card captured before its inputs named the Builder code is drawn again, from the store or the project folder', temporary(async root => {
+  const store = path.join(root, 'cards'), earlier = jpeg('capture keyed by data and settings alone');
+  writeProject(root);
+  const { placed } = await packagedCard(root, null);
+  const old = sha(Buffer.from('an inputs key from before'));
+  const record = { dataset: DATASET, config: 'A', inputs: old, image: sha(earlier), capturedAt: '2026-12-03T00:00:00Z' };
+  fs.mkdirSync(path.join(store, DATASET), { recursive: true });
+  fs.writeFileSync(path.join(store, DATASET, `${old}.jpg`), earlier);
+  writeJson(path.join(store, DATASET, `${old}.json`), record);
+  fs.writeFileSync(path.join(projectDir(root), 'thumbnail.jpg'), earlier);
+  writeJson(path.join(projectDir(root), 'thumbnail.json'), record);
+  const packaged = await packagedCard(root, store);
+  assert.deepEqual([packaged.placed.inputs, packaged.placed.from, packaged.card], [placed.inputs, 'stale', null]);
+  const fresh = jpeg('capture keyed by the code too');
+  storeCapture(store, placed.inputs, fresh);
+  assert.deepEqual((await packagedCard(root, store)).card, fresh);
+  fs.copyFileSync(path.join(store, DATASET, `${placed.inputs}.jpg`), path.join(projectDir(root), 'thumbnail.jpg'));
+  fs.copyFileSync(path.join(store, DATASET, `${placed.inputs}.json`), path.join(projectDir(root), 'thumbnail.json'));
+  const own = await packagedCard(root, null);
+  assert.deepEqual([own.placed.from, own.card], ['project', fresh], 'kept in the project folder, it ships with no store');
+}));
+
+test('the browser plugins a card page loads, their bytes and their order are part of its inputs', temporary(async root => {
+  const store = path.join(root, 'cards'), plain = jpeg('capture with no plugin'), glowing = jpeg('capture with glow');
+  writeProject(root);
+  const none = (await packagedCard(root, null)).placed.inputs;
+  storeCapture(store, none, plain);
+  writeRuntime(root, { 'builder.html': PAGE(PLUGINS('./plugins/glow/index.js')) });
+  const glow = (await packagedCard(root, store)).placed;
+  storeCapture(store, glow.inputs, glowing);
+  writeRuntime(root, { 'plugins/glow/index.js': 'glow, brighter' });
+  const brighter = (await packagedCard(root, store)).placed;
+  writeRuntime(root, { 'plugins/glow/index.js': 'glow', 'builder.html': PAGE(PLUGINS('./plugins/glow/index.js', './plugins/edge/index.js')) });
+  const both = (await packagedCard(root, store)).placed.inputs;
+  writeRuntime(root, { 'builder.html': PAGE(PLUGINS('./plugins/edge/index.js', './plugins/glow/index.js')) });
+  const swapped = (await packagedCard(root, store)).placed.inputs;
+  assert.equal(new Set([none, glow.inputs, brighter.inputs, both, swapped]).size, 5, 'activating a plugin, changing its module, adding another or reordering them');
+  assert.deepEqual([glow.from, brighter.from], [null, null]);
+  writeRuntime(root, { 'builder.html': PAGE() });
+  const off = await packagedCard(root, store);
+  assert.deepEqual([off.placed.inputs, off.placed.from, off.card], [none, 'store', plain], 'with the plugins off again, the capture without them holds');
+  writeRuntime(root, { 'builder.html': PAGE(PLUGINS('./plugins/glow/index.js')) });
+  assert.deepEqual((await packagedCard(root, store)).card, glowing, 'and the capture with glow holds when it is back');
 }));

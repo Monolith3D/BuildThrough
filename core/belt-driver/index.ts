@@ -105,6 +105,7 @@ export const NO_CARRIERS: ReadonlyMap<string, [number, number]> = new Map();
 
 const BELT_MODELS = new Map<string, BeltModelPlugin>();
 export function registerBeltModel(model: string, plugin: BeltModelPlugin): void { BELT_MODELS.set(model, plugin); }
+export { DESCRIPTOR_FORMAT };
 
 function beltEndMarker(role: string): THREE.Mesh {
   const m = new THREE.Mesh(END_MARKER_GEOMETRY, new THREE.MeshBasicMaterial({ visible: false }));

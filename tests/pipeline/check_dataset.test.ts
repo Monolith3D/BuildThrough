@@ -9,6 +9,7 @@ import * as native from '../../pipeline/check_dataset_native.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as derived from '../../pipeline/refresh_derived_data.ts';
 import { at } from '../../server/checked.ts';
+import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, foldProject } from '../../server/project_files.ts';
 
 type Dict = Record<string, unknown>;
 /** The glTF keys this fixture writes. */
@@ -23,6 +24,8 @@ interface ManifestDoc { assembly: { parts: { occId?: string; geomId?: string }[]
 interface GlbSummary { generatedMembers: { geometries: number } }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+/** The engine's synthetic enclosure project, whose model files a project folder borrows. */
+const FIXTURE = path.join(import.meta.dirname, '..', 'fixtures', 'enclosure', 'projects', 'enclosure');
 
 /** A GLB with one triangle mesh per name, each on a node of the same name. */
 function writeMeshesGlb(target: string, names: string[]): void {
@@ -154,6 +157,25 @@ test('native identities pass, and a missing identity fails', () => withTemp('bui
   });
 }));
 
+test('a project folder outside the checkout reports its missing files instead of failing', () => withTemp('builder-native-external-', root => {
+  const saved = { ...dsreg.registryConfig }, savedProjects = process.env[PROJECTS_ENV];
+  try {
+    dsreg.registryConfig.BUILDER_ROOT = path.join(root, 'checkout');
+    const folder = path.join(root, 'projects', 'sample-project');
+    fs.mkdirSync(path.join(folder, 'model'), { recursive: true });
+    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify(foldProject('sample-project', dsreg.defaultDatasetRow('sample-project'), {})));
+    configureProjects([path.join(root, 'projects')]);
+    const issues = (): Dict[] => native.checkAll().issues as Dict[], codes = (): unknown[] => issues().map(row => row.code);
+    assert.deepEqual(codes(), ['missing_input', 'missing_input', 'missing_input']);
+    assert.equal(issues()[0]?.path, path.join(fs.realpathSync(folder), 'model', 'manifest.json').split(path.sep).join('/'), 'the report names the file it misses');
+    for (const name of ['manifest.json', 'shared.glb', 'appearances.json']) fs.copyFileSync(path.join(FIXTURE, name), path.join(folder, 'model', name));
+    assert.deepEqual(codes().filter(code => code === 'missing_derived'), ['missing_derived', 'missing_derived']);
+  } finally {
+    Object.assign(dsreg.registryConfig, saved);
+    if (savedProjects === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = savedProjects;
+  }
+}));
+
 test('an empty registry is valid', () => withTemp('builder-native-empty-', root => {
   const saved = dsreg.registryConfig.REGISTRY_PATH;
   try {
@@ -212,5 +234,30 @@ test('Configure option descriptions must match decision_matrix options and follo
     assert.deepEqual(native.validateDataset('sample-project', registry).map(row => row.code), ['invalid_option_copy']);
     fs.writeFileSync(copyPath, '{not json\n');
     assert.deepEqual(native.validateDataset('sample-project', registry).map(row => row.code), ['invalid_option_copy']);
+  });
+}));
+
+test('size-keyed choices need no Configure description, and an ordinary axis named size still does', () => withTemp('builder-option-copy-size-', root => {
+  withSyntheticDataset(root, (registry, paths) => {
+    const matrixPath = path.join(paths.root, 'decision_matrix.json');
+    const copyPath = path.join(root, 'variants', '_builder_copy', 'sample-project.json');
+    const writeMatrix = (size: Dict) => fs.writeFileSync(matrixPath, JSON.stringify({ axes: [{ id: 'mode', values: [{ code: 'A' }] }, size], rows: [] }));
+    const writeCopy = (records: Record<string, unknown>) => {
+      fs.mkdirSync(path.dirname(copyPath), { recursive: true });
+      fs.writeFileSync(copyPath, JSON.stringify({ version: 1, _rev: 1, records }, null, 2) + '\n');
+    };
+    const codes = () => native.validateDataset('sample-project', registry).map(row => `${String(row.code)} ${String(row.key)}`).sort();
+    const sizes = [{ code: '250X250' }, { code: '300X300' }];
+
+    writeMatrix({ id: 'size', fromDimensions: ['span_x', 'span_y'], values: sizes });
+    writeCopy({ 'config.option.mode.A': { body: 'Approved text.' } });
+    assert.deepEqual(codes(), [], 'Configure sets a size-keyed axis from the size fields and lists none of its choices');
+    writeCopy({ 'config.option.mode.A': { body: 'Approved text.' }, 'config.option.size.250X250': { body: 'Never shown.' } });
+    assert.deepEqual(codes(), ['stale_option_copy config.option.size.250X250'], 'a description for a choice Configure never lists is stale');
+
+    writeMatrix({ id: 'size', values: sizes });
+    assert.deepEqual(codes(), ['missing_option_copy config.option.size.300X300'], 'an ordinary axis named size is a Configure choice');
+    writeMatrix({ id: 'size', fromDimensions: [], values: sizes });
+    assert.deepEqual(codes(), ['missing_option_copy config.option.size.300X300'], 'an empty fromDimensions keys nothing');
   });
 }));

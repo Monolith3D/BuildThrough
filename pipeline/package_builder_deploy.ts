@@ -535,7 +535,7 @@ export function registryWithPartNames(registry: Registry): Registry {
 
 export function builderSettings(registry: Registry, settings: Dict | null = null, flags: Record<string, boolean> | null = null): Dict {
   const source = builderFile(packagerConfig.ROOT, 'settings');
-  const document: Dict = settings !== null ? deepCopy(settings) : fs.existsSync(source) ? settingsWithProjects(readJsonText(source) as Dict) : settingsSkeleton();
+  const document: Dict = settings !== null ? deepCopy(settings) : settingsWithProjects(fs.existsSync(source) ? readJsonText(source) as Dict : settingsSkeleton());
   const entries = datasetEntries(registry);
   const projectIds = new Set(entries.map(([id, row]) => projectOf(id, row)));
   const allowed = new Set([...projectIds, ...entries.map(([, row]) => String(row.seq)), ...entries.map(([id]) => id)]);
@@ -840,7 +840,26 @@ export interface CardPlacement {
   from: 'project' | 'store' | 'stale' | null
 }
 
-function cardInputs(outDir: string, datasetId: string, registry: Registry, settings: Dict): string {
+function cardCode(outDir: string): Dict {
+  const html = fs.readFileSync(path.join(outDir, 'builder.html'), 'utf8').replace(/\r\n?/g, '\n');
+  const scripts = runtimeScripts(html), files: [string, string][] = [];
+  for (const item of rglob(outDir)) {
+    const relative = posixRelative(item, outDir);
+    if (relative.startsWith(DATA_DIR) || relative === builderVersion.FILE_NAME || !isRegularFile(item)) continue;
+    try { builderRuntimeAssets.logicalPath(relative); }
+    catch (error) {
+      if (error instanceof InputError) continue;
+      throw error;
+    }
+    files.push([relative, sha256File(item)]);
+  }
+  return {
+    entries: scripts.entries, inline: scripts.inline.map(script => script.text), imports: deployPolicy.importmapImports(html), plugins: pluginEntryPaths(html),
+    files: objectFrom(files.sort(([x], [y]) => compareCodePoints(x, y))),
+  };
+}
+
+function cardInputs(outDir: string, datasetId: string, registry: Registry, settings: Dict, code: Dict): string {
   const row = datasetRow(registry, datasetId);
   const paths = packagerHooks.datasetPaths(datasetId, registry);
   const card = rel(must(dsreg.datasetFile(paths, 'thumbnail'), 'card path'));
@@ -852,11 +871,12 @@ function cardInputs(outDir: string, datasetId: string, registry: Registry, setti
   return sha256Bytes(Buffer.from(jsonText({
     files: objectFrom([...new Set(files)].sort(compareCodePoints).map(r => [r, sha256File(path.join(outDir, r))] as const)),
     settings: { cfgCameraDir: settings.cfgCameraDir ?? null, projectPresentation: isObject(settings.projectPresentation) ? settings.projectPresentation[projectOf(datasetId, row)] ?? null : null },
+    code,
   })));
 }
 
 export function placeCards(outDir: string, registry: Registry, settings: Dict, cards: string | null): Record<string, CardPlacement> {
-  const placed: Record<string, CardPlacement> = {};
+  const placed: Record<string, CardPlacement> = {}, code = cardCode(outDir);
   const proven = (image: string, record: string, inputs: string | null): boolean => {
     try {
       return isRegularFile(image) && cardRecordProves(readJsonText(record), inputs, sha256File(image));
@@ -866,7 +886,7 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
   };
   for (const datasetId of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(datasetId, registry);
-    const inputs = cardInputs(outDir, datasetId, registry, settings);
+    const inputs = cardInputs(outDir, datasetId, registry, settings, code);
     const own = must(dsreg.datasetFile(paths, 'thumbnail'), 'card path');
     const record = must(dsreg.datasetFile(paths, 'thumbnailRecord'), 'card record path');
     const sources: [CardPlacement['from'], string, string][] = [['project', own, record]];
