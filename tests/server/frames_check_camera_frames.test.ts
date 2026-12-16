@@ -1081,3 +1081,31 @@ test('calibration enforces floor from configured stage metadata, stage hooks, an
   assert.equal(conflict.code, 1);
   assert.match(conflict.stderr, /cannot be combined/);
 });
+
+test('a declared plugin provides a belt model before the checker loads its descriptor data', async () => {
+  const { DESCRIPTOR_FORMAT } = await builderImport<typeof import('../../core/belt-driver/index.ts')>('core/belt-driver/index.js');
+  const state = configured();
+  const plugin = path.join(state.root, 'plugin');
+  fs.mkdirSync(path.join(plugin, 'node'), { recursive: true });
+  fs.writeFileSync(path.join(plugin, 'plugin.json'), JSON.stringify({ format: 'builder-plugin-v1', id: 'belt-probe', node: { entry: 'node/index.mjs' } }));
+  fs.writeFileSync(path.join(plugin, 'node', 'index.mjs'), [
+    "import { registerBeltModel } from 'buildthrough/core/belt-driver/index.js';",
+    'let loaded = false;',
+    "export const register = () => registerBeltModel('probe-belt', {",
+    '  loadData: async () => { loaded = true; },',
+    "  create() { if (!loaded) throw new Error('probe data was never loaded'); return { meshes: [], apply() {} }; },",
+    '});',
+  ].join('\n'));
+  const smart = path.join(state.root, 'smart.json');
+  fs.writeFileSync(smart, JSON.stringify({ format: DESCRIPTOR_FORMAT, descriptors: { probe: { kind: 'belt', model: 'probe-belt' } } }));
+  stageOne(state.doc).smartObjects = [{ id: 'probe', kind: 'belt', descriptor: 'probe', initialState: 'start', stepStates: {} }];
+  const saved = process.env['BUILDER_PLUGINS'];
+  process.env['BUILDER_PLUGINS'] = plugin;
+  try {
+    const analyzer = analyzerOf(state, { kind: 'A', unrelated: 'X' }, { smartObjectsPath: smart });
+    assert.doesNotThrow(() => analyzer.prepare([['one', 0]]));
+  } finally {
+    if (saved === undefined) delete process.env['BUILDER_PLUGINS'];
+    else process.env['BUILDER_PLUGINS'] = saved;
+  }
+});
