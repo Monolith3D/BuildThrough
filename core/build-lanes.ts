@@ -1,6 +1,9 @@
 import type { MatrixRow } from './matrix-selection.js';
 import { at, must } from './checked.js';
 import { isRecord } from './doc-check.js';
+import { sizeKeyed } from './matrix-axis.js';
+
+export { sizeKeyed };
 
 export type BuildConfig = Record<string, string>;
 export interface MatrixValue {
@@ -101,7 +104,6 @@ export function codePositionsOf(axis: MatrixAxis | null | undefined): string[] {
   const fields = codeFieldsOf(axis);
   return fields.length ? fields : [String(axis?.id || '')];
 }
-export const sizeKeyed = (axis: MatrixAxis | null | undefined): boolean => Array.isArray(axis?.fromDimensions) && axis.fromDimensions.length > 0;
 export const unstoredSizeKey = (matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined): MatrixAxis | null =>
   matrixAxes(matrix).find(axis => sizeKeyed(axis) && config?.[axis.id] != null && !axisValue(axis, config[axis.id])) || null;
 
