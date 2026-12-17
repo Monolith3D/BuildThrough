@@ -19,6 +19,7 @@ import { isLocalHost } from '../core/deploy-flags.js';
 import { DATASETS } from '../core/datasets.js';
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
+import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
 import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
@@ -567,11 +568,22 @@ export function createDeliverablesScreen(R: ReaderContext) {
     });
   }
 
+  function showBomStatus(): void {
+    const head = $('bomCount')?.parentElement;
+    if (!head) return;
+    const label = projectStatusLabel(String(PROJECT_STATE.DS?.project || PROJECT_STATE.projKey || PROJECT_STATE.dsKey || ''), 'bom');
+    let pill = head.querySelector<HTMLElement>('.chip');
+    if (!label) { pill?.remove(); return; }
+    if (!pill) { pill = document.createElement('span'); pill.className = 'chip'; head.insertBefore(pill, $('bomCount')); }
+    pill.textContent = label;
+  }
+
   function buildBomTable(): void {
     const host = $('bomTable');
     const note = $('bomNote');
     const cnt = $('bomCount');
     if (!host) return;
+    showBomStatus();
     bindBomDisclosures(host);
     const kept = bomFresh ? null : bomTableState(host, openBomKey);
     bomFresh = false;
