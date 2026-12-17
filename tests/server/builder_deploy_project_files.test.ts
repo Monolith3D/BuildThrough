@@ -445,3 +445,26 @@ test('the browser plugins a card page loads, their bytes and their order are par
   writeRuntime(root, { 'builder.html': PAGE(PLUGINS('./plugins/glow/index.js')) });
   assert.deepEqual((await packagedCard(root, store)).card, glowing, 'and the capture with glow holds when it is back');
 }));
+
+test('the packaged global look is the one the authoring server serves, with or without a site material list', temporary(async root => {
+  const { MATERIALS_ENV } = await import('../../server/project_files.ts');
+  const { siteGlobalLook } = await import('../../server/global_look.ts');
+  const look = path.join(root, 'variants', '_look', '_global.json'), shipped = path.join(root, 'out', 'variants', '_look', '_global.json');
+  writeJson(look, { version: 2, _rev: 1, exposure: 1, env: 1, light: {}, lightV: 10, matV: 7, mats: { 'n:kept': { color: [1, 1, 1], metal: 0, rough: 0.5 } }, materialNames: {} });
+  const saved = process.env[MATERIALS_ENV];
+  try {
+    delete process.env[MATERIALS_ENV];
+    await run(root);
+    const plain = JSON.parse(fs.readFileSync(shipped, 'utf8')) as unknown;
+    assert.deepEqual(plain, JSON.parse(fs.readFileSync(look, 'utf8')), 'without a list the look file ships as it is');
+    const list = path.join(root, 'shared', 'materials.json');
+    writeJson(list, { materials: { 'finish-a': { name: 'Finish A', finish: { color: [0.1, 0.2, 0.3], metal: 0, rough: 0.8, opacity: 1 } } } });
+    process.env[MATERIALS_ENV] = list;
+    await run(root);
+    const listed = JSON.parse(fs.readFileSync(shipped, 'utf8')) as { mats: Record<string, unknown> };
+    assert.deepEqual(listed, JSON.parse(JSON.stringify(siteGlobalLook(root, () => ({})))));
+    assert.deepEqual(listed.mats['n:finish-a'], { color: [0.1, 0.2, 0.3], metal: 0, rough: 0.8, opacity: 1 });
+  } finally {
+    if (saved === undefined) delete process.env[MATERIALS_ENV]; else process.env[MATERIALS_ENV] = saved;
+  }
+}));

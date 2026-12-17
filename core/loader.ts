@@ -40,6 +40,7 @@ interface ShareTarget {
   OCCURRENCE_SLOT_REP: Map<string, string>;
   BUILD?: { keep?: Set<string>; exclude?: Set<string> } | null;
   anchor?: boolean;
+  id?: string;
 }
 
 const _mpos = new THREE.Vector3();
@@ -111,7 +112,7 @@ export function buildShared(entries: Array<[string, { parts?: LoaderPart[] }]>, 
         mesh.position.copy(_mpos);
         mesh.quaternion.copy(_mq);
         mesh.scale.copy(_msc);
-        Object.assign(mesh.userData, { partKey: record.registryKey, cellVi: vi, geometryMeshIndex: Number.isInteger(source.meshIndex) ? source.meshIndex : 0, seat: mesh.position.clone() });
+        Object.assign(mesh.userData, { partKey: record.registryKey, cellVi: vi, geometryMeshIndex: Number.isInteger(source.meshIndex) ? source.meshIndex : 0, seat: mesh.position.clone() }, anchor ? {} : { slotId: target.id });
         cell.add(mesh);
         entry?.meshes.push(mesh);
       }

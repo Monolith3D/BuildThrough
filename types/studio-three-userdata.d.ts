@@ -35,6 +35,8 @@ export interface BuilderMeshUserData {
   narrationOwnedGeometry?: boolean;
   /** Registry key of the part this mesh belongs to (`<vi>|<leaf>`). */
   partKey?: string | undefined;
+  /** The mounted project (dataset slot id) whose registry holds `partKey`; absent on the host's meshes. */
+  slotId?: string | undefined;
   /** The mesh's REST position; every pose is expressed relative to it. */
   seat?: THREE.Vector3 | undefined;
   compositionDelta?: { delta: readonly [number, number, number]; pos: readonly [number, number, number] } | undefined;

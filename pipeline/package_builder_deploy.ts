@@ -28,6 +28,7 @@ import { FileSystemError, InputError, MissingKeyError, NotAnObjectError, Operati
 import { WINDOWS, copyWithTimes as copyFile2, isFile as isRegularFile, isInside, pathKey, resolvePath, samePath, slashRelative, which } from '../server/files.ts';
 import { compareCodePoints, isFilled, isObject, jsonEquals, show } from '../server/json_value.ts';
 import { toFixedHalfEven } from '../server/rounding.ts';
+import { siteGlobalLook } from '../server/global_look.ts';
 import { JsonFloat, deepCopy, dumps, objectFrom, objectKeys, parse, parseBytes, setKey } from '../server/storage_json.ts';
 import { lockedTargets } from '../server/studio_file_transaction.ts';
 import * as browserBuild from '../server/browser_build.ts';
@@ -656,7 +657,11 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
   if (partStepsNeeded || projectPartSteps.length) copied.push(...copyPartSteps(outDir, { includeFrame: partStepsNeeded, partLibrarySteps: projectPartSteps }));
   writeJson(builderFile(outDir, 'settings'), options.bundleSettings ?? builderSettings(registry, settings, flags));
   copied.push(BUILDER_FILES.settings);
-  copyOrFallback(builderFile(packagerConfig.ROOT, 'globalLook'), BUILDER_FILES.globalLook, lookSkeleton());
+  const look = siteGlobalLook(packagerConfig.ROOT, lookSkeleton);
+  if (look) {
+    writeJson(path.join(outDir, BUILDER_FILES.globalLook), look);
+    copied.push(BUILDER_FILES.globalLook);
+  } else copyOrFallback(builderFile(packagerConfig.ROOT, 'globalLook'), BUILDER_FILES.globalLook, lookSkeleton());
   return [...new Set(copied)].sort(compareCodePoints);
 }
 
