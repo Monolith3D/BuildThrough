@@ -34,7 +34,8 @@ interface BasePart {
   project?: string;
   pin?: PartPin;
   excludes?: string[];
-  context?: Record<string, string[]>
+  context?: Record<string, string[]>;
+  openWithRequired?: boolean
 }
 interface BaseRecord { label: string; printer: string; parts?: BasePart[] }
 type Bases = Record<string, BaseRecord>;
@@ -49,6 +50,7 @@ interface PickItem {
   requires: string[];
   project?: string;
   opens?: string;
+  openWithRequired?: boolean;
   excludes?: string[]
 }
 
@@ -90,13 +92,18 @@ export function pickItems(all: Bases, projects: string[] = [], pages: PageTile[]
     const shared = part.perPrinter ? null : items.find(i => !i.project && i.id === part.id);
     if (shared) {
       shared.bases.push(base);
+      if (part.openWithRequired) {
+        shared.openWithRequired = true;
+        delete shared.opens;
+      }
       continue;
     }
-    const opens = part.project && PROJECTS[part.project] ? part.project : '';
+    const project = part.project && PROJECTS[part.project] ? part.project : '';
+    const opens = part.openWithRequired ? '' : project;
     items.push({
       id: part.perPrinter ? `${base}-${part.id}` : part.id, label: part.perPrinter ? `${part.label} for ${record.printer}` : part.label, note: part.note,
-      cover: opens ? thumbnailUrl(String(datasetFor(opens)?.base || ''), 0) : partCoverUrl(base, part.id), part: part.id, bases: [base], requires: part.requires,
-      ...(opens ? { opens } : {}), ...(part.excludes?.length ? { excludes: part.excludes } : {}),
+      cover: project ? thumbnailUrl(String(datasetFor(project)?.base || ''), 0) : partCoverUrl(base, part.id), part: part.id, bases: [base], requires: part.requires,
+      ...(opens ? { opens } : {}), ...(part.openWithRequired ? { openWithRequired: true } : {}), ...(part.excludes?.length ? { excludes: part.excludes } : {}),
     });
   }
   const sources = new Set([...Object.keys(all).map(b => datasetFor(b)?.printer?.source || ''), ...Object.values(all).flatMap(r => (r.parts || []).map(p => p.project || ''))]);
@@ -114,12 +121,29 @@ const commonBases = (picked: PickItem[]): string[] | null =>
 export const pickerCrumbs = (labels: string[], printer: string, label: string): SelectorCrumb[] =>
   [{ label: (labels.length < 2 ? labels.join('') : `${labels.length} combined projects${printer ? ` for ${printer}` : ''}`) || label, fileLabel: listPhrase(labels) || label }];
 
+function requiredChain(item: PickItem, items: PickItem[]): PickItem[] | null {
+  if (!item.openWithRequired || !item.requires.length) return null;
+  for (const base of item.bases) {
+    const chain: PickItem[] = [item], seen = new Set([item.id]);
+    const add = (current: PickItem): boolean => current.requires.every(need => {
+      const match = items.find(o => !o.project && o.part === need && o.bases.includes(base));
+      if (!match) return false;
+      if (seen.has(match.id)) return true;
+      seen.add(match.id);
+      chain.push(match);
+      return add(match);
+    });
+    if (add(item) && chain.every(entry => !lockReason(entry, chain, items))) return chain;
+  }
+  return null;
+}
+
 export function lockReason(item: PickItem, picked: PickItem[], items: PickItem[]): string {
   const others = picked.filter(o => o.id !== item.id);
   const alone = others.find(o => o.project);
   if (alone) return `Not with ${alone.label}`;
   if (item.project) return others.length ? 'Opens on its own' : '';
-  if (item.opens && !others.length) return '';
+  if (!others.length && (item.opens || requiredChain(item, items))) return '';
   const common = commonBases(others);
   if (common && !item.bases.some(b => common.includes(b))) {
     const fits = others.find(o => !o.bases.some(b => item.bases.includes(b)));
@@ -194,14 +218,22 @@ function openBuild(base: string, fields: Record<string, string>, replace = false
   setPending(PENDING_SIZE, base, size);
   boot(builderRouteUrl({ project: base, view: 'config' }, { href: pickerAddress(), preserveBuilder: true }), { replace });
 }
-function openItems(picked: PickItem[]): void {
+export function openSelection(picked: PickItem[], items: PickItem[]): { project?: string; base?: string; picked: PickItem[] } | null {
   const alone = picked.find(i => i.project)?.project || (picked.length === 1 ? picked[0]?.opens : '');
-  if (alone) {
-    boot(builderRouteUrl({ project: alone, view: 'builder' }, { href: pickerAddress(), preserveBuilder: true }));
+  if (alone) return { project: alone, picked };
+  const chosen = picked.length === 1 && picked[0]?.openWithRequired ? requiredChain(picked[0], items) : picked;
+  const base = chosen?.length ? commonBases(chosen)?.[0] : undefined;
+  return chosen && base ? { base, picked: chosen } : null;
+}
+
+function openItems(picked: PickItem[]): void {
+  const target = openSelection(picked, allItems);
+  if (target?.project) {
+    boot(builderRouteUrl({ project: target.project, view: 'builder' }, { href: pickerAddress(), preserveBuilder: true }));
     return;
   }
-  const base = commonBases(picked)?.[0], record = base ? bases[base] : null;
-  if (base && record) openBuild(base, includeFields(record, picked));
+  const record = target?.base ? bases[target.base] : null;
+  if (target?.base && record) openBuild(target.base, includeFields(record, target.picked));
 }
 
 function printerChoice(project: string, config: Readonly<Record<string, unknown>>): BuildChoice | null {
@@ -336,7 +368,8 @@ export function renderProjectPicker(items: PickItem[]): void {
       const tile = wireActionTile(tileEl({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: esc(action) }),
         () => {
           if (selecting) {
-            picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items) : [...picked, item];
+            picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items)
+              : !picked.length && item.openWithRequired ? requiredChain(item, items) ?? [item] : [...picked, item];
             refocus = item.id;
             draw();
           }

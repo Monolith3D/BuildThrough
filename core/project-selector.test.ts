@@ -179,8 +179,47 @@ test('a part that opens its own project opens alone, and its requirement applies
     assert.deepEqual(picker.admissible([by('mounted')], items).map(item => item.id), ['mounted']);
     assert.equal(reason('mounted', 'base_a'), '', 'with its requirement it combines');
     assert.equal(reason('mounted', 'part_x'), 'Needs the Base A', 'with another part but not its requirement it is locked');
+    assert.equal(picker.openSelection([by('mounted')], items)?.project, 'mounted', 'without openWithRequired it still opens on its own');
   } finally {
     delete PROJECTS['mounted'];
+  }
+});
+
+test('a part that opens with what it requires opens combined, never on its own', async () => {
+  const picker = await import('../builder/project-picker.js');
+  const { PROJECTS } = await import('./projects.js');
+  const { DATASETS } = await import('./datasets.js');
+  PROJECTS['addon-a'] = { label: 'Add-on A', sets: ['addon-a'] };
+  DATASETS['addon-a'] = { id: 'addon-a', base: 'projects/addon-a/' } as never;
+  try {
+    const parts = [
+      { id: 'base_a', label: 'Base A', note: '', fields: ['with_base_a'], requires: [] },
+      { id: 'part_x', label: 'Part X', note: '', fields: ['with_part_x'], requires: [] },
+      { id: 'addon_a', label: 'Add-on A', note: '', fields: ['with_addon_a'], requires: ['base_a'], project: 'addon-a', openWithRequired: true },
+      { id: 'part_y', label: 'Part Y', note: '', fields: ['with_part_y'], requires: ['addon_a'], openWithRequired: true },
+      { id: 'part_z', label: 'Part Z', note: '', fields: ['with_part_z'], requires: ['missing'], openWithRequired: true },
+    ];
+    const items = picker.pickItems({ 'host-a': { label: 'Host A', printer: 'Host A', parts }, 'host-b': { label: 'Host B', printer: 'Host B', parts } }, ['addon-a']);
+    const by = (id: string) => items.find(item => item.id === id) ?? assert.fail(id);
+    assert.equal(items.filter(item => item.id === 'addon-a').length, 0, 'no second tile opens the project on its own');
+    assert.equal(by('addon_a').opens, undefined, 'it does not open on its own');
+    assert.match(by('addon_a').cover, /projects\/addon-a\//, 'the tile keeps its project picture');
+    assert.deepEqual(by('addon_a').bases, ['host-a', 'host-b']);
+    const reason = (id: string, ...picked: string[]) => picker.lockReason(by(id), picked.map(by), items);
+    assert.equal(reason('addon_a'), '', 'picked alone it is open');
+    assert.equal(reason('addon_a', 'base_a'), '', 'with its requirement it combines');
+    assert.equal(reason('addon_a', 'part_x'), 'Needs the Base A', 'with another part but not its requirement it is locked');
+    assert.equal(reason('part_z'), 'Needs the missing', 'a requirement nothing offers keeps it locked');
+    const opened = picker.openSelection([by('addon_a')], items);
+    assert.equal(opened?.project, undefined);
+    assert.equal(opened?.base, 'host-a');
+    assert.deepEqual(opened?.picked.map(item => item.id), ['addon_a', 'base_a'], 'picked alone it opens with its requirement');
+    assert.deepEqual(picker.openSelection([by('part_y')], items)?.picked.map(item => item.id), ['part_y', 'addon_a', 'base_a'], 'requirements of requirements come along');
+    assert.deepEqual(picker.openSelection([by('base_a'), by('addon_a')], items)?.picked.map(item => item.id), ['base_a', 'addon_a'], 'a combination already picked opens as picked');
+    assert.equal(picker.openSelection([by('part_z')], items), null);
+  } finally {
+    delete PROJECTS['addon-a'];
+    delete DATASETS['addon-a'];
   }
 });
 
