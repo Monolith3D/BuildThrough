@@ -116,6 +116,14 @@ export function pickItems(all: Bases, projects: string[] = [], pages: PageTile[]
   return items;
 }
 
+export function orderedItems(items: PickItem[], order: unknown): PickItem[] {
+  if (!Array.isArray(order)) return items;
+  const rank = new Map<string, number>();
+  for (const id of order) if (typeof id === 'string' && !rank.has(id)) rank.set(id, rank.size);
+  const at = (item: PickItem) => rank.get(item.project || item.id) ?? rank.size;
+  return items.map((item, index) => ({ item, index })).sort((a, b) => at(a.item) - at(b.item) || a.index - b.index).map(({ item }) => item);
+}
+
 const commonBases = (picked: PickItem[]): string[] | null =>
   picked.filter(i => !i.project).reduce<string[] | null>((acc, i) => (acc ?? i.bases).filter(b => i.bases.includes(b)), null);
 export const pickerCrumbs = (labels: string[], printer: string, label: string): SelectorCrumb[] =>
@@ -259,7 +267,7 @@ function printerChoice(project: string, config: Readonly<Record<string, unknown>
 export async function installProjectPicker(): Promise<PickItem[]> {
   const pages = loadPages();
   if (projectSelectorOffered()) await loadBases();
-  allItems = pickItems(bases, Object.keys(PROJECTS).filter(isProjectEnabled), await pages);
+  allItems = orderedItems(pickItems(bases, Object.keys(PROJECTS).filter(isProjectEnabled), await pages), (SETTINGS_STATE.BUILDER_SETTINGS as { projectOrder?: unknown } | null)?.projectOrder);
   const openOf = (project: string) => bases[project] ? includedItems(project, CONFIGURATION_STATE.treeCfg || {}, allItems) : [];
   const pickOf = (project: string) => {
     const held = openOf(project);

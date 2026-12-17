@@ -111,3 +111,38 @@ test('a sealed project picture sidecar has no capture-stamp exception left', tem
   assert.equal(issues.length, 1);
   assert.ok(String(issues[0]).includes('2026-09-05'), issues.join(' | '));
 }));
+
+test('site pictures are sealed with the documents under their content address, models are left to geometry', temporary(directory => {
+  const root = path.join(directory, 'bundle');
+  fs.mkdirSync(root);
+  for (const name of ['builder.html', 'index.html']) fs.writeFileSync(path.join(root, name), '<html><head></head><body></body></html>');
+  const write = (logical: string, content: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, logical)), { recursive: true });
+    fs.writeFileSync(path.join(root, logical), content);
+  };
+  write('variants/projects/sample/thumbnail.jpg', 'picture');
+  write('variants/_printers/parts/alpha-frame.jpg', 'cover');
+  write('variants/projects/sample/hardware.glb', 'model');
+  write('variants/_downloads/sample/sample.zip', 'download');
+  const files = assets.seal(root);
+  assert.deepEqual(Object.keys(files).sort(), ['variants/_printers/parts/alpha-frame.jpg', 'variants/projects/sample/thumbnail.jpg']);
+  const picture = assets.address('variants/projects/sample/thumbnail.jpg', files['variants/projects/sample/thumbnail.jpg']);
+  assert.match(picture, /^variants\/projects\/sample\/thumbnail\.[a-f0-9]{64}\.jpg$/);
+  assert.equal(fs.readFileSync(path.join(root, picture), 'utf8'), 'picture');
+  assert.equal(assets.resource(root, 'variants/projects/sample/thumbnail.jpg'), path.join(root, picture));
+  assert.ok(fs.existsSync(path.join(root, 'variants/projects/sample/hardware.glb')), 'a model is addressed as geometry by the packager');
+  assert.ok(fs.existsSync(path.join(root, 'variants/_downloads/sample/sample.zip')), 'a download keeps its name');
+  assert.deepEqual(assets.validate(root).files, files);
+}));
+
+test('an earlier project list stays for open tabs only while every project it names is still served', temporary(directory => {
+  const list = (...ids: string[]) => JSON.stringify({ schemaVersion: 3, datasets: Object.fromEntries(ids.map(id => [id, {}])) });
+  const registry = 'variants/_registry/datasets.json';
+  const [first] = fixture(path.join(directory, 'first'), list('alpha'), registry);
+  const [grown] = fixture(path.join(directory, 'grown'), list('alpha', 'beta'), registry);
+  assert.equal(assets.retentionPlan(grown, first, 'a'.repeat(64)).length, 1, 'a list whose projects are all still served is kept');
+  const [shrunk] = fixture(path.join(directory, 'shrunk'), list('beta'), registry);
+  assert.deepEqual(assets.retentionPlan(shrunk, grown, 'b'.repeat(64)), [], 'a list naming a withdrawn project is not');
+  const [other] = fixture(path.join(directory, 'other'), '{"value":5}');
+  assert.equal(assets.retentionPlan(other, path.join(directory, 'missing'), 'c'.repeat(64)).length, 0);
+}));

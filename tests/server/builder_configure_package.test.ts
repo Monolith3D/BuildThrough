@@ -45,7 +45,7 @@ test('the package uses final public bytes and accounts for the artifact', async 
       fs.writeFileSync(target, content);
       return target;
     };
-    write('core/datasets.registry.json', encoded(registry));
+    write('variants/_registry/datasets.json', encoded(registry));
     const sequence = write('variants/_sequence/alpha.json', sequenceSource);
     write('variants/projects/alpha/manifest.json', manifestSource);
     write('variants/projects/alpha/payload.json', Buffer.from('{}'));

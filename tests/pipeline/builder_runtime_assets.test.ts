@@ -59,6 +59,8 @@ test('a sealed tree keeps the relative runtime graph and shared large assets', t
   assert.ok(!fs.existsSync(path.join(root, 'builder/main.js')));
   assert.equal(rglobSuffix(root, '.glb').length, 1);
   assert.ok(!Object.keys(value.files).some(item => item.endsWith('.glb')));
+  assert.ok(!Object.keys(value.files).some(item => item.startsWith('variants/')), 'site files never enter the engine folder');
+  assert.ok(fs.existsSync(path.join(root, 'variants/projects/sample/thumbnail.png')), 'a site picture is left for the data identity');
   assert.deepEqual(runtime.seal(root), value);
   await runtime.withLogicalView(root, view => {
     assert.deepEqual(fs.readFileSync(path.join(view, 'builder/main.js')), fs.readFileSync(path.join(root, base, 'builder/main.js')));

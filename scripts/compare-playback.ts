@@ -10,7 +10,7 @@ import { dedupErrors } from '../server/frames/builder_step_shots.ts';
 import { BUNDLE_BROWSER_ARGS, inPage, probe, serveFolder } from './frames/bundle_page.ts';
 import { playStage, readerBuild, readerConfigurations, type PlayedStep, type ReaderConfiguration } from './frames/release-playback.ts';
 import { compareCameras, DEG, greedyCover, MM, type Camera } from './played_cameras.ts';
-import { bundlePath } from '../server/project_files.ts';
+import { BUILDER_FILES, bundlePath } from '../server/project_files.ts';
 
 const FORMAT = 'builder-playback-v2';
 const VIEWPORT = { width: 1600, height: 900 };
@@ -82,7 +82,9 @@ async function record(bundle: string, out: string, { all = false, only = null as
   const runtime = runtimeIdentity(root);
   const modules = runtime ? prefix(runtime) : '';
   const index: PlaybackIndex = { format: FORMAT, sampleTimes: SAMPLE_TIMES, viewport: VIEWPORT, all, only, skipped: {}, projects: {} };
-  const registryFile = path.join(root, modules, 'core', 'datasets.registry.json');
+  const sealed = dataIdentity(root)?.files ?? {};
+  const served = (logical: string): string => path.join(root, sealed[logical] ? address(logical, sealed[logical]) : logical);
+  const registryFile = served(BUILDER_FILES.siteRegistry);
   const write = (): void => {
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify(index, null, 1) + '\n');
@@ -92,8 +94,7 @@ async function record(bundle: string, out: string, { all = false, only = null as
     write();
     return index;
   }
-  const sealed = dataIdentity(root)?.files ?? {};
-  const present = (logical: string): boolean => fs.existsSync(path.join(root, sealed[logical] ? address(logical, sealed[logical]) : logical));
+  const present = (logical: string): boolean => fs.existsSync(served(logical));
   const datasets = Object.entries((JSON.parse(fs.readFileSync(registryFile, 'utf8')) as Registry).datasets ?? {}).filter(([id]) => !only || id === only);
   if (only && !datasets.length) throw new Error(`${only} is not in the bundle's registry`);
   const playable = datasets.filter(([id, row]) => {

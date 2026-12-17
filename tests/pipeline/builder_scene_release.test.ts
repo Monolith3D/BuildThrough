@@ -125,7 +125,7 @@ test('a real copy carries the scene a part with no occurrence id couples, and th
     write(path.join(root, 'variants/_sequence/bare.json'), sequence({ a: context('assembly') }, { groups: [{ id: 'assembly', members: [second] }], roleGroup: { [second]: 'assembly' } }));
     const registry = { datasets: { bare: { seq: 'bare' } } };
     packager.copyProjectData(bundle, registry, { settings: {}, flags: {}, bundleSettings: {}, stageRelease: keepEveryStage() });
-    write(path.join(bundle, 'core/datasets.registry.json'), registry);
+    write(path.join(bundle, 'variants/_registry/datasets.json'), registry);
     const bundled = path.join(bundle, 'variants/projects/bare/smart_objects.json');
     const check = (): string[] => { const violations: string[] = []; packager.verifyPlayedScenes(bundle, violations); return violations; };
     assert.deepEqual(Object.keys((JSON.parse(fs.readFileSync(bundled, 'utf8')) as typeof smart).descriptors).sort(), ['belt', 'fixture'], 'the played scene is carried, the unplayed one is left out');

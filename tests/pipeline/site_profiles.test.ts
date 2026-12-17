@@ -469,6 +469,7 @@ async function pageView(width: number, look: (tab: Page, asked: string[]) => Pro
     asked.push(url.pathname);
     if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
     if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(document)); return; }
+    if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
     if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
     response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
     response.end(fs.readFileSync(file));
@@ -520,8 +521,8 @@ test('a page opens on the Download step with the Configure options beside it, an
     assert.match(csvText, /Part Name,Quantity,Category/);
     assert.match(csvText, /Foot,1,/);
     assert.ok(!/PTC heater/i.test(csvText));
-    assert.deepEqual(asked.filter(file => file.startsWith('/variants/') || /\.(glb|gltf|bin|stl|step|stp|3mf)$/i.test(file)), ['/variants/_downloads/demo.json'],
-      'the page is the only data the view reads, and no model file is asked for');
+    assert.deepEqual(asked.filter(file => file.startsWith('/variants/') || /\.(glb|gltf|bin|stl|step|stp|3mf)$/i.test(file)).sort(), ['/variants/_downloads/demo.json', '/variants/_registry/datasets.json'],
+      'the page and the site\'s project list are the only data the view reads, and no model file is asked for');
   });
 });
 
@@ -584,6 +585,7 @@ test('a file-only page with a primer opens on Before you build and switches to t
     if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
     if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(pageDoc)); return; }
     if (url.pathname === '/variants/_downloads/demo/demo.zip') { response.setHeader('Content-Type', 'application/zip'); response.end(zipBody); return; }
+    if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
     if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
     response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
     response.end(fs.readFileSync(file));

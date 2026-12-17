@@ -250,3 +250,14 @@ test('a combined build shows its count title on screen and names every project i
     selector.installProjectSelectorHooks(null);
   }
 });
+
+test('a site that names a project order shows those projects first, in that order, and the rest as listed', async () => {
+  const { orderedItems } = await import('../builder/project-picker.js');
+  const item = (id: string, project?: string) => ({ id, label: id, note: '', cover: '', part: '', bases: [], requires: [], ...(project ? { project } : {}) });
+  const items = [item('frame'), item('panels'), item('beta', 'beta'), item('alpha', 'alpha'), item('gamma', 'gamma')];
+  const ids = (order: unknown) => orderedItems(items, order).map(entry => entry.id);
+  assert.deepEqual(ids(undefined), ['frame', 'panels', 'beta', 'alpha', 'gamma'], 'without an order the listed order stays');
+  assert.deepEqual(ids(['gamma', 'alpha']), ['gamma', 'alpha', 'frame', 'panels', 'beta']);
+  assert.deepEqual(ids(['panels', 'gone', 'gamma', 'panels']), ['panels', 'gamma', 'frame', 'beta', 'alpha'], 'unknown and repeated names change nothing');
+  assert.deepEqual(ids('alpha'), ['frame', 'panels', 'beta', 'alpha', 'gamma'], 'an order that is not a list is ignored');
+});

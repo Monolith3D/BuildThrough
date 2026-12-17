@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATASET_ID_RE, LIBRARY_PART_NAMES, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
+import { DATASET_ID_RE, LIBRARY_PART_NAMES, SITE_REGISTRY, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
 
 export const DATA_DIR = 'variants/';
 export const PRIVATE_DIR = `${DATA_DIR}private`;
@@ -8,7 +8,7 @@ export const PROJECTS_DIR = `${DATA_DIR}${PROJECTS_FOLDER}`;
 export const DERIVED_DIR = 'derived/';
 
 export const BUILDER_FILES = {
-  registry: 'core/datasets.registry.json', localRegistry: 'core/datasets.local.json',
+  registry: 'core/datasets.registry.json', localRegistry: 'core/datasets.local.json', siteRegistry: SITE_REGISTRY,
   settings: `${DATA_DIR}_settings/builder.json`, localSettings: `${DATA_DIR}_settings/builder.local.json`,
   globalLook: `${DATA_DIR}_look/_global.json`, rules: `${DATA_DIR}_rules/`, profiles: `${DATA_DIR}_rules/profiles/`,
   printerData: `${DATA_DIR}_printers/`, printers: `${DATA_DIR}_printers/printers.json`,

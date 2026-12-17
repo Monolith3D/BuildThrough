@@ -110,9 +110,9 @@ test('part-library STEPs declared by cad_sources.json are copied, sha256-verifie
   // verifyLogicalBundle accepts the verified part-library STEP, rejects tampering, and rejects a missing STEP.
   const bundleProj = path.join(out, 'variants', 'projects', 'demo');
   fs.mkdirSync(bundleProj, { recursive: true });
-  fs.mkdirSync(path.join(out, 'core'), { recursive: true });
+  fs.mkdirSync(path.join(out, 'variants', '_registry'), { recursive: true });
   fs.copyFileSync(path.join(projectDir, 'cad_sources.json'), path.join(bundleProj, 'cad_sources.json'));
-  fs.writeFileSync(path.join(out, 'core', 'datasets.registry.json'), JSON.stringify({
+  fs.writeFileSync(path.join(out, 'variants', '_registry', 'datasets.json'), JSON.stringify({
     schemaVersion: 3, datasets: {
       demo: {
         project: 'demo', seq: 'demo', base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
@@ -159,8 +159,8 @@ test('part-library cad_sources.json rejects invalid schema and covers mixed flag
   }
   const bundleProj = path.join(out, 'variants', 'projects', 'demo');
   fs.mkdirSync(bundleProj, { recursive: true });
-  fs.mkdirSync(path.join(out, 'core'), { recursive: true });
-  fs.writeFileSync(path.join(out, 'core', 'datasets.registry.json'), JSON.stringify({
+  fs.mkdirSync(path.join(out, 'variants', '_registry'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'variants', '_registry', 'datasets.json'), JSON.stringify({
     schemaVersion: 3, datasets: {
       demo: {
         project: 'demo', seq: 'demo', base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',

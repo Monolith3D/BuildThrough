@@ -17,7 +17,7 @@ import { dumps, InvalidJsonError, InvalidUtf8Error, JsonFloat, parse, toFloat, t
 import { AffectedError, affectedCounts, jsTestFiles, selectAffected, selectionDocument, selectionLines, STEP_KERNEL_TEST, type Selection } from './affected.ts';
 import { pathStem, which } from './check_repository.ts';
 import { loadRegistry, loadTrackedRegistry } from '../pipeline/dataset_registry.ts';
-import { builderFile, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
+import { BUILDER_FILES, builderFile, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
 import { liveProjectFolders } from './site.ts';
 import { externalTestDirs } from './run_js_tests.ts';
 import { withProjects } from './script_utils.ts';
@@ -189,7 +189,7 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
         }
         let body: Buffer;
         try {
-          body = await urlRead(base + '/core/datasets.registry.json', 2000);
+          body = await urlRead(base + '/' + BUILDER_FILES.siteRegistry, 2000);
         } catch (e) {
           lastError = errorText(e);
           await sleep(200);
