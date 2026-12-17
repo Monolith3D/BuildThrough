@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
-import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } from '../../server/project_files.ts';
+import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } from '../../server/project_files.ts';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/package_builder_deploy.ts';
@@ -75,6 +75,34 @@ test('a profile names its theme, its projects and its switches, and nothing else
       [{ switches: { phaseSurfaces: { here: true } } }, /surfaces set true or false/], [{ switches: { deployFlags: { guidedSetup: 'yes' } } }, /flags true or false/],
     ] as const) assert.throws(() => profile(value), why, JSON.stringify(value));
   });
+});
+
+test('a profile may name a shared material list, which its packaging reads beside the projects', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-materials-'))), saved = { ...siteHooks }, env = process.env[PROJECTS_ENV], named = process.env[MATERIALS_ENV];
+  try {
+    projectFolder(dir, 'widget');
+    const file = path.join(dir, 'site.json'), seen: (string | undefined)[] = [];
+    write(file, { format: 'builder-site-v1', materials: './shared/materials.json', projects: [{ path: 'widget' }] });
+    assert.equal(readProfile(file).materials, './shared/materials.json');
+    delete process.env[MATERIALS_ENV];
+    siteHooks.packager = (args, packagerEnv) => {
+      seen.push(packagerEnv?.[MATERIALS_ENV]);
+      write(path.join(dir, 'out', 'bundle-manifest.json'), { datasets: ['widget'] });
+      const report = args.indexOf('--report');
+      if (report >= 0) write(must(args[report + 1]), { verification: { cards: {} } });
+      return 0;
+    };
+    await buildSite(file, path.join(dir, 'out'), path.join(dir, 'cache'));
+    assert.equal(seen[0], path.join(dir, 'shared', 'materials.json'), 'the list is resolved against the profile');
+    write(file, { format: 'builder-site-v1', materials: '', projects: [{ path: 'widget' }] });
+    assert.throws(() => readProfile(file), /materials must name a material list file path/);
+  } finally {
+    Object.assign(siteHooks, saved);
+    if (env === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = env;
+    if (named === undefined) delete process.env[MATERIALS_ENV]; else process.env[MATERIALS_ENV] = named;
+    configureProjects([]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a repository\'s project folder is checked out at its ref, and nothing else of the repository', () => {

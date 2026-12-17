@@ -29,6 +29,7 @@ import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, build
 import { loadTheme, themePage, themeSettings, type SiteTheme } from './theme.ts';
 import { PLUGINS_DIR, loadPlugins, pluginBrowserFile, pluginsPage, type SitePlugin } from './plugins.ts';
 import { ensureNodePluginsLoaded } from './plugin_runtime.ts';
+import { siteGlobalLook } from './global_look.ts';
 import { threePackageFile } from '../pipeline/three_package.ts';
 import { PART_STEP_DIR, hardwarePackStepFile } from '../pipeline/standard_components.ts';
 
@@ -101,6 +102,10 @@ const SHARE_RUNTIME = ['builder.html', 'favicon.svg', 'builder/', 'core/', 'asse
 const SHARE_COMMON = [BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.rules, BUILDER_FILES.library];
 const SHARE_GLOBAL_LOOK = path.posix.basename(BUILDER_FILES.globalLook, '.json');
 const DEFAULT_GLOBAL_LOOK: Dict = { version: 2, _rev: 0, exposure: 1, env: 1, mats: {}, materialNames: {}, light: {}, lightV: 10, matV: 7 };
+function globalLookDoc(target: string): Dict | null {
+  if (!samePath(target, builderFile(appState.dataRoot, 'globalLook'))) return null;
+  return siteGlobalLook(appState.dataRoot, () => ({ ...DEFAULT_GLOBAL_LOOK })) ?? (fs.existsSync(target) ? null : DEFAULT_GLOBAL_LOOK);
+}
 const DEFAULT_BUILDER_SETTINGS: Dict = { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, withheldSurfacePaths: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
 const SHARE_DOCS = (['sequence', 'authored', 'look', 'form', 'builderCopy'] as const).map(kind => dataArea(areaFolderRel(kind)));
 const SHARE_ROUTES = new Map(Object.entries({
@@ -533,7 +538,7 @@ class BuilderRequest {
         const target = this.docPath('auth', dataset);
         return { ok: true, doc: builderProjectProjection.projectAuthoredDoc(fs.existsSync(target) ? parse(readText(target)) : {}, dataset) };
       }),
-      '/load-look': () => this.loadDoc('look', { staleIsConflict: true, missing: target => samePath(target, builderFile(appState.dataRoot, 'globalLook')) ? DEFAULT_GLOBAL_LOOK : null }),
+      '/load-look': () => this.loadDoc('look', { staleIsConflict: true, transform: target => globalLookDoc(target) ?? parse(readText(target)), missing: globalLookDoc }),
       '/load-builder-copy': () => this.loadDoc('builderCopy'),
       '/load-form': () => this.loadDoc('form'),
       '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)), missing: target => builderSettings(target) }),
@@ -754,8 +759,9 @@ class BuilderRequest {
       this.sendBytes(200, 'application/json', JSON.stringify(settings, null, 2) + '\n', withBody);
       return;
     }
-    if (samePath(target, builderFile(appState.dataRoot, 'globalLook')) && !fs.existsSync(target)) {
-      this.sendBytes(200, 'application/json', JSON.stringify(DEFAULT_GLOBAL_LOOK, null, 2) + '\n', withBody);
+    const look = globalLookDoc(target);
+    if (look) {
+      this.sendBytes(200, 'application/json', dumps(look, { indent: 2 }) + '\n', withBody);
       return;
     }
     if (samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {

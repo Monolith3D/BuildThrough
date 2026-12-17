@@ -34,6 +34,7 @@ import type { DatasetSlot } from './dataset-slots.js';
 import { readSizeDocumentsFor } from './size-documents.js';
 import type { SizeDocuments } from './size-documents.js';
 import { sizeContributorScene } from './parametric-scene.js';
+import { joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
 
 const FIT_TOLERANCE_MM=0.01;
 
@@ -163,6 +164,7 @@ async function load(part:BuildPart):Promise<void>{
     failed.delete(id);
     loaded.set(id,{slot,matrix,bom,partNames,config:{},hides,context,problem:'',problemAt:'',hasGuide,sizes,rules,sequence:seq||null});
     setSlots([...slots().filter(other=>other.id!==id),slot]);
+    joinSlotMaterials(slot);
     ready=true;
   }catch(error){
     detachSlot(slot);
@@ -177,6 +179,13 @@ async function load(part:BuildPart):Promise<void>{
     hooks.ready();
     arrivals.forEach(listener=>listener());
   }
+}
+
+function joinSlotMaterials(slot:DatasetSlot):void{
+  if(!Array.isArray(MODEL_STATE.matBuckets)||!MODEL_STATE.matBuckets.length) return;
+  const roots=slot.cells.map(cell=>cell.group);
+  roots.forEach(leaveMaterialBuckets);
+  joinOrCollectMaterials(roots);
 }
 
 const contributorDimensions=(matrix:MatrixDocument)=>Array.isArray(matrix.dimensions)?matrix.dimensions:[];

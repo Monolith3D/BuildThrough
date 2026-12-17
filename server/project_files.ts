@@ -220,6 +220,7 @@ export function builderRegistry(registry: Row): Row {
 
 export const PROJECTS_ENV = 'BUILDER_PROJECTS';
 export const STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
+export const MATERIALS_ENV = 'BUILDER_MATERIALS';
 export const PROJECT_DOCUMENT = 'project.json';
 export const PROJECT_FORMAT = 'builder-project-v1';
 export const PROJECT_SETTINGS = ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
@@ -337,6 +338,11 @@ function inFolder(proj: ProjectFolder, rel: string): string | null {
   }
   return null;
 }
+
+export const materialListFile = (): string | null => {
+  const named = process.env[MATERIALS_ENV];
+  return named ? path.resolve(named) : null;
+};
 
 export const standardComponentsRoot = (): string | null => {
   const named = process.env[STANDARD_COMPONENTS_ENV];

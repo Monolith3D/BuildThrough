@@ -1958,3 +1958,127 @@ test('per-end datum seats shift each end across lengths, keep Configure-hidden p
     if (priorSpanAddon) DATASETS['span-addon'] = priorSpanAddon; else delete DATASETS['span-addon'];
   }
 });
+
+test('a mounted project draws every copy with its own material bindings, beside a host that keeps its own', async () => {
+  const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');
+  const { setAuthored, AUTHORED_STATE } = await import('./state-authored.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { includedContributors, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+  const { registerContributors, setBuildState } = await import('./boot.js');
+  const { buildSpecFromMatrix } = await import('./build-resolve.js');
+  const { collectMaterials } = await import('./materials.js');
+  const { reapplyLookMaterials } = await import('./appearance.js');
+  type StandardMat = import('three').MeshStandardMaterial;
+  const prior = { fetch: globalThis.fetch, pivot: ST.pivot, spread: ST.spreadRoot, scene: ST.scene, m4: ST._m4, ds: PROJECT_STATE.DS, projKey: PROJECT_STATE.projKey, dsKey: PROJECT_STATE.dsKey,
+    mat: MATRIX_STATE.MAT, cfg: CONFIGURATION_STATE.treeCfg, cells: MODEL_STATE.cells, registry: MODEL_STATE.registry, bindings: MODEL_STATE.MATERIAL_BINDINGS, buckets: MODEL_STATE.matBuckets,
+    ref: SETTINGS_STATE.MATERIAL_REFERENCE_DOC, authored: AUTHORED_STATE.AUTHORED, addon: DATASETS['addon-a'] };
+  const box = () => new THREE.BoxGeometry(1, 1, 1);
+  const standard = (name: string, rgb: [number, number, number]) => new THREE.MeshStandardMaterial({ name, color: new THREE.Color(...rgb), metalness: 1, roughness: 0.4 });
+  const documents: Record<string, unknown> = {
+    'addon-a/decision_matrix.json': { version: 1, sections: [], axes: [{ id: 'kind', values: [{ code: 'A', default: true }] }],
+      mount: { seats: ['seat-a', 'seat-b'], stack: ['Part-a*', 'Part-b*', 'Part-c*'], at: [0, 0, 0] },
+      rows: [{ id: 'r_all', kind: 'part', occurrences: ['occ_a', 'occ_b', 'occ_c'], cells: { kind: { A: 'need' } } }] },
+    'addon-a/manifest.json': { 'v:1': { parts: ['a', 'b', 'c'].map(x => ({ occId: 'occ_' + x, comp: 'part_' + x, name: 'Part-' + x, path: 'Part-' + x + ':1', m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })) } },
+    'addon-a/appearances.json': {},
+    'addon-a/material_bindings.json': { bindings: { 'n:source-a': 'n:finish-a', 'n:shared-name': 'n:finish-b' } },
+  };
+  globalThis.fetch = ((input: string | URL) => {
+    const doc = documents[String(input)];
+    return Promise.resolve(doc ? new Response(JSON.stringify(doc), { status: 200 }) : new Response('', { status: 404 }));
+  }) as typeof fetch;
+  try {
+    ST.scene = new THREE.Scene();
+    ST.pivot = new THREE.Group();
+    ST.spreadRoot = new THREE.Group();
+    ST.pivot.add(ST.spreadRoot);
+    ST.scene.add(ST.pivot);
+    ST._m4 = new THREE.Matrix4();
+    ST.envIntensity = 1;
+    resetContributorsForTest();
+    registerContributors(syncContributors);
+    const ownerDs = datasetRow({ id: 'host', base: 'host/' });
+    setProject('DS', ownerDs);
+    setProject('projKey', 'host');
+    setProject('dsKey', 'host');
+    setMatrix('MAT', { version: 1, sections: [], axes: [{ id: 'with_addon', values: [{ code: 'N', default: true }, { code: 'Y' }] }],
+      seats: [{ id: 'seat-a', at: [10, 0, 0] }, { id: 'seat-b', at: [20, 0, 0] }], rows: [{ id: 'r_base', kind: 'part', occurrences: ['occ_host'], cells: {} }] } as never);
+    const ownerMat = standard('Shared Name', [0.5, 0.5, 0.5]);
+    const ownerMesh = new THREE.Mesh(box(), ownerMat);
+    ownerMesh.userData = { partKey: 'occ|occ_a', seat: new THREE.Vector3(), cellVi: 0 };
+    const ownerCell = new THREE.Group();
+    ownerCell.add(ownerMesh);
+    ST.spreadRoot.add(ownerCell);
+    setModel('cells', [{ group: ownerCell, vi: 0, vkey: 'v:1' } as never]);
+    setModel('registry', new Map([['occ|occ_a', { meshes: [ownerMesh], name: 'Host part', occId: 'occ_a', geomId: 'host-geometry', vi: 0, members: new Set([0]) } as never]]));
+    setModel('MATERIAL_BINDINGS', { 'n:shared-name': 'n:finish-host' });
+    setModel('matBuckets', []);
+    setAuthored('AUTHORED', partial<import('./state-authored.js').AuthoredDocument>({ geometryAppearances: { 'host-geometry': { slots: { 'n:source-a': 'n:finish-host' } } } }));
+    setSettings('MATERIAL_REFERENCE_DOC', { version: 2, matV: 7, mats: {
+      'n:finish-host': { color: [0.01, 0.01, 0.01], metal: 1, rough: 0.6, opacity: 1 },
+      'n:finish-a': { color: [0.04, 0.04, 0.04], metal: 0, rough: 0.78, opacity: 1 },
+      'n:finish-b': { color: [0.5, 0.5, 0.5], metal: 1, rough: 0.7, opacity: 1 },
+    } });
+    setSlots([anchorSlot()]);
+    collectMaterials();
+    reapplyLookMaterials();
+    assert.equal(ownerMat.roughness, 0.6, 'the host draws its own binding');
+
+    DATASETS['addon-a'] = datasetRow({ id: 'addon-a', project: 'addon-a', base: 'addon-a/', matrix: 'addon-a/decision_matrix.json', derivedPaths: {}, partNames: false, instanced: true,
+      manifest: 'addon-a/manifest.json', lib: 'addon-a/shared.glb', appearances: 'addon-a/appearances.json', materialBindings: 'addon-a/material_bindings.json',
+      faceGroups: 'addon-a/face_groups.json', smartObjects: 'addon-a/smart_objects.json' });
+    const library = new THREE.Group();
+    for (const [name, material] of [['part_a', standard('Source A', [0.3, 0.3, 0.3])], ['part_b', standard('Shared Name', [0.4, 0.4, 0.4])], ['part_c', standard('Source C', [0.2, 0.2, 0.2])]] as const) {
+      const mesh = new THREE.Mesh(box(), material);
+      mesh.name = name;
+      library.add(mesh);
+    }
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }], takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [{ label: 'Host', fields: [], guide: true }, { label: 'Add-on', fields: ['with_addon'], guide: false, project: 'addon-a', pin: {} }],
+    });
+    let readyDone: (() => void) | null = null;
+    setContributorHooks({ loader: { loadAsync: async () => ({ scene: library }) }, loadDataset: loadContributorDataset, ready: () => { readyDone?.(); readyDone = null; } });
+    setConfiguration('treeCfg', { with_addon: 'Y' });
+    const ready = new Promise<void>(resolve => { readyDone = resolve; });
+    setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
+    await ready;
+    syncContributors();
+
+    const addon = must(includedContributors()[0]?.contributor, 'the add-on loaded');
+    const own = (key: string) => must(addon.slot.registry.get(key)?.meshes[0], key).material as StandardMat;
+    const copies = (addon.mounted?.groups || []).flatMap(group => group.children) as import('three').Mesh[];
+    assert.equal(copies.length, 6, 'three parts mounted at two seats');
+    const check = (when: string) => {
+      assert.equal(own('occ|occ_a').roughness, 0.78, `${when}: the add-on's own binding, not the host's authored finish for the same part key`);
+      assert.equal(own('occ|occ_b').roughness, 0.7, `${when}: the add-on's binding wins over the host's binding of the same source name`);
+      assert.equal(own('occ|occ_c').roughness, 0.4, `${when}: an unbound add-on source keeps its own finish`);
+      for (const copy of copies) assert.ok(MODEL_STATE.matBuckets.some(b => b.mats.includes(copy.material as StandardMat)), `${when}: every mounted copy is drawn by a material bucket`);
+      assert.equal(ownerMat.roughness, 0.6, `${when}: the host keeps its own binding`);
+      assert.ok(MODEL_STATE.matBuckets.find(b => b.sig === 'n:finish-a')?.mats.includes(own('occ|occ_a')), `${when}: the add-on joins the shared bucket of its finish`);
+    };
+    check('on arrival');
+    collectMaterials();
+    reapplyLookMaterials();
+    check('after a full rebuild');
+  } finally {
+    resetContributorsForTest();
+    setContributorHooks(null);
+    globalThis.fetch = prior.fetch;
+    Object.assign(ST, { pivot: prior.pivot, spreadRoot: prior.spread, scene: prior.scene, _m4: prior.m4 });
+    setProject('DS', prior.ds as never);
+    setProject('projKey', prior.projKey as never);
+    setProject('dsKey', prior.dsKey as never);
+    setMatrix('MAT', prior.mat);
+    setConfiguration('treeCfg', prior.cfg);
+    setModel('cells', prior.cells);
+    setModel('registry', prior.registry);
+    setModel('MATERIAL_BINDINGS', prior.bindings);
+    setModel('matBuckets', prior.buckets);
+    setSettings('MATERIAL_REFERENCE_DOC', prior.ref);
+    setAuthored('AUTHORED', prior.authored);
+    setSlots([anchorSlot()]);
+    if (prior.addon) DATASETS['addon-a'] = prior.addon; else delete DATASETS['addon-a'];
+  }
+});

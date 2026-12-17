@@ -1,5 +1,6 @@
 import { ST } from './state.js';
 import { MODEL_STATE } from './state-model.js';
+import { slotOf } from './dataset-slots.js';
 import { authoredAppearanceForKeySlot, reapplyLookMaterials, writeBucketValues } from './appearance.js';
 import { partMaterial } from './instance.js';
 import { displayMaterialName, legacyMaterialSigs, materialSigFromName } from './material-identity.js';
@@ -51,33 +52,35 @@ function bucketLabel(b: MaterialBucket) {
   return (r - bl) > 0.10 && r >= g && g >= bl ? 'Brass' : L > 0.55 ? 'Aluminum bead-blasted' : 'Steel satin';
 }
 
-function materialBucketSig(m: THREE.MeshStandardMaterial, pk: string) {
+function materialBucketSig(m: THREE.MeshStandardMaterial, pk: string, slotId: string) {
   const c = m.color;
   const namedSig = m.name ? materialSigFromName(m.name) : '';
   const legacySigs = m.name ? legacyMaterialSigs(m.name) : [];
-  const authoredSig = pk && namedSig ? authoredAppearanceForKeySlot(pk, namedSig, legacySigs) : '';
-  const mappedValue = namedSig && MODEL_STATE.MATERIAL_BINDINGS?.[namedSig];
+  const authoredSig = pk && namedSig && !slotId ? authoredAppearanceForKeySlot(pk, namedSig, legacySigs) : '';
+  const bindings = slotId ? slotOf(slotId)?.MATERIAL_BINDINGS : MODEL_STATE.MATERIAL_BINDINGS;
+  const mappedValue = namedSig && bindings?.[namedSig];
   const importedId: unknown = m.userData?.materialId;
   const sig = (MATERIAL_ID_RE.test(authoredSig) ? authoredSig : '') || (typeof importedId === 'string' && MATERIAL_ID_RE.test(importedId) ? importedId : '')
     || (typeof mappedValue === 'string' ? mappedValue : '') || namedSig || [Math.round(c.r * 50), Math.round(c.g * 50), Math.round(c.b * 50)].join(',');
   return { sig, namedSig, legacySigs };
 }
 
-function forEachMeshMaterial(root: THREE.Object3D, visit: (m: THREE.MeshStandardMaterial, pk: string, look: string) => void) {
+function forEachMeshMaterial(root: THREE.Object3D, visit: (m: THREE.MeshStandardMaterial, pk: string, look: string, slotId: string) => void) {
   root.traverse(o => {
     if (!('isMesh' in o) || o.isMesh !== true || !('material' in o) || !o.material) return;
     const mesh = o as THREE.Mesh;
     const pk = String(mesh.userData.partKey || '');
     const look = String(mesh.userData.narrationSourceKey || pk);
-    (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => visit(m as THREE.MeshStandardMaterial, pk, look));
+    const slotId = String(mesh.userData.slotId || '');
+    (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => visit(m as THREE.MeshStandardMaterial, pk, look, slotId));
   });
 }
 
 export function collectMaterials() {
   MODEL_STATE.matBuckets.length = 0;
   const by = new Map<string, MaterialBucket>();
-  forEachMeshMaterial(ST.pivot, (m, pk, look) => {
-    const c = m.color, { sig, namedSig, legacySigs } = materialBucketSig(m, look);
+  forEachMeshMaterial(ST.pivot, (m, pk, look, slotId) => {
+    const c = m.color, { sig, namedSig, legacySigs } = materialBucketSig(m, look, slotId);
     let b = by.get(sig);
     if (!b) {
       const def: MaterialValues = { color: [c.r, c.g, c.b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 };
@@ -107,8 +110,8 @@ export function joinOrCollectMaterials(roots: THREE.Object3D[]) {
   const by = new Map(MODEL_STATE.matBuckets.map(b => [b.sig, b]));
   const rows: { m: THREE.MeshStandardMaterial; pk: string; b: MaterialBucket }[] = [];
   let missing = false;
-  roots.forEach(root => forEachMeshMaterial(root, (m, pk, look) => {
-    const b = by.get(materialBucketSig(m, look).sig);
+  roots.forEach(root => forEachMeshMaterial(root, (m, pk, look, slotId) => {
+    const b = by.get(materialBucketSig(m, look, slotId).sig);
     if (b) rows.push({ m, pk, b });
     else missing = true;
   }));
