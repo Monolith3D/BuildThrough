@@ -189,10 +189,16 @@ function keepKeysFor(resolved: BuildConfig, rows: MatrixRow[]) {
   return keep;
 }
 
+const ownerProjectId = () => String(PROJECT_STATE.projKey || PROJECT_STATE.dsKey || 'owner');
+
+function ownerSourceIncluded(resolved: BuildConfig): boolean {
+  const parts = selectorBuildParts(ownerProjectId(), resolved);
+  return !parts || parts.some(part => part.guide && part.fields.every(field => resolved[field] !== 'N'));
+}
+
 function ownerCompositionMember(resolved: BuildConfig): CompositionMemberInput {
-  const ownerId = String(PROJECT_STATE.projKey || PROJECT_STATE.dsKey || 'owner');
-  const parts = selectorBuildParts(ownerId, resolved);
-  const guideIncluded = !parts || parts.some(part => part.guide && part.fields.every(field => resolved[field] !== 'N'));
+  const ownerId = ownerProjectId();
+  const guideIncluded = ownerSourceIncluded(resolved);
   const rawSource = sourceProjectOf(PROJECT_STATE.DS);
   const sourceProject = guideIncluded && rawSource && rawSource !== ownerId ? rawSource : undefined;
   const size = MATRIX_STATE.MAT && matrixDimensions(MATRIX_STATE.MAT).length
@@ -285,7 +291,7 @@ export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
     if (!keep.has(k)) exclude.add(k);
   });
   smartObjectBuildExclusions(resolved).forEach(k => exclude.add(k));
-  if (resolved['with_gantry'] === 'N') for (const k of MODEL_STATE.registry?.keys?.() || []) if (!k.startsWith('frame|')) exclude.add(k);
+  if (!ownerSourceIncluded(resolved)) MODEL_STATE.registry?.forEach((entry, k) => { if (!entry.generatedGroup) exclude.add(k); });
   sceneAssetExclusions(resolved).forEach(k => exclude.add(k));
   const spec: BuildSpec = {
     config: resolved, variants, vars: new Set(variants),
