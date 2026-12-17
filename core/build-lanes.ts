@@ -77,11 +77,16 @@ const tabIncluded = (matrix: BuildMatrix | null | undefined, tab: MatrixTab | un
 export const isIncludeField = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefined, fieldId: string): boolean =>
   fieldId.startsWith(INCLUDE_FIELD_PREFIX) || matrixTabs(matrix).some(tab => tab.include === fieldId);
 
-export function tabIncludeField(matrix: BuildMatrix | null | undefined, tab: MatrixTab | null | undefined): string | undefined {
+export function tabIncludeField(matrix: Pick<BuildMatrix, 'axes' | 'tabs'> | null | undefined, tab: MatrixTab | null | undefined): string | undefined {
   if (!tab) return undefined;
   if (tab.include) return tab.include;
   const derived = INCLUDE_FIELD_PREFIX + tab.id, axes = matrixAxes(matrix);
   return axes.some(axis => axis.id === derived) ? derived : axes.find(axis => axis.tab === tab.id && axis.id.startsWith(INCLUDE_FIELD_PREFIX))?.id;
+}
+
+export function axisIncludeField(matrix: Pick<BuildMatrix, 'axes' | 'tabs'> | null | undefined, axisId: string): string | undefined {
+  const axis = matrixAxes(matrix).find(item => item.id === axisId);
+  return axis?.tab ? tabIncludeField(matrix, matrixTabs(matrix).find(tab => tab.id === axis.tab)) : undefined;
 }
 
 export function fieldInBuild(matrix: BuildMatrix | null | undefined, field: { id: string; tab?: string; tabs?: string[] }, config: Readonly<Record<string, unknown>> | null | undefined) {

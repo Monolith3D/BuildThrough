@@ -2082,3 +2082,160 @@ test('a mounted project draws every copy with its own material bindings, beside 
     if (prior.addon) DATASETS['addon-a'] = prior.addon; else delete DATASETS['addon-a'];
   }
 });
+
+test('a mounted add-on with a size recipe stretches to the host size, rebuilds on a size change, and reports a size it is not offered at', async () => {
+  const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const { DATASETS } = await import('./datasets.js');
+  const { setDimensionSurfaceGate } = await import('./dimensions.js');
+  const { contributorProblems, followPin, includedContributors, resetContributorsForTest, setContributorHooks, syncContributors } = await import('./contributors.js');
+
+  const priorFetch = globalThis.fetch;
+  const priorDs = PROJECT_STATE.DS, priorProj = PROJECT_STATE.projKey, priorMat = MATRIX_STATE.MAT;
+  const priorCfg = CONFIGURATION_STATE.treeCfg, priorSize = CONFIGURATION_STATE.cfgSize, priorCells = MODEL_STATE.cells;
+  const priorAddon = DATASETS['sized-addon'];
+
+  const ownerGroup = new THREE.Group();
+  const geom = new THREE.BoxGeometry(200, 200, 40);
+  geom.translate(0, 0, 20);
+  const addonMesh = new THREE.Mesh(geom);
+  addonMesh.userData = { seat: new THREE.Vector3(0, 0, 0), cellVi: 0 };
+  const makeSlot = () => {
+    const slot = contributorSlot('sized-addon', DATASETS['sized-addon'] as never);
+    slot.MANIFEST = { _main: { parts: [{ occId: 'occ_a', comp: 'part-a', name: 'Part A' }] } };
+    slot.registry = new Map([['occ|occ_a', { meshes: [addonMesh], name: 'Part A', occId: 'occ_a', path: 'Part A:1' } as never]]);
+    slot.cells = [{ group: new THREE.Group(), vi: 0, vkey: 'main' } as never];
+    return slot;
+  };
+  const recipe = {
+    format: 'monolith-size-recipe-v1',
+    axis: 'family',
+    families: { F1: { tree: 'F1', size: { size_x: 250, size_y: 250 } } },
+    stretch: {
+      box: { F1: { min: [-100, -100, 0], max: [100, 100, 40] } },
+      hold: { x: 'mid', y: 'mid', z: 'min' },
+      grow: { x: { size_x: 1 }, y: { size_y: 1 } },
+    },
+    parts: { F1: { occ_a: { x: ['min', 'max'], y: ['min', 'max'], z: 'min' } } },
+  };
+  const addonMatrix = {
+    version: 1,
+    axes: [{ id: 'family', values: [{ code: 'F1', default: true }, { code: 'F2' }] }],
+    dimensions: [
+      { id: 'size_x', label: 'Size X', surface: 'builder.parametric-scene', min: 150, max: 600, step: 10, default: 250 },
+      { id: 'size_y', label: 'Size Y', surface: 'builder.parametric-scene', min: 150, max: 600, step: 10, default: 250 },
+    ],
+    mount: { seats: ['seat-a'], stack: ['Part A:1'], at: [0, 0, 0] },
+    sections: [{ id: 's1', label: 'Part A' }],
+    rows: [{ id: 'r1', kind: 'part', section: 's1', occurrences: ['occ_a'], cells: {} }],
+  };
+  let pinFamily = 'F1';
+  try {
+    setDimensionSurfaceGate({ available: () => true, offered: () => true });
+    DATASETS['sized-addon'] = datasetRow({ id: 'sized-addon', base: 'sized-addon/', matrix: 'sized-addon/decision_matrix.json', derivedPaths: {}, partNames: false });
+    setProject('projKey', 'host');
+    setProject('DS', datasetRow({ id: 'host' }));
+    setModel('cells', [{ group: ownerGroup, vi: 0, vkey: 'main' } as never]);
+    setMatrix('MAT', {
+      version: 1,
+      tabs: [{ id: 'tab-a', label: 'Tab A', include: 'with_tab_a' }, { id: 'tab-b', label: 'Tab B', include: 'with_tab_b' }, { id: 'addon', label: 'Add-on', include: 'with_addon' }],
+      axes: [
+        { id: 'with_tab_a', tab: 'tab-a', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+        { id: 'with_tab_b', tab: 'tab-b', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+        { id: 'style', tab: 'tab-b', values: [{ code: 'E', default: true }, { code: 'F' }] },
+        { id: 'with_addon', tab: 'addon', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+      ],
+      dimensions: [
+        { id: 'size_x', min: 150, max: 800, step: 10, default: 250 },
+        { id: 'size_y', min: 150, max: 800, step: 10, default: 250 },
+        { id: 'size_z', min: 150, max: 800, step: 10, default: 250 },
+      ],
+      seats: [{ id: 'seat-a', at: [0, 0, { size: 'size_z', times: 1, plus: 60 }] }],
+      sections: [],
+      rows: [],
+    } as never);
+    setConfiguration('treeCfg', { with_tab_a: 'Y', with_tab_b: 'Y', style: 'E', with_addon: 'Y' });
+    setConfiguration('cfgSize', { size_x: 250, size_y: 250, size_z: 250 });
+    installProjectSelectorHooks({
+      projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+      takeIncludes: () => null, buildChoice: () => null,
+      buildParts: () => [{ label: 'Part A', fields: ['with_addon'], guide: false, project: 'sized-addon', pin: { family: pinFamily } }],
+    });
+    globalThis.fetch = (async (url: string | URL) => {
+      const target = String(url);
+      if (target.endsWith('sized-addon/decision_matrix.json')) return new Response(JSON.stringify(addonMatrix), { status: 200 });
+      if (target.endsWith('sized-addon/size_recipe.json')) return new Response(JSON.stringify(recipe), { status: 200 });
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+
+    let readyResolve: (() => void) | null = null;
+    const loadedPromise = new Promise<void>(resolve => { readyResolve = resolve; });
+    setContributorHooks({ loader: {}, loadDataset: async () => makeSlot() as never, ready: () => { readyResolve?.(); readyResolve = null; } });
+    syncContributors();
+    await loadedPromise;
+    syncContributors();
+
+    const loaded = must(includedContributors()[0]?.contributor, 'sized mounted add-on');
+    const worldBox = () => {
+      const group = must(loaded.mounted?.groups[0], 'mounted group');
+      group.updateMatrixWorld(true);
+      const copy = must(group.children[0] as import('three').Mesh | undefined, 'mounted copy');
+      copy.geometry.computeBoundingBox();
+      return must(copy.geometry.boundingBox, 'mounted box').clone().applyMatrix4(copy.matrixWorld);
+    };
+    const roundBox = (b: import('three').Box3) => [b.min.toArray().map(Math.round), b.max.toArray().map(Math.round)];
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(roundBox(worldBox()), [[-100, -100, 310], [100, 100, 350]], 'at its reference size the stack sits on its seat unchanged');
+
+    setConfiguration('cfgSize', { size_x: 350, size_y: 300, size_z: 400 });
+    syncContributors();
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(roundBox(worldBox()), [[-150, -125, 460], [150, 125, 500]], 'a larger host stretches the stack and moves it to the larger seat');
+
+    setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'host tree'), seats: [{ id: 'seat-a', at: [0, 0, 100] }] } as never);
+    setConfiguration('cfgSize', { size_x: 400, size_y: 300, size_z: 400 });
+    syncContributors();
+    assert.deepEqual(roundBox(worldBox()), [[-175, -125, 100], [175, 125, 140]], 'a size change rebuilds the copies even when the seat itself does not move');
+
+    setConfiguration('cfgSize', { size_x: 250, size_y: 250, size_z: 250 });
+    syncContributors();
+    assert.deepEqual(roundBox(worldBox()), [[-100, -100, 100], [100, 100, 140]], 'the reference size restores the reference shape');
+
+    setConfiguration('cfgSize', { size_x: 700, size_y: 300, size_z: 250 });
+    syncContributors();
+    assert.deepEqual(contributorProblems(), ['Part A is not drawn: it is offered at 150 to 600 mm on Size X.']);
+    assert.equal(loaded.mounted?.groups.every(group => !group.visible), true, 'a size it is not offered at hides the stack');
+
+    setConfiguration('cfgSize', { size_x: 350, size_y: 300, size_z: 250 });
+    pinFamily = 'F2';
+    syncContributors();
+    assert.equal(contributorProblems().length, 1, 'a family its recipe does not size is reported');
+    assert.equal(loaded.mounted, undefined, 'a failed sizing drops the stale copies');
+
+    pinFamily = 'F1';
+    syncContributors();
+    assert.deepEqual(contributorProblems(), []);
+    assert.deepEqual(roundBox(worldBox()), [[-150, -125, 100], [150, 125, 140]], 'a sized family again rebuilds the stretched copies');
+
+    const mapped = { look: { from: 'style', map: { E: ['E'], F: ['F'] }, whenExcluded: ['F'] } };
+    assert.deepEqual(followPin(mapped, { with_tab_b: 'Y', style: 'E' }, { look: 'F' }, MATRIX_STATE.MAT), { look: ['E'] });
+    assert.deepEqual(followPin(mapped, { with_tab_b: 'Y', style: 'F' }, { look: 'F' }, MATRIX_STATE.MAT), { look: 'F' });
+    assert.deepEqual(followPin(mapped, { with_tab_b: 'N', style: 'E' }, { look: 'E' }, MATRIX_STATE.MAT), { look: ['F'] }, 'with its source tab switched off the pin takes its fallback, whatever the hidden field still holds');
+    const two = { look: { from: 'style', map: { E: ['E'], F: ['F'] }, whenExcluded: ['F', 'N'] } };
+    assert.deepEqual(followPin(two, { with_tab_b: 'N', style: 'E' }, { look: 'N' }, MATRIX_STATE.MAT), { look: 'N' }, 'a choice the fallback allows is kept');
+    assert.deepEqual(followPin(two, { with_tab_b: 'N', style: 'E' }, { look: 'E' }, MATRIX_STATE.MAT), { look: ['F', 'N'] }, 'a choice it does not allow falls back to the list');
+    assert.deepEqual(followPin({ look: { from: 'style', map: { E: ['E'], F: ['F'] } } }, { with_tab_b: 'N', style: 'E' }, { look: 'F' }, MATRIX_STATE.MAT), { look: ['E'] }, 'without a fallback the pin follows the field as before');
+  } finally {
+    setDimensionSurfaceGate(null);
+    resetContributorsForTest();
+    installProjectSelectorHooks(null);
+    globalThis.fetch = priorFetch;
+    setProject('DS', priorDs as never);
+    setProject('projKey', priorProj);
+    setMatrix('MAT', priorMat);
+    setConfiguration('treeCfg', priorCfg);
+    setConfiguration('cfgSize', priorSize);
+    setModel('cells', priorCells);
+    if (priorAddon) DATASETS['sized-addon'] = priorAddon; else delete DATASETS['sized-addon'];
+  }
+});

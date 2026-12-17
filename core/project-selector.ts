@@ -21,7 +21,8 @@ export interface BuildChoice {
 }
 export interface PinMap {
   from: string;
-  map: Record<string, string[]>
+  map: Record<string, string[]>;
+  whenExcluded?: string[]
 }
 export type PartPin = Record<string, string | string[] | PinMap>;
 export interface BuildPart {
