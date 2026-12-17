@@ -9,6 +9,8 @@ import path from 'node:path';
 import { afterEach, before, test } from 'node:test';
 import { defaultDatasetRow, registryConfig } from '../../pipeline/dataset_registry.ts';
 import { resolvePath } from '../../server/files.ts';
+import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV, libraryPartNames } from '../../pipeline/standard_components.ts';
+import { LIBRARY_PART_NAMES } from '../../core/dataset-schema.ts';
 import * as app from '../../server/studio_app.ts';
 import { closeCompilers } from '../../server/studio_configure.ts';
 import { gateReady } from '../../server/studio_sequence_gate.ts';
@@ -231,6 +233,41 @@ test('missing global look and builder settings serve clean neutral defaults', as
       await served.close();
     }
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the dev server serves the shared component library names the packager ships only when the site turns them on, and lists them absent otherwise', async () => {
+  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-library-names-')));
+  const saved = process.env[STANDARD_COMPONENTS_ENV], savedSwitch = process.env[LIBRARY_PART_NAMES_ENV], library = path.join(root, 'library');
+  try {
+    const registry = path.join(root, 'core', 'datasets.registry.json');
+    fs.mkdirSync(path.dirname(registry), { recursive: true });
+    fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: { alpha: defaultDatasetRow('alpha') } }));
+    registryConfig.BUILDER_ROOT = root;
+    registryConfig.REGISTRY_PATH = registry;
+    process.env[STANDARD_COMPONENTS_ENV] = library;
+    fs.mkdirSync(library, { recursive: true });
+    fs.writeFileSync(path.join(library, 'catalogue.json'), encoded({ parts: { 'part-a': { name: 'Part A' } } }));
+    const absentIn = (html: string): string[] => (JSON.parse(/id="builder-absent-files">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '{"files":[]}') as { files: string[] }).files;
+    for (const shared of [null, []]) {
+      const served = await serveApp({ root, ...(shared ? { shared } : {}) });
+      try {
+        delete process.env[LIBRARY_PART_NAMES_ENV];
+        assert.ok(absentIn((await served.request('GET', '/builder.html')).body.toString('utf8')).includes(LIBRARY_PART_NAMES), 'switched off, the browser is told not to ask');
+        assert.equal((await served.request('GET', '/' + LIBRARY_PART_NAMES)).status, 404);
+        process.env[LIBRARY_PART_NAMES_ENV] = '1';
+        assert.ok(!absentIn((await served.request('GET', '/builder.html')).body.toString('utf8')).includes(LIBRARY_PART_NAMES));
+        const reply = await served.request('GET', '/' + LIBRARY_PART_NAMES);
+        assert.equal(reply.status, 200);
+        assert.deepEqual(JSON.parse(reply.body.toString('utf8')), libraryPartNames());
+      } finally {
+        await served.close();
+      }
+    }
+  } finally {
+    if (saved === undefined) delete process.env[STANDARD_COMPONENTS_ENV]; else process.env[STANDARD_COMPONENTS_ENV] = saved;
+    if (savedSwitch === undefined) delete process.env[LIBRARY_PART_NAMES_ENV]; else process.env[LIBRARY_PART_NAMES_ENV] = savedSwitch;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

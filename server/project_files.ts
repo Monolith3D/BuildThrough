@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATASET_ID_RE, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
+import { DATASET_ID_RE, LIBRARY_PART_NAMES, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
 
 export const DATA_DIR = 'variants/';
 export const PRIVATE_DIR = `${DATA_DIR}private`;
@@ -13,7 +13,7 @@ export const BUILDER_FILES = {
   globalLook: `${DATA_DIR}_look/_global.json`, rules: `${DATA_DIR}_rules/`, profiles: `${DATA_DIR}_rules/profiles/`,
   printerData: `${DATA_DIR}_printers/`, printers: `${DATA_DIR}_printers/printers.json`,
   selectorIndex: `${DATA_DIR}_printers/bases.local.json`, selectorCovers: `${DATA_DIR}_printers/parts/`,
-  library: `${DATA_DIR}library/`, transactions: `${DATA_DIR}.transactions/`, history: `${DATA_DIR}_history/`,
+  library: `${DATA_DIR}library/`, libraryNames: LIBRARY_PART_NAMES, transactions: `${DATA_DIR}.transactions/`, history: `${DATA_DIR}_history/`,
 } as const;
 export type BuilderFileKind = keyof typeof BUILDER_FILES;
 
@@ -221,6 +221,7 @@ export function builderRegistry(registry: Row): Row {
 export const PROJECTS_ENV = 'BUILDER_PROJECTS';
 export const STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
 export const MATERIALS_ENV = 'BUILDER_MATERIALS';
+export const LIBRARY_PART_NAMES_ENV = 'BUILDER_LIBRARY_PART_NAMES';
 export const PROJECT_DOCUMENT = 'project.json';
 export const PROJECT_FORMAT = 'builder-project-v1';
 export const PROJECT_SETTINGS = ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;

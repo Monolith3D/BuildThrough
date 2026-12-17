@@ -5,9 +5,9 @@ import path from 'node:path';
 import { at, must } from '../server/checked.ts';
 import { CAD_SOURCES_FILE, CAD_SOURCES_SCHEMA, configuredCadSourceRoot } from '../server/cad_sources.ts';
 import { isObject } from '../server/json_value.ts';
-import { STANDARD_COMPONENTS_ENV, standardComponentsRoot } from '../server/project_files.ts';
+import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV, standardComponentsRoot } from '../server/project_files.ts';
 
-export { STANDARD_COMPONENTS_ENV };
+export { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV };
 export const PART_STEP_DIR = 'files/STEP-parts/';
 const CATALOGUE_FILE = 'catalogue.json';
 const BUILDER_ROOT = path.resolve(import.meta.dirname, '..');
@@ -22,7 +22,8 @@ export interface CataloguePart {
   sha256?: { step?: string };
   rawFusionSha256?: { step?: string };
   sourceComponentId?: string;
-  source?: { lineage?: string };
+  source?: { lineage?: string; name?: string };
+  partNumber?: string;
   datum?: { sourceToPartMm?: Rows };
   terms?: { licence?: string; credit?: string }
 }
@@ -83,6 +84,25 @@ const catalogueOf = (builderRoot: string): Record<string, CataloguePart> | null 
   return b ? (JSON.parse(b.toString('utf8')) as { parts: Record<string, CataloguePart> }).parts : null;
 };
 export const readCatalogue = (builderRoot = BUILDER_ROOT): Record<string, CataloguePart> => catalogueOf(builderRoot) ?? {};
+export function libraryPartNames(builderRoot = BUILDER_ROOT): { version: 1; names: Record<string, string> } | null {
+  if (process.env[LIBRARY_PART_NAMES_ENV] !== '1') return null;
+  const named = new Map<string, string | null>();
+  for (const part of Object.values(catalogueOf(builderRoot) ?? {})) {
+    const shown = part.name?.trim() ? part.name : '';
+    if (!shown) continue;
+    for (const key of [shown, part.source?.name, part.partNumber]) {
+      if (!key?.trim()) continue;
+      const prior = named.get(key);
+      named.set(key, prior === undefined || prior === shown ? shown : null);
+    }
+  }
+  const names: Record<string, string> = {};
+  for (const key of [...named.keys()].sort()) {
+    const shown = named.get(key);
+    if (shown) names[key] = shown;
+  }
+  return Object.keys(names).length ? { version: 1, names } : null;
+}
 export const readCollisionProxies = (builderRoot = BUILDER_ROOT): Record<string, CollisionProxy> => {
   const c = standardComponents(builderRoot);
   const b = c ? componentFile(c, 'collision.json') : null;

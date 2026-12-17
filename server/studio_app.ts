@@ -31,7 +31,7 @@ import { PLUGINS_DIR, loadPlugins, pluginBrowserFile, pluginsPage, type SitePlug
 import { ensureNodePluginsLoaded } from './plugin_runtime.ts';
 import { siteGlobalLook } from './global_look.ts';
 import { threePackageFile } from '../pipeline/three_package.ts';
-import { PART_STEP_DIR, hardwarePackStepFile } from '../pipeline/standard_components.ts';
+import { PART_STEP_DIR, hardwarePackStepFile, libraryPartNames } from '../pipeline/standard_components.ts';
 
 type Dict = Record<string, unknown>;
 
@@ -99,7 +99,7 @@ function configuredCatalogueStore(): CatalogueStore | null {
 }
 
 const SHARE_RUNTIME = ['builder.html', 'favicon.svg', 'builder/', 'core/', 'assets/', 'vendor/three/', PLUGINS_DIR];
-const SHARE_COMMON = [BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.rules, BUILDER_FILES.library];
+const SHARE_COMMON = [BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.libraryNames, BUILDER_FILES.rules, BUILDER_FILES.library];
 const SHARE_GLOBAL_LOOK = path.posix.basename(BUILDER_FILES.globalLook, '.json');
 const DEFAULT_GLOBAL_LOOK: Dict = { version: 2, _rev: 0, exposure: 1, env: 1, mats: {}, materialNames: {}, light: {}, lightV: 10, matV: 7 };
 function globalLookDoc(target: string): Dict | null {
@@ -741,11 +741,12 @@ class BuilderRequest {
       const base = filledText(row['base']).replace(/\/?$/, '/');
       if (base && base !== '/') for (const kind of OPTIONAL_PROJECT_FILES) candidates.add(base + folderName(kind));
     }
-    return [...candidates].filter(rel =>
+    const absent = [...candidates].filter(rel =>
       (appState.shared === null || rel === PRINTER_BASES_INDEX || sharedPath(rel, raw))
       && !appState.theme?.files.has(rel)
       && !isFile(BuilderRequest.dataFile(path.join(appState.dataRoot, ...rel.split('/')))),
-    ).sort(compareCodePoints);
+    );
+    return (libraryPartNames() ? absent : [...absent, BUILDER_FILES.libraryNames]).sort(compareCodePoints);
   }
 
   private sendHead(withBody = false): void {
@@ -757,6 +758,12 @@ class BuilderRequest {
     const settings = builderSettings(target);
     if (settings) {
       this.sendBytes(200, 'application/json', JSON.stringify(settings, null, 2) + '\n', withBody);
+      return;
+    }
+    if (samePath(target, builderFile(appState.dataRoot, 'libraryNames'))) {
+      const names = libraryPartNames();
+      if (names) this.sendBytes(200, 'application/json', JSON.stringify(names) + '\n', withBody);
+      else this.sendError(404, 'File not found');
       return;
     }
     const look = globalLookDoc(target);
