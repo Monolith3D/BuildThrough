@@ -8,7 +8,9 @@ import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, deflectionPathFor, directionalFileOf, factsFileOf, partFactsDir } from '../part_facts.ts';
 import { folderName, sourceFile } from '../project_files.ts';
-import { type SceneAssetReference, placedSceneAssets, projectSceneAssets } from '../scene_assets.ts';
+import { type SceneAssetReference, projectSceneAssets } from '../scene_assets.ts';
+import { sceneOccurrences } from '../../core/scene-assets.ts';
+import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, omissionsFile, omittedOccurrences, readDeclarations, readOmissions } from './declarations.ts';
 import { type Evaluation, type EvaluatorSpec, evaluatorSpec, listEvaluations, readEvaluation } from './evaluate.ts';
@@ -224,6 +226,8 @@ export function withNarrationParticipants(sample: Sample, ids: Iterable<string>)
   const added = [...ids].filter(id => sample.narration?.has(id));
   return added.length ? { ...sample, occIds: new Set([...sample.occIds, ...added]) } : sample;
 }
+const placedSceneAssets = (references: SceneAssetReference[], params: Record<string, unknown> = {}) =>
+  references.flatMap(({ id, descriptor, asset }) => sceneOccurrences(id, descriptor, asset, scenePlacementMatrix(descriptor.placement, params)));
 function narrationSample(sample: Sample, references: SceneAssetReference[], occ: Map<string, Occurrence>, selected: (cells: unknown, config: unknown) => boolean): Sample {
   if (!references.length) return sample;
   const seats = new Map<string, Occurrence>();
@@ -342,6 +346,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const declarationsFile = path.join(storePaths(dataset, root).dir, 'deflections.json');
   const omissionFile = omissionsFile(dataset, root);
   const sceneAssets = projectSceneAssets(root, base);
+  if (sceneAssets.references.some(reference => reference.descriptor.placement)) await (await import('../plugin_runtime.ts')).ensureNodePluginsLoaded();
   const files = [manifestFile, matrixFile, factsFile, declarationsFile, deflectionFile, bboxFile, configurationFile, omissionFile, ...evaluations.map(e => e.measure), ...sceneAssets.files];
   const stamp = stampOf([...files, directionalFile]);
   const cacheKey = dataset + '@' + root;

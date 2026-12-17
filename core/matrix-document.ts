@@ -274,8 +274,12 @@ export function validateMatrixDocument(doc: unknown): string[] {
       else if (tabIds.has(record.id)) out.push(problemAt(idPath, 'duplicate tab id ' + JSON.stringify(record.id)));
       else tabIds.add(record.id);
     }
+    if (record.guide !== undefined && record.guide !== true) out.push(problemAt(childPath(path, 'guide'), 'is true or left out'));
     return [...out, ...requireString(record.label, childPath(path, 'label'), { nonEmpty: true })];
   }));
+  if (Array.isArray(doc.tabs) && doc.tabs.filter(tab => !!tab && typeof tab === 'object' && (tab as Record<string, unknown>).guide === true).length > 1) {
+    problems.push(problemAt('tabs', 'marks more than one tab as the guide tab'));
+  }
 
   const codesByAxis: AxisCodes = new Map(), positions = new Set<string>();
   problems.push(...checkArrayItems(doc.axes, 'axes', (axis, path) => {
