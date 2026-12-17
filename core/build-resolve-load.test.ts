@@ -16,6 +16,7 @@ const { datasetRow }=await import('./state-doubles.support.ts');
 const { buildSpecFromMatrix, loadMatrix }=await import('./build-resolve.js');
 const { seedMatrixFromManifest }=await import('./matrix-seed.js');
 const { must }=await import('./checked.js');
+const { occurrenceRegistryKey: occurrenceKey }=await import('./util.js');
 
 const manifest={
   'sample:1':{parts:[
@@ -276,5 +277,49 @@ test('loadMatrix carries selector sizes through conditional bounds and keeps uns
     setMatrix('MAT', null);
     setConfiguration('cfgSize', null);
     setConfiguration('treeCfg', {});
+  }
+});
+
+test('switching off the part that owns the project source hides only that source', async () => {
+  const { installProjectSelectorHooks } = await import('./project-selector.js');
+  const parts = [
+    { label: 'Option B', fields: ['include_b'], guide: true },
+    { label: 'Part C', fields: ['include_c'], guide: false },
+  ];
+  installProjectSelectorHooks({
+    projectsAddress: () => '', leaveForProjects: () => {}, crumbs: (_p, l) => [{ label: l }],
+    takeIncludes: () => null, buildChoice: () => null, buildParts: (project, config) => project === 'host-a' ? parts.filter(part => part.fields.every(field => config[field] !== 'N')) : null,
+  });
+  const yesNo = [{ code: 'Y', default: true }, { code: 'N' }];
+  setMatrix('MAT', {
+    version: 7,
+    axes: [{ id: 'include_b', tab: 'tab-b', values: yesNo }, { id: 'include_c', tab: 'tab-c', values: yesNo }],
+    tabs: [{ id: 'tab-b', label: 'B', include: 'include_b' }, { id: 'tab-c', label: 'C', include: 'include_c' }],
+    sections: [{ id: 'main', label: 'Main' }],
+    rows: [{ id: 'row_b', name: 'Row B', section: 'main', occurrences: ['occ_b1', 'occ_b2'], cells: {} }],
+  });
+  const own = ['occ_b1', 'occ_b2'].map(id => occurrenceKey(id));
+  const generated = (group: string) => ({ meshes: [], generatedGroup: group });
+  const registryFor = (prefixA: string, prefixC: string) => new Map<string, import('./state.js').BuilderRegistryEntry>([
+    [own[0] as string, { meshes: [] }], [own[1] as string, { meshes: [] }], ['narrated-b', { meshes: [], narrationOnly: true }],
+    [prefixA + 'piece', generated('group-a')], [prefixC + 'shelf', generated('group-c')],
+  ]);
+  try {
+    setProject('projKey', 'host-a');
+    for (const [prefixA, prefixC] of [['host-a|', 'part-c|'], ['x/', 'y/']] as const) {
+      setModel('registry', registryFor(prefixA, prefixC));
+      const off = must(buildSpecFromMatrix({ include_b: 'N', include_c: 'Y' }), 'spec with B off');
+      eq([...(off.exclude || [])].sort(), [...own, 'narrated-b'].sort(), 'B off hides the source it owns and nothing else (' + prefixA + ')');
+      const on = must(buildSpecFromMatrix({ include_b: 'Y', include_c: 'Y' }), 'spec with B on');
+      eq([...(on.exclude || [])], [], 'B on hides nothing (' + prefixA + ')');
+    }
+    setModel('registry', registryFor('host-a|', 'part-c|'));
+    const unrelated = must(buildSpecFromMatrix({ include_b: 'Y', include_c: 'N' }), 'spec with C off');
+    eq([...(unrelated.exclude || [])], [], 'switching off a part that does not own the source leaves the source in');
+  } finally {
+    installProjectSelectorHooks(null);
+    setMatrix('MAT', null);
+    setModel('registry', new Map());
+    setProject('projKey', '');
   }
 });
