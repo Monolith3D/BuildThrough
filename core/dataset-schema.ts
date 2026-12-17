@@ -4,6 +4,7 @@ export const PROJECTS_FOLDER = 'projects/';
 export const DATASET_ID_RE = /^[a-z0-9][a-z0-9-]*$/, RECIPE_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const REQUIRED_PATH_FIELDS = ['manifest', 'base', 'lib', 'appearances', 'derivedDir'] as const;
 export const OPTIONAL_PATH_FIELDS = ['matrix', 'form'] as const;
+export const LIBRARY_PART_NAMES = 'variants/_components/part_names.json';
 export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } as const;
 export type DerivedKey = keyof typeof DERIVED_FILES;
 export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBindings: 'material_bindings.json', faceGroups: 'face_groups.json', smartObjects: 'smart_objects.json' } as const;

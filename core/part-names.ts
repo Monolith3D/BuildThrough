@@ -1,5 +1,8 @@
 import { isRecord } from './doc-check.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
+import { LIBRARY_PART_NAMES } from './dataset-schema.js';
+
+export { LIBRARY_PART_NAMES };
 
 interface PartKitDocument {
   id: string;
@@ -43,6 +46,7 @@ export interface PartNamesDocument {
 }
 
 let table: PartNamesDocument | null = null;
+let library: Record<string, string> | null = null;
 const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 const filledMap = (v: unknown): boolean => isRecord(v) && Object.values(v).every(filled);
 const validWhen = (w: unknown): boolean => w === undefined || (isRecord(w) && Object.values(w).every(c => Array.isArray(c) && c.length > 0 && c.every(filled)));
@@ -117,7 +121,11 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
 
 export const setPartNames = (doc: unknown): void => { table = validPartNamesDocument(doc) ? doc : null; };
 export const partNamesDocument = (): PartNamesDocument | null => table;
-export const tablePartName = (comp: string): string | null => table ? table.names[partNameKey(comp)] || null : null;
+export const setLibraryPartNames = (doc: unknown): void => { library = validPartNamesDocument(doc) ? doc.names : null; };
+export function tablePartName(comp: string, source: PartNamesDocument | null = table): string | null {
+  const key = partNameKey(comp);
+  return (library && Object.hasOwn(library, key) ? library[key] : null) || (source && Object.hasOwn(source.names, key) ? source.names[key] : null) || null;
+}
 export function calloutPartName(comp: string): string | null {
   if (!table?.callouts) return null;
   const key = String(comp || '').trim();
@@ -138,9 +146,8 @@ export function orderHint(ordering: PartOrdering | null | undefined, quantity: n
   return [packs ? `Order ${packs} pack${packs === 1 ? '' : 's'} of ${ordering.pack}` : '', ordering.hint || ''].filter(Boolean).join('. ');
 }
 
-export async function readPartNames(base: string, present = true): Promise<PartNamesDocument | null> {
-  const path = String(base || '').replace(/\/?$/, '/') + 'part_names.json';
-  if (!base || !present || bundleLacksData(path)) return null;
+async function readNames(path: string): Promise<PartNamesDocument | null> {
+  if (bundleLacksData(path)) return null;
   try {
     const r = await fetchData(path);
     const doc: unknown = r.ok ? await r.json() : null;
@@ -151,5 +158,11 @@ export async function readPartNames(base: string, present = true): Promise<PartN
 
 export async function loadPartNames(base: string, present = true): Promise<void> {
   table = null;
-  table = await readPartNames(base, present);
+  const [own, shared] = await Promise.all([readPartNames(base, present), readNames(LIBRARY_PART_NAMES)]);
+  table = own;
+  setLibraryPartNames(shared);
+}
+
+export async function readPartNames(base: string, present = true): Promise<PartNamesDocument | null> {
+  return base && present ? readNames(String(base).replace(/\/?$/, '/') + 'part_names.json') : null;
 }

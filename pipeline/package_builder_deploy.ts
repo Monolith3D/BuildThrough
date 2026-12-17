@@ -38,7 +38,7 @@ import { CORE_IMPORT_PREFIX, PLUGINS_DIR, PLUGINS_ENV, configurePlugins, loadPlu
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { stubPageAddress } from '../server/node_three.ts';
-import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
+import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
   BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
   projectFolders, settingsWithProjects, shippedAreas, sourceFile, spec,
@@ -662,6 +662,11 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     writeJson(path.join(outDir, BUILDER_FILES.globalLook), look);
     copied.push(BUILDER_FILES.globalLook);
   } else copyOrFallback(builderFile(packagerConfig.ROOT, 'globalLook'), BUILDER_FILES.globalLook, lookSkeleton());
+  const libraryNames = libraryPartNames();
+  if (libraryNames) {
+    writeJson(builderFile(outDir, 'libraryNames'), libraryNames);
+    copied.push(BUILDER_FILES.libraryNames);
+  }
   return [...new Set(copied)].sort(compareCodePoints);
 }
 

@@ -14,7 +14,7 @@ import { mergeLocalBuilderSettings } from '../server/dataset_documents.ts';
 import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
 import { isObject } from '../server/json_value.ts';
-import { BUILDER_FILES, DATA_DIR, MATERIALS_ENV, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders, projectsRoots, settingsWithProjects, spec } from '../server/project_files.ts';
+import { BUILDER_FILES, DATA_DIR, LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders, projectsRoots, settingsWithProjects, spec } from '../server/project_files.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/theme.ts';
 import { PLUGINS_ENV, loadPlugins } from '../server/plugins.ts';
@@ -41,6 +41,7 @@ export interface Profile {
   printers?: string | null;
   standardComponents?: string | null;
   materials?: string | null;
+  libraryPartNames?: boolean;
   plugins?: string[];
   projects: SiteProject[];
   switches: { projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean>; withheldOptions: Record<string, WithheldOptions> };
@@ -68,11 +69,12 @@ export function readProfile(file: string): Profile {
   const doc = readJson(file);
   if (!isObject(doc) || doc['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
   if ('brand' in doc) refuse('"brand" was renamed to "theme"');
-  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'printers', 'standardComponents', 'materials', 'plugins', 'projects', 'switches'].includes(k));
+  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'printers', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'switches'].includes(k));
   if (unknown.length) refuse(`unknown fields: ${unknown.join(', ')}`);
-  const { theme, printers, standardComponents, materials, plugins, projects, switches = {} } = doc;
+  const { theme, printers, standardComponents, libraryPartNames, materials, plugins, projects, switches = {} } = doc;
   if (printers !== undefined && !nonEmptyStr(printers)) refuse('printers must name a printers file path');
   if (standardComponents !== undefined && !nonEmptyStr(standardComponents)) refuse('standardComponents must name a standard components folder path');
+  if (libraryPartNames !== undefined && typeof libraryPartNames !== 'boolean') refuse('libraryPartNames must be true or false');
   if (materials !== undefined && !nonEmptyStr(materials)) refuse('materials must name a material list file path');
   if (plugins !== undefined) {
     if (!Array.isArray(plugins) || !plugins.every(nonEmptyStr)) return refuse('plugins must be a list of plugin folder paths');
@@ -110,6 +112,7 @@ export function readProfile(file: string): Profile {
     theme: theme ?? null,
     ...(typeof printers === 'string' ? { printers } : {}),
     ...(typeof standardComponents === 'string' ? { standardComponents } : {}),
+    ...(libraryPartNames === true ? { libraryPartNames } : {}),
     ...(typeof materials === 'string' ? { materials } : {}),
     ...(Array.isArray(plugins) ? { plugins } : {}),
     projects: listed,
@@ -350,6 +353,7 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const pluginDirs = (profile.plugins ?? []).map(item => path.resolve(profileDir, item));
   const envOverrides: Record<string, string> = {};
   if (standardDir && !process.env[STANDARD_COMPONENTS_ENV]) envOverrides[STANDARD_COMPONENTS_ENV] = standardDir;
+  if (profile.libraryPartNames && !process.env[LIBRARY_PART_NAMES_ENV]) envOverrides[LIBRARY_PART_NAMES_ENV] = '1';
   if (profile.materials && !process.env[MATERIALS_ENV]) envOverrides[MATERIALS_ENV] = path.resolve(profileDir, profile.materials);
   if (pluginDirs.length && !process.env[PLUGINS_ENV]) envOverrides[PLUGINS_ENV] = pluginDirs.join(path.delimiter);
   const packagerEnv = Object.keys(envOverrides).length ? { ...process.env, ...envOverrides } : undefined;

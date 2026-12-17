@@ -63,6 +63,9 @@ test('a profile names its theme, its projects and its switches, and nothing else
     assert.throws(() => profile({ switches: { withheldOptions: { here: { heater: [] } } } }), /withheldOptions must map projects/);
     assert.equal(profile({}).theme, relTheme, 'a theme folder relative to the profile is accepted');
     assert.equal(profile({ theme: undefined }).theme, null, 'a profile without a theme is the neutral Builder');
+    assert.equal(profile({}).libraryPartNames, undefined, 'library part names stay off unless the profile turns them on');
+    assert.equal(profile({ libraryPartNames: true }).libraryPartNames, true);
+    assert.equal(profile({ libraryPartNames: false }).libraryPartNames, undefined);
     assert.throws(() => {
       write(file, { format: 'builder-site-v1', brand: 'acme', projects: [{ path: 'here' }] });
       readProfile(file);
@@ -73,6 +76,7 @@ test('a profile names its theme, its projects and its switches, and nothing else
       [{ projects: [{ repo: 'widget', folder: 'b' }] }, /repo must be <owner>\/<name>/], [{ projects: [{ repo: 'acme/widget', folder: '../b' }] }, /folder must be a folder inside/],
       [{ switches: { features: {} } }, /switches may hold only/], [{ switches: { stageReleases: { here: 'some' } } }, /"released" or "all"/],
       [{ switches: { phaseSurfaces: { here: true } } }, /surfaces set true or false/], [{ switches: { deployFlags: { guidedSetup: 'yes' } } }, /flags true or false/],
+      [{ libraryPartNames: 'yes' }, /libraryPartNames must be true or false/],
     ] as const) assert.throws(() => profile(value), why, JSON.stringify(value));
   });
 });

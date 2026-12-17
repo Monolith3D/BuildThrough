@@ -11,6 +11,8 @@ import * as packager from '../../pipeline/package_builder_deploy.ts';
 import * as refreshDerivedData from '../../pipeline/refresh_derived_data.ts';
 import { rglob } from '../../pipeline/builder_bundle_files.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
+import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV } from '../../pipeline/standard_components.ts';
+import { LIBRARY_PART_NAMES } from '../../core/dataset-schema.ts';
 import { got, must } from '../../server/checked.ts';
 import { resolvePath } from '../../server/files.ts';
 
@@ -268,6 +270,27 @@ test('face groups cannot appear or disappear after validation', temporary(async 
   const absent = new packager.PathMap<string | null>();
   absent.set(faceGroups, null);
   await assert.rejects(run(root, absent), /source changed after provenance validation.*presence/);
+}));
+
+test('the bundle carries the shared component library names only when the site turns them on', temporary(async root => {
+  const out = path.join(root, 'out'), names = path.join(out, ...LIBRARY_PART_NAMES.split('/'));
+  const saved = process.env[STANDARD_COMPONENTS_ENV], savedSwitch = process.env[LIBRARY_PART_NAMES_ENV], library = path.join(root, 'library');
+  try {
+    process.env[STANDARD_COMPONENTS_ENV] = library;
+    delete process.env[LIBRARY_PART_NAMES_ENV];
+    writeJson(path.join(library, 'catalogue.json'), { parts: { 'part-a': { name: 'Part A', partNumber: 'PA-1' } } });
+    assert.ok(!(await run(root)).includes(LIBRARY_PART_NAMES));
+    assert.ok(!fs.existsSync(names), 'a library alone adds nothing while the site leaves the switch off');
+    process.env[LIBRARY_PART_NAMES_ENV] = '1';
+    assert.ok((await run(root)).includes(LIBRARY_PART_NAMES));
+    assert.deepEqual(JSON.parse(fs.readFileSync(names, 'utf8')), { version: 1, names: { 'PA-1': 'Part A', 'Part A': 'Part A' } });
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(path.join(library, 'catalogue.json'));
+    assert.ok(!(await run(root)).includes(LIBRARY_PART_NAMES), 'switched on without a library catalogue nothing is added');
+  } finally {
+    if (saved === undefined) delete process.env[STANDARD_COMPONENTS_ENV]; else process.env[STANDARD_COMPONENTS_ENV] = saved;
+    if (savedSwitch === undefined) delete process.env[LIBRARY_PART_NAMES_ENV]; else process.env[LIBRARY_PART_NAMES_ENV] = savedSwitch;
+  }
 }));
 
 // A project's card is the capture its record proves was made from what the bundle ships (pipeline/package_builder_deploy.ts
