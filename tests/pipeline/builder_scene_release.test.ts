@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import { keepEveryStage, withholdStages } from '../../pipeline/builder_stage_release.ts';
+import { keepEveryStage, prepareStageRelease, withholdStages } from '../../pipeline/builder_stage_release.ts';
+import { sequenceDocProblems } from '../../core/sequence-storage.ts';
 import { projectSceneAssets } from '../../server/scene_assets.ts';
 import { parse } from '../../server/storage_json.ts';
 
@@ -159,4 +160,28 @@ test('scene files left out are not read or required while the files to copy are 
     assert.deepEqual(projectSceneAssets(bare, bare, new Set()), { files: [], references: [] });
     assert.throws(() => projectSceneAssets(bare, bare), /ENOENT/, 'the unfiltered reader still validates its declared inputs');
   } finally { fs.rmSync(bare, { recursive: true, force: true }); }
+});
+
+test('withholding stages prunes seq.authority.stages so partial and full stage withholding remain valid', async () => {
+  const seg = (stepKey: string) => ({
+    kind: 'step', stepKey, durationMs: 500, tracks: [],
+    visibility: { reveal: [], hide: [] }, focusEffective: [], behaviors: {},
+    bridgeBefore: { kind: 'bridge', durationMs: 0, visibility: { reveal: [], hide: [] }, tracks: [] },
+  });
+  const base = sequence({ a: { segments: [seg('a1')] }, b: { segments: [seg('b1')] } }, {
+    authority: { version: 1, authoring: 'sequence', joinGraphRev: 7, stages: { a: { joinGraphRev: 7 }, b: { joinGraphRev: 7 } } },
+  });
+  const doc = { version: 2, _rev: 7, format: 'monolith-sequence-doc-v2', dataset: 'sample', seq: base.seq };
+  const partial = withholdStages(doc, ['b']).document as { seq: { stageOrder: string[]; authority: { stages: Record<string, unknown> } } };
+  assert.deepEqual(sequenceDocProblems(partial), [], 'partial withholding stays valid');
+  assert.deepEqual(Object.keys(partial.seq.authority.stages), ['a'], 'authority.stages drops only withheld stages');
+  const full = withholdStages(doc, ['a', 'b']).document as { seq: { stageOrder: string[]; authority: { stages: Record<string, unknown> } } };
+  assert.deepEqual(sequenceDocProblems(full), [], 'withholding every stage stays valid');
+  assert.deepEqual(full.seq.authority.stages, {}, 'authority.stages clears when every stage is withheld');
+  const release = await prepareStageRelease([{
+    project: 'sample', seq: 'sample', sequenceText: JSON.stringify(doc),
+    matrixText: JSON.stringify({ axes: [], rows: [] }),
+    manifestText: fs.readFileSync(path.join(folder('sample'), 'manifest.json'), 'utf8'),
+  }], { stageReleases: {} });
+  assert.deepEqual(release.withheld.get('sample'), ['a', 'b'], 'prepareStageRelease accepts full withholding on an authoritative sequence');
 });
