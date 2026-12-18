@@ -1,6 +1,5 @@
-import REGISTRY from './datasets.registry.json' with { type: 'json' };
-
-import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PRINTER_ROLES, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
+import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PRINTER_ROLES, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
+import { fetchData } from './data-transport.js';
 import type { DerivedKey, ProjectLink } from './dataset-schema.js';
 import { asRecord } from './doc-check.js';
 
@@ -58,7 +57,7 @@ function joinPath(base: unknown, name: unknown) {
   return String(base || '').replace(/\/?$/, '/') + String(name || '').replace(/^\/+/, '');
 }
 
-export function validateDatasetRegistry(registry: unknown = REGISTRY): registry is DatasetRegistryDocument {
+export function validateDatasetRegistry(registry: unknown): registry is DatasetRegistryDocument {
   const root = asRecord(registry);
   if (!root) throw new Error('dataset registry root must be an object');
   if (root.schemaVersion !== SCHEMA_VERSION) throw new Error(`dataset registry schemaVersion must be ${SCHEMA_VERSION}`);
@@ -84,7 +83,7 @@ export function validateDatasetRegistry(registry: unknown = REGISTRY): registry 
   return true;
 }
 
-export function buildDatasets(registry: unknown = REGISTRY): Record<string, DatasetRow> {
+export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
   if (!validateDatasetRegistry(registry)) throw new Error('dataset registry is invalid');
   const datasets: Record<string, DatasetRow> = {};
   for (const [id, row] of Object.entries(registry.datasets)) {
@@ -105,4 +104,15 @@ export function buildDatasets(registry: unknown = REGISTRY): Record<string, Data
   return datasets;
 }
 
-export const DATASETS = buildDatasets(REGISTRY);
+const inNode = (): boolean => !!(globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
+
+const NODE_REGISTRY = './datasets.registry.json';
+
+async function readRegistry(): Promise<unknown> {
+  if (inNode()) return (await import(NODE_REGISTRY, { with: { type: 'json' } }) as { default: unknown }).default;
+  const response = await fetchData(SITE_REGISTRY);
+  if (!response.ok) throw new Error(`The project list could not be loaded (HTTP ${response.status}). Reload the page.`);
+  return response.json();
+}
+
+export const DATASETS = buildDatasets(await readRegistry());

@@ -231,7 +231,10 @@ function packageAt(root: string, out: string, folders: readonly string[], theme:
   return bundleFiles(out);
 }
 
-const logical = (file: string): string => file.replace(/(^|\/)_runtime\/[0-9a-f]{64}\//, '$1_runtime/*/').replace(/\.[0-9a-f]{64}\./g, '.*.');
+const logical = (file: string): string => {
+  const name = file.replace(/(^|\/)_runtime\/[0-9a-f]{64}\//, '$1').replace(/\.[0-9a-f]{64}(?=\.)/g, '');
+  return name === BUILDER_FILES.registry ? BUILDER_FILES.siteRegistry : name;
+};
 const repoRel = (top: string, folder: string): string | null => {
   const rel = path.relative(top, path.resolve(folder)).split(path.sep).join('/');
   return rel && rel !== '.' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
@@ -289,7 +292,7 @@ function compareBundles(base: string, folders: readonly string[], theme: string 
       for (const file of [...new Set([...was.keys(), ...is.keys()])].sort()) {
         if (COMMIT_STAMPED.has(path.posix.basename(file))) continue;
         const a = was.get(file), b = is.get(file);
-        if (!file.startsWith(DATA_DIR)) {
+        if (!file.startsWith(DATA_DIR) || file === BUILDER_FILES.siteRegistry) {
           if (a?.toString('latin1').replace(HASH, '#') !== b?.toString('latin1').replace(HASH, '#')) runtime.push(file);
           continue;
         }

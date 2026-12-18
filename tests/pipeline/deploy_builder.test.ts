@@ -16,6 +16,9 @@ import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
 import { at, must } from '../../server/checked.ts';
+import { BUILDER_FILES } from '../../server/project_files.ts';
+
+const REGISTRY = BUILDER_FILES.siteRegistry;
 
 type Dict = Record<string, unknown>;
 /** What the synthetic verifiers below report. */
@@ -376,7 +379,7 @@ test('an old tab can fetch an unvisited mesh after two releases', temporary(asyn
   fs.writeFileSync(path.join(staging, '.git/index'), 'git state');
   deploy.deployHooks.verifyBundle = verifyGeometryArtifact;
   // The old tab has only read the registry.
-  const heldUrl = (JSON.parse(fs.readFileSync(path.join(staging, 'core/datasets.registry.json'), 'utf8')) as { datasets: { sample: { lib: string } } }).datasets.sample.lib;
+  const heldUrl = (JSON.parse(fs.readFileSync(dataAssets.resource(staging, 'variants/_registry/datasets.json'), 'utf8')) as { datasets: { sample: { lib: string } } }).datasets.sample.lib;
   assert.equal(heldUrl, oldUrl);
   let out = '';
   for (const number of [1, 2]) {
@@ -422,7 +425,9 @@ for (const changedMesh of [false, true]) {
       const expected = deploy.stagingInventory(current);
       const dry = await deploy.copyBundleToStaging(current, staging, { dryRun: true });
       const result = await deploy.copyBundleToStaging(current, staging, { dryRun: false });
-      assert.equal(result.retainedData.length, number);
+      // The project list names the mesh, so a changed mesh also keeps each earlier list for the tabs that read it.
+      assert.equal(result.retainedData.filter(row => row.logical === logical).length, number);
+      assert.equal(result.retainedData.filter(row => row.logical === REGISTRY).length, changedMesh ? number : 0);
       assert.equal(result.retainedGeometry.length, changedMesh ? number : 0);
       assert.deepEqual(result.retainedData, dry.retainedData);
       assert.deepEqual(deploy.stagingInventory(current), expected);
@@ -432,7 +437,7 @@ for (const changedMesh of [false, true]) {
     assert.ok(!fs.existsSync(path.join(staging, logical)));
     assert.equal(fs.readdirSync(path.join(staging, 'variants/_sequence')).filter(name => name.endsWith('.json')).length, 3);
     const repeat = await deploy.copyBundleToStaging(current, staging, { dryRun: false });
-    assert.equal(repeat.retainedData.length, 2);
+    assert.equal(repeat.retainedData.length, changedMesh ? 4 : 2);
     const withdrawn = path.join(root, 'withdrawn');
     geometryArtifact(withdrawn, 'different project', 'other', '{}');
     await deploy.copyBundleToStaging(withdrawn, staging, { dryRun: false });
@@ -556,7 +561,7 @@ test('an old page first lazy runtime reads survive two staged releases', tempora
     assert.equal(fs.readFileSync(path.join(staging, runtimeAssets.prefix(held) + logical), 'utf8'), expected);
   }
   assert.equal(rglobSuffix(staging, '.glb').length, 1, 'runtime history must not duplicate shared geometry');
-  assert.equal(fs.readFileSync(path.join(staging, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('/')).length, 3);
+  assert.equal(fs.readFileSync(path.join(staging, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('/')).length, 4, 'geometry, the sequence, the project list and the runtime');
   const repeat = await deploy.copyBundleToStaging(out, staging, { dryRun: false });
   assert.equal(repeat.retainedRuntime.length, 2);
 }));
@@ -597,7 +602,7 @@ test('the first sealed release accepts the predecessor exact cache rules', tempo
   deploy.deployHooks.verifyBundle = verifyRuntimeArtifact;
   const result = await deploy.copyBundleToStaging(current, old, { dryRun: false });
   assert.equal(result.retainedGeometry.length, 1);
-  assert.equal(result.retainedData.length, 1);
+  assert.equal(result.retainedData.length, 2, 'the earlier sequence and the earlier project list naming the old mesh');
   assert.deepEqual(result.retainedRuntime, [], 'unversioned code cannot be assigned an old-page URL retroactively');
   assert.ok((await verifyRuntimeArtifact(old)).ok);
 }));

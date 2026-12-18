@@ -111,10 +111,10 @@ test('a project the local registry lists is served at variants/ from its own fol
     registryConfig.REGISTRY_PATH = registry;
     const served = await serveApp({ root });
     try {
-      const tracked = await served.request('GET', '/core/datasets.registry.json');
+      const tracked = await served.request('GET', '/variants/_registry/datasets.json');
       assert.deepEqual(Object.keys(tracked.json.datasets as Dict), ['alpha'], 'without a local registry the tracked file is served');
       fs.writeFileSync(path.join(root, 'core', 'datasets.local.json'), encoded({ schemaVersion: 3, datasets: { kept: row } }));
-      const merged = await served.request('GET', '/core/datasets.registry.json');
+      const merged = await served.request('GET', '/variants/_registry/datasets.json');
       assert.equal(merged.status, 200);
       const rows = merged.json.datasets as Record<string, Dict>;
       assert.deepEqual(Object.keys(rows), ['alpha', 'kept']);

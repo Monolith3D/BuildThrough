@@ -67,7 +67,7 @@ export const SHARED_UI_ASSETS: Record<string, string> = {
   'assets/monolith-ui-primitives.css': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.css'),
   'assets/monolith-ui-primitives.js': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.js'),
 };
-const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'] };
+const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], 'core/datasets.js': ['NODE_REGISTRY'] };
 const RUNTIME_RESOURCE_SCRIPTS: Record<string, string[]> = { 'builder/reader-deliverables.js': ['assets/package/checklist.js'] };
 export const LOADING_BUDGETS: Record<string, number> = { metadataModules: 256 * 1024, stylesheets: 384 * 1024, projectMetadata: 128 * 1024, configureScene: 2 * 1024 * 1024 };
 const METADATA_FORBIDDEN_MODULES = new Set(['builder/app.js', THREE_URL_PREFIX + 'three.module.js', 'core/boot.js', 'core/sequence-storage.js', 'core/stage-timeline.js']);
@@ -249,8 +249,10 @@ function assertBuilderSource(source: string): void {
   if (isLink(source)) throw new OperationError(`symlink source refused: ${source}`);
 }
 
+const registryFile = (outDir: string): string => builderDataAssets.resource(outDir, BUILDER_FILES.siteRegistry);
+
 function tryReadRegistry(outDir: string, useBytes = false): Registry | null {
-  const target = builderFile(outDir, 'registry');
+  const target = registryFile(outDir);
   if (!fs.existsSync(target)) return null;
   try {
     const doc = useBytes ? readJson(target) : readJsonText(target);
@@ -419,7 +421,7 @@ export function copyRuntimeTree(source: string, outDir: string, destination: str
     if (!isRegularFile(item) || isLink(item)) continue;
     const relative = destination + '/' + posixRelative(item, source);
     const suffix = suffixOf(item);
-    if (relative === 'builder/builder.html' || relative === 'builder/favicon.svg') continue;
+    if (relative === 'builder/builder.html' || relative === 'builder/favicon.svg' || relative === BUILDER_FILES.registry) continue;
     if ((suffix === '.js' || suffix === '.mjs') && runtimeFiles !== null && !runtimeFiles.has(relative)) continue;
     if (withheldFiles?.has(relative)) {
       say(`  withheld (disabled surface asset): ${relative}`);
@@ -1083,7 +1085,7 @@ export function retainedGeometry(outDir: string, active: string[]): RetainedGeom
   return rows as RetainedGeometry[];
 }
 
-const registryLibraries = (outDir: string): string[] => Object.values((readJson(builderRuntimeAssets.resource(outDir, BUILDER_FILES.registry)) as Dict).datasets as Dict).flatMap(row => geometryFiles(row as Dict));
+const registryLibraries = (outDir: string): string[] => Object.values((readJson(registryFile(outDir)) as Dict).datasets as Dict).flatMap(row => geometryFiles(row as Dict));
 const activeAndRetainedGeometry = (outDir: string): string[] => {
   const g = registryLibraries(outDir);
   return [...g, ...retainedGeometry(outDir, g).map(r => r.path)];
@@ -1169,7 +1171,7 @@ const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)
 export function geometryCacheHeaders(paths: string[]): string {
   const rules = new Set(paths.map(item => {
     if (item.startsWith('_runtime/')) return '_runtime/*';
-    const addressed = item.replace(/\.[a-f0-9]{64}\.(json|glb)(?=\n?$)/, '.*.$1');
+    const addressed = item.replace(/\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?)(?=\n?$)/i, '.*.$1');
     return addressed !== item ? addressed.replace(LIBRARY_ASSET, `${BUILDER_FILES.library}:asset/`).replace(PROJECT_FOLDER, `${PROJECTS_DIR}:project/`) : addressed;
   }));
   if (rules.size > 100) throw new InputError("immutable asset families exceed the host's 100 header rules");
@@ -1216,7 +1218,7 @@ export function addressGeometry(outDir: string, registry: Registry): Map<string,
       const directory = resolvePath(path.join(outDir, base));
       if (!isInside(directory, root)) throw new InputError(`unsafe packaged project path: ${base}`);
       for (const item of fs.existsSync(directory) ? sortedPaths(rglobSuffix(directory, '.glb')) : []) {
-        if (ADDRESSED_GLB.test(path.basename(item)) || isLink(item) || !isRegularFile(item) || fs.statSync(item).size <= GEOMETRY_CHUNK_BYTES) continue;
+        if (ADDRESSED_GLB.test(path.basename(item)) || isLink(item) || !isRegularFile(item)) continue;
         const source = resolvePath(item);
         const written = writeAddressedChunks(source, root);
         const relSource = slashRelative(source, root);
@@ -1228,7 +1230,7 @@ export function addressGeometry(outDir: string, registry: Registry): Map<string,
     const split = got(models, base);
     if (objectKeys(split).length) row.modelChunks = split; else delete row.modelChunks;
   }
-  writeJson(builderFile(outDir, 'registry'), registry);
+  writeJson(registryFile(outDir), registry);
   fs.writeFileSync(path.join(outDir, '_headers'), geometryCacheHeaders(rows.flatMap(geometryFiles)), 'utf8');
   return renamed;
 }
@@ -1241,7 +1243,7 @@ export function verifyGeometryCache(outDir: string, violations: string[], scan?:
   const digestOf = (relative: string, target: string): string => (scan ? scan.sha256(relative) : sha256File(target));
   const sizeOf = (relative: string, target: string): number => (scan ? scan.sizeOf(relative) : fs.statSync(target).size);
   try {
-    const registry = readJson(builderRuntimeAssets.resource(outDir, BUILDER_FILES.registry)) as Dict;
+    const registry = readJson(registryFile(outDir)) as Dict;
     for (const row of Object.values(registry.datasets as Dict) as Dict[]) {
       const library = new Set(libraryFiles(row));
       for (const relative of geometryFiles(row)) {
@@ -1284,10 +1286,10 @@ export const DATA_IDENTITY = /<script type="application\/json" id="builder-data-
 function dataIdentity(outDir: string, scan?: BundleScan): Dict {
   const files: Dict = {};
   if (scan) {
-    for (const e of scan.entries) if (e.isFile && e.relative.startsWith(DATA_DIR) && suffixOf(e.relative) === '.json') setKey(files, e.relative, scan.sha256(e.relative));
+    for (const e of scan.entries) if (e.isFile && builderDataAssets.isDataPath(e.relative)) setKey(files, e.relative, scan.sha256(e.relative));
   } else {
-    for (const item of sortedPaths(rglobSuffix(path.join(outDir, DATA_DIR), '.json'))) {
-      if (isRegularFile(item)) setKey(files, posixRelative(item, outDir), sha256File(item));
+    for (const item of sortedPaths(rglob(path.join(outDir, DATA_DIR)))) {
+      if (isRegularFile(item) && builderDataAssets.isDataPath(posixRelative(item, outDir))) setKey(files, posixRelative(item, outDir), sha256File(item));
     }
   }
   return { version: 1, files };
@@ -1295,7 +1297,7 @@ function dataIdentity(outDir: string, scan?: BundleScan): Dict {
 
 export function stampDataIdentity(outDir: string): void {
   builderDataAssets.seal(outDir);
-  const registryPath = builderFile(outDir, 'registry');
+  const registryPath = registryFile(outDir);
   const registry = fs.existsSync(registryPath) ? readJson(registryPath) as Dict : { datasets: {} };
   headersFor(outDir, Object.values(registry.datasets as Dict).flatMap(row => geometryFiles(row as Dict)));
 }
@@ -1500,7 +1502,7 @@ export function verifyLoadingBudgets(outDir: string, closure: Dict, violations: 
     if (isFilled(profile.externalImports)) issues.push('metadata entry has external static imports: ' + (profile.externalImports as string[]).join(', '));
     measure('metadataModules', files);
     measure('stylesheets', scan ? scan.entries.filter(e => !e.inTopGit && e.isFile && suffixOf(e.relative) === '.css').map(e => e.relative) : rglobSuffix(outDir, '.css').map(i => posixRelative(i, outDir)).sort(compareCodePoints));
-    const registry = readJson(builderFile(outDir, 'registry')) as Dict;
+    const registry = readJson(registryFile(outDir)) as Dict;
     for (const id of objectKeys(registry.datasets as Dict).sort(compareCodePoints)) {
       const row = (registry.datasets as Dict)[id] as Dict;
       measure('projectMetadata', [bundlePath(id, row, 'builderProject')]);
@@ -1567,7 +1569,7 @@ export function verifyTextPrivacy(outDir: string, violations: string[], logicalP
 }
 
 function verifyTheme(outDir: string, violations: string[]): void {
-  const shipped = builderFile(outDir, 'registry');
+  const shipped = registryFile(outDir);
   const rows = [dsreg.loadTrackedRegistry() as Dict, isRegularFile(shipped) ? readJson(shipped) as Dict : {}].flatMap(reg => Object.values(isObject(reg.datasets) ? reg.datasets : {}));
   violations.push(...siteThemeLeaks(outDir, packagerConfig.ROOT, rows.flatMap(r => isObject(r) ? [r.projectLabel, r.label].filter(isFilled).map(String) : [])));
 }
@@ -1691,9 +1693,9 @@ export function geometrySourceProblems(registry: Registry): string[] {
 }
 
 function verifyRegistry(outDir: string, violations: string[]): Dict {
-  const target = builderFile(outDir, 'registry');
+  const target = registryFile(outDir);
   if (!fs.existsSync(target)) {
-    violations.push(`${BUILDER_FILES.registry} missing`);
+    violations.push(`${BUILDER_FILES.siteRegistry} missing`);
     return { datasets: 0, datasetIds: [], reports: [] };
   }
   let registry: Registry;
@@ -2014,6 +2016,11 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       if (projects.includes(page)) throw new OperationError(`${page} is packaged with its model and has a page without one`);
       (bundleSettings.phaseSurfaces as Dict)[page] = { [DOWNLOADS_SURFACE]: true };
     }
+    if (bundleSettings.projectOrder !== undefined) {
+      const listed = new Set([...projects, ...pages]), order = Array.isArray(bundleSettings.projectOrder) ? bundleSettings.projectOrder : [];
+      const kept = [...new Set(order.filter((id): id is string => typeof id === 'string' && listed.has(id)))];
+      if (kept.length) bundleSettings.projectOrder = kept; else delete bundleSettings.projectOrder;
+    }
     projectLinkIndex([...Object.values(registry.datasets), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
@@ -2045,7 +2052,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     if (browserPlugins.length) {
       for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), pluginsPage(fs.readFileSync(path.join(outDir, name), 'utf8'), plugins));
     }
-    writeJson(builderFile(outDir, 'registry'), registry);
+    writeJson(registryFile(outDir), registry);
     let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease, pluginDirs: plugins.length ? plugins.map(plugin => plugin.dir) : null });
     data.push(...copySelectorData(outDir, projects, bundleSettings));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
@@ -2145,7 +2152,7 @@ async function verifyImpl(outDirInput: string): Promise<Dict> {
 
 function verifyRenderMeshQuality(outDir: string, violations: string[]): Dict {
   try {
-    const reg = readJson(builderFile(outDir, 'registry')) as Dict;
+    const reg = readJson(registryFile(outDir)) as Dict;
     const datasets = isObject(reg.datasets) ? reg.datasets : {};
     const folders = new Map(projectFolders().map(p => [p.id, p.folder]));
     const reports: Dict = {};
@@ -2172,7 +2179,7 @@ function verifyRenderMeshQuality(outDir: string, violations: string[]): Dict {
 
 function bundledPartLibrarySteps(outDir: string, violations: string[]): Map<string, string> {
   const expected = new Map<string, string>();
-  const regFile = builderFile(outDir, 'registry');
+  const regFile = registryFile(outDir);
   if (!isRegularFile(regFile)) return expected;
   try {
     const datasets = (readJson(regFile) as Dict).datasets;

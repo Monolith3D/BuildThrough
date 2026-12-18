@@ -16,7 +16,7 @@ test('referenced narration libraries share the existing geometry cache, byte ver
     const row={lib:physical,sceneLibraries:[narration]};
     assert.deepEqual(geometryFiles(row),[physical,narration]);
     assert.equal(geometryFamily(narration),'variants/library/donor/shared');
-    fs.mkdirSync(path.join(root,'core'));fs.writeFileSync(path.join(root,'core/datasets.registry.json'),JSON.stringify({datasets:{demo:row}}));
+    fs.mkdirSync(path.join(root,'variants/_registry'));fs.writeFileSync(path.join(root,'variants/_registry/datasets.json'),JSON.stringify({datasets:{demo:row}}));
     fs.writeFileSync(path.join(root,'_headers'),geometryCacheHeaders(geometryFiles(row)));
     const problems:string[]=[];
     assert.deepEqual(verifyGeometryCache(root,problems).libraries,[narration,physical].sort());assert.equal(problems.length,0);

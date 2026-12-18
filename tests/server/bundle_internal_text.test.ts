@@ -67,6 +67,10 @@ test('the runtime tree carries no internal text', () => {
   assert.deepEqual(scanTree(staged), []);
 });
 
+test('the runtime tree carries no project list, which a site serves as data', () => {
+  assert.ok(!fs.existsSync(path.join(staged, 'core/datasets.registry.json')));
+});
+
 test('the policy rejects a forbidden file in the output', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'monolith-forbidden-'));
   try {

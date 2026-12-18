@@ -123,6 +123,7 @@ test('the real runtime closure keeps downloads', () => {
   assert.deepEqual(
     [...(closure.computedImports as { file: string; expression: string }[])].sort((a, b) => a.file.localeCompare(b.file)),
     [
+      { file: 'core/datasets.js', expression: 'NODE_REGISTRY' },
       { file: 'core/project-plugins.js', expression: 'moduleUrl' },
       { file: 'core/step-assembly/kernel.js', expression: 'options.moduleUrl' },
     ],

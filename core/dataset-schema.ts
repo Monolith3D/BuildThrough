@@ -5,6 +5,7 @@ export const DATASET_ID_RE = /^[a-z0-9][a-z0-9-]*$/, RECIPE_VERSION_RE = /^[A-Za
 export const REQUIRED_PATH_FIELDS = ['manifest', 'base', 'lib', 'appearances', 'derivedDir'] as const;
 export const OPTIONAL_PATH_FIELDS = ['matrix', 'form'] as const;
 export const LIBRARY_PART_NAMES = 'variants/_components/part_names.json';
+export const SITE_REGISTRY = 'variants/_registry/datasets.json';
 export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } as const;
 export type DerivedKey = keyof typeof DERIVED_FILES;
 export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBindings: 'material_bindings.json', faceGroups: 'face_groups.json', smartObjects: 'smart_objects.json' } as const;
@@ -41,7 +42,7 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
     const models = record(row.modelChunks);
     const glb = (v: unknown) => local(v) && String(v).endsWith('.glb');
     if (!models || !Object.keys(models).length) fail('modelChunks must map each split model to its chunks');
-    for (const [model, chunks] of Object.entries(models)) if (!glb(model) || !Array.isArray(chunks) || chunks.length < 2 || !chunks.every(glb)) fail(`a split model and its chunks must be project-local GLB files under ${base}`);
+    for (const [model, chunks] of Object.entries(models)) if (!glb(model) || !Array.isArray(chunks) || !chunks.length || !chunks.every(glb)) fail(`a model and its addressed files must be project-local GLB files under ${base}`);
   }
   if (row.sceneLibraries !== undefined && (!Array.isArray(row.sceneLibraries) || !row.sceneLibraries.length || row.sceneLibraries.some(v => typeof v !== 'string' || !SCENE_LIBRARY_RE.test(v)))) fail('sceneLibraries must name content-addressed library models');
   if (row.matrix !== undefined && row.matrix !== null && row.matrix !== base + PROJECT_BASE_FILES.matrix) fail(`decision tree must be project-local at ${base}${PROJECT_BASE_FILES.matrix}`);

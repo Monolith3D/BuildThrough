@@ -13,13 +13,16 @@ import { dumps, objectKeys, parseBytes } from '../server/storage_json.ts';
 import { must } from '../server/checked.ts';
 import { THREE_URL_PREFIX } from './three_package.ts';
 import { PLUGINS_DIR } from '../server/plugins.ts';
-import { DATA_DIR, PROJECTS_DIR } from '../server/project_files.ts';
+import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR } from '../server/project_files.ts';
+import * as builderDataAssets from './builder_data_assets.ts';
 
+const SITE_REGISTRY = BUILDER_FILES.siteRegistry;
+
+const ADDRESSED_GLB = /\.[a-f0-9]{64}\.glb$/;
 export const DIRECTORY = '_runtime';
 export const HISTORY = 'retained-runtime.json';
 export const IDENTITY = /<script type="application\/json" id="builder-runtime-identity">([\s\S]*?)<\/script>/g;
 export const ATTRIBUTE = / data-builder-runtime="[^"]*"/g;
-const ADDRESSED_GLB = /\.[a-f0-9]{64}\.glb$/;
 const RUNTIME_SUFFIXES = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.hdr', '.txt', '.glb']);
 
 export interface RuntimeIdentity { version: number; id: string; files: Record<string, string> }
@@ -67,22 +70,27 @@ function rewritePage(content: string, value: RuntimeIdentity, restore = false): 
     '<script type="application/json" id="builder-runtime-identity">' + encoded(value) + '</script>', 'runtime page lacks a unique head');
 }
 
+const OLD_REGISTRY = 'core/datasets.registry.json';
 function inScope(root: string, active: RuntimeIdentity, oldRoot: string, old: RuntimeIdentity): boolean {
-  const registry = 'core/datasets.registry.json', chunked = new Set<string>();
-  if (registry in active.files && registry in old.files) {
-    const datasets = (r: string, id: RuntimeIdentity) => (parseBytes(fs.readFileSync(path.join(r, prefix(id), registry))) as { datasets: Record<string, unknown> }).datasets;
-    const now = datasets(root, active), before = datasets(oldRoot, old);
-    if (!Object.keys(before).every(k => Object.hasOwn(now, k))) return false;
-    for (const row of Object.values(now)) if (isObject(row) && isObject(row.modelChunks)) {
-      for (const [logical, chunks] of Object.entries(row.modelChunks)) {
-        if (logical.startsWith(PROJECTS_DIR) && logical.endsWith('.glb') && Array.isArray(chunks) && chunks.length > 0 && chunks.every((c: unknown) => typeof c === 'string')) chunked.add(logical);
-      }
-    }
-    for (const row of Object.values(before)) {
-      if (isObject(row) && isObject(row.modelChunks) && !Object.keys(row.modelChunks).every(l => l in active.files || chunked.has(l))) return false;
+  const chunked = new Set<string>();
+  const datasets = (file: string) => (parseBytes(fs.readFileSync(file)) as { datasets: Record<string, unknown> }).datasets;
+  const nowFile = OLD_REGISTRY in active.files ? path.join(root, prefix(active), OLD_REGISTRY) : builderDataAssets.resource(root, SITE_REGISTRY);
+  const now = fs.existsSync(nowFile) ? datasets(nowFile) : {};
+  for (const row of Object.values(now)) if (isObject(row) && isObject(row.modelChunks)) {
+    for (const [logical, chunks] of Object.entries(row.modelChunks)) {
+      if (logical.startsWith(PROJECTS_DIR) && logical.endsWith('.glb') && Array.isArray(chunks) && chunks.length > 0 && chunks.every((c: unknown) => typeof c === 'string')) chunked.add(logical);
     }
   }
-  return Object.keys(old.files).filter(i => i.startsWith(DATA_DIR)).every(i => i in active.files || chunked.has(i));
+  const data = builderDataAssets.identity(root)?.files ?? {};
+  const served = (logical: string): boolean => logical in active.files || chunked.has(logical) || Object.hasOwn(data, logical);
+  if (OLD_REGISTRY in old.files) {
+    const before = datasets(path.join(oldRoot, prefix(old), OLD_REGISTRY));
+    if (!Object.keys(before).every(k => Object.hasOwn(now, k))) return false;
+    for (const row of Object.values(before)) {
+      if (isObject(row) && isObject(row.modelChunks) && !Object.keys(row.modelChunks).every(served)) return false;
+    }
+  }
+  return Object.keys(old.files).filter(i => i.startsWith(DATA_DIR)).every(served);
 }
 
 export function retained(root: string): RetainedRuntime[] {
@@ -143,6 +151,7 @@ const store = createSealedAssetStore<RuntimeIdentity, RetainedRuntime>({
   sealFiles: root => ({
     candidates: rglob(root), linkMsg: 'linked runtime asset',
     filter: logical => {
+      if (logical.startsWith(DATA_DIR)) return false;
       try {
         logicalPath(logical);
         return true;

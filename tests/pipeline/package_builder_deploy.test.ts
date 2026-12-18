@@ -21,7 +21,7 @@ import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
-import { PROJECTS_ENV, PROJECT_DOCUMENT, builderFile, configureProjects, foldProject, projectsRegistry } from '../../server/project_files.ts';
+import { BUILDER_FILES, PROJECTS_ENV, PROJECT_DOCUMENT, builderFile, configureProjects, foldProject, projectsRegistry } from '../../server/project_files.ts';
 import { at, must } from '../../server/checked.ts';
 import {
   asset, datasetRow, type Dict, FULL, lockReleased, readJson, restoreAfterEach, ROOT, surfaceRecord, temporary,
@@ -114,7 +114,7 @@ test('a withheld surface module may be imported lazily, never eagerly', SLOW, te
 
 test('the runtime asset scope verifier uses the artifact settings', temporary(directory => {
   const root = path.join(directory, 'bundle');
-  packager.writeJson(path.join(root, 'core/datasets.registry.json'), { datasets: { example: { seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
   const settingsPath = path.join(root, 'variants/_settings/builder.json');
   packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { example: surfaceRecord({ 'builder.downloads-only': false }) } });
   const item = path.join(root, 'builder/downloads-entry.js');
@@ -189,7 +189,7 @@ test('the selector index and part covers ship only for the platforms a bundle of
 test('the scope verifier refuses selector data for a platform the bundle does not offer', temporary(directory => {
   const root = path.join(directory, 'bundle');
   const row = (id: string) => ({ seq: id, derivedDir: `variants/projects/${id}/derived` });
-  packager.writeJson(path.join(root, 'core/datasets.registry.json'), { datasets: { alpha: row('alpha'), 'fixed-base': row('fixed-base') } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { alpha: row('alpha'), 'fixed-base': row('fixed-base') } });
   const settingsPath = path.join(root, 'variants/_settings/builder.json');
   const settings = (selector: boolean) => ({ phaseSurfaces: { alpha: surfaceRecord({}), 'fixed-base': surfaceRecord({ 'builder.project-selector': selector }) } });
   const index = path.join(root, 'variants/_printers/bases.local.' + 'a'.repeat(64) + '.json');
@@ -625,7 +625,7 @@ test('a mesh library within the host limit ships whole, with no chunk list', tem
   assert.ok(!('libParts' in row));
 }));
 
-test('any other model past the host limit ships as addressed chunks listed by the path the Builder asks for', temporary(directory => {
+test('every other model ships under addressed names listed by the path the Builder asks for, in chunks past the host limit', temporary(directory => {
   const root = path.join(directory, 'bundle');
   const base = 'variants/projects/sample/';
   const write = (relative: string, bytes: Buffer): void => {
@@ -644,7 +644,8 @@ test('any other model past the host limit ships as addressed chunks listed by th
   assert.deepEqual(packager.libraryFiles(row), [renamed.get(`${base}shared.glb`)]);
   assert.ok(!('libParts' in row));
   const chunks = must((row.modelChunks as Record<string, string[]>)[`${base}gantry-preview.glb`], 'the preview chunk list');
-  assert.deepEqual(Object.keys(row.modelChunks as Dict), [`${base}gantry-preview.glb`], 'only the model past the limit is listed');
+  const whole = must((row.modelChunks as Record<string, string[]>)[`${base}hardware.glb`], 'the small model list');
+  assert.deepEqual(Object.keys(row.modelChunks as Dict).sort(), [`${base}gantry-preview.glb`, `${base}hardware.glb`], 'every model beside the library is listed');
   assert.equal(chunks.length, 3);
   assert.equal(renamed.get(`${base}gantry-preview.glb`), chunks[0]);
   assert.ok(!fs.existsSync(path.join(root, base, 'gantry-preview.glb')), 'the unsplit model is not shipped');
@@ -655,11 +656,14 @@ test('any other model past the host limit ships as addressed chunks listed by th
     assert.equal(crypto.createHash('sha256').update(chunk).digest('hex'), at(must(/\.([a-f0-9]{64})\.glb$/.exec(file), file + ' is an addressed name'), 1), file + ' is named by its own bytes');
   }
   assert.ok(Buffer.concat(chunks.map(file => fs.readFileSync(path.join(root, file)))).equals(preview), 'joined, the chunks are the model');
-  assert.ok(fs.readFileSync(path.join(root, base, 'hardware.glb')).equals(hardware), 'a model within the limit ships whole under its own name');
-  assert.deepEqual(packager.geometryFiles(row), [...packager.libraryFiles(row), ...chunks]);
+  assert.equal(whole.length, 1, 'a model within the limit ships whole');
+  assert.match(must(whole[0], 'the small model'), /^variants\/projects\/sample\/hardware\.[a-f0-9]{64}\.glb$/, 'under its content address');
+  assert.ok(fs.readFileSync(path.join(root, must(whole[0], 'the small model'))).equals(hardware));
+  assert.ok(!fs.existsSync(path.join(root, base, 'hardware.glb')), 'never under its plain name, so it stays out of the engine folder');
+  assert.deepEqual(packager.geometryFiles(row).slice().sort(), [...packager.libraryFiles(row), ...chunks, ...whole].sort());
   const headers = fs.readFileSync(path.join(root, '_headers'), 'utf8');
   assert.ok(headers.includes('/variants/projects/:project/gantry-preview.*.glb\n'), 'the chunks are immutable like library chunks');
-  assert.ok(!headers.includes('hardware'), 'an unsplit model keeps its ordinary caching');
+  assert.ok(headers.includes('/variants/projects/:project/hardware.*.glb\n'), 'so is a model within the limit');
   let issues: string[] = [];
   assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, [...packager.geometryFiles(row)].sort());
   assert.deepEqual(issues, []);
@@ -729,14 +733,16 @@ test('the data identity verifier rejects missing, duplicate or forged maps', tem
 }));
 
 for (const [firstSplit, withdraw] of [[true, false], [false, false], [true, true]] as const) test(withdraw
-  ? 'withdrawing a chunked model drops its old runtime even when the dataset and library remain'
+  ? 'withdrawing a chunked model drops the earlier project list that names it even when the dataset and library remain'
   : firstSplit
-  ? 'a split model that fits as one file again keeps its old chunks for the retained registry that names them'
-  : 'a whole model that grows into chunks keeps its prior runtime and whole geometry', temporary(async directory => {
+  ? 'a split model that fits as one file again keeps its old chunks for the retained project list that names them'
+  : 'a whole model that grows into chunks keeps its prior whole geometry for the retained project list', temporary(async directory => {
   const base = 'variants/projects/sample/';
   const preview = `${base}gantry-preview.glb`;
+  const registryPath = BUILDER_FILES.siteRegistry;
   const hash = (bytes: string): string => crypto.createHash('sha256').update(bytes).digest('hex');
   const oldChunks = ['old first', 'old second'].map(bytes => ({ file: `${base}gantry-preview.${hash(bytes)}.glb`, bytes }));
+  const wholeFile = `${base}gantry-preview.${hash('new small model')}.glb`;
   // Two sealed releases exercise both directions of the whole/chunk transition.
   const release = (name: string, split: boolean, withdraw = false): string => {
     const root = path.join(directory, name);
@@ -750,10 +756,10 @@ for (const [firstSplit, withdraw] of [[true, false], [false, false], [true, true
     write(lib, 'mesh');
     if (!withdraw) {
       if (split) for (const chunk of oldChunks) write(chunk.file, chunk.bytes);
-      else write(preview, 'new small model');
+      else write(wholeFile, 'new small model');
     }
-    const row = { lib, base, ...(split && !withdraw ? { modelChunks: { [preview]: oldChunks.map(chunk => chunk.file) } } : {}) };
-    write('core/datasets.registry.json', JSON.stringify({ datasets: { sample: row } }));
+    const row = { lib, base, ...(withdraw ? {} : { modelChunks: { [preview]: split ? oldChunks.map(chunk => chunk.file) : [wholeFile] } }) };
+    write(registryPath, JSON.stringify({ datasets: { sample: row } }));
     write('_headers', packager.geometryCacheHeaders(packager.geometryFiles(row)));
     packager.stampDataIdentity(root);
     runtimeAssets.seal(root);
@@ -763,45 +769,35 @@ for (const [firstSplit, withdraw] of [[true, false], [false, false], [true, true
     return root;
   };
   const previous = release('previous', firstSplit), next = release('next', !firstSplit, withdraw);
+  const keptLists = (rows: { logical: string }[]) => rows.filter(row => row.logical === registryPath);
   if (withdraw) {
     const geometry = await packager.geometryRetentionPlan(next, previous);
-    const runtime = packager.runtimeRetentionPlan(next, previous);
+    const data = packager.dataRetentionPlan(next, previous);
     assert.deepEqual(geometry, [], 'withdrawn chunks are outside geometry retention scope');
-    assert.deepEqual(runtime, [], 'the registry naming withdrawn chunks must not survive');
+    assert.deepEqual(keptLists(data), [], 'the project list naming withdrawn chunks must not survive');
     packager.retainGeometry(next, previous, geometry);
-    packager.retainRuntime(next, previous, runtime);
+    packager.retainData(next, previous, data);
     for (const chunk of oldChunks) assert.ok(!fs.existsSync(path.join(next, chunk.file)));
-    assert.deepEqual(runtimeAssets.retained(next), []);
     const issues: string[] = [];
     packager.verifyGeometryCache(next, issues);
     assert.deepEqual(issues, []);
     return;
   }
-  const whole = firstSplit ? next : previous;
-  assert.ok(must(runtimeAssets.identity(whole), 'the whole model runtime identity').files[preview], 'the whole preview ships in the runtime tree under its own name');
   const geometry = await packager.geometryRetentionPlan(next, previous);
-  const retainedChunks = firstSplit ? oldChunks.map(chunk => chunk.file).sort() : [];
-  assert.deepEqual(geometry.map(row => row.path).sort(), retainedChunks, 'only prior addressed chunks need geometry retention');
-  const runtime = packager.runtimeRetentionPlan(next, previous);
-  assert.equal(runtime.length, 1, 'the previous runtime, and the registry naming those chunks, is retained');
+  const retainedModels = (firstSplit ? oldChunks.map(chunk => chunk.file) : [wholeFile]).sort();
+  assert.deepEqual(geometry.map(row => row.path).sort(), retainedModels, 'the prior addressed model files are kept');
+  const data = packager.dataRetentionPlan(next, previous);
+  assert.equal(keptLists(data).length, 1, 'the previous project list, which names those files, is kept');
   packager.retainGeometry(next, previous, geometry);
-  packager.retainRuntime(next, previous, runtime);
-  const priorRuntime = must(runtime[0], 'the retained runtime').identity;
-  const retainedRegistry = readJson(path.join(next, runtimeAssets.prefix(priorRuntime), 'core/datasets.registry.json')) as { datasets: { sample: { modelChunks?: Record<string, string[]> } } };
-  if (firstSplit) {
-    for (const file of must(retainedRegistry.datasets.sample.modelChunks?.[preview], 'the retained chunk list')) {
-      const chunk = must(oldChunks.find(item => item.file === file), file);
-      assert.equal(fs.readFileSync(path.join(next, file), 'utf8'), chunk.bytes, file + ' is still served');
-    }
-  } else {
-    assert.equal(retainedRegistry.datasets.sample.modelChunks, undefined, 'the old registry still requests a whole model');
-    assert.equal(fs.readFileSync(path.join(next, runtimeAssets.prefix(priorRuntime), preview), 'utf8'), 'new small model', 'the old page can load its exact whole geometry');
-    assert.equal(Buffer.concat(oldChunks.map(chunk => fs.readFileSync(path.join(next, chunk.file)))).toString(), 'old firstold second', 'the active chunked geometry is reachable too');
-    const withdrawn = release('withdrawn', false, true);
-    assert.deepEqual(packager.runtimeRetentionPlan(withdrawn, previous), [], 'removing the model without a chunk replacement still withdraws its old runtime');
+  packager.retainData(next, previous, data);
+  const kept = must(keptLists(data)[0], 'the kept project list') as dataAssets.RetainedData;
+  const retainedRegistry = readJson(path.join(next, kept.path)) as { datasets: { sample: { modelChunks?: Record<string, string[]> } } };
+  for (const file of must(retainedRegistry.datasets.sample.modelChunks?.[preview], 'the retained model list')) {
+    assert.ok(fs.existsSync(path.join(next, file)), file + ' is still served for the old page');
   }
+  if (!firstSplit) assert.equal(Buffer.concat(oldChunks.map(chunk => fs.readFileSync(path.join(next, chunk.file)))).toString(), 'old firstold second', 'the active chunked geometry is reachable too');
   const issues: string[] = [];
-  assert.deepEqual(packager.verifyGeometryCache(next, issues).retainedLibraries.slice().sort(), retainedChunks);
+  assert.deepEqual(packager.verifyGeometryCache(next, issues).retainedLibraries.slice().sort(), retainedModels);
   assert.deepEqual(issues, []);
 }));
 
@@ -954,9 +950,10 @@ test('loading profiles cannot hide broken lazy imports or invent entrypoints', S
 
 function loadingFixture(root: string): Dict {
   const closure = closureFixture(root);
-  packager.writeJson(path.join(root, 'core/datasets.registry.json'), { datasets: { fixture: { seq: 'different-sequence-key' }, second: { seq: 'second' } } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { fixture: { seq: 'different-sequence-key' }, second: { seq: 'second' } } });
   for (const key of ['different-sequence-key', 'second']) packager.writeJson(path.join(root, `variants/_builder_project/${key}.json`), {});
   for (const key of ['fixture', 'second']) packager.writeJson(path.join(root, `variants/_configure/${key}.json`), {});
+  fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core/shell.css'), 'body{color:black}');
   return { ok: true, ...closure };
 }
@@ -1042,7 +1039,7 @@ test('the packager writes compact UTF-8 with one LF', temporary(directory => {
 
 test('a bundle whose surface record is missing or partial fails verification instead of reading as all on', temporary(directory => {
   const root = path.join(directory, 'bundle');
-  packager.writeJson(path.join(root, 'core/datasets.registry.json'), { datasets: { example: { project: 'example', seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { project: 'example', seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
   // Data owned by Build size and STEP download. Read as all on, a silent record shipped it unchecked.
   fs.mkdirSync(path.join(root, 'variants/projects/example'), { recursive: true });
   fs.writeFileSync(path.join(root, 'variants/projects/example/sizing.json'), '{}');

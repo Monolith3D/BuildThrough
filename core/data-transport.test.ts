@@ -226,6 +226,18 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   // The project picker's part covers are sealed with the runtime too, so a packaged picker asks for them there.
   const {partCoverUrl}=await import('../builder/project-picker.js');
   assert.equal(partCoverUrl('alpha-base','frame'),'./_runtime/'+runtimeId+'/variants/_printers/parts/alpha-base-frame.jpg');
+  // Site pictures sealed with the site's data are asked for under their content address, beside the runtime's files.
+  const picture='variants/projects/other/thumbnail.jpg', cover='variants/_printers/parts/alpha-base-doors.jpg', other='b'.repeat(64);
+  globalThis.document=({documentElement:{dataset:{builderBundle:id,builderRuntime:runtimeId}},getElementById(key: string){
+    return {textContent:JSON.stringify(key==='builder-runtime-identity'?{version:1,id:runtimeId,files:runtimeFiles}:{version:2,files:{[file]:hash,[picture]:other,[cover]:other}})};
+  }}) as unknown as Document;
+  assert.equal(runtimeResourceURL(picture),'variants/projects/other/thumbnail.'+other+'.jpg');
+  assert.ok(thumbnailUrl('variants/projects/other/',7).startsWith('variants/projects/other/thumbnail.'+other+'.jpg?v=7'));
+  assert.equal(partCoverUrl('alpha-base','doors'),'variants/_printers/parts/alpha-base-doors.'+other+'.jpg');
+  assert.equal(bundleLacksData(picture),false,'a sealed picture is present');
+  assert.equal(bundleLacksData('variants/projects/gone/thumbnail.jpg'),true,'a picture neither identity lists is absent');
+  assert.equal(runtimeResourceURL('variants/projects/sample/thumbnail.jpg'),'./_runtime/'+runtimeId+'/variants/projects/sample/thumbnail.jpg','a runtime file keeps its folder');
+  assert.equal(runtimeResourceURL(file),file.slice(0,-5)+'.'+hash+'.json','a document resolves to the same address fetchData asks for');
   globalThis.document.documentElement.dataset.builderBundle='e'.repeat(64);
   assert.equal(runtimeResourceURL('assets/environment.hdr'),'./_runtime/'+runtimeId+'/assets/environment.hdr');
   delete globalThis.document.documentElement.dataset.builderBundle;

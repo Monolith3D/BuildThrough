@@ -2,6 +2,7 @@ import { at, must } from './checked.js';
 import { trackFetchResponse } from './download-progress.js';
 
 const HEX64 = /^[a-f0-9]{64}$/;
+const DATA_PATH = /^variants\/.+\.(?:json|jpe?g|png|webp|svg|hdr|txt|woff2?)$/;
 interface RuntimeIdentity { version: 1; id: string; files: Record<string, string> }
 interface DataIdentity { version: 1 | 2; files: Record<string, string> }
 
@@ -45,12 +46,16 @@ function runtimeIdentity(): RuntimeIdentity | undefined {
   return value;
 }
 
+const addressedData = (logical: string, digest: string): string => logical.replace(/(\.[^./]+)$/, '.' + digest + '$1');
+
 export function runtimeResourceURL(path: string): string {
-  const value = runtimeIdentity();
-  if (!value) return path;
   const [base, suffix] = splitPath(path);
   const logical = base.replace(/^\.\//, '').replace(/^\/(?!\/)/, '');
-  return Object.prototype.hasOwnProperty.call(value.files, logical) ? './_runtime/' + value.id + '/' + logical + suffix : path;
+  const value = runtimeIdentity();
+  if (value && Object.prototype.hasOwnProperty.call(value.files, logical)) return './_runtime/' + value.id + '/' + logical + suffix;
+  const data = dataIdentity();
+  if (data?.version === 2 && Object.prototype.hasOwnProperty.call(data.files, logical)) return addressedData(base, must(data.files[logical], 'data hash')) + suffix;
+  return path;
 }
 
 function dataIdentity(): DataIdentity | undefined {
@@ -61,7 +66,7 @@ function dataIdentity(): DataIdentity | undefined {
     const source = doc.getElementById?.('builder-data-identity')?.textContent;
     if (!source) return undefined;
     const p: unknown = JSON.parse(source);
-    if (!p || typeof p !== 'object' || !('version' in p) || (p.version !== 1 && p.version !== 2) || !('files' in p) || !hashMap(p.files, k => /^variants\/.+\.json$/.test(k) && plainBundlePath(k)))
+    if (!p || typeof p !== 'object' || !('version' in p) || (p.version !== 1 && p.version !== 2) || !('files' in p) || !hashMap(p.files, k => DATA_PATH.test(k) && plainBundlePath(k)))
       throw new Error('Invalid Builder data identity. Reload the current release.');
     dataIdentities.set(doc, cached = p as DataIdentity);
   }
@@ -94,8 +99,10 @@ function absentFiles(): ReadonlySet<string> | undefined {
 export function bundleLacksData(path: string): boolean {
   const key = stripLead(path);
   if (staticBundleId()) {
-    const files = key.endsWith('.json') ? dataIdentity()?.files : runtimeIdentity()?.files;
-    return files ? !Object.prototype.hasOwnProperty.call(files, key) : false;
+    const data = dataIdentity()?.files, runtime = runtimeIdentity()?.files;
+    if (key.endsWith('.json')) return data ? !Object.prototype.hasOwnProperty.call(data, key) : false;
+    if (!data && !runtime) return false;
+    return ![data, runtime].some(files => !!files && Object.prototype.hasOwnProperty.call(files, key));
   }
   return absentFiles()?.has(key) ?? false;
 }
@@ -104,10 +111,6 @@ export function dataResourceURL(path: string): string {
   const runtime = runtimeResourceURL(path);
   if (runtime !== path) return runtime;
   const digest = dataHash(path);
-  if (digest && dataIdentity()?.version === 2) {
-    const [base, suffix] = splitPath(path);
-    return base.slice(0, -5) + '.' + digest + '.json' + suffix;
-  }
   const id = digest || staticBundleId();
   if (!id) return path;
   const hashAt = path.indexOf('#');

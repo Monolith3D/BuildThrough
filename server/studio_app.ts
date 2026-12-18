@@ -99,7 +99,7 @@ function configuredCatalogueStore(): CatalogueStore | null {
 }
 
 const SHARE_RUNTIME = ['builder.html', 'favicon.svg', 'builder/', 'core/', 'assets/', 'vendor/three/', PLUGINS_DIR];
-const SHARE_COMMON = [BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.libraryNames, BUILDER_FILES.rules, BUILDER_FILES.library];
+const SHARE_COMMON = [BUILDER_FILES.siteRegistry, BUILDER_FILES.settings, BUILDER_FILES.globalLook, BUILDER_FILES.libraryNames, BUILDER_FILES.rules, BUILDER_FILES.library];
 const SHARE_GLOBAL_LOOK = path.posix.basename(BUILDER_FILES.globalLook, '.json');
 const DEFAULT_GLOBAL_LOOK: Dict = { version: 2, _rev: 0, exposure: 1, env: 1, mats: {}, materialNames: {}, light: {}, lightV: 10, matV: 7 };
 function globalLookDoc(target: string): Dict | null {
@@ -726,8 +726,9 @@ class BuilderRequest {
     const three = threePackageFile(rel);
     if (three !== null) return three;
     const parts = rel.split('/').filter(Boolean);
+    if (rel === BUILDER_FILES.siteRegistry) return builderFile(appState.dataRoot, 'registry');
     if (rel.startsWith(DATA_DIR)) return BuilderRequest.dataFile(path.join(appState.dataRoot, ...parts));
-    return path.join(rel === BUILDER_FILES.registry ? appState.dataRoot : APP_DIR, ...parts);
+    return path.join(APP_DIR, ...parts);
   }
 
   private absentOptionalFiles(): string[] {

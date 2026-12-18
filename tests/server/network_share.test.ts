@@ -65,7 +65,7 @@ test('a network preview serves the runtime and the shared projects, and refuses 
     }
     assert.equal((await served.request('GET', '/variants/projects/kept/manifest.json')).body.toString(), '{"kept":true}', 'the shared project is read from its own folder');
     assert.deepEqual((await served.request('GET', '/')).body, (await served.request('GET', '/builder.html')).body, 'the bare address is the Builder page');
-    const registry = (await served.request('GET', '/core/datasets.registry.json')).json.datasets as Dict;
+    const registry = (await served.request('GET', '/variants/_registry/datasets.json')).json.datasets as Dict;
     assert.deepEqual(Object.keys(registry), ['alpha', 'kept'], 'the registry lists the shared projects only');
     const settings = (await served.request('GET', '/load-settings')).json.doc as Dict;
     assert.deepEqual(settings.projectAvailability, { alpha: true, kept: true }, 'local settings reach it for the shared projects only');
@@ -130,7 +130,7 @@ test('serve.ts on another host is a read-only network preview, and --share names
     assert.doesNotMatch(preview.output, /wifi/, 'no companion unless its port is asked for');
     const at = (target: string, init?: RequestInit): Promise<number> => fetch(`http://127.0.0.1:${preview.port}${target}`, init).then(reply => reply.status);
     assert.equal(await at('/builder.html'), 200);
-    assert.equal(await at('/core/datasets.registry.json'), 200);
+    assert.equal(await at('/variants/_registry/datasets.json'), 200);
     assert.equal(await at('/package.json'), 403);
     assert.equal(await at('/admin/reload', { method: 'POST' }), 403);
   } finally {
