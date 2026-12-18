@@ -292,8 +292,8 @@ test('the stage tracker', () => {
   assert.match(styles,/\.guidetile \.body::before\{ background-image:url\("data:image\/svg\+xml,[^}]*rx='1\.5'[^}]*rx='2'/,'Guided setup uses discrete rounded SVG bars instead of gradient smears');
   assert.match(styles,/\.cfgtile \.body::before\{ background-image:url\("data:image\/svg\+xml,[^}]*x='11' y='0' width='6' height='9' rx='2'/,'Configure uses the concept slider-bar SVG geometry');
   assert.match(styles,/\.delivtile \.body::before\{ background-image:url\("data:image\/svg\+xml,[^}]*stroke-linejoin='round'/,'Download uses a crisp rounded SVG arrow geometry');
-  assert.match(styles,/\.stagetile\.ready::before\{[^}]*mask-composite:exclude;/,'the actionable tile carries the gradient rim');
-  assert.doesNotMatch(styles,/#projTiles|#projPanel|\.projtile|body\.projects/,'no project selection page is styled: the home page lists the projects');
+  assert.match(styles,/\.stagetile:is\(\.ready,\.projtile:not\(\.locked,\.linkonly\)\)::before\{[^}]*mask-composite:exclude;/,'the actionable tile carries the gradient rim');
+  assert.doesNotMatch(styles,/#projTiles|#projPanel|body\.projects/,'no project selection page is styled: the home page lists the projects');
   // NO SECOND LIST OF THE SAME LINKS: every linked file is on its own BOM row, and the package card closes with the
   // lines that say what the last package could not carry
   assert.doesNotMatch(shell,/id="filesSec"|id="filesList"/,'there is no Files card');

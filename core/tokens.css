@@ -7,7 +7,7 @@
   --bad:var(--m-ui-color-danger); --bad-rest:var(--m-ui-color-danger-rest); --bad-fill:var(--m-ui-color-danger-fill);
   --bad-press:rgba(239,83,80,.16);
   --m-ui-color-action:#d9d9d9; --m-ui-color-action-hover:#ebebeb; --m-ui-color-accent:#fafafa; --m-ui-color-link:#fafafa; --on-primary-rgb:21,21,21;
-  --m-ui-color-selection:rgba(var(--accent-rgb),.16); --m-ui-state-selected-border:var(--m-ui-color-accent); --m-ui-color-on-action:rgb(var(--on-primary-rgb));
+  --m-ui-color-selection:rgba(var(--accent-rgb),.16); --m-ui-state-selected-border:var(--m-ui-color-accent); --m-ui-state-hover:#262626; --m-ui-color-on-action:rgb(var(--on-primary-rgb));
   --accent-rgb:250,250,250; --accent-pale-rgb:255,255,255; --primary-rgb:217,217,217; --primary-hi-rgb:235,235,235; --lit:linear-gradient(180deg,#e0e0e0,#d0d0d0);
   --glow-rgb:147,147,147; --glow-edge-rgb:122,122,122; --strand-rgb:163,163,163; --strand-deep-rgb:100,100,100; --thumb-bg0:#f2f2f2; --thumb-bg1:#e6e6e6;
   --thumb-bg2:#d2d2d2; --plate-shade-rgb:39,39,39; --plate-ink-rgb:70,70,70; --plate-ink-deep-rgb:53,53,53; --plate-letter-rgb:30,30,30; --mock-centre:#151515;

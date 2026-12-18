@@ -377,6 +377,10 @@ test('a bundle ships a page, its thumbnail and the files it names, and never a m
   assert.match(downloadPageProblems({ ...page, thumbnail: 'variants/_downloads/tool/card.glb' }, 'tool').join(), /thumbnail must be an image/);
   assert.match(downloadPageProblems({ ...page, primer: { version: 2 } }, 'tool').join(), /primer:/);
   assert.match(downloadPageProblems({ ...page, files: [{ ...file, contents: [{ name: '' }] }] }, 'tool').join(), /contents must list/);
+  const repository = [{ label: 'Repository', href: 'https://example.com/tool' }];
+  assert.deepEqual(downloadPageProblems({ format: DOWNLOAD_PAGE_FORMAT, project: 'tool', label: 'Tool', links: repository }, 'tool'), [], 'a page with only links is a repository card');
+  assert.match(downloadPageProblems({ format: DOWNLOAD_PAGE_FORMAT, project: 'tool', label: 'Tool' }, 'tool').join(), /files or links/);
+  assert.match(downloadPageProblems({ ...page, links: [{ label: 'Repository', href: 'ftp://example.com' }] }, 'tool').join(), /links must list/);
 });
 
 test('buildSite captures a native card for an authored download page with card.glb and never copies the model into pages', async () => {
