@@ -1,7 +1,7 @@
 import { must } from './checked.js';
 import * as THREE from 'three';
 import { MODEL_STATE } from './state-model.js';
-import { scenePlacementMatrix } from './z-corner.js';
+import { scenePlacementMatrix } from './project-plugins.js';
 import { readSceneAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.js';
 import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence, SceneCells } from './scene-assets.js';
 import type { MeshLibrary } from './meshlib.js';
@@ -39,8 +39,8 @@ export function syncSceneAssetSeats(config:Record<string,unknown>):void{
   if(!doc||typeof doc!=='object') return;
   let changed=false;
   for(const {id,descriptor,asset} of loaded.get(doc)||[]){
-    const corner=scenePlacementMatrix(descriptor.placement,Number(config['build_x']??250),Number(config['build_y']??250));
-    for(const part of sceneOccurrences(id,descriptor,asset,corner)){
+    const placed=scenePlacementMatrix(descriptor.placement,config);
+    for(const part of sceneOccurrences(id,descriptor,asset,placed)){
       const entry=MODEL_STATE.registry.get('occ|'+part.occId);if(!entry) continue;
       const seat=new THREE.Vector3(must(part.m[3],'required scene asset value')*10,must(part.m[7],'required scene asset value')*10,must(part.m[11],'required scene asset value')*10);
       for(const mesh of entry.meshes){const previous=mesh.userData.seat as THREE.Vector3;if(!previous.equals(seat)){changed=true;mesh.position.add(seat.clone().sub(previous));previous.copy(seat);}}

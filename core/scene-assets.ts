@@ -1,3 +1,5 @@
+import type { ScenePlacement } from './project-plugins.js';
+
 export type SceneCells = Record<string, Record<string, 'need' | 'out'>>;
 interface SceneAssetPart {
   id: string;
@@ -25,7 +27,7 @@ export interface SceneAssetDescriptor {
   label: string;
   buildCells?: SceneCells;
   registration: number[];
-  placement?: { kind: 'z-corner'; corner: 'front_right' | 'front_left' | 'rear_left' | 'rear_right' } | { kind: 'rear-crossbar' };
+  placement?: ScenePlacement;
 }
 export interface SceneOccurrence extends SceneAssetPart {
   occId: string;
@@ -65,7 +67,7 @@ export function sceneAssetDescriptors(doc: unknown): Record<string, SceneAssetDe
     if (Object.keys(raw).some(key => !['kind', 'role', 'asset', 'label', 'buildCells', 'registration', 'placement'].includes(key))) throw new Error(`${id}: unknown scene asset field`);
     if (!slug.test(id) || raw.role !== 'narration' || !sceneAssetPath(raw.asset) || !String(raw.asset).endsWith('.json') || typeof raw.label !== 'string' || !raw.label.trim()) throw new Error(`scene asset descriptor ${id} is invalid`);
     sceneMatrix(raw.registration);
-    if (raw.placement !== undefined && (!isRecord(raw.placement) || (raw.placement.kind !== 'rear-crossbar' && (raw.placement.kind !== 'z-corner' || !['front_right', 'front_left', 'rear_left', 'rear_right'].includes(String(raw.placement.corner)))))) throw new Error(`${id}: unknown scene placement`);
+    if (raw.placement !== undefined && (!isRecord(raw.placement) || typeof raw.placement.kind !== 'string' || !raw.placement.kind)) throw new Error(`${id}: a scene placement names its kind`);
     if (raw.buildCells !== undefined) {
       if (!isRecord(raw.buildCells) || !Object.keys(raw.buildCells).length) throw new Error(`${id}: buildCells must name matrix cells`);
       for (const marks of Object.values(raw.buildCells)) if (!isRecord(marks) || !Object.keys(marks).length || Object.values(marks).some(m => m !== 'need' && m !== 'out')) throw new Error(`${id}: invalid buildCells`);
@@ -96,10 +98,10 @@ export function readSceneAsset(value: unknown): SceneAsset {
   return value as unknown as SceneAsset;
 }
 const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
-export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, cornerMatrix?: number[]): SceneOccurrence[] {
+export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, placementMatrix?: number[]): SceneOccurrence[] {
   const registration = sceneMatrix(d.registration);
-  if (d.placement && !cornerMatrix) throw new Error(`${id}: corner placement is required`);
-  const root = cornerMatrix ? sceneMultiply(sceneMatrix(cornerMatrix), registration) : registration;
+  if (d.placement && !placementMatrix) throw new Error(`${id}: its placement matrix is required`);
+  const root = placementMatrix ? sceneMultiply(sceneMatrix(placementMatrix), registration) : registration;
   return asset.parts.map(p => {
     const local = sceneMatrix(p.m);
     for (const i of [3, 7, 11]) local[i] = (local[i] as number) * 10;

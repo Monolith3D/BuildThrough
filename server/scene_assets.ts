@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { readSceneAsset, sceneAssetDescriptors, sceneOccurrences } from '../core/scene-assets.ts';
+import { readSceneAsset, sceneAssetDescriptors } from '../core/scene-assets.ts';
 import type { SceneAsset, SceneAssetDescriptor } from '../core/scene-assets.ts';
-import { scenePlacementMatrix } from '../core/z-corner.ts';
 import { sourceFile } from './project_files.ts';
 
 export interface SceneAssetReference { id:string; descriptor:SceneAssetDescriptor; asset:SceneAsset }
@@ -29,7 +28,4 @@ export function projectSceneAssets(root:string,base:string,selected?:ReadonlySet
     references.push({id,descriptor,asset});
   }
   return {files:[...files],references};
-}
-export function placedSceneAssets(references:SceneAssetReference[],params:Record<string,unknown>={}){
-  return references.flatMap(({id,descriptor,asset})=>sceneOccurrences(id,descriptor,asset,scenePlacementMatrix(descriptor.placement,Number(params['build_x']??250),Number(params['build_y']??250))));
 }

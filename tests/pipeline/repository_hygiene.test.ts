@@ -357,7 +357,7 @@ test('project, vendor and printer names are flagged across tracked text while ho
   const honest = [
     'const role = "printer-gantry";',
     'const axis = "gantry-y";',
-    'const include = "with_gantry";',
+    'const include = "with_gantry_tab";',
     'const gantrySize = 300;',
     '// Move the gantry of a printer along Y.',
     'import { x } from "./printer-gantry.js";',

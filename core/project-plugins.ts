@@ -131,10 +131,22 @@ export interface ContextGeneratorPlugin {
   prepareNode?: (host: ContextNodeHost) => Promise<void>;
 }
 
+export interface ScenePlacement {
+  kind: string;
+  [field: string]: unknown;
+}
+
+export interface ScenePlacementRule {
+  readonly kind: string;
+  problems?(placement: Readonly<ScenePlacement>): string[];
+  matrix(placement: Readonly<ScenePlacement>, config: Readonly<Record<string, unknown>>): number[];
+}
+
 const generators = new Map<string, GeneratorPlugin>();
 const scenes = new Map<string, SceneGeneratorPlugin>();
 const contextsById = new Map<string, ContextGeneratorPlugin>();
 const contextsByKind = new Map<string, ContextGeneratorPlugin>();
+const placements = new Map<string, ScenePlacementRule>();
 
 export function registerGeneratorPlugin(plugin: GeneratorPlugin): void {
   generators.set(plugin.id, plugin);
@@ -147,6 +159,23 @@ export function registerSceneGenerator(plugin: SceneGeneratorPlugin): void {
 }
 export const sceneGenerators = (phase?: SceneGeneratorPlugin['phase']): SceneGeneratorPlugin[] =>
   [...scenes.values()].filter(item => !phase || item.phase === phase);
+
+export function registerScenePlacement(rule: ScenePlacementRule): void {
+  placements.set(rule.kind, rule);
+}
+
+export function scenePlacementMatrix(placement: Readonly<ScenePlacement> | undefined, config: Readonly<Record<string, unknown>> = {}): number[] | undefined {
+  if (!placement) return undefined;
+  const rule = placements.get(placement.kind);
+  if (!rule) throw new Error(`no site plugin places scene assets of kind ${placement.kind}`);
+  const problems = rule.problems?.(placement) ?? [];
+  if (problems.length) throw new Error(`scene placement ${placement.kind}: ${problems.join('; ')}`);
+  const matrix = rule.matrix(placement, config);
+  if (!Array.isArray(matrix) || matrix.length !== 16 || !matrix.every(value => typeof value === 'number' && Number.isFinite(value))) {
+    throw new Error(`scene placement ${placement.kind} returned no 4 by 4 matrix`);
+  }
+  return matrix;
+}
 
 export function registerContextGenerator(plugin: ContextGeneratorPlugin): void {
   contextsById.set(plugin.id, plugin);

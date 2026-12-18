@@ -25,8 +25,7 @@ import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
 import { readSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
-import { scenePlacementMatrix } from '../../core/z-corner.js';
-import { contextGeneratorByKind } from '../../core/project-plugins.js';
+import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
 
 export { occurrenceRegistryKey };
 

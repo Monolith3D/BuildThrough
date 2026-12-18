@@ -1195,6 +1195,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const memberSpecs = fs.existsSync(membersFile) ? parseMemberSpecs(JSON.parse(fs.readFileSync(membersFile, 'utf8'))) : [];
   const generatedMembers = memberSpecs.length ? overlayGeneratedMembers(library, memberSpecs, await loadMemberSections(memberSpecs, rel => sourceJson<never>(rel))) : null;
   if (generatedMembers && (generatedMembers.missing.length || generatedMembers.fastenersMissing.length)) throw Error('Generated member geometry is incomplete: ' + JSON.stringify(generatedMembers));
+  await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
   const narration = await loadSceneAssetLibrary(input.smartObjects, sourceJson, rel => parseGlb(sourceBytes(rel)), library);
   const warn = console.warn;
   console.warn = () => undefined;
@@ -1225,7 +1226,6 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const selectedKeys = new Set(input.stepKeys);
   const steps = asList<Json>(seq.steps).map((s, i) => ({ s, i })).filter(({ s }) => typeof s.key === 'string' && selectedKeys.has(s.key));
   if (steps.length !== selectedKeys.size) throw Error('Unknown or duplicate requested step');
-  await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
   const stagesList = Object.values(asRecord(seq.stageTimelines)).map(asRecord);
   const hasSmart = stagesList.some(s => asList(s.smartObjects).length > 0);
   const hasDuplicates = stagesList.some(s => asList(s.narrationDuplicates).length > 0);

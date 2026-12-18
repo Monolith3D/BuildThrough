@@ -104,10 +104,21 @@ test('the cart build model leaves out fields no part depends on', async () => {
   const tied=must(cartBuildModelFromMatrix({axes,rows:[...parts,{kind:'option',optAxis:'y',optCode:'P',cells:{x:{B:'out'}}},{kind:'option',optAxis:'z',optCode:'N',cells:{y:{R:'out'}}}]},[]),'tied model');
   assert.equal(tied.count,8);
   const combined=must(cartBuildModelFromMatrix({
-    axes:[{id:'with_gantry',tab:'guide',values:[{code:'Y'},{code:'N'}]},...axes.map(axis=>({...axis,tab:axis.id==='x'?'guide':'frame'}))],
-    tabs:[{id:'guide',label:'Guide',include:'with_gantry'},{id:'frame',label:'Frame'}],
-    rows:[...parts,{kind:'option',optAxis:'z',optCode:'Y',when:{with_gantry:['Y']},cells:{x:{B:'out'}}}],
+    axes:[{id:'with_part_a',tab:'part-a',values:[{code:'Y'},{code:'N'}]},...axes.map(axis=>({...axis,tab:axis.id==='x'?'part-a':'part-b'}))],
+    tabs:[{id:'part-a',label:'Part A',include:'with_part_a',guide:true},{id:'part-b',label:'Part B'}],
+    rows:[...parts,{kind:'option',optAxis:'z',optCode:'Y',when:{with_part_a:['Y']},cells:{x:{B:'out'}}}],
   },['build:B']),'combined guide model');
   assert.equal(combined.count,2);
   assert.deepEqual([...must(combined.scope,'scope')('build:B')],[2],'the cart scope still addresses the guide field');
+  // The tab the tree marks as the guide tab decides, whatever its inclusion field is called.
+  const renamed=must(cartBuildModelFromMatrix({
+    axes:[{id:'with_other',tab:'part-a',values:[{code:'Y'},{code:'N'}]},...axes.map(axis=>({...axis,tab:axis.id==='x'?'part-a':'part-b'}))],
+    tabs:[{id:'part-a',label:'Part A',include:'with_other',guide:true},{id:'part-b',label:'Part B'}],
+    rows:[...parts,{kind:'option',optAxis:'z',optCode:'Y',when:{with_other:['Y']},cells:{x:{B:'out'}}}],
+  },['build:B']),'renamed guide model');
+  assert.equal(renamed.count,combined.count);
+  assert.deepEqual([...must(renamed.scope,'scope')('build:B')],[...must(combined.scope,'scope')('build:B')]);
+  // Without a guide tab every tab's choices count, as for a single tab without an inclusion field.
+  const unmarked=must(cartBuildModelFromMatrix({axes:axes.map(axis=>({...axis,tab:'part-a'})),tabs:[{id:'part-a',label:'Part A'}],rows:parts},[]),'unmarked model');
+  assert.equal(unmarked.count,must(cartBuildModelFromMatrix({axes,rows:parts},[]),'plain model').count);
 });

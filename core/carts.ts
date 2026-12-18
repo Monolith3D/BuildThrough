@@ -1,7 +1,7 @@
 import { rowSelected } from './matrix-selection-domain.js';
 import type { MatrixRow } from './matrix-selection-domain.js';
 import type { TimelineSequence, TimelineSegment, StepSet } from './stage-timeline.js';
-import { coupledAxisComponents, isIncludeField, matrixAxes, matrixBuildConfigs, matrixTabs, tabIncludeField, type BuildMatrix } from './build-lanes.js';
+import { coupledAxisComponents, isIncludeField, matrixAxes, matrixBuildConfigs, matrixTabs, type BuildMatrix } from './build-lanes.js';
 import { isRecord } from './doc-check.js';
 
 export interface CartEvent {
@@ -316,7 +316,7 @@ function partBuildTree(tree: BuildMatrix, scopes: readonly string[] | undefined)
 export function cartBuildModelFromMatrix(matrix: unknown, scopes?: readonly string[]): CartBuildModel | null {
   if (!matrix || typeof matrix !== 'object') return null;
   const combined = matrix as BuildMatrix;
-  const guideTab = matrixTabs(combined).find(tab => tabIncludeField(combined, tab) === 'with_gantry');
+  const guideTab = matrixTabs(combined).find(tab => tab.guide === true);
   const axesInGuide = guideTab ? matrixAxes(combined).filter(axis => axis.tab === guideTab.id && !isIncludeField(combined, axis.id)) : matrixAxes(combined);
   const ids = new Set(axesInGuide.map(axis => axis.id));
   const guide = guideTab ? { ...combined, axes: axesInGuide, rows: (combined.rows ?? []).filter(row => row.kind !== 'option' || ids.has(row.optAxis ?? '')) } : combined;

@@ -44,7 +44,7 @@ export interface MatrixDimension {
   tabs?: string[];
   surface?: string
 }
-export interface MatrixTab { id: string; label: string; include?: string }
+export interface MatrixTab { id: string; label: string; include?: string; guide?: boolean }
 export interface BuildMatrix {
   axes?: MatrixAxis[];
   rows?: MatrixRow[];

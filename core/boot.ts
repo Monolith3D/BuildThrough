@@ -261,6 +261,8 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
       await belts.loadBeltDescriptorData(smartObjectDoc, String(PROJECT_STATE.DS.base || ''), url => fetchRequiredJson<unknown>(url, 'Belt paths'));
       owned();
     }
+    await loadSitePlugins();
+    owned();
     const narration = await loadSceneAssetLibrary(smartObjectDoc, url => fetchRequiredJson<unknown>(url, 'Scene asset'), url => loadProjectModel(loader, PROJECT_STATE.DS, url), library);
     owned();
     const sceneEntries = entries.map(([key, variant]) => [key, { ...variant, parts: [...(variant.parts || []), ...narration] }] as [string, typeof variant]);
