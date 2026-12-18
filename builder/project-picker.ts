@@ -367,7 +367,7 @@ export function renderProjectPicker(items: PickItem[]): void {
       const action = selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : locked ? 'Locked' : START;
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
       const status = projectStatusLabel(item.project || item.id);
-      const tile = wireActionTile(tileEl({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: esc(action), ...(status ? { chip: status } : {}) }),
+      const tile = wireActionTile(tileEl({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: esc(action), ...(status ? { chip: esc(status) } : {}) }),
         () => {
           if (selecting) {
             picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items)
