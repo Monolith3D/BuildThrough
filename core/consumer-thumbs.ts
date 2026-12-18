@@ -11,7 +11,7 @@ import { at, must } from './checked.js';
 import { fitAll, fitSamples, fitStagePreview, fitTo } from './consumer-fit.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { projectPictureDir, useCam } from './camera-fit.js';
-import { PROJECT_TILE_COVER } from './constants.js';
+import { PROJECT_CARD_H, PROJECT_CARD_W, PROJECT_TILE_COVER } from './constants.js';
 import { showOverlayLayers } from './project-plugins.js';
 import { routeConfigCode } from './builder-route.js';
 import { applyLight } from './appearance.js';
@@ -25,9 +25,6 @@ import { applyReferenceFov } from './reference-frame.js';
 import { paintRenderOverThumbnailBackdrop } from './thumb-backdrop.js';
 import { createThumbCaptureTarget, type ThumbCaptureTarget } from './thumb-target.js';
 
-const THUMB_W = 800;
-const THUMB_H = 450;
-const TILE_CROP_ASPECT = 4 / 3;
 const STORED_PREFIX = 'monolith-stage-covers|';
 interface ThumbnailJob { g: string; end: number; thumbnail: number }
 type ViewCopy = { enabled: boolean; fullWidth: number; fullHeight: number; offsetX: number; offsetY: number; width: number; height: number };
@@ -349,9 +346,9 @@ export function captureConfiguredBuildThumb(): string {
     if (!ST.renderer || !ST.scene || !ST.camera || !ST.controls) throw new Error('3D view is not ready');
     useCam(ST.cameraP);
     const { renderer, camera, controls } = ST;
-    const { cv, ctx } = makeCanvas(THUMB_W, THUMB_H);
-    const { ctx: fgCtx } = makeCanvas(THUMB_W, THUMB_H);
-    const target = createThumbCaptureTarget(renderer, THUMB_W, THUMB_H);
+    const { cv, ctx } = makeCanvas(PROJECT_CARD_W, PROJECT_CARD_H);
+    const { ctx: fgCtx } = makeCanvas(PROJECT_CARD_W, PROJECT_CARD_H);
+    const target = createThumbCaptureTarget(renderer, PROJECT_CARD_W, PROJECT_CARD_H);
     const oldTarget = renderer.getRenderTarget();
     const oldClear = new THREE.Color();
     renderer.getClearColor(oldClear);
@@ -365,11 +362,11 @@ export function captureConfiguredBuildThumb(): string {
     const oldView = persp?.view ? { ...persp.view } : null;
     const restoreLayers = showOverlayLayers(camera);
     try {
-      ST.fitAspect = THUMB_W / THUMB_H;
+      ST.fitAspect = PROJECT_CARD_W / PROJECT_CARD_H;
       if (persp) {
         persp.clearViewOffset?.();
-        persp.aspect = THUMB_W / THUMB_H;
-        applyReferenceFov(persp, THUMB_W / THUMB_H);
+        persp.aspect = PROJECT_CARD_W / PROJECT_CARD_H;
+        applyReferenceFov(persp, PROJECT_CARD_W / PROJECT_CARD_H);
         persp.updateProjectionMatrix();
       }
       renderer.setClearColor(0x000000, 0);
@@ -377,22 +374,12 @@ export function captureConfiguredBuildThumb(): string {
       ST.spreadRoot.updateMatrixWorld(true);
       const samples = fitSamples(undefined, { asIs: true });
       if (!samples.pts.length) throw new Error('project thumbnail has nothing visible to frame in this build');
-      ST.fitAspect = TILE_CROP_ASPECT;
-      if (persp) {
-        persp.aspect = TILE_CROP_ASPECT;
-        persp.updateProjectionMatrix();
-      }
       fitTo(samples, projectPictureDir(String(PROJECT_STATE.projKey || '')), 1, { cover: PROJECT_TILE_COVER, normalized: false });
       frameProjectedSamples(samples.pts, persp || camera, controls, PROJECT_TILE_COVER);
-      ST.fitAspect = THUMB_W / THUMB_H;
-      if (persp) {
-        persp.aspect = THUMB_W / THUMB_H;
-        persp.updateProjectionMatrix();
-      }
       applyLight();
       const buffer = target.capture(ST.scene, camera);
       if (thumbBufferIsBlank(buffer)) throw new Error('project thumbnail capture produced an empty frame');
-      paintRenderOverThumbnailBackdrop(ctx, fgCtx, buffer, THUMB_W, THUMB_H);
+      paintRenderOverThumbnailBackdrop(ctx, fgCtx, buffer, PROJECT_CARD_W, PROJECT_CARD_H);
       return cv.toDataURL('image/jpeg', 0.88);
     } finally {
       renderer.setRenderTarget(oldTarget);

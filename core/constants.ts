@@ -14,6 +14,7 @@ export const STATIC_FACE_FIT_M=1.9;
 
 export const HOME_FIT_COVER=0.87;
 export const PROJECT_TILE_COVER=0.87;
+export const PROJECT_CARD_W=1200, PROJECT_CARD_H=900;
 
 export const CONFIGURE_FRAMES_THE_TURN=true;
 

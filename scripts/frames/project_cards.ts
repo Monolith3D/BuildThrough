@@ -39,7 +39,6 @@ export async function captureCard(base: string, code: string): Promise<{ image: 
 }
 
 export async function captureModelCard(base: string, modelUrl: string, dirVec: readonly number[] | null, materialMap: Readonly<Record<string, string>> | null): Promise<{ image: string }> {
-  const W = 800, H = 450, TILE_CROP_ASPECT = 4 / 3;
   const THREE = await import('three');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { ST } = await import(base + 'core/state.js') as typeof import('../../core/state.ts');
@@ -51,7 +50,7 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   const { configureIso, useCam } = await import(base + 'core/camera-fit.js') as typeof import('../../core/camera-fit.ts');
   const { fitTo } = await import(base + 'core/consumer-fit.js') as typeof import('../../core/consumer-fit.ts');
   const { frameProjectedSamples, thumbBufferIsBlank } = await import(base + 'core/consumer-thumbs.js') as typeof import('../../core/consumer-thumbs.ts');
-  const { PROJECT_TILE_COVER } = await import(base + 'core/constants.js') as typeof import('../../core/constants.ts');
+  const { PROJECT_CARD_H: H, PROJECT_CARD_W: W, PROJECT_TILE_COVER } = await import(base + 'core/constants.js') as typeof import('../../core/constants.ts');
   const { applyReferenceFov } = await import(base + 'core/reference-frame.js') as typeof import('../../core/reference-frame.ts');
   const { paintRenderOverThumbnailBackdrop } = await import(base + 'core/thumb-backdrop.js') as typeof import('../../core/thumb-backdrop.ts');
   const { createThumbCaptureTarget } = await import(base + 'core/thumb-target.js') as typeof import('../../core/thumb-target.ts');
@@ -125,19 +124,12 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   applyReferenceFov(persp, W / H);
   persp.updateProjectionMatrix();
   ST.renderer.setClearColor(0x000000, 0);
-
-  ST.fitAspect = TILE_CROP_ASPECT;
-  persp.aspect = TILE_CROP_ASPECT;
-  persp.updateProjectionMatrix();
+  ST.fitAspect = W / H;
   const dir = dirVec && dirVec.length === 3 && dirVec.some(n => n !== 0)
     ? new THREE.Vector3(dirVec[0], dirVec[1], dirVec[2]).normalize()
     : configureIso();
   fitTo({ pts }, dir, 1, { cover: PROJECT_TILE_COVER, normalized: false });
   frameProjectedSamples(pts, persp, ST.controls, PROJECT_TILE_COVER);
-
-  ST.fitAspect = W / H;
-  persp.aspect = W / H;
-  persp.updateProjectionMatrix();
   applyLight();
 
   const target = createThumbCaptureTarget(ST.renderer, W, H);
