@@ -37,6 +37,8 @@ export interface DialogShell {
 const SHARE_ROUTE_VIEWS = new Set(['projects', 'builder', 'guide', 'config', 'deliv', 'preview']);
 const BUILDER_HTML_RE = /(^|\/)builder\.html$/i;
 let dlgSeq = 0;
+const openDialogs = new Set<() => void>();
+export const dismissDialogs = (): void => { [...openDialogs].forEach(dismiss => { dismiss(); }); };
 
 export const DIALOG_BUTTON_TYPES = Object.freeze({ cancel: 'cancel', neutral: 'neutral', primary: 'primary', danger: 'danger' });
 const ROLE_CLASS: Record<string, string> = { cancel: 'dcancel', neutral: 'dneutral', primary: 'dok', danger: 'dok danger' };
@@ -159,6 +161,7 @@ export function dialogShell(innerHTML: string, dlgClass = '', onDismiss?: (() =>
   const close = () => {
     if (closing || !back.parentNode) return;
     closing = true;
+    openDialogs.delete(dismiss);
     closeHooks.splice(0).forEach(fn => { try { fn(); } catch {} });
     back.dataset.closing = '1';
     exitDialogMode(modeId, { closing: true });
@@ -171,6 +174,7 @@ export function dialogShell(innerHTML: string, dlgClass = '', onDismiss?: (() =>
     }, 160);
   };
   const dismiss = () => { if (onDismiss) onDismiss(); else close(); };
+  openDialogs.add(dismiss);
   enterDialogMode(modeId, {
 onKey: e => {
       if (e.key === 'Tab') {
@@ -273,7 +277,7 @@ export async function genQrSvg(url: string) {
 
 export function shareDialog(opts: { url?: (withProgress: boolean) => string; route?: ShareRouteOptions } = {}) {
   let shown = false, qrTok = 0;
-  const url = () => typeof opts.url === 'function' ? opts.url(false) : shareLink(false, opts.route || {});
+  const address = typeof opts.url === 'function' ? opts.url(false) : shareLink(false, opts.route || {}), url = () => address;
   const drawQr = () => {
     card.classList.remove('qrhidden');
     card.innerHTML = '<span class="qrslot">Generating&hellip;</span>';

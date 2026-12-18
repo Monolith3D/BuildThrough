@@ -34,7 +34,7 @@ async function buildWithProgress(): Promise<Page> {
   if (await page.locator('.dok').isVisible()) await page.locator('.dok').click()
   await page.locator('#pvTitle').waitFor({state: 'visible'})
   await page.waitForFunction(() => ['Play', 'Replay'].includes(document.getElementById('playLbl')?.textContent?.trim() ?? ''))
-  await page.waitForFunction(() => Object.keys(JSON.parse(sessionStorage.getItem('monolith_builder_progress_v2') || '{}').builds || {}).length > 0)
+  await page.waitForFunction(() => Object.keys((JSON.parse(sessionStorage.getItem('monolith_builder_progress_v2') || '{}') as {builds?: Record<string, unknown>}).builds || {}).length > 0)
   await page.locator('#pvExitTop').click()
   await page.locator('#buildTiles .cfgtile').waitFor({state: 'visible'})
   return page
@@ -66,7 +66,7 @@ test('a refresh in Configure still asks before a changed build replaces the guid
     await switchDialog(page).locator('.dthird').click()
     await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
     assert.equal(codeOf(page.url()), started, 'Discard changes goes back to the build with the progress')
-    const kept = await page.evaluate(() => Object.keys(JSON.parse(sessionStorage.getItem('monolith_builder_progress_v2') || '{}').builds || {}))
+    const kept = await page.evaluate(() => Object.keys((JSON.parse(sessionStorage.getItem('monolith_builder_progress_v2') || '{}') as {builds?: Record<string, unknown>}).builds || {}))
     assert.deepEqual(kept, [started], 'and its progress is kept')
   } finally { await page.context().close() }
 })
@@ -79,5 +79,22 @@ test('browser Back closes the Switch build question of the configuration it left
     await switchDialog(page).waitFor({state: 'visible'})
     await page.goBack()
     await switchDialog(page).waitFor({state: 'detached', timeout: 5_000})
+  } finally { await page.context().close() }
+})
+
+test('Done without a change, and after a refresh, asks nothing', async () => {
+  const page = await buildWithProgress()
+  try {
+    for (const refresh of [false, true]) {
+      await page.locator('#buildTiles .cfgtile').click()
+      await page.locator('#cfgDone').waitFor({state: 'visible'})
+      if (refresh) {
+        await page.reload()
+        await page.locator('#cfgDone').waitFor({state: 'visible'})
+      }
+      await page.locator('#cfgDone').click()
+      await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
+      assert.equal(await switchDialog(page).count(), 0)
+    }
   } finally { await page.context().close() }
 })
