@@ -264,3 +264,28 @@ test('a site that names a project order shows those projects first, in that orde
   assert.deepEqual(ids(['panels', 'gone', 'gamma', 'panels']), ['panels', 'gamma', 'frame', 'beta', 'alpha'], 'unknown and repeated names change nothing');
   assert.deepEqual(ids('alpha'), ['frame', 'panels', 'beta', 'alpha', 'gamma'], 'an order that is not a list is ignored');
 });
+
+test('a printer part card stands for its own project, and the motion made for one printer for the project it comes from', async () => {
+  const picker = await import('../builder/project-picker.js');
+  const { PROJECTS } = await import('./projects.js');
+  const { DATASETS } = await import('./datasets.js');
+  PROJECTS['mounted'] = { label: 'Mounted', sets: [] };
+  PROJECTS['base-a'] = { label: 'Base A', sets: ['base-a'] };
+  DATASETS['base-a'] = { id: 'base-a', base: 'projects/base-a/', printer: { id: 'base-a', label: 'Base A', role: 'frame', source: 'motion-project' } } as never;
+  try {
+    const parts = [
+      { id: 'motion', label: 'Motion', note: '', fields: ['with_motion'], requires: [], perPrinter: true },
+      { id: 'frame', label: 'Frame', note: '', fields: ['with_frame'], requires: [] },
+      { id: 'mounted', label: 'Mounted', note: '', fields: ['with_mounted'], requires: [], project: 'mounted' },
+    ];
+    const items = picker.pickItems({ 'base-a': { label: 'Base', printer: 'Base', parts } }, ['mounted']);
+    const by = (id: string) => items.find(item => item.id === id) ?? assert.fail(id);
+    assert.equal(by('base-a-motion').presents, 'motion-project');
+    assert.equal(by('mounted').presents, 'mounted');
+    assert.equal(by('frame').presents, undefined, 'a part of no project stands for none');
+  } finally {
+    delete PROJECTS['mounted'];
+    delete PROJECTS['base-a'];
+    delete DATASETS['base-a'];
+  }
+});

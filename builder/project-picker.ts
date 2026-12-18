@@ -52,7 +52,8 @@ interface PickItem {
   opens?: string;
   openWithRequired?: boolean;
   excludes?: string[];
-  links?: CardLink[]
+  links?: CardLink[];
+  presents?: string
 }
 
 let bases: Bases = {}, allItems: PickItem[] = [];
@@ -101,10 +102,11 @@ export function pickItems(all: Bases, projects: string[] = [], pages: PageTile[]
     }
     const project = part.project && PROJECTS[part.project] ? part.project : '';
     const opens = part.openWithRequired ? '' : project;
+    const presents = project || (part.perPrinter ? String(datasetFor(base)?.printer?.source || '') : '');
     items.push({
       id: part.perPrinter ? `${base}-${part.id}` : part.id, label: part.perPrinter ? `${part.label} for ${record.printer}` : part.label, note: part.note,
       cover: project ? thumbnailUrl(String(datasetFor(project)?.base || ''), 0) : partCoverUrl(base, part.id), part: part.id, bases: [base], requires: part.requires,
-      ...(opens ? { opens } : {}), ...(part.openWithRequired ? { openWithRequired: true } : {}), ...(part.excludes?.length ? { excludes: part.excludes } : {}),
+      ...(opens ? { opens } : {}), ...(presents ? { presents } : {}), ...(part.openWithRequired ? { openWithRequired: true } : {}), ...(part.excludes?.length ? { excludes: part.excludes } : {}),
     });
   }
   const sources = new Set([...Object.keys(all).map(b => datasetFor(b)?.printer?.source || ''), ...Object.values(all).flatMap(r => (r.parts || []).map(p => p.project || ''))]);
@@ -128,7 +130,8 @@ export function orderedItems(items: PickItem[], order: unknown): PickItem[] {
   return items.map((item, index) => ({ item, index })).sort((a, b) => at(a.item) - at(b.item) || a.index - b.index).map(({ item }) => item);
 }
 
-const cardLinksOf = (item: PickItem): CardLink[] => item.links || cardLinks(SETTINGS_STATE.BUILDER_SETTINGS?.projectPresentation?.[item.project || item.id]?.['links']);
+const presentedBy = (item: PickItem): string => item.project || item.presents || item.id;
+const cardLinksOf = (item: PickItem): CardLink[] => item.links || cardLinks(SETTINGS_STATE.BUILDER_SETTINGS?.projectPresentation?.[presentedBy(item)]?.['links']);
 const commonBases = (picked: PickItem[]): string[] | null =>
   picked.filter(i => !i.project).reduce<string[] | null>((acc, i) => (acc ?? i.bases).filter(b => i.bases.includes(b)), null);
 export const pickerCrumbs = (labels: string[], printer: string, label: string): SelectorCrumb[] =>
@@ -380,7 +383,7 @@ export function renderProjectPicker(items: PickItem[]): void {
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
       const actions = (action ? `<button type="button" class="pv-open"${locked ? ' disabled' : selecting ? ` aria-pressed="${on}"` : ''}>${action}</button>` : '')
         + cardLinksOf(item).map(link => `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`).join('');
-      const status = projectStatusLabel(item.project || item.id);
+      const status = projectStatusLabel(presentedBy(item));
       const tile = tileEl({ cls: 'stagetile projtile' + (item.links ? ' linkonly' : locked ? ' locked' : ''), coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: actions, ...(status ? { chip: esc(status) } : {}) });
       if (action && !locked) tile.addEventListener('click', e => {
         if ((e.target as Element).closest('a')) return;
@@ -404,7 +407,7 @@ export function renderProjectPicker(items: PickItem[]): void {
     }
     host.classList.toggle('selecting', selecting);
     if (refocus) {
-      host.querySelector<HTMLElement>(`[data-item="${refocus}"] .pv-open`)?.focus();
+      host.querySelector<HTMLElement>(`[data-item="${refocus}"] .pv-open`)?.focus({ preventScroll: true });
       refocus = '';
     }
     try {
