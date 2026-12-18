@@ -104,21 +104,22 @@ test('an empty field keeps the size in effect, never the default', async () => {
   } finally { await page.close(); }
 });
 
-test('a size that cannot be read is refused with a plain message and holds Done', async () => {
+test('a size that cannot be read is refused with a plain message, the size in effect stays, and Done waits once', async () => {
   const page = await sizePage();
+  const hold = () => page.evaluate(() => (window as unknown as { holdForUnreadSize: () => boolean }).holdForUnreadSize());
   try {
     await type(page, '30 cm', 'Done');
     assert.equal(await size(page), 325, 'the size in effect stays');
-    assert.equal(await field(page).inputValue(), '30 cm', 'what was typed stays in view to be corrected');
-    assert.equal(await field(page).getAttribute('aria-invalid'), 'true');
+    assert.equal(await field(page).inputValue(), '325', 'the field shows the size in effect again');
     assert.equal(await note(page).innerText(), 'Type a number of mm, for example 325.');
-    assert.equal(await page.evaluate(() => (window as unknown as { holdForUnreadSize: () => boolean }).holdForUnreadSize()), true, 'Done waits');
+    assert.equal(await hold(), true, 'Done waits so the message is seen');
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('stepin')), true, 'and points at the field');
+    assert.equal(await note(page).isVisible(), true, 'the message stays');
+    assert.equal(await hold(), false, 'a second Done goes on with the size in effect');
     await type(page, '310', 'Enter');
     assert.equal(await size(page), 310);
-    assert.equal(await field(page).getAttribute('aria-invalid'), null);
     assert.equal(await note(page).isVisible(), false);
-    assert.equal(await page.evaluate(() => (window as unknown as { holdForUnreadSize: () => boolean }).holdForUnreadSize()), false, 'Done goes on');
+    assert.equal(await hold(), false);
   } finally { await page.close(); }
 });
 

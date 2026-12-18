@@ -10,7 +10,7 @@ import { cfgDetail, cfgDetailId } from './config-detail.js';
 import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
-import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, stepDimension, unstoredSizeText } from './dimensions.js';
+import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
 import { contributorProblems } from './contributors.js';
 import { runCommand } from './app-control.js';
 import { pluginConfigNotices } from './project-plugins.js';
@@ -302,9 +302,19 @@ export function mkStepper(dim: MatrixDimension, value: number, onSet: (value: nu
   input.setAttribute('pattern', '[0-9]*');
   input.setAttribute('aria-label', name);
   input.value = String(clampDimension(dim, value));
+  w.dataset.value = input.value;
   box.appendChild(input);
   if (dim.unit) box.appendChild(mkEl('em', undefined, dim.unit));
-  const active = () => w._dim || dim, read = () => clampDimension(active(), input.value);
+  const note = mkEl('span', 'csnote');
+  note.setAttribute('role', 'status');
+  note.hidden = true;
+  const say = (text: string, refused = false) => {
+    note.textContent = text;
+    note.hidden = !text;
+    if (refused) note.dataset.refused = '1'; else delete note.dataset.refused;
+    delete note.dataset.held;
+  };
+  const active = () => w._dim || dim, read = () => clampDimension(active(), readTypedDimension(active(), input.value) ?? Number(w.dataset.value));
   const ends = () => {
     const cur = active();
     const now = read();
@@ -313,9 +323,11 @@ export function mkStepper(dim: MatrixDimension, value: number, onSet: (value: nu
     down.disabled = locked || now <= cur.min;
     up.disabled = locked || now >= cur.max;
   };
-  const commit = (next: number) => {
+  const commit = (next: number, why = '') => {
     const settled = clampDimension(active(), next);
     input.value = String(settled);
+    w.dataset.value = input.value;
+    say(why);
     ends();
     setConfiguration('cfgDetailKey', '');
     syncCfgDetailDrawers(target);
@@ -330,12 +342,25 @@ export function mkStepper(dim: MatrixDimension, value: number, onSet: (value: nu
   };
   arm(down, 'stepdn', '−', 'Decrease', -1);
   arm(up, 'stepup', '+', 'Increase', 1);
-  input.addEventListener('change', () => commit(read()));
-  input.addEventListener('blur', () => commit(read()));
+  const typed = () => {
+    const text = input.value.trim();
+    if (text === w.dataset.value) return;
+    const cur = active(), unit = cur.unit ? ' ' + cur.unit : '', wanted = text ? readTypedDimension(cur, text) : null;
+    input.value = w.dataset.value || '';
+    if (wanted === null) {
+      say(text ? `Type a number${cur.unit ? ' of ' + cur.unit : ''}, for example ${w.dataset.value}.` : '', !!text);
+      return;
+    }
+    const settled = clampDimension(cur, wanted);
+    commit(settled, wanted < cur.min || wanted > cur.max ? `${name} goes from ${cur.min} to ${cur.max}${unit}.`
+      : settled !== Math.round(wanted) ? `${name} comes in steps of ${cur.step}${unit}.` : '');
+  };
+  input.addEventListener('change', typed);
+  input.addEventListener('blur', typed);
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault?.();
-      commit(read());
+      typed();
       return;
     }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -347,8 +372,17 @@ export function mkStepper(dim: MatrixDimension, value: number, onSet: (value: nu
   seg.appendChild(box);
   seg.appendChild(up);
   w.appendChild(seg);
+  w.appendChild(note);
   ends();
   return w;
+}
+
+export function holdForUnreadSize(): boolean {
+  const note = typeof document === 'undefined' ? null : document.querySelector<HTMLElement>('.cs .csnote[data-refused="1"]:not([data-held])');
+  if (!note) return false;
+  note.dataset.held = '1';
+  note.closest('.cs')?.querySelector<HTMLInputElement>('.stepin')?.focus();
+  return true;
 }
 
 function syncStepper(cell: HTMLElement, dim: MatrixDimension, value: number, applies = true) {
@@ -359,7 +393,15 @@ function syncStepper(cell: HTMLElement, dim: MatrixDimension, value: number, app
   const settled = clampDimension(dim, value);
   const text = String(settled);
   const locked = !applies || dim.min >= dim.max;
-  if (field.value !== text) field.value = text;
+  cell.dataset.value = text;
+  if (field.value !== text) {
+    field.value = text;
+    const note = htmlEl(cell.querySelector('.csnote'));
+    if (note) {
+      note.hidden = true;
+      delete note.dataset.refused;
+    }
+  }
   field.disabled = locked;
   cell.dataset.applies = applies ? '1' : '0';
   cell.dataset.locked = dim.min >= dim.max ? '1' : '0';

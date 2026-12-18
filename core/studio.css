@@ -575,6 +575,8 @@
   .cfg-selector .cfgdt b{ color:var(--link); font:600 11px/1.3 var(--mono); font-variant-numeric:tabular-nums; min-width:0; max-width:18ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .cfg-selector .cfgdi, .cfg-selector .cfgdb{ font-size:var(--m-ui-type-meta); line-height:1.5; }
   .cfg-selector .cfgdb{ margin-top:5px; color:var(--txt); }
+  .cfg-selector .csnote{ font-size:11px; line-height:1.45; color:var(--muted); }
+  .cfg-selector .csnote[hidden]{ display:none; }
   .cfg-selector .cfgdn{ margin-top:6px; font-size:11px; line-height:1.45; color:var(--muted); border-left:2px solid rgba(var(--accent-rgb),.42); padding-left:8px; }
   .cfg-selector .cfgcopybar{ display:flex; justify-content:flex-end; margin-top:8px; }
   .cfg-selector .cfgcopyedit{ appearance:none; border:1px solid var(--line); background:rgba(255,255,255,.025); color:var(--muted); border-radius:var(--r-control); padding:3px 8px; font:600 var(--label-size)/1.2 var(--font); cursor:pointer; }

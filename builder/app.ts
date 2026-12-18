@@ -35,7 +35,7 @@ import { loadMatrix, type BuildSpec } from '../core/build-resolve.js';
 import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normalizeCfg } from '../core/config-resolve.js';
 import { confirmDialog, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
-import { buildConfigPanel, repositionThumbs } from '../core/config-ui.js';
+import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/config-ui.js';
 import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { configureSizingBoxKey } from '../core/configure-sizing.js';
@@ -614,6 +614,7 @@ function toggleConfigureShowcase() {
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }
 async function finishConfig() {
+  if (holdForUnreadSize()) return;
   const navigation = supersedeRoute(), action = await confirmConfigSwitch();
   if (action === 'keep' || !navigation.current() || !SURFACES_STATE.configOn) return;
   const selection = configCodeNow();

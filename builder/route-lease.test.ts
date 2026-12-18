@@ -85,7 +85,7 @@ test('finishConfig applies the exit after each wait only while nobody navigated 
     surfaces(); setSurfaces('configOn', true); setSurfaces('builderOn', false);
     const calls: string[] = [], confirm = deferred(), guide = deferred();
     const finish = runInNewContext('(' + shipped('finishConfig') + ')', {
-      ...owners, Error,
+      ...owners, Error, holdForUnreadSize: () => false,
       confirmConfigSwitch: () => confirm.promise, configCodeNow: () => 'CODE',
       ensureBuilderGuide: () => { calls.push('guide'); return guide.promise; },
       applyConfigExit: (action: string) => { calls.push('apply:' + action); },
