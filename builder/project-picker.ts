@@ -3,7 +3,7 @@ import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-tra
 import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
 import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type PartPin, type SelectorCrumb } from '../core/project-selector.js';
 import { mountStaticBuilderPage } from './shell.js';
-import { clearEl, escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl, wireActionTile } from '../core/primitives.js';
+import { clearEl, escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl } from '../core/primitives.js';
 import { THEME } from '../core/theme.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import { DATASETS } from '../core/datasets.js';
@@ -15,7 +15,7 @@ import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
 import { matrixAxes, matrixTabs, tabIncludeField } from '../core/build-lanes.js';
 import { must } from '../core/checked.js';
-import { DOWNLOADS_SURFACE, downloadPagePath, downloadPageProblems, type DownloadPage } from '../core/download-page.js';
+import { DOWNLOADS_SURFACE, cardLinks, downloadPagePath, downloadPageProblems, type CardLink, type DownloadPage } from '../core/download-page.js';
 import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { listPhrase } from '../core/util.js';
@@ -23,7 +23,6 @@ import { listPhrase } from '../core/util.js';
 const BASES_INDEX = 'variants/_printers/bases.local.json', PARTS_DIR = 'variants/_printers/parts/';
 const PENDING = 'monolith.pendingIncludes';
 const PENDING_SIZE = 'monolith.pendingSize';
-const START = 'Get started';
 interface BasePart {
   id: string;
   label: string;
@@ -40,7 +39,7 @@ interface BasePart {
 }
 interface BaseRecord { label: string; printer: string; parts?: BasePart[] }
 type Bases = Record<string, BaseRecord>;
-type PageTile = Pick<DownloadPage, 'project' | 'label' | 'intro' | 'thumbnail'>;
+type PageTile = Pick<DownloadPage, 'project' | 'label' | 'intro' | 'thumbnail' | 'links' | 'files' | 'configure'>;
 interface PickItem {
   id: string;
   label: string;
@@ -52,7 +51,8 @@ interface PickItem {
   project?: string;
   opens?: string;
   openWithRequired?: boolean;
-  excludes?: string[]
+  excludes?: string[];
+  links?: CardLink[]
 }
 
 let bases: Bases = {}, allItems: PickItem[] = [];
@@ -113,7 +113,10 @@ export function pickItems(all: Bases, projects: string[] = [], pages: PageTile[]
     const ds = datasetFor(project), base = String(ds?.base || '');
     items.push({ id: project, label: String(PROJECTS[project]?.label || ds?.label || project), note: String(ds?.description || ''), cover: base ? thumbnailUrl(base, 0) : '', part: '', bases: [], requires: [], project });
   }
-  for (const page of pages) items.push({ id: page.project, label: page.label, note: page.intro || '', cover: page.thumbnail ? runtimeResourceURL(page.thumbnail) : '', part: '', bases: [], requires: [], project: page.project });
+  for (const page of pages) {
+    const linkOnly = !page.configure && !page.files?.length;
+    items.push({ id: page.project, label: page.label, note: page.intro || '', cover: page.thumbnail ? runtimeResourceURL(page.thumbnail) : '', part: '', bases: [], requires: [], project: page.project, ...(linkOnly ? { links: cardLinks(page.links) } : {}) });
+  }
   return items;
 }
 
@@ -125,6 +128,7 @@ export function orderedItems(items: PickItem[], order: unknown): PickItem[] {
   return items.map((item, index) => ({ item, index })).sort((a, b) => at(a.item) - at(b.item) || a.index - b.index).map(({ item }) => item);
 }
 
+const cardLinksOf = (item: PickItem): CardLink[] => item.links || cardLinks(SETTINGS_STATE.BUILDER_SETTINGS?.projectPresentation?.[item.project || item.id]?.['links']);
 const commonBases = (picked: PickItem[]): string[] | null =>
   picked.filter(i => !i.project).reduce<string[] | null>((acc, i) => (acc ?? i.bases).filter(b => i.bases.includes(b)), null);
 export const pickerCrumbs = (labels: string[], printer: string, label: string): SelectorCrumb[] =>
@@ -370,26 +374,28 @@ export function renderProjectPicker(items: PickItem[]): void {
     }
     for (const item of items) {
       const on = picked.some(o => o.id === item.id);
-      const reason = selecting ? (on ? '' : lockReason(item, picked, items)) : lockReason(item, [], items);
+      const reason = item.links || on ? '' : lockReason(item, selecting ? picked : [], items);
       const locked = !!reason;
-      const action = selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : locked ? 'Locked' : START;
+      const action = item.links ? '' : selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : locked ? 'Locked' : 'Open';
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
+      const actions = (action ? `<button type="button" class="pv-open"${locked ? ' disabled' : selecting ? ` aria-pressed="${on}"` : ''}>${action}</button>` : '')
+        + cardLinksOf(item).map(link => `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`).join('');
       const status = projectStatusLabel(item.project || item.id);
-      const tile = wireActionTile(tileEl({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: esc(action), ...(status ? { chip: esc(status) } : {}) }),
-        () => {
-          if (selecting) {
-            picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items)
-              : !picked.length && item.openWithRequired ? requiredChain(item, items) ?? [item] : [...picked, item];
-            refocus = item.id;
-            draw();
-          }
-          else openItems([item]);
-        }, locked);
+      const tile = tileEl({ cls: 'stagetile projtile' + (item.links ? ' linkonly' : locked ? ' locked' : ''), coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: actions, ...(status ? { chip: esc(status) } : {}) });
+      if (action && !locked) tile.addEventListener('click', e => {
+        if ((e.target as Element).closest('a')) return;
+        if (selecting) {
+          picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items)
+            : !picked.length && item.openWithRequired ? requiredChain(item, items) ?? [item] : [...picked, item];
+          refocus = item.id;
+          draw();
+        }
+        else openItems([item]);
+      });
       tile.querySelector<HTMLImageElement>('.project-thumb')?.addEventListener('error', e => (e.target as HTMLElement).remove());
       tile.dataset.item = item.id;
       tile.classList.toggle('picked', on);
-      if (selecting) {
-        tile.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (selecting && action) {
         const check = Object.assign(document.createElement('span'), { className: 'pick-check' });
         check.setAttribute('aria-hidden', 'true');
         tile.querySelector('.cover')?.appendChild(check);
@@ -398,7 +404,7 @@ export function renderProjectPicker(items: PickItem[]): void {
     }
     host.classList.toggle('selecting', selecting);
     if (refocus) {
-      host.querySelector<HTMLElement>(`[data-item="${refocus}"]`)?.focus();
+      host.querySelector<HTMLElement>(`[data-item="${refocus}"] .pv-open`)?.focus();
       refocus = '';
     }
     try {

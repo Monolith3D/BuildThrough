@@ -34,6 +34,13 @@ export interface DownloadPage {
   links?: { label: string; href: string; note?: string }[];
 }
 
+export interface CardLink { label: string; href: string }
+const WEB = /^https?:\/\/\S+$/;
+export const cardLinks = (value: unknown): CardLink[] => !Array.isArray(value) ? [] : value.flatMap((link: unknown) => {
+  const { label, href } = (link && typeof link === 'object' ? link : {}) as Record<string, unknown>;
+  return typeof label === 'string' && label.trim() && typeof href === 'string' && WEB.test(href) ? [{ label, href }] : [];
+});
+
 export const downloadPagePath = (project: string): string => `${DOWNLOAD_PAGES_DIR}${project}.json`;
 export const downloadFilesDir = (project: string): string => `${DOWNLOAD_PAGES_DIR}${project}/`;
 
@@ -138,6 +145,8 @@ export function downloadPageProblems(doc: unknown, project: string): string[] {
       if (!valid) problems.push(`files[${at}].contents must list { name, note? } entries`);
     }
   });
-  if (configure === undefined && Array.isArray(files) && !files.length) problems.push('a page offers a configured bill of materials, files, or both');
+  const links = page['links'];
+  if (links !== undefined && (!Array.isArray(links) || cardLinks(links).length !== links.length)) problems.push('links must list { label, href } with http(s) addresses');
+  if (configure === undefined && Array.isArray(files) && !files.length && !cardLinks(links).length) problems.push('a page offers a configured bill of materials, files or links');
   return problems;
 }

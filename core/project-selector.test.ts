@@ -153,6 +153,9 @@ test('a page offered with no 3D model has a tile of its own, named by its page, 
     assert.deepEqual(listed.map(item => item.id), ['frame', 'paged'], 'the printer parts keep their tiles and order');
     assert.equal(listed[1]?.cover, 'variants/_downloads/paged/thumbnail.jpg', 'a download page thumbnail resolves as the picker tile cover');
     assert.equal(picker.lockReason(listed[1] ?? assert.fail('paged'), [listed[0] ?? assert.fail('frame')], listed), 'Opens on its own');
+    const links = [{ label: 'Repository', href: 'https://example.com/linked' }];
+    const linked = picker.pickItems({}, [], [page, { project: 'linked', label: 'Linked', links }]);
+    assert.deepEqual(linked.map(item => item.links), [undefined, links], 'a page with only links lists them as its card, a page with content opens');
   } finally {
     setSettings('BUILDER_SETTINGS', settings);
     globalThis.fetch = fetchBefore;
