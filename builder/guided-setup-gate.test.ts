@@ -247,6 +247,26 @@ test('Download stays a locked tile when deliverables are off and a withheld path
       assert.equal(findByClass(w.hosts.buildTiles,'delivtile').length, offered ? 1 : 0, offered ? 'a failed Download keeps its retry tile on a withheld path' : 'no Download tile while deliverables are off');
       assert.equal(/Download/.test(lead.textContent), offered, offered ? 'withheld copy points at Download' : 'withheld copy without Download names no Download');
     }
+
+    setSettings('BUILDER_SETTINGS', saved.settings);
+    setSequence('SEQ', {steps:[], groups:[], roleGroup:{}});
+    setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:true,provenance:false}}));
+    setBuilderDocs('_deliv', {bom:{schemaVersion:2, data:[{name:'Bracket', category:'Parts', quantity:1, componentId:'cmp_a', geomId:'geo_a', url:'files/bracket.stl'}], occurrences:{a:{item:'cmp_a'}}, rules:{version:1, ignoreComponents:[], aliases:{}}}, preflight:{}});
+    for(const offered of [true, false]){
+      lead.textContent='';
+      const u=harness({deliverablesEnabled:()=>offered});
+      u.api.enterBuilder();
+      assert.equal(findByClass(u.hosts.buildTiles,'soontile').length, 1, 'an unwritten guide renders its coming-soon tile');
+      assert.equal(findByClass(u.hosts.buildTiles,'delivtile').length, offered ? 1 : 0, offered ? 'an unwritten guide still renders Download when BOM or files exist' : 'no Download tile on an unwritten guide while deliverables are off');
+      assert.equal(/Download/.test(lead.textContent), offered, offered ? 'unwritten guide with Download points at Download' : 'unwritten guide without Download names no Download');
+    }
+
+    setMatrix('MAT', {version:1, axes:[], rows:[{id:'r1', name:'Bracket', section:'Frame', cells:{}, occurrences:['occ|a']}], sections:[]});
+    setConfiguration('treeCfg', {});
+    const zeroUnwritten=harness({deliverablesEnabled:()=>true});
+    zeroUnwritten.api.enterBuilder();
+    assert.equal(findByClass(zeroUnwritten.hosts.buildTiles,'delivtile').length, 1, 'a zero-axis project with no guide still renders Download when it has files');
+    assert.equal(findByClass(zeroUnwritten.hosts.buildTiles,'soontile').length, 1, 'a zero-axis project with no guide keeps its coming-soon tile');
   }finally{
     document.getElementById=saved.getById;
     globalThis.MONOLITH_DEPLOY_FLAGS=saved.flags;

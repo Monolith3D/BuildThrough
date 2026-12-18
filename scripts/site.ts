@@ -210,11 +210,16 @@ export function siteSettings(profile: Profile, folders: readonly string[]): Row 
     map[name] = isObject(value) ? { ...(map[name] as Row | undefined), ...value } : value;
     settings[key] = Object.fromEntries(Object.entries(map).sort(([a], [b]) => a < b ? -1 : 1));
   }
-  for (const [name, stages] of Object.entries(profile.switches.stageReleases)) {
-    const project = named.get(name);
-    if (!project) throw new Error(`switches.stageReleases names ${name}, which the profile does not list`);
-    if (stages === 'released') continue;
-    const seq = readJson(path.join(project.folder, folderFile('sequence') as string)) as { seq?: { stageOrder?: string[] } };
+  const stageDefault = profile.switches.stageReleases['*'];
+  for (const name of Object.keys(profile.switches.stageReleases)) {
+    if (name !== '*' && !named.has(name)) throw new Error(`switches.stageReleases names ${name}, which the profile does not list`);
+  }
+  for (const [name, project] of named) {
+    const stages = profile.switches.stageReleases[name] ?? stageDefault;
+    if (stages !== 'all') continue;
+    const seqFile = path.join(project.folder, folderFile('sequence') as string);
+    if (!fs.existsSync(seqFile)) continue;
+    const seq = readJson(seqFile) as { seq?: { stageOrder?: string[] } };
     settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, true])) };
   }
   return settings;

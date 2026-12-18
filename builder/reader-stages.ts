@@ -21,7 +21,7 @@ import { inBuild } from '../core/sequence.js';
 import { isNarrationDuplicateTarget, timelineVisible } from '../core/stage-timeline.js';
 import { persistReconcile, progForBuild, resumeFrom, stagePhase } from '../core/store.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
-import { LOCKED_LABEL, UNWRITTEN_GUIDE_INTRO, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
+import { LOCKED_LABEL, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { showLoadingOverlay } from '../core/status-chrome.js';
 import { hideLoadOverlayAfterSettled } from '../core/boot.js';
@@ -469,13 +469,12 @@ export function createStagesScreen(R: ReaderContext) {
     const downloadPending = deliverables() && !!PROJECT_STATE.DS?.derived?.bom && !BUILDER_DOCS_STATE._deliv;
     const downloadIssue = deliverables() && (!!BUILDER_DOCS_STATE._deliv?.sourceFailed || (!!BUILDER_DOCS_STATE._deliv && !!bomNativeIssue()));
     if (withheld) {
-      const withheldPath = !unwritten;
       const downloadShown = surfaceIds.has('builder.download') || downloadPending || downloadIssue;
-      if (withheldPath && hasResolvedBuild() && downloadShown) appendDeliverablesTile();
-      if (withheldPath && surfaceIds.has('builder.download') && !downloadOpened()) activePhase = projectSurfacePhase('builder.download') || activePhase;
+      if ((!hasConfig || hasResolvedBuild()) && downloadShown) appendDeliverablesTile();
+      if (surfaceIds.has('builder.download') && !downloadOpened()) activePhase = projectSurfacePhase('builder.download') || activePhase;
       const [introId, introFallback] = !downloadShown ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
         : packageWithheld() ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO] : ['builder.page.withheld-path', WITHHELD_PATH_INTRO];
-      setPageIntro('buildHd', activePhase || '', unwritten ? UNWRITTEN_GUIDE_INTRO : copyText(introId, 'intro', introFallback));
+      setPageIntro('buildHd', activePhase || '', copyText(introId, 'intro', introFallback));
       host.appendChild(soonTileEl(!unwritten));
       setProjectJourney(activePhase);
       return;

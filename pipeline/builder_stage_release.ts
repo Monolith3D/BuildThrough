@@ -85,6 +85,12 @@ export function withholdStages(document: unknown, stageIds: Iterable<string>): W
   projectedSequence.steps = sequence.steps.filter(s => !(isObject(s) && dropped.has(String(s.stageId ?? ''))));
   projectedSequence.stageOrder = order.filter(id => !dropped.has(id));
   projectedSequence.stageTimelines = Object.fromEntries(objectKeys(stages).filter(id => !dropped.has(id)).map(id => [id, stages[id]]));
+  if (isObject(sequence.authority) && isObject(sequence.authority.stages)) {
+    const authority = copyObject(sequence.authority);
+    const authorityStages = sequence.authority.stages;
+    authority.stages = Object.fromEntries(objectKeys(authorityStages).filter(id => !dropped.has(id)).map(id => [id, authorityStages[id]]));
+    projectedSequence.authority = authority;
+  }
   const goneCarts: string[] = [];
   if (Array.isArray(sequence.carts)) {
     const kept: unknown[] = [];
