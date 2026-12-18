@@ -1,9 +1,9 @@
-import { projectId, projectKeys, projectSlug } from '../core/project-links.js';
+import { projectKeys, projectSlug } from '../core/project-links.js';
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
 import { installProjectSelectorHooks, platformProject, projectSelectorOffered, projectSelectorOn, type BuildChoice, type PartPin, type SelectorCrumb } from '../core/project-selector.js';
 import { mountStaticBuilderPage } from './shell.js';
-import { clearEl, escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl } from '../core/primitives.js';
+import { escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl } from '../core/primitives.js';
 import { THEME } from '../core/theme.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import { DATASETS } from '../core/datasets.js';
@@ -21,8 +21,7 @@ import { SETTINGS_STATE } from '../core/state-settings.js';
 import { listPhrase } from '../core/util.js';
 
 const BASES_INDEX = 'variants/_printers/bases.local.json', PARTS_DIR = 'variants/_printers/parts/';
-const PENDING = 'monolith.pendingIncludes';
-const PENDING_SIZE = 'monolith.pendingSize';
+const START = 'start';
 interface BasePart {
   id: string;
   label: string;
@@ -173,12 +172,18 @@ export function lockReason(item: PickItem, picked: PickItem[], items: PickItem[]
   return missing.length ? `Needs the ${listPhrase(missing.map(named))}` : '';
 }
 
-export function admissible(picked: PickItem[], items: PickItem[]): PickItem[] {
-  for (let kept = picked; ;) {
-    const next = kept.filter(i => !lockReason(i, kept, items));
-    if (next.length === kept.length) return kept;
-    kept = next;
-  }
+export interface SelectionProblem { item: PickItem; reason: string }
+export const selectionProblems = (picked: PickItem[], items: PickItem[]): SelectionProblem[] =>
+  picked.map(item => ({ item, reason: lockReason(item, picked, items) })).filter(problem => !!problem.reason);
+export const problemText = ({ item, reason }: SelectionProblem): string =>
+  /^Needs /.test(reason) ? `${item.label} needs ${reason.slice('Needs '.length)}` : `${item.label}: ${reason}`;
+
+export function pickReason(item: PickItem, picked: PickItem[], items: PickItem[]): string {
+  const own = lockReason(item, picked, items);
+  if (own) return own;
+  const before = new Set(selectionProblems(picked, items).map(problem => problem.item.id));
+  const broken = selectionProblems([...picked, item], items).find(problem => problem.item.id !== item.id && !before.has(problem.item.id));
+  return broken ? problemText(broken) : '';
 }
 
 export const includeFields = (record: BaseRecord, picked: PickItem[]): Record<string, string> => {
@@ -189,19 +194,31 @@ const includedItems = (base: string, config: Readonly<Record<string, unknown>>, 
   const parts = (bases[base]?.parts || []).filter(p => p.fields.length && p.fields.every(f => config[f] !== 'N'));
   return items.filter(i => !i.project && i.bases.includes(base) && parts.some(p => p.id === i.part));
 };
-const setPending = (key: string, project: string, value: Record<string, unknown> | null | undefined): void => {
-  try {
-    if (!value || !Object.keys(value).length) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify({ project, value }));
-  } catch (_) {}
-};
-function takePending<T>(key: string, project: string, accept: (value: Record<string, unknown>) => T | null): T | null {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) || 'null') as { project?: string; value?: unknown } | null;
-    if (!raw || projectId(raw.project || '') !== project || !raw.value || typeof raw.value !== 'object' || Array.isArray(raw.value)) return null;
-    localStorage.removeItem(key);
-    return accept(raw.value as Record<string, unknown>);
-  } catch (_) { return null; }
+const record = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+function startAddress(href: string, fields: Record<string, string>, size?: Record<string, number> | null): string {
+  const url = new URL(href);
+  url.searchParams.set(START, JSON.stringify({ fields, ...(size && Object.keys(size).length ? { size } : {}) }));
+  return url.toString();
+}
+let started: Record<string, unknown> | null | undefined;
+function takeStart(key: 'fields' | 'size'): Record<string, unknown> | null {
+  if (started === undefined) {
+    started = null;
+    try {
+      const url = new URL(location.href), raw = url.searchParams.get(START);
+      if (raw !== null) {
+        url.searchParams.delete(START);
+        history.replaceState(history.state, '', url.toString());
+        started = record(JSON.parse(raw));
+      }
+    } catch (_) {}
+  }
+  const value = record(started?.[key]);
+  return value && Object.keys(value).length ? value : null;
+}
+function takenOf<T>(value: Record<string, unknown> | null, keep: (entry: unknown) => entry is T): Record<string, T> | null {
+  const out = Object.fromEntries(Object.entries(value || {}).filter(([, entry]) => keep(entry))) as Record<string, T>;
+  return Object.keys(out).length ? out : null;
 }
 function itemLinks(item?: PickItem): string[] {
   if (!item) return [];
@@ -223,7 +240,6 @@ const boot = (address: string, { replace = false }: { replace?: boolean } = {}):
   location.reload();
 };
 function openBuild(base: string, fields: Record<string, string>, replace = false, size?: Record<string, number> | null): void {
-  setPending(PENDING, base, fields);
   try {
     const tabs = JSON.parse(localStorage.getItem('monolith_builder_config_tab_v1') || '{}') as Record<string, string>;
     if (tabs && typeof tabs === 'object' && projectKeys(base).some(key => tabs[key])) {
@@ -231,10 +247,10 @@ function openBuild(base: string, fields: Record<string, string>, replace = false
       localStorage.setItem('monolith_builder_config_tab_v1', JSON.stringify(tabs));
     }
   } catch (_) {}
-  setPending(PENDING_SIZE, base, size);
-  boot(builderRouteUrl({ project: base, view: 'config' }, { href: pickerAddress(), preserveBuilder: true }), { replace });
+  boot(builderRouteUrl({ project: base, view: 'config' }, { href: startAddress(pickerAddress(), fields, size), preserveBuilder: true }), { replace });
 }
 export function openSelection(picked: PickItem[], items: PickItem[]): { project?: string; base?: string; picked: PickItem[] } | null {
+  if (!picked.length || selectionProblems(picked, items).length) return null;
   const alone = picked.find(i => i.project)?.project || (picked.length === 1 ? picked[0]?.opens : '');
   if (alone) return { project: alone, picked };
   const chosen = picked.length === 1 && picked[0]?.openWithRequired ? requiredChain(picked[0], items) : picked;
@@ -285,11 +301,8 @@ export async function installProjectPicker(): Promise<PickItem[]> {
     projectsAddress: () => pickerAddress(pickOf(readBuilderRoute(location).project)),
     leaveForProjects: replace => boot(pickerAddress(pickOf(readBuilderRoute(location).project)), { replace }),
     crumbs: (project, label) => pickerCrumbs(openOf(project).map(i => i.label), bases[project]?.printer || '', label),
-    takeIncludes: project => takePending(PENDING, project, v => v as Record<string, string>),
-    takeSize: project => takePending(PENDING_SIZE, project, v => {
-      const out = Object.fromEntries(Object.entries(v).filter(([, e]) => typeof e === 'number' && Number.isFinite(e))) as Record<string, number>;
-      return Object.keys(out).length ? out : null;
-    }),
+    takeIncludes: () => takenOf(takeStart('fields'), (entry): entry is string => typeof entry === 'string'),
+    takeSize: () => takenOf(takeStart('size'), (entry): entry is number => typeof entry === 'number' && Number.isFinite(entry)),
     buildChoice: printerChoice,
     buildParts: (project, config) => {
       const parts = bases[project]?.parts || [];
@@ -312,19 +325,21 @@ export function renderProjectPicker(items: PickItem[]): void {
   const fromAddress = combinable ? (() => {
     try {
       const raw = new URLSearchParams(location.search).get('pick');
-      return raw === null ? null : admissible(raw.split(',').map(id => items.find(i => itemLinks(i).includes(id))).filter((i): i is PickItem => !!i), items);
+      if (raw === null) return null;
+      const found = raw.split(',').map(id => items.find(i => itemLinks(i).includes(id))).filter((i): i is PickItem => !!i);
+      return found.filter((item, index) => found.indexOf(item) === index);
     }
     catch (_) { return null; }
   })() : null;
   let selecting = fromAddress !== null;
   let picked: PickItem[] = fromAddress || [];
-  let refocus = '';
+  let refocus = '', refocusBar = false;
   let aboutOpen = false;
   let builderVersion: BuilderVersionAnswer | undefined;
   let versionAsk: Promise<BuilderVersionAnswer> | null = null;
   const page = mountStaticBuilderPage({
     page: 'selector',
-    onKey: e => e.key === 'Escape' && aboutOpen ? (closeAbout(), true) : e.key === 'Escape' && selecting ? (selecting = false, picked = [], draw(), true) : 'handled',
+    onKey: e => e.key === 'Escape' && aboutOpen ? (closeAbout(), true) : e.key === 'Escape' && selecting ? (selecting = false, picked = [], refocusBar = true, draw(), true) : 'handled',
   });
   setPageIntro('buildHd', 'Projects', !items.length ? 'No project is being served. Start the Builder with --projects <folder> to serve one.' : combinable ? 'Tap a project to open it, or select several to configure them together.' : 'Tap a project to open it.');
   setCrumbs('buildHd', []);
@@ -355,30 +370,47 @@ export function renderProjectPicker(items: PickItem[]): void {
   };
   const pill = (label: string, cls: string, onclick: () => void) => Object.assign(document.createElement('button'), { type: 'button', className: 'pick-pill ' + cls, textContent: label, onclick });
   const draw = () => {
-    clearEl(host);
+    const earlier = new Map<string, Element>();
+    for (const el of host.children) {
+      const key = el instanceof HTMLElement ? el.dataset.item ?? (el.classList.contains('pick-bar') ? '' : null) : null;
+      if (key !== null && key !== undefined) earlier.set(key, el);
+    }
+    const place = (key: string, el: Element) => {
+      const old = earlier.get(key);
+      if (old) old.replaceWith(el); else host.appendChild(el);
+      earlier.delete(key);
+    };
+    const problems = selecting ? selectionProblems(picked, items) : [];
     if (combinable) {
       const bar = Object.assign(document.createElement('div'), { className: 'pick-bar' });
       if (!selecting) bar.appendChild(pill('Select multiple', 'is-lit', () => {
         selecting = true;
+        refocusBar = true;
         draw();
       }));
       else {
         bar.appendChild(pill('Cancel', 'is-quiet', () => {
           selecting = false;
           picked = [];
+          refocusBar = true;
           draw();
         }));
-        const count = Object.assign(document.createElement('span'), { className: 'pick-count', textContent: picked.length ? `${picked.length} selected` : 'Select the projects to configure together' });
+        const first = problems[0];
+        const count = Object.assign(document.createElement('span'), { className: 'pick-count', textContent: picked.length ? `${picked.length} selected` + (first ? '. ' + problemText(first) : '') : 'Select the projects to configure together' });
         count.setAttribute('role', 'status');
         bar.appendChild(count);
-        if (picked.length) bar.appendChild(pill(picked.length > 1 ? 'Configure together' : 'Configure', 'is-lit pick-go', () => openItems(picked)));
+        if (picked.length) {
+          const go = pill(picked.length > 1 ? 'Configure together' : 'Configure', 'is-lit pick-go', () => openItems(picked));
+          go.disabled = !openSelection(picked, items);
+          bar.appendChild(go);
+        }
       }
-      host.appendChild(bar);
+      place('', bar);
     }
     for (const item of items) {
       const on = picked.some(o => o.id === item.id);
-      const reason = item.links || on ? '' : lockReason(item, selecting ? picked : [], items);
-      const locked = !!reason;
+      const reason = item.links ? '' : on ? problems.find(problem => problem.item.id === item.id)?.reason ?? '' : selecting ? pickReason(item, picked, items) : lockReason(item, [], items);
+      const locked = !on && !!reason;
       const action = item.links ? '' : selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : locked ? 'Locked' : 'Open';
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
       const actions = (action ? `<button type="button" class="pv-open"${locked ? ' disabled' : selecting ? ` aria-pressed="${on}"` : ''}>${action}</button>` : '')
@@ -388,7 +420,7 @@ export function renderProjectPicker(items: PickItem[]): void {
       if (action && !locked) tile.addEventListener('click', e => {
         if ((e.target as Element).closest('a')) return;
         if (selecting) {
-          picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items)
+          picked = picked.some(o => o.id === item.id) ? picked.filter(o => o.id !== item.id)
             : !picked.length && item.openWithRequired ? requiredChain(item, items) ?? [item] : [...picked, item];
           refocus = item.id;
           draw();
@@ -403,13 +435,14 @@ export function renderProjectPicker(items: PickItem[]): void {
         check.setAttribute('aria-hidden', 'true');
         tile.querySelector('.cover')?.appendChild(check);
       }
-      host.appendChild(tile);
+      place(item.id, tile);
     }
+    earlier.forEach(el => { el.remove(); });
     host.classList.toggle('selecting', selecting);
-    if (refocus) {
-      host.querySelector<HTMLElement>(`[data-item="${refocus}"] .pv-open`)?.focus({ preventScroll: true });
-      refocus = '';
-    }
+    if (refocus) host.querySelector<HTMLElement>(`[data-item="${refocus}"] .pv-open`)?.focus({ preventScroll: true });
+    else if (refocusBar) host.querySelector<HTMLElement>('.pick-bar .pick-pill')?.focus({ preventScroll: true });
+    refocus = '';
+    refocusBar = false;
     try {
       const url = new URL(pickerAddress(picked.map(i => i.id)));
       if (selecting && !picked.length) url.searchParams.set('pick', '');

@@ -101,7 +101,10 @@ test('the picker lists a part made for one printer once per printer and the othe
   assert.equal(reason('fixed-base-motion', 'flying-base-motion', 'frame'), 'Not with the Motion for Flying');
   assert.equal(reason('addon', 'frame'), 'Opens on its own');
   assert.equal(reason('frame', 'addon'), 'Not with Addon');
-  assert.deepEqual(picker.admissible([by('panels'), by('doors')], items), [], 'what needs the frame leaves with it');
+  assert.deepEqual(picker.selectionProblems([by('panels'), by('doors')], items).map(picker.problemText), ['Panels needs the Frame', 'Doors needs the Frame'],
+    'a selection without what it needs keeps its picks and names what is missing');
+  assert.equal(picker.openSelection([by('panels'), by('doors')], items), null, 'and does not open');
+  assert.equal(picker.pickReason(by('panels'), [by('frame')], items), '');
 
   const withMod = {
     'fixed-base': {
@@ -179,7 +182,9 @@ test('a part that opens its own project opens alone, and its requirement applies
     assert.equal(by('mounted').opens, 'mounted');
     const reason = (id: string, ...picked: string[]) => picker.lockReason(by(id), picked.map(by), items);
     assert.equal(reason('mounted'), '', 'picked alone it opens its project');
-    assert.deepEqual(picker.admissible([by('mounted')], items).map(item => item.id), ['mounted']);
+    assert.deepEqual(picker.selectionProblems([by('mounted')], items), []);
+    assert.equal(picker.pickReason(by('part_x'), [by('mounted')], items), 'Mounted needs the Base A', 'joining it would leave it without what it needs');
+    assert.equal(picker.pickReason(by('base_a'), [by('mounted')], items), '');
     assert.equal(reason('mounted', 'base_a'), '', 'with its requirement it combines');
     assert.equal(reason('mounted', 'part_x'), 'Needs the Base A', 'with another part but not its requirement it is locked');
     assert.equal(picker.openSelection([by('mounted')], items)?.project, 'mounted', 'without openWithRequired it still opens on its own');

@@ -861,6 +861,7 @@ body.builder #buildTiles > .pick-bar{ grid-column:1/-1; display:flex; align-item
 .pick-pill.is-lit{ background:var(--lit); color:var(--lit-ink); box-shadow:var(--lit-edge); }
 .pick-pill.is-quiet{ background:var(--entry-act-bg); color:var(--entry-act-ink); }
 .pick-pill.pick-go{ margin-left:auto; }
+.pick-pill:disabled{ opacity:.45; cursor:not-allowed; box-shadow:none; }
 .pick-count{ font-size:var(--ctl-label-size); color:var(--low); }
 .btile .cover > .pick-check{ position:absolute; top:10px; right:10px; z-index:7; width:24px; height:24px; border-radius:50%; box-sizing:border-box; border:2px solid rgba(255,255,255,.92); background:rgba(var(--pick-scrim-rgb),.28); box-shadow:0 1px 3px rgba(0,0,0,.28); pointer-events:none; }
 .btile.picked .cover > .pick-check{ border-color:var(--mark-on-edge); background:var(--primary); box-shadow:var(--mark-on-ring); }
