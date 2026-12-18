@@ -10,6 +10,7 @@ import { DATASETS } from '../core/datasets.js';
 import { PROJECTS } from '../core/projects.js';
 import { isProjectEnabled } from '../core/project-availability.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
+import { projectStatusLabel } from '../core/project-status.js';
 import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
 import { matrixAxes, matrixTabs, tabIncludeField } from '../core/build-lanes.js';
@@ -365,7 +366,8 @@ export function renderProjectPicker(items: PickItem[]): void {
       const locked = !!reason;
       const action = selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : locked ? 'Locked' : START;
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
-      const tile = wireActionTile(tileEl({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: esc(action) }),
+      const status = projectStatusLabel(item.project || item.id);
+      const tile = wireActionTile(tileEl({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: esc(action), ...(status ? { chip: esc(status) } : {}) }),
         () => {
           if (selecting) {
             picked = picked.some(o => o.id === item.id) ? admissible(picked.filter(o => o.id !== item.id), items)
