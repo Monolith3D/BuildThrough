@@ -42,8 +42,8 @@ export function manualPartName(key: string): string {
 }
 
 function copiedUnitName(entry: BuilderRegistryEntry, sources: readonly string[]): string {
-  const seq = SEQUENCE_STATE.SEQ;
-  const standsFor = seq?.stageTimelines?.[String(entry.narrationStageId)]?.narrationDuplicates?.find(item => item.id === entry.narrationPatternId)?.standsFor || [];
+  const seq = SEQUENCE_STATE.SEQ, stage = seq?.stageTimelines?.[String(entry.narrationStageId)];
+  const pattern = stage?.narrationDuplicates?.find(item => item.id === entry.narrationPatternId), standsFor = pattern?.standsFor || [];
   if (seq && standsFor.length) {
     const want = new Set(standsFor);
     const members = groupMemberIndex(seq);
@@ -56,6 +56,7 @@ function copiedUnitName(entry: BuilderRegistryEntry, sources: readonly string[])
     });
     if (labels.size === 1) return at([...labels], 0);
   }
+  if (pattern?.sourceTarget === 'stage-built' && stage?.label) return String(stage.label);
   const real = (standsFor.length ? standsFor : sources).filter(inBuild);
   return real.length === 1 ? manualPartName(at(real, 0)) : real.length ? real.length + ' parts' : '';
 }
