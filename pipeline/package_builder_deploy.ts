@@ -1168,14 +1168,25 @@ const LIBRARY_ASSET = new RegExp(`^${BUILDER_FILES.library.replace(/[.*+?^${}()|
 const PROJECT_FOLDER = new RegExp(`^${PROJECTS_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^/]+/`);
 const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)].sort(compareCodePoints).map(item => `/${item}\n  Cache-Control: public, max-age=31536000, immutable\n\n`).join('');
 
+const ADDRESSED_NAME = /^[^/]+\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?)$/i;
+const CONTENT_ADDRESS = /(?:^|[/.])[a-f0-9]{64}(?=[/.])/i;
+
 export function geometryCacheHeaders(paths: string[]): string {
   const rules = new Set(paths.map(item => {
     if (item.startsWith('_runtime/')) return '_runtime/*';
-    const addressed = item.replace(/\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?)(?=\n?$)/i, '.*.$1');
-    return addressed !== item ? addressed.replace(LIBRARY_ASSET, `${BUILDER_FILES.library}:asset/`).replace(PROJECT_FOLDER, `${PROJECTS_DIR}:project/`) : addressed;
+    const folder = item.slice(0, item.lastIndexOf('/') + 1), addressed = ADDRESSED_NAME.exec(item.slice(folder.length));
+    if (!addressed) return item;
+    return `${folder.replace(LIBRARY_ASSET, `${BUILDER_FILES.library}:asset/`).replace(PROJECT_FOLDER, `${PROJECTS_DIR}:project/`)}:name.:hash.${at(addressed, 1)}`;
   }));
   if (rules.size > 100) throw new InputError("immutable asset families exceed the host's 100 header rules");
   return cacheHeaderLines(rules);
+}
+
+const hostRule = (rule: string): RegExp => new RegExp(`^${rule.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/:[A-Za-z]\w*/g, '[^/]+')).join('.*')}$`);
+
+function unaddressedImmutable(headers: string, files: string[]): string | undefined {
+  const rules = headers.split('\n').filter(line => line.startsWith('/')).map(hostRule);
+  return files.find(item => !CONTENT_ADDRESS.test(item) && rules.some(rule => rule.test(`/${item}`)));
 }
 
 function writeAddressedChunks(source: string, root: string): string[] {
@@ -1269,7 +1280,11 @@ export function verifyGeometryCache(outDir: string, violations: string[], scan?:
     const dataPaths = builderDataAssets.paths(outDir);
     const accepted = new Set([geometryCacheHeaders([...paths, ...retained, ...dataPaths, ...builderRuntimeAssets.paths(outDir)])]);
     if (builderRuntimeAssets.identity(outDir) === null) accepted.add(cacheHeaderLines([...paths, ...retained, ...dataPaths]));
-    if (!accepted.has(fs.readFileSync(path.join(outDir, '_headers'), 'utf8').replace(/\r\n?/g, '\n'))) throw new InputError('immutable cache rules differ from addressed mesh libraries');
+    const headers = fs.readFileSync(path.join(outDir, '_headers'), 'utf8').replace(/\r\n?/g, '\n');
+    if (!accepted.has(headers)) throw new InputError('immutable cache rules differ from addressed mesh libraries');
+    const files = scan ? scan.entries.filter(e => e.isFile && !e.inTopGit).map(e => e.relative) : rglob(outDir).filter(isRegularFile).map(item => posixRelative(item, outDir));
+    const loose = unaddressedImmutable(headers, files);
+    if (loose) throw new InputError(`an immutable cache rule matches a file without a content address: ${loose}`);
   } catch (error) {
     if (!isBundleDataError(error, MissingKeyError, NotAnObjectError)) throw error;
     violations.push(`geometry cache: ${errorText(error)}`);
