@@ -38,3 +38,14 @@ test('shared library and project headers stay within the host rule budget',()=>{
   assert.ok(!rules.includes('/variants/library/*'),'mutable logical catalog aliases must not get an immutable prefix rule');
   assert.throws(()=>geometryCacheHeaders([...other,...projects,...libraries,`variants/_sequence/extra.${hash}.json`]),/100 header rules/,'the host limit is still enforced');
 });
+
+test('the immutable rule count does not grow with the number of projects',()=>{
+  const site=(count:number)=>Array.from({length:count},(_,i)=>{
+    const hash=crypto.createHash('sha256').update(`p${i}`).digest('hex'),id=`project-${i}`;
+    return [...['_builder_copy','_builder_project','_configure','_look','_sequence'].map(area=>`variants/${area}/${id}.${hash}.json`),
+      `variants/projects/${id}/manifest.${hash}.json`,`variants/projects/${id}/derived/bom.${hash}.json`,`variants/projects/${id}/shared.${hash}.glb`,`variants/projects/${id}/thumbnail.${hash}.jpg`];
+  }).flat();
+  const rules=(count:number)=>geometryCacheHeaders(site(count)).split('\n').filter(line=>line.startsWith('/'));
+  assert.deepEqual(rules(30),rules(2),'thirty projects need the same rules as two');
+  assert.ok(rules(30).length<=100);
+});
