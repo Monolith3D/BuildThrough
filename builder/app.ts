@@ -33,7 +33,7 @@ import { applyViewComposition, refreshViewComposition } from '../core/viewport-s
 import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb } from '../core/consumer-thumbs.js';
 import { loadMatrix, type BuildSpec } from '../core/build-resolve.js';
 import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normalizeCfg } from '../core/config-resolve.js';
-import { confirmDialog, shareDialog, shareLink } from '../core/chrome.js';
+import { confirmDialog, dismissDialogs, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
 import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/config-ui.js';
 import { configurableMatrix } from '../core/build-lanes.js';
@@ -552,12 +552,7 @@ const buildCfgBar = () => {
 const configCodeNow = (): string => { try { return cfgCode() || ''; } catch (_) { return ''; } };
 
 async function confirmConfigSwitch(): Promise<'go' | 'switch' | 'discard' | 'keep'> {
-  if (configCodeNow() === CONFIGURATION_STATE._cfgEntryCode) return 'go';
-  let entryProgress = false;
-  try {
-    entryProgress = progressForCode(CONFIGURATION_STATE._cfgEntryCode);
-  } catch (_) {}
-  const impact = entryProgress ? progressSwitchImpact() : { total: 0 };
+  const impact = progressSwitchImpact();
   if (!impact.total) return 'go';
   const r = await confirmDialog({
     title: 'Switch build?',
@@ -568,7 +563,8 @@ async function confirmConfigSwitch(): Promise<'go' | 'switch' | 'discard' | 'kee
 }
 
 function discardConfigChanges(): void {
-  const back = CONFIGURATION_STATE._cfgEntryCode || otherBuildsProgress()[0];
+  const entry = CONFIGURATION_STATE._cfgEntryCode;
+  const back = (entry && progressForCode(entry) ? entry : otherBuildsProgress()[0]) || entry;
   if (!back) return;
   try { applyCfgCode(back); } catch (_) {}
   try { applyMatrixBuild(); } catch (_) {}
@@ -723,6 +719,7 @@ function wireControls() {
     } finally { setSurfaces('_vnav', false); }
   }
   window.addEventListener('popstate', e => {
+    dismissDialogs();
     if (location.hash) {
       applyAddressRoute();
       return;
@@ -734,7 +731,10 @@ function wireControls() {
       setSurfaces('_vnav', false);
     }
   });
-  window.addEventListener('hashchange', applyAddressRoute);
+  window.addEventListener('hashchange', () => {
+    dismissDialogs();
+    applyAddressRoute();
+  });
   window.addEventListener('resize', () => {
     ST._resizeDirty = true;
     if (SURFACES_STATE.configOn) {
