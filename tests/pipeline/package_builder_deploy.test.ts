@@ -662,8 +662,8 @@ test('every other model ships under addressed names listed by the path the Build
   assert.ok(!fs.existsSync(path.join(root, base, 'hardware.glb')), 'never under its plain name, so it stays out of the engine folder');
   assert.deepEqual(packager.geometryFiles(row).slice().sort(), [...packager.libraryFiles(row), ...chunks, ...whole].sort());
   const headers = fs.readFileSync(path.join(root, '_headers'), 'utf8');
-  assert.ok(headers.includes('/variants/projects/:project/gantry-preview.*.glb\n'), 'the chunks are immutable like library chunks');
-  assert.ok(headers.includes('/variants/projects/:project/hardware.*.glb\n'), 'so is a model within the limit');
+  assert.ok(headers.includes('/variants/projects/:project/:name.:hash.glb\n'), 'the chunks are immutable like library chunks');
+  assert.ok(!headers.includes('hardware'), 'a model within the limit shares that one rule');
   let issues: string[] = [];
   assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, [...packager.geometryFiles(row)].sort());
   assert.deepEqual(issues, []);

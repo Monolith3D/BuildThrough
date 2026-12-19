@@ -138,6 +138,6 @@ test('cache rules cover immutable families without caching mutable aliases', () 
   for (const item of ['builder.html', 'builder-version.json', 'variants/_sequence/sample.json', 'variants/projects/sample/shared.glb']) {
     assert.ok(!rules.some(rule => hostMatch(item, rule)));
   }
-  const many = Array.from({ length: 101 }, (_value, number) => `variants/file-${number}.${'a'.repeat(64)}.json`);
+  const many = Array.from({ length: 101 }, (_value, number) => `variants/folder-${number}/file.${'a'.repeat(64)}.json`);
   assert.throws(() => geometryCacheHeaders(many), /100 header rules/);
 });

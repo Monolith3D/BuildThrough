@@ -26,17 +26,17 @@ test('referenced narration libraries share the existing geometry cache, byte ver
 });
 
 test('shared library and project headers stay within the host rule budget',()=>{
-  const hash='a'.repeat(64),other=Array.from({length:97},(_,i)=>`variants/_sequence/p${i}.${hash}.json`);
+  const hash='a'.repeat(64),other=Array.from({length:97},(_,i)=>`variants/_area-${i}/p${i}.${hash}.json`);
   const projects=Array.from({length:50},(_,i)=>`variants/projects/p${i}/shared.${hash}.glb`);
   const libraries=Array.from({length:200},(_,i)=>[`variants/library/tool-${i}/shared.${hash}.glb`,`variants/library/tool-${i}/asset.${hash}.json`]).flat();
   const headers=geometryCacheHeaders([...other,...projects,...libraries]),rules=headers.split('\n').filter(line=>line.startsWith('/'));
   assert.equal(rules.length,100);
-  assert.ok(rules.includes('/variants/projects/:project/shared.*.glb'));
-  assert.ok(rules.includes('/variants/library/:asset/shared.*.glb'));
-  assert.ok(rules.includes('/variants/library/:asset/asset.*.json'));
-  assert.ok(rules.every(rule=>(rule.match(/\*/g)??[]).length===1),'the host permits one splat per path');
+  assert.ok(rules.includes('/variants/projects/:project/:name.:hash.glb'));
+  assert.ok(rules.includes('/variants/library/:asset/:name.:hash.glb'));
+  assert.ok(rules.includes('/variants/library/:asset/:name.:hash.json'));
+  assert.ok(rules.every(rule=>(rule.match(/\*/g)??[]).length<=1),'the host permits one splat per path');
   assert.ok(!rules.includes('/variants/library/*'),'mutable logical catalog aliases must not get an immutable prefix rule');
-  assert.throws(()=>geometryCacheHeaders([...other,...projects,...libraries,`variants/_sequence/extra.${hash}.json`]),/100 header rules/,'the host limit is still enforced');
+  assert.throws(()=>geometryCacheHeaders([...other,...projects,...libraries,`variants/_extra/extra.${hash}.json`]),/100 header rules/,'the host limit is still enforced');
 });
 
 test('the immutable rule count does not grow with the number of projects',()=>{
@@ -48,4 +48,18 @@ test('the immutable rule count does not grow with the number of projects',()=>{
   const rules=(count:number)=>geometryCacheHeaders(site(count)).split('\n').filter(line=>line.startsWith('/'));
   assert.deepEqual(rules(30),rules(2),'thirty projects need the same rules as two');
   assert.ok(rules(30).length<=100);
+});
+
+test('a package is refused when an immutable rule matches a file without a content address',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'scene-assets-loose-'));
+  try{
+    const bytes=Buffer.from('mesh'),hash=crypto.createHash('sha256').update(bytes).digest('hex'),lib=`variants/projects/demo/shared.${hash}.glb`;
+    const write=(file:string,text:string|Buffer)=>{fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),text);};
+    write(lib,bytes);write('variants/_registry/datasets.json',JSON.stringify({datasets:{demo:{lib}}}));write('_headers',geometryCacheHeaders([lib]));
+    write('variants/projects/demo/shared.glb','plain name, one dot');
+    const problems:string[]=[];verifyGeometryCache(root,problems);assert.deepEqual(problems,[]);
+    write('variants/projects/demo/preview.draft.glb','plain name, two dots');
+    verifyGeometryCache(root,problems);
+    assert.deepEqual(problems,['geometry cache: an immutable cache rule matches a file without a content address: variants/projects/demo/preview.draft.glb']);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
