@@ -47,6 +47,15 @@ export function clampDimension(dimension: MatrixDimension, value: unknown, confi
   return eff.min + Math.max(0, Math.min(steps, Math.round((clamped - eff.min) / eff.step))) * eff.step;
 }
 
+export function readTypedDimension(dimension: MatrixDimension, text: string): number | null {
+  const match = /^([+-]?\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(text).trim());
+  if (!match) return null;
+  const unit = String(dimension.unit || '').trim().toLowerCase(), written = String(match[2] || '').toLowerCase();
+  if (written && written !== unit) return null;
+  const value = Number(String(match[1]).replace(',', '.'));
+  return Number.isFinite(value) ? value : null;
+}
+
 export function stepDimension(dimension: MatrixDimension, value: unknown, direction: number, config: Record<string, unknown> | null | undefined = null): number {
   const eff = effectiveDimension(dimension, config), current = clampDimension(eff, value);
   if (!(eff.step > 0) || !direction) return current;
