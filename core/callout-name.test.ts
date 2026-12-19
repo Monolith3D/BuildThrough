@@ -166,3 +166,20 @@ for(const {family,parts} of flapUnits) test(family+' chain finish uses the seate
   assert.equal(builderCalloutName(seq,0,keys,1),'Held flap unit','a head that owns the unit keeps its authored name');
   assert.equal(builderCalloutName(null,0,keys,1),keys.length+' parts','unnamed mixed units retain the count fallback');
 });
+
+test('a copy of a whole built stage is named after its stage, never as a count of its parts', async ()=>{
+  const { SEQUENCE_STATE, setSequence }=await import('./state-sequence.js');
+  const prior=SEQUENCE_STATE.SEQ;
+  const parts=['occ|i1','occ|i2','occ|i3'];
+  try{
+    parts.forEach((key,i)=>MODEL_STATE.registry.set(key,{name:'Idler part '+i+':1',comp:'Idler part '+i,meshes:[]}));
+    MODEL_STATE.registry.set('tmpdup|built_copy',{name:'Temporary duplicate · built stage',narrationSourceKeys:parts,narrationStageId:'idlers',narrationPatternId:'built_copy',meshes:[]});
+    setSequence('SEQ',{groups:[],roleGroup:{},steps:[{}],stageOrder:['idlers'],
+      stageTimelines:{idlers:{version:1,id:'idlers',label:'Front idlers',initial:{visible:[],pose:{},rotation:{},rotationPivot:{}},segments:[],
+        narrationDuplicates:[{id:'built_copy',sourceTarget:'stage-built',createdAtStepKey:'s2',copies:1,offset:[0,0,0],standsFor:[...parts,'occ|other_variant']}]}}} as never);
+    assert.equal(manualPartName('tmpdup|built_copy'),'Front idlers');
+  }finally{
+    setSequence('SEQ',prior);
+    ['occ|i1','occ|i2','occ|i3','tmpdup|built_copy'].forEach(key=>MODEL_STATE.registry.delete(key));
+  }
+});
