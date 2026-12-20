@@ -22,7 +22,7 @@ const BOOT = `
   const picker = await import('/builder/project-picker.js');
   for (const item of ${JSON.stringify(PARTS)}) PROJECTS[item.id] = {label:item.label,sets:[item.id]};
   setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null,
-    phaseSurfaces: { 'a': { 'builder.project-selector': true } } });
+    phaseSurfaces: { 'a': { 'builder.project-selector': true }, 'r': { 'builder.downloads-only': true } } });
   const items = await picker.installProjectPicker();
   const project = readBuilderRoute(location).project;
   if (project) {
@@ -61,6 +61,19 @@ const server = http.createServer((request, response) => {
   if (url.pathname === '/variants/_registry/datasets.json') {
     response.setHeader('Content-Type', 'application/json');
     response.end(fs.readFileSync(path.join(root, 'core', 'datasets.registry.json')));
+    return;
+  }
+  if (url.pathname === '/variants/_downloads/r.json') {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({
+      format: 'builder-download-page-v1', project: 'r', label: 'External Repo',
+      intro: 'Hosted in its own repository.', links: [{ label: 'Repository', href: `${base}/repo-target` }],
+    }));
+    return;
+  }
+  if (url.pathname === '/repo-target') {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!DOCTYPE html><title>Repo target</title><h1>Repo target</h1>');
     return;
   }
   if (url.pathname === '/variants/_pairs/index.json') {
@@ -219,5 +232,45 @@ test('keyboard selection keeps focus, also on a page that shows the cards in its
       assert.equal(order.indexOf(next ?? '') , order.indexOf('b') + 1, query + ': Tab moves on to the next card');
       await page.close();
     }
+  });
+});
+
+test('a repository-only card uses the same card chrome and layout, opens its link on card click, and locks in Select multiple', async () => {
+  await withContext(async context => {
+    for (const width of [1280, 390]) {
+      const page = await openPicker(context);
+      await page.setViewportSize({ width, height: 900 });
+      const measure = (id: string) => tile(page, id).evaluate(el => {
+        const cover = el.querySelector('.cover')?.getBoundingClientRect();
+        const body = el.querySelector('.body')?.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          classes: [...el.classList].sort(), cursor: style.cursor, display: style.display,
+          rim: getComputedStyle(el, '::before').content, coverAboveBody: Boolean(cover && body && cover.bottom <= body.top + 1),
+        };
+      });
+      const [repo, normal] = await Promise.all([measure('r'), measure('b')]);
+      assert.deepEqual(repo.classes, normal.classes, `width ${width}: same card classes with no linkonly`);
+      assert.equal(repo.cursor, normal.cursor, `width ${width}: same pointer cursor`);
+      assert.equal(repo.display, normal.display, `width ${width}: same card layout`);
+      assert.equal(repo.rim, normal.rim, `width ${width}: same gradient rim`);
+      assert.equal(repo.coverAboveBody, true, `width ${width}: cover stays stacked above body on mobile too`);
+      await page.close();
+    }
+    const page = await openPicker(context);
+    const [popup] = await Promise.all([context.waitForEvent('page'), tile(page, 'r').locator('.nm').click()]);
+    await popup.waitForLoadState('domcontentloaded');
+    assert.equal(popup.url(), `${base}/repo-target`, 'clicking anywhere on the card opens its primary link');
+    await popup.close();
+    await selectMultiple(page);
+    assert.ok(await tile(page, 'r').evaluate(el => el.classList.contains('locked')), 'Select multiple locks repository-only cards');
+    assert.equal(await reasonOf(page, 'r'), 'Opens outside the Builder.');
+    assert.equal(await tile(page, 'r').locator('.pv-open').innerText(), 'Locked');
+    assert.ok(await tile(page, 'r').locator('.pv-open').isDisabled());
+    assert.deepEqual(await selected(page), []);
+    await page.close();
+    const pickedFromUrl = await openPicker(context, '?pick=r');
+    assert.deepEqual(await selected(pickedFromUrl), [], 'a link-only card in ?pick is not added to the selection');
+    await pickedFromUrl.close();
   });
 });
