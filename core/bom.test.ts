@@ -820,7 +820,7 @@ test('a size expression names nothing but its size axes and arithmetic',()=>{
   assert.match(String(evaluate('size_c + 1',at)),/size_c, which is not a size axis \(size_a\)/);
 });
 
-test('a mounted add-on counts its parts per seat and rounds its supply length after adding up every seat',()=>{
+test('a repeated project counts parts per copy and rounds its supply length after adding up every seat',()=>{
   const source:BomPipelineDocument={schemaVersion:2,data:[
     {name:'Clip',category:'Parts',quantity:1,componentId:'cmp_clip',geomId:'',kind:'part'},
     {name:'Strip',category:'Parts',quantity:1,componentId:'cmp_strip',geomId:'',kind:'part'}
@@ -830,55 +830,4 @@ test('a mounted add-on counts its parts per seat and rounds its supply length af
   const rows=(sets:number)=>memberBomRows({project:'addon',source,manifest:null,occurrences:['occ_clip','occ_strip'],geometryMeta:{},material:'',cfg:{},sets}).map(row=>[row.name,row.quantity]);
   assert.deepEqual(rows(1),[['Clip',1],['Tape',0.2]]);
   assert.deepEqual(rows(3),[['Clip',3],['Tape',0.5]],'three seats of 150 mm need 0.5 m, not three rounded 0.2 m');
-});
-
-test('a replaced base occurrence leaves the base BOM, and an add-on tab answer picks its resolved BOM rows',async()=>{
-  const { resolvePhysicalBuild }=await import('./composition.js');
-  const { contributorConfig }=await import('./contributors.js');
-  const { ownerBomMember }=await import('./bom.js');
-  const baseMatrix={version:1,sections:[],axes:[],rows:[{id:'r_base',kind:'subassembly',cells:{},occurrences:['occ_keep','occ_stock']}]};
-  const baseManifest: import('./bom.js').ManifestDocument={assembly:{parts:[
-    {occId:'occ_keep',name:'Keep Part',componentId:'cmp_keep'},
-    {occId:'occ_stock',name:'Stock Part',componentId:'cmp_stock'}
-  ]}};
-  setMatrix('MAT', baseMatrix as never);
-  setConfiguration('treeCfg', {});
-  setModel('MANIFEST', baseManifest);
-  setAuthored('AUTHORED', emptyAuthored());
-  setBuilderDocs('_deliv', {bom:{schemaVersion:2,data:[
-    {name:'Keep Part',category:'Parts',componentId:'cmp_keep'},
-    {name:'Stock Part',category:'Parts',componentId:'cmp_stock'}
-  ],occurrences:{occ_keep:{item:'cmp_keep'},occ_stock:{item:'cmp_stock'}}}});
-  setModel('BUILD', null);
-  assert.deepEqual(currentBomRows().map(row=>row.name).sort(),['Keep Part','Stock Part']);
-
-  const addonMatrix={version:1,sections:[],axes:[{id:'style',values:[{code:'P',default:true},{code:'H'}]}],rows:[
-    {id:'r_plain',kind:'subassembly',cells:{style:{P:'need'}},occurrences:['occ_plain']},
-    {id:'r_handle',kind:'subassembly',cells:{style:{H:'need'}},occurrences:['occ_handle']}
-  ]} as unknown as import('./matrix-document.js').MatrixDocument;
-  const addonBom={schemaVersion:2 as const,data:[
-    {name:'Plain Part',category:'Parts',componentId:'cmp_plain'},
-    {name:'Handle Part',category:'Parts',componentId:'cmp_handle'}
-  ],occurrences:{occ_plain:{item:'cmp_plain'},occ_handle:{item:'cmp_handle'}}};
-  const rules={schemaVersion:1,project:'addon',interactions:[
-    {id:'swap-plain',sourceProject:'addon',action:'replace' as const,sourceWhen:{style:['P']},target:{project:'base',occurrenceId:'occ_stock'},replacementOccurrences:['occ_plain']},
-    {id:'swap-handle',sourceProject:'addon',action:'replace' as const,sourceWhen:{style:['H']},target:{project:'base',occurrenceId:'occ_stock'},replacementOccurrences:['occ_handle']}
-  ]};
-  const resolveFor=(answer:string)=>resolvePhysicalBuild({owner:'base',members:[
-    {project:'base',role:'owner',config:{},matrix:baseMatrix,manifest:baseManifest},
-    {project:'addon',role:'contributor',config:contributorConfig(addonMatrix,{},null,{style:answer}),matrix:addonMatrix,rules}
-  ]});
-  const addonRows=(resolved:import('./composition.js').ResolvedPhysicalBuild)=>memberBomRows({project:'addon',source:addonBom,manifest:null,
-    occurrences:must(resolved.byProject.get('addon'),'the add-on projection').purchasable,geometryMeta:{},material:'',cfg:{}}).map(row=>row.name);
-
-  const handle=resolveFor('H');
-  assert.equal(handle.ok,true);
-  setModel('BUILD', {config:{},variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],resolvedBuild:handle});
-  assert.deepEqual([...ownerBomMember().occurrences],['occ_keep'],'the replaced base occurrence leaves the base member');
-  assert.deepEqual(currentBomRows().map(row=>row.name),['Keep Part'],'and its BOM line');
-  assert.deepEqual(addonRows(handle),['Handle Part'],'the tab answer picks the add-on rows');
-  assert.deepEqual(addonRows(resolveFor('P')),['Plain Part'],'another answer picks the other rows');
-
-  setModel('BUILD', null);
-  assert.deepEqual(currentBomRows().map(row=>row.name).sort(),['Keep Part','Stock Part'],'without a resolved build the base BOM is whole again');
 });

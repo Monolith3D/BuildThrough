@@ -13,7 +13,7 @@ import { selectedOccurrenceIds } from './matrix-selection.js';
 import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { contributorSets, includedContributors, selectedContributorOccurrences } from './contributors.js';
+import { slots } from './member-slots.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { generatorBomLines, generatorCutFiles } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
@@ -518,12 +518,12 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
   });
 }
 
-export function ownerBomMember(): BomMember {
+export function playbackBomMember(): BomMember {
   const excluded = bomExcludedMembers(), supplyAxis = partNamesDocument()?.supplyAxis;
-  const resolved = MODEL_STATE.BUILD?.resolvedBuild, purchasable = resolved?.byProject.get(resolved.owner)?.purchasable;
+  const purchasable = selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg);
   return {
     project: '', source: bomSource(), manifest: MODEL_STATE.MANIFEST,
-    occurrences: [...(purchasable || selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg) || [])].filter(id => !excluded.has(stripOcc(id))),
+    occurrences: [...(purchasable || selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg) || [])].filter(id => !excluded.has(stripOcc(id)) && !MODEL_STATE.BUILD?.exclude?.has('occ|' + id)),
     geometryMeta: AUTHORED_STATE.AUTHORED?.geometryMeta || {},
     material: supplyAxis ? String(CONFIGURATION_STATE.treeCfg?.[supplyAxis] ?? '') : '',
     cfg: CONFIGURATION_STATE.treeCfg
@@ -546,35 +546,28 @@ export function memberBomRows(member: BomMember): BomItem[] {
 }
 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
-const partOf = (parts: BuildPart[], include: string) => parts.find(part => part.fields.includes(include));
-const generatorContext = () => ({ dataset: PROJECT_STATE.DS, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, cfgSize: CONFIGURATION_STATE.cfgSize });
+const generatorContext = (dataset: typeof PROJECT_STATE.DS) => ({ dataset, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, cfgSize: CONFIGURATION_STATE.cfgSize });
 
 export function currentBomRows(): BomItem[] {
   const parts = buildParts();
-  if (!parts) return memberBomRows(ownerBomMember());
-  const guide = parts.find(part => part.guide);
-  if (!guide) ST._bomNativeIssue = null;
-  const own = guide ? memberBomRows(ownerBomMember()).map(row => ({ ...row, section: guide.label })) : [];
-  const generated = generatorBomLines(generatorContext()).flatMap(line => {
-    const part = partOf(parts, line.include);
-    return part ? [{ name: line.name, quantity: line.quantity, category: line.category || 'self-sourced', componentId: line.componentId, section: part.label }] : [];
+  return slots().flatMap(slot => {
+    const section = parts?.find(p => p.project === slot.id)?.label;
+    const generated = generatorBomLines(generatorContext(slot.ds)).map(line => ({
+      name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId
+    }));
+    const rows = slot.ds?.generated && !slot.ds.derived?.bom ? [] : memberBomRows(slot.registry === MODEL_STATE.registry ? playbackBomMember() : {
+      project:slot.id, partNames:slot.partNames ?? null, source:slot.bom ?? null, manifest:slot.MANIFEST,
+      occurrences:slot.drawn ?? [], geometryMeta:{}, material:'', cfg:slot.config ?? {}, sets:slot.copies?.length ?? 1
+    });
+    return [...rows,...generated].map(row => section ? {...row,section} : row);
   });
-  const mods = includedContributors().flatMap(({ part, contributor }) => {
-    const sets = contributorSets(contributor);
-    return sets ? memberBomRows({
-      project: String(part.project), partNames: contributor.partNames ?? null, source: contributor.bom, manifest: contributor.slot.MANIFEST,
-      occurrences: selectedContributorOccurrences(contributor), geometryMeta: {}, material: '', cfg: contributor.config, sets
-    }).map(row => ({ ...row, section: part.label })) : [];
-  });
-  return [...own, ...generated, ...mods];
 }
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
   const parts = buildParts();
-  const generated = parts ? generatorCutFiles(generatorContext()).flatMap(file => {
-    const part = partOf(parts, file.include);
-    return part ? [{ folder: part.label + '/DXFs', name: file.name, text: file.text }] : [];
-  }) : [];
+  const generated = slots().flatMap(slot => generatorCutFiles(generatorContext(slot.ds)).map(file => ({
+    folder:(parts?.find(p => p.project === slot.id)?.label || slot.ds.label || slot.id) + '/DXFs', name:file.name, text:file.text
+  })));
   const sheets = currentBomRows().flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
   const taken = new Set<string>();
   return [...generated, ...sheets].map(file => {
@@ -715,7 +708,7 @@ export function inKitSubassembly(rel: readonly string[] | null | undefined, patt
 
 let unitCategoryMemo: { key: string; source: unknown; manifest: unknown; table: unknown; map: Map<string, string> } | null = null;
 export function bomUnitCategories(cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, installOrder: readonly string[] = []): Map<string, string> {
-  const member = ownerBomMember();
+  const member = playbackBomMember();
   const { source, manifest } = member;
   const table = partNamesDocument();
   const key = bomDonorId() + '|' + JSON.stringify(cfg || {}) + '|' + installOrder.join(',');

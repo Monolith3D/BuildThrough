@@ -146,80 +146,16 @@ test('the runtime asset scope verifier uses the artifact settings', temporary(di
   assert.ok(violations.includes('required surface runtime asset missing or unsafe: builder/downloads-entry.js'));
 }));
 
-test('the selector index and part covers ship only for the platforms a bundle offers', temporary(directory => {
-  const source = path.join(directory, 'source'), out = path.join(directory, 'bundle');
-  const before = packager.packagerConfig.ROOT;
-  packager.packagerConfig.ROOT = source;
-  try {
-    const parts = [{ id: 'motion', label: 'Motion', note: '', fields: ['with_motion'], requires: [] }, { id: 'frame', label: 'Frame', note: '', fields: ['with_frame'], requires: [] }];
-    packager.writeJson(path.join(source, packager.SELECTOR_INDEX), { format: 'monolith-bases-v1', bases: {
-      'fixed-base': { label: 'Fixed base', printer: 'A', mods: [{ project: 'fixed-base', label: 'Fixed base', role: 'frame', requires: [], chapters: [] }], parts },
-      'flying-base': { label: 'Flying base', printer: 'B', mods: [{ project: 'flying-base', label: 'Flying base', role: 'frame', requires: [], chapters: [] }], parts },
-    } });
-    for (const name of ['fixed-base-motion.jpg', 'fixed-base-frame.jpg', 'flying-base-motion.jpg']) {
-      fs.mkdirSync(path.join(source, packager.SELECTOR_COVERS), { recursive: true });
-      fs.writeFileSync(path.join(source, packager.SELECTOR_COVERS, name), name);
-    }
-    const on = { phaseSurfaces: { 'fixed-base': { 'builder.project-selector': true }, 'flying-base': { 'builder.project-selector': false }, alpha: {} } };
-    // Off for every shipped project: nothing of the selector is read or written.
-    assert.deepEqual(packager.copySelectorData(out, ['alpha'], on), []);
-    assert.equal(fs.existsSync(path.join(out, 'variants/_printers')), false);
-    // On for the fixed base only: its record and its covers ship, the flying base's do not.
-    const written = packager.copySelectorData(out, ['alpha', 'fixed-base', 'flying-base'], on);
-    assert.deepEqual(written, [packager.SELECTOR_INDEX, 'variants/_printers/parts/fixed-base-motion.jpg', 'variants/_printers/parts/fixed-base-frame.jpg']);
-    assert.deepEqual(Object.keys((readJson(path.join(out, packager.SELECTOR_INDEX)) as { bases: Dict }).bases), ['fixed-base']);
-    assert.ok(!fs.existsSync(path.join(out, 'variants/_printers/parts/flying-base-motion.jpg')));
-    // A platform whose project does not ship is not offered, an offered platform needs its record, and every project
-    // its record opens must ship.
-    fs.rmSync(out, { recursive: true });
-    const both = { phaseSurfaces: { 'fixed-base': { 'builder.project-selector': true }, 'flying-base': { 'builder.project-selector': true } } };
-    assert.ok(packager.copySelectorData(out, ['fixed-base'], both).every(item => !item.includes('flying-base')));
-    assert.throws(() => packager.copySelectorData(out, ['fixed-base', 'x-base'], { phaseSurfaces: { 'x-base': { 'builder.project-selector': true } } }), /has no record of it/);
-    const index = readJson(path.join(source, packager.SELECTOR_INDEX)) as { bases: Record<string, { mods: Dict[] }> };
-    must(index.bases['fixed-base'], 'fixed-base').mods.push({ project: 'fixed-addon' });
-    packager.writeJson(path.join(source, packager.SELECTOR_INDEX), index);
-    assert.throws(() => packager.copySelectorData(out, ['fixed-base'], on), /fixed-base offers fixed-addon, which this bundle does not ship/);
-    fs.unlinkSync(path.join(source, packager.SELECTOR_INDEX));
-    assert.throws(() => packager.copySelectorData(out, ['fixed-base'], on), /bases\.local\.json is missing/);
-  } finally {
-    packager.packagerConfig.ROOT = before;
-  }
-}));
-
-test('the scope verifier refuses selector data for a platform the bundle does not offer', temporary(directory => {
-  const root = path.join(directory, 'bundle');
-  const row = (id: string) => ({ seq: id, derivedDir: `variants/projects/${id}/derived` });
-  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { alpha: row('alpha'), 'fixed-base': row('fixed-base') } });
-  const settingsPath = path.join(root, 'variants/_settings/builder.json');
-  const settings = (selector: boolean) => ({ phaseSurfaces: { alpha: surfaceRecord({}), 'fixed-base': surfaceRecord({ 'builder.project-selector': selector }) } });
-  const index = path.join(root, 'variants/_printers/bases.local.' + 'a'.repeat(64) + '.json');
-  const cover = path.join(root, 'variants/_printers/parts/fixed-base-frame.jpg');
-  packager.writeJson(index, { format: 'monolith-bases-v1', bases: { 'fixed-base': {} } });
-  fs.mkdirSync(path.dirname(cover), { recursive: true });
-  fs.writeFileSync(cover, 'jpg');
-  const check = (): { violations: string[]; report: Dict } => { const violations: string[] = []; const report = packager.verifyScope(root, violations); return { violations: violations.filter(item => item.includes('_printers')), report }; };
-  // A packaged bundle seals the covers with its runtime: the rule reads them there as well.
-  const sealed = path.join(root, '_runtime', 'c'.repeat(64), 'variants/_printers/parts/fixed-base-motion.jpg');
-  fs.mkdirSync(path.dirname(sealed), { recursive: true });
-  fs.writeFileSync(sealed, 'jpg');
-  packager.writeJson(settingsPath, settings(true));
-  assert.deepEqual(check().violations, []);
-  assert.deepEqual(check().report.selectorPlatforms, ['fixed-base']);
-  // The Live settings: the selector is off, so its data is withheld data shipped.
-  packager.writeJson(settingsPath, settings(false));
-  assert.deepEqual(check().violations.sort(), [`withheld surface data shipped: ${path.relative(root, cover)}`, `withheld surface data shipped: ${path.relative(root, index)}`,
-    `withheld surface data shipped: variants/_printers/parts/fixed-base-motion.jpg (sealed in _runtime/${'c'.repeat(64)})`].sort());
-  fs.rmSync(path.join(root, '_runtime'), { recursive: true });
-  // On, but the index names a platform the bundle does not offer, a cover of another platform, and a stray file.
-  packager.writeJson(settingsPath, settings(true));
-  packager.writeJson(index, { format: 'monolith-bases-v1', bases: { 'fixed-base': {}, 'flying-base': {} } });
-  fs.writeFileSync(path.join(root, 'variants/_printers/parts/flying-base-frame.jpg'), 'jpg');
-  fs.writeFileSync(path.join(root, 'variants/_printers/printers.json'), '{}');
-  assert.deepEqual(check().violations.sort(), [
-    `selector index names platforms this bundle does not offer (flying-base): ${path.relative(root, index)}`,
-    'unexpected selector data shipped: variants/_printers/printers.json',
-    'withheld surface data shipped: variants/_printers/parts/flying-base-frame.jpg',
-  ].sort());
+test('packaging includes only pairs with both projects shipped', temporary(directory => {
+  const source = path.join(directory,'pairs'), out = path.join(directory,'bundle');
+  const pair = {projects:['alpha','beta'],rows:[]};
+  packager.writeJson(path.join(source,'alpha+beta.json'),pair);
+  packager.writeJson(path.join(source,'alpha+gamma.json'),{...pair,projects:['alpha','gamma']});
+  assert.deepEqual(packager.copyPairs(out,['alpha'],source),[]);
+  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],source),['variants/_pairs/index.json']);
+  assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[pair]);
+  packager.writeJson(path.join(source,'alpha+beta.json'),{...pair,projects:['alpha','gamma']});
+  assert.throws(() => packager.copyPairs(out,['alpha','beta'],source),/Invalid project pair/);
 }));
 
 test('the verifier rejects shared UI asset drift', SLOW, temporary(directory => {

@@ -297,15 +297,15 @@ setTimelinePivotResolver(resolvePivot);
 
 export const parametricSceneTesting = { resolvePivot, shifts: () => shiftOf, restore, referenceBoxOf, applied: () => applied };
 
-const contributorSizes = new Map<string, { key: string; registry: Registry; store: Originals; scene: SizedScene }>();
-export function sizeContributorScene(id: string, registry: Registry, recipe: SizeRecipe, config: Readonly<Record<string, unknown>>, size: Readonly<Record<string, number>>): SizedScene | null {
+const memberSizes = new Map<string, { key: string; registry: Registry; store: Originals; scene: SizedScene }>();
+export function sizeMemberScene(id: string, registry: Registry, recipe: SizeRecipe, config: Readonly<Record<string, unknown>>, size: Readonly<Record<string, number>>): SizedScene | null {
   const family = recipeFamily(recipe, config);
   if (!family) return null;
   const reference = recipe.families[family]?.size || {};
   const at: Record<string, number> = {};
   for (const dim of Object.keys(reference)) at[dim] = typeof size[dim] === 'number' && Number.isFinite(size[dim]) ? size[dim] : reference[dim] as number;
   const key = family + ' ' + Object.keys(at).map(dim => at[dim]).join(' ');
-  const was = contributorSizes.get(id);
+  const was = memberSizes.get(id);
   if (was && was.key === key && was.registry === registry) return was.scene;
   const store: Originals = was && was.registry === registry ? was.store : new Map<THREE.Mesh, Original>();
   store.forEach((original, mesh) => {
@@ -320,8 +320,8 @@ export function sizeContributorScene(id: string, registry: Registry, recipe: Siz
   });
   store.clear();
   const scene = sizedScene(recipe, config, at, occ => referenceBoxOf('occ|' + occ, registry, store));
-  if (!scene) { contributorSizes.delete(id); return null; }
+  if (!scene) { memberSizes.delete(id); return null; }
   if (!scene.reference) applyScene(scene, registry, store);
-  contributorSizes.set(id, { key, registry, store, scene });
+  memberSizes.set(id, { key, registry, store, scene });
   return scene;
 }

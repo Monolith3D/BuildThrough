@@ -29,7 +29,7 @@ import { esc, listPhrase } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, fieldTab, matrixTabs, tabIncludeField, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
-import { contributorGuideHash, onContributorArrived } from '../core/contributors.js';
+import { slotOf } from '../core/member-slots.js';
 import type { BomCategory, ReaderContext, StageRun } from './reader-surfaces.js';
 
 interface BuildChoiceRow {
@@ -532,12 +532,12 @@ export function createStagesScreen(R: ReaderContext) {
     }
     if (guidePart && !guideBody && rowsOf(guidePart).length) partSection(guidePart);
     (parts || []).filter(p => p !== guidePart).forEach(part => {
-      const own = part.project ? contributorGuideHash(part) : '';
+      const own = slotOf(part.project)?.hasGuide;
       const body = partSection(part);
       if (own) {
         body.appendChild(wireTile(tileEl({ cls: 'stagetile', coverCls: 'stagecover', name: esc(part.label + ' guide'), meta: esc('Opens its stages for this build'), pv: 'Open' }), () => {
           const url = new URL(location.href);
-          url.hash = own;
+          url.searchParams.set('guide',part.project);
           history.pushState(null, '', url.toString());
           location.reload();
         }));
@@ -554,6 +554,5 @@ export function createStagesScreen(R: ReaderContext) {
 
   const pub = { thumbsSettled, enterBuilder, exitBuilder, stageMembersBefore, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
   Object.assign(R, pub, { renderBuildChoiceStrip, markDownloadOpened });
-  onContributorArrived(() => { if (SURFACES_STATE.builderOn) buildBuildTiles(); });
   return pub;
 }

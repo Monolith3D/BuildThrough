@@ -349,7 +349,7 @@ function syncBuildUrlDefault(): void {
     const code = cfgCode();
     if (!code) return;
     const cur = readBuilderRoute(location);
-    history.replaceState(history.state, '', builderRouteUrl({ project: PROJECT_STATE.projKey || cur.project, code, view: cur.view === 'projects' ? 'builder' : cur.view, stage: cur.stage, step: cur.step }));
+    history.replaceState(history.state, '', builderRouteUrl({ project: cur.project || PROJECT_STATE.projKey || '', code, view: cur.view === 'projects' ? 'builder' : cur.view, stage: cur.stage, step: cur.step }));
   } catch (_) {}
 }
 
@@ -570,7 +570,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       page = st ? st.page + 1 : 0;
       code = st ? st.code : '';
     }
-    return builderRouteUrl({ project: PROJECT_STATE.projKey || current.project, code, view: v, stage: stageSlug, step, page }, { preserveBuilder: true });
+    return builderRouteUrl({ project: current.project || PROJECT_STATE.projKey || '', code, view: v, stage: stageSlug, step, page }, { preserveBuilder: true });
   }
 
   const histReplace = (view: RoutedView, depth = curDepth(), opts: HistoryOptions = {}): void => {

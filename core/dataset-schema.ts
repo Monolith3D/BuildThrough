@@ -10,17 +10,13 @@ export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } 
 export type DerivedKey = keyof typeof DERIVED_FILES;
 export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBindings: 'material_bindings.json', faceGroups: 'face_groups.json', smartObjects: 'smart_objects.json' } as const;
 export const GENERATORS = ['frame'] as const;
-export const PRINTER_ROLES = ['frame', 'gantry', 'mod'] as const;
 export const ROW_FIELDS: ReadonlySet<string> = new Set([
   'project', 'slug', 'previousSlugs', 'projectLabel', 'label', 'seq', 'instanced', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
-  'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'compose', 'printer', 'stepAdapter', 'kitRepository', 'recipeVersion', 'geometry',
+  'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'stepAdapter', 'kitRepository', 'recipeVersion', 'geometry',
 ]);
 
 const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const SCENE_LIBRARY_RE = /^variants\/library\/[a-z0-9-]+\/shared\.[a-f0-9]{64}\.glb$/;
-const CAPABILITY_RE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+@[1-9][0-9]*$/;
-const COMPOSE_FIELDS = new Set(['provides', 'mounts']);
-const PRINTER_FIELDS = new Set(['id', 'label', 'role', 'source']);
 
 type Row = Record<string, unknown>;
 const record = (v: unknown): Row | null => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Row : null;
@@ -59,33 +55,6 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
     if (/[\r\n]/.test(row.description)) fail('description must be one line');
   }
   if (row.generated !== undefined && !(GENERATORS as readonly unknown[]).includes(row.generated)) fail(`generated must be one of: ${GENERATORS.join(', ')}`);
-  if (row.compose !== undefined) {
-    const compose = record(row.compose);
-    if (!compose) fail('compose must be an object');
-    const bad = Object.keys(compose).filter(k => !COMPOSE_FIELDS.has(k));
-    if (bad.length) fail(`compose has unknown fields: ${bad.join(', ')}`);
-    for (const f of ['provides', 'mounts'] as const) {
-      const val = compose[f];
-      if (val === undefined) continue;
-      if (!Array.isArray(val)) fail(`compose.${f} must be an array of capability names`);
-      const seen = new Set<string>();
-      for (const n of val) {
-        if (typeof n !== 'string' || !CAPABILITY_RE.test(n)) fail(`compose.${f} capability must be <namespace>.<name>@<major>: ${JSON.stringify(n)}`);
-        if (seen.has(n)) fail(`compose.${f} repeats ${n}`);
-        seen.add(n);
-      }
-    }
-    if ((compose.provides as string[] | undefined)?.length && row.generated === undefined) fail('compose.provides needs a generator');
-  }
-  if (row.printer !== undefined) {
-    const p = record(row.printer);
-    if (!p || typeof p.id !== 'string' || !DATASET_ID_RE.test(p.id)) fail('printer.id must be a printer id');
-    if (typeof p.label !== 'string' || !p.label.trim()) fail('printer.label must name the printer');
-    if (!(PRINTER_ROLES as readonly unknown[]).includes(p.role)) fail(`printer.role must be one of: ${PRINTER_ROLES.join(', ')}`);
-    if (p.source !== undefined && (typeof p.source !== 'string' || !DATASET_ID_RE.test(p.source))) fail('printer.source must be a project id');
-    const bad = Object.keys(p).filter(k => !PRINTER_FIELDS.has(k));
-    if (bad.length) fail(`printer has unknown fields: ${bad.join(', ')}`);
-  }
   const derived = record(row.derived);
   if (!derived) fail('derived must be an object');
   for (const [k, v] of Object.entries(derived)) {

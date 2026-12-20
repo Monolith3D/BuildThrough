@@ -8,7 +8,7 @@ import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE } from './state-model.js';
 import { narrationDuplicateRegistryRevision } from './narration-duplicates.js';
 import { at, must } from './checked.js';
-import { slots, type DatasetSlot } from './dataset-slots.js';
+import { slots, type MemberSlot } from './member-slots.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { restoreConfigureBaseline } from './configure-sizing.js';
 import { effZoom, effectiveViewAt, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, type FitToOptions } from './camera-fit.js';
@@ -236,7 +236,7 @@ export function fitAll(options: FitToOptions = {}) {
   fitTo(fitSamples(), homeIso(), 1, { cover: HOME_FIT_COVER, normalized: false, revolve: CONFIGURE_FRAMES_THE_TURN && !!SURFACES_STATE.configOn, ...options });
 }
 
-function slotMeshInBuild(slot: DatasetSlot, key: string, mesh: THREE.Mesh): boolean {
+function slotMeshInBuild(slot: MemberSlot, key: string, mesh: THREE.Mesh): boolean {
   const build = slot.BUILD;
   if (!build) return true;
   if (build.exclude) return !build.exclude.has(key);
@@ -244,17 +244,17 @@ function slotMeshInBuild(slot: DatasetSlot, key: string, mesh: THREE.Mesh): bool
   const cell = mesh.userData?.cellVi;
   return cell == null || !build.variants?.size || build.variants.has(cell);
 }
-const slotVariant = (slot: DatasetSlot): number | null =>
+const slotVariant = (slot: MemberSlot): number | null =>
   (slot.BUILD?.variants && [...slot.BUILD.variants].find(Number.isInteger)) ?? slot.variants.find(v => v && Number.isInteger(v.vi))?.vi ?? null;
 const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry && !mesh.userData.noFrame && (!ST.camera || mesh.layers.test(ST.camera.layers));
 
 function collectSamples(pts: number[], box: THREE.Box3, tb: THREE.Box3, filterFn?: FitFilter) {
   const vi = playbackVariant();
   for (const slot of slots()) {
-    const owner = slot.role === 'owner', vIdx = owner ? vi : slotVariant(slot);
+    const playing = slot.registry === MODEL_STATE.registry, vIdx = playing ? vi : slotVariant(slot);
     slot.registry.forEach((e, k) => {
       for (const m of vIdx == null ? e.meshes : cellMeshes(e, vIdx)) {
-        if (!frames(m) || !(owner ? meshInBuild(k, m) : slotMeshInBuild(slot, k, m)) || (filterFn && !filterFn(e, k))) continue;
+        if (!frames(m) || !(playing ? meshInBuild(k, m) : slotMeshInBuild(slot, k, m)) || (filterFn && !filterFn(e, k))) continue;
         if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
         const bb = must(m.geometry.boundingBox, 'mesh bounding box');
         tb.copy(bb).applyMatrix4(m.matrixWorld);

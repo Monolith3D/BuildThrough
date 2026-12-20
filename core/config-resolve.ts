@@ -1,3 +1,4 @@
+import { readCombinedCode } from './pairs.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
@@ -56,6 +57,18 @@ export const buildLabel = () => MATRIX_STATE.MAT ? buildConfigLabel(MATRIX_STATE
 export const buildLabelShort = () => buildLabel();
 const normalizedInputCode = (code: unknown) => upgradeConfigCode(MATRIX_STATE.MAT, code, PROJECT_STATE.DS);
 export function applyCfgCode(code: unknown) {
+  const matrix = MATRIX_STATE.MAT;
+  if (matrix?.combination) {
+    const parsed = readCombinedCode(matrix.combination,String(code));
+    if (!parsed) return false;
+    const cfg = resolveBuildConfig(matrix,parsed.config);
+    if (Object.keys(parsed.config).some(key => parsed.config[key] !== cfg[key])) return false;
+    forgetCfgIntent();
+    setConfiguration('treeCfg',cfg);
+    setConfiguration('cfgSize',parsed.size);
+    normalizeCfg();
+    return true;
+  }
   const normalized = normalizedInputCode(code);
   const parsed = parseConfigCode(MATRIX_STATE.MAT, normalized);
   if (!parsed) return false;
@@ -69,6 +82,7 @@ export function applyCfgCode(code: unknown) {
   return true;
 }
 export function cfgCodeHonoured(code: unknown) {
+  if (MATRIX_STATE.MAT?.combination) return code === cfgCode();
   const normalized = normalizedInputCode(code);
   const parsed = parseConfigCode(MATRIX_STATE.MAT, normalized);
   if (!parsed) return false;

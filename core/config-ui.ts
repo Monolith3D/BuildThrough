@@ -11,10 +11,10 @@ import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
-import { contributorProblems } from './contributors.js';
+import { memberProblems } from './members.js';
 import { runCommand } from './app-control.js';
 import { pluginConfigNotices } from './project-plugins.js';
-import { selectorBuildChoice } from './project-selector.js';
+import { matches } from './pairs.js';
 
 type CfgTarget = string | HTMLElement;
 type Orientation = 'vertical' | 'horizontal';
@@ -265,7 +265,13 @@ export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string
     const b = mkEl('button', 'stab' + (o.value === selVal ? ' on' : '') + (o.on === false ? ' bcollapsed bnoanim' : '') + (i === lastOn ? ' blast' : ''), o.label);
     b.type = 'button';
     b.dataset.val = o.value;
-    if (o.on === false) {
+    const lock = MATRIX_STATE.MAT?.constraints?.find(rule => rule.cells[key]?.[o.value] && matches(rule.when,CONFIGURATION_STATE.treeCfg));
+    if (lock) {
+      b.classList.remove('bcollapsed');
+      b.disabled = true;
+      b.title = lock.reason;
+      b.setAttribute('aria-label', o.label + '. ' + lock.reason);
+    } else if (o.on === false) {
       b.tabIndex = -1;
       b.setAttribute('aria-hidden', 'true');
     }
@@ -639,7 +645,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   const leftOut = new Set(tabs.filter(t => !inBuild.includes(t)).map(t => t.id));
   const allCells = configurableAxisStates(MATRIX_STATE.MAT.axes.filter(a => !isIncludeField(MATRIX_STATE.MAT, a.id) && !sizeKeyed(a)), ex);
   const allDimStates = offeredDimensions(MATRIX_STATE.MAT).map(d => ({ dim: d.tabs ? { ...d, tab: fieldTab(MATRIX_STATE.MAT, d, CONFIGURATION_STATE.treeCfg) || '' } : d, on: dimensionApplies(d, CONFIGURATION_STATE.treeCfg) }));
-  const live = ttl ? liveConfigTabs(inBuild, [...allCells.map(s => ({ tab: s.axis.tab, on: s.on })), ...allDimStates.map(s => ({ tab: s.dim.tab, on: s.on }))]) : [];
+  const live = ttl && MATRIX_STATE.MAT.combination ? inBuild : ttl ? liveConfigTabs(inBuild, [...allCells.map(s => ({ tab: s.axis.tab, on: s.on })), ...allDimStates.map(s => ({ tab: s.dim.tab, on: s.on }))]) : [];
   const activeTab = activeConfigTab(live);
   if (ttl) {
     setConfiguration('cfgPreviewTab', { ...(CONFIGURATION_STATE.cfgPreviewTab || {}), [configTabScope()]: activeTab });
@@ -712,22 +718,15 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
       });
     });
   }
-  for (const sel of ['[data-plugin-notice]', '[data-printer-clearance]', '[data-size-unstored]', '[data-contributor-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
+  for (const sel of ['[data-plugin-notice]', '[data-printer-clearance]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
-  const problems = contributorProblems();
-  if (problems.length) appendConfigNotice(host, 'contributorProblem', '1', problems.join(' '));
+  const problems = memberProblems();
+  for (const rule of MATRIX_STATE.MAT.constraints ?? []) if (matches(rule.when,CONFIGURATION_STATE.treeCfg)
+    && cells.some(({axis}) => rule.cells[axis.id]) && !problems.includes(rule.reason)) problems.push(rule.reason);
+  if (problems.length) appendConfigNotice(host, 'memberProblem', '1', problems.join(' '));
   for (const notice of pluginConfigNotices({ dataset: PROJECT_STATE.DS, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, activeTab, liveTabs: live })) {
     appendConfigNotice(host, 'pluginNotice', notice.key, notice.text);
-  }
-  const choice = selectorBuildChoice(PROJECT_STATE.projKey || '', CONFIGURATION_STATE.treeCfg || {});
-  if (choice) {
-    const row = mkEl('span', 'cs');
-    row.dataset.buildChoice = choice.id;
-    row.style.marginBottom = '13px';
-    row.appendChild(mkEl('span', 'csl', choice.label));
-    row.appendChild(mkFusedSeg('build-choice-' + choice.id, choice.options.map(o => ({ label: o.label, value: o.value, axisLabel: choice.label, on: true })), choice.value, v => choice.pick(v), host));
-    host.prepend(row);
   }
   positionThumbs(host);
   syncCfgDetailDrawers(host);

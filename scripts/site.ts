@@ -38,7 +38,7 @@ const SWITCHES = ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'depl
 export type SiteProject = { path: string } | { repo: string; folder: string; ref: string };
 export interface Profile {
   theme: string | null;
-  printers?: string | null;
+  pairs?: string | null;
   standardComponents?: string | null;
   materials?: string | null;
   libraryPartNames?: boolean;
@@ -69,10 +69,10 @@ export function readProfile(file: string): Profile {
   const doc = readJson(file);
   if (!isObject(doc) || doc['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
   if ('brand' in doc) refuse('"brand" was renamed to "theme"');
-  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'printers', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'switches'].includes(k));
+  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'pairs', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'switches'].includes(k));
   if (unknown.length) refuse(`unknown fields: ${unknown.join(', ')}`);
-  const { theme, printers, standardComponents, libraryPartNames, materials, plugins, projects, switches = {} } = doc;
-  if (printers !== undefined && !nonEmptyStr(printers)) refuse('printers must name a printers file path');
+  const { theme, pairs, standardComponents, libraryPartNames, materials, plugins, projects, switches = {} } = doc;
+  if (pairs !== undefined && !nonEmptyStr(pairs)) refuse('pairs must name a pairs file path');
   if (standardComponents !== undefined && !nonEmptyStr(standardComponents)) refuse('standardComponents must name a standard components folder path');
   if (libraryPartNames !== undefined && typeof libraryPartNames !== 'boolean') refuse('libraryPartNames must be true or false');
   if (materials !== undefined && !nonEmptyStr(materials)) refuse('materials must name a material list file path');
@@ -110,7 +110,7 @@ export function readProfile(file: string): Profile {
   if (!isObject(withheldOptions) || !Object.values(withheldOptions).every(f => isObject(f) && Object.values(f).every(codes))) refuse('switches.withheldOptions must map projects to option fields and the value codes the site leaves out');
   return {
     theme: theme ?? null,
-    ...(typeof printers === 'string' ? { printers } : {}),
+    ...(typeof pairs === 'string' ? { pairs } : {}),
     ...(typeof standardComponents === 'string' ? { standardComponents } : {}),
     ...(libraryPartNames === true ? { libraryPartNames } : {}),
     ...(typeof materials === 'string' ? { materials } : {}),
@@ -357,6 +357,7 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const standardDir = profile.standardComponents ? path.resolve(profileDir, profile.standardComponents) : null;
   const pluginDirs = (profile.plugins ?? []).map(item => path.resolve(profileDir, item));
   const envOverrides: Record<string, string> = {};
+  if (profile.pairs) envOverrides.BUILDER_PAIRS = path.resolve(profileDir,profile.pairs);
   if (standardDir && !process.env[STANDARD_COMPONENTS_ENV]) envOverrides[STANDARD_COMPONENTS_ENV] = standardDir;
   if (profile.libraryPartNames && !process.env[LIBRARY_PART_NAMES_ENV]) envOverrides[LIBRARY_PART_NAMES_ENV] = '1';
   if (profile.materials && !process.env[MATERIALS_ENV]) envOverrides[MATERIALS_ENV] = path.resolve(profileDir, profile.materials);

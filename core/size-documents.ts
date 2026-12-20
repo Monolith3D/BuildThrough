@@ -47,7 +47,9 @@ async function optionalJson(path: string, label: string, problemsOf: (doc: unkno
 }
 
 async function readSizeDocuments(): Promise<SizeDocuments | null> {
-  return readSizeDocumentsFor(MATRIX_STATE.MAT, String(PROJECT_STATE.DS?.base || ''));
+  const matrix = MATRIX_STATE.MAT;
+  const local = matrix?.combination?.members.find(m => m.id === PROJECT_STATE.projKey)?.matrix;
+  return readSizeDocumentsFor(local ?? matrix, String(PROJECT_STATE.DS?.base || ''));
 }
 
 export async function readSizeDocumentsFor(tree: unknown, datasetBase: string): Promise<SizeDocuments | null> {

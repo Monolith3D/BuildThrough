@@ -270,6 +270,18 @@ export function readDeclaredPluginUrls(): string[] | null {
   return urls;
 }
 
+type SavedRoute = Pick<import('./builder-route.js').BuilderRoute,'project' | 'code'>;
+type RouteResolver = (route: SavedRoute) => SavedRoute | null;
+const resolvers: RouteResolver[] = [];
+export async function savedRoute(route: SavedRoute) {
+  await loadSitePlugins();
+  for (const resolve of resolvers) {
+    const next = resolve(route);
+    if (next) return next;
+  }
+  return null;
+}
+
 let sitePluginsPromise: Promise<boolean> | null = null;
 export function loadSitePlugins(): Promise<boolean> {
   if (sitePluginsPromise) return sitePluginsPromise;
@@ -279,7 +291,8 @@ export function loadSitePlugins(): Promise<boolean> {
     const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : new URL('..', import.meta.url).href;
     for (const rel of urls) {
       const moduleUrl = new URL(rel, base).href;
-      const mod = await import(moduleUrl) as { register?: () => void | Promise<void> };
+      const mod = await import(moduleUrl) as { register?: () => void | Promise<void>; resolveSavedRoute?: RouteResolver };
+      if (mod.resolveSavedRoute) resolvers.push(mod.resolveSavedRoute);
       if (typeof mod.register === 'function') await mod.register();
     }
     return true;

@@ -1,6 +1,7 @@
 import { DATASETS } from '../core/datasets.js';
 import { installProjectLinks } from '../core/project-links.js';
-import { canonicalProjectAddress, readBuilderRoute } from '../core/builder-route.js';
+import { PROJECTS } from '../core/projects.js';
+import { builderRouteUrl, canonicalProjectAddress, readBuilderRoute, routeProjects } from '../core/builder-route.js';
 import { loadBuilderSettings } from '../core/builder-settings.js';
 import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
 import { DOWNLOADS_SURFACE } from '../core/download-page.js';
@@ -30,7 +31,14 @@ try {
   redirect();
   window.addEventListener('hashchange', redirect);
   window.addEventListener('popstate', redirect);
-  const route = readBuilderRoute(location);
+  let route = readBuilderRoute(location);
+  if (routeProjects(route).some(id => !PROJECTS[id])) {
+    const saved = await (await import('../core/project-plugins.js')).savedRoute(route);
+    if (saved) {
+      route = {...route,...saved};
+      history.replaceState(history.state,'',builderRouteUrl(route,{preserveBuilder:true}));
+    }
+  }
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
   if (route.project && configuredSurfaceEnabled(DOWNLOADS_SURFACE, route.project, surfaces)) {
     await (await import('./downloads-entry.js')).bootDownloads(route.project);

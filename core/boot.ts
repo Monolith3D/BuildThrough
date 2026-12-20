@@ -15,7 +15,7 @@ import { syncParametricScene } from './parametric-scene.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
-import { anchorSlot, contributorSlot, setSlots, type DatasetSlot } from './dataset-slots.js';
+import { playbackSlot, memberSlot, setSlots, type MemberSlot } from './member-slots.js';
 import { sourceProjectOf, type DatasetRow } from './datasets.js';
 import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
@@ -47,8 +47,8 @@ interface BootHooks {
 }
 type DocumentValidator = (document: unknown) => string[];
 
-let syncContributorsHook: (() => void) | null = null;
-export const registerContributors = (sync: (() => void) | null) => { syncContributorsHook = sync; };
+let syncMembersHook: (() => void) | null = null;
+export const registerMembers = (sync: (() => void) | null) => { syncMembersHook = sync; };
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));
 const hasBeltDescriptor = (doc: unknown) => objectDoc(doc) && objectDoc(doc.descriptors) && Object.values(doc.descriptors).some(entry => objectDoc(entry) && entry.kind === 'belt');
@@ -121,7 +121,7 @@ export function setBuildState(spec: BuildSpec | null | undefined) {
   for (const generator of sceneGenerators('before-contributors')) if (generator.sync().registryChanged) changed = true;
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
-  syncContributorsHook?.();
+  syncMembersHook?.();
   for (const generator of sceneGenerators('after-contributors')) if (generator.sync().registryChanged) changed = true;
   if (changed) refreshBuildKeep(MODEL_STATE.BUILD);
   if (SEQUENCE_STATE.SEQ && Array.isArray(SEQUENCE_STATE.SEQ.steps)) setCursor('cur', Math.max(0, Math.min(CURSOR_STATE.cur, Math.max(0, SEQUENCE_STATE.SEQ.steps.length - 1))));
@@ -218,7 +218,7 @@ function projectDocumentRequests(ds: DatasetRow, manifestPath: string) {
 }
 
 export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise<void> {
-  setSlots([anchorSlot()]);
+  setSlots([playbackSlot()]);
   if (!PROJECT_STATE.DS || PROJECT_STATE.DS.empty) {
     hooks.loadUI?.();
     setModel('APPR', {});
@@ -285,7 +285,6 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   const pluginNeeds: string[] = [];
   if (ds.generated) pluginNeeds.push('generator:' + String(ds.generated));
   if (ds.stepAdapter && !stepAdapterFor(String(ds.project || ds.id || 'project'), ds)) pluginNeeds.push('step:' + String(ds.stepAdapter));
-  if (ds.printer && !ds.generated) pluginNeeds.push('generator:frame');
   if (pluginNeeds.length) {
     await Promise.all(pluginNeeds.map(need => ensureBrowserPlugins(need)));
     owned();
@@ -313,13 +312,8 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   if (hooks.loadSequence) await hooks.loadSequence();
 }
 
-export function registerAnchorSlot(): DatasetSlot[] {
-  if (!Array.isArray(PROJECT_STATE.SLOTS) || !PROJECT_STATE.SLOTS.length) setSlots([anchorSlot()]);
-  return PROJECT_STATE.SLOTS as DatasetSlot[];
-}
-
-export async function loadContributorDataset(loader: BootLoader, id: string, ds: DatasetRow): Promise<DatasetSlot> {
-  const slot = contributorSlot(id, ds);
+export async function loadMemberDataset(loader: BootLoader, id: string, ds: DatasetRow): Promise<MemberSlot> {
+  const slot = memberSlot(id, ds);
   if (!ds || ds.empty) return slot;
   const [[manifest, appearance, materialBindingDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
   slot.APPR = appearanceMap(appearance);
@@ -328,5 +322,6 @@ export async function loadContributorDataset(loader: BootLoader, id: string, ds:
   const library = buildMeshLib(asset.scene);
   await overlayProjectMembers(library, ds.project, ds.base);
   buildShared(Object.entries(manifest), library, slot);
+  for (const cell of slot.cells) cell.group.visible = false;
   return slot;
 }

@@ -5,7 +5,6 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { onContributorArrived } from '../core/contributors.js';
 import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument, type BomItem, type BomSource } from '../core/bom.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
@@ -415,13 +414,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (packageReport && (packageReport.dataset !== PROJECT_STATE.DS || packageReport.build !== currentBuildId())) packageReport = null;
     return packageReport;
   };
-  onContributorArrived(() => {
-    if (SURFACES_STATE.delivOn && BUILDER_DOCS_STATE._deliv) {
-      buildBomTable();
-      buildFilesSection();
-    }
-  });
-
   function renderFilesFailures(): void {
     const report = currentPackageReport();
     const failures = report ? report.failures : [];

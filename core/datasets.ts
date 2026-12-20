@@ -1,11 +1,10 @@
-import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PRINTER_ROLES, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
+import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
 import { fetchData } from './data-transport.js';
 import type { DerivedKey, ProjectLink } from './dataset-schema.js';
 import { asRecord } from './doc-check.js';
 
 const DOCUMENTS_DIR = 'variants/';
 type DatasetGenerator = typeof GENERATORS[number];
-interface DatasetCompose { provides?: string[]; mounts?: string[] }
 
 interface DatasetRegistryRow extends ProjectLink {
   projectLabel: string;
@@ -31,17 +30,9 @@ interface DatasetRegistryRow extends ProjectLink {
   modelChunks?: Record<string, string[]>;
   sceneLibraries?: string[];
   partNames?: boolean;
-  compose?: DatasetCompose;
-  printer?: DatasetPrinter;
 }
-interface DatasetPrinter {
-  id: string;
-  label: string;
-  role: typeof PRINTER_ROLES[number];
-  source?: string
-}
-export function sourceProjectOf(row: Pick<DatasetRegistryRow, 'project' | 'printer'> | null | undefined): string {
-  return String(row?.printer?.source || row?.project || '');
+export function sourceProjectOf(row: Pick<DatasetRegistryRow, 'project'> | null | undefined): string {
+  return String(row?.project || '');
 }
 interface DatasetRegistryDocument { schemaVersion: 3; datasets: Record<string, DatasetRegistryRow> }
 export type DatasetRow = DatasetRegistryRow & {
@@ -88,10 +79,6 @@ export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
   const datasets: Record<string, DatasetRow> = {};
   for (const [id, row] of Object.entries(registry.datasets)) {
     const copy: DatasetRow = { ...row, id, derived: { ...row.derived }, derivedPaths: {}, materialBindings: '', faceGroups: '', smartObjects: '' };
-    if (row.compose) copy.compose = {
-      ...(row.compose.provides ? { provides: [...row.compose.provides] } : {}),
-      ...(row.compose.mounts ? { mounts: [...row.compose.mounts] } : {})
-    };
     copy.matrix = copy.matrix || joinPath(copy.base, PROJECT_BASE_FILES.matrix);
     copy.materialBindings = joinPath(copy.base, PROJECT_BASE_FILES.materialBindings);
     copy.faceGroups = joinPath(copy.base, PROJECT_BASE_FILES.faceGroups);

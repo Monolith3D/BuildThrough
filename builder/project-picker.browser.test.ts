@@ -9,13 +9,8 @@ import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 const root = path.resolve(import.meta.dirname, '..');
-const part = (id: string, label: string, requires: string[] = [], project = '') =>
-  ({ id, label, note: '', fields: ['with_' + id], requires, ...(project ? { project } : {}) });
-// Frame stands on its own, Doors need it, Feet and Tensioner open their own projects when picked alone and need the
-// Frame or the Gantry in a combination.
-const PARTS = [part('gantry', 'Gantry'), part('frame', 'Frame'), part('doors', 'Doors', ['frame']),
-  part('feet', 'Feet', ['frame'], 'feet'), part('tensioner', 'Tensioner', ['gantry'], 'tensioner')];
-const BASES = { format: 'monolith-bases-v1', bases: { 'base-a': { label: 'Base A', printer: 'Printer A', parts: PARTS } } };
+const PARTS = ['a','b','c','d','e'].map(id => ({id,label:id.toUpperCase()}));
+const PAIRS = [['a','b'],['b','c'],['b','d'],['a','e']].map(projects => ({projects,rows:[]}));
 const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css',
   'core/chrome.css', 'core/studio.css'];
 // The page boots like the Builder: the project list from the address, then the picker or, on a project address, the
@@ -24,16 +19,14 @@ const BOOT = `
   const { PROJECTS } = await import('/core/projects.js');
   const { setSettings } = await import('/core/state-settings.js');
   const { readBuilderRoute } = await import('/core/builder-route.js');
-  const selector = await import('/core/project-selector.js');
   const picker = await import('/builder/project-picker.js');
-  PROJECTS.feet = { label: 'Feet', sets: [] };
-  PROJECTS.tensioner = { label: 'Tensioner', sets: [] };
+  for (const item of ${JSON.stringify(PARTS)}) PROJECTS[item.id] = {label:item.label,sets:[item.id]};
   setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null,
-    phaseSurfaces: { 'base-a': { 'builder.project-selector': true } } });
+    phaseSurfaces: { 'a': { 'builder.project-selector': true } } });
   const items = await picker.installProjectPicker();
   const project = readBuilderRoute(location).project;
   if (project) {
-    window.opened = { includes: selector.takeSelectorIncludes(project), size: selector.takeSelectorSize(project), address: location.href };
+    window.opened = { includes: project, address: location.href };
     document.body.dataset.opened = '1';
   } else {
     if (new URLSearchParams(location.search).has('reorder')) {
@@ -70,9 +63,9 @@ const server = http.createServer((request, response) => {
     response.end(fs.readFileSync(path.join(root, 'core', 'datasets.registry.json')));
     return;
   }
-  if (url.pathname === '/variants/_printers/bases.local.json') {
+  if (url.pathname === '/variants/_pairs/index.json') {
     response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify(BASES));
+    response.end(JSON.stringify(PAIRS));
     return;
   }
   const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
@@ -105,7 +98,7 @@ async function openPicker(context: BrowserContext, query = ''): Promise<Page> {
   page.setDefaultTimeout(10_000);
   page.on('pageerror', error => { pageErrors.push(String(error)); });
   await page.goto(base + '/' + query);
-  try { await page.locator('#buildTiles [data-item="frame"]').waitFor({ state: 'visible' }); }
+  try { await page.locator('#buildTiles [data-item="b"]').waitFor({ state: 'visible' }); }
   catch (error) { throw new Error('The picker did not show: ' + pageErrors.join('; '), { cause: error }); }
   return page;
 }
@@ -123,11 +116,11 @@ async function pick(page: Page, id: string): Promise<boolean> {
   await button.click();
   return true;
 }
-async function opened(page: Page): Promise<{ includes: Record<string, string> | null; address: string }> {
+async function opened(page: Page): Promise<{ includes: string; address: string }> {
   await page.locator('body[data-opened="1"]').waitFor({ state: 'attached' });
-  return page.evaluate(() => (window as unknown as { opened: { includes: Record<string, string> | null; address: string } }).opened);
+  return page.evaluate(() => (window as unknown as { opened: { includes: string; address: string } }).opened);
 }
-const includesOf = (...ids: string[]) => Object.fromEntries(PARTS.map(p => ['with_' + p.id, ids.includes(p.id) ? 'Y' : 'N']));
+const includesOf = (...ids: string[]) => ids.sort().join('+');
 
 test('two tabs that configure their selections at the same time each open their own selection', async () => {
   await withContext(async context => {
@@ -137,11 +130,11 @@ test('two tabs that configure their selections at the same time each open their 
       await page.route(url => url.pathname === '/', async route => { await gates[index]?.wait; await route.continue(); });
     }
     await selectMultiple(first);
-    await pick(first, 'frame');
-    await pick(first, 'doors');
+    await pick(first, 'b');
+    await pick(first, 'c');
     await selectMultiple(second);
-    await pick(second, 'frame');
-    await pick(second, 'feet');
+    await pick(second, 'b');
+    await pick(second, 'd');
     // Each tab leaves for Configure, and the first finishes loading only after the second asked too.
     for (const page of [first, second]) {
       await Promise.all([page.waitForRequest(request => new URL(request.url()).pathname === '/'), page.locator('.pick-go').dispatchEvent('click')]);
@@ -150,8 +143,8 @@ test('two tabs that configure their selections at the same time each open their 
     const a = await opened(first);
     gates[1]?.open();
     const b = await opened(second);
-    assert.deepEqual(a.includes, includesOf('frame', 'doors'), 'the first tab opens Frame and Doors');
-    assert.deepEqual(b.includes, includesOf('frame', 'feet'), 'the second tab opens Frame and Feet');
+    assert.deepEqual(a.includes, includesOf('b', 'c'), 'the first tab opens Frame and Doors');
+    assert.deepEqual(b.includes, includesOf('b', 'd'), 'the second tab opens Frame and Feet');
     for (const page of [first, second]) assert.ok(!new URL(page.url()).searchParams.has('start'), 'the handover leaves the address once taken');
   });
 });
@@ -173,39 +166,38 @@ test('a selection gives the same result in any order, and a pick it cannot take 
       if (other) assert.equal(result, other, `${pair} is ${other} in one order and ${result} in the other`);
       else outcome.set(pair, result);
     }
-    assert.equal(outcome.get('feet+gantry'), 'refused', 'Feet with the Gantry and no Frame is refused');
-    assert.equal(outcome.get('frame+tensioner'), 'refused', 'the Tensioner with the Frame and no Gantry is refused');
+    assert.equal(outcome.get('a+d'), 'refused', 'Feet with the Gantry and no Frame is refused');
+    assert.equal(outcome.get('b+e'), 'refused', 'the Tensioner with the Frame and no Gantry is refused');
     await selectMultiple(page);
-    await pick(page, 'feet');
-    assert.equal(await pick(page, 'gantry'), false);
-    assert.equal(await reasonOf(page, 'gantry'), 'Feet needs the Frame', 'the refusal names the project and what it needs');
-    assert.ok(await pick(page, 'frame'));
-    assert.ok(await pick(page, 'gantry'), 'with the Frame in, the Gantry joins');
+    await pick(page, 'd');
+    assert.equal(await pick(page, 'a'), false);
+    assert.equal(await reasonOf(page, 'a'), 'D needs B to connect.', 'the refusal names the project and what it needs');
+    assert.ok(await pick(page, 'b'));
+    assert.ok(await pick(page, 'a'), 'with the Frame in, the Gantry joins');
     await page.locator('.pick-go').click();
-    assert.deepEqual((await opened(page)).includes, includesOf('feet', 'frame', 'gantry'), 'Configure opens exactly the accepted set');
+    assert.deepEqual((await opened(page)).includes, includesOf('d', 'b', 'a'), 'Configure opens exactly the accepted set');
   });
 });
 
 test('a selection in the address that cannot open keeps every pick and says what is missing', async () => {
   await withContext(async context => {
-    const page = await openPicker(context, '?pick=feet,gantry');
-    assert.deepEqual(await selected(page), ['feet', 'gantry'], 'no pick is dropped');
-    assert.match(await page.locator('#buildTiles .pick-count').innerText(), /Feet needs the Frame/);
+    const page = await openPicker(context, '?pick=d,a');
+    assert.deepEqual(await selected(page), ['a', 'd'], 'no pick is dropped');
+    assert.match(await page.locator('#buildTiles .pick-count').innerText(), /needs B/);
     assert.ok(await page.locator('.pick-go').isDisabled(), 'Configure waits until the selection can open');
-    assert.ok(await pick(page, 'frame'), 'adding what is missing is offered');
+    assert.ok(await pick(page, 'b'), 'adding what is missing is offered');
     assert.ok(!(await page.locator('.pick-go').isDisabled()));
-    await pick(page, 'frame');
-    assert.deepEqual(await selected(page), ['feet', 'gantry']);
-    assert.ok(await page.locator('.pick-go').isDisabled(), 'taking the Frame out again leaves Feet in, with its reason');
+    assert.equal(await pick(page,'b'),false);
+    assert.deepEqual(await selected(page), ['a','b','d']);
   });
 });
 
 test('a selection in the address comes back on the picker, ready for one more project', async () => {
   await withContext(async context => {
-    const page = await openPicker(context, '?pick=frame,doors');
-    assert.deepEqual(await selected(page), ['doors', 'frame']);
-    assert.ok(await pick(page, 'feet'));
-    assert.deepEqual(await selected(page), ['doors', 'feet', 'frame']);
+    const page = await openPicker(context, '?pick=b,c');
+    assert.deepEqual(await selected(page), ['b', 'c']);
+    assert.ok(await pick(page, 'd'));
+    assert.deepEqual(await selected(page), ['b','c','d']);
   });
 });
 
@@ -217,14 +209,14 @@ test('keyboard selection keeps focus, also on a page that shows the cards in its
       await page.locator('#buildTiles .pick-pill', { hasText: 'Select multiple' }).focus();
       await page.keyboard.press('Enter');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cancel', query + ': Enter on Select multiple leaves focus on its place in the bar');
-      await tile(page, 'frame').locator('.pv-open').focus();
+      await tile(page, 'b').locator('.pv-open').focus();
       await page.keyboard.press('Space');
-      assert.deepEqual(await selected(page), ['frame']);
-      assert.equal(await page.evaluate(() => (document.activeElement?.closest('[data-item]') as HTMLElement | null)?.dataset.item), 'frame', query + ': focus stays on the card just selected');
+      assert.deepEqual(await selected(page), ['b']);
+      assert.equal(await page.evaluate(() => (document.activeElement?.closest('[data-item]') as HTMLElement | null)?.dataset.item), 'b', query + ': focus stays on the card just selected');
       await page.keyboard.press('Tab');
       const next = await page.evaluate(() => (document.activeElement?.closest('[data-item]') as HTMLElement | null)?.dataset.item);
       const order = await page.locator('#buildTiles [data-item]').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.item));
-      assert.equal(order.indexOf(next ?? '') , order.indexOf('frame') + 1, query + ': Tab moves on to the next card');
+      assert.equal(order.indexOf(next ?? '') , order.indexOf('b') + 1, query + ': Tab moves on to the next card');
       await page.close();
     }
   });

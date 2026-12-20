@@ -2,6 +2,8 @@ import { BUILDER_DOCS_STATE, beginBuilderCopyLoad, setBuilderDocs } from './stat
 import { PROJECT_STATE } from './state-project.js';
 import { loadManagedBuilderDoc } from './doc-loader.js';
 import type { ManagedDocLoadStatus } from './doc-loader.js';
+import { MATRIX_STATE } from './state-matrix.js';
+import { bundleLacksData, fetchData } from './data-transport.js';
 import { THEME } from './theme.js';
 
 type BuilderCopyField = 'title' | 'intro' | 'body' | 'note';
@@ -37,7 +39,7 @@ export async function loadBuilderCopy() {
   const prior = JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
   const ds = dataset?.seq || '';
   const owns = () => load.current() && dataset === PROJECT_STATE.DS && ds === String(PROJECT_STATE.DS?.seq || '') && prior === JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
-  return loadManagedBuilderDoc({
+  const status = await loadManagedBuilderDoc({
     apiUrl: '/load-builder-copy?dataset=' + encodeURIComponent(ds),
     staticPath: ds ? 'variants/_builder_copy/' + encodeURIComponent(ds) + '.json' : null,
     apiLabel: 'load-builder-copy', staticLabel: 'builder copy file', invalidDetail: 'builder copy data had an invalid shape',
@@ -47,6 +49,26 @@ export async function loadBuilderCopy() {
     setStatus: status => setBuilderDocs('_builderCopyLoadStatus', status),
     onApiError: e => { if (owns()) setBuilderDocs('builderCopyLoadError', e); },
   });
+  const combination = MATRIX_STATE.MAT?.combination;
+  const current = BUILDER_DOCS_STATE.BUILDER_COPY;
+  if (combination && current) {
+    const records = {...current.records};
+    for (const member of combination.members) {
+      if (member.id === PROJECT_STATE.projKey) continue;
+      const path = 'variants/_builder_copy/' + encodeURIComponent(member.id) + '.json';
+      if (bundleLacksData(path)) continue;
+      const response = await fetchData(path);
+      if (!response.ok) continue;
+      const doc: unknown = await response.json();
+      if (!copyDocValid(doc)) continue;
+      for (const axis of member.matrix.axes) for (const v of axis.values) {
+        const copy = doc.records[configOptionCopyId(axis.id,v.code)];
+        if (copy) records[configOptionCopyId(combination.field(member.id + '.' + axis.id),v.code)] = copy;
+      }
+    }
+    if (load.current() && current === BUILDER_DOCS_STATE.BUILDER_COPY) setBuilderDocs('BUILDER_COPY',{...current,records});
+  }
+  return status;
 }
 
 export function copyText(id: string, field: BuilderCopyField, fallback = '') {

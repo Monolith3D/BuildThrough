@@ -11,8 +11,7 @@ export const BUILDER_FILES = {
   registry: 'core/datasets.registry.json', localRegistry: 'core/datasets.local.json', siteRegistry: SITE_REGISTRY,
   settings: `${DATA_DIR}_settings/builder.json`, localSettings: `${DATA_DIR}_settings/builder.local.json`,
   globalLook: `${DATA_DIR}_look/_global.json`, rules: `${DATA_DIR}_rules/`, profiles: `${DATA_DIR}_rules/profiles/`,
-  printerData: `${DATA_DIR}_printers/`, printers: `${DATA_DIR}_printers/printers.json`,
-  selectorIndex: `${DATA_DIR}_printers/bases.local.json`, selectorCovers: `${DATA_DIR}_printers/parts/`,
+  pairData: `${DATA_DIR}_pairs/`, pairIndex: `${DATA_DIR}_pairs/index.json`,
   library: `${DATA_DIR}library/`, libraryNames: LIBRARY_PART_NAMES, transactions: `${DATA_DIR}.transactions/`, history: `${DATA_DIR}_history/`,
 } as const;
 export type BuilderFileKind = keyof typeof BUILDER_FILES;
@@ -56,7 +55,6 @@ export const PROJECT_FILES = {
   partNames: { place: project('part_names.json'), ships: 'present', publish: true },
   members: { place: project('members.json'), ships: 'present', publish: true },
   xyBeltPaths: { place: project('xy_belt_paths.json'), ships: 'present', publish: true },
-  composition: { place: project('composition.json'), ships: 'present', publish: true, payload: true },
   decisionTree: { place: project(PROJECT_BASE_FILES.matrix), field: 'matrix', ships: 'declared', publish: true, payload: true, authoringFields: [['source'], ['note']] },
   form: { place: area('_forms', 'seq', 'form.json'), field: 'form', ships: ['builder.guide'], declared: true, publish: true, payload: true, authoringFields: [['questionProtocol']] },
   bom: { place: derived(DERIVED_FILES.bom, 'bom'), ships: 'declared', publish: true, payload: true },

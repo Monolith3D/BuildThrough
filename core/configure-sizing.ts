@@ -91,7 +91,9 @@ export function setSizingDocument(doc: SizingDocument | null, base = '') {
 export function sizingDocument() { return sizingDoc; }
 
 function declaresSizing() {
-  const ids = matrixDimensions(MATRIX_STATE.MAT).filter(dimension => dimension.surface === SIZING_SURFACE).map(dimension => dimension.id);
+  const matrix = MATRIX_STATE.MAT;
+  const local = matrix?.combination?.members.find(m => m.id === PROJECT_STATE.projKey)?.matrix;
+  const ids = matrixDimensions(local ?? matrix).filter(dimension => dimension.surface === SIZING_SURFACE).map(dimension => dimension.id);
   return ids.includes('build_x') && ids.includes('build_y');
 }
 

@@ -19,8 +19,8 @@ import { PROJECT_STATE, projectLease, setProject } from '../core/state-project.j
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { at, must } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
-import { DATASETS, type DatasetRow } from '../core/datasets.js';
-import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadContributorDataset, loadDataset, registerContributors, setBuildState } from '../core/boot.js';
+import { DATASETS } from '../core/datasets.js';
+import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadMemberDataset, loadDataset, projectModelLoader, registerMembers, setBuildState } from '../core/boot.js';
 import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
 import { setParametricHooks } from '../core/parametric-scene.js';
 import { loadBuilderProject } from '../core/builder-project.js';
@@ -39,8 +39,8 @@ import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/c
 import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { configureSizingBoxKey } from '../core/configure-sizing.js';
-import { showErrorBanner, showFatalPage, updateAssetDownloadPill, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
-import { createDownloadTracker, createTrackedGltfLoader, expectedBootAssetKeys, followDownloads, formatByteProgress, normalizeAssetKey, setActiveDownloadTracker, activeDownloadTracker, type DownloadTracker } from '../core/download-progress.js';
+import { showErrorBanner, showFatalPage, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
+import { createDownloadTracker, createTrackedGltfLoader, expectedBootAssetKeys, followDownloads, formatByteProgress, setActiveDownloadTracker, activeDownloadTracker } from '../core/download-progress.js';
 import { fetchProjectPayload } from '../core/project-payload.js';
 import { initSpaceMouse } from '../core/spacemouse.js';
 import { installAppHeight } from '../core/viewport.js';
@@ -60,7 +60,7 @@ import { canonicalSequence, hydrateTimelineRuntime, sequenceSmartObjects } from 
 import { sequenceCarries } from '../core/carts.js';
 import { syncNarrationDuplicateRegistry } from '../core/narration-duplicates.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
-import { setContributorHooks, syncContributors } from '../core/contributors.js';
+import { prepareMembers, syncMembers } from '../core/members.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
 import { cfgCode, clone, prettyBuildId } from '../core/util.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
@@ -301,10 +301,7 @@ setProject('LS', 'monolith_studio_seq_v4' + PROJECT_STATE.DS.seq);
 const loader = createTrackedGltfLoader(new GLTFLoader());
 let bootTracking = false;
 let stopBootFollow: (() => void) | null = null;
-let contributorTracker: DownloadTracker | null = null;
-let stopContributorFollow: (() => void) | null = null;
 const bootTracker = createDownloadTracker();
-const contributorDownloads = new Map<string, string>();
 function finishBootDownload(failed = false): void {
   if (!bootTracking) return;
   bootTracking = false;
@@ -317,45 +314,8 @@ function finishBootDownload(failed = false): void {
   }
 }
 
-async function loadTrackedContributor(target: typeof loader, id: string, ds: DatasetRow) {
-  if (bootTracking || !ds || ds.empty) return loadContributorDataset(target, id, ds);
-  if (!contributorTracker) {
-    const tracker = createDownloadTracker();
-    contributorTracker = tracker;
-    setActiveDownloadTracker(tracker);
-    stopContributorFollow = followDownloads(tracker, snap => {
-      if (!snap.started) return;
-      const label = contributorDownloads.size === 1 ? 'Downloading ' + [...contributorDownloads.values()].join('') : 'Downloading 3D assets';
-      updateAssetDownloadPill({ text: formatByteProgress(snap.loaded, snap.total, label) || label + '\u2026', fraction: snap.fraction });
-    });
-  }
-  const tracker = contributorTracker;
-  contributorDownloads.set(id, String(PROJECTS[id]?.label || DS_LABELS[id] || ds.label || '3D assets'));
-  const keys = new Set([ds.lib, ...(ds.libParts || []), ds.manifest, ds.appearances, ds.materialBindings, ds.faceGroups, ds.smartObjects].filter(Boolean).map(normalizeAssetKey));
-  void fetchProjectPayload(ds.base).then(payload => {
-    if (payload && contributorTracker === tracker) tracker.seed(payload.assets, keys);
-  });
-  try { return await loadContributorDataset(target, id, ds); } finally {
-    contributorDownloads.delete(id);
-    if (!contributorDownloads.size) {
-      stopContributorFollow?.();
-      stopContributorFollow = null;
-      if (activeDownloadTracker() === contributorTracker) setActiveDownloadTracker(null);
-      contributorTracker = null;
-      updateAssetDownloadPill(null);
-    }
-  }
-}
-
 setParametricHooks({ changed: forgetFits, refresh: refreshBuild });
-registerContributors(syncContributors);
-setContributorHooks({
-  loader, loadDataset: loadTrackedContributor, ready: () => {
-    refreshBuild();
-    if (SURFACES_STATE.configOn) buildCfgBar();
-  }
-});
-
+registerMembers(syncMembers);
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
   if (SURFACES_STATE.configOn) {
@@ -379,7 +339,7 @@ function syncBuildUrl() {
   try {
     const current = readBuilderRoute(location), code = cfgCode();
     if (current.view === 'intro' || !code || (!CONFIGURATION_STATE.configured && current.view !== 'config')) return;
-    history.replaceState(history.state, '', builderRouteUrl({ project: PROJECT_STATE.projKey || current.project, code, view: current.view === 'projects' ? 'builder' : current.view, stage: current.stage, step: current.step }));
+    history.replaceState(history.state, '', builderRouteUrl({ project: current.project || PROJECT_STATE.projKey || '', code, view: current.view === 'projects' ? 'builder' : current.view, stage: current.stage, step: current.step }));
   } catch (_) {}
 }
 
@@ -698,7 +658,7 @@ function wireControls() {
       leaveForProjects();
       return;
     }
-    if (route.project && route.project !== PROJECT_STATE.projKey) {
+    if (route.project && admittedProject(route) !== PROJECT_STATE.projKey) {
       location.reload();
       return;
     }
@@ -852,7 +812,8 @@ loadDataset(loader, {
     setCursor('cur', 0);
   },
   loadProjectData: async () => {
-    await loadBuilderProject();
+    await Promise.all([loadBuilderProject(), prepareMembers((id,ds) => loadMemberDataset(loader,id,ds),ds => projectModelLoader(loader,ds))]);
+    if (readBuilderRoute(location).project.includes('+')) await loadMatrix();
     const project = String(PROJECT_STATE.projKey || PROJECT_STATE.DS?.project || PROJECT_STATE.dsKey || '');
     const base = PROJECT_STATE.DS?.base || '';
     await Promise.all([

@@ -283,10 +283,7 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
   const valid: Dict[] = [
     {},
     { repo: 'example/project', repoLicense: 'MIT', description: 'One line.' },
-    { generated: 'frame', compose: { provides: ['example.frame-seat@1'], mounts: [] } },
-    { compose: { mounts: ['example.frame-seat@1'] } },
     { partNames: false, stepAdapter: 'part-library', geometry: 'part-library' },
-    { printer: { id: 'sample-printer', label: 'Sample printer', role: 'mod', source: 'sample' } },
     { libParts: [base + 'shared.b.glb'], modelChunks: { [base + 'preview.glb']: [base + 'preview.a.glb', base + 'preview.b.glb'] } },
     { modelChunks: { [base + 'hardware.glb']: [base + 'hardware.a.glb'] } },
     { sceneLibraries: [`variants/library/sample-asset/shared.${'0'.repeat(64)}.glb`] },
@@ -294,6 +291,8 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
   for (const fields of valid) assert.deepEqual(judged(fields).slice(0, 2), [true, true], JSON.stringify(fields) + ' ' + judged(fields)[2]);
   const invalid: [Dict, RegExp][] = [
     [{ seats: base + 'seats.json' }, /unknown fields: seats/],
+    [{ compose: {} }, /unknown fields: compose/],
+    [{ printer: {} }, /unknown fields: printer/],
     [{ obsolete: true }, /unknown fields: obsolete/],
     [{ lib: 'variants/projects/other/shared.glb' }, /mesh library must be project-local/],
     [{ matrix: 'variants/projects/other/decision_matrix.json' }, /decision tree must be project-local/],
@@ -306,9 +305,6 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
     [{ repo: 'no-slash' }, /repo must be owner\/name/],
     [{ repoLicense: 'two\nlines' }, /repoLicense must be one short line/],
     [{ description: 'x'.repeat(201) }, /description longer than 200/],
-    [{ compose: { provides: ['example.frame-seat@1'] } }, /compose.provides needs a generator/],
-    [{ compose: { partners: ['stand'] } }, /compose has unknown fields/],
-    [{ printer: { id: 'sample-printer', label: 'Sample printer', role: 'stand' } }, /printer.role must be one of/],
     [{ derived: { bom: 'yes' } }, /derived.bom must be boolean/],
   ];
   for (const [fields, reason] of invalid) {

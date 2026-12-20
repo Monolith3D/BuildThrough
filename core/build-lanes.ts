@@ -46,6 +46,8 @@ export interface MatrixDimension {
 }
 export interface MatrixTab { id: string; label: string; include?: string; guide?: boolean }
 export interface BuildMatrix {
+  combination?: import('./pairs.js').Combination;
+  constraints?: { cells: NonNullable<MatrixRow['cells']>; when: Record<string,string[]>; reason: string }[];
   axes?: MatrixAxis[];
   rows?: MatrixRow[];
   codeOrder?: string[];
@@ -80,13 +82,9 @@ export const isIncludeField = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefi
 export function tabIncludeField(matrix: Pick<BuildMatrix, 'axes' | 'tabs'> | null | undefined, tab: MatrixTab | null | undefined): string | undefined {
   if (!tab) return undefined;
   if (tab.include) return tab.include;
+  if ('combination' in (matrix ?? {})) return undefined;
   const derived = INCLUDE_FIELD_PREFIX + tab.id, axes = matrixAxes(matrix);
   return axes.some(axis => axis.id === derived) ? derived : axes.find(axis => axis.tab === tab.id && axis.id.startsWith(INCLUDE_FIELD_PREFIX))?.id;
-}
-
-export function axisIncludeField(matrix: Pick<BuildMatrix, 'axes' | 'tabs'> | null | undefined, axisId: string): string | undefined {
-  const axis = matrixAxes(matrix).find(item => item.id === axisId);
-  return axis?.tab ? tabIncludeField(matrix, matrixTabs(matrix).find(tab => tab.id === axis.tab)) : undefined;
 }
 
 export function fieldInBuild(matrix: BuildMatrix | null | undefined, field: { id: string; tab?: string; tabs?: string[] }, config: Readonly<Record<string, unknown>> | null | undefined) {
@@ -160,6 +158,8 @@ export function optionExclusions(matrix: BuildMatrix | null | undefined, config:
       }
     }
   }
+  for (const rule of matrix?.constraints ?? []) if (rowApplies(rule,config))
+    for (const [target, marks] of Object.entries(rule.cells)) for (const code of Object.keys(marks)) exclusions.add(target + '|' + code);
   return exclusions;
 }
 
