@@ -1,6 +1,6 @@
-import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PRINTER_ROLES, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
+import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PRINTER_ROLES, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields, validateRegistryPairs } from './dataset-schema.js';
 import { fetchData } from './data-transport.js';
-import type { DerivedKey, ProjectLink } from './dataset-schema.js';
+import type { DerivedKey, ProjectLink, RegistryPairSummary } from './dataset-schema.js';
 import { asRecord } from './doc-check.js';
 
 const DOCUMENTS_DIR = 'variants/';
@@ -31,6 +31,7 @@ interface DatasetRegistryRow extends ProjectLink {
   modelChunks?: Record<string, string[]>;
   sceneLibraries?: string[];
   partNames?: boolean;
+  standalone?: boolean;
   compose?: DatasetCompose;
   printer?: DatasetPrinter;
 }
@@ -43,7 +44,7 @@ interface DatasetPrinter {
 export function sourceProjectOf(row: Pick<DatasetRegistryRow, 'project' | 'printer'> | null | undefined): string {
   return String(row?.printer?.source || row?.project || '');
 }
-interface DatasetRegistryDocument { schemaVersion: 3; datasets: Record<string, DatasetRegistryRow> }
+interface DatasetRegistryDocument { schemaVersion: 3; datasets: Record<string, DatasetRegistryRow>; pairs?: Record<string, RegistryPairSummary> }
 export type DatasetRow = DatasetRegistryRow & {
   id: string; materialBindings: string; faceGroups: string; smartObjects: string; empty?: boolean;
   derivedPaths: Partial<Record<DerivedKey, string>> & { preflight?: string; buildPaths?: string; configsFull?: string };
@@ -80,6 +81,10 @@ export function validateDatasetRegistry(registry: unknown): registry is DatasetR
     rows.push([id, record]);
   }
   checkProjectLabels(rows);
+  if (root.pairs !== undefined) {
+    const projects = new Set(rows.map(([id, r]) => String(r.project || id)));
+    validateRegistryPairs(root.pairs, projects);
+  }
   return true;
 }
 
@@ -104,6 +109,11 @@ export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
   return datasets;
 }
 
+export function buildDatasetPairs(registry: unknown): Record<string, RegistryPairSummary> {
+  if (!validateDatasetRegistry(registry)) throw new Error('dataset registry is invalid');
+  return registry.pairs ? { ...registry.pairs } : {};
+}
+
 const inNode = (): boolean => !!(globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
 
 const NODE_REGISTRY = './datasets.registry.json';
@@ -115,4 +125,6 @@ async function readRegistry(): Promise<unknown> {
   return response.json();
 }
 
-export const DATASETS = buildDatasets(await readRegistry());
+const REGISTRY_SNAPSHOT = await readRegistry();
+export const DATASETS = buildDatasets(REGISTRY_SNAPSHOT);
+export const DATASET_PAIRS = buildDatasetPairs(REGISTRY_SNAPSHOT);

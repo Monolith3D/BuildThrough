@@ -142,11 +142,28 @@ export interface ScenePlacementRule {
   matrix(placement: Readonly<ScenePlacement>, config: Readonly<Record<string, unknown>>): number[];
 }
 
+export interface RouteShape {
+  project: string;
+  code: string;
+  view: string;
+  stage: string;
+  step: number;
+  page: number;
+}
+
+export interface RouteResolverPlugin {
+  readonly id: string;
+  resolveRoute?(route: Readonly<RouteShape>): Partial<RouteShape> | null | undefined;
+  resolvePickTokens?(tokens: readonly string[]): string[] | null | undefined;
+  resolveStorageKey?(kind: string, key: string): string | null | undefined;
+}
+
 const generators = new Map<string, GeneratorPlugin>();
 const scenes = new Map<string, SceneGeneratorPlugin>();
 const contextsById = new Map<string, ContextGeneratorPlugin>();
 const contextsByKind = new Map<string, ContextGeneratorPlugin>();
 const placements = new Map<string, ScenePlacementRule>();
+const routeResolvers = new Map<string, RouteResolverPlugin>();
 
 export function registerGeneratorPlugin(plugin: GeneratorPlugin): void {
   generators.set(plugin.id, plugin);
@@ -162,6 +179,50 @@ export const sceneGenerators = (phase?: SceneGeneratorPlugin['phase']): SceneGen
 
 export function registerScenePlacement(rule: ScenePlacementRule): void {
   placements.set(rule.kind, rule);
+}
+
+export function registerRouteResolver(plugin: RouteResolverPlugin): void {
+  routeResolvers.set(plugin.id, plugin);
+}
+
+export function unregisterRouteResolver(id: string): void {
+  routeResolvers.delete(id);
+}
+
+export function resolvePluginRoute<T extends RouteShape>(route: T): T {
+  let current: T = { ...route };
+  for (const resolver of routeResolvers.values()) {
+    const patch = resolver.resolveRoute?.(current);
+    if (!patch) continue;
+    current = {
+      ...current,
+      ...(typeof patch.project === 'string' ? { project: patch.project } : {}),
+      ...(typeof patch.code === 'string' ? { code: patch.code } : {}),
+      ...(typeof patch.view === 'string' ? { view: patch.view } : {}),
+      ...(typeof patch.stage === 'string' ? { stage: patch.stage } : {}),
+      ...(typeof patch.step === 'number' && Number.isFinite(patch.step) ? { step: patch.step } : {}),
+      ...(typeof patch.page === 'number' && Number.isFinite(patch.page) ? { page: patch.page } : {}),
+    };
+  }
+  return current;
+}
+
+export function resolvePluginPickTokens(tokens: readonly string[]): string[] {
+  let current = [...tokens];
+  for (const resolver of routeResolvers.values()) {
+    const next = resolver.resolvePickTokens?.(current);
+    if (Array.isArray(next)) current = [...next];
+  }
+  return current;
+}
+
+export function resolvePluginStorageKey(kind: string, key: string): string {
+  let current = key;
+  for (const resolver of routeResolvers.values()) {
+    const next = resolver.resolveStorageKey?.(kind, current);
+    if (typeof next === 'string' && next.length > 0) current = next;
+  }
+  return current;
 }
 
 export function scenePlacementMatrix(placement: Readonly<ScenePlacement> | undefined, config: Readonly<Record<string, unknown>> = {}): number[] | undefined {

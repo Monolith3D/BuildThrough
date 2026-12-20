@@ -1,5 +1,6 @@
 import { projectId, projectSlug } from './project-links.js';
 import { MEMBER_JOIN, parseMemberIds } from './member-ids.js';
+import { resolvePluginRoute } from './project-plugins.js';
 import { at, must } from './checked.js';
 
 export type BuilderRouteView = 'projects' | 'builder' | 'config' | 'deliv' | 'guide' | 'preview' | 'intro' | 'about' | 'primer';
@@ -116,7 +117,8 @@ export function parseLegacyQuery(search: string): BuilderRoute | null {
 }
 
 export function readBuilderRoute(loc: { hash?: string; search?: string } = typeof location !== 'undefined' ? location : {}): BuilderRoute {
-  const route = parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute();
+  const parsed = parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute();
+  const route = parsed.project ? resolvePluginRoute(parsed) : parsed;
   route.project = route.project.split(MEMBER_JOIN).map(projectId).join(MEMBER_JOIN);
   return route;
 }
@@ -124,8 +126,11 @@ export function readBuilderRoute(loc: { hash?: string; search?: string } = typeo
 const linkSegment = (project: string) => project.split(MEMBER_JOIN).map(projectSlug).join(MEMBER_JOIN);
 
 export function canonicalProjectAddress(loc: URL | Location): string | null {
-  const route = parseBuilderHash(loc.hash) || parseLegacyQuery(loc.search);
-  if (!route?.project || linkSegment(route.project) === route.project) return null;
+  const raw = parseBuilderHash(loc.hash) || parseLegacyQuery(loc.search);
+  if (!raw?.project) return null;
+  const route = resolvePluginRoute(raw);
+  const changed = route.project !== raw.project || route.code !== raw.code || route.view !== raw.view || route.stage !== raw.stage || route.step !== raw.step || route.page !== raw.page;
+  if (!changed && linkSegment(route.project) === route.project) return null;
   return builderRouteUrl(route, { href: loc.href, preserveBuilder: true });
 }
 

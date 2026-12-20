@@ -8,7 +8,7 @@ import { compareCodePoints, filledText, isFilled, isObject, jsonEquals } from '.
 import { copyObject, deepCopy, dumps, objectKeys, parseBytes, setKey, type JsonObject } from '../server/storage_json.ts';
 import { DatasetPathError, LocalRegistryError, isSafeDatasetRel, localDatasetIdsOf, localRegistryFile, mergedRegistryDocument, resolveContainedDatasetPath } from '../server/dataset_documents.ts';
 import { builderFile, documentsDir, newRowPaths, projectsRegistry, projectsRoots, spec, type ProjectFileKind } from '../server/project_files.ts';
-import { DATASET_ID_RE, DERIVED_FILES as SHARED_DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, checkDatasetRow, checkProjectLabels, projectBase, unknownRowFields } from '../core/dataset-schema.ts';
+import { DATASET_ID_RE, DERIVED_FILES as SHARED_DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, checkDatasetRow, checkProjectLabels, projectBase, unknownRowFields, validateRegistryPairs } from '../core/dataset-schema.ts';
 
 const DEFAULT_ROOT = resolvePath(path.join(import.meta.dirname, '..'));
 export const registryConfig = { BUILDER_ROOT: DEFAULT_ROOT, REGISTRY_PATH: builderFile(DEFAULT_ROOT, 'registry'), REGISTRY_BACKUP_ROOT: null as string | null };
@@ -162,6 +162,10 @@ export function validateRegistry(registry: unknown): true {
     rows.push([id, normalizeDatasetRow(id, registry.datasets[id])]);
   }
   schemaRule(() => checkProjectLabels(rows));
+  if (registry.pairs !== undefined) {
+    const projectIds = new Set(rows.map(([id, row]) => filledText(row.project) || id));
+    schemaRule(() => { validateRegistryPairs(registry.pairs, projectIds); });
+  }
   return true;
 }
 

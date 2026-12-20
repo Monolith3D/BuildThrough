@@ -157,6 +157,7 @@ export function internalTextLeaks(relativePath: string, text: string): [string, 
 export const BUNDLE_INTERNAL_JSON_FIELDS: Record<string, readonly (readonly string[])[]> = {
   ...authoringFieldGlobs(),
   [`${BUILDER_FILES.profiles}*.profile.json`]: [['source']],
+  [`${BUILDER_FILES.pairs}*.json`]: [['note']],
 };
 export const BUNDLE_PROVENANCE_JSON_KEYS: Record<string, readonly string[]> = {
   [bundleGlob('xyBeltPaths')]: ['source', 'note', 'lineage', 'measurementArtifacts'],

@@ -39,6 +39,7 @@ export type SiteProject = { path: string } | { repo: string; folder: string; ref
 export interface Profile {
   theme: string | null;
   printers?: string | null;
+  pairs?: string | null;
   standardComponents?: string | null;
   materials?: string | null;
   libraryPartNames?: boolean;
@@ -69,10 +70,11 @@ export function readProfile(file: string): Profile {
   const doc = readJson(file);
   if (!isObject(doc) || doc['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
   if ('brand' in doc) refuse('"brand" was renamed to "theme"');
-  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'printers', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'switches'].includes(k));
+  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'printers', 'pairs', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'switches'].includes(k));
   if (unknown.length) refuse(`unknown fields: ${unknown.join(', ')}`);
-  const { theme, printers, standardComponents, libraryPartNames, materials, plugins, projects, switches = {} } = doc;
+  const { theme, printers, pairs, standardComponents, libraryPartNames, materials, plugins, projects, switches = {} } = doc;
   if (printers !== undefined && !nonEmptyStr(printers)) refuse('printers must name a printers file path');
+  if (pairs !== undefined && !nonEmptyStr(pairs)) refuse('pairs must name a pairs folder path');
   if (standardComponents !== undefined && !nonEmptyStr(standardComponents)) refuse('standardComponents must name a standard components folder path');
   if (libraryPartNames !== undefined && typeof libraryPartNames !== 'boolean') refuse('libraryPartNames must be true or false');
   if (materials !== undefined && !nonEmptyStr(materials)) refuse('materials must name a material list file path');
@@ -111,6 +113,7 @@ export function readProfile(file: string): Profile {
   return {
     theme: theme ?? null,
     ...(typeof printers === 'string' ? { printers } : {}),
+    ...(typeof pairs === 'string' ? { pairs } : {}),
     ...(typeof standardComponents === 'string' ? { standardComponents } : {}),
     ...(libraryPartNames === true ? { libraryPartNames } : {}),
     ...(typeof materials === 'string' ? { materials } : {}),
@@ -395,8 +398,9 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   fs.writeFileSync(settingsFile, dumps(settings, { indent: 2, ensureAscii: false }) + '\n');
   const projects = folders.flatMap(f => ['--projects', f]);
   const pluginArgs = pluginDirs.flatMap(d => ['--plugins', d]);
+  const pairsArg = profile.pairs ? ['--pairs', path.resolve(profileDir, profile.pairs)] : [];
   const packaging = [
-    '--out', out, '--settings', settingsFile, ...projects, ...pluginArgs,
+    '--out', out, '--settings', settingsFile, ...projects, ...pluginArgs, ...pairsArg,
     ...(Object.keys(profile.switches.deployFlags).length ? ['--deploy-flags', JSON.stringify(profile.switches.deployFlags)] : []),
     ...(profile.theme ? ['--theme', resolveThemeSpec(profile.theme, profileDir)] : []), ...(pages.length ? ['--pages', pagesDir] : []), '--cards', store, '--report', report,
   ];

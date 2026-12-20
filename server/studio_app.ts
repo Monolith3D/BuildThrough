@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { parseCatalogue, type CatalogueSnapshot } from '../core/catalogue.ts';
+import { parsePairFileName, summarizePairMatrix, validatePairMatrixDocument, type PairMatrixDocument } from '../core/pair-matrix.ts';
+import { stripInternalJsonFields } from '../pipeline/builder_deploy_policy.ts';
 import * as browserBuild from './browser_build.ts';
 import { appTagOf, closeAll as closeBuilderContexts, refreshAll } from './builder_contexts.ts';
 import { at, must } from './checked.ts';
@@ -25,7 +27,7 @@ import * as builderVersion from '../pipeline/builder_version.ts';
 import * as datasetRegistry from '../pipeline/dataset_registry.ts';
 import { configureRegistryBackupRoot } from '../pipeline/dataset_registry_write.ts';
 import { LOCAL_SETTINGS_NAME, localShare, mergeLocalBuilderSettings } from './dataset_documents.ts';
-import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, builderFile, builderRegistry, dataArea, documentPath, folderName, projectSource, projectsRoots, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
+import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, builderFile, builderRegistry, dataArea, documentPath, folderName, pairsDir, projectSource, projectsRoots, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
 import { loadTheme, themePage, themeSettings, type SiteTheme } from './theme.ts';
 import { PLUGINS_DIR, loadPlugins, pluginBrowserFile, pluginsPage, type SitePlugin } from './plugins.ts';
 import { ensureNodePluginsLoaded } from './plugin_runtime.ts';
@@ -125,6 +127,22 @@ function sharedNames(registry: Dict): { keys: Set<string>; projects: Set<string>
   return { keys, projects };
 }
 
+function readValidatedPairDocument(name: string, projects: ReadonlySet<string>): PairMatrixDocument | null {
+  const root = pairsDir();
+  if (!root || !isDir(root)) return null;
+  const parsed = parsePairFileName(name);
+  if (!parsed || !projects.has(parsed[0]) || !projects.has(parsed[1])) return null;
+  const file = resolvePath(path.join(root, name));
+  if (!isInside(file, resolvePath(root)) || !isFile(file) || isSymlink(file)) return null;
+  try {
+    const doc = parseBytes(readBytes(file));
+    if (validatePairMatrixDocument(doc, { fileName: name }).length) return null;
+    return doc as unknown as PairMatrixDocument;
+  } catch {
+    return null;
+  }
+}
+
 function sharedPath(rel: string, registry: Dict): boolean {
   const parts = rel.split('/');
   if (parts.some(p => p.startsWith('.')) || rel === BUILDER_FILES.localRegistry) return false;
@@ -133,6 +151,15 @@ function sharedPath(rel: string, registry: Dict): boolean {
   if (`${top ?? ''}/` !== DATA_DIR) return false;
   const { keys, projects } = sharedNames(registry);
   if (area === dataArea(PROJECTS_DIR)) return projects.has(name) && rest.length > 0;
+  if (area === dataArea(BUILDER_FILES.pairs)) {
+    if (!rest.length) return readValidatedPairDocument(name, projects) !== null;
+    if (rest.length >= 2 && rest[0] === 'parts') {
+      const pairDoc = readValidatedPairDocument(`${name}.json`, projects);
+      const assetRel = rest.join('/');
+      return pairDoc !== null && (pairDoc.extra ?? []).some(e => e.asset === assetRel);
+    }
+    return false;
+  }
   return SHARE_DOCS.includes(area) && !rest.length && name.endsWith('.json') && keys.has(name.slice(0, -5));
 }
 
@@ -204,6 +231,7 @@ export function lanCompanionPlan(options: { readonly: boolean; lanPort: number |
   return [process.execPath, SERVE_SCRIPT, '--host', '0.0.0.0', '--port', String(Math.trunc(options.lanPort)), '--readonly',
   ...(options.share ?? []).flatMap(dataset => ['--share', dataset]),
   ...(appState.theme ? ['--theme', appState.theme.dir] : []),
+  ...(pairsDir() ? ['--pairs', pairsDir() as string] : []),
   ...appState.plugins.flatMap(plugin => ['--plugins', plugin.dir])];
 }
 
@@ -727,6 +755,14 @@ class BuilderRequest {
     if (three !== null) return three;
     const parts = rel.split('/').filter(Boolean);
     if (rel === BUILDER_FILES.siteRegistry) return builderFile(appState.dataRoot, 'registry');
+    if (rel.startsWith(BUILDER_FILES.pairs)) {
+      const root = pairsDir();
+      if (root) {
+        const rest = rel.slice(BUILDER_FILES.pairs.length);
+        const candidate = resolvePath(path.join(root, ...rest.split('/').filter(Boolean)));
+        if (isInside(candidate, resolvePath(root)) && !isSymlink(candidate)) return candidate;
+      }
+    }
     if (rel.startsWith(DATA_DIR)) return BuilderRequest.dataFile(path.join(appState.dataRoot, ...parts));
     return path.join(APP_DIR, ...parts);
   }
@@ -750,10 +786,41 @@ class BuilderRequest {
     return (libraryPartNames() ? absent : [...absent, BUILDER_FILES.libraryNames]).sort(compareCodePoints);
   }
 
+  private servedPairSummaries(registry: Dict): Dict {
+    const root = pairsDir();
+    if (!root || !isDir(root)) return {};
+    const { projects } = sharedNames(registry);
+    const out: Dict = {};
+    for (const name of fs.readdirSync(root).sort(compareCodePoints)) {
+      if (!name.endsWith('.json')) continue;
+      const doc = readValidatedPairDocument(name, projects);
+      if (doc) out[`${doc.projects[0]}+${doc.projects[1]}`] = summarizePairMatrix(doc);
+    }
+    return out;
+  }
+
   private sendHead(withBody = false): void {
+    const rel = this.relPath();
+    if (rel && rel.startsWith(BUILDER_FILES.pairs) && rel.endsWith('.json')) {
+      const rest = rel.slice(BUILDER_FILES.pairs.length);
+      if (!rest.includes('/')) {
+        const servedRegistry = builderRegistry(datasetRegistry.readRegistryDocument());
+        const doc = readValidatedPairDocument(rest, sharedNames(servedRegistry).projects);
+        if (!doc) {
+          this.sendError(404, 'File not found');
+          return;
+        }
+        const [pruned] = stripInternalJsonFields(rel, doc);
+        this.sendBytes(200, 'application/json', JSON.stringify(pruned, null, 2) + '\n', withBody);
+        return;
+      }
+    }
     let target = this.translatePath();
-    if (samePath(target, builderFile(appState.dataRoot, 'registry')) && (projectsRoots().length || fs.existsSync(datasetRegistry.localRegistryPath()))) {
-      this.sendBytes(200, 'application/json', JSON.stringify(builderRegistry(datasetRegistry.readRegistryDocument()), null, 2) + '\n', withBody);
+    if (samePath(target, builderFile(appState.dataRoot, 'registry')) && (projectsRoots().length || fs.existsSync(datasetRegistry.localRegistryPath()) || pairsDir() !== null)) {
+      const servedRegistry = builderRegistry(datasetRegistry.readRegistryDocument());
+      const pairs = this.servedPairSummaries(servedRegistry);
+      const body = Object.keys(pairs).length ? { ...servedRegistry, pairs } : servedRegistry;
+      this.sendBytes(200, 'application/json', JSON.stringify(body, null, 2) + '\n', withBody);
       return;
     }
     const settings = builderSettings(target);

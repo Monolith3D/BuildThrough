@@ -10,7 +10,7 @@ import { must } from '../server/checked.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { errorText } from '../server/errors.ts';
 import { specsFromEnv } from '../server/extensions.ts';
-import { PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
+import { BUILDER_FILES, PAIRS_ENV, PROJECTS_ENV, configurePairs, configureProjects, projectsRoots } from '../server/project_files.ts';
 import { PLUGINS_ENV, configurePlugins, pluginsRoots } from '../server/plugins.ts';
 import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption } from '../server/theme.ts';
 
@@ -175,6 +175,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--share', { action: 'append', help: 'a locally listed dataset a network preview serves beside the tracked projects (repeatable)' })
     .option('--extension', { action: 'append', help: 'a local extension module to load (repeatable, local authoring only; also MONOLITH_STUDIO_EXTENSIONS)' })
     .option('--projects', { action: 'append', help: `a projects root: its project folders take the place of the checkout's projects (repeatable, also ${PROJECTS_ENV})` })
+    .option('--pairs', { help: `a pair matrices folder served under ${BUILDER_FILES.pairs} (also ${PAIRS_ENV})` })
     .option('--plugins', { action: 'append', help: `a site plugin folder (repeatable, also ${PLUGINS_ENV})` })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the pages wear (server/theme.ts); without it they are neutral' });
   if (hasLegacyBrandOption(argv)) {
@@ -187,6 +188,7 @@ export async function main(argv: string[]): Promise<number> {
     return code;
   };
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
+  if (typeof args.pairs === 'string' && args.pairs) configurePairs(args.pairs);
   if ((args.plugins as string[] | null)?.length) configurePlugins(args.plugins as string[]);
   const hostName = String(args.host), share = (args.share ?? []) as string[];
   try {
