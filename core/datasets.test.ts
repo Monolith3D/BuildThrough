@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDatasets, validateDatasetRegistry } from './datasets.js';
+import { buildDatasetPairs, buildDatasets, validateDatasetRegistry } from './datasets.js';
 import { buildProjects } from './projects.js';
 import { must } from './checked.js';
 
@@ -86,4 +86,67 @@ test('optional part-name presence is a boolean and reaches the runtime row',()=>
  const invalid=structuredClone(sample);
  invalid.datasets['sample-project'].partNames='false';
  assert.throws(()=>validateDatasetRegistry(invalid),/partNames must be boolean/);
+});
+
+test('standalone flag and registry pairs summaries are validated and exposed', () => {
+  const withTwo = {
+    schemaVersion: 3,
+    datasets: {
+      alpha: {
+        ...sample.datasets['sample-project'],
+        project: 'alpha',
+        projectLabel: 'Alpha',
+        label: 'Alpha',
+        manifest: 'variants/projects/alpha/manifest.json',
+        base: 'variants/projects/alpha/',
+        seq: 'alpha',
+        lib: 'variants/projects/alpha/shared.glb',
+        appearances: 'variants/projects/alpha/appearances.json',
+        derivedDir: 'variants/projects/alpha/derived/',
+      },
+      beta: {
+        ...sample.datasets['sample-project'],
+        project: 'beta',
+        projectLabel: 'Beta',
+        label: 'Beta',
+        standalone: false,
+        manifest: 'variants/projects/beta/manifest.json',
+        base: 'variants/projects/beta/',
+        seq: 'beta',
+        lib: 'variants/projects/beta/shared.glb',
+        appearances: 'variants/projects/beta/appearances.json',
+        derivedDir: 'variants/projects/beta/derived/',
+      },
+    },
+    pairs: {
+      'alpha+beta': {
+        file: 'variants/_pairs/alpha+beta.json',
+        projects: ['alpha', 'beta'],
+        connects: true,
+      },
+    },
+  };
+  assert.equal(validateDatasetRegistry(withTwo), true);
+  assert.equal(buildDatasets(withTwo).beta?.standalone, false);
+  assert.deepEqual(buildDatasetPairs(withTwo)['alpha+beta']?.projects, ['alpha', 'beta']);
+
+  const badStandalone = structuredClone(withTwo);
+  (badStandalone.datasets.beta as Record<string, unknown>).standalone = 'no';
+  assert.throws(() => validateDatasetRegistry(badStandalone), /standalone must be boolean/);
+
+  const leakedPair = structuredClone(withTwo);
+  (leakedPair.pairs as Record<string, unknown>)['alpha+unshipped'] = {
+    file: 'variants/_pairs/alpha+unshipped.json',
+    projects: ['alpha', 'unshipped'],
+    connects: true,
+  };
+  assert.throws(() => validateDatasetRegistry(leakedPair), /unshipped/);
+
+  const unsortedPair = structuredClone(withTwo);
+  (unsortedPair.pairs as Record<string, unknown>)['beta+alpha'] = {
+    file: 'variants/_pairs/beta+alpha.json',
+    projects: ['beta', 'alpha'],
+    connects: true,
+  };
+  assert.throws(() => validateDatasetRegistry(unsortedPair), /sorted|pair/i);
 });
