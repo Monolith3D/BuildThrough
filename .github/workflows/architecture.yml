@@ -1,0 +1,12 @@
+name: Architecture
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+jobs:
+  architecture:
+    uses: Monolith3D/.github/.github/workflows/architecture.yml@main
