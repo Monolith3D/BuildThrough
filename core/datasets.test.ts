@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDatasets, validateDatasetRegistry } from './datasets.js';
+import { DATASET_PAIRS, buildDatasetPairs, buildDatasets, validateDatasetRegistry } from './datasets.js';
 import { buildProjects } from './projects.js';
 import { must } from './checked.js';
 
@@ -86,4 +86,98 @@ test('optional part-name presence is a boolean and reaches the runtime row',()=>
  const invalid=structuredClone(sample);
  invalid.datasets['sample-project'].partNames='false';
  assert.throws(()=>validateDatasetRegistry(invalid),/partNames must be boolean/);
+});
+
+test('standalone flag and registry pairs summaries are validated and exposed', () => {
+  const withTwo = {
+    schemaVersion: 3,
+    datasets: {
+      alpha: {
+        ...sample.datasets['sample-project'],
+        project: 'alpha',
+        projectLabel: 'Alpha',
+        label: 'Alpha',
+        manifest: 'variants/projects/alpha/manifest.json',
+        base: 'variants/projects/alpha/',
+        seq: 'alpha',
+        lib: 'variants/projects/alpha/shared.glb',
+        appearances: 'variants/projects/alpha/appearances.json',
+        derivedDir: 'variants/projects/alpha/derived/',
+      },
+      beta: {
+        ...sample.datasets['sample-project'],
+        project: 'beta',
+        projectLabel: 'Beta',
+        label: 'Beta',
+        standalone: false,
+        manifest: 'variants/projects/beta/manifest.json',
+        base: 'variants/projects/beta/',
+        seq: 'beta',
+        lib: 'variants/projects/beta/shared.glb',
+        appearances: 'variants/projects/beta/appearances.json',
+        derivedDir: 'variants/projects/beta/derived/',
+      },
+    },
+    pairs: {
+      'alpha+beta': {
+        file: 'variants/_pairs/alpha+beta.json',
+        projects: ['alpha', 'beta'],
+        connects: true,
+      },
+    },
+  };
+  assert.equal(validateDatasetRegistry(withTwo), true);
+  assert.equal(buildDatasets(withTwo).beta?.standalone, false);
+  assert.deepEqual(buildDatasetPairs(withTwo)['alpha+beta']?.projects, ['alpha', 'beta']);
+  assert.equal(typeof DATASET_PAIRS, 'object');
+
+  const badStandalone = structuredClone(withTwo);
+  (badStandalone.datasets.beta as Record<string, unknown>).standalone = 'no';
+  assert.throws(() => validateDatasetRegistry(badStandalone), /standalone must be boolean/);
+
+  const leakedPair = structuredClone(withTwo);
+  (leakedPair.pairs as Record<string, unknown>)['alpha+unshipped'] = {
+    file: 'variants/_pairs/alpha+unshipped.json',
+    projects: ['alpha', 'unshipped'],
+    connects: true,
+  };
+  assert.throws(() => validateDatasetRegistry(leakedPair), /unshipped/);
+
+  const unsortedPair = structuredClone(withTwo);
+  (unsortedPair.pairs as Record<string, unknown>)['beta+alpha'] = {
+    file: 'variants/_pairs/beta+alpha.json',
+    projects: ['beta', 'alpha'],
+    connects: true,
+  };
+  assert.throws(() => validateDatasetRegistry(unsortedPair), /sorted|pair/i);
+
+  const nullAlignEntry = structuredClone(withTwo);
+  (nullAlignEntry.pairs['alpha+beta'] as Record<string, unknown>).aligns = [null];
+  assert.throws(() => validateDatasetRegistry(nullAlignEntry), /aligns\[0\]: must be an object/);
+
+  const badRuleEntry = structuredClone(withTwo);
+  (badRuleEntry.pairs['alpha+beta'] as Record<string, unknown>).rules = [{ cells: { 'gamma.mode': { A: 'need' } } }];
+  assert.throws(() => validateDatasetRegistry(badRuleEntry), /rules\[0\]\.cells\.gamma\.mode/);
+
+  const badReplaceEntry = structuredClone(withTwo);
+  (badReplaceEntry.pairs['alpha+beta'] as Record<string, unknown>).replaces = [{ target: 'gamma:row:r1' }];
+  assert.throws(() => validateDatasetRegistry(badReplaceEntry), /replaces\[0\]\.target/);
+
+  const badSizeEntry = structuredClone(withTwo);
+  (badSizeEntry.pairs['alpha+beta'] as Record<string, unknown>).sizes = [{ dim: 'width', equal: ['alpha.width', 'beta.width'] }];
+  assert.throws(() => validateDatasetRegistry(badSizeEntry), /sizes\[0\]: must set exactly one of dim or equal/);
+
+  const badContextEntry = structuredClone(withTwo);
+  (badContextEntry.pairs['alpha+beta'] as Record<string, unknown>).assembleContext = [{ viewer: 'alpha', partner: 'alpha' }];
+  assert.throws(() => validateDatasetRegistry(badContextEntry), /assembleContext\[0\]\.partner/);
+
+  const richValid = structuredClone(withTwo);
+  Object.assign(richValid.pairs['alpha+beta'], {
+    aligns: [{ when: { 'alpha.mode': ['A'] }, places: [{ project: 'alpha', id: 'p1' }], repeat: 'beta' }],
+    rules: [{ when: { 'alpha.mode': ['A'] }, cells: { 'beta.tier': { X: 'need' } }, reason: 'Needs X.' }],
+    replaces: [{ target: 'alpha:group:g1', cells: { pair: { both: 'out' } }, reason: 'Replaced.' }],
+    sizes: [{ equal: ['alpha.width', 'beta.width'], min: 100, max: 300, step: 50, snap: true }],
+    assembleContext: [{ viewer: 'beta', partner: 'alpha', defaultWhenAlone: true }],
+  });
+  assert.equal(validateDatasetRegistry(richValid), true);
 });

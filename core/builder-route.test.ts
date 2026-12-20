@@ -197,3 +197,76 @@ test('bookmarks resolve to ids and only current names leave the reader', async (
     assert.equal(formatBuilderHash(joined), '#desk+chair/introduction/2/A+B');
   } finally { installProjectLinks([]); }
 });
+
+test('member ids allow up to 16 distinct projects and canonicalMemberIds sorts uniquely', async () => {
+  const { MEMBER_LIMIT, canonicalMemberIds, parseMemberIds } = await import('./member-ids.js');
+  assert.equal(MEMBER_LIMIT, 16);
+  const sixteen = Array.from({ length: 16 }, (_, i) => `p${i + 1}`);
+  assert.deepEqual(parseMemberIds(sixteen.join('+')), sixteen);
+  assert.equal(parseMemberIds([...sixteen, 'p17'].join('+')), null);
+  assert.deepEqual(canonicalMemberIds(['gamma', 'alpha', 'beta', 'alpha']), ['alpha', 'beta', 'gamma']);
+});
+
+test('route resolver plugins translate retired addresses while preserving the link corpus byte for byte', async () => {
+  const { canonicalProjectAddress } = await import('./builder-route.js');
+  const {
+    registerRouteResolver,
+    resolvePluginPickTokens,
+    resolvePluginStorageKey,
+    unregisterRouteResolver,
+  } = await import('./project-plugins.js');
+  const sampleCode = 'K1-M2-P3-120';
+  const corpus = [
+    '#alpha',
+    '#alpha/' + sampleCode,
+    '#alpha/' + sampleCode + '/configure',
+    '#alpha/' + sampleCode + '/deliverables',
+    '#alpha/' + sampleCode + '/guide',
+    '#alpha/' + sampleCode + '/assembly-stage/3',
+    '#alpha+stand/' + sampleCode + '+A-B',
+    '#alpha+stand/' + sampleCode + '+A-B/configure',
+    '#alpha+stand/' + sampleCode + '+A-B/deliverables',
+    '#alpha/introduction/2/' + sampleCode,
+  ];
+  registerRouteResolver({
+    id: 'test-legacy-links',
+    resolveRoute(route) {
+      if (route.project === 'retired-combo') {
+        return { project: 'alpha+stand', code: route.code ? route.code + '+A-B' : '' };
+      }
+      return null;
+    },
+    resolvePickTokens(tokens) {
+      return tokens.flatMap(token => token === 'retired-combo' ? ['alpha', 'stand'] : [token]);
+    },
+    resolveStorageKey(kind, key) {
+      return kind === 'progress' && key === 'retired-combo' ? 'alpha+stand' : null;
+    },
+  });
+  try {
+    for (const hash of corpus) {
+      const route = readBuilderRoute({ hash });
+      assert.equal(formatBuilderHash(route), hash, 'unmatched corpus link stays byte-identical: ' + hash);
+      assert.equal(canonicalProjectAddress(new URL('https://example.org/builder.html' + hash)), null);
+    }
+    const migrated = readBuilderRoute({ hash: '#retired-combo/' + sampleCode + '/configure' });
+    assert.deepEqual(migrated, {
+      project: 'alpha+stand',
+      code: sampleCode + '+A-B',
+      view: 'config',
+      stage: '',
+      step: 0,
+      page: 0,
+    });
+    assert.equal(
+      canonicalProjectAddress(new URL('https://example.org/builder.html#retired-combo/' + sampleCode + '/configure')),
+      'https://example.org/builder.html#alpha+stand/' + sampleCode + '+A-B/configure',
+    );
+    assert.deepEqual(resolvePluginPickTokens(['retired-combo', 'gamma']), ['alpha', 'stand', 'gamma']);
+    assert.equal(resolvePluginStorageKey('progress', 'retired-combo'), 'alpha+stand');
+    assert.equal(resolvePluginStorageKey('progress', 'alpha'), 'alpha');
+  } finally {
+    unregisterRouteResolver('test-legacy-links');
+  }
+  assert.equal(readBuilderRoute({ hash: '#retired-combo/' + sampleCode }).project, 'retired-combo');
+});
