@@ -1,4 +1,5 @@
 import { projectLinkIndex } from '../core/dataset-schema.ts';
+import { PAIR_DIR, pairFileName, parsePairFileName, summarizePairMatrix, validatePairMatrixDocument, type PairMatrixDocument } from '../core/pair-matrix.ts';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,7 +41,7 @@ import { projectSceneAssets } from '../server/scene_assets.ts';
 import { stubPageAddress } from '../server/node_three.ts';
 import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
-  BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
+  BUILDER_FILES, DATA_DIR, PAIRS_ENV, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configurePairs, configureProjects, dataArea, folderName, pairsDir, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
   projectFolders, settingsWithProjects, shippedAreas, sourceFile, spec,
 } from '../server/project_files.ts';
 
@@ -744,6 +745,79 @@ export function copySelectorData(outDir: string, projects: Iterable<string>, bun
     }
   }
   return written;
+}
+
+export function copyPairData(outDir: string, registry: Registry, pairsSourceDir: string | null): string[] {
+  if (!pairsSourceDir) return [];
+  const sourceRoot = resolvePath(pairsSourceDir);
+  if (!fs.existsSync(sourceRoot)) return [];
+  if (isLink(sourceRoot) || !fs.statSync(sourceRoot).isDirectory()) throw new OperationError(`invalid pairs source folder: ${pairsSourceDir}`);
+  const shipped = new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))));
+  const written: string[] = [];
+  const summaries: Dict = {};
+  for (const name of fs.readdirSync(sourceRoot).sort(compareCodePoints)) {
+    if (!name.endsWith('.json')) continue;
+    const file = path.join(sourceRoot, name);
+    if (isLink(file) || !isRegularFile(file)) throw new OperationError(`invalid pair file: ${name}`);
+    const parsedName = parsePairFileName(name);
+    if (!parsedName) throw new OperationError(`invalid pair matrix filename: ${name}`);
+    const raw = readJsonText(file);
+    const problems = validatePairMatrixDocument(raw, { fileName: name });
+    if (problems.length) throw new OperationError(`pair matrix ${name}: ${problems.join('; ')}`);
+    const doc = raw as PairMatrixDocument;
+    if (!shipped.has(doc.projects[0]) || !shipped.has(doc.projects[1])) continue;
+    const key = `${doc.projects[0]}+${doc.projects[1]}`;
+    const relative = `${PAIR_DIR}${name}`;
+    const [pruned] = stripJson(relative, doc, true, false);
+    writeJson(path.join(outDir, relative), pruned);
+    written.push(relative);
+    summaries[key] = summarizePairMatrix(doc);
+    for (const extra of doc.extra ?? []) {
+      if (!extra.asset) continue;
+      const assetSource = path.resolve(sourceRoot, key, ...extra.asset.split('/'));
+      if (!realInside(assetSource, path.join(sourceRoot, key)) || isLink(assetSource) || !isRegularFile(assetSource)) {
+        throw new OperationError(`pair matrix ${name}: missing or unsafe extra asset ${extra.asset}`);
+      }
+      const assetRel = `${PAIR_DIR}${key}/${extra.asset}`;
+      copyTo(assetSource, path.join(outDir, assetRel));
+      written.push(assetRel);
+    }
+  }
+  if (objectKeys(summaries).length) {
+    setKey(registry, 'pairs', objectFrom(objectKeys(summaries).sort(compareCodePoints).map(k => [k, summaries[k]] as const)));
+    writeJson(registryFile(outDir), registry);
+  }
+  return written;
+}
+
+function pairFileProblem(outDir: string, relative: string, projects: ReadonlySet<string>, registryPairs: Dict | null): string | null {
+  const rest = relative.slice(PAIR_DIR.length);
+  const segments = rest.split('/');
+  if (segments.length === 1) {
+    const name = at(segments, 0);
+    const parsed = parsePairFileName(name);
+    if (!parsed) return `invalid pair matrix file shipped: ${relative}`;
+    const [a, b] = parsed;
+    if (!projects.has(a) || !projects.has(b)) return `withheld pair matrix shipped: ${relative}`;
+    let doc: unknown;
+    try { doc = readJsonText(path.join(outDir, relative)); }
+    catch { return `pair matrix unreadable: ${relative}`; }
+    const problems = validatePairMatrixDocument(doc, { fileName: name });
+    if (problems.length) return `pair matrix refused: ${relative}: ${problems.join('; ')}`;
+    const key = `${a}+${b}`;
+    const expected = summarizePairMatrix(doc as PairMatrixDocument);
+    if (!registryPairs || !jsonEquals(registryPairs[key] ?? null, expected)) {
+      return `pair matrix summary disagrees with registry: ${relative}`;
+    }
+    return null;
+  }
+  if (segments.length >= 3 && at(segments, 1) === 'parts') {
+    const pairSeg = at(segments, 0);
+    const parsed = parsePairFileName(`${pairSeg}.json`);
+    if (!parsed || !projects.has(parsed[0]) || !projects.has(parsed[1])) return `withheld pair asset shipped: ${relative}`;
+    return null;
+  }
+  return `unexpected pair data shipped: ${relative}`;
 }
 
 function selectorFileProblem(outDir: string, relative: string, offered: readonly string[]): string | null {
@@ -1815,12 +1889,15 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   }
   const root = path.join(outDir, DATA_DIR);
   const PRINTER_AREA = dataArea(BUILDER_FILES.printerData);
+  const PAIRS_AREA = dataArea(BUILDER_FILES.pairs);
   const RULES_AREA = dataArea(BUILDER_FILES.rules);
   const PROJECTS_AREA = dataArea(PROJECTS_DIR);
   const FORMS_AREA = dataArea(areaFolderRel('form'));
   const BY_DATASET = shippedAreas('dataset');
   const BY_SEQUENCE = shippedAreas('seq');
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
+  const registryPairs = isObject(registry.pairs) ? registry.pairs : null;
+  const shippedPairKeys = new Set<string>();
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
     if (!isRegularFile(item)) continue;
     const relative = posixRelative(item, outDir);
@@ -1831,6 +1908,11 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
       const problem = selectorFileProblem(outDir, relative, offered);
       if (problem) violations.push(problem);
     }
+    else if (area === PAIRS_AREA) {
+      const problem = pairFileProblem(outDir, relative, projects, registryPairs);
+      if (problem) violations.push(problem);
+      else if (parts.length === 3) shippedPairKeys.add(stem);
+    }
     else if (relative.startsWith(DOWNLOAD_PAGES_DIR)) {
       const problem = downloadPageFileProblem(outDir, relative, pages);
       if (problem) violations.push(problem);
@@ -1839,6 +1921,11 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (surfaceFiles.has(relative) || (derivedPossible.has(relative) && !derivedDeclared.has(relative)) || (area === FORMS_AREA && !forms.has(relative))) violations.push(`withheld surface data shipped: ${relative}`);
     else if (area === RULES_AREA && !((generated || sized) && relative.startsWith(BUILDER_FILES.profiles) && relative.endsWith('.profile.json'))) violations.push(`rule data shipped without a generated project to read it: ${relative}`);
     else if ((BY_DATASET.includes(area) && !Object.hasOwn(datasets, stem)) || (BY_SEQUENCE.includes(area) && stem !== GLOBAL_LOOK && !sequences.has(stem))) violations.push(`withheld project data shipped: ${relative}`);
+  }
+  if (registryPairs) {
+    for (const key of objectKeys(registryPairs)) {
+      if (!shippedPairKeys.has(key)) violations.push(`registry pair summary lacks shipped file: ${PAIR_DIR}${pairFileName(...(parsePairFileName(`${key}.json`) ?? ['a', 'b']))}`);
+    }
   }
   return { projects: [...projects].sort(compareCodePoints), withheld, runtimeAssets, selectorPlatforms: offered, downloadPages: pages };
 }
@@ -1949,6 +2036,7 @@ export interface BuildOptions {
   flags?: Record<string, boolean> | null;
   theme?: string | null;
   pages?: string | null;
+  pairs?: string | null;
   cards?: string | null;
   plugins?: readonly string[] | null
 }
@@ -2070,6 +2158,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     writeJson(registryFile(outDir), registry);
     let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease, pluginDirs: plugins.length ? plugins.map(plugin => plugin.dir) : null });
     data.push(...copySelectorData(outDir, projects, bundleSettings));
+    data.push(...copyPairData(outDir, registry, options.pairs ?? pairsDir()));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
     const stamp = builderVersion.builderVersion();
@@ -2351,11 +2440,13 @@ export async function main(argv: string[]): Promise<number> {
     .option('--deploy-flags', { help: 'a JSON object of deploy flags set in place of their defaults' })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears (server/theme.ts); without it the site is neutral' })
     .option('--pages', { help: 'a pages folder: the projects this site offers with no 3D model (core/download-page.ts)' })
+    .option('--pairs', { help: `a pair matrices folder: pair rules copied only when both projects ship (also ${PAIRS_ENV})` })
     .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' });
   if (hasLegacyBrandOption(argv)) return usageError(parser, LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
   if ((args.plugins as string[] | null)?.length) configurePlugins(args.plugins as string[]);
+  if (typeof args.pairs === 'string' && args.pairs) configurePairs(args.pairs);
   const out = args.out as string | null;
   const verifyOnly = args.verify_only as string | null;
   const datasets = args.datasets as string[];
@@ -2367,7 +2458,7 @@ export async function main(argv: string[]): Promise<number> {
     [Boolean(verifyOnly && datasets.length), '--dataset is only valid with --out'],
     [Boolean(verifyOnly && args.include_disabled), '--include-disabled is only valid with --out'],
     [Boolean(verifyOnly && (settingsPath || args.deploy_flags)), '--settings and --deploy-flags are only valid with --out'],
-    [Boolean(verifyOnly && (args.theme || args.pages || args.cards)), '--theme, --pages and --cards are only valid with --out'],
+    [Boolean(verifyOnly && (args.theme || args.pages || args.pairs || args.cards)), '--theme, --pages, --pairs and --cards are only valid with --out'],
     [Boolean(reportPath && outDir && isInside(resolvePath(reportPath), outDir)), '--report must be outside the bundle so it cannot alter verified bytes'],
   ] as [boolean, string][]).find(([failed]) => failed);
   if (bad) return usageError(parser, bad[1]);
@@ -2378,7 +2469,7 @@ export async function main(argv: string[]): Promise<number> {
     const flags = args.deploy_flags ? { ...deployScope.deployFlagDefaults(), ...deployFlagsOf(JSON.parse(String(args.deploy_flags))) } : null;
     result = verifyOnly ? await verify(verifyOnly) : await packageBundle(out as string, datasets.length ? datasets : null, {
       includeDisabled: Boolean(args.include_disabled), settings: parsedSettings as Dict | null, flags,
-      theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null,
+      theme: args.theme as string | null, pages: args.pages as string | null, pairs: args.pairs as string | null, cards: args.cards as string | null,
       plugins: (args.plugins as string[] | null)?.length ? args.plugins as string[] : null,
     });
     receipt = reportPath ? artifactReceipt(outDir, result) : null;

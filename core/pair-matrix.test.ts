@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { must } from './checked.js';
 import {
   PAIR_CYCLE_TOLERANCE_MM,
   PAIR_DIR,
@@ -252,7 +253,7 @@ test('validatePairMatrixDocument accepts a complete valid document and rejects s
 test('validatePairMatrixAgainstProjects catches stale references and non-exhaustive follow rules', () => {
   assert.deepEqual(validatePairMatrixAgainstProjects(VALID_PAIR, PROJECTS), []);
 
-  const missingProject = validatePairMatrixAgainstProjects(VALID_PAIR, { alpha: PROJECTS.alpha! });
+  const missingProject = validatePairMatrixAgainstProjects(VALID_PAIR, { alpha: must(PROJECTS.alpha, 'alpha metadata') });
   assert.ok(missingProject.some(p => p.includes('beta')));
 
   const staleCode: PairMatrixDocument = {

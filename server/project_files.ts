@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATASET_ID_RE, LIBRARY_PART_NAMES, SITE_REGISTRY, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
+import { DATASET_ID_RE, LIBRARY_PART_NAMES, PAIRS_DIR, SITE_REGISTRY, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
 
 export const DATA_DIR = 'variants/';
 export const PRIVATE_DIR = `${DATA_DIR}private`;
@@ -13,6 +13,7 @@ export const BUILDER_FILES = {
   globalLook: `${DATA_DIR}_look/_global.json`, rules: `${DATA_DIR}_rules/`, profiles: `${DATA_DIR}_rules/profiles/`,
   printerData: `${DATA_DIR}_printers/`, printers: `${DATA_DIR}_printers/printers.json`,
   selectorIndex: `${DATA_DIR}_printers/bases.local.json`, selectorCovers: `${DATA_DIR}_printers/parts/`,
+  pairs: PAIRS_DIR,
   library: `${DATA_DIR}library/`, libraryNames: LIBRARY_PART_NAMES, transactions: `${DATA_DIR}.transactions/`, history: `${DATA_DIR}_history/`,
 } as const;
 export type BuilderFileKind = keyof typeof BUILDER_FILES;
@@ -219,6 +220,7 @@ export function builderRegistry(registry: Row): Row {
 }
 
 export const PROJECTS_ENV = 'BUILDER_PROJECTS';
+export const PAIRS_ENV = 'BUILDER_PAIRS';
 export const STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
 export const MATERIALS_ENV = 'BUILDER_MATERIALS';
 export const LIBRARY_PART_NAMES_ENV = 'BUILDER_LIBRARY_PART_NAMES';
@@ -249,6 +251,28 @@ export const projectsRoots = (): string[] => (process.env[PROJECTS_ENV] ?? '').s
 export const configureProjects = (roots: readonly string[]): void => {
   process.env[PROJECTS_ENV] = roots.map(r => path.resolve(r)).join(path.delimiter);
 };
+
+export const pairsDir = (): string | null => {
+  const named = (process.env[PAIRS_ENV] ?? '').trim();
+  return named ? path.resolve(named) : null;
+};
+
+export const configurePairs = (dir: string | null): void => {
+  if (dir && dir.trim()) process.env[PAIRS_ENV] = path.resolve(dir);
+  else delete process.env[PAIRS_ENV];
+};
+
+export function takePairsOption(argv: readonly string[]): string[] {
+  let chosen: string | null = null;
+  const rest: string[] = [];
+  for (let at = 0; at < argv.length; at++) {
+    const arg = argv[at] as string;
+    if (arg === '--pairs' && at + 1 < argv.length) chosen = argv[++at] as string;
+    else rest.push(arg);
+  }
+  if (chosen !== null) configurePairs(chosen);
+  return rest;
+}
 
 export function takeProjectsOption(argv: readonly string[]): string[] {
   const roots: string[] = [], rest: string[] = [];

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { at } from './checked.js';
 import {
   PAIR_MATRIX_FORMAT,
   summarizePairMatrix,
@@ -167,7 +168,7 @@ test('evaluateSelection is completely order-independent across all pairs and tri
   const ids = Object.keys(SELECTION_PROJECTS);
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) {
-      const a = ids[i]!, b = ids[j]!;
+      const a = at(ids, i), b = at(ids, j);
       assert.deepEqual(
         evaluateSelection([a, b], PAIR_INDEX, SELECTION_PROJECTS),
         evaluateSelection([b, a], PAIR_INDEX, SELECTION_PROJECTS),
@@ -178,7 +179,7 @@ test('evaluateSelection is completely order-independent across all pairs and tri
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) {
       for (let k = j + 1; k < ids.length; k++) {
-        const a = ids[i]!, b = ids[j]!, c = ids[k]!;
+        const a = at(ids, i), b = at(ids, j), c = at(ids, k);
         const ref = evaluateSelection([a, b, c], PAIR_INDEX, SELECTION_PROJECTS);
         for (const perm of [[a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]) {
           assert.deepEqual(evaluateSelection(perm, PAIR_INDEX, SELECTION_PROJECTS), ref, `triple order symmetry failed for ${perm.join(',')}`);

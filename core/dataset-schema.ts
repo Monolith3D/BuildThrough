@@ -6,6 +6,7 @@ export const REQUIRED_PATH_FIELDS = ['manifest', 'base', 'lib', 'appearances', '
 export const OPTIONAL_PATH_FIELDS = ['matrix', 'form'] as const;
 export const LIBRARY_PART_NAMES = 'variants/_components/part_names.json';
 export const SITE_REGISTRY = 'variants/_registry/datasets.json';
+export const PAIRS_DIR = 'variants/_pairs/';
 export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } as const;
 export type DerivedKey = keyof typeof DERIVED_FILES;
 export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBindings: 'material_bindings.json', faceGroups: 'face_groups.json', smartObjects: 'smart_objects.json' } as const;
@@ -13,7 +14,7 @@ export const GENERATORS = ['frame'] as const;
 export const PRINTER_ROLES = ['frame', 'gantry', 'mod'] as const;
 export const ROW_FIELDS: ReadonlySet<string> = new Set([
   'project', 'slug', 'previousSlugs', 'projectLabel', 'label', 'seq', 'instanced', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
-  'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'compose', 'printer', 'stepAdapter', 'kitRepository', 'recipeVersion', 'geometry',
+  'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'standalone', 'compose', 'printer', 'stepAdapter', 'kitRepository', 'recipeVersion', 'geometry',
 ]);
 
 const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -32,6 +33,7 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
   const unknown = unknownRowFields(row);
   if (unknown.length) fail(`unknown fields: ${unknown.join(', ')}`);
   if (row.partNames !== undefined && typeof row.partNames !== 'boolean') fail('partNames must be boolean');
+  if (row.standalone !== undefined && typeof row.standalone !== 'boolean') fail('standalone must be boolean');
   if (row.instanced !== true) fail('instanced must be true');
   if (typeof row.project !== 'string' || !DATASET_ID_RE.test(row.project)) fail('invalid project');
   const base = projectBase(documentsDir, row.project);
@@ -123,4 +125,47 @@ export function checkProjectLabels(rows: readonly (readonly [string, Row])[]): v
     if (!labels.has(project)) labels.set(project, row.projectLabel);
     else if (labels.get(project) !== row.projectLabel) throw new Error(`${id}: projectLabel disagrees within project ${project}`);
   }
+}
+
+export interface RegistryPairSummary {
+  file: string;
+  projects: [string, string];
+  connects: boolean;
+  incompatible?: string;
+  rules?: { when?: Record<string, string[]>; cells: Record<string, Record<string, 'need' | 'out'>>; reason?: string }[];
+  replaces?: { target: string; when?: Record<string, string[]>; reason?: string }[];
+  sizes?: { dim?: string; equal?: [string, string]; when?: Record<string, string[]>; min?: number; max?: number; step?: number; snap?: boolean; reason?: string }[];
+  assembleContext?: { viewer: string; partner: string; defaultWhenAlone?: boolean }[];
+}
+
+export function validateRegistryPairs(pairs: unknown, projectIds: ReadonlySet<string>): Record<string, RegistryPairSummary> {
+  const root = record(pairs);
+  if (!root) throw new Error('dataset registry pairs must be an object');
+  const out: Record<string, RegistryPairSummary> = {};
+  for (const [key, entry] of Object.entries(root)) {
+    const row = record(entry);
+    if (!row) throw new Error(`pairs.${key}: must be an object`);
+    const parts = key.split('+');
+    const [a, b] = parts;
+    if (parts.length !== 2 || !a || !b || !DATASET_ID_RE.test(a) || !DATASET_ID_RE.test(b) || !(a < b)) {
+      throw new Error(`pairs.${key}: key must be sorted <id-a>+<id-b>`);
+    }
+    if (!Array.isArray(row.projects) || row.projects.length !== 2 || row.projects[0] !== a || row.projects[1] !== b) {
+      throw new Error(`pairs.${key}: projects must match [${a}, ${b}]`);
+    }
+    if (!projectIds.has(a) || !projectIds.has(b)) {
+      throw new Error(`pairs.${key}: references unshipped project (${!projectIds.has(a) ? a : b})`);
+    }
+    if (row.file !== `${PAIRS_DIR}${key}.json`) throw new Error(`pairs.${key}: file must be ${PAIRS_DIR}${key}.json`);
+    if (typeof row.connects !== 'boolean') throw new Error(`pairs.${key}: connects must be boolean`);
+    if (row.incompatible !== undefined && (typeof row.incompatible !== 'string' || !row.incompatible.trim())) {
+      throw new Error(`pairs.${key}: incompatible must be a non-empty string`);
+    }
+    if (row.rules !== undefined && !Array.isArray(row.rules)) throw new Error(`pairs.${key}: rules must be an array`);
+    if (row.replaces !== undefined && !Array.isArray(row.replaces)) throw new Error(`pairs.${key}: replaces must be an array`);
+    if (row.sizes !== undefined && !Array.isArray(row.sizes)) throw new Error(`pairs.${key}: sizes must be an array`);
+    if (row.assembleContext !== undefined && !Array.isArray(row.assembleContext)) throw new Error(`pairs.${key}: assembleContext must be an array`);
+    out[key] = row as unknown as RegistryPairSummary;
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDatasetPairs, buildDatasets, validateDatasetRegistry } from './datasets.js';
+import { DATASET_PAIRS, buildDatasetPairs, buildDatasets, validateDatasetRegistry } from './datasets.js';
 import { buildProjects } from './projects.js';
 import { must } from './checked.js';
 
@@ -129,6 +129,7 @@ test('standalone flag and registry pairs summaries are validated and exposed', (
   assert.equal(validateDatasetRegistry(withTwo), true);
   assert.equal(buildDatasets(withTwo).beta?.standalone, false);
   assert.deepEqual(buildDatasetPairs(withTwo)['alpha+beta']?.projects, ['alpha', 'beta']);
+  assert.equal(typeof DATASET_PAIRS, 'object');
 
   const badStandalone = structuredClone(withTwo);
   (badStandalone.datasets.beta as Record<string, unknown>).standalone = 'no';

@@ -47,7 +47,7 @@ function makeRegistry(ids: readonly string[]): dsreg.Registry {
       derivedDir: `variants/projects/${id}/derived/`,
       derived: { bom: false, provenance: false },
     }])),
-  } as dsreg.Registry;
+  };
 }
 
 test('project_files pairs configuration reads env and strips --pairs CLI flags', () => {

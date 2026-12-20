@@ -17,6 +17,8 @@ export interface MatrixDocument extends BuildMatrix {
   codeOrder?: string[];
   dimensions?: MatrixDimension[];
   tabs?: MatrixTab[];
+  places?: MatrixPlace[];
+  partGroups?: Record<string, string[]>;
   seats?: MatrixSeat[];
   mount?: MatrixMount;
   source?: string;
@@ -27,6 +29,11 @@ export const MATRIX_DOCUMENT_LABEL = 'Decision tree';
 export type SeatCoordinate = number | { size: string; times?: number; plus?: number };
 export interface SeatPlace { at?: [SeatCoordinate, SeatCoordinate, SeatCoordinate]; rotate?: [number, number, number] }
 export interface MatrixSeat extends SeatPlace { id: string; when?: Record<string, string[]> }
+export interface MatrixPlace extends MatrixSeat {
+  occurrence?: string;
+  referenceBounds?: { min: [number, number, number]; max: [number, number, number] };
+  stack?: string[];
+}
 export interface MountAnchor extends SeatPlace { when?: Record<string, string[]> }
 export interface MatrixMount extends SeatPlace { seats: string[]; stack: string[]; anchors?: MountAnchor[] }
 
@@ -166,6 +173,68 @@ function validateAnchors(doc: Record<string, unknown>, mount: Record<string, unk
 
 export function mountAnchor(mount: MatrixMount, config: Readonly<Record<string, unknown>>): SeatPlace | null {
   return mount.anchors ? mount.anchors.find(anchor => Object.entries(anchor.when ?? {}).every(([field, codes]) => codes.includes(String(config[field] ?? '')))) ?? null : mount;
+}
+
+function validateReferenceBounds(value: unknown, path: string): string[] {
+  const shape = requireRecord(value, path);
+  if (shape.length) return shape;
+  const record = value as Record<string, unknown>;
+  const problems: string[] = [];
+  for (const field of ['min', 'max'] as const) {
+    const arr = record[field], at = childPath(path, field);
+    if (!Array.isArray(arr) || arr.length !== 3) problems.push(problemAt(at, 'must list x, y and z'));
+    else arr.forEach((entry, index) => problems.push(...requireFiniteNumber(entry, childPath(at, index))));
+  }
+  if (!problems.length) {
+    const min = record.min as [number, number, number], max = record.max as [number, number, number];
+    for (let i = 0; i < 3; i++) if ((min[i] as number) > (max[i] as number)) problems.push(problemAt(path, `min[${i}] must not exceed max[${i}]`));
+  }
+  return problems;
+}
+
+function validatePlacesAndGroups(doc: Record<string, unknown>, codesByAxis: AxisCodes): string[] {
+  const sizes = new Set((Array.isArray(doc.dimensions) ? doc.dimensions : []).map(d => isRecord(d) ? d.id : null));
+  const problems: string[] = [];
+  if (doc.places !== undefined) problems.push(...checkArrayItems(doc.places, 'places', (place, path) => {
+    const shape = requireRecord(place, path);
+    if (shape.length) return shape;
+    const record = place as Record<string, unknown>;
+    const out = [
+      ...requireString(record.id, childPath(path, 'id'), { nonEmpty: true }),
+      ...validatePlace(record, path, sizes),
+      ...validateWhen(record.when, childPath(path, 'when'), codesByAxis),
+    ];
+    if (record.occurrence !== undefined) out.push(...requireString(record.occurrence, childPath(path, 'occurrence'), { nonEmpty: true }));
+    if (record.referenceBounds !== undefined) out.push(...validateReferenceBounds(record.referenceBounds, childPath(path, 'referenceBounds')));
+    if (record.stack !== undefined) {
+      out.push(...requireStringArray(record.stack, childPath(path, 'stack'), { nonEmpty: true }));
+      if (Array.isArray(record.stack) && !record.stack.length) out.push(problemAt(childPath(path, 'stack'), 'must list at least one'));
+    }
+    return out;
+  }));
+  if (doc.partGroups !== undefined) {
+    problems.push(...checkRecordEntries(doc.partGroups, 'partGroups', (items, groupPath, name) => {
+      const out: string[] = [];
+      if (!name.trim()) out.push(problemAt(groupPath, 'group name must be non-empty'));
+      const shape = requireStringArray(items, groupPath, { nonEmpty: true });
+      if (shape.length) return [...out, ...shape];
+      const list = items as string[];
+      if (!list.length) out.push(problemAt(groupPath, 'must list at least one occurrence'));
+      if (new Set(list).size !== list.length) out.push(problemAt(groupPath, 'must not repeat occurrence ids'));
+      return out;
+    }));
+  }
+  return problems;
+}
+
+export function resolveMatrixPlace(
+  matrix: Pick<MatrixDocument, 'places' | 'seats'> | null | undefined,
+  id: string,
+  config: Readonly<Record<string, unknown>> = {},
+): MatrixPlace | null {
+  const matches = (item: MatrixSeat): boolean =>
+    item.id === id && Object.entries(item.when ?? {}).every(([field, codes]) => codes.includes(String(config[field] ?? '')));
+  return (matrix?.places ?? []).find(matches) ?? (matrix?.seats ?? []).find(matches) ?? null;
 }
 
 function validateDimension(dimension: unknown, path: string, taken: Set<string>, codesByAxis: AxisCodes, tabs: Set<string>): string[] {
@@ -344,5 +413,5 @@ export function validateMatrixDocument(doc: unknown): string[] {
       });
     }
   }
-  return [...problems, ...validateSeats(doc, codesByAxis, !problems.length), ...checkOptionalStrings(doc, '', ['source', 'note'])];
+  return [...problems, ...validateSeats(doc, codesByAxis, !problems.length), ...validatePlacesAndGroups(doc, codesByAxis), ...checkOptionalStrings(doc, '', ['source', 'note'])];
 }
