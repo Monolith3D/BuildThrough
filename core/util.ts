@@ -1,3 +1,5 @@
+import { combinedCode } from './pairs.js';
+import { effectiveDimensionValues } from './dimensions.js';
 import { ORIENT_STATE, type BuilderRegistryEntry, type BuilderSequenceStep } from './state.js';
 import { CURSOR_STATE } from './state-cursor.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
@@ -102,6 +104,7 @@ export function meshOpacity(m: THREE.Mesh, v: number) {
 export const normVi = () => CURSOR_STATE.previewVariant != null ? CURSOR_STATE.previewVariant : ORIENT_STATE.orienting;
 export const prettyBuildId = (id: unknown) => String(id || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 export function cfgCode() {
+  if (MATRIX_STATE.MAT?.combination) return combinedCode(MATRIX_STATE.MAT.combination,CONFIGURATION_STATE.treeCfg,effectiveDimensionValues(MATRIX_STATE.MAT,CONFIGURATION_STATE.cfgSize,CONFIGURATION_STATE.treeCfg));
   const letters = CONFIGURATION_STATE.treeCfg ? configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '';
   if (!letters) return '';
   const tail = dimensionCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg);

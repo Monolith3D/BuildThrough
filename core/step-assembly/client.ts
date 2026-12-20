@@ -279,7 +279,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   for (const part of parts) if (part.occId && !partNamesByOcc.has(part.occId)) partNamesByOcc.set(part.occId, partName(part.comp, part.occId));
   return Object.freeze({
     project: key, dsKey: PROJECT_STATE.dsKey, dataset, base, label: stepProjectLabel(key), fileName: options.fileName || stepDownloadFileName(),
-    matrix, adapter: answer, config, cfgSize, ownGantry: !!dataset?.printer?.source, gantrySize, sizing: sizingDocument(), build, hidden, parts,
+    matrix, adapter: answer, config, cfgSize, ownGantry: !!matrix?.combination, gantrySize, sizing: sizingDocument(), build, hidden, parts,
     sequence, smartObjects: MODEL_STATE.smartObjectDescriptors, groupNames: rawGroups ? Object.freeze({ ...rawGroups }) : undefined,
     recipeVersion: askedVersion || dataset?.recipeVersion || undefined,
     sourceUrl: (url: string): string | null => stepSourceUrl(url, local, asked, page),

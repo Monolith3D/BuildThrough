@@ -39,7 +39,7 @@ interface ShareTarget {
   OCCURRENCE_SLOTS: Map<string, readonly string[]>;
   OCCURRENCE_SLOT_REP: Map<string, string>;
   BUILD?: { keep?: Set<string>; exclude?: Set<string> } | null;
-  anchor?: boolean;
+  playing?: boolean;
   id?: string;
 }
 
@@ -48,8 +48,8 @@ const _mq = new THREE.Quaternion();
 const _msc = new THREE.Vector3();
 
 export function buildShared(entries: Array<[string, { parts?: LoaderPart[] }]>, library: MeshLibrary, target: ShareTarget = modelSlotTarget()) {
-  const anchor = target === modelSlotTarget() || target.anchor === true;
-  if (anchor) {
+  const playing = target === modelSlotTarget() || target.playing === true;
+  if (playing) {
     ST._symAxis = new Map();
     setCartStationResolver(cartStationResolverFromManifest(Object.fromEntries(entries)));
   }
@@ -58,7 +58,7 @@ export function buildShared(entries: Array<[string, { parts?: LoaderPart[] }]>, 
     for (const part of Array.isArray(info?.parts) ? info.parts : []) {
       const occId = String(part.occId || occPosKey(part));
       const registryKey = occurrenceRegistryKey(occId);
-      if (!part.narrationOnly && (anchor ? (MODEL_STATE.BUILD && !inBuild(registryKey)) : (target.BUILD && !inBuildFor(registryKey, target.BUILD)))) continue;
+      if (!part.narrationOnly && (playing ? (MODEL_STATE.BUILD && !inBuild(registryKey)) : (target.BUILD && !inBuildFor(registryKey, target.BUILD)))) continue;
       let record = pool.get(occId);
       if (!record) {
         record = { part, members: new Set(), registryKey };
@@ -112,7 +112,7 @@ export function buildShared(entries: Array<[string, { parts?: LoaderPart[] }]>, 
         mesh.position.copy(_mpos);
         mesh.quaternion.copy(_mq);
         mesh.scale.copy(_msc);
-        Object.assign(mesh.userData, { partKey: record.registryKey, cellVi: vi, geometryMeshIndex: Number.isInteger(source.meshIndex) ? source.meshIndex : 0, seat: mesh.position.clone() }, anchor ? {} : { slotId: target.id });
+        Object.assign(mesh.userData, { partKey: record.registryKey, cellVi: vi, geometryMeshIndex: Number.isInteger(source.meshIndex) ? source.meshIndex : 0, seat: mesh.position.clone() }, playing ? {} : { slotId: target.id });
         cell.add(mesh);
         entry?.meshes.push(mesh);
       }
@@ -121,5 +121,5 @@ export function buildShared(entries: Array<[string, { parts?: LoaderPart[] }]>, 
   });
   target.VARIANT_INDEX = entries.map(([vkey], vi) => ({ vi, vkey, cfg: {} }));
   target.nVar = entries.length;
-  if (anchor) Object.assign(window, { __pool: { occurrences: pool.size, variants: entries.length, rendered: [...target.registry.values()].reduce((s, e) => s + e.meshes.length, 0) } });
+  if (playing) Object.assign(window, { __pool: { occurrences: pool.size, variants: entries.length, rendered: [...target.registry.values()].reduce((s, e) => s + e.meshes.length, 0) } });
 }

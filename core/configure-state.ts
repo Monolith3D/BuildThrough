@@ -11,7 +11,7 @@ import { meshInBuild } from './sequence.js';
 import { applySmartObjectsConfigureState } from './smart-objects.js';
 import { inCell, inVar, meshOpacity } from './util.js';
 import { syncConfigureSizing } from './configure-sizing.js';
-import { syncContributors } from './contributors.js';
+import { syncMembers } from './members.js';
 import { configureGroupHides } from './configure-hidden.js';
 import { markSceneForeign } from './scene-epoch.js';
 
@@ -41,7 +41,7 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
   });
   applySmartObjectsConfigureState(sequence, isExcluded);
   syncConfigureSizing(!opts.baseline && !!SURFACES_STATE.configOn && !SURFACES_STATE.introScene);
-  syncContributors();
+  syncMembers();
   MODEL_STATE.BUILD?.exclude?.forEach(key => MODEL_STATE.registry.get(key)?.meshes.forEach(mesh => { mesh.visible = false; }));
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }

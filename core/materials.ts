@@ -1,6 +1,6 @@
 import { ST } from './state.js';
 import { MODEL_STATE } from './state-model.js';
-import { slotOf } from './dataset-slots.js';
+import { slotOf } from './member-slots.js';
 import { authoredAppearanceForKeySlot, reapplyLookMaterials, writeBucketValues } from './appearance.js';
 import { partMaterial } from './instance.js';
 import { displayMaterialName, legacyMaterialSigs, materialSigFromName } from './material-identity.js';

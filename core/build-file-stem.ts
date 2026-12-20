@@ -1,5 +1,5 @@
 import { DS_LABELS } from './projects.js';
-import { MEMBER_JOIN } from './composition.js';
+import { MEMBER_JOIN } from './member-ids.js';
 import { THEME } from './theme.js';
 
 function hyphenated(value:string){

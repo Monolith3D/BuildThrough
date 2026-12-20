@@ -1,3 +1,5 @@
+import { checkPair } from '../core/member-ids.ts';
+import type { PairMatrix } from '../core/pairs.ts';
 import { projectLinkIndex } from '../core/dataset-schema.ts';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
@@ -705,66 +707,30 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
   return shipped;
 }
 
-const SELECTOR_SURFACE = 'builder.project-selector';
-export const SELECTOR_INDEX = BUILDER_FILES.selectorIndex;
-export const SELECTOR_COVERS = BUILDER_FILES.selectorCovers;
-const SELECTOR_INDEX_FILE = /^bases\.local(?:\.[a-f0-9]{64})?\.json$/;
-const SELECTOR_COVER_FILE = /^[a-z0-9][a-z0-9-]*\.jpg$/;
-
-export function selectorPlatforms(projects: Iterable<string>, bundleSettings: Dict): string[] {
-  const recorded = deployScope.phaseSurfaces(bundleSettings);
-  return [...projects].filter(p => recorded[p]?.[SELECTOR_SURFACE] === true).sort(compareCodePoints);
+export function copyPairs(outDir: string, projects: Iterable<string>, folder = process.env.BUILDER_PAIRS): string[] {
+  if (!folder) return [];
+  const shipped = new Set(projects), pairs: PairMatrix[] = [];
+  for (const file of fs.readdirSync(folder).sort()) {
+    if (!file.endsWith('.json')) continue;
+    const name = file.slice(0,-5);
+    if (!name.split('+').every(id => shipped.has(id))) continue;
+    const source = path.join(folder,file);
+    if (isLink(source) || !isRegularFile(source)) throw new OperationError('Invalid pair file ' + file);
+    pairs.push(checkPair(readJsonText(source) as PairMatrix,name));
+  }
+  if (!pairs.length) return [];
+  writeJson(path.join(outDir,BUILDER_FILES.pairIndex),pairs);
+  return [BUILDER_FILES.pairIndex];
 }
 
-export function copySelectorData(outDir: string, projects: Iterable<string>, bundleSettings: Dict): string[] {
-  const shipped = new Set(projects);
-  const offered = selectorPlatforms(shipped, bundleSettings);
-  if (!offered.length) return [];
-  const source = path.join(packagerConfig.ROOT, SELECTOR_INDEX);
-  if (!fs.existsSync(source)) throw new OperationError(`the project selector is on for ${offered.join(', ')} but ${SELECTOR_INDEX} is missing`);
-  if (isLink(source)) throw new OperationError(`symlink source refused: ${SELECTOR_INDEX}`);
-  const index = readJsonText(source);
-  if (!isObject(index) || index.format !== 'monolith-bases-v1' || !isObject(index.bases)) throw new OperationError(`${SELECTOR_INDEX} is not a monolith-bases-v1 index`);
-  const bases: Dict = {};
-  for (const platform of offered) {
-    const record = index.bases[platform];
-    if (!isObject(record)) throw new OperationError(`the project selector is on for ${platform} but ${SELECTOR_INDEX} has no record of it`);
-    for (const mod of Array.isArray(record.mods) ? record.mods as Dict[] : []) if (!shipped.has(String(mod.project))) throw new OperationError(`${platform} offers ${String(mod.project)}, which this bundle does not ship`);
-    bases[platform] = record;
-  }
-  writeJson(path.join(outDir, SELECTOR_INDEX), { ...index, bases });
-  const written: string[] = [SELECTOR_INDEX];
-  for (const platform of offered) {
-    for (const part of Array.isArray((bases[platform] as Dict).parts) ? (bases[platform] as Dict).parts as Dict[] : []) {
-      const cover = path.join(packagerConfig.ROOT, SELECTOR_COVERS, `${platform}-${String(part.id)}.jpg`);
-      if (fs.existsSync(cover)) {
-        copy(cover, outDir);
-        written.push(rel(cover));
-      }
+function pairFileProblem(root: string, relative: string, projects: Set<string>) {
+  try {
+    if (/^variants\/_pairs\/index(?:\.[a-f0-9]{64})?\.json$/.test(relative)) {
+      const pairs = readJsonText(path.join(root,relative)) as PairMatrix[];
+      if (pairs.every(pair => checkPair(pair,pair.projects.join('+')).projects.every(id => projects.has(id)))) return null;
     }
-  }
-  return written;
-}
-
-function selectorFileProblem(outDir: string, relative: string, offered: readonly string[]): string | null {
-  const parts = relative.split('/');
-  if (!offered.length) return `withheld surface data shipped: ${relative}`;
-  if (parts.length === 3 && SELECTOR_INDEX_FILE.test(at(parts, 2))) {
-    let index: unknown;
-    try {
-      index = readJsonText(path.join(outDir, relative));
-    } catch {
-      return `selector index unreadable: ${relative}`;
-    }
-    const listed = isObject(index) && isObject(index.bases) ? objectKeys(index.bases) : null;
-    if (listed === null) return `selector index is not a monolith-bases-v1 index: ${relative}`;
-    const extra = listed.filter(p => !offered.includes(p));
-    return extra.length ? `selector index names platforms this bundle does not offer (${extra.join(', ')}): ${relative}` : null;
-  }
-  if (parts.length === 4 && at(parts, 2) === 'parts' && SELECTOR_COVER_FILE.test(at(parts, 3))) {
-    return offered.some(p => at(parts, 3).startsWith(`${p}-`)) ? null : `withheld surface data shipped: ${relative}`;
-  }
-  return `unexpected selector data shipped: ${relative}`;
+  } catch { return "Unreadable project pair data: " + relative; }
+  return 'Unexpected project pair data: ' + relative;
 }
 
 const downloadPageProjects = (pagesDir: string): string[] => fs.readdirSync(pagesDir).filter(n => n.endsWith('.json')).map(n => n.slice(0, -5)).sort(compareCodePoints);
@@ -1802,19 +1768,18 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     for (const name of deployScope.withheldSurfaceProjectFiles(state)) surfaceFiles.set(projectFolderRel(project) + name, 'withheld');
     if (deployScope.needsProfiles(state) && deployScope.surfaceProjectFiles(state).some(n => fs.existsSync(path.join(outDir, projectFolderRel(project), n)))) sized = true;
   }
-  const offered = [...projects].filter(p => got(states, p)[SELECTOR_SURFACE] === true).sort(compareCodePoints);
   const runtimeRoot = path.join(outDir, '_runtime');
   for (const id of fs.existsSync(runtimeRoot) ? fs.readdirSync(runtimeRoot).sort(compareCodePoints) : []) {
     const viewDir = path.join(runtimeRoot, id);
-    const sealed = path.join(viewDir, BUILDER_FILES.printerData);
+    const sealed = path.join(viewDir, BUILDER_FILES.pairData);
     for (const item of fs.existsSync(sealed) ? sortedPaths(rglob(sealed)) : []) {
       if (!isRegularFile(item)) continue;
-      const problem = selectorFileProblem(viewDir, posixRelative(item, viewDir), offered);
+      const problem = pairFileProblem(viewDir, posixRelative(item, viewDir), projects);
       if (problem) violations.push(`${problem} (sealed in _runtime/${id})`);
     }
   }
   const root = path.join(outDir, DATA_DIR);
-  const PRINTER_AREA = dataArea(BUILDER_FILES.printerData);
+  const PAIR_AREA = dataArea(BUILDER_FILES.pairData);
   const RULES_AREA = dataArea(BUILDER_FILES.rules);
   const PROJECTS_AREA = dataArea(PROJECTS_DIR);
   const FORMS_AREA = dataArea(areaFolderRel('form'));
@@ -1827,8 +1792,8 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     const parts = relative.split('/');
     const area = at(parts, 1);
     const stem = deployPolicy.pathStem(at(parts, parts.length - 1));
-    if (area === PRINTER_AREA) {
-      const problem = selectorFileProblem(outDir, relative, offered);
+    if (area === PAIR_AREA) {
+      const problem = pairFileProblem(outDir, relative, projects);
       if (problem) violations.push(problem);
     }
     else if (relative.startsWith(DOWNLOAD_PAGES_DIR)) {
@@ -1840,7 +1805,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (area === RULES_AREA && !((generated || sized) && relative.startsWith(BUILDER_FILES.profiles) && relative.endsWith('.profile.json'))) violations.push(`rule data shipped without a generated project to read it: ${relative}`);
     else if ((BY_DATASET.includes(area) && !Object.hasOwn(datasets, stem)) || (BY_SEQUENCE.includes(area) && stem !== GLOBAL_LOOK && !sequences.has(stem))) violations.push(`withheld project data shipped: ${relative}`);
   }
-  return { projects: [...projects].sort(compareCodePoints), withheld, runtimeAssets, selectorPlatforms: offered, downloadPages: pages };
+  return { projects: [...projects].sort(compareCodePoints), withheld, runtimeAssets, downloadPages: pages };
 }
 
 function verifyPayloadSidecars(outDir: string, violations: string[]): Dict {
@@ -2069,7 +2034,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     }
     writeJson(registryFile(outDir), registry);
     let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease, pluginDirs: plugins.length ? plugins.map(plugin => plugin.dir) : null });
-    data.push(...copySelectorData(outDir, projects, bundleSettings));
+    data.push(...copyPairs(outDir, projects));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
     const stamp = builderVersion.builderVersion();

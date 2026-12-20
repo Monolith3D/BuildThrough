@@ -45,7 +45,7 @@ function syntheticRoot(): string {
   }
   write('variants/_settings/builder.json', { projectAvailability: { alpha: true } });
   write('variants/_settings/builder.local.json', { projectAvailability: { kept: true, hidden: true } });
-  write('variants/_printers/bases.local.json', '{"bases":{}}');
+  write('variants/_pairs/index.json', '[]');
   write('variants/_joins/alpha/graph.notes.json', '{"note":"placeholder"}');
   registryConfig.BUILDER_ROOT = root;
   registryConfig.REGISTRY_PATH = path.join(root, 'core', 'datasets.registry.json');
@@ -72,7 +72,7 @@ test('a network preview serves the runtime and the shared projects, and refuses 
     for (const target of ['/.git/config', '/.gitignore', '/package.json', '/serve.ts', '/server/studio_app.ts', '/tests/server/http.support.ts',
       '/core/datasets.local.json', '/variants/private/kept/projects/kept/manifest.json', '/variants/private/hidden/projects/hidden/manifest.json',
       '/variants/projects/hidden/manifest.json', '/variants/_sequence/hidden.json', '/variants/projects/alpha/', '/variants/projects/alpha/.env',
-      '/variants/_settings/builder.local.json', '/variants/_printers/bases.local.json', '/variants/_joins/alpha/graph.notes.json',
+      '/variants/_settings/builder.local.json', '/variants/_pairs/index.json', '/variants/_joins/alpha/graph.notes.json',
       '/variants/projects/alpha/%2e%2e/%2e%2e/%2e%2e/package.json', '/builder/%252egit/config', '/load-sequence?dataset=hidden',
       '/load-configure?dataset=hidden', '/source-revisions?dataset=hidden', '/load-settings?name=builder.local', '/admin/memory', '/ext/manifest']) {
       const reply = await served.request('GET', target);

@@ -256,7 +256,7 @@ test('thumbnail framing keeps camera direction and rejects blank foreground capt
   const { MODEL_STATE, setModel } = await import('../core/state-model.js');
   const { PROJECT_STATE, setProject } = await import('../core/state-project.js');
   const { SETTINGS_STATE, setSettings } = await import('../core/state-settings.js');
-  const { anchorSlot, setSlots } = await import('../core/dataset-slots.js');
+  const { playbackSlot, setSlots } = await import('../core/member-slots.js');
 
   assert.equal(thumbBufferIsBlank(new Uint8Array(16)), true, 'all-zero RGBA buffer is blank');
   assert.equal(thumbBufferIsBlank(new Uint8Array([255, 255, 255, 0, 120, 80, 40, 0])), true, 'RGB with zero alpha is blank');
@@ -413,7 +413,7 @@ test('thumbnail framing keeps camera direction and rejects blank foreground capt
     setSettings('BUILDER_SETTINGS', { ...priorSettings, cfgCameraDir: [0, 0.577858, 0.816137] });
     setModel('cells', [{ group: cellGroup, vi: 0, vkey: 'v:1' } as never]);
     setModel('registry', new Map([['occ|box', { meshes: [boxMesh], name: 'Box', occId: 'box', vi: 0, members: new Set([0]) }]]));
-    setSlots([anchorSlot()]);
+    setSlots([playbackSlot()]);
 
     readAlpha = 0;
     assert.equal(captureConfiguredBuildThumb(), '', 'a completely transparent foreground render returns empty string instead of a blank backdrop');

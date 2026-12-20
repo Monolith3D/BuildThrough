@@ -3,7 +3,7 @@ import type { Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
 
 interface ProjectFields {
-  SLOTS?: import('./dataset-slots.js').DatasetSlot[];
+  SLOTS?: import('./member-slots.js').MemberSlot[];
   DS: DatasetRow;
   LS: string;
   LSAUTH: string;

@@ -151,8 +151,8 @@ export const DEFAULT_PORT = 8785;
 const SHARED_UI_ASSETS: Record<string, string> = Object.fromEntries(
   ['monolith-ui-contracts.css', 'monolith-ui-primitives.css', 'monolith-ui-primitives.js'].map(f => [`assets/${f}`, path.join(APP_DIR, 'assets', f)]),
 );
-const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'composition', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail', 'payload'];
-const PRINTER_BASES_INDEX = `${DATA_DIR}_printers/bases.local.json`;
+const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail', 'payload'];
+const PAIR_INDEX = `${DATA_DIR}_pairs/index.json`;
 
 function injectAbsentFiles(html: string, files: readonly string[]): string {
   if (!files.length || html.split('</head>').length !== 2) return html;
@@ -736,14 +736,14 @@ class BuilderRequest {
     try { raw = datasetRegistry.readRegistryDocument(); } catch { return []; }
     const served = builderRegistry(raw);
     const datasets = isObject(served['datasets']) ? served['datasets'] : {};
-    const candidates = new Set<string>([PRINTER_BASES_INDEX]);
+    const candidates = new Set<string>([PAIR_INDEX]);
     for (const row of Object.values(datasets)) {
       if (!isObject(row)) continue;
       const base = filledText(row['base']).replace(/\/?$/, '/');
       if (base && base !== '/') for (const kind of OPTIONAL_PROJECT_FILES) candidates.add(base + folderName(kind));
     }
     const absent = [...candidates].filter(rel =>
-      (appState.shared === null || rel === PRINTER_BASES_INDEX || sharedPath(rel, raw))
+      (appState.shared === null || rel === PAIR_INDEX || sharedPath(rel, raw))
       && !appState.theme?.files.has(rel)
       && !isFile(BuilderRequest.dataFile(path.join(appState.dataRoot, ...rel.split('/')))),
     );

@@ -50,7 +50,7 @@ export function shareLink(_withProgress: boolean, routeOpts: ShareRouteOptions =
   if (BUILDER_HTML_RE.test(u.pathname)) u.searchParams.delete('builder'); else u.searchParams.set('builder', '1');
   ['project', 'c', 'build', 'view', 'stage', 'p'].forEach(k => u.searchParams.delete(k));
   const view = (typeof routeOpts.view === 'string' && SHARE_ROUTE_VIEWS.has(routeOpts.view) ? routeOpts.view : 'builder') as BuilderRouteView;
-  u.hash = formatBuilderHash({ project: PROJECT_STATE.projKey || current.project, code: code || current.code, view, stage: view === 'preview' ? (routeOpts.stageSlug || current.stage) : '', step: view === 'preview' ? (routeOpts.step || 0) : 0 });
+  u.hash = formatBuilderHash({ project: current.project || PROJECT_STATE.projKey || '', code: code || current.code, view, stage: view === 'preview' ? (routeOpts.stageSlug || current.stage) : '', step: view === 'preview' ? (routeOpts.step || 0) : 0 });
   return u.toString();
 }
 

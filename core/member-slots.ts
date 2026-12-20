@@ -1,16 +1,21 @@
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { PROJECT_STATE, setProject } from './state-project.js';
-import { at } from './checked.js';
-import { NAMESPACE_JOIN } from './composition.js';
 import type { DatasetRow } from './datasets.js';
 import type { BuildSpec, MatrixDocument, VariantIndexRow } from './build-resolve.js';
 import type { BuilderManifest, BuilderRegistryEntry, BuilderVariant } from './state.js';
 
-export interface DatasetSlot {
+export interface MemberSlot {
   id: string;
   ds: DatasetRow;
-  role: 'owner' | 'contributor';
+  bom?: import('./bom.js').BomSource | null;
+  partNames?: import('./part-names.js').PartNamesDocument | null;
+  sizes?: import('./size-documents.js').SizeDocuments | null;
+  hides?: (key: string) => boolean;
+  hasGuide?: boolean;
+  copies?: import('three').Group[];
+  drawn?: string[];
+  config?: Record<string,string>;
   registry: Map<string, BuilderRegistryEntry>;
   variants: Array<BuilderVariant | null>;
   cells: Array<{ group: import('three').Object3D; root: import('three').Object3D }>;
@@ -25,9 +30,9 @@ export interface DatasetSlot {
   OCCURRENCE_SLOT_REP: Map<string, string>;
 }
 
-export const anchorSlot = (): DatasetSlot => ({
+export const playbackSlot = (): MemberSlot => ({
   get id() { return PROJECT_STATE.dsKey || PROJECT_STATE.DS?.id || ''; },
-  get ds() { return PROJECT_STATE.DS; }, role: 'owner',
+  get ds() { return PROJECT_STATE.DS; },
   get registry() {
     return MODEL_STATE.registry;
   }, get variants() {
@@ -58,26 +63,14 @@ export const anchorSlot = (): DatasetSlot => ({
   },
 });
 
-export const contributorSlot = (id: string, ds: DatasetRow): DatasetSlot => ({
-  id, ds, role: 'contributor', registry: new Map(), variants: [], cells: [], MANIFEST: null, MAT: null, BUILD: null, VARIANT_INDEX: null, nVar: 0,
+export const memberSlot = (id: string, ds: DatasetRow): MemberSlot => ({
+  id, ds, registry: new Map(), variants: [], cells: [], MANIFEST: null, MAT: null, BUILD: null, VARIANT_INDEX: null, nVar: 0,
   APPR: {}, MATERIAL_BINDINGS: {}, OCCURRENCE_SLOTS: new Map(), OCCURRENCE_SLOT_REP: new Map(),
 });
 
-export const setSlots = (list: DatasetSlot[]) => {
+export const setSlots = (list: MemberSlot[]) => {
   setProject('SLOTS', list);
   return PROJECT_STATE.SLOTS;
 };
-export const slots = (): DatasetSlot[] => Array.isArray(PROJECT_STATE.SLOTS) && PROJECT_STATE.SLOTS.length ? PROJECT_STATE.SLOTS : [anchorSlot()];
-export const slotOf = (id: string): DatasetSlot | null => slots().find(s => s.id === id) || null;
-export const single = (): boolean => !Array.isArray(PROJECT_STATE.SLOTS) || PROJECT_STATE.SLOTS.length < 2;
-export const slotRegistries = (): Array<Map<string, BuilderRegistryEntry>> => slots().map(s => s.registry);
-export function resolveSlotKey(key: string): { slot: DatasetSlot; key: string } | null {
-  const raw = String(key || ''), i = raw.indexOf(NAMESPACE_JOIN);
-  if (i <= 0) return { slot: at(slots(), 0), key: raw };
-  const slot = slotOf(raw.slice(0, i));
-  return slot ? { slot, key: raw.slice(i + NAMESPACE_JOIN.length) } : null;
-}
-export const slotEntry = (key: string): BuilderRegistryEntry | undefined => {
-  const f = resolveSlotKey(key);
-  return f?.slot.registry.get(f.key);
-};
+export const slots = (): MemberSlot[] => Array.isArray(PROJECT_STATE.SLOTS) && PROJECT_STATE.SLOTS.length ? PROJECT_STATE.SLOTS : [playbackSlot()];
+export const slotOf = (id: string): MemberSlot | null => slots().find(s => s.id === id) || null;

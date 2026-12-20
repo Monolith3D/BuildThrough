@@ -9,7 +9,7 @@ import { must } from './checked.js';
 // passes them: a stand-in loader, stand-in hooks and a stand-in dataset row.
 interface BootUnderTest {
   loadDataset(loader:unknown,hooks:unknown):Promise<void>;
-  loadContributorDataset(loader:unknown,id:string,ds:unknown):Promise<{MANIFEST?:unknown}>;
+  loadMemberDataset(loader:unknown,id:string,ds:unknown):Promise<{MANIFEST?:unknown}>;
 }
 
 // Exercise the shipped boot orchestration with controlled resource completion.
@@ -19,7 +19,7 @@ const source=readFileSync(new URL('./boot.js',import.meta.url),'utf8');
 const parsed=ts.createSourceFile('boot.js',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
 const executable=parsed.statements.filter(node=>!ts.isImportDeclaration(node))
   .map(node=>node.getText(parsed).replace(/^export\s+/,'').replace(/\bimport\(/g,'__import(')).join('\n')
-  +'\n;({loadDataset,loadContributorDataset})';
+  +'\n;({loadDataset,loadMemberDataset})';
 function deferred(){let resolve:((value?:unknown)=>void)|undefined,reject:((reason?:unknown)=>void)|undefined;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve:must(resolve,'resolve'),reject:must(reject,'reject')};}
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescriptors={}}:{instanced?:boolean;sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
@@ -44,7 +44,7 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
         sync:()=>({registryChanged:false}),dispose:()=>{}
       });
       registeredScenes.set('printer-gantry',{
-        id:'printer-gantry',phase:'after-contributors',applies:d=>d?.generated==='frame'&&!(d?.printer as {source?:unknown}|undefined)?.source,
+        id:'printer-gantry',phase:'after-contributors',applies:d=>d?.generated==='frame',
         load:async()=>{events.push('gantry');await gantry.promise;},
         sync:()=>({registryChanged:false}),dispose:()=>{}
       });
@@ -59,7 +59,7 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
     setSmartObjectMaterialHooks(){},joinOrCollectMaterials(){},leaveMaterialBuckets(){},
-    anchorSlot:()=>({role:'owner'}),contributorSlot:(id:string,ds:unknown)=>({id,ds}),setSlots:(slots:unknown)=>{ST.SLOTS=slots;},
+    playbackSlot:()=>({role:'owner'}),memberSlot:(id:string,ds:unknown)=>({id,ds,cells:[]}),setSlots:(slots:unknown)=>{ST.SLOTS=slots;},
     runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
     readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
@@ -146,7 +146,7 @@ test('non-instanced projects discover variant paths from the manifest',async()=>
 });
 
 test('contributor reads overlap without publishing into the anchor',async()=>{
-  const f=fixture(),pending=f.boot.loadContributorDataset(f.loader,'second',f.ds);
+  const f=fixture(),pending=f.boot.loadMemberDataset(f.loader,'second',f.ds);
   try{assert.ok(f.events.includes('asset:immutable/p/shared.glb'));}
   finally{f.settle();}
   const slot=await pending;
