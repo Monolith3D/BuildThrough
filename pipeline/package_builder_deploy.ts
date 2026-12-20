@@ -1,5 +1,5 @@
 import { projectLinkIndex } from '../core/dataset-schema.ts';
-import { PAIR_DIR, pairFileName, parsePairFileName, summarizePairMatrix, validatePairMatrixDocument, type PairMatrixDocument } from '../core/pair-matrix.ts';
+import { PAIR_DIR, pairFileName, parsePairFileName, summarizePairMatrix, validatePairMatrixAgainstProjects, validatePairMatrixDocument, type PairMatrixDocument, type PairProjectMetadata } from '../core/pair-matrix.ts';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -747,12 +747,55 @@ export function copySelectorData(outDir: string, projects: Iterable<string>, bun
   return written;
 }
 
+function pairProjectMetadata(outDir: string, registry: Registry): Record<string, PairProjectMetadata> {
+  const out: Record<string, PairProjectMetadata> = {};
+  for (const id of objectKeys(registry.datasets)) {
+    const row = datasetRow(registry, id);
+    const project = projectOf(id, row);
+    const manifestRel = typeof row.manifest === 'string' ? row.manifest : '';
+    const matrixRel = typeof row.matrix === 'string' ? row.matrix : '';
+    const manifestPath = manifestRel ? path.join(outDir, manifestRel) : '';
+    const matrixPath = matrixRel ? path.join(outDir, matrixRel) : '';
+    const hasManifest = Boolean(manifestPath && isRegularFile(manifestPath));
+    const hasMatrix = Boolean(matrixPath && isRegularFile(matrixPath));
+    if (!hasManifest && !hasMatrix) continue;
+    const meta: PairProjectMetadata = {};
+    if (hasMatrix) {
+      const mat = readJsonText(matrixPath);
+      if (isObject(mat)) {
+        if (Array.isArray(mat.axes)) meta.axes = mat.axes as NonNullable<PairProjectMetadata['axes']>;
+        if (Array.isArray(mat.dimensions)) meta.dimensions = mat.dimensions as NonNullable<PairProjectMetadata['dimensions']>;
+        if (Array.isArray(mat.rows)) meta.rows = mat.rows as NonNullable<PairProjectMetadata['rows']>;
+        if (isObject(mat.partGroups)) meta.partGroups = mat.partGroups as NonNullable<PairProjectMetadata['partGroups']>;
+        if (Array.isArray(mat.places)) meta.places = mat.places as NonNullable<PairProjectMetadata['places']>;
+        if (Array.isArray(mat.seats)) meta.seats = mat.seats as NonNullable<PairProjectMetadata['seats']>;
+      }
+    }
+    if (hasManifest) {
+      const manifest = readJsonText(manifestPath);
+      if (isObject(manifest)) {
+        const occs = new Set<string>();
+        for (const variant of Object.values(manifest)) {
+          if (!isObject(variant) || !Array.isArray(variant.parts)) continue;
+          for (const part of variant.parts) {
+            if (isObject(part) && typeof part.occId === 'string' && part.occId.trim()) occs.add(part.occId);
+          }
+        }
+        meta.occurrences = occs;
+      }
+    }
+    out[project] = meta;
+  }
+  return out;
+}
+
 export function copyPairData(outDir: string, registry: Registry, pairsSourceDir: string | null): string[] {
   if (!pairsSourceDir) return [];
   const sourceRoot = resolvePath(pairsSourceDir);
   if (!fs.existsSync(sourceRoot)) return [];
   if (isLink(sourceRoot) || !fs.statSync(sourceRoot).isDirectory()) throw new OperationError(`invalid pairs source folder: ${pairsSourceDir}`);
   const shipped = new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))));
+  const metadata = pairProjectMetadata(outDir, registry);
   const written: string[] = [];
   const summaries: Dict = {};
   for (const name of fs.readdirSync(sourceRoot).sort(compareCodePoints)) {
@@ -766,6 +809,10 @@ export function copyPairData(outDir: string, registry: Registry, pairsSourceDir:
     if (problems.length) throw new OperationError(`pair matrix ${name}: ${problems.join('; ')}`);
     const doc = raw as PairMatrixDocument;
     if (!shipped.has(doc.projects[0]) || !shipped.has(doc.projects[1])) continue;
+    if (metadata[doc.projects[0]] && metadata[doc.projects[1]]) {
+      const xrefProblems = validatePairMatrixAgainstProjects(doc, metadata);
+      if (xrefProblems.length) throw new OperationError(`pair matrix ${name}: ${xrefProblems.join('; ')}`);
+    }
     const key = `${doc.projects[0]}+${doc.projects[1]}`;
     const relative = `${PAIR_DIR}${name}`;
     const [pruned] = stripJson(relative, doc, true, false);
@@ -790,7 +837,13 @@ export function copyPairData(outDir: string, registry: Registry, pairsSourceDir:
   return written;
 }
 
-function pairFileProblem(outDir: string, relative: string, projects: ReadonlySet<string>, registryPairs: Dict | null): string | null {
+function pairFileProblem(
+  outDir: string,
+  relative: string,
+  projects: ReadonlySet<string>,
+  registryPairs: Dict | null,
+  metadata: Readonly<Record<string, PairProjectMetadata>>,
+): string | null {
   const rest = relative.slice(PAIR_DIR.length);
   const segments = rest.split('/');
   if (segments.length === 1) {
@@ -804,8 +857,13 @@ function pairFileProblem(outDir: string, relative: string, projects: ReadonlySet
     catch { return `pair matrix unreadable: ${relative}`; }
     const problems = validatePairMatrixDocument(doc, { fileName: name });
     if (problems.length) return `pair matrix refused: ${relative}: ${problems.join('; ')}`;
+    const pairDoc = doc as PairMatrixDocument;
+    if (metadata[a] && metadata[b]) {
+      const xrefProblems = validatePairMatrixAgainstProjects(pairDoc, metadata);
+      if (xrefProblems.length) return `pair matrix cross-project check failed: ${relative}: ${xrefProblems.join('; ')}`;
+    }
     const key = `${a}+${b}`;
-    const expected = summarizePairMatrix(doc as PairMatrixDocument);
+    const expected = summarizePairMatrix(pairDoc);
     if (!registryPairs || !jsonEquals(registryPairs[key] ?? null, expected)) {
       return `pair matrix summary disagrees with registry: ${relative}`;
     }
@@ -1897,6 +1955,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const BY_SEQUENCE = shippedAreas('seq');
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
   const registryPairs = isObject(registry.pairs) ? registry.pairs : null;
+  const pairMeta = pairProjectMetadata(outDir, registry);
   const shippedPairKeys = new Set<string>();
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
     if (!isRegularFile(item)) continue;
@@ -1909,7 +1968,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
       if (problem) violations.push(problem);
     }
     else if (area === PAIRS_AREA) {
-      const problem = pairFileProblem(outDir, relative, projects, registryPairs);
+      const problem = pairFileProblem(outDir, relative, projects, registryPairs, pairMeta);
       if (problem) violations.push(problem);
       else if (parts.length === 3) shippedPairKeys.add(stem);
     }

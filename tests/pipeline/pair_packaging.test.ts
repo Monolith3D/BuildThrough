@@ -266,3 +266,141 @@ test('studio_app serves configured pairs and filters registry pairs in shared mo
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('copyPairData and verifyScope run cross-project validation against project matrices and manifests', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-pairs-xref-'));
+  try {
+    const pairsSource = path.join(tmp, 'pairs');
+    const outDir = path.join(tmp, 'bundle');
+    const registry = makeRegistry(['alpha', 'beta']);
+    for (const id of ['alpha', 'beta']) {
+      (registry.datasets[id] as Dict).matrix = `variants/projects/${id}/decision_matrix.json`;
+    }
+    write(path.join(outDir, BUILDER_FILES.siteRegistry), registry);
+    write(path.join(outDir, 'variants/projects/alpha/manifest.json'), { v0: { parts: [{ occId: 'occ_a1' }] } });
+    write(path.join(outDir, 'variants/projects/beta/manifest.json'), { v0: { parts: [{ occId: 'occ_b1' }] } });
+    write(path.join(outDir, 'variants/projects/alpha/decision_matrix.json'), {
+      version: 1,
+      axes: [{ id: 'door', values: [{ code: 'E' }, { code: 'F' }, { code: 'N' }] }],
+      sections: [],
+      rows: [],
+      places: [{ id: 'edge' }],
+    });
+    write(path.join(outDir, 'variants/projects/beta/decision_matrix.json'), {
+      version: 1,
+      axes: [{ id: 'front', values: [{ code: 'O' }, { code: 'F' }] }],
+      sections: [],
+      rows: [],
+      places: [{ id: 'edge' }],
+    });
+
+    write(path.join(pairsSource, 'alpha+beta.json'), {
+      format: PAIR_MATRIX_FORMAT,
+      projects: ['alpha', 'beta'],
+      rules: [
+        { when: { 'alpha.door': ['E'] }, cells: { 'beta.front': { O: 'need' } } },
+        { when: { 'alpha.door': ['F'] }, cells: { 'beta.front': { F: 'need' } } },
+      ],
+      follow: [{ target: 'beta.front', from: 'alpha.door', exhaustive: true }],
+      align: [{ a: { project: 'alpha', place: 'edge' }, b: { project: 'beta', place: 'edge' } }],
+    });
+    assert.throws(
+      () => copyPairData(outDir, registry, pairsSource),
+      /alpha\.door=N/,
+      'copyPairData must fail loudly on non-exhaustive follow rules against project matrices',
+    );
+
+    write(path.join(pairsSource, 'alpha+beta.json'), {
+      format: PAIR_MATRIX_FORMAT,
+      projects: ['alpha', 'beta'],
+      rules: [{ target: { project: 'alpha', occurrences: ['occ_stale'] }, cells: { pair: { both: 'out' } } }],
+      align: [{ a: { project: 'alpha', place: 'edge' }, b: { project: 'beta', place: 'edge' } }],
+    });
+    assert.throws(
+      () => copyPairData(outDir, registry, pairsSource),
+      /occ_stale/,
+      'copyPairData must fail loudly on stale occurrence ids against project manifests',
+    );
+
+    write(path.join(outDir, BUILDER_FILES.settings), {
+      version: 1,
+      _rev: 0,
+      phaseSurfaces: {
+        alpha: surfaceRecord({ 'builder.configure': true }),
+        beta: surfaceRecord({ 'builder.configure': true }),
+      },
+    });
+    for (const rel of Object.keys(deployScope.SURFACE_RUNTIME_FILES)) {
+      if (rel.includes('configure')) write(path.join(outDir, rel), 'runtime');
+    }
+    write(path.join(outDir, 'variants/_pairs/alpha+beta.json'), {
+      format: PAIR_MATRIX_FORMAT,
+      projects: ['alpha', 'beta'],
+      rules: [{ target: { project: 'alpha', occurrences: ['occ_stale'] }, cells: { pair: { both: 'out' } } }],
+      align: [{ a: { project: 'alpha', place: 'edge' }, b: { project: 'beta', place: 'edge' } }],
+    });
+    const xrefViolations: string[] = [];
+    verifyScope(outDir, xrefViolations);
+    assert.ok(xrefViolations.some(v => v.includes('occ_stale')), 'verifyScope must reject stale cross-project references');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('studio_app shared preview strips authoring notes and refuses mismatched pair contents', async () => {
+  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-serve-pairs-sec-')));
+  const pairsSource = path.join(root, 'external-pairs');
+  const savedRegistry = { ...registryConfig };
+  const savedPairs = process.env[PAIRS_ENV];
+  try {
+    const local = (id: string): Dict => {
+      const base = `variants/private/${id}/projects/${id}/`;
+      return {
+        ...defaultDatasetRow(id),
+        manifest: `${base}manifest.json`,
+        base,
+        lib: `${base}shared.glb`,
+        matrix: `${base}decision_matrix.json`,
+        appearances: `${base}appearances.json`,
+        derivedDir: `${base}derived/`,
+      };
+    };
+    write(path.join(root, 'core/datasets.registry.json'), { schemaVersion: 3, datasets: { alpha: defaultDatasetRow('alpha') } });
+    write(path.join(root, 'core/datasets.local.json'), { schemaVersion: 3, datasets: { kept: local('kept'), hidden: local('hidden') } });
+    write(path.join(pairsSource, 'alpha+kept.json'), {
+      format: PAIR_MATRIX_FORMAT,
+      projects: ['alpha', 'kept'],
+      align: [{ a: { project: 'alpha', at: [0, 0, 0] }, b: { project: 'kept', at: [0, 0, 5] } }],
+      note: 'Internal authoring note that must not appear in shared preview.',
+    });
+    write(path.join(pairsSource, 'alpha+spoofed.json'), {
+      format: PAIR_MATRIX_FORMAT,
+      projects: ['alpha', 'hidden'],
+      rules: [{ cells: { pair: { both: 'out' } }, reason: 'Hidden project detail.' }],
+    });
+    registryConfig.BUILDER_ROOT = root;
+    registryConfig.REGISTRY_PATH = path.join(root, 'core', 'datasets.registry.json');
+    configurePairs(pairsSource);
+
+    const served = await serveApp({ root, shared: ['kept'] });
+    try {
+      const valid = await served.request('GET', '/variants/_pairs/alpha+kept.json');
+      assert.equal(valid.status, 200);
+      assert.equal('note' in valid.json, false, 'shared preview must strip authoring notes from pair matrices');
+
+      write(path.join(pairsSource, 'alpha+kept.json'), {
+        format: PAIR_MATRIX_FORMAT,
+        projects: ['alpha', 'hidden'],
+        rules: [{ cells: { pair: { both: 'out' } }, reason: 'Mismatched payload mentioning hidden.' }],
+      });
+      const mismatched = await served.request('GET', '/variants/_pairs/alpha+kept.json');
+      assert.equal(mismatched.status, 403, 'shared preview must refuse a pair file whose contents disagree with its filename');
+    } finally {
+      await served.close();
+    }
+  } finally {
+    Object.assign(registryConfig, savedRegistry);
+    if (savedPairs === undefined) delete process.env[PAIRS_ENV]; else process.env[PAIRS_ENV] = savedPairs;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

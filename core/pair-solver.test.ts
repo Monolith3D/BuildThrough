@@ -442,3 +442,238 @@ test('solveAlignGraph is order-independent, handles datums, spans, repeat stacks
   assert.equal(disconnected.ok, false);
   assert.match(disconnected.reason, /a|b|align/i);
 });
+
+test('multi-column default narrowing adjusts all axes constrained by a single rule', () => {
+  const matA: MatrixDocument = {
+    version: 1,
+    axes: [
+      { id: 'tier', values: [{ code: '20', default: true }, { code: '44' }] },
+      { id: 'lid', values: [{ code: 'Y', default: true }, { code: 'N' }] },
+    ],
+    sections: [],
+    rows: [],
+  };
+  const matB: MatrixDocument = {
+    version: 1,
+    axes: [{ id: 'mode', values: [{ code: 'S', default: true }] }],
+    sections: [],
+    rows: [],
+  };
+  const pair: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'b'],
+    rules: [
+      { cells: { 'a.tier': { '44': 'need' }, 'a.lid': { N: 'need' } }, reason: 'Requires 44 tier and lid omitted.' },
+    ],
+  };
+  const res = solvePairOptions({
+    members: [
+      { id: 'a', matrix: matA, config: { tier: '20', lid: 'Y' } },
+      { id: 'b', matrix: matB, config: { mode: 'S' } },
+    ],
+    pairs: [pair],
+  });
+  assert.equal(res.ok, true, 'single rule constraining two axes must narrow both defaults');
+  assert.equal(res.configs.a?.tier, '44');
+  assert.equal(res.configs.a?.lid, 'N');
+});
+
+test('evaluateSelection checks conditional options, conditional replacements, conditional aligns, and disjoint snap grids', () => {
+  const matA: MatrixDocument = {
+    version: 1,
+    axes: [{ id: 'mode', values: [{ code: 'X' }, { code: 'Y' }] }],
+    dimensions: [{ id: 'len', min: 100, max: 400, step: 50, default: 200, snap: true }],
+    sections: [],
+    rows: [{ id: 'row_shared', kind: 'part', occurrences: ['occ_1'] }],
+  };
+  const matB: MatrixDocument = {
+    version: 1,
+    axes: [{ id: 'style', values: [{ code: 'P' }, { code: 'M' }] }],
+    dimensions: [{ id: 'len', min: 125, max: 425, step: 50, default: 225, snap: true }],
+    sections: [],
+    rows: [],
+  };
+  const matC: MatrixDocument = {
+    version: 1,
+    axes: [{ id: 'trim', values: [{ code: '1' }, { code: '2' }] }],
+    sections: [],
+    rows: [],
+  };
+  const projs: Record<string, SelectionProjectInfo> = {
+    a: { label: 'A', matrix: matA },
+    b: { label: 'B', matrix: matB },
+    c: { label: 'C', matrix: matC },
+  };
+
+  const pABCond: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'b'],
+    rules: [
+      { when: { 'a.mode': ['X'] }, cells: { 'b.style': { P: 'need' } }, reason: 'X needs P.' },
+      { when: { 'a.mode': ['Y'] }, cells: { 'b.style': { M: 'need' } }, reason: 'Y needs M.' },
+    ],
+    align: [{ a: { project: 'a', at: [0, 0, 0] }, b: { project: 'b', at: [0, 0, 0] } }],
+  };
+  const pACCond: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'c'],
+    rules: [{ cells: { 'a.mode': { X: 'need' } }, reason: 'C needs X.' }],
+    align: [{ a: { project: 'a', at: [0, 0, 0] }, b: { project: 'c', at: [0, 0, 0] } }],
+  };
+  const pBCCond: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['b', 'c'],
+    rules: [{ cells: { 'b.style': { M: 'need' } }, reason: 'C needs M.' }],
+    align: [{ a: { project: 'b', at: [0, 0, 0] }, b: { project: 'c', at: [0, 0, 0] } }],
+  };
+  const noLegalConfig = evaluateSelection(
+    ['a', 'b', 'c'],
+    {
+      'a+b': summarizePairMatrix(pABCond),
+      'a+c': summarizePairMatrix(pACCond),
+      'b+c': summarizePairMatrix(pBCCond),
+    },
+    projs,
+  );
+  assert.equal(noLegalConfig.ok, false, 'conditional option contradiction across three projects must be refused');
+  assert.equal(noLegalConfig.code, 'options');
+
+  const pABMutExRep: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'b'],
+    rules: [
+      { target: { project: 'a', row: 'row_shared' }, cells: { 'a.mode': { X: 'out' } }, replaces: true, reason: 'B replaces row_shared on X.' },
+    ],
+    align: [{ a: { project: 'a', at: [0, 0, 0] }, b: { project: 'b', at: [0, 0, 0] } }],
+  };
+  const pACMutExRep: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'c'],
+    rules: [
+      { target: { project: 'a', row: 'row_shared' }, cells: { 'a.mode': { Y: 'out' } }, replaces: true, reason: 'C replaces row_shared on Y.' },
+    ],
+    align: [{ a: { project: 'a', at: [0, 0, 0] }, b: { project: 'c', at: [0, 0, 0] } }],
+  };
+  const mutExRep = evaluateSelection(
+    ['a', 'b', 'c'],
+    { 'a+b': summarizePairMatrix(pABMutExRep), 'a+c': summarizePairMatrix(pACMutExRep) },
+    projs,
+  );
+  assert.equal(mutExRep.ok, true, 'mutually exclusive conditional replacements on the same row remain valid');
+
+  const pABCondAlign: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'b'],
+    rules: [{ cells: { 'a.mode': { Y: 'need' } }, reason: 'Only Y is legal.' }],
+    align: [{ when: { 'a.mode': ['X'] }, a: { project: 'a', at: [0, 0, 0] }, b: { project: 'b', at: [0, 0, 0] } }],
+  };
+  const deadAlign = evaluateSelection(['a', 'b'], { 'a+b': summarizePairMatrix(pABCondAlign) }, projs);
+  assert.equal(deadAlign.ok, false, 'align rule whose when condition cannot be satisfied must not count as connected');
+  assert.equal(deadAlign.code, 'disconnected');
+
+  const pABDisjointSnap: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'b'],
+    sizes: [{ equal: ['a.len', 'b.len'], reason: 'Shared length.' }],
+    align: [{ a: { project: 'a', at: [0, 0, 0] }, b: { project: 'b', at: [0, 0, 0] } }],
+  };
+  assert.equal(
+    evaluateSelection(['a', 'b'], { 'a+b': summarizePairMatrix(pABDisjointSnap) }, projs).code,
+    'sizes',
+    'disjoint snap grids (100 step 50 vs 125 step 50) must be refused in picker',
+  );
+  const solvedDisjoint = solvePairOptions({
+    members: [
+      { id: 'a', matrix: matA, config: { mode: 'X' }, size: { len: 200 } },
+      { id: 'b', matrix: matB, config: { style: 'P' }, size: { len: 225 } },
+    ],
+    pairs: [pABDisjointSnap],
+  });
+  assert.equal(solvedDisjoint.ok, false, 'disjoint snap grids must clash in solver');
+  assert.ok(solvedDisjoint.clashes.some(c => c.kind === 'size'));
+
+  const matA2: MatrixDocument = {
+    ...matA,
+    dimensions: [{ id: 'len', min: 100, max: 400, step: 50, default: 200, snap: true }],
+  };
+  const offGridLink = solvePairOptions({
+    members: [{ id: 'a', matrix: matA2, config: { mode: 'X' }, size: { len: 225 } }],
+    pairs: [],
+    preserveExplicit: true,
+  });
+  assert.equal(offGridLink.ok, false, 'saved-link validation must catch off-grid snapped dimension values');
+  assert.ok(offGridLink.clashes.some(c => c.kind === 'size'));
+});
+
+test('solveAlignGraph caps cycle tolerance at 0.05 mm and supports chained repeated placements', () => {
+  const pairAB: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'b'],
+    align: [{ a: { project: 'a', at: [10, 0, 0] }, b: { project: 'b', at: [0, 0, 0] }, toleranceMm: 1 }],
+  };
+  const pairBC: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['b', 'c'],
+    align: [{ a: { project: 'b', at: [0, 20, 0] }, b: { project: 'c', at: [0, 0, 0] }, toleranceMm: 1 }],
+  };
+  const pairACLoose: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['a', 'c'],
+    align: [{ a: { project: 'a', at: [10.5, 20, 0] }, b: { project: 'c', at: [0, 0, 0] }, toleranceMm: 1 }],
+  };
+  const cycleRes = solveAlignGraph({
+    members: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    pairs: [pairAB, pairBC, pairACLoose],
+    centerOnFloor: false,
+  });
+  assert.equal(cycleRes.ok, false, 'authored toleranceMm cannot loosen the 0.05 mm cycle limit');
+
+  const matPad: MatrixDocument = {
+    version: 1,
+    axes: [],
+    sections: [],
+    rows: [],
+    places: [
+      { id: 'top', at: [0, 0, 20] },
+      { id: 'bottom', at: [0, 0, 0] },
+    ],
+  };
+  const matCap: MatrixDocument = {
+    version: 1,
+    axes: [],
+    sections: [],
+    rows: [],
+    places: [{ id: 'seat', at: [0, 0, 5] }],
+  };
+  const pChassisPad: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['alpha', 'pad'],
+    align: [{
+      a: { project: 'alpha', places: ['corner-1', 'corner-2', 'corner-3', 'corner-4'] },
+      b: { project: 'pad', place: 'top', repeat: true },
+    }],
+  };
+  const pPadCap: PairMatrixDocument = {
+    format: PAIR_MATRIX_FORMAT,
+    projects: ['cap', 'pad'],
+    align: [{
+      a: { project: 'pad', place: 'bottom' },
+      b: { project: 'cap', place: 'seat', repeat: true },
+    }],
+  };
+  const chained = solveAlignGraph({
+    members: [
+      { id: 'alpha', matrix: ALPHA_MATRIX },
+      { id: 'pad', matrix: matPad },
+      { id: 'cap', matrix: matCap },
+    ],
+    pairs: [pChassisPad, pPadCap],
+    centerOnFloor: false,
+  });
+  assert.equal(chained.ok, true, 'chained repeated members must resolve from their repeated partner placements');
+  assert.equal(chained.placements.pad?.length, 4);
+  assert.equal(chained.placements.cap?.length, 4);
+  assert.equal(chained.repeatCounts.cap, 4);
+  assert.equal(chained.placements.cap?.[0]?.[12], -100);
+  assert.equal(chained.placements.cap?.[0]?.[14], -25);
+});

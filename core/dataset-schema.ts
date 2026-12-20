@@ -131,9 +131,10 @@ export interface RegistryPairSummary {
   file: string;
   projects: [string, string];
   connects: boolean;
+  aligns?: { when?: Record<string, string[]> }[];
   incompatible?: string;
   rules?: { when?: Record<string, string[]>; cells: Record<string, Record<string, 'need' | 'out'>>; reason?: string }[];
-  replaces?: { target: string; when?: Record<string, string[]>; reason?: string }[];
+  replaces?: { target: string; when?: Record<string, string[]>; cells?: Record<string, Record<string, 'need' | 'out'>>; reason?: string }[];
   sizes?: { dim?: string; equal?: [string, string]; when?: Record<string, string[]>; min?: number; max?: number; step?: number; snap?: boolean; reason?: string }[];
   assembleContext?: { viewer: string; partner: string; defaultWhenAlone?: boolean }[];
 }
@@ -161,6 +162,7 @@ export function validateRegistryPairs(pairs: unknown, projectIds: ReadonlySet<st
     if (row.incompatible !== undefined && (typeof row.incompatible !== 'string' || !row.incompatible.trim())) {
       throw new Error(`pairs.${key}: incompatible must be a non-empty string`);
     }
+    if (row.aligns !== undefined && !Array.isArray(row.aligns)) throw new Error(`pairs.${key}: aligns must be an array`);
     if (row.rules !== undefined && !Array.isArray(row.rules)) throw new Error(`pairs.${key}: rules must be an array`);
     if (row.replaces !== undefined && !Array.isArray(row.replaces)) throw new Error(`pairs.${key}: replaces must be an array`);
     if (row.sizes !== undefined && !Array.isArray(row.sizes)) throw new Error(`pairs.${key}: sizes must be an array`);

@@ -125,7 +125,12 @@ export interface PairSummaryRule {
 export interface PairSummaryReplacement {
   target: string;
   when?: PairWhen;
+  cells?: PairCells;
   reason?: string;
+}
+
+export interface PairSummaryAlign {
+  when?: PairWhen;
 }
 
 export interface PairSummaryAssembleContext {
@@ -138,6 +143,7 @@ export interface PairSummary {
   file: string;
   projects: [string, string];
   connects: boolean;
+  aligns?: PairSummaryAlign[];
   incompatible?: string;
   rules?: PairSummaryRule[];
   replaces?: PairSummaryReplacement[];
@@ -766,6 +772,7 @@ export function summarizePairMatrix(doc: PairMatrixDocument): PairSummary {
         replaces.push({
           target,
           ...(rule.when ? { when: rule.when } : {}),
+          cells: rule.cells,
           ...(rule.reason ? { reason: rule.reason } : {}),
         });
       }
@@ -777,11 +784,15 @@ export function summarizePairMatrix(doc: PairMatrixDocument): PairSummary {
     partner: entry.partner,
     ...(entry.defaultWhenAlone ? { defaultWhenAlone: true } : {}),
   }));
+  const aligns: PairSummaryAlign[] = !incompatible
+    ? (doc.align ?? []).map(entry => (entry.when ? { when: entry.when } : {}))
+    : [];
 
   return {
     file: pairFilePath(a, b),
     projects: [a, b],
-    connects: !incompatible && Boolean(doc.align?.length),
+    connects: aligns.length > 0,
+    ...(aligns.length ? { aligns } : {}),
     ...(incompatible ? { incompatible } : {}),
     ...(rules.length ? { rules } : {}),
     ...(replaces.length ? { replaces } : {}),

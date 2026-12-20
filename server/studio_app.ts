@@ -5,6 +5,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { parseCatalogue, type CatalogueSnapshot } from '../core/catalogue.ts';
 import { parsePairFileName, summarizePairMatrix, validatePairMatrixDocument, type PairMatrixDocument } from '../core/pair-matrix.ts';
+import { stripInternalJsonFields } from '../pipeline/builder_deploy_policy.ts';
 import * as browserBuild from './browser_build.ts';
 import { appTagOf, closeAll as closeBuilderContexts, refreshAll } from './builder_contexts.ts';
 import { at, must } from './checked.ts';
@@ -126,6 +127,22 @@ function sharedNames(registry: Dict): { keys: Set<string>; projects: Set<string>
   return { keys, projects };
 }
 
+function readValidatedPairDocument(name: string, projects: ReadonlySet<string>): PairMatrixDocument | null {
+  const root = pairsDir();
+  if (!root || !isDir(root)) return null;
+  const parsed = parsePairFileName(name);
+  if (!parsed || !projects.has(parsed[0]) || !projects.has(parsed[1])) return null;
+  const file = resolvePath(path.join(root, name));
+  if (!isInside(file, resolvePath(root)) || !isFile(file) || isSymlink(file)) return null;
+  try {
+    const doc = parseBytes(readBytes(file));
+    if (validatePairMatrixDocument(doc, { fileName: name }).length) return null;
+    return doc as unknown as PairMatrixDocument;
+  } catch {
+    return null;
+  }
+}
+
 function sharedPath(rel: string, registry: Dict): boolean {
   const parts = rel.split('/');
   if (parts.some(p => p.startsWith('.')) || rel === BUILDER_FILES.localRegistry) return false;
@@ -135,8 +152,13 @@ function sharedPath(rel: string, registry: Dict): boolean {
   const { keys, projects } = sharedNames(registry);
   if (area === dataArea(PROJECTS_DIR)) return projects.has(name) && rest.length > 0;
   if (area === dataArea(BUILDER_FILES.pairs)) {
-    const pair = !rest.length ? parsePairFileName(name) : parsePairFileName(`${name}.json`);
-    return pair !== null && projects.has(pair[0]) && projects.has(pair[1]);
+    if (!rest.length) return readValidatedPairDocument(name, projects) !== null;
+    if (rest.length >= 2 && rest[0] === 'parts') {
+      const pairDoc = readValidatedPairDocument(`${name}.json`, projects);
+      const assetRel = rest.join('/');
+      return pairDoc !== null && (pairDoc.extra ?? []).some(e => e.asset === assetRel);
+    }
+    return false;
   }
   return SHARE_DOCS.includes(area) && !rest.length && name.endsWith('.json') && keys.has(name.slice(0, -5));
 }
@@ -771,21 +793,28 @@ class BuilderRequest {
     const out: Dict = {};
     for (const name of fs.readdirSync(root).sort(compareCodePoints)) {
       if (!name.endsWith('.json')) continue;
-      const parsed = parsePairFileName(name);
-      if (!parsed || !projects.has(parsed[0]) || !projects.has(parsed[1])) continue;
-      const file = path.join(root, name);
-      if (!isFile(file) || isSymlink(file)) continue;
-      try {
-        const doc = parseBytes(readBytes(file));
-        if (!validatePairMatrixDocument(doc, { fileName: name }).length) {
-          out[`${parsed[0]}+${parsed[1]}`] = summarizePairMatrix(doc as unknown as PairMatrixDocument);
-        }
-      } catch {}
+      const doc = readValidatedPairDocument(name, projects);
+      if (doc) out[`${doc.projects[0]}+${doc.projects[1]}`] = summarizePairMatrix(doc);
     }
     return out;
   }
 
   private sendHead(withBody = false): void {
+    const rel = this.relPath();
+    if (rel && rel.startsWith(BUILDER_FILES.pairs) && rel.endsWith('.json')) {
+      const rest = rel.slice(BUILDER_FILES.pairs.length);
+      if (!rest.includes('/')) {
+        const servedRegistry = builderRegistry(datasetRegistry.readRegistryDocument());
+        const doc = readValidatedPairDocument(rest, sharedNames(servedRegistry).projects);
+        if (!doc) {
+          this.sendError(404, 'File not found');
+          return;
+        }
+        const [pruned] = stripInternalJsonFields(rel, doc);
+        this.sendBytes(200, 'application/json', JSON.stringify(pruned, null, 2) + '\n', withBody);
+        return;
+      }
+    }
     let target = this.translatePath();
     if (samePath(target, builderFile(appState.dataRoot, 'registry')) && (projectsRoots().length || fs.existsSync(datasetRegistry.localRegistryPath()) || pairsDir() !== null)) {
       const servedRegistry = builderRegistry(datasetRegistry.readRegistryDocument());

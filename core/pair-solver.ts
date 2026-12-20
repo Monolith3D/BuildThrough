@@ -1,8 +1,8 @@
-import { buildConfigState, matrixAxes, type BuildMatrix } from './build-lanes.js';
+import { buildConfigState, coupledAxisComponents, matrixAxes, type BuildMatrix } from './build-lanes.js';
 import { at, must } from './checked.js';
 import { effectiveDimension } from './dimensions.js';
 import { resolveMatrixPlace, type MatrixDocument, type MatrixPlace, type SeatCoordinate } from './matrix-document.js';
-import { cellsSelected } from './matrix-selection-domain.js';
+import { cellSelected, cellsSelected } from './matrix-selection-domain.js';
 import { canonicalMemberIds, MEMBER_LIMIT } from './member-ids.js';
 import {
   PAIR_CYCLE_TOLERANCE_MM,
@@ -12,6 +12,7 @@ import {
   summarizePairMatrix,
   type PairAlignBounds,
   type PairAlignEndpoint,
+  type PairCells,
   type PairExtraPart,
   type PairFollowRule,
   type PairMatrixDocument,
@@ -154,6 +155,9 @@ export interface SolveAlignResult {
 }
 
 const byCodePoint = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+const MICRON_SCALE = 1000;
+const UNLISTED_SENTINEL = '\u0000*';
+const MAX_SEARCH_STATES = 4096;
 
 function joinList(items: readonly string[], conjunction: 'and' | 'or'): string {
   if (items.length <= 1) return items[0] ?? '';
@@ -176,23 +180,100 @@ function normalizePairIndex(index: Readonly<Record<string, PairSummary | PairMat
   return out;
 }
 
-function isConnected(members: readonly string[], pairMap: ReadonlyMap<string, PairSummary>): boolean {
-  if (members.length <= 1) return true;
-  const start = members[0] as string;
-  const seen = new Set<string>([start]);
-  const queue: string[] = [start];
-  while (queue.length) {
-    const cur = queue.shift() as string;
-    for (const next of members) {
-      if (seen.has(next)) continue;
-      const summary = pairMap.get(pairKey(cur, next));
-      if (summary && !summary.incompatible && summary.connects) {
-        seen.add(next);
-        queue.push(next);
-      }
+function uniqueReasons(reasons: readonly string[]): string[] {
+  const seen = new Set<string>(), out: string[] = [];
+  for (const r of reasons) {
+    const trimmed = r.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
     }
   }
-  return seen.size === members.length;
+  return out;
+}
+
+function extGcd(a: bigint, b: bigint): [bigint, bigint, bigint] {
+  let oldR = a, r = b;
+  let oldS = 1n, s = 0n;
+  let oldT = 0n, t = 1n;
+  while (r !== 0n) {
+    const q = oldR / r;
+    [oldR, r] = [r, oldR - q * r];
+    [oldS, s] = [s, oldS - q * s];
+    [oldT, t] = [t, oldT - q * t];
+  }
+  return [oldR, oldS, oldT];
+}
+
+interface SnapGrid {
+  origin: number;
+  step: number;
+}
+
+interface IntersectedSizeRange {
+  ok: boolean;
+  min: number;
+  max: number;
+  step: number;
+  snap: boolean;
+  origin: number;
+}
+
+function intersectSizeRange(
+  low: number,
+  high: number,
+  maxStep: number,
+  grids: readonly SnapGrid[],
+): IntersectedSizeRange {
+  if (low > high + 1e-9) return { ok: false, min: low, max: high, step: maxStep, snap: grids.length > 0, origin: low };
+  if (!grids.length) return { ok: true, min: low, max: high, step: maxStep, snap: false, origin: Number.isFinite(low) ? low : 0 };
+
+  let curRem = 0n;
+  let curMod = 1n;
+  let initialized = false;
+  for (const grid of grids) {
+    const s = BigInt(Math.round(grid.step * MICRON_SCALE));
+    if (s <= 0n) continue;
+    const o = BigInt(Math.round(grid.origin * MICRON_SCALE));
+    const rem = ((o % s) + s) % s;
+    if (!initialized) {
+      curRem = rem;
+      curMod = s;
+      initialized = true;
+      continue;
+    }
+    const [g, x] = extGcd(curMod, s);
+    const diff = rem - curRem;
+    if (diff % g !== 0n) return { ok: false, min: low, max: high, step: maxStep, snap: true, origin: low };
+    const stepMod = s / g;
+    const lcm = (curMod / g) * s;
+    const k = ((((diff / g) * x) % stepMod) + stepMod) % stepMod;
+    curRem = (curRem + curMod * k) % lcm;
+    curMod = lcm;
+  }
+
+  const combOrigin = Number(curRem) / MICRON_SCALE;
+  const combStep = Number(curMod) / MICRON_SCALE;
+  const firstValid = Number.isFinite(low) ? combOrigin + Math.ceil((low - combOrigin - 1e-9) / combStep) * combStep : low;
+  const lastValid = Number.isFinite(high) ? combOrigin + Math.floor((high - combOrigin + 1e-9) / combStep) * combStep : high;
+  if (Number.isFinite(firstValid) && Number.isFinite(lastValid) && firstValid > lastValid + 1e-9) {
+    return { ok: false, min: firstValid, max: lastValid, step: combStep, snap: true, origin: combOrigin };
+  }
+  return {
+    ok: true,
+    min: firstValid,
+    max: lastValid,
+    step: combStep,
+    snap: true,
+    origin: Number.isFinite(firstValid) ? firstValid : combOrigin,
+  };
+}
+
+function onSizeGrid(value: number, range: IntersectedSizeRange): boolean {
+  if (value < range.min - 1e-9 || value > range.max + 1e-9) return false;
+  if (!range.snap || !(range.step > 0)) return true;
+  const steps = (value - range.origin) / range.step;
+  return Math.abs(steps - Math.round(steps)) <= 1e-6;
 }
 
 class DisjointSet {
@@ -230,16 +311,173 @@ class DisjointSet {
   }
 }
 
-function uniqueReasons(reasons: readonly string[]): string[] {
-  const seen = new Set<string>(), out: string[] = [];
-  for (const r of reasons) {
-    const trimmed = r.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      out.push(trimmed);
+function flattenConfigs(configs: Readonly<Record<string, Readonly<Record<string, string>>>>): Record<string, string> {
+  const flat: Record<string, string> = { pair: 'both' };
+  for (const [proj, cfg] of Object.entries(configs)) {
+    for (const [axis, code] of Object.entries(cfg)) flat[`${proj}.${axis}`] = code;
+  }
+  return flat;
+}
+
+function whenMatchesFlat(when: PairWhen | undefined, flat: Readonly<Record<string, string>>): boolean {
+  if (!when) return true;
+  return Object.entries(when).every(([col, codes]) => codes.includes(flat[col] ?? ''));
+}
+
+function ruleAllowsFlat(rule: Pick<PairRule, 'when' | 'cells'>, flat: Readonly<Record<string, string>>): boolean {
+  if (rule.when && !whenMatchesFlat(rule.when, flat)) return true;
+  return cellsSelected(rule.cells, flat);
+}
+
+function isConnectedUnder(
+  members: readonly string[],
+  pairMap: ReadonlyMap<string, PairSummary>,
+  flat: Readonly<Record<string, string>> | null,
+): boolean {
+  if (members.length <= 1) return true;
+  const start = at(members, 0);
+  const seen = new Set<string>([start]);
+  const queue: string[] = [start];
+  while (queue.length) {
+    const cur = queue.shift() as string;
+    for (const next of members) {
+      if (seen.has(next)) continue;
+      const summary = pairMap.get(pairKey(cur, next));
+      if (!summary || summary.incompatible || !summary.connects) continue;
+      const active = flat === null || !summary.aligns
+        ? summary.connects
+        : summary.aligns.some(a => whenMatchesFlat(a.when, flat));
+      if (active) {
+        seen.add(next);
+        queue.push(next);
+      }
     }
   }
-  return out;
+  return seen.size === members.length;
+}
+
+const DEFAULT_OUT_CELLS: PairCells = { pair: { both: 'out' } };
+
+function checkSizesUnderFlat(
+  members: readonly string[],
+  activeEntries: readonly (readonly [string, PairSummary])[],
+  projects: Readonly<Record<string, SelectionProjectInfo>>,
+  flat: Readonly<Record<string, string>>,
+): { ok: boolean; reasons: string[] } {
+  const dsu = new DisjointSet();
+  const dimInfo = new Map<string, { min: number; max: number; step: number; grids: SnapGrid[]; reasons: string[] }>();
+  const touchDim = (key: string) => {
+    dsu.add(key);
+    let b = dimInfo.get(key);
+    if (!b) {
+      b = { min: -Infinity, max: Infinity, step: 1, grids: [], reasons: [] };
+      dimInfo.set(key, b);
+    }
+    return b;
+  };
+  for (const id of members) {
+    const memberCfg: Record<string, string> = {};
+    for (const [k, v] of Object.entries(flat)) {
+      if (k.startsWith(`${id}.`)) memberCfg[k.slice(id.length + 1)] = v;
+    }
+    for (const dim of projects[id]?.matrix?.dimensions ?? []) {
+      const eff = effectiveDimension(dim, memberCfg);
+      const b = touchDim(`${id}.${dim.id}`);
+      b.min = Math.max(b.min, eff.min);
+      b.max = Math.min(b.max, eff.max);
+      b.step = Math.max(b.step, eff.step);
+      if (eff.snap) b.grids.push({ origin: eff.min, step: eff.step });
+    }
+  }
+  const applySizeEntry = (key: string, entry: PairSizeRule): void => {
+    const b = touchDim(key);
+    if (entry.min !== undefined) b.min = Math.max(b.min, entry.min);
+    if (entry.max !== undefined) b.max = Math.min(b.max, entry.max);
+    if (entry.step !== undefined) b.step = Math.max(b.step, entry.step);
+    if (entry.snap && (entry.step ?? 0) > 0) b.grids.push({ origin: entry.min ?? 0, step: entry.step as number });
+    if (entry.reason) b.reasons.push(entry.reason);
+  };
+  for (const [, summary] of activeEntries) {
+    for (const entry of summary.sizes ?? []) {
+      if (entry.when && !whenMatchesFlat(entry.when, flat)) continue;
+      if (entry.equal) {
+        dsu.union(entry.equal[0], entry.equal[1]);
+        applySizeEntry(entry.equal[0], entry);
+        applySizeEntry(entry.equal[1], entry);
+      } else if (entry.dim) {
+        if (entry.dim.includes('.')) applySizeEntry(entry.dim, entry);
+        else {
+          const targets = summary.projects.map(p => `${p}.${entry.dim}`).filter(k => dimInfo.has(k));
+          for (const target of targets.length ? targets : [entry.dim]) applySizeEntry(target, entry);
+        }
+      }
+    }
+  }
+  const failReasons: string[] = [];
+  for (const group of dsu.groups()) {
+    let low = -Infinity, high = Infinity, step = 1;
+    const grids: SnapGrid[] = [];
+    const reasons: string[] = [];
+    for (const key of group) {
+      const b = dimInfo.get(key);
+      if (!b) continue;
+      low = Math.max(low, b.min);
+      high = Math.min(high, b.max);
+      step = Math.max(step, b.step);
+      grids.push(...b.grids);
+      reasons.push(...b.reasons);
+    }
+    const range = intersectSizeRange(low, high, step, grids);
+    if (!range.ok) {
+      const rs = uniqueReasons(reasons);
+      failReasons.push(...(rs.length ? rs : [`No shared size fits ${group.join(', ')}.`]));
+    }
+  }
+  return { ok: failReasons.length === 0, reasons: uniqueReasons(failReasons) };
+}
+
+function checkCompetingReplacementsUnderFlat(
+  activeEntries: readonly (readonly [string, PairSummary])[],
+  labelOf: (id: string) => string,
+  flat: Readonly<Record<string, string>>,
+): { ok: boolean; reasons: string[] } {
+  const claimsByTarget = new Map<string, { pair: string; pairLabel: string; reason: string }[]>();
+  for (const [key, summary] of activeEntries) {
+    const pairLabel = `${labelOf(summary.projects[0])} and ${labelOf(summary.projects[1])}`;
+    for (const rep of summary.replaces ?? []) {
+      if (rep.when && !whenMatchesFlat(rep.when, flat)) continue;
+      if (cellsSelected(rep.cells ?? DEFAULT_OUT_CELLS, flat)) continue;
+      const list = claimsByTarget.get(rep.target) ?? [];
+      list.push({ pair: key, pairLabel, reason: rep.reason ?? '' });
+      claimsByTarget.set(rep.target, list);
+    }
+  }
+  const reasons: string[] = [];
+  for (const claims of claimsByTarget.values()) {
+    const byPair = new Map(claims.map(c => [c.pair, c]));
+    if (byPair.size > 1) {
+      const items = [...byPair.values()];
+      const pairNames = joinList(items.map(c => c.pairLabel), 'and');
+      const detail = uniqueReasons(items.map(c => c.reason));
+      reasons.push(detail.length ? `Competing replacements between ${pairNames}: ${detail.join(' ')}` : `Competing replacements between ${pairNames}.`);
+    }
+  }
+  return { ok: reasons.length === 0, reasons: uniqueReasons(reasons) };
+}
+
+function findBridges(
+  members: readonly string[],
+  allProjectIds: readonly string[],
+  pairMap: ReadonlyMap<string, PairSummary>,
+): string[] {
+  return allProjectIds.filter(cand => {
+    if (members.includes(cand)) return false;
+    const expanded = [...members, cand].sort(byCodePoint);
+    for (const existing of members) {
+      if (pairMap.get(pairKey(existing, cand))?.incompatible) return false;
+    }
+    return isConnectedUnder(expanded, pairMap, null);
+  });
 }
 
 export function evaluateSelection(
@@ -267,7 +505,7 @@ export function evaluateSelection(
   const allProjectIds = Object.keys(projects).sort(byCodePoint);
 
   if (members.length === 1) {
-    const only = members[0] as string;
+    const only = at(members, 0);
     if (projects[only]?.standalone === false) {
       const partnerIds = allProjectIds.filter(other => {
         if (other === only) return false;
@@ -285,7 +523,7 @@ export function evaluateSelection(
   const activeEntries: [string, PairSummary][] = [];
   for (let i = 0; i < members.length; i++) {
     for (let j = i + 1; j < members.length; j++) {
-      const key = pairKey(members[i] as string, members[j] as string);
+      const key = pairKey(at(members, i), at(members, j));
       const summary = pairMap.get(key);
       if (summary) activeEntries.push([key, summary]);
     }
@@ -294,18 +532,11 @@ export function evaluateSelection(
 
   const incompatibleReasons = uniqueReasons(activeEntries.flatMap(([, s]) => s.incompatible ? [s.incompatible] : []));
   if (incompatibleReasons.length) {
-    return { ok: false, members, activePairs, code: 'incompatible', reason: incompatibleReasons[0] as string, reasons: incompatibleReasons };
+    return { ok: false, members, activePairs, code: 'incompatible', reason: at(incompatibleReasons, 0), reasons: incompatibleReasons };
   }
 
-  if (!isConnected(members, pairMap)) {
-    const bridgeIds = allProjectIds.filter(cand => {
-      if (members.includes(cand)) return false;
-      const expanded = [...members, cand].sort(byCodePoint);
-      for (const existing of members) {
-        if (pairMap.get(pairKey(existing, cand))?.incompatible) return false;
-      }
-      return isConnected(expanded, pairMap);
-    });
+  if (!isConnectedUnder(members, pairMap, null)) {
+    const bridgeIds = findBridges(members, allProjectIds, pairMap);
     const names = joinList(members.map(labelOf), 'and');
     const reason = bridgeIds.length
       ? `Requires ${joinList(bridgeIds.map(labelOf), 'or')} to connect ${names}.`
@@ -321,143 +552,177 @@ export function evaluateSelection(
     };
   }
 
-  const replacementClaims = new Map<string, { pair: string; pairLabel: string; reason: string }[]>();
-  for (const [key, summary] of activeEntries) {
-    const pairLabel = `${labelOf(summary.projects[0])} and ${labelOf(summary.projects[1])}`;
-    for (const rep of summary.replaces ?? []) {
-      if (rep.when && Object.keys(rep.when).length) continue;
-      const list = replacementClaims.get(rep.target) ?? [];
-      list.push({ pair: key, pairLabel, reason: rep.reason ?? '' });
-      replacementClaims.set(rep.target, list);
+  const mentionedCodes = new Map<string, Set<string>>();
+  const noteCol = (col: string, codes: Iterable<string>): void => {
+    if (col === 'pair') return;
+    let set = mentionedCodes.get(col);
+    if (!set) {
+      set = new Set<string>();
+      mentionedCodes.set(col, set);
     }
-  }
-  const competingReasons: string[] = [];
-  for (const claims of replacementClaims.values()) {
-    const byPair = new Map(claims.map(c => [c.pair, c]));
-    if (byPair.size > 1) {
-      const items = [...byPair.values()];
-      const pairNames = joinList(items.map(c => c.pairLabel), 'and');
-      const detail = uniqueReasons(items.map(c => c.reason));
-      competingReasons.push(detail.length ? `Competing replacements between ${pairNames}: ${detail.join(' ')}` : `Competing replacements between ${pairNames}.`);
-    }
-  }
-  if (competingReasons.length) {
-    const reasons = uniqueReasons(competingReasons);
-    return { ok: false, members, activePairs, code: 'competing-replacement', reason: reasons[0] as string, reasons };
-  }
-
-  const colConstraints = new Map<string, { marks: Readonly<Record<string, 'need' | 'out'>>; reason: string }[]>();
+    for (const c of codes) set.add(c);
+  };
   for (const [, summary] of activeEntries) {
     for (const rule of summary.rules ?? []) {
-      if (rule.when && Object.keys(rule.when).length) continue;
-      for (const [col, marks] of Object.entries(rule.cells)) {
-        if (col === 'pair') continue;
-        const list = colConstraints.get(col) ?? [];
-        list.push({ marks, reason: rule.reason ?? '' });
-        colConstraints.set(col, list);
+      for (const [col, codes] of Object.entries(rule.when ?? {})) noteCol(col, codes);
+      for (const [col, marks] of Object.entries(rule.cells)) noteCol(col, Object.keys(marks));
+    }
+    for (const rep of summary.replaces ?? []) {
+      for (const [col, codes] of Object.entries(rep.when ?? {})) noteCol(col, codes);
+      for (const [col, marks] of Object.entries(rep.cells ?? {})) noteCol(col, Object.keys(marks));
+    }
+    for (const size of summary.sizes ?? []) {
+      for (const [col, codes] of Object.entries(size.when ?? {})) noteCol(col, codes);
+    }
+    for (const align of summary.aligns ?? []) {
+      for (const [col, codes] of Object.entries(align.when ?? {})) noteCol(col, codes);
+    }
+  }
+  for (const id of members) {
+    const mat = projects[id]?.matrix;
+    if (!mat) continue;
+    for (const dim of mat.dimensions ?? []) {
+      for (const b of dim.bounds ?? []) {
+        for (const [axisId, codes] of Object.entries(b.when ?? {})) noteCol(`${id}.${axisId}`, codes);
+      }
+    }
+    const components = coupledAxisComponents(mat) ?? [];
+    for (const comp of components) {
+      if (comp.some(a => mentionedCodes.has(`${id}.${a.id}`))) {
+        for (const a of comp) noteCol(`${id}.${a.id}`, a.values.map(v => v.code));
       }
     }
   }
-  const optionFailReasons: string[] = [];
-  for (const [col, list] of [...colConstraints.entries()].sort(([a], [b]) => byCodePoint(a, b))) {
+
+  const axisList = [...mentionedCodes.keys()].sort(byCodePoint);
+  const domains = new Map<string, string[]>();
+  for (const col of axisList) {
     const ref = splitQualifiedRef(col);
     if (!ref) continue;
     const [proj, axisId] = ref;
     const axis = matrixAxes(projects[proj]?.matrix).find(a => a.id === axisId);
-    if (axis) {
-      const allowed = axis.values.filter(v => list.every(item => cellsSelected({ [col]: item.marks }, { [col]: v.code })));
-      if (!allowed.length) {
-        const rs = uniqueReasons(list.map(i => i.reason));
-        optionFailReasons.push(...(rs.length ? rs : [`No valid choice remains for ${labelOf(proj)} ${axis.label || axis.id}.`]));
-      }
-    } else {
-      const outs = new Set<string>();
-      const needSets: Set<string>[] = [];
-      for (const { marks } of list) {
-        const needs = new Set<string>();
-        for (const [code, mark] of Object.entries(marks)) {
-          if (mark === 'out') outs.add(code);
-          else if (mark === 'need') needs.add(code);
-        }
-        if (needs.size) needSets.push(needs);
-      }
-      if (needSets.length) {
-        const first = needSets[0] as Set<string>;
-        const surviving = [...first].filter(code => !outs.has(code) && needSets.every(s => s.has(code)));
-        if (!surviving.length) {
-          const rs = uniqueReasons(list.map(i => i.reason));
-          optionFailReasons.push(...(rs.length ? rs : [`Conflicting requirements on ${labelOf(proj)} ${axisId}.`]));
+    if (axis) domains.set(col, axis.values.map(v => v.code));
+    else domains.set(col, [...(mentionedCodes.get(col) ?? [])].sort(byCodePoint).concat(UNLISTED_SENTINEL));
+  }
+
+  const allOptionRules = activeEntries.flatMap(([, s]) => s.rules ?? []);
+  const flat: Record<string, string> = { pair: 'both' };
+  const assigned = new Set<string>(['pair']);
+  let states = 0;
+  let foundWitness = false;
+  let optionPass = false;
+  let alignPass = false;
+  let replacePass = false;
+  const optionReasons: string[] = [];
+  const replaceReasons: string[] = [];
+  const sizeReasons: string[] = [];
+
+  const partialWhenState = (when: PairWhen | undefined): 'true' | 'false' | 'unknown' => {
+    if (!when) return 'true';
+    let unknown = false;
+    for (const [col, codes] of Object.entries(when)) {
+      if (!assigned.has(col)) unknown = true;
+      else if (!codes.includes(flat[col] ?? '')) return 'false';
+    }
+    return unknown ? 'unknown' : 'true';
+  };
+
+  const partialOptionsOk = (): boolean => {
+    for (const rule of allOptionRules) {
+      if (partialWhenState(rule.when) !== 'true') continue;
+      for (const [col, marks] of Object.entries(rule.cells)) {
+        if (!assigned.has(col)) continue;
+        if (!cellSelected(marks, flat[col])) {
+          if (rule.reason) optionReasons.push(rule.reason);
+          return false;
         }
       }
     }
-  }
-  if (optionFailReasons.length) {
-    const reasons = uniqueReasons(optionFailReasons);
+    return true;
+  };
+
+  const evaluateLeaf = (): void => {
+    for (const id of members) {
+      const mat = projects[id]?.matrix;
+      if (!mat) continue;
+      const memberCfg: Record<string, string> = {};
+      for (const col of axisList) {
+        if (col.startsWith(`${id}.`)) memberCfg[col.slice(id.length + 1)] = flat[col] ?? '';
+      }
+      if (!buildConfigState(mat, memberCfg).valid) return;
+    }
+    for (const rule of allOptionRules) {
+      if (!ruleAllowsFlat(rule, flat)) {
+        if (rule.reason) optionReasons.push(rule.reason);
+        return;
+      }
+    }
+    optionPass = true;
+    if (!isConnectedUnder(members, pairMap, flat)) return;
+    alignPass = true;
+    const rep = checkCompetingReplacementsUnderFlat(activeEntries, labelOf, flat);
+    if (!rep.ok) {
+      replaceReasons.push(...rep.reasons);
+      return;
+    }
+    replacePass = true;
+    const sz = checkSizesUnderFlat(members, activeEntries, projects, flat);
+    if (!sz.ok) {
+      sizeReasons.push(...sz.reasons);
+      return;
+    }
+    foundWitness = true;
+  };
+
+  const search = (index: number): void => {
+    if (foundWitness || states >= MAX_SEARCH_STATES) return;
+    if (index === axisList.length) {
+      states++;
+      evaluateLeaf();
+      return;
+    }
+    const col = at(axisList, index);
+    const vals = domains.get(col) ?? [];
+    for (const code of vals) {
+      flat[col] = code;
+      assigned.add(col);
+      if (partialOptionsOk()) search(index + 1);
+      if (foundWitness) return;
+    }
+    delete flat[col];
+    assigned.delete(col);
+  };
+
+  if (partialOptionsOk()) search(0);
+  if (foundWitness) return { ok: true, members, activePairs, code: 'ok', reason: '', reasons: [] };
+
+  if (!optionPass) {
+    const rs = uniqueReasons(optionReasons.length ? optionReasons : allOptionRules.flatMap(r => r.reason ? [r.reason] : []));
+    const reasons = rs.length ? rs : ['No valid combination of options satisfies all selected projects.'];
     return { ok: false, members, activePairs, code: 'options', reason: reasons.join(' '), reasons };
   }
-
-  const dsu = new DisjointSet();
-  const dimBounds = new Map<string, { min: number; max: number; reasons: string[] }>();
-  const touchDim = (key: string): { min: number; max: number; reasons: string[] } => {
-    dsu.add(key);
-    let b = dimBounds.get(key);
-    if (!b) {
-      b = { min: -Infinity, max: Infinity, reasons: [] };
-      dimBounds.set(key, b);
-    }
-    return b;
-  };
-  for (const id of members) {
-    for (const dim of projects[id]?.matrix?.dimensions ?? []) {
-      const b = touchDim(`${id}.${dim.id}`);
-      b.min = Math.max(b.min, dim.min);
-      b.max = Math.min(b.max, dim.max);
-    }
+  if (!alignPass) {
+    const bridgeIds = findBridges(members, allProjectIds, pairMap);
+    const names = joinList(members.map(labelOf), 'and');
+    const reason = bridgeIds.length
+      ? `Requires ${joinList(bridgeIds.map(labelOf), 'or')} to connect ${names}.`
+      : `No alignment connects ${names} under valid option choices.`;
+    return {
+      ok: false,
+      members,
+      activePairs,
+      code: 'disconnected',
+      reason,
+      reasons: [reason],
+      ...(bridgeIds.length ? { bridgeIds } : {}),
+    };
   }
-  const applySizeEntry = (key: string, entry: PairSizeRule): void => {
-    const b = touchDim(key);
-    if (entry.min !== undefined) b.min = Math.max(b.min, entry.min);
-    if (entry.max !== undefined) b.max = Math.min(b.max, entry.max);
-    if (entry.reason) b.reasons.push(entry.reason);
-  };
-  for (const [, summary] of activeEntries) {
-    for (const entry of summary.sizes ?? []) {
-      if (entry.when && Object.keys(entry.when).length) continue;
-      if (entry.equal) {
-        dsu.union(entry.equal[0], entry.equal[1]);
-        applySizeEntry(entry.equal[0], entry);
-        applySizeEntry(entry.equal[1], entry);
-      } else if (entry.dim) {
-        if (entry.dim.includes('.')) applySizeEntry(entry.dim, entry);
-        else {
-          const targets = summary.projects.map(p => `${p}.${entry.dim}`).filter(k => dimBounds.has(k));
-          for (const target of targets.length ? targets : [entry.dim]) applySizeEntry(target, entry);
-        }
-      }
-    }
+  if (!replacePass) {
+    const reasons = uniqueReasons(replaceReasons);
+    return { ok: false, members, activePairs, code: 'competing-replacement', reason: reasons[0] ?? 'Competing part replacements between selected projects.', reasons };
   }
-  const sizeFailReasons: string[] = [];
-  for (const group of dsu.groups()) {
-    let low = -Infinity, high = Infinity;
-    const reasons: string[] = [];
-    for (const key of group) {
-      const b = dimBounds.get(key);
-      if (!b) continue;
-      low = Math.max(low, b.min);
-      high = Math.min(high, b.max);
-      reasons.push(...b.reasons);
-    }
-    if (low > high) {
-      const rs = uniqueReasons(reasons);
-      sizeFailReasons.push(...(rs.length ? rs : [`No shared size fits ${group.join(', ')}.`]));
-    }
-  }
-  if (sizeFailReasons.length) {
-    const reasons = uniqueReasons(sizeFailReasons);
-    return { ok: false, members, activePairs, code: 'sizes', reason: reasons.join(' '), reasons };
-  }
-
-  return { ok: true, members, activePairs, code: 'ok', reason: '', reasons: [] };
+  const reasons = uniqueReasons(sizeReasons.length ? sizeReasons : ['No shared size fits all selected projects.']);
+  return { ok: false, members, activePairs, code: 'sizes', reason: reasons.join(' '), reasons };
 }
 
 export function canUntickMember(
@@ -474,7 +739,7 @@ export function canUntickMember(
   const labelOf = (id: string): string => projects[id]?.label || id;
   let reason = result.reason;
   if (result.code === 'standalone' && remaining.length === 1) {
-    const dep = remaining[0] as string;
+    const dep = at(remaining, 0);
     reason = `${labelOf(dep)} needs ${labelOf(removeId)}. Untick ${labelOf(dep)} first.`;
   } else if (result.code === 'disconnected') {
     reason = `${labelOf(removeId)} connects ${joinList(remaining.map(labelOf), 'and')}. Untick one of them first.`;
@@ -482,33 +747,15 @@ export function canUntickMember(
   return { ok: false, remaining: result.members, code: result.code, reason };
 }
 
-function flattenConfigs(configs: Readonly<Record<string, Readonly<Record<string, string>>>>): Record<string, string> {
-  const flat: Record<string, string> = { pair: 'both' };
-  for (const [proj, cfg] of Object.entries(configs)) {
-    for (const [axis, code] of Object.entries(cfg)) flat[`${proj}.${axis}`] = code;
-  }
-  return flat;
-}
-
-function whenMatchesFlat(when: PairWhen | undefined, flat: Readonly<Record<string, string>>): boolean {
-  if (!when) return true;
-  return Object.entries(when).every(([col, codes]) => codes.includes(flat[col] ?? ''));
-}
-
-function ruleAllowsFlat(rule: PairRule, flat: Readonly<Record<string, string>>): boolean {
-  if (rule.when && !whenMatchesFlat(rule.when, flat)) return true;
-  return cellsSelected(rule.cells, flat);
-}
-
 function cloneNested<T>(map: Readonly<Record<string, Readonly<Record<string, T>>>>): Record<string, Record<string, T>> {
   return Object.fromEntries(Object.entries(map).map(([k, v]) => [k, { ...v }]));
 }
 
-function snapValue(value: number, min: number, max: number, step: number, snap: boolean): number {
-  const clamped = Math.max(min, Math.min(max, Math.round(value)));
-  if (!snap || !(step > 0)) return clamped;
-  const steps = Math.max(0, Math.floor((max - min) / step));
-  return min + Math.max(0, Math.min(steps, Math.round((clamped - min) / step))) * step;
+function snapValueToRange(value: number, range: IntersectedSizeRange): number {
+  const clamped = Math.max(range.min, Math.min(range.max, Math.round(value)));
+  if (!range.snap || !(range.step > 0)) return clamped;
+  const steps = Math.max(0, Math.floor((range.max - range.origin + 1e-9) / range.step));
+  return range.origin + Math.max(0, Math.min(steps, Math.round((clamped - range.origin) / range.step))) * range.step;
 }
 
 function expandTargetOccurrences(matrix: MatrixDocument | null | undefined, target: PairPartTarget): string[] {
@@ -519,6 +766,100 @@ function expandTargetOccurrences(matrix: MatrixDocument | null | undefined, targ
     return [...(row?.occurrences ?? [])];
   }
   return [];
+}
+
+function findMinimalValidConfigs(
+  members: readonly PairSolverMemberInput[],
+  configs: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  optionRules: readonly { pairKey: string; rule: PairRule }[],
+): Record<string, Record<string, string>> | null {
+  const constrainedCols = new Set<string>();
+  for (const { rule } of optionRules) {
+    for (const col of Object.keys(rule.when ?? {})) constrainedCols.add(col);
+    for (const col of Object.keys(rule.cells)) if (col !== 'pair') constrainedCols.add(col);
+  }
+  for (const m of members) {
+    for (const comp of coupledAxisComponents(m.matrix) ?? []) {
+      if (comp.some(a => constrainedCols.has(`${m.id}.${a.id}`))) {
+        for (const a of comp) constrainedCols.add(`${m.id}.${a.id}`);
+      }
+    }
+  }
+  const cols = [...constrainedCols].sort(byCodePoint);
+  const memberMap = new Map(members.map(m => [m.id, m]));
+  const axisList = cols.flatMap(col => {
+    const ref = splitQualifiedRef(col);
+    if (!ref) return [];
+    const m = memberMap.get(ref[0]);
+    const axis = matrixAxes(m?.matrix).find(a => a.id === ref[1]);
+    if (!m || !axis) return [];
+    const current = configs[m.id]?.[axis.id];
+    const ordered = [...axis.values.map(v => v.code)].sort((a, b) => (a === current ? -1 : b === current ? 1 : 0));
+    return [{ col, project: m.id, axisId: axis.id, current, values: ordered }];
+  });
+
+  const trial = cloneNested(configs);
+  const assigned = new Set<string>(['pair']);
+  const fixedCols = new Set(cols);
+  for (const [p, cfg] of Object.entries(trial)) {
+    for (const a of Object.keys(cfg)) {
+      const col = `${p}.${a}`;
+      if (!fixedCols.has(col)) assigned.add(col);
+    }
+  }
+
+  let best: Record<string, Record<string, string>> | null = null;
+  let bestDiff = Infinity;
+  let visited = 0;
+
+  const partialOk = (): boolean => {
+    const flat = flattenConfigs(trial);
+    for (const { rule } of optionRules) {
+      if (rule.when) {
+        let ready = true, matched = true;
+        for (const [col, codes] of Object.entries(rule.when)) {
+          if (!assigned.has(col)) {
+            ready = false;
+            break;
+          }
+          if (!codes.includes(flat[col] ?? '')) {
+            matched = false;
+            break;
+          }
+        }
+        if (!ready || !matched) continue;
+      }
+      for (const [col, marks] of Object.entries(rule.cells)) {
+        if (!assigned.has(col)) continue;
+        if (!cellSelected(marks, flat[col])) return false;
+      }
+    }
+    return true;
+  };
+
+  const search = (index: number, diff: number): void => {
+    if (diff >= bestDiff || visited >= MAX_SEARCH_STATES) return;
+    if (index === axisList.length) {
+      visited++;
+      const flat = flattenConfigs(trial);
+      if (!members.every(m => buildConfigState(m.matrix, trial[m.id]).valid)) return;
+      if (!optionRules.every(({ rule }) => ruleAllowsFlat(rule, flat))) return;
+      bestDiff = diff;
+      best = cloneNested(trial);
+      return;
+    }
+    const item = at(axisList, index);
+    for (const code of item.values) {
+      must(trial[item.project], `trial config for ${item.project}`)[item.axisId] = code;
+      assigned.add(item.col);
+      const nextDiff = diff + (code === item.current ? 0 : 1);
+      if (nextDiff < bestDiff && partialOk()) search(index + 1, nextDiff);
+    }
+    assigned.delete(item.col);
+  };
+
+  search(0, 0);
+  return best;
 }
 
 export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult {
@@ -586,7 +927,11 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
         const matching = axis.values.filter(v => {
           const nextFlat = { ...flat, [follow.target]: v.code };
           const ownValid = buildConfigState(member?.matrix, { ...trial[pT], [axisT]: v.code }).valid;
-          return ownValid && optionRules.every(({ rule }) => !rule.cells[follow.target] || ruleAllowsFlat(rule, nextFlat));
+          return ownValid && optionRules.every(({ rule }) => {
+            if (!rule.cells[follow.target]) return true;
+            if (rule.when && !whenMatchesFlat(rule.when, nextFlat)) return true;
+            return cellSelected(rule.cells[follow.target], v.code);
+          });
         });
         const chosen = matching.find(v => v.code === trial[pT]?.[axisT]) ?? matching[0];
         if (chosen) {
@@ -611,7 +956,11 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
         const valid = axis.values.filter(v => {
           const nextFlat = { ...flat, [follow.target]: v.code };
           const ownValid = buildConfigState(member?.matrix, { ...configs[pT], [axisT]: v.code }).valid;
-          return ownValid && optionRules.every(({ rule }) => !rule.cells[follow.target] || ruleAllowsFlat(rule, nextFlat));
+          return ownValid && optionRules.every(({ rule }) => {
+            if (!rule.cells[follow.target]) return true;
+            if (rule.when && !whenMatchesFlat(rule.when, nextFlat)) return true;
+            return cellSelected(rule.cells[follow.target], v.code);
+          });
         });
         const cur = configs[pT]?.[axisT] ?? '';
         const firstValid = valid[0];
@@ -627,15 +976,23 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
           const col = `${m.id}.${axis.id}`;
           const cur = configs[m.id]?.[axis.id] ?? '';
           const flat = flattenConfigs(configs);
-          const failing = optionRules.filter(({ rule }) => !ruleAllowsFlat(rule, flat) && (Boolean(rule.cells[col]) || Boolean(rule.when?.[col])));
+          const failing = optionRules.filter(({ rule }) => {
+            if (rule.when && !whenMatchesFlat(rule.when, flat)) return false;
+            if (rule.cells[col] && !cellSelected(rule.cells[col], cur)) return true;
+            return Boolean(rule.when?.[col]) && !ruleAllowsFlat(rule, flat);
+          });
           if (!failing.length) continue;
           const alternate = axis.values.find(v => {
             const trial = cloneNested(configs);
             must(trial[m.id], `trial config for ${m.id}`)[axis.id] = v.code;
             applyFollowersOnTrial(trial, col);
             const trialFlat = flattenConfigs(trial);
-            return buildConfigState(m.matrix, trial[m.id]).valid
-              && optionRules.every(({ rule }) => !(rule.cells[col] || rule.when?.[col]) || ruleAllowsFlat(rule, trialFlat));
+            if (!buildConfigState(m.matrix, trial[m.id]).valid) return false;
+            return optionRules.every(({ rule }) => {
+              if (rule.when && !whenMatchesFlat(rule.when, trialFlat)) return true;
+              if (rule.cells[col]) return cellSelected(rule.cells[col], v.code);
+              return !rule.when?.[col] || ruleAllowsFlat(rule, trialFlat);
+            });
           });
           if (alternate && alternate.code !== cur) {
             must(configs[m.id], `config for ${m.id}`)[axis.id] = alternate.code;
@@ -652,6 +1009,26 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
         }
       }
       if (!changedAny) break;
+    }
+
+    const postFlat = flattenConfigs(configs);
+    if (optionRules.some(({ rule }) => !ruleAllowsFlat(rule, postFlat))) {
+      const solved = findMinimalValidConfigs(members, configs, optionRules);
+      if (solved) {
+        for (const m of members) {
+          for (const axis of matrixAxes(m.matrix)) {
+            const prev = configs[m.id]?.[axis.id] ?? '';
+            const next = solved[m.id]?.[axis.id] ?? prev;
+            if (next !== prev) {
+              must(configs[m.id], `config for ${m.id}`)[axis.id] = next;
+              const col = `${m.id}.${axis.id}`;
+              const reason = optionRules.find(({ rule }) => rule.cells[col] || rule.when?.[col])?.rule.reason
+                ?? `Adjusted ${axis.label || axis.id} for compatibility.`;
+              notices.push({ kind: 'narrowed', project: m.id, field: axis.id, from: prev, to: next, reason });
+            }
+          }
+        }
+      }
     }
   }
 
@@ -714,7 +1091,7 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
   }
 
   const dsu = new DisjointSet();
-  const dimInfo = new Map<string, { project: string; dim: string; min: number; max: number; step: number; snap: boolean; fallback: number; reasons: string[]; pairs: string[] }>();
+  const dimInfo = new Map<string, { project: string; dim: string; min: number; max: number; step: number; grids: SnapGrid[]; fallback: number; reasons: string[]; pairs: string[] }>();
   for (const m of members) {
     for (const dim of m.matrix?.dimensions ?? []) {
       const eff = effectiveDimension(dim, configs[m.id]);
@@ -726,7 +1103,7 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
         min: eff.min,
         max: eff.max,
         step: eff.step,
-        snap: Boolean(eff.snap),
+        grids: eff.snap ? [{ origin: eff.min, step: eff.step }] : [],
         fallback: eff.default,
         reasons: [],
         pairs: [],
@@ -740,7 +1117,9 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
     if (rule.min !== undefined) info.min = Math.max(info.min, rule.min);
     if (rule.max !== undefined) info.max = Math.min(info.max, rule.max);
     if (rule.step !== undefined) info.step = Math.max(info.step, rule.step);
-    if (rule.snap) info.snap = true;
+    if (rule.snap && (rule.step ?? info.step) > 0) {
+      info.grids.push({ origin: rule.min ?? info.min, step: rule.step ?? info.step });
+    }
     if (rule.reason) info.reasons.push(rule.reason);
     if (!info.pairs.includes(pk)) info.pairs.push(pk);
   };
@@ -770,25 +1149,27 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
   for (const group of dsu.groups()) {
     const entries = group.map(k => [k, dimInfo.get(k)] as const).filter((e): e is readonly [string, NonNullable<typeof e[1]>] => Boolean(e[1]));
     if (!entries.length) continue;
-    let min = -Infinity, max = Infinity, step = 1, snap = false;
+    let low = -Infinity, high = Infinity, maxStep = 1;
+    const grids: SnapGrid[] = [];
     const reasons: string[] = [];
     const pairs: string[] = [];
     for (const [, info] of entries) {
-      min = Math.max(min, info.min);
-      max = Math.min(max, info.max);
-      step = Math.max(step, info.step);
-      snap ||= info.snap;
+      low = Math.max(low, info.min);
+      high = Math.min(high, info.max);
+      maxStep = Math.max(maxStep, info.step);
+      grids.push(...info.grids);
       reasons.push(...info.reasons);
       for (const pk of info.pairs) if (!pairs.includes(pk)) pairs.push(pk);
     }
     const firstInfo = at(entries, 0)[1];
     const cleanReasons = uniqueReasons(reasons);
-    if (min > max) {
+    const range = intersectSizeRange(low, high, maxStep, grids);
+    if (!range.ok) {
       clashes.push({
         kind: 'size',
         project: firstInfo.project,
         field: firstInfo.dim,
-        reason: cleanReasons.join(' ') || `No valid shared size range for ${group.join(', ')}.`,
+        reason: cleanReasons.join(' ') || `No valid shared size fits ${group.join(', ')}.`,
         pairs,
       });
     } else if (preserveExplicit) {
@@ -796,13 +1177,17 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
         .map(([, info]) => sizes[info.project]?.[info.dim])
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
       const distinct = new Set(explicitVals);
-      const outOfRange = explicitVals.some(v => v < min || v > max);
-      if (distinct.size > 1 || outOfRange) {
+      const invalidVal = explicitVals.some(v => !onSizeGrid(v, range));
+      if (distinct.size > 1 || invalidVal) {
         clashes.push({
           kind: 'size',
           project: firstInfo.project,
           field: firstInfo.dim,
-          reason: cleanReasons.join(' ') || (distinct.size > 1 ? `Linked sizes ${group.join(' and ')} disagree.` : `Size is outside ${min} to ${max} mm.`),
+          reason: cleanReasons.join(' ') || (distinct.size > 1
+            ? `Linked sizes ${group.join(' and ')} disagree.`
+            : range.snap
+              ? `Size is outside the ${range.min} to ${range.max} mm (${range.step} mm step) grid.`
+              : `Size is outside ${range.min} to ${range.max} mm.`),
           pairs,
         });
       }
@@ -822,7 +1207,7 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
           }
         }
       }
-      const nextVal = snapValue(chosen ?? firstInfo.fallback, min, max, step, snap);
+      const nextVal = snapValueToRange(chosen ?? firstInfo.fallback, range);
       for (const [, info] of entries) {
         const targetSizes = must(sizes[info.project], `sizes for ${info.project}`);
         const prev = targetSizes[info.dim];
@@ -844,10 +1229,10 @@ export function solvePairOptions(input: SolvePairOptionsInput): PairSolveResult 
       sizeConstraints.set(key, {
         project: info.project,
         dim: info.dim,
-        min,
-        max,
-        step,
-        snap,
+        min: range.min,
+        max: range.max,
+        step: range.step,
+        snap: range.snap,
         linkedTo: group.filter(k => k !== key),
         reasons: cleanReasons,
       });
@@ -933,7 +1318,7 @@ function matIdentity(): number[] {
   return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 }
 
-function matCompose(at: readonly [number, number, number], rotateDeg: readonly [number, number, number] = [0, 0, 0]): number[] {
+function matCompose(atCoords: readonly [number, number, number], rotateDeg: readonly [number, number, number] = [0, 0, 0]): number[] {
   const rx = (rotateDeg[0] * Math.PI) / 180;
   const ry = (rotateDeg[1] * Math.PI) / 180;
   const rz = (rotateDeg[2] * Math.PI) / 180;
@@ -949,7 +1334,7 @@ function matCompose(at: readonly [number, number, number], rotateDeg: readonly [
   const m20 = sx * sz - cx * sy * cz;
   const m21 = sx * cz + cx * sy * sz;
   const m22 = cx * cy;
-  return [m00, m10, m20, 0, m01, m11, m21, 0, m02, m12, m22, 0, at[0], at[1], at[2], 1];
+  return [m00, m10, m20, 0, m01, m11, m21, 0, m02, m12, m22, 0, atCoords[0], atCoords[1], atCoords[2], 1];
 }
 
 function matMul(a: Mat4, b: Mat4): number[] {
@@ -1030,10 +1415,10 @@ function resolvePlacePose(
 ): { pose: number[]; bounds: PairAlignBounds | null } {
   const size = member.size ?? {};
   const occBounds = place.occurrence ? (member.resolveOccurrenceBounds?.(place.occurrence) ?? place.referenceBounds ?? null) : (place.referenceBounds ?? null);
-  const at: [number, number, number] = place.at
+  const atCoords: [number, number, number] = place.at
     ? [evalCoord(place.at[0], size), evalCoord(place.at[1], size), evalCoord(place.at[2], size)]
     : occBounds ? boxCenter(occBounds) : [0, 0, 0];
-  return { pose: matCompose(at, place.rotate ?? [0, 0, 0]), bounds: occBounds };
+  return { pose: matCompose(atCoords, place.rotate ?? [0, 0, 0]), bounds: occBounds };
 }
 
 function resolveEndpoint(member: AlignMemberInput, ep: PairAlignEndpoint): { ok: true; value: ResolvedEndpoint } | { ok: false; reason: string } {
@@ -1058,7 +1443,7 @@ function resolveEndpoint(member: AlignMemberInput, ep: PairAlignEndpoint): { ok:
     if (!bounds) return { ok: false, reason: `${member.id} could not resolve occurrence bounds for ${ep.occurrence}.` };
     return { ok: true, value: { poses: [matCompose(boxCenter(bounds), ep.rotate ?? [0, 0, 0])], bounds } };
   }
-  const at: [number, number, number] = ep.at ? [...ep.at] : [0, 0, 0];
+  const atCoords: [number, number, number] = ep.at ? [...ep.at] : [0, 0, 0];
   if (ep.datum) {
     const axes: readonly ['x' | 'y' | 'z', 0 | 1 | 2][] = [['x', 0], ['y', 1], ['z', 2]];
     for (const [axis, idx] of axes) {
@@ -1068,10 +1453,10 @@ function resolveEndpoint(member: AlignMemberInput, ep: PairAlignEndpoint): { ok:
       if (typeof val !== 'number' || !Number.isFinite(val)) {
         return { ok: false, reason: `${member.id} could not resolve datum ${name} on ${axis}.` };
       }
-      at[idx] = val;
+      atCoords[idx] = val;
     }
   }
-  return { ok: true, value: { poses: [matCompose(at, ep.rotate ?? [0, 0, 0])], bounds: ep.referenceBounds ?? null } };
+  return { ok: true, value: { poses: [matCompose(atCoords, ep.rotate ?? [0, 0, 0])], bounds: ep.referenceBounds ?? null } };
 }
 
 function emptyAlignFailure(reason: string): SolveAlignResult {
@@ -1106,7 +1491,7 @@ export function solveAlignGraph(input: SolveAlignInput): SolveAlignResult {
   const repeatCounts: Record<string, number> = {};
 
   if (members.length === 1) {
-    const only = members[0] as AlignMemberInput;
+    const only = at(members, 0);
     placements[only.id] = [matIdentity()];
     repeatCounts[only.id] = 1;
   } else {
@@ -1178,9 +1563,10 @@ export function solveAlignGraph(input: SolveAlignInput): SolveAlignResult {
           queue.push(edge.to);
         } else {
           const diff = matDifference(existing, candidate);
-          if (diff.distMm > edge.tol || diff.rotMax > 1e-4) {
+          const cycleTol = Math.min(edge.tol, PAIR_CYCLE_TOLERANCE_MM);
+          if (diff.distMm > cycleTol || diff.rotMax > 1e-4) {
             return emptyAlignFailure(
-              `Alignment cycle between ${edge.from} and ${edge.to} disagrees by ${diff.distMm.toFixed(2)} mm (tolerance ${edge.tol} mm).`,
+              `Alignment cycle between ${edge.from} and ${edge.to} disagrees by ${diff.distMm.toFixed(2)} mm (tolerance ${cycleTol} mm).`,
             );
           }
         }
@@ -1194,14 +1580,31 @@ export function solveAlignGraph(input: SolveAlignInput): SolveAlignResult {
       repeatCounts[m.id] = 1;
     }
 
-    for (const spec of repeatSpecs) {
-      const tPartner = rigidPlaced.get(spec.partner);
-      if (!tPartner) return emptyAlignFailure(`Repeated member ${spec.target} references unplaced partner ${spec.partner}.`);
-      const invTarget = matInvertRigid(spec.targetPose);
-      const mats = spec.partnerPoses.map(pPose => matMul(matMul(tPartner, pPose), invTarget));
-      const updated = [...(placements[spec.target] ?? []), ...mats];
-      placements[spec.target] = updated;
-      repeatCounts[spec.target] = updated.length;
+    const pendingSpecs = [...repeatSpecs];
+    while (pendingSpecs.length) {
+      let progressed = false;
+      for (let i = 0; i < pendingSpecs.length; ) {
+        const spec = at(pendingSpecs, i);
+        const partnerMats = placements[spec.partner];
+        if (!partnerMats?.length) {
+          i++;
+          continue;
+        }
+        const invTarget = matInvertRigid(spec.targetPose);
+        const mats: number[][] = [];
+        for (const tPartner of partnerMats) {
+          for (const pPose of spec.partnerPoses) mats.push(matMul(matMul(tPartner, pPose), invTarget));
+        }
+        const updated = [...(placements[spec.target] ?? []), ...mats];
+        placements[spec.target] = updated;
+        repeatCounts[spec.target] = updated.length;
+        pendingSpecs.splice(i, 1);
+        progressed = true;
+      }
+      if (!progressed) {
+        const stuck = at(pendingSpecs, 0);
+        return emptyAlignFailure(`Repeated member ${stuck.target} references unplaced partner ${stuck.partner}.`);
+      }
     }
 
     for (const m of members) {

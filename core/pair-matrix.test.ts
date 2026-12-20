@@ -331,9 +331,18 @@ test('summarizePairMatrix produces a compact picker summary for compatible and i
   assert.equal(summary.incompatible, undefined);
   assert.equal(summary.rules?.length, 3);
   assert.deepEqual(summary.replaces, [
-    { target: 'alpha:group:rear-adjusters', reason: 'Replaced by beta hardware.' },
+    {
+      target: 'alpha:group:rear-adjusters',
+      cells: { pair: { both: 'out' } },
+      reason: 'Replaced by beta hardware.',
+    },
   ]);
   assert.equal(summary.sizes?.length, 3);
+  assert.deepEqual(summary.aligns, [
+    { when: { 'beta.housing': ['P'] } },
+    {},
+    {},
+  ]);
   assert.deepEqual(summary.assembleContext, [{ viewer: 'beta', partner: 'alpha', defaultWhenAlone: true }]);
 
   const blocked = summarizePairMatrix({
