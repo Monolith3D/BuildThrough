@@ -44,6 +44,7 @@ export interface Profile {
   libraryPartNames?: boolean;
   plugins?: string[];
   projects: SiteProject[];
+  projectOrder?: string[];
   switches: { projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean>; withheldOptions: Record<string, WithheldOptions> };
 }
 
@@ -69,13 +70,19 @@ export function readProfile(file: string): Profile {
   const doc = readJson(file);
   if (!isObject(doc) || doc['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
   if ('brand' in doc) refuse('"brand" was renamed to "theme"');
-  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'pairs', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'switches'].includes(k));
+  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'pairs', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'projectOrder', 'switches'].includes(k));
   if (unknown.length) refuse(`unknown fields: ${unknown.join(', ')}`);
-  const { theme, pairs, standardComponents, libraryPartNames, materials, plugins, projects, switches = {} } = doc;
+  const { theme, pairs, standardComponents, libraryPartNames, materials, plugins, projects, projectOrder, switches = {} } = doc;
   if (pairs !== undefined && !nonEmptyStr(pairs)) refuse('pairs must name a pairs file path');
   if (standardComponents !== undefined && !nonEmptyStr(standardComponents)) refuse('standardComponents must name a standard components folder path');
   if (libraryPartNames !== undefined && typeof libraryPartNames !== 'boolean') refuse('libraryPartNames must be true or false');
   if (materials !== undefined && !nonEmptyStr(materials)) refuse('materials must name a material list file path');
+  let order: string[] | undefined;
+  if (projectOrder !== undefined) {
+    if (!Array.isArray(projectOrder) || !projectOrder.length || !projectOrder.every(nonEmptyStr)) return refuse('projectOrder must list project names in display order');
+    if (new Set(projectOrder).size !== projectOrder.length) return refuse('projectOrder must not repeat a project');
+    order = projectOrder;
+  }
   if (plugins !== undefined) {
     if (!Array.isArray(plugins) || !plugins.every(nonEmptyStr)) return refuse('plugins must be a list of plugin folder paths');
     const profileDir = path.dirname(path.resolve(file));
@@ -116,6 +123,7 @@ export function readProfile(file: string): Profile {
     ...(typeof materials === 'string' ? { materials } : {}),
     ...(Array.isArray(plugins) ? { plugins } : {}),
     projects: listed,
+    ...(order ? { projectOrder: order } : {}),
     switches: { projectAvailability, phaseSurfaces, stageReleases, deployFlags, withheldOptions } as Profile['switches'],
   };
 }
@@ -222,6 +230,7 @@ export function siteSettings(profile: Profile, folders: readonly string[]): Row 
     const seq = readJson(seqFile) as { seq?: { stageOrder?: string[] } };
     settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, true])) };
   }
+  if (profile.projectOrder?.length) settings['projectOrder'] = [...profile.projectOrder];
   return settings;
 }
 

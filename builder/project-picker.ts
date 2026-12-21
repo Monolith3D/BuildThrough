@@ -116,7 +116,7 @@ export function renderProjectPicker(items: PickItem[]): void {
     try {
       const raw = new URLSearchParams(location.search).get('pick');
       if (raw === null) return null;
-      const found = raw.split(',').map(id => items.find(i => itemLinks(i).includes(projectId(id)))).filter((i): i is PickItem => !!i);
+      const found = raw.split(',').map(id => items.find(i => !i.links && itemLinks(i).includes(projectId(id)))).filter((i): i is PickItem => !!i);
       return found.filter((item, index) => found.indexOf(item) === index);
     }
     catch (_) { return null; }
@@ -199,21 +199,22 @@ export function renderProjectPicker(items: PickItem[]): void {
     for (const item of items) {
       const on = picked.some(o => o.id === item.id);
       const next = on ? picked.filter(o => o.id !== item.id) : [...picked,item];
-      const reason = selecting && !item.links && (!on || !problem) ? reasonFor(next) : '';
+      const reason = selecting ? (item.links ? 'Opens outside the Builder.' : (!on || !problem) ? reasonFor(next) : '') : '';
       const locked = !!reason;
-      const action = item.links ? '' : selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : locked ? 'Locked' : 'Open';
+      const action = selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : item.links ? '' : locked ? 'Locked' : 'Open';
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
       const actions = (action ? `<button type="button" class="pv-open"${locked ? ' disabled' : selecting ? ` aria-pressed="${on}"` : ''}>${action}</button>` : '')
         + cardLinksOf(item).map(link => `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`).join('');
       const status = projectStatusLabel(item.id);
-      const tile = tileEl({ cls: 'stagetile projtile' + (item.links ? ' linkonly' : locked ? ' locked' : ''), coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: actions, ...(status ? { chip: esc(status) } : {}) });
-      if (action && !locked) tile.addEventListener('click', e => {
+      const tile = tileEl({ cls: 'stagetile projtile' + (locked ? ' locked' : ''), coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: actions, ...(status ? { chip: esc(status) } : {}) });
+      if (!locked) tile.addEventListener('click', e => {
         if ((e.target as Element).closest('a')) return;
         if (selecting) {
           picked = next;
           refocus = item.id;
           draw();
         }
+        else if (item.links) tile.querySelector<HTMLAnchorElement>('.pv a')?.click();
         else openItems([item]);
       });
       tile.querySelector<HTMLImageElement>('.project-thumb')?.addEventListener('error', e => (e.target as HTMLElement).remove());

@@ -66,6 +66,7 @@ test('a profile names its theme, its projects and its switches, and nothing else
     assert.equal(profile({}).libraryPartNames, undefined, 'library part names stay off unless the profile turns them on');
     assert.equal(profile({ libraryPartNames: true }).libraryPartNames, true);
     assert.equal(profile({ libraryPartNames: false }).libraryPartNames, undefined);
+    assert.deepEqual(profile({ projectOrder: ['here', 'other'] }).projectOrder, ['here', 'other']);
     assert.throws(() => {
       write(file, { format: 'builder-site-v1', brand: 'acme', projects: [{ path: 'here' }] });
       readProfile(file);
@@ -77,6 +78,8 @@ test('a profile names its theme, its projects and its switches, and nothing else
       [{ switches: { features: {} } }, /switches may hold only/], [{ switches: { stageReleases: { here: 'some' } } }, /"released" or "all"/],
       [{ switches: { phaseSurfaces: { here: true } } }, /surfaces set true or false/], [{ switches: { deployFlags: { guidedSetup: 'yes' } } }, /flags true or false/],
       [{ libraryPartNames: 'yes' }, /libraryPartNames must be true or false/],
+      [{ projectOrder: [] }, /projectOrder must list project names/],
+      [{ projectOrder: ['here', 'here'] }, /projectOrder must not repeat a project/],
     ] as const) assert.throws(() => profile(value), why, JSON.stringify(value));
   });
 });
@@ -169,7 +172,8 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
       theme: FIXTURE_THEME, projects: [],
       switches: { projectAvailability: { gadget: false }, phaseSurfaces: { widget: { 'builder.step-download': true } }, stageReleases: { widget: 'all', gadget: 'released' }, deployFlags: {}, withheldOptions: {} },
     };
-    const settings = siteSettings(profile, folders);
+    const settings = siteSettings({ ...profile, projectOrder: ['gadget', 'widget', 'docs'] }, folders);
+    assert.deepEqual(settings['projectOrder'], ['gadget', 'widget', 'docs']);
     assert.deepEqual(settings['projectAvailability'], { gadget: false });
     assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.verify': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
     assert.deepEqual(settings['stageReleases'], { widget: { first: true, second: true } }, '"all" ships every stage of its sequence');
