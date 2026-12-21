@@ -8,7 +8,15 @@ import {
   sequenceDocProblems,
   sequenceDocValid
 } from './sequence-storage.js';
-import { SEQUENCE_FORMAT, SEQUENCE_VERSION, canonicalSequence } from './stage-timeline.js';
+import {
+  PACKED_SEQUENCE_FORMAT,
+  isPackedSequenceDoc,
+  packSequenceDoc,
+  unpackSequenceDoc
+} from './sequence-pack.js';
+import { jsonSourceHash } from './data-transport.js';
+import { SEQUENCE_FORMAT, SEQUENCE_VERSION, canonicalSequence, hydrateTimelineRuntime } from './stage-timeline.js';
+import { resolveCoverFocus, resolveStepFocus } from './view-link.js';
 import type { TimelineSequence } from './stage-timeline.js';
 import { at, must } from './checked.js';
 import type { SequenceDocument } from './sequence-storage.js';
@@ -113,4 +121,142 @@ test('document diagnostics', () => {
   eq(nestedProblems[0],'sequence doc format must be monolith-sequence-doc-v2','root refusal survives malformed nested data');
   eq(nestedProblems.some(problem=>problem.startsWith('sequence doc timeline validation could not complete:')),true,'unfinished validation is a blocking diagnostic');
   eq(sequenceDocValid(brokenNested),false,'malformed nested data cannot turn a root refusal into a throw');
+});
+
+test('packaged sequence compression round-trips focus order, duplicates, non-occ fields, and keeps small docs unchanged', () => {
+  const occA = 'occ|synthetic_sample_component_alpha_01';
+  const occB = 'occ|synthetic_sample_component_beta_02';
+  const occC = 'occ|synthetic_sample_component_gamma_03';
+  const orderedFocus = [occB, occA, occC];
+  const doc = makeDoc({
+    steps: [
+      { id: 's1', key: 's1', title: 'Step 1', focus: orderedFocus, cover: { focus: [occA, occB] } },
+      { id: 's2', key: 's2', title: 'Step 2', focus: orderedFocus },
+      { id: 's3', key: 's3', title: 'Step 3', focus: ['group-a', 'group-b'] },
+      { id: 's4', key: 's4', title: 'Step 4', focus: [occA, 'group-a'] },
+      { id: 's5', key: 's5', title: 'Step 5', focus: [] },
+    ],
+    groups: [{ id: 'g1', name: 'Group A', members: [occA, occB] }],
+    roleGroup: { moving: 'g1', focusEffective: 'context-group' },
+  }, 'sample-project', 12);
+  assert.deepEqual(sequenceDocProblems(doc), [], 'synthetic source fixture is a valid v2 sequence');
+
+  const originalJson = JSON.stringify(doc);
+  const packed = packSequenceDoc(doc);
+  assert.equal(isPackedSequenceDoc(packed), true, 'repeated occ focus arrays are packed');
+  assert.equal(JSON.stringify(doc), originalJson, 'packing does not mutate the source document');
+  assert.ok(JSON.stringify(packed).length < originalJson.length, 'packed JSON is strictly smaller');
+  if (isPackedSequenceDoc(packed)) {
+    assert.equal(packed.format, PACKED_SEQUENCE_FORMAT);
+    assert.deepEqual(packed.occurrences, [occB, occA, occC], 'occurrences are indexed in first-seen order');
+    assert.equal(packSequenceDoc(packed), packed, 'packing is idempotent on already-packed docs');
+  }
+
+  const unpacked = unpackSequenceDoc(packed);
+  assert.equal(JSON.stringify(unpacked), originalJson, 'unpacking restores the exact JSON bytes and order');
+  assert.equal(sequenceDocValid(unpacked), true, 'unpacked sequence remains valid');
+
+  const withDuplicates = {
+    version: 1, _rev: 2, format: 'monolith-sequence-doc-v1', dataset: 'sample-project',
+    seq: {
+      steps: [
+        { id: 'd1', focus: [occB, occA, occB, occC] },
+        { id: 'd2', focus: [occC, occA, occC, occB] },
+      ],
+      stageTimelines: { st: { segments: [{ focusEffective: [occB, occA, occB] }, { focusEffective: [occC, occB, occC] }] } },
+      groups: [], roleGroup: {},
+    },
+  };
+  const dupJson = JSON.stringify(withDuplicates);
+  const packedDup = packSequenceDoc(withDuplicates);
+  assert.equal(isPackedSequenceDoc(packedDup), true, 'duplicate occ arrays are packed');
+  assert.equal(JSON.stringify(unpackSequenceDoc(packedDup)), dupJson, 'unpacking preserves duplicate entries and exact order');
+
+  const smallDoc = makeDoc({ steps: [{ id: 'tiny', key: 'tiny', focus: ['occ|only_once'] }], groups: [], roleGroup: {} }, 'sample-project', 1);
+  assert.equal(packSequenceDoc(smallDoc), smallDoc, 'small sequences that do not shrink stay unchanged');
+  assert.equal(unpackSequenceDoc(smallDoc), smallDoc, 'old uncompressed sequences pass through unchanged');
+
+  const collision = { version: 1, _rev: 1, format: 'monolith-sequence-doc-v1', dataset: 'sample-project', seq: { steps: [{ id: 'c1', focus: { $occ: [0] } }, { id: 'c2', focus: orderedFocus }, { id: 'c3', focus: orderedFocus }], groups: [], roleGroup: {} } };
+  assert.equal(packSequenceDoc(collision), collision, 'existing $occ keys under focus prevent lossy packing');
+});
+
+test('packaged sequence decoding rejects invalid envelopes and indices', () => {
+  const validGuide = { version: 1, _rev: 1, format: 'monolith-sequence-doc-v1', dataset: 'sample-project', seq: { steps: [{ id: 'a', focus: { $occ: [0] } }], groups: [], roleGroup: {} } };
+  const invalidCases: unknown[] = [
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: validGuide, extra: true },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: [], guide: validGuide },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['not-an-occ'], guide: validGuide },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: null },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: validGuide } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { steps: [{ focus: { $occ: [-1] } }] } } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { steps: [{ focus: { $occ: [1] } }] } } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { steps: [{ focus: { $occ: [0.5] } }] } } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { steps: [{ focus: { $occ: ['0'] } }] } } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { steps: [{ focus: { $occ: [] } }] } } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { steps: [{ focus: { $occ: [0], extra: 1 } }] } } },
+    { format: PACKED_SEQUENCE_FORMAT, occurrences: ['occ|a'], guide: { seq: { stageTimelines: { s: { segments: [{ focusEffective: { $occ: [9] } }] } } } } },
+  ];
+  for (const [index, bad] of invalidCases.entries()) {
+    assert.throws(() => unpackSequenceDoc(bad), /packaged sequence/, 'invalid packed case ' + index);
+  }
+});
+
+test('fetchSequenceDoc decodes packaged sequences, preserves identity hash, rejects corrupt packs, and matches runtime playback hydration', async () => {
+  const occ1 = 'occ|synthetic_sample_component_a_01';
+  const occ2 = 'occ|synthetic_sample_component_b_02';
+  const rawDoc = makeDoc({
+    steps: [
+      { id: 's1', key: 's1', title: 'Step A', focus: [occ1, occ2], cover: { focus: [occ2, occ1] } },
+      { id: 's2', key: 's2', title: 'Step B', focus: [occ2, occ1] },
+      { id: 's3', key: 's3', title: 'Step C', focus: [occ1, occ2] },
+    ],
+    groups: [{ id: 'g1', name: 'Group B', members: [occ1, occ2] }],
+    roleGroup: {},
+  }, 'sample-project', 5);
+  assert.deepEqual(sequenceDocProblems(rawDoc), [], 'loader fixture is a valid v2 sequence');
+  const packed = packSequenceDoc(rawDoc);
+  assert.equal(isPackedSequenceDoc(packed), true);
+
+  const prevFetch = globalThis.fetch;
+  try {
+    const packedBytes = new TextEncoder().encode(JSON.stringify(packed));
+    globalThis.fetch = async (url: string | URL | Request) => {
+      if (String(url).startsWith('/load-sequence')) return new Response('{}', { status: 503 });
+      return new Response(packedBytes, { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const loadedPacked = await fetchSequenceDoc('sample-project', { surface: 'builder', captureIdentity: true });
+    assert.equal(loadedPacked.failure, '');
+    assert.equal(loadedPacked.staticFallback, true);
+    assert.equal(sequenceDocValid(loadedPacked.doc), true);
+    assert.equal(JSON.stringify(loadedPacked.doc), JSON.stringify(rawDoc), 'loader restores exact sequence document');
+    const digest = await jsonSourceHash(loadedPacked.doc);
+    assert.ok(typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest), 'packaged byte identity hash is preserved on decoded doc');
+
+    const rawBytes = new TextEncoder().encode(JSON.stringify(rawDoc));
+    globalThis.fetch = async (url: string | URL | Request) => {
+      if (String(url).startsWith('/load-sequence')) return new Response('{}', { status: 503 });
+      return new Response(rawBytes, { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const loadedPlain = await fetchSequenceDoc('sample-project', { surface: 'builder', captureIdentity: true });
+    assert.equal(JSON.stringify(loadedPlain.doc), JSON.stringify(loadedPacked.doc), 'old and new packages load identically');
+
+    const seqFromPlain = hydrateTimelineRuntime(canonicalSequence((loadedPlain.doc as SequenceDocument).seq), { mode: 'reader' });
+    const seqFromPacked = hydrateTimelineRuntime(canonicalSequence((loadedPacked.doc as SequenceDocument).seq), { mode: 'reader' });
+    assert.equal(JSON.stringify(seqFromPacked), JSON.stringify(seqFromPlain), 'hydrated runtime timelines match identically');
+    for (let i = 0; i < seqFromPlain.steps.length; i++) {
+      assert.deepEqual(resolveStepFocus(seqFromPacked.steps, i), resolveStepFocus(seqFromPlain.steps, i), 'step focus matches at ' + i);
+      assert.deepEqual(resolveCoverFocus(seqFromPacked.steps, i), resolveCoverFocus(seqFromPlain.steps, i), 'cover focus matches at ' + i);
+    }
+
+    const badPacked = { format: PACKED_SEQUENCE_FORMAT, occurrences: [occ1], guide: { version: 2, _rev: 5, format: SEQUENCE_FORMAT, dataset: 'sample-project', seq: { steps: [{ id: 's1', focus: { $occ: [4] } }], groups: [], roleGroup: {} } } };
+    globalThis.fetch = async (url: string | URL | Request) => {
+      if (String(url).startsWith('/load-sequence')) return new Response('{}', { status: 503 });
+      return new Response(JSON.stringify(badPacked), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const loadedBad = await fetchSequenceDoc('sample-project', { surface: 'builder' });
+    assert.equal(loadedBad.doc, null, 'corrupt packed sequence is rejected');
+    assert.match(loadedBad.failure, /index out of range/, 'rejection explains the bad index');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });

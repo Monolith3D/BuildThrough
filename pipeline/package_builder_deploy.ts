@@ -16,6 +16,7 @@ import * as deployPolicy from './builder_deploy_policy.ts';
 import * as deployScope from './builder_deploy_scope.ts';
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
+import { packSequenceDoc, unpackSequenceDoc } from '../core/sequence-pack.ts';
 import * as builderVersion from './builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
 import * as builderRuntimeAssets from './builder_runtime_assets.ts';
@@ -498,7 +499,7 @@ const sequenceSkeleton = (dataset: string): Dict => ({ version: 1, _rev: 0, form
 const settingsSkeleton = (): Dict => ({ version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null });
 
 export const shippedSequence = (document: unknown, seq: string, project: string, settings: Dict | null | undefined, release: Parameters<typeof builderStageRelease.bundledSequenceSource>[4]): unknown =>
-  builderSequenceProjection.projectSequenceDoc(builderStageRelease.bundledSequenceSource(document, seq, project, settings, release));
+  packSequenceDoc(builderSequenceProjection.projectSequenceDoc(builderStageRelease.bundledSequenceSource(document, seq, project, settings, release)));
 
 export const projectOf = (datasetId: string, row: Dict): string => (isFilled(row.project) ? String(row.project) : datasetId);
 
@@ -2302,7 +2303,7 @@ export async function main(argv: string[]): Promise<number> {
     }
     stubPageAddress('', '/builder.html');
     await ensureNodePluginsLoaded();
-    const played = await playedSceneDescriptors({ root, projectDir, project, document: JSON.parse(fs.readFileSync(sequenceFile, 'utf8')) as unknown });
+    const played = await playedSceneDescriptors({ root, projectDir, project, document: unpackSequenceDoc(JSON.parse(fs.readFileSync(sequenceFile, 'utf8')) as unknown) });
     process.stdout.write(JSON.stringify({ played }) + '\n');
     return 0;
   }

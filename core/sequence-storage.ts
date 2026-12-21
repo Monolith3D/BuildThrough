@@ -1,6 +1,8 @@
 import { SEQUENCE_FORMAT, SEQUENCE_VERSION, validateStageTimelineSequence, type TimelineSequence } from './stage-timeline.js';
+import { copyJsonSourceHash } from './data-transport.js';
 import { isRecord } from './doc-check.js';
 import { errorMessage, fetchApiOrStaticDoc } from './doc-loader.js';
+import { isPackedSequenceDoc, unpackSequenceDoc } from './sequence-pack.js';
 
 export interface SequenceDocument {
   version: number;
@@ -55,5 +57,14 @@ export async function fetchSequenceDoc(dataset: unknown, options: { signal?: Abo
     apiLabel: 'load-sequence', staticLabel: 'sequence file', apiFallbackError: 'load-sequence failed',
     signal: options.signal, captureIdentity: options.captureIdentity, acceptStatic: Boolean, clearFailureOnStatic: true
   });
+  if (isPackedSequenceDoc(doc)) {
+    try {
+      const unpacked = unpackSequenceDoc(doc);
+      if (unpacked && typeof unpacked === 'object') copyJsonSourceHash(doc, unpacked);
+      return { doc: unpacked, failure, staticFallback: source === 'static' };
+    } catch (error) {
+      return { doc: null, failure: errorMessage(error, 'invalid packaged sequence'), staticFallback: source === 'static' };
+    }
+  }
   return { doc, failure, staticFallback: source === 'static' };
 }
