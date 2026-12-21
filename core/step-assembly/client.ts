@@ -22,7 +22,7 @@ import { effectiveDimensionValues } from '../dimensions.js';
 import { matrixExclusion, selectedMatrixRows, selectedOccurrenceIds } from '../matrix-selection-domain.js';
 import { configureGroupHides, wholeBuildTab } from '../configure-hidden.js';
 import { memberConfig } from '../pairs.js';
-import { hiddenParts, memberStepAlignments } from '../members.js';
+import { hiddenParts, memberStepAlignments, type DatumSpanShift } from '../members.js';
 import type { MatrixDocument } from '../matrix-document.js';
 import { stepAdapterFor } from './adapters/index.js';
 import { configureHidden, RECIPE_LINK, resolvedStepBuild, type ConfigureHidden, type ConfigureSequence, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
@@ -73,7 +73,7 @@ export interface StepAssemblyContext {
   readonly recipeVersion: string | undefined;
   readonly sourceUrl: (url: string) => string | null;
   readonly nameOf: (comp: string, occId?: string) => string;
-  readonly members?: readonly { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[] }[];
+  readonly members?: readonly { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[]; readonly datumSpan?: DatumSpanShift }[];
   readonly alignmentError?: string;
 }
 export interface StepAssemblyOptions {
@@ -284,23 +284,41 @@ function memberHidden(mat: MatrixDocument, cfg: BuildConfig, parts: readonly Man
   for (const key of new Set([...Object.keys(sequence?.roleGroup || {}), ...(sequence?.groups || []).flatMap(g => g?.members || [])])) if (!key.startsWith('occ|') && hides(key)) hidden.add(key);
   return { outOfBuild, hidden };
 }
-function mergeMemberManifests(entries: readonly { context: StepAssemblyContext; poses: readonly Matrix16[]; manifest: StepManifest }[]): StepManifest {
+const axisIndexOf = (axis: 'x' | 'y' | 'z') => axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+const spanDeltaFor = (span: DatumSpanShift | undefined, id: string | undefined, pt: readonly number[] | undefined): number => {
+  if (!span) return 0;
+  if (id && span.offsets.has(id)) return span.offsets.get(id) ?? 0;
+  const ai = axisIndexOf(span.axis);
+  return pt && pt.length > ai ? (at(pt, ai) <= span.mid + 0.05 ? -1 : 1) * span.delta / 2 : 0;
+};
+const applySpanMatrix = (span: DatumSpanShift | undefined, move: number, m: Matrix16): Matrix16 => {
+  if (!span || !move) return m;
+  const out = [...m];
+  const row = axisIndexOf(span.axis) * 4 + 3;
+  out[row] = at(m, row) + move;
+  return out;
+};
+function mergeMemberManifests(entries: readonly { context: StepAssemblyContext; poses: readonly Matrix16[]; datumSpan?: DatumSpanShift; manifest: StepManifest }[]): StepManifest {
   const sources: StepSource[] = [], parts: BuildPart[] = [], extrusions: ExtrusionPart[] = [], rails: RailPart[] = [], belts: BeltPart[] = [], missing: MissingSource[] = [], hidden: HiddenPart[] = [], groupNames: Record<string, string> = {}, usedIds = new Set<string>();
   let groups: AssemblyInput['groups'], size: { x: number; y: number } | null = null;
-  for (const { context: mc, poses: rawPoses, manifest } of entries) {
+  for (const { context: mc, poses: rawPoses, datumSpan, manifest } of entries) {
     const poses = rawPoses.length ? rawPoses : [IDENTITY16], first = at(poses, 0), prefix = mc.project + '\u0000', idMap = new Map<string, string>(), fg = manifest.input.groups?.frame ? [manifest.input.groups.frame] : undefined;
     size ||= manifest.size; groups ||= manifest.input.groups; Object.assign(groupNames, mc.groupNames, manifest.input.groupNames);
+    const shiftMat = (m: Matrix16, id?: string, center?: readonly number[]) => applySpanMatrix(datumSpan, spanDeltaFor(datumSpan, id, center ?? [at(m, 3), at(m, 7), at(m, 11)]), m);
     for (const source of manifest.input.sources) {
-      const rawId = sourceId(source), seats = source.seats;
+      const rawId = sourceId(source), { seats, seatIds, ...clean } = source;
       let nextId = prefix + rawId;
       for (let n = 2; usedIds.has(nextId); n++) nextId = `${prefix}${rawId}#${String(n)}`;
       usedIds.add(nextId); if (!idMap.has(rawId)) idMap.set(rawId, nextId);
-      sources.push({ ...source, id: nextId, ...(seats ? { seats: poses.flatMap(p => seats.map(s => applyPose(p, s))) } : {}), ...(source.seatAt ? { seatAt: applyPose(first, source.seatAt) } : {}) });
+      sources.push({ ...clean, id: nextId, ...(seats ? { seats: poses.flatMap(p => seats.map((s, idx) => applyPose(p, shiftMat(s, seatIds?.[idx])))) } : {}), ...(source.seatAt ? { seatAt: applyPose(first, source.seatAt) } : {}) });
     }
-    for (const part of manifest.input.parts) parts.push({ ...part, ...(part.file ? { file: idMap.get(part.file) ?? (prefix + part.file) } : {}), ...(part.at ? { at: applyPose(first, part.at) } : {}), ...(part.center && part.center.length >= 3 ? { center: isIdentity16(first) ? [...part.center] : transformPoint(first, part.center) } : {}), placements: poses.flatMap(pose => part.placements.map(p => applyPose(pose, p))) });
-    const placeGen = <T extends { matrix: Matrix16; group?: readonly string[] }>(list: readonly T[]) => list.flatMap(i => poses.map(p => ({ ...i, matrix: applyPose(p, i.matrix), ...(i.group || !fg ? {} : { group: fg }) })));
+    for (const part of manifest.input.parts) {
+      const single = part.placements.length <= 1, pid = single ? part.id : undefined, pCenter = part.center && part.center.length >= 3 ? part.center : undefined;
+      parts.push({ ...part, ...(part.file ? { file: idMap.get(part.file) ?? (prefix + part.file) } : {}), ...(part.at ? { at: applyPose(first, part.at) } : {}), ...(pCenter ? { center: isIdentity16(first) ? [...pCenter] : transformPoint(first, pCenter) } : {}), placements: poses.flatMap(pose => part.placements.map(p => applyPose(pose, shiftMat(p, pid, single ? pCenter : undefined)))) });
+    }
+    const placeGen = <T extends { matrix: Matrix16; group?: readonly string[] }>(list: readonly T[]) => list.flatMap(i => poses.map(p => ({ ...i, matrix: applyPose(p, shiftMat(i.matrix)), ...(i.group || !fg ? {} : { group: fg }) })));
     extrusions.push(...placeGen(manifest.input.extrusions)); rails.push(...placeGen(manifest.input.rails));
-    belts.push(...manifest.input.belts.flatMap(b => poses.map(p => ({ ...b, matrix: applyPose(p, b.matrix) }))));
+    belts.push(...manifest.input.belts.flatMap(b => poses.map(p => ({ ...b, matrix: applyPose(p, shiftMat(b.matrix)) }))));
     missing.push(...manifest.missing); hidden.push(...manifest.hidden);
   }
   const input: AssemblyInput = { name: entries.map(e => e.context.label).join(' + ') + (size ? ` ${String(size.x)} x ${String(size.y)}` : ''), sources, parts, extrusions, rails, belts, ...(groups ? { groups } : {}), ...(Object.keys(groupNames).length ? { groupNames } : {}) };
@@ -321,7 +339,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
     return Object.freeze({ project: mKey, dsKey: isPrimary ? PROJECT_STATE.dsKey : (mDs?.id ?? null), dataset: mDs, base: String(mDs?.base || ''), label: stepProjectLabel(mKey), fileName, matrix: mMat, adapter: mAdapter, config: Object.freeze({ ...localCfg }), cfgSize, ownGantry: combined, gantrySize, sizing: isPrimary ? sizingDocument() : null, build, hidden: Object.freeze({ outOfBuild: new Set(hidden.outOfBuild), hidden: new Set(hidden.hidden) }), parts: Object.freeze([...parts]), sequence, smartObjects: isPrimary ? MODEL_STATE.smartObjectDescriptors : (slot?.smartObjects ?? null), groupNames: rawGroups ? Object.freeze({ ...rawGroups }) : undefined, recipeVersion: askedVersion || mDs?.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? byOcc.get(occId) : undefined) ?? resolveName(comp, occId) });
   };
   if (combined && matrix && c) {
-    const pairHidden = hiddenParts(fullCfg), members: { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[] }[] = [];
+    const pairHidden = hiddenParts(fullCfg), members: { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[]; readonly datumSpan?: DatumSpanShift }[] = [];
     let alignments: ReturnType<typeof memberStepAlignments> | null = null, alignmentError: string | undefined, lead: StepAssemblyContext | null = null;
     try { alignments = memberStepAlignments(matrix, fullCfg, CONFIGURATION_STATE.cfgSize); } catch (error) { alignmentError = error instanceof Error ? error.message : String(error); }
     for (const slot of list) {
@@ -331,7 +349,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
       const rows = selectedMatrixRows(mMat, resolvedCfg).map(r => r.id || r.name).filter((v): v is string => typeof v === 'string' && !!v);
       const parts = manifestParts(slot.MANIFEST) as unknown as ManifestPart[], sequence = isPrimary ? currentAssemblySource() : (slot.sequence ?? null), aligned = alignments?.get(mKey);
       const mc = buildContext(slot, mKey, mDs, mMat, mAdapter, localCfg, Object.freeze({ config: Object.freeze({ ...resolvedCfg }), rows: Object.freeze(rows) }), parts, memberHidden(mMat, resolvedCfg, parts, sequence, slot.hides, pairHidden.get(mKey), aligned?.paths), sequence, isPrimary);
-      if (isPrimary) lead = mc; members.push(Object.freeze({ context: mc, poses: Object.freeze((aligned?.poses ?? []).map(p => Object.freeze(toRowMajorClean(p)))) }));
+      if (isPrimary) lead = mc; members.push(Object.freeze({ context: mc, poses: Object.freeze((aligned?.poses ?? []).map(p => Object.freeze(toRowMajorClean(p)))), ...(aligned?.datumSpan ? { datumSpan: aligned.datumSpan } : {}) }));
     }
     const baseCtx = lead ?? members[0]?.context ?? null;
     return baseCtx ? Object.freeze({ ...baseCtx, members: Object.freeze(members), ...(alignmentError ? { alignmentError } : {}) }) : null;

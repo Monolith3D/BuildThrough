@@ -9,12 +9,13 @@ const { ST } = await import('./state.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
-const { setConfiguration } = await import('./state-configuration.js');
+const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
 const { playbackSlot, memberSlot, setSlots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
-const { loadMemberDataset } = await import('./boot.js');
+const { loadMemberDataset, registerMembers, setBuildState } = await import('./boot.js');
 const { memberProblems, prepareMembers, syncMembers } = await import('./members.js');
 const { registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
+const { MODEL_STATE } = await import('./state-model.js');
 const { setSizeDocuments } = await import('./size-documents.js');
 const { DATASETS } = await import('./datasets.js');
 const { PROJECTS } = await import('./projects.js');
@@ -189,7 +190,7 @@ test('points alignment preserves exact relative world-space transform whether pa
   const root2 = resetScene('foot', footDs);
   applyRootPose(root2);
   const footPrimary = playbackSlot();
-  addBoxMesh(footPrimary, 'f1', 'Foot+F1', [-5, -5, 0], [5, 5, 20]);
+  const footMesh2 = addBoxMesh(footPrimary, 'f1', 'Foot+F1', [-5, -5, 0], [5, 5, 20]);
   const chassisSecondary = createSecondarySlot('chassis', chassisDs, chassisMat);
   addBoxMesh(chassisSecondary, 'c1', 'Chassis+C1', [-100, -50, 0], [100, 50, 10]);
   setSlots([footPrimary, chassisSecondary]);
@@ -199,10 +200,174 @@ test('points alignment preserves exact relative world-space transform whether pa
   setConfiguration('cfgSize', { width: 300 });
   syncMembers();
   assert.deepEqual(memberProblems(), []);
-  assert.equal(must(chassisSecondary.cells[0], 'chassis cell').group.visible, true);
+  const chassisGroup2 = must(chassisSecondary.cells[0], 'chassis cell').group;
+  assert.equal(chassisGroup2.visible, true);
   assert.deepEqual(root2.position.toArray(), [15, -25, 40], 'aligned primary stays at root');
-  const relAlignedPrimary = relativeTransform(must(chassisSecondary.cells[0], 'chassis cell').group, root2);
-  assertMatrixNear(relAlignedPrimary, relPartnerPrimary, 'points alignment invariance');
+  assert.equal(footPrimary.copies?.length, 1, 'aligned primary clones remaining repeated point copies');
+  const relAlignedPrimary = relativeTransform(chassisGroup2, root2);
+  assertMatrixNear(relAlignedPrimary, relPartnerPrimary, 'points alignment invariance (pose 0)');
+  const copy1Partner = must(footSecondary.copies?.[1], 'second copy group (partner primary)');
+  const copy1Aligned = must(footPrimary.copies?.[0], 'extra copy group (aligned primary)');
+  assertMatrixNear(relativeTransform(chassisGroup2, copy1Aligned), relativeTransform(root1, copy1Partner), 'points alignment invariance (pose 1)');
+  assert.equal(footMesh2.visible, true);
+});
+
+test('aligned primary renders all 4 repeated corner copies, hides off-path parts, and stays idempotent', () => {
+  const chassisMat: MatrixDocument = {
+    ...simpleMatrix('tier', ['S'], ['c1']),
+    dimensions: [{ id: 'width', label: 'Width', min: 100, max: 400, step: 50, default: 200 }],
+  };
+  const footMat: MatrixDocument = {
+    version: 1,
+    sections: [{ id: 'sec', label: 'Sec' }],
+    axes: [{ id: 'mount', label: 'Mount', values: [{ code: 'M', label: 'M', default: true }, { code: 'X', label: 'X' }] }],
+    rows: [
+      { id: 'r1', name: 'R1', section: 'sec', cells: { mount: { M: 'need' } }, occurrences: ['f_keep', 'f_demo'] },
+      { id: 'r2', name: 'R2', section: 'sec', cells: { mount: { X: 'need' } }, occurrences: ['f_excl'] },
+    ],
+  };
+  const pair: PairMatrix = {
+    projects: ['chassis', 'foot'],
+    rows: [],
+    align: [{
+      project: 'foot',
+      paths: ['Mount:1'],
+      origins: [{ at: [0, 0, 30.6] }],
+      points: [
+        { at: [-180, -180, -100], rotate: [0, 0, 90] },
+        { at: [180, -180, -100], rotate: [0, 0, 180] },
+        { at: [-180, 180, -100], rotate: [0, 0, 0] },
+        { at: [180, 180, -100], rotate: [0, 0, -90] },
+      ],
+    }],
+  };
+  const chassisDs = datasetRow({ id: 'chassis', project: 'chassis' });
+  const footDs = datasetRow({ id: 'foot', project: 'foot' });
+
+  const root1 = resetScene('chassis', chassisDs);
+  const chassisPrimary = playbackSlot();
+  addBoxMesh(chassisPrimary, 'c1', 'Chassis+C1', [-180, -180, -100], [180, 180, 100]);
+  const footSecondary = createSecondarySlot('foot', footDs, footMat);
+  addBoxMesh(footSecondary, 'f_keep', 'Mount:1+Pad:1', [-5, -5, 0], [5, 5, 30.6]);
+  addBoxMesh(footSecondary, 'f_demo', 'Demo:1+Rail:1', [-50, -5, 0], [50, 5, 10]);
+  addBoxMesh(footSecondary, 'f_excl', 'Mount:1+Other:1', [-5, -5, 0], [5, 5, 20]);
+  setSlots([chassisPrimary, footSecondary]);
+  setMatrix('MAT', combineMatrices([{ id: 'chassis', label: 'Chassis', matrix: chassisMat }, { id: 'foot', label: 'Foot', matrix: footMat }], [pair], 'chassis'));
+  setConfiguration('treeCfg', { tier: 'S', mount: 'M' });
+  setConfiguration('cfgSize', { width: 200 });
+  syncMembers();
+  assert.deepEqual(memberProblems(), []);
+  assert.equal(footSecondary.copies?.length, 4, 'partner primary renders 4 corner copies');
+  const expectedRel = (footSecondary.copies ?? []).map(group => relativeTransform(root1, group));
+
+  const root2 = resetScene('foot', footDs);
+  const footPrimary = playbackSlot();
+  const keepMesh = addBoxMesh(footPrimary, 'f_keep', 'Mount:1+Pad:1', [-5, -5, 0], [5, 5, 30.6]);
+  const demoMesh = addBoxMesh(footPrimary, 'f_demo', 'Demo:1+Rail:1', [-50, -5, 0], [50, 5, 10]);
+  const exclMesh = addBoxMesh(footPrimary, 'f_excl', 'Mount:1+Other:1', [-5, -5, 0], [5, 5, 20]);
+  const chassisSecondary = createSecondarySlot('chassis', chassisDs, chassisMat);
+  addBoxMesh(chassisSecondary, 'c1', 'Chassis+C1', [-180, -180, -100], [180, 180, 100]);
+  setSlots([footPrimary, chassisSecondary]);
+  setMatrix('MAT', combineMatrices([{ id: 'chassis', label: 'Chassis', matrix: chassisMat }, { id: 'foot', label: 'Foot', matrix: footMat }], [pair], 'foot'));
+  setConfiguration('treeCfg', { mount: 'M', tier: 'S' });
+  setConfiguration('cfgSize', { width: 200 });
+  syncMembers();
+  syncMembers();
+  assert.deepEqual(memberProblems(), []);
+  assert.equal(keepMesh.visible, true, 'on-path primary foot stays visible');
+  assert.equal(demoMesh.visible, false, 'off-path primary demo mesh is hidden');
+  assert.equal(footPrimary.copies?.length, 3, 'aligned primary creates 3 additional corner copies for 4 total feet');
+  const chassisGroup = must(chassisSecondary.cells[0], 'chassis cell').group;
+  assertMatrixNear(relativeTransform(chassisGroup, root2), at(expectedRel, 0), '4-corner aligned primary pose 0');
+  for (let i = 1; i < 4; i++) {
+    const copyGroup: import('three').Object3D = must(footPrimary.copies?.[i - 1], `aligned primary copy ${String(i)}`);
+    assert.equal(copyGroup.children.length, 1, `copy ${String(i)} clones only the kept on-path mesh`);
+    assert.notEqual(copyGroup.children[0]?.userData.partKey, exclMesh.userData.partKey, 'excluded primary mesh is not cloned');
+    assertMatrixNear(relativeTransform(chassisGroup, copyGroup), at(expectedRel, i), `4-corner aligned primary pose ${String(i)}`);
+  }
+});
+
+test('setBuildState routes secondary SceneGeneratorPlugin meshes into the owner slot cell so inverse alignment shifts every generated mesh', async () => {
+  registerGeneratorPlugin({
+    id: 'frame',
+    contributorReferenceBox() {
+      return { min: [-150, -150, 0], max: [150, 150, 200] };
+    },
+  });
+  let createdCount = 0;
+  let seenFamily = '';
+  let liveMesh: import('three').Mesh | null = null;
+  registerSceneGenerator({
+    id: 'frame',
+    phase: 'before-contributors',
+    applies: ds => ds?.generated === 'frame',
+    async load() {},
+    sync() {
+      seenFamily = String(CONFIGURATION_STATE.treeCfg?.family || '');
+      const cell = MODEL_STATE.cells?.[0]?.group;
+      if (!cell || !MODEL_STATE.registry) return { registryChanged: false };
+      if (liveMesh && liveMesh.parent === cell && MODEL_STATE.registry.get('frame|post')?.meshes[0] === liveMesh) {
+        return { registryChanged: false };
+      }
+      liveMesh?.removeFromParent();
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 200), new THREE.MeshBasicMaterial());
+      mesh.position.set(0, 0, 100);
+      mesh.userData = { partKey: 'frame|post', cellVi: 0, seat: new THREE.Vector3(0, 0, 100) };
+      cell.add(mesh);
+      MODEL_STATE.registry.set('frame|post', { meshes: [mesh], name: 'Post', comp: 'Post', vi: 0, members: new Set([0]) });
+      liveMesh = mesh;
+      createdCount++;
+      return { registryChanged: true };
+    },
+    dispose() { liveMesh?.removeFromParent(); liveMesh = null; },
+  });
+  const chassisMat = simpleMatrix('family', ['FI']);
+  const panelsMat = simpleMatrix('family', ['VT'], ['p1']);
+  const panelsRecipe: SizeRecipe = {
+    format: 'monolith-size-recipe-v1',
+    axis: 'family',
+    families: { VT: { tree: 'VT', size: {} } },
+    stretch: { box: { VT: { min: [-150, -150, -100], max: [150, 150, 100] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: {} },
+    parts: { VT: {} },
+  };
+  const pair: PairMatrix = { projects: ['chassis', 'panels'], rows: [], align: [{ project: 'panels', matchBounds: true }] };
+  const chassisDs = { ...datasetRow({ id: 'chassis', project: 'chassis', generated: 'frame' }), empty: true };
+  const panelsDs = datasetRow({ id: 'panels', project: 'panels' });
+
+  const root = resetScene('panels', panelsDs);
+  const panelsPrimary = playbackSlot();
+  addBoxMesh(panelsPrimary, 'p1', 'Panels+P1', [-150, -150, -100], [150, 150, 100]);
+  const chassisSecondary = await loadMemberDataset({ loadAsync: async () => ({ scene: new THREE.Group() }) }, 'chassis', chassisDs);
+  chassisSecondary.MAT = chassisMat;
+  setSlots([panelsPrimary, chassisSecondary]);
+  setMatrix('MAT', combineMatrices([{ id: 'chassis', label: 'Chassis', matrix: chassisMat }, { id: 'panels', label: 'Panels', matrix: panelsMat }], [pair], 'panels'));
+  setSizeDocuments({ recipe: panelsRecipe, playback: null });
+  setConfiguration('treeCfg', { family: 'VT', 'chassis.family': 'FI' });
+  setConfiguration('cfgSize', {});
+  registerMembers(syncMembers);
+  try {
+    setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, variants: new Set([0]), vars: new Set([0]), vkeys: [], rows: [] });
+    setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, variants: new Set([0]), vars: new Set([0]), vkeys: [], rows: [] });
+    assert.deepEqual(memberProblems(), []);
+    assert.equal(seenFamily, 'FI', 'secondary generator reads its own colliding axis code unprefixed');
+    assert.equal(CONFIGURATION_STATE.treeCfg?.family, 'VT', 'primary treeCfg is restored after secondary generator sync');
+    assert.equal(createdCount, 1, 'generator stays intact across repeat setBuildState calls');
+    const generated = liveMesh as import('three').Mesh | null;
+    assert.ok(generated, 'generated frame mesh');
+    const chassisGroup = must(chassisSecondary.cells[0], 'chassis cell').group;
+    assert.equal(generated.parent, chassisGroup, 'generated mesh attaches to secondary owner cell instead of primary root');
+    assert.equal(MODEL_STATE.registry.has('frame|post'), false, 'secondary generated mesh does not pollute primary registry');
+    assert.equal(chassisSecondary.registry.get('frame|post')?.meshes[0], generated, 'secondary generated mesh registers in owner slot registry');
+    assert.equal(generated.visible, true, 'secondary generated mesh stays visible after syncMembers');
+    assert.deepEqual(chassisGroup.position.toArray(), [0, 0, -100], 'secondary generated cell shifts by inverse matchBounds (-100 mm Z)');
+    const worldPos = new THREE.Vector3();
+    generated.updateWorldMatrix(true, false);
+    generated.getWorldPosition(worldPos);
+    assert.deepEqual(worldPos.toArray(), [0, 0, 0], 'generated mesh world position shifts together with owner cell (100 - 100 = 0, not unshifted 100)');
+    assert.equal(root.children.includes(generated), false, 'primary root holds no secondary generated mesh');
+  } finally {
+    registerMembers(null);
+  }
 });
 
 test('matchBounds alignment preserves exact relative offset with colliding axis names and stretched size', async () => {

@@ -15,6 +15,7 @@ const { setSettings } = await import('./state-settings.js');
 const { setPartNames } = await import('./part-names.js');
 const { setSizeDocuments } = await import('./size-documents.js');
 const { playbackSlot, memberSlot, setSlots } = await import('./member-slots.js');
+const { syncMembers } = await import('./members.js');
 const { combineMatrices } = await import('./pairs.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
@@ -387,6 +388,189 @@ test('combined STEP assembly merges every member with pair alignment, multi-pose
   for (let i = 0; i < padA.placements.length; i++) {
     assertMat16Near(at(padB.placements, i), multiply(frameShift, at(padA.placements, i)), `pad placement[${String(i)}] invariance`);
   }
+});
+
+test('datum-spanned STEP assembly applies per-end span offsets matching scene placement for both part-library and custom adapters in both orientations', async () => {
+  registerStepAdapter('step-carrier-datum', {
+    id: 'step-carrier-datum',
+    sourcesFromTree: false,
+    size: () => null,
+    async manifest(ctx) {
+      return {
+        input: {
+          name: 'Carrier',
+          sources: [{ url: 'https://build.example.org/files/beam.step', id: 'beam', folder: 'Carrier', label: 'Beam', seats: [trans16(10, 110, 40)] }],
+          parts: [],
+          extrusions: [],
+          rails: [],
+          belts: [],
+        },
+        config: ctx.config,
+        missing: [],
+        hidden: [],
+        size: null,
+      };
+    },
+  });
+  registerStepAdapter('step-module-datum', {
+    id: 'step-module-datum',
+    sourcesFromTree: false,
+    size: () => null,
+    async manifest(ctx) {
+      return {
+        input: {
+          name: 'Module',
+          sources: [{
+            url: 'https://build.example.org/files/ends.step',
+            id: 'ends',
+            folder: 'Module',
+            label: 'Ends',
+            seats: [trans16(-50, 0, 0), trans16(50, 0, 0)],
+            seatAt: [...IDENTITY16],
+          }],
+          parts: [
+            { key: 'left', id: 'left_end', name: 'Left End', shown: true, at: trans16(-50, 10, 10), center: [-50, 10, 10], placements: [trans16(-50, 10, 10)], group: ['Module'], file: 'ends' },
+            { key: 'right', id: 'right_end', name: 'Right End', shown: true, at: trans16(50, 10, 10), center: [50, 10, 10], placements: [trans16(50, 10, 10)], group: ['Module'], file: 'ends' },
+          ],
+          extrusions: [],
+          rails: [],
+          belts: [],
+        },
+        config: ctx.config,
+        missing: [],
+        hidden: [],
+        size: null,
+      };
+    },
+  });
+
+  const carrierMat: MatrixDocument = {
+    version: 1,
+    sections: [{ id: 's', label: 'S' }],
+    axes: [{ id: 'ver', label: 'V', values: [{ code: 'V', default: true }] }],
+    rows: [{ id: 'rc', name: 'Beam', section: 's', cells: { ver: { V: 'need' } }, occurrences: ['beam'] }],
+  };
+  const moduleMat: MatrixDocument = {
+    version: 1,
+    sections: [{ id: 's', label: 'S' }],
+    axes: [{ id: 'opt', label: 'O', values: [{ code: 'O', default: true }] }],
+    rows: [{ id: 'rm', name: 'Ends', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['left_end', 'right_end'] }],
+  };
+  const pair: PairMatrix = {
+    projects: ['carrier', 'module'],
+    rows: [],
+    align: [{
+      project: 'module',
+      datum: { occurrences: ['beam'], min: [-50, 0, 0], max: [50, 20, 20], span: 'x' },
+    }],
+  };
+  const addBox = (slot: ReturnType<typeof playbackSlot>, occId: string, min: [number, number, number], max: [number, number, number]) => {
+    const sx = max[0] - min[0], sy = max[1] - min[1], sz = max[2] - min[2];
+    const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2, cz = (min[2] + max[2]) / 2;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial());
+    mesh.position.set(cx, cy, cz);
+    mesh.userData = { partKey: 'occ|' + occId, cellVi: 0, seat: new THREE.Vector3(cx, cy, cz) };
+    must(slot.cells[0], 'slot cell').group.add(mesh);
+    slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path: 'P+' + occId, vi: 0, members: new Set([0]) });
+  };
+  const makeSlot = (id: string, ds: ReturnType<typeof datasetRow>, mat: MatrixDocument, isPrimary: boolean) => {
+    const slot = isPrimary ? playbackSlot() : memberSlot(id, ds);
+    if (!isPrimary) {
+      const group = new THREE.Group();
+      ST.spreadRoot.add(group);
+      slot.cells[0] = { group, root: group };
+    }
+    slot.MAT = mat;
+    return slot;
+  };
+  setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({
+    phaseSurfaces: {
+      carrier: { [STEP_DOWNLOAD_SURFACE]: true },
+      module: { [STEP_DOWNLOAD_SURFACE]: true },
+    },
+  }));
+
+  // 1. Custom adapter with seats + BuildParts in BOTH orientations, AFTER syncMembers() has already applied scene span shifts.
+  const carrierDs = datasetRow({ id: 'carrier', project: 'carrier', base: 'p/carrier/', stepAdapter: 'step-carrier-datum' });
+  const moduleDs = datasetRow({ id: 'module', project: 'module', base: 'p/module/', stepAdapter: 'step-module-datum' });
+  const runDatum = async (guide: 'carrier' | 'module', usePartLibrary = false) => {
+    const modDs = usePartLibrary ? datasetRow({ id: 'module', project: 'module', base: 'p/module/', stepAdapter: 'part-library' }) : moduleDs;
+    resetStepGlobals(guide, guide === 'carrier' ? carrierDs : modDs);
+    const cSlot = makeSlot('carrier', carrierDs, carrierMat, guide === 'carrier');
+    const mSlot = makeSlot('module', modDs, moduleMat, guide === 'module');
+    // Stretched 100 mm datum -> 160 mm at [-70, 90] (rigid +10, span delta +60 => -30 / +30).
+    addBox(cSlot, 'beam', [-70, 100, 30], [90, 120, 50]);
+    addBox(mSlot, 'left_end', [-60, 0, 0], [-40, 20, 20]);
+    addBox(mSlot, 'right_end', [40, 0, 0], [60, 20, 20]);
+    if (usePartLibrary) {
+      const mManifest = {
+        main: {
+          parts: [
+            { occId: 'left_end', comp: 'worm', path: 'M+L', rel: ['M', 'L'], m: [...IDENTITY16] },
+            { occId: 'right_end', comp: 'worm', path: 'M+R', rel: ['M', 'R'], m: [...IDENTITY16] },
+          ],
+        },
+      };
+      mSlot.MANIFEST = mManifest;
+      if (guide === 'module') setModel('MANIFEST', mManifest);
+    }
+    setSlots(guide === 'carrier' ? [cSlot, mSlot] : [mSlot, cSlot]);
+    setMatrix('MAT', combineMatrices([{ id: 'carrier', label: 'Carrier', matrix: carrierMat }, { id: 'module', label: 'Module', matrix: moduleMat }], [pair], guide));
+    setConfiguration('treeCfg', { ver: 'V', opt: 'O' });
+    setConfiguration('cfgSize', {});
+    syncMembers();
+    const snapshot = must(captureStepAssemblyContext({ fileName: `${guide}-datum.step` }), 'datum snapshot');
+    const savedFetch = globalThis.fetch;
+    let postedInput: AssemblyInput | undefined;
+    activePosted = [];
+    globalThis.fetch = (async (url: string | URL) => {
+      if (String(url).endsWith('cad_sources.json')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            files: { w: { name: 'worm.step' } },
+            occurrences: { left_end: { file: 'w' }, right_end: { file: 'w' } },
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    try {
+      await assembleBuildStep(() => {}, { snapshot });
+      postedInput = activePosted[0];
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+    return must(postedInput, 'posted datum AssemblyInput');
+  };
+
+  const carrierPrimaryInput = await runDatum('carrier');
+  const modSource1 = must(carrierPrimaryInput.sources.find(s => s.folder === 'Module'), 'carrier-primary module source');
+  assert.equal(at(must(modSource1.seats, 'seats'), 0)[3], -70, 'carrier-primary seat[0] lands at -70 mm');
+  assert.equal(at(must(modSource1.seats, 'seats'), 1)[3], 90, 'carrier-primary seat[1] lands at +90 mm');
+  assert.equal(must(modSource1.seatAt, 'seatAt')[3], 10, 'seatAt keeps rigid pose (+10) for matching');
+  const leftPart1 = must(carrierPrimaryInput.parts.find(p => p.id === 'left_end'), 'left part');
+  const rightPart1 = must(carrierPrimaryInput.parts.find(p => p.id === 'right_end'), 'right part');
+  assert.equal(at(leftPart1.placements, 0)[3], -70, 'carrier-primary left placement lands at -70 mm');
+  assert.equal(at(rightPart1.placements, 0)[3], 90, 'carrier-primary right placement lands at +90 mm');
+  assert.equal(must(leftPart1.at, 'left at')[3], -40, 'part.at keeps rigid pose (-50 + 10 = -40) for matching');
+  assert.equal(must(rightPart1.at, 'right at')[3], 60, 'part.at keeps rigid pose (+50 + 10 = +60) for matching');
+
+  const modulePrimaryInput = await runDatum('module');
+  const carrierOriginX = at(at(must(must(modulePrimaryInput.sources.find(s => s.folder === 'Carrier'), 'carrier source').seats, 'carrier seats'), 0), 3) - 10;
+  assert.equal(carrierOriginX, -10, 'module-primary shifts carrier frame by -10 mm');
+  const leftPart2 = must(modulePrimaryInput.parts.find(p => p.id === 'left_end'), 'module-primary left part');
+  const rightPart2 = must(modulePrimaryInput.parts.find(p => p.id === 'right_end'), 'module-primary right part');
+  assert.equal(at(at(leftPart2.placements, 0), 3) - carrierOriginX, -70, 'module-primary left placement is -70 mm relative to carrier');
+  assert.equal(at(at(rightPart2.placements, 0), 3) - carrierOriginX, 90, 'module-primary right placement is +90 mm relative to carrier');
+
+  // 2. part-library adapter with baked geometry (part.m = IDENTITY16) uses occId lookup via seatIds (and strips seatIds before posting).
+  const partLibInput = await runDatum('carrier', true);
+  const wormSource = must(partLibInput.sources.find(s => s.label === 'worm'), 'part-library worm source');
+  assert.equal(wormSource.seatIds, undefined, 'internal seatIds are stripped before posting to worker');
+  assert.equal(at(must(wormSource.seats, 'worm seats'), 0)[3], -20, 'left baked IDENTITY16 solid gets rigid +10 and span -30 (-20 mm total)');
+  assert.equal(at(must(wormSource.seats, 'worm seats'), 1)[3], 40, 'right baked IDENTITY16 solid gets rigid +10 and span +30 (+40 mm total)');
 });
 
 test('single-project STEP assembly stays un-namespaced and unchanged', async () => {

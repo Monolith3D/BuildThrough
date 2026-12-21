@@ -53,6 +53,7 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
   const dependencies={
     THREE:{Group:class{visible=true;}},
     ST,PANELS_STATE:ST,setPanels:(key:string,value:unknown)=>(ST[key]=value),PROJECT_STATE:ST,setProject:(key:string,value:unknown)=>(ST[key]=value),MODEL_STATE:ST,setModel:(key:string,value:unknown)=>(ST[key]=value),
+    MATRIX_STATE:ST,CONFIGURATION_STATE:ST,setConfiguration:(key:string,value:unknown)=>(ST[key]=value),memberConfig:()=>({}),
     projectLease:()=>{ const ds=ST.DS; return {current:()=>ds===ST.DS}; },window:{},console,Promise,Error,
     __import:async(specifier:string)=>{imports.push(specifier);return modules[specifier];},
     loadSitePlugins:async()=>false,ensureBrowserPlugins,
@@ -60,7 +61,7 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
     setSmartObjectMaterialHooks(){},joinOrCollectMaterials(){},leaveMaterialBuckets(){},
-    playbackSlot:()=>({role:'owner'}),memberSlot:(id:string,ds:unknown)=>({id,ds,cells:[]}),setSlots:(slots:unknown)=>{ST.SLOTS=slots;},
+    playbackSlot:()=>({role:'owner'}),memberSlot:(id:string,ds:unknown)=>({id,ds,cells:[]}),setSlots:(slots:unknown)=>{ST.SLOTS=slots;},slots:()=>ST.SLOTS||[],
     runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
     readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},

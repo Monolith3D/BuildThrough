@@ -111,14 +111,14 @@ const activeAlignOf = (c: Combination, id: string, all: BuildConfig) => {
   const partnerId = pair?.projects.find(other => other !== id) || '', partner = slots().find(s => slotIdOf(c,s) === partnerId) ?? slotOf(partnerId);
   return align && partner ? { align, partner, partnerId } : null;
 };
-function applyDatumSpan(slot: MemberSlot, keys: Iterable<string>, span: 'x' | 'y' | 'z' | undefined, mid: THREE.Vector3, delta: THREE.Vector3, record: boolean) {
+function applyDatumSpan(slot: MemberSlot, keys: Iterable<string>, span: 'x' | 'y' | 'z' | undefined, mid: THREE.Vector3, delta: THREE.Vector3) {
   if (!span || Math.abs(delta[span]) <= 0.05) return;
   for (const key of keys) {
     const meshes = slot.registry.get(occurrenceRegistryKey(key))?.meshes ?? [], box = bounds(meshes);
     if (box.isEmpty()) continue;
     if (box.min[span] < mid[span] - 0.05 && box.max[span] > mid[span] + 0.05) throw new Error('A part crosses both ends.');
     const move = (box.max[span] <= mid[span] + 0.05 ? -1 : 1) * delta[span] / 2;
-    for (const mesh of meshes) { mesh.position[span] += move; if (record) mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
+    for (const mesh of meshes) { mesh.position[span] += move; mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
   }
 }
 function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map()) {
@@ -163,13 +163,50 @@ function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildCon
   };
   return { localOf, worldOf };
 }
+export interface DatumSpanShift {
+  readonly axis: 'x' | 'y' | 'z';
+  readonly mid: number;
+  readonly delta: number;
+  readonly offsets: ReadonlyMap<string, number>;
+}
+const inGroup = (obj: THREE.Object3D | null, ancestor: THREE.Object3D): boolean => {
+  for (let p = obj; p; p = p.parent) if (p === ancestor) return true;
+  return false;
+};
+function unshiftedBounds(meshes: THREE.Mesh[]) {
+  const box = new THREE.Box3();
+  for (const mesh of meshes) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const d = mesh.userData?.compositionDelta as { delta?: number[]; pos?: number[] } | undefined;
+    const shifted = d?.delta && d.pos && d.pos.every((v, i) => Math.abs(v - mesh.position.getComponent(i)) <= 1e-4);
+    const saved = shifted ? mesh.position.clone() : null;
+    if (saved && d?.delta) mesh.position.set(saved.x - (d.delta[0] ?? 0), saved.y - (d.delta[1] ?? 0), saved.z - (d.delta[2] ?? 0));
+    mesh.updateMatrix();
+    if (mesh.geometry.boundingBox) box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix));
+    if (saved) { mesh.position.copy(saved); mesh.updateMatrix(); }
+  }
+  return box;
+}
 export function memberStepAlignments(matrix: MatrixDocument, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined) {
-  const c = matrix.combination, out = new Map<string, { poses: THREE.Matrix4[]; paths?: string[] }>();
+  const c = matrix.combination, out = new Map<string, { poses: THREE.Matrix4[]; paths?: string[]; datumSpan?: DatumSpanShift }>();
   if (!c) return out;
   const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,cfgSize), primary = slots().find(s => s.ds === PROJECT_STATE.DS), frameShift = primary ? worldOf(slotIdOf(c,primary)).clone().invert() : new THREE.Matrix4();
   for (const slot of slots()) {
-    const id = slotIdOf(c,slot), local = localOf(id);
-    out.set(id, { poses: local?.poses ? local.poses.map(pose => frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix).multiply(pose)) : [frameShift.clone().multiply(worldOf(id))], ...(local?.align.paths ? { paths: local.align.paths } : {}) });
+    const id = slotIdOf(c,slot), local = localOf(id), span = local?.align.datum?.span;
+    let datumSpan: DatumSpanShift | undefined;
+    if (span && local?.datum && Math.abs(local.datum.delta[span]) > 0.05) {
+      const mid = local.datum.mid[span], delta = local.datum.delta[span], offsets = new Map<string, number>();
+      const cell = slot.cells[0]?.group;
+      slot.registry.forEach((entry, key) => {
+        const meshes = cell ? entry.meshes.filter(m => inGroup(m, cell)) : entry.meshes;
+        const box = unshiftedBounds(meshes);
+        if (box.isEmpty()) return;
+        if (box.min[span] < mid - 0.05 && box.max[span] > mid + 0.05) throw new Error('A part crosses both ends.');
+        offsets.set(entry.occId || key.replace(/^occ\|/, ''), (box.max[span] <= mid + 0.05 ? -1 : 1) * delta / 2);
+      });
+      datumSpan = { axis: span, mid, delta, offsets };
+    }
+    out.set(id, { poses: local?.poses ? local.poses.map(pose => frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix).multiply(pose)) : [frameShift.clone().multiply(worldOf(id))], ...(local?.align.paths ? { paths: local.align.paths } : {}), ...(datumSpan ? { datumSpan } : {}) });
   }
   return out;
 }
@@ -182,6 +219,8 @@ export function syncMembers() {
   const cfg = CONFIGURATION_STATE.treeCfg, all = qualifiedConfig(c,cfg), hidden = hiddenParts(cfg), size = effectiveDimensionValues(matrix,CONFIGURATION_STATE.cfgSize,cfg);
   for (const m of c.members) { const slot = slots().find(s => slotIdOf(c,s) === m.id) ?? slotOf(m.id); if (slot) slot.config = memberConfig(c,m,cfg); }
   const primary = slots().find(s => s.ds === PROJECT_STATE.DS) ?? null;
+  primary?.copies?.forEach(group => group.removeFromParent());
+  if (primary) delete primary.copies;
   primary?.registry.forEach(entry => entry.meshes.forEach(mesh => {
     const d = mesh.userData.compositionDelta;
     if (d && d.pos.every((v,i) => Math.abs(v - mesh.position.getComponent(i)) <= 1e-4)) mesh.position.set(mesh.position.x - d.delta[0], mesh.position.y - d.delta[1], mesh.position.z - d.delta[2]);
@@ -201,7 +240,7 @@ export function syncMembers() {
     slot.registry.forEach((entry,key) => {
       const visible = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key) && !slot.hides?.(key);
       if (visible && selected.has(entry.occId || key.replace(/^occ\|/,''))) drawn.push(entry.occId || key.replace(/^occ\|/,''));
-      for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); mesh.visible = visible; }
+      for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible; }
     });
     slot.drawn = drawn;
   }
@@ -213,7 +252,26 @@ export function syncMembers() {
       const local = localOf(pid);
       if (local) {
         frameShift = worldOf(pid).clone().invert();
-        if (local.align.datum && local.datum) applyDatumSpan(primary,[...selectedOccurrenceIds(memberMatOf(c,pid,primary),primary.config ?? {})].filter(id => !hidden.get(pid)?.has(id)),local.align.datum.span,local.datum.mid,local.datum.delta,true);
+        const pMat = memberMatOf(c,pid,primary), pCfg = primary.config ?? {};
+        const pExclude = new Set([...(pMat ? matrixExclusion(pMat,pCfg).excludedOccurrenceIds : []), ...(hidden.get(pid) ?? [])].map(occurrenceRegistryKey));
+        if (local.align.paths) {
+          const paths = local.align.paths;
+          primary.registry.forEach(entry => {
+            if (!String(entry.path || '').split('+').some(s => paths.includes(s)))
+              for (const mesh of entry.meshes) if (inGroup(mesh, root)) mesh.visible = false;
+          });
+        }
+        if (local.align.datum && local.datum) applyDatumSpan(primary,[...selectedOccurrenceIds(pMat,pCfg)].filter(id => !hidden.get(pid)?.has(id)),local.align.datum.span,local.datum.mid,local.datum.delta);
+        if (local.poses && local.poses.length > 1) {
+          const [firstPose, ...extraPoses] = local.poses, baseInv = firstPose ? firstPose.clone().invert() : new THREE.Matrix4();
+          const meshes = [...primary.registry.entries()].flatMap(([k, r]) => pExclude.has(k) || r.narrationOnly ? [] : r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0 && inGroup(mesh, root));
+          if (!meshes.length) throw new Error('No matching parts for this placement.');
+          primary.copies = extraPoses.map(pose => {
+            const group = Object.assign(new THREE.Group(), { matrixAutoUpdate: false });
+            group.matrix.copy(baseInv.clone().multiply(pose)); meshes.forEach(mesh => group.add(mesh.clone())); root.add(group);
+            return group;
+          });
+        }
       }
     } catch (error) { secondary.forEach(s => { s.slot.drawn = []; }); problems.push((PROJECTS[pid]?.label || pid) + ': ' + (error as Error).message); return; }
   }
@@ -221,7 +279,7 @@ export function syncMembers() {
   for (const { slot, cell } of secondary) {
     try {
       const local = localOf(slot.id);
-      if (local?.align.datum && local.datum) applyDatumSpan(slot,slot.drawn ?? [],local.align.datum.span,local.datum.mid,local.datum.delta,false);
+      if (local?.align.datum && local.datum) applyDatumSpan(slot,slot.drawn ?? [],local.align.datum.span,local.datum.mid,local.datum.delta);
       rootMatrix.clone().multiply(local ? frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix) : frameShift).decompose(cell.position,cell.quaternion,cell.scale);
       if (local?.poses) {
         const meshes = [...slot.registry.values()].flatMap(r => r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0);
