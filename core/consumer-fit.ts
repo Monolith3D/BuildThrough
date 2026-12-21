@@ -403,7 +403,7 @@ export function cellQuatAt(stepIdx: number, vi: number) {
   return cq;
 }
 export function inFocus(k: string, si?: number) {
-  const fx = resolvedFocusSet(SEQUENCE_STATE.SEQ, si == null ? CURSOR_STATE.cur : si, SEQUENCE_STATE.seqRev, !!ST.coverRender);
+  const fx = resolvedFocusSet(SEQUENCE_STATE.SEQ, si == null ? CURSOR_STATE.cur : si, SEQUENCE_STATE.seqRev, !!ST.coverRender, MODEL_STATE.smartObjectDescriptors);
   return !fx.size || fx.has(k) || groupsOf(k).some(g => fx.has(g));
 }
 function framingDiffersAt(fromStep: number, toStep: number, camFrom: CameraPose, camTo: CameraPose) {
@@ -411,8 +411,8 @@ function framingDiffersAt(fromStep: number, toStep: number, camFrom: CameraPose,
   if (camFrom.pos.distanceTo(camTo.pos) > tol || camFrom.target.distanceTo(camTo.target) > tol) return true;
   if (!Number.isInteger(fromStep) || !Number.isInteger(toStep) || fromStep === toStep) return false;
   const cover = !!ST.coverRender;
-  const from = resolvedFocusSet(SEQUENCE_STATE.SEQ, fromStep, SEQUENCE_STATE.seqRev, cover);
-  const to = resolvedFocusSet(SEQUENCE_STATE.SEQ, toStep, SEQUENCE_STATE.seqRev, cover);
+  const from = resolvedFocusSet(SEQUENCE_STATE.SEQ, fromStep, SEQUENCE_STATE.seqRev, cover, MODEL_STATE.smartObjectDescriptors);
+  const to = resolvedFocusSet(SEQUENCE_STATE.SEQ, toStep, SEQUENCE_STATE.seqRev, cover, MODEL_STATE.smartObjectDescriptors);
   return from.size !== to.size || [...from].some(k => !to.has(k));
 }
 export function focusFitSamples(stepIdx: number, vi: number): FitSamplesResult {

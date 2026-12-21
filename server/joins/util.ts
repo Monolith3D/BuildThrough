@@ -1,3 +1,4 @@
+import { descriptorFields } from '../../core/smart-descriptor.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -135,6 +136,7 @@ export function threadPartners(project: Project, fastener: string): string[] {
 
 type Cells = Record<string, Record<string, string>>;
 interface Descriptor {
+  focusTwinOf?: string;
   role?: 'build' | 'narration';
   kind?: string;
   extends?: string;
@@ -155,8 +157,7 @@ export function smartDescriptors(project: Pick<Project, 'dataset' | 'root'>): Re
   return out;
 }
 export function smartDescriptor(project: Pick<Project, 'dataset' | 'root'>, id: string): Descriptor | null {
-  const all = smartDescriptors(project), own = all[id];
-  return !own ? null : own.extends && all[own.extends] ? { ...all[own.extends], ...own } : own;
+  return descriptorFields(smartDescriptors(project), id);
 }
 export function smartExists(project: Pick<Project, 'dataset' | 'root'>, id: string, sample: Pick<Sample, 'params'>): boolean {
   const d = smartDescriptor(project, id);

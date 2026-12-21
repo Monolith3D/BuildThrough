@@ -8,6 +8,7 @@ import type { Problem } from '../../server/joins/model.ts';
 import type { Project, Occurrence, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
+import { resolvedFocusSet } from '../../core/view-link.js';
 import { timelineStepMovingTargets, hydrateTimelineRuntime, timelineRecord } from '../../core/stage-timeline.js';
 import type { TimelineSequence } from '../../core/stage-timeline.js';
 function fixture(visible: boolean, membership: 'on' | 'off' = 'on') {
@@ -113,4 +114,44 @@ test('initial presence survives a first raw row absent from the object build', (
  const c=compileGraph(model);assert.deepEqual(c.errors,[]);const seq=(c.doc as unknown as {seq:TimelineSequence}).seq;hydrateTimelineRuntime(seq);const stage=Object.values(seq.stageTimelines??{})[0];assert.ok(stage);
  const index=seq.steps.findIndex(s=>s.key==='js_fit'),entry=timelineRecord(seq,index);assert.ok(entry);assert.ok(entry.start.visible.includes('belt|belt'));assert.ok(!timelineStepMovingTargets(seq,index).includes('belt|belt'));
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('shared state cameras follow only the declared visible replacement in that build', () => {
+    for (const mode of ['both', 'on', 'off', 'unrelated', 'absent', 'overlap']) {
+        const f = fixture(false);
+        try {
+            const file = path.join(f.root, 'smart.json');
+            const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { descriptors: Record<string, Record<string, unknown>> };
+            doc.descriptors['test/alternate'] = {
+                ...doc.descriptors['test/belt'], buildCells: { mode: mode === 'overlap' ? { on: 'need', off: 'need' } : { off: 'need' } },
+                focusTwinOf: mode === 'unrelated' ? 'test/other' : 'test/belt',
+            };
+            fs.writeFileSync(file, JSON.stringify(doc));
+            f.graph.joins.unshift({ id: 'alternate', verb: 'smart', descriptor: 'test/alternate', initial: 'staged', chapter: 'Install' });
+            const route = f.graph.joins.find(j => j.id === 'route');
+            assert.ok(route?.sets);
+            route.sets['alternate'] = 'routed';
+            const camera = { focus: [{ result: 'belt' }], reason: 'Follow the active belt' };
+            const id = mode === 'absent' ? 'fit' : 'route';
+            Object.assign((f.graph.presentation.steps ??= {})[id] ??= {}, { camera });
+            const selected = f.project.samples.filter(s => !['on', 'off'].includes(mode) || s.key === mode);
+            const c = compileGraph(buildModel(f.project, f.graph, selected));
+            const seq = (c.doc as unknown as { seq: TimelineSequence }).seq;
+            const stage = Object.values(seq.stageTimelines ?? {})[0];
+            assert.ok(stage);
+            if (mode === 'absent' || mode === 'unrelated' || mode === 'overlap') {
+                assert.ok(c.errors.some(p => p.code === 'FOCUS_HIDDEN' && p.sample === 'off'), mode);
+                continue;
+            }
+            assert.deepEqual(c.errors, [], mode + ': ' + JSON.stringify(c.errors));
+            assert.deepEqual(seq.steps.find(s => s.key === 'js_route')?.focus, ['belt|belt']);
+            const index = seq.steps.findIndex(s => s.key === 'js_route');
+            const targets = resolvedFocusSet(seq, index, 0, false, doc);
+            const visible = stage.smartObjects?.filter(s => targets.has(s.kind + '|' + s.id) && Object.hasOwn(s.stepStates, 'js_route'));
+            assert.deepEqual(visible?.map(s => s.id).sort(), mode === 'on' ? ['belt'] : mode === 'off' ? ['alternate'] : ['alternate', 'belt']);
+            if (mode === 'on') assert.deepEqual(stage.smartObjects?.map(s => s.id), ['belt']);
+        } finally {
+            fs.rmSync(f.root, { recursive: true, force: true });
+        }
+    }
 });

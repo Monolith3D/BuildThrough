@@ -1,8 +1,10 @@
+import { descriptorFields } from './smart-descriptor.js';
+import { cellSelected } from './matrix-selection-domain.js';
 import * as THREE from 'three';
 import { ISO } from './constants.js';
 import { at } from './checked.js';
 import { cartAtomsAt, cartIndex } from './carts.js';
-import { groupMemberIndex, segmentSetMembers } from './stage-timeline.js';
+import { groupMemberIndex, segmentSetMembers, smartObjectTarget, type SmartObjectRecord } from './stage-timeline.js';
 
 type OrientationLinkTransform = 'identity' | 'mirror-yz';
 export interface CameraView {
@@ -35,10 +37,10 @@ interface ViewSegment {
 interface ViewSequence {
   steps?: ViewStep[];
   groups?: Array<{ id?: string; cfgExclude?: boolean }>;
-  stageTimelines?: Record<string, { segments?: ViewSegment[] }>
+  stageTimelines?: Record<string, { segments?: ViewSegment[]; smartObjects?: SmartObjectRecord[] }>
 }
 
-const focusCache = new WeakMap<object, { revision: number; stepsLength: number; byStep: Map<number, ReadonlySet<string>>; byCover: Map<number, ReadonlySet<string>> }>();
+const focusCache = new WeakMap<object, { revision: number; descriptors: unknown; stepsLength: number; byStep: Map<number, ReadonlySet<string>>; byCover: Map<number, ReadonlySet<string>> }>();
 const validStepIndex = (steps: ViewStep[] | null | undefined, i: number): steps is ViewStep[] => Array.isArray(steps) && Number.isInteger(i) && i >= 0 && i < steps.length;
 const cleanFocus = (list: unknown): string[] => Array.isArray(list) ? [...new Set(list.filter((v): v is string => typeof v === 'string' && v.length > 0))] : [];
 const coverOf = (step: ViewStep | null | undefined): StepCover | null => step?.cover && typeof step.cover === 'object' && !Array.isArray(step.cover) ? step.cover : null;
@@ -166,13 +168,35 @@ export function focusOrigin(steps: ViewStep[] | null | undefined, stepIdx: numbe
   return { kind: 'none', sourceIdx: -1 };
 }
 
-export function resolvedFocusSet(sequence: ViewSequence | null | undefined, stepIdx: number, revision = 0, cover = false): ReadonlySet<string> {
+type FocusObject = Pick<SmartObjectRecord, 'kind' | 'id' | 'descriptor'>;
+
+interface FocusDescriptor {
+  extends?: string;
+  focusTwinOf?: string;
+  buildCells?: Record<string, Record<string, string>>;
+}
+
+export function focusReplacements(source: FocusObject, active: readonly FocusObject[], table: Record<string, FocusDescriptor>): string[] {
+  if (!source.descriptor || active.some(r => r.descriptor === source.descriptor && smartObjectTarget(r) !== smartObjectTarget(source))) return [];
+  const matches = active.filter(r => r.kind === source.kind && r.descriptor !== source.descriptor && descriptorFields(table, r.descriptor)?.focusTwinOf === source.descriptor);
+  const twin = matches[0];
+  if (matches.length !== 1 || !twin) return [];
+  const original = descriptorFields(table, source.descriptor)?.buildCells;
+  const replacement = descriptorFields(table, twin.descriptor)?.buildCells;
+  const exclusive = Object.entries(original ?? {}).some(([axis, marks]) => {
+    const required = Object.keys(marks).filter(code => marks[code] === 'need');
+    return required.length > 0 && required.every(code => !cellSelected(replacement?.[axis], code));
+  });
+  return exclusive ? [smartObjectTarget(twin)] : [];
+}
+
+export function resolvedFocusSet(sequence: ViewSequence | null | undefined, stepIdx: number, revision = 0, cover = false, descriptors?: unknown): ReadonlySet<string> {
   if (!sequence || typeof sequence !== 'object') return new Set();
   const steps = Array.isArray(sequence.steps) ? sequence.steps : [];
   const rev = Number.isFinite(Number(revision)) ? Number(revision) : 0;
   let cache = focusCache.get(sequence);
-  if (!cache || cache.revision !== rev || cache.stepsLength !== steps.length) {
-    cache = { revision: rev, stepsLength: steps.length, byStep: new Map(), byCover: new Map() };
+  if (!cache || cache.revision !== rev || cache.descriptors !== descriptors || cache.stepsLength !== steps.length) {
+    cache = { revision: rev, descriptors, stepsLength: steps.length, byStep: new Map(), byCover: new Map() };
     focusCache.set(sequence, cache);
   }
   const bucket = cover ? cache.byCover : cache.byStep;
@@ -195,6 +219,17 @@ export function resolvedFocusSet(sequence: ViewSequence | null | undefined, step
     if (cartIndex(seq).has(setId)) {
       const atoms = groupMemberIndex(sequence as Parameters<typeof groupMemberIndex>[0]);
       cartAtomsAt(seq, setId, stepKey(steps[index])).flatMap(a => atoms.get(a) || [a]).forEach(m => resolved.add(m));
+    }
+  }
+  const table = (descriptors as { descriptors?: Record<string, FocusDescriptor> } | null)?.descriptors;
+  const records = sequence.stageTimelines?.[stepStageKey(steps[index])]?.smartObjects;
+  if (table && records?.length && resolved.size) {
+    const origin = focusOrigin(steps, index, cover);
+    const key = stepKey(steps[origin.sourceIdx]);
+    const active = records.filter(r => Object.hasOwn(r.stepStates, key));
+    const sources = records.filter(r => resolved.has(smartObjectTarget(r)));
+    for (const source of sources) {
+      for (const twin of focusReplacements(source, active, table)) resolved.add(twin);
     }
   }
   bucket.set(index, resolved);

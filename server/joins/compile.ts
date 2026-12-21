@@ -17,12 +17,12 @@ import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
 import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { Snapshot } from './timeline.ts';
-import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartTarget } from './util.ts';
+import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartDescriptors, smartTarget } from './util.ts';
 import { type Vec3, isZero, len, roundVec, sub } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
 import { type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
 export { beatsOf } from './operations.ts';
-const { resolveStepFocus } = await import('../../core/view-link.js');
+const { focusReplacements, resolveStepFocus } = await import('../../core/view-link.js');
 
 const SEQUENCE_FORMAT = 'monolith-sequence-doc-v2';
 const BEAT_MS = 500;
@@ -1177,7 +1177,17 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         }
         return views.size ? [...views] : tokens;
       });
-      lintFocus(errors, focusHidden, join.id, cover, refs, shownByStep.get(beatKey) ?? shownByStep.get(step.key), membersOf, stepSamples.get(step.key), sm => {
+      const active = Object.keys(join.sets ?? {}).flatMap(id => {
+        const j = byId.get(id);
+        if (j?.verb !== 'smart' || !j.descriptor) return [];
+        return [{ id, descriptor: j.descriptor, kind: smartDescriptor(model.project, j.descriptor)?.kind ?? 'smart' }];
+      });
+      const targets = refs.map(tokens => {
+        const source = active.find(r => tokens.includes(smartTarget(r.kind, r.id)));
+        if (!source) return tokens;
+        return [...tokens, ...focusReplacements(source, active, smartDescriptors(model.project))];
+      });
+      lintFocus(errors, focusHidden, join.id, cover, targets, shownByStep.get(beatKey) ?? shownByStep.get(step.key), membersOf, stepSamples.get(step.key), sm => {
         const sc = scenes.states.get(sm)?.get(step.key);
         return sc ? { has: sc.hasStart } : undefined;
       });
