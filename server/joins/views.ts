@@ -291,14 +291,21 @@ export function applyStepViews(entries: readonly ViewEntry[], home: string = DEF
     const pref = preferences.chapters?.[String(rows[0]?.join.chapter ?? rows[0]?.step['group'] ?? '')];
     const candidates = coverChoices(pref?.cover);
     const selected = rows.filter(e => candidates.length ? candidates.some(c => c.join === e.join.id && (c.scene === 'copies') === !!e.copies) : !!e.camera?.cover && !e.copies);
-    const choices = [...new Map(selected.map(e => [e.join.id, e])).values()];
-    if (!choices.length && !pref?.cover) continue;
-    if (!choices.length || (!candidates.length && choices.length !== 1)) {
+    if (!selected.length && !pref?.cover) continue;
+    if (!selected.length || (!candidates.length && selected.some(e => e.join.id !== selected[0]?.join.id))) {
       problems.push({ code: 'COVER_NOT_ADMITTED', message: `chapter ${String(st)} needs an admitted finish scene for a cover candidate` });
       continue;
     }
     const admitted = new Set<string>();
-    for (const chosen of choices) {
+    const later = new Map<string, Set<string>>();
+    for (const chosen of selected.reverse()) {
+      const samples = admissionByKey.get(String(chosen.step['key'] ?? ''));
+      if (preferences.admission && !samples?.length) continue;
+      if (!samples && later.has(chosen.join.id)) continue;
+      const seen = into(later, chosen.join.id, () => new Set<string>());
+      const overlaps = samples?.some(sample => seen.has(sample));
+      for (const sample of samples ?? []) seen.add(sample);
+      if (overlaps) continue;
       chosen.step['isStageThumbnail'] = true;
       const own = chosen.camera?.cover ?? (chosen.copies ? entries.find(e => e.join.id === chosen.join.id && e.camera?.cover)?.camera?.cover : undefined);
       const leaf = (chosen.step['cover'] ?? {}) as Json;
@@ -308,7 +315,7 @@ export function applyStepViews(entries: readonly ViewEntry[], home: string = DEF
         if (v) leaf['views'] = { '0': { ...(Array.isArray(v) ? { r: v } : v), z: own.zoom } };
       }
       if (Object.keys(leaf).length) chosen.step['cover'] = leaf;
-      for (const sample of admissionByKey.get(String(chosen.step['key'] ?? '')) ?? []) admitted.add(sample);
+      for (const sample of samples ?? []) admitted.add(sample);
     }
     for (const sample of new Set(rows.flatMap(e => admissionByKey.get(String(e.step['key'] ?? '')) ?? []))) {
       if (!admitted.has(sample)) problems.push({ code: 'COVER_NOT_ADMITTED', sample, message: `chapter ${String(st)} has no admitted cover candidate in ${sample}` });

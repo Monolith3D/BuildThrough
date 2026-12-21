@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { ViewEntry } from '../../server/joins/views.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-covers-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -123,4 +124,38 @@ test('chapter cover alternatives use admitted teaching or completed-copy scenes'
   const without=entries.slice(1).map(e=>({...e,step:{...e.step}}));
   assert.deepEqual(applyStepViews(without,'HOME',{chapters,admission:admission.slice(1)}),[]);
   assert.deepEqual(without.map(e=>e.step['isStageThumbnail']),[undefined,true]);
+});
+
+test('each configuration gets the last admitted scene of a chapter cover join', async () => {
+  const { applyStepViews } = await import('../../server/joins/views.ts');
+  for (const explicit of [true, false]) {
+    const entries = ['first', 'finish', 'alternate'].map((key): ViewEntry => ({
+      step: { key, stageId: 'bench', group: 'Prepare' },
+      join: { id: 'assemble', chapter: 'Prepare' }, follower: false,
+      camera: { cover: { view: 'FRONT' } },
+    }));
+    const admission = [
+      { key: 'first', samples: ['a'] }, { key: 'finish', samples: ['a'] }, { key: 'alternate', samples: ['b'] },
+    ];
+    const chapters = explicit ? { Prepare: { cover: 'assemble' } } : undefined;
+    assert.deepEqual(applyStepViews(entries, 'HOME', { chapters, admission }), []);
+    assert.deepEqual(entries.map(e => e.step['isStageThumbnail']), [undefined, true, true]);
+    for (const entry of entries.slice(1)) assert.ok(entry.step['cover']);
+  }
+});
+
+test('a shared scene cannot replace a later finish in a configuration that plays both', async () => {
+  const { applyStepViews } = await import('../../server/joins/views.ts');
+  const chapters = { Prepare: { cover: 'assemble' } };
+  const makeEntries = () => ['shared', 'finish'].map((key): ViewEntry => ({
+    step: { key, stageId: 'bench', group: 'Prepare' }, join: { id: 'assemble' }, follower: false,
+  }));
+  const admission = [{ key: 'shared', samples: ['a', 'b'] }, { key: 'finish', samples: ['b'] }];
+  const entries = makeEntries();
+  const problems = applyStepViews(entries, 'HOME', { chapters, admission });
+  assert.deepEqual(problems.map(p => [p.code, p.sample]), [['COVER_NOT_ADMITTED', 'a']]);
+  assert.deepEqual(entries.map(e => e.step['isStageThumbnail']), [undefined, true]);
+  const unscoped = makeEntries();
+  assert.deepEqual(applyStepViews(unscoped, 'HOME', { chapters }), []);
+  assert.deepEqual(unscoped.map(e => e.step['isStageThumbnail']), [undefined, true]);
 });
