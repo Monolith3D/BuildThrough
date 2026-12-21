@@ -30,7 +30,7 @@ import { withLock } from './locks.ts';
 import { openPlaybackRig } from './mesh_library.ts';
 import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, baseRefs, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeCovers, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, physicalOf, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
 import { playedOverlaps } from './played_overlap.ts';
-import { type PatchCache, type PatchDeps, buildPatchCache, tryIncrementalBuild, validPatchCache, writePatchCache } from './patch.ts';
+import { type PatchCache, type PatchDeps, type PatchSequenceSource, buildPatchCache, supportsPatchCache, tryIncrementalBuild, validPatchCache, writePatchCache } from './patch.ts';
 import { type Params, type Project, type Sample, BUILDER_ROOT, Unevaluated, covered, familyLabel, fileStamp, guideSamples, hardwareOf, loadProject, matrixFileOf, modelsAt, paramsKey, pickSamples, registryRow, rowFolder } from './project.ts';
 import { backgroundProofEnabled, proofIdle, proofQueue, runProof, scheduleProof } from './proof.ts';
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
@@ -213,9 +213,10 @@ const patchDepsOf = (project: Project): PatchDeps => ({
   validateSequence,
 });
 
-type BaselineUse = 'verify' | 'build';
-function buildCacheScope(project: Project, dataset: string, graph: Graph, requested: ReturnType<typeof parseScope>, allSamples: readonly Sample[]): AuthoringScope | null {
-  const valid = validPatchCache(project, dataset, graph, storedGraphSha(dataset), allSamples);
+type BaselineUse = 'verify' | 'build' | 'compile';
+function buildCacheScope(project: Project, dataset: string, graph: Graph, requested: ReturnType<typeof parseScope>, allSamples: readonly Sample[], source: PatchSequenceSource = 'served'): AuthoringScope | null {
+  const valid = validPatchCache(project, dataset, graph, storedGraphSha(dataset), allSamples, source);
+  if (source === 'store' && valid?.beforeGraph.rev === graph.rev) return null;
   return valid ? computeSpatialScope(project, valid.beforeGraph, graph, { requested, reason: 'build-cache-impact' }) : null;
 }
 
@@ -224,8 +225,8 @@ function resolveBaselineScope(project: Project, dataset: string, graph: Graph, r
   const full = (reason: string): AuthoringScope => computeSpatialScope(project, null, graph, { requested: 'full', reason });
   if (requested === 'full') return full('explicit-full');
   const allSamples = guideSamples(project, graph.covers);
-  if (use === 'build') {
-    const cached = buildCacheScope(project, dataset, graph, requested, allSamples);
+  if (use === 'build' || use === 'compile') {
+    const cached = buildCacheScope(project, dataset, graph, requested, allSamples, use === 'compile' ? 'store' : 'served');
     if (cached) return cached;
   }
   const baseline = readScopeBaseline(dataset);
@@ -1281,8 +1282,14 @@ async function handleCompile(project: Project, dataset: string, graph: Graph, pi
     return { rev, regenerated: true, ...(req['report'] === 'full' ? regenerated.meta : compileSummary(regenerated.meta)) };
   }
   for (const flag of ['arrivals', 'sizes'] as const) if (req[flag] !== undefined && typeof req[flag] !== 'boolean') refuse('BAD_SHAPE', `compile ${flag} is true or false`);
-  const scope = resolveBaselineScope(project, dataset, graph, req);
-  const built = await compileNow(project, graph, timings, { keep: true, scope, ...(onProgress ? { onProgress } : {}), ...(req['arrivals'] !== false ? { arrivals: 'all' as const } : {}) });
+  const scope = resolveBaselineScope(project, dataset, graph, req, 'compile');
+  const canTryPatch = scope.mode === 'scoped' || scope.reason === 'chained-motion';
+  const patched = canTryPatch ? await tryIncrementalBuild(project, dataset, graph, pinnedGraphSha, scope, timings, patchDepsOf(project), 'store') : null;
+  const effectiveScope = patched?.scope ?? scope;
+  const compileOpts = { keep: true as const, scope: effectiveScope, ...(onProgress ? { onProgress } : {}), ...(req['arrivals'] !== false ? { arrivals: 'all' as const } : {}) };
+  const built = patched
+    ? await finishCompileNow(project, graph, patched.guide, patched.doc, proofInputIdentity(project), timings, compileOpts)
+    : await compileNow(project, graph, timings, compileOpts);
   if (req['sizes'] === true && req['write'] === false) refuse('BAD_SHAPE', 'compile sizes: true writes the size playback, so it needs write');
   const sizes = req['sizes'] === true ? await sizesNow(project, graph, timings, built, false) : null;
   const paths = storePaths(dataset);
@@ -1295,10 +1302,13 @@ async function handleCompile(project: Project, dataset: string, graph: Graph, pi
     writeOutput(paths.report, summary);
     if (sizes) writeOutput(sizeFile, sizes.doc);
     appendReportReceipt(paths.history, 'compile', graph.rev, pinnedGraphSha, summary);
-    if (scope.mode === 'full' && !project.space.dimensions.length) writePatchCache(dataset, buildPatchCache(project, graph, pinnedGraphSha, built.doc, built.guide));
+    if (supportsPatchCache(guideSamples(project, graph.covers))) {
+      const seqSha = sha256(graphText(built.doc));
+      writePatchCache(dataset, patched ? { ...patched.cache, graphSha: pinnedGraphSha, sequenceSha: seqSha } : buildPatchCache(project, graph, pinnedGraphSha, built.doc, built.guide, seqSha));
+    }
   });
   timings['write'] = ms(t4);
-  return { rev: graph.rev, scope: scope.report(), sequence: req['write'] !== false ? paths.sequence : null, ...(sizes ? { sizePlayback: sizeFile } : {}), ...(req['report'] === 'full' ? built.meta : summary) };
+  return { rev: graph.rev, scope: effectiveScope.report(), sequence: req['write'] !== false ? paths.sequence : null, ...(sizes ? { sizePlayback: sizeFile } : {}), ...(req['report'] === 'full' ? built.meta : summary) };
 }
 
 async function handleEvaluate(project: Project, dataset: string, req: Request, timings: Record<string, number>): Promise<Json> {
@@ -1559,14 +1569,16 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       case 'build': {
         requireRev(req, graph, 'build');
         const scope = resolveBaselineScope(project, dataset, graph, req, 'build');
-        const patched = scope.mode === 'scoped' ? await tryIncrementalBuild(project, dataset, graph, pinnedGraphSha, scope, timings, patchDepsOf(project)) : null;
+        const canTryPatch = scope.mode === 'scoped' || scope.reason === 'chained-motion';
+        const patched = canTryPatch ? await tryIncrementalBuild(project, dataset, graph, pinnedGraphSha, scope, timings, patchDepsOf(project)) : null;
+        const effectiveScope = patched?.scope ?? scope;
         const compiledNow = patched
-          ? await finishCompileNow(project, graph, patched.guide, patched.doc, proofInputIdentity(project), timings, { scope })
-          : await compileNow(project, graph, timings, { scope });
+          ? await finishCompileNow(project, graph, patched.guide, patched.doc, proofInputIdentity(project), timings, { scope: effectiveScope })
+          : await compileNow(project, graph, timings, { scope: effectiveScope });
         const built = { ...compiledNow, sizes: req['sizes'] === false ? null : await sizesNow(project, graph, timings, compiledNow, true), patchCache: patched?.cache };
         const marker = path.join(storePaths(dataset).dir, 'authority.json');
         const autoAdopt = fs.existsSync(marker) ? undefined : { marker, authority: { format: 'monolith-join-authority-v1', dataset, sequence: `${areaFolderRel('sequence')}${dataset}.json`, adoptedRev: graph.rev, adoptedAt: new Date().toISOString(), replaces: null } };
-        return answer({ rev: graph.rev, scope: scope.report(), ...await writeSequenceNow(dataset, graph, built, timings, autoAdopt, req['sizes'] === false ? sizePlaybackFile(project) : undefined, scope) });
+        return answer({ rev: graph.rev, scope: effectiveScope.report(), ...await writeSequenceNow(dataset, graph, built, timings, autoAdopt, req['sizes'] === false ? sizePlaybackFile(project) : undefined, effectiveScope) });
       }
       default: refuse('UNKNOWN_OP', `unknown op ${op}`, { alternatives: [...OPS.read, ...OPS.write] });
     }
@@ -1665,7 +1677,7 @@ async function writeSequenceNow(dataset: string, graph: Graph, built: { doc: Jso
         appendReportReceipt(paths.history, 'compile', graph.rev, graphSha256, summary);
         atomicWriteFile(paths.sequence, Object.hasOwn(built.doc, '_rev') && built.doc['_rev'] === graph.rev ? writtenText : graphText(built.doc), { sync: true });
         atomicWriteFile(target, writtenText, { sync: true });
-        if (!project.space.dimensions.length) writePatchCache(dataset, built.patchCache ? { ...built.patchCache, graphSha: graphSha256, sequenceSha: writtenSha } : buildPatchCache(project, graph, graphSha256, written, built.guide, writtenSha));
+        if (supportsPatchCache(guideSamples(project, graph.covers))) writePatchCache(dataset, built.patchCache ? { ...built.patchCache, graphSha: graphSha256, sequenceSha: writtenSha } : buildPatchCache(project, graph, graphSha256, written, built.guide, writtenSha));
         if (built.sizes) writeOutput(built.sizes.file, built.sizes.doc);
         else if (clearSizesFile) rmIfFile(clearSizesFile);
         const wroteMarker = !!adopting && !fs.existsSync(adopting.marker);

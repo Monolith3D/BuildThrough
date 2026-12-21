@@ -784,7 +784,9 @@ test('incremental patched build matches full build SHA-256 byte-for-byte across 
       const patched = await h.run({ op: 'build', expectedRev: h.rev(), sizes: false });
       assert.equal(patched.ok, true, `${name} patched build failed: ${JSON.stringify(patched.problems ?? patched.error)}`);
       assert.equal(patched.scope?.mode, 'scoped', `${name} should build in scoped mode`);
-      assert.equal(patched.scope?.impactedBuilds, 2, `${name} should scope to 2 of 4 builds`);
+      const expectedBuilds = name.startsWith('set-teaching') || name === 'edit-distance' ? 4 : 2;
+      assert.equal(patched.scope?.impactedBuilds, expectedBuilds, `${name} should report the number of builds checked`);
+      assert.equal(dig(patched, 'coverage', 'builds'), expectedBuilds);
       assert.notEqual(patched.ms['patch'], undefined, `${name} should use incremental patch`);
       const patchedSha = h.sha();
       const full = await h.run({ op: 'build', expectedRev: h.rev(), scope: 'full', sizes: false });
