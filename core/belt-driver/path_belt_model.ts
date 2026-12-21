@@ -45,6 +45,7 @@ interface PathBeltState {
 
 export interface PathBeltDescriptor {
   kind: 'belt';
+  focusTwinOf?: string;
   model: typeof PATH_BELT_MODEL;
   label?: string;
   topology: PathBeltTopology;
@@ -71,7 +72,7 @@ const isVec2 = (value: unknown): value is Vec2 => Array.isArray(value) && value.
 function fail(message: string): never { throw new PathBeltError(message); }
 function check(condition: boolean, message: string): asserts condition { if (!condition) fail(message); }
 const FIELD_SETS = {
-  root: new Set(['kind', 'model', 'label', 'topology', 'teethSide', 'plane', 'materialLengthMm', 'nodes', 'commonRadius', 'carriers', 'pulleyComponents', 'states', 'placement', 'appearance', 'buildCells', 'provenance', 'stateNotes', 'selection', 'modelOverrides', 'extends']),
+  root: new Set(['kind', 'model', 'label', 'topology', 'teethSide', 'plane', 'materialLengthMm', 'nodes', 'commonRadius', 'carriers', 'pulleyComponents', 'states', 'placement', 'appearance', 'buildCells', 'focusTwinOf', 'provenance', 'stateNotes', 'selection', 'modelOverrides', 'extends']),
   plane: new Set(['zMm', 'widthMm']),
   node: new Set(['id', 'centreMm', 'radiusMm', 'wrap', 'follows']),
   follows: new Set(['carrier', 'axes']),
@@ -96,6 +97,7 @@ export function validatePathBeltDescriptor(value: unknown, label = 'descriptor')
   const root = strictRecord(value, FIELD_SETS.root, label);
   check(root.model === PATH_BELT_MODEL, `${label}.model must be ${PATH_BELT_MODEL}`);
   check(root.kind === 'belt', `${label}.kind must be belt`);
+  check(root.focusTwinOf === undefined || (typeof root.focusTwinOf === 'string' && !!root.focusTwinOf.trim()), `${label}.focusTwinOf must name a descriptor`);
   check(root.extends === undefined, `${label}.extends is not supported: a path belt is self-contained`);
   check(root.topology === 'open' || root.topology === 'closed', `${label}.topology must be open or closed`);
   const closed = root.topology === 'closed';
@@ -231,6 +233,7 @@ export function validatePathBeltDescriptor(value: unknown, label = 'descriptor')
   }
   return {
     kind: 'belt', model: PATH_BELT_MODEL,
+    ...(root.focusTwinOf !== undefined ? { focusTwinOf: root.focusTwinOf } : {}),
     ...(typeof root.label === 'string' ? { label: root.label } : {}),
     topology: root.topology,
     ...(root.teethSide !== undefined ? { teethSide: root.teethSide } : {}),

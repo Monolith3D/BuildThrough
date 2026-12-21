@@ -183,11 +183,11 @@ export function focusReplacements(source: FocusObject, active: readonly FocusObj
   if (matches.length !== 1 || !twin) return [];
   const original = descriptorFields(table, source.descriptor)?.buildCells;
   const replacement = descriptorFields(table, twin.descriptor)?.buildCells;
-  const exclusive = Object.entries(original ?? {}).some(([axis, marks]) => {
+  const excludes = (a: FocusDescriptor['buildCells'], b: FocusDescriptor['buildCells']) => Object.entries(a ?? {}).some(([axis, marks]) => {
     const required = Object.keys(marks).filter(code => marks[code] === 'need');
-    return required.length > 0 && required.every(code => !cellSelected(replacement?.[axis], code));
+    return required.length > 0 && required.every(code => !cellSelected(b?.[axis], code));
   });
-  return exclusive ? [smartObjectTarget(twin)] : [];
+  return excludes(original, replacement) || excludes(replacement, original) ? [smartObjectTarget(twin)] : [];
 }
 
 export function resolvedFocusSet(sequence: ViewSequence | null | undefined, stepIdx: number, revision = 0, cover = false, descriptors?: unknown): ReadonlySet<string> {

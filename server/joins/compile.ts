@@ -22,7 +22,7 @@ import { type Vec3, isZero, len, roundVec, sub } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
 import { type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
 export { beatsOf } from './operations.ts';
-const { focusReplacements, resolveStepFocus } = await import('../../core/view-link.js');
+const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../../core/view-link.js');
 
 const SEQUENCE_FORMAT = 'monolith-sequence-doc-v2';
 const BEAT_MS = 500;
@@ -1163,6 +1163,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
 
   const membersOf = new Map(groups.map(g => [String(g['id']), (g['members'] as string[] | undefined) ?? []]));
   const focusHidden = new Set<string>();
+  const replacementAims = new Map<number, string[]>();
   const focusOf = (step: GuideStep, beatKey: string, cover = false, head = 0, headFocus?: Ref[]): string[] | undefined => {
     const join = byId.get(step.join);
     const camera = join ? resolvedCamera(cameraOf(graph, join)) : undefined;
@@ -1187,6 +1188,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         if (!source) return tokens;
         return [...tokens, ...focusReplacements(source, active, smartDescriptors(model.project))];
       });
+      if (!cover && targets.some((tokens, i) => tokens.length !== refs[i]?.length)) replacementAims.set(steps.length, targets.flat());
       lintFocus(errors, focusHidden, join.id, cover, targets, shownByStep.get(beatKey) ?? shownByStep.get(step.key), membersOf, stepSamples.get(step.key), sm => {
         const sc = scenes.states.get(sm)?.get(step.key);
         return sc ? { has: sc.hasStart } : undefined;
@@ -1342,7 +1344,9 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         });
         steps.push(out);
         stepByKey.set(beatKey, out);
-        const aim = focus === undefined && !follower && !explicit && !copies ? resolveStepFocus(steps, steps.length - 1) : [];
+        const inherited = focus === undefined && !follower && !explicit && !copies;
+        const origin = inherited ? focusOrigin(steps, steps.length - 1).sourceIdx : -1;
+        const aim = origin < 0 ? [] : replacementAims.get(origin) ?? resolveStepFocus(steps, origin);
         const unseen: Problem[] = [];
         if (aim.length && !focusHidden.has(join.id)) lintFocus(unseen, new Set(), join.id, false, [aim], shownByStep.get(beatKey) ?? shownByStep.get(step.key), membersOf, stepSamples.get(step.key), sm => {
           const sc = scenes.states.get(sm)?.get(step.key);

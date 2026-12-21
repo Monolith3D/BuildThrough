@@ -338,6 +338,8 @@ test('a shared camera follows its replacement only in the stage and state it was
   assert.deepEqual([...resolvedFocusSet(sequence, 1, 0, false, descriptor)], both);
   assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, true, descriptor)], []);
   assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, {})], initial);
+  const excluded = { descriptors: { ...descriptor.descriptors, primary: { buildCells: { mode: { b: 'out' } } } } };
+  assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, excluded)], both);
   const overlapping = { descriptors: { ...descriptor.descriptors, alternate: { extends: 'base', buildCells: { mode: { a: 'need', b: 'need' } } } } };
   assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, overlapping)], initial);
   sequence.stageTimelines.work.smartObjects.push(make('another', 'route', 'alternate'));

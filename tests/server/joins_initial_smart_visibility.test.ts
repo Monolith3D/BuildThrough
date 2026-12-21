@@ -134,6 +134,10 @@ test('shared state cameras follow only the declared visible replacement in that 
             const camera = { focus: [{ result: 'belt' }], reason: 'Follow the active belt' };
             const id = mode === 'absent' ? 'fit' : 'route';
             Object.assign((f.graph.presentation.steps ??= {})[id] ??= {}, { camera });
+            const next = normalizeJoin({ id: 'check', chapter: 'Install', verb: 'state', base: { result: 'route' }, sets: { belt: 'staged', alternate: 'staged' } }, []);
+            assert.ok(next);
+            f.graph.joins.push(next);
+            f.graph.presentation.steps.check = { title: 'Check the belt' };
             const selected = f.project.samples.filter(s => !['on', 'off'].includes(mode) || s.key === mode);
             const c = compileGraph(buildModel(f.project, f.graph, selected));
             const seq = (c.doc as unknown as { seq: TimelineSequence }).seq;
@@ -145,6 +149,8 @@ test('shared state cameras follow only the declared visible replacement in that 
             }
             assert.deepEqual(c.errors, [], mode + ': ' + JSON.stringify(c.errors));
             assert.deepEqual(seq.steps.find(s => s.key === 'js_route')?.focus, ['belt|belt']);
+            assert.ok(seq.steps.some(s => s.key === 'js_check' && s.focus === undefined));
+            assert.deepEqual(c.warnings.filter(p => p.code === 'FOCUS_HIDDEN' && p.join === 'check'), []);
             const index = seq.steps.findIndex(s => s.key === 'js_route');
             const targets = resolvedFocusSet(seq, index, 0, false, doc);
             const visible = stage.smartObjects?.filter(s => targets.has(s.kind + '|' + s.id) && Object.hasOwn(s.stepStates, 'js_route'));
