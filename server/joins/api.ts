@@ -216,6 +216,7 @@ const patchDepsOf = (project: Project): PatchDeps => ({
 type BaselineUse = 'verify' | 'build' | 'compile';
 function buildCacheScope(project: Project, dataset: string, graph: Graph, requested: ReturnType<typeof parseScope>, allSamples: readonly Sample[], source: PatchSequenceSource = 'served'): AuthoringScope | null {
   const valid = validPatchCache(project, dataset, graph, storedGraphSha(dataset), allSamples, source);
+  if (source === 'store' && valid?.beforeGraph.rev === graph.rev) return null;
   return valid ? computeSpatialScope(project, valid.beforeGraph, graph, { requested, reason: 'build-cache-impact' }) : null;
 }
 
@@ -1301,7 +1302,7 @@ async function handleCompile(project: Project, dataset: string, graph: Graph, pi
     writeOutput(paths.report, summary);
     if (sizes) writeOutput(sizeFile, sizes.doc);
     appendReportReceipt(paths.history, 'compile', graph.rev, pinnedGraphSha, summary);
-    if ((scope.mode === 'full' || patched) && supportsPatchCache(guideSamples(project, graph.covers))) {
+    if (supportsPatchCache(guideSamples(project, graph.covers))) {
       const seqSha = sha256(graphText(built.doc));
       writePatchCache(dataset, patched ? { ...patched.cache, graphSha: pinnedGraphSha, sequenceSha: seqSha } : buildPatchCache(project, graph, pinnedGraphSha, built.doc, built.guide, seqSha));
     }

@@ -766,8 +766,13 @@ export function computeSpatialScope(
     }
   }
   if (impactedSamples.length >= allSamples.length && impactedJoins.size >= allJoins.length) return full('scope-covers-all');
+  return scopedImpact({ reason, joins: impactedJoins, graphJoins, spatialJoins, samples: impactedSamples, totalJoins: allJoins.length, totalBuilds: allSamples.length });
+}
+
+export function scopedImpact(impact: Omit<AuthoringScope, 'mode' | 'families' | 'report'>): AuthoringScope {
+  const { reason, joins, graphJoins, spatialJoins, samples, totalJoins, totalBuilds } = impact;
   return {
-    mode: 'scoped', reason, joins: impactedJoins, graphJoins, spatialJoins, samples: impactedSamples, families: new Set(impactedSamples.map(s => s.family)), totalJoins: allJoins.length, totalBuilds: allSamples.length,
-    report: () => ({ mode: 'scoped', reason, impactedJoins: impactedJoins.size, totalJoins: allJoins.length, impactedBuilds: impactedSamples.length, totalBuilds: allSamples.length, graphJoins: graphJoins.size, spatialJoins: spatialJoins.size, joins: [...impactedJoins].sort(), builds: impactedSamples.map(s => s.label) }),
+    ...impact, mode: 'scoped', families: new Set(samples.map(s => s.family)),
+    report: () => ({ mode: 'scoped', reason, impactedJoins: joins.size, totalJoins, impactedBuilds: samples.length, totalBuilds, graphJoins: graphJoins.size, spatialJoins: spatialJoins.size, joins: [...joins].sort(), builds: samples.map(s => s.label) }),
   };
 }

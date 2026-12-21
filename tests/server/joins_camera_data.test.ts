@@ -461,7 +461,7 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
 
 // Incremental patching (patch.ts) against a full compile: a scratch project with two identity classes on one join, a
 // camera linked to another join's view, and two option axes so a scoped build patches fewer configurations than exist.
-interface PatchRun { ok: boolean; rev?: number; ms: Record<string, number>; scope?: { mode: string; impactedBuilds: number; totalBuilds: number }; problems?: unknown; error?: unknown }
+interface PatchRun { coverage?: { builds: number }; ok: boolean; rev?: number; ms: Record<string, number>; scope?: { mode: string; impactedBuilds: number; totalBuilds: number }; problems?: unknown; error?: unknown }
 async function patchHarness(dataset: string, steps: Record<string, unknown>, vars?: Graph['vars'], chapters?: Record<string, unknown>, opts: { dimensions?: unknown[]; extraJoins?: Graph['joins']; extraParts?: { occId: string; geomId: string; name: string; group: string; x: number; z: number }[]; extraRows?: Record<string, unknown>[] } = {}) {
   const { handle } = await import('../../server/joins/api.ts');
   const { commitGraph, storePaths } = await import('../../server/joins/store.ts');
@@ -530,6 +530,7 @@ const sortedProblems = (list: unknown): string[] => ((list ?? []) as unknown[]).
 async function scopedThenFull(h: Awaited<ReturnType<typeof patchHarness>>) {
   const scoped = await h.build();
   assert.equal(scoped.ok, true, JSON.stringify(scoped.problems ?? scoped.error));
+  if (scoped.ms['patch'] !== undefined) assert.equal(scoped.scope?.impactedBuilds, scoped.coverage?.builds, 'reported scope matches the model that was checked');
   const scopedSha = h.sha(), scopedCache = h.cache();
   const full = await h.build(true);
   assert.equal(full.ok, true, JSON.stringify(full.problems ?? full.error));
@@ -792,6 +793,25 @@ test('dimensioned single-size-per-family projects patch across compile and build
   } finally { h.close(); }
 });
 
+test('a scoped compile that cannot patch refreshes the cache for the next edit', async () => {
+  const h = await patchHarness('patch-refresh', camSteps({ focus: [{ part: { occ: ['insert0'] } }] }));
+  try {
+    const compile = () => h.run({ op: 'compile', arrivals: false });
+    assert.equal((await compile()).ok, true);
+    const cache = h.cache();
+    (cache['checkedWarnings'] as unknown[]).push({ code: 'MOTION_BLOCKED', join: 'prep', sample: 'far=Y,side=B', message: 'Unavailable warning', warning: true });
+    h.writeCache(cache);
+    assert.equal((await h.write({ op: 'set-camera', id: 'prep', camera: { focus: [{ part: { occ: ['corner0', 'insert0'] } }] } })).ok, true);
+    const fallback = await compile();
+    assert.equal(fallback.ok, true);
+    assert.equal(fallback.scope?.mode, 'scoped');
+    assert.equal(fallback.ms['patch'], undefined);
+    assert.equal(h.cache()['rev'], fallback.rev);
+    assert.equal((await h.write({ op: 'set-text', id: 'prep', title: 'Update step B' })).ok, true);
+    assert.notEqual((await compile()).ms['patch'], undefined);
+  } finally { h.close(); }
+});
+
 test('text-or-view-only edits patch state joins and joins with standing per-sample FOCUS_HIDDEN errors on excluded builds', { timeout: 120_000 }, async () => {
   const steps = {
     ...camSteps({ focus: [{ part: { occ: ['insert0'] } }] }),
@@ -872,6 +892,13 @@ test('disjoint active-slice mechanical edit patches under downstream chained-mot
     const rFallback = await scopedThenFull(h);
     assert.equal(rFallback.scoped.ms['patch'], undefined, 'cross-stage pose-changing actuate falls back safely to full compile');
     assert.equal(rFallback.scopedSha, rFallback.fullSha, 'fallback sequence matches full compile byte-for-byte');
+
+    assert.equal((await h.write({ op: 'set-camera', id: 'only_a', camera: { focus: [{ result: 'rest' }] } })).ok, true);
+    assert.equal((await h.build(true)).ok, true);
+    assert.equal((await h.write({ op: 'edit', id: 'only_a', set: { inputs: [{ part: { occ: ['sa_item'] }, how: { kind: 'place', dir: '+z', distance: 18 } }] } })).ok, true);
+    const rest = await scopedThenFull(h);
+    assert.equal(rest.scoped.coverage?.builds ?? rest.scoped.scope?.totalBuilds, 4, 'rest cannot prove an isolated set of builds');
+    assert.equal(rest.scopedSha, rest.fullSha);
   } finally { h.close(); }
 });
 

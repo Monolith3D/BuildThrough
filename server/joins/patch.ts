@@ -10,7 +10,7 @@ import { type Graph, type Join, type Problem, type Ref, type ResolvedCamera, typ
 import { occTable, sharingParts } from './part_set.ts';
 import { type Project, type Sample, BUILDER_ROOT, guideSamples, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type Instance, type MechanicsModel, type SampleModel, looseInstanceProblems, resolveSelector, stateMove, structure, suppliedFormOf } from './resolve.ts';
-import { type AuthoringScope, graphDiff } from './scope.ts';
+import { type AuthoringScope, graphDiff, scopedImpact } from './scope.ts';
 import { graphAt, graphText, readSequenceRevision, storePaths } from './store.ts';
 import { atomicWriteFile, into, isRecord, pushTo, sha256 } from './util.ts';
 import { referencesOf, resolveMechanics } from './vars.ts';
@@ -218,39 +218,43 @@ function collectDirectParts(
   const parts = new Set<string>();
   const addSelector = (graph: Graph, sel: Selector): void => {
     for (const s of allSamples) for (const id of resolveSelector(project, graph, s, sel)) parts.add(id);
+    if (sel.seatedIn) addSelector(graph, sel.seatedIn);
     for (const sub of [...(sel.with ?? []), ...(sel.supplied ?? [])]) addSelector(graph, sub);
   };
   for (const raw of [beforeGraph, afterGraph]) {
     const graph = resolveMechanics(raw).graph;
     const byId = new Map<string, Join>(graph.joins.map(j => [j.id, j]));
     const seen = new Set<string>();
-    const walkJoin = (id: string, isDirect: boolean): boolean => {
+    const walkJoin = (id: string): boolean => {
       if (seen.has(id)) return true;
       seen.add(id);
       const j = byId.get(id);
-      if (!j || isRest(j)) return true;
-      if (isDirect && (j.context?.generator || j.verb === 'state' || j.motion?.when)) return false;
+      if (!j || isRest(j) || j.context?.generator || j.verb === 'smart' || j.verb === 'tool') return false;
+      const isDirect = directJoins.has(id);
+      if (isDirect && (j.verb === 'state' || j.motion?.when)) return false;
+      if (j.motion?.through) addSelector(graph, j.motion.through);
+      if (j.motion?.pivot) addSelector(graph, j.motion.pivot.part);
       for (const ref of baseRefs(j)) {
         if ('part' in ref) addSelector(graph, ref.part);
-        else if (!walkJoin(ref.result, false)) return false;
+        else if (!walkJoin(ref.result)) return false;
       }
       for (const sel of j.parts ?? []) addSelector(graph, sel);
       for (const input of j.inputs ?? []) {
         if (input.part) addSelector(graph, input.part);
         for (const sel of input.stack ?? []) addSelector(graph, sel);
-        if (input.result && !walkJoin(input.result, false)) return false;
+        if (input.result && !walkJoin(input.result)) return false;
       }
       if (isDirect) {
         const cam = cameraOf(graph, j);
         const refs = [...(cam?.focus ?? []), ...(cam?.cover?.focus ?? []), ...Object.values(cam?.heads ?? {}).flatMap(h => h.focus ?? [])];
         for (const ref of refs) {
           if ('part' in ref) addSelector(graph, ref.part);
-          else if (!walkJoin(ref.result, false)) return false;
+          else if (!walkJoin(ref.result)) return false;
         }
       }
       return true;
     };
-    for (const id of directJoins) if (!walkJoin(id, true)) return null;
+    for (const id of directJoins) if (!walkJoin(id)) return null;
   }
   const timelines = (((servedDoc['seq'] ?? {}) as Json)['stageTimelines'] ?? {}) as Record<string, Json>;
   const directStepKeys = new Set(cache.stepViews.filter(v => directJoins.has(v.join)).map(v => v.key));
@@ -917,7 +921,7 @@ export async function tryIncrementalBuild(
   if (!expanded) return null;
   const { samples: patchSamples, completeActiveSlice } = expanded;
 
-  const checkJoinsScope = scope.mode === 'scoped' ? scope.joins : splicePreview;
+  const checkJoinsScope = scope.mode === 'scoped' ? new Set([...scope.joins, ...splicePreview]) : splicePreview;
   const beforeRun = deps.checkSamples(beforeGraph, patchSamples, checkJoinsScope);
   const afterRun = deps.checkSamples(graph, patchSamples, checkJoinsScope, { base: beforeRun.base, text: beforeRun.text });
   if (!checkMechanicalInvariants(beforeRun.checked.model, afterRun.checked.model, structural.directJoins)) return null;
@@ -935,6 +939,7 @@ export async function tryIncrementalBuild(
   const forwardJoins = new Set(forward.map(f => f.join));
   const beforeForward = new Set(reverseAuthoringProblems(beforeGraph, j => suppliedFormOf(project, beforeGraph, j)).map(f => f.join));
   const { spliceJoins } = spliced;
+  if ([...spliceJoins].some(id => !checkJoinsScope.has(id))) return null;
   const freshLoose = looseInstanceProblems(afterRun.checked.model).filter(p => !forwardJoins.has(p.join));
   const beforeLoose = looseInstanceProblems(beforeRun.checked.model).filter(p => !beforeForward.has(p.join));
   const inSplice = (p: Problem): boolean => !!p.join && spliceJoins.has(p.join);
@@ -960,29 +965,15 @@ export async function tryIncrementalBuild(
     baseErrors: spliced.compiled.errors.filter(p => !VIEW_PROBLEM_CODES.has(p.code)), baseWarnings: spliced.compiled.warnings.filter(p => !VIEW_PROBLEM_CODES.has(p.code)),
     untitled: spliced.compiled.untitled, checkedErrors, checkedWarnings, loose, stats: spliced.compiled.stats, samples: sampleHashes(allSamples),
   };
-  const effectiveScope: AuthoringScope = scope.mode === 'scoped' ? scope : {
-    mode: 'scoped',
-    reason: 'patch-active-slice',
-    joins: new Set(spliceJoins),
-    graphJoins: new Set(structural.directJoins),
-    spatialJoins: new Set(),
+  const effectiveScope = scopedImpact({
+    reason: allowChainedSlice ? 'patch-active-slice' : scope.reason,
+    joins: checkJoinsScope,
+    graphJoins: allowChainedSlice ? structural.directJoins : scope.graphJoins,
+    spatialJoins: allowChainedSlice ? new Set() : scope.spatialJoins,
     samples: patchSamples,
-    families: new Set(patchSamples.map(s => s.family)),
     totalJoins: scope.totalJoins,
     totalBuilds: scope.totalBuilds,
-    report: () => ({
-      mode: 'scoped',
-      reason: 'patch-active-slice',
-      impactedJoins: spliceJoins.size,
-      totalJoins: scope.totalJoins,
-      impactedBuilds: patchSamples.length,
-      totalBuilds: scope.totalBuilds,
-      graphJoins: structural.directJoins.size,
-      spatialJoins: 0,
-      joins: [...spliceJoins].sort(),
-      builds: patchSamples.map(s => s.label),
-    }),
-  };
+  });
   timings['patch'] = Math.round((performance.now() - t0) * 10) / 10;
   return { guide, doc: spliced.doc, cache: nextCache, scope: effectiveScope };
 }
