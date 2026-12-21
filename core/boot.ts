@@ -3,9 +3,12 @@ import { readResponseBytes } from './download-progress.js';
 import { loadPartNames } from './part-names.js';
 import { PANELS_STATE, setPanels } from './state.js';
 import { CURSOR_STATE, setCursor } from './state-cursor.js';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
+import { MATRIX_STATE } from './state-matrix.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
+import { memberConfig } from './pairs.js';
 import './edge-fade.js';
 import { APPEARANCE_DOCUMENT_LABEL, appearanceMap, applyMaterials, loadLook, setupLight, validateAppearanceDocument, type AppearanceDocument } from './appearance.js';
 import { documentRefusal } from './doc-check.js';
@@ -15,17 +18,17 @@ import { syncParametricScene } from './parametric-scene.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
-import { playbackSlot, memberSlot, setSlots, type MemberSlot } from './member-slots.js';
+import { playbackSlot, memberSlot, setSlots, slots, type MemberSlot } from './member-slots.js';
 import { sourceProjectOf, type DatasetRow } from './datasets.js';
 import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import { sani, sani3 } from './util.js';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { refreshBuildKeep, type BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { MANIFEST_DOCUMENT_LABEL, validateManifestDocument, type ManifestDocument, type ManifestPart } from './bom.js';
-import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators } from './project-plugins.js';
+import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
@@ -115,14 +118,25 @@ function tagVariant(vi: number, vkey: string, info: { parts?: ManifestPart[] }, 
   MODEL_STATE.variants[vi] = { vi, vkey, label, keys: [...new Set(keys)] };
 }
 
+function syncGenerator(generator: SceneGeneratorPlugin): boolean {
+  const owner = slots().find(s => s.ds !== PROJECT_STATE.DS && s.cells.length && generator.applies(s.ds));
+  if (!owner) return generator.sync().registryChanged;
+  const savedCells = MODEL_STATE.cells, savedCfg = CONFIGURATION_STATE.treeCfg;
+  const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(m => m.id === owner.id);
+  setModel('cells', owner.cells);
+  if (c && member && savedCfg) setConfiguration('treeCfg', { ...savedCfg, ...memberConfig(c, member, savedCfg) });
+  try { return generator.sync().registryChanged; }
+  finally { setModel('cells', savedCells); if (savedCfg !== CONFIGURATION_STATE.treeCfg) setConfiguration('treeCfg', savedCfg); }
+}
+
 export function setBuildState(spec: BuildSpec | null | undefined) {
   setModel('BUILD', spec || null);
   let changed = false;
-  for (const generator of sceneGenerators('before-contributors')) if (generator.sync().registryChanged) changed = true;
+  for (const generator of sceneGenerators('before-contributors')) if (syncGenerator(generator)) changed = true;
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
   syncMembersHook?.();
-  for (const generator of sceneGenerators('after-contributors')) if (generator.sync().registryChanged) changed = true;
+  for (const generator of sceneGenerators('after-contributors')) if (syncGenerator(generator)) changed = true;
   if (changed) refreshBuildKeep(MODEL_STATE.BUILD);
   if (SEQUENCE_STATE.SEQ && Array.isArray(SEQUENCE_STATE.SEQ.steps)) setCursor('cur', Math.max(0, Math.min(CURSOR_STATE.cur, Math.max(0, SEQUENCE_STATE.SEQ.steps.length - 1))));
   return SEQUENCE_STATE.SEQ;
@@ -314,11 +328,16 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
 
 export async function loadMemberDataset(loader: BootLoader, id: string, ds: DatasetRow): Promise<MemberSlot> {
   const slot = memberSlot(id, ds);
-  if (!ds || ds.empty) return slot;
-  const [[manifest, appearance, materialBindingDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
+  if (!ds || ds.empty) {
+    if (ds?.generated) addCell(0, new THREE.Group(), slot);
+    for (const cell of slot.cells) cell.group.visible = false;
+    return slot;
+  }
+  const [[manifest, appearance, materialBindingDoc, , smartObjectDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
   slot.APPR = appearanceMap(appearance);
   slot.MATERIAL_BINDINGS = bindingsOf(materialBindingDoc);
   slot.MANIFEST = manifest;
+  slot.smartObjects = smartObjectDoc;
   const library = buildMeshLib(asset.scene);
   await overlayProjectMembers(library, ds.project, ds.base);
   buildShared(Object.entries(manifest), library, slot);

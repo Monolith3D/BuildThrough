@@ -89,7 +89,7 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
     else filesNamed.set(nameKey(entry), new Set([entry.fileName]));
   });
 
-  const sources = new Map<string, StepSource & { seats: Matrix16[] }>();
+  const sources = new Map<string, StepSource & { seats: Matrix16[]; seatIds: string[] }>();
   placed.forEach(entry => {
     const { part, url, fileName, group } = entry;
     const shared = (filesNamed.get(nameKey(entry))?.size || 0) > 1;
@@ -97,10 +97,11 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
     const id = url + '\u0000' + group.join('\u0000') + '\u0000' + what;
     let source = sources.get(id);
     if (!source) {
-      source = { url, id, folder: group[0] || '', label: fileName.replace(/\.(?:step|stp)$/i, ''), group, partName: what, seats: [] };
+      source = { url, id, folder: group[0] || '', label: fileName.replace(/\.(?:step|stp)$/i, ''), group, partName: what, seats: [], seatIds: [] };
       sources.set(id, source);
     }
     source.seats.push(effectiveMatrixMm({ m: part.m }));
+    source.seatIds.push(part.occId);
   });
   const missing: MissingSource[] = [...uncarried].map(([what, n]) => ({ what, count: n, reason: 'no part file carries it' }));
   const hiddenParts: HiddenPart[] = [...hiddenCounts].map(([what, n]) => ({ what, count: n }));

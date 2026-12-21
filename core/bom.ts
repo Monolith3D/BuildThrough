@@ -196,8 +196,8 @@ function bomTemplates(rows: BomItem[]): Map<string, BomItem> {
   return templates;
 }
 
-export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null {
-  const source = bomSource(), occurrences = bomOccurrences(source);
+export function bomItemInSource(occId: string, source: BomSource | null | undefined): BomOccurrenceItem | null {
+  const occurrences = bomOccurrences(source);
   if (!occurrences) return null;
   const id = stripOccTrim(occId), ref = id ? occurrences[id] : undefined;
   if (!ref || typeof ref !== 'object') return null;
@@ -205,6 +205,7 @@ export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null {
   const row = item ? bomTemplates(bomSourceRows(source)).get(item) : undefined;
   return row ? { item, unit: String(ref.unit || id), row } : null;
 }
+export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null { return bomItemInSource(occId, bomSource()); }
 
 export const manifestParts = (manifest: ManifestDocument | null | undefined = MODEL_STATE.MANIFEST): ManifestPart[] =>
   Object.values(manifest && typeof manifest === 'object' ? manifest : {})
@@ -789,7 +790,7 @@ export function linkedBomIdentities(): Set<string> {
   return out;
 }
 
-export const itemDisplayName = (_category: string, name: string) => tablePartName(name) || prettyBomName(name);
+export const itemDisplayName = (_category: string, name: string, source?: PartNamesDocument | null) => tablePartName(name, source) || prettyBomName(name);
 
 export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]]> {
   const shopOf = (item: T): string => item.kit || item.donor ? '' : String(partOrdering(String(item.name || ''))?.shop || '');
