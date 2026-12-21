@@ -285,9 +285,19 @@ function memberHidden(mat: MatrixDocument, cfg: BuildConfig, parts: readonly Man
   return { outOfBuild, hidden };
 }
 const axisIndexOf = (axis: 'x' | 'y' | 'z') => axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
-const spanDeltaFor = (span: DatumSpanShift | undefined, id: string | undefined, pt: readonly number[] | undefined): number => {
+const spanDeltaFor = (span: DatumSpanShift | undefined, id: string | readonly string[] | undefined, pt: readonly number[] | undefined): number => {
   if (!span) return 0;
-  if (id && span.offsets.has(id)) return span.offsets.get(id) ?? 0;
+  if (typeof id === 'string' && span.offsets.has(id)) return span.offsets.get(id) ?? 0;
+  if (Array.isArray(id)) {
+    let found: number | undefined;
+    for (const occ of id as readonly string[]) {
+      const move = span.offsets.get(occ);
+      if (move === undefined) continue;
+      if (found !== undefined && Math.abs(found - move) > 0.05) throw new Error('A part crosses both ends.');
+      found = move;
+    }
+    if (found !== undefined) return found;
+  }
   const ai = axisIndexOf(span.axis);
   return pt && pt.length > ai ? (at(pt, ai) <= span.mid + 0.05 ? -1 : 1) * span.delta / 2 : 0;
 };
@@ -304,7 +314,7 @@ function mergeMemberManifests(entries: readonly { context: StepAssemblyContext; 
   for (const { context: mc, poses: rawPoses, datumSpan, manifest } of entries) {
     const poses = rawPoses.length ? rawPoses : [IDENTITY16], first = at(poses, 0), prefix = mc.project + '\u0000', idMap = new Map<string, string>(), fg = manifest.input.groups?.frame ? [manifest.input.groups.frame] : undefined;
     size ||= manifest.size; groups ||= manifest.input.groups; Object.assign(groupNames, mc.groupNames, manifest.input.groupNames);
-    const shiftMat = (m: Matrix16, id?: string, center?: readonly number[]) => applySpanMatrix(datumSpan, spanDeltaFor(datumSpan, id, center ?? [at(m, 3), at(m, 7), at(m, 11)]), m);
+    const shiftMat = (m: Matrix16, id?: string | readonly string[], center?: readonly number[]) => applySpanMatrix(datumSpan, spanDeltaFor(datumSpan, id, center ?? [at(m, 3), at(m, 7), at(m, 11)]), m);
     for (const source of manifest.input.sources) {
       const rawId = sourceId(source), { seats, seatIds, ...clean } = source;
       let nextId = prefix + rawId;

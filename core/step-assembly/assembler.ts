@@ -27,7 +27,7 @@ export interface StepSource {
   id?: string;
   place?: string;
   seats?: readonly Matrix16[];
-  seatIds?: readonly string[];
+  seatIds?: readonly (string | readonly string[])[];
   seatAt?: Matrix16;
   group?: readonly string[];
   partName?: string;

@@ -296,6 +296,7 @@ test('setBuildState routes secondary SceneGeneratorPlugin meshes into the owner 
   });
   let createdCount = 0;
   let seenFamily = '';
+  let sawPrimaryEntry = false;
   let liveMesh: import('three').Mesh | null = null;
   registerSceneGenerator({
     id: 'frame',
@@ -304,6 +305,7 @@ test('setBuildState routes secondary SceneGeneratorPlugin meshes into the owner 
     async load() {},
     sync() {
       seenFamily = String(CONFIGURATION_STATE.treeCfg?.family || '');
+      sawPrimaryEntry = MODEL_STATE.registry.has('occ|p1');
       const cell = MODEL_STATE.cells?.[0]?.group;
       if (!cell || !MODEL_STATE.registry) return { registryChanged: false };
       if (liveMesh && liveMesh.parent === cell && MODEL_STATE.registry.get('frame|post')?.meshes[0] === liveMesh) {
@@ -350,14 +352,14 @@ test('setBuildState routes secondary SceneGeneratorPlugin meshes into the owner 
     setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, variants: new Set([0]), vars: new Set([0]), vkeys: [], rows: [] });
     assert.deepEqual(memberProblems(), []);
     assert.equal(seenFamily, 'FI', 'secondary generator reads its own colliding axis code unprefixed');
+    assert.equal(sawPrimaryEntry, true, 'secondary generator retains access to primary registry for cross-member finish updates');
     assert.equal(CONFIGURATION_STATE.treeCfg?.family, 'VT', 'primary treeCfg is restored after secondary generator sync');
     assert.equal(createdCount, 1, 'generator stays intact across repeat setBuildState calls');
     const generated = liveMesh as import('three').Mesh | null;
     assert.ok(generated, 'generated frame mesh');
     const chassisGroup = must(chassisSecondary.cells[0], 'chassis cell').group;
     assert.equal(generated.parent, chassisGroup, 'generated mesh attaches to secondary owner cell instead of primary root');
-    assert.equal(MODEL_STATE.registry.has('frame|post'), false, 'secondary generated mesh does not pollute primary registry');
-    assert.equal(chassisSecondary.registry.get('frame|post')?.meshes[0], generated, 'secondary generated mesh registers in owner slot registry');
+    assert.equal(MODEL_STATE.registry.get('frame|post')?.meshes[0], generated, 'secondary generated mesh stays registered in shared registry');
     assert.equal(generated.visible, true, 'secondary generated mesh stays visible after syncMembers');
     assert.deepEqual(chassisGroup.position.toArray(), [0, 0, -100], 'secondary generated cell shifts by inverse matchBounds (-100 mm Z)');
     const worldPos = new THREE.Vector3();

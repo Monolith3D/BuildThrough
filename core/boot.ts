@@ -121,13 +121,12 @@ function tagVariant(vi: number, vkey: string, info: { parts?: ManifestPart[] }, 
 function syncGenerator(generator: SceneGeneratorPlugin): boolean {
   const owner = slots().find(s => s.ds !== PROJECT_STATE.DS && s.cells.length && generator.applies(s.ds));
   if (!owner) return generator.sync().registryChanged;
-  const savedCells = MODEL_STATE.cells, savedRegistry = MODEL_STATE.registry, savedCfg = CONFIGURATION_STATE.treeCfg;
+  const savedCells = MODEL_STATE.cells, savedCfg = CONFIGURATION_STATE.treeCfg;
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(m => m.id === owner.id);
   setModel('cells', owner.cells);
-  setModel('registry', owner.registry);
   if (c && member && savedCfg) setConfiguration('treeCfg', { ...savedCfg, ...memberConfig(c, member, savedCfg) });
   try { return generator.sync().registryChanged; }
-  finally { setModel('cells', savedCells); setModel('registry', savedRegistry); if (savedCfg !== CONFIGURATION_STATE.treeCfg) setConfiguration('treeCfg', savedCfg); }
+  finally { setModel('cells', savedCells); if (savedCfg !== CONFIGURATION_STATE.treeCfg) setConfiguration('treeCfg', savedCfg); }
 }
 
 export function setBuildState(spec: BuildSpec | null | undefined) {

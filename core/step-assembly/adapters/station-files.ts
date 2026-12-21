@@ -24,6 +24,7 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
   const missing: MissingSource[] = [];
   const placedSections = new Set<string>();
   const seenRecipes = new Set<string>();
+  const urlSources = new Map<string, StepSource & { seatIds?: string[][] }>();
   rows.forEach(row => {
     const link = rowStepLink(row);
     const url = link ? o.sourceUrl(link) : null;
@@ -41,8 +42,21 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
       sources.push(...recipeSources(recipe, link, o.sourceUrl, undefined, instance => [[...instance.m]], missing));
       return;
     }
-    if (sources.some(known => known.url === url)) return;
-    sources.push({ url, folder: subassemblyFolderLabel(link), label: subassemblyFileLabel(link), seats: [[...IDENTITY]], seatAt: [...IDENTITY] });
+    const rowOccs = (row.occurrences || []).map(String).filter(Boolean);
+    const known = urlSources.get(url);
+    if (known) {
+      if (rowOccs.length) {
+        if (!known.seatIds) known.seatIds = [[]];
+        known.seatIds[0]?.push(...rowOccs);
+      }
+      return;
+    }
+    const entry: StepSource & { seatIds?: string[][] } = {
+      url, folder: subassemblyFolderLabel(link), label: subassemblyFileLabel(link),
+      seats: [[...IDENTITY]], seatAt: [...IDENTITY], ...(rowOccs.length ? { seatIds: [rowOccs] } : {}),
+    };
+    urlSources.set(url, entry);
+    sources.push(entry);
   });
 
   const rowOf = new Map<string, MatrixRow>();

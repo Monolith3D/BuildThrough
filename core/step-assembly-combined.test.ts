@@ -454,11 +454,15 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
     version: 1,
     sections: [{ id: 's', label: 'S' }],
     axes: [{ id: 'opt', label: 'O', values: [{ code: 'O', default: true }] }],
-    rows: [{ id: 'rm', name: 'Ends', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['left_end', 'right_end'] }],
+    rows: [
+      { id: 'rm_l', name: 'Left End', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['left_end'], files: [{ url: 'files/STEP/left.step' }] },
+      { id: 'rm_r', name: 'Right End', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['right_end'], files: [{ url: 'files/STEP/right.step' }] },
+      { id: 'rm_h', name: 'Hidden Beam', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['span_hidden'] },
+    ],
   };
   const pair: PairMatrix = {
     projects: ['carrier', 'module'],
-    rows: [],
+    rows: [{ target: { project: 'module', occurrences: ['span_hidden'] }, cells: { pair: { both: 'out' } } }],
     align: [{
       project: 'module',
       datum: { occurrences: ['beam'], min: [-50, 0, 0], max: [50, 20, 20], span: 'x' },
@@ -490,19 +494,27 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
     },
   }));
 
-  // 1. Custom adapter with seats + BuildParts in BOTH orientations, AFTER syncMembers() has already applied scene span shifts.
+  // 1. Custom adapter with seats + BuildParts in BOTH orientations, AFTER syncMembers() has already applied scene span shifts, with a pair-hidden datum-crossing part present.
   const carrierDs = datasetRow({ id: 'carrier', project: 'carrier', base: 'p/carrier/', stepAdapter: 'step-carrier-datum' });
   const moduleDs = datasetRow({ id: 'module', project: 'module', base: 'p/module/', stepAdapter: 'step-module-datum' });
-  const runDatum = async (guide: 'carrier' | 'module', usePartLibrary = false) => {
-    const modDs = usePartLibrary ? datasetRow({ id: 'module', project: 'module', base: 'p/module/', stepAdapter: 'part-library' }) : moduleDs;
+  const runDatum = async (guide: 'carrier' | 'module', adapterMode: 'custom' | 'part-library' | 'station-files' | 'station-files-split-error' = 'custom') => {
+    const modDs = adapterMode === 'custom' ? moduleDs : datasetRow({ id: 'module', project: 'module', base: 'p/module/', stepAdapter: adapterMode === 'part-library' ? 'part-library' : 'station-files' });
+    const activeModMat: MatrixDocument = adapterMode === 'station-files-split-error' ? {
+      version: 1,
+      sections: [{ id: 's', label: 'S' }],
+      axes: [{ id: 'opt', label: 'O', values: [{ code: 'O', default: true }] }],
+      rows: [{ id: 'rm_both', name: 'Both Ends', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['left_end', 'right_end'], files: [{ url: 'files/STEP/both.step' }] }],
+    } : moduleMat;
     resetStepGlobals(guide, guide === 'carrier' ? carrierDs : modDs);
     const cSlot = makeSlot('carrier', carrierDs, carrierMat, guide === 'carrier');
-    const mSlot = makeSlot('module', modDs, moduleMat, guide === 'module');
+    const mSlot = makeSlot('module', modDs, activeModMat, guide === 'module');
     // Stretched 100 mm datum -> 160 mm at [-70, 90] (rigid +10, span delta +60 => -30 / +30).
     addBox(cSlot, 'beam', [-70, 100, 30], [90, 120, 50]);
     addBox(mSlot, 'left_end', [-60, 0, 0], [-40, 20, 20]);
     addBox(mSlot, 'right_end', [40, 0, 0], [60, 20, 20]);
-    if (usePartLibrary) {
+    // Pair-hidden spanning beam crosses mid=0; must be ignored by both scene and STEP datum validation.
+    addBox(mSlot, 'span_hidden', [-60, 0, 0], [60, 20, 20]);
+    if (adapterMode === 'part-library') {
       const mManifest = {
         main: {
           parts: [
@@ -515,7 +527,7 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
       if (guide === 'module') setModel('MANIFEST', mManifest);
     }
     setSlots(guide === 'carrier' ? [cSlot, mSlot] : [mSlot, cSlot]);
-    setMatrix('MAT', combineMatrices([{ id: 'carrier', label: 'Carrier', matrix: carrierMat }, { id: 'module', label: 'Module', matrix: moduleMat }], [pair], guide));
+    setMatrix('MAT', combineMatrices([{ id: 'carrier', label: 'Carrier', matrix: carrierMat }, { id: 'module', label: 'Module', matrix: activeModMat }], [pair], guide));
     setConfiguration('treeCfg', { ver: 'V', opt: 'O' });
     setConfiguration('cfgSize', {});
     syncMembers();
@@ -566,11 +578,20 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
   assert.equal(at(at(rightPart2.placements, 0), 3) - carrierOriginX, 90, 'module-primary right placement is +90 mm relative to carrier');
 
   // 2. part-library adapter with baked geometry (part.m = IDENTITY16) uses occId lookup via seatIds (and strips seatIds before posting).
-  const partLibInput = await runDatum('carrier', true);
+  const partLibInput = await runDatum('carrier', 'part-library');
   const wormSource = must(partLibInput.sources.find(s => s.label === 'worm'), 'part-library worm source');
   assert.equal(wormSource.seatIds, undefined, 'internal seatIds are stripped before posting to worker');
   assert.equal(at(must(wormSource.seats, 'worm seats'), 0)[3], -20, 'left baked IDENTITY16 solid gets rigid +10 and span -30 (-20 mm total)');
   assert.equal(at(must(wormSource.seats, 'worm seats'), 1)[3], 40, 'right baked IDENTITY16 solid gets rigid +10 and span +30 (+40 mm total)');
+
+  // 3. station-files adapter with whole-file IDENTITY16 seats resolves opposite-end offsets from row occurrences and refuses one file crossing both ends.
+  const stationInput = await runDatum('carrier', 'station-files');
+  const leftFile = must(stationInput.sources.find(s => s.label === 'left'), 'station-files left source');
+  const rightFile = must(stationInput.sources.find(s => s.label === 'right'), 'station-files right source');
+  assert.equal(leftFile.seatIds, undefined, 'station-files seatIds stripped before posting');
+  assert.equal(at(must(leftFile.seats, 'left file seats'), 0)[3], -20, 'station-files left.step gets rigid +10 and span -30 (-20 mm => -50 -> -70)');
+  assert.equal(at(must(rightFile.seats, 'right file seats'), 0)[3], 40, 'station-files right.step gets rigid +10 and span +30 (+40 mm => +50 -> +90)');
+  await assert.rejects(() => runDatum('carrier', 'station-files-split-error'), /A part crosses both ends\./);
 });
 
 test('single-project STEP assembly stays un-namespaced and unchanged', async () => {

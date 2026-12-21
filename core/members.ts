@@ -190,19 +190,27 @@ function unshiftedBounds(meshes: THREE.Mesh[]) {
 export function memberStepAlignments(matrix: MatrixDocument, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined) {
   const c = matrix.combination, out = new Map<string, { poses: THREE.Matrix4[]; paths?: string[]; datumSpan?: DatumSpanShift }>();
   if (!c) return out;
+  const hidden = hiddenParts(cfg);
   const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,cfgSize), primary = slots().find(s => s.ds === PROJECT_STATE.DS), frameShift = primary ? worldOf(slotIdOf(c,primary)).clone().invert() : new THREE.Matrix4();
   for (const slot of slots()) {
     const id = slotIdOf(c,slot), local = localOf(id), span = local?.align.datum?.span;
     let datumSpan: DatumSpanShift | undefined;
     if (span && local?.datum && Math.abs(local.datum.delta[span]) > 0.05) {
       const mid = local.datum.mid[span], delta = local.datum.delta[span], offsets = new Map<string, number>();
-      const cell = slot.cells[0]?.group;
+      const cell = slot.cells[0]?.group, mEntry = c.members.find(m => m.id === id), mMat = mEntry?.matrix ?? slot.MAT, mCfg = mEntry ? memberConfig(c,mEntry,cfg) : (slot.config ?? {});
+      const selected = mMat ? selectedOccurrenceIds(mMat,mCfg) : null, excluded = mMat ? matrixExclusion(mMat,mCfg).excludedOccurrenceIds : new Set<string>();
+      const pairHid = hidden.get(id), paths = local.align.paths;
       slot.registry.forEach((entry, key) => {
+        if (entry.narrationOnly) return;
+        const occ = entry.occId || key.replace(/^occ\|/, '');
+        if (pairHid?.has(occ) || (excluded.has(occ) && !selected?.has(occ)) || (selected && selected.size > 0 && !selected.has(occ))) return;
+        if (paths && !String(entry.path || '').split('+').some(s => paths.includes(s))) return;
+        if (slot.ds !== PROJECT_STATE.DS && slot.hides?.(key)) return;
         const meshes = cell ? entry.meshes.filter(m => inGroup(m, cell)) : entry.meshes;
         const box = unshiftedBounds(meshes);
         if (box.isEmpty()) return;
         if (box.min[span] < mid - 0.05 && box.max[span] > mid + 0.05) throw new Error('A part crosses both ends.');
-        offsets.set(entry.occId || key.replace(/^occ\|/, ''), (box.max[span] <= mid + 0.05 ? -1 : 1) * delta / 2);
+        offsets.set(occ, (box.max[span] <= mid + 0.05 ? -1 : 1) * delta / 2);
       });
       datumSpan = { axis: span, mid, delta, offsets };
     }
@@ -243,6 +251,9 @@ export function syncMembers() {
       for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible; }
     });
     slot.drawn = drawn;
+    if (slot.ds.generated) MODEL_STATE.registry?.forEach(entry => {
+      for (const mesh of entry.meshes) if (inGroup(mesh, cell)) mesh.visible = true;
+    });
   }
   const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize,sceneBounds);
   let frameShift = new THREE.Matrix4();
