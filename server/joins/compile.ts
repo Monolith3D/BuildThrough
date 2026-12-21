@@ -626,6 +626,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         const after = sm.posesAfter.get(step.join);
         const poseAt = (p: string, done: boolean): Vec3 => (done ? after?.get(p) : before?.get(p)) ?? sm.initialPose(p);
         const done = step.kind === 'copies' || !state.played;
+        const carried = index > 0 && step.kind === 'taught' && !state.played;
         const ops = state.played ? playedOperations(sm, step.join, step.cls) : [];
         let unitMovers: Set<string> | null = null;
         for (const op of ops) if (op.kind === 'unit') {
@@ -638,7 +639,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         const checkOffset = (p: string): void => {
           if (!state.start.has(p)) return;
           const had = hasOffset.has(p);
-          const at = previous.has(p) && unitMovers?.has(p) && had ? (offset.get(p) ?? ZERO3) : poseAt(p, done);
+          const at = previous.has(p) && had && (carried || unitMovers?.has(p)) ? (offset.get(p) ?? ZERO3) : poseAt(p, done);
           if (continues && had && previous.has(p)) lintSceneJump(jumps, model, step, sm, p, offset.get(p) ?? ZERO3, at);
           if (!isZero(at, 1e-6)) offset.set(p, at); else offset.delete(p);
         };
