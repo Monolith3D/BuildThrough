@@ -6,7 +6,7 @@ import { frameCopies } from './camera_check.ts';
 import { type CameraSlot, type CompileResult, type CopyLayoutEntry, type StepViewMeta, builderBeatMs, compileGraph, layoutCopyGrids, partNamesOf } from './compile.ts';
 import { type CopyContext, type CopyOffence, copyContext, effectiveCopyContext, validateCopy, validateCopyString } from './copy.ts';
 import type { modelInvariants } from './invariants.ts';
-import { type Graph, type Problem, type Ref, type ResolvedCamera, cameraOf, isRest, isVarRef, physicalOf, presentationOf, resolvedCamera, reverseAuthoringProblems } from './model.ts';
+import { type Graph, type Join, type Problem, type Ref, type ResolvedCamera, type Selector, baseRefs, cameraOf, isRest, isVarRef, physicalOf, presentationOf, resolvedCamera, reverseAuthoringProblems } from './model.ts';
 import { occTable, sharingParts } from './part_set.ts';
 import { type Project, type Sample, BUILDER_ROOT, guideSamples, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type Instance, type MechanicsModel, type SampleModel, looseInstanceProblems, resolveSelector, stateMove, structure, suppliedFormOf } from './resolve.ts';
@@ -21,7 +21,10 @@ type Json = Record<string, unknown>;
 export const PATCH_CACHE_FORMAT = 'monolith-patch-cache-v2';
 export const maxPatchSamples = (total: number, sameMech: boolean): number => Math.max(64, Math.floor(total * (sameMech ? 0.5 : 0.4)));
 const VIEW_PROBLEM_CODES = new Set(['CAMERA_LINK_INVALID', 'VIEW_NOT_GIZMO', 'VIEW_NOT_LEVEL', 'CAMERA_WITHOUT_VIEW', 'COVER_NOT_ADMITTED', 'COVER_NOT_SQUARE']);
+const NON_STEP_VERBS = new Set(['smart', 'tool', 'given', 'reference']);
 const NON_PATCHABLE_VERBS = new Set(['smart', 'tool', 'given', 'reference', 'state']);
+export type PatchSequenceSource = 'served' | 'store';
+export const supportsPatchCache = (samples: readonly Sample[]): boolean => new Set(samples.map(s => s.family)).size === samples.length;
 
 export interface PatchCache {
   format: typeof PATCH_CACHE_FORMAT;
@@ -74,9 +77,10 @@ export interface PatchDeps {
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const sameStrings = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 const servedSequenceFile = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR'] ? path.join(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`) : datasetDocument(BUILDER_ROOT, dataset, 'sequence');
-const spliceProblems = (cached: readonly Problem[], fresh: readonly Problem[], joins: ReadonlySet<string>, skip?: (p: Problem) => boolean): Problem[] => [
-  ...cached.filter(p => !(p.join && joins.has(p.join)) && !(skip && skip(p))),
-  ...fresh.filter(p => p.join && joins.has(p.join)),
+const patchSequenceFile = (dataset: string, source: PatchSequenceSource = 'served'): string => source === 'store' ? storePaths(dataset).sequence : servedSequenceFile(dataset);
+const spliceProblems = (cached: readonly Problem[], fresh: readonly Problem[], joins: ReadonlySet<string>, skip?: (p: Problem) => boolean, keepSample = false): Problem[] => [
+  ...cached.filter(p => (!(p.join && joins.has(p.join)) || (keepSample && !!p.sample)) && !(skip && skip(p))),
+  ...fresh.filter(p => !!p.join && joins.has(p.join) && !(keepSample && !!p.sample)),
 ];
 const sampleHashes = (samples: readonly Sample[]): Record<string, string> => Object.fromEntries(samples.map(s => [s.key, s.seatsHash]));
 const sameSamples = (cached: Record<string, string> | undefined, samples: readonly Sample[]): boolean =>
@@ -143,7 +147,7 @@ const conditionAxesOf = (graph: Graph): string[] => [...new Set(graph.joins.flat
 const hasViewVarRef = (cam: ReturnType<typeof cameraOf>): boolean =>
   !!cam && (isVarRef(cam.view) || (!!cam.cover && isVarRef(cam.cover.view)) || Object.values(cam.heads ?? {}).some(h => isVarRef(h.view)));
 
-export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoins: ReadonlySet<string>): { ok: true; directJoins: Set<string>; continuedJoins: Set<string>; sameMech: boolean } | { ok: false } {
+export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoins: ReadonlySet<string>): { ok: true; directJoins: Set<string>; continuedJoins: Set<string>; sameMech: boolean; textOrViewOnly: boolean } | { ok: false } {
   const sameTop = ([
     [beforeGraph.covers, afterGraph.covers], [beforeGraph.acceptances, afterGraph.acceptances], [beforeGraph.positions, afterGraph.positions],
     [beforeGraph.presentation?.title, afterGraph.presentation?.title], [beforeGraph.presentation?.home, afterGraph.presentation?.home],
@@ -174,16 +178,32 @@ export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoi
     continuedJoins.add(id);
     continuedJoins.add(step.continues);
   }
+  const sameMech = sameJson(physicalOf(beforeMech), physicalOf(afterMech));
+  let textOrViewOnly = sameMech;
   for (const id of directJoins) {
     const bj = bById.get(id), aj = aById.get(id);
-    if (!bj || !aj || bj.verb !== aj.verb || NON_PATCHABLE_VERBS.has(bj.verb)) return { ok: false };
-    if (bj.sets || aj.sets || bj.context || aj.context || bj.motion?.when || aj.motion?.when || (bj.operations?.length ?? 0) > 0 || (aj.operations?.length ?? 0) > 0) return { ok: false };
-    if (!sameJson(bj.rests, aj.rests) || !sameJson(bj.workingFrame, aj.workingFrame) || (bj.name ?? null) !== (aj.name ?? null) || (bj.chapter ?? null) !== (aj.chapter ?? null) || !sameJson(bj.walk, aj.walk)) return { ok: false };
+    if (!bj || !aj || bj.verb !== aj.verb) return { ok: false };
+    const sameJoin = sameJson(bj, aj);
+    if (sameJoin) {
+      if (NON_STEP_VERBS.has(bj.verb)) return { ok: false };
+    } else {
+      textOrViewOnly = false;
+      if (NON_PATCHABLE_VERBS.has(bj.verb)) return { ok: false };
+      if (bj.sets || aj.sets || bj.context || aj.context || bj.motion?.when || aj.motion?.when || (bj.operations?.length ?? 0) > 0 || (aj.operations?.length ?? 0) > 0) return { ok: false };
+      if (!sameJson(bj.rests, aj.rests) || !sameJson(bj.workingFrame, aj.workingFrame) || (bj.name ?? null) !== (aj.name ?? null) || (bj.chapter ?? null) !== (aj.chapter ?? null) || !sameJson(bj.walk, aj.walk)) return { ok: false };
+    }
     const bp = presentationOf(beforeGraph, id), ap = presentationOf(afterGraph, id);
     if ((bp.continues ?? null) !== (ap.continues ?? null) || !sameJson(bp.spacing, ap.spacing) || !sameJson(bp.layout, ap.layout)) return { ok: false };
     if (!sameJson(presentationOf(beforeMech, id).spacing, presentationOf(afterMech, id).spacing)) return { ok: false };
+    if (textOrViewOnly) {
+      const bc = cameraOf(beforeGraph, bj), ac = cameraOf(afterGraph, aj);
+      const headKeys = new Set([...Object.keys(bc?.heads ?? {}), ...Object.keys(ac?.heads ?? {})]);
+      const focusSame = sameJson(bc?.focus, ac?.focus) && sameJson(bc?.cover?.focus, ac?.cover?.focus)
+        && [...headKeys].every(h => sameJson(bc?.heads?.[h]?.focus, ac?.heads?.[h]?.focus));
+      if (!sameJson(bp.teaching, ap.teaching) || !sameJson(bp.labels, ap.labels) || !focusSame) textOrViewOnly = false;
+    }
   }
-  return { ok: true, directJoins, continuedJoins, sameMech: sameJson(physicalOf(beforeMech), physicalOf(afterMech)) };
+  return { ok: true, directJoins, continuedJoins, sameMech, textOrViewOnly };
 }
 
 const barePartOf = (target: string): string | null => {
@@ -192,11 +212,91 @@ const barePartOf = (target: string): string | null => {
   return cut < 0 ? target.slice(4) : target.slice(4, cut);
 };
 
-function expandPatchSamples(allSamples: readonly Sample[], scope: AuthoringScope, servedDoc: Json, cache: PatchCache, directJoins: ReadonlySet<string>, sameMech: boolean): Sample[] | null {
-  const picked = new Set(scope.samples.map(s => s.key)), touchedAxes = new Set<string>();
+function collectDirectParts(
+  project: Project, beforeGraph: Graph, afterGraph: Graph, allSamples: readonly Sample[], directJoins: ReadonlySet<string>, servedDoc: Json, cache: PatchCache,
+): Set<string> | null {
+  const parts = new Set<string>();
+  const addSelector = (graph: Graph, sel: Selector): void => {
+    for (const s of allSamples) for (const id of resolveSelector(project, graph, s, sel)) parts.add(id);
+    for (const sub of [...(sel.with ?? []), ...(sel.supplied ?? [])]) addSelector(graph, sub);
+  };
+  for (const raw of [beforeGraph, afterGraph]) {
+    const graph = resolveMechanics(raw).graph;
+    const byId = new Map<string, Join>(graph.joins.map(j => [j.id, j]));
+    const seen = new Set<string>();
+    const walkJoin = (id: string, isDirect: boolean): boolean => {
+      if (seen.has(id)) return true;
+      seen.add(id);
+      const j = byId.get(id);
+      if (!j || isRest(j)) return true;
+      if (isDirect && (j.context?.generator || j.verb === 'state' || j.motion?.when)) return false;
+      for (const ref of baseRefs(j)) {
+        if ('part' in ref) addSelector(graph, ref.part);
+        else if (!walkJoin(ref.result, false)) return false;
+      }
+      for (const sel of j.parts ?? []) addSelector(graph, sel);
+      for (const input of j.inputs ?? []) {
+        if (input.part) addSelector(graph, input.part);
+        for (const sel of input.stack ?? []) addSelector(graph, sel);
+        if (input.result && !walkJoin(input.result, false)) return false;
+      }
+      if (isDirect) {
+        const cam = cameraOf(graph, j);
+        const refs = [...(cam?.focus ?? []), ...(cam?.cover?.focus ?? []), ...Object.values(cam?.heads ?? {}).flatMap(h => h.focus ?? [])];
+        for (const ref of refs) {
+          if ('part' in ref) addSelector(graph, ref.part);
+          else if (!walkJoin(ref.result, false)) return false;
+        }
+      }
+      return true;
+    };
+    for (const id of directJoins) if (!walkJoin(id, true)) return null;
+  }
+  const timelines = (((servedDoc['seq'] ?? {}) as Json)['stageTimelines'] ?? {}) as Record<string, Json>;
+  const directStepKeys = new Set(cache.stepViews.filter(v => directJoins.has(v.join)).map(v => v.key));
+  for (const tl of Object.values(timelines)) for (const seg of (tl['segments'] as Json[] | undefined) ?? []) {
+    if (!directStepKeys.has(String(seg['stepKey'] ?? ''))) continue;
+    const vis = (((seg['bridgeBefore'] ?? {}) as Json)['visibility'] ?? {}) as Json;
+    for (const k of [...((vis['reveal'] as string[] | undefined) ?? []), ...((vis['hide'] as string[] | undefined) ?? [])]) {
+      const bare = barePartOf(k);
+      if (bare) parts.add(bare);
+    }
+    for (const t of (seg['tracks'] as Json[] | undefined) ?? []) if (typeof t['target'] === 'string') {
+      const bare = barePartOf(t['target']);
+      if (bare) parts.add(bare);
+    }
+  }
+  return parts.size ? parts : null;
+}
+
+function expandPatchSamples(
+  project: Project, beforeGraph: Graph, afterGraph: Graph, allSamples: readonly Sample[], scope: AuthoringScope, servedDoc: Json, cache: PatchCache,
+  directJoins: ReadonlySet<string>, spliceJoins: ReadonlySet<string>, sameMech: boolean, textOrViewOnly: boolean,
+): { samples: Sample[]; completeActiveSlice: boolean } | null {
+  const afterById = new Map(afterGraph.joins.map(j => [j.id, j]));
+  const hasInspectOrPrepare = [...directJoins].some(id => {
+    const v = afterById.get(id)?.verb;
+    return v === 'inspect' || v === 'prepare';
+  });
+  const minimalPresentation = textOrViewOnly && !hasInspectOrPrepare;
+  const seedFromScope = scope.mode === 'scoped' && !minimalPresentation;
+  const picked = new Set(seedFromScope ? scope.samples.map(s => s.key) : []);
+  const touchedAxes = new Set<string>();
+  const byLabel = new Map(allSamples.map(s => [s.label, s]));
+  const scopeKeys = new Set(scope.samples.map(s => s.key));
+  for (const r of cache.reportSteps) {
+    if (!spliceJoins.has(r.join) || !r.samples.length) continue;
+    if (r.samples.some(label => { const s = byLabel.get(label); return !!s && picked.has(s.key); })) continue;
+    const candidates = r.samples.map(label => byLabel.get(label)).filter((s): s is Sample => !!s);
+    const hit = candidates.find(s => scopeKeys.has(s.key)) ?? candidates[0];
+    if (hit) picked.add(hit.key);
+  }
+  const directTargets = new Set<string>();
   const addPart = (target: string): void => {
     const bare = barePartOf(target);
-    if (bare) for (const axis of cache.divergentAxes[bare] ?? []) touchedAxes.add(axis);
+    if (!bare) return;
+    directTargets.add(bare);
+    for (const axis of cache.divergentAxes[bare] ?? []) touchedAxes.add(axis);
   };
   const timelines = (((servedDoc['seq'] ?? {}) as Json)['stageTimelines'] ?? {}) as Record<string, Json>;
   const directStepKeys = new Set(cache.stepViews.filter(v => directJoins.has(v.join)).map(v => v.key));
@@ -206,11 +306,19 @@ function expandPatchSamples(allSamples: readonly Sample[], scope: AuthoringScope
     for (const k of [...((vis['reveal'] as string[] | undefined) ?? []), ...((vis['hide'] as string[] | undefined) ?? [])]) addPart(k);
     for (const t of (seg['tracks'] as Json[] | undefined) ?? []) if (typeof t['target'] === 'string') addPart(t['target']);
   }
+  if (minimalPresentation && directTargets.size) {
+    const currentSamples = (): Sample[] => allSamples.filter(s => picked.has(s.key));
+    for (const bare of directTargets) {
+      if (currentSamples().some(s => sampleHasOccurrence(s, bare))) continue;
+      const hit = allSamples.find(s => scopeKeys.has(s.key) && sampleHasOccurrence(s, bare)) ?? allSamples.find(s => sampleHasOccurrence(s, bare));
+      if (hit) picked.add(hit.key);
+    }
+  }
   if (touchedAxes.size) {
     const axes = [...touchedAxes].sort();
     const seen = new Set<string>();
     const tupleOf = (s: Sample): string => axes.map(a => String(s.params[a] ?? '')).join('\0');
-    for (const s of scope.samples) seen.add(tupleOf(s));
+    for (const s of allSamples) if (picked.has(s.key)) seen.add(tupleOf(s));
     for (const s of allSamples) {
       const t = tupleOf(s);
       if (!seen.has(t)) {
@@ -219,10 +327,37 @@ function expandPatchSamples(allSamples: readonly Sample[], scope: AuthoringScope
       }
     }
   }
+  if (!picked.size && scope.samples.length) picked.add((scope.samples[0] as Sample).key);
   const ordered = allSamples.filter(s => picked.has(s.key));
   if (!ordered.length) return null;
-  if (!sameMech && ordered.length < allSamples.length) return allSamples.length <= maxPatchSamples(allSamples.length, false) ? [...allSamples] : null;
-  return ordered.length > maxPatchSamples(allSamples.length, sameMech) && ordered.length < allSamples.length ? null : ordered;
+  if (ordered.length >= allSamples.length) return { samples: ordered, completeActiveSlice: true };
+  if (!sameMech) {
+    const directParts = collectDirectParts(project, beforeGraph, afterGraph, allSamples, directJoins, servedDoc, cache);
+    if (directParts) {
+      const slicePicked = new Set(picked);
+      const cachedLabels = new Set<string>();
+      for (const list of [cache.baseErrors, cache.baseWarnings, cache.checkedErrors, cache.checkedWarnings, cache.loose]) {
+        for (const p of list) if (p.join && spliceJoins.has(p.join) && p.sample) cachedLabels.add(p.sample);
+      }
+      for (const s of allSamples) {
+        if (slicePicked.has(s.key)) continue;
+        if (cachedLabels.has(s.label)) {
+          slicePicked.add(s.key);
+          continue;
+        }
+        for (const id of directParts) if (sampleHasOccurrence(s, id)) {
+          slicePicked.add(s.key);
+          break;
+        }
+      }
+      const slice = allSamples.filter(s => slicePicked.has(s.key));
+      if (slice.length > 0 && slice.length < allSamples.length && slice.length <= maxPatchSamples(allSamples.length, false)) {
+        return { samples: slice, completeActiveSlice: true };
+      }
+    }
+    return allSamples.length <= maxPatchSamples(allSamples.length, false) ? { samples: [...allSamples], completeActiveSlice: true } : null;
+  }
+  return ordered.length > maxPatchSamples(allSamples.length, true) ? null : { samples: ordered, completeActiveSlice: false };
 }
 
 const instanceSig = (inst: Instance): unknown => ({
@@ -347,18 +482,17 @@ function patchInitialPose(servedPose: Record<string, number[]>, beforePose: Reco
   return out;
 }
 
-function focusChangedSafe(project: Project, beforeGraph: Graph, afterGraph: Graph, allSamples: readonly Sample[], patchSamples: readonly Sample[], joinId: string, divergentAxes: Record<string, string[]>): { ok: boolean; mainChanged: boolean; coverChanged: boolean; teachingChanged: boolean; changedHeads: Set<string> } {
-  const cameraIn = (g: Graph): ReturnType<typeof cameraOf> => {
-    const join = g.joins.find(j => j.id === joinId);
-    return join ? cameraOf(g, join) : undefined;
-  };
-  const bc = cameraIn(beforeGraph), ac = cameraIn(afterGraph);
+function focusChangedSafe(project: Project, beforeGraph: Graph, afterGraph: Graph, allSamples: readonly Sample[], patchSamples: readonly Sample[], joinId: string, divergentAxes: Record<string, string[]>, completeActiveSlice = false): { ok: boolean; mainChanged: boolean; coverChanged: boolean; teachingChanged: boolean; changedHeads: Set<string> } {
+  const joinIn = (g: Graph): Join | undefined => g.joins.find(j => j.id === joinId);
+  const bj = joinIn(beforeGraph), aj = joinIn(afterGraph);
+  const bc = bj ? cameraOf(beforeGraph, bj) : undefined, ac = aj ? cameraOf(afterGraph, aj) : undefined;
   const mainChanged = !sameJson(bc?.focus, ac?.focus);
   const coverChanged = !sameJson(bc?.cover?.focus, ac?.cover?.focus);
   const headKeys = new Set([...Object.keys(bc?.heads ?? {}), ...Object.keys(ac?.heads ?? {})]);
   const changedHeads = new Set([...headKeys].filter(h => !sameJson(bc?.heads?.[h]?.focus, ac?.heads?.[h]?.focus)));
   const teachingChanged = !sameJson(presentationOf(beforeGraph, joinId).teaching, presentationOf(afterGraph, joinId).teaching);
-  if (patchSamples.length >= allSamples.length) return { ok: true, mainChanged, coverChanged, teachingChanged, changedHeads };
+  if (patchSamples.length >= allSamples.length || completeActiveSlice) return { ok: true, mainChanged, coverChanged, teachingChanged, changedHeads };
+  if ((bj?.context || aj?.context) && (mainChanged || coverChanged || changedHeads.size > 0 || teachingChanged)) return { ok: false, mainChanged, coverChanged, teachingChanged, changedHeads };
   const everyBuildAlike = (refs: Ref[] | null | undefined): boolean => (refs ?? []).every(ref => {
     if ('result' in ref) return false;
     const [first, ...rest] = allSamples.map(s => resolveSelector(project, afterGraph, s, ref.part).filter(id => sampleHasOccurrence(s, id)).sort());
@@ -398,8 +532,9 @@ export function compileJoinsPatch(args: {
   project: Project; beforeGraph: Graph; afterGraph: Graph; graphSha: string | null; servedDoc: Json; cache: PatchCache
   directJoins: ReadonlySet<string>; continuedJoins: ReadonlySet<string>; allSamples: readonly Sample[]; patchSamples: readonly Sample[]
   beforeModel: GraphModel; afterChecked: PatchChecked; beforeCompiled: CompileResult; afterCompiled: CompileResult
+  completeActiveSlice?: boolean; textOrViewOnly?: boolean
 }): { doc: Json; compiled: Omit<CompileResult, 'doc'>; copyViews: Record<string, number[]>; nextResolvedCameras: Record<string, ResolvedCamera>; spliceJoins: Set<string> } | null {
-  const { project, beforeGraph, afterGraph, servedDoc, cache, directJoins, continuedJoins, allSamples, patchSamples, beforeModel, afterChecked, beforeCompiled, afterCompiled } = args;
+  const { project, beforeGraph, afterGraph, servedDoc, cache, directJoins, continuedJoins, allSamples, patchSamples, beforeModel, afterChecked, beforeCompiled, afterCompiled, completeActiveSlice = false, textOrViewOnly = false } = args;
   const afterResolvedGraph = afterChecked.model.graph;
   if (!sameJson(beforeCompiled.divergentAxes ?? {}, afterCompiled.divergentAxes ?? {})) return null;
   const dependents = cameraDependents([beforeGraph, afterGraph, beforeModel.graph, afterResolvedGraph], directJoins);
@@ -484,7 +619,7 @@ export function compileJoinsPatch(args: {
     const sKeys = cache.stepViews.slice(sSpan.start, sSpan.end).map(v => v.key);
     const bKeys = beforeViews.slice(bSpan.start, bSpan.end).map(v => v.key);
     if (!sameStrings(sKeys, bKeys) || (continuedJoins.has(id) && (aSpan.end - aSpan.start) !== (bSpan.end - bSpan.start))) return null;
-    const focusInfo = focusChangedSafe(project, beforeGraph, afterGraph, allSamples, patchSamples, id, cache.divergentAxes);
+    const focusInfo = focusChangedSafe(project, beforeGraph, afterGraph, allSamples, patchSamples, id, cache.divergentAxes, completeActiveSlice);
     if (!focusInfo.ok) return null;
     const afterJoin = afterGraph.joins.find(j => j.id === id);
     const heads = afterJoin ? cameraOf(afterGraph, afterJoin)?.heads : undefined;
@@ -534,7 +669,7 @@ export function compileJoinsPatch(args: {
       const ownFocus = meta.copies ? undefined : (heads?.[address] ?? (meta.head > 0 ? heads?.[String(meta.head)] : undefined))?.focus;
       const headChanged = focusInfo.changedHeads.has(address) || focusInfo.changedHeads.has(String(meta.head));
       const mainStale = (i === 0 || meta.head === 0) && !ownFocus && focusInfo.mainChanged;
-      const keepServed = patchSamples.length < allSamples.length && !focusInfo.teachingChanged && !headChanged && !mainStale;
+      const keepServed = !completeActiveSlice && patchSamples.length < allSamples.length && !focusInfo.teachingChanged && !headChanged && !mainStale;
       const sameMeta = (src: StepViewMeta): boolean => src.cls === meta.cls && src.head === meta.head && src.follower === meta.follower && src.copies === meta.copies;
       const source = i === 0 ? firstPair : servedPair;
       if (keepServed && source && sameMeta(source.meta)) copyFocus(step, source.step);
@@ -585,8 +720,11 @@ export function compileJoinsPatch(args: {
     const beforeByKey = new Map(beforeList.map(x => [x.key, x]));
     const firstBefore = beforeList[0];
     const firstCached = cachedList[0];
+    if (completeActiveSlice && patchSamples.length < allSamples.length) {
+      if (cachedList.some(cr => !sameStrings(cr.samples, beforeByKey.get(cr.key)?.samples ?? []))) return null;
+    }
     for (const ar of afterList) {
-      if (patchSamples.length >= allSamples.length) {
+      if (patchSamples.length >= allSamples.length || completeActiveSlice) {
         nextReportSteps.push(structuredClone(ar));
         continue;
       }
@@ -655,12 +793,23 @@ export function compileJoinsPatch(args: {
   }
 
   const stepIndexOf = new Map(nextSteps.map((st, idx) => [String(st['key']), idx]));
+  const focusChangedJoins = new Set<string>(spliceJoins);
   let trackCount = 0;
   for (const stageId of stageOrder) for (const seg of (patchedTimelines[stageId]?.['segments'] as Json[] | undefined) ?? []) {
-    const idx = stepIndexOf.get(String(seg['stepKey'] ?? ''));
-    if (idx !== undefined) seg['focusEffective'] = resolveStepFocus(nextSteps, idx);
+    const k = String(seg['stepKey'] ?? '');
+    const idx = stepIndexOf.get(k);
+    if (idx !== undefined) {
+      const nextEff = resolveStepFocus(nextSteps, idx);
+      const prevEff = servedSegByKey.get(k)?.seg['focusEffective'];
+      seg['focusEffective'] = nextEff;
+      if (!sameJson(prevEff ?? null, nextEff ?? null)) {
+        const meta = nextStepViews[idx];
+        if (meta) focusChangedJoins.add(meta.join);
+      }
+    }
     trackCount += ((seg['tracks'] as unknown[] | undefined) ?? []).length;
   }
+  if (completeActiveSlice && patchSamples.length < allSamples.length && [...focusChangedJoins].some(id => !spliceJoins.has(id))) return null;
 
   const nextResolvedCameras: Record<string, ResolvedCamera> = { ...cache.resolvedCameras };
   const afterById = new Map(afterResolvedGraph.joins.map(j => [j.id, j]));
@@ -697,20 +846,25 @@ export function compileJoinsPatch(args: {
   patchedDoc['_rev'] = afterGraph.rev;
   patchedSeq['authority'] = { ...((patchedSeq['authority'] ?? {}) as Json), joinGraphRev: afterGraph.rev, stages: Object.fromEntries(stageOrder.map(id => [id, { joinGraphRev: afterGraph.rev }])) };
 
-  const affectedStageJoins = new Set(nextStepViews.filter(v => affectedStages.has(v.stage)).map(v => v.join));
-  const focusHit = (p: Problem): boolean => p.code === 'FOCUS_HIDDEN' && !!p.join && affectedStageJoins.has(p.join);
+  const focusHit = (p: Problem): boolean => p.code === 'FOCUS_HIDDEN' && !!p.join && focusChangedJoins.has(p.join);
   const spliced = (p: Problem): boolean => !!p.join && spliceJoins.has(p.join);
   const notView = (p: Problem): boolean => !VIEW_PROBLEM_CODES.has(p.code);
   const inside = (p: Problem): boolean => spliced(p) || focusHit(p);
   const outside = (p: Problem): boolean => !inside(p);
+  const preservePerSample = textOrViewOnly && patchSamples.length < allSamples.length;
   const beforeErrors = beforeCompiled.errors.filter(notView);
   const beforeWarnings = beforeCompiled.warnings.filter(notView);
   const afterErrors = afterCompiled.errors.filter(notView);
   const afterWarnings = afterCompiled.warnings.filter(notView);
-  if (patchSamples.length < allSamples.length && (!sameProblems(cache.baseErrors, beforeErrors, inside) || !sameProblems(cache.baseWarnings, beforeWarnings, inside) || !sameProblems(cache.untitled, beforeCompiled.untitled, inside))) return null;
+  if (preservePerSample) {
+    if (!sameProblems(beforeErrors, afterErrors, p => !!p.sample) || !sameProblems(beforeWarnings, afterWarnings, p => !!p.sample)) return null;
+    if (!sameProblems(cache.baseErrors, beforeErrors, p => !p.sample && inside(p)) || !sameProblems(cache.baseWarnings, beforeWarnings, p => !p.sample && inside(p)) || !sameProblems(cache.untitled, beforeCompiled.untitled, inside)) return null;
+  } else if (patchSamples.length < allSamples.length && (!sameProblems(cache.baseErrors, beforeErrors, inside) || !sameProblems(cache.baseWarnings, beforeWarnings, inside) || !sameProblems(cache.untitled, beforeCompiled.untitled, inside))) return null;
   if (!sameProblems(beforeErrors, afterErrors, outside) || !sameProblems(beforeWarnings, afterWarnings, outside) || !sameProblems(beforeCompiled.untitled, afterCompiled.untitled, outside)) return null;
-  const errors = [...cache.baseErrors.filter(outside), ...afterErrors.filter(inside)];
-  const warnings = [...cache.baseWarnings.filter(outside), ...afterWarnings.filter(inside)];
+  const keepCached = (p: Problem): boolean => outside(p) || (preservePerSample && !!p.sample);
+  const takeFresh = (p: Problem): boolean => inside(p) && !(preservePerSample && !!p.sample);
+  const errors = [...cache.baseErrors.filter(keepCached), ...afterErrors.filter(takeFresh)];
+  const warnings = [...cache.baseWarnings.filter(keepCached), ...afterWarnings.filter(takeFresh)];
   for (const p of viewProblems) (p.warning ? warnings : errors).push(p);
   errors.push(...coverProblems);
   const compiled: Omit<CompileResult, 'doc'> = {
@@ -722,17 +876,17 @@ export function compileJoinsPatch(args: {
 }
 
 export function validPatchCache(
-  project: Project, dataset: string, graph: Graph, pinnedGraphSha: string | null, allSamples?: readonly Sample[],
+  project: Project, dataset: string, graph: Graph, pinnedGraphSha: string | null, allSamples?: readonly Sample[], source: PatchSequenceSource = 'served',
 ): { cache: PatchCache; beforeGraph: Graph; servedBytes: Buffer; allSamples: Sample[] } | null {
-  if (project.space.dimensions.length > 0) return null;
-  const servedPath = servedSequenceFile(dataset);
+  const samples = allSamples ? [...allSamples] : guideSamples(project, graph.covers);
+  if (!supportsPatchCache(samples)) return null;
+  const servedPath = patchSequenceFile(dataset, source);
   if (!fs.existsSync(servedPath) || !fs.statSync(servedPath).isFile()) return null;
   const cache = readPatchCache(dataset);
   if (!cache || cache.contentHash !== project.contentHash || cache.directionalHash !== (project.directionalHash ?? '')) return null;
   const servedBytes = fs.readFileSync(servedPath);
   const servedRev = readSequenceRevision(servedPath, dataset).rev;
   if (sha256(servedBytes) !== cache.sequenceSha || servedRev === null || servedRev !== cache.rev || servedRev > graph.rev) return null;
-  const samples = allSamples ? [...allSamples] : guideSamples(project, graph.covers);
   if (!sameSamples(cache.samples, samples)) return null;
   const beforeState = servedRev === graph.rev ? { graph, sha256: pinnedGraphSha } : graphAt(dataset, graph, servedRev);
   if (!beforeState || (cache.graphSha !== null && beforeState.sha256 !== null && beforeState.sha256 !== cache.graphSha)) return null;
@@ -740,11 +894,12 @@ export function validPatchCache(
 }
 
 export async function tryIncrementalBuild(
-  project: Project, dataset: string, graph: Graph, pinnedGraphSha: string | null, scope: AuthoringScope, timings: Record<string, number>, deps: PatchDeps,
-): Promise<{ guide: PatchGuide; doc: Json; cache: PatchCache } | null> {
-  if (scope.mode !== 'scoped' || !scope.joins.size) return null;
+  project: Project, dataset: string, graph: Graph, pinnedGraphSha: string | null, scope: AuthoringScope, timings: Record<string, number>, deps: PatchDeps, source: PatchSequenceSource = 'served',
+): Promise<{ guide: PatchGuide; doc: Json; cache: PatchCache; scope: AuthoringScope } | null> {
+  const allowChainedSlice = scope.mode === 'full' && scope.reason === 'chained-motion';
+  if ((scope.mode !== 'scoped' && !allowChainedSlice) || !scope.joins.size) return null;
   const t0 = performance.now();
-  const valid = validPatchCache(project, dataset, graph, pinnedGraphSha);
+  const valid = validPatchCache(project, dataset, graph, pinnedGraphSha, undefined, source);
   if (!valid) return null;
   const { cache, beforeGraph, servedBytes, allSamples } = valid;
   const structural = canPatchSequence(beforeGraph, graph, scope.joins);
@@ -757,11 +912,14 @@ export async function tryIncrementalBuild(
   let servedDoc: unknown;
   try { servedDoc = JSON.parse(servedBytes.toString('utf8')); } catch { return null; }
   if (!isRecord(servedDoc) || !isRecord(servedDoc['seq']) || !Array.isArray(servedDoc['seq']['steps']) || !isRecord(servedDoc['seq']['stageTimelines']) || !Array.isArray(servedDoc['seq']['stageOrder'])) return null;
-  const patchSamples = expandPatchSamples(allSamples, scope, servedDoc, cache, structural.directJoins, structural.sameMech);
-  if (!patchSamples) return null;
+  const splicePreview = new Set([...structural.directJoins, ...cameraDependents([beforeGraph, graph], structural.directJoins)]);
+  const expanded = expandPatchSamples(project, beforeGraph, graph, allSamples, scope, servedDoc, cache, structural.directJoins, splicePreview, structural.sameMech, structural.textOrViewOnly);
+  if (!expanded) return null;
+  const { samples: patchSamples, completeActiveSlice } = expanded;
 
-  const beforeRun = deps.checkSamples(beforeGraph, patchSamples, scope.joins);
-  const afterRun = deps.checkSamples(graph, patchSamples, scope.joins, { base: beforeRun.base, text: beforeRun.text });
+  const checkJoinsScope = scope.mode === 'scoped' ? scope.joins : splicePreview;
+  const beforeRun = deps.checkSamples(beforeGraph, patchSamples, checkJoinsScope);
+  const afterRun = deps.checkSamples(graph, patchSamples, checkJoinsScope, { base: beforeRun.base, text: beforeRun.text });
   if (!checkMechanicalInvariants(beforeRun.checked.model, afterRun.checked.model, structural.directJoins)) return null;
   const beatMs = await builderBeatMs(), table = occTable(project);
   const beforeCompiled = sharingParts(() => compileGraph(beforeRun.checked.model, { beatMs, layoutCopies: false }), table);
@@ -769,6 +927,7 @@ export async function tryIncrementalBuild(
   const spliced = compileJoinsPatch({
     project, beforeGraph, afterGraph: graph, graphSha: pinnedGraphSha, servedDoc, cache, directJoins: structural.directJoins, continuedJoins: structural.continuedJoins,
     allSamples, patchSamples, beforeModel: beforeRun.checked.model, afterChecked: afterRun.checked, beforeCompiled, afterCompiled,
+    completeActiveSlice, textOrViewOnly: structural.textOrViewOnly,
   });
   if (!spliced || !(await deps.validateSequence(spliced.doc)).ok) return null;
 
@@ -780,11 +939,15 @@ export async function tryIncrementalBuild(
   const beforeLoose = looseInstanceProblems(beforeRun.checked.model).filter(p => !beforeForward.has(p.join));
   const inSplice = (p: Problem): boolean => !!p.join && spliceJoins.has(p.join);
   const outSplice = (p: Problem): boolean => !inSplice(p) && !forwardJoins.has(p.join ?? '');
-  if (patchSamples.length < allSamples.length && (!sameProblems(cache.checkedErrors, beforeRun.checked.errors, inSplice) || !sameProblems(cache.checkedWarnings, beforeRun.checked.warnings, inSplice) || !sameProblems(cache.loose, beforeLoose, inSplice))) return null;
+  const preservePerSample = structural.textOrViewOnly && patchSamples.length < allSamples.length;
+  if (preservePerSample) {
+    if (!sameProblems(beforeRun.checked.errors, afterRun.checked.errors, p => !!p.sample) || !sameProblems(beforeRun.checked.warnings, afterRun.checked.warnings, p => !!p.sample) || !sameProblems(beforeLoose, freshLoose, p => !!p.sample)) return null;
+    if (!sameProblems(cache.checkedErrors, beforeRun.checked.errors, p => !p.sample && inSplice(p)) || !sameProblems(cache.checkedWarnings, beforeRun.checked.warnings, p => !p.sample && inSplice(p)) || !sameProblems(cache.loose, beforeLoose, p => !p.sample && inSplice(p))) return null;
+  } else if (patchSamples.length < allSamples.length && (!sameProblems(cache.checkedErrors, beforeRun.checked.errors, inSplice) || !sameProblems(cache.checkedWarnings, beforeRun.checked.warnings, inSplice) || !sameProblems(cache.loose, beforeLoose, inSplice))) return null;
   if (!sameProblems(beforeRun.checked.errors, afterRun.checked.errors, p => !inSplice(p)) || !sameProblems(beforeRun.checked.warnings, afterRun.checked.warnings, p => !inSplice(p)) || !sameProblems(beforeLoose, freshLoose, outSplice)) return null;
-  const loose = spliceProblems(cache.loose, freshLoose, spliceJoins, p => forwardJoins.has(p.join));
-  const checkedErrors = spliceProblems(cache.checkedErrors, afterRun.checked.errors, spliceJoins);
-  const checkedWarnings = spliceProblems(cache.checkedWarnings, afterRun.checked.warnings, spliceJoins);
+  const loose = spliceProblems(cache.loose, freshLoose, spliceJoins, p => forwardJoins.has(p.join), preservePerSample);
+  const checkedErrors = spliceProblems(cache.checkedErrors, afterRun.checked.errors, spliceJoins, undefined, preservePerSample);
+  const checkedWarnings = spliceProblems(cache.checkedWarnings, afterRun.checked.warnings, spliceJoins, undefined, preservePerSample);
   const mergedChecked: PatchChecked = { ...afterRun.checked, errors: checkedErrors, warnings: checkedWarnings, problems: [...checkedErrors, ...checkedWarnings] };
   const partNames = partNamesOf(afterRun.checked.model);
   const copy: CopyContext = { ...copyContext(project, undefined, { doc: spliced.doc, steps: spliced.compiled.steps }), partNameScope: cache.partNameScope };
@@ -797,6 +960,29 @@ export async function tryIncrementalBuild(
     baseErrors: spliced.compiled.errors.filter(p => !VIEW_PROBLEM_CODES.has(p.code)), baseWarnings: spliced.compiled.warnings.filter(p => !VIEW_PROBLEM_CODES.has(p.code)),
     untitled: spliced.compiled.untitled, checkedErrors, checkedWarnings, loose, stats: spliced.compiled.stats, samples: sampleHashes(allSamples),
   };
+  const effectiveScope: AuthoringScope = scope.mode === 'scoped' ? scope : {
+    mode: 'scoped',
+    reason: 'patch-active-slice',
+    joins: new Set(spliceJoins),
+    graphJoins: new Set(structural.directJoins),
+    spatialJoins: new Set(),
+    samples: patchSamples,
+    families: new Set(patchSamples.map(s => s.family)),
+    totalJoins: scope.totalJoins,
+    totalBuilds: scope.totalBuilds,
+    report: () => ({
+      mode: 'scoped',
+      reason: 'patch-active-slice',
+      impactedJoins: spliceJoins.size,
+      totalJoins: scope.totalJoins,
+      impactedBuilds: patchSamples.length,
+      totalBuilds: scope.totalBuilds,
+      graphJoins: structural.directJoins.size,
+      spatialJoins: 0,
+      joins: [...spliceJoins].sort(),
+      builds: patchSamples.map(s => s.label),
+    }),
+  };
   timings['patch'] = Math.round((performance.now() - t0) * 10) / 10;
-  return { guide, doc: spliced.doc, cache: nextCache };
+  return { guide, doc: spliced.doc, cache: nextCache, scope: effectiveScope };
 }
