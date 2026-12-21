@@ -29,12 +29,12 @@ export const prep = (r: THREE.Object3D) => r.traverse(o => {
     o.material = Array.isArray(mat) ? mat.map(m => m.clone()) : mat.clone();
   }
 });
-export function addCell(vi: number, root: THREE.Object3D) {
+export function addCell(vi: number, root: THREE.Object3D, target: { cells: Array<{ group: THREE.Object3D; root: THREE.Object3D }> } = MODEL_STATE) {
   prep(root);
   const cell = new THREE.Group();
   cell.add(root);
   ST.spreadRoot.add(cell);
-  MODEL_STATE.cells[vi] = { group: cell, root };
+  target.cells[vi] = { group: cell, root };
 }
 
 export const occPosKey = (part: OccurrencePart) => {

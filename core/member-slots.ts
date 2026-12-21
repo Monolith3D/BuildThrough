@@ -11,6 +11,8 @@ export interface MemberSlot {
   bom?: import('./bom.js').BomSource | null;
   partNames?: import('./part-names.js').PartNamesDocument | null;
   sizes?: import('./size-documents.js').SizeDocuments | null;
+  sequence?: import('./configure-hidden.js').ConfigureHideSequence | null;
+  smartObjects?: unknown;
   hides?: (key: string) => boolean;
   hasGuide?: boolean;
   copies?: import('three').Group[];

@@ -51,6 +51,7 @@ function fixture({instanced=true,sceneAssets=false,generated='frame',smartDescri
     }
   };
   const dependencies={
+    THREE:{Group:class{visible=true;}},
     ST,PANELS_STATE:ST,setPanels:(key:string,value:unknown)=>(ST[key]=value),PROJECT_STATE:ST,setProject:(key:string,value:unknown)=>(ST[key]=value),MODEL_STATE:ST,setModel:(key:string,value:unknown)=>(ST[key]=value),
     projectLease:()=>{ const ds=ST.DS; return {current:()=>ds===ST.DS}; },window:{},console,Promise,Error,
     __import:async(specifier:string)=>{imports.push(specifier);return modules[specifier];},

@@ -21,7 +21,7 @@ import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from '
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import { sani, sani3 } from './util.js';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { refreshBuildKeep, type BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { MANIFEST_DOCUMENT_LABEL, validateManifestDocument, type ManifestDocument, type ManifestPart } from './bom.js';
@@ -314,11 +314,16 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
 
 export async function loadMemberDataset(loader: BootLoader, id: string, ds: DatasetRow): Promise<MemberSlot> {
   const slot = memberSlot(id, ds);
-  if (!ds || ds.empty) return slot;
-  const [[manifest, appearance, materialBindingDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
+  if (!ds || ds.empty) {
+    if (ds?.generated) addCell(0, new THREE.Group(), slot);
+    for (const cell of slot.cells) cell.group.visible = false;
+    return slot;
+  }
+  const [[manifest, appearance, materialBindingDoc, , smartObjectDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
   slot.APPR = appearanceMap(appearance);
   slot.MATERIAL_BINDINGS = bindingsOf(materialBindingDoc);
   slot.MANIFEST = manifest;
+  slot.smartObjects = smartObjectDoc;
   const library = buildMeshLib(asset.scene);
   await overlayProjectMembers(library, ds.project, ds.base);
   buildShared(Object.entries(manifest), library, slot);
