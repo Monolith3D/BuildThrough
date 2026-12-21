@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
+import { isPackedSequenceDoc, unpackSequenceDoc } from '../../core/sequence-pack.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
 import * as deployScope from '../../pipeline/builder_deploy_scope.ts';
@@ -40,16 +41,40 @@ const HOME = { main: 'https://home.example/#projects' };
 restoreAfterEach();
 
 test('the Builder runtime does not import legacy authoring recovery', () => {
-  const closure = packager.runtimeClosure(ROOT, false, THREE_SERVED);
-  assert.ok(!['core/authored-read.js', 'core/authored-stats.js'].some(name => (closure.files as string[]).includes(name)));
+  const closure = packager.runtimeClosure(ROOT, false, THREE_SERVED) as Closure;
+  assert.ok(!['core/authored-read.js', 'core/authored-stats.js'].some(name => closure.files.includes(name)));
+  assert.ok(closure.files.includes('core/sequence-pack.js'), 'sequence unpacker ships in the Builder runtime');
+  assert.ok(!closure.staticProfiles.metadata.files.includes('core/sequence-pack.js'), 'metadata profile does not eagerly load sequence decoding');
 });
 
 test('a shipped sequence is the playback projection: no step carries its authoring note', () => {
   const step = { key: 's1', title: 'Seat the bearing', internalWorkflow: 'check the shim order first' };
   const document = { version: 1, format: 'monolith-sequence-doc-v1', dataset: 'demo', seq: { steps: [step], groups: [], stageOrder: [], stageTimelines: {} } };
   const shipped = packager.shippedSequence(document, 'demo', 'demo', null, null) as { seq: { steps: Dict[] } };
+  assert.equal(isPackedSequenceDoc(shipped), false, 'small sequences without savings stay unwrapped');
   assert.deepEqual(shipped.seq.steps, [{ key: 's1', title: 'Seat the bearing' }]);
   assert.equal(step.internalWorkflow, 'check the shim order first', 'the source document is not changed');
+
+  const occA = 'occ|synthetic_demo_component_primary_01', occB = 'occ|synthetic_demo_component_secondary_02';
+  const repeated = [occA, occB, occA];
+  const large = {
+    version: 1, format: 'monolith-sequence-doc-v1', dataset: 'demo',
+    seq: {
+      steps: [
+        { key: 's1', title: 'Step 1', focus: repeated, internalWorkflow: 'strip me' },
+        { key: 's2', title: 'Step 2', focus: repeated },
+        { key: 's3', title: 'Step 3', focus: repeated },
+      ],
+      groups: [], stageOrder: ['st'], stageTimelines: { st: { segments: [{ focusEffective: repeated }, { focusEffective: repeated }] } },
+    },
+  };
+  const packed = packager.shippedSequence(large, 'demo', 'demo', { stageReleases: { demo: { st: true } } }, null);
+  assert.equal(isPackedSequenceDoc(packed), true, 'repeated occ focus arrays compress at the package boundary');
+  assert.ok(JSON.stringify(packed).length < JSON.stringify(large).length);
+  const unpacked = unpackSequenceDoc(packed) as { seq: { steps: Dict[]; stageTimelines: { st: { segments: Dict[] } } } };
+  assert.deepEqual(unpacked.seq.steps[0], { key: 's1', title: 'Step 1', focus: repeated });
+  assert.deepEqual(unpacked.seq.stageTimelines.st.segments[0]?.focusEffective, repeated);
+  assert.equal(large.seq.steps[0]?.internalWorkflow, 'strip me', 'source guide remains unchanged');
 });
 
 test('packaging asset owners are declared surfaces', () => {

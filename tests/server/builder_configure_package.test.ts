@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
+import { isPackedSequenceDoc, packSequenceDoc } from '../../core/sequence-pack.ts';
 import { must } from '../../server/checked.ts';
 
 // The written documents, with the fields the test reads typed.
@@ -75,6 +76,30 @@ test('the package uses final public bytes and accounts for the artifact', async 
     assert.deepEqual(await packager.verifyConfigureScenes(out, problems), { datasets: [] });
     assert.equal(problems.length, 1);
     assert.ok(String(problems[0]).includes('invalid Configure scene'));
+
+    const occA = 'occ|synthetic_configure_component_a_01', occB = 'occ|synthetic_configure_component_b_02';
+    const rawDoc = {
+      version: 1, format: 'monolith-sequence-doc-v1', _rev: 9, dataset: 'alpha',
+      seq: {
+        steps: [
+          { key: 's1', focus: [occA, occB, occA] },
+          { key: 's2', focus: [occB, occA, occB] },
+          { key: 's3', focus: [occA, occB] },
+        ],
+        groups: [{ id: 'atom', name: 'Grüppe 中文', members: [occA] }],
+        roleGroup: {},
+      },
+    };
+    const packedDoc = packSequenceDoc(rawDoc);
+    assert.equal(isPackedSequenceDoc(packedDoc), true);
+    write('variants/_sequence/alpha.json', encoded(packedDoc));
+    const packedBytes = fs.readFileSync(sequence);
+    assert.deepEqual(await packager.writeConfigureScenes(out, registry), ['variants/_configure/alpha.json']);
+    const packedScene = JSON.parse(fs.readFileSync(scenePath, 'utf8')) as Scene;
+    assert.equal(packedScene.sourceHashes.sequence, sha(packedBytes), 'Configure scene hashes the packaged compressed bytes');
+    problems = [];
+    assert.deepEqual(await packager.verifyConfigureScenes(out, problems), { datasets: ['alpha'] });
+    assert.equal(problems.length, 0);
   } finally {
     packager.packagerConfig.ROOT = packagerRoot;
     dsreg.registryConfig.BUILDER_ROOT = registryRoot;

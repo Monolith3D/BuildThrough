@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { unpackSequenceDoc } from '../core/sequence-pack.js';
 import { sequenceDocProblems } from '../core/sequence-storage.js';
 import { canonicalSequence, hydrateTimelineRuntime } from '../core/stage-timeline.js';
 import type { TimelineSequence } from '../core/stage-timeline.js';
@@ -30,7 +31,7 @@ export function buildConfigureScene(request: unknown): ConfigureSceneResponse {
     }
     return {ok: true};
   }
-  const document: unknown = JSON.parse(sources.sequence as string);
+  const document = unpackSequenceDoc(JSON.parse(sources.sequence as string));
   const matrix: unknown = JSON.parse(sources.matrix as string);
   const manifest: unknown = JSON.parse(sources.manifest as string);
   if (!object(document) || document.dataset !== undefined && document.dataset !== sequenceDataset)
