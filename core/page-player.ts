@@ -171,6 +171,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
     mesh.position.sub(rest).add(point.copy(rest).sub(about).applyQuaternion(turn).add(about));
     mesh.quaternion.premultiply(turn);
     offset.applyQuaternion(turn);
+    if (!row.thread) axis.applyQuaternion(turn);
   }
   if (angle) {
     spin.setFromAxisAngle(axis, angle);

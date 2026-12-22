@@ -35,6 +35,15 @@ test('a screw turns clockwise seen from its head, whichever way it goes in', () 
   }
 });
 
+test('a threaded screw also turns clockwise into a part that lies upside down', () => {
+  const { bolt } = model({ bolt: HOME }), flipped: Quat = [1, 0, 0, 0];
+  open([{ id: 'drive', shows: ['bolt'], moves: [go(['bolt'], [0, 0, 20], { how: { screw: true, thread: { pitchMm: 1, travelMm: 1 } } }), { parts: ['bolt'], start: 0, ms: 500, turn: [flipped, flipped], about: { at: HOME } }] }]);
+  at(0, 1 - 62.5 / spanOf(page()), bolt);
+  const left = bolt.quaternion.clone().multiply(new THREE.Quaternion(...flipped).invert());
+  assert.ok(bolt.position.distanceTo(new THREE.Vector3(0, 0, 0.25)) < 1e-6);
+  assert.ok(left.angleTo(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)) < 1e-6, 'a quarter turn before the seat, a quarter millimetre out');
+});
+
 const row = ['a', 'b', 'c'];
 const queue = () => {
   const { a, b, c } = model({ a: HOME, b: [0, 20, 0], c: [0, 40, 0] });

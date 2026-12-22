@@ -98,7 +98,7 @@ Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts
 ## Physical rules
 
 - Fasten nuts straight away. Never carry, turn, or swing loose hardware, and keep loose parts on an upward face.
-- Screws, nuts and whole units turn at their real pitch from where the threads meet: the metric size in the name gives the pitch, the CAD the length. A unit names its thread (`threadedInto` or `threadedOnto`), `how.thread` gives a pitch or length the name or CAD does not say. Threads that meet need no acceptance.
+- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
 - Fit spacers and inserts into printed parts during preparation.
 - Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and omit modelling helpers with a reason.
 
