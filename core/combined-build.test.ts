@@ -532,6 +532,13 @@ test('playing a guide changes neither the quantities of a placed copy nor the en
     const still = placed();
     must(must(open('module').registry.get('occ|stop'), 'stop').meshes[0], 'stop').position.x += 20;
     assert.deepEqual(placed(), still, 'nor where it left the part the partner is placed by');
+    const drawn = () => must(open('carrier').cells[0], 'carrier').group.position.toArray();
+    must(must(open('module').registry.get('occ|stop'), 'stop').meshes[0], 'stop').position.x -= 20;
+    syncMembers(true);
+    const seated = drawn();
+    must(must(open('module').registry.get('occ|stop'), 'stop').meshes[0], 'stop').position.x += 20;
+    syncMembers(true);
+    assert.deepEqual(drawn(), seated, 'and drawing the partner again in the middle of a step does not move it');
   } finally {
     setDimensionSurfaceGate(null);
     registerSizingEngine(null);

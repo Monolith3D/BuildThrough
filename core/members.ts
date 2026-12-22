@@ -180,7 +180,7 @@ function applyDatumSpan(parts: THREE.Mesh[][], span: 'x' | 'y' | 'z' | undefined
     else for (const mesh of meshes) { mesh.position[span] += move; mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
   }
 }
-function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, asDrawn = false, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map()) {
+function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, asDrawn = false, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map(), played = !asDrawn) {
   const all = qualifiedConfig(c,cfg), size = effectiveDimensionValues(matrix,cfgSize,cfg), byId = new Map(slots().map(s => [slotIdOf(c,s), s])), cfgOf = new Map(c.members.map(m => [m.id, memberConfig(c,m,cfg)]));
   const box3 = (min: number[], max: number[]) => new THREE.Box3(new THREE.Vector3().fromArray(min),new THREE.Vector3().fromArray(max));
   type LocalAlign = { align: Alignment; partnerId: string; shiftMatrix: THREE.Matrix4; poses: THREE.Matrix4[] | null; primary: THREE.Matrix4; datum?: { mid: THREE.Vector3; delta: THREE.Vector3 } };
@@ -194,7 +194,7 @@ function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildCon
     if (align.datum) {
       const occ = align.datum.occurrences.find(o => selectedOccurrenceIds(partnerMat ?? partner.MAT,partnerCfg).has(o)), part = occ && partner.registry.get(occurrenceRegistryKey(occ));
       if (!part || !occ) throw new Error('The matching part is missing.');
-      const live = () => { const box = !asDrawn && partner.ds === PROJECT_STATE.DS ? atSeat(part.meshes,() => bounds(part.meshes)) : bounds(part.meshes); return box.isEmpty() ? null : {min:box.min.toArray(),max:box.max.toArray()}; };
+      const live = () => { const box = played && partner.ds === PROJECT_STATE.DS ? atSeat(part.meshes,() => bounds(part.meshes)) : bounds(part.meshes); return box.isEmpty() ? null : {min:box.min.toArray(),max:box.max.toArray()}; };
       const b = sizesMember(partner) && !asDrawn ? sizedDatumBounds(occ,part.path || '',live) : live();
       if (!b) throw new Error('The matching part has no geometry.');
       const from = box3(align.datum.min,align.datum.max), to = box3(b.min,b.max), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
@@ -341,7 +341,7 @@ export function syncMembers(played = false) {
   try { placeMembers(true); }
   finally {
     for (const { slot, sets, paths, inBuild } of listed) {
-      if (inBuild) slot.inBuild = inBuild;
+      if (inBuild && !beside) slot.inBuild = inBuild;
       if (sets === undefined) delete slot.sets; else slot.sets = sets;
       if (paths === undefined) delete slot.paths; else slot.paths = paths;
     }
@@ -387,7 +387,7 @@ function placeMembers(played: boolean) {
     });
   }
   for (const { slot } of secondary) syncMemberSizing(slot, played ? stageRole(c,slot.id) === 'context' : undefined);
-  const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize,true,sceneBounds);
+  const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize,true,sceneBounds,played);
   let frameShift = new THREE.Matrix4();
   if (primary) {
     const pid = slotIdOf(c,primary);
