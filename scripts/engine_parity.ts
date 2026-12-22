@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { BUILDER_FILES, PRIVATE_DIR } from '../server/project_files.ts';
-import { ROOT, atBase, compilable, firstJsonDifference, readPins, run, scratchStore, sha256 } from './pinned_guides.ts';
+import { type Anchor, ROOT, atBase, compilable, firstJsonDifference, readPins, run, scratchStore, sha256 } from './pinned_guides.ts';
 import { TRUNK_REF } from './script_utils.ts';
 
 type Json = Record<string, unknown>;
@@ -66,7 +66,7 @@ async function probe(root: string, dataset: string, store: string, group: string
   return out;
 }
 
-function readSide(script: string, checkout: string, name: string, anchor: { dataset: string; store: string }, dir: string, side: string, catalogs: string | null): Record<string, string> {
+function readSide(script: string, checkout: string, name: string, anchor: Anchor, dir: string, side: string, catalogs: string | null): Record<string, string> {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `parity-${name}-${side}-`));
   try {
     const store = scratchStore(anchor, scratch);
