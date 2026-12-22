@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { assertAuthoredCopy, copyContext, validateCopy } from '../../server/joins/copy.ts';
-import type { CopyContext } from '../../server/joins/copy.ts';
-import { checkCopy, gateContext } from '../../server/joins/gate.ts';
+import { guideOf } from '../../core/guide.support.ts';
 import { emptyGraph, normalizeJoin, Refused } from '../../server/joins/model.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { stepStates } from '../../server/joins/guide.ts';
+import type { Graph } from '../../server/joins/model.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import type { Box } from '../../server/joins/vec.ts';
 
@@ -39,88 +39,46 @@ function fixture(together = false) {
   ].map(raw => { const join = normalizeJoin(raw, problems); assert.ok(join); return join; });
   graph.presentation = { steps: { first: { title: 'Fit the carriage' }, second: { title: 'Fit the carriage' } } };
   assert.deepEqual(problems, []);
-  const model = buildModel(project, graph), compiled = compileGraph(model, { beatMs: 400 });
+  const model = buildModel(project, graph), compiled = compileGraph(model);
   assert.deepEqual([...model.problems, ...model.samples.flatMap(s => s.problems)].filter(p => !p.warning), []);
   assert.deepEqual(compiled.errors, []);
   assert.deepEqual(compiled.untitled, []);
-  return { project, graph, model, compiled };
+  return { project, graph, model };
 }
 
-test('exclusive configured operations can retain the same action title', () => {
-  const { project, model, compiled } = fixture();
-  assert.deepEqual(validateCopy(compiled.doc, copyContext(project, model, compiled)).filter(p => p.rule === 'REPEATED_TITLE'), []);
-});
-
-test('the compiled gate uses the same configured copy policy', () => {
-  const { graph, model, compiled } = fixture();
-  assert.deepEqual(checkCopy(gateContext(compiled.doc, graph, { model, compiledCopy: compiled })).filter(p => p.code === 'REPEATED_TITLE'), []);
-});
-
-test('a title-only write is allowed when its neighbouring operation is exclusive', () => {
-  const { project, graph, model } = fixture();
-  assert.doesNotThrow(() => assertAuthoredCopy({ op: 'set-text', id: 'second', title: 'Fit the carriage' }, project, graph, model));
-});
-
-test('operations admitted together still require distinct titles', () => {
-  const { project, graph, model, compiled } = fixture(true);
-  assert.ok(validateCopy(compiled.doc, copyContext(project, model, compiled)).some(p => p.rule === 'REPEATED_TITLE'));
-  assert.ok(checkCopy(gateContext(compiled.doc, graph, { model, compiledCopy: compiled })).some(p => p.code === 'REPEATED_TITLE'));
-  assert.throws(() => assertAuthoredCopy({ op: 'set-text', id: 'second', title: 'Fit the carriage' }, project, graph, model), Refused);
-});
-
-function document(continues = false) {
-  return { dataset: 'example', seq: { groups: [], stageOrder: ['bench'],
-    steps: [{ key: 'start', title: 'Fit the corner', stageId: 'bench' }, { key: 'other', title: 'Check the spacing', stageId: 'bench' }, { key: 'finish', title: 'Fit the corner', stageId: 'bench', continues }],
-    stageTimelines: { bench: { label: 'Corner work', segments: ['start', 'other', 'finish'].map(stepKey => ({ kind: 'step', stepKey, tracks: [] })) } } } };
+/** How many steps repeat the title of the step before them in a configuration that plays both. */
+function repeats(project: Project, graph: Graph): number {
+  const model = buildModel(project, graph), { guide, builds, errors, untitled } = compileGraph(model);
+  assert.deepEqual([...errors, ...untitled], []);
+  return validateCopy(guide, copyContext(project, model), builds).filter(p => p.rule === 'REPEATED_TITLE').length;
 }
 
-test('an inactive middle operation cannot conceal a real adjacent repeated title', () => {
-  const context = { playbackSamples: [{ sample: 'one', steps: ['start', 'finish'] }], playbackSteps: ['start', 'other', 'finish'] } as CopyContext;
-  assert.equal(validateCopy(document(), context).filter(p => p.rule === 'REPEATED_TITLE').length, 1);
+test('operations no configuration plays together may have the same title, operations played together may not', () => {
+  const apart = fixture(), together = fixture(true), write = ({ project, graph, model }: ReturnType<typeof fixture>) => () => { assertAuthoredCopy({ op: 'set-text', id: 'second', title: 'Fit the carriage' }, project, graph, model); };
+  assert.equal(repeats(apart.project, apart.graph), 0);
+  assert.doesNotThrow(write(apart));
+  assert.equal(repeats(together.project, together.graph), 1);
+  assert.throws(write(together), Refused);
 });
 
-test('a real continuation stays allowed after inactive work is removed', () => {
-  const context = { playbackSamples: [{ sample: 'one', steps: ['start', 'finish'] }], playbackSteps: ['start', 'other', 'finish'] } as CopyContext;
-  assert.deepEqual(validateCopy(document(true), context), []);
+test('the heads of one join are held to the same rule', () => {
+  const twoHeads = ({ graph }: ReturnType<typeof fixture>): Graph => {
+    const [first, second] = graph.joins, problems: Problem[] = [];
+    const seed = normalizeJoin({ id: 'seed', base: { result: 'rest' }, inputs: [{ part: { occ: ['keeper'] }, how: { kind: 'place', dir: '+z', distance: 20 } }], name: 'Guide unit', chapter: 'Carriage work' }, problems);
+    assert.ok(first && second && seed);
+    assert.deepEqual(problems, []);
+    return { ...graph, joins: [seed, { ...first, base: { result: 'seed' }, inputs: [...(first.inputs ?? []), ...(second.inputs ?? [])] }],
+      presentation: { steps: { seed: { title: 'Fit the keeper' }, first: { title: 'Fit the carriage', heads: ['Fit the carriage'], teaching: { batches: [[0], [1]] } } } } };
+  };
+  const apart = fixture(), together = fixture(true);
+  assert.equal(repeats(apart.project, twoHeads(apart)), 0);
+  assert.equal(repeats(together.project, twoHeads(together)), 1);
 });
 
-test('later emitted heads still participate in the repeated-title check', () => {
-  const { project, graph } = fixture(true);
-  const [first, second] = graph.joins;
-  assert.ok(first && second);
-  const next = { ...graph, joins: [{ ...first, inputs: [...(first.inputs ?? []), ...(second.inputs ?? [])] }],
-    presentation: { steps: { first: { title: 'Fit the carriage', heads: ['Fit the carriage'], teaching: { batches: [[0], [1]] } } } } };
-  const model = buildModel(project, next), compiled = compileGraph(model, { beatMs: 400 });
-  assert.deepEqual(compiled.errors, []);
-  assert.deepEqual(compiled.untitled, []);
-  assert.ok(compiled.steps.some(step => step.key.endsWith('_b2')));
-  assert.ok(validateCopy(compiled.doc, copyContext(project, model, compiled)).some(p => p.rule === 'REPEATED_TITLE'));
-  assert.ok(checkCopy(gateContext(compiled.doc, next, { model, compiledCopy: compiled })).some(p => p.code === 'REPEATED_TITLE'));
-});
-
-test('unrecognised instruction rows retain conservative duplicate checking', () => {
-  const doc = document();
-  doc.seq.steps[1] = { key: 'other', title: 'Fit the corner', stageId: 'bench' };
-  doc.seq.steps[2] = { key: 'finish', title: 'Check the spacing', stageId: 'bench', continues: false };
-  const context = { playbackSamples: [{ sample: 'one', steps: ['start'] }], playbackSteps: ['start'] } as CopyContext;
-  assert.ok(validateCopy(doc, context).some(p => p.rule === 'REPEATED_TITLE'));
-});
-
-test('exclusive heads within one join can retain their existing title', () => {
-  const { project, graph } = fixture();
-  const [first, second] = graph.joins;
-  assert.ok(first && second);
-  const problems: Problem[] = [];
-  const seed = normalizeJoin({ id: 'seed', base: { result: 'rest' }, inputs: [{ part: { occ: ['keeper'] }, how: { kind: 'place', dir: '+z', distance: 20 } }], name: 'Guide unit', chapter: 'Carriage work' }, problems);
-  assert.ok(seed);
-  assert.deepEqual(problems, []);
-  const next = { ...graph, joins: [seed, { ...first, base: { result: 'seed' }, inputs: [...(first.inputs ?? []), ...(second.inputs ?? [])] }],
-    presentation: { steps: { seed: { title: 'Fit the keeper' }, first: { title: 'Fit the carriage', heads: ['Fit the carriage'], teaching: { batches: [[0], [1]] } } } } };
-  const model = buildModel(project, next), compiled = compileGraph(model, { beatMs: 400 });
-  assert.deepEqual(compiled.errors, []);
-  assert.deepEqual(compiled.untitled, []);
-  assert.deepEqual(validateCopy(compiled.doc, copyContext(project, model, compiled)).filter(p => p.rule === 'REPEATED_TITLE'), []);
-  assert.deepEqual(checkCopy(gateContext(compiled.doc, next, { model, compiledCopy: compiled })).filter(p => p.code === 'REPEATED_TITLE'), []);
+test('a step a configuration skips cannot hide a repeated title, a real continuation is none', () => {
+  const guide = (follows?: true) => guideOf([['start', 'Fit the corner'], ['other', 'Check the spacing'], ['finish', 'Fit the corner']].map(([id = '', title = '']) => ({ id, title, stage: 'Corner work', shows: [id], ...(follows && id === 'finish' ? { follows } : {}) })));
+  const rules = (follows?: true) => validateCopy(guide(follows), {}, [{ pages: [0, 2] }]).map(p => p.rule);
+  assert.deepEqual([rules(), rules(true)], [['REPEATED_TITLE'], []]);
 });
 
 test('a copies step with no source or represented copy is absent in that configuration', () => {

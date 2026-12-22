@@ -295,6 +295,15 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
       }
     }
   }
+  within(other: BitSpan): PartSet {
+    const table = this.#table, lo = Math.max(this.#base, other.base), hi = Math.min(this.#base + this.#bits.length, other.base + other.len), own = !table.scratchBusy;
+    if (lo >= hi) return finishWords(table, EMPTY_U32, 0, 0, true);
+    const scratch = own ? table.ensureScratch(hi) : new Uint32Array(hi);
+    for (let w = lo; w < hi; w++) scratch[w] = (this.#bits[w - this.#base] ?? 0) & (other.words[w - other.base] ?? 0);
+    const made = finishWords(table, scratch, lo, hi, true);
+    if (own) scratch.fill(0, lo, hi);
+    return made;
+  }
   forEachDiff(other: PartSet, onRemoved: (part: string) => void, onAdded: (part: string) => void): void {
     if (other === this) return;
     if (other.#table !== this.#table) {

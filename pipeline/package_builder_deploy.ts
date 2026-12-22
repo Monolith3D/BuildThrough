@@ -14,7 +14,6 @@ import * as deployPolicy from './builder_deploy_policy.ts';
 import * as deployScope from './builder_deploy_scope.ts';
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
-import type { BuildMatrix } from '../core/build-lanes.ts';
 import type { Guide } from '../core/guide.ts';
 import * as builderVersion from './builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
@@ -39,7 +38,6 @@ import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption, loadTheme, siteThemeLe
 import { CORE_IMPORT_PREFIX, PLUGINS_DIR, PLUGINS_ENV, configurePlugins, loadPlugins, pluginEntryPaths, pluginManifestFromHtml, pluginsPage, pluginsRoots, stagePluginBrowserFiles } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
-import type { GuideSources } from '../server/published_guide.ts';
 import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
   BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
@@ -439,13 +437,10 @@ const copySkeleton = (): Dict => ({ version: 1, _rev: 0, records: {} });
 const settingsSkeleton = (): Dict => ({ version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null });
 
 export async function shippedGuide(datasetId: string, registry: Registry, released: ((stageId: string) => boolean) | null): Promise<ReleasedGuide> {
-  const [{ publishSources, UNWRITTEN }, { sequenceDocProblems }, { releaseStages }] = await Promise.all([import('../server/published_guide.ts'), import('../server/sequence/validate.ts'), import('./builder_stage_release.ts')]);
-  const row = datasetRow(registry, datasetId), paths = packagerHooks.datasetPaths(datasetId, registry), sequence = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'sequence'));
-  const bytes = (file: string | null): Buffer | null => file !== null && fs.existsSync(file) ? fs.readFileSync(file) : null, own = (kind: 'smartObjects' | 'sizePlayback'): Buffer | null => bytes(path.join(paths.root, folderName(kind)));
-  const sources: GuideSources = { sequence: bytes(sequence) ?? UNWRITTEN, manifest: bytes(paths.manifest), matrix: bytes(paths.matrix), smartObjects: own('smartObjects'), sizePlayback: own('sizePlayback') };
-  const read = (source: Buffer | null): unknown => source === null ? null : JSON.parse(source.toString('utf8')), problems = sequenceDocProblems(read(sources.sequence), read(sources.manifest), read(sources.matrix) as BuildMatrix | null);
-  if (problems.length) throw new OperationError(`${String(row.seq)}: the guide is invalid: ${problems.join('; ')}`);
-  return releaseStages(publishSources(sources), released ?? (() => true));
+  const [{ NO_GUIDE, readGuide }, { releaseStages }] = await Promise.all([import('../server/guide_file.ts'), import('./builder_stage_release.ts')]);
+  const row = datasetRow(registry, datasetId), file = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'sequence'));
+  try { return releaseStages(fs.existsSync(file) ? readGuide(fs.readFileSync(file, 'utf8'), String(row.seq)) : NO_GUIDE, released ?? (() => true)); }
+  catch (error) { throw new OperationError(`${String(row.seq)}: the guide is invalid: ${errorText(error)}`); }
 }
 
 export const projectOf = (datasetId: string, row: Dict): string => (isFilled(row.project) ? String(row.project) : datasetId);
@@ -519,7 +514,7 @@ interface CopyOptions {
 }
 
 export async function copyProjectData(outDir: string, registry: Registry, options: CopyOptions = {}): Promise<string[]> {
-  const { applyToBundleSettings, releaseReport, stageReleased } = await import('./builder_stage_release.ts');
+  const { applyToBundleSettings, stageReleased } = await import('./builder_stage_release.ts');
   const copied: string[] = [];
   const removedFields = options.removedFields ?? [];
   const sourceHashes = options.sourceHashes ?? null;
@@ -541,7 +536,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const shipped = await shippedGuide(datasetId, registry, options.everyStage ? null : stageId => stageReleased(settings, project, stageId));
     writeBytesTo(path.join(outDir, sequenceRelative), JSON.stringify(shipped.guide) + '\n');
     reach[project] = [...reach[project] ?? [], ...shipped.reach];
-    for (const line of releaseReport(seq, shipped)) say(`  stage left out: ${line}`);
+    for (const id of shipped.stages) say(`  stage left out: ${seq}: ${id} not released`);
     const state = deployScope.surfaceState(project, settings, flags);
     const surfaceFiles = deployScope.surfaceProjectFiles(state).map(name => path.join(paths.root, name)).filter(item => fs.existsSync(item));
     profilesNeeded ||= (surfaceFiles.length > 0 && deployScope.needsProfiles(state)) || fs.existsSync(path.join(paths.root, folderName('members')));

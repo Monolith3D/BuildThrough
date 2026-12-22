@@ -1,12 +1,11 @@
 import { cameraOf, isVarRef, resolvedCamera, withRest, type Camera, type Graph, type HeadCamera, type MirrorPlane, type Problem, type VarRef, type VarType } from './model.ts';
 import { modelsAt } from './project.ts';
 import type { GraphModel } from './resolve.ts';
-import { gizmoView, gizmoViewName, gizmoViews, qangle, qaxis, qmul, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
+import { gizmoView, gizmoViewName, gizmoViews, mirroredFace, mirroredView, qangle, qaxis, qmul, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
 import { groundFacesOf, handJoins, restFaces } from './ground.ts';
 import { matrixQuaternion } from './working.ts';
 import { memoWeak } from './util.ts';
 import '../builder_contexts.ts';
-const { mirrorViewAcrossYZ } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 export interface Reference {
@@ -122,10 +121,9 @@ function turnedViewName(q: Quat, turn: Quat): string | null {
   return (squares.cube.some(u => qangle(u, turn) < CUBE_TURN_DEG) ? squares.views.find(s => qangle(s.r, q) < SQUARE_SLACK_DEG)?.name : '') || gizmoViewName({ r: q });
 }
 
-function mirrored(q: Quat, plane: MirrorPlane): Quat | null {
+function mirrored(q: Quat, plane: MirrorPlane): Quat {
   const turn = plane === 'XZ' ? qaxis([0, 1, 0], Math.PI / 2) : plane === 'XY' ? qaxis([0, 0, 1], Math.PI / 2) : IDENTITY;
-  const view = mirrorViewAcrossYZ({ r: qmul(q, turn), f: 0, z: 1 });
-  return view ? qmul(view.r as Quat, conj(turn)) : null;
+  return qmul(mirroredView(qmul(q, turn)), conj(turn));
 }
 
 function plainUserOf(graph: Graph, name: string): string | undefined {
@@ -261,8 +259,7 @@ export function resolveCameras(model: GraphModel, graph: Graph): { graph: Graph;
       if (plane === 'YZ' && plain && !(name && level?.level)) {
         const from = next.vars?.[ref.var]?.from ?? plainUserOf(graph, ref.var);
         const fromTurn = from ? receiverTurn(model, from) : turn;
-        const shown = fromTurn ? mirrorViewAcrossYZ({ r: qmul(plain, conj(fromTurn)), f: 0, z: 1 }) : null;
-        const flipped = shown ? nameOf(shown.r as Quat) : null;
+        const flipped = fromTurn ? nameOf(mirroredView(qmul(plain, conj(fromTurn)))) : null;
         const flippedLevel = flipped ? viewLevel(gizmoView(flipped) as Quat, face) : null;
         if (flipped && flippedLevel?.level) {
           name = flipped;
@@ -308,9 +305,8 @@ export function resolveCameras(model: GraphModel, graph: Graph): { graph: Graph;
     const face = faces.get(id);
     if (!from?.view || !mine?.view || (from.zoom ?? 1) !== (mine.zoom ?? 1)) continue;
     const same = from.view === mine.view && sourceFace === face;
-    const flip = mirrorViewAcrossYZ({ r: gizmoView(from.view) as Quat, f: 0, z: 1, ...(sourceFace ? { ground: { face: sourceFace } } : {}) });
-    const view = gizmoView(mine.view);
-    if (!same && !(flip && view && gizmoViewName(flip) === gizmoViewName({ r: view }) && flip.ground?.face === face)) continue;
+    const theirs = gizmoView(from.view), view = gizmoView(mine.view);
+    if (!same && !(theirs && view && gizmoViewName({ r: mirroredView(theirs) }) === gizmoViewName({ r: view }) && mirroredFace(sourceFace) === face)) continue;
     delete camera.view;
     delete camera.zoom;
     camera.orientationLink = { join: source, transform: same ? 'identity' : 'mirror-yz' };

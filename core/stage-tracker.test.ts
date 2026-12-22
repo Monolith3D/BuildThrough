@@ -86,7 +86,7 @@ const introduced = (guide: Guide, live: (key: string) => boolean = () => true) =
 };
 
 test('a page introduces what is there for the first time and does not move', () => {
-  const belt = { key: 'belt|x', id: 'x', kind: 'belt', descriptor: 'belt', initialState: 'on', stage: 0 };
+  const belt = { key: 'belt|x', id: 'x', kind: 'belt', descriptor: 'belt', initialState: 'on' };
   assert.deepEqual(introduced(guideOf([
     { id: 'a', stage: 'S', opens: ['base'], shows: ['base', 'belt|x', 'other', 'screw'], moving: ['screw'] },
     { id: 'b', stage: 'S', shows: ['base', 'screw', 'pin', 'belt|x', 'other'], moving: [], marks: [{ of: 0, faces: [1] }] },
@@ -103,15 +103,6 @@ test('looking at something, or a move in a scene that is only shown, picks nothi
   ]);
   assert.deepEqual(introduced(guide), [[2, ['body']], [3, ['bracket']]]);
   assert.deepEqual([landingParts(at(pages(), 0)), [...namedParts(at(pages(), 0))].length > 0, landingParts(at(pages(), 1))], [[], true, ['rail']], 'the parts looked at still light up');
-});
-
-test('what lies there before the first taught page is introduced on it', () => {
-  const guide = guideOf([
-    { id: 'a', stage: 'S', opens: ['body'], shows: ['body', 'screw'] },
-    { id: 'b', stage: 'T', opens: ['body', 'screw', 'waiting'], shows: ['body', 'screw', 'waiting', 'pin'] },
-  ]);
-  at(guide.stages, 0).entry = guide.lists.push([guide.parts.indexOf('waiting')]) - 1;
-  assert.deepEqual(introduced(guide), [[0, ['waiting', 'body']]]);
 });
 
 test('a magazine of identical hardware is one counted legend row, and a part between starts a new one', () => {

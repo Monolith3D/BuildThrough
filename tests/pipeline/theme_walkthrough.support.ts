@@ -11,6 +11,8 @@ import type { Browser, BrowserContext, Page } from 'playwright';
 import { advanceAssemblyStep } from '../../scripts/builder-journey-navigation.ts';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { PROJECT_DOCUMENT } from '../../server/project_files.ts';
+import { guideOf } from '../../core/guide.support.ts';
+import { guideText } from '../../server/guide_file.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 const FIXTURE_ENCLOSURE = path.join(ROOT, 'tests', 'fixtures', 'enclosure', 'projects', 'enclosure');
@@ -54,53 +56,13 @@ export function stageWalkthroughProject(rootDir: string): string {
   const b1 = `occ|${String(flBack[0] ?? fiBack[0])}`;
   const b2 = `occ|${String(flBack[1] ?? fiBack[1])}`;
   const b3 = `occ|${String(flBack[2] ?? fiBack[2])}`;
-  const sequence = {
-    version: 2,
-    _rev: 1,
-    format: 'monolith-sequence-doc-v2',
-    dataset: 'enclosure',
-    seq: {
-      timelineVersion: 1,
-      stageOrder: ['frame'],
-      groups: [
-        { id: 'grp_base', name: 'Base rail', members: [a1, b1] },
-        { id: 'grp_side', name: 'Side rail', members: [a2, b2] },
-        { id: 'grp_top', name: 'Top rail', members: [a3, b3] },
-      ],
-      roleGroup: { [a1]: 'grp_base', [b1]: 'grp_base', [a2]: 'grp_side', [b2]: 'grp_side', [a3]: 'grp_top', [b3]: 'grp_top' },
-      steps: [
-        { key: 's1', id: 's1', stageId: 'frame', title: 'Place side rail', desc: 'Set the side rail in position.', group: 'Frame', focus: [a2, b2] },
-        { key: 's2', id: 's2', stageId: 'frame', title: 'Place top rail', desc: 'Set the top rail on the frame.', group: 'Frame', focus: [a3, b3] },
-      ],
-      stageTimelines: {
-        frame: {
-          version: 1,
-          id: 'frame',
-          label: 'Frame',
-          initial: { visible: [a1, b1], pose: {}, rotation: {}, rotationPivot: {} },
-          segments: [
-            {
-              kind: 'step', stepKey: 's1', durationMs: 200,
-              bridgeBefore: { kind: 'bridge', durationMs: 100, visibility: { reveal: [a2, b2], hide: [] }, tracks: [] },
-              visibility: { reveal: [], hide: [] },
-              focusEffective: [a2, b2],
-              behaviors: {},
-              tracks: [{ id: 't1', target: a2, channel: 'translation', startMs: 0, durationMs: 200, from: [0, 0, 20], to: [0, 0, 0] }],
-            },
-            {
-              kind: 'step', stepKey: 's2', durationMs: 200,
-              bridgeBefore: { kind: 'bridge', durationMs: 100, visibility: { reveal: [a3, b3], hide: [] }, tracks: [] },
-              visibility: { reveal: [], hide: [] },
-              focusEffective: [a3, b3],
-              behaviors: {},
-              tracks: [{ id: 't2', target: a3, channel: 'translation', startMs: 0, durationMs: 200, from: [0, 0, 20], to: [0, 0, 0] }],
-            },
-          ],
-        },
-      },
-    },
-  };
-  fs.writeFileSync(path.join(projectDir, 'guide', 'sequence.json'), JSON.stringify(sequence, null, 2) + '\n');
+  // Each build has its own three rails: the second and the third come down into place.
+  const page = (id: string, title: string, text: string, there: string[], comes: string[], at: number) => ({ id, stage: 'Frame', title, text, opens: there, shows: [...there, ...comes], moving: comes, ms: 200, lead: at ? 100 : 0, focus: 3 * at + 2, moves: [{ of: 3 * at + 2, start: 0, ms: 200, from: [0, 0, 20] as [number, number, number], to: [0, 0, 0] as [number, number, number] }], lay: [{ of: 3 * at + 2, at: [0, 0, 20] as [number, number, number] }] });
+  const guide = guideOf([
+    page('s1', 'Place side rail', 'Set the side rail in position.', [a1, b1], [a2, b2], 0),
+    page('s2', 'Place top rail', 'Set the top rail on the frame.', [a1, b1, a2, b2], [a3, b3], 1),
+  ], { dataset: 'enclosure' });
+  fs.writeFileSync(path.join(projectDir, 'guide', 'sequence.json'), guideText(guide));
   const projectDoc = {
     format: 'builder-project-v1',
     id: 'enclosure',

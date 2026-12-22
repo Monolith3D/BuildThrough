@@ -81,7 +81,7 @@ export async function affectedJoins(dataset: string, ids: readonly string[], roo
   if (!fs.existsSync(path.join(datasetDocument(builderRoot, dataset, 'joins'), 'graph.json'))) return null;
   const { loadProject } = await import('./joins/project.ts');
   const { readGraph } = await import('./joins/store.ts');
-  const { checkGraph } = await import('./joins/api.ts');
+  const { checkGraph } = await import('./joins/check.ts');
   const { partOf } = await import('./joins/part.ts');
   const project = await loadProject(dataset, builderRoot);
   const graph = readGraph(dataset, builderRoot);

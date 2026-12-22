@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
+import { NO_GUIDE } from '../../server/guide_file.ts';
 import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile, projectsRegistry } from '../../server/project_files.ts';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
@@ -50,7 +51,7 @@ function must<T>(value: T | undefined): T {
 /** A project folder `<dir>/<id>` with its project document and a sequence of two stages. */
 function projectFolder(dir: string, id: string, settings: Dict = {}): string {
   write(path.join(dir, id, PROJECT_DOCUMENT), { format: 'builder-project-v1', id, registry: { project: id, projectLabel: id, label: id, seq: id, instanced: true, derived: {} }, settings });
-  write(path.join(dir, id, 'guide', 'sequence.json'), { seq: { stageOrder: ['first', 'second'] } });
+  write(path.join(dir, id, 'guide', 'sequence.json'), { stages: [{ id: 'first', label: 'First' }, { id: 'second', label: 'Second' }] });
   return path.join(dir, id);
 }
 
@@ -269,7 +270,7 @@ const SOURCE = {
     rules: { categories: { default: 'self-sourced', order: ['sheet metal', 'self-sourced'], rules: [{ cat: 'sheet metal', names: ['Side_plate'] }] } },
   },
   partNames: { version: 1, names: { 'M3x8 BHCS': 'Machine Screw', Side_plate: 'Side plate' }, ordering: { 'M3x8 BHCS': { shop: 'fasteners', file: 'files/screw.step', fileLabel: 'STEP' } } },
-  sequence: { seq: { groups: [{ bomExclude: true, members: ['occ|occ_spare'] }] } },
+  guide: { ...NO_GUIDE, parts: ['occ|occ_plate', 'occ|occ_spare'], lists: [[1]], unlisted: 0 },
 };
 
 test('a page keeps every line of the bill of materials by name and count, and nothing of the model', () => {

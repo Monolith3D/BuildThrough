@@ -8,8 +8,10 @@ import { builderImport } from '../../server/frames/studio_checkout.ts';
 import { numberValueOf as num } from '../../server/json_value.ts';
 import { resolvePath } from '../../server/files.ts';
 const { dumps, parse } = await builderImport<typeof import('../../server/storage_json.ts')>('server/storage_json.ts');
-import { fixture } from './authoring_fixture.support.ts';
-import { at, got, nonNull, present } from '../../server/checked.ts';
+import { fixture, OCC } from './authoring_fixture.support.ts';
+import { at, got, must, nonNull, present } from '../../server/checked.ts';
+import { guideText } from '../../server/guide_file.ts';
+import type { Guide, GuidePage } from '../../core/guide.ts';
 import * as camera from '../../server/frames/check_camera_frames.ts';
 import * as reference from '../../core/reference-frame.ts';
 
@@ -18,9 +20,6 @@ const rec = (value: unknown): Json => value as Json;
 const recs = (value: unknown): Json[] => value as Json[];
 const arr = (value: unknown): unknown[] => value as unknown[];
 const str = (value: unknown): string => (value === null ? 'null' : value === undefined ? 'undefined' : String(value));
-const seqOf = (doc: Json): Json => rec(doc.seq);
-const stepsOf = (doc: Json): Json[] => recs(seqOf(doc).steps);
-const stageOne = (doc: Json): Json => rec(rec(seqOf(doc).stageTimelines).one);
 const manifestParts = (manifest: Json): Json[] => recs(rec(manifest.assembly).parts);
 
 const BUILDER_ROOT = camera.BUILDER_REPO;
@@ -202,24 +201,21 @@ function cubeGlb(thickness = 10): Buffer {
   return Buffer.concat([header, chunk(json.length, 0x4e4f534a), json, chunk(binary.length, 0x004e4942), binary]);
 }
 
-interface Configured { root: string; doc: Json; matrix: Json; manifest: Json }
+interface Configured { root: string; guide: Guide; matrix: Json; manifest: Json }
+const pageOf = (state: Configured, id = 's1'): GuidePage => must(state.guide.pages.find(page => page.id === id), id);
 
-function configured(): Configured {
-  const root = temporary('camera-config-test-');
-  const [doc, matrix, manifest] = fixture();
+function configured(seat = (occ: string): number[] => occ === 'late' ? [-2, -2, 2.82842712474619] : [0, 0, 0]): Configured {
+  const { guide, matrix, manifest } = fixture();
   for (const part of manifestParts(manifest)) {
-    const [x, y, z] = part.occId === 'late' ? [-2, -2, 2.82842712474619] : [0, 0, 0];
+    const [x = 0, y = 0, z = 0] = seat(str(part.occId));
     part.m = [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
   }
-  (rec(stageOne(doc).initial).visible as string[]).push('occ|late');
   recs(matrix.axes).push({ id: 'unrelated', values: [{ code: 'X' }, { code: 'Y' }] });
-  return { root, doc, matrix, manifest };
+  return { root: temporary('camera-config-test-'), guide, matrix, manifest };
 }
 
 function analyzerOf(state: Configured, config: Record<string, string> | null = null, extra: camera.AnalyzerOptions = {}, glb: Buffer = cubeGlb()): camera.CameraAnalyzer {
-  for (const [name, document] of [['seq', state.doc], ['matrix', state.matrix], ['manifest', state.manifest]] as const) {
-    fs.writeFileSync(path.join(state.root, name + '.json'), JSON.stringify(document), 'utf8');
-  }
+  for (const [name, text] of [['seq', guideText(state.guide)], ['matrix', JSON.stringify(state.matrix)], ['manifest', JSON.stringify(state.manifest)]] as const) fs.writeFileSync(path.join(state.root, name + '.json'), text);
   fs.writeFileSync(path.join(state.root, 'shared.glb'), glb);
   return new camera.CameraAnalyzer(path.join(state.root, 'seq.json'), path.join(state.root, 'manifest.json'), path.join(state.root, 'shared.glb'), null,
     path.join(state.root, 'matrix.json'), { smartObjectsPath: path.join(state.root, 'absent.json'), config, verifyNativeFit: true, ...extra });
@@ -231,7 +227,7 @@ const { gizmoView } = await builderImport<typeof import('../../core/gizmo-views.
 /** describeCase of the fixture's first step seen from a gizmo view, at a zoom, on a declared ground, with other blocks. */
 function described(view: string, options: { ground?: string; zoom?: number; glb?: Buffer } = {}): camera.DescribedCase {
   const state = configured();
-  at(stepsOf(state.doc), 0).views = { 0: { r: gizmoView(view), f: 0, z: options.zoom ?? 1, ...(options.ground ? { ground: { face: options.ground } } : {}) } };
+  Object.assign(pageOf(state), { view: { r: gizmoView(view), z: options.zoom ?? 1 }, ...(options.ground ? { rests: options.ground } : {}) });
   const analyzer = analyzerOf(state, { kind: 'A', unrelated: 'X' }, {}, options.glb);
   analyzer.prepare([['one', 0]]);
   return analyzer.describeCase(0);
@@ -310,7 +306,7 @@ test('a shared fit matches the native fit and unrelated configurations reuse cas
 
 test('filtering before the fit changes the center for a blanket focus', () => {
   const state = configured();
-  at(stepsOf(state.doc), 0).focus = [];
+  delete pageOf(state).focus;
   const analyzer = analyzerOf(state);
   analyzer.prepare([['one', 0]]);
   const frameList = recs(analyzer.data.frames);
@@ -324,7 +320,7 @@ test('the zoom is native and the input data is unchanged', () => {
   const first = analyzerOf(state, { kind: 'A' });
   first.prepare([['one', 0]]);
   const before = at(recs(first.data.frames), 0);
-  rec(rec(at(stepsOf(state.doc), 0).views)[0]).z = 2;
+  present(pageOf(state).view, 'its view').z = 2;
   const second = analyzerOf(state, { kind: 'A' });
   const snapshot = fs.readFileSync(path.join(state.root, 'seq.json'));
   second.prepare([['one', 0]]);
@@ -403,7 +399,7 @@ test('the frame floor flags the step and the allowlist clears it', () => {
 
 test('the frame floor skips an unfocused step and records the reason', () => {
   const state = configured();
-  at(stepsOf(state.doc), 0).focus = [];
+  delete pageOf(state).focus;
   const analyzer = analyzerOf(state, { kind: 'A' });
   const base = camera.analyze(analyzer, [['one', 0]]);
   const step = firstStep(base);
@@ -442,8 +438,7 @@ test('a fully framed focus part is not cut off', () => {
 
 test('a focus part the zoom pushes past the frame edge is cut off at both poses', () => {
   const state = configured();
-  const first = at((state.doc.seq as Json).steps as Json[], 0);
-  present((first.views as Record<number, Json | undefined>)[0], 'saved view').z = 4;
+  present(pageOf(state).view, 'its view').z = 4;
   const analyzer = analyzerOf(state, { kind: 'A' });
   const report = camera.analyze(analyzer, [['one', 0]]);
   const found = focusCuts(report);
@@ -465,9 +460,8 @@ test('a focus part the zoom pushes past the frame edge is cut off at both poses'
 
 test('an unfocused step has no focus part to cut off', () => {
   const state = configured();
-  const first = at((state.doc.seq as Json).steps as Json[], 0);
-  first.focus = [];
-  present((first.views as Record<number, Json | undefined>)[0], 'saved view').z = 4;
+  delete pageOf(state).focus;
+  present(pageOf(state).view, 'its view').z = 4;
   const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]);
   assert.equal(firstStep(report).focusScope, 'none');
   assert.deepEqual(focusCuts(report), []);
@@ -490,22 +484,6 @@ test('a box collapsed to a line inside the frame reads fully in frame', () => {
   near(camera.inFrameShare([0.5, 0.0, 1.5, 1.0]), 0.5);
 });
 
-test('a stationary inspection is compared with its mirror on the focus parts it shows', () => {
-  // Align and lock a pulley: nothing moves, so the movers carry no centre.
-  const still = { members: [], states: { start: camera.aggregateMetrics([]), finish: camera.aggregateMetrics([]) } };
-  const shown = (x: number) => ({ center: [x, 0.45], screenAreaFraction: 0.2, inFrameFraction: 1.0 });
-  const side = (x: number) => ({ movers: still, focus: { start: shown(x), finish: shown(x) } });
-  const mirrored = camera.mirrorPairDivergence(side(0.4), side(0.6), 'start');
-  assert.equal(mirrored.compared, 'focus parts');
-  assert.ok(n(mirrored.maxResidual) <= camera.MIRROR_DIVERGENCE_TOLERANCE, `a mirrored view reads ${n(mirrored.maxResidual)}`);
-  const other = camera.mirrorPairDivergence(side(0.4), side(0.4 + 0.1), 'finish');
-  assert.ok(n(other.maxResidual) > camera.MIRROR_DIVERGENCE_TOLERANCE, 'a view that is not the mirror still diverges');
-  const moving = { members: ['occ|pulley'], states: { start: shown(0.6), finish: shown(0.6) } };
-  const against = camera.mirrorPairDivergence(side(0.4), { movers: moving, focus: { start: shown(0.6), finish: shown(0.6) } }, 'start');
-  assert.equal(against.compared, 'movers');
-  assert.equal(n(against.maxResidual), 1.0, 'a step that moves something is not the mirror of one that moves nothing');
-});
-
 test('unadmitted builds are counted without inventing a shot', () => {
   const state = configured();
   const rows = recs(state.matrix.rows);
@@ -520,16 +498,8 @@ test('unadmitted builds are counted without inventing a shot', () => {
 });
 
 test('each configuration numbers a step as its Builder does, past a step it folds', () => {
-  const state = configured();
   // s2 moves the late part, which only kind A has: kind B folds s2, so its s3 is its step 2.
-  const stage = present(((state.doc.seq as Json).stageTimelines as Record<string, Json | undefined>)['one'], 'stage one');
-  at(stage.segments as Json[], 1).tracks = [{ id: 'seat', target: 'occ|late', set: 'cart', channel: 'translation', startMs: 0, durationMs: 500, from: [0, 0, 1], to: [0, 0, 0] }];
-  at((state.doc.seq as Json).steps as Json[], 1).focus = ['occ|late'];
-  // s3 lifts the carrier, which every build has, and frames it.
-  const lift = at(stage.segments as Json[], 2);
-  lift.tracks = [{ id: 'lift', target: 'occ|carrier', set: 'cart', channel: 'translation', startMs: 0, durationMs: 500, from: [0, 0, 0], to: [0, 0, 1] }];
-  ((lift.bridgeBefore as Json).visibility as Json).hide = [];
-  at((state.doc.seq as Json).steps as Json[], 2).focus = ['occ|carrier'];
+  const state = configured();
   const analyzer = analyzerOf(state, { unrelated: 'X' });
   analyzer.prepare([['one', 0], ['one', 1], ['one', 2]]);
   const numbered = (analyzer.data.cases as Json[]).flatMap(item => (item.configIds as number[]).map((id): [string, string, number] => [String(at(analyzer.data.configs as Json[], id).kind), String(item.stepKey), n(item.stageStep)]))
@@ -537,23 +507,6 @@ test('each configuration numbers a step as its Builder does, past a step it fold
   assert.deepEqual(numbered, [['A', 's1', 1], ['A', 's2', 2], ['A', 's3', 3], ['B', 's1', 1], ['B', 's3', 2]]);
   // The findings carry that number.
   (analyzer.data.cases as Json[]).forEach((item, id) => assert.equal(analyzer.analyzeCase(id, false).stageStep, item.stageStep));
-});
-
-test('a configured carry is prepared before the native focus', () => {
-  const state = configured();
-  const builds = rec(rec(JSON.parse(fs.readFileSync(path.join(BUILDER_ROOT, 'tests', 'fixtures', 'cart-carry.json'), 'utf8'))).builds);
-  state.doc = rec(builds.sequence); state.matrix = rec(builds.matrix); state.manifest = rec(builds.manifest);
-  for (const assembly of Object.values(state.manifest).map(rec)) {
-    recs(assembly.parts).forEach((part, index) => Object.assign(part, { comp: 'carrier', name: part.occId, path: (part.rel as string[]).join('+'), m: [1, 0, 0, index * 20, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }));
-  }
-  at(stepsOf(state.doc), 2).focus = ['set|c_side'];
-  const analyzer = analyzerOf(state, { type: 'FL' });
-  analyzer.prepare([['side', 0]]);
-  const item = present(recs(analyzer.data.cases).find(row => row.stepKey === 's3'), 'case s3');
-  const fit = at(recs(analyzer.data.frames), n(item.frame)).fitStates as number[];
-  const statesList = recs(analyzer.data.states);
-  assert.deepEqual(new Set(fit.map(sid => at(statesList, sid).occurrence)), new Set(['occ|b1', 'occ|b5']));
-  assert.ok(n(rec(analyzer.data.statistics).maxFitError) < 1e-9);
 });
 
 test('a baked fixture does not request generated sections', () => {
@@ -637,16 +590,8 @@ test('nonsense and out-of-range shapes are refused', () => {
 });
 
 function referenceState(): Configured {
-  const state = configured();
-  const [doc, matrix, manifest] = fixture();
-  Object.assign(state, { doc, matrix, manifest });
-
-  for (const part of manifestParts(manifest)) {
-    const [x, y] = ({ carrier: [-141.42, 141.42], late: [141.42, -141.42] } as Record<string, number[]>)[str(part.occId)] ?? [0.0, 0.0];
-    part.m = [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, 0, 0, 0, 0, 1];
-  }
-  (rec(stageOne(doc).initial).visible as string[]).push('occ|late');
-  at(stepsOf(doc), 0).focus = [];
+  const state = configured(occ => ({ carrier: [-141.42, 141.42], late: [141.42, -141.42] } as Record<string, number[]>)[occ] ?? [0, 0]);
+  delete pageOf(state).focus;
   return state;
 }
 
@@ -675,23 +620,15 @@ test('a wide focus box is framed identically on a phone and a desktop', () => {
   near(phoneCam.extraWidthMm, 0.0, 6);
 });
 
-test('the retired distance lock changes nothing, and the contract and summary name the reference frame', () => {
-  const state = referenceState();
-  const report = referenceReport(state, '9:19.5');
-  const before = firstStep(report);
-  assert.ok(!('distanceLocked' in before));
-  rec(rec(at(stepsOf(state.doc), 0).views)[0]).lockDistance = true;
-  const after = firstStep(referenceReport(state, '9:19.5'));
-  near(rec(after.camera).distance, n(rec(before.camera).distance), 9);
+test('the contract and the summary name the reference frame', () => {
+  const report = referenceReport(referenceState(), '9:19.5');
   const contract = report.cameraContract;
   near(contract.referenceFrameAspect, 4 / 3, 6);
   near(contract.referenceFovDegrees, 35.0);
   near(contract.viewportFovDegrees, 84.658472, 5);
-  assert.ok(!('distanceLock' in contract));
   const text = camera.humanSummary(report);
   assert.ok(text.includes('viewport 9:19.5'));
   assert.ok(text.includes('reference frame 4:3 at 35 deg'));
-  assert.ok(!text.includes('distance-locked'));
   assert.match(text, /frame 1:s1 distance=\d+\.\d+mm frame=\d+\.\d+x\d+\.\d+mm/);
 });
 
@@ -832,14 +769,13 @@ test('read-only frame descriptions retain native occlusion evidence without find
   assert.ok(description.states.start.onScreen>0);
 });
 
-test('repeat copies are framed subjects while bridge-only copies remain outside physical motion', async () => {
-  const state=configured(), target='tmpdup|second';
-  const seq=seqOf(state.doc), stage=stageOne(state.doc);
-  stage.narrationDuplicates=[{id:'second',sourceTarget:'occ|carrier',createdAtStepKey:'s2',copies:1,offset:[24,0,0]}];
-  (rec(rec(at(recs(stage.segments),1).bridgeBefore).visibility).reveal as string[]).push(target);
-  at(stepsOf(state.doc),1).focus=[target];
-  const {timelineStepMovingTargets}=await builderImport<typeof import('../../server/sequence/stage-timeline.ts')>('server/sequence/stage-timeline.ts');
-  assert.equal(timelineStepMovingTargets(seq as unknown as Parameters<typeof timelineStepMovingTargets>[0],1).includes(target),false,'a reveal does not invent physical motion');
+test('repeat copies are framed subjects while bridge-only copies remain outside physical motion', () => {
+  const state=configured(), target='tmpdup|second', {guide}=state, page=pageOf(state,'s2');
+  const part=guide.parts.push(target)-1, only=guide.lists.push([part])-1, none=guide.lists.push([])-1, shown=guide.lists.push([guide.parts.indexOf(OCC.carrier),part])-1;
+  guide.copies=[{id:'second',of:0,page:1,copies:1,offset:[24,0,0]}];
+  // The page shows the copy done: nothing moves.
+  delete page.moves;delete page.lay;
+  Object.assign(page,{shows:shown,opens:shown,moving:none,work:only,focus:only});
   const analyzer=analyzerOf(state,{kind:'A'});
   analyzer.prepare([['one',1]]);
   const id=(analyzer.data.cases as Json[]).findIndex(item=>item.stepKey==='s2');
@@ -860,8 +796,8 @@ test('repeat copies are framed subjects while bridge-only copies remain outside 
     assert.equal(view.focusPartsOnScreen,true);
     assert.equal(typeof at(view.occlusion,0).occlusionTested,'boolean');
   }
-  at(recs(stage.narrationDuplicates),0).offset=[1000,0,0];
-  at(stepsOf(state.doc),1).focus=['occ|carrier'];
+  must(guide.copies[0],'the copy').offset=[1000,0,0];
+  page.focus=0;
   const outside=analyzerOf(state,{kind:'A'});
   outside.prepare([['one',1]]);
   const outsideId=(outside.data.cases as Json[]).findIndex(item=>item.stepKey==='s2');
@@ -1031,36 +967,15 @@ test('calibration reports unavailable explicitly instead of hardcoding a project
   assert.match(camera.humanSummary(report), /legibility floor: unavailable/);
 });
 
-test('calibration enforces floor from configured stage metadata, stage hooks, and CLI flags', async () => {
-  const seqOf = (state: Configured): Record<string, unknown> => (state.doc as Record<string, unknown>)['seq'] as Record<string, unknown>;
-  const hooked = configured();
-  const hookedStages = seqOf(hooked)['stageTimelines'] as Record<string, Record<string, unknown>>;
-  (hookedStages['one'] as Record<string, unknown>)['legibilityCalibration'] = true;
-  const hookedReport = camera.analyze(analyzerOf(hooked, { kind: 'A' }), [['one', 0]]) as Record<string, unknown>;
-  const hookedCal = hookedReport['calibration'] as Record<string, unknown>;
-  assert.equal(hookedCal['available'], true);
-  assert.equal(hookedCal['stageId'], 'one');
-  const measuredFloor = n(hookedCal['legibilityFloor']);
-  assert.ok(measuredFloor > 0, `expected positive calibrated floor, got ${measuredFloor}`);
-  const hookedVerdict = camera.cameraVerdict(hookedReport) as Record<string, unknown>;
-  assert.equal(hookedVerdict['legibilityCalibrationAvailable'], true);
-  near(hookedVerdict['legibilityFloor'], measuredFloor, 6);
-
-  const meta = configured();
-  seqOf(meta)['legibilityStage'] = 'one';
-  const metaReport = camera.analyze(analyzerOf(meta, { kind: 'A' }), [['one', 0]]) as Record<string, unknown>;
-  assert.equal((metaReport['calibration'] as Record<string, unknown>)['available'], true);
-  assert.equal((metaReport['calibration'] as Record<string, unknown>)['stageId'], 'one');
-
-  const legacy = configured();
-  const legacySeq = seqOf(legacy);
-  const legacyStages = legacySeq['stageTimelines'] as Record<string, Record<string, unknown>>;
-  const legacySteps = legacySeq['steps'] as Record<string, unknown>[];
-  legacyStages['stage_front-idlers-2wd'] = { ...legacyStages['one'], id: 'stage_front-idlers-2wd' };
-  legacySeq['stageOrder'] = ['stage_front-idlers-2wd', 'one', 'two'];
-  (legacySteps[0] as Record<string, unknown>)['stageId'] = 'stage_front-idlers-2wd';
-  const legacyAnalyzer = analyzerOf(legacy, { kind: 'A' });
-  assert.deepEqual(legacyAnalyzer.resolveCalibrationTarget(), { mode: 'stage', floor: null, stageId: 'stage_front-idlers-2wd', source: 'stage-hook' });
+test('calibration takes its floor from the project metadata or the CLI flags', async () => {
+  for (const metadata of [{ legibilityStage: 'one' }, { calibration: { stageId: 'one' } }, { legibilityStage: 'First stage' }]) {
+    const state = configured();
+    Object.assign(state.manifest, metadata);
+    const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]), floor = n(report.calibration['legibilityFloor']), verdict = camera.cameraVerdict(report);
+    assert.deepEqual([report.calibration['available'], report.calibration['stageId'], verdict.legibilityCalibrationAvailable], [true, 'one', true]);
+    assert.ok(floor > 0, `expected positive calibrated floor, got ${floor}`);
+    near(verdict.legibilityFloor, floor, 6);
+  }
 
   const { flags } = cliFixture();
   const calibrated = await runMain([...flags, '--stage', 'one', '--legibility-stage', 'one', '--format', 'json']);
@@ -1097,7 +1012,7 @@ test('a declared plugin provides a belt model before the checker loads its descr
   ].join('\n'));
   const smart = path.join(state.root, 'smart.json');
   fs.writeFileSync(smart, JSON.stringify({ format: DESCRIPTOR_FORMAT, descriptors: { probe: { kind: 'belt', model: 'probe-belt' } } }));
-  stageOne(state.doc).smartObjects = [{ id: 'probe', kind: 'belt', descriptor: 'probe', initialState: 'start', stepStates: {} }];
+  state.guide.drawn.push({ key: 'belt|probe', id: 'probe', kind: 'belt', descriptor: 'probe', initialState: 'start' });
   const saved = process.env['BUILDER_PLUGINS'];
   process.env['BUILDER_PLUGINS'] = plugin;
   try {

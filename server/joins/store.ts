@@ -80,7 +80,6 @@ interface StorePaths {
   renumber: string;
   lean: string;
   scope: string;
-  patchCache: string
 }
 const DATASET_ID = /^[A-Za-z0-9_-]+$/;
 const isRev = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -96,7 +95,6 @@ export function storePaths(dataset: string, root = BUILDER_ROOT): StorePaths {
     dir, graph: path.join(dir, 'graph.json'), notes: path.join(dir, NOTES_FILE), sequence: path.join(dir, 'sequence.json'), report: path.join(dir, 'compile-report.json'),
     lock: path.join(state, `${dataset}.lock`), history: path.join(state, `${dataset}.history.jsonl`), cache: path.join(state, `${dataset}.geometry-cache.json`),
     renumber: path.join(state, `${dataset}.renumber.json`), lean: path.join(state, `${dataset}.history.lean.json`), scope: path.join(state, `${dataset}.scope.json`),
-    patchCache: path.join(state, `${dataset}.patch-cache.json`),
   };
 }
 
@@ -110,7 +108,7 @@ export function readGraphState(dataset: string, root = BUILDER_ROOT): { graph: G
   const artifacts = [paths.sequence, paths.report, path.join(paths.dir, 'authority.json')].filter(f => fs.existsSync(f));
   if (fs.existsSync(paths.history) && fs.statSync(paths.history).size > 0) artifacts.push(paths.history);
   const served = datasetDocument(root, dataset, 'sequence');
-  if (readSequenceRevision(served, dataset).revs.some(r => r.field === 'seq.authority.joinGraphRev' || r.field === 'graphRev')) artifacts.push(served);
+  if (readGuideRevision(served, dataset).compiled) artifacts.push(served);
   return { graph: stored.graph, sha256: null, missingStore: true, splitBrain: artifacts.length > 0, artifacts, ...(artifacts.length ? { warning: `${paths.graph} is missing, so an empty graph was read while compiled join artifacts already exist (${artifacts.map(f => path.basename(f)).join(', ')})` } : {}) };
 }
 
@@ -146,19 +144,6 @@ function readStored(dataset: string, root: string, locked = false): Stored {
   if (stored.graph.dataset === dataset && format === GRAPH_FORMAT_V1) refuseV1(paths.graph, dataset);
   if (stored.graph.dataset !== dataset || format !== GRAPH_FORMAT) throw new Error(`${paths.graph} is not a ${GRAPH_FORMAT} document of ${dataset}`);
   return stored;
-}
-
-export function readGraphFile(file: string): Graph {
-  const resolved = path.resolve(file);
-  const dataset = path.basename(path.dirname(resolved));
-  let lock: string | null = null;
-  try {
-    const paths = storePaths(dataset, path.resolve(resolved, '..', '..', '..', '..'));
-    if (path.resolve(paths.graph) === resolved) lock = paths.lock;
-  } catch {}
-  const graph = readGraphParts(resolved, lock, false).graph;
-  if (String((graph as { format?: unknown }).format) === GRAPH_FORMAT_V1) refuseV1(resolved, graph.dataset);
-  return graph;
 }
 
 function readGraphParts(file: string, lock: string | null, locked: boolean): Stored {
@@ -359,34 +344,20 @@ const reserveRevisions = (dataset: string, above: number, span: number, by: stri
     return { check: above, write: start + span, result: start };
   });
 
-interface SequenceRevision {
-  file: string;
-  exists: boolean;
-  fileRev: unknown;
-  revs: RevisionSource[];
-  rev: number | null;
-  ignored: string | null
-}
+interface GuideRevision { file: string; rev: number | null; compiled: boolean; ignored: string | null }
 const warned = new Set<string>();
-export function readSequenceRevision(file: string, dataset: string): SequenceRevision {
-  const resolved = path.resolve(file), exists = fs.existsSync(resolved);
-  const named = revisionsIn(resolved, doc => ({ _rev: doc['_rev'], graphRev: doc['graphRev'], 'seq.authority.joinGraphRev': (doc['seq'] as { authority?: { joinGraphRev?: unknown } } | undefined)?.authority?.joinGraphRev, dataset: doc['dataset'] }));
-  const revs: RevisionSource[] = [];
-  let ignored: string | null = null;
-  if (exists && named['dataset'] !== dataset) {
-    ignored = `${resolved} is the sequence of ${typeof named['dataset'] === 'string' ? named['dataset'] : 'no named dataset'}, not of ${dataset}: its revision is not this project's`;
-    if (!warned.has(`${resolved}|${ignored}`)) {
-      warned.add(`${resolved}|${ignored}`);
-      process.stderr.write(`WARNING: ${ignored}, ignored\n`);
-    }
-  } else {
-    for (const field of ['_rev', 'graphRev', 'seq.authority.joinGraphRev']) if (isRev(named[field])) revs.push({ file: resolved, field, rev: named[field] });
+export function readGuideRevision(file: string, dataset: string): GuideRevision {
+  const resolved = path.resolve(file), named = revisionsIn(resolved, ({ rev, dataset: of, stages }) => ({ rev, of, compiled: Array.isArray(stages) && stages.some(stage => isRecord(stage) && stage['graph'] === true) }));
+  const ignored = fs.existsSync(resolved) && named['of'] !== dataset ? `${resolved} is the guide of ${typeof named['of'] === 'string' ? named['of'] : 'no named dataset'}, not of ${dataset}: its revision is not this project's` : null;
+  if (ignored && !warned.has(ignored)) {
+    warned.add(ignored);
+    process.stderr.write(`WARNING: ${ignored}, ignored\n`);
   }
-  return { file: resolved, exists, fileRev: named['_rev'], revs, rev: revs.length ? Math.max(...revs.map(r => r.rev)) : null, ignored };
+  return { file: resolved, rev: !ignored && isRev(named['rev']) ? named['rev'] : null, compiled: named['compiled'] === true, ignored };
 }
 
 export function seedRevisionMark(dataset: string, file: string, by: string, root = BUILDER_ROOT): { before: number; mark: number; named: number } {
-  const read = readSequenceRevision(file, dataset);
+  const read = readGuideRevision(file, dataset);
   if (read.ignored) refuse('SEED_DATASET_MISMATCH', `${read.ignored}, nothing was raised`, { alternatives: [`seed ${dataset} from its own ${areaFolderRel('sequence')}${dataset}.json`] });
   const named = read.rev ?? 0, before = revisionMark(dataset, root);
   return { before, mark: raiseRevisionMark(dataset, named, by, root, read.file), named };
@@ -428,8 +399,8 @@ export function projectRevisionFloor(dataset: string, root = BUILDER_ROOT): Revi
   const sequences = new Set([path.resolve(datasetDocument(root, dataset, 'sequence'))]);
   if (process.env['JOINS_SEQUENCE_DIR']) sequences.add(path.resolve(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`));
   for (const file of sequences) {
-    const read = readSequenceRevision(file, dataset);
-    for (const r of read.revs) add(r.file, r.field, r.rev);
+    const read = readGuideRevision(file, dataset);
+    add(read.file, 'rev', read.rev);
     if (read.ignored) ignored.push(read.ignored);
   }
   const rootGraph = path.resolve(datasetDocument(root, dataset, 'joins'), 'graph.json');

@@ -4,8 +4,7 @@
 // Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_blueprint.test.ts
-import { presentOf } from '../../server/joins/operations.ts';
-import { openPage } from './opened_guide.support.ts';
+import { openGuide, openPage, standsOf } from './opened_guide.support.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -20,12 +19,17 @@ import type { Occurrence, Project, Sample } from '../../server/joins/project.ts'
 import { buildModel } from '../../server/joins/resolve.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import { guideSteps, playedOperations } from '../../server/joins/guide.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
+import { proofInputIdentity } from '../../server/joins/inputs.ts';
+import { placeAt } from '../../core/motion.ts';
+import { readList } from '../../core/guide-lists.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import { testing as geometry } from '../../server/joins/geometry.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
 import type { PhysicalIssue } from '../../server/joins/geometry.ts';
 import { fillAcceptances } from '../../server/joins/api.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
+import { presentOf } from '../../server/joins/operations.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-blueprint-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -114,25 +118,12 @@ test('a distinct instance is its own class: re-proved by a taught step of its ow
   assert.ok(checkInvariants(model).information.some(x => x.code === 'SEVERAL_CLASSES'));
 });
 
-test('a completed unit reappearing after another class preserves its first taught arrival pose', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { timelineRecord } = await import('../../server/sequence/stage-timeline.ts');
-  const { placeAt } = await import('../../core/motion.ts');
-  const { project, graph } = bench([], [300, 0, -6]);
-  const built = compileGraph(buildModel(project, graph));
-  assert.deepEqual(built.errors, []);
-  const seq = (built.doc as { seq: Parameters<typeof timelineRecord>[0] }).seq;
-  const index = must(seq.steps?.findIndex(s => s.key === 'js_prep'), 'taught step');
-  const record = must(timelineRecord(seq, index), 'Builder record');
-  const track = must(record.segment.tracks?.find(t => t.target === 'occ|insert0' && t.channel === 'translation'), 'insert track');
-  const p0 = must(record.start.pose[track.target], 'start pose') as Vec3;
-  const p1 = must(record.finish.pose[track.target], 'finish pose') as Vec3;
-  assert.deepEqual(p0, track.from, 'later reappearance must not seed the first arrival at its completed pose');
-  assert.deepEqual(p1, track.to);
-  const page = openPage(seq, 'js_prep'), at = (ms: number) => placeAt(page, track.target, ms).at;
-  assert.deepEqual([at(0), at(250), at(500)], [track.from, p0.map((v, i) => (v + numAt(p1, i)) / 2), track.to]);
-  const copies = must(timelineRecord(seq, must(seq.steps?.findIndex(s => s.key === 'js_prep_copies'), 'copies step')), 'copies record');
-  assert.deepEqual(copies.start.pose[track.target], track.to, 'the later still reveal remains completed');
+test('a taught part arrives along its path and lies finished on every page after it', () => {
+  const { project, graph } = bench([], [300, 0, -6]), { guide, errors } = compileGraph(buildModel(project, graph));
+  assert.deepEqual(errors, []);
+  const page = openPage(guide, 'js_prep'), part = 'occ|insert0', lies = page.start('occ|corner0').at, above = (mm: number) => [lies[0], lies[1], lies[2] + mm];
+  assert.deepEqual([0, 250, 500].map(ms => placeAt(page, part, ms).at), [above(10), above(5), above(0)]);
+  assert.deepEqual(standsOf(openPage(guide, 'js_prep_copies'), part).map(({ at }) => at), [above(0), above(0)]);
 });
 
 test('a step meets only what the guide shows: copies not yet shown are not in a taught operation\'s way', () => {
@@ -528,15 +519,14 @@ test('invariant 6 at every beat: the unit worked on and what has arrived stay sh
   assert.deepEqual(six(model), ['6:INSTALLED_HIDDEN'], 'the base and an earlier arrival hidden during a later beat');
 });
 
-test('the beats checked are the beats written: one plan for the guide and the adapter', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
-  const written = (model: GraphModel): number => ((compileGraph(model).doc as { seq: { steps: { key: string }[] } }).seq.steps).filter(st => st.key === 'js_fit' || st.key.startsWith('js_fit_b')).length;
+test('the beats checked are the pages written', () => {
+  const written = (model: GraphModel): number => compileGraph(model).guide.pages.filter(({ id }) => id === 'js_fit' || id.startsWith('js_fit_b')).length;
   for (const [label, batched, path, beats] of [['one input after another', false, false, 2], ['two inputs taught together', true, false, 1], ['a two-leg path, then another input', false, true, 3]] as const) {
     const { project, graph } = twoInputs(batched, path);
     const model = buildModel(project, graph), state = got(only(model).states, 'js_fit');
     assert.equal(state.plan.length, beats, `${label}: the plan`);
     assert.equal(state.beats.length, beats, `${label}: a checked state for every beat`);
-    assert.equal(written(model), beats, `${label}: the adapter writes the plan's beats`);
+    assert.equal(written(model), beats, `${label}: the guide has a page for each`);
   }
 });
 
@@ -638,8 +628,7 @@ test('a stored v1 graph is refused with what to do: it neither reads nor writes,
   }
 });
 
-test('an engine source change is no change of proof inputs: the checker is named by its version', async () => {
-  const { proofInputIdentity } = await import('../../server/joins/api.ts');
+test('an engine source change is no change of proof inputs: the checker is named by its version', () => {
   const tree = fs.mkdtempSync(path.join(root, 'tree-'));
   fs.mkdirSync(path.join(tree, 'core'), { recursive: true });
   fs.mkdirSync(path.join(tree, 'server', 'joins'), { recursive: true });
@@ -673,8 +662,7 @@ test('a camera, title or label edit is never an edit to a join: no join changes 
   assert.deepEqual(last.presentation.map(p => p.key).sort(), ['steps/rear', 'title']);
 });
 
-test('fixed focus must show a subject in every family that plays a shared head', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
+test('fixed focus must show a subject in every family that plays a shared head', () => {
   const project = design([0, 1].flatMap(i => [
     { id: `base${i}`, name: 'body', at: vec(i * 100, 0, 0), size: vec(20, 20, 10) },
     { id: `insert${i}`, name: 'insert', at: vec(i * 100, 0, 6), size: vec(4, 4, 2) },
@@ -698,9 +686,7 @@ test('fixed focus must show a subject in every family that plays a shared head',
   assert.deepEqual(compileGraph(buildModel(project, graph)).errors, [], 'a family that does not play the head needs no focus');
 });
 
-test('a part group reads as a part does, and has no name when its parts are three kinds or never stand together', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { usefulGroupName } = await import('../../server/sequence/stage-timeline.ts');
+test('a part group reads as a part does, and has no name when its parts are three kinds or never stand together', () => {
   const kinds = ['washer', 'spacer', 'bearing'];
   const project = design([0, 1].flatMap(i => [
     { id: `motor${i}`, name: i ? 'tall motor' : 'flat motor', at: vec(i * 100, 0, 0), size: vec(20, 20, 10) },
@@ -716,13 +702,11 @@ test('a part group reads as a part does, and has no name when its parts are thre
     { id: 'prep', chapter: 'Prepare', base: { part: both('motor') }, inputs: [{ part: both('screw'), how: { kind: 'place', dir: '+z', distance: 10 } }] },
     { id: 'stack', chapter: 'Stack', base: { part: both(...kinds) }, inputs: [{ part: both('pin'), how: { kind: 'place', dir: '+z', distance: 10 } }] },
   ], {});
-  const groups = (compileGraph(buildModel(project, graph)).doc as { seq: { groups: { id: string; name: string }[] } }).seq.groups;
-  const useful = Object.fromEntries(groups.map(g => [g.id, usefulGroupName(g)]));
-  assert.deepEqual(useful, { grp_a_prep_base: '', grp_a_prep_0: 'Set screw', grp_a_stack_base: '', grp_a_stack_0: 'Pin' });
+  const { atoms, lists, parts } = compileGraph(buildModel(project, graph)).guide;
+  assert.deepEqual(atoms.map(([of, name]) => [readList(lists[of] ?? []).map(part => parts[part]), name]), [[['occ|screw0', 'occ|screw1'], 'Set screw'], [['occ|pin0', 'occ|pin1'], 'Pin']]);
 });
 
-test('an authored focus is its join\'s first head\'s, as its title is: a later head carries on the aim before it', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
+test('an authored focus is its join\'s first head\'s, as its title is: a later head carries on the aim before it', () => {
   const project = design([
     { id: 'base0', name: 'body', at: vec(0, 0, 0), size: vec(20, 20, 10) },
     { id: 'insert0', name: 'insert', at: vec(-5, 0, 6), size: vec(4, 4, 2) },
@@ -734,17 +718,13 @@ test('an authored focus is its join\'s first head\'s, as its title is: a later h
   ] }], { steps: { prep: { title: 'Install the insert', heads: ['Fit the nut'], camera: { focus: [{ part: { occ: ['insert0'] } }] } } } });
   const compiled = compileGraph(buildModel(project, graph));
   assert.deepEqual(compiled.errors, []);
-  const steps = (compiled.doc as { seq: { steps: { key: string; title: string; focus?: string[] }[] } }).seq.steps;
-  assert.deepEqual(steps.map(s => s.title), ['Install the insert', 'Fit the nut']);
-  assert.deepEqual(steps[0]?.focus, ['occ|insert0'], 'the first head keeps its authored focus');
-  // No aim of its own is written: the nut's head carries on the aim of the step before it in its stage.
-  assert.equal(steps[1]?.focus, undefined, 'the nut\'s head writes no aim');
-  const { resolveStepFocus } = await import('../../server/sequence/view-link.ts');
-  assert.deepEqual(resolveStepFocus(steps, 1), ['occ|insert0'], 'it aims at what the first head aims at');
+  const { pages } = openGuide(compiled.guide);
+  assert.deepEqual(pages.map(page => page.title), ['Install the insert', 'Fit the nut']);
+  assert.deepEqual(pages.map(page => [...page.focus() ?? []]), [['occ|insert0'], ['occ|insert0']], 'the nut\'s head aims at what the first head aims at');
+  assert.deepEqual(pages.map(page => page.page.keyed), [true, undefined], 'only the first has a camera of its own');
 });
 
-test('a branch start that receives nothing in a family plays nothing there: its focus is not asked of it', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
+test('a branch start that receives nothing in a family plays nothing there: its focus is not asked of it', () => {
   const project = design([0, 1].flatMap(i => [
     { id: `base${i}`, name: 'body', at: vec(i * 100, 0, 0), size: vec(20, 20, 10) },
     { id: `insert${i}`, name: 'insert', at: vec(i * 100, 0, 6), size: vec(4, 4, 2) },
@@ -760,44 +740,22 @@ test('a branch start that receives nothing in a family plays nothing there: its 
   assert.deepEqual(compileGraph(model).errors, []);
 });
 
-test('in place a copy has no pose of its own either: a render-only copy, in either sample order', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
+test('in place a copy has no pose of its own either: a render-only copy, in either sample order', () => {
   const { project, graph } = bench([], [300, 0, -6]);
   // In place, a copy shows as a render-only copy of the taught unit, as on the bench: its real parts take no pose here,
   // so a configuration whose copy sits elsewhere does not collide with another's.
   graph.joins = graph.joins.filter(j => j.id === 'frame' || j.id === 'prep');
   const first = at(project.samples, 0);
   const changed = occurrence({ id: 'insert3', name: 'insert', at: [300, 0, 6], size: [4, 4, 2] });
-  const copyFamily: Sample = { ...first, key: 'two', family: 'two', label: 'two', seat: id => id === 'insert3' ? changed : first.seat(id) };
+  project.space.axes = [{ id: 'kind', values: ['one', 'two'] }] as Project['space']['axes'];
+  first.params = { kind: 'one' };
+  const copyFamily: Sample = { ...first, key: 'two', params: { kind: 'two' }, family: 'two', label: 'two', seat: id => id === 'insert3' ? changed : first.seat(id) };
   project.checkSamples.set(copyFamily.family, copyFamily);
   for (const order of [[first, copyFamily], [copyFamily, first]]) {
     project.samples = order;
     const built = compileGraph(buildModel(project, graph));
-    assert.deepEqual(built.errors.filter(e => e.code === 'INITIAL_POSE_COLLISION'), [], JSON.stringify(built.errors));
-    const stages = Object.values((built.doc as unknown as { seq: { stageTimelines: Record<string, { narrationDuplicates?: unknown[] }> } }).seq.stageTimelines);
-    assert.ok(stages.some(st => st.narrationDuplicates?.length), 'the copies show as a render-only copy');
-  }
-});
-
-test('zero first reveals survive a later nonzero completed reveal on every arrival path', async () => {
-  const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { timelineRecord } = await import('../../server/sequence/stage-timeline.ts');
-  for (const insideWorkingSet of [true, false]) {
-    const { project, graph } = bench([], [300, 0, -6]);
-    const model = buildModel(project, graph), sm = only(model);
-    const op = must(playedOperations(sm, 'prep').find(o => o.movers.includes('insert0')), 'first arrival');
-    op.start.offset = [0, 0, 0];
-    at(op.phases, 0).from.offset = [0, 0, 0];
-    if (!insideWorkingSet) for (const beat of got(sm.states, 'js_prep').plan) beat.workingSet = beat.workingSet.filter(p => p !== 'insert0');
-    const compiled = compileGraph(model);
-    assert.deepEqual(compiled.errors, []);
-    const seq = (compiled.doc as { seq: Parameters<typeof timelineRecord>[0] }).seq;
-    const record = must(timelineRecord(seq, must(seq.steps?.findIndex(s => s.key === 'js_prep'), 'taught index')), 'taught record');
-    assert.deepEqual(record.start.pose['occ|insert0'], [0, 0, 0]);
-    // The taught corner is still in sight at the copies step, where its arrival left it (on the bench where the corner
-    // goes in): no later reveal of it exists to overwrite its first one.
-    const copies = must(timelineRecord(seq, must(seq.steps?.findIndex(s => s.key === 'js_prep_copies'), 'copies index')), 'copies record');
-    assert.deepEqual(copies.start.pose['occ|insert0'] ?? [0, 0, 0], record.finish.pose['occ|insert0'] ?? [0, 0, 0], 'the taught corner stays where it was finished');
+    assert.deepEqual(built.errors, []);
+    assert.ok(built.guide.copies.length, 'the copies show as a render-only copy');
   }
 });
 

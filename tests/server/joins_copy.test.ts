@@ -8,6 +8,9 @@ import { assertAuthoredCopy, cleanDisplayName, effectiveCopyContext, validateAut
 import type { CopyOffence } from '../../server/joins/copy.ts';
 import type { Answer } from '../../server/joins/api.ts';
 import { emptyGraph, Refused } from '../../server/joins/model.ts';
+import { readerName, sizeNeutralNames } from '../../server/joins/names.ts';
+import { guideOf } from '../../core/guide.support.ts';
+import type { Guide, GuidePage } from '../../core/guide.ts';
 
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-copy-'));
 process.env['JOINS_STORE_DIR'] = store;
@@ -18,26 +21,19 @@ process.env['JOINS_DEFLECTION_FILE'] = path.join(store, 'deflections.json');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { readGraph, storePaths } = await import('../../server/joins/store.ts');
-const { readerName, sizeNeutralNames } = await import('../../server/joins/compile.ts');
 test.after(() => fs.rmSync(store, { recursive: true, force: true }));
 
-interface Track { target: string; set?: string; setName?: string }
-interface Segment { kind: string; stepKey: string; tracks: Track[] }
-interface Step { key: string; title: string; desc?: string; group?: string; stageId: string; continues?: boolean }
-interface Fixture { dataset: string; seq: { groups: { id: string; name: string; members?: string[] }[]; steps: Step[]; stageOrder: string[]; stageTimelines: { bench: { label: string; segments: Segment[] } }; carts?: { label: string }[] } }
 const problems = (answer: Answer): CopyOffence[] => answer['problems'] as CopyOffence[];
-/** A full compile report's findings (api.ts compileNow): the copy guard's offences among them. */
+/** A full compile report's findings (build.ts compileNow): the copy guard's offences among them. */
 const findings = (answer: Answer): CopyOffence[] => answer['findings'] as CopyOffence[];
 interface Counted { count: number; byCode: Record<string, number> }
-/** An install's answer: what it found, as information. */
-const installed = (answer: Answer): { gate: { served: boolean; new: Counted }; invariants: Counted; findings: { compiled: Counted } } => answer as never;
-function at<T>(items: T[], index: number): T { const item = items[index]; assert.ok(item !== undefined); return item; }
+/** A build's answer: what it found, as information. */
+const installed = (answer: Answer): { changes: { new: Counted } | null; invariants: Counted; findings: { compiled: Counted } } => answer as never;
 const rules = (offences: { rule: string }[]): string[] => offences.map(o => o.rule);
 const string = (value: string) => validateCopyString(value, { path: 'title', stage: 'Bench', step: 'Fit the corner' });
 const context = { datasetNames: ['sample-project'], configurationWords: ['FAMILY9'], dimensionValues: [250, 300] };
-function document(titles = ['Fit the corner']): Fixture {
-  return { dataset: 'example', seq: { groups: [], steps: titles.map((title, i) => ({ key: `s${i}`, title, desc: '', group: 'Bench', stageId: 'bench' })), stageOrder: ['bench'], stageTimelines: { bench: { label: 'Bench', segments: titles.map((_, i) => ({ kind: 'step', stepKey: `s${i}`, tracks: [] })) } } } };
-}
+/** A guide of pages with these titles, each showing its parts. */
+const guide = (titles = ['Fit the corner'], more: Partial<Pick<GuidePage, 'text' | 'moves' | 'sets' | 'follows'>> = {}, shows: string[] = []): Guide => guideOf(titles.map((title, i) => ({ id: `s${i}`, title, stage: 'Bench', shows, ...more })));
 
 test('CAD decoration cleanup preserves exact hardware designations and half letters', () => {
   assert.equal(cleanDisplayName('[a]_knuckle_b_x2'), 'knuckle b');
@@ -107,45 +103,32 @@ test('physical lower-case words are distinct from machine configuration codes', 
 
 test('scoped inventory checks every included alias and fallback while leaving unrelated names alone', () => {
   const ctx = { partNames: { included: 'Bracket', unrelated: 'pending x20' }, occurrenceNames: { a: 'included', b: 'unrelated' }, partNameScope: ['included'] };
-  assert.deepEqual(validateCopy(document(), ctx), []);
-  assert.ok(validateCopy(document(), { ...ctx, partNameScope: ['unrelated'] }).some(o => o.rule === 'PROCESS_STATUS'));
-  assert.ok(validateCopy(document(), { ...ctx, partNames: {}, occurrenceNames: { a: 'part_name' }, partNameScope: ['part_name'] }).some(o => o.rule === 'INTERNAL_ID'));
+  assert.deepEqual(validateCopy(guide(), ctx), []);
+  assert.ok(validateCopy(guide(), { ...ctx, partNameScope: ['unrelated'] }).some(o => o.rule === 'PROCESS_STATUS'));
+  assert.ok(validateCopy(guide(), { ...ctx, partNames: {}, occurrenceNames: { a: 'part_name' }, partNameScope: ['part_name'] }).some(o => o.rule === 'INTERNAL_ID'));
   const whole = { partNames: ctx.partNames, occurrenceNames: ctx.occurrenceNames };
-  assert.ok(validateCopy(document(), whole).some(o => o.rule === 'PROCESS_STATUS'));
-  const d = document(['Fit occ_deadbeef']);
-  assert.ok(validateCopy(d, { ...ctx, partNameScope: [] }).some(o => o.rule === 'INTERNAL_ID'));
+  assert.ok(validateCopy(guide(), whole).some(o => o.rule === 'PROCESS_STATUS'));
+  assert.ok(validateCopy(guide(['Fit occ_deadbeef']), { ...ctx, partNameScope: [] }).some(o => o.rule === 'INTERNAL_ID'));
 });
 
 test('all fields are visited and every violation is returned', () => {
-  const d = document(['']); at(d.seq.steps, 0).desc = 'pending'; at(d.seq.steps, 0).group = 'group_name';
-  d.seq.groups.push({ id: 'grp_internal_identity_is_allowed', name: '[b] Knuckle x2' });
-  d.seq.stageTimelines.bench.label = 'draft';
-  at(d.seq.stageTimelines.bench.segments, 0).tracks.push({ target: 'occ|occ_123', setName: 'preparation in progress', set: 'mv_internal' });
-  d.seq.carts = [{ label: 'unit_name' }];
-  const offences = validateCopy(d, { partNames: { raw: 'Part x20' } });
+  const own = guide([''], { text: 'pending', moves: [{ of: 0, start: 0, ms: 500, cart: 'm0', name: 'preparation in progress' }], sets: [{ id: 'internal_id_is_allowed', of: 0, name: 'set_name' }] });
+  const offences = validateCopy({ ...own, atoms: [[0, '[b] Knuckle x2']], stages: [{ id: 'bench', label: 'draft' }], carts: [{ id: 'unit', name: 'unit_name', at: [] }] }, { partNames: { raw: 'Part x20' } });
   assert.ok(rules(offences).includes('EMPTY_TITLE'));
-  for (const field of ['desc', 'group', 'name', 'label', 'setName', 'partNames']) assert.ok(offences.some(o => o.where.path.includes(field)), field);
+  for (const field of ['pages[0].text', 'pages[0].moves[0].name', 'pages[0].sets[0].name', 'atoms[0].name', 'stages["bench"].label', 'carts[0].name', 'partNames["raw"]']) assert.ok(offences.some(o => o.where.path === field), field);
 });
 
-test('consecutive titles require one operation, playback follows the timeline', () => {
-  const d = document(['Fit the corner', 'Fit the corner']);
-  assert.ok(rules(validateCopy(d)).includes('REPEATED_TITLE'));
-  at(d.seq.steps, 1).continues = true;
-  assert.deepEqual(validateCopy(d), []);
-  delete at(d.seq.steps, 1).continues;
-  d.seq.steps.push({ key: 'middle', title: 'Seat the nut', stageId: 'bench' });
-  d.seq.stageTimelines.bench.segments.splice(1, 0, { kind: 'step', stepKey: 'middle', tracks: [] });
-  assert.deepEqual(validateCopy(d), []);
+test('consecutive titles require one operation', () => {
+  assert.ok(rules(validateCopy(guide(['Fit the corner', 'Fit the corner']))).includes('REPEATED_TITLE'));
+  assert.deepEqual(validateCopy(guide(['Fit the corner', 'Fit the corner'], { follows: true })), []);
+  assert.deepEqual(validateCopy(guide(['Fit the corner', 'Seat the nut', 'Fit the corner'])), []);
 });
 
 test('a callout names the held unit and allows hardware on one part type', () => {
-  const d = document(['Hang the right flap']);
-  d.seq.groups = [{ id: 'knuckle', name: 'Knuckle B', members: ['occ|h'] }, { id: 'rail', name: 'Flap rail A', members: ['occ|a'] }, { id: 'upright', name: 'Upright', members: ['occ|v'] }];
-  at(d.seq.stageTimelines.bench.segments, 0).tracks = ['h', 'a', 'v'].map(id => ({ target: `occ|${id}`, set: 'unit', setName: 'Knuckle B' }));
-  const offence = validateCopy(d).find(o => o.rule === 'UNIT_LABEL');
+  const ctx = { occurrenceNames: { h: 'Knuckle B', a: 'Flap rail A', v: 'Upright' } }, held = (name: string) => validateCopy(guide(['Hang the right flap'], { moves: [{ of: 1, start: 0, ms: 500, cart: 'm0', name }] }, ['occ|h', 'occ|a', 'occ|v']), ctx);
+  const offence = held('Knuckle B').find(o => o.rule === 'UNIT_LABEL');
   assert.ok(offence); assert.equal(offence.where.callout, 'Knuckle B'); assert.match(offence.suggestion, /Flap rail A/);
-  for (const t of at(d.seq.stageTimelines.bench.segments, 0).tracks) t.setName = 'Right flap';
-  assert.deepEqual(validateCopy(d), []);
+  assert.deepEqual(held('Right flap'), []);
 });
 
 test('write validation catches nested copy without rejecting CAD selectors or result references', () => {
@@ -225,10 +208,10 @@ test('generated alias tables remain fully checked, retained tables use the resol
     const ctx = effectiveCopyContext('enclosure', generated, scoped);
     assert.equal(ctx.partNames, generated);
     assert.equal(Object.hasOwn(ctx, 'partNameScope'), false);
-    assert.ok(validateCopy(document(), ctx).some(o => o.rule === 'PROCESS_STATUS'));
+    assert.ok(validateCopy(guide(), ctx).some(o => o.rule === 'PROCESS_STATUS'));
   }
   fs.writeFileSync(table, JSON.stringify({ version: 1, names: generated }));
-  assert.deepEqual(validateCopy(document(), effectiveCopyContext('enclosure', generated, scoped)), []);
+  assert.deepEqual(validateCopy(guide(), effectiveCopyContext('enclosure', generated, scoped)), []);
   fs.rmSync(table);
 });
 
@@ -271,12 +254,12 @@ test('compile finds every copy offence, and build writes the guide with them in 
   const compiled = await handle({ op: 'compile', dataset: 'enclosure', expectedRev: 7, write: false, report: 'full' });
   assert.equal(compiled.ok, true, JSON.stringify(compiled).slice(0, 500));
   assert.ok(findings(compiled).some(p => p.code === 'COPY_INVALID'), JSON.stringify(compiled).slice(0, 500));
-  // First build auto-adopts and serves it where nothing was served, and the second build carries the offence already served.
+  // The first build has no report to compare with, the second finds nothing new.
   for (const pass of ['first', 'second'] as const) {
     const a = await handle({ op: 'build', dataset: 'enclosure', expectedRev: 7 });
     assert.equal(a.ok, true, JSON.stringify(a).slice(0, 500));
     assert.ok(installed(a).findings.compiled.byCode['COPY_INVALID'], JSON.stringify(a).slice(0, 500));
-    assert.deepEqual([installed(a).gate.served, installed(a).gate.new.count > 0], [pass === 'second', pass === 'first'], JSON.stringify(installed(a).gate).slice(0, 500));
+    assert.equal(installed(a).changes?.new.count, pass === 'first' ? undefined : 0);
   }
   for (const file of [paths.sequence, paths.report, path.join(store, 'written', 'enclosure.json'), path.join(paths.dir, 'authority.json')]) fs.rmSync(file);
 });
@@ -295,8 +278,8 @@ test('imported part identities keep their physical specification, authored copy 
   // Authored titles and callouts are still refused for build sizes and configuration codes.
   assert.ok(rules(validateCopyString('Fit the 300 enclosure top', { path: 'title' }, ctx)).includes('BUILD_DIMENSION'));
   assert.ok(rules(validateCopyString('Fit the MGN7H rail clamp', { path: 'title' }, ctx)).includes('CONFIGURATION_CODE'));
-  // In a compiled document the part table, part names and part-named groups are imported, the steps are authored.
-  const doc = { seq: { steps: [{ key: 's1', title: 'Fit the MGN7H carriage plate', group: 'Bench' }], groups: [{ id: 'g1', name: 'MGN7H Carriage', members: ['occ|c'] }], stageTimelines: {} } };
-  const found = validateCopy(doc, { ...ctx, partNames: { 'MGN7H Carriage': 'MGN7H Carriage', '100x100mm_silicone_bed_heater': '100x100mm silicone bed heater' }, occurrenceNames: { c: 'MGN7H Carriage' } });
-  assert.deepEqual(found.map(o => `${o.rule} ${o.where.path}`), ['CONFIGURATION_CODE seq.steps[0].title']);
+  // In a compiled guide the part names and the names of parts are imported, the steps are authored.
+  const own = { ...guide(['Fit the MGN7H carriage plate'], {}, ['occ|c']), atoms: [[1, 'MGN7H Carriage']] as Guide['atoms'] };
+  const found = validateCopy(own, { ...ctx, partNames: { 'MGN7H Carriage': 'MGN7H Carriage', '100x100mm_silicone_bed_heater': '100x100mm silicone bed heater' }, occurrenceNames: { c: 'MGN7H Carriage' } });
+  assert.deepEqual(found.map(o => `${o.rule} ${o.where.path}`), ['CONFIGURATION_CODE pages[0].title']);
 });

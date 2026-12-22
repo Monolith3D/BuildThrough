@@ -6,10 +6,9 @@ import { effectiveDimensionValues } from './dimensions.js';
 import { effectiveMatrixMm } from './placement.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { invalidate } from './instance.js';
-import { recipeFamily, regionMove, sizeMovesAt, sizedScene, stretchCut } from './size-recipe.js';
+import { recipeFamily, regionMove, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizeRecipe, SizedRegions, SizedScene, Vec3 } from './size-recipe.js';
-import { PARAMETRIC_SURFACE, onSizeDocuments, sizeDocuments, sizeDocumentsRead } from './size-documents.js';
-import type { SizeDocuments } from './size-documents.js';
+import { PARAMETRIC_SURFACE, onSizeRecipe, openSizeRecipe, sizeRecipeRead } from './size-documents.js';
 import { refreshTransparentEdges } from './transparent-material.js';
 
 export { PARAMETRIC_SURFACE };
@@ -18,8 +17,7 @@ interface Original { geometry: THREE.BufferGeometry; seat: THREE.Vector3; hadSea
 type Originals = Map<THREE.Mesh, Original>;
 type Registry = Map<string, BuilderRegistryEntry>;
 const originals: Originals = new Map();
-let applied: string | null = null, moves: Vec3[] = [], movesOf = '';
-let appliedDocs: SizeDocuments | null = null;
+let applied: { recipe: SizeRecipe; key: string; size: Readonly<Record<string, number>> } | null = null;
 let shiftOf = new Map<string, [number, number, number]>();
 const delta = new THREE.Vector3();
 
@@ -52,7 +50,7 @@ export function setParametricHooks(hooks: { changed?: () => void; refresh?: () =
   if (hooks.notice) notice = hooks.notice;
 }
 
-onSizeDocuments(() => { if (refresh) refresh(); else syncParametricScene(); });
+onSizeRecipe(() => { if (refresh) refresh(); else syncParametricScene(); });
 
 function wantedSize(recipe: SizeRecipe): { family: string; size: Record<string, number>; key: string } | null {
   const config = CONFIGURATION_STATE.treeCfg || {};
@@ -161,35 +159,29 @@ function restore(): void {
   originals.clear();
   shiftOf = new Map();
   applied = null;
-  appliedDocs = null;
-  moves = [];
 }
 
 export function syncParametricScene(): boolean {
-  if (!sizeDocumentsRead()) return false;
-  const documents = sizeDocuments();
-  if (appliedDocs && appliedDocs !== documents) { restore(); invalidate(); }
-  if (!documents) return syncWithoutRecipe();
+  if (!sizeRecipeRead()) return false;
+  const recipe = openSizeRecipe();
+  if (applied && applied.recipe !== recipe) { restore(); invalidate(); }
+  if (!recipe) return syncWithoutRecipe();
   if (unavailable) { unavailable = false; notice?.(null); }
-  const { recipe, playback } = documents, want = MODEL_STATE.registry ? wantedSize(recipe) : null;
-  if (applied === (want?.key ?? null)) return false;
-  if (applied !== null) restore();
+  const want = MODEL_STATE.registry ? wantedSize(recipe) : null;
+  if (applied?.key === want?.key) return false;
+  if (applied) restore();
   const scene = want && sizedScene(recipe, CONFIGURATION_STATE.treeCfg || {}, want.size, id => referenceBoxOf('occ|' + id));
   if (scene) {
     shiftOf = applyScene(scene);
-    applied = want.key;
-    appliedDocs = documents;
-    movesOf = want.family;
-    const table = playback?.families[want.family];
-    moves = table ? sizeMovesAt(table, want.size) : [];
+    applied = { recipe, key: want.key, size: want.size };
   }
   invalidate();
   changedHook?.();
   return true;
 }
 
-export const sizeKey = (): string => applied ?? '';
-export const sizeShift = (by: Record<string, number>): Vec3 | null => moves[by[movesOf] ?? -1] ?? null;
+export const sizeKey = (): string => applied?.key ?? '';
+export const drawnSize = (): Readonly<Record<string, number>> | null => applied?.size ?? null;
 
 export const SIZE_UNAVAILABLE_NOTICE = 'This size cannot be shown yet. The guide shows its standard size.';
 let unavailable = false;

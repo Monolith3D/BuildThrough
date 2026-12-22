@@ -9,13 +9,13 @@ import { appTagOf, forgetApp } from './builder_contexts.ts';
 import { at, must } from './checked.ts';
 import { FileSystemError, InputError, OperationError, StaleRevError, errorText } from './errors.ts';
 import { isDir, isFile, isInside, isSymlink, mtimeSeconds, readBytes, readText, resolvePath, samePath, slashRelative } from './files.ts';
+import { NO_GUIDE } from './guide_file.ts';
 import { compareCodePoints, filledText, integerFrom, isObject, show } from './json_value.ts';
 import { runtime } from './runtime.ts';
 import { decodeUtf8, dumps, isInt, parse } from './storage_json.ts';
 import { trimText } from './text.ts';
 import * as extensions from './extensions.ts';
 import { AuthorizationError, LOCAL_ACTOR } from './studio_authz.ts';
-import { UNWRITTEN, GuideShelf, type GuideSources } from './published_guide.ts';
 import * as localState from './studio_local_state.ts';
 import * as revisionHistory from './studio_revision_history.ts';
 import * as builderProjectProjection from '../pipeline/builder_project_projection.ts';
@@ -149,7 +149,7 @@ export const DEFAULT_PORT = 8785;
 const SHARED_UI_ASSETS: Record<string, string> = Object.fromEntries(
   ['monolith-ui-contracts.css', 'monolith-ui-primitives.css', 'monolith-ui-primitives.js'].map(f => [`assets/${f}`, path.join(APP_DIR, 'assets', f)]),
 );
-const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'sizePlayback', 'frameCatalog', 'thumbnail', 'payload'];
+const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'frameCatalog', 'thumbnail', 'payload'];
 const PAIR_INDEX = `${DATA_DIR}_pairs/index.json`;
 
 function injectAbsentFiles(html: string, files: readonly string[]): string {
@@ -258,16 +258,6 @@ export function memoryReport(): Dict {
   };
 }
 
-const shelf = new GuideShelf();
-function publishedGuide(name: string, target: string): { text: string; sourceHash: string } | null {
-  const { datasets } = datasetRegistry.readRegistryDocument(), id = isObject(datasets) ? Object.keys(datasets).find(own => { const row = datasets[own]; return isObject(row) && (filledText(row.seq) || own) === name; }) : undefined;
-  if (id === undefined && !isFile(target)) return null;
-  const paths = id === undefined ? null : datasetRegistry.paths(id);
-  const bytes = (kind: ProjectFileKind): Buffer | null => { const file = paths && datasetRegistry.datasetFile(paths, kind); return file && isFile(file) ? readBytes(file) : null; };
-  const sources: GuideSources = { sequence: isFile(target) ? readBytes(target) : UNWRITTEN, manifest: bytes('manifest'), matrix: bytes('decisionTree'), smartObjects: bytes('smartObjects'), sizePlayback: bytes('sizePlayback') };
-  return { text: shelf.text(sources, localState.stateLayout(APP_DIR).guides), sourceHash: crypto.createHash('sha256').update(sources.sequence).digest('hex') };
-}
-
 export const extensionServices = (): extensions.HostServices => ({
   appDir: APP_DIR, stateRoot: localState.stateLayout(APP_DIR).root,
   dataRoot: () => appState.dataRoot, studioDir: () => appState.studioDir, sequenceDir: () => appState.sequenceDir, authDir: () => appState.authDir,
@@ -314,7 +304,7 @@ export function serveScriptState(): Dict {
   return { path: SERVE_SCRIPT, mtimeAtStart: appState.serveScriptMtimeAtStart, mtimeNow: now, changed: Boolean(now) && Math.abs(now - appState.serveScriptMtimeAtStart) > 0.001, reloaded: false };
 }
 
-const TOP_LEVEL_REV_RE = /"_rev"\s*:\s*(\d+)/;
+const TOP_LEVEL_REV_RE = /"_?rev"\s*:\s*(\d+)/;
 export function documentRevision(target: string): number | null {
   let head: Buffer;
   try {
@@ -325,7 +315,7 @@ export function documentRevision(target: string): number | null {
   if (match && !text.slice(1, match.index).includes('{') && !text.slice(0, match.index).includes('[')) return Number(match[1]);
   let doc: unknown;
   try { doc = parse(readText(target)); } catch { return null; }
-  const value = isObject(doc) ? doc._rev : null;
+  const value = isObject(doc) ? doc._rev ?? doc.rev : null;
   return isInt(value) && value >= 0 ? value : null;
 }
 
@@ -539,7 +529,7 @@ class BuilderRequest {
       '/load-builder-copy': () => this.loadDoc('builderCopy'),
       '/load-form': () => this.loadDoc('form'),
       '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)), missing: target => builderSettings(target) }),
-      '/load-sequence': () => this.loadSequence(),
+      '/load-sequence': () => this.loadGuide(),
       '/load-configuration': async () => { if (await this.requireBuilderCode()) await this.loadConfiguration(); },
       '/source-revisions': () => this.jsonRoute(() => {
         const dataset = this.query('dataset');
@@ -768,11 +758,6 @@ class BuilderRequest {
       this.sendBytes(200, 'application/json', dumps(look, { indent: 2 }) + '\n', withBody);
       return;
     }
-    const guide = this.relPath()?.startsWith(areaFolderRel('sequence')) && target.endsWith('.json') && isFile(target) ? publishedGuide(path.basename(this.relPath() ?? '', '.json'), target) : null;
-    if (guide) {
-      this.sendBytes(200, 'application/json; charset=utf-8', guide.text, withBody);
-      return;
-    }
     if (samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {
       const themed = appState.theme ? themePage(readText(target), appState.theme) : readText(target);
       const plugged = pluginsPage(themed, appState.plugins);
@@ -877,10 +862,10 @@ class BuilderRequest {
     }
   }
 
-  private loadSequence(): void {
+  private loadGuide(): void {
     try {
-      const dataset = this.query('dataset'), guide = publishedGuide(dataset, this.docPath('sequence', dataset));
-      this.sendBytes(200, 'application/json', guide ? `{"ok":true,"doc":${guide.text},"sourceHash":"${guide.sourceHash}"}` : '{"ok":true,"doc":null}');
+      const target = this.docPath('sequence', this.query('dataset')), bytes = isFile(target) ? readBytes(target) : null;
+      this.sendBytes(200, 'application/json', `{"ok":true,"doc":${bytes?.toString('utf8') ?? JSON.stringify(NO_GUIDE)}${bytes ? `,"sourceHash":"${crypto.createHash('sha256').update(bytes).digest('hex')}"` : ''}}`);
     } catch (error) { this.sendJson(400, { ok: false, error: errorText(error) }); }
   }
 

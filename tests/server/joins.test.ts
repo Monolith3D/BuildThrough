@@ -1,6 +1,6 @@
 // The join graph system on the enclosure fixture (tests/fixtures/enclosure): writes through the one API into a temporary
 // store, the instant checks and their refusals, the expansion at every evaluated configuration,
-// and the one compiled sequence the Builder's own gate accepts, the same at every size of a family.
+// and the one compiled guide of every build, the same at every size of a family.
 // No geometry: SolidCraft is never started here.
 //
 // Run from the repository root (after the browser build): node tests/server/joins.test.ts
@@ -10,6 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { must } from '../../server/checked.ts';
+import { readGuide } from '../../server/guide_file.ts';
+import { openGuide, standsOf } from './opened_guide.support.ts';
 
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-test-'));
 process.env['JOINS_STORE_DIR'] = store;
@@ -21,9 +24,7 @@ process.env['JOINS_DEFLECTION_FILE'] = path.join(store, 'part_deflection.json');
 // Writing the Builder sequence lands in the scratch folder too, and no geometry process is ever started.
 process.env['JOINS_SEQUENCE_DIR'] = path.join(store, 'written');
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
-const OCCT_PYTHON = process.env['JOINS_OCCT_PYTHON'] ?? process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? '';
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
-void OCCT_PYTHON;
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { normalizeJoin } = await import('../../server/joins/model.ts');
 
@@ -161,84 +162,42 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
   assert.deepEqual(fixed.samples, ['FI 250x250x250', 'FI 300x300x250', 'FI 300x300x300', 'FI 350x350x250']);
   for (const step of walk['steps'].filter((s: Json) => !String(s.join).startsWith('vertical_'))) assert.deepEqual(step.families, ['FL', 'FI'], `${step.join} plays in both families`);
 
-  // Compile: the Builder's own gate accepts it, every configuration plays its own parts.
+  // One guide for every configuration.
   const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
   assert.equal(compiled['ok'], true, JSON.stringify(compiled).slice(0, 1200));
-  const doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  const stages = doc.seq.stageOrder.map((id: string) => doc.seq.stageTimelines[id]);
-  const segments = stages.flatMap((s: Json) => s.segments);
-  // A join step is its beats: the step and the steps that continue it.
-  const beatsOf = (stepKey: string): Json => ({ tracks: segments.filter((s: Json) => s.stepKey === stepKey || s.stepKey.startsWith(stepKey + '_b')).flatMap((s: Json) => s.tracks) });
-  const panelStep = beatsOf('js_back_sheet');
-  const stackTracks = panelStep.tracks.filter((t: Json) => t.behaviors?.magazine);
-  assert.ok(stackTracks.length >= 8 * 7, 'each rear clamp and its screw is a magazine in every build');
-  const screw = stackTracks.find((t: Json) => t.behaviors.screwIn);
-  assert.ok(screw && screw.behaviors.manualOrder === true && screw.behaviors.participantOrder.length === 2, 'the stack order is pinned, the screw last');
-  assert.equal(screw.behaviors.participantOrder[1], screw.target);
-  // The rear sheet is the base: it stays where it is. The four prepared corners arrive into it, whole, in every build.
-  const { loadProject: loadIt } = await import('../../server/joins/project.ts');
-  const proj = await loadIt('enclosure');
-  const nameOf = (t: Json): string => proj.occ.get(String(t.target).slice(4))?.name ?? '';
-  assert.ok(!panelStep.tracks.some((t: Json) => /_back_sheet$/.test(nameOf(t))), 'the base does not move');
-  const corners = new Set(panelStep.tracks.filter((t: Json) => nameOf(t) === '[a]_gusset_x12').map((t: Json) => t.target));
-  assert.ok(corners.size >= 4, 'the four rear corners arrive as units');
-  // The rear panel waits on the bench: its install moves every part from a bench offset to the seat.
-  const installStep = beatsOf('js_rear_install');
-  assert.ok(installStep.tracks.length > 7 * 20);
-  for (const t of installStep.tracks) {
-    assert.deepEqual(t.to, [0, 0, 0]);
-    assert.ok(t.from[1] > 30, 'it comes from the rear, beyond the frame');
-  }
-  // One motion per family: every size of a family starts the rear panel from the same bench spot.
-  const { loadProject } = await import('../../server/joins/project.ts');
-  const project = await loadProject('enclosure');
-  const familyOf = (target: string): string => project.samples.find(s => s.occIds.has(target.slice(4)))?.params['family'] as string;
-  for (const family of ['FL', 'FI']) {
-    const starts = new Set(installStep.tracks.filter((t: Json) => familyOf(t.target) === family).map((t: Json) => JSON.stringify(t.from)));
-    assert.equal(starts.size, 1, `${family}: one bench spot at every size, got ${[...starts].join(' ')}`);
-  }
-  assertBeatTiming(doc);
-  // Names and titles carry no size: one sequence serves every configuration.
-  const sized = /(^|[_ ])(1[5-9]0|[2-5][05]0|600)(mm)?($|[_ ])|_Cube_/;
-  for (const step of doc.seq.steps) assert.ok(!sized.test(step.title), `step title ${step.title} carries a size`);
-  for (const group of doc.seq.groups) assert.ok(!sized.test(group.name), `group ${group.name} carries a size`);
-  // What the Builder's callouts read of a move (its set) names it without the size of its tree.
-  const setNames = new Set(segments.flatMap((s: Json) => s.tracks).map((t: Json) => t.setName).filter(Boolean));
-  assert.ok(setNames.size, 'every move is a named set');
-  for (const name of setNames) assert.ok(!sized.test(name as string) && !/(^|\s)(FL|FI)(\s|$)/.test(name as string), `callout ${name} carries a size or a family`);
-  assert.ok(doc.seq.groups.some((g: Json) => g.name === 'Upright A') && doc.seq.groups.some((g: Json) => g.name === 'Upright B'), 'the two halves keep their names, without the CAD quantity suffix');
-
-});
-
-/**
- * The Builder's timing baseline: every step one 500 ms beat, every track one
- * 500 ms move starting with its step, the moves of a step following one another by a 500 ms stagger
- * only, and a part moving at most once per step (a later move of it continues in the next step).
- */
-function assertBeatTiming(doc: Json): void {
-  const steps = doc.seq.steps as Json[];
-  const stageOf = new Map(steps.map(s => [s.key, s.stageId]));
-  for (const stageId of doc.seq.stageOrder as string[]) {
-    for (const [index, segment] of (doc.seq.stageTimelines[stageId].segments as Json[]).entries()) {
-      assert.equal(segment.durationMs, 500, `${segment.stepKey} lasts one beat`);
-      assert.equal(segment.bridgeBefore.durationMs, index ? 500 : 0, `${segment.stepKey}: stage entry has no incoming presentation, later bridges last one beat`);
-      assert.deepEqual(segment.behaviors, {}, `${segment.stepKey} has no step stagger of its own`);
-      const claims = new Set<string>();
-      for (const t of segment.tracks as Json[]) {
-        assert.equal(t.durationMs, 500, `${t.id} is one 500 ms move`);
-        assert.equal(t.startMs, 0, `${t.id} starts with its step: a later move follows by stagger, never by an offset`);
-        if (t.behaviors?.staggerMs !== undefined) assert.equal(t.behaviors.staggerMs, 500, `${t.id} follows by one beat`);
-        const claim = `${t.target}|${t.channel}`;
-        assert.ok(!claims.has(claim), `${t.target} moves once in ${segment.stepKey}`);
-        claims.add(claim);
-      }
+  const guide = readGuide(fs.readFileSync(compiled['sequence'], 'utf8'), 'the compiled guide'), { loadProject } = await import('../../server/joins/project.ts'), project = await loadProject('enclosure');
+  const nameOf = (part: string): string => project.occ.get(part.slice(4))?.name ?? '', installs = new Map<string, Set<string>>();
+  for (const { label, occIds, params } of project.samples.filter(sample => sample.stored)) {
+    const pages = openGuide(guide, { has: part => occIds.has(part.slice(4)) }).pages, of = (join: string) => pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`));
+    // Each rear clamp waits with its screw in a row, the screw last.
+    const waits = of('back_sheet').flatMap(page => page.moves.filter(move => move.how.queue)), screws = waits.filter(move => move.how.screw);
+    assert.equal(waits.flatMap(move => move.parts).length, 8, label);
+    assert.ok(screws.length && screws.every(({ parts, how: { order } }) => order?.length === 2 && order[1] === parts[0]), label);
+    // The rear sheet is the base: it stays where it is, and the four corners arrive into it whole.
+    const moved = [...new Set(of('back_sheet').flatMap(page => page.moving))].map(nameOf);
+    assert.ok(!moved.some(name => name.endsWith('_back_sheet')), label);
+    assert.equal(moved.filter(name => name === '[a]_gusset_x12').length, 4, label);
+    // The rear panel waits on the bench beyond the frame and goes into its seat.
+    const [install] = of('rear_install'), family = String(params['family']);
+    for (const part of must(install, 'the install').moving) {
+      const [from, to] = standsOf(must(install, 'the install'), part);
+      assert.ok(from.at[1] > 30, `${label}: it comes from the rear`);
+      assert.deepEqual(to.at, [0, 0, 0]);
+      installs.set(family, (installs.get(family) ?? new Set()).add(JSON.stringify(from.at)));
     }
   }
-  steps.forEach((s, i) => { if (s.continues) assert.equal(stageOf.get(steps[i - 1]?.key), s.stageId, `${s.key} continues a step of its own stage`); });
-}
+  assert.deepEqual([...installs].map(([family, starts]) => [family, starts.size]), [['FL', 1], ['FI', 1]], 'one bench spot at every size of a family');
+  guide.pages.forEach((page, i) => { assert.deepEqual([page.ms, page.lead], [500, guide.pages[i - 1]?.stage === page.stage ? 500 : 0], `${page.id} lasts one beat`); });
+  // Names and titles carry no size and no family: one guide serves every configuration.
+  const sized = /(^|[_ ])(1[5-9]0|[2-5][05]0|600)(mm)?($|[_ ])|_Cube_|(^|\s)(FL|FI)(\s|$)/, moves = guide.pages.flatMap(page => (page.moves ?? []).flatMap(({ name }) => name ?? []));
+  assert.ok(moves.length);
+  for (const name of [...guide.pages.map(page => page.title), ...guide.atoms.map(([, name]) => name), ...moves]) assert.ok(!sized.test(name), name);
+  const names = guide.atoms.map(([, name]) => name);
+  assert.ok(names.includes('Upright A') && names.includes('Upright B'), `the two halves keep their names, without the CAD quantity suffix: ${names.join(', ')}`);
+});
 
 test('the Builder beat: a path and a hinged arrival play their legs as consecutive 500 ms moves', async () => {
-  const { beatsOf } = await import('../../server/joins/compile.ts');
+  const { beatsOf } = await import('../../server/joins/operations.ts');
   const pose = (offset: number[], angle = 0) => ({ offset, angle });
   const none = { seat: false, deflection: false, thread: false };
   const op = (id: string, order: number, phases: [string, number[], number[], number?, number?][], extra: Json = {}): Json => ({
@@ -355,13 +314,9 @@ test('review fixes: refusals that used to be accepted, a stale write-sequence, a
   assert.ok(codes(await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev - 1 } as never) as Json).includes('STALE_REVISION'), 'build names the revision it ships');
   const preview = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
   assert.equal(preview.ok, true);
-  const shipped = JSON.parse(fs.readFileSync(preview['sequence'], 'utf8'));
-  assert.ok(shipped.seq.steps.some((x: Json) => x.title === 'Clip the rear panel on'));
-  assert.equal(shipped.seq.authority.joinGraphRev, rev);
-  // Each stage says it too, so a chapter composed into a mixed guide keeps the revision it was compiled from.
-  const stamped = shipped as { seq: { authority: { stages: Record<string, { joinGraphRev: number }> }; stageTimelines: Record<string, unknown> } };
-  assert.deepEqual(Object.keys(stamped.seq.authority.stages).sort(), Object.keys(stamped.seq.stageTimelines).sort());
-  assert.ok(Object.values(stamped.seq.authority.stages).every(s => s.joinGraphRev === rev));
+  const shipped = readGuide(fs.readFileSync(preview['sequence'], 'utf8'), 'the compiled guide');
+  assert.ok(shipped.pages.some(page => page.title === 'Clip the rear panel on'));
+  assert.equal(shipped.rev, rev);
   // With no CAD source, a check answers unchecked, and its family is not called checked. A stored size
   // names its family, which is checked once, at its check sample.
   const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 300x300x250', joins: ['rear_install'] } as never) as Json;

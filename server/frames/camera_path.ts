@@ -8,12 +8,11 @@ import { DERIVED_DIR, folderName } from '../project_files.ts';
 import { at as itemAt } from '../checked.ts';
 import { FOV_DEGREES, ISO, REFERENCE_TAN_HALF_V, dot, norm, rotate, sub, unit, unrotate, type Vec3 } from './camera_frame.ts';
 import type { BufferGeometry } from 'three';
-import type { BuildPage, PageView } from '../../core/guide.ts';
+import type { BuildPage, Guide, PageView } from '../../core/guide.ts';
 import { into, pushTo } from '../joins/util.ts';
 export { ISO, dot, norm, rotate, sub, unit, unrotate };
 export type { Vec3 };
 
-type Json = Record<string, unknown>;
 export type Quat = [number, number, number, number];
 export type CameraProjection = 'perspective' | 'orthographic';
 export interface CameraStop {
@@ -55,17 +54,17 @@ export interface CameraRig {
   close(): void;
 }
 
-export async function cameraRig(codeRoot: string, dataRoot: string, project: string, document: Json, onRead?: (file: string) => void): Promise<CameraRig> {
+export async function cameraRig(codeRoot: string, dataRoot: string, project: string, guide: Guide, onRead?: (file: string) => void): Promise<CameraRig> {
   const [{ bootHeadlessBuilder }, THREE, core] = await Promise.all([
     builderImport<typeof import('./headless_builder.ts')>('server/frames/headless_builder.ts', codeRoot),
     import(builderThreeUrl(codeRoot)) as Promise<typeof import('three')>,
-    loadCore(codeRoot, ['state.js', 'state-model.js', 'state-guide.js', 'state-cursor.js', 'state-surfaces.js', 'state-player.js', 'guide.js', 'consumer-fit.js', 'orient-apply.js', 'page-player.js', 'placement.js']),
+    loadCore(codeRoot, ['state.js', 'state-model.js', 'state-guide.js', 'state-cursor.js', 'state-surfaces.js', 'state-player.js', 'guide.js', 'guide-lists.js', 'consumer-fit.js', 'orient-apply.js', 'page-player.js', 'placement.js']),
   ]);
-  const [{ ST }, { MODEL_STATE }, { GUIDE_STATE }, { setCursor }, { setSurfaces }, { setPlayer }, { BuildPage: Page, readList }, { pageFraming }, { applyPageView }, { showPage }, { effectiveMatrixMm }] = core;
+  const [{ ST }, { MODEL_STATE }, { GUIDE_STATE }, { setCursor }, { setSurfaces }, { setPlayer }, { BuildPage: Page }, { readList }, { pageFraming }, { applyPageView }, { showPage }, { effectiveMatrixMm }] = core;
 
   Object.assign(globalThis, { location: (globalThis as { location?: unknown }).location ?? { search: '?builder=1', pathname: '/builder.html' } });
   await ensureNodePluginsLoaded({ builderRoot: codeRoot });
-  const boot = bootHeadlessBuilder(project, { sequenceDoc: document, root: dataRoot, projectDir: projectFolder(dataRoot, project), ...(onRead ? { onRead } : {}) });
+  const boot = bootHeadlessBuilder(project, { guide, root: dataRoot, projectDir: projectFolder(dataRoot, project), ...(onRead ? { onRead } : {}) });
   const saved = { camera: ST.camera, cameraP: ST.cameraP, pivot: ST.pivot, spreadRoot: ST.spreadRoot, fitAspect: ST.fitAspect, coverRender: ST.coverRender, controls: ST.controls, canvas: ST.canvas, fitPass: ST.fitPass };
   const camera = new THREE.PerspectiveCamera(FOV_DEGREES, 4 / 3, 0.1, 8000), pivot = new THREE.Group(), spreadRoot = new THREE.Group();
   pivot.rotation.x = -Math.PI / 2;

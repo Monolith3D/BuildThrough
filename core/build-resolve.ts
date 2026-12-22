@@ -12,7 +12,7 @@ import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-re
 import { BUILDER_DEPLOY } from './constants.js';
 import { loadForm } from './form.js';
 import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
-import { loadSizeDocuments } from './size-documents.js';
+import { loadSizeRecipe } from './size-documents.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { selectedMatrixRows, type MatrixConfig } from './matrix-selection.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
@@ -71,7 +71,7 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   } catch (_) {}
   if (!BUILDER_DEPLOY || isPhaseSurfaceEnabled('builder.guide', proj)) await loadForm().catch(() => null);
   await ensureSizingDocument();
-  await loadSizeDocuments();
+  await loadSizeRecipe();
   return document;
 }
 

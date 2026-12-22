@@ -66,7 +66,6 @@ export const PROJECT_FILES = {
   stepSeats: { place: project('step_seats.json'), ships: ['builder.step-download'], publish: true },
   cadSources: { place: project('cad_sources.json'), ships: ['builder.step-download'], publish: true },
   sizeRecipe: { place: project('size_recipe.json'), ships: ['builder.parametric-scene'], publish: true },
-  sizePlayback: { place: project('size_playback.json'), ships: ['builder.parametric-scene'], publish: true },
   frameHardware: { place: project('hardware.glb'), ships: 'generated', publish: true },
   frameCatalog: { place: project('frame_catalog.json'), ships: 'generated', publish: true },
   printerPreview: { place: project('gantry-preview.glb'), ships: 'generated', publish: true },

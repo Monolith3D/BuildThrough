@@ -91,9 +91,9 @@ test('riders and the last-resort count', ()=>{
     MODEL_STATE.registry.set('occ|d',{name:'Custom M3x24 standoff:8',comp:'Custom M3x24mm standoff (5mm OD, F-F threads)',meshes:[]});
     MODEL_STATE.registry.set('belt|xy_lower',{name:'XY belt · lower plane',meshes:[]});
     MODEL_STATE.registry.set('belt|xy_upper',{name:'XY belt · upper plane',meshes:[]});
-    const belt=(id: string)=>({key:'belt|'+id,id,kind:'belt',descriptor:'sample/xy-belt-v1',initialState:'staged',stage:0});
+    const belt=(id: string)=>({key:'belt|'+id,id,kind:'belt',descriptor:'sample/xy-belt-v1',initialState:'staged'});
     const guide=guideOf([{id:'install',stage:'S',shows:['occ|a','occ|d','tmpdup|duplicate_1']}],{drawn:[belt('xy_lower'),belt('xy_upper')]});
-    guide.copies.push({id:'duplicate_1',of:guide.lists.push([guide.parts.indexOf('occ|d')])-1,stage:0,page:0,copies:1,offset:[0,0,0]});
+    guide.copies.push({id:'duplicate_1',of:guide.lists.push([guide.parts.indexOf('occ|d')])-1,page:0,copies:1,offset:[0,0,0]});
     openTestGuide(guide);
     const page=at(pages(),0);
     assert.ok(manualPartName('tmpdup|duplicate_1')==='Custom 24mm standoff','a narration duplicate reads as the part it copies, never as its authoring label');
@@ -162,7 +162,7 @@ test('a copy of a whole built stage is named after its stage, never as a count o
   const parts=['occ|i1','occ|i2','occ|i3'], registry=new Map<string,unknown>(parts.map((key,i)=>[key,{name:'Idler part '+i+':1',comp:'Idler part '+i,meshes:[]}]));
   registry.set('tmpdup|built_copy',{name:'built_copy',narrationSourceKeys:parts,meshes:[]});
   setModel('registry',registry as never);
-  const copy={id:'built_copy',of:1,standsFor:1,stage:0,page:0,copies:1,offset:[0,0,0] as [number,number,number]}, page={id:'s2',stage:'Front idlers',shows:parts};
+  const copy={id:'built_copy',of:1,standsFor:1,page:0,copies:1,offset:[0,0,0] as [number,number,number]}, page={id:'s2',stage:'Front idlers',shows:parts};
   openTestGuide(guideOf([page],{copies:[{...copy,title:'Front idlers'}]}));
   assert.equal(manualPartName('tmpdup|built_copy'),'Front idlers');
   openTestGuide(guideOf([page],{copies:[copy]}));
@@ -173,7 +173,7 @@ test('a unit of different parts is called by the smallest set of its page that h
   const names={a1:'Bracket',a2:'Screw',b1:'Bracket',b2:'Screw',x:'Nut'}, all=['occ|a1','occ|a2','occ|b1','occ|b2'];
   setModel('registry', new Map(Object.entries(names).map(([id,comp])=>['occ|'+id,{name:comp,comp,meshes:[]}])));
   const called=(keys: string[], sets: Record<string,string[]>)=>{
-    const guide=guideOf([{id:'fit',stage:'S',shows:['occ|x',...all,'belt|xy']}],{drawn:[{key:'belt|xy',id:'xy',kind:'belt',descriptor:'belt',initialState:'on',stage:0}]});
+    const guide=guideOf([{id:'fit',stage:'S',shows:['occ|x',...all,'belt|xy']}],{drawn:[{key:'belt|xy',id:'xy',kind:'belt',descriptor:'belt',initialState:'on'}]});
     at(guide.pages,0).sets=Object.entries(sets).map(([id,parts])=>({id,name:id.replace(/ \d$/,''),of:guide.lists.push(parts.map(key=>guide.parts.indexOf(key)))-1}));
     openTestGuide(guide);
     return builderCalloutName(at(pages(),0),keys);

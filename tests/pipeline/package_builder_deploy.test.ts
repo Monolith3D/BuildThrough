@@ -635,7 +635,7 @@ function dataIdentityFixture(root: string): string {
   fs.mkdirSync(root);
   for (const name of ['builder.html', 'index.html']) fs.writeFileSync(path.join(root, name), '<html><head></head><body>Builder</body></html>');
   packager.writeJson(path.join(root, 'builder-version.json'), { version: '2026.09.27', commit: 'same-head' });
-  packager.writeJson(path.join(root, 'variants/_sequence/sample.json'), { seq: { steps: [] } });
+  packager.writeJson(path.join(root, 'variants/_sequence/sample.json'), { pages: [] });
   packager.writeJson(path.join(root, 'variants/_look/sample.json'), { exposure: 1 });
   return root;
 }

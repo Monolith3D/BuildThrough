@@ -8,6 +8,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { must } from '../../server/checked.ts';
+import type { BuildGuide, BuildPage } from '../../core/guide.ts';
+import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
+import { openAt } from './opened_guide.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-landing-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
@@ -26,6 +31,9 @@ function scenario(name: string): string {
 }
 scenario('boot');
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
+const { loadProject } = await import('../../server/joins/project.ts');
+const { readGraph } = await import('../../server/joins/store.ts');
+const { buildModel } = await import('../../server/joins/resolve.ts');
 
 type Json = Record<string, any>;
 async function write(op: Json): Promise<Json> {
@@ -131,33 +139,18 @@ test('landing 1b: an authored chapter order walks independent chapters in it, ne
   assert.deepEqual(await stagesOf(), ['stage_prepare', 'stage_corners', 'stage_assemble']);
 });
 
-// Plays a compiled sequence as the Builder does: each stage from its entry state, reveals, hides, then
-// every track. Returns what a reader would see go wrong: a shown part whose move starts somewhere else,
-// and any move carried by a bridge.
-function play(doc: Json): { jumps: string[]; bridgeMoves: number } {
-  const jumps: string[] = [];
-  let bridgeMoves = 0;
-  const near = (a: number[], b: number[]): boolean => Math.hypot((a[0] as number) - (b[0] as number), (a[1] as number) - (b[1] as number), (a[2] as number) - (b[2] as number)) < 1e-3;
-  for (const sid of doc.seq.stageOrder) {
-    const st = doc.seq.stageTimelines[sid];
-    const pose = new Map<string, number[]>(Object.entries(st.initial.pose ?? {}) as [string, number[]][]);
-    const shown = new Set<string>(st.initial.visible ?? []);
-    for (const seg of st.segments) {
-      bridgeMoves += (seg.bridgeBefore?.tracks ?? []).length;
-      for (const k of seg.bridgeBefore?.visibility?.hide ?? []) shown.delete(k);
-      const fresh = new Set<string>([...(seg.visibility?.reveal ?? []), ...(seg.bridgeBefore?.visibility?.reveal ?? []).filter((k: string) => !shown.has(k))]);
-      for (const t of seg.tracks ?? []) {
-        if (t.channel !== 'translation') continue;
-        if (shown.has(t.target) && !fresh.has(t.target) && !near(pose.get(t.target) ?? [0, 0, 0], t.from)) jumps.push(`${seg.stepKey} ${t.target}`);
-        pose.set(t.target, t.to);
-        fresh.delete(t.target);
-        shown.add(t.target);
-      }
-      for (const k of fresh) shown.add(k);
-    }
-  }
-  return { jumps, bridgeMoves };
+/** The graph as it is written now, as every build of it plays. */
+async function builds(): Promise<{ model: GraphModel; opened: [SampleModel, BuildGuide][] }> {
+  const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide, errors } = compileGraph(model);
+  assert.deepEqual(errors, []);
+  return { model, opened: model.samples.filter(sm => sm.sample.stored).map(sm => [sm, openAt(guide, model, sm.sample.label)]) };
 }
+const beatsOf = (guide: BuildGuide, join: string): BuildPage[] => guide.pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`));
+/** The parts a reader sees at one spot when a page ends and at another when the next page of the stage starts. */
+const jumps = ({ pages }: BuildGuide): string[] => pages.flatMap((page, i) => {
+  const before = pages[i - 1];
+  return before?.stage === page.stage ? page.shows.filter(part => before.shows.includes(part) && r3s(before.end(part).at) !== r3s(page.start(part).at)).map(part => `${page.id} ${part}`) : [];
+});
 const r3s = (v: readonly number[]): string => JSON.stringify(v.map(x => Math.round(x * 1000) / 1000));
 
 test('landing bench: every result keeps one offset, nothing shown jumps, and every move shown is checked', async () => {
@@ -169,9 +162,6 @@ test('landing bench: every result keeps one offset, nothing shown jumps, and eve
   await add(panel('rear', '*_back_sheet', 'prep', '+y', { chapter: 'Bench' }));
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
 
-  const { loadProject } = await import('../../server/joins/project.ts');
-  const { readGraph } = await import('../../server/joins/store.ts');
-  const { buildModel } = await import('../../server/joins/resolve.ts');
   const model = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
   for (const sm of model.samples) {
     // One offset per result: each instance's parts where a join leaves them, and at its start each body
@@ -199,31 +189,18 @@ test('landing bench: every result keeps one offset, nothing shown jumps, and eve
     for (const op of units) assert.equal(r3s(op.start.offset), r3s(sm.frames.get(op.unit ?? '')?.offset ?? [0, 0, 0]), `${sm.sample.label}: ${op.unit} goes in from where it was built`);
   }
 
-  // Built at their seats, those moves are the same at every size of the family: it is checked once and compiles.
-  const same = await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json;
-  assert.equal(same['ok'], true, why(same));
-
-  // Written that way, the corners prepared in an earlier chapter: each is taken up where the panel is
-  // joined, nothing is carried across the bench, nothing the reader sees jumps, and a bridge moves nothing.
+  // The corners prepared in an earlier chapter instead: each is taken up where the panel is joined, nothing is carried
+  // across the bench and nothing the reader sees jumps.
   assert.equal((await write({ op: 'edit', id: 'prep', set: { chapter: 'Prepare' } })).ok, true);
-  const again = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
+  const { model: again, opened } = await builds();
   for (const sm of again.samples) assert.equal((sm.operations.get('rear') ?? []).filter(op => op.fromBench).length, 0, sm.sample.label);
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  const doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  assert.equal(doc.seq.stageOrder.length, 3);
-  const played = play(doc);
-  assert.deepEqual(played.jumps, [], 'nothing the reader sees jumps');
-  assert.equal(played.bridgeMoves, 0, 'a bridge moves nothing');
+  for (const [sm, guide] of opened) assert.deepEqual([guide.guide.stages.length, jumps(guide)], [3, []], sm.sample.label);
 });
 
 test('landing bench: a unit the reader has just seen built is brought from where it is, a move the checks sweep', async () => {
   scenario('seen-unit');
   await add({ id: 'rear', chapter: 'Walls', base: { part: { name: '*_back_sheet' } }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] });
   await add({ id: 'fit', chapter: 'Walls', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
-  const { loadProject } = await import('../../server/joins/project.ts');
-  const { readGraph } = await import('../../server/joins/store.ts');
-  const { buildModel } = await import('../../server/joins/resolve.ts');
   const model = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
   for (const sm of model.samples) {
     const op = (sm.operations.get('fit') ?? [])[0];
@@ -233,13 +210,9 @@ test('landing bench: a unit the reader has just seen built is brought from where
     assert.equal(r3s(op.start.offset), r3s(sm.frames.get('rear#0')?.offset ?? [0, 0, 0]), 'it starts where it was built');
     assert.notEqual(r3s(op.start.offset), r3s([0, 0, 0]), 'which is its approach start, not its seat');
   }
-  // Built at its seat, the move from where it was built is the same at every size: it compiles in its chapter.
-  const same = await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json;
-  assert.equal(same['ok'], true, why(same));
+  await builds();
   assert.equal((await write({ op: 'edit', id: 'fit', set: { chapter: 'Fit' } })).ok, true);
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  assert.deepEqual(play(JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'))).jumps, []);
+  for (const [sm, guide] of (await builds()).opened) assert.deepEqual(jumps(guide), [], sm.sample.label);
 });
 
 test('landing 2: continuous path legs chain, an independent input in the same join stops', async () => {
@@ -249,22 +222,14 @@ test('landing 2: continuous path legs chain, an independent input in the same jo
     { part: { name: '*_back_sheet' }, how: { kind: 'path', via: [[100, 0, 100], [0, 0, 100]] } },
     { part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } },
   ] });
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  const doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  const steps: Json[] = doc.seq.steps;
-  const chain = steps.filter(s => s.key === 'js_install' || String(s.key).startsWith('js_install_b'));
-  assert.equal(chain.length, 3, chain.map(s => s.key).join(', '));
-  assert.equal(chain[0]?.continues, undefined, 'the first beat heads the chain');
-  assert.equal(chain[1]?.continues, true, 'the next physical leg continues');
-  assert.equal(chain[2]?.continues, undefined, 'new hardware starts another lesson');
-  // Titles are authored, never generated: a further leg is part of its head and carries the head's title, and the
-  // independent input starts a head with its own authored title.
-  assert.equal(chain[1]?.title, chain[0]?.title, `titles ${chain.map(s => s.title).join(' | ')}`);
-  assert.notEqual(chain[2]?.title, chain[0]?.title, `titles ${chain.map(s => s.title).join(' | ')}`);
-  // Each beat is one 500 ms segment.
-  const segments = Object.values(doc.seq.stageTimelines as Record<string, Json>).flatMap((st: Json) => st.segments).filter((g: Json) => chain.some(s => s.key === g.stepKey));
-  assert.ok(segments.length === 3 && segments.every((g: Json) => g.durationMs === 500 && g.tracks.every((t: Json) => t.durationMs === 500 && t.startMs === 0)));
+  for (const [sm, guide] of (await builds()).opened) {
+    const chain = beatsOf(guide, 'install'), [head, leg, tape] = chain;
+    assert.deepEqual(chain.map(page => page.follows), [false, true, false], `${sm.sample.label}: the next leg continues, new hardware starts another lesson`);
+    // A further leg carries the authored title of its head, the independent input has one of its own.
+    assert.equal(leg?.title, head?.title);
+    assert.notEqual(tape?.title, head?.title);
+    assert.ok(chain.every(page => page.ms === 500 && page.moves.every(move => move.ms === 500 && move.start === 0)));
+  }
 });
 
 type V3 = [number, number, number];
@@ -356,107 +321,56 @@ test('landing R1: one look deeper than a press fit is never cleared by a shallow
 
 test('landing R3: the taught step writes no aim its author did not name, and a part the author names stays that part', async () => {
   scenario('focus');
-  const { loadProject } = await import('../../server/joins/project.ts');
-  const { readGraph } = await import('../../server/joins/store.ts');
-  const { buildModel } = await import('../../server/joins/resolve.ts');
   await add(corners('all', '*_Back'));
   const learnt = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
   const copy = (i: number): string[] => learnt.samples.map(sm => sm.nodes.get('all')?.instances[i]?.origin[0] as string);
   await add(panel('rear', '*_back_sheet', 'all', '+y'));
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
-  let compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  let doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  const step = (k: string): Json => doc.seq.steps.find((s: Json) => s.key === k);
-  // Without an authored aim the taught step writes none: it frames what its stage shows, as the stage's first step.
-  assert.equal(step('js_all').focus, undefined);
+  const aim = async (): Promise<(ReadonlySet<string> | null | undefined)[]> => (await builds()).opened.map(([, guide]) => guide.find('js_all')?.focus());
+  assert.ok((await aim()).every(focus => focus === null), 'it frames all its stage shows');
   // The author's focus is the first corner itself, never the group of all four.
   assert.equal((await write({ op: 'set-camera', id: 'all', camera: { focus: [{ part: { occ: copy(0) } }] } })).ok, true);
-  compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  assert.deepEqual([...step('js_all').focus].sort(), copy(0).map(o => `occ|${o}`).sort());
+  assert.deepEqual((await aim()).map(focus => focus?.size), learnt.samples.filter(sm => sm.sample.stored).map(() => 1));
 });
 
 test('landing R4: the copies stay out of sight until a later join takes them, the copies step shows them as render-only copies', async () => {
   scenario('inventory');
-  const { loadProject } = await import('../../server/joins/project.ts');
-  const { readGraph } = await import('../../server/joins/store.ts');
-  const { buildModel } = await import('../../server/joins/resolve.ts');
   await add(corners('all', '*_Back'));
   await add(panel('rear', '*_back_sheet', 'all', '+y'));
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
-  const learnt = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
-  const copy = (i: number): string[] => learnt.samples.filter(sm => sm.sample.stored).map(sm => sm.nodes.get('all')?.instances[i]?.origin[0] as string);
-  const allCorners = learnt.samples.flatMap(sm => (sm.nodes.get('all')?.instances ?? []).map(inst => inst.origin[0] as string));
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  interface Segment { stepKey: string; bridgeBefore: { visibility: { reveal: string[]; hide: string[] } }; visibility: { reveal: string[] }; sets?: { id: string; members: string[] }[] }
-  interface Pattern { id: string; sourceTarget: string; createdAtStepKey: string; copies: number; columns?: number; slot?: number; standsFor?: string[] }
-  interface Stage { initial: { visible: string[] }; segments: Segment[]; narrationDuplicates?: Pattern[] }
-  const text = fs.readFileSync(String(compiled['sequence']), 'utf8');
-  const doc = JSON.parse(text) as { seq: { stageOrder: string[]; stageTimelines: Record<string, Stage> } };
-  const st = doc.seq.stageTimelines[doc.seq.stageOrder[0] ?? ''] as Stage;
-  const perStep = new Map<string, Set<string>>();
-  for (const id of doc.seq.stageOrder) {
-    const stage = doc.seq.stageTimelines[id] as Stage;
-    const shown = new Set<string>(stage.initial.visible);
-    for (const seg of stage.segments) {
-      for (const k of seg.bridgeBefore.visibility.hide) shown.delete(k);
-      for (const k of [...seg.bridgeBefore.visibility.reveal, ...seg.visibility.reveal]) shown.add(k);
-      perStep.set(seg.stepKey, new Set(shown));
-    }
+  const { opened } = await builds();
+  for (const [sm, guide] of opened) {
+    const corners = (sm.nodes.get('all')?.instances ?? []).map(inst => `occ|${inst.origin[0]}`), page = (id: string) => must(guide.find(id), id), shown = (own: BuildPage) => own.shows.filter(part => corners.includes(part)).sort();
+    assert.deepEqual([page('js_all'), page('js_all_copies')].map(shown), [[corners[0]], [corners[0]]], `${sm.sample.label}: a copy is never shown by its real part`);
+    // The three copies stand in a grid beside the taught corner, for the real ones. The next page has no grid any more.
+    const grids = page('js_all_copies').shows.filter(part => part.startsWith('tmpdup|')), [copy] = guide.guide.copies.filter(({ id }) => grids.includes(`tmpdup|${id}`));
+    assert.equal(grids.length, 1);
+    assert.ok(copy?.copies === 3 && copy.slot === 1 && (copy.columns ?? 0) >= 1 && copy.standsFor !== undefined, JSON.stringify(copy));
+    assert.ok(guide.parts(copy.of).includes(must(corners[0], 'the taught corner')));
+    assert.ok(corners.slice(1).every(part => guide.parts(copy.standsFor as number).includes(part)));
+    assert.ok(!guide.pages[page('js_all_copies').index + 1]?.shows.some(part => grids.includes(part)));
+    assert.deepEqual([...new Set(beatsOf(guide, 'rear').flatMap(shown))].sort(), [...corners].sort(), 'the panel join takes all four corners, real');
   }
-  const corner = (k: string): boolean => allCorners.includes(k.slice(4));
-  const taught = [...(perStep.get('js_all') ?? [])].filter(corner).map(k => k.slice(4)).sort();
-  assert.deepEqual(taught, copy(0).sort(), 'the taught step shows the one corner it plays, one per tree');
-  const done = [...(perStep.get('js_all_copies') ?? [])].filter(corner).map(k => k.slice(4)).sort();
-  assert.deepEqual(done, copy(0).sort(), 'the copies step shows the taught corner done, never a copy by its real parts');
-  // The three copies are render-only copies of the taught corner in a grid beside it, standing for the real corners. The
-  // grid's shape is the one that frames them largest in the copies step's camera (guide.ts copyGridFor), a line included.
-  const patterns = st.narrationDuplicates ?? [];
-  assert.ok(patterns.length >= 1 && patterns.every(p => p.createdAtStepKey === 'js_all_copies' && p.copies === 3 && (p.columns ?? 0) >= 1 && p.slot === 1), JSON.stringify(patterns).slice(0, 300));
-  const tokens = patterns.map(p => `tmpdup|${p.id}`);
-  assert.ok(tokens.every(t => perStep.get('js_all_copies')?.has(t)), 'the copies step reveals its grid');
-  const standsFor = new Set(patterns.flatMap(p => p.standsFor ?? []));
-  assert.ok([1, 2, 3].flatMap(i => copy(i)).every(id => standsFor.has('occ|' + id)), 'the grid stands for the three real copies');
-  const at = st.segments.findIndex(g => g.stepKey === 'js_all_copies');
-  const segment = st.segments[at];
-  assert.ok(patterns.every(p => segment?.sets?.some(set => `set|${set.id}` === p.sourceTarget && copy(0).every(id => set.members.includes('occ|' + id)))), 'cloned from the taught corner as it stands');
-  // The next step hides the grid, and the real copies appear only when the panel join takes them.
-  const next = st.segments[at + 1];
-  if (next) assert.ok(tokens.every(t => !perStep.get(next.stepKey)?.has(t)), 'the grid goes when the reader moves on');
-  const rearBeats = [...perStep.keys()].filter(k => k === 'js_rear' || k.startsWith('js_rear_b'));
-  const taken = [...new Set(rearBeats.flatMap(k => [...(perStep.get(k) ?? [])]))].filter(corner).map(k => k.slice(4)).sort();
-  assert.deepEqual(taken, [0, 1, 2, 3].flatMap(i => copy(i)).sort(), 'the panel join takes all four corners, real');
-  // The Builder's own narration runtime renders the grid: every pattern resolves, every copy stands for real parts.
-  const scope = globalThis as { location?: unknown };
-  scope.location ??= { search: '', pathname: '/builder.html' };
+  // The Builder draws every copy.
+  (globalThis as { location?: unknown }).location ??= { search: '', pathname: '/builder.html' };
   const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
   const { syncCopies } = await import('../../core/copies.js');
-  const boot = bootHeadlessBuilder('enclosure', { sequenceDoc: doc, projectDir: FIXTURE_BASE });
-  assert.deepEqual(syncCopies(), [], 'the Builder renders every copy');
-  assert.equal(boot.guide.copies.length, patterns.length);
+  bootHeadlessBuilder('enclosure', { guide: must(opened[0], 'a build')[1].guide, projectDir: FIXTURE_BASE });
+  assert.deepEqual(syncCopies(), []);
 });
 
 test('landing grid: copies lie in the bench plane of the face their unit rests on, and keep the taught view', async () => {
-  const { loadProject } = await import('../../server/joins/project.ts');
-  const { readGraph } = await import('../../server/joins/store.ts');
-  const { buildModel } = await import('../../server/joins/resolve.ts');
-  const { compileGraph } = await import('../../server/joins/compile.ts');
-  interface Pattern { createdAtStepKey: string; offset: number[]; rowOffset?: number[]; columns?: number }
-  const layout = async (name: string, extra: Json): Promise<{ patterns: Pattern[]; extent: [number, number, number]; follower: boolean | undefined }> => {
+  const layout = async (name: string, extra: Json) => {
     scenario(name);
     // A later join takes the corners as units: they are bench work, and the copies step shows a grid.
     await add(corners('all', '*_Back', extra));
     await add(panel('rear', '*_back_sheet', 'all', '+y'));
-    const model = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
-    const compiled = compileGraph(model);
-    const sm = model.samples.find(m => m.sample.stored);
-    const boxes = (sm?.nodes.get('all')?.instances[0]?.origin ?? []).flatMap(p => { const b = sm?.sample.seat(p)?.box; return b ? [b] : []; });
+    const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide } = compileGraph(model), sm = model.samples.find(m => m.sample.stored);
+    const boxes = (sm?.nodes.get('all')?.instances[0]?.origin ?? []).flatMap(p => sm?.sample.seat(p)?.box ?? []);
     const along = (i: number): number => Math.max(...boxes.map(b => b.max[i] as number)) - Math.min(...boxes.map(b => b.min[i] as number));
-    const extent: [number, number, number] = [along(0), along(1), along(2)];
-    const stages = (compiled.doc['seq'] as Json)['stageTimelines'] as Record<string, { narrationDuplicates?: Pattern[] }>;
-    return { patterns: Object.values(stages).flatMap(st => st.narrationDuplicates ?? []), extent, follower: compiled.cameraSlots.find(c => c.key === 'js_all_copies')?.follower };
+    const direction = (id: string) => guide.pages.find(page => page.id === id)?.view?.r;
+    assert.deepEqual(direction('js_all_copies'), direction('js_all'), 'the copies keep the view of the taught step');
+    return { patterns: guide.copies, extent: [along(0), along(1), along(2)] as [number, number, number] };
   };
   const r1 = (x: number): number => Math.round(x * 10) / 10;
   // On the floor the grid lies in X and -Y, its columns along the corner's shorter extent there, so copies lie side by side.
@@ -475,9 +389,6 @@ test('landing grid: copies lie in the bench plane of the face their unit rests o
     assert.deepEqual(p.offset, side.extent[1] < side.extent[2] ? alongSideY : alongZ, JSON.stringify(p));
     assert.deepEqual(p.rowOffset, side.extent[1] < side.extent[2] ? alongZ : alongSideY, JSON.stringify(p));
   }
-  // The copies step follows the taught step's camera: it has no view of its own.
-  assert.equal(floor.follower, true);
-  assert.equal(side.follower, true);
 });
 
 test('landing reveal: the complete declared batch is introduced before any of its motion', async () => {
@@ -488,20 +399,12 @@ test('landing reveal: the complete declared batch is introduced before any of it
     { part: { name: 'bond_tape_gusset', in: '*_Back' }, how: { kind: 'place', dir: '+y', distance: 20 }, together: true },
   ] }, { teaching: { batches: [[0, 1]] } });
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  const doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  const st = doc.seq.stageTimelines[doc.seq.stageOrder.find((id: string) => /assemble/.test(id))];
-  const segs = st.segments.filter((g: Json) => g.stepKey === 'js_rear' || g.stepKey.startsWith('js_rear_b'));
-  assert.equal(segs.length, 1, 'one displayed batch with native stagger windows');
-  const movedIn = (g: Json): Set<string> => new Set(g.tracks.map((t: Json) => t.target));
-  // Every selected mover is present at bridgeFinish, before any physical track plays.
-  const shown = new Set<string>(st.initial.visible);
-  segs.forEach((g: Json, i: number) => {
-    assert.deepEqual(g.visibility, { reveal: [], hide: [] }, 'motion segments never introduce geometry');
-    for (const k of g.bridgeBefore.visibility.reveal) shown.add(k);
-    for (const k of movedIn(g)) assert.ok(shown.has(k), `beat ${i + 1} moves ${k} it shows`);
-  });
+  for (const [sm, guide] of (await builds()).opened) {
+    const [batch, ...more] = beatsOf(guide, 'rear');
+    assert.ok(batch && !more.length, `${sm.sample.label}: one displayed batch`);
+    assert.ok(new Set(batch.moves.map(move => move.cart)).size > 1, 'its pieces go one after another');
+    assert.ok(batch.moving.every(part => batch.shows.includes(part)));
+  }
 });
 
 test('practice 19: a moving unit is called as it stands where it is used, or by its input\'s own label', async () => {
@@ -510,12 +413,10 @@ test('practice 19: a moving unit is called as it stands where it is used, or by 
   await add({ id: 'start', chapter: 'Assemble', name: 'Sheet work', base: { part: { name: '*_back_sheet' } }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] });
   await add({ id: 'finish', chapter: 'Assemble', name: 'Rear panel', base: { result: 'start' }, inputs: [{ part: { name: 'bond_tape_gusset', in: '*_Back' }, how: { kind: 'place', dir: '+y', distance: 20 }, together: true }] }, { labels: { 0: 'Corner tape' } });
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'finish', how: { kind: 'place', dir: '+y', distance: 100 } }] });
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
-  assert.equal(compiled['ok'], true, why(compiled));
-  const doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  const tracks = (stepKey: string): Json[] => Object.values(doc.seq.stageTimelines as Record<string, Json>).flatMap((st: Json) => st.segments).filter((g: Json) => g.stepKey === stepKey).flatMap((g: Json) => g.tracks);
-  assert.deepEqual([...new Set(tracks('js_fit').map(t => t.setName))], ['Rear panel'], 'the installed body by the name it has now, not the one it was started under');
-  assert.deepEqual([...new Set(tracks('js_finish').map(t => t.setName))], ['Corner tape'], 'the input by its own label');
+  for (const [, guide] of (await builds()).opened) {
+    const names = (join: string) => [...new Set(beatsOf(guide, join).flatMap(page => page.moves.map(move => move.name)))];
+    assert.deepEqual([names('fit'), names('finish')], [['Rear panel'], ['Corner tape']], 'the body by the name it has now, the input by its own label');
+  }
   // A label is display copy: the copy guard reads it at the write.
   const bad = await write({ op: 'set-label', id: 'finish', input: 0, label: 'bond_tape_gusset' });
   assert.ok(codes(bad).includes('COPY_INVALID'), why(bad));

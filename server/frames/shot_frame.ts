@@ -1,7 +1,3 @@
-import { chainMemberIndexes } from '../sequence/step-chain.ts';
-import { timelineStepMovingTargets, type TimelineSequence } from '../sequence/stage-timeline.ts';
-
-type Json = Record<string, unknown>;
 export const REFERENCE_SHOT_SIZE = { width: 1200, height: 900 } as const;
 export const ROLE_TINT_PALETTE = { mover: '#00d4ff', receiver: '#f43f5e', context: '#4b5563', backdrop: '#141923' } as const;
 export const ROLE_TINT_LEGEND = { mover: 'cyan (#00d4ff)', receiver: 'red (#f43f5e)', context: 'gray (#4b5563)' } as const;
@@ -18,37 +14,13 @@ interface RoleTintProject {
 export const shotModeFields = (tint: boolean): { frame: '4:3'; mode: 'diagnostic' | 'appearance'; legend?: typeof ROLE_TINT_LEGEND } =>
   tint ? { frame: '4:3', mode: 'diagnostic', legend: ROLE_TINT_LEGEND } : { frame: '4:3', mode: 'appearance' };
 
-const addKey = (set: Set<string>, key: string): void => {
-  set.add(key);
-  const base = key.split('#')[0];
-  if (base) set.add(base);
-};
-
-export function roleTintForStep(project: RoleTintProject, seq: { steps: Json[]; stageTimelines?: Record<string, unknown> }, stepKey: string, admittedKeys?: ReadonlySet<string>): RoleTintSpec {
-  const head = seq.steps.findIndex(row => row['key'] === stepKey);
-  if (head < 0) return { movers: [], receivers: [], receiversByMover: {} };
-  const moverSet = new Set<string>();
-  const receiverSet = new Set<string>();
-  const receiversByMover: Record<string, string[]> = {};
-  for (const idx of chainMemberIndexes(seq.steps, head)) {
-    const key = String(seq.steps[idx]?.['key'] ?? '');
-    if (!admittedKeys || admittedKeys.has(key)) for (const target of timelineStepMovingTargets(seq as unknown as TimelineSequence, idx)) addKey(moverSet, target);
+export function roleTint(project: RoleTintProject, movers: Iterable<string>): RoleTintSpec {
+  const moving = new Set(movers), receiversByMover: Record<string, string[]> = {};
+  for (const key of moving) {
+    const occId = key.replace(/^occ\|/, ''), partners = new Set((project.connectionsOf.get(occId) ?? []).flatMap(({ members }) => members.flatMap(member => member.occId === occId || project.occ.get(member.occId)?.fastener || moving.has(`occ|${member.occId}`) ? [] : [`occ|${member.occId}`])));
+    if (partners.size) receiversByMover[key] = [...partners];
   }
-  for (const key of moverSet) {
-    const base = key.split('#')[0] ?? key;
-    const occId = base.replace(/^occ\|/, '');
-    const partners = new Set<string>();
-    for (const connection of project.connectionsOf.get(occId) ?? []) for (const member of connection.members) {
-      if (member.occId === occId || project.occ.get(member.occId)?.fastener) continue;
-      const recvKey = `occ|${member.occId}`;
-      if (!moverSet.has(recvKey)) {
-        receiverSet.add(recvKey);
-        partners.add(recvKey);
-      }
-    }
-    if (partners.size) receiversByMover[key] = receiversByMover[base] = [...partners];
-  }
-  return { movers: [...moverSet], receivers: [...receiverSet], receiversByMover };
+  return { movers: [...moving], receivers: [...new Set(Object.values(receiversByMover).flat())], receiversByMover };
 }
 
 export function captureReferenceFrameJs(options: { width: number; height: number; tint: boolean; roleTint?: RoleTintSpec | null }): string {

@@ -1,5 +1,5 @@
 import { fetchApiOrStaticDoc } from './doc-loader.js';
-import { GUIDE_FORMAT, readList, type Guide } from './guide.js';
+import { GUIDE_FORMAT, type Guide } from './guide.js';
 
 export async function fetchGuide(dataset: string): Promise<{ guide: Guide | null; failure: string; staticFallback: boolean }> {
   const { doc, failure, source } = await fetchApiOrStaticDoc({
@@ -11,5 +11,3 @@ export async function fetchGuide(dataset: string): Promise<{ guide: Guide | null
   const guide = doc as Guide | null, known = guide?.format === GUIDE_FORMAT;
   return { guide: known ? guide : null, failure: failure || (guide && !known ? 'unknown guide format' : ''), staticFallback: source === 'static' };
 }
-
-export const publishedParts = (guide: Guide, list: number): string[] => readList(guide.lists[list] ?? []).flatMap(at => { const part = guide.parts[at]; return part === undefined ? [] : typeof part === 'string' ? part : part[0]; });

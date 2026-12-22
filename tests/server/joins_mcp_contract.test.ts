@@ -189,7 +189,6 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
 
   const buildProps = tools.get('joins_build')?.inputSchema.properties;
   assert.match(buildProps?.['expectedRev']?.description ?? '', /ignored when storeOnly:true/);
-  assert.match(buildProps?.['sizes']?.description ?? '', /storeOnly:true.*defaults false/);
 });
 
 test('the MCP serves AUTHORING.md as a tool and resource, its opening as instructions, project preferences, and full CLI parity across the 8 annotated tools', () => {
@@ -323,7 +322,7 @@ test('domain tools dispatch cleanly, batch geometry reads, guard presentation ba
     { id: 13, name: 'joins_verify', arguments: { mode: 'compile', dataset: 'demo', write: true } },
     { id: 14, name: 'joins_camera', arguments: { dataset: 'demo', mode: 'shots', id: 'j1' } },
     { id: 15, name: 'joins_build', arguments: { dataset: 'demo', expectedRev: 2 } },
-    { id: 16, name: 'joins_build', arguments: { dataset: 'demo', storeOnly: true, sizes: false } },
+    { id: 16, name: 'joins_build', arguments: { dataset: 'demo', storeOnly: true } },
   ];
   const input = calls.map(c => JSON.stringify({ jsonrpc: '2.0', id: c.id, method: 'tools/call', params: { name: c.name, arguments: c.arguments } })).join('\n') + '\n';
   const run = spawnSync(process.execPath, ['--import', loader, 'scripts/joins_mcp.ts'], { cwd: repo, input, encoding: 'utf8', timeout: 30000 });

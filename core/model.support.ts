@@ -27,7 +27,7 @@ export interface NamedPage extends Partial<Pick<GuidePage, 'follows' | 'ms' | 'v
   opens?: string[];
   moving?: string[];
   acts?: string[];
-  moves?: Named<PageMove>[];
+  lay?: Named<PageLay>[]; moves?: Named<PageMove>[];
   marks?: Named<PageMark>[];
   focus?: string[];
   cover?: { view?: PageView; focus?: string[] };
@@ -88,11 +88,11 @@ export function open(pages: NamedPage[], { copies = [], ...fields }: Omit<NonNul
   const list = (keys: readonly string[]): number => guide.lists.push(keys.map(part)) - 1;
   const named = <T extends { parts: string[] }>({ parts, ...rest }: T) => ({ ...rest, of: list(parts) });
   guide.pages.forEach((page, i) => {
-    const { follows, ms = 500, view, moves, marks, acts, focus, cover, drawn } = must(pages[i], 'page');
-    Object.assign(page, { ms, lead: 500 }, follows && { follows }, view && { view }, moves && { lay: picked(moves).map(named), moves: moves.map(named) }, marks && { marks: marks.map(named) }, acts && { acts: list(acts) }, focus && { focus: list(focus) },
+    const { follows, ms = 500, view, lay = [], moves, marks, acts, focus, cover, drawn } = must(pages[i], 'page');
+    Object.assign(page, { ms, lead: 500 }, follows && { follows }, view && { view }, (moves || lay.length > 0) && { lay: [...lay, ...picked(moves ?? [])].map(named) }, moves && { moves: moves.map(named) }, marks && { marks: marks.map(named) }, acts && { acts: list(acts) }, focus && { focus: list(focus) },
       cover && { cover: { ...(cover.view && { view: cover.view }), ...(cover.focus && { focus: list(cover.focus) }) } }, drawn && { drawn: drawn.map(([key, ...rest]) => [part(key), ...rest]) });
   });
-  guide.copies.push(...copies.map(({ lay, standsFor, ...copy }) => ({ stage: 0, page: 0, ...named(copy), ...(lay && { lay: lay.map(named) }), ...(standsFor && { standsFor: list(standsFor) }) })));
+  guide.copies.push(...copies.map(({ lay, standsFor, ...copy }) => ({ page: 0, ...named(copy), ...(lay && { lay: lay.map(named) }), ...(standsFor && { standsFor: list(standsFor) }) })));
   setCursor('cur', 0);
   setCursor('t', 0);
   openTestGuide(guide, has);
@@ -100,7 +100,7 @@ export function open(pages: NamedPage[], { copies = [], ...fields }: Omit<NonNul
   return guide;
 }
 
-export const thing = (id: string, initialState: string, more: Partial<DrawnThing> = {}): DrawnThing => ({ key: 'belt|' + id, id, kind: 'belt', descriptor: 'belt', initialState, stage: 0, ...more });
+export const thing = (id: string, initialState: string, more: Partial<DrawnThing> = {}): DrawnThing => ({ key: 'belt|' + id, id, kind: 'belt', descriptor: 'belt', initialState, ...more });
 /** Draws the things of the open guide with one instance for each. */
 export function draw(create: (record: DrawnThing) => SmartObjectInstance): void {
   registerSmartObjectDriver('belt', { create: ({ record }) => create(record) });

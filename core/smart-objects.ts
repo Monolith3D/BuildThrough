@@ -78,7 +78,7 @@ export function applySmartObjectDrivenRotations(instance: SmartObjectInstance) {
 }
 
 export function smartObjectConfigureState(object: DrawnThing, instance?: SmartObjectInstance): string {
-  const states = pages().flatMap(page => page.page.stage === object.stage ? page.drawn.filter(({ key }) => key === object.key).map(({ to }) => to) : []), order = instance?.stateOrder?.() ?? [];
+  const states = pages().flatMap(page => page.drawn.filter(({ key }) => key === object.key).map(({ to }) => to)), order = instance?.stateOrder?.() ?? [];
   let best = states.at(-1) ?? object.initialState, rank = -1;
   for (const state of states) if (order.indexOf(state) >= Math.max(0, rank)) { rank = order.indexOf(state); best = state; }
   return best;
