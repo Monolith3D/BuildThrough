@@ -1,17 +1,17 @@
 import { isCheckedSample, type Seat } from './project.ts';
 import { numAt } from '../checked.ts';
 import type { CopyContext } from './copy.ts';
-import { groupMemberIndex, sampleTimelineRecordState, sampleTimelineState, visitTimelineStages, type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep } from '../../core/stage-timeline.js';
+import { groupMemberIndex, sampleTimelineRecordState, sampleTimelineState, visitTimelineStages, type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep } from '../sequence/stage-timeline.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import type { Box, Vec3 } from './vec.ts';
 import { boxCorners, builderCamera, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
 import { parseContextTarget } from '../../core/project-plugins.js';
-import { chainCameraIndex } from '../../core/step-chain.js';
+import { chainCameraIndex } from '../sequence/step-chain.ts';
 import { qmul, qrotate, viewTurn, type Quat } from '../../core/gizmo-views.ts';
-import type { CameraView } from '../../core/view-link.js';
+import type { CameraView } from '../sequence/view-link.ts';
 import { into } from './util.ts';
 import '../builder_contexts.ts';
-const { resolveStepFocus, resolveStepViewDetails, resolveCoverView, resolveCoverFocus } = await import('../../core/view-link.js');
+const { resolveStepFocus, resolveStepViewDetails, resolveCoverView, resolveCoverFocus } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 export interface CameraInside {
@@ -26,7 +26,7 @@ export interface CameraInside {
 export type { CameraView };
 export type CameraPlayback = Pick<CopyContext, 'playbackSamples' | 'playbackSteps'>;
 
-const keyOf = (s: TimelineStep): string => String(s.key ?? s.id ?? s._k ?? '');
+const keyOf = (s: TimelineStep): string => String(s.key ?? s.id ?? '');
 const bare = (s: string): string => s.replace(/^occ\|/, '');
 
 function ancestorsOf(seq: TimelineSequence, part: string, parents = new Map((seq.groups ?? []).map(g => [g.id, g.parent]))): string[] {
@@ -256,13 +256,11 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
       const visCache: (MomentVis | undefined)[] = new Array<MomentVis | undefined>(moments.length);
       let dummyRec: TimelineRecord | null = null;
       const fastSample = !cover && uniqueStepKeys && index >= 0 && !r.segment.visibility?.reveal?.length && !r.segment.visibility?.hide?.length;
-      const carryTracks = (r as TimelineRecord & { carryTracks?: { target?: string }[] }).carryTracks;
-      const hasTracks = !!(r.segment.tracks?.length || carryTracks?.length);
+      const hasTracks = !!r.segment.tracks?.length;
       let changedTargets: Set<string> | null = null;
       if (fastSample && hasTracks) {
         changedTargets = new Set<string>();
         for (const t of r.segment.tracks ?? []) if (t.target) changedTargets.add(t.target);
-        for (const t of carryTracks ?? []) if (t.target) changedTargets.add(t.target);
       }
       const touchesChanged = (key: string): boolean => !!changedTargets && fullChainOf(key).some(c => changedTargets.has(c));
       const stateAt = (m: number): TimelineState => {

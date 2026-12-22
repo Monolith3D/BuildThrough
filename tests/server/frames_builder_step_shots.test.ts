@@ -414,7 +414,7 @@ test('empty effective capture steps refuse before screenshots', async () => {
     for (const job of [{ ...captureFixture(out), steps: [] }, { ...captureFixture(out), stepKeys: [], stageId: 'stage' }]) {
       const c = new CaptureCdp('1-P');
       const original = c.eval.bind(c);
-      c.eval = (expression, wait) => expression.includes('displayedStepIndexes') ? Promise.resolve([]) : original(expression, wait);
+      c.eval = (expression, wait) => expression.includes('!page.follows') ? Promise.resolve([]) : original(expression, wait);
       await assert.rejects(shots.captureJob(c, job, null), /no (?:effective )?steps/);
       assert.equal(c.screenshots, 0);
       assert.equal(fs.existsSync(path.join(out, 'index.json')), false);
@@ -473,7 +473,7 @@ test('motion mid-frames wait for visibility after each native go and refuse a re
             return runInNewContext(expression.replaceAll('await import(', 'await loadModule('), {
               loadModule: async (module: string) => module.endsWith('app-stage-nav.js') ? {
                 go: (index: number, progress: number) => { reached.push({ index, progress }); },
-              } : module.endsWith('state-sequence.js') ? { SEQUENCE_STATE: { SEQ: { steps: Array.from({ length: 4 }, () => ({})) } } } : { CURSOR_STATE: { cur: 2 } },
+              } : module.endsWith('state-guide.js') ? { pages: () => Array.from({ length: 4 }, () => ({ page: {} })) } : { CURSOR_STATE: { cur: 2 } },
               requestAnimationFrame: (callback: (time: number) => void) => { callback(0); },
             }) as unknown;
           }
@@ -560,17 +560,16 @@ test('motion capture samples each native stagger window and each chain member', 
   const nav={chainNext:(index:number)=>index===2?3:null};
   const evaluate=new Function('loadModule','return '+shots.MOTION_SAMPLES_JS.replaceAll('await import(','await loadModule('));
   const result=await evaluate(async(module:string)=>module.endsWith('app-stage-nav.js')?nav:module.endsWith('state-cursor.js')?{CURSOR_STATE:cursor}:{
-    consumerStepTiming:()=>({span:1000}),
-    applyConsumerState:(index:number)=>({dynamicRecords:index===2?[{start:0,duration:500},{start:500,duration:500},{start:500,duration:500}]:[]}),
+    showPage:(index:number)=>({plan:{span:index===2?1000:500},moving:index===2?[0,500,500].map(start=>({plan:{start,ms:500}})):[]}),
   });
   assert.deepEqual(result,[{index:2,progress:0.25},{index:2,progress:0.75},{index:3,progress:0.5}]);
 });
 
-test('step keys use native configured admission before reader numbering', async()=>{
-  const rows=[{key:'inactive',stageId:'stage'},{key:'first',stageId:'stage'},{key:'target',stageId:'stage'},{key:'elsewhere',stageId:'other'}];
-  const evaluate=new Function('loadModule','return '+shots.configuredStepsJs('stage',['target']).replaceAll('await import(','await loadModule('));
-  const result=await evaluate(async(module:string)=>module.endsWith('state-sequence.js')?{SEQUENCE_STATE:{SEQ:{steps:rows}}}:module.endsWith('sequence.js')?{playbackVariant:()=>7,stepAffectsBuildVariants:(step:{key:string},variants:number[])=>{assert.deepEqual(variants,[7]);return step.key!=='inactive';}}:{displayedStepIndexes:(_rows:unknown,admitted:number[])=>admitted});
-  assert.deepEqual(result,[2]);
+test('step keys are numbered as the reader of this build sees them', async()=>{
+  const rows=[{id:'first',stage:{id:'stage'}},{id:'more',follows:true,stage:{id:'stage'}},{id:'target',stage:{id:'stage'}},{id:'elsewhere',stage:{id:'other'}}];
+  const steps=(key:string)=>new Function('loadModule','return '+shots.configuredStepsJs('stage',[key]).replaceAll('await import(','await loadModule('))(async()=>({pages:()=>rows})) as Promise<number[]>;
+  assert.deepEqual(await steps('target'),[2]);
+  await assert.rejects(steps('elsewhere'),/not admitted/);
 });
 
 test('shotModeFields and roleTintForStep classify movers, receivers, and diagnostic legend', () => {
@@ -667,8 +666,8 @@ test('diagnostic tint skips hidden belt end markers and scopes movers/receivers 
     three: { Color: FakeColor, MeshStandardMaterial: FakeMaterial, OrthographicCamera: FakeOrtho, FrontSide: 0 },
     './core/state.js': { ST },
     './core/state-model.js': { MODEL_STATE: { registry } },
-    './core/state-cursor.js': { CURSOR_STATE: { cur: 0, previewVariant: 0 } },
-    './core/state-sequence.js': { SEQUENCE_STATE: { SEQ: { steps: [{ key: 's1' }] } } },
+    './core/state-cursor.js': { CURSOR_STATE: { cur: 0 } },
+    './core/state-guide.js': { pages: () => [{ moving: ['occ|mover_a'] }] },
     './core/reference-frame.js': { applyReferenceFov: () => {} },
     './core/viewport-safe.js': { matchOrthographic: () => {} },
     './core/thumb-target.js': {
@@ -689,7 +688,6 @@ test('diagnostic tint skips hidden belt end markers and scopes movers/receivers 
     './core/thumb-backdrop.js': { paintRenderOverThumbnailBackdrop: () => {} },
     './core/project-plugins.js': { syncCameraLayers: () => {} },
     './core/appearance.js': { applyLight: () => {} },
-    './core/sequence.js': { stepMotionInvolved: () => ['occ|mover_a'] },
     './core/instance.js': { invalidate: () => {} },
     './builder/app-stage-nav.js': { displayedStep: () => 0, chainNext: () => null },
     './builder/app-highlight.js': { clearMoveHighlight: () => {}, updateMoveHighlight: () => {} },

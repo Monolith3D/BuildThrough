@@ -42,7 +42,7 @@ test('the settled footprint: a phone with a camera bump lies on its back, a bar 
 interface StepSpec { key: string; parts: Map<string, MeshPlacements>; moving: string[] }
 function rigOf(steps: StepSpec[]): RestRig {
   return {
-    steps: () => steps.map(s => ({ key: s.key, title: s.key })), admits: () => true, measurable: () => true,
+    steps: () => steps.map(s => ({ key: s.key, title: s.key, stage: 'st', follows: false })), admits: () => true, measurable: () => true,
     scene: (_c, i) => { const s = must(steps[i], 'step'); return { start: [...s.parts.keys()], finish: [...s.parts.keys()], moving: s.moving }; },
     placements: (_c, i, _t, keys) => { const s = must(steps[i], 'step'); return keys ? new Map([...s.parts].filter(([k]) => keys.includes(k))) : new Map(s.parts); },
   };

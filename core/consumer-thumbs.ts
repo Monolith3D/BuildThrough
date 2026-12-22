@@ -1,11 +1,11 @@
 import { projectKeys } from './project-links.js';
 import * as THREE from 'three';
-import { ORIENT_STATE, ST, setOrient } from './state.js';
+import { ST } from './state.js';
 import { CURSOR_STATE, setCursor } from './state-cursor.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
 import { staticBundleId } from './data-transport.js';
 import { SURFACES_STATE } from './state-surfaces.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
+import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { at, must } from './checked.js';
 import { fitAll, fitSamples, fitStagePreview, fitTo } from './consumer-fit.js';
@@ -17,16 +17,15 @@ import { routeConfigCode } from './builder-route.js';
 import { applyLight } from './appearance.js';
 import { buildLabel, currentBuildId } from './config-resolve.js';
 import { invalidate, resetCells } from './instance.js';
-import { applyConsumerState } from './consumer-player.js';
-import { activeBuild, stepAffectsVariant } from './sequence.js';
-import { chainCameraIndex } from './step-chain.js';
-import { groupName } from './store.js';
+import type { BuildPage } from './guide.js';
+import { showPage } from './page-player.js';
+import { sizeKey } from './parametric-scene.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { paintRenderOverThumbnailBackdrop } from './thumb-backdrop.js';
 import { createThumbCaptureTarget, type ThumbCaptureTarget } from './thumb-target.js';
 
 const STORED_PREFIX = 'monolith-stage-covers|';
-interface ThumbnailJob { g: string; end: number; thumbnail: number }
+interface ThumbnailJob { g: string; page: BuildPage }
 type ViewCopy = { enabled: boolean; fullWidth: number; fullHeight: number; offsetX: number; offsetY: number; width: number; height: number };
 interface ThumbnailSession {
   W: number;
@@ -42,12 +41,8 @@ interface ThumbnailSession {
   view0: ViewCopy | null;
   fitAspect0: number | undefined;
   sCur: number;
-  sT: number;
-  oldPv: number | null;
-  oldZoom: number;
   clearColor: THREE.Color;
   clearAlpha: number;
-  vi: number;
 }
 export interface ThumbnailCache {
   key: string | null;
@@ -58,7 +53,7 @@ export interface ThumbnailCache {
   onUpdate?: ((thumbs: Record<string, string>) => void) | null
 }
 
-const cacheKey = () => ([currentBuildId() || routeConfigCode(), buildLabel()].filter(Boolean).join('~') || 'build') + '|seq:' + (SEQUENCE_STATE.seqRev || 0) + '|steps:' + (SEQUENCE_STATE.SEQ ? SEQUENCE_STATE.SEQ.steps.length : 0);
+const cacheKey = () => ([currentBuildId() || routeConfigCode(), buildLabel()].filter(Boolean).join('~') || 'build') + '|guide:' + (GUIDE_STATE.GUIDE?.rev || 0) + '|size:' + sizeKey() + '|pages:' + pages().length;
 const storedKey = (key: string, project = PROJECT_STATE.projKey || ''): string | null => {
   const b = staticBundleId();
   return b ? STORED_PREFIX + b + '|' + project + '|' + key : null;
@@ -109,23 +104,10 @@ function storeCovers(key: string, thumbs: Record<string, string>): void {
   } catch (_) {}
 }
 
-function stageJobs(vi: number) {
-  const jobs: ThumbnailJob[] = [], steps = SEQUENCE_STATE.SEQ?.steps;
-  if (!steps) return jobs;
-  for (let i = 0; i < steps.length;) {
-    const g = groupName(at(steps, i)), applicable: number[] = [];
-    let j = i;
-    while (j < steps.length && groupName(at(steps, j)) === g) {
-      if (stepAffectsVariant(at(steps, j), vi)) applicable.push(j);
-      j++;
-    }
-    if (applicable.length) {
-      const thumb = applicable.find(index => at(steps, index).isStageThumbnail);
-      jobs.push({ g, end: at(applicable, applicable.length - 1), thumbnail: thumb ?? -1 });
-    }
-    i = j;
-  }
-  return jobs;
+function stageJobs(): ThumbnailJob[] {
+  const jobs = new Map<string, ThumbnailJob>();
+  for (const page of pages()) if (!jobs.get(page.stage.id)?.page.page.tile) jobs.set(page.stage.id, { g: page.stage.label, page });
+  return [...jobs.values()];
 }
 
 function beginCapture() {
@@ -139,13 +121,9 @@ function beginCapture() {
   const view0 = perspectiveCamera?.view ? { ...perspectiveCamera.view } : null;
   const fitAspect0 = ST.fitAspect;
   const sCur = CURSOR_STATE.cur;
-  const sT = CURSOR_STATE.t;
-  const oldPv = CURSOR_STATE.previewVariant;
-  const oldZoom = ORIENT_STATE.orientZ;
   const clearColor = new THREE.Color();
   ST.renderer.getClearColor(clearColor);
   const clearAlpha = ST.renderer.getClearAlpha();
-  const vi = oldPv ?? (MODEL_STATE.BUILD?.variants?.size ? at([...MODEL_STATE.BUILD.variants], 0) : 0);
   ST.fitAspect = W / H;
   if (perspectiveCamera) {
     perspectiveCamera.clearViewOffset();
@@ -154,22 +132,20 @@ function beginCapture() {
     perspectiveCamera.updateProjectionMatrix();
   }
   ST.renderer.setClearColor(0x000000, 0);
-  setCursor('previewVariant', vi);
   applyLight();
-  return { W, H, target, old, cv, ctx, fgCtx, cam: perspectiveCamera, a0, fov0, view0, fitAspect0, sCur, sT, oldPv, oldZoom, clearColor, clearAlpha, vi };
+  return { W, H, target, old, cv, ctx, fgCtx, cam: perspectiveCamera, a0, fov0, view0, fitAspect0, sCur, clearColor, clearAlpha };
 }
 
-function captureJob(session: ThumbnailSession, job: ThumbnailJob) {
-  const index = job.thumbnail >= 0 ? job.thumbnail : job.end;
-  const cover = job.thumbnail >= 0;
-  const previousCover = !!ST.coverRender;
-  const steps = SEQUENCE_STATE.SEQ?.steps ?? [];
-  setCursor('cur', cover ? index : chainCameraIndex(steps, index, i => !!steps[i] && stepAffectsVariant(must(steps[i], 'chain member'), session.vi)));
+function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
+  const cover = page.page.tile === true, previousCover = !!ST.coverRender;
+  let framed = page.index;
+  while (!cover && pages()[framed]?.follows && !pages()[framed]?.page.keyed) framed--;
+  setCursor('cur', framed);
   ST.coverRender = cover;
   try {
-    fitStagePreview(session.vi);
-    setCursor('cur', index);
-    applyConsumerState(index, 1);
+    fitStagePreview();
+    setCursor('cur', page.index);
+    showPage(page.index, 1);
     applyLight();
     paintRenderOverThumbnailBackdrop(session.ctx, session.fgCtx, session.target.capture(ST.scene, ST.camera), session.W, session.H);
     return session.cv.toDataURL('image/jpeg', 0.82);
@@ -180,18 +156,16 @@ function captureJob(session: ThumbnailSession, job: ThumbnailJob) {
   }
 }
 
-function endCapture(session: ThumbnailSession, restoreStep = session.sCur, restorePreview: number | null = session.oldPv) {
+function endCapture(session: ThumbnailSession, restoreStep = session.sCur) {
   ST.fitAspect = session.fitAspect0;
-  setCursor('previewVariant', restorePreview);
-  setOrient('orientZ', session.oldZoom);
-  setCursor('cur', Math.max(0, Math.min((SEQUENCE_STATE.SEQ?.steps.length || 1) - 1, restoreStep)));
+  setCursor('cur', Math.max(0, Math.min(pages().length - 1, restoreStep)));
   restorePerspective(session.cam, session.a0, session.fov0, session.view0);
   ST.renderer.setRenderTarget(session.old);
   ST.renderer.setClearColor(session.clearColor, session.clearAlpha);
   session.target.dispose();
   resetCells();
-  applyConsumerState(CURSOR_STATE.cur, CURSOR_STATE.t === session.sT ? session.sT : CURSOR_STATE.t);
-  if (SURFACES_STATE.builderPreview && CURSOR_STATE.previewVariant != null) fitStagePreview(CURSOR_STATE.previewVariant);
+  showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
+  if (SURFACES_STATE.builderPreview) fitStagePreview();
   else if (!SURFACES_STATE.introScene) fitAll();
   applyLight();
   invalidate();
@@ -208,7 +182,7 @@ async function captureIncrementally(cache: ThumbnailCache) {
   let session: ThumbnailSession | null = null;
   try {
     session = beginCapture();
-    for (const job of stageJobs(session.vi).filter(j => !cache.thumbs[j.g])) {
+    for (const job of stageJobs().filter(j => !cache.thumbs[j.g])) {
       if (!project.current() || ST._thumbCache !== cache || !SURFACES_STATE.builderOn || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn) {
         cache.running = false;
         return;
@@ -224,7 +198,7 @@ async function captureIncrementally(cache: ThumbnailCache) {
   } finally {
     if (session) {
       const interrupted = !project.current() || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn;
-      endCapture(session, interrupted ? CURSOR_STATE.cur : session.sCur, interrupted ? CURSOR_STATE.previewVariant : session.oldPv);
+      endCapture(session, interrupted ? CURSOR_STATE.cur : session.sCur);
     }
     if (ST._thumbCache === cache) {
       cache.running = false;
@@ -259,7 +233,7 @@ export function ensureConsumerBuildThumbs(onUpdate?: ((thumbs: Record<string, st
 }
 
 export function ensureConsumerStageThumb(g: string): string {
-  if (!g || !SEQUENCE_STATE.SEQ?.steps?.length || !ST.renderer || typeof THREE === 'undefined') return '';
+  if (!g || !pages().length || !ST.renderer || typeof THREE === 'undefined') return '';
   const key = cacheKey();
   let cache = ST._thumbCache;
   if (!cache || cache.key !== key) {
@@ -270,21 +244,19 @@ export function ensureConsumerStageThumb(g: string): string {
   if (cache.running) return '';
   const camera = ST.camera;
   const controls = ST.controls;
-  const orientZ = ORIENT_STATE.orientZ;
   const pos = camera.position.clone();
   const quat = camera.quaternion.clone();
   const up = camera.up.clone();
   const target = controls?.target?.clone() || null;
   const session = beginCapture();
   try {
-    const job = stageJobs(session.vi).find(item => item.g === g);
+    const job = stageJobs().find(item => item.g === g);
     if (job) cache.thumbs[g] = captureJob(session, job);
   } catch (error) {
     cache.error = error instanceof Error ? error.message : String(error);
     console.warn('thumbs', error);
   } finally {
-    endCapture(session, session.sCur, session.oldPv);
-    setOrient('orientZ', orientZ);
+    endCapture(session);
     camera.position.copy(pos);
     camera.quaternion.copy(quat);
     camera.up.copy(up);
@@ -400,7 +372,7 @@ export function captureConfiguredBuildThumb(): string {
     return '';
   } finally {
     try {
-      if (activeBuild() && SEQUENCE_STATE.SEQ?.steps.length) applyConsumerState(CURSOR_STATE.cur, CURSOR_STATE.t);
+      if (MODEL_STATE.BUILD && pages().length) showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     } catch (_) {}
     invalidate();
   }

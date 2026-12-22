@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { openPage } from './opened_guide.support.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import {presentationProblems} from '../../server/joins/views.ts';
@@ -8,13 +9,12 @@ import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 globalThis.location={search:'',pathname:'/builder.html'} as Location;
 const {builderCalloutName}=await import('../../core/callout-name.js');
-const {stepSetUnitName}=await import('../../core/playback-units.js');
 const {setModel}=await import('../../core/state-model.js');
-const {validateStageTimelineSequence}=await import('../../core/stage-timeline.js');
+const {validateStageTimelineSequence}=await import('../../server/sequence/validate.ts');
+const calledOn=(seq:unknown,step:string,keys:string[]):string=>builderCalloutName(openPage(seq,step),keys);
 type Track={id:string;target:string;channel:string;startMs:number;durationMs:number;from:number[];to:number[];set?:string;setName?:string;calloutOwner?:string;behaviors?:Record<string,unknown>};
 type Segment={stepKey:string;sets?:unknown[];tracks:Track[]};
 type Seq={steps:{key:string;stageId:string}[];stageTimelines:Record<string,{segments:Segment[];smartObjects?:unknown[]}>;groups?:unknown[];stageOrder?:string[]};
-type CalloutSeq=Parameters<typeof builderCalloutName>[0];
 
 // A carrier (an extrusion with its plate) brought with two screws put in held, mounted whole, then retightened: the held
 // screws move in their own sets (their own stand-off), yet the callout names the whole input by its label.
@@ -56,21 +56,18 @@ for(const label of ['Loaded top extrusion','Stepper plate with captive screw','C
   assert.deepEqual(of('screw_a').from,of('body').from);assert.equal(of('screw_a').behaviors?.['screwIn'],undefined);
   assert.equal(of('screw_a').setName,undefined,'a held set carries no name of its own');
   assert.ok(of('screw_a').calloutOwner&&of('screw_a').calloutOwner===of('body').calloutOwner,'held screws belong to the carrier input');
-  const index=seq.steps.findIndex(s=>s.key==='js_mount');
-  assert.equal(builderCalloutName(seq as unknown as CalloutSeq,index,keys),label);
-  assert.equal(stepSetUnitName(seq as never,index,keys,key=>occ.get(key.slice(4))?.name??''),label);
+  assert.equal(calledOn(seq,'js_mount',keys),label);
 });
 
 const track=(id:string,target:string,set:string,name:string|undefined,owner?:string):Track=>({id,target,channel:'translation',startMs:0,durationMs:500,from:[0,0,40],to:[0,0,0],set,...(name?{setName:name}:{}),...(owner?{calloutOwner:owner}:{})});
-const sequence=(tracks:Track[]):CalloutSeq=>({groups:[],steps:[{key:'s',stageId:'st'}],stageOrder:['st'],stageTimelines:{st:{segments:[{stepKey:'s',sets:[],tracks}]}}}) as unknown as CalloutSeq;
+const sequence=(tracks:Track[])=>({groups:[],steps:[{key:'s',stageId:'st'}],stageOrder:['st'],stageTimelines:{st:{label:'St',segments:[{stepKey:'s',sets:[],tracks}]}}});
 
 test('a held screw asked about alone keeps its own name, and a held suffix alone implies nothing',()=>{
   const seq=sequence([track('a','occ|body','main','Loaded unit','input_s_0'),track('b','occ|screw_a','main_held',undefined,'input_s_0')]);
-  assert.equal(builderCalloutName(seq,0,['occ|screw_a']),'M3x20 SHCS');
-  assert.equal(builderCalloutName(seq,0,['occ|body','occ|screw_a']),'Loaded unit');
-  assert.equal(builderCalloutName(sequence([track('a','occ|body','main','Loaded unit'),track('b','occ|screw_a','main_held',undefined)]),0,['occ|body','occ|screw_a']),'2 parts');
-  assert.equal(builderCalloutName(sequence([track('a','occ|body','legacy','Legacy unit'),track('b','occ|cargo','legacy','Legacy unit')]),0,['occ|body','occ|cargo']),'Legacy unit');
-  assert.equal(stepSetUnitName(sequence([]) as never,0,['x','y'],()=>'M3x8 FHCS'),'2x M3x8 FHCS');
+  assert.equal(calledOn(seq,'s',['occ|screw_a']),'M3x20 SHCS');
+  assert.equal(calledOn(seq,'s',['occ|body','occ|screw_a']),'Loaded unit');
+  assert.equal(calledOn(sequence([track('a','occ|body','main','Loaded unit'),track('b','occ|screw_a','main_held',undefined)]),'s',['occ|body','occ|screw_a']),'2 parts');
+  assert.equal(calledOn(sequence([track('a','occ|body','legacy','Legacy unit'),track('b','occ|cargo','legacy','Legacy unit')]),'s',['occ|body','occ|cargo']),'Legacy unit');
 });
 
 test('the owner is checked by the sequence validator',()=>{
@@ -95,8 +92,8 @@ for(const held of [false,true])test(`a shared part two configurations bring with
   graph.presentation={steps:{mount:{labels:{'0':'Loaded bracket','1':'Loaded bracket'},teaching:{batches:[[0,1]]}}}};
   assert.deepEqual(problems,[]);
   const compiled=compileGraph(buildModel(configured,graph),{beatMs:500,headCameras:false});assert.deepEqual(compiled.errors,[]);
-  const seq=(compiled.doc as {seq:Seq}).seq,index=seq.steps.findIndex(s=>s.key==='js_mount');
-  const names=['a','b'].map(v=>builderCalloutName(seq as unknown as CalloutSeq,index,['occ|body_'+v,'occ|screw']));
+  const seq=(compiled.doc as {seq:Seq}).seq;
+  const names=['a','b'].map(v=>calledOn(seq,'js_mount',['occ|body_'+v,'occ|screw']));
   if(!held) assert.deepEqual(names,['Loaded bracket','Loaded bracket']);
   else assert.equal(names[0],names[1],'neither configuration is named by the other\'s input');
   setModel('registry',new Map([...occ].map(([id,p])=>['occ|'+id,{comp:p.name,name:p.name,meshes:[]}])) as never);
@@ -116,16 +113,15 @@ function mixedTrains(label?:string,scope='concurrent:0') {
 test('a neutral aggregate callout names mixed concurrent trains without pooling their motion',()=>{
   const bare=mixedTrains(),named=mixedTrains('Carrier hardware'),a=segmentOf(bare,'js_fit'),b=segmentOf(named,'js_fit');
   assert.deepEqual(b.tracks,a.tracks,'semantic collection labels never change physical tracks or timing');
-  const index=named.steps.findIndex(s=>s.key==='js_fit');
-  assert.equal(builderCalloutName(named as unknown as CalloutSeq,index,keys),'Carrier hardware');
-  assert.equal(builderCalloutName(named as unknown as CalloutSeq,index,['occ|screw_a']),'M3x20 SHCS');
+  assert.equal(calledOn(named,'js_fit',keys),'Carrier hardware');
+  assert.equal(calledOn(named,'js_fit',['occ|screw_a']),'M3x20 SHCS');
   assert.deepEqual(validateStageTimelineSequence(named as never),[]);
 });
 
 test('aggregate labels leave individual part names intact and reject missing teaching scopes',()=>{
-  const seq=mixedTrains('Mounting fasteners','batch:1'),index=seq.steps.findIndex(s=>s.key==='js_fit');
-  assert.equal(builderCalloutName(seq as unknown as CalloutSeq,index,['occ|screw_a','occ|screw_b']),'Mounting fasteners');
-  assert.equal(builderCalloutName(seq as unknown as CalloutSeq,index,['occ|screw_a']),'M3x20 SHCS');
+  const seq=mixedTrains('Mounting fasteners','batch:1');
+  assert.equal(calledOn(seq,'js_fit',['occ|screw_a','occ|screw_b']),'Mounting fasteners');
+  assert.equal(calledOn(seq,'js_fit',['occ|screw_a']),'M3x20 SHCS');
   for(const scope of ['batch:9','concurrent:1','arbitrary:0'])assert.throws(()=>mixedTrains('Hardware',scope),/BAD_SHAPE/);
 });
 

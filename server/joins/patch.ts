@@ -15,7 +15,7 @@ import { graphAt, graphText, readSequenceRevision, storePaths } from './store.ts
 import { atomicWriteFile, into, isRecord, pushTo, sha256 } from './util.ts';
 import { referencesOf, resolveMechanics } from './vars.ts';
 import { type ViewEntry, applyStepViews, coverTileProblems } from './views.ts';
-const { resolveStepFocus } = await import('../../core/view-link.js');
+const { resolveStepFocus } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 export const PATCH_CACHE_FORMAT = 'monolith-patch-cache-v2';
@@ -926,7 +926,7 @@ export async function tryIncrementalBuild(
   const beforeRun = deps.checkSamples(beforeGraph, patchSamples, checkJoinsScope);
   const afterRun = deps.checkSamples(graph, patchSamples, checkJoinsScope, { base: beforeRun.base, text: beforeRun.text });
   if (!checkMechanicalInvariants(beforeRun.checked.model, afterRun.checked.model, structural.directJoins)) return null;
-  const beatMs = await builderBeatMs(), table = occTable(project);
+  const beatMs = builderBeatMs(), table = occTable(project);
   const beforeCompiled = sharingParts(() => compileGraph(beforeRun.checked.model, { beatMs, layoutCopies: false }), table);
   const afterCompiled = sharingParts(() => compileGraph(afterRun.checked.model, { beatMs, layoutCopies: false }), table);
   const spliced = compileJoinsPatch({

@@ -184,7 +184,7 @@ test('a hot reload upgrades previously retained compiler state on first use', ()
   assert.deepEqual(browserBuild.refresh(project).failed, {});
 });
 
-test('a POST and Configure return a recoverable error when Builder compilation is unavailable', async () => {
+test('a POST returns a recoverable error when Builder compilation is unavailable', async () => {
   const served = await serveApp();
   browserBuild.forget(APP_DIR);
   browserBuild.browserBuildHooks.loadTypeScript = () => { throw new Error('fixture compiler unavailable'); };
@@ -193,9 +193,6 @@ test('a POST and Configure return a recoverable error when Builder compilation i
     assert.equal(post.status, 503);
     assert.equal(post.json.error, 'builder-code-unavailable');
     assert.match(String(post.json.detail), /compiler unavailable/i);
-    const configure = await served.request('GET', '/load-configure?dataset=fixture');
-    assert.equal(configure.status, 503);
-    assert.equal(configure.json.error, 'builder-code-unavailable');
   } finally {
     browserBuild.browserBuildHooks.loadTypeScript = () => typescript;
     browserBuild.forget(APP_DIR);

@@ -1,12 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ST } from './state.js';
-import { setPanels } from './state.js';
 import { setPlayer } from './state-player.js';
 import { setCursor } from './state-cursor.js';
 import { setConfiguration } from './state-configuration.js';
 import { setSurfaces } from './state-surfaces.js';
-import { setSequence } from './state-sequence.js';
 import { setModel } from './state-model.js';
 import { LIGHT0, applyEnvironmentTint, loadBuilderEnvironment } from './appearance.js';
 import { BUILDER_LOOK_PROFILE } from './environment.js';
@@ -70,8 +68,6 @@ export function initScene(canvas: HTMLCanvasElement) {
   ST.pivot.rotation.x = -Math.PI / 2;
   ST.scene.add(ST.pivot);
   setModel('registry', new Map());
-  setModel('variants', []);
-  setSequence('SEQ', null);
   setCursor('cur', 0);
   setCursor('t', 0);
   setPlayer('playing', false);
@@ -84,7 +80,6 @@ export function initScene(canvas: HTMLCanvasElement) {
   setPlayer('repeatAll', false);
   setPlayer('animOn', true);
   setPlayer('descOn', true);
-  setCursor('previewVariant', null);
   setSurfaces('builderOn', false);
   setSurfaces('builderPreview', false);
   setPlayer('builderPlayEnd', null);
@@ -92,13 +87,9 @@ export function initScene(canvas: HTMLCanvasElement) {
   setPlayer('builderPlayStart', null);
   setSurfaces('configOn', false);
   setConfiguration('configured', false);
-  setCursor('activeStage', 'start');
   ST.spreadRoot = new THREE.Group();
   ST.pivot.add(ST.spreadRoot);
   setModel('cells', []);
-  setPanels('spread', 120);
-  setModel('nVar', 0);
-  setPanels('spreadSaved', false);
   ST._m4 = ST._m4 || new THREE.Matrix4();
   ST.hooks = ST.hooks || {};
 }

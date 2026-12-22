@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { must } from '../../server/checked.ts';
+import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
+import { openGuide } from './opened_guide.support.ts';
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Graph, Problem, WorkingFrame } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample, Seat } from '../../server/joins/project.ts';
@@ -212,13 +215,13 @@ test('Builder playback uses the published local pivot and held placement at both
   const { setModel } = await import('../../core/state-model.js');
   const { setConfiguration } = await import('../../core/state-configuration.js');
   const { setMatrix } = await import('../../core/state-matrix.js');
-  const { setSequence } = await import('../../core/state-sequence.js');
   const { setDimensionSurfaceGate } = await import('../../core/dimensions.js');
   const { setSizeDocuments, PARAMETRIC_SURFACE } = await import('../../core/size-documents.js');
-  const { syncParametricScene } = await import('../../core/parametric-scene.js');
-  const { hydrateTimelineRuntime, sampleTimelineState, validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { sizedSpot: spot, sizeShift: shift, syncParametricScene } = await import('../../core/parametric-scene.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
+  const { placeAt } = await import('../../core/motion.ts');
   const g = graph(), model = buildModel(project, g, [reference]);
-  const sequence = compileGraph(model).doc['seq'] as Parameters<typeof sampleTimelineState>[0];
+  const sequence = compileGraph(model).doc['seq'] as TimelineSequence;
   (sequence as { authority?: unknown }).authority = { version: 1, authoring: 'sequence', joinGraphRev: g.rev };
   const playback = await sizePlayback(project, g);
   assert.ok(playback);
@@ -238,42 +241,39 @@ test('Builder playback uses the published local pivot and held placement at both
   setDimensionSurfaceGate({ available: () => true, offered: () => true });
   setConfiguration('treeCfg', { family: 'A' });
   setConfiguration('cfgSize', { ...referenceSize });
-  setSequence('SEQ', sequence as never);
-  hydrateTimelineRuntime(sequence);
   assert.deepEqual(validateStageTimelineSequence(sequence), []);
   setSizeDocuments({ recipe: recipe as never, playback });
-  const steps = sequence.steps!.map((_, i) => i);
+  const required = <T>(v: T | null | undefined): T => must(v, 'value');
+  const guide = openGuide(sequence, { spot, shift }, { playback }), steps = guide.pages.map(page => page.id);
   assert.ok(steps.length > 0);
-  const read = () => steps.map(i => [0, 250, 500].map(ms => sampleTimelineState(sequence, i, ms)));
+  const placed = (open: typeof guide, step: string, ms: number) => placeAt(required(open.find(step)), 'occ|plate', ms);
+  const read = () => steps.map(step => [0, 250, 500].map(ms => placed(openGuide(sequence, { spot, shift }, { playback }), step, ms)));
   const before = read();
-  assert.ok(before.every(states => states.every(state => state.rotation['occ|plate'] && state.rotationPivot['occ|plate'])), 'samples the held plate in every step');
-  const original = JSON.stringify(sequence);
+  assert.ok(before.every(states => states.every(state => state.turn)), 'the plate is held turned in every step');
   for (const build_x of [600, 425, 600]) {
     const size = { ...referenceSize, build_x };
     const sample = await recipeSample(project, recipe, 'A', size);
     const at = buildModel(project, g, [reference, sample]);
-    const expected = compileGraph({ ...at, samples: [at.samples[1]!] }).doc['seq'] as typeof sequence;
+    const expected = openGuide(compileGraph({ ...at, samples: [at.samples[1]!] }).doc['seq']);
     setConfiguration('cfgSize', size);
     assert.equal(syncParametricScene(), true);
-    // The runtime resolver now sees the resized reference meshes. Both pivot forms are still local mm
-    // on the timeline, with the fractional meaning resolved by the compiler's actual size recipe.
-    for (const i of steps) for (const ms of [0, 250, 500]) {
-      const actual = sampleTimelineState(sequence, i, ms), want = sampleTimelineState(expected, i, ms);
-      for (const field of ['pose', 'rotation', 'rotationPivot'] as const) for (const [target, vector] of Object.entries(want[field] ?? {})) close(actual[field]![target]!, vector);
+    const sized = openGuide(sequence, { spot, shift }, { playback });
+    for (const step of steps) for (const ms of [0, 250, 500]) {
+      const actual = placed(sized, step, ms), want = placed(expected, step, ms);
+      close(actual.at, want.at); close(actual.about, want.about); close(required(actual.turn), required(want.turn));
       const mesh = registry.get('occ|plate').meshes[0], box = mesh.geometry.boundingBox;
-      const pivot = new THREE.Vector3(...actual.rotationPivot['occ|plate'] as Vec3);
-      const q = new THREE.Quaternion(...actual.rotation['occ|plate'] as [number, number, number, number]);
-      const pose = new THREE.Vector3(...actual.pose['occ|plate'] as Vec3);
+      const pivot = new THREE.Vector3(...actual.about);
+      const q = new THREE.Quaternion(...required(actual.turn));
+      const pose = new THREE.Vector3(...actual.at);
       const lowest = (pv: InstanceType<typeof THREE.Vector3>, rq: InstanceType<typeof THREE.Quaternion>, at: InstanceType<typeof THREE.Vector3>): number => Math.min(...Array.from({ length: 8 }, (_, k) => new THREE.Vector3(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z)
         .add(mesh.userData.seat).sub(pv).applyQuaternion(rq).add(pv).add(at).z));
       // The turned plate stands where the compiler puts it at this size: it is built at its seat, turned about its pivot.
-      const wanted = lowest(new THREE.Vector3(...want.rotationPivot['occ|plate'] as Vec3), new THREE.Quaternion(...want.rotation['occ|plate'] as [number, number, number, number]), new THREE.Vector3(...want.pose['occ|plate'] as Vec3));
+      const wanted = lowest(new THREE.Vector3(...want.about), new THREE.Quaternion(...required(want.turn)), new THREE.Vector3(...want.at));
       assert.ok(Math.abs(lowest(pivot, q, pose) - wanted) < 1e-3, 'the turned plate rests where the compiler puts it');
     }
   }
   setConfiguration('cfgSize', { ...referenceSize });
   assert.equal(syncParametricScene(), true);
   assert.deepEqual(read(), before, 'switching sizes never accumulates corrections');
-  assert.equal(JSON.stringify(sequence), original, 'restores the original local pivot and sequence points');
   setSizeDocuments(null);
 });

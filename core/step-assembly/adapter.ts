@@ -4,7 +4,8 @@ import { MATRIX_STATE } from '../state-matrix.js';
 import type { PROJECT_STATE } from '../state-project.js';
 import type { SizingDocument } from '../configure-sizing.js';
 import { matrixTabs } from '../build-lanes.js';
-import { configureHiddenOccurrences, wholeBuildTab, type ConfigureHidden, type ConfigureHideGroup, type ConfigureHideSequence } from '../configure-hidden.js';
+import { configureHiddenOccurrences, wholeBuildTab, type ConfigureHidden } from '../configure-hidden.js';
+import type { Guide } from '../guide.js';
 import { matrixSourceLabel } from '../matrix-seed.js';
 import type { PlacementPart } from '../placement.js';
 import { RECIPE_VERSION_RE } from '../dataset-schema.js';
@@ -19,8 +20,6 @@ export interface ManifestPart extends PlacementPart {
   rel?: readonly string[];
   c?: readonly number[]
 }
-export type ConfigureGroup = ConfigureHideGroup;
-export type ConfigureSequence = ConfigureHideSequence;
 export type { ConfigureHidden };
 export interface MissingSource {
   what: string;
@@ -92,7 +91,7 @@ export interface StepAdapterOptionsBase {
   unlisted?: ReadonlySet<string> | undefined;
   matrix?: typeof MATRIX_STATE.MAT | undefined;
   parts: readonly ManifestPart[];
-  sequence: ConfigureSequence | null;
+  guide?: Guide | null | undefined;
   sourceUrl: (url: string) => string | null;
   nameOf?: (comp: string, occId?: string) => string;
 }
@@ -105,7 +104,7 @@ export interface StepAdapterContext {
   hidden?: ConfigureHidden | undefined;
   unlisted?: ReadonlySet<string> | undefined;
   parts: readonly ManifestPart[];
-  sequence: ConfigureSequence | null;
+  guide?: Guide | null | undefined;
   smartObjects: unknown;
   matrix?: typeof MATRIX_STATE.MAT | undefined;
   dataset?: typeof PROJECT_STATE.DS | undefined;
@@ -139,8 +138,8 @@ export function settledBuild(config: Record<string, unknown>, build?: ResolvedSt
   return settled;
 }
 
-export const configureHidden = (config: MatrixConfig, sequence: ConfigureSequence | null, occurrenceIds: Iterable<string>, matrix: typeof MATRIX_STATE.MAT = MATRIX_STATE.MAT): ConfigureHidden =>
-  configureHiddenOccurrences(config, sequence, wholeBuildTab(matrixTabs(matrix)), occurrenceIds);
+export const configureHidden = (config: MatrixConfig, guide: Guide | null | undefined, occurrenceIds: Iterable<string>, matrix: typeof MATRIX_STATE.MAT = MATRIX_STATE.MAT): ConfigureHidden =>
+  configureHiddenOccurrences(config, guide, wholeBuildTab(matrixTabs(matrix)), occurrenceIds);
 
 export const rowStepLink = (row: { files?: readonly { url?: string }[] }): string | null =>
   (row.files || []).map(file => String(file?.url || '')).find(url => /\.(?:step|stp)$/i.test(url) || RECIPE_LINK.test(url)) || null;

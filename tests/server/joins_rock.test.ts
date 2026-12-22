@@ -131,11 +131,10 @@ test('turn sweep regression: a rigid obstruction present only halfway through th
 test('the hydrated Builder and checker agree at the final turn midpoint', async () => {
   globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location;
   globalThis.window = {} as Window & typeof globalThis;
-  const { hydrateTimelineRuntime, sampleTimelineState } = await import('../../core/stage-timeline.js');
+  const { sampleTimelineState } = await import('../../server/sequence/stage-timeline.ts');
   for (const [i, clip] of clips.entries()) {
     const { op, model } = operation(clip, i ? -30 : 30, [i ? 1 : 0, 0.25, 0]);
     const sequence = compileGraph(model).doc['seq'] as Parameters<typeof sampleTimelineState>[0];
-    hydrateTimelineRuntime(sequence);
     const steps = required(sequence.steps), index = steps.findIndex(s => s.key === 'js_fit_b2');
     assert.ok(index >= 0);
     assert.equal(item(steps, index).continues, true);

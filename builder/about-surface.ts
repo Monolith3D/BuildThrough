@@ -19,7 +19,6 @@ interface AboutFacts {
   projectLabel: string;
   project?: AboutProject | undefined;
   sequenceRevision: number | null;
-  graphRevision?: number | null;
   builderVersion?: BuilderVersionAnswer | undefined
 }
 
@@ -99,7 +98,7 @@ export const licenceGroupsHTML = (groups: readonly LicenceGroup[] = LICENCE_GROU
 
 export function versionRowsHTML(facts: AboutFacts): string {
   const builder = facts.builderVersion === undefined ? 'Loading…' : builderVersionText(facts.builderVersion);
-  const sequence = facts.graphRevision != null ? 'Graph revision ' + facts.graphRevision : facts.sequenceRevision == null ? 'None' : 'Revision ' + facts.sequenceRevision;
+  const sequence = facts.sequenceRevision == null ? 'None' : 'Revision ' + facts.sequenceRevision;
   return '<div class="pkgrow">Builder<span>' + esc(builder) + '</span></div>' + (facts.projectLabel ? '<div class="pkgrow">' + esc(facts.projectLabel) + ' assembly sequence<span>' + esc(sequence) + '</span></div>' : '');
 }
 

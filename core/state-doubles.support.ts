@@ -6,6 +6,7 @@
 import type { AuthoredLoadStatus } from './state-authored.js';
 import type { BuildSpec } from './build-resolve.js';
 import type { DatasetRow } from './datasets.js';
+import { GUIDE_FORMAT, type Guide } from './guide.js';
 import type { BuilderRegistryEntry } from './state.js';
 
 /** Every field optional, all the way down: the shape of a stand-in. */
@@ -31,10 +32,7 @@ export function datasetRow(fields: DeepPartial<DatasetRow>): DatasetRow {
 }
 
 /**
- * A resolved build carrying only the fields a test names. The build readers check
- * for `vars`, `vkeys` and `rows` before they use them (core/sequence.ts,
- * core/config-resolve.ts), and a test of the other branch leaves them out, so the
- * stand-in is not completed with empty values.
+ * A resolved build carrying only the fields a test names.
  */
 export function partialBuild(fields: Partial<BuildSpec>): BuildSpec {
   return fields as BuildSpec;
@@ -43,4 +41,14 @@ export function partialBuild(fields: Partial<BuildSpec>): BuildSpec {
 /** A sequence or authored load status. Both documents share this shape. */
 export function loadStatus(fields: Partial<AuthoredLoadStatus> & {reason: string}): AuthoredLoadStatus {
   return {detail: '', recoveryAvailable: false, ...fields};
+}
+
+/** A published guide without pages: the parts Configure hides and the ones no parts list names. */
+export function listGuide({hidden = [], unlisted = []}: {hidden?: {group?: string; parts?: string[]; tabs?: string[]}[]; unlisted?: string[]}): Guide {
+  const parts: string[] = [], lists: number[][] = [];
+  const list = (keys: string[]) => lists.push(keys.map(key => parts.push(key) - 1)) - 1;
+  return {
+    format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], carts: [], copies: [], drawn: [], stages: [], pages: [],
+    hidden: hidden.map(({group = 'kept out of view', parts: keys = [], tabs}) => ({group, of: list(keys), ...(tabs ? {tabs} : {})})), unlisted: list(unlisted),
+  };
 }

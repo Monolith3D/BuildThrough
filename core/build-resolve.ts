@@ -1,11 +1,10 @@
 import { showErrorBanner } from './status-chrome.js';
 import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
-import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { combinedMatrix, ensureStageSizing, hiddenParts } from './members.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
-import { fetchData, readJsonSnapshot, copyJsonSourceHash } from './data-transport.js';
+import { fetchData } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
 import { resolveBuildConfig, unstoredSizeKey, type BuildConfig } from './build-lanes.js';
 import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-resolve.js';
@@ -15,29 +14,17 @@ import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
 import { loadSizeDocuments } from './size-documents.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { matrixExclusion, selectedMatrixRows, selectedOccurrenceIds, type MatrixConfig, type MatrixRow } from './matrix-selection.js';
-import { smartObjectBuildExclusions } from './smart-object-membership.js';
-import { sceneAssetExclusions } from './scene-asset-runtime.js';
 import { occurrenceRegistryKey } from './util.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { documentRefusal } from './doc-check.js';
-import { sequenceCarries, setCartMatrixSource } from './carts.js';
-import { hydrateTimelineRuntime } from './stage-timeline.js';
 
 export type { MatrixDocument } from './matrix-document.js';
 export { rowSelected, selectedMatrixRows, selectedOccurrenceIds } from './matrix-selection.js';
-export interface VariantIndexRow { vi: number; vkey: string; cfg?: Record<string, string> }
 export interface BuildSpec {
   config: BuildConfig;
-  variants: Set<number>;
-  vars: Set<number>;
-  vkeys: string[];
   rows: string[];
   keep?: Set<string>;
   exclude?: Set<string>;
-  census?: { selected: number; excluded: number; decidedSections: number; losingBoundRows: number };
-  test?: (key: string) => boolean;
-  drop?: RegExp[];
-
 }
 
 async function matrixManifest() {
@@ -46,7 +33,7 @@ async function matrixManifest() {
   if (!path) throw new Error('The imported assembly structure is unavailable.');
   const project = projectLease(), response = await fetchData(path);
   if (!response.ok) throw new Error('Manifest HTTP ' + response.status);
-  const manifest = await readJsonSnapshot(response) as typeof MODEL_STATE.MANIFEST;
+  const manifest = await response.json() as typeof MODEL_STATE.MANIFEST;
   if (!project.current()) throw new Error('Manifest load superseded: the project changed');
   setModel('MANIFEST', manifest);
   return MODEL_STATE.MANIFEST;
@@ -67,18 +54,14 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   if (!path) throw new Error('This project has no local decision-tree path.');
   const project = projectLease(), response = await fetchData(path);
   if (!response.ok) throw new Error(response.status === 404 ? "Decision tree is missing. Ask the guide's author to restore its imported structure." : 'Decision tree HTTP ' + response.status);
-  const fetched: unknown = await readJsonSnapshot(response);
+  const fetched: unknown = await response.json();
   const problems = validateMatrixDocument(fetched);
   if (problems.length) throw documentRefusal(MATRIX_DOCUMENT_LABEL, path, problems);
   if (!project.current()) throw new Error('Decision tree load superseded: the project changed');
-  let document = fetched as MatrixDocument;
-  const reconciliation = reconcileMatrixWithManifest(document, await matrixManifest());
+  const reconciliation = reconcileMatrixWithManifest(fetched as MatrixDocument, await matrixManifest());
   if (reconciliation.changed) throw new Error("Decision tree is out of date with the imported assembly. Ask the guide's author to reconcile it.");
-  copyJsonSourceHash(document, reconciliation.document);
-  document = reconciliation.document;
-  document = combinedMatrix(document);
+  const document = combinedMatrix(reconciliation.document);
   setMatrix('MAT', document);
-  refreshCarriedSequence();
   setConfiguration('treeCfg', defCfg());
   normalizeCfg();
   const proj = PROJECT_STATE.projKey || '';
@@ -93,75 +76,33 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   return document;
 }
 
-setCartMatrixSource(() => MATRIX_STATE.MAT);
-
-export function refreshCarriedSequence() {
-  const sequence = SEQUENCE_STATE.SEQ;
-  if (!sequence || !sequenceCarries(sequence)) return false;
-  hydrateTimelineRuntime(sequence);
-  setSequence('seqRev', (SEQUENCE_STATE.seqRev || 0) + 1);
-  return true;
-}
-
-const keyVariants = (value: string) => {
-  const s = value.replace(/:\d+$/, '');
-  return [value, s, value.toLowerCase(), s.toLowerCase()];
-};
-
-function variantsForRows(rows: MatrixRow[]) {
-  const wanted = new Set<string>();
-  for (const row of rows) for (const v of [row?.source, row?.vkey, row?.name, row?.id]) if (v != null) keyVariants(String(v)).forEach(k => wanted.add(k));
-  const variants = new Set<number>();
-  for (const v of MODEL_STATE.variants || []) if (v && keyVariants(String(v.vkey || '')).some(k => wanted.has(k))) variants.add(v.vi);
-  return variants;
-}
+const drawsModel = (row: MatrixRow) => !row.occurrences?.length && Object.keys(MODEL_STATE.MANIFEST ?? {}).some(model => model.replace(/:\d+$/, '') === row.vkey);
 
 function keepKeysFor(resolved: BuildConfig, rows: MatrixRow[]) {
   const keep = new Set<string>([...selectedOccurrenceIds(resolved)].map(occurrenceRegistryKey));
-  const legacy = variantsForRows(rows.filter(r => !Array.isArray(r.occurrences) || !r.occurrences.length));
-  if (legacy.size && MODEL_STATE.registry)
-    MODEL_STATE.registry.forEach((e, k) => {
-      if (!e.narrationOnly && e?.members && [...e.members].some(v => legacy.has(v))) keep.add(k);
-    });
+  if (rows.some(drawsModel)) MODEL_STATE.registry.forEach((entry, key) => { if (!entry.narrationOnly) keep.add(key); });
   return keep;
 }
 
-export function refreshBuildKeep(spec: BuildSpec | null | undefined): boolean {
-  if (!spec || !MATRIX_STATE.MAT) return false;
-  const keep = keepKeysFor(spec.config, selectedMatrixRows(spec.config));
+export function refreshedBuild(spec: BuildSpec): BuildSpec {
+  if (!MATRIX_STATE.MAT) return spec;
+  const keep = keepKeysFor(spec.config, selectedMatrixRows(spec.config)), was = spec.keep;
   spec.exclude?.forEach(key => keep.delete(key));
-  const prev = spec.keep;
-  if (!keep.size || (prev && prev.size === keep.size && [...keep].every(k => prev.has(k)))) return false;
-  spec.keep = keep;
-  if (spec.census) spec.census.selected = keep.size;
-  return true;
+  return !keep.size || (was?.size === keep.size && [...keep].every(key => was.has(key))) ? spec : { ...spec, keep };
 }
 
 export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
   if (!MATRIX_STATE.MAT) return null;
-  const resolved = resolveBuildConfig(MATRIX_STATE.MAT, config);
-  const rows = selectedMatrixRows(resolved);
-  const variants = variantsForRows(rows);
-  const keep = keepKeysFor(resolved, rows);
-  if (!MATRIX_STATE.MAT.combination && !variants.size && !keep.size && !unstoredSizeKey(MATRIX_STATE.MAT, resolved)) return null;
-  const exclusion = matrixExclusion(resolved), exclude = new Set<string>();
-  exclusion.excludedOccurrenceIds.forEach(id => {
-    const k = occurrenceRegistryKey(id);
-    if (!keep.has(k)) exclude.add(k);
-  });
-  smartObjectBuildExclusions(resolved).forEach(k => exclude.add(k));
+  const resolved = resolveBuildConfig(MATRIX_STATE.MAT, config), rows = selectedMatrixRows(resolved), keep = keepKeysFor(resolved, rows);
+  if (!MATRIX_STATE.MAT.combination && !keep.size && !rows.some(drawsModel) && !unstoredSizeKey(MATRIX_STATE.MAT, resolved)) return null;
+  const exclude = new Set([...matrixExclusion(resolved).excludedOccurrenceIds].map(occurrenceRegistryKey).filter(key => !keep.has(key)));
   for (const id of hiddenParts(resolved).get(PROJECT_STATE.projKey) ?? []) {
     const key = occurrenceRegistryKey(id);
     keep.delete(key);
     exclude.add(key);
   }
-  sceneAssetExclusions(resolved).forEach(k => exclude.add(k));
-  const spec: BuildSpec = {
-    config: resolved, variants, vars: new Set(variants),
-    vkeys: rows.map(r => r.source || r.vkey || r.sourcePath || r.name || r.id).filter((v): v is string => typeof v === 'string' && !!v),
-    rows: rows.map(r => r.id || r.name).filter((v): v is string => typeof v === 'string' && !!v),
+  return {
+    config: resolved, rows: rows.map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v),
     ...(keep.size ? { keep } : {}), ...(exclude.size ? { exclude } : {}),
-    census: { selected: keep.size, excluded: exclude.size, decidedSections: exclusion.decidedSections.size, losingBoundRows: exclusion.losingBoundRows },
   };
-  return spec;
 }

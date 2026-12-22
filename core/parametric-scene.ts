@@ -2,18 +2,14 @@ import * as THREE from 'three';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
-import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { effectiveDimensionValues } from './dimensions.js';
 import { effectiveMatrixMm } from './placement.js';
-import { hydrateTimelineRuntime, setTimelinePivotResolver, sizeTableStages } from './stage-timeline.js';
-import type { PivotFrame, TimelineSequence } from './stage-timeline.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { invalidate } from './instance.js';
 import { recipeFamily, regionMove, sizeMovesAt, sizedScene, stretchCut } from './size-recipe.js';
-import type { Box3, SizePlaybackDoc, SizeRecipe, SizedRegions, SizedScene, Vec3 } from './size-recipe.js';
+import type { Box3, SizeRecipe, SizedRegions, SizedScene, Vec3 } from './size-recipe.js';
 import { PARAMETRIC_SURFACE, onSizeDocuments, sizeDocuments, sizeDocumentsRead } from './size-documents.js';
 import type { SizeDocuments } from './size-documents.js';
-import { syncNarrationDuplicateRegistry } from './narration-duplicates.js';
 import { refreshTransparentEdges } from './transparent-material.js';
 
 export { PARAMETRIC_SURFACE };
@@ -22,10 +18,7 @@ interface Original { geometry: THREE.BufferGeometry; seat: THREE.Vector3; hadSea
 type Originals = Map<THREE.Mesh, Original>;
 type Registry = Map<string, BuilderRegistryEntry>;
 const originals: Originals = new Map();
-const pointOriginals: { owner: Record<string, unknown>; key: string; value: unknown }[] = [];
-let applied: string | null = null;
-let appliedSeq: TimelineSequence | null = null;
-let appliedBinding = '';
+let applied: string | null = null, moves: Vec3[] = [], movesOf = '';
 let appliedDocs: SizeDocuments | null = null;
 let shiftOf = new Map<string, [number, number, number]>();
 const delta = new THREE.Vector3();
@@ -154,52 +147,6 @@ function applyScene(scene: SizedScene, registry: Registry | null | undefined = M
   return next;
 }
 
-function applyPlayback(seq: TimelineSequence, playback: SizePlaybackDoc, family: string, size: Record<string, number>): boolean {
-  const fam = playback.families[family];
-  const bound = sizeTableStages(seq, playback.graphRev);
-  if (!fam || !bound.size) return false;
-  const moves = sizeMovesAt(fam, size);
-  const move = (owner: Record<string, unknown>, key: string, index: number | undefined): void => {
-    const by = index === undefined ? undefined : moves[index];
-    const value = owner[key];
-    if (!by || !Array.isArray(value)) return;
-    pointOriginals.push({ owner, key, value });
-    owner[key] = value.map((v: number, i: number) => Math.round(((v ?? 0) + (by[i] ?? 0)) * 1e4) / 1e4);
-  };
-  const stages = (seq as unknown as { stageTimelines?: Record<string, { initial?: { pose?: Record<string, unknown>; rotationPivot?: Record<string, unknown> }; segments?: { tracks?: Record<string, unknown>[]; bridgeBefore?: { tracks?: Record<string, unknown>[] } }[]; narrationDuplicates?: Record<string, unknown>[] }> }).stageTimelines || {};
-  for (const [stageId, stage] of Object.entries(stages)) {
-    if (!bound.has(stageId)) continue;
-    const copies = fam.copies?.[stageId];
-    if (copies) for (const pattern of stage.narrationDuplicates || []) {
-      const entry = copies[String(pattern['id'])];
-      if (!entry) continue;
-      move(pattern, 'offset', entry.offset); move(pattern, 'rowOffset', entry.rowOffset);
-    }
-    const poses = fam.poses[stageId], pivots = fam.pivots[stageId];
-    if (poses && stage.initial?.pose) for (const [target, index] of Object.entries(poses)) move(stage.initial.pose, target, index);
-    if (pivots && stage.initial?.rotationPivot) for (const [target, index] of Object.entries(pivots)) move(stage.initial.rotationPivot, target, index);
-    for (const segment of stage.segments || []) for (const track of [...(segment.tracks || []), ...(segment.bridgeBefore?.tracks || [])]) {
-      const entry = fam.tracks[String(track['id'])];
-      if (!entry) continue;
-      move(track, 'from', entry.from); move(track, 'to', entry.to); move(track, 'pivot', entry.pivot);
-      const frame = track['pivotFrame'];
-      if (frame && typeof frame === 'object' && !Array.isArray(frame)) move(frame as Record<string, unknown>, 'point', entry.pivotPoint);
-    }
-  }
-  return true;
-}
-
-function restorePoints(): void {
-  for (let k = pointOriginals.length - 1; k >= 0; k--) { const p = pointOriginals[k]; if (p) p.owner[p.key] = p.value; }
-  pointOriginals.length = 0;
-}
-
-function rehydrate(seq: TimelineSequence | null): void {
-  if (!seq) return;
-  hydrateTimelineRuntime(seq);
-  setSequence('seqRev', (SEQUENCE_STATE.seqRev || 0) + 1);
-}
-
 function restore(): void {
   originals.forEach((was, mesh) => {
     if (mesh.geometry !== was.geometry) {
@@ -212,15 +159,10 @@ function restore(): void {
     if (!was.hadSeat) delete mesh.userData.seat;
   });
   originals.clear();
-  const hadPoints = pointOriginals.length > 0;
-  restorePoints();
-  if (hadPoints && appliedSeq === SEQUENCE_STATE.SEQ) rehydrate(appliedSeq);
-  if (SEQUENCE_STATE.SEQ) syncNarrationDuplicateRegistry(SEQUENCE_STATE.SEQ);
   shiftOf = new Map();
   applied = null;
-  appliedSeq = null;
-  appliedBinding = '';
   appliedDocs = null;
+  moves = [];
 }
 
 export function syncParametricScene(): boolean {
@@ -229,42 +171,25 @@ export function syncParametricScene(): boolean {
   if (appliedDocs && appliedDocs !== documents) { restore(); invalidate(); }
   if (!documents) return syncWithoutRecipe();
   if (unavailable) { unavailable = false; notice?.(null); }
-  const { recipe, playback } = documents;
-  const want = MODEL_STATE.registry ? wantedSize(recipe) : null;
-  const seq = SEQUENCE_STATE.SEQ;
-  if (!want) {
-    if (applied === null) return false;
-    restore(); invalidate(); changedHook?.();
-    return true;
-  }
-  const binding = seq && playback ? [...sizeTableStages(seq, playback.graphRev)].sort().join('\u0000') : '';
-  let rebound = false;
-  if (applied === want.key && appliedSeq === seq && appliedBinding === binding) return false;
-  if (applied !== want.key) {
-    if (applied !== null) restore();
-    const scene = sizedScene(recipe, CONFIGURATION_STATE.treeCfg || {}, want.size, id => referenceBoxOf('occ|' + id));
-    if (!scene) return false;
+  const { recipe, playback } = documents, want = MODEL_STATE.registry ? wantedSize(recipe) : null;
+  if (applied === (want?.key ?? null)) return false;
+  if (applied !== null) restore();
+  const scene = want && sizedScene(recipe, CONFIGURATION_STATE.treeCfg || {}, want.size, id => referenceBoxOf('occ|' + id));
+  if (scene) {
     shiftOf = applyScene(scene);
     applied = want.key;
     appliedDocs = documents;
-  } else if (appliedSeq && appliedSeq !== seq) {
-    pointOriginals.length = 0;
-  } else if (appliedSeq === seq && pointOriginals.length) {
-    restorePoints();
-    rebound = true;
+    movesOf = want.family;
+    const table = playback?.families[want.family];
+    moves = table ? sizeMovesAt(table, want.size) : [];
   }
-  appliedSeq = null;
-  appliedBinding = binding;
-  if (seq && playback && applyPlayback(seq, playback, want.family, want.size)) { appliedSeq = seq; rehydrate(seq); }
-  else {
-    appliedSeq = seq;
-    if (rebound && seq) rehydrate(seq);
-  }
-  if (seq) syncNarrationDuplicateRegistry(seq);
   invalidate();
   changedHook?.();
   return true;
 }
+
+export const sizeKey = (): string => applied ?? '';
+export const sizeShift = (by: Record<string, number>): Vec3 | null => moves[by[movesOf] ?? -1] ?? null;
 
 export const SIZE_UNAVAILABLE_NOTICE = 'This size cannot be shown yet. The guide shows its standard size.';
 let unavailable = false;
@@ -284,18 +209,14 @@ function syncWithoutRecipe(): boolean {
   return changed;
 }
 
-function resolvePivot(frame: PivotFrame): number[] | null {
-  const entry = MODEL_STATE.registry?.get(frame.target);
+export function sizedSpot(part: string, p: readonly number[]): number[] | null {
+  const entry = MODEL_STATE.registry?.get(part);
   if (!entry || !Array.isArray(entry.m)) return null;
   let m: number[];
   try { m = effectiveMatrixMm(entry); } catch { return null; }
-  const p = frame.point, shift = shiftOf.get(frame.target) || [0, 0, 0];
-  const out = [0, 1, 2].map(i => (m[i * 4] ?? 0) * (p[0] ?? 0) + (m[i * 4 + 1] ?? 0) * (p[1] ?? 0) + (m[i * 4 + 2] ?? 0) * (p[2] ?? 0) + (m[i * 4 + 3] ?? 0) + (shift[i] ?? 0));
+  const shift = shiftOf.get(part) || [0, 0, 0], out = [0, 1, 2].map(i => (m[i * 4] ?? 0) * (p[0] ?? 0) + (m[i * 4 + 1] ?? 0) * (p[1] ?? 0) + (m[i * 4 + 2] ?? 0) * (p[2] ?? 0) + (m[i * 4 + 3] ?? 0) + (shift[i] ?? 0));
   return out.every(Number.isFinite) ? out : null;
 }
-setTimelinePivotResolver(resolvePivot);
-
-export const parametricSceneTesting = { resolvePivot, shifts: () => shiftOf, restore, referenceBoxOf, applied: () => applied };
 
 const memberSizes = new Map<string, { key: string; registry: Registry; store: Originals; scene: SizedScene }>();
 export function sizeMemberScene(id: string, registry: Registry, recipe: SizeRecipe, config: Readonly<Record<string, unknown>>, size: Readonly<Record<string, number>>): SizedScene | null {

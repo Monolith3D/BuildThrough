@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { openGuide } from './opened_guide.support.ts'
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts'
 import type { Problem } from '../../server/joins/model.ts'
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts'
@@ -13,18 +14,17 @@ import { compileGraph } from '../../server/joins/compile.ts'
 import { readSizeRecipe, recipeSample, sizePlayback } from '../../server/joins/sizes.ts'
 import type { Vec3 } from '../../server/joins/vec.ts'
 import type { SizeRecipe } from '../../core/size-recipe.ts'
-import type { NarrationDuplicatePattern, TimelineSequence } from '../../core/stage-timeline.ts'
+import type { NarrationDuplicatePattern, TimelineSequence } from '../../server/sequence/stage-timeline.ts'
 
 globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location
 globalThis.window = {} as Window & typeof globalThis
 const { sizeMovesAt, sizePlaybackProblems } = await import('../../core/size-recipe.js')
 const { setConfiguration } = await import('../../core/state-configuration.js')
 const { setMatrix } = await import('../../core/state-matrix.js')
-const { SEQUENCE_STATE, setSequence } = await import('../../core/state-sequence.js')
 const { setModel } = await import('../../core/state-model.js')
 const { setDimensionSurfaceGate } = await import('../../core/dimensions.js')
 const { PARAMETRIC_SURFACE, setSizeDocuments } = await import('../../core/size-documents.js')
-const { syncParametricScene } = await import('../../core/parametric-scene.js')
+const { sizeShift: shift, syncParametricScene } = await import('../../core/parametric-scene.js')
 const THREE = await import('three')
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-size-copies-'))
@@ -105,7 +105,7 @@ for (const chaptered of [true, false]) for (const internalFirst of [false, true]
   assert.ok(stageId && stage)
   const pattern = stage.narrationDuplicates?.find(p => p.createdAtStepKey === referencePattern.createdAtStepKey && JSON.stringify(p.offset) === JSON.stringify(referencePattern.offset))
   if (internalFirst) assert.notEqual(pattern?.id, referencePattern.id, 'the stored 600 sample takes the first pattern id')
-  const siblings = (stage.narrationDuplicates ?? []).filter(p => p !== pattern).map(p => ({ pattern: p, offset: [...p.offset], rowOffset: [...(p.rowOffset ?? [])] }))
+  const siblings = (stage.narrationDuplicates ?? []).filter(p => p !== pattern)
   assert.ok(pattern)
   assert.ok((pattern.columns ?? 0) > 0, 'the compiler lays the bench copies in a grid')
   const baseOffset = [...pattern.offset], baseRow = [...(pattern.rowOffset ?? [])]
@@ -123,10 +123,17 @@ for (const chaptered of [true, false]) for (const internalFirst of [false, true]
     mesh.userData.seat = mesh.position.clone()
     return [part.key, { meshes: [mesh], name: part.name, occId: id }]
   })))
-  setSequence('SEQ', written)
   setConfiguration('treeCfg', { family: 'A' })
   setConfiguration('cfgSize', { ...reference })
   setSizeDocuments({ recipe, playback: table })
+  const choose = (size: typeof reference): void => { setConfiguration('cfgSize', { ...size }); syncParametricScene() }
+  const open = (seq: TimelineSequence) => openGuide(seq, { config: { family: 'A' }, shift }, { playback: table }), guide = open(written)
+  const placed = (id = pattern.id, from = guide): { offset: number[]; rowOffset: number[] } => {
+    const copy = from.guide.copies.find(c => c.id === id)
+    assert.ok(copy)
+    const sized = (v: readonly number[], n: 0 | 1): number[] => { const by = from.shift(copy.by?.[n]); return v.map((x, i) => x + (by?.[i] ?? 0)) }
+    return { offset: sized(copy.offset, 0), rowOffset: sized(copy.rowOffset ?? [], 1) }
+  }
   try {
     for (const size of [reference, { build_x: 600, build_y: 250, build_z: 250 }, { build_x: 250, build_y: 600, build_z: 250 }, { build_x: 600, build_y: 600, build_z: 250 }, offGrid]) {
       const at = await recipeSample(project, parsed, 'A', size)
@@ -139,61 +146,28 @@ for (const chaptered of [true, false]) for (const internalFirst of [false, true]
       const moves = sizeMovesAt(fam, size)
       assert.deepEqual(baseOffset.map((v, i): number => v + (moves[copies.offset ?? -1]?.[i] ?? 0)), other.offset)
       assert.deepEqual(baseRow.map((v, i): number => v + (moves[copies.rowOffset ?? -1]?.[i] ?? 0)), other.rowOffset)
-      setConfiguration('cfgSize', size)
-      syncParametricScene()
-      assert.deepEqual(pattern.offset, other.offset, 'applyPlayback uses the generated column move')
-      assert.deepEqual(pattern.rowOffset, other.rowOffset, 'applyPlayback uses the generated row move')
-      for (const sibling of siblings) {
-        assert.deepEqual(sibling.pattern.offset, sibling.offset, 'another stored sample keeps its column offset')
-        assert.deepEqual(sibling.pattern.rowOffset, sibling.rowOffset, 'another stored sample keeps its row offset')
-      }
+      choose(size)
+      assert.deepEqual(placed(), { offset: other.offset, rowOffset: other.rowOffset })
+      for (const { id, offset, rowOffset = [] } of siblings) assert.deepEqual(placed(id), { offset, rowOffset }, 'another stored sample keeps its offsets')
     }
-    setConfiguration('cfgSize', { ...reference })
-    syncParametricScene()
-    assert.deepEqual(pattern.offset, baseOffset)
-    assert.deepEqual(pattern.rowOffset, baseRow)
+    choose(reference)
+    assert.deepEqual(placed(), { offset: baseOffset, rowOffset: baseRow })
     // A guide composed from this chapter beside retained older steps names no whole revision: the chapter's own binds
     // the table to it, and a guide that names neither keeps every point as written.
     const far = { build_x: 600, build_y: 600, build_z: 250 }, moves = sizeMovesAt(fam, far)
-    const at = (authority: NonNullable<TimelineSequence['authority']>): { offset: number[]; rowOffset: number[] } => {
-      setConfiguration('cfgSize', { ...reference })
-      syncParametricScene()
-      setSequence('SEQ', { ...written, authority })
-      setConfiguration('cfgSize', far)
-      syncParametricScene()
-      return { offset: [...pattern.offset], rowOffset: [...(pattern.rowOffset ?? [])] }
-    }
+    choose(far)
+    const at = (authority: NonNullable<TimelineSequence['authority']>) => placed(pattern.id, open({ ...written, authority }))
     const scoped = at({ version: 1, authoring: 'sequence', stages: { [stageId]: { joinGraphRev: graph.rev } } })
     assert.deepEqual(scoped.offset, baseOffset.map((v, i): number => v + (moves[copies.offset ?? -1]?.[i] ?? 0)), 'the chapter compiled from the table\'s revision is sized')
     assert.deepEqual(scoped.rowOffset, baseRow.map((v, i): number => v + (moves[copies.rowOffset ?? -1]?.[i] ?? 0)))
     assert.deepEqual(at({ version: 1, authoring: 'sequence' }), { offset: baseOffset, rowOffset: baseRow }, 'no revision, no table')
     assert.deepEqual(at({ version: 1, authoring: 'sequence', stages: { [stageId]: { joinGraphRev: graph.rev + 1 } } }), { offset: baseOffset, rowOffset: baseRow }, 'another revision\'s chapter')
-    // The same guide rebound in place at the same size is sized again: the binding is part of what was applied.
-    setConfiguration('cfgSize', { ...reference })
-    syncParametricScene()
-    const live = { ...written, authority: { version: 1 as const, authoring: 'sequence' as const, stages: { [stageId]: { joinGraphRev: graph.rev } } } }
-    setSequence('SEQ', live)
-    setConfiguration('cfgSize', far)
-    syncParametricScene()
-    assert.deepEqual(pattern.offset, scoped.offset, 'bound: sized')
-    live.authority = { version: 1, authoring: 'sequence', stages: { [stageId]: { joinGraphRev: graph.rev + 1 } } }
-    const revBefore = SEQUENCE_STATE.seqRev ?? 0
-    syncParametricScene()
-    assert.deepEqual([pattern.offset, pattern.rowOffset], [baseOffset, baseRow], 'rebound away in place: its points as written')
-    assert.ok((SEQUENCE_STATE.seqRev ?? 0) > revBefore, 'and its playback compiled again from them')
-    const revUnbound = SEQUENCE_STATE.seqRev ?? 0
-    syncParametricScene()
-    assert.equal(SEQUENCE_STATE.seqRev ?? 0, revUnbound, 'nothing to do the next time')
-    live.authority = { version: 1, authoring: 'sequence', stages: { [stageId]: { joinGraphRev: graph.rev } } }
-    syncParametricScene()
-    assert.deepEqual(pattern.offset, scoped.offset, 'rebound back: sized again')
-    setConfiguration('cfgSize', { ...reference })
-    syncParametricScene()
   } finally { setSizeDocuments(null) }
 })
 
 test('a stage names the graph revision it was compiled from, within the sequence\'s own', async () => {
-  const { validateStageTimelineSequence, sizeTableStages } = await import('../../core/stage-timeline.js')
+  const { sizeTableStages } = await import('../../server/sequence/stage-timeline.ts')
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts')
   const seq = (authority: unknown) => ({ timelineVersion: 1, steps: [], stageOrder: ['a', 'b'], stageTimelines: { a: {}, b: {} }, groups: [], roleGroup: {}, authority }) as unknown as TimelineSequence
   const authorityProblems = (authority: unknown): string[] => validateStageTimelineSequence(seq(authority)).filter(e => e.includes('authority'))
   assert.deepEqual(authorityProblems({ version: 1, authoring: 'sequence', stages: { a: { joinGraphRev: 566 } } }), [])

@@ -108,7 +108,7 @@ async function withRig<T>(root: string, dataset: string, work: (rig: CameraRig, 
 
 const coverIn = (rig: CameraRig, codes: readonly string[]): string[] => {
   const steps = rig.steps();
-  return coverOf(codes, code => steps.flatMap((s, at) => rig.admits(code, at) ? [String(s['key'])] : []));
+  return coverOf(codes, code => steps.flatMap((s, at) => rig.admits(code, at) ? [s.key] : []));
 };
 const play = (root: string, dataset: string, wanted: string[] | null): Promise<{ total: number; sequenceSha256: string; played: Played }> => withRig(root, dataset, (rig, sequenceSha256) => {
   const codes = rig.codes();
@@ -124,7 +124,7 @@ export interface PlayedPages { sequenceSha256: string; filmed: string[]; pages: 
 const PAGE_TIMES = [0, 0.5, 1];
 
 const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, async (rig, sequenceSha256) => {
-  const [{ displayedStepIndexes }, { MODEL_STATE }] = await loadCore(root, ['step-chain.js', 'state-model.js']);
+  const [{ MODEL_STATE }] = await loadCore(root, ['state-model.js']);
   const codes = rig.codes().filter(code => prefixes.some(p => code.startsWith(p))), steps = rig.steps();
   const filmed = new Set([...(wanted ?? []).filter(code => codes.includes(code)), ...coverIn(rig, codes)]);
   const pages: Page[] = [], places = new Map<string, number>(), builds: Record<string, number[]> = {}, names: Record<string, string> = {};
@@ -140,7 +140,7 @@ const playPages = (root: string, dataset: string, prefixes: readonly string[], w
     return moves;
   };
   for (const code of codes) {
-    const admitted = steps.flatMap((_, at) => rig.admits(code, at) ? [at] : []), shown = new Set(displayedStepIndexes(steps, admitted));
+    const admitted = steps.flatMap((_, at) => rig.admits(code, at) ? [at] : []);
     const cameras = new Map(filmed.has(code) ? rig.path(code).map(stop => [stop.index, cameraOf(stop)]) : []);
     let before: { stage: string; parts: Set<string> } | null = null;
     const detailOf = (at: number, stage: string): PageDetail => {
@@ -151,8 +151,8 @@ const playPages = (root: string, dataset: string, prefixes: readonly string[], w
       return detail;
     };
     builds[code] = admitted.map(at => {
-      const step = steps[at] ?? {}, stage = String(step['group'] ?? step['stageId'] ?? '');
-      const page: Page = { stage, title: shown.has(at) ? String(step['title'] ?? '').trim() : '', key: String(step['key'] ?? ''), detail: filmed.has(code) ? detailOf(at, stage) : null };
+      const { key, title, stage, follows } = itemAt(steps, at);
+      const page: Page = { stage, title: follows ? '' : title.trim(), key, detail: filmed.has(code) ? detailOf(at, stage) : null };
       const text = JSON.stringify(page);
       let place = places.get(text);
       if (place === undefined) places.set(text, place = pages.push(page) - 1);

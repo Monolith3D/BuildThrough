@@ -88,7 +88,6 @@ export const PROJECT_FILES = {
   builderProject: { place: area('_builder_project', 'seq', null), ships: 'built', publish: false, payload: true },
   look: { place: area('_look', 'seq', 'look.json'), ships: 'always', publish: true, payload: true },
   builderCopy: { place: area('_builder_copy', 'seq', 'copy.json'), ships: 'always', publish: true, payload: true },
-  configureScene: { place: area('_configure', 'dataset', null), ships: 'built', publish: false, payload: true },
   joins: { place: area('_joins', 'dataset', 'joins', ''), ships: 'never', publish: true },
   history: { place: area('_history', 'dataset', null, '.jsonl'), ships: 'never', publish: false },
 } as const satisfies Record<string, ProjectFile>;

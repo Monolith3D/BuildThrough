@@ -10,7 +10,7 @@ const {
 
 let baseline: ReturnType<typeof builderSourceRevisions>;
 test('source revisions are read and compared',()=>{
-  baseline=builderSourceRevisions({sourceRevision:12},{_rev:34});
+  baseline=builderSourceRevisions({sourceRevision:12},{rev:34});
   assert.equal(JSON.stringify(baseline),JSON.stringify({project:12,sequence:34}),'source revisions were not read');
   assert.ok(!builderSourcesChanged(baseline,{project:12,sequence:34}),'equal revisions were reported stale');
   assert.ok(builderSourcesChanged(baseline,{project:13,sequence:34}),'project revision change was missed');
@@ -30,31 +30,12 @@ test('the cheap route answers both numbers',async()=>{
   assert.ok(!calls.some(([,options])=>options.cache!=='no-store'),'freshness reads must bypass cache');
 });
 
-// A host without the route (a deployed bundle) still gets an answer.
-test('a host without the route still gets an answer',async()=>{
-  const fallback:[string,RequestInit][]=[];
-  const viaDocuments=await fetchBuilderSourceRevisions('example',(async(url:string,options:RequestInit)=>{
-    fallback.push([String(url),options]);
-    if(String(url).startsWith('/source-revisions')) return {ok:false,status:404,json:async()=>({})};
-    if(String(url).startsWith('/load-builder-project')) return {ok:true,json:async()=>({ok:true,doc:{sourceRevision:13}})};
-    return {ok:true,json:async()=>({ok:true,doc:{_rev:35}})};
-  }) as unknown as typeof fetch);
-  assert.equal(JSON.stringify(viaDocuments),JSON.stringify({project:13,sequence:35}),'the document fallback did not answer');
-  assert.equal(fallback.length,3,'the fallback made '+fallback.length+' requests');
-  assert.ok(!fallback.some(([,options])=>options.cache!=='no-store'),'freshness reads must bypass cache');
-});
-
-// A half-answer is not an answer: it must fall back rather than compare nulls.
-test('a half-answer falls back rather than comparing nulls',async()=>{
-  const partial:string[]=[];
-  const viaPartial=await fetchBuilderSourceRevisions('example',(async (url:string)=>{
-    partial.push(String(url));
-    if(String(url).startsWith('/source-revisions')) return {ok:true,json:async()=>({ok:true,doc:{project:13}})};
-    if(String(url).startsWith('/load-builder-project')) return {ok:true,json:async()=>({ok:true,doc:{sourceRevision:13}})};
-    return {ok:true,json:async()=>({ok:true,doc:{_rev:35}})};
-  }) as unknown as typeof fetch);
-  assert.equal(JSON.stringify(viaPartial),JSON.stringify({project:13,sequence:35}),'a partial revision answer was trusted');
-  assert.equal(partial.length,3,'a partial answer did not fall back');
+test('a host without the route, or half an answer, gives nothing to compare',async()=>{
+  for(const response of [{ok:false,status:404,json:async()=>({})},{ok:true,json:async()=>({ok:true,doc:{project:13}})}]){
+    let calls=0;
+    assert.equal(await fetchBuilderSourceRevisions('example',(async()=>{calls++;return response;}) as unknown as typeof fetch),null);
+    assert.equal(calls,1);
+  }
 });
 
 const listeners:Record<string,()=>void>={};

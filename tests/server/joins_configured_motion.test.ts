@@ -1,3 +1,5 @@
+import type { BuildMatrix } from '../../core/build-lanes.js';
+import { openGuide } from './opened_guide.support.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
@@ -41,6 +43,8 @@ function fixture(when: Record<string, string[]> = { addon: ['on'] }, returns = t
   return { model, graph };
 }
 
+const addonMatrix = { axes: [{ id: 'addon', values: [{ code: 'on' }, { code: 'off' }] }], rows: [] } as unknown as BuildMatrix;
+
 test('a false mechanism condition passes the whole result to later assembly', () => {
   const { graph, model } = fixture();
   assert.deepEqual(model.samples.flatMap(s => s.problems).filter(p => !p.warning), []);
@@ -68,48 +72,17 @@ test('the native timeline admits shared movers only in the motion condition', as
   const { model } = fixture();
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
-  globalThis.location = { search: '', pathname: '/builder.html' } as Location;
-  const { setModel } = await import('../../core/state-model.js');
-  const { setMatrix } = await import('../../core/state-matrix.js');
-  const { partialBuild } = await import('../../core/state-doubles.support.ts');
-  const { partsFromMotionTargets } = await import('../../core/instance.js');
-  const { hydrateTimelineRuntime, timelineStepMovingTargets } = await import('../../core/stage-timeline.js');
-  const seq = compiled.doc['seq'] as Parameters<typeof hydrateTimelineRuntime>[0];
-  hydrateTimelineRuntime(seq);
-  setMatrix('MAT', { axes: [{ id: 'addon', values: [{ code: 'on' }, { code: 'off' }] }], rows: [], sections: [] } as unknown as Parameters<typeof setMatrix<'MAT'>>[1]);
-  setModel('registry', new Map(['plate', 'nut', 'frame'].map(id => ['occ|' + id, {}])) as Parameters<typeof setModel<'registry'>>[1]);
-  setModel('VIEW_BUILD', null);
-  try {
-    for (const addon of ['on', 'off']) {
-      setModel('BUILD', partialBuild({ config: { addon } }));
-      const index = seq.steps.findIndex(step => step.key === 'js_move');
-      assert.ok(index >= 0);
-      assert.equal(partsFromMotionTargets(timelineStepMovingTargets(seq, index)).length > 0, addon === 'on');
-    }
-  } finally { setModel('BUILD', null); }
+  for (const addon of ['on', 'off']) assert.equal((openGuide(compiled.doc['seq'], { config: { addon } }, { matrix: addonMatrix }).find('js_move')?.moving.length ?? 0) > 0, addon === 'on');
 });
 
 test('persistent conditional movement retains each build’s own finish pose', async () => {
   const { model } = fixture({ addon: ['on'] }, false);
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
-  const { setModel } = await import('../../core/state-model.js');
-  const { setMatrix } = await import('../../core/state-matrix.js');
-  const { partialBuild } = await import('../../core/state-doubles.support.ts');
-  const { effPose } = await import('../../core/instance.js');
-  const { hydrateTimelineRuntime, timelineRecord } = await import('../../core/stage-timeline.js');
-  const seq = compiled.doc['seq'] as Parameters<typeof hydrateTimelineRuntime>[0];
-  hydrateTimelineRuntime(seq);
-  setMatrix('MAT', { axes: [{ id: 'addon', values: [{ code: 'on' }, { code: 'off' }] }], rows: [], sections: [] } as unknown as Parameters<typeof setMatrix<'MAT'>>[1]);
-  setModel('VIEW_BUILD', null);
-  try {
-    for (const sm of model.samples) {
-      setModel('BUILD', partialBuild({ config: { addon: sm.sample.key } }));
-      const record = timelineRecord(seq, seq.steps.findIndex(step => step.key === 'js_move'));
-      assert.ok(record);
-      assert.deepEqual(effPose(record.finish, 'occ|plate'), sm.posesAfter.get('move')?.get('plate') ?? [0, 0, 0]);
-    }
-  } finally { setModel('BUILD', null); }
+  for (const sm of model.samples) {
+    const { pages } = openGuide(compiled.doc['seq'], { config: { addon: sm.sample.key } }, { matrix: addonMatrix });
+    assert.deepEqual(pages.filter(page => page.id !== 'js_fit').at(-1)?.end('occ|plate').at, sm.posesAfter.get('move')?.get('plate') ?? [0, 0, 0]);
+  }
 });
 
 test('the offset checker reads each configured pose instead of the unscoped fallback', () => {
@@ -122,7 +95,7 @@ test('the offset checker reads each configured pose instead of the unscoped fall
 test('a damaged scoped pose still refuses only the affected build', () => {
   const { graph, model } = fixture({ addon: ['on'] }, false);
   const compiled = compileGraph(model);
-  const seq = compiled.doc['seq'] as import('../../core/stage-timeline.js').TimelineSequence;
+  const seq = compiled.doc['seq'] as import('../../server/sequence/stage-timeline.ts').TimelineSequence;
   const stage = seq.stageTimelines?.[seq.stageOrder?.[0] ?? ''];
   assert.ok(stage);
   const target = Object.keys(stage.initial.pose).find(key => key === 'occ|plate#build:on');

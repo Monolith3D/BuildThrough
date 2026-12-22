@@ -44,9 +44,6 @@ test('the version card', async () => {
   const rows=about.versionRowsHTML({projectLabel:'Example Assembly', sequenceRevision:2666, builderVersion:{version:'2026.09.26', commit:'46d9db6'}});
   assert.match(rows,/<div class="pkgrow">Builder<span>2026\.09\.26 · 46d9db6<\/span><\/div>/);
   assert.match(rows,/<div class="pkgrow">Example Assembly assembly sequence<span>Revision 2666<\/span><\/div>/);
-  // A compiled guide says the join graph revision it was written from: the number that orders guides.
-  const compiled=about.versionRowsHTML({projectLabel:'Alpha Assembly', sequenceRevision:97, graphRevision:260, builderVersion:null});
-  assert.match(compiled,/<div class="pkgrow">Alpha Assembly assembly sequence<span>Graph revision 260<\/span><\/div>/);
   assert.match(about.builderVersionText({version:'2026.09.26', commit:'46d9db6', local:true}),/\(local\)$/,'a dev machine never passes for a release');
   const stamped=await about.fetchBuilderVersion((async()=>({ok:true, json:async()=>({version:'2026.09.26', commit:'46d9db6'})})) as unknown as typeof fetch);
   assert.deepEqual(stamped,{version:'2026.09.26', commit:'46d9db6', local:false});

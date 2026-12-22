@@ -83,7 +83,7 @@ const entry = (key: string, camera?: Json, face?: string, follower = false): Ent
 test('graph camera families lower to live explicit-source links and reject cycles', async () => {
   const { applyStepViews } = await import('../../server/joins/views.ts');
   const { effectiveView } = await import('../../server/joins/camera_check.ts');
-  const { resolveStepViewDetails } = await import('../../core/view-link.ts');
+  const { resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
   const entries = [entry('source', { view: 'FRONT+RIGHT+TOP', zoom: .8 }), entry('exact', { orientationLink: { join: 'source', transform: 'identity' }, focus: null }), entry('mirror', { orientationLink: { join: 'source', transform: 'mirror-yz' } })];
   assert.deepEqual(applyStepViews(entries as never), []);
   assert.deepEqual(entries[1]!.step.orientationLink, { stepKey: 'source', transform: 'identity' });
@@ -117,7 +117,7 @@ test('native covers own their view and empty focus reset without rewriting playb
   const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
   assert.equal(compiled.ok, true, why(compiled));
   const steps = JSON.parse(fs.readFileSync(compiled.sequence, 'utf8')).seq.steps;
-  const { resolveCoverView, resolveCoverFocus, resolveStepView } = await import('../../core/view-link.ts');
+  const { resolveCoverView, resolveCoverFocus, resolveStepView } = await import('../../server/sequence/view-link.ts');
   const i = steps.findIndex((s: Json) => s.isStageThumbnail);
   assert.ok(i >= 0, 'cover is selected');
   assert.deepEqual((resolveCoverView(steps, i, '0') as Json | null)?.r, g.gizmoView('BACK+TOP'));
@@ -383,7 +383,7 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   assert.deepEqual([opening?.r, opening?.z], [g.gizmoView('HOME'), 1], 'rear: its chapter opens from home');
   // A projection is written with the view it plays with. Without one a view carries none and plays in perspective.
   assert.deepEqual(view('top'), { r: g.gizmoView('FRONT+RIGHT spin-left'), f: 0, z: 1.3, projection: 'orthographic' });
-  const { sequenceDocProblems } = await import('../../core/sequence-storage.ts');
+  const { sequenceDocProblems } = await import('../../server/sequence/validate.ts');
   const doc = JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: { views?: Record<string, { projection?: string }> }[] } };
   const flat = must(doc.seq.steps.find(s => s.views?.['0']?.projection), 'an orthographic row');
   assert.deepEqual(sequenceDocProblems(doc), []);
@@ -515,7 +515,7 @@ test('a cover authoring a zoom alone keeps it, from the direction playback final
     await install('Prepare', 'prep_rear');
     const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
     assert.equal(compiled.ok, true, why(compiled));
-    const { resolveCoverView, resolveStepViewDetails } = await import('../../core/view-link.ts');
+    const { resolveCoverView, resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
     const steps = (JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: Json[] } }).seq.steps;
     const at = steps.findIndex(s => String(s['key']).startsWith('js_prep_rear'));
     assert.equal(steps[at]?.['isStageThumbnail'], true, name);
@@ -586,7 +586,7 @@ for (const [name, ids, view, siblingZoom] of [
     assert.equal(prior.ok, true, why(prior));
   }
   const before = await compile();
-  const { resolveStepFocus, resolveStepViewDetails } = await import('../../core/view-link.ts');
+  const { resolveStepFocus, resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
   const fixture = must(fixtures[0], 'hinge fixture'), id = ids[0], key = `js_${id}_b2`;
   const focus = must(fixture.join.inputs, 'hinge inputs').slice(1, 3).map(input => ({ part: must(input.part, 'nut selector') }));
   for (const camera of [{ view, zoom: 1, focus }, { focus }, { zoom: 0.65 }, { view }]) {
@@ -649,7 +649,7 @@ test('a later-head camera still belongs to all its continuous physical legs', as
   const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
   assert.equal(compiled.ok, true, why(compiled));
   const steps = (JSON.parse(fs.readFileSync(String(compiled.sequence), 'utf8')) as CameraDoc).seq.steps;
-  const { resolveStepViewDetails } = await import('../../core/view-link.ts');
+  const { resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
   const followers = steps.map((s, i) => ({ s, i })).filter(({ s }) => s.continues);
   assert.ok(followers.length, 'the nut paths have continuous legs');
   for (const { i } of followers) {

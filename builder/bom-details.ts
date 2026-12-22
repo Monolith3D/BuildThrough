@@ -7,7 +7,7 @@ import { resolveBomPreviewKeys } from '../core/project-plugins.js';
 import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
 import { escHTML, externalLinkHTML } from '../core/primitives.js';
 import { occurrenceRegistryKey } from '../core/util.js';
-import { inBuild } from '../core/sequence.js';
+import { inBuild } from '../core/in-build.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
 
 interface BomDetailLink { label: string; url: string; meta: string }
@@ -143,7 +143,7 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
     if (beltKey !== undefined) return beltKey;
     beltKey = null;
     for (const [key, entry] of registry) {
-      if (!entry.narrationOnly && entry.smartObject && inBuild(key) && [...entry.smartObject.instances.values()].some(i => typeof i.previewObject === 'function')) {
+      if (!entry.narrationOnly && inBuild(key) && entry.smartObject?.instance.previewObject) {
         beltKey = key;
         break;
       }

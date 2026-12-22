@@ -123,14 +123,15 @@ test('a guide entry superseded while the matrix loads enters nothing', async ()=
 
 test('zero-axis projects skip empty Configure and Download gates and keep Configure copy project-neutral', async ()=>{
   const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { setSequence, SEQUENCE_STATE }=await import('../core/state-sequence.js');
+  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
   const { setModel, MODEL_STATE }=await import('../core/state-model.js');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
   const { CONFIGURE_START_NOTE }=await import('./configure-tile.js');
   assert.ok(!/printer/i.test(CONFIGURE_START_NOTE), 'default Configure note is project-neutral');
 
-  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, seq:SEQUENCE_STATE.SEQ, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
-  const seq={steps:[{key:'s1',id:'s1',stageId:'frame',group:'Frame',title:'Mount bracket',start:{visible:[],pose:{}},finish:{visible:['occ|a'],pose:{}},focus:['occ|a']}],groups:[],roleGroup:{}} as unknown as typeof SEQUENCE_STATE.SEQ;
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
+  const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
   const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
   const findByClass=(root:El, cls:string):El[]=>{
     const out:El[]=[];
@@ -143,7 +144,7 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
     setProject('DS', datasetRow({project:'single',seq:'single',matrix:'variants/projects/single/decision_matrix.json',derived:{bom:false,provenance:false}}));
     setModel('registry', new Map([['occ|a', {members:new Set([0]),meshes:[]}]]) as unknown as typeof MODEL_STATE.registry);
     setModel('MANIFEST', {assembly:{parts:[{occId:'a',name:'Bracket',componentId:'cmp_a',geomId:'geo_a'}]}});
-    setSequence('SEQ', seq); setModel('BUILD', build); setBuilderDocs('_deliv', null);
+    openTestGuide(guide); setModel('BUILD', build); setBuilderDocs('_deliv', null);
     setMatrix('MAT', {version:1,axes:[],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]});
     setConfiguration('configured', true); setConfiguration('treeCfg', {});
 
@@ -168,10 +169,10 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
     assert.equal(findByClass(h.hosts.buildTiles,'stagetile')[0]?.className.split(/\s+/).includes('seqlocked'), true, 'Stage 1 stays locked while BOM is loading');
 
     setProject('DS', datasetRow({project:'single',seq:'single',generated:'frame',matrix:'variants/projects/single/decision_matrix.json',derived:{bom:false,provenance:false}}));
-    setSequence('SEQ', {steps:[],groups:[],roleGroup:{}});
+    openTestGuide(guideOf([]));
     h.api.buildBuildTiles();
     assert.equal(findByClass(h.hosts.buildTiles,'soontile').length, 1, 'unwritten zero-axis generated project still renders the coming-soon tile');
-    setSequence('SEQ', seq);
+    openTestGuide(guide);
 
     setMatrix('MAT', {version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true}]}],rows:[],sections:[]});
     setConfiguration('configured', false);
@@ -181,21 +182,22 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
     assert.ok(cfgTile&&cfgTile.innerHTML.includes('Choose the size for your enclosure'), 'Configure tile note routes through copyText');
   }finally{
     setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
-    setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv); setBuilderDocs('BUILDER_COPY', saved.copy);
+    openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv); setBuilderDocs('BUILDER_COPY', saved.copy);
   }
 });
 
 test('Download stays a locked tile when deliverables are off and a withheld path keeps the retry tile', async ()=>{
   const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { setSequence, SEQUENCE_STATE }=await import('../core/state-sequence.js');
+  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
   const { setModel, MODEL_STATE }=await import('../core/state-model.js');
   const { setSettings, SETTINGS_STATE }=await import('../core/state-settings.js');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
   const { LOCKED_LABEL }=await import('../core/deploy-flags.js');
   const { CONFIGURATION_STATE }=await import('../core/state-configuration.js');
 
-  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, seq:SEQUENCE_STATE.SEQ, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, settings:SETTINGS_STATE.BUILDER_SETTINGS, configured:CONFIGURATION_STATE.configured, treeCfg:CONFIGURATION_STATE.treeCfg, flags:globalThis.MONOLITH_DEPLOY_FLAGS, getById:document.getElementById.bind(document)};
-  const seq={steps:[{key:'s1',id:'s1',stageId:'frame',group:'Frame',title:'Mount bracket',start:{visible:[],pose:{}},finish:{visible:['occ|a'],pose:{}},focus:['occ|a']}],groups:[],roleGroup:{}} as unknown as typeof SEQUENCE_STATE.SEQ;
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, settings:SETTINGS_STATE.BUILDER_SETTINGS, configured:CONFIGURATION_STATE.configured, treeCfg:CONFIGURATION_STATE.treeCfg, flags:globalThis.MONOLITH_DEPLOY_FLAGS, getById:document.getElementById.bind(document)};
+  const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
   const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
   const sizedMatrix={version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true},{code:'L',label:'Large'}]}],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]};
   const findByClass=(root:El, cls:string):El[]=>{
@@ -213,7 +215,7 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:false,provenance:false}}));
     setModel('registry', new Map([['occ|a', {members:new Set([0]),meshes:[]}]]) as unknown as typeof MODEL_STATE.registry);
     setModel('MANIFEST', {assembly:{parts:[{occId:'a',name:'Bracket',componentId:'cmp_a',geomId:'geo_a'}]}});
-    setSequence('SEQ', seq); setModel('BUILD', build); setBuilderDocs('_deliv', null);
+    openTestGuide(guide); setModel('BUILD', build); setBuilderDocs('_deliv', null);
     setMatrix('MAT', sizedMatrix);
     setConfiguration('configured', true); setConfiguration('treeCfg', {size:'S'});
 
@@ -249,7 +251,7 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     }
 
     setSettings('BUILDER_SETTINGS', saved.settings);
-    setSequence('SEQ', {steps:[], groups:[], roleGroup:{}});
+    openTestGuide(guideOf([]));
     setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:true,provenance:false}}));
     setBuilderDocs('_deliv', {bom:{schemaVersion:2, data:[{name:'Bracket', category:'Parts', quantity:1, componentId:'cmp_a', geomId:'geo_a', url:'files/bracket.stl'}], occurrences:{a:{item:'cmp_a'}}, rules:{version:1, ignoreComponents:[], aliases:{}}}, preflight:{}});
     for(const offered of [true, false]){
@@ -271,26 +273,26 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     document.getElementById=saved.getById;
     globalThis.MONOLITH_DEPLOY_FLAGS=saved.flags;
     setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
-    setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv);
+    openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv);
     setSettings('BUILDER_SETTINGS', saved.settings); setConfiguration('configured', saved.configured); setConfiguration('treeCfg', saved.treeCfg);
   }
 });
 
 test('a stage tile counts only the bill of materials parts its own stage adds', async ()=>{
   const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { setSequence, SEQUENCE_STATE }=await import('../core/state-sequence.js');
+  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
   const { setModel, MODEL_STATE }=await import('../core/state-model.js');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
-  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, seq:SEQUENCE_STATE.SEQ, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, deliv:BUILDER_DOCS_STATE._deliv};
-  const step=(key:string, group:string, start:string[], finish:string[])=>({key, id:key, stageId:group.toLowerCase(), group, title:key, start:{visible:start, pose:{}}, finish:{visible:finish, pose:{}}});
-  const seq={steps:[
-    step('s1','Frame',[],['occ|a']),
-    step('s2','Panel',['occ|a'],['occ|a','occ|b']),
-    step('s3','Panel',['occ|a','occ|b'],['occ|a','occ|n1','occ|alt']),
-    step('s4','Fasteners',['occ|a','occ|b'],['occ|a','occ|b','occ|ctx','occ|n1','occ|n2','tmpdup|copy']),
-  ],groups:[],roleGroup:{}} as unknown as typeof SEQUENCE_STATE.SEQ;
-  const part=(occId:string, members=[0])=>({members:new Set(members), meshes:[], occId});
-  const registry=new Map<string,object>([['occ|a',part('a')],['occ|b',part('b')],['occ|n1',part('n1')],['occ|n2',part('n2')],['occ|alt',part('alt',[1])],['occ|ctx',part('ctx')],['tmpdup|copy',{members:new Set([0]), meshes:[], narrationOnly:true}]]);
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, deliv:BUILDER_DOCS_STATE._deliv};
+  const guide=guideOf([
+    {stage:'Frame',id:'s1',shows:['occ|a']},
+    {stage:'Panel',id:'s2',opens:['occ|a'],shows:['occ|a','occ|b']},
+    {stage:'Panel',id:'s3',opens:['occ|a','occ|b'],shows:['occ|a','occ|n1','occ|alt']},
+    {stage:'Fasteners',id:'s4',opens:['occ|a','occ|b'],shows:['occ|a','occ|b','occ|ctx','occ|n1','occ|n2','tmpdup|copy']},
+  ]);
+  const part=(occId:string)=>({meshes:[], occId});
+  const registry=new Map<string,object>([['occ|a',part('a')],['occ|b',part('b')],['occ|n1',part('n1')],['occ|n2',part('n2')],['occ|alt',part('alt')],['occ|ctx',part('ctx')],['tmpdup|copy',{meshes:[], narrationOnly:true}]]);
   const bom={schemaVersion:2, data:['a','b','n'].map(id=>({name:id, category:'Parts', quantity:1, componentId:'cmp_'+id, geomId:'geo_'+id})),
     occurrences:{a:{item:'cmp_a'}, b:{item:'cmp_b'}, n1:{item:'cmp_n'}, n2:{item:'cmp_n'}}, rules:{version:1, ignoreComponents:[], aliases:{}}};
   const findByClass=(root:El, cls:string):El[]=>{
@@ -304,7 +306,7 @@ test('a stage tile counts only the bill of materials parts its own stage adds', 
     setProject('DS', datasetRow({project:'staged',seq:'staged',matrix:'variants/projects/staged/decision_matrix.json',derived:{bom:false,provenance:false}}));
     setModel('registry', registry as unknown as typeof MODEL_STATE.registry);
     setModel('BUILD', {vars:new Set([0]), variants:new Set([0]), keep:new Set(['occ|a','occ|b','occ|ctx','occ|n1','occ|n2']), config:{}} as unknown as typeof MODEL_STATE.BUILD);
-    setSequence('SEQ', seq);
+    openTestGuide(guide, key=>key!=='occ|alt');
     setMatrix('MAT', {version:1, axes:[], rows:[], sections:[]});
     setConfiguration('configured', true); setConfiguration('treeCfg', {});
     setBuilderDocs('_deliv', {bom, preflight:{}});
@@ -314,6 +316,6 @@ test('a stage tile counts only the bill of materials parts its own stage adds', 
     assert.deepEqual(facts,['1 part','1 part','2 parts'],'the fastener stage counts its two screws, not the panel again, the reference prop or the narration copy');
   }finally{
     setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
-    setSequence('SEQ', saved.seq); setModel('BUILD', saved.build); setModel('registry', saved.registry); setBuilderDocs('_deliv', saved.deliv);
+    openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setBuilderDocs('_deliv', saved.deliv);
   }
 });

@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
-import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
+import { CURSOR_STATE } from '../core/state-cursor.js';
 import { setSurfaces } from '../core/state-surfaces.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
-import { SEQUENCE_STATE } from '../core/state-sequence.js';
+import { pages as guidePages } from '../core/state-guide.js';
 import { MODEL_STATE, setModel } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { at, must } from '../core/checked.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
 import { applyCanonicalConfigureState } from '../core/configure-state.js';
-import { applyConsumerState } from '../core/consumer-player.js';
-import { activeBuild } from '../core/sequence.js';
+import { showPage } from '../core/page-player.js';
+import { openGuideOfBuild } from '../core/open-guide.js';
 import { buildSpecFromMatrix } from '../core/build-resolve.js';
 import { defCfg } from '../core/config-resolve.js';
 import { axisValueLabel, configCode, matrixAxes, optionExclusions, parseConfigCode } from '../core/build-lanes.js';
@@ -32,7 +32,6 @@ interface IntroBelt {
   meshes: THREE.Mesh[];
   rail: string[];
   final: string;
-  order: number;
   posed: number
 }
 interface ListenerRec {
@@ -210,7 +209,6 @@ function groupOfEntry(entry: BuilderRegistryEntry, key = ''): IntroGroup {
 }
 
 function collectIntroParts(choice: Record<string, string>, pageCount: number, center: THREE.Vector3, frameBox: THREE.Box3): { parts: IntroPart[]; belts: IntroBelt[]; carriage: THREE.Mesh | null; errors: string[] } {
-  const sequence = SEQUENCE_STATE.SEQ;
   indexRowGroups();
   applyCanonicalConfigureState();
   ST.scene.updateMatrixWorld(true);
@@ -225,24 +223,12 @@ function collectIntroParts(choice: Record<string, string>, pageCount: number, ce
   if (!visible.size || _box.isEmpty()) return { parts: [], belts: [], carriage: null, errors: ['the presentation build has no visible geometry'] };
   _box.getCenter(center);
   frameBox.copy(_box);
-  const beltInstances = new Map<SmartObjectInstance, IntroBelt>();
-  let order = 0;
-  visible.forEach(r => r.entry.smartObject?.instances.forEach((registered, instanceVi) => {
-    const smart = must(r.entry.smartObject, 'smartObject');
-    const instance = registered as unknown as SmartObjectInstance;
-    const meshes = r.meshes.filter(m => instance.meshes.includes(m));
-    if (!meshes.length) return;
-    let belt = beltInstances.get(instance);
-    if (!belt) {
-      const final = sequence ? smartObjectConfigureState(sequence, smart.stageId, smart.record, instance, instanceVi) : '';
-      const order0 = instance.stateOrder ? [...instance.stateOrder()] : [];
-      const cut = order0.indexOf(final);
-      belt = { instance, meshes: [], rail: cut >= 0 ? order0.slice(0, cut + 1) : order0.length ? order0 : [final], final, order: order++, posed: -2 };
-      beltInstances.set(instance, belt);
-    }
-    belt.meshes.push(...meshes);
-  }));
-  const belts = [...beltInstances.values()].sort((a, b) => a.order - b.order);
+  const belts: IntroBelt[] = [];
+  visible.forEach(({ entry: { smartObject: smart }, meshes }) => {
+    if (!smart) return;
+    const { instance } = smart, final = smartObjectConfigureState(smart.record, instance), states = [...instance.stateOrder?.() ?? []], cut = states.indexOf(final);
+    belts.push({ instance, meshes, rail: cut >= 0 ? states.slice(0, cut + 1) : states.length ? states : [final], final, posed: -2 });
+  });
   belts.forEach(b => poseBelt(b, 0));
   const parts: IntroPart[] = [];
   const counts = { rails: 0, hardware: 0, belts: 0, endstops: 0, zjoints: 0, cta: 0 };
@@ -259,7 +245,7 @@ function collectIntroParts(choice: Record<string, string>, pageCount: number, ce
       counts[group]++;
     });
   });
-  if (introDebug()) (globalThis as unknown as { __introParts?: string[] }).__introParts = [...visible].map(([key, r]) => [groupOfEntry(r.entry, key), key, r.entry.name || '', r.entry.sec || '', r.entry.vkey || ''].join('\t'));
+  if (introDebug()) (globalThis as unknown as { __introParts?: string[] }).__introParts = [...visible].map(([key, r]) => [groupOfEntry(r.entry, key), key, r.entry.name || ''].join('\t'));
   if (unboundKeys.length) console.warn('[Builder] introduction: ' + unboundKeys.length + ' occurrences bound to no row of any section the document names, shown as hardware: ' + unboundKeys.slice(0, 8).join(', '));
   console.debug('[Builder] introduction: ' + parts.length + ' parts (' + counts.rails + ' rails, ' + counts.hardware + ' hardware, ' + counts.belts + ' belt, ' + counts.endstops + ' endstop, ' + counts.zjoints + ' Z joint) in ' + pageCount + ' pages, ' + belts.length + ' belts routed in sequence, ' + JSON.stringify(choice) + (carriage ? '' : anchorPattern ? ', no part matches the anchor: the way in stands on the front face of the build' : ', no anchor: the way in stands on the front face of the build'));
   return { parts, belts, carriage, errors: [] };
@@ -449,9 +435,8 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
   let elevation = 0.42;
   let controlsWere = true;
   let groundWroteDepth: boolean | null = null;
-  let viewBuildWas: typeof MODEL_STATE.VIEW_BUILD = null;
-  let previewVariantWas: number | null = null;
-  let heldViewBuild = false;
+  let buildWas: typeof MODEL_STATE.BUILD = null;
+  let shownBuild: typeof MODEL_STATE.BUILD = null;
   let inputAt = 0;
   let debugFrames = 0;
   let lastColumnBox = '';
@@ -477,17 +462,19 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
       if (b && !el.classList.contains('on')) b.scrollTop = 0;
     });
   };
-  const applyViewBuild = (code: string): void => {
+  const showBuild = (build: typeof MODEL_STATE.BUILD): void => {
+    setModel('BUILD', build);
+    openGuideOfBuild();
+  };
+  const presentBuild = (code: string): void => {
     const spec = presentationSpec(code, choice);
-    if (spec) {
-      setModel('VIEW_BUILD', spec);
-      heldViewBuild = true;
-    }
+    if (!spec) return;
+    if (MODEL_STATE.BUILD !== shownBuild) buildWas = MODEL_STATE.BUILD;
+    showBuild(shownBuild = spec);
   };
   const restoreBuild = (): void => {
-    if (heldViewBuild) setModel('VIEW_BUILD', viewBuildWas);
-    heldViewBuild = false;
-    setCursor('previewVariant', previewVariantWas);
+    if (shownBuild && MODEL_STATE.BUILD === shownBuild) showBuild(buildWas);
+    shownBuild = buildWas = null;
   };
   const poseScene = (): void => {
     parts.forEach(p => placePart(p, state));
@@ -550,7 +537,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     }
   }
 
-  function showPage(index: number): void {
+  function turnTo(index: number): void {
     options.pages().forEach((el, i) => {
       el.classList.toggle('on', i === index);
       el.setAttribute('aria-hidden', i === index ? 'false' : 'true');
@@ -578,7 +565,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     const next = Math.max(0, Math.min(pages.length - 1, Math.round(index)));
     if (next === pageIndex) return;
     pageIndex = next;
-    showPage(next);
+    turnTo(next);
     applyScene();
   }
 
@@ -587,7 +574,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     choice[axis] = code;
     settleChoices();
     choice = { ...choice };
-    if (heldViewBuild || !MODEL_STATE.BUILD) applyViewBuild(options.presentationCode?.() || '');
+    if (shownBuild || !MODEL_STATE.BUILD) presentBuild(options.presentationCode?.() || '');
     const errors = collect();
     if (errors.length) console.warn('[Builder] introduction: ' + errors.join('; '));
     applyScene();
@@ -614,9 +601,6 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     closeNow = 0;
     thetaNow = 0;
     driftNow = 0;
-    heldViewBuild = false;
-    viewBuildWas = MODEL_STATE.VIEW_BUILD;
-    previewVariantWas = CURSOR_STATE.previewVariant;
     const code = options.presentationCode?.() || '';
     base = { ...(defCfg() as Record<string, string>), ...((MATRIX_STATE.MAT && code ? parseConfigCode(MATRIX_STATE.MAT, code) : null) || {}) };
     choice = {};
@@ -627,8 +611,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
       else if (from[axis] != null) choice[axis] = String(from[axis]);
     }));
     settleChoices();
-    applyViewBuild(code);
-    setCursor('previewVariant', null);
+    presentBuild(code);
     const errors = collect();
     if (errors.length) {
       restoreBuild();
@@ -654,7 +637,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
         syncOverflow();
       }
     });
-    showPage(0);
+    turnTo(0);
     applyScene();
     tick();
     const startPage = start?.page ? Math.max(0, Math.min(pages.length - 1, Math.floor(start.page))) : 0;
@@ -684,7 +667,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
       groundWroteDepth = null;
     }
     try {
-      if (activeBuild() && SEQUENCE_STATE.SEQ?.steps?.length) applyConsumerState(CURSOR_STATE.cur, CURSOR_STATE.t);
+      if (MODEL_STATE.BUILD && guidePages().length) showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     } catch (_) {}
     ST._resizeDirty = true;
     ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);

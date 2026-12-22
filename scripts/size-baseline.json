@@ -1,9 +1,9 @@
 {
-  "commentLines": 2,
-  "testFiles": 447,
+  "commentLines": 1,
+  "testFiles": 399,
   "mcpInstructionsBytes": 888,
   "mcpToolListJsonBytes": 21605,
-  "authoringGuideBytes": 9387,
+  "authoringGuideBytes": 9379,
   "rootDocumentsBytes": 6747,
   "weeds": 0
 }

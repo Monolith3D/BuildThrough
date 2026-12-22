@@ -183,7 +183,7 @@ test('path helpers, fnmatch, provenance stripping, leak detectors, forbidden pat
 
   // Forbidden bundle paths catch leading-dot files, uppercase suffixes, extensions, names, and path segments.
   assert.equal(deployPolicy.forbiddenBundlePathReason('./studio.html'), 'forbidden bundle file');
-  assert.equal(deployPolicy.forbiddenBundlePathReason('///core/stands-for-lint.js'), 'forbidden bundle file');
+  assert.equal(deployPolicy.forbiddenBundlePathReason('///studio.html'), 'forbidden bundle file');
   assert.equal(deployPolicy.forbiddenBundlePathReason('./.bak'), 'forbidden bundle suffix');
   assert.equal(deployPolicy.forbiddenBundlePathReason('.bak'), 'forbidden bundle suffix');
   assert.equal(deployPolicy.forbiddenBundlePathReason('core/foo.TEST.TS'), 'forbidden bundle suffix');

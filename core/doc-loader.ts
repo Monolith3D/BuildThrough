@@ -17,7 +17,6 @@ interface FetchApiOrStaticOptions {
   staticLabel?: string;
   apiFallbackError?: string;
   errorFallback?: string;
-  signal?: AbortSignal | undefined;
   captureIdentity?: boolean | undefined;
   checkBundle?: boolean;
   requireStaticOnHttp?: boolean;
@@ -35,7 +34,7 @@ export async function fetchApiOrStaticDoc(options: FetchApiOrStaticOptions): Pro
   let source: '' | 'api' | 'static' = '';
   if (options.apiUrl && !staticBundleId()) {
     try {
-      const r = await fetch(options.apiUrl, { cache: 'no-store', ...(options.signal ? { signal: options.signal } : {}) });
+      const r = await fetch(options.apiUrl, { cache: 'no-store' });
       if (r.ok) {
         const j = loadResponse(await r.json());
         if (j.ok) {
@@ -53,10 +52,9 @@ export async function fetchApiOrStaticDoc(options: FetchApiOrStaticOptions): Pro
   if (options.owns && !options.owns()) return { doc: null, failure, source: '', stale: true };
   const staticPath = options.staticPath;
   const needsStatic = options.acceptApi ? !options.acceptApi(doc) : !doc && (Boolean(failure) || Boolean(staticBundleId()));
-  if (needsStatic && staticPath && !options.signal?.aborted && (!options.checkBundle || !bundleLacksData(staticPath))) {
+  if (needsStatic && staticPath && (!options.checkBundle || !bundleLacksData(staticPath))) {
     try {
-      const fetcher = options.signal ? (path: RequestInfo | URL, init?: RequestInit) => fetch(path, { ...init, signal: options.signal || null }) : globalThis.fetch;
-      const r = await fetchData(staticPath, fetcher);
+      const r = await fetchData(staticPath);
       if (r.ok) {
         const sd = options.captureIdentity ? await readJsonSnapshot(r) : await r.json();
         if (!options.acceptStatic || options.acceptStatic(sd)) {

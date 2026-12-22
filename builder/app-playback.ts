@@ -4,13 +4,11 @@ import { ST } from '../core/state.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
-import { SEQUENCE_STATE } from '../core/state-sequence.js';
+import { currentPage } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
-import { applyConsumerMotionJobs, applyConsumerState, consumerStepTiming } from '../core/consumer-player.js';
-import { playbackMagazinePeerKeys } from '../core/playback-units.js';
+import { queuePeers, showJobs, showPage, spanOf } from '../core/page-player.js';
 import { captureRewind, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
 import { recordReach } from '../core/store.js';
-import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
 import { $ } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stepStill } from './app-island.js';
@@ -67,25 +65,26 @@ export function tickManualJobs(): boolean {
   }));
   if (!active.length) {
     syncStageTracker();
-    applyConsumerState(CURSOR_STATE.cur, CURSOR_STATE.t);
+    showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     if (!PLAYER_STATE.playing) {
       if (CURSOR_STATE.t >= 0.999) continueChain(1);
       else if (CURSOR_STATE.t <= 0.001) continueChain(-1);
     }
     return false;
   }
-  applyConsumerState(CURSOR_STATE.cur, CURSOR_STATE.t);
-  applyConsumerMotionJobs(CURSOR_STATE.cur, active);
+  showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
+  showJobs(CURSOR_STATE.cur, active);
   return true;
 }
 
 function launchManualUnit(unit: HighlightUnit | undefined, dir: number): boolean {
   if (!unit) return false;
-  const sp = PLAYER_STATE.annoSpan || 1, T = consumerStepTiming(CURSOR_STATE.cur);
+  const sp = PLAYER_STATE.annoSpan || 1, page = currentPage();
+  if (!page) return false;
   PLAYER_STATE.manualJobs.push({
-    step: CURSOR_STATE.cur, keys: playbackMagazinePeerKeys(CURSOR_STATE.cur, CURSOR_STATE.previewVariant, unit.keys),
+    step: CURSOR_STATE.cur, keys: queuePeers(page, unit.keys),
     highlightKeys: [...unit.keys], win: [unit.win[0], unit.win[1]], name: unit.name,
-    dir: dir < 0 ? -1 : 1, t0: performance.now(), dur: Math.max(1, T.dur || ((unit.win[1] - unit.win[0]) || 600)),
+    dir: dir < 0 ? -1 : 1, t0: performance.now(), dur: Math.max(1, page.ms || ((unit.win[1] - unit.win[0]) || 600)),
   });
   setProgress((dir < 0 ? unit.win[0] : unit.win[1]) / sp, { render: false });
   tickManualJobs();
@@ -110,7 +109,7 @@ function drawRewind(): void {
 
 function beginRewind(): void {
   if (!SURFACES_STATE.builderPreview) return;
-  const span = PLAYER_STATE.annoSpan || consumerStepTiming(CURSOR_STATE.cur).span || 1;
+  const span = PLAYER_STATE.annoSpan || spanOf(currentPage());
   const tt = CURSOR_STATE.t * span;
   const t = CURSOR_STATE.t;
   const longest = Math.max(0, ...PLAYER_STATE.hlUnits.filter((u: HighlightUnit) => u.win[0] < tt - 1).map((u: HighlightUnit) => Math.min(tt, u.win[1]) - u.win[0]));
@@ -124,12 +123,12 @@ function beginRewind(): void {
   })));
   if (!seen.size) return;
   const poses: RewindPose[] = [...seen].map(mesh => ({ mesh, p0: mesh.position.clone(), q0: mesh.quaternion.clone(), p1: new THREE.Vector3(), q1: new THREE.Quaternion() }));
-  applyConsumerState(CURSOR_STATE.cur, 0);
+  showPage(CURSOR_STATE.cur, 0);
   poses.forEach(p => {
     p.p1.copy(p.mesh.position);
     p.q1.copy(p.mesh.quaternion);
   });
-  applyConsumerState(CURSOR_STATE.cur, t);
+  showPage(CURSOR_STATE.cur, t);
   rewindPoses = poses.filter(p => p.p0.distanceToSquared(p.p1) > 1e-10 || p.q0.angleTo(p.q1) > 1e-6);
   rewindStart = performance.now();
   drawRewind();
@@ -143,7 +142,7 @@ export function beginPlay(dir = 1, speed = 1): void {
   setPlayer('playing', true);
   setPlayer('paused', false);
   setPlayer('playDir', dir < 0 ? -1 : 1);
-  setPlayer('playSpan', (PLAYER_STATE.animOn ? consumerStepTiming(CURSOR_STATE.cur).span : 1) / (speed || 1));
+  setPlayer('playSpan', (PLAYER_STATE.animOn ? spanOf(currentPage()) : 1) / (speed || 1));
   setPlayer('playStart', performance.now() - (PLAYER_STATE.playDir > 0 ? CURSOR_STATE.t : (1 - CURSOR_STATE.t)) * PLAYER_STATE.playSpan);
   updatePlayLabel();
   invalidate();
@@ -367,7 +366,7 @@ function stepPreview(dir: number): void {
   }
   if (CURSOR_STATE.t > 0.001) {
     const { sp, u } = findSubstepUnit(-1);
-    const step = SEQUENCE_STATE.SEQ?.steps?.[CURSOR_STATE.cur];
+    const marked = currentPage()?.marks.some(mark => mark.faces.length);
     if (!PLAYER_STATE.animOn) {
       if (u) {
         setProgress(Math.max(0, u.win[0] / sp));
@@ -375,14 +374,14 @@ function stepPreview(dir: number): void {
       }
       setProgress(0);
       if (continueChain(-1)) return;
-      if (stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD)) {
+      if (marked) {
         const prev = adjacentPreviewStep(-1);
         if (prev != null) rewindIntoStep(prev);
       }
       return;
     }
     if (launchManualUnit(u, -1)) return;
-    if (stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD)) {
+    if (marked) {
       setProgress(0);
       const prev = adjacentPreviewStep(-1);
       if (prev != null) rewindIntoStep(prev);

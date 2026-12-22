@@ -1,9 +1,9 @@
 import { cameraOf, coverChoices, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
 import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, nearestCoverViews, nearestGizmoViews, storedRotation, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
-import type { CameraView } from '../../core/view-link.js';
+import type { CameraView } from '../sequence/view-link.ts';
 import { into } from './util.ts';
 import '../builder_contexts.ts';
-const { mirrorViewAcrossYZ, orientationLinkStatus, resolveCoverView, resolveStepViewDetails } = await import('../../core/view-link.js');
+const { mirrorViewAcrossYZ, orientationLinkStatus, resolveCoverView, resolveStepViewDetails } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 type ViewHolder = { view?: unknown };

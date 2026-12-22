@@ -1,106 +1,81 @@
-// The legend of a tensioner stage, as the audit found it: "Insert a temporary
-// guide" printed "1x Custom 24mm standoff" twice for its one guide, once as the copy the step reveals and once as the
-// unit it moves, and "Build the second tensioner" named its copy "Temporary duplicate · Tensioners ×1". The real
-// copy rows (core/narration-duplicates.ts narrationCalloutRows), the real names (core/callout-name.ts) and the real
-// legend rows (core/stage-tracker.ts) run here on a stage shaped like that one: four configurations' guides of which
-// this build admits one, and a whole-tensioner copy standing for the left tensioner's own parts.
+// The legend of a tensioner stage, as the audit found it: "Insert a temporary guide" printed "1x Custom 24mm standoff"
+// twice for its one guide, once as the copy the page reveals and once as the unit it moves, and "Build the second
+// tensioner" named its copy "Temporary duplicate". The rows the reader gets are read here, from the real tracker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { must } from '../core/checked.js';
-import type { TimelineSequence } from '../core/stage-timeline.js';
+import { registerHooks } from 'node:module';
+import { at } from '../core/checked.js';
+import type { Guide, GuideCopy } from '../core/guide.js';
 
-globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
+globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
+const STUBS: Record<string, string> = {
+  './app.js': 'export const $=()=>null;export const readerSurfaces={buildMembers:()=>globalThis.trackerPages(),stageMembersBefore:()=>[],loadDeliverables:async()=>null};',
+  './bom-preview.js': 'export const openPartDialog=()=>{};', './app-island.js': 'export const revealTrackerRows=()=>{},stageEndReducedMotion=()=>true;',
+};
+registerHooks({ resolve(specifier, context, next) {
+  const source = context.parentURL?.includes('/builder/app-tracker.') ? STUBS[specifier] : undefined;
+  return source ? { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true } : next(specifier, context);
+} });
+const { guideOf, openTestGuide } = await import('../core/guide.support.ts');
+const { pages } = await import('../core/state-guide.js');
+const { setModel } = await import('../core/state-model.js');
+const { setBuilderDocs } = await import('../core/state-builder-docs.js');
+const { setSurfaces } = await import('../core/state-surfaces.js');
+const { copyRows } = await import('../core/copies.js');
+const { builderCalloutName, manualPartName } = await import('../core/callout-name.js');
+const { setPartNames } = await import('../core/part-names.js');
+const { trackerLegendCopies, trackerLegendRows } = await import('../core/stage-tracker.js');
+const { trackerIntroducedRows, trackerKeysContents } = await import('./app-tracker.js');
+Object.assign(globalThis, { trackerPages: () => pages().map(page => page.index) });
+setSurfaces('builderPreview', true);
 
-const { MODEL_STATE, setModel }=await import('../core/state-model.js');
-const { SEQUENCE_STATE, setSequence, nextSeqRev }=await import('../core/state-sequence.js');
-const { narrationCalloutRows }=await import('../core/narration-duplicates.js');
-const { builderCalloutName, manualPartName }=await import('../core/callout-name.js');
-const { partNamesDocument, setPartNames }=await import('../core/part-names.js');
-const { trackerLegendCopies, trackerLegendRows }=await import('../core/stage-tracker.js');
+const registry = (parts: Record<string, string>, copies: Record<string, string[]> = {}): void => {
+  setModel('registry', new Map<string, unknown>([
+    ...Object.entries(parts).map(([key, comp]): [string, unknown] => [key, { meshes: [], comp, occId: key.slice(4) }]),
+    ...Object.entries(copies).map(([id, sources]): [string, unknown] => ['tmpdup|' + id, { meshes: [], name: 'Temporary duplicate', narrationOnly: true, narrationSourceKeys: sources }]),
+  ]) as never);
+};
 
-const FIRST=['occ|t1_body','occ|t1_bearing','occ|t1_screw'];   // the tensioner the stage builds
-const TWIN=['occ|t2_body','occ|t2_bearing','occ|t2_screw'];    // the left tensioner the copy stands for
-const GUIDES=['occ|guide_a','occ|guide_b','occ|guide_c','occ|guide_d'];
-
-function stage(carts: unknown[]): TimelineSequence{
-  return {timelineVersion:1,groups:[{id:'grp_left_tensioner',name:'Left tensioner parts',members:TWIN}],roleGroup:{},carts,
-    steps:[{key:'tensa_s03',stageId:'tensioners',title:'Insert a temporary guide'},{key:'tensa_s11',stageId:'tensioners',title:'Build the second tensioner'},{key:'xytl_s01b',stageId:'belts'}],
-    stageOrder:['tensioners','belts'],
-    stageTimelines:{
-      tensioners:{segments:[{stepKey:'tensa_s03'},{stepKey:'tensa_s11'}],narrationDuplicates:[
-        ...GUIDES.map((source,i)=>({id:'duplicate_'+String(i+2),sourceTarget:source,createdAtStepKey:'tensa_s03',copies:1,offset:[0,0,29]})),
-        {id:'duplicate_6',sourceTarget:'stage-built',createdAtStepKey:'tensa_s11',copies:1,offset:[0,0,-50],standsFor:TWIN},
-      ]},
-      belts:{segments:[{stepKey:'xytl_s01b'}]},
-    }} as unknown as TimelineSequence;
+/** The rows a page draws: the copies it keeps, then what moves. */
+function legendFor(index: number): string[] {
+  const page = at(pages(), index), legend = trackerLegendRows(page.moving.length ? [{ name: builderCalloutName(page, page.moving), count: 1, keys: page.moving, assembly: false }] : []);
+  return [...trackerLegendCopies(copyRows(page, manualPartName), legend).map(row => row.count + ' ' + row.name), ...legend.map(row => `${String(row.count)}x ${row.name}`)];
 }
 
-function registry(){
-  const part=(comp: string)=>({meshes:[],members:new Set([0]),comp});
-  const copy=(id: string,sources: string[],label: string)=>({meshes:[],members:new Set([0]),narrationOnly:true,name:label,narrationPatternId:id,narrationStageId:'tensioners',narrationSourceKeys:sources});
-  return new Map<string,unknown>([
-    ...[...FIRST,...TWIN].map((key):[string,unknown]=>[key,part(key.endsWith('body')?'9mm Tensioner A':key.endsWith('bearing')?'F695 flanged bearing':'M3x8 FHCS')]),
-    ...GUIDES.map((key):[string,unknown]=>[key,part('Custom M3x24mm standoff (5mm OD, F-F threads)')]),
-    ...GUIDES.map((source,i):[string,unknown]=>['tmpdup|duplicate_'+String(i+2),copy('duplicate_'+String(i+2),[source],'Temporary duplicate · Custom M3x24 standoff ×1')]),
-    ['tmpdup|duplicate_6',copy('duplicate_6',FIRST,'Temporary duplicate · Tensioners ×1')],
+test('the temporary guide is one legend row, and the second tensioner is named as the tensioner it is', () => {
+  const first = ['occ|body', 'occ|bearing'], twin = ['occ|body2', 'occ|bearing2'], guides = ['occ|guide_a', 'occ|guide_b'];
+  setPartNames({ version: 1, names: {}, callouts: { 'Custom M3x24mm standoff': 'Custom 24mm standoff' } });
+  registry({ ...Object.fromEntries([...first, ...twin].map(key => [key, key.slice(4)])), ...Object.fromEntries(guides.map(key => [key, 'Custom M3x24mm standoff'])) }, { a: [at(guides, 0)], b: [at(guides, 1)], second: first });
+  const guide = guideOf([
+    { id: 'guide', stage: 'Tensioners', opens: first, shows: [...first, 'tmpdup|a', 'tmpdup|b'] },
+    { id: 'second', stage: 'Tensioners', shows: [...first, 'tmpdup|second'], moving: ['tmpdup|second'] },
   ]);
-}
-
-/** The legend renderInstalls draws (builder/app-highlight.ts): the copy rows it keeps, then the motion rows. */
-function legendFor(seq: TimelineSequence,index: number,admitted: (key: string)=>boolean,moving: string[]){
-  const units=moving.length?[{name:builderCalloutName(seq,index,moving),count:1,keys:moving,assembly:false}]:[];
-  const legend=trackerLegendRows(units);
-  const copies=trackerLegendCopies(narrationCalloutRows(seq,index,manualPartName,admitted),legend);
-  return [...copies.map(row=>row.count+' '+row.name),...legend.map(row=>String(row.count)+'x '+row.name)];
-}
-
-test('the temporary guide is one legend row, and the second tensioner is named as the tensioner it is', ()=>{
-  const previous={sequence:SEQUENCE_STATE.SEQ,registry:MODEL_STATE.registry,build:MODEL_STATE.BUILD,view:MODEL_STATE.VIEW_BUILD,partNames:partNamesDocument()};
-  try{
-    setPartNames({version:1,names:{},callouts:{'Custom M3x24mm standoff (5mm OD, F-F threads)':'Custom 24mm standoff'}});
-    setModel('registry',registry() as never);
-    setModel('BUILD',null); setModel('VIEW_BUILD',null);
-    const seq=stage([{id:'cart_left_tensioner',label:'Left tensioner',history:[{step:'xytl_s01b',add:['grp_left_tensioner']}]}]);
-    setSequence('SEQ',seq); nextSeqRev();
-
-    // Insert a temporary guide: this build admits one of the four guides, and the step moves it.
-    assert.deepEqual(legendFor(seq,0,key=>key==='tmpdup|duplicate_4',['tmpdup|duplicate_4']),['1x Custom 24mm standoff'],'one guide, one row');
-
-    // Build the second tensioner: nothing moves, and its copy reads as the unit its twin becomes.
-    assert.deepEqual(legendFor(seq,1,()=>true,[]),['1x Left tensioner'],'the stage list names the twin "Left tensioner" once it is installed, and so does its copy');
-
-    // With no cart that is that unit, the copy reads as how many real parts it stands for here, as a mixed unit does.
-    const uncarted=stage([]);
-    setSequence('SEQ',uncarted); nextSeqRev();
-    assert.deepEqual(legendFor(uncarted,1,()=>true,[]),['1x 3 parts']);
-    // Never the editor's own label.
-    assert.ok(![...legendFor(uncarted,1,()=>true,[]),...legendFor(uncarted,0,()=>true,['tmpdup|duplicate_4'])].some(row=>row.includes('Temporary duplicate')));
-    assert.equal(MODEL_STATE.registry.get('tmpdup|duplicate_6')?.name,'Temporary duplicate · Tensioners ×1','the editor keeps its own label');
-  }finally{
-    setSequence('SEQ',previous.sequence); nextSeqRev(); setModel('registry',previous.registry);
-    setModel('BUILD',previous.build); setModel('VIEW_BUILD',previous.view); setPartNames(previous.partNames);
-  }
+  const list = (keys: string[]) => guide.lists.push(keys.map(key => { const known = guide.parts.indexOf(key); return known < 0 ? guide.parts.push(key) - 1 : known; })) - 1;
+  const copy = (id: string, page: number, of: string[], fields: Partial<GuideCopy> = {}): GuideCopy => ({ id, of: list(of), stage: 0, page, copies: 1, offset: [0, 0, 9], ...fields });
+  const second = { standsFor: list(twin) };
+  const withCopies = (title: Partial<GuideCopy>): Guide => ({ ...guide, copies: [copy('a', 0, [at(guides, 0)]), copy('b', 0, [at(guides, 1)]), copy('second', 1, first, { ...second, ...title })] });
+  openTestGuide(withCopies({ title: 'Left tensioner' }), key => key !== at(guides, 1));
+  assert.deepEqual(legendFor(0), ['1x Custom 24mm standoff'], 'this build has one of the two guides, and the page moves it');
+  assert.deepEqual(legendFor(1), ['1x Left tensioner']);
+  openTestGuide(withCopies({}), key => key !== at(guides, 1));
+  assert.deepEqual(legendFor(1), ['1x 2 parts'], 'without a name it reads as how many real parts it stands for');
+  setPartNames(null);
 });
 
-test('the Builder legend keeps the copy rows its motion rows do not already hold', ()=>{
-  const source=readFileSync(new URL('./app-highlight.ts',import.meta.url),'utf8');
-  const render=must(source.match(/function renderInstalls\(host: HTMLElement, units: readonly HighlightUnit\[\]\): number \{[\s\S]*?\n\}/)?.[0],'renderInstalls');
-  assert.match(render,/const legend\s*=\s*trackerLegendRows\(units\.map\(/,'the motion rows come from trackerLegendRows');
-  assert.match(render,/trackerLegendCopies\(narrationCalloutRows\(SEQUENCE_STATE\.SEQ,\s*CURSOR_STATE\.cur,\s*manualPartName,\s*[^\n]*\),\s*legend\)\.forEach\(/,'the copy rows are filtered against them');
-  assert.ok(render.indexOf('trackerIntroducedRows(')<render.indexOf('trackerLegendCopies(')&&render.indexOf('trackerLegendCopies(')<render.indexOf('legend.forEach('),'introduced parts, then copies, then what moves, as before');
-});
-
-// A FI build, "Fit the flap's split upright": the flap brings a split upright a copy taught into sight whole, so its
-// pieces were the step's introduced parts and the legend listed them one by one ("1x M3 nut | 1x Upright B |
-// 1x Upright A | 1x M3X16 SHCS | 1x Bond tape rail"). The compiler names that unit on the step's cart entry
-// (tests/server/joins_manuals.test.ts), and the legend reads it there.
-test('the Builder legend names an introduced whole unit by its result and opens it to its parts', ()=>{
-  const tracker=readFileSync(new URL('./app-tracker.ts',import.meta.url),'utf8');
-  const rows=must(tracker.match(/export function trackerIntroducedRows\(index: number\): TrackerIntroducedRow\[\] \{[\s\S]*?\n\}/)?.[0],'trackerIntroducedRows');
-  assert.match(rows,/trackerAppearingUnits\(introduced,\s*trackerUnitsBefore\(index\)\)/,'whole units come from the graph units as they stood before the step');
-  assert.match(rows,/trackerStepCartName\(index,\s*unit\.id\)\s*\|\|\s*trackerCartLabel\(unit\.id\)/,'named as the step names its cart, else by the cart');
-  assert.ok(rows.indexOf('whole.units.forEach(')<rows.indexOf('whole.rest.forEach('),'the units first, then every other part by its BOM item, as before');
-  const source=readFileSync(new URL('./app-highlight.ts',import.meta.url),'utf8');
-  assert.match(source,/if\s*\(row\.assembly\)\s*trackerAttachContents\(el,\s*\(\)\s*=>\s*trackerKeysContents\(row\.keys\),\s*'intro:'/,'the unit row opens to what it is made of');
+test('a unit that comes into sight whole is one row with its result, opened to its parts, before every other part', () => {
+  const split = ['occ|nut', 'occ|side'], parts = { 'occ|flap': 'Flap', 'occ|nut': 'M3 nut', 'occ|side': 'Upright', 'occ|clip_a': 'Clip', 'occ|clip_b': 'Clip' };
+  registry(parts);
+  setBuilderDocs('_deliv', { bom: { schemaVersion: 1, data: [...new Set(Object.values(parts))].map(name => ({ name, componentId: name })), occurrences: Object.fromEntries(Object.entries(parts).map(([key, item]) => [key.slice(4), { item }])) } });
+  const guide = guideOf([
+    { id: 'taught', stage: 'S', shows: ['occ|flap'] },
+    { id: 'fit', stage: 'S', opens: ['occ|flap', 'occ|clip_a', ...split, 'occ|clip_b'], shows: ['occ|flap', 'occ|clip_a', ...split, 'occ|clip_b'], moving: ['occ|flap'] },
+  ]);
+  const of = guide.lists.push(split.map(key => guide.parts.indexOf(key))) - 1;
+  guide.carts.push({ id: 'split', name: 'Split upright', unit: true, at: [[0, of, null]] });
+  openTestGuide(guide);
+  const rows = () => trackerIntroducedRows(1).map(({ name, count, assembly }) => [name, count, assembly]);
+  assert.deepEqual(rows(), [['Split upright', 1, true], ['Clip', 2, false]]);
+  assert.deepEqual(trackerKeysContents(split).map(row => [row.count, row.name]), [[1, 'M3 nut'], [1, 'Upright']]);
+  at(guide.pages, 1).sets = [{ id: 'split', of, name: 'Flap upright', cart: true }];
+  assert.deepEqual(rows()[0], ['Flap upright', 1, true], 'the name the page gives it comes first');
 });

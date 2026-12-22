@@ -133,7 +133,7 @@ test('expected boot assets', () => {
     matrix:'variants/projects/alpha/decision_matrix.json', sceneLibraries:['variants/projects/alpha/scene.glb'],
     modelChunks:{'variants/projects/alpha/big.glb':['variants/projects/alpha/big.0.bin', 'variants/projects/alpha/big.1.bin']},
   });
-  const keys=expectedBootAssetKeys(ds, 'builder', true);
+  const keys=expectedBootAssetKeys(ds, true);
   for(const key of [GLB, 'variants/projects/alpha/shared.part1.bin', MANIFEST, 'variants/projects/alpha/appearances.json',
     'variants/projects/alpha/material_bindings.json', 'variants/projects/alpha/face_groups.json', 'variants/projects/alpha/smart_objects.json',
     'variants/_builder_project/alpha.json', 'variants/_builder_copy/alpha.json', 'variants/_look/alpha.json', 'variants/_sequence/alpha.json',
@@ -142,21 +142,7 @@ test('expected boot assets', () => {
   for(const key of ['variants/projects/alpha/thumbnail.jpg', 'variants/projects/alpha/derived/bom.json', 'variants/projects/alpha/derived/provenance.json',
     'variants/_forms/alpha.json', 'variants/_configure/alpha.json'])
     assert.ok(!keys.has(key), 'boot never waits for '+key);
-  assert.ok(!expectedBootAssetKeys(ds, 'about', true).has('variants/projects/alpha/decision_matrix.json'), 'About does not load the decision tree');
-  assert.ok(!expectedBootAssetKeys(ds, 'builder', false).has('variants/_sequence/alpha.json'), 'a local page reads its guide from the server');
-  const { instanced: _instanced, ...flat }=ds;
-  assert.ok(!expectedBootAssetKeys(datasetRow(flat), 'builder', true).has(GLB), 'a non-instanced project boots without the mesh library');
-});
-
-test('a static Configure boot waits for the assembled preview, not the guide', () => {
-  const ds=datasetRow({base:'variants/projects/alpha/', seq:'alpha', manifest:MANIFEST});
-  const config=expectedBootAssetKeys(ds, 'config', true, 'alpha_ds');
-  assert.ok(config.has('variants/_configure/alpha_ds.json'), 'Configure waits for its assembled preview');
-  assert.ok(!config.has('variants/_sequence/alpha.json'), 'Configure never loads the guide');
-  assert.ok(expectedBootAssetKeys(ds, 'config', true).has('variants/_configure/alpha.json'), 'the preview key falls back to the guide name');
-  const builder=expectedBootAssetKeys(ds, 'builder', true, 'alpha_ds');
-  assert.ok(builder.has('variants/_sequence/alpha.json'), 'the guide view waits for the guide');
-  assert.ok(![...builder].some(key=>key.startsWith('variants/_configure/')), 'the guide view never loads the assembled preview');
+  assert.ok(!expectedBootAssetKeys(ds, false).has('variants/_sequence/alpha.json'), 'a local page reads its guide from the server');
 });
 
 test('a payload seeds the bar before bytes arrive, without backwards jumps', () => {

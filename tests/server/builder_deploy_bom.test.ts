@@ -63,7 +63,7 @@ test('the bundle carries a BOM with a non-empty occurrence map', async () => {
     const out = path.join(root, 'out');
     packager.packagerConfig.ROOT = root;
     packager.packagerHooks.datasetPaths = () => fake;
-    const copied = packager.copyProjectData(out, registry, { bundleSettings: {} });
+    const copied = await packager.copyProjectData(out, registry, { bundleSettings: {} });
     assert.ok(copied.includes(BASE + 'derived/bom.json'), 'the BOM must reach the bundle');
     const shipped = JSON.parse(fs.readFileSync(path.join(out, BASE, 'derived', 'bom.json'), 'utf8')) as BomDoc;
     assert.ok(Object.keys(shipped.occurrences ?? {}).length, 'the deployed BOM lost its occurrence map, which is what the stage tracker reads');

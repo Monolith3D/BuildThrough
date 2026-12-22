@@ -143,7 +143,3 @@ export const jsonSourceHash = (value: unknown): Promise<string | null> => value 
 export function setJsonSourceHash(value: unknown, hash: unknown): void {
   if (value && typeof value === 'object' && typeof hash === 'string' && HEX64.test(hash)) sourceHashes.set(value, Promise.resolve(hash));
 }
-export function copyJsonSourceHash(source: object, target: object): void {
-  const hash = sourceHashes.get(source);
-  if (hash) sourceHashes.set(target, hash);
-}

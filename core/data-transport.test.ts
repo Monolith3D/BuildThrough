@@ -41,22 +41,22 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   const { setModel }=await import('./state-model.js');
   const { setProject }=await import('./state-project.js');
   const { SETTINGS_STATE }=await import('./state-settings.js');
-  const { datasetRow }=await import('./state-doubles.support.ts');
+  const { datasetRow, listGuide }=await import('./state-doubles.support.ts');
   const { loadBuilderSettings }=await import('./builder-settings.js');
   const { loadBuilderProject }=await import('./builder-project.js');
   const { loadBuilderCopy }=await import('./builder-copy.js');
   const { loadForm }=await import('./form.js');
-  const { fetchSequenceDoc, sequenceDocValid }=await import('./sequence-storage.js');
+  const { fetchGuide }=await import('./guide-load.js');
   const { fetchProjectPayload }=await import('./project-payload.js');
   const { isPhaseSurfaceAvailable }=await import('./phase-surfaces.js');
   setProject('DS', datasetRow({seq:'sample',project:'sample'}));
   const project={version:1,sourceRevision:5,geometryRoles:{},geometryMeta:{},geometryAppearances:{},phases:{}};
-  const sequence={version:1,_rev:2,seq:{steps:[]}};
+  const guide=listGuide({});
   const documents: Record<string,unknown>={
     'variants/_settings/builder.json':{version:1,_rev:4,projectAvailability:{sample:true},phaseSurfaces:{sample:{'builder.introduction':false}}},
     'variants/_builder_project/sample.json':project,
     'variants/_builder_copy/sample.json':{version:1,_rev:3,records:{title:{title:'Sample'}}},
-    'variants/_sequence/sample.json':sequence,
+    'variants/_sequence/sample.json':guide,
     'variants/_forms/sample.json':{version:1,_rev:1,questions:[]},
   };
   globalThis.fetch=(async (url: string,options: RequestInit)=>{
@@ -79,30 +79,16 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   await loadForm();
   assert.equal(BUILDER_DOCS_STATE._formLoadStatus.reason,'loaded-static');
   assert.equal(BUILDER_DOCS_STATE._formLoadStatus.blocksSave,false);
-  const loaded=await fetchSequenceDoc('sample',{surface:'builder'});
-  assert.equal(loaded.doc,sequence);
-  assert.equal(loaded.staticFallback,true);
-  assert.equal(loaded.failure,'');
-  assert.equal(sequenceDocValid(loaded.doc),true);
+  assert.deepEqual(await fetchGuide('sample'),{guide,failure:'',staticFallback:true});
   assert.equal(calls.length,5);
 
-  // Cancelling a local guide read must not start its static fallback.
-  delete document.documentElement.dataset.builderBundle;
-  let abortedCalls=0;
-  const aborted=new AbortController();aborted.abort();
-  const priorFetch=globalThis.fetch;
-  globalThis.fetch=(async(_url: string,{signal}: {signal: AbortSignal})=>{abortedCalls++;signal.throwIfAborted();}) as unknown as typeof globalThis.fetch;
-  assert.ok((await fetchSequenceDoc('sample',{surface:'builder',signal:aborted.signal})).failure);
-  assert.equal(abortedCalls,1);
-  globalThis.fetch=priorFetch;
-  document.documentElement.dataset.builderBundle=id;
   documents['variants/_builder_project/sample.json']={...project,sourceRevision:-1};
   await assert.rejects(loadBuilderProject(),/missing or invalid/);
   documents['variants/_builder_copy/sample.json']={invalid:true};
   await loadBuilderCopy();
   assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave,true);
   globalThis.fetch=(async()=>({ok:false,status:404})) as unknown as typeof globalThis.fetch;
-  assert.match((await fetchSequenceDoc('sample')).failure,/404/);
+  assert.match((await fetchGuide('sample')).failure,/404/);
 
   await fetchProjectPayload('variants/projects/sample/',(async (url: string,options: RequestInit)=>{
     assert.equal(url,`variants/projects/sample/payload.json?v=${id}`);
@@ -132,7 +118,7 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   assert.equal(SETTINGS_STATE.MATERIAL_REFERENCE_DOC,look);
 
   // Each static JSON URL follows its bytes, not unrelated release changes.
-  const jsonBytes=JSON.stringify(sequence),hash=createHash('sha256').update(jsonBytes).digest('hex');
+  const jsonBytes=JSON.stringify(guide),hash=createHash('sha256').update(jsonBytes).digest('hex');
   const sri='sha256-'+createHash('sha256').update(jsonBytes).digest('base64');
   const file='variants/_sequence/sample.json';
   function mappedDocument(files: unknown,version=1){
@@ -149,9 +135,9 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   assert.equal(dataResourceURL('toString'),'toString?v='+'b'.repeat(64),'only own manifest keys are identities');
   globalThis.fetch=(async(url: string,options: RequestInit)=>{
     assert.equal(url,file+'?v='+hash);assert.deepEqual(options,{cache:'default',integrity:sri});
-    return {ok:true,json:async()=>sequence};
+    return {ok:true,json:async()=>guide};
   }) as unknown as typeof globalThis.fetch;
-  assert.equal((await fetchSequenceDoc('sample')).doc,sequence,'real sequence loader uses byte verification');
+  assert.equal((await fetchGuide('sample')).guide,guide,'the guide is read with byte verification');
   await assert.rejects(fetchData(file,async()=>{throw new TypeError('integrity mismatch');}),/Reload the current release/);
   const abort=new DOMException('cancelled','AbortError');
   await assert.rejects(fetchData(file,async()=>{throw abort;}),error=>error===abort);

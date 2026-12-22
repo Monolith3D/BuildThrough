@@ -1,7 +1,6 @@
 import { syncCameraLayers } from '../core/project-plugins.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
-import { CURSOR_STATE } from '../core/state-cursor.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
 import { must } from '../core/checked.js';
 import { builderPixelRatio } from '../core/scene.js';
@@ -65,7 +64,7 @@ function refitForComposition(): void {
       refitConfigureHome();
       return;
     }
-    if (SURFACES_STATE.builderPreview) fitStagePreview(CURSOR_STATE.previewVariant); else fitAll();
+    if (SURFACES_STATE.builderPreview) fitStagePreview(); else fitAll();
   } catch (_) {}
 }
 

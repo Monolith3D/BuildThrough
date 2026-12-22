@@ -32,17 +32,17 @@ test('the incremental stage covers stop and give the live step back when the pro
     setProject('DS', datasetRow({ seq: 'one' }));
     const calls: string[] = [], waits: (() => void)[] = [];
     const cache: Cache = { thumbs: {}, running: true, complete: false, error: '', onUpdate: null };
-    const cursor = { cur: 7, previewVariant: 2 };
+    const cursor = { cur: 7 };
     const capture = runInNewContext('(' + shipped('./consumer-thumbs.js', 'captureIncrementally') + ')', {
       projectLease, Error, String, console, setTimeout,
       ST: { _thumbCache: cache },
       SURFACES_STATE: { builderOn: true, builderPreview: false, configOn: false },
       CURSOR_STATE: cursor,
       nextTask: () => new Promise<void>(resolve => { waits.push(resolve); }),
-      beginCapture: () => { calls.push('begin'); return { vi: 0, sCur: 3, oldPv: 1 }; },
+      beginCapture: () => { calls.push('begin'); return { sCur: 3 }; },
       stageJobs: () => [{ g: 'a' }, { g: 'b' }],
       captureJob: (_session: unknown, job: { g: string }) => { calls.push('capture:' + job.g); return job.g + '.jpg'; },
-      endCapture: (_session: unknown, step: number, preview: number | null) => { calls.push('end:' + step + ':' + preview); },
+      endCapture: (_session: unknown, step: number) => { calls.push('end:' + step); },
     }) as (cache: Cache) => Promise<void>;
     const done = capture(cache);
     const release = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); const next = waits.shift(); if (next) next(); for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -52,9 +52,9 @@ test('the incremental stage covers stop and give the live step back when the pro
     await release(); await release();
     await done;
     const expected = {
-      never: ['begin', 'capture:a', 'capture:b', 'end:3:1'],
+      never: ['begin', 'capture:a', 'capture:b', 'end:3'],
       start: [],
-      between: ['begin', 'capture:a', 'end:7:2'],
+      between: ['begin', 'capture:a', 'end:7'],
     }[replaceAt];
     assert.deepEqual(calls, expected, 'project replaced: ' + replaceAt);
     assert.equal(cache.running, false, 'the capture never stays marked running');

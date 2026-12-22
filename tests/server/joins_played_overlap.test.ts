@@ -26,7 +26,7 @@ const lerp = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a
 function rig(a: { from: Vec3; to: Vec3; window?: [number, number] }, b: { from: Vec3; to: Vec3; window?: [number, number] }): PlayedRig {
   const at = (m: typeof a, t: number): Vec3 => { const [s, e] = m.window ?? [0, 1]; return lerp(m.from, m.to, Math.min(1, Math.max(0, (t - s) / (e - s)))); };
   return {
-    steps: () => [{ key: 'js_step' }],
+    steps: () => [stepAt('js_step')],
     admits: () => true,
     scene: () => ({ start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] }),
     measurable: () => true,
@@ -34,6 +34,8 @@ function rig(a: { from: Vec3; to: Vec3; window?: [number, number] }, b: { from: 
   };
 }
 const read = (r: PlayedRig) => readPlayedOverlaps(r, id => id === 'cube' ? tree : null, library, ['C'], new Map([['js_step', 'join']]), key => key.slice(4));
+
+const stepAt = (key: string) => ({ key, title: key, stage: 'st', follows: false });
 
 test('two parts played through each other in one step are reported with their depth and instant', () => {
   // a seats from below, b crosses its path in a later slot while a is already home.
@@ -74,7 +76,7 @@ test('a colliding configuration sharing the same movers as an earlier clear conf
   const clearRig = rig({ from: [0, -30, 0], to: [0, 0, 0], window: [0.5, 1] }, { from: [-40, 4, 0], to: [40, 4, 0], window: [0, 0.5] });
   const collideRig = rig({ from: [0, -30, 0], to: [0, 0, 0], window: [0, 0.5] }, { from: [-40, 4, 0], to: [40, 4, 0], window: [0.5, 1] });
   const multi: PlayedRig = {
-    steps: () => [{ key: 'js_step' }],
+    steps: () => [stepAt('js_step')],
     admits: () => true,
     scene: () => ({ start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] }),
     measurable: () => true,
@@ -119,7 +121,7 @@ test('a sub-rounding matrix difference that turns a clear configuration into a c
   };
   const win = (from: Vec3, to: Vec3, [s, e]: [number, number], t: number): Vec3 => lerp(from, to, Math.min(1, Math.max(0, (t - s) / (e - s))));
   const multi: PlayedRig = {
-    steps: () => [{ key: 'js_step' }],
+    steps: () => [stepAt('js_step')],
     admits: () => true,
     scene: () => ({ start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] }),
     measurable: () => true,
@@ -145,7 +147,7 @@ test('readPlayedOverlaps filters by keys/admits/measurable, ranks multi-pair and
   // Step 2 has a milder collision (~1.5 mm) so step 1 must rank above step 2.
   const win = (from: Vec3, to: Vec3, [s, e]: [number, number], t: number): Vec3 => lerp(from, to, Math.min(1, Math.max(0, (t - s) / (e - s))));
   const multiStep: PlayedRig = {
-    steps: () => [{ key: 'js_mild' }, { key: 'js_severe' }, { key: 'js_unadmitted' }, { key: 'js_single' }],
+    steps: () => ['js_mild', 'js_severe', 'js_unadmitted', 'js_single'].map(stepAt),
     admits: (_c, i) => i !== 2,
     scene: (_c, i) => i === 3
       ? { start: ['occ|a'], finish: ['occ|a'], moving: ['occ|a'] }

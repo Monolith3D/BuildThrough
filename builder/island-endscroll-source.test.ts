@@ -34,10 +34,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { at, must } from '../core/checked.js';
 import { builderAppSource } from './app-source.support.ts';
-import { readerSurfacesSource } from './reader-source.support.ts';
 
 const app=builderAppSource;
-const readerSurfaces=readerSurfacesSource;
 const styles=readFileSync(new URL('../core/studio.css', import.meta.url), 'utf8');
 
 test('a phone and a short sidebar lay the same tile out as a row', () => {
@@ -86,7 +84,4 @@ test('a phone and a short sidebar lay the same tile out as a row', () => {
   assert.match(styles, /\.island-mod > \.island-kicker, #pvIsland \.cfgttl \.csl\{ font:600 /,
     'the head kicker is the accent page kicker');   // its type: builder/ui-primitives.computed.test.ts
   assert.match(styles, /:is\(\.cfg-selector, \.pvnext\) \.csl\{ font-size:/, 'the field label is its own quiet declaration');
-  // The number is the PICKER's number, handed over with the tile rather than re-derived beside it.
-  assert.match(readerSurfaces, /function nextStageTile\(\): \{\s*tile:\s*HTMLElement;\s*name:\s*string;\s*number:\s*number\s*\} \| null \{/, 'the tile arrives with the number the picker gave it');
-  assert.match(readerSurfaces, /return built \? \{\s*tile:\s*built\.tile,\s*name:\s*run\.g,\s*number:\s*at\s*\+\s*2\s*\} : null;/, 'and it is the same at+2 the tile was built with');
 });

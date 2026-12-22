@@ -76,21 +76,17 @@ test('the policy rejects a forbidden file in the output', () => {
   try {
     const out = path.join(directory, 'bundle');
     fs.mkdirSync(path.join(out, 'core'), { recursive: true });
-    fs.writeFileSync(path.join(out, 'core', 'stands-for-lint.js'), "export const ADVICE='';\n");
+    fs.writeFileSync(path.join(out, 'studio.html'), '');
     const violations: string[] = [];
     for (const item of sortedPaths(rglob(out))) {
       const relative = path.relative(out, item).split(path.sep).join('/');
       const reason = deployPolicy.forbiddenBundlePathReason(relative);
       if (reason) violations.push(`${reason}: ${relative}`);
     }
-    assert.deepEqual(violations, ['forbidden bundle file: core/stands-for-lint.js']);
+    assert.deepEqual(violations, ['forbidden bundle file: studio.html']);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
-});
-
-test('the stands-for lint is refused from a bundle by name', () => {
-  assert.ok(deployPolicy.forbiddenBundlePathReason('core/stands-for-lint.js'));
 });
 
 test('the gate itself rejects each phrase', () => {

@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { ST } from './state.js';
-import { ORIENT_STATE } from './state.js';
-import { CURSOR_STATE } from './state-cursor.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
+import { pages } from './state-guide.js';
 import { SETTINGS_STATE } from './state-settings.js';
 import { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V } from './reference-frame.js';
-import { resolveCoverView, resolveStepView } from './view-link.js';
+import type { PageView } from './guide.js';
 import { compositionFrame } from './viewport-safe.js';
 import { at } from './checked.js';
 
@@ -152,21 +150,6 @@ export function rectFit(pts: ArrayLike<number>, dir: THREE.Vector3, m: number, c
   return { target, dist, flat: flat * m, f, u };
 }
 
-export function effectiveViewAt(stepIdx: number, vi: number) {
-  const steps = SEQUENCE_STATE.SEQ && SEQUENCE_STATE.SEQ.steps;
-  return ST.coverRender ? resolveCoverView(steps, stepIdx, vi) : resolveStepView(steps, stepIdx, vi);
-}
-
-export function orthographicAt(stepIdx: number, vi: number) {
-  const v = effectiveViewAt(stepIdx, vi);
-  return !!v && !Array.isArray(v) && v.projection === 'orthographic';
-}
-
-export function savedZoom(stepIdx: number, vi: number) {
-  const q = effectiveViewAt(stepIdx, vi);
-  return (q && !Array.isArray(q) && typeof q.z === 'number' && q.z > 0) ? q.z : 1;
-}
-
-export function effZoom(stepIdx: number, vi: number) {
-  return (ORIENT_STATE.orienting === vi && stepIdx === CURSOR_STATE.cur) ? ORIENT_STATE.orientZ : savedZoom(stepIdx, vi);
-}
+export const viewAt = (index: number): PageView | null => pages()[index]?.view(!!ST.coverRender) ?? null;
+export const orthographicAt = (index: number): boolean => viewAt(index)?.projection === 'orthographic';
+export const effZoom = (index: number): number => viewAt(index)?.z ?? 1;

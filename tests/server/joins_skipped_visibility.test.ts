@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { timelineBoundary, type TimelineSequence } from '../../core/stage-timeline.js';
+import { timelineBoundary, type TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { emptyGraph, normalizeJoin, normalizePresentation, type Problem } from '../../server/joins/model.ts';
 import type { Project } from '../../server/joins/project.ts';

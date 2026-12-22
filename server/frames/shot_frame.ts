@@ -1,5 +1,5 @@
-import { chainMemberIndexes } from '../../core/step-chain.js';
-import { timelineStepMovingTargets, type TimelineSequence } from '../../core/stage-timeline.js';
+import { chainMemberIndexes } from '../sequence/step-chain.ts';
+import { timelineStepMovingTargets, type TimelineSequence } from '../sequence/stage-timeline.ts';
 
 type Json = Record<string, unknown>;
 export const REFERENCE_SHOT_SIZE = { width: 1200, height: 900 } as const;
@@ -59,9 +59,9 @@ export function captureReferenceFrameJs(options: { width: number; height: number
   });
   return `(async()=>{
   const cfg=${payload}, imp=async s=>await import(s);
-  const [THREE,{ST},{MODEL_STATE},{CURSOR_STATE},{SEQUENCE_STATE},{applyReferenceFov},{matchOrthographic},{createThumbCaptureTarget},{paintRenderOverThumbnailBackdrop},{syncCameraLayers},{applyLight},{stepMotionInvolved},{invalidate},nav,hl]=await Promise.all([
-    'three','./core/state.js','./core/state-model.js','./core/state-cursor.js','./core/state-sequence.js','./core/reference-frame.js','./core/viewport-safe.js',
-    './core/thumb-target.js','./core/thumb-backdrop.js','./core/project-plugins.js','./core/appearance.js','./core/sequence.js','./core/instance.js','./builder/app-stage-nav.js','./builder/app-highlight.js',
+  const [THREE,{ST},{MODEL_STATE},{CURSOR_STATE},{pages},{applyReferenceFov},{matchOrthographic},{createThumbCaptureTarget},{paintRenderOverThumbnailBackdrop},{syncCameraLayers},{applyLight},{invalidate},nav,hl]=await Promise.all([
+    'three','./core/state.js','./core/state-model.js','./core/state-cursor.js','./core/state-guide.js','./core/reference-frame.js','./core/viewport-safe.js',
+    './core/thumb-target.js','./core/thumb-backdrop.js','./core/project-plugins.js','./core/appearance.js','./core/instance.js','./builder/app-stage-nav.js','./builder/app-highlight.js',
   ].map(imp));
   const W=cfg.width, H=cfg.height, aspect=W/H, camP=ST.cameraP, camO=ST.camera instanceof THREE.OrthographicCamera?ST.camera:null;
   const fitAspect0=ST.fitAspect, aspect0=camP.aspect, fov0=camP.fov, viewP0=camP.view?{...camP.view}:null;
@@ -75,8 +75,8 @@ export function captureReferenceFrameJs(options: { width: number; height: number
     ST.fitAspect=aspect; camP.clearViewOffset(); camP.aspect=aspect; applyReferenceFov(camP,aspect); camP.updateProjectionMatrix();
     if(camO) matchOrthographic(camO,camP);
     if(cfg.tint){
-      const browserMovers=new Set(), steps=SEQUENCE_STATE.SEQ&&SEQUENCE_STATE.SEQ.steps||[], vi=CURSOR_STATE.previewVariant;
-      for(let idx=nav.displayedStep(CURSOR_STATE.cur);idx!=null;idx=nav.chainNext(idx)){ const step=steps[idx]; if(step) for(const k of stepMotionInvolved(step,vi)) addKey(browserMovers,k); }
+      const browserMovers=new Set();
+      for(let idx=nav.displayedStep(CURSOR_STATE.cur);idx!=null;idx=nav.chainNext(idx)) for(const k of pages()[idx]?.moving??[]) browserMovers.add(k);
       const moverSet=new Set(browserMovers);
       if(!moverSet.size) for(const k of cfg.movers) addKey(moverSet,k);
       const receiverSet=new Set(), receiverSource=cfg.receiversByMover&&browserMovers.size?[...moverSet].flatMap(k=>cfg.receiversByMover[k]||[]):cfg.receivers;
@@ -104,8 +104,6 @@ export function captureReferenceFrameJs(options: { width: number; height: number
         for(const src of entry.narrationSourceKeys||[]) addKey(keys,src);
         const list=[...keys], role=list.some(x=>moverSet.has(x))?'mover':list.some(x=>receiverSet.has(x))?'receiver':'context';
         for(const mesh of entry.meshes||[]) swapMesh(mesh,role);
-        const instances=entry.smartObject&&entry.smartObject.instances;
-        if(instances&&typeof instances.values==='function') for(const inst of instances.values()) for(const mesh of inst&&inst.meshes||[]) swapMesh(mesh,role);
       }
     } else hl.clearMoveHighlight();
     ST.scene.background=null; ST.renderer.setClearColor(0x000000,0); syncCameraLayers(ST.camera); applyLight();

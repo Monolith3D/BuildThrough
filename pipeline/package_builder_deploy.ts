@@ -6,18 +6,16 @@ import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncRetur
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import * as dsreg from './dataset_registry.ts';
 import * as builderProjectProjection from './builder_project_projection.ts';
-import * as builderSequenceProjection from './builder_sequence_projection.ts';
-import * as builderStageRelease from './builder_stage_release.ts';
-import * as builderConfigureProjection from './builder_configure_projection.ts';
+import type { ReleasedGuide } from './builder_stage_release.ts';
 import * as quantizeGlb from './quantize_glb.ts';
 import * as deployPolicy from './builder_deploy_policy.ts';
 import * as deployScope from './builder_deploy_scope.ts';
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
-import { packSequenceDoc, unpackSequenceDoc } from '../core/sequence-pack.ts';
+import type { BuildMatrix } from '../core/build-lanes.ts';
+import type { Guide } from '../core/guide.ts';
 import * as builderVersion from './builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
 import * as builderRuntimeAssets from './builder_runtime_assets.ts';
@@ -41,7 +39,7 @@ import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption, loadTheme, siteThemeLe
 import { CORE_IMPORT_PREFIX, PLUGINS_DIR, PLUGINS_ENV, configurePlugins, loadPlugins, pluginEntryPaths, pluginManifestFromHtml, pluginsPage, pluginsRoots, stagePluginBrowserFiles } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
-import { stubPageAddress } from '../server/node_three.ts';
+import type { GuideSources } from '../server/published_guide.ts';
 import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
   BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
@@ -61,7 +59,6 @@ export function childFailure(result: ChildResult, what: string): string | null {
   return result.status !== 0 ? `${what} exited with status ${result.status}${tail}` : null;
 }
 
-const THIS_FILE = fileURLToPath(import.meta.url);
 const INITIAL_ROOT = resolvePath(path.join(import.meta.dirname, '..'));
 export const packagerConfig = { ROOT: INITIAL_ROOT };
 
@@ -73,8 +70,8 @@ export const SHARED_UI_ASSETS: Record<string, string> = {
 };
 const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], 'core/datasets.js': ['NODE_REGISTRY'] };
 const RUNTIME_RESOURCE_SCRIPTS: Record<string, string[]> = { 'builder/reader-deliverables.js': ['assets/package/checklist.js'] };
-export const LOADING_BUDGETS: Record<string, number> = { metadataModules: 256 * 1024, stylesheets: 384 * 1024, projectMetadata: 128 * 1024, configureScene: 2 * 1024 * 1024 };
-const METADATA_FORBIDDEN_MODULES = new Set(['builder/app.js', THREE_URL_PREFIX + 'three.module.js', 'core/boot.js', 'core/sequence-storage.js', 'core/stage-timeline.js']);
+export const LOADING_BUDGETS: Record<string, number> = { metadataModules: 256 * 1024, stylesheets: 384 * 1024, projectMetadata: 128 * 1024 };
+const METADATA_FORBIDDEN_MODULES = new Set(['builder/app.js', THREE_URL_PREFIX + 'three.module.js', 'core/boot.js', 'core/guide.js', 'core/guide-load.js']);
 export const MANIFEST_NAME = 'bundle-manifest.json';
 export const SOURCE_PROVENANCE_NAME = 'source-provenance.json';
 export const GEOMETRY_LICENSE_NOTICE = 'assets/project-geometry-license.txt';
@@ -180,48 +177,9 @@ export function projectSceneDescriptors(document: unknown, used: ReadonlySet<str
   return { ...document, descriptors: Object.fromEntries(Object.entries(document.descriptors).filter(([id]) => !scenes.has(id) || used.has(id))) };
 }
 
-export async function playedSceneDescriptors(source: { root: string; projectDir: string; project: string; document: unknown }): Promise<string[]> {
-  const [{ bootHeadlessBuilder }, { MODEL_STATE }, { SEQUENCE_STATE }, { sourceKeys }, { makeVisibilityExpander, timelineRecord, timelineRecordTracks, timelineRecordBridgeTracks }, { partsFromMotionTargets, occurrenceSlotMembers }] = await Promise.all([
-    import('../server/frames/headless_builder.ts'), import('../core/state-model.js'), import('../core/state-sequence.js'),
-    import('../core/narration-duplicates.js'), import('../core/stage-timeline.js'), import('../core/instance.js'),
-  ]);
-  bootHeadlessBuilder(source.project, { root: source.root, projectDir: source.projectDir, sequenceDoc: source.document });
-  const seq = SEQUENCE_STATE.SEQ;
-  if (!seq) return [];
-  const shown = new Set<string>();
-  const moved = new Set<string>();
-  const copied = new Set<string>();
-  const expand = makeVisibilityExpander(seq);
-  seq.steps.forEach((step, index) => {
-    const played = timelineRecord(seq, index);
-    if (!played) return;
-    for (const state of [played.bridgeStart, played.bridgeFinish, played.start, played.finish]) {
-      state.visible.forEach(k => shown.add(k));
-      for (const field of [state.pose, state.rotation]) Object.keys(field).forEach(k => moved.add(k));
-    }
-    for (const item of [played.segment.bridgeBefore, played.segment]) for (const k of item?.visibility?.reveal ?? []) expand(k, played.segment.stepKey).forEach(m => shown.add(m));
-    for (const cells of [step.bCell, step.vCell]) for (const [k, on] of Object.entries(cells ?? {})) if (on) shown.add(String(k.split('#')[0]));
-    for (const track of [...timelineRecordTracks(played), ...timelineRecordBridgeTracks(played)]) moved.add(track.target);
-  });
-  for (const stageId of seq.stageOrder || Object.keys(seq.stageTimelines || {})) {
-    for (const pattern of seq.stageTimelines?.[stageId]?.narrationDuplicates || []) sourceKeys(seq, stageId, pattern).forEach(k => copied.add(k));
-  }
-  const scenes = new Set<string>();
-  for (const key of [...shown, ...copied, ...partsFromMotionTargets(moved)]) {
-    const scene = MODEL_STATE.registry.get(key)?.sceneAsset;
-    if (scene) scenes.add(scene.descriptor);
-  }
-  const physical = [...MODEL_STATE.registry].filter(([, e]) => !e.narrationOnly);
-  const top = (e: { path?: string; sourcePath?: string }): string => {
-    const parts = String(e.sourcePath || e.path || '').split('+').map(p => p.trim()).filter(Boolean);
-    return parts.length > 1 ? String(parts[0]) : '';
-  };
-  const assemblies = new Set(physical.map(([, e]) => top(e)).filter(Boolean));
-  const loaded = new Set(physical.map(([k]) => k));
-  for (const [key, entry] of MODEL_STATE.registry) {
-    if (entry.sceneAsset && (assemblies.has(top(entry)) || occurrenceSlotMembers(key).some(m => loaded.has(m)))) scenes.add(entry.sceneAsset.descriptor);
-  }
-  return [...scenes].sort();
+export function playedScenes(root: string, projectRoot: string, guide: Guide): Set<string> {
+  const parts = new Set(guide.parts.map(part => typeof part === 'string' ? part : part[0]));
+  return new Set(projectSceneAssets(root, projectRoot).references.filter(({ id, asset }) => asset.parts.some(part => parts.has(`occ|occ_narr_${id}_${part.id}`))).map(({ id }) => id));
 }
 
 export const rel = (target: string): string => projectAddress(resolvePath(target)) ?? slashRelative(resolvePath(target), resolvePath(packagerConfig.ROOT));
@@ -401,24 +359,6 @@ export function buildBrowserRuntime(): void {
   say(`  browser runtime: ${String(report.sources)} modules compiled, ${String(report.written.length)} output files changed on disk`);
 }
 
-function playedScenes(projectRoot: string, project: string, sequenceFile: string, pluginDirs: readonly string[] | null = null): Set<string> {
-  const smartObjects = path.join(projectRoot, folderName('smartObjects'));
-  if (!fs.existsSync(smartObjects) || !sceneDescriptorAssets(readJsonText(smartObjects)).size) return new Set();
-  buildBrowserRuntime();
-  const spawnOptions: SpawnSyncOptionsWithStringEncoding = {
-    cwd: packagerConfig.ROOT, encoding: 'utf8', maxBuffer: 1 << 30,
-    ...(pluginDirs?.length ? { env: { ...process.env, [PLUGINS_ENV]: pluginDirs.join(path.delimiter) } } : {}),
-  };
-  const result = packagingHooks.spawn(nodeExecutable(), [THIS_FILE, '--played-scenes', packagerConfig.ROOT, projectRoot, project, sequenceFile], spawnOptions);
-  const failure = childFailure(result, 'scene playback');
-  if (failure) throw new OperationError(`scene playback failed: ${failure}`);
-  const answer = String(result.stdout ?? '').trim().split('\n').pop() ?? '';
-  let played: unknown;
-  try { played = (JSON.parse(answer) as { played?: unknown }).played; } catch { played = null; }
-  if (!Array.isArray(played)) throw new OperationError(`scene playback failed: it exited 0 without an answer${answer ? `: ${answer.slice(-2000)}` : ''}`);
-  return new Set(played.map(String));
-}
-
 export function copyRuntimeTree(source: string, outDir: string, destination: string, removedFields: string[] | null = null, withheldFiles: Set<string> | null = null, runtimeFiles: Set<string> | null = null): void {
   if (!fs.existsSync(source)) return;
   for (const item of rglob(source)) {
@@ -496,11 +436,17 @@ export function copySharedUiAssets(outDir: string): void {
 
 const lookSkeleton = (): Dict => ({ version: 2, _rev: 0, exposure: new JsonFloat(1), env: new JsonFloat(1), mats: {}, materialNames: {}, light: {}, lightV: 10, matV: 7 });
 const copySkeleton = (): Dict => ({ version: 1, _rev: 0, records: {} });
-const sequenceSkeleton = (dataset: string): Dict => ({ version: 1, _rev: 0, format: 'monolith-sequence-doc-v1', dataset, seq: { subassembly: 'Manual', unit: 'mm', steps: [], groups: [], roleGroup: {}, faceGroups: { format: 'monolith-face-groups-v1', groups: {} } } });
 const settingsSkeleton = (): Dict => ({ version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null });
 
-export const shippedSequence = (document: unknown, seq: string, project: string, settings: Dict | null | undefined, release: Parameters<typeof builderStageRelease.bundledSequenceSource>[4]): unknown =>
-  packSequenceDoc(builderSequenceProjection.projectSequenceDoc(builderStageRelease.bundledSequenceSource(document, seq, project, settings, release)));
+export async function shippedGuide(datasetId: string, registry: Registry, released: ((stageId: string) => boolean) | null): Promise<ReleasedGuide> {
+  const [{ publishSources, UNWRITTEN }, { sequenceDocProblems }, { releaseStages }] = await Promise.all([import('../server/published_guide.ts'), import('../server/sequence/validate.ts'), import('./builder_stage_release.ts')]);
+  const row = datasetRow(registry, datasetId), paths = packagerHooks.datasetPaths(datasetId, registry), sequence = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'sequence'));
+  const bytes = (file: string | null): Buffer | null => file !== null && fs.existsSync(file) ? fs.readFileSync(file) : null, own = (kind: 'smartObjects' | 'sizePlayback'): Buffer | null => bytes(path.join(paths.root, folderName(kind)));
+  const sources: GuideSources = { sequence: bytes(sequence) ?? UNWRITTEN, manifest: bytes(paths.manifest), matrix: bytes(paths.matrix), smartObjects: own('smartObjects'), sizePlayback: own('sizePlayback') };
+  const read = (source: Buffer | null): unknown => source === null ? null : JSON.parse(source.toString('utf8')), problems = sequenceDocProblems(read(sources.sequence), read(sources.manifest), read(sources.matrix) as BuildMatrix | null);
+  if (problems.length) throw new OperationError(`${String(row.seq)}: the guide is invalid: ${problems.join('; ')}`);
+  return releaseStages(publishSources(sources), released ?? (() => true));
+}
 
 export const projectOf = (datasetId: string, row: Dict): string => (isFilled(row.project) ? String(row.project) : datasetId);
 
@@ -552,7 +498,6 @@ export function builderSettings(registry: Registry, settings: Dict | null = null
     if (isObject(value)) document[field] = objectFrom(objectKeys(value).filter(k => allowed.has(k)).map(k => [k, value[k]] as const));
   }
   setKey(document, 'phaseSurfaces', deployScope.bundlePhaseSurfaces([...projectIds].sort(compareCodePoints), settings, flags));
-  builderStageRelease.applyToBundleSettings(document, { withheld: new Map(), heldBack: new Map(), gates: {} });
   return document;
 }
 
@@ -570,11 +515,11 @@ interface CopyOptions {
   bundleSettings?: Dict | null;
   settings?: Dict | null;
   flags?: Record<string, boolean> | null;
-  stageRelease?: builderStageRelease.StageRelease | null;
-  pluginDirs?: readonly string[] | null
+  everyStage?: boolean
 }
 
-export function copyProjectData(outDir: string, registry: Registry, options: CopyOptions = {}): string[] {
+export async function copyProjectData(outDir: string, registry: Registry, options: CopyOptions = {}): Promise<string[]> {
+  const { applyToBundleSettings, releaseReport, stageReleased } = await import('./builder_stage_release.ts');
   const copied: string[] = [];
   const removedFields = options.removedFields ?? [];
   const sourceHashes = options.sourceHashes ?? null;
@@ -582,6 +527,7 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
   const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
   let profilesNeeded = false, partStepsNeeded = false;
   const projectPartSteps: PartLibraryStep[] = [];
+  const bundleSettings = options.bundleSettings ?? builderSettings(registry, settings, flags), reach: Record<string, string[]> = {};
   const copyOrFallback = (source: string, relative: string, fallback: Dict): void => {
     if (fs.existsSync(source)) copy(source, outDir); else writeJson(path.join(outDir, relative), fallback);
     copied.push(relative);
@@ -592,15 +538,17 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     const seq = String(row.seq);
     const project = projectOf(datasetId, row);
     const sequenceRelative = bundlePath(datasetId, row, 'sequence');
-    const sequenceSource = sourceFile(packagerConfig.ROOT, sequenceRelative);
-    writeJson(path.join(outDir, sequenceRelative), fs.existsSync(sequenceSource) ? shippedSequence(readJsonText(sequenceSource), seq, project, settings, options.stageRelease) : sequenceSkeleton(seq));
+    const shipped = await shippedGuide(datasetId, registry, options.everyStage ? null : stageId => stageReleased(settings, project, stageId));
+    writeBytesTo(path.join(outDir, sequenceRelative), JSON.stringify(shipped.guide) + '\n');
+    reach[project] = [...reach[project] ?? [], ...shipped.reach];
+    for (const line of releaseReport(seq, shipped)) say(`  stage left out: ${line}`);
     const state = deployScope.surfaceState(project, settings, flags);
     const surfaceFiles = deployScope.surfaceProjectFiles(state).map(name => path.join(paths.root, name)).filter(item => fs.existsSync(item));
     profilesNeeded ||= (surfaceFiles.length > 0 && deployScope.needsProfiles(state)) || fs.existsSync(path.join(paths.root, folderName('members')));
     const faceGroups = path.join(paths.root, folderName('faceGroups'));
     if (sourceHashes?.has(faceGroups) && fs.existsSync(faceGroups) !== (sourceHashes.get(faceGroups) !== null)) throw new OperationError('source changed after provenance validation: face_groups.json presence');
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
-    const releasedScenes = playedScenes(paths.root, project, path.join(outDir, sequenceRelative), options.pluginDirs ?? null);
+    const releasedScenes = playedScenes(packagerConfig.ROOT, paths.root, shipped.guide);
     const sceneAssets = projectSceneAssets(packagerConfig.ROOT, paths.root, releasedScenes);
     const absent = sceneAssets.references.find(({ asset }) => asset.project && !Object.values(registry.datasets as Record<string, Dict>).some(item => item.project === asset.project));
     if (absent) throw new OperationError(`${datasetId}: ${absent.id} uses parts of ${String(absent.asset.project)}, which this site does not include`);
@@ -664,7 +612,7 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     copied.push(rel(item));
   }
   if (partStepsNeeded || projectPartSteps.length) copied.push(...copyPartSteps(outDir, { includeFrame: partStepsNeeded, partLibrarySteps: projectPartSteps }));
-  writeJson(builderFile(outDir, 'settings'), options.bundleSettings ?? builderSettings(registry, settings, flags));
+  writeJson(builderFile(outDir, 'settings'), applyToBundleSettings(bundleSettings, reach));
   copied.push(BUILDER_FILES.settings);
   const look = siteGlobalLook(packagerConfig.ROOT, lookSkeleton);
   if (look) {
@@ -912,44 +860,6 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
       + (!found && isRegularFile(own) ? `. Its folder's ${folderName('thumbnail')} is not a capture and is left out` : ''));
   }
   return placed;
-}
-
-function configureSources(outDir: string, datasetId: string, registry: Registry): builderConfigureProjection.ConfigureSources {
-  const paths = packagerHooks.datasetPaths(datasetId, registry);
-  const row = datasetRow(registry, datasetId);
-  return {
-    dataset: datasetId, sequenceDataset: String(row.seq),
-    sequence: fs.readFileSync(path.join(outDir, bundlePath(datasetId, row, 'sequence'))),
-    matrix: paths.matrix ? fs.readFileSync(path.join(outDir, rel(paths.matrix))) : null,
-    manifest: fs.readFileSync(path.join(outDir, rel(paths.manifest))),
-  };
-}
-
-export async function writeConfigureScenes(outDir: string, registry: Registry): Promise<string[]> {
-  const written: string[] = [];
-  for (const id of objectKeys(registry.datasets)) {
-    const relative = bundlePath(id, datasetRow(registry, id), 'configureScene');
-    writeJson(path.join(outDir, relative), await builderConfigureProjection.projectScene(configureSources(outDir, id, registry)));
-    written.push(relative);
-  }
-  return written;
-}
-
-export async function verifyConfigureScenes(outDir: string, violations: string[]): Promise<Dict> {
-  const registry = tryReadRegistry(outDir, true), verified: string[] = [];
-  if (!registry) return { datasets: verified };
-  for (const id of objectKeys(registry.datasets)) {
-    const relative = bundlePath(id, datasetRow(registry, id), 'configureScene');
-    try {
-      await builderConfigureProjection.verifyScene({ ...configureSources(outDir, id, registry), scene: fs.readFileSync(path.join(outDir, relative)) });
-      verified.push(id);
-    }
-    catch (error) {
-      if (!(error instanceof Error)) throw error;
-      violations.push(`invalid Configure scene ${relative}: ${errorText(error)}`);
-    }
-  }
-  return { datasets: verified };
 }
 
 export function rebuildPayloadSidecars(outDir: string, registry: Registry): string[] {
@@ -1508,7 +1418,6 @@ export function verifyLoadingBudgets(outDir: string, closure: Dict, violations: 
     for (const id of objectKeys(registry.datasets as Dict).sort(compareCodePoints)) {
       const row = (registry.datasets as Dict)[id] as Dict;
       measure('projectMetadata', [bundlePath(id, row, 'builderProject')]);
-      measure('configureScene', [bundlePath(id, row, 'configureScene')]);
     }
   } catch (error) {
     if (!isBundleDataError(error, MissingKeyError)) throw error;
@@ -1683,7 +1592,7 @@ export const packagerHooks = {
   checkLibraryMeshQuality: (glb: string, refs: readonly string[]): Dict => renderMeshQuality.checkLibraryMeshQuality(glb, refs),
   buildBundle: (outDir: string, datasets: string[] | null, options: BuildOptions): Promise<Dict> => buildBundleImpl(outDir, datasets, options),
   verify: (outDir: string): Promise<Dict> => verifyImpl(outDir),
-  verifyLogicalBundle: (outDir: string): Promise<Dict> => verifyLogicalBundleImpl(outDir),
+  verifyLogicalBundle: (outDir: string): Promise<Dict> => new Promise(resolve => { resolve(verifyLogicalBundleImpl(outDir)); }),
   replace: (source: string, destination: string): void => { fs.renameSync(source, destination); },
 };
 
@@ -1804,7 +1713,6 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const RULES_AREA = dataArea(BUILDER_FILES.rules);
   const PROJECTS_AREA = dataArea(PROJECTS_DIR);
   const FORMS_AREA = dataArea(areaFolderRel('form'));
-  const BY_DATASET = shippedAreas('dataset');
   const BY_SEQUENCE = shippedAreas('seq');
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
@@ -1824,7 +1732,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (area === PROJECTS_AREA && parts.length > 2 && !projects.has(at(parts, 2))) violations.push(`withheld project data shipped: ${relative}`);
     else if (surfaceFiles.has(relative) || (derivedPossible.has(relative) && !derivedDeclared.has(relative)) || (area === FORMS_AREA && !forms.has(relative))) violations.push(`withheld surface data shipped: ${relative}`);
     else if (area === RULES_AREA && !((generated || sized) && relative.startsWith(BUILDER_FILES.profiles) && relative.endsWith('.profile.json'))) violations.push(`rule data shipped without a generated project to read it: ${relative}`);
-    else if ((BY_DATASET.includes(area) && !Object.hasOwn(datasets, stem)) || (BY_SEQUENCE.includes(area) && stem !== GLOBAL_LOOK && !sequences.has(stem))) violations.push(`withheld project data shipped: ${relative}`);
+    else if (BY_SEQUENCE.includes(area) && stem !== GLOBAL_LOOK && !sequences.has(stem)) violations.push(`withheld project data shipped: ${relative}`);
   }
   return { projects: [...projects].sort(compareCodePoints), withheld, runtimeAssets, downloadPages: pages };
 }
@@ -1870,7 +1778,7 @@ export function verifyPlayedScenes(outDir: string, violations: string[]): Dict {
     if (!leftOut.length) continue;
     const sequence = path.join(outDir, bundlePath(id, row, 'sequence'));
     let played: Set<string>;
-    try { played = isRegularFile(sequence) ? playedScenes(root, projectOf(id, row), sequence) : new Set(); }
+    try { played = isRegularFile(sequence) ? playedScenes(packagerConfig.ROOT, root, readJson(sequence) as Guide) : new Set(); }
     catch (error) {
       violations.push(`${id}: the narration scenes its bundled sequence plays could not be resolved: ${errorText(error)}`);
       continue;
@@ -1997,14 +1905,6 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
     const registry = registryWithPartNames(scopedRegistry(selectedRegistry(dsreg.loadTrackedRegistry(), datasets, includeDisabled, settings), includeDisabled, settings, flags));
     const bundleSettings = themeSettings(builderSettings(registry, settings, flags), pack);
-    const stageRelease = includeDisabled ? builderStageRelease.keepEveryStage() : await builderStageRelease.prepareStageRelease(builderStageRelease.stageReleaseSources(
-      objectKeys(registry.datasets).map(id => {
-        const row = datasetRow(registry, id);
-        const paths = packagerHooks.datasetPaths(id, registry);
-        return { project: projectOf(id, row), seq: String(row.seq), sequencePath: sourceFile(packagerConfig.ROOT, bundlePath(id, row, 'sequence')), matrixPath: paths.matrix, manifestPath: paths.manifest };
-      })), settings);
-    builderStageRelease.applyToBundleSettings(bundleSettings, stageRelease);
-    for (const line of builderStageRelease.releaseReport(stageRelease)) say(`  stage left out: ${line}`);
     const projects = [...new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))))].sort(compareCodePoints);
     const pages = options.pages ? downloadPageProjects(options.pages) : [];
     const pageRows = pages.map(project => {
@@ -2054,7 +1954,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), pluginsPage(fs.readFileSync(path.join(outDir, name), 'utf8'), plugins));
     }
     writeJson(registryFile(outDir), registry);
-    let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease, pluginDirs: plugins.length ? plugins.map(plugin => plugin.dir) : null });
+    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, everyStage: includeDisabled });
     data.push(...copyPairs(outDir, projects, await buildsOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
@@ -2068,7 +1968,6 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       datasetRows.flatMap(row => isObject(row.modelChunks) ? Object.values(row.modelChunks).flatMap(files => (files as string[]).slice(1)) : []),
     );
     rebuildDerivedProvenance(outDir, registry);
-    data.push(...await writeConfigureScenes(outDir, registry));
     const cards = placeCards(outDir, registry, bundleSettings, options.cards ? resolvePath(options.cards) : null);
     data.push(...Object.values(cards).flatMap(card => card.from === 'project' || card.from === 'store' ? [card.path] : []));
     for (const relative of rebuildPayloadSidecars(outDir, registry)) say(`  payload sidecar rebuilt from bundle bytes: ${relative}`);
@@ -2207,7 +2106,7 @@ function bundledPartLibrarySteps(outDir: string, violations: string[]): Map<stri
 
 export const verifyLogicalBundle = (outDir: string): Promise<Dict> => packagerHooks.verifyLogicalBundle(outDir);
 
-async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
+function verifyLogicalBundleImpl(outDirInput: string): Dict {
   buildBrowserRuntime();
   const outDir = resolvePath(outDirInput);
   const violations: string[] = [];
@@ -2258,7 +2157,6 @@ async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
   const registeredData = verifyRegistry(outDir, violations);
   const geometryCache = verifyGeometryCache(outDir, violations, scan);
   const renderMeshQualityReport = verifyRenderMeshQuality(outDir, violations);
-  const configureScenes = await verifyConfigureScenes(outDir, violations);
   if (!jsonEquals(bundleManifest.datasets, registeredData.datasetIds)) violations.push(`${MANIFEST_NAME} dataset list differs from registry`);
   const sharedUiAssets = verifySharedUiAssets(outDir, violations);
   const deployScopeReport = verifyScope(outDir, violations);
@@ -2269,7 +2167,7 @@ async function verifyLogicalBundleImpl(outDirInput: string): Promise<Dict> {
     gateReports: {
       runtimeClosure: runtimeClosureReport, loadingBudgets, plugins: pluginsReport, bundleManifest, dataIdentity: dataIdentityReport,
       sourceProvenance, registeredData, geometryCache, renderMeshQuality: renderMeshQualityReport,
-      configureScenes, sharedUiAssets, deployScope: deployScopeReport, payloadSidecars, playedScenes: playedSceneReport, hostFileSizes,
+      sharedUiAssets, deployScope: deployScopeReport, payloadSidecars, playedScenes: playedSceneReport, hostFileSizes,
     },
   };
 }
@@ -2315,18 +2213,6 @@ const usageError = (parser: CliParser, message: string): number => {
 };
 
 export async function main(argv: string[]): Promise<number> {
-  if (argv[0] === '--played-scenes') {
-    const [, root, projectDir, project, sequenceFile] = argv;
-    if (!root || !projectDir || !project || !sequenceFile) {
-      console.error('usage: package_builder_deploy.ts --played-scenes <root> <project folder> <project> <sequence file>');
-      return 2;
-    }
-    stubPageAddress('', '/builder.html');
-    await ensureNodePluginsLoaded();
-    const played = await playedSceneDescriptors({ root, projectDir, project, document: unpackSequenceDoc(JSON.parse(fs.readFileSync(sequenceFile, 'utf8')) as unknown) });
-    process.stdout.write(JSON.stringify({ played }) + '\n');
-    return 0;
-  }
   const parser = new CliParser('package_builder_deploy.ts', 'Package the static Builder.')
     .option('--out').option('--verify-only').option('--dataset', { action: 'append', dest: 'datasets' })
     .option('--report', { help: 'write a JSON verification receipt outside the bundle' })

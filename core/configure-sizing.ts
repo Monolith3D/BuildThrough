@@ -3,7 +3,6 @@ import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { SURFACES_STATE } from './state-surfaces.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
 import { PROJECT_STATE } from './state-project.js';
 import { asPlaybackMember, isGuideSlot, slots, type MemberSlot } from './member-slots.js';
 import { memberView } from './pairs.js';
@@ -194,7 +193,7 @@ export function restoreConfigureBaseline() {
 }
 
 function sessionKey(size: GantrySize, { slot, config }: SizedMember) {
-  return JSON.stringify([size.x, size.y, config, SEQUENCE_STATE.seqRev || 0, slot.cells?.map(cell => cell?.group?.uuid) || [], slot.registry?.size || 0]);
+  return JSON.stringify([size.x, size.y, config, slot.cells[0]?.group.uuid, slot.registry.size]);
 }
 
 let sizedViewOpen = false;

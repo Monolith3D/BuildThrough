@@ -69,7 +69,7 @@ export function readPlayedOverlaps(rig: PlayedRig, treeOf: TreeOf, library: Geom
       measured++;
       const start = poses[0] as Map<string, MeshPlacements>;
       const end = poses[PLAYED_INSTANTS] as Map<string, MeshPlacements>;
-      const worst: { a: string; b: string; depth: number; seat: number; at: number; inside: number }[] = [];
+      const worst: { a: string; b: string; depth: number; seat: number; at: number }[] = [];
       for (let i = 0; i < movers.length; i++) for (let j = i + 1; j < movers.length; j++) {
         const a = movers[i] as string;
         const b = movers[j] as string;
@@ -78,17 +78,17 @@ export function readPlayedOverlaps(rig: PlayedRig, treeOf: TreeOf, library: Geom
         const sa = start.get(a);
         const sb = start.get(b);
         if (!ea?.meshes.length || !eb?.meshes.length || !sa || !sb) continue;
-        let seat: number | null = null, deepest = { depth: 0, at: 0, inside: 0 };
+        let seat: number | null = null, deepest = { depth: 0, at: 0 };
         for (const [k, pose] of poses.entries()) {
           const pa = pose.get(a), pb = pose.get(b);
           if (!pa || !pb || k === 0 || k === PLAYED_INSTANTS || !boxesMeet(pa.box, pb.box) || samePose(pa, pb, ea, eb) || samePose(pa, pb, sa, sb)) continue;
           pairsTested++;
-          const now = pairDepth(pa, pb, treeOf, pointsOf);
-          if (now.depth <= deepest.depth) continue;
-          seat ??= Math.max(boxesMeet(ea.box, eb.box) ? pairDepth(ea, eb, treeOf, pointsOf).depth : 0, boxesMeet(sa.box, sb.box) ? pairDepth(sa, sb, treeOf, pointsOf).depth : 0);
-          deepest = { depth: now.depth, at: instants[k] as number, inside: now.inside };
+          const now = pairDepth(pa, pb, treeOf, pointsOf, Math.max(deepest.depth, PAST_SEAT_MM));
+          if (!now) continue;
+          seat ??= Math.max(boxesMeet(ea.box, eb.box) ? pairDepth(ea, eb, treeOf, pointsOf) : 0, boxesMeet(sa.box, sb.box) ? pairDepth(sa, sb, treeOf, pointsOf) : 0);
+          deepest = { depth: now, at: instants[k] as number };
         }
-        if (seat !== null && deepest.depth > seat + PAST_SEAT_MM) worst.push({ a, b, depth: deepest.depth, seat, at: deepest.at, inside: deepest.inside });
+        if (seat !== null && deepest.depth > seat + PAST_SEAT_MM) worst.push({ a, b, depth: deepest.depth, seat, at: deepest.at });
       }
       if (!worst.length) continue;
       worst.sort((x, y) => (y.depth - y.seat) - (x.depth - x.seat));
@@ -100,7 +100,7 @@ export function readPlayedOverlaps(rig: PlayedRig, treeOf: TreeOf, library: Geom
         expected: `two parts moving in one step no more than ${PAST_SEAT_MM} mm deeper into each other than where the step starts or ends them, at every played instant`,
         score: top.depth - top.seat + worst.length / 1000,
         alternatives: ['play the parts in the order and slots the graph checks: a held fastener with its carrier, a stack deepest first in each configuration, or the moves in batches of their own'],
-        detail: { step: key, sample: code, pairs: worst.slice(0, 6).map(w => ({ a: name(w.a), aOccurrence: w.a.replace(/^occ\|/, ''), b: name(w.b), bOccurrence: w.b.replace(/^occ\|/, ''), depth: r2(w.depth), seat: r2(w.seat), at: r2(w.at), pointsInside: w.inside })), moversRead: movers.length },
+        detail: { step: key, sample: code, pairs: worst.slice(0, 6).map(w => ({ a: name(w.a), aOccurrence: w.a.replace(/^occ\|/, ''), b: name(w.b), bOccurrence: w.b.replace(/^occ\|/, ''), depth: r2(w.depth), seat: r2(w.seat), at: r2(w.at) })), moversRead: movers.length },
       });
     }
   }
@@ -161,10 +161,9 @@ export function surfacePoints(tris: Float64Array | undefined): Float64Array {
   return Float64Array.from(out);
 }
 
-export function pairDepth(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, pointsOf: (geomId: string) => Float64Array): { depth: number; inside: number } {
-  const x = depthInside(a, b, treeOf, pointsOf);
-  const y = depthInside(b, a, treeOf, pointsOf);
-  return { depth: Math.max(x.depth, y.depth), inside: x.inside + y.inside };
+export function pairDepth(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, pointsOf: (geomId: string) => Float64Array, over = 0): number {
+  const depth = depthInside(a, b, treeOf, pointsOf, over);
+  return depthInside(b, a, treeOf, pointsOf, Math.max(over, depth)) || depth;
 }
 
 const DIRS: V[] = ([[1, 0.0123, 0.0071], [0.0091, 1, 0.0137], [0.0113, 0.0067, 1]] as V[]).map(d => {
@@ -172,33 +171,33 @@ const DIRS: V[] = ([[1, 0.0123, 0.0071], [0.0091, 1, 0.0137], [0.0113, 0.0067, 1
   return [d[0] / n, d[1] / n, d[2] / n];
 });
 
-function depthInside(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, pointsOf: (geomId: string) => Float64Array): { depth: number; inside: number } {
+const APART = 3 * 32;
+function depthInside(a: MeshPlacements, b: MeshPlacements, treeOf: TreeOf, pointsOf: (geomId: string) => Float64Array, over: number): number {
   const [low, high] = b.box;
   const targets = b.meshes.flatMap(mesh => {
     const tree = treeOf(mesh.geomId);
     return tree?.root ? [{ root: tree.root, inverse: mesh.inverse }] : [];
   });
-  let depth = 0, inside = 0;
-  if (!targets.length) return { depth, inside };
+  const last = targets.at(-1);
+  let depth = over;
   for (const mesh of a.meshes) {
     const pts = pointsOf(mesh.geomId), m = mesh.matrix;
-    for (let i = 0; i + 2 < pts.length; i += 3) {
+    for (let from = 0; from < APART; from += 3) for (let i = from; i + 2 < pts.length; i += APART) {
       const p = carry(m, pts[i] ?? 0, pts[i + 1] ?? 0, pts[i + 2] ?? 0);
       if (p[0] <= low[0] || p[0] >= high[0] || p[1] <= low[1] || p[1] >= high[1] || p[2] <= low[2] || p[2] >= high[2]) continue;
-      for (const { root, inverse } of targets) {
+      for (const target of targets) {
+        const { root, inverse } = target;
         const q = carry(inverse, ...p), bb = root.bounds;
         if (q[0] <= (bb[0] ?? 0) || q[0] >= (bb[3] ?? 0) || q[1] <= (bb[1] ?? 0) || q[1] >= (bb[4] ?? 0) || q[2] <= (bb[2] ?? 0) || q[2] >= (bb[5] ?? 0)) continue;
-        let votes = 0;
-        for (const d of DIRS) if (crossings(q, d, root) % 2 === 1) votes++;
-        if (votes < 2) continue;
-        const d = Math.sqrt(nearestSquared(q, root));
-        if (d > 0.05) inside++;
-        if (d > depth) depth = d;
+        if (target === last && within(q, root, depth ** 2)) continue;
+        const [one, two, three] = DIRS as [V, V, V], odd = (d: V): boolean => crossings(q, d, root) % 2 === 1, first = odd(one);
+        if (!(first === odd(two) ? first : odd(three))) continue;
+        depth = Math.max(depth, Math.sqrt(nearestSquared(q, root)));
         break;
       }
     }
   }
-  return { depth, inside };
+  return depth > over ? depth : 0;
 }
 
 function crossings(p: V, d: V, node: MeshNode): number {
@@ -242,19 +241,26 @@ function crossings(p: V, d: V, node: MeshNode): number {
   return n;
 }
 
+function boxSquared(p: V, b: Float64Array): number {
+  let s = 0;
+  for (let a = 0; a < 3; a++) {
+    const lo = b[a] ?? 0;
+    const hi = b[a + 3] ?? 0;
+    const v = p[a] as number;
+    const d = v < lo ? lo - v : v > hi ? v - hi : 0;
+    s += d * d;
+  }
+  return s;
+}
+
+function within(p: V, node: MeshNode, squared: number): boolean {
+  if (node.triangles) return node.triangles.some(([a, b, c]) => pointTriangleSquared(p, a, b, c) < squared);
+  const { low, high } = node, dl = low ? boxSquared(p, low.bounds) : Infinity, dh = high ? boxSquared(p, high.bounds) : Infinity, [near, far] = dl <= dh ? [low, high] : [high, low];
+  return (!!near && Math.min(dl, dh) < squared && within(p, near, squared)) || (!!far && Math.max(dl, dh) < squared && within(p, far, squared));
+}
+
 function nearestSquared(p: V, root: MeshNode): number {
   let best = Infinity;
-  const boxSq = (b: Float64Array): number => {
-    let s = 0;
-    for (let a = 0; a < 3; a++) {
-      const lo = b[a] ?? 0;
-      const hi = b[a + 3] ?? 0;
-      const v = p[a] as number;
-      const d = v < lo ? lo - v : v > hi ? v - hi : 0;
-      s += d * d;
-    }
-    return s;
-  };
   const visit = (node: MeshNode, dNode: number): void => {
     if (dNode >= best) return;
     if (node.triangles) {
@@ -264,8 +270,8 @@ function nearestSquared(p: V, root: MeshNode): number {
       }
       return;
     }
-    const dl = node.low ? boxSq(node.low.bounds) : Infinity;
-    const dh = node.high ? boxSq(node.high.bounds) : Infinity;
+    const dl = node.low ? boxSquared(p, node.low.bounds) : Infinity;
+    const dh = node.high ? boxSquared(p, node.high.bounds) : Infinity;
     if (dl <= dh) {
       if (node.low) visit(node.low, dl);
       if (node.high) visit(node.high, dh);
@@ -275,7 +281,7 @@ function nearestSquared(p: V, root: MeshNode): number {
       if (node.low) visit(node.low, dl);
     }
   };
-  visit(root, boxSq(root.bounds));
+  visit(root, boxSquared(p, root.bounds));
   return best;
 }
 

@@ -36,8 +36,6 @@ setMatrix('MAT', {
 });
 setModel('registry', new Map());
 setConfiguration('treeCfg', {});
-setModel('variants', []);
-setModel('VARIANT_INDEX', []);
 
 assert.equal(rowSelected(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,0),cfg),true,'FT row wins for frontpr=Y');
 assert.equal(rowSelected(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,1),cfg),false,'NP row loses for frontpr=Y');
@@ -60,11 +58,10 @@ test('the build spec carries the exclusion',async()=>{
   assert.ok(spec.exclude,'spec carries exclude set');
   assert.ok(spec.exclude.has('occ|np_a'),'spec excludes losing binding as occ key');
   assert.ok(!spec.exclude.has('occ|shared_x'),'spec never excludes winner-shared binding');
-  assert.equal(must(spec.census,'spec census').selected,3,'census counts winner bindings');
-  assert.equal(must(spec.census,'spec census').excluded,3,'census counts excluded bindings');
-  const {inBuildFor}=await import('./sequence.js');
-  const active={keep:must(spec.keep,'spec keep census'),exclude:spec.exclude};
-  assert.equal(inBuildFor('occ|np_a',active),false,'excluded key is out of build');
-  assert.equal(inBuildFor('occ|ft_a',active),true,'winner key is in build');
-  assert.equal(inBuildFor('occ|neutral_unbound',active),true,'unbound key stays neutral (keep is a census, not a whole-build test)');
+  assert.equal(must(spec.keep,'the kept parts').size,3);
+  assert.equal(spec.exclude.size,3);
+  const {inBuild}=await import('./in-build.js');
+  assert.equal(inBuild('occ|np_a',spec),false,'excluded key is out of build');
+  assert.equal(inBuild('occ|ft_a',spec),true,'winner key is in build');
+  assert.equal(inBuild('occ|neutral_unbound',spec),true,'a part no row names stays');
 });

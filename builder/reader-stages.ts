@@ -6,7 +6,7 @@ import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { SURFACES_STATE, setSurfaces } from '../core/state-surfaces.js';
 import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
-import { SEQUENCE_STATE } from '../core/state-sequence.js';
+import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at } from '../core/checked.js';
@@ -15,10 +15,8 @@ import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
 import { confirmDialog } from '../core/chrome.js';
-import { actionDetailsEl, clearEl, escHTML, partCollapse, partSectionEl, renderBuildChoiceStripRows, setPageIntro, tileEl, wireActionTile as wireTile } from '../core/primitives.js';
+import { actionDetailsEl, clearEl, escHTML, partCollapse, partSectionEl, renderBuildChoiceStripRows, setJourney, setPageIntro, tileEl, wireActionTile as wireTile } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
-import { inBuild } from '../core/sequence.js';
-import { isNarrationDuplicateTarget, timelineVisible } from '../core/stage-timeline.js';
 import { persistReconcile, progForBuild, resumeFrom, stagePhase } from '../core/store.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { LOCKED_LABEL, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
@@ -246,7 +244,7 @@ function startThumbCoverWait(onDone: () => void): Promise<void> | null {
 export function createStagesScreen(R: ReaderContext) {
   const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb,
     setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables,
-    pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds, setProjectJourney,
+    pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds,
     phaseIntro, stageRuns, histPush, gotoProjects, applyView } = R;
 
   const collapsedParts = partCollapse();
@@ -258,7 +256,7 @@ export function createStagesScreen(R: ReaderContext) {
   };
   const thumbsSettled = (): Promise<void> => thumbCoverWait || Promise.resolve();
   const exitBuilder = (): void => { exitSurface('builder'); };
-  const buildMembers = (): number[] => stageRuns().flatMap(run => run.members.slice());
+  const buildMembers = (): number[] => stageRuns().flatMap(run => run.members);
   const currentTreeFailure = (): string => {
     if (treeFailure && treeFailure.dataset !== PROJECT_STATE.DS) treeFailure = null;
     return treeFailure ? treeFailure.reason : '';
@@ -301,20 +299,15 @@ export function createStagesScreen(R: ReaderContext) {
     setDocTitle();
   }
 
-  function stageTileEl(run: StageRun, ctx: StageTileContext): { tile: HTMLElement; isDone: boolean } | null {
-    const sequence = SEQUENCE_STATE.SEQ;
-    if (!sequence?.steps) return null;
+  function stageTileEl(run: StageRun, ctx: StageTileContext): { tile: HTMLElement; isDone: boolean } {
     const { g, start: i, end, steps } = run;
     const n = steps.length;
-    const sub = at(sequence.steps, i).title || '';
     const th = ctx.thumbs[g];
-    const runs = stageRuns();
-    const atRun = runs.findIndex(r => r.g === run.g && r.start === run.start);
     const bomed = !!(BUILDER_DOCS_STATE._deliv?.bom as { occurrences?: unknown } | undefined)?.occurrences;
-    const priorVis = new Set(runs.slice(0, Math.max(0, atRun)).flatMap(e => timelineVisible(sequence, at(sequence.steps, e.end), 'finish')));
-    const parts = timelineVisible(sequence, at(sequence.steps, end), 'finish').filter((key: string) => {
+    const before = new Set(stageRuns().filter(r => r.end < i).flatMap(r => at(pages(), r.end).shows));
+    const parts = at(pages(), end).shows.filter(key => {
       const entry = MODEL_STATE.registry.get(key);
-      return !!entry && !entry.narrationOnly && !isNarrationDuplicateTarget(key) && inBuild(key) && !priorVis.has(key) && (!bomed || !entry.occId || !!bomItemForOccurrence(entry.occId));
+      return !!entry && !entry.narrationOnly && !before.has(key) && (!bomed || !entry.occId || !!bomItemForOccurrence(entry.occId));
     }).length;
     const node = ctx.progress.groups[g], r = node ? Math.min(node.r, n - 1) : -1;
     const isDone = !!(node && n > 0 && r >= n - 1);
@@ -328,7 +321,7 @@ export function createStagesScreen(R: ReaderContext) {
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? '<span class="stage-thumb" style="background-image:url(' + th + ')"></span>' : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + n + ' step' + (n === 1 ? '' : 's'),
-      meta: esc(sub), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end },
+      meta: esc(at(pages(), i).title), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end },
     });
     wireTile(tile, () => {
       void (async () => {
@@ -343,7 +336,7 @@ export function createStagesScreen(R: ReaderContext) {
   const stageMembersBefore = (group: string): number[] => {
     const runs = stageRuns();
     const idx = runs.findIndex(r => r.g === group);
-    return idx < 0 ? [] : runs.slice(0, idx).flatMap(r => r.members.slice());
+    return idx < 0 ? [] : runs.slice(0, idx).flatMap(r => r.members);
   };
   function currentStageNumber(): number {
     if (!SURFACES_STATE.builderPreview) return 0;
@@ -367,8 +360,7 @@ export function createStagesScreen(R: ReaderContext) {
       const th = getStageThumb(run.g);
       if (th) thumbs[run.g] = th;
     }
-    const built = stageTileEl(run, { thumbs, progress: pr, index: at + 2, reachable });
-    return built ? { tile: built.tile, name: run.g, number: at + 2 } : null;
+    return { tile: stageTileEl(run, { thumbs, progress: pr, index: at + 2, reachable }).tile, name: run.g, number: at + 2 };
   }
 
   function ensureTreeForTiles(): void {
@@ -410,10 +402,10 @@ export function createStagesScreen(R: ReaderContext) {
     let activePhase = unconfig ? (projectSurfacePhase('builder.configure') || projectSurfacePhase('builder.guide')) : projectSurfacePhase('builder.stage-tiles');
     const buildIntro = unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
     setPageIntro('buildHd', activePhase || '', phaseIntro(activePhase, buildIntro));
-    const sequence = SEQUENCE_STATE.SEQ;
-    const unwritten = !!(sequence && Array.isArray(sequence.steps) && !sequence.steps.length);
+    const { GUIDE: guide } = GUIDE_STATE;
+    const unwritten = !!guide && !guide.pages.length;
     const withheld = (!hasConfig || CONFIGURATION_STATE.configured) && (unwritten || pathWithheld());
-    const staged = !withheld && !(hasConfig && (!CONFIGURATION_STATE.configured || !hasResolvedBuild())) && !!sequence?.steps;
+    const staged = !withheld && !(hasConfig && (!CONFIGURATION_STATE.configured || !hasResolvedBuild())) && !!guide;
     renderBuildChoiceStrip('buildChoiceStrip', staged);
     const entry = document.createElement('div');
     entry.className = 'buildentry';
@@ -476,11 +468,11 @@ export function createStagesScreen(R: ReaderContext) {
         : packageWithheld() ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO] : ['builder.page.withheld-path', WITHHELD_PATH_INTRO];
       setPageIntro('buildHd', activePhase || '', copyText(introId, 'intro', introFallback));
       host.appendChild(soonTileEl(!unwritten));
-      setProjectJourney(activePhase);
+      setJourney(activePhase);
       return;
     }
     if (!staged) {
-      setProjectJourney(activePhase);
+      setJourney(activePhase);
       return;
     }
     const downloadLocked = !deliverables() && (hasConfig || !!PROJECT_STATE.DS?.derived?.bom);
@@ -508,14 +500,10 @@ export function createStagesScreen(R: ReaderContext) {
     let anyStage = false;
     let allDone = true;
     const stageHost = (): HTMLElement => guidePart ? (guideBody ??= partSection(guidePart)) : host;
-    const seenStage = new Set<string>();
     stageRuns().forEach(run => {
       const g = run.g;
       gi++;
-      if (options.warnDuplicateStage && seenStage.has(g)) console.warn('[progress] non-adjacent duplicate stage name - its progress is shared across runs (per-name store vs per-run tile):', g);
-      seenStage.add(g);
       const built = stageTileEl(run, { thumbs, progress: pr, index: gi, reachable });
-      if (!built) return;
       anyStage = true;
       if (!built.isDone) {
         allDone = false;
@@ -532,7 +520,7 @@ export function createStagesScreen(R: ReaderContext) {
     }
     if (guidePart && !guideBody && rowsOf(guidePart).length) partSection(guidePart);
     (parts || []).filter(p => p !== guidePart).forEach(part => {
-      const own = slotOf(part.project)?.hasGuide;
+      const own = slotOf(part.project)?.guide?.pages.length;
       const body = partSection(part);
       if (own) {
         body.appendChild(wireTile(tileEl({ cls: 'stagetile', coverCls: 'stagecover', name: esc(part.label + ' guide'), meta: esc('Opens its stages for this build'), pv: 'Open' }), () => {
@@ -547,7 +535,7 @@ export function createStagesScreen(R: ReaderContext) {
     });
     if (anyStage) activePhase = allDone ? (projectSurfacePhase('builder.verify') || projectSurfacePhase('builder.stage-tiles')) : (progressPhase || firstOpenPhase || projectSurfacePhase('builder.stage-tiles'));
     if (mustDownload && !progressPhase) activePhase = projectSurfacePhase('builder.download') || activePhase;
-    setProjectJourney(activePhase);
+    setJourney(activePhase);
     const downloadFirstIntro = packageWithheld() ? copyText('builder.page.bom-first', 'intro', 'Review your parts list in Download first. The stages open after it.') : phaseIntro(activePhase, copyText('builder.page.download-first', 'intro', 'Download your package first: the files, the BOM and your configuration. The stages open after it.'));
     setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : phaseIntro(activePhase, buildIntro));
   }

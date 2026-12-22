@@ -74,7 +74,7 @@ test('a network preview serves the runtime and the shared projects, and refuses 
       '/variants/projects/hidden/manifest.json', '/variants/_sequence/hidden.json', '/variants/projects/alpha/', '/variants/projects/alpha/.env',
       '/variants/_settings/builder.local.json', '/variants/_pairs/index.json', '/variants/_joins/alpha/graph.notes.json',
       '/variants/projects/alpha/%2e%2e/%2e%2e/%2e%2e/package.json', '/builder/%252egit/config', '/load-sequence?dataset=hidden',
-      '/load-configure?dataset=hidden', '/source-revisions?dataset=hidden', '/load-settings?name=builder.local', '/admin/memory', '/ext/manifest']) {
+      '/source-revisions?dataset=hidden', '/load-settings?name=builder.local', '/admin/memory', '/ext/manifest']) {
       const reply = await served.request('GET', target);
       assert.deepEqual([reply.status, reply.json.error], [403, 'not shared with the network'], target);
     }
@@ -93,7 +93,7 @@ test('the local author on loopback still reads every project of the checkout', a
   const root = syntheticRoot();
   const served = await serveApp({ root, readonly: true });
   try {
-    assert.equal(((await served.request('GET', '/load-sequence?dataset=hidden')).json.doc as Dict)._rev, 8);
+    assert.equal(((await served.request('GET', '/load-sequence?dataset=hidden')).json.doc as Dict).rev, 8);
     assert.equal((await served.request('GET', '/variants/projects/hidden/manifest.json')).status, 200);
   } finally {
     await served.close();

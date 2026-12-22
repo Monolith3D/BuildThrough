@@ -6,7 +6,7 @@ import { groundFacesOf, handJoins, restFaces } from './ground.ts';
 import { matrixQuaternion } from './working.ts';
 import { memoWeak } from './util.ts';
 import '../builder_contexts.ts';
-const { mirrorViewAcrossYZ } = await import('../../core/view-link.js');
+const { mirrorViewAcrossYZ } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 export interface Reference {

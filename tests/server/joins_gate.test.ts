@@ -25,7 +25,7 @@ import { Snapshot, Timeline } from '../../server/joins/timeline.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { commitGraph, storePaths } from '../../server/joins/store.ts';
 import { at, must } from '../../server/checked.ts';
-import { narrationDuplicateTarget } from '../../core/stage-timeline.ts';
+import { narrationDuplicateTarget } from '../../server/sequence/stage-timeline.ts';
 type Json = Record<string, any>;
 
 function fixture() {
@@ -551,7 +551,6 @@ test('chapters: a render-only smart declaration introduces no reader chapter', (
   f.graph.joins.push({ id: 'inspect', verb: 'inspect', base: { result: 'fit' }, parts: [{ occ: ['a'] }], chapter: 'Inspect the fit' });
   assert.ok(checkChapters(f.context()).some(p => p.code === 'DECLARED_CHAPTERS'));
 });
-
 
 test('configured physical checks retain wrapped samples by their evaluated configuration key', () => {
   const f = fixture();

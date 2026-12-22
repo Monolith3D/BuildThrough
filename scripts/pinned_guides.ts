@@ -448,11 +448,9 @@ function compareBundles(base: string, folders: readonly string[], theme: string 
         if (a && b && file.endsWith('.json')) {
           const before = JSON.parse(a.toString('utf8')) as Json;
           const after = JSON.parse(b.toString('utf8')) as Json;
-          if (Array.isArray((before['seq'] as Json | undefined)?.['steps'])) {
-            const old = stepRecords(before), fresh = stepRecords(after);
-            let at = 0;
-            while (at < Math.max(old.length, fresh.length) && old[at]?.sha === fresh[at]?.sha) at++;
-            if (at < Math.max(old.length, fresh.length)) lines.push(`  step ${at + 1} of ${old.length} -> ${fresh.length}:`, ...stepDifference(old[at], fresh[at]).map(l => `    ${l}`));
+          if (Array.isArray(before['pages']) && Array.isArray(after['pages'])) {
+            const [old, fresh] = [before, after].map(guide => (guide['pages'] as Json[]).map(page => String(page['id']))) as [string[], string[]], gone = old.filter(id => !fresh.includes(id)), came = fresh.filter(id => !old.includes(id));
+            if (gone.length || came.length) lines.push(`  pages ${old.length} -> ${fresh.length}: -[${gone.slice(0, 8).join(', ')}] +[${came.slice(0, 8).join(', ')}]`);
           }
           const first = firstJsonDifference(before, after);
           if (first) lines.push(`  ${first}`);
