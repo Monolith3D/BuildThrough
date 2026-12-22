@@ -106,8 +106,9 @@ export function scrimFadeEdge(canvas: DOMRect): { side: 'right' | 'bottom'; at: 
   const island = islandBox();
   const stage = document.querySelector('.stage')?.getBoundingClientRect();
   if (!island || !stage?.width) return null;
-  const fade = scrimFadePx();
-  return isSheet(island, stage) ? { side: 'bottom', at: island.top - canvas.top - fade } : { side: 'right', at: island.left - canvas.left - fade };
+  const fade = scrimFadePx(), sheet = isSheet(island, stage);
+  if (sheet && sceneAreaActive()) return null;
+  return sheet ? { side: 'bottom', at: island.top - canvas.top - fade } : { side: 'right', at: island.left - canvas.left - fade };
 }
 
 export function scrimScissor(canvas: Element | null): SceneRect | null {
