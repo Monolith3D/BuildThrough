@@ -17,7 +17,8 @@ export interface Cart {
   id: string;
   label?: string;
   history: CartEvent[];
-  unit?: boolean
+  unit?: boolean;
+  open?: boolean
 }
 export interface CartBuildModel {
   count: number;
@@ -101,6 +102,11 @@ export function cartAtomsAt(seq: CartSequence | null | undefined, cartId: string
 }
 export const cartOwnAtomsAt = (seq: CartSequence | null | undefined, cartId: string, stepKey?: string | null): string[] => cartFold(seq, cartId, stepKey).members;
 export const cartParentAt = (seq: CartSequence | null | undefined, cartId: string, stepKey?: string | null): string | null => cartNesting(seq).parentAt(String(cartId), stepLimit(seq, stepKey));
+export function foldedUnitsAt(seq: CartSequence | null | undefined, stepKey?: string | null): Cart[] {
+  if (!seq) return [];
+  const before = stepLimit(seq, stepKey) - 1;
+  return cartsOf(seq).filter(cart => cart.unit && (!cart.open || cartNesting(seq).parentAt(cart.id, before) !== null));
+}
 
 interface NestingEvent {
   at: number;
