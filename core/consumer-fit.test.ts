@@ -69,6 +69,12 @@ test('a page with a zoom brings the camera that much closer', () => {
   assert.ok(Math.abs(plain / close - 2) < 1e-9);
 });
 
+test('a page that looks at nothing this build has keeps the subject of the page before it, through its own camera', () => {
+  model({ a: HOME, b: [200, 0, 0] });
+  open([{ id: 'one', shows: ['a', 'b'], focus: ['a'], view: view(0, { projection: 'orthographic' }) }, { id: 'two', shows: ['a', 'b'], focus: ['gone'], view: view(0, { z: 2 }) }, { id: 'three', shows: ['a', 'b'], focus: ['a'], view: view(0, { z: 2 }) }], {}, key => key !== 'gone');
+  assert.deepEqual(pageFraming(1), pageFraming(2));
+});
+
 test('measuring another page leaves the page on screen as it is', () => {
   const { a, b } = model({ a: HOME, b: [200, 0, 0] });
   open([{ id: 'one', shows: ['a'], moves: [{ parts: ['a'], start: 0, ms: 500, from: [10, 0, 0], to: HOME }] }, { id: 'two', shows: ['b'] }]);

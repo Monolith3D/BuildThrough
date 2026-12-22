@@ -145,11 +145,14 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
     const tracks = timelineRecordTracks(record), moves = movesOf(tracks, bound), bridge = segment.bridgeBefore?.tracks ?? [];
     for (const track of [...bridge, ...tracks]) if (track.channel === 'rotation') framed.set(track.target + '|' + JSON.stringify(track.pivot), aboutOf(track.pivot, track.pivotFrame));
     holdTracks(bridge, bound, record.stageIndex === 0 ? record.stage.initial : records[index - 1]?.finish);
-    for (const pattern of record.stage.narrationDuplicates ?? []) if (pattern.createdAtStepKey === segment.stepKey) copyLays.set(stageId + '|' + pattern.id, laysOf(bridgeStart, copySource(stageId, pattern), () => true));
+    for (const pattern of record.stage.narrationDuplicates ?? []) if (pattern.createdAtStepKey === segment.stepKey) {
+      const sources = new Set(copySource(stageId, pattern));
+      copyLays.set(stageId + '|' + pattern.id, laysOf(bridgeStart, heldKeys(bridgeStart).filter(key => sources.has(baseOf(key))), () => true));
+    }
     holdTracks(bridge, bound);
     holdTracks(tracks, bound, record.bridgeFinish);
     const drawn = new Set([...start.visible, ...finish.visible]);
-    const states = new Set([...Object.keys(start.pose), ...Object.keys(start.rotation)].filter(key => drawn.has(key) || drawn.has(baseOf(key))));
+    const states = heldKeys(start).filter(key => drawn.has(key) || drawn.has(baseOf(key)));
     const turned = new Set(tracks.flatMap(track => track.channel === 'rotation' ? [baseOf(track.target)] : []));
     const table = laysOf(start, states, key => turned.has(baseOf(key)));
     const input = stepAdmissionInput(seq, step), raw = timelineStepMovingTargets(seq, record.documentIndex).flatMap(expand), marks = marksOf(step);
@@ -176,6 +179,7 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
     holdTracks(tracks, bound);
   });
 
+  function heldKeys(state: TimelineState): Key[] { return [...new Set([...Object.keys(state.pose), ...Object.keys(state.rotation), ...heldShift.keys(), ...heldAbout.keys()])]; }
   function laysOf(state: TimelineState, keys: Iterable<Key>, turns: (key: Key) => boolean): PageLay[] {
     const lays = new Map<string, { lay: Omit<PageLay, 'of'>; keys: Key[] }>();
     for (const key of keys) {
