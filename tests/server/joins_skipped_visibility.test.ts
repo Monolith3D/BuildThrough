@@ -31,16 +31,23 @@ const joins = [
   { id: 'fit_clip', walk: { after: 'plate_pin', scope: 'step' }, base: { result: 'frame_bolt' }, inputs: [part('clip')] },
   { id: 'plate_cap', base: { result: 'plate_pin' }, inputs: [part('cap')] },
   { id: 'fit_plate', base: { result: 'fit_clip' }, inputs: [{ result: 'plate_cap', how: place }] },
+  { id: 'see_clip', verb: 'inspect', parts: [{ occ: ['clip'] }], walk: { after: 'fit_plate', scope: 'step' } },
+  { id: 'see_cap', verb: 'inspect', base: { result: 'fit_plate' }, parts: [{ occ: ['cap'] }], walk: { after: 'see_clip', scope: 'step' } },
 ];
+const disjoint = (seq: TimelineSequence): void => {
+  for (const { segments } of Object.values(seq.stageTimelines ?? {})) for (const s of segments ?? []) for (const v of [s.visibility, s.bridgeBefore?.visibility]) assert.deepEqual((v?.reveal ?? []).filter(k => v?.hide?.includes(k)), []);
+};
 const shows = (builds: string[], build: string) => {
   const graph = emptyGraph('skipped'), problems: Problem[] = [];
   graph.joins = joins.map(j => normalizeJoin({ ...j, chapter: 'Build' }, problems)).filter(j => !!j);
   graph.presentation = normalizePresentation({ steps: Object.fromEntries(joins.filter(j => j.id !== 'loop').map(j => [j.id, { title: j.id }])) }, problems);
   assert.deepEqual(problems, []);
   const seq = (compileGraph(buildModel(design(builds), graph), { beatMs: 500 }).doc as unknown as { seq: TimelineSequence }).seq;
+  disjoint(seq);
   const own = new Set(['belt|loop', ...[...shared, ...(only[build] ?? [])].map(id => 'occ|' + id)]);
   return (join: string) => {
     const step = seq.steps.findIndex(s => s.key === 'js_' + join);
+    assert(step >= 0, join);
     return timelineBoundary(seq, step).visible.filter(k => own.has(k)).map(k => k.replace(/^(occ|belt)\|/, '')).sort();
   };
 };
@@ -54,8 +61,14 @@ test('a step of another configuration leaves nothing on screen', () => {
   assert.deepEqual(plain('fit_plate'), ['bolt', 'cap', 'frame', 'loop', 'pin', 'plate']);
 });
 
+test('a page without movement shows what a skipped page took away', () => {
+  const plain = shows(['plain', 'clipped'], 'plain'), clipped = shows(['plain', 'clipped'], 'clipped');
+  assert.deepEqual(clipped('see_clip'), ['clip']);
+  assert.deepEqual(plain('see_cap'), ['bolt', 'cap', 'frame', 'loop', 'pin', 'plate']);
+});
+
 test('configurations compiled together show what each shows alone', () => {
-  for (const [build, steps] of [['plain', ['frame_bolt', 'plate_pin', 'plate_cap', 'fit_plate']], ['clipped', ['frame_bolt', 'plate_pin', 'fit_clip', 'fit_plate']]] as const) {
+  for (const [build, steps] of [['plain', ['frame_bolt', 'plate_pin', 'plate_cap', 'fit_plate', 'see_cap']], ['clipped', ['frame_bolt', 'plate_pin', 'fit_clip', 'fit_plate', 'see_clip']]] as const) {
     const alone = shows([build], build), together = shows(['plain', 'clipped'], build);
     for (const step of steps) assert.deepEqual(together(step), alone(step), `${build} ${step}`);
   }

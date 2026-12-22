@@ -1233,14 +1233,16 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       for (const k of hide) onScreen.delete(k);
       for (const k of reveal) onScreen.add(k);
       if (!now.size) return;
-      const add = (list: string[], k: string): void => { if (k.startsWith('occ|')) list.push(k); };
-      const seen = reveal.length, gone = hide.length;
-      for (const p of now.freeze()) if (!onScreen.has(key(p))) add(reveal, key(p));
-      for (const p of own.freeze()) if (!later.has(p) && onScreen.has(key(p))) add(hide, key(p));
-      for (const target of nowExtras) if (!onScreen.has(target)) reveal.push(target);
-      for (const target of extras) if (!laterExtras.has(target) && onScreen.has(target)) hide.push(target);
-      for (const k of reveal.slice(seen)) onScreen.add(k);
-      for (const k of hide.slice(gone)) onScreen.delete(k);
+      const move = (k: string, from: string[], to: string[]): void => {
+        const at = from.indexOf(k);
+        if (at >= 0) from.splice(at, 1);
+        to.push(k);
+      };
+      const partKeys = (set: Iterable<number>): string[] => [...set].map(p => key(p)).filter(k => k.startsWith('occ|'));
+      const missing = [...partKeys(now.freeze()), ...nowExtras].filter(k => !onScreen.has(k));
+      const left = [...partKeys([...own.freeze()].filter(p => !later.has(p))), ...[...extras].filter(k => !laterExtras.has(k))].filter(k => onScreen.has(k));
+      for (const k of missing) { move(k, hide, reveal); onScreen.add(k); }
+      for (const k of left) { move(k, reveal, hide); onScreen.delete(k); }
       reveal.sort();
       hide.sort();
     };
@@ -1273,6 +1275,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       if (numbering?.folded.length) lintFoldedHeads(warnings, foldedCameras, graph, join, step.cls, numbering.folded);
       beatKeys(step).forEach((beatKey, b) => {
         const tracks = (tracksByStep.get(beatKey) ?? []).map(({ slot: _slot, cfg: _cfg, ...t }) => t);
+        rowStep.set(beatKey, { step: step.key, first: b === 0 });
         const follower = !!beatShape.get(beatKey)?.continues;
         const ownReveals = follower ? [] : [...(revealByStep.get(beatKey) ?? [])].sort();
         const carried = explicit && !follower ? ownReveals.filter(k => k.startsWith('occ|') && waitsAtItsStart(k, tracks)) : [];
@@ -1313,7 +1316,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         if (!shape?.continues) firstHeadDone.add(join.id);
         const out: Json = { key: beatKey, id: beatKey, title: stepTitle, desc: b || copies ? '' : text.body ?? '', stageId: stage.id, group: stage.label, ...(focus ? { focus } : {}), ...(chained ? { continues: true } : {}), ...(text.phase ? { phase: text.phase } : {}) };
         rowJoin.set(out, join.id);
-        rowStep.set(beatKey, { step: step.key, first: b === 0 });
         if ((join.verb === 'prepare' || join.verb === 'inspect') && !b) out['scopedOperations'] = scopedOperations(model, samples, join.id);
         if (join.verb === 'inspect') out['inspection'] = true;
         else if (join.verb === 'actuate' && borrowsScene(join, byId)) Object.assign(out, { inspection: true, borrowed: true });
