@@ -6,7 +6,7 @@ import { CURSOR_STATE } from '../core/state-cursor.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
 import { currentPage } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
-import { queuePeers, showJobs, showPage, spanOf } from '../core/page-player.js';
+import { planOf, queuePeers, showJobs, showPage, spanOf } from '../core/page-player.js';
 import { captureRewind, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
 import { recordReach } from '../core/store.js';
 import { $ } from './app.js';
@@ -84,7 +84,7 @@ function launchManualUnit(unit: HighlightUnit | undefined, dir: number): boolean
   PLAYER_STATE.manualJobs.push({
     step: CURSOR_STATE.cur, keys: queuePeers(page, unit.keys),
     highlightKeys: [...unit.keys], win: [unit.win[0], unit.win[1]], name: unit.name,
-    dir: dir < 0 ? -1 : 1, t0: performance.now(), dur: Math.max(1, page.ms || ((unit.win[1] - unit.win[0]) || 600)),
+    dir: dir < 0 ? -1 : 1, t0: performance.now(), dur: Math.max(1, page.ms, ...unit.keys.map(key => planOf(page).parts.get(key)?.ms ?? 0)),
   });
   setProgress((dir < 0 ? unit.win[0] : unit.win[1]) / sp, { render: false });
   tickManualJobs();

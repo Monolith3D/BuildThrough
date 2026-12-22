@@ -65,6 +65,16 @@ test('a screw turns, a part that stays where it is does not', () => {
   assert.equal(plan.parts.get('b')?.screw, false);
 });
 
+test('a screw with a known thread gets the time its turns take, the next one waits for it', () => {
+  const thread = { pitchMm: 0.8, travelMm: 4 }, near30 = [{ of: 3, at: [0, 0, 20] }] as PageLay[], near4 = [{ of: 3, at: [0, 0, 4] }] as PageLay[];
+  const go = (z: number, travelMm: number): PageMove => ({ ...down(3, { screw: true, thread: { ...thread, travelMm }, stagger: 500, queue: true, gap: 6, order: 5 }), from: [0, 0, z] });
+  const plan = planPage(page([go(20, 4)], near30), boxOf), row = ['c', 'a', 'b'].map(part => plan.parts.get(part));
+  assert.deepEqual(row.map(part => [part?.start, part?.ms]), [[0, 1500], [1500, 1500], [3000, 1500]], '5 turns of a quarter second and the way there');
+  assert.equal(plan.span, 4500);
+  const deep = planPage(page([go(4, 40)], near4), boxOf);
+  assert.deepEqual(['c', 'a', 'b'].map(part => deep.parts.get(part)?.ms), [1250, 2500, 3750], 'a screw that waits behind another in the same thread turns further');
+});
+
 test('legs play one after another, and a turn goes about its point', () => {
   const legs = page([{ of: 0, start: 0, ms: 200, from: [0, 0, 30], to: [0, 0, 10] }, { of: 0, start: 200, ms: 300, from: [0, 0, 10], to: [0, 0, 0] }, { of: 1, start: 0, ms: 500, turn: [[0, 0, 0, 1], [0, 0, Math.SQRT1_2, Math.SQRT1_2]], about: { at: [5, 0, 0] } }], [{ of: 0, at: [0, 0, 30] }]);
   assert.equal(followsLegs(legs, 'a'), true);

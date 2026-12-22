@@ -89,6 +89,18 @@ test('a part that turns on its way in turns about its own point, at the pace it 
   assert.deepEqual([at(0, 0, a), at(0, 0.25, a), at(1, 0, a)], [[[15, 0, 0, ...quarter]], [[12.5, 0, 0, 0, 0, 0.55557, 0.83147]], [[5, 0, 0, ...level]]]);
 });
 
+test('a unit goes round the thread it is screwed into, by one turn for each pitch, and lies straight at its seat', () => {
+  const { shaft, clip } = model({ shaft: HOME, clip: [10, 0, 0] }), close = (mesh: THREE.Mesh, x: number, z: number): void => assert.ok(mesh.position.distanceTo(new THREE.Vector3(x, 0, z)) < 1e-6, JSON.stringify(mesh.position));
+  open([{ id: 'thread', shows: ['shaft', 'clip'], moves: [go(['shaft', 'clip'], [0, 0, 20], { about: { at: HOME }, how: { screw: true, thread: { pitchMm: 0.8, travelMm: 4 } } })] }]);
+  assert.equal(spanOf(page()), 1500, '5 turns of a quarter second and the way there');
+  showPage(0, 1 - 125 / 1500);
+  close(shaft, 0, 0.4); close(clip, -10, 0.4);
+  assert.ok(clip.quaternion.angleTo(shaft.quaternion) < 1e-6, 'both have turned as one piece');
+  showPage(0, 1);
+  close(shaft, 0, 0); close(clip, 10, 0);
+  assert.ok(clip.quaternion.angleTo(new THREE.Quaternion()) < 1e-6);
+});
+
 test('an ordinary move eases in and out', () => {
   const { a } = model({ a: HOME });
   open([{ id: 'in', shows: ['a'], moves: [go(['a'], [0, 0, 10])] }]);

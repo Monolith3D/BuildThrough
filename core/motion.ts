@@ -1,12 +1,12 @@
 import { occurrenceSlotRepresentative } from './instance.js';
-import type { BuildMove, BuildPage, PartState, Quat, Vec } from './guide.js';
-import { ease, screwProgress } from './motion-progress.js';
+import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.js';
+import { ease, screwProgress, screwRunMs } from './motion-progress.js';
 import { magazineQueuePlan, safeMagazineStagger } from './magazine-motion.js';
 import { playbackParticipantLeaders, playbackParticipantSlots, playbackSpatialOrder, type OrderingBox } from './playback-ordering.js';
 
 export const REACHED = 0.999;
 export type BoxOf = (part: string, at: PartState) => OrderingBox | null;
-export interface Queue { group: string; start: number; order: number; gap: number; offset: number }
+export interface Queue { group: string; start: number; ms: number; order: number; gap: number; offset: number }
 export interface PartPlan {
   slot: number;
   start: number;
@@ -26,6 +26,7 @@ interface Extent { lo: number; hi: number }
 const travel = (a: Vec, b: Vec): number => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export const turns = (move: BuildMove): boolean => move.turn !== undefined;
+export const runMs = ({ ms, from, to, how: { thread } }: BuildMove, further = 0): number => thread && from && to ? screwRunMs(ms, travel(from, to) + further, thread) : Math.max(1, ms);
 const path = (move: BuildMove): unknown[] => [move.from, move.to, move.turn, move.about];
 const goes = (move: BuildMove): boolean => move.turn ? !same(move.turn[0], move.turn[1]) || (move.turn[2] !== undefined && !same(move.turn[2], move.turn[0])) : !same(move.from, move.to);
 export const matters = (move: BuildMove, all: readonly BuildMove[]): boolean => goes(move) || move.start > 0 || all.some(other => other !== move && turns(other) === turns(move) && !same(path(other), path(move)));
@@ -106,9 +107,17 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
   const extents = new Map<string, Extent>(), pools = new Map<Beat, { extents: Map<number, Extent>; count: number }>();
   const beatOf = (part: string): Beat => own.get(part) ?? { pool: null, part, start: 0, ms: page.ms, moves: [], groups: [], stagger: 0, queue: false, gap: 0 };
   const plain = new Map<string, Beat>(), timed = (part: string): Beat => own.get(part) ?? plain.get(part) ?? (plain.set(part, beatOf(part)), plain.get(part) as Beat);
+  const queueOf = (part: string, slot: number): { group: string; base: number; gap: number; order: number; offset: number } | null => {
+    const group = waitsIn.get(part) ?? '', queue = queues.get(group), wait = queue?.order.get(slot);
+    return queue && wait && staggerOf(timed(part)) > 0 && goesFar(part) ? { group, base: queue.base, gap: queue.gap, ...wait } : null;
+  };
+  const runs = new Map([...slots].map(([part, slot]) => {
+    const queue = queueOf(part, slot), behind = queue ? queue.offset - queue.order * queue.gap : 0;
+    return [part, Math.max(timed(part).ms, ...page.movesOf(part).filter(move => move.how.thread).map(move => runMs(move, behind)))] as const;
+  }));
   for (const [part, slot] of slots) {
-    const beat = timed(part), moves = page.movesOf(part), extent = { lo: beat.start, hi: beat.start + beat.ms };
-    for (const move of moves) if (matters(move, moves)) { extent.lo = Math.min(extent.lo, Math.max(0, move.start)); extent.hi = Math.max(extent.hi, Math.max(0, move.start) + Math.max(1, move.ms)); }
+    const beat = timed(part), moves = page.movesOf(part), extent = { lo: beat.start, hi: beat.start + (runs.get(part) ?? beat.ms) };
+    for (const move of moves) if (matters(move, moves)) { extent.lo = Math.min(extent.lo, Math.max(0, move.start)); extent.hi = Math.max(extent.hi, Math.max(0, move.start) + runMs(move)); }
     extents.set(part, extent);
     const pool = pools.get(beat) ?? { extents: new Map<number, Extent>(), count: 0 }, at = pool.extents.get(slot);
     pool.extents.set(slot, at ? { lo: Math.min(at.lo, extent.lo), hi: Math.max(at.hi, extent.hi) } : extent);
@@ -120,11 +129,11 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
   let span = page.ms;
   for (const [part, slot] of slots) {
     const beat = timed(part), extent = extents.get(part) as Extent, stagger = staggerOf(beat), offset = offsets.get(beat)?.[slot] ?? slot * stagger, start = beat.start + offset;
-    const pool = waitsIn.get(part) ?? '', queue = queues.get(pool), wait = queue?.order.get(slot);
+    const ms = runs.get(part) ?? beat.ms, queue = queueOf(part, slot);
     const plan: PartPlan = {
-      slot, start, ms: beat.ms, stagger, offset, begin: Math.min(start, offset + extent.lo), end: Math.max(start + beat.ms, offset + extent.hi),
+      slot, start, ms, stagger, offset, begin: Math.min(start, offset + extent.lo), end: Math.max(start + ms, offset + extent.hi),
       screw: page.movesOf(part).some(move => move.how.screw) && goesFar(part),
-      queue: queue && wait && stagger > 0 && goesFar(part) ? { group: pool, start: beat.start + (offsets.get(beat)?.[queue.base] ?? queue.base * stagger), order: wait.order, gap: queue.gap, offset: wait.offset } : null,
+      queue: queue && { group: queue.group, start: beat.start + (offsets.get(beat)?.[queue.base] ?? queue.base * stagger), ms: beat.ms, order: queue.order, gap: queue.gap, offset: queue.offset },
     };
     parts.set(part, plan);
     span = Math.max(span, plan.end);
@@ -148,17 +157,17 @@ export function turnBetween(a: Quat, b: Quat, t: number): Quat {
 }
 
 export function placeAt(page: BuildPage, part: string, ms: number): PartState {
-  const state = { ...page.start(part) }, time = Math.max(0, Math.min(page.ms, ms));
+  const state = { ...page.start(part) }, time = Math.max(0, ms);
   for (const move of [...page.movesOf(part)].sort((a, b) => a.start - b.start)) {
     if (time < move.start) continue;
-    let done = Math.max(0, Math.min(1, (time - Math.max(0, move.start)) / Math.max(1, move.ms)));
+    let done = Math.max(0, Math.min(1, (time - Math.max(0, move.start)) / runMs(move)));
     if (move.turn) {
       const [from, to, mid] = move.turn;
       state.turn = !mid ? turnBetween(from, to, done) : done <= 0.5 ? turnBetween(from, mid, done * 2) : turnBetween(mid, to, (done - 0.5) * 2);
-      state.about = move.about;
+      state.about = move.about ?? SEATED.about;
     } else if (move.from && move.to) {
       const { from, to } = move;
-      if (move.how.ease === 'smooth') done = ease(done); else if (move.how.ease === 'screw') done = screwProgress(done, travel(from, to));
+      if (move.how.ease === 'smooth') done = ease(done); else if (move.how.ease === 'screw') done = screwProgress(done, travel(from, to), move.how.thread);
       state.at = [mix(from[0], to[0], done), mix(from[1], to[1], done), mix(from[2], to[2], done)];
     }
   }

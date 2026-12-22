@@ -1,4 +1,4 @@
-import { ease, screwProgress } from '../../core/motion-progress.js';
+import { ease, screwProgress, type ScrewThread } from '../../core/motion-progress.js';
 import { NARRATION_DUPLICATE_TARGET_PREFIX, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { SceneCells } from '../../core/scene-assets.js';
 import { at } from '../checked.ts';
@@ -20,6 +20,7 @@ export interface TrackBehaviors {
   progress?: 'linear' | 'smooth' | 'screw';
   feed?: boolean;
   screwIn?: boolean;
+  thread?: ScrewThread;
   magazine?: boolean;
   staggerMs?: number;
   spreadMm?: number;

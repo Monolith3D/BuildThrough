@@ -16,7 +16,7 @@ type PlaybackApi = Pick<typeof import('./app-playback.js'),
 
 type PlayerDouble = Omit<PlayerFields, 'hlUnits'> & { hlUnits: Array<{ keys: string[]; win: [number, number] }> };
 
-function transport(substeps = false, animation = true) {
+function transport(substeps = false, animation = true, partMs = 500) {
   let now = 0;
   const cursor = { cur: 0, t: 0 };
   const player = { animOn: animation, substepsOn: substeps, hlUnits: [], manualJobs: [],
@@ -29,6 +29,7 @@ function transport(substeps = false, animation = true) {
   const boundary: Record<string, unknown> = {
     ST: {}, PLAYER_STATE: player, CURSOR_STATE: cursor, SURFACES_STATE: { builderPreview: true },
     MODEL_STATE: { registry: new Map() }, currentPage: () => rows[cursor.cur], spanOf: (page: typeof rows[number]) => spans[rows.indexOf(page)], queuePeers: (_page: unknown, keys: string[]) => keys,
+    planOf: () => ({ parts: new Map([0, 1, 2].map(slot => [`part-${slot}`, { ms: partMs }])) }),
     setPlayer: <K extends keyof PlayerDouble>(key: K, value: PlayerDouble[K]) => player[key] = value,
     $: () => null, setProgress: (t: number) => cursor.t = t, setFrameProgress: (t: number) => cursor.t = t,
     previewStepIndexes: () => [0, 1, 2], displayedStep: (i: number) => i, chainNext: () => null,
@@ -113,6 +114,15 @@ test('Sub-steps on holds each 500 ms member without leaving its displayed operat
     assert.equal(h.cursor.cur, 0);
     assert.equal(h.player.playing, false);
   }
+});
+
+test('Sub-steps give a long thread the time its turns need', () => {
+  const h = transport(true, true, 2000);
+  h.api.previewNext();
+  h.tick(500);
+  assert.equal(h.player.manualJobs.length, 1);
+  h.tick(1500);
+  assert.equal(h.player.manualJobs.length, 0);
 });
 
 test('Play all crosses independent stops and the final still instruction is complete on arrival', () => {

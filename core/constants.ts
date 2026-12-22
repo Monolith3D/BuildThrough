@@ -5,8 +5,6 @@ export { PROG_KEY } from './progress-constants.js';
 
 export const BUILDER_DEPLOY = builderPage();
 
-export { SCREW_MM, SCREW_TURNS, SCREW_MIN_PHASE } from './motion-progress.js';
-
 export const ISO=new THREE.Vector3(-0.5, Math.SQRT1_2, 0.5);
 
 export const FIT_M=1.18;

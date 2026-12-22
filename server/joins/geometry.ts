@@ -210,7 +210,7 @@ const rollupStatus = <S extends 'clear' | 'collision' | 'unchecked' | 'accepted'
 export interface Probe {
   measure(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, number>>
   bound?(poses: Map<string, Pose>, pairs: [string, string][], within?: number, decide?: boolean): Promise<Map<string, number | DistanceBound>>
-  advance?(from: Map<string, Pose>, to: Map<string, Pose>, pairs: [string, string][], starts: number[], continues: (Json | null)[], turn?: { axis: Vec3; origin: Vec3; angle: number }): Promise<{ events: Map<string, AdvanceEvent>; calls: number }>
+  advance?(from: Map<string, Pose>, to: Map<string, Pose>, pairs: [string, string][], starts: number[], continues: (Json | null)[], turn?: { axis: Vec3; origin: Vec3; angle: number; travel: Vec3 }): Promise<{ events: Map<string, AdvanceEvent>; calls: number }>
   depth?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, number>>
   common?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, { volume: number; small: number; area?: number }>>
   others?: () => readonly Probe[];
@@ -229,6 +229,7 @@ export interface SweepSpec {
   hinge: HingeFrame | null;
   box: (id: string) => Box | undefined
   turnsInto: ReadonlySet<string>;
+  threadDriver?: string;
   deflects: (mover: string, partner: string) => boolean
   flexureMaxMm?: (mover: string, partner: string) => number | undefined;
   deflectionMaxMm?: (mover: string, partner: string) => number | undefined
@@ -501,7 +502,7 @@ async function sweepPhases(spec: SweepSpec, probe: Probe): Promise<SweepAnswer> 
         live.delete(k);
         continue;
       }
-      if (phase.permits.thread && spec.turnsInto.has(c)) {
+      if (phase.permits.thread && spec.turnsInto.has(c) && (spec.threadDriver ?? m) === m) {
         threaded.set(k, [m, c]);
         live.delete(k);
       }
@@ -642,10 +643,10 @@ async function sweepPhases(spec: SweepSpec, probe: Probe): Promise<SweepAnswer> 
       const rr = radius(pr[0], pr[1], d);
       if (d > (span - uk) * rr + TOUCH_MM) live.delete(k); else bump(uk + (d - TOUCH_MM / 2) / rr);
     };
-    if ((phase.kind === 'line' || (axisAt && !coupled)) && probe.advance && live.size && span > 0) {
+    if ((phase.kind === 'line' || axisAt) && probe.advance && live.size && span > 0) {
       const from = poseAt(0);
       const to = poseAt(span);
-      const turnOf = axisAt ? { axis: axisAt.axis, origin: axisAt.origin, angle: to.angle - from.angle } : undefined;
+      const turnOf = axisAt ? { axis: axisAt.axis, origin: axisAt.origin, angle: to.angle - from.angle, travel: sub(to.offset, from.offset) } : undefined;
       let pending = new Map<string, number>([...live.keys()].map(k => [k, Math.min(span, Math.max(seatSwept.get(k) ?? 0, safeUntil.get(k) ?? 0))]));
       let continuing = new Map<string, Json>();
       const bare = new Set<string>();
@@ -885,7 +886,7 @@ function specOf(project: Project, catalog: Catalog, piece: Piece, deadline?: num
       const rotation = op.rotations?.get(id);
       return raw && rotation ? turnedBox(raw, rotation.matrix) : raw;
     },
-    turnsInto: new Set(op.screw || looseFastener(op.fastenerState) ? [...piece.movers.flatMap(p => threadPartners(project, p)), ...(op.threadedOnto ? [op.threadedOnto] : [])] : []), deflects: deflectionRule(project), flexureMaxMm: deflectionMaxRule(project, true), deflectionMaxMm: deflectionMaxRule(project),
+    ...(op.threadDriver ? { threadDriver: op.threadDriver } : {}), turnsInto: new Set(op.threadDriver ? [op.threadedOnto ?? ''] : op.screw || looseFastener(op.fastenerState) ? [...piece.movers.flatMap(p => threadPartners(project, p)), ...(op.threadedOnto ? [op.threadedOnto] : [])] : []), deflects: deflectionRule(project), flexureMaxMm: deflectionMaxRule(project, true), deflectionMaxMm: deflectionMaxRule(project),
     end: { offset: sub(op.end.offset, op.frame), angle: op.end.angle }, ...(deadline !== undefined ? { deadline } : {}),
   };
 }
@@ -957,7 +958,7 @@ function sweepKeyOf(project: Project, sm: SampleModel, catalog: Catalog, piece: 
     v: CHECKER_VERSION, movers: movers.map(id => desc.get(id)), partners: partnerList.map((id, i) => `${desc.get(id)}${marks[i]}`), fit: null,
     deflectionBounds: partnerList.map(c => movers.map(m => spec.deflects(m, c) ? (spec.deflectionMaxMm?.(m, c) ?? null) : null)),
     ...(piece.phases.some(ph => ph.permits.boundedFlexure) ? { flexureBounds: partnerList.map(c => movers.map(m => spec.flexureMaxMm?.(m, c) ?? null)) } : {}),
-    ...(absentBoxes.length ? { absent: absentBoxes } : {}),
+    ...(absentBoxes.length ? { absent: absentBoxes } : {}), ...(spec.threadDriver ? { threadDriver: movers.indexOf(spec.threadDriver) } : {}),
     phases: piece.phases.map(ph => [ph.kind, dir(ph.from.offset), round(ph.from.angle, 6), dir(ph.to.offset), round(ph.to.angle, 6), ph.permits.seat, ph.permits.deflection, ph.permits.thread, ph.weight, ph.screwIn ?? false, ...(ph.permits.boundedFlexure ? [true] : [])]),
     hinge: spec.hinge ? { axis: dir(spec.hinge.axis), origin: roundVec(transformPoint(inv, spec.hinge.origin), 3) } : null,
     screw: screwAxis ? dir(screwAxis) : null, end: spec.end ? [dir(spec.end.offset), round(spec.end.angle, 6)] : null,
@@ -1248,7 +1249,7 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
         },
         measure: (poses, pairs) => mover.measure(poses, pairs, requestDeadline),
         advance: async (from, to, pairs, starts, continues, turn) => {
-          const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle } : undefined;
+          const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle, travel: toSource(g, turn.travel) } : undefined;
           const ans = await distanceAdvance(project, sm.sample, g, pairs, starts, continues, mover.sourcePoses(from), mover.sourcePoses(to), TOUCH_MM, BOUND_CAP_MM, inSource, remainingMs(requestDeadline, 600000));
           return { events: byPair(pairs, ans.events), calls: ans.calls };
         },

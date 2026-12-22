@@ -1,5 +1,5 @@
 import { magazineQueuePlan } from '../../core/magazine-motion.js';
-import { ease, screwProgress, screwTimeSplit } from '../../core/util.js';
+import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
 import { at as elemAt, must, numAt } from '../checked.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { type Graph, type Join, type Problem, type Teaching, STACK_SPREAD_MM, benchInspection, literalOf, teachingOf } from './model.ts';
@@ -26,7 +26,8 @@ export interface Phase {
   permits: Permits;
   label: string;
   weight: number;
-  screwIn?: boolean
+  screwIn?: boolean;
+  thread?: ScrewThread
 }
 interface OpHinge {
   axis: Vec3;
@@ -54,6 +55,7 @@ export interface Operation {
   screw: boolean
   threadedOnto?: string;
   threadAxis?: Vec3;
+  threadDriver?: string;
   fastenerState?: FastenerState
   stack: { screw: string; order: string[]; checkedQueue?: true; unstaged?: Vec3 } | null
   unit: string | null;
@@ -77,7 +79,7 @@ const LOWERED_LABEL = 'lowered, held tilted';
 const ZERO: Vec3 = [0, 0, 0];
 const pose = (offset: Vec3, angle = 0): Pose => ({ offset: [...offset] as Vec3, angle });
 const samePose = (a: Pose, b: Pose): boolean => len(sub(a.offset, b.offset)) < 1e-6 && Math.abs(a.angle - b.angle) < 1e-9;
-const step = (kind: Phase['kind'], from: Pose, to: Pose, permits: Permits, label: string, screwIn?: boolean): Phase => ({ kind, from, to, permits, label, weight: 1, ...(screwIn ? { screwIn: true } : {}) });
+const step = (kind: Phase['kind'], from: Pose, to: Pose, permits: Permits, label: string, screwIn?: boolean, thread?: ScrewThread): Phase => ({ kind, from, to, permits, label, weight: 1, ...(screwIn ? { screwIn: true, ...(thread ? { thread } : {}) } : {}) });
 const restoreMap = <V>(dst: Map<string, V> | Timeline<V>, src: ReadonlyMap<string, V>): void => {
   for (const [k] of [...dst]) if (!src.has(k)) dst.delete(k);
   for (const [k, v] of src) dst.set(k, v);
@@ -91,6 +93,9 @@ const overlay = <V>(base: ReadonlyMap<string, V>, over: ReadonlyMap<string, V>):
 };
 const sortedTimes = (values: Iterable<number>): number[] => [...new Set([...values].map(t => Math.round(t * 1e9) / 1e9))].sort((x, y) => x - y);
 const isScrewPhase = (op: Operation, ph: Phase): boolean => ph.screwIn ?? (op.phases.length === 1 && op.screw);
+const screwOf = (op: Operation, ph: Phase): ScrewThread | null => isScrewPhase(op, ph) ? ph.thread ?? UNKNOWN_THREAD : null;
+const BEAT_MS = 500;
+const playedBeats = (ph: Phase): number => ph.thread ? screwRunMs(BEAT_MS, len(sub(ph.to.offset, ph.from.offset)), ph.thread) / BEAT_MS : 1;
 const orientedBox = (sm: SampleModel, op: Operation, p: string): Box | null => {
   const raw = sm.sample.seat(p)?.box;
   const r = raw ? op.rotations?.get(p) : undefined;
@@ -174,7 +179,7 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
   points.forEach((to, k) => {
     if (len(sub(from.offset, to.offset)) >= 1e-6) {
       const last = k === points.length - 1;
-      out.push(step('line', { ...from, offset: [...from.offset] }, { ...to, offset: [...to.offset] }, last ? seatPermits : NONE, last ? 'into the seat' : k === 0 && a.kind === 'unit' ? 'from its bench spot' : `to waypoint ${k + 1}`, last && a.screw));
+      out.push(step('line', { ...from, offset: [...from.offset] }, { ...to, offset: [...to.offset] }, last ? seatPermits : NONE, last ? 'into the seat' : k === 0 && a.kind === 'unit' ? 'from its bench spot' : `to waypoint ${k + 1}`, last && a.screw, a.thread));
     }
     from = to;
   });
@@ -483,7 +488,7 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
   let hasDeclared = false;
   for (const node of sm.nodes.values()) for (const inst of node.instances) for (const a of inst.arrivals) {
     if (a.threadedOnto && a.threadAxis && a.occ[0]) {
-      fastener(a.occ[0]).declared = { mate: a.threadedOnto, axis: a.threadAxis };
+      fastener(a.threadDriver ?? a.occ[0]).declared = { mate: a.threadedOnto, axis: a.threadAxis };
       hasDeclared = true;
     }
     if (a.held) for (const p of a.occ) fastener(p).threads = threadsInto(p);
@@ -1161,18 +1166,18 @@ function waitingParts(groups: readonly InstanceBeats[], opPresentSet?: WeakMap<O
   }
 }
 
-export function playedPose(ph: Pick<Phase, 'from' | 'to'> & { kind?: Phase['kind'] }, pt: number, screw: boolean): Pose {
+export function playedPose(ph: Pick<Phase, 'from' | 'to'> & { kind?: Phase['kind'] }, pt: number, screw: ScrewThread | null): Pose {
   const t = Math.min(1, Math.max(0, pt)), delta = sub(ph.to.offset, ph.from.offset);
-  const progress = ph.kind === 'turn' ? t : screw ? screwProgress(t, len(delta)) : ease(t);
+  const progress = ph.kind === 'turn' ? t : screw ? screwProgress(t, len(delta), screw) : ease(t);
   return { offset: add(ph.from.offset, scale(delta, progress)), angle: ph.from.angle + (ph.to.angle - ph.from.angle) * t };
 }
 const CHORD_MM = 0.005;
-function playedSamples(ph: Pick<Phase, 'from' | 'to'>, screw: boolean): number[] {
+function playedSamples(ph: Pick<Phase, 'from' | 'to'>, screw: ScrewThread | null): number[] {
   const distance = len(sub(ph.to.offset, ph.from.offset));
   const n = screw || distance < 1e-9 ? 1 : Math.max(1, Math.ceil(Math.sqrt((6 * distance) / (8 * CHORD_MM))));
   const out = new Set<number>([0, 1]);
   for (let k = 1; k < n; k++) out.add(k / n);
-  const corner = screw ? screwTimeSplit(distance) : null;
+  const corner = screw ? screwTimeSplit(distance, screw) : null;
   if (corner !== null) out.add(corner);
   return [...out].sort((x, y) => x - y);
 }
@@ -1226,14 +1231,15 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
   };
   for (const { beats } of groups) for (const beat of beats) {
     if (!beat.moves.some(m => m.train !== undefined || m.ops.filter(op => stateMove(op)).length > 1) && new Set(beat.moves.flatMap(m => m.ops.map(bodyOf))).size < 2) continue;
-    const played: { op: Operation; ph: Phase; train: number; start: number; box: Box | null }[] = [];
+    const played: { op: Operation; ph: Phase; train: number; start: number; beats: number; screw: ScrewThread | null; box: Box | null }[] = [];
     const count = new Map<number, number>();
     for (const move of beat.moves) {
       const train = move.train ?? 0, k = move.at ?? count.get(train) ?? 0;
-      count.set(train, k + 1);
+      const timed = move.at !== undefined, phases = move.ops.flatMap(op => op.phases[move.phase] ?? []);
+      count.set(train, k + (timed ? 1 : Math.max(1, ...phases.map(playedBeats))));
       for (const op of move.ops) {
         const ph = op.phases[move.phase];
-        if (ph) played.push({ op, ph, train, start: k, box: swept(op, ph) });
+        if (ph) played.push({ op, ph, train, start: k, beats: timed ? 1 : playedBeats(ph), screw: timed && isScrewPhase(op, ph) ? UNKNOWN_THREAD : screwOf(op, ph), box: swept(op, ph) });
       }
     }
     const completePairs = new Map<Operation, Set<Operation>>();
@@ -1255,12 +1261,12 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
           let prev = must(path.rows[0], 'scheduled first leg').ph.from;
           for (const row of path.rows) {
             if (time < row.start) return prev;
-            if (time <= row.start + 1) return playedPose(row.ph, time - row.start, isScrewPhase(row.op, row.ph));
+            if (time <= row.start + 1) return playedPose(row.ph, time - row.start, row.screw);
             prev = row.ph.to;
           }
           return prev;
         };
-        const times = sortedTimes([...a.rows, ...b.rows].flatMap(row => playedSamples(row.ph, isScrewPhase(row.op, row.ph)).map(f => row.start + f)));
+        const times = sortedTimes([...a.rows, ...b.rows].flatMap(row => playedSamples(row.ph, row.screw).map(f => row.start + f)));
         const lastB = must(b.rows[b.rows.length - 1], 'scheduled final peer leg');
         const finish = lastB.ph.to.offset;
         const relative = relativePhases(times, time => at(a, time), time => at(b, time), finish, a.op.frame, (from, to, mid) => {
@@ -1295,9 +1301,9 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
         if (!commonTurn) problems.push({ code: 'CONCURRENT_PATHS_MEET', join: a.op.join, sample: sm.sample.label, message: `${a.op.join}: ${nameOf(a.op.movers[0] ?? '')} and ${nameOf(b.op.movers[0] ?? '')} ${bodies ? 'move at once as bodies of their own' : 'play at once in concurrent trains'} whose paths could meet while ${turns(a.ph) ? 'both turn' : 'the second turns'}: their clearance cannot be swept`, alternatives: [bodies ? 'move these bodies one after the other: a join each' : 'play these batches one after the other (drop them from teaching.concurrent)'] });
         continue;
       }
-      const at = (t: { op: Operation; ph: Phase; start: number }, time: number): Pose => playedPose(t.ph, time - t.start, isScrewPhase(t.op, t.ph));
-      const sampled = (t: { op: Operation; ph: Phase; start: number }): number[] => playedSamples(t.ph, isScrewPhase(t.op, t.ph)).map(f => t.start + f);
-      const sharedEase = captive && a.start === b.start && !isScrewPhase(a.op, a.ph) && !isScrewPhase(b.op, b.ph) && !turns(a.ph) && !turns(b.ph);
+      const at = (t: typeof x, time: number): Pose => playedPose(t.ph, (time - t.start) / t.beats, t.screw);
+      const sampled = (t: typeof x): number[] => playedSamples(t.ph, t.screw).map(f => t.start + f * t.beats);
+      const sharedEase = captive && a.start === b.start && !a.screw && !b.screw && !turns(a.ph) && !turns(b.ph);
       const times = sharedEase ? [a.start, a.start + 1] : sortedTimes([...sampled(a), ...sampled(b)]);
       const finish = b.ph.to.offset;
       const relative = relativePhases(times, time => at(a, time), time => at(b, time), finish, a.op.frame, (from, to) => ({ ...a.ph, kind: Math.abs(to.angle - from.angle) > 1e-9 ? 'turn' : 'line', from, to, label: `${a.ph.label}, while ${nameOf(b.op.movers[0] ?? '')} moves at once`, weight: len(sub(to.offset, from.offset)) }));
@@ -1345,10 +1351,10 @@ function pushedApart(list: Operation[]): void {
     const lp = l.phases[0];
     const pp = p.phases[0];
     if (!lp || !pp) continue;
-    const screw = !!pp.screwIn || p.screw;
-    const times = sortedTimes([...playedSamples(pp, screw), ...playedSamples(lp, false)]);
+    const screw = pp.screwIn || p.screw ? pp.thread ?? UNKNOWN_THREAD : null, beats = playedBeats(pp);
+    const times = sortedTimes([...playedSamples(pp, screw).map(f => f * beats), ...playedSamples(lp, null)]);
     const finish = lp.to.offset;
-    const relative = relativePhases(times, time => playedPose(pp, time, screw), time => playedPose(lp, time, false), finish, p.frame, (from, to) => ({ ...pp, kind: Math.abs(to.angle - from.angle) > 1e-9 ? 'turn' : 'line', from, to, label: `${pp.label}, pushing out its stand-in`, weight: len(sub(to.offset, from.offset)) }));
+    const relative = relativePhases(times, time => playedPose(pp, time / beats, screw), time => playedPose(lp, time, null), finish, p.frame, (from, to) => ({ ...pp, kind: Math.abs(to.angle - from.angle) > 1e-9 ? 'turn' : 'line', from, to, label: `${pp.label}, pushing out its stand-in`, weight: len(sub(to.offset, from.offset)) }));
     if (relative.phases.length) addConcurrent(p, l, finish, relative.phases.map((ph, n) => n || !own ? { ...ph, permits: { ...ph.permits, seat: false } } : ph));
   }
 }
@@ -1824,7 +1830,7 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
     return null;
   }
   const key = `${joinId}|${inst.id}|${a.input}|${a.order}|${a.sub}|${a.occ[0] ?? ''}`;
-  const hinge = hingeOf(sm, a.hinge);
+  const hinge = hingeOf(sm, a.hinge ?? (a.threadDriver && a.threadAxis && a.threadOrigin ? { axis: a.threadAxis, origin: a.threadOrigin, angle: 0, through: [a.threadDriver] } : null));
   const startOffset = carries(a) ? sub(poseOf(a.occ[0] ?? ''), standsOff(a.occ[0] ?? '') ?? ZERO) : poseOf(a.occ[0] ?? '');
   const approachStart = add(frame, a.legs[0] ?? (a.dir ? scale(a.dir, a.distance) : ZERO));
   if (carries(a)) {
@@ -1852,11 +1858,11 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
     end = returns ? pose(start.offset) : to;
   } else if (a.kind === 'unscrew' || a.kind === 'leave') {
     const out = add(frame, a.legs[0] ?? ZERO), unscrew = a.kind === 'unscrew';
-    phases = [step('line', pose(start.offset), pose(out), unscrew ? SEAT_THREAD : SEAT_ONLY, unscrew ? 'backed out' : 'pushed out', unscrew)];
+    phases = [step('line', pose(start.offset), pose(out), unscrew ? SEAT_THREAD : SEAT_ONLY, unscrew ? 'backed out' : 'pushed out', unscrew, a.thread)];
     end = pose(out);
   } else if (a.kind === 'retighten' || (a.kind === 'push' && !a.approach)) {
     const retighten = a.kind === 'retighten';
-    phases = len(sub(start.offset, frame)) > 1e-6 ? [step('line', pose(start.offset), pose(frame), retighten ? SEAT_THREAD : SEAT_DEFLECT, retighten ? 'screwed back in' : 'pushed home', retighten)] : [];
+    phases = len(sub(start.offset, frame)) > 1e-6 ? [step('line', pose(start.offset), pose(frame), retighten ? SEAT_THREAD : SEAT_DEFLECT, retighten ? 'screwed back in' : 'pushed home', retighten, a.thread)] : [];
   } else if (a.kind === 'push') {
     phases = len(sub(start.offset, add(frame, a.legs[0] ?? ZERO))) <= 1e-6 ? arrivalPhases(a, frame, start, true) : [];
   } else {
@@ -1880,8 +1886,14 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   return {
     key, join: joinId, instance: inst.id, input: a.input, order: a.order, sub: a.sub, kind: a.kind,
     movers: [...a.occ], hinge, frame: [...frame] as Vec3, start: phases[0]?.from ?? start, end, phases, screw: a.kind === 'push' && !a.approach ? false : a.screw, stack, unit: a.unit, returns,
-    ...(a.held ? { fastenerState: 'held' as const } : {}), ...(a.threadedOnto && a.threadAxis ? { threadedOnto: a.threadedOnto, threadAxis: a.threadAxis } : {}), present: [], displaced: [],
+    ...(a.held ? { fastenerState: 'held' as const } : {}), ...(a.threadedOnto && a.threadAxis ? { threadedOnto: a.threadedOnto, threadAxis: a.threadAxis, ...(a.threadDriver ? { threadDriver: a.threadDriver } : {}) } : {}), present: [], displaced: [],
   };
+}
+
+function turnedIn(ph: Phase, thread: ScrewThread): Phase[] {
+  const dist = len(sub(ph.to.offset, ph.from.offset)), corner = screwProgress(screwTimeSplit(dist, thread) ?? 0, dist, thread), meets = phasePose(ph, corner);
+  const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle + screwTurn(1, dist, thread).angle } };
+  return corner > 1e-9 ? [{ ...ph, to: meets, permits: { ...ph.permits, seat: false } }, turn] : [turn];
 }
 
 export function checkPhases(op: Operation): Phase[] {
@@ -1889,10 +1901,11 @@ export function checkPhases(op: Operation): Phase[] {
   const atSeat = (p: Pose): boolean => samePose(p, { offset: ZERO, angle: 0 });
   const phases = op.phases.flatMap(ph => {
     const moved = { ...ph, from: rel(ph.from), to: rel(ph.to) };
+    if (ph.thread && op.hinge) return turnedIn(moved, ph.thread);
     if (!(Math.abs(ph.to.angle - ph.from.angle) > 1e-9 && len(sub(ph.to.offset, ph.from.offset)) > 1e-6)) return [moved];
-    const fs = playedSamples(moved, false);
+    const fs = playedSamples(moved, null);
     const seatEnd = atSeat(moved.to) ? fs.length - 2 : atSeat(moved.from) ? 0 : -1;
-    return fs.slice(1).map((f, k) => ({ ...moved, from: playedPose(moved, fs[k] ?? 0, false), to: playedPose(moved, f, false), permits: k === seatEnd ? moved.permits : { ...moved.permits, seat: false } }));
+    return fs.slice(1).map((f, k) => ({ ...moved, from: playedPose(moved, fs[k] ?? 0, null), to: playedPose(moved, f, null), permits: k === seatEnd ? moved.permits : { ...moved.permits, seat: false } }));
   });
   if (op.returns) return phases.slice(0, Math.max(1, Math.floor(phases.length / 2)));
   return phases.length && atSeat(phases[phases.length - 1]?.to as Pose) ? [...phases].reverse().map(ph => ({ ...ph, from: ph.to, to: ph.from })) : phases;

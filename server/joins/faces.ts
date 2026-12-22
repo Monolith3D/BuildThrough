@@ -42,7 +42,7 @@ interface Wall {
   t1: number;
   angles: number[]
 }
-interface Library {
+export interface Library {
   groups: Map<string, [string, FaceGroup][]>;
   meshes: (geomId: string) => PartMesh[];
   holes: Map<string, Hole[]>;
