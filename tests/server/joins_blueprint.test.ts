@@ -27,7 +27,6 @@ import type { Vec3 } from '../../server/joins/vec.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-blueprint-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
-process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'served');
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
@@ -682,29 +681,27 @@ test('fixed focus must show a subject in every family that plays a shared head',
   assert.deepEqual(compileGraph(buildModel(project, graph)).errors, [], 'a family that does not play the head needs no focus');
 });
 
-test('a part group reads as the part list does, and has no name when no build holds its parts together', async () => {
+test('a part group reads as a part does, and has no name when its parts are three kinds or never stand together', async () => {
   const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { partNamesFile } = await import('../../server/joins/copy.ts');
   const { usefulGroupName } = await import('../../core/stage-timeline.js');
-  const long = 'aluminium bracket with a long name';
+  const kinds = ['washer', 'spacer', 'bearing'];
   const project = design([0, 1].flatMap(i => [
     { id: `motor${i}`, name: i ? 'tall motor' : 'flat motor', at: vec(i * 100, 0, 0), size: vec(20, 20, 10) },
     { id: `screw${i}`, name: `set screw__worm_${i ? 'tall' : 'flat'}`, at: vec(i * 100, 0, 6), size: vec(4, 4, 2) },
-    { id: `left${i}`, name: `left ${long}`, at: vec(i * 100, 60, 0), size: vec(4, 4, 2) },
-    { id: `right${i}`, name: `right ${long}`, at: vec(i * 100, 80, 0), size: vec(4, 4, 2) },
+    ...kinds.map((name, k) => ({ id: `${name}${i}`, name, at: vec(i * 100, 60 + 10 * k, 0), size: vec(4, 4, 2) })),
+    { id: `pin${i}`, name: 'pin', at: vec(i * 100, 60, 2), size: vec(2, 2, 2) },
   ]));
   const template = at(project.samples, 0);
-  project.samples = [0, 1].map(i => ({ ...template, key: `family=${i}`, family: `family=${i}`, label: `Family ${i}`, params: { family: String(i) }, occIds: new Set([`motor${i}`, `screw${i}`, `left${i}`, `right${i}`]) }));
+  project.samples = [0, 1].map(i => ({ ...template, key: `family=${i}`, family: `family=${i}`, label: `Family ${i}`, params: { family: String(i) }, occIds: new Set(['motor', 'screw', 'pin', ...kinds].map(id => id + String(i))) }));
   project.checkSamples = new Map(project.samples.map(s => [s.family, s]));
-  const graph = graphOf([{ id: 'prep', chapter: 'Prepare', base: { part: { occ: ['motor0', 'motor1'] } }, inputs: [{ part: { occ: ['screw0', 'screw1'] }, how: { kind: 'place', dir: '+z', distance: 10 } }] }], {});
-  const names = (): Record<string, string> => Object.fromEntries((compileGraph(buildModel(project, graph)).doc as { seq: { groups: { id: string; name: string }[] } }).seq.groups.map(g => [g.id, g.name]));
-  const file = partNamesFile(project.dataset);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 1, names: { 'set screw__worm_flat': 'M4 set screw', 'set screw__worm_tall': 'M4 set screw' } }));
-  const named = names();
-  assert.equal(named['grp_a_prep_0'], 'M4 set screw');
-  assert.equal(usefulGroupName({ id: 'x', name: named['grp_a_prep_base'] ?? '' }), '', 'two motors no build has together');
-  for (const name of Object.values(named)) assert.ok(!name.includes('...') && !name.includes('and more'), name);
+  const both = (...ids: string[]): { occ: string[] } => ({ occ: ids.flatMap(id => [`${id}0`, `${id}1`]) });
+  const graph = graphOf([
+    { id: 'prep', chapter: 'Prepare', base: { part: both('motor') }, inputs: [{ part: both('screw'), how: { kind: 'place', dir: '+z', distance: 10 } }] },
+    { id: 'stack', chapter: 'Stack', base: { part: both(...kinds) }, inputs: [{ part: both('pin'), how: { kind: 'place', dir: '+z', distance: 10 } }] },
+  ], {});
+  const groups = (compileGraph(buildModel(project, graph)).doc as { seq: { groups: { id: string; name: string }[] } }).seq.groups;
+  const useful = Object.fromEntries(groups.map(g => [g.id, usefulGroupName(g)]));
+  assert.deepEqual(useful, { grp_a_prep_base: '', grp_a_prep_0: 'Set screw', grp_a_stack_base: '', grp_a_stack_0: 'Pin' });
 });
 
 test('an authored focus is its join\'s first head\'s, as its title is: a later head carries on the aim before it', async () => {
