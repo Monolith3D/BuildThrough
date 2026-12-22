@@ -115,6 +115,7 @@ function populateFileDeliverables(page: DownloadPage): void {
   }
 
   const archivesWithContents = files.filter(file => file.contents?.length);
+  if (bomSec) bomSec.hidden = !files.length;
   if (bomSec && bomHeading && bomNote && bomTable) {
     if (archivesWithContents.length === 1 && archivesWithContents[0]?.contents) {
       const entries = archivesWithContents[0].contents;
