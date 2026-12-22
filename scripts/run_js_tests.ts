@@ -46,7 +46,6 @@ const FULL_ONLY_REASON = 'full only';
 const KERNEL = 'core/step-assembly-kernel.test.ts';
 const LONGER: Record<string, { seconds: number; why: string }> = {
   'tests/server/joins_lean_history.test.ts': { seconds: 120, why: 'one case writes 80 revisions of a 45 MB graph, each synced to disk' },
-  'tests/server/joins_install_preview_gate.test.ts': { seconds: 120, why: 'one case compiles and gates the enclosure after each of its writes' },
   'tests/server/studio_import_promotion_geometry.test.ts': { seconds: 120, why: 'every case runs a real fixture import and promotion end to end' },
   'tests/pipeline/builder_progress_switch.test.ts': { seconds: 120, why: 'three walks through the served Builder, each building guide progress first' },
 };

@@ -1,3 +1,4 @@
+import type { Guide } from '../../core/guide.ts';
 import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_library.ts';
 import type { Project } from './project.ts';
 import type { LintFinding } from './hardware_lint.ts';
@@ -8,7 +9,6 @@ import { round, type Vec3 as V } from './vec.ts';
 import { into, memoWeak } from './util.ts';
 import { rowIds } from '../numeric.ts';
 
-type Json = Record<string, unknown>;
 export const PLAYED_INSTANTS = 32;
 export const PAST_SEAT_MM = 0.3;
 export const EDGE_STEP_MM = 1.5;
@@ -24,9 +24,9 @@ export interface PlayedOverlapRun {
 export type PlayedRig = Pick<CameraRig, 'steps' | 'admits' | 'moving' | 'motionKey' | 'measurable' | 'placements'>;
 export type TreeOf = (geomId: string) => MeshTree | null;
 
-export async function playedOverlaps(project: Pick<Project, 'dataset' | 'root'> & Partial<Pick<Project, 'occ'>>, doc: Json, samples: readonly string[], joinOf: ReadonlyMap<string, string>, keys?: ReadonlySet<string>, shared?: PlaybackRig): Promise<PlayedOverlapRun> {
+export async function playedOverlaps(project: Pick<Project, 'dataset' | 'root'> & Partial<Pick<Project, 'occ'>>, guide: Guide, samples: readonly string[], joinOf: ReadonlyMap<string, string>, keys?: ReadonlySet<string>, shared?: PlaybackRig): Promise<PlayedOverlapRun> {
   const t0 = performance.now();
-  const playback = shared ?? await openPlaybackRig(project, doc, { requireLibrary: true });
+  const playback = shared ?? await openPlaybackRig(project, guide, { requireLibrary: true });
   if (!playback?.library) return { findings: [], steps: 0, pairs: 0, samples: playback ? playback.rigCodes(samples) : [], ms: playback ? Math.round(performance.now() - t0) : 0 };
   const codes = playback.rigCodes(samples);
   const library = playback.library;

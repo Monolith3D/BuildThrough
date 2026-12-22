@@ -19,7 +19,7 @@ const { defCfg } = await import('./config-resolve.js');
 const { setPartNames } = await import('./part-names.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { setPairs } = await import('./project-selector.js');
-const { setSizeDocuments } = await import('./size-documents.js');
+const { setSizeRecipe } = await import('./size-documents.js');
 const { ST } = await import('./state.js');
 const { setAuthored } = await import('./state-authored.js');
 const { setBuilderDocs } = await import('./state-builder-docs.js');
@@ -94,7 +94,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setPairs(pairs);
   setPartners(partners);
   setMatrix('MAT', combinedMatrix(must(sides[guide], guide).matrix));
-  setSizeDocuments(must(sides[guide], guide).sizes ?? null);
+  setSizeRecipe(must(sides[guide], guide).sizes ?? null);
   const field = MATRIX_STATE.MAT?.combination?.field ?? ((name: string) => name.replace(guide + '.', ''));
   setConfiguration('treeCfg', { ...defCfg(), ...Object.fromEntries(Object.entries(sides).flatMap(([id, { choices = {} }]) => Object.entries(choices).map(([axis, code]) => [field(id + '.' + axis), code]))) });
   setConfiguration('cfgSize', { ...size });
@@ -131,7 +131,7 @@ const wide = (codes: string[], part: string, min: [number, number, number], max:
     format: 'monolith-size-recipe-v1', axis: 'family', families: each(tree => ({ tree, size: { width: 200 } })), parts: each(() => ({ [part]: { x: ['min', 'max'], y: 'min', z: 'min' } })),
     stretch: { box: each(() => ({ min, max })), hold: { x: 'mid', y: 'min', z: 'min' }, grow: { x: { width: 1 } } },
   };
-  return { boxes: { [part]: [min, max] }, sizes: { recipe, playback: null } };
+  return { boxes: { [part]: [min, max] }, sizes: recipe };
 };
 registerGeneratorPlugin({ id: 'chassis', contributorReferenceBox: ({ config, cfgSize }) => { const half = Number(cfgSize?.width) / 2, low = config.family === 'B' ? 20 : 0; return { min: [-half, 60, low], max: [half, 65, low + 40] }; } });
 export const everyAlignment = (size: number): World => ({

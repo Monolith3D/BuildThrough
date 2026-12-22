@@ -138,14 +138,6 @@ export const isSymlink = (target: string): boolean => {
 };
 export const readBytes = (target: string): Buffer => wrap(pathText(target), () => fs.readFileSync(target));
 export const readText = (target: string): string => normalizeNewlines(decodeUtf8(readBytes(target)));
-export function readIfThere(target: string): string | undefined {
-  try {
-    return fs.readFileSync(target, 'utf8');
-  } catch (error) {
-    if (nodeCode(error) === 'ENOENT') return undefined;
-    throw fileSystemError(error, target);
-  }
-}
 export const statPath = (target: string): fs.Stats => wrap(target, () => fs.statSync(target));
 export const makeFolders = (target: string): void => {
   wrap(pathText(target), () => {

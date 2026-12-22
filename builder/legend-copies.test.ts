@@ -51,7 +51,7 @@ test('the temporary guide is one legend row, and the second tensioner is named a
     { id: 'second', stage: 'Tensioners', shows: [...first, 'tmpdup|second'], moving: ['tmpdup|second'] },
   ]);
   const list = (keys: string[]) => guide.lists.push(keys.map(key => { const known = guide.parts.indexOf(key); return known < 0 ? guide.parts.push(key) - 1 : known; })) - 1;
-  const copy = (id: string, page: number, of: string[], fields: Partial<GuideCopy> = {}): GuideCopy => ({ id, of: list(of), stage: 0, page, copies: 1, offset: [0, 0, 9], ...fields });
+  const copy = (id: string, page: number, of: string[], fields: Partial<GuideCopy> = {}): GuideCopy => ({ id, of: list(of), page, copies: 1, offset: [0, 0, 9], ...fields });
   const second = { standsFor: list(twin) };
   const withCopies = (title: Partial<GuideCopy>): Guide => ({ ...guide, copies: [copy('a', 0, [at(guides, 0)]), copy('b', 0, [at(guides, 1)]), copy('second', 1, first, { ...second, ...title })] });
   openTestGuide(withCopies({ title: 'Left tensioner' }), key => key !== at(guides, 1));

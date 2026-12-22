@@ -209,18 +209,6 @@ test('an internal workflow string counts only when it says something', () => {
   }
 });
 
-test('a camera view ground reason counts only on a ground, with its line', () => {
-  const doc = (reason: unknown): string => JSON.stringify({
-    seq: { steps: [{ key: 's1', reason: 'not a ground', views: { 0: { r: [0, 0, 0, 1], ground: { face: 'LEFT', reason } } } }] },
-  }, null, 2);
-  const hits = policy.boundaryDataHits('variants/_sequence/demo.json', doc('lies on its side'));
-  assert.deepEqual(reasons(hits), ['data ground reason text']);
-  assert.equal(hits[0]?.match, 'lies on its side');
-  const lines = doc('lies on its side').split('\n');
-  assert.ok(lines[(hits[0]?.line ?? 0) - 1]?.includes('lies on its side'));
-  for (const value of ['', '  ', null]) assert.deepEqual(policy.boundaryDataHits('variants/_sequence/demo.json', doc(value)), [], JSON.stringify(value));
-});
-
 test('an allowlist entry allows its exact span in matching files, and a stale one is reported', () => {
   const allowlist: BoundaryAllowEntry[] = [
     { reason: 'quoted on purpose', glob: 'docs/*.md', span: j('his ', RUL, ' stands') },

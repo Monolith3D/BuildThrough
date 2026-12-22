@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { BuildGuide } from '../../core/guide.ts';
-import { applyToBundleSettings, releaseReport, releaseStages, stageReleased } from '../../pipeline/builder_stage_release.ts';
+import { applyToBundleSettings, releaseStages, stageReleased } from '../../pipeline/builder_stage_release.ts';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import { publishGuide } from '../../server/publish_guide.ts';
+import type { Guide, GuideCart } from '../../core/guide.ts';
+import { guideOf as named } from '../../core/guide.support.ts';
 import { projectSceneAssets } from '../../server/scene_assets.ts';
-import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 import { parse } from '../../server/storage_json.ts';
 
 const { playedScenes, projectSceneDescriptors } = packager;
@@ -38,77 +38,53 @@ for (const [id, parent, x] of [['fixture', 'Donor', 0], ['draft', 'Aside', 5]] a
   });
 }
 
-interface Step { key: string; brings?: string[]; set?: string }
-/** A compiled document: per stage the steps, and what each brings in from the side. */
-function sequence(stages: Record<string, Step[]>, carts: unknown[] = []): TimelineSequence {
-  const all = Object.entries(stages);
-  return {
-    timelineVersion: 1, stageOrder: all.map(([id]) => id), steps: all.flatMap(([stageId, steps]) => steps.map(({ key }) => ({ key, id: key, stageId, title: 'Step ' + key }))), groups: [], roleGroup: {}, carts,
-    stageTimelines: Object.fromEntries(all.map(([id, steps]) => [id, {
-      version: 1, id, label: 'Stage ' + id, initial: { visible: [], pose: {}, rotation: {}, rotationPivot: {} },
-      segments: steps.map(({ key, brings = [], set }) => ({
-        kind: 'step', stepKey: key, durationMs: 500, visibility: { reveal: brings, hide: [] }, focusEffective: [], behaviors: {}, bridgeBefore: { kind: 'bridge', durationMs: 0, visibility: { reveal: [], hide: [] }, tracks: [] },
-        ...(set ? { sets: [{ id: set, name: set, members: brings }] } : {}), tracks: brings.map((target, n) => ({ id: `${key}_${n}`, target, channel: 'translation', startMs: 0, durationMs: 500, from: [50, 0, 0], to: [0, 0, 0], ...(set ? { set } : {}) })),
-      })),
-    }])),
-  } as unknown as TimelineSequence;
+/** A guide whose pages, by stage, each bring in the parts they name from the side. */
+function guideOf(stages: Record<string, Record<string, string[]>>, fields: Partial<Guide> = {}): Guide {
+  const pages = Object.entries(stages).flatMap(([stage, own]) => Object.entries(own).map(([id, shows]) => ({ id, stage, title: 'Step ' + id, shows, moving: shows })));
+  const guide = named(pages, { ...fields, stages: Object.keys(stages).map(id => ({ id, label: 'Stage ' + id })) });
+  for (const page of guide.pages) page.moves = [{ of: page.moving, start: 0, ms: 500, from: [50, 0, 0], to: [0, 0, 0] }];
+  return guide;
 }
-const guideOf = (stages: Record<string, Step[]>, carts?: unknown[]) => publishGuide({ sequence: sequence(stages, carts) });
+const read = (of: Guide, build = {}) => new BuildGuide(of, { has: () => true, config: {}, ...build }).pages.map(page => ({ id: page.id, moves: page.moves, shows: page.shows, drawn: page.drawn, end: page.shows.map(part => page.end(part)) }));
 
 test('a scene is played while a page names its parts, and a stage left out takes its scene along', () => {
-  const guide = guideOf({ a: [{ key: 'fixture', brings: ['occ|one'] }], b: [{ key: 'b1', brings: ['occ|two', occurrence('fixture')] }] });
+  const guide = guideOf({ a: { fixture: ['occ|one'] }, b: { b1: ['occ|two', occurrence('fixture')] } });
   const played = (of: typeof guide): string[] => [...playedScenes(root, folder('sample'), of)];
   assert.deepEqual(played(guide), ['fixture'], 'a page named like a scene plays nothing');
   assert.deepEqual(played(releaseStages(guide, id => id === 'a').guide), []);
 });
 
-test('a stage left out leaves no trace, takes along the stages that take up its unit, and the others read as before', () => {
-  const carts = [{ id: 'unit', label: 'Unit', unit: true, history: [{ step: 'a1', add: ['occ|one'] }, { step: 'c1', add: ['occ|three'] }] }];
-  const guide = guideOf({ a: [{ key: 'a1', brings: ['occ|one'], set: 'unit' }], b: [{ key: 'b1', brings: ['occ|two'] }, { key: 'b2', brings: [occurrence('draft')] }], c: [{ key: 'c1', brings: ['occ|three'], set: 'unit' }] }, carts);
-  const settings = { stageReleases: { sample: { b: true, c: true } } }, released = releaseStages(guide, id => stageReleased(settings, 'sample', id));
-  assert.deepEqual([released.stages, Object.keys(released.heldBack), released.reach], [['a', 'c'], ['c'], ['occ|one', 'occ|three']]);
-  assert.deepEqual(releaseReport('sample', released), ['sample: a not released', 'sample: c held back because it uses cart Unit, which Stage a (a) changes first']);
+test('a stage left out leaves no trace, and the others read as before', () => {
+  const carts: GuideCart[] = [{ id: 'unit', name: 'Unit', unit: true, at: [[0, 1, null], [3, 10, null]] }];
+  const guide = guideOf({ a: { a1: ['occ|one'] }, b: { b1: ['occ|two'], b2: [occurrence('draft')] }, c: { c1: ['occ|three'] } }, { carts });
+  guide.atoms = [[guide.lists.push([0, 1]) - 1, 'Bolt'], [10, 'Cover']];
+  const settings = { stageReleases: { sample: { b: true } } }, released = releaseStages(guide, id => stageReleased(settings, 'sample', id));
+  assert.deepEqual([released.stages, released.reach], [['a', 'c'], ['occ|one', 'occ|three']]);
   const text = JSON.stringify(released.guide);
-  for (const gone of ['"a1"', '"c1"', 'Stage a', 'occ|three']) assert.ok(!text.includes(gone), gone);
-  const read = (of: typeof guide) => new BuildGuide(of, { has: () => true, config: {} }).pages.filter(page => page.stage.id === 'b').map(page => ({ id: page.id, moves: page.moves, shows: page.shows, end: page.shows.map(part => page.end(part)) }));
-  assert.deepEqual(read(released.guide), read(guide));
-  assert.deepEqual(releaseStages(guide, () => true), { guide, stages: [], heldBack: {}, reach: [] });
+  for (const gone of ['"a1"', '"c1"', 'Stage a', 'occ|one', 'occ|three', '"unit"', 'Cover']) assert.ok(!text.includes(gone), gone);
+  assert.deepEqual(released.guide.atoms.map(([of, name]) => [name, released.guide.lists[of]?.map(at => released.guide.parts[at])]), [['Bolt', ['occ|two']]]);
+  assert.deepEqual(read(released.guide), read(guide).slice(1, 3));
+  assert.deepEqual(releaseStages(guide, () => true), { guide, stages: [], reach: [] });
   assert.deepEqual(applyToBundleSettings({ ...settings, keep: 1 }, { sample: released.reach, other: [] }), { keep: 1, unreleasedParts: { sample: ['occ|one', 'occ|three'] } });
 });
 
-test('a belt left out holds back the stage that still shows it, and more to come is asked only of the builds that have it', () => {
-  const compiled = sequence({ a: [{ key: 'a1', brings: ['occ|one'] }], b: [{ key: 'b1', brings: ['occ|two'] }], c: [{ key: 'c1', brings: ['occ|three'] }] });
-  const stage = compiled.stageTimelines?.a, later = compiled.stageTimelines?.b;
-  assert.ok(stage && later);
-  stage.smartObjects = [{ id: 'x', kind: 'belt', descriptor: 'belt', initialState: 'loose', buildCells: { drive: { all: 'need' } }, stepStates: { a1: 'tight' } }];
-  Object.assign(stage.segments[0] ?? {}, { tracks: [], visibility: { reveal: ['belt|x'], hide: [] } });
-  later.initial.visible = ['belt|x'];
-  const released = releaseStages(publishGuide({ sequence: compiled }), id => id !== 'a');
-  assert.deepEqual([released.stages, released.heldBack], [['a', 'b'], { b: 'it shows what Stage a (a) draws first' }]);
-  assert.deepEqual(released.reach, [['belt|x', { drive: { all: 'need' } }], 'occ|two']);
+test('a later stage keeps a belt an unreleased one threads, in the state it is in by then, and more to come is asked only of the builds that have it', () => {
+  const cells = { drive: { all: 'need' as const } }, guide = guideOf({ a: { a1: ['belt|x'] }, b: { b1: ['occ|two', 'belt|x'] } }, { drawn: [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: 'belt', initialState: 'loose' }] });
+  guide.parts = guide.parts.map(part => part === 'belt|x' ? [part, cells] : part);
+  for (const [at, states] of [['loose', 'tight'], ['tight', 'tight']].entries()) Object.assign(guide.pages[at] ?? {}, { drawn: [[0, ...states]] });
+  const released = releaseStages(guide, id => id !== 'a'), build = { config: { drive: 'all' } };
+  assert.deepEqual([released.stages, released.reach], [['a'], [['belt|x', cells]]]);
+  assert.deepEqual(read(released.guide, build)[0]?.drawn, [{ key: 'belt|x', from: 'tight', to: 'tight', start: 0, ms: 0 }]);
+  assert.deepEqual(read(released.guide, build), read(guide, build).slice(1));
 });
 
-test('a size moves what waits from the start of a stage, what a page leaves standing and the copies of it', () => {
-  const compiled = sequence({ a: [{ key: 'a1', brings: ['occ|one'] }, { key: 'a2', brings: ['occ|two'] }, { key: 'a3', brings: ['occ|three'] }], b: [{ key: 'b1', brings: ['occ|two'] }] });
-  const stage = compiled.stageTimelines?.a;
-  assert.ok(stage);
-  stage.initial = { ...stage.initial, visible: ['occ|two'], pose: { 'occ|two': [0, 9, 0] } };
-  const [first, second, third] = stage.segments;
-  assert.ok(first && second && third);
-  first.tracks[0] = { ...first.tracks[0], to: [5, 0, 0] } as typeof first.tracks[0];
-  third.tracks.push({ id: 'home', target: 'occ|two', channel: 'translation', startMs: 0, durationMs: 500, from: [0, 0, 0], to: [0, 0, 0] });
-  stage.narrationDuplicates = [{ id: 'more', sourceTarget: 'occ|one', createdAtStepKey: 'a2', copies: 1, offset: [0, 0, 9] }];
-  const table = { dims: [], values: [0] }, family = { size: {}, grid: {}, moves: Array.from({ length: 4 }, () => [table, table, table]), poses: { a: { 'occ|two': 0 } }, pivots: {}, tracks: { a1_0: { to: 1 }, a2_0: { from: 2 }, home: { to: 3 } }, offGridMm: 0 };
-  const guide = publishGuide({ sequence: { ...compiled, authority: { version: 1, authoring: 'sequence', joinGraphRev: 7 } }, playback: { format: '', dataset: '', graphRev: 7, families: { wide: family } } as unknown as NonNullable<Parameters<typeof publishGuide>[0]['playback']> });
-  const open = new BuildGuide(guide, { has: () => true, config: {}, shift: by => [100 * ((by.wide ?? -1) + 1), 0, 0] });
-  const starts = (id: string, part: string): number | undefined => open.find(id)?.start(part).at[0];
-  const seated = publishGuide({ sequence: { ...sequence({ a: [{ key: 'a1', brings: ['occ|one'] }, { key: 'a2', brings: ['occ|two'] }] }), authority: { version: 1, authoring: 'sequence', joinGraphRev: 7 } }, playback: { format: '', dataset: '', graphRev: 7, families: { wide: { ...family, poses: {}, tracks: { a1_0: { to: 1 } } } } } as unknown as NonNullable<Parameters<typeof publishGuide>[0]['playback']> });
-  assert.equal(new BuildGuide(seated, { has: () => true, config: {}, shift: () => [200, 0, 0] }).find('a2')?.start('occ|one').at[0], 200, 'a part at its seat moves with the size too');
-  assert.equal(starts('a1', 'occ|two'), 100, 'it waits where the stage starts it');
-  assert.deepEqual([open.find('a1')?.end('occ|one').at[0], starts('a2', 'occ|one'), starts('a3', 'occ|one')], [205, 205, 205], 'it stays where it was left');
-  assert.equal(starts('a2', 'occ|two'), 350, 'it starts where its move does');
-  assert.equal(open.lays(guide.copies[0]?.lay)('occ|one').at[0], 205, 'a copy lies as its part did then');
-  assert.equal(starts('b1', 'occ|two'), 50, 'the next stage starts from its own places');
+test('a released stage moves with the size of the build as it did in the whole guide', () => {
+  const still = { dims: [], values: [0] }, wide = { dims: ['width'], values: [0, 100] }, guide = guideOf({ a: { a1: ['occ|one'] }, b: { b1: ['occ|two'] } }, { sizes: { grid: { width: [1, 2] }, shifts: [[still, still, still], [wide, still, still]] as unknown as NonNullable<Guide['sizes']>['shifts'] } });
+  guide.pages.forEach((page, at) => { for (const move of page.moves ?? []) move.by = [at, null, null, null]; });
+  const released = releaseStages(guide, id => id === 'b').guide, size = { width: 2 };
+  assert.equal(released.sizes?.shifts.length, 1);
+  assert.deepEqual(read(released, { size }), read(guide, { size }).slice(1));
+  assert.deepEqual(read(released, { size })[0]?.moves[0]?.from, [150, 0, 0]);
 });
 
 test('a real copy carries the scene its pages play, and the bundle check fails once it is left out', async () => {
@@ -120,20 +96,20 @@ test('a real copy carries the scene its pages play, and the bundle check fails o
     packager.packagerHooks.datasetPaths = () => files as unknown as ReturnType<typeof datasetPaths>;
     fs.writeFileSync(files.glb, 'model');
     write(files.appearances, {});
-    const seq = sequence({ a: [{ key: 'a1', brings: ['occ|one', occurrence('fixture')] }] });
-    write(path.join(root, 'variants/_sequence/sample.json'), { version: 2, _rev: 7, format: 'monolith-sequence-doc-v2', dataset: 'sample', seq });
+    const guide = guideOf({ a: { a1: ['occ|one', occurrence('fixture')] } }, { dataset: 'sample', rev: 7 });
+    write(path.join(root, 'variants/_sequence/sample.json'), guide);
     const registry = { datasets: { sample: { seq: 'sample' } } };
     await packager.copyProjectData(bundle, registry, { settings: {}, flags: {}, bundleSettings: {}, everyStage: true });
     write(path.join(bundle, 'variants/_registry/datasets.json'), registry);
     const bundled = path.join(bundle, 'variants/projects/sample/smart_objects.json'), shipped = path.join(bundle, 'variants/_sequence/sample.json');
     const check = (): string[] => { const violations: string[] = []; packager.verifyPlayedScenes(bundle, violations); return violations; };
-    assert.deepEqual(JSON.parse(fs.readFileSync(shipped, 'utf8')), JSON.parse(JSON.stringify(publishGuide({ sequence: seq, rev: 7, dataset: 'sample' }))), 'a site ships the published guide');
+    assert.deepEqual(JSON.parse(fs.readFileSync(shipped, 'utf8')), guide, 'a site ships the guide');
     assert.deepEqual(Object.keys((JSON.parse(fs.readFileSync(bundled, 'utf8')) as typeof smart).descriptors).sort(), ['belt', 'fixture'], 'the played scene is carried, the unplayed one is left out');
     assert.ok(fs.existsSync(path.join(bundle, 'variants/library/fixture/asset.json')) && !fs.existsSync(path.join(bundle, 'variants/library/draft')));
     assert.deepEqual(check(), []);
     write(bundled, projectSceneDescriptors(smart, new Set()));
     assert.deepEqual(check(), ['sample: the bundled sequence plays narration scenes the bundle does not carry: fixture']);
-    write(shipped, guideOf({ a: [{ key: 'a1', brings: ['occ|one'] }] }));
+    write(shipped, guideOf({ a: { a1: ['occ|one'] } }));
     assert.deepEqual(check(), [], 'nothing played and nothing owed');
   } finally {
     packager.packagerConfig.ROOT = config;

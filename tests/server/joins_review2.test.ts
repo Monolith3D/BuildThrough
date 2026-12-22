@@ -9,6 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import type { BuildPage } from '../../core/guide.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
+import { linesOf, openAt } from './opened_guide.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-review2-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
@@ -28,7 +31,7 @@ function scenario(name: string): void {
   rev = 0;
 }
 scenario('boot');
-const { checkCounters } = await import('../../server/joins/api.ts');
+const { checkCounters, checkGraph } = await import('../../server/joins/check.ts');
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { loadProject } = await import('../../server/joins/project.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
@@ -42,13 +45,12 @@ async function write(op: Json): Promise<Json> {
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
-const tracksOf = (sequence: string, stepKey: string): Json[] => {
-  const doc = JSON.parse(fs.readFileSync(sequence, 'utf8'));
-  // A join step is its beats: the step itself and the steps that continue it, in order.
-  return Object.values(doc.seq.stageTimelines as Record<string, Json>).flatMap((st: Json) => st.segments)
-    .filter((s: Json) => s.stepKey === stepKey || s.stepKey.startsWith(stepKey + '_b'))
-    .flatMap((s: Json, beat: number) => s.tracks.map((t: Json) => ({ ...t, beat })));
-};
+/** The pages a join plays in each build: its step and the pages that go on from it. */
+async function playedBy(join: string): Promise<[string, BuildPage[]][]> {
+  const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide, errors } = compileGraph(model);
+  assert.deepEqual(errors, []);
+  return model.samples.filter(sm => sm.sample.stored).map(({ sample: { label } }) => [label, openAt(guide, model, label).pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`))]);
+}
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('H1: a result on a waypoint path plays the path it was checked on, not a diagonal', async () => {
@@ -59,14 +61,10 @@ test('H1: a result on a waypoint path plays the path it was checked on, not a di
   // Installed into the rest of the machine, the frame staying in it.
   const install = await write({ op: 'add', join: { id: 'install', base: { result: 'rest' }, inputs: [{ result: 'unit', how: { kind: 'path', via: [[100, 0, 100], [0, 0, 100]] } }] } });
   assert.equal(install.ok, true, why(install));
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
-  assert.equal(compiled.ok, true, why(compiled));
-  const tracks = tracksOf(compiled.sequence, 'js_install');
-  const sheets = new Set(tracks.map(t => t.target));
-  assert.equal(sheets.size, 14, 'one rear sheet and its tape per stored sample');
-  for (const target of sheets) {
-    const legs = tracks.filter(t => t.target === target && t.channel === 'translation').sort((a, b) => a.beat - b.beat);
-    assert.deepEqual(legs.map(t => [t.from, t.to]), [[[100, 0, 100], [0, 0, 100]], [[0, 0, 100], [0, 0, 0]]], `${target} plays the dogleg`);
+  for (const [label, pages] of await playedBy('install')) {
+    const unit = pages[0]?.moving ?? [];
+    assert.equal(unit.length, 2, `${label}: the sheet and its tape`);
+    for (const part of unit) assert.deepEqual(pages.flatMap(page => linesOf(page, part)), [[[100, 0, 100], [0, 0, 100]], [[0, 0, 100], [0, 0, 0]]], `${label}: ${part} plays the dogleg`);
   }
 });
 
@@ -179,10 +177,7 @@ test('H8: a result moved and not returned stays moved, and what is built on it i
     assert.deepEqual(op.end.offset, shifted(built.frame));
     landing ||= JSON.stringify(shifted(built.frame));
   }
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
-  assert.equal(compiled.ok, true, why(compiled));
-  const tracks = tracksOf(compiled.sequence, 'js_after_move');
-  assert.ok(tracks.length && tracks.every(t => JSON.stringify(t.to) === landing), `the side panel lands beside the moved panel: ${JSON.stringify(tracks.map((t): unknown => t.to))}`);
+  for (const [label, pages] of await playedBy('after_move')) for (const page of pages) for (const part of page.moving) assert.equal(JSON.stringify(page.end(part).at), landing, `${label}: the side panel lands beside the moved panel`);
 });
 
 test('M3: a reference is never moved, through a continuation or an actuate', async () => {
@@ -221,7 +216,7 @@ test('M4: the check after a write serves the next write, and a text edit expands
 test('a write lets go of the guide and the model kept from the revision it replaces, a refused write keeps them', async () => {
   scenario('kept-release');
   // The write path itself, not the fixture's: it is the write that lets them go.
-  const { checkGraph, handle: api } = await import('../../server/joins/api.ts');
+  const { handle: api } = await import('../../server/joins/api.ts');
   const { setFlagsFromString } = await import('node:v8');
   const { runInNewContext } = await import('node:vm');
   setFlagsFromString('--expose-gc');
@@ -236,7 +231,7 @@ test('a write lets go of the guide and the model kept from the revision it repla
   const refused = await api({ op: 'edit', id: 'unit', set: { id: 'renamed' }, dataset: 'enclosure', expectedRev: rev, draft: true, reason: 'kept release' });
   assert.equal(refused.ok, false, why(refused));
   const again = await api({ op: 'compile', dataset: 'enclosure', write: false });
-  assert.notEqual((again['ms'] as Record<string, unknown>)['kept'], undefined, 'the guide of an unchanged revision is kept');
+  assert.ok(!('compile' in (again['ms'] as Record<string, unknown>)), 'the guide of an unchanged revision is kept');
   // The configurations the compile's model expanded: the kept guide and the kept check share them.
   const expanded = new WeakRef(checkGraph(await loadProject('enclosure'), readGraph('enclosure')).model.samples);
   const edited = await api({ op: 'edit', id: 'unit', set: { inputs: inputs(30) }, dataset: 'enclosure', expectedRev: rev, draft: true, reason: 'kept release' });
@@ -260,7 +255,7 @@ test('a write lets go of the guide and the model kept from the revision it repla
 test('the invariants a kept check reuses equal a full rebuild after every write', async () => {
   scenario('kept-invariants');
   // The write path itself, not the fixture's: it is the write that keeps the invariants.
-  const { checkGraph, handle: write } = await import('../../server/joins/api.ts');
+  const { handle: write } = await import('../../server/joins/api.ts');
   const { checkInvariants } = await import('../../server/joins/invariants.ts');
   const project = await loadProject('enclosure');
   for (const op of [

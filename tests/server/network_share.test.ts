@@ -10,6 +10,7 @@ import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { defaultDatasetRow, registryConfig } from '../../pipeline/dataset_registry.ts';
 import { resolvePath } from '../../server/files.ts';
+import { NO_GUIDE } from '../../server/guide_file.ts';
 import * as app from '../../server/studio_app.ts';
 import { reachesNetwork } from '../../scripts/serve.ts';
 import { serveApp } from './http.support.ts';
@@ -32,7 +33,7 @@ function syntheticRoot(): string {
     return { ...defaultDatasetRow(id), manifest: `${base}manifest.json`, base, lib: `${base}shared.glb`, matrix: `${base}decision_matrix.json`,
       appearances: `${base}appearances.json`, derivedDir: `${base}derived/` };
   };
-  const sequence = (dataset: string, rev: number): Dict => ({ version: 1, format: 'monolith-sequence-doc-v1', _rev: rev, dataset, seq: { steps: [], groups: [], roleGroup: {} } });
+  const sequence = (dataset: string, rev: number): Dict => ({ ...NO_GUIDE, dataset, rev });
   write('core/datasets.registry.json', { schemaVersion: 3, datasets: { alpha: defaultDatasetRow('alpha') } });
   write('core/datasets.local.json', { schemaVersion: 3, datasets: { kept: local('kept'), hidden: local('hidden') } });
   write('variants/projects/alpha/manifest.json', '{"alpha":true}');

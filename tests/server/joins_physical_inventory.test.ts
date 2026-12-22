@@ -9,7 +9,6 @@ import { withNarrationParticipants } from '../../server/joins/project.ts';
 import type { Project, Sample } from '../../server/joins/project.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import { knownCatalog, testingWorker } from '../../server/joins/solidcraft.ts';
-import { checkMotion, gateContext } from '../../server/joins/gate.ts';
 
 function fixture(t:TestContext) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'physical-inventory-'));
@@ -53,30 +52,10 @@ function fixture(t:TestContext) {
   const catalog=knownCatalog(project,expanded);
   assert.ok(catalog);
   const expected=physicalIdentity(model,sm,'fit',catalog);
-  const doc={seq:{steps:[{key:'js_fit',id:'js_fit',title:'Fit',stageId:'build'}],stageOrder:['build'],
-    stageTimelines:{build:{id:'build',label:'Build',initial:{visible:[],pose:{}},
-      segments:[{kind:'step',stepKey:'js_fit',tracks:[]}]}}}};
-  const context=()=>gateContext(doc,model.graph,{model,support:[{
-    join:'fit',sample:'fixture',status:'proven',identity:expected,motionKeys:[],
-  }]});
-  return {model,sm,catalog,expected,context};
+  return {model,sm,expected};
 }
 
-test('single physical identity includes only the source geometry used by the operation',t=>{
+test('the identity of a proof covers only the solids the step uses, asked for alone or for all steps',t=>{
   const f=fixture(t);
-  assert.equal(physicalIdentity(f.model,f.sm,'fit'),f.expected);
-});
-
-test('batched physical identities use the same inventory as the native proof',t=>{
-  const f=fixture(t);
-  assert.equal(physicalIdentities(f.model,f.sm)('fit'),f.expected);
-});
-
-test('motion gate accepts current source evidence and still rejects changed solids',t=>{
-  const f=fixture(t);
-  assert.deepEqual(checkMotion(f.context()),[]);
-  const solid=f.catalog.solids.get('b')?.[0];
-  assert.ok(solid);
-  solid.hash='changed-brep';
-  assert.ok(checkMotion(f.context()).some(r=>r.message.startsWith('No current physical identity')));
+  assert.deepEqual([physicalIdentity(f.model,f.sm,'fit'),physicalIdentities(f.model,f.sm)('fit')],[f.expected,f.expected]);
 });

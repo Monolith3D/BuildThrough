@@ -4,7 +4,7 @@
 // handle in joins_port_proof.test.ts, without this fixture adapter.
 import { handle as apiHandle } from '../../server/joins/api.ts';
 import type { Request, Answer } from '../../server/joins/api.ts';
-import { checkGraph } from '../../server/joins/api.ts';
+import { checkGraph } from '../../server/joins/check.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { commitGraph, readGraph } from '../../server/joins/store.ts';

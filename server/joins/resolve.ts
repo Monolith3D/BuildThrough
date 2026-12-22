@@ -105,7 +105,8 @@ export interface Arrival {
   held?: boolean;
   short?: number;
   coupled?: boolean | 'entry';
-  approach?: true
+  approach?: true;
+  entry?: number
 }
 export interface Instance {
   id: string;
@@ -1319,13 +1320,13 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
       const at = bump(inst, 1), now = standingOf(ctx.project, ctx.look(({ past }) => past.get(inst.id)));
       for (const [a, occ] of sets) {
         if (!a.short) {
-          inst.arrivals.push({ ...a, input: 0, kind: 'push', occ, order: at, sub: 0, unit: null, approach: true });
+          inst.arrivals.push({ ...a, input: 0, kind: 'push', occ, order: at, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, occ) });
           continue;
         }
         const dir = rawInsertionDir(a) as Vec3;
         const left = now.short.has(occ[0] ?? '') && now.positions.get(occ[0] ?? '');
         const distance = left ? len(left) : a.short ?? 0;
-        inst.arrivals.push(arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: at, unit: a.kind === 'unit' ? a.unit : null }));
+        inst.arrivals.push(arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: at, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) }));
       }
     }
     pushOut(ctx, instances);
@@ -1355,7 +1356,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         apart(unknown, `whether ${partsText(ctx.project, unknown)} ${unknown.length === 1 ? 'rides' : 'ride'} with what ${join.id} moves in ${node.label} is not established: no CAD connection, and ${unknown.length === 1 ? 'its seat touches' : 'their seats touch'} both sides or neither`, [`add ${partsText(ctx.project, unknown)} to the parts of ${join.id} if ${unknown.length === 1 ? 'it rides' : 'they ride'} along`]);
       }
       const moves: Arrival[] = [];
-      for (const body of bodiesOf(ctx.sample, moving)) {
+      for (const body of bodiesOf(ctx.sample, moving).flatMap(one => ownFrames(ctx, join, one))) {
         const physical = motion?.kind === 'turn' && motion.pivot ? turnOf(ctx, join, { axis: motion.axis, pivot: motion.pivot, angle: Number(motion.angle) }, body) : null;
         const pin = motion?.kind === 'hinge' ? motion.through : undefined;
         const anchors = pin && !body.some(id => matches(ctx, pin, id)) ? inst.partsAfter : body;
@@ -1364,7 +1365,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         const refused = !d && typeof motion?.dir === 'string' && motion.dir.startsWith('part:');
         if (motion?.kind === 'translate' && !refused && (!d || !(Number(motion.distance) > 0))) failJoin(ctx, join, 'ZERO_MOVE', 'a translate actuate needs dir and a positive distance');
         if (((motion?.kind === 'hinge' || motion?.kind === 'turn') && !hinge) || refused) continue;
-        moves.push(arrival({ kind: 'actuate', occ: body, dir: d, distance: Number(motion?.distance ?? 0), legs: d ? [scale(d, Number(motion?.distance ?? 0))] : [], unit: inst.id, hinge }));
+        moves.push(arrival({ kind: 'actuate', occ: body, screw: !!d && turnsAlone(ctx, join, body, d), dir: d, distance: Number(motion?.distance ?? 0), legs: d ? [scale(d, Number(motion?.distance ?? 0))] : [], unit: inst.id, hinge, ...entryOf(ctx, join, body) }));
       }
       if (!moves.length) continue;
       const at = bump(inst, 1);
@@ -1448,6 +1449,29 @@ function pushOut(ctx: Ctx, instances: Instance[]): void {
     const all = grow(ctx, inst.baseParts, [...inst.startParts, ...inst.arrivals.flatMap(a => a.occ)]);
     inst.partsAfter = left.size ? grow(ctx, EMPTY_LIST, all.filter(p => !left.has(p))) : all;
   }
+}
+
+function entryOf(ctx: Ctx, join: Join, body: readonly string[]): Pick<Arrival, 'entry'> {
+  const entry = (join.parts ?? []).findIndex(selector => body.some(id => matches(ctx, selector, id)));
+  return entry < 0 ? {} : { entry };
+}
+
+function ownFrames(ctx: Ctx, join: Join, body: readonly string[]): string[][] {
+  const { kind, dir, through } = join.motion ?? {};
+  const labels = ctx.graph.presentation?.steps?.[join.id]?.labels ?? {};
+  const named = kind === 'translate' && new Set(Object.keys(labels).filter(key => /^\d+$/.test(key)).map(key => labels[key])).size > 1;
+  const framed = through && typeof dir === 'string' && dir.startsWith('part:') ? through : null;
+  if (!named && !framed) return [[...body]];
+  const groups = (join.parts ?? []).map(entry => body.filter(id => matches(ctx, entry, id))).filter(group => group.length);
+  const whole = groups.flat().length === body.length && new Set(groups.flat()).size === body.length;
+  return whole && (!framed || groups.every(group => group.filter(id => matches(ctx, framed, id)).length === 1)) ? groups : [[...body]];
+}
+
+function turnsAlone(ctx: Ctx, join: Join, body: readonly string[], dir: Vec3): boolean {
+  return (join.parts?.length ?? 0) > 1 && body.every(id => {
+    const seat = ctx.seat(id), axis = seat?.fastener?.axis;
+    return !!axis && !!headSide(seat) && axisAngle(axis, dir) <= FASTENER_AXIS_TOL_DEG;
+  });
 }
 
 function straightDirection(ctx: Ctx, join: Join, motion: Motion, body: readonly string[]): Vec3 | null {
@@ -2699,7 +2723,12 @@ function framesOf(m: SampleModel, project: Project, graph: Graph): Map<string, R
 const SAME_DIRECTION_DEG = 2;
 
 function worldOf(worlds: World[], sample: Sample, { here, placed }: SampleView): World {
-  const fits = ({ seats, plain, reference }: World): boolean => reference === sample.reference && [...placed].every(id => seats.has(id) || !plain.has(id)) && [...seats].every(([id, seat]) => !here.has(id) || sample.seat(id) === seat);
+  const fits = ({ seats, plain, reference }: World): boolean => {
+    if (reference !== sample.reference) return false;
+    for (const [id, seat] of seats) if (here.has(id) && sample.seat(id) !== seat) return false;
+    for (const id of placed) if (!seats.has(id) && plain.has(id)) return false;
+    return true;
+  };
   let world = worlds.find(fits);
   if (!world) worlds.push(world = { seats: new Map(), plain: new BitBuilder(undefined, here.table), reference: sample.reference, forks: new Map() });
   for (const id of placed) world.seats.set(id, sample.seat(id));
@@ -2827,6 +2856,11 @@ function connectionOrder(project: Project, at0: At, walk: string[], present: Rea
     }
     return map;
   })();
+  const nutsOf = new Map<string, { id: string; inst: Instance; nut: Arrival }[]>();
+  for (const id of walk) for (const inst of nodes.get(id)?.instances ?? []) for (const nut of inst.arrivals) if (nut.threadedOnto) pushTo(nutsOf, nut.threadedOnto, { id, inst, nut });
+  const thereForNut = (mid: string, { id, inst, nut }: { id: string; inst: Instance; nut: Arrival }): boolean =>
+    (present.get(`${id}|${inst.id}`)?.has(mid) ?? (inst.baseParts.includes(mid) || inst.startParts.includes(mid)))
+    || inst.arrivals.some(b => b.occ.includes(mid) && (b === nut || b.order < nut.order || (b.order === nut.order && !!b.stackScrew && b.stackScrew === nut.stackScrew && b.sub < nut.sub)));
   for (const [at, id] of walk.entries()) for (const inst of nodes.get(id)?.instances ?? []) {
     if (!inst.arrivals.some(a => a.screw && a.occ[0] && (project.connectionsOf.get(a.occ[0])?.length ?? 0) > 0)) continue;
     const pres = present.get(`${id}|${inst.id}`);
@@ -2849,6 +2883,7 @@ function connectionOrder(project: Project, at0: At, walk: string[], present: Rea
         const mid = member.occId;
         if (member.role === 'fastener' || mid === screw) continue;
         if (pres?.has(mid) || baseAndStart?.has(mid) || (minOrder.get(mid) ?? Infinity) < a.order || (!!a.stackScrew && (minStackSub.get(`${a.order}\0${a.stackScrew}\0${mid}`) ?? Infinity) < a.sub)) continue;
+        if (nutsOf.get(screw)?.some(on => member.role === 'clamped' ? thereForNut(mid, on) : on.nut.occ.includes(mid))) continue;
         if (!at0.sample.occIds.has(mid) || (member.role === 'clamped' && (project.omitted.has(mid) || a.held || a.short || blindLater(mid, screw) || blindLater(screw, mid)))) continue;
         const key = `${screw}|${mid}`;
         if (reported.has(key)) continue;

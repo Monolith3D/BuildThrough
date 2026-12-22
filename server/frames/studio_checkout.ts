@@ -13,6 +13,7 @@ export interface CoreModules {
   'copies.js': typeof import('../../core/copies.ts');
   'generated-members.js': typeof import('../../core/generated-members.ts');
   'guide.js': typeof import('../../core/guide.ts');
+  'guide-lists.js': typeof import('../../core/guide-lists.ts');
   'in-build.js': typeof import('../../core/in-build.ts');
   'loader.js': typeof import('../../core/loader.ts');
   'matrix-selection-domain.js': typeof import('../../core/matrix-selection-domain.ts');

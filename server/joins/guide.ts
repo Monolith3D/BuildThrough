@@ -341,7 +341,6 @@ export interface CopyPattern {
   kind?: 'context';
   clip?: string;
   buildCells?: SceneCells;
-  sourceTarget?: string;
   sources: Set<string>;
   standsFor: Set<string>;
   destinations?: { source: string; target: string }[];
@@ -632,52 +631,16 @@ export function bodyName(sm: SampleModel, rid: string, at?: string, walk: readon
   return sm.nodes.get(rid.split('#')[0] ?? rid)?.join.name;
 }
 
-export type SceneMember =
-  | { kind: 'occurrence'; target: string; source: string; role: 'build' | 'narration' }
-  | { kind: 'copy'; target: string; role: 'narration'; source: string; pattern?: CopyPattern }
-  | { kind: 'smart'; target: string; role: 'build' | 'narration'; join: string }
-  | { kind: 'generated'; target: string; role: 'narration'; join: string };
-export interface SceneState {
-  entry: ReadonlyMap<string, SceneMember>;
-  before: ReadonlyMap<string, SceneMember>;
-  start: ReadonlyMap<string, SceneMember>;
-  finish: ReadonlyMap<string, SceneMember>
-  represents: ReadonlyMap<string, readonly string[]>
-  entryParts: ReadonlySet<string>;
-  entryExtras: ReadonlyMap<string, SceneMember>
-  beforeParts: ReadonlySet<string>;
-  beforeExtras: ReadonlyMap<string, SceneMember>
-  startParts: ReadonlySet<string>;
-  finishParts: ReadonlySet<string>;
-  extras: ReadonlyMap<string, SceneMember>
-  hasStart: (target: string) => boolean
-}
-const EMPTY_PARTS: ReadonlySet<string> = new Set();
-const EMPTY_EXTRAS: ReadonlyMap<string, SceneMember> = new Map();
-export interface SmartRecord {
-  role?: 'narration';
-  buildCells?: SceneCells;
-  id: string;
-  kind: string;
-  descriptor: string;
-  initialState: string;
-  stepStates: Record<string, string>
-}
 export interface GuideScenes {
-  states: Map<SampleModel, Map<string, SceneState>>;
+  extras: Map<SampleModel, Map<string, Set<string>>>;
   patterns: Map<string, Map<string, CopyPattern>>;
   sets: Map<string, Map<string, CopyPattern>>;
-  smart: Map<string, SmartRecord[]>;
-  initials: Map<string, Map<string, string>>;
-  members: Map<string, SceneMember>
+  smart: Set<string>
 }
 const scenesMemo = new WeakMap<GraphModel, GuideScenes>();
 export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMemo, model, () => {
-  const out: GuideScenes = { states: new Map(), patterns: new Map(), sets: new Map(), smart: new Map(), initials: new Map(), members: new Map() };
-  const samples = model.samples.filter(sm => sm.sample.stored);
-  const byId = new Map(model.graph.joins.map(j => [j.id, j]));
-  const faces = groundFacesOf(model);
-  const stageKeys = new Map<string, string>();
+  const out: GuideScenes = { extras: new Map(), patterns: new Map(), sets: new Map(), smart: new Set() }, samples = model.samples.filter(sm => sm.sample.stored), byId = new Map(model.graph.joins.map(j => [j.id, j])), faces = groundFacesOf(model);
+  const stageKeys = new Map<string, string>(), joinOf = new Map<string, string>(), copyGeomMemo = new Map<string, CopyGeom>(), benchByStep = new Map<string, { sm: SampleModel; targets: ReadonlySet<string>; extras: Set<string> }[]>();
   let chapter: string | null = null, head = '';
   for (const step of model.steps) {
     if (chapter !== step.stage) {
@@ -686,131 +649,49 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
     }
     stageKeys.set(step.key, head);
   }
-  const occurrence = (id: string): SceneMember => into(out.members, occurrenceTarget(id), () => {
-    const target = occurrenceTarget(id);
-    return isStandIn(id) ? { kind: 'copy', role: 'narration', target, source: occurrenceTarget(realOf(id)) } : { kind: 'occurrence', target, source: id, role: model.project.occ.get(id)?.narration ? 'narration' : 'build' };
-  });
-  const members = (ids: Iterable<string>, extras: ReadonlyMap<string, SceneMember>) => new Map([...ids].map(id => {
-    const m = occurrence(id);
-    return [m.target, m] as const;
-  }).concat([...extras]));
-  const benchByStep = new Map<string, { sm: SampleModel; targets: ReadonlyMap<string, SceneMember>; extras: Map<string, SceneMember>; initial: Map<string, SceneMember> }[]>();
-  const copyGeomMemo = new Map<string, CopyGeom>();
   for (const sm of samples) {
-    const states = new Map<string, SceneState>();
-    const smartOn = new Map<string, SceneMember>();
-    const carried = new Map<string, Map<string, SceneMember>>();
-    out.states.set(sm, states);
-    let previous: SceneState | null = null;
-    let stage: string | null = null;
-    let previousUnits: string[] = [];
-    for (const node of sm.nodes.values()) if (node.join.verb === 'tool') for (const inst of node.instances) for (const arrival of inst.arrivals) for (const id of arrival.occ) occurrence(id);
+    const states = new Map<string, Set<string>>(), smartOn = new Set<string>(), carried = new Map<string, Set<string>>();
+    let stage: string | null = null, previousUnits: string[] = [];
+    out.extras.set(sm, states);
     for (const step of model.steps) {
       const state = sm.states.get(step.key);
       if (!state) continue;
-      const stageKey = stageKeys.get(step.key) ?? step.key, first = stage !== stageKey;
+      const stageKey = stageKeys.get(step.key) ?? step.key, first = stage !== stageKey, extras = new Set<string>(), onBench = new Set<string>();
       stage = stageKey;
-      const extras = new Map<string, SceneMember>();
-      const initial = new Map<string, SceneMember>();
-      const onBench = new Map<string, SceneMember>();
       const units = state.played || state.finished.length ? [...(state.played ? [state.played] : []), ...state.finished].map(i => i.id) : state.bench && !first ? previousUnits : [];
       previousUnits = units;
-      const addSmart = (id: string, descriptorName: string): [string, SceneMember] => {
-        const descriptor = smartDescriptor(model.project, descriptorName);
-        const target = smartTarget(String(descriptor?.kind ?? 'smart'), id);
-        const member: SceneMember = { kind: 'smart', target, join: id, role: descriptor?.role === 'narration' ? 'narration' : 'build' };
-        smartOn.set(target, member);
-        out.members.set(target, member);
-        for (const unit of units) into(carried, unit, () => new Map()).set(target, member);
-        return [target, member];
+      const addSmart = (id: string): string => {
+        const target = smartTarget(String(smartDescriptor(model.project, byId.get(id)?.descriptor ?? '')?.kind ?? 'smart'), id);
+        joinOf.set(target, id);
+        for (const on of [smartOn, out.smart, ...units.map(unit => into(carried, unit, () => new Set<string>()))]) on.add(target);
+        return target;
       };
-      if (first) for (const join of model.graph.joins) if (join.verb === 'smart' && join.initialVisible && join.chapter === step.stage && sm.nodes.get(join.id)?.exists) addSmart(join.id, join.descriptor ?? '');
-      if (!state.bench) for (const [target, member] of smartOn) {
-        extras.set(target, member);
-        if (first) initial.set(target, member);
-      }
-      else for (const id of units) for (const [target, member] of carried.get(id) ?? []) onBench.set(target, member);
+      if (first) for (const join of model.graph.joins) if (join.verb === 'smart' && join.initialVisible && join.chapter === step.stage && sm.nodes.get(join.id)?.exists) addSmart(join.id);
+      if (!state.bench) for (const target of smartOn) extras.add(target);
+      else for (const id of units) for (const target of carried.get(id) ?? []) onBench.add(target);
       for (const id of Object.keys(state.smart ?? {})) {
-        const [target, member] = addSmart(id, byId.get(id)?.descriptor ?? '');
-        if (!state.bench) extras.set(target, member); else if (units.length) onBench.set(target, member);
+        const target = addSmart(id);
+        if (!state.bench) extras.add(target); else if (units.length) onBench.add(target);
       }
-      for (const [target, member] of onBench) {
-        extras.set(target, member);
-        if (first) initial.set(target, member);
-      }
-      if (onBench.size) pushTo(benchByStep, step.key, { sm, targets: onBench, extras, initial });
-      const represents = new Map<string, string[]>();
-      for (const represented of state.represented ?? []) {
-        const pattern = copyPattern(model, sm, step, represented, out.patterns, out.sets, stageKey, faces.get(step.join), copyGeomMemo);
-        const target = narrationDuplicateTarget(pattern.id);
-        const member: SceneMember = { kind: 'copy', target, role: 'narration', source: `set|${pattern.id}`, pattern };
-        extras.set(target, member);
-        out.members.set(target, member);
-        into(represents, target, () => []).push(...represented.standsFor);
-      }
+      for (const target of onBench) extras.add(target);
+      if (onBench.size) pushTo(benchByStep, step.key, { sm, targets: onBench, extras });
+      for (const represented of state.represented ?? []) extras.add(narrationDuplicateTarget(copyPattern(model, sm, step, represented, out.patterns, out.sets, stageKey, faces.get(step.join), copyGeomMemo).id));
       const contextCells = byId.get(step.join)?.context?.buildCells;
       for (const p of state.context?.participants ?? []) {
-        let member: SceneMember;
-        if (p.kind === 'generated') member = { kind: 'generated', target: p.target, role: 'narration', join: step.join };
-        else if (p.kind === 'smart') member = { kind: 'smart', target: p.target, role: 'narration', join: p.source };
-        else {
+        if (p.kind === 'occurrence') {
           const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(contextCells ? { buildCells: contextCells } : {}), ...(p.clip ? { clip: p.clip } : {}) }));
           p.sources.forEach(s => pattern.sources.add(occurrenceTarget(s)));
           into(out.sets, step.key, () => new Map()).set(p.id, pattern);
-          member = { kind: 'copy', target: p.target, role: 'narration', source: `set|${p.id}`, pattern };
         }
-        extras.set(p.target, member);
-        out.members.set(p.target, member);
-        if (first && p.kind !== 'occurrence') initial.set(p.target, member);
+        extras.add(p.target);
       }
-      const prior = previous, entryParts = first ? state.start : EMPTY_PARTS;
-      const scene: SceneState = {
-        get entry() { return members(entryParts, initial); },
-        get before() { return first ? scene.entry : prior?.finish ?? new Map(); },
-        get start() { return members(state.start, extras); },
-        get finish() { return members(state.finish, extras); },
-        represents,
-        entryParts, entryExtras: initial,
-        beforeParts: first ? entryParts : prior?.finishParts ?? EMPTY_PARTS,
-        beforeExtras: first ? initial : prior?.extras ?? EMPTY_EXTRAS,
-        startParts: state.start, finishParts: state.finish, extras,
-        hasStart: target => extras.has(target) || (target.startsWith('occ|') ? state.start.has(target.slice(4)) : [...state.start].some(id => isStandIn(id) && occurrenceTarget(id) === target)),
-      };
-      states.set(step.key, scene);
-      previous = scene;
+      states.set(step.key, extras);
     }
   }
   for (const [key, entries] of benchByStep) {
     const showing = samples.filter(sm => sm.states.get(key)?.active || entries.some(e => e.sm === sm));
-    for (const target of new Set(entries.flatMap(e => [...e.targets.keys()]))) {
-      const join = entries.flatMap(e => [...e.targets.values()]).find(m => m.target === target);
-      const smartJoin = join?.kind === 'smart' ? join.join : '';
-      if (!showing.every(sm => !sm.nodes.get(smartJoin)?.exists || entries.some(e => e.sm === sm && e.targets.has(target)))) for (const e of entries) {
-        e.extras.delete(target);
-        e.initial.delete(target);
-      }
-    }
+    for (const target of new Set(entries.flatMap(e => [...e.targets]))) if (!showing.every(sm => !sm.nodes.get(joinOf.get(target) ?? '')?.exists || entries.some(e => e.sm === sm && e.targets.has(target)))) for (const e of entries) e.extras.delete(target);
   }
-  const current = new Map(model.graph.joins.filter(j => j.verb === 'smart').map(j => [j.id, j.initial ?? '']));
-  const records = new Map<string, Map<string, SmartRecord>>();
-  for (const step of model.steps) {
-    const stageKey = stageKeys.get(step.key) ?? step.key;
-    if (!records.has(stageKey)) out.initials.set(stageKey, new Map(current));
-    const stage = into(records, stageKey, () => new Map());
-    if (step.kind !== 'taught' || step.cls || !samples.some(sm => sm.states.get(step.key)?.active)) continue;
-    const contextCells = byId.get(step.join)?.context?.buildCells;
-    for (const p of samples.flatMap(sm => sm.states.get(step.key)?.context?.participants ?? [])) {
-      if (p.kind === 'smart' && !stage.has(p.id)) stage.set(p.id, { id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration', ...(contextCells ? { buildCells: contextCells } : {}), initialState: current.get(p.source) ?? byId.get(p.source)?.initial ?? '', stepStates: {} });
-    }
-    const admitted = new Set(samples.flatMap(sm => Object.keys(sm.states.get(step.key)?.smart ?? {})));
-    for (const [id, to] of Object.entries(byId.get(step.join)?.sets ?? {})) {
-      const join = byId.get(id);
-      if (join?.verb !== 'smart' || !admitted.has(id)) continue;
-      into(stage, id, () => ({ id, kind: String(smartDescriptor(model.project, join.descriptor ?? '')?.kind ?? 'smart'), descriptor: join.descriptor ?? '', initialState: current.get(id) ?? '', stepStates: {} })).stepStates[step.key] = to;
-      current.set(id, to);
-    }
-  }
-  for (const [stage, recordsOfStage] of records) out.smart.set(stage, [...recordsOfStage.values()]);
   return out;
 });
 
@@ -824,10 +705,3 @@ export function stepAdmission(model: GraphModel): Map<string, Set<string>> {
   return out;
 }
 
-export function narrationCopyRecord(pt: CopyPattern): Record<string, unknown> {
-  return {
-    id: pt.id, sourceTarget: pt.sourceTarget ?? `set|${pt.id}`, createdAtStepKey: pt.createdAtStepKey, copies: pt.copies, offset: pt.offset,
-    ...(pt.kind === 'context' ? { kind: pt.kind, ...(pt.buildCells ? { buildCells: pt.buildCells } : {}), ...(pt.clip ? { clip: pt.clip } : {}) } : !pt.sourceTarget ? (pt.destinations ? { destinations: pt.destinations } : { columns: pt.columns, rowOffset: pt.rowOffset, slot: pt.slot }) : {}),
-    ...(pt.standsFor.size ? { standsFor: [...pt.standsFor].sort() } : {}),
-  };
-}

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { posixRelative, walk } from '../pipeline/builder_bundle_files.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
-import { BUILDER_FILES, DATA_DIR, PRIVATE_DIR, projectCheckFile, projectFolders, projectsRoots } from '../server/project_files.ts';
+import { BUILDER_FILES, DATA_DIR, projectCheckFile, projectFolders, projectsRoots } from '../server/project_files.ts';
 import { LEGACY_BRAND_OPTION_ERROR, THEME_DOCUMENT, THEMES_ROOT, hasLegacyBrandOption, isThemeName } from '../server/theme.ts';
 import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
 import { profilePluginFolders, releasedProjectFolders } from './site.ts';
@@ -14,39 +14,18 @@ import { playedPages, upTurn, type Camera, type Page, type PlayedPages, type Pos
 export const ROOT = path.resolve(import.meta.dirname, '..');
 const PINS_FORMAT = 'monolith-pinned-guides-v1';
 const COMMIT_STAMPED = new Set(['builder-version.json', 'bundle-manifest.json']);
-const SHOWN = 3;
 const HASH = /[0-9a-f]{64}/g;
 
 type Json = Record<string, unknown>;
-export interface Anchor {
+interface Anchor {
   dataset: string;
-  store?: string;
-  builds?: string[];
+  builds: string[];
   approved?: boolean;
   unapprovedStages?: string[];
   approvedStages?: string[]
 }
-interface StepRecord {
-  key: string;
-  title: string;
-  stage: string;
-  parts: string[];
-  motion: string[];
-  sha: string;
-  fields: Record<string, string>
-}
-interface Pin {
-  head: string;
-  graphRev: number;
-  sequenceSha256: string;
-  reportSha256: string;
-  steps: number;
-  records: StepRecord[];
-  configurations: Record<string, string[]>;
-  seq: Record<string, string>
-}
 export interface PlayedPin extends PlayedPages { head: string; filmed: string[] }
-export interface PinsFile { format: string; anchors: Record<string, Anchor>; pins: Record<string, Pin>; played?: Record<string, PlayedPin> }
+export interface PinsFile { format: string; anchors: Record<string, Anchor>; played?: Record<string, PlayedPin> }
 interface Finding { approved: boolean; lines: string[] }
 
 export const sha256 = (data: string | Buffer): string => crypto.createHash('sha256').update(data).digest('hex');
@@ -61,156 +40,8 @@ const headCommit = (): string => {
 export const run = (command: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): string =>
   runText(command[0] ?? '', command.slice(1), { cwd: options.cwd ?? ROOT, env: options.env ?? process.env, maxBuffer: 1 << 30, label: command.slice(0, 3).join(' '), tailLines: 15 });
 
-export function stepRecords(doc: Json): StepRecord[] {
-  const seq = (doc['seq'] ?? {}) as Json, segments = new Map<string, Json[]>();
-  for (const tl of Object.values((seq['stageTimelines'] ?? {}) as Record<string, Json>)) {
-    for (const seg of (tl['segments'] ?? []) as Json[]) {
-      const k = String(seg['stepKey'] ?? '');
-      if (k) {
-        let list = segments.get(k);
-        if (!list) segments.set(k, list = []);
-        list.push(seg);
-      }
-    }
-  }
-  return ((seq['steps'] ?? []) as Json[]).map(step => {
-    const key = String(step['key'] ?? '');
-    const own = segments.get(key) ?? [];
-    const parts = new Set<string>();
-    const motion: string[] = [];
-    const fields: Record<string, string> = {};
-    for (const seg of own) {
-      for (const vis of [(seg['bridgeBefore'] as Json | undefined)?.['visibility'], seg['visibility']] as (Json | undefined)[]) for (const t of (vis?.['reveal'] ?? []) as string[]) parts.add(t);
-      for (const tr of (seg['tracks'] ?? []) as Json[]) {
-        parts.add(String(tr['target']));
-        motion.push(`${String(tr['target'])} ${String(tr['channel'])} ${JSON.stringify(tr['from'])} -> ${JSON.stringify(tr['to'])} at ${String(tr['startMs'])}+${String(tr['durationMs'])}`);
-      }
-    }
-    for (const [f, v] of Object.entries(step)) fields[f] = sha256(JSON.stringify(v)).slice(0, 16);
-    own.forEach((seg, i) => {
-      for (const [f, v] of Object.entries(seg)) fields[`segment ${i + 1} ${f}`] = sha256(JSON.stringify(v)).slice(0, 16);
-    });
-    return { key, title: String(step['title'] ?? ''), stage: String(step['stageId'] ?? ''), parts: [...parts].sort(), motion, sha: sha256(JSON.stringify([step, own])), fields };
-  });
-}
-
-export function configurationLists(records: StepRecord[], reportSteps: Json[]): Record<string, string[]> {
-  const families = new Map(reportSteps.map(s => [String(s['key']), (s['families'] ?? []) as string[]]));
-  const all = [...new Set(reportSteps.flatMap(s => (s['families'] ?? []) as string[]))].sort();
-  if (!all.length) return { all: records.map(r => r.key) };
-  const lists: Record<string, string[]> = Object.fromEntries(all.map(f => [f, []]));
-  let current = all;
-  for (const r of records) {
-    const own = families.get(r.key);
-    if (own) current = own.length ? own : all;
-    for (const f of current) lists[f]?.push(r.key);
-  }
-  return lists;
-}
-
-function seqParts(doc: Json): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries((doc['seq'] ?? {}) as Json)) {
-    if (key === 'steps') continue;
-    if (key === 'stageTimelines') for (const [s, tl] of Object.entries(value as Record<string, Json>)) out[`stageTimelines.${s}`] = sha256(JSON.stringify({ ...tl, segments: undefined }));
-    else out[key] = sha256(JSON.stringify(value));
-  }
-  return out;
-}
-
-export function pinOf(head: string, graphRev: number, sequence: Buffer, report: Buffer, reportSteps: Json[]): Pin {
-  const doc = JSON.parse(sequence.toString('utf8')) as Json;
-  const records = stepRecords(doc);
-  return { head, graphRev, sequenceSha256: sha256(sequence), reportSha256: sha256(report), steps: records.length, records, configurations: configurationLists(records, reportSteps), seq: seqParts(doc) };
-}
-
-export function scratchStore(anchor: Anchor, scratch: string): string {
-  if (!anchor.store) throw new Error(`the ${anchor.dataset} anchor names no store`);
-  const store = path.join(scratch, 'store');
-  const state = path.join(store, '.state');
-  const source = path.join(anchor.store, '.state');
-  fs.mkdirSync(state, { recursive: true });
-  fs.cpSync(path.join(anchor.store, anchor.dataset), path.join(store, anchor.dataset), { recursive: true });
-  if (fs.existsSync(source)) for (const e of fs.readdirSync(source)) if (e.startsWith(`${anchor.dataset}.`)) fs.cpSync(path.join(source, e), path.join(state, e), { recursive: true });
-  return store;
-}
-
 export const projectFoldersAt = (site?: string | null): string[] => projectsRoots().length ? projectsRoots() : releasedProjectFolders(site);
-const releasedFolderOf = (dataset: string, folders: readonly string[] = projectFoldersAt()): string | null => {
-  try {
-    return projectFolders(folders).find(p => p.id === dataset)?.folder ?? null;
-  } catch {
-    return null;
-  }
-};
-const registryHas = (file: string, dataset: string): boolean => fs.existsSync(file) && Object.prototype.hasOwnProperty.call((JSON.parse(fs.readFileSync(file, 'utf8')) as { datasets?: Json }).datasets ?? {}, dataset);
-
-function compileAnchor(name: string, anchor: Anchor, head: string): Pin {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `pinned-${name}-`));
-  try {
-    const store = scratchStore(anchor, scratch);
-    const folder = registryHas(path.join(ROOT, BUILDER_FILES.localRegistry), anchor.dataset) ? null : releasedFolderOf(anchor.dataset);
-    const plugins = pluginsRoots();
-    const env: NodeJS.ProcessEnv = { ...process.env, JOINS_STORE_DIR: store, ...(plugins.length ? { [PLUGINS_ENV]: plugins.join(path.delimiter) } : {}) };
-    const answer = JSON.parse(run([process.execPath, 'scripts/joins.ts', ...(folder ? ['--projects', folder] : []), JSON.stringify({ op: 'compile', dataset: anchor.dataset, report: 'full' })], { env })) as Json;
-    if (answer['ok'] !== true) throw new Error(`${name}: compile refused: ${short(answer['problems'] ?? answer, 600)}`);
-    const written = (file: string): Buffer => fs.readFileSync(path.join(store, anchor.dataset, file));
-    return pinOf(head, Number(answer['rev']), written('sequence.json'), written('compile-report.json'), (answer['steps'] ?? []) as Json[]);
-  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
-}
-
 const isApproved = (anchor: Anchor, stage: string): boolean => anchor.approved !== false && !(anchor.unapprovedStages ?? []).includes(stage) && (anchor.approvedStages?.includes(stage) ?? true);
-const describeStep = (label: string, r: StepRecord | undefined): string => r ? `${label} ${r.key} "${r.title}" (${r.stage}, ${r.parts.length} parts, ${r.motion.length} moves)` : `${label} (none)`;
-
-function stepDifference(before: StepRecord | undefined, after: StepRecord | undefined): string[] {
-  const lines = [describeStep('was', before), describeStep('now', after)];
-  if (!before || !after) return lines;
-  const gone = before.parts.filter(p => !after.parts.includes(p));
-  const added = after.parts.filter(p => !before.parts.includes(p));
-  if (gone.length || added.length) lines.push(`parts: -[${gone.slice(0, 8).join(', ')}] +[${added.slice(0, 8).join(', ')}]`);
-  for (const m of before.motion.filter(m => !after.motion.includes(m)).slice(0, 4)) lines.push(`motion - ${m}`);
-  for (const m of after.motion.filter(m => !before.motion.includes(m)).slice(0, 4)) lines.push(`motion + ${m}`);
-  const changed = [...new Set([...Object.keys(before.fields), ...Object.keys(after.fields)])].filter(f => before.fields[f] !== after.fields[f]);
-  if (lines.length === 2 || changed.length) lines.push(`changed fields: ${changed.join(', ')}`);
-  return lines;
-}
-
-export function compareGuide(anchor: Anchor, pin: Pin, now: Pin): Finding[] {
-  const findings: Finding[] = [];
-  if (pin.sequenceSha256 === now.sequenceSha256 && pin.reportSha256 === now.reportSha256) return findings;
-  const before = new Map(pin.records.map(r => [r.key, r]));
-  const after = new Map(now.records.map(r => [r.key, r]));
-  const approvedStep = (k: string | undefined): boolean => [before.get(k ?? '')?.stage, after.get(k ?? '')?.stage].some(s => s !== undefined && isApproved(anchor, s));
-  let shown = 0;
-  let approvedConfigs = 0;
-  let otherConfigs = 0;
-  for (const cfg of [...new Set([...Object.keys(pin.configurations), ...Object.keys(now.configurations)])].sort()) {
-    const was = pin.configurations[cfg] ?? [];
-    const is = now.configurations[cfg] ?? [];
-    const differing: number[] = [];
-    for (let at = 0; at < Math.max(was.length, is.length); at++) if (was[at] !== is[at] || before.get(was[at] ?? '')?.sha !== after.get(is[at] ?? '')?.sha) differing.push(at);
-    if (!differing.length) continue;
-    const approvedKey = [...new Set([...was, ...is])].find(k => approvedStep(k) && before.get(k)?.sha !== after.get(k)?.sha);
-    const reordered = was.filter(approvedStep).join('\n') !== is.filter(approvedStep).join('\n');
-    const approved = approvedKey !== undefined || reordered;
-    if (approved) approvedConfigs++; else otherConfigs++;
-    if (shown++ >= SHOWN) continue;
-    const at = differing[0] ?? 0;
-    const lines = [`configuration ${cfg}: ${differing.length} differing positions of ${was.length} -> ${is.length}`, `  step ${at + 1}:`, ...stepDifference(before.get(was[at] ?? ''), after.get(is[at] ?? '')).map(l => `    ${l}`)];
-    if (approvedKey !== undefined && approvedKey !== was[at] && approvedKey !== is[at]) lines.push(`  approved step ${approvedKey}:`, ...stepDifference(before.get(approvedKey), after.get(approvedKey)).map(l => `    ${l}`));
-    else if (approvedKey === undefined && reordered) lines.push('  the approved steps play in another order');
-    findings.push({ approved, lines });
-  }
-  if (approvedConfigs + otherConfigs > SHOWN) findings.push({ approved: approvedConfigs > 0, lines: [`${approvedConfigs + otherConfigs} configurations differ (${approvedConfigs} in approved content), the first ${SHOWN} shown`] });
-  for (const part of [...new Set([...Object.keys(pin.seq), ...Object.keys(now.seq)])].filter(k => pin.seq[k] !== now.seq[k])) {
-    const stage = part.startsWith('stageTimelines.') ? part.slice('stageTimelines.'.length) : '';
-    findings.push({ approved: anchor.approved !== false && (!stage || isApproved(anchor, stage)), lines: [`sequence ${part} differs${stage ? ' (its entry state, outside the steps)' : ''}`] });
-  }
-  if (!findings.length && pin.sequenceSha256 !== now.sequenceSha256) findings.push({ approved: anchor.approved !== false, lines: ['sequence bytes differ with the same steps and parts: its document format or key order changed'] });
-  if (pin.reportSha256 !== now.reportSha256) findings.push({ approved: false, lines: [`compile report differs (${pin.reportSha256.slice(0, 12)} -> ${now.reportSha256.slice(0, 12)}): its findings or counts changed`] });
-  return findings;
-}
-
 const MOVE_MM = 0.05, CAMERA_MM = 1, TURN_DEG = 0.5;
 const gap = (a: readonly unknown[], b: readonly unknown[], from: number): number => Math.hypot(...[0, 1, 2].map(i => Number(a[from + i] ?? 0) - Number(b[from + i] ?? 0)));
 const turned = (chord: number): number => 2 * Math.asin(Math.min(1, chord / 2)) * 180 / Math.PI;
@@ -467,15 +298,7 @@ export function readPins(file: string): PinsFile | null {
   if (!fs.existsSync(file)) return null;
   const { played, ...pins } = JSON.parse(fs.readFileSync(file, 'utf8')) as Omit<PinsFile, 'played'> & { played?: Record<string, PackedPin> };
   if (pins.format !== PINS_FORMAT || !pins.anchors) throw new Error(`${file} is not a ${PINS_FORMAT} file`);
-  pins.pins ??= {};
   return played ? { ...pins, played: Object.fromEntries(Object.entries(played).map(([name, pin]) => [name, unpackPlayed(pin)])) } : pins;
-}
-
-export function compilable(anchor: Anchor): string | null {
-  if (!anchor.store) return 'it names no store to compile';
-  if (!fs.existsSync(path.join(anchor.store, anchor.dataset, 'graph.json'))) return `its store has no ${anchor.dataset} graph`;
-  const known = registryHas(path.join(ROOT, BUILDER_FILES.registry), anchor.dataset) || registryHas(path.join(ROOT, BUILDER_FILES.localRegistry), anchor.dataset) || releasedFolderOf(anchor.dataset) !== null;
-  return known ? null : `dataset ${anchor.dataset} is in no registry or released project folder here (the private registry ${BUILDER_FILES.localRegistry} and ${PRIVATE_DIR} are absent)`;
 }
 
 function print(title: string, findings: Finding[]): void {
@@ -489,14 +312,14 @@ function print(title: string, findings: Finding[]): void {
 }
 
 export function main(argv: string[]): number {
-  const parser = new CliParser('pinned_guides.ts', 'Compare compiled and packaged guides with their pins. An anchor with `builds` (starts of configuration codes) approves what those builds play: step order and titles in every build, motion, parts and cameras in enough of them to show every step under every option. `approvedStages` limits it to stages by name.')
+  const parser = new CliParser('pinned_guides.ts', 'Compare played and packaged guides with their pins. An anchor names `builds` (starts of configuration codes) and approves what they play: step order and titles in every build, motion, parts and cameras in enough of them to show every step under every option. `approvedStages` limits it to stages by name.')
     .positional('command', { choices: ['record', 'check'] })
     .option('--projects', { action: 'append', help: 'project folder or root (repeatable)' })
     .option('--site', { help: 'site profile naming local project folders' })
     .option('--theme', { help: 'theme name or folder path worn when comparing bundles' })
     .option('--pins', { help: 'explicit pins file (default: each project folder)' })
     .option('--only', { help: 'one anchor, or bundles' })
-    .option('--stage', { action: 'append', help: 'record: approve only this stage of an anchor with builds and keep its other stages pinned as they are (repeatable)' })
+    .option('--stage', { action: 'append', help: 'record: approve only this stage and keep its other stages pinned as they are (repeatable)' })
     .option('--base', { default: TRUNK_REF, help: 'the ref whose packaged bundles check compares with' });
   if (hasLegacyBrandOption(argv)) {
     process.stderr.write(`${parser.usage()}\npinned_guides.ts: error: ${LEGACY_BRAND_OPTION_ERROR}\n`);
@@ -536,56 +359,27 @@ export function main(argv: string[]): number {
     }
     for (const { file, pins, name, anchor } of entries) {
       if (only && only !== name) continue;
-      if (anchor.builds) {
-        const pin = pins.played?.[name], stages = (args.stage as string[] | null)?.length ? args.stage as string[] : null;
-        if (command === 'check' && !pin) {
-          console.log(`${name}: no pin, run record first`);
-          failed = true;
-          continue;
-        }
-        const now = playedPages(anchor.dataset, folders, anchor.builds, pin?.filmed ?? null);
-        if (command === 'check' && pin) {
-          const findings = comparePlayed(anchor, pin, now);
-          print(`${name} (${Object.keys(pin.builds).length} builds, motion and cameras in ${pin.filmed.length} of them, pinned at ${pin.head.slice(0, 8)})`, findings);
-          failed ||= findings.some(f => f.approved);
-          continue;
-        }
-        const latest = readPins(file) ?? pins, kept = latest.played?.[name];
-        const recorded: PlayedPin = { head, ...now };
-        for (const stage of stages ?? []) if (!now.pages.some(p => p.stage === stage)) throw new Error(`${name}: no build plays a stage named "${stage}"`);
-        const saved = stagesAfter(anchor, !!kept, stages);
-        latest.anchors[name] = saved ? { ...anchor, approvedStages: saved } : anchor;
-        latest.played = { ...latest.played, [name]: stages && kept ? approveStages(kept, recorded, stages) : recorded };
-        fs.writeFileSync(file, pinsText(latest));
-        console.log(`${name}: pinned ${stages ? stages.join(', ') : 'every stage'} in ${Object.keys(now.builds).length} builds, sequence ${now.sequenceSha256.slice(0, 16)}`);
-        continue;
-      }
-      const why = compilable(anchor);
-      if (why) {
-        const fails = anchor.approved !== false;
-        console.log(`${name}: ${fails ? 'FAILED' : 'skipped'}, ${why}`);
-        failed ||= fails;
-        continue;
-      }
-      const now = compileAnchor(name, anchor, head);
-      if (command === 'record') {
-        const latest = readPins(file) ?? pins;
-        latest.pins[name] = now;
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, pinsText(latest));
-        console.log(`${name}: pinned graph ${now.graphRev}, ${now.steps} steps, ${Object.keys(now.configurations).length} configurations, sequence ${now.sequenceSha256.slice(0, 16)}`);
-        continue;
-      }
-      const pin = pins.pins[name];
-      if (!pin) {
+      const pin = pins.played?.[name], stages = (args.stage as string[] | null)?.length ? args.stage as string[] : null;
+      if (command === 'check' && !pin) {
         console.log(`${name}: no pin, run record first`);
         failed = true;
         continue;
       }
-      if (pin.graphRev !== now.graphRev) console.log(`${name}: its store moved from graph ${pin.graphRev} to ${now.graphRev}: pin a frozen copy`);
-      const findings = compareGuide(anchor, pin, now);
-      print(`${name} (graph ${now.graphRev}, pinned at ${pin.head.slice(0, 8)})`, findings);
-      if (findings.some(f => f.approved)) failed = true;
+      const now = playedPages(anchor.dataset, folders, anchor.builds, pin?.filmed ?? null);
+      if (command === 'check' && pin) {
+        const findings = comparePlayed(anchor, pin, now);
+        print(`${name} (${Object.keys(pin.builds).length} builds, motion and cameras in ${pin.filmed.length} of them, pinned at ${pin.head.slice(0, 8)})`, findings);
+        failed ||= findings.some(f => f.approved);
+        continue;
+      }
+      const latest = readPins(file) ?? pins, kept = latest.played?.[name];
+      const recorded: PlayedPin = { head, ...now };
+      for (const stage of stages ?? []) if (!now.pages.some(p => p.stage === stage)) throw new Error(`${name}: no build plays a stage named "${stage}"`);
+      const saved = stagesAfter(anchor, !!kept, stages);
+      latest.anchors[name] = saved ? { ...anchor, approvedStages: saved } : anchor;
+      latest.played = { ...latest.played, [name]: stages && kept ? approveStages(kept, recorded, stages) : recorded };
+      fs.writeFileSync(file, pinsText(latest));
+      console.log(`${name}: pinned ${stages ? stages.join(', ') : 'every stage'} in ${Object.keys(now.builds).length} builds, sequence ${now.sequenceSha256.slice(0, 16)}`);
     }
     if (command === 'check' && (!only || only === 'bundles') && folders.length) {
       const findings = compareBundles(String(args.base), folders, theme);

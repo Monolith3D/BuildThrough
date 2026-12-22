@@ -16,6 +16,7 @@ import { must, numAt } from '../../server/checked.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import type { Arrival, GraphModel } from '../../server/joins/resolve.ts';
+import { checkCounters, checkGraph } from '../../server/joins/check.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { localView, referenceProblems, resolveMechanics } from '../../server/joins/vars.ts';
 import { gizmoView, gizmoViewName, gizmoViews, qaxis, qmul } from '../../core/gizmo-views.ts';
@@ -114,7 +115,6 @@ test('a distance reference plays its value, and a changed value changes what the
 });
 
 test('the check cache follows a changed value: the mechanics re-expand, a camera-only change resolves afresh', async () => {
-  const { checkGraph } = await import('../../server/joins/api.ts');
   const project = corners();
   const at = (d: number, view: string) => project.graphOf({ steps: { a: { title: 'A', camera: { view: { var: 'v' } } } } }, { 'insert.distance': { type: 'distance', value: d, why: 'Clears the boss' }, v: { type: 'view', value: view, why: 'Bore side' } });
   const arrival = (g: Graph) => firstArrival(checkGraph(project, g).model).distance;
@@ -126,7 +126,6 @@ test('the check cache follows a changed value: the mechanics re-expand, a camera
 });
 
 test('the check cache refreshes presentation reference findings in both directions without re-expanding mechanics', async () => {
-  const { checkCounters, checkGraph } = await import('../../server/joins/api.ts');
   const project = corners(10);
   const valid = project.graphOf({ steps: { a: { title: 'A' } } });
   let bust = 0;
@@ -236,11 +235,8 @@ test('a view is read in the receiving part frame, keeps its spelling unturned, a
   const { usesOf } = await import('../../server/joins/uses.ts');
   const users = (usesOf(model, graph, { var: 'corner.zoom' })['users'] as { items: Json[] }).items;
   assert.deepEqual(users.map(u => [u['join'], u['resolves']]), [['a', 1.2], ['b', { linked: { join: 'a', transform: 'identity' }, value: 1.2 }], ['c', 1.2]]);
-  const doc = compileGraph(model).doc as { seq: { steps: Json[] } };
-  const row = (join: string) => must(doc.seq.steps.find(s => s['key'] === `js_${join}`), join);
-  assert.deepEqual(row('b')['orientationLink'], { stepKey: 'js_a', transform: 'identity' });
-  assert.equal(row('b')['views'], undefined);
-  assert.ok(row('c')['views'], 'the turned corner keeps a literal view');
+  const { pages } = compileGraph(model).guide, shown = (join: string) => must(pages.find(page => page.id === `js_${join}`), join).view;
+  assert.deepEqual([shown('b'), shown('c')], [shown('a'), { r: gizmoView('RIGHT'), z: 1.2 }]);
 });
 
 test('a mirrored view reference is the YZ mirror, and the Builder links it as one', () => {
@@ -271,10 +267,8 @@ test('a step whose camera is a mirrored view variable plays that mirrored view, 
   const model = buildModel(project, graphOf(joins,
     { steps: { a: { title: 'A', camera: { view: { var: 'press' } } }, b: { title: 'B', camera: { view: { var: 'press', mirror: 'YZ' }, zoom: 1 } } } },
     { press: { type: 'view', value: 'BACK+RIGHT+TOP', why: 'Over the insert', from: 'a' } }));
-  const doc = compileGraph(model).doc as { seq: { steps: Json[] } };
-  const row = (join: string) => must(doc.seq.steps.find(s => s['key'] === `js_${join}`), join);
-  assert.equal(row('b')['hold'], undefined, 'not held');
-  assert.ok(row('b')['views'] || row('b')['orientationLink'], 'it plays a view of its own or a mirror link');
+  const { pages } = compileGraph(model).guide, seen = pages.map(page => page.view && gizmoViewName(page.view));
+  assert.deepEqual(seen, ['BACK+RIGHT+TOP', 'BACK+LEFT+TOP']);
   assert.deepEqual(model.problems.filter(p => p.code === 'VAR_UNRESOLVED'), []);
 });
 
@@ -444,7 +438,6 @@ test('through the API: set-var, references, refusals for slips, reach, intent an
     { op: 'set-var', name: 'turned.view', type: 'view', value: 'FRONT+RIGHT+TOP', why: 'Bore side', from: 'corner_prep' },
   ] }] });
   assert.equal(turnThenPromote['ok'], true, JSON.stringify(turnThenPromote).slice(0, 400));
-  const { checkGraph } = await import('../../server/joins/api.ts');
   const { loadProject } = await import('../../server/joins/project.ts');
   const turnedGraph = turnThenPromote['proposedGraph'] as Graph;
   const resolvedView = checkGraph(await loadProject('enclosure'), turnedGraph).model.graph.presentation.steps?.['corner_prep']?.camera?.view;
@@ -452,16 +445,6 @@ test('through the API: set-var, references, refusals for slips, reach, intent an
   const graph = await handle({ op: 'graph', dataset: 'enclosure' });
   const arrivals = ((graph['graph'] as Graph).joins.find(j => j.id === 'corner_prep')?.inputs?.[0]?.how.distance);
   assert.deepEqual(arrivals, { var: 'insert.distance' }, 'the graph as written keeps the reference');
-});
-
-test('a shared ground explains the ground the compiled guide ships (the gate reads it resolved)', async () => {
-  const project = corners(10);
-  const graph = graphOf([{ id: 'a', chapter: 'A', base: { part: { occ: ['corner0'] } }, rests: { face: { var: 'floor' } }, inputs: [{ part: { occ: ['insert0'] }, how: { kind: 'place', dir: '+z', distance: 10 } }] }],
-    { steps: { a: { title: 'A' } } }, { floor: { type: 'ground', value: 'BOTTOM', why: 'The corner stands on its base' } });
-  const model = buildModel(project, graph);
-  const { gateGuide } = await import('../../server/joins/gate.ts');
-  const failures = gateGuide(compileGraph(model).doc, graph, { model }).failures;
-  assert.ok(!failures.some(f => f.code === 'GROUND_REASON_MISSING'), JSON.stringify(failures.map(f => f.code)));
 });
 
 test('cameras link only where their complete effective camera is the same: chapter zoom, rest face, existing links', () => {
@@ -483,7 +466,6 @@ test('cameras link only where their complete effective camera is the same: chapt
 
 test('a shared why stands for the camera even where its view cannot resolve, and a head needs no reason of its own', async () => {
   const project = corners(10);
-  const { checkGraph } = await import('../../server/joins/api.ts');
   // FRONT leans for work resting on its LEFT face: the view falls back, the literal zoom stays, the why explains it.
   const graph = project.graphOf({ steps: { a: { title: 'A', camera: { view: { var: 'v' }, zoom: 1.1 } } } }, { v: { type: 'view', value: 'FRONT', why: 'Bore side' } });
   graph.joins = graph.joins.map(j => j.id === 'a' ? { ...j, rests: { face: 'LEFT' as const, reason: 'Mouth up' } } : j);
@@ -560,7 +542,6 @@ test('a rock angle can be shared: it plays its value, a coupled half turn or a m
 });
 
 test('a camera link to a join that does not exist warns on a fresh check, never refuses', async () => {
-  const { checkGraph } = await import('../../server/joins/api.ts');
   // A project of its own, so the check is fresh, not a cached expansion.
   const project = Object.assign(corners(10), { contentHash: 'missing-link', dataset: 'missing-link' });
   const graph = project.graphOf({ steps: { a: { title: 'A', camera: { orientationLink: { join: 'missing', transform: 'identity' } } } } });
@@ -630,10 +611,7 @@ test('copies of a unit lie side by side: the grid columns run along its shorter 
     ], { steps: { prep: { title: 'Fit the insert', copies: 'Prepare the other rails' }, fit: { title: 'Fit the rails' } } });
     return { graph, project: design(parts) };
   };
-  const grid = (g: { graph: Graph; project: Project }) => {
-    const stages = (compileGraph(buildModel(g.project, g.graph)).doc['seq'] as { stageTimelines: Record<string, { narrationDuplicates?: { offset: number[]; rowOffset?: number[]; columns?: number }[] }> }).stageTimelines;
-    return must(Object.values(stages).flatMap(s => s.narrationDuplicates ?? []).find(p => (p.columns ?? 0) > 0), 'a copy grid');
-  };
+  const grid = (g: { graph: Graph; project: Project }) => must(compileGraph(buildModel(g.project, g.graph)).guide.copies.find(copy => copy.columns), 'a copy grid');
   // Long in X: the copies step along -Y by the rail's width and the gap. Long in Y: along X. Never end to end.
   assert.deepEqual(grid(rails(true)).offset, [0, -30, 0]);
   assert.deepEqual(grid(rails(false)).offset, [30, 0, 0]);

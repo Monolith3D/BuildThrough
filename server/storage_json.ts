@@ -424,4 +424,3 @@ export function dumpChunks(value: unknown, options: DumpOptions, emit: (chunk: s
   if (parts.length) emit(parts.join(''));
 }
 
-export const canonicalText = (value: unknown): string => dumps(value, { sortKeys: true, ensureAscii: false, separators: [',', ':'] });

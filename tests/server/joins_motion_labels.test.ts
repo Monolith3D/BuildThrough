@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {openPage} from './opened_guide.support.ts';
-import {writeCarriedParts} from '../../server/sequence/carry.ts';
-import type {TimelineSequence} from '../../server/sequence/stage-timeline.ts';
+import type {Guide} from '../../core/guide.ts';
 import {test} from 'node:test';
 import {emptyGraph,normalizeJoin,normalizeStepPresentation,labelKey} from '../../server/joins/model.ts';
 import type {Problem,StepPresentation} from '../../server/joins/model.ts';
@@ -12,7 +10,6 @@ import {compileGraph} from '../../server/joins/compile.ts';
 import {presentationProblems} from '../../server/joins/views.ts';
 import {setModel} from '../../core/state-model.js';
 import {builderCalloutName} from '../../core/callout-name.js';
-import {validateStageTimelineSequence} from '../../server/sequence/validate.ts';
 const occ=new Map<string,Occurrence>(['frame','pulley'].map((id,i)=>[id,{key:'occ|'+id,occId:id,geomId:id,name:id,path:[id],scope:[],world:[[1,0,0,i*20],[0,1,0,0],[0,0,1,0],[0,0,0,1]],box:{min:[i*20-1,-1,-1],max:[i*20+1,1,1]},local:{min:[-1,-1,-1],max:[1,1,1]},center:[i*20,0,0],fastener:null,deflection:null}]));
 const sample={key:'one',params:{mode:'one'},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:(id:string)=>occ.get(id)} as unknown as Sample;
 const project={dataset:'labels',projectId:'labels',root:'.',occ,samples:[sample],checkSamples:new Map([['one',sample]]),references:new Map(),space:{axes:[{id:'mode',values:['one']}],dimensions:[]},connections:[],connectionsOf:new Map(),evaluator:null,factsHash:'one',contentHash:'one',deflectionFile:'',omitted:new Set()} as unknown as Project;
@@ -22,16 +19,16 @@ function fixture(labels?:Record<string,string>){
  graph.presentation={steps:{fit:{title:'Fit the pulley'},adjust:{title:'Align the pulley',...(labels?{labels}:{})}}};
  assert.deepEqual(problems,[]);return graph;
 }
-function compiled(labels?:Record<string,string>){const graph=fixture(labels),model=buildModel(project,graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);const out=compileGraph(model);assert.deepEqual(out.errors,[]);return out.doc as unknown as {seq:TimelineSequence};}
-const called=(seq:TimelineSequence,keys:string[],step='js_adjust'):string=>builderCalloutName(openPage(seq,step),keys);
+function compiled(labels?:Record<string,string>){const graph=fixture(labels),model=buildModel(project,graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);const out=compileGraph(model);assert.deepEqual(out.errors,[]);return out.guide;}
+const called=(guide:Guide,keys:string[],step='js_adjust'):string=>builderCalloutName(openPage(guide,step),keys);
+const moves=(guide:Guide)=>openPage(guide,'js_adjust').moves.map(({name:_name,owner:_owner,...move})=>move);
 test('motion is a canonical label target through the existing presentation parser',()=>{
  const problems:Problem[]=[];assert.equal(labelKey('motion'),'motion');const p=normalizeStepPresentation({labels:{motion:'Aligned pulley'}},'adjust',problems);assert.deepEqual(problems,[]);assert.equal(p.labels?.motion,'Aligned pulley');
 });
 test('a fitted member takes its explicit motion name without changing physical tracks',()=>{
  setModel('registry',new Map([...occ].map(([id,p])=>['occ|'+id,{comp:p.name,name:p.name,meshes:[]}])) as never);
- const bare=compiled().seq,named=compiled({motion:'Aligned pulley'}).seq;assert.equal(called(named,['occ|pulley']),'Aligned pulley');assert.equal(called(bare,['occ|pulley']),'Loaded carrier');
- const tracks=(seq:TimelineSequence)=>Object.values(seq.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='js_adjust')?.tracks.map(({setName:_name,calloutOwner:_owner,...track})=>track);
- assert.deepEqual(tracks(named),tracks(bare));
+ const bare=compiled(),named=compiled({motion:'Aligned pulley'});assert.equal(called(named,['occ|pulley']),'Aligned pulley');assert.equal(called(bare,['occ|pulley']),'Loaded carrier');
+ assert.deepEqual(moves(named),moves(bare));
 });
 test('a motion label is refused on an arrival join and keeps ordinary input labels valid',()=>{
  const graph=fixture();const fit=graph.presentation.steps?.fit;assert.ok(fit);fit.labels={motion:'Wrong scope'};assert.ok(presentationProblems(graph).some(p=>p.code==='BAD_SHAPE'&&p.join==='fit'));fit.labels={'0':'Pulley'};assert.deepEqual(presentationProblems(graph),[]);
@@ -42,7 +39,7 @@ test('a motion label is refused on an arrival join and keeps ordinary input labe
 test('an individual fitted-fastener label keeps precedence over the motion label',()=>{
  const part=occ.get('pulley');assert.ok(part);const old=part.fastener;part.fastener={axis:[0,0,1],head:[0,0,1]};try{
  const graph=fixture(),fit=graph.joins.find(j=>j.id==='fit'),adjust=graph.joins.find(j=>j.id==='adjust');assert.ok(fit?.inputs?.[0]&&adjust);fit.inputs[0].how={kind:'screw',distance:20};adjust.verb='unscrew';delete adjust.motion;adjust.distance=2;graph.presentation.steps??={};for(const motion of ['Carrier adjustment','']){graph.presentation.steps.adjust={title:'Back out the screw',labels:{motion,'0':'Adjustment screw'}};
- assert.deepEqual(presentationProblems(graph),[]);const model=buildModel(project,graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);const out=compileGraph(model);assert.deepEqual(out.errors,[]);const seq=(out.doc as unknown as {seq:TimelineSequence}).seq;assert.equal(called(seq,['occ|pulley']),'Adjustment screw');}
+ assert.deepEqual(presentationProblems(graph),[]);const model=buildModel(project,graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);const out=compileGraph(model);assert.deepEqual(out.errors,[]);assert.equal(called(out.guide,['occ|pulley']),'Adjustment screw');}
  }finally{part.fastener=old;}
 });
 
@@ -53,22 +50,12 @@ test('an empty motion label selects native captions while other empty labels ref
 });
 test('an empty fitted-member caption uses its part name without changing physics',()=>{
  setModel('registry',new Map([...occ].map(([id,p])=>['occ|'+id,{comp:p.name,name:p.name,meshes:[]}])) as never);
- const bare=compiled().seq,parts=compiled({motion:''}).seq;assert.equal(called(parts,['occ|pulley']),'pulley');
- const tracks=(seq:typeof parts)=>Object.values(seq.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='js_adjust')?.tracks.map(({setName:_name,calloutOwner:_owner,...track})=>track);assert.deepEqual(tracks(parts),tracks(bare));
+ const bare=compiled(),parts=compiled({motion:''});assert.equal(called(parts,['occ|pulley']),'pulley');
+ assert.deepEqual(moves(parts),moves(bare));
 });
-function counted(){const graph=fixture({motion:''});const adjust=graph.joins.find(j=>j.id==='adjust');assert.ok(adjust);adjust.parts=[{occ:['frame','pulley']}];const model=buildModel(project,graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);const result=compileGraph(model);assert.deepEqual(result.errors,[]);return (result.doc as unknown as {seq:TimelineSequence}).seq;}
 test('native mixed-part counts ignore prepared group names and procedural riders',()=>{
  setModel('registry',new Map([...occ].map(([id,p])=>['occ|'+id,{comp:p.name,name:p.name,meshes:[]}])) as never);
- const seq=counted();assert.equal(called(seq,['occ|frame','occ|pulley']),'2 parts');assert.equal(called(seq,['occ|frame','occ|pulley','tmpdup|diagram']),'2 parts');assert.equal(called(seq,['occ|pulley']),'pulley');assert.deepEqual(validateStageTimelineSequence(seq),[]);
- const segment=Object.values(seq.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='js_adjust');assert.ok(segment);for(const track of segment.tracks){track.calloutOwner='one-input';if(track.target==='occ|pulley')delete track.setName;}assert.equal(called(seq,['occ|frame','occ|pulley']),'2 parts','held members inherit the main input\'s explicit native-parts choice');
-});
-test('compiled callout names retain string validation including the empty choice',()=>{
- const seq=counted(),record=Object.values(seq.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='js_adjust');assert.ok(record?.tracks[0]);(record.tracks[0] as unknown as {setName:unknown}).setName=3;assert.ok(validateStageTimelineSequence(seq).some(e=>e.includes('.setName')));
-});
-
-test('stable carrier expansion preserves an explicit native-parts caption',()=>{
- const {manifest,sequence:{seq}}=JSON.parse(readFileSync(new URL('../fixtures/cart-carry.json',import.meta.url),'utf8')) as {manifest:unknown;sequence:{seq:TimelineSequence}};
- const tracks=(of:TimelineSequence)=>Object.values(of.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='s3')?.tracks.filter(t=>t.set==='c_side')??[];
- for(const track of tracks(seq))track.setName='';
- const written=tracks(writeCarriedParts(seq,manifest,null));assert.ok(written.length>tracks(seq).length);assert.ok(written.every(track=>track.setName===''));
+ const graph=fixture({motion:''}),adjust=graph.joins.find(j=>j.id==='adjust');assert.ok(adjust);adjust.parts=[{occ:['frame','pulley']}];
+ const model=buildModel(project,graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);const {guide,errors}=compileGraph(model);assert.deepEqual(errors,[]);
+ assert.equal(called(guide,['occ|frame','occ|pulley']),'2 parts');assert.equal(called(guide,['occ|frame','occ|pulley','tmpdup|diagram']),'2 parts');assert.equal(called(guide,['occ|pulley']),'pulley');
 });

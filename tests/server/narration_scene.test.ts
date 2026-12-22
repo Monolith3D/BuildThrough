@@ -2,21 +2,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import {test} from 'node:test';
 import {must} from '../../server/checked.ts';
 import {buildModel} from '../../server/joins/resolve.ts';
 import {compileGraph} from '../../server/joins/compile.ts';
 import {checkInvariants} from '../../server/joins/invariants.ts';
 import {guideScenes} from '../../server/joins/guide.ts';
-import {sampleTimelineState} from '../../server/sequence/stage-timeline.ts';
-import type {TimelineSequence} from '../../server/sequence/stage-timeline.ts';
+import {openAt} from './opened_guide.support.ts';
+import type {BuildPage} from '../../core/guide.ts';
 import {sceneFixture,sceneGuideJoins} from './narration_scene.support.ts';
 import {localView} from '../../server/joins/vars.ts';
-import {isCheckedSample,modelsAt} from '../../server/joins/project.ts';
+import {modelsAt} from '../../server/joins/project.ts';
 import {usesOf} from '../../server/joins/uses.ts';
 import {familyCheck} from '../../server/joins/geometry.ts';
+import {occurrenceTarget} from '../../server/joins/util.ts';
 function fixture(){const root=fs.mkdtempSync(path.join(os.tmpdir(),'narration-scene-'));return {...sceneFixture(root),close:()=>fs.rmSync(root,{recursive:true,force:true})};}
+type Model=ReturnType<typeof buildModel>;
+/** What each step of a build shows when it starts: its parts, and the belts, copies and borrowed views beside them. */
+const scenesOf=(model:Model,sm=must(model.samples[0],'sample'),moment:'start'|'finish'='start'):Map<string,Set<string>>=>new Map([...must(guideScenes(model).extras.get(sm),'scenes')].map(([key,extras])=>[key,new Set([...[...must(sm.states.get(key),key)[moment]].map(occurrenceTarget),...extras])]));
+/** The last page each step has in a build, and what the resolved scene of that step ends with, for every step the build plays. */
+function endings(model:Model,label='one'):{key:string;page:BuildPage;scene:string[]}[]{
+  const {guide,errors}=compileGraph(model);assert.deepEqual(errors,[]);
+  const {pages}=openAt(guide,model,label),scenes=scenesOf(model,must(model.samples.find(sm=>sm.sample.label===label),label),'finish');
+  return [...scenes].flatMap(([key,scene])=>{const page=pages.filter(({id})=>id===key||id.startsWith(`${key}_b`)).at(-1);return page?[{key,page,scene:[...scene].sort()}]:[];});
+}
+const pageOf=(model:Model,key:string,label?:string):BuildPage=>must(endings(model,label).find(own=>own.key===key),key).page;
+/** Every page ends with exactly what its scene holds. */
+const showsItsScenes=(model:Model,label?:string):void=>{const all=endings(model,label);assert.ok(all.length);for(const {key,page,scene}of all)assert.deepEqual([...page.shows].sort(),scene,key);};
+const stateOf=(page:BuildPage,thing:string):string[]=>page.drawn.filter(own=>own.key===thing).flatMap(({from,to})=>[from,to]);
+
 test('source results have scene membership without claiming build ownership, and physical givens stay single-owner',()=>{
   const f=fixture();try{
     const graph=f.graph([{id:'source',verb:'given',parts:[{occ:['donor']}]},{id:'show',verb:'actuate',base:{result:'source'},motion:{kind:'translate',dir:'+x',distance:5},returns:true},{id:'again',verb:'reference',parts:[{occ:['donor']}]},{id:'compare',verb:'actuate',base:{result:'again'},motion:{kind:'translate',dir:'+x',distance:5},returns:true},{id:'build',chapter:'Build',base:{part:{occ:['block']}},inputs:[{part:{occ:['ring']},how:{kind:'place',dir:'+z',distance:10}}]}]);
@@ -24,8 +38,8 @@ test('source results have scene membership without claiming build ownership, and
     const model=buildModel(f.project,graph),sm=must(model.samples[0],'sample');
     assert.deepEqual([...model.problems,...sm.problems],[]);assert.deepEqual(compileGraph(model).errors,[],'an admitted narration source can be explicitly focused');assert.ok(!sm.owner.has('donor'));
     assert.deepEqual(checkInvariants(model,graph).violations.filter(v=>v.invariant!==3&&v.invariant!==4),[],'source naming and scene lifetime do not require physical ownership');
-    assert.ok(!must(guideScenes(model).states.get(sm)?.get('js_build'),'physical scene').start.has('occ|donor'),'source fixtures never leak into unrelated physical work');
-    assert.ok([...guideScenes(model).states.get(sm)?.values()??[]].some(scene=>scene.start.has('occ|donor')));
+    assert.ok(!must(scenesOf(model).get('js_build'),'physical scene').has('occ|donor'),'source fixtures never leak into unrelated physical work');
+    assert.ok([...scenesOf(model).values()].some(scene=>scene.has('occ|donor')));
     const physical=buildModel(f.project,f.graph([{id:'first',verb:'given',parts:[{occ:['block']}]},{id:'second',verb:'given',parts:[{occ:['block']}]}]));
     assert.ok(physical.samples.some(s=>s.problems.some(p=>p.code==='JOINED_TWICE')));
     const moving=buildModel(f.project,f.graph([{id:'source',verb:'reference',parts:[{occ:['donor']}]},{id:'base',verb:'given',parts:[{occ:['block']}]},{id:'bring',base:{result:'base'},inputs:[{result:'source',how:{kind:'place',dir:'+z',distance:20}}]}]));
@@ -35,38 +49,17 @@ test('source results have scene membership without claiming build ownership, and
     assert.ok(checkInvariants(model,graph).violations.some(v=>v.code==='SHOWN_BEFORE_NAMED'&&v.part==='donor'),'a source still cannot leak into unrelated work');
   }finally{f.close();}
 });
-test('the guide owns smart, borrowed and copy membership and the adapter serializes those same scenes',()=>{
+test('the guide owns smart, borrowed and copy membership and the pages show those same scenes',()=>{
   const f=fixture();try{
-    const model=buildModel(f.project,f.graph(sceneGuideJoins)),sm=must(model.samples[0],'sample'),scenes=must(guideScenes(model).states.get(sm),'resolved scenes');
+    const model=buildModel(f.project,f.graph(sceneGuideJoins)),sm=must(model.samples[0],'sample'),scenes=scenesOf(model);
     assert.deepEqual([...model.problems,...sm.problems],[]);
-    assert.ok(must(scenes.get('js_wrap'),'wrap').start.has('belt|belt'));
-    assert.ok(!must(scenes.get('js_inspect_pin'),'inspect').start.has('belt|belt'),'a borrowed inspection isolates the activated smart object');
-    assert.ok(must(scenes.get('js_guide'),'build').entry.has('belt|belt'),'in-place work restores admitted smart context');
-    assert.equal(must(scenes.get('js_guide'),'tool').finish.get('tmpdup|tool-pin-guide')?.kind,'copy');
-    assert.ok([...must(scenes.get('js_pads_copies'),'copies').start.values()].some(member=>member.kind==='copy'&&member.pattern),'teaching copies use the same representation type');
-    const result=compileGraph(model);assert.deepEqual(result.errors,[]);
-    const seq=result.doc['seq'] as TimelineSequence;
-    for(const [index,step]of seq.steps.entries()){
-      const scene=scenes.get(String(step['key']));if(!scene)continue;
-      const timeline=seq.stageTimelines?.[String(step['stageId'])];
-      const expected=[...scene.finish.keys()].map(target=>{
-        if(!target.startsWith('belt|'))return target;
-        const record=timeline?.smartObjects?.find(record=>record.descriptor==='belt');return record?`belt|${record.id}`:target;
-      }).sort();
-      assert.deepEqual([...sampleTimelineState(seq,index,1).visible].sort(),expected,String(step['key']));
-    }
-    const hash=crypto.createHash('sha256').update(JSON.stringify(result.doc)).digest('hex');
-    // Filled from the independently compiled pre-fold fixture, not from the changed adapter. Repinned when the copies
-    // step laid its grid out for its camera (guide.ts copyGridFor): only the pads copy's columns changed, 2 to 1, its
-    // one copy below-right of the pad on the row axis instead of up-right on the column axis. Repinned when camera
-    // containment began measuring a sample its narration participants wrap (project.ts isCheckedSample): the cameras
-    // of js_inspect_pin and js_guide stood inside a shown part and are pulled back to zoom 0.595, and js_ring writes its
-    // own home view where it inherited the step before it. Repinned when the compile stopped pulling cameras back
-    // (an authored zoom plays as written, a camera inside a part stays a gate finding): js_inspect_pin and js_guide keep
-    // zoom 1 and js_ring inherits again, nothing else changed. Repinned when the compile stopped writing an aim the author
-    // did not name: js_wrap, js_inspect_pin, js_guide, js_ring, js_push, js_pads and js_tighten write no focus and carry
-    // on their stage's (everything shown here), and only their focus and focusEffective changed.
-    assert.equal(hash,'6296e90758fa9c3a24c5b597fab0c9c558afd6cd9994437c12113393e8956d37');
+    assert.ok(must(scenes.get('js_wrap'),'wrap').has('belt|belt'));
+    assert.ok(!must(scenes.get('js_inspect_pin'),'inspect').has('belt|belt'),'a borrowed inspection isolates the activated smart object');
+    assert.ok(must(scenes.get('js_guide'),'build').has('belt|belt'),'in-place work restores admitted smart context');
+    assert.ok(must(scenesOf(model,sm,'finish').get('js_guide'),'tool').has('tmpdup|tool-pin-guide'));
+    assert.ok([...must(scenes.get('js_pads_copies'),'copies')].some(target=>target.startsWith('tmpdup|')),'teaching copies are shown the same way');
+    showsItsScenes(model);
+    assert.deepEqual(['js_wrap','js_guide','js_tighten'].map(key=>stateOf(pageOf(model,key),'belt|belt')),[['loose','wrapped'],['wrapped','wrapped'],['wrapped','tight']]);
   }finally{f.close();}
 });
 
@@ -75,14 +68,13 @@ test('configured smart existence and selected state feed the shared scene withou
     const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'}};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
     fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',buildCells:{size:{one:'need'}},states:{loose:{},wrapped:{},tight:{}}}}}));
-    const model=buildModel(f.project,f.graph(sceneGuideJoins)),scenes=guideScenes(model);
+    const model=buildModel(f.project,f.graph(sceneGuideJoins));
     for(const sm of model.samples){
-      const scene=must(scenes.states.get(sm)?.get('js_guide'),'configured scene');
-      assert.equal(scene.start.has('belt|belt'),sm.sample.params['size']==='one');
+      const scene=must(scenesOf(model,sm).get('js_guide'),'configured scene');
+      assert.equal(scene.has('belt|belt'),sm.sample.params['size']==='one');
       assert.ok(!sm.owner.has('belt'),'smart existence is not physical ownership');
     }
-    assert.deepEqual(scenes.smart.get('js_wrap')?.[0]?.stepStates,{js_wrap:'wrapped'});
-    assert.deepEqual(scenes.smart.get('js_tighten')?.[0]?.initialState,'wrapped');
+    assert.deepEqual(['js_wrap','js_tighten'].map(key=>stateOf(pageOf(model,key),'belt|belt')),[['loose','wrapped'],['wrapped','tight']]);
   }finally{f.close();}
 });
 
@@ -105,18 +97,16 @@ test('one read-only context admits a selected native smart view and imported geo
     graph.presentation.steps={...graph.presentation.steps,see:{title:'See the source',camera:{focus:[{result:'belt'},{part:{occ:['donor']}}]}}};
     const model=buildModel(f.project,graph),sm=must(model.samples[0],'sample');
     assert.deepEqual([...model.problems,...sm.problems],[]);
-    const scenes=must(guideScenes(model).states.get(sm),'scenes'),scene=must(scenes.get('js_see'),'context-only scene');
+    const scenes=scenesOf(model),scene=must(scenes.get('js_see'),'context-only scene');
     assert.equal(sm.states.get('js_see')?.bench,true);assert.ok(sm.states.get('js_see')?.active);
     assert.equal(sm.states.get('js_see')?.start.size,0,'no sacrificial physical base');
-    assert.ok(scene.start.has('belt|ctx~see~belt'));assert.ok(!scene.start.has('belt|belt'),'unrelated activated objects remain isolated');
-    assert.ok(scene.start.has('tmpdup|ctx~see~stock'));assert.ok(!sm.owner.has('donor'));
-    assert.ok(!must(scenes.get('js_after'),'next').start.has('belt|ctx~see~belt'),'the view has step lifetime');
-    const result=compileGraph(model);assert.deepEqual(result.errors,[]);
-    const seq=result.doc['seq'] as TimelineSequence;
-    const records=Object.values(seq.stageTimelines??{}).flatMap(s=>s.smartObjects??[]);
-    const view=must(records.find(r=>r.id==='ctx~see~belt'),'native view');
-    assert.equal(view.descriptor,'belt');assert.equal(view.initialState,'wrapped');assert.equal(view.role,'narration');assert.deepEqual(view.stepStates,{});
-    assert.deepEqual([...sampleTimelineState(seq,seq.steps.findIndex(s=>s.key==='js_see'),1).visible].sort(),[...scene.finish.keys()].sort());
+    assert.ok(scene.has('belt|ctx~see~belt'));assert.ok(!scene.has('belt|belt'),'unrelated activated objects remain isolated');
+    assert.ok(scene.has('tmpdup|ctx~see~stock'));assert.ok(!sm.owner.has('donor'));
+    assert.ok(!must(scenes.get('js_after'),'next').has('belt|ctx~see~belt'),'the view has step lifetime');
+    showsItsScenes(model);
+    assert.deepEqual(stateOf(pageOf(model,'js_see'),'belt|ctx~see~belt'),['wrapped','wrapped'],'the view shows the belt as it was left');
+    const drawn=must(compileGraph(model).guide.drawn.find(own=>own.key==='belt|ctx~see~belt'),'the native view');
+    assert.deepEqual([drawn.descriptor,drawn.role],['belt','narration']);
   }finally{f.close();}
 });
 
@@ -184,7 +174,7 @@ const carriedBelts=(side:Record<string,unknown>[]=[]):Record<string,unknown>[]=>
   {id:'finish',verb:'inspect',base:{result:'mount'},parts:[{occ:['pad1']}],chapter:'Mount'},
   ...side,
 ];
-const belts=(scene:{start:ReadonlyMap<string,unknown>}|undefined):string[]=>[...scene?.start.keys()??[]].filter(t=>t.startsWith('belt|')).sort();
+const belts=(scene:ReadonlySet<string>|undefined):string[]=>[...scene??[]].filter(t=>t.startsWith('belt|')).sort();
 
 test('a state join in a unit\'s chain keeps the whole unit in sight, and the belts it sets stay with that unit',()=>{
   const f=fixture();try{
@@ -199,27 +189,18 @@ test('a state join in a unit\'s chain keeps the whole unit in sight, and the bel
       assert.deepEqual([...state.start].sort(),['block','ring'],'the whole unit, as its base left it');
       assert.ok(state.bench&&state.active);
     }
-    const scenes=must(guideScenes(model).states.get(sm),'scenes');
+    const scenes=scenesOf(model);
     assert.deepEqual(belts(scenes.get('js_thread_lower')),['belt|lower']);
     for(const key of ['js_thread_upper','js_relieve','js_tension','js_look'])assert.deepEqual(belts(scenes.get(key)),['belt|lower','belt|upper'],`${key} keeps both belts with the bench unit`);
     assert.deepEqual(belts(scenes.get('js_side')),[],'an unrelated bench unit sees neither belt');
     for(const key of ['js_mount','js_finish'])assert.deepEqual(belts(scenes.get(key)),['belt|lower','belt|upper'],`${key}: in place, activated belts stay in sight as before`);
-    assert.ok([...scenes.values()].every(scene=>[...scene.start.keys()].every(t=>!t.startsWith('belt|')||!t.includes('~'))),'the same native targets, never a reference view');
+    assert.ok([...scenes.values()].every(scene=>[...scene].every(t=>!t.startsWith('belt|')||!t.includes('~'))),'the same native targets, never a reference view');
     // The clamp moves and the belt changes in the same step: one track, one smart window.
     assert.deepEqual(sm.states.get('js_relieve')?.smart,{lower:'loose'});assert.deepEqual(sm.states.get('js_tension')?.smart,{lower:'tight'});
     assert.deepEqual(must(sm.states.get('js_relieve'),'relieve').arrivals.map(a=>[a.kind,a.occ]),[['actuate',['ring']]]);
-    assert.deepEqual(guideScenes(model).smart.get('js_thread_lower')?.find(r=>r.id==='lower')?.stepStates,{js_thread_lower:'wrapped',js_relieve:'loose',js_tension:'tight'});
-    const result=compileGraph(model);assert.deepEqual(result.errors,[]);
-    const seq=result.doc['seq'] as TimelineSequence;
-    for(const [index,step]of seq.steps.entries()){
-      // A step's last beat row finishes its scene.
-      const key=String(step['key']).replace(/_b\d+$/,''),scene=scenes.get(key);if(!scene||String(seq.steps[index+1]?.['key']??'').startsWith(`${key}_b`))continue;
-      const records=seq.stageTimelines?.[String(step['stageId'])]?.smartObjects??[];
-      const expected=[...scene.finish.keys()].map(target=>{if(!target.startsWith('belt|'))return target;const id=target.slice(5),record=records.find(r=>r.id===id||r.id.startsWith(`${id}-`));return record?`belt|${record.id}`:target;}).sort();
-      assert.deepEqual([...sampleTimelineState(seq,index,1).visible].sort(),expected,String(step['key']));
-    }
-    const mount=Object.values(seq.stageTimelines??{}).find(t=>(t.smartObjects??[]).some(r=>r.id.startsWith('lower-')));
-    assert.deepEqual(mount?.smartObjects?.map(r=>[r.initialState,r.stepStates]),[['tight',{}],['wrapped',{}]],'a later stage holds the states they were left in');
+    assert.deepEqual(['js_thread_lower','js_relieve','js_tension'].map(key=>stateOf(pageOf(model,key),'belt|lower').at(-1)),['wrapped','loose','tight']);
+    showsItsScenes(model);
+    assert.deepEqual(['lower','upper'].map(id=>stateOf(pageOf(model,'js_mount'),`belt|${id}`)),[['tight','tight'],['wrapped','wrapped']],'a later stage holds the states they were left in');
   }finally{f.close();}
 });
 
@@ -235,7 +216,7 @@ test('a state join in a chain passes its unit on where its belts are absent, and
     for(const id of ['thread_lower','thread_upper'])assert.ok(!two.states.get(`js_${id}`)?.active,'no belt work is shown where no belt is');
     assert.equal(two.states.get('js_relieve')?.played?.id,'frame#0','the clamp still moves');
     assert.equal(two.states.get('js_relieve')?.smart,undefined,'and sets no belt there');
-    assert.ok([...must(guideScenes(model).states.get(two),'scenes').values()].every(scene=>!belts(scene).length));
+    assert.ok([...scenesOf(model,two).values()].every(scene=>!belts(scene).length));
     const compiled=compileGraph(model);assert.deepEqual(compiled.errors,[]);
     assert.deepEqual(compiled.steps.find(s=>s.key==='js_thread_lower')?.samples,['one']);
   }finally{f.close();}
@@ -256,12 +237,11 @@ test('a state join without a base keeps the belts of the bench unit it shows, an
     const model=buildModel(f.project,f.graph([...joins,{id:'pull',verb:'state',sets:{lower:'tight'},chapter:'Thread'},{id:'mount',chapter:'Mount',base:{part:{occ:['pad1']}},inputs:[{result:'thread_upper',how:{kind:'place',dir:'+z',distance:30}}]}])),sm=must(model.samples[0],'sample');
     assert.deepEqual([...model.problems,...sm.problems],[]);
     assert.ok(sm.states.get('js_pull')?.bench,'the frame is on the bench: a later join installs it');
-    const scenes=must(guideScenes(model).states.get(sm),'scenes'),pull=must(scenes.get('js_pull'),'pull');
+    const pull=must(scenesOf(model).get('js_pull'),'pull');
     assert.deepEqual(belts(pull),['belt|lower','belt|upper'],'the kept bench scene keeps its belts, the changed one included');
-    assert.ok(pull.start.has('occ|block')&&pull.start.has('occ|ring'));
-    const result=compileGraph(model);assert.deepEqual(result.errors,[]);
-    const seq=result.doc['seq'] as TimelineSequence,index=seq.steps.findIndex(s=>s['key']==='js_pull');
-    for(const at of [0,1])assert.ok([...sampleTimelineState(seq,index,at).visible].some(t=>t.startsWith('belt|lower')),'the belt is in sight while it changes');
+    assert.ok(pull.has('occ|block')&&pull.has('occ|ring'));
+    const page=pageOf(model,'js_pull');
+    assert.ok(page.shows.includes('belt|lower'));assert.deepEqual(stateOf(page,'belt|lower'),['wrapped','tight'],'the belt is in sight while it changes');
   }finally{f.close();}
 });
 
@@ -281,7 +261,7 @@ test('a state join without a base binds nothing to a bench unit the scene before
       {id:'mount',chapter:'C',base:{part:{occ:['pin']}},inputs:[{result:'look',how:{kind:'place',dir:'+z',distance:30}}]},
     ]));
     assert.deepEqual([...model.problems,...model.samples.flatMap(sm=>sm.problems)],[]);
-    const two=must(model.samples.find(sm=>sm.sample.key==='two'),'two'),scenes=must(guideScenes(model).states.get(two),'scenes');
+    const two=must(model.samples.find(sm=>sm.sample.key==='two'),'two'),scenes=scenesOf(model,two);
     assert.ok(two.states.get('js_look')?.bench,'the frame is inspected on the bench');
     assert.deepEqual(belts(scenes.get('js_look')),['belt|lower'],'the frame keeps only the belt set on it');
     assert.deepEqual(compileGraph(model).errors,[]);
@@ -292,13 +272,10 @@ test('a state join without a base binds nothing to a bench unit the scene before
 const withNuts=(f:ReturnType<typeof fixture>):void=>{
   for(const n of [1,2]){const o=must(f.project.occ.get(`washer${n}`),'washer'),id=`nut${n}`,x=o.box.min[0];f.project.occ.set(id,{...o,key:'occ|'+id,occId:id,geomId:'geo_nut',name:'nut',path:[id],world:[[1,0,0,x],[0,1,0,0],[0,0,1,20],[0,0,0,1]],box:{min:[x,0,20],max:[x+10,10,30]},center:[x+5,5,25]});for(const sample of f.project.samples)sample.occIds.add(id);}
 };
-const beltAt=(model:ReturnType<typeof buildModel>,sample:string,key:string):{scene:boolean;playback:boolean}=>{
-  const sm=must(model.samples.find(m=>m.sample.key===sample),sample),scene=must(guideScenes(model).states.get(sm)?.get(key),key);
-  const result=compileGraph(model);assert.deepEqual(result.errors,[]);
-  const seq=result.doc['seq'] as TimelineSequence,index=seq.steps.findIndex(s=>s['key']===key);
-  // Playback is one timeline for every configuration: a belt it reveals here is revealed in all of them.
-  const visible=[...sampleTimelineState(seq,index,1).visible];
-  return {scene:belts(scene).length>0,playback:visible.some(t=>t.startsWith('belt|'))};
+/** Whether a step holds a belt in its scene, and whether its page shows one (null where the build does not play the step). */
+const beltAt=(model:Model,sample:string,key:string):{scene:boolean;page:boolean|null}=>{
+  const sm=must(model.samples.find(m=>m.sample.key===sample),sample),scene=must(scenesOf(model,sm).get(key),key);
+  return {scene:belts(scene).length>0,page:endings(model,sm.sample.label).find(own=>own.key===key)?.page.shows.some(t=>t.startsWith('belt|'))??null};
 };
 
 test('bench carry leaves in-place smart visibility as it was',()=>{
@@ -308,14 +285,14 @@ test('bench carry leaves in-place smart visibility as it was',()=>{
       {id:'see',verb:'inspect',parts:[{occ:['pin']}],chapter:'A'},{id:'set',verb:'state',sets:{belt:'wrapped'},chapter:'A'},
       {id:'build',base:{part:{occ:['block']}},inputs:[{part:{occ:['ring']},how:{kind:'place',dir:'+z',distance:10}}],chapter:'B'},
       {id:'look',verb:'inspect',base:{result:'build'},parts:[{occ:['block']}],chapter:'B'}]));
-    assert.deepEqual(model.problems,[]);assert.deepEqual(beltAt(model,'one','js_look'),{scene:true,playback:true});
+    assert.deepEqual(model.problems,[]);assert.deepEqual(beltAt(model,'one','js_look'),{scene:true,page:true});
     // A join that sets the belt teaches one unit and represents the other; only the copy is installed: in place it shows.
     withNuts(f);
     model=buildModel(f.project,f.graph([{id:'belt',verb:'smart',descriptor:'belt',initial:'loose',chapter:'A'},
       {id:'washers',base:{part:{name:'washer'}},inputs:[{part:{name:'nut'},how:{kind:'place',dir:'+z',distance:10}}],sets:{belt:'wrapped'},rests:{face:'BOTTOM',reason:'built on the bench'},chapter:'A'},
       {id:'mount',base:{part:{occ:['block']}},inputs:[{result:'washers',origin:{occ:['washer2']},how:{kind:'place',dir:'+z',distance:30}}],chapter:'B'},
       {id:'look',verb:'inspect',base:{result:'mount'},parts:[{occ:['block']}],chapter:'B'}]));
-    assert.deepEqual(model.problems,[]);assert.deepEqual(beltAt(model,'one','js_look'),{scene:true,playback:true});
+    assert.deepEqual(model.problems,[]);assert.deepEqual(beltAt(model,'one','js_look'),{scene:true,page:true});
   }finally{f.close();}
 });
 
@@ -324,7 +301,7 @@ test('a bare bench receiver shows no belt in any configuration',()=>{
     withNuts(f);
     const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'},occIds:new Set([...base.occIds].filter(id=>!/^(washer|nut)/.test(id)))};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    // The second configuration has no carrier: its bare pad on the bench never shows the belt, in its scene or playback.
+    // The second configuration has no carrier: its bare pad on the bench never shows the belt, in its scene or on its page.
     const model=buildModel(f.project,f.graph([{id:'intro',verb:'inspect',parts:[{occ:['block']}],chapter:'Intro'},
       {id:'belt',verb:'smart',descriptor:'belt',initial:'loose',chapter:'A'},
       {id:'carrier',base:{part:{occ:['washer1']}},inputs:[{part:{occ:['nut1']},how:{kind:'place',dir:'+z',distance:10}}],chapter:'A'},
@@ -333,7 +310,7 @@ test('a bare bench receiver shows no belt in any configuration',()=>{
       {id:'look',verb:'inspect',base:{result:'receiver'},parts:[{occ:['pad1']}],chapter:'Look'},
       {id:'outer',base:{part:{occ:['block']}},inputs:[{result:'look',how:{kind:'place',dir:'+z',distance:40}}],chapter:'Outer'}]));
     assert.deepEqual(model.problems,[]);
-    assert.deepEqual(beltAt(model,'two','js_look'),{scene:false,playback:false});
+    assert.deepEqual(beltAt(model,'two','js_look'),{scene:false,page:false});
   }finally{f.close();}
 });
 
@@ -354,8 +331,8 @@ test('a belt carried on the bench in one configuration and not another is shown 
     assert.deepEqual([...model.problems,...model.samples.flatMap(sm=>sm.problems)],[]);
     for(const sm of model.samples)assert.ok(sm.states.get('js_look')?.bench&&sm.states.get('js_look')?.active,`${sm.sample.key} shows the frame on the bench`);
     assert.ok(!model.samples.find(sm=>sm.sample.key==='two')?.states.get('js_move')?.active,'the move is inactive without the washer');
-    for(const key of ['one','two'])assert.deepEqual(beltAt(model,key,'js_look'),{scene:false,playback:false},key);
-    assert.deepEqual(beltAt(model,'one','js_move'),{scene:false,playback:false},'an inactive scene reveals no belt for the configuration that plays the step');
+    for(const key of ['one','two'])assert.deepEqual(beltAt(model,key,'js_look'),{scene:false,page:false},key);
+    assert.deepEqual(beltAt(model,'one','js_move'),{scene:false,page:false},'an inactive scene reveals no belt for the configuration that plays the step');
   }finally{f.close();}
 });
 test('with a tool join each configuration is still the one the reads, the camera frame, the work groups, the check and the family motion use',()=>{
@@ -371,12 +348,8 @@ test('with a tool join each configuration is still the one the reads, the camera
     const model=buildModel(project,graph),[alone]=ringStarts({...project,samples:[checked]});
     assert.ok(model.samples.every(sm=>!project.samples.includes(sm.sample)),'the tool join copies every sample to seat its stand-in');
     assert.deepEqual(modelsAt(model.samples,[checked]).map(sm=>sm.sample.label),['one'],'a configuration asked is that one alone');
-    // Made again at the same values (a size from its recipe, a sample given its library seats) it is the checked one.
-    assert.deepEqual([{...checked,params:{...checked.params}},{...checked,params:{size:'two'}}].map(s=>isCheckedSample(project,s)),[true,false]);
-    // With a key, the key decides a check: two sets of values one key holds both keep their family's checks, as before,
-    // while a read by configuration answers the one asked.
     const keyed={...checked,key:'k'},other={...keyed,params:{size:'two'}};
-    assert.deepEqual([isCheckedSample({checkSamples:new Map([['one',keyed]])},other),modelsAt([{sample:keyed},{sample:other}],[other]).length],[true,1]);
+    assert.equal(modelsAt([{sample:keyed},{sample:other}],[other]).length,1);
     assert.deepEqual(localView(model,'ring','FRONT'),{value:'FRONT',exact:true},'the receiving frame is read at the check sample');
     assert.equal(usesOf(model,graph,{join:'ring'})['sample'],'one');
     assert.equal(familyCheck(project,model,'one')?.sample.label,'one');

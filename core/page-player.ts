@@ -8,7 +8,7 @@ import { MODEL_STATE } from './state-model.js';
 import { must } from './checked.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
-import { publishedParts } from './guide-load.js';
+import { publishedParts } from './guide-lists.js';
 import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SCREW_MM, SCREW_TURNS } from './constants.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
@@ -105,9 +105,9 @@ function sceneOf(page: BuildPage): Scene {
         continue;
       }
       if (context.replaced.has(key) || !claimOccurrenceSlot(owners, key)) continue;
-      const p0 = page.start(key).at, p1 = page.end(key).at, far = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), moves = page.movesOf(key), legs = followsLegs(page, key), turned = moves.some(turns);
+      const { at: p0, turn: lies } = page.start(key), p1 = page.end(key).at, far = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), moves = page.movesOf(key), legs = followsLegs(page, key), turned = moves.some(turns);
       const lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start));
-      rows.push({ key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, p0, p1, far, plan: part, legs, turns: turned, screw: part.screw && far > 1e-3, moves: far > 1e-3 || legs || turned,
+      rows.push({ key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, p0, p1, far, plan: part, legs, turns: turned || lies !== null, screw: part.screw && far > 1e-3, moves: far > 1e-3 || legs || turned,
         screwLegs: legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: move.ms, from: move.from as Vec, to: move.to as Vec })) : null });
     }
   });

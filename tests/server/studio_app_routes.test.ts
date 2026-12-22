@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { defaultDatasetRow, registryConfig } from '../../pipeline/dataset_registry.ts';
+import { guideOf } from '../../core/guide.support.ts';
 import { resolvePath } from '../../server/files.ts';
 import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV, libraryPartNames } from '../../pipeline/standard_components.ts';
 import { LIBRARY_PART_NAMES } from '../../core/dataset-schema.ts';
@@ -21,9 +22,10 @@ afterEach(() => {
   Object.assign(registryConfig, savedRegistry);
 });
 
+const guideAt = (dataset: string, rev: number): Buffer => encoded(guideOf([{ id: 's1', stage: 'Bench', title: 'Seat it', shows: [] }], { dataset, rev }));
 const encoded = (doc: unknown): Buffer => Buffer.from(JSON.stringify(doc), 'utf8');
 
-test('the document routes answer the published guide of the registered mount', async () => {
+test('the document routes answer the guide of the registered mount', async () => {
   const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-guide-route-')));
   try {
     const row: Dict = { ...defaultDatasetRow('alpha'), matrix: null, form: null, seq: 'alias' };
@@ -37,8 +39,7 @@ test('the document routes answer the published guide of the registered mount', a
     fs.writeFileSync(manifest, '{}');
     const sequence = path.join(root, 'variants', '_sequence', 'alias.json');
     fs.mkdirSync(path.dirname(sequence), { recursive: true });
-    fs.writeFileSync(sequence, encoded({ version: 1, format: 'monolith-sequence-doc-v1', _rev: 3,
-      dataset: 'alias', seq: { steps: [{ key: 's1', title: 'Seat it', internalWorkflow: 'check the shim first' }], groups: [{ id: 'a', name: 'Curves', members: [] }], roleGroup: {} } }));
+    fs.writeFileSync(sequence, guideAt('alias', 3));
     registryConfig.BUILDER_ROOT = root;
     registryConfig.REGISTRY_PATH = registry;
     const served = await serveApp({ root });
@@ -48,7 +49,6 @@ test('the document routes answer the published guide of the registered mount', a
       assert.equal(reply.status, 200, reply.body.toString());
       assert.equal(reply.headers['cache-control'], 'no-store');
       assert.deepEqual([guide.format, guide.rev, reply.json.sourceHash], ['buildthrough-guide-v1', 3, hash]);
-      assert.ok(!reply.body.includes('internalWorkflow'), 'no authoring note reaches a reader');
       assert.deepEqual((await served.request('GET', '/variants/_sequence/alias.json')).json, guide);
       // The freshness route answers both revisions.
       assert.deepEqual((await served.request('GET', '/source-revisions?dataset=alias')).json, { ok: true, doc: { project: null, sequence: 3 } });
@@ -89,8 +89,8 @@ test('a project the local registry lists is served at variants/ from its own fol
     fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: { alpha: defaultDatasetRow('alpha') } }));
     const write = (rel: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
     write(`${dir}projects/kept/manifest.json`, '{"kept":true}');
-    write(`${dir}_sequence/kept.json`, encoded({ version: 1, format: 'monolith-sequence-doc-v1', _rev: 7, dataset: 'kept', seq: { steps: [], groups: [], roleGroup: {} } }).toString());
-    write('variants/_sequence/alpha.json', encoded({ version: 1, format: 'monolith-sequence-doc-v1', _rev: 2, dataset: 'alpha', seq: { steps: [], groups: [], roleGroup: {} } }).toString());
+    write(`${dir}_sequence/kept.json`, guideAt('kept', 7).toString());
+    write('variants/_sequence/alpha.json', guideAt('alpha', 2).toString());
     registryConfig.BUILDER_ROOT = root;
     registryConfig.REGISTRY_PATH = registry;
     const served = await serveApp({ root });
@@ -116,7 +116,7 @@ test('a project the local registry lists is served at variants/ from its own fol
       // A review server's compiled sequences outside the data root are served from that folder, not refused.
       const compiled = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-compiled-sequences-')), kept = app.appState.sequenceDir;
       try {
-        fs.writeFileSync(path.join(compiled, 'kept.json'), encoded({ version: 1, format: 'monolith-sequence-doc-v1', _rev: 9, dataset: 'kept', seq: { steps: [], groups: [], roleGroup: {} } }));
+        fs.writeFileSync(path.join(compiled, 'kept.json'), guideAt('kept', 9));
         app.appState.sequenceDir = compiled;
         const reply = await served.request('GET', '/load-sequence?dataset=kept');
         assert.equal(reply.status, 200, reply.body.toString());

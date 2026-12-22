@@ -1,29 +1,18 @@
-// How a copies step lays out its render-only copies for the camera that shows them (server/joins/guide.ts copyGridFor,
-// compile.ts layoutCopyGrids): the shape (copies per row, which bench axis the rows run along) that frames the copies
-// largest in the Builder's 4:3 fit (framing.ts builderCamera), and the side each axis runs to, so that no copy flies
-// in from the screen's right through the taught unit or lands left of it. Long parts lying across the screen stack
-// into one line, each spanning the frame; compact parts take the grid nearest 4:3. Spacing stays as authored.
+// How a copies step lays out the copies it draws for the camera that shows them: in the shape that frames them largest,
+// on the side where none flies through or lands left of the unit that was taught. Long parts lying across the screen
+// stack into one line, compact parts take the grid nearest to the frame. The spacing stays as authored.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
-import { emptyGraph, normalizeJoin, normalizeStepPresentation, normalizeChapters } from '../../server/joins/model.ts';
-import type { Graph, Problem } from '../../server/joins/model.ts';
+import type { GuideCopy } from '../../core/guide.ts';
+import { gizmoView, viewTurn } from '../../core/gizmo-views.ts';
 import { must, numAt } from '../../server/checked.ts';
-import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
-import { compileGraph, layoutCopyGrids } from '../../server/joins/compile.ts';
-import { copyGridFor, copyGridStats } from '../../server/joins/guide.ts';
-import type { CopyGrid, CopyLayout } from '../../server/joins/guide.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
 import { builderCamera, fitExtent, screenShift, translatedFitDistance, viewBasis } from '../../server/joins/framing.ts';
+import { copyGridFor, copyGridStats, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
+import { normalizeChapters, normalizeStepPresentation, type Problem } from '../../server/joins/model.ts';
+import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { gizmoView } from '../../core/gizmo-views.ts';
-
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-copy-layout-'));
-for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
-test.after(() => fs.rmSync(root, { recursive: true, force: true }));
-type Json = Record<string, unknown>;
+import { bare, box, design, type Json, modelOf, type Part, place, played, projectFile } from './joins_boxes.support.ts';
 
 const view = (name: string): number[] => must(gizmoView(name), name);
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -128,127 +117,49 @@ test('a large copies step searches with bounded crossing work and every size reu
   }
 });
 
-// A compiled guide: rails lying along CAD X on the floor, each drilled, taught once and shown done as copies.
-interface Part { id: string; at: Vec3 }
-const SIZE: Vec3 = [300, 20, 20];
-function occurrence(p: Part): Occurrence {
-  const half = SIZE.map(v => v / 2) as Vec3;
-  return { key: `occ|${p.id}`, occId: p.id, geomId: 'geo_rail', name: 'rail', path: [p.id], scope: [], world: [[1, 0, 0, p.at[0]], [0, 1, 0, p.at[1]], [0, 0, 1, p.at[2]], [0, 0, 0, 1]],
-    box: { min: p.at.map((v, i) => v - numAt(half, i)) as Vec3, max: p.at.map((v, i) => v + numAt(half, i)) as Vec3 }, local: { min: half.map(v => -v) as Vec3, max: half }, center: [...p.at] as Vec3, fastener: null, deflection: null };
-}
-function design(parts: Part[]): Project {
-  const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
-  const samples: Sample[] = [{ key: 'frame=all', params: { frame: 'all' }, family: 'frame=all', label: 'all', code: 'all', evaluation: 'frame=all', occIds: new Set(parts.map(p => p.id)), seatsHash: 'all', stored: true, seat: (id: string) => occ.get(id) }];
-  return { dataset: 'rails', projectId: 'rails', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(),
-    space: { axes: [{ id: 'frame', values: ['all'] }], dimensions: [], source: 'matrix' }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
-}
-fs.mkdirSync(path.join(root, 'variants', 'projects', 'rails'), { recursive: true });
-fs.writeFileSync(path.join(root, 'variants', 'projects', 'rails', 'face_groups.json'), JSON.stringify({ format: 'monolith-face-groups-v1', groups: { fg_top: { geometry: 'geo_rail', mesh: 0, ranges: [[0, 4]] } } }));
-interface Pattern { createdAtStepKey: string; copies: number; offset: Vec3; rowOffset: Vec3; columns: number }
-function railGuide(count: number, viewName: string, layout?: unknown, cover?: unknown): { doc: Json; pattern: Pattern; q: number[]; layouts: ReturnType<typeof compileGraph>['copyLayouts'] } {
-  const parts = Array.from({ length: count }, (_, i) => ({ id: `rail${i}`, at: [0, i * 100, 10] as Vec3 }));
-  const graph: Graph = emptyGraph('rails'), problems: Problem[] = [];
-  graph.joins = [must(normalizeJoin({ id: 'drill', verb: 'prepare', chapter: 'Drill the rails', base: { part: { occ: parts.map(p => p.id) } }, operations: [{ id: 'top', faces: parts.map(p => ({ part: { occ: [p.id] }, groups: ['fg_top'] })) }] }, problems), 'join')];
+// Rails lying along CAD X on the floor, each drilled: the first is taught, the others are shown done.
+projectFile('face_groups.json', { format: 'monolith-face-groups-v1', groups: { fg_top: { geometry: 'geo_rail', mesh: 0, ranges: [[0, 4]] } } });
+function railsOf(count: number, seen: string, layout?: Json, cover?: unknown): GraphModel {
+  const parts = Array.from({ length: count }, (_, i): Part => ({ id: `rail${i}`, name: 'rail', at: [0, i * 100, 10], size: [300, 20, 20] })), problems: Problem[] = [];
+  const drill = normalizeStepPresentation({ camera: { view: seen, reason: 'The rail lies across the frame' }, ...(layout ? { layout } : {}) }, 'drill', problems);
+  const model = modelOf(design(parts), [{ id: 'drill', verb: 'prepare', chapter: 'Drill the rails', base: { part: { name: 'rail' } }, operations: [{ id: 'top', faces: [{ part: { name: 'rail' }, groups: ['fg_top'] }] }] }], { drill });
+  if (cover) model.graph.presentation.chapters = normalizeChapters({ 'Drill the rails': { cover } }, problems);
   assert.deepEqual(problems, []);
-  graph.presentation = { steps: { drill: normalizeStepPresentation({ title: 'Drill the first rail', copies: 'Drill the other rails', camera: { view: viewName, reason: 'The rail lies across the frame' }, ...(layout ? {layout} : {}) }, 'drill', problems) } };
-  assert.deepEqual(problems, []);
-  if (cover !== undefined) graph.presentation.chapters = normalizeChapters({'Drill the rails':{cover}}, problems);
-  assert.deepEqual(problems, []);
-  const model = buildModel(design(parts), graph);
-  assert.deepEqual(model.problems.filter(p => !p.warning), []);
-  const out = compileGraph(model);
-  assert.deepEqual(out.errors, []);
-  const seq = out.doc['seq'] as { stageTimelines: Record<string, { narrationDuplicates?: Pattern[] }> };
-  const pattern = must(Object.values(seq.stageTimelines).flatMap(s => s.narrationDuplicates ?? [])[0], 'copies');
-  return { doc: out.doc, pattern, q: out.copyViews[pattern.createdAtStepKey] ?? [], layouts: out.copyLayouts };
+  return model;
 }
+const copyOf = (model: GraphModel): GuideCopy => must(played(model).guide.copies[0], 'the copies');
+const gridOf = ({ offset, rowOffset, columns }: GuideCopy): CopyGrid => ({ offset, rowOffset: must(rowOffset, 'rows'), columns: must(columns, 'columns') });
 
-test('the compiler lays a copies step out for the view it shows: eight rails across the frame in one line below the first', () => {
-  const { pattern, q } = railGuide(8, 'FRONT+TOP');
-  assert.equal(pattern.copies, 7);
-  // The copies step keeps the authored view of the step before it.
-  assert.deepEqual(q, view('FRONT+TOP'));
-  for (let n = 1; n <= 7; n++) assert.equal(copyAt(pattern, n)[0], 0, JSON.stringify(pattern));
-  assert.ok(onScreen(pattern, 7, q).every(([x, y]) => Math.abs(x) < 1e-3 && y < 0), JSON.stringify(pattern));
-  // Spacing stays as authored: the rail's width and the 10 mm gap.
-  assert.deepEqual([...new Set(Array.from({ length: 7 }, (_, k) => Math.abs(copyAt(pattern, k + 1)[1]) / (k + 1)))], [30]);
+test('a copies step is laid out for the view it shows, which is that of the step before it', () => {
+  const model = railsOf(8, 'FRONT+TOP'), copy = copyOf(model), grid = gridOf(copy), page = must(played(model).pages[1], 'the copies step');
+  assert.deepEqual([copy.copies, viewTurn(must(page.view(), 'its view'))], [7, view('FRONT+TOP')]);
+  assert.ok(onScreen(grid, 7, view('FRONT+TOP')).every(([x, y]) => Math.abs(x) < 1e-3 && y < 0), 'one line below the first');
+  assert.deepEqual(Array.from({ length: 7 }, (_, i) => copyAt(grid, i + 1).map(Math.abs)), Array.from({ length: 7 }, (_, i) => [0, 30 * (i + 1), 0]), 'the width of a rail and the 10 mm gap apart');
+  assert.ok(onScreen(gridOf(copyOf(railsOf(3, 'RIGHT+TOP'))), 2, view('RIGHT+TOP')).every(([x]) => x > 0), 'to the right, where the default grid ran left');
 });
 
-test('the compiler puts the copies to the screen right of the unit where the default grid ran them left', () => {
-  // From the right edge, the default grid's columns (CAD -Y, across the rails) run to the screen's left.
-  const { pattern, q } = railGuide(3, 'RIGHT+TOP');
-  const line = onScreen(pattern, 2, q);
-  assert.ok(line.every(([x]) => x > 0), JSON.stringify({ pattern, line }));
-});
-
-test('a copies step is laid out again for the camera finally shown, and size playback reuses those views', () => {
-  const { doc, layouts, pattern } = railGuide(8, 'FRONT+TOP');
-  // The camera tool or a later pass turns the step's view: the grids follow it (api.ts compileNow).
-  const turned = view('RIGHT+TOP');
-  const used = layoutCopyGrids(doc, layouts, { [pattern.createdAtStepKey]: turned });
-  assert.deepEqual(used, { [pattern.createdAtStepKey]: turned });
-  const seq = doc['seq'] as { stageTimelines: Record<string, { narrationDuplicates?: Pattern[] }> };
-  const again = must(Object.values(seq.stageTimelines).flatMap(s => s.narrationDuplicates ?? [])[0], 'copies');
-  assert.ok(onScreen(again, 7, turned).every(([x]) => x > 0), JSON.stringify(again));
-  // Named views decide: a step they leave out keeps its grid without a camera.
-  layoutCopyGrids(doc, layouts, {});
-  const plain = must(Object.values(seq.stageTimelines).flatMap(s => s.narrationDuplicates ?? [])[0], 'copies');
-  assert.deepEqual([plain.offset, plain.rowOffset, plain.columns], [layouts[0]?.grid.offset, layouts[0]?.grid.rowOffset, layouts[0]?.grid.columns]);
-});
-
-const authoredGrid = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
-test('an authored completed-copy grid survives camera fitting and later layout passes', () => {
-  const line = railGuide(4, 'TOP', {...authoredGrid,columns:0}).pattern;
-  assert.equal(line.columns,undefined);
-  assert.deepEqual(line.offset,authoredGrid.offset);
-  const {doc, pattern, layouts} = railGuide(4, 'TOP', authoredGrid);
-  assert.deepEqual([pattern.offset, pattern.rowOffset, pattern.columns], [authoredGrid.offset, authoredGrid.rowOffset, 2]);
-  layoutCopyGrids(doc, layouts, {[pattern.createdAtStepKey]: view('RIGHT+TOP')});
-  assert.deepEqual([pattern.offset, pattern.rowOffset, pattern.columns], [authoredGrid.offset, authoredGrid.rowOffset, 2]);
-});
-test('an authored completed-copy grid refuses overlapping copies or lifting off the bench', () => {
-  for (const layout of [{...authoredGrid, offset:[0,-5,0]}, {...authoredGrid,offset:[0,-55,1]}]) {
-    assert.throws(() => railGuide(4, 'TOP', layout), /COPY_LAYOUT_INVALID/);
+const authored = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
+test('a grid or a single row its author wrote is kept as written, whatever the view', () => {
+  for (const seen of ['TOP', 'RIGHT+TOP']) {
+    assert.deepEqual(gridOf(copyOf(railsOf(4, seen, authored))), authored);
+    const line = copyOf(railsOf(4, seen, { ...authored, columns: 0 }));
+    assert.deepEqual([line.offset, line.columns, line.rowOffset], [authored.offset, undefined, undefined]);
   }
-  for (const layout of [{...authoredGrid, columns:-1}, {...authoredGrid, offset:[0,0,0]}, {...authoredGrid, rowOffset:[0,0,NaN]}]) {
-    const problems: Problem[]=[]; normalizeStepPresentation({layout}, 'drill', problems);
-    assert.ok(problems.some(p=>p.code==='BAD_SHAPE'));
-  }
+  for (const layout of [{ ...authored, offset: [0, -5, 0] }, { ...authored, offset: [0, -55, 1] }]) assert.deepEqual(compileGraph(railsOf(4, 'TOP', layout)).errors.map(p => p.code), ['COPY_LAYOUT_INVALID'], 'copies in each other or off the bench');
+  for (const layout of [{ ...authored, columns: -1 }, { ...authored, offset: [0, 0, 0] }, { ...authored, rowOffset: [0, 0, NaN] }]) { const problems: Problem[] = []; normalizeStepPresentation({ layout }, 'drill', problems); assert.ok(problems.some(p => p.code === 'BAD_SHAPE')); }
 });
 
-test('a chapter can select its compiled completed-copy finish for its tile', () => {
-  const {doc,pattern}=railGuide(4,'TOP',authoredGrid,{join:'drill',scene:'copies'});
-  const sequence=doc['seq'] as {steps:Json[]};
-  assert.deepEqual(sequence.steps.filter(s=>s['isStageThumbnail']).map(s=>s['key']), [pattern.createdAtStepKey]);
+test('a chapter can take the finished copies for its picture', () => {
+  assert.deepEqual(played(railsOf(4, 'TOP', authored, { join: 'drill', scene: 'copies' })).pages.map(page => [page.id, page.page.tile ?? false]), [['js_drill', false], ['js_drill_copies', true]]);
 });
 
-test('an authored single row compiles as a native line after camera relayout',async()=>{
- const {doc,pattern,layouts}=railGuide(4,'TOP',{...authoredGrid,columns:0});
- assert.equal(pattern.columns,undefined);assert.equal(pattern.rowOffset,undefined);
- assert.deepEqual(pattern.offset,[0,-55,0]);
- layoutCopyGrids(doc,layouts,{[pattern.createdAtStepKey]:view('RIGHT+TOP')});
- assert.deepEqual(pattern.offset,[0,-55,0]);
-});
-
-test('a repeated assembly whose body differs per build is copied once, with what both bodies carry', () => {
+test('a repeated unit whose body differs per build is copied once, as far apart as the larger body needs', () => {
   // Two drives in each build, on a small or a large motor. The same worm goes onto either.
-  const part = (id: string, name: string, at: Vec3, size: Vec3): Occurrence => ({ ...occurrence({ id, at }), geomId: name, name, local: { min: size.map(v => -v / 2) as Vec3, max: size.map(v => v / 2) as Vec3 },
-    box: { min: at.map((v, i) => v - numAt(size, i) / 2) as Vec3, max: at.map((v, i) => v + numAt(size, i) / 2) as Vec3 } });
-  const list = [0, 1].flatMap(i => [part(`small${i}`, 'small motor', [i * 200, 0, 0], [36, 36, 20]), part(`large${i}`, 'large motor', [i * 200, 0, 0], [42, 42, 20]), part(`worm${i}`, 'worm', [i * 200, 0, 15], [8, 8, 10])]);
-  const occ = new Map(list.map(o => [o.occId, o]));
-  const builds = ['a', 'b'].flatMap(cover => ['small', 'large'].map(motor => ({ motor, cover, key: `motor=${motor}|cover=${cover}` })));
-  const samples = builds.map(({ motor, cover, key }): Sample => ({ key, params: { motor, cover }, family: key, label: key, code: key, evaluation: key, occIds: new Set([`${motor}0`, `${motor}1`, 'worm0', 'worm1']), seatsHash: key, stored: true, seat: (id: string) => occ.get(id) }));
-  const project = { ...design([]), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'motor', values: ['small', 'large'] }, { id: 'cover', values: ['a', 'b'] }], dimensions: [], source: 'matrix' } } as unknown as Project;
-  const graph: Graph = emptyGraph('rails'), problems: Problem[] = [];
-  graph.joins = [must(normalizeJoin({ id: 'drive', name: 'Drive', chapter: 'Drives', base: { part: { occ: ['small0', 'large0', 'small1', 'large1'] } }, inputs: [{ part: { name: 'worm' }, how: { kind: 'place', dir: '-z', distance: 20 } }] }, problems), 'join')];
-  graph.presentation = { steps: { drive: normalizeStepPresentation({ title: 'Mount the worm', copies: 'Repeat for the second drive' }, 'drive', problems) } };
-  assert.deepEqual(problems, []);
-  const out = compileGraph(buildModel(project, graph));
-  assert.deepEqual(out.errors, []);
-  const stage = must(Object.values((out.doc['seq'] as { stageTimelines: Record<string, { narrationDuplicates?: Pattern[]; segments: { stepKey: string; sets?: { id: string; members: string[] }[] }[] }> }).stageTimelines)[0], 'stage');
-  const sets = stage.segments.flatMap(s => s.stepKey === 'js_drive_copies' ? s.sets ?? [] : []);
-  assert.deepEqual(sets.map(s => s.members), [['occ|large0', 'occ|small0', 'occ|worm0']]);
-  assert.equal(stage.narrationDuplicates?.length, 1);
-  assert.equal(out.copyLayouts[0]?.layout.parts.length, 4, 'each body is laid out once, however many builds carry it');
-  assert.equal(Math.max(...must(stage.narrationDuplicates?.[0], 'copy').offset.map(Math.abs)), 52, 'the larger body and the gap decide the distance');
+  const parts = [0, 1].flatMap(i => [box(`small${i}`, 'small motor', i * 200, 0, [36, 36, 20]), box(`large${i}`, 'large motor', i * 200, 0, [42, 42, 20]), box(`worm${i}`, 'worm', i * 200, 15, [8, 8, 10])]);
+  const configs = ['a', 'b'].flatMap(cover => ['small', 'large'].map(motor => ({ params: { motor, cover }, parts: [`${motor}0`, `${motor}1`, 'worm0', 'worm1'] })));
+  const model = modelOf(design(parts, configs), [{ id: 'drive', name: 'Drive', chapter: 'Drives', base: { part: { occ: ['small0', 'large0', 'small1', 'large1'] } }, inputs: [{ part: { name: 'worm' }, how: place('-z', 20) }] }]);
+  for (const motor of ['small', 'large']) {
+    const guide = played(model, `${motor} a`), copy = must(guide.guide.copies[0], 'the copy');
+    assert.deepEqual([guide.guide.copies.length, bare(guide.parts(copy.of)), Math.max(...copy.offset.map(Math.abs))], [1, [`${motor}0`, 'worm0'], 52]);
+  }
 });

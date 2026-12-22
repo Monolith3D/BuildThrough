@@ -7,7 +7,6 @@ import readline from 'node:readline';
 import v8 from 'node:v8';
 import { LOOKUP_OPS, handle } from '../server/joins/api.ts';
 import { inLane, laneCount, lanesFor } from '../server/joins/engine.ts';
-import { gateFile } from '../server/joins/gate.ts';
 import { closeSession } from '../server/joins/geometry.ts';
 import { READ_OPS, closeReads, killReads } from '../server/joins/reads.ts';
 import { closeRender } from '../server/joins/render.ts';
@@ -121,16 +120,6 @@ async function main(argv: string[]): Promise<number> {
   if (!arg || arg === '--help' || arg === '-h') {
     process.stderr.write('usage: node scripts/joins.ts \'<request json>\' | - | ops | serve\nAUTHORING.md owns the authoring loop. op:"camera" (joins_camera) is the single camera owner with mode:"data" (4:3 measures, ranked views, verdict), mode:"shots" (START and END diagnostic PNGs), mode:"appearance" (real materials), and mode:"motion" (single-join motion frames).\nDefault render files use OS temp and are removed on exit (shots folders auto-prune after 6h). STUDIO_RENDER_DIR retains explicit output for the caller to delete after use.\n');
     return arg ? 0 : 2;
-  }
-  if (arg === 'gate') {
-    if (!argv[1]) {
-      process.stderr.write('usage: node scripts/joins.ts gate <sequence.json> [graph.json]\n');
-      return 2;
-    }
-    await ensureNodePluginsLoaded();
-    const report = await gateFile(argv[1], argv[2]);
-    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
-    return report.ok ? 0 : 1;
   }
   if (arg === 'serve') {
     await ensureNodePluginsLoaded();
