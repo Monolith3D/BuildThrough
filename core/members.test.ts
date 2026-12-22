@@ -10,7 +10,7 @@ const { setMatrix } = await import('./state-matrix.js');
 const { setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
 const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
-const { playbackSlot, memberSlot, setSlots } = await import('./member-slots.js');
+const { playbackSlot, memberSlot, setSlots, slots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
 const { loadMemberDataset, registerMembers, setBuildState } = await import('./boot.js');
 const { memberProblems, prepareMembers, syncMembers } = await import('./members.js');
@@ -125,6 +125,7 @@ test('loadMemberDataset creates a hidden cell for empty generated members and pr
   globalThis.location = ({ search: '', pathname: '/builder.html', hash: '#lead+gen', hostname: 'build.example.org', href: 'https://build.example.org/builder.html#lead+gen' }) as unknown as Location;
   globalThis.fetch = (async (url: string | URL) => {
     const text = String(url);
+    if (text.includes('builder-project') || text.includes('_builder_project')) return { ok: true, status: 200, json: async () => ({ version: 1, sourceRevision: 0, geometryRoles: {}, geometryMeta: { part: { note: 'kept' } }, geometryAppearances: {}, phases: {} }) };
     if (text.endsWith('decision_matrix.json')) return { ok: true, status: 200, json: async () => simpleMatrix('mode', ['A']) };
     if (text.includes('/sequence') || text.endsWith('.json')) return { ok: false, status: 404, json: async () => ({}) };
     return { ok: false, status: 404, json: async () => ({}) };
@@ -133,6 +134,7 @@ test('loadMemberDataset creates a hidden cell for empty generated members and pr
     setSlots([playbackSlot()]);
     await prepareMembers((id, ds) => loadMemberDataset(loader, id, ds), () => loader);
     assert.deepEqual(loadedGen, ['gen'], 'scene generator loads for secondary generated member');
+    assert.deepEqual(must(slots().find(slot => slot.id === 'gen'), 'gen slot').geometryMeta, { part: { note: 'kept' } }, 'a partner brings its own part links and notes');
   } finally {
     globalThis.fetch = savedFetch;
     globalThis.location = savedLocation;

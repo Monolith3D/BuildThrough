@@ -24,10 +24,7 @@ export function builderProjectDocValid(document: unknown): document is BuilderPr
     && PROJECT_FIELDS.every(field => isRecord(document[field]));
 }
 
-export async function loadBuilderProject() {
-  const dataset = PROJECT_STATE.DS?.seq || '';
-  if (!dataset) throw new Error('Builder project dataset is missing');
-  const project = projectLease(), load = beginAuthoredLoad();
+export async function fetchBuilderProject(dataset: string) {
   const { doc: document, failure, source } = await fetchApiOrStaticDoc({
     apiUrl: '/load-builder-project?dataset=' + encodeURIComponent(dataset),
     staticPath: 'variants/_builder_project/' + encodeURIComponent(dataset) + '.json',
@@ -35,6 +32,13 @@ export async function loadBuilderProject() {
     acceptApi: builderProjectDocValid, acceptStatic: builderProjectDocValid, clearFailureOnStatic: true
   });
   if (!builderProjectDocValid(document)) throw new Error('Builder project metadata unavailable: ' + (failure || 'document is missing or invalid'));
+  return { document, source };
+}
+
+export async function loadBuilderProject() {
+  const dataset = PROJECT_STATE.DS?.seq || '';
+  if (!dataset) throw new Error('Builder project dataset is missing');
+  const project = projectLease(), load = beginAuthoredLoad(), { document, source } = await fetchBuilderProject(dataset);
   if (!project.current() || !load.current()) return document;
   if (source === 'static') setBuilderDocs('_builderProjectStaticFallback', true);
   setBuilderDocs('BUILDER_PROJECT', document);
