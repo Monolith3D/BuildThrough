@@ -192,7 +192,6 @@ function sessionKey(size: GantrySize, { slot, config }: SizedMember) {
 }
 
 let sizedViewOpen = false;
-export const configureSizesShown = (): boolean => sizedViewOpen;
 
 export function syncConfigureSizing(sizedView: boolean): boolean {
   sizedViewOpen = sizedView;

@@ -176,7 +176,7 @@ test('a combined build has the same size, parts list and placement whichever of 
     installProjectSelectorHooks(null);
     setPartNames(null);
     setBuilderDocs('_deliv', null);
-    setSequence('SEQ', null as never);
+    setSequence('SEQ', null);
     setSlots([playbackSlot()]);
   }
 });
