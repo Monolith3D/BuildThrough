@@ -702,7 +702,7 @@
   .bomcat .bcname::first-letter,
   #pvIsland .pvtrack-cat::first-letter{ text-transform:uppercase; }
   #pvIsland .pvtrack-cat{ margin-left:7px; vertical-align:1px; }
-  :is(.delivsec, #aboutLicences) a{ padding-block:8px; margin-block:-8px; }
+  :is(.delivsec, #aboutLicences) a:not(.cfgdone){ padding-block:8px; margin-block:-8px; }
   #pvIsland .pvtrack-row{ grid-template-columns:var(--pvtrack-count-w) minmax(0,1fr); }
   #pvIsland .pvtrack-row + .pvtrack-row{ margin-top:var(--pvtrack-row-gap); }
   .pvtrack-row.pvtrack-landed{ border-radius:var(--r-thumb); }
