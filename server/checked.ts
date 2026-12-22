@@ -8,7 +8,7 @@ export function got<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   return value;
 }
 
-export const numAt = (list: readonly number[], index: number): number => at(list, index);
+export const numAt = (list: ArrayLike<number>, index: number): number => at(list, index);
 export const f64At = (list: Float64Array, index: number): number => at(list, index);
 export const f32At = (list: Float32Array, index: number): number => at(list, index);
 export const i32At = (list: Int32Array, index: number): number => at(list, index);

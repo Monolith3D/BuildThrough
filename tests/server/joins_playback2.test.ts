@@ -2,6 +2,7 @@
 // scratch store, the compiler's fix and the sequence write gate's rule that refuses it. No CAD worker is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_playback2.test.ts
+import { presentOf, type Operation } from '../../server/joins/operations.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -94,9 +95,9 @@ test('S4: configured carrier slots and an ordinary input share one authored teac
   assert.deepEqual(segment.visibility,{reveal:[],hide:[]});
   assert.equal(new Set(segment.tracks.map((t:Json)=>t.xf)).size,1);
   for(const sample of model.samples) {
-    const ops=sample.operations.get('load');
+    const ops=sample.operations.get('load') as Operation[];
     assert.equal(ops.length,3,sample.sample.code);
-    assert.ok(ops[0].present.includes(ops[2].movers[0]),'proof includes the later ordinary input while the magazine loads');
+    assert.ok(presentOf(ops[0] as Operation).includes(ops[2]?.movers[0] ?? ''),'proof includes the later ordinary input while the magazine loads');
     assert.ok(ops.every((op:Json)=>segment.bridgeBefore.visibility.reveal.includes('occ|'+op.movers[0])),'the whole selected working set is introduced before motion');
   }
 });

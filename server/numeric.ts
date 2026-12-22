@@ -279,3 +279,19 @@ export function compensatedSum(values: readonly number[]): number {
 export function mean1d(values: ArrayLike<number>): number {
   return pairwiseSum(values) / values.length;
 }
+
+export function rowIds(rows: ArrayLike<number>): Int32Array {
+  const count = Math.floor(rows.length / 3), ids = new Int32Array(count), mask = 2 ** Math.ceil(Math.log2(count * 2 + 1)) - 1, slots = new Int32Array(mask + 1).fill(-1), value = new Float64Array(3), bits = new Int32Array(value.buffer);
+  let next = 0;
+  for (let i = 0; i < count; i++) {
+    const x = value[0] = rows[i * 3] as number + 0, y = value[1] = rows[i * 3 + 1] as number + 0, z = value[2] = rows[i * 3 + 2] as number + 0;
+    let slot = 0x811c9dc5;
+    for (let b = 0; b < 6; b++) slot = Math.imul(slot ^ (bits[b] as number), 0x9e3779b1) ^ (slot >>> 15);
+    for (slot &= mask; ; slot = (slot + 1) & mask) {
+      const first = slots[slot] as number;
+      if (first < 0) { slots[slot] = i; ids[i] = next++; break; }
+      if (rows[first * 3] === x && rows[first * 3 + 1] === y && rows[first * 3 + 2] === z) { ids[i] = ids[first] as number; break; }
+    }
+  }
+  return ids;
+}

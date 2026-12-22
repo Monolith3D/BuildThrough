@@ -551,7 +551,7 @@ export class CameraAnalyzer {
     const result: OcclusionResult = { ...untested, boxTested: true, boxSuspect: coverage >= BOX_COVERAGE_SUSPECT, boxCoverageFraction: round(coverage) };
     if (!(coverage > 0)) return result;
     if (camera === null) throw new Error('Internal error: the occlusion rays need a camera.');
-    const meshes = (id: string): PlacedMesh[] => [{ tree: meshTree([...this.displayTriangles(id, state)]), inverse: IDENTITY }];
+    const meshes = (id: string): PlacedMesh[] => [{ tree: meshTree([...this.displayTriangles(id, state)].flat(2)), inverse: IDENTITY }];
     const own = sortedStr([...members].filter(m => this.parts.has(m))).flatMap(meshes);
     const blockers = candidates.map(r => stripOcc(str(r.occurrence)));
     const box = own.flatMap(({ tree }) => tree.root ? [tree.root.bounds] : []);
@@ -975,8 +975,8 @@ function runSelftest(print: (line: string) => void = line => { process.stdout.wr
   };
   const [origin, direction] = rayForFrame(makeFrame(5.0, 1.0), 0.5, 0.5);
   const mover: Triangle[] = [[[-1, -1, 0], [1, -1, 0], [1, 1, 0]], [[-1, -1, 0], [1, 1, 0], [-1, 1, 0]]];
-  const moverHit = rayTriangleDistance(origin, direction, mover);
-  const blockerHit = rayTriangleDistance(origin, direction, mover.map(t => t.map(([x, y]) => [x, y, 1.0]) as Triangle));
+  const moverHit = rayTriangleDistance(origin, direction, mover.flat(2));
+  const blockerHit = rayTriangleDistance(origin, direction, mover.flatMap(t => t.flatMap(([x, y]) => [x, y, 1.0])));
   const hand = makeFrame(200.0, 2.0).toJson();
   const refH = 2.0 * 200.0 * REFERENCE_TAN_HALF_V;
   const phoneFov = referenceFovDegrees(9 / 19.5);
