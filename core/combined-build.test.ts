@@ -83,7 +83,7 @@ function openWith(guide: string, { sides: members, pair: rules, config }: World 
   setModel('OCCURRENCE_SLOTS', new Map());
   setModel('OCCURRENCE_SLOT_REP', new Map());
   const list: MemberSlot[] = Object.entries(members).map(([id, side]) => {
-    const ds = datasetRow({ id, project: id, ...(side.generated ? { generated: side.generated, derived: { bom: true } } : {}) }), primary = id === guide, sequence = { groups: [{ id: 'out_of_view', cfgExclude: true, members: side.hidden.map(occ => 'occ|' + occ) }, { id: 'unlisted', bomExclude: true, members: (side.unlisted ?? []).map(occ => 'occ|' + occ) }] };
+    const ds = datasetRow({ id, project: id, ...(side.generated ? { generated: side.generated as 'frame', derived: { bom: true } } : {}) }), primary = id === guide, sequence = { groups: [{ id: 'out_of_view', cfgExclude: true, members: side.hidden.map(occ => 'occ|' + occ) }, { id: 'unlisted', bomExclude: true, members: (side.unlisted ?? []).map(occ => 'occ|' + occ) }] };
     if (primary) {
       setProject('projKey', id);
       setProject('dsKey', id);
