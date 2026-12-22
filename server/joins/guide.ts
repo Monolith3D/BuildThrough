@@ -347,7 +347,8 @@ export interface CopyPattern {
   standsFor: Set<string>;
   destinations?: { source: string; target: string }[];
   name?: string;
-  layout?: CopyLayout
+  layout?: CopyLayout;
+  uses?: { sm: SampleModel; source: readonly string[]; key: string }[]
 }
 export interface CopyLayout {
   axes: [Vec3, Vec3];
@@ -368,6 +369,19 @@ interface CopyGeom {
   types: string
 }
 const rotKeys = new WeakMap<object, string>();
+function sharesUnit(pattern: CopyPattern, sm: SampleModel, source: readonly string[], key: string): boolean {
+  const uses = pattern.uses ?? [];
+  const extra = (from: readonly string[], held: readonly string[]): string[] => from.filter(p => !held.includes(p));
+  return uses.some(u => source.some(p => u.source.includes(p))) && uses.every(u => {
+    const added = extra(source, u.source), missing = extra(u.source, source);
+    return (added.length + missing.length > 0 || u.key === key) && !added.some(p => u.sm.sample.occIds.has(p)) && !missing.some(p => sm.sample.occIds.has(p));
+  });
+}
+function widenLayout(layout: CopyLayout, other: CopyLayout): CopyLayout {
+  const turned = axisIndex(layout.axes[0]) !== axisIndex(other.axes[0]), [a, b] = other.steps;
+  const steps: [number, number] = [Math.max(layout.steps[0], turned ? b : a), Math.max(layout.steps[1], turned ? a : b)];
+  return { ...layout, steps, unit: layout.unit.map((v, i) => Math.max(v, numAt(other.unit, i))) as Vec3, parts: [...layout.parts, ...other.parts] };
+}
 function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Represented, byStage: Map<string, Map<string, CopyPattern>>, bySet: Map<string, Map<string, CopyPattern>>, stageId: string, restFace: GizmoFace | undefined, geomMemo: Map<string, CopyGeom>): CopyPattern {
   const copies = r.copies.length;
   const frame = sm.frames.get(r.of);
@@ -413,8 +427,16 @@ function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Rep
     const types = [...new Set(r.source.map(p => model.project.occ.get(p)?.geomId ?? model.project.occ.get(p)?.name ?? p))].sort().join('+');
     return { offset, rowOffset, columns, ...(layout ? { layout } : {}), shape, types };
   });
-  const byKey = into(byStage, stageId, () => new Map());
-  const pattern = into(byKey, `${step.key}|${r.kind}|${copies}|${geom.shape}|${geom.types}`, () => {
+  const byKey = into(byStage, stageId, () => new Map<string, CopyPattern>());
+  const key = `${step.key}|${r.kind}|${copies}|${geom.shape}|${geom.types}`;
+  const shared = r.kind === 'grid' && !byKey.has(key) ? [...byKey.values()].find(p => p.createdAtStepKey === step.key && p.copies === copies && sharesUnit(p, sm, r.source, key)) : undefined;
+  if (shared?.layout && geom.layout && !shared.layout.authored && !shared.uses?.some(u => u.key === key)) {
+    const layout = shared.layout = widenLayout(shared.layout, geom.layout);
+    const along = (axis: Vec3, by: number): Vec3 => axis.map(v => r1(v * by) + 0) as Vec3;
+    shared.offset = along(layout.axes[0], layout.steps[0]);
+    shared.rowOffset = along(layout.axes[1], layout.steps[1]);
+  }
+  const pattern = shared ?? into(byKey, key, () => {
     const n = [...byKey.values()].filter(x => x.createdAtStepKey === step.key).length + 1;
     const p: CopyPattern = { id: narrationPatternId({ kind: 'repeat', join: step.join, ordinal: n }), createdAtStepKey: step.key, copies, offset: geom.offset, columns: geom.columns, rowOffset: geom.rowOffset, slot: 1, sources: new Set(), standsFor: new Set(), ...(r.kind === 'seats' ? { destinations: [] } : {}), ...(geom.layout ? { layout: geom.layout } : {}) };
     into(bySet, step.key, () => new Map()).set(p.id, p);
@@ -424,6 +446,7 @@ function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Rep
     const name = r.kind === 'grid' ? bodyName(sm, r.of, step.join, model.walk) : pres.labels?.[String(sm.nodes.get(step.join)?.instances.find(i => i.id === r.of)?.arrivals.find(a => r.source.includes(a.occ[0] ?? ''))?.input ?? -1)];
     if (name) pattern.name = singularName(name);
   }
+  if (r.kind === 'grid') (pattern.uses ??= []).push({ sm, source: r.source, key });
   for (const p of r.source) pattern.sources.add(occurrenceTarget(p));
   for (const p of r.standsFor) if (sm.sample.occIds.has(p)) pattern.standsFor.add(occurrenceTarget(p));
   if (pattern.destinations) for (const [source, target] of r.seats ?? []) if (!pattern.destinations.some(d => d.target === occurrenceTarget(target))) pattern.destinations.push({ source: occurrenceTarget(source), target: occurrenceTarget(target) });
