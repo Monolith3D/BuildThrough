@@ -184,8 +184,8 @@ const screw: Body = { name: 'M5x20 Low Profile Screw', wall: [2.5, -20, 0] };
 const block = (radius: number, name = 'Bracket'): Body => ({ name, wall: [8, -25, -8], bore: [radius, -25, -8] });
 
 test('the metric size in a part name says the coarse pitch', () => {
-  for (const [name, diameter, pitchMm] of [['M2x6 BHCS', 2, 0.4], ['Washer Head M2.5x8', 2.5, 0.45], ['M3x40 SHCS', 3, 0.5], ['M4 Set Screw', 4, 0.7], ['M5 Hex Nut', 5, 0.8], ['ISO 4762 M6x30', 6, 1], ['M4x2.5 set screw', 4, 0.7], ['M7 M3x8 SHCS', 3, 0.5], ['M8x1.0 Fine Nut', 8, 1]] as const) assert.deepEqual(metricThread(name), { diameter, pitchMm });
-  for (const name of ['M2x10 Self-Tapping Screw', 'Bracket 9 mm', 'PULLEYM5', 'Shaft', 'M7x20', 'M3D Bracket']) assert.equal(metricThread(name), null);
+  for (const [name, diameter, pitchMm] of [['M2x6 BHCS', 2, 0.4], ['Washer Head M2.5x8', 2.5, 0.45], ['M3x40 SHCS', 3, 0.5], ['M4 Set Screw', 4, 0.7], ['M5 Hex Nut', 5, 0.8], ['ISO 4762 M6x30', 6, 1], ['M4x2.5 set screw', 4, 0.7], ['M7 M3x8 SHCS', 3, 0.5], ['M8X1.0 Fine Nut', 8, 1]] as const) assert.deepEqual(metricThread(name), { diameter, pitchMm });
+  for (const name of ['M2x10 Self-Tapping Screw', 'Bracket 9 mm', 'PULLEYM5', 'Shaft', 'M7x20', 'M3D Bracket', 'M3X Bracket']) assert.equal(metricThread(name), null);
 });
 
 test('a screw turns from where its tip reaches the thread until it is seated', () => {

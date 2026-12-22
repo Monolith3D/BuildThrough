@@ -908,7 +908,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
                 : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
               const isFeed = (stepTeaching?.feed?.[String(op.input)] ?? 0) > move.phase;
-              const about = ph.thread ? op.hinge : null, thread = move.at === undefined ? ph.thread : about ? UNKNOWN_THREAD : undefined;
+              const about = ph.thread ? op.hinge : null, oneTurn = Math.min(UNKNOWN_THREAD.travelMm, ph.thread?.travelMm ?? Infinity);
+              const thread = move.at === undefined ? ph.thread : about ? { pitchMm: oneTurn, travelMm: oneTurn } : undefined;
               const suffix = move.at === undefined ? '' : `_input${op.input}_phase${move.phase}`;
               const startMs = (move.at ?? 0) * beatMs;
               for (const p of op.movers) {

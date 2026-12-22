@@ -12,7 +12,7 @@ type Bore = { from: Vec3; to: Vec3; axis: Vec3; diameter: number };
 
 export function metricThread(name: string): { diameter: number; pitchMm: number } | null {
   if (/self.?tap/i.test(name)) return null;
-  for (const [, size = '', second] of name.matchAll(/(?<![A-Za-z0-9])M(\d+(?:\.\d+)?)(?![\d.A-WYZa-wyz])(?:\s?[x\u00d7]\s?(\d+(?:\.\d+)?))?/g)) {
+  for (const [, size = '', second] of name.matchAll(/(?<![A-Za-z0-9])M(\d+(?:\.\d+)?)(?:\s?[xX\u00d7]\s?(\d+(?:\.\d+)?)|(?![\d.A-Za-z]))/g)) {
     const coarse = COARSE_PITCH_MM.get(size), diameter = Number(size), pitch = Number(second);
     if (coarse) return { diameter, pitchMm: pitch > 0 && pitch < diameter / 4 ? pitch : coarse };
   }
