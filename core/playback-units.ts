@@ -74,7 +74,6 @@ export function playbackSubstepUnits(index: number, variant: number | null | und
   const units = new Map<string, { keys: string[]; win: [number, number] }>();
   const seq = SEQUENCE_STATE.SEQ;
   const record = seq ? timelineRecord(seq, index) : null;
-  // A part only held in its turned pose is not part of the action, unless nothing else is.
   const acting = listed.filter(key => {
     const tracks = playbackTimelineTracks(record, key, variant ?? 0);
     return !tracks.length || tracks.some(t => trackChangesPlacement(t, tracks));

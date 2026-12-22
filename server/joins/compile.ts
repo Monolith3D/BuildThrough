@@ -730,7 +730,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         beatsOfStep.set(step.key, Math.max(beatsOfStep.get(step.key) ?? 1, Math.max(-1, ...rows) + 1));
         const stepPres = presentationOf(graph, step.join);
         const labelsOf = stepPres.labels ?? {};
-        /** A numeric label names an input, or a `parts` entry of a push or an actuate. */
         const labelOf = (op: Operation): string | undefined => {
           const at = op.kind === 'push' || op.kind === 'actuate' ? op.entry : op.input;
           return at !== undefined && at >= 0 ? labelsOf[String(at)] : undefined;
@@ -937,7 +936,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           });
           for (const [p, h] of held) if (!turning.has(p) && visible.has(p)) tracks.push(rotationTrack(`r_${beatKey}_${p}`, p, h.op, h.angle, h.angle, beatMs));
           applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, 0, group.rotated);
-          // A unit worked on turned and then turned over as a whole is back at its CAD attitude once it is on: its bench frame ends with this step, and so does that turn.
           if (held.size && b === beats.length - 1) for (const done of beats) for (const move of done.moves) for (const op of move.ops) {
             if (op.kind !== 'unit' || !op.unit || !sm.frames.get(op.unit)?.rotation) continue;
             const over = held.get(op.movers[0] ?? '')?.op;

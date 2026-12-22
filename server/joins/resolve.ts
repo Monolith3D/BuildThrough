@@ -106,7 +106,6 @@ export interface Arrival {
   short?: number;
   coupled?: boolean | 'entry';
   approach?: true;
-  /** Which `parts` entry of a push or an actuate this move belongs to. */
   entry?: number
 }
 export interface Instance {
@@ -1906,7 +1905,6 @@ function entryOf(ctx: Ctx, join: Join, body: readonly string[]): Pick<Arrival, '
   return entry < 0 ? {} : { entry };
 }
 
-/** The bodies one actuate moves, each on its own. A translation is split per `parts` entry when the entries are named apart in the part list, or when each entry holds one `through` part whose own frame the direction is read in (the same part turned round on both sides). */
 function ownFrames(ctx: Ctx, join: Join, body: readonly string[]): string[][] {
   const { kind, dir, through } = join.motion ?? {};
   const labels = ctx.graph.presentation?.steps?.[join.id]?.labels ?? {};
@@ -1918,7 +1916,6 @@ function ownFrames(ctx: Ctx, join: Join, body: readonly string[]): string[][] {
   return whole && (!framed || groups.every(group => group.filter(id => matches(ctx, framed, id)).length === 1)) ? groups : [[...body]];
 }
 
-/** Screws named apart from what they loosen or clamp turn as they travel along their own axis. */
 function turnsAlone(ctx: Ctx, join: Join, body: readonly string[], dir: Vec3): boolean {
   return (join.parts?.length ?? 0) > 1 && body.every(id => {
     const seat = ctx.seat(id), axis = seat?.fastener?.axis;
@@ -3577,7 +3574,6 @@ function connectionOrder(ctx: Ctx, walk: string[], present: ReadonlyMap<string, 
     }
     return map;
   })();
-  // A nut that turns onto a screw already in place arrives after that screw by design, and so do the washers that go on under it.
   const nutsOf = new Map<string, Set<string>>();
   for (const id of walk) for (const inst of ctx.nodes.get(id)?.instances ?? []) for (const a of inst.arrivals)
     if (a.threadedOnto) nutsOf.set(a.threadedOnto, new Set([...(nutsOf.get(a.threadedOnto) ?? []), ...a.occ]));
