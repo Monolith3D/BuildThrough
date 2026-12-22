@@ -73,6 +73,16 @@ test('a washer and nut may go on after their screw, a loose nut without that thr
   assert.ok(compile(project, joins({ how: { kind: 'place', dir: '-z', distance: 15 } })).codes.includes('CONNECTION_ORDER'));
 });
 
+test('a washer that only comes after the nut is reported', () => {
+  const project = design([{ id: 'frame', at: [0, 0, 0], size: [40, 40, 10] }, { id: 'screw', at: [0, 0, -2], size: [3, 3, 24], head: [0, 0, 1] }, { id: 'washer', at: [0, 0, -6], size: [7, 7, 1] }, { id: 'nut', at: [0, 0, -8], size: [6, 6, 3] }],
+    [{ id: 'joint', members: [{ occId: 'screw', role: 'fastener' }, { occId: 'frame', role: 'clamped' }, { occId: 'washer', role: 'clamped' }, { occId: 'nut', role: 'threaded-into' }] }]);
+  const { codes } = compile(project, [
+    { id: 'drive', base: { part: { occ: ['frame'] } }, inputs: [{ part: { occ: ['screw'] }, how: { kind: 'screw', distance: 30 } }] } as { id: string },
+    { id: 'close', base: { result: 'drive' }, inputs: [{ part: { occ: ['nut'] }, how: { kind: 'screw', dir: '-z', distance: 15 }, threadedOnto: { occ: ['screw'] } }] } as { id: string },
+    { id: 'late', base: { result: 'close' }, inputs: [{ part: { occ: ['washer'] }, how: { kind: 'place', dir: '-z', distance: 15 } }] } as { id: string }]);
+  assert.ok(codes.includes('CONNECTION_ORDER'));
+});
+
 test('a unit built turned over and then turned back stays at its CAD attitude after it is installed', () => {
   const project = design([{ id: 'frame', at: [0, 0, -30], size: [80, 80, 10] }, { id: 'plate', size: [20, 20, 4] }, { id: 'spacer', at: [0, 0, -5], size: [6, 6, 6] }, { id: 'cover', at: [30, 0, -20], size: [8, 8, 4] }]);
   const pivot = { part: { occ: ['plate'] }, point: [0, 0, 0] };
@@ -96,4 +106,22 @@ test('a part short of its seat in a unit built turned over is pushed home from w
   const steps = (seq as unknown as { steps: { key: string }[] }).steps;
   const z = (key: string, at: number) => Math.round((sampleTimelineState(seq, steps.findIndex(s => s.key === key), at).pose['occ|pulley']?.[2] ?? 0) * 1e6) / 1e6;
   assert.deepEqual([z('js_bench', 1e6), z('js_align', 0), z('js_align', 1e6)], [2, 2, 0]);
+});
+
+test('a part added after a unit is turned back leaves the installed unit at its CAD attitude', () => {
+  const project = design([{ id: 'frame', at: [0, 0, -30], size: [80, 80, 10] }, { id: 'plate', size: [20, 20, 4] }, { id: 'spacer', at: [0, 0, -5], size: [6, 6, 6] }, { id: 'cap', at: [0, 0, 5], size: [6, 6, 6] }, { id: 'cover', at: [30, 0, -20], size: [8, 8, 4] }]);
+  const pivot = { part: { occ: ['plate'] }, point: [0, 0, 0] };
+  const { seq, codes } = compile(project, [
+    { id: 'bench', workingFrame: { axis: '+x', pivot, angle: 180 }, base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: ['spacer'] }, how: { kind: 'place', dir: '-z', distance: 20 } }] } as { id: string },
+    { id: 'over', verb: 'actuate', base: { result: 'bench' }, motion: { kind: 'turn', axis: '+x', pivot, angle: 180 } } as { id: string },
+    { id: 'add', base: { result: 'over' }, inputs: [{ part: { occ: ['cap'] }, how: { kind: 'place', dir: '+z', distance: 20 } }] } as { id: string },
+    { id: 'install', base: { part: { occ: ['frame'] } }, inputs: [{ result: 'add', how: { kind: 'place', dir: '+z', distance: 40 } }] } as { id: string },
+    { id: 'next', base: { result: 'install' }, inputs: [{ part: { occ: ['cover'] }, how: { kind: 'place', dir: '+z', distance: 20 } }] } as { id: string }]);
+  assert.deepEqual(codes, []);
+  const steps = (seq as unknown as { steps: { key: string }[] }).steps;
+  const { rotation } = sampleTimelineState(seq, steps.findIndex(s => s.key === 'js_next'), 500);
+  for (const id of ['plate', 'spacer', 'cap']) {
+    const q = rotation['occ|' + id];
+    assert.ok(!q || Math.abs(Math.abs(q[3] ?? 0) - 1) < 1e-6, `${id} ends upright, not ${JSON.stringify(q)}`);
+  }
 });

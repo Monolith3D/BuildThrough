@@ -938,8 +938,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, 0, group.rotated);
           if (held.size && b === beats.length - 1) for (const done of beats) for (const move of done.moves) for (const op of move.ops) {
             if (op.kind !== 'unit' || !op.unit || !sm.frames.get(op.unit)?.rotation) continue;
-            const over = held.get(op.movers[0] ?? '')?.op;
-            if (over?.kind === 'actuate' && op.movers.every(p => held.get(p)?.op === over)) for (const p of op.movers) held.delete(p);
+            const after = sm.rotationsAfter?.get(step.join);
+            for (const p of op.movers) if (held.get(p)?.op.kind === 'actuate' && sameRotation(after?.get(p), undefined)) held.delete(p);
           }
           const recorded = recordTracks(beatKey, sm, tracks);
           const timeline = beatTimeline(beat);

@@ -3574,9 +3574,12 @@ function connectionOrder(ctx: Ctx, walk: string[], present: ReadonlyMap<string, 
     }
     return map;
   })();
-  const nutsOf = new Map<string, Set<string>>();
-  for (const id of walk) for (const inst of ctx.nodes.get(id)?.instances ?? []) for (const a of inst.arrivals)
-    if (a.threadedOnto) nutsOf.set(a.threadedOnto, new Set([...(nutsOf.get(a.threadedOnto) ?? []), ...a.occ]));
+  const nutsOf = new Map<string, { id: string; inst: Instance; nut: Arrival }[]>();
+  for (const id of walk) for (const inst of ctx.nodes.get(id)?.instances ?? []) for (const nut of inst.arrivals)
+    if (nut.threadedOnto) pushTo(nutsOf, nut.threadedOnto, { id, inst, nut });
+  const thereForNut = (mid: string, { id, inst, nut }: { id: string; inst: Instance; nut: Arrival }): boolean =>
+    (present.get(`${id}|${inst.id}`)?.has(mid) ?? (inst.baseParts.includes(mid) || inst.startParts.includes(mid)))
+    || inst.arrivals.some(b => b.occ.includes(mid) && (b === nut || b.order < nut.order || (b.order === nut.order && !!b.stackScrew && b.stackScrew === nut.stackScrew && b.sub < nut.sub)));
   for (const [at, id] of walk.entries()) for (const inst of ctx.nodes.get(id)?.instances ?? []) {
     if (!inst.arrivals.some(a => a.screw && a.occ[0] && (ctx.project.connectionsOf.get(a.occ[0])?.length ?? 0) > 0)) continue;
     const pres = present.get(`${id}|${inst.id}`);
@@ -3600,7 +3603,7 @@ function connectionOrder(ctx: Ctx, walk: string[], present: ReadonlyMap<string, 
         if (member.role === 'fastener' || mid === screw) continue;
         if (pres?.has(mid) || baseAndStart?.has(mid) || (minOrder.get(mid) ?? Infinity) < a.order || (!!a.stackScrew && (minStackSub.get(`${a.order}\0${a.stackScrew}\0${mid}`) ?? Infinity) < a.sub)) continue;
         const nuts = nutsOf.get(screw);
-        if (nuts && (member.role === 'clamped' ? arrivedAtMap().has(mid) : nuts.has(mid))) continue;
+        if (nuts?.some(on => member.role === 'clamped' ? thereForNut(mid, on) : on.nut.occ.includes(mid))) continue;
         if (!ctx.sample.occIds.has(mid) || (member.role === 'clamped' && (ctx.project.omitted.has(mid) || a.held || a.short || blindLater(mid, screw) || blindLater(screw, mid)))) continue;
         const key = `${screw}|${mid}`;
         if (reported.has(key)) continue;
