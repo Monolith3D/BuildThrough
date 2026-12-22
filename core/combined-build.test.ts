@@ -23,6 +23,8 @@ const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { gantryBeltAnswer, ensureSizingDocument, registerSizingEngine, setSizingDocument, sizingDocument, syncConfigureSizing } = await import('./configure-sizing.js');
 const { setBuildState } = await import('./boot.js');
+const { applyCanonicalConfigureState } = await import('./configure-state.js');
+const { setSurfaces } = await import('./state-surfaces.js');
 const { datasetRow } = await import('./state-doubles.support.ts');
 const { must } = await import('./checked.js');
 import type { MatrixDocument } from './matrix-document.js';
@@ -84,7 +86,7 @@ function openWith(guide: string, { sides: members, pair: rules, config, more = [
   setModel('OCCURRENCE_SLOTS', new Map());
   setModel('OCCURRENCE_SLOT_REP', new Map());
   const list: MemberSlot[] = Object.entries(members).map(([id, side]) => {
-    const ds = datasetRow({ id, project: id, ...(side.generated ? { generated: side.generated as 'frame', derived: { bom: true } } : {}) }), primary = id === guide, sequence = { groups: [{ id: 'out_of_view', cfgExclude: true, members: side.hidden.map(occ => 'occ|' + occ) }, { id: 'unlisted', bomExclude: true, members: (side.unlisted ?? []).map(occ => 'occ|' + occ) }] };
+    const ds = datasetRow({ id, project: id, ...(side.generated ? { generated: side.generated as 'frame', derived: { bom: true } } : {}) }), primary = id === guide, sequence = { roleGroup: {}, groups: [{ id: 'out_of_view', cfgExclude: true, members: side.hidden.map(occ => 'occ|' + occ) }, { id: 'unlisted', bomExclude: true, members: (side.unlisted ?? []).map(occ => 'occ|' + occ) }] };
     if (primary) {
       setProject('projKey', id);
       setProject('dsKey', id);
@@ -450,7 +452,7 @@ test('playing a guide never empties another project, and a pair without a partne
   }
 });
 
-test('a project opened alone plays its guide beside its partner, and nothing else learns of it', async t => {
+test('a project opened alone is configured and built beside its partner, and nothing else learns of it', async t => {
   t.mock.method(console, 'warn', () => undefined);
   const rules: PairMatrix = { ...pair, assemble: [{ project: 'module', partner: 'carrier', alone: 'K-100-100' }], rows: [...pair.rows, { target: { project: 'module', occurrences: ['stop'] }, cells: { pair: { both: 'out' } } }] };
   setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
@@ -489,10 +491,18 @@ test('a project opened alone plays its guide beside its partner, and nothing els
     assert.equal(must(must(carrier.registry.get('occ|gone'), 'gone').meshes[0], 'gone').visible, false, 'without the parts the guide replaces');
     assert.equal(slotOf('carrier'), carrier, 'its parts keep their names and finishes');
     unchanged('while the guide plays');
-    syncMembers();
-    assert.equal(scene.parent, null, 'Configure shows the project alone');
-    unchanged('back in Configure');
+    const shown = (slot: MemberSlot, id: string) => must(must(slot.registry.get('occ|' + id), id).meshes[0], id).visible;
+    setSequence('SEQ', { roleGroup: {}, groups: [] } as never);
+    setSurfaces('configOn', true);
+    applyCanonicalConfigureState();
+    assert.deepEqual([scene.visible && !!scene.parent, shown(carrier, 'beam'), shown(carrier, 'gone'), shown(playbackSlot(), 'left_end'), shown(playbackSlot(), 'stop')], [true, true, false, true, false], 'Configure shows the same partner in the place of the same stand-in');
+    assert.deepEqual([centre(carrier, 'beam').toArray().map(Math.round), centre(playbackSlot(), 'left_end').toArray()], [[0, 10, 10], seat], 'where the guide shows it');
+    unchanged('in Configure');
+    applyCanonicalConfigureState({ baseline: true });
+    assert.deepEqual([scene.parent, shown(playbackSlot(), 'stop')], [null, true], 'the picture of the project shows the project alone');
+    unchanged('after its picture');
   } finally {
+    setSurfaces('configOn', false);
     setBeside(null);
     setDimensionSurfaceGate(null);
     registerSizingEngine(null);

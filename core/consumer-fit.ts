@@ -11,7 +11,7 @@ import { at, must } from './checked.js';
 import { slots, type MemberSlot } from './member-slots.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { restoreGuideBaseline } from './configure-sizing.js';
-import { framesMesh, framesStage, memberRevision, partnerMesh, syncStageMembers } from './members.js';
+import { framesMesh, framesStage, memberRevision, onStage, partnerMesh, syncStageMembers } from './members.js';
 import { effZoom, effectiveViewAt, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -252,7 +252,7 @@ const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry &&
 
 function collectSamples(pts: number[], box: THREE.Box3, tb: THREE.Box3, filterFn?: FitFilter, asIs = false) {
   const vi = playbackVariant(), working = !asIs && !SURFACES_STATE.configOn;
-  for (const slot of slots()) {
+  for (const slot of SURFACES_STATE.configOn && !asIs ? onStage(slots) : slots()) {
     const playing = slot.registry === MODEL_STATE.registry, vIdx = playing ? vi : slotVariant(slot);
     if (!playing && working && !framesStage(slot)) continue;
     slot.registry.forEach((e, k) => {

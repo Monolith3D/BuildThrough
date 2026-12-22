@@ -95,7 +95,7 @@ interface Beside { pair: PairMatrix; partner: string; code: string; slots: Membe
 let beside: Beside | null = null;
 export const setBeside = (next: Beside | null) => { beside = next; setScenery(next?.slots ?? []); };
 const withoutBeside = (partner: string, error: unknown) => { console.error('The guide plays without ' + partner,error); setBeside(null); };
-function onStage<T>(run: () => T): T {
+export function onStage<T>(run: () => T): T {
   const own = MATRIX_STATE.MAT, held = beside, { treeCfg, cfgSize } = CONFIGURATION_STATE, { SLOTS } = PROJECT_STATE, guide = String(PROJECT_STATE.projKey || '');
   if (!held || !own || own.combination) return run();
   if (held.of !== own || !held.matrix) {
@@ -280,7 +280,7 @@ registerSizingReady(() => { syncMembers(); });
 const problems: string[] = [];
 export const memberProblems = () => [...problems];
 function refuse(id: string, error: unknown, dropped: MemberSlot[], played: boolean) {
-  if (played || !drawnAtChosenSize()) return;
+  if (played || beside || !drawnAtChosenSize()) return;
   for (const slot of dropped) slot.inBuild = [];
   problems.push((PROJECTS[id]?.label || id) + ': ' + (error as Error).message);
 }
