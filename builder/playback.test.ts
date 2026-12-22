@@ -16,7 +16,7 @@ type PlaybackApi = Pick<typeof import('./app-playback.js'),
 
 type PlayerDouble = Omit<PlayerFields, 'hlUnits'> & { hlUnits: Array<{ keys: string[]; win: [number, number] }> };
 
-function transport(substeps = false, animation = true) {
+function transport(substeps = false, animation = true, partMs = 500) {
   let now = 0;
   const cursor = { cur: 0, t: 0, previewVariant: 0 };
   const player = { animOn: animation, substepsOn: substeps, hlUnits: [], manualJobs: [],
@@ -24,7 +24,7 @@ function transport(substeps = false, animation = true) {
     playGate: null, replayEndGate: null, pvTrans: null, camTween: null, annoSpan: 1500 } as unknown as PlayerDouble;
   const rows = [{ key: 'batch' }, { key: 'independent' }, { key: 'final-still' }];
   const spans = [1500, 500, 500];
-  const timing = (index: number) => ({ span: spans[index], dur: 500 });
+  const timing = (index: number) => ({ span: spans[index], dur: 500, partPlan: () => ({ duration: partMs }) });
   const units = (): PlayerDouble['hlUnits'] => cursor.cur === 0 ? [0, 1, 2].map(slot => ({ keys: [`part-${slot}`], win: [slot * 500, (slot + 1) * 500] })) : [];
   const go = (index: number, t = 0) => { cursor.cur = index; cursor.t = t; player.annoSpan = at(spans, index); player.hlUnits = units(); };
   const exports = {} as PlaybackApi;
@@ -116,6 +116,15 @@ test('Sub-steps on holds each 500 ms member without leaving its displayed operat
     assert.equal(h.cursor.cur, 0);
     assert.equal(h.player.playing, false);
   }
+});
+
+test('Sub-steps give a long thread the time its turns need', () => {
+  const h = transport(true, true, 2000);
+  h.api.previewNext();
+  h.tick(500);
+  assert.equal(h.player.manualJobs.length, 1);
+  h.tick(1500);
+  assert.equal(h.player.manualJobs.length, 0);
 });
 
 test('Play all crosses independent stops and the final still instruction is complete on arrival', () => {
