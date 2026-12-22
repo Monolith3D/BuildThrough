@@ -20,7 +20,6 @@ import { buildLabel, currentBuildId } from './config-resolve.js';
 import { invalidate, resetCells } from './instance.js';
 import type { BuildGuide, BuildPage } from './guide.js';
 import { showPage } from './page-player.js';
-import { sizeKey } from './parametric-scene.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { paintRenderOverThumbnailBackdrop } from './thumb-backdrop.js';
 import { createThumbCaptureTarget, type ThumbCaptureTarget } from './thumb-target.js';
@@ -54,7 +53,7 @@ export interface ThumbnailCache {
   onUpdate?: ((thumbs: Record<string, string>) => void) | null
 }
 
-const cacheKey = () => ([currentBuildId() || routeConfigCode(), buildLabel()].filter(Boolean).join('~') || 'build') + '|guide:' + (GUIDE_STATE.GUIDE?.rev || 0) + '|size:' + sizeKey() + '|pages:' + pages().length;
+const cacheKey = () => ([currentBuildId() || routeConfigCode(), buildLabel()].filter(Boolean).join('~') || 'build') + '|guide:' + (GUIDE_STATE.GUIDE?.rev || 0) + '|size:' + JSON.stringify(GUIDE_STATE.OPEN?.build.size ?? null) + '|pages:' + pages().length;
 const storedKey = (key: string, project = PROJECT_STATE.projKey || ''): string | null => {
   const b = staticBundleId();
   return b ? STORED_PREFIX + b + '|' + project + '|' + key : null;

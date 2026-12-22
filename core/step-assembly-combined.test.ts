@@ -7,13 +7,12 @@ globalThis.window = globalThis as unknown as Window & typeof globalThis;
 const THREE = await import('three');
 const { stageBuild } = await import('./build-projects.js');
 const { hiddenParts } = await import('./configure-hidden.js');
-const { registerSizingEngine, setSizingDocument, SIZING_SURFACE } = await import('./configure-sizing.js');
 const { setSettings } = await import('./state-settings.js');
 const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
 const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
 const { IDENTITY16 } = await import('./step-assembly/step-structure.js');
 const { partial } = await import('./state-doubles.support.ts');
-const { beamSizing, configure, drawnFrom, everyAlignment, matrixAt, only, openBuild, tree } = await import('./build-scene.support.ts');
+const { beamLength, beamSizes, configure, drawnFrom, everyAlignment, matrixAt, only, openBuild, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
 import type { BuilderSettingsDocument } from './builder-settings.js';
 import type { AssemblyInput, Matrix16 } from './step-assembly/assembler.js';
@@ -36,10 +35,10 @@ globalThis.fetch = ((url: string | URL) => {
   return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc) });
 }) as unknown as typeof fetch;
 
-const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [SIZING_SURFACE]: true, [STEP_DOWNLOAD_SURFACE]: true }])) }));
+const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [beamLength.surface]: true, [STEP_DOWNLOAD_SURFACE]: true }])) }));
 const round: SectionProfile = { units: 'mm', curves: [{ t: 'circle', c: [0, 0], r: 2 }] };
 const boxes: StepAdapter = {
-  id: 'boxes', sourcesFromTree: false, size: () => null,
+  id: 'boxes', sourcesFromTree: false,
   manifest: ({ project, config, parts, hidden, nameOf }) => {
     const placed = parts.filter(({ occId }) => !hidden?.outOfBuild.has(occId)).map(({ occId, comp, m }) => ({ key: occId, id: occId, name: nameOf(comp, occId), shown: true, placements: [m as Matrix16], group: [project], file: 'box' })), [first] = placed, matrix = first?.placements[0] ?? IDENTITY16;
     return Promise.resolve({
@@ -109,11 +108,10 @@ test('files of single parts and of whole stations move with the end their parts 
 });
 
 test('a STEP file is built for the chosen size, whatever was drawn before, and a part that moves with the size takes along what stands on it', () => {
-  const sized = ['build_x', 'build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: SIZING_SURFACE }));
   const beside: World = {
-    size: { build_x: 200, build_y: 200 },
+    size: { length: 200 },
     sides: {
-      knob: { matrix: tree({ turn: ['T'] }, ['cap']), boxes: { cap: [[50, 20, 0], [60, 30, 10]] } }, rail: { matrix: tree({ kind: ['K'] }, ['beam'], { dimensions: sized }), boxes: { beam: [[-50, 100, 0], [50, 120, 20]] } },
+      knob: { matrix: tree({ turn: ['T'] }, ['cap']), boxes: { cap: [[50, 20, 0], [60, 30, 10]] } }, rail: { matrix: tree({ kind: ['K'] }, ['beam'], { dimensions: [beamLength] }), sizes: beamSizes, boxes: { beam: [[-50, 100, 0], [50, 120, 20]] } },
       slider: { matrix: tree({ opt: ['O'] }, ['left', 'right']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]] } },
     },
     pairs: [
@@ -130,13 +128,9 @@ test('a STEP file is built for the chosen size, whatever was drawn before, and a
     assert.deepEqual(stands(), before, guide);
     return before;
   });
-  registerSizingEngine(beamSizing);
-  setSizingDocument({ schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as never);
+  assert.deepEqual(inEvery(beside)[1], [['knob', [[50, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]);
   const covered: World = { ...beside, pairs: beside.pairs.map(pair => pair.projects.includes('rail') ? { ...pair, rows: [{ target: { project: 'slider', occurrences: ['right'] }, cells: { pair: { both: 'out' } } }] } : pair) };
-  try {
-    assert.deepEqual(inEvery(beside)[1], [['knob', [[50, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]);
-    assert.deepEqual(inEvery(covered)[1]?.[0], ['knob', [[50, 200]], []], 'also on a part this build does not draw');
-  } finally { registerSizingEngine(null); setSizingDocument(null); }
+  assert.deepEqual(inEvery(covered)[1]?.[0], ['knob', [[50, 200]], []], 'also on a part this build does not draw');
   assert.deepEqual(inEvery(only(everyAlignment(300), 'chassis', 'clips'))[0]?.[1], ['clips', [[0, -150]], [['left', -100], ['right', 100]]], 'also beside a partner that stretches by its recipe');
 });
 

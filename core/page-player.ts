@@ -7,7 +7,6 @@ import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { must } from './checked.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
 import { publishedParts } from './guide-lists.js';
 import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
@@ -16,9 +15,10 @@ import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
 import { initSpin } from './meshlib.js';
 import { followsLegs, matters, placeAt, planPage, runMs, turns, type PagePlan, type PartPlan } from './motion.js';
 import { ease, screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
-import { copiesRevision, syncCopies } from './copies.js';
+import { copiesRevision } from './copies.js';
 import type { OrderingBox } from './playback-ordering.js';
 import { sceneEpoch } from './scene-epoch.js';
+import { sizesRevision } from './sizing.js';
 import { applySmartObjectRuntimeRow, entranceOffset, type SmartObjectRuntimeRow } from './smart-objects.js';
 import { clamp, meshOpacity } from './util.js';
 
@@ -45,7 +45,7 @@ interface Row {
 }
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
-const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, baselineRevision()].join('|');
+const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, sizesRevision()].join('|');
 const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3 }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
 
 function boxOf(part: string, { at }: PartState): OrderingBox | null {
@@ -75,11 +75,6 @@ export function planOf(page: BuildPage): PagePlan {
 }
 export const spanOf = (page: BuildPage | null | undefined): number => page ? planOf(page).span : 1;
 
-export function readyForPages(): void {
-  restoreGuideBaseline();
-  syncCopies();
-  arrangePages();
-}
 function contextOf(page: BuildPage): PageContext {
   const { guide } = page.guide, seen = new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)));
   return pageContext(key => seen.has(key));
@@ -202,7 +197,7 @@ export function showPage(index: number, progress: number): Scene | undefined {
     if (configOn || !introScene) applyCanonicalConfigureState();
     return undefined;
   }
-  readyForPages();
+  arrangePages();
   const scene = sceneOf(page), enters = !ST.fitPass && scene.plan.entrance, frame: Frame = { page, tt: clamp(progress, 0, 1) * scene.plan.span, slideBy: enters ? slideDistance() : 0 };
   const fresh = shown !== scene || shownEpoch !== sceneEpoch() || shownFit !== !!ST.fitPass;
   if (fresh) lay(scene);
@@ -214,7 +209,7 @@ export function showJobs(index: number, jobs: readonly PlayJob[] | null | undefi
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
   const page = pages()[index];
   if (!page || !jobs?.length) return;
-  readyForPages();
+  arrangePages();
   const scene = sceneOf(page), slideBy = !ST.fitPass && scene.plan.entrance ? slideDistance() : 0, own = new Map<Row, number>();
   for (const job of jobs) {
     if (job.step != null && job.step !== index) continue;

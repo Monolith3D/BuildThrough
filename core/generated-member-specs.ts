@@ -40,5 +40,4 @@ export function setGeneratedMembers(project: unknown, specs: readonly MemberSpec
 }
 
 export const generatedMembersFor = (project: unknown): readonly MemberSpec[] => membersByProject.get(String(project || '')) || [];
-export const generatedMemberProjects = (): readonly string[] => [...membersByProject.keys()];
 export const memberProfileIds = (specs: readonly MemberSpec[]): string[] => [...new Set(specs.map(spec => spec.profile))];

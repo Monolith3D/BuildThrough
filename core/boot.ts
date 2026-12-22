@@ -12,7 +12,7 @@ import { fetchGuide } from './guide-load.js';
 import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { readSizeRecipeFor } from './size-documents.js';
+import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn } from './sizing.js';
 import { allPartners, currentBuild, generatorContext, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
 import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { occurrenceRegistryKey } from './util.js';
@@ -21,7 +21,7 @@ import { APPEARANCE_DOCUMENT_LABEL, appearanceMap, applyMaterials, loadLook, set
 import { documentRefusal } from './doc-check.js';
 import { loadBuilderCopy } from './builder-copy.js';
 import { openGuideOfBuild } from './open-guide.js';
-import { syncParametricScene } from './parametric-scene.js';
+import { showNotice } from './status-chrome.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
@@ -34,6 +34,7 @@ import * as THREE from 'three';
 import type { BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { refreshTransparentEdges } from './transparent-material.js';
+import { invalidate } from './instance.js';
 import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
@@ -106,11 +107,11 @@ export function loadProjectModel(loader: BootLoader, ds: { modelChunks?: Readonl
 export const projectModelLoader = (loader: BootLoader, ds: { modelChunks?: Readonly<Record<string, readonly string[]>> }): BootLoader => ({ loadAsync: path => loadProjectModel(loader, ds, path) });
 
 function syncGenerators(phase: SceneGeneratorPlugin['phase'], build: Build): boolean {
-  const registries = build.projects.map(project => project.registry);
+  const { projects } = build;
   let changed = false;
-  for (const generator of sceneGenerators(phase)) for (const project of build.projects) {
+  for (const generator of sceneGenerators(phase)) for (const project of projects) {
     const { ds, role, guide, cell, registry } = project;
-    if (cell && generator.applies(ds) && generator.sync({ ...generatorContext(build, project), guide: role === 'guide' ? guide : null, cell, registry, registries }).registryChanged) changed = true;
+    if (cell && generator.applies(ds) && generator.sync({ ...generatorContext(build, project), guide: role === 'guide' ? guide : null, cell, registry, projects }).registryChanged) changed = true;
   }
   return changed;
 }
@@ -119,15 +120,16 @@ export function geometryArrived(): void {
   setModel('arrivals', (MODEL_STATE.arrivals ?? 0) + 1);
   syncFaceAppearances();
   for (const { registry } of [openProject(), ...allPartners()]) registry.forEach(({ meshes }) => { meshes.forEach(refreshTransparentEdges); });
+  invalidate();
 }
 
 export function setBuildState(spec: BuildSpec | null | undefined): void {
   setModel('BUILD', spec || null);
   const build = currentBuild(spec?.config), drawn = syncGenerators('before-contributors', build);
-  syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
   if ((syncGenerators('after-contributors', build) || drawn) && MODEL_STATE.BUILD) setModel('BUILD', { ...MODEL_STATE.BUILD });
   openGuideOfBuild();
+  showNotice(sizeUndrawn(build) ? SIZE_UNAVAILABLE_NOTICE : null);
 }
 
 export function hideLoadOverlayNow() {
@@ -294,8 +296,9 @@ async function loadPartner(loader: BootLoader, id: string, code?: string): Promi
   ]);
   const [manifest = null, bindings, smartObjects = null, asset] = model ?? [], library = buildMeshLib(asset?.scene ?? new THREE.Group());
   if (asset) await overlayProjectMembers(library, ds.project, ds.base);
-  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizeRecipeFor(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
+  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizes(id, matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
   if (code && !alone) throw new Error(id + ' has no build ' + code);
+  if (sizes?.failure) throw sizes.failure;
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = asset || ds.generated ? buildShared(manifestParts(manifest), library, { id, registry }) : undefined;
   if (cell) cell.visible = false;

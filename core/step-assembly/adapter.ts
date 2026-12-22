@@ -2,7 +2,6 @@ import type { MatrixConfig } from '../matrix-selection.js';
 import { buildSpecFromMatrix } from '../build-resolve.js';
 import { MATRIX_STATE } from '../state-matrix.js';
 import type { PROJECT_STATE } from '../state-project.js';
-import type { SizingDocument } from '../configure-sizing.js';
 import type { ConfigureHidden } from '../configure-hidden.js';
 import type { Guide } from '../guide.js';
 import { matrixSourceLabel } from '../matrix-seed.js';
@@ -108,9 +107,7 @@ export interface StepAdapterContext {
   matrix?: typeof MATRIX_STATE.MAT | undefined;
   dataset?: typeof PROJECT_STATE.DS | undefined;
   cfgSize?: Readonly<Record<string, number>> | null | undefined;
-  ownGantry?: boolean | undefined;
-  gantrySize?: Readonly<{ x: number; y: number }> | null | undefined;
-  sizing?: SizingDocument | null | undefined;
+  projects?: readonly string[] | undefined;
   recipeVersion?: string | undefined;
   recipeOverlays?: readonly RecipeVersionOverlay[] | undefined;
   sourceUrl: (url: string) => string | null;
@@ -120,7 +117,6 @@ export interface StepAdapterContext {
 export interface StepAdapter {
   id: string;
   sourcesFromTree?: boolean;
-  size(): { x: number; y: number } | null;
   manifest(context: StepAdapterContext): Promise<StepManifest>
 }
 

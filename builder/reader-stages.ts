@@ -46,7 +46,6 @@ interface BuildChoiceRow {
   titleLabel?: string | number | null | undefined;
   titleValue?: string | number | boolean | null | undefined
 }
-interface BuildChoiceSize { xRail?: number | string | null; yRail?: number | string | null }
 interface DeliverablesStats {
   files?: number | string | null;
   lines?: number | string | null;
@@ -68,28 +67,19 @@ export function buildChoiceCellHTML(row: BuildChoiceRow | null | undefined): str
   return '<span class="build-choice-cell" data-axis="' + escHTML(row?.id) + '" title="' + title + '" aria-label="' + title + '"><b>' + escHTML(row?.shortLabel || row?.label) + '</b><span data-mobile-value="' + escHTML(row?.mobileValue || row?.shortValue || row?.value) + '">' + escHTML(row?.shortValue || row?.value) + '</span></span>';
 }
 
-export function buildChoiceSizeRow(size: BuildChoiceSize | null | undefined): BuildChoiceRow | null {
-  const x = size && Number(size.xRail), y = size && Number(size.yRail);
-  if (!x || !y) return null;
-  const value = x === y ? x + ' mm' : x + ' x ' + y + ' mm';
-  return { id: 'dimensions', label: 'Dimensions', shortLabel: 'Size', value, shortValue: value, mobileValue: x === y ? String(x) : x + 'x' + y, titleValue: value };
-}
-
-export function buildChoiceRows(configRows: readonly BuildChoiceRow[] | null | undefined, _cfg: Readonly<Record<string, unknown>> = {}, size: BuildChoiceSize | Readonly<Record<string, number>> | null = null, dimensions: readonly MatrixDimension[] | null | undefined = null): BuildChoiceRow[] {
+export function buildChoiceRows(configRows: readonly BuildChoiceRow[] | null | undefined, _cfg: Readonly<Record<string, unknown>> = {}, size: Readonly<Record<string, number>> | null = null, dimensions: readonly MatrixDimension[] | null | undefined = null): BuildChoiceRow[] {
   const rows: BuildChoiceRow[] = (configRows || []).filter(r => r && meaningfulConfigValue(r.value)).map(r => ({
     id: String(r.id || r.label || ''), label: r.label || r.id || 'Option', shortLabel: r.shortLabel || r.label || r.id || 'Option',
     value: r.value, shortValue: r.shortValue || r.value, mobileValue: r.mobileValue || r.shortValue || r.value, titleLabel: r.titleLabel, titleValue: r.titleValue,
   }));
   const dims = (dimensions || []).filter(d => d?.id).map(d => {
-    const held = size ? Number((size as Record<string, number>)[d.id]) : NaN;
+    const held = size ? Number(size[d.id]) : NaN;
     const value = Number.isFinite(held) ? held : Number(d.default) || 0;
     const text = value + (d.unit ? ' ' + d.unit : '');
     const label = d.label || d.id;
     return { id: d.id, label, shortLabel: label, value: text, shortValue: text, mobileValue: String(value), titleValue: text };
   });
-  if (dims.length) return rows.concat(dims);
-  const sizeRow = buildChoiceSizeRow(size);
-  return sizeRow ? [...rows, sizeRow] : rows;
+  return rows.concat(dims);
 }
 
 export function selectOverviewChoiceRows(rows: readonly BuildChoiceRow[] | null | undefined, preferredIds: readonly (string | number)[] = [], limit = 8): BuildChoiceRow[] {
@@ -134,8 +124,7 @@ const soonTileEl = (withNote = true): HTMLElement => wireTile(tileEl({ cls: 'soo
 export function projectChoiceRows(project = ''): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
   const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg }, dims = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix, project).some(own => own.id === dim.id && dimensionApplies(own, cfg) && fieldInBuild(member.matrix, own, cfg)));
-  const size = dims.length || member ? effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg) : CONFIGURATION_STATE.cfgSize;
-  const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, member && !dims.length ? null : size, dims);
+  const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
   const [a, b] = dims.length === 2 && (dims[0]?.unit || '') === (dims[1]?.unit || '') ? dims.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {
     const x = String(a.mobileValue);

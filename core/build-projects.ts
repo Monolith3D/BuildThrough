@@ -12,8 +12,7 @@ import type { GeneratorContext } from './project-plugins.js';
 import { pairs } from './project-selector.js';
 import { PROJECTS } from './projects.js';
 import { sceneOccurrenceId, sceneTarget, type SceneAsset } from './scene-assets.js';
-import { openSizeRecipe } from './size-documents.js';
-import type { SizeRecipe } from './size-recipe.js';
+import type { ProjectSizes } from './sizing.js';
 import { AUTHORED_STATE, type AuthoredDocument } from './state-authored.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
@@ -38,7 +37,7 @@ export interface LoadedProject {
   guide: Guide | null;
   bom: BomSource | null;
   partNames: PartNamesDocument | null;
-  sizes: SizeRecipe | null;
+  sizes: ProjectSizes | null;
   geometryMeta: NonNullable<AuthoredDocument['geometryMeta']>;
   geometryAppearances: NonNullable<AuthoredDocument['geometryAppearances']>;
   drawnByGuide?: ReadonlySet<string>;
@@ -69,7 +68,7 @@ export function openProject(): LoadedProject {
   return {
     id, ds: PROJECT_STATE.DS, role: 'guide', registry, cell: cells?.[0]?.group, manifest: MANIFEST, materialBindings: MATERIAL_BINDINGS, smartObjects: smartObjectDescriptors,
     matrix: MAT?.combination?.members.find(member => member.id === id)?.matrix ?? MAT, guide: GUIDE_STATE.GUIDE, bom: BUILDER_DOCS_STATE._deliv?.bom ?? null, partNames: partNamesDocument(),
-    sizes: openSizeRecipe(), geometryMeta: AUTHORED?.geometryMeta ?? {}, geometryAppearances: AUTHORED?.geometryAppearances ?? {},
+    sizes: MATRIX_STATE.SIZES ?? null, geometryMeta: AUTHORED?.geometryMeta ?? {}, geometryAppearances: AUTHORED?.geometryAppearances ?? {},
   };
 }
 const loaded = (): LoadedProject[] => [openProject(), ...partners].sort((a, b) => a.id < b.id ? -1 : 1);

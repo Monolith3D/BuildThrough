@@ -1,5 +1,5 @@
 // A project with sizes: what a chosen size does to the parts, the pages and the copies. Nothing is fetched for it.
-// Run: node --test core/parametric-scene.test.ts
+// Run: node --test core/sizing.test.ts
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,13 +11,18 @@ import { at, model, open, type NamedPage } from './model.support.ts';
 
 globalThis.window = {} as Window & typeof globalThis;
 const { geometryArrived, setBuildState } = await import('./boot.js');
+const { currentBuild } = await import('./build-projects.js');
+const { arrangePages } = await import('./build-scene.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
-const { SIZE_UNAVAILABLE_NOTICE, setParametricHooks } = await import('./parametric-scene.js');
-const { PARAMETRIC_SURFACE, setSizeRecipe } = await import('./size-documents.js');
+const { recipeSizer } = await import('./recipe-sizer.js');
+const { forgetOpenGuide, openGuideOfBuild } = await import('./open-guide.js');
+const { readSizes, registerSizer, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
 const { ST } = await import('./state.js');
+const { GUIDE_STATE } = await import('./state-guide.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
-const { MODEL_STATE } = await import('./state-model.js');
+const { MODEL_STATE, setModel } = await import('./state-model.js');
+const { partialBuild } = await import('./state-doubles.support.ts');
 const { syncTransparentEdges } = await import('./transparent-material.js');
 
 setDimensionSurfaceGate({ available: () => true, offered: () => true });
@@ -31,18 +36,19 @@ const RECIPE: SizeRecipe = {
 };
 const sizes: NonNullable<Guide['sizes']> = { grid: { build_x: steps, build_y: steps, build_z: steps }, shifts: [[along(10), still, still], [still, along(5), still]] };
 
-const choose = (size: Partial<typeof STANDARD> = {}): void => { setConfiguration('cfgSize', { ...STANDARD, ...size }); setBuildState(null); };
+const choose = (size: Partial<typeof STANDARD> = {}): void => { setConfiguration('cfgSize', { ...STANDARD, ...size }); setBuildState(null); arrangePages(); };
 function sized(pages: NamedPage[] = [{ id: 'one', shows: ['occ|nut'] }], fields: Parameters<typeof open>[1] = {}, recipe: SizeRecipe | null = RECIPE) {
   const meshes = model(Object.fromEntries(Object.entries(BOXES).map(([id, [, seat]]) => ['occ|' + id, seat])));
   for (const [id, [size, seat]] of Object.entries(BOXES)) {
     const entry = MODEL_STATE.registry.get('occ|' + id);
     if (entry) entry.m = [1, 0, 0, seat[0] / 10, 0, 1, 0, seat[1] / 10, 0, 0, 1, seat[2] / 10, 0, 0, 0, 1];
-    (meshes['occ|' + id] as THREE.Mesh).geometry = new THREE.BoxGeometry(...size);
+    const shape = (meshes['occ|' + id] as THREE.Mesh).geometry = new THREE.BoxGeometry(...size);
+    if (entry) entry.shapes = [shape];
   }
-  setMatrix('MAT', { axes: [{ id: 'family', values: [{ code: 'A', default: true }] }], rows: [], dimensions: Object.keys(STANDARD).map(id => ({ id, min: 250, max: 600, step: 50, default: 250, surface: PARAMETRIC_SURFACE })) } as never);
+  setMatrix('MAT', { axes: [{ id: 'family', values: [{ code: 'A', default: true }] }], rows: [], dimensions: Object.keys(STANDARD).map(id => ({ id, min: 250, max: 600, step: 50, default: 250, surface: recipeSizer.surface })) } as never);
   setConfiguration('treeCfg', { family: 'A' });
   open(pages, { sizes, ...fields });
-  setSizeRecipe(recipe);
+  setMatrix('SIZES', { sizer: recipeSizer, doc: recipe });
   choose();
   return (id: string) => meshes['occ|' + id] as THREE.Mesh;
 }
@@ -101,18 +107,21 @@ test('the edges drawn on a clear part are those of its chosen size', () => {
 });
 
 test('a project whose sizes cannot be drawn keeps its standard size, asks for nothing and says so in plain words', t => {
-  const said: (string | null)[] = [], asked = t.mock.method(globalThis, 'fetch', () => Promise.reject(new Error('no fetch')));
-  setParametricHooks({ notice: text => { said.push(text); } });
-  const nut = sized(undefined, undefined, null)('nut');
-  choose({ build_x: 350 });
-  assert.equal(nut.position.x, 150);
-  choose();
-  assert.deepEqual([said, asked.mock.callCount()], [[SIZE_UNAVAILABLE_NOTICE, null], 0]);
+  let line: { textContent?: string } | null = null;
+  const asked = t.mock.method(globalThis, 'fetch', () => Promise.reject(new Error('no fetch')));
+  globalThis.document = { getElementById: () => line, createElement: () => ({ style: {}, setAttribute() {}, remove() { line = null; } }), body: { appendChild(own: typeof line) { line = own; } } } as unknown as Document;
+  try {
+    const nut = sized(undefined, undefined, null)('nut');
+    choose({ build_x: 350 });
+    assert.deepEqual([nut.position.x, (line as { textContent?: string } | null)?.textContent], [150, SIZE_UNAVAILABLE_NOTICE]);
+    choose();
+    assert.deepEqual([line, asked.mock.callCount()], [null, 0]);
+  } finally { Reflect.deleteProperty(globalThis, 'document'); }
   assert.ok(!/[A-Z]{3,}|_|evaluat|model|server|scene|recipe/.test(SIZE_UNAVAILABLE_NOTICE));
 });
 
 test('a part whose triangles come later takes the size that is chosen by then, with its outline', () => {
-  const beam = sized()('beam'), shape = beam.geometry, triangles = shape.getAttribute('position'), arrives = (): void => { shape.setAttribute('position', triangles); geometryArrived(); setBuildState(null); };
+  const beam = sized()('beam'), shape = beam.geometry, triangles = shape.getAttribute('position'), arrives = (): void => { shape.setAttribute('position', triangles); geometryArrived(); arrangePages(); };
   (beam.material as THREE.Material).opacity = 0.3;
   shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(), 3));
   shape.boundingBox = null;
@@ -127,17 +136,57 @@ test('a part whose triangles come later takes the size that is chosen by then, w
   assert.deepEqual([reach(beam, 'x'), beam.geometry], [[-150, 150], shape]);
 });
 
-test('triangles that arrive late are stretched, for the copies of the part too, and the picture is drawn again', () => {
-  const part = sized([{ id: 'one', shows: ['occ|beam', 'tmpdup|beside'] }], { copies: [{ id: 'beside', parts: ['occ|beam'], copies: 1, offset: [0, 50, 0] }] }), beam = part('beam'), shape = beam.geometry, triangles = shape.getAttribute('position');
-  shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(), 3));
+test('the sizes of a project are read by the sizer its dimensions name, and a missing or wrong file leaves the standard size', async t => {
+  const told = t.mock.method(console, 'warn', () => undefined), files: Record<string, unknown> = { 'p/good/own.json': { fits: true }, 'p/wrong/own.json': {} };
+  t.mock.method(globalThis, 'fetch', (url: string) => Promise.resolve({ ok: url in files, status: url in files ? 200 : url.includes('/none/') ? 404 : 500, json: () => Promise.resolve(files[url]) }));
+  registerSizer({ surface: 'own', file: 'own.json', onPages: false, problems: doc => (doc as { fits?: boolean }).fits ? [] : ['does not fit'], at: () => null });
+  const read = async (folder: string, surface = 'own') => { const sizes = await readSizes('one', { dimensions: [{ id: 'length', surface }] } as never, 'p/' + folder); return sizes && [sizes.sizer.file, sizes.doc, !!sizes.failure]; };
+  assert.deepEqual([await read('good'), await read('none'), await read('good', 'other')], [['own.json', { fits: true }, false], ['own.json', null, false], null]);
+  assert.equal(told.mock.callCount(), 0);
+  assert.deepEqual([await read('wrong'), await read('broken'), told.mock.callCount()], [['own.json', null, true], ['own.json', null, true], 2]);
+});
+
+test('a point on a part follows the size before the triangles of the part are there', () => {
+  const nut = sized()('nut'), entry = must(MODEL_STATE.registry.get('occ|nut'), 'nut'), shape = must(entry.shapes?.[0], 'its shape'), triangles = shape.getAttribute('position');
+  choose({ build_x: 350 });
+  shape.deleteAttribute('position');
   shape.boundingBox = null;
+  const spot = () => must(GUIDE_STATE.OPEN?.build.spot, 'the spots')('occ|nut', [0, 0, 0]);
+  assert.deepEqual(spot(), [200, 0, 50]);
+  assert.equal(shape.boundingBox, null, 'and no empty box is remembered');
+  shape.setAttribute('position', triangles);
+  assert.deepEqual([spot(), nut.position.x], [[200, 0, 50], 200]);
+});
+
+test('triangles that arrive late are stretched, for the copies of the part too, and the picture is drawn again', () => {
+  const part = sized([{ id: 'one', shows: ['occ|beam', 'tmpdup|beside'] }], { copies: [{ id: 'beside', parts: ['occ|beam'], copies: 1, offset: [0, 50, 0] }] }), beam = part('beam'), triangles = beam.geometry.getAttribute('position');
+  beam.geometry.deleteAttribute('position');
   choose({ build_x: 350 });
   at(0, 0);
-  shape.setAttribute('position', triangles);
+  beam.geometry.setAttribute('position', triangles);
+  beam.geometry.boundingBox = null;
   ST.needsRender = 0;
   geometryArrived();
-  setBuildState(null);
   assert.ok(ST.needsRender > 0);
-  at(0, 0);
-  assert.deepEqual([beam, must(MODEL_STATE.registry.get('tmpdup|beside')?.meshes[0], 'the copy')].map(mesh => reach(mesh, 'x')), [[-200, 200], [-200, 200]]);
+  arrangePages();
+  const copy = must(MODEL_STATE.registry.get('tmpdup|beside')?.meshes[0], 'the copy');
+  assert.deepEqual([reach(beam, 'x'), reach(copy, 'x')], [[-200, 200], [-200, 200]]);
+});
+
+test('without a sizing file only a size somebody chose is missing', () => {
+  sized();
+  setMatrix('SIZES', { sizer: recipeSizer, doc: null });
+  const build = (size: Record<string, number>) => sizeUndrawn({ ...currentBuild(), size });
+  assert.deepEqual([{}, STANDARD, { build_x: 350 }].map(build), [false, false, true]);
+});
+
+test('the guide and its size are opened for the same choices', () => {
+  sized();
+  setMatrix('SIZES', { sizer: recipeSizer, doc: { ...RECIPE, families: { ...RECIPE.families, B: { tree: 'T', size: { ...STANDARD, build_x: 300 } } }, stretch: { ...RECIPE.stretch, box: { ...RECIPE.stretch.box, B: must(RECIPE.stretch.box['A'], 'its box') } }, parts: { ...RECIPE.parts, B: {} } } });
+  setConfiguration('cfgSize', { ...STANDARD, build_x: 300 });
+  setModel('BUILD', partialBuild({ config: { family: 'B' }, out: new Set() }));
+  forgetOpenGuide();
+  openGuideOfBuild();
+  assert.deepEqual([GUIDE_STATE.OPEN?.build.config, GUIDE_STATE.OPEN?.build.size], [{ family: 'B' }, null], 'the standard size of B is no change');
+  setModel('BUILD', null);
 });

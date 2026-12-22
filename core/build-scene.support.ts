@@ -6,6 +6,7 @@ import type { Vec } from './guide.js';
 import type { MatrixDocument } from './matrix-document.js';
 import type { PairMatrix } from './pairs.js';
 import type { SizeRecipe } from './size-recipe.js';
+import type { Sizer } from './sizing.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { datasetRow, listGuide, loadedProject, type DeepPartial } from './state-doubles.support.ts';
 
@@ -19,7 +20,7 @@ const { defCfg } = await import('./config-resolve.js');
 const { setPartNames } = await import('./part-names.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { setPairs } = await import('./project-selector.js');
-const { setSizeRecipe } = await import('./size-documents.js');
+const { recipeSizer } = await import('./recipe-sizer.js');
 const { ST } = await import('./state.js');
 const { setAuthored } = await import('./state-authored.js');
 const { setBuilderDocs } = await import('./state-builder-docs.js');
@@ -94,7 +95,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setPairs(pairs);
   setPartners(partners);
   setMatrix('MAT', combinedMatrix(must(sides[guide], guide).matrix));
-  setSizeRecipe(must(sides[guide], guide).sizes ?? null);
+  setMatrix('SIZES', must(sides[guide], guide).sizes ?? null);
   const field = MATRIX_STATE.MAT?.combination?.field ?? ((name: string) => name.replace(guide + '.', ''));
   setConfiguration('treeCfg', { ...defCfg(), ...Object.fromEntries(Object.entries(sides).flatMap(([id, { choices = {} }]) => Object.entries(choices).map(([axis, code]) => [field(id + '.' + axis), code]))) });
   setConfiguration('cfgSize', { ...size });
@@ -105,14 +106,19 @@ export function configure(sized = true): void {
   setSurfaces('configOn', sized);
   applyCanonicalConfigureState();
 }
-export const beamSizing: NonNullable<Parameters<typeof import('./configure-sizing.js').registerSizingEngine>[0]> = {
-  plan(_doc, { x }, project) {
-    const { position, scale } = partOf(project, 'beam');
-    return { errors: [], write() { scale.x = x / 100; position.y += x - 100; return String(x); }, undo() { scale.x = 1; position.y -= x - 100; } };
-  },
-  datumBounds: (_doc, { x }, _project, id, _path, { min, max }) => id === 'beam' ? { min: [min[0] * x / 100, min[1] + x - 100, min[2]], max: [max[0] * x / 100, max[1] + x - 100, max[2]] } : null,
-  beltLengths() { throw new Error('no belt'); },
+export const beamLength = { id: 'length', label: 'Length', min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' };
+export const beamSizer: Sizer = {
+  surface: beamLength.surface, file: 'beam.json', onPages: false, problems: () => [],
+  at: (_doc, project, { length = 100 }) => ({
+    key: length === 100 ? '' : String(length),
+    boxOf: (part, { min, max }) => part === 'beam' ? { min: [min[0] * length / 100, min[1] + length - 100, min[2]], max: [max[0] * length / 100, max[1] + length - 100, max[2]] } : { min, max },
+    draw() {
+      const { position, scale } = partOf(project, 'beam');
+      return { write() { scale.x = length / 100; position.y += length - 100; return String(length); }, undo() { scale.x = 1; position.y -= length - 100; } };
+    },
+  }),
 };
+export const beamSizes = { sizer: beamSizer, doc: {} };
 export const partOf = ({ registry }: { registry: ReadonlyMap<string, BuilderRegistryEntry> }, id: string): Mesh => must(registry.get('occ|' + id)?.meshes[0], id);
 export const parts = (): Mesh[] => { const found: Mesh[] = []; ST.spreadRoot.traverseVisible(node => { if (node instanceof THREE.Mesh) found.push(node as Mesh); }); return found; };
 
@@ -131,7 +137,7 @@ const wide = (codes: string[], part: string, min: [number, number, number], max:
     format: 'monolith-size-recipe-v1', axis: 'family', families: each(tree => ({ tree, size: { width: 200 } })), parts: each(() => ({ [part]: { x: ['min', 'max'], y: 'min', z: 'min' } })),
     stretch: { box: each(() => ({ min, max })), hold: { x: 'mid', y: 'min', z: 'min' }, grow: { x: { width: 1 } } },
   };
-  return { boxes: { [part]: [min, max] }, sizes: recipe };
+  return { boxes: { [part]: [min, max] }, sizes: { sizer: recipeSizer, doc: recipe } };
 };
 registerGeneratorPlugin({ id: 'chassis', contributorReferenceBox: ({ config, cfgSize }) => { const half = Number(cfgSize?.width) / 2, low = config.family === 'B' ? 20 : 0; return { min: [-half, 60, low], max: [half, 65, low + 40] }; } });
 export const everyAlignment = (size: number): World => ({

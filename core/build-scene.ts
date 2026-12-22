@@ -2,15 +2,13 @@ import * as THREE from 'three';
 import type { BuildConfig } from './build-lanes.js';
 import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, hasPart, onPath, stageBuild, type Build, type BuildProject } from './build-projects.js';
 import { configureHides } from './configure-hidden.js';
-import { sizedDatumBounds, sizedProject, sizingDocument, sizingEngine, syncSizing } from './configure-sizing.js';
-import { copiesRevision } from './copies.js';
+import { syncCopies } from './copies.js';
 import { selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
-import { sizeMemberScene } from './parametric-scene.js';
-import { effectiveMatrixMm } from './placement.js';
 import { generatorPlugin, generatorReferenceBox } from './project-plugins.js';
 import { PROJECTS } from './projects.js';
-import { sizedScene, type Box3 } from './size-recipe.js';
+import type { Box3 } from './size-recipe.js';
+import { atSize, boxAround, boxAsLoaded, drawSizes, type View } from './sizing.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -37,19 +35,6 @@ export function placements(align: Alignment, choices: BuildConfig, size: Record<
   return (align.points ?? []).filter(p => matches(p.when, choices)).map(p => transform(p, size).multiply(inverse));
 }
 
-function boxAround(shapes: readonly (readonly [THREE.BufferGeometry, THREE.Matrix4])[]): Box3 | null {
-  const box = new THREE.Box3();
-  for (const [shape, at] of shapes) {
-    if (!shape.boundingBox && shape.getAttribute('position')?.count) shape.computeBoundingBox();
-    if (shape.boundingBox) box.union(shape.boundingBox.clone().applyMatrix4(at));
-  }
-  return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
-}
-function boxAsLoaded(entry: BuilderRegistryEntry): Box3 | null {
-  if (!entry.shapes?.length) return null;
-  const at = new THREE.Matrix4().fromArray(effectiveMatrixMm(entry)).transpose();
-  return boxAround(entry.shapes.map(shape => [shape, at]));
-}
 const seatedBox = (meshes: readonly THREE.Mesh[]): Box3 | null =>
   boxAround(meshes.map(({ geometry, position, quaternion, scale, userData }) => [geometry, new THREE.Matrix4().compose(userData.seat ?? position, userData.baseQuat ?? quaternion, scale)]));
 function endMove({ min, max }: Box3, { axis, mid, delta }: Span): number | null {
@@ -62,13 +47,12 @@ function shownParts(build: Build, project: BuildProject): (key: string, entry: B
   return (key, entry) => !entry.narrationOnly && has(key, entry) && !hides(key);
 }
 
-function workOut(build: Build, sized: boolean): Stands {
-  const point = (v: readonly number[]) => new THREE.Vector3().fromArray(v), guide = guideOf(build), stretched = sized ? sizedProject(build)?.id : undefined;
+function workOut(build: Build, view: View): Stands {
+  const point = (v: readonly number[]) => new THREE.Vector3().fromArray(v), guide = guideOf(build), sized = new Map(build.projects.map(project => [project.id, atSize(build, project, view)]));
   const placed = new Map<string, Placed | null>(), placing = new Set<string>(), problems: { id: string; message: string }[] = [];
-  const boxOf = ({ id, registry, sizes, config }: BuildProject, part: string): Box3 | null => {
+  const boxOf = ({ id, registry }: BuildProject, part: string): Box3 | null => {
     const entry = registry.get(occurrenceRegistryKey(part)), box = entry ? boxAsLoaded(entry) : null;
-    if (!entry || !box) return null;
-    return (sizes && sizedScene(sizes, config, build.size, other => other === part ? box : null)?.parts.get(part)?.box) ?? (id === stretched ? sizedDatumBounds(build, part, entry.path || '', box) : box);
+    return box && (sized.get(id)?.boxOf(part, box) ?? box);
   };
   const place = (project: BuildProject): Placed | null => {
     const found = alignmentOf(build, project.id), still = new THREE.Matrix4();
@@ -96,7 +80,7 @@ function workOut(build: Build, sized: boolean): Stands {
       }
     }
     if (align.matchBounds) {
-      const box = generatorReferenceBox({ dataset: partner.ds, matrix: partner.matrix, config: partner.config, cfgSize: build.size }), own = project.sizes && sizedScene(project.sizes, project.config, build.size, () => null)?.bounds;
+      const box = generatorReferenceBox({ dataset: partner.ds, matrix: partner.matrix, config: partner.config, cfgSize: build.size }), own = sized.get(project.id)?.outline;
       if (!box || !own) throw new Error('The matching outlines are unavailable.');
       shift = point(box.min).sub(point(own.min));
       if (box.max.some((v, i) => Math.abs(v - shift.getComponent(i) - Number(own.max[i])) > TOLERANCE_MM)) throw new Error('The outlines do not match at this size.');
@@ -129,10 +113,10 @@ function workOut(build: Build, sized: boolean): Stands {
 
 const ALONE: Stands = { stands: new Map(), lost: new Set(), refused: new Set(), problems: [] };
 let known: { of: readonly unknown[]; answer: Stands }[] = [];
-export function standsOf(build: Build, sized = true): Stands {
+export function standsOf(build: Build, view: View = 'configure'): Stands {
   if (build.projects.length < 2) return ALONE;
-  const of = [JSON.stringify([build.choices, build.size, sized, MODEL_STATE.arrivals]), sizingDocument(), sizingEngine(), ...build.pairs, ...build.projects.flatMap(({ ds, role, registry, matrix, sizes, cell, guide }) => [generatorPlugin(ds.generated), role, registry, registry.size, matrix, sizes, cell, guide])];
-  const kept = known.find(entry => entry.of.length === of.length && entry.of.every((value, i) => value === of[i])), answer = kept?.answer ?? workOut(build, sized);
+  const of = [JSON.stringify([build.choices, build.size, view, MODEL_STATE.arrivals]), ...build.pairs, ...build.projects.flatMap(({ ds, role, registry, matrix, sizes, cell, guide }) => [ds, generatorPlugin(ds.generated), role, registry, registry.size, matrix, sizes, cell, guide])];
+  const kept = known.find(entry => entry.of.length === of.length && entry.of.every((value, i) => value === of[i])), answer = kept?.answer ?? workOut(build, view);
   if (!kept) known = [{ of, answer }, ...known.slice(0, 3)];
   return answer;
 }
@@ -149,8 +133,7 @@ function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: TH
   copies.push(group);
 }
 function seatParts(build: Build, project: BuildProject, onPages: boolean): void {
-  const { id, registry, sizes, config, drawnByGuide } = project, shows = shownParts(build, project);
-  if (sizes) sizeMemberScene(id, registry, sizes, config, build.size);
+  const { registry, drawnByGuide } = project, shows = shownParts(build, project);
   registry.forEach((entry, key) => {
     const visible = shows(key, entry) && !(onPages && drawnByGuide?.has(entry.occId ?? ''));
     for (const mesh of entry.meshes) {
@@ -194,14 +177,15 @@ function arrangePartner(partner: BuildProject, stand: Stand, frame: THREE.Matrix
   for (const mesh of meshes) mesh.visible = false;
 }
 
-function arrange(build: Build, onPages: boolean, sized: boolean): void {
-  const guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), attached = onPages && partners.some(({ role }) => role === 'context'), { stands } = standsOf(build, sized), own = stands.get(guide.id);
+function arrange(build: Build, view: View): void {
+  const onPages = view === 'pages', guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), attached = onPages && partners.some(({ role }) => role === 'context'), { stands } = standsOf(build, view), own = stands.get(guide.id);
   for (const group of copies) group.removeFromParent();
   for (const { userData } of pushed) delete userData.placedSeat;
   copies = [];
   pushed = [];
   for (const project of partners) seatParts(build, project, onPages);
-  syncSizing(build, sized);
+  drawSizes(build, view);
+  if (onPages) syncCopies();
   if (!root) return;
   if (own && onPages) seatGuide(guide, own);
   else if (own) arrangeGuide(build, guide, own);
@@ -218,15 +202,14 @@ function arrange(build: Build, onPages: boolean, sized: boolean): void {
 export function arrangeConfigure(sized: boolean): void {
   arranged = null;
   for (const { fixed, cell } of allPartners()) if (fixed) cell?.removeFromParent();
-  arrange(currentBuild(), false, sized);
+  arrange(currentBuild(), sized ? 'configure' : 'picture');
 }
-const drawnSized = (build: Build): boolean => sizedProject(build)?.role === 'context';
 export function arrangePages(): void {
-  const partners = allPartners(), inputs = [MODEL_STATE.cells?.[0]?.group, GUIDE_STATE.OPEN, MATRIX_STATE.MAT, partners, sizingDocument(), copiesRevision(), MODEL_STATE.arrivals];
+  const partners = allPartners(), inputs = [MODEL_STATE.registry, MODEL_STATE.cells?.[0]?.group, MATRIX_STATE.MAT, MATRIX_STATE.SIZES, GUIDE_STATE.OPEN, partners, MODEL_STATE.arrivals];
   if (arranged?.every((input, i) => input === inputs[i])) return;
   const build = stageBuild();
   if (partners.length || accompanied) revision++;
-  arrange(build, true, drawnSized(build));
+  arrange(build, 'pages');
   arranged = inputs;
   accompanied = partners.length > 0;
 }
@@ -235,7 +218,7 @@ export interface PageContext { readonly partners: ReadonlySet<string>; readonly 
 export function pageContext(shows: (key: string) => boolean): PageContext {
   const partners = new Set<string>(), replaced = new Set<string>();
   if (!allPartners().length) return { partners, replaced, seated: false };
-  const build = stageBuild(), guide = guideOf(build).id, { stands } = standsOf(build, drawnSized(build)), beside = alignmentOf(build, guide)?.partner;
+  const build = stageBuild(), guide = guideOf(build).id, { stands } = standsOf(build, 'pages'), beside = alignmentOf(build, guide)?.partner;
   for (const { id, role } of build.projects) if (stands.has(id) && (role === 'view' || role === 'context')) {
     const standIns = role === 'view' ? [] : [...pairEffects(build.pairs.filter(({ projects }) => projects.includes(id)), build.choices).get(guide) ?? []].map(occurrenceRegistryKey);
     if (standIns.length && !standIns.some(shows)) continue;

@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import type { Guide } from '../../core/guide.ts';
-import { sizedSpot, syncParametricScene } from '../../core/parametric-scene.js';
+import { currentBuild, guideOf } from '../../core/build-projects.js';
+import { recipeSizer } from '../../core/recipe-sizer.js';
+import * as sizing from '../../core/sizing.js';
 import * as THREE from 'three';
 import { setDimensionSurfaceGate } from '../../core/dimensions.js';
-import { PARAMETRIC_SURFACE, setSizeRecipe } from '../../core/size-documents.js';
 import { setConfiguration } from '../../core/state-configuration.js';
 import { setMatrix } from '../../core/state-matrix.js';
 import { setModel } from '../../core/state-model.js';
@@ -87,19 +88,17 @@ test('building a project writes one guide that carries its sizes', async () => {
 });
 
 const reference = { build_x: 250, build_y: 250, build_z: 250 };
-/** Shows the parts of a project in the Builder's scene, at the size the reader has chosen. */
-function inScene(project: ReturnType<typeof design>): (size: Size) => void {
-  setMatrix('MAT', { axes: [{ id: 'size', values: [{ code: 'one', default: true }] }], rows: [], dimensions: project.space.dimensions.map(d => ({ ...d, surface: PARAMETRIC_SURFACE })) } as never);
-  setModel('registry', new Map([...project.occ].map(([id, { box: { min, max }, center, world, name }]) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...max.map((v, i) => v - (min[i] ?? 0)) as [number, number, number]), new THREE.MeshBasicMaterial());
-    mesh.position.set(...center);
-    Object.assign(mesh.userData, { seat: mesh.position.clone(), baseQuat: mesh.quaternion.clone() });
-    return [`occ|${id}`, { meshes: [mesh], name, occId: id, m: world.flat().map((v, i) => [3, 7, 11].includes(i) ? v / 10 : v) }];
+/** Where a point of a part is in the Builder's scene, at the size the reader has chosen. */
+function inScene(project: ReturnType<typeof design>): (size: Size) => ReturnType<typeof sizing.spotAtSize> {
+  setMatrix('MAT', { axes: [{ id: 'size', values: [{ code: 'one', default: true }] }], rows: [], dimensions: project.space.dimensions.map(d => ({ ...d, surface: recipeSizer.surface })) } as never);
+  setModel('registry', new Map([...project.occ].map(([id, { box: { min, max }, world, name }]) => {
+    const shape = new THREE.BoxGeometry(...max.map((v, i) => v - (min[i] ?? 0)) as [number, number, number]);
+    return [`occ|${id}`, { meshes: [], shapes: [shape], name, occId: id, m: world.flat().map((v, i) => [3, 7, 11].includes(i) ? v / 10 : v) }];
   })) as never);
   setDimensionSurfaceGate({ available: () => true, offered: () => true });
   setConfiguration('treeCfg', { size: 'one' });
-  setSizeRecipe(must(readSizeRecipe(project), 'the size recipe'));
-  return size => { setConfiguration('cfgSize', { ...size }); syncParametricScene(); };
+  setMatrix('SIZES', { sizer: recipeSizer, doc: must(readSizeRecipe(project), 'the size recipe') });
+  return size => { setConfiguration('cfgSize', { ...size }); const build = currentBuild(), own = guideOf(build); return sizing.spotAtSize(own, sizing.atSize(build, own, 'pages')); };
 }
 
 // A plate that stretches along x, held turned about a point a quarter of the way along it.
@@ -112,17 +111,14 @@ for (const [name, joins] of [
   ['held in its working frame', [{ id: 'sheet', verb: 'given', parts: ['plate'], chapter: 'Bench', workingFrame: turned }, { id: 'move', verb: 'actuate', base: { result: 'sheet' }, motion: { kind: 'translate', dir: '+y', distance: 10 }, returns: true, chapter: 'Bench' }]],
   ['turned in line on its way in', [{ id: 'align', chapter: 'Fit', base: { part: 'rail' }, inputs: [{ part: 'plate', how: place('+z', 1000, { align: turned }) }] }]],
 ] as [string, Json[]][]) test(`a plate ${name} turns about the same point of itself at every size, in the scene too`, async () => {
-  const project = plate(), sized = await sizedGuide(project, graphOf(joins)), choose = inScene(project), before = sized.at(reference);
+  const project = plate(), sized = await sizedGuide(project, graphOf(joins)), spotAt = inScene(project), before = sized.at(reference);
   assert.deepEqual(sized.made.errors, []);
-  try {
-    for (const build_x of [600, 425, 250]) {
-      const size = { ...reference, build_x }, wanted = await sized.compiled(size);
-      choose(size);
-      for (const spot of [undefined, sizedSpot]) assert.ok(readAlike(sized.at(size, undefined, spot), wanted, 2e-3) > 0);
-    }
-    assert.ok(before.pages.some(page => page.start('occ|plate').turn));
-    readAlike(sized.at(reference), before, 0);
-  } finally { setSizeRecipe(null); }
+  for (const build_x of [600, 425, 250]) {
+    const size = { ...reference, build_x }, wanted = await sized.compiled(size);
+    for (const spot of [undefined, spotAt(size)]) assert.ok(readAlike(sized.at(size, undefined, spot), wanted, 2e-3) > 0);
+  }
+  assert.ok(before.pages.some(page => page.start('occ|plate').turn));
+  readAlike(sized.at(reference), before, 0);
 });
 
 // Four rails that stretch along x and y, each with an insert, the first taught and the others its copies.
