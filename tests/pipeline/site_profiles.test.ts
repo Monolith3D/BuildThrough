@@ -78,7 +78,7 @@ test('a profile names its theme, its projects and its switches, and nothing else
       [{ format: 'other' }, /format must be builder-site-v1/], [{ theme: 'nonexistent-theme' }, /theme must name a theme in themes\/ or a theme folder path/], [{ host: {} }, /unknown fields: host/],
       [{ projects: [] }, /at least one project/], [{ projects: [{ path: 'here', ref: 'main' }] }, /must be \{ "path" \} or/],
       [{ projects: [{ repo: 'widget', folder: 'b' }] }, /repo must be <owner>\/<name>/], [{ projects: [{ repo: 'acme/widget', folder: '../b' }] }, /folder must be a folder inside/],
-      [{ switches: { features: {} } }, /switches may hold only/], [{ switches: { stageReleases: { here: 'some' } } }, /"released" or "all"/],
+      [{ switches: { features: {} } }, /switches may hold only/], [{ switches: { stageReleases: { here: 'some' } } }, /"released", "all" or the option fields/], [{ switches: { stageReleases: { here: { size: 'L' } } } }, /"released", "all" or the option fields/],
       [{ switches: { phaseSurfaces: { here: true } } }, /surfaces set true or false/], [{ switches: { deployFlags: { guidedSetup: 'yes' } } }, /flags true or false/],
       [{ libraryPartNames: 'yes' }, /libraryPartNames must be true or false/],
       [{ projectOrder: [] }, /projectOrder must list project names/],
@@ -187,6 +187,7 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
     const choice = path.join(folders[0] as string, 'project.json'), doc = JSON.parse(fs.readFileSync(choice, 'utf8')) as { settings: Dict };
     fs.writeFileSync(choice, JSON.stringify({ ...doc, settings: { ...doc.settings, stageReleases: { first: { size: ['S'] } } } }));
     assert.deepEqual(siteSettings(profile, folders)['stageReleases'], { widget: { first: { size: ['S'] }, second: true } }, '"all" keeps a stage\'s release by choice');
+    assert.deepEqual(siteSettings({ ...profile, switches: { ...profile.switches, stageReleases: { widget: { size: ['L'] } } } }, folders)['stageReleases'], { widget: { first: { size: ['L'] }, second: { size: ['L'] } } }, 'one site can open every stage for a choice the project withholds');
     const trackedPath = path.join(ROOT, 'variants', '_settings', 'builder.json');
     const expectedRev = fs.existsSync(trackedPath) ? (JSON.parse(fs.readFileSync(trackedPath, 'utf8')) as Dict)['_rev'] : 0;
     assert.equal(settings['_rev'], expectedRev, 'the Builder\'s own settings underneath');

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DOWNLOADS_SURFACE, downloadFilesDir, downloadPageProblems } from '../core/download-page.ts';
+import { isStageChoices } from '../core/builder-settings-document.ts';
 import { PROJECT_THUMBNAIL_NAME, cardRecordProves } from '../core/project-card-record.ts';
 import { sha256Bytes, sha256File } from '../pipeline/builder_bundle_files.ts';
 import * as builderDataAssets from '../pipeline/builder_data_assets.ts';
@@ -45,7 +46,7 @@ export interface Profile {
   plugins?: string[];
   projects: SiteProject[];
   projectOrder?: string[];
-  switches: { projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all'>; deployFlags: Record<string, boolean>; withheldOptions: Record<string, WithheldOptions> };
+  switches: { projectAvailability: Record<string, boolean>; phaseSurfaces: Record<string, Record<string, boolean>>; stageReleases: Record<string, 'released' | 'all' | Record<string, string[]>>; deployFlags: Record<string, boolean>; withheldOptions: Record<string, WithheldOptions> };
 }
 
 export const siteHooks = {
@@ -111,7 +112,7 @@ export function readProfile(file: string): Profile {
   const { projectAvailability = {}, phaseSurfaces = {}, stageReleases = {}, deployFlags = {}, withheldOptions = {} } = switches;
   if (!booleans(projectAvailability)) refuse('switches.projectAvailability must map projects to true or false');
   if (!isObject(phaseSurfaces) || !Object.values(phaseSurfaces).every(booleans)) refuse('switches.phaseSurfaces must map projects to surfaces set true or false');
-  if (!isObject(stageReleases) || !Object.values(stageReleases).every(v => v === 'released' || v === 'all')) refuse('switches.stageReleases must map projects to "released" or "all"');
+  if (!isObject(stageReleases) || !Object.values(stageReleases).every(v => v === 'released' || v === 'all' || isStageChoices(v))) refuse('switches.stageReleases must map projects to "released", "all" or the option fields and value codes it also opens every stage for');
   if (!booleans(deployFlags)) refuse('switches.deployFlags must set flags true or false');
   const codes = (v: unknown): boolean => Array.isArray(v) && v.length > 0 && v.every(c => typeof c === 'string' && c.length > 0);
   if (!isObject(withheldOptions) || !Object.values(withheldOptions).every(f => isObject(f) && Object.values(f).every(codes))) refuse('switches.withheldOptions must map projects to option fields and the value codes the site leaves out');
@@ -224,12 +225,12 @@ export function siteSettings(profile: Profile, folders: readonly string[]): Row 
   }
   for (const [name, project] of named) {
     const stages = profile.switches.stageReleases[name] ?? stageDefault;
-    if (stages !== 'all') continue;
+    if (stages === undefined || stages === 'released') continue;
     const seqFile = path.join(project.folder, folderFile('sequence') as string);
     if (!fs.existsSync(seqFile)) continue;
     const seq = readJson(seqFile) as { seq?: { stageOrder?: string[] } };
     const own = (settings['stageReleases'] as Record<string, Row> | undefined)?.[name];
-    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, isObject(own?.[s]) ? own[s] : true])) };
+    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, stages !== 'all' ? stages : isObject(own?.[s]) ? own[s] : true])) };
   }
   if (profile.projectOrder?.length) settings['projectOrder'] = [...profile.projectOrder];
   return settings;
