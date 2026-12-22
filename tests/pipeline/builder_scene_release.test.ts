@@ -76,6 +76,39 @@ test('a stage left out leaves no trace, takes along the stages that take up its 
   assert.deepEqual(applyToBundleSettings({ ...settings, keep: 1 }, { sample: released.reach, other: [] }), { keep: 1, unreleasedParts: { sample: ['occ|one', 'occ|three'] } });
 });
 
+test('a belt left out holds back the stage that still shows it, and more to come is asked only of the builds that have it', () => {
+  const compiled = sequence({ a: [{ key: 'a1', brings: ['occ|one'] }], b: [{ key: 'b1', brings: ['occ|two'] }], c: [{ key: 'c1', brings: ['occ|three'] }] });
+  const stage = compiled.stageTimelines?.a, later = compiled.stageTimelines?.b;
+  assert.ok(stage && later);
+  stage.smartObjects = [{ id: 'x', kind: 'belt', descriptor: 'belt', initialState: 'loose', buildCells: { drive: { all: 'need' } }, stepStates: { a1: 'tight' } }];
+  Object.assign(stage.segments[0] ?? {}, { tracks: [], visibility: { reveal: ['belt|x'], hide: [] } });
+  later.initial.visible = ['belt|x'];
+  const released = releaseStages(publishGuide({ sequence: compiled }), id => id !== 'a');
+  assert.deepEqual([released.stages, released.heldBack], [['a', 'b'], { b: 'it shows what Stage a (a) draws first' }]);
+  assert.deepEqual(released.reach, [['belt|x', { drive: { all: 'need' } }], 'occ|two']);
+});
+
+test('a size moves what waits from the start of a stage, what a page leaves standing and the copies of it', () => {
+  const compiled = sequence({ a: [{ key: 'a1', brings: ['occ|one'] }, { key: 'a2', brings: ['occ|two'] }, { key: 'a3', brings: ['occ|three'] }], b: [{ key: 'b1', brings: ['occ|two'] }] });
+  const stage = compiled.stageTimelines?.a;
+  assert.ok(stage);
+  stage.initial = { ...stage.initial, visible: ['occ|two'], pose: { 'occ|two': [0, 9, 0] } };
+  const [first, second, third] = stage.segments;
+  assert.ok(first && second && third);
+  first.tracks[0] = { ...first.tracks[0], to: [5, 0, 0] } as typeof first.tracks[0];
+  third.tracks.push({ id: 'home', target: 'occ|two', channel: 'translation', startMs: 0, durationMs: 500, from: [0, 0, 0], to: [0, 0, 0] });
+  stage.narrationDuplicates = [{ id: 'more', sourceTarget: 'occ|one', createdAtStepKey: 'a2', copies: 1, offset: [0, 0, 9] }];
+  const table = { dims: [], values: [0] }, family = { size: {}, grid: {}, moves: Array.from({ length: 4 }, () => [table, table, table]), poses: { a: { 'occ|two': 0 } }, pivots: {}, tracks: { a1_0: { to: 1 }, a2_0: { from: 2 }, home: { to: 3 } }, offGridMm: 0 };
+  const guide = publishGuide({ sequence: { ...compiled, authority: { version: 1, authoring: 'sequence', joinGraphRev: 7 } }, playback: { format: '', dataset: '', graphRev: 7, families: { wide: family } } as unknown as NonNullable<Parameters<typeof publishGuide>[0]['playback']> });
+  const open = new BuildGuide(guide, { has: () => true, config: {}, shift: by => [100 * ((by.wide ?? -1) + 1), 0, 0] });
+  const starts = (id: string, part: string): number | undefined => open.find(id)?.start(part).at[0];
+  assert.equal(starts('a1', 'occ|two'), 100, 'it waits where the stage starts it');
+  assert.deepEqual([open.find('a1')?.end('occ|one').at[0], starts('a2', 'occ|one'), starts('a3', 'occ|one')], [205, 205, 205], 'it stays where it was left');
+  assert.equal(starts('a2', 'occ|two'), 350, 'it starts where its move does');
+  assert.equal(open.lays(guide.copies[0]?.lay)('occ|one').at[0], 205, 'a copy lies as its part did then');
+  assert.equal(starts('b1', 'occ|two'), 50, 'the next stage starts from its own places');
+});
+
 test('a real copy carries the scene its pages play, and the bundle check fails once it is left out', async () => {
   const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'scene-bundle-')), base = folder('sample');
   const config = packager.packagerConfig.ROOT, datasetPaths = packager.packagerHooks.datasetPaths;

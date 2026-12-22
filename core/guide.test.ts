@@ -37,6 +37,18 @@ test('one part that goes in two ways is two atoms, and the matrix cells pick one
   assert.equal(open('front', ['frame', 'motor']).find('all'), null);
 });
 
+test('a page that goes on from one the build skips starts a step of its own', () => {
+  const pages = [['a', 1], ['b', 3, true], ['c', 0, true], ['d', 0, true]].map(([id, of, follows]) => ({ id: String(id), stage: 0, title: '', ms: 500, lead: 0, shows: 0, moving: Number(of), ...(follows ? { follows: true as const } : {}) }));
+  const chain = (parts: string[]): [string, boolean][] => new BuildGuide({ ...guide, copies: [], pages }, { config: { drive: 'front' }, has: part => parts.includes(part) }).pages.map(page => [page.id, page.follows]);
+  assert.deepEqual(chain(['frame', 'motor']), [['a', false], ['c', true], ['d', true]]);
+  assert.deepEqual(new BuildGuide({ ...guide, copies: [], pages: pages.slice(1) }, { config: { drive: 'front' }, has: part => part === 'frame' }).pages.map(page => page.follows), [false, true]);
+});
+
+test('what the guide draws itself is there by its cells, not by the list of parts', () => {
+  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '', stage: 0 }], holds = (drive: string): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: () => false }).holds('belt|x');
+  assert.deepEqual([holds('front'), holds('all')], [true, false]);
+});
+
 test('a page names nothing the build does not have, copies included', () => {
   assert.deepEqual(open('all', ['frame', 'motor', 'short']).find('screw')?.moves[0]?.parts, ['short']);
   assert.deepEqual(open('all', ['frame', 'motor', 'short']).parts(6), ['tmpdup|more']);

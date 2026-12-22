@@ -1,5 +1,5 @@
 import { BuildGuide } from './guide.js';
-import { inBuild } from './in-build.js';
+import { buildHas } from './in-build.js';
 import { copyFits, isCopy } from './copies.js';
 import { sizeShift, sizedSpot, sizeKey } from './parametric-scene.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
@@ -8,12 +8,13 @@ import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 
 let opened: readonly unknown[] = [];
+export const forgetOpenGuide = (): void => { opened = []; };
 export function openGuideOfBuild(): void {
-  const { GUIDE: guide } = GUIDE_STATE, now = [guide, MODEL_STATE.BUILD, MODEL_STATE.registry, sizeKey()];
+  const { GUIDE: guide } = GUIDE_STATE, now = [guide, MODEL_STATE.BUILD, MODEL_STATE.registry, sizeKey(), JSON.stringify(CONFIGURATION_STATE.cfgSize ?? null)];
   if (now.every((value, i) => value === opened[i])) return;
   opened = now;
   const at = currentPage()?.id ?? '';
-  setGuide('OPEN', guide ? new BuildGuide(guide, { config: MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}, has: key => isCopy(key) ? copyFits(key) : MODEL_STATE.registry.has(key) && inBuild(key), shift: sizeShift, spot: sizedSpot }) : null);
+  setGuide('OPEN', guide ? new BuildGuide(guide, { config: MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}, has: key => isCopy(key) ? copyFits(key) : MODEL_STATE.registry.has(key) && buildHas(MODEL_STATE.BUILD, key), shift: sizeShift, spot: sizedSpot }) : null);
   setGuide('guideRev', (GUIDE_STATE.guideRev || 0) + 1);
   setCursor('cur', Math.max(0, GUIDE_STATE.OPEN?.find(at)?.index ?? 0));
 }

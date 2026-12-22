@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { BuildMatrix } from '../core/build-lanes.js';
 import type { Guide } from '../core/guide.ts';
 import type { SizePlaybackDoc } from '../core/size-recipe.js';
-import { writeBytes } from './files.ts';
+import { readIfThere, replaceFile, writeBytes } from './files.ts';
 import { publishGuide } from './publish_guide.ts';
 import type { TimelineSequence } from './sequence/stage-timeline.ts';
 
@@ -33,12 +33,14 @@ export class GuideShelf {
     const name = sha256(this.code, sources.sequence, sources.manifest, sources.matrix, sources.smartObjects, sources.sizePlayback) + '.json', file = path.join(folder, name);
     let text = this.texts.get(name);
     if (text === undefined) {
-      if (fs.existsSync(file)) text = fs.readFileSync(file, 'utf8');
-      else {
+      text = readIfThere(file);
+      if (text === undefined) {
+        const draft = `${file}.${process.pid}`;
         text = JSON.stringify(publishSources(sources));
         fs.mkdirSync(folder, { recursive: true });
-        writeBytes(file, Buffer.from(text));
-        const kept = fs.readdirSync(folder).filter(own => own.endsWith('.json')).map(own => path.join(folder, own)).map(own => ({ own, at: fs.statSync(own).mtimeMs })).sort((a, b) => b.at - a.at);
+        writeBytes(draft, Buffer.from(text));
+        replaceFile(draft, file);
+        const kept = fs.readdirSync(folder).filter(own => own.endsWith('.json')).map(own => path.join(folder, own)).map(own => ({ own, at: fs.statSync(own, { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => b.at - a.at);
         for (const { own } of kept.slice(MOST_KEPT)) fs.rmSync(own, { force: true });
       }
     }

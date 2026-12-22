@@ -110,7 +110,7 @@ export function applySmartObjectsConfigureState(excluded?: (key: string) => bool
     const smart = entry.smartObject;
     if (!smart) return;
     const { instance, record } = smart, replaced = (instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey).filter(part => MODEL_STATE.registry.has(part));
-    const drawn = !entry.narrationOnly && !(excluded && (excluded(key) || (replaced.length > 0 && replaced.every(excluded)))) && !!GUIDE_STATE.OPEN?.holds(key) && inBuild(key);
+    const drawn = !entry.narrationOnly && !(excluded && (excluded(key) || (replaced.length > 0 && replaced.every(excluded)))) && inBuild(key);
     if (drawn) {
       const state = smartObjectConfigureState(record, instance);
       seatSmartObjectMeshes(instance);

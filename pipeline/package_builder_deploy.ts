@@ -527,7 +527,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
   const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
   let profilesNeeded = false, partStepsNeeded = false;
   const projectPartSteps: PartLibraryStep[] = [];
-  const bundleSettings = options.bundleSettings ?? builderSettings(registry, settings, flags), reach: Record<string, string[]> = {};
+  const bundleSettings = options.bundleSettings ?? builderSettings(registry, settings, flags), reach: Record<string, Guide['parts']> = {};
   const copyOrFallback = (source: string, relative: string, fallback: Dict): void => {
     if (fs.existsSync(source)) copy(source, outDir); else writeJson(path.join(outDir, relative), fallback);
     copied.push(relative);

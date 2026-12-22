@@ -87,9 +87,9 @@ const picked = (moves: Named<PageMove>[]): Named<PageLay>[] => [...new Set(moves
 });
 
 /** Opens a guide whose pages, moves and copies name parts. */
-export function open(pages: NamedPage[], { copies = [], ...fields }: Omit<Partial<Guide>, 'copies'> & { copies?: NamedCopy[] } = {}, has?: GuideBuild['has']): Guide {
+export function open(pages: NamedPage[], { copies = [], ...fields }: Omit<NonNullable<Parameters<typeof guideOf>[1]>, 'copies'> & { copies?: NamedCopy[] } = {}, has?: GuideBuild['has']): Guide {
   const guide = guideOf(pages.map(({ id, shows, opens, moving }) => ({ id, stage: 'Stage', shows, ...(opens && { opens }), ...(moving && { moving }) })), fields);
-  const part = (key: string): number => { const at = guide.parts.indexOf(key); return at < 0 ? guide.parts.push(key) - 1 : at; };
+  const part = (key: string): number => { const at = guide.parts.findIndex(own => (typeof own === 'string' ? own : own[0]) === key); return at < 0 ? guide.parts.push(key) - 1 : at; };
   const list = (keys: readonly string[]): number => guide.lists.push(keys.map(part)) - 1;
   const named = <T extends { parts: string[] }>({ parts, ...rest }: T) => ({ ...rest, of: list(parts) });
   guide.pages.forEach((page, i) => {

@@ -157,7 +157,7 @@ function removeCopies(): void {
 
 function windowOf({ clip }: GuideCopy, guide: Guide): GeometryWindow | null | undefined {
   if (!clip) return undefined;
-  const owner = guide.drawn.find(object => object.key === clip), config = CONFIGURATION_STATE.treeCfg ?? {};
+  const owner = guide.drawn.find(object => object.key === clip), config = { ...CONFIGURATION_STATE.treeCfg, ...MODEL_STATE.BUILD?.config };
   return owner && contextGeneratorByKind(owner.kind)?.clipWindow(owner.context, config, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, config)) || null;
 }
 export function copyFits(key: string): boolean {

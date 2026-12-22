@@ -55,7 +55,7 @@ import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgr
 import { builderRouteUrl, legacyAddressToHash, readBuilderRoute } from '../core/builder-route.js';
 import { applyBuildVisibility } from '../core/in-build.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
-import { openGuideOfBuild } from '../core/open-guide.js';
+import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
 import { prepareMembers, syncMembers } from '../core/members.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
@@ -114,6 +114,7 @@ const hideLoadingNow = (): void => { hideLoadOverlayNow(); };
 const refreshBuild = (): void => {
   if (MODEL_STATE.BUILD) {
     forgetFits();
+    forgetOpenGuide();
     setBuild(MODEL_STATE.BUILD);
   }
 };

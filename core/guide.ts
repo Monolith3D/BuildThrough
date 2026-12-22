@@ -135,18 +135,19 @@ export class BuildPage {
   readonly title: string;
   readonly text: string;
   readonly stage: GuideStage;
+  readonly follows: boolean;
   private memo: Partial<{ moves: BuildMove[]; byPart: Map<string, BuildMove[]>; lay: (part: string) => PartState; ends: Map<string, Ending>; focus: ReadonlySet<string>; cover: ReadonlySet<string> }> = {};
 
-  constructor(guide: BuildGuide, page: GuidePage, index: number) {
+  constructor(guide: BuildGuide, page: GuidePage, index: number, follows = false) {
     this.guide = guide;
     this.page = page;
     this.index = index;
+    this.follows = follows;
     this.id = page.id;
     this.title = page.title;
     this.text = page.text ?? '';
     this.stage = guide.stageOf(page);
   }
-  get follows(): boolean { return this.page.follows === true; }
   get first(): boolean { return this.guide.guide.pages[0] === this.page; }
   get ms(): number { return this.page.ms; }
   get lead(): number { return this.page.lead; }
@@ -212,11 +213,17 @@ export class BuildGuide {
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
     this.build = build;
-    this.present = guide.parts.map(entry => typeof entry === 'string' ? (build.has(entry) ? entry : null) : build.has(entry[0]) && cellsSelected(entry[1], build.config) ? entry[0] : null);
+    const drawn = new Set(guide.drawn.map(({ key }) => key)), has = (key: string): boolean => drawn.has(key) || build.has(key);
+    this.present = guide.parts.map(entry => typeof entry === 'string' ? (has(entry) ? entry : null) : has(entry[0]) && cellsSelected(entry[1], build.config) ? entry[0] : null);
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
     const pages: BuildPage[] = [];
-    for (const page of guide.pages) if (plays(page)) pages.push(new BuildPage(this, page, pages.length));
+    let before: GuidePage | undefined, chained = false;
+    for (const page of guide.pages) {
+      chained &&= page.follows === true && page.stage === before?.stage;
+      if (plays(page)) { pages.push(new BuildPage(this, page, pages.length, chained)); chained = true; }
+      before = page;
+    }
     this.pages = pages;
     this.byId = new Map(pages.map(page => [page.id, page]));
   }

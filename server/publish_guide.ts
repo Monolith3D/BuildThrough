@@ -5,7 +5,7 @@ import { matrixAxes, matrixBuildConfigs, type BuildMatrix } from '../core/build-
 import { cellsSelected, selectedOccurrenceIds } from '../core/matrix-selection-domain.js';
 import { operationMatchesConfig, operationTargets, type ScopedOperation } from './sequence/scoped-operations.ts';
 import { coverOwnsFocus, resolveCoverView, resolvedFocusSet, resolveStepView, type CameraView } from './sequence/view-link.ts';
-import { smartStepStateId, smartStepStateTiming, smartObjectTarget, groupMemberIndex, narrationDuplicateTarget, segmentDurationMs, segmentSetMembers, sequenceSmartObjects, sizeTableStages, stepTimelineKey, timelineRecordTracks, timelineStepMovingTargets, usefulGroupName, visitTimelineStages, type NarrationDuplicatePattern, type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep, type TimelineTrack } from './sequence/stage-timeline.ts';
+import { smartStepStateId, smartStepStateTiming, smartObjectTarget, groupMemberIndex, narrationDuplicateTarget, segmentDurationMs, segmentSetMembers, sequenceSmartObjects, sizeTableStages, timelineRecordTracks, timelineStepMovingTargets, usefulGroupName, visitTimelineStages, type NarrationDuplicatePattern, type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep, type TimelineTrack } from './sequence/stage-timeline.ts';
 import { stepAdmissionInput } from './sequence/step-admission.ts';
 import { descriptorFields } from '../core/smart-descriptor.js';
 import { occurrenceSlotIndex } from '../core/playback-ordering.js';
@@ -73,12 +73,28 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
   };
   const sized = playback ? sizeTableStages(seq, playback.graphRev) : new Set<string>();
   const heldShift = new Map<Key, number>(), heldAbout = new Map<Key, number>();
+  const hold = (held: Map<Key, number>, key: Key, by: number | null): void => { if (by === null) held.delete(key); else held.set(key, by); };
+  const enterStage = (id: string): void => {
+    for (const [held, field] of [[heldShift, 'poses'], [heldAbout, 'pivots']] as const) {
+      held.clear();
+      if (sized.has(id)) for (const key of new Set(Object.values(playback?.families ?? {}).flatMap(family => Object.keys(family[field][id] ?? {})))) hold(held, key, shiftOf(family => family[field][id]?.[key]));
+    }
+  };
+  const holdTracks = (tracks: readonly TimelineTrack[], bound: boolean, before?: TimelineState): void => {
+    const begun = new Set<string>();
+    for (const { id, target, channel, startMs } of [...tracks].sort((a, b) => a.startMs - b.startMs)) {
+      const turns = channel === 'rotation', known = before && Object.hasOwn(turns ? before.rotation : before.pose, target);
+      if (before && (begun.has(channel + target) || (known && (turns || startMs > 0)))) continue;
+      begun.add(channel + target);
+      hold(turns ? heldAbout : heldShift, target, bound ? shiftOf(family => family.tracks[id]?.[turns ? 'pivot' : before ? 'from' : 'to']) : null);
+    }
+  };
   const aboutOf = (pivot: unknown, frame?: { target: string; point: number[] }): About => ({ at: (pivot ?? [0, 0, 0]) as Vec, ...(frame ? { on: idOf(frame.target), point: frame.point as Vec } : {}) });
   const framed = new Map<Key, About>();
 
   let buildList: { config: Record<string, string>; has: (key: Key) => boolean }[] | null = null;
   const stageAt = new Map(stageIds.map((id, at) => [id, at] as const)), stages: Guide['stages'] = [], pages: GuidePage[] = [];
-  const entryOf = new Map<string, number>();
+  const entryOf = new Map<string, number>(), copyLays = new Map<string, PageLay[]>();
   const records: TimelineRecord[] = [];
   visitTimelineStages(seq, record => { records.push(record); });
   for (const record of records) for (const key of record.finish.visible) idOf(key);
@@ -125,9 +141,13 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
 
   records.forEach((record, index) => {
     const { segment, start, finish, bridgeStart, stageId } = record, step = must(steps[record.documentIndex], 'step of a page'), bound = sized.has(stageId);
-    if (record.stageIndex === 0) entryOf.set(stageId, sorted(bridgeStart.visible));
-    const tracks = timelineRecordTracks(record), moves = movesOf(tracks, bound);
-    for (const track of [...(segment.bridgeBefore?.tracks ?? []), ...tracks]) if (track.channel === 'rotation') framed.set(track.target + '|' + JSON.stringify(track.pivot), aboutOf(track.pivot, track.pivotFrame));
+    if (record.stageIndex === 0) { entryOf.set(stageId, sorted(bridgeStart.visible)); enterStage(stageId); }
+    const tracks = timelineRecordTracks(record), moves = movesOf(tracks, bound), bridge = segment.bridgeBefore?.tracks ?? [];
+    for (const track of [...bridge, ...tracks]) if (track.channel === 'rotation') framed.set(track.target + '|' + JSON.stringify(track.pivot), aboutOf(track.pivot, track.pivotFrame));
+    holdTracks(bridge, bound, record.stageIndex === 0 ? record.stage.initial : records[index - 1]?.finish);
+    for (const pattern of record.stage.narrationDuplicates ?? []) if (pattern.createdAtStepKey === segment.stepKey) copyLays.set(stageId + '|' + pattern.id, laysOf(bridgeStart, copySource(stageId, pattern), () => true));
+    holdTracks(bridge, bound);
+    holdTracks(tracks, bound, record.bridgeFinish);
     const drawn = new Set([...start.visible, ...finish.visible]);
     const states = new Set([...Object.keys(start.pose), ...Object.keys(start.rotation)].filter(key => drawn.has(key) || drawn.has(baseOf(key))));
     const turned = new Set(tracks.flatMap(track => track.channel === 'rotation' ? [baseOf(track.target)] : []));
@@ -153,10 +173,7 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
       ...(view ? { view } : {}), ...(lists[focus]?.length ? { focus } : {}), ...(Object.hasOwn(step, 'focus') || step.views ? { keyed: true } : {}), ...(step.isStageThumbnail ? { tile: true } : {}),
       ...(cover && !(same(cover.view, view) && cover.focus === focus) ? { cover: { ...(cover.view ? { view: cover.view } : {}), ...(lists[cover.focus]?.length ? { focus: cover.focus } : {}) } } : {}),
     });
-    for (const track of [...tracks].sort((a, b) => a.startMs - b.startMs)) {
-      const by = bound ? shiftOf(family => family.tracks[track.id]?.[track.channel === 'rotation' ? 'pivot' : 'to']) : null, held = track.channel === 'rotation' ? heldAbout : heldShift;
-      if (by === null) held.delete(track.target); else held.set(track.target, by);
-    }
+    holdTracks(tracks, bound);
   });
 
   function laysOf(state: TimelineState, keys: Iterable<Key>, turns: (key: Key) => boolean): PageLay[] {
@@ -223,12 +240,12 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
     return out;
   }
 
-  const copySource = (stageId: string, pattern: NarrationDuplicatePattern): Key[] => {
+  function copySource(stageId: string, pattern: NarrationDuplicatePattern): Key[] {
     const at = pageOfKey.get(pattern.createdAtStepKey), record = at === undefined ? undefined : records[at];
-    if (pattern.sourceTarget === 'stage-built') return [...(records.filter(r => r.stageId === stageId).at(-1)?.finish.visible ?? [])];
-    if (!pattern.sourceTarget.startsWith('set|')) return expand(pattern.sourceTarget);
-    return record ? (segmentSetMembers(record.segment, seq).get(pattern.sourceTarget.slice(4)) ?? []).flatMap(expand) : [];
-  };
+    const keys = pattern.sourceTarget === 'stage-built' ? records.filter(r => r.stageId === stageId).at(-1)?.finish.visible ?? []
+      : !pattern.sourceTarget.startsWith('set|') ? expand(pattern.sourceTarget) : record ? (segmentSetMembers(record.segment, seq).get(pattern.sourceTarget.slice(4)) ?? []).flatMap(expand) : [];
+    return keys.filter(key => !key.startsWith('tmpdup|')).map(baseOf);
+  }
   const copyTitle = (stageId: string, pattern: NarrationDuplicatePattern): string => {
     const stand = new Set(pattern.standsFor ?? []), labels = new Set<string>();
     if (stand.size) for (const cart of cartIndex(seq).values()) {
@@ -239,7 +256,7 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
   };
   const copies = stageIds.flatMap((stageId, stage) => (seq.stageTimelines?.[stageId]?.narrationDuplicates ?? []).map(pattern => {
     const by = sized.has(stageId) ? (['offset', 'rowOffset'] as const).map(edge => shiftOf(family => family.copies?.[stageId]?.[pattern.id]?.[edge])) as [number | null, number | null] : null;
-    const keys = copySource(stageId, pattern).filter(key => !key.startsWith('tmpdup|')).map(baseOf), page = must(pageOfKey.get(pattern.createdAtStepKey), pattern.createdAtStepKey), lay = laysOf(must(records[page], 'page of a copy').bridgeStart, keys, () => true);
+    const keys = copySource(stageId, pattern), page = must(pageOfKey.get(pattern.createdAtStepKey), pattern.createdAtStepKey), lay = copyLays.get(stageId + '|' + pattern.id) ?? [];
     const setName = pattern.sourceTarget.startsWith('set|') ? must(records[page], 'page of a copy').segment.sets?.find(set => String(set.id) === pattern.sourceTarget.slice(4))?.name : undefined, title = copyTitle(stageId, pattern);
     idOf(narrationDuplicateTarget(pattern.id));
     return {
@@ -251,8 +268,8 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
   const groups = seq.groups ?? [], partsOf = (group: { id: string }): Key[] => members.get(group.id) ?? [];
   const carts: GuideCart[] = [...cartIndex(seq).values()].map(cart => {
     const at: GuideCart['at'] = [];
-    for (const [index, step] of steps.entries()) {
-      const key = stepTimelineKey(step, index), of = sorted(cartAtomsAt(seq, cart.id, key).flatMap(atom => members.get(atom) ?? [atom])), inside = cartParentAt(seq, cart.id, key), last = at.at(-1);
+    for (const [index, { segment: { stepKey: key } }] of records.entries()) {
+      const of = sorted(cartAtomsAt(seq, cart.id, key).flatMap(atom => members.get(atom) ?? [atom])), inside = cartParentAt(seq, cart.id, key), last = at.at(-1);
       if (last ? last[1] !== of || last[2] !== inside : lists[of]?.length || inside) at.push([index, of, inside]);
     }
     return { id: cart.id, ...(cart.label ? { name: cart.label } : {}), ...(cart.unit ? { unit: true as const } : {}), ...(cart.open ? { open: true as const } : {}), at };

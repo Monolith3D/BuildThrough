@@ -67,12 +67,13 @@ test('a belt turns the pulleys it runs over by how far it went, and back', () =>
   assert.deepEqual(turned, [1, 1, 0.5, 0]);
 });
 
+const elsewhere = { cells: { 'belt|x': { drive: { other: 'need' as const } } } };
 /** The state Configure shows after pages that pull a belt tight and let it go a little again. */
-function inConfigure(order?: string[], has?: (key: string) => boolean): string | undefined {
+function inConfigure(order?: string[], more = {}): string | undefined {
   let shown: string | undefined;
   model({ pin: [0, 0, 0] });
   const states = [['loose', 'threaded'], ['threaded', 'tight'], ['tight', 'threaded']] as const;
-  open(states.map(([from, to], i) => ({ id: 'p' + i, shows: ['pin', 'belt|x'], drawn: [['belt|x', from, to]] })), { drawn: [thing('x', 'loose')] }, has);
+  open(states.map(([from, to], i) => ({ id: 'p' + i, shows: ['pin', 'belt|x'], drawn: [['belt|x', from, to]] })), { drawn: [thing('x', 'loose')], ...more });
   draw(() => belt({ apply: (_from, to) => { shown = to; }, ...(order && { stateOrder: () => order }) }));
   applySmartObjectsConfigureState();
   return shown;
@@ -81,16 +82,16 @@ test('Configure shows a belt as far along as this build ever brings it', () => {
   assert.equal(inConfigure(['loose', 'threaded', 'tight']), 'tight');
   assert.equal(inConfigure(), 'threaded', 'without an order of states the last page counts');
   assert.equal(inConfigure(['something', 'else']), 'threaded');
-  assert.equal(inConfigure(['loose', 'threaded', 'tight'], key => key === 'pin'), undefined, 'a belt this build does not have is not solved');
+  assert.equal(inConfigure(['loose', 'threaded', 'tight'], elsewhere), undefined, 'a belt this build does not have is not solved');
 });
 
 test('Configure hides a belt with the parts it stands for, by itself, or in a build without it', () => {
   model({ 'occ|old': [0, 0, 0], pin: [0, 0, 0] });
-  const shown = (excluded?: (key: string) => boolean, has?: (key: string) => boolean) => {
-    open([{ id: 'one', shows: ['pin', 'belt|x'] }], { drawn: [thing('x', 'loose')] }, has);
+  const shown = (excluded?: (key: string) => boolean, more = {}) => {
+    open([{ id: 'one', shows: ['pin', 'belt|x'] }], { drawn: [thing('x', 'loose')], ...more });
     draw(() => belt({ replacesOccurrenceIds: ['old'] }));
     applySmartObjectsConfigureState(excluded);
     return MODEL_STATE.registry.get('belt|x')?.meshes[0]?.visible;
   };
-  assert.deepEqual([shown(), shown(key => key === 'pin'), shown(key => key === 'occ|old'), shown(key => key === 'belt|x'), shown(undefined, key => key === 'pin')], [true, true, false, false, false]);
+  assert.deepEqual([shown(), shown(key => key === 'pin'), shown(key => key === 'occ|old'), shown(key => key === 'belt|x'), shown(undefined, elsewhere)], [true, true, false, false, false]);
 });
