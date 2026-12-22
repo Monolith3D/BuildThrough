@@ -99,6 +99,16 @@ test('the projects of an address load beside the open one, each with its own par
   assert.deepEqual([base.cell?.visible, gen.cell?.visible, drawn], [false, false, ['gen']]);
 });
 
+test('a load that fails leaves nothing in the scene, and partners that go take their parts along', async () => {
+  const hung = () => ST.spreadRoot.children.length;
+  await assert.rejects(load('#base+gen+lamp', [], 'p/gen/matrix.json'), /Decision tree/);
+  assert.equal(hung(), 0);
+  await load('#base+gen+lamp', []);
+  assert.equal(hung(), 2);
+  setPartners([]);
+  assert.equal(hung(), 0);
+});
+
 test('a guide opened alone brings the build its pair names, and plays without it when that does not load', async t => {
   const told = t.mock.method(console, 'error', () => undefined), pair = (alone: string): PairMatrix[] => [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base', alone }] }];
   await load('#lamp', pair('K-300'));

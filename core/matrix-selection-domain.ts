@@ -80,8 +80,9 @@ export function partsInEveryVariant(ids: readonly string[], { axes, rows }: { ax
   for (const row of rows) {
     const mine = partsIn(row).filter(({ id }) => ids.includes(id)), [first] = mine;
     if (first) for (const other of rows) if (other.section === row.section && !together(row, other)) {
-      const theirs = partsIn(other), arranged = (by: readonly number[]) => mine.map(({ geomId, m }) => theirs.find(part => part.geomId === geomId && part.m.every((v, i) => Math.abs(v - (m[i] as number) - (i % 4 === 3 ? by[i] as number : 0)) < 1e-3)));
-      const twins = theirs.filter(({ geomId }) => geomId === first.geomId).map(({ m }) => arranged(m.map((v, i) => v - (first.m[i] as number)))).find(parts => parts.every(Boolean));
+      const theirs = partsIn(other), arranged = (by: readonly number[]) => mine.map(({ geomId, m }) => theirs.find(part => part.geomId === geomId && part.m.every((v, i) => Math.abs(v - (m[i] as number) - (by[i] as number)) < 1e-3)));
+      const shifts = theirs.filter(({ geomId }) => geomId === first.geomId).map(({ m }) => m.map((v, i) => i % 4 === 3 ? v - (first.m[i] as number) : 0)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+      const twins = shifts.map(arranged).find(parts => parts.every(Boolean));
       for (const twin of twins ?? []) if (twin) found.add(twin.id);
     }
   }

@@ -88,9 +88,9 @@ test('parts of another project are borrowed: that project loads once and its par
 });
 
 test('borrowed parts bring the parts that take their place in the other variants', () => {
-  const model: Record<string, [string, number]> = { post: ['post', 0], bolt: ['bolt', 10], tall_post: ['post', 6], tall_bolt: ['bolt', 16], tall_extra: ['bolt', 40], clip: ['post', 0], foot: ['post', 0] };
+  const model: Record<string, [string, number]> = { post: ['post', 0], bolt: ['bolt', 10], far_post: ['post', 60], far_bolt: ['bolt', 70], tall_post: ['post', 6], tall_bolt: ['bolt', 16], tall_extra: ['bolt', 40], clip: ['post', 0], foot: ['post', 0] };
   const row = (section: string, codes: string[], ...occurrences: string[]) => ({ id: occurrences.join(), name: '', section, cells: { height: Object.fromEntries(codes.map(code => [code, 'need' as const])) }, occurrences });
-  const axes = [{ id: 'height', label: 'Height', values: [{ code: 'S', label: 'S' }, { code: 'T', label: 'T' }] }], rows = [row('tower', ['S'], 'post', 'bolt'), row('tower', ['T'], 'tall_post', 'tall_bolt', 'tall_extra'), row('tower', ['S', 'T'], 'clip'), row('base', ['T'], 'foot')];
+  const axes = [{ id: 'height', label: 'Height', values: [{ code: 'S', label: 'S' }, { code: 'T', label: 'T' }] }], rows = [row('tower', ['S'], 'post', 'bolt'), row('tower', ['T'], 'far_post', 'far_bolt', 'tall_post', 'tall_bolt', 'tall_extra'), row('tower', ['S', 'T'], 'clip'), row('base', ['T'], 'foot')];
   const all = partsInEveryVariant(['post', 'bolt'], { axes, rows }, id => { const [geomId, x] = must(model[id], id); return { geomId, m: shifted(x) }; });
-  assert.deepEqual([...all], ['post', 'bolt', 'tall_post', 'tall_bolt'], 'and leave parts beside them, parts of both variants and other sections');
+  assert.deepEqual([...all], ['post', 'bolt', 'tall_post', 'tall_bolt'], 'and leave the same parts further away, parts of both variants and other sections');
 });

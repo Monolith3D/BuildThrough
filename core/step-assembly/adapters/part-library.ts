@@ -4,7 +4,7 @@ export { bomExcludedOccurrences };
 import { effectiveMatrixMm } from '../../placement.js';
 import { treeName } from '../assembler.js';
 import type { AssemblyInput, Matrix16, StepSource } from '../assembler.js';
-import { configureHidden, settledBuild } from '../adapter.js';
+import { settledBuild } from '../adapter.js';
 import type { HiddenPart, ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export const CAD_SOURCES_FILE = 'cad_sources.json';
@@ -58,7 +58,7 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
   const build = settledBuild(o.config, o.build);
   const config = build.config as MatrixConfig;
   const name = o.nameOf || ((comp: string) => comp);
-  const { outOfBuild } = o.hidden || configureHidden(config, o.guide, o.parts.map(part => part.occId), o.matrix);
+  const { outOfBuild } = o.hidden;
   const hidden = bomExcludedOccurrences(o.guide);
   const paths = assemblyPaths(o.parts);
 

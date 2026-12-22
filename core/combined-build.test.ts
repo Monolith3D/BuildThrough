@@ -6,12 +6,12 @@ globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor, setExactBeltLength } = await import('./bom.js');
 const { arrangePages, placementProblems } = await import('./build-scene.js');
+const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { ensureSizingDocument, gantryBeltAnswer, registerSizingEngine, setSizingDocument, sizingDocument } = await import('./configure-sizing.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
-const { billOf, configure, openBuild, tree } = await import('./build-scene.support.ts');
-const { must } = await import('./checked.js');
+const { beamSizing, billOf, configure, openBuild, tree } = await import('./build-scene.support.ts');
 import type { SizingDocument } from './configure-sizing.js';
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
@@ -38,11 +38,8 @@ setSizingDocument({ schema: 1, baselineMm: 100, containers: {}, parts: {}, belts
 setExactBeltLength(() => { const belt = gantryBeltAnswer(); return belt && !('unavailable' in belt) ? belt.purchaseM : belt; });
 const planned: unknown[] = [];
 registerSizingEngine({
-  plan(_doc, size, { dataset, config, registry }) {
-    const beam = must(registry.get('occ|beam')?.meshes[0], 'beam');
-    planned.push([dataset.id, config.supply, size]);
-    return { errors: [], write() { beam.scale.x = size.x / 100; return String(size.x); }, undo() { beam.scale.x = 1; } };
-  },
+  ...beamSizing,
+  plan(doc, size, project) { planned.push([project.dataset.id, project.config.supply, size]); return beamSizing.plan(doc, size, project); },
   beltLengths: (_doc, { x }, { config }) => ({ drive: 'awd', widthMm: 9, perBeltMm: x, belts: 2, totalMm: 2 * x, purchaseM: config.supply === 'K' ? x / 50 : 0 }),
 });
 const named = (ids: string[]) => installProjectSelectorHooks({
@@ -76,14 +73,15 @@ test('the sizing plugin gets the project it sizes, whichever guide is open', () 
   assert.deepEqual(planned, [['carrier', 'S', { x: 200, y: 200 }], ['carrier', 'S', { x: 200, y: 200 }]]);
 });
 
-test('a parts list is complete before the build is drawn at its size, and playing the guide leaves it alone', () => {
+test('a parts list leaves out a project that finds no place, whatever is or was drawn', () => {
   const bar: Side = { matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }) };
   const wide = (size: number, assemble?: PairMatrix['assemble']): World => ({ sides: { carrier, slide: bar }, pairs: [pair(-100, 100, assemble)], size: { build_x: size, build_y: size } });
-  const stages = () => [() => undefined, configure, arrangePages].map(stage => { stage(); return listed().map(([label]) => label); });
+  const stages = () => [() => undefined, configure, () => applyCanonicalConfigureState({ baseline: true }), arrangePages].map(stage => { stage(); return listed().map(([label]) => label); });
   for (const assemble of [[{ project: 'slide', partner: 'carrier' }], undefined]) {
-    assert.deepEqual(inEvery(wide(200, assemble), stages), Array(3).fill(['carrier', 'slide']));
+    assert.deepEqual(inEvery(wide(200, assemble), stages), Array(4).fill(['carrier', 'slide']));
     openBuild('carrier', wide(100, assemble));
-    assert.deepEqual(stages(), [['carrier', 'slide'], ['carrier'], ['carrier']], 'a project that finds no place is not listed');
+    assert.deepEqual(stages(), Array(4).fill(['carrier']));
+    assert.deepEqual(placementProblems(), ['slide: A part crosses both ends.']);
   }
 });
 

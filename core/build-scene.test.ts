@@ -5,13 +5,16 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as u
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const { arrangePages, pageContext, placementProblems, showPartners, stageRevision } = await import('./build-scene.js');
+const { setPartners } = await import('./build-projects.js');
 const { registerSizingEngine, setSizingDocument } = await import('./configure-sizing.js');
 const { fitSamples } = await import('./consumer-fit.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
+const { showPage } = await import('./page-player.js');
 const { registerSceneGenerator } = await import('./project-plugins.js');
 const { ST } = await import('./state.js');
 const { setGuide } = await import('./state-guide.js');
-const { boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
+const { beamSizing, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
 import type { SizingDocument } from './configure-sizing.js';
 import type { PairMatrix } from './pairs.js';
@@ -41,6 +44,13 @@ test('a project that finds no place is left out and named', () => {
   };
   assert.deepEqual(told('chassis'), [['clips: The matching parts differ in size.'], false]);
   assert.deepEqual(told('clips'), [['clips: The matching parts differ in size.'], false], 'the open project stays, whichever of the two has the rule');
+});
+
+test('a guide with a part across both ends is not pushed apart at all', () => {
+  const { sides, ...world } = only(everyAlignment(200), 'chassis', 'clips'), clips = must(sides.clips, 'clips');
+  const at = openBuild('clips', { ...world, sides: { ...sides, clips: { ...clips, matrix: tree({ opt: ['O'] }, ['left', 'rod']), boxes: { ...clips.boxes, rod: [[-60, 0, 0], [60, 20, 20]] } } } });
+  configure();
+  assert.deepEqual([middleOf(partOf(at('clips'), 'left')), placementProblems()], [[-50, 10, 10], ['clips: A part crosses both ends.']]);
 });
 
 test('a scene generator draws into its own project, from its own choices', () => {
@@ -78,13 +88,6 @@ const beside: PairMatrix = {
 };
 setDimensionSurfaceGate({ available: () => true, offered: () => true });
 const railSizes = { schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as unknown as SizingDocument;
-const stretchBeam = () => registerSizingEngine({
-  plan(_doc, { x }, { registry }) {
-    const beam = must(registry.get('occ|beam')?.meshes[0], 'beam');
-    return { errors: [], write() { beam.scale.x = x / 100; return String(x); }, undo() { beam.scale.x = 1; } };
-  },
-  beltLengths() { throw new Error('no belt'); },
-});
 const seenOn = (at: ReturnType<typeof openBuild>, page: string) => {
   arrangePages();
   showPartners(pageContext(key => key === 'occ|' + page));
@@ -121,7 +124,7 @@ test('a project built later in the guide of another has no place on its pages', 
 });
 
 test('beside its partner a guide plays at the chosen size, and a tool goes along unless it spans both ends', () => {
-  stretchBeam();
+  registerSizingEngine(beamSizing);
   setSizingDocument(railSizes);
   try {
     const at = openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
@@ -148,22 +151,34 @@ test('a partner turns with the work on the pages, and Configure puts it back', (
   assert.equal(at('rail').cell?.parent, ST.spreadRoot);
 });
 
-test('without a rule for guides the other projects stand still while the work turns', () => {
+test('without a rule for guides the other projects stand still while the work turns, also where a guide has no pages', () => {
   const at = openBuild('slider', { sides: { lamp, slider }, pairs: [{ projects: ['lamp', 'slider'], rows: [] }] }), bulb = partOf(at('lamp'), 'bulb');
   must(at('slider').cell, 'guide').rotation.z = Math.PI / 2;
   arrangePages();
   assert.deepEqual(middleOf(bulb), [3, 3, 93]);
+  showPage(0, 1);
+  assert.ok(parts().includes(bulb));
 });
 
-test('the pages are arranged once, and again after a failure or when the sizing data changes', () => {
+test('on its pages a guide is neither copied nor pushed nor cut, whatever its pair says', () => {
+  const { sides, ...world } = everyAlignment(200), kept = (guide: string, part: string) => {
+    const at = openBuild(guide, { ...world, sides: { chassis: must(sides.chassis, 'chassis'), [guide]: must(sides[guide], guide) } }), { position, visible, userData } = partOf(at(guide), part), still = position.x;
+    arrangePages();
+    return [must(at(guide).cell, guide).children.length === at(guide).registry.size, position.x - still, partOf(at(guide), part).visible === visible, (userData.placedSeat?.x ?? still) - still];
+  };
+  assert.deepEqual(kept('foot', 'stand'), [true, 0, true, 0]);
+  assert.deepEqual(kept('clips', 'left'), [true, 0, true, -50], 'it notes where the part would sit');
+});
+
+test('the pages are arranged once, and again after a failure or when the sizing data, the tree or the partners change', () => {
   setSizingDocument(railSizes);
   try {
     openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
-    registerSizingEngine({ plan() { throw new Error('no plan'); }, beltLengths() { throw new Error('no belt'); } });
+    registerSizingEngine({ ...beamSizing, plan() { throw new Error('no plan'); } });
     assert.throws(arrangePages, /no plan/);
-    stretchBeam();
-    const turns = [arrangePages, arrangePages, () => { setSizingDocument({ ...railSizes }); arrangePages(); }].map(turn => { turn(); return stageRevision(); });
-    assert.deepEqual(turns.map(turn => turn - must(turns[0], 'first')), [0, 0, 1]);
+    registerSizingEngine(beamSizing);
+    const turns = [() => undefined, () => undefined, () => setSizingDocument({ ...railSizes }), () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
+    assert.deepEqual(turns.map(turn => turn - must(turns[0], 'first')), [0, 0, 1, 2, 3]);
   } finally { registerSizingEngine(null); setSizingDocument(null); }
 });
 

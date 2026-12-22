@@ -1,6 +1,7 @@
 import { bundleLacksData, fetchData, runtimeResourceURL } from './data-transport.js';
 import { readResponseBytes } from './download-progress.js';
 import { loadPartNames, readPartNames } from './part-names.js';
+import { ST } from './state.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
 import { readBuildCode } from './pairs.js';
@@ -288,17 +289,16 @@ async function loadPartner(loader: BootLoader, id: string, code?: string): Promi
   ]);
   const [manifest = null, bindings, smartObjects = null, asset] = model ?? [], library = buildMeshLib(asset?.scene ?? new THREE.Group());
   if (asset) await overlayProjectMembers(library, ds.project, ds.base);
-  const cell = asset || ds.generated ? buildShared(manifestParts(manifest), library, { id, registry }) : undefined, matrix = reconcileMatrixWithManifest(tree, manifest).document;
+  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizeDocumentsFor(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
+  if (code && !alone) throw new Error(id + ' has no build ' + code);
+  if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
+  const cell = asset || ds.generated ? buildShared(manifestParts(manifest), library, { id, registry }) : undefined;
   if (cell) cell.visible = false;
-  const project = {
-    id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes: await readSizeDocumentsFor(matrix, ds.base), geometryMeta, geometryAppearances,
+  return {
+    id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, geometryMeta, geometryAppearances,
     drawnByGuide: partsInEveryVariant(borrowedParts(id), matrix, part => registry.get(occurrenceRegistryKey(part))),
+    ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
   };
-  if (!code) return project;
-  const build = readBuildCode(matrix, code);
-  if (!build) throw new Error(id + ' has no build ' + code);
-  applySizeKeys(matrix, build.config, build.size, matrix.dimensions);
-  return { ...project, fixed: { config: build.config, size: effectiveDimensionValues(matrix, build.size, build.config, matrix.dimensions) } };
 }
 
 export async function loadPartners(loader: BootLoader): Promise<void> {
@@ -309,6 +309,7 @@ export async function loadPartners(loader: BootLoader): Promise<void> {
     const partners = await Promise.all((beside ? [beside.partner] : chosen.filter(id => id !== guide)).map(id => loadPartner(loader, id, beside?.alone)));
     for (const { ds } of partners) for (const generator of sceneGenerators()) if (generator.applies(ds)) await generator.load({ ds, models: projectModelLoader(loader, ds) });
     if (!lease.current()) throw new Error('Project changed while loading.');
+    for (const { cell } of partners) if (cell) ST.spreadRoot.add(cell);
     setPartners(partners);
   } catch (error) {
     if (!beside || !lease.current()) throw error;

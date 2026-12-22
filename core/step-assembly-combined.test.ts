@@ -5,14 +5,15 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hostname: 'build
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
-const { stepStands } = await import('./build-scene.js');
 const { stageBuild } = await import('./build-projects.js');
+const { hiddenParts } = await import('./configure-hidden.js');
+const { registerSizingEngine, setSizingDocument, SIZING_SURFACE } = await import('./configure-sizing.js');
 const { setSettings } = await import('./state-settings.js');
 const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
 const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
 const { IDENTITY16 } = await import('./step-assembly/step-structure.js');
 const { partial } = await import('./state-doubles.support.ts');
-const { configure, drawnFrom, everyAlignment, only, openBuild, partOf, tree } = await import('./build-scene.support.ts');
+const { beamSizing, configure, drawnFrom, everyAlignment, matrixAt, only, openBuild, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
 import type { BuilderSettingsDocument } from './builder-settings.js';
 import type { AssemblyInput, Matrix16 } from './step-assembly/assembler.js';
@@ -35,7 +36,7 @@ globalThis.fetch = ((url: string | URL) => {
   return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc) });
 }) as unknown as typeof fetch;
 
-const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [STEP_DOWNLOAD_SURFACE]: true }])) }));
+const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [SIZING_SURFACE]: true, [STEP_DOWNLOAD_SURFACE]: true }])) }));
 const round: SectionProfile = { units: 'mm', curves: [{ t: 'circle', c: [0, 0], r: 2 }] };
 const boxes: StepAdapter = {
   id: 'boxes', sourcesFromTree: false, size: () => null,
@@ -55,7 +56,7 @@ registerGeneratedStepAdapter('chassis', () => boxes);
 const filed = (world: World, stepAdapter = 'boxes'): World => ({
   ...world, sides: Object.fromEntries(Object.entries(world.sides).map(([id, side]): [string, Side] => [id, {
     ...side, ds: { ...side.ds, base: `p/${id}/`, stepAdapter }, partNames: { version: 1, names: { pad: 'Rubber pad' }, groups: { [id]: id + ' files' } },
-    manifest: { main: { parts: Object.entries(side.boxes ?? {}).map(([occId, [min, max]]) => ({ occId, comp: occId, path: side.paths?.[occId] ?? id, m: [1, 0, 0, (min[0] + max[0]) / 2, 0, 1, 0, (min[1] + max[1]) / 2, 0, 0, 1, (min[2] + max[2]) / 2, 0, 0, 0, 1] })) } },
+    manifest: { main: { parts: Object.entries(side.boxes ?? {}).map(([occId, box]) => ({ occId, comp: occId, path: side.paths?.[occId] ?? id, m: matrixAt(box) })) } },
   }])),
 });
 async function stepOf(guide: string, world: World) {
@@ -107,11 +108,39 @@ test('files of single parts and of whole stations move with the end their parts 
   await assert.rejects(moved('station-files', { both: ['left', 'right'] }), /A part crosses both ends/);
 });
 
-test('where a page left the parts does not change the ends a STEP file is built from', () => {
-  const at = openBuild('clips', only(everyAlignment(200), 'chassis', 'clips')), offsets = () => [...must(stepStands(stageBuild()).get('clips')?.datumSpan, 'span').offsets];
-  assert.deepEqual(offsets(), [['left', -50], ['right', 50]]);
-  partOf(at('clips'), 'left').position.x += 100;
-  assert.deepEqual(offsets(), [['left', -50], ['right', 50]]);
+test('a STEP file is built for the chosen size, whatever was drawn before', () => {
+  const sized = ['build_x', 'build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: SIZING_SURFACE }));
+  const beside: World = {
+    size: { build_x: 200, build_y: 200 },
+    sides: {
+      knob: { matrix: tree({ turn: ['T'] }, ['cap']), boxes: { cap: [[50, 20, 0], [60, 30, 10]] } }, rail: { matrix: tree({ kind: ['K'] }, ['beam'], { dimensions: sized }), boxes: { beam: [[-50, 100, 0], [50, 120, 20]] } },
+      slider: { matrix: tree({ opt: ['O'] }, ['left', 'right']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]] } },
+    },
+    pairs: [
+      { projects: ['knob', 'slider'], rows: [], align: [{ project: 'knob', datum: { occurrences: ['right'], min: [40, 0, 0], max: [60, 20, 20] } }] },
+      { projects: ['rail', 'slider'], rows: [], align: [{ project: 'slider', datum: { occurrences: ['beam'], min: [-50, 0, 0], max: [50, 20, 20], span: 'x' } }] },
+    ],
+  };
+  const stands = () => must(must(captureStepAssemblyContext({ fileName: 'build.step' }), 'context').members, 'members').map(({ context, poses, datumSpan }) => [context.project, poses.map(pose => [pose[3], pose[7]]), [...datumSpan?.offsets ?? []]]);
+  const inEvery = (world: World) => Object.keys(world.sides).map(guide => {
+    openBuild(guide, filed(world));
+    offer(...Object.keys(world.sides));
+    const before = stands();
+    configure();
+    assert.deepEqual(stands(), before, guide);
+    return before;
+  });
+  registerSizingEngine(beamSizing);
+  setSizingDocument({ schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as never);
+  try { assert.deepEqual(inEvery(beside)[1], [['knob', [[0, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]); }
+  finally { registerSizingEngine(null); setSizingDocument(null); }
+  assert.deepEqual(inEvery(only(everyAlignment(300), 'chassis', 'clips'))[0]?.[1], ['clips', [[0, -150]], [['left', -100], ['right', 100]]], 'also beside a partner that stretches by its recipe');
+});
+
+test('a belt is in a STEP file only in builds that have it', () => {
+  const at = openBuild('foot', only(everyAlignment(200), 'chassis', 'foot')), belt = { key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '', stage: 0 };
+  const out = (code: string) => hiddenParts(stageBuild(), { ...at('foot'), guide: { ...must(at('foot').guide, 'guide'), drawn: [belt], parts: [['belt|x', { mount: { [code]: 'need' } }]] } }, []).outOfBuild.has('belt|x');
+  assert.deepEqual([out('M'), out('N')], [false, true]);
 });
 
 test('a single project keeps the plain names of its files', async () => {

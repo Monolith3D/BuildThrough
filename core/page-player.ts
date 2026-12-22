@@ -9,7 +9,7 @@ import { must } from './checked.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
 import { publishedParts } from './guide-load.js';
-import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
+import { arrangeConfigure, arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SCREW_MM, SCREW_TURNS } from './constants.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
@@ -208,6 +208,7 @@ export function showPage(index: number, progress: number): Scene | undefined {
   if (!page) {
     shown = null;
     applyBuildVisibility();
+    arrangeConfigure(false);
     return undefined;
   }
   const scene = sceneOf(page), enters = !ST.fitPass && scene.plan.entrance, frame: Frame = { page, tt: clamp(progress, 0, 1) * scene.plan.span, slideBy: enters ? slideDistance() : 0 };

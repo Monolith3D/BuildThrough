@@ -53,6 +53,7 @@ export interface Build {
 
 let partners: readonly LoadedProject[] = [];
 export function setPartners(list: readonly Omit<LoadedProject, 'role'>[]): void {
+  for (const { cell } of partners) cell?.removeFromParent();
   const guide = currentProjectKey(), rules = activePairs([guide, ...list.map(project => project.id)], pairs).flatMap(pair => pair.assemble ?? []);
   partners = list.map(project => ({
     ...project, role: rules.some(rule => rule.project === guide && rule.partner === project.id) ? 'context' : project.ds.generated || rules.some(rule => rule.project === project.id && rule.partner === guide) ? 'out' : 'view',
@@ -94,8 +95,12 @@ export function alignmentOf(build: Build, id: string): { align: Alignment; partn
   return null;
 }
 export const onPath = (entry: Pick<BuilderRegistryEntry, 'path'> | undefined, paths: readonly string[] | undefined): boolean => !paths || String(entry?.path || '').split('+').some(part => paths.includes(part));
-export function chosenParts(build: Build, { id, matrix, config, registry }: BuildProject): string[] {
+export function pairKeeps(build: Build, id: string): (part: string, entry: Pick<BuilderRegistryEntry, 'path'> | undefined) => boolean {
   const hidden = build.hidden.get(id), paths = alignmentOf(build, id)?.align.paths;
-  return [...selectedOccurrenceIds(matrix, config)].filter(part => !hidden?.has(part) && (!paths || onPath(registry.get(occurrenceRegistryKey(part)), paths)));
+  return (part, entry) => !hidden?.has(part) && onPath(entry, paths);
+}
+export function chosenParts(build: Build, { id, matrix, config, registry }: BuildProject): string[] {
+  const keeps = pairKeeps(build, id);
+  return [...selectedOccurrenceIds(matrix, config)].filter(part => keeps(part, registry?.get(occurrenceRegistryKey(part))));
 }
 export const generatorContext = ({ size }: Build, { ds, view }: BuildProject): GeneratorContext => ({ dataset: ds, matrix: MATRIX_STATE.MAT, config: view, cfgSize: size });

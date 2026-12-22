@@ -39,13 +39,13 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
   pool.forEach((part, id) => {
     const key = occurrenceRegistryKey(id), name = part.name || part.rel?.at(-1) || part.comp || part.componentId || part.geomId || key;
     registry.set(key, {
-      meshes: [], name, comp: part.comp || part.componentId || part.geomId || name, occId: part.occId || '', geomId: part.geomId || '', componentId: part.componentId || '',
+      meshes: [], shapes: [], name, comp: part.comp || part.componentId || part.geomId || name, occId: part.occId || '', geomId: part.geomId || '', componentId: part.componentId || '',
       c: part.c, m: part.m, path: part.path || '', sourcePath: part.sourcePath || part.path || '',
       ...(part.meshFrame ? { meshFrame: part.meshFrame } : {}), ...(part.narrationOnly ? { narrationOnly: true } : {}), ...(part.sceneAsset ? { sceneAsset: part.sceneAsset } : {}),
     });
   });
-  ST.spreadRoot.add(cell);
   if (!partner) {
+    ST.spreadRoot.add(cell);
     indexOccurrenceSlots();
     setModel('cells', [{ group: cell, root: cell }]);
   }
@@ -64,6 +64,7 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
       Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() }, partner ? { project: partner.id } : {});
       cell.add(mesh);
       registry.get(partKey)?.meshes.push(mesh);
+      registry.get(partKey)?.shapes?.push(source.geom);
     }
   });
   if (missing.size) console.warn('no library mesh for', [...missing]);

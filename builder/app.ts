@@ -53,7 +53,6 @@ import { isPhaseSurfaceAvailable, projectSurfacePhase } from '../core/phase-surf
 import { mountShellHTML, setJourney } from '../core/primitives.js';
 import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
 import { builderRouteUrl, legacyAddressToHash, readBuilderRoute } from '../core/builder-route.js';
-import { applyBuildVisibility } from '../core/in-build.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
 import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
@@ -258,7 +257,7 @@ function setBuild(spec: BuildSpec | null): void {
   }
   if (pages().length) go(CURSOR_STATE.cur);
   else {
-    applyBuildVisibility();
+    showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     fitAll();
     if (ST.renderer) {
       syncCameraLayers(ST.camera);

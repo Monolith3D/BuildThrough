@@ -13,7 +13,7 @@ import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
 import { alignmentOf, chosenParts, currentBuild, generatorContext, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
-import { placementRefused } from './build-scene.js';
+import { standsOf } from './build-scene.js';
 import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
@@ -524,7 +524,7 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
 function memberOf(build: Build, project: BuildProject): BomMember {
   const { id, role, guide, partNames, config } = project, unlisted = bomExcludedMembers(guide), sets = alignmentOf(build, id)?.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
-    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: placementRefused(id) ? [] : chosenParts(build, project).filter(part => !unlisted.has(part)),
+    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: standsOf(build).refused.has(id) ? [] : chosenParts(build, project).filter(part => !unlisted.has(part)),
     geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, optional: build.projects.length > 1,
   };
 }

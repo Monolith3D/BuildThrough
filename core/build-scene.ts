@@ -1,24 +1,28 @@
 import * as THREE from 'three';
 import type { BuildConfig } from './build-lanes.js';
-import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, onPath, stageBuild, type Build, type BuildProject } from './build-projects.js';
+import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, onPath, pairKeeps, stageBuild, type Build, type BuildProject } from './build-projects.js';
 import { configureHides } from './configure-hidden.js';
-import { drawnAtChosenSize, sizedDatumBounds, sizedProject, sizingDocument, syncSizing } from './configure-sizing.js';
+import { sizedDatumBounds, sizedProject, sizingDocument, syncSizing } from './configure-sizing.js';
 import { copiesRevision } from './copies.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
 import { sizeMemberScene } from './parametric-scene.js';
+import { effectiveMatrixMm } from './placement.js';
 import { generatorReferenceBox } from './project-plugins.js';
 import { PROJECTS } from './projects.js';
-import { sizedScene } from './size-recipe.js';
+import { sizedScene, type Box3 } from './size-recipe.js';
+import type { BuilderRegistryEntry } from './state.js';
 import { GUIDE_STATE } from './state-guide.js';
+import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { occurrenceRegistryKey } from './util.js';
 
 type Axis = 'x' | 'y' | 'z';
-type Limits = { min: readonly number[]; max: readonly number[] };
-interface Span { axis: Axis; mid: number; delta: number }
-interface Stand { partner: string; shift: THREE.Matrix4; poses: THREE.Matrix4[] | null; span: Span | null }
-type BoxOf = (project: BuildProject, id: string, meshes: readonly THREE.Mesh[]) => Limits | null;
+interface Span { readonly axis: Axis; readonly mid: number; readonly delta: number }
+interface Link { partner: string; shift: THREE.Matrix4; poses: THREE.Matrix4[] | null; span: Span | null }
+export interface DatumSpanShift extends Span { readonly offsets: ReadonlyMap<string, number> }
+interface Stand { readonly frame: THREE.Matrix4; readonly poses: readonly THREE.Matrix4[] | null; readonly span: DatumSpanShift | null }
+interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly refused: ReadonlySet<string>; readonly problems: readonly { id: string; message: string }[] }
 const TOLERANCE_MM = 0.05;
 
 function transform(place: Place, size: Record<string, number>) {
@@ -33,38 +37,49 @@ export function placements(align: Alignment, choices: BuildConfig, size: Record<
   return (align.points ?? []).filter(p => matches(p.when, choices)).map(p => transform(p, size).multiply(inverse));
 }
 
-function boundsOf(meshes: readonly THREE.Mesh[], seated: boolean) {
-  const box = new THREE.Box3(), at = new THREE.Matrix4();
-  for (const { geometry, position, quaternion, scale, userData } of meshes) {
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
-    if (geometry.boundingBox) box.union(geometry.boundingBox.clone().applyMatrix4(at.compose(seated && userData.seat || position, seated && userData.baseQuat || quaternion, scale)));
+function boxAround(shapes: readonly (readonly [THREE.BufferGeometry, THREE.Matrix4])[]): Box3 | null {
+  const box = new THREE.Box3();
+  for (const [shape, at] of shapes) {
+    if (!shape.boundingBox) shape.computeBoundingBox();
+    if (shape.boundingBox) box.union(shape.boundingBox.clone().applyMatrix4(at));
   }
-  return box;
-}
-function limitsOf(meshes: readonly THREE.Mesh[], seated: boolean): Limits | null {
-  const box = boundsOf(meshes, seated);
   return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
 }
-function endMove(meshes: readonly THREE.Mesh[], { axis, mid, delta }: Span): number | null {
-  const box = boundsOf(meshes, true);
-  if (box.isEmpty()) return null;
-  if (box.min[axis] < mid - TOLERANCE_MM && box.max[axis] > mid + TOLERANCE_MM) throw new Error('A part crosses both ends.');
-  return (box.max[axis] <= mid + TOLERANCE_MM ? -1 : 1) * delta / 2;
+function boxAsLoaded(entry: BuilderRegistryEntry): Box3 | null {
+  if (!entry.shapes?.length) return null;
+  const at = new THREE.Matrix4().fromArray(effectiveMatrixMm(entry)).transpose();
+  return boxAround(entry.shapes.map(shape => [shape, at]));
+}
+const seatedBox = (meshes: readonly THREE.Mesh[]): Box3 | null =>
+  boxAround(meshes.map(({ geometry, position, quaternion, scale, userData }) => [geometry, new THREE.Matrix4().compose(userData.seat ?? position, userData.baseQuat ?? quaternion, scale)]));
+function endMove({ min, max }: Box3, { axis, mid, delta }: Span): number | null {
+  const low = min['xyz'.indexOf(axis)] as number, high = max['xyz'.indexOf(axis)] as number;
+  return low < mid - TOLERANCE_MM && high > mid + TOLERANCE_MM ? null : (high <= mid + TOLERANCE_MM ? -1 : 1) * delta / 2;
 }
 
-function standsIn(build: Build, boxOf: BoxOf) {
-  const known = new Map<string, Stand | null>(), point = (v: readonly number[]) => new THREE.Vector3().fromArray(v);
-  const read = (id: string): Stand | null => {
+function shownParts(build: Build, project: BuildProject): (key: string, entry: BuilderRegistryEntry) => boolean {
+  const keeps = pairKeeps(build, project.id), hides = configureHides(project), { excludedOccurrenceIds: excluded } = matrixExclusion(project.matrix, project.config);
+  return (key, entry) => { const part = entry.occId || key.replace(/^occ\|/, ''); return !entry.narrationOnly && keeps(part, entry) && !excluded.has(part) && !hides(key); };
+}
+
+function workOut(build: Build, sized: boolean): Stands {
+  const point = (v: readonly number[]) => new THREE.Vector3().fromArray(v), links = new Map<string, Link | null>(), guide = guideOf(build), stretched = sized ? sizedProject(build)?.id : undefined;
+  const boxOf = ({ id, registry, sizes, config }: BuildProject, part: string): Box3 | null => {
+    const entry = registry.get(occurrenceRegistryKey(part)), box = entry ? boxAsLoaded(entry) : null;
+    if (!entry || !box) return null;
+    return (sizes && sizedScene(sizes.recipe, config, build.size, other => other === part ? box : null)?.parts.get(part)?.box) ?? (id === stretched ? sizedDatumBounds(build, part, entry.path || '', box) : box);
+  };
+  const read = (id: string): Link | null => {
     const found = alignmentOf(build, id), project = build.projects.find(item => item.id === id);
     if (!found || !project) return null;
     const { align, partner } = found, { datum } = align;
     let shift = new THREE.Vector3(), span: Span | null = null;
     if (datum) {
-      const chosen = selectedOccurrenceIds(partner.matrix, partner.config), at = datum.occurrences.find(part => chosen.has(part)), part = at && partner.registry.get(occurrenceRegistryKey(at));
-      if (!part) throw new Error('The matching part is missing.');
-      const drawn = boxOf(partner, at, part.meshes);
-      if (!drawn) throw new Error('The matching part has no geometry.');
-      const from = new THREE.Box3(point(datum.min), point(datum.max)), to = new THREE.Box3(point(drawn.min), point(drawn.max)), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
+      const chosen = selectedOccurrenceIds(partner.matrix, partner.config), at = datum.occurrences.find(part => chosen.has(part));
+      if (!at || !partner.registry.has(occurrenceRegistryKey(at))) throw new Error('The matching part is missing.');
+      const box = boxOf(partner, at);
+      if (!box) throw new Error('The matching part has no geometry.');
+      const from = new THREE.Box3(point(datum.min), point(datum.max)), to = new THREE.Box3(point(box.min), point(box.max)), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
       shift = to.getCenter(new THREE.Vector3()).sub(mid);
       for (const axis of ['x', 'y', 'z'] as const) if (Math.abs(delta[axis]) > TOLERANCE_MM) {
         if (axis !== datum.span) throw new Error('The matching parts differ in size.');
@@ -81,48 +96,53 @@ function standsIn(build: Build, boxOf: BoxOf) {
     if (poses && !poses.length) throw new Error('No matching placement for this choice.');
     return { partner: partner.id, shift: new THREE.Matrix4().setPosition(shift), poses, span };
   };
-  const standOf = (id: string): Stand | null => {
-    if (!known.has(id)) known.set(id, read(id));
-    return known.get(id) ?? null;
+  const linkOf = (id: string): Link | null => {
+    if (!links.has(id)) links.set(id, read(id));
+    return links.get(id) ?? null;
   };
   const frameOf = (id: string, trail: readonly string[] = []): THREE.Matrix4 => {
     if (trail.includes(id)) throw new Error('Circular alignment between projects.');
-    const stand = standOf(id);
-    return stand ? worldOf(stand.partner, [...trail, id]).multiply(stand.shift) : new THREE.Matrix4();
+    const link = linkOf(id);
+    return link ? worldOf(link.partner, [...trail, id]).multiply(link.shift) : new THREE.Matrix4();
   };
   const worldOf = (id: string, trail: readonly string[] = []): THREE.Matrix4 => {
-    const frame = frameOf(id, trail), pose = standOf(id)?.poses?.[0];
+    const frame = frameOf(id, trail), pose = linkOf(id)?.poses?.[0];
     return pose ? frame.multiply(pose) : frame;
   };
-  const home = worldOf(guideOf(build).id).invert();
-  return { standOf, frameOf: (id: string) => home.clone().multiply(frameOf(id)) };
-}
-
-export interface DatumSpanShift {
-  readonly axis: Axis;
-  readonly mid: number;
-  readonly delta: number;
-  readonly offsets: ReadonlyMap<string, number>;
-}
-export function stepStands(build: Build) {
-  const sized = sizedProject(build), { standOf, frameOf } = standsIn(build, (project, id, meshes) => {
-    const live = () => limitsOf(meshes, project.role === 'guide') as { min: [number, number, number]; max: [number, number, number] } | null;
-    return project.id === sized?.id ? sizedDatumBounds(build, id, project.registry.get(occurrenceRegistryKey(id))?.path || '', live) : live();
-  });
-  return new Map(build.projects.map(project => {
-    const { id, registry } = project, stand = standOf(id), frame = frameOf(id), offsets = new Map<string, number>();
-    if (stand?.span) for (const part of chosenParts(build, project)) {
-      const move = endMove(registry.get(occurrenceRegistryKey(part))?.meshes ?? [], stand.span);
-      if (move !== null) offsets.set(part, move);
+  const standOf = (project: BuildProject): Stand => {
+    const { id, registry } = project, frame = worldOf(guide.id).invert().multiply(frameOf(id)), { poses = null, span = null } = linkOf(id) ?? {}, shows = poses && shownParts(build, project);
+    if (shows && ![...registry].some(([key, entry]) => entry.meshes.length && shows(key, entry))) throw new Error('No matching parts for this placement.');
+    return { frame, poses, span: span && { ...span, offsets: new Map(chosenParts(build, project).flatMap(part => {
+      const box = boxOf(project, part), move = box && endMove(box, span);
+      if (box && move === null) throw new Error('A part crosses both ends.');
+      return move === null ? [] : [[part, move] as const];
+    })) } };
+  };
+  const stands = new Map<string, Stand>(), refused = new Set<string>(), problems: { id: string; message: string }[] = [], partners = build.projects.filter(({ role, cell }) => role !== 'guide' && cell);
+  const settle = (project: BuildProject, dropped: readonly BuildProject[]) => {
+    try { stands.set(project.id, standOf(project)); }
+    catch (error) {
+      problems.push({ id: project.id, message: (error as Error).message });
+      for (const { id } of dropped) refused.add(id);
     }
-    return [id, { poses: stand?.poses?.map(pose => frame.clone().multiply(pose)) ?? [frame], ...(stand?.span ? { datumSpan: { ...stand.span, offsets } } : {}) }] as const;
-  }));
+  };
+  if (guide.cell && partners.length) settle(guide, partners);
+  if (stands.size) for (const project of partners) settle(project, [project]);
+  return { stands, refused, problems };
 }
 
-const problems: string[] = [], refused = new Set<string>(), placed = new Set<string>();
-let copies: THREE.Group[] = [], revision = 0, arranged: readonly unknown[] | null = null;
-export const placementProblems = (): string[] => [...problems];
-export const placementRefused = (id: string): boolean => refused.has(id);
+const ALONE: Stands = { stands: new Map(), refused: new Set(), problems: [] };
+let known: { of: readonly unknown[]; answer: Stands }[] = [];
+export function standsOf(build: Build, sized = true): Stands {
+  if (build.projects.length < 2) return ALONE;
+  const of = [JSON.stringify([build.choices, build.size, sized]), sizingDocument(), ...build.projects.flatMap(({ registry, matrix, sizes, cell }) => [registry, registry.size, matrix, sizes, cell])];
+  const kept = known.find(entry => entry.of.length === of.length && entry.of.every((value, i) => value === of[i])), answer = kept?.answer ?? workOut(build, sized);
+  if (!kept) known = [{ of, answer }, ...known.slice(0, 3)];
+  return answer;
+}
+export const placementProblems = (): string[] => standsOf(currentBuild()).problems.map(({ id, message }) => (PROJECTS[id]?.label || id) + ': ' + message);
+
+let copies: THREE.Group[] = [], pushed: THREE.Mesh[] = [], revision = 0, accompanied = false, arranged: readonly unknown[] | null = null;
 export const stageRevision = (): number => revision;
 
 function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: THREE.Object3D): void {
@@ -132,122 +152,103 @@ function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: TH
   parent.add(group);
   copies.push(group);
 }
-function seatParts(build: Build, project: BuildProject, attached: boolean): void {
-  const { id, registry, sizes, matrix, config } = project, hidden = build.hidden.get(id), hides = configureHides(project), paths = alignmentOf(build, id)?.align.paths, { excludedOccurrenceIds: excluded } = matrixExclusion(matrix, config);
+function seatParts(build: Build, project: BuildProject, onPages: boolean): void {
+  const { id, registry, sizes, config, drawnByGuide } = project, shows = shownParts(build, project);
   if (sizes) sizeMemberScene(id, registry, sizes.recipe, config, build.size);
   registry.forEach((entry, key) => {
-    const part = entry.occId || key.replace(/^occ\|/, ''), visible = !entry.narrationOnly && onPath(entry, paths) && !excluded.has(part) && !hidden?.has(part) && !hides(key) && !(attached && project.drawnByGuide?.has(part));
+    const visible = shows(key, entry) && !(onPages && drawnByGuide?.has(entry.occId ?? ''));
     for (const mesh of entry.meshes) {
       if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat);
       mesh.visible = visible;
     }
   });
 }
-function* freeStanding({ registry }: BuildProject, { axis, mid }: Span) {
-  for (const [key, entry] of registry) if ((entry.sceneAsset || entry.narrationOnly) && GUIDE_STATE.OPEN?.holds(key)) for (const meshes of entry.sceneAsset ? [entry.meshes] : entry.meshes.map(mesh => [mesh])) {
-    const box = boundsOf(meshes, true);
-    if (box.min[axis] >= mid - TOLERANCE_MM || box.max[axis] <= mid + TOLERANCE_MM) yield meshes;
-  }
+function seatGuide({ registry }: BuildProject, { span }: Stand): void {
+  if (!span) return;
+  const push = (meshes: readonly THREE.Mesh[], move: number | null) => {
+    if (move) for (const mesh of meshes) {
+      (mesh.userData.placedSeat = (mesh.userData.seat ?? mesh.position).clone())[span.axis] += move;
+      pushed.push(mesh);
+    }
+  };
+  span.offsets.forEach((move, part) => push(registry.get(occurrenceRegistryKey(part))?.meshes ?? [], move));
+  registry.forEach((entry, key) => {
+    if ((entry.sceneAsset || entry.narrationOnly) && GUIDE_STATE.OPEN?.holds(key)) for (const meshes of entry.sceneAsset ? [entry.meshes] : entry.meshes.map(mesh => [mesh])) {
+      const box = seatedBox(meshes);
+      push(meshes, box && endMove(box, span));
+    }
+  });
 }
-function arrangeGuide(build: Build, guide: BuildProject, stand: Stand, attached: boolean): void {
-  const { registry, cell } = guide, { span, poses } = stand, paths = alignmentOf(build, guide.id)?.align.paths;
-  if (span) for (const meshes of [...chosenParts(build, guide).map(part => registry.get(occurrenceRegistryKey(part))?.meshes ?? []), ...attached ? freeStanding(guide, span) : []]) {
-    const move = endMove(meshes, span) ?? 0;
-    for (const mesh of meshes) if (attached) mesh.userData.placedSeat = (mesh.userData.seat as THREE.Vector3).clone().setComponent('xyz'.indexOf(span.axis), (mesh.userData.seat as THREE.Vector3)[span.axis] + move); else mesh.position[span.axis] += move;
-  }
-  if (attached) return;
+const pushParts = ({ registry }: BuildProject, { span }: Stand): void => span?.offsets.forEach((move, part) => { for (const { position } of registry.get(occurrenceRegistryKey(part))?.meshes ?? []) position[span.axis] += move; });
+function arrangeGuide(build: Build, guide: BuildProject, stand: Stand): void {
+  const { id, registry, cell } = guide, { frame, poses } = stand, paths = alignmentOf(build, id)?.align.paths;
+  pushParts(guide, stand);
   if (paths) registry.forEach(entry => { if (!onPath(entry, paths)) for (const mesh of entry.meshes) mesh.visible = false; });
   if (!poses || poses.length < 2) return;
-  const meshes = [...registry.values()].flatMap(entry => entry.narrationOnly ? [] : entry.meshes).filter(mesh => mesh.visible), [first, ...rest] = poses as [THREE.Matrix4, ...THREE.Matrix4[]], back = first.clone().invert();
-  if (!meshes.length) throw new Error('No matching parts for this placement.');
-  for (const pose of rest) drawCopy(meshes, back.clone().multiply(pose), cell as THREE.Object3D);
+  const meshes = [...registry.values()].flatMap(entry => entry.narrationOnly ? [] : entry.meshes).filter(mesh => mesh.visible);
+  for (const pose of poses.slice(1)) drawCopy(meshes, frame.clone().multiply(pose), cell as THREE.Object3D);
 }
-function arrangePartner(build: Build, project: BuildProject, stand: Stand | null, frame: THREE.Matrix4): void {
-  const { registry } = project, cell = project.cell as THREE.Object3D;
-  if (stand?.span) for (const part of chosenParts(build, project)) {
-    const meshes = registry.get(occurrenceRegistryKey(part))?.meshes ?? [], move = endMove(meshes, stand.span) ?? 0;
-    for (const mesh of meshes) mesh.position[stand.span.axis] += move;
-  }
+function arrangePartner(partner: BuildProject, stand: Stand, frame: THREE.Matrix4): void {
+  const cell = partner.cell as THREE.Object3D, { poses } = stand;
+  pushParts(partner, stand);
   frame.decompose(cell.position, cell.quaternion, cell.scale);
-  if (!stand?.poses) return;
-  const meshes = [...registry.values()].flatMap(entry => entry.meshes).filter(mesh => mesh.visible);
-  if (!meshes.length) throw new Error('No matching parts for this placement.');
-  for (const pose of stand.poses) drawCopy(meshes, pose, cell);
+  if (!poses) return;
+  const meshes = [...partner.registry.values()].flatMap(entry => entry.meshes).filter(mesh => mesh.visible);
+  for (const pose of poses) drawCopy(meshes, pose, cell);
   for (const mesh of meshes) mesh.visible = false;
 }
 
-type Refuse = (project: BuildProject, error: unknown, dropped: readonly BuildProject[]) => void;
-function arrange(build: Build, attached: boolean, sized: boolean, refuse: Refuse = () => undefined): void {
-  const guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), shown = new Set(partners.filter(({ cell }) => cell?.visible));
-  placed.clear();
+function arrange(build: Build, onPages: boolean, sized: boolean): void {
+  const guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), attached = onPages && build.pairs.some(({ assemble }) => assemble?.length), { stands } = standsOf(build, sized), own = stands.get(guide.id);
   for (const group of copies) group.removeFromParent();
+  for (const { userData } of pushed) delete userData.placedSeat;
   copies = [];
-  for (const project of partners) {
-    (project.cell as THREE.Object3D).visible = false;
-    seatParts(build, project, attached);
-  }
+  pushed = [];
+  for (const project of partners) seatParts(build, project, onPages);
   syncSizing(build, sized);
-  if (!root || !partners.length) return;
-  guide.registry.forEach(entry => { for (const mesh of entry.meshes) delete mesh.userData.placedSeat; });
-  let stands: ReturnType<typeof standsIn>;
-  try {
-    stands = standsIn(build, (project, _, meshes) => limitsOf(meshes, project === guide && (attached || !sized)));
-    const stand = stands.standOf(guide.id);
-    if (stand) arrangeGuide(build, guide, stand, attached);
-  } catch (error) {
-    guide.registry.forEach(entry => { for (const mesh of entry.meshes) delete mesh.userData.placedSeat; });
-    refuse(guide, error, partners);
-    return;
-  }
+  if (!root) return;
+  if (own && onPages) seatGuide(guide, own);
+  else if (own) arrangeGuide(build, guide, own);
   const base = attached ? new THREE.Matrix4() : new THREE.Matrix4().compose(root.position, new THREE.Quaternion(), root.scale);
-  for (const project of partners) if (!attached || project.role !== 'out') {
-    const cell = project.cell as THREE.Object3D;
+  for (const project of partners) {
+    const cell = project.cell as THREE.Object3D, stand = stands.get(project.id);
+    if (!onPages) cell.visible = !!stand;
+    if (!stand || (onPages && project.role === 'out')) continue;
     (attached ? root : root.parent)?.add(cell);
-    try {
-      arrangePartner(build, project, stands.standOf(project.id), base.clone().multiply(stands.frameOf(project.id)));
-      placed.add(project.id);
-      cell.visible = !attached || project.role === 'view' || shown.has(project);
-    } catch (error) { refuse(project, error, [project]); }
+    arrangePartner(project, stand, base.clone().multiply(stand.frame));
   }
 }
 
-export function rearrange(): void {
-  arranged = null;
-  problems.length = 0;
-  refused.clear();
-}
+export const rearrange = (): void => { arranged = null; };
 export function arrangeConfigure(sized: boolean): void {
-  const build = currentBuild();
   rearrange();
   for (const { fixed, cell } of allPartners()) if (fixed) cell?.removeFromParent();
-  arrange(build, false, sized, ({ id }, error, dropped) => {
-    if (!drawnAtChosenSize(build)) return;
-    for (const project of dropped) refused.add(project.id);
-    problems.push((PROJECTS[id]?.label || id) + ': ' + (error as Error).message);
-  });
+  arrange(currentBuild(), false, sized);
 }
+const drawnSized = (build: Build): boolean => sizedProject(build)?.role === 'context';
 export function arrangePages(): void {
-  const inputs = [MODEL_STATE.cells?.[0]?.group, sizingDocument(), copiesRevision()];
-  if (!allPartners().length || arranged?.every((input, i) => input === inputs[i])) return;
-  const build = stageBuild(), attached = build.pairs.some(({ assemble }) => assemble?.length);
-  revision++;
-  arrange(build, attached, sizedProject(build)?.role === 'context');
+  const partners = allPartners(), inputs = [MODEL_STATE.cells?.[0]?.group, MATRIX_STATE.MAT, partners, sizingDocument(), copiesRevision()];
+  if (arranged?.every((input, i) => input === inputs[i])) return;
+  const build = stageBuild();
+  if (partners.length || accompanied) revision++;
+  arrange(build, true, drawnSized(build));
   arranged = inputs;
+  accompanied = partners.length > 0;
 }
 
 export interface PageContext { readonly partners: ReadonlySet<string>; readonly replaced: ReadonlySet<string>; readonly seated: boolean }
 export function pageContext(shows: (key: string) => boolean): PageContext {
   const partners = new Set<string>(), replaced = new Set<string>();
-  if (!allPartners().some(({ role }) => role === 'context')) return { partners, replaced, seated: false };
-  const build = stageBuild(), guide = guideOf(build).id;
-  for (const { id, role } of build.projects) if (role === 'context' && placed.has(id)) {
-    const standIns = [...pairEffects(build.pairs.filter(({ projects }) => projects.includes(id)), build.choices).get(guide) ?? []].map(occurrenceRegistryKey);
+  if (!allPartners().length) return { partners, replaced, seated: false };
+  const build = stageBuild(), guide = guideOf(build).id, { stands } = standsOf(build, drawnSized(build)), beside = alignmentOf(build, guide)?.partner;
+  for (const { id, role } of build.projects) if (stands.has(id) && (role === 'view' || role === 'context')) {
+    const standIns = role === 'view' ? [] : [...pairEffects(build.pairs.filter(({ projects }) => projects.includes(id)), build.choices).get(guide) ?? []].map(occurrenceRegistryKey);
     if (standIns.length && !standIns.some(shows)) continue;
     partners.add(id);
     for (const key of standIns) replaced.add(key);
   }
-  return { partners, replaced, seated: partners.has(alignmentOf(build, guide)?.partner.id ?? '') };
+  return { partners, replaced, seated: beside?.role === 'context' && partners.has(beside.id) };
 }
 export function showPartners({ partners }: PageContext): void {
-  for (const { id, role, cell } of allPartners()) if (cell) cell.visible = placed.has(id) && (role === 'view' || partners.has(id));
+  for (const { id, cell } of allPartners()) if (cell) cell.visible = partners.has(id);
 }

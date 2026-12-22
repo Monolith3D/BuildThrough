@@ -2,7 +2,7 @@ import { bundleLacksData, fetchData, staticBundleId } from '../data-transport.js
 import type { MATRIX_STATE } from '../state-matrix.js';
 import type { Guide } from '../guide.js';
 import { currentProjectKey, type PROJECT_STATE } from '../state-project.js';
-import { cfgCode, occurrenceRegistryKey } from '../util.js';
+import { cfgCode } from '../util.js';
 import { themePrefixed, buildFileStem } from '../build-file-stem.js';
 import { THEME } from '../theme.js';
 import { bomItemInSource, bomLists, itemDisplayName, manifestParts } from '../bom.js';
@@ -12,13 +12,13 @@ import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
 import { sizedProject, sizingBaselineMm, sizingDocument, type SizingDocument } from '../configure-sizing.js';
 import { at, must } from '../checked.js';
-import { alignmentOf, currentBuild, guideOf, onPath, type Build, type BuildProject } from '../build-projects.js';
-import { matrixTabs, resolveBuildConfig, type BuildConfig } from '../build-lanes.js';
-import { matrixExclusion, selectedMatrixRows } from '../matrix-selection-domain.js';
-import { configureHides, wholeBuildTab } from '../configure-hidden.js';
-import { stepStands, type DatumSpanShift } from '../build-scene.js';
+import { currentBuild, guideOf, type BuildProject } from '../build-projects.js';
+import { resolveBuildConfig } from '../build-lanes.js';
+import { selectedMatrixRows } from '../matrix-selection-domain.js';
+import { hiddenParts, type ConfigureHidden } from '../configure-hidden.js';
+import { standsOf, type DatumSpanShift } from '../build-scene.js';
 import { stepAdapterFor } from './adapters/index.js';
-import { configureHidden, RECIPE_LINK, type ConfigureHidden, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
+import { RECIPE_LINK, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
 import { sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type Matrix16, type RailPart, type StepSource } from './assembler.js';
 import { IDENTITY16, multiply, toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
@@ -252,17 +252,6 @@ export function missingFromStats(stats: AssemblyStats, parts: readonly { name: s
 const isIdentity16 = (m: Matrix16): boolean => m.every((v, i) => Math.abs(v - at(IDENTITY16, i)) <= 1e-12);
 const applyPose = (pose: Matrix16, m: Matrix16): number[] => isIdentity16(pose) ? [...m] : multiply(pose, m);
 const transformPoint = (m: Matrix16, p: readonly number[]): number[] => [0, 4, 8].map(r => at(m, r) * at(p, 0) + at(m, r + 1) * at(p, 1) + at(m, r + 2) * at(p, 2) + at(m, r + 3));
-function hiddenParts(build: Build, { id, matrix, registry, guide }: BuildProject, config: BuildConfig, parts: readonly ManifestPart[]): ConfigureHidden {
-  const { excludedOccurrenceIds: excluded } = matrixExclusion(matrix, config), pairHidden = build.hidden.get(id), paths = alignmentOf(build, id)?.align.paths, hides = configureHides({ guide, registry }, wholeBuildTab(matrixTabs(matrix)));
-  const outOfBuild = new Set<string>(), hidden = new Set<string>();
-  for (const part of parts) if (part.occId) {
-    const out = !onPath(part, paths) || !!pairHidden?.has(part.occId) || excluded.has(part.occId);
-    if (out) outOfBuild.add(part.occId);
-    if (out || hides(occurrenceRegistryKey(part.occId))) hidden.add(part.occId);
-  }
-  for (const { key } of guide?.drawn ?? []) if (hides(key)) hidden.add(key);
-  return { outOfBuild, hidden };
-}
 const axisIndexOf = (axis: 'x' | 'y' | 'z') => axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
 const spanDeltaFor = (span: DatumSpanShift | undefined, id: string | readonly string[] | undefined, pt: readonly number[] | undefined): number => {
   if (!span) return 0;
@@ -327,7 +316,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
     for (const { occId, comp } of parts) if (occId && !names.has(occId)) names.set(occId, nameOf(comp, occId));
     return Object.freeze({
       project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, ownGantry, gantrySize, sizing: id === sized?.id ? sizingDocument() : null,
-      build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(ownGantry ? hiddenParts(build, project, config, parts) : configureHidden(config, guide, parts.map(part => part.occId), matrix)),
+      build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(hiddenParts(build, { ...project, config }, parts)),
       unlisted: new Set(parts.map(part => part.occId).filter(occId => !bomLists(occId, bom))), parts: Object.freeze([...parts]), guide, smartObjects: project.smartObjects, groupNames: partNames?.groups ? Object.freeze({ ...partNames.groups }) : undefined,
       recipeVersion: askedVersion || ds.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? names.get(occId) : undefined) ?? nameOf(comp, occId),
     });
@@ -335,13 +324,12 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   const contexts = projects.map(contextOf), lead = contexts[projects.indexOf(guideOf(build))];
   if (!lead || contexts.includes(null)) return null;
   if (!ownGantry) return lead;
-  let stands: ReturnType<typeof stepStands> | null = null, alignmentError: string | undefined;
-  try { stands = stepStands(build); } catch (error) { alignmentError = error instanceof Error ? error.message : String(error); }
+  const { stands, problems: [problem] } = standsOf(build);
   const members = (contexts as StepAssemblyContext[]).map(context => {
-    const { poses = [], datumSpan } = stands?.get(context.project) ?? {};
-    return Object.freeze({ context, poses: Object.freeze(poses.map(pose => Object.freeze(toRowMajorClean(pose)))), ...(datumSpan ? { datumSpan } : {}) });
+    const stand = stands.get(context.project), poses = stand ? stand.poses?.map(pose => stand.frame.clone().multiply(pose)) ?? [stand.frame] : [];
+    return Object.freeze({ context, poses: Object.freeze(poses.map(pose => Object.freeze(toRowMajorClean(pose)))), ...(stand?.span ? { datumSpan: stand.span } : {}) });
   });
-  return Object.freeze({ ...lead, members: Object.freeze(members), ...(alignmentError ? { alignmentError } : {}) });
+  return Object.freeze({ ...lead, members: Object.freeze(members), ...(problem ? { alignmentError: problem.message } : {}) });
 }
 const runAdapterManifest = async (mc: StepAssemblyContext): Promise<StepManifest> => mc.adapter.manifest({ ...mc, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await fetchSmartObjects(mc.base), fetchJson: path => fetchJson(path, true) });
 

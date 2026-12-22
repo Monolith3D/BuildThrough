@@ -50,7 +50,7 @@ export interface SizedProject { dataset: DatasetRow; matrix: BuildMatrix | null;
 interface SizingEngine {
   plan(doc: SizingDocument, size: GantrySize, project: SizedProject): SizedScene;
   beltLengths(doc: SizingDocument, size: GantrySize, project: SizedProject): GantryBeltLengths;
-  datumBounds?(doc: SizingDocument, size: GantrySize, project: SizedProject, occId: string, path: string, baseBox: () => DatumBounds | null): DatumBounds | null;
+  datumBounds(doc: SizingDocument, size: GantrySize, project: SizedProject, occId: string, path: string, asLoaded: DatumBounds): DatumBounds | null;
   needsSizingAtBaseline?(project: SizedProject): boolean;
 }
 let engine: SizingEngine | null = null;
@@ -152,12 +152,9 @@ export function gantryBeltAnswer(): GantryBeltLengths | { unavailable: string } 
 }
 
 let sized: { key: string; scene: SizedScene; boxKey: string; guide: boolean } | null = null;
-export const drawnAtChosenSize = (build: Build) => !!sized || !engine || isBaselineSize(chosenGantrySize(build));
-
-export function sizedDatumBounds(build: Build, occId: string, path: string, baseBox: () => DatumBounds | null): DatumBounds | null {
+export function sizedDatumBounds(build: Build, occId: string, path: string, asLoaded: DatumBounds): DatumBounds {
   const size = chosenGantrySize(build), project = sizedProject(build);
-  if (!engine?.datumBounds || !sizingDoc || !size || !project) return baseBox();
-  return engine.datumBounds(sizingDoc, size, engineProject(project), occId, path, sized ? () => null : baseBox) ?? baseBox();
+  return (sizingDoc && size && project && engine?.datumBounds(sizingDoc, size, engineProject(project), occId, path, asLoaded)) || asLoaded;
 }
 export function configureSizingBoxKey() { return sized ? sized.boxKey : ''; }
 

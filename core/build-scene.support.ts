@@ -6,6 +6,7 @@ import type { Vec } from './guide.js';
 import type { MatrixDocument } from './matrix-document.js';
 import type { PairMatrix } from './pairs.js';
 import type { SizeRecipe } from './size-recipe.js';
+import type { BuilderRegistryEntry } from './state.js';
 import { datasetRow, listGuide, loadedProject, type DeepPartial } from './state-doubles.support.ts';
 
 const THREE = await import('three');
@@ -55,6 +56,7 @@ export function boxPart(id: string, [min, max]: [min: Vec, max: Vec]): Mesh {
   mesh.userData = { partKey: 'occ|' + id, cellVi: 0, seat: mesh.position.clone() };
   return mesh;
 }
+export const matrixAt = ([min, max]: [min: Vec, max: Vec], per = 1): number[] => [1, 0, 0, (min[0] + max[0]) / 2 / per, 0, 1, 0, (min[1] + max[1]) / 2 / per, 0, 0, 1, (min[2] + max[2]) / 2 / per, 0, 0, 0, 1];
 
 export function openBuild(guide: string, { sides, pairs, size = {} }: World): (id: string) => BuildProject {
   ST.spreadRoot = new THREE.Group();
@@ -73,7 +75,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
     const registry: LoadedProject['registry'] = new Map(Object.entries(boxes).map(([part, box]) => {
       const mesh = boxPart(part, box);
       cell.add(mesh);
-      return ['occ|' + part, { meshes: [mesh], name: part, comp: part, occId: part, path: paths?.[part] ?? id }];
+      return ['occ|' + part, { meshes: [mesh], shapes: [mesh.geometry], name: part, comp: part, occId: part, path: paths?.[part] ?? id, m: matrixAt(box, 10) }];
     })), shown = listGuide({ hidden: [{ parts: names(hidden) }], unlisted: names(unlisted) });
     ST.spreadRoot.add(cell);
     if (id !== guide) return [loadedProject(id, { ds, registry, cell, matrix, guide: shown, bom, partNames, sizes, geometryMeta, manifest, ...more })];
@@ -103,7 +105,15 @@ export function configure(sized = true): void {
   setSurfaces('configOn', sized);
   applyCanonicalConfigureState();
 }
-export const partOf = ({ registry }: Pick<LoadedProject, 'registry'>, id: string): Mesh => must(registry.get('occ|' + id)?.meshes[0], id);
+export const beamSizing: NonNullable<Parameters<typeof import('./configure-sizing.js').registerSizingEngine>[0]> = {
+  plan(_doc, { x }, project) {
+    const { position, scale } = partOf(project, 'beam');
+    return { errors: [], write() { scale.x = x / 100; position.y += x - 100; return String(x); }, undo() { scale.x = 1; position.y -= x - 100; } };
+  },
+  datumBounds: (_doc, { x }, _project, id, _path, { min, max }) => id === 'beam' ? { min: [min[0] * x / 100, min[1] + x - 100, min[2]], max: [max[0] * x / 100, max[1] + x - 100, max[2]] } : null,
+  beltLengths() { throw new Error('no belt'); },
+};
+export const partOf = ({ registry }: { registry: ReadonlyMap<string, BuilderRegistryEntry> }, id: string): Mesh => must(registry.get('occ|' + id)?.meshes[0], id);
 export const parts = (): Mesh[] => { const found: Mesh[] = []; ST.spreadRoot.traverseVisible(node => { if (node instanceof THREE.Mesh) found.push(node as Mesh); }); return found; };
 
 export function drawnFrom(id: string): string[] {
