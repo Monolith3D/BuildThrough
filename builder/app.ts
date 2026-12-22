@@ -818,7 +818,7 @@ loadDataset(loader, {
     const base = PROJECT_STATE.DS?.base || '';
     await Promise.all([
       loadProjectIntroduction(isPhaseSurfaceAvailable('builder.introduction', project), base),
-      loadProjectPrimer(base, async () => {
+      loadProjectPrimer(isPhaseSurfaceAvailable('builder.primer', project), base, async () => {
         if (!MATRIX_STATE.MAT && PROJECT_STATE.DS?.matrix) {
           try {
             await loadMatrix();

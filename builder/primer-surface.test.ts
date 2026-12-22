@@ -17,7 +17,7 @@ const served = (body: unknown): typeof fetch => () => Promise.resolve(new Respon
 
 const loaded = (): { title: string } | null => BUILDER_DOCS_STATE.PRIMER;
 
-async function boot(codes: string[]): Promise<number> {
+async function boot(codes: string[], available = true): Promise<number> {
   setMatrix('MAT', null);
   setBuilderDocs('PRIMER', null);
   let loads = 0;
@@ -27,7 +27,7 @@ async function boot(codes: string[]): Promise<number> {
   };
   const warn = console.warn;
   console.warn = () => {};
-  try { await loadProjectPrimer('variants/projects/demo', ensureMatrix, served(primer(codes))); }
+  try { await loadProjectPrimer(available, 'variants/projects/demo', ensureMatrix, served(primer(codes))); }
   finally { console.warn = warn; }
   return loads;
 }
@@ -37,4 +37,12 @@ test('a primer is checked against a matrix that loads only after boot asks for i
   assert.equal(loaded(), null, 'a "when" code the matrix lacks keeps the page away');
   await boot(['4']);
   assert.equal(loaded()?.title, 'Before you build', 'a valid primer loads');
+});
+
+test('a project with the page switched off never asks for its file', async () => {
+  let asked = 0;
+  setBuilderDocs('PRIMER', null);
+  await loadProjectPrimer(false, 'variants/projects/demo', () => Promise.resolve(null), () => { asked++; return served(primer(['4']))(''); });
+  assert.equal(asked, 0);
+  assert.equal(loaded(), null);
 });
