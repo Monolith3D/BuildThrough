@@ -1,3 +1,5 @@
+import { screwRunMs, type ScrewThread } from './motion-progress.js';
+
 interface SlotTrack {
   channel?: unknown;
   target?: unknown;
@@ -8,6 +10,7 @@ interface SlotTrack {
   mid?: unknown;
   pivot?: unknown;
   pivotFrame?: unknown;
+  behaviors?: { thread?: ScrewThread } | undefined;
 }
 export interface SlotExtent { lo: number; hi: number }
 interface SlotPartTiming {
@@ -19,7 +22,13 @@ interface SlotPartTiming {
 
 const finite = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 const trackStart = (track: SlotTrack) => Math.max(0, finite(track.startMs, 0));
-const trackEnd = (track: SlotTrack) => trackStart(track) + Math.max(1, finite(track.durationMs, 1));
+export function trackRunMs(track: SlotTrack, furtherMm = 0): number {
+  const own = Math.max(1, finite(track.durationMs, 1)), thread = track.behaviors?.thread;
+  if (!thread || !Array.isArray(track.from) || !Array.isArray(track.to)) return own;
+  const from = track.from as number[];
+  return screwRunMs(own, Math.hypot(...(track.to as number[]).map((v, i) => v - (from[i] ?? 0))) + furtherMm, thread);
+}
+export const trackEnd = (track: SlotTrack) => trackStart(track) + trackRunMs(track);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function trackChangesPlacement(track: SlotTrack, tracks: readonly SlotTrack[]): boolean {

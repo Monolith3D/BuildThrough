@@ -14,7 +14,7 @@ import { dimensionCode } from './dimensions.js';
 
 export const clone = <T>(o: T): T => structuredClone(o);
 export { kelvinRGB } from './environment.js';
-export { ease, screwProgress, screwTimeSplit } from './motion-progress.js';
+export { ease } from './motion-progress.js';
 
 export const sani3 = (s: unknown) => String(s || '').replace(/\s/g, '_').replace(/[\[\]\.:\/]/g, '');
 const occurrenceKeys = new Map<string, string>();

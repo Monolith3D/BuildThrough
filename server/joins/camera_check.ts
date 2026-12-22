@@ -1,7 +1,7 @@
 import { isCheckedSample, type Seat } from './project.ts';
 import { numAt } from '../checked.ts';
 import type { CopyContext } from './copy.ts';
-import { groupMemberIndex, sampleTimelineRecordState, sampleTimelineState, visitTimelineStages, type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep } from '../../core/stage-timeline.js';
+import { groupMemberIndex, playedDurationMs, sampleTimelineRecordState, sampleTimelineState, visitTimelineStages, type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep } from '../../core/stage-timeline.js';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import type { Box, Vec3 } from './vec.ts';
 import { boxCorners, builderCamera, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
@@ -248,7 +248,7 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
       const rot = viewTurn(view);
       const zoom = view.z ?? 1;
       const ownFlat = view.projection === 'orthographic';
-      const dur = r.segment.durationMs ?? 500;
+      const dur = playedDurationMs(r);
       const moments = cover ? [0, dur] : [0, dur / 2, dur];
       const lastIdx = moments.length - 1;
       const states: (TimelineState | undefined)[] = new Array<TimelineState | undefined>(moments.length);

@@ -6,7 +6,7 @@ import { at } from './checked.js';
 import { playbackParticipantLeaders, playbackParticipantSlots } from './playback-ordering.js';
 import { ancestorsOf, effPose, functionalParticipantKey, movingParts } from './instance.js';
 import { magazineQueuePlan, safeMagazineStagger } from './magazine-motion.js';
-import { partMotionExtent, slotPartEnd, staggerSlotOffsets, unionExtent, type SlotExtent } from './stagger-slots.js';
+import { partMotionExtent, slotPartEnd, staggerSlotOffsets, trackRunMs, unionExtent, type SlotExtent } from './stagger-slots.js';
 import { activeBuild, logicalBuildPaths, playbackVariant, variantInBuild } from './sequence.js';
 import { stepHasResolvedFaceHighlights } from './scoped-operations.js';
 import { sequenceSmartObjects, smartObjectTarget, smartStepStateTiming, timelineRecord, timelineRecordTracks, timelineTrackBehavior } from './stage-timeline.js';
@@ -30,6 +30,7 @@ export interface PlaybackPartPlan {
   start: number;
   duration: number;
   stagger: number;
+  feed?: number;
   screw?: boolean;
   offset?: number;
   begin?: number;
@@ -291,13 +292,29 @@ export function compilePlaybackStep(index: number): CompiledPlaybackStep {
   const slots = playbackBuildSlots(step, bundles);
   const movers = movingParts(step);
   const moverSet = new Set(movers);
-  const motionFor = (key: string, cv: number) => {
+  const magazinePlans = buildMagazinePlans(step, S0, S1, poses0, poses1, slots, bundles);
+  const queueOf = (key: string, slot: number, cv: number) => {
+    let group = ancestorsOf(key).find(id => magazinePlans.has(id));
+    if (!group) {
+      const owner = bundles.find(i => (i.set || i.xf) && i.targets && isMagazineBundle(i.behaviors) && i.targets.some(t => baseKey(t) === key));
+      if (owner) {
+        const planId = bundlePlanId(owner);
+        if (magazinePlans.has(planId)) group = planId;
+      }
+    }
+    const plan = group ? magazinePlans.get(group)?.get(cv) : undefined;
+    const order = plan?.orderBySlot.get(slot), interval = plan?.intervalBySlot.get(slot), offset = plan?.offsetBySlot.get(slot);
+    return group && plan && order != null && interval && offset != null ? { group, plan, order, interval, offset } : null;
+  };
+  const motionFor = (key: string, slot: number, cv: number) => {
     const tracks = playbackTimelineTracks(record, key, cv);
     const owned = new Set(tracks);
     const trans = new Set(tracks.filter(t => t.channel === 'translation'));
     const bundle = bundles.find(i => i.tracks.some(t => trans.has(t))) || bundles.find(i => i.tracks.some(t => owned.has(t))) || (!record ? bundles.find(i => transformMembers(i.target, new Set([key])).includes(key)) : null) || null;
-    const duration = bundle?.durationMs || dur;
-    return { bundle, start: bundle?.startMs || 0, duration, stagger: safeMagazineStagger(duration, Math.max(0, Number(bundle?.behaviors.staggerMs) || 0), isMagazineBundle(bundle?.behaviors)) };
+    const duration = bundle?.durationMs || dur, stagger = safeMagazineStagger(duration, Math.max(0, Number(bundle?.behaviors.staggerMs) || 0), isMagazineBundle(bundle?.behaviors));
+    const queue = stagger > 0 ? queueOf(key, slot, cv) : null, behind = queue ? queue.offset - queue.order * queue.plan.gap : 0;
+    const run = Math.max(duration, ...[...trans].filter(t => t.behaviors?.thread).map(t => trackRunMs(t, behind)));
+    return { bundle, queue, start: bundle?.startMs || 0, duration, run, stagger };
   };
   const timelineTargets = timelineRecordTracks(record).map(t => t.target);
   const isScrew = (key: string, cv: number) => {
@@ -306,7 +323,6 @@ export function compilePlaybackStep(index: number): CompiledPlaybackStep {
     if (scoped) targets.push(scoped);
     return timelineTrackBehavior(sequence, index, targets).screwIn === true;
   };
-  const magazinePlans = buildMagazinePlans(step, S0, S1, poses0, poses1, slots, bundles);
   const cells: Record<string, PlaybackCellPlan> = {};
   const stag = Math.max(0, ...bundles.map(b => safeMagazineStagger(b.durationMs, Math.max(0, Number(b.behaviors.staggerMs) || 0), isMagazineBundle(b.behaviors))));
   slots.forEach((cellSlots, cv) => {
@@ -318,8 +334,8 @@ export function compilePlaybackStep(index: number): CompiledPlaybackStep {
     const extentOf = new Map<string, SlotExtent>();
     cellSlots.forEach((slot, key) => {
       if (!MODEL_STATE.registry.get(key) || !moverSet.has(key)) return;
-      const timing = motionFor(key, cv);
-      const extent = partMotionExtent(playbackTimelineTracks(record, key, cv), timing.start, timing.duration);
+      const timing = motionFor(key, slot, cv);
+      const extent = partMotionExtent(playbackTimelineTracks(record, key, cv), timing.start, timing.run);
       const pool = pools.get(timing.bundle) || { extents: new Map<number, SlotExtent>(), count: 0 };
       pool.extents.set(slot, unionExtent(pool.extents.get(slot), extent));
       pool.count = Math.max(pool.count, slot + 1);
@@ -339,44 +355,32 @@ export function compilePlaybackStep(index: number): CompiledPlaybackStep {
     cellSlots.forEach((slot, key) => {
       const entry = MODEL_STATE.registry.get(key);
       if (!entry || !moverSet.has(key)) return;
-      const timing = motionFor(key, cv);
+      const timing = motionFor(key, slot, cv);
       const offset = slotOffset(timing, slot);
       const start = timing.start + offset;
       const p0 = effPose(S0, key, cv, poses0);
       const p1 = effPose(S1, key, cv, poses1);
       const dist = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
-      const part: PlaybackPartPlan = { slot, start, duration: timing.duration, stagger: timing.stagger };
+      const part: PlaybackPartPlan = { slot, start, duration: timing.run, stagger: timing.stagger };
       if (offset !== slot * timing.stagger) part.offset = offset;
       const extent = extentOf.get(key);
       if (extent && offset + extent.lo < start) part.begin = offset + extent.lo;
-      if (extent && offset + extent.hi > start + timing.duration) part.end = offset + extent.hi;
+      if (extent && offset + extent.hi > start + timing.run) part.end = offset + extent.hi;
       if (isScrew(key, cv) && dist > 1e-3) part.screw = true;
-      let group = ancestorsOf(key).find(id => magazinePlans.has(id));
-      if (!group) {
-        const owner = bundles.find(i => (i.set || i.xf) && i.targets && isMagazineBundle(i.behaviors) && i.targets.some(t => baseKey(t) === key));
-        if (owner) {
-          const planId = bundlePlanId(owner);
-          if (magazinePlans.has(planId)) group = planId;
-        }
-      }
-      if (group && dist > 1e-3 && timing.stagger > 0) {
-        const plan = magazinePlans.get(group)?.get(cv);
-        const order = plan?.orderBySlot.get(slot);
-        const interval = plan?.intervalBySlot.get(slot);
-        const off = plan?.offsetBySlot.get(slot);
-        if (plan && order != null && interval && off != null) {
-          part.spreadGroup = group;
-          part.spread = plan.gap;
-          part.spreadBase = plan.base;
-          part.spreadStart = timing.start + slotOffset(timing, plan.base);
-          part.spreadOrder = order;
-          part.spreadOffset = off;
-          part.spreadMin = interval.min;
-          part.spreadMax = interval.max;
-        }
+      if (timing.queue && dist > 1e-3) {
+        const { group, plan, order, interval, offset: behind } = timing.queue;
+        part.spreadGroup = group;
+        part.feed = timing.duration;
+        part.spread = plan.gap;
+        part.spreadBase = plan.base;
+        part.spreadStart = timing.start + slotOffset(timing, plan.base);
+        part.spreadOrder = order;
+        part.spreadOffset = behind;
+        part.spreadMin = interval.min;
+        part.spreadMax = interval.max;
       }
       parts[key] = part;
-      if (entry.meshes.length && (visibleStart.has(key) || visibleFinish.has(key))) span = Math.max(span, slotPartEnd(part, start, timing.duration));
+      if (entry.meshes.length && (visibleStart.has(key) || visibleFinish.has(key))) span = Math.max(span, slotPartEnd(part, start, timing.run));
     });
     if (record) for (const item of sequenceSmartObjects(sequence)) {
       if (item.stageId !== record.stageId) continue;

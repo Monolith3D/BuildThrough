@@ -6,7 +6,8 @@ import type { CameraView } from './view-link.js';
 import type { PhaseName } from './primitives.js';
 import { at, must } from './checked.js';
 import { isRecord } from './doc-check.js';
-import { ease, screwProgress } from './motion-progress.js';
+import { ease, screwProgress, type ScrewThread } from './motion-progress.js';
+import { trackEnd, trackRunMs } from './stagger-slots.js';
 import { contextGeneratorByKind, isContextGeneratorKind } from './project-plugins.js';
 import { NARRATION_DUPLICATE_TARGET_PREFIX, narrationDuplicateTarget } from './narration-identity.js';
 export { NARRATION_DUPLICATE_TARGET_PREFIX, narrationDuplicateTarget } from './narration-identity.js';
@@ -33,6 +34,7 @@ export interface TrackBehaviors {
   progress?: 'linear' | 'smooth' | 'screw';
   feed?: boolean;
   screwIn?: boolean;
+  thread?: ScrewThread;
   magazine?: boolean;
   staggerMs?: number;
   spreadMm?: number;
@@ -373,7 +375,7 @@ let pivotResolver: ((frame: PivotFrame) => number[] | null) | null = null;
 export function setTimelinePivotResolver(resolve: ((frame: PivotFrame) => number[] | null) | null) {
   pivotResolver = resolve;
 }
-const trackPivot = (track: Pick<TimelineTrack, 'pivot' | 'pivotFrame'>): Vector => {
+export const trackPivot = (track: Pick<TimelineTrack, 'pivot' | 'pivotFrame'>): Vector => {
   const resolved = track.pivotFrame && pivotResolver ? pivotResolver(track.pivotFrame) : null;
   return resolved ? vec3(resolved) : vec3(track.pivot);
 };
@@ -936,6 +938,7 @@ const progress = (item: Pick<TimelineTrack, 'startMs' | 'durationMs'> | null | u
 
 interface CompiledSampleTrack {
   progress?: TrackBehaviors['progress'];
+  thread?: ScrewThread;
   target: string;
   channel: string;
   startMs: number;
@@ -957,11 +960,11 @@ function compiledSampleRecord(record: TimelineRecord, expand: VisibilityExpander
   const cached = timelineSampleCache.get(record);
   if (cached) return cached;
   const vis = record.segment.visibility || {}, tracks = sortTracks(timelineRecordTracks(record)).map(t => ({
-    target: t.target, channel: t.channel, startMs: Math.max(0, number(t.startMs, 0)), durationMs: Math.max(1, number(t.durationMs, 1)),
+    target: t.target, channel: t.channel, startMs: Math.max(0, number(t.startMs, 0)), durationMs: trackRunMs(t),
     from: t.channel === 'rotation' ? quat(t.from) : vec3(t.from), to: t.channel === 'rotation' ? quat(t.to) : vec3(t.to),
-    ...(t.channel === 'rotation' && t.mid != null ? { mid: quat(t.mid) } : {}), pivot: vec3(t.pivot), ...(t.behaviors?.progress ? { progress: t.behaviors.progress } : {}), ...(t.pivotFrame ? { pivotFrame: t.pivotFrame } : {})
+    ...(t.channel === 'rotation' && t.mid != null ? { mid: quat(t.mid) } : {}), pivot: vec3(t.pivot), ...(t.behaviors?.progress ? { progress: t.behaviors.progress } : {}), ...(t.behaviors?.thread ? { thread: t.behaviors.thread } : {}), ...(t.pivotFrame ? { pivotFrame: t.pivotFrame } : {})
   }));
-  const compiled = { span: segmentDurationMs(record.segment), reveal: unique(vis.reveal).flatMap(k => expand(k, record.segment.stepKey)), hide: unique(vis.hide).flatMap(k => expand(k, record.segment.stepKey)), tracks };
+  const compiled = { span: playedDurationMs(record), reveal: unique(vis.reveal).flatMap(k => expand(k, record.segment.stepKey)), hide: unique(vis.hide).flatMap(k => expand(k, record.segment.stepKey)), tracks };
   timelineSampleCache.set(record, compiled);
   return compiled;
 }
@@ -981,7 +984,7 @@ export function sampleTimelineRecordState(record: TimelineRecord, timeMs: number
     let p = progress(track, t);
     if (track.channel === 'translation') {
       if (track.progress === 'smooth') p = ease(p);
-      else if (track.progress === 'screw') p = screwProgress(p, Math.hypot(...track.to.map((v, i) => v - at(track.from, i))));
+      else if (track.progress === 'screw') p = screwProgress(p, Math.hypot(...track.to.map((v, i) => v - at(track.from, i))), track.thread);
       state.pose[track.target] = track.from.map((v, i) => lerp(v, at(track.to, i), p));
     } else if (track.channel === 'rotation') {
       state.rotation[track.target] = rotationAt(track, p);
@@ -991,6 +994,7 @@ export function sampleTimelineRecordState(record: TimelineRecord, timeMs: number
   return state;
 }
 export const segmentDurationMs = (segment: { durationMs?: unknown } | null | undefined) => Math.max(1, number(segment?.durationMs, 500));
+export const playedDurationMs = (record: TimelineRecord) => Math.max(segmentDurationMs(record.segment), ...timelineRecordTracks(record).filter(t => t.behaviors?.thread).map(trackEnd));
 export function hydrateTimelineRuntime(seq: TimelineSequence, options: { mode?: 'reader' | 'authoring' } = {}) {
   if (!sequenceUsesStageTimelines(seq)) return seq;
   if (options.mode === 'reader') readerTimelines.add(seq); else if (options.mode === 'authoring') readerTimelines.delete(seq);
@@ -1017,7 +1021,7 @@ const timelineUnitQuaternion = (value: unknown) => timelineFiniteVector(value, 4
 const SLUG_ID_RE = /^[A-Za-z0-9_~-]+$/;
 const FIELDS = {
   track: ['id', 'target', 'channel', 'startMs', 'durationMs', 'from', 'to', 'mid', 'pivot', 'pivotFrame', 'behaviors', 'set', 'setName', 'calloutOwner', 'xf', 'slotSet'],
-  trackBehavior: ['screwIn', 'magazine', 'staggerMs', 'spreadMm', 'participantOrder', 'manualOrder', 'progress', 'feed'],
+  trackBehavior: ['screwIn', 'thread', 'magazine', 'staggerMs', 'spreadMm', 'participantOrder', 'manualOrder', 'progress', 'feed'],
   narrationDup: ['id', 'sourceTarget', 'createdAtStepKey', 'copies', 'offset', 'columns', 'rowOffset', 'slot', 'destinations', 'standsFor', 'kind', 'clip', 'buildCells'],
   smartObject: ['id', 'kind', 'descriptor', 'initialState', 'stepStates', 'represents', 'context', 'role', 'buildCells'],
   stage: ['version', 'id', 'label', 'initial', 'segments', 'motionModel', 'narrationDuplicates', 'smartObjects'],
@@ -1108,19 +1112,21 @@ export function validateStageTimelineSequence(seq: unknown) {
         quatCheck(track.to, tp + '.to');
         if (track.mid != null) quatCheck(track.mid, tp + '.mid');
         vec(track.pivot, 3, tp + '.pivot');
-        if (track.pivotFrame != null && strict(track.pivotFrame, ['target', 'point'], tp + '.pivotFrame')) {
-          if (!nonEmpty(track.pivotFrame.target)) fail(tp + '.pivotFrame.target must be non-empty');
-          vec(track.pivotFrame.point, 3, tp + '.pivotFrame.point');
-        }
       } else {
-        check([[track.mid != null, tp + '.mid is for a rotation'], [track.pivotFrame != null, tp + '.pivotFrame is for a rotation']]);
+        check([[track.mid != null, tp + '.mid is for a rotation'], [track.pivotFrame != null && !(isRecord(track.behaviors) && track.behaviors.thread), tp + '.pivotFrame is for a rotation or a thread']]);
         vec(track.from, 3, tp + '.from');
         vec(track.to, 3, tp + '.to');
+      }
+      if (track.pivotFrame != null && strict(track.pivotFrame, ['target', 'point'], tp + '.pivotFrame')) {
+        if (!nonEmpty(track.pivotFrame.target)) fail(tp + '.pivotFrame.target must be non-empty');
+        vec(track.pivotFrame.point, 3, tp + '.pivotFrame.point');
       }
       if (track.behaviors != null && strict(track.behaviors, FIELDS.trackBehavior, tp + '.behaviors')) {
         const bp = tp + '.behaviors';
         boolFields(track.behaviors, ['screwIn', 'magazine', 'feed', 'manualOrder'], bp);
         if ('progress' in track.behaviors && (!['linear', 'smooth', 'screw'].includes(String(track.behaviors.progress)) || track.channel !== 'translation')) fail(bp + '.progress is linear, smooth or screw on a translation');
+        const thread = track.behaviors.thread;
+        if (thread !== undefined && (!isRecord(thread) || Object.keys(thread).sort().join() !== 'pitchMm,travelMm' || !Object.values(thread).every(v => isFiniteNum(v) && v > 0) || track.channel !== 'translation' || track.behaviors.screwIn !== true)) fail(bp + '.thread is {pitchMm, travelMm}, both positive, on a screwIn translation');
         nonNeg(track.behaviors, 'staggerMs', bp);
         nonNeg(track.behaviors, 'spreadMm', bp);
         if ('participantOrder' in track.behaviors) stringList(track.behaviors.participantOrder, bp + '.participantOrder');
@@ -1354,7 +1360,7 @@ export function validateStageTimelineSequence(seq: unknown) {
         const xfId = String(cast.xf);
         const merged = xfBehaviors.get(xfId) || {};
         for (const [k, val] of Object.entries((cast.behaviors as Record<string, unknown>) || {})) {
-          if (k === 'participantOrder' || k === 'feed') continue;
+          if (k === 'participantOrder' || k === 'feed' || k === 'thread') continue;
           if (k in merged && !same(merged[k], val)) {
             if (k === 'screwIn') xfScrewConflicts.add(xfId);
             else fail(prefix + ' linked transform ' + xfId + ' has conflicting ' + k + ' values across its tracks; one transform means one behavior');

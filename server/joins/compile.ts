@@ -825,7 +825,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                   }
                   if (ar.length) activeRot = ar.join(';');
                 }
-                parts.push(`${op.key}\x01${op.join}\x01${op.input}\x01${op.sub}\x01${op.kind}\x01${op.screw ? 1 : 0}\x01${op.returns ? 1 : 0}\x01${op.phases.length}\x01${op.frame.join(',')}\x01${unitLabel}\x01${op.movers.join(',')}\x01${op.stack ? `${op.stack.screw}|${op.stack.order.join(',')}|${op.stack.unstaged?.join(',') ?? ''}` : ''}\x01${ph.kind}|${ph.from.offset.join(',')}|${ph.to.offset.join(',')}|${ph.from.angle}|${ph.to.angle}|${ph.from.fromStart?.join(',') ?? ''}|${ph.to.fromStart?.join(',') ?? ''}|${ph.screwIn ? 1 : 0}\x01${activeRot}`);
+                parts.push(`${op.key}\x01${op.join}\x01${op.input}\x01${op.sub}\x01${op.kind}\x01${op.screw ? 1 : 0}\x01${op.returns ? 1 : 0}\x01${op.phases.length}\x01${op.frame.join(',')}\x01${unitLabel}\x01${op.movers.join(',')}\x01${op.stack ? `${op.stack.screw}|${op.stack.order.join(',')}|${op.stack.unstaged?.join(',') ?? ''}` : ''}\x01${ph.kind}|${ph.from.offset.join(',')}|${ph.to.offset.join(',')}|${ph.from.angle}|${ph.to.angle}|${ph.from.fromStart?.join(',') ?? ''}|${ph.to.fromStart?.join(',') ?? ''}|${ph.screwIn ? 1 : 0}|${ph.thread ? `${ph.thread.pitchMm},${ph.thread.travelMm}` : ''}\x01${activeRot}`);
               }
             }
             cacheKey = parts.join('\x02');
@@ -896,7 +896,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 const train = trains.get(stackKeyOf(op));
                 const id = train ? `${beatKey}_copies_${train.pieces[0] ?? ''}` : `${beatKey}_${op.input}_${op.stack.screw}`;
                 const spreadMm = train ? 0 : literalOf(byId.get(op.join)?.inputs?.[op.input]?.how.spread) ?? STACK_SPREAD_MM;
-                const behaviors: Json = { magazine: true, spreadMm, staggerMs: beatMs, manualOrder: true, participantOrder: (train ? train.pieces : op.stack.order).map(key), ...(op.screw ? { screwIn: true } : {}) };
+                const behaviors: Json = { magazine: true, spreadMm, staggerMs: beatMs, manualOrder: true, participantOrder: (train ? train.pieces : op.stack.order).map(key), ...(op.screw ? { screwIn: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}) };
                 const from = r3((train ? undefined : op.stack.unstaged) ?? ph.from.offset);
                 for (const p of op.movers) {
                   tracks.push({ id: `t_${beatKey}_${p}`, target: key(p), channel: 'translation', startMs: 0, durationMs: beatMs, from, to: r3(ph.to.offset), behaviors: { ...behaviors }, xf: `xf_${id}`, set: `mg_${id}`, ...(labelsOf[String(op.input)] ? { setName: singularName(labelsOf[String(op.input)] as string) } : {}), slot: 0 });
@@ -912,12 +912,13 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
                 : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
               const isFeed = (stepTeaching?.feed?.[String(op.input)] ?? 0) > move.phase;
+              const thread = move.at === undefined ? ph.thread : undefined, about = thread ? op.hinge : null;
               const suffix = move.at === undefined ? '' : `_input${op.input}_phase${move.phase}`;
               const startMs = (move.at ?? 0) * beatMs;
               for (const p of op.movers) {
                 if (ph.kind === 'line' || len(sub(ph.to.offset, ph.from.offset)) > 1e-6) {
-                  const behaviors = timing.behaviors || ph.screwIn || isFeed ? { ...(timing.behaviors ?? {}), ...(ph.screwIn ? { screwIn: true } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
-                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
+                  const behaviors = timing.behaviors || ph.screwIn || isFeed ? { ...(timing.behaviors ?? {}), ...(ph.screwIn ? { screwIn: true, ...(thread ? { thread } : {}) } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
+                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...(about ? { pivot: r3(about.origin), pivotFrame: { target: key(about.part), point: r3(about.local) } } : {}), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
                   setOffset(p, ph.to.offset);
                   beatOffsets.push([p, ph.to.offset]);
                 }
@@ -1001,7 +1002,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       for (const { part, entries } of byTrack.values()) if (entries.length >= 2) {
         const byValue = new Map<string, SampleModel[]>();
         for (const { track: t, samples: ss } of entries) {
-          const list = into(byValue, JSON.stringify([t.channel, t.from, t.to, t.mid ?? null, t.pivot ?? null, t.startMs, t.durationMs]), () => []);
+          const list = into(byValue, JSON.stringify([t.channel, t.from, t.to, t.mid ?? null, t.pivot ?? null, t.startMs, t.durationMs, t.behaviors?.['thread'] ?? null]), () => []);
           for (const sm of ss) list.push(sm);
         }
         addSource(part, byValue);

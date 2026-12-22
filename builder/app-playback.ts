@@ -85,7 +85,7 @@ function launchManualUnit(unit: HighlightUnit | undefined, dir: number): boolean
   PLAYER_STATE.manualJobs.push({
     step: CURSOR_STATE.cur, keys: playbackMagazinePeerKeys(CURSOR_STATE.cur, CURSOR_STATE.previewVariant, unit.keys),
     highlightKeys: [...unit.keys], win: [unit.win[0], unit.win[1]], name: unit.name,
-    dir: dir < 0 ? -1 : 1, t0: performance.now(), dur: Math.max(1, T.dur || ((unit.win[1] - unit.win[0]) || 600)),
+    dir: dir < 0 ? -1 : 1, t0: performance.now(), dur: Math.max(1, T.dur || ((unit.win[1] - unit.win[0]) || 600), ...unit.keys.map(key => T.partPlan(CURSOR_STATE.previewVariant ?? 0, key)?.duration ?? 0)),
   });
   setProgress((dir < 0 ? unit.win[0] : unit.win[1]) / sp, { render: false });
   tickManualJobs();

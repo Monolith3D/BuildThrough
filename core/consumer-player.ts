@@ -19,9 +19,10 @@ import { activeBuild, applyBuildVisibility, meshInBuild, playbackVariant, varian
 import { applyPlaybackRuntimeRow, playbackFrameState, playbackSlotOffset, playbackTimelineFrame, playbackUsesTimelineTranslation } from './playback-runtime.js';
 import type { PlaybackMagazinePlan } from './playback-runtime.js';
 import { compilePlaybackStep, playbackTimelineTracks } from './playback-plan.js';
-import { slotPartEnd } from './stagger-slots.js';
+import type { ScrewThread } from './motion-progress.js';
+import { slotPartEnd, trackRunMs } from './stagger-slots.js';
 import { buildOverrides, clamp, inCell, inVar, meshOpacity, visIn } from './util.js';
-import { sampleTimelineState, timelineRecord } from './stage-timeline.js';
+import { playedDurationMs, sampleTimelineState, timelineRecord, trackPivot } from './stage-timeline.js';
 import type { TimelineRecord, TimelineState, TimelineStep } from './stage-timeline.js';
 
 type Vector3Tuple = readonly [number, number, number];
@@ -39,6 +40,7 @@ interface CellPartPlan {
   offset?: number;
   begin?: number;
   end?: number;
+  feed?: number;
   screw?: boolean;
   spreadGroup?: string;
   spread?: number;
@@ -103,6 +105,8 @@ interface ConsumerRenderRecord {
   scheduled: boolean;
   rotates: boolean;
   screw: boolean;
+  thread?: ScrewThread | undefined;
+  threadPivot?: (() => readonly number[]) | undefined;
   screwPhases?: import('./playback-runtime.js').PlaybackRuntimeRow['screwPhases'];
   magazine: PlaybackMagazinePlan | null;
   dynamic: boolean;
@@ -120,6 +124,7 @@ interface ConsumerRenderPlan {
   dynamicRecords: ConsumerRenderRecord[];
   allMeshes: THREE.Mesh[];
   samplesTimeline: boolean;
+  playedMs: number;
 }
 
 function finiteNumber(v: unknown, fallback = 0) {
@@ -277,21 +282,23 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
       const screw = (part?.screw === true || tracks.some(track => track.behaviors?.screwIn === true)) && dist > 1e-3;
       const magazine = part && part.spreadGroup && finiteNumber(part.spread, 0) > 0 && dist > 1e-3 ? {
         groupStart: finiteNumber(part.spreadStart, T.delay),
+        ...(part.feed !== undefined ? { feed: part.feed } : {}),
         order: finiteNumber(part.spreadOrder, 0),
         gap: finiteNumber(part.spread, 0),
         stagedOffset: finiteNumber(part.spreadOffset, finiteNumber(part.spreadOrder, 0) * finiteNumber(part.spread, 0)),
       } : null;
       const translations = tracks.filter(t => t.channel === 'translation');
+      const threaded = translations.find(t => t.behaviors?.thread), pivoted = threaded?.pivotFrame ? threaded : undefined;
       const timeOrigin = start - Math.min(...translations.map(t => t.startMs));
-      const screwPhases = scheduled ? translations.filter(t => t.behaviors?.screwIn === true).map(t => ({ startMs: timeOrigin + t.startMs, durationMs: t.durationMs, from: t.from as Vector3Tuple, to: t.to as Vector3Tuple })) : undefined;
-      records.push({ entry, key, mesh, cv, seat, p0, p1, dx, dy, dz, dist, part, start, duration, stagger, slotOffset: playbackSlotOffset(part), scheduled, rotates, screw, screwPhases, magazine, dynamic: dist > 1e-3 || scheduled || rotates });
+      const screwPhases = scheduled ? translations.filter(t => t.behaviors?.screwIn === true).map(t => ({ startMs: timeOrigin + t.startMs, durationMs: trackRunMs(t), from: t.from as Vector3Tuple, to: t.to as Vector3Tuple, thread: t.behaviors?.thread })) : undefined;
+      records.push({ entry, key, mesh, cv, seat, p0, p1, dx, dy, dz, dist, part, start, duration, stagger, slotOffset: playbackSlotOffset(part), scheduled, rotates, screw, thread: threaded?.behaviors?.thread, threadPivot: pivoted && (() => trackPivot(pivoted)), screwPhases, magazine, dynamic: dist > 1e-3 || scheduled || rotates });
     });
   });
   if (buildMeshIndex) consumerMeshIndexCache = { registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), meshes: allMeshes };
   const ordered = [...records.filter(record => !record.smart), ...records.filter(record => !!record.smart)];
   records.length = 0;
   records.push(...ordered);
-  const plan: ConsumerRenderPlan = { timing: T, registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), context, previewVariant: variant, records, dynamicRecords: records.filter(record => record.dynamic), allMeshes, samplesTimeline: records.some(record => record.scheduled || record.rotates) };
+  const plan: ConsumerRenderPlan = { timing: T, registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), context, previewVariant: variant, records, dynamicRecords: records.filter(record => record.dynamic), allMeshes, samplesTimeline: records.some(record => record.scheduled || record.rotates), playedMs: timeline ? playedDurationMs(timeline) : T.dur };
   const bucket = cachedByTiming || new Map<string, { registry: typeof MODEL_STATE.registry; registryRevision: number; plan: ConsumerRenderPlan }>();
   bucket.set(cacheKey, { registry: MODEL_STATE.registry, registryRevision, plan });
   if (!cachedByTiming) consumerRenderPlanCache.set(T, bucket);
@@ -355,7 +362,7 @@ export function applyConsumerState(i: number, prog: number): ConsumerRenderPlan 
   const timeline = timelineRecord(sequence, i);
   const plan = consumerRenderPlan(T, timeline);
   const entry = playbackFrameState(T.S0);
-  const timelineAt: TimelineAt = plan.samplesTimeline ? playbackTimelineFrame(tt, T.dur, time => playbackFrameState(sampleTimelineState(sequence, i, time))) : () => entry;
+  const timelineAt: TimelineAt = plan.samplesTimeline ? playbackTimelineFrame(tt, plan.playedMs, time => playbackFrameState(sampleTimelineState(sequence, i, time))) : () => entry;
   const variant = playbackVariant();
   const entrance = !ST.fitPass && variant != null && !!T.cellPlan(variant)?.entrance;
   const entD = entrance ? entranceDisplacement() : 0;
@@ -388,7 +395,7 @@ export function applyConsumerMotionJobs(i: number, jobs: ConsumerMotionJob[] | n
     const win = job.win || [0, T.dur];
     const local = clamp(Number(job.q) || 0, 0, 1);
     const tt = win[0] + local * (win[1] - win[0] || T.dur);
-    const timelineAt = playbackTimelineFrame(tt, T.dur, time => playbackFrameState(sampleTimelineState(sequence, i, time)));
+    const timelineAt = playbackTimelineFrame(tt, plan.playedMs, time => playbackFrameState(sampleTimelineState(sequence, i, time)));
     plan.records.forEach(record => {
       if (keys.has(record.key) && record.mesh.visible) {
         applyConsumerRenderRecord(record, tt, timelineAt, entD, _cEnR);

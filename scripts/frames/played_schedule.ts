@@ -29,6 +29,7 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
   const {consumerStepTiming,applyConsumerState}=await import('./core/consumer-player.js');
   const {playbackTimelineTracks}=await import('./core/playback-plan.js');
   const {timelineRecord}=await import('./core/stage-timeline.js');
+  const {trackRunMs}=await import('./core/stagger-slots.js');
   const turns=t=>t.mid!=null||JSON.stringify(t.from)!==JSON.stringify(t.to),steps=[];
   for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){
     const timing=consumerStepTiming(index),plan=applyConsumerState(index,0),record=timelineRecord(SEQUENCE_STATE.SEQ,index),rows=[];
@@ -37,10 +38,10 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
       const tracks=playbackTimelineTracks(record,r.key,r.cv),lead=tracks.find(t=>t.set)||tracks[0]||{};
       const set=lead.set||r.key,pool=lead.xf?'xf|'+lead.xf:'set|'+set,staggered=tracks.some(t=>Number(t.behaviors&&t.behaviors.staggerMs)>0);
       const offset=typeof r.slotOffset==='number'?r.slotOffset:0,row=(channel,start,duration)=>rows.push({key:r.key,set,pool,staggered,channel,start,duration});
-      if(r.scheduled)tracks.forEach(t=>{if(t.channel==='translation'&&turns(t))row('translation',(+t.startMs||0)+offset,+t.durationMs||timing.dur);});
+      if(r.scheduled)tracks.forEach(t=>{if(t.channel==='translation'&&turns(t))row('translation',(+t.startMs||0)+offset,trackRunMs(t));});
       else if(r.dist>1e-3)row('translation',r.start,r.duration);
       if(r.magazine&&r.magazine.order>0&&r.start>r.magazine.groupStart)row('feed',r.magazine.groupStart,r.start-r.magazine.groupStart);
-      if(r.rotates)tracks.forEach(t=>{if(t.channel==='rotation'&&turns(t))row('rotation',(+t.startMs||0)+offset,+t.durationMs||1);});
+      if(r.rotates)tracks.forEach(t=>{if(t.channel==='rotation'&&turns(t))row('rotation',(+t.startMs||0)+offset,trackRunMs(t));});
     }
     steps.push({index,key:SEQUENCE_STATE.SEQ.steps[index].key||'',span:timing.span,rows});
   }

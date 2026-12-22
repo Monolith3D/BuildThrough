@@ -171,6 +171,11 @@ test('validation failures',()=>{
   // test, so it is written past the type on purpose.
   (at(firstStage(malformedBehavior).segments,0).behaviors as Record<string,unknown>).order='pin';
   assert.ok(validateStageTimelineSequence(malformedBehavior).some(error=>error.includes('.behaviors.order must be list[str]')),'malformed behavior arrays cannot reach runtime hydration');
+  for(const [behaviors,good] of [[{screwIn:true,thread:{pitchMm:0.5,travelMm:3}},true],[{thread:{pitchMm:0.5,travelMm:3}},false],[{screwIn:true,thread:{pitchMm:0,travelMm:3}},false],[{screwIn:true,thread:{pitchMm:0.5}},false]] as const){
+    const threaded=structuredClone(stored);
+    at(at(firstStage(threaded).segments,0).tracks,0).behaviors=behaviors as never;
+    assert.equal(validateStageTimelineSequence(threaded).some(error=>error.includes('.behaviors.thread is')),!good,JSON.stringify(behaviors));
+  }
   const duplicateStep=structuredClone(stored);
   duplicateStep.steps.push({...duplicateStep.steps[0]});
   assert.ok(validateStageTimelineSequence(duplicateStep).some(error=>error.includes('steps keys must be unique')),'durable step keys are unique');

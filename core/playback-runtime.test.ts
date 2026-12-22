@@ -70,6 +70,38 @@ test('the Builder derives scheduled drive windows from native phase tracks',asyn
 });
 
 
+test('known threads take the time their turns need, one screw after the other, and a unit goes round its thread',async()=>{
+  const {ST}=await import('./state.js'),{SEQUENCE_STATE}=await import('./state-sequence.js'),{MODEL_STATE}=await import('./state-model.js'),{setSurfaces}=await import('./state-surfaces.js'),{setMatrix}=await import('./state-matrix.js'),{setPlayer}=await import('./state-player.js'),{indexOccurrenceSlots}=await import('./instance.js'),{hydrateTimelineRuntime}=await import('./stage-timeline.js'),{applyConsumerState}=await import('./consumer-player.js'),{compilePlaybackStep}=await import('./playback-plan.js');
+  const parts=Object.fromEntries((['bolt_a','bolt_b','shaft','clip'] as const).map(name=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,5),new THREE.MeshBasicMaterial());Object.assign(mesh.userData,{cellVi:0,geometryMeshIndex:0,seat:new THREE.Vector3(name==='clip'?10:0,0,0)});return ['occ|'+name,mesh];}));
+  const keys=Object.keys(parts);
+  ST.spreadRoot=new THREE.Group();ST.spreadRoot.add(...Object.values(parts));ST._ucM4=new THREE.Matrix4();ST._logicalBuildPaths=null;ST.fitPass=true;
+  setSurfaces('configOn',false);setSurfaces('introScene',false);setMatrix('MAT',null);setPlayer('unison',null);
+  setModel('registry',new Map(keys.map(key=>[key,{name:key,vi:0,members:new Set([0]),meshes:[parts[key]]}])) as never);setModel('variants',[{vi:0,vkey:'test',label:'test'}] as never);setModel('BUILD',{variants:new Set([0]),keep:new Set(keys),config:{}} as never);setModel('VIEW_BUILD',null);
+  const thread={pitchMm:0.8,travelMm:4},line=(name:string,more:object)=>({id:name,target:'occ|'+name,channel:'translation',startMs:0,durationMs:500,from:[0,0,20],to:[0,0,0],...more});
+  const bolts=['bolt_a','bolt_b'].map(name=>line(name,{xf:'bolts',slot:0,behaviors:{magazine:true,spreadMm:6,staggerMs:500,screwIn:true,thread}}));
+  const unit=['shaft','clip'].map(name=>line(name,{slot:0,pivot:[0,0,0],pivotFrame:{target:'occ|shaft',point:[0,0,0]},behaviors:{screwIn:true,thread}}));
+  const deep=['bolt_a','bolt_b'].map(name=>line(name,{from:[0,0,4],xf:'deep',slot:0,behaviors:{magazine:true,spreadMm:6,staggerMs:500,screwIn:true,thread:{pitchMm:0.8,travelMm:40}}}));
+  const segment=(stepKey:string,tracks:object[])=>({kind:'step',stepKey,durationMs:500,bridgeBefore:{kind:'bridge',durationMs:0,visibility:{reveal:[],hide:[]},tracks:[]},tracks,visibility:{reveal:[],hide:[]},behaviors:{},focusEffective:[]});
+  const seq={timelineVersion:1,groups:[],roleGroup:{},stageOrder:['chapter'],steps:['bolts','unit','deep'].map(key=>({key,id:key,stageId:'chapter'})),stageTimelines:{chapter:{version:1,id:'chapter',label:'Chapter',initial:{visible:keys,pose:Object.fromEntries(keys.map(key=>[key,[0,0,20]])),rotation:{},rotationPivot:{}},segments:[segment('bolts',bolts),segment('unit',unit),segment('deep',deep)]}}} as unknown as import('./stage-timeline.js').TimelineSequence;
+  hydrateTimelineRuntime(seq);setSequence('SEQ',seq as never);setSequence('seqRev',(SEQUENCE_STATE.seqRev||0)+1);assert.ok(MODEL_STATE.registry);indexOccurrenceSlots(MODEL_STATE.registry);
+  const [first,second]=['occ|bolt_a','occ|bolt_b'].map(key=>compilePlaybackStep(0).motion.cells['0']?.parts[key]);
+  assert.ok(first&&second);
+  assert.equal(first.duration,1500,'5 turns at 250 ms and the approach');
+  assert.equal(second.start,1500,'the next screw waits for the one before');
+  assert.equal(compilePlaybackStep(0).motion.cells['0']?.span,3000);
+  assert.equal(compilePlaybackStep(1).motion.cells['0']?.span,1500);
+  assert.deepEqual(['occ|bolt_a','occ|bolt_b'].map(key=>compilePlaybackStep(2).motion.cells['0']?.parts[key]?.duration),[1250,2750],'a screw that waits 5 mm behind another in the same thread gets the time for those turns too');
+  const shaft=parts['occ|shaft'],clip=parts['occ|clip'];
+  assert.ok(shaft&&clip);
+  applyConsumerState(1,1-125/1500);
+  const about=new THREE.Vector3(0,0,1).applyQuaternion(shaft.quaternion);
+  assert.ok(Math.abs(about.z-1)<1e-9&&Math.abs(shaft.position.x)<1e-6&&Math.abs(shaft.position.z-0.4)<1e-6,'the shaft is half a pitch from its seat, on its own axis');
+  assert.ok(Math.abs(clip.position.x+10)<1e-6&&Math.abs(clip.position.z-0.4)<1e-6,'the clip beside it is half a turn round the shaft');
+  assert.ok(clip.quaternion.angleTo(shaft.quaternion)<1e-6,'and turned with it');
+  applyConsumerState(1,1);
+  assert.ok(clip.position.distanceTo(new THREE.Vector3(10,0,0))<1e-6&&clip.quaternion.angleTo(new THREE.Quaternion())<1e-6,'it lands in its place');
+});
+
 test('queued driving keeps the existing slow stroke length after its feeder advances',async()=>{
   const {samplePlaybackRuntimeRow}=await import('./playback-runtime.js');
   for(const sign of [-1,1]){

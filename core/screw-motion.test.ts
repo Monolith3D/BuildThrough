@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 
-const { SCREW_MIN_PHASE, SCREW_TURNS }=await import('./constants.js');
+const { SCREW_TURN_MS, screwRunMs, screwTimeSplit }=await import('./motion-progress.js');
 const { rightHandScrewMotion }=await import('./playback-runtime.js');
 const { at }=await import('./checked.js');
 
 const EPS=1e-9;
 const near=(actual: number,expected: number,message: string)=>assert.ok(Math.abs(actual-expected)<EPS,`${message}: expected ${expected}, got ${actual}`);
-const motion=(ptime: number,travel: [number,number,number])=>{
+const motion=(ptime: number,travel: [number,number,number],thread?: { pitchMm: number; travelMm: number })=>{
   const dist=Math.hypot(...travel);
-  return rightHandScrewMotion(ptime,travel[0],travel[1],travel[2],dist);
+  return rightHandScrewMotion(ptime,travel[0],travel[1],travel[2],dist,undefined,thread);
 };
 
 test('the right-hand axis follows authored installation travel', () => {
@@ -46,11 +46,30 @@ test('installation reads clockwise from the screw-head side', () => {
   assert.ok(reverseScreenY>0,'back-out reads counterclockwise from the screw-head side');
 });
 
-test('a landed screw ends on an exact whole turn', () => {
+test('a screw without a known thread turns once over its last 5 mm in its own 500 ms', () => {
   const landed=motion(1,[0,0,20]);
-  near(landed.angle,SCREW_TURNS*2*Math.PI,'a landed screw ends on an exact whole turn with no orientation residue');
-  assert.equal(SCREW_TURNS,1,'one visible turn avoids six-fold socket-head temporal aliasing');
-  assert.ok(SCREW_MIN_PHASE>=0.5,'the threaded phase owns at least half of the authored duration');
-  const maxDegreesPerFrame=(SCREW_TURNS*360)/(500*SCREW_MIN_PHASE/1000)/60;
-  assert.ok(maxDegreesPerFrame<30,'a 500 ms screw step stays below the 30 degree per-frame alias limit at 60 fps');
+  near(landed.angle,2*Math.PI,'a landed screw ends on an exact whole turn with no orientation residue');
+  assert.equal(motion(screwTimeSplit(20)??1,[0,0,20]).angle<EPS,true,'nothing turns before the last 5 mm');
+  assert.equal(SCREW_TURN_MS/(1-(screwTimeSplit(200)??0)),500,'the longest approach still fits the 500 ms step');
+});
+
+test('a known thread turns at its own pitch from where the threads meet to the seat', () => {
+  const thread={ pitchMm: 0.8, travelMm: 10 }, dist=30, travel: [number,number,number]=[0,0,dist], turns=13;
+  near(motion(1,travel,thread).angle,turns*2*Math.PI,'10 mm of 0.8 pitch lands on 13 whole turns');
+  const meets=screwTimeSplit(dist,thread)??0;
+  near(motion(meets,travel,thread).angle,0,'the approach does not turn');
+  near((1-motion(meets,travel,thread).progress)*dist,turns*0.8,'turning starts less than one pitch before the threads meet');
+  for(const pt of [meets+0.1,0.5,0.9]){
+    const m=motion(pt,travel,thread);
+    near((m.angle/(2*Math.PI)+(1-m.progress)*dist/0.8),turns,'one turn moves the screw by one pitch');
+  }
+});
+
+test('a turning part stays below the 30 degree per-frame alias limit at 60 fps', () => {
+  for(const pitchMm of [0.4,0.5,0.8,1]) for(const travelMm of [0.3,3,10,28]) for(const dist of [2,12,30,80]){
+    const thread={ pitchMm, travelMm }, run=screwRunMs(500,dist,thread);
+    let most=0;
+    for(let t=0;t<run;t+=1000/60) most=Math.max(most,motion((t+1000/60)/run,[0,0,dist],thread).angle-motion(t/run,[0,0,dist],thread).angle);
+    assert.ok(most*180/Math.PI<=24+1e-6,`${travelMm} mm at ${pitchMm} from ${dist} mm turns ${most*180/Math.PI} degrees in a frame`);
+  }
 });

@@ -49,6 +49,24 @@ out['met'] = met
 event = met['events'][0]
 assert ('within' in event or 'undecided' in event) and abs(event['at'] - 1.5 / 63) < 0.002, met
 
+# A tooth 6 mm from the axis goes round twelve times while it travels 12 mm, and passes a wall 0.15 mm beside its
+# circle. A peg that reaches into the circle halfway up is met, and only where the tooth comes by. So is a crumb that
+# lies wholly inside the turned circle and never crosses its rim.
+tooth = worker.mesh_of(BRepPrimAPI_MakeBox(gp_Pnt(5, -0.5, 0), gp_Pnt(6, 0.5, 1)).Shape(), TopLoc_Location(), 0.01)
+beside = np.hypot(6, 0.5) + 0.15
+wall = worker.mesh_of(BRepPrimAPI_MakeBox(gp_Pnt(-20, beside, -20), gp_Pnt(20, beside + 1, 40)).Shape(), TopLoc_Location(), 0.01)
+peg = worker.mesh_of(BRepPrimAPI_MakeBox(gp_Pnt(-0.2, 5.5, 6.5), gp_Pnt(0.2, 7, 7)).Shape(), TopLoc_Location(), 0.01)
+crumb = worker.mesh_of(BRepPrimAPI_MakeBox(gp_Pnt(-0.1, 5.4, 6.5), gp_Pnt(0.1, 5.6, 6.7)).Shape(), TopLoc_Location(), 0.01)
+scenes = {'made': {'tooth': [tooth], 'wall': [wall], 'peg': [peg], 'crumb': [crumb]}}
+still = {'tooth': moved(0, 0, 0)}
+wound = worker.distance_advance(scenes, {'key': 'made', 'pairs': [['tooth', 'wall'], ['tooth', 'peg'], ['tooth', 'crumb']], 'from': still, 'to': still, 'touch': 0.02, 'cap': 5, 'maxMs': 600000,
+                                         'turn': {'axis': [0, 0, 1], 'center': [0, 0, 0], 'angle': 24 * np.pi, 'travel': [0, 0, 12]}})
+out['wound'] = wound
+assert wound['events'][0] == {'apart': True}, wound
+assert wound['calls']['swept'] < 60, f'a tooth is swept as the ring it turns, not turn by turn: {wound}'
+for met in wound['events'][1:]:
+    assert 'within' in met and 0.2 < met['at'] * 12 % 1 < 0.3 and 5.5 <= met['at'] * 12 <= 7, wound
+
 # A request that runs out after a finished piece is a pause with its continuation, and the next request passing it
 # goes on from there: the whole leg, found not to clear, is not asked again, its first half is.
 box = worker.mesh_of(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape(), TopLoc_Location(), 0.01)

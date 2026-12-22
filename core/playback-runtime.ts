@@ -8,10 +8,10 @@ import { narrationDuplicateRegistryRevision } from './narration-duplicates.js';
 import { ST, type BuilderSequenceStep } from './state.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE } from './state-model.js';
-import { SCREW_MM, SCREW_TURNS } from './constants.js';
+import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import type { TimelineState, TimelineTrack } from './stage-timeline.js';
-import { buildOverrides, clamp, ease, groupMembers, inVar, screwProgress } from './util.js';
-import { must } from './checked.js';
+import { buildOverrides, clamp, ease, groupMembers, inVar } from './util.js';
+import { at, must } from './checked.js';
 import { rotationChangesPlacement } from './stagger-slots.js';
 
 type PlaybackVector3 = readonly [number, number, number];
@@ -25,6 +25,7 @@ interface ScrewMotionTransform {
 }
 export interface PlaybackMagazinePlan {
   groupStart: number;
+  feed?: number;
   order: number;
   gap: number;
   stagedOffset: number
@@ -47,7 +48,9 @@ export interface PlaybackRuntimeRow {
   scheduled: boolean;
   rotates: boolean;
   screw: boolean;
-  screwPhases?: { startMs: number; durationMs: number; from: PlaybackVector3; to: PlaybackVector3 }[] | undefined;
+  thread?: ScrewThread | undefined;
+  threadPivot?: (() => readonly number[]) | undefined;
+  screwPhases?: { startMs: number; durationMs: number; from: PlaybackVector3; to: PlaybackVector3; thread?: ScrewThread | undefined }[] | undefined;
   magazine: PlaybackMagazinePlan | null;
 }
 interface PlaybackFrame {
@@ -66,14 +69,10 @@ export interface PlaybackOrderingStep extends BuilderSequenceStep {
   finish: TimelineState
 }
 
-export function rightHandScrewMotion(ptime: number, dx: number, dy: number, dz: number, dist: number, out: ScrewMotionTransform = { progress: 0, threadProgress: 0, angle: 0, axisX: 0, axisY: 0, axisZ: 0 }) {
+export function rightHandScrewMotion(ptime: number, dx: number, dy: number, dz: number, dist: number, out: ScrewMotionTransform = { progress: 0, threadProgress: 0, angle: 0, axisX: 0, axisY: 0, axisZ: 0 }, thread?: ScrewThread) {
   const safeDist = Number.isFinite(dist) && dist > 1e-9 ? dist : Math.hypot(dx, dy, dz);
-  const progress = screwProgress(clamp(ptime, 0, 1), safeDist);
-  const threadStart = Math.max(0, 1 - SCREW_MM / safeDist);
-  const threadProgress = safeDist > 1e-9 ? clamp((progress - threadStart) / (1 - threadStart || 1), 0, 1) : 0;
-  out.progress = progress;
-  out.threadProgress = threadProgress;
-  out.angle = threadProgress * SCREW_TURNS * 2 * Math.PI;
+  out.progress = screwProgress(clamp(ptime, 0, 1), safeDist, thread);
+  Object.assign(out, screwTurn(out.progress, safeDist, thread));
   out.axisX = safeDist > 1e-9 ? dx / safeDist : 0;
   out.axisY = safeDist > 1e-9 ? dy / safeDist : 0;
   out.axisZ = safeDist > 1e-9 ? dz / safeDist : 0;
@@ -156,6 +155,17 @@ function applyTimelineRotation(mesh: THREE.Mesh, state: Partial<TimelineState> |
   return true;
 }
 
+function turnInThread(mesh: THREE.Mesh, angle: number, rest: { x: number; y: number; z: number }, pivot: readonly number[] | undefined, held: boolean) {
+  if (mesh.userData.baseQuat === undefined) initSpin(mesh);
+  if (pivot) screwOffset.set(at(pivot, 0) - rest.x, at(pivot, 1) - rest.y, at(pivot, 2) - rest.z);
+  else screwOffset.copy(must(mesh.userData.spinOffset, 'spin offset'));
+  if (held) screwOffset.applyQuaternion(timelineQuat);
+  screwQuat.setFromAxisAngle(screwAxis, angle);
+  mesh.position.add(screwOffset).sub(screwOffset.applyQuaternion(screwQuat));
+  mesh.quaternion.premultiply(screwQuat);
+  mesh.userData.timelineRotated = true;
+}
+
 export function playbackSlotOffset(part: { slot?: number | undefined; stagger?: number | undefined; offset?: number | undefined } | null | undefined) {
   const offset = part?.offset != null ? Number(part.offset) : (Number(part?.slot) || 0) * (Number(part?.stagger) || 0);
   return Number.isFinite(offset) && offset > 0 ? offset : 0;
@@ -191,7 +201,7 @@ export function samplePlaybackRuntimeRow(row: Omit<PlaybackRuntimeRow, 'mesh' | 
   const ptime = clamp((frame.tt - start) / Math.max(1, duration), 0, 1);
   let progress = ease(ptime), spinAngle = 0;
   if (screw) {
-    const m = rightHandScrewMotion(ptime, dx, dy, dz, dist, screwMotion);
+    const m = rightHandScrewMotion(ptime, dx, dy, dz, dist, screwMotion, row.thread);
     progress = m.progress;
     spinAngle = m.angle;
     if (spinAngle) screwAxis.set(m.axisX, m.axisY, m.axisZ);
@@ -205,7 +215,7 @@ export function samplePlaybackRuntimeRow(row: Omit<PlaybackRuntimeRow, 'mesh' | 
       const pdz = phase.to[2] - phase.from[2];
       const pd = Math.hypot(pdx, pdy, pdz);
       if (pd <= 1e-9) continue;
-      const m = rightHandScrewMotion((frame.tt - phase.startMs) / Math.max(1, phase.durationMs), pdx, pdy, pdz, pd, screwMotion);
+      const m = rightHandScrewMotion((frame.tt - phase.startMs) / Math.max(1, phase.durationMs), pdx, pdy, pdz, pd, screwMotion, phase.thread);
       spinAngle += m.angle;
       if (m.angle) screwAxis.set(m.axisX, m.axisY, m.axisZ);
     }
@@ -221,13 +231,13 @@ export function samplePlaybackRuntimeRow(row: Omit<PlaybackRuntimeRow, 'mesh' | 
       startPose = lerp3(magazineQueuePose(p0, p1, magazine.stagedOffset, 0), p1, unison);
       interpolate = false;
     }
-    else startPose = magazineQueuePose(p0, p1, magazine.stagedOffset, magazineFeedDistance(magazineFeed(frame.tt - magazine.groupStart, duration, stagger), magazine.order, magazine.gap));
+    else startPose = magazineQueuePose(p0, p1, magazine.stagedOffset, magazineFeedDistance(magazineFeed(frame.tt - magazine.groupStart, magazine.feed ?? duration, stagger), magazine.order, magazine.gap));
   }
   if (screw && magazine && unison == null && !row.screwPhases) {
     const mx = p1[0] - startPose[0];
     const my = p1[1] - startPose[1];
     const mz = p1[2] - startPose[2];
-    const m = rightHandScrewMotion(ptime, mx, my, mz, Math.hypot(mx, my, mz), screwMotion);
+    const m = rightHandScrewMotion(ptime, mx, my, mz, Math.hypot(mx, my, mz), screwMotion, row.thread);
     progress = m.progress;
     spinAngle = m.angle;
     if (spinAngle) screwAxis.set(m.axisX, m.axisY, m.axisZ);
@@ -243,7 +253,7 @@ export function applyPlaybackRuntimeRow(row: PlaybackRuntimeRow, frame: Playback
   const bx = seat.x + position[0];
   const by = seat.y + position[1];
   const bz = seat.z + position[2];
-  if (spinAngle) {
+  if (spinAngle && !row.thread) {
     if (mesh.userData.baseQuat === undefined) initSpin(mesh);
     screwQuat.setFromAxisAngle(screwAxis, spinAngle);
     mesh.quaternion.copy(screwQuat).multiply(must(mesh.userData.baseQuat, 'rest orientation'));
@@ -264,9 +274,8 @@ export function applyPlaybackRuntimeRow(row: PlaybackRuntimeRow, frame: Playback
       mesh.userData.timelineRotated = false;
     }
   }
-  if (row.rotates) {
-    const rest = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
-    applyTimelineRotation(mesh, frame.timelineState, frame.rotations, key, cv, rest.x, rest.y, rest.z, mesh.position.x - rest.x, mesh.position.y - rest.y, mesh.position.z - rest.z);
-  }
+  const rest = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
+  const held = row.rotates && applyTimelineRotation(mesh, frame.timelineState, frame.rotations, key, cv, rest.x, rest.y, rest.z, mesh.position.x - rest.x, mesh.position.y - rest.y, mesh.position.z - rest.z);
+  if (spinAngle && row.thread) turnInThread(mesh, spinAngle, rest, row.threadPivot?.(), held);
   return result;
 }
