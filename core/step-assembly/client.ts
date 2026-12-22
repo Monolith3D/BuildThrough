@@ -14,7 +14,7 @@ import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
 import { activeBuild } from '../sequence.js';
 import { partNamesDocument, type PartNamesDocument } from '../part-names.js';
-import { chosenGantrySize, sizingBaselineMm, sizingDocument, type SizingDocument } from '../configure-sizing.js';
+import { chosenGantrySize, sizesMember, sizingBaselineMm, sizingDocument, type SizingDocument } from '../configure-sizing.js';
 import { at, must } from '../checked.js';
 import { slots, type MemberSlot } from '../member-slots.js';
 import { matrixTabs, resolveBuildConfig, type BuildConfig } from '../build-lanes.js';
@@ -346,7 +346,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
     const namesDoc = isPrimary ? partNamesDocument() : (slot?.partNames ?? null), rawGroups = namesDoc?.groups, byOcc = new Map<string, string>();
     const resolveName = (comp: string, occId?: string) => isPrimary ? partName(comp, occId) : partName(comp, occId, slot?.bom ?? null, namesDoc);
     for (const part of parts) if (part.occId && !byOcc.has(part.occId)) byOcc.set(part.occId, resolveName(part.comp, part.occId));
-    return Object.freeze({ project: mKey, dsKey: isPrimary ? PROJECT_STATE.dsKey : (mDs?.id ?? null), dataset: mDs, base: String(mDs?.base || ''), label: stepProjectLabel(mKey), fileName, matrix: mMat, adapter: mAdapter, config: Object.freeze({ ...localCfg }), cfgSize, ownGantry: combined, gantrySize, sizing: isPrimary ? sizingDocument() : null, build, hidden: Object.freeze({ outOfBuild: new Set(hidden.outOfBuild), hidden: new Set(hidden.hidden) }), parts: Object.freeze([...parts]), sequence, smartObjects: isPrimary ? MODEL_STATE.smartObjectDescriptors : (slot?.smartObjects ?? null), groupNames: rawGroups ? Object.freeze({ ...rawGroups }) : undefined, recipeVersion: askedVersion || mDs?.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? byOcc.get(occId) : undefined) ?? resolveName(comp, occId) });
+    return Object.freeze({ project: mKey, dsKey: isPrimary ? PROJECT_STATE.dsKey : (mDs?.id ?? null), dataset: mDs, base: String(mDs?.base || ''), label: stepProjectLabel(mKey), fileName, matrix: mMat, adapter: mAdapter, config: Object.freeze({ ...localCfg }), cfgSize, ownGantry: combined, gantrySize, sizing: (slot ? sizesMember(slot) : isPrimary) ? sizingDocument() : null, build, hidden: Object.freeze({ outOfBuild: new Set(hidden.outOfBuild), hidden: new Set(hidden.hidden) }), parts: Object.freeze([...parts]), sequence, smartObjects: isPrimary ? MODEL_STATE.smartObjectDescriptors : (slot?.smartObjects ?? null), groupNames: rawGroups ? Object.freeze({ ...rawGroups }) : undefined, recipeVersion: askedVersion || mDs?.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? byOcc.get(occId) : undefined) ?? resolveName(comp, occId) });
   };
   if (combined && matrix && c) {
     const pairHidden = hiddenParts(fullCfg), members: { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[]; readonly datumSpan?: DatumSpanShift }[] = [];

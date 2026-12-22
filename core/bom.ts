@@ -13,7 +13,7 @@ import { selectedOccurrenceIds } from './matrix-selection.js';
 import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { slots } from './member-slots.js';
+import { isGuideSlot, slotOf, slots, type MemberSlot } from './member-slots.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { generatorBomLines, generatorCutFiles } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
@@ -546,6 +546,16 @@ export function memberBomRows(member: BomMember): BomItem[] {
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
 
+function slotBomMember(slot: MemberSlot): BomMember {
+  if (isGuideSlot(slot)) return playbackBomMember();
+  const cfg = slot.config ?? {}, partNames = slot.partNames ?? null;
+  return {
+    project: slot.id, partNames, source: slot.bom ?? null, manifest: slot.MANIFEST, occurrences: slot.inBuild ?? [], geometryMeta: slot.geometryMeta ?? {},
+    material: partNames?.supplyAxis ? cfg[partNames.supplyAxis] ?? '' : '', cfg, sets: slot.copies?.length ?? 1
+  };
+}
+export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? slotOf(row.project)?.partNames ?? null : partNamesDocument();
+
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
 const generatorContext = (dataset: typeof PROJECT_STATE.DS) => ({ dataset, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, cfgSize: CONFIGURATION_STATE.cfgSize });
 
@@ -556,10 +566,7 @@ export function currentBomRows(): BomItem[] {
     const generated = generatorBomLines(generatorContext(slot.ds)).map(line => ({
       name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId
     }));
-    const rows = slot.ds?.generated && !slot.ds.derived?.bom ? [] : memberBomRows(slot.registry === MODEL_STATE.registry ? playbackBomMember() : {
-      project:slot.id, partNames:slot.partNames ?? null, source:slot.bom ?? null, manifest:slot.MANIFEST,
-      occurrences:slot.drawn ?? [], geometryMeta:{}, material:'', cfg:slot.config ?? {}, sets:slot.copies?.length ?? 1
-    });
+    const rows = slot.ds?.generated && !slot.ds.derived?.bom ? [] : memberBomRows(slotBomMember(slot));
     return [...rows,...generated].map(row => section ? {...row,section} : row);
   });
 }
@@ -617,37 +624,46 @@ export function aggregateBom(rows: BomItem[] = currentBomRows(), order: string[]
   return ordered;
 }
 
-function categoryBesideKits(item: BomItem, material: string): string {
+function categoryBesideKits(item: BomItem, material: string, source: BomSource | null): string {
   const resolved = bomCategoryFor(item, material);
   if (resolved && resolved !== 'kit') return resolved;
   const any = item.categories && typeof item.categories === 'object' ? item.categories[ANY_BUILD] : undefined;
   if (any && any !== 'kit') return any;
-  const fallback = bomRulesOf(bomSource())?.categories?.default;
+  const fallback = bomRulesOf(source)?.categories?.default;
   return typeof fallback === 'string' && fallback ? fallback : 'self-sourced';
 }
 const matchesBomConfig = (when: Record<string, string[]> | undefined, config: Record<string, unknown>): boolean =>
   Object.entries(when || {}).every(([axis, codes]) => Array.isArray(codes) && codes.map(String).includes(String(config[axis] ?? '')));
 
 const selectedDonors = new Map<string, string>();
-const primaryDonorGroup = () => partNamesDocument()?.donors?.[0]?.id;
-export const bomDonorOptions = (cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg) => (partNamesDocument()?.donors || []).filter(d => matchesBomConfig(d.when, cfg || {}));
-export const bomDonorId = () => {
-  const group = primaryDonorGroup();
+interface BomNaming { project: string; table: PartNamesDocument | null; source: BomSource | null; cfg: Record<string, unknown> | null | undefined }
+const guideNaming = (cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg): BomNaming => ({ project: '', table: partNamesDocument(), source: bomSource(), cfg });
+const slotNaming = (slot: MemberSlot): BomNaming => isGuideSlot(slot) ? guideNaming() : { project: slot.id, table: slot.partNames ?? null, source: slot.bom ?? null, cfg: slot.config };
+const donorNaming = (): BomNaming => {
+  const guide = guideNaming();
+  return guide.table?.donors?.length ? guide : slots().map(slotNaming).find(n => n.table?.donors?.length) ?? guide;
+};
+const donorGroup = (table: PartNamesDocument | null) => table?.donors?.[0]?.id;
+const donorOptions = ({ table, cfg }: BomNaming) => (table?.donors || []).filter(d => matchesBomConfig(d.when, cfg || {}));
+const donorChoice = (table: PartNamesDocument | null) => {
+  const group = donorGroup(table);
   return group ? selectedDonors.get(group) || '' : '';
 };
+export const bomDonorOptions = (cfg?: Record<string, unknown> | null) => donorOptions(cfg === undefined ? donorNaming() : { ...donorNaming(), cfg });
+export const bomDonorId = () => donorChoice(donorNaming().table);
 export function setBomDonor(id: string) {
-  const group = primaryDonorGroup();
+  const group = donorGroup(donorNaming().table);
   if (group) selectedDonors.set(group, id);
 }
 
-export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg): Array<[string, BomItem[]]> {
-  const table = partNamesDocument();
+export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, naming: BomNaming = guideNaming(cfg)): Array<[string, BomItem[]]> {
+  const { table, source, project } = naming;
   const kits = table?.kits || [];
   const config = cfg || {};
   const supply = table?.supplyAxis ? String(config[table.supplyAxis] ?? '') : '';
   const platform = table?.platformAxis ? String(config[table.platformAxis] ?? '') : '';
   const applies = kits.filter(kit => (!kit.material || kit.material === supply) && matchesBomConfig(kit.when, config));
-  const donor = bomDonorOptions(config).find(o => o.id === bomDonorId());
+  const donor = donorOptions({ ...naming, cfg: config }).find(o => o.id === donorChoice(table));
   if (!applies.length && !donor) return categories;
   const stock = new Map(donor?.parts.filter(p => matchesBomConfig(p.when, config)).map(p => [p.name, p.quantity]));
   const countable = (item: BomItem) => !item.unit, need = new Map<string, number>();
@@ -680,15 +696,15 @@ export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<
       continue;
     }
     const available = stock.get(name) || 0, reused = Math.min(remaining, available);
-    if (reused > 0 && donor && !item.project && category !== REUSED_CATEGORY) {
+    if (reused > 0 && donor && (item.project || '') === project && category !== REUSED_CATEGORY) {
       rows.push({ ...item, category: REUSED_CATEGORY, quantity: reused, donor: donor.label });
       stock.set(name, available - reused);
       remaining -= reused;
     }
-    if (remaining > 0) rows.push({ ...item, quantity: remaining, category: category === 'kit' || bomCategoryFor(item, supply) === 'kit' ? categoryBesideKits(item, supply) : category });
+    if (remaining > 0) rows.push({ ...item, quantity: remaining, category: category === 'kit' || bomCategoryFor(item, supply) === 'kit' ? categoryBesideKits(item, supply, source) : category });
   }
-  const lines = counted.filter(e => e.members.length).map(e => ({ category: 'kit', name: byPlatform(e.kit.name) || e.kit.id, quantity: e.count, kit: { id: e.kit.id, items: e.members.sort((a, b) => String(a.name).localeCompare(String(b.name))) } }));
-  const order = [...new Set([...categories.map(([c]) => c), ...bomCategoryOrder(), ...(donor ? [REUSED_CATEGORY] : [])])];
+  const lines = counted.filter(e => e.members.length).map(e => ({ category: 'kit', name: byPlatform(e.kit.name) || e.kit.id, quantity: e.count, ...(project ? { project } : {}), kit: { id: e.kit.id, items: e.members.sort((a, b) => String(a.name).localeCompare(String(b.name))) } }));
+  const order = [...new Set([...categories.map(([c]) => c), ...bomCategoryOrder(source), ...(donor ? [REUSED_CATEGORY] : [])])];
   const out = aggregateBom(rows, order);
   if (!lines.length) return out;
   const kitIndex = out.findIndex(([c]) => c === 'kit');
@@ -758,10 +774,10 @@ export function bomUnitCategories(cfg: Record<string, unknown> | null | undefine
 export function bomSections(rows: BomItem[] = currentBomRows()): BomSection[] {
   const labels = [...new Set(rows.map(row => row.section || ''))];
   if (!labels.length) labels.push('');
-  const guide = buildParts()?.find(part => part.guide)?.label;
+  const parts = buildParts(), owners = new Map(slots().map(slot => [parts?.find(part => part.project === slot.id)?.label || '', slot]));
   return labels.map(label => {
-    const categories = aggregateBom(rows.filter(row => (row.section || '') === label));
-    return { label, categories: !label || label === guide ? bomWithKits(categories) : categories };
+    const owner = label ? owners.get(label) : undefined, naming = owner ? slotNaming(owner) : guideNaming();
+    return { label, categories: bomWithKits(aggregateBom(rows.filter(row => (row.section || '') === label), bomCategoryOrder(naming.source)), naming.cfg, naming) };
   });
 }
 export const configuredBom = (): Array<[string, BomItem[]]> => bomSections().flatMap(section => section.categories);
@@ -793,11 +809,11 @@ export function linkedBomIdentities(): Set<string> {
 export const itemDisplayName = (_category: string, name: string, source?: PartNamesDocument | null) => tablePartName(name, source) || prettyBomName(name);
 
 export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]]> {
-  const shopOf = (item: T): string => item.kit || item.donor ? '' : String(partOrdering(String(item.name || ''))?.shop || '');
+  const names = bomRowNames(items[0]), shopOf = (item: T): string => item.kit || item.donor ? '' : String(partOrdering(String(item.name || ''), bomRowNames(item))?.shop || '');
   if (!items.some(shopOf)) return [['', items]];
-  const groups = new Map<string, T[]>([['', []], ...partShops().map(s => [s.id, [] as T[]] as [string, T[]])]);
+  const groups = new Map<string, T[]>([['', []], ...partShops(names).map(s => [s.id, [] as T[]] as [string, T[]])]);
   for (const item of items) groups.get(shopOf(item))?.push(item);
-  const shown = (item: T) => itemDisplayName('', String(item.name || ''));
+  const shown = (item: T) => itemDisplayName('', String(item.name || ''), bomRowNames(item));
   return [...groups.entries()].filter(([, list]) => list.length > 0).map(([shop, list]) => [shop, [...list].sort((a, b) => shown(a).localeCompare(shown(b), undefined, { numeric: true }))]);
 }
 
@@ -812,20 +828,20 @@ export function bomCsv() {
   const everyRow = groups.flatMap(([, items]) => items.flatMap(item => [item, ...(item.kit?.items || [])]));
   const withNote = everyRow.some(unquantified);
   const withUnit = everyRow.some(r => !!r.unit);
-  const withOrdering = everyRow.some(r => !!partOrdering(String(r.name || '')));
-  const withOffer = everyRow.some(r => !r.donor && !!partOrdering(String(r.name || ''))?.url);
+  const withOrdering = everyRow.some(r => !!partOrdering(String(r.name || ''), bomRowNames(r)));
+  const withOffer = everyRow.some(r => !r.donor && !!partOrdering(String(r.name || ''), bomRowNames(r))?.url);
   const withProject = everyRow.some(r => !!r.section);
   const withDonor = everyRow.some(r => !!r.donor);
   const header = [...(withProject ? ['Project'] : []), 'Part Name', 'Quantity', 'Category', 'Kit', 'Per Kit', 'Source', ...(withOrdering ? ['Where to buy', ...(withOffer ? ['Seller', 'Offer link', 'Option'] : []), 'Order', 'Specification'] : []), ...(withUnit ? ['Unit'] : []), ...(withNote ? ['Note'] : []), ...(withDonor ? ['Donor'] : [])];
   const lines = [header.map(quote).join(',')];
   const orderingCells = (row: BomItem) => {
-    const ordering = row.donor ? null : partOrdering(String(row.name || ''));
+    const names = bomRowNames(row), ordering = row.donor ? null : partOrdering(String(row.name || ''), names);
     const offer = withOffer ? [ordering?.seller || '', ordering?.url || '', ordering?.option || ''] : [];
-    return [ordering?.shop ? shopDisplayName(ordering.shop) : '', ...offer, orderHint(ordering, row.quantity), ordering?.spec || ''];
+    return [ordering?.shop ? shopDisplayName(ordering.shop, names) : '', ...offer, orderHint(ordering, row.quantity), ordering?.spec || ''];
   };
   const line = (row: BomItem, category: string, kit: string) => lines.push([
     ...(withProject ? [row.section || ''] : []),
-    itemDisplayName(category, String(row.name || '')), row.quantity, categoryDisplayName(category), kit, row.perKit ?? '', bomItemLinks(row).map(l => l.url).join(' | '),
+    itemDisplayName(category, String(row.name || ''), bomRowNames(row)), row.quantity, categoryDisplayName(category, bomRowNames(row)), kit, row.perKit ?? '', bomItemLinks(row).map(l => l.url).join(' | '),
     ...(withOrdering ? orderingCells(row) : []),
     ...(withUnit ? [row.unit ?? ''] : []),
     ...(withNote ? [unquantified(row) ? row.note : ''] : []),

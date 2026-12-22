@@ -1,6 +1,7 @@
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { PROJECT_STATE, setProject } from './state-project.js';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import type { DatasetRow } from './datasets.js';
 import type { BuildSpec, MatrixDocument, VariantIndexRow } from './build-resolve.js';
 import type { BuilderManifest, BuilderRegistryEntry, BuilderVariant } from './state.js';
@@ -16,7 +17,8 @@ export interface MemberSlot {
   hides?: (key: string) => boolean;
   hasGuide?: boolean;
   copies?: import('three').Group[];
-  drawn?: string[];
+  inBuild?: string[];
+  geometryMeta?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryMeta']>;
   config?: Record<string,string>;
   registry: Map<string, BuilderRegistryEntry>;
   variants: Array<BuilderVariant | null>;
@@ -75,4 +77,26 @@ export const setSlots = (list: MemberSlot[]) => {
   return PROJECT_STATE.SLOTS;
 };
 export const slots = (): MemberSlot[] => Array.isArray(PROJECT_STATE.SLOTS) && PROJECT_STATE.SLOTS.length ? PROJECT_STATE.SLOTS : [playbackSlot()];
+export const isGuideSlot = (slot: MemberSlot): boolean => slot.ds === PROJECT_STATE.DS;
+export function asPlaybackMember<T>(slot: MemberSlot, config: Record<string, string>, run: () => T): T {
+  if (isGuideSlot(slot)) return run();
+  const { registry, cells, MANIFEST, BUILD, smartObjectDescriptors } = MODEL_STATE, { DS } = PROJECT_STATE, { treeCfg } = CONFIGURATION_STATE;
+  setModel('registry', slot.registry);
+  setModel('cells', slot.cells);
+  setModel('MANIFEST', slot.MANIFEST);
+  setModel('BUILD', slot.BUILD);
+  setModel('smartObjectDescriptors', slot.smartObjects);
+  setProject('DS', slot.ds);
+  setConfiguration('treeCfg', config);
+  try { return run(); }
+  finally {
+    setModel('registry', registry);
+    setModel('cells', cells);
+    setModel('MANIFEST', MANIFEST);
+    setModel('BUILD', BUILD);
+    setModel('smartObjectDescriptors', smartObjectDescriptors);
+    setProject('DS', DS);
+    setConfiguration('treeCfg', treeCfg);
+  }
+}
 export const slotOf = (id: string): MemberSlot | null => slots().find(s => s.id === id) || null;

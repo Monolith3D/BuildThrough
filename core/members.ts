@@ -20,11 +20,12 @@ import { readSizeDocumentsFor, sizeDocuments } from './size-documents.js';
 import { sizedScene } from './size-recipe.js';
 import { sizeMemberScene } from './parametric-scene.js';
 import { fetchSequenceDoc } from './sequence-storage.js';
+import { fetchBuilderProject } from './builder-project.js';
 import { configureGroupHides, type ConfigureHideSequence } from './configure-hidden.js';
 import { ensureBrowserPlugins, generatorReferenceBox, sceneGenerators } from './project-plugins.js';
-import { sizedDatumBounds } from './configure-sizing.js';
+import { sizedDatumBounds, sizesMember, syncMemberSizing } from './configure-sizing.js';
 import { occurrenceRegistryKey } from './util.js';
-import type { BomSource } from './bom.js';
+import { bomExcludedMembers, type BomSource } from './bom.js';
 
 async function json<T>(path: string): Promise<T> {
   const response = await fetchData(path);
@@ -40,15 +41,16 @@ export async function prepareMembers(load: (id:string,ds:DatasetRow) => Promise<
     const ds = DATASETS[PROJECTS[id]?.sets[0] || ''];
     if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
     if (id === PROJECT_STATE.projKey) return slots()[0] as MemberSlot;
-    const [slot, matrix, bom, names, {doc}] = await Promise.all([
+    const [slot, matrix, bom, names, {doc}, metadata] = await Promise.all([
       load(id,ds), json<MatrixDocument>(ds.matrix), ds.derivedPaths.bom ? json<BomSource>(ds.derivedPaths.bom) : null,
-      readPartNames(ds.base,ds.partNames !== false), fetchSequenceDoc(ds.seq || id,{surface:'builder'})
+      readPartNames(ds.base,ds.partNames !== false), fetchSequenceDoc(ds.seq || id,{surface:'builder'}), fetchBuilderProject(ds.seq || id)
     ]);
     const problems = validateMatrixDocument(matrix);
     if (problems.length) throw new Error(id + ': ' + problems.join(', '));
     slot.MAT = reconcileMatrixWithManifest(matrix,slot.MANIFEST).document;
     slot.bom = bom;
     slot.partNames = names;
+    slot.geometryMeta = metadata.document.geometryMeta;
     const seq = (doc as {seq?: ConfigureHideSequence & {steps?:unknown[]}} | null)?.seq;
     slot.hasGuide = !!seq?.steps?.length;
     slot.sequence = seq ?? null;
@@ -121,7 +123,7 @@ function applyDatumSpan(slot: MemberSlot, keys: Iterable<string>, span: 'x' | 'y
     for (const mesh of meshes) { mesh.position[span] += move; mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
   }
 }
-function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map()) {
+function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, asDrawn = false, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map()) {
   const all = qualifiedConfig(c,cfg), size = effectiveDimensionValues(matrix,cfgSize,cfg), byId = new Map(slots().map(s => [slotIdOf(c,s), s])), cfgOf = new Map(c.members.map(m => [m.id, memberConfig(c,m,cfg)]));
   const box3 = (min: number[], max: number[]) => new THREE.Box3(new THREE.Vector3().fromArray(min),new THREE.Vector3().fromArray(max));
   type LocalAlign = { align: Alignment; partnerId: string; shiftMatrix: THREE.Matrix4; poses: THREE.Matrix4[] | null; primary: THREE.Matrix4; datum?: { mid: THREE.Vector3; delta: THREE.Vector3 } };
@@ -136,7 +138,7 @@ function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildCon
       const occ = align.datum.occurrences.find(o => selectedOccurrenceIds(partnerMat ?? partner.MAT,partnerCfg).has(o)), part = occ && partner.registry.get(occurrenceRegistryKey(occ));
       if (!part || !occ) throw new Error('The matching part is missing.');
       const live = () => { const box = bounds(part.meshes); return box.isEmpty() ? null : {min:box.min.toArray(),max:box.max.toArray()}; };
-      const b = partner.ds === PROJECT_STATE.DS ? sizedDatumBounds(occ,part.path || '',live) : live();
+      const b = sizesMember(partner) && !asDrawn ? sizedDatumBounds(occ,part.path || '',live) : live();
       if (!b) throw new Error('The matching part has no geometry.');
       const from = box3(align.datum.min,align.datum.max), to = box3(b.min,b.max), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
       for (const axis of ['x','y','z'] as const) if (Math.abs(delta[axis]) > 0.05 && axis !== align.datum.span) throw new Error('The matching parts differ in size.');
@@ -244,18 +246,20 @@ export function syncMembers() {
     slot.BUILD = {config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude};
     const paths = activeAlignOf(c,slot.id,all)?.align.paths, scene = slot.sizes && sizeMemberScene(slot.id,slot.registry,slot.sizes.recipe,config,size);
     sceneBounds.set(slot.id, scene?.bounds ?? null);
-    const drawn: string[] = [];
+    const inBuild: string[] = [], unlisted = bomExcludedMembers(slot.sequence);
     slot.registry.forEach((entry,key) => {
-      const visible = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key) && !slot.hides?.(key);
-      if (visible && selected.has(entry.occId || key.replace(/^occ\|/,''))) drawn.push(entry.occId || key.replace(/^occ\|/,''));
+      const kept = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key), visible = kept && !slot.hides?.(key);
+      const occ = entry.occId || key.replace(/^occ\|/,'');
+      if (kept && selected.has(occ) && !unlisted.has(occ)) inBuild.push(occ);
       for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible; }
     });
-    slot.drawn = drawn;
+    slot.inBuild = inBuild;
     if (slot.ds.generated) MODEL_STATE.registry?.forEach(entry => {
       for (const mesh of entry.meshes) if (inGroup(mesh, cell)) mesh.visible = true;
     });
   }
-  const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize,sceneBounds);
+  for (const { slot } of secondary) syncMemberSizing(slot);
+  const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize,true,sceneBounds);
   let frameShift = new THREE.Matrix4();
   if (primary) {
     const pid = slotIdOf(c,primary);
@@ -284,13 +288,13 @@ export function syncMembers() {
           });
         }
       }
-    } catch (error) { secondary.forEach(s => { s.slot.drawn = []; }); problems.push((PROJECTS[pid]?.label || pid) + ': ' + (error as Error).message); return; }
+    } catch (error) { secondary.forEach(s => { s.slot.inBuild = []; }); problems.push((PROJECTS[pid]?.label || pid) + ': ' + (error as Error).message); return; }
   }
   const rootMatrix = new THREE.Matrix4().compose(root.position,root.quaternion,root.scale);
   for (const { slot, cell } of secondary) {
     try {
       const local = localOf(slot.id);
-      if (local?.align.datum && local.datum) applyDatumSpan(slot,slot.drawn ?? [],local.align.datum.span,local.datum.mid,local.datum.delta);
+      if (local?.align.datum && local.datum) applyDatumSpan(slot,slot.inBuild ?? [],local.align.datum.span,local.datum.mid,local.datum.delta);
       rootMatrix.clone().multiply(local ? frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix) : frameShift).decompose(cell.position,cell.quaternion,cell.scale);
       if (local?.poses) {
         const meshes = [...slot.registry.values()].flatMap(r => r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0);
@@ -303,6 +307,6 @@ export function syncMembers() {
         for (const mesh of meshes) mesh.visible = false;
       }
       cell.visible = true;
-    } catch (error) { slot.drawn = []; problems.push((PROJECTS[slot.id]?.label || slot.id) + ': ' + (error as Error).message); }
+    } catch (error) { slot.inBuild = []; problems.push((PROJECTS[slot.id]?.label || slot.id) + ': ' + (error as Error).message); }
   }
 }

@@ -98,4 +98,4 @@ export const isPhaseSurfaceAvailable = (surfaceId: string, projectKey = currentP
 export const isPhaseSurfaceOffered = (surfaceId: string, projectKey = currentProjectKey()) =>
   isPhaseSurfaceAvailable(surfaceId, projectKey) && !isPhaseSurfaceUnlisted(surfaceId, projectKey);
 
-setDimensionSurfaceGate({ available: id => isPhaseSurfaceAvailable(id), offered: id => isPhaseSurfaceOffered(id) });
+setDimensionSurfaceGate({ available: (id, project) => isPhaseSurfaceAvailable(id, project), offered: (id, project) => isPhaseSurfaceOffered(id, project) });

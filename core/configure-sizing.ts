@@ -4,11 +4,13 @@ import { CONFIGURATION_STATE } from './state-configuration.js';
 import { SURFACES_STATE } from './state-surfaces.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
-import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
+import { asPlaybackMember, isGuideSlot, slots, type MemberSlot } from './member-slots.js';
+import { memberConfig } from './pairs.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { ensureBrowserPlugins } from './project-plugins.js';
 import { isRecord } from './doc-check.js';
+import type { BuildConfig, BuildMatrix } from './build-lanes.js';
 import type { PathNode, Topology } from './belt-driver/path_solver.js';
 
 export const SIZING_SURFACE = 'builder.configure-sizing';
@@ -90,16 +92,27 @@ export function setSizingDocument(doc: SizingDocument | null, base = '') {
 }
 export function sizingDocument() { return sizingDoc; }
 
-function declaresSizing() {
-  const matrix = MATRIX_STATE.MAT;
-  const local = matrix?.combination?.members.find(m => m.id === PROJECT_STATE.projKey)?.matrix;
-  const ids = matrixDimensions(local ?? matrix).filter(dimension => dimension.surface === SIZING_SURFACE).map(dimension => dimension.id);
+function declaresSizing(matrix: BuildMatrix | null | undefined, project?: string) {
+  const ids = matrixDimensions(matrix, project).filter(dimension => dimension.surface === SIZING_SURFACE).map(dimension => dimension.id);
   return ids.includes('build_x') && ids.includes('build_y');
 }
 
+interface SizedMember { slot: MemberSlot; matrix: BuildMatrix | null; config: BuildConfig }
+function sizedMember(): SizedMember | null {
+  const matrix = MATRIX_STATE.MAT, c = matrix?.combination, list = slots(), guide = list.find(isGuideSlot) ?? list[0], config = CONFIGURATION_STATE.treeCfg || {};
+  if (!guide) return null;
+  if (!c) return declaresSizing(matrix) ? { slot: guide, matrix, config } : null;
+  for (const slot of [guide, ...list.filter(item => item !== guide)]) {
+    const id = isGuideSlot(slot) ? PROJECT_STATE.projKey : slot.id, member = c.members.find(m => m.id === id);
+    if (member && declaresSizing(member.matrix, id)) return { slot, matrix: member.matrix, config: memberConfig(c, member, config) };
+  }
+  return null;
+}
+export const sizesMember = (slot: MemberSlot): boolean => sizedMember()?.slot === slot;
+
 export function ensureSizingDocument(fetchJson: (path: string) => Promise<unknown> = defaultFetch): Promise<SizingDocument | null> {
-  const base = String(PROJECT_STATE.DS && PROJECT_STATE.DS.base || '');
-  if (!base || !declaresSizing()) return Promise.resolve(null);
+  const base = String(sizedMember()?.slot.ds?.base || '');
+  if (!base) return Promise.resolve(null);
   if (sizingDoc && sizingBase === base) return Promise.resolve(sizingDoc);
   if (sizingLoad && sizingBase === base) return sizingLoad;
   sizingBase = base;
@@ -123,7 +136,7 @@ async function defaultFetch(path: string): Promise<unknown> {
 }
 
 export function chosenGantrySize(): GantrySize | null {
-  if (!declaresSizing()) return null;
+  if (!sizedMember()) return null;
   const values = effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg);
   const x = Number(values.build_x), y = Number(values.build_y);
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
@@ -142,11 +155,11 @@ export const BELT_LENGTH_UNAVAILABLE = {
 } as const;
 
 export function gantryBeltAnswer(): GantryBeltLengths | { unavailable: string } | null {
-  const size = chosenGantrySize();
-  if (!size) return null;
+  const size = chosenGantrySize(), member = sizedMember();
+  if (!size || !member) return null;
   if (!engine) return { unavailable: BELT_LENGTH_UNAVAILABLE.noEngine };
   if (!sizingDoc) return { unavailable: sizingFailed ? BELT_LENGTH_UNAVAILABLE.failed : BELT_LENGTH_UNAVAILABLE.loading };
-  try { return engine.beltLengths(sizingDoc, CONFIGURATION_STATE.treeCfg, size.x, size.y); }
+  try { return engine.beltLengths(sizingDoc, member.config, size.x, size.y); }
   catch (error) {
     console.warn('[sizing] the belt length could not be solved', error);
     return { unavailable: BELT_LENGTH_UNAVAILABLE.unsolved };
@@ -159,10 +172,10 @@ let pending = false;
 export function configureSizingActive() { return !!sized; }
 
 export function sizedDatumBounds(occId: string, path: string, baseBox: () => DatumBounds | null): DatumBounds | null {
-  const size = chosenGantrySize();
-  if (!engine?.datumBounds || !sizingDoc || !size) return baseBox();
+  const size = chosenGantrySize(), member = sizedMember();
+  if (!engine?.datumBounds || !sizingDoc || !size || !member) return baseBox();
   const live = configureSizingActive();
-  return engine.datumBounds(sizingDoc, occId, path, size, CONFIGURATION_STATE.treeCfg || {}, live ? () => null : baseBox) ?? baseBox();
+  return engine.datumBounds(sizingDoc, occId, path, size, member.config, live ? () => null : baseBox) ?? baseBox();
 }
 export function configureSizingBoxKey() { return sized ? sized.boxKey : ''; }
 
@@ -174,14 +187,27 @@ export function restoreConfigureBaseline() {
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }
 
-function sessionKey(size: GantrySize) {
-  return JSON.stringify([size.x, size.y, CONFIGURATION_STATE.treeCfg || {}, SEQUENCE_STATE.seqRev || 0, MODEL_STATE.cells?.map(cell => cell?.group?.uuid) || [], MODEL_STATE.registry?.size || 0]);
+function sessionKey(size: GantrySize, { slot, config }: SizedMember) {
+  return JSON.stringify([size.x, size.y, config, SEQUENCE_STATE.seqRev || 0, slot.cells?.map(cell => cell?.group?.uuid) || [], slot.registry?.size || 0]);
 }
 
+let sizedViewOpen = false;
+export const configureSizesShown = (): boolean => sizedViewOpen;
+
 export function syncConfigureSizing(sizedView: boolean): boolean {
+  sizedViewOpen = sizedView;
+  const member = sizedMember();
+  if (member && !isGuideSlot(member.slot)) return false;
+  return writeConfigureSizing(sizedView, member);
+}
+export function syncMemberSizing(slot: MemberSlot): boolean {
+  const member = sizedMember();
+  return !!member && member.slot === slot && writeConfigureSizing(sizedViewOpen, member);
+}
+function writeConfigureSizing(sizedView: boolean, member: SizedMember | null): boolean {
   const size = sizedView ? chosenGantrySize() : null;
   const needsAtBaseline = Boolean(engine?.needsSizingAtBaseline?.(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg));
-  if (!size || (isBaselineSize(size) && !needsAtBaseline) || !MODEL_STATE.registry || !engine) {
+  if (!size || !member || (isBaselineSize(size) && !needsAtBaseline) || !member.slot.registry || !engine) {
     const had = !!sized;
     restoreConfigureBaseline();
     return had;
@@ -191,16 +217,16 @@ export function syncConfigureSizing(sizedView: boolean): boolean {
       pending = true;
       void ensureSizingDocument().then(doc => {
         pending = false;
-        if (doc && SURFACES_STATE.configOn && !SURFACES_STATE.introScene) syncConfigureSizing(true);
+        if (doc && SURFACES_STATE.configOn && !SURFACES_STATE.introScene) writeConfigureSizing(true, sizedMember());
       });
     }
     return false;
   }
-  const key = sessionKey(size);
+  const key = sessionKey(size, member), active = engine, doc = sizingDoc;
   let changed = false;
   if (!sized || sized.key !== key) {
     restoreConfigureBaseline();
-    const scene = engine.plan(sizingDoc, size);
+    const scene = asPlaybackMember(member.slot, member.config, () => active.plan(doc, size));
     if (scene.errors.length) console.warn('[sizing] parts left at the baseline:', scene.errors);
     sized = { key, scene, boxKey: '' };
     changed = true;

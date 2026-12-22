@@ -135,9 +135,9 @@ export function partOrdering(comp: string, source: PartNamesDocument | null = ta
   const key = partNameKey(comp);
   return source?.ordering && Object.hasOwn(source.ordering, key) ? source.ordering[key] || null : null;
 }
-export const partShops = (): PartShop[] => table?.shops || [];
-export const shopDisplayName = (id: string): string => partShops().find(s => s.id === id)?.name || String(id || '');
-export const categoryDisplayName = (category: string): string => table?.categories?.[String(category || '')] || String(category || '');
+export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];
+export const shopDisplayName = (id: string, source: PartNamesDocument | null = table): string => partShops(source).find(s => s.id === id)?.name || String(id || '');
+export const categoryDisplayName = (category: string, source: PartNamesDocument | null = table): string => source?.categories?.[String(category || '')] || String(category || '');
 
 export function orderHint(ordering: PartOrdering | null | undefined, quantity: number | null | undefined): string {
   if (!ordering) return '';
