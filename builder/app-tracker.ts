@@ -16,7 +16,7 @@ import { inBuild, stepInvolved, stepMotionInvolved } from '../core/sequence.js';
 import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
 import { groupMemberIndex, isNarrationDuplicateTarget, makeVisibilityExpander, narrationDuplicatePattern, segmentSetMembers, smartObjectTargets, timelineBoundary, timelineMovingTargets, timelineRecord } from '../core/stage-timeline.js';
 import { narrationStepStandsFor } from '../core/narration-duplicates.js';
-import { cartAtomsAt, cartIndex, cartParentAt, isStableSetEntry } from '../core/carts.js';
+import { cartAtomsAt, cartIndex, cartParentAt, foldedUnitsAt, isStableSetEntry } from '../core/carts.js';
 import { $, readerSurfaces } from './app.js';
 import { openPartDialog } from './bom-preview.js';
 import { revealTrackerRows, stageEndReducedMotion as trackerReducedMotion } from './app-island.js';
@@ -298,10 +298,11 @@ function trackerUnitOwners(index: number): ReadonlyMap<string, string> {
   if (known) return known;
   const sequence = SEQUENCE_STATE.SEQ;
   const step = sequence?.steps[index];
-  const units = [...cartIndex(sequence).values()].filter(cart => cart.unit);
+  const stepKey = String(step?.key || '');
+  const units = foldedUnitsAt(sequence, stepKey);
   let owners = new Map<string, string>();
   if (sequence && step && units.length) {
-    const members = groupMemberIndex(sequence), stepKey = String(step.key || '');
+    const members = groupMemberIndex(sequence);
     owners = trackerOutermostOwners(units.map(cart => ({ id: cart.id, keys: cartAtomsAt(sequence, cart.id, stepKey).flatMap(atom => members.get(atom) || [atom]), parent: cartParentAt(sequence, cart.id, stepKey) })));
   }
   cache?.unitOwners.set(index, owners);
