@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ST, type BuilderRegistryEntry } from './state.js';
-import { modelSlotTarget } from './state-model.js';
+import { MODEL_STATE, setModel } from './state-model.js';
 import { indexOccurrenceSlots, occPosKey } from './instance.js';
 import { sani, occurrenceRegistryKey } from './util.js';
 import type { MeshLibrary } from './meshlib.js';
@@ -21,13 +21,6 @@ interface LoaderPart {
   m?: number[];
   meshFrame?: MeshFrame;
 }
-interface ShareTarget {
-  registry: Map<string, BuilderRegistryEntry>;
-  cells: Array<{ group: THREE.Object3D; root: THREE.Object3D }>;
-  OCCURRENCE_SLOTS: Map<string, readonly string[]>;
-  OCCURRENCE_SLOT_REP: Map<string, string>;
-  id?: string;
-}
 
 class ModelGroup extends THREE.Group {
   override updateMatrixWorld(force?: boolean): void {
@@ -37,23 +30,25 @@ class ModelGroup extends THREE.Group {
   }
 }
 
-export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, target: ShareTarget = modelSlotTarget()) {
-  const pool = new Map<string, LoaderPart>(), cell = new ModelGroup(), missing = new Set<string>();
+export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, partner?: { id: string; registry: Map<string, BuilderRegistryEntry> }): THREE.Group {
+  const pool = new Map<string, LoaderPart>(), cell = new ModelGroup(), missing = new Set<string>(), { registry } = partner ?? MODEL_STATE;
   for (const part of parts) {
     const id = String(part.occId || occPosKey(part));
     if (!pool.has(id)) pool.set(id, part);
   }
   pool.forEach((part, id) => {
     const key = occurrenceRegistryKey(id), name = part.name || part.rel?.at(-1) || part.comp || part.componentId || part.geomId || key;
-    target.registry.set(key, {
+    registry.set(key, {
       meshes: [], name, comp: part.comp || part.componentId || part.geomId || name, occId: part.occId || '', geomId: part.geomId || '', componentId: part.componentId || '',
       c: part.c, m: part.m, path: part.path || '', sourcePath: part.sourcePath || part.path || '',
       ...(part.meshFrame ? { meshFrame: part.meshFrame } : {}), ...(part.narrationOnly ? { narrationOnly: true } : {}), ...(part.sceneAsset ? { sceneAsset: part.sceneAsset } : {}),
     });
   });
-  indexOccurrenceSlots(target.registry, target);
   ST.spreadRoot.add(cell);
-  target.cells[0] = { group: cell, root: cell };
+  if (!partner) {
+    indexOccurrenceSlots();
+    setModel('cells', [{ group: cell, root: cell }]);
+  }
   pool.forEach((part, id) => {
     if (!Array.isArray(part.m) || part.m.length !== 16) {
       if (Object.hasOwn(part, 'meshFrame')) throw new Error('mesh frame requires a source occurrence matrix');
@@ -66,10 +61,11 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
       const mesh = new THREE.Mesh(source.geom, source.mat.clone());
       if (part.narrationOnly) mesh.visible = false;
       ST._m4.decompose(mesh.position, mesh.quaternion, mesh.scale);
-      Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() }, target.id ? { slotId: target.id } : {});
+      Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() }, partner ? { project: partner.id } : {});
       cell.add(mesh);
-      target.registry.get(partKey)?.meshes.push(mesh);
+      registry.get(partKey)?.meshes.push(mesh);
     }
   });
   if (missing.size) console.warn('no library mesh for', [...missing]);
+  return cell;
 }

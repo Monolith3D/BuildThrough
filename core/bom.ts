@@ -1,9 +1,7 @@
 import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
-import { AUTHORED_STATE } from './state-authored.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { GUIDE_STATE } from './state-guide.js';
 import { publishedParts } from './guide-load.js';
 import type { Guide } from './guide.js';
 import { MODEL_STATE } from './state-model.js';
@@ -11,14 +9,12 @@ import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
 import { THEME } from './theme.js';
 import { configChoiceRows, currentBuildId } from './config-summary.js';
-import { selectedOccurrenceIds } from './matrix-selection.js';
 import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { isGuideSlot, slotOf, slots, type MemberSlot } from './member-slots.js';
-import { memberView } from './pairs.js';
-import { occurrenceRegistryKey } from './util.js';
-import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
+import { alignmentOf, chosenParts, currentBuild, generatorContext, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
+import { placementRefused } from './build-scene.js';
+import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument } from './part-names.js';
@@ -136,7 +132,9 @@ export interface BomMember {
   geometryMeta: GeometryMetadata;
   material: string;
   cfg: Record<string, unknown> | null;
-  sets?: number
+  size?: Readonly<Record<string, number>> | null;
+  sets?: number;
+  optional?: boolean
 }
 export interface GeneratedPackageFile { folder: string; name: string; text: string }
 export interface BomSection { label: string; categories: Array<[string, BomItem[]]> }
@@ -523,78 +521,51 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
   });
 }
 
-export function playbackBomMember(): BomMember {
-  const excluded = bomExcludedMembers(GUIDE_STATE.GUIDE), supplyAxis = partNamesDocument()?.supplyAxis;
+function memberOf(build: Build, project: BuildProject): BomMember {
+  const { id, role, guide, partNames, config } = project, unlisted = bomExcludedMembers(guide), sets = alignmentOf(build, id)?.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
-    project: '', source: bomSource(), manifest: MODEL_STATE.MANIFEST,
-    occurrences: [...selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg)].filter(id => !excluded.has(stripOcc(id)) && !MODEL_STATE.BUILD?.exclude?.has('occ|' + id)),
-    geometryMeta: AUTHORED_STATE.AUTHORED?.geometryMeta || {},
-    material: supplyAxis ? String(CONFIGURATION_STATE.treeCfg?.[supplyAxis] ?? '') : '',
-    cfg: CONFIGURATION_STATE.treeCfg
+    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: placementRefused(id) ? [] : chosenParts(build, project).filter(part => !unlisted.has(part)),
+    geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, optional: build.projects.length > 1,
   };
 }
+export const openBomMember = (build: Build = currentBuild()): BomMember => memberOf(build, guideOf(build));
 
 export function memberBomRows(member: BomMember): BomItem[] {
-  const nothingListed = slots().length > 1 && ![...member.occurrences].length;
+  const nothingListed = member.optional && ![...member.occurrences].length;
   const configured: BomOccurrenceResult = nothingListed ? { applied: true, matchedOccurrences: 0, rows: [] } : bomRowsForOccurrences(member.source, member.manifest, member.occurrences, member.geometryMeta, member.material);
   if (!member.project) ST._bomNativeIssue = configured.applied ? null : { code: configured.reason, message: BOM_ISSUE_MESSAGES[configured.reason || ''] || 'The configured BOM could not be generated from imported project data.' };
   if (!configured.applied) return [];
   const occurrenceMap = bomOccurrences(member.source);
   const view: BomOccurrenceView = { ids: member.occurrences, itemOf: id => occurrenceMap?.[id]?.item };
-  const activeSize = matrixDimensions(MATRIX_STATE.MAT).length ? effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg) : CONFIGURATION_STATE.cfgSize;
-  const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, activeSize, view);
+  const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, member.size, view);
   const sets = member.sets ?? 1;
   const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
   const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
   const rows = [...counted, ...supplyRows(member.source, member.cfg, lengths, sets)];
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
+export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
 
-function slotBomMember(slot: MemberSlot): BomMember {
-  if (isGuideSlot(slot)) {
-    const member = playbackBomMember(), { paths, sets = 1 } = slot;
-    const occurrences = paths ? [...member.occurrences].filter(id => String(slot.registry.get(occurrenceRegistryKey(id))?.path || '').split('+').some(s => paths.includes(s))) : member.occurrences;
-    return { ...member, occurrences, sets };
-  }
-  const cfg = slot.config ?? {}, partNames = slot.partNames ?? null;
-  return {
-    project: slot.id, partNames, source: slot.bom ?? null, manifest: slot.MANIFEST, occurrences: slot.inBuild ?? [], geometryMeta: slot.geometryMeta ?? {},
-    material: partNames?.supplyAxis ? cfg[partNames.supplyAxis] ?? '' : '', cfg, sets: slot.sets ?? 1
-  };
-}
-export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? slotOf(row.project)?.partNames ?? null : partNamesDocument();
-
-const slotProject = (slot: MemberSlot) => isGuideSlot(slot) ? String(PROJECT_STATE.projKey) : slot.id;
-function buildSlots(): MemberSlot[] {
-  const order = (MATRIX_STATE.MAT?.combination?.members ?? []).map(m => m.id);
-  return [...slots()].sort((a, b) => order.indexOf(slotProject(a)) - order.indexOf(slotProject(b)));
-}
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
-function generatorContext(slot: MemberSlot) {
-  const matrix = MATRIX_STATE.MAT, c = matrix?.combination, config = CONFIGURATION_STATE.treeCfg || {};
-  const member = c?.members.find(m => m.id === slotProject(slot));
-  return { dataset: slot.ds, matrix, config: c && member ? memberView(c, member, config) : config, cfgSize: CONFIGURATION_STATE.cfgSize };
-}
-
-export function currentBomRows(): BomItem[] {
+export function currentBomRows(build: Build = currentBuild()): BomItem[] {
   const parts = buildParts();
-  return buildSlots().flatMap(slot => {
-    const section = parts?.find(p => p.project === slotProject(slot))?.label;
-    const generated = generatorBomLines(generatorContext(slot)).map(line => {
+  return build.projects.flatMap(project => {
+    const { id, ds, role, partNames } = project, section = parts?.find(p => p.project === id)?.label;
+    const generated = generatorBomLines(generatorContext(build, project)).map(line => {
       const row: BomItem = { name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId };
-      return isGuideSlot(slot) ? row : { ...row, project:slot.id, orderingFiles:orderingFileLinks(row, slot.partNames ?? null) };
+      return role === 'guide' ? row : { ...row, project:id, orderingFiles:orderingFileLinks(row, partNames) };
     });
-    const rows = slot.ds?.generated && !slot.ds.derived?.bom ? [] : memberBomRows(slotBomMember(slot));
+    const rows = ds?.generated && !ds.derived?.bom ? [] : memberBomRows(memberOf(build, project));
     return [...rows,...generated].map(row => section ? {...row,section} : row);
   });
 }
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
-  const parts = buildParts();
-  const generated = buildSlots().flatMap(slot => generatorCutFiles(generatorContext(slot)).map(file => ({
-    folder:(parts?.find(p => p.project === slotProject(slot))?.label || slot.ds.label || slot.id) + '/DXFs', name:file.name, text:file.text
+  const parts = buildParts(), build = currentBuild();
+  const generated = build.projects.flatMap(project => generatorCutFiles(generatorContext(build, project)).map(file => ({
+    folder:(parts?.find(p => p.project === project.id)?.label || project.ds.label || project.id) + '/DXFs', name:file.name, text:file.text
   })));
-  const sheets = currentBomRows().flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
+  const sheets = currentBomRows(build).flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
   const taken = new Set<string>();
   return [...generated, ...sheets].map(file => {
     const stem = file.name.slice(0, -4).replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').replace(/^[\s.]+|[\s.]+$/g, '') || 'sheet';
@@ -604,11 +575,6 @@ export function generatedPackageFiles(): GeneratedPackageFile[] {
     taken.add((file.folder + '/' + name).toLowerCase());
     return { ...file, name };
   });
-}
-export const compositionBomRows = (members: BomMember[]): BomItem[] => members.flatMap(memberBomRows);
-export function compositionCategoryOrder(members: BomMember[]): string[] {
-  const order = [...new Set(members.flatMap(m => bomCategoryOrder(m.source)))];
-  return order.length ? order : BOM_CAT_ORDER;
 }
 
 export function aggregateBom(rows: BomItem[] = currentBomRows(), order: string[] = bomCategoryOrder()) {
@@ -656,8 +622,8 @@ const matchesBomConfig = (when: Record<string, string[]> | undefined, config: Re
 const selectedDonors = new Map<string, string>();
 interface BomNaming { project: string; table: PartNamesDocument | null; source: BomSource | null; cfg: Record<string, unknown> | null | undefined }
 const guideNaming = (cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg): BomNaming => ({ project: '', table: partNamesDocument(), source: bomSource(), cfg });
-const slotNaming = (slot: MemberSlot): BomNaming => isGuideSlot(slot) ? guideNaming() : { project: slot.id, table: slot.partNames ?? null, source: slot.bom ?? null, cfg: slot.config };
-const donorNaming = (): BomNaming => buildSlots().map(slotNaming).find(n => n.table?.donors?.length) ?? guideNaming();
+const namingOf = ({ id, role, partNames, bom, config }: BuildProject): BomNaming => ({ project: role === 'guide' ? '' : id, table: partNames, source: bom, cfg: config });
+const donorNaming = (): BomNaming => currentBuild().projects.map(namingOf).find(n => n.table?.donors?.length) ?? guideNaming();
 const donorGroup = (table: PartNamesDocument | null) => table?.donors?.[0]?.id;
 const donorOptions = ({ table, cfg }: BomNaming) => (table?.donors || []).filter(d => matchesBomConfig(d.when, cfg || {}));
 const donorChoice = (table: PartNamesDocument | null) => {
@@ -740,7 +706,7 @@ export function inKitSubassembly(rel: readonly string[] | null | undefined, patt
 
 let unitCategoryMemo: { key: string; source: unknown; manifest: unknown; table: unknown; map: Map<string, string> } | null = null;
 export function bomUnitCategories(cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, installOrder: readonly string[] = []): Map<string, string> {
-  const member = playbackBomMember();
+  const member = openBomMember();
   const { source, manifest } = member;
   const table = partNamesDocument();
   const key = bomDonorId() + '|' + JSON.stringify(cfg || {}) + '|' + installOrder.join(',');
@@ -789,9 +755,9 @@ export function bomUnitCategories(cfg: Record<string, unknown> | null | undefine
 export function bomSections(rows: BomItem[] = currentBomRows()): BomSection[] {
   const labels = [...new Set(rows.map(row => row.section || ''))];
   if (!labels.length) labels.push('');
-  const parts = buildParts(), owners = new Map(slots().map(slot => [parts?.find(part => part.project === slotProject(slot))?.label || '', slot]));
+  const parts = buildParts(), { projects } = currentBuild();
   return labels.map(label => {
-    const owner = label ? owners.get(label) : undefined, naming = owner ? slotNaming(owner) : guideNaming();
+    const owner = label ? projects.find(({ id }) => parts?.some(part => part.project === id && part.label === label)) : undefined, naming = owner ? namingOf(owner) : guideNaming();
     return { label, categories: bomWithKits(aggregateBom(rows.filter(row => (row.section || '') === label), bomCategoryOrder(naming.source)), naming.cfg, naming) };
   });
 }
@@ -799,8 +765,8 @@ export const configuredBom = (): Array<[string, BomItem[]]> => bomSections().fla
 
 export function allFileParts() {
   const seen = new Set<string>(), files: Array<BomItem & { url: string; fileLabel: string }> = [];
-  const order = [...new Set(buildSlots().flatMap(slot => bomCategoryOrder(slotNaming(slot).source)))];
-  for (const [category, items] of aggregateBom(currentBomRows(), order)) for (const raw of items) {
+  const build = currentBuild(), order = [...new Set(build.projects.flatMap(({ bom }) => bomCategoryOrder(bom)))];
+  for (const [category, items] of aggregateBom(currentBomRows(build), order)) for (const raw of items) {
     const item = { category, ...raw };
     for (const link of bomItemLinks(item)) {
       if (seen.has(link.url) || (link.url !== item.url && !isDownloadableFileUrl(link.url))) continue;

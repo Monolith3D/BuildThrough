@@ -11,7 +11,7 @@ import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
-import { memberProblems } from './members.js';
+import { placementProblems } from './build-scene.js';
 import { runCommand } from './app-control.js';
 import { pluginConfigNotices } from './project-plugins.js';
 import { matches } from './pairs.js';
@@ -721,7 +721,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   for (const sel of ['[data-plugin-notice]', '[data-printer-clearance]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
-  const problems = memberProblems();
+  const problems = placementProblems();
   for (const rule of MATRIX_STATE.MAT.constraints ?? []) if (matches(rule.when,CONFIGURATION_STATE.treeCfg)
     && cells.some(({axis}) => rule.cells[axis.id]) && !problems.includes(rule.reason)) problems.push(rule.reason);
   if (problems.length) appendConfigNotice(host, 'memberProblem', '1', problems.join(' '));

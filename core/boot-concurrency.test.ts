@@ -5,12 +5,9 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import { must } from './checked.js';
 
-// The two entry points the evaluated boot script hands back (core/boot.ts), typed by what this test
-// passes them: a stand-in loader, stand-in hooks and a stand-in dataset row.
-interface BootUnderTest {
-  loadDataset(loader:unknown,hooks:unknown):Promise<void>;
-  loadMemberDataset(loader:unknown,id:string,ds:unknown):Promise<{MANIFEST?:unknown}>;
-}
+// The entry point the evaluated boot script hands back (core/boot.ts), typed by what this test
+// passes it: a stand-in loader and stand-in hooks.
+interface BootUnderTest { loadDataset(loader:unknown,hooks:unknown):Promise<void> }
 
 // Exercise the shipped boot orchestration with controlled resource completion.
 // Rendering and document validation have their own real-module tests. Here the
@@ -19,7 +16,7 @@ const source=readFileSync(new URL('./boot.js',import.meta.url),'utf8');
 const parsed=ts.createSourceFile('boot.js',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
 const executable=parsed.statements.filter(node=>!ts.isImportDeclaration(node))
   .map(node=>node.getText(parsed).replace(/^export\s+/,'').replace(/\bimport\(/g,'__import(')).join('\n')
-  +'\n;({loadDataset,loadMemberDataset})';
+  +'\n;({loadDataset})';
 function deferred(){let resolve:((value?:unknown)=>void)|undefined,reject:((reason?:unknown)=>void)|undefined;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve:must(resolve,'resolve'),reject:must(reject,'reject')};}
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
@@ -28,7 +25,7 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
   const manifest={one:{parts:[]}};
   const values:Record<string,unknown>={manifest,appearance:{part:'steel'},bindings:{bindings:{steel:'metal'}},faces:{format:'monolith-face-groups-v1',groups:{}},smart:{format:'monolith-smart-objects-v1',descriptors:smartDescriptors}};
   // The shared state the boot script sees inside its own context: whatever it writes, the test reads.
-  const ST: Record<string,unknown>={DS:ds,_manPath:'manifest',registry:new Map(),SLOTS:[]};
+  const ST: Record<string,unknown>={DS:ds,_manPath:'manifest',registry:new Map()};
   const scene={traverse(){}};
   const note=(name:string)=>(..._args:unknown[])=>{events.push(name);};
   const registeredScenes=new Map<string,{id:string;phase:string;applies:(d:Record<string,unknown>)=>boolean;load:()=>Promise<void>;sync:()=>{registryChanged:boolean};dispose:()=>void}>();
@@ -53,7 +50,6 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
   const dependencies={
     THREE:{Group:class{visible=true;}},
     ST,PROJECT_STATE:ST,setProject:(key:string,value:unknown)=>(ST[key]=value),MODEL_STATE:ST,setModel:(key:string,value:unknown)=>(ST[key]=value),
-    MATRIX_STATE:ST,CONFIGURATION_STATE:ST,setConfiguration:(key:string,value:unknown)=>(ST[key]=value),memberConfig:()=>({}),
     projectLease:()=>{ const ds=ST.DS; return {current:()=>ds===ST.DS}; },window:{},console,Promise,Error,
     __import:async(specifier:string)=>{imports.push(specifier);return modules[specifier];},
     loadSitePlugins:async()=>false,ensureBrowserPlugins,
@@ -61,7 +57,6 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
     setSmartObjectMaterialHooks(){},joinOrCollectMaterials(){},leaveMaterialBuckets(){},
-    playbackSlot:()=>({role:'owner'}),memberSlot:(id:string,ds:unknown)=>({id,ds,cells:[]}),setSlots:(slots:unknown)=>{ST.SLOTS=slots;},slots:()=>ST.SLOTS||[],
     runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
     readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
@@ -134,17 +129,6 @@ for(const failed of ['documents','mesh','narration','sections','gantry'] as cons
   assert.ok(!f.events.includes('names'));
   assert.ok(!f.events.includes('guide'));
   if(failed==='documents'||failed==='mesh'||failed==='narration') assert.ok(!f.events.includes('build'));
-});
-
-test('contributor reads overlap without publishing into the anchor',async()=>{
-  const f=fixture(),pending=f.boot.loadMemberDataset(f.loader,'second',f.ds);
-  try{assert.ok(f.events.includes('asset:immutable/p/shared.glb'));}
-  finally{f.settle();}
-  const slot=await pending;
-  assert.equal(slot.MANIFEST,f.manifest);
-  assert.equal(f.ST.MANIFEST,undefined);
-  assert.ok(!f.events.includes('guide'));
-  assert.ok(!f.events.includes('names'));
 });
 
 test('empty projects request no resources',async()=>{

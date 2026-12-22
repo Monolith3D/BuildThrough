@@ -2,7 +2,7 @@ import { ST } from '../core/state.js';
 import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
-import { bomIdentity, bomItemForOccurrence, manifestParts, playbackBomMember, type BomItem } from '../core/bom.js';
+import { bomIdentity, bomItemForOccurrence, manifestParts, openBomMember, type BomItem } from '../core/bom.js';
 import { resolveBomPreviewKeys } from '../core/project-plugins.js';
 import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
 import { escHTML, externalLinkHTML } from '../core/primitives.js';
@@ -120,7 +120,7 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
   const mapped = !!source && !Array.isArray(source) && !!source.occurrences && typeof source.occurrences === 'object';
   const parts = mapped ? null : new Map(manifestParts().map(part => [String(part.occId || '').trim(), part] as const));
   let selected: Iterable<string> = [];
-  try { selected = playbackBomMember().occurrences; } catch {}
+  try { selected = openBomMember().occurrences; } catch {}
   for (const raw of selected) {
     const id = String(raw || '').replace(/^occ\|/, '').trim();
     if (!id) continue;

@@ -1,5 +1,8 @@
 import type * as THREE from 'three';
 import type { BuildMatrix } from './build-lanes.js';
+import type { DatasetRow } from './datasets.js';
+import type { Guide } from './guide.js';
+import type { BuilderRegistryEntry } from './state.js';
 
 export const OVERLAY_LAYER = 1;
 const PLUGIN_MODULE_RE = /^\.\/(?:_runtime\/[a-f0-9]{64}\/)?plugins\/[a-z0-9][a-z0-9-]*\/.+\.m?js$/;
@@ -10,7 +13,7 @@ export interface ContextBox {
 }
 
 export interface GeneratorContext {
-  dataset: { generated?: unknown; printer?: unknown } | null | undefined;
+  dataset: Partial<DatasetRow> | null | undefined;
   matrix: BuildMatrix | null | undefined;
   config: Record<string, string>;
   cfgSize: Record<string, number> | null | undefined;
@@ -55,8 +58,15 @@ export interface GeneratorPlugin {
 }
 
 export interface SceneGeneratorLoadContext {
-  ds: { generated?: unknown; printer?: unknown; project?: unknown } | null | undefined;
+  ds: DatasetRow;
   models: unknown;
+}
+
+export interface SceneGeneratorContext extends GeneratorContext {
+  guide: Guide | null;
+  cell: THREE.Object3D;
+  registry: Map<string, BuilderRegistryEntry>;
+  registries: readonly ReadonlyMap<string, BuilderRegistryEntry>[];
 }
 
 export interface SceneGeneratorPlugin {
@@ -64,7 +74,7 @@ export interface SceneGeneratorPlugin {
   readonly phase: 'before-contributors' | 'after-contributors';
   applies(ds: { generated?: unknown; printer?: unknown } | null | undefined): boolean;
   load(ctx: SceneGeneratorLoadContext): Promise<void>;
-  sync(): { registryChanged: boolean };
+  sync(ctx: SceneGeneratorContext): { registryChanged: boolean };
   dispose(): void;
   boxKey?(): string;
   syncCameraLayers?(camera: THREE.Camera | null | undefined): void;
@@ -92,7 +102,7 @@ export type ContextSampleResult =
 
 export interface ContextBrowserHost {
   onReady?: (() => void) | null;
-  guide?: import('./guide.js').Guide;
+  guide?: Guide;
 }
 
 export interface ContextNodeHost {

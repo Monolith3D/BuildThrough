@@ -7,7 +7,7 @@ import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { setGuide } from './state-guide.js';
 import { listGuide } from './state-doubles.support.ts';
 import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { at, must } from './checked.js';
 
@@ -451,15 +451,6 @@ test('failed BOM omits supplies and composed members keep owner issue intact',()
   const memberRows=memberBomRows({project:'sub',source:withSupply,manifest:null,occurrences:['occ_a1'],geometryMeta:{},material:'',cfg:{size:'large'}});
   assert.deepEqual(memberRows.map(row=>[row.project,row.name,row.quantity]),[['sub','Bracket',1],['sub','GT2 belt, 9/10 mm',4]]);
   assert.equal(bomNativeIssue()?.code,'decision-tree-occurrences-missing','a composed member never clears the owner issue');
-  assert.deepEqual(compositionBomRows([
-    {project:'p1',source:doc2,manifest:null,occurrences:['occ_a1'],geometryMeta:{},material:'',cfg:{}},
-    {project:'p2',source:doc2,manifest:null,occurrences:['occ_a2'],geometryMeta:{},material:'',cfg:{}}
-  ]).map(row=>[row.project,row.name]),[['p1','Bracket'],['p2','Bracket']]);
-  assert.deepEqual(compositionCategoryOrder([
-    {project:'p1',source:{data:[],rules:{categories:{order:['kit','printed']}}},manifest:null,occurrences:[],geometryMeta:{},material:'',cfg:{}},
-    {project:'p2',source:{data:[],rules:{categories:{order:['printed','self-sourced']}}},manifest:null,occurrences:[],geometryMeta:{},material:'',cfg:{}}
-  ]),['kit','printed','self-sourced']);
-  assert.deepEqual(compositionCategoryOrder([]),['Parts','Hardware','Motion','Files']);
 
   assert.equal(totalBeltLength(350,0),0,'zero Y rail gives no belt length');
   assert.equal(totalBeltLength(-10,350),0);

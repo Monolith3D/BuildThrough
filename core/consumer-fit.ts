@@ -7,9 +7,9 @@ import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { copiesRevision } from './copies.js';
 import { at, must } from './checked.js';
-import { slots, type MemberSlot } from './member-slots.js';
+import { allPartners, openProject } from './build-projects.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { framesMesh, framesStage, memberRevision, partnerMesh } from './members.js';
+import { stageRevision } from './build-scene.js';
 import { effZoom, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, viewAt, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -19,7 +19,7 @@ import { inBuild } from './in-build.js';
 import { invalidate } from './instance.js';
 import { srcPts, type FitSource } from './meshlib.js';
 import { applyPageView } from './orient-apply.js';
-import { readyForPages, showPage, showPageMembers } from './page-player.js';
+import { readyForPages, showPage, showPagePartners } from './page-player.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { clamp, ease, meshOpacity } from './util.js';
 
@@ -54,7 +54,7 @@ const FRAME_LIMIT = 256, SAMPLE_LIMIT = 6, COINCIDENT_MM = 1;
 const corner = new THREE.Vector3(), scratch = new THREE.Box3(), screenRight = new THREE.Vector3(), localRight = new THREE.Vector3(), parentTurn = new THREE.Quaternion();
 
 const cellGroup = (): THREE.Object3D | undefined => MODEL_STATE.cells[0]?.group;
-const sceneKey = (): string => [GUIDE_STATE.guideRev, copiesRevision(), memberRevision(), slots().map(slot => slot.id).join('+')].join('|');
+const sceneKey = (): string => [GUIDE_STATE.guideRev, copiesRevision(), stageRevision()].join('|');
 function lruSet<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
   map.delete(key);
   map.set(key, value);
@@ -74,7 +74,7 @@ const pauseAndRequestFrame = (): void => {
   setPlayer('playing', false);
   ST.hooks?.requestFrame?.();
 };
-const transitionMeshes = (entry: BuilderRegistryEntry): THREE.Mesh[] => entry.meshes.filter(mesh => !!mesh.parent && !partnerMesh(mesh));
+const transitionMeshes = (entry: BuilderRegistryEntry): THREE.Mesh[] => entry.meshes.filter(mesh => !!mesh.parent);
 
 export function forgetFits(): void {
   sampleCache.clear();
@@ -85,17 +85,16 @@ export function fitAll(options: FitToOptions = {}): void {
   fitTo(fitSamples(), homeIso(), 1, { cover: HOME_FIT_COVER, revolve: CONFIGURE_FRAMES_THE_TURN && !!SURFACES_STATE.configOn, ...options });
 }
 
-const slotHas = ({ BUILD: build }: MemberSlot, key: string): boolean => !build || (build.exclude ? !build.exclude.has(key) : !build.keep || build.keep.has(key));
 const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry && !mesh.userData.noFrame && (!ST.camera || mesh.layers.test(ST.camera.layers));
 
 function collectSamples(pts: number[], box: THREE.Box3, filter?: FitFilter, asIs = false): void {
   const working = !asIs && !SURFACES_STATE.configOn;
-  for (const slot of slots()) {
-    const playing = slot.registry === MODEL_STATE.registry;
-    if (!playing && working && !framesStage(slot)) continue;
-    slot.registry.forEach((entry, key) => {
+  for (const { role, fixed, registry } of [openProject(), ...allPartners()]) {
+    const guide = role === 'guide';
+    if (!guide && (working ? role !== 'view' : fixed)) continue;
+    registry.forEach((entry, key) => {
       for (const mesh of entry.meshes) {
-        if (!frames(mesh) || !(playing ? inBuild(key) : slotHas(slot, key)) || (filter && !filter(entry, key)) || (playing && working && !framesMesh(mesh))) continue;
+        if (!frames(mesh) || (guide && !inBuild(key)) || (filter && !filter(entry, key))) continue;
         if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
         box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
@@ -345,7 +344,7 @@ export function renderTransition(T: PageTransition, p: number): void {
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
   readyForPages();
-  showPageMembers(p < 2 / 3 ? T.fromPage : T.toPage);
+  showPagePartners(p < 2 / 3 ? T.fromPage : T.toPage);
   const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1));
   const together = !T.crossSlide && T.framingDiffers && !!T.sharedCenterFrom && !!T.sharedCenterTo;
   ST.camera.position.lerpVectors(T.camFrom.pos, T.camTo.pos, whole);

@@ -1,32 +1,24 @@
 import { bundleLacksData, fetchData, staticBundleId } from '../data-transport.js';
-import { CONFIGURATION_STATE } from '../state-configuration.js';
-import { MATRIX_STATE } from '../state-matrix.js';
-import { GUIDE_STATE } from '../state-guide.js';
+import type { MATRIX_STATE } from '../state-matrix.js';
 import type { Guide } from '../guide.js';
-import { MODEL_STATE } from '../state-model.js';
-import { PROJECT_STATE } from '../state-project.js';
+import { currentProjectKey, type PROJECT_STATE } from '../state-project.js';
 import { cfgCode, occurrenceRegistryKey } from '../util.js';
 import { themePrefixed, buildFileStem } from '../build-file-stem.js';
 import { THEME } from '../theme.js';
-import { bomItemForOccurrence, bomItemInSource, bomLists, itemDisplayName, manifestParts, type BomSource } from '../bom.js';
+import { bomItemInSource, bomLists, itemDisplayName, manifestParts } from '../bom.js';
 import { DS_LABELS } from '../projects.js';
 import { projectFileLabel } from '../project-selector.js';
 import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
-import { partNamesDocument, type PartNamesDocument } from '../part-names.js';
-import { chosenGantrySize, sizesMember, sizingBaselineMm, sizingDocument, type SizingDocument } from '../configure-sizing.js';
+import { sizedProject, sizingBaselineMm, sizingDocument, type SizingDocument } from '../configure-sizing.js';
 import { at, must } from '../checked.js';
-import { slots, type MemberSlot } from '../member-slots.js';
+import { alignmentOf, currentBuild, guideOf, onPath, type Build, type BuildProject } from '../build-projects.js';
 import { matrixTabs, resolveBuildConfig, type BuildConfig } from '../build-lanes.js';
-import { effectiveDimensionValues } from '../dimensions.js';
-import { matrixExclusion, selectedMatrixRows, selectedOccurrenceIds } from '../matrix-selection-domain.js';
+import { matrixExclusion, selectedMatrixRows } from '../matrix-selection-domain.js';
 import { configureHides, wholeBuildTab } from '../configure-hidden.js';
-import { memberConfig } from '../pairs.js';
-import { hiddenParts, memberStepAlignments, type DatumSpanShift } from '../members.js';
-import type { MatrixDocument } from '../matrix-document.js';
+import { stepStands, type DatumSpanShift } from '../build-scene.js';
 import { stepAdapterFor } from './adapters/index.js';
-import { configureHidden, RECIPE_LINK, resolvedStepBuild, type ConfigureHidden, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
-import type { MatrixConfig } from '../matrix-selection.js';
+import { configureHidden, RECIPE_LINK, type ConfigureHidden, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
 import { sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type Matrix16, type RailPart, type StepSource } from './assembler.js';
 import { IDENTITY16, multiply, toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
@@ -52,7 +44,6 @@ export interface AssembledStep {
 }
 export interface StepAssemblyContext {
   readonly project: string;
-  readonly dsKey: string | null;
   readonly dataset: typeof PROJECT_STATE.DS;
   readonly base: string;
   readonly label: string;
@@ -84,7 +75,6 @@ export interface StepAssemblyOptions {
   signal?: AbortSignal
 }
 
-const project = () => String(PROJECT_STATE.projKey || PROJECT_STATE.DS?.project || PROJECT_STATE.dsKey || '');
 const urlParams = () => {
   try {
     return new URLSearchParams(String(location.search || ''));
@@ -132,19 +122,12 @@ export function linksStepFiles(matrix: { rows?: readonly { files?: readonly { ur
   }));
 }
 
-const slotKey = (slot: MemberSlot) => slot.ds === PROJECT_STATE.DS ? project() : String(slot.id || slot.ds?.project || slot.ds?.id || '');
-const slotStepOffered = (key: string, ds: typeof PROJECT_STATE.DS, mat: typeof MATRIX_STATE.MAT): boolean => {
-  const answer = stepAdapterFor(key, ds);
-  return !!(key && mat && answer && (answer.sourcesFromTree === false || linksStepFiles(mat))
-    && (isPhaseSurfaceOffered(STEP_DOWNLOAD_SURFACE, key) || (isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE, key) && urlParams().has('stepdownload'))));
+const offersStep = ({ id, ds, matrix }: BuildProject): boolean => {
+  const adapter = stepAdapterFor(id, ds);
+  return !!(id && matrix && adapter && (adapter.sourcesFromTree === false || linksStepFiles(matrix))
+    && (isPhaseSurfaceOffered(STEP_DOWNLOAD_SURFACE, id) || (isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE, id) && urlParams().has('stepdownload'))));
 };
-export function stepDownloadOffered(): boolean {
-  const matrix = MATRIX_STATE.MAT, c = matrix?.combination, list = slots();
-  if (!matrix) return false;
-  return c && list.length > 1
-    ? list.every(s => !!s.MAT && slotStepOffered(slotKey(s), s.ds, c.members.find(m => m.id === slotKey(s))?.matrix ?? s.MAT))
-    : slotStepOffered(project(), PROJECT_STATE.DS, matrix);
-}
+export const stepDownloadOffered = (): boolean => currentBuild().projects.every(offersStep);
 
 export function stepProjectLabel(key: string, prefix = THEME.prefix): string {
   const label = String(DS_LABELS[key] || key || '').trim();
@@ -152,7 +135,7 @@ export function stepProjectLabel(key: string, prefix = THEME.prefix): string {
 }
 
 export function buildDownloadStem(): string {
-  const key = project(), name = projectFileLabel(key, DS_LABELS[key] || key);
+  const key = currentProjectKey(), name = projectFileLabel(key, DS_LABELS[key] || key);
   return buildFileStem(key, cfgCode(), name ? { ...DS_LABELS, [key]: name } : DS_LABELS);
 }
 export const stepDownloadFileName = (): string => buildDownloadStem() + '.step';
@@ -234,11 +217,6 @@ const scaled = (phase: string, done: number, total: number) => {
 };
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
 
-export function partName(comp: string, occId?: string, bom?: BomSource | null, names?: PartNamesDocument | null): string {
-  const row = occId ? (bom === undefined ? bomItemForOccurrence(occId) : bomItemInSource(occId, bom))?.row : null;
-  return itemDisplayName('', String(row?.name || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), names);
-}
-
 function isKitSourceUrl(url: string, kitRepository?: string): boolean {
   if (!kitRepository) return false;
   const gh = githubFile(url);
@@ -274,13 +252,13 @@ export function missingFromStats(stats: AssemblyStats, parts: readonly { name: s
 const isIdentity16 = (m: Matrix16): boolean => m.every((v, i) => Math.abs(v - at(IDENTITY16, i)) <= 1e-12);
 const applyPose = (pose: Matrix16, m: Matrix16): number[] => isIdentity16(pose) ? [...m] : multiply(pose, m);
 const transformPoint = (m: Matrix16, p: readonly number[]): number[] => [0, 4, 8].map(r => at(m, r) * at(p, 0) + at(m, r + 1) * at(p, 1) + at(m, r + 2) * at(p, 2) + at(m, r + 3));
-function memberHidden(mat: MatrixDocument, cfg: BuildConfig, parts: readonly ManifestPart[], guide: Guide | null, pairHidden: ReadonlySet<string> | undefined, paths: readonly string[] | undefined): ConfigureHidden {
-  const selected = selectedOccurrenceIds(mat, cfg), excluded = matrixExclusion(mat, cfg).excludedOccurrenceIds;
-  const hides = configureHides(guide, wholeBuildTab(matrixTabs(mat)));
+function hiddenParts(build: Build, { id, matrix, registry, guide }: BuildProject, config: BuildConfig, parts: readonly ManifestPart[]): ConfigureHidden {
+  const { excludedOccurrenceIds: excluded } = matrixExclusion(matrix, config), pairHidden = build.hidden.get(id), paths = alignmentOf(build, id)?.align.paths, hides = configureHides({ guide, registry }, wholeBuildTab(matrixTabs(matrix)));
   const outOfBuild = new Set<string>(), hidden = new Set<string>();
   for (const part of parts) if (part.occId) {
-    const out = (!!paths && !String(part.path || '').split('+').some(s => paths.includes(s))) || !!pairHidden?.has(part.occId) || (excluded.has(part.occId) && !selected.has(part.occId));
-    if (out) outOfBuild.add(part.occId); if (out || hides(occurrenceRegistryKey(part.occId))) hidden.add(part.occId);
+    const out = !onPath(part, paths) || !!pairHidden?.has(part.occId) || excluded.has(part.occId);
+    if (out) outOfBuild.add(part.occId);
+    if (out || hides(occurrenceRegistryKey(part.occId))) hidden.add(part.occId);
   }
   for (const { key } of guide?.drawn ?? []) if (hides(key)) hidden.add(key);
   return { outOfBuild, hidden };
@@ -335,42 +313,35 @@ function mergeMemberManifests(entries: readonly { context: StepAssemblyContext; 
   const input: AssemblyInput = { name: entries.map(e => e.context.label).join(' + ') + (size ? ` ${String(size.x)} x ${String(size.y)}` : ''), sources, parts, extrusions, rails, belts, ...(groups ? { groups } : {}), ...(Object.keys(groupNames).length ? { groupNames } : {}) };
   return { input, config: Object.assign({}, ...entries.map(e => e.manifest.config)) as Record<string, unknown>, missing, hidden, size };
 }
-const withUnlisted = (mc: StepAssemblyContext, bom?: BomSource | null): StepAssemblyContext => Object.freeze({ ...mc, unlisted: new Set(mc.parts.map(p => p.occId).filter(id => !bomLists(id, bom))) });
 export function captureStepAssemblyContext(options: { fileName?: string | undefined } = {}): StepAssemblyContext | null {
-  const matrix = MATRIX_STATE.MAT, local = localPage(), params = urlParams(), asked = params.get(LOCAL_SOURCE_PARAM), page = pageUrl();
+  const local = localPage(), params = urlParams(), asked = params.get(LOCAL_SOURCE_PARAM), page = pageUrl();
   const askedVersion = local ? (params.get(LOCAL_RECIPE_VERSION_PARAM) || '').trim() : '', fileName = options.fileName || stepDownloadFileName();
-  const sourceUrl = (url: string): string | null => stepSourceUrl(url, local, asked, page), rawGantrySize = chosenGantrySize();
-  const c = matrix?.combination, list = slots(), combined = !!(matrix && c && list.length > 1), fullCfg = CONFIGURATION_STATE.treeCfg || {};
-  const effSize = combined ? effectiveDimensionValues(matrix, CONFIGURATION_STATE.cfgSize, fullCfg) : {}, mergedSize = combined ? { ...(CONFIGURATION_STATE.cfgSize || {}), ...effSize } : CONFIGURATION_STATE.cfgSize;
-  const cfgSize = mergedSize ? Object.freeze({ ...mergedSize }) : null;
-  const gantrySize = Object.freeze(combined ? { x: Number(effSize.build_x ?? rawGantrySize?.x ?? sizingBaselineMm()), y: Number(effSize.build_y ?? rawGantrySize?.y ?? sizingBaselineMm()) } : (rawGantrySize ? { ...rawGantrySize } : { x: sizingBaselineMm(), y: sizingBaselineMm() }));
-  const buildContext = (slot: MemberSlot | null, mKey: string, mDs: typeof PROJECT_STATE.DS, mMat: MatrixDocument, mAdapter: StepAdapter, localCfg: Record<string, unknown>, build: ResolvedStepBuild | null, parts: readonly ManifestPart[], hidden: ConfigureHidden, guide: Guide | null, isPrimary: boolean): StepAssemblyContext => {
-    const namesDoc = isPrimary ? partNamesDocument() : (slot?.partNames ?? null), rawGroups = namesDoc?.groups, byOcc = new Map<string, string>();
-    const resolveName = (comp: string, occId?: string) => isPrimary ? partName(comp, occId) : partName(comp, occId, slot?.bom ?? null, namesDoc);
-    for (const part of parts) if (part.occId && !byOcc.has(part.occId)) byOcc.set(part.occId, resolveName(part.comp, part.occId));
-    return Object.freeze({ project: mKey, dsKey: isPrimary ? PROJECT_STATE.dsKey : (mDs?.id ?? null), dataset: mDs, base: String(mDs?.base || ''), label: stepProjectLabel(mKey), fileName, matrix: mMat, adapter: mAdapter, config: Object.freeze({ ...localCfg }), cfgSize, ownGantry: combined, gantrySize, sizing: (slot ? sizesMember(slot) : isPrimary) ? sizingDocument() : null, build, hidden: Object.freeze({ outOfBuild: new Set(hidden.outOfBuild), hidden: new Set(hidden.hidden) }), parts: Object.freeze([...parts]), guide, smartObjects: isPrimary ? MODEL_STATE.smartObjectDescriptors : (slot?.smartObjects ?? null), groupNames: rawGroups ? Object.freeze({ ...rawGroups }) : undefined, recipeVersion: askedVersion || mDs?.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? byOcc.get(occId) : undefined) ?? resolveName(comp, occId) });
+  const sourceUrl = (url: string): string | null => stepSourceUrl(url, local, asked, page);
+  const build = currentBuild(), { projects } = build, ownGantry = projects.length > 1, sized = sizedProject(build), cfgSize = Object.freeze({ ...build.size });
+  const gantrySize = Object.freeze({ x: cfgSize.build_x ?? sizingBaselineMm(), y: cfgSize.build_y ?? sizingBaselineMm() });
+  const contextOf = (project: BuildProject): StepAssemblyContext | null => {
+    const { id, ds, matrix, guide, partNames, bom } = project, adapter = stepAdapterFor(id, ds);
+    if (!ds?.base || !matrix || !adapter) return null;
+    const config = resolveBuildConfig(matrix, project.config), rows = selectedMatrixRows(matrix, config).map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v);
+    const parts = manifestParts(project.manifest) as unknown as ManifestPart[], names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => itemDisplayName('', String((occId && bomItemInSource(occId, bom)?.row.name) || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), partNames);
+    for (const { occId, comp } of parts) if (occId && !names.has(occId)) names.set(occId, nameOf(comp, occId));
+    return Object.freeze({
+      project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, ownGantry, gantrySize, sizing: id === sized?.id ? sizingDocument() : null,
+      build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(ownGantry ? hiddenParts(build, project, config, parts) : configureHidden(config, guide, parts.map(part => part.occId), matrix)),
+      unlisted: new Set(parts.map(part => part.occId).filter(occId => !bomLists(occId, bom))), parts: Object.freeze([...parts]), guide, smartObjects: project.smartObjects, groupNames: partNames?.groups ? Object.freeze({ ...partNames.groups }) : undefined,
+      recipeVersion: askedVersion || ds.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? names.get(occId) : undefined) ?? nameOf(comp, occId),
+    });
   };
-  if (combined && matrix && c) {
-    const pairHidden = hiddenParts(fullCfg), members: { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[]; readonly datumSpan?: DatumSpanShift }[] = [];
-    let alignments: ReturnType<typeof memberStepAlignments> | null = null, alignmentError: string | undefined, lead: StepAssemblyContext | null = null;
-    try { alignments = memberStepAlignments(matrix, fullCfg, CONFIGURATION_STATE.cfgSize); } catch (error) { alignmentError = error instanceof Error ? error.message : String(error); }
-    for (const slot of list) {
-      const mKey = slotKey(slot), mDs = slot.ds, mAdapter = stepAdapterFor(mKey, mDs), mEntry = c.members.find(m => m.id === mKey), mMat = mEntry?.matrix ?? slot.MAT;
-      if (!mDs?.base || !mMat || !mAdapter) return null;
-      const isPrimary = mDs === PROJECT_STATE.DS, localCfg = mEntry ? memberConfig(c, mEntry, fullCfg) : { ...(slot.config || {}) }, resolvedCfg = resolveBuildConfig(mMat, localCfg);
-      const rows = selectedMatrixRows(mMat, resolvedCfg).map(r => r.id || r.name).filter((v): v is string => typeof v === 'string' && !!v);
-      const parts = manifestParts(slot.MANIFEST) as unknown as ManifestPart[], guide = isPrimary ? GUIDE_STATE.GUIDE : (slot.guide ?? null), aligned = alignments?.get(mKey);
-      const mc = withUnlisted(buildContext(slot, mKey, mDs, mMat, mAdapter, localCfg, Object.freeze({ config: Object.freeze({ ...resolvedCfg }), rows: Object.freeze(rows) }), parts, memberHidden(mMat, resolvedCfg, parts, guide, pairHidden.get(mKey), aligned?.paths), guide, isPrimary), isPrimary ? undefined : slot.bom ?? null);
-      if (isPrimary) lead = mc; members.push(Object.freeze({ context: mc, poses: Object.freeze((aligned?.poses ?? []).map(p => Object.freeze(toRowMajorClean(p)))), ...(aligned?.datumSpan ? { datumSpan: aligned.datumSpan } : {}) }));
-    }
-    const baseCtx = lead ?? members[0]?.context ?? null;
-    return baseCtx ? Object.freeze({ ...baseCtx, members: Object.freeze(members), ...(alignmentError ? { alignmentError } : {}) }) : null;
-  }
-  const key = project(), dataset = PROJECT_STATE.DS, answer = stepAdapterFor(key, dataset);
-  if (!dataset?.base || !matrix || !answer) return null;
-  const resolved = MODEL_STATE.BUILD ?? resolvedStepBuild(fullCfg);
-  const parts = manifestParts(MODEL_STATE.MANIFEST) as unknown as ManifestPart[], guide = GUIDE_STATE.GUIDE;
-  return withUnlisted(buildContext(null, key, dataset, matrix, answer, fullCfg, resolved ? Object.freeze({ config: Object.freeze({ ...resolved.config }), rows: Object.freeze([...resolved.rows]) }) : null, parts, configureHidden((resolved?.config ?? fullCfg) as MatrixConfig, guide, parts.map(p => p.occId), matrix), guide, true));
+  const contexts = projects.map(contextOf), lead = contexts[projects.indexOf(guideOf(build))];
+  if (!lead || contexts.includes(null)) return null;
+  if (!ownGantry) return lead;
+  let stands: ReturnType<typeof stepStands> | null = null, alignmentError: string | undefined;
+  try { stands = stepStands(build); } catch (error) { alignmentError = error instanceof Error ? error.message : String(error); }
+  const members = (contexts as StepAssemblyContext[]).map(context => {
+    const { poses = [], datumSpan } = stands?.get(context.project) ?? {};
+    return Object.freeze({ context, poses: Object.freeze(poses.map(pose => Object.freeze(toRowMajorClean(pose)))), ...(datumSpan ? { datumSpan } : {}) });
+  });
+  return Object.freeze({ ...lead, members: Object.freeze(members), ...(alignmentError ? { alignmentError } : {}) });
 }
 const runAdapterManifest = async (mc: StepAssemblyContext): Promise<StepManifest> => mc.adapter.manifest({ ...mc, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await fetchSmartObjects(mc.base), fetchJson: path => fetchJson(path, true) });
 

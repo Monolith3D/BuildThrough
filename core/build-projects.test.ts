@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
+globalThis.window = globalThis as unknown as Window & typeof globalThis;
+
+const THREE = await import('three');
+const { ST } = await import('./state.js');
+const { setModel, MODEL_STATE } = await import('./state-model.js');
+const { setMatrix } = await import('./state-matrix.js');
+const { setProject } = await import('./state-project.js');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+const { chosenParts, combinedMatrix, currentBuild, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
+const { loadPartners } = await import('./boot.js');
+const { setPairs } = await import('./project-selector.js');
+const { registerSceneGenerator } = await import('./project-plugins.js');
+const { DATASETS } = await import('./datasets.js');
+const { PROJECTS } = await import('./projects.js');
+const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
+const { must } = await import('./checked.js');
+import type { MatrixDocument } from './matrix-document.js';
+import type { PairMatrix } from './pairs.js';
+
+const tree = (axis: string, codes: string[], occurrences: string[] = [], more: Partial<MatrixDocument> = {}): MatrixDocument => ({
+  version: 1, sections: [{ id: 'all', label: 'All' }], axes: [{ id: axis, label: axis, values: codes.map(code => ({ code, label: code })) }],
+  rows: [{ id: 'parts', name: 'Parts', section: 'all', cells: {}, occurrences }], ...more,
+});
+const width = { id: 'width', label: 'Width', min: 100, max: 400, step: 50, default: 200 };
+function openProject(id: string, matrix: MatrixDocument | null = null): void {
+  setProject('projKey', id);
+  setProject('dsKey', id);
+  setProject('DS', datasetRow({ id, project: id }));
+  setModel('registry', new Map());
+  setModel('cells', []);
+  setMatrix('MAT', matrix);
+  setPartners([]);
+  setPairs([]);
+}
+
+test('a build lists its projects by name, each with its own choices, and one project is a build too', () => {
+  const lamp = tree('colour', ['R', 'G'], ['bulb']), base = tree('colour', ['B', 'W'], ['plate', 'foot']);
+  openProject('lamp', lamp);
+  setConfiguration('treeCfg', { colour: 'G' });
+  assert.deepEqual(currentBuild().projects.map(({ id, role, config }) => [id, role, config]), [['lamp', 'guide', { colour: 'G' }]]);
+  setPairs([{ projects: ['base', 'lamp'], rows: [{ target: { project: 'base', occurrences: ['foot'] }, cells: { 'lamp.colour': { R: 'need' } } }] }]);
+  setPartners([loadedProject('base', { matrix: base })]);
+  setMatrix('MAT', combinedMatrix(lamp));
+  setConfiguration('treeCfg', { colour: 'G', 'base.colour': 'W' });
+  const build = currentBuild();
+  assert.deepEqual(build.projects.map(({ id, config }) => [id, config]), [['base', { colour: 'W' }], ['lamp', { colour: 'G' }]]);
+  assert.deepEqual(build.projects.map(project => chosenParts(build, project)), [['plate'], ['bulb']], 'a part the other project replaces is not chosen');
+  assert.deepEqual(currentBuild({ colour: 'R', 'base.colour': 'W' }).choices, { 'base.colour': 'W', 'lamp.colour': 'R' });
+});
+
+test('a partner with a fixed build stands on the stage only, at its own size', () => {
+  openProject('lamp', tree('colour', ['R']));
+  setConfiguration('treeCfg', { colour: 'R' });
+  setConfiguration('cfgSize', { width: 150 });
+  setPartners([loadedProject('base', { matrix: tree('kind', ['K'], [], { dimensions: [width] }), fixed: { config: { kind: 'K' }, size: { width: 300 } } })]);
+  assert.deepEqual([currentBuild().projects.map(({ id }) => id), currentBuild().size.width], [['lamp'], 150]);
+  assert.deepEqual([stageBuild().projects.map(({ id, config }) => [id, config]), stageBuild().size.width], [[['base', { kind: 'K' }], ['lamp', { colour: 'R' }]], 300]);
+  assert.equal(combinedMatrix(tree('colour', ['R'])).combination, undefined, 'and Configure does not learn of it');
+});
+
+const documents: Record<string, unknown> = {
+  'p/base/manifest.json': { _main: { parts: [{ occId: 'plate', comp: 'plate', name: 'Plate' }] } }, 'p/base/bindings.json': { bindings: { Steel: 'steel' } },
+  'p/base/matrix.json': tree('kind', ['K'], ['plate'], { dimensions: [width] }), 'p/gen/matrix.json': tree('mode', ['A']),
+};
+async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<string[]> {
+  const drawn: string[] = [], saved = { fetch: globalThis.fetch, location: globalThis.location }, rows = {
+    lamp: datasetRow({ id: 'lamp', project: 'lamp' }),
+    base: datasetRow({ id: 'base', project: 'base', seq: 'base', base: 'p/base/', lib: 'p/base/shared.glb', manifest: 'p/base/manifest.json', materialBindings: 'p/base/bindings.json', smartObjects: 'p/base/smart.json', matrix: 'p/base/matrix.json', derivedPaths: {} }),
+    gen: { ...datasetRow({ id: 'gen', project: 'gen', seq: 'gen', generated: 'frame', base: 'p/gen/', matrix: 'p/gen/matrix.json', derivedPaths: {} }), empty: true },
+  };
+  for (const [id, row] of Object.entries(rows)) { DATASETS[id] = row; PROJECTS[id] = { label: id, sets: [id] }; }
+  openProject('lamp');
+  ST.spreadRoot = new THREE.Group();
+  ST._m4 = new THREE.Matrix4();
+  setPairs(pairs);
+  registerSceneGenerator({ id: 'frame', phase: 'before-contributors', applies: ds => ds?.generated === 'frame', load({ ds }) { drawn.push(ds.id); return Promise.resolve(); }, sync: () => ({ registryChanged: false }), dispose() {} });
+  globalThis.location = { search: '', pathname: '/builder.html', hash: address } as unknown as Location;
+  globalThis.fetch = ((url: string | URL) => {
+    const path = String(url), doc = path.includes('_builder_project') ? { version: 1, sourceRevision: 0, geometryRoles: {}, geometryMeta: { plate: { note: path.includes('base') ? 'kept' : '' } }, geometryAppearances: {}, phases: {} } : path === broken ? undefined : documents[path];
+    return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc ?? {}) });
+  }) as unknown as typeof fetch;
+  try { await loadPartners({ loadAsync: () => Promise.resolve({ scene: new THREE.Group() }) }); }
+  finally {
+    Object.assign(globalThis, saved);
+    for (const id of Object.keys(rows)) { delete DATASETS[id]; delete PROJECTS[id]; }
+  }
+  return drawn;
+}
+
+test('the projects of an address load beside the open one, each with its own parts and documents', async () => {
+  const drawn = await load('#base+gen+lamp', [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base' }] }]), base = must(partnerOf('base'), 'base'), gen = must(partnerOf('gen'), 'gen');
+  assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.geometryMeta], [['occ|plate'], { Steel: 'steel' }, { plate: { note: 'kept' } }]);
+  assert.equal(MODEL_STATE.registry.size, 0, 'the open project keeps its own parts');
+  assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and a generated project has no part in a guide');
+  assert.deepEqual([base.cell?.visible, gen.cell?.visible, drawn], [false, false, ['gen']]);
+});
+
+test('a guide opened alone brings the build its pair names, and plays without it when that does not load', async t => {
+  const told = t.mock.method(console, 'error', () => undefined), pair = (alone: string): PairMatrix[] => [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base', alone }] }];
+  await load('#lamp', pair('K-300'));
+  assert.deepEqual(must(partnerOf('base'), 'base').fixed, { config: { kind: 'K' }, size: { width: 300 } });
+  for (const [code, broken] of [['X-300'], ['K-300', 'p/base/matrix.json']] as const) {
+    await load('#lamp', pair(code), broken);
+    assert.equal(partnerOf('base'), null);
+  }
+  assert.equal(told.mock.callCount(), 2, 'and says so once');
+  await assert.rejects(load('#base+lamp', pair('K-300'), 'p/base/matrix.json'), /Decision tree/, 'a project the address names has to load');
+  assert.equal(CONFIGURATION_STATE.treeCfg.colour, 'R');
+});

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 globalThis.location=(({search:'',pathname:'/builder.html'} as unknown) as Location);
 
-const { setModel, MODEL_STATE }=await import('./state-model.js');
+const { setModel }=await import('./state-model.js');
 const { setCursor }=await import('./state-cursor.js');
 const { indexOccurrenceSlots }=await import('./instance.js');
 const { resolveDescription }=await import('./description-variables.js');
@@ -32,7 +32,7 @@ test('counted variables count physical slots',()=>{
   const m=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1], other=[...m];
   other[12]=20;
   setModel('registry', new Map(registryEntries([['fixed-a',m],['flying-a',m],['fixed-b',other],['flying-b',other]].map(([key,at])=>[key as string,{name:'M3x40 BHCS',geomId:'m3x40',m:[...at as number[]],meshes:[]}]))));
-  indexOccurrenceSlots(MODEL_STATE.registry);
+  indexOccurrenceSlots();
   openTestGuide(guideOf([{stage:'Fans',id:'through',shows:['fixed-a','flying-a','fixed-b','flying-b']}]));
   assert.equal(resolveDescription('Install {{counted:moving}}.'),'Install 2× M3x40 BHCS.');
 });

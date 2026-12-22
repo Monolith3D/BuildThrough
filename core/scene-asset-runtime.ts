@@ -30,15 +30,12 @@ export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promi
   if(doc&&typeof doc==='object') loaded.set(doc,rows);
   return rows.flatMap(({id,descriptor,asset})=>sceneOccurrences(id,descriptor,asset,scenePlacementMatrix(descriptor.placement)).map(part=>({...part,narrationOnly:true as const,sceneAsset:{descriptor:id}})));
 }
-export function sceneAssetCredits():NonNullable<SceneAsset['credit']>[] {
-  const rows=MODEL_STATE.smartObjectDescriptors;
-  return rows&&typeof rows==='object'?[...new Map((loaded.get(rows)||[]).flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()]:[];
-}
+const assetsOfGuide=():LoadedSceneAsset[]=>{const doc=MODEL_STATE.smartObjectDescriptors;return doc&&typeof doc==='object'?loaded.get(doc)||[]:[];};
+export const sceneAssetCredits=():NonNullable<SceneAsset['credit']>[]=>[...new Map(assetsOfGuide().flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()];
+export const borrowedParts=(project:string):string[]=>assetsOfGuide().flatMap(({asset})=>asset.project===project?asset.parts.map(({id})=>id):[]);
 export function syncSceneAssetSeats(config:Record<string,unknown>):void{
-  const doc=MODEL_STATE.smartObjectDescriptors;
-  if(!doc||typeof doc!=='object') return;
   let changed=false;
-  for(const {id,descriptor,asset} of loaded.get(doc)||[]){
+  for(const {id,descriptor,asset} of assetsOfGuide()){
     const placed=scenePlacementMatrix(descriptor.placement,config);
     for(const part of sceneOccurrences(id,descriptor,asset,placed)){
       const entry=MODEL_STATE.registry.get('occ|'+part.occId);if(!entry) continue;

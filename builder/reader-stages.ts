@@ -27,7 +27,7 @@ import { esc, listPhrase } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, fieldTab, matrixTabs, tabIncludeField, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
-import { slotOf } from '../core/member-slots.js';
+import { partnerOf } from '../core/build-projects.js';
 import type { BomCategory, ReaderContext, StageRun } from './reader-surfaces.js';
 
 interface BuildChoiceRow {
@@ -520,7 +520,7 @@ export function createStagesScreen(R: ReaderContext) {
     }
     if (guidePart && !guideBody && rowsOf(guidePart).length) partSection(guidePart);
     (parts || []).filter(p => p !== guidePart).forEach(part => {
-      const own = slotOf(part.project)?.guide?.pages.length;
+      const own = partnerOf(part.project)?.guide?.pages.length;
       const body = partSection(part);
       if (own) {
         body.appendChild(wireTile(tileEl({ cls: 'stagetile', coverCls: 'stagecover', name: esc(part.label + ' guide'), meta: esc('Opens its stages for this build'), pv: 'Open' }), () => {
