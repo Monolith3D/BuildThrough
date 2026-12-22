@@ -8,7 +8,8 @@ import { MODEL_STATE } from './state-model.js';
 import { at, must } from './checked.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { restoreConfigureBaseline } from './configure-sizing.js';
+import { restoreGuideBaseline } from './configure-sizing.js';
+import { memberRevision, partnerMesh, showStageMembers, stageContext, syncStageMembers, type StageContext } from './members.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { narrationDuplicateRegistryRevision, narrationDuplicateVisibleInStage } from './narration-duplicates.js';
 import { applySmartObjectRuntimeRow, resolveSmartObjectWindow } from './smart-objects.js';
@@ -112,6 +113,8 @@ interface ConsumerRenderPlan {
   timing: ConsumerTiming;
   registry: typeof MODEL_STATE.registry;
   registryRevision: number;
+  memberRevision: number;
+  context: StageContext;
   previewVariant: number | null;
   records: ConsumerRenderRecord[];
   dynamicRecords: ConsumerRenderRecord[];
@@ -208,13 +211,23 @@ let activeConsumerRenderPlan: ConsumerRenderPlan | null = null;
 let activeConsumerFitPass: boolean | null = null;
 let activeConsumerSceneEpoch = -1;
 
+const stepContextCache = new WeakMap<ConsumerTiming, { variant: number | null; revision: number; value: StageContext }>();
+function stepContext(T: ConsumerTiming, variant = playbackVariant()): StageContext {
+  const cached = stepContextCache.get(T), revision = memberRevision();
+  if (cached && cached.variant === variant && cached.revision === revision) return cached.value;
+  const value = stageContext(key => visIn(T.B, T.visF, key, variant ?? 0) || visIn(T.B, T.visS, key, variant ?? 0));
+  stepContextCache.set(T, { variant, revision, value });
+  return value;
+}
+export const showStepMembers = (i: number) => { showStageMembers(stepContext(consumerStepTiming(i))); };
+
 function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null): ConsumerRenderPlan {
   const variant = playbackVariant();
   const cacheKey = String(variant == null ? 'all' : variant);
   const cachedByTiming = consumerRenderPlanCache.get(T);
   const cached = cachedByTiming && cachedByTiming.get(cacheKey);
   const registryRevision = narrationDuplicateRegistryRevision();
-  if (cached && cached.registry === MODEL_STATE.registry && cached.registryRevision === registryRevision) return cached.plan;
+  if (cached && cached.registry === MODEL_STATE.registry && cached.registryRevision === registryRevision && cached.plan.memberRevision === memberRevision()) return cached.plan;
   const meshIndex = consumerMeshIndexCache;
   const records: ConsumerRenderRecord[] = [];
   const buildMeshIndex = !meshIndex || meshIndex.registry !== MODEL_STATE.registry || meshIndex.registryRevision !== registryRevision;
@@ -223,10 +236,11 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
   const cells = buildOverrides(T.B.bCell);
   const poses0 = buildOverrides(T.S0.pose);
   const poses1 = buildOverrides(T.S1.pose);
+  const context = stepContext(T, variant);
   MODEL_STATE.registry.forEach((entry, key) => {
     if (!entry.meshes.length) return;
     entry.meshes.forEach(mesh => {
-      if (buildMeshIndex) allMeshes.push(mesh);
+      if (buildMeshIndex && !partnerMesh(mesh)) allMeshes.push(mesh);
       if (!narrationDuplicateVisibleInStage(entry, timeline?.stageId)) return;
       if (variant != null && !inVar(entry, variant)) return;
       const cv = (mesh.userData.cellVi != null ? mesh.userData.cellVi : (variant != null ? variant : entry.vi)) as number;
@@ -245,7 +259,7 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
         return;
       }
       if (!meshInBuild(key, mesh) || !inCell(mesh) || !visIn(T.B, T.visF, key, cv, cells) || !claimOccurrenceSlot(occurrenceOwners, key, cv)) return;
-      const seat = mesh.userData.seat as THREE.Vector3;
+      const seat = (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3;
       const p0 = effPose(T.S0, key, cv, poses0);
       const p1 = effPose(T.S1, key, cv, poses1);
       const dx = p1[0] - p0[0];
@@ -276,7 +290,7 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
   const ordered = [...records.filter(record => !record.smart), ...records.filter(record => !!record.smart)];
   records.length = 0;
   records.push(...ordered);
-  const plan: ConsumerRenderPlan = { timing: T, registry: MODEL_STATE.registry, registryRevision, previewVariant: variant, records, dynamicRecords: records.filter(record => record.dynamic), allMeshes, samplesTimeline: records.some(record => record.scheduled || record.rotates) };
+  const plan: ConsumerRenderPlan = { timing: T, registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), context, previewVariant: variant, records, dynamicRecords: records.filter(record => record.dynamic), allMeshes, samplesTimeline: records.some(record => record.scheduled || record.rotates) };
   const bucket = cachedByTiming || new Map<string, { registry: typeof MODEL_STATE.registry; registryRevision: number; plan: ConsumerRenderPlan }>();
   bucket.set(cacheKey, { registry: MODEL_STATE.registry, registryRevision, plan });
   if (!cachedByTiming) consumerRenderPlanCache.set(T, bucket);
@@ -291,6 +305,7 @@ function activateConsumerRenderPlan(plan: ConsumerRenderPlan) {
     record.mesh.visible = true;
     meshOpacity(record.mesh, 1);
   });
+  showStageMembers(plan.context);
   activeConsumerRenderPlan = plan;
   activeConsumerFitPass = !!ST.fitPass;
   activeConsumerSceneEpoch = sceneEpoch();
@@ -326,7 +341,8 @@ export function applyConsumerState(i: number, prog: number): ConsumerRenderPlan 
     activeConsumerRenderPlan = null;
     return;
   }
-  restoreConfigureBaseline();
+  restoreGuideBaseline();
+  syncStageMembers();
   if (!SEQUENCE_STATE.SEQ || !Array.isArray(SEQUENCE_STATE.SEQ.steps) || !SEQUENCE_STATE.SEQ.steps[i]) {
     activeConsumerRenderPlan = null;
     applyBuildVisibility();
@@ -354,7 +370,8 @@ export function applyConsumerMotionJobs(i: number, jobs: ConsumerMotionJob[] | n
     applyCanonicalConfigureState();
     return;
   }
-  restoreConfigureBaseline();
+  restoreGuideBaseline();
+  syncStageMembers();
   if (!jobs || !jobs.length) return;
   const T = consumerStepTiming(i), sequence = SEQUENCE_STATE.SEQ;
   if (!sequence) return;

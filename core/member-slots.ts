@@ -20,6 +20,7 @@ export interface MemberSlot {
   sets?: number;
   paths?: string[];
   inBuild?: string[];
+  placed?: boolean;
   geometryMeta?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryMeta']>;
   geometryAppearances?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryAppearances']>;
   config?: Record<string,string>;

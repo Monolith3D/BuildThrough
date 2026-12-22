@@ -23,7 +23,7 @@ import { fetchSequenceDoc } from './sequence-storage.js';
 import { fetchBuilderProject } from './builder-project.js';
 import { configureGroupHides, type ConfigureHideSequence } from './configure-hidden.js';
 import { ensureBrowserPlugins, generatorReferenceBox, sceneGenerators } from './project-plugins.js';
-import { drawnAtChosenSize, registerSizingReady, sizedDatumBounds, sizesMember, syncMemberSizing } from './configure-sizing.js';
+import { drawnAtChosenSize, registerSizingReady, restoreConfigureBaseline, sizedDatumBounds, sizesMember, sizingDocument, syncMemberSizing } from './configure-sizing.js';
 import { occurrenceRegistryKey } from './util.js';
 import { bomExcludedMembers, type BomSource } from './bom.js';
 
@@ -114,14 +114,24 @@ const activeAlignOf = (c: Combination, id: string, all: BuildConfig) => {
   const partnerId = pair?.projects.find(other => other !== id) || '', partner = slots().find(s => slotIdOf(c,s) === partnerId) ?? slotOf(partnerId);
   return align && partner ? { align, partner, partnerId } : null;
 };
-function applyDatumSpan(slot: MemberSlot, keys: Iterable<string>, span: 'x' | 'y' | 'z' | undefined, mid: THREE.Vector3, delta: THREE.Vector3) {
+const atSeat = <T>(meshes: THREE.Mesh[], run: () => T): T => {
+  const held = meshes.map(mesh => ({ mesh, position: mesh.position.clone(), quaternion: mesh.quaternion.clone() }));
+  for (const { mesh } of held) {
+    if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat);
+    if (mesh.userData.baseQuat) mesh.quaternion.copy(mesh.userData.baseQuat);
+  }
+  try { return run(); }
+  finally { for (const { mesh, position, quaternion } of held) { mesh.position.copy(position); mesh.quaternion.copy(quaternion); mesh.updateMatrix(); } }
+};
+function applyDatumSpan(slot: MemberSlot, keys: Iterable<string>, span: 'x' | 'y' | 'z' | undefined, mid: THREE.Vector3, delta: THREE.Vector3, played = false) {
   if (!span || Math.abs(delta[span]) <= 0.05) return;
   for (const key of keys) {
-    const meshes = slot.registry.get(occurrenceRegistryKey(key))?.meshes ?? [], box = bounds(meshes);
+    const meshes = slot.registry.get(occurrenceRegistryKey(key))?.meshes ?? [], box = played ? atSeat(meshes,() => bounds(meshes)) : bounds(meshes);
     if (box.isEmpty()) continue;
     if (box.min[span] < mid[span] - 0.05 && box.max[span] > mid[span] + 0.05) throw new Error('A part crosses both ends.');
     const move = (box.max[span] <= mid[span] + 0.05 ? -1 : 1) * delta[span] / 2;
-    for (const mesh of meshes) { mesh.position[span] += move; mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
+    if (played) for (const mesh of meshes) mesh.userData.placedSeat = (mesh.userData.seat as THREE.Vector3).clone().setComponent('xyz'.indexOf(span),(mesh.userData.seat as THREE.Vector3)[span] + move);
+    else for (const mesh of meshes) { mesh.position[span] += move; mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
   }
 }
 function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, asDrawn = false, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map()) {
@@ -224,14 +234,54 @@ export function memberStepAlignments(matrix: MatrixDocument, cfg: BuildConfig, c
 registerSizingReady(() => { syncMembers(); });
 const problems: string[] = [];
 export const memberProblems = () => [...problems];
-function refuse(id: string, error: unknown, dropped: MemberSlot[]) {
-  if (!drawnAtChosenSize()) return;
+function refuse(id: string, error: unknown, dropped: MemberSlot[], played: boolean) {
+  if (played || !drawnAtChosenSize()) return;
   for (const slot of dropped) slot.inBuild = [];
   problems.push((PROJECTS[id]?.label || id) + ': ' + (error as Error).message);
 }
-export function syncMembers() {
-  const matrix = MATRIX_STATE.MAT, c = matrix?.combination, root = MODEL_STATE.cells?.[0]?.group;
+type StageRole = 'scene' | 'context' | 'later';
+let revision = 0, stagePlaced: unknown[] | null = null;
+export const memberRevision = () => revision;
+function stageRole(c: Combination, id: string): StageRole {
+  const guide = PROJECT_STATE.projKey, rows = c.pairs.flatMap(p => p.assemble ?? []);
+  if (rows.some(r => r.partner === guide && r.project === id)) return 'later';
+  return rows.some(r => r.project === guide && r.partner === id) ? 'context' : 'scene';
+}
+export const framesStage = (slot: MemberSlot) => { const c = MATRIX_STATE.MAT?.combination; return !c || stageRole(c,slot.id) === 'scene'; };
+const guidesPartner = () => !!MATRIX_STATE.MAT?.combination?.pairs.some(p => p.assemble?.length);
+export const partnerMesh = (mesh: THREE.Object3D) => guidesPartner() && slots().some(slot => slot.ds !== PROJECT_STATE.DS && !!slot.cells[0] && inGroup(mesh,slot.cells[0].group));
+export interface StageContext { readonly partners: ReadonlySet<string>; readonly seated: boolean }
+export function stageContext(shows: (key: string) => boolean): StageContext {
+  const c = MATRIX_STATE.MAT?.combination, guide = String(PROJECT_STATE.projKey || ''), partners = new Set<string>();
+  if (!c) return { partners, seated: false };
+  const all = qualifiedConfig(c,CONFIGURATION_STATE.treeCfg);
+  for (const slot of slots()) if (slot.ds !== PROJECT_STATE.DS && stageRole(c,slot.id) === 'context') {
+    const standIns = [...pairEffects(c.pairs.filter(p => p.projects.includes(slot.id)),all).get(guide) ?? []];
+    if (!standIns.length || standIns.some(id => shows(occurrenceRegistryKey(id)))) partners.add(slot.id);
+  }
+  return { partners, seated: partners.size > 0 && partners.has(activeAlignOf(c,guide,all)?.partnerId ?? '') };
+}
+export function showStageMembers({ partners }: StageContext) {
+  const c = MATRIX_STATE.MAT?.combination;
+  if (c && guidesPartner()) for (const slot of slots()) if (slot.ds !== PROJECT_STATE.DS && slot.placed && slot.cells[0]) {
+    const role = stageRole(c,slot.id);
+    slot.cells[0].group.visible = role === 'scene' || (role === 'context' && partners.has(slot.id));
+  }
+}
+const stageInputs = () => [MATRIX_STATE.MAT, MODEL_STATE.cells?.[0]?.group, sizingDocument()];
+export function syncStageMembers() {
+  if (!guidesPartner()) restoreConfigureBaseline();
+  else if (!stageInputs().every((input,i) => stagePlaced && input === stagePlaced[i])) syncMembers(true);
+}
+export function syncMembers(played = false) {
+  revision++;
+  stagePlaced = null;
   problems.length = 0;
+  placeMembers(played);
+  if (played) stagePlaced = stageInputs();
+}
+function placeMembers(played: boolean) {
+  const matrix = MATRIX_STATE.MAT, c = matrix?.combination, root = MODEL_STATE.cells?.[0]?.group;
   if (!c || !root) return;
   const cfg = CONFIGURATION_STATE.treeCfg, all = qualifiedConfig(c,cfg), hidden = hiddenParts(cfg), size = effectiveDimensionValues(matrix,CONFIGURATION_STATE.cfgSize,cfg);
   for (const m of c.members) { const slot = slots().find(s => slotIdOf(c,s) === m.id) ?? slotOf(m.id); if (slot) slot.config = memberConfig(c,m,cfg); }
@@ -242,11 +292,12 @@ export function syncMembers() {
     const d = mesh.userData.compositionDelta;
     if (d && d.pos.every((v,i) => Math.abs(v - mesh.position.getComponent(i)) <= 1e-4)) mesh.position.set(mesh.position.x - d.delta[0], mesh.position.y - d.delta[1], mesh.position.z - d.delta[2]);
     delete mesh.userData.compositionDelta;
+    delete mesh.userData.placedSeat;
   }));
   const secondary = slots().flatMap(slot => slot.ds !== PROJECT_STATE.DS && slot.MAT && slot.config && slot.cells[0]?.group ? [{ slot, mat: slot.MAT, config: slot.config, cell: slot.cells[0].group }] : []);
   const stands = new Map<string, string[]>(), sceneBounds = new Map<string, { min: number[]; max: number[] } | null>();
   for (const { slot, mat, config, cell } of secondary) {
-    cell.visible = false; slot.copies?.forEach(group => group.removeFromParent()); delete slot.copies; delete slot.sets;
+    root.parent?.add(cell); cell.visible = false; slot.placed = false; slot.copies?.forEach(group => group.removeFromParent()); delete slot.copies; delete slot.sets;
     const excluded = matrixExclusion(mat,config).excludedOccurrenceIds;
     for (const id of hidden.get(slot.id) ?? []) excluded.add(id);
     const exclude = new Set([...excluded].map(occurrenceRegistryKey)), selected = selectedOccurrenceIds(mat,config);
@@ -265,7 +316,7 @@ export function syncMembers() {
       for (const mesh of entry.meshes) if (inGroup(mesh, cell)) mesh.visible = true;
     });
   }
-  for (const { slot } of secondary) syncMemberSizing(slot);
+  for (const { slot } of secondary) syncMemberSizing(slot, played ? stageRole(c,slot.id) === 'context' : undefined);
   const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize,true,sceneBounds);
   let frameShift = new THREE.Matrix4();
   if (primary) {
@@ -283,9 +334,9 @@ export function syncMembers() {
               for (const mesh of entry.meshes) if (inGroup(mesh, root)) mesh.visible = false;
           });
         }
-        if (local.align.datum && local.datum) applyDatumSpan(primary,[...selectedOccurrenceIds(pMat,pCfg)].filter(id => !hidden.get(pid)?.has(id)),local.align.datum.span,local.datum.mid,local.datum.delta);
-        if (local.poses && local.poses.length > 1) {
-          primary.sets = local.poses.length;
+        if (local.align.datum && local.datum) applyDatumSpan(primary,[...selectedOccurrenceIds(pMat,pCfg)].filter(id => !hidden.get(pid)?.has(id)),local.align.datum.span,local.datum.mid,local.datum.delta,played);
+        if (local.poses && local.poses.length > 1) primary.sets = local.poses.length;
+        if (local.poses && local.poses.length > 1 && !played) {
           const [firstPose, ...extraPoses] = local.poses, baseInv = firstPose ? firstPose.clone().invert() : new THREE.Matrix4();
           const meshes = [...primary.registry.entries()].flatMap(([k, r]) => pExclude.has(k) || r.narrationOnly ? [] : r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0 && inGroup(mesh, root));
           if (!meshes.length) throw new Error('No matching parts for this placement.');
@@ -296,10 +347,12 @@ export function syncMembers() {
           });
         }
       }
-    } catch (error) { refuse(pid, error, secondary.map(s => s.slot)); return; }
+    } catch (error) { refuse(pid, error, secondary.map(s => s.slot), played); return; }
   }
-  const rootMatrix = new THREE.Matrix4().compose(root.position,root.quaternion,root.scale);
+  const rootMatrix = played ? new THREE.Matrix4() : new THREE.Matrix4().compose(root.position,root.quaternion,root.scale);
   for (const { slot, cell } of secondary) {
+    if (played && stageRole(c,slot.id) === 'later') continue;
+    if (played) root.add(cell);
     try {
       const local = localOf(slot.id);
       if (local?.align.datum && local.datum) applyDatumSpan(slot,stands.get(slot.id) ?? [],local.align.datum.span,local.datum.mid,local.datum.delta);
@@ -315,7 +368,7 @@ export function syncMembers() {
         });
         for (const mesh of meshes) mesh.visible = false;
       }
-      cell.visible = true;
-    } catch (error) { refuse(slot.id, error, [slot]); }
+      cell.visible = slot.placed = true;
+    } catch (error) { refuse(slot.id, error, [slot], played); }
   }
 }

@@ -45,6 +45,13 @@ declares.
   each entry is a list. The combined build rules out the add-on values its base value does not list, and any add-on
   option that would leave none of them. It hides values no entry lists.
 
+## A partner as guide context
+
+A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
+partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in).
+It is never a step, and the camera frames the guide's own parts. While the partner's guide plays, the project is left
+out. Projects without an entry stay in view in every step.
+
 ## How the graph works
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.

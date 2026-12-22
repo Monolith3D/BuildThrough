@@ -10,7 +10,8 @@ import { narrationDuplicateRegistryRevision } from './narration-duplicates.js';
 import { at, must } from './checked.js';
 import { slots, type MemberSlot } from './member-slots.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { restoreConfigureBaseline } from './configure-sizing.js';
+import { restoreGuideBaseline } from './configure-sizing.js';
+import { framesStage, memberRevision, syncStageMembers } from './members.js';
 import { effZoom, effectiveViewAt, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -19,7 +20,7 @@ import type { CapturedVariantPart } from './config-resolve.js';
 import { groupsOf, invalidate } from './instance.js';
 import { cellMeshes, srcPts, type FitSource } from './meshlib.js';
 import { applyVariantOrient } from './orient-apply.js';
-import { applyConsumerState } from './consumer-player.js';
+import { applyConsumerState, showStepMembers } from './consumer-player.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { activeBuild, affectingSteps, meshInBuild, nextAffecting, playbackVariant, stepAffectsVariant } from './sequence.js';
 import { stepHasResolvedFaceHighlights } from './scoped-operations.js';
@@ -38,6 +39,7 @@ interface SceneSnapshot {
   matrix: typeof MATRIX_STATE.MAT;
   build: ReturnType<typeof activeBuild>;
   seqRev: number;
+  placed: number;
 }
 interface PreviewFrameCacheEntry extends CameraPose, SceneSnapshot {
   step: number;
@@ -146,10 +148,10 @@ const sameMemberBuilds = (was: ReadonlyArray<unknown>) => {
 };
 const currentFov = () => ST.cameraP?.fov || 35;
 const cellGroupOf = (vi: number) => MODEL_STATE.cells[vi]?.group;
-const sceneSnapshot = (): SceneSnapshot => ({ seq: SEQUENCE_STATE.SEQ, registry: MODEL_STATE.registry, registryRevision: narrationDuplicateRegistryRevision(), matrix: MATRIX_STATE.MAT, build: activeBuild(), seqRev: SEQUENCE_STATE.seqRev || 0 });
+const sceneSnapshot = (): SceneSnapshot => ({ seq: SEQUENCE_STATE.SEQ, registry: MODEL_STATE.registry, registryRevision: narrationDuplicateRegistryRevision(), matrix: MATRIX_STATE.MAT, build: activeBuild(), seqRev: SEQUENCE_STATE.seqRev || 0, placed: memberRevision() });
 const sameSceneSnapshot = (hit: Partial<SceneSnapshot>) =>
   hit.seq === SEQUENCE_STATE.SEQ && hit.registryRevision === narrationDuplicateRegistryRevision() && (!('registry' in hit) || hit.registry === MODEL_STATE.registry)
-  && (!('matrix' in hit) || hit.matrix === MATRIX_STATE.MAT) && hit.build === activeBuild() && hit.seqRev === (SEQUENCE_STATE.seqRev || 0);
+  && (!('matrix' in hit) || hit.matrix === MATRIX_STATE.MAT) && hit.build === activeBuild() && hit.seqRev === (SEQUENCE_STATE.seqRev || 0) && hit.placed === memberRevision();
 function lruSet<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
   map.delete(key);
   map.set(key, value);
@@ -252,6 +254,7 @@ function collectSamples(pts: number[], box: THREE.Box3, tb: THREE.Box3, filterFn
   const vi = playbackVariant();
   for (const slot of slots()) {
     const playing = slot.registry === MODEL_STATE.registry, vIdx = playing ? vi : slotVariant(slot);
+    if (!playing && !SURFACES_STATE.configOn && !framesStage(slot)) continue;
     slot.registry.forEach((e, k) => {
       for (const m of vIdx == null ? e.meshes : cellMeshes(e, vIdx)) {
         if (!frames(m) || !(playing ? meshInBuild(k, m) : slotMeshInBuild(slot, k, m)) || (filterFn && !filterFn(e, k))) continue;
@@ -817,7 +820,9 @@ export function renderTransition(T: ConsumerPreviewTransition, fp: number) {
   const flatTo = orthographicAt(T.toStep, T.vi);
   useCam((fp >= 1 ? flatTo : fp <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
-  restoreConfigureBaseline();
+  restoreGuideBaseline();
+  syncStageMembers();
+  showStepMembers(fp < 2 / 3 ? T.fromStep : T.toStep);
   const cw = must(MODEL_STATE.cells[T.vi], 'cell ' + T.vi).group;
   const inA = fp < 1 / 3;
   const inC = fp >= 2 / 3;

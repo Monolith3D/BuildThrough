@@ -16,7 +16,7 @@ const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { setPartNames } = await import('./part-names.js');
 const { memberSlot, playbackSlot, setSlots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
-const { memberProblems, syncMembers } = await import('./members.js');
+const { framesStage, memberProblems, memberRevision, partnerMesh, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, setBomDonor, generatedPackageFiles, packageFolder, setExactBeltLength } = await import('./bom.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
@@ -73,8 +73,9 @@ const pair: PairMatrix = {
 };
 const sizing = { schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as unknown as SizingDocument;
 
-interface World { sides: Record<string, Side>; pair: PairMatrix; config: Record<string, string> }
-function openWith(guide: string, { sides: members, pair: rules, config }: World = { sides, pair, config: { supply: 'K', opt: 'O' } }) {
+const base = () => ({ sides, pair, config: { supply: 'K', opt: 'O' } });
+interface World { sides: Record<string, Side>; pair: PairMatrix; config: Record<string, string>; more?: PairMatrix[] }
+function openWith(guide: string, { sides: members, pair: rules, config, more = [] }: World = base()) {
   ST.spreadRoot = new THREE.Group();
   ST._m4 = new THREE.Matrix4();
   setModel('registry', new Map());
@@ -108,7 +109,7 @@ function openWith(guide: string, { sides: members, pair: rules, config }: World 
     return slot;
   });
   setSlots(list);
-  setMatrix('MAT', combineMatrices(Object.entries(members).map(([id, side]) => ({ id, label: id, matrix: side.matrix })), [rules], guide));
+  setMatrix('MAT', combineMatrices(Object.entries(members).map(([id, side]) => ({ id, label: id, matrix: side.matrix })), [rules, ...more], guide));
   const field = must(MATRIX_STATE.MAT?.combination, 'combination').field;
   setConfiguration('treeCfg', Object.fromEntries(Object.entries(config).map(([name, code]) => [name.includes('.') ? field(name) : name, code])));
   setConfiguration('cfgSize', { build_x: 200, build_y: 200 });
@@ -121,17 +122,19 @@ const centre = (slot: MemberSlot, id: string) => {
   return new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld);
 };
 
+const engine = (planned: unknown[] = []) => registerSizingEngine({
+  plan: (_doc, size) => {
+    planned.push([PROJECT_STATE.DS.id, MODEL_STATE.registry.has('occ|beam'), { ...CONFIGURATION_STATE.treeCfg }.supply, { ...CONFIGURATION_STATE.treeCfg }.opt, size]);
+    const mesh = must(MODEL_STATE.registry.get('occ|beam')?.meshes[0], 'beam');
+    return { errors: [], write: () => { mesh.scale.x = size.x / 100; return String(size.x); }, undo: () => { mesh.scale.x = 1; } };
+  },
+  beltLengths: (_doc, config, x) => ({ drive: 'awd', widthMm: 9, perBeltMm: x, belts: 2, totalMm: 2 * x, purchaseM: config?.supply === 'K' ? x / 50 : 0 }),
+});
+
 test('a combined build has the same size, parts list and placement whichever of its guides is open', () => {
   const planned: unknown[] = [];
   setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
-  registerSizingEngine({
-    plan: (_doc, size) => {
-      planned.push([PROJECT_STATE.DS.id, MODEL_STATE.registry.has('occ|beam'), { ...CONFIGURATION_STATE.treeCfg }.supply, { ...CONFIGURATION_STATE.treeCfg }.opt, size]);
-      const mesh = must(MODEL_STATE.registry.get('occ|beam')?.meshes[0], 'beam');
-      return { errors: [], write: () => { mesh.scale.x = size.x / 100; return String(size.x); }, undo: () => { mesh.scale.x = 1; } };
-    },
-    beltLengths: (_doc, config, x) => ({ drive: 'awd', widthMm: 9, perBeltMm: x, belts: 2, totalMm: 2 * x, purchaseM: config?.supply === 'K' ? x / 50 : 0 }),
-  });
+  engine(planned);
   setExactBeltLength(() => { const belt = gantryBeltAnswer(); return belt && !('unavailable' in belt) ? belt.purchaseM : belt; });
   installProjectSelectorHooks({
     projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }],
@@ -303,6 +306,126 @@ test('sizing data of another project never stands in when the new one does not l
     assert.equal(sizingDocument(), null);
   } finally {
     setDimensionSurfaceGate(null);
+    setSizingDocument(null);
+    reset();
+  }
+});
+
+test('a guide shows its partner only in the steps that show the part the partner replaces', () => {
+  const rules: PairMatrix = {
+    ...pair, rows: [...pair.rows, { target: { project: 'module', occurrences: ['stop'] }, cells: { pair: { both: 'out' } } }],
+    assemble: [{ project: 'module', partner: 'carrier' }],
+  };
+  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+  engine();
+  setSizingDocument(sizing, '');
+  const drawn = (slot: MemberSlot, key: string) => {
+    showStageMembers(stageContext(shown => shown === key));
+    return must(slot.cells[0], slot.id).group.visible;
+  };
+  try {
+    const module = openWith('module', { ...base(), pair: rules });
+    syncMembers(true);
+    assert.deepEqual(memberProblems(), []);
+    assert.equal(drawn(module('carrier'), 'occ|stop'), true);
+    assert.equal(drawn(module('carrier'), 'occ|left_end'), false);
+    assert.equal(framesStage(module('carrier')), false, 'the camera frames the work, not the partner');
+    const seats = ['left_end', 'right_end'].map(id => must(must(module('module').registry.get('occ|' + id), id).meshes[0], id).userData);
+    assert.deepEqual(seats.map(({ seat, placedSeat }) => must(placedSeat, 'placed').x - (seat as InstanceType<typeof THREE.Vector3>).x), [-50, 50], 'beside the drawn partner the parts sit at the chosen width');
+    const partner = () => centre(module('carrier'), 'beam').toArray().map(Math.round);
+    const still = partner(), root = must(module('module').cells[0], 'guide').group;
+    root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    assert.deepEqual(partner(), [-must(still[1], 'y'), must(still[0], 'x'), must(still[2], 'z')].map(Math.round), 'the partner turns with the work');
+    root.quaternion.identity();
+    syncMembers();
+    assert.equal(must(module('carrier').cells[0], 'partner').group.parent, ST.spreadRoot, 'and leaves the guide in Configure');
+    const carrier = openWith('carrier', { ...base(), pair: rules });
+    syncMembers(true);
+    assert.equal(drawn(carrier('module'), 'occ|beam'), false, 'the partner is built before the project it carries');
+    const plain = openWith('module');
+    syncMembers(true);
+    assert.equal(framesStage(plain('carrier')), true);
+    assert.equal(drawn(plain('carrier'), 'occ|left_end'), true, 'a pair without a rule keeps every project in view');
+  } finally {
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
+    setSizingDocument(null);
+    setSlots([playbackSlot()]);
+  }
+});
+
+test('only the named partner waits for its stand-in, and a failed placement is tried again', () => {
+  const [carrier, module] = [must(sides.carrier, 'carrier'), must(sides.module, 'module')];
+  const lamp: Side = { matrix: tree({ glow: ['G'] }, ['bulb']), boxes: { bulb: [[0, 0, 90], [5, 5, 95]] }, bom: billOf({ bulb: 'Bulb' }), names: { version: 1, names: {} }, hidden: [], notes: {} };
+  const out = (occurrence: string) => ({ target: { project: 'module', occurrences: [occurrence] }, cells: { pair: { both: 'out' as const } } });
+  const open = () => openWith('module', {
+    sides: { carrier, module, lamp }, config: { supply: 'K', opt: 'O', glow: 'G' },
+    pair: { ...pair, rows: [...pair.rows, out('stop')], assemble: [{ project: 'module', partner: 'carrier' }] },
+    more: [{ projects: ['lamp', 'module'], rows: [out('left_end')], align: [] }],
+  });
+  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+  setSizingDocument(sizing, '');
+  try {
+    engine();
+    const slotFor = open();
+    syncStageMembers();
+    assert.deepEqual(memberProblems(), []);
+    const seen = (key: string) => {
+      showStageMembers(stageContext(shown => shown === key));
+      return ['carrier', 'lamp'].map(id => must(slotFor(id).cells[0], id).group.visible);
+    };
+    assert.deepEqual(seen('occ|right_end'), [false, true], 'a project without a rule stays in view');
+    assert.deepEqual(seen('occ|left_end'), [false, true], 'a part another project replaces does not bring the partner in');
+    assert.deepEqual(seen('occ|stop'), [true, true]);
+    assert.deepEqual(['carrier', 'lamp'].map(id => framesStage(slotFor(id))), [false, true]);
+    assert.equal(partnerMesh(must(must(slotFor('carrier').registry.get('occ|beam'), 'beam').meshes[0], 'beam')), true);
+    assert.equal(partnerMesh(must(must(slotFor('module').registry.get('occ|stop'), 'stop').meshes[0], 'stop')), false);
+
+    open();
+    registerSizingEngine({ plan: () => { throw new Error('no plan'); }, beltLengths: () => { throw new Error('no belt'); } });
+    assert.throws(syncStageMembers, /no plan/);
+    engine();
+    const before = memberRevision();
+    syncStageMembers();
+    const placed = memberRevision();
+    assert.equal(placed, before + 1, 'the next frame places the partner after all');
+    syncStageMembers();
+    assert.equal(memberRevision(), placed, 'and then leaves it');
+    setSizingDocument({ ...sizing }, '');
+    syncStageMembers();
+    assert.equal(memberRevision(), placed + 1, 'until its sizing data changes');
+  } finally {
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
+    setSizingDocument(null);
+    setSlots([playbackSlot()]);
+  }
+});
+
+test('playing a guide never empties another project, and a pair without a partner leaves the members alone', () => {
+  const module: Side = { ...must(sides.module, 'module'), matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }), hidden: [] };
+  const world = (assemble?: PairMatrix['assemble']): World => ({
+    sides: { carrier: must(sides.carrier, 'carrier'), module }, config: { supply: 'K', opt: 'O' },
+    pair: { ...pair, align: [{ project: 'module', datum: { occurrences: ['beam'], min: [-100, 0, 0], max: [100, 20, 20], span: 'x' } }], ...(assemble ? { assemble } : {}) },
+  });
+  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+  sectioned(['carrier', 'module']);
+  setSizingDocument(sizing, '');
+  try {
+    engine();
+    for (const guide of ['carrier', 'module']) for (const assemble of [undefined, [{ project: 'module', partner: 'carrier' }]]) {
+      openWith(guide, world(assemble));
+      syncConfigureSizing(true);
+      syncMembers();
+      const whole = listed(), before = memberRevision(), label = guide + (assemble ? ' with a partner' : ' alone');
+      syncConfigureSizing(false);
+      syncStageMembers();
+      assert.deepEqual([memberProblems(), listed()], [[], whole], label);
+      assert.equal(memberRevision() > before, !!assemble, label);
+    }
+  } finally {
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
     setSizingDocument(null);
     reset();
   }
