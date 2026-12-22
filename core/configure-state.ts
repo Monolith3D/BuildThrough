@@ -33,6 +33,6 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
   });
   applySmartObjectsConfigureState(hides);
   arrangeConfigure(!opts.baseline && !!SURFACES_STATE.configOn && !SURFACES_STATE.introScene);
-  MODEL_STATE.BUILD?.exclude?.forEach(key => MODEL_STATE.registry.get(key)?.meshes.forEach(mesh => { mesh.visible = false; }));
+  MODEL_STATE.BUILD?.out.forEach(key => MODEL_STATE.registry.get(key)?.meshes.forEach(mesh => { mesh.visible = false; }));
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { BuildConfig } from './build-lanes.js';
-import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, onPath, pairKeeps, stageBuild, type Build, type BuildProject } from './build-projects.js';
+import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, hasPart, onPath, stageBuild, type Build, type BuildProject } from './build-projects.js';
 import { configureHides } from './configure-hidden.js';
 import { sizedDatumBounds, sizedProject, sizingDocument, syncSizing } from './configure-sizing.js';
 import { copiesRevision } from './copies.js';
-import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
+import { selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
 import { sizeMemberScene } from './parametric-scene.js';
 import { effectiveMatrixMm } from './placement.js';
@@ -58,8 +58,8 @@ function endMove({ min, max }: Box3, { axis, mid, delta }: Span): number | null 
 }
 
 function shownParts(build: Build, project: BuildProject): (key: string, entry: BuilderRegistryEntry) => boolean {
-  const keeps = pairKeeps(build, project.id), hides = configureHides(project), { excludedOccurrenceIds: excluded } = matrixExclusion(project.matrix, project.config);
-  return (key, entry) => { const part = entry.occId || key.replace(/^occ\|/, ''); return !entry.narrationOnly && keeps(part, entry) && !excluded.has(part) && !hides(key); };
+  const has = hasPart(build, project), hides = configureHides(project);
+  return (key, entry) => !entry.narrationOnly && has(key, entry) && !hides(key);
 }
 
 function workOut(build: Build, sized: boolean): Stands {

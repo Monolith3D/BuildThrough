@@ -191,11 +191,11 @@ export const registryRow = (dataset: string, root = BUILDER_ROOT): RegistryRow =
 export const rowFolder = (row: RegistryRow, root = BUILDER_ROOT): string => sourceFile(root, row.base || path.dirname(row.manifest ?? '') + '/');
 export const matrixFileOf = (row: RegistryRow, root = BUILDER_ROOT): string => row.matrix ? sourceFile(root, row.matrix) : path.join(rowFolder(row, root), folderName('decisionTree'));
 
-let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; matrixExclusion: (m: unknown, c: unknown) => { excludedOccurrenceIds: Set<string> }; cellsSelected: (cells: unknown, config: unknown) => boolean }> | null = null;
+let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; partsLeftOut: (m: unknown, c: unknown) => Set<string>; cellsSelected: (cells: unknown, config: unknown) => boolean }> | null = null;
 const core = (root: string) => coreModules ??= (async () => {
   const lanes = await import(pathToFileURL(path.join(root, 'core', 'build-lanes.js')).href) as Json;
   const selection = await import(pathToFileURL(path.join(root, 'core', 'matrix-selection-domain.js')).href) as Json;
-  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], matrixExclusion: selection['matrixExclusion'], cellsSelected: selection['cellsSelected'] } as unknown as NonNullable<typeof coreModules>;
+  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], partsLeftOut: selection['partsLeftOut'], cellsSelected: selection['cellsSelected'] } as unknown as NonNullable<typeof coreModules>;
 })();
 
 export const paramsKey = (params: Params): string => Object.keys(params).sort().map(id => `${id}=${params[id]}`).join(',');
@@ -405,7 +405,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const allIds = [...occ.keys()], sortedIds = [...allIds].sort();
   const seatText = new Map(sortedIds.map(id => [id, id + ':' + worldText(occ.get(id)?.world) + ';']));
   const samples: Sample[] = points.map(({ params, evaluation, tree }) => {
-    const excluded = tree || !Object.keys(evaluation).length ? new Set<string>() : lib.matrixExclusion(matrix, evaluation).excludedOccurrenceIds;
+    const excluded = tree || !Object.keys(evaluation).length ? new Set<string>() : lib.partsLeftOut(matrix, evaluation);
     const occIds = new Set(tree ? allIds.filter(id => !excluded.has(id) && (occ.get(id) as Occurrence).path.some(s => s.replace(/:\d+$/, '') === tree)) : excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
     return lazySeatsHash({
       key: paramsKey(params), params, family: familyOf(space, params), label: pointLabel(space, params),

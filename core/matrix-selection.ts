@@ -1,7 +1,7 @@
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import * as domain from './matrix-selection-domain.js';
-import type { MatrixConfig, MatrixRow, MatrixExclusion } from './matrix-selection-domain.js';
+import type { MatrixConfig, MatrixRow } from './matrix-selection-domain.js';
 export type { MatrixConfig, MatrixRow } from './matrix-selection-domain.js';
 
 export function rowSelected(row:MatrixRow,config:MatrixConfig){
@@ -12,7 +12,4 @@ export function selectedMatrixRows(config?:MatrixConfig):MatrixRow[]{
 }
 export function selectedOccurrenceIds(config?:MatrixConfig){
   return domain.selectedOccurrenceIds(MATRIX_STATE.MAT,config||CONFIGURATION_STATE.treeCfg||{});
-}
-export function matrixExclusion(config?:MatrixConfig):MatrixExclusion{
-  return domain.matrixExclusion(MATRIX_STATE.MAT,config||CONFIGURATION_STATE.treeCfg||{});
 }

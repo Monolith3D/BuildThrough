@@ -1,3 +1,4 @@
+import { onceDrawable } from './arrivals.js';
 import * as THREE from 'three';
 import { SURFACES_STATE } from './state-surfaces.js';
 import { GUIDE_STATE } from './state-guide.js';
@@ -184,34 +185,29 @@ export function faceAppearanceGroups(): Array<ResolvedFaceGroup & { appearance: 
   return out;
 }
 
-export function syncFaceAppearances() {
-  const applied: { geometry: string; group: string; appearance: string; meshes: number }[] = [];
-  const byGeometry = new Map<string, Array<ResolvedFaceGroup & { appearance: string }>>();
-  for (const group of faceAppearanceGroups()) {
-    const list = byGeometry.get(group.geometry) || [];
-    list.push(group);
-    byGeometry.set(group.geometry, list);
+function drawFinishes(mesh: THREE.Mesh, groups: readonly (ResolvedFaceGroup & { appearance: string })[]): void {
+  for (const group of groups) {
+    const geometry = faceGroupMeshKey(mesh) === group.mesh ? overlayGeometry(mesh.geometry, group.faces) : null;
+    if (!geometry) continue;
+    const name = group.appearance.slice(2).split('-').map(w => w ? at(w, 0).toUpperCase() + w.slice(1) : w).join(' ');
+    const overlay = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name, color: new THREE.Color(0.92, 0.92, 0.93), metalness: 1, roughness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    overlay.name = 'Face appearance ' + group.appearance;
+    overlay.renderOrder = 5;
+    overlay.userData.faceAppearanceOverlay = true;
+    overlay.userData.faceGroup = group.id;
+    mesh.add(overlay);
+    (mesh.userData.faceAppearanceOverlays ??= []).push(overlay);
   }
-  MODEL_STATE.registry.forEach(entry => {
-    for (const mesh of entry.meshes) {
+}
+
+export function syncFaceAppearances(): void {
+  const byGeometry = new Map<string, Array<ResolvedFaceGroup & { appearance: string }>>();
+  for (const group of faceAppearanceGroups()) byGeometry.set(group.geometry, [...byGeometry.get(group.geometry) ?? [], group]);
+  MODEL_STATE.registry.forEach(({ meshes, geomId }) => {
+    const groups = byGeometry.get(String(geomId || ''));
+    for (const mesh of meshes) {
       disposeMeshOverlays(mesh, 'faceAppearanceOverlays');
-      for (const group of byGeometry.get(String(entry.geomId || '')) || []) {
-        if (faceGroupMeshKey(mesh) !== group.mesh) continue;
-        const geometry = overlayGeometry(mesh.geometry, group.faces);
-        if (!geometry) continue;
-        const name = group.appearance.slice(2).split('-').map(w => w ? at(w, 0).toUpperCase() + w.slice(1) : w).join(' ');
-        const overlay = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name, color: new THREE.Color(0.92, 0.92, 0.93), metalness: 1, roughness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-        overlay.name = 'Face appearance ' + group.appearance;
-        overlay.renderOrder = 5;
-        overlay.userData.faceAppearanceOverlay = true;
-        overlay.userData.faceGroup = group.id;
-        mesh.add(overlay);
-        (mesh.userData.faceAppearanceOverlays ??= []).push(overlay);
-        const row = applied.find(item => item.group === group.id);
-        if (row) row.meshes += 1;
-        else applied.push({ geometry: group.geometry, group: group.id, appearance: group.appearance, meshes: 1 });
-      }
+      if (groups) onceDrawable([mesh], () => { drawFinishes(mesh, groups); });
     }
   });
-  return applied;
 }

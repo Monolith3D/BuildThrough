@@ -31,7 +31,8 @@ import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from '
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
-import { refreshedBuild, type BuildSpec } from './build-resolve.js';
+import { finishArrivals } from './arrivals.js';
+import type { BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
@@ -119,7 +120,8 @@ export function setBuildState(spec: BuildSpec | null | undefined): void {
   const drawn = syncGenerators('before-contributors');
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
-  if ((syncGenerators('after-contributors') || drawn) && MODEL_STATE.BUILD) setModel('BUILD', refreshedBuild(MODEL_STATE.BUILD));
+  finishArrivals();
+  if ((syncGenerators('after-contributors') || drawn) && MODEL_STATE.BUILD) setModel('BUILD', { ...MODEL_STATE.BUILD });
   openGuideOfBuild();
 }
 

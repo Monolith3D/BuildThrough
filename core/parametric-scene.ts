@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
+import { onceDrawable } from './arrivals.js';
 import { effectiveDimensionValues } from './dimensions.js';
 import { effectiveMatrixMm } from './placement.js';
 import type { BuilderRegistryEntry } from './state.js';
@@ -141,7 +142,8 @@ function applyScene(scene: SizedScene, registry: Registry | null | undefined = M
     next.set(key, part.shift);
     const meshes = entry.meshes || [];
     meshes.forEach(mesh => remember(mesh, store));
-    if (part.stretch.some(Boolean)) stretchMeshes(meshes, part.lo, part.hi, part.stretch, part.shift, part.regions, store);
+    const were = meshes.map(mesh => store.get(mesh));
+    if (part.stretch.some(Boolean)) onceDrawable(meshes, () => { if (meshes.every((mesh, i) => store.get(mesh) === were[i])) stretchMeshes(meshes, part.lo, part.hi, part.stretch, part.shift, part.regions, store); });
     meshes.forEach(mesh => { const was = store.get(mesh); if (was) reseat(mesh, was.seat.clone().add(new THREE.Vector3(...part.shift))); });
   }
   return next;

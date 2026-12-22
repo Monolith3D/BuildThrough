@@ -2,20 +2,19 @@ import { showErrorBanner } from './status-chrome.js';
 import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { combinedMatrix, currentBuild } from './build-projects.js';
+import { combinedMatrix, currentBuild, guideOf, leftOut } from './build-projects.js';
 import { ensureSizingDocument } from './configure-sizing.js';
-import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
+import { PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
-import { resolveBuildConfig, unstoredSizeKey, type BuildConfig } from './build-lanes.js';
+import { resolveBuildConfig, type BuildConfig } from './build-lanes.js';
 import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-resolve.js';
 import { BUILDER_DEPLOY } from './constants.js';
 import { loadForm } from './form.js';
 import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
 import { loadSizeDocuments } from './size-documents.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { matrixExclusion, selectedMatrixRows, selectedOccurrenceIds, type MatrixConfig, type MatrixRow } from './matrix-selection.js';
-import { occurrenceRegistryKey } from './util.js';
+import { selectedMatrixRows, type MatrixConfig } from './matrix-selection.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { documentRefusal } from './doc-check.js';
 
@@ -24,8 +23,7 @@ export { rowSelected, selectedMatrixRows, selectedOccurrenceIds } from './matrix
 export interface BuildSpec {
   config: BuildConfig;
   rows: string[];
-  keep?: Set<string>;
-  exclude?: Set<string>;
+  out: ReadonlySet<string>;
 }
 
 async function matrixManifest() {
@@ -77,33 +75,8 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   return document;
 }
 
-const drawsModel = (row: MatrixRow) => !row.occurrences?.length && Object.keys(MODEL_STATE.MANIFEST ?? {}).some(model => model.replace(/:\d+$/, '') === row.vkey);
-
-function keepKeysFor(resolved: BuildConfig, rows: MatrixRow[]) {
-  const keep = new Set<string>([...selectedOccurrenceIds(resolved)].map(occurrenceRegistryKey));
-  if (rows.some(drawsModel)) MODEL_STATE.registry.forEach((entry, key) => { if (!entry.narrationOnly) keep.add(key); });
-  return keep;
-}
-
-export function refreshedBuild(spec: BuildSpec): BuildSpec {
-  if (!MATRIX_STATE.MAT) return spec;
-  const keep = keepKeysFor(spec.config, selectedMatrixRows(spec.config)), was = spec.keep;
-  spec.exclude?.forEach(key => keep.delete(key));
-  return !keep.size || (was?.size === keep.size && [...keep].every(key => was.has(key))) ? spec : { ...spec, keep };
-}
-
 export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
   if (!MATRIX_STATE.MAT) return null;
-  const resolved = resolveBuildConfig(MATRIX_STATE.MAT, config), rows = selectedMatrixRows(resolved), keep = keepKeysFor(resolved, rows);
-  if (!MATRIX_STATE.MAT.combination && !keep.size && !rows.some(drawsModel) && !unstoredSizeKey(MATRIX_STATE.MAT, resolved)) return null;
-  const exclude = new Set([...matrixExclusion(resolved).excludedOccurrenceIds].map(occurrenceRegistryKey).filter(key => !keep.has(key)));
-  for (const id of currentBuild(resolved).hidden.get(currentProjectKey()) ?? []) {
-    const key = occurrenceRegistryKey(id);
-    keep.delete(key);
-    exclude.add(key);
-  }
-  return {
-    config: resolved, rows: rows.map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v),
-    ...(keep.size ? { keep } : {}), ...(exclude.size ? { exclude } : {}),
-  };
+  const resolved = resolveBuildConfig(MATRIX_STATE.MAT, config), build = currentBuild(resolved);
+  return { config: resolved, rows: selectedMatrixRows(resolved).map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v), out: leftOut(build, guideOf(build)) };
 }

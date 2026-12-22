@@ -124,7 +124,7 @@ export function openSceneAsset(value: unknown, modelOf: (project: string) => Par
   });
   return { format: 'monolith-scene-asset-v1', id: asset.id, label: asset.label, project: asset.project, library, parts };
 }
-const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
+export const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
 export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, placementMatrix?: number[]): SceneOccurrence[] {
   const registration = sceneMatrix(d.registration);
   if (d.placement && !placementMatrix) throw new Error(`${id}: its placement matrix is required`);

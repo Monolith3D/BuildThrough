@@ -110,3 +110,20 @@ test('a project whose sizes cannot be drawn keeps its standard size, asks for no
   assert.deepEqual([said, asked.mock.callCount()], [[SIZE_UNAVAILABLE_NOTICE, null], 0]);
   assert.ok(!/[A-Z]{3,}|_|evaluat|model|server|scene|recipe/.test(SIZE_UNAVAILABLE_NOTICE));
 });
+
+test('a part whose triangles come later takes the size that is chosen by then, with its outline', () => {
+  const beam = sized()('beam'), shape = beam.geometry, triangles = shape.getAttribute('position'), arrives = (): void => { shape.setAttribute('position', triangles); setBuildState(null); };
+  (beam.material as THREE.Material).opacity = 0.3;
+  shape.computeBoundingBox();
+  shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(), 3));
+  choose({ build_x: 450 });
+  choose({ build_x: 350 });
+  syncTransparentEdges(beam);
+  assert.equal(beam.geometry, shape, 'nothing is cut from an empty part');
+  arrives();
+  const { geometry: outline } = beam.children[0] as THREE.LineSegments;
+  outline.computeBoundingBox();
+  assert.deepEqual([reach(beam, 'x'), outline.boundingBox?.max.x], [[-200, 200], 200]);
+  choose();
+  assert.deepEqual([reach(beam, 'x'), beam.geometry], [[-150, 150], shape]);
+});

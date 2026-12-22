@@ -10,13 +10,14 @@ const { setModel, MODEL_STATE } = await import('./state-model.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { setProject } = await import('./state-project.js');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { chosenParts, combinedMatrix, currentBuild, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
+const { chosenParts, combinedMatrix, currentBuild, drawnParts, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
 const { loadPartners } = await import('./boot.js');
 const { setPairs } = await import('./project-selector.js');
 const { registerSceneGenerator } = await import('./project-plugins.js');
 const { DATASETS } = await import('./datasets.js');
 const { PROJECTS } = await import('./projects.js');
-const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
+const { setGuide } = await import('./state-guide.js');
+const { datasetRow, listGuide, loadedProject } = await import('./state-doubles.support.ts');
 const { must } = await import('./checked.js');
 import type { MatrixDocument } from './matrix-document.js';
 import type { PairMatrix } from './pairs.js';
@@ -50,6 +51,24 @@ test('a build lists its projects by name, each with its own choices, and one pro
   assert.deepEqual(build.projects.map(({ id, config }) => [id, config]), [['base', { colour: 'W' }], ['lamp', { colour: 'G' }]]);
   assert.deepEqual(build.projects.map(project => chosenParts(build, project)), [['plate'], ['bulb']], 'a part the other project replaces is not chosen');
   assert.deepEqual(currentBuild({ colour: 'R', 'base.colour': 'W' }).choices, { 'base.colour': 'W', 'lamp.colour': 'R' });
+});
+
+test('the parts a choice draws are known before anything is loaded, with those the guide brings or borrows', () => {
+  const need = (axis: string, code: string) => ({ [axis]: { [code]: 'need' as const } }), row = (id: string, occurrences: string[], cells = {}) => ({ id, name: id, section: 'all', cells, occurrences }), parts = (...ids: string[]) => ({ all: { parts: ids.map(id => ({ occId: id, path: id === 'foot' ? 'Stack:1+foot' : 'Base:1+' + id })) } });
+  const lamp = tree('colour', ['R', 'G'], [], { rows: [row('red', ['bulb_r'], need('colour', 'R')), row('green', ['bulb_g'], need('colour', 'G')), row('both', ['stem'])] }), base = tree('kind', ['K'], ['plate', 'foot', 'old']);
+  openProject('lamp', lamp);
+  setPairs([{ projects: ['base', 'lamp'], rows: [{ target: { project: 'base', occurrences: ['old'] }, cells: { pair: { both: 'out' } } }], align: [{ project: 'base', paths: ['Stack:1'] }] }]);
+  setPartners([loadedProject('base', { matrix: base, manifest: parts('plate', 'foot', 'old') })]);
+  setModel('MANIFEST', parts('bulb_r', 'bulb_g', 'stem', 'loose'));
+  setGuide('GUIDE', { ...listGuide({}), parts: ['occ|stem', ['occ|occ_narr_wrench_grip', need('colour', 'G')], 'occ|occ_narr_jig_pin'] });
+  setMatrix('MAT', combinedMatrix(lamp));
+  const assets = [{ id: 'wrench', asset: { library: 'tools.glb', parts: [{ id: 'grip' }, { id: 'jaw' }] } }, { id: 'jig', asset: { library: '', project: 'fixtures', parts: [{ id: 'pin' }] } }] as unknown as Parameters<typeof drawnParts>[1];
+  const drawn = (colour: string) => Object.fromEntries([...drawnParts(currentBuild({ colour, 'base.kind': 'K' }), assets)].map(([from, ids]) => [from, [...ids]]));
+  assert.deepEqual(drawn('R'), { base: ['foot'], lamp: ['bulb_r', 'stem', 'loose'], fixtures: ['pin'] });
+  assert.deepEqual(drawn('G'), { base: ['foot'], lamp: ['bulb_g', 'stem', 'loose'], 'tools.glb': ['grip'], fixtures: ['pin'] });
+  assert.equal(MODEL_STATE.registry.size, 0);
+  setGuide('GUIDE', null);
+  setModel('MANIFEST', null);
 });
 
 test('a partner with a fixed build stands on the stage only, at its own size', () => {

@@ -1,16 +1,17 @@
 import type { Object3D } from 'three';
-import type { BomSource, ManifestDocument } from './bom.js';
+import { manifestParts, type BomSource, type ManifestDocument } from './bom.js';
 import type { BuildConfig } from './build-lanes.js';
 import type { DatasetRow } from './datasets.js';
 import { effectiveDimensionValues } from './dimensions.js';
-import type { Guide } from './guide.js';
+import { BuildGuide, type Guide } from './guide.js';
 import type { MatrixDocument } from './matrix-document.js';
-import { selectedOccurrenceIds } from './matrix-selection-domain.js';
+import { partsLeftOut, selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { activePairs, combineMatrices, matches, memberConfig, memberView, pairEffects, type Alignment, type PairMatrix } from './pairs.js';
 import { partNamesDocument, type PartNamesDocument } from './part-names.js';
 import type { GeneratorContext } from './project-plugins.js';
 import { pairs } from './project-selector.js';
 import { PROJECTS } from './projects.js';
+import { sceneOccurrenceId, type SceneAsset } from './scene-assets.js';
 import { sizeDocuments, type SizeDocuments } from './size-documents.js';
 import { AUTHORED_STATE, type AuthoredDocument } from './state-authored.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
@@ -95,12 +96,26 @@ export function alignmentOf(build: Build, id: string): { align: Alignment; partn
   return null;
 }
 export const onPath = (entry: Pick<BuilderRegistryEntry, 'path'> | undefined, paths: readonly string[] | undefined): boolean => !paths || String(entry?.path || '').split('+').some(part => paths.includes(part));
-export function pairKeeps(build: Build, id: string): (part: string, entry: Pick<BuilderRegistryEntry, 'path'> | undefined) => boolean {
-  const hidden = build.hidden.get(id), paths = alignmentOf(build, id)?.align.paths;
-  return (part, entry) => !hidden?.has(part) && onPath(entry, paths);
+export function leftOut(build: Build, { id, matrix, config }: BuildProject): Set<string> {
+  const chosen = new Set([...selectedOccurrenceIds(matrix, config)].map(occurrenceRegistryKey));
+  return new Set([...[...partsLeftOut(matrix, config)].map(occurrenceRegistryKey).filter(key => !chosen.has(key)), ...[...build.hidden.get(id) ?? []].map(occurrenceRegistryKey)]);
 }
-export function chosenParts(build: Build, { id, matrix, config, registry }: BuildProject): string[] {
-  const keeps = pairKeeps(build, id);
-  return [...selectedOccurrenceIds(matrix, config)].filter(part => keeps(part, registry?.get(occurrenceRegistryKey(part))));
+export function hasPart(build: Build, project: BuildProject): (key: string, entry: Pick<BuilderRegistryEntry, 'path'> | undefined) => boolean {
+  const out = leftOut(build, project), paths = alignmentOf(build, project.id)?.align.paths;
+  return (key, entry) => !out.has(key) && onPath(entry, paths);
+}
+export function chosenParts(build: Build, project: BuildProject): string[] {
+  const has = hasPart(build, project);
+  return [...selectedOccurrenceIds(project.matrix, project.config)].filter(part => { const key = occurrenceRegistryKey(part); return has(key, project.registry?.get(key)); });
 }
 export const generatorContext = ({ size }: Build, { ds, view }: BuildProject): GeneratorContext => ({ dataset: ds, matrix: MATRIX_STATE.MAT, config: view, cfgSize: size });
+export function drawnParts(build: Build, assets: readonly { id: string; asset: Pick<SceneAsset, 'project' | 'library' | 'parts'> }[] = []): Map<string, Set<string>> {
+  const drawn = new Map<string, Set<string>>(), add = (from: string, part: string) => { drawn.set(from, (drawn.get(from) ?? new Set<string>()).add(part)); };
+  for (const project of build.projects) {
+    const { id, role, manifest, guide, config } = project, out = leftOut(build, project), has = role === 'guide' ? (key: string) => !out.has(key) : hasPart(build, project);
+    for (const { occId, path } of manifestParts(manifest)) if (occId && has(occurrenceRegistryKey(occId), { path: path ?? '' })) add(id, occId);
+    const open = role === 'guide' && guide && assets.length ? new BuildGuide(guide, { config, has: key => !out.has(key) }) : null;
+    for (const { id: descriptor, asset } of open ? assets : []) for (const { id: part } of asset.parts) if (open?.holds(occurrenceRegistryKey(sceneOccurrenceId(descriptor, part)))) add(asset.project ?? asset.library, part);
+  }
+  return drawn;
+}

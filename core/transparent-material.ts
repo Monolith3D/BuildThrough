@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onceDrawable } from './arrivals.js';
 
 export const CLEAR_OPACITY_FLOOR = 0.22;
 const clearTint = new THREE.Color(0x96bec8), edgeTint = new THREE.Color(0xe2f1f5);
@@ -21,8 +22,10 @@ function edgeGeometry(source: THREE.BufferGeometry): THREE.EdgesGeometry {
 }
 
 export function refreshTransparentEdges(mesh: THREE.Mesh): void {
-  const edges = overlays.get(mesh);
-  if (edges) edges.geometry = edgeGeometry(mesh.geometry);
+  onceDrawable([mesh], () => {
+    const edges = overlays.get(mesh);
+    if (edges) edges.geometry = edgeGeometry(mesh.geometry);
+  });
 }
 
 export function readableTransparentMaterial(material: THREE.MeshStandardMaterial): void {
@@ -55,7 +58,7 @@ export function syncTransparentEdges(mesh: THREE.Mesh): void {
     return;
   }
   if (!edges) {
-    edges = new THREE.LineSegments(edgeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: edgeTint, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }));
+    edges = new THREE.LineSegments(new THREE.EdgesGeometry(), new THREE.LineBasicMaterial({ color: edgeTint, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }));
     edges.name = 'transparent-feature-edges';
     edges.raycast = () => {};
     mesh.add(edges);
