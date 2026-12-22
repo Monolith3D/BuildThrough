@@ -89,12 +89,13 @@ export function bakeLibraryGeometry(mesh: THREE.Mesh, root: THREE.Object3D): THR
   return baked;
 }
 
-export function buildMeshLib(libScene: THREE.Object3D) {
+export function buildMeshLib(libScene: THREE.Object3D, wanted: (name: string) => boolean = () => true) {
   const lib: MeshLibrary = new Map();
   libScene.updateMatrixWorld(true);
   libScene.traverse(o => {
     if (!(o instanceof THREE.Mesh) || !o.geometry) return;
     const base = (o.name || '').replace(/--\d+$/, '');
+    if (!wanted(base)) return;
     const meshes = lib.get(base) || [];
     if (!lib.has(base)) lib.set(base, meshes);
     meshes.push({ geom: bakeLibraryGeometry(o as THREE.Mesh, libScene), mat: o.material as THREE.Material, meshIndex: meshes.length });

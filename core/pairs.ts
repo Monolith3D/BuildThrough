@@ -30,6 +30,7 @@ interface PairRow {
 export interface AssembleContext {
   project: string;
   partner: string;
+  shown?: string[];
 }
 export interface PairMatrix {
   projects: [string, string];

@@ -601,7 +601,10 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
     const releasedScenes = playedScenes(paths.root, project, path.join(outDir, sequenceRelative), options.pluginDirs ?? null);
     const sceneAssets = projectSceneAssets(packagerConfig.ROOT, paths.root, releasedScenes);
-    if (sceneAssets.references.length) row.sceneLibraries = [...new Set(sceneAssets.references.map(ref => ref.asset.library))].sort(compareCodePoints);
+    const absent = sceneAssets.references.find(({ asset }) => asset.project && !Object.values(registry.datasets as Record<string, Dict>).some(item => item.project === asset.project));
+    if (absent) throw new OperationError(`${datasetId}: ${absent.id} uses parts of ${String(absent.asset.project)}, which this site does not include`);
+    const sceneLibraries = new Set(sceneAssets.references.filter(ref => !ref.asset.project).map(ref => ref.asset.library));
+    if (sceneLibraries.size) row.sceneLibraries = [...sceneLibraries].sort(compareCodePoints);
     else delete row.sceneLibraries;
     const generated = row.generated === 'frame', required: string[] = [];
     for (const kind of PROJECT_FILE_KINDS) {

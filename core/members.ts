@@ -306,12 +306,13 @@ function placeMembers(played: boolean) {
     slot.BUILD = {config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude};
     const paths = activeAlignOf(c,slot.id,all)?.align.paths, scene = slot.sizes && sizeMemberScene(slot.id,slot.registry,slot.sizes.recipe,config,size);
     sceneBounds.set(slot.id, scene?.bounds ?? null);
+    const own = new Set(played ? c.pairs.flatMap(p => p.assemble ?? []).filter(r => r.project === PROJECT_STATE.projKey && r.partner === slot.id).flatMap(r => r.shown ?? []) : []);
     const inBuild: string[] = [], standing: string[] = [], unlisted = bomExcludedMembers(slot.sequence);
     slot.registry.forEach((entry,key) => {
       const kept = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key), visible = kept && !slot.hides?.(key);
       const occ = entry.occId || key.replace(/^occ\|/,'');
       if (kept && selected.has(occ)) { standing.push(occ); if (!unlisted.has(occ)) inBuild.push(occ); }
-      for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible; }
+      for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible && !own.has(occ); }
     });
     slot.inBuild = inBuild; stands.set(slot.id, standing);
     if (slot.ds.generated) MODEL_STATE.registry?.forEach(entry => {
@@ -336,7 +337,7 @@ function placeMembers(played: boolean) {
               for (const mesh of entry.meshes) if (inGroup(mesh, root)) mesh.visible = false;
           });
         }
-        if (local.align.datum && local.datum) applyDatumSpan(primary,[...selectedOccurrenceIds(pMat,pCfg)].filter(id => !hidden.get(pid)?.has(id)),local.align.datum.span,local.datum.mid,local.datum.delta,played);
+        if (local.align.datum && local.datum) applyDatumSpan(primary,[...[...selectedOccurrenceIds(pMat,pCfg)].filter(id => !hidden.get(pid)?.has(id)), ...[...primary.registry.values()].flatMap(entry => played && entry.sceneAsset && entry.occId ? [entry.occId] : [])],local.align.datum.span,local.datum.mid,local.datum.delta,played);
         if (local.poses && local.poses.length > 1) primary.sets = local.poses.length;
         if (local.poses && local.poses.length > 1 && !played) {
           const [firstPose, ...extraPoses] = local.poses, baseInv = firstPose ? firstPose.clone().invert() : new THREE.Matrix4();

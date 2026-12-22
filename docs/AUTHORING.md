@@ -52,6 +52,13 @@ partner is drawn, at its chosen size and place, only in steps that show a guide 
 It is never a step, and the camera frames the guide's own parts. While the partner's guide plays, the project is left
 out. Projects without an entry stay in view in every step.
 
+To work on the partner's own parts, add `assets/<id>/asset.json` with
+`{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it
+from the smart objects document (`registration` maps the partner's frame onto the guide's, in mm). Load both project
+folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `supplied` names the other members with
+`in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. List them in the
+entry's `shown`, with their other variants, so the partner does not draw them twice.
+
 ## How the graph works
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.

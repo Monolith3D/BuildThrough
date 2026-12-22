@@ -22,6 +22,14 @@ test('a veto wins across pairs and competing replacements refuse in either order
   }
 });
 
+import { checkPair } from './member-ids.js';
+test('a guide context names both projects of its pair and each part it shows itself once', () => {
+  const of = (row: Partial<NonNullable<PairMatrix['assemble']>[number]>) => () => checkPair({ projects: ['a', 'b'], rows: [], assemble: [{ project: 'b', partner: 'a', ...row }] }, 'a+b');
+  assert.doesNotThrow(of({}));
+  assert.doesNotThrow(of({ shown: ['part_1', 'part_2'] }));
+  for (const wrong of [{ partner: 'c' }, { partner: 'b' }, { project: 'c' }, { shown: [] }, { shown: ['part_1', 'part_1'] }, { shown: [''] }]) assert.throws(of(wrong), /invalid guide context/, JSON.stringify(wrong));
+});
+
 import { placements } from './members.js';
 import { OVERLAY_LAYER } from './project-plugins.js';
 import { registerSizingEngine, setSizingDocument, sizingEngine, sizingDocument } from './configure-sizing.js';

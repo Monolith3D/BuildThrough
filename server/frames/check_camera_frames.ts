@@ -26,6 +26,7 @@ import { EXAMPLE_LIMIT, STEP_LIMIT, FullOutputError, bounded, ephemeralRunDir, e
 import { configurePlugins } from '../plugins.ts';
 import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
 import { builderFile, folderName, projectModelBase, sourceFile, standardComponentsRoot } from '../project_files.ts';
+import { partnerModel } from '../scene_assets.ts';
 
 const { CliParser } = await builderImport<typeof import('../cli_args.ts')>('server/cli_args.ts');
 const { deepCopy, dumpChunks, dumps, parse, toFloat, isNumber, numberValue } = await builderImport<typeof import('../storage_json.ts')>('server/storage_json.ts');
@@ -1196,7 +1197,10 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const generatedMembers = memberSpecs.length ? overlayGeneratedMembers(library, memberSpecs, await loadMemberSections(memberSpecs, rel => sourceJson<never>(rel))) : null;
   if (generatedMembers && (generatedMembers.missing.length || generatedMembers.fastenersMissing.length)) throw Error('Generated member geometry is incomplete: ' + JSON.stringify(generatedMembers));
   await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
-  const narration = await loadSceneAssetLibrary(input.smartObjects, sourceJson, rel => parseGlb(sourceBytes(rel)), library);
+  const narration = await loadSceneAssetLibrary(input.smartObjects, sourceJson, rel => parseGlb(sourceBytes(rel)), library, async project => {
+    const { manifest, library: file } = partnerModel(input.builderRoot, project);
+    return { manifest, scene: (await parseGlb(sourceBytes(file))).scene };
+  });
   const warn = console.warn;
   console.warn = () => undefined;
   try {

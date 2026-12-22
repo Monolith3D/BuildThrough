@@ -2,7 +2,7 @@ import { must } from './checked.js';
 import * as THREE from 'three';
 import { MODEL_STATE } from './state-model.js';
 import { scenePlacementMatrix } from './project-plugins.js';
-import { readSceneAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.js';
+import { openSceneAsset, partnerAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.js';
 import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence, SceneCells } from './scene-assets.js';
 import type { MeshLibrary } from './meshlib.js';
 import { buildMeshLib } from './meshlib.js';
@@ -11,15 +11,19 @@ import { markSceneForeign } from './scene-epoch.js';
 import { invalidate } from './instance.js';
 import { sani } from './util.js';
 interface LoadedSceneAsset {id:string;descriptor:SceneAssetDescriptor;asset:SceneAsset}
+type PartnerLoad=(project:string)=>Promise<{manifest:unknown;scene:THREE.Object3D}>;
+const noPartner:PartnerLoad=project=>Promise.reject(new Error(`this page cannot load parts of ${project}`));
 const loaded=new WeakMap<object,LoadedSceneAsset[]>();
-export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promise<unknown>,load:(url:string)=>Promise<{scene:THREE.Object3D}>,library:MeshLibrary):Promise<Array<SceneOccurrence&{narrationOnly:true;sceneAsset:{descriptor:string;cells?:SceneCells}}>>{
+export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promise<unknown>,load:(url:string)=>Promise<{scene:THREE.Object3D}>,library:MeshLibrary,partner:PartnerLoad=noPartner):Promise<Array<SceneOccurrence&{narrationOnly:true;sceneAsset:{descriptor:string;cells?:SceneCells}}>>{
   const descriptors=sceneAssetDescriptors(doc),assets=new Map<string,SceneAsset>(),rows:LoadedSceneAsset[]=[];
   for(const [id,descriptor] of Object.entries(descriptors)){
     let asset=assets.get(descriptor.asset);
     if(!asset){
-      asset=readSceneAsset(await read(descriptor.asset));assets.set(descriptor.asset,asset);
-      const meshes=buildMeshLib((await load(asset.library)).scene);
-      for(const part of asset.parts) if(!meshes.has(sani(part.comp))) throw new Error(`scene asset ${asset.id} has no mesh for ${part.comp}`);
+      const doc=await read(descriptor.asset),shared=partnerAsset(doc),from=shared&&await partner(shared.project);
+      asset=openSceneAsset(doc,()=>({library:'',manifest:from?.manifest}));assets.set(descriptor.asset,asset);
+      const scene=(from??await load(asset.library)).scene,used=new Set(asset.parts.map(part=>sani(part.comp))),nameOf=(name:string)=>sani(`${String(shared?.project)}__${name}`);
+      const meshes=shared?new Map([...buildMeshLib(scene,name=>used.has(nameOf(name))&&!library.has(nameOf(name)))].map(([name,value])=>[nameOf(name),value] as const)):buildMeshLib(scene);
+      for(const part of asset.parts) if(!meshes.has(sani(part.comp))&&!(shared&&library.has(sani(part.comp)))) throw new Error(`scene asset ${asset.id} has no mesh for ${part.comp}`);
       for(const [key,value] of meshes){if(library.has(key)) throw new Error(`scene asset mesh collides: ${key}`);library.set(key,value);}
     }
     rows.push({id,descriptor,asset});
@@ -30,9 +34,9 @@ export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promi
 export function sceneAssetExclusions(config:Record<string,unknown>):string[]{
   return [...MODEL_STATE.registry].filter(([,entry])=>entry.sceneAsset?.cells&&!cellsSelected(entry.sceneAsset.cells,config)).map(([key])=>key);
 }
-export function sceneAssetCredits():SceneAsset['credit'][] {
+export function sceneAssetCredits():NonNullable<SceneAsset['credit']>[] {
   const rows=MODEL_STATE.smartObjectDescriptors;
-  return rows&&typeof rows==='object'?[...new Map((loaded.get(rows)||[]).map(row=>[row.asset.credit.id,row.asset.credit])).values()]:[];
+  return rows&&typeof rows==='object'?[...new Map((loaded.get(rows)||[]).flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()]:[];
 }
 export function syncSceneAssetSeats(config:Record<string,unknown>):void{
   const doc=MODEL_STATE.smartObjectDescriptors;

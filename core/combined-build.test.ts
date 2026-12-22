@@ -339,6 +339,13 @@ test('a guide shows its partner only in the steps that show the part the partner
     root.quaternion.identity();
     syncMembers();
     assert.equal(must(module('carrier').cells[0], 'partner').group.parent, ST.spreadRoot, 'and leaves the guide in Configure');
+    const shows = openWith('module', { ...base(), pair: { ...rules, assemble: [{ project: 'module', partner: 'carrier', shown: ['bolt_1'] }] } });
+    const lit = () => ['bolt_1', 'bolt_2'].map(id => must(must(shows('carrier').registry.get('occ|' + id), id).meshes[0], id).visible);
+    syncMembers(true);
+    assert.deepEqual(lit(), [false, true], 'a partner part the guide shows itself is not drawn twice');
+    assert.ok(must(shows('carrier').inBuild, 'build').includes('bolt_1'), 'and stays in the parts list');
+    syncMembers();
+    assert.deepEqual(lit(), [true, true]);
     const carrier = openWith('carrier', { ...base(), pair: rules });
     syncMembers(true);
     assert.equal(drawn(carrier('module'), 'occ|beam'), false, 'the partner is built before the project it carries');

@@ -18,6 +18,7 @@ import { type Project, type Sample, type Seat, BUILDER_ROOT, fileStamp } from '.
 import { type SplitIndex, STEP_SLICE_FORMAT, sliceStep, splitStep } from './stepslice.ts';
 import { addTo, atomicWriteFile, errMsg, into, isRecord, pushTo, realOf, sha256 } from './util.ts';
 import { type Box, type Vec3, invertRigid, len, mul, sub, transformBox } from './vec.ts';
+import { multiply } from '../../core/step-assembly/step-structure.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, turnMatrix } from './working.ts';
 
 type Json = Record<string, unknown>;
@@ -382,16 +383,36 @@ function resolveProxyFiles(project: Project, build: Sample, files: Set<string>, 
 
 export function buildSources(project: Project, build: Sample, requested: Iterable<string> = build.occIds): { files: string[]; source: Map<string, SourcePart>; inputs?: string[] } {
   const requestedIds = [...new Set([...requested].map(realOf))];
+  const partnerBuilds = new Map<string, ReturnType<typeof buildSources>>();
+  const partnerParts = (id: string) => {
+    const known = partnerBuilds.get(id);
+    if (known) return known;
+    const partner = project.partners?.get(id);
+    if (!partner) throw new GeometryUnavailable(`the parts shared by ${id} need its project`);
+    const wanted = new Set(requestedIds.flatMap(item => { const from = project.occ.get(item)?.narration?.source; return from && 'project' in from && from.project === id ? [from.occId] : []; }));
+    const sample = partner.samples.find(item => !item.geometry && [...wanted].every(occId => item.occIds.has(occId)));
+    if (!sample) throw new GeometryUnavailable(`no build of ${id} holds every part it shares here`);
+    const made = buildSources(partner, { ...sample, occIds: wanted, seat: occId => sample.seat(occId) }, wanted);
+    partnerBuilds.set(id, made);
+    return made;
+  };
   const withNarration = (result: { files: string[]; source: Map<string, SourcePart>; inputs?: string[] }) => {
     const files = new Set(result.files), source = result.source;
     for (const id of requestedIds) {
       const occurrence = project.occ?.get(id), narration = occurrence?.narration;
       if (!occurrence || !narration) continue;
-      const file = path.join(process.env['STUDIO_SCENE_ASSET_SOURCE_ROOT'] || cadSourceRoot(), narration.source.file);
-      if (!fs.existsSync(file) || fileSha(file) !== narration.source.sha256) throw new GeometryUnavailable(`scene asset STEP is missing or changed: ${narration.source.file}`);
       const transform = narration.transform.slice(), seat = build.seat(id);
       if (seat) for (let axis = 0; axis < 3; axis++) transform[axis * 4 + 3] = present(transform[axis * 4 + 3], 'required scene asset value') + present(present(seat.world[axis], 'required scene asset value')[3], 'required scene asset value') - present(present(occurrence.world[axis], 'required scene asset value')[3], 'required scene asset value');
       if (build.geometry) for (let axis = 0; axis < 3; axis++) transform[axis * 4 + 3] = present(transform[axis * 4 + 3], 'source translation') - present(build.geometry.offset[axis], 'evaluation offset');
+      if ('project' in narration.source) {
+        const part = partnerParts(narration.source.project).source.get(narration.source.occId);
+        if (!part) throw new GeometryUnavailable(`${narration.source.project} has no CAD source for ${narration.source.occId}`);
+        source.set(id, part.local ? { ...part, local: multiply(transform, part.local) } : { ...part, transform });
+        files.add(part.file);
+        continue;
+      }
+      const file = path.join(process.env['STUDIO_SCENE_ASSET_SOURCE_ROOT'] || cadSourceRoot(), narration.source.file);
+      if (!fs.existsSync(file) || fileSha(file) !== narration.source.sha256) throw new GeometryUnavailable(`scene asset STEP is missing or changed: ${narration.source.file}`);
       source.set(id, { file, path: narration.path, transform });
       files.add(file);
     }
