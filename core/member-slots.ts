@@ -80,25 +80,19 @@ export const setSlots = (list: MemberSlot[]) => {
 };
 export const slots = (): MemberSlot[] => Array.isArray(PROJECT_STATE.SLOTS) && PROJECT_STATE.SLOTS.length ? PROJECT_STATE.SLOTS : [playbackSlot()];
 export const isGuideSlot = (slot: MemberSlot): boolean => slot.ds === PROJECT_STATE.DS;
+function play({ registry, cells, MANIFEST, BUILD, smartObjects, ds }: Pick<MemberSlot, 'registry' | 'cells' | 'MANIFEST' | 'BUILD' | 'smartObjects' | 'ds'>, config: import('./build-lanes.js').BuildConfig) {
+  setModel('registry', registry);
+  setModel('cells', cells);
+  setModel('MANIFEST', MANIFEST);
+  setModel('BUILD', BUILD);
+  setModel('smartObjectDescriptors', smartObjects);
+  setProject('DS', ds);
+  setConfiguration('treeCfg', config);
+}
 export function asPlaybackMember<T>(slot: MemberSlot, config: Record<string, string>, run: () => T): T {
   if (isGuideSlot(slot)) return run();
-  const { registry, cells, MANIFEST, BUILD, smartObjectDescriptors } = MODEL_STATE, { DS } = PROJECT_STATE, { treeCfg } = CONFIGURATION_STATE;
-  setModel('registry', slot.registry);
-  setModel('cells', slot.cells);
-  setModel('MANIFEST', slot.MANIFEST);
-  setModel('BUILD', slot.BUILD);
-  setModel('smartObjectDescriptors', slot.smartObjects);
-  setProject('DS', slot.ds);
-  setConfiguration('treeCfg', config);
-  try { return run(); }
-  finally {
-    setModel('registry', registry);
-    setModel('cells', cells);
-    setModel('MANIFEST', MANIFEST);
-    setModel('BUILD', BUILD);
-    setModel('smartObjectDescriptors', smartObjectDescriptors);
-    setProject('DS', DS);
-    setConfiguration('treeCfg', treeCfg);
-  }
+  const { registry, cells, MANIFEST, BUILD, smartObjectDescriptors: smartObjects } = MODEL_STATE, ds = PROJECT_STATE.DS, { treeCfg } = CONFIGURATION_STATE;
+  play(slot, config);
+  try { return run(); } finally { play({ registry, cells, MANIFEST, BUILD, smartObjects, ds }, treeCfg); }
 }
 export const slotOf = (id: string): MemberSlot | null => slots().find(s => s.id === id) || null;
