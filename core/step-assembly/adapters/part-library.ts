@@ -76,7 +76,7 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
     const fileName = fileKey ? o.sources.files[fileKey]?.name : undefined;
     const url = fileName ? o.sourceUrl(partStepLink(fileName)) : null;
     if (!fileName || !url || !part.m) {
-      count(uncarried, what);
+      if (!o.unlisted?.has(part.occId)) count(uncarried, what);
       return;
     }
     placed.push({ part, url, fileName, group: paths.get(part.occId) || [], what });
@@ -116,7 +116,7 @@ export const partLibraryAdapter: StepAdapter = {
   async manifest(context) {
     const sources = cadSourcesDocument(await context.fetchJson(context.base + CAD_SOURCES_FILE));
     return partLibraryStepManifest({
-config: context.config, build: context.build, hidden: context.hidden, matrix: context.matrix, parts: context.parts, sequence: context.sequence,
+config: context.config, build: context.build, hidden: context.hidden, unlisted: context.unlisted, matrix: context.matrix, parts: context.parts, sequence: context.sequence,
       sources, sourceUrl: context.sourceUrl, nameOf: context.nameOf, name: context.label
 });
   }

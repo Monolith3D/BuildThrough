@@ -264,7 +264,6 @@ export function memberStepAlignments(matrix: MatrixDocument, cfg: BuildConfig, c
         const occ = entry.occId || key.replace(/^occ\|/, '');
         if (pairHid?.has(occ) || (excluded.has(occ) && !selected?.has(occ)) || (selected && selected.size > 0 && !selected.has(occ))) return;
         if (paths && !String(entry.path || '').split('+').some(s => paths.includes(s))) return;
-        if (slot.ds !== PROJECT_STATE.DS && slot.hides?.(key)) return;
         const meshes = cell ? entry.meshes.filter(m => inGroup(m, cell)) : entry.meshes;
         const box = slot.ds === PROJECT_STATE.DS && !sizesMember(slot) ? atSeat(meshes,() => bounds(meshes)) : unshiftedBounds(meshes);
         if (box.isEmpty()) return;

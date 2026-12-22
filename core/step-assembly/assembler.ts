@@ -434,9 +434,15 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       read.colors = structure.colors;
       read.stat.parts = read.leaves.length;
       read.matched = read.leaves.map(() => -1);
-      if (read.source.seats) continue;
       const leaves = read.leaves.map(leaf => ({ key: leafKey(leaf), matrix: leaf.matrix }));
       const id = sourceId(read.source);
+      if (read.source.seats) {
+        const seatAt = read.source.seatAt, leftOut = matchable.filter(({ index }) => at(parts, index).file === id && !at(parts, index).shown), taken = new Set<number>();
+        if (!seatAt || !leftOut.length) continue;
+        matchParts(leaves, leftOut, seatAt, taken, { sameAxes: true }).forEach((i, l) => { if (i >= 0) read.matched[l] = at(leftOut, i).index; });
+        matchSourceCentres(read, seatAt, parts, leftOut, taken, shapeOf, worldCentre);
+        continue;
+      }
       const free = matchable.filter((_, j) => !claimed.has(j));
       const own = free.filter(candidate => at(parts, candidate.index).file === id);
       const pool = own.length ? own : free;
@@ -478,7 +484,8 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
     sources.forEach(read => {
       const seatAt = read.source.seatAt;
       if (!read.source.seats || !seatAt || !read.bytes) return;
-      read.leaves.forEach(leaf => {
+      read.leaves.forEach((leaf, l) => {
+        if (at(read.matched, l) >= 0) return;
         const box = boxOf(shapeOf(read, leaf), multiply(seatAt, leaf.matrix));
         if (!box) return;
         seatedBoxes.push(box);
@@ -623,8 +630,9 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       if (!read.bytes) continue;
       t = now();
       const wanted = new Map<number, { leaf: StepLeaf; name: string }>();
-      if (read.source.seats) read.leaves.forEach(leaf => {
-        if (!wanted.has(leaf.definition)) wanted.set(leaf.definition, { leaf, name: wholeName(read.source, leaf) });
+      if (read.source.seats) read.leaves.forEach((leaf, l) => {
+        if (at(read.matched, l) >= 0) read.stat.hidden++;
+        else if (!wanted.has(leaf.definition)) wanted.set(leaf.definition, { leaf, name: wholeName(read.source, leaf) });
       });
       else read.leaves.forEach((leaf, l) => {
         const i = at(read.matched, l);
@@ -666,9 +674,9 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
     for (const read of sources) {
       const seats = read.source.seats;
       if (seats) {
-        read.leaves.forEach(leaf => {
+        read.leaves.forEach((leaf, l) => {
           const label = partLabels.get(labelKey(read, leaf));
-          if (!label) return;
+          if (!label || at(read.matched, l) >= 0) return;
           const within = leaf.names.slice(0, -1).map(treeName);
           const parent = group(read.source.group ? [...read.source.group, ...within] : [...sourceGroupPrefix(read.source), ...within]);
           const name = wholeName(read.source, leaf);

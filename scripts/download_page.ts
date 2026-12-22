@@ -14,7 +14,7 @@ const bare = (id: unknown): string => String(id ?? '').replace(/^occ\|/, '').tri
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 export type WithheldOptions = Record<string, string[]>;
-export interface Withholding { matrix: Row; occurrences: Set<string> }
+export interface Withholding { matrix: Row; scene: Row; occurrences: Set<string> }
 export interface PageSource {
   project: string;
   label: string;
@@ -45,6 +45,14 @@ async function coreSelection(): Promise<Selection> {
   };
 }
 
+const isWithheld = (withheld: WithheldOptions, field: unknown, code: unknown): boolean => (withheld[String(field)] ?? []).includes(String(code));
+const allowed = (row: Row, withheld: WithheldOptions): Row | null => {
+  if (!isRecord(row['when'])) return row;
+  const when = Object.fromEntries(Object.entries(row['when']).map(([field, codes]) => [field, (codes as string[]).filter(code => !isWithheld(withheld, field, code))]));
+  return Object.values(when).every(codes => codes.length) ? { ...row, when } : null;
+};
+const allAllowed = (rows: unknown, withheld: WithheldOptions): Row[] => (rows as Row[]).map(row => allowed(row, withheld)).filter(row => row !== null);
+
 export async function withholdOptions(project: string, matrix: Row, withheld: WithheldOptions): Promise<Withholding> {
   const { matrixBuildConfigs, selectedMatrixRows, matrixExclusion } = await coreSelection();
   const axes = Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : [];
@@ -56,22 +64,17 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
     for (const code of codes) if (!values.some(value => value['code'] === code)) refuse(`name ${field}.${code}, which ${field} does not offer`);
     if (values.every(value => codes.includes(String(value['code'])))) refuse(`leave ${field} with no value to choose`);
   }
-  const out = (field: unknown, code: unknown): boolean => (withheld[String(field)] ?? []).includes(String(code));
+  const out = (field: unknown, code: unknown): boolean => isWithheld(withheld, field, code);
   const kept = axes.map(axis => {
     const codes = withheld[String(axis['id'])];
     if (!codes) return axis;
     const values = (axis['values'] as Row[]).filter(value => !codes.includes(String(value['code'])));
     return { ...axis, values: values.some(value => value['default'] === true) ? values : values.map((value, at) => at ? value : { ...value, default: true }) };
   });
-  const when = (row: Row): Row => {
-    if (!isRecord(row['when'])) return row;
-    const limits = Object.fromEntries(Object.entries(row['when']).map(([field, codes]) => [field, (codes as string[]).filter(code => !out(field, code))]));
-    const empty = Object.entries(limits).find(([, codes]) => !codes.length);
-    if (empty) refuse(`leave ${String(row['id'])} with no ${empty[0]} value it allows`);
-    return { ...row, when: limits };
-  };
+  const when = (row: Row): Row => allowed(row, withheld) ?? refuse(`leave ${String(row['id'])} with no value it allows`);
   const options = (matrix['rows'] as Row[]).filter(row => !(row['kind'] === 'option' && out(row['optAxis'], row['optCode']))).map(when);
-  const tree = { ...matrix, axes: kept, rows: options };
+  const sizes = (matrix['dimensions'] as Row[] | undefined)?.map(size => size['bounds'] ? { ...when(size), bounds: allAllowed(size['bounds'], withheld) } : when(size));
+  const tree = { ...matrix, axes: kept, rows: options, ...(sizes ? { dimensions: sizes } : {}) };
   const configs = matrixBuildConfigs(tree);
   if (!configs.length) refuse('leave no build to choose');
   const selected = new Set<unknown>(), excluded = new Map<string, number>();
@@ -84,7 +87,33 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
     ...row, cells: Object.fromEntries(Object.entries(row['cells']).map(([field, marks]) =>
       [field, Object.fromEntries(Object.entries(marks as Row).filter(([code]) => !out(field, code)))]))
   } : row;
-  return { matrix: { ...matrix, axes: kept, rows: options.filter(row => row['kind'] === 'option' || selected.has(row)).map(cells) }, occurrences: never };
+  const barred = (row: Row): Row => {
+    const left = cells(row);
+    for (const [field, marks] of Object.entries((row['cells'] ?? {}) as Record<string, Row>)) {
+      const needed = Object.keys(marks).filter(code => marks[code] === 'need');
+      if (needed.length && needed.every(code => out(field, code))) (left['cells'] as Row)[field] = Object.fromEntries((kept.find(axis => axis['id'] === field)?.['values'] as Row[]).map(value => [value['code'], 'out']));
+    }
+    return left;
+  };
+  return { matrix: { ...tree, rows: options.filter(row => row['kind'] === 'option' || selected.has(row)).map(cells) }, scene: { ...tree, rows: options.map(barred) }, occurrences: never };
+}
+
+export async function withholdFromProject(folder: string, project: string, withheld: WithheldOptions, to: string): Promise<string> {
+  const { scene } = await withholdOptions(project, readJson(path.join(folder, folderFile('decisionTree') as string)) as Row, withheld);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.cpSync(folder, to, { recursive: true, dereference: true });
+  const write = (kind: Parameters<typeof folderFile>[0], document: unknown): void => fs.writeFileSync(path.join(to, folderFile(kind) as string), dumps(document, { indent: 2, ensureAscii: false }) + '\n');
+  write('decisionTree', scene);
+  const primer = path.join(to, folderFile('primer') as string);
+  if (fs.existsSync(primer)) {
+    const document = readJson(primer) as Row;
+    write('primer', { ...document, sections: (document['sections'] as Row[]).map(section => ({ ...section, items: allAllowed(section['items'], withheld) })).filter(section => section.items.length) });
+  }
+  const copy = path.join(to, folderFile('builderCopy') as string);
+  if (!fs.existsSync(copy)) return to;
+  const document = readJson(copy) as Row, gone = new Set(Object.entries(withheld).flatMap(([field, codes]) => codes.map(code => `config.option.${field}.${code}`)));
+  if (isRecord(document['records'])) write('builderCopy', { ...document, records: Object.fromEntries(Object.entries(document['records']).filter(([id]) => !gone.has(id))) });
+  return to;
 }
 
 export function configuredPage(source: PageSource): { page: DownloadPage; report: PageReport } {

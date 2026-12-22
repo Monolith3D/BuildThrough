@@ -159,6 +159,24 @@ if(!missing.length){
     console.log('kernel runs',JSON.stringify(runs),'STEP',step.length,'bytes');
   });
 
+  test('a whole file placed at its seat leaves out the parts the build does not draw',async()=>{
+    const {oc}=await instantiateKernel(compiled);
+    const source={url:'mem://sub.step',folder:'Test folder',label:'Test subassembly',seats:[T(100,0,0)],seatAt:T(0,0,0)};
+    const run=async(parts:BuildPart[])=>{
+      const {step,stats}=await assembleStep(oc,{name:'Whole file',sources:[source],parts,extrusions:[],rails:[],belts:[]},{fetchFile});
+      return {stat:at(stats.sources,0),unplaced:stats.unplaced,placed:readStepStructure(new TextDecoder().decode(step)).leaves.map(leaf=>must(leaf.names.at(-1),'a name').replace(/:\d+$/,'')+' '+[3,7,11].map(k=>Math.round(at(leaf.matrix,k))).join(',')).sort()};
+    };
+    const all=['M3 test screw 110,10,5','M3 test screw 130,10,5','Old spacer 300,0,0','Test plate 100,0,0'];
+    assert.deepEqual((await run([])).placed,all,'the whole file');
+    const byOrigin=await run([part('M3 test screw',T(30,10,5),[],{shown:false,file:'mem://sub.step'})]);
+    assert.deepEqual(byOrigin.placed,all.filter(name=>!name.includes('130')),'one screw out, its twin stays');
+    assert.equal(byOrigin.stat.hidden,1);assert.deepEqual(byOrigin.unplaced,[]);
+    const byCentre=await run([part('Old spacer',T(0,0,0),[],{shown:false,file:'mem://sub.step',center:[202.5,2.5,2.5]})]);
+    assert.deepEqual(byCentre.placed,all.filter(name=>!name.startsWith('Old')),'a part with another origin is found by its centre');
+    const elsewhere=await run([part('Old spacer',T(0,0,0),[],{shown:false,file:'mem://other.step',center:[202.5,2.5,2.5]})]);
+    assert.deepEqual(elsewhere.placed,all,'a part of another file takes nothing out of this one');
+  });
+
   test('a source-file part keeps its source colours, on the same solids and faces; generated parts wear FINISH',async()=>{
     const {oc}=await instantiateKernel(compiled);
     const {step,stats}=await assembleStep(oc,input,{fetchFile});
