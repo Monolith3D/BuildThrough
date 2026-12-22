@@ -89,6 +89,7 @@ export interface StepAdapterOptionsBase {
   config: Record<string, unknown>;
   build?: ResolvedStepBuild | null;
   hidden?: ConfigureHidden | undefined;
+  unlisted?: ReadonlySet<string> | undefined;
   matrix?: typeof MATRIX_STATE.MAT | undefined;
   parts: readonly ManifestPart[];
   sequence: ConfigureSequence | null;
@@ -102,6 +103,7 @@ export interface StepAdapterContext {
   config: Record<string, unknown>;
   build: ResolvedStepBuild | null;
   hidden?: ConfigureHidden | undefined;
+  unlisted?: ReadonlySet<string> | undefined;
   parts: readonly ManifestPart[];
   sequence: ConfigureSequence | null;
   smartObjects: unknown;
