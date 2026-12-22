@@ -123,6 +123,20 @@ test('the frame is cached per step',()=>{
   assert.equal(passes,0,'a repeated fit of the same step reuses the cached samples without rescanning geometry');
 });
 
+test('a camera that names a part of each build frames the one this build has',()=>{
+  const third=at(must(SEQUENCE_STATE.SEQ,'sequence').steps,2);
+  third.focus=['partB','partC'];
+  for(const [absent,x] of [['partC',200],['partB',1000]] as const){
+    setModel('BUILD',{config:{},variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude:new Set([absent])});
+    nextSeqRev();
+    const framed=box(focusFitSamples(2,0));
+    assert.ok(Math.abs(framed.min.x-(x-5))<1e-6&&Math.abs(framed.max.x-(x+5))<1e-6,`without ${absent} the frame is the other one`);
+  }
+  third.focus=['partB'];
+  setModel('BUILD',null);
+  nextSeqRev();
+});
+
 // Editing the sequence invalidates the cached step.
 test('editing the sequence invalidates the cached step',()=>{
   must(at(must(SEQUENCE_STATE.SEQ,'sequence').steps,1).start,'step 1 start').visible=['partA','partB','partC'];

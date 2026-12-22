@@ -23,14 +23,8 @@ export function projectSceneAssets(root:string,base:string,selected?:ReadonlySet
   const entries=Object.entries(descriptors).filter(([id])=>!selected||selected.has(id));
   if(!entries.length) return {files:[],partnerFiles:[],references:[]};
   const partners=new Map<string,PartnerSource>(),partner=(project:string)=>{const known=partners.get(project)??partnerModel(root,project);partners.set(project,known);return known;};
-  const matrix=JSON.parse(fs.readFileSync(path.join(base,'decision_matrix.json'),'utf8')) as {axes:{id:string;values:{code:string}[]}[]};
-  const axes=new Map(matrix.axes.map(axis=>[axis.id,new Set(axis.values.map(value=>value.code))]));
   const files=new Set([file]), references:SceneAssetReference[]=[];
   for(const [id,descriptor] of entries){
-    for(const [axis,marks] of Object.entries(descriptor.buildCells||{})){
-      const codes=axes.get(axis);if(!codes) throw new Error(`${id}: unknown matrix axis ${axis}`);
-      for(const code of Object.keys(marks)) if(!codes.has(code)) throw new Error(`${id}: unknown code ${axis}.${code}`);
-    }
     const assetFile=sourceFile(root,descriptor.asset);
     const asset=openSceneAsset(JSON.parse(fs.readFileSync(assetFile,'utf8')),partner);
     files.add(assetFile);references.push({id,descriptor,asset});

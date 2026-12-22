@@ -224,23 +224,24 @@ assert.equal(entry.meshes.length,2,'each instance mesh is registered');
 assert.ok(entry.meshes.every(mesh=>mesh.visible===false&&mesh.userData.partKey==='belt|z_belt'&&mesh.userData.cellVi!=null),'meshes start hidden with registry identity');
 assert.equal(staticMesh.parent,null,'the replaced static occurrence is detached from the scene');
 assert.equal(must(MODEL_STATE.registry.get('belt|z_belt'),'belt registry entry').narrationSourceKeys,undefined,'build membership is not borrowed from the replaced occurrences');
-// Membership is the decision tree's, read from the descriptor's own cells.
+// Membership is the decision tree's: a row names the descriptor, and one no row names is in every build.
 {
-  const {smartObjectBuildExclusions,refreshSmartObjectExclusions}=await import('./smart-object-membership.js');
-  const priorMat=MATRIX_STATE.MAT, priorDescriptors=MODEL_STATE.smartObjectDescriptors;
+  const {drawnTargets,refreshSmartObjectExclusions}=await import('./smart-object-membership.js');
+  const {matrixExclusion}=await import('./matrix-selection.js');
+  const priorMat=MATRIX_STATE.MAT;
+  const out=(config:Record<string,string>)=>drawnTargets(matrixExclusion(config).excludedSmartObjects,syncSeq);
   setMatrix('MAT', {version:1,axes:[{id:'type',values:[{code:'FL'},{code:'FI'}]},{id:'zmat',values:[{code:'P'},{code:'H'}]}],rows:[],sections:[]});
-  setModel('smartObjectDescriptors', {format:'monolith-smart-objects-v1',descriptors:{
-    'example/z-belt-v1':{kind:'belt',model:'z-belt',buildCells:{type:{FL:'need'},zmat:{P:'out'}}}
-  }});
-  assert.deepEqual(smartObjectBuildExclusions({type:'FL',zmat:'H'},syncSeq),[],'a configuration the cells select keeps the object');
-  assert.deepEqual(smartObjectBuildExclusions({type:'FI',zmat:'H'},syncSeq),['belt|z_belt'],'a missing need drops it');
-  assert.deepEqual(smartObjectBuildExclusions({type:'FL',zmat:'P'},syncSeq),['belt|z_belt'],'an out mark drops it');
+  assert.deepEqual(out({type:'FI',zmat:'P'}),[],'an object no row names is in every build');
+  must(MATRIX_STATE.MAT,'matrix').rows=[{id:'belts',smartObjects:['example/z-belt-v1'],cells:{type:{FL:'need'},zmat:{P:'out'}}}];
+  assert.deepEqual(out({type:'FL',zmat:'H'}),[],'a configuration its row selects keeps the object');
+  assert.deepEqual(out({type:'FI',zmat:'H'}),['belt|z_belt'],'a missing need drops it');
+  assert.deepEqual(out({type:'FL',zmat:'P'}),['belt|z_belt'],'an out mark drops it');
   const spec={config:{type:'FI',zmat:'P'},exclude:new Set(['occ|x'])};
   refreshSmartObjectExclusions(spec,syncSeq);
   assert.deepEqual([...spec.exclude].sort(),['belt|z_belt','occ|x'],'a spec made before the sequence loaded learns the answer for the object');
   spec.config={type:'FL',zmat:'H'}; refreshSmartObjectExclusions(spec,syncSeq);
   assert.deepEqual([...spec.exclude],['occ|x'],'and unlearns it for a configuration that selects the object, touching nothing else');
-  setMatrix('MAT', priorMat); setModel('smartObjectDescriptors', priorDescriptors);
+  setMatrix('MAT', priorMat);
 }
 syncSmartObjectRegistry(syncSeq);
 assert.equal(disposed,2,'re-sync disposes prior instances');

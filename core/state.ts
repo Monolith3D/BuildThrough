@@ -83,8 +83,7 @@ export interface BuilderRegistryEntry {
   meshFrame?: import('./placement.js').MeshFrame;
   meshes: THREE.Mesh[];
   narrationOnly?: boolean;
-  buildCells?: import('./scene-assets.js').SceneCells;
-  sceneAsset?: { descriptor: string; cells?: import('./scene-assets.js').SceneCells };
+  sceneAsset?: { descriptor: string };
   narrationStageId?: string;
   narrationPatternId?: string;
   narrationSourceKeys?: string[];

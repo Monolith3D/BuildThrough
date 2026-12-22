@@ -312,39 +312,3 @@ test('view-link boundaries, pole camera basis, stepKey precedence, focus origins
   assert.equal(orientationLinkStatus(chainSteps, 9).reason, 'Orientation link source is missing or ambiguous');
   assert.equal(resolveStepViewDetails(chainSteps, 2, '0'), null);
 });
-
-test('a shared camera follows its replacement only in the stage and state it was authored for', () => {
-  const descriptor = { descriptors: {
-    primary: { buildCells: { mode: { a: 'need' } } },
-    base: { focusTwinOf: 'primary', buildCells: { mode: { b: 'need' } } },
-    alternate: { extends: 'base' },
-  } };
-  const make = (id: string, key: string, name = id) => ({
-    id, kind: 'belt', descriptor: name, initialState: 'start', stepStates: { [key]: 'ready' },
-  });
-  const sequence = {
-    steps: [
-      { key: 'route', stageId: 'work', focus: ['belt|primary'], cover: { focus: [] } },
-      { key: 'next', stageId: 'work' },
-    ],
-    stageTimelines: {
-      work: { smartObjects: [make('primary', 'route'), make('alternate', 'route'), make('other', 'next', 'alternate')] },
-      later: { smartObjects: [make('copy', 'route', 'alternate')] },
-    },
-  };
-  const initial = ['belt|primary'], both = [...initial, 'belt|alternate'];
-  assert.deepEqual([...resolvedFocusSet(sequence, 0)], initial);
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, descriptor)], both);
-  assert.deepEqual([...resolvedFocusSet(sequence, 1, 0, false, descriptor)], both);
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, true, descriptor)], []);
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, {})], initial);
-  const excluded = { descriptors: { ...descriptor.descriptors, primary: { buildCells: { mode: { b: 'out' } } } } };
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, excluded)], both);
-  const overlapping = { descriptors: { ...descriptor.descriptors, alternate: { extends: 'base', buildCells: { mode: { a: 'need', b: 'need' } } } } };
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 0, false, overlapping)], initial);
-  sequence.stageTimelines.work.smartObjects.push(make('another', 'route', 'alternate'));
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 1, false, descriptor)], initial);
-  sequence.stageTimelines.work.smartObjects.pop();
-  sequence.stageTimelines.work.smartObjects.push(make('another', 'route', 'primary'));
-  assert.deepEqual([...resolvedFocusSet(sequence, 0, 2, false, descriptor)], initial);
-});

@@ -15,8 +15,7 @@ import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
 import { loadSizeDocuments } from './size-documents.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { matrixExclusion, selectedMatrixRows, selectedOccurrenceIds, type MatrixConfig, type MatrixRow } from './matrix-selection.js';
-import { smartObjectBuildExclusions } from './smart-object-membership.js';
-import { sceneAssetExclusions } from './scene-asset-runtime.js';
+import { drawnTargets } from './smart-object-membership.js';
 import { occurrenceRegistryKey } from './util.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { documentRefusal } from './doc-check.js';
@@ -149,13 +148,12 @@ export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
     const k = occurrenceRegistryKey(id);
     if (!keep.has(k)) exclude.add(k);
   });
-  smartObjectBuildExclusions(resolved).forEach(k => exclude.add(k));
+  drawnTargets(exclusion.excludedSmartObjects).forEach(k => exclude.add(k));
   for (const id of hiddenParts(resolved).get(PROJECT_STATE.projKey) ?? []) {
     const key = occurrenceRegistryKey(id);
     keep.delete(key);
     exclude.add(key);
   }
-  sceneAssetExclusions(resolved).forEach(k => exclude.add(k));
   const spec: BuildSpec = {
     config: resolved, variants, vars: new Set(variants),
     vkeys: rows.map(r => r.source || r.vkey || r.sourcePath || r.name || r.id).filter((v): v is string => typeof v === 'string' && !!v),

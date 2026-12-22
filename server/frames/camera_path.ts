@@ -69,7 +69,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
       'state.js', 'state-model.js', 'state-sequence.js', 'state-cursor.js', 'state-surfaces.js', 'state-player.js',
       'stage-timeline.js', 'view-link.js', 'sequence.js', 'consumer-fit.js', 'camera-fit.js', 'orient-apply.js',
       'consumer-player.js', 'constants.js', 'scoped-operations.js', 'step-chain.js', 'placement.js', 'phase-surfaces.js',
-      'narration-duplicates.js', 'matrix-selection-domain.js', 'state-matrix.js', 'util.js', 'build-lanes.js',
+      'narration-duplicates.js', 'state-matrix.js', 'util.js', 'build-lanes.js',
     ]),
   ]);
   const [
@@ -77,7 +77,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
     { timelineRecord, timelineBridgeDuration, narrationDuplicateTarget, timelineRecordTracks, sequenceSmartObjects, smartObjectTarget, smartStepStateTiming }, { resolveStepView },
     { stepAffectsVariant, consumerPreviewVariant, variantInBuild, meshInBuild, stepMotionInvolved }, { inFocus, focusFitSamples, stepFraming }, { orthographicAt },
     { applyVariantOrient }, { applyConsumerState }, { FIT_M, STATIC_FACE_FIT_M }, { stepHasResolvedFaceHighlights }, { chainPredecessorIndex }, { effectiveMatrixMm },
-    { surfacePathWithheld }, { syncNarrationDuplicateRegistry, sourceKeys }, { cellsSelected }, { MATRIX_STATE }, { inVar, visIn, buildOverrides }, { buildOverrideTokenMatches },
+    { surfacePathWithheld }, { syncNarrationDuplicateRegistry, sourceKeys }, { MATRIX_STATE }, { inVar, visIn, buildOverrides }, { buildOverrideTokenMatches },
   ] = core;
 
   Object.assign(globalThis, { location: (globalThis as { location?: unknown }).location ?? { search: '?builder=1', pathname: '/builder.html' } });
@@ -180,7 +180,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
   };
   const measurable = (key: string): boolean => !!MODEL_STATE.registry.get(key)?.meshes.some(mesh => !!mesh.geometry.getAttribute('position'));
 
-  const copies = Object.entries(seq.stageTimelines ?? {}).flatMap(([stageId, stage]) => (stage.narrationDuplicates ?? []).map(pattern => ({ id: String(pattern.id), target: narrationDuplicateTarget(pattern.id), cells: pattern.buildCells, stageId, pattern })));
+  const copies = Object.entries(seq.stageTimelines ?? {}).flatMap(([stageId, stage]) => (stage.narrationDuplicates ?? []).map(pattern => ({ id: String(pattern.id), target: narrationDuplicateTarget(pattern.id), stageId, pattern })));
   const copySources = new Map<string, string[]>(), copiesShown = new Map<string, typeof copies>();
   const unmeasuredCopies = (code: string, index: number): string[] => {
     const shown = once(copiesShown, String(index), () => {
@@ -189,8 +189,8 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
       return copies.filter(c => vis.has(c.target));
     });
     if (!shown.length) return [];
-    const vi = enter(code), config = boot.byCode.get(code) ?? {};
-    return shown.filter(copy => cellsSelected(copy.cells, config) && once(copySources, copy.id, () => sourceKeys(seq, copy.stageId, copy.pattern)).some(key => partOfBuild(key, vi))
+    const vi = enter(code);
+    return shown.filter(copy => once(copySources, copy.id, () => sourceKeys(seq, copy.stageId, copy.pattern)).some(key => partOfBuild(key, vi))
       && !MODEL_STATE.registry.get(copy.target)?.meshes.some(mesh => (mesh.userData['cellVi'] == null || mesh.userData['cellVi'] === vi) && meshInBuild(copy.target, mesh) && mesh.geometry.hasAttribute('position'))).map(c => c.id);
   };
 

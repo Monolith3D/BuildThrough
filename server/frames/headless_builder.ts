@@ -25,7 +25,7 @@ import { occurrenceRegistryKey } from '../../core/util.js';
 import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
-import { openSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
+import { openSceneAsset, sceneAssetDescriptors, sceneOccurrences } from '../../core/scene-assets.js';
 import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
 
 export { occurrenceRegistryKey };
@@ -34,7 +34,7 @@ type Descriptor = { extends?: string;[key: string]: unknown };
 type DescriptorDoc = { format?: string; descriptors?: Record<string, Descriptor> };
 type BuilderSettings = { withheldSurfacePaths?: unknown;[key: string]: unknown };
 type SequenceDocument = { seq: TimelineSequence & { [field: string]: unknown }; _rev?: number; rev?: number };
-type CensusPart = ManifestPart & { meshFrame?: MeshFrame; narrationOnly?: boolean; sceneAsset?: { descriptor: string; cells?: SceneCells } };
+type CensusPart = ManifestPart & { meshFrame?: MeshFrame; narrationOnly?: boolean; sceneAsset?: { descriptor: string } };
 type CensusManifest = Record<string, ManifestEntry & { parts?: CensusPart[] }>;
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -86,7 +86,7 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
 
   const sourceParts = Object.entries(sceneAssetDescriptors(descriptors)).flatMap(([id, descriptor]) =>
     sceneOccurrences(id, descriptor, openSceneAsset(JSON.parse(text(descriptor.asset)), id => partnerModel(root, id)), scenePlacementMatrix(descriptor.placement)).map(part => ({
-      ...part, narrationOnly: true, sceneAsset: { descriptor: id, ...(descriptor.buildCells ? { cells: descriptor.buildCells } : {}) },
+      ...part, narrationOnly: true, sceneAsset: { descriptor: id },
     })));
   const entries = Object.entries(manifest).map(([vkey, info]): [string, { parts: CensusPart[] }] => [
     vkey,

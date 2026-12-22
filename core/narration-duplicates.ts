@@ -265,7 +265,7 @@ function clonePatternMeshes(seq: TimelineSequence, stageId: string, pattern: Nar
     }
   }
   const name = patternLabel(seq, stageId, pattern, keys);
-  MODEL_STATE.registry.set(target, { meshes, members: members.size ? members : undefined, name, narrationOnly: true, ...(pattern.buildCells ? { buildCells: pattern.buildCells } : {}), narrationStageId: stageId, narrationPatternId: pattern.id, narrationSourceKeys: keys.slice() });
+  MODEL_STATE.registry.set(target, { meshes, members: members.size ? members : undefined, name, narrationOnly: true, narrationStageId: stageId, narrationPatternId: pattern.id, narrationSourceKeys: keys.slice() });
   registryRevision++;
   return meshes.length;
 }

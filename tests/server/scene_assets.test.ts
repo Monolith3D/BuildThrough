@@ -14,7 +14,7 @@ registerScenePlacement({kind:'test-size-offset',
   matrix:(p,c)=>{const r=Number(p['turn']),dx=(Number(c['size_x']??250)-250)/2,dy=(Number(c['size_y']??250)-250)/2;return [r,0,0,Number(p['x'])*dx,0,r,0,Number(p['y'])*dy,0,0,1,0,0,0,0,1];}});
 const turned={kind:'test-size-offset',turn:-1,x:-1,y:1};
 const asset:SceneAsset={format:'monolith-scene-asset-v1',id:'donor',label:'Donor',credit:{id:'donor-frame',name:'Donor Frame',source:'https://github.com/example-org/donor-frame',licence:'GPL-3.0',licenseUrl:'https://github.com/example-org/donor-frame/blob/main/LICENSE'},source:{file:'donor.step',sha256:'a'.repeat(64)},library:'variants/library/donor/shared.'+'a'.repeat(64)+'.glb',parts:[{id:'occ_0123456789abcdefabcd',geomId:'geo_0123456789abcdef',comp:'donor__pulley',name:'Pulley',path:'Drive:1+Pulley:1',m:I.map((x,i)=>i===3?2:x),bounds:[[-1,-2,-3],[1,2,3]]}]};
-const descriptor:SceneAssetDescriptor={kind:'asset',role:'narration',asset:'variants/library/donor/asset.json',label:'Stock drive',registration:I,placement:turned,buildCells:{type:{FL:'need'}}};
+const descriptor:SceneAssetDescriptor={kind:'asset',role:'narration',asset:'variants/library/donor/asset.json',label:'Stock drive',registration:I,placement:turned};
 test('the existing descriptor library references a credited, pinned asset without a second source document',()=>{
   assert.equal(readSceneAsset(asset),asset);
   assert.deepEqual(sceneAssetDescriptors({descriptors:{stock:descriptor,belt:{kind:'belt'}}}),{stock:descriptor});
@@ -22,7 +22,6 @@ test('the existing descriptor library references a credited, pinned asset withou
   assert.throws(()=>readSceneAsset({...asset,source:{file:'../donor.step',sha256:'a'.repeat(64)}}),/pinned STEP/);
   assert.throws(()=>readSceneAsset({...asset,parts:[asset.parts[0],asset.parts[0]]}),/repeated/);
   assert.throws(()=>sceneAssetDescriptors({descriptors:{stock:{...descriptor,registration:I.map((v,i)=>i===0?-1:v)}}}),/proper rigid/);
-  assert.throws(()=>sceneAssetDescriptors({descriptors:{stock:{...descriptor,buildCells:{type:{FL:'yes'}}}}}),/buildCells/);
   assert.throws(()=>installSceneAssetReferences('/nonexistent','Bad Dataset!',{},null,'/nonexistent'),/invalid dataset/);
 });
 test('canonical registration composes before the plugin placement, with cm translations applied once',()=>{

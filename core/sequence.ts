@@ -1,4 +1,3 @@
-import { cellsSelected } from './matrix-selection-domain.js';
 import { ST } from './state.js';
 import { CURSOR_STATE } from './state-cursor.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -60,10 +59,6 @@ export function logicalBuildPaths(vi: number): LogicalBuildPath[] | null {
   return paths.length ? paths : null;
 }
 
-function sceneViewSelected(key: string, build: ActiveBuild | BuildConfig): boolean {
-  const cells = MODEL_STATE.registry.get(key)?.buildCells;
-  return !cells || cellsSelected(cells, (build as ActiveBuild).config ?? build as BuildConfig);
-}
 const sharesAny = (target: Set<number>, pool: Iterable<number> | null | undefined) => {
   if (!pool) return true;
   for (const vi of pool) if (target.has(vi)) return true;
@@ -72,7 +67,6 @@ const sharesAny = (target: Set<number>, pool: Iterable<number> | null | undefine
 
 export function inBuildFor(key: string, build: ActiveBuild | BuildConfig | null | undefined): boolean {
   if (!build) return true;
-  if (!sceneViewSelected(key, build)) return false;
   const entry = MODEL_STATE.registry.get(key);
   const narrationSources = entry?.narrationSourceKeys;
   if (narrationSources?.length) return narrationSources.some(source => source !== key && inBuildFor(source, build));
@@ -93,7 +87,6 @@ export const inBuild = (key: string) => inBuildFor(key, activeBuild());
 export function meshInBuild(key: string, mesh: THREE.Object3D | null | undefined) {
   const build = activeBuild();
   if (!build) return true;
-  if (!sceneViewSelected(key, build)) return false;
   const ud = mesh?.userData, cv = (ud ? ud.cellVi : null) as number | null | undefined;
   const narrationSource = ud ? String(ud.narrationSourceKey || '') : '';
   if (narrationSource) {
@@ -115,7 +108,6 @@ function cellViMismatch(narrationSource: string, cellVi: number | null | undefin
 export function variantInBuild(key: string, vi: number | null | undefined): boolean {
   const build = activeBuild();
   if (!build) return true;
-  if (!sceneViewSelected(key, build)) return false;
   const narrationSources = MODEL_STATE.registry.get(key)?.narrationSourceKeys;
   if (narrationSources?.length) return narrationSources.some(source => source !== key && variantInBuild(source, vi));
   if (build.exclude) return inBuild(key);

@@ -19,8 +19,8 @@ test('a cell is selected by its acceptance rules', () => {
 
 const axes=[{id:'drive'},{id:'mount'}];
 const matrix={axes,rows:[
-  {id:'winner',section:'mounts',cells:{mount:{A:'need'}},occurrences:[' a ','shared','a','']},
-  {id:'loser',section:'mounts',cells:{mount:{B:'need'}},occurrences:['b','shared']},
+  {id:'winner',section:'mounts',cells:{mount:{A:'need'}},occurrences:[' a ','shared','a',''],smartObjects:['belt-a','belt-shared']},
+  {id:'loser',section:'mounts',cells:{mount:{B:'need'}},occurrences:['b','shared'],smartObjects:['belt-b','belt-shared']},
   {id:'empty-section',section:'motorless',cells:{drive:{'2':'need'}},occurrences:['motorless']},
   {id:'unbound-loser',section:'other',cells:{mount:{B:'need'}}},
   {id:'independent',cells:{},occurrences:['independent']},
@@ -35,6 +35,7 @@ test('the pure domain selects rows, occurrences and exclusions', () => {
   assert.deepEqual([...domain.selectedOccurrenceIds(matrix,config)],['a','shared','independent']);
   excluded=domain.matrixExclusion(matrix,config);
   assert.deepEqual([...excluded.excludedOccurrenceIds],['b','motorless']);
+  assert.deepEqual([...excluded.excludedSmartObjects],['belt-b'],'a drawn part follows its rows as an occurrence does');
   assert.deepEqual([...excluded.decidedSections],['mounts','']);
   assert.equal(excluded.winnerRows,2);
   assert.equal(excluded.losingBoundRows,2);
@@ -48,7 +49,7 @@ test('the pure domain selects rows, occurrences and exclusions', () => {
   assert.equal(JSON.stringify({matrix,config}),before,'selection leaves caller inputs unchanged');
   assert.deepEqual(domain.selectedMatrixRows(null,{}),[]);
   assert.deepEqual([...domain.selectedOccurrenceIds(undefined,{})],[]);
-  assert.deepEqual(domain.matrixExclusion(null,{}),{excludedOccurrenceIds:new Set(),decidedSections:new Set(),winnerRows:0,losingBoundRows:0});
+  assert.deepEqual(domain.matrixExclusion(null,{}),{excludedOccurrenceIds:new Set(),excludedSmartObjects:new Set(),decidedSections:new Set(),winnerRows:0,losingBoundRows:0});
   assert.deepEqual(domain.selectedMatrixRows({axes:[],rows:[{id:'neutral'}]},{}),[{id:'neutral'}]);
   // Malformed on purpose: the domain must refuse axes that are not an array.
   const malformed={axes:null,rows:[{}]} as unknown as Parameters<typeof domain.selectedMatrixRows>[0];

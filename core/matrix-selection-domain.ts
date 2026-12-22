@@ -21,6 +21,7 @@ export interface MatrixRow {
 }
 export interface MatrixExclusion {
   excludedOccurrenceIds: Set<string>;
+  excludedSmartObjects: Set<string>;
   decidedSections: Set<string>;
   winnerRows: number;
   losingBoundRows: number
@@ -49,16 +50,17 @@ export const selectedMatrixRows = (matrix: MatrixSelectionSource | null | undefi
   return matrix ? rows.filter(r => r.kind !== 'option' && rowSelected(matrix.axes, r, config)) : [];
 };
 
-const addOccurrences = (rows: readonly MatrixRow[], into: Set<string>, skip?: Set<string>) => {
-  for (const r of rows) for (const o of Array.isArray(r.occurrences) ? r.occurrences : []) {
+const addNamed = (rows: readonly MatrixRow[], field: 'occurrences' | 'smartObjects', into: Set<string>, skip?: Set<string>) => {
+  for (const r of rows) for (const o of r[field] ?? []) {
     const id = String(o || '').trim();
     if (id && !skip?.has(id)) into.add(id);
   }
+  return into;
 };
 
 export function selectedOccurrenceIds(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> {
   const out = new Set<string>();
-  addOccurrences(selectedMatrixRows(matrix, config), out);
+  addNamed(selectedMatrixRows(matrix, config), 'occurrences', out);
   return out;
 }
 
@@ -67,9 +69,7 @@ export function matrixExclusion(matrix: MatrixSelectionSource | null | undefined
   const rows: readonly MatrixRow[] = matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
   for (const row of rows)
     if (row.kind !== 'option') (rowSelected(must(matrix, 'matrix').axes, row, config) ? winners : losers).push(row);
-  const winnerIds = new Set<string>(), excludedOccurrenceIds = new Set<string>();
-  addOccurrences(winners, winnerIds);
+  const lost = (field: 'occurrences' | 'smartObjects') => addNamed(losers, field, new Set(), addNamed(winners, field, new Set()));
   const boundLosers = losers.filter(r => Array.isArray(r.occurrences) && r.occurrences.length > 0);
-  addOccurrences(boundLosers, excludedOccurrenceIds, winnerIds);
-  return { excludedOccurrenceIds, decidedSections: new Set(winners.map(r => String(r.section || ''))), winnerRows: winners.length, losingBoundRows: boundLosers.length };
+  return { excludedOccurrenceIds: lost('occurrences'), excludedSmartObjects: lost('smartObjects'), decidedSections: new Set(winners.map(r => String(r.section || ''))), winnerRows: winners.length, losingBoundRows: boundLosers.length };
 }

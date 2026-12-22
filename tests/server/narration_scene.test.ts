@@ -13,6 +13,7 @@ import {sampleTimelineState} from '../../core/stage-timeline.js';
 import type {TimelineSequence} from '../../core/stage-timeline.js';
 import {sceneFixture,sceneGuideJoins} from './narration_scene.support.ts';
 import {localView} from '../../server/joins/vars.ts';
+import {normalizeJoin,type Problem} from '../../server/joins/model.ts';
 import {isCheckedSample,modelsAt} from '../../server/joins/project.ts';
 import {usesOf} from '../../server/joins/uses.ts';
 import {familyCheck} from '../../server/joins/geometry.ts';
@@ -74,7 +75,8 @@ test('configured smart existence and selected state feed the shared scene withou
   const f=fixture();try{
     const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'}};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',buildCells:{size:{one:'need'}},states:{loose:{},wrapped:{},tight:{}}}}}));
+    other.undrawn=new Set(['belt']);
+    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
     const model=buildModel(f.project,f.graph(sceneGuideJoins)),scenes=guideScenes(model);
     for(const sm of model.samples){
       const scene=must(scenes.states.get(sm)?.get('js_guide'),'configured scene');
@@ -126,10 +128,11 @@ test('borrowed context dependencies are read-only, reject cycles and never widen
   const model=buildModel(f.project,graph);assert.deepEqual([...model.problems,...model.samples.flatMap(s=>s.problems)],[],'borrowing does not consume the result');
   const cycle=f.graph([{id:'a',verb:'inspect',context:{participants:[{id:'b',source:{result:'b'}}],reason:'cycle'}},{id:'b',verb:'inspect',context:{participants:[{id:'a',source:{result:'a'}}],reason:'cycle'}}]);
   assert.ok(buildModel(f.project,cycle).problems.some(p=>p.code==='CYCLE'));
-  const unknown=f.graph([{id:'a',verb:'inspect',context:{participants:[{id:'base',source:{part:{occ:['block']}}}],buildCells:{unknown:{X:'need'}},reason:'unknown cell'}}]);
-  assert.ok(buildModel(f.project,unknown).problems.some(p=>p.code==='CONTEXT_CELLS'));
-  const selected=f.graph([{id:'a',verb:'inspect',context:{participants:[{id:'base',source:{part:{occ:['block']}}}],buildCells:{size:{one:'out'}},reason:'not this build'}}]);
-  const absent=buildModel(f.project,selected);assert.equal(absent.steps.length,0,'no selected participants means no scene');
+  const ruled:Problem[]=[];normalizeJoin({id:'a',verb:'inspect',context:{participants:[{id:'base',source:{part:{occ:['block']}}}],buildCells:{size:{one:'out'}},reason:'a build rule'}},ruled);
+  assert.ok(ruled.some(p=>p.message.includes('buildCells')),'a view carries no build rule');
+  const own=must(f.project.samples[0],'sample');own.occIds=new Set([...own.occIds].filter(id=>id!=='pin'));
+  const elsewhere=f.graph([{id:'a',verb:'inspect',parts:[{occ:['pin']}],context:{participants:[{id:'base',source:{part:{occ:['block']}}}],reason:'the block beside a pin of another build'}}]);
+  assert.equal(buildModel(f.project,elsewhere).steps.length,0,'a view is in the builds of its own parts, whatever it borrows');
  }finally{f.close();}
 });
 
@@ -227,7 +230,8 @@ test('a state join in a chain passes its unit on where its belts are absent, and
   const f=fixture();try{
     const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'}};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',buildCells:{size:{one:'need'}},states:{loose:{},wrapped:{},tight:{}}}}}));
+    other.undrawn=new Set(['belt']);
+    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
     const model=buildModel(f.project,f.graph(carriedBelts())),two=must(model.samples.find(sm=>sm.sample.key==='two'),'two');
     assert.deepEqual([...model.problems,...two.problems],[]);
     assert.ok(two.nodes.get('thread_upper')?.exists,'the unit goes on');

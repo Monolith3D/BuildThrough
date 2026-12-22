@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import { datasetRows } from '../dataset_documents.ts';
 import { admittedOccurrences, bodiesOf, guideSamples, hardwareOf, matrixFileOf, modelsAt, sampleHasOccurrence, type Connection, type ConnectionMember, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { contextGenerator, contextTarget } from '../../core/project-plugins.js';
 import type { BuildMatrix } from '../../core/build-lanes.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
@@ -370,7 +369,6 @@ interface JoinPlan {
   predRefs: readonly { id: string; needFree: boolean }[]
   opWhens: readonly (Record<string, string[]> | undefined)[];
   motionWhen?: Record<string, string[]>
-  contextCells?: NonNullable<Join['context']>['buildCells'];
   smartDescs: readonly string[]
   isPush: boolean;
   isPartialActuate: boolean;
@@ -1609,7 +1607,7 @@ function preparationOf(ctx: Ctx, join: Join, instances: readonly Instance[]): No
 }
 
 function inspectionContext(ctx: Ctx, join: Join): ContextAt | undefined {
-  if (!join.context || !cellsSelected(join.context.buildCells, ctx.sample.params)) return undefined;
+  if (!join.context) return undefined;
   const participants: ContextAt['participants'] = [];
   const frame = contextAt(ctx.project, ctx.sample, join, ctx.problems);
   if (frame) participants.push({ kind: 'generated', target: frame.target, frame });
@@ -1650,7 +1648,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
   const node: NodeModel = { join, exists: false, instances: [], label: join.id, chapter: join.chapter ?? '', lifetime: borrowsScene(join, ctx.byId) ? 'step' : 'result' };
   if (benchInspection(join)) {
     const unique = [...new Set((join.parts ?? []).flatMap((sel, i) => selectorParts(ctx, join, sel, `parts[${i}]`)))];
-    attachContext(ctx, join, node);
+    attachContext(ctx, join, node, unique.length > 0 || !join.parts?.length);
     node.exists = unique.length > 0 || !!node.context;
     node.label = joinLabel(ctx, join, unique);
     node.chapter = join.chapter ?? node.label;
@@ -3038,7 +3036,7 @@ function createMechanicsScope(project: Project, graph: Graph, samples: readonly 
     joinPlans.set(id, {
       bypass: isRest(join) || !!join.context?.generator || (isPartialActuate && !(join.base && 'result' in join.base)),
       selectors, predRefs: [...predMap].map(([pid, needFree]) => ({ id: pid, needFree })), opWhens: (join.operations ?? []).map(op => op.when),
-      ...(join.motion?.when ? { motionWhen: join.motion.when } : {}), ...(join.context?.buildCells ? { contextCells: join.context.buildCells } : {}),
+      ...(join.motion?.when ? { motionWhen: join.motion.when } : {}),
       smartDescs, isPush: join.verb === 'push', isPartialActuate, isTranslateActuate: isPartialActuate && join.motion?.kind === 'translate', memo: new Map(),
     });
   }
@@ -3092,11 +3090,6 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
     const problems: Problem[] = [];
     for (const join of graph.joins) {
       if (join.verb === 'smart' && join.descriptor && !smartDescriptor(project, join.descriptor)) problems.push({ code: 'UNKNOWN_SMART', join: join.id, message: `${join.id} declares a smart object of descriptor ${join.descriptor}, which the project's smart_objects.json does not register` });
-      for (const [axis, marks] of Object.entries(join.context?.buildCells ?? {})) {
-        const declared = project.space.axes.find(a => a.id === axis);
-        if (!declared) problems.push({ code: 'CONTEXT_CELLS', join: join.id, message: `context names unknown matrix axis ${axis}` });
-        else for (const code of Object.keys(marks)) if (!declared.values.includes(code)) problems.push({ code: 'CONTEXT_CELLS', join: join.id, message: `context names unknown matrix code ${axis}.${code}` });
-      }
     }
     const models: SampleModel[] = [], steps: GuideStep[] = [];
     if (!structural.some(p => p.code === 'CYCLE')) {
@@ -3358,7 +3351,6 @@ function stage1Key(ctx: Ctx, join: Join, plan: JoinPlan, scope: MechanicsScope):
   };
   for (const w of plan.opWhens) if (w) pushBit(whenMatches(w, params));
   if (plan.motionWhen) pushBit(whenMatches(plan.motionWhen, params));
-  if (plan.contextCells) pushBit(cellsSelected(plan.contextCells, ctx.sample.params));
   for (const desc of plan.smartDescs) pushBit(smartExists(ctx.project, desc, ctx.sample));
   if (predIdx) parts.push(`p${predBits}${predExtra.length ? '.' + predExtra.join('') : ''}`);
   if (plan.isPush) {

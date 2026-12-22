@@ -2,7 +2,6 @@ import { GIZMO_FACES, authoredGizmoView, type CameraDirection, type GizmoFace } 
 import { GIZMO_VIEW_SYNTAX, normalizeCameraView } from './views.ts';
 import { isPhaseName, type PhaseName } from '../../core/primitives.js';
 import { contextGenerator, registeredContextGeneratorIds } from '../../core/project-plugins.js';
-import type { SceneCells } from '../../core/scene-assets.ts';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
@@ -122,7 +121,6 @@ interface InspectionContext {
   compare?: Record<string, string>;
   standoff?: Record<string, number>;
   subjects?: string[];
-  buildCells?: SceneCells;
   participants?: ContextParticipant[];
   reason: string
 }
@@ -318,7 +316,7 @@ const FIELDS = {
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
   pres: ['title', 'home', 'chapters', 'chapterOrder', 'openUnits', 'steps'],
-  context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'buildCells', 'reason'],
+  context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'reason'],
   motion: { translate: ['kind', 'dir', 'distance', 'through', 'when'], turn: ['kind', 'axis', 'pivot', 'angle', 'when'], hinge: ['kind', 'axis', 'through', 'angle', 'when'] },
 } as const;
 const HEAD_ADDRESS = /^(?:[1-9][0-9]*|class[1-9][0-9]*:(?:0|[1-9][0-9]*))$/;
@@ -871,7 +869,6 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
   if (!rec) return null;
   const before = problems.length;
   const hasGen = rec['generator'] !== undefined;
-  const cells = rec['buildCells'];
   const participants: ContextParticipant[] = [];
   const ids = new Set<string>();
   const gen = hasGen ? contextGenerator(rec['generator']) : null;
@@ -887,7 +884,6 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
       for (const m of declared.problems) shape(problems, join, m.startsWith('context.') ? m : 'context.' + m);
     }
   } else if (['region', 'choices', 'compare', 'standoff', 'subjects'].some(k => rec[k] !== undefined)) shape(problems, join, 'context generator fields need context.generator');
-  if (cells !== undefined && !isNonEmptyRecord(cells, m => isNonEmptyRecord(m, v => v === 'need' || v === 'out'))) shape(problems, join, 'context.buildCells names native matrix cells with need or out');
   if (rec['participants'] !== undefined) {
     if (!Array.isArray(rec['participants']) || !rec['participants'].length) shape(problems, join, 'context.participants is a non-empty list of {id, source, offset?, clip?}');
     else for (const raw of rec['participants']) {
@@ -926,7 +922,7 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
     ...(gen ? { generator: gen.id, ...(declared?.region !== undefined ? { region: declared.region } : {}) } : {}),
     ...(choices !== undefined ? { choices: { ...(choices as Record<string, string>) } } : {}), ...(compare !== undefined ? { compare: { ...(compare as Record<string, string>) } } : {}),
     ...(declared?.standoff !== undefined ? { standoff: declared.standoff } : {}), ...(subjects !== undefined ? { subjects: [...new Set(subjects as string[])] } : {}),
-    ...(participants.length ? { participants } : {}), ...(cells !== undefined ? { buildCells: cells as SceneCells } : {}), reason: reason as string,
+    ...(participants.length ? { participants } : {}), reason: reason as string,
   };
 }
 

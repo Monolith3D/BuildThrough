@@ -283,7 +283,6 @@ export function syncSmartObjectRegistry(seq: AssemblySource | null | undefined =
       meshes, members,
       name: [...instances.values()].find(instance => instance.label)?.label || ('Smart ' + record.kind + ' · ' + record.id),
       smartObject: { stageId, record, instances },
-      ...(record.buildCells ? { buildCells: record.buildCells } : {}),
       ...((record.role ?? smartObjectDescriptorFields(record.descriptor)?.role) === 'narration' ? { narrationOnly: true, narrationStageId: stageId } : {})
     };
     MODEL_STATE.registry.set(target, entry);

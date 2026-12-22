@@ -7,6 +7,7 @@ import { registerSmartObjectDriver, type SmartObjectDrivenRotation, type SmartOb
 import { effectiveMatrixMm } from '../placement.js';
 import { activeBuild, inBuild, variantInBuild } from '../sequence.js';
 import { CONFIGURATION_STATE } from '../state-configuration.js';
+import { cellSelected } from '../matrix-selection-domain.js';
 import { MATRIX_STATE } from '../state-matrix.js';
 import { MODEL_STATE } from '../state-model.js';
 import { inVar } from '../util.js';
@@ -41,7 +42,6 @@ export interface BeltDescriptor {
   clampSeat?: { components: string[]; clampToBelt: number[] };
   selection?: { family: BeltConfigValue<string>; platform: BeltConfigValue<string>; widthMm: BeltConfigValue<number>; frontNp: BeltConfigValue<boolean>; rearNp: BeltConfigValue<boolean> };
   appearance?: { body: string; teeth: string };
-  buildCells?: Record<string, Record<string, string>>;
   provenance?: unknown;
 }
 export interface SmartObjectDescriptorDocument { format: string; descriptors: Record<string, BeltDescriptor> }
@@ -132,6 +132,7 @@ export function wrapApex(path: BeltPath, node: string): [number, number] | null 
   return [arc.center[0] + Math.cos(angle) * arc.radius, arc.center[1] + Math.sin(angle) * arc.radius];
 }
 
+const descriptorIds = new WeakMap<BeltDescriptor, string>();
 export function beltDescriptor(id: string): BeltDescriptor {
   const doc = MODEL_STATE.smartObjectDescriptors as SmartObjectDescriptorDocument | null | undefined;
   if (!doc || doc.format !== DESCRIPTOR_FORMAT) throw new Error('Project smart-object descriptors are not loaded');
@@ -145,6 +146,7 @@ export function beltDescriptor(id: string): BeltDescriptor {
     descriptor = { ...base, ...own };
   }
   if (descriptor.model !== PATH_BELT_MODEL && !BELT_MODELS.has(descriptor.model)) throw new Error('Descriptor ' + id + ' targets unsupported belt model ' + descriptor.model);
+  descriptorIds.set(descriptor, id);
   return descriptor;
 }
 
@@ -161,9 +163,12 @@ export function beltConfig(descriptor: BeltDescriptor): Record<string, string> {
   }
   const build = activeBuild();
   const config: Record<string, string> = { ...defaults, ...(build ? {} : (CONFIGURATION_STATE.treeCfg || {})), ...((build?.config || {}) as Record<string, string>) };
-  for (const [axis, marks] of Object.entries(descriptor.buildCells || {})) {
-    const needed = Object.keys(marks).filter(code => marks[code] === 'need');
-    if (needed.length && !needed.includes(config[axis] ?? '')) config[axis] = at(needed, 0);
+  const id = descriptorIds.get(descriptor) ?? '';
+  const missing = (MATRIX_STATE.MAT?.rows ?? []).filter(row => row.kind !== 'option' && row.smartObjects?.includes(id))
+    .map(row => Object.entries(row.cells ?? {}).filter(([axis, marks]) => !cellSelected(marks, config[axis])));
+  for (const [axis, marks] of missing.sort((a, b) => a.length - b.length)[0] ?? []) {
+    const fits = MATRIX_STATE.MAT?.axes?.find(a => a.id === axis)?.values?.find(v => cellSelected(marks, String(v.code)));
+    if (fits) config[axis] = String(fits.code);
   }
   return config;
 }

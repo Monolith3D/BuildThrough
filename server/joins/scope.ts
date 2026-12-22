@@ -701,7 +701,6 @@ export function computeSpatialScope(
   const whenGuards = impactedJoinObjs.flatMap(joinWhens);
   const contextAxes = new Set<string>();
   for (const j of resolvedAfter.joins) if (graphJoins.has(j.id)) {
-    for (const axis of Object.keys(j.context?.buildCells ?? {})) contextAxes.add(axis);
     if (j.context?.generator || j.verb === 'smart') for (const axis of project.space.axes) contextAxes.add(axis.id);
   }
   const extraAxes = [...contextAxes].sort();

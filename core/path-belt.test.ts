@@ -9,6 +9,10 @@ import {
 import type { PathBeltDescriptor } from './belt-driver/path_belt_model.js';
 import { tangentFromWraps, buildLoopPath } from './belt-driver/path_solver.js';
 import type { ArcPrimitive, PathNode } from './belt-driver/path_solver.js';
+import { beltConfig, beltDescriptor } from './belt-driver/index.js';
+import { setConfiguration } from './state-configuration.js';
+import { MATRIX_STATE, setMatrix } from './state-matrix.js';
+import { MODEL_STATE, setModel } from './state-model.js';
 
 const MATERIAL_MM = 658.009;
 const deg = (radians: number) => radians * 180 / Math.PI;
@@ -160,8 +164,6 @@ test('the teeth are periodic around the closed loop, the pitch fitting the loop 
 
 test('the descriptor is validated strictly and every refusal names its field', () => {
   assert.throws(() => zDescriptor({topology: 'loop'}), /topology must be open or closed/);
-  assert.equal(zDescriptor({focusTwinOf: 'test/belt'}).focusTwinOf, 'test/belt');
-  for (const focusTwinOf of [false, null, '', '  ']) assert.throws(() => zDescriptor({focusTwinOf}), /focusTwinOf/);
   assert.throws(() => zDescriptor({unknownField: 1}), /unsupported fields: unknownField/);
   assert.throws(() => zDescriptor({materialLengthMm: undefined}), /materialLengthMm is required/);
   assert.throws(() => zDescriptor({nodes: [
@@ -191,4 +193,19 @@ test('a loop builder refuses fewer than three nodes', () => {
     {id: 'a', center_mm: [0, 0], radius_mm: 0},
     {id: 'b', center_mm: [1, 0], radius_mm: 0},
   ], {tangents: [], arcsByNode: {}}), /at least three nodes/);
+});
+
+test('a belt is sized for the nearest build of a row that names it', () => {
+  const before = { matrix: MATRIX_STATE.MAT, descriptors: MODEL_STATE.smartObjectDescriptors, build: MODEL_STATE.BUILD };
+  const axes = [{id: 'drive', values: [{code: '2'}, {code: 'A'}]}, {id: 'width', values: [{code: '6'}, {code: '9'}]}];
+  const row = (id: string, cells: Record<string, Record<string, string>>) => ({id, smartObjects: ['two-motor'], cells});
+  setMatrix('MAT', {version: 1, axes, sections: [], rows: [row('narrow', {drive: {A: 'out'}, width: {6: 'need'}}), row('wide', {drive: {A: 'out'}, width: {9: 'need'}})]});
+  setModel('smartObjectDescriptors', {format: 'monolith-smart-objects-v1', descriptors: {'two-motor': zLoop()}});
+  setModel('BUILD', null);
+  setConfiguration('treeCfg', {drive: '2', width: '9'});
+  assert.deepEqual(beltConfig(beltDescriptor('two-motor')), {drive: '2', width: '9'}, 'a build that has the belt sizes it');
+  setConfiguration('treeCfg', {drive: 'A', width: '9'});
+  assert.deepEqual(beltConfig(beltDescriptor('two-motor')), {drive: '2', width: '9'}, 'in any other build it keeps the options its row accepts');
+  setConfiguration('treeCfg', {});
+  setMatrix('MAT', before.matrix); setModel('smartObjectDescriptors', before.descriptors); setModel('BUILD', before.build);
 });

@@ -77,7 +77,6 @@ export interface TimelineSegment extends TimelineItem {
 }
 export interface NarrationDuplicatePattern {
   kind?: 'context';
-  buildCells?: import('./scene-assets.js').SceneCells;
   clip?: string;
   id: string;
   sourceTarget: string;
@@ -94,7 +93,6 @@ export interface SmartStepStateTimed { state: string; startMs?: number; duration
 export type SmartStepState = string | SmartStepStateTimed;
 export interface SmartObjectRecord {
   role?: 'build' | 'narration';
-  buildCells?: import('./scene-assets.js').SceneCells;
   id: string;
   kind: string;
   descriptor: string;
@@ -1018,8 +1016,8 @@ const SLUG_ID_RE = /^[A-Za-z0-9_~-]+$/;
 const FIELDS = {
   track: ['id', 'target', 'channel', 'startMs', 'durationMs', 'from', 'to', 'mid', 'pivot', 'pivotFrame', 'behaviors', 'set', 'setName', 'calloutOwner', 'xf', 'slotSet'],
   trackBehavior: ['screwIn', 'magazine', 'staggerMs', 'spreadMm', 'participantOrder', 'manualOrder', 'progress', 'feed'],
-  narrationDup: ['id', 'sourceTarget', 'createdAtStepKey', 'copies', 'offset', 'columns', 'rowOffset', 'slot', 'destinations', 'standsFor', 'kind', 'clip', 'buildCells'],
-  smartObject: ['id', 'kind', 'descriptor', 'initialState', 'stepStates', 'represents', 'context', 'role', 'buildCells'],
+  narrationDup: ['id', 'sourceTarget', 'createdAtStepKey', 'copies', 'offset', 'columns', 'rowOffset', 'slot', 'destinations', 'standsFor', 'kind', 'clip'],
+  smartObject: ['id', 'kind', 'descriptor', 'initialState', 'stepStates', 'represents', 'context', 'role'],
   stage: ['version', 'id', 'label', 'initial', 'segments', 'motionModel', 'narrationDuplicates', 'smartObjects'],
   initial: ['visible', 'pose', 'rotation', 'rotationPivot'],
   segment: ['kind', 'stepKey', 'durationMs', 'visibility', 'tracks', 'behaviors', 'focusEffective', 'bridgeBefore', 'sets'],
@@ -1075,11 +1073,6 @@ export function validateStageTimelineSequence(seq: unknown) {
   const listOf = (raw: unknown, prefix: string): unknown[] => {
     if (raw != null && !Array.isArray(raw)) fail(prefix + ' must be a list');
     return Array.isArray(raw) ? raw : [];
-  };
-  const cells = (v: unknown, prefix: string, owner: unknown, expected: string) => {
-    if (v === undefined) return;
-    if (!isRecord(v) || !Object.keys(v).length || Object.values(v).some(m => !isRecord(m) || !Object.keys(m).length || Object.values(m).some(val => val !== 'need' && val !== 'out'))) fail(prefix + '.buildCells must name matrix cells with need or out');
-    if (owner !== expected) fail(prefix + '.buildCells belongs to a ' + expected + ' view');
   };
   const visibility = (v: unknown, prefix: string): TimelineVisibility => {
     if (!strict(v, ['reveal', 'hide'], prefix)) return { reveal: [], hide: [] };
@@ -1247,7 +1240,6 @@ export function validateStageTimelineSequence(seq: unknown) {
       const init = stage.initial as TimelineState;
       intRange(raw.copies, 1, MAX_NARRATION_DUPLICATE_COPIES, prefix + '.copies must be an integer from 1 to ' + MAX_NARRATION_DUPLICATE_COPIES);
       const validOff = vec(raw.offset, 3, prefix + '.offset');
-      cells(raw.buildCells, prefix, raw.kind, 'context');
       check([
         [raw.slot != null && (!Number.isInteger(raw.slot) || number(raw.slot, 0) < 1), prefix + '.slot must be a positive integer'],
         [(raw.rowOffset != null || raw.slot != null) && raw.columns == null, prefix + ' lays its copies in a grid only with columns'],
@@ -1273,7 +1265,6 @@ export function validateStageTimelineSequence(seq: unknown) {
     listOf(stage.smartObjects, stagePrefix + '.smartObjects').forEach((raw, index) => {
       const prefix = stagePrefix + '.smartObjects[' + index + ']';
       if (!strict(raw, FIELDS.smartObject, prefix)) return;
-      cells(raw.buildCells, prefix, raw.role, 'narration');
       const id = typeof raw.id === 'string' ? raw.id : '';
       const kind = typeof raw.kind === 'string' ? raw.kind : '';
       const target = kind + '|' + id;

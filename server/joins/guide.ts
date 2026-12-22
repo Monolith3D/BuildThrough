@@ -1,7 +1,5 @@
 import { type GizmoFace, groundUp } from '../../core/gizmo-views.ts';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { narrationDuplicateTarget, narrationPatternId } from '../../core/narration-identity.js';
-import type { SceneCells } from '../../core/scene-assets.ts';
 import { numAt } from '../checked.ts';
 import { singularName } from './copy.ts';
 import { fitExtent, screenShift, translatedFitDistance, viewBasis } from './framing.ts';
@@ -341,7 +339,6 @@ export interface CopyPattern {
   slot: number
   kind?: 'context';
   clip?: string;
-  buildCells?: SceneCells;
   sourceTarget?: string;
   sources: Set<string>;
   standsFor: Set<string>;
@@ -657,7 +654,6 @@ const EMPTY_PARTS: ReadonlySet<string> = new Set();
 const EMPTY_EXTRAS: ReadonlyMap<string, SceneMember> = new Map();
 export interface SmartRecord {
   role?: 'narration';
-  buildCells?: SceneCells;
   id: string;
   kind: string;
   descriptor: string;
@@ -749,13 +745,12 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
         out.members.set(target, member);
         into(represents, target, () => []).push(...represented.standsFor);
       }
-      const contextCells = byId.get(step.join)?.context?.buildCells;
       for (const p of state.context?.participants ?? []) {
         let member: SceneMember;
         if (p.kind === 'generated') member = { kind: 'generated', target: p.target, role: 'narration', join: step.join };
         else if (p.kind === 'smart') member = { kind: 'smart', target: p.target, role: 'narration', join: p.source };
         else {
-          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(contextCells ? { buildCells: contextCells } : {}), ...(p.clip ? { clip: p.clip } : {}) }));
+          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(p.clip ? { clip: p.clip } : {}) }));
           p.sources.forEach(s => pattern.sources.add(occurrenceTarget(s)));
           into(out.sets, step.key, () => new Map()).set(p.id, pattern);
           member = { kind: 'copy', target: p.target, role: 'narration', source: `set|${p.id}`, pattern };
@@ -799,9 +794,8 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
     if (!records.has(stageKey)) out.initials.set(stageKey, new Map(current));
     const stage = into(records, stageKey, () => new Map());
     if (step.kind !== 'taught' || step.cls || !samples.some(sm => sm.states.get(step.key)?.active)) continue;
-    const contextCells = byId.get(step.join)?.context?.buildCells;
     for (const p of samples.flatMap(sm => sm.states.get(step.key)?.context?.participants ?? [])) {
-      if (p.kind === 'smart' && !stage.has(p.id)) stage.set(p.id, { id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration', ...(contextCells ? { buildCells: contextCells } : {}), initialState: current.get(p.source) ?? byId.get(p.source)?.initial ?? '', stepStates: {} });
+      if (p.kind === 'smart' && !stage.has(p.id)) stage.set(p.id, { id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration', initialState: current.get(p.source) ?? byId.get(p.source)?.initial ?? '', stepStates: {} });
     }
     const admitted = new Set(samples.flatMap(sm => Object.keys(sm.states.get(step.key)?.smart ?? {})));
     for (const [id, to] of Object.entries(byId.get(step.join)?.sets ?? {})) {
@@ -820,7 +814,7 @@ export function stepAdmission(model: GraphModel): Map<string, Set<string>> {
   const samples = model.samples.filter(sm => sm.sample.stored);
   for (const sm of samples) for (const step of model.steps) if (sm.states.get(step.key)?.active) addTo(out, step.key, sm.sample.key);
   for (const patterns of guideScenes(model).patterns.values()) for (const pt of patterns.values()) for (const sm of samples) {
-    if (cellsSelected(pt.buildCells, sm.sample.params) && [...pt.sources].some(k => sampleHasOccurrence(sm.sample, k.slice('occ|'.length)))) addTo(out, pt.createdAtStepKey, sm.sample.key);
+    if (pt.kind !== 'context' && [...pt.sources].some(k => sampleHasOccurrence(sm.sample, k.slice('occ|'.length)))) addTo(out, pt.createdAtStepKey, sm.sample.key);
   }
   return out;
 }
@@ -828,7 +822,7 @@ export function stepAdmission(model: GraphModel): Map<string, Set<string>> {
 export function narrationCopyRecord(pt: CopyPattern): Record<string, unknown> {
   return {
     id: pt.id, sourceTarget: pt.sourceTarget ?? `set|${pt.id}`, createdAtStepKey: pt.createdAtStepKey, copies: pt.copies, offset: pt.offset,
-    ...(pt.kind === 'context' ? { kind: pt.kind, ...(pt.buildCells ? { buildCells: pt.buildCells } : {}), ...(pt.clip ? { clip: pt.clip } : {}) } : !pt.sourceTarget ? (pt.destinations ? { destinations: pt.destinations } : { columns: pt.columns, rowOffset: pt.rowOffset, slot: pt.slot }) : {}),
+    ...(pt.kind === 'context' ? { kind: pt.kind, ...(pt.clip ? { clip: pt.clip } : {}) } : !pt.sourceTarget ? (pt.destinations ? { destinations: pt.destinations } : { columns: pt.columns, rowOffset: pt.rowOffset, slot: pt.slot }) : {}),
     ...(pt.standsFor.size ? { standsFor: [...pt.standsFor].sort() } : {}),
   };
 }

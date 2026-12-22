@@ -2,7 +2,6 @@ import { descriptorFields } from '../../core/smart-descriptor.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.js';
 import { sourceFile } from '../project_files.ts';
 import type { Project, Sample } from './project.ts';
@@ -134,13 +133,10 @@ export function threadPartners(project: Project, fastener: string): string[] {
   return [...partners];
 }
 
-type Cells = Record<string, Record<string, string>>;
 interface Descriptor {
-  focusTwinOf?: string;
   role?: 'build' | 'narration';
   kind?: string;
   extends?: string;
-  buildCells?: Cells;
   states?: Record<string, unknown>
 }
 const smartCache = new Map<string, Record<string, Descriptor>>();
@@ -159,8 +155,7 @@ export function smartDescriptors(project: Pick<Project, 'dataset' | 'root'>): Re
 export function smartDescriptor(project: Pick<Project, 'dataset' | 'root'>, id: string): Descriptor | null {
   return descriptorFields(smartDescriptors(project), id);
 }
-export function smartExists(project: Pick<Project, 'dataset' | 'root'>, id: string, sample: Pick<Sample, 'params'>): boolean {
-  const d = smartDescriptor(project, id);
-  return !!d && (!d.buildCells || cellsSelected(d.buildCells, sample.params));
+export function smartExists(project: Pick<Project, 'dataset' | 'root'>, id: string, sample: Pick<Sample, 'undrawn'>): boolean {
+  return !!smartDescriptor(project, id) && !sample.undrawn?.has(id);
 }
 export const smartTarget = (kind: string, id: string): string => `${kind}|${id}`;

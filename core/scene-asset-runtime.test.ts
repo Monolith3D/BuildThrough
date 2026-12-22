@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.location=({search:'',pathname:'/builder.html'}) as Location;
 const THREE=await import('three');
-const {loadSceneAssetLibrary,sceneAssetExclusions,syncSceneAssetSeats,sceneAssetCredits}=await import('./scene-asset-runtime.js');
+const {loadSceneAssetLibrary,syncSceneAssetSeats,sceneAssetCredits}=await import('./scene-asset-runtime.js');
 const {registerScenePlacement}=await import('./project-plugins.js');
 registerScenePlacement({kind:'test-size-offset',matrix:(p,c)=>{const r=Number(p['turn']),dx=(Number(c['size_x']??250)-250)/2,dy=(Number(c['size_y']??250)-250)/2;return [r,0,0,Number(p['x'])*dx,0,r,0,Number(p['y'])*dy,0,0,1,0,0,0,0,1];}});
 const {setModel,MODEL_STATE}=await import('./state-model.js');
@@ -11,13 +11,14 @@ const {syncNarrationDuplicateRegistry,narrationDuplicateVisibleInStage}=await im
 const {applyCanonicalConfigureState}=await import('./configure-state.js');
 const {centerCells}=await import('./meshlib.js');
 const {inBuildFor}=await import('./sequence.js');
+const {drawnTargets}=await import('./smart-object-membership.js');
 const {manualPartName}=await import('./callout-name.js');
 const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 test('a loaded library uses ordinary meshes, shared cells and narration lifetime across resize and copy resync',async()=>{
   const library=new Map<string,import('./meshlib.js').MeshLibraryEntry[]>(),scene=new THREE.Group(),geometry=new THREE.BoxGeometry(2,2,2);
   scene.add(new THREE.Mesh(geometry,new THREE.MeshStandardMaterial()));must(scene.children[0],'required scene asset value').name='donor';
   const asset={format:'monolith-scene-asset-v1',id:'donor',label:'Donor',source:{file:'donor.step',sha256:'a'.repeat(64)},library:'variants/library/donor/shared.'+'a'.repeat(64)+'.glb',credit:{id:'donor-frame',name:'Donor Frame',source:'https://github.com/example-org/donor-frame',licence:'GPL-3.0',licenseUrl:'https://github.com/example-org/donor-frame/blob/main/LICENSE'},parts:[{id:'occ_0123456789abcdefabcd',geomId:'geo_0123456789abcdef',comp:'donor',name:'Pulley',path:'Drive+Pulley',m:I,bounds:[[-1,-1,-1],[1,1,1]]}]};
-  const doc={format:'monolith-smart-objects-v1',descriptors:{stock:{kind:'asset',role:'narration',asset:'variants/library/donor/asset.json',label:'Stock drive',registration:I,placement:{kind:'test-size-offset',turn:1,x:1,y:-1},buildCells:{type:{FL:'need'}}}}};
+  const doc={format:'monolith-smart-objects-v1',descriptors:{stock:{kind:'asset',role:'narration',asset:'variants/library/donor/asset.json',label:'Stock drive',registration:I,placement:{kind:'test-size-offset',turn:1,x:1,y:-1}}}};
   let loads=0;
   const parts=await loadSceneAssetLibrary(doc,async()=>asset,async()=>{loads++;return {scene};},library);
   assert.equal(loads,1);assert.equal(parts.length,1);assert.equal(must(library.get('donor'),'required scene asset value').length,1);
@@ -25,8 +26,8 @@ test('a loaded library uses ordinary meshes, shared cells and narration lifetime
   const mesh=new THREE.Mesh(must(must(library.get('donor'),'required scene asset value')[0],'required scene asset value').geom,must(must(library.get('donor'),'required scene asset value')[0],'required scene asset value').mat);
   const seat=new THREE.Vector3();mesh.userData={seat,cellVi:0,partKey:key};
   setModel('smartObjectDescriptors',doc);
-  setModel('registry',new Map([[key,{meshes:[mesh],narrationOnly:true,sceneAsset:{descriptor:'stock',cells:{type:{FL:'need'}}},name:'GT2 20T pulley',comp:'donor__GT2 20T pulley',members:new Set([0]),vi:0}]]));
-  assert.deepEqual(sceneAssetExclusions({type:'FI'}),[key]);assert.deepEqual(sceneAssetExclusions({type:'FL'}),[]);
+  setModel('registry',new Map([[key,{meshes:[mesh],narrationOnly:true,sceneAsset:{descriptor:'stock'},name:'GT2 20T pulley',comp:'donor__GT2 20T pulley',members:new Set([0]),vi:0}]]));
+  assert.deepEqual(drawnTargets(new Set(['stock']),null),[key]);assert.deepEqual(drawnTargets(new Set(['other']),null),[]);
   syncNarrationDuplicateRegistry(null);
   assert.ok(MODEL_STATE.registry.has(key),'duplicate cleanup cannot dispose imported geometry');
   assert.equal(narrationDuplicateVisibleInStage(MODEL_STATE.registry.get(key),'faq'),true);
@@ -37,7 +38,7 @@ test('a loaded library uses ordinary meshes, shared cells and narration lifetime
   assert.equal(must(sceneAssetCredits()[0],'required scene asset value').id,'donor-frame');
   assert.equal(manualPartName(key),'GT2 20T pulley','the internal library namespace is never a callout noun');
   applyCanonicalConfigureState();
-  assert.equal(mesh.visible,false,'Configure excludes narration even when its cells admit it');
+  assert.equal(mesh.visible,false,'Configure excludes narration even in a build that has it');
   assert.equal(inBuildFor(key,{keep:new Set(['physical'])}),true,'the physical census does not hide admitted narration');
   assert.equal(inBuildFor(key,{keep:new Set(['physical']),exclude:new Set([key])}),false,'matrix exclusion still wins');
   const physical=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial());

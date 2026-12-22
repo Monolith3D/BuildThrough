@@ -1,6 +1,5 @@
 import type { ScenePlacement } from './project-plugins.js';
 
-export type SceneCells = Record<string, Record<string, 'need' | 'out'>>;
 interface SceneAssetPart {
   id: string;
   geomId: string;
@@ -26,7 +25,6 @@ export interface SceneAssetDescriptor {
   role: 'narration';
   asset: string;
   label: string;
-  buildCells?: SceneCells;
   registration: number[];
   placement?: ScenePlacement;
 }
@@ -70,10 +68,6 @@ export function sceneAssetDescriptors(doc: unknown): Record<string, SceneAssetDe
     if (!slug.test(id) || raw.role !== 'narration' || !sceneAssetPath(raw.asset) || !String(raw.asset).endsWith('.json') || typeof raw.label !== 'string' || !raw.label.trim()) throw new Error(`scene asset descriptor ${id} is invalid`);
     sceneMatrix(raw.registration);
     if (raw.placement !== undefined && (!isRecord(raw.placement) || typeof raw.placement.kind !== 'string' || !raw.placement.kind)) throw new Error(`${id}: a scene placement names its kind`);
-    if (raw.buildCells !== undefined) {
-      if (!isRecord(raw.buildCells) || !Object.keys(raw.buildCells).length) throw new Error(`${id}: buildCells must name matrix cells`);
-      for (const marks of Object.values(raw.buildCells)) if (!isRecord(marks) || !Object.keys(marks).length || Object.values(marks).some(m => m !== 'need' && m !== 'out')) throw new Error(`${id}: invalid buildCells`);
-    }
     out[id] = raw as unknown as SceneAssetDescriptor;
   }
   return out;

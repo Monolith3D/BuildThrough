@@ -1246,9 +1246,10 @@ test('a smart object is declared by its descriptor, a state join puts it in a st
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { manuals: { manifest: 'variants/projects/manuals/manifest.json', smartObjects: 'variants/projects/manuals/smart_objects.json' } } }));
   fs.writeFileSync(path.join(root, 'variants', 'projects', 'manuals', 'smart_objects.json'), JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: {
-    'test/belt-v1': { kind: 'belt', model: 'test', buildCells: { mount: { E: 'need' } }, states: { start: {}, wrapped: {}, tight: {} } },
+    'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } },
   } }));
   const project = design(parts, mounts);
+  must(project.samples[0], 'the panel mount').undrawn = new Set(['test/belt-v1']);
   const graph = graphOf([
     { id: 'fan', chapter: 'Assemble', base: { part: { occ: ['duct'] } }, inputs: [{ part: { occ: ['fan'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 30 } }] },
     { id: 'belt', verb: 'smart', descriptor: 'test/belt-v1', initial: 'start', chapter: 'Assemble' },
@@ -1293,9 +1294,11 @@ test('a push that drives a part home puts a smart object in its state there, as 
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { manuals: { manifest: 'variants/projects/manuals/manifest.json', smartObjects: 'variants/projects/manuals/smart_objects.json' } } }));
   fs.writeFileSync(path.join(root, 'variants', 'projects', 'manuals', 'smart_objects.json'), JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: {
-    'test/belt-v1': { kind: 'belt', model: 'test', buildCells: { mount: { E: 'need' } }, states: { start: {}, wrapped: {}, tight: {} } },
+    'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } },
   } }));
-  const model = buildModel(design(parts, mounts), graphOf([
+  const project = design(parts, mounts);
+  must(project.samples[0], 'the panel mount').undrawn = new Set(['test/belt-v1']);
+  const model = buildModel(project, graphOf([
     { id: 'fan', chapter: 'Assemble', base: { part: { occ: ['duct'] } }, inputs: [{ part: { occ: ['fan'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 30 }, short: 5 }] },
     { id: 'belt', verb: 'smart', descriptor: 'test/belt-v1', initial: 'wrapped', chapter: 'Assemble' },
     { id: 'home', verb: 'push', base: { result: 'fan' }, parts: [{ occ: ['fan'] }], sets: { belt: 'tight' }, chapter: 'Assemble' },
@@ -2622,7 +2625,7 @@ test('a state step after a push-out keeps the scene without the stand-in, and an
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { manuals: { manifest: 'variants/projects/manuals/manifest.json', smartObjects: 'variants/projects/manuals/smart_objects.json' } } }));
   fs.writeFileSync(path.join(root, 'variants', 'projects', 'manuals', 'smart_objects.json'), JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: {
-    'test/belt-v1': { kind: 'belt', model: 'test', buildCells: { mount: { E: 'need' } }, states: { start: {}, wrapped: {}, tight: {} } },
+    'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } },
   } }));
   const parts: Part[] = [box('block', 'block', 30, 10, [20, 20, 20]), box('pin', 'pin', 0, 10, [4, 4, 20])];
   const project = design(parts, [{ params: { mount: 'E' }, parts: parts.map(p => p.id) }]);
@@ -2672,7 +2675,7 @@ test('round 2: a tool lifecycle holds the invariants, deferred copies are shown,
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { manuals: { manifest: 'variants/projects/manuals/manifest.json', smartObjects: 'variants/projects/manuals/smart_objects.json' } } }));
   fs.writeFileSync(path.join(root, 'variants', 'projects', 'manuals', 'smart_objects.json'), JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: {
-    'test/belt-v1': { kind: 'belt', model: 'test', buildCells: { mount: { E: 'need' } }, states: { start: {}, wrapped: {}, tight: {} } },
+    'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } },
   } }));
   const beltParts: Part[] = [box('plate', 'plate', 0, 0, [100, 40, 4]), box('lid', 'lid', 0, 4, [20, 20, 4])];
   const belts = buildModel(design(beltParts, [{ params: { mount: 'E' }, parts: beltParts.map(p => p.id) }]), graphOf([
