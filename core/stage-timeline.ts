@@ -110,6 +110,7 @@ export interface TimelineStage {
   initial: TimelineState;
   segments: TimelineSegment[];
   motionModel?: string;
+  covers?: Record<string, string>[];
   narrationDuplicates?: NarrationDuplicatePattern[];
   smartObjects?: SmartObjectRecord[]
 }
@@ -232,6 +233,8 @@ const addToListMap = (map: Map<string, string[]>, key: string, value: string) =>
 const visibilityKeys = (v: Partial<TimelineVisibility> | null | undefined) => [...(v?.reveal || []), ...(v?.hide || [])];
 const isScopedStep = (step: TimelineStep | undefined) => !!step?.scopedOperations?.length || step?.inspection === true;
 const inheritedFocus = (step: TimelineStep | undefined, previous: string[] = []) => step && Object.hasOwn(step, 'focus') ? unique(step.focus) : unique(previous);
+const coversMeet = (a: unknown, b: unknown): boolean => !Array.isArray(a) || !Array.isArray(b) || a.some(x => b.some(y =>
+  !isRecord(x) || !isRecord(y) || Object.entries(x).every(([axis, value]) => y[axis] === undefined || y[axis] === value)));
 const stepStageLabel = (step: TimelineStep) => String(step.group || step.stepGroup || 'Assembly');
 const shortHash = (value: unknown) => {
   let h = 2166136261;
@@ -1020,7 +1023,7 @@ const FIELDS = {
   trackBehavior: ['screwIn', 'magazine', 'staggerMs', 'spreadMm', 'participantOrder', 'manualOrder', 'progress', 'feed'],
   narrationDup: ['id', 'sourceTarget', 'createdAtStepKey', 'copies', 'offset', 'columns', 'rowOffset', 'slot', 'destinations', 'standsFor', 'kind', 'clip', 'buildCells'],
   smartObject: ['id', 'kind', 'descriptor', 'initialState', 'stepStates', 'represents', 'context', 'role', 'buildCells'],
-  stage: ['version', 'id', 'label', 'initial', 'segments', 'motionModel', 'narrationDuplicates', 'smartObjects'],
+  stage: ['version', 'id', 'label', 'initial', 'segments', 'motionModel', 'covers', 'narrationDuplicates', 'smartObjects'],
   initial: ['visible', 'pose', 'rotation', 'rotationPivot'],
   segment: ['kind', 'stepKey', 'durationMs', 'visibility', 'tracks', 'behaviors', 'focusEffective', 'bridgeBefore', 'sets'],
   segmentBehavior: ['staggerMs', 'order', 'manualOrder', 'staggerInside'],
@@ -1154,8 +1157,11 @@ export function validateStageTimelineSequence(seq: unknown) {
     if (typeof rev !== 'number' || !Number.isInteger(rev) || rev < 0 || Object.keys(own as object).some(k => k !== 'joinGraphRev')) fail('seq.authority.stages.' + id + ' must be {joinGraphRev: <graph revision>}');
     else if (authority.joinGraphRev !== undefined && authority.joinGraphRev !== rev) fail('seq.authority.stages.' + id + '.joinGraphRev ' + rev + ' disagrees with the sequence revision ' + String(authority.joinGraphRev));
   }
-  if (seq.covers !== undefined && (!Array.isArray(seq.covers) || !seq.covers.length || seq.covers.some(e => !isRecord(e) || !Object.keys(e).length || Object.values(e).some(val => !nonEmpty(val)))))
-    fail('seq.covers must be a non-empty list of configurations, each {axis: value} with at least one value');
+  const coversList = (covers: unknown, prefix: string): void => {
+    if (covers !== undefined && (!Array.isArray(covers) || !covers.length || covers.some(e => !isRecord(e) || !Object.keys(e).length || Object.values(e).some(val => !nonEmpty(val)))))
+      fail(prefix + '.covers must be a non-empty list of configurations, each {axis: value} with at least one value');
+  };
+  coversList(seq.covers, 'seq');
   const stepByKey = new Map<string, TimelineStep>();
   seq.steps.forEach((step, index) => {
     const prefix = 'seq.steps[' + index + ']';
@@ -1192,7 +1198,7 @@ export function validateStageTimelineSequence(seq: unknown) {
   const claimed = new Set<string>();
   const narrationIds = new Set<string>();
   const smartTargets = new Set<string>();
-  const stageLabels = new Set<string>();
+  const stageLabels = new Map<string, unknown[]>();
   const flattenedStepKeys: string[] = [];
   const typedSeq = seq as unknown as TimelineSequence;
   const stageAtoms = groupMemberIndex(typedSeq);
@@ -1203,7 +1209,12 @@ export function validateStageTimelineSequence(seq: unknown) {
     if (!strict(stage, FIELDS.stage, stagePrefix)) continue;
     check([[stage.version !== STAGE_TIMELINE_VERSION, stagePrefix + '.version must be 1'], [stage.id !== stageId, stagePrefix + '.id must match its key'], [stage.motionModel != null && stage.motionModel !== SOURCE_INHERITED_MOTION_MODEL, stagePrefix + '.motionModel is unsupported']]);
     if (!nonEmpty(stage.label)) fail(stagePrefix + '.label must be non-empty');
-    else uniqueAdd(stageLabels, stage.label, stagePrefix + '.label must be unique');
+    else {
+      const named = stageLabels.get(stage.label) ?? [];
+      if (named.some(covers => coversMeet(covers, stage.covers))) fail(stagePrefix + '.label must be unique in every build');
+      stageLabels.set(stage.label, [...named, stage.covers]);
+    }
+    coversList(stage.covers, stagePrefix);
     if (strict(stage.initial, FIELDS.initial, stagePrefix + '.initial')) {
       stringList(stage.initial.visible, stagePrefix + '.initial.visible');
       for (const field of ['pose', 'rotation', 'rotationPivot']) {

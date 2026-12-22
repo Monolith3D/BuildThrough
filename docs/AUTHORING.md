@@ -68,6 +68,7 @@ the guide plays beside that build, which stays out of Configure, the parts list 
 - **Join:** removes `inputs` outward (`how.dir`) from `base` (`rest`, part, or unit) to form `result`.
 - **Unit:** removed whole, built on one bench face (`rests`, its camera floor), and installed whole.
 - **Chapter:** a stage of joins played in `walk` order.
+- **Stage `covers`:** in the stored guide, `[{ "finish": "oiled" }]` keeps a stage to those builds. Two stages may share a label when no build has both.
 
 Plan backwards: the first removal is the last step. Insert deeper removals earlier via `{ "result": "rest" }` and rebase the consumer, or `move` with `after: "rest"`:
 

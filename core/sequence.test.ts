@@ -12,7 +12,9 @@ const loadedSeq=()=>must(SEQUENCE_STATE.SEQ,'the loaded sequence');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { partialBuild } = await import('./state-doubles.support.ts');
 type Mesh = import('three').Mesh;
-const { activeBuild, applyBuildVisibility, inBuild, meshInBuild, playbackVariant, stepAffectsVariant, stepAppliesToBuild, stepInvolved, stepMotionInvolved, variantInBuild } = await import('./sequence.js');
+const { activeBuild, applyBuildVisibility, inBuild, meshInBuild, playbackVariant, stepAdmissionAffectsVariant, stepAffectsVariant, stepAppliesToBuild, stepInvolved, stepMotionInvolved, variantInBuild } = await import('./sequence.js');
+const { stepAdmissionInput } = await import('./step-admission.js');
+const { validateStageTimelineSequence } = await import('./stage-timeline.js');
 
 // Mesh stand-ins: build membership reads only `visible` and `userData`.
 const mesh0={visible:true, userData:{cellVi:0}} as unknown as Mesh;
@@ -159,4 +161,36 @@ test('static preparation, stage reviews and scoped operations', () => {
   assert.ok(stepAppliesToBuild(panelPreparation)===true,'a legacy build without a resolved option configuration remains content-filtered');
   setModel('BUILD', null);
   assert.ok(stepAppliesToBuild(panelPreparation)===true,'full-superset Builder authoring keeps the step editable');
+});
+
+test('a stage that names its builds plays in those builds only, with the parts both of them have', () => {
+  const span={visibility:{reveal:[],hide:[]},tracks:[{id:'t',target:'occ|rail',channel:'translation' as const,startMs:0,durationMs:500,from:[0,0,20],to:[0,0,0]}]};
+  const stage=(id: string,covers?: Record<string,string>[])=>({version:1,id,label:'Rails',initial:{visible:['occ|rail'],pose:{},rotation:{},rotationPivot:{}},...(covers?{covers}:{}),
+    segments:[{kind:'step',stepKey:'k_'+id,durationMs:500,...span,tracks:span.tracks.map(t=>({...t,id:'t_'+id}))}]});
+  const steps=['printed','sheet','both'].map(id=>({key:'k_'+id,id:'k_'+id,title:id,stageId:id,group:'Rails'}));
+  setModel('registry', new Map([['occ|rail',{members:new Set([0]),meshes:[]}]]));
+  setSequence('SEQ', {timelineVersion:1,steps,groups:[],roleGroup:{},stageOrder:['printed','sheet','both'],
+    stageTimelines:{printed:stage('printed',[{material:'P'}]),sheet:stage('sheet',[{material:'S',size:'2'},{material:'S',size:'3'}]),both:stage('both')}} as unknown as NonNullable<typeof SEQUENCE_STATE.SEQ>);
+  const plays=(config: Record<string,string>)=>{
+    setModel('BUILD', partialBuild({variants:new Set([0]),config}));
+    setSequence('seqRev',(SEQUENCE_STATE.seqRev||0)+1);
+    const seq=loadedSeq();
+    const live=seq.steps.filter(s=>stepAffectsVariant(s,0)).map(s=>s.stageId);
+    assert.deepEqual(seq.steps.filter(s=>stepAdmissionAffectsVariant(stepAdmissionInput(seq,s),0)).map(s=>s.stageId), live, 'a stage left out of a bundle answers the same');
+    return live;
+  };
+  assert.deepEqual(plays({material:'P',size:'2'}),['printed','both']);
+  assert.deepEqual(plays({material:'S',size:'3'}),['sheet','both']);
+  assert.deepEqual(plays({material:'S',size:'4'}),['both']);
+});
+
+test('two stages share a label only when no build has both', () => {
+  const seq=(a?: unknown,b?: unknown)=>({timelineVersion:1,steps:[],groups:[],roleGroup:{},stageOrder:['a','b'],stageTimelines:Object.fromEntries(([['a',a],['b',b]] as [string,unknown][]).map(([id,covers])=>
+    [id,{version:1,id,label:'Rails',initial:{visible:[],pose:{},rotation:{},rotationPivot:{}},segments:[],...(covers?{covers}:{})}]))});
+  const said=(a?: unknown,b?: unknown)=>validateStageTimelineSequence(seq(a,b) as never).filter(e=>/label|covers/.test(e));
+  assert.deepEqual(said([{material:'P'}],[{material:'S'}]),[]);
+  assert.match(said().join(),/label must be unique in every build/);
+  assert.match(said([{material:'P'}]).join(),/label must be unique in every build/);
+  assert.match(said([{material:'P'}],[{size:'2'}]).join(),/label must be unique in every build/);
+  assert.match(said([{material:'P'}],[]).join(),/covers must be a non-empty list/);
 });

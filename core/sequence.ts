@@ -131,9 +131,12 @@ export function applyBuildVisibility() {
   });
 }
 
-export function stepAppliesToBuild(_step: TimelineStep) {
-  const covers = SEQUENCE_STATE.SEQ?.covers;
-  return !Array.isArray(covers) || !covers.length || operationMatchesConfig({ when: { configs: covers } }, activeBuild()?.config);
+const coversBuild = (covers: Record<string, string>[] | undefined) =>
+  !Array.isArray(covers) || !covers.length || operationMatchesConfig({ when: { configs: covers } }, activeBuild()?.config);
+
+export function stepAppliesToBuild(step: TimelineStep) {
+  const sequence = SEQUENCE_STATE.SEQ;
+  return coversBuild(sequence?.covers) && coversBuild(sequence?.stageTimelines?.[String(step?.stageId ?? '')]?.covers);
 }
 
 export function nextAffecting(vi: number, dir: number) {
@@ -265,7 +268,7 @@ function admissionFallbackMatches(input: StepAdmissionInput, vi: number) {
   return false;
 }
 
-export const stepAdmissionAffectsVariant = (input: StepAdmissionInput, vi: number) => admissionInvolved(input, vi).length > 0 || admissionFallbackMatches(input, vi);
+export const stepAdmissionAffectsVariant = (input: StepAdmissionInput, vi: number) => coversBuild(input.covers) && (admissionInvolved(input, vi).length > 0 || admissionFallbackMatches(input, vi));
 export function stepAffectsBuildVariants(step: TimelineStep, variants: Iterable<number>) {
   for (const vi of variants) if (stepAffectsVariant(step, vi)) return true;
   return false;

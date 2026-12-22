@@ -11,6 +11,7 @@ export interface StepAdmissionInput {
   scopedOperations:ScopedOperation[];
   inspectionTargets?:string[];
   stateTargets?:string[];
+  covers?:Record<string,string>[];
 }
 
 function inspectionTargets(sequence:TimelineSequence,step:TimelineStep):string[]{
@@ -19,6 +20,7 @@ function inspectionTargets(sequence:TimelineSequence,step:TimelineStep):string[]
 }
 
 export function stepAdmissionInput(sequence:TimelineSequence,step:TimelineStep):StepAdmissionInput {
+  const covers=sequence.stageTimelines?.[String(step.stageId??'')]?.covers;
   let work:string[]|undefined;
   const workTargets=()=>work??(work=timelineWorkTargets(sequence,step));
   const rootOf=(key:string):string=>String(key).split('#')[0]??String(key);
@@ -34,6 +36,7 @@ export function stepAdmissionInput(sequence:TimelineSequence,step:TimelineStep):
     faceHighlights:step.faceHighlights||[],
     scopedOperations:step.scopedOperations||[],
     ...(step.inspectionTargets?{inspectionTargets:step.inspectionTargets}:{}),
-    ...(step.stateTargets?{stateTargets:step.stateTargets}:{})
+    ...(step.stateTargets?{stateTargets:step.stateTargets}:{}),
+    ...(covers?{covers}:{})
   };
 }
