@@ -668,7 +668,8 @@ def lathed(mesh, k, c, sides=48, most=32):
                       np.column_stack([np.full(sides, 2 * sides), n, j]), np.column_stack([np.full(sides, 2 * sides + 1), j + sides, n + sides])])
     points, tris, slack, radii = [], [], [], np.zeros(len(cuts) - 1)
     for q, (z0, z1) in enumerate(zip(cuts[:-1], cuts[1:])):
-        inside = (low < z1 - 1e-4) & (high > z0 + 1e-4)
+        edge = min(1e-4, 0.25 * (z1 - z0))
+        inside = (low < z1 - edge) & (high > z0 + edge)
         if inside.any():
             r = radii[q] = out[inside].max()
             tris.append(ring + len(points) * (2 * sides + 2)); slack.append(np.full(len(ring), mesh.defl[inside].max()))

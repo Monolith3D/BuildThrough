@@ -14,7 +14,7 @@ import type { Catalog } from '../../server/joins/engine.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 
-function fixture(changes: Record<string, unknown> = {}, shift = 0, coaxialOther = false, fact: Occurrence['fastener'] = null, futureMate = false, asUnit = false) {
+function fixture(changes: Record<string, unknown> = {}, shift = 0, coaxialOther = false, fact: Occurrence['fastener'] = null, futureMate = false, asUnit = false, frame = false) {
   const bodies: Record<string, Box> = {
     shaft: { min: [-4, -4, 0], max: [4, 4, 200] },
     nut: { min: [-12 + shift, -6, 100], max: [12 + shift, 6, 112] },
@@ -27,10 +27,11 @@ function fixture(changes: Record<string, unknown> = {}, shift = 0, coaxialOther 
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
   const project = { dataset: 'threaded-fixture', projectId: 'threaded-fixture', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
-  const graph = emptyGraph(project.dataset), problems: Problem[] = [];
-  const join = normalizeJoin({ id: 'fit', verb: 'join', base: { result: 'rest' }, inputs: [{ part: 'nut', threadedOnto: 'shaft', how: { kind: 'screw', dir: '+z', distance: 120 }, ...changes }] }, problems);
-  const made = asUnit ? normalizeJoin({ id: 'made', chapter: 'Bench', base: { part: 'nut' }, inputs: [{ part: 'clip', how: { kind: 'place', dir: '+x', distance: 30 } }] }, problems) : null;
-  if (join) graph.joins = [...(made ? [made] : []), join];
+  const graph = emptyGraph(project.dataset), problems: Problem[] = [], turned = (part: string, across: number) => ({ axis: '+z', angle: 90, pivot: { part, at: [across, 0.5, 0.5] } });
+  const lying = frame ? normalizeJoin({ id: 'lying', verb: 'given', parts: ['shaft'], chapter: 'Bench', workingFrame: turned('shaft', 1) }, problems) : null;
+  const join = normalizeJoin({ id: 'fit', verb: 'join', base: { result: frame ? 'lying' : 'rest' }, inputs: [{ part: 'nut', threadedOnto: 'shaft', how: { kind: 'screw', dir: '+z', distance: 120 }, ...changes }]}, problems);
+  const made = asUnit ? normalizeJoin({ id: 'made', chapter: 'Bench', base: { part: 'nut' }, inputs: [{ part: 'clip', how: { kind: 'place', dir: '+x', distance: 30 } }], ...(frame ? { workingFrame: turned('nut', 2 / 3) } : {}) }, problems) : null;
+  if (join) graph.joins = [...(lying ? [lying] : []), ...(made ? [made] : []), join];
   if (futureMate) {
     const later = normalizeJoin({ id: 'later', base: { result: 'fit' }, inputs: [{ part: 'shaft', how: { kind: 'place', dir: '+z', distance: 220 } }] }, problems);
     if (later) graph.joins.push(later);
@@ -109,7 +110,7 @@ test('a written pitch and length turn the input where its name and CAD say nothi
   assert.ok(fixture({ how: { ...how, thread: { pitch: -1 } } }).problems.length);
 });
 
-const unit = (changes: Record<string, unknown> = {}, how: Record<string, unknown> = {}) => fixture({ part: undefined, result: 'made', threadedOnto: 'shaft', how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, ...how }, ...changes }, 0, false, { axis: [0, 0, 1], head: null }, false, true);
+const unit = (changes: Record<string, unknown> = {}, how: Record<string, unknown> = {}, frame = false) => fixture({ part: undefined, result: 'made', threadedOnto: 'shaft', how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, ...how }, ...changes }, 0, false, { axis: [0, 0, 1], head: null }, false, true, frame);
 
 test('a finished unit turns as one piece on the thread it names, about that thread', () => {
   const f = unit(), op = ops(f)[0];
@@ -118,6 +119,12 @@ test('a finished unit turns as one piece on the thread it names, about that thre
   const tracks = played(f);
   assert.deepEqual(tracks.map(t => t['behaviors']), Array(2).fill({ screwIn: true, thread: { pitchMm: 0.8, travelMm: 12 } }));
   assert.deepEqual(tracks.map(t => (t['pivot'] as number[]).slice(0, 2)), [[0, 0], [0, 0]], 'the clip on the nut goes round with it');
+});
+
+test('a unit on an assembly that lies turned names its thread where the CAD has it', () => {
+  const f = unit({}, {}, true), tracks = played(f);
+  assert.deepEqual(f.problems, []);
+  assert.deepEqual(tracks.map(t => (t['pivot'] as number[]).slice(0, 2)), [[0, 0], [0, 0]]);
 });
 
 test('a unit that comes along a path keeps the path and turns on its last leg', () => {
@@ -133,7 +140,7 @@ test('only the threads that meet are excused, along the whole turn', () => {
   const spec = testing.specOf(f.project, catalog, op);
   assert.deepEqual([[...spec.turnsInto], spec.threadDriver], [['shaft'], 'nut']);
   assert.deepEqual(spec.hinge?.axis, [0, 0, 1]);
-  assert.deepEqual(spec.phases.map(ph => [ph.kind, ph.permits.thread, Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [['turn', true, 12, 15], ['line', true, 108, 0]], 'right-hand, out of the thread and then clear');
+  assert.deepEqual(spec.phases.map(ph => [ph.kind, ph.permits.thread, Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [['turn', true, 12, 15], ['line', false, 108, 0]], 'right-hand, out of the thread and then clear of it');
 });
 
 test('a unit is refused where the thread it names is not there or it would do something else too', () => {
@@ -177,8 +184,8 @@ const screw: Body = { name: 'M5x20 Low Profile Screw', wall: [2.5, -20, 0] };
 const block = (radius: number, name = 'Bracket'): Body => ({ name, wall: [8, -25, -8], bore: [radius, -25, -8] });
 
 test('the metric size in a part name says the coarse pitch', () => {
-  for (const [name, diameter, pitchMm] of [['M2x6 BHCS', 2, 0.4], ['Washer Head M2.5x8', 2.5, 0.45], ['M3x40 SHCS', 3, 0.5], ['M4 Set Screw', 4, 0.7], ['M5 Hex Nut', 5, 0.8], ['ISO 4762 M6x30', 6, 1]] as const) assert.deepEqual(metricThread(name), { diameter, pitchMm });
-  for (const name of ['M2x10 Self-Tapping Screw', 'Bracket 9 mm', 'PULLEYM5', 'Shaft', 'M7x20']) assert.equal(metricThread(name), null);
+  for (const [name, diameter, pitchMm] of [['M2x6 BHCS', 2, 0.4], ['Washer Head M2.5x8', 2.5, 0.45], ['M3x40 SHCS', 3, 0.5], ['M4 Set Screw', 4, 0.7], ['M5 Hex Nut', 5, 0.8], ['ISO 4762 M6x30', 6, 1], ['M4x2.5 set screw', 4, 0.7], ['M7 M3x8 SHCS', 3, 0.5], ['M8x1.0 Fine Nut', 8, 1]] as const) assert.deepEqual(metricThread(name), { diameter, pitchMm });
+  for (const name of ['M2x10 Self-Tapping Screw', 'Bracket 9 mm', 'PULLEYM5', 'Shaft', 'M7x20', 'M3D Bracket']) assert.equal(metricThread(name), null);
 });
 
 test('a screw turns from where its tip reaches the thread until it is seated', () => {

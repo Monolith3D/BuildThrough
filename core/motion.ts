@@ -6,7 +6,7 @@ import { playbackParticipantLeaders, playbackParticipantSlots, playbackSpatialOr
 
 export const REACHED = 0.999;
 export type BoxOf = (part: string, at: PartState) => OrderingBox | null;
-export interface Queue { group: string; start: number; ms: number; order: number; gap: number; offset: number }
+export interface Queue { group: string; ahead: number[]; ms: number; gap: number; offset: number }
 export interface PartPlan {
   slot: number;
   start: number;
@@ -77,7 +77,7 @@ function slotOffsets(extents: ReadonlyMap<number, Extent>, count: number, { star
 export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
   const beats = beatsOf(page), moving = new Set(page.moving), slots = new Map<string, number>([...moving].map(part => [part, 0]));
   const own = new Map<string, Beat>(), staggerOf = (beat: Beat): number => safeMagazineStagger(beat.ms, beat.stagger, beat.queue || beat.gap > 0);
-  const queues = new Map<string, { base: number; order: Map<number, { order: number; offset: number }>; gap: number }>(), queued = new Map<string, { gap: number; parts: Set<string> }>(), waitsIn = new Map<string, string>();
+  const queues = new Map<string, { order: Map<number, { order: number; offset: number }>; gap: number }>(), queued = new Map<string, { gap: number; parts: Set<string> }>(), waitsIn = new Map<string, string>();
   for (const beat of beats) {
     const members = [...new Set(beat.moves.flatMap(move => move.parts))].filter(part => moving.has(part));
     for (const move of beat.moves) for (const part of move.parts) { const now = own.get(part); if (!now || (!turns(move) && !now.moves.some(m => !turns(m) && m.parts.includes(part)))) own.set(part, beat); }
@@ -102,14 +102,14 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
       const { at } = page.start(row[0] as string), to = page.end(row[0] as string).at;
       return { travel: to.map((v, i) => v - (at[i] ?? 0)), boxes: row.flatMap(part => { const box = boxOf(part, page.start(part)); return box ? [box] : []; }) };
     }), gap);
-    if (line) queues.set(pool, { base: ordered[0]?.[0] ?? 0, gap, order: new Map(ordered.map(([slot], order) => [slot, { order, offset: line[order]?.offset ?? 0 }])) });
+    if (line) queues.set(pool, { gap, order: new Map(ordered.map(([slot], order) => [slot, { order, offset: line[order]?.offset ?? 0 }])) });
   }
   const extents = new Map<string, Extent>(), pools = new Map<Beat, { extents: Map<number, Extent>; count: number }>();
   const beatOf = (part: string): Beat => own.get(part) ?? { pool: null, part, start: 0, ms: page.ms, moves: [], groups: [], stagger: 0, queue: false, gap: 0 };
   const plain = new Map<string, Beat>(), timed = (part: string): Beat => own.get(part) ?? plain.get(part) ?? (plain.set(part, beatOf(part)), plain.get(part) as Beat);
-  const queueOf = (part: string, slot: number): { group: string; base: number; gap: number; order: number; offset: number } | null => {
+  const queueOf = (part: string, slot: number): { group: string; ahead: number[]; gap: number; order: number; offset: number } | null => {
     const group = waitsIn.get(part) ?? '', queue = queues.get(group), wait = queue?.order.get(slot);
-    return queue && wait && staggerOf(timed(part)) > 0 && goesFar(part) ? { group, base: queue.base, gap: queue.gap, ...wait } : null;
+    return queue && wait && staggerOf(timed(part)) > 0 && goesFar(part) ? { group, ahead: [...queue.order.keys()].slice(0, wait.order), gap: queue.gap, ...wait } : null;
   };
   const runs = new Map([...slots].map(([part, slot]) => {
     const queue = queueOf(part, slot), behind = queue ? queue.offset - queue.order * queue.gap : 0;
@@ -133,7 +133,7 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
     const plan: PartPlan = {
       slot, start, ms, stagger, offset, begin: Math.min(start, offset + extent.lo), end: Math.max(start + ms, offset + extent.hi),
       screw: page.movesOf(part).some(move => move.how.screw) && goesFar(part),
-      queue: queue && { group: queue.group, start: beat.start + (offsets.get(beat)?.[queue.base] ?? queue.base * stagger), ms: beat.ms, order: queue.order, gap: queue.gap, offset: queue.offset },
+      queue: queue && { group: queue.group, ahead: queue.ahead.map(before => beat.start + (offsets.get(beat)?.[before] ?? before * stagger)), ms: beat.ms, gap: queue.gap, offset: queue.offset },
     };
     parts.set(part, plan);
     span = Math.max(span, plan.end);

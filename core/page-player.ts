@@ -13,7 +13,7 @@ import { memberRevision, partnerMesh, showStageMembers, stageContext, syncStageM
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { applyBuildVisibility } from './in-build.js';
-import { magazineFeed, magazineFeedDistance, magazineQueuePose } from './magazine-motion.js';
+import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
 import { initSpin } from './meshlib.js';
 import { followsLegs, matters, placeAt, planPage, runMs, turns, type PagePlan, type PartPlan } from './motion.js';
 import { ease, screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
@@ -146,7 +146,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   const { mesh, seat, plan, p0, p1 } = row, together = PLAYER_STATE.unison, time = clamp((tt - plan.start) / Math.max(1, plan.ms), 0, 1);
   const state = row.legs || row.turns ? placeAt(page, row.key, tt - Math.max(0, plan.offset)) : null;
   let progress = ease(time), angle = 0, from = p0, at: Vec;
-  if (plan.queue) from = magazineQueuePose(p0, p1, plan.queue.offset, together != null ? 0 : magazineFeedDistance(magazineFeed(tt - plan.queue.start, plan.queue.ms, plan.stagger), plan.queue.order, plan.queue.gap)) as Vec;
+  if (plan.queue) from = magazineQueuePose(p0, p1, plan.queue.offset, together != null ? 0 : magazineFeed(tt, plan.queue.ms, plan.queue.ahead) * plan.queue.gap) as Vec;
   if (row.screwLegs) {
     if (row.screw) progress = screwed(time, p0, p1, row.thread).progress;
     for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread).angle;
@@ -161,9 +161,9 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
     if (mesh.userData.spun) { mesh.quaternion.copy(must(mesh.userData.baseQuat, 'rest orientation')); mesh.userData.spun = false; }
     return;
   }
-  if (mesh.userData.baseQuat === undefined) initSpin(mesh);
+  if (mesh.userData.baseQuat) mesh.quaternion.copy(mesh.userData.baseQuat);
+  if (!mesh.userData.spinOffset) initSpin(mesh);
   const rest = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
-  mesh.quaternion.copy(must(mesh.userData.baseQuat, 'rest orientation'));
   if (row.about) offset.set(...row.about).sub(rest); else offset.copy(must(mesh.userData.spinOffset, 'spin offset'));
   if (held) {
     turn.set(...held).normalize();
@@ -252,6 +252,12 @@ export function unitsOf(page: BuildPage, keys: Iterable<string>): PlayUnit[] {
   if (still.length) add([0, span], [0, span], still);
   return [...units.values()].sort((a, b) => a.win[0] - b.win[0] || a.win[1] - b.win[1]);
 }
+
+export const threadedMs = (page: BuildPage, keys: readonly string[]): number => Math.max(0, ...keys.filter(key => page.movesOf(key).some(move => move.how.thread)).map(key => {
+  const plan = planOf(page).parts.get(key);
+  return plan ? plan.end - plan.begin : 0;
+}));
+
 export function queuePeers(page: BuildPage, keys: Iterable<string>): string[] {
   const { parts } = planOf(page), wanted = new Set(keys), rows = new Set([...wanted].flatMap(key => parts.get(key)?.queue?.group ?? []));
   return [...parts].filter(([key, { queue }]) => wanted.has(key) || (queue && rows.has(queue.group))).map(([key]) => key);

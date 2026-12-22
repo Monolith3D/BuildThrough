@@ -1881,7 +1881,7 @@ function readThreads(ctx: Ctx, join: Join, instances: readonly Instance[]): void
     const pitchMm = told?.pitch ?? read?.pitchMm, met = told?.length ?? read?.travelMm;
     const travelMm = a.kind === 'unscrew' ? a.distance : (met ?? 0) - (a.short ?? 0);
     if (pitchMm && met && travelMm > 0) a.thread = { pitchMm, travelMm };
-    else if (told && !a.short) fail(ctx, join, 'BAD_SHAPE', `inputs[${a.input}].how.thread needs ${pitchMm ? 'its length' : met ? 'its pitch' : 'its pitch and length'} too: the part names and the CAD do not say it`);
+    else if (told && !(pitchMm && met)) fail(ctx, join, 'BAD_SHAPE', `inputs[${a.input}].how.thread needs ${pitchMm ? 'its length' : met ? 'its pitch' : 'its pitch and length'} too: the part names and the CAD do not say it`);
   }
   (join.verb === 'join' ? join.inputs ?? [] : []).forEach((input, k) => {
     const mine = instances.flatMap(inst => inst.arrivals.filter(a => a.input === k));

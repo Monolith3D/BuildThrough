@@ -1197,14 +1197,14 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
   };
   const implicit = (a: Operation, b: Operation): boolean => stateMove(a) && stateMove(b) && a.instance === b.instance && a.input === b.input && a.order === b.order && a.sub === b.sub;
   if (!teaching?.concurrent?.length && !list.some((op, i) => list.slice(i + 1).some(o => implicit(op, o))) && list.every(op => !bodyOf(op))) return;
-  const turns = (ph: Phase): boolean => Math.abs(ph.to.angle - ph.from.angle) > 1e-9 || Math.abs(ph.from.angle) > 1e-9;
+  const threads = (op: Operation, ph: Phase): boolean => !!(ph.thread && op.hinge), turns = (op: Operation, ph: Phase): boolean => threads(op, ph) || Math.abs(ph.to.angle - ph.from.angle) > 1e-9 || Math.abs(ph.from.angle) > 1e-9;
   const swept = (op: Operation, ph: Phase): Box | null => {
     let out: Box | null = null;
     for (const p of op.movers) {
       const at = orientedBox(sm, op, p);
       if (!at) continue;
       let box = unionBox(shiftBox(at, ph.from.offset), shiftBox(at, ph.to.offset));
-      if (turns(ph)) {
+      if (turns(op, ph)) {
         if (op.hinge) {
           const h = op.hinge;
           const reach = Math.max(...boxCorners(at).map(c => len(sub(c, h.origin))));
@@ -1250,7 +1250,7 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
         const y = must(paths[j], 'scheduled peer train');
         const xr = x.rows[0];
         const yr = y.rows[0];
-        if (!xr || !yr || xr.train === yr.train || ![...x.rows, ...y.rows].every(row => row.ph.kind === 'line' && !turns(row.ph) && !row.ph.from.fromStart && !row.ph.to.fromStart)) continue;
+        if (!xr || !yr || xr.train === yr.train || ![...x.rows, ...y.rows].every(row => row.ph.kind === 'line' && !turns(row.op, row.ph) && !row.ph.from.fromStart && !row.ph.to.fromStart)) continue;
         const whole = (path: typeof x): Box | null => path.rows.reduce<Box | null>((box, row) => row.box ? (box ? unionBox(box, row.box) : row.box) : box, null);
         const xb = whole(x), yb = whole(y);
         if (!xb || !yb) continue;
@@ -1288,22 +1288,22 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
       }
       if ((bodies && (x.start !== y.start || (bodyOf(x.op) === bodyOf(y.op) && !fitted))) || !x.box || !y.box || !strictBoxesMeet(x.box, y.box)) continue;
       const captive = bodies && x.op.unit && x.op.unit === y.op.unit && looseFastener(x.op.fastenerState) !== looseFastener(y.op.fastenerState);
-      const first = captive ? looseFastener(x.op.fastenerState) : (x.op.screw && !y.op.screw) || (!y.op.screw && turns(x.ph) && !turns(y.ph)) || (x.op.screw === y.op.screw && turns(x.ph) === turns(y.ph) && x.train <= y.train);
+      const first = captive ? looseFastener(x.op.fastenerState) : (x.op.screw && !y.op.screw) || (!y.op.screw && turns(x.op, x.ph) && !turns(y.op, y.ph)) || (x.op.screw === y.op.screw && turns(x.op, x.ph) === turns(y.op, y.ph) && x.train <= y.train);
       const [a, b] = first ? [x, y] : [y, x];
-      if (turns(b.ph)) {
+      if (turns(b.op, b.ph) || threads(a.op, a.ph)) {
         const ah = a.op.hinge;
         const bh = b.op.hinge;
         const apart = (end: 'from' | 'to'): Vec3 => sub(a.ph[end].offset, b.ph[end].offset);
         const commonTurn = ah && bh && a.start === b.start && len(sub(ah.axis, bh.axis)) < 1e-9 && len(cross(sub(ah.origin, bh.origin), ah.axis)) < 1e-6
-          && Math.abs(a.ph.from.angle - b.ph.from.angle) < 1e-9 && Math.abs(a.ph.to.angle - b.ph.to.angle) < 1e-9
+          && JSON.stringify(a.ph.thread) === JSON.stringify(b.ph.thread) && Math.abs(a.ph.from.angle - b.ph.from.angle) < 1e-9 && Math.abs(a.ph.to.angle - b.ph.to.angle) < 1e-9
           && len(sub(apart('to'), transformDir(turnMatrix(ah.axis, ZERO, a.ph.to.angle - a.ph.from.angle), apart('from')))) < 1e-6
           && !a.ph.from.fromStart && !a.ph.to.fromStart && !b.ph.from.fromStart && !b.ph.to.fromStart && (!!a.ph.screwIn || a.op.screw) === (!!b.ph.screwIn || b.op.screw);
-        if (!commonTurn) problems.push({ code: 'CONCURRENT_PATHS_MEET', join: a.op.join, sample: sm.sample.label, message: `${a.op.join}: ${nameOf(a.op.movers[0] ?? '')} and ${nameOf(b.op.movers[0] ?? '')} ${bodies ? 'move at once as bodies of their own' : 'play at once in concurrent trains'} whose paths could meet while ${turns(a.ph) ? 'both turn' : 'the second turns'}: their clearance cannot be swept`, alternatives: [bodies ? 'move these bodies one after the other: a join each' : 'play these batches one after the other (drop them from teaching.concurrent)'] });
+        if (!commonTurn) problems.push({ code: 'CONCURRENT_PATHS_MEET', join: a.op.join, sample: sm.sample.label, message: `${a.op.join}: ${nameOf(a.op.movers[0] ?? '')} and ${nameOf(b.op.movers[0] ?? '')} ${bodies ? 'move at once as bodies of their own' : 'play at once in concurrent trains'} whose paths could meet while ${turns(a.op, a.ph) ? 'both turn' : 'the second turns'}: their clearance cannot be swept`, alternatives: [bodies ? 'move these bodies one after the other: a join each' : 'play these batches one after the other (drop them from teaching.concurrent)'] });
         continue;
       }
       const at = (t: typeof x, time: number): Pose => playedPose(t.ph, (time - t.start) / t.beats, t.screw);
       const sampled = (t: typeof x): number[] => playedSamples(t.ph, t.screw).map(f => t.start + f * t.beats);
-      const sharedEase = captive && a.start === b.start && !a.screw && !b.screw && !turns(a.ph) && !turns(b.ph);
+      const sharedEase = captive && a.start === b.start && !a.screw && !b.screw && !turns(a.op, a.ph) && !turns(b.op, b.ph);
       const times = sharedEase ? [a.start, a.start + 1] : sortedTimes([...sampled(a), ...sampled(b)]);
       const finish = b.ph.to.offset;
       const relative = relativePhases(times, time => at(a, time), time => at(b, time), finish, a.op.frame, (from, to) => ({ ...a.ph, kind: Math.abs(to.angle - from.angle) > 1e-9 ? 'turn' : 'line', from, to, label: `${a.ph.label}, while ${nameOf(b.op.movers[0] ?? '')} moves at once`, weight: len(sub(to.offset, from.offset)) }));
@@ -1893,7 +1893,7 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
 function turnedIn(ph: Phase, thread: ScrewThread): Phase[] {
   const dist = len(sub(ph.to.offset, ph.from.offset)), corner = screwProgress(screwTimeSplit(dist, thread) ?? 0, dist, thread), meets = phasePose(ph, corner);
   const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle + screwTurn(1, dist, thread).angle } };
-  return corner > 1e-9 ? [{ ...ph, to: meets, permits: { ...ph.permits, seat: false } }, turn] : [turn];
+  return corner > 1e-9 ? [{ ...ph, to: meets, permits: { ...ph.permits, seat: false, thread: false } }, turn] : [turn];
 }
 
 export function checkPhases(op: Operation): Phase[] {

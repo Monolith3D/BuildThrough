@@ -19,9 +19,10 @@ import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, samp
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { Snapshot } from './timeline.ts';
 import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartDescriptors, smartTarget } from './util.ts';
-import { type Vec3, isZero, len, roundVec, sub } from './vec.ts';
+import { UNKNOWN_THREAD } from '../../core/motion-progress.js';
+import { type Vec3, invertRigid, isZero, len, roundVec, sub, transformPoint } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
-import { type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
+import { type FrameRotation, HALF_TURN_RAD, IDENTITY, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
 export { beatsOf } from './operations.ts';
 const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../sequence/view-link.ts');
 
@@ -907,13 +908,13 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
                 : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
               const isFeed = (stepTeaching?.feed?.[String(op.input)] ?? 0) > move.phase;
-              const thread = move.at === undefined ? ph.thread : undefined, about = thread ? op.hinge : null;
+              const about = ph.thread ? op.hinge : null, thread = move.at === undefined ? ph.thread : about ? UNKNOWN_THREAD : undefined;
               const suffix = move.at === undefined ? '' : `_input${op.input}_phase${move.phase}`;
               const startMs = (move.at ?? 0) * beatMs;
               for (const p of op.movers) {
                 if (ph.kind === 'line' || len(sub(ph.to.offset, ph.from.offset)) > 1e-6) {
                   const behaviors = timing.behaviors || ph.screwIn || isFeed ? { ...(timing.behaviors ?? {}), ...(ph.screwIn ? { screwIn: true, ...(thread ? { thread } : {}) } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
-                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...(about ? { pivot: r3(about.origin), pivotFrame: { target: key(about.part), point: r3(about.local) } } : {}), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
+                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...(about ? { pivot: r3(transformPoint(invertRigid(op.rotations?.get(p)?.matrix ?? IDENTITY), about.origin)), pivotFrame: { target: key(about.part), point: r3(about.local) } } : {}), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
                   setOffset(p, ph.to.offset);
                   beatOffsets.push([p, ph.to.offset]);
                 }
@@ -1087,7 +1088,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     if (split) errors.push(trackCollision(split));
     const seen = new Map<string, Track>();
     const kept: Track[] = [];
-    const sig = (t: Track): string => JSON.stringify([t.from, t.to, t.mid ?? null, t.slot, t.pivot ?? null, t.startMs, t.durationMs]);
+    const sig = (t: Track): string => JSON.stringify([t.from, t.to, t.mid ?? null, t.slot, t.pivot ?? null, t.startMs, t.durationMs, t.behaviors?.['thread'] ?? null]);
     for (const t of tracks) {
       const prior = seen.get(t.id);
       if (!prior) {

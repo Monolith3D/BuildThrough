@@ -11,9 +11,12 @@ export interface ThreadMeeting { mate: string; origin: Vec3; thread: ScrewThread
 type Bore = { from: Vec3; to: Vec3; axis: Vec3; diameter: number };
 
 export function metricThread(name: string): { diameter: number; pitchMm: number } | null {
-  const size = /self.?tap/i.test(name) ? undefined : /(?<![A-Za-z0-9])M(\d+(?:\.\d+)?)/.exec(name)?.[1];
-  const pitchMm = COARSE_PITCH_MM.get(size ?? '');
-  return pitchMm ? { diameter: Number(size), pitchMm } : null;
+  if (/self.?tap/i.test(name)) return null;
+  for (const [, size = '', second] of name.matchAll(/(?<![A-Za-z0-9])M(\d+(?:\.\d+)?)(?![\d.A-WYZa-wyz])(?:\s?[x\u00d7]\s?(\d+(?:\.\d+)?))?/g)) {
+    const coarse = COARSE_PITCH_MM.get(size), diameter = Number(size), pitch = Number(second);
+    if (coarse) return { diameter, pitchMm: pitch > 0 && pitch < diameter / 4 ? pitch : coarse };
+  }
+  return null;
 }
 
 function shaftOf(library: Library, geomId: string, seat: Seat, out: Vec3, diameter: number): Revolved | null {

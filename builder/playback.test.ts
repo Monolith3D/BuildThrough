@@ -16,7 +16,7 @@ type PlaybackApi = Pick<typeof import('./app-playback.js'),
 
 type PlayerDouble = Omit<PlayerFields, 'hlUnits'> & { hlUnits: Array<{ keys: string[]; win: [number, number] }> };
 
-function transport(substeps = false, animation = true, partMs = 500) {
+function transport(substeps = false, animation = true, threadMs = 0) {
   let now = 0;
   const cursor = { cur: 0, t: 0 };
   const player = { animOn: animation, substepsOn: substeps, hlUnits: [], manualJobs: [],
@@ -29,7 +29,7 @@ function transport(substeps = false, animation = true, partMs = 500) {
   const boundary: Record<string, unknown> = {
     ST: {}, PLAYER_STATE: player, CURSOR_STATE: cursor, SURFACES_STATE: { builderPreview: true },
     MODEL_STATE: { registry: new Map() }, currentPage: () => rows[cursor.cur], spanOf: (page: typeof rows[number]) => spans[rows.indexOf(page)], queuePeers: (_page: unknown, keys: string[]) => keys,
-    planOf: () => ({ parts: new Map([0, 1, 2].map(slot => [`part-${slot}`, { ms: partMs }])) }),
+    threadedMs: () => threadMs,
     setPlayer: <K extends keyof PlayerDouble>(key: K, value: PlayerDouble[K]) => player[key] = value,
     $: () => null, setProgress: (t: number) => cursor.t = t, setFrameProgress: (t: number) => cursor.t = t,
     previewStepIndexes: () => [0, 1, 2], displayedStep: (i: number) => i, chainNext: () => null,

@@ -126,7 +126,8 @@ export function validateStageTimelineSequence(seq: unknown) {
         if (track.mid != null) quatCheck(track.mid, tp + '.mid');
         vec(track.pivot, 3, tp + '.pivot');
       } else {
-        check([[track.mid != null, tp + '.mid is for a rotation'], [track.pivotFrame != null && !(isRecord(track.behaviors) && track.behaviors.thread), tp + '.pivotFrame is for a rotation or a thread']]);
+        check([[track.mid != null, tp + '.mid is for a rotation'], [(track.pivot != null || track.pivotFrame != null) && !(isRecord(track.behaviors) && track.behaviors.thread), tp + '.pivot is for a rotation or a thread']]);
+        if (track.pivot != null) vec(track.pivot, 3, tp + '.pivot');
         vec(track.from, 3, tp + '.from');
         vec(track.to, 3, tp + '.to');
       }

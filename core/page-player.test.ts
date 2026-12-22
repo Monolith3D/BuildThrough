@@ -8,7 +8,7 @@ import type { Quat, Vec } from './guide.js';
 import { at, draw, model, open, partner, thing, type NamedPage } from './model.support.ts';
 
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { heldUnit, queuePeers, showJobs, showPage, spanOf, unitAt, unitsOf } = await import('./page-player.js');
+const { heldUnit, queuePeers, showJobs, showPage, spanOf, threadedMs, unitAt, unitsOf } = await import('./page-player.js');
 const { markSceneForeign } = await import('./scene-epoch.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE } = await import('./state-model.js');
@@ -58,6 +58,25 @@ test('a waiting row moves up by one gap with every screw that goes in, forward a
 test('every screw of a row takes half of its time for the last 5 mm', () => {
   const heights = queue();
   assert.deepEqual([heights(250)[0], heights(750)[1], heights(1250)[2], heights(750)[1]], [5, 5, 5, 5]);
+});
+
+test('a row that waits for a long thread moves up when the next screw starts', () => {
+  const { b, c } = model({ a: HOME, b: [0, 20, 0], c: [0, 40, 0] });
+  open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 20], { cart: 'row', how: { screw: true, queue: true, gap: 6, stagger: 500, thread: { pitchMm: 0.8, travelMm: 4 } } })] }]);
+  assert.deepEqual([0, 500, 1500, 2000, 3000].map(ms => at(0, ms / 4500, b, c).map(([, , z]) => z)), [[36, 52], [30, 46], [30, 46], [3.2, 40], [0, 40]]);
+});
+
+test('a part that only turns needs no point of its own to turn about', () => {
+  const { a } = model({ a: HOME });
+  a.userData.baseQuat = a.quaternion.clone();
+  open([{ id: 'turn', shows: ['a'], moves: [{ parts: ['a'], start: 0, ms: 500, turn: [quarter, level], about: { at: HOME } }] }]);
+  assert.deepEqual(at(0, 0, a), [[0, 0, 0, ...quarter]]);
+});
+
+test('a threaded part played by itself takes all its legs, a plain one the time of the page', () => {
+  model({ a: HOME, b: [9, 0, 0] });
+  open([{ id: 'legs', ms: 1000, shows: ['a', 'b'], moves: [go(['a'], [0, 9, 20], { to: [0, 0, 20] }), go(['a'], [0, 0, 20], { start: 500, how: { screw: true, ease: 'screw', thread: { pitchMm: 0.8, travelMm: 4 } } }), go(['b'], [0, 0, 20])] }]);
+  assert.deepEqual([threadedMs(page(), ['a']), threadedMs(page(), ['b'])], [2000, 0]);
 });
 
 test('one unit played by itself leaves the parts that wait behind it where they are', () => {

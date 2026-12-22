@@ -37,7 +37,7 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
       const row=(channel,from,duration)=>rows.push({key:r.key,set,pool,staggered,channel,start:from,duration});
       if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,runMs(m));});
       else if(r.far>1e-3)row('translation',start,ms);
-      if(queue&&queue.order>0&&start>queue.start)row('feed',queue.start,start-queue.start);
+      if(queue&&queue.ahead.length&&start>queue.ahead[0])row('feed',queue.ahead[0],start-queue.ahead[0]);
       if(r.turns)moves.forEach(m=>{if(m.turn&&goes(m))row('rotation',m.start+offset,m.ms);});
     }
     if(scene)steps.push({index,key:scene.page.id,span:scene.plan.span,rows});
