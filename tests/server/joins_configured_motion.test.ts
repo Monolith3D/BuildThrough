@@ -9,11 +9,12 @@ import { buildModel } from '../../server/joins/resolve.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 
-function fixture(when: Record<string, string[]> = { addon: ['on'] }, returns = true) {
+function fixture(returns = true, page: string | undefined = 'option') {
   const parts: { id: string; name: string; at: Vec3; size: Vec3 }[] = [
     { id: 'frame', name: 'Frame', at: [0, 100, 0], size: [100, 10, 10] },
     { id: 'plate', name: 'Plate', at: [0, 0, 0], size: [20, 20, 2] },
     { id: 'nut', name: 'Nut', at: [0, 0, 6], size: [4, 4, 2] },
+    { id: 'spacer', name: 'Spacer', at: [6, 0, 6], size: [4, 4, 2] },
   ];
   const occ = new Map<string, Occurrence>(parts.map((p): [string, Occurrence] => {
     const half = p.size.map(x => x / 2) as Vec3;
@@ -23,7 +24,7 @@ function fixture(when: Record<string, string[]> = { addon: ['on'] }, returns = t
       box, local: { min: half.map(x => -x) as Vec3, max: half }, center: p.at, fastener: null, deflection: null }];
   }));
   const samples: Sample[] = ['on', 'off'].map(addon => {
-    const ids = new Set(occ.keys());
+    const ids = new Set([...occ.keys()].filter(id => id !== 'spacer' || addon === 'on'));
     return { key: addon, params: { addon }, family: addon, label: addon, code: addon, evaluation: 'addon=' + addon, occIds: ids, seatsHash: addon, stored: true, seat: id => ids.has(id) ? occ.get(id) : undefined };
   });
   const project = { dataset: 'optional-inventory', projectId: 'optional-inventory', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.key, s])), references: new Map(),
@@ -31,40 +32,39 @@ function fixture(when: Record<string, string[]> = { addon: ['on'] }, returns = t
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = [
     { id: 'unit', chapter: 'Prepare', base: { part: { name: 'Plate' } }, inputs: [{ part: { name: 'Nut' }, how: { kind: 'place', dir: '+z', distance: 10 } }] },
-    { id: 'move', verb: 'actuate', chapter: 'Prepare', base: { result: 'unit' }, motion: { kind: 'translate', dir: '+y', distance: 10, when }, returns },
-    { id: 'fit', chapter: 'Install', base: { result: 'rest' }, inputs: [{ result: 'move', how: { kind: 'place', dir: '+y', distance: 30 } }] },
+    { id: 'option', chapter: 'Prepare', base: { result: 'unit' }, inputs: [{ part: { name: 'Spacer' }, how: { kind: 'place', dir: '+z', distance: 10 } }] },
+    { id: 'move', verb: 'actuate', chapter: 'Prepare', base: { result: 'option' }, motion: { kind: 'translate', dir: '+y', distance: 10 }, returns },
+    { id: 'again', verb: 'actuate', chapter: 'Prepare', base: { result: 'move' }, parts: [{ name: 'Nut' }], motion: { kind: 'translate', dir: '+z', distance: 4 }, returns: true },
+    { id: 'fit', chapter: 'Install', base: { result: 'rest' }, inputs: [{ result: 'again', how: { kind: 'place', dir: '+y', distance: 30 } }] },
   ].map(raw => { const join = normalizeJoin(raw, problems); assert.ok(join); return join; });
-  graph.presentation = { steps: { unit: { title: 'Fit the nut' }, move: { title: 'Check the movement' }, fit: { title: 'Install the plate unit' } } };
+  graph.presentation = { steps: { unit: { title: 'Fit the nut' }, option: { title: 'Fit the spacer' }, move: { title: 'Check the movement', ...(page ? { continues: page } : {}) }, again: { title: 'Lift the nut', continues: 'move' }, fit: { title: 'Install the plate unit' } } };
   assert.deepEqual(problems, []);
   const model = buildModel(project, graph);
   assert.deepEqual(model.problems.filter(p => !p.warning), []);
   return { model, graph };
 }
 
-test('a false mechanism condition passes the whole result to later assembly', () => {
+test('a move that continues a page plays only in the builds that play that page, and passes the whole result on in the others', () => {
   const { graph, model } = fixture();
   assert.deepEqual(model.samples.flatMap(s => s.problems).filter(p => !p.warning), []);
   for (const sm of model.samples) {
     assert.equal(sm.nodes.get('move')?.instances.length, 1);
-    assert.deepEqual([...sm.nodes.get('move')?.instances[0]?.partsAfter ?? []].sort(), ['nut', 'plate']);
-    assert.equal(sm.states.get('js_move')?.active ?? false, sm.sample.key === 'on');
+    assert.deepEqual([...sm.nodes.get('move')?.instances[0]?.partsAfter ?? []].sort(), sm.sample.key === 'on' ? ['nut', 'plate', 'spacer'] : ['nut', 'plate']);
+    for (const id of ['option', 'move', 'again']) {
+      assert.equal(sm.states.get('js_' + id)?.active ?? false, sm.sample.key === 'on', id);
+      assert.equal(sm.operations.get(id)?.length === 0, sm.sample.key === 'off', id);
+    }
     assert.equal(sm.states.get('js_fit')?.active, true);
-    assert.equal(sm.operations.get('move')?.length === 0, sm.sample.key === 'off');
   }
   assert.deepEqual(checkInvariants(model, graph).violations.filter(v => v.code === 'STEP_MISSING'), []);
 });
 
-test('conditions use the existing wildcard and per-axis matching rule', () => {
-  const { model } = fixture({ addon: ['o*'] });
-  assert.ok(model.samples.every(sm => (sm.operations.get('move')?.length ?? 0) > 0));
+test('a move with a page of its own plays in every build, also after a step only some builds play', () => {
+  const { model } = fixture(true, '');
+  assert.deepEqual(model.samples.map(sm => ['option', 'move', 'again', 'fit'].map(id => sm.states.get('js_' + id)?.active ?? false)), [[true, true, true, true], [false, true, true, true]]);
 });
 
-test('a misspelled condition axis cannot silently suppress mechanism work', () => {
-  const { model } = fixture({ unknown: ['on'] });
-  assert.ok(model.samples.flatMap(s => s.problems).some(p => p.code === 'UNKNOWN_CONDITION_AXIS'));
-});
-
-test('the native timeline admits shared movers only in the motion condition', async () => {
+test('the timeline plays a move of parts every build has only in the builds that play its page', async () => {
   const { model } = fixture();
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
@@ -89,8 +89,8 @@ test('the native timeline admits shared movers only in the motion condition', as
   } finally { setModel('BUILD', null); }
 });
 
-test('persistent conditional movement retains each build’s own finish pose', async () => {
-  const { model } = fixture({ addon: ['on'] }, false);
+test('a move that stays leaves each build with its own finish pose', async () => {
+  const { model } = fixture(false);
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
   const { setModel } = await import('../../core/state-model.js');
@@ -113,14 +113,14 @@ test('persistent conditional movement retains each build’s own finish pose', a
 });
 
 test('the offset checker reads each configured pose instead of the unscoped fallback', () => {
-  const { graph, model } = fixture({ addon: ['on'] }, false);
+  const { graph, model } = fixture(false);
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
   assert.deepEqual(checkOffsets(gateContext(compiled.doc, graph, { model })), []);
 });
 
 test('a damaged scoped pose still refuses only the affected build', () => {
-  const { graph, model } = fixture({ addon: ['on'] }, false);
+  const { graph, model } = fixture(false);
   const compiled = compileGraph(model);
   const seq = compiled.doc['seq'] as import('../../core/stage-timeline.js').TimelineSequence;
   const stage = seq.stageTimelines?.[seq.stageOrder?.[0] ?? ''];

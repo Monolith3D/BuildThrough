@@ -1408,7 +1408,7 @@ test('a warm presentation-only write reports the same affected stages and stage 
 });
 
 test('a camera edit reaches chapter links, inherited followers and the join it links to, and each linked join keeps a build that activates it', () => {
-  const { project } = boxProject({ a: [0, 0, 0, 10, 10, 10], b: [0, 0, 10, 10, 10, 20], c: [300, 0, 0, 310, 10, 10], d: [600, 0, 0, 610, 10, 10] });
+  const { project, samples } = boxProject({ a: [0, 0, 0, 10, 10, 10], b: [0, 0, 10, 10, 10, 20], c: [300, 0, 0, 310, 10, 10], d: [600, 0, 0, 610, 10, 10] });
   const joins = [
     { id: 'fit_b', verb: 'join', chapter: 'Main', base: { part: { occ: ['a'] } }, inputs: [{ part: { occ: ['b'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
     { id: 'fit_c', verb: 'join', chapter: 'Main', base: { part: { occ: ['c'] } }, inputs: [] },
@@ -1434,10 +1434,11 @@ test('a camera edit reaches chapter links, inherited followers and the join it l
   must(mirrored.presentation.steps?.['fit_d']?.camera?.orientationLink, 'link').transform = 'mirror-yz';
   assert.ok(computeSpatialScope(project, linking, mirrored).joins.has('fit_c'), 'the link target of a changed linked camera stays in scope');
 
-  const guarded = boxGraph([...joins.slice(0, 2), { ...joins[2], verb: 'actuate', returns: true, motion: { kind: 'translate', dir: '+z', distance: 1, when: { k: ['s3'] } } }], { steps: { fit_d: { camera: { orientationLink: { join: 'fit_b', transform: 'identity' } } } } });
+  for (const sample of samples) if (sample.key !== 's3') sample.occIds.delete('d');
+  const guarded = boxGraph([...joins.slice(0, 2), { ...joins[2], verb: 'actuate', returns: true, motion: { kind: 'translate', dir: '+z', distance: 1 } }], { steps: { fit_d: { camera: { orientationLink: { join: 'fit_b', transform: 'identity' } } } } });
   const scoped = computeSpatialScope(project, guarded, editB(guarded), { seedJoins: ['fit_b'] });
   assert.equal(scoped.mode, 'scoped');
-  assert.ok(scoped.joins.has('fit_d') && scoped.samples.some(s => s.key === 's3'), 'the linked join keeps the one build its guard plays in');
+  assert.ok(scoped.joins.has('fit_d') && scoped.samples.some(s => s.key === 's3'), 'the linked join keeps the one build that has its part');
   assert.ok(scoped.samples.length < scoped.totalBuilds);
 });
 

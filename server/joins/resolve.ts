@@ -6,7 +6,7 @@ import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { contextGenerator, contextTarget } from '../../core/project-plugins.js';
 import type { BuildMatrix } from '../../core/build-lanes.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
-import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
+import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, projectionsOverlap, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
@@ -14,7 +14,7 @@ import { createBeatPlanner, createOpMemo, sampleOperations, type Operation, type
 import { must, numAt } from '../checked.ts';
 import { addTo, fastenerTransition, into, isRecord, isStandIn, looseFastener, memoWeak, occName, pushTo, realOf, smartDescriptor, smartExists, smartTarget, standInId, threadPartners, toolOf, type FastenerState } from './util.ts';
 import { copiesOf, type Copies } from './repeat.ts';
-import { guideSteps, planBeats, stepStates, type GuideStep, type StepState } from './guide.ts';
+import { guideSteps, planBeats, playsIn, stepStates, type GuideStep, type StepState } from './guide.ts';
 import { BitBuilder, occTable, PartSet, sharingParts, type PartTable } from './part_set.ts';
 
 export type ContextMemberAt = { kind: 'generated'; target: string; frame: GeneratedContextAt } | { kind: 'occurrence'; id: string; target: string; sources: string[]; offset: Vec3; clip?: string } | { kind: 'smart'; id: string; target: string; source: string; descriptor: string };
@@ -369,7 +369,6 @@ interface JoinPlan {
   selectors: readonly PlanSelector[];
   predRefs: readonly { id: string; needFree: boolean }[]
   opWhens: readonly (Record<string, string[]> | undefined)[];
-  motionWhen?: Record<string, string[]>
   contextCells?: NonNullable<Join['context']>['buildCells'];
   smartDescs: readonly string[]
   isPush: boolean;
@@ -1779,11 +1778,8 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
     return node;
   }
   if (join.verb === 'actuate') {
-    const when = join.motion?.when;
-    if (when) {
-      for (const axis of Object.keys(when)) if (!ctx.project.space.axes.some(candidate => candidate.id === axis)) fail(ctx, join, 'UNKNOWN_CONDITION_AXIS', `motion.when names unknown configuration axis ${axis}`);
-      if (!whenMatches(when, ctx.sample.params)) return node;
-    }
+    const page = ctx.nodes.get(presentationOf(ctx.graph, join.id).continues ?? '');
+    if (page && !playsIn(page)) return node;
     const { named, of } = partsInUnit(ctx, join, instances);
     checkInstalled(named, 'move in it');
     for (const inst of instances) {
@@ -3025,6 +3021,8 @@ function createMechanicsScope(project: Project, graph: Graph, samples: readonly 
       predMap.set(pid, (predMap.get(pid) ?? false) || needFree);
     };
     if (join.base && 'result' in join.base) addPred(join.base.result, true);
+    const page = join.verb === 'actuate' ? presentationOf(graph, id).continues : undefined;
+    if (page) addPred(page, false);
     for (const inp of join.inputs ?? []) if (inp.result !== undefined) addPred(inp.result, true);
     for (const p of join.context?.participants ?? []) if ('result' in p.source) addPred(p.source.result, false);
     if ((join.verb === 'join' || join.verb === 'push') && priorTools.length) for (const tid of priorTools) addPred(tid, false);
@@ -3038,7 +3036,7 @@ function createMechanicsScope(project: Project, graph: Graph, samples: readonly 
     joinPlans.set(id, {
       bypass: isRest(join) || !!join.context?.generator || (isPartialActuate && !(join.base && 'result' in join.base)),
       selectors, predRefs: [...predMap].map(([pid, needFree]) => ({ id: pid, needFree })), opWhens: (join.operations ?? []).map(op => op.when),
-      ...(join.motion?.when ? { motionWhen: join.motion.when } : {}), ...(join.context?.buildCells ? { contextCells: join.context.buildCells } : {}),
+      ...(join.context?.buildCells ? { contextCells: join.context.buildCells } : {}),
       smartDescs, isPush: join.verb === 'push', isPartialActuate, isTranslateActuate: isPartialActuate && join.motion?.kind === 'translate', memo: new Map(),
     });
   }
@@ -3357,7 +3355,6 @@ function stage1Key(ctx: Ctx, join: Join, plan: JoinPlan, scope: MechanicsScope):
     predIdx++;
   };
   for (const w of plan.opWhens) if (w) pushBit(whenMatches(w, params));
-  if (plan.motionWhen) pushBit(whenMatches(plan.motionWhen, params));
   if (plan.contextCells) pushBit(cellsSelected(plan.contextCells, ctx.sample.params));
   for (const desc of plan.smartDescs) pushBit(smartExists(ctx.project, desc, ctx.sample));
   if (predIdx) parts.push(`p${predBits}${predExtra.length ? '.' + predExtra.join('') : ''}`);

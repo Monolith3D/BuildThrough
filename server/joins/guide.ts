@@ -11,7 +11,7 @@ import { type Beat, type BeatPlanner, type Operation, type SegmentOf, createBeat
 import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
 import { sampleHasOccurrence } from './project.ts';
 import { instanceKey, windowKey } from './repeat.ts';
-import type { Arrival, ContextAt, GraphModel, Instance, SampleModel } from './resolve.ts';
+import type { Arrival, ContextAt, GraphModel, Instance, NodeModel, SampleModel } from './resolve.ts';
 import { addTo, into, isStandIn, memoWeak, occurrenceTarget, pushTo, realOf, smartDescriptor, smartTarget } from './util.ts';
 import { type Box, type Vec3, boxCorners, cross, dot, hull2, transformBox } from './vec.ts';
 import { transformedBox } from './working.ts';
@@ -57,14 +57,17 @@ export const stepJoin = (model: Pick<GraphModel, 'graph'>, id: string): boolean 
 };
 export const stageKeyOf = (model: Pick<GraphModel, 'chapterOf' | 'chainStart'>, id: string): string => model.chapterOf.get(id) ?? '\u0000' + (model.chainStart.get(id) ?? id);
 
+export const playsIn = (node: NodeModel): boolean =>
+  !!node.context || !!node.preparation?.length || !!node.worked?.size || (node.join.verb === 'state' && node.exists) || node.instances.some(i => i.arrivals.length > 0 || i.startParts.length > 0);
+
 export function guideSteps(model: Pick<GraphModel, 'graph' | 'walk' | 'chapterOf' | 'chainStart'>, samples: readonly SampleModel[]): GuideStep[] {
   const stored = samples.filter(sm => sm.sample.stored);
   const out: GuideStep[] = [];
   const working = new Map<string, SampleModel[]>();
   const copied = new Map<string, boolean>();
   const workingOf = (id: string): SampleModel[] => into(working, id, () => stored.filter(sm => {
-    const n = sm.nodes.get(id);
-    return !!n?.context || !!n?.preparation?.length || !!n?.worked?.size || (n?.join.verb === 'state' && !!n.exists) || (n?.instances ?? []).some(i => i.arrivals.length || i.startParts.length);
+    const node = sm.nodes.get(id);
+    return !!node && playsIn(node);
   }));
   const hasCopies = (id: string): boolean => into(copied, id, () =>
     workingOf(id).some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => sm.copies.instances.has(instanceKey(id, i.id)) || i.arrivals.some(a => sm.copies.windows.has(windowKey(id, i.id, a.order))))));

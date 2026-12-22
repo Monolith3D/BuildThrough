@@ -94,7 +94,6 @@ export interface Input {
   short?: number
 }
 export interface Motion {
-  when?: Record<string, string[]>;
   kind: typeof MOTION_KINDS[number];
   dir?: unknown;
   distance?: number | VarRef;
@@ -319,7 +318,7 @@ const FIELDS = {
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
   pres: ['title', 'home', 'chapters', 'chapterOrder', 'openUnits', 'steps'],
   context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'buildCells', 'reason'],
-  motion: { translate: ['kind', 'dir', 'distance', 'through', 'when'], turn: ['kind', 'axis', 'pivot', 'angle', 'when'], hinge: ['kind', 'axis', 'through', 'angle', 'when'] },
+  motion: { translate: ['kind', 'dir', 'distance', 'through'], turn: ['kind', 'axis', 'pivot', 'angle'], hinge: ['kind', 'axis', 'through', 'angle'] },
 } as const;
 const HEAD_ADDRESS = /^(?:[1-9][0-9]*|class[1-9][0-9]*:(?:0|[1-9][0-9]*))$/;
 const VAR_NAME = /^[A-Za-z0-9][\w.-]{0,59}$/;
@@ -934,7 +933,6 @@ function normalizeMotion(motion: unknown, problems: Problem[], id?: string): Mot
   if (!isRecord(motion) || !oneOf(MOTION_KINDS, motion['kind'])) return shape(problems, id, 'motion must be translate, hinge, or turn with a physical pivot') ?? undefined;
   const kind = motion['kind'];
   unknownFields(motion, FIELDS.motion[kind], 'motion', problems, id);
-  let out: Motion | undefined;
   if (kind === 'translate') {
     const local = typeof motion['dir'] === 'string' && motion['dir'].startsWith('part:');
     const through = motion['through'] !== undefined ? normalizeSelector(motion['through'], 'motion.through', problems, id) : null;
@@ -944,20 +942,15 @@ function normalizeMotion(motion: unknown, problems: Problem[], id?: string): Mot
       [!local && motion['through'] !== undefined, 'motion.through names the part whose own frame a part: direction is in'],
     ]);
     const distance = isRecord(motion['distance']) ? normalizeVarRef(motion['distance'], 'motion.distance', problems, id) : typeof motion['distance'] === 'number' ? motion['distance'] : undefined;
-    out = { kind: 'translate', dir: motion['dir'], ...(distance !== undefined && distance !== null ? { distance } : {}), ...(local && through ? { through } : {}) };
-  } else if (kind === 'turn') {
+    return { kind: 'translate', dir: motion['dir'], ...(distance !== undefined && distance !== null ? { distance } : {}), ...(local && through ? { through } : {}) };
+  }
+  if (kind === 'turn') {
     const frame = normalizeWorkingFrame({ axis: motion['axis'], pivot: motion['pivot'], angle: motion['angle'] }, 'motion', problems, id);
-    if (frame) out = { kind: 'turn', ...frame };
-  } else {
-    const through = motion['through'] !== undefined ? normalizeSelector(motion['through'], 'motion.through', problems, id) : null;
-    checkRules(problems, id, [[!through, 'a hinge motion names through: the pin or knuckle of the unit its axis passes through'], [!isFiniteNum(motion['angle']) || motion['angle'] === 0, 'a hinge motion turns by angle: degrees, not 0']]);
-    if (through && typeof motion['angle'] === 'number') out = { kind: 'hinge', axis: motion['axis'], through, angle: motion['angle'] };
+    return frame ? { kind: 'turn', ...frame } : undefined;
   }
-  if (motion['when'] !== undefined && out) {
-    const when = normalizeWhen(motion['when'], 'motion.when', problems, id);
-    if (when) out.when = when;
-  }
-  return out;
+  const through = motion['through'] !== undefined ? normalizeSelector(motion['through'], 'motion.through', problems, id) : null;
+  checkRules(problems, id, [[!through, 'a hinge motion names through: the pin or knuckle of the unit its axis passes through'], [!isFiniteNum(motion['angle']) || motion['angle'] === 0, 'a hinge motion turns by angle: degrees, not 0']]);
+  return through && typeof motion['angle'] === 'number' ? { kind: 'hinge', axis: motion['axis'], through, angle: motion['angle'] } : undefined;
 }
 
 export function normalizeJoin(value: unknown, problems: Problem[]): Join | null {

@@ -143,7 +143,6 @@ export function buildPatchCache(project: Project, graph: Graph, graphSha: string
   };
 }
 
-const conditionAxesOf = (graph: Graph): string[] => [...new Set(graph.joins.flatMap(j => Object.keys(j.motion?.when ?? {})))].sort();
 const hasViewVarRef = (cam: ReturnType<typeof cameraOf>): boolean =>
   !!cam && (isVarRef(cam.view) || (!!cam.cover && isVarRef(cam.cover.view)) || Object.values(cam.heads ?? {}).some(h => isVarRef(h.view)));
 
@@ -156,7 +155,6 @@ export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoi
   ] as const).every(([a, b]) => sameJson(a, b));
   if (!sameTop || beforeGraph.joins.length !== afterGraph.joins.length || beforeGraph.joins.some((j, i) => j.id !== afterGraph.joins[i]?.id)) return { ok: false };
   const beforeMech = resolveMechanics(beforeGraph).graph, afterMech = resolveMechanics(afterGraph).graph;
-  if (!sameStrings(conditionAxesOf(beforeMech), conditionAxesOf(afterMech))) return { ok: false };
   const stBefore = structure(beforeMech), stAfter = structure(afterMech);
   if (!sameStrings(stBefore.walk, stAfter.walk) || stBefore.walk.some(id => stBefore.chapterOf.get(id) !== stAfter.chapterOf.get(id) || stBefore.chainStart.get(id) !== stAfter.chainStart.get(id))) return { ok: false };
   const diff = graphDiff(beforeGraph, afterGraph);
@@ -190,7 +188,7 @@ export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoi
     } else {
       textOrViewOnly = false;
       if (NON_PATCHABLE_VERBS.has(bj.verb)) return { ok: false };
-      if (bj.sets || aj.sets || bj.context || aj.context || bj.motion?.when || aj.motion?.when || (bj.operations?.length ?? 0) > 0 || (aj.operations?.length ?? 0) > 0) return { ok: false };
+      if (bj.sets || aj.sets || bj.context || aj.context || (bj.operations?.length ?? 0) > 0 || (aj.operations?.length ?? 0) > 0) return { ok: false };
       if (!sameJson(bj.rests, aj.rests) || !sameJson(bj.workingFrame, aj.workingFrame) || (bj.name ?? null) !== (aj.name ?? null) || (bj.chapter ?? null) !== (aj.chapter ?? null) || !sameJson(bj.walk, aj.walk)) return { ok: false };
     }
     const bp = presentationOf(beforeGraph, id), ap = presentationOf(afterGraph, id);
@@ -232,7 +230,7 @@ function collectDirectParts(
       const j = byId.get(id);
       if (!j || isRest(j) || j.context?.generator || j.verb === 'smart' || j.verb === 'tool') return false;
       const isDirect = directJoins.has(id);
-      if (isDirect && (j.verb === 'state' || j.motion?.when)) return false;
+      if (isDirect && j.verb === 'state') return false;
       if (j.motion?.through) addSelector(graph, j.motion.through);
       if (j.motion?.pivot) addSelector(graph, j.motion.pivot.part);
       for (const ref of baseRefs(j)) {

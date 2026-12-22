@@ -254,17 +254,10 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   const toolSources = new Map([...scenes.members.values()].flatMap(member => member.kind === 'copy' && !member.pattern ? [[member.target, member.source] as const] : []));
   const byId = new Map(graph.joins.map(j => [j.id, j]));
   const stepByStepKey = new Map(model.steps.map(st => [st.key, st]));
-  const conditionAxes = new Set(graph.joins.flatMap(join => Object.keys(join.motion?.when ?? {})));
-  const whenJoinIds = graph.joins.filter(j => j.motion?.when).map(j => j.id);
-  const conditionParts = new Set<string>();
-  if (whenJoinIds.length) for (const sm of samples) for (const id of whenJoinIds) for (const op of sm.operations.get(id) ?? []) for (const p of op.movers) conditionParts.add(p);
-  const scopedParts = new Map([...conditionParts].map(part => [key(part), part]));
+  const scopedParts = new Map<string, string>();
   const divergentAxes = new Map<string, ReadonlySet<string>>();
-  const scopeToken = (sm: SampleModel, part = ''): string => {
-    const axes = divergentAxes.get(part) ?? conditionAxes;
-    return buildOverrideToken(null, model.project.space.axes.map(axis => axes.has(axis.id) ? String(sm.sample.params[axis.id] ?? '') : '').join('|'));
-  };
-  const poseKey = (part: string, sm: SampleModel): string => key(part) + (conditionParts.has(part) || divergentAxes.has(part) ? '#' + scopeToken(sm, part) : '');
+  const scopeToken = (sm: SampleModel, part: string): string => buildOverrideToken(null, model.project.space.axes.map(axis => divergentAxes.get(part)?.has(axis.id) ? String(sm.sample.params[axis.id] ?? '') : '').join('|'));
+  const poseKey = (part: string, sm: SampleModel): string => key(part) + (divergentAxes.has(part) ? '#' + scopeToken(sm, part) : '');
   const chapterLabel = (id: string): string => model.chapterOf.get(id) ?? branchLabel(model, model.chainStart.get(id) ?? id, undefined, samples);
   const stages: { id: string; label: string; steps: GuideStep[] }[] = [];
   const usedStageIds = new Set<string>();
@@ -388,7 +381,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       staged.set(pk, pose);
       recordOrder(stageSilentOrder, stage, pk, order);
     }
-    if (!conditionParts.has(part)) stageSeededOf(stage).add(part);
+    stageSeededOf(stage).add(part);
   };
 
   const teachingByJoin = new Map<string, Teaching | undefined>(), batchIdxByJoin = new Map<string, Map<number, number>>(), stepsByJoin = new Map<string, GuideStep[]>();
@@ -525,7 +518,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     for (const p of sm.instanceOf.keys()) addIfNonZeroInit(p);
     let fallbackCandidates: Set<string> | null = null;
     if (!allSnapshots) {
-      fallbackCandidates = new Set<string>([...nonZeroPoseBits, ...conditionParts]);
+      fallbackCandidates = new Set<string>(nonZeroPoseBits);
       for (const maps of [sm.posesBefore, sm.posesAfter]) for (const map of maps.values()) for (const [p, v] of map) if (!isZero(v, 1e-6)) fallbackCandidates.add(p);
     }
     const collectWalkTouched = (w: number, includeStart: boolean, includeOps: boolean, out: Set<string>): void => {
@@ -647,10 +640,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
             }
           };
           for (const p of offset.keys()) seedEntryPart(p);
-          if (conditionParts.size) for (const p of conditionParts) if (!offset.has(p)) seedEntryPart(p);
           const seeded = stageSeededOf(stage.id);
           const addZeroSilent = (p: string): boolean => {
-            if (conditionParts.has(p)) return false;
             const pk = key(p);
             partOfPose.set(pk, p);
             const staged = into(silentReveals, stage.id, () => new Map());
@@ -968,7 +959,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   for (const [stageId, nonZeroParts] of stageHasNonZero) {
     const starts = stageEntryStarts.get(stageId), partsMap = firstPoses.get(stageId);
     if (!starts?.size || !partsMap) continue;
-    for (const part of nonZeroParts) if (!conditionParts.has(part)) {
+    for (const part of nonZeroParts) {
       const pk = key(part);
       const reqs = partsMap.get(pk);
       const merged = reqs ? backfillStarts(starts, part, reqs) : undefined;
@@ -990,8 +981,16 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     const axisIds = model.project.space.axes.map(axis => axis.id);
     const partSources = new Map<string, (readonly (readonly SampleModel[])[])[]>();
     const addSource = (part: string, byValue: ReadonlyMap<string, SampleModel[]>): void => {
-      if (byValue.size >= 2 && !conditionParts.has(part) && !isStandIn(part)) pushTo(partSources, part, [...byValue.values()]);
+      if (byValue.size >= 2 && !isStandIn(part)) pushTo(partSources, part, [...byValue.values()]);
     };
+    for (const { id, verb } of graph.joins) if (verb === 'actuate' && presentationOf(graph, id).continues) {
+      const moved = new Map<string, SampleModel[]>(), skipped = samples.filter(sm => !sm.operations.get(id)?.length);
+      if (skipped.length) for (const sm of samples) for (const part of new Set((sm.operations.get(id) ?? []).flatMap(op => op.movers))) pushTo(moved, part, sm);
+      for (const [part, by] of moved) {
+        const still = skipped.filter(sm => sampleHasOccurrence(sm.sample, part));
+        if (still.length) addSource(part, new Map([['moved', by], ['still', still]]));
+      }
+    }
     for (const group of beatGroups.values()) {
       const byTrack = new Map<string, { part: string; entries: TrackEntry[] }>();
       for (const entry of group.byKey.values()) {

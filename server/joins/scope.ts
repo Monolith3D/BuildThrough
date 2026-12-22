@@ -697,7 +697,7 @@ export function computeSpatialScope(
   const nearbyOccs = [...sigOccs].sort();
 
   const impactedJoinObjs = resolvedAfter.joins.filter(j => impactedJoins.has(j.id) || (presentationOnly && linkedJoins.has(j.id)));
-  const joinWhens = (j: Join): Record<string, string[]>[] => [...(j.motion?.when ? [j.motion.when] : []), ...(j.operations?.flatMap(o => o.when ? [o.when] : []) ?? [])];
+  const joinWhens = (j: Join): Record<string, string[]>[] => j.operations?.flatMap(o => o.when ? [o.when] : []) ?? [];
   const whenGuards = impactedJoinObjs.flatMap(joinWhens);
   const contextAxes = new Set<string>();
   for (const j of resolvedAfter.joins) if (graphJoins.has(j.id)) {
