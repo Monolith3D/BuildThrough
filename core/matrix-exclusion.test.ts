@@ -60,8 +60,8 @@ test('the build spec carries the exclusion',async()=>{
   assert.ok(!spec.exclude.has('occ|shared_x'),'spec never excludes winner-shared binding');
   assert.equal(must(spec.keep,'the kept parts').size,3);
   assert.equal(spec.exclude.size,3);
-  const {inBuild}=await import('./in-build.js');
-  assert.equal(inBuild('occ|np_a',spec),false,'excluded key is out of build');
-  assert.equal(inBuild('occ|ft_a',spec),true,'winner key is in build');
-  assert.equal(inBuild('occ|neutral_unbound',spec),true,'a part no row names stays');
+  const {buildHas}=await import('./in-build.js');
+  assert.equal(buildHas(spec,'occ|np_a'),false,'excluded key is out of build');
+  assert.equal(buildHas(spec,'occ|ft_a'),true,'winner key is in build');
+  assert.equal(buildHas(spec,'occ|neutral_unbound'),true,'a part no row names stays');
 });

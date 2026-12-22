@@ -9,7 +9,7 @@ import { model, open } from './model.support.ts';
 const { manualPartName } = await import('./callout-name.js');
 const { must } = await import('./checked.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { inBuild } = await import('./in-build.js');
+const { buildHas } = await import('./in-build.js');
 const { buildShared } = await import('./loader.js');
 const { centerCells } = await import('./meshlib.js');
 const { showPage } = await import('./page-player.js');
@@ -56,7 +56,7 @@ test('a tool is drawn on the pages that show it, never in Configure, and moves t
 
 test('a build that lists its own parts keeps the tool, unless it is left out by name', async () => {
   const { key } = await withTool();
-  assert.deepEqual([{ keep: new Set(['occ|own']) }, { keep: new Set(['occ|own']), exclude: new Set([key]) }].map(build => inBuild(key, build)), [true, false]);
+  assert.deepEqual([{ keep: new Set(['occ|own']) }, { keep: new Set(['occ|own']), exclude: new Set([key]) }].map(build => buildHas(build, key)), [true, false]);
 });
 
 test('a tool that goes by the size of the model moves with it, and keeps its place on the page', async () => {
