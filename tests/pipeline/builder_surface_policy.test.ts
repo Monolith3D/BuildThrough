@@ -94,11 +94,14 @@ test('surface helpers: project shipping, unrecorded surfaces, shared project fil
     'builder.step-download': false,
     'builder.parametric-scene': false,
     'builder.introduction': false,
+    'builder.primer': false,
   };
   assert.ok(scope.surfaceProjectFiles(sizingSplit).includes('sizing.json'));
   assert.ok(!scope.withheldSurfaceProjectFiles(sizingSplit).includes('sizing.json'));
   assert.ok(scope.withheldSurfaceProjectFiles(sizingSplit).includes('step_seats.json'));
   assert.ok(scope.withheldSurfaceProjectFiles(sizingSplit).includes('introduction.json'));
+  assert.ok(scope.withheldSurfaceProjectFiles(sizingSplit).includes('primer.json'));
+  assert.ok(scope.surfaceProjectFiles(allOn).includes('primer.json'));
   assert.equal(scope.needsProfiles(sizingSplit), true);
   assert.equal(scope.needsProfiles({ ...sizingSplit, 'builder.configure-sizing': false }), false);
 

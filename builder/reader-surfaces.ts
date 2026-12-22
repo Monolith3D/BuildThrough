@@ -303,12 +303,12 @@ export async function loadProjectIntroduction(available: boolean, base: string):
   if (project.current() && load.current()) setBuilderDocs('INTRO', doc);
 }
 
-export async function loadProjectPrimer(base: string, ensureMatrix: MatrixSource = () => Promise.resolve(MATRIX_STATE.MAT), fetchImpl: typeof fetch = globalThis.fetch): Promise<void> {
+export async function loadProjectPrimer(available: boolean, base: string, ensureMatrix: MatrixSource = () => Promise.resolve(MATRIX_STATE.MAT), fetchImpl: typeof fetch = globalThis.fetch): Promise<void> {
   const project = projectLease();
   const root = String(base || '').replace(/\/+$/, '');
   const path = root + '/primer.json';
   let primer: PrimerDocument | null = null;
-  if (root && !bundleLacksData(path)) {
+  if (available && root && !bundleLacksData(path)) {
     try {
       const response = await fetchData(path, fetchImpl);
       if (response.ok) {

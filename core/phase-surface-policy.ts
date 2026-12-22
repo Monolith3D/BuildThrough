@@ -23,6 +23,7 @@ export interface PhaseSurface {
 
 export const PHASE_SURFACES: PhaseSurface[] = [
   { id: 'builder.introduction', phase: 'Plan', label: 'Introduction', note: 'Project introduction', capability: 'introduction', projectScoped: true },
+  { id: 'builder.primer', phase: 'Plan', label: 'Before you build', note: 'What to decide, buy and check first', projectScoped: true },
   { id: 'builder.guide', deployFlag: 'guidedSetup', phase: 'Plan', label: 'Guided setup', note: 'Starting-point recommendation', capability: 'guide', projectScoped: true },
   { id: 'builder.project-selector', phase: 'Plan', label: 'Project selector', note: 'Project platforms, their parts and builds of several parts', projectScoped: true, defaultOff: true },
   { id: 'builder.configure', phase: 'Configure', label: 'Configure', note: 'Decision-tree options', capability: 'configure' },

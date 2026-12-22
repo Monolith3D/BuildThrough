@@ -6,7 +6,7 @@ import { DEFAULT_DEPLOY_FLAGS, PHASE_SURFACES, configuredSurfaceEnabled, deploym
 test('the policy imports without a document and holds its defaults', () => {
   assert.deepEqual(DEFAULT_DEPLOY_FLAGS,{guidedSetup:false,deliverables:true});
   assert.equal(Object.isFrozen(DEFAULT_DEPLOY_FLAGS),true);
-  assert.equal(new Set(PHASE_SURFACES.map(surface=>surface.id)).size,13);
+  assert.equal(new Set(PHASE_SURFACES.map(surface=>surface.id)).size,14);
   assert.deepEqual(Object.entries(deploymentSurfaceState('fixture',{})).filter(([,on])=>!on).map(([id])=>id),
     ['builder.guide','builder.project-selector','builder.configure-sizing','builder.parametric-scene','builder.downloads-only','builder.step-download']);
 });
