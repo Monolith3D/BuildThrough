@@ -588,6 +588,7 @@ test('a file-only page with a primer opens on Before you build and switches to t
       contents: [{ name: 'install.sh', note: 'Installer script' }, { name: 'README.txt', note: 'Setup reference' }],
     }],
   };
+  let served: object = pageDoc;
   const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'];
   const html = '<!doctype html><html class="dev-pointer"><head><script type="importmap">'
     + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
@@ -596,7 +597,7 @@ test('a file-only page with a primer opens on Before you build and switches to t
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost'), file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname));
     if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
-    if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(pageDoc)); return; }
+    if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(served)); return; }
     if (url.pathname === '/variants/_downloads/demo/demo.zip') { response.setHeader('Content-Type', 'application/zip'); response.end(zipBody); return; }
     if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
     if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
@@ -626,6 +627,11 @@ test('a file-only page with a primer opens on Before you build and switches to t
     await tab.locator('#delivHd .crumbs a.clink', { hasText: 'Demo Module' }).click();
     await tab.waitForSelector('body.booted.primer #primerGo');
     assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    served = { format: DOWNLOAD_PAGE_FORMAT, project: 'demo', label: 'Demo Module', intro: 'Kept in its own repository.', links: [{ label: 'Repository', href: 'https://example.invalid/demo' }] };
+    await tab.goto(`http://127.0.0.1:${String(address.port)}/?linked#demo`);
+    await tab.waitForSelector('body.booted.deliv');
+    assert.equal(await tab.locator('#bomSec').isVisible(), false, 'a page with no files shows no empty downloads card');
+    assert.equal(await tab.getByRole('link', { name: 'Repository' }).isVisible(), true);
   } finally {
     await browser.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
