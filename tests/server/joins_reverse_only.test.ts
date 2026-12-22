@@ -197,7 +197,7 @@ test('the implicit rest of the machine answers brief and uses by its id, whether
 test('every resolved instance comes off the assembled machine: installing one instance of a grouped join leaves the others found', async () => {
   // Four rear corners prepared in one grouped join (one taught, three shown as its copies), and an install off the
   // rest that takes only the first by origin: the other three would be built from loose parts in every configuration.
-  const { checkGraph } = await import('../../server/joins/api.ts');
+  const { checkGraph } = await import('../../server/joins/check.ts');
   const { emptyGraph, normalizeJoin } = await import('../../server/joins/model.ts');
   const { loadProject } = await import('../../server/joins/project.ts');
   const prep = { id: 'prep', verb: 'join', base: { part: { name: '[a]_gusset_x12', in: ['*_Back'] } }, inputs: [{ part: { name: 'M3_Threaded_Insert', in: ['*_Back'] }, how: { kind: 'place', dir: 'axis', distance: 20 } }] };

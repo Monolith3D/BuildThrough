@@ -198,13 +198,6 @@ export const contextGeneratorByKind = (kind: unknown): ContextGeneratorPlugin | 
 export const registeredContextGeneratorIds = (): string[] => [...contextsById.keys()].sort();
 export const isContextGeneratorKind = (kind: unknown): boolean => contextGeneratorByKind(kind) !== null;
 export const contextTarget = (kind: string, id: string): string => `${kind}|${id}`;
-export function parseContextTarget(target: string): { kind: string; id: string; generator: ContextGeneratorPlugin } | null {
-  const bar = target.indexOf('|');
-  if (bar <= 0) return null;
-  const kind = target.slice(0, bar);
-  const gen = contextGeneratorByKind(kind);
-  return gen ? { kind, id: target.slice(bar + 1), generator: gen } : null;
-}
 
 export function syncCameraLayers(camera: THREE.Camera | null | undefined): void {
   for (const scene of scenes.values()) scene.syncCameraLayers?.(camera);

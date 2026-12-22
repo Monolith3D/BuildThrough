@@ -1,274 +1,140 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import type { Graph } from './model.ts';
-import { covered, paramsKey, registryRow, resizedSeat, rowFolder, withSceneAssetSeats, type Params, type Project, type Sample, type Seat } from './project.ts';
-import { buildModel } from './resolve.ts';
-import { compileGraph, type CompileResult } from './compile.ts';
-import { round, type Box, type Vec3 } from './vec.ts';
-import { isRecord } from './util.ts';
+import type { Guide, Vec } from '../../core/guide.ts';
+import { sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
+import { type CopyPattern, copyGridFor, type GuideStep, guideScenes } from './guide.ts';
+import type { Problem } from './model.ts';
+import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
+import { BitBuilder, type PartSet, type PartTable } from './part_set.ts';
+import { type Project, paramsKey, registryRow, resizedSeat, rowFolder, type Sample, type Seat, withSceneAssetSeats } from './project.ts';
+import { type GraphModel, buildModel } from './resolve.ts';
+import { into } from './util.ts';
+import { round, type Vec3 } from './vec.ts';
 
-type Json = Record<string, unknown>;
-export const SIZE_PLAYBACK_FORMAT = 'monolith-size-playback-v1';
+type Shifts = NonNullable<Guide['sizes']>['shifts'];
+type Sized = { dims: string[]; own: GraphModel; at: GraphModel[] };
+const ZERO: Vec = [0, 0, 0];
 
-interface SizedPartLike { shift: Vec3; box: Box }
-interface SizedSceneLike {
-  parts: Map<string, SizedPartLike>;
-  size: Record<string, number>;
-  reference: boolean
-}
-interface RecipeModule {
-  sizeRecipeProblems: (doc: unknown) => string[]
-  sizeTableAt: (table: SizeTable, grid: Record<string, number[]>, size: Record<string, number>) => number
-  sizedScene: (recipe: unknown, config: Record<string, unknown>, size: Record<string, number>, box: (id: string) => Box | undefined) => SizedSceneLike | null
-}
-export interface SizeRecipeDoc {
-  axis: string;
-  families: Record<string, { tree: string; size: Record<string, number> }>
-}
-export interface SizeTable { dims: string[]; values: number[] }
-export interface FamilyPlayback {
-  size: Record<string, number>;
-  grid: Record<string, number[]>;
-  moves: [SizeTable, SizeTable, SizeTable][]
-  poses: Record<string, Record<string, number>>;
-  pivots: Record<string, Record<string, number>>
-  tracks: Record<string, { from?: number; to?: number; pivot?: number; pivotPoint?: number }>
-  copies?: Record<string, Record<string, { offset?: number; rowOffset?: number }>>
-  offGridMm: number;
-  offGrid: Record<string, number>[];
-  problems: string[]
-}
-export interface SizePlayback {
-  format: string;
-  dataset: string;
-  graphRev: number;
-  about: string;
-  families: Record<string, FamilyPlayback>
-}
-
-let recipeModule: Promise<RecipeModule> | null = null;
-const recipeLib = (root: string): Promise<RecipeModule> =>
-  recipeModule ??= import(pathToFileURL(path.join(root, 'core', 'size-recipe.js')).href) as Promise<RecipeModule>;
-const r4 = (v: number): number => round(v, 4);
-const timelinesOf = (doc: Json): Json => {
-  const seq = (doc['seq'] ?? doc) as Json;
-  return isRecord(seq['stageTimelines']) ? seq['stageTimelines'] : {};
-};
-
-export function sizeFiles(project: Project): { recipe: string; playback: string } {
-  const base = rowFolder(registryRow(project.dataset, project.root), project.root);
-  return { recipe: path.join(base, 'size_recipe.json'), playback: path.join(base, 'size_playback.json') };
-}
-
-export async function readSizeRecipe(project: Project): Promise<SizeRecipeDoc | null> {
-  const file = sizeFiles(project).recipe;
+export const sizeRecipeFile = (project: Project): string => path.join(rowFolder(registryRow(project.dataset, project.root), project.root), 'size_recipe.json');
+export function readSizeRecipe(project: Project): SizeRecipe | null {
+  const file = sizeRecipeFile(project);
   if (!fs.existsSync(file)) return null;
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
-  const problems = (await recipeLib(project.root)).sizeRecipeProblems(doc);
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown, problems = sizeRecipeProblems(doc);
   if (problems.length) throw new Error(`${path.relative(project.root, file)} is not a size recipe: ${problems.join('; ')}`);
-  return doc as SizeRecipeDoc;
+  return doc as SizeRecipe;
 }
 
-export function referenceSample(project: Project, recipe: SizeRecipeDoc, family: string): Sample | undefined {
-  const fam = recipe.families[family];
-  return fam ? project.samples.find(s => s.stored && s.evaluation === `tree=${fam.tree}`)
-    ?? project.samples.find(s => s.stored && String(s.params[recipe.axis]) === family && Object.entries(fam.size).every(([k, v]) => Number(s.params[k]) === v)) : undefined;
-}
-
-export async function recipeSample(project: Project, recipe: SizeRecipeDoc, family: string, size: Record<string, number>): Promise<Sample> {
-  const ref = referenceSample(project, recipe, family);
-  if (!ref) throw new Error(`${project.dataset} has no stored tree for the ${family} family of its size recipe`);
-  const scene = (await recipeLib(project.root)).sizedScene(recipe, { [recipe.axis]: family }, size, id => project.occ.get(id)?.box);
-  if (!scene) throw new Error(`the size recipe of ${project.dataset} cannot place ${family} at ${JSON.stringify(size)}`);
-  const seats = new Map<string, Seat>();
-  for (const id of ref.occIds) {
-    const base = ref.seat(id), sized = scene.parts.get(id);
+export async function atSize(project: Project, recipe: SizeRecipe, build: Sample, size: Readonly<Record<string, number>>): Promise<Sample> {
+  const scene = sizedScene(recipe, build.params, size, id => project.occ.get(id)?.box), seats = new Map<string, Seat>();
+  if (!scene) throw new Error(`the size recipe of ${project.dataset} cannot place ${build.label} at ${JSON.stringify(size)}`);
+  for (const id of build.occIds) {
+    const base = build.seat(id), sized = scene.parts.get(id);
     if (base) seats.set(id, sized ? resizedSeat(base, { min: [...sized.box.min] as Vec3, max: [...sized.box.max] as Vec3 }, sized.shift) : base);
   }
-  const params: Params = { ...ref.params, ...scene.size };
-  return withSceneAssetSeats(project, {
-    ...ref, key: paramsKey(params), params, label: `${ref.label.split(' ')[0]} ${Object.values(scene.size).join('x')}`,
-    evaluation: `the size recipe at ${paramsKey(params)}, parts named as at ${ref.label}`, seat: id => seats.get(id), stored: true, reference: ref,
-  });
+  const params = { ...build.params, ...scene.size }, key = paramsKey(params);
+  return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), stored: true, reference: build });
 }
 
-export function writtenCopyIds(reference: Json, written: Json, stageNames: Map<string, string>, problems: Set<string>): Map<string, string> {
-  const patterns = (stage: unknown): Json[] => isRecord(stage) && Array.isArray(stage['narrationDuplicates']) ? stage['narrationDuplicates'].filter(isRecord) : [];
-  const group = (p: Json): string => JSON.stringify([p['createdAtStepKey'], p['copies'], p['columns'], p['offset'], p['rowOffset'], typeof p['sourceTarget'] === 'string' && p['sourceTarget'].startsWith('occ|') ? p['sourceTarget'] : null]);
-  const ids = new Map<string, string>(), all = timelinesOf(written);
-  for (const [stageId, stage] of Object.entries(timelinesOf(reference))) {
-    const name = stageNames.get(stageId) ?? stageId;
-    for (const pattern of patterns(stage)) {
-      if (typeof pattern['id'] !== 'string') continue;
-      const matches = patterns(all[name]).filter(p => group(p) === group(pattern) && typeof p['id'] === 'string');
-      if (matches.length !== 1) {
-        problems.add(`COPY_PATTERN_MATCH ${name}/${pattern['id']}: expected one written-guide pattern, found ${matches.length}`);
-        continue;
+export class Sizes {
+  readonly grid: Record<string, number[]> = {};
+  readonly shifts: Shifts = [];
+  readonly problems: Problem[] = [];
+  private readonly builds = new Map<string, Sized>();
+  private readonly ids = new Map<string, number>();
+
+  static async of({ project, graph, samples, problems }: GraphModel): Promise<Sizes | null> {
+    const recipe = readSizeRecipe(project), sizes = new Sizes(), keyOf = ({ code, join }: Problem): string => `${code}|${join ?? ''}`, known = new Set([...problems, ...samples.flatMap(sm => sm.problems)].map(keyOf));
+    if (!recipe) return null;
+    for (const { sample } of samples) {
+      const family = recipe.families[String(sample.params[recipe.axis])], dims = Object.keys(family?.size ?? {});
+      if (!family || !sample.stored || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) continue;
+      for (const dim of dims) {
+        const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, offered = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
+        sizes.grid[dim] = offered.length ? offered : [family.size[dim] as number];
       }
-      ids.set(`${name}\t${pattern['id']}`, String(matches[0]?.['id']));
+      const all = dims.reduce<Record<string, number>[]>((list, dim) => list.flatMap(size => (sizes.grid[dim] as number[]).map(value => ({ ...size, [dim]: value }))), [{}]);
+      const model = buildModel(project, graph, [sample, ...await Promise.all(all.map(size => atSize(project, recipe, sample, size)))]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
+      for (const { problem, at: size } of [...model.problems.map(problem => ({ problem, at: sample.label })), ...model.samples.flatMap(sm => sm.problems.map(problem => ({ problem, at: sm.sample.label })))]) if (!problem.warning && !known.has(keyOf(problem))) { known.add(keyOf(problem)); sizes.problems.push({ ...problem, sample: size }); }
+      for (const { key, join } of model.steps) {
+        const odd = own?.samples[0]?.states.get(key)?.active ? undefined : at.find(({ samples: [sm] }) => sm?.states.get(key)?.active)?.samples[0];
+        if (odd) sizes.problems.push(changesStep(key, join, odd.sample.label, sample.label));
+      }
+      sizes.builds.set(sample.key, { dims, own: own as GraphModel, at });
     }
+    return sizes;
   }
-  return ids;
-}
 
-function pointsOf(doc: Json, keep: Set<string>, stageNames: Map<string, string>): Map<string, number[]> {
-  const out = new Map<string, number[]>();
-  for (const [stageId, stage] of Object.entries(timelinesOf(doc))) {
-    if (!isRecord(stage)) continue;
-    const name = stageNames.get(stageId) ?? stageId;
-    for (const pattern of Array.isArray(stage['narrationDuplicates']) ? stage['narrationDuplicates'] : []) {
-      if (!isRecord(pattern) || typeof pattern['id'] !== 'string') continue;
-      for (const field of ['offset', 'rowOffset'] as const) if (Array.isArray(pattern[field])) out.set(`copy\t${name}\t${pattern['id']}\t${field}`, pattern[field] as number[]);
-    }
-    const initial = isRecord(stage['initial']) ? stage['initial'] : {};
-    for (const [kind, tag] of [['pose', 'pose'], ['rotationPivot', 'pivot']] as const) {
-      for (const [target, v] of Object.entries(isRecord(initial[kind]) ? initial[kind] : {})) if (keep.has(target) && Array.isArray(v)) out.set(`${tag}\t${name}\t${target}`, v as number[]);
-    }
-    for (const segment of Array.isArray(stage['segments']) ? stage['segments'] as Json[] : []) {
-      for (const list of [segment['tracks'], isRecord(segment['bridgeBefore']) ? segment['bridgeBefore']['tracks'] : []]) {
-        for (const t of Array.isArray(list) ? list as Json[] : []) {
-          if (!keep.has(String(t['target']))) continue;
-          const id = String(t['id']);
-          if (t['channel'] === 'translation') {
-            out.set(`track\t${id}\tfrom`, t['from'] as number[]);
-            out.set(`track\t${id}\tto`, t['to'] as number[]);
-          }
-          if (Array.isArray(t['pivot'])) out.set(`track\t${id}\tpivot`, t['pivot'] as number[]);
-          if (isRecord(t['pivotFrame']) && Array.isArray(t['pivotFrame']['point'])) out.set(`track\t${id}\tpivotPoint`, t['pivotFrame']['point'] as number[]);
-        }
-      }
-    }
+  of(build: Sample): Sized | undefined { return this.builds.get(build.key); }
+  shift(dims: readonly string[], own: Vec | undefined, at: readonly (Vec | undefined)[]): number | null {
+    if (!own) return null;
+    const change = ([0, 1, 2] as const).map(i => at.map(v => round((v?.[i] ?? own[i]) - own[i], 4)));
+    if (change.every(values => values.every(v => v === 0))) return null;
+    const tables = change.map(values => this.table(dims, values)) as Shifts[number];
+    return into(this.ids, JSON.stringify(tables), () => this.shifts.push(tables) - 1);
   }
-  return out;
+  private table(dims: readonly string[], values: readonly number[]): SizeTable {
+    const counts = dims.map(dim => (this.grid[dim] as number[]).length), stride = (k: number): number => counts.slice(k + 1).reduce((n, count) => n * count, 1);
+    const place = (flat: number, k: number): number => Math.floor(flat / stride(k)) % (counts[k] as number), used = dims.map((_, k) => values.some((v, flat) => place(flat, k) + 1 < (counts[k] as number) && Math.abs(v - (values[flat + stride(k)] as number)) > 1e-6));
+    return { dims: dims.filter((_, k) => used[k]), values: values.filter((_, flat) => dims.every((_dim, k) => used[k] || place(flat, k) === 0)) };
+  }
+  copy(build: Sample, pattern: CopyPattern, turn: readonly number[] | undefined): [number | null, number | null] | null {
+    const sized = this.of(build), gridOf = (model: GraphModel): Pick<CopyPattern, 'offset' | 'rowOffset'> | undefined => {
+      const own = [...guideScenes(model).patterns.values()].flatMap(all => [...all.values()]).find(other => other.createdAtStepKey === pattern.createdAtStepKey && other.kind === pattern.kind && other.copies === pattern.copies && [...other.sources].every(key => pattern.sources.has(key)));
+      return own?.layout ? own.layout.authored ?? (turn && copyGridFor(own.layout, own.copies, turn)) ?? own : own;
+    };
+    if (!sized) return null;
+    const own = gridOf(sized.own), at = sized.at.map(gridOf);
+    return own ? [this.shift(sized.dims, own.offset, at.map(grid => grid?.offset)), this.shift(sized.dims, own.rowOffset, at.map(grid => grid?.rowOffset))] : null;
+  }
 }
 
-export async function sizePlayback(project: Project, graph: Graph, opts: { beatMs?: number; offGrid?: Record<string, number>[]; copyViews?: Readonly<Record<string, readonly number[]>>; written?: Pick<CompileResult, 'doc' | 'steps' | 'copyViews'> } = {}): Promise<SizePlayback | null> {
-  const recipe = await readSizeRecipe(project);
-  if (!recipe) return null;
-  const lib = await recipeLib(project.root);
-  const beat = opts.beatMs !== undefined ? { beatMs: opts.beatMs } : {};
-  const written = opts.written ?? compileGraph(buildModel(project, graph), { ...beat, ...(opts.copyViews ? { copyViews: opts.copyViews } : {}) });
-  const compileOpts = { ...beat, copyViews: opts.copyViews ?? written.copyViews };
-  const writtenStages = new Map(written.steps.map(s => [s.key, s.stage]));
-  const out: SizePlayback = {
-    format: SIZE_PLAYBACK_FORMAT, dataset: project.dataset, graphRev: graph.rev,
-    about: "Generated by the join graph build (server/joins/sizes.ts): for each family, how every point of the written guide that the compiler places by the design rather than by its part's seat (a bench spot, a door's clear spot) moves at each offered size, from the compiler's own answers there. The Builder adds it at the size it shows. Do not edit: it is written again on every build.",
-    families: {},
-  };
-  for (const [family, fam] of Object.entries(recipe.families)) {
-    const ref = referenceSample(project, recipe, family);
-    if (!ref || !covered(graph.covers, ref)) continue;
-    const keep = new Set([...ref.occIds].map(id => 'occ|' + id)), problems = new Set<string>();
-    let referenceStages: string[] | undefined;
-    let copyIds: Map<string, string> | undefined;
-    let referenceTopology: { rows: string[]; points: string[] } | undefined;
-    const points = (samples: Sample[], play: Sample): Map<string, number[]> => {
-      const model = buildModel(project, graph, samples);
-      const played = model.samples[samples.indexOf(play)];
-      if (!played) throw new Error(`the ${play.label} sample was not expanded`);
-      const compiled = compileGraph({ ...model, samples: [played] }, { ...compileOpts, familyAlone: true });
-      for (const e of [...compiled.errors, ...compiled.untitled]) if (problems.size < 20) problems.add(`${play.label}: ${e.code} ${e.message}`);
-      const stages = (compiled.doc['seq'] as Json)['stageOrder'] as string[];
-      const stageIds = referenceStages ??= stages.map(id => compiled.steps.filter(s => s.stage === id).map(s => writtenStages.get(s.key)).find(s => s !== undefined) ?? id);
-      const stageNames = new Map(stages.map((id, i) => [id, stageIds[i] ?? id]));
-      copyIds ??= writtenCopyIds(compiled.doc, written.doc, stageNames, problems);
-      const pts = pointsOf(compiled.doc, keep, stageNames);
-      const topology = { rows: compiled.steps.map(s => JSON.stringify([s.key, s.join, s.kind, stages.indexOf(s.stage), s.beats])), points: [...pts.keys()].sort() };
-      if (!referenceTopology) referenceTopology = topology;
-      else if (JSON.stringify(topology) !== JSON.stringify(referenceTopology) && problems.size < 20) {
-        const kind = JSON.stringify(topology.rows) !== JSON.stringify(referenceTopology.rows) ? 'rows' : 'points';
-        const index = topology[kind].findIndex((v, i) => v !== referenceTopology?.[kind][i]);
-        const at = index < 0 ? topology[kind].length : index;
-        problems.add(`${play.label}: GUIDE_TOPOLOGY_CHANGED ${kind}[${at}] changed from ${referenceTopology[kind][at] ?? '(absent)'} to ${topology[kind][at] ?? '(absent)'}, which a size point table cannot express`);
-      }
-      return pts;
-    };
-    const base = points([ref], ref);
-    const keys = [...base.keys()];
-    const dims = Object.keys(fam.size);
-    const grid: Record<string, number[]> = {};
-    for (const d of dims) {
-      const decl = project.space.dimensions.find(x => x.id === d);
-      const values: number[] = [];
-      if (decl && decl.step > 0) for (let v = decl.min; v <= decl.max + 1e-9; v += decl.step) values.push(v);
-      grid[d] = values.length ? values : [fam.size[d] as number];
+const changesStep = (step: string, join: string, at: string, own: string): Problem => ({ code: 'SIZE_CHANGES_STEP', join, sample: at, message: `${step} plays other moves at ${at} than at ${own}: a size can move a part, it cannot change what a step does` });
+const shapeOf = (pages: readonly PlayedPage[]): string => JSON.stringify(pages.map(({ follows, legs }) => [follows, legs.map(({ parts, start, ms, turn }) => [[...parts], start, ms, !!turn])]));
+
+export class SizedPages {
+  readonly own: BuildPages;
+  private readonly at: readonly BuildPages[];
+  private readonly sizes: Sizes;
+  private readonly dims: readonly string[];
+  private readonly table: PartTable;
+  private readonly problems: Problem[];
+
+  constructor(own: BuildPages, at: readonly BuildPages[], sizes: Sizes, dims: readonly string[], table: PartTable, problems: Problem[]) {
+    this.own = own;
+    this.at = at;
+    this.sizes = sizes;
+    this.dims = dims;
+    this.table = table;
+    this.problems = problems;
+  }
+  get sm(): BuildPages['sm'] { return this.own.sm; }
+  appears(step: string): boolean { return this.own.appears(step); }
+  carryBack(steps: readonly PlayedPage[][]): void { this.own.carryBack(steps); }
+  laysOf(parts: PartSet): Map<string, PartSet> { return this.laid(this.own.laysOf(parts), this.at.map(build => build.laysOf(parts))); }
+
+  step(step: GuideStep): PlayedPage[] {
+    const pages = this.own.step(step), sized = this.at.map(build => build.step(step)), shape = shapeOf(pages), odd = sized.findIndex(own => shapeOf(own) !== shape);
+    if (odd >= 0) {
+      this.problems.push(changesStep(step.key, step.join, this.at[odd]?.sm.sample.label ?? '', this.sm.sample.label));
+      return pages;
     }
-    const counts = dims.map(d => (grid[d] as number[]).length);
-    const strides = dims.map((_, k) => counts.slice(k + 1).reduce((n, c) => n * c, 1));
-    const total = counts.reduce((n, c) => n * c, 1);
-    const change: [Float64Array, Float64Array, Float64Array][] = keys.map(() => [new Float64Array(total), new Float64Array(total), new Float64Array(total)]);
-    for (let flat = 0; flat < total; flat++) {
-      const size = Object.fromEntries(dims.map((d, k) => [d, (grid[d] as number[])[Math.floor(flat / (strides[k] as number)) % (counts[k] as number)] as number]));
-      const at = await recipeSample(project, recipe, family, size);
-      const p = points([ref, at], at);
-      keys.forEach((k, n) => {
-        const v = p.get(k);
-        const v0 = base.get(k) as number[];
-        const row = change[n];
-        if (row) for (const c of [0, 1, 2] as const) row[c][flat] = v ? r4((v[c] ?? 0) - (v0[c] ?? 0)) : 0;
-      });
-    }
-    const refIndex = dims.map(d => Math.max(0, (grid[d] as number[]).indexOf(fam.size[d] as number)));
-    const tableOf = (values: Float64Array): SizeTable => {
-      const used = dims.filter((_, k) => values.some((v, flat) => {
-        const i = Math.floor(flat / (strides[k] as number)) % (counts[k] as number);
-        return i + 1 < (counts[k] as number) && Math.abs(v - (values[flat + (strides[k] as number)] as number)) > 1e-6;
-      }));
-      const usedCounts = used.map(d => (grid[d] as number[]).length);
-      const n = usedCounts.reduce((a, c) => a * c, 1);
-      const sub: number[] = [];
-      for (let u = 0; u < n; u++) {
-        const idx = [...refIndex];
-        used.forEach((d, k) => {
-          idx[dims.indexOf(d)] = Math.floor(u / usedCounts.slice(k + 1).reduce((a, c) => a * c, 1)) % (usedCounts[k] as number);
-        });
-        sub.push(values[idx.reduce((s, i, k) => s + i * (strides[k] as number), 0)] as number);
-      }
-      return { dims: used, values: sub };
-    };
-    const moves: [SizeTable, SizeTable, SizeTable][] = [], moveIndex = new Map<string, number>();
-    const poses: Record<string, Record<string, number>> = {};
-    const pivots: Record<string, Record<string, number>> = {};
-    const tracks: FamilyPlayback['tracks'] = {};
-    const copies: NonNullable<FamilyPlayback['copies']> = {};
-    keys.forEach((k, n) => {
-      const comps = change[n] as Float64Array[];
-      if (comps.every(c => c.every(v => v === 0))) return;
-      const tables = comps.map(tableOf) as [SizeTable, SizeTable, SizeTable];
-      const sig = JSON.stringify(tables);
-      let m = moveIndex.get(sig);
-      if (m === undefined) {
-        m = moves.length;
-        moves.push(tables);
-        moveIndex.set(sig, m);
-      }
-      const [kind = '', a = '', b = '', c = ''] = k.split('\t');
-      if (kind === 'pose') (poses[a] ??= {})[b] = m;
-      else if (kind === 'pivot') (pivots[a] ??= {})[b] = m;
-      else if (kind === 'copy') {
-        const id = copyIds?.get(`${a}\t${b}`);
-        if (id !== undefined) ((copies[a] ??= {})[id] ??= {})[c as 'offset' | 'rowOffset'] = m;
-      }
-      else (tracks[a] ??= {})[b as 'from' | 'to' | 'pivot' | 'pivotPoint'] = m;
+    return pages.map((page, p) => {
+      const others = sized.map(own => own[p] as PlayedPage);
+      return { ...page, lay: this.laid(page.lay, others.map(({ lay }) => lay)), legs: page.legs.map((leg, i) => this.moved(leg, others.map(({ legs }) => legs[i] as Leg))) };
     });
-    let offGridMm = 0;
-    const moveOf = (k: string): number | undefined => {
-      const [kind = '', a = '', b = '', c = ''] = k.split('\t');
-      return kind === 'pose' ? poses[a]?.[b] : kind === 'pivot' ? pivots[a]?.[b] : kind === 'copy' ? copies[a]?.[copyIds?.get(`${a}\t${b}`) ?? '']?.[c as 'offset' | 'rowOffset'] : tracks[a]?.[b as 'from' | 'to' | 'pivot' | 'pivotPoint'];
-    };
-    for (const size of opts.offGrid ?? []) {
-      const at = await recipeSample(project, recipe, family, size);
-      const p = points([ref, at], at);
-      for (const k of keys) {
-        const v = p.get(k), v0 = base.get(k) as number[];
-        if (!v) continue;
-        const m = moveOf(k);
-        const c = m === undefined ? [0, 0, 0] : (moves[m] as SizeTable[]).map(t => lib.sizeTableAt(t, grid, size));
-        offGridMm = Math.max(offGridMm, Math.hypot(...[0, 1, 2].map(i => (v[i] ?? 0) - (v0[i] ?? 0) - (c[i] ?? 0))));
-      }
-    }
-    out.families[family] = { size: { ...fam.size }, grid, moves, poses, pivots, tracks, ...(Object.keys(copies).length ? { copies } : {}), offGridMm: r4(offGridMm), offGrid: opts.offGrid ?? [], problems: [...problems] };
   }
-  return out;
+  private moved(leg: Leg, at: readonly Leg[]): Leg {
+    const by = [this.shift(leg.from, at.map(own => own.from)), this.shift(leg.to, at.map(own => own.to)), this.shift(leg.about?.at, at.map(own => own.about?.at)), this.shift(leg.about?.point, at.map(own => own.about?.point))] as NonNullable<Leg['by']>;
+    return by.some(shift => shift !== null) ? { ...leg, by } : leg;
+  }
+  private shift(own: Vec | undefined, at: readonly (Vec | undefined)[]): number | null { return this.sizes.shift(this.dims, own, at); }
+  private laid(own: ReadonlyMap<string, PartSet>, at: readonly ReadonlyMap<string, PartSet>[]): Map<string, PartSet> {
+    const read = (lays: ReadonlyMap<string, PartSet>): Map<string, Lay> => new Map([...lays].flatMap(([text, parts]) => { const lay = JSON.parse(text) as Lay; return [...parts].map(part => [part, lay] as const); }));
+    const here = read(own), there = at.map(read), out = new Map<string, BitBuilder>();
+    for (const part of new Set([here, ...there].flatMap(lays => [...lays.keys()]))) {
+      const lay = here.get(part) ?? {}, others = there.map(lays => lays.get(part)), by = this.shift(lay.at ?? ZERO, others.map(other => other?.at ?? ZERO)), aboutBy = lay.turn ? (['at', 'point'] as const).map(spot => this.shift(lay.about?.[spot], others.map(other => other?.about?.[spot]))) as NonNullable<Lay['aboutBy']> : [];
+      into(out, JSON.stringify({ ...lay, ...(by === null ? {} : { by }), ...(aboutBy.some(shift => shift !== null) ? { aboutBy } : {}) }), () => new BitBuilder(undefined, this.table)).add(part);
+    }
+    return new Map([...out].map(([text, parts]) => [text, parts.freeze()]));
+  }
 }

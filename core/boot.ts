@@ -12,7 +12,7 @@ import { fetchGuide } from './guide-load.js';
 import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { readSizeDocumentsFor } from './size-documents.js';
+import { readSizeRecipeFor } from './size-documents.js';
 import { allPartners, currentBuild, generatorContext, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
 import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { occurrenceRegistryKey } from './util.js';
@@ -296,7 +296,7 @@ async function loadPartner(loader: BootLoader, id: string, code?: string): Promi
   ]);
   const [manifest = null, bindings, smartObjects = null, asset] = model ?? [], library = buildMeshLib(asset?.scene ?? new THREE.Group());
   if (asset) await overlayProjectMembers(library, ds.project, ds.base);
-  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizeDocumentsFor(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
+  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizeRecipeFor(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
   if (code && !alone) throw new Error(id + ' has no build ' + code);
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = asset || ds.generated ? buildShared(manifestParts(manifest), library, { id, registry }) : undefined;

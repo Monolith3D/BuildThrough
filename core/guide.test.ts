@@ -3,25 +3,26 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BuildGuide, GUIDE_FORMAT, readList, writeList, type Guide } from './guide.ts';
+import { BuildGuide, GUIDE_FORMAT, type Guide } from './guide.ts';
+import { readList, writeList } from './guide-lists.ts';
 
 // 0 frame, 1 motor (front pulley first), 2 motor (last), 3 long screw, 4 short screw, 5 a copy of the screw
 const guide: Guide = {
   format: GUIDE_FORMAT, rev: 1,
   parts: ['frame', ['motor', { drive: { front: 'need' } }], ['motor', { drive: { all: 'need' } }], 'long', 'short', 'tmpdup|more'],
   lists: [[0], [0, 1, 2], [1], [2], [0, -4], [3, 4], [5], [], [3]],
-  atoms: [], hidden: [], drawn: [], stages: [{ id: 's', label: 'Motors', entry: 0 }],
+  atoms: [], hidden: [], drawn: [], stages: [{ id: 's', label: 'Motors' }],
   carts: [{ id: 'mount', name: 'Mount', unit: true, at: [[0, 0, null], [2, 1, null], [3, 4, 'machine']] }],
-  copies: [{ id: 'more', of: 5, stage: 0, page: 3, copies: 1, offset: [0, 0, 9] }],
+  copies: [{ id: 'more', of: 5, page: 3, copies: 1, offset: [0, 0, 9] }],
   pages: [
     { id: 'look', stage: 0, title: 'The frame', ms: 500, lead: 0, shows: 0, moving: 7, work: 0 },
     { id: 'front', stage: 0, title: 'Motor in front', ms: 500, lead: 500, shows: 1, moving: 2, moves: [{ of: 2, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 0] }], lay: [{ of: 2, at: [0, 0, 20] }] },
     { id: 'all', stage: 0, title: 'Motor on every corner', ms: 500, lead: 500, shows: 1, moving: 3, moves: [{ of: 3, start: 0, ms: 500, from: [0, 0, 37], to: [0, 0, 5], by: [0, 0, null, null] }], lay: [{ of: 3, at: [0, 0, 37], by: 0 }] },
     { id: 'screw', stage: 0, title: 'Screws', ms: 500, lead: 500, shows: 4, moving: 5, moves: [{ of: 5, start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], how: { screw: true } }] },
   ],
-  shifts: [{ wide: 2 }],
+  sizes: { grid: { width: [200, 300] }, shifts: [[{ dims: [], values: [0] }, { dims: [], values: [0] }, { dims: ['width'], values: [0, 100] }]] },
 };
-const open = (drive: string, parts: string[], shift?: (by: Record<string, number>) => number[]) => new BuildGuide(guide, { config: { drive }, has: part => part === 'tmpdup|more' || parts.includes(part), ...(shift ? { shift } : {}) });
+const open = (drive: string, parts: string[], size?: Record<string, number>) => new BuildGuide(guide, { config: { drive }, has: part => part === 'tmpdup|more' || parts.includes(part), size });
 
 test('a build gets only the pages that have something of it', () => {
   assert.deepEqual(open('front', ['frame', 'motor', 'long']).pages.map(page => page.id), ['look', 'front', 'screw']);
@@ -52,7 +53,7 @@ test('a page that goes on from one the build skips starts a step of its own', ()
 });
 
 test('what the guide draws itself is there by its cells, not by the list of parts', () => {
-  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '', stage: 0 }], holds = (drive: string): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: () => false }).holds('belt|x');
+  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '' }], holds = (drive: string): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: () => false }).holds('belt|x');
   assert.deepEqual([holds('front'), holds('all')], [true, false]);
 });
 
@@ -69,10 +70,14 @@ test('a prepared unit is what it is once the page is done', () => {
   assert.deepEqual(build.carts(null), []);
 });
 
-test('a chosen size moves the spots that follow it', () => {
-  const page = open('all', ['frame', 'motor'], by => by['wide'] === 2 ? [0, 0, 100] : [0, 0, 0]).find('all');
-  assert.deepEqual(page?.start('motor').at, [0, 0, 137]);
-  assert.deepEqual(page?.end('motor').at, [0, 0, 105]);
+test('a chosen size moves the spots that follow it, also between two offered sizes', () => {
+  const at = (width?: number) => { const page = open('all', ['frame', 'motor'], width === undefined ? undefined : { width }).find('all'); return [page?.start('motor').at, page?.end('motor').at]; };
+  assert.deepEqual([at(), at(300), at(250)], [[[0, 0, 37], [0, 0, 5]], [[0, 0, 137], [0, 0, 105]], [[0, 0, 87], [0, 0, 55]]]);
+});
+
+test('a copy takes the size step of the build it is drawn in', () => {
+  const copy = { id: 'more', of: 5, page: 3, copies: 1, offset: [0, 0, 9] as [number, number, number], by: [[null, 0, { drive: { front: 'need' as const } }], [0, null, { drive: { all: 'need' as const } }]] as [number | null, number | null, { drive: Record<string, 'need'> }][] };
+  assert.deepEqual(['front', 'all'].map(drive => open(drive, ['frame'], { width: 300 }).copyShift(copy)), [[null, [0, 0, 100]], [[0, 0, 100], null]]);
 });
 
 test('lists are written short and read back the same', () => {

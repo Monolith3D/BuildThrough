@@ -1,6 +1,6 @@
 // Free camera turns an older graph stores ({r: [x,y,z,w]} that no gizmo click makes): they read and play as written,
 // so a released guide keeps playing, and they stand as VIEW_NOT_GIZMO findings naming the nearest gizmo views. No
-// write stores one (server/joins/views.ts writtenCamera), and the guide gate holds every effective view to the gizmo.
+// write stores one (server/joins/views.ts writtenCamera).
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {emptyGraph,normalizeCamera,normalizeJoin,normalizeVar} from '../../server/joins/model.ts';
@@ -8,8 +8,8 @@ import type {Problem} from '../../server/joins/model.ts';
 import type {Occurrence,Project,Sample} from '../../server/joins/project.ts';
 import {buildModel} from '../../server/joins/resolve.ts';
 import {compileGraph} from '../../server/joins/compile.ts';
-import {applyStepViews,coverTileProblems,presentationProblems,storedRuleBreakingViews,writtenCamera} from '../../server/joins/views.ts';
-import {checkCameras,gateContext} from '../../server/joins/gate.ts';
+import {coverTileProblems,presentationProblems,rowLooks,storedRuleBreakingViews,writtenCamera} from '../../server/joins/views.ts';
+import type {ViewRow} from '../../server/joins/views.ts';
 import {clickCell,gizmoView,gizmoViewName,nearestCoverViews,nearestGizmoViews,qaxis,qmul,viewLevel} from '../../core/gizmo-views.ts';
 import type {Quat} from '../../core/gizmo-views.ts';
 import type {Vec3} from '../../server/joins/vec.ts';
@@ -30,15 +30,12 @@ function fixture(view:unknown={r:saved},reason:string|undefined='Look along the 
 test('a stored free turn reads and plays as written, and stands as a finding naming the nearest gizmo views',()=>{
   assert.equal(gizmoViewName(saved),null);assert.equal(viewLevel(saved).level,true);
   const {problems,g,project}=fixture();assert.deepEqual(problems,[]);
-  const model=buildModel(project,g),out=compileGraph(model);
-  const seq=out.doc['seq'] as {steps:{views?:Record<string,{r:number[]}>}[]};assert.deepEqual(seq.steps[0]?.views?.['0']?.r,saved,'played as written: a released guide is unchanged');
+  assert.deepEqual(compileGraph(buildModel(project,g)).guide.pages[0]?.view?.r,saved,'played as written: a released guide is unchanged');
   const found=presentationProblems(g).filter(p=>p.code==='VIEW_NOT_GIZMO');
   assert.equal(found.length,1);assert.equal(found[0]?.join,'fit');assert.equal(found[0]?.warning,undefined,'a standing finding, not a warning');
   const nearest=nearestGizmoViews(saved).map(v=>v.name);
   assert.deepEqual(found[0]?.alternatives,nearest);assert.match(String(found[0]?.message),new RegExp(`Nearest: ${String(nearest[0]).replace(/[+()]/g,'\\$&')}`));
   assert.deepEqual([...storedRuleBreakingViews(g).keys()],['presentation.steps.fit.camera.view']);
-  // The gate holds every effective view to the gizmo: an authored free turn is no exception.
-  assert.ok(checkCameras(gateContext(out.doc,g,{model})).some(p=>p.code==='VIEW_NOT_GIZMO'));
 });
 
 test('a stored turn that is a gizmo view stands no finding, a leaning free turn also warns, and covers and heads are judged too',()=>{
@@ -79,52 +76,44 @@ test('a write stores only gizmo views: a quaternion that is one by its name, a f
   assert.match(String(vars[0]?.message),/Nearest gizmo views: /);
 });
 
+const row=(id:string,camera?:Record<string,unknown>,stage='one'):ViewRow=>({id,stage,label:stage,join:{id},follower:false,camera});
+const looked=(...rows:ViewRow[])=>{const {looks,problems}=rowLooks(rows);return {problems,view:(id:string)=>{const at=rows.findIndex(own=>own.id===id),view=looks[at]?.view;assert.ok(view,id);return {...view,z:view.z??1};}};};
+
 test('links land on gizmo views: a mirrored gizmo source names the mirrored gizmo view, a free source carries its finding',()=>{
-  const entry=(key:string,camera?:Record<string,unknown>)=>({step:{key,stageId:'bench'} as Record<string,unknown>,join:{id:key},follower:false,camera});
   for(const view of ['FRONT+RIGHT+TOP','FRONT+LEFT','BACK+RIGHT+TOP','TOP@R90']){
-    const entries=[entry('source',{view}),entry('mirror',{orientationLink:{join:'source',transform:'mirror-yz'},zoom:1.2})];
-    const problems=applyStepViews(entries);
+    const {problems,view:seen}=looked(row('source',{view}),row('mirror',{orientationLink:{join:'source',transform:'mirror-yz'},zoom:1.2}));
     assert.deepEqual(problems.filter(p=>p.code==='VIEW_NOT_GIZMO'),[],view);
-    const r=(entries[1]?.step['views'] as Record<string,{r:Quat}>|undefined)?.['0']?.r;
-    assert.ok(r&&gizmoViewName(r),`${view}: the mirrored view is a gizmo view`);
+    assert.ok(gizmoViewName(seen('mirror')),`${view}: the mirrored view is a gizmo view`);
   }
-  const entries=[entry('source',{view:{r:saved}}),entry('exact',{orientationLink:{join:'source',transform:'identity'},zoom:1.1})];
-  const problems=applyStepViews(entries);
+  const {problems,view}=looked(row('source',{view:{r:saved}}),row('exact',{orientationLink:{join:'source',transform:'identity'},zoom:1.1}));
   assert.ok(problems.some(p=>p.code==='VIEW_NOT_GIZMO'&&p.join==='exact'&&/follows the view of source/.test(p.message)));
-  assert.deepEqual((entries[1]?.step['views'] as Record<string,{r:Quat}>|undefined)?.['0']?.r,saved,'played as written');
+  assert.deepEqual(view('exact').r,saved,'played as written');
 });
 
 test('direction, zoom and a failed link: each value carries on by itself in its stage',()=>{
-  type View={r:Quat;z:number};
-  const entry=(key:string,stageId:string,camera?:Record<string,unknown>)=>({step:{key,stageId} as Record<string,unknown>,join:{id:key},follower:false,camera});
-  const entries=[entry('close','one',{view:'FRONT+RIGHT+TOP',zoom:1.75}),entry('turned','one',{view:'FRONT+LEFT'}),entry('blank','one'),entry('nearer','one',{zoom:0.6}),entry('again','one',{view:'FRONT+TOP'}),
-    entry('opens','two',{view:'FRONT+TOP'}),entry('linked','two',{orientationLink:{join:'close',transform:'identity'}}),
-    entry('lost','three',{orientationLink:{join:'nowhere',transform:'identity'},cover:{zoom:0.65}})];
-  const problems=applyStepViews(entries);
-  const view=(key:string)=>(entries.find(e=>e.step['key']===key)?.step['views'] as Record<string,View>|undefined)?.['0'];
+  const link=(join:string,transform='identity')=>({orientationLink:{join,transform}}),r=(name:string)=>gizmoView(name);
+  const {problems,view}=looked(row('close',{view:'FRONT+RIGHT+TOP',zoom:1.75}),row('turned',{view:'FRONT+LEFT'}),row('blank'),row('nearer',{zoom:0.6}),row('again',{view:'FRONT+TOP'}),
+    row('opens',{view:'FRONT+TOP'},'two'),row('linked',link('close'),'two'),row('lost',{...link('nowhere'),cover:{zoom:0.65}},'three'));
   // A direction written without a zoom keeps the zoom before it in its stage, a zoom written alone keeps the direction.
-  assert.deepEqual([view('close')?.z,view('turned')?.z,view('blank'),view('nearer')?.z,view('again')?.z],[1.75,1.75,undefined,0.6,0.6]);
-  assert.deepEqual(view('nearer')?.r,view('turned')?.r);
+  assert.deepEqual(['close','turned','blank','nearer','again'].map(id=>view(id).z),[1.75,1.75,1.75,0.6,0.6]);
+  assert.deepEqual([view('blank').r,view('nearer').r],[r('FRONT+LEFT'),r('FRONT+LEFT')]);
   // A stage starts over: a direction alone opens at zoom 1. A link plays its source's direction and zoom.
-  assert.equal(view('opens')?.z,1);
-  assert.deepEqual(entries[6]?.step['orientationLink'],{stepKey:'close',transform:'identity'});
+  assert.equal(view('opens').z,1);
+  assert.deepEqual(view('linked'),view('close'));
   // A link plays the zoom its source plays, a carried one too, and the step after it carries that zoom on.
-  const carried=[entry('close','one',{view:'FRONT+RIGHT+TOP',zoom:1.75}),entry('turned','one',{view:'FRONT+LEFT'}),entry('same','two',{orientationLink:{join:'turned',transform:'identity'},heads:{}}),entry('after','two',{view:'FRONT+TOP'})];
-  assert.deepEqual(applyStepViews(carried),[]);
-  assert.equal((carried[3]?.step['views'] as Record<string,View>|undefined)?.['0']?.z,1.75);
+  const source=(stage:string)=>[row('close',{view:'FRONT+RIGHT+TOP',zoom:1.75},stage),row('turned',{view:'FRONT+LEFT'},stage)],same=(stage:string)=>[row('same',link('turned'),stage),row('after',{view:'FRONT+TOP'},stage)];
   // The same where the link comes first in play order and its source later.
-  const ahead=[entry('same','one',{orientationLink:{join:'turned',transform:'identity'},heads:{}}),entry('after','one',{view:'FRONT+TOP'}),entry('close','two',{view:'FRONT+RIGHT+TOP',zoom:1.75}),entry('turned','two',{view:'FRONT+LEFT'})];
-  assert.deepEqual(applyStepViews(ahead),[]);
-  assert.equal((ahead[1]?.step['views'] as Record<string,View>|undefined)?.['0']?.z,1.75);
+  for(const rows of [[...source('one'),...same('two')],[...same('one'),...source('two')]]){
+    const linked=looked(...rows);
+    assert.deepEqual([linked.problems,linked.view('after').z],[[],1.75]);
+  }
   // A mirror the gizmo does not make is no link: its step carries on, and its source keeps the zoom it carries on itself.
-  const odd=[entry('close','one',{view:'FRONT',zoom:1.75}),entry('bent','one',{orientationLink:{join:'level',transform:'mirror-yz'},heads:{}}),entry('level','one',{view:'HOME'})];
-  assert.deepEqual(applyStepViews(odd).map(p=>[p.code,p.join]),[['CAMERA_LINK_INVALID','bent']]);
-  assert.deepEqual([odd[1]?.step['views'],(odd[2]?.step['views'] as Record<string,View>|undefined)?.['0']?.z],[undefined,1.75]);
-  // A link that cannot be followed is told, and its step is one without a direction: it opens its stage from home, so
-  // its zoom-only cover has a direction to be seen from.
+  const odd=looked(row('close',{view:'FRONT',zoom:1.75}),row('bent',link('level','mirror-yz')),row('level',{view:'HOME'}));
+  assert.deepEqual(odd.problems.map(p=>[p.code,p.join]),[['CAMERA_LINK_INVALID','bent']]);
+  assert.deepEqual([odd.view('bent'),odd.view('level').z],[odd.view('close'),1.75]);
+  // A link that cannot be followed is told, and its step is one without a direction: it opens its stage from home.
   assert.deepEqual(problems.map(p=>[p.code,p.join]),[['CAMERA_LINK_INVALID','lost']]);
-  assert.deepEqual(view('lost'),{r:gizmoView('HOME'),f:0,z:1} as unknown as View);
-  assert.equal((entries[7]?.step['cover'] as {views?:Record<string,View>}|undefined)?.views?.['0']?.z,0.65);
+  assert.deepEqual(view('lost'),{r:r('HOME'),z:1});
 });
 
 test('a stage cover is seen square: a write refuses any other, a stored one and a played tile stand as COVER_NOT_SQUARE',()=>{
@@ -150,16 +139,12 @@ test('a stage cover is seen square: a write refuses any other, a stored one and 
   assert.equal(found.length,1);assert.equal(found[0]?.join,'fit');assert.equal(found[0]?.warning,undefined);
   assert.deepEqual([...storedRuleBreakingViews(stored.g).keys()],['presentation.steps.fit.camera.cover.view']);
   // The tile a compiled guide plays: its cover's view, else the step's view, home where it has none.
-  const tile=(cover:unknown,views:unknown)=>({seq:{stageTimelines:{s:{label:'Stage'}},steps:[{key:'js_fit',stageId:'s',isStageThumbnail:true,...(views?{views}:{}),...(cover?{cover:{views:cover}}:{})}]}});
-  const joinOf=new Map([['js_fit','fit']]);
-  const at=(name:string)=>({'0':{r:gizmoView(name),f:0,z:1}});
-  assert.deepEqual(coverTileProblems(tile(at('FRONT+TOP'),at('FRONT+RIGHT+TOP')),joinOf,new Set()),[]);
-  assert.deepEqual(coverTileProblems(tile(null,at('RIGHT')),joinOf,new Set()),[]);
-  const played=coverTileProblems(tile(null,at('FRONT+RIGHT+TOP')),joinOf,new Set());
-  assert.deepEqual(played.map(p=>[p.code,p.join]),[['COVER_NOT_SQUARE','fit']]);assert.match(played[0]?.message??'',/the stage tile of "Stage" \(js_fit\) shows "FRONT\+RIGHT\+TOP"/);
-  assert.equal(coverTileProblems(tile(null,null),joinOf,new Set()).length,1,'home is a corner view');
-  assert.deepEqual(coverTileProblems(tile(at('FRONT+LEFT'),null),joinOf,new Set(['fit'])),[],'an authored cover view is judged on the graph, once');
-  // The guide gate holds every stage tile to the cover rule.
-  const model=buildModel(stored.project,stored.g),out=compileGraph(model);
-  assert.ok(checkCameras(gateContext(out.doc,stored.g,{model})).some(p=>p.code==='COVER_NOT_SQUARE'));
+  const tile=(name:string|undefined,authored:string[]=[])=>coverTileProblems([{id:'js_fit',join:'fit',stage:'Stage',view:name===undefined?undefined:{r:gizmoView(name) as Quat}}],new Set(authored));
+  assert.deepEqual([tile('FRONT+TOP'),tile('RIGHT')],[[],[]]);
+  const [played]=tile('FRONT+RIGHT+TOP');
+  assert.deepEqual([played?.code,played?.join],['COVER_NOT_SQUARE','fit']);assert.match(played?.message??'',/the stage tile of "Stage" \(js_fit\) shows "FRONT\+RIGHT\+TOP"/);
+  assert.deepEqual(tile('FRONT+LEFT',['fit']),[],'an authored cover view is judged on the graph, once');
+  // Every stage tile of a guide is held to the rule, one seen from its step's own corner view too.
+  step.camera=normalizeCamera({view:'FRONT+RIGHT+TOP',reason,cover:{}},'fit',stored.problems);
+  assert.ok(compileGraph(buildModel(stored.project,stored.g)).errors.some(p=>p.code==='COVER_NOT_SQUARE'));
 });

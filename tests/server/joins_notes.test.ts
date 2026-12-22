@@ -17,7 +17,7 @@ process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'output');
 const store = await import('../../server/joins/store.ts');
 const { handle } = await import('../../server/joins/api.ts');
 const { boundaryFileHits, LOCAL_NOTES_NAMES } = await import('../../scripts/check_repository.ts');
-const { MISSING_NOTE, NOTES_FILE, commitGraph, readGraph, readGraphFile, storePaths } = store;
+const { MISSING_NOTE, NOTES_FILE, commitGraph, readGraph, storePaths } = store;
 type Graph = ReturnType<typeof readGraph>;
 
 /** The value, failing the test when it is absent. */
@@ -95,7 +95,6 @@ test('a split graph is committable, its notes are beside it, and it merges back 
   const notesText = fs.readFileSync(paths.notes, 'utf8');
   for (const note of noteTexts) assert.ok(notesText.includes(note), `the notes file holds ${note}`);
   assert.equal(JSON.stringify(readGraph('roundtrip')), JSON.stringify(combined('roundtrip')), 'merged back, it reads identically, key order included');
-  assert.equal(JSON.stringify(readGraphFile(paths.graph)), JSON.stringify(combined('roundtrip')), 'a graph file read by path merges its notes too');
 });
 
 test('without the notes file (a fresh clone) the graph loads and every note reads as not recorded', () => {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { readGlb } from '../glb.ts';
 import { manifestObjects, manifestParts, objectMesh } from '../studio_geometry_meshes.ts';
+import type { Guide } from '../../core/guide.ts';
 import type { CameraRig } from '../frames/camera_path.ts';
 import type { Project } from './project.ts';
 import { sourceFile } from '../project_files.ts';
@@ -68,7 +69,7 @@ export interface PlaybackRig {
   close: () => void
 }
 
-export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>, doc: Record<string, unknown>, opts: { requireLib?: boolean; requireLibrary?: boolean } = {}): Promise<PlaybackRig | null> {
+export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>, guide: Guide, opts: { requireLib?: boolean; requireLibrary?: boolean } = {}): Promise<PlaybackRig | null> {
   const { matrixFileOf, registryRow, BUILDER_ROOT } = await import('./project.ts');
   const row = registryRow(project.dataset, project.root);
   if (!row.manifest || ((opts.requireLib || opts.requireLibrary) && !row.lib)) return null;
@@ -82,6 +83,6 @@ export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>
   const library = row.lib ? geometryMeshes(project, row.manifest, row.lib) : null;
   if (opts.requireLibrary && !library) return null;
   const pathTool = await import('../frames/camera_path.ts');
-  const rig = await pathTool.cameraRig(BUILDER_ROOT, project.root, project.dataset, doc);
+  const rig = await pathTool.cameraRig(BUILDER_ROOT, project.root, project.dataset, guide);
   return { rig, library, rigCode, rigCodes, close: () => { rig.close(); } };
 }

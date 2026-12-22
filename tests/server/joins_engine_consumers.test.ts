@@ -6,10 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { withGeometryEngine } from '../../server/joins/engine.ts';
 import { memoryEngine } from './joins_memory_engine.ts';
-import { emptyGraph } from '../../server/joins/model.ts';
 import { loadProject } from '../../server/joins/project.ts';
-import { gateFile } from '../../server/joins/gate.ts';
-import { proofInputIdentity } from '../../server/joins/api.ts';
+import { proofInputIdentity } from '../../server/joins/inputs.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-engine-consumers-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -17,26 +15,6 @@ process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 for (const key of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[key];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
-
-test('an external guide owner is admitted through its own proof reader', async () => {
-  const owner = path.join(root, 'external-owner'), modules = path.join(owner, 'server/joins');
-  fs.mkdirSync(modules, { recursive: true });
-  fs.mkdirSync(path.join(owner, 'core'));
-  fs.writeFileSync(path.join(owner, 'core/datasets.registry.json'), JSON.stringify({datasets:{owner:{base:'variants/projects/owner'}}}));
-  const project = { dataset: 'owner', root: owner, projectId: 'owner', space: {axes:[],dimensions:[]}, checkSamples: new Map() };
-  const shared = `export const project=${JSON.stringify({...project,checkSamples:undefined})};project.checkSamples=new Map();\nexport const sample={label:'one'};`;
-  fs.writeFileSync(path.join(modules, 'project.ts'), shared + '\nexport const loadProject=async()=>project;');
-  fs.writeFileSync(path.join(modules, 'resolve.ts'), "import {project,sample} from './project.ts';export const buildModel=()=>({project,samples:[{sample}],walk:[]});");
-  fs.writeFileSync(path.join(modules, 'geometry.ts'), "export const proofOf=()=>[{checkedAt:'one',joins:[{join:'install',status:'proven',identity:'proof',motionKeys:['motion']},{join:'legacy',status:'floating',identity:'old',motionKeys:[]}]}];");
-  fs.writeFileSync(path.join(modules, 'proof.ts'), 'export const proofQueue=()=>({unchecked:new Map(),pending:[],running:false});');
-  const doc = { format:'monolith-sequence-doc-v2', dataset:'owner', seq:{steps:[],groups:[],stageOrder:[],stageTimelines:{}} };
-  const sequenceFile = path.join(owner, 'sequence.json'), graphFile = path.join(owner, 'graph.json');
-  fs.writeFileSync(sequenceFile, JSON.stringify(doc));
-  fs.writeFileSync(graphFile, JSON.stringify(emptyGraph('owner')));
-  const report = await gateFile(sequenceFile, graphFile);
-  // An owner from before the support check was removed still answers floating for a proven motion.
-  assert.deepEqual(report.support.map(row => [row.join, row.status, row.identity]), [['install', 'proven', 'proof'], ['legacy', 'proven', 'old']]);
-});
 
 for (const changed of ['adapter', 'adapter#path'] as const) test(`proof input identity pins ${changed} code`, async () => {
   const project = await loadProject('enclosure'), owner = path.join(root, `code-owner-${changed}`);

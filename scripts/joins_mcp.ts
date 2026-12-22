@@ -178,7 +178,7 @@ const TOOLS: ToolSpec[] = [
     'set-teaching': ['id', 'teaching'], 'set-presentation': ['presentation'], batch: ['ops'],
   }, ['id'])),
   toolSpec('joins_verify', true,
-    'Read-only checks: check (OCCT sweeps, cached, propose), invariants (6), gate (invariants, compile, copy, rules), report, compile (dry-run lint, FASTENER_APPROACH_UNEVEN, refuses write:true).', {
+    'Read-only checks: check (OCCT sweeps, cached, propose), invariants (6), gate (compile, invariants, collisions), report, compile (dry-run lint, FASTENER_APPROACH_UNEVEN, refuses write:true).', {
     mode: str('Mode', { enum: [...VERIFY_MODES] }), dataset, config, scope,
     join: str('check join id'), joins: arr('check join ids', STR_ITEM), chapter: str('check chapter'),
     propose: arr('check hypothetical writes', OBJ_ITEM), geometry: bool('check: false skips sweeps'), force: bool('check: ignore cache'),
@@ -201,7 +201,6 @@ const TOOLS: ToolSpec[] = [
     `Compile graph to ${SEQUENCE_DOCUMENT} (auto-adopts first build, proof/gate scoped). storeOnly:true writes store copy only.`, {
     dataset, scope,
     expectedRev: num('Graph rev (ignored when storeOnly:true)'),
-    sizes: bool('Build size_playback.json (default true, storeOnly:true defaults false)'),
     storeOnly: bool('Store copy only'), arrivals: bool('storeOnly:true: false skips arrival lint'),
   }, ['dataset'], [
     { properties: { storeOnly: { const: false } }, required: ['expectedRev'] },

@@ -9,6 +9,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { must } from '../../server/checked.ts';
+import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
+import type { GraphModel } from '../../server/joins/resolve.ts';
+import { openAt, openGuide } from './opened_guide.support.ts';
 
 const REPO = path.resolve(import.meta.dirname, '../..');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-round6-'));
@@ -40,16 +44,12 @@ const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Jso
 const add = async (join: Json): Promise<void> => { const r = await write({ op: 'add', join }); assert.equal(r.ok, true, why(r)); };
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-async function compiled(): Promise<{ doc: Json; errors: Json[]; graph: Json; model: Json }> {
+async function compiled(): Promise<CompileResult & { model: GraphModel }> {
   const { loadProject } = await import('../../server/joins/project.ts');
   const { readGraph } = await import('../../server/joins/store.ts');
   const { buildModel } = await import('../../server/joins/resolve.ts');
-  const { compileGraph } = await import('../../server/joins/compile.ts');
-  const graph = readGraph('enclosure');
-  const model = buildModel(await loadProject('enclosure'), graph);
-  const c = compileGraph(model, { beatMs: 500 });
-  const doc = { ...c.doc, seq: { ...c.doc['seq'] as Json, authority: { ...(c.doc['seq'] as Json)['authority'], joinGraphRev: graph.rev } } };
-  return { doc, errors: c.errors as Json[], graph: graph as unknown as Json, model: model as unknown as Json };
+  const model = buildModel(await loadProject('enclosure'), readGraph('enclosure'));
+  return { ...compileGraph(model), model };
 }
 
 test('1a: the MCP server starts and lists the gate', async () => {
@@ -81,15 +81,12 @@ test('1b: the gate op answers each rule for the graph as it is, on the API and t
   scenario('gate');
   // The rear sheet comes off the rest of the machine, the frame staying in it.
   await add({ id: 'rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '+y', distance: 30 } }] });
-  const { GATE_RULES } = await import('../../server/joins/gate.ts');
   const answer = await handle({ op: 'gate', dataset: 'enclosure' }) as Json;
   assert.equal(answer['ok'], true, why(answer));
   assert.equal(answer['rev'], rev);
-  // The six invariants first, on the graph itself, then the compiled guide's rules.
+  // The six invariants on the graph itself, what the compiled guide shows, and where the measured motion stands.
   assert.deepEqual(Object.keys(answer['invariants'].invariants), ['1', '2', '3', '4', '5', '6']);
-  assert.deepEqual(Object.keys(answer['gate'].rules).sort(), [...GATE_RULES].sort());
-  assert.equal(typeof answer['admitted'], 'boolean');
-  assert.equal(answer['copy'].ok, true, JSON.stringify(answer['copy']).slice(0, 400));
+  assert.deepEqual([answer['findings'].ok, answer['physical'].status, answer['admitted']], [true, 'incomplete', false], JSON.stringify(answer['findings']).slice(0, 400));
   // Nothing is written by a gate.
   assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'sequence.json')));
   assert.ok((await handle({ op: 'ops' }) as Json)['ops'].read.includes('gate'));
@@ -127,9 +124,9 @@ test('1c: a step that does nothing at a configuration shows what is installed in
   // Split verticals: a fixed-frame join. At FL it works on nothing.
   await add({ id: 'fi_only', chapter: 'Fit', base: { part: { name: 'FI_*_upright_a_x6' } }, inputs: [{ part: { name: 'FI_*_upright_b_x6' }, how: { kind: 'place', dir: 'outward', distance: 20 } }] });
   const { model } = await compiled();
-  for (const sm of model.samples as Json[]) {
-    const state = sm.states.get('js_fi_only');
-    const rearState = sm.states.get('js_rear');
+  for (const sm of model.samples) {
+    const state = must(sm.states.get('js_fi_only'), 'its state');
+    const rearState = must(sm.states.get('js_rear'), 'the state of the panel');
     if (sm.nodes.get('fi_only')?.exists) { assert.ok(state.played, `${sm.sample.label}: the fixed-frame family plays it`); continue; }
     assert.equal(state.played, null, `${sm.sample.label}: nothing is played`);
     // In place, everything installed so far stays: the frame and the rear panel, and nothing of the other family.
@@ -159,9 +156,8 @@ test('1d: a reads worker that ends under a read refuses it with READS_WORKER_GON
   }
 });
 
-test('practice 8: bridges reveal and hide only, every part shown at a step start stands where its checks had it', async () => {
-  scenario('bridges');
-  const { bridgeMotion } = await import('./joins_scene_poses.ts');
+test('practice 8: every part shown when a step starts stands where its checks had it', async () => {
+  scenario('stands');
   // Corners prepared on the bench (the first taught, the rest shown done), arriving into the rear panel in the next
   // chapter, the panel installed in the frame in the last, then its foam fitted in place.
   await add({ id: 'frame', verb: 'reference', chapter: 'Fit', parts: [{ name: 'HFSB5-2020-*', in: '*_Frame' }] });
@@ -169,26 +165,21 @@ test('practice 8: bridges reveal and hide only, every part shown at a step start
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep', how: { kind: 'place', dir: '+y', distance: 20 } }] });
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'frame' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 40 } }] });
   await add({ id: 'tape', chapter: 'Fit', base: { result: 'fit' }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] });
-  const { doc, errors, graph, model } = await compiled();
-  assert.deepEqual(errors.filter(e => e.code !== 'UNCHECKED_PLAYBACK'), [], JSON.stringify(errors).slice(0, 400));
-  const played = await bridgeMotion(doc, model as never);
-  assert.equal(played.bridgeTracks, 0);
-  assert.ok(played.looked > 0 && played.steps >= 4, JSON.stringify(played).slice(0, 200));
-  assert.deepEqual(played.mismatches.slice(0, 3).map(m => JSON.stringify(m)), []);
-  const { gateGuide } = await import('../../server/joins/gate.ts');
-  const clean = gateGuide(doc, graph as never, { model: model as never });
-  assert.deepEqual(clean.failures.filter((f: Json) => f.rule === 'offsets' || f.rule === 'timing').map((f: Json) => f.code), []);
-  // Negative controls: a part shown somewhere no step moved it, and a move carried by a bridge, are refused.
-  const tampered = JSON.parse(JSON.stringify(doc)) as Json;
-  const fitStage = tampered.seq.stageTimelines[tampered.seq.stageOrder[2]];
-  const shown = fitStage.initial.visible.find((k: string) => k.startsWith('occ|'));
-  fitStage.initial.pose[shown] = [0, 0, 55];
-  const moved = gateGuide(tampered, graph as never, { model: model as never });
-  assert.ok(moved.failures.some((f: Json) => f.code === 'PART_NOT_WHERE_CHECKED' && f.part === shown), JSON.stringify(moved.failures.map((f: Json) => f.code)).slice(0, 300));
-  const bridged = JSON.parse(JSON.stringify(doc)) as Json;
-  const seg = bridged.seq.stageTimelines[bridged.seq.stageOrder[2]].segments[0];
-  seg.bridgeBefore.tracks = [{ ...seg.tracks[0] }];
-  assert.ok(gateGuide(bridged, graph as never, { model: model as never }).failures.some((f: Json) => f.code === 'BRIDGE_MOTION'));
+  const { guide, errors, model } = await compiled();
+  assert.deepEqual(errors, []);
+  let looked = 0;
+  for (const sm of model.samples.filter(own => own.sample.stored)) {
+    const open = openAt(guide, model, sm.sample.label);
+    for (const join of model.walk) {
+      const page = open.find(`js_${join}`);
+      for (const key of page?.shows.filter(part => part.startsWith('occ|') && !page.moving.includes(part)) ?? []) {
+        const part = key.slice(4), checked = sm.posesBefore.get(join)?.get(part) ?? sm.initialPose(part), shown = page?.start(key).at ?? [];
+        assert.ok(checked.every((v, i) => Math.abs(v - (shown[i] ?? 0)) < 1e-3), `${sm.sample.label} ${join} ${part}: shown at ${shown.join()}, checked at ${checked.join()}`);
+        looked++;
+      }
+    }
+  }
+  assert.ok(looked > 100, String(looked));
 });
 
 test('practice 16: the brief gives a result its whole inherited membership by occurrence id', async () => {
@@ -258,19 +249,17 @@ test('omit (F10, R6): a dataset declares duplicate representations it leaves out
   // One revision compiles once in a process: its guide is kept, and the answer is the same.
   const again = await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json;
   const timeless = ({ ms: _ms, ...rest }: Json): Json => rest;
-  const kept = (a: Json): unknown => (a['ms'] as Record<string, unknown>)['kept'];
-  assert.ok(kept(again) !== undefined && kept(compiledNow) === undefined, JSON.stringify([compiledNow['ms'], again['ms']]));
+  const worked = (a: Json): boolean => 'compile' in a['ms'];
+  assert.deepEqual([worked(compiledNow), worked(again)], [true, false]);
   assert.deepEqual(timeless(again), timeless(compiledNow));
-  const { doc } = await compiled();
-  const group = doc.seq.groups.find((g: Json) => g.cfgExclude === true);
-  assert.ok(group && group.members.length === 35, JSON.stringify(group).slice(0, 200));
-  const shown = new Set<string>(Object.values(doc.seq.stageTimelines).flatMap((st: any) => [...st.initial.visible, ...st.segments.flatMap((g: Json) => [...g.visibility.reveal, ...g.bridgeBefore.visibility.reveal])]));
-  for (const k of group.members) assert.ok(!shown.has(k), `${k} never appears`);
+  const { guide } = await compiled(), open = openGuide(guide), hidden = guide.hidden.flatMap(({ of }) => open.parts(of));
+  assert.equal(hidden.length, 35);
+  for (const page of open.pages) assert.ok(!page.shows.some(part => hidden.includes(part)), `${page.id} shows none of them`);
   // Removed, they count as missing again.
   const removed = await handle({ op: 'remove-omission', dataset: 'enclosure', expectedRev: 1, component: '*_bond_tape_rails_*' }) as Json;
   assert.equal(removed['ok'], true, why(removed));
   assert.equal(row(await handle({ op: 'report', dataset: 'enclosure', config: FL }) as Json, FL).missing, was.missing);
-  assert.equal(((await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json)['ms'] as Record<string, unknown>)['kept'], undefined, 'changed project inputs compile the guide again');
+  assert.ok(worked(await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json), 'changed project inputs compile the guide again');
 });
 
 test('omit: a compound belt body the CAD draws beside a registered smart belt is declared as its duplicate', async () => {
@@ -286,25 +275,6 @@ test('omit: a compound belt body the CAD draws beside a registered smart belt is
   const { omission, rev } = declare(['smart:p/xy-belt-upper-v1', 'smart:p/xy-belt-lower-v1']);
   assert.equal(rev, 1);
   assert.deepEqual([omission.components, omission.duplicateComponents, omission.occurrences], [['XY_belt_pair'], [], 1]);
-});
-
-test('a compiled guide ships the ground face without its reason, and the gate reads the reason from the graph', async () => {
-  scenario('ground');
-  await add({ id: 'frame', verb: 'reference', chapter: 'Fit', parts: [{ name: 'HFSB5-2020-*', in: '*_Frame' }] });
-  await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, rests: { face: 'BACK', reason: 'the sheet lies flat on the bench' }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] });
-  assert.equal((await write({ op: 'set-camera', id: 'rear', camera: { reason: 'The view this test fixes', view: 'FRONT' } })).ok, true);
-  await add({ id: 'fit', chapter: 'Fit', base: { result: 'frame' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 40 } }] });
-  const { doc, graph, model } = await compiled();
-  const view = doc.seq.steps.find((s: Json) => s.key === 'js_rear').views['0'];
-  assert.deepEqual(view.ground, { face: 'BACK' });
-  const { boundaryDataHits } = await import('../../scripts/check_repository.ts');
-  assert.deepEqual(boundaryDataHits('variants/_sequence/enclosure.json', JSON.stringify(doc)), []);
-  const { gateGuide } = await import('../../server/joins/gate.ts');
-  assert.deepEqual(gateGuide(doc, graph as never, { model: model as never }).failures.filter((f: Json) => f.rule === 'cameras').map((f: Json) => f.code), []);
-  // Without the graph's reason the ground is unexplained.
-  const bare = JSON.parse(JSON.stringify(graph)) as Json;
-  bare.joins.find((j: Json) => j.id === 'rear').rests.reason = '';
-  assert.ok(gateGuide(doc, bare as never, { model: model as never }).failures.some((f: Json) => f.code === 'GROUND_REASON_MISSING'));
 });
 
 test('a checks OCCT worker that ends under a request answers it unchecked, never crashing node', async () => {

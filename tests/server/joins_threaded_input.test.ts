@@ -1,182 +1,136 @@
+// A part with no head that its author says is threaded onto another part: it turns onto that part and no other.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
-import type { Problem } from '../../server/joins/model.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
-import type { Project, Occurrence, Sample, Seat } from '../../server/joins/project.ts';
-import { type FaceGroup, type Library, type PartMesh } from '../../server/joins/faces.ts';
-import { metricThread, threadMeeting } from '../../server/joins/threads.ts';
-import { boxCenter } from '../../server/joins/vec.ts';
-import type { Box, Vec3 } from '../../server/joins/vec.ts';
-import { IDENTITY } from '../../server/joins/working.ts';
-import { testing } from '../../server/joins/geometry.ts';
-import type { Catalog } from '../../server/joins/engine.ts';
-import { compileGraph } from '../../server/joins/compile.ts';
-import { checkPhases } from '../../server/joins/operations.ts';
+import { Quaternion, Vector3 } from 'three';
+import type { PartState } from '../../core/guide.ts';
 import { must } from '../../server/checked.ts';
-import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
+import type { Catalog } from '../../server/joins/engine.ts';
+import type { FaceGroup, Library, PartMesh } from '../../server/joins/faces.ts';
+import { testing } from '../../server/joins/geometry.ts';
+import { emptyGraph, normalizeJoin, type Problem } from '../../server/joins/model.ts';
+import { checkPhases, type Phase } from '../../server/joins/operations.ts';
+import type { Occurrence, Project, Seat } from '../../server/joins/project.ts';
+import { buildModel, type GraphModel } from '../../server/joins/resolve.ts';
+import { metricThread, threadMeeting } from '../../server/joins/threads.ts';
+import type { Vec3 } from '../../server/joins/vec.ts';
+import { box, design, graphOf, type Json, pageOf, place, played, sampleOf } from './joins_boxes.support.ts';
 
-function fixture(changes: Record<string, unknown> = {}, shift = 0, coaxialOther = false, fact: Occurrence['fastener'] = null, futureMate = false, asUnit = false, frame = false) {
-  const bodies: Record<string, Box> = {
-    shaft: { min: [-4, -4, 0], max: [4, 4, 200] },
-    nut: { min: [-12 + shift, -6, 100], max: [12 + shift, 6, 112] },
-    other: { min: [coaxialOther ? -4 : 46, -4, 0], max: [coaxialOther ? 4 : 54, 4, 200] },
-    ...(asUnit ? { clip: { min: [12, -6, 100], max: [20, 6, 112] } } : {}),
-  };
-  const occ = new Map<string, Occurrence>(Object.entries(bodies).map(([id, box]) => [id, {
-    key: `occ|${id}`, occId: id, geomId: id, name: id, path: [id], scope: [], world: IDENTITY,
-    box, local: box, center: boxCenter(box), fastener: id === 'nut' ? fact : null, deflection: null,
-  }]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  const project = { dataset: 'threaded-fixture', projectId: 'threaded-fixture', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
-  const graph = emptyGraph(project.dataset), problems: Problem[] = [], turned = (part: string, across: number) => ({ axis: '+z', angle: 90, pivot: { part, at: [across, 0.5, 0.5] } });
-  const lying = frame ? normalizeJoin({ id: 'lying', verb: 'given', parts: ['shaft'], chapter: 'Bench', workingFrame: turned('shaft', 1) }, problems) : null;
-  const join = normalizeJoin({ id: 'fit', verb: 'join', base: { result: frame ? 'lying' : 'rest' }, inputs: [{ part: 'nut', threadedOnto: 'shaft', how: { kind: 'screw', dir: '+z', distance: 120 }, ...changes }]}, problems);
-  const made = asUnit ? normalizeJoin({ id: 'made', chapter: 'Bench', base: { part: 'nut' }, inputs: [{ part: 'clip', how: { kind: 'place', dir: '+x', distance: 30 } }], ...(frame ? { workingFrame: turned('nut', 2 / 3) } : {}) }, problems) : null;
-  if (join) graph.joins = [...(lying ? [lying] : []), ...(made ? [made] : []), join];
-  if (futureMate) {
-    const later = normalizeJoin({ id: 'later', base: { result: 'fit' }, inputs: [{ part: 'shaft', how: { kind: 'place', dir: '+z', distance: 220 } }] }, problems);
-    if (later) graph.joins.push(later);
-  }
-  graph.presentation = { steps: { fit: { title: 'Thread the nut onto the shaft' }, ...(asUnit ? { made: { title: 'Clip the nut' } } : {}) } };
-  const model = buildModel(project, graph), sm = model.samples[0];
-  assert.ok(sm);
-  const all = [...problems, ...model.problems, ...sm.problems]; return { project, graph, model, sm, problems: all.filter(p => !p.warning), warnings: all.filter(p => p.warning) };
+const screwIn = { kind: 'screw', dir: '+z', distance: 120 };
+/** A nut threaded onto a shaft, with a second shaft beside it, and what is refused or warned about it. */
+function threaded(changes: Json = {}, { shift = 0, second = 50, fact = null, first = [], onto = 'rest', later = [], more = [] }: { shift?: number; second?: number; fact?: Occurrence['fastener']; first?: Json[]; onto?: string; later?: Json[]; more?: Parameters<typeof design>[0] } = {}) {
+  const project = design([box('shaft', 'shaft', 0, 100, [8, 8, 200]), box('nut', 'nut', shift, 106, [24, 12, 12]), box('other', 'other', second, 100, [8, 8, 200]), ...more]), graph = emptyGraph('boxes'), shape: Problem[] = [];
+  must(project.occ.get('nut'), 'nut').fastener = fact;
+  graph.joins = [...first, { id: 'fit', verb: 'join', base: { result: onto }, inputs: [{ part: 'nut', threadedOnto: 'shaft', how: screwIn, ...changes }] }, ...later].flatMap(join => normalizeJoin(join, shape) ?? []);
+  const model = buildModel(project, graph), found = [...shape, ...model.problems, ...sampleOf(model).problems], of = (warning: boolean): string[] => found.filter(p => !!p.warning === warning).map(p => p.code);
+  return { project, model, refused: of(false), warned: of(true), said: found.map(p => p.message).join(), ops: sampleOf(model).operations.get('fit') ?? [] };
 }
+/** The nut with a clip on it, as one unit that turns onto the shaft. In a `frame` both stand turned a quarter on the bench. */
+function unit(changes: Json = {}, how: Json = {}, frame = false): ReturnType<typeof threaded> {
+  const quarter = (part: string, across: number): Json => ({ workingFrame: { axis: '+z', angle: 90, pivot: { part, at: [across, 0.5, 0.5] } } });
+  const made = { id: 'made', chapter: 'Bench', base: { part: 'nut' }, inputs: [{ part: 'clip', how: place('+x', 30) }], ...(frame ? quarter('nut', 2 / 3) : {}) }, lying = { id: 'lying', verb: 'given', parts: ['shaft'], chapter: 'Bench', ...quarter('shaft', 1) };
+  return threaded({ part: undefined, result: 'made', how: { ...screwIn, thread: THREAD, ...how }, ...changes }, { fact: { axis: [0, 0, 1], head: null }, more: [box('clip', 'clip', 16, 106, [8, 12, 12])], first: frame ? [lying, made] : [made], ...(frame ? { onto: 'lying' } : {}) });
+}
+const THREAD = { pitch: 0.8, length: 12 }, TURNS = { screw: true, thread: { pitchMm: 0.8, travelMm: 12 } };
+const movesIn = (model: GraphModel) => pageOf(played(model), 'js_fit').moves;
+const turnsOf = (phases: readonly Phase[]) => phases.map(ph => [Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]);
 
-test('an explicitly mated headless threaded part resolves, compiles with spin, and checks only its named thread', () => {
-  const f = fixture();
-  assert.deepEqual(f.problems, []);
-  const op = f.sm.operations.get('fit')?.[0];
-  assert.ok(op?.screw);
-  const catalog: Catalog = { key: 'one', solids: new Map([...f.project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
-  const spec = testing.specOf(f.project, catalog, op);
-  assert.deepEqual([...spec.turnsInto], ['shaft']);
-  const compiled = compileGraph(f.model, { beatMs: 500 });
-  assert.deepEqual(compiled.errors, []);
-  assert.match(JSON.stringify(compiled.doc), /"screwIn":true/);
+test('a nut threaded onto a shaft turns on along it, and only that thread is excused', () => {
+  const { project, model, refused } = threaded(), op = must(sampleOf(model).operations.get('fit')?.[0], 'the nut');
+  const catalog: Catalog = { key: 'one', solids: new Map([...project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
+  assert.deepEqual([refused, op.screw, [...testing.specOf(project, catalog, op).turnsInto]], [[], true, ['shaft']]);
+  assert.ok(played(model).find('js_fit')?.movesOf('occ|nut').some(move => move.how.screw));
 });
 
-test('an explicit thread does not permit lateral or off-axis screw entry', () => {
-  const off = fixture({}, 3);
-  assert.ok(off.warnings.some(p => p.code === 'THREAD_NOT_COAXIAL') && !off.problems.length);
-  assert.ok(off.sm.operations.get('fit')?.some(op => op.movers.includes('nut')), 'a thread that does not hold is left out and the nut still arrives');
-  assert.ok(fixture({ how: { kind: 'screw', dir: '+x', distance: 120 } }).warnings.some(p => p.code === 'FASTENER_OFF_AXIS'));
+test('a thread that cannot hold is warned about and left out, and the nut still arrives', () => {
+  const off = threaded({}, { shift: 3 });
+  assert.deepEqual([off.refused, off.warned.includes('THREAD_NOT_COAXIAL'), sampleOf(off.model).operations.get('fit')?.some(op => op.movers.includes('nut'))], [[], true, true]);
+  const taken = { later: [{ id: 'later', base: { result: 'fit' }, inputs: [{ part: 'shaft', how: place('+z', 220) }] }] };
+  for (const [code, own] of [['THREAD_NOT_COAXIAL', threaded({ threadedOnto: 'other' })], ['THREAD_NOT_INSTALLED', threaded({ threadedOnto: 'nut' })], ['THREAD_NOT_INSTALLED', threaded({}, taken)], ['THREAD_AMBIGUOUS', threaded({ threadedOnto: { name: '*' } }, { second: 0 })],
+    ['FASTENER_OFF_AXIS', threaded({ how: { ...screwIn, dir: '+x' } })], ['FASTENER_OFF_AXIS', threaded({}, { fact: { axis: [1, 0, 0], head: null } })], ['THREAD_HAS_HEAD', threaded({}, { fact: { axis: [0, 0, 1], head: [0, 0, 1] } })]] as const) assert.ok(own.warned.includes(code), `${code} in ${own.warned.join()}`);
 });
 
-test('an explicit mating thread must be a single already installed part', () => {
-  assert.ok(fixture({ threadedOnto: 'other' }).warnings.some(p => p.code === 'THREAD_NOT_COAXIAL'));
-  assert.ok(fixture({ threadedOnto: 'nut' }).warnings.some(p => p.code === 'THREAD_NOT_INSTALLED'));
-  assert.ok(fixture({}, 0, false, null, true).warnings.some(p => p.code === 'THREAD_NOT_INSTALLED'));
-  assert.ok(fixture({ threadedOnto: { name: '*' } }, 0, true).warnings.some(p => p.code === 'THREAD_AMBIGUOUS'));
+test('a part with no head goes on along a written direction, and has nothing to play without one', () => {
+  const written = threaded({ threadedOnto: undefined }), without = { kind: 'screw', distance: 120 };
+  assert.deepEqual([written.refused, written.warned.includes('NOT_A_FASTENER'), sampleOf(written.model).nodes.get('fit')?.instances[0]?.arrivals.map(a => [a.dir, a.screw])], [[], true, [[[0, 0, 1], true]]]);
+  assert.ok(threaded({ threadedOnto: undefined, how: without }).refused.includes('NOT_A_FASTENER'));
+  assert.ok(threaded({ how: without }).refused.includes('THREAD_DIRECTION_REQUIRED'));
 });
 
-test('a headless screw input with a written direction plays along it, and without one has nothing to play', () => {
-  const written = fixture({ threadedOnto: undefined });
-  assert.ok(written.warnings.some(p => p.code === 'NOT_A_FASTENER') && !written.problems.length);
-  assert.deepEqual(written.sm.nodes.get('fit')?.instances[0]?.arrivals.map(a => [a.dir, a.screw]), [[[0, 0, 1], true]], 'the nut screws in along the written direction');
-  assert.ok(fixture({ threadedOnto: undefined, how: { kind: 'screw', distance: 120 } }).problems.some(p => p.code === 'NOT_A_FASTENER'));
-  assert.ok(fixture({ how: { kind: 'screw', distance: 120 } }).problems.some(p => p.code === 'THREAD_DIRECTION_REQUIRED'));
+test('a thread belongs to one loose part that is screwed in', () => {
+  for (const changes of [{ how: place('+z', 120) }, { part: { name: 'nut', supplied: ['other'] } }, { held: true }]) assert.ok(threaded(changes).refused.includes('BAD_SHAPE'), JSON.stringify(changes));
 });
-
-test('thread declarations belong only to one loose screwed part, never a carried or supplied assembly', () => {
-  for (const changes of [{ how: { kind: 'place', dir: '+z', distance: 120 } }, { part: { name: 'nut', supplied: ['other'] } }, { held: true }]) {
-    assert.ok(fixture(changes).problems.some(p => p.code === 'BAD_SHAPE'));
-  }
-});
-
-
-test('a mating-thread declaration cannot override a headed fastener or a known different bore axis', () => {
-  assert.ok(fixture({}, 0, false, { axis: [0, 0, 1], head: [0, 0, 1] }).warnings.some(p => p.code === 'THREAD_HAS_HEAD'));
-  assert.ok(fixture({}, 0, false, { axis: [1, 0, 0], head: null }).warnings.some(p => p.code === 'FASTENER_OFF_AXIS'));
-});
-
-const THREAD = { pitch: 0.8, length: 12 };
-const ops = (f: ReturnType<typeof fixture>) => f.sm.operations.get('fit') ?? [];
-const played = (f: ReturnType<typeof fixture>) => {
-  const { doc, errors } = compileGraph(f.model, { beatMs: 500 });
-  assert.deepEqual(errors, []);
-  const seq = doc['seq'] as TimelineSequence;
-  return Object.values(seq.stageTimelines ?? {}).flatMap(s => s.segments).filter(g => g.stepKey.startsWith('js_fit')).flatMap(g => g.tracks as unknown as Record<string, unknown>[]).filter(t => t['channel'] === 'translation');
-};
 
 test('a written pitch and length turn the input where its name and CAD say nothing', () => {
-  const how = { kind: 'screw', dir: '+z', distance: 120 };
-  const known = fixture({ how: { ...how, thread: THREAD } });
-  assert.deepEqual(known.problems, []);
-  assert.deepEqual(ops(known)[0]?.phases.at(-1)?.thread, { pitchMm: 0.8, travelMm: 12 });
-  assert.deepEqual(played(known).map(t => t['behaviors']), [{ screwIn: true, thread: { pitchMm: 0.8, travelMm: 12 } }]);
-  assert.deepEqual(played(fixture()).map(t => t['behaviors']), [{ screwIn: true }], 'an unknown thread stays out of the guide');
-  assert.match(fixture({ how: { ...how, thread: { pitch: 0.8 } } }).problems.map(p => p.message).join(), /needs its length too/);
-  assert.match(fixture({ threadedOnto: undefined, how: { kind: 'place', dir: '+z', distance: 120, thread: THREAD } }).problems.map(p => p.message).join(), /nothing this input brings in is screwed in/);
-  assert.ok(fixture({ how: { ...how, thread: { pitch: -1 } } }).problems.length);
+  const known = threaded({ how: { ...screwIn, thread: THREAD } });
+  assert.deepEqual([known.refused, known.ops[0]?.phases.at(-1)?.thread, movesIn(known.model).map(move => move.how)], [[], TURNS.thread, [TURNS]]);
+  assert.deepEqual(movesIn(threaded().model).map(move => move.how), [{ screw: true }], 'an unknown thread stays out of the guide');
+  assert.match(threaded({ how: { ...screwIn, thread: { pitch: 0.8 } } }).said, /needs its length too/);
+  assert.match(threaded({ threadedOnto: undefined, how: { ...place('+z', 120), thread: THREAD } }).said, /nothing this input brings in is screwed in/);
+  assert.ok(threaded({ how: { ...screwIn, thread: { pitch: -1 } } }).refused.length);
 });
 
-const unit = (changes: Record<string, unknown> = {}, how: Record<string, unknown> = {}, frame = false) => fixture({ part: undefined, result: 'made', threadedOnto: 'shaft', how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, ...how }, ...changes }, 0, false, { axis: [0, 0, 1], head: null }, false, true, frame);
-
-test('a finished unit turns as one piece on the thread it names, about that thread', () => {
-  const f = unit(), op = ops(f)[0];
-  assert.deepEqual(f.problems, []);
-  assert.deepEqual([op?.kind, op?.screw, op?.threadDriver, op?.threadedOnto, op?.movers.length], ['unit', true, 'nut', 'shaft', 2]);
-  const tracks = played(f);
-  assert.deepEqual(tracks.map(t => t['behaviors']), Array(2).fill({ screwIn: true, thread: { pitchMm: 0.8, travelMm: 12 } }));
-  assert.deepEqual(tracks.map(t => (t['pivot'] as number[]).slice(0, 2)), [[0, 0], [0, 0]], 'the clip on the nut goes round with it');
+test('a finished unit turns as one piece on the thread it names, about that thread, also when it stands turned', () => {
+  for (const frame of [false, true]) {
+    const { model, refused, ops: [op] } = unit({}, {}, frame), moves = movesIn(model);
+    assert.deepEqual([refused, op?.kind, op?.screw, op?.threadDriver, op?.threadedOnto, op?.movers.length], [[], 'unit', true, 'nut', 'shaft', 2]);
+    assert.deepEqual(moves.map(move => [move.parts, move.how, move.about?.slice(0, 2)]), [[['occ|clip', 'occ|nut'], TURNS, [0, 0]]], 'the clip on the nut goes round with it');
+  }
 });
 
-test('a unit on an assembly that lies turned names its thread where the CAD has it', () => {
-  const f = unit({}, {}, true), tracks = played(f);
-  assert.deepEqual(f.problems, []);
-  assert.deepEqual(tracks.map(t => (t['pivot'] as number[]).slice(0, 2)), [[0, 0], [0, 0]]);
+test('a unit built turned about one point goes on where the thread stands, turned about another', () => {
+  const lies = (part: string, across: number): Json => ({ workingFrame: { axis: '+x', angle: 90, pivot: { part, at: [across, 0.5, 0.5] } } }), project = design([box('shaft', 'shaft', 0, 100, [8, 8, 200]), box('nut', 'nut', 0, 106, [24, 12, 12]), box('clip', 'clip', 16, 106, [8, 12, 12]), box('cap', 'cap', 0, 120, [8, 8, 8])]);
+  must(project.occ.get('nut'), 'nut').fastener = { axis: [0, 0, 1], head: null };
+  const guide = played(buildModel(project, graphOf([
+    { id: 'lying', verb: 'given', parts: ['shaft'], chapter: 'Bench', ...lies('shaft', 1) }, { id: 'made', chapter: 'Bench', base: { part: 'nut' }, inputs: [{ part: 'clip', how: place('+x', 30) }], ...lies('nut', 2 / 3) },
+    { id: 'fit', chapter: 'Bench', base: { result: 'lying' }, inputs: [{ result: 'made', threadedOnto: 'shaft', how: { ...screwIn, thread: THREAD } }] }, { id: 'after', chapter: 'Bench', base: { result: 'fit' }, inputs: [{ part: 'cap', how: place('+z', 40) }] },
+  ])));
+  const spot = ({ at, turn, about }: PartState): Vec3 => { const q = new Quaternion(...turn ?? [0, 0, 0, 1]), v = new Vector3(10, 20, 30).sub(new Vector3(...about)).applyQuaternion(q).add(new Vector3(...about)).add(new Vector3(...at)); return v.toArray().map(Math.round) as Vec3; };
+  const fit = pageOf(guide, 'js_fit'), after = pageOf(guide, 'js_after'), shaft = spot(fit.end('occ|shaft'));
+  for (const part of ['occ|nut', 'occ|clip']) assert.deepEqual([spot(fit.end(part)), spot(after.start(part))], [shaft, shaft], `${part} stands with the shaft, and stays there`);
 });
 
 test('a unit that comes along a path keeps the path and turns on its last leg', () => {
-  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] });
-  assert.deepEqual(f.problems, []);
-  assert.deepEqual(ops(f)[0]?.phases.map(ph => [ph.from.offset, ph.to.offset, ph.thread]), [[[0, 40, 60], [0, 0, 60], undefined], [[0, 0, 60], [0, 0, 0], { pitchMm: 0.8, travelMm: 12 }]]);
+  const { refused, ops: [op] } = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] });
+  assert.deepEqual([refused, op?.phases.map(ph => [ph.from.offset, ph.to.offset, ph.thread])], [[], [[[0, 40, 60], [0, 0, 60], undefined], [[0, 0, 60], [0, 0, 0], TURNS.thread]]]);
 });
 
-test('only the threads that meet are excused, along the whole turn', () => {
-  const f = unit(), op = ops(f)[0];
-  assert.ok(op);
-  const catalog: Catalog = { key: 'one', solids: new Map([...f.project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
-  const spec = testing.specOf(f.project, catalog, op);
-  assert.deepEqual([[...spec.turnsInto], spec.threadDriver], [['shaft'], 'nut']);
-  assert.deepEqual(spec.hinge?.axis, [0, 0, 1]);
-  assert.deepEqual(spec.phases.map(ph => [ph.kind, ph.permits.thread, Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [['turn', true, 12, 15], ['line', false, 108, 0]], 'right-hand, out of the thread and then clear of it');
-});
-
-test('a screw that is turned level before it goes in stays on its own axis', () => {
-  const f = fixture({ threadedOnto: undefined, how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, align: { axis: '+x', angle: 90, pivot: { part: 'nut', at: [0.5, 0.5, 0.5] } } } }, 0, false, { axis: [0, 0, 1], head: [0, 0, 1] }), op = must(ops(f)[0], 'the move');
-  assert.deepEqual(f.problems, []);
-  assert.deepEqual([op.hinge?.axis.map(Math.round), op.phases.at(-1)?.thread], [[1, 0, 0], { pitchMm: 0.8, travelMm: 12 }]);
-  assert.ok(checkPhases(op).every(ph => Math.abs(ph.to.angle - ph.from.angle) < Math.PI), 'the check never spins it about the axis it was tilted on');
-  assert.ok(played(f).every(t => t['pivot'] === undefined), 'nor does the guide');
-});
-
-for (const [kind, via, progress] of [['of several legs', [[0, 40, 60], [0, 0, 60]], { progress: 'screw' }], ['of one leg', [[0, 0, 60]], {}]] as const) test(`a unit ${kind} in a concurrent group is checked on the single turn it plays`, () => {
-  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via }), fit = must(f.graph.joins.find(j => j.id === 'fit'), 'the join');
-  const other = must(normalizeJoin({ id: 'fit', base: { result: 'rest' }, inputs: [{ part: 'other', how: { kind: 'place', dir: '+x', distance: 90 } }] }, []), 'the other join').inputs ?? [];
-  fit.inputs = [...fit.inputs ?? [], ...other];
-  must(f.graph.presentation?.steps?.['fit'], 'its step').teaching = { batches: [[0], [1]], concurrent: [[0, 1]] };
-  const model = buildModel(f.project, f.graph), op = must(model.samples[0]?.operations.get('fit')?.find(o => o.threadDriver), 'the unit'), once = { pitchMm: 5, travelMm: 5 };
-  assert.deepEqual(op.phases.at(-1)?.thread, once);
-  assert.deepEqual(checkPhases(op).filter(ph => ph.kind === 'turn').map(ph => [Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [[5, 1]]);
-  assert.deepEqual(played({ ...f, model }).filter(t => t['pivot']).map(t => t['behaviors']), Array(2).fill({ ...progress, screwIn: true, thread: once }));
+test('a unit whose thread is timed beside another part makes one turn, and is checked on that turn', () => {
+  const once = { pitchMm: 5, travelMm: 5 }, last = { screw: true, thread: once };
+  for (const [via, shown] of [[[[0, 40, 60], [0, 0, 60]], [[0, { ease: 'smooth' }], [500, { ...last, ease: 'screw' }]]], [[[0, 0, 60]], [[0, last]]]] as const) {
+    const { project, model } = unit({}, { kind: 'path', dir: undefined, distance: undefined, via }), graph = structuredClone(model.graph), fit = must(graph.joins.find(join => join.id === 'fit'), 'fit');
+    fit.inputs = [...fit.inputs ?? [], ...normalizeJoin({ id: 'more', base: { result: 'rest' }, inputs: [{ part: 'other', how: place('+x', 50) }] }, [])?.inputs ?? []];
+    graph.presentation = { steps: { fit: { teaching: { batches: [[0], [1]], concurrent: [[0, 1]] } } } };
+    const timed = buildModel(project, graph), op = must(sampleOf(timed).operations.get('fit')?.find(o => o.threadDriver), 'the unit');
+    assert.deepEqual(movesIn(timed).filter(move => move.parts.includes('occ|nut')).map(move => [move.start, move.how]), shown);
+    assert.deepEqual([op.phases.at(-1)?.thread, turnsOf(checkPhases(op).filter(ph => ph.kind === 'turn'))], [once, [[5, 1]]]);
+  }
 });
 
 test('a unit that starts inside its thread is still looked at where it starts', () => {
-  const f = unit({}, { distance: 5 }), op = must(ops(f)[0], 'the move'), sm = must(f.model.samples[0], 'the build');
-  const catalog: Catalog = { key: 'one', solids: new Map([...f.project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
-  const phases = checkPhases(op);
-  assert.deepEqual(phases.map(ph => ph.kind), ['turn']);
-  assert.deepEqual(testing.startSpecOf(sm, { op, movers: op.movers, phases }, testing.specOf(f.project, catalog, op))?.pose.offset, [0, 0, 5]);
+  const { project, model, ops } = unit({}, { distance: 5 }), op = must(ops[0], 'the unit'), phases = checkPhases(op);
+  const catalog: Catalog = { key: 'one', solids: new Map([...project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
+  assert.deepEqual([phases.map(ph => ph.kind), testing.startSpecOf(sampleOf(model), { op, movers: op.movers, phases }, testing.specOf(project, catalog, op))?.pose.offset], [['turn'], [0, 0, 5]]);
+});
+
+test('a screw that is turned level before it goes in stays on its own axis', () => {
+  const { model, refused, ops } = threaded({ threadedOnto: undefined, how: { ...screwIn, thread: THREAD, align: { axis: '+x', angle: 90, pivot: { part: 'nut', at: [0.5, 0.5, 0.5] } } } }, { fact: { axis: [0, 0, 1], head: [0, 0, 1] } }), op = must(ops[0], 'the screw');
+  assert.deepEqual([refused, op.hinge?.axis.map(Math.round), op.phases.at(-1)?.thread], [[], [1, 0, 0], TURNS.thread]);
+  assert.ok(checkPhases(op).every(ph => Math.abs(ph.to.angle - ph.from.angle) < Math.PI), 'the check never spins it about the axis it was tilted on');
+  assert.deepEqual(played(model).pages.flatMap(({ moves }) => moves.map(move => [move.how, !!move.about])), [[{}, true], [TURNS, false]], 'nor does the guide');
+});
+
+test('only the threads that meet are excused, along the whole turn', () => {
+  const { project, ops } = unit(), op = must(ops[0], 'the unit');
+  const catalog: Catalog = { key: 'one', solids: new Map([...project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() }, spec = testing.specOf(project, catalog, op);
+  assert.deepEqual([[...spec.turnsInto], spec.threadDriver, spec.hinge?.axis], [['shaft'], 'nut', [0, 0, 1]]);
+  assert.deepEqual(spec.phases.map(ph => [ph.kind, ph.permits.thread, Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [['turn', true, 12, 15], ['line', false, 108, 0]], 'right-hand, out of the thread and then clear of it');
 });
 
 test('a unit is refused where the thread it names is not there or it would do something else too', () => {
   for (const [changes, how, code] of [
     [{ threadedOnto: undefined }, {}, 'BAD_SHAPE'], [{}, { kind: 'place' }, 'BAD_SHAPE'], [{ short: 5 }, {}, 'BAD_SHAPE'],
     [{ threadedOnto: 'other' }, {}, 'THREAD_NOT_COAXIAL'], [{ threadedOnto: 'clip' }, {}, 'THREAD_NOT_INSTALLED'],
-  ] as const) assert.ok(unit(changes, how).problems.concat(unit(changes, how).warnings).some(p => p.code === code), code);
+  ] as const) { const { refused, warned } = unit(changes, how); assert.ok([...refused, ...warned].includes(code), code); }
 });
 
 type Body = { name: string; at?: number; wall: [radius: number, low: number, high: number]; bore?: [radius: number, low: number, high: number]; head?: Vec3 };

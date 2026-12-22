@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Refused, dimensionValues, presentationOf, type Graph, type Problem } from './model.ts';
-import { addTo, isRecord, occName, pushTo } from './util.ts';
+import type { Guide, GuidePage } from '../../core/guide.ts';
+import { readList } from '../../core/guide-lists.ts';
+import { into, isRecord, occName } from './util.ts';
 import { registryRow, rowFolder, type Project } from './project.ts';
 import { folderName } from '../project_files.ts';
 import type { GraphModel } from './resolve.ts';
@@ -17,8 +19,6 @@ export interface CopyContext {
   partNames?: Record<string, string>;
   occurrenceNames?: Record<string, string>;
   partNameScope?: readonly string[]
-  playbackSamples?: readonly { sample: string; steps: readonly string[] }[];
-  playbackSteps?: readonly string[]
 }
 export type CopyRule = 'INTERNAL_ID' | 'CAD_MULTIPLICITY' | 'BRACKET_TAG' | 'PROCESS_STATUS' | 'VERIFICATION_NOTE' | 'BUILD_DIMENSION' | 'CONFIGURATION_CODE' | 'DATASET_NAME' | 'EMPTY_TITLE' | 'REPEATED_TITLE' | 'UNIT_LABEL' | 'DISPLAY_CASE' | 'DISPLAY_NUMBER';
 export interface CopyOffence extends Problem {
@@ -53,7 +53,6 @@ export function displayCase(name: string): string {
 }
 export const singularName = (name: string): string => name.replace(/([A-Za-z]{3,})s$/, (whole, stem: string) => /(?:s|u|i)$/i.test(stem) || whole === whole.toUpperCase() ? whole : stem);
 export const cleanDisplayName = (name: string): string => name.replace(/:\d+$/, '').replace(tags, ' ').replace(/_+/g, ' ').replace(quantity, '').replace(/\s+/g, ' ').trim();
-const legacyDisplayName = (name: string): string => /\b(?:occ|grp|js)[_|]/i.test(name) ? name : cleanDisplayName(name);
 
 export const PART_NAMES_MARKER = 'written by the join graph on write-sequence (server/joins/compile.ts partNamesOf): do not edit, it is written again';
 export const partNamesFile = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR'] ? path.join(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.${folderName('partNames')}`) : path.join(rowFolder(registryRow(dataset)), folderName('partNames'));
@@ -73,28 +72,7 @@ export function effectiveCopyContext(dataset: string, generated: Record<string, 
   return effective;
 }
 
-export interface CopyCompilation { doc: unknown; steps: readonly { key: string; samples: readonly string[] }[] }
-export function configuredCopyPlayback(compiled: CopyCompilation): Pick<CopyContext, 'playbackSamples' | 'playbackSteps'> {
-  const heads = new Map(compiled.steps.map(step => [step.key, new Set(step.samples)]));
-  const bySample = new Map<string, Set<string>>(), known = new Set<string>();
-  const seq = object(object(compiled.doc)['seq'] ?? compiled.doc);
-  let previous: { stage: string; samples: ReadonlySet<string> } | undefined;
-  for (const row of list(seq['steps'])) {
-    const key = String(row['key'] ?? row['id']);
-    const stage = String(row['stageId'] ?? row['group'] ?? '');
-    const samples = heads.get(key) ?? (row['continues'] === true && previous?.stage === stage ? previous.samples : undefined);
-    if (samples === undefined) {
-      previous = undefined;
-      continue;
-    }
-    known.add(key);
-    for (const sample of samples) addTo(bySample, sample, key);
-    previous = { stage, samples };
-  }
-  return bySample.size ? { playbackSamples: [...bySample].map(([sample, keys]) => ({ sample, steps: [...keys] })), playbackSteps: [...known] } : {};
-}
-
-export function copyContext(project: Project, model?: GraphModel, compiled?: CopyCompilation): CopyContext {
+export function copyContext(project: Project, model?: GraphModel): CopyContext {
   const words = new Set(project.space.axes.flatMap(a => a.values));
   for (const sample of project.samples) if (sample.stored) for (const kv of sample.evaluation.split(',')) {
     for (const token of (kv.split('=')[1] ?? '').split(/[_-]/)) if (token && !/^\d+$/.test(token)) words.add(token);
@@ -102,7 +80,6 @@ export function copyContext(project: Project, model?: GraphModel, compiled?: Cop
   return {
     datasetNames: [project.dataset, project.projectId], configurationWords: [...words], dimensionValues: dimensionValues(project.space),
     occurrenceNames: Object.fromEntries([...project.occ].map(([id, o]) => [id, o.name])),
-    ...(compiled ? configuredCopyPlayback(compiled) : {}),
     ...(model ? { partNameScope: [...new Set(model.samples.flatMap(sm => [...sm.owner.keys()]).map(id => project.occ.get(id)?.name).filter((name): name is string => name !== undefined))] } : {})
   };
 }
@@ -117,13 +94,13 @@ function ambiguousCode(value: string, code: string): boolean {
   return [...value.matchAll(/\b[A-Z0-9]+(?:[-_/][A-Z0-9]+)+\b/g)].some(m => m[0].split(/[-_/]/).includes(token));
 }
 
-export function validateCopyString(value: string, where: CopyOffence['where'], context: CopyContext = {}, required = false, kind: 'text' | 'name' | 'callout' | 'legacy' = 'text', imported = false): CopyOffence[] {
+export function validateCopyString(value: string, where: CopyOffence['where'], context: CopyContext = {}, required = false, kind: 'text' | 'name' | 'callout' = 'text', imported = false): CopyOffence[] {
   const out: CopyOffence[] = [];
   const add = (rule: CopyRule, suggestion: string): void => {
     out.push(offence(rule, value, where, suggestion));
   };
   const trimmed = value.trim();
-  if (kind !== 'text' && kind !== 'legacy' && trimmed && (/^[a-z]/.test(trimmed) || /\b[a-z]\b/.test(value))) add('DISPLAY_CASE', `Write it ${JSON.stringify(displayCase(trimmed))}: a display name starts upper case, and a letter that tells like parts apart is upper case.`);
+  if (kind !== 'text' && trimmed && (/^[a-z]/.test(trimmed) || /\b[a-z]\b/.test(value))) add('DISPLAY_CASE', `Write it ${JSON.stringify(displayCase(trimmed))}: a display name starts upper case, and a letter that tells like parts apart is upper case.`);
   if (kind === 'text' && /(?:^|\s)[b-wyz](?=$|[\s,.)])/.test(value)) add('DISPLAY_CASE', 'A letter that tells like parts apart is upper case ("hinge C"), as its part name is.');
   if (kind === 'callout') {
     const named = trimmed.replace(/^\d+x\s+/, '');
@@ -134,7 +111,7 @@ export function validateCopyString(value: string, where: CopyOffence['where'], c
   if (/(?:^|[\s_])x\d+(?=\s*(?:$|[,.)]|\band\b))/i.test(value)) add('CAD_MULTIPLICITY', `Remove the CAD count suffix, for example ${JSON.stringify(cleanDisplayName(value))}. The Builder supplies the count.`);
   if (/\[[a-z0-9]{1,8}\]/i.test(value)) add('BRACKET_TAG', `Remove the CAD bracket tag, for example ${JSON.stringify(cleanDisplayName(value))}.`);
   if (status.test(value.replace(/_/g, ' '))) add('PROCESS_STATUS', 'Name the part or completed unit, without authoring status words.');
-  if ((kind === 'text' || kind === 'legacy') && !imported && verification(value)) add('VERIFICATION_NOTE', 'Write the physical instruction only, or leave the body empty. Verification and qualification status stays in the compile report.');
+  if (kind === 'text' && !imported && verification(value)) add('VERIFICATION_NOTE', 'Write the physical instruction only, or leave the body empty. Verification and qualification status stays in the compile report.');
   const dimensions = /\b\d{2,4}\s*(?:x|×)\s*\d{2,4}(?:\s*(?:x|×)\s*\d{2,4})?\s*(?:mm)?\b/i.test(value)
     || /\b(?:build[\s_-]*[xyz]|build\s+(?:size|width|depth|height))\s*[:=]?\s*\d+/i.test(value)
     || (context.dimensionValues ?? []).some(n => new RegExp(`(^|[\\s_])${n}(?:mm)?(?=$|[\\s_])`, 'i').test(value));
@@ -170,120 +147,47 @@ export function validateAuthoredCopy(request: unknown, context: CopyContext = {}
   return out;
 }
 
-export function validateCopy(document: unknown, context: CopyContext = {}): CopyOffence[] {
-  const doc = object(document);
-  const seq = object(doc['seq'] ?? document);
-  const out: CopyOffence[] = [];
-  const ctx = { ...context, datasetNames: context.datasetNames ?? (typeof doc['dataset'] === 'string' ? [doc['dataset']] : []) };
-  const legacy = typeof object(seq['authority'])['migratedFrom'] === 'string';
-  const cleanLegacy = (v: unknown): unknown => legacy && typeof v === 'string' ? legacyDisplayName(v) : v;
-  const check = (value: unknown, where: CopyOffence['where'], required = false, kind: 'text' | 'name' | 'callout' = 'text', imported = false): void => {
-    if (typeof value === 'string' || required) out.push(...validateCopyString(typeof value === 'string' ? value : '', where, ctx, required, legacy ? 'legacy' : kind, imported));
+export function validateCopy(guide: Guide, context: CopyContext = {}, builds: readonly { pages: readonly number[] }[] = [{ pages: guide.pages.map((_, at) => at) }]): CopyOffence[] {
+  const out: CopyOffence[] = [], ctx = { ...context, datasetNames: context.datasetNames ?? (guide.dataset ? [guide.dataset] : []) };
+  const check = (value: string | undefined, where: CopyOffence['where'], required = false, kind: 'text' | 'name' | 'callout' = 'text', imported = false): void => {
+    if (value !== undefined || required) out.push(...validateCopyString(value ?? '', where, ctx, required, kind, imported));
   };
-  const steps = list(seq['steps']);
-  const groups = list(seq['groups']);
-  const timelines = object(seq['stageTimelines']);
-  const byGroup = new Map(groups.map(g => [String(g['id']), g]));
-  const byStep = new Map(steps.map(s => [String(s['key'] ?? s['id']), s]));
-  const role = object(seq['roleGroup']), occurrence = new Map<string, string>();
-  for (const [id, name] of Object.entries(ctx.occurrenceNames ?? {})) occurrence.set(id.replace(/^occ\|/, ''), ctx.partNames?.[name] ?? name);
-  for (const g of groups) if (Array.isArray(g['members'])) for (const id of g['members'] as unknown[]) {
-    const key = String(id).replace(/^occ\|/, '');
-    if (!occurrence.has(key)) occurrence.set(key, String(g['name'] ?? ''));
-  }
-  const membersOf = (target: string, seen = new Set<string>()): string[] => {
-    if (target.startsWith('occ|')) return [target.slice(4)];
-    if (seen.has(target)) return [];
-    seen.add(target);
-    const g = byGroup.get(target.replace(/^(?:group|grp)\|/, ''));
-    return g ? [...(Array.isArray(g['members']) ? (g['members'] as unknown[]).flatMap(m => membersOf(String(m), seen)) : []), ...Object.entries(role).filter(([, group]) => group === g['id']).map(([id]) => id.replace(/^occ\|/, ''))] : [];
-  };
-  groups.forEach((g, i) => check(legacy ? legacyDisplayName(String(g['name'] ?? '')).replace(/^Prepared (.+) put aside$/i, '$1') : g['name'], { path: `seq.groups[${i}].name` }, true, 'name', true));
-  const scope = ctx.partNameScope === undefined ? null : new Set(ctx.partNameScope);
+  const keysOf = (list: number): string[] => readList(guide.lists[list] ?? []).map(at => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; });
+  const scope = ctx.partNameScope === undefined ? null : new Set(ctx.partNameScope), names = new Map(Object.entries(ctx.occurrenceNames ?? {}).map(([id, name]) => ['occ|' + id.replace(/^occ\|/, ''), ctx.partNames?.[name] ?? name]));
+  guide.atoms.forEach(([, name], i) => { check(name, { path: `atoms[${i}].name` }, true, 'name', true); });
   for (const [raw, name] of Object.entries(ctx.partNames ?? {})) if (!scope || scope.has(raw)) check(name, { path: `partNames[${JSON.stringify(raw)}]` }, true, 'callout', true);
   for (const name of new Set(Object.values(ctx.occurrenceNames ?? {}))) if ((!scope || scope.has(name)) && !Object.hasOwn(ctx.partNames ?? {}, name)) check(name, { path: `parts[${JSON.stringify(name)}].displayName` }, true, 'text', true);
-  const segmentByStep = new Map<string, Json>();
-  for (const [id, t] of Object.entries(timelines)) {
-    const timeline = object(t);
-    const stage = String(timeline['label'] ?? id);
-    const base = `seq.stageTimelines[${JSON.stringify(id)}]`;
-    check(timeline['label'], { path: `${base}.label`, stage }, true);
-    list(timeline['segments']).forEach((segment, i) => {
-      const step = String(segment['stepKey'] ?? '');
-      const segPath = `${base}.segments[${i}]`;
-      if (segment['kind'] === 'step') segmentByStep.set(step, segment);
-      const scan = (tracks: Json[], suffix: string): void => {
-        const sets = new Map<string, Json[]>();
-        tracks.forEach((track, k) => {
-          for (const key of ['setName', 'name', 'label', 'displayName']) check(cleanLegacy(track[key]), { path: `${segPath}${suffix}.tracks[${k}].${key}`, stage, step, callout: String(track['set'] ?? '') }, false, 'callout');
-          if (typeof track['setName'] === 'string') pushTo(sets, `${String(track['set'] ?? '')}|${track['setName']}`, track);
-        });
-        for (const set of sets.values()) {
-          const label = String(set[0]?.['setName']);
-          const parts = [...new Set(set.flatMap(tr => membersOf(String(tr['target']))).map(p => occurrence.get(p)).filter((n): n is string => !!n))];
-          const action = normalized(String(byStep.get(step)?.['title'] ?? ''));
-          if (set.every(tr => String(tr['target']).startsWith('occ|')) && partTypeMismatch(label, parts, action)) {
-            const where = { path: `${segPath}${suffix}.sets[${JSON.stringify(String(set[0]?.['set']))}]`, stage, step, callout: label };
-            const suggestion = `Name the whole unit held in this step. Its members include ${parts.join(', ')}.`;
-            out.push(offence('UNIT_LABEL', label, where, suggestion, `${where.path}: ${JSON.stringify(label)} names one part of a mixed unit. ${suggestion}`));
-          }
-        }
-      };
-      list(segment['sets']).forEach((set, k) => check(cleanLegacy(set['name']), { path: `${segPath}.sets[${k}].name`, stage, step, callout: String(set['id'] ?? '') }, false, 'callout'));
-      scan(list(segment['tracks']), '');
-      scan(list(object(segment['bridgeBefore'])['tracks']), '.bridgeBefore');
+  for (const { id, label } of guide.stages) check(label, { path: `stages[${JSON.stringify(id)}].label`, stage: label }, true);
+  guide.pages.forEach((page, i) => {
+    const where = { stage: guide.stages[page.stage]?.label ?? '', step: page.id }, path = `pages[${i}]`, carts = new Map<string, { label: string; cart: string; parts: string[] }>();
+    check(page.title, { ...where, path: `${path}.title` }, true);
+    check(page.text, { ...where, path: `${path}.text` });
+    page.sets?.forEach((set, k) => { check(set.name, { ...where, path: `${path}.sets[${k}].name`, callout: set.id }, false, 'callout'); });
+    page.moves?.forEach((move, k) => {
+      check(move.name, { ...where, path: `${path}.moves[${k}].name`, callout: move.cart ?? '' }, false, 'callout');
+      if (move.name !== undefined) into(carts, `${move.cart ?? ''}|${move.name}`, () => ({ label: move.name as string, cart: move.cart ?? '', parts: [] })).parts.push(...keysOf(move.of));
     });
-  }
-  steps.forEach((step, i) => {
-    const where = { path: `seq.steps[${i}]`, stage: String(step['group'] ?? step['stageId'] ?? ''), step: String(step['key'] ?? step['id'] ?? '') };
-    check(step['title'], { ...where, path: `${where.path}.title` }, true);
-    for (const key of ['desc', 'description', 'text', 'group', 'label']) check(step[key], { ...where, path: `${where.path}.${key}` });
-  });
-  const order = Array.isArray(seq['stageOrder']) ? seq['stageOrder'].map(String) : Object.keys(timelines);
-  const playback = order.flatMap(id => list(object(timelines[id])['segments']).filter(s => s['kind'] === 'step').map(s => byStep.get(String(s['stepKey']))).filter((s): s is Json => !!s));
-  const ordered = playback.length ? playback : steps;
-  const known = new Set(context.playbackSteps ?? context.playbackSamples?.flatMap(s => [...s.steps]) ?? []);
-  const playbacks: Json[][] = [];
-  if (context.playbackSamples === undefined) playbacks.push(ordered);
-  else {
-    const seenRaw = new Set<string>(), seenSeq = new Set<string>();
-    for (const sample of context.playbackSamples) {
-      const rawSig = sample.steps.join('\0');
-      if (seenRaw.has(rawSig)) continue;
-      seenRaw.add(rawSig);
-      const active = new Set(sample.steps);
-      const configured: Json[] = [];
-      const picked: number[] = [];
-      for (let k = 0; k < ordered.length; k++) {
-        const step = ordered[k] as Json, key = String(step['key'] ?? step['id']);
-        if (!known.has(key) || active.has(key)) {
-          configured.push(step);
-          picked.push(k);
-        }
-      }
-      const seqSig = picked.join(',');
-      if (seenSeq.has(seqSig)) continue;
-      seenSeq.add(seqSig);
-      playbacks.push(configured);
+    for (const { label, cart, parts } of carts.values()) {
+      const named = [...new Set(parts.flatMap(part => names.get(part) ?? []))];
+      if (!parts.every(part => part.startsWith('occ|')) || !partTypeMismatch(label, named, normalized(page.title))) continue;
+      const at = { ...where, path: `${path}.carts[${JSON.stringify(cart)}]`, callout: label }, suggestion = `Name the whole unit held in this step. Its members include ${named.join(', ')}.`;
+      out.push(offence('UNIT_LABEL', label, at, suggestion, `${at.path}: ${JSON.stringify(label)} names one part of a mixed unit. ${suggestion}`));
     }
-  }
-  const repeated = new Set<number>();
-  const types = (ts: Json[]): string => [...new Set(ts.map(t => t['setName']).filter(Boolean).map(n => /^M\d.*\b(?:SHCS|BHCS|FHCS)\b/i.test(String(n)) ? 'fastener' : n))].sort().join('|');
-  for (const configured of playbacks) configured.forEach((step, i) => {
-    const prev = configured[i - 1];
-    if (!prev || !normalized(String(step['title'] ?? '')) || normalized(String(step['title'])) !== normalized(String(prev['title'])) || (step['continues'] === true && prev['stageId'] === step['stageId'])) return;
-    const current = segmentByStep.get(String(step['key']));
-    const prior = segmentByStep.get(String(prev['key']));
-    const a = list(current?.['tracks']), b = list(prior?.['tracks']);
-    if ((a.length && b.length && types(a) && types(a) === types(b) && !a.some(t => b.some(u => u['target'] === t['target']))) || (legacy && current && prior && !a.length && !b.length)) return;
-    const index = steps.indexOf(step);
-    if (repeated.has(index)) return;
-    repeated.add(index);
-    const where = { path: `seq.steps[${index}].title`, stage: String(step['group'] ?? ''), step: String(step['key'] ?? '') };
-    const suggestion = 'Give the next physical action a distinct title, or mark a further leg of this operation with continues: true.';
-    out.push(offence('REPEATED_TITLE', String(step['title']), where, suggestion, `${where.path}: ${JSON.stringify(step['title'])} repeats the previous step. ${suggestion}`));
   });
-  for (const [i, cart] of list(seq['carts']).entries()) for (const key of ['name', 'label']) check(cleanLegacy(cart[key]), { path: `seq.carts[${i}].${key}`, callout: String(cart['id'] ?? '') });
+  const movesOf = (page: GuidePage): { names: string; parts: string[] } => ({ names: [...new Set((page.moves ?? []).flatMap(({ name }) => name ? [/^M\d.*\b(?:SHCS|BHCS|FHCS)\b/i.test(name) ? 'fastener' : name] : []))].sort().join('|'), parts: (page.moves ?? []).flatMap(move => keysOf(move.of)) });
+  const repeated = new Set<number>(), seen = new Set<string>();
+  for (const { pages } of builds) pages.forEach((at, i) => {
+    const page = guide.pages[at], before = guide.pages[pages[i - 1] ?? -1], pair = `${pages[i - 1]} ${at}`;
+    if (!page || !before || seen.has(pair)) return;
+    seen.add(pair);
+    if (repeated.has(at) || !normalized(page.title) || normalized(page.title) !== normalized(before.title) || (page.follows && page.stage === before.stage)) return;
+    const now = movesOf(page), was = movesOf(before);
+    if (now.names && now.names === was.names && !now.parts.some(part => was.parts.includes(part))) return;
+    repeated.add(at);
+    const where = { path: `pages[${at}].title`, stage: guide.stages[page.stage]?.label ?? '', step: page.id }, suggestion = 'Give the next physical action a distinct title, or mark a further leg of this operation with continues: true.';
+    out.push(offence('REPEATED_TITLE', page.title, where, suggestion, `${where.path}: ${JSON.stringify(page.title)} repeats the previous step. ${suggestion}`));
+  });
+  guide.carts.forEach((cart, i) => { check(cart.name, { path: `carts[${i}].name`, callout: cart.id }); });
   return out;
 }
 

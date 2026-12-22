@@ -1,3 +1,4 @@
+import type { Guide } from '../../core/guide.ts';
 import { GIZMO_FACES, type GizmoFace } from '../../core/gizmo-views.ts';
 import type { CameraRig, MeshPlacements, Vec3 } from '../frames/camera_path.ts';
 import { hullArea as meshHullArea } from '../studio_geometry_meshes.ts';
@@ -10,7 +11,6 @@ import { groundFacesOf, isPrintedPart, printPlateFaceOf, restOutward } from './g
 import { into, pushTo } from './util.ts';
 import { hull2, orthoBasis, round, unit } from './vec.ts';
 
-type Json = Record<string, unknown>;
 export const REST_FOOTPRINT_SHARE = 0.75;
 export const REST_SETTLE_SHARE = 0.03;
 export const REST_SETTLE_MIN_MM = 0.2;
@@ -237,9 +237,9 @@ export function readRests(rig: RestRig, library: GeometryMeshes | null, codes: r
   return { findings: found.sort((x, y) => y.score - x.score), steps: read.size };
 }
 
-export async function restLint(project: Pick<Project, 'dataset' | 'root' | 'occ'>, doc: Json, codes: readonly string[], joinOf: ReadonlyMap<string, string>, facts: ReadonlyMap<string, ViewJoinFacts>, keys?: ReadonlySet<string>, shared?: PlaybackRig): Promise<RestLintRun> {
+export async function restLint(project: Pick<Project, 'dataset' | 'root' | 'occ'>, guide: Guide, codes: readonly string[], joinOf: ReadonlyMap<string, string>, facts: ReadonlyMap<string, ViewJoinFacts>, keys?: ReadonlySet<string>, shared?: PlaybackRig): Promise<RestLintRun> {
   const t0 = performance.now();
-  const playback = shared ?? await openPlaybackRig(project, doc, { requireLib: true });
+  const playback = shared ?? await openPlaybackRig(project, guide, { requireLib: true });
   if (!playback) return { findings: [], steps: 0, ms: 0 };
   try {
     return { ...readRests(playback.rig, playback.library, playback.rigCodes(codes), joinOf, facts, keys), ms: Math.round(performance.now() - t0) };

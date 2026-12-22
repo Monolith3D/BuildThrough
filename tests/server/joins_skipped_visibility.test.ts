@@ -1,75 +1,41 @@
+// What a build shows and lists when pages of other builds lie between its own.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { after, test } from 'node:test';
-import { timelineBoundary, type TimelineSequence } from '../../server/sequence/stage-timeline.ts';
-import { compileGraph } from '../../server/joins/compile.ts';
-import { emptyGraph, normalizeJoin, normalizePresentation, type Problem } from '../../server/joins/model.ts';
-import type { Project } from '../../server/joins/project.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
+import { test } from 'node:test';
+import { bare, box, design, guideOf, type Json, modelOf, pageOf, place, played, projectFile, root, sampleOf } from './joins_boxes.support.ts';
 
-const shared = ['frame', 'bolt', 'plate', 'pin'], only: Record<string, string[]> = { plain: ['cap'], clipped: ['clip'] };
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-skipped-'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
-fs.mkdirSync(path.join(root, 'core'));
-fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { skipped: { manifest: 'manifest.json', smartObjects: 'smart.json' } } }));
-fs.writeFileSync(path.join(root, 'smart.json'), JSON.stringify({ descriptors: { 'test/belt': { kind: 'belt', states: { routed: {} } } } }));
-const design = (builds: string[]): Project => {
-  const ids = [...shared, ...builds.flatMap(b => only[b] ?? [])];
-  const occ = new Map(ids.map((id, n) => [id, { key: 'occ|' + id, occId: id, geomId: id, name: id, path: [id], scope: [], center: [n * 30, 0, 0], world: [[1, 0, 0, n * 30], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
-    box: { min: [n * 30 - 2, -2, -2], max: [n * 30 + 2, 2, 2] }, local: { min: [-2, -2, -2], max: [2, 2, 2] }, fastener: null, deflection: null, meta: {} }]));
-  const samples = builds.map(b => ({ key: b, params: { build: b }, family: b, label: b, code: b, evaluation: b, occIds: new Set([...shared, ...(only[b] ?? [])]), seatsHash: b, stored: true, seat: (id: string) => occ.get(id) }));
-  return { dataset: 'skipped', projectId: 'skipped', root, occ, samples, checkSamples: new Map(samples.map(s => [s.key, s])), references: new Map(), space: { axes: [], dimensions: [], source: 'matrix' }, connections: [],
-    connectionsOf: new Map(ids.map(id => [id, []])), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
-};
-const place = { kind: 'place', dir: '+z', distance: 20 }, part = (id: string) => ({ part: { occ: [id] }, how: place });
-const joins = [
-  { id: 'loop', verb: 'smart', descriptor: 'test/belt', initial: 'routed', initialVisible: true },
-  { id: 'frame_bolt', base: { part: { occ: ['frame'] } }, inputs: [part('bolt')] },
-  { id: 'plate_pin', base: { part: { occ: ['plate'] } }, inputs: [part('pin')] },
-  { id: 'fit_clip', walk: { after: 'plate_pin', scope: 'step' }, base: { result: 'frame_bolt' }, inputs: [part('clip')] },
-  { id: 'plate_cap', base: { result: 'plate_pin' }, inputs: [part('cap')] },
-  { id: 'fit_plate', base: { result: 'fit_clip' }, inputs: [{ result: 'plate_cap', how: place }] },
-  { id: 'see_clip', verb: 'inspect', parts: [{ occ: ['clip'] }], walk: { after: 'fit_plate', scope: 'step' } },
-  { id: 'see_cap', verb: 'inspect', base: { result: 'fit_plate' }, parts: [{ occ: ['cap'] }], walk: { after: 'see_clip', scope: 'step' } },
-];
-const disjoint = (seq: TimelineSequence): void => {
-  for (const { segments } of Object.values(seq.stageTimelines ?? {})) for (const s of segments ?? []) for (const v of [s.visibility, s.bridgeBefore?.visibility]) assert.deepEqual((v?.reveal ?? []).filter(k => v?.hide?.includes(k)), []);
-};
-const shows = (builds: string[], build: string) => {
-  const graph = emptyGraph('skipped'), problems: Problem[] = [];
-  graph.joins = joins.map(j => normalizeJoin({ ...j, chapter: 'Build' }, problems)).filter(j => !!j);
-  graph.presentation = normalizePresentation({ steps: Object.fromEntries(joins.filter(j => j.id !== 'loop').map(j => [j.id, { title: j.id }])) }, problems);
-  assert.deepEqual(problems, []);
-  const seq = (compileGraph(buildModel(design(builds), graph), { beatMs: 500 }).doc as unknown as { seq: TimelineSequence }).seq;
-  disjoint(seq);
-  const own = new Set(['belt|loop', ...[...shared, ...(only[build] ?? [])].map(id => 'occ|' + id)]);
-  return (join: string) => {
-    const step = seq.steps.findIndex(s => s.key === 'js_' + join);
-    assert(step >= 0, join);
-    return timelineBoundary(seq, step).visible.filter(k => own.has(k)).map(k => k.replace(/^(occ|belt)\|/, '')).sort();
-  };
-};
+projectFile('smart_objects.json', { descriptors: { 'test/belt': { kind: 'belt', states: { routed: {} } } } });
+fs.mkdirSync(path.join(root, 'core'), { recursive: true });
+fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
 
-test('a step of another configuration leaves nothing on screen', () => {
-  const plain = shows(['plain', 'clipped'], 'plain'), clipped = shows(['plain', 'clipped'], 'clipped');
-  assert.deepEqual(plain('plate_pin'), ['pin', 'plate']);
-  assert.deepEqual(plain('plate_cap'), ['cap', 'pin', 'plate']);
-  assert.deepEqual(clipped('fit_clip'), ['bolt', 'clip', 'frame', 'loop']);
-  assert.deepEqual(clipped('fit_plate'), ['bolt', 'clip', 'frame', 'loop', 'pin', 'plate']);
-  assert.deepEqual(plain('fit_plate'), ['bolt', 'cap', 'frame', 'loop', 'pin', 'plate']);
+const shared = ['frame', 'bolt', 'plate', 'pin'], parts = [...shared, 'cap', 'clip'].map((id, i) => box(id, id, i * 30, 0, [4, 4, 4]));
+const project = design(parts, [['plain', 'cap'], ['clipped', 'clip']].map(([build, own]) => ({ params: { build: build as string }, parts: [...shared, own as string] })));
+const join = (id: string, base: Json, part: string, more: Json = {}): Json => ({ id, chapter: 'Build', base, inputs: [{ part: { occ: [part] }, how: place('+z', 20) }], ...more }), look = (id: string, part: string, after: string, more: Json = {}): Json => ({ id, verb: 'inspect', chapter: 'Build', parts: [{ occ: [part] }], walk: { after, scope: 'step' }, ...more });
+const joins = [{ id: 'loop', verb: 'smart', descriptor: 'test/belt', initial: 'routed', initialVisible: true, chapter: 'Build' }, join('frame_bolt', { part: { occ: ['frame'] } }, 'bolt'), join('plate_pin', { part: { occ: ['plate'] } }, 'pin'), join('fit_clip', { result: 'frame_bolt' }, 'clip', { walk: { after: 'plate_pin', scope: 'step' } }), join('plate_cap', { result: 'plate_pin' }, 'cap'),
+  { id: 'fit_plate', chapter: 'Build', base: { result: 'fit_clip' }, inputs: [{ result: 'plate_cap', how: place('+z', 20) }] }, look('see_clip', 'clip', 'fit_plate'), look('see_cap', 'cap', 'see_clip', { base: { result: 'fit_plate' } })];
+
+test('each build shows on each of its pages what it shows when it is compiled alone', () => {
+  const frame = ['bolt', 'frame'], plate = ['pin', 'plate'], both = modelOf(project, joins), belted = (...own: string[]): string[] => bare([...own, 'belt|loop']);
+  for (const [label, pages] of [
+    ['plain', [['js_frame_bolt', belted(...frame)], ['js_plate_pin', plate], ['js_plate_cap', bare(['cap', ...plate])], ['js_fit_plate', belted('cap', ...frame, ...plate)], ['js_see_cap', belted('cap', ...frame, ...plate)]]],
+    ['clipped', [['js_frame_bolt', belted(...frame)], ['js_plate_pin', plate], ['js_fit_clip', belted('clip', ...frame)], ['js_fit_plate', belted('clip', ...frame, ...plate)], ['js_see_clip', ['clip']]]],
+  ] as const) for (const model of [both, modelOf(project, joins, {}, project.samples.filter(s => s.label === label))]) assert.deepEqual(played(model, label).pages.map(page => [page.id, bare(page.shows)]), pages, label);
 });
 
-test('a page without movement shows what a skipped page took away', () => {
-  const plain = shows(['plain', 'clipped'], 'plain'), clipped = shows(['plain', 'clipped'], 'clipped');
-  assert.deepEqual(clipped('see_clip'), ['clip']);
-  assert.deepEqual(plain('see_cap'), ['bolt', 'cap', 'frame', 'loop', 'pin', 'plate']);
+test('a step is listed for the builds that have what it moves', () => {
+  const own = design([box('plate', 'plate'), box('pin', 'pin', 20, 5), box('spacer', 'spacer', -40, 0), box('cap', 'cap', 0, 8)], [['FT', ['spacer']], ['NP', []]].map(([travel, more]) => ({ params: { travel: travel as string }, parts: ['plate', 'pin', 'cap', ...more as string[]] })));
+  const model = modelOf(own, [{ id: 'pin', chapter: 'Close', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: ['pin'] }, how: place('-z', 20) }] }, { id: 'close', chapter: 'Close', base: { result: 'pin' }, inputs: [{ part: { occ: ['spacer'] }, how: place('-x', 20) }, { part: { occ: ['cap'] }, how: place('-z', 30) }] }],
+    { pin: { title: 'Fit the pin' }, close: { title: 'Fit the spacer', heads: ['Close the unit'], teaching: { batches: [[0], [1]] } } });
+  assert.deepEqual(guideOf(model).steps.map(step => [step.title, step.families]), [['Fit the pin', ['FT', 'NP']], ['Fit the spacer', ['FT']], ['Close the unit', ['FT', 'NP']]]);
+  assert.deepEqual(['FT', 'NP'].map(label => played(model, label).pages.map(page => page.title)), [['Fit the pin', 'Fit the spacer', 'Close the unit'], ['Fit the pin', 'Close the unit']]);
 });
 
-test('configurations compiled together show what each shows alone', () => {
-  for (const [build, steps] of [['plain', ['frame_bolt', 'plate_pin', 'plate_cap', 'fit_plate', 'see_cap']], ['clipped', ['frame_bolt', 'plate_pin', 'fit_clip', 'fit_plate', 'see_clip']]] as const) {
-    const alone = shows([build], build), together = shows(['plain', 'clipped'], build);
-    for (const step of steps) assert.deepEqual(together(step), alone(step), `${build} ${step}`);
-  }
+test('an inspection is there where the part it works on is, whatever its camera frames', () => {
+  const own = design(['body', 'pulley', 'bolt'].map((id, i) => box(id, id, 0, i * 5, [2, 2, 2])), [['2WD', ['body', 'bolt']], ['AWD', ['body', 'bolt', 'pulley']]].map(([drive, has]) => ({ params: { drive: drive as string }, parts: has as string[] })));
+  const model = modelOf(own, [join('root', { part: { occ: ['body'] } }, 'pulley'), { id: 'lock', verb: 'inspect', chapter: 'Build', base: { result: 'root' }, parts: [{ occ: ['pulley'] }] }, join('later', { result: 'lock' }, 'bolt')], { lock: { camera: { focus: [{ part: { occ: ['body'] } }] } } });
+  assert.equal(played(model, '2WD').find('js_lock'), null);
+  const lock = pageOf(played(model, 'AWD'), 'js_lock'), two = sampleOf(model, '2WD').nodes;
+  assert.deepEqual([bare(lock.about), bare(lock.focus() ?? [])], [['pulley'], ['body']]);
+  assert.deepEqual(two.get('later')?.instances[0]?.baseParts, two.get('lock')?.instances[0]?.partsAfter, 'the unit goes on whole without it');
 });

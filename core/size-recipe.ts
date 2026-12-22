@@ -202,33 +202,7 @@ export function stretchCut(values:ArrayLike<number>):number|null{
   return best>0?cut:null;
 }
 
-export const SIZE_PLAYBACK_FORMAT='monolith-size-playback-v1';
 export interface SizeTable { dims:readonly string[];values:readonly number[] }
-type SizeMove=readonly [SizeTable,SizeTable,SizeTable];
-interface SizePlaybackFamily {
-  size:Readonly<Record<string,number>>;
-  grid:Readonly<Record<string,readonly number[]>>;
-  moves:readonly SizeMove[];
-  poses:Readonly<Record<string,Readonly<Record<string,number>>>>;
-  pivots:Readonly<Record<string,Readonly<Record<string,number>>>>;
-  tracks:Readonly<Record<string,{from?:number;to?:number;pivot?:number;pivotPoint?:number}>>;
-  copies?:Readonly<Record<string,Readonly<Record<string,{offset?:number;rowOffset?:number}>>>>;
-}
-export interface SizePlaybackDoc { format:string;dataset:string;graphRev:number;families:Readonly<Record<string,SizePlaybackFamily>> }
-
-export function sizePlaybackProblems(doc:unknown):string[]{
-  if(!isRecord(doc)) return ['must be an object'];
-  const problems:string[]=[];
-  if(doc['format']!==SIZE_PLAYBACK_FORMAT) problems.push(`format must be ${SIZE_PLAYBACK_FORMAT}`);
-  if(!finite(doc['graphRev'])) problems.push('graphRev must be the revision of the graph it was written from');
-  if(!isRecord(doc['families'])) return [...problems,'families must be an object'];
-  for(const [id,f] of Object.entries(doc['families'])){
-    if(!isRecord(f)||!isRecord(f['grid'])||!Array.isArray(f['moves'])||!isRecord(f['poses'])||!isRecord(f['pivots'])||!isRecord(f['tracks'])){ problems.push(`families.${id} needs grid, moves, poses, pivots and tracks`); continue; }
-    const moves=f['moves'] as unknown[];
-    if(!moves.every(m=>Array.isArray(m)&&m.length===3&&m.every(t=>isRecord(t)&&Array.isArray(t['dims'])&&Array.isArray(t['values'])&&t['values'].every(finite)))) problems.push(`families.${id}.moves must be three tables each`);
-  }
-  return problems;
-}
 
 export function sizeTableAt(table:SizeTable,grid:Readonly<Record<string,readonly number[]>>,size:Readonly<Record<string,number>>):number{
   const pos=table.dims.map(d=>{
@@ -253,8 +227,4 @@ export function sizeTableAt(table:SizeTable,grid:Readonly<Record<string,readonly
     if(weight) total+=weight*(table.values[index]??0);
   }
   return total;
-}
-
-export function sizeMovesAt(family:SizePlaybackFamily,size:Readonly<Record<string,number>>):Vec3[]{
-  return family.moves.map(move=>move.map(t=>round4(sizeTableAt(t,family.grid,size))) as Vec3);
 }
