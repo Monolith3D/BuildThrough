@@ -194,7 +194,7 @@ function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildCon
     if (align.datum) {
       const occ = align.datum.occurrences.find(o => selectedOccurrenceIds(partnerMat ?? partner.MAT,partnerCfg).has(o)), part = occ && partner.registry.get(occurrenceRegistryKey(occ));
       if (!part || !occ) throw new Error('The matching part is missing.');
-      const live = () => { const box = bounds(part.meshes); return box.isEmpty() ? null : {min:box.min.toArray(),max:box.max.toArray()}; };
+      const live = () => { const box = !asDrawn && partner.ds === PROJECT_STATE.DS ? atSeat(part.meshes,() => bounds(part.meshes)) : bounds(part.meshes); return box.isEmpty() ? null : {min:box.min.toArray(),max:box.max.toArray()}; };
       const b = sizesMember(partner) && !asDrawn ? sizedDatumBounds(occ,part.path || '',live) : live();
       if (!b) throw new Error('The matching part has no geometry.');
       const from = box3(align.datum.min,align.datum.max), to = box3(b.min,b.max), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
@@ -311,8 +311,9 @@ export const stageContext = (shows: (key: string) => boolean): StageContext => o
   for (const slot of slots()) if (slot.ds !== PROJECT_STATE.DS && stageRole(c,slot.id) === 'context') {
     const standIns = [...pairEffects(c.pairs.filter(p => p.projects.includes(slot.id)),all).get(guide) ?? []];
     if (standIns.length && !standIns.some(id => shows(occurrenceRegistryKey(id)))) continue;
+    if (!slot.placed) continue;
     partners.add(slot.id);
-    if (slot.placed) for (const id of standIns) replaced.add(occurrenceRegistryKey(id));
+    for (const id of standIns) replaced.add(occurrenceRegistryKey(id));
   }
   return { partners, replaced, seated: partners.size > 0 && partners.has(activeAlignOf(c,guide,all)?.partnerId ?? '') };
 });
@@ -333,13 +334,14 @@ export function syncMembers(played = false) {
   if (now || combined) revision++;
   combined = now;
   stagePlaced = null;
-  problems.length = 0;
+  if (!played) problems.length = 0;
   if (!played && beside) for (const slot of beside.slots) if (slot.ds !== PROJECT_STATE.DS) slot.cells.forEach(cell => cell.group.removeFromParent());
   if (!played) { placeMembers(false); return; }
-  const listed = slots().map(slot => ({ slot, sets: slot.sets, paths: slot.paths }));
+  const listed = slots().map(slot => ({ slot, sets: slot.sets, paths: slot.paths, inBuild: slot.inBuild }));
   try { placeMembers(true); }
   finally {
-    for (const { slot, sets, paths } of listed) {
+    for (const { slot, sets, paths, inBuild } of listed) {
+      if (inBuild) slot.inBuild = inBuild;
       if (sets === undefined) delete slot.sets; else slot.sets = sets;
       if (paths === undefined) delete slot.paths; else slot.paths = paths;
     }

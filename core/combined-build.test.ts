@@ -332,6 +332,9 @@ test('a guide shows its partner only in the steps that show the part the partner
     assert.equal(framesStage(module('carrier')), false, 'the camera frames the work, not the partner');
     const seats = ['left_end', 'right_end'].map(id => must(must(module('module').registry.get('occ|' + id), id).meshes[0], id).userData);
     assert.deepEqual(seats.map(({ seat, placedSeat }) => must(placedSeat, 'placed').x - (seat as InstanceType<typeof THREE.Vector3>).x), [-50, 50], 'beside the drawn partner the parts sit at the chosen width');
+    module('carrier').placed = false;
+    assert.deepEqual({ ...stageContext(() => true) }, { partners: new Set(), replaced: new Set(), seated: false }, 'a partner that found no place seats nothing');
+    module('carrier').placed = true;
     const partner = () => centre(module('carrier'), 'beam').toArray().map(Math.round);
     const still = partner(), root = must(module('module').cells[0], 'guide').group;
     root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
@@ -430,6 +433,15 @@ test('playing a guide never empties another project, and a pair without a partne
       assert.deepEqual([memberProblems(), listed()], [[], whole], label);
       assert.equal(memberRevision() > before, !!assemble, label);
     }
+    const lost = world([{ project: 'module', partner: 'carrier' }]);
+    openWith('module', { ...lost, pair: { ...lost.pair, align: [{ project: 'module', datum: { occurrences: ['beam'], min: [-100, 0, 0], max: [100, 40, 20], span: 'x' } }] } });
+    syncConfigureSizing(true);
+    syncMembers();
+    const refused = listed(), told = memberProblems();
+    assert.equal(told.length, 1);
+    syncConfigureSizing(false);
+    syncStageMembers();
+    assert.deepEqual([listed(), memberProblems()], [refused, told], 'a project Configure could not place stays out of the parts list');
   } finally {
     setDimensionSurfaceGate(null);
     registerSizingEngine(null);
@@ -515,6 +527,11 @@ test('playing a guide changes neither the quantities of a placed copy nor the en
     assert.deepEqual(before, [['left_end', -50], ['right_end', 50], ['stop', 50]]);
     module.registry.forEach(entry => entry.meshes.forEach(mesh => mesh.position.x += 100));
     assert.deepEqual(offsets(), before, 'wherever the last step left the parts');
+    const open = openWith('module', { sides: { carrier: must(sides.carrier, 'carrier'), module: must(sides.module, 'module') }, config: { supply: 'K', opt: 'O' }, pair: { projects: ['carrier', 'module'], rows: [], align: [{ project: 'carrier', datum: { occurrences: ['stop'], min: must(must(sides.module, 'module').boxes.stop, 'stop')[0], max: must(must(sides.module, 'module').boxes.stop, 'stop')[1] } }], assemble: [{ project: 'module', partner: 'carrier' }] } });
+    const placed = () => must(must(memberStepAlignments(must(MATRIX_STATE.MAT, 'tree'), CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize).get('carrier'), 'carrier').poses[0], 'pose').elements.slice(12, 15);
+    const still = placed();
+    must(must(open('module').registry.get('occ|stop'), 'stop').meshes[0], 'stop').position.x += 20;
+    assert.deepEqual(placed(), still, 'nor where it left the part the partner is placed by');
   } finally {
     setDimensionSurfaceGate(null);
     registerSizingEngine(null);

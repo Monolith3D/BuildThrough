@@ -11,7 +11,7 @@ import { at, must } from './checked.js';
 import { slots, type MemberSlot } from './member-slots.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { restoreGuideBaseline } from './configure-sizing.js';
-import { framesMesh, framesStage, memberRevision, syncStageMembers } from './members.js';
+import { framesMesh, framesStage, memberRevision, partnerMesh, syncStageMembers } from './members.js';
 import { effZoom, effectiveViewAt, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -176,7 +176,7 @@ const pauseAndRequestFrame = () => {
   ST.hooks?.requestFrame?.();
 };
 const runFitFrame = (frame: THREE.Object3D | null | undefined) => frame ? (frame.updateWorldMatrix(true, false), frame.matrixWorld.clone()) : null;
-const consumerTransitionMeshes = (entry: BuilderRegistryEntry, key: string, vi: number) => cellMeshes(entry, vi).filter(mesh => !!mesh.parent && meshInBuild(key, mesh));
+const consumerTransitionMeshes = (entry: BuilderRegistryEntry, key: string, vi: number) => cellMeshes(entry, vi).filter(mesh => !!mesh.parent && meshInBuild(key, mesh) && !partnerMesh(mesh));
 
 function carrySamples(hit: RunFitCacheEntry, frame: THREE.Object3D | null | undefined): FitSamplesResult {
   const now = runFitFrame(frame);

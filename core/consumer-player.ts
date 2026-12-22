@@ -215,7 +215,8 @@ const stepContextCache = new WeakMap<ConsumerTiming, { variant: number | null; r
 function stepContext(T: ConsumerTiming, variant = playbackVariant()): StageContext {
   const cached = stepContextCache.get(T), revision = memberRevision();
   if (cached && cached.variant === variant && cached.revision === revision) return cached.value;
-  const value = stageContext(key => visIn(T.B, T.visF, key, variant ?? 0) || visIn(T.B, T.visS, key, variant ?? 0));
+  const cells = buildOverrides(T.B.bCell);
+  const value = stageContext(key => visIn(T.B, T.visF, key, variant ?? 0, cells) || visIn(T.B, T.visS, key, variant ?? 0, cells));
   stepContextCache.set(T, { variant, revision, value });
   return value;
 }
