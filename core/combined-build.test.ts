@@ -16,7 +16,7 @@ const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { setPartNames } = await import('./part-names.js');
 const { memberSlot, playbackSlot, setSlots, slotOf, slots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
-const { framesStage, memberProblems, memberRevision, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
+const { ensureStageSizing, framesStage, memberProblems, memberRevision, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, setBomDonor, generatedPackageFiles, packageFolder, setExactBeltLength } = await import('./bom.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
@@ -438,7 +438,8 @@ test('playing a guide never empties another project, and a pair without a partne
   }
 });
 
-test('a project opened alone plays its guide beside its partner, and nothing else learns of it', () => {
+test('a project opened alone plays its guide beside its partner, and nothing else learns of it', async t => {
+  t.mock.method(console, 'warn', () => undefined);
   const rules: PairMatrix = { ...pair, assemble: [{ project: 'module', partner: 'carrier', alone: 'K-100-100' }] };
   setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
   sectioned(['carrier', 'module']);
@@ -460,6 +461,12 @@ test('a project opened alone plays its guide beside its partner, and nothing els
       assert.deepEqual([slots().map(slot => slot.ds.id), listed(), memberProblems()], [['module'], bill, []], label);
     };
     setBeside({ pair: rules, partner: 'carrier', code: 'K-100-100', slots: [playbackSlot(), carrier] });
+    carrier.ds.base = 'data/carrier/';
+    setSizingDocument(null);
+    const asked: string[] = [];
+    await ensureStageSizing(path => { asked.push(path); return Promise.reject(new Error('offline')); });
+    assert.deepEqual(asked.map(path => path.startsWith('data/carrier/')), [true], 'the sizes of the partner load before the first frame');
+    setSizingDocument(sizing, '');
     syncStageMembers();
     showStageMembers(stageContext(() => true));
     assert.equal(scene.visible, true, 'the partner stands beside the guide');

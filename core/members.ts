@@ -23,7 +23,7 @@ import { fetchSequenceDoc } from './sequence-storage.js';
 import { fetchBuilderProject } from './builder-project.js';
 import { configureGroupHides, type ConfigureHideSequence } from './configure-hidden.js';
 import { ensureBrowserPlugins, generatorReferenceBox, sceneGenerators } from './project-plugins.js';
-import { drawnAtChosenSize, registerSizingReady, restoreConfigureBaseline, sizedDatumBounds, sizesMember, sizingDocument, syncMemberSizing } from './configure-sizing.js';
+import { drawnAtChosenSize, ensureSizingDocument, registerSizingReady, restoreConfigureBaseline, sizedDatumBounds, sizesMember, sizingDocument, syncMemberSizing } from './configure-sizing.js';
 import { occurrenceRegistryKey } from './util.js';
 import { bomExcludedMembers, type BomSource } from './bom.js';
 
@@ -98,6 +98,8 @@ function onStage<T>(run: () => T): T {
   try { return run(); }
   finally { setMatrix('MAT',own); setConfiguration('treeCfg',treeCfg); setConfiguration('cfgSize',cfgSize); setProject('SLOTS',SLOTS ?? []); }
 }
+
+export const ensureStageSizing = (...load: Parameters<typeof ensureSizingDocument>) => onStage(() => ensureSizingDocument(...load));
 
 export function combinedMatrix(matrix: MatrixDocument): MatrixDocument {
   const list = slots();
