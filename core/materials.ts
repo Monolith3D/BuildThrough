@@ -56,8 +56,9 @@ function materialBucketSig(m: THREE.MeshStandardMaterial, pk: string, slotId: st
   const c = m.color;
   const namedSig = m.name ? materialSigFromName(m.name) : '';
   const legacySigs = m.name ? legacyMaterialSigs(m.name) : [];
-  const authoredSig = pk && namedSig && !slotId ? authoredAppearanceForKeySlot(pk, namedSig, legacySigs) : '';
-  const bindings = slotId ? slotOf(slotId)?.MATERIAL_BINDINGS : MODEL_STATE.MATERIAL_BINDINGS;
+  const member = slotId ? slotOf(slotId) : null;
+  const authoredSig = pk && namedSig && (member || !slotId) ? authoredAppearanceForKeySlot(pk, namedSig, legacySigs, member) : '';
+  const bindings = slotId ? member?.MATERIAL_BINDINGS : MODEL_STATE.MATERIAL_BINDINGS;
   const mappedValue = namedSig && bindings?.[namedSig];
   const importedId: unknown = m.userData?.materialId;
   const sig = (MATERIAL_ID_RE.test(authoredSig) ? authoredSig : '') || (typeof importedId === 'string' && MATERIAL_ID_RE.test(importedId) ? importedId : '')

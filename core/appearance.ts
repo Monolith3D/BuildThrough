@@ -17,6 +17,7 @@ import { errorMessage } from './doc-loader.js';
 import { checkRecordEntries, childPath, documentRefusal, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringMap } from './doc-check.js';
 import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, BUILDER_LOOK_VERSION, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.js';
 import type { MaterialBucket, MaterialValues } from './materials.js';
+import type { MemberSlot } from './member-slots.js';
 import type { BuilderMaterial } from '../types/studio-three-userdata.js';
 import { leaseOf } from './state-lease.js';
 
@@ -234,9 +235,9 @@ export function applyLight() {
   ST.scene.environmentRotation.setFromQuaternion(ST._envQ);
 }
 
-export function authoredAppearanceForKeySlot(key: string, sig: string, legacySigs: string[] = []) {
-  const gid = geometryKeyOfEntry(MODEL_STATE.registry.get(key), key);
-  const rec = AUTHORED_STATE.AUTHORED?.geometryAppearances?.[gid];
+export function authoredAppearanceForKeySlot(key: string, sig: string, legacySigs: string[] = [], member?: MemberSlot | null) {
+  const gid = geometryKeyOfEntry((member ?? MODEL_STATE).registry.get(key), key);
+  const rec = (member ?? AUTHORED_STATE.AUTHORED)?.geometryAppearances?.[gid];
   const slots = rec?.slots && typeof rec.slots === 'object' ? rec.slots : null;
   if (!slots) return '';
   for (const candidate of [sig, ...legacySigs]) if (candidate && slots[candidate]) return slots[candidate];
