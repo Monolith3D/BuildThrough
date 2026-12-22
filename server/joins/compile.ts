@@ -1238,7 +1238,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         if (at >= 0) from.splice(at, 1);
         to.push(k);
       };
-      const partKeys = (set: Iterable<number>): string[] => [...set].map(p => key(p)).filter(k => k.startsWith('occ|'));
+      const partKeys = (set: Iterable<string>): string[] => [...set].map(p => key(p)).filter(k => k.startsWith('occ|'));
       const missing = [...partKeys(now.freeze()), ...nowExtras].filter(k => !onScreen.has(k));
       const left = [...partKeys([...own.freeze()].filter(p => !later.has(p))), ...[...extras].filter(k => !laterExtras.has(k))].filter(k => onScreen.has(k));
       for (const k of missing) { move(k, hide, reveal); onScreen.add(k); }
