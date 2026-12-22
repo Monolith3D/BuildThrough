@@ -12,7 +12,7 @@ import type { TimelineSequence } from './stage-timeline.js';
 // Deliberately partial: the flag readers touch only `search` and `pathname`.
 globalThis.location=(({search:'',pathname:'/studio.html'} as unknown) as Location);
 
-const { cartAtomsAt, cartCreatedAt, cartIndex, invalidateCartCarry, isStableSetEntry, setEntryAtoms, validateCarts }=await import('./carts.js');
+const { cartAtomsAt, cartCreatedAt, cartIndex, invalidateCarts, isStableSetEntry, setEntryAtoms, validateCarts }=await import('./carts.js');
 const { canonicalSequence, hydrateTimelineRuntime, invalidateStageTimeline, makeVisibilityExpander, segmentSetMembers, timelineRecord, validateStageTimelineSequence }=await import('./stage-timeline.js');
 const { stepSetUnitName }=await import('./playback-units.js');
 
@@ -97,6 +97,8 @@ test('validation', () => {
   check(validateCarts(badStep).some(m=>/must identify a step/.test(m)),'an event at an unknown step is rejected');
   const badAtom=stable(); at(cartOf(badAtom,0).history,0).add=['grp_missing'];
   check(validateCarts(badAtom).some(m=>/unknown atom/.test(m)),'an unknown atom is rejected');
+  const carrying=stable(); Object.assign(at(cartOf(carrying,0).history,0),{carry:['Left corner']});
+  check(validateCarts(carrying).some(m=>/history\[0\]\.carry is no longer supported: list the atoms/.test(m)),'a cart lists its atoms, station names are refused');
   const empty=stable(); at(segmentsOf(empty),0).sets=[{id:'cart_screw',name:'too early'}];
   check(validateCarts(empty).some(m=>/holds nothing at step s1/.test(m)),'a cart referenced before it holds anything is rejected');
   const orphan=stable(); at(segmentsOf(orphan),0).sets=[{id:'cart_ghost',name:'x'}];
@@ -199,14 +201,14 @@ test('nested carts', async () => {
 });
 
 test('a cart registered after the visibility expander was built is still called back',()=>{
-  // Registration rebuilds the cart index (invalidateCartCarry), so an expander
+  // Registration rebuilds the cart index (invalidateCarts), so an expander
   // cached before the cart existed must not keep answering set| with [].
   const seq={steps:[{key:'s'}],groups:['a','b','c'].map(x=>({id:'grp_'+x,members:['occ|'+x]})),carts:[] as {id:string;history:{step:string;add:string[]}[]}[],stageTimelines:{}} as unknown as TimelineSequence;
   const carts=(seq as unknown as {carts:{id:string;history:{step:string;add:string[]}[]}[]}).carts;
   const register=(id:string,atom:string)=>{
     const index=cartIndex(seq);
     const cart={id,history:[{step:'s',add:[atom]}]};
-    carts.push(cart); index.set(id,cart); invalidateCartCarry(seq); cartAtomsAt(seq,id,'s');
+    carts.push(cart); index.set(id,cart); invalidateCarts(seq); cartAtomsAt(seq,id,'s');
   };
   register('cart_a','grp_a');
   check(JSON.stringify(makeVisibilityExpander(seq)('set|cart_a','s'))==='["occ|a"]','the first cart expands');

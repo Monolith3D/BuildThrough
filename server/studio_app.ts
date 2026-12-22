@@ -18,7 +18,7 @@ import { AuthorizationError, LOCAL_ACTOR } from './studio_authz.ts';
 import * as configure from './studio_configure.ts';
 import * as localState from './studio_local_state.ts';
 import * as revisionHistory from './studio_revision_history.ts';
-import { gateReady, setGateDataRoot } from './studio_sequence_gate.ts';
+import { gateReady } from './studio_sequence_gate.ts';
 import * as builderProjectProjection from '../pipeline/builder_project_projection.ts';
 import * as builderSequenceProjection from '../pipeline/builder_sequence_projection.ts';
 import * as builderVersion from '../pipeline/builder_version.ts';
@@ -240,7 +240,6 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
   configure.closeCompilers();
   datasetRegistry.registryConfig.BUILDER_ROOT = root;
   datasetRegistry.registryConfig.REGISTRY_PATH = builderFile(root, 'registry');
-  setGateDataRoot(root);
   const layout = localState.stateLayout(APP_DIR);
   revisionHistory.historyConfig.HERE = root;
   revisionHistory.historyConfig.HISTORY_DIR = layout.history;

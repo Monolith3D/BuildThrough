@@ -1,0 +1,80 @@
+{
+  "builds": {
+    "about": "Two builds, FL (flying) and FI (fixed). b1 is FL only, b2 FI only, b3 both (shared idler hardware), b4 an FL tensioner built on the bench at s1 and fastened at s4, b5 the FL bracket. The c_side cart moves the FL body and the bracket in at s3, c_ctx only shows its cart at s5.",
+    "manifest": {
+      "fixture:1": {
+        "parts": [
+          {"occId": "b1", "rel": ["Right corner:1", "FL row:1", "Body:1"]},
+          {"occId": "b2", "rel": ["Right corner:1", "FI row:1", "Body:1"]},
+          {"occId": "b3", "rel": ["Right corner:1", "FL row:1", "Shared idler:1"]},
+          {"occId": "b4", "rel": ["Right corner:1", "FL row:1", "Tensioner:1"]},
+          {"occId": "b5", "rel": ["Right corner:1", "FL row:1", "Bracket:1"]}
+        ]
+      }
+    },
+    "matrix": {
+      "axes": [{"id": "type", "values": [{"code": "FL"}, {"code": "FI"}]}],
+      "rows": [
+        {"id": "r_fl", "name": "FL row", "section": "sec_right", "kind": "sub", "cells": {"type": {"FL": "need"}}, "occurrences": ["b1", "b3", "b4", "b5"]},
+        {"id": "r_fi", "name": "FI row", "section": "sec_right", "kind": "sub", "cells": {"type": {"FI": "need"}}, "occurrences": ["b2", "b3"]}
+      ]
+    },
+    "sequence": {
+      "version": 2, "_rev": 0, "format": "monolith-sequence-doc-v2", "dataset": "",
+      "seq": {
+        "timelineVersion": 1,
+        "stageOrder": ["bench", "side"],
+        "steps": [
+          {"key": "s1", "id": "s1", "stageId": "bench", "title": "FL body, shared idler and tensioner on the bench"},
+          {"key": "s2", "id": "s2", "stageId": "bench", "title": "FI body on the bench"},
+          {"key": "s3", "id": "s3", "stageId": "side", "title": "Slide the right side in"},
+          {"key": "s4", "id": "s4", "stageId": "side", "title": "Fasten the tensioner"},
+          {"key": "s5", "id": "s5", "stageId": "side", "title": "Show the side"},
+          {"key": "s6", "id": "s6", "stageId": "side", "title": "Fasten the bracket"}
+        ],
+        "groups": [
+          {"id": "a_fl", "name": "FL body", "parent": null, "members": ["occ|b1"]},
+          {"id": "a_fi", "name": "FI body", "parent": null, "members": ["occ|b2"]},
+          {"id": "a_shared", "name": "Shared idler", "parent": null, "members": ["occ|b3"]},
+          {"id": "a_tens", "name": "Tensioner", "parent": null, "members": ["occ|b4"]},
+          {"id": "a_bracket", "name": "Bracket", "parent": null, "members": ["occ|b5"]}
+        ],
+        "roleGroup": {},
+        "carts": [
+          {"id": "c_bench_fl", "label": "FL bench", "history": [{"step": "s1", "add": ["a_fl", "a_shared", "a_tens"]}]},
+          {"id": "c_bench_fi", "label": "FI bench", "history": [{"step": "s2", "add": ["a_fi"]}]},
+          {"id": "c_side", "label": "Right side", "history": [{"step": "s3", "add": ["a_bracket", "a_fl"]}]},
+          {"id": "c_tens", "label": "Tensioner", "history": [{"step": "s4", "add": ["a_tens"]}]},
+          {"id": "c_ctx", "label": "Side so far", "history": [{"step": "s5", "add": ["a_fl", "a_shared", "a_tens"]}]},
+          {"id": "c_seat", "label": "Bracket", "history": [{"step": "s6", "add": ["a_bracket"]}]}
+        ],
+        "stageTimelines": {
+          "bench": {
+            "version": 1,
+            "id": "bench",
+            "label": "Bench",
+            "initial": {"visible": [], "pose": {}, "rotation": {}, "rotationPivot": {}},
+            "motionModel": "source-inherited-v1",
+            "segments": [
+              {"kind": "step", "stepKey": "s1", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 0, "visibility": {"reveal": ["set|c_bench_fl"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "u1", "target": "occ|b1", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fl"}, {"id": "u2", "target": "occ|b3", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fl"}, {"id": "u3", "target": "occ|b4", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fl"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_bench_fl", "name": "FL bench"}]},
+              {"kind": "step", "stepKey": "s2", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_bench_fi"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "u4", "target": "occ|b2", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_bench_fi"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_bench_fi", "name": "FI bench"}]}
+            ]
+          },
+          "side": {
+            "version": 1,
+            "id": "side",
+            "label": "Side",
+            "initial": {"visible": [], "pose": {"occ|b1": [0, 0, -30]}, "rotation": {}, "rotationPivot": {}},
+            "motionModel": "source-inherited-v1",
+            "segments": [
+              {"kind": "step", "stepKey": "s3", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 0, "visibility": {"reveal": ["set|c_side"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "v1", "target": "occ|b5", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_side"}, {"id": "v4", "target": "occ|b1", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_side"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_side", "name": "Right side"}]},
+              {"kind": "step", "stepKey": "s4", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_tens"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "v2", "target": "occ|b4", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_tens"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_tens", "name": "Tensioner"}]},
+              {"kind": "step", "stepKey": "s5", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": ["set|c_ctx"], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_ctx", "name": "Side so far"}]},
+              {"kind": "step", "stepKey": "s6", "durationMs": 500, "bridgeBefore": {"kind": "bridge", "durationMs": 500, "visibility": {"reveal": [], "hide": []}, "tracks": []}, "visibility": {"reveal": [], "hide": []}, "tracks": [{"id": "v3", "target": "occ|b5", "channel": "translation", "startMs": 0, "durationMs": 500, "from": [0, 0, -30], "to": [0, 0, 0], "set": "c_seat"}], "behaviors": {}, "focusEffective": [], "sets": [{"id": "c_seat", "name": "Bracket"}]}
+            ]
+          }
+        }
+      }
+    }
+  }
+}

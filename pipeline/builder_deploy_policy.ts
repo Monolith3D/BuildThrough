@@ -63,7 +63,7 @@ const B = `(?:(?<=${W})(?!${W})|(?<!${W})(?=${W}))`;
 const HUB_TOKEN_PREFIX = 'g' + 'h', RUL = 'rul' + 'ing';
 const globalPattern = (source: string, flags = ''): RegExp => new RegExp(source, 'gu' + flags);
 
-export const AUTHOR_ONLY_CORE_MODULES = ['core/stands-for-lint.js', 'core/carrier-lint.js', 'core/empty-atom-lint.js'] as const;
+export const AUTHOR_ONLY_CORE_MODULES = ['core/stands-for-lint.js', 'core/empty-atom-lint.js'] as const;
 export const FORBIDDEN_BUNDLE_EXTS = ['.py', '.bak', '.xlsx', '.md', '.map', '.step', '.stp', '.obj', '.mtl'] as const;
 export const FORBIDDEN_BUNDLE_NAME_SUFFIXES = ['.bak', '.changelog.md', '.test.ts', '.report.json', '_report.json', '-report.json'] as const;
 export const FORBIDDEN_BUNDLE_PATH_PARTS = [

@@ -8,7 +8,6 @@ export interface CoreModules {
   'build-resolve.js': typeof import('../../core/build-resolve.ts');
   'callout-name.js': typeof import('../../core/callout-name.ts');
   'camera-fit.js': typeof import('../../core/camera-fit.ts');
-  'carts.js': typeof import('../../core/carts.ts');
   'constants.js': typeof import('../../core/constants.ts');
   'consumer-fit.js': typeof import('../../core/consumer-fit.ts');
   'consumer-player.js': typeof import('../../core/consumer-player.ts');

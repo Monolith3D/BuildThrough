@@ -7,7 +7,7 @@ import { stageAdmissionReport } from './check_stage_admission.ts';
 const { bootHeadlessBuilder } = await import('../server/frames/headless_builder.ts');
 const { MODEL_STATE } = await import('../core/state-model.js');
 
-const fixture = JSON.parse(readFileSync(new URL('../core/cart-carry.fixture.json', import.meta.url), 'utf8')).builds;
+const fixture = JSON.parse(readFileSync(new URL('../core/two-builds.fixture.json', import.meta.url), 'utf8')).builds;
 const cwd = process.cwd(), work = mkdtempSync(join(tmpdir(), 'monolith-stage-admission-'));
 const project = join(work, 'variants', 'projects', 'fixture');
 mkdirSync(project, {recursive: true});
@@ -57,7 +57,7 @@ test('a selected moved occurrence with missing variant geometry still reports an
   assert.equal(result.errors, 1);
   assert.deepEqual(result.findings.map(finding => finding.codes), [['FL']]);
 });
-test('carrier stages follow the current configured occurrence membership', () => {
+test('cart stages follow the current configured occurrence membership', () => {
   const result = report(structuredClone(fixture.sequence));
   assert.equal(result.errors, 0);
   assert.deepEqual(result.rows.map(row => [row.code, row.stages.side?.applies]), [['FL', true], ['FI', false]]);

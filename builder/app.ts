@@ -57,7 +57,6 @@ import { applyBuildVisibility, playbackVariant } from '../core/sequence.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
 import { defaultSEQ, fetchSequenceDoc, migrateGroups, sequenceDocValid } from '../core/sequence-storage.js';
 import { canonicalSequence, hydrateTimelineRuntime, sequenceSmartObjects } from '../core/stage-timeline.js';
-import { sequenceCarries } from '../core/carts.js';
 import { syncNarrationDuplicateRegistry } from '../core/narration-duplicates.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
 import { prepareMembers, syncMembers } from '../core/members.js';
@@ -153,14 +152,6 @@ async function loadBuilderSequence(options: GuideLoadOwnership): Promise<{ nStep
   const sequence = clone(doc.seq);
   if (SEQUENCE_STATE.CONFIGURE_SCENE && await jsonSourceHash(doc) !== SEQUENCE_STATE.CONFIGURE_SCENE.sourceHashes.sequence)
     throw new Error('The assembly instructions changed. Reload Builder before continuing.');
-  if (!MATRIX_STATE.MAT && PROJECT_STATE.DS?.matrix && sequenceCarries(sequence)) {
-    try {
-      await loadMatrix();
-    } catch (error) {
-      if (!options.owns()) throw new Error('Assembly load superseded');
-      throw new Error('Builder sequence unavailable: ' + (error instanceof Error ? error.message : String(error)));
-    }
-  }
   const contextKinds = new Set(sequenceSmartObjects(sequence).filter(({ record }) => record.context !== undefined || isContextGeneratorKind(record.kind)).map(({ record }) => record.kind));
   for (const kind of contextKinds) {
     await ensureBrowserPlugins('context:' + kind);

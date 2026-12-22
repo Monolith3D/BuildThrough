@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {cartStationResolverFromManifest,setCartStationResolver} from '../../core/carts.js';
 import {test} from 'node:test';
 import {emptyGraph,normalizeJoin,normalizeStepPresentation,labelKey} from '../../server/joins/model.ts';
 import type {Problem,StepPresentation} from '../../server/joins/model.ts';
@@ -10,7 +8,7 @@ import {compileGraph} from '../../server/joins/compile.ts';
 import {presentationProblems} from '../../server/joins/views.ts';
 import {setModel} from '../../core/state-model.js';
 import {builderCalloutName} from '../../core/callout-name.js';
-import {carrierTracks,validateStageTimelineSequence} from '../../core/stage-timeline.js';
+import {validateStageTimelineSequence} from '../../core/stage-timeline.js';
 const occ=new Map<string,Occurrence>(['frame','pulley'].map((id,i)=>[id,{key:'occ|'+id,occId:id,geomId:id,name:id,path:[id],scope:[],world:[[1,0,0,i*20],[0,1,0,0],[0,0,1,0],[0,0,0,1]],box:{min:[i*20-1,-1,-1],max:[i*20+1,1,1]},local:{min:[-1,-1,-1],max:[1,1,1]},center:[i*20,0,0],fastener:null,deflection:null}]));
 const sample={key:'one',params:{mode:'one'},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:(id:string)=>occ.get(id)} as unknown as Sample;
 const project={dataset:'labels',projectId:'labels',root:'.',occ,samples:[sample],checkSamples:new Map([['one',sample]]),references:new Map(),space:{axes:[{id:'mode',values:['one']}],dimensions:[]},connections:[],connectionsOf:new Map(),evaluator:null,factsHash:'one',contentHash:'one',deflectionFile:'',omitted:new Set()} as unknown as Project;
@@ -65,9 +63,4 @@ test('an explicit native-parts choice survives a continuation caption fallback',
 });
 test('compiled callout names retain string validation including the empty choice',()=>{
  const seq=counted(),record=Object.values(seq.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='js_adjust');assert.ok(record?.tracks[0]);(record.tracks[0] as unknown as {setName:unknown}).setName=3;assert.ok(validateStageTimelineSequence(seq).some(e=>e.includes('.setName')));
-});
-
-test('stable carrier expansion preserves an explicit native-parts caption',()=>{
- const data=JSON.parse(readFileSync(new URL('../../core/cart-carry.fixture.json',import.meta.url),'utf8')) as {manifest:Parameters<typeof cartStationResolverFromManifest>[0];sequence:{seq:NonNullable<Parameters<typeof builderCalloutName>[0]>}};
- setCartStationResolver(cartStationResolverFromManifest(data.manifest));try{const seq=data.sequence.seq,segment=Object.values(seq.stageTimelines??{}).flatMap(s=>s.segments).find(s=>s.stepKey==='s3');assert.ok(segment);for(const track of segment.tracks)if(track.set==='c_side')track.setName='';const derived=carrierTracks(seq,segment,'step');assert.ok(derived.length);assert.ok(derived.every(track=>track.setName===''));}finally{setCartStationResolver(null);}
 });

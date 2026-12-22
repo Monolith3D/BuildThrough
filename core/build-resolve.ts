@@ -1,7 +1,6 @@
 import { showErrorBanner } from './status-chrome.js';
 import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
-import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { combinedMatrix, ensureStageSizing, hiddenParts } from './members.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
@@ -20,8 +19,6 @@ import { sceneAssetExclusions } from './scene-asset-runtime.js';
 import { occurrenceRegistryKey } from './util.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { documentRefusal } from './doc-check.js';
-import { sequenceCarries, setCartMatrixSource } from './carts.js';
-import { hydrateTimelineRuntime } from './stage-timeline.js';
 
 export type { MatrixDocument } from './matrix-document.js';
 export { rowSelected, selectedMatrixRows, selectedOccurrenceIds } from './matrix-selection.js';
@@ -78,7 +75,6 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   document = reconciliation.document;
   document = combinedMatrix(document);
   setMatrix('MAT', document);
-  refreshCarriedSequence();
   setConfiguration('treeCfg', defCfg());
   normalizeCfg();
   const proj = PROJECT_STATE.projKey || '';
@@ -91,16 +87,6 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   await ensureStageSizing();
   await loadSizeDocuments();
   return document;
-}
-
-setCartMatrixSource(() => MATRIX_STATE.MAT);
-
-export function refreshCarriedSequence() {
-  const sequence = SEQUENCE_STATE.SEQ;
-  if (!sequence || !sequenceCarries(sequence)) return false;
-  hydrateTimelineRuntime(sequence);
-  setSequence('seqRev', (SEQUENCE_STATE.seqRev || 0) + 1);
-  return true;
 }
 
 const keyVariants = (value: string) => {

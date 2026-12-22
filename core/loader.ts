@@ -9,7 +9,6 @@ import type { BuildConfig } from './build-lanes.js';
 import type { MeshLibrary } from './meshlib.js';
 import type { VariantIndexRow } from './build-resolve.js';
 import { effectiveMatrixMm, type MeshFrame } from './placement.js';
-import { cartStationResolverFromManifest, setCartStationResolver } from './carts.js';
 
 interface LoaderPart {
   narrationOnly?: boolean;
@@ -49,10 +48,7 @@ const _msc = new THREE.Vector3();
 
 export function buildShared(entries: Array<[string, { parts?: LoaderPart[] }]>, library: MeshLibrary, target: ShareTarget = modelSlotTarget()) {
   const playing = target === modelSlotTarget() || target.playing === true;
-  if (playing) {
-    ST._symAxis = new Map();
-    setCartStationResolver(cartStationResolverFromManifest(Object.fromEntries(entries)));
-  }
+  if (playing) ST._symAxis = new Map();
   const pool = new Map<string, { part: LoaderPart; members: Set<number>; registryKey: string }>();
   entries.forEach(([, info], vi) => {
     for (const part of Array.isArray(info?.parts) ? info.parts : []) {

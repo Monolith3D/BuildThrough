@@ -256,13 +256,11 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
       const visCache: (MomentVis | undefined)[] = new Array<MomentVis | undefined>(moments.length);
       let dummyRec: TimelineRecord | null = null;
       const fastSample = !cover && uniqueStepKeys && index >= 0 && !r.segment.visibility?.reveal?.length && !r.segment.visibility?.hide?.length;
-      const carryTracks = (r as TimelineRecord & { carryTracks?: { target?: string }[] }).carryTracks;
-      const hasTracks = !!(r.segment.tracks?.length || carryTracks?.length);
+      const hasTracks = !!r.segment.tracks?.length;
       let changedTargets: Set<string> | null = null;
       if (fastSample && hasTracks) {
         changedTargets = new Set<string>();
         for (const t of r.segment.tracks ?? []) if (t.target) changedTargets.add(t.target);
-        for (const t of carryTracks ?? []) if (t.target) changedTargets.add(t.target);
       }
       const touchesChanged = (key: string): boolean => !!changedTargets && fullChainOf(key).some(c => changedTargets.has(c));
       const stateAt = (m: number): TimelineState => {

@@ -3,7 +3,6 @@ import { unpackSequenceDoc } from '../core/sequence-pack.js';
 import { sequenceDocProblems } from '../core/sequence-storage.js';
 import { canonicalSequence, hydrateTimelineRuntime } from '../core/stage-timeline.js';
 import type { TimelineSequence } from '../core/stage-timeline.js';
-import { cartStationResolverFromManifest, setCartStationResolver, setCartMatrixSource } from '../core/carts.js';
 import { configureSceneFromSequence, configureSceneDocValid } from '../core/configure-document.js';
 import type { ConfigureSceneDocument } from '../core/configure-document.js';
 
@@ -39,16 +38,9 @@ export function buildConfigureScene(request: unknown): ConfigureSceneResponse {
   if (!Number.isInteger(document._rev) || (document._rev as number) < 0) throw new Error('Configure requires a sequence revision');
   if (matrix !== null && !object(matrix)) throw new Error('Configure matrix must be an object or null');
   if (!object(manifest)) throw new Error('Configure manifest must be an object');
-  try {
-    setCartMatrixSource(() => matrix);
-    setCartStationResolver(cartStationResolverFromManifest(manifest));
-    const problems = sequenceDocProblems(document);
-    if (problems.length) throw new Error('Invalid Configure source: ' + problems.join('; '));
-    const sequence = hydrateTimelineRuntime(canonicalSequence(document.seq as Partial<TimelineSequence>), {mode: 'reader'});
-    return {ok: true, doc: configureSceneFromSequence(sequence, {dataset, revision: document._rev as number,
-      sourceHashes: sourceHashes as unknown as Parameters<typeof configureSceneFromSequence>[1]['sourceHashes']})};
-  } finally {
-    setCartMatrixSource(null);
-    setCartStationResolver(null);
-  }
+  const problems = sequenceDocProblems(document);
+  if (problems.length) throw new Error('Invalid Configure source: ' + problems.join('; '));
+  const sequence = hydrateTimelineRuntime(canonicalSequence(document.seq as Partial<TimelineSequence>), {mode: 'reader'});
+  return {ok: true, doc: configureSceneFromSequence(sequence, {dataset, revision: document._rev as number,
+    sourceHashes: sourceHashes as unknown as Parameters<typeof configureSceneFromSequence>[1]['sourceHashes']})};
 }

@@ -1,5 +1,5 @@
 import type { ScopedOperation } from './scoped-operations.js';
-import { cartAtomsAt, cartCarriedAtomsAt, cartCarries, cartIndex, invalidateCartCarry, isStableSetEntry, setEntryAtoms, validateCarts, type Cart } from './carts.js';
+import { cartAtomsAt, cartIndex, invalidateCarts, isStableSetEntry, setEntryAtoms, validateCarts, type Cart } from './carts.js';
 import { chainSuccessorIndex, stepChainErrors, stepContinues, type ChainAdmits } from './step-chain.js';
 import type { BuildConfig } from './build-lanes.js';
 import type { CameraView } from './view-link.js';
@@ -18,7 +18,6 @@ export const SOURCE_INHERITED_MOTION_MODEL = 'source-inherited-v1';
 export const MIN_INTER_STEP_BRIDGE_MS = 500;
 export const MAX_NARRATION_DUPLICATE_COPIES = 32;
 export const SMART_OBJECT_RESERVED_KINDS = new Set(['occ', 'set', 'unit', 'tmpdup']);
-export const CARRIER_TRACK_PREFIX = 'carry|';
 
 type Vector = number[];
 type VectorMap = Record<string, Vector>;
@@ -193,9 +192,7 @@ export interface TimelineRecord {
   readonly bridgeStart: TimelineState;
   readonly bridgeFinish: TimelineState;
   readonly start: TimelineState;
-  readonly finish: TimelineState;
-  carryTracks?: TimelineTrack[];
-  carryBridgeTracks?: TimelineTrack[]
+  readonly finish: TimelineState
 }
 interface CompiledTimeline {
   byStepKey: Map<string, TimelineRecord>;
@@ -559,24 +556,19 @@ function recordFirstAppearances(record: VisibleCensusRecord, first: Map<string, 
   }
 }
 
-type CarrierItems = { bridge: TimelineTrack[]; step: TimelineTrack[] };
-const withCarrierTracks = <T extends Partial<TimelineItem>>(item: T, extra: TimelineTrack[]): T => extra.length ? { ...item, tracks: [...(item.tracks || []), ...extra] } : item;
-function foldStage(stage: TimelineStage, stageId: string, documentStart: number, expand: VisibilityExpander, installed: Set<string>, carried: CarrierItems[], visit: (record: TimelineRecord) => void) {
-  const entry = stateOf(stage.initial);
-  keepInstalledRotations(entry, installed);
-  let state = seedCarrierSources(entry, stage, carried);
+function foldStage(stage: TimelineStage, stageId: string, documentStart: number, expand: VisibilityExpander, installed: Set<string>, visit: (record: TimelineRecord) => void) {
+  let state = stateOf(stage.initial);
+  keepInstalledRotations(state, installed);
   state.visible = expandVisibleList(state.visible, expand, (stage.segments || [])[0]?.stepKey);
   [state.pose, state.rotation, state.rotationPivot].forEach(map => Object.values(map).forEach(v => Object.freeze(v)));
   freezeCompiledState(state);
   (stage.segments || []).forEach((segment, stageIndex) => {
-    const extra = carried[stageIndex] || { bridge: [], step: [] };
-    const bridgeItem = withCarrierTracks(segment.bridgeBefore || {}, extra.bridge);
-    const stepItem = withCarrierTracks(segment, extra.step);
-    const bridgeStart = compileBoundary(state, bridgeItem, expand, segment.stepKey, 'sources');
-    const bridgeFinish = compileBoundary(bridgeStart, bridgeItem, expand, segment.stepKey, 'finish');
-    const start = compileBoundary(bridgeFinish, stepItem, expand, segment.stepKey, 'sources');
-    const finish = compileBoundary(start, stepItem, expand, segment.stepKey, 'finish');
-    const record: TimelineRecord = { stage, stageId, stageIndex, documentIndex: documentStart + stageIndex, segment, bridgeStart, bridgeFinish, start, finish, ...(extra.step.length ? { carryTracks: extra.step } : {}), ...(extra.bridge.length ? { carryBridgeTracks: extra.bridge } : {}) };
+    const bridge = segment.bridgeBefore || {};
+    const bridgeStart = compileBoundary(state, bridge, expand, segment.stepKey, 'sources');
+    const bridgeFinish = compileBoundary(bridgeStart, bridge, expand, segment.stepKey, 'finish');
+    const start = compileBoundary(bridgeFinish, segment, expand, segment.stepKey, 'sources');
+    const finish = compileBoundary(start, segment, expand, segment.stepKey, 'finish');
+    const record: TimelineRecord = { stage, stageId, stageIndex, documentIndex: documentStart + stageIndex, segment, bridgeStart, bridgeFinish, start, finish };
     Object.freeze(record);
     visit(record);
     recordInstalled(finish, installed);
@@ -606,7 +598,7 @@ export function visitTimelineStages(seq: TimelineSequence, visit: (record: Timel
     const stage = seq.stageTimelines?.[stageId];
     if (!stage) continue;
     beforeStage?.(stageId, installed);
-    foldStage(stage, stageId, documentIndex, expand, installed, (stage.segments || []).map(s => ({ bridge: carrierTracks(seq, s, 'bridge'), step: carrierTracks(seq, s, 'step') })), visit);
+    foldStage(stage, stageId, documentIndex, expand, installed, visit);
     documentIndex += (stage.segments || []).length;
     if (stageId === throughStage) break;
   }
@@ -623,7 +615,7 @@ function compileSequence(seq: TimelineSequence): CompiledTimeline {
     if (idx != null) byIndex.set(idx, record);
   };
   if (readerTimelines.has(seq)) {
-    type Context = { stage: TimelineStage; stageId: string; documentStart: number; installed?: Set<string>; carried: CarrierItems[] };
+    type Context = { stage: TimelineStage; stageId: string; documentStart: number; installed?: Set<string> };
     const expand = makeVisibilityExpander(seq);
     const installed = new Set<string>();
     const contexts: Context[] = [];
@@ -638,10 +630,6 @@ function compileSequence(seq: TimelineSequence): CompiledTimeline {
       if (!v) visibleByStage.set(index, v = foldStageVisibility(at(contexts, index).stage, expand));
       return v;
     };
-    const carry = (ctx: Context, index: number): CarrierItems => ctx.carried[index] ??= (() => {
-      const s = at(ctx.stage.segments, index);
-      return { bridge: carrierTracks(seq, s, 'bridge'), step: carrierTracks(seq, s, 'step') };
-    })();
     const remember = (stageId: string, values: TimelineRecord[]) => {
       materialized.delete(stageId);
       materialized.set(stageId, values);
@@ -650,7 +638,7 @@ function compileSequence(seq: TimelineSequence): CompiledTimeline {
     };
     const materialize = (ctx: Context, history: Set<string>) => {
       const values: TimelineRecord[] = [];
-      foldStage(ctx.stage, ctx.stageId, ctx.documentStart, expand, history, ctx.stage.segments.map((_, i) => carry(ctx, i)), r => values.push(r));
+      foldStage(ctx.stage, ctx.stageId, ctx.documentStart, expand, history, r => values.push(r));
       return remember(ctx.stageId, values);
     };
     const stageRecords = (index: number): TimelineRecord[] => {
@@ -665,7 +653,7 @@ function compileSequence(seq: TimelineSequence): CompiledTimeline {
     for (const stageId of stageIds(seq)) {
       const stage = seq.stageTimelines?.[stageId];
       if (!stage) continue;
-      const ctx: Context = { stage, stageId, documentStart: documentIndex, carried: [] };
+      const ctx: Context = { stage, stageId, documentStart: documentIndex };
       const ci = contexts.length;
       contexts.push(ctx);
       stage.segments.forEach((segment, si) => {
@@ -684,7 +672,6 @@ function compileSequence(seq: TimelineSequence): CompiledTimeline {
             return at(stageRecords(ci), si).finish;
           }
         };
-        Object.defineProperties(record, { carryTracks: { get: () => carry(ctx, si).step }, carryBridgeTracks: { get: () => carry(ctx, si).bridge } });
         Object.freeze(record);
         place.set(record, [ci, si]);
         register(record);
@@ -722,72 +709,12 @@ export function invalidateStageTimeline(seq: TimelineSequence | null | undefined
   if (seq) {
     compiledCache.delete(seq);
     visibilityExpanderCache.delete(seq);
-    invalidateCartCarry(seq);
+    invalidateCarts(seq);
   }
 }
 
-function meaningfulBehaviors(value: TrackBehaviors | undefined): TrackBehaviors {
-  const out: Record<string, unknown> = {};
-  if (value && typeof value === 'object') for (const key of Object.keys(value).sort()) {
-    const item = (value as Record<string, unknown>)[key];
-    if (item != null && item !== false && item !== 0 && (!Array.isArray(item) || item.length)) out[key] = clone(item);
-  }
-  return out;
-}
-const blanketSignature = (t: TimelineTrack) => JSON.stringify([String(t.channel || ''), t.from ?? null, t.to ?? null, t.mid ?? null, number(t.startMs, 0), number(t.durationMs, 0), t.pivot ?? null, meaningfulBehaviors(t.behaviors)]);
-function atomOccurrenceTargets(seq: TimelineSequence, atomId: string): string[] {
-  const members = (seq.groups || []).find(item => item?.id === atomId)?.members;
-  return unique((Array.isArray(members) ? members : []).map(m => {
-    const t = baseKey(m);
-    return t.startsWith('occ|') ? t : 'occ|' + t;
-  }));
-}
-export function carrierTracks(seq: TimelineSequence, segment: TimelineSegment, phase: 'step' | 'bridge'): TimelineTrack[] {
-  const item = phase === 'step' ? segment : segment.bridgeBefore;
-  if (!item || !Array.isArray(segment.sets) || !segment.sets.length) return [];
-  const tracks = Array.isArray(item.tracks) ? item.tracks : [];
-  const claimed = new Set(tracks.map(t => String(t?.channel || '') + '|' + baseKey(t?.target)));
-  const out: TimelineTrack[] = [];
-  for (const set of segment.sets) {
-    if (!set?.id || !isStableSetEntry(set) || !cartCarries(seq, String(set.id))) continue;
-    const own = tracks.filter(t => t?.set === set.id);
-    if (!own.length) continue;
-    const tpl = own[0] as TimelineTrack, sig = blanketSignature(tpl);
-    if (own.some(t => blanketSignature(t) !== sig)) continue;
-    const xf = own.every(t => t.xf === tpl.xf) ? tpl.xf : undefined;
-    const setName = own.find(t => typeof t.setName === 'string')?.setName;
-    const behaviors = meaningfulBehaviors(tpl.behaviors);
-    for (const atom of cartCarriedAtomsAt(seq, String(set.id), segment.stepKey)) for (const target of atomOccurrenceTargets(seq, atom)) {
-      const key = String(tpl.channel || '') + '|' + target;
-      if (claimed.has(key)) continue;
-      claimed.add(key);
-      out.push({
-        id: CARRIER_TRACK_PREFIX + set.id + '|' + target, target, channel: tpl.channel, startMs: number(tpl.startMs, 0), durationMs: number(tpl.durationMs, 0), from: clone(tpl.from), to: clone(tpl.to), set: String(set.id),
-        ...(tpl.mid !== undefined ? { mid: clone(tpl.mid) } : {}), ...(tpl.pivot !== undefined ? { pivot: clone(tpl.pivot) } : {}), ...(Object.keys(behaviors).length ? { behaviors: clone(behaviors) } : {}), ...(xf ? { xf } : {}), ...(setName !== undefined ? { setName } : {})
-      });
-    }
-  }
-  return out;
-}
-function seedCarrierSources(state: TimelineState, stage: TimelineStage, carried: CarrierItems[]): TimelineState {
-  if (!carried.some(e => e.bridge.length || e.step.length)) return state;
-  const first = new Map<string, TimelineTrack>();
-  (stage.segments || []).forEach((segment, index) => {
-    const extra = carried[index] || { bridge: [], step: [] };
-    for (const tracks of [[...(segment.bridgeBefore?.tracks || []), ...extra.bridge], [...(segment.tracks || []), ...extra.step]])
-      for (const track of sortTracks(tracks)) if (track?.target) {
-        const key = track.target + '|' + track.channel;
-        if (!first.has(key)) first.set(key, track);
-      }
-  });
-  first.forEach(track => {
-    if (String(track.id || '').startsWith(CARRIER_TRACK_PREFIX)) applyTrackValue(state, track, 'from', true);
-  });
-  return state;
-}
-const mergeCarryTracks = (own: TimelineTrack[] | undefined, carry: TimelineTrack[] | undefined) => carry?.length ? [...(own || []), ...carry] : (own || []);
-export const timelineRecordTracks = (record: Pick<TimelineRecord, 'segment' | 'carryTracks'> | null | undefined): TimelineTrack[] => record ? mergeCarryTracks(record.segment.tracks, record.carryTracks) : [];
-export const timelineRecordBridgeTracks = (record: Pick<TimelineRecord, 'segment' | 'carryBridgeTracks'> | null | undefined): TimelineTrack[] => record ? mergeCarryTracks(record.segment.bridgeBefore?.tracks, record.carryBridgeTracks) : [];
+export const timelineRecordTracks = (record: Pick<TimelineRecord, 'segment'> | null | undefined): TimelineTrack[] => record?.segment.tracks || [];
+export const timelineRecordBridgeTracks = (record: Pick<TimelineRecord, 'segment'> | null | undefined): TimelineTrack[] => record?.segment.bridgeBefore?.tracks || [];
 
 export function timelineRecord(seq: TimelineSequence, stepOrIndex: TimelineStep | number): TimelineRecord | null {
   const compiled = compileSequence(seq);

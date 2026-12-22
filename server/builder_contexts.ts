@@ -257,7 +257,7 @@ export const SAMPLING_ENTRIES = ['core/playback-runtime.js', 'core/stage-timelin
 
 export const GATE = new BuilderContext({
   name: 'gate', loadLocation: undefined, callLocation: undefined, loadPlugins: true,
-  entries: ['scripts/validate_sequence_doc.ts', 'scripts/cart_stations_node.ts'],
+  entries: ['scripts/validate_sequence_doc.ts'],
   lateEntries: SAMPLING_ENTRIES.map(entry => ({ path: entry, location: BUILDER_PAGE })),
 });
 

@@ -539,9 +539,9 @@ test('each configuration numbers a step as its Builder does, past a step it fold
   (analyzer.data.cases as Json[]).forEach((item, id) => assert.equal(analyzer.analyzeCase(id, false).stageStep, item.stageStep));
 });
 
-test('a configured carry is prepared before the native focus', () => {
+test('a configured cart is prepared before the native focus', () => {
   const state = configured();
-  const builds = rec(rec(JSON.parse(fs.readFileSync(path.join(BUILDER_ROOT, 'core', 'cart-carry.fixture.json'), 'utf8'))).builds);
+  const builds = rec(rec(JSON.parse(fs.readFileSync(path.join(BUILDER_ROOT, 'core', 'two-builds.fixture.json'), 'utf8'))).builds);
   state.doc = rec(builds.sequence); state.matrix = rec(builds.matrix); state.manifest = rec(builds.manifest);
   for (const assembly of Object.values(state.manifest).map(rec)) {
     recs(assembly.parts).forEach((part, index) => Object.assign(part, { comp: 'carrier', name: part.occId, path: (part.rel as string[]).join('+'), m: [1, 0, 0, index * 20, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }));

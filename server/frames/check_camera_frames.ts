@@ -1145,14 +1145,14 @@ export async function runBackend(input: BackendInput): Promise<void> {
     import(builderThreeUrl(input.builderRoot, 'examples/jsm/loaders/GLTFLoader.js')) as Promise<{ GLTFLoader: new () => GltfLoader }>,
     loadCore(input.builderRoot, [
       'state.js', 'state-model.js', 'state-sequence.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js',
-      'stage-timeline.js', 'carts.js', 'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js',
+      'stage-timeline.js', 'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js',
       'sequence.js', 'orient-apply.js', 'consumer-player.js', 'consumer-fit.js', 'camera-fit.js', 'util.js', 'constants.js', 'reference-frame.js',
       'scoped-operations.js', 'view-link.js', 'playback-units.js', 'playback-plan.js', 'callout-name.js', 'smart-objects.js', 'narration-duplicates.js', 'step-chain.js', 'project-plugins.js',
     ]),
   ]);
   const [
     { ST }, { MODEL_STATE }, { SEQUENCE_STATE }, { MATRIX_STATE }, { CONFIGURATION_STATE }, { CURSOR_STATE }, { setPlayer }, { setSurfaces },
-    timeline, { cartStationResolverFromManifest, setCartStationResolver }, { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats },
+    timeline, { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats },
     { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs }, { buildMeshLib, centerCells, cellMeshes }, { matrixBuildConfigs, canonicalBuildConfig },
     { buildSpecFromMatrix }, { playbackVariant, stepAffectsBuildVariants, meshInBuild, stepMotionInvolved, inBuild }, { applyVariantOrient },
     { applyConsumerState }, { inFocus, stepFraming }, { effZoom, orthographicAt }, { inVar, visIn, buildOverrides }, { FIT_M, STATIC_FACE_FIT_M },
@@ -1174,7 +1174,6 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const seqState = SEQUENCE_STATE as unknown as Json;
   const cfgState = CONFIGURATION_STATE as unknown as Json;
   const cursor = CURSOR_STATE as unknown as Json;
-  setCartStationResolver(cartStationResolverFromManifest(input.manifest));
   const seq = timeline.hydrateTimelineRuntime(timeline.canonicalSequence(structuredClone(input.sequence.seq || input.sequence))) as unknown as Json;
   Object.assign(st, { spreadRoot: new THREE.Group(), _m4: new THREE.Matrix4(), _logicalBuildPaths: null });
   Object.assign(cfgState, { treeCfg: {} });

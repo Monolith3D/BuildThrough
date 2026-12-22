@@ -136,9 +136,7 @@ function changedStateKeys(a: BoundaryState | undefined, b: BoundaryState | undef
 export interface StageReleaseSource {
   project: string;
   seq: string;
-  sequenceText: string;
-  matrixText: string | null;
-  manifestText: string
+  sequenceText: string
 }
 export interface StageGates { reach: unknown[]; hold: Record<string, unknown[]> }
 export interface StageRelease {
@@ -153,65 +151,55 @@ const workInput = (targets: string[]): Dict => ({ motionTargets: [], workTargets
 
 export async function prepareStageRelease(sources: readonly StageReleaseSource[], settings: Dict | null | undefined): Promise<StageRelease> {
   const release: StageRelease = { withheld: new Map(), heldBack: new Map(), gates: {} };
-  const [{ sequenceDocProblems }, { canonicalSequence, hydrateTimelineRuntime, timelineRecord, timelineRecordTracks, timelineRecordBridgeTracks }, { cartStationResolverFromManifest, setCartMatrixSource, setCartStationResolver }, { stepAdmissionInput }] = await Promise.all([
+  const [{ sequenceDocProblems }, { canonicalSequence, hydrateTimelineRuntime, timelineRecord, timelineRecordTracks, timelineRecordBridgeTracks }, { stepAdmissionInput }] = await Promise.all([
     import('../core/sequence-storage.js'),
     import('../core/stage-timeline.js'),
-    import('../core/carts.js'),
     import('../core/step-admission.js'),
   ]);
   for (const source of sources) {
     const document: unknown = JSON.parse(source.sequenceText);
     let withheld = withholdStages(document, unreleasedStages(document, settings, source.project));
     if (!withheld.stages.length) continue;
-    const matrix: unknown = source.matrixText === null ? null : JSON.parse(source.matrixText);
-    const manifest: unknown = JSON.parse(source.manifestText);
     const gates: StageGates = { reach: [], hold: {} }, seen = new Set<string>();
-    try {
-      setCartMatrixSource(() => matrix);
-      setCartStationResolver(cartStationResolverFromManifest(manifest));
-      const hydrate = (doc: unknown) => hydrateTimelineRuntime(canonicalSequence((doc as { seq: Parameters<typeof canonicalSequence>[0] }).seq), { mode: 'reader' });
-      const full = hydrate(document);
-      let shipped = hydrate(withheld.document);
-      for (; ;) {
-        const problems = sequenceDocProblems(withheld.document);
-        if (problems.length) throw new OperationError(`${source.seq}: withholding ${withheld.stages.join(', ')} leaves an invalid sequence: ${problems.join('; ')}`);
-        const changed = new Map<string, Set<string>>();
-        const fullIndex = new Map(full.steps.map((s, i) => [String(s.key), i] as const));
-        shipped.steps.forEach((step, index) => {
-          const fullAt = fullIndex.get(String(step.key));
-          if (fullAt === undefined) return;
-          const keys = changed.get(String(step.stageId ?? '')) ?? new Set<string>();
-          const before = stepAdmissionInput(full, must(full.steps[fullAt], 'full step'));
-          const after = stepAdmissionInput(shipped, step);
-          for (const field of ['motionTargets', 'workTargets', 'introductionTargets', 'firstVisible'] as const) differentKeys(before[field], after[field]).forEach(k => keys.add(k));
-          const a = timelineRecord(full, fullAt), b = timelineRecord(shipped, index);
-          for (const edge of ['bridgeStart', 'bridgeFinish', 'start', 'finish'] as const) changedStateKeys(a?.[edge], b?.[edge]).forEach(k => keys.add(k));
-          const tracks = (rec: typeof a) => [...timelineRecordTracks(rec), ...timelineRecordBridgeTracks(rec)].map(t => JSON.stringify(t));
-          differentKeys(tracks(a), tracks(b)).forEach(t => keys.add(String((JSON.parse(t) as { target?: unknown }).target ?? '')));
-          if (keys.size) changed.set(String(step.stageId ?? ''), keys);
-        });
-        const unscoped = [...changed.entries()].filter(([, keys]) => [...keys].some(k => !k.startsWith('occ|'))).map(([id]) => id);
-        if (!unscoped.length) {
-          for (const [stageId, keys] of changed) gates.hold[stageId] = [workInput([...new Set([...keys].map(k => k.split('#')[0] ?? k))].sort())];
-          break;
-        }
-        const next = withholdStages(document, [...withheld.stages, ...unscoped]);
-        for (const id of unscoped) next.heldBack[id] = 'its playback changes in a way no part of a build can scope';
-        withheld = { ...next, heldBack: { ...withheld.heldBack, ...next.heldBack } };
-        shipped = hydrate(withheld.document);
+    const hydrate = (doc: unknown) => hydrateTimelineRuntime(canonicalSequence((doc as { seq: Parameters<typeof canonicalSequence>[0] }).seq), { mode: 'reader' });
+    const full = hydrate(document);
+    let shipped = hydrate(withheld.document);
+    for (; ;) {
+      const problems = sequenceDocProblems(withheld.document);
+      if (problems.length) throw new OperationError(`${source.seq}: withholding ${withheld.stages.join(', ')} leaves an invalid sequence: ${problems.join('; ')}`);
+      const changed = new Map<string, Set<string>>();
+      const fullIndex = new Map(full.steps.map((s, i) => [String(s.key), i] as const));
+      shipped.steps.forEach((step, index) => {
+        const fullAt = fullIndex.get(String(step.key));
+        if (fullAt === undefined) return;
+        const keys = changed.get(String(step.stageId ?? '')) ?? new Set<string>();
+        const before = stepAdmissionInput(full, must(full.steps[fullAt], 'full step'));
+        const after = stepAdmissionInput(shipped, step);
+        for (const field of ['motionTargets', 'workTargets', 'introductionTargets', 'firstVisible'] as const) differentKeys(before[field], after[field]).forEach(k => keys.add(k));
+        const a = timelineRecord(full, fullAt), b = timelineRecord(shipped, index);
+        for (const edge of ['bridgeStart', 'bridgeFinish', 'start', 'finish'] as const) changedStateKeys(a?.[edge], b?.[edge]).forEach(k => keys.add(k));
+        const tracks = (rec: typeof a) => [...timelineRecordTracks(rec), ...timelineRecordBridgeTracks(rec)].map(t => JSON.stringify(t));
+        differentKeys(tracks(a), tracks(b)).forEach(t => keys.add(String((JSON.parse(t) as { target?: unknown }).target ?? '')));
+        if (keys.size) changed.set(String(step.stageId ?? ''), keys);
+      });
+      const unscoped = [...changed.entries()].filter(([, keys]) => [...keys].some(k => !k.startsWith('occ|'))).map(([id]) => id);
+      if (!unscoped.length) {
+        for (const [stageId, keys] of changed) gates.hold[stageId] = [workInput([...new Set([...keys].map(k => k.split('#')[0] ?? k))].sort())];
+        break;
       }
-      const off = new Set(withheld.stages);
-      for (const step of full.steps) {
-        if (!off.has(String(step.stageId ?? ''))) continue;
-        const text = JSON.stringify(stepAdmissionInput(full, step));
-        if (!seen.has(text)) {
-          seen.add(text);
-          gates.reach.push(JSON.parse(text));
-        }
+      const next = withholdStages(document, [...withheld.stages, ...unscoped]);
+      for (const id of unscoped) next.heldBack[id] = 'its playback changes in a way no part of a build can scope';
+      withheld = { ...next, heldBack: { ...withheld.heldBack, ...next.heldBack } };
+      shipped = hydrate(withheld.document);
+    }
+    const off = new Set(withheld.stages);
+    for (const step of full.steps) {
+      if (!off.has(String(step.stageId ?? ''))) continue;
+      const text = JSON.stringify(stepAdmissionInput(full, step));
+      if (!seen.has(text)) {
+        seen.add(text);
+        gates.reach.push(JSON.parse(text));
       }
-    } finally {
-      setCartMatrixSource(null);
-      setCartStationResolver(null);
     }
     release.withheld.set(source.seq, withheld.stages);
     release.heldBack.set(source.seq, withheld.heldBack);
@@ -221,12 +209,8 @@ export async function prepareStageRelease(sources: readonly StageReleaseSource[]
   return release;
 }
 
-export const stageReleaseSources = (rows: readonly { project: string; seq: string; sequencePath: string; matrixPath: string | null; manifestPath: string }[]): StageReleaseSource[] =>
-  rows.filter(r => fs.existsSync(r.sequencePath)).map(r => ({
-    project: r.project, seq: r.seq, sequenceText: fs.readFileSync(r.sequencePath, 'utf8'),
-    matrixText: r.matrixPath !== null && fs.existsSync(r.matrixPath) ? fs.readFileSync(r.matrixPath, 'utf8') : null,
-    manifestText: fs.readFileSync(r.manifestPath, 'utf8'),
-  }));
+export const stageReleaseSources = (rows: readonly { project: string; seq: string; sequencePath: string }[]): StageReleaseSource[] =>
+  rows.filter(r => fs.existsSync(r.sequencePath)).map(r => ({ project: r.project, seq: r.seq, sequenceText: fs.readFileSync(r.sequencePath, 'utf8') }));
 
 export function applyToBundleSettings(bundleSettings: Dict, release: StageRelease): Dict {
   delete bundleSettings[SETTINGS_FIELD];

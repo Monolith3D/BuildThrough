@@ -13,7 +13,6 @@ import { SEQUENCE_STATE, setSequence } from '../../core/state-sequence.js';
 import { modelSlotTarget, setModel } from '../../core/state-model.js';
 import { setProject } from '../../core/state-project.js';
 import { canonicalSequence, hydrateTimelineRuntime, sequenceSmartObjects, type TimelineSequence } from '../../core/stage-timeline.js';
-import { cartStationResolverFromManifest, setCartStationResolver } from '../../core/carts.js';
 import { buildShared } from '../../core/loader.js';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { syncNarrationDuplicateRegistry } from '../../core/narration-duplicates.js';
@@ -77,7 +76,6 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
   setModel('MANIFEST', manifest);
   setProject('dsKey', project);
   setProject('projKey', project);
-  setCartStationResolver(cartStationResolverFromManifest(manifest));
   setAuthored('AUTHORED', {} as typeof AUTHORED_STATE.AUTHORED);
   setModel('BUILD', null);
   setModel('VIEW_BUILD', null);

@@ -10,7 +10,7 @@ const{SEQUENCE_STATE}=await import('../../core/state-sequence.js');
 const{stepAffectsVariant,consumerPreviewVariant}=await import('../../core/sequence.js');
 const{must}=await import('../../core/checked.js');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'headless-generated-context-')),base=path.join(root,'variants/projects/fixture');fs.mkdirSync(base,{recursive:true});fs.mkdirSync(path.join(root,'variants/_settings'),{recursive:true});fs.writeFileSync(path.join(root,'variants/_settings/builder.json'),'{}');
-const fixture=JSON.parse(fs.readFileSync(new URL('../../core/cart-carry.fixture.json',import.meta.url),'utf8')) as{builds:{manifest:Record<string,unknown>;matrix:{rows:Record<string,unknown>[]}}};
+const fixture=JSON.parse(fs.readFileSync(new URL('../../core/two-builds.fixture.json',import.meta.url),'utf8')) as{builds:{manifest:Record<string,unknown>;matrix:{rows:Record<string,unknown>[]}}};
 fixture.builds.matrix.rows.forEach(r=>Object.assign(r,{sourceType:'cad-subassembly',sourcePath:'Right corner+'+String(r['name'])}));
 fs.writeFileSync(path.join(base,'manifest.json'),JSON.stringify(fixture.builds.manifest));fs.writeFileSync(path.join(base,'decision_matrix.json'),JSON.stringify(fixture.builds.matrix));
 

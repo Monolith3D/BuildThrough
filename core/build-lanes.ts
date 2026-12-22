@@ -365,7 +365,7 @@ function enumerateConfigWitnesses(matrix: BuildMatrix): ConfigWitness[] {
   return [...unique.values()];
 }
 
-export function coupledAxisComponents(matrix: BuildMatrix | null | undefined): MatrixAxis[][] | null {
+function coupledAxisComponents(matrix: BuildMatrix | null | undefined): MatrixAxis[][] | null {
   const axes = matrixAxes(matrix);
   if (new Set(axes.map(axis => axis.id)).size !== axes.length || axes.some(axis =>
     typeof axis.id !== 'string' || axis.id.includes('|') || (axis.values || []).some(value => typeof value.code !== 'string' || value.code.includes('|')))) return null;

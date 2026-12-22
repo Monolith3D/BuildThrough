@@ -180,8 +180,6 @@ test('withholding stages prunes seq.authority.stages so partial and full stage w
   assert.deepEqual(full.seq.authority.stages, {}, 'authority.stages clears when every stage is withheld');
   const release = await prepareStageRelease([{
     project: 'sample', seq: 'sample', sequenceText: JSON.stringify(doc),
-    matrixText: JSON.stringify({ axes: [], rows: [] }),
-    manifestText: fs.readFileSync(path.join(folder('sample'), 'manifest.json'), 'utf8'),
   }], { stageReleases: {} });
   assert.deepEqual(release.withheld.get('sample'), ['a', 'b'], 'prepareStageRelease accepts full withholding on an authoritative sequence');
 });
