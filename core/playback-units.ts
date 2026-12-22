@@ -69,11 +69,17 @@ export function stepSetUnitName(seq: UnitNameSequence, index: number, keys: stri
 export function playbackSubstepUnits(index: number, variant: number | null | undefined, candidateKeys: Iterable<string>): { keys: string[]; win: [number, number] }[] {
   const cell = playbackCell(index, variant);
   if (!cell) return [];
-  const candidates = new Set([...candidateKeys].map(String));
+  const listed = [...new Set([...candidateKeys].map(String))];
   const scheduled = new Set<string>();
   const units = new Map<string, { keys: string[]; win: [number, number] }>();
   const seq = SEQUENCE_STATE.SEQ;
   const record = seq ? timelineRecord(seq, index) : null;
+  // A part only held in its turned pose is not part of the action, unless nothing else is.
+  const acting = listed.filter(key => {
+    const tracks = playbackTimelineTracks(record, key, variant ?? 0);
+    return !tracks.length || tracks.some(t => trackChangesPlacement(t, tracks));
+  });
+  const candidates = new Set(acting.length ? acting : listed);
   const hasFeed = timelineRecordTracks(record).some(t => t.behaviors?.feed === true);
   const add = (token: string, win: [number, number], keys: string[]) => {
     const u = units.get(token) || { keys: [], win };

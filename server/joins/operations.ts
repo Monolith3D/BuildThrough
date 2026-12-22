@@ -42,6 +42,7 @@ export interface Operation {
   join: string;
   instance: string;
   input: number;
+  entry?: number;
   order: number;
   sub: number;
   kind: Arrival['kind']
@@ -1846,9 +1847,9 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
     returns = sm.nodes.get(joinId)?.join.returns === true;
     const to = a.hinge ? pose(start.offset, angle) : pose(add(start.offset, a.legs[0] ?? ZERO));
     const kind: Phase['kind'] = a.hinge ? 'turn' : 'line';
-    const permits = a.hinge ? SEAT_ONLY : SEAT_DEFLECT;
-    phases = [step(kind, pose(start.offset), to, permits, a.hinge ? 'turned on its hinge' : 'moved out')];
-    if (returns) phases.push(step(kind, to, pose(start.offset), permits, a.hinge ? 'turned back' : 'moved back'));
+    const permits = a.hinge ? SEAT_ONLY : a.screw ? SEAT_THREAD : SEAT_DEFLECT;
+    phases = [step(kind, pose(start.offset), to, permits, a.hinge ? 'turned on its hinge' : 'moved out', a.screw)];
+    if (returns) phases.push(step(kind, to, pose(start.offset), permits, a.hinge ? 'turned back' : 'moved back', a.screw));
     end = returns ? pose(start.offset) : to;
   } else if (a.kind === 'unscrew' || a.kind === 'leave') {
     const out = add(frame, a.legs[0] ?? ZERO), unscrew = a.kind === 'unscrew';
@@ -1878,7 +1879,7 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   }
   const stack = a.stackScrew ? { screw: a.stackScrew, order: inst.arrivals.filter(b => b.stackScrew === a.stackScrew && b.input === a.input && b.order === a.order).sort((x, y) => x.sub - y.sub).flatMap(b => b.occ) } : null;
   return {
-    key, join: joinId, instance: inst.id, input: a.input, order: a.order, sub: a.sub, kind: a.kind,
+    key, join: joinId, instance: inst.id, input: a.input, ...(a.entry !== undefined ? { entry: a.entry } : {}), order: a.order, sub: a.sub, kind: a.kind,
     movers: [...a.occ], hinge, frame: [...frame] as Vec3, start: phases[0]?.from ?? start, end, phases, screw: a.kind === 'push' && !a.approach ? false : a.screw, stack, unit: a.unit, returns,
     ...(a.held ? { fastenerState: 'held' as const } : {}), ...(a.threadedOnto && a.threadAxis ? { threadedOnto: a.threadedOnto, threadAxis: a.threadAxis } : {}), present: [], displaced: [],
   };

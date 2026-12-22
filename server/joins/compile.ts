@@ -730,6 +730,11 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         beatsOfStep.set(step.key, Math.max(beatsOfStep.get(step.key) ?? 1, Math.max(-1, ...rows) + 1));
         const stepPres = presentationOf(graph, step.join);
         const labelsOf = stepPres.labels ?? {};
+        /** A numeric label names an input, or a `parts` entry of a push or an actuate. */
+        const labelOf = (op: Operation): string | undefined => {
+          const at = op.kind === 'push' || op.kind === 'actuate' ? op.entry : op.input;
+          return at !== undefined && at >= 0 ? labelsOf[String(at)] : undefined;
+        };
         const stepTeaching = teachingByJoin.get(step.join);
         const allowMag = stepPres.teaching?.magazine !== false;
         const batchIdxOf = batchIdxByJoin.get(step.join);
@@ -864,7 +869,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
               addCallout('batch', batch, op.movers);
               addCallout('concurrent', concurrent, op.movers);
             }
-            const labels = [...new Set(move.ops.map(op => op.input >= 0 ? labelsOf[String(op.input)] : undefined))];
+            const labels = [...new Set(move.ops.map(labelOf))];
             const unitNames = units.map(u => bodyName(sm, u, step.join, model.walk)).filter((n): n is string => !!n);
             const setName = labels.length === 1 && labels[0] ? singularName(labels[0]) : Object.hasOwn(labelsOf, 'motion') ? singularName(labelsOf['motion'] as string) : units.length && unitNames.length === units.length ? neutralLabel(model, unitNames.map(singularName), true) : undefined;
             let baseTiming: Pick<Track, 'xf' | 'behaviors'>;
@@ -903,9 +908,10 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 }
                 continue;
               }
-              const inputName = op.input >= 0 && labelsOf[String(op.input)] ? singularName(labelsOf[String(op.input)] as string) : setName;
+              const inputLabel = labelOf(op), inputName = inputLabel ? singularName(inputLabel) : setName;
               const heldSet = /\|held\d*$/.test(op.key);
-              const own = { set: heldSet ? `${set}_${op.key.slice(op.key.lastIndexOf('|') + 1)}` : set, ...(heldSet ? { slotSet: set } : {}), ...(!heldSet && inputName !== undefined ? { setName: inputName } : {}), ...(inputName !== undefined ? { calloutOwner: `input_${beatKey}_${op.input}` } : {}) };
+              const entrySet = !heldSet && inputLabel && op.entry !== undefined ? `_part${op.entry}` : '';
+              const own = { set: heldSet ? `${set}_${op.key.slice(op.key.lastIndexOf('|') + 1)}` : set + entrySet, ...(heldSet ? { slotSet: set } : {}), ...(!heldSet && inputName !== undefined ? { setName: inputName } : {}), ...(inputName !== undefined ? { calloutOwner: `input_${beatKey}_${entrySet ? op.entry : op.input}` } : {}) };
               const timing: Pick<Track, 'xf' | 'behaviors'> = move.at !== undefined
                 ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
                 : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
@@ -931,6 +937,12 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           });
           for (const [p, h] of held) if (!turning.has(p) && visible.has(p)) tracks.push(rotationTrack(`r_${beatKey}_${p}`, p, h.op, h.angle, h.angle, beatMs));
           applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, 0, group.rotated);
+          // A unit worked on turned and then turned over as a whole is back at its CAD attitude once it is on: its bench frame ends with this step, and so does that turn.
+          if (held.size && b === beats.length - 1) for (const done of beats) for (const move of done.moves) for (const op of move.ops) {
+            if (op.kind !== 'unit' || !op.unit || !sm.frames.get(op.unit)?.rotation) continue;
+            const over = held.get(op.movers[0] ?? '')?.op;
+            if (over?.kind === 'actuate' && op.movers.every(p => held.get(p)?.op === over)) for (const p of op.movers) held.delete(p);
+          }
           const recorded = recordTracks(beatKey, sm, tracks);
           const timeline = beatTimeline(beat);
           into(motion, beatKey, () => new Map()).set(sm, timeline);

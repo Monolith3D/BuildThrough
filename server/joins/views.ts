@@ -125,6 +125,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
       continue;
     }
     const inputs = join.verb === 'unscrew' || join.verb === 'retighten' ? join.parts?.length ?? 0 : join.inputs?.length ?? 0;
+    const named = join.verb === 'push' || join.verb === 'actuate' ? join.parts?.length ?? 0 : inputs;
     if (step.teaching?.batches.some(b => b.some(n => n >= inputs))) problems.push({ code: 'BAD_SHAPE', join: id, message: `the teaching batches of ${id} name inputs it does not have (it has ${inputs})` });
     for (const key of Object.keys(step.labels ?? {})) {
       if (key === 'motion') {
@@ -132,7 +133,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
         continue;
       }
       const [scope, value] = key.includes(':') ? key.split(':') : ['input', key];
-      const count = scope === 'batch' ? step.teaching?.batches.length ?? 0 : scope === 'concurrent' ? step.teaching?.concurrent?.length ?? 0 : inputs;
+      const count = scope === 'batch' ? step.teaching?.batches.length ?? 0 : scope === 'concurrent' ? step.teaching?.concurrent?.length ?? 0 : named;
       if (Number(value) >= count) problems.push({ code: 'BAD_SHAPE', join: id, message: `the label ${key} of ${id} names a missing ${scope} (it has ${count})` });
     }
     const stackIn = (n: number): boolean => join.inputs?.[n]?.how.kind === 'stack';

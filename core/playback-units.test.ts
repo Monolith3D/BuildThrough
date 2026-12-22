@@ -116,6 +116,26 @@ test('static operation participants share the full compiled step window',()=>{
   assert.deepEqual(staticUnits,[{keys:['stack-a','stack-b'],win:[0,500]}],'static operation participants share the full compiled step window so authoring and the Builder can visibly highlight them');
 });
 
+test('a part only held in its turned pose is not part of the action',()=>{
+  setSequence('SEQ', migrateSequenceToStageTimelines({
+    groups:[{id:'stack'}],
+    roleGroup:{'stack-a':'stack','stack-b':'stack'},
+    steps:[{
+      id:'turned',group:'Parity',
+      start:{visible:['stack-a','stack-b'],pose:{}},
+      finish:{visible:['stack-a','stack-b'],pose:{}},
+      anim:{duration:500,stagger:0},
+    }],
+  }));
+  const stage=must(must(loadedSeq().stageTimelines,'the stage timelines')[at(must(loadedSeq().stageOrder,'the stage order'),0)],'the first stage timeline'),tracks=at(stage.segments,0).tracks;
+  const held={channel:'rotation',startMs:0,durationMs:500,from:[1,0,0,0],to:[1,0,0,0],pivot:[0,0,0]};
+  tracks.push({id:'hold-a',target:'stack-a',...held},{id:'hold-b',target:'stack-b',...held},{id:'move-b',target:'stack-b',channel:'translation',startMs:0,durationMs:500,from:[0,0,20],to:[0,0,0]});
+  hydrateTimelineRuntime(loadedSeq());
+  nextSeqRev();
+  assert.deepEqual(playbackSubstepUnits(0,0,['stack-a','stack-b']).map(unit=>unit.keys),[['stack-b']],'only the arriving part is active');
+  assert.deepEqual(playbackSubstepUnits(0,0,['stack-a']).map(unit=>unit.keys),[['stack-a']],'a page of held parts alone keeps its highlight');
+});
+
 // A timed smart state on the step is its own sub-step unit: the compiled plan gives the smart object a window and the units
 // keep it distinct from the hardware that follows.
 test('a timed smart state is its own sub-step unit',()=>{
