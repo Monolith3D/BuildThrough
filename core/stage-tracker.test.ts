@@ -10,6 +10,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { at, must } from './checked.js';
 import { calloutMultiplier } from './callout-name.js';
+import { cartIndex, isStableSetEntry } from './carts.js';
 import type { TrackerLanding, TrackerRow } from './stage-tracker.js';
 import { canonicalSequence, hydrateTimelineRuntime, timelineRecord, smartObjectTargets } from './stage-timeline.js';
 import { stepHasResolvedFaceHighlights } from './scoped-operations.js';
@@ -495,4 +496,13 @@ test('an assembled cart of one part type never folds its copies into one',()=>{
   }) as (index:number,keys:readonly string[])=>string[];
   assert.deepEqual(api(0,['occ|s1','occ|s2']),['bom|s1','bom|s2'],'two identical spacers stay two');
   assert.deepEqual(api(0,['occ|p','occ|w']),[trackerCartKey('sub')],'a plate and its screw stay one subassembly');
+});
+
+test('a step that names an assembly of the guide does not make it a row, only a hand-made cart it names is one',()=>{
+  const seq={steps:[{key:'s1'}],groups:[],carts:[{id:'unit_upright',label:'Upright',unit:true,history:[{step:'s1',add:['a']}]},{id:'kit',label:'Idler kit',history:[{step:'s1',add:['b']}]}]};
+  const owners=runInNewContext(stripTypeScriptTypes(appTrackerFunctions(new Set(['trackerCartOwners'])))+'\ntrackerCartOwners',{
+    trackerCache:()=>null,SEQUENCE_STATE:{SEQ:seq},timelineRec:()=>({segment:{sets:[{id:'unit_upright',name:'Upright'},{id:'kit',name:'Idler kit'}]}}),
+    segmentSetMembers:()=>new Map([['unit_upright',['occ|a']],['kit',['occ|b']]]),cartIndex,isStableSetEntry,Map,String
+  }) as (index:number)=>Map<string,string>;
+  assert.deepEqual([...owners(0)],[['occ|b','kit']]);
 });

@@ -1892,17 +1892,20 @@ function unitCarts(model: GraphModel, samples: readonly SampleModel[], atomOf: R
   const kept = new Set<string>();
   for (let changed = true; changed;) {
     changed = false;
-    for (const unit of events.keys()) if (!kept.has(unit) && label.has(unit) && (unitSteps.get(unit) ?? []).some(([, e]) => e.add.length || e.nest.some(child => kept.has(child)))) {
+    for (const unit of events.keys()) if (!kept.has(unit) && (unitSteps.get(unit) ?? []).some(([, e]) => (label.has(unit) && e.add.length) || e.nest.some(child => kept.has(child)))) {
       kept.add(unit);
       changed = true;
     }
   }
-  return [...kept].map(unit => ({
-    id: unitCartId(unit), label: label.get(unit) ?? unit, unit: true, ...(model.graph.presentation?.openUnits ? { open: true } : {}), history: (unitSteps.get(unit) ?? []).flatMap(([step, e]) => {
-      const nest = e.nest.filter(child => kept.has(child)).map(unitCartId).sort();
-      return e.add.length || nest.length ? [{ step, ...(e.add.length ? { add: e.add } : {}), ...(nest.length ? { nest } : {}) }] : [];
-    })
-  }));
+  return [...kept].map(unit => {
+    const name = label.get(unit);
+    return {
+      id: unitCartId(unit), ...(name ? { label: name, unit: true } : {}), history: (unitSteps.get(unit) ?? []).flatMap(([step, e]) => {
+        const add = name ? e.add : [], nest = e.nest.filter(child => kept.has(child)).map(unitCartId).sort();
+        return add.length || nest.length ? [{ step, ...(add.length ? { add } : {}), ...(nest.length ? { nest } : {}) }] : [];
+      })
+    };
+  });
 }
 
 const PREPARE_COLOR = '#ff2d20';

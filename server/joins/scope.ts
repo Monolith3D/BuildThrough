@@ -190,7 +190,7 @@ export function graphDiff(before: Graph, after: Graph): { global: boolean; reaso
   if (diffJson(before.covers, after.covers)) return global('covers-changed');
   if (diffJson(before.acceptances, after.acceptances)) return global('acceptances-changed');
   if (diffJson(before.presentation?.chapterOrder, after.presentation?.chapterOrder)) return global('chapter-order-changed');
-  for (const key of ['home', 'chapters', 'title', 'openUnits'] as const) if (diffJson(before.presentation?.[key], after.presentation?.[key])) return global(`presentation-${key}-changed`);
+  for (const key of ['home', 'chapters', 'title'] as const) if (diffJson(before.presentation?.[key], after.presentation?.[key])) return global(`presentation-${key}-changed`);
   const joins = new Set<string>(), presJoins = new Set<string>();
   const changedKeys = <T>(a: Record<string, T> | undefined, b: Record<string, T> | undefined): Set<string> => {
     const x = a ?? {}, y = b ?? {};

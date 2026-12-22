@@ -218,7 +218,6 @@ interface Presentation {
   home?: string;
   chapters?: Record<string, ChapterCamera>;
   chapterOrder?: string[];
-  openUnits?: true;
   steps?: Record<string, StepPresentation>
 }
 export type Cover = Record<string, string>
@@ -317,7 +316,6 @@ const FIELDS = {
   camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
-  pres: ['title', 'home', 'chapters', 'chapterOrder', 'openUnits', 'steps'],
   context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'buildCells', 'reason'],
   motion: { translate: ['kind', 'dir', 'distance', 'through', 'when'], turn: ['kind', 'axis', 'pivot', 'angle', 'when'], hinge: ['kind', 'axis', 'through', 'angle', 'when'] },
 } as const;
@@ -594,10 +592,9 @@ export function normalizeStepPresentation(value: unknown, join: string, problems
 }
 export function normalizePresentation(value: unknown, problems: Problem[]): Presentation {
   if (value === undefined) return {};
-  const rec = checkObj(value, FIELDS.pres, 'presentation', 'presentation must be {title?, home?, chapters?, chapterOrder?, openUnits?, steps?}', problems);
-  if (!rec) return {};
+  if (!isRecord(value)) return shape(problems, undefined, 'presentation must be {title?, home?, chapters?, chapterOrder?, steps?}') ?? {};
   const out: Presentation = {};
-  readFields<Presentation>(rec, out, [
+  readFields<Presentation>(value, out, [
     ['title', nonEmptyString, 'presentation.title is a non-empty string'],
     ['home', v => {
       const h = normalizeCameraView({ view: v }, undefined, problems).view;
@@ -608,7 +605,6 @@ export function normalizePresentation(value: unknown, problems: Problem[]): Pres
       const o = trimmedList(v);
       return !o ? shape(problems, undefined, 'presentation.chapterOrder is the chapter names in the order they are walked: a non-empty list of names') : !allUnique(o) ? shape(problems, undefined, 'presentation.chapterOrder names each chapter once') : o;
     }],
-    ['openUnits', v => v === true ? v : null, 'presentation.openUnits is true: a unit lists its parts while it is built and folds into one row once it is fitted'],
     ['steps', v => isRecord(v) ? Object.fromEntries(Object.entries(v).map(([id, s]) => [id, normalizeStepPresentation(s, id, problems)])) : null, 'presentation.steps is {join id: step presentation}'],
   ], problems);
   return out;

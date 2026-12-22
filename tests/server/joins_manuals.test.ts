@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { emptyGraph, normalizeCamera, normalizeJoin, normalizeStepPresentation, normalizeTeaching } from '../../server/joins/model.ts';
+import { emptyGraph, normalizeCamera, normalizeJoin, normalizePresentation, normalizeStepPresentation, normalizeTeaching } from '../../server/joins/model.ts';
 import type { Graph, Problem } from '../../server/joins/model.ts';
 import { must, numAt } from '../../server/checked.ts';
 import type { Connection, Occurrence, Project, Sample } from '../../server/joins/project.ts';
@@ -25,6 +25,7 @@ import { checkMotion, checkOffsets, checkVisibility, gateContext } from '../../s
 import { sourceOf } from '../../server/joins/solidcraft.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { add, len, sub, transformDir } from '../../server/joins/vec.ts';
+import { foldedUnitsAt, validateCarts, type Cart } from '../../core/carts.js';
 import { sampleTimelineState } from '../../core/stage-timeline.js';
 import type { TimelineSequence } from '../../core/stage-timeline.js';
 import { operationMatchesConfig } from '../../core/scoped-operations.js';
@@ -3167,6 +3168,37 @@ test('repeated units are carts too: each holds its own parts of the atoms its in
       for (const k of own) if (sm.sample.occIds.has(k.slice(4))) assert.ok(instParts.has(k), `${k} in ${cart.id} is ${unit}'s in ${sm.sample.label}`);
     }
   }
+});
+
+const rowGuide = (frame: string | undefined, before: Json[] = []): TimelineSequence & { carts?: Cart[] } => {
+  const how = { kind: 'place', dir: [0, 0, 1], distance: 20 };
+  const joins: Json[] = [...before,
+    { id: 'plate_pin', name: 'Plate assembly', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: ['pin'] }, how }] },
+    { id: 'frame_bolt', name: frame, base: { part: { occ: ['frame'] } }, inputs: [{ part: { occ: ['bolt'] }, how }] },
+    { id: 'fit_plate', name: frame, base: { result: 'frame_bolt' }, inputs: [{ result: 'plate_pin', how }] },
+    { id: 'fit_cap', name: frame, base: { result: 'fit_plate' }, inputs: [{ part: { occ: ['cap'] }, how }] },
+  ];
+  return (compileGraph(buildModel(one(rowParts), graphOf(joins, Object.fromEntries(joins.map(j => [String(j['id']), { title: String(j['id']) }]))))).doc as unknown as { seq: TimelineSequence & { carts?: Cart[] } }).seq;
+};
+const rowParts = ['frame', 'bolt', 'plate', 'pin', 'cap'].map((id, i) => box(id, id, i * 30, 0, [4, 4, 4]));
+
+test('an assembly is one row from the step after it went into another one, whether that one has a name or not', () => {
+  for (const frame of ['Frame assembly', undefined]) {
+    const seq = rowGuide(frame), rows = ['plate_pin', 'frame_bolt', 'fit_plate', 'fit_cap'].map(id => foldedUnitsAt(seq, `js_${id}`).map(c => c.label));
+    assert.deepEqual(rows, [[], [], [], ['Plate assembly']]);
+    assert.deepEqual(validateCarts(seq), []);
+  }
+});
+
+test('a bench look at the parts first leaves the assemblies built from them their names', () => {
+  const seq = rowGuide('Frame assembly', [{ id: 'look', verb: 'inspect', parts: [{ occ: rowParts.map(p => p.id) }] }]);
+  assert.deepEqual((seq.carts ?? []).map(c => c.label).sort(), ['Frame assembly', 'Plate assembly']);
+});
+
+test('a stored guide setting the format no longer has goes away with the next write', () => {
+  const problems: Problem[] = [];
+  assert.deepEqual(normalizePresentation({ title: 'Guide', gone: true }, problems), { title: 'Guide' });
+  assert.deepEqual(problems, []);
 });
 
 test('repeated units in a guide every configuration compiles: each cart holds exactly its instance\'s parts', async () => {

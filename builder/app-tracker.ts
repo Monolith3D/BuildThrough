@@ -247,10 +247,10 @@ function trackerCartOwners(index: number): Map<string, string> {
   const sequence = SEQUENCE_STATE.SEQ;
   const segment = timelineRec(index)?.segment || null;
   if (segment && sequence) {
-    const members = segmentSetMembers(segment, sequence);
+    const members = segmentSetMembers(segment, sequence), carts = cartIndex(sequence);
     (segment.sets || []).forEach(set => {
       const id = isStableSetEntry(set) ? String(set.id || '') : '';
-      if (!id) return;
+      if (!id || carts.get(id)?.unit) return;
       if (cache && set.name && !cache.setNames.has(id)) cache.setNames.set(id, String(set.name));
       (members.get(id) || []).forEach(key => { if (!owners.has(key)) owners.set(key, id); });
     });
