@@ -23,7 +23,7 @@ import { fetchSequenceDoc } from './sequence-storage.js';
 import { fetchBuilderProject } from './builder-project.js';
 import { configureGroupHides, type ConfigureHideSequence } from './configure-hidden.js';
 import { ensureBrowserPlugins, generatorReferenceBox, sceneGenerators } from './project-plugins.js';
-import { sizedDatumBounds, sizesMember, syncMemberSizing } from './configure-sizing.js';
+import { drawnAtChosenSize, registerSizingReady, sizedDatumBounds, sizesMember, syncMemberSizing } from './configure-sizing.js';
 import { occurrenceRegistryKey } from './util.js';
 import { bomExcludedMembers, type BomSource } from './bom.js';
 
@@ -220,8 +220,14 @@ export function memberStepAlignments(matrix: MatrixDocument, cfg: BuildConfig, c
   }
   return out;
 }
+registerSizingReady(() => { syncMembers(); });
 const problems: string[] = [];
 export const memberProblems = () => [...problems];
+function refuse(id: string, error: unknown, dropped: MemberSlot[]) {
+  if (!drawnAtChosenSize()) return;
+  for (const slot of dropped) slot.inBuild = [];
+  problems.push((PROJECTS[id]?.label || id) + ': ' + (error as Error).message);
+}
 export function syncMembers() {
   const matrix = MATRIX_STATE.MAT, c = matrix?.combination, root = MODEL_STATE.cells?.[0]?.group;
   problems.length = 0;
@@ -289,7 +295,7 @@ export function syncMembers() {
           });
         }
       }
-    } catch (error) { secondary.forEach(s => { s.slot.inBuild = []; }); problems.push((PROJECTS[pid]?.label || pid) + ': ' + (error as Error).message); return; }
+    } catch (error) { refuse(pid, error, secondary.map(s => s.slot)); return; }
   }
   const rootMatrix = new THREE.Matrix4().compose(root.position,root.quaternion,root.scale);
   for (const { slot, cell } of secondary) {
@@ -309,6 +315,6 @@ export function syncMembers() {
         for (const mesh of meshes) mesh.visible = false;
       }
       cell.visible = true;
-    } catch (error) { slot.inBuild = []; problems.push((PROJECTS[slot.id]?.label || slot.id) + ': ' + (error as Error).message); }
+    } catch (error) { refuse(slot.id, error, [slot]); }
   }
 }

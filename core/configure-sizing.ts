@@ -171,6 +171,9 @@ let sized: { key: string; scene: SizedScene; boxKey: string } | null = null;
 let pending = false;
 
 export function configureSizingActive() { return !!sized; }
+export const drawnAtChosenSize = () => !!sized || !engine || isBaselineSize(chosenGantrySize());
+let onSizingReady: () => void = () => undefined;
+export const registerSizingReady = (resync: () => void) => { onSizingReady = resync; };
 
 export function sizedDatumBounds(occId: string, path: string, baseBox: () => DatumBounds | null): DatumBounds | null {
   const size = chosenGantrySize(), member = sizedMember();
@@ -217,7 +220,7 @@ function writeConfigureSizing(sizedView: boolean, member: SizedMember | null): b
       pending = true;
       void ensureSizingDocument().then(doc => {
         pending = false;
-        if (doc && SURFACES_STATE.configOn && !SURFACES_STATE.introScene) writeConfigureSizing(true, sizedMember());
+        if (doc && SURFACES_STATE.configOn && !SURFACES_STATE.introScene) { writeConfigureSizing(true, sizedMember()); onSizingReady(); }
       });
     }
     return false;

@@ -199,6 +199,47 @@ const reset = () => {
   setSlots([playbackSlot()]);
 };
 
+test('a build opened on its parts list is complete before anything is drawn at the chosen size', () => {
+  const module: Side = { ...must(sides['module'], 'module'), matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }), hidden: [] };
+  const world: World = {
+    sides: { carrier: must(sides['carrier'], 'carrier'), module }, config: { supply: 'K', opt: 'O' },
+    pair: { ...pair, align: [{ project: 'module', datum: { occurrences: ['beam'], min: [-100, 0, 0], max: [100, 20, 20], span: 'x' } }] },
+  };
+  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+  registerSizingEngine({
+    plan: (_doc, size) => {
+      const mesh = must(MODEL_STATE.registry.get('occ|beam')?.meshes[0], 'beam');
+      return { errors: [], write: () => { mesh.scale.x = size.x / 100; return String(size.x); }, undo: () => { mesh.scale.x = 1; } };
+    },
+    beltLengths: () => null as never,
+  });
+  sectioned(['carrier', 'module']);
+  setSizingDocument(sizing, '');
+  try {
+    const bills = Object.keys(world.sides).map(guide => {
+      openWith(guide, world);
+      syncMembers();
+      const direct = listed();
+      assert.deepEqual(memberProblems(), [], guide);
+      syncConfigureSizing(true);
+      syncMembers();
+      assert.deepEqual([memberProblems(), listed()], [[], direct], guide);
+      setConfiguration('cfgSize', { build_x: 100, build_y: 100 });
+      syncConfigureSizing(true);
+      syncMembers();
+      assert.match(must(memberProblems()[0], 'a size that does not fit is still refused'), /crosses both ends/);
+      return direct;
+    });
+    assert.deepEqual(bills[1], bills[0]);
+    assert.deepEqual(must(bills[0], 'bill').map(([label]) => label), ['carrier', 'module']);
+  } finally {
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
+    setSizingDocument(null);
+    reset();
+  }
+});
+
 test('repeated, limited, unlisted and generated parts count the same in every guide', () => {
   const plate: Side = { matrix: tree({ size: ['A', 'B'] }, ['sheet']), boxes: { sheet: [[0, 0, 0], [100, 100, 5]] }, bom: billOf({ sheet: 'Sheet' }), names: { version: 1, names: { Panel: 'Cut panel' }, categories: { bought: 'plate parts' } }, hidden: [], notes: {}, generated: 'panel-maker' };
   const foot: Side = {
