@@ -11,13 +11,15 @@ import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
-import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, projectsRegistry } from '../../server/project_files.ts';
+import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile, projectsRegistry } from '../../server/project_files.ts';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/package_builder_deploy.ts';
 import { chromium, type Page } from 'playwright';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
+import { matrixExclusion } from '../../core/matrix-selection-domain.js';
+import { validateMatrixDocument } from '../../core/matrix-document.js';
 import { partNameKey } from '../../core/part-names.js';
 
 type Dict = Record<string, unknown>;
@@ -360,6 +362,42 @@ test('a withheld option value takes out its choice and the parts only it brings,
   await assert.rejects(withheld({ heater: ['on', 'off'] }), /leave heater with no value/);
   await assert.rejects(withheld({ heater: ['gas'] }), /heater does not offer/);
   await assert.rejects(withheld({ fan: ['on'] }), /does not ask/);
+});
+
+test('a project with a 3D model is packaged without a withheld option value, and no part of it becomes part of every build', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-withheld-'))), saved = { ...siteHooks }, env = process.env[PROJECTS_ENV];
+  try {
+    const folder = projectFolder(dir, 'widget'), at = (kind: 'decisionTree' | 'builderCopy', root = folder) => path.join(root, folderFile(kind) as string);
+    const rows = [...HEATED.matrix.rows, { id: 'bracket', section: 'sec', kind: 'subassembly', occurrences: ['occ_bracket'], cells: { heater: { off: 'out' } } }];
+    write(at('decisionTree'), { ...HEATED.matrix, rows });
+    write(at('builderCopy'), { version: 1, _rev: 1, records: { 'config.option.heater.on': { note: 'Hot' }, 'config.option.heater.off': { note: 'Cold' } } });
+    const file = path.join(dir, 'site.json'), packaged: string[] = [];
+    const build = (withheldOptions: Dict) => { write(file, { format: 'builder-site-v1', projects: [{ path: 'widget' }], switches: { withheldOptions } }); return buildSite(file, path.join(dir, 'out'), path.join(dir, 'cache')); };
+    siteHooks.packager = args => {
+      packaged.push(must(args[args.indexOf('--projects') + 1]));
+      write(path.join(dir, 'out', 'bundle-manifest.json'), { datasets: ['widget'] });
+      const report = args.indexOf('--report');
+      if (report >= 0) write(must(args[report + 1]), { verification: { cards: {} } });
+      return 0;
+    };
+    const source = fs.readFileSync(at('decisionTree'), 'utf8');
+    assert.equal(await build({ widget: { heater: ['on'] } }), 0);
+    const shipped = must(packaged[0]), tree = JSON.parse(fs.readFileSync(at('decisionTree', shipped), 'utf8')) as BuildMatrix;
+    assert.notEqual(shipped, folder);
+    assert.equal(fs.readFileSync(at('decisionTree'), 'utf8'), source, 'the project itself is left alone');
+    assert.deepEqual(validateMatrixDocument(tree), []);
+    assert.deepEqual(tree.axes?.[0]?.values?.map(value => value.code), ['off']);
+    const whole = { ...HEATED.matrix, rows } as unknown as BuildMatrix, builds = matrixBuildConfigs(tree);
+    assert.deepEqual(builds, matrixBuildConfigs(whole).filter(config => config['heater'] === 'off'));
+    for (const config of builds) assert.deepEqual(matrixExclusion(tree, config).excludedOccurrenceIds, matrixExclusion(whole, config).excludedOccurrenceIds, 'every remaining build draws what it drew');
+    assert.deepEqual(Object.keys((JSON.parse(fs.readFileSync(at('builderCopy', shipped), 'utf8')) as { records: Dict }).records), ['config.option.heater.off']);
+    await assert.rejects(build({ other: { heater: ['on'] } }), /names other, which the site does not offer/);
+  } finally {
+    Object.assign(siteHooks, saved);
+    if (env === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = env;
+    configureProjects([]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a bundle ships a page, its thumbnail and the files it names, and never a model file', () => {

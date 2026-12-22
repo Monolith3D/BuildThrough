@@ -20,7 +20,7 @@ import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/t
 import { PLUGINS_ENV, loadPlugins } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { dumps, parse } from '../server/storage_json.ts';
-import { writeProjectPage, type WithheldOptions } from './download_page.ts';
+import { withholdFromProject, writeProjectPage, type WithheldOptions } from './download_page.ts';
 import type { WantedCard, WantedModelCard } from './frames/project_cards.ts';
 import { gitText } from './script_utils.ts';
 
@@ -380,8 +380,11 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   fs.rmSync(pagesDir, { recursive: true, force: true });
   const paged = projectFolders().filter(p => surfaces[projectName(p)]?.[DOWNLOADS_SURFACE] === true);
   const pages: string[] = [];
-  for (const name of Object.keys(profile.switches.withheldOptions)) {
-    if (!paged.some(p => projectName(p) === name)) throw new Error(`switches.withheldOptions names ${name}, which the site does not offer as a page with no 3D model`);
+  const inScene = new Map<string, string>();
+  for (const [name, withheld] of Object.entries(profile.switches.withheldOptions)) {
+    const own = projectFolders().find(p => projectName(p) === name);
+    if (!own) throw new Error(`switches.withheldOptions names ${name}, which the site does not offer`);
+    if (!paged.includes(own)) inScene.set(own.folder, await withholdFromProject(own.folder, name, withheld, path.join(cache, 'withheld', site, own.id)));
   }
   if (paged.length > 0) await ensureNodePluginsLoaded({ plugins: pluginDirs });
   for (const project of paged) {
@@ -392,7 +395,7 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   }
   const { pages: authoredPages, modelCards: authoredModelCards } = prepareAuthoredPages(authored, pagesDir);
   pages.push(...authoredPages);
-  const folders = listed.filter(f => !authored.includes(f) && !paged.some(p => p.folder === f));
+  const folders = listed.filter(f => !authored.includes(f) && !paged.some(p => p.folder === f)).map(f => inScene.get(fs.realpathSync(f)) ?? f);
   for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation', 'withheldSurfacePaths', 'unlistedSurfaces']) {
     const map = settings[key];
     if (isObject(map)) settings[key] = Object.fromEntries(Object.entries(map).filter(([name]) => !pages.includes(name)));

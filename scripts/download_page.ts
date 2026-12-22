@@ -14,7 +14,7 @@ const bare = (id: unknown): string => String(id ?? '').replace(/^occ\|/, '').tri
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 export type WithheldOptions = Record<string, string[]>;
-export interface Withholding { matrix: Row; occurrences: Set<string> }
+export interface Withholding { matrix: Row; scene: Row; occurrences: Set<string> }
 export interface PageSource {
   project: string;
   label: string;
@@ -84,7 +84,28 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
     ...row, cells: Object.fromEntries(Object.entries(row['cells']).map(([field, marks]) =>
       [field, Object.fromEntries(Object.entries(marks as Row).filter(([code]) => !out(field, code)))]))
   } : row;
-  return { matrix: { ...matrix, axes: kept, rows: options.filter(row => row['kind'] === 'option' || selected.has(row)).map(cells) }, occurrences: never };
+  const barred = (row: Row): Row => {
+    const left = cells(row);
+    for (const [field, marks] of Object.entries((row['cells'] ?? {}) as Record<string, Row>)) {
+      const needed = Object.keys(marks).filter(code => marks[code] === 'need');
+      if (needed.length && needed.every(code => out(field, code))) (left['cells'] as Row)[field] = Object.fromEntries((kept.find(axis => axis['id'] === field)?.['values'] as Row[]).map(value => [value['code'], 'out']));
+    }
+    return left;
+  };
+  return { matrix: { ...matrix, axes: kept, rows: options.filter(row => row['kind'] === 'option' || selected.has(row)).map(cells) }, scene: { ...tree, rows: options.map(barred) }, occurrences: never };
+}
+
+export async function withholdFromProject(folder: string, project: string, withheld: WithheldOptions, to: string): Promise<string> {
+  const { scene } = await withholdOptions(project, readJson(path.join(folder, folderFile('decisionTree') as string)) as Row, withheld);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.cpSync(folder, to, { recursive: true, dereference: true });
+  const write = (kind: Parameters<typeof folderFile>[0], document: unknown): void => fs.writeFileSync(path.join(to, folderFile(kind) as string), dumps(document, { indent: 2, ensureAscii: false }) + '\n');
+  write('decisionTree', scene);
+  const copy = path.join(to, folderFile('builderCopy') as string);
+  if (!fs.existsSync(copy)) return to;
+  const document = readJson(copy) as Row, gone = new Set(Object.entries(withheld).flatMap(([field, codes]) => codes.map(code => `config.option.${field}.${code}`)));
+  if (isRecord(document['records'])) write('builderCopy', { ...document, records: Object.fromEntries(Object.entries(document['records']).filter(([id]) => !gone.has(id))) });
+  return to;
 }
 
 export function configuredPage(source: PageSource): { page: DownloadPage; report: PageReport } {
