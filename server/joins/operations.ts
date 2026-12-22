@@ -881,7 +881,7 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
           op.rotations = turnsNow(turnMovers, rotation);
           const turn = (q: Vec3): Vec3 => rotation ? add(at, transformDir(rotation.matrix, sub(q, at))) : q;
           if (rotation) {
-            const asInstalled = op.kind === 'unscrew' || op.kind === 'retighten';
+            const asInstalled = op.kind === 'unscrew' || op.kind === 'retighten' || (op.kind === 'push' && !a.approach);
             for (const ph of op.phases) for (const p of asInstalled ? [ph.to] : [ph.from, ph.to]) if (!asInstalled || op.kind === 'unscrew') p.offset = turn(p.offset);
             op.start = op.phases[0]?.from ?? op.start;
             op.end = { ...op.end, offset: asInstalled && op.kind === 'retighten' ? op.end.offset : turn(op.end.offset) };

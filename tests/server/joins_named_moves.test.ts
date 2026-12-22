@@ -86,3 +86,14 @@ test('a unit built turned over and then turned back stays at its CAD attitude af
   const q = sampleTimelineState(seq, steps.findIndex(s => s.key === 'js_next'), 500).rotation['occ|plate'];
   assert.ok(!q || Math.abs(Math.abs(q[3] ?? 0) - 1) < 1e-6, `the plate ends upright, not ${JSON.stringify(q)}`);
 });
+
+test('a part short of its seat in a unit built turned over is pushed home from where it stopped', () => {
+  const project = design([{ id: 'pin', size: [2, 2, 30] }, { id: 'pulley', size: [8, 8, 6] }]);
+  const { seq, codes } = compile(project, [
+    { id: 'bench', workingFrame: { axis: '+x', pivot: { part: { occ: ['pin'] }, point: [0, 0, 0] }, angle: 180 }, base: { part: { occ: ['pin'] } }, inputs: [{ part: { occ: ['pulley'] }, how: { kind: 'place', dir: '-z', distance: 25 }, short: 2 }] } as { id: string },
+    { id: 'align', verb: 'push', base: { result: 'bench' }, parts: [{ occ: ['pulley'] }] } as { id: string }]);
+  assert.deepEqual(codes, []);
+  const steps = (seq as unknown as { steps: { key: string }[] }).steps;
+  const z = (key: string, at: number) => Math.round((sampleTimelineState(seq, steps.findIndex(s => s.key === key), at).pose['occ|pulley']?.[2] ?? 0) * 1e6) / 1e6;
+  assert.deepEqual([z('js_bench', 1e6), z('js_align', 0), z('js_align', 1e6)], [2, 2, 0]);
+});
