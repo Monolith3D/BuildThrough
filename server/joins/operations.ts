@@ -99,7 +99,6 @@ const orientedBox = (sm: SampleModel, op: Operation, p: string): Box | null => {
 const addConcurrent = (op: Operation, peer: Operation, finish: Vec3, phases: Phase[], turns?: { rotations?: Map<string, FrameRotation> }): void => {
   (op.concurrent ??= []).push({ movers: [...peer.movers], displaced: peer.movers.map(p => [p, sub(finish, op.frame)] as [string, Vec3]), phases, ...turns });
 };
-const batchIndex = (teaching: Teaching | undefined, input: number): number => teaching?.batches.findIndex(batch => batch.includes(input)) ?? -1;
 
 export function ownRotations(op: Operation): Operation {
   const reads = new Set([...op.movers, ...op.present, ...op.displaced.map(([p]) => p), ...(op.concurrent ?? []).flatMap(c => [...c.movers, ...c.displaced.map(([p]) => p)])]);
@@ -200,9 +199,6 @@ function retainedThreadContact(op: Operation, sm: SampleModel): void {
 
 const EMPTY_ROT_SNAP: Map<string, FrameRotation> = new Snapshot<FrameRotation>(() => undefined, function*() {}, 0);
 const EMPTY_OPS: Operation[] = [], EMPTY_PART_SET = PartSet.of([]);
-const opTemplate = new WeakMap<Operation, Operation>(), opRefIds = new WeakMap<Operation, number>();
-let nextOpRefId = 1;
-const opRefId = (op: Operation): number => memoWeak(opRefIds, op, () => nextOpRefId++);
 const vecKey = (v: Vec3): string => `${v[0] + 0},${v[1] + 0},${v[2] + 0}`;
 const isExactZero = (v: Vec3): boolean => v[0] === 0 && v[1] === 0 && v[2] === 0;
 const optVecEq = (a: Vec3 | undefined, b: Vec3 | undefined): boolean => a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
@@ -312,7 +308,7 @@ const setTurn = (op: Pick<Operation, 'rotations'>, part: string, rotation: Frame
   layer.over.set(part, rotation);
 };
 
-export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?: (occId: string) => string; partOf?: (occId: string) => string; threadsInto?: (occId: string) => string[]; steps?: readonly GuideStep[]; states?: ReadonlyMap<string, StepState>; segmentOf?: SegmentOf; joinsById?: ReadonlyMap<string, Join>; firstStepAt?: ReadonlyMap<string, number>; opMemo?: OpMemo; staticPhysical?: boolean; canonIds?: ReadonlyMap<string, number> }, sm: SampleModel): { ops: Map<string, Operation[]>; problems: Problem[]; initial: (occId: string) => Vec3; after: Map<string, ReadonlyMap<string, Vec3>>; before: Map<string, ReadonlyMap<string, Vec3>>; gaps: Map<string, Vec3> } {
+export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?: (occId: string) => string; partOf?: (occId: string) => string; threadsInto?: (occId: string) => string[]; steps?: readonly GuideStep[]; states?: ReadonlyMap<string, StepState>; segmentOf?: SegmentOf; joinsById?: ReadonlyMap<string, Join>; firstStepAt?: ReadonlyMap<string, number>; opMemo?: OpMemo; planner?: BeatPlanner; teachingByJoin?: ReadonlyMap<string, Teaching | undefined>; staticPhysical?: boolean; canonIds?: ReadonlyMap<string, number> }, sm: SampleModel): { ops: Map<string, Operation[]>; problems: Problem[]; initial: (occId: string) => Vec3; after: Map<string, ReadonlyMap<string, Vec3>>; before: Map<string, ReadonlyMap<string, Vec3>>; gaps: Map<string, Vec3> } {
   const ops = new Map<string, Operation[]>();
   const problems: Problem[] = [];
   const poses = new Timeline<Vec3>();
@@ -629,7 +625,7 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
     const beforeRots = hasExternalRotation ? turnsNow() : rotView();
     before.set(id, beforePoses);
     rotationsBefore.set(id, beforeRots);
-    const teaching = teachingOf(graph, id);
+    const teaching = model.teachingByJoin ? model.teachingByJoin.get(id) : teachingOf(graph, id, joinsById.get(id));
     if (!node.instances.some(i => i.arrivals.length) && !teaching?.feed) {
       ops.set(id, EMPTY_OPS);
       after.set(id, beforePoses);
@@ -800,7 +796,6 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
             }
             const clone: Operation = { ...t, present: presentArray(opPs, presentCache), displaced: disp, ...(t.rotations ? { rotations: rotSnap } : {}) };
             for (const [p, r] of meta.turnOverrides) setTurn(clone, p, r);
-            opTemplate.set(clone, t);
             const partSig = operationParts.get(t);
             if (partSig !== undefined) operationParts.set(clone, partSig);
             clonedList.push(clone);
@@ -1023,16 +1018,20 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
     for (const [key, n] of Object.entries(teaching?.feed ?? {})) if (Number(key) >= inputCount || list.some(op => op.input === Number(key) && op.phases.length <= n)) {
       problems.push({ code: 'BAD_TEACHING', join: id, sample: sm.sample.label, message: `teaching.feed input ${key} needs an existing input and at least one assembly phase after its ${n} feeding phases` });
     }
-    const played = list.filter(op => !op.copy), nameOf = model.nameOf ?? (p => p);
-    resolveMagazineQueues(played, sm, problems, nameOf, graph);
-    const groups: InstanceBeats[] = [...new Set(played.map(op => op.instance))].map(inst => {
-      const group = played.filter(op => op.instance === inst);
-      return { group, beats: beatsOf(group, teaching, model.segmentOf) };
-    });
-    waitingParts(groups, opPresentSet, presentCache, opMetas);
-    concurrentPathsApart(played, groups, teaching, sm, problems, nameOf, opPresentSet, presentCache, opMetas);
-    pushedApart(played);
-    parallelStacksApart(played, groups, sm, problems, nameOf);
+    const played = list.filter(op => !op.copy);
+    if (played.length) {
+      const nameOf = model.nameOf ?? (p => p);
+      resolveMagazineQueues(played, sm, problems, nameOf, graph, joinsById.get(id));
+      const insts = new Set(played.map(op => op.instance));
+      const planFor = (group: Operation[]): Beat[] => model.planner ? model.planner.sampleBeats(group, teaching) : beatsOf(group, teaching, model.segmentOf);
+      const groups: InstanceBeats[] = insts.size === 1
+        ? [{ group: played, beats: planFor(played) }]
+        : [...insts].map(inst => { const group = played.filter(op => op.instance === inst); return { group, beats: planFor(group) }; });
+      waitingParts(groups, opPresentSet, presentCache, opMetas);
+      concurrentPathsApart(played, groups, teaching, sm, problems, nameOf, opPresentSet, presentCache, opMetas);
+      pushedApart(played);
+      parallelStacksApart(played, groups, sm, problems, nameOf);
+    }
     if (recordMeta && localKey !== null && variantKey !== null && memo && opMetas) {
       const addedProblems = problems.slice(probStart);
       if (addedProblems.every(p => p.warning === true)) {
@@ -1375,7 +1374,7 @@ function parallelStacksApart(list: Operation[], groups: readonly InstanceBeats[]
   }
 }
 
-function resolveMagazineQueues(ops: Operation[], sm: SampleModel, problems: Problem[], nameOf: (p: string) => string, graph: Graph): void {
+function resolveMagazineQueues(ops: Operation[], sm: SampleModel, problems: Problem[], nameOf: (p: string) => string, graph: Graph, join?: Join): void {
   const groups = new Map<string, Operation[]>();
   for (const op of ops) if (op.stack) pushTo(groups, `${op.instance}|${op.input}|${op.stack.screw}|${op.order}`, op);
   for (const group of groups.values()) {
@@ -1387,7 +1386,7 @@ function resolveMagazineQueues(ops: Operation[], sm: SampleModel, problems: Prob
       })
     }));
     const first = elemAt(group, 0);
-    const spread = literalOf(graph.joins.find(join => join.id === first.join)?.inputs?.[first.input]?.how.spread) ?? STACK_SPREAD_MM;
+    const spread = literalOf((join ?? graph.joins.find(j => j.id === first.join))?.inputs?.[first.input]?.how.spread) ?? STACK_SPREAD_MM;
     const queue = magazineQueuePlan(rows, spread);
     if (!queue) {
       problems.push({ code: 'STACK_UNSWEEPABLE', join: first.join, sample: sm.sample.label, message: `${group.flatMap(op => op.movers).map(nameOf).join(', ')}: a magazine needs nonzero parallel travel and every CAD box` });
@@ -1451,39 +1450,97 @@ export function copyTrains(beat: Beat): Map<string, { stacks: string[]; pieces: 
   return out;
 }
 
-export interface Move {
-  kind: 'line' | 'turn' | 'magazine';
-  ops: Operation[];
-  phase: number;
-  input: number;
-  train?: number;
-  at?: number
+export function copyTrainsAgreement(plans: readonly (readonly Beat[] | undefined)[], copyTrainsOf: (beat: Beat) => Map<string, { stacks: string[]; pieces: string[] }> = copyTrains): boolean {
+  const nonEmpty = plans.filter((p): p is readonly Beat[] => !!p?.length);
+  if (nonEmpty.length < 2 || !nonEmpty.some(p => p.some(b => b.kind === 'magazine'))) return true;
+  const movedState = new Map<string, { val: string | null; mixed: boolean }>(), trains: [string, string][] = [], seenSigs = new Set<string>();
+  for (const plan of nonEmpty) {
+    const sig = plan.map(b => `${b.kind}:${b.moves.map(m => m.ops.map(o => `${o.key}|${o.stack ? `${stackKeyOf(o)}:${partOf(o)}:${o.stack.order.join(',')}` : ''}|${o.movers.join(',')}`).join(';')).join('/')}`).join('\x03');
+    if (seenSigs.has(sig)) continue;
+    seenSigs.add(sig);
+    const of = new Map<string, string>(), moved = new Set<string>();
+    for (const beat of plan) if (beat.kind === 'magazine') for (const t of copyTrainsOf(beat).values()) for (const p of t.pieces) of.set(p, JSON.stringify(t.pieces));
+    for (const entry of of) trains.push(entry);
+    for (const beat of plan) for (const move of beat.moves) for (const op of move.ops) for (const p of op.movers) moved.add(p);
+    for (const p of moved) {
+      const v = of.get(p) ?? null, cur = movedState.get(p);
+      if (!cur) movedState.set(p, { val: v, mixed: false }); else if (cur.val !== v) cur.mixed = true;
+    }
+  }
+  return !trains.some(([p, sig]) => { const m = movedState.get(p); return !!m && (m.mixed || m.val !== sig); });
 }
-export interface Beat {
-  kind: Move['kind'];
-  moves: Move[];
-  continues: boolean;
-  workingSet: string[];
-  slot?: { batch: number; segment: number; phase: number; whole?: boolean }
-}
+
+export interface Move { kind: 'line' | 'turn' | 'magazine'; ops: Operation[]; phase: number; input: number; train?: number; at?: number }
+export interface Beat { kind: Move['kind']; moves: Move[]; continues: boolean; workingSet: string[]; slot?: { batch: number; segment: number; phase: number; whole?: boolean } }
 export type SegmentOf = (join: string, input: number) => number | undefined;
 interface RunShape { serial: boolean; rows: number; start: ReadonlyMap<string, number> }
 export type RunLayout = (batch: number, segment: number | undefined) => RunShape | undefined;
 interface RunPart { id: string; moves: Move[] }
-interface BatchRun {
-  batch: number;
-  segment: number | undefined;
-  moves: Move[];
-  parts: RunPart[]
+interface BatchRun { batch: number; segment: number | undefined; moves: Move[]; parts: RunPart[] }
+interface TeachingIndex { teaching: Teaching | undefined; key: string; batchOf: ReadonlyMap<number, number>; groupOf: ReadonlyMap<number, number> }
+interface BeatTemplate { beats: Beat[]; indices: number[][][] }
+interface BasePlanEntry extends BeatTemplate { moves: Move[]; runs: BatchRun[]; hasMultiPhaseRun: boolean; opsRef: readonly Operation[] }
+export interface BeatPlanner {
+  sampleBeats(ops: readonly Operation[], teaching?: Teaching): Beat[];
+  planStep(configurations: readonly (readonly Operation[])[], teaching?: Teaching): Beat[][];
+  planAuthoredIfChanged(configurations: readonly (readonly Operation[])[], currentPlans: readonly (readonly Beat[])[], authored: Teaching | undefined, effective: Teaching | undefined): Beat[][] | null;
+}
+export interface StepRowLayout { rowsOf(plan: readonly Beat[]): number[] }
+
+const EMPTY_TI: TeachingIndex = { teaching: undefined, key: '', batchOf: new Map(), groupOf: new Map() }, EMPTY_LAYOUT: RunLayout = () => undefined;
+
+function indexTeaching(teaching: Teaching | undefined): TeachingIndex {
+  if (!teaching) return EMPTY_TI;
+  const batchOf = new Map<number, number>(), groupOf = new Map<number, number>();
+  teaching.batches.forEach((batch, idx) => { for (const inp of batch) if (!batchOf.has(inp)) batchOf.set(inp, idx); });
+  for (const group of teaching.concurrent ?? []) { const min = Math.min(...group); for (const b of group) if (!groupOf.has(b)) groupOf.set(b, Math.min(b, min)); }
+  return { teaching, batchOf, groupOf, key: `${teaching.magazine === false ? '0' : '1'}${teaching.stops ? '1' : '0'}|${teaching.batches.map(b => b.join(',')).join(';')}|${(teaching.concurrent ?? []).map(g => g.join(',')).join(';')}` };
 }
 
-function movesOf(ops: readonly Operation[], teaching?: Teaching): Move[] {
+const opSchedSig = (op: Operation): string => `${op.join}\x00${op.input}\x00${op.order}\x00${op.sub}\x00${op.stack ? 1 : 0}${op.kind === 'unscrew' || op.kind === 'retighten' ? 1 : 0}\x00${op.phases.map(p => p.kind === 'turn' ? 'T' : 'L').join('')}`;
+
+function opsShapeKey(ops: readonly Operation[], opSigs?: Map<Operation, string>, exactMovers = false): string {
+  const moverIds = exactMovers ? null : new Map<string, number>(), seenOps = ops.length > 1 ? new Map<Operation, number>() : null;
+  let out = '';
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i] as Operation;
+    let sig = opSigs ? into(opSigs, op, () => opSchedSig(op)) : opSchedSig(op);
+    const movers = moverIds ? op.movers.map(m => into(moverIds, m, () => moverIds.size)).join(',') : op.movers.join('\x01');
+    if (seenOps) { const first = seenOps.get(op); if (first !== undefined) sig += `\x03${first}`; else seenOps.set(op, i); }
+    out += (i ? '\x02' : '') + sig + '\x01' + movers;
+  }
+  return out;
+}
+
+const sameOpRefs = (a: readonly Operation[], b: readonly Operation[]): boolean => a === b || (a.length === b.length && a.every((op, i) => op === b[i]));
+const sameMovers = (a: readonly Operation[], b: readonly Operation[]): boolean => a.length === b.length && a.every((op, i) => op.movers.length === (b[i] as Operation).movers.length && op.movers.every((m, j) => m === (b[i] as Operation).movers[j]));
+const beatOpIndices = (ops: readonly Operation[], beats: readonly Beat[]): number[][][] => {
+  const idxOf = new Map<Operation, number>(ops.map((op, i) => [op, i]));
+  return beats.map(b => b.moves.map(m => m.ops.map(op => idxOf.get(op) ?? 0)));
+};
+function fillWorkingSets(beats: Beat[]): void {
+  for (let head = 0; head < beats.length;) {
+    let end = head + 1;
+    while (beats[end]?.continues) end++;
+    const workingSet = [...new Set(beats.slice(head, end).flatMap(beat => beat.moves.flatMap(move => move.ops.flatMap(op => op.movers))))].sort();
+    for (let k = head; k < end; k++) (beats[k] as Beat).workingSet = workingSet;
+    head = end;
+  }
+}
+function remapBeats(ops: readonly Operation[], template: BeatTemplate, recomputeWorking: boolean): Beat[] {
+  const beats = template.beats.map((b, bi) => ({ ...b, moves: b.moves.map((m, mi) => ({ ...m, ops: (template.indices[bi]?.[mi] ?? []).map(idx => ops[idx] as Operation) })) }));
+  if (recomputeWorking) fillWorkingSets(beats);
+  return beats;
+}
+const planShape = (plan: readonly Beat[]): string => plan.map(b => `${b.continues ? '+' : ''}${b.moves.map(m => `${m.ops[0]?.key ?? ''}@${m.phase}`).join(',')}`).join('|');
+
+function movesOf(ops: readonly Operation[], teaching: Teaching | undefined, batchMap: ReadonlyMap<number, number>): Move[] {
   const byOrder = new Map<number, Operation[]>(), moves: Move[] = [];
   for (const op of ops) pushTo(byOrder, op.order, op);
   for (const order of [...byOrder.keys()].sort((a, b) => a - b)) {
     const window = byOrder.get(order) ?? [];
     if (window.some(op => op.stack)) {
-      if (teaching?.magazine !== false || !teaching.batches.some(batch => batch.includes(window[0]?.input ?? -1))) {
+      if (teaching?.magazine !== false || !batchMap.has(window[0]?.input ?? -1)) {
         moves.push({ kind: 'magazine', ops: window, phase: 0, input: window[0]?.input ?? 0 });
         continue;
       }
@@ -1503,15 +1560,14 @@ function movesOf(ops: readonly Operation[], teaching?: Teaching): Move[] {
   return moves;
 }
 
-function batchRuns(moves: readonly Move[], teaching?: Teaching, segmentOf?: SegmentOf): BatchRun[] {
+function batchRuns(moves: readonly Move[], batchMap: ReadonlyMap<number, number>, segmentOf?: SegmentOf): BatchRun[] {
+  if (!batchMap.size) return [];
   const segOf = (m: Move): number | undefined => segmentOf?.(m.ops[0]?.join ?? '', m.input);
   const runs: BatchRun[] = [];
   for (let at = 0; at < moves.length;) {
-    const first = moves[at] as Move;
-    const batch = batchIndex(teaching, first.input);
-    const seg = segOf(first);
+    const first = moves[at] as Move, batch = batchMap.get(first.input) ?? -1, seg = segOf(first);
     let end = at + 1;
-    while (batch >= 0 && first.kind !== 'magazine' && end < moves.length && (moves[end] as Move).kind !== 'magazine' && batchIndex(teaching, (moves[end] as Move).input) === batch && segOf(moves[end] as Move) === seg) end++;
+    while (batch >= 0 && first.kind !== 'magazine' && end < moves.length && (moves[end] as Move).kind !== 'magazine' && (batchMap.get((moves[end] as Move).input) ?? -1) === batch && segOf(moves[end] as Move) === seg) end++;
     if (batch >= 0 && first.kind !== 'magazine') {
       const run: BatchRun = { batch, segment: seg, moves: moves.slice(at, end), parts: [] };
       for (const m of run.moves) {
@@ -1525,38 +1581,13 @@ function batchRuns(moves: readonly Move[], teaching?: Teaching, segmentOf?: Segm
   return runs;
 }
 
-const opListKey = (ops: readonly Operation[], useTemplate: boolean): string => {
-  let out = '';
-  for (let i = 0; i < ops.length; i++) {
-    const op = ops[i] as Operation;
-    const id = opRefId(useTemplate ? opTemplate.get(op) ?? op : op);
-    out += i ? `,${id}` : String(id);
-  }
-  return out;
-};
-const NO_KEY = {};
-const beatExactCache = new WeakMap<SegmentOf, Map<object, Map<object, Map<string, Beat[]>>>>();
-const beatShapeCache = new WeakMap<SegmentOf, Map<object, Map<object, Map<string, { beats: Beat[]; indices: number[][][] }>>>>();
-const beatCacheMap = <V>(cache: WeakMap<SegmentOf, Map<object, Map<object, Map<string, V>>>>, seg: SegmentOf, teaching?: Teaching, layout?: RunLayout): Map<string, V> =>
-  into(into(memoWeak(cache, seg, () => new Map()), teaching ?? NO_KEY, () => new Map()), layout ?? NO_KEY, () => new Map());
-
-export function runLayout(configurations: readonly (readonly Operation[])[], teaching?: Teaching, segmentOf?: SegmentOf): RunLayout {
+function layoutFromRuns(runLists: Iterable<readonly BatchRun[]>): RunLayout {
   const sequences = new Map<string, RunPart[][]>();
+  for (const runs of runLists) for (const run of runs) pushTo(sequences, `${run.batch}|${run.segment ?? ''}`, run.parts);
+  if (!sequences.size) return EMPTY_LAYOUT;
   const shapes = new Map<string, RunShape>();
-  const seenConfigs = configurations.length > 1 ? new Set<string>() : null;
-  for (const ops of configurations) {
-    if (seenConfigs) {
-      const sig = opListKey(ops, true);
-      if (seenConfigs.has(sig)) continue;
-      seenConfigs.add(sig);
-    }
-    for (const run of batchRuns(movesOf(ops, teaching), teaching, segmentOf)) pushTo(sequences, `${run.batch}|${run.segment ?? ''}`, run.parts);
-  }
   for (const [key, runs] of sequences) {
-    const legs = new Map<string, number>();
-    const before = new Map<string, Set<string>>();
-    const place = new Map<string, number>();
-    const open = new Set<string>();
+    const legs = new Map<string, number>(), before = new Map<string, Set<string>>(), place = new Map<string, number>(), open = new Set<string>();
     for (const parts of runs) parts.forEach((part, i) => {
       legs.set(part.id, Math.max(legs.get(part.id) ?? 0, part.moves.length));
       if (i > 0) addTo(before, part.id, (parts[i - 1] as RunPart).id);
@@ -1565,10 +1596,7 @@ export function runLayout(configurations: readonly (readonly Operation[])[], tea
     const placeOf = (id: string): number => {
       const known = place.get(id);
       if (known !== undefined) return known;
-      if (open.has(id)) {
-        contradicted = true;
-        return 0;
-      }
+      if (open.has(id)) { contradicted = true; return 0; }
       open.add(id);
       const at = Math.max(-1, ...[...(before.get(id) ?? [])].map(placeOf)) + 1;
       open.delete(id);
@@ -1580,50 +1608,84 @@ export function runLayout(configurations: readonly (readonly Operation[])[], tea
     const width = new Map<number, number>(), first = new Map<number, number>();
     for (const [id, n] of legs) width.set(place.get(id) ?? 0, Math.max(width.get(place.get(id) ?? 0) ?? 0, n));
     let rows = 0;
-    for (const at of [...width.keys()].sort((a, b) => a - b)) {
-      first.set(at, rows);
-      rows += width.get(at) ?? 0;
-    }
+    for (const at of [...width.keys()].sort((a, b) => a - b)) { first.set(at, rows); rows += width.get(at) ?? 0; }
     shapes.set(key, { serial: [...legs.values()].some(n => n > 1), rows, start: new Map([...place].map(([id, at]) => [id, first.get(at) ?? 0])) });
   }
-  return (batch, segment) => shapes.get(`${batch}|${segment ?? ''}`);
+  return shapes.size ? (batch, segment) => shapes.get(`${batch}|${segment ?? ''}`) : EMPTY_LAYOUT;
+}
+
+const layoutMatters = (runs: readonly BatchRun[], layout?: RunLayout): boolean =>
+  !!layout && layout !== EMPTY_LAYOUT && runs.some(run => { const s = layout(run.batch, run.segment); return !!s && (s.serial || run.moves.some(m => m.phase > 0)); });
+
+export function createBeatPlanner(segmentOf?: SegmentOf): BeatPlanner {
+  const opSigs = new Map<Operation, string>(), teachingIndex = new Map<Teaching, TeachingIndex>(), baseCache = new Map<string, Map<string, BasePlanEntry>>();
+  const tiOf = (teaching: Teaching | undefined): TeachingIndex => teaching ? into(teachingIndex, teaching, () => indexTeaching(teaching)) : EMPTY_TI;
+  const getBase = (ops: readonly Operation[], ti: TeachingIndex): BasePlanEntry => into(into(baseCache, ti.key, () => new Map()), opsShapeKey(ops, opSigs), () => {
+    const moves = movesOf(ops, ti.teaching, ti.batchOf), runs = batchRuns(moves, ti.batchOf, segmentOf);
+    const beats = computeBeatsFrom(moves, runs, ti, segmentOf, undefined);
+    return { moves, runs, hasMultiPhaseRun: runs.some(r => r.moves.some(m => m.phase > 0)), beats, indices: beatOpIndices(ops, beats), opsRef: ops };
+  });
+  const materialize = (ops: readonly Operation[], entry: BasePlanEntry, template: BeatTemplate, cloneBeats: boolean): Beat[] =>
+    sameOpRefs(ops, entry.opsRef) ? (cloneBeats ? template.beats.map(b => ({ ...b })) : template.beats) : remapBeats(ops, template, !sameMovers(ops, entry.opsRef));
+  const planStep = (configurations: readonly (readonly Operation[])[], teaching?: Teaching): Beat[][] => {
+    const ti = tiOf(teaching), entries = configurations.map(ops => ops.length ? getBase(ops, ti) : null);
+    if (!ti.batchOf.size || !entries.some(e => e?.hasMultiPhaseRun)) return configurations.map((ops, i) => { const entry = entries[i]; return entry ? materialize(ops, entry, entry, true) : []; });
+    const byExact = new Map<string, { moves: Move[]; runs: BatchRun[]; opsRef: readonly Operation[]; laid?: BeatTemplate }>();
+    const exactKeys = configurations.map((ops, i) => {
+      const entry = entries[i];
+      if (!entry) return '';
+      const k = opsShapeKey(ops, opSigs, true);
+      if (!byExact.has(k)) {
+        const sameM = sameMovers(ops, entry.opsRef), moves = sameM ? entry.moves : movesOf(ops, ti.teaching, ti.batchOf);
+        byExact.set(k, { moves, runs: sameM ? entry.runs : batchRuns(moves, ti.batchOf, segmentOf), opsRef: sameM ? entry.opsRef : ops });
+      }
+      return k;
+    });
+    const layout = layoutFromRuns([...byExact.values()].filter(v => v.runs.length).map(v => v.runs));
+    return configurations.map((ops, i) => {
+      const entry = entries[i], exact = byExact.get(exactKeys[i] as string);
+      if (!entry || !exact) return [];
+      if (!layoutMatters(exact.runs, layout)) return materialize(ops, entry, entry, true);
+      exact.laid ??= (() => { const beats = computeBeatsFrom(exact.moves, exact.runs, ti, segmentOf, layout); return { beats, indices: beatOpIndices(exact.opsRef, beats) }; })();
+      return sameOpRefs(ops, exact.opsRef) ? exact.laid.beats.map(b => ({ ...b })) : remapBeats(ops, exact.laid, false);
+    });
+  };
+  return {
+    sampleBeats(ops, teaching) { if (!ops.length) return []; const entry = getBase(ops, tiOf(teaching)); return materialize(ops, entry, entry, false); },
+    planStep,
+    planAuthoredIfChanged(configurations, currentPlans, authored, effective) {
+      if (authored === effective || tiOf(authored).key === tiOf(effective).key) return null;
+      const plans = planStep(configurations, authored);
+      return plans.every((plan, i) => planShape(plan) === planShape(currentPlans[i] ?? [])) ? null : plans;
+    },
+  };
+}
+
+export function runLayout(configurations: readonly (readonly Operation[])[], teaching?: Teaching, segmentOf?: SegmentOf): RunLayout {
+  const ti = indexTeaching(teaching);
+  if (!ti.batchOf.size) return EMPTY_LAYOUT;
+  const runLists: BatchRun[][] = [], seen = configurations.length > 1 ? new Set<string>() : null;
+  for (const ops of configurations) if (ops.length) {
+    if (seen) { const k = opsShapeKey(ops, undefined, true); if (seen.has(k)) continue; seen.add(k); }
+    const runs = batchRuns(movesOf(ops, teaching, ti.batchOf), ti.batchOf, segmentOf);
+    if (runs.length) runLists.push(runs);
+  }
+  return layoutFromRuns(runLists);
 }
 
 export function beatsOf(ops: readonly Operation[], teaching?: Teaching, segmentOf?: SegmentOf, layout?: RunLayout): Beat[] {
   if (!ops.length) return [];
-  let exactMap: Map<string, Beat[]> | undefined;
-  let shapeMap: Map<string, { beats: Beat[]; indices: number[][][] }> | undefined;
-  let exactKey = '';
-  let shapeKey = '';
-  if (segmentOf) {
-    exactMap = beatCacheMap(beatExactCache, segmentOf, teaching, layout);
-    const exact = exactMap.get(exactKey = opListKey(ops, false));
-    if (exact) return exact.map(b => ({ ...b }));
-    shapeMap = beatCacheMap(beatShapeCache, segmentOf, teaching, layout);
-    const shaped = shapeMap.get(shapeKey = opListKey(ops, true));
-    if (shaped) {
-      const remapped = shaped.beats.map((b, bi) => ({ ...b, moves: b.moves.map((m, mi) => ({ ...m, ops: (shaped.indices[bi]?.[mi] ?? []).map(idx => ops[idx] as Operation) })) }));
-      exactMap.set(exactKey, remapped);
-      return remapped.map(b => ({ ...b }));
-    }
-  }
-  const beats = computeBeats(ops, teaching, segmentOf, layout);
-  if (exactMap && shapeMap) {
-    exactMap.set(exactKey, beats);
-    const idxOf = new Map<Operation, number>(ops.map((op, i) => [op, i]));
-    shapeMap.set(shapeKey, { beats, indices: beats.map(b => b.moves.map(m => m.ops.map(op => idxOf.get(op) ?? 0))) });
-    return beats.map(b => ({ ...b }));
-  }
-  return beats;
+  const ti = indexTeaching(teaching), moves = movesOf(ops, teaching, ti.batchOf);
+  return computeBeatsFrom(moves, batchRuns(moves, ti.batchOf, segmentOf), ti, segmentOf, layout);
 }
 
-function computeBeats(ops: readonly Operation[], teaching?: Teaching, segmentOf?: SegmentOf, layout?: RunLayout): Beat[] {
-  const moves = movesOf(ops, teaching);
-  const batchOf = (input: number): number => batchIndex(teaching, input);
+function computeBeatsFrom(moves: readonly Move[], runs: readonly BatchRun[], ti: TeachingIndex, segmentOf?: SegmentOf, layout?: RunLayout): Beat[] {
+  const { teaching, batchOf: batchMap, groupOf: groupMap } = ti;
+  const batchOf = (input: number): number => batchMap.get(input) ?? -1;
   const serial = new Map<Move, (Move | null)[]>();
   const inSerial = new Set<Move>();
   const empty = new Map<Beat, { batch: number; segment: number | undefined }>();
-  for (const run of batchRuns(moves, teaching, segmentOf)) {
+  for (const run of runs) {
     const shape = layout?.(run.batch, run.segment);
     if (!(shape ? shape.serial : run.moves.some(m => m.phase > 0))) continue;
     let rows: (Move | null)[] = [...run.moves];
@@ -1702,7 +1764,6 @@ function computeBeats(ops: readonly Operation[], teaching?: Teaching, segmentOf?
     if (!moves.length && lacking) empty.set(beat, lacking);
     beats.splice(at, end - at + 1, beat);
   }
-  const groupOf = (batch: number): number => Math.min(batch, ...(teaching?.concurrent?.find(group => group.includes(batch)) ?? []));
   const placed = new Map<string, number>();
   for (const beat of beats) {
     const move = beat.moves[0];
@@ -1710,21 +1771,50 @@ function computeBeats(ops: readonly Operation[], teaching?: Teaching, segmentOf?
     const of = move && op ? { batch: batchOf(move.input), segment: segmentOf?.(op.join, move.input) } : empty.get(beat);
     if (!of || of.batch < 0) continue;
     const seg = of.segment;
-    const batch = groupOf(of.batch);
+    const batch = groupMap.get(of.batch) ?? of.batch;
     const at = `${batch}|${seg ?? 0}`;
     const n = placed.get(at) ?? 0;
     placed.set(at, n + 1);
     beat.slot = { batch, segment: seg ?? 0, phase: n, ...(seg === undefined ? { whole: true } : {}) };
   }
   if (teaching?.stops) for (const beat of beats) beat.continues = false;
-  for (let head = 0; head < beats.length;) {
-    let end = head + 1;
-    while (beats[end]?.continues) end++;
-    const workingSet = [...new Set(beats.slice(head, end).flatMap(beat => beat.moves.flatMap(move => move.ops.flatMap(op => op.movers))))].sort();
-    for (const beat of beats.slice(head, end)) beat.workingSet = workingSet;
-    head = end;
-  }
+  fillWorkingSets(beats);
   return beats;
+}
+
+interface BeatPlace { key: string; batch?: number; input: number; segment: number; phase: number }
+function placesOfPlan(plan: readonly Beat[]): BeatPlace[] {
+  const seen = new Map<string, number>();
+  return plan.map(beat => {
+    const input = beat.moves[0]?.input ?? 0;
+    if (beat.slot) return { key: `batch|${beat.slot.batch}`, batch: beat.slot.batch, input, segment: beat.slot.segment, phase: beat.slot.phase };
+    const k = `input|${input}`, phase = seen.get(k) ?? 0;
+    seen.set(k, phase + 1);
+    return { key: k, input, segment: 0, phase };
+  });
+}
+
+export function stepRowLayout(plans: readonly (readonly Beat[] | undefined)[], teaching?: Teaching): StepRowLayout {
+  const firstOfBatch = (batch: number): number => Math.min(...[batch, ...(teaching?.concurrent?.find(g => g.includes(batch)) ?? [])].flatMap(b => teaching?.batches[b] ?? []), Infinity);
+  const width = new Map<string, { first: number; segments: Map<number, number> }>(), planPlaces = new Map<readonly Beat[], BeatPlace[]>();
+  for (const plan of plans) if (plan?.length && !planPlaces.has(plan)) {
+    const places = placesOfPlan(plan);
+    planPlaces.set(plan, places);
+    for (const p of places) {
+      const e = into(width, p.key, () => ({ first: p.batch !== undefined ? firstOfBatch(p.batch) : p.input, segments: new Map<number, number>() }));
+      e.segments.set(p.segment, Math.max(e.segments.get(p.segment) ?? 0, p.phase + 1));
+    }
+  }
+  const start = new Map<string, number>(), segStarts = new Map<string, Map<number, number>>(), rowsCache = new Map<readonly Beat[], number[]>();
+  let cursor = 0;
+  for (const [k, entry] of [...width].sort(([ka, a], [kb, b]) => a.first - b.first || (ka < kb ? -1 : ka > kb ? 1 : 0))) {
+    start.set(k, cursor);
+    const map = new Map<number, number>();
+    for (const [seg, w] of [...entry.segments].sort(([a], [b]) => a - b)) { map.set(seg, cursor); cursor += w; }
+    segStarts.set(k, map);
+  }
+  const rowOf = (p: BeatPlace): number => (segStarts.get(p.key)?.get(p.segment) ?? ((start.get(p.key) ?? 0) + [...(width.get(p.key)?.segments ?? [])].reduce((n, [s, w]) => s < p.segment ? n + w : n, 0))) + p.phase;
+  return { rowsOf: plan => !plan.length ? [] : into(rowsCache, plan, () => (planPlaces.get(plan) ?? placesOfPlan(plan)).map(rowOf)) };
 }
 
 function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival, frame: Vec3, poseOf: (p: string) => Vec3, problems: Problem[], nameOf: (occId: string) => string, fromWhereItIs = false, standsOff: (p: string) => Vec3 | undefined = () => undefined): Operation | null {

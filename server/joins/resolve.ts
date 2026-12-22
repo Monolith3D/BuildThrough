@@ -6,15 +6,15 @@ import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { contextGenerator, contextTarget } from '../../core/project-plugins.js';
 import type { BuildMatrix } from '../../core/build-lanes.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
-import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type WorkingFrame } from './model.ts';
+import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, projectionsOverlap, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
-import { beatsOf, createOpMemo, runLayout, sampleOperations, type Beat, type Operation, type SegmentOf } from './operations.ts';
+import { createBeatPlanner, createOpMemo, sampleOperations, type Operation, type SegmentOf } from './operations.ts';
 import { must, numAt } from '../checked.ts';
 import { addTo, fastenerTransition, into, isRecord, isStandIn, looseFastener, memoWeak, occName, pushTo, realOf, smartDescriptor, smartExists, smartTarget, standInId, threadPartners, toolOf, type FastenerState } from './util.ts';
 import { copiesOf, type Copies } from './repeat.ts';
-import { guideSteps, planBeats, playedOperations, stepStates, type GuideStep, type StepState } from './guide.ts';
+import { guideSteps, planBeats, stepStates, type GuideStep, type StepState } from './guide.ts';
 import { BitBuilder, occTable, PartSet, sharingParts, type PartTable } from './part_set.ts';
 
 export type ContextMemberAt = { kind: 'generated'; target: string; frame: GeneratedContextAt } | { kind: 'occurrence'; id: string; target: string; sources: string[]; offset: Vec3; clip?: string } | { kind: 'smart'; id: string; target: string; source: string; descriptor: string };
@@ -2879,7 +2879,7 @@ export function physicalRotation(project: Project, graph: Graph, sample: Sample,
   return resolved.rot;
 }
 
-function batchSegments(project: Project, graph: Graph, models: readonly SampleModel[]): { segmentOf: SegmentOf; problems: Problem[] } {
+function batchSegments(project: Project, graph: Graph, models: readonly SampleModel[], teachingByJoin?: ReadonlyMap<string, Teaching | undefined>): { segmentOf: SegmentOf; problems: Problem[] } {
   const hardware = hardwareOf(project);
   const joins = new Map(graph.joins.map(j => [j.id, j]));
   const kinds = new Map<string, string>();
@@ -2893,7 +2893,7 @@ function batchSegments(project: Project, graph: Graph, models: readonly SampleMo
   }
   const segments = new Map<string, number>(), problems: Problem[] = [];
   for (const join of graph.joins) {
-    const teaching = teachingOf(graph, join.id);
+    const teaching = teachingByJoin ? teachingByJoin.get(join.id) : teachingOf(graph, join.id, join);
     if (!teaching || teaching.magazine === false) continue;
     teaching.batches.forEach((batch, k) => {
       const inputs = [...batch].sort((x, y) => x - y).filter(n => kinds.has(`${join.id}|${n}`));
@@ -3118,11 +3118,13 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
         for (const m of models) m.copies = copiesOf(base, m);
         steps.push(...guideSteps(base, models));
         for (const m of models) m.states = stepStates(base, m, steps);
-        const { segmentOf, problems: batchProblems } = batchSegments(project, graph, models);
+        const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)]));
+        const { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
         problems.push(...batchProblems);
         const firstStepAt = new Map<string, number>();
         const threadsMemo = new Map<string, string[]>();
         const opMemo = createOpMemo();
+        const planner = createBeatPlanner(segmentOf);
         steps.forEach((st, i) => { if (!firstStepAt.has(st.join)) firstStepAt.set(st.join, i); });
         const threadsInto = (id: string): string[] => into(threadsMemo, id, () => (project.connectionsOf.get(id) ?? []).flatMap(c => c.members.some(x => x.occId === id && x.role !== 'threaded-into') ? c.members.filter(x => x.role === 'threaded-into' && x.occId !== id).map(x => x.occId) : []));
         const nameOf = (id: string): string => project.occ.get(id)?.name ?? id;
@@ -3131,7 +3133,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
         for (const m of models) {
           const staticPhysical = isStaticPhysical(project, m.sample) && !m.sample.reference && !m.sample.geometry?.reference;
           const canonIds = sampleCanonIds.get(m);
-          const run = () => sampleOperations({ walk, graph, nameOf, partOf, threadsInto, steps, states: m.states, segmentOf, joinsById: byId, firstStepAt, opMemo, staticPhysical, ...(canonIds ? { canonIds } : {}) }, m);
+          const run = () => sampleOperations({ walk, graph, nameOf, partOf, threadsInto, steps, states: m.states, segmentOf, joinsById: byId, firstStepAt, opMemo, planner, teachingByJoin, staticPhysical, ...(canonIds ? { canonIds } : {}) }, m);
           let r = run();
           const levels = [...m.frames.values()].filter(f => f.kind === 'bench').length;
           for (let pass = 0; pass <= levels && r.gaps.size; pass++) {
@@ -3168,23 +3170,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
             if (blockers.length) m.problems.push({ code: 'ALIGNMENT_NOT_CLEAR', join: id, sample: m.sample.label, message: `${partsText(project, op.movers)} cannot be established clear of ${partsText(project, blockers)} for its alignment turn`, alternatives: ['author a farther clear position with how.distance or the first path waypoint', 'keep the turn clear, then enter along the seat axis'] });
           }
         }
-        const layouts = new Map(steps.map(step => [step.key, runLayout(models.filter(m => m.states.get(step.key)?.played).map(m => playedOperations(m, step.join, step.cls)), teachingOf(graph, step.join), segmentOf)]));
-        for (const m of models) planBeats(graph, m, steps, segmentOf, key => layouts.get(key));
-        const shape = (plan: readonly Beat[]): string => plan.map(b => `${b.continues ? '+' : ''}${b.moves.map(m => `${m.ops[0]?.key ?? ''}@${m.phase}`).join(',')}`).join('|');
-        for (const step of steps) {
-          const authoredTeaching = presentationOf(graph, step.join).teaching;
-          const effective = teachingOf(graph, step.join);
-          if (authoredTeaching === effective || JSON.stringify(authoredTeaching ?? null) === JSON.stringify(effective ?? null)) continue;
-          const playing = models.filter(m => m.states.get(step.key)?.played);
-          if (!playing.length) continue;
-          const ops = playing.map(m => playedOperations(m, step.join, step.cls));
-          const layout = runLayout(ops, authoredTeaching, segmentOf);
-          const plans = ops.map(list => beatsOf(list, authoredTeaching, segmentOf, layout));
-          if (!plans.every((plan, i) => shape(plan) === shape(must(playing[i], 'model').states.get(step.key)?.plan ?? []))) playing.forEach((m, i) => {
-            const state = m.states.get(step.key);
-            if (state) state.authoredPlan = plans[i] ?? [];
-          });
-        }
+        planBeats(graph, models, steps, segmentOf, planner, teachingByJoin);
         const hits = new Map<string, number>();
         for (const m of models) for (const [k, n] of m.filterHits) hits.set(k, (hits.get(k) ?? 0) + n);
         for (const [k, n] of hits) if (n === 0) {

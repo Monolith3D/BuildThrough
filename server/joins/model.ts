@@ -630,9 +630,9 @@ export function dimensionValues(space: { dimensions: readonly { min: number; max
   for (const d of space?.dimensions ?? []) for (let v = d.min; d.step > 0 && v <= d.max; v += d.step) out.add(v);
   return [...out];
 }
-export function teachingOf(graph: Pick<Graph, 'presentation' | 'joins'>, id: string): Teaching | undefined {
+export function teachingOf(graph: Pick<Graph, 'presentation' | 'joins'>, id: string, join?: Join): Teaching | undefined {
   const authored = presentationOf(graph, id).teaching, batched = new Set(authored?.batches.flat() ?? []);
-  const own = (graph.joins.find(j => j.id === id)?.inputs ?? []).flatMap((input, n) => batched.has(n) || input.stack || input.how.kind === 'stack' ? [] : [[n]]);
+  const own = ((join ?? graph.joins.find(j => j.id === id))?.inputs ?? []).flatMap((input, n) => batched.has(n) || input.stack || input.how.kind === 'stack' ? [] : [[n]]);
   return own.length ? { ...authored, batches: [...(authored?.batches ?? []), ...own] } : authored;
 }
 export function resolvedCamera(camera: Camera | undefined): ResolvedCamera | undefined {
