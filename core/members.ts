@@ -27,6 +27,7 @@ import { ensureBrowserPlugins, generatorReferenceBox, sceneGenerators } from './
 import { drawnAtChosenSize, ensureSizingDocument, registerSizingReady, restoreConfigureBaseline, sizedDatumBounds, sizesMember, sizingDocument, syncMemberSizing } from './configure-sizing.js';
 import { occurrenceRegistryKey } from './util.js';
 import { bomExcludedMembers, type BomSource } from './bom.js';
+import { borrowedParts } from './scene-asset-runtime.js';
 
 async function json<T>(path: string): Promise<T> {
   const response = await fetchData(path);
@@ -95,7 +96,7 @@ interface Beside { pair: PairMatrix; partner: string; code: string; slots: Membe
 let beside: Beside | null = null;
 export const setBeside = (next: Beside | null) => { beside = next; setScenery(next?.slots ?? []); };
 const withoutBeside = (partner: string, error: unknown) => { console.error('The guide plays without ' + partner,error); setBeside(null); };
-function onStage<T>(run: () => T): T {
+function onStage<T>(run: () => T, ownCfg?: BuildConfig): T {
   const own = MATRIX_STATE.MAT, held = beside, { treeCfg, cfgSize } = CONFIGURATION_STATE, { SLOTS } = PROJECT_STATE, guide = String(PROJECT_STATE.projKey || '');
   if (!held || !own || own.combination) return run();
   if (held.of !== own || !held.matrix) {
@@ -103,7 +104,7 @@ function onStage<T>(run: () => T): T {
     try { held.matrix = combineMatrices(held.slots.map(slot => slot.ds === PROJECT_STATE.DS ? { id: guide, label: guide, matrix: own } : { id: slot.id, label: slot.id, matrix: slot.MAT as MatrixDocument }),[held.pair],guide); }
     catch (error) { withoutBeside(held.partner,error); return run(); }
   }
-  const c = held.matrix.combination as Combination, codes: Record<string, string> = { [held.partner]: held.code, [guide]: configCode(own,treeCfg) };
+  const c = held.matrix.combination as Combination, codes: Record<string, string> = { [held.partner]: held.code, [guide]: configCode(own,ownCfg ?? treeCfg) };
   const build = readCombinedCode(c,c.members.map(m => codes[m.id]).join('+'));
   if (!build) return run();
   build.size = { ...cfgSize, ...build.size };
@@ -113,6 +114,10 @@ function onStage<T>(run: () => T): T {
   finally { setMatrix('MAT',own); setConfiguration('treeCfg',treeCfg); setConfiguration('cfgSize',cfgSize); setProject('SLOTS',SLOTS ?? []); }
 }
 
+export const absentParts = (project: string, config: BuildConfig): ReadonlySet<string> => onStage(() => {
+  const c = MATRIX_STATE.MAT?.combination, m = c?.members.find(m => m.id === project);
+  return c && m ? matrixExclusion(m.matrix,memberConfig(c,m,{ ...CONFIGURATION_STATE.treeCfg, ...config })).excludedOccurrenceIds : new Set();
+},config);
 export const ensureStageSizing = (...load: Parameters<typeof ensureSizingDocument>) => onStage(() => ensureSizingDocument(...load));
 
 export function combinedMatrix(matrix: MatrixDocument): MatrixDocument {
@@ -373,7 +378,7 @@ function placeMembers(played: boolean) {
     slot.BUILD = {config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude};
     const paths = activeAlignOf(c,slot.id,all)?.align.paths, scene = slot.sizes && sizeMemberScene(slot.id,slot.registry,slot.sizes.recipe,config,size);
     sceneBounds.set(slot.id, scene?.bounds ?? null);
-    const own = new Set(played ? c.pairs.flatMap(p => p.assemble ?? []).filter(r => r.project === PROJECT_STATE.projKey && r.partner === slot.id).flatMap(r => r.shown ?? []) : []);
+    const own = borrowedParts(played ? slot.id : '');
     const inBuild: string[] = [], standing: string[] = [], unlisted = bomExcludedMembers(slot.sequence);
     slot.registry.forEach((entry,key) => {
       const kept = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key), visible = kept && !slot.hides?.(key);

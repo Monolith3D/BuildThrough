@@ -54,10 +54,10 @@ out. Projects without an entry stay in view in every step.
 
 To work on the partner's own parts, add `assets/<id>/asset.json` with
 `{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it
-from the smart objects document (`registration` maps the partner's frame onto the guide's, in mm). Load both project
-folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `supplied` names the other members with
-`in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. List them in the
-entry's `shown`, with their other variants, so the partner does not draw them twice.
+from the smart objects document (`registration` maps its frame onto the guide's, in mm). Load both project folders to
+author. List each part in all its variants: the guide draws those the partner's decision matrix picks, and the partner
+leaves them out. Variants at another place are other parts with their own descriptor. A join takes
+`occ_narr_<descriptor>_<occurrence>`, and `supplied` names all descriptors of the unit with `in`.
 
 An entry's `alone` is one build code of the partner, at the size the guide was modelled at. Opened without the partner,
 the guide plays beside that build, which stays out of Configure, the parts list and the downloads.

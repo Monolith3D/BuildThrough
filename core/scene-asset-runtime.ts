@@ -2,14 +2,14 @@ import { must } from './checked.js';
 import * as THREE from 'three';
 import { MODEL_STATE } from './state-model.js';
 import { scenePlacementMatrix } from './project-plugins.js';
-import { openSceneAsset, partnerAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.js';
+import { openSceneAsset, partnerAsset, sceneAssetDescriptors, sceneOccurrenceId, sceneOccurrences } from './scene-assets.js';
 import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence, SceneCells } from './scene-assets.js';
 import type { MeshLibrary } from './meshlib.js';
 import { buildMeshLib } from './meshlib.js';
 import { cellsSelected } from './matrix-selection-domain.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { invalidate } from './instance.js';
-import { sani } from './util.js';
+import { occurrenceRegistryKey, sani } from './util.js';
 interface LoadedSceneAsset {id:string;descriptor:SceneAssetDescriptor;asset:SceneAsset}
 type PartnerLoad=(project:string)=>Promise<{manifest:unknown;scene:THREE.Object3D}>;
 const noPartner:PartnerLoad=project=>Promise.reject(new Error(`this page cannot load parts of ${project}`));
@@ -31,18 +31,19 @@ export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promi
   if(doc&&typeof doc==='object') loaded.set(doc,rows);
   return rows.flatMap(({id,descriptor,asset})=>sceneOccurrences(id,descriptor,asset,scenePlacementMatrix(descriptor.placement)).map(part=>({...part,narrationOnly:true as const,sceneAsset:{descriptor:id,...(descriptor.buildCells?{cells:descriptor.buildCells}:{})}})));
 }
-export function sceneAssetExclusions(config:Record<string,unknown>):string[]{
-  return [...MODEL_STATE.registry].filter(([,entry])=>entry.sceneAsset?.cells&&!cellsSelected(entry.sceneAsset.cells,config)).map(([key])=>key);
+const sceneRows=()=>loaded.get(MODEL_STATE.smartObjectDescriptors as object)??[];
+export const borrowedParts=(project:string)=>new Set(sceneRows().flatMap(({asset})=>asset.project===project?asset.parts.map(part=>part.id):[]));
+export function sceneAssetExclusions(config:Record<string,unknown>,absent:(project:string)=>ReadonlySet<string>):string[]{
+  const rows=sceneRows(),out=new Map([...new Set(rows.flatMap(({asset})=>asset.project??[]))].map(project=>[project,absent(project)]));
+  return [...[...MODEL_STATE.registry].filter(([,entry])=>entry.sceneAsset?.cells&&!cellsSelected(entry.sceneAsset.cells,config)).map(([key])=>key),
+    ...rows.flatMap(({id,asset})=>asset.parts.filter(part=>out.get(asset.project??'')?.has(part.id)).map(part=>occurrenceRegistryKey(sceneOccurrenceId(id,part.id))))];
 }
 export function sceneAssetCredits():NonNullable<SceneAsset['credit']>[] {
-  const rows=MODEL_STATE.smartObjectDescriptors;
-  return rows&&typeof rows==='object'?[...new Map((loaded.get(rows)||[]).flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()]:[];
+  return [...new Map(sceneRows().flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()];
 }
 export function syncSceneAssetSeats(config:Record<string,unknown>):void{
-  const doc=MODEL_STATE.smartObjectDescriptors;
-  if(!doc||typeof doc!=='object') return;
   let changed=false;
-  for(const {id,descriptor,asset} of loaded.get(doc)||[]){
+  for(const {id,descriptor,asset} of sceneRows()){
     const placed=scenePlacementMatrix(descriptor.placement,config);
     for(const part of sceneOccurrences(id,descriptor,asset,placed)){
       const entry=MODEL_STATE.registry.get('occ|'+part.occId);if(!entry) continue;

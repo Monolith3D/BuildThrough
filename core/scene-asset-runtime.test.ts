@@ -26,7 +26,7 @@ test('a loaded library uses ordinary meshes, shared cells and narration lifetime
   const seat=new THREE.Vector3();mesh.userData={seat,cellVi:0,partKey:key};
   setModel('smartObjectDescriptors',doc);
   setModel('registry',new Map([[key,{meshes:[mesh],narrationOnly:true,sceneAsset:{descriptor:'stock',cells:{type:{FL:'need'}}},name:'GT2 20T pulley',comp:'donor__GT2 20T pulley',members:new Set([0]),vi:0}]]));
-  assert.deepEqual(sceneAssetExclusions({type:'FI'}),[key]);assert.deepEqual(sceneAssetExclusions({type:'FL'}),[]);
+  assert.deepEqual(sceneAssetExclusions({type:'FI'},()=>new Set()),[key]);assert.deepEqual(sceneAssetExclusions({type:'FL'},()=>new Set()),[]);
   syncNarrationDuplicateRegistry(null);
   assert.ok(MODEL_STATE.registry.has(key),'duplicate cleanup cannot dispose imported geometry');
   assert.equal(narrationDuplicateVisibleInStage(MODEL_STATE.registry.get(key),'faq'),true);

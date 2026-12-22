@@ -3,7 +3,7 @@ import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { combinedMatrix, ensureStageSizing, hiddenParts } from './members.js';
+import { absentParts, combinedMatrix, ensureStageSizing, hiddenParts } from './members.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData, readJsonSnapshot, copyJsonSourceHash } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
@@ -155,7 +155,7 @@ export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
     keep.delete(key);
     exclude.add(key);
   }
-  sceneAssetExclusions(resolved).forEach(k => exclude.add(k));
+  sceneAssetExclusions(resolved, project => absentParts(project, resolved)).forEach(k => exclude.add(k));
   const spec: BuildSpec = {
     config: resolved, variants, vars: new Set(variants),
     vkeys: rows.map(r => r.source || r.vkey || r.sourcePath || r.name || r.id).filter((v): v is string => typeof v === 'string' && !!v),

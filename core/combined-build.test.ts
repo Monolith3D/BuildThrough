@@ -23,6 +23,8 @@ const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { gantryBeltAnswer, ensureSizingDocument, registerSizingEngine, setSizingDocument, sizingDocument, syncConfigureSizing } = await import('./configure-sizing.js');
 const { setBuildState } = await import('./boot.js');
+const { buildSpecFromMatrix } = await import('./build-resolve.js');
+const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
 const { datasetRow } = await import('./state-doubles.support.ts');
 const { must } = await import('./checked.js');
 import type { MatrixDocument } from './matrix-document.js';
@@ -342,13 +344,6 @@ test('a guide shows its partner only in the steps that show the part the partner
     root.quaternion.identity();
     syncMembers();
     assert.equal(must(module('carrier').cells[0], 'partner').group.parent, ST.spreadRoot, 'and leaves the guide in Configure');
-    const shows = openWith('module', { ...base(), pair: { ...rules, assemble: [{ project: 'module', partner: 'carrier', shown: ['bolt_1'] }] } });
-    const lit = () => ['bolt_1', 'bolt_2'].map(id => must(must(shows('carrier').registry.get('occ|' + id), id).meshes[0], id).visible);
-    syncMembers(true);
-    assert.deepEqual(lit(), [false, true], 'a partner part the guide shows itself is not drawn twice');
-    assert.ok(must(shows('carrier').inBuild, 'build').includes('bolt_1'), 'and stays in the parts list');
-    syncMembers();
-    assert.deepEqual(lit(), [true, true]);
     const carrier = openWith('carrier', { ...base(), pair: rules });
     syncMembers(true);
     assert.equal(drawn(carrier('module'), 'occ|beam'), false, 'the partner is built before the project it carries');
@@ -361,6 +356,44 @@ test('a guide shows its partner only in the steps that show the part the partner
     registerSizingEngine(null);
     setSizingDocument(null);
     setSlots([playbackSlot()]);
+  }
+});
+
+test('a guide draws the parts of its partner that this build has, and the partner leaves those out', async () => {
+  const clamps: Record<string, string> = { occ_aa: 'K', occ_bb: 'S' }, ids = Object.keys(clamps), carrier = must(sides.carrier, 'carrier'), module = must(sides.module, 'module');
+  const rows = [...must(carrier.matrix.rows, 'rows'), ...ids.map(id => ({ id, name: id, section: 'sec', cells: { supply: { [must(clamps[id], id)]: 'need' } }, occurrences: [id] }))];
+  const members = { module, carrier: { ...carrier, matrix: { ...carrier.matrix, rows }, boxes: { ...carrier.boxes, ...Object.fromEntries(ids.map(id => [id, [[0, 0, 40], [5, 5, 45]] as Box])) } } };
+  const rules = (alone?: string): PairMatrix => ({ ...pair, assemble: [{ project: 'module', partner: 'carrier', ...(alone ? { alone } : {}) }] });
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], mesh = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 5), new THREE.MeshStandardMaterial()), scene = new THREE.Group().add(mesh);
+  mesh.name = 'clamp';
+  const doc = { descriptors: { clamp: { kind: 'asset', role: 'narration', asset: 'variants/library/clamp/asset.json', label: 'Clamp', registration: identity } } };
+  await loadSceneAssetLibrary(doc, () => Promise.resolve({ format: 'monolith-scene-asset-v1', id: 'clamp', label: 'Clamp', project: 'carrier', occurrences: ids }), () => Promise.reject(new Error('no model of its own')), new Map(),
+    () => Promise.resolve({ manifest: { all: { parts: ids.map(occId => ({ occId, comp: 'clamp', name: 'Clamp', geomId: 'geo', m: identity })) } }, scene }));
+  const guideDraws = (config: Record<string, string>) => ids.filter(id => !must(buildSpecFromMatrix(config), 'build').exclude?.has('occ|occ_narr_clamp_' + id));
+  const partnerDraws = (slot: MemberSlot) => ids.filter(id => must(must(slot.registry.get('occ|' + id), id).meshes[0], id).visible);
+  try {
+    for (const [supply, clamp] of [['K', 'occ_aa'], ['S', 'occ_bb']] as const) {
+      const at = openWith('module', { ...base(), sides: members, pair: rules(), config: { supply, opt: 'O' } })('carrier');
+      setModel('smartObjectDescriptors', doc);
+      assert.deepEqual(guideDraws(CONFIGURATION_STATE.treeCfg), [clamp], 'the choices of the partner decide');
+      syncMembers(true);
+      assert.deepEqual(partnerDraws(at), [], 'no part is drawn twice');
+      assert.ok(must(at.inBuild, 'build').includes(clamp), 'and it stays in the parts list');
+      syncMembers();
+      assert.deepEqual(partnerDraws(at), [clamp], 'outside the guide the partner draws it');
+      setSlots([playbackSlot()]);
+      setMatrix('MAT', module.matrix);
+      setConfiguration('treeCfg', {});
+      assert.deepEqual(guideDraws({ opt: 'O' }), ids, 'without a partner nothing rules a part out');
+      at.MAT = members.carrier.matrix;
+      setBeside({ pair: rules(`${supply}-100-100`), partner: 'carrier', code: `${supply}-100-100`, slots: [playbackSlot(), at] });
+      assert.deepEqual(guideDraws({ opt: 'O' }), [clamp], 'opened alone, the build beside the guide decides');
+      setBeside(null);
+    }
+  } finally {
+    setBeside(null);
+    setModel('smartObjectDescriptors', null);
+    reset();
   }
 });
 
