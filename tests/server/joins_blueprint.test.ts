@@ -4,6 +4,7 @@
 // Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_blueprint.test.ts
+import { openPage } from './opened_guide.support.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -114,8 +115,8 @@ test('a distinct instance is its own class: re-proved by a taught step of its ow
 
 test('a completed unit reappearing after another class preserves its first taught arrival pose', async () => {
   const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { timelineRecord } = await import('../../core/stage-timeline.js');
-  const { samplePlaybackRuntimeRow } = await import('../../core/playback-runtime.js');
+  const { timelineRecord } = await import('../../server/sequence/stage-timeline.ts');
+  const { placeAt } = await import('../../core/motion.ts');
   const { project, graph } = bench([], [300, 0, -6]);
   const built = compileGraph(buildModel(project, graph));
   assert.deepEqual(built.errors, []);
@@ -127,11 +128,8 @@ test('a completed unit reappearing after another class preserves its first taugh
   const p1 = must(record.finish.pose[track.target], 'finish pose') as Vec3;
   assert.deepEqual(p0, track.from, 'later reappearance must not seed the first arrival at its completed pose');
   assert.deepEqual(p1, track.to);
-  const delta = p1.map((v, i) => v - numAt(p0, i));
-  const row = { key: track.target, cv: 0, p0, p1, dx: numAt(delta, 0), dy: numAt(delta, 1), dz: numAt(delta, 2), dist: Math.hypot(...delta), start: 0, duration: 500, stagger: 0, scheduled: false, screw: false, magazine: null };
-  assert.deepEqual(samplePlaybackRuntimeRow(row, { tt: 0, timelineState: null }).position, track.from);
-  assert.deepEqual(samplePlaybackRuntimeRow(row, { tt: 250, timelineState: null }).position, p0.map((v, i) => (v + numAt(p1, i)) / 2));
-  assert.deepEqual(samplePlaybackRuntimeRow(row, { tt: 500, timelineState: null }).position, track.to);
+  const page = openPage(seq, 'js_prep'), at = (ms: number) => placeAt(page, track.target, ms).at;
+  assert.deepEqual([at(0), at(250), at(500)], [track.from, p0.map((v, i) => (v + numAt(p1, i)) / 2), track.to]);
   const copies = must(timelineRecord(seq, must(seq.steps?.findIndex(s => s.key === 'js_prep_copies'), 'copies step')), 'copies record');
   assert.deepEqual(copies.start.pose[track.target], track.to, 'the later still reveal remains completed');
 });
@@ -655,7 +653,6 @@ test('a camera, title or label edit is never an edit to a join: no join changes 
   assert.deepEqual(last.presentation.map(p => p.key).sort(), ['steps/rear', 'title']);
 });
 
-
 test('fixed focus must show a subject in every family that plays a shared head', async () => {
   const { compileGraph } = await import('../../server/joins/compile.ts');
   const project = design([0, 1].flatMap(i => [
@@ -683,7 +680,7 @@ test('fixed focus must show a subject in every family that plays a shared head',
 
 test('a part group reads as a part does, and has no name when its parts are three kinds or never stand together', async () => {
   const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { usefulGroupName } = await import('../../core/stage-timeline.js');
+  const { usefulGroupName } = await import('../../server/sequence/stage-timeline.ts');
   const kinds = ['washer', 'spacer', 'bearing'];
   const project = design([0, 1].flatMap(i => [
     { id: `motor${i}`, name: i ? 'tall motor' : 'flat motor', at: vec(i * 100, 0, 0), size: vec(20, 20, 10) },
@@ -722,7 +719,7 @@ test('an authored focus is its join\'s first head\'s, as its title is: a later h
   assert.deepEqual(steps[0]?.focus, ['occ|insert0'], 'the first head keeps its authored focus');
   // No aim of its own is written: the nut's head carries on the aim of the step before it in its stage.
   assert.equal(steps[1]?.focus, undefined, 'the nut\'s head writes no aim');
-  const { resolveStepFocus } = await import('../../core/view-link.ts');
+  const { resolveStepFocus } = await import('../../server/sequence/view-link.ts');
   assert.deepEqual(resolveStepFocus(steps, 1), ['occ|insert0'], 'it aims at what the first head aims at');
 });
 
@@ -762,10 +759,9 @@ test('in place a copy has no pose of its own either: a render-only copy, in eith
   }
 });
 
-
 test('zero first reveals survive a later nonzero completed reveal on every arrival path', async () => {
   const { compileGraph } = await import('../../server/joins/compile.ts');
-  const { timelineRecord } = await import('../../core/stage-timeline.js');
+  const { timelineRecord } = await import('../../server/sequence/stage-timeline.ts');
   for (const insideWorkingSet of [true, false]) {
     const { project, graph } = bench([], [300, 0, -6]);
     const model = buildModel(project, graph), sm = only(model);

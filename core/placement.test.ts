@@ -5,7 +5,8 @@ globalThis.location=(({search:'',pathname:'/studio.html'} as unknown) as Locatio
 // Deliberately partial: the loader only needs `window` to exist.
 globalThis.window=(({} as unknown) as Window & typeof globalThis);
 const {effectiveMatrixMm,meshFrameMatrix}=await import('./placement.js');
-const {occurrenceSlotSignature,occPosKey}=await import('./instance.js');
+const {occPosKey}=await import('./instance.js');
+const {occurrenceSlotSignature}=await import('./playback-ordering.js');
 const THREE=await import('three');
 const {ST}=await import('./state.js');
 const {MODEL_STATE}=await import('./state-model.js');
@@ -29,15 +30,13 @@ for(const bad of (([null,{}, {...frame,schemaVersion:2},{...frame,geometryId:'ch
 for(const bad of [-1,2,NaN]){const altered={...frame,matrixMm:frame.matrixMm.slice()};altered.matrixMm[0]=bad;assert.throws(()=>meshFrameMatrix({...part,meshFrame:altered}));}
 const geometry=new THREE.BoxGeometry(2,4,6),material=new THREE.MeshBasicMaterial({color:0x123456});
 const originalVertices=Array.from(must(geometry.attributes.position,'the position attribute').array);
-for(const builder of [false,true]){
-  Object.assign(MODEL_STATE,{BUILD:builder}); Object.assign(ST,{BUILD_KEYS:builder?new Set(['occ|occ_keep']):null}); Object.assign(MODEL_STATE,{registry:new Map()}); Object.assign(ST,{spreadRoot:new THREE.Group()}); Object.assign(MODEL_STATE,{cells:[],variants:[]}); Object.assign(ST,{_m4:new THREE.Matrix4()});
-  buildShared([['demo:1',{parts:[patched]}]],new Map([['Fixture',[{geom:geometry,mat:material,meshIndex:0}]]]));
+  Object.assign(MODEL_STATE,{registry:new Map(),cells:[]}); Object.assign(ST,{spreadRoot:new THREE.Group(),_m4:new THREE.Matrix4()});
+  buildShared([patched],new Map([['Fixture',[{geom:geometry,mat:material,meshIndex:0}]]]));
   const entry=MODEL_STATE.registry.get('occ|occ_keep');assert.ok(entry);
   const mesh=entry.meshes[0];assert.ok(mesh);
   assert.deepEqual(mesh.position.toArray(),[99.8,200.1,300.3]);
   assert.deepEqual(must(mesh.userData.seat,'the mesh seat').toArray(),mesh.position.toArray());
   assert.equal(mesh.geometry,geometry);assert.equal((mesh.material as import('three').MeshBasicMaterial).color.getHex(),material.color.getHex());
   assert.deepEqual(entry.m,source);assert.equal(entry.occId,'occ_keep');
-}
 assert.deepEqual(Array.from(must(geometry.attributes.position,'the position attribute').array),originalVertices);
 });

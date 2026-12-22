@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as domain from './matrix-selection-domain.js';
-import { at, must } from './checked.js';
+import { at } from './checked.js';
 
 test('a cell is selected by its acceptance rules', () => {
   // These are acceptance rules, including incomplete choices, not an alternate
@@ -70,55 +70,5 @@ test('the UI adapter is a live view over the pure domain', async () => {
   assert.deepEqual(ui.selectedMatrixRows(),[]);
   Object.defineProperty(MATRIX_STATE,'MAT',{configurable:true,get(){throw new Error('domain accessed UI matrix');}});
   assert.deepEqual(domain.matrixExclusion(matrix,config),excluded);
-  const {cartBuildModelFromMatrix}=await import('./carts.js');
-  const model=must(cartBuildModelFromMatrix({axes:[{id:'x',values:[{code:'A'},{code:'B'}]}],rows:[
-    {cells:{x:{A:'need'}},occurrences:['only-a']},
-    {cells:{x:{A:'out'}},occurrences:['only-b']},
-    {cells:{x:{A:'need'}},occurrences:['shared']},
-    {cells:{x:{B:'need'}},occurrences:['shared']},
-  ]}),'cart build model');
-  assert.equal(model.count,2);
-  assert.deepEqual([...model.occurrence('only-a')],[1]);
-  assert.deepEqual([...model.occurrence('only-b')],[2]);
-  assert.deepEqual([...model.occurrence('shared')],[3],'shared winners are unioned');
-  assert.deepEqual([...model.occurrence('unbound')],[3],'unbound occurrences stay neutral in all builds');
   Reflect.deleteProperty(MATRIX_STATE,'MAT');
-});
-
-test('the cart build model leaves out fields no part depends on', async () => {
-  const {cartBuildModelFromMatrix}=await import('./carts.js');
-  const axes=[{id:'x',values:[{code:'A'},{code:'B'}]},{id:'y',values:[{code:'P'},{code:'Q'},{code:'R'}]},{id:'z',values:[{code:'Y'},{code:'N'}]}];
-  const parts=[{cells:{x:{A:'need'}},occurrences:['only-a']},{cells:{x:{B:'need'}},occurrences:['only-b']}];
-  // y and z decide no part and no rule ties them to x: two builds, not twelve.
-  const freeTree={axes,rows:[...parts,{kind:'option',optAxis:'z',optCode:'N',cells:{y:{R:'out'}}}]};
-  assert.equal(must(cartBuildModelFromMatrix(freeTree),'whole model').count,10,'without the scopes nothing is left out');
-  const free=must(cartBuildModelFromMatrix(freeTree,[]),'free model');
-  assert.equal(free.count,2);
-  assert.deepEqual([...free.occurrence('only-a')],[1]);
-  assert.deepEqual([...must(free.scope,'scope')('build:A|P|Y')],[1],'a left-out position names a code some build takes');
-  assert.deepEqual([...must(free.scope,'scope')('build:A|S|Y')],[0],'a code no build takes matches none');
-  // A field a scope of the sequence names stays in, with the fields tied to it.
-  assert.equal(must(cartBuildModelFromMatrix(freeTree,['build:|P']),'scoped model').count,10);
-  assert.equal(must(cartBuildModelFromMatrix({axes,rows:parts},['build:||N']),'z only').count,4);
-  // A rule that ties y to x keeps y, and z with it.
-  const tied=must(cartBuildModelFromMatrix({axes,rows:[...parts,{kind:'option',optAxis:'y',optCode:'P',cells:{x:{B:'out'}}},{kind:'option',optAxis:'z',optCode:'N',cells:{y:{R:'out'}}}]},[]),'tied model');
-  assert.equal(tied.count,8);
-  const combined=must(cartBuildModelFromMatrix({
-    axes:[{id:'with_part_a',tab:'part-a',values:[{code:'Y'},{code:'N'}]},...axes.map(axis=>({...axis,tab:axis.id==='x'?'part-a':'part-b'}))],
-    tabs:[{id:'part-a',label:'Part A',include:'with_part_a',guide:true},{id:'part-b',label:'Part B'}],
-    rows:[...parts,{kind:'option',optAxis:'z',optCode:'Y',when:{with_part_a:['Y']},cells:{x:{B:'out'}}}],
-  },['build:B']),'combined guide model');
-  assert.equal(combined.count,2);
-  assert.deepEqual([...must(combined.scope,'scope')('build:B')],[2],'the cart scope still addresses the guide field');
-  // The tab the tree marks as the guide tab decides, whatever its inclusion field is called.
-  const renamed=must(cartBuildModelFromMatrix({
-    axes:[{id:'with_other',tab:'part-a',values:[{code:'Y'},{code:'N'}]},...axes.map(axis=>({...axis,tab:axis.id==='x'?'part-a':'part-b'}))],
-    tabs:[{id:'part-a',label:'Part A',include:'with_other',guide:true},{id:'part-b',label:'Part B'}],
-    rows:[...parts,{kind:'option',optAxis:'z',optCode:'Y',when:{with_other:['Y']},cells:{x:{B:'out'}}}],
-  },['build:B']),'renamed guide model');
-  assert.equal(renamed.count,combined.count);
-  assert.deepEqual([...must(renamed.scope,'scope')('build:B')],[...must(combined.scope,'scope')('build:B')]);
-  // Without a guide tab every tab's choices count, as for a single tab without an inclusion field.
-  const unmarked=must(cartBuildModelFromMatrix({axes:axes.map(axis=>({...axis,tab:'part-a'})),tabs:[{id:'part-a',label:'Part A'}],rows:parts},[]),'unmarked model');
-  assert.equal(unmarked.count,must(cartBuildModelFromMatrix({axes,rows:parts},[]),'plain model').count);
 });

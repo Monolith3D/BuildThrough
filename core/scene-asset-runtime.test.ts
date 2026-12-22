@@ -1,82 +1,87 @@
-import { must } from './checked.js';
-import test from 'node:test';
+// Tools and parts of other projects that a guide only shows. They are drawn like any part and belong to no build.
+// Run: node --test core/scene-asset-runtime.test.ts
+
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-globalThis.location=({search:'',pathname:'/builder.html'}) as Location;
-const THREE=await import('three');
-const {loadSceneAssetLibrary,sceneAssetExclusions,syncSceneAssetSeats,sceneAssetCredits}=await import('./scene-asset-runtime.js');
-const {registerScenePlacement}=await import('./project-plugins.js');
-registerScenePlacement({kind:'test-size-offset',matrix:(p,c)=>{const r=Number(p['turn']),dx=(Number(c['size_x']??250)-250)/2,dy=(Number(c['size_y']??250)-250)/2;return [r,0,0,Number(p['x'])*dx,0,r,0,Number(p['y'])*dy,0,0,1,0,0,0,0,1];}});
-const {setModel,MODEL_STATE}=await import('./state-model.js');
-const {syncNarrationDuplicateRegistry,narrationDuplicateVisibleInStage}=await import('./narration-duplicates.js');
-const {applyCanonicalConfigureState}=await import('./configure-state.js');
-const {centerCells}=await import('./meshlib.js');
-const {inBuildFor}=await import('./sequence.js');
-const {manualPartName}=await import('./callout-name.js');
-const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
-test('a loaded library uses ordinary meshes, shared cells and narration lifetime across resize and copy resync',async()=>{
-  const library=new Map<string,import('./meshlib.js').MeshLibraryEntry[]>(),scene=new THREE.Group(),geometry=new THREE.BoxGeometry(2,2,2);
-  scene.add(new THREE.Mesh(geometry,new THREE.MeshStandardMaterial()));must(scene.children[0],'required scene asset value').name='donor';
-  const asset={format:'monolith-scene-asset-v1',id:'donor',label:'Donor',source:{file:'donor.step',sha256:'a'.repeat(64)},library:'variants/library/donor/shared.'+'a'.repeat(64)+'.glb',credit:{id:'donor-frame',name:'Donor Frame',source:'https://github.com/example-org/donor-frame',licence:'GPL-3.0',licenseUrl:'https://github.com/example-org/donor-frame/blob/main/LICENSE'},parts:[{id:'occ_0123456789abcdefabcd',geomId:'geo_0123456789abcdef',comp:'donor',name:'Pulley',path:'Drive+Pulley',m:I,bounds:[[-1,-1,-1],[1,1,1]]}]};
-  const doc={format:'monolith-smart-objects-v1',descriptors:{stock:{kind:'asset',role:'narration',asset:'variants/library/donor/asset.json',label:'Stock drive',registration:I,placement:{kind:'test-size-offset',turn:1,x:1,y:-1},buildCells:{type:{FL:'need'}}}}};
-  let loads=0;
-  const parts=await loadSceneAssetLibrary(doc,async()=>asset,async()=>{loads++;return {scene};},library);
-  assert.equal(loads,1);assert.equal(parts.length,1);assert.equal(must(library.get('donor'),'required scene asset value').length,1);
-  const part=must(parts[0],'required scene asset value'),key='occ|'+part.occId;
-  const mesh=new THREE.Mesh(must(must(library.get('donor'),'required scene asset value')[0],'required scene asset value').geom,must(must(library.get('donor'),'required scene asset value')[0],'required scene asset value').mat);
-  const seat=new THREE.Vector3();mesh.userData={seat,cellVi:0,partKey:key};
-  setModel('smartObjectDescriptors',doc);
-  setModel('registry',new Map([[key,{meshes:[mesh],narrationOnly:true,sceneAsset:{descriptor:'stock',cells:{type:{FL:'need'}}},name:'GT2 20T pulley',comp:'donor__GT2 20T pulley',members:new Set([0]),vi:0}]]));
-  assert.deepEqual(sceneAssetExclusions({type:'FI'}),[key]);assert.deepEqual(sceneAssetExclusions({type:'FL'}),[]);
-  syncNarrationDuplicateRegistry(null);
-  assert.ok(MODEL_STATE.registry.has(key),'duplicate cleanup cannot dispose imported geometry');
-  assert.equal(narrationDuplicateVisibleInStage(MODEL_STATE.registry.get(key),'faq'),true);
-  assert.equal(narrationDuplicateVisibleInStage(MODEL_STATE.registry.get(key),null),false);
-  mesh.position.set(4,0,0);syncSceneAssetSeats({size_x:350,size_y:300});
-  assert.deepEqual(seat.toArray(),[50,-25,0]);assert.deepEqual(mesh.position.toArray(),[54,-25,0]);
-  syncSceneAssetSeats({size_x:250,size_y:250});assert.deepEqual(mesh.position.toArray(),[4,0,0]);
-  assert.equal(must(sceneAssetCredits()[0],'required scene asset value').id,'donor-frame');
-  assert.equal(manualPartName(key),'GT2 20T pulley','the internal library namespace is never a callout noun');
+import * as THREE from 'three';
+import { model, open } from './model.support.ts';
+
+const { manualPartName } = await import('./callout-name.js');
+const { must } = await import('./checked.js');
+const { applyCanonicalConfigureState } = await import('./configure-state.js');
+const { buildHas } = await import('./in-build.js');
+const { buildShared } = await import('./loader.js');
+const { centerCells } = await import('./meshlib.js');
+const { showPage } = await import('./page-player.js');
+const { registerScenePlacement } = await import('./project-plugins.js');
+const { loadSceneAssetLibrary, sceneAssetCredits, syncSceneAssetSeats } = await import('./scene-asset-runtime.js');
+const { ST } = await import('./state.js');
+const { MODEL_STATE, setModel } = await import('./state-model.js');
+type Library = Parameters<typeof loadSceneAssetLibrary>[3];
+
+const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], shifted = (x: number) => I.map((v, i) => i === 3 ? x : v);
+const library = (...names: string[]) => { const scene = new THREE.Group(); for (const name of names) { const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial()); mesh.name = name; scene.add(mesh); } return scene; };
+registerScenePlacement({ kind: 'half-wider', matrix: (_, { width }) => shifted((Number(width ?? 250) - 250) / 2) });
+const TOOL = {
+  format: 'monolith-scene-asset-v1', id: 'tool', label: 'Tool', source: { file: 'tool.step', sha256: 'a'.repeat(64) }, library: 'variants/library/tool/shared.' + 'a'.repeat(64) + '.glb',
+  credit: { id: 'maker', name: 'Maker', source: 'https://example.org/tool', licence: 'MIT', licenseUrl: 'https://example.org/licence' },
+  parts: [{ id: 'occ_0123456789abcdefabcd', geomId: 'geo_0123456789abcdef', comp: 'tool', name: 'Pulley', path: 'Tool+Pulley', m: I, bounds: [[-1, -1, -1], [1, 1, 1]] }],
+};
+const placed = (id: string, more = {}) => ({ kind: 'asset', role: 'narration', asset: `variants/library/${id}/asset.json`, label: id, registration: I, ...more });
+/** A model with one part of its own and the tool, as they load. */
+async function withTool() {
+  model({});
+  const lib: Library = new Map(), doc = { descriptors: { tool: placed('tool', { placement: { kind: 'half-wider' } }) } };
+  const [part] = await loadSceneAssetLibrary(doc, () => Promise.resolve(TOOL), () => Promise.resolve({ scene: library('tool') }), lib);
+  setModel('smartObjectDescriptors', doc);
+  setModel('cells', []);
+  ST._m4 = new THREE.Matrix4();
+  buildShared([{ occId: 'own', comp: 'tool', m: shifted(1) }, must(part, 'the tool')], lib);
+  const key = 'occ|' + must(part, 'the tool').occId, [mesh] = must(MODEL_STATE.registry.get(key), key).meshes;
+  return { key, mesh: must(mesh, key), own: must(MODEL_STATE.registry.get('occ|own')?.meshes[0], 'own') };
+}
+
+test('a tool is drawn on the pages that show it, never in Configure, and moves the middle of the model nowhere', async () => {
+  const { key, mesh, own } = await withTool();
+  assert.deepEqual([mesh.visible, own.visible], [false, true], 'it loads unseen');
+  open([{ id: 'one', shows: ['occ|own', key] }]);
+  showPage(0, 0);
+  assert.deepEqual([mesh.visible, own.visible], [true, true]);
   applyCanonicalConfigureState();
-  assert.equal(mesh.visible,false,'Configure excludes narration even when its cells admit it');
-  assert.equal(inBuildFor(key,{keep:new Set(['physical'])}),true,'the physical census does not hide admitted narration');
-  assert.equal(inBuildFor(key,{keep:new Set(['physical']),exclude:new Set([key])}),false,'matrix exclusion still wins');
-  const physical=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial());
-  physical.position.x=10;physical.userData.partKey='physical';mesh.position.set(1000,0,-500);
-  const root=new THREE.Group();root.add(physical,mesh);
-  MODEL_STATE.registry.set('physical',{meshes:[physical]});setModel('cells',[{group:root,root}]);
-  centerCells();assert.deepEqual(root.position.toArray(),[-10,0,0],'narration cannot move the physical Configure origin');
+  assert.deepEqual([mesh.visible, own.visible], [false, true]);
+  mesh.position.set(1000, 0, -500);
+  centerCells();
+  assert.deepEqual(MODEL_STATE.cells[0]?.root.position.toArray(), [-10, 0, 0]);
 });
 
-test('an asset can borrow parts of another project, loading that project once and naming its parts apart',async()=>{
-  const scene=new THREE.Group(),part=(id:string,comp:string)=>({occId:id,comp,name:comp+':1',path:'Unit:1+'+comp+':1',geomId:'geo_'+comp,m:I.map((v,i)=>i===3?2:v)});
-  for(const name of ['block','pin','unused']){const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial());mesh.name=name;scene.add(mesh);}
-  const manifest={unit:{parts:[part('occ_aa','block'),part('occ_bb','pin'),part('occ_cc','unused'),{...part('occ_dd','block'),meshFrame:I}]}};
-  const asset=(id:string,...occurrences:string[])=>({format:'monolith-scene-asset-v1',id,label:'Unit',project:'machine',occurrences});
-  const stock=(id:string)=>({kind:'asset',role:'narration',asset:`variants/library/${id}/asset.json`,label:'Unit',registration:I.map((v,i)=>i===3?10:v)});
-  const load=(assets:ReturnType<typeof asset>[],library:Parameters<typeof loadSceneAssetLibrary>[3]=new Map(),partner?:Parameters<typeof loadSceneAssetLibrary>[4])=>loadSceneAssetLibrary({descriptors:Object.fromEntries(assets.map(item=>[item.id,stock(item.id)]))},async url=>must(assets.find(item=>url.includes('/'+item.id+'/')),url),()=>Promise.reject(new Error('no library of its own')),library,partner);
-  const library=new Map() as Parameters<typeof loadSceneAssetLibrary>[3],asked:string[]=[],partner=(project:string)=>{asked.push(project);return Promise.resolve({manifest,scene});};
-  const parts=await load([asset('left','occ_aa','occ_bb'),asset('right','occ_aa')],library,partner);
-  assert.deepEqual(parts.map(item=>[item.occId,item.comp,item.name,item.project,item.m[3]]),[['occ_narr_left_occ_aa','machine__block','block:1','machine',3],['occ_narr_left_occ_bb','machine__pin','pin:1','machine',3],['occ_narr_right_occ_aa','machine__block','block:1','machine',3]]);
-  assert.deepEqual([...library.keys()].sort(),['machine_block','machine_pin'],'only the borrowed meshes join the guide');
-  assert.deepEqual(asked,['machine']);
-  await assert.rejects(load([asset('left','occ_ee')],new Map(),partner),/machine has no part occ_ee/);
-  await assert.rejects(load([asset('left','occ_dd')],new Map(),partner),/is resized by machine/);
-  await assert.rejects(load([asset('left','occ_aa','occ_aa')],new Map(),partner),/each once/);
-  await assert.rejects(load([{...asset('left','occ_aa'),library:'x'} as never],new Map(),partner),/has only an id/);
-  await assert.rejects(load([asset('left','occ_aa')]),/cannot load parts of machine/);
+test('a build that lists its own parts keeps the tool, unless it is left out by name', async () => {
+  const { key } = await withTool();
+  assert.deepEqual([{ keep: new Set(['occ|own']) }, { keep: new Set(['occ|own']), exclude: new Set([key]) }].map(build => buildHas(build, key)), [true, false]);
 });
 
-// Loading a configured route already has a physical census before this registry exists.
-test('the normal occurrence loader retains narration alongside a preselected physical build',async()=>{
-  const {buildShared}=await import('./loader.js');
-  const {ST}=await import('./state.js');
-  globalThis.window={} as Window&typeof globalThis;
-  ST.spreadRoot=new THREE.Group();ST._m4=new THREE.Matrix4();
-  setModel('registry',new Map());setModel('cells',[]);setModel('variants',[]);
-  setModel('BUILD',{config:{},variants:new Set<number>(),vars:new Set<number>(),vkeys:[],rows:[],keep:new Set(['occ|physical'])});
-  const geometry=new THREE.BoxGeometry(1,1,1),material=new THREE.MeshStandardMaterial();
-  buildShared([['demo',{parts:[{occId:'physical',comp:'part',m:I},{occId:'narration',comp:'part',m:I,narrationOnly:true}]}]],new Map([['part',[{geom:geometry,mat:material,meshIndex:0}]]]));
-  const entry=MODEL_STATE.registry.get('occ|narration');assert.ok(entry?.narrationOnly);
-  assert.equal(entry.meshes.length,1);assert.equal(must(entry.meshes[0],'required scene asset value').visible,false);
-  assert.equal(MODEL_STATE.registry.size,2);setModel('BUILD',null);
+test('a tool that goes by the size of the model moves with it, and keeps its place on the page', async () => {
+  const { mesh } = await withTool();
+  mesh.position.x += 4;
+  const spots = [350, 250].map(width => { syncSceneAssetSeats({ width }); return [mesh.userData.seat?.x, mesh.position.x]; });
+  assert.deepEqual(spots, [[50, 54], [0, 4]]);
+});
+
+test('a tool has its own name and credits who made it', async () => {
+  const { key } = await withTool();
+  assert.equal(manualPartName(key), 'Pulley');
+  assert.deepEqual(sceneAssetCredits().map(({ id }) => id), ['maker']);
+});
+
+test('parts of another project are borrowed: that project loads once and its parts are named apart', async () => {
+  const part = (occId: string, comp: string) => ({ occId, comp, name: comp + ':1', path: 'Unit:1+' + comp + ':1', geomId: 'geo_' + comp, m: shifted(2) }), asked: string[] = [], lib: Library = new Map();
+  const manifest = { unit: { parts: [part('occ_aa', 'block'), part('occ_bb', 'pin'), part('occ_cc', 'unused'), { ...part('occ_dd', 'block'), meshFrame: I }] } };
+  const borrow = (assets: Record<string, object>, into: Library = new Map(), from: Parameters<typeof loadSceneAssetLibrary>[4] = project => { asked.push(project); return Promise.resolve({ manifest, scene: library('block', 'pin', 'unused') }); }) =>
+    loadSceneAssetLibrary({ descriptors: Object.fromEntries(Object.keys(assets).map(id => [id, placed(id, { registration: shifted(10) })])) }, url => Promise.resolve(assets[url.split('/')[2] ?? '']), () => Promise.reject(new Error('it has no library of its own')), into, from);
+  const some = (id: string, ...occurrences: string[]) => ({ format: 'monolith-scene-asset-v1', id, label: 'Unit', project: 'machine', occurrences });
+  const parts = await borrow({ left: some('left', 'occ_aa', 'occ_bb'), right: some('right', 'occ_aa') }, lib);
+  assert.deepEqual(parts.map(({ occId, comp, name, m }) => [occId, comp, name, m[3]]), [['occ_narr_left_occ_aa', 'machine__block', 'block:1', 3], ['occ_narr_left_occ_bb', 'machine__pin', 'pin:1', 3], ['occ_narr_right_occ_aa', 'machine__block', 'block:1', 3]]);
+  assert.deepEqual([[...lib.keys()].sort(), asked], [['machine_block', 'machine_pin'], ['machine']], 'only what is borrowed joins the model');
+  const refused: [object, RegExp][] = [[some('left', 'occ_ee'), /machine has no part occ_ee/], [some('left', 'occ_dd'), /is resized by machine/], [some('left', 'occ_aa', 'occ_aa'), /each once/], [{ ...some('left', 'occ_aa'), library: 'x' }, /has only an id/]];
+  for (const [left, why] of refused) await assert.rejects(borrow({ left }), why);
+  await assert.rejects(loadSceneAssetLibrary({ descriptors: { left: placed('left') } }, () => Promise.resolve(some('left', 'occ_aa')), () => Promise.reject(new Error('none')), new Map()), /cannot load parts of machine/);
 });

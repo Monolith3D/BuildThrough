@@ -3,10 +3,9 @@ import * as THREE from 'three';
 import { MODEL_STATE } from './state-model.js';
 import { scenePlacementMatrix } from './project-plugins.js';
 import { openSceneAsset, partnerAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.js';
-import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence, SceneCells } from './scene-assets.js';
+import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence } from './scene-assets.js';
 import type { MeshLibrary } from './meshlib.js';
 import { buildMeshLib } from './meshlib.js';
-import { cellsSelected } from './matrix-selection-domain.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { invalidate } from './instance.js';
 import { sani } from './util.js';
@@ -14,7 +13,7 @@ interface LoadedSceneAsset {id:string;descriptor:SceneAssetDescriptor;asset:Scen
 type PartnerLoad=(project:string)=>Promise<{manifest:unknown;scene:THREE.Object3D}>;
 const noPartner:PartnerLoad=project=>Promise.reject(new Error(`this page cannot load parts of ${project}`));
 const loaded=new WeakMap<object,LoadedSceneAsset[]>();
-export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promise<unknown>,load:(url:string)=>Promise<{scene:THREE.Object3D}>,library:MeshLibrary,partner:PartnerLoad=noPartner):Promise<Array<SceneOccurrence&{narrationOnly:true;sceneAsset:{descriptor:string;cells?:SceneCells}}>>{
+export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promise<unknown>,load:(url:string)=>Promise<{scene:THREE.Object3D}>,library:MeshLibrary,partner:PartnerLoad=noPartner):Promise<Array<SceneOccurrence&{narrationOnly:true;sceneAsset:{descriptor:string}}>>{
   const descriptors=sceneAssetDescriptors(doc),assets=new Map<string,SceneAsset>(),partners=new Map<string,ReturnType<PartnerLoad>>(),rows:LoadedSceneAsset[]=[];
   for(const [id,descriptor] of Object.entries(descriptors)){
     let asset=assets.get(descriptor.asset);
@@ -29,10 +28,7 @@ export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promi
     rows.push({id,descriptor,asset});
   }
   if(doc&&typeof doc==='object') loaded.set(doc,rows);
-  return rows.flatMap(({id,descriptor,asset})=>sceneOccurrences(id,descriptor,asset,scenePlacementMatrix(descriptor.placement)).map(part=>({...part,narrationOnly:true as const,sceneAsset:{descriptor:id,...(descriptor.buildCells?{cells:descriptor.buildCells}:{})}})));
-}
-export function sceneAssetExclusions(config:Record<string,unknown>):string[]{
-  return [...MODEL_STATE.registry].filter(([,entry])=>entry.sceneAsset?.cells&&!cellsSelected(entry.sceneAsset.cells,config)).map(([key])=>key);
+  return rows.flatMap(({id,descriptor,asset})=>sceneOccurrences(id,descriptor,asset,scenePlacementMatrix(descriptor.placement)).map(part=>({...part,narrationOnly:true as const,sceneAsset:{descriptor:id}})));
 }
 export function sceneAssetCredits():NonNullable<SceneAsset['credit']>[] {
   const rows=MODEL_STATE.smartObjectDescriptors;

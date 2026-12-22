@@ -19,7 +19,6 @@ const { at, must }=await import('./checked.js');
 
 test('two projects loaded at once, and the single project that must not notice', async () => {
   setModel('registry', new Map());
-  setModel('variants', []);
   setModel('cells', []);
   ST.spreadRoot=new THREE.Group();
   ST._m4=new THREE.Matrix4();
@@ -28,8 +27,6 @@ test('two projects loaded at once, and the single project that must not notice',
   setModel('MANIFEST', null);
   setMatrix('MAT', null);
   setModel('BUILD', null);
-  setModel('VARIANT_INDEX', null);
-  setModel('nVar', 0);
   setModel('APPR', {});
   setModel('MATERIAL_BINDINGS', {});
   setProject('dsKey', 'alpha');
@@ -50,31 +47,23 @@ test('two projects loaded at once, and the single project that must not notice',
   setSlots([playbackSlot()]);
   assert.equal(must(PROJECT_STATE.SLOTS,'the registered slots').length,1);
 
-  const manifest={_main:{parts:[
-    {occId:'x_rail', comp:'x_rail', name:'X rail'},
-    {occId:'m5x12', comp:'m5x12', name:'M5x12'}
-  ]}};
+  const parts=[{occId:'x_rail', comp:'x_rail', name:'X rail'},{occId:'m5x12', comp:'m5x12', name:'M5x12'}];
   const library=new Map<string,import('./meshlib.js').MeshLibraryEntry[]>();
 
-  buildShared(Object.entries(manifest),library);
+  buildShared(parts,library);
   assert.deepEqual([...MODEL_STATE.registry.keys()],['occ|x_rail','occ|m5x12']);
-  assert.equal(MODEL_STATE.nVar,1,'the anchor writes ST.nVar, not a stray lower-case twin');
-  assert.equal(must<import('./build-resolve.js').VariantIndexRow[]>(MODEL_STATE.VARIANT_INDEX,'the variant index').length,1,'the anchor writes ST.VARIANT_INDEX');
   const initialKeys=[...MODEL_STATE.registry.keys()];
   const ownerEntry=MODEL_STATE.registry.get('occ|x_rail');
 
   const stand=memberSlot('stand',datasetRow({id:'stand'}));
-  buildShared(Object.entries({_main:{parts:[{occId:'x_rail', comp:'frame_rail', name:'Frame rail'}]}}),library,stand);
+  buildShared([{occId:'x_rail', comp:'frame_rail', name:'Frame rail'}],library,stand);
   assert.deepEqual([...stand.registry.keys()],['occ|x_rail']);
   assert.deepEqual([...MODEL_STATE.registry.keys()],initialKeys,'the registries stay separate');
   assert.equal(MODEL_STATE.registry.get('occ|x_rail'),ownerEntry,'and replaced nothing in it');
   assert.notEqual(must(stand.registry.get('occ|x_rail'),'the stand x_rail entry').name,must(MODEL_STATE.registry.get('occ|x_rail'),'the owner x_rail entry').name);
   assert.equal(stand.OCCURRENCE_SLOTS instanceof Map,true,'each project indexes its own occurrence slots');
-  assert.equal(stand.nVar,1);
-  assert.equal(must(stand.VARIANT_INDEX,'the stand variant index').length,1);
 
   setSlots([playbackSlot(),stand]);
-
 
   const documents: Record<string,unknown>={
     'p/manifest.json':{_main:{parts:[{occId:'panel_left', comp:'panel_left', name:'Left panel'}]}},

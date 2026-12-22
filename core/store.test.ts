@@ -19,10 +19,8 @@ globalThis.localStorage = (({
 const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
-const { SEQUENCE_STATE, setSequence } = await import('./state-sequence.js');
-// The loaded sequence, read where the test expects it present (the owner types it nullable).
-const loadedSeq=()=>must(SEQUENCE_STATE.SEQ,'the loaded sequence');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { PROG_KEY, BUNDLE_VERSION } = await import('./progress-constants.js');
 const {
   liveGroups,
@@ -37,38 +35,29 @@ const {
 const { must } = await import('./checked.js');
 const { setProject } = await import('./state-project.js');
 const { cfgCode } = await import('./util.js');
-// One stage of test steps: its group, how many steps, and the key prefix (the group when absent).
-type StepSpec=[group: string, n: number, prefix?: string];
+// One stage of test pages: its name, how many pages, and the part prefix (the name when absent).
+type StageSpec=[group: string, n: number, prefix?: string];
 
 const eq=(actual: unknown, expected: unknown, msg: string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 
-function testSteps(specs: StepSpec[]): import('./stage-timeline.js').TimelineStep[]{
-  return specs.flatMap(([group, n, prefix])=>Array.from({length:n}, (_,i)=>{
-    const base=String(prefix||group).replace(/\s+/g,'_').toLowerCase();
-    return {
-      group,
-      id:`${base}_${i}`,
-      start:{visible:i ? [`${base}:${i-1}`] : [`${base}:base`]},
-      finish:{visible:[`${base}:${i}`]}
-    };
-  }));
-}
+const testGuide=(specs: StageSpec[],rev=0)=>guideOf(specs.flatMap(([stage, n, prefix=stage.toLowerCase()])=>Array.from({length:n}, (_,i)=>
+  ({stage, id:`${stage}_${i}`, opens:[`${prefix}:${i ? i-1 : 'base'}`], shows:[`${prefix}:${i}`]}))), {rev});
 
-function setCurrentBuild(code: string, specs: StepSpec[], store: unknown){
+function setCurrentBuild(code: string, specs: StageSpec[], store: unknown){
   setMatrix('MAT', {version:1,sections:[],axes:[{id:'family',values:[]},{id:'mode',values:[]}],rows:[]});
   setConfiguration('cfgSize', null);
   const [family, mode]=code.split('-');
   setConfiguration('treeCfg', {family:must(family,'the family code'), mode:must(mode,'the mode code')});
-  setSequence('SEQ', {steps:testSteps(specs),groups:[],roleGroup:{}});
+  openTestGuide(testGuide(specs));
   localStorage.clear();
   if(store) localStorage.setItem(PROG_KEY, JSON.stringify(store));
 }
 
-function fpFor(specs: StepSpec[], group: string){
-  const oldSeq=SEQUENCE_STATE.SEQ;
-  setSequence('SEQ', {steps:testSteps(specs),groups:[],roleGroup:{}});
-  const fp=liveGroups()[group]&&must(liveGroups()[group],'the live group '+group).fp;
-  setSequence('SEQ', oldSeq);
+function fpFor(specs: StageSpec[], stage: string){
+  const { GUIDE }=GUIDE_STATE;
+  openTestGuide(testGuide(specs));
+  const { fp }=must(liveGroups()[stage],'the live stage '+stage);
+  openTestGuide(GUIDE);
   return fp;
 }
 
@@ -190,58 +179,37 @@ test('progress uses affecting-step positions',()=>{
   setPlayer('builderPlaySteps', []);
 });
 
-test('builder progress omits no-op and excluded-build steps',()=>{
-  setSequence('SEQ', {
-    roleGroup:{},
-    groups:[],
-    steps:[
-      {group:'Core',id:'core_live',start:{visible:[],pose:{}},finish:{visible:['keep'],pose:{}}},
-      {group:'Core',id:'core_noop',start:{visible:['keep'],pose:{}},finish:{visible:['keep'],pose:{}}},
-      {group:'Excluded',id:'excluded_live',start:{visible:[],pose:{}},finish:{visible:['drop'],pose:{}}}
-    ]
-  });
-  setModel('registry', new Map([
-    ['keep',{meshes:[],members:new Set([0])}],
-    ['drop',{meshes:[],members:new Set([1])}]
-  ]));
-  // A whole BuildSpec: `keep` is the census this case turns on.
-  setModel('BUILD', {config:{},variants:new Set<number>(),vars:new Set<number>(),vkeys:[],rows:[],keep:new Set(['keep'])});
-  eq(counts(liveGroups()), {Core:{n:1}}, 'builder progress omits no-op and excluded-build steps');
-  let registryPasses=0;
-  const registryForEach=MODEL_STATE.registry.forEach.bind(MODEL_STATE.registry);
-  MODEL_STATE.registry.forEach=callback=>{ registryPasses++; registryForEach(callback); };
-  setSequence('SEQ', {...loadedSeq(),steps:loadedSeq().steps.slice()});
-  liveGroups();
-  const warmedPasses=registryPasses;
-  liveGroups();
-  eq(registryPasses,warmedPasses,'unchanged Builder progress topology is reused instead of rescanning every occurrence');
-  setModel('BUILD', null);
-  setModel('registry', new Map());
+test('a stage starts again when its pages or their parts change, and not when another stage does',()=>{
+  const now=fpFor([['Frame',2,'a'],['Panel',2,'b']],'Frame');
+  eq(fpFor([['Frame',2,'a'],['Panel',3,'c']],'Frame'), now, 'another stage may change');
+  assert.notEqual(fpFor([['Frame',3,'a'],['Panel',2,'b']],'Frame'), now, 'a page more');
+  assert.notEqual(fpFor([['Frame',2,'d'],['Panel',2,'b']],'Frame'), now, 'other parts on the same pages');
+  setCurrentBuild('alpha-fast', [['Frame',2,'d']], {v:2,builds:{'ALPHA-FAST':{tot:2,ts:1,groups:{Frame:{n:2,r:1,fp:now}}}}});
+  eq(progForBuild().groups, {}, 'the changed stage starts again');
 });
 
-test('compact Configure recognizes saved guide progress',()=>{
+test('progress counts only the pages of the build',()=>{
+  openTestGuide(guideOf([{stage:'Core',id:'core_1',shows:['keep']},{stage:'Core',id:'core_2',opens:['keep'],shows:['keep','drop']},{stage:'Other',id:'other_1',shows:['drop']}]), key=>key==='keep');
+  eq(counts(liveGroups()), {Core:{n:1}}, 'pages and stages the build does not have are gone');
+  assert.equal(liveGroups(), liveGroups(), 'an open guide is read once');
+});
+
+test('saved progress belongs to the revision of the guide it was made with',()=>{
   const progress={v:3,stamp:{rev:32,bundle:BUNDLE_VERSION},builds:{'alpha-fast':{tot:2,ts:1,groups:{Frame:{n:2,r:1}}}}};
   setCurrentBuild('alpha-slow',[],progress);
-  const sequence=SEQUENCE_STATE.SEQ;
-  setSequence('SEQ', null);setSequence('SEQDOC', null);
-  setSequence('CONFIGURE_SCENE', {format:'monolith-configure-scene-v1',version:1,dataset:'example',_rev:32,
-    sourceHashes:{sequence:'0'.repeat(64),matrix:'1'.repeat(64),manifest:'2'.repeat(64)},
-    stepCount:0,groups:[],roleGroup:{},objects:[],admission:{}});
-  eq(progressForCode('alpha-fast'),true,'compact Configure recognizes saved guide progress before loading the guide');
+  setGuide('GUIDE', testGuide([],32));
+  eq(progressForCode('alpha-fast'),true,'the same guide keeps it');
   eq(progressSwitchImpact().total,1,'switch confirmation retains its progress count');
-  setSequence('CONFIGURE_SCENE', {...must(SEQUENCE_STATE.CONFIGURE_SCENE,'the Configure scene'),_rev:33});
-  eq(progressForCode('alpha-fast'),false,'a newer scene still rejects stale progress');
-  setSequence('SEQDOC', {version:1,format:'monolith-sequence-v1',_rev:32,seq:must(sequence,'the configured sequence')});
-  eq(progressForCode('alpha-fast'),true,'the loaded guide owns progress identity');
-  eq(JSON.parse(must(localStorage.getItem(PROG_KEY),'the saved progress')),progress,'reading Configure progress never rewrites the saved record');
-  setSequence('CONFIGURE_SCENE', null);setSequence('SEQDOC', null);
+  setGuide('GUIDE', testGuide([],33));
+  eq(progressForCode('alpha-fast'),false,'a newer guide rejects stale progress');
+  eq(JSON.parse(must(localStorage.getItem(PROG_KEY),'the saved progress')),progress,'reading progress never rewrites the saved record');
 });
 
 test('two projects with no options never read each other\'s progress',()=>{
   setMatrix('MAT', {version:1,sections:[],axes:[],rows:[]});
   setConfiguration('cfgSize', null);
   setConfiguration('treeCfg', {});
-  setSequence('SEQ', {steps:testSteps([['Assembly',4,'assembly']]),groups:[],roleGroup:{}});
+  openTestGuide(testGuide([['Assembly',4,'assembly']]));
   localStorage.clear();
   eq(cfgCode(), 'ALL', 'both projects spell the same one-build code');
   setPlayer('builderPlayGroup', 'Assembly');

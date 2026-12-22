@@ -1,6 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
-import { appModuleFiles, appModuleUrl, forgetGraph } from './builder_contexts.ts';
+import { appModuleFiles, appModuleUrl, forgetApp } from './builder_contexts.ts';
 import { must } from './checked.ts';
 import { errorText } from './errors.ts';
 import { runtime } from './runtime.ts';
@@ -24,7 +24,7 @@ async function importApp(): Promise<[App, string]> {
   const tag = String(++generation);
   try { return [await import(appModuleUrl(APP_MODULE, tag)) as App, tag]; }
   catch (error) {
-    forgetGraph('app.' + tag);
+    forgetApp(tag);
     throw error;
   }
 }
@@ -60,10 +60,10 @@ export function reloadApp(): Promise<ReloadReport> {
         host.app = fresh;
         currentTag = tag;
         void previous.close();
-        if (previousTag && previousTag !== tag) forgetGraph('app.' + previousTag);
+        if (previousTag && previousTag !== tag) forgetApp(previousTag);
       } else {
         void fresh.close();
-        if (tag) forgetGraph('app.' + tag);
+        if (tag) forgetApp(tag);
       }
     }
     const live = loadedApp(), script = live.serveScriptState();
@@ -111,6 +111,6 @@ export async function loadApp(): Promise<App> {
   host.app = app;
   currentTag = tag;
   if (previous !== null && previous !== app) void previous.close();
-  if (previousTag && previousTag !== tag) forgetGraph('app.' + previousTag);
+  if (previousTag && previousTag !== tag) forgetApp(previousTag);
   return app;
 }

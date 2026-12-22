@@ -38,19 +38,17 @@ function surfaces(): void {
 test('prepareReaderView resumes the view only while nobody navigated since', async () => {
   for (const navigate of [false, true]) for (const fails of [false, true]) {
     surfaces();
-    const calls: string[] = [], guide = deferred();
+    const calls: string[] = [], introduction = deferred();
     const prepare = runInNewContext('(' + shipped('prepareReaderView') + ')', {
       ...owners,
-      SEQUENCE_STATE: { SEQ: null }, PROJECT_STATE: { DS: { empty: false } },
-      introduction: { ready: () => true, load: () => Promise.resolve() },
-      ensureBuilderGuide: () => guide.promise,
+      introduction: { ready: () => false, load: () => introduction.promise },
       histReplace: () => { calls.push('address'); },
       readerSurfaces: { curView: () => 'builder' }, curDepth: () => 0,
       showError: () => { calls.push('error'); },
     }) as (view: string, resume: () => void) => boolean;
-    assert.equal(prepare('builder', () => { calls.push('resume'); }), true, 'the guide is not in yet, so the view waits');
-    if (navigate) supersedeRoute();   // the reader went somewhere else while the guide loaded
-    if (fails) guide.reject(new Error('guide unavailable')); else guide.resolve();
+    assert.equal(prepare('intro', () => { calls.push('resume'); }), true, 'the introduction is not in yet, so the view waits');
+    if (navigate) supersedeRoute();   // the reader went somewhere else while it loaded
+    if (fails) introduction.reject(new Error('introduction unavailable')); else introduction.resolve();
     await settle();
     const expected = navigate ? [] : fails ? ['address', 'error'] : ['resume'];
     assert.deepEqual(calls, expected, (navigate ? 'a superseded' : 'a current') + ' view ' + (fails ? 'failure' : 'resume'));
@@ -67,7 +65,7 @@ test('enterConfig enters Configure after the matrix wait only while nobody navig
       ...owners, MATRIX_STATE: { MAT: null },
       loadMatrix: () => matrix.promise, showError: noop('error'),
       stopPlay: noop('stop'), configCodeNow: () => 'CODE', forgetCfgIntent: noop('forget'), enterSurface: noop('enter:config'), configModeKey: null,
-      setProjectJourney: noop('journey'), projectSurfacePhase: () => 'Configure', buildCfgBar: noop('bar'), applyCfgPreview: noop('preview'),
+      setJourney: noop('journey'), projectSurfacePhase: () => 'Configure', buildCfgBar: noop('bar'), applyCfgPreview: noop('preview'),
       configureShowcase: { enter: noop('showcase') }, performance, syncConfigureShowcaseButton: noop('button'), $: () => null, setDocTitle: noop('title'),
     }) as () => void;
     enter();
@@ -80,25 +78,20 @@ test('enterConfig enters Configure after the matrix wait only while nobody navig
   }
 });
 
-test('finishConfig applies the exit after each wait only while nobody navigated since', async () => {
-  for (const at of ['none', 'confirm', 'guide', 'guide-failure'] as const) {
+test('finishConfig applies the exit after the question only while nobody navigated since', async () => {
+  for (const navigate of [false, true]) {
     surfaces(); setSurfaces('configOn', true); setSurfaces('builderOn', false);
-    const calls: string[] = [], confirm = deferred(), guide = deferred();
+    const calls: string[] = [], confirm = deferred();
     const finish = runInNewContext('(' + shipped('finishConfig') + ')', {
       ...owners, Error, holdForUnreadSize: () => false,
       confirmConfigSwitch: () => confirm.promise, configCodeNow: () => 'CODE',
-      ensureBuilderGuide: () => { calls.push('guide'); return guide.promise; },
       applyConfigExit: (action: string) => { calls.push('apply:' + action); },
       showError: () => { calls.push('error'); },
     }) as () => Promise<void>;
     const done = finish();
-    if (at === 'confirm') supersedeRoute();
+    if (navigate) supersedeRoute();
     confirm.resolve('apply');
-    await settle();
-    if (at === 'guide' || at === 'guide-failure') supersedeRoute();
-    if (at === 'guide-failure') guide.reject(new Error('guide unavailable')); else guide.resolve();
     await done;
-    const expected = { none: ['guide', 'apply:apply'], confirm: [], guide: ['guide'], 'guide-failure': ['guide'] }[at];
-    assert.deepEqual(calls, expected, 'navigated during: ' + at);
+    assert.deepEqual(calls, navigate ? [] : ['apply:apply']);
   }
 });

@@ -130,7 +130,7 @@ function heldBodies(holder: THREE.Group, pivot: THREE.Group, materials: THREE.Ma
 
 function buildSmartBodies(key: string): Bodies | null {
   const entry = MODEL_STATE.registry.get(key);
-  const made = entry && !entry.narrationOnly && entry.smartObject ? [...entry.smartObject.instances.values()].find(c => typeof c.previewObject === 'function')?.previewObject?.() : undefined;
+  const made = entry?.narrationOnly ? undefined : entry?.smartObject?.instance.previewObject?.();
   if (!made) return null;
   const { holder, pivot } = newHolder(), instanced: THREE.InstancedMesh[] = [];
   pivot.add(made.object);
@@ -156,10 +156,8 @@ function buildBodies(occurrenceIds: readonly string[]): Bodies | null {
     const entry = MODEL_STATE.registry.get(id) || MODEL_STATE.registry.get(occurrenceRegistryKey(id.replace(/^occ\|/, '')));
     const first = entry && !entry.narrationOnly ? entry.meshes[0] : undefined;
     if (!entry || !first) continue;
-    const cell = first.userData.cellVi;
     assembledPose(entry, first, pose);
     for (const source of entry.meshes) {
-      if (source.userData.cellVi !== cell) continue;
       const mesh = new THREE.Mesh(source.geometry, rest(source.material));
       pose.decompose(mesh.position, mesh.quaternion, mesh.scale);
       mesh.userData.faceAppearanceOverlays = (source.userData.faceAppearanceOverlays || []).map(ov => {

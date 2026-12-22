@@ -541,7 +541,7 @@ test('each configuration numbers a step as its Builder does, past a step it fold
 
 test('a configured carry is prepared before the native focus', () => {
   const state = configured();
-  const builds = rec(rec(JSON.parse(fs.readFileSync(path.join(BUILDER_ROOT, 'core', 'cart-carry.fixture.json'), 'utf8'))).builds);
+  const builds = rec(rec(JSON.parse(fs.readFileSync(path.join(BUILDER_ROOT, 'tests', 'fixtures', 'cart-carry.json'), 'utf8'))).builds);
   state.doc = rec(builds.sequence); state.matrix = rec(builds.matrix); state.manifest = rec(builds.manifest);
   for (const assembly of Object.values(state.manifest).map(rec)) {
     recs(assembly.parts).forEach((part, index) => Object.assign(part, { comp: 'carrier', name: part.occId, path: (part.rel as string[]).join('+'), m: [1, 0, 0, index * 20, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }));
@@ -709,7 +709,6 @@ test('an unprojectable group reports untested', () => {
   assert.equal(result.boxCoverageFraction, null);
 });
 
-
 type Box = [[number, number, number], [number, number, number]];
 const BOX_FACES: [number, number, number, number][] = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
 const boxTriangles = (box: Box): camera.Triangle[] => {
@@ -839,7 +838,7 @@ test('repeat copies are framed subjects while bridge-only copies remain outside 
   stage.narrationDuplicates=[{id:'second',sourceTarget:'occ|carrier',createdAtStepKey:'s2',copies:1,offset:[24,0,0]}];
   (rec(rec(at(recs(stage.segments),1).bridgeBefore).visibility).reveal as string[]).push(target);
   at(stepsOf(state.doc),1).focus=[target];
-  const {timelineStepMovingTargets}=await builderImport<typeof import('../../core/stage-timeline.ts')>('core/stage-timeline.js');
+  const {timelineStepMovingTargets}=await builderImport<typeof import('../../server/sequence/stage-timeline.ts')>('server/sequence/stage-timeline.ts');
   assert.equal(timelineStepMovingTargets(seq as unknown as Parameters<typeof timelineStepMovingTargets>[0],1).includes(target),false,'a reveal does not invent physical motion');
   const analyzer=analyzerOf(state,{kind:'A'});
   analyzer.prepare([['one',1]]);

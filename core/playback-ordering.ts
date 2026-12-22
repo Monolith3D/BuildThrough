@@ -19,11 +19,6 @@ interface PlaybackParticipant {
   ancestors?: string[]
 }
 
-export const functionalParticipantRepresentative = (root: string, representative: string, ancestors: readonly string[]) => {
-  const i = root ? ancestors.indexOf(root) : -1;
-  return i > 0 ? at(ancestors, i - 1) : representative;
-};
-
 export function playbackParticipantLeaders(participants: PlaybackParticipant[]): string[] {
   const leaders = new Map<string, string>();
   participants.forEach(p => { if (!leaders.has(p.representative)) leaders.set(p.representative, p.id); });

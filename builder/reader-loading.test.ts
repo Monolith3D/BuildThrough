@@ -8,7 +8,6 @@ globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
 const {SURFACES_STATE,setSurfaces,supersedeRoute}=await import('../core/state-surfaces.js');
 const {MATRIX_STATE,setMatrix}=await import('../core/state-matrix.js');
 const {BUILDER_DOCS_STATE,setBuilderDocs}=await import('../core/state-builder-docs.js');
-const {setSequence}=await import('../core/state-sequence.js');
 const {PROJECT_STATE,setProject}=await import('../core/state-project.js');
 const {setSettings}=await import('../core/state-settings.js');
 const { datasetRow, partial }=await import('../core/state-doubles.support.ts');
@@ -148,7 +147,7 @@ test('reader navigation waits for a cold Configure scene guide', () => {
   const intents:string[]=[],entered:string[]=[];
   document.body.addEventListener=()=>{};
   document.body.classList.contains=name=>name==='config'&&SURFACES_STATE.configOn;
-  setSurfaces('configOn', true);setSurfaces('builderOn', false);setSequence('SEQ', null);
+  setSurfaces('configOn', true);setSurfaces('builderOn', false);
   const deferred=createReaderSurfaces({$:()=>null,historyEnabled:false,
     prepareView(view,continuation){intents.push(view);if(ready)return false;resume=continuation;return true;},
     exitConfig(){exits++;setSurfaces('configOn', false);},
@@ -314,7 +313,6 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
       },
     });
     setModel('smartObjectDescriptors', null);
-    setSequence('SEQ', null);
     setBuilderDocs('_deliv', {
       bom: [
         { name: 'Alpha Bracket', category: 'Parts', quantity: 2, componentId: 'cmp_a', geomId: 'geo_a' },
@@ -503,7 +501,6 @@ async function withShopBom(run: (host: FakeBomElement, bom: ReturnType<typeof cr
       rows: [{ id: 'all', name: 'All', section: 'Frame', cells: { size: { A: 'need' } }, occurrences: parts.map(name => 'occ-' + name) }] } as unknown as import('../core/build-resolve.js').MatrixDocument);
     setProject('DS', datasetRow({ project: 'shop-bom' }));
     setConfiguration('treeCfg', { size: 'A' });
-    setSequence('SEQ', null);
     setModel('MANIFEST', { assembly: { parts: parts.map(name => ({ occId: 'occ-' + name, name, componentId: 'c-' + name })) } });
     setPartNames({ version: 1, names: {}, shops: [{ id: 'rails', name: 'Linear motion' }, { id: 'bolts', name: 'Fasteners' }],
       ordering: { Rail: { shop: 'rails' }, Carriage: { shop: 'rails' }, Bolt: { shop: 'bolts' } } });

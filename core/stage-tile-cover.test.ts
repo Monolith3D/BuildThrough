@@ -86,9 +86,9 @@ test('the stage cover keeps its 4:3 shape everywhere, with no exceptions left', 
   assert.deepEqual(offenders,[],'no cover rule states a height - every cover is its own width times 3/4');
 });
 
-test('a stage without a cover that ends on a chain follower is framed as playback holds it', ()=>{
+test('a stage without a cover that ends on a follow-up page is framed as playback holds it', ()=>{
   const capture=/function captureJob\([\s\S]*?\n\}/.exec(consumerThumbs)?.[0]||'';
-  // The fit is taken at the chain member that last had a camera, then the follower's own finish is rendered.
-  assert.match(capture,/setCursor\('cur', cover \? index : chainCameraIndex\(/);
-  assert.match(capture,/fitStagePreview\(session\.vi\);\s*setCursor\('cur',\s*index\);\s*applyConsumerState\(index,\s*1\);/);
+  // The fit is taken at the page that last had a camera, then the end of the follow-up itself is rendered.
+  assert.match(capture,/while \(!cover && pages\(\)\[framed\]\?\.follows && !pages\(\)\[framed\]\?\.page\.keyed\) framed--;/);
+  assert.match(capture,/fitStagePreview\(\);\s*setCursor\('cur', page\.index\);\s*showPage\(page\.index, 1\);/);
 });

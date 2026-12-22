@@ -1,15 +1,7 @@
 import type { PhaseDocument } from './phase-surfaces.js';
-import type { TimelineStep } from './stage-timeline.js';
 import { generation, type Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
 
-interface AuthoredPose { start?: Record<string, number[]>; finish?: Record<string, number[]> }
-interface AuthoredStep extends TimelineStep {
-  visible?: string[];
-  visibleStart?: string[];
-  visibleFinish?: string[];
-  pose?: AuthoredPose;
-}
 interface AuthoredGroup {
   name?: string;
   parent?: string | null;
@@ -20,20 +12,19 @@ interface AuthoredGroup {
   screws?: boolean;
   spread?: number;
 }
-interface AuthoredInsert { id: string; after?: string | null; payload: TimelineStep }
 interface AuthoredGeometryAppearance { slots?: Record<string, string> }
 interface AuthoredGeometryMeta { description?: string; note?: string; links?: Array<{ label?: string; url?: string }> }
 export interface AuthoredDocument {
   v: number;
   _rev: number;
-  steps: Record<string, AuthoredStep>;
+  steps: Record<string, object>;
   groups: Record<string, AuthoredGroup>;
   geometryRoles: Record<string, Record<string, boolean>>;
   geometryMeta?: Record<string, AuthoredGeometryMeta>;
   geometryAppearances?: Record<string, AuthoredGeometryAppearance>;
   roleGroup: Record<string, string | null>;
   deletedKeys: Record<string, boolean>;
-  inserts: AuthoredInsert[];
+  inserts: { id: string }[];
   _insSeq: number;
   phases?: PhaseDocument;
 }

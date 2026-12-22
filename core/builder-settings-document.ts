@@ -11,7 +11,7 @@ export interface BuilderSettingsDocument {
   unlistedSurfaces?: unknown;
   projectsHome?: unknown;
   stageReleases?: Record<string, BoolMap>;
-  unreleasedStageGates?: unknown;
+  unreleasedParts?: unknown;
   projectPresentation?: Record<string, Record<string, unknown>>;
 }
 

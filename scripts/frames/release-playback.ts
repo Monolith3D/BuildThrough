@@ -42,9 +42,8 @@ export async function readerBuild(base: string): Promise<ReaderBuild> {
   const { configCode } = await import(base + 'core/build-lanes.js') as typeof import('../../core/build-lanes.ts');
   const { MATRIX_STATE } = await import(base + 'core/state-matrix.js') as typeof import('../../core/state-matrix.ts');
   const { CONFIGURATION_STATE } = await import(base + 'core/state-configuration.js') as typeof import('../../core/state-configuration.ts');
-  const { SEQUENCE_STATE } = await import(base + 'core/state-sequence.js') as typeof import('../../core/state-sequence.ts');
-  const steps = SEQUENCE_STATE.SEQ?.steps ?? [];
-  return { code: configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg), steps: readerSurfaces.buildMembers().map(i => String(steps[i]?.key ?? '')) };
+  const { pages } = await import(base + 'core/state-guide.js') as typeof import('../../core/state-guide.ts');
+  return { code: configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg), steps: readerSurfaces.buildMembers().map(i => pages()[i]?.id ?? '') };
 }
 
 export async function playStage(base: string, hash: string, times: number[]): Promise<PlayedStep[] | null> {
@@ -52,19 +51,16 @@ export async function playStage(base: string, hash: string, times: number[]): Pr
   const nav = await import(base + 'builder/app-stage-nav.js') as typeof import('../../builder/app-stage-nav.ts');
   const { ST } = await import(base + 'core/state.js') as typeof import('../../core/state.ts');
   const { MODEL_STATE } = await import(base + 'core/state-model.js') as typeof import('../../core/state-model.ts');
-  const { SEQUENCE_STATE } = await import(base + 'core/state-sequence.js') as typeof import('../../core/state-sequence.ts');
+  const { pages } = await import(base + 'core/state-guide.js') as typeof import('../../core/state-guide.ts');
   const { CURSOR_STATE } = await import(base + 'core/state-cursor.js') as typeof import('../../core/state-cursor.ts');
   const { setPlayer } = await import(base + 'core/state-player.js') as typeof import('../../core/state-player.ts');
-  const { consumerStepTiming } = await import(base + 'core/consumer-player.js') as typeof import('../../core/consumer-player.ts');
-  const { stepMotionInvolved } = await import(base + 'core/sequence.js') as typeof import('../../core/sequence.ts');
+  const { spanOf } = await import(base + 'core/page-player.js') as typeof import('../../core/page-player.ts');
   const THREE = await import('three');
   history.replaceState(history.state, '', '#' + hash);
   setPlayer('animOn', false);
   if (!readerSurfaces.enterRoutePreview()) return null;
-  const sequence = SEQUENCE_STATE.SEQ;
-  const vi = CURSOR_STATE.previewVariant;
-  const cell = MODEL_STATE.cells[vi ?? -1]?.group;
-  if (!sequence || vi == null || !cell) throw new Error(`No configured scene at #${hash}`);
+  const cell = MODEL_STATE.cells[0]?.group;
+  if (!pages().length || !cell) throw new Error(`No configured scene at #${hash}`);
   const round = (v: number): number => {
     if (!Number.isFinite(v)) throw new Error(`A non-finite number at #${hash}`);
     return Math.round(v * 1e6) / 1e6 || 0;
@@ -75,7 +71,6 @@ export async function playStage(base: string, hash: string, times: number[]): Pr
     return cell.matrixWorld.clone().invert();
   };
   const shown = (mesh: InstanceType<typeof THREE.Object3D>): boolean => {
-    if (mesh.userData['cellVi'] != null && mesh.userData['cellVi'] !== vi) return false;
     for (let node: InstanceType<typeof THREE.Object3D> | null = mesh; node; node = node.parent) {
       if (!node.visible) return false;
       if (node === ST.scene) return true;
@@ -141,16 +136,15 @@ export async function playStage(base: string, hash: string, times: number[]): Pr
   for (const head of nav.previewStepIndexes()) {
     nav.go(head);
     do {
-      const index = CURSOR_STATE.cur, step = sequence.steps[index];
-      if (!step?.key) throw new Error(`Step ${index} of #${hash} has no id`);
+      const page = pages()[CURSOR_STATE.cur];
+      if (!page) throw new Error(`Page ${CURSOR_STATE.cur} of #${hash} is not there`);
       const landed = camera();
-      const moving = new Set(stepMotionInvolved(step, vi));
       const samples: PlayedSample[] = [];
       for (const time of times) {
         nav.setProgress(time, { render: false, highlight: false });
         samples.push(sample());
       }
-      played.push({ id: String(step.key), title: String(step.title ?? ''), shown: document.getElementById('pvTitle')?.textContent?.trim() ?? '', stage: String(step.stageId ?? ''), moving: [...moving].sort(), durationMs: round(consumerStepTiming(index).span), camera: landed, samples });
+      played.push({ id: page.id, title: page.title, shown: document.getElementById('pvTitle')?.textContent?.trim() ?? '', stage: page.stage.id, moving: [...new Set(page.moving)].sort(), durationMs: round(spanOf(page)), camera: landed, samples });
     } while (nav.continueChain(1));
   }
   return played;

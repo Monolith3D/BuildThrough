@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { occurrenceSlotIndex, playbackSpatialOrder, playbackParticipantSlots, playbackParticipantLeaders, functionalParticipantRepresentative } from './playback-ordering.js';
+import { occurrenceSlotIndex, playbackSpatialOrder, playbackParticipantSlots, playbackParticipantLeaders } from './playback-ordering.js';
 
 type OrderingUnit=import('./playback-ordering.js').OrderingUnit;
 const box=(x: number,size=2): NonNullable<OrderingUnit['b0']>=>[[x-size/2,-1,-1],[x+size/2,1,1]];
@@ -32,8 +32,6 @@ test('shared functional participant and linked-group slot contracts', () => {
     {b:0,c:0,a:1,alternate:1,unbound:2},'manual participant order takes its complete linked group along');
   assert.deepEqual(Object.fromEntries(playbackParticipantSlots(participants,spatial).slots),
     {c:0,b:1,a:2,alternate:2,unbound:3},'ordinary transforms preserve individual participant slots');
-  assert.equal(functionalParticipantRepresentative('root','part',['leaf','subassembly','root']),'subassembly');
-  assert.equal(functionalParticipantRepresentative('root','part',['root']),'part');
 });
 
 test('authored magazine order resolves row occurrences to their physical slot representatives',()=>{

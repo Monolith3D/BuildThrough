@@ -14,9 +14,9 @@ const parsed=ts.createSourceFile('app.js',source,ts.ScriptTarget.Latest,true,ts.
 const declaration=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='applyInitialRoute');
 assert.ok(declaration,'the deployed entry owns initial routing');
 const bootstrap=declaration.getText(parsed);
-const assemblyDecl=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='loadBuilderAssembly');
-assert.ok(assemblyDecl,'the deployed entry owns assembly loading');
-const assemblyLoader=assemblyDecl.getText(parsed);
+const guideDecl=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='loadGuide');
+assert.ok(guideDecl,'the deployed entry loads the guide');
+const guideLoader=guideDecl.getText(parsed);
 const code='M-FI-A-9-0-P-S-NP-NP-N-N';
 function deferred(){let resolve=(_value?:unknown):void=>{},reject=(_reason?:unknown):void=>{};const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
 function fixture(hash:string,{project='example',matrixReady=false,target,ds={},matrixDoc}: {project?:string; matrixReady?:boolean; target?:string; ds?:Record<string,unknown>; matrixDoc?:object}={}){
@@ -153,34 +153,26 @@ test('a failed matrix on a plain project link falls through to the picker instea
   assert.deepEqual(f.calls,['matrix','stage-picker','finish:builder']);
   assert.equal(f.ST.configured,false);
 });
-test('direct Configure links on zero-axis projects load the guide sequence instead of an empty Configure scene',async()=>{
-  const runAssembly=(matrixDoc:object)=>{
-    const location=new URL('https://builder.invalid/builder.html#example/configure');
-    const state:{DS:{matrix:string};dsKey:string;MAT:object|null;MANIFEST:object;SEQ:object|null;CONFIGURE_SCENE:object|null;SEQDOC:object|null;BUILDER_SOURCE_REVISIONS:object|null;BUILDER_PROJECT:object|null}={
-      DS:{matrix:'variants/projects/example/decision_matrix.json'},dsKey:'example',MAT:null,MANIFEST:{},SEQ:null,CONFIGURE_SCENE:null,SEQDOC:null,BUILDER_SOURCE_REVISIONS:null,BUILDER_PROJECT:null,
-    };
-    const calls:string[]=[];
-    const run=runInNewContext('('+assemblyLoader+')',{
-      location,readBuilderRoute,configurableMatrix,
-      PROJECT_STATE:state,MATRIX_STATE:state,MODEL_STATE:state,BUILDER_DOCS_STATE:state,
-      projectLease:()=>({current:()=>true}),
-      beginSequenceLoad:()=>({current:()=>true}),
-      async loadMatrix(){ calls.push('matrix'); state.MAT=matrixDoc; },
-      async fetchConfigureScene(){ calls.push('configure-scene'); return {parts:[]}; },
-      setSequence(key:'CONFIGURE_SCENE'|'SEQ'|'SEQDOC'|'BUILDER_SOURCE_REVISIONS',value:object|null){ state[key]=value; },
-      builderSourceRevisions:()=>({}),
-      syncSmartObjectRegistry(){ calls.push('sync-smart'); },
-      guideSession:{ async loadInitial(){ calls.push('load-initial'); state.SEQ={steps:[{id:'s1'}]}; } },
+test('one load brings the guide and what it draws, and opens it last',async()=>{
+  const run=async(answer:object,{bundle=false,MAT=null as object|null}={})=>{
+    const calls:string[]=[],state:Record<string,unknown>={DS:{seq:'example',matrix:'tree'},MAT};
+    const load=runInNewContext('('+guideLoader+')',{
+      PROJECT_STATE:state,MATRIX_STATE:state,BUILDER_DOCS_STATE:state,refreshBuild(){},
+      projectLease:()=>({current:()=>true}),beginGuideLoad:()=>({current:()=>true}),staticBundleId:()=>bundle,
+      fetchGuide:async(name:string)=>{calls.push('guide:'+name);return {guide:null,failure:'',staticFallback:bundle,...answer};},
+      loadMatrix:()=>{calls.push('matrix');return Promise.reject(new Error('asked again when a page needs it'));},
+      isContextGeneratorKind:(kind:string)=>kind==='frame-context',ensureBrowserPlugins:async(need:string)=>{calls.push(need);},contextGeneratorByKind:()=>null,
+      builderSourceRevisions:()=>({}),setGuide(key:string,value:unknown){state[key]=value;},
+      syncSmartObjectRegistry(){calls.push('drawn');},openGuideOfBuild(){calls.push('open');},
     }) as ()=>Promise<void>;
-    return run().then(()=>({calls,state}));
+    await load();
+    return {calls,state};
   };
-  const zero=await runAssembly({axes:[],rows:[]});
-  assert.deepEqual(zero.calls,['matrix','load-initial']);
-  assert.ok(zero.state.SEQ,'zero-axis direct Configure route loads the guide sequence');
-  assert.equal(zero.state.CONFIGURE_SCENE,null);
-
-  const configurable=await runAssembly({axes:[{id:'size',values:[{code:'S'}]}],rows:[]});
-  assert.deepEqual(configurable.calls,['matrix','configure-scene','sync-smart']);
-  assert.equal(configurable.state.SEQ,null);
-  assert.ok(configurable.state.CONFIGURE_SCENE);
+  const guide={drawn:[{kind:'belt'},{kind:'frame-context'},{kind:'frame-context'}]},loaded=await run({guide});
+  assert.deepEqual(loaded.calls,['guide:example','matrix','context:frame-context','drawn','open']);
+  assert.equal(loaded.state.GUIDE,guide);
+  assert.ok(!(await run({guide},{MAT:{}})).calls.includes('matrix'),'a loaded decision tree is not read again');
+  assert.equal((await run({})).state.GUIDE,null,'a local project without a guide opens empty');
+  await assert.rejects(run({},{bundle:true}),/the guide is missing/);
+  await assert.rejects(run({failure:'load-sequence HTTP 500'}),/HTTP 500/);
 });

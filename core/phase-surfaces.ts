@@ -4,22 +4,14 @@ import { PROJECT_STATE } from './state-project.js';
 import { SETTINGS_STATE } from './state-settings.js';
 import { asRecord, isRecord } from './doc-check.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
-import { PHASES, isPhaseName, type PhaseName } from './primitives.js';
+import { isPhaseName } from './primitives.js';
 import { setDimensionSurfaceGate } from './dimensions.js';
-import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled, type PhaseSurface } from './phase-surface-policy.js';
+import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.js';
 export { PHASE_SURFACES, phaseSurfaceDefaultEnabled } from './phase-surface-policy.js';
 
 const LSPHASE_SURFACES = 'monolith_builder_phase_surface_availability_v1';
 export interface PhaseDocument { surfaces: Record<string, string | null>; narration: Record<string, { intro?: string }> }
 interface PhaseAuthored { phases?: PhaseDocument }
-export interface PhaseRun {
-  g: string | null;
-  start: number;
-  end: number;
-  n: number;
-  phase?: string
-}
-interface PhasePlanItem { phase: PhaseName; surfaces: PhaseSurface[]; runs: PhaseRun[] }
 type PhaseAvailability = Record<string, Record<string, boolean>>;
 
 const validPhase = (value: unknown) => isPhaseName(value) ? value : '';
@@ -46,22 +38,6 @@ export function phaseNarration(phase: unknown, authored: PhaseAuthored | null | 
 export function phaseSurfaceAvailability(capabilities: Record<string, boolean> = {}) {
   return new Set(PHASE_SURFACES.filter(s => s.capability && capabilities[s.capability]).map(s => s.id));
 }
-
-export function projectPhasePlan({ surfaceIds = [], runs = [], authored = AUTHORED_STATE.AUTHORED }: { surfaceIds?: Iterable<string>; runs?: PhaseRun[]; authored?: PhaseAuthored | null } = {}) {
-  const available = new Set(surfaceIds || []);
-  const phaseItems = new Map<string, PhasePlanItem>(PHASES.map(phase => [phase, { phase, surfaces: [], runs: [] }]));
-  for (const surface of PHASE_SURFACES) if (available.has(surface.id)) phaseItems.get(projectSurfacePhase(surface.id, authored))?.surfaces.push(surface);
-  for (const run of runs || []) phaseItems.get(validPhase(run?.phase))?.runs.push(run);
-  const items = PHASES.map(phase => phaseItems.get(phase)).filter((item): item is PhasePlanItem => !!item);
-  return {
-    items, active: [...PHASES], used: items.filter(item => item.surfaces.length || item.runs.length).map(item => item.phase),
-    unassignedSurfaces: PHASE_SURFACES.filter(s => available.has(s.id) && !projectSurfacePhase(s.id, authored)),
-    unassignedRuns: (runs || []).filter(run => !validPhase(run?.phase)),
-    unavailableSurfaces: PHASE_SURFACES.filter(s => !available.has(s.id))
-  };
-}
-
-export const projectJourney = (opts: { surfaceIds?: Iterable<string>; runs?: PhaseRun[]; authored?: PhaseAuthored | null } = {}) => projectPhasePlan(opts).active;
 
 function loadPhaseSurfaceAvailability(): PhaseAvailability {
   const saved = SETTINGS_STATE.BUILDER_SETTINGS?.phaseSurfaces;

@@ -6,32 +6,25 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, before, test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { defaultDatasetRow, registryConfig } from '../../pipeline/dataset_registry.ts';
 import { resolvePath } from '../../server/files.ts';
 import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV, libraryPartNames } from '../../pipeline/standard_components.ts';
 import { LIBRARY_PART_NAMES } from '../../core/dataset-schema.ts';
 import * as app from '../../server/studio_app.ts';
-import { closeCompilers } from '../../server/studio_configure.ts';
-import { gateReady } from '../../server/studio_sequence_gate.ts';
 import { serveApp } from './http.support.ts';
 
 type Dict = Record<string, unknown>;
-// The reply bodies the tests read below the top level.
-interface ConfigureReply extends Dict { doc: Dict & { sourceHashes: Dict } }
 const savedRegistry = { ...registryConfig };
-
-before(async () => await gateReady());
 
 afterEach(() => {
   Object.assign(registryConfig, savedRegistry);
-  closeCompilers();
 });
 
 const encoded = (doc: unknown): Buffer => Buffer.from(JSON.stringify(doc), 'utf8');
 
-test('Configure uses the registered mount', async () => {
-  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-configure-route-')));
+test('the document routes answer the published guide of the registered mount', async () => {
+  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-guide-route-')));
   try {
     const row: Dict = { ...defaultDatasetRow('alpha'), matrix: null, form: null, seq: 'alias' };
     const registry = path.join(root, 'core', 'datasets.registry.json');
@@ -50,24 +43,15 @@ test('Configure uses the registered mount', async () => {
     registryConfig.REGISTRY_PATH = registry;
     const served = await serveApp({ root });
     try {
-      const reply = await served.request('GET', '/load-configure?dataset=alpha');
+      const hash = crypto.createHash('sha256').update(fs.readFileSync(sequence)).digest('hex');
+      const reply = await served.request('GET', '/load-sequence?dataset=alias'), guide = reply.json.doc as Dict;
       assert.equal(reply.status, 200, reply.body.toString());
       assert.equal(reply.headers['cache-control'], 'no-store');
-      const scene = (reply.json as ConfigureReply).doc;
-      assert.equal(scene.dataset, 'alpha');
-      assert.equal(scene._rev, 3);
-      const hash = crypto.createHash('sha256').update(fs.readFileSync(sequence)).digest('hex');
-      assert.equal(scene.sourceHashes.sequence, hash);
-      const guide = await served.request('GET', '/load-sequence?dataset=alias&surface=builder');
-      assert.equal(guide.json.sourceHash, hash);
-      const stepOf = (reply: { json: Dict }): Dict => ((reply.json.doc as Dict).seq as { steps: Dict[] }).steps[0] ?? {};
-      assert.ok(!('internalWorkflow' in stepOf(guide)), 'the Builder surface answers the playback projection');
-      const editor = await served.request('GET', '/load-sequence?dataset=alias');
-      assert.ok(!('sourceHash' in editor.json), 'the editor document contract is unchanged');
-      assert.equal(stepOf(editor).internalWorkflow, 'check the shim first', 'the editor document keeps the authoring note');
+      assert.deepEqual([guide.format, guide.rev, reply.json.sourceHash], ['buildthrough-guide-v1', 3, hash]);
+      assert.ok(!reply.body.includes('internalWorkflow'), 'no authoring note reaches a reader');
+      assert.deepEqual((await served.request('GET', '/variants/_sequence/alias.json')).json, guide);
       // The freshness route answers both revisions.
       assert.deepEqual((await served.request('GET', '/source-revisions?dataset=alias')).json, { ok: true, doc: { project: null, sequence: 3 } });
-      assert.equal((await served.request('GET', '/load-configure?dataset=missing')).status, 400);
     } finally {
       await served.close();
     }
@@ -120,9 +104,9 @@ test('a project the local registry lists is served at variants/ from its own fol
       assert.deepEqual(Object.keys(rows), ['alpha', 'kept']);
       assert.equal(rows.kept?.manifest, 'variants/projects/kept/manifest.json', 'the Builder reads it at variants/');
       assert.equal((await served.request('GET', '/variants/projects/kept/manifest.json')).body.toString(), '{"kept":true}');
-      assert.equal((await served.request('GET', '/variants/_sequence/kept.json')).json._rev, 7);
-      assert.equal(((await served.request('GET', '/load-sequence?dataset=kept')).json.doc as Dict)._rev, 7, 'the document routes read its folder too');
-      assert.equal((await served.request('GET', '/variants/_sequence/alpha.json')).json._rev, 2, 'a tracked project is served as before');
+      assert.equal((await served.request('GET', '/variants/_sequence/kept.json')).json.rev, 7);
+      assert.equal(((await served.request('GET', '/load-sequence?dataset=kept')).json.doc as Dict).rev, 7, 'the document routes read its folder too');
+      assert.equal((await served.request('GET', '/variants/_sequence/alpha.json')).json.rev, 2, 'a tracked project is served as before');
       // Its settings entries beside the tracked settings reach the Builder by either way it asks for them.
       write('variants/_settings/builder.json', encoded({ projectAvailability: { alpha: true } }).toString());
       write('variants/_settings/builder.local.json', encoded({ projectAvailability: { kept: true, alpha: false } }).toString());
@@ -134,9 +118,9 @@ test('a project the local registry lists is served at variants/ from its own fol
       try {
         fs.writeFileSync(path.join(compiled, 'kept.json'), encoded({ version: 1, format: 'monolith-sequence-doc-v1', _rev: 9, dataset: 'kept', seq: { steps: [], groups: [], roleGroup: {} } }));
         app.appState.sequenceDir = compiled;
-        const reply = await served.request('GET', '/load-sequence?dataset=kept&surface=builder');
+        const reply = await served.request('GET', '/load-sequence?dataset=kept');
         assert.equal(reply.status, 200, reply.body.toString());
-        assert.equal((reply.json.doc as Dict)._rev, 9);
+        assert.equal((reply.json.doc as Dict).rev, 9);
       } finally {
         app.appState.sequenceDir = kept;
         fs.rmSync(compiled, { recursive: true, force: true });

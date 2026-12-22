@@ -8,9 +8,9 @@ import type { Problem } from '../../server/joins/model.ts';
 import type { Project, Occurrence, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
-import { resolvedFocusSet } from '../../core/view-link.js';
-import { timelineStepMovingTargets, hydrateTimelineRuntime, timelineRecord } from '../../core/stage-timeline.js';
-import type { TimelineSequence } from '../../core/stage-timeline.js';
+import { resolvedFocusSet } from '../../server/sequence/view-link.ts';
+import { timelineStepMovingTargets, timelineRecord } from '../../server/sequence/stage-timeline.ts';
+import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 function fixture(visible: boolean, membership: 'on' | 'off' = 'on') {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-initial-smart-'));
     fs.mkdirSync(path.join(root, 'core'));
@@ -41,7 +41,6 @@ test('initial presence adds neither a state transition nor a playback mover or r
     const seq = (c.doc as unknown as {
         seq: TimelineSequence;
     }).seq;
-    hydrateTimelineRuntime(seq);
     const stage = Object.values(seq.stageTimelines ?? {})[0];
     assert.ok(stage);
     assert.ok(stage.initial.visible.includes('belt|belt'));
@@ -111,7 +110,7 @@ test('initial presence survives a first raw row absent from the object build', (
  const fit=f.graph.joins.find(j=>j.id==='fit');assert.ok(fit);fit.base={result:'check'};
  (f.graph.presentation.steps??={}).check={title:'Fit the optional part'};
  const model=buildModel(f.project,f.graph);assert.deepEqual(model.problems.filter(p=>!p.warning),[]);assert.equal(model.samples.find(s=>s.sample.key==='off')?.states.get('js_check')?.active,false);
- const c=compileGraph(model);assert.deepEqual(c.errors,[]);const seq=(c.doc as unknown as {seq:TimelineSequence}).seq;hydrateTimelineRuntime(seq);const stage=Object.values(seq.stageTimelines??{})[0];assert.ok(stage);
+ const c=compileGraph(model);assert.deepEqual(c.errors,[]);const seq=(c.doc as unknown as {seq:TimelineSequence}).seq;const stage=Object.values(seq.stageTimelines??{})[0];assert.ok(stage);
  const index=seq.steps.findIndex(s=>s.key==='js_fit'),entry=timelineRecord(seq,index);assert.ok(entry);assert.ok(entry.start.visible.includes('belt|belt'));assert.ok(!timelineStepMovingTargets(seq,index).includes('belt|belt'));
  }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
@@ -152,7 +151,7 @@ test('shared state cameras follow only the declared visible replacement in that 
             assert.ok(seq.steps.some(s => s.key === 'js_check' && s.focus === undefined));
             assert.deepEqual(c.warnings.filter(p => p.code === 'FOCUS_HIDDEN' && p.join === 'check'), []);
             const index = seq.steps.findIndex(s => s.key === 'js_route');
-            const targets = resolvedFocusSet(seq, index, 0, false, doc);
+            const targets = resolvedFocusSet(seq, index, false, doc);
             const visible = stage.smartObjects?.filter(s => targets.has(s.kind + '|' + s.id) && Object.hasOwn(s.stepStates, 'js_route'));
             assert.deepEqual(visible?.map(s => s.id).sort(), mode === 'on' ? ['belt'] : mode === 'off' ? ['alternate'] : ['alternate', 'belt']);
             if (mode === 'on') assert.deepEqual(stage.smartObjects?.map(s => s.id), ['belt']);

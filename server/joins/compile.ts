@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { buildOverrideToken } from '../../core/build-lanes.js';
 import { contextGenerator } from '../../core/project-plugins.js';
 import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
 import '../builder_contexts.ts';
 import { at as elemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
+import { segmentDurationMs } from '../sequence/stage-timeline.ts';
+import { SEQUENCE_FORMAT } from '../sequence/validate.ts';
 import { effectiveView } from './camera_check.ts';
 import { cleanDisplayName, displayCase, singularName } from './copy.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
@@ -22,9 +23,8 @@ import { type Vec3, isZero, len, roundVec, sub } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
 import { type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
 export { beatsOf } from './operations.ts';
-const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../../core/view-link.js');
+const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../sequence/view-link.ts');
 
-const SEQUENCE_FORMAT = 'monolith-sequence-doc-v2';
 const BEAT_MS = 500;
 const BRIDGE_MS = 500;
 type Json = Record<string, unknown>;
@@ -66,12 +66,7 @@ const unionFind = () => {
   return { parent, find, unite };
 };
 
-let builderBeat: Promise<number> | null = null;
-export const builderBeatMs = (): Promise<number> => builderBeat ??= (async () => {
-  const beat = (await import(pathToFileURL(path.join(BUILDER_ROOT, 'core', 'stage-timeline.js')).href) as { segmentDurationMs(segment: unknown): number }).segmentDurationMs({});
-  if (!(beat > 0)) throw new Error(`the Builder's segment duration reads ${String(beat)}`);
-  return beat;
-})();
+export const builderBeatMs = (): number => segmentDurationMs({});
 
 export interface CameraSlot {
   key: string;

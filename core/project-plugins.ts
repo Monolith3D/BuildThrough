@@ -92,7 +92,7 @@ export type ContextSampleResult =
 
 export interface ContextBrowserHost {
   onReady?: (() => void) | null;
-  sequence?: unknown;
+  guide?: import('./guide.js').Guide;
 }
 
 export interface ContextNodeHost {
@@ -195,8 +195,6 @@ export function parseContextTarget(target: string): { kind: string; id: string; 
   const gen = contextGeneratorByKind(kind);
   return gen ? { kind, id: target.slice(bar + 1), generator: gen } : null;
 }
-export const isContextSmartRecord = (record: { kind: string; role?: string; context?: unknown }): boolean =>
-  record.context !== undefined || record.role === 'narration' || isContextGeneratorKind(record.kind);
 
 export function syncCameraLayers(camera: THREE.Camera | null | undefined): void {
   for (const scene of scenes.values()) scene.syncCameraLayers?.(camera);

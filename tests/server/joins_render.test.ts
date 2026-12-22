@@ -103,7 +103,7 @@ test('a look shot counts only when the page played the compiled bytes: a static 
   assert.equal(render.staleShots(expected, null, where)?.code, 'STALE_SHOTS', 'a page with no identity is not the compiled guide');
   assert.equal(render.staleShots(expected, { sourceHash: 'a'.repeat(64), staticFallback: true }, where)?.code, 'STALE_SHOTS');
   // The page read names modules and exports the Builder has.
-  for (const [file, name] of [['core/state-sequence.js', 'SEQUENCE_STATE'], ['core/data-transport.js', 'jsonSourceHash']] as const) {
+  for (const [file, name] of [['core/state-guide.js', 'GUIDE_STATE'], ['core/data-transport.js', 'jsonSourceHash']] as const) {
     assert.ok(render.LOADED_SEQUENCE_JS.includes(`./${file}`), file);
     assert.ok(name in (await import(pathToFileURL(path.join(root, file)).href) as object), name);
   }
@@ -188,7 +188,6 @@ test('a render draws one configuration unless config names others or all, and a 
   assert.deepEqual(labels(render.renderScope('j', builds, 'frame')), [['A 250', 'B 250', 'C 250'], []], 'the frame verdict reads every configuration');
   assert.throws(() => render.renderScope('j', builds, 'render', [{ label: 'D 250', family: 'D' } as Sample]), /NO_RENDER_SAMPLE|no step of j plays at D 250/);
 });
-
 
 test('camera-data offers each ground its corner and edge cells and the face cells on the YZ plane, every one a gizmo view set-camera takes', () => {
   for (const face of ['BOTTOM', 'RIGHT', 'LEFT', 'FRONT', 'BACK', 'TOP'] as const) {

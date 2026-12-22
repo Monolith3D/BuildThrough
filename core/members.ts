@@ -12,7 +12,7 @@ import { fetchData } from './data-transport.js';
 import { validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
-import { narrationDuplicateRegistryRevision } from './narration-duplicates.js';
+import { copiesRevision } from './copies.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { configCode, type BuildConfig } from './build-lanes.js';
 import { activePairs, combineMatrices, matches, memberConfig, pairEffects, qualifiedConfig, readCombinedCode, type Alignment, type Combination, type PairMatrix, type Place } from './pairs.js';
@@ -20,9 +20,10 @@ import { readPartNames } from './part-names.js';
 import { readSizeDocumentsFor, sizeDocuments } from './size-documents.js';
 import { sizedScene } from './size-recipe.js';
 import { sizeMemberScene } from './parametric-scene.js';
-import { fetchSequenceDoc } from './sequence-storage.js';
+import { fetchGuide } from './guide-load.js';
+import { GUIDE_STATE } from './state-guide.js';
 import { fetchBuilderProject } from './builder-project.js';
-import { configureGroupHides, type ConfigureHideSequence } from './configure-hidden.js';
+import { configureHides } from './configure-hidden.js';
 import { ensureBrowserPlugins, generatorReferenceBox, sceneGenerators } from './project-plugins.js';
 import { drawnAtChosenSize, ensureSizingDocument, registerSizingReady, restoreConfigureBaseline, sizedDatumBounds, sizesMember, sizingDocument, syncMemberSizing } from './configure-sizing.js';
 import { occurrenceRegistryKey } from './util.js';
@@ -37,9 +38,9 @@ async function json<T>(path: string): Promise<T> {
 type LoadMember = (id:string,ds:DatasetRow) => Promise<MemberSlot>;
 async function loadMember(id: string, ds: DatasetRow, load: LoadMember): Promise<MemberSlot> {
   if (!ds.matrix) throw new Error('Missing decision tree for ' + id);
-  const [slot, matrix, bom, names, {doc}, metadata] = await Promise.all([
+  const [slot, matrix, bom, names, {guide}, metadata] = await Promise.all([
     load(id,ds), json<MatrixDocument>(ds.matrix), ds.derivedPaths.bom ? json<BomSource>(ds.derivedPaths.bom) : null,
-    readPartNames(ds.base,ds.partNames !== false), fetchSequenceDoc(ds.seq || id,{surface:'builder'}), fetchBuilderProject(ds.seq || id)
+    readPartNames(ds.base,ds.partNames !== false), fetchGuide(ds.seq || id), fetchBuilderProject(ds.seq || id)
   ]);
   const problems = validateMatrixDocument(matrix);
   if (problems.length) throw new Error(id + ': ' + problems.join(', '));
@@ -48,10 +49,7 @@ async function loadMember(id: string, ds: DatasetRow, load: LoadMember): Promise
   slot.partNames = names;
   slot.geometryMeta = metadata.document.geometryMeta;
   slot.geometryAppearances = metadata.document.geometryAppearances;
-  const seq = (doc as {seq?: ConfigureHideSequence & {steps?:unknown[]}} | null)?.seq;
-  slot.hasGuide = !!seq?.steps?.length;
-  slot.sequence = seq ?? null;
-  slot.hides = configureGroupHides(seq);
+  slot.guide = guide;
   slot.sizes = await readSizeDocumentsFor(matrix,ds.base);
   return slot;
 }
@@ -285,7 +283,7 @@ function refuse(id: string, error: unknown, dropped: MemberSlot[], played: boole
   problems.push((PROJECTS[id]?.label || id) + ': ' + (error as Error).message);
 }
 const freeStanding = (slot: MemberSlot, span: 'x' | 'y' | 'z' | undefined, mid: THREE.Vector3) => [...slot.registry].flatMap(([key,entry]) => {
-  if (!span || (!entry.sceneAsset && !entry.narrationOnly) || MODEL_STATE.BUILD?.exclude?.has(key)) return [];
+  if (!span || (!entry.sceneAsset && !entry.narrationOnly) || !GUIDE_STATE.OPEN?.holds(key)) return [];
   return (entry.sceneAsset ? [entry.meshes] : entry.meshes.map(mesh => [mesh])).filter(meshes => {
     const box = atSeat(meshes,() => bounds(meshes));
     return box.min[span] >= mid[span] - 0.05 || box.max[span] <= mid[span] + 0.05;
@@ -324,7 +322,7 @@ export const showStageMembers = ({ partners }: StageContext) => { onStage(() => 
     slot.cells[0].group.visible = role === 'scene' || (role === 'context' && partners.has(slot.id));
   }
 }); };
-const stageInputs = () => [MATRIX_STATE.MAT, MODEL_STATE.cells?.[0]?.group, sizingDocument(), narrationDuplicateRegistryRevision()];
+const stageInputs = () => [MATRIX_STATE.MAT, MODEL_STATE.cells?.[0]?.group, sizingDocument(), copiesRevision()];
 export const syncStageMembers = () => { onStage(() => {
   if (!guidesPartner()) restoreConfigureBaseline();
   else if (!stageInputs().every((input,i) => stagePlaced && input === stagePlaced[i])) syncMembers(true);
@@ -370,13 +368,13 @@ function placeMembers(played: boolean) {
     const excluded = matrixExclusion(mat,config).excludedOccurrenceIds;
     for (const id of hidden.get(slot.id) ?? []) excluded.add(id);
     const exclude = new Set([...excluded].map(occurrenceRegistryKey)), selected = selectedOccurrenceIds(mat,config);
-    slot.BUILD = {config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude};
+    slot.BUILD = {config,rows:[],exclude};
     const paths = activeAlignOf(c,slot.id,all)?.align.paths, scene = slot.sizes && sizeMemberScene(slot.id,slot.registry,slot.sizes.recipe,config,size);
     sceneBounds.set(slot.id, scene?.bounds ?? null);
     const own = new Set(played ? c.pairs.flatMap(p => p.assemble ?? []).filter(r => r.project === PROJECT_STATE.projKey && r.partner === slot.id).flatMap(r => r.shown ?? []) : []);
-    const inBuild: string[] = [], standing: string[] = [], unlisted = bomExcludedMembers(slot.sequence);
+    const inBuild: string[] = [], standing: string[] = [], unlisted = bomExcludedMembers(slot.guide), hides = configureHides(slot.guide);
     slot.registry.forEach((entry,key) => {
-      const kept = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key), visible = kept && !slot.hides?.(key);
+      const kept = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key), visible = kept && !hides(key);
       const occ = entry.occId || key.replace(/^occ\|/,'');
       if (kept && selected.has(occ)) { standing.push(occ); if (!unlisted.has(occ)) inBuild.push(occ); }
       for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible && !own.has(occ); }
@@ -408,7 +406,7 @@ function placeMembers(played: boolean) {
         if (local.poses && local.poses.length > 1) primary.sets = local.poses.length;
         if (local.poses && local.poses.length > 1 && !played) {
           const [firstPose, ...extraPoses] = local.poses, baseInv = firstPose ? firstPose.clone().invert() : new THREE.Matrix4();
-          const meshes = [...primary.registry.entries()].flatMap(([k, r]) => pExclude.has(k) || r.narrationOnly ? [] : r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0 && inGroup(mesh, root));
+          const meshes = [...primary.registry.entries()].flatMap(([k, r]) => pExclude.has(k) || r.narrationOnly ? [] : r.meshes).filter(mesh => mesh.visible && inGroup(mesh, root));
           if (!meshes.length) throw new Error('No matching parts for this placement.');
           primary.copies = extraPoses.map(pose => {
             const group = Object.assign(new THREE.Group(), { matrixAutoUpdate: false });
@@ -432,7 +430,7 @@ function placeMembers(played: boolean) {
       if (local?.align.datum && local.datum) applyDatumSpan(meshesOf(slot,stands.get(slot.id) ?? []),local.align.datum.span,local.datum.mid,local.datum.delta);
       rootMatrix.clone().multiply(local ? frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix) : frameShift).decompose(cell.position,cell.quaternion,cell.scale);
       if (local?.poses) {
-        const meshes = [...slot.registry.values()].flatMap(r => r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0);
+        const meshes = [...slot.registry.values()].flatMap(r => r.meshes).filter(mesh => mesh.visible);
         if (!meshes.length) throw new Error('No matching parts for this placement.');
         slot.sets = local.poses.length;
         slot.copies = local.poses.map(pose => {

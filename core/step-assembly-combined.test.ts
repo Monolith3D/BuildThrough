@@ -10,7 +10,7 @@ const { setMatrix } = await import('./state-matrix.js');
 const { setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
 const { setConfiguration } = await import('./state-configuration.js');
-const { setSequence } = await import('./state-sequence.js');
+const { setGuide } = await import('./state-guide.js');
 const { setSettings } = await import('./state-settings.js');
 const { setPartNames } = await import('./part-names.js');
 const { setSizeDocuments } = await import('./size-documents.js');
@@ -21,7 +21,7 @@ const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
 const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
 const { IDENTITY16, multiply, toRowMajorClean } = await import('./step-assembly/step-structure.js');
-const { datasetRow, partial } = await import('./state-doubles.support.ts');
+const { datasetRow, listGuide, partial } = await import('./state-doubles.support.ts');
 const { at, must } = await import('./checked.js');
 import type { MatrixDocument } from './matrix-document.js';
 import type { PairMatrix } from './pairs.js';
@@ -84,12 +84,11 @@ function resetStepGlobals(primaryId: string, primaryDs: ReturnType<typeof datase
   const root = new THREE.Group();
   ST.spreadRoot.add(root);
   setModel('registry', new Map());
-  setModel('variants', []);
   setModel('cells', [{ group: root, root }]);
   setModel('MANIFEST', null);
   setModel('BUILD', null);
   setModel('smartObjectDescriptors', null);
-  setSequence('SEQ', null);
+  setGuide('GUIDE', null);
   setPartNames(null);
   setSizeDocuments(null);
   setProject('projKey', primaryId);
@@ -475,7 +474,7 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
     mesh.position.set(cx, cy, cz);
     mesh.userData = { partKey: 'occ|' + occId, cellVi: 0, seat: new THREE.Vector3(cx, cy, cz) };
     must(slot.cells[0], 'slot cell').group.add(mesh);
-    slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path: 'P+' + occId, vi: 0, members: new Set([0]) });
+    slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path: 'P+' + occId });
   };
   const makeSlot = (id: string, ds: ReturnType<typeof datasetRow>, mat: MatrixDocument, isPrimary: boolean) => {
     const slot = isPrimary ? playbackSlot() : memberSlot(id, ds);
@@ -529,8 +528,11 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
       mSlot.bom = { data: [], occurrences: { left_end: { item: 'worm' }, right_end: { item: 'worm' }, right_stop: { item: 'stop' } } };
       // Configure leaves the stop out of the picture. It is still bought, so it is still in the file.
       addBox(mSlot, 'right_stop', [40, 0, 0], [60, 20, 20]);
-      mSlot.hides = key => key === 'occ|right_stop';
-      if (guide === 'module') setModel('MANIFEST', mManifest);
+      mSlot.guide = listGuide({ hidden: [{ parts: ['occ|right_stop'] }] });
+      if (guide === 'module') {
+        setModel('MANIFEST', mManifest);
+        setGuide('GUIDE', mSlot.guide);
+      }
     }
     setSlots(guide === 'carrier' ? [cSlot, mSlot] : [mSlot, cSlot]);
     setMatrix('MAT', combineMatrices([{ id: 'carrier', label: 'Carrier', matrix: carrierMat }, { id: 'module', label: 'Module', matrix: activeModMat }], [pair], guide));

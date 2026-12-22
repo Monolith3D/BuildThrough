@@ -1,4 +1,5 @@
 import './enclosure_fixture.support.ts';
+import { openPage } from './opened_guide.support.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadProject } from '../../server/joins/project.ts';
@@ -36,14 +37,15 @@ test('presentation input labels reach every compiled callout row and keep per-ro
   const seq=(compiled.doc as Json).seq;
   setModel('registry',new Map([...occ].map(([id,o])=>['occ|'+id,{name:o.name,comp:o.name,meshes:[]}])));
   const seen=new Set<string>();
-  for(const [index,step] of seq.steps.entries()) {
-    const segment=seq.stageTimelines[step.stageId].segments.find((s:Json)=>s.stepKey===step.key);
+  for(const step of seq.steps) {
+    const key=String(step.key),page=openPage(seq,key);
+    const segment=seq.stageTimelines[step.stageId].segments.find((s:Json)=>s.stepKey===key);
     for(const set of new Set(segment.tracks.filter((t:Json)=>t.set).map((t:Json)=>t.set))) {
       const tracks=segment.tracks.filter((t:Json)=>t.set===set),keys=[...new Set<string>(tracks.map((t:Json)=>t.target))];
       const label=tracks[0].setName;
       seen.add(label);
-      assert.equal(builderCalloutName(seq,index,keys),keys.length>1?keys.length+'x '+label:label);
-      for(const key of keys) assert.equal(builderCalloutName(seq,index,[key]),label);
+      assert.equal(builderCalloutName(page,keys),keys.length>1?keys.length+'x '+label:label);
+      for(const key of keys) assert.equal(builderCalloutName(page,[key]),label);
     }
   }
   assert.deepEqual([...seen],labels);

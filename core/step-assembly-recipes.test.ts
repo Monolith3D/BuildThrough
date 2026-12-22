@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { MatrixDocument } from './build-resolve.js';
-import type { CadRecipe, ConfigureSequence, ManifestPart, RecipeVersionOverlay } from './step-assembly/adapter.js';
+import type { CadRecipe, ManifestPart, RecipeVersionOverlay } from './step-assembly/adapter.js';
 import { must } from './checked.js';
 
 globalThis.location = ({ search: '?builder=1', pathname: '/builder.html', hostname: 'localhost', href: 'http://localhost:8785/builder.html' }) as unknown as Location;
@@ -9,7 +9,7 @@ globalThis.location = ({ search: '?builder=1', pathname: '/builder.html', hostna
 const { setMatrix } = await import('./state-matrix.js');
 const { setProject } = await import('./state-project.js');
 const { setModel } = await import('./state-model.js');
-const { datasetRow } = await import('./state-doubles.support.ts');
+const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const {
   RECIPE_LINK,
   applyRecipeOverlay,
@@ -333,11 +333,7 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
     })),
     { occId: 'occ-context-frame', comp: 'Context_frame', path: 'Context:1+Context_frame:1', m: [...IDENTITY] },
   ];
-  const addonSequence: ConfigureSequence = {
-    groups: [
-      { id: 'grp-context', cfgExclude: true, members: ['occ|occ-context-frame'] },
-    ],
-  };
+  const guide = listGuide({ hidden: [{ parts: ['occ|occ-context-frame'] }] });
 
   setMatrix('MAT', legacyMatrix);
   setProject('DS', datasetRow({ project: 'duct-pack', base: 'variants/projects/duct-pack/' }));
@@ -377,10 +373,10 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
     recipes.set(link, recipe);
 
     const legacy = stationFilesStepManifest({
-      config, matrix: legacyMatrix, parts: addonParts, sequence: addonSequence, sourceUrl, name: 'Duct Pack',
+      config, matrix: legacyMatrix, parts: addonParts, guide, sourceUrl, name: 'Duct Pack',
     });
     const recManifest = stationFilesStepManifest({
-      config, matrix: recipeMatrix, parts: addonParts, sequence: addonSequence, sourceUrl, name: 'Duct Pack', recipes,
+      config, matrix: recipeMatrix, parts: addonParts, guide, sourceUrl, name: 'Duct Pack', recipes,
     });
 
     assert.deepEqual(recManifest.missing, legacy.missing, `${code}: missing matches legacy (empty)`);
@@ -409,7 +405,7 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
       build: null,
       matrix: recipeMatrix,
       parts: addonParts,
-      sequence: addonSequence,
+      guide,
       smartObjects: null,
       sourceUrl,
       nameOf: comp => comp,
@@ -425,10 +421,10 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
     assert.equal(adapterOut.input.sources.length, 2);
   }
 
-  const { hidden } = configureHidden({ size: '1', mount: 'P' }, addonSequence, addonParts.map(p => p.occId), recipeMatrix);
+  const { hidden } = configureHidden({ size: '1', mount: 'P' }, guide, addonParts.map(p => p.occId), recipeMatrix);
   assert.ok(hidden.size > 0);
   const broken = stationFilesStepManifest({
-    config: { size: '1', mount: 'P' }, matrix: recipeMatrix, parts: addonParts, sequence: addonSequence, sourceUrl,
+    config: { size: '1', mount: 'P' }, matrix: recipeMatrix, parts: addonParts, guide, sourceUrl,
     name: 'Duct Pack', recipes: new Map(),
   });
   assert.deepEqual(broken.input.sources, []);
@@ -511,7 +507,6 @@ test('recipe and overlay validators reject path traversal, version links, bad ma
 });
 
 test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains', async () => {
-  const sequence: ConfigureSequence = { groups: [] };
   const xEndstopLink = 'https://github.com/ExampleOrg/Motion_CAD/blob/main/CAD/Recipes/X_endstop/X_endstop.json';
   const baseRecipe: CadRecipe = {
     recipe: 'X_endstop/X_endstop',
@@ -563,7 +558,7 @@ test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains'
     config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
     matrix: recipeMatrix,
     parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
-    sequence, smartObjects: null, recipeVersion: '1.6-dev',
+    smartObjects: null, recipeVersion: '1.6-dev',
     sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
   });
   assert.deepEqual(versionedResult.missing, []);
@@ -575,7 +570,7 @@ test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains'
     config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
     matrix: recipeMatrix,
     parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
-    sequence, smartObjects: null, recipeOverlays: [v15Public, v16Dev],
+    smartObjects: null, recipeOverlays: [v15Public, v16Dev],
     sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
   });
   assert.deepEqual(directOverlayResult.missing, []);

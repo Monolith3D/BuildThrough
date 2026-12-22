@@ -16,14 +16,11 @@
     "builder/island-endscroll-source.test.ts": {
       "garden/no-source-text": 1
     },
-    "builder/legend-copies.test.ts": {
-      "garden/no-source-text": 3
-    },
     "builder/playback.test.ts": {
       "garden/no-source-text": 1
     },
     "builder/reader-surfaces-source.test.ts": {
-      "garden/no-source-text": 14
+      "garden/no-source-text": 8
     },
     "builder/route-lease.test.ts": {
       "garden/no-source-text": 1
@@ -33,9 +30,6 @@
     },
     "core/config-ui.test.ts": {
       "garden/no-source-text": 2
-    },
-    "core/consumer-magazine-motion.test.ts": {
-      "@typescript-eslint/no-non-null-assertion": 13
     },
     "core/environment-fallback.test.ts": {
       "@typescript-eslint/no-non-null-assertion": 5
@@ -62,29 +56,13 @@
     "core/look-intensity-grid.test.ts": {
       "garden/no-source-text": 1
     },
-    "core/narration-duplicates.test.ts": {
-      "@typescript-eslint/no-non-null-assertion": 8
-    },
-    "core/parametric-scene.test.ts": {
-      "@typescript-eslint/no-explicit-any": 1,
-      "@typescript-eslint/no-non-null-assertion": 9
-    },
     "core/parts-tracker.test.ts": {
       "garden/no-source-text": 2
-    },
-    "core/path-belt-driver.test.ts": {
-      "@typescript-eslint/no-non-null-assertion": 4
     },
     "core/path-belt.test.ts": {
       "@typescript-eslint/no-non-null-assertion": 17,
       "@typescript-eslint/no-unsafe-assignment": 1,
       "@typescript-eslint/no-unsafe-member-access": 4
-    },
-    "core/playback-parity.test.ts": {
-      "@typescript-eslint/no-non-null-assertion": 8
-    },
-    "core/scene-environment.test.ts": {
-      "garden/no-source-text": 1
     },
     "core/size-recipe.test.ts": {
       "@typescript-eslint/no-explicit-any": 4,
@@ -99,9 +77,6 @@
     "core/stage-tile-cover.test.ts": {
       "garden/no-source-text": 2
     },
-    "core/stage-tracker.test.ts": {
-      "garden/no-source-text": 1
-    },
     "core/step-assembly-source.test.ts": {
       "garden/no-source-text": 1
     },
@@ -113,12 +88,6 @@
     },
     "scripts/affected.test.ts": {
       "garden/no-source-text": 1
-    },
-    "scripts/check_stage_admission.test.ts": {
-      "@typescript-eslint/no-unsafe-assignment": 13,
-      "@typescript-eslint/no-unsafe-call": 5,
-      "@typescript-eslint/no-unsafe-member-access": 30,
-      "@typescript-eslint/no-unsafe-return": 1
     },
     "tests/pipeline/builder_data_assets.test.ts": {
       "garden/no-source-text": 1
@@ -156,7 +125,7 @@
     "tests/server/frames_builder_step_shots.test.ts": {
       "@typescript-eslint/no-explicit-any": 4,
       "@typescript-eslint/no-implied-eval": 3,
-      "@typescript-eslint/no-unsafe-assignment": 2,
+      "@typescript-eslint/no-unsafe-assignment": 1,
       "@typescript-eslint/no-unsafe-call": 3,
       "@typescript-eslint/no-unsafe-return": 1
     },
@@ -184,9 +153,9 @@
       "@typescript-eslint/no-explicit-any": 1,
       "@typescript-eslint/no-non-null-assertion": 7,
       "@typescript-eslint/no-unnecessary-type-assertion": 1,
-      "@typescript-eslint/no-unsafe-argument": 7,
+      "@typescript-eslint/no-unsafe-argument": 3,
       "@typescript-eslint/no-unsafe-assignment": 4,
-      "@typescript-eslint/no-unsafe-call": 6,
+      "@typescript-eslint/no-unsafe-call": 5,
       "@typescript-eslint/no-unsafe-member-access": 10,
       "@typescript-eslint/no-unsafe-return": 3
     },
@@ -225,8 +194,7 @@
       "@typescript-eslint/no-unsafe-return": 14
     },
     "tests/server/joins_pivot.test.ts": {
-      "@typescript-eslint/no-non-null-assertion": 52,
-      "@typescript-eslint/no-unnecessary-type-assertion": 2,
+      "@typescript-eslint/no-non-null-assertion": 49,
       "@typescript-eslint/no-unsafe-argument": 5,
       "@typescript-eslint/no-unsafe-assignment": 2,
       "@typescript-eslint/no-unsafe-member-access": 9,

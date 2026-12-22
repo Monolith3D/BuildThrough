@@ -1,14 +1,11 @@
-// Copies of one part on several stacks of one taught batch (a disc spring on each end of a live shaft), played
-// through the Builder's own configured admission, step chains and consumer timing: the compiled document hydrated as the
-// Builder hydrates it, each configuration admitted and timed by the same functions it uses. Synthetic boxes stand in for
-// CAD. No SolidCraft or OCCT worker is started.
-//
-// Run from the repository root (after the browser build): node --test tests/server/joins_stack_copies.test.ts
+// Copies of one part on several stacks of one taught batch (a disc spring on each end of a live shaft), as each build plays them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { planPage, type BoxOf } from '../../core/motion.ts';
+import { hasOnly, openGuide } from './opened_guide.support.ts';
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Graph, Problem } from '../../server/joins/model.ts';
 import { must, numAt } from '../../server/checked.ts';
@@ -16,17 +13,6 @@ import type { Occurrence, Project, Sample } from '../../server/joins/project.ts'
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-
-globalThis.location = ({ search: '', pathname: '/builder.html' }) as unknown as Location;
-const THREE = await import('three');
-const { canonicalSequence, hydrateTimelineRuntime } = await import('../../core/stage-timeline.js');
-const { stepAffectsVariant } = await import('../../core/sequence.js');
-const { setSequence, nextSeqRev } = await import('../../core/state-sequence.js');
-const { consumerStepTiming } = await import('../../core/consumer-player.js');
-const { setCursor } = await import('../../core/state-cursor.js');
-const { setModel } = await import('../../core/state-model.js');
-const { ST } = await import('../../core/state.js');
-const { displayedStepIndexes, stepChainAdmissionErrors } = await import('../../core/step-chain.js');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-stack-copies-'));
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
@@ -64,36 +50,16 @@ function shaftGraph(stacks: string[][], ends: number[], inspectFirst: boolean): 
 
 /** A part's native plan in one configuration: when it starts, and the magazine queue it is staged in, if any. */
 interface PartPlan { start: number; spread?: number; spreadOffset?: number; spreadOrder?: number }
-interface Played { admitted: string[]; displayed: string[]; chainErrors: unknown[]; starts: Record<string, number>; plan: Record<string, PartPlan>; span: number }
-/**
- * Each configuration as the Builder plays it: the steps it admits and displays, and when each part of the load starts and
- * how it is staged. Every part has a real box mesh at its seat in each configuration that has it, so the Builder builds
- * the magazine queues it stages from their geometry (core/playback-plan.ts buildMagazinePlans).
- */
+interface Played { admitted: string[]; displayed: string[]; starts: Record<string, number>; plan: Record<string, PartPlan>; span: number }
 function play(doc: Json, parts: Part[], configs: Config[]): Played[] {
-  const seq = hydrateTimelineRuntime(canonicalSequence((doc as { seq: unknown }).seq as Parameters<typeof canonicalSequence>[0]));
-  setSequence('SEQ', seq); nextSeqRev(); setModel('BUILD', null); setModel('VIEW_BUILD', null);
-  const spreadRoot = new THREE.Group();
-  ST.spreadRoot = spreadRoot;
-  const meshesOf = (p: Part) => configs.flatMap((c, vi) => {
-    if (!c.parts.includes(p.id)) return [];
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...p.size), new THREE.MeshBasicMaterial());
-    mesh.userData['seat'] = new THREE.Vector3(...p.at); mesh.userData['cellVi'] = vi; spreadRoot.add(mesh);
-    return [mesh];
-  });
-  setModel('registry', new Map(parts.map(p => [`occ|${p.id}`, { meshes: meshesOf(p), members: new Set(configs.flatMap((c, i) => c.parts.includes(p.id) ? [i] : [])) }])) as never);
-  return configs.map((_, vi) => {
-    setCursor('previewVariant', vi);
-    const admits = seq.steps.map(st => stepAffectsVariant(st, vi));
-    const raw = seq.steps.flatMap((_, i) => admits[i] ? [i] : []);
-    const load = seq.steps.findIndex(st => st.key === 'js_load');
-    const timing = consumerStepTiming(load);
-    const plan = Object.fromEntries(Object.entries(timing.cellPlan(vi)?.parts ?? {}).map(([k, v]) => {
-      const { start, spread, spreadOffset, spreadOrder } = v as PartPlan;
-      return [k, { start, ...(spread !== undefined ? { spread, spreadOffset, spreadOrder } : {}) }];
-    }));
-    return { admitted: raw.map(i => String(seq.steps[i]?.key)), displayed: displayedStepIndexes(seq.steps, raw).map(i => String(seq.steps[i]?.key)),
-      chainErrors: stepChainAdmissionErrors(seq.steps, i => !!admits[i]), starts: Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, v.start])), plan, span: timing.span };
+  const boxOf: BoxOf = (key, { at }) => {
+    const { box } = occurrence(must(parts.find(p => `occ|${p.id}` === key), key)), by = (v: Vec3) => v.map((n, i) => n + numAt(at, i));
+    return [by(box.min), by(box.max)];
+  };
+  return configs.map(({ parts: own, params }) => {
+    const { pages } = openGuide(doc['seq'], { has: hasOnly(own), config: params }), timing = planPage(must(pages.find(page => page.id === 'js_load'), 'js_load'), boxOf);
+    const plan = Object.fromEntries([...timing.parts].map(([key, { start, queue }]) => [key, { start, ...(queue ? { spread: queue.gap, spreadOffset: queue.offset, spreadOrder: queue.order } : {}) }]));
+    return { admitted: pages.map(page => page.id), displayed: pages.filter(page => !page.follows).map(page => page.id), starts: Object.fromEntries(Object.entries(plan).map(([key, { start }]) => [key, start])), plan, span: timing.span };
   });
 }
 function compiled(parts: Part[], configs: Config[], graph: Graph): Json {
@@ -116,7 +82,7 @@ test('a spring on each end of a shaft plays one after the other where every conf
     const doc = compiled(parts, configs, shaftGraph([['s0', 't0'], ['s1', 't1']], [1, -1], inspectFirst));
     const played = play(doc, parts, configs);
     const steps = [...(inspectFirst ? ['js_seat'] : []), 'js_load'];
-    for (const p of played) assert.deepEqual([p.admitted, p.displayed, p.chainErrors], [steps, steps, []], `inspect first: ${inspectFirst}`);
+    for (const p of played) assert.deepEqual([p.admitted, p.displayed], [steps, steps], `inspect first: ${inspectFirst}`);
     assert.deepEqual([played[0]?.plan, played[0]?.span], [{ 'occ|s0': { start: 0 }, 'occ|s1': { start: 500 } }, 1000], 'the second spring one stagger after the first');
     assert.deepEqual([played[1]?.plan, played[1]?.span], [{ 'occ|t0': { start: 0 }, 'occ|t1': { start: 500 } }, 1000]);
   }
@@ -128,7 +94,7 @@ test('a train of a multi-piece stack and a single spring plays each piece in tur
   const doc = compiled(parts, configs, shaftGraph([['s0', 's1'], ['s2']], [1, -1], true));
   const [all] = play(doc, parts, configs);
   // No queue to stage: each piece waits where the checks place it and goes in on its own slot.
-  assert.deepEqual([all?.plan, all?.span, all?.chainErrors], [{ 'occ|s0': { start: 0 }, 'occ|s1': { start: 500 }, 'occ|s2': { start: 1000 } }, 1500, []]);
+  assert.deepEqual([all?.plan, all?.span], [{ 'occ|s0': { start: 0 }, 'occ|s1': { start: 500 }, 'occ|s2': { start: 1000 } }, 1500]);
 });
 
 test('different parts on the same stack inputs still load at once', () => {
@@ -140,7 +106,6 @@ test('different parts on the same stack inputs still load at once', () => {
   const [springs, different] = play(doc, parts, configs);
   assert.deepEqual([springs?.starts, springs?.span], [{ 'occ|s0': 0, 'occ|s1': 500 }, 1000]);
   assert.deepEqual([different?.starts, different?.span], [{ 'occ|w0': 0, 'occ|w1': 0 }, 500]);
-  for (const played of [springs, different]) assert.deepEqual(played?.chainErrors, []);
 });
 
 test('copies that configurations hold differently load at once, each stack its own staged magazine', () => {
@@ -153,8 +118,8 @@ test('copies that configurations hold differently load at once, each stack its o
     const configs: Config[] = [{ params: { size: 'both' }, parts: ['shaft', 's0', 's1'] }, { params: { size: 'onlySecond' }, parts: ['shaft', 's1'] }];
     for (const inspectFirst of [false, true]) {
       const [both, onlySecond] = play(compiled(springs, configs, shaftGraph([['s0'], ['s1']], [1, -1], inspectFirst)), springs, configs);
-      assert.deepEqual([both?.starts, both?.span, both?.chainErrors], [{ 'occ|s0': 0, 'occ|s1': 0 }, 500, []]);
-      assert.deepEqual([onlySecond?.starts, onlySecond?.span, onlySecond?.chainErrors], [{ 'occ|s1': 0 }, 500, []]);
+      assert.deepEqual([both?.starts, both?.span], [{ 'occ|s0': 0, 'occ|s1': 0 }, 500]);
+      assert.deepEqual([onlySecond?.starts, onlySecond?.span], [{ 'occ|s1': 0 }, 500]);
     }
   }
   // A two-piece stack and a single spring: one configuration without the single spring, or one with the first piece only.

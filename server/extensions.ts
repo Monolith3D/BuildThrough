@@ -44,11 +44,6 @@ export interface RouteContext {
   gone(): boolean;
 }
 export type RouteHandler = (context: RouteContext) => void | Promise<void>;
-export interface StepNotesProvider {
-  merge(dataset: string, sequence: Dict, opOf?: (stepKey: string) => string): void;
-  holds(dataset: string): boolean;
-  snapshot?(dataset: string): string | null
-}
 export type MetaFields = (fields: Dict) => Dict;
 export interface HostServices extends Dict { appDir: string; stateRoot: string; dataRoot?: () => string }
 export interface ExtensionHost {
@@ -58,7 +53,6 @@ export interface ExtensionHost {
   readonly services: HostServices;
   addRoute(method: 'GET' | 'POST', route: string, handler: RouteHandler): void;
   setMetaFields(fields: MetaFields): void;
-  setStepNotes(provider: StepNotesProvider): void;
   addDocKind(kind: string, options: { contributorActions: string[]; unscoped?: string[] }): void;
   addClientRoot(name: string, directory: string): void;
   addClientModule(url: string, kind?: 'module' | 'style'): void;
@@ -69,7 +63,7 @@ export interface Extension { register(host: ExtensionHost): void | Promise<void>
 interface Loaded { spec: string; name: string }
 
 const registry = {
-  loaded: [] as Loaded[], routes: new Map<string, RouteHandler>(), metaFields: null as MetaFields | null, stepNotes: null as StepNotesProvider | null,
+  loaded: [] as Loaded[], routes: new Map<string, RouteHandler>(), metaFields: null as MetaFields | null,
   docKinds: new Set<string>(), clientRoots: new Map<string, string>(), clientModules: [] as { url: string; kind: 'module' | 'style' }[], notes: [] as string[], memory: new Map<string, () => Dict>(),
 };
 
@@ -77,7 +71,6 @@ export function resetExtensions(): void {
   registry.loaded = [];
   registry.routes.clear();
   registry.metaFields = null;
-  registry.stepNotes = null;
   registry.docKinds.clear();
   registry.clientRoots.clear();
   registry.clientModules = [];
@@ -101,10 +94,6 @@ export async function registerExtension(extension: Extension, spec: string, serv
     setMetaFields(fields) {
       if (registry.metaFields !== null) throw new InputError('revision meta fields are already extended');
       registry.metaFields = fields;
-    },
-    setStepNotes(provider) {
-      if (registry.stepNotes !== null) throw new InputError('step notes already have a provider');
-      registry.stepNotes = provider;
     },
     addDocKind(kind) {
       if (!/^[a-z][a-z0-9_-]*$/.test(kind) || registry.docKinds.has(kind)) throw new InputError(`document kind ${kind} is invalid or already known`);
@@ -150,7 +139,6 @@ export async function loadExtensions(specs: readonly string[], services: HostSer
 export const extensionNotes = (): string[] => [...registry.notes];
 export const extensionRoute = (method: string, route: string): RouteHandler | undefined => registry.routes.get(routeKey(method, route));
 export const metaFields = (): MetaFields | null => registry.metaFields;
-export const stepNotes = (): StepNotesProvider | null => registry.stepNotes;
 export const clientManifest = (): Dict => ({ version: 1, modules: registry.clientModules.map(item => ({ ...item })) });
 export const servesClient = (): boolean => registry.clientRoots.size > 0 || registry.clientModules.length > 0;
 

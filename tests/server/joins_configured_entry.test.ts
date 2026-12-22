@@ -22,7 +22,7 @@ process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { compileGraph } = await import('../../server/joins/compile.ts');
-const { timelineRecord } = await import('../../core/stage-timeline.js');
+const { timelineRecord } = await import('../../server/sequence/stage-timeline.ts');
 
 type Json = Record<string, unknown>;
 interface Part { id: string; at: Vec3; size: Vec3 }

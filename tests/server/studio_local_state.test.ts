@@ -99,6 +99,7 @@ test('tilde expansion, nested checkout naming, default fallback, and layout guar
       root: resolvePath(external),
       intake: path.join(resolvePath(external), 'intake'),
       transactions: path.join(resolvePath(external), 'transactions'),
+      guides: path.join(resolvePath(external), 'guides'),
       history: path.join(resolvePath(external), 'history'),
       registryBackups: path.join(resolvePath(external), 'registry-backups'),
     });

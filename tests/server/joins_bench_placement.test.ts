@@ -5,8 +5,8 @@ import type {Problem} from '../../server/joins/model.ts';
 import type {Occurrence,Project,Sample} from '../../server/joins/project.ts';
 import {buildModel} from '../../server/joins/resolve.ts';
 import {compileGraph} from '../../server/joins/compile.ts';
-import {hydrateTimelineRuntime,timelineRecord} from '../../core/stage-timeline.ts';
-import type {TimelineSequence} from '../../core/stage-timeline.ts';
+import {timelineRecord} from '../../server/sequence/stage-timeline.ts';
+import type {TimelineSequence} from '../../server/sequence/stage-timeline.ts';
 
 function fixture(offset:unknown=[0,0,0],continued=false){
   const occ=new Map<string,Occurrence>(['frame','body','cap'].map((id,i)=>{const z=i*5;return[id,{key:'occ|'+id,occId:id,geomId:id,name:id,path:[id],scope:[],world:[[1,0,0,0],[0,1,0,0],[0,0,1,z],[0,0,0,1]],center:[0,0,z],box:{min:[-4,-4,z-1],max:[4,4,z+1]},local:{min:[-4,-4,-1],max:[4,4,1]},fastener:null,deflection:null}];}));
@@ -30,7 +30,7 @@ test('a bench unit is built at its declared placement independently of the rever
 test('native chapter boundaries retain the complete bench pose and the later installation approach',()=>{
   const {model,problems}=fixture([15,0,0]);assert.deepEqual(problems.filter(p=>!p.warning),[]);
   const compiled=compileGraph(model);assert.deepEqual(compiled.errors,[]);
-  const seq=hydrateTimelineRuntime(compiled.doc['seq'] as TimelineSequence),unit=timelineRecord(seq,seq.steps.findIndex(s=>s.key==='js_unit')),fit=timelineRecord(seq,seq.steps.findIndex(s=>s.key==='js_fit'));assert.ok(unit);assert.ok(fit);
+  const seq=compiled.doc['seq'] as TimelineSequence,unit=timelineRecord(seq,seq.steps.findIndex(s=>s.key==='js_unit')),fit=timelineRecord(seq,seq.steps.findIndex(s=>s.key==='js_fit'));assert.ok(unit);assert.ok(fit);
   assert.deepEqual(unit.finish.pose['occ|body'],[15,0,0]);assert.deepEqual(unit.finish.pose['occ|cap'],[15,0,0]);
   assert.deepEqual(fit.start.pose['occ|body'],[0,0,30]);assert.deepEqual(fit.start.pose['occ|cap'],[0,0,30]);
   assert.deepEqual(fit.finish.pose['occ|body']??[0,0,0],[0,0,0]);

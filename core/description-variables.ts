@@ -1,10 +1,7 @@
-import { CURSOR_STATE } from './state-cursor.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
-import { MODEL_STATE } from './state-model.js';
-import { descendantParts, uniqueOccurrenceSlots } from './instance.js';
-import { inBuild, stepInvolved } from './sequence.js';
-import { inVar, listPhrase, partTypeName } from './util.js';
-import type { TimelineStep } from './stage-timeline.js';
+import { currentPage } from './state-guide.js';
+import type { BuildPage } from './guide.js';
+import { uniqueOccurrenceSlots } from './instance.js';
+import { listPhrase, partTypeName } from './util.js';
 
 function namedCounts(keys: readonly string[]) {
   const counts = new Map<string, number>();
@@ -15,26 +12,19 @@ function namedCounts(keys: readonly string[]) {
   return counts;
 }
 
-function tokenKeys(step: TimelineStep, vi: number, token: string, counted: boolean): string[] | null {
+function tokenKeys(page: BuildPage, token: string, counted: boolean): readonly string[] | null {
   const t = token.trim().toLowerCase();
-  if (t === 'parts' || t === 'moving') return stepInvolved(step, vi);
-  if (t === 'new') {
-    const v0 = new Set(step.start?.visible || []);
-    return stepInvolved(step, vi).filter(key => !v0.has(key));
-  }
-  if (counted) return null;
-  const group = SEQUENCE_STATE.SEQ?.groups.find(item => (item.name || '').trim().toLowerCase() === t);
-  return group ? descendantParts(group.id).filter(key => inVar(MODEL_STATE.registry.get(key), vi) && inBuild(key)) : null;
+  if (t === 'parts' || t === 'moving') return page.about;
+  if (t === 'new') return page.about.filter(key => !page.opens.includes(key));
+  const atom = counted ? undefined : page.guide.guide.atoms.find(([, name]) => name.toLowerCase() === t);
+  return atom ? page.guide.parts(atom[0]) : null;
 }
 
-export function resolveDescription(text: string | null | undefined, vi: number | null | undefined, step: TimelineStep | null = null): string {
-  const variant = vi ?? MODEL_STATE.variants?.[0]?.vi ?? 0;
-  const activeStep = step || SEQUENCE_STATE.SEQ?.steps?.[CURSOR_STATE.cur] || null;
-  if (!text || !activeStep) return text || '';
-  return String(text).replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match: string, rawToken: string) => {
-    const counted = /^counted\s*:/i.test(rawToken);
-    const keys = tokenKeys(activeStep, variant, counted ? rawToken.replace(/^counted\s*:/i, '').trim() : rawToken.trim(), counted);
-    if (keys == null) return match;
+export function resolveDescription(text: string, page: BuildPage | null = currentPage()): string {
+  if (!page) return text;
+  return text.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match: string, rawToken: string) => {
+    const counted = /^counted\s*:/i.test(rawToken), keys = tokenKeys(page, rawToken.replace(/^counted\s*:/i, ''), counted);
+    if (!keys) return match;
     const counts = namedCounts(uniqueOccurrenceSlots(keys));
     return listPhrase(counted ? [...counts].map(([name, count]) => count + '× ' + name) : [...counts.keys()]) || match;
   });

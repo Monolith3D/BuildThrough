@@ -3,7 +3,9 @@ import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { AUTHORED_STATE } from './state-authored.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
+import { GUIDE_STATE } from './state-guide.js';
+import { publishedParts } from './guide-load.js';
+import type { Guide } from './guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
@@ -323,11 +325,7 @@ const BOM_ISSUE_MESSAGES: Record<string, string> = {
   'bom-identity-mismatch': 'The selected manifest parts do not match the generated BOM identities.'
 };
 export const bomNativeIssue = () => ST._bomNativeIssue || null;
-export function bomExcludedMembers(sequence: { groups?: readonly { bomExclude?: boolean; members?: readonly unknown[] }[] } | null | undefined = SEQUENCE_STATE.SEQ): Set<string> {
-  const out = new Set<string>();
-  for (const group of sequence?.groups || []) if (group?.bomExclude) for (const member of group.members || []) out.add(stripOcc(member));
-  return out;
-}
+export const bomExcludedMembers = (guide: Guide | null | undefined): Set<string> => new Set(guide?.unlisted === undefined ? [] : publishedParts(guide, guide.unlisted).map(stripOcc));
 export function totalBeltLength(xRail: number, yRail: number) {
   const x = Number(xRail) || 0, y = Number(yRail) || 0;
   return x > 0 && y > 0 ? Math.ceil((4 * (x + y) + 600) / 1000) : 0;
@@ -526,11 +524,10 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
 }
 
 export function playbackBomMember(): BomMember {
-  const excluded = bomExcludedMembers(), supplyAxis = partNamesDocument()?.supplyAxis;
-  const purchasable = selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg);
+  const excluded = bomExcludedMembers(GUIDE_STATE.GUIDE), supplyAxis = partNamesDocument()?.supplyAxis;
   return {
     project: '', source: bomSource(), manifest: MODEL_STATE.MANIFEST,
-    occurrences: [...(purchasable || selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg) || [])].filter(id => !excluded.has(stripOcc(id)) && !MODEL_STATE.BUILD?.exclude?.has('occ|' + id)),
+    occurrences: [...selectedOccurrenceIds(CONFIGURATION_STATE.treeCfg)].filter(id => !excluded.has(stripOcc(id)) && !MODEL_STATE.BUILD?.exclude?.has('occ|' + id)),
     geometryMeta: AUTHORED_STATE.AUTHORED?.geometryMeta || {},
     material: supplyAxis ? String(CONFIGURATION_STATE.treeCfg?.[supplyAxis] ?? '') : '',
     cfg: CONFIGURATION_STATE.treeCfg

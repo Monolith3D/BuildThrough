@@ -1,5 +1,5 @@
 // What the Builder shows at the start of every join step, against where the checks had each part there.
-// The Builder's own timeline sampler (core/stage-timeline.js) plays the compiled sequence. A part the
+// The Builder's own timeline sampler (server/sequence/stage-timeline.ts) plays the compiled sequence. A part the
 // reader sees when a step starts, that the step does not move, must stand where the resolver had it when
 // the join started: a bridge only reveals and hides, so any difference is motion no step played and no
 // check saw. Shared by the round 6 tests and the live-store verification.
@@ -12,7 +12,7 @@ export interface PoseMismatch { step: string; sample: string; part: string; show
 
 export async function bridgeMotion(doc: Json, model: GraphModel): Promise<{ bridgeTracks: number; steps: number; looked: number; mismatches: PoseMismatch[] }> {
   const root = path.resolve(import.meta.dirname, '../..');
-  const timeline = await import(pathToFileURL(path.join(root, 'core', 'stage-timeline.js')).href) as { visitTimelineStages: (seq: unknown, visit: (r: Json) => void) => void };
+  const timeline = await import(pathToFileURL(path.join(root, 'server', 'sequence', 'stage-timeline.ts')).href) as { visitTimelineStages: (seq: unknown, visit: (r: Json) => void) => void };
   const records: Json[] = [];
   timeline.visitTimelineStages(doc['seq'], r => records.push(r));
   const occSample = new Map<string, (typeof model.samples)[number]>();

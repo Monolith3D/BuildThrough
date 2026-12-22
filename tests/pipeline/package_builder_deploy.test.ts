@@ -13,7 +13,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import { isPackedSequenceDoc, unpackSequenceDoc } from '../../core/sequence-pack.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
 import * as deployScope from '../../pipeline/builder_deploy_scope.ts';
@@ -43,38 +42,7 @@ restoreAfterEach();
 test('the Builder runtime does not import legacy authoring recovery', () => {
   const closure = packager.runtimeClosure(ROOT, false, THREE_SERVED) as Closure;
   assert.ok(!['core/authored-read.js', 'core/authored-stats.js'].some(name => closure.files.includes(name)));
-  assert.ok(closure.files.includes('core/sequence-pack.js'), 'sequence unpacker ships in the Builder runtime');
-  assert.ok(!closure.staticProfiles.metadata.files.includes('core/sequence-pack.js'), 'metadata profile does not eagerly load sequence decoding');
-});
-
-test('a shipped sequence is the playback projection: no step carries its authoring note', () => {
-  const step = { key: 's1', title: 'Seat the bearing', internalWorkflow: 'check the shim order first' };
-  const document = { version: 1, format: 'monolith-sequence-doc-v1', dataset: 'demo', seq: { steps: [step], groups: [], stageOrder: [], stageTimelines: {} } };
-  const shipped = packager.shippedSequence(document, 'demo', 'demo', null, null) as { seq: { steps: Dict[] } };
-  assert.equal(isPackedSequenceDoc(shipped), false, 'small sequences without savings stay unwrapped');
-  assert.deepEqual(shipped.seq.steps, [{ key: 's1', title: 'Seat the bearing' }]);
-  assert.equal(step.internalWorkflow, 'check the shim order first', 'the source document is not changed');
-
-  const occA = 'occ|synthetic_demo_component_primary_01', occB = 'occ|synthetic_demo_component_secondary_02';
-  const repeated = [occA, occB, occA];
-  const large = {
-    version: 1, format: 'monolith-sequence-doc-v1', dataset: 'demo',
-    seq: {
-      steps: [
-        { key: 's1', title: 'Step 1', focus: repeated, internalWorkflow: 'strip me' },
-        { key: 's2', title: 'Step 2', focus: repeated },
-        { key: 's3', title: 'Step 3', focus: repeated },
-      ],
-      groups: [], stageOrder: ['st'], stageTimelines: { st: { segments: [{ focusEffective: repeated }, { focusEffective: repeated }] } },
-    },
-  };
-  const packed = packager.shippedSequence(large, 'demo', 'demo', { stageReleases: { demo: { st: true } } }, null);
-  assert.equal(isPackedSequenceDoc(packed), true, 'repeated occ focus arrays compress at the package boundary');
-  assert.ok(JSON.stringify(packed).length < JSON.stringify(large).length);
-  const unpacked = unpackSequenceDoc(packed) as { seq: { steps: Dict[]; stageTimelines: { st: { segments: Dict[] } } } };
-  assert.deepEqual(unpacked.seq.steps[0], { key: 's1', title: 'Step 1', focus: repeated });
-  assert.deepEqual(unpacked.seq.stageTimelines.st.segments[0]?.focusEffective, repeated);
-  assert.equal(large.seq.steps[0]?.internalWorkflow, 'strip me', 'source guide remains unchanged');
+  assert.ok(closure.files.includes('core/guide.js') && !closure.staticProfiles.metadata.files.includes('core/guide.js'), 'the front page opens without the guide reader');
 });
 
 test('packaging asset owners are declared surfaces', () => {
@@ -939,7 +907,6 @@ function loadingFixture(root: string): Dict {
   const closure = closureFixture(root);
   packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { fixture: { seq: 'different-sequence-key' }, second: { seq: 'second' } } });
   for (const key of ['different-sequence-key', 'second']) packager.writeJson(path.join(root, `variants/_builder_project/${key}.json`), {});
-  for (const key of ['fixture', 'second']) packager.writeJson(path.join(root, `variants/_configure/${key}.json`), {});
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core/shell.css'), 'body{color:black}');
   return { ok: true, ...closure };
@@ -953,11 +920,10 @@ test('loading budgets measure each shipped project and all styles', SLOW, tempor
   assert.ok(report.ok && !issues.length);
   assert.equal(report.basis, 'decoded-artifact-bytes-and-static-imports');
   const rows = report.measurements as Dict[];
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 4);
   assert.equal(rows[0]?.bytes, (rows[0]?.files as string[]).reduce((sum, item) => sum + fs.statSync(path.join(directory, item)).size, 0));
   assert.deepEqual(rows[1]?.files, ['core/lazy.css', 'core/shell.css']);
   assert.deepEqual(rows[2]?.files, ['variants/_builder_project/different-sequence-key.json']);
-  assert.deepEqual(rows[3]?.files, ['variants/_configure/fixture.json']);
 }));
 
 test('loading budgets refuse an eager renderer, a missing profile and missing data', SLOW, temporary(directory => {
@@ -971,7 +937,7 @@ test('loading budgets refuse an eager renderer, a missing profile and missing da
     assert.ok(!packager.verifyLoadingBudgets(directory, broken, issues).ok);
     assert.ok(issues.some(issue => issue.includes('loading budgets unavailable')), issues.join('\n'));
   }
-  fs.unlinkSync(path.join(directory, 'variants/_configure/second.json'));
+  fs.unlinkSync(path.join(directory, 'variants/_builder_project/second.json'));
   issues = [];
   assert.ok(!packager.verifyLoadingBudgets(directory, closure, issues).ok);
   assert.ok(issues.some(issue => issue.includes('second.json')), issues.join('\n'));
@@ -981,7 +947,7 @@ test('loading budgets fail one byte over each limit', SLOW, temporary(directory 
   const closure = loadingFixture(directory);
   const targets: Record<string, string> = {
     metadataModules: 'common.js', stylesheets: 'core/shell.css',
-    projectMetadata: 'variants/_builder_project/different-sequence-key.json', configureScene: 'variants/_configure/fixture.json',
+    projectMetadata: 'variants/_builder_project/different-sequence-key.json',
   };
   for (const [name, relative] of Object.entries(targets)) {
     const target = path.join(directory, relative);

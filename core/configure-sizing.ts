@@ -3,7 +3,6 @@ import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { SURFACES_STATE } from './state-surfaces.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
 import { PROJECT_STATE } from './state-project.js';
 import { asPlaybackMember, isGuideSlot, slots, type MemberSlot } from './member-slots.js';
 import { memberView } from './pairs.js';
@@ -183,18 +182,21 @@ export function sizedDatumBounds(occId: string, path: string, baseBox: () => Dat
 }
 export function configureSizingBoxKey() { return sized ? sized.boxKey : ''; }
 
+let baseline = 0;
+export const baselineRevision = (): number => baseline;
 export function restoreGuideBaseline() { if (sized && isGuideSlot(sized.slot)) restoreConfigureBaseline(); }
 
 export function restoreConfigureBaseline() {
   const state = sized;
   if (!state) return;
   sized = null;
+  baseline++;
   state.scene.undo();
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }
 
 function sessionKey(size: GantrySize, { slot, config }: SizedMember) {
-  return JSON.stringify([size.x, size.y, config, SEQUENCE_STATE.seqRev || 0, slot.cells?.map(cell => cell?.group?.uuid) || [], slot.registry?.size || 0]);
+  return JSON.stringify([size.x, size.y, config, slot.cells[0]?.group.uuid, slot.registry.size]);
 }
 
 let sizedViewOpen = false;
@@ -234,6 +236,7 @@ function writeConfigureSizing(sizedView: boolean, member: SizedMember | null): b
     const scene = asPlaybackMember(member.slot, member.config, () => active.plan(doc, size));
     if (scene.errors.length) console.warn('[sizing] parts left at the baseline:', scene.errors);
     sized = { key, scene, boxKey: '', slot: member.slot };
+    baseline++;
     changed = true;
   }
   const before = sized.boxKey;

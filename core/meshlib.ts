@@ -1,31 +1,18 @@
 import * as THREE from 'three';
-import { ST } from './state.js';
-import { ORIENT_STATE } from './state.js';
+import { ORIENT_STATE, ST } from './state.js';
 import { MODEL_STATE } from './state-model.js';
 import { FLIPY } from './constants.js';
 import { at } from './checked.js';
-import type { BuilderRegistryEntry } from './state.js';
 
 export interface MeshLibraryEntry { geom: THREE.BufferGeometry; mat: THREE.Material; meshIndex: number }
 export type MeshLibrary = Map<string, MeshLibraryEntry[]>;
 export type FitSource = number[] | { pts: number[] } | THREE.Box3;
 
 export function centerCells() {
-  const b = new THREE.Box3();
-  const roots = new Set<THREE.Object3D>();
-  MODEL_STATE.cells.forEach(c => {
-    if (c && c.root) roots.add(c.root);
-  });
-  if ([...MODEL_STATE.registry.values()].some(entry => entry.narrationOnly)) roots.forEach(root => {
-    root.updateWorldMatrix(true, true);
-    root.traverse(object => {
-      if ((object as THREE.Mesh).isMesh && !MODEL_STATE.registry.get(String(object.userData.partKey || ''))?.narrationOnly) b.expandByObject(object);
-    });
-  });
-  else roots.forEach(r => b.expandByObject(r));
-  if (b.isEmpty()) return;
-  const ctr = b.getCenter(new THREE.Vector3());
-  roots.forEach(r => r.position.sub(ctr));
+  const box = new THREE.Box3(), root = MODEL_STATE.cells[0]?.root;
+  root?.updateWorldMatrix(true, true);
+  root?.traverse(object => { if ((object as THREE.Mesh).isMesh && !MODEL_STATE.registry.get(String(object.userData.partKey || ''))?.narrationOnly) box.expandByObject(object); });
+  if (!box.isEmpty()) root?.position.sub(box.getCenter(new THREE.Vector3()));
 }
 
 const IDENTITY_MATRIX = new THREE.Matrix4();
@@ -124,12 +111,8 @@ export function srcPts(src: FitSource): number[] {
   return [];
 }
 
-export function cellMeshes(e: BuilderRegistryEntry, vi: number) {
-  return e.meshes.filter(m => m.userData.cellVi == null || m.userData.cellVi === vi);
-}
-
-export function setCellWorld(vi: number) {
-  const cell = MODEL_STATE.cells[vi] && MODEL_STATE.cells[vi].group;
+export function setCellWorld() {
+  const cell = MODEL_STATE.cells[0]?.group;
   if (!cell) return;
   const pq = ST.pivot.quaternion;
   cell.quaternion.copy(pq).invert().multiply(ORIENT_STATE.orientR).multiply(pq);

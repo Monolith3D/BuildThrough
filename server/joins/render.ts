@@ -12,7 +12,7 @@ import { REFERENCE_SHOT_SIZE, roleTintForStep, shotModeFields } from '../frames/
 export { RENDER_TTL_MS, pruneRenderRoot };
 import type { Cdp } from '../frames/builder_step_shots.ts';
 import { cameraData } from './camera_data.ts';
-import { chainMemberIndexes, type ChainStep } from '../../core/step-chain.js';
+import { chainMemberIndexes, type ChainStep } from '../sequence/step-chain.ts';
 import { errMsg, sha256 } from './util.ts';
 
 type Json = Record<string, unknown>;
@@ -134,7 +134,7 @@ export function renderJoin(project: Project, id: string, built: RenderBuild, cov
 }
 
 export async function coverBuild<T extends RenderBuild>(built: T, id: string): Promise<T> {
-  const { resolveCoverView, resolveCoverFocus, resolveStepFocus } = await import('../../core/view-link.js');
+  const { resolveCoverView, resolveCoverFocus, resolveStepFocus } = await import('../sequence/view-link.ts');
   const copy = structuredClone(built);
   const seq = copy.doc['seq'] as SeqDoc;
   const rows = seq.steps;
@@ -155,15 +155,15 @@ export async function coverBuild<T extends RenderBuild>(built: T, id: string): P
   return copy;
 }
 
-export const LOADED_SEQUENCE_JS = "(async()=>{const {SEQUENCE_STATE}=await import('./core/state-sequence.js');const {jsonSourceHash}=await import('./core/data-transport.js');const doc=SEQUENCE_STATE.SEQDOC;return {sourceHash:await jsonSourceHash(doc),staticFallback:SEQUENCE_STATE._sequenceStaticFallback===true,rev:doc?doc._rev??null:null};})()";
+export const LOADED_SEQUENCE_JS = "(async()=>{const {GUIDE_STATE}=await import('./core/state-guide.js');const {jsonSourceHash}=await import('./core/data-transport.js');const guide=GUIDE_STATE.GUIDE;return {sourceHash:await jsonSourceHash(guide),staticFallback:GUIDE_STATE._guideStaticFallback===true,rev:guide?guide.rev:null};})()";
 
 export function staleShots(expected: { sequenceSha256: string; graphRev: unknown }, loaded: { sourceHash?: unknown; staticFallback?: unknown; rev?: unknown } | null, where: { join: string; sample: string; step: string }): (Problem & Json) | null {
   if (loaded?.sourceHash === expected.sequenceSha256 && loaded.staticFallback !== true) return null;
   return {
     code: 'STALE_SHOTS', join: where.join, step: where.step, sample: where.sample,
-    message: `the Builder page played ${loaded?.staticFallback === true ? 'the static fallback sequence' : 'another sequence'} (revision ${String(loaded?.rev ?? 'unknown')}), not the guide compiled at revision ${String(expected.graphRev)}: its shots were discarded`,
+    message: `the Builder page played ${loaded?.staticFallback === true ? 'the static fallback guide' : 'another guide'} (revision ${String(loaded?.rev ?? 'unknown')}), not the guide compiled at revision ${String(expected.graphRev)}: its shots were discarded`,
     measured: { sourceHash: loaded?.sourceHash ?? null, rev: loaded?.rev ?? null, staticFallback: loaded?.staticFallback === true }, expected: { sequenceSha256: expected.sequenceSha256, graphRev: expected.graphRev },
-    verify: "GET /load-sequence?dataset=<dataset>&surface=builder on the look's server answers the compiled document and its sourceHash, then look again"
+    verify: "GET /load-sequence?dataset=<dataset> on the look's server answers the published guide and the sourceHash of the compiled one, then look again"
   };
 }
 

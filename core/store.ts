@@ -1,33 +1,20 @@
 import { projectRecords, storedDatasetId } from './project-links.js';
 import { PLAYER_STATE } from './state-player.js';
-import { AUTHORED_STATE } from './state-authored.js';
+import { GUIDE_STATE, pages } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
-import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
-import { at, must } from './checked.js';
+import { must } from './checked.js';
 import { BUNDLE_VERSION, PROGRESS_STORAGE, PROG_KEY, PROG_V, isBuilderDeploy } from './progress-constants.js';
 import { routeConfigCode } from './builder-route.js';
 import { isPhaseName } from './primitives.js';
-import { timelineVisible, type TimelineStep, type TimelineSequence } from './stage-timeline.js';
-import { consumerPreviewVariant, stepAffectsVariant } from './sequence.js';
 import { cfgCode } from './util.js';
 import { singleBuildMatrix } from './build-lanes.js';
-import type { BuildSpec } from './build-resolve.js';
-import type { BuilderRegistryEntry } from './state.js';
+import { readList, type BuildGuide } from './guide.js';
 
 interface ProgressGroupNode { n: number | null; r: number; fp?: string | undefined }
 interface ProgressBuild { tot: number | null; ts: number; groups: Record<string, ProgressGroupNode> }
 interface ProgressStore { v: number; builds: Record<string, ProgressBuild>; stamp?: unknown }
 interface LiveGroup { n: number; fp: string }
-interface LiveTopology {
-  seq: TimelineSequence | null;
-  registry: Map<string, BuilderRegistryEntry> | null;
-  build: BuildSpec | null;
-  key: string;
-  entries: { s: TimelineStep; i: number }[];
-  groups: Record<string, LiveGroup>
-}
 
 const cfgCodeForProgress = () => { try { return cfgCode() || ''; } catch (_) { return ''; } };
 const buildKey = () => {
@@ -46,46 +33,26 @@ const progressKeyReady = () => {
 };
 const progressGroups = (b: ProgressBuild | null | undefined): Record<string, ProgressGroupNode> => b?.groups && typeof b.groups === 'object' ? b.groups : {};
 
-const frozenVisSig = new WeakMap<readonly unknown[], string>();
-function visSig(v: unknown) {
-  if (!Array.isArray(v) || !v.length) return '';
-  const frozen = Object.isFrozen(v), known = frozen ? frozenVisSig.get(v) : undefined;
-  if (known !== undefined) return known;
-  const sig = [...new Set(v.map(String))].sort().join(',');
-  if (frozen) frozenVisSig.set(v, sig);
-  return sig;
-}
+const mix = (h: number, n: number) => Math.imul(h ^ n, 16777619), HASH_START = 2166136261;
 function hashSig(raw: string) {
-  let h = 2166136261;
-  for (let i = 0; i < raw.length; i++) h = Math.imul(h ^ raw.charCodeAt(i), 16777619);
-  return (h >>> 0).toString(36);
+  let h = HASH_START;
+  for (let i = 0; i < raw.length; i++) h = mix(h, raw.charCodeAt(i));
+  return h >>> 0;
 }
 
 export function stagePhase(g: string) {
-  const s = SEQUENCE_STATE.SEQ?.steps?.find(x => groupName(x) === g);
-  return s && isPhaseName(s.phase) ? s.phase : 'Assemble';
+  const phase = GUIDE_STATE.GUIDE?.stages.find(stage => stage.label === g)?.phase;
+  return isPhaseName(phase) ? phase : 'Assemble';
 }
 
-let liveTopologyCache: LiveTopology = { seq: null, registry: null, build: null, key: '', entries: [], groups: {} };
-function liveTopology(): LiveTopology {
-  const seq = SEQUENCE_STATE.SEQ;
-  if (!seq?.steps) return { seq: null, registry: null, build: null, key: '', entries: [], groups: {} };
-  const registry = MODEL_STATE.registry || null;
-  const build = MODEL_STATE.BUILD || null;
-  const vi = consumerPreviewVariant();
-  const key = [buildKey(), SEQUENCE_STATE.seqRev || 0, SEQUENCE_STATE.SEQDOC?._rev || 0, AUTHORED_STATE.AUTHORED?._rev || 0, seq.steps.length, registry?.size || 0, vi].join('|');
-  if (liveTopologyCache.seq === seq && liveTopologyCache.registry === registry && liveTopologyCache.build === build && liveTopologyCache.key === key) return liveTopologyCache;
-  const filter = !!(isBuilderDeploy() && build && registry?.size);
-  const entries = seq.steps.map((s, i) => ({ s, i })).filter(({ s }) => !filter || stepAffectsVariant(s, vi));
-  const working: Record<string, string[]> = {};
-  for (const { s } of entries) {
-    const g = groupName(s);
-    if (!g) continue;
-    (working[g] ??= []).push('s:' + visSig(timelineVisible(seq, s, 'start')) + '|f:' + visSig(timelineVisible(seq, s, 'finish')));
-  }
-  const groups: Record<string, LiveGroup> = {};
-  for (const [g, sigs] of Object.entries(working)) groups[g] = { n: sigs.length, fp: sigs.length ? sigs.length + ':' + hashSig(sigs.join('~')) : '0:0' };
-  return (liveTopologyCache = { seq, registry, build, key, entries, groups });
+let live: { open: BuildGuide | null; groups: Record<string, LiveGroup> } = { open: null, groups: {} };
+export function liveGroups(): Record<string, LiveGroup> {
+  const { OPEN: open } = GUIDE_STATE;
+  if (live.open === open) return live.groups;
+  const parts = open?.guide.parts.map(part => hashSig(JSON.stringify(part))) ?? [], lists = open?.guide.lists.map(list => readList(list).reduce((h, at) => mix(h, parts[at] ?? 0), HASH_START)) ?? [], stages = new Map<string, string[]>();
+  for (const { id, stage: { label }, page: { shows, opens = shows } } of pages()) stages.set(label, [...stages.get(label) ?? [], [id, lists[opens], lists[shows]].join('|')]);
+  live = { open, groups: Object.fromEntries([...stages].map(([g, sigs]) => [g, { n: sigs.length, fp: sigs.length + ':' + hashSig(sigs.join('~')).toString(36) }])) };
+  return live.groups;
 }
 
 const emptyStore = (): ProgressStore => ({ v: PROG_V, builds: {} });
@@ -96,7 +63,7 @@ const progressStorage = (): Storage | null => {
     return null;
   }
 };
-const progressStamp = () => ({ rev: Number((SEQUENCE_STATE.SEQDOC || SEQUENCE_STATE.CONFIGURE_SCENE)?._rev || 0) || 0, bundle: BUNDLE_VERSION });
+const progressStamp = () => ({ rev: Number(GUIDE_STATE.GUIDE?.rev || 0) || 0, bundle: BUNDLE_VERSION });
 
 function migrateStore(raw: unknown): ProgressStore | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -157,10 +124,8 @@ function writeStore(mut: (store: ProgressStore) => void) {
   } catch (_) {}
 }
 
-export const liveGroups = () => liveTopology().groups;
-
 function reconcileBuild(b: ProgressBuild | null | undefined, lg: Record<string, LiveGroup>): ProgressBuild {
-  const liveTot = liveTopology().entries.length;
+  const liveTot = pages().length;
   const out: ProgressBuild = { tot: liveTot, ts: b?.ts || 0, groups: {} };
   if (!b || typeof b !== 'object') return out;
   const stored = progressGroups(b), names = Object.keys(stored);
@@ -193,7 +158,7 @@ export function recordReach(curIdx: number) {
   const n = playSteps.length;
   const k = buildKey();
   const g = PLAYER_STATE.builderPlayGroup;
-  const tot = liveTopology().entries.length;
+  const tot = pages().length;
   const live = liveGroups()[g];
   writeStore(s => {
     const b = (s.builds[k] ??= { tot, ts: 0, groups: {} });
@@ -252,9 +217,3 @@ export function progressSwitchImpact() {
 }
 
 export function switchProgressToCurrentBuild() { try { writeStore(s => { s.builds = {}; }); } catch (_) {} }
-
-export function groupName(s: TimelineStep | null | undefined) {
-  if (s?.group != null && s.group !== '') return s.group;
-  const id = s?.id || '', m = id.match(/^pdf_(.+)_\d+$/) || id.match(/^(.+)_g\d+$/);
-  return m ? at(m, 1).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Steps';
-}

@@ -10,7 +10,7 @@ const { setMatrix, MATRIX_STATE } = await import('./state-matrix.js');
 const { setModel, MODEL_STATE } = await import('./state-model.js');
 const { setProject, PROJECT_STATE } = await import('./state-project.js');
 const { setConfiguration, CONFIGURATION_STATE } = await import('./state-configuration.js');
-const { setSequence } = await import('./state-sequence.js');
+const { setGuide } = await import('./state-guide.js');
 const { setAuthored } = await import('./state-authored.js');
 const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { setPartNames } = await import('./part-names.js');
@@ -23,7 +23,7 @@ const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { gantryBeltAnswer, ensureSizingDocument, registerSizingEngine, setSizingDocument, sizingDocument, syncConfigureSizing } = await import('./configure-sizing.js');
 const { setBuildState } = await import('./boot.js');
-const { datasetRow } = await import('./state-doubles.support.ts');
+const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const { must } = await import('./checked.js');
 import type { MatrixDocument } from './matrix-document.js';
 import type { MemberSlot } from './member-slots.js';
@@ -84,7 +84,7 @@ function openWith(guide: string, { sides: members, pair: rules, config, more = [
   setModel('OCCURRENCE_SLOTS', new Map());
   setModel('OCCURRENCE_SLOT_REP', new Map());
   const list: MemberSlot[] = Object.entries(members).map(([id, side]) => {
-    const ds = datasetRow({ id, project: id, ...(side.generated ? { generated: side.generated as 'frame', derived: { bom: true } } : {}) }), primary = id === guide, sequence = { groups: [{ id: 'out_of_view', cfgExclude: true, members: side.hidden.map(occ => 'occ|' + occ) }, { id: 'unlisted', bomExclude: true, members: (side.unlisted ?? []).map(occ => 'occ|' + occ) }] };
+    const ds = datasetRow({ id, project: id, ...(side.generated ? { generated: side.generated as 'frame', derived: { bom: true } } : {}) }), primary = id === guide, shown = listGuide({ hidden: [{ parts: side.hidden.map(occ => 'occ|' + occ) }], unlisted: (side.unlisted ?? []).map(occ => 'occ|' + occ) });
     if (primary) {
       setProject('projKey', id);
       setProject('dsKey', id);
@@ -92,19 +92,19 @@ function openWith(guide: string, { sides: members, pair: rules, config, more = [
       setBuilderDocs('_deliv', { bom: side.bom });
       setPartNames(side.names);
       setAuthored('AUTHORED', { geometryMeta: side.notes } as never);
-      setSequence('SEQ', sequence as never);
+      setGuide('GUIDE', shown);
     }
     const slot = primary ? playbackSlot() : memberSlot(id, ds), group = new THREE.Group();
     ST.spreadRoot.add(group);
     slot.cells[0] = { group, root: group };
-    if (!primary) Object.assign(slot, { MAT: side.matrix, bom: side.bom, partNames: side.names, geometryMeta: side.notes, sequence, hides: (key: string) => side.hidden.includes(key.slice(4)) });
+    if (!primary) Object.assign(slot, { MAT: side.matrix, bom: side.bom, partNames: side.names, geometryMeta: side.notes, guide: shown });
     for (const [occId, [min, max]] of Object.entries(side.boxes)) {
       const low = new THREE.Vector3(...min), high = new THREE.Vector3(...max), size = high.clone().sub(low), seat = low.add(high).multiplyScalar(0.5);
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial());
       mesh.position.copy(seat);
       mesh.userData = { partKey: 'occ|' + occId, cellVi: 0, seat: seat.clone() };
       group.add(mesh);
-      slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path: side.paths?.[occId] ?? id, vi: 0, members: new Set([0]) });
+      slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path: side.paths?.[occId] ?? id });
     }
     return slot;
   });
@@ -113,7 +113,7 @@ function openWith(guide: string, { sides: members, pair: rules, config, more = [
   const field = must(MATRIX_STATE.MAT?.combination, 'combination').field;
   setConfiguration('treeCfg', Object.fromEntries(Object.entries(config).map(([name, code]) => [name.includes('.') ? field(name) : name, code])));
   setConfiguration('cfgSize', { build_x: 200, build_y: 200 });
-  setBuildState({ config: CONFIGURATION_STATE.treeCfg, variants: new Set([0]), vars: new Set([0]), vkeys: [], rows: [], exclude: new Set(guide === 'carrier' ? ['occ|gone'] : []) });
+  setBuildState({ config: CONFIGURATION_STATE.treeCfg, rows: [], exclude: new Set(guide === 'carrier' ? ['occ|gone'] : []) });
   return (id: string) => must(list.find(slot => slot.ds.id === id), id);
 }
 const centre = (slot: MemberSlot, id: string) => {
@@ -182,7 +182,7 @@ test('a combined build has the same size, parts list and placement whichever of 
     installProjectSelectorHooks(null);
     setPartNames(null);
     setBuilderDocs('_deliv', null);
-    setSequence('SEQ', null);
+    setGuide('GUIDE', null);
     setSlots([playbackSlot()]);
   }
 });
@@ -198,7 +198,7 @@ const reset = () => {
   installProjectSelectorHooks(null);
   setPartNames(null);
   setBuilderDocs('_deliv', null);
-  setSequence('SEQ', null);
+  setGuide('GUIDE', null);
   setSlots([playbackSlot()]);
 };
 
@@ -559,7 +559,7 @@ test('a partner survives a part that spans both ends, stays off the bench, and n
     const tool = new THREE.Mesh(new THREE.BoxGeometry(200, 5, 5), new THREE.MeshBasicMaterial());
     tool.userData = { partKey: 'occ|tool', cellVi: 0, seat: tool.position.clone() };
     must(module.cells[0], 'guide').group.add(tool);
-    module.registry.set('occ|tool', { meshes: [tool], name: 'tool', comp: 'tool', occId: 'tool', path: 'tool', vi: 0, members: new Set([0]), narrationOnly: true, sceneAsset: { descriptor: 'tool' } });
+    module.registry.set('occ|tool', { meshes: [tool], name: 'tool', comp: 'tool', occId: 'tool', path: 'tool', narrationOnly: true, sceneAsset: { descriptor: 'tool' } });
     syncStageMembers();
     assert.equal(carrier.placed, true, 'a tool across both ends stays where it is');
     assert.equal(tool.userData.placedSeat, undefined);

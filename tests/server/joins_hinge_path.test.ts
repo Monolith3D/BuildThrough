@@ -83,12 +83,11 @@ test('an obstruction on the carry between waypoints is met, and the Builder play
 
   globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location;
   globalThis.window = {} as Window & typeof globalThis;
-  const { hydrateTimelineRuntime, sampleTimelineState } = await import('../../core/stage-timeline.js');
+  const { sampleTimelineState } = await import('../../server/sequence/stage-timeline.ts');
   const { model } = hang({ kind: 'path', via: [[0, -80, 30], [0, 0, 30]], open });
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
   const sequence = compiled.doc['seq'] as Parameters<typeof sampleTimelineState>[0];
-  hydrateTimelineRuntime(sequence);
   const steps = required(sequence.steps), keys = steps.map(s => s.key ?? '').filter(k => k.startsWith('js_hang'));
   assert.deepEqual(keys, ['js_hang', 'js_hang_b2', 'js_hang_b3', 'js_hang_b4'], 'four beats of one displayed step');
   assert.deepEqual(keys.slice(1).map(k => required(steps.find(s => s.key === k)).continues), [true, true, true]);

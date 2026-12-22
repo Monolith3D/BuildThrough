@@ -63,14 +63,13 @@ const B = `(?:(?<=${W})(?!${W})|(?<!${W})(?=${W}))`;
 const HUB_TOKEN_PREFIX = 'g' + 'h', RUL = 'rul' + 'ing';
 const globalPattern = (source: string, flags = ''): RegExp => new RegExp(source, 'gu' + flags);
 
-export const AUTHOR_ONLY_CORE_MODULES = ['core/stands-for-lint.js', 'core/carrier-lint.js', 'core/empty-atom-lint.js'] as const;
 export const FORBIDDEN_BUNDLE_EXTS = ['.py', '.bak', '.xlsx', '.md', '.map', '.step', '.stp', '.obj', '.mtl'] as const;
 export const FORBIDDEN_BUNDLE_NAME_SUFFIXES = ['.bak', '.changelog.md', '.test.ts', '.report.json', '_report.json', '-report.json'] as const;
 export const FORBIDDEN_BUNDLE_PATH_PARTS = [
   'pipeline/', 'authoring/', '_design/', '_qa/', 'diagnostics/', '_diagnostics/', 'reports/', '_reports/', 'audit/', '_audit/',
   BUILDER_FILES.transactions, BUILDER_FILES.history, areaFolderRel('authored'), `${PRIVATE_DIR}/`,
 ] as const;
-export const FORBIDDEN_BUNDLE_NAMES = ['studio.html', BUILDER_FILES.localRegistry, ...AUTHOR_ONLY_CORE_MODULES] as const;
+export const FORBIDDEN_BUNDLE_NAMES = ['studio.html', BUILDER_FILES.localRegistry] as const;
 export const FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES = new Set([
   'known-issues.json', 'known_issues.json', 'internal-issues.json', 'internal_issues.json',
   'pipeline-issues.json', 'pipeline_issues.json', 'ui-issues.json', 'ui_issues.json',

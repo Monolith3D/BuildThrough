@@ -44,14 +44,14 @@ test('reused identity does not freeze matrix selection or a generated registry',
   const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
   const {MODEL_STATE,setModel}=await import('./state-model.js');
   const {partial,registryEntries}=await import('./state-doubles.support.ts');
-  const {buildSpecFromMatrix,refreshBuildKeep}=await import('./build-resolve.js');
+  const {buildSpecFromMatrix,refreshedBuild}=await import('./build-resolve.js');
   setMatrix('MAT', partial<import('./build-resolve.js').MatrixDocument>({axes:[{id:'fit',values:[{code:'A'},{code:'B'}]}],rows:[
     {id:'a',source:'A',cells:{fit:{A:'need'}},occurrences:['same.id','a:1']},
     {id:'b',source:'B',cells:{fit:{B:'need'}},occurrences:['sameid','b/2']},
-    {id:'legacy',source:'Legacy',cells:{fit:{A:'need'}}},
+    {id:'drawn',vkey:'generated',cells:{fit:{A:'need'}}},
   ]}));
-  setModel('registry', new Map(registryEntries([['occ|legacy',{members:new Set([2])}]])));
-  setModel('variants', ['A','B','Legacy'].map((vkey,vi)=>({vkey,vi,label:vkey})));
+  setModel('registry', new Map(registryEntries([['frame|post',{}]])));
+  setModel('MANIFEST', {'generated:1':{parts:[]}});
   setModel('smartObjectDescriptors', {descriptors:{}});
   const first=must(buildSpecFromMatrix({fit:'A'}),'the fit A build');
   assert.ok(must(first.keep,'its keep set').has('occ|sameid'));
@@ -65,16 +65,15 @@ test('reused identity does not freeze matrix selection or a generated registry',
   const moved=must(buildSpecFromMatrix({fit:'A'}),'the moved build');
   assert.ok(!must(moved.keep,'its keep set').has('occ|a1'));
   assert.ok(must(moved.exclude,'its exclude set').has('occ|a1'),'in-place selection changes are immediate');
-  MODEL_STATE.registry.set('occ|generated',partial<import('./state.js').BuilderRegistryEntry>({members:new Set([2])}));
-  assert.equal(refreshBuildKeep(moved),true);
-  assert.ok(must(moved.keep,'the refreshed keep set').has('occ|generated'),'generated registry growth refreshes the census');
+  assert.equal(refreshedBuild(moved),moved,'nothing new was drawn');
+  MODEL_STATE.registry.set('frame|rail',partial<import('./state.js').BuilderRegistryEntry>({}));
+  const grown=refreshedBuild(moved);
+  assert.ok(must(grown.keep,'the refreshed keep set').has('frame|rail')&&!must(moved.keep,'its keep set').has('frame|rail'),'a part the generator draws later joins the build');
 
-  const {replacedStaticKeys}=await import('./smart-objects.js');
-  assert.deepEqual(replacedStaticKeys(new Map([[0,partial<import('./smart-objects.js').SmartObjectInstance>({replacesOccurrenceIds:['a.b','ab','with space:2']})]])),['occ|ab','occ|with_space2']);
   const {buildShared}=await import('./loader.js');
   const THREE=await import('three');
   setModel('BUILD', null);ST.spreadRoot=new THREE.Group();
-  const target={registry:new Map(),variants:[],cells:[],VARIANT_INDEX:null,nVar:0,OCCURRENCE_SLOTS:new Map(),OCCURRENCE_SLOT_REP:new Map(),BUILD:null};
-  buildShared([['A',{parts:[{occId:'a.b'},{occId:'with space:2'}]}]],new Map(),target);
+  const target={registry:new Map(),cells:[],OCCURRENCE_SLOTS:new Map(),OCCURRENCE_SLOT_REP:new Map()};
+  buildShared([{occId:'a.b'},{occId:'with space:2'}],new Map(),target);
   assert.deepEqual([...target.registry.keys()],['occ|ab','occ|with_space2'],'loader and build identities agree');
 });

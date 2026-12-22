@@ -262,10 +262,6 @@ test('landing 2: continuous path legs chain, an independent input in the same jo
   // independent input starts a head with its own authored title.
   assert.equal(chain[1]?.title, chain[0]?.title, `titles ${chain.map(s => s.title).join(' | ')}`);
   assert.notEqual(chain[2]?.title, chain[0]?.title, `titles ${chain.map(s => s.title).join(' | ')}`);
-  // The Builder's own chain reading shows it as one step.
-  const { displayedStepIndexes } = await import('../../core/step-chain.js');
-  const at = chain.map(s => steps.indexOf(s));
-  assert.deepEqual(displayedStepIndexes(steps, at), [at[0], at[2]], 'two displayed operations');
   // Each beat is one 500 ms segment.
   const segments = Object.values(doc.seq.stageTimelines as Record<string, Json>).flatMap((st: Json) => st.segments).filter((g: Json) => chain.some(s => s.key === g.stepKey));
   assert.ok(segments.length === 3 && segments.every((g: Json) => g.durationMs === 500 && g.tracks.every((t: Json) => t.durationMs === 500 && t.startMs === 0)));
@@ -436,9 +432,10 @@ test('landing R4: the copies stay out of sight until a later join takes them, th
   const scope = globalThis as { location?: unknown };
   scope.location ??= { search: '', pathname: '/builder.html' };
   const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
+  const { syncCopies } = await import('../../core/copies.js');
   const boot = bootHeadlessBuilder('enclosure', { sequenceDoc: doc, projectDir: FIXTURE_BASE });
-  assert.deepEqual(boot.duplicates.errors, [], 'the Builder renders every copy');
-  assert.equal(boot.duplicates.patterns, patterns.length);
+  assert.deepEqual(syncCopies(), [], 'the Builder renders every copy');
+  assert.equal(boot.guide.copies.length, patterns.length);
 });
 
 test('landing grid: copies lie in the bench plane of the face their unit rests on, and keep the taught view', async () => {

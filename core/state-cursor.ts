@@ -1,8 +1,6 @@
 import { stateOwner } from './state.js';
 
 interface CursorFields {
-  activeStage: 'start' | 'finish';
-  previewVariant: number | null;
   cur: number;
   t: number;
 }

@@ -1,25 +1,9 @@
 import { MODEL_STATE } from './state-model.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
-import { at } from './checked.js';
+import { GUIDE_STATE } from './state-guide.js';
+import type { BuildMove, BuildPage } from './guide.js';
+import { COPY_PREFIX, isCopy } from './copies.js';
 import { calloutPartName, tablePartName } from './part-names.js';
 import { partTypeName } from './util.js';
-import { ancestorsOf } from './instance.js';
-import { stepSetUnitName } from './playback-units.js';
-import { cartAtomsAt, cartCreatedAt, cartIndex } from './carts.js';
-import { inBuild } from './sequence.js';
-import { groupMemberIndex, isNarrationDuplicateTarget, smartObjectTargets, usefulGroupName } from './stage-timeline.js';
-import type { TimelineGroup, TimelineSequence } from './stage-timeline.js';
-import type { BuilderRegistryEntry } from './state.js';
-
-export function functionalGroupLabel(keys: Iterable<string>, groups: TimelineGroup[], ancestorsFor: (key: string) => Iterable<string>): string {
-  const unique = [...new Set([...keys].map(key => at(String(key).split('#'), 0)).filter(Boolean))];
-  if (!unique.length) return '';
-  const byId = new Map(groups.map(group => [group.id, group]));
-  const chains = unique.map(key => [...ancestorsFor(key)].filter(groupId => byId.has(groupId)));
-  if (chains.some(chain => !chain.length)) return '';
-  const shared = at(chains, 0).find(groupId => chains.every(chain => chain.includes(groupId)) && !!usefulGroupName(byId.get(groupId)));
-  return shared ? usefulGroupName(byId.get(shared)) : '';
-}
 
 export function manualNameForComp(comp: string): string {
   const base = String(comp || '').replace(/__.*$/, '').trim();
@@ -27,52 +11,47 @@ export function manualNameForComp(comp: string): string {
 }
 
 export function manualPartName(key: string): string {
-  const entry = MODEL_STATE.registry.get(key), sources = entry?.narrationSourceKeys || [];
-  if (entry && sources.length) {
-    const copied = [...new Set(sources.filter(source => source !== key).map(manualPartName).filter(Boolean))];
-    return copied.length === 1 ? at(copied, 0) : copiedUnitName(entry, sources);
+  const { OPEN: open } = GUIDE_STATE, copy = isCopy(key) ? open?.guide.copies.find(({ id }) => COPY_PREFIX + id === key) : undefined, sources = copy && open ? open.parts(copy.of) : [];
+  if (copy && open && sources.length) {
+    const names = [...new Set(sources.map(manualPartName).filter(Boolean))], stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = stands.length ? stands : sources;
+    return (names.length === 1 ? names[0] : copy.title) || (real.length === 1 ? manualPartName(real[0] as string) : real.length + ' parts');
   }
-  const comp = entry?.sceneAsset ? String(entry.name || '') : (entry?.comp ? String(entry.comp) : '');
-  return manualNameForComp(comp || String(partTypeName(key) || entry?.name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim());
+  const entry = MODEL_STATE.registry.get(key);
+  return manualNameForComp((entry?.sceneAsset ? entry.name : entry?.comp) || String(partTypeName(key) || entry?.name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim());
 }
 
-function copiedUnitName(entry: BuilderRegistryEntry, sources: readonly string[]): string {
-  const seq = SEQUENCE_STATE.SEQ, stage = seq?.stageTimelines?.[String(entry.narrationStageId)];
-  const pattern = stage?.narrationDuplicates?.find(item => item.id === entry.narrationPatternId), standsFor = pattern?.standsFor || [];
-  if (seq && standsFor.length) {
-    const want = new Set(standsFor);
-    const members = groupMemberIndex(seq);
-    const labels = new Set<string>();
-    cartIndex(seq).forEach(cart => {
-      const created = cartCreatedAt(seq, cart.id);
-      if (!created || !cart.label) return;
-      const keys = new Set(cartAtomsAt(seq, cart.id, created).flatMap(atom => members.get(atom) || [atom]));
-      if (keys.size === want.size && [...want].every(key => keys.has(key))) labels.add(String(cart.label));
-    });
-    if (labels.size === 1) return at([...labels], 0);
-  }
-  if (pattern?.sourceTarget === 'stage-built' && stage?.label) return String(stage.label);
-  const real = (standsFor.length ? standsFor : sources).filter(inBuild);
-  return real.length === 1 ? manualPartName(at(real, 0)) : real.length ? real.length + ' parts' : '';
+export const calloutMultiplier = (name: string, count: number): string => count > 1 ? count + 'x ' + name : name;
+const carried = (page: BuildPage, keys: readonly string[]): string[] => keys.filter(key => !isCopy(key) && !page.guide.drawsItself(key));
+
+function writtenName(page: BuildPage, keys: readonly string[]): string | null {
+  const types = [...new Set(keys.map(manualPartName).filter(Boolean))], alike = types.length === 1 ? calloutMultiplier(types[0] as string, keys.length) : null;
+  const mains = new Map<string, Map<string, BuildMove>>();
+  for (const move of page.moves) if (move.owner && move.cart && move.name !== undefined) mains.set(move.owner, (mains.get(move.owner) ?? new Map<string, BuildMove>()).set(JSON.stringify([move.cart, move.name]), move));
+  const own = (move: BuildMove): BuildMove => {
+    const main = types.length > 1 && move.owner && move.name === undefined ? mains.get(move.owner) : undefined, [only] = main?.values() ?? [];
+    return main?.size === 1 && only?.cart && only.name !== undefined ? { ...move, cart: only.cart, name: only.name } : move;
+  };
+  const moves = new Map(keys.map(key => [key, page.movesOf(key).map(own)] as const)), parts = carried(page, keys), owned = parts.length ? parts : [...keys];
+  const said = owned.map(key => moves.get(key)?.find(move => move.name !== undefined));
+  if (said.length && said.every(move => move?.name === '')) return '';
+  const named = keys.map(key => moves.get(key)?.find(move => move.cart && move.name)), first = named[0], sets = page.sets;
+  if (first?.name && !sets.some(set => set.id === first.cart) && named.every(move => move?.cart === first.cart && move?.name === first.name)) return types.length === 1 && !/^\d+x\s/.test(first.name) ? calloutMultiplier(first.name, keys.length) : first.name;
+  if (alike) return alike;
+  const smallest = sets.filter(set => owned.every(key => set.parts.includes(key))).sort((a, b) => a.parts.length - b.parts.length)[0];
+  if (smallest?.name) return smallest.name;
+  const holders = owned.map(key => {
+    const set = sets.find(({ parts: inside }) => inside.includes(key)), move = set ? undefined : moves.get(key)?.find(({ cart }) => cart);
+    return set ? { id: set.id, name: set.name } : move ? { id: move.cart as string, name: move.name ?? '' } : null;
+  }), [holder] = holders;
+  return holder && holders.every(other => other && (other.id === holder.id || (holder.name && other.name === holder.name))) ? holder.name || null : null;
 }
 
-export function calloutMultiplier(name: string, count: number): string {
-  return count > 1 ? count + 'x ' + name : name;
-}
-
-export function builderCalloutName(seq: TimelineSequence | null | undefined, index: number, keys: string[], fallbackIndex?: number): string {
+export function builderCalloutName(page: BuildPage, keys: readonly string[], head: BuildPage = page): string {
   if (!keys.length) return '';
-  const grouped = seq ? (stepSetUnitName(seq, index, keys, manualPartName) ?? (fallbackIndex != null && fallbackIndex !== index ? stepSetUnitName(seq, fallbackIndex, keys, manualPartName) : null)) : null;
-  if (grouped) return grouped;
-  if (grouped === null) {
-    const functional = functionalGroupLabel(keys, seq?.groups || [], ancestorsOf);
-    if (functional) return functional;
-  }
-  const riders = smartObjectTargets(seq);
-  const carried = keys.filter(key => !riders.has(key) && !isNarrationDuplicateTarget(key));
-  const parts = carried.length ? carried : keys;
-  const types = [...new Set(parts.map(manualPartName).filter(Boolean))];
-  if (types.length === 1) return calloutMultiplier(at(types, 0), parts.length);
-  if (!carried.length) return types.length <= 2 ? types.join(' + ') : types.slice(0, 2).join(' + ') + ' + ' + (types.length - 2) + ' more';
+  const written = writtenName(head, keys) ?? (head === page ? null : writtenName(page, keys));
+  if (written) return written;
+  const real = carried(page, keys), parts = real.length ? real : keys, types = [...new Set(parts.map(manualPartName).filter(Boolean))];
+  if (types.length === 1) return calloutMultiplier(types[0] as string, parts.length);
+  if (!real.length) return types.length <= 2 ? types.join(' + ') : types.slice(0, 2).join(' + ') + ' + ' + (types.length - 2) + ' more';
   return parts.length + ' parts';
 }

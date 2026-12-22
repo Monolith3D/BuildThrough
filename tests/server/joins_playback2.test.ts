@@ -120,7 +120,7 @@ test('S6: a continuous operation keys its complete subject once, followers inher
   const [a, b] = built.doc.seq.steps;
   assert.equal(Object.hasOwn(b, 'focus'), false, 'a follower has no new framing boundary');
   assert.equal(Object.hasOwn(b, 'views'), false, 'a follower holds the head orientation');
-  const { resolveStepFocus } = await import('../../core/view-link.ts');
+  const { resolveStepFocus } = await import('../../server/sequence/view-link.ts');
   assert.deepEqual(resolveStepFocus(built.doc.seq.steps, 1), a.focus);
   const segments = built.doc.seq.stageTimelines[a.stageId].segments;
   assert.deepEqual(segments[1].focusEffective, a.focus, 'validators see the resolved focus without an authored key');
@@ -288,7 +288,7 @@ test('the written Builder sequence carries the graph revision it was written fro
   assert.equal(rewritten['sequenceRev'], rev);
   // The Builder's own document rules take it.
   const { pathToFileURL } = await import('node:url');
-  const storage = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../core/sequence-storage.js')).href) as { sequenceDocProblems: (d: unknown) => unknown };
+  const storage = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../server/sequence/validate.ts')).href) as { sequenceDocProblems: (d: unknown) => unknown };
   const problems = storage.sequenceDocProblems(first);
   assert.deepEqual(Array.isArray(problems) ? problems : (problems as Json)['problems'] ?? [], []);
 });
