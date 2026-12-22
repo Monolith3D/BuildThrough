@@ -3,11 +3,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildOverrideToken } from '../../core/build-lanes.js';
 import { contextGenerator } from '../../core/project-plugins.js';
-import type { GizmoFace } from '../../core/gizmo-views.ts';
+import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
 import '../builder_contexts.ts';
 import { at as elemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
-import { effectiveView, viewRotation } from './camera_check.ts';
+import { effectiveView } from './camera_check.ts';
 import { cleanDisplayName, displayCase, singularName } from './copy.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
 import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, playedOperations, stepAdmission } from './guide.ts';
@@ -1825,7 +1825,7 @@ export function layoutCopyGrids(doc: Json, layouts: readonly CopyLayoutEntry[], 
     else {
       const index = steps.findIndex(st => st['key'] === entry.step);
       const view = index < 0 ? null : effectiveView(steps, index);
-      if (view?.r?.length === 4) q = viewRotation(view);
+      if (view?.r?.length === 4) q = viewTurn(view);
     }
     const laid = entry.layout.authored ?? (q ? copyGridFor(entry.layout, entry.copies, q) : null);
     const grid: CopyGrid = laid ?? entry.grid;

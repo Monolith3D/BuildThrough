@@ -7,7 +7,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { checkCameras, checkFocusShown, checkMotion, checkTiming, checkChapters, checkOffsets, checkVisibility, checkCopy, gateContext, gateGuide, GATE_RULES, gizmoViews, guideOwnerRoot, ratchetGate } from '../../server/joins/gate.ts';
+import { checkCameras, checkFocusShown, checkMotion, checkTiming, checkChapters, checkOffsets, checkVisibility, checkCopy, gateContext, gateGuide, GATE_RULES, guideOwnerRoot, ratchetGate } from '../../server/joins/gate.ts';
+import { gizmoView, gizmoViews, viewTurn } from '../../core/gizmo-views.ts';
+import { cameraInside } from '../../server/joins/camera_check.ts';
+import { builderCamera } from '../../server/joins/framing.ts';
 import type { Graph } from '../../server/joins/model.ts';
 import { SCOPE_BASELINE_FORMAT, computeSpatialScope, diffBaselineSamples, graphDiff, parseScope, readScopeBaseline, sampleSig } from '../../server/joins/scope.ts';
 import { referencesOf } from '../../server/joins/vars.ts';
@@ -91,6 +94,62 @@ test('cameras: declared ground replaces world up, invalid faces fail and top vie
   f.steps[0]!.views[0].ground.face='SIDEWAYS';
   assert.ok(checkCameras(f.context()).some(p=>p.code==='GROUND_FACE_INVALID'));
   assert.ok(gizmoViews().length>=104);
+});
+
+test('cameras: gizmo membership and flipped views share core/gizmo-views without false passes or false positives', () => {
+  // Every canonical gizmo view across all six grounds passes VIEW_NOT_GIZMO without false positives.
+  for (const v of gizmoViews()) {
+    const f = fixture();
+    must(f.steps[0], 'step').views = { 0: { r: [...v.r] } };
+    assert.deepEqual(checkCameras(f.context()).filter(p => p.code === 'VIEW_NOT_GIZMO'), [], v.name);
+  }
+  // A 3-decimal rounded unit view within norm slack and name tolerance passes without false positives.
+  const rounded = fixture();
+  must(rounded.steps[0], 'step').views = { 0: { r: [0, 0, 0, 0.9994] } };
+  assert.deepEqual(checkCameras(rounded.context()), []);
+  // A 2.4-degree off-axis quaternion previously accepted by the removed duplicate snap generator fails on step and cover views.
+  const bogus = [-0.209114, 0.181556, 0.465873, 0.8404];
+  const badStep = fixture();
+  must(badStep.steps[0], 'step').views = { 0: { r: bogus } };
+  assert.ok(checkCameras(badStep.context()).some(p => p.code === 'VIEW_NOT_GIZMO' && p.field === 'views.0'));
+  for (const badCover of [bogus, [0, 0, 0, 0], [0, 0, 0, 2]]) {
+    const coverCase = fixture();
+    must(coverCase.steps[0], 'step').cover = { views: { 0: { r: badCover } } };
+    assert.ok(checkCameras(coverCase.context()).some(p => p.code === 'VIEW_NOT_GIZMO' && p.field === 'cover.views.0'), JSON.stringify(badCover));
+  }
+  // Flipped views follow the real scene-space turn (FRONT+TOP flipped becomes FRONT+BOTTOM@R180, and FRONT+BOTTOM@R180 flipped becomes FRONT+TOP).
+  const frontTop = must(gizmoView('FRONT+TOP'), 'FRONT+TOP');
+  const frontBottomFlipped = must(gizmoView('FRONT+BOTTOM@R180'), 'FRONT+BOTTOM@R180');
+  const upsideDown = fixture();
+  must(upsideDown.steps[0], 'step').views = { 0: { r: [...frontTop], f: 1, ground: { face: 'BOTTOM', reason: 'The body stands on its base' } } };
+  const upsideDownCodes = new Set(checkCameras(upsideDown.context()).map(p => p.code));
+  assert.ok(upsideDownCodes.has('GROUND_VIEW_INVALID') && upsideDownCodes.has('VIEW_BELOW_BENCH'), JSON.stringify([...upsideDownCodes]));
+  const uprightFlipped = fixture();
+  must(uprightFlipped.steps[0], 'step').views = { 0: { r: [...frontBottomFlipped], f: 1, ground: { face: 'BOTTOM', reason: 'The body stands on its base' } } };
+  assert.deepEqual(checkCameras(uprightFlipped.context()), []);
+  // cameraInside uses the same scene-space flipped turn so it catches true camera-in-part hits and avoids false positives.
+  const boxOf = (c: readonly [number, number, number], half: number) => ({ min: [c[0] - half, c[1] - half, c[2] - half] as [number, number, number], max: [c[0] + half, c[1] + half, c[2] + half] as [number, number, number] });
+  const focusBox = boxOf([0, 0, 0], 10);
+  const focusCorners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? 10 : -10, i & 2 ? 10 : -10, i & 4 ? 10 : -10] as [number, number, number]);
+  const trueCam = must(builderCamera(focusCorners, viewTurn({ r: frontTop, f: 1 }), 0.2), 'true flipped camera').camera;
+  const wrongCam = must(builderCamera(focusCorners, must(gizmoView('BACK+TOP'), 'BACK+TOP'), 0.2), 'wrong Y-flip camera').camera;
+  const insideAt = (obstacleCenter: readonly [number, number, number]) => {
+    const f = fixture();
+    must(f.steps[0], 'step').views = { 0: { r: [...frontTop], f: 1, z: 0.2 } };
+    must(f.steps[0], 'step').focus = ['occ|a'];
+    (f.stage as { initial: { visible: string[] } }).initial.visible = ['occ|a', 'occ|obs'];
+    const seats = new Map([
+      ['a', { box: focusBox, world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] }],
+      ['b', { box: boxOf([5, 0, 0], 2), world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] }],
+      ['obs', { box: boxOf(obstacleCenter, 12), world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] }],
+    ]);
+    const sm = must(f.model.samples[0], 'sample');
+    sm.sample.occIds = new Set(['a', 'b', 'obs']);
+    (sm.sample as unknown as { seat: (id: string) => unknown }).seat = (id: string) => seats.get(id);
+    return cameraInside(f.doc, f.model);
+  };
+  assert.ok(insideAt(trueCam).some(hit => hit.part === 'occ|obs'), 'catches an obstacle at the true flipped camera position');
+  assert.deepEqual(insideAt(wrongCam), [], 'does not falsely flag an obstacle at the wrong Y-flip camera position');
 });
 
 test('cameras: a declared bench is never seen from below it, a view without a declared ground is not judged', () => {
@@ -623,6 +682,15 @@ test('gateGuide respects onlyJoins and onlySamples without missing in-scope fail
   assert.ok(inScope.failures.some(p => p.code === 'RESULT_SPLIT'), 'in-scope failure is caught');
   const outScope = gateGuide(f.doc, f.graph, { model: f.model, support: f.support, onlyJoins: new Set(['other']), onlySamples: new Set([must(f.model.samples[0], 'sample').sample.key]) });
   assert.ok(!outScope.failures.some(p => p.code === 'RESULT_SPLIT'), 'out-of-scope join is skipped');
+  // Camera checks also preserve full vs scoped join coverage for the consolidated gizmo-view rule.
+  const cam = fixture();
+  must(cam.steps[0], 'step').views = { 0: { r: [-0.209114, 0.181556, 0.465873, 0.8404] } };
+  const camIn = gateGuide(cam.doc, cam.graph, { model: cam.model, support: cam.support, onlyJoins: new Set(['fit']) });
+  const camOut = gateGuide(cam.doc, cam.graph, { model: cam.model, support: cam.support, onlyJoins: new Set(['other']) });
+  const camFull = gateGuide(cam.doc, cam.graph, { model: cam.model, support: cam.support });
+  assert.ok(camIn.failures.some(p => p.code === 'VIEW_NOT_GIZMO'), 'in-scope camera failure is caught');
+  assert.ok(!camOut.failures.some(p => p.code === 'VIEW_NOT_GIZMO'), 'out-of-scope camera failure is skipped');
+  assert.ok(camFull.failures.some(p => p.code === 'VIEW_NOT_GIZMO'), 'full gate catches the camera failure');
 });
 
 interface PatchTestHarness {
@@ -1503,4 +1571,36 @@ test('openFailuresOf maps step copy offences via where.step to their join withou
   const guideOffence = { code: 'COPY_INVALID', where: { path: 'seq.title' } };
   const openGuide = openFailuresOf(project, g, [[guideOffence]], new Map([['js_fit_q_b2', 'fit_q']]));
   assert.equal(openGuide.global, true);
+});
+
+test('op gate preserves full vs scoped camera coverage for consolidated gizmo-view validation', async () => {
+  const h = createPatchParityHarness();
+  try {
+    const bogus = [-0.209114, 0.181556, 0.465873, 0.8404] as [number, number, number, number];
+    const seeded = commitGraph(h.dataset, h.rev(), g => ({
+      ...g,
+      presentation: {
+        ...g.presentation,
+        steps: {
+          ...g.presentation.steps,
+          far_mount: { ...g.presentation.steps?.['far_mount'], camera: { view: { r: bogus }, reason: 'Legacy stored turn' } },
+        },
+      },
+    }), { op: 'fixture', reason: 'Seed stored off-axis view on far_mount.' });
+    const fullFirst = await h.run({ op: 'gate', scope: 'full' });
+    assert.equal(scopeOfAnswer(fullFirst)['mode'], 'full');
+    const gateFails = (a: unknown): { code: string; step: string | null }[] => (dig(a, 'gate', 'first') as { code: string; step: string | null }[] | undefined) ?? [];
+    assert.ok(gateFails(fullFirst).some(f => f.code === 'VIEW_NOT_GIZMO' && f.step === 'js_far_mount'), JSON.stringify(gateFails(fullFirst)));
+    editBaseline(h.dataset, clearFailures);
+    assert.equal((await h.run({ op: 'set-text', id: 'mount', title: 'Seat the bracket', expectedRev: seeded.rev, reason: 'Edit unrelated join' })).ok, true);
+    const scoped = await h.run({ op: 'gate' });
+    assert.equal(scopeOfAnswer(scoped)['mode'], 'scoped', JSON.stringify(scopeOfAnswer(scoped)));
+    assert.ok(!(scopeOfAnswer(scoped)['joins'] as string[]).includes('far_mount'));
+    assert.ok(!gateFails(scoped).some(f => f.code === 'VIEW_NOT_GIZMO' && f.step === 'js_far_mount'), 'out-of-scope join is skipped in scoped gate');
+    const fullAgain = await h.run({ op: 'gate', scope: 'full' });
+    assert.equal(scopeOfAnswer(fullAgain)['mode'], 'full');
+    assert.ok(gateFails(fullAgain).some(f => f.code === 'VIEW_NOT_GIZMO' && f.step === 'js_far_mount'), 'full gate still catches out-of-scope VIEW_NOT_GIZMO');
+  } finally {
+    h.close();
+  }
 });

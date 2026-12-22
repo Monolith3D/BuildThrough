@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { type BuildConfig, type BuildMatrix, buildOverrideTokenMatches, selectBuildOverrideToken } from '../../core/build-lanes.js';
 import { setEntryAtoms } from '../../core/carts.js';
-import { type GizmoFace, type Quat, GIZMO_CAMERA, GIZMO_FACES, coverViewName, groundUp, qangle, qaxis, qmul, qrotate, viewLevel } from '../../core/gizmo-views.ts';
+import { type GizmoFace, type Quat, GIZMO_FACES, coverViewName, gizmoViewName, viewLevel, viewTurn } from '../../core/gizmo-views.ts';
 import { type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep, type TimelineTrack, groupMemberIndex, narrationDuplicatePattern, sampleTimelineState, segmentSetMembers, timelineRecordTracks, visitTimelineStages } from '../../core/stage-timeline.js';
 import { isContextGeneratorKind } from '../../core/project-plugins.js';
 import type { CameraView } from '../../core/view-link.js';
@@ -29,7 +29,7 @@ import { readGraphFile } from './store.ts';
 import { Snapshot } from './timeline.ts';
 import { addTo, errMsg, into, looseFastener, memoWeak, pushTo, sha256 } from './util.ts';
 import { resolveMechanics } from './vars.ts';
-import { type Vec3, cross, dot, len, sub, unit } from './vec.ts';
+import type { Vec3 } from './vec.ts';
 const { resolveCoverView, resolveStepFocus, resolveStepViewDetails } = await import('../../core/view-link.js');
 
 interface GuideDocument {
@@ -277,59 +277,8 @@ const recordInSample = (c: GateContext, r: TimelineRecord, sm: SampleModel): boo
   return !idx.known.has(r.segment.stepKey) || !!idx.samples.get(sm.sample.label)?.has(r.segment.stepKey);
 };
 
-const ISO: Vec3 = GIZMO_CAMERA;
-const RIGHT = unit(cross([0, 1, 0], ISO));
-const UP = unit(cross(ISO, RIGHT));
 const IDENTITY: Quat = [0, 0, 0, 1];
 const FACE_NAMES = new Set<string>(GIZMO_FACES.map(f => f.label));
-const qUnit = (q: number[]): Quat => q.map(v => v / Math.hypot(...q)) as Quat;
-const screenProj = (q: Quat, v: Vec3): Vec3 => {
-  const r = qrotate(q, v);
-  return sub(r, ISO.map(x => x * dot(r, ISO)) as Vec3);
-};
-const screenAngle = (p: Vec3): number => Math.atan2(dot(p, RIGHT), dot(p, UP)) * 180 / Math.PI;
-function snap(direction: Vec3, vertical: Vec3 = [0, 1, 0]): Quat {
-  const d = unit(direction);
-  const w = 1 + dot(d, ISO);
-  const q = w < 1e-8 ? qUnit([-d[1], d[0], 0, 0]) : qUnit([...cross(d, ISO), w]);
-  const pv = screenProj(q, vertical);
-  let t: number | null = len(pv) < 0.05 ? null : screenAngle(pv);
-  if (t === null) for (let best = -Infinity, i = 0, axes: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]; i < axes.length; i++) {
-    const p = screenProj(q, axes[i] as Vec3), score = dot(p, UP) / len(p);
-    if (score > best) {
-      best = score;
-      t = screenAngle(p);
-    }
-  }
-  return qUnit(qmul(qaxis(ISO, (t ?? 0) * Math.PI / 180), q));
-}
-let callable: Quat[] | null = null;
-export function gizmoViews(): Quat[] {
-  if (callable) return callable;
-  const seeds: Quat[] = [IDENTITY];
-  for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) if (x || y || z) {
-    const d = unit([x, y, z]);
-    const theta = Number((Math.atan2(d[0], d[2]) * 180 / Math.PI).toFixed(1)) * Math.PI / 180;
-    const phi = Math.max(0.5, Math.min(179.5, Number((Math.acos(d[1]) * 180 / Math.PI).toFixed(1)))) * Math.PI / 180;
-    const dir: Vec3 = [Math.sin(phi) * Math.sin(theta), Math.cos(phi), Math.sin(phi) * Math.cos(theta)];
-    for (const face of GIZMO_FACES) seeds.push(snap(dir, groundUp(face.label)));
-  }
-  const rotations = [IDENTITY];
-  const hash = (q: Quat): string => {
-    const s = (q.find(x => Math.abs(x) > 1e-6) ?? 1) < 0 ? -1 : 1;
-    return q.map(x => Math.round(x * s * 1e5)).join(',');
-  };
-  const seen = new Set([hash(IDENTITY)]);
-  for (let i = 0; i < rotations.length; i++) for (const a of [RIGHT, UP, ISO]) {
-    const q = qUnit(qmul(qaxis(a, Math.PI / 2), rotations[i] as Quat)), k = hash(q);
-    if (!seen.has(k)) {
-      seen.add(k);
-      rotations.push(q);
-    }
-    if (rotations.length > 24) throw new Error('Gizmo quarter-turn group exceeded 24 rotations');
-  }
-  return callable = seeds.flatMap(q => rotations.map(r => qUnit(qmul(r, q))));
-}
 export const viewOf = (c: GateContext, index: number, variant: string): CameraView | null => effectiveView(c.steps, index, variant);
 
 function checkCameraClear(c: GateContext): GateFailure[] {
@@ -363,15 +312,18 @@ export function checkFocusShown(c: GateContext): GateFailure[] {
   return failures;
 }
 
-const viewQuat = (v: { r: number[]; f?: number | boolean }): Quat => {
-  const q = qUnit(v.r);
-  return v.f ? qmul(q, [0, 1, 0, 0]) : q;
+const validUnitQuat = (r: unknown): r is Quat => {
+  if (!Array.isArray(r) || r.length !== 4) return false;
+  const [x, y, z, w] = r as readonly unknown[];
+  return typeof x === 'number' && typeof y === 'number' && typeof z === 'number' && typeof w === 'number'
+    && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && Number.isFinite(w)
+    && Math.abs(Math.hypot(x, y, z, w) - 1) <= 0.001;
 };
 const gizmoTurnCache = new Map<string, boolean>();
 const isGizmoTurn = (q: Quat): boolean => {
   const key = `${q[0]},${q[1]},${q[2]},${q[3]}`, hit = gizmoTurnCache.get(key);
   if (hit !== undefined) return hit;
-  const ok = gizmoViews().some(p => qangle(p, q) <= 0.51);
+  const ok = gizmoViewName(q) !== null;
   if (gizmoTurnCache.size > 4096) gizmoTurnCache.clear();
   gizmoTurnCache.set(key, ok);
   return ok;
@@ -415,22 +367,22 @@ export function checkCameras(c: GateContext): GateFailure[] {
     const index = c.stepIndex.get(r.segment.stepKey) ?? -1;
     for (const variant of variants) {
       const v = viewOf(c, index, variant);
-      if (!v || !Array.isArray(v.r) || v.r.length !== 4 || !v.r.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)) || Math.abs(Math.hypot(...v.r) - 1) > 0.001) {
+      if (!v || !validUnitQuat(v.r)) {
         camFail('VIEW_MISSING_OR_INVALID', `Step has no effective unit view for variant ${variant}`, r, `views.${variant}`);
         continue;
       }
-      const q = viewQuat(v);
+      const q = viewTurn(v);
       const ck = `${index}|${variant}`;
       const coverView = coversSeen.has(ck) ? null : asView(c.steps[index]?.cover?.views?.[variant]);
       coversSeen.add(ck);
       if (!isGizmoTurn(q)) camFail('VIEW_NOT_GIZMO', 'The effective view is outside cube, home, tip, spin and roll states', r, `views.${variant}`);
-      if (coverView && Array.isArray(coverView.r) && coverView.r.length === 4 && !isGizmoTurn(viewQuat(coverView))) camFail('VIEW_NOT_GIZMO', 'The cover view is outside cube, home, tip, spin and roll states', r, `cover.views.${variant}`);
+      if (coverView && Array.isArray(coverView.r) && coverView.r.length === 4 && (!validUnitQuat(coverView.r) || !isGizmoTurn(viewTurn(coverView)))) camFail('VIEW_NOT_GIZMO', 'The cover view is outside cube, home, tip, spin and roll states', r, `cover.views.${variant}`);
       if (v.ground && !FACE_NAMES.has(v.ground.face)) {
         camFail('GROUND_FACE_INVALID', 'The declared ground is not a gizmo face', r);
         continue;
       }
       const benchAt = v.ground && benchUp(v.ground.face as GizmoFace);
-      if (benchAt && fromBelowBench(v.r, v.f ? [-benchAt[0], benchAt[1], -benchAt[2]] : benchAt)) camFail('VIEW_BELOW_BENCH', `The view looks at work resting on its ${v.ground?.face} face from below the bench`, r, `views.${variant}`);
+      if (benchAt && fromBelowBench(q, benchAt)) camFail('VIEW_BELOW_BENCH', `The view looks at work resting on its ${v.ground?.face} face from below the bench`, r, `views.${variant}`);
       if (v.ground && !v.ground.reason?.trim() && !groundReason(r, v.ground.face)) camFail('GROUND_REASON_MISSING', 'A ground declared at a camera change needs its physical reason', r, `views.${variant}.ground.reason`);
       const level = viewLevel(q, (v.ground?.face ?? 'BOTTOM') as GizmoFace, 1);
       if ((v.ground || !frame.size || r.finish.visible.some(k => frame.has(k))) && !level.exempt && !level.level) camFail(v.ground ? 'GROUND_VIEW_INVALID' : 'VIEW_TILTED', `Screen up differs from ${v.ground?.face ?? 'model up'} by ${level.tiltDeg.toFixed(2)} degrees`, r, `views.${variant}`);
