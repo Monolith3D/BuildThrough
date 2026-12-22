@@ -34,7 +34,7 @@ test('the pure rule: released stages stay, unreleased ones are hidden behind one
   const settings={stageReleases:{alpha:{on:true,also:true}},
     unreleasedParts:{alpha:['occ|dropped'], other:'junk'}};
   assert.deepEqual(unreleasedParts(settings,'other'), [], 'a malformed list asks nothing');
-  const view=(stages: string[], parts: string[]=[])=>stageReleaseView(settings,'alpha',stages,part=>parts.includes(String(part)));
+  const view=(stages: string[], parts: string[]=[])=>stageReleaseView(settings,'alpha',stages,part=>typeof part==='string'&&parts.includes(part));
   // A local page reading as a visitor holds the new stage itself.
   assert.deepEqual(view(['on','also']), {hidden:new Set(), comingSoon:false}, 'a build that never reaches the new stage misses nothing');
   assert.deepEqual(view(['on','new','also']), {hidden:new Set(['new']), comingSoon:true}, 'one that does ends on coming soon');
