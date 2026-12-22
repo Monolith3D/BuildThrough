@@ -238,8 +238,9 @@ test('a repeated assembly whose body differs per build is copied once, with what
     box: { min: at.map((v, i) => v - numAt(size, i) / 2) as Vec3, max: at.map((v, i) => v + numAt(size, i) / 2) as Vec3 } });
   const list = [0, 1].flatMap(i => [part(`small${i}`, 'small motor', [i * 200, 0, 0], [36, 36, 20]), part(`large${i}`, 'large motor', [i * 200, 0, 0], [42, 42, 20]), part(`worm${i}`, 'worm', [i * 200, 0, 15], [8, 8, 10])]);
   const occ = new Map(list.map(o => [o.occId, o]));
-  const samples = ['small', 'large'].map((motor): Sample => ({ key: `motor=${motor}`, params: { motor }, family: `motor=${motor}`, label: motor, code: motor, evaluation: `motor=${motor}`, occIds: new Set([`${motor}0`, `${motor}1`, 'worm0', 'worm1']), seatsHash: motor, stored: true, seat: (id: string) => occ.get(id) }));
-  const project = { ...design([]), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'motor', values: ['small', 'large'] }], dimensions: [], source: 'matrix' } } as unknown as Project;
+  const builds = ['a', 'b'].flatMap(cover => ['small', 'large'].map(motor => ({ motor, cover, key: `motor=${motor}|cover=${cover}` })));
+  const samples = builds.map(({ motor, cover, key }): Sample => ({ key, params: { motor, cover }, family: key, label: key, code: key, evaluation: key, occIds: new Set([`${motor}0`, `${motor}1`, 'worm0', 'worm1']), seatsHash: key, stored: true, seat: (id: string) => occ.get(id) }));
+  const project = { ...design([]), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'motor', values: ['small', 'large'] }, { id: 'cover', values: ['a', 'b'] }], dimensions: [], source: 'matrix' } } as unknown as Project;
   const graph: Graph = emptyGraph('rails'), problems: Problem[] = [];
   graph.joins = [must(normalizeJoin({ id: 'drive', name: 'Drive', chapter: 'Drives', base: { part: { occ: ['small0', 'large0', 'small1', 'large1'] } }, inputs: [{ part: { name: 'worm' }, how: { kind: 'place', dir: '-z', distance: 20 } }] }, problems), 'join')];
   graph.presentation = { steps: { drive: normalizeStepPresentation({ title: 'Mount the worm', copies: 'Repeat for the second drive' }, 'drive', problems) } };

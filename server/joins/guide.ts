@@ -348,7 +348,7 @@ export interface CopyPattern {
   destinations?: { source: string; target: string }[];
   name?: string;
   layout?: CopyLayout;
-  uses?: { sm: SampleModel; source: readonly string[] }[]
+  uses?: { sm: SampleModel; source: readonly string[]; key: string }[]
 }
 export interface CopyLayout {
   axes: [Vec3, Vec3];
@@ -369,12 +369,12 @@ interface CopyGeom {
   types: string
 }
 const rotKeys = new WeakMap<object, string>();
-function sharesUnit(pattern: CopyPattern, sm: SampleModel, source: readonly string[]): boolean {
+function sharesUnit(pattern: CopyPattern, sm: SampleModel, source: readonly string[], key: string): boolean {
   const uses = pattern.uses ?? [];
   const extra = (from: readonly string[], held: readonly string[]): string[] => from.filter(p => !held.includes(p));
   return uses.some(u => source.some(p => u.source.includes(p))) && uses.every(u => {
     const added = extra(source, u.source), missing = extra(u.source, source);
-    return added.length + missing.length > 0 && !added.some(p => u.sm.sample.occIds.has(p)) && !missing.some(p => sm.sample.occIds.has(p));
+    return (added.length + missing.length > 0 || u.key === key) && !added.some(p => u.sm.sample.occIds.has(p)) && !missing.some(p => sm.sample.occIds.has(p));
   });
 }
 function widenLayout(layout: CopyLayout, other: CopyLayout): CopyLayout {
@@ -429,7 +429,7 @@ function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Rep
   });
   const byKey = into(byStage, stageId, () => new Map<string, CopyPattern>());
   const key = `${step.key}|${r.kind}|${copies}|${geom.shape}|${geom.types}`;
-  const shared = r.kind === 'grid' && !byKey.has(key) ? [...byKey.values()].find(p => p.createdAtStepKey === step.key && p.copies === copies && sharesUnit(p, sm, r.source)) : undefined;
+  const shared = r.kind === 'grid' && !byKey.has(key) ? [...byKey.values()].find(p => p.createdAtStepKey === step.key && p.copies === copies && sharesUnit(p, sm, r.source, key)) : undefined;
   if (shared?.layout && geom.layout && !shared.layout.authored) {
     const layout = shared.layout = widenLayout(shared.layout, geom.layout);
     const along = (axis: Vec3, by: number): Vec3 => axis.map(v => r1(v * by) + 0) as Vec3;
@@ -446,7 +446,7 @@ function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Rep
     const name = r.kind === 'grid' ? bodyName(sm, r.of, step.join, model.walk) : pres.labels?.[String(sm.nodes.get(step.join)?.instances.find(i => i.id === r.of)?.arrivals.find(a => r.source.includes(a.occ[0] ?? ''))?.input ?? -1)];
     if (name) pattern.name = singularName(name);
   }
-  if (r.kind === 'grid') (pattern.uses ??= []).push({ sm, source: r.source });
+  if (r.kind === 'grid') (pattern.uses ??= []).push({ sm, source: r.source, key });
   for (const p of r.source) pattern.sources.add(occurrenceTarget(p));
   for (const p of r.standsFor) if (sm.sample.occIds.has(p)) pattern.standsFor.add(occurrenceTarget(p));
   if (pattern.destinations) for (const [source, target] of r.seats ?? []) if (!pattern.destinations.some(d => d.target === occurrenceTarget(target))) pattern.destinations.push({ source: occurrenceTarget(source), target: occurrenceTarget(target) });
