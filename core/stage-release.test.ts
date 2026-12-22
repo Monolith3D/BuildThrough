@@ -19,6 +19,7 @@ globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({ok:false})})
 
 const { setSettings }=await import('./state-settings.js');
 const { normalizeBuilderSettingsDoc }=await import('./builder-settings.js');
+const { guidePartlyWithheld, stageWithheldForBuild, surfacePathWithheld }=await import('./phase-surfaces.js');
 const { currentStageReleaseView, isStageReleased, stageReleaseView, unreleasedStageGates }=await import('./stage-release.js');
 
 const input=(target: string): StepAdmissionInput=>({motionTargets:[target],workTargets:[target],introductionTargets:[],firstVisible:[],faceHighlights:[],scopedOperations:[]});
@@ -37,7 +38,7 @@ test('the pure rule: released stages stay, unreleased and changed ones are hidde
     unreleasedStageGates:{alpha:{reach:[input('occ|dropped')], hold:{also:[input('occ|changed')]}}, other:'junk'}};
   assert.deepEqual(unreleasedStageGates(settings,'other'), {reach:[], hold:{}}, 'malformed gates ask nothing');
   const steps=[step('s1','on'), step('s2','new'), step('s3','also')];
-  const view=(keys: string[], held=steps)=>stageReleaseView(settings,'alpha',{steps:held, admits:s=>keys.includes(String(s.key)), admitsInput:i=>keys.some(key=>i.workTargets.includes(key))});
+  const view=(keys: string[], held=steps)=>stageReleaseView(settings,'alpha',{steps:held, released:id=>isStageReleased('alpha',id,settings), admits:s=>keys.includes(String(s.key)), admitsInput:i=>keys.some(key=>i.workTargets.includes(key))});
   // A local page reading as a visitor holds the new stage itself.
   assert.deepEqual([...view(['s1','s3']).hidden], ['new']);
   assert.equal(view(['s1','s3']).comingSoon, false, 'a build that never reaches the new stage misses nothing');
@@ -59,4 +60,19 @@ test('a local Builder shows every stage', ()=>{
       assert.equal(view.hidden.size+Number(view.comingSoon), 0, hostname+': nothing is left out');
     }
   }finally{ globalThis.location=saved; }
+});
+
+test('a stage released for one choice opens there while the rest of that guide stays withheld', ()=>{
+  const settings=normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null,
+    withheldSurfacePaths:{alpha:{'builder.stage-preview':{finish:['raw','oiled']}}},
+    stageReleases:{alpha:{a:true,b:{finish:['oiled']},c:{},d:{finish:'oiled'},e:['oiled']}}});
+  assert.deepEqual(settings.stageReleases, {alpha:{a:true,b:{finish:['oiled']}}}, 'a reload keeps field values, not malformed ones');
+  const open=(finish: string)=>['a','b'].filter(id=>!stageWithheldForBuild(settings,'alpha',id,{finish}));
+  const whole=(finish: string)=>surfacePathWithheld(settings,'builder.stage-preview','alpha',{finish});
+  assert.deepEqual([open('painted'), whole('painted'), guidePartlyWithheld(settings,'alpha',{finish:'painted'})], [['a','b'], false, false], 'an open guide shows every released stage');
+  assert.deepEqual([open('oiled'), whole('oiled'), guidePartlyWithheld(settings,'alpha',{finish:'oiled'})], [['b'], false, true]);
+  assert.deepEqual([open('raw'), whole('raw'), guidePartlyWithheld(settings,'alpha',{finish:'raw'})], [[], true, false]);
+  const view=(finish: string)=>stageReleaseView(settings,'alpha',{steps:[step('s1','a'),step('s2','b')], released:id=>!stageWithheldForBuild(settings,'alpha',id,{finish}), admits:()=>true, admitsInput:()=>false});
+  assert.deepEqual(view('oiled'), {hidden:new Set(['a']), comingSoon:true});
+  assert.deepEqual(view('painted'), {hidden:new Set(), comingSoon:false});
 });

@@ -82,16 +82,29 @@ export function isPhaseSurfaceUnlisted(surfaceId: string, projectKey = '') {
   if (isLocalReview()) return false;
   return asRecord(asRecord(SETTINGS_STATE.BUILDER_SETTINGS?.unlistedSurfaces)?.[projectKey])?.[surfaceId] === true;
 }
-export const isPhaseSurfaceWithheldForBuild = (surfaceId: string, projectKey: string, config: Record<string, unknown> | null | undefined) =>
+export const isPhaseSurfaceWithheldForBuild = (surfaceId: string, projectKey: string, config: BuildChoices) =>
   !localPathsShown() && surfacePathWithheld(SETTINGS_STATE.BUILDER_SETTINGS, surfaceId, projectKey, config);
-export function surfacePathWithheld(settings: unknown, surfaceId: string, projectKey: string, config: Record<string, unknown> | null | undefined): boolean {
-  if (!config || typeof config !== 'object') return false;
-  const axes = asRecord(asRecord(asRecord(asRecord(settings)?.withheldSurfacePaths)?.[projectKey])?.[surfaceId]);
-  return !!axes && Object.keys(axes).some(axisId => {
+type BuildChoices = Record<string, unknown> | null | undefined;
+const STAGES_SURFACE = 'builder.stage-preview';
+function choicesNameBuild(choices: unknown, config: BuildChoices): boolean {
+  const axes = asRecord(choices);
+  if (!axes || !config || typeof config !== 'object') return false;
+  return Object.keys(axes).some(axisId => {
     const codes = axes[axisId], code = config[axisId];
     return Array.isArray(codes) && code != null && codes.some(entry => typeof entry === 'string' && entry === String(code));
   });
 }
+const surfaceRuleNamesBuild = (settings: unknown, surfaceId: string, projectKey: string, config: BuildChoices): boolean =>
+  choicesNameBuild(asRecord(asRecord(asRecord(settings)?.withheldSurfacePaths)?.[projectKey])?.[surfaceId], config);
+const stageEntries = (settings: unknown, projectKey: string): Record<string, unknown> => asRecord(asRecord(asRecord(settings)?.stageReleases)?.[projectKey]) ?? {};
+
+export const surfacePathWithheld = (settings: unknown, surfaceId: string, projectKey: string, config: BuildChoices): boolean =>
+  surfaceRuleNamesBuild(settings, surfaceId, projectKey, config)
+  && !(surfaceId === STAGES_SURFACE && Object.values(stageEntries(settings, projectKey)).some(entry => choicesNameBuild(entry, config)));
+export const guidePartlyWithheld = (settings: unknown, projectKey: string, config: BuildChoices): boolean =>
+  surfaceRuleNamesBuild(settings, STAGES_SURFACE, projectKey, config) && !surfacePathWithheld(settings, STAGES_SURFACE, projectKey, config);
+export const stageWithheldForBuild = (settings: unknown, projectKey: string, stageId: string, config: BuildChoices): boolean =>
+  surfaceRuleNamesBuild(settings, STAGES_SURFACE, projectKey, config) && !choicesNameBuild(stageEntries(settings, projectKey)[stageId], config);
 export const currentProjectKey = () => String(PROJECT_STATE.projKey || PROJECT_STATE.DS?.project || PROJECT_STATE.dsKey || '');
 export const isPhaseSurfaceAvailable = (surfaceId: string, projectKey = currentProjectKey()) =>
   !!phaseSurfaceById(surfaceId) && (isLocalReview() || isPhaseSurfaceEnabled(surfaceId, projectKey));

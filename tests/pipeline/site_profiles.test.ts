@@ -184,6 +184,9 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
     assert.deepEqual(wildcard['stageReleases'], { widget: { first: true, second: true } }, '"*" applies across unlisted projects while per-project "released" overrides it');
     const wildcardAll = siteSettings({ ...profile, switches: { ...profile.switches, stageReleases: { '*': 'all' } } }, folders);
     assert.deepEqual(wildcardAll['stageReleases'], { widget: { first: true, second: true }, gadget: { first: true, second: true } }, '"*" ships every project\'s stages');
+    const choice = path.join(folders[0] as string, 'project.json'), doc = JSON.parse(fs.readFileSync(choice, 'utf8')) as { settings: Dict };
+    fs.writeFileSync(choice, JSON.stringify({ ...doc, settings: { ...doc.settings, stageReleases: { first: { size: ['S'] } } } }));
+    assert.deepEqual(siteSettings(profile, folders)['stageReleases'], { widget: { first: { size: ['S'] }, second: true } }, '"all" keeps a stage\'s release by choice');
     const trackedPath = path.join(ROOT, 'variants', '_settings', 'builder.json');
     const expectedRev = fs.existsSync(trackedPath) ? (JSON.parse(fs.readFileSync(trackedPath, 'utf8')) as Dict)['_rev'] : 0;
     assert.equal(settings['_rev'], expectedRev, 'the Builder\'s own settings underneath');

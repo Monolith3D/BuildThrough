@@ -59,7 +59,7 @@ function bundleJson(logical: string): unknown {
   const file = [dataId?.files[logical] ? resolve(root, builderDataAssets.address(logical, dataId.files[logical])) : null, runtimeId?.files[logical] ? resolve(root, builderRuntimeAssets.prefix(runtimeId) + logical) : null, resolve(root, logical)].find((item): item is string => item !== null && existsSync(item));
   return file ? JSON.parse(readFileSync(file, 'utf8')) as unknown : null;
 }
-const bundleSettings = bundleJson(BUILDER_FILES.settings) as { withheldSurfacePaths?: Record<string, Record<string, Record<string, string[]>>> } | null;
+const bundleSettings = bundleJson(BUILDER_FILES.settings) as { withheldSurfacePaths?: Record<string, Record<string, Record<string, string[]>>>; stageReleases?: Record<string, Record<string, Record<string, string[]>>> } | null;
 const bundleRegistry = bundleJson(BUILDER_FILES.registry) as { datasets?: Record<string, { project?: string }> } | null;
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const receipt: JourneyReceipt = {
@@ -288,7 +288,8 @@ try {
           await tile('.soontile').or(switchBuild).waitFor();
           if (await switchBuild.isVisible()) await switchBuild.click();
         }, () => tile('.soontile').waitFor());
-        assert.equal(await tile('.stagetile').count(), 0);
+        const released = Object.values(bundleSettings?.stageReleases?.[project] ?? {}).filter(choices => choices[axisKey]?.includes(code)).length;
+        assert(await tile('.stagetile').count() <= released, `${label} must show only the stages released for it`);
         if (await tile('.delivtile').count() > 0) {
           await route(datasetId, `${label} BOM`, () => tile('.delivtile').click(), bomLoaded);
           await p.waitForFunction(() => {

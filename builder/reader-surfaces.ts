@@ -149,6 +149,7 @@ export interface ReaderContext {
   setProjectJourney: (active: string) => void;
   phaseIntro: (phase: string, fallback: string) => string;
   stageRuns: () => StageRun[];
+  builtRuns: () => StageRun[];
   histPush: (view: RoutedView, opts?: HistoryOptions) => void;
   gotoProjects: () => void;
   applyView: (requested: RoutedView) => void;
@@ -353,17 +354,17 @@ function syncBuildUrlDefault(): void {
   } catch (_) {}
 }
 
-let stageRunsMemo: { sequence: unknown; registry: unknown; build: unknown; seqRev: number; vi: number; hidden: Set<string>; runs: StageRun[] } | null = null;
-function stageRuns(): StageRun[] {
+let stageRunsMemo: { sequence: unknown; registry: unknown; build: unknown; seqRev: number; vi: number; hidden: Set<string>; built: StageRun[]; shown: StageRun[] } | null = null;
+function runsForBuild(): { built: StageRun[]; shown: StageRun[] } {
   const runs: StageRun[] = [], sequence = SEQUENCE_STATE.SEQ;
-  if (!sequence || !Array.isArray(sequence.steps)) return runs;
+  if (!sequence || !Array.isArray(sequence.steps)) return { built: runs, shown: runs };
   const vi = activePreviewVariant();
   const registry = MODEL_STATE.registry;
   const build = activeBuild();
   const seqRev = SEQUENCE_STATE.seqRev || 0;
   const hidden = currentStageReleaseView(String(PROJECT_STATE.projKey || '')).hidden;
   const memo = stageRunsMemo;
-  if (memo && memo.sequence === sequence && memo.registry === registry && memo.build === build && memo.seqRev === seqRev && memo.vi === vi && memo.hidden === hidden) return memo.runs;
+  if (memo && memo.sequence === sequence && memo.registry === registry && memo.build === build && memo.seqRev === seqRev && memo.vi === vi && memo.hidden === hidden) return memo;
   let prevG: string | null = null;
   sequence.steps.forEach((s: TimelineStep, i: number) => {
     const g = groupName(s);
@@ -373,10 +374,13 @@ function stageRuns(): StageRun[] {
     for (let j = i; j < sequence.steps.length && groupName(sequence.steps[j]) === g; j++)
       if (stepAffectsVariant(at(sequence.steps, j), vi)) members.push(j);
     const steps = displayedStepIndexes(sequence.steps, members);
-    if (steps.length && !hidden.has(String(s.stageId || ''))) runs.push({ id: String(s.stageId || g), g, start: at(steps, 0), end: at(members, members.length - 1), steps, members });
+    if (steps.length) runs.push({ id: String(s.stageId || g), g, start: at(steps, 0), end: at(members, members.length - 1), steps, members });
   });
-  return (stageRunsMemo = { sequence, registry, build, seqRev, vi, hidden, runs }).runs;
+  stageRunsMemo = { sequence, registry, build, seqRev, vi, hidden, built: runs, shown: runs.filter(run => !hidden.has(run.id)) };
+  return stageRunsMemo;
 }
+const stageRuns = (): StageRun[] => runsForBuild().shown;
+const builtRuns = (): StageRun[] => runsForBuild().built;
 
 const stageSlugOf = (run: StageRun): string => uniqueStageSlugs(stageRuns().map(r => r.g)).get(run.g) || '';
 function runForRouteStage(token: string): StageRun | null {
@@ -864,7 +868,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb,
     captureBuildThumb, setDocTitle, syncBuildUrl, buildName, projectLabel, onFilesSection, onBuilderEscape, onDeliverablesEscape,
     packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild,
-    hasProjectConfig, currentProjectSurfaceIds, setProjectJourney, phaseIntro, stageRuns, histPush, gotoProjects, applyView,
+    hasProjectConfig, currentProjectSurfaceIds, setProjectJourney, phaseIntro, stageRuns, builtRuns, histPush, gotoProjects, applyView,
     guideTileState, enterGuide, primerAvailable, introductionGuides, introductionListed, enterIntroduction,
   } as ReaderContext;
   const api = {

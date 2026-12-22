@@ -43,8 +43,9 @@ export async function readerBuild(base: string): Promise<ReaderBuild> {
   const { MATRIX_STATE } = await import(base + 'core/state-matrix.js') as typeof import('../../core/state-matrix.ts');
   const { CONFIGURATION_STATE } = await import(base + 'core/state-configuration.js') as typeof import('../../core/state-configuration.ts');
   const { SEQUENCE_STATE } = await import(base + 'core/state-sequence.js') as typeof import('../../core/state-sequence.ts');
-  const steps = SEQUENCE_STATE.SEQ?.steps ?? [];
-  return { code: configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg), steps: readerSurfaces.buildMembers().map(i => String(steps[i]?.key ?? '')) };
+  const { currentStageReleaseView } = await import(base + 'core/stage-release.js') as typeof import('../../core/stage-release.ts');
+  const steps = SEQUENCE_STATE.SEQ?.steps ?? [], { hidden } = currentStageReleaseView();
+  return { code: configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg), steps: readerSurfaces.buildMembers().filter(i => !hidden.has(String(steps[i]?.stageId || ''))).map(i => String(steps[i]?.key ?? '')) };
 }
 
 export async function playStage(base: string, hash: string, times: number[]): Promise<PlayedStep[] | null> {

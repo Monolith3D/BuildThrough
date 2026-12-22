@@ -22,7 +22,8 @@ import { isNarrationDuplicateTarget, timelineVisible } from '../core/stage-timel
 import { persistReconcile, progForBuild, resumeFrom, stagePhase } from '../core/store.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { LOCKED_LABEL, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
-import { projectSurfacePhase } from '../core/phase-surfaces.js';
+import { guidePartlyWithheld, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { SETTINGS_STATE } from '../core/state-settings.js';
 import { showLoadingOverlay } from '../core/status-chrome.js';
 import { hideLoadOverlayAfterSettled } from '../core/boot.js';
 import { esc, listPhrase } from '../core/util.js';
@@ -247,7 +248,7 @@ export function createStagesScreen(R: ReaderContext) {
   const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb,
     setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables,
     pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds, setProjectJourney,
-    phaseIntro, stageRuns, histPush, gotoProjects, applyView } = R;
+    phaseIntro, stageRuns, builtRuns, histPush, gotoProjects, applyView } = R;
 
   const collapsedParts = partCollapse();
   let thumbCoverWait: Promise<void> | null = null;
@@ -258,7 +259,7 @@ export function createStagesScreen(R: ReaderContext) {
   };
   const thumbsSettled = (): Promise<void> => thumbCoverWait || Promise.resolve();
   const exitBuilder = (): void => { exitSurface('builder'); };
-  const buildMembers = (): number[] => stageRuns().flatMap(run => run.members.slice());
+  const buildMembers = (): number[] => builtRuns().flatMap(run => run.members.slice());
   const currentTreeFailure = (): string => {
     if (treeFailure && treeFailure.dataset !== PROJECT_STATE.DS) treeFailure = null;
     return treeFailure ? treeFailure.reason : '';
@@ -308,7 +309,7 @@ export function createStagesScreen(R: ReaderContext) {
     const n = steps.length;
     const sub = at(sequence.steps, i).title || '';
     const th = ctx.thumbs[g];
-    const runs = stageRuns();
+    const runs = builtRuns();
     const atRun = runs.findIndex(r => r.g === run.g && r.start === run.start);
     const bomed = !!(BUILDER_DOCS_STATE._deliv?.bom as { occurrences?: unknown } | undefined)?.occurrences;
     const priorVis = new Set(runs.slice(0, Math.max(0, atRun)).flatMap(e => timelineVisible(sequence, at(sequence.steps, e.end), 'finish')));
@@ -341,9 +342,8 @@ export function createStagesScreen(R: ReaderContext) {
   }
 
   const stageMembersBefore = (group: string): number[] => {
-    const runs = stageRuns();
-    const idx = runs.findIndex(r => r.g === group);
-    return idx < 0 ? [] : runs.slice(0, idx).flatMap(r => r.members.slice());
+    const run = stageRuns().find(r => r.g === group);
+    return run ? builtRuns().filter(r => r.start < run.start).flatMap(r => r.members.slice()) : [];
   };
   function currentStageNumber(): number {
     if (!SURFACES_STATE.builderPreview) return 0;
@@ -528,7 +528,7 @@ export function createStagesScreen(R: ReaderContext) {
     });
     if (currentStageReleaseView(String(PROJECT_STATE.projKey || '')).comingSoon) {
       allDone = false;
-      stageHost().appendChild(soonTileEl());
+      stageHost().appendChild(soonTileEl(!guidePartlyWithheld(SETTINGS_STATE.BUILDER_SETTINGS, String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg)));
     }
     if (guidePart && !guideBody && rowsOf(guidePart).length) partSection(guidePart);
     (parts || []).filter(p => p !== guidePart).forEach(part => {

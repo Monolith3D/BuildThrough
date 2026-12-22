@@ -14,7 +14,7 @@ stubPageAddress('?builder=1', '/builder.html');
 const [
   { bootHeadlessBuilder }, { SEQUENCE_STATE }, { MODEL_STATE }, { stepAffectsVariant, consumerPreviewVariant, inBuildFor },
   { timelineRecord, timelineRecordBridgeTracks, timelineRecordTracks }, { displayedStepIndexes, stepChainAdmissionErrors },
-  { surfacePathWithheld }, { partsFromMotionTargets },
+  { stageWithheldForBuild, surfacePathWithheld }, { partsFromMotionTargets },
 ] = await Promise.all([
   import('../server/frames/headless_builder.ts'), import('../core/state-sequence.js'), import('../core/state-model.js'),
   import('../core/sequence.js'), import('../core/stage-timeline.js'), import('../core/step-chain.js'),
@@ -59,7 +59,7 @@ export function stageAdmissionReport(project: string, boot: ReturnType<typeof bo
       const displayed = displayedStepIndexes(steps, admittedIndexes).length;
       row.stages[stageId] = { applies, admitted: admittedIndexes.length, displayed };
       if (applies && displayed === 0) {
-        const severity = row.withheld ? 'WARN' : 'ERROR', k = `${severity}|${stageId}`;
+        const severity = stageWithheldForBuild(boot.settings, project, stageId, config) ? 'WARN' : 'ERROR', k = `${severity}|${stageId}`;
         if (severity === 'ERROR') errors++; else warnings++;
         const entry = folded.get(k) ?? { severity, stageId, stage: label(stageId), codes: [] };
         entry.codes.push(code);

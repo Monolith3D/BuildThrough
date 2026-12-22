@@ -1997,14 +1997,16 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
     const registry = registryWithPartNames(scopedRegistry(selectedRegistry(dsreg.loadTrackedRegistry(), datasets, includeDisabled, settings), includeDisabled, settings, flags));
     const bundleSettings = themeSettings(builderSettings(registry, settings, flags), pack);
-    const stageRelease = includeDisabled ? builderStageRelease.keepEveryStage() : await builderStageRelease.prepareStageRelease(builderStageRelease.stageReleaseSources(
+    const stageSources = builderStageRelease.stageReleaseSources(
       objectKeys(registry.datasets).map(id => {
         const row = datasetRow(registry, id);
         const paths = packagerHooks.datasetPaths(id, registry);
         return { project: projectOf(id, row), seq: String(row.seq), sequencePath: sourceFile(packagerConfig.ROOT, bundlePath(id, row, 'sequence')), matrixPath: paths.matrix, manifestPath: paths.manifest };
-      })), settings);
+      }));
+    const stageRelease = includeDisabled ? builderStageRelease.keepEveryStage(builderStageRelease.stageChoices(stageSources, settings)) : await builderStageRelease.prepareStageRelease(stageSources, settings);
     builderStageRelease.applyToBundleSettings(bundleSettings, stageRelease);
     for (const line of builderStageRelease.releaseReport(stageRelease)) say(`  stage left out: ${line}`);
+    for (const line of builderStageRelease.choiceReport(stageRelease)) say(`  stage released by choice: ${line}. The bundle holds its data for everyone`);
     const projects = [...new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))))].sort(compareCodePoints);
     const pages = options.pages ? downloadPageProjects(options.pages) : [];
     const pageRows = pages.map(project => {

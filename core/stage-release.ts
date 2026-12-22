@@ -1,8 +1,9 @@
 import { SETTINGS_STATE } from './state-settings.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE } from './state-model.js';
+import { CONFIGURATION_STATE } from './state-configuration.js';
 import { asRecord } from './doc-check.js';
-import { currentProjectKey } from './phase-surfaces.js';
+import { currentProjectKey, stageWithheldForBuild } from './phase-surfaces.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
 import { activeBuild, consumerPreviewVariant, stepAdmissionAffectsVariant, stepAffectsVariant } from './sequence.js';
 import type { StepAdmissionInput } from './step-admission.js';
@@ -11,13 +12,16 @@ import type { TimelineStep } from './stage-timeline.js';
 export interface StageGates { reach: StepAdmissionInput[]; hold: Record<string, StepAdmissionInput[]> }
 interface StageReachInputs {
   steps: readonly TimelineStep[];
+  released: (stageId: string) => boolean;
   admits: (step: TimelineStep) => boolean;
   admitsInput: (input: StepAdmissionInput) => boolean
 }
 interface StageReleaseView { hidden: Set<string>; comingSoon: boolean }
 
-export const isStageReleased = (projectKey: string, stageId: string, settings: unknown = SETTINGS_STATE.BUILDER_SETTINGS): boolean =>
-  asRecord(asRecord(asRecord(settings)?.stageReleases)?.[projectKey])?.[stageId] === true;
+export const isStageReleased = (projectKey: string, stageId: string, settings: unknown = SETTINGS_STATE.BUILDER_SETTINGS): boolean => {
+  const entry = asRecord(asRecord(asRecord(settings)?.stageReleases)?.[projectKey])?.[stageId];
+  return entry === true || !!asRecord(entry);
+};
 
 const admissionInput = (value: unknown): value is StepAdmissionInput => {
   const record = asRecord(value);
@@ -40,7 +44,7 @@ export function stageReleaseView(settings: unknown, projectKey: string, inputs: 
     if (!stageId) continue;
     if (!seen.has(stageId)) {
       seen.add(stageId);
-      if (!isStageReleased(projectKey, stageId, settings)) hidden.add(stageId);
+      if (!inputs.released(stageId)) hidden.add(stageId);
     }
     if (!comingSoon && hidden.has(stageId) && inputs.admits(step)) comingSoon = true;
   }
@@ -64,10 +68,12 @@ export function currentStageReleaseView(projectKey: string = currentProjectKey()
   const registry = MODEL_STATE.registry;
   const build = activeBuild();
   const seqRev = SEQUENCE_STATE.seqRev || 0;
-  const key = projectKey + '\n' + JSON.stringify(asRecord(asRecord(settings)?.stageReleases)?.[projectKey] ?? null) + '\n' + String(isLocalReview());
+  const local = isLocalReview(), config = CONFIGURATION_STATE.treeCfg;
+  const key = projectKey + '\n' + JSON.stringify([asRecord(asRecord(settings)?.stageReleases)?.[projectKey] ?? null, config ?? null]) + '\n' + String(local);
   if (memo && memo.key === key && memo.settings === settings && memo.sequence === sequence && memo.registry === registry && memo.build === build && memo.seqRev === seqRev && memo.vi === vi) return memo.value;
   const value = stageReleaseView(settings, projectKey, {
-    steps: isLocalReview() && Array.isArray(sequence?.steps) ? sequence.steps : [],
+    steps: Array.isArray(sequence?.steps) ? sequence.steps : [],
+    released: stageId => (!local || isStageReleased(projectKey, stageId, settings)) && !stageWithheldForBuild(settings, projectKey, stageId, config),
     admits: step => stepAffectsVariant(step, vi), admitsInput: input => stepAdmissionAffectsVariant(input, vi)
   });
   memo = { key, settings, sequence, registry, build, seqRev, vi, value };

@@ -21,6 +21,7 @@ import { applyConsumerState } from './consumer-player.js';
 import { activeBuild, stepAffectsVariant } from './sequence.js';
 import { chainCameraIndex } from './step-chain.js';
 import { groupName } from './store.js';
+import { currentStageReleaseView } from './stage-release.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { paintRenderOverThumbnailBackdrop } from './thumb-backdrop.js';
 import { createThumbCaptureTarget, type ThumbCaptureTarget } from './thumb-target.js';
@@ -112,6 +113,7 @@ function storeCovers(key: string, thumbs: Record<string, string>): void {
 function stageJobs(vi: number) {
   const jobs: ThumbnailJob[] = [], steps = SEQUENCE_STATE.SEQ?.steps;
   if (!steps) return jobs;
+  const { hidden } = currentStageReleaseView();
   for (let i = 0; i < steps.length;) {
     const g = groupName(at(steps, i)), applicable: number[] = [];
     let j = i;
@@ -119,7 +121,7 @@ function stageJobs(vi: number) {
       if (stepAffectsVariant(at(steps, j), vi)) applicable.push(j);
       j++;
     }
-    if (applicable.length) {
+    if (applicable.length && !hidden.has(String(at(steps, i).stageId || ''))) {
       const thumb = applicable.find(index => at(steps, index).isStageThumbnail);
       jobs.push({ g, end: at(applicable, applicable.length - 1), thumbnail: thumb ?? -1 });
     }

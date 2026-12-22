@@ -228,7 +228,8 @@ export function siteSettings(profile: Profile, folders: readonly string[]): Row 
     const seqFile = path.join(project.folder, folderFile('sequence') as string);
     if (!fs.existsSync(seqFile)) continue;
     const seq = readJson(seqFile) as { seq?: { stageOrder?: string[] } };
-    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, true])) };
+    const own = (settings['stageReleases'] as Record<string, Row> | undefined)?.[name];
+    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, isObject(own?.[s]) ? own[s] : true])) };
   }
   if (profile.projectOrder?.length) settings['projectOrder'] = [...profile.projectOrder];
   return settings;

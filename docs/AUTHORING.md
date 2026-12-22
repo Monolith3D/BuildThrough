@@ -113,6 +113,7 @@ A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg 
 ## Released guides
 
 - Released output is protected, not joins. Compare against live output or its approved pin. Differences stop the batch: keep both and report.
+- `stageReleases` ships a stage: `true` shows it wherever the guide is shown. `{ "finish": ["oiled"] }` also shows it to builds whose guide `withheldSurfacePaths` withholds. Hidden stages are still in the bundle.
 - Keep released cameras explicit and shared, and released turns as stored. Never alter ground or pose to match a released view.
 
 ## Collaboration and faults

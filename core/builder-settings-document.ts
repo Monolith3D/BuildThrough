@@ -1,5 +1,6 @@
 import type { ProjectLink } from './dataset-schema.js';
 type BoolMap = Record<string, boolean>;
+type StageRelease = boolean | Record<string, string[]>;
 export interface BuilderSettingsDocument {
   version: number;
   pageLinks?: ProjectLink[];
@@ -10,7 +11,7 @@ export interface BuilderSettingsDocument {
   withheldSurfacePaths?: Record<string, Record<string, Record<string, unknown>>>;
   unlistedSurfaces?: unknown;
   projectsHome?: unknown;
-  stageReleases?: Record<string, BoolMap>;
+  stageReleases?: Record<string, Record<string, StageRelease>>;
   unreleasedStageGates?: unknown;
   projectPresentation?: Record<string, Record<string, unknown>>;
 }
@@ -64,7 +65,7 @@ export function normalizeBuilderSettingsDoc(doc: unknown): BuilderSettingsDocume
   out._rev = Number.isInteger(out._rev) ? out._rev : 0;
   out.projectAvailability = cleanBoolMap(out.projectAvailability);
   out.phaseSurfaces = cleanNestedBoolMap(out.phaseSurfaces);
-  if (out.stageReleases !== undefined) out.stageReleases = cleanNestedBoolMap(out.stageReleases);
+  if (out.stageReleases !== undefined) out.stageReleases = cleanStageReleases(out.stageReleases);
   out.cfgCameraDir = cleanDir(out.cfgCameraDir);
   return out;
 }
@@ -78,3 +79,16 @@ export function cleanNestedBoolMap(v: unknown, validKey = keyOk, ops: SettingsMa
   });
   return out;
 }
+
+function cleanStageReleases(v: unknown): Record<string, Record<string, StageRelease>> {
+  const out: Record<string, Record<string, StageRelease>> = {};
+  if (isRecord(v)) for (const [project, stages] of Object.entries(v)) {
+    if (!keyOk(project) || !isRecord(stages)) continue;
+    const clean = Object.entries(stages).filter((e): e is [string, StageRelease] => keyOk(e[0]) && (typeof e[1] === 'boolean' || isStageChoices(e[1])));
+    if (clean.length) out[project] = Object.fromEntries(clean);
+  }
+  return out;
+}
+
+export const isStageChoices = (v: unknown): v is Record<string, string[]> => isRecord(v) && Object.keys(v).length > 0
+  && Object.values(v).every(codes => Array.isArray(codes) && codes.length > 0 && codes.every(code => typeof code === 'string'));

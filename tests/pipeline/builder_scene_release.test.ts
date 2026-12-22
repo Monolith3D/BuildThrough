@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import { keepEveryStage, prepareStageRelease, withholdStages } from '../../pipeline/builder_stage_release.ts';
+import { applyToBundleSettings, choiceReport, keepEveryStage, prepareStageRelease, stageChoices, withholdStages } from '../../pipeline/builder_stage_release.ts';
 import { sequenceDocProblems } from '../../core/sequence-storage.ts';
 import { projectSceneAssets } from '../../server/scene_assets.ts';
 import { parse } from '../../server/storage_json.ts';
@@ -162,12 +162,13 @@ test('scene files left out are not read or required while the files to copy are 
   } finally { fs.rmSync(bare, { recursive: true, force: true }); }
 });
 
+const seg = (stepKey: string) => ({
+  kind: 'step', stepKey, durationMs: 500, tracks: [],
+  visibility: { reveal: [], hide: [] }, focusEffective: [], behaviors: {},
+  bridgeBefore: { kind: 'bridge', durationMs: 0, visibility: { reveal: [], hide: [] }, tracks: [] },
+});
+
 test('withholding stages prunes seq.authority.stages so partial and full stage withholding remain valid', async () => {
-  const seg = (stepKey: string) => ({
-    kind: 'step', stepKey, durationMs: 500, tracks: [],
-    visibility: { reveal: [], hide: [] }, focusEffective: [], behaviors: {},
-    bridgeBefore: { kind: 'bridge', durationMs: 0, visibility: { reveal: [], hide: [] }, tracks: [] },
-  });
   const base = sequence({ a: { segments: [seg('a1')] }, b: { segments: [seg('b1')] } }, {
     authority: { version: 1, authoring: 'sequence', joinGraphRev: 7, stages: { a: { joinGraphRev: 7 }, b: { joinGraphRev: 7 } } },
   });
@@ -184,4 +185,24 @@ test('withholding stages prunes seq.authority.stages so partial and full stage w
     manifestText: fs.readFileSync(path.join(folder('sample'), 'manifest.json'), 'utf8'),
   }], { stageReleases: {} });
   assert.deepEqual(release.withheld.get('sample'), ['a', 'b'], 'prepareStageRelease accepts full withholding on an authoritative sequence');
+});
+
+test('a stage released by choice ships with its rule, and a rule that names nothing real is refused', async () => {
+  const doc = { version: 2, _rev: 1, format: 'monolith-sequence-doc-v2', dataset: 'sample', seq: sequence({ a: { segments: [seg('a1')] }, b: { segments: [seg('b1')] }, c: { segments: [seg('c1')] } }).seq };
+  const source = {
+    project: 'sample', seq: 'sample', sequenceText: JSON.stringify(doc),
+    matrixText: JSON.stringify({ axes: [{ id: 'finish', values: [{ code: 'raw' }, { code: 'oiled' }, { code: 'painted' }] }], rows: [] }),
+    manifestText: fs.readFileSync(path.join(folder('sample'), 'manifest.json'), 'utf8'),
+  };
+  const settings = (stages: Record<string, unknown>) => ({ withheldSurfacePaths: { sample: { 'builder.stage-preview': { finish: ['raw', 'oiled'] } } }, stageReleases: { sample: stages } });
+  const release = await prepareStageRelease([source], settings({ a: true, b: { finish: ['oiled'] } }));
+  assert.deepEqual(release.withheld.get('sample'), ['c'], 'a stage released for nobody still stays out of the bundle');
+  assert.deepEqual(applyToBundleSettings({ stageReleases: { sample: { a: true } } }, release).stageReleases, { sample: { b: { finish: ['oiled'] } } }, 'the reader gets the rule and nothing else');
+  assert.deepEqual(choiceReport(release), ['sample: b also opens where the guide is withheld, for finish oiled']);
+  assert.equal('stageReleases' in applyToBundleSettings({ stageReleases: { sample: { a: true } } }, await prepareStageRelease([source], settings({ a: true, b: true, c: true }))), false, 'plain switches leave the bundle settings as they were');
+  for (const [stages, reason] of [
+    [{ z: { finish: ['oiled'] } }, /stageReleases\.sample\.z: the guide has no such stage/], [{ b: { colour: ['oiled'] } }, /no option field colour/],
+    [{ b: { finish: ['waxed'] } }, /finish has no value waxed/], [{ b: { finish: ['painted'] } }, /not withheld for finish painted.*Use true/],
+    [{ b: { finish: [] } }, /must be true, false or option fields/], [{ b: ['oiled'] }, /must be true, false or option fields/],
+  ] as const) assert.throws(() => stageChoices([source], settings(stages)), reason);
 });
