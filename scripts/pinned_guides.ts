@@ -309,6 +309,9 @@ export function comparePlayed(anchor: Anchor, pin: PlayedPages, now: PlayedPages
     .map(({ approved, codes, detail }) => ({ approved, lines: [`${detail[0]}: in ${codes.length} build${codes.length > 1 ? 's' : ''}, such as ${codes[0]}`, ...detail.slice(1).map(line => `  ${line}`)] }));
 }
 
+export const stagesAfter = (anchor: Anchor, pinned: boolean, stages: readonly string[] | null): string[] | undefined =>
+  stages && (anchor.approvedStages || !pinned) ? [...new Set([...anchor.approvedStages ?? [], ...stages])] : anchor.approvedStages;
+
 export function approveStages(pin: PlayedPin, now: PlayedPin, stages: readonly string[]): PlayedPin {
   const pages: Page[] = [], places = new Map<string, number>(), builds: Record<string, number[]> = {};
   for (const code of Object.keys(now.builds)) {
@@ -552,7 +555,7 @@ export function main(argv: string[]): number {
         const latest = readPins(file) ?? pins, kept = latest.played?.[name];
         const recorded: PlayedPin = { head, ...now };
         for (const stage of stages ?? []) if (!now.pages.some(p => p.stage === stage)) throw new Error(`${name}: no build plays a stage named "${stage}"`);
-        const saved = anchor.approvedStages && stages ? [...new Set([...anchor.approvedStages, ...stages])] : anchor.approvedStages;
+        const saved = stagesAfter(anchor, !!kept, stages);
         latest.anchors[name] = saved ? { ...anchor, approvedStages: saved } : anchor;
         latest.played = { ...latest.played, [name]: stages && kept ? approveStages(kept, recorded, stages) : recorded };
         fs.writeFileSync(file, pinsText(latest));

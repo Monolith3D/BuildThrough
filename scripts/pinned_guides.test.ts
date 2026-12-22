@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { approveStages, compareGuide, comparePlayed, firstJsonDifference, main, pinOf, pinsText, projectFoldersAt, readPins, type PlayedPin } from './pinned_guides.ts';
-import type { Page, PageDetail, Pose } from './played_cameras.ts';
+import { approveStages, stagesAfter, compareGuide, comparePlayed, firstJsonDifference, main, pinOf, pinsText, projectFoldersAt, readPins, type PlayedPin } from './pinned_guides.ts';
+import { partsChange, type Page, type PageDetail, type Pose } from './played_cameras.ts';
 import { PROJECTS_ENV, configureProjects, projectCheckFile, projectsRoots } from '../server/project_files.ts';
 import { RELEASED_ENV } from '../tests/released.support.ts';
 
@@ -169,6 +169,21 @@ test('approval by stage: another stage is only reported, and approving one stage
     fs.writeFileSync(file, pinsText({ format: 'monolith-pinned-guides-v1', anchors: { kit }, pins: {}, played: { kit: kept } }));
     assert.deepEqual(readPins(file)?.played, { kit: kept }, 'a pin reads back as it was written');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the first step of a stage holds every part it opens with, so one that goes missing there is found', () => {
+  const opened = partsChange({ stage: 'Mounts', parts: new Set(['a']) }, 'Belts', new Set(['a', 'occ|Route']));
+  assert.deepEqual(opened, { adds: ['a', 'occ|Route'], drops: [] });
+  assert.deepEqual(partsChange({ stage: 'Belts', parts: new Set(['a', 'b']) }, 'Belts', new Set(['a', 'c'])), { adds: ['c'], drops: ['b'] });
+  const was = { 'M-A': [page('Belts', 'Route', 10, opened)] }, now = { 'M-A': [page('Belts', 'Route', 10, partsChange(null, 'Belts', new Set(['occ|Route'])))] };
+  assert.match(text(comparePlayed(kit, plays(was), plays(now))), /^! .*\n {2}no longer appear: a$/);
+});
+
+test('approving one stage of a guide with no pin yet approves only that stage', () => {
+  assert.deepEqual(stagesAfter(kit, false, ['Mounts']), ['Mounts']);
+  assert.deepEqual(stagesAfter({ ...kit, approvedStages: ['Mounts'] }, true, ['Belts']), ['Mounts', 'Belts']);
+  assert.equal(stagesAfter(kit, true, ['Mounts']), undefined, 'a guide approved as a whole stays so');
+  assert.equal(stagesAfter(kit, false, null), undefined);
 });
 
 test('a build pinned without detail is compared by its steps, and a pinned camera may not go missing', () => {

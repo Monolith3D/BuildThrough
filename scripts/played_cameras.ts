@@ -144,9 +144,9 @@ const playPages = (root: string, dataset: string, prefixes: readonly string[], w
     const cameras = new Map(filmed.has(code) ? rig.path(code).map(stop => [stop.index, cameraOf(stop)]) : []);
     let before: { stage: string; parts: Set<string> } | null = null;
     const detailOf = (at: number, stage: string): PageDetail => {
-      const parts = new Set(rig.scene(code, at).finish), was: Set<string> = before?.stage === stage ? before.parts : parts;
+      const parts = new Set(rig.scene(code, at).finish), change = partsChange(before, stage, parts);
       before = { stage, parts };
-      const detail = { camera: cameras.get(at) ?? null, moves: movesOf(code, at), adds: [...parts].filter(k => !was.has(k)), drops: [...was].filter(k => !parts.has(k)) };
+      const detail = { camera: cameras.get(at) ?? null, moves: movesOf(code, at), ...change };
       for (const key of [...Object.keys(detail.moves), ...detail.adds, ...detail.drops]) names[key] ??= String(MODEL_STATE.registry.get(key)?.name ?? key);
       return detail;
     };
@@ -161,6 +161,11 @@ const playPages = (root: string, dataset: string, prefixes: readonly string[], w
   }
   return { sequenceSha256, filmed: [...filmed], pages, builds, names };
 });
+
+export function partsChange(before: { stage: string; parts: ReadonlySet<string> } | null, stage: string, parts: ReadonlySet<string>): Pick<PageDetail, 'adds' | 'drops'> {
+  const was: ReadonlySet<string> = before?.stage === stage ? before.parts : new Set();
+  return { adds: [...parts].filter(k => !was.has(k)), drops: [...was].filter(k => !parts.has(k)) };
+}
 
 function poseOf(placed: MeshPlacements): Pose {
   const m = placed.meshes[0]?.matrix, [low, high] = placed.box;
