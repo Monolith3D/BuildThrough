@@ -205,6 +205,10 @@ export function bomItemInSource(occId: string, source: BomSource | null | undefi
   const row = item ? bomTemplates(bomSourceRows(source)).get(item) : undefined;
   return row ? { item, unit: String(ref.unit || id), row } : null;
 }
+export const bomLists = (occId: string, source: BomSource | null | undefined = bomSource()): boolean => {
+  const known = bomOccurrences(source);
+  return !known || Object.hasOwn(known, stripOccTrim(occId));
+};
 export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null { return bomItemInSource(occId, bomSource()); }
 
 export const manifestParts = (manifest: ManifestDocument | null | undefined = MODEL_STATE.MANIFEST): ManifestPart[] =>

@@ -456,7 +456,7 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
     axes: [{ id: 'opt', label: 'O', values: [{ code: 'O', default: true }] }],
     rows: [
       { id: 'rm_l', name: 'Left End', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['left_end'], files: [{ url: 'files/STEP/left.step' }] },
-      { id: 'rm_r', name: 'Right End', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['right_end'], files: [{ url: 'files/STEP/right.step' }] },
+      { id: 'rm_r', name: 'Right End', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['right_end', 'right_stop'], files: [{ url: 'files/STEP/right.step' }] },
       { id: 'rm_h', name: 'Hidden Beam', section: 's', cells: { opt: { O: 'need' } }, occurrences: ['span_hidden'] },
     ],
   };
@@ -520,10 +520,16 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
           parts: [
             { occId: 'left_end', comp: 'worm', path: 'M+L', rel: ['M', 'L'], m: [...IDENTITY16] },
             { occId: 'right_end', comp: 'worm', path: 'M+R', rel: ['M', 'R'], m: [...IDENTITY16] },
+            { occId: 'right_stop', comp: 'stop', path: 'M+S', rel: ['M', 'S'], m: [...IDENTITY16] },
+            { occId: 'context_rail', comp: 'rail', path: 'M+C', rel: ['M', 'C'], m: [...IDENTITY16] },
           ],
         },
       };
       mSlot.MANIFEST = mManifest;
+      mSlot.bom = { data: [], occurrences: { left_end: { item: 'worm' }, right_end: { item: 'worm' }, right_stop: { item: 'stop' } } };
+      // Configure leaves the stop out of the picture. It is still bought, so it is still in the file.
+      addBox(mSlot, 'right_stop', [40, 0, 0], [60, 20, 20]);
+      mSlot.hides = key => key === 'occ|right_stop';
       if (guide === 'module') setModel('MANIFEST', mManifest);
     }
     setSlots(guide === 'carrier' ? [cSlot, mSlot] : [mSlot, cSlot]);
@@ -541,15 +547,16 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
           ok: true,
           status: 200,
           json: async () => ({
-            files: { w: { name: 'worm.step' } },
-            occurrences: { left_end: { file: 'w' }, right_end: { file: 'w' } },
+            files: { w: { name: 'worm.step' }, s: { name: 'stop.step' } },
+            occurrences: { left_end: { file: 'w' }, right_end: { file: 'w' }, right_stop: { file: 's' } },
           }),
         };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     }) as unknown as typeof fetch;
     try {
-      await assembleBuildStep(() => {}, { snapshot });
+      const made = await assembleBuildStep(() => {}, { snapshot });
+      if (adapterMode === 'part-library') assert.deepEqual(made.missing, [], 'a part the parts list does not hold is not reported missing');
       postedInput = activePosted[0];
     } finally {
       globalThis.fetch = savedFetch;
@@ -583,6 +590,9 @@ test('datum-spanned STEP assembly applies per-end span offsets matching scene pl
   assert.equal(wormSource.seatIds, undefined, 'internal seatIds are stripped before posting to worker');
   assert.equal(at(must(wormSource.seats, 'worm seats'), 0)[3], -20, 'left baked IDENTITY16 solid gets rigid +10 and span -30 (-20 mm total)');
   assert.equal(at(must(wormSource.seats, 'worm seats'), 1)[3], 40, 'right baked IDENTITY16 solid gets rigid +10 and span +30 (+40 mm total)');
+
+  const stopSource = must(partLibInput.sources.find(s => s.label === 'stop'), 'the hidden end part source');
+  assert.equal(at(must(stopSource.seats, 'stop seats'), 0)[3], 40, 'a part Configure hides moves with its own end (+40 mm), not by its file origin');
 
   // 3. station-files adapter with whole-file IDENTITY16 seats resolves opposite-end offsets from row occurrences and refuses one file crossing both ends.
   const stationInput = await runDatum('carrier', 'station-files');
