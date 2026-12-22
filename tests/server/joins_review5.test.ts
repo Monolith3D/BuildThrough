@@ -78,11 +78,14 @@ test('R3: nested rotations, pivots and root offsets use Builder composition orde
 });
 
 test('R3: the view flip flag changes where the camera stands', () => {
-  const f = fixture([-camera[0], -camera[1], camera[2]]);
+  const f = fixture([-camera[0], camera[1], -camera[2]]);
   const view = f.doc.seq.steps[0]!.views[0] as { r: number[]; z: number; f?: number };
   assert.equal(cameraInside(f.doc, f.model).length, 0);
   view.f = 1;
   assert.ok(cameraInside(f.doc, f.model).length > 0);
+  const wrongFlip = fixture([-camera[0], -camera[1], camera[2]]);
+  (wrongFlip.doc.seq.steps[0] as { views: { 0: { r: number[]; z: number; f?: number } } }).views[0].f = 1;
+  assert.equal(cameraInside(wrongFlip.doc, wrongFlip.model).length, 0);
 });
 
 test('a continuing beat writes no camera of its own, and a copies step after a close-up frames its units at zoom 1', () => {

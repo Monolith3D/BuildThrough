@@ -7,7 +7,7 @@ import type { Box, Vec3 } from './vec.ts';
 import { boxCorners, builderCamera, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
 import { parseContextTarget } from '../../core/project-plugins.js';
 import { chainCameraIndex } from '../../core/step-chain.js';
-import { qmul, qrotate, type Quat } from '../../core/gizmo-views.ts';
+import { qmul, qrotate, viewTurn, type Quat } from '../../core/gizmo-views.ts';
 import type { CameraView } from '../../core/view-link.js';
 import { into } from './util.ts';
 import '../builder_contexts.ts';
@@ -52,8 +52,6 @@ export function playbackCorners(seq: TimelineSequence, state: TimelineState, par
   }
   return corners.map(p => qrotate(orientation, p.map((v, i) => v - numAt(seat, i)) as Vec3).map((v, i) => v + numAt(center, i) + numAt(offset, i)) as Vec3);
 }
-
-export const viewRotation = (view: CameraView): number[] => view.f ? qmul([numAt(view.r, 0), numAt(view.r, 1), numAt(view.r, 2), numAt(view.r, 3)], [0, 1, 0, 0]) : view.r;
 
 export function effectiveView(steps: readonly TimelineStep[], index: number, variant = '0'): CameraView | null {
   const v = resolveStepViewDetails(steps as TimelineStep[], index, variant)?.view;
@@ -247,7 +245,7 @@ export function cameraInside(doc: unknown, model: GraphModel, cover = false, onF
       const focus = new Set(cover ? resolveCoverFocus(steps, index) : resolveStepFocus(steps, index));
       const focused = new Set([...focus, ...[...focus].flatMap(f => members.get(f) ?? [])]);
       const inFocus = (k: string): boolean => !focus.size || focused.has(k);
-      const rot = viewRotation(view);
+      const rot = viewTurn(view);
       const zoom = view.z ?? 1;
       const ownFlat = view.projection === 'orthographic';
       const dur = r.segment.durationMs ?? 500;

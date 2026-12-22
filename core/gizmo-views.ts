@@ -230,9 +230,11 @@ export function gizmoView(expression: CameraDirection): Quat | null {
 }
 
 export function viewTurn(view: SavedView): Quat {
-  if (Array.isArray(view)) return [...(view as readonly number[])] as Quat;
-  const v = view as { r: readonly number[]; f?: number | boolean };
-  return v.f ? qmul([...v.r] as Quat, FLIP) : [...v.r] as Quat;
+  const r = Array.isArray(view) ? (view as readonly number[]) : (view as { r: readonly number[] }).r;
+  const raw: Quat = [r[0] ?? 0, r[1] ?? 0, r[2] ?? 0, r[3] ?? 1];
+  const l = Math.hypot(...raw);
+  const q = l > 0 && Math.abs(l - 1) > 1e-5 ? [raw[0] / l, raw[1] / l, raw[2] / l, raw[3] / l] as Quat : raw;
+  return !Array.isArray(view) && (view as { f?: number | boolean }).f ? qmul(q, FLIP) : q;
 }
 
 function closestViewName(pool: readonly GizmoNamedView[], q: Quat, toleranceDeg: number): string | null {
@@ -250,8 +252,9 @@ const rankViews = (pool: readonly GizmoNamedView[], q: Quat, count: number) =>
   pool.map(v => ({ name: v.name, deg: qangle(v.r, q) })).sort((a, b) => a.deg - b.deg).slice(0, count).map(v => ({ name: v.name, deg: Math.round(v.deg * 10) / 10 }));
 
 export function gizmoViewName(view: SavedView, toleranceDeg = GIZMO_NAME_TOLERANCE_DEG): string | null {
-  const r = Array.isArray(view) ? view : (view as { r?: unknown }).r;
-  return Array.isArray(r) && r.length === 4 ? closestViewName(gizmoViews(), viewTurn(view), toleranceDeg) : null;
+  const r = Array.isArray(view) ? (view as readonly unknown[]) : (view as { r?: unknown }).r;
+  if (!Array.isArray(r) || r.length !== 4 || !r.every((n): n is number => typeof n === 'number' && Number.isFinite(n)) || Math.hypot(...r) <= 1e-6) return null;
+  return closestViewName(gizmoViews(), viewTurn(view), toleranceDeg);
 }
 export const nearestGizmoViews = (view: SavedView, count = 3): { name: string; deg: number }[] => rankViews(gizmoViews(), viewTurn(view), count);
 

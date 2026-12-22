@@ -50,6 +50,19 @@ test('every view the gizmo makes, once, by a name that makes it',()=>{
   for(const bad of ['','FRONT+FRONT','front-top','TOP@R45','TOP twist',[0,0,0,1] as unknown as string]) assert.equal(g.gizmoView(bad),null,String(bad));
   // A free quaternion off every gizmo view is no view of the set.
   assert.equal(g.gizmoViewName([0.2798,0.3647,0.1159,0.8805]),null);
+  assert.equal(g.gizmoViewName([0,0,0,0]),null);
+  assert.equal(g.gizmoViewName({r:[Number.NaN,0,0,1]}),null);
+  // A flipped view applies CAD FLIPY under the -90 deg X pivot, which equals a 180 deg Z turn in scene space.
+  const pq=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
+  const flipY=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI);
+  for(const name of ['FRONT+TOP','FRONT+BOTTOM@R180','RIGHT+TOP']){
+    const r=g.gizmoView(name) as Quat;
+    const eff=new THREE.Quaternion(...r).multiply(pq).multiply(flipY).multiply(pq.clone().invert());
+    assert.ok(g.qangle(g.viewTurn({r,f:1}),[eff.x,eff.y,eff.z,eff.w])<1e-5,name);
+  }
+  const rounded=[0,0,0,0.9994] as Quat;
+  assert.ok(Math.abs(Math.hypot(...g.viewTurn(rounded))-1)<1e-6);
+  assert.equal(g.gizmoViewName(rounded),'HOME');
 });
 
 test('a cell clicked, and a quarter turn, are the Builder gizmo\'s own turns',()=>{
