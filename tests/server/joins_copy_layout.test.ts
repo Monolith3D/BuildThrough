@@ -251,5 +251,6 @@ test('a repeated assembly whose body differs per build is copied once, with what
   const sets = stage.segments.flatMap(s => s.stepKey === 'js_drive_copies' ? s.sets ?? [] : []);
   assert.deepEqual(sets.map(s => s.members), [['occ|large0', 'occ|small0', 'occ|worm0']]);
   assert.equal(stage.narrationDuplicates?.length, 1);
+  assert.equal(out.copyLayouts[0]?.layout.parts.length, 4, 'each body is laid out once, however many builds carry it');
   assert.equal(Math.max(...must(stage.narrationDuplicates?.[0], 'copy').offset.map(Math.abs)), 52, 'the larger body and the gap decide the distance');
 });

@@ -430,7 +430,7 @@ function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Rep
   const byKey = into(byStage, stageId, () => new Map<string, CopyPattern>());
   const key = `${step.key}|${r.kind}|${copies}|${geom.shape}|${geom.types}`;
   const shared = r.kind === 'grid' && !byKey.has(key) ? [...byKey.values()].find(p => p.createdAtStepKey === step.key && p.copies === copies && sharesUnit(p, sm, r.source, key)) : undefined;
-  if (shared?.layout && geom.layout && !shared.layout.authored) {
+  if (shared?.layout && geom.layout && !shared.layout.authored && !shared.uses?.some(u => u.key === key)) {
     const layout = shared.layout = widenLayout(shared.layout, geom.layout);
     const along = (axis: Vec3, by: number): Vec3 => axis.map(v => r1(v * by) + 0) as Vec3;
     shared.offset = along(layout.axes[0], layout.steps[0]);
