@@ -5,7 +5,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument, type BomItem, type BomSource } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument, type BomItem, type BomSource } from '../core/bom.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -226,13 +226,13 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
   const kitNames = new Map<string, string>();
   let drawers = 0, scope = '';
   const rowHtml = (it: BuilderBomItem, cat: string, kitId = ''): string => {
-    const ordering = it.kit || it.donor ? null : partOrdering(String(it.name || ''));
+    const ordering = it.kit || it.donor ? null : partOrdering(String(it.name || ''), bomRowNames(it));
     const offer = ordering?.url ? [{ url: ordering.url, title: ordering.seller || '' }] : [];
     const qty = it.quantity != null ? (it.unit ? it.quantity + ' ' + esc(it.unit) : it.quantity + 'x') : '';
     const perKit = it.perKit && String(it.perKit) !== String(it.quantity) ? it.quantity + ' used \u00b7 ' + it.perKit + ' in the kit' : '';
     const detail = [perKit, it.donor, ordering?.option ? 'Option: ' + ordering.option : '', orderHint(ordering, it.quantity), ordering?.spec, it.description, it.note].filter(Boolean).map(v => esc(v)).join(' · ');
     const key = bomRowKey(scope + cat, it, kitId);
-    const name = itemDisplayName(cat, it.name);
+    const name = itemDisplayName(cat, it.name, bomRowNames(it));
     const tickText = String(name) + [it.perKit ? it.perKit + ' per kit' : '', it.description, it.note].filter(Boolean).map(String).join(' - ');
     const info = bomDetail(catalogueRecordFor(catalogue, owner, it), it.kit ? it.name : name);
     if (it.kit) {
@@ -247,7 +247,7 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
     const units = previews.unitFor(it);
     const links = [...offer, ...bomItemLinks(it)];
     const opens = units.length > 0 || info !== null || links.length > 0;
-    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat) : '', kitName: kitNames.get(kitId) || '', links: bomDetailLinks(links) });
+    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', links: bomDetailLinks(links) });
     const label = opens
       ? '<button type="button" class="bomtoggle" id="bomtoggle-' + drawers + '" aria-expanded="false" data-bom-toggle="' + esc(key) + '">' + (units.length ? BOM_3D_CUBE : '') + '<span class="bomname">' + (links.length ? nameWithMark(name, BOM_LINK_MARK) : esc(name)) + '</span></button>'
       : esc(name);
@@ -262,9 +262,9 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
       const table = '<table class="bom"><tbody>' + list.map(it => rowHtml(it, cat)).join('') + '</tbody></table>';
       if (!shop) return table;
       const sq = list.reduce((a, it) => a + countedParts(it), 0);
-      return '<details class="bomshop" open data-bom-shop="' + esc(scope + cat + '|' + shop) + '"><summary><span class="bomshop-name">' + esc(shopDisplayName(shop)) + '</span><span class="bccount">' + plural(list.length, 'distinct item') + (sq ? ' · ' + plural(sq, 'part') : '') + '</span></summary>' + table + '</details>';
+      return '<details class="bomshop" open data-bom-shop="' + esc(scope + cat + '|' + shop) + '"><summary><span class="bomshop-name">' + esc(shopDisplayName(shop, bomRowNames(list[0]))) + '</span><span class="bccount">' + plural(list.length, 'distinct item') + (sq ? ' · ' + plural(sq, 'part') : '') + '</span></summary>' + table + '</details>';
     }).join('');
-    return '<details class="bomcat" data-bom-cat="' + esc(scope + cat) + '"><summary><span class="bcname">' + esc(categoryDisplayName(cat)) + '</span><span class="bccount">' + count + '</span></summary>' + body + '</details>';
+    return '<details class="bomcat" data-bom-cat="' + esc(scope + cat) + '"><summary><span class="bcname">' + esc(categoryDisplayName(cat, bomRowNames(its[0]))) + '</span><span class="bccount">' + count + '</span></summary>' + body + '</details>';
   };
   return sections.map(section => {
     scope = section.label ? section.label + '|' : '';

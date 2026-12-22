@@ -1,6 +1,7 @@
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { PROJECT_STATE, setProject } from './state-project.js';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import type { DatasetRow } from './datasets.js';
 import type { BuildSpec, MatrixDocument, VariantIndexRow } from './build-resolve.js';
 import type { BuilderManifest, BuilderRegistryEntry, BuilderVariant } from './state.js';
@@ -16,7 +17,10 @@ export interface MemberSlot {
   hides?: (key: string) => boolean;
   hasGuide?: boolean;
   copies?: import('three').Group[];
-  drawn?: string[];
+  sets?: number;
+  paths?: string[];
+  inBuild?: string[];
+  geometryMeta?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryMeta']>;
   config?: Record<string,string>;
   registry: Map<string, BuilderRegistryEntry>;
   variants: Array<BuilderVariant | null>;
@@ -75,4 +79,20 @@ export const setSlots = (list: MemberSlot[]) => {
   return PROJECT_STATE.SLOTS;
 };
 export const slots = (): MemberSlot[] => Array.isArray(PROJECT_STATE.SLOTS) && PROJECT_STATE.SLOTS.length ? PROJECT_STATE.SLOTS : [playbackSlot()];
+export const isGuideSlot = (slot: MemberSlot): boolean => slot.ds === PROJECT_STATE.DS;
+function play({ registry, cells, MANIFEST, BUILD, smartObjects, ds }: Pick<MemberSlot, 'registry' | 'cells' | 'MANIFEST' | 'BUILD' | 'smartObjects' | 'ds'>, config: import('./build-lanes.js').BuildConfig) {
+  setModel('registry', registry);
+  setModel('cells', cells);
+  setModel('MANIFEST', MANIFEST);
+  setModel('BUILD', BUILD);
+  setModel('smartObjectDescriptors', smartObjects);
+  setProject('DS', ds);
+  setConfiguration('treeCfg', config);
+}
+export function asPlaybackMember<T>(slot: MemberSlot, config: Record<string, string>, run: () => T): T {
+  if (isGuideSlot(slot)) return run();
+  const { registry, cells, MANIFEST, BUILD, smartObjectDescriptors: smartObjects } = MODEL_STATE, ds = PROJECT_STATE.DS, { treeCfg } = CONFIGURATION_STATE;
+  play(slot, config);
+  try { return run(); } finally { play({ registry, cells, MANIFEST, BUILD, smartObjects, ds }, treeCfg); }
+}
 export const slotOf = (id: string): MemberSlot | null => slots().find(s => s.id === id) || null;

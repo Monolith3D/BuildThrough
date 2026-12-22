@@ -9,9 +9,10 @@ globalThis.location=({search:'', pathname:'/builder.html'}) as unknown as Locati
 const { CONFIGURATION_STATE, setConfiguration }=await import('./state-configuration.js');
 const { setMatrix }=await import('./state-matrix.js');
 const { configCode, configurableMatrix, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey }=await import('./build-lanes.js');
-const { applySizeKeys, clampDimension, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, parseDimensionCode, stepDimension, unstoredSizeText }=await import('./dimensions.js');
+const { applySizeKeys, clampDimension, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText }=await import('./dimensions.js');
 const { cfgCode }=await import('./util.js');
 const { applyCfgCode, cfgCodeHonoured }=await import('./config-resolve.js');
+const { combineMatrices }=await import('./pairs.js');
 const { at, must }=await import('./checked.js');
 
 // Two fields and four numeric dimensions. The letters are the part people have
@@ -35,6 +36,20 @@ test('the declaration', () => {
   assert.deepEqual(matrixDimensions(plain), [], 'a tree that declares no numbers has none');
   assert.deepEqual(matrixDimensions(null), [], 'no tree at all has none either');
   assert.equal(matrixDimensions(sized).length, 4);
+});
+
+test('a gated size belongs to the project that declares it, whichever guide a combined build opens', () => {
+  const gated={...sized, dimensions:[{...at(dimensions,0), surface:'builder.size'}]};
+  setDimensionSurfaceGate({available:(_, project)=>project==='carrier', offered:(_, project)=>project==='carrier'});
+  try {
+    for (const guide of ['carrier','module']) {
+      const combined=combineMatrices([{id:'carrier',label:'Carrier',matrix:gated},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:[]}],guide);
+      assert.deepEqual(matrixDimensions(combined).map(d=>d.id),['span_x'],guide);
+      assert.deepEqual(offeredDimensions(combined).map(d=>d.id),['span_x'],guide);
+    }
+    assert.deepEqual(matrixDimensions(gated),[],'a single project still answers to its own gate');
+    assert.deepEqual(matrixDimensions(gated,'carrier').map(d=>d.id),['span_x']);
+  } finally { setDimensionSurfaceGate(null); }
 });
 
 // ── clamping: rounded to whole millimetres, held inside the range, never snapped ──
