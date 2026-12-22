@@ -160,6 +160,8 @@ test('the teeth are periodic around the closed loop, the pitch fitting the loop 
 
 test('the descriptor is validated strictly and every refusal names its field', () => {
   assert.throws(() => zDescriptor({topology: 'loop'}), /topology must be open or closed/);
+  assert.equal(zDescriptor({focusTwinOf: 'test/belt'}).focusTwinOf, 'test/belt');
+  for (const focusTwinOf of [false, null, '', '  ']) assert.throws(() => zDescriptor({focusTwinOf}), /focusTwinOf/);
   assert.throws(() => zDescriptor({unknownField: 1}), /unsupported fields: unknownField/);
   assert.throws(() => zDescriptor({materialLengthMm: undefined}), /materialLengthMm is required/);
   assert.throws(() => zDescriptor({nodes: [

@@ -1,3 +1,4 @@
+import { descriptorFields } from './smart-descriptor.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { smartObjectTarget } from './stage-timeline.js';
@@ -9,10 +10,7 @@ interface DescriptorWithCells { extends?: string; buildCells?: BuildCells; role?
 
 export function smartObjectDescriptorFields(id: string): DescriptorWithCells | null {
   const descriptors = (MODEL_STATE.smartObjectDescriptors as { descriptors?: Record<string, DescriptorWithCells> } | null | undefined)?.descriptors;
-  const own = descriptors?.[id];
-  if (!own) return null;
-  const base = typeof own.extends === 'string' && own.extends ? descriptors?.[own.extends] : undefined;
-  return base ? { ...base, ...own } : own;
+  return descriptorFields(descriptors, id);
 }
 
 export function smartObjectBuildExclusions(config: MatrixConfig, seq: AssemblySource | null | undefined = currentAssemblySource()): string[] {
