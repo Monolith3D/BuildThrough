@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve as pathResolve } from 'node:path';
+import { partnerModel } from '../scene_assets.ts';
 import { BUILDER_FILES, areaFolderRel, projectFolderRel, settingsWithProjects, sourceFile } from '../project_files.ts';
 import * as THREE from 'three';
 import { ST } from '../../core/state.js';
@@ -24,7 +25,7 @@ import { occurrenceRegistryKey } from '../../core/util.js';
 import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
-import { readSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
+import { openSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
 import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
 
 export { occurrenceRegistryKey };
@@ -84,7 +85,7 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
   setModel('smartObjectDescriptors', descriptors);
 
   const sourceParts = Object.entries(sceneAssetDescriptors(descriptors)).flatMap(([id, descriptor]) =>
-    sceneOccurrences(id, descriptor, readSceneAsset(JSON.parse(text(descriptor.asset))), scenePlacementMatrix(descriptor.placement)).map(part => ({
+    sceneOccurrences(id, descriptor, openSceneAsset(JSON.parse(text(descriptor.asset)), id => partnerModel(root, id)), scenePlacementMatrix(descriptor.placement)).map(part => ({
       ...part, narrationOnly: true, sceneAsset: { descriptor: id, ...(descriptor.buildCells ? { cells: descriptor.buildCells } : {}) },
     })));
   const entries = Object.entries(manifest).map(([vkey, info]): [string, { parts: CensusPart[] }] => [

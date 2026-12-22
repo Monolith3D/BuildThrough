@@ -47,6 +47,25 @@ test('a loaded library uses ordinary meshes, shared cells and narration lifetime
   centerCells();assert.deepEqual(root.position.toArray(),[-10,0,0],'narration cannot move the physical Configure origin');
 });
 
+test('an asset can borrow parts of another project, loading that project once and naming its parts apart',async()=>{
+  const scene=new THREE.Group(),part=(id:string,comp:string)=>({occId:id,comp,name:comp+':1',path:'Unit:1+'+comp+':1',geomId:'geo_'+comp,m:I.map((v,i)=>i===3?2:v)});
+  for(const name of ['block','pin','unused']){const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial());mesh.name=name;scene.add(mesh);}
+  const manifest={unit:{parts:[part('occ_aa','block'),part('occ_bb','pin'),part('occ_cc','unused'),{...part('occ_dd','block'),meshFrame:I}]}};
+  const asset=(id:string,...occurrences:string[])=>({format:'monolith-scene-asset-v1',id,label:'Unit',project:'machine',occurrences});
+  const stock=(id:string)=>({kind:'asset',role:'narration',asset:`variants/library/${id}/asset.json`,label:'Unit',registration:I.map((v,i)=>i===3?10:v)});
+  const load=(assets:ReturnType<typeof asset>[],library:Parameters<typeof loadSceneAssetLibrary>[3]=new Map(),partner?:Parameters<typeof loadSceneAssetLibrary>[4])=>loadSceneAssetLibrary({descriptors:Object.fromEntries(assets.map(item=>[item.id,stock(item.id)]))},async url=>must(assets.find(item=>url.includes('/'+item.id+'/')),url),()=>Promise.reject(new Error('no library of its own')),library,partner);
+  const library=new Map() as Parameters<typeof loadSceneAssetLibrary>[3],asked:string[]=[],partner=(project:string)=>{asked.push(project);return Promise.resolve({manifest,scene});};
+  const parts=await load([asset('left','occ_aa','occ_bb'),asset('right','occ_aa')],library,partner);
+  assert.deepEqual(parts.map(item=>[item.occId,item.comp,item.name,item.project,item.m[3]]),[['occ_narr_left_occ_aa','machine__block','block:1','machine',3],['occ_narr_left_occ_bb','machine__pin','pin:1','machine',3],['occ_narr_right_occ_aa','machine__block','block:1','machine',3]]);
+  assert.deepEqual([...library.keys()].sort(),['machine_block','machine_pin'],'only the borrowed meshes join the guide');
+  assert.deepEqual(asked,['machine']);
+  await assert.rejects(load([asset('left','occ_ee')],new Map(),partner),/machine has no part occ_ee/);
+  await assert.rejects(load([asset('left','occ_dd')],new Map(),partner),/is resized by machine/);
+  await assert.rejects(load([asset('left','occ_aa','occ_aa')],new Map(),partner),/each once/);
+  await assert.rejects(load([{...asset('left','occ_aa'),library:'x'} as never],new Map(),partner),/has only an id/);
+  await assert.rejects(load([asset('left','occ_aa')]),/cannot load parts of machine/);
+});
+
 // Loading a configured route already has a physical census before this registry exists.
 test('the normal occurrence loader retains narration alongside a preselected physical build',async()=>{
   const {buildShared}=await import('./loader.js');

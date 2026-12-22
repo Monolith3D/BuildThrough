@@ -264,6 +264,9 @@ export function applyPlaybackRuntimeRow(row: PlaybackRuntimeRow, frame: Playback
       mesh.userData.timelineRotated = false;
     }
   }
-  if (row.rotates) applyTimelineRotation(mesh, frame.timelineState, frame.rotations, key, cv, seat.x, seat.y, seat.z, mesh.position.x - seat.x, mesh.position.y - seat.y, mesh.position.z - seat.z);
+  if (row.rotates) {
+    const rest = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
+    applyTimelineRotation(mesh, frame.timelineState, frame.rotations, key, cv, rest.x, rest.y, rest.z, mesh.position.x - rest.x, mesh.position.y - rest.y, mesh.position.z - rest.z);
+  }
   return result;
 }

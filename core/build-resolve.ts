@@ -3,7 +3,7 @@ import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { combinedMatrix, hiddenParts } from './members.js';
+import { combinedMatrix, ensureStageSizing, hiddenParts } from './members.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData, readJsonSnapshot, copyJsonSourceHash } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
@@ -12,7 +12,6 @@ import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-re
 import { BUILDER_DEPLOY } from './constants.js';
 import { loadForm } from './form.js';
 import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
-import { ensureSizingDocument } from './configure-sizing.js';
 import { loadSizeDocuments } from './size-documents.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { matrixExclusion, selectedMatrixRows, selectedOccurrenceIds, type MatrixConfig, type MatrixRow } from './matrix-selection.js';
@@ -89,7 +88,7 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
     else if (code && BUILDER_DEPLOY && !cfgCodeHonoured(code)) showErrorBanner('This link names a combination this project does not offer, so the nearest build is shown.', { prefix: '', dismiss: 'OK', tone: 'info' });
   } catch (_) {}
   if (!BUILDER_DEPLOY || isPhaseSurfaceEnabled('builder.guide', proj)) await loadForm().catch(() => null);
-  await ensureSizingDocument();
+  await ensureStageSizing();
   await loadSizeDocuments();
   return document;
 }

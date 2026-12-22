@@ -20,6 +20,12 @@ const {setModel}=await import('./state-model.js');
 const {hydrateTimelineRuntime,migrateSequenceToStageTimelines}=await import('./stage-timeline.js');
 const {applyConsumerState}=await import('./consumer-player.js');
 const {captureTransitionParams,renderTransition}=await import('./consumer-fit.js');
+const {memberSlot,playbackSlot,setSlots}=await import('./member-slots.js');
+const {partnerMesh}=await import('./members.js');
+const {setProject}=await import('./state-project.js');
+const {MODEL_STATE}=await import('./state-model.js');
+const {datasetRow}=await import('./state-doubles.support.ts');
+const {must}=await import('./checked.js');
 
 test('a detached smart-object mesh never enters the step transition',()=>{
   const stageRoot=new THREE.Group(), parent=new THREE.Group(), material=new THREE.MeshStandardMaterial(), geometry=new THREE.BoxGeometry(2,2,2);
@@ -52,4 +58,20 @@ test('a detached smart-object mesh never enters the step transition',()=>{
   assert.equal(transition.fromState.has('wheel'),true,'an attached visible part is a transition row');
   assert.equal(transition.fromState.has('belt'),false,'a detached mesh is not a transition row even though its entry says visible');
   assert.doesNotThrow(()=>{ renderTransition(transition,.5); renderTransition(transition,1); },'rendering the transition never dereferences a missing parent');
+});
+
+test('a partner drawn beside the guide never enters the step transition',()=>{
+  setProject('DS',datasetRow({id:'guide',project:'guide'})); setProject('projKey','guide');
+  const partner=memberSlot('printer',datasetRow({id:'printer',project:'printer'})), group=new THREE.Group(), work=must(MODEL_STATE.cells?.[0],'work').group;
+  work.add(group); partner.cells[0]={group,root:group};
+  const panel=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial()); panel.userData={partKey:'panel',cellVi:0,seat:new THREE.Vector3()}; group.add(panel);
+  MODEL_STATE.registry.set('panel',{meshes:[panel],name:'Panel',members:new Set([0]),vi:0});
+  setSlots([playbackSlot(),partner]);
+  const pairs=[{projects:['guide','other'],rows:[],align:[],assemble:[{project:'guide',partner:'other'}]}];
+  setMatrix('MAT',{version:1,sections:[],axes:[],rows:[],combination:{members:[],pairs,field:(name:string)=>name}} as never);
+  try {
+    assert.equal(partnerMesh(panel),true);
+    const transition=must(captureTransitionParams(1),'transition');
+    assert.deepEqual(['wheel','panel'].map(key=>[transition.fromState.has(key),transition.toStartState.has(key)]),[[true,true],[false,false]]);
+  } finally { setMatrix('MAT',null); setSlots([playbackSlot()]); }
 });

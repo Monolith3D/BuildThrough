@@ -20,6 +20,7 @@ export interface MemberSlot {
   sets?: number;
   paths?: string[];
   inBuild?: string[];
+  placed?: boolean;
   geometryMeta?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryMeta']>;
   geometryAppearances?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryAppearances']>;
   config?: Record<string,string>;
@@ -96,4 +97,6 @@ export function asPlaybackMember<T>(slot: MemberSlot, config: Record<string, str
   play(slot, config);
   try { return run(); } finally { play({ registry, cells, MANIFEST, BUILD, smartObjects, ds }, treeCfg); }
 }
-export const slotOf = (id: string): MemberSlot | null => slots().find(s => s.id === id) || null;
+let scenery: readonly MemberSlot[] = [];
+export const setScenery = (list: readonly MemberSlot[]) => { scenery = list; };
+export const slotOf = (id: string): MemberSlot | null => [...slots(),...scenery].find(s => s.id === id) || null;

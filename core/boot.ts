@@ -19,7 +19,8 @@ import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
 import { playbackSlot, memberSlot, setSlots, slots, type MemberSlot } from './member-slots.js';
-import { sourceProjectOf, type DatasetRow } from './datasets.js';
+import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
+import { PROJECTS } from './projects.js';
 import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
@@ -85,6 +86,19 @@ async function loadModelFiles(loader: BootLoader, files: readonly string[], kind
 
 export const loadMeshLibrary = (loader: BootLoader, ds: { lib: string; libParts?: readonly string[] }): Promise<BootAsset> =>
   loadModelFiles(loader, [ds.lib, ...(ds.libParts || [])], 'mesh library');
+const sharedLibraries = new Map<string, Promise<BootAsset>>();
+function sharedMeshLibrary(loader: BootLoader, ds: { lib: string; libParts?: readonly string[] }): Promise<BootAsset> {
+  const known = sharedLibraries.get(ds.lib) ?? loadMeshLibrary(loader, ds);
+  sharedLibraries.set(ds.lib, known);
+  known.catch(() => { sharedLibraries.delete(ds.lib); });
+  return known;
+}
+async function partnerModel(loader: BootLoader, project: string) {
+  const ds = DATASETS[PROJECTS[project]?.sets[0] || ''];
+  if (!ds?.lib) throw new Error('This guide needs parts of ' + project + ', which this site does not include.');
+  const [manifest, { scene }] = await Promise.all([fetchRequiredJson<unknown>(ds.manifest, 'Partner manifest'), sharedMeshLibrary(loader, ds)]);
+  return { manifest, scene };
+}
 export function loadProjectModel(loader: BootLoader, ds: { modelChunks?: Readonly<Record<string, readonly string[]>> }, path: string): Promise<BootAsset> {
   const chunks = ds.modelChunks?.[path.replace(/^\.\//, '')];
   return chunks ? loadModelFiles(loader, chunks, 'model') : loader.loadAsync(runtimeResourceURL(path));
@@ -277,7 +291,7 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
     }
     await loadSitePlugins();
     owned();
-    const narration = await loadSceneAssetLibrary(smartObjectDoc, url => fetchRequiredJson<unknown>(url, 'Scene asset'), url => loadProjectModel(loader, PROJECT_STATE.DS, url), library);
+    const narration = await loadSceneAssetLibrary(smartObjectDoc, url => fetchRequiredJson<unknown>(url, 'Scene asset'), url => loadProjectModel(loader, PROJECT_STATE.DS, url), library, project => partnerModel(loader, project));
     owned();
     const sceneEntries = entries.map(([key, variant]) => [key, { ...variant, parts: [...(variant.parts || []), ...narration] }] as [string, typeof variant]);
     (window as Window & { __meshLib?: MeshLibrary }).__meshLib = library;
@@ -333,7 +347,7 @@ export async function loadMemberDataset(loader: BootLoader, id: string, ds: Data
     for (const cell of slot.cells) cell.group.visible = false;
     return slot;
   }
-  const [[manifest, appearance, materialBindingDoc, , smartObjectDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), loadMeshLibrary(loader, ds)]);
+  const [[manifest, appearance, materialBindingDoc, , smartObjectDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), sharedMeshLibrary(loader, ds)]);
   slot.APPR = appearanceMap(appearance);
   slot.MATERIAL_BINDINGS = bindingsOf(materialBindingDoc);
   slot.MANIFEST = manifest;

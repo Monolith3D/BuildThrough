@@ -1202,6 +1202,10 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     const at = rowStep.get(row);
     return !!at?.first && !!stepSamples.get(at.step)?.has(sm.sample.key) && !playsStep(at.step, sm);
   };
+  const ownParts = new Map<SampleModel, PartSet>();
+  const ownPartsOf = (sm: SampleModel): PartSet => into(ownParts, sm, () => new BitBuilder(undefined, table).addAll(sm.sample.occIds).freeze());
+  const ownExtras = new Map<SampleModel, Set<string>>();
+  for (const shown of shownByStep.values()) for (const [sm, entry] of shown) for (const target of entry.extras ?? []) if (!target.startsWith('occ|')) addTo(ownExtras, sm, target);
   for (const stage of stages) {
     const entry = stageEntry.get(stage.id) ?? { visible: new Set<string>(), pose: new Map<string, Vec3>() };
     for (const p of stageEntryBits.get(stage.id) ?? []) entry.visible.add(key(p));
@@ -1210,6 +1214,40 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     for (const [k, v] of entry.pose) if (!k.startsWith('tmpdup|')) pose[k] = r3(v);
     for (const [k, v] of silentReveals.get(stage.id) ?? []) if (!(k in pose) && !k.startsWith('tmpdup|')) pose[k] = r3(v);
     const segments: Json[] = [];
+    const onScreen = new Set(entry.visible);
+    const settleVisibility = (row: string, step: GuideStep, reveal: string[], hide: string[]): void => {
+      const now = new BitBuilder(undefined, table), later = new BitBuilder(undefined, table), own = new BitBuilder(undefined, table);
+      const nowExtras = new Set<string>(), laterExtras = new Set<string>(), extras = new Set<string>();
+      for (const sm of samples) if (rowPlays(row, sm)) {
+        own.addAll(ownPartsOf(sm));
+        for (const target of ownExtras.get(sm) ?? []) extras.add(target);
+        const at = shownByStep.has(row) ? row : step.key;
+        for (const k of new Set([step.key, ...beatKeys(step)])) {
+          const shown = shownByStep.get(k)?.get(sm);
+          if (!shown) continue;
+          later.addAll(shown.parts);
+          for (const target of shown.extras ?? []) laterExtras.add(target);
+          if (k !== at) continue;
+          now.addAll(shown.parts);
+          for (const target of shown.extras ?? []) if (extras.has(target)) nowExtras.add(target);
+        }
+      }
+      for (const k of hide) onScreen.delete(k);
+      for (const k of reveal) onScreen.add(k);
+      if (!now.size) return;
+      const move = (k: string, from: string[], to: string[]): void => {
+        const at = from.indexOf(k);
+        if (at >= 0) from.splice(at, 1);
+        to.push(k);
+      };
+      const partKeys = (set: Iterable<string>): string[] => [...set].map(p => key(p)).filter(k => k.startsWith('occ|'));
+      const missing = [...partKeys(now.freeze()), ...nowExtras].filter(k => !onScreen.has(k));
+      const left = [...partKeys([...own.freeze()].filter(p => !later.has(p))), ...[...extras].filter(k => !laterExtras.has(k))].filter(k => onScreen.has(k));
+      for (const k of missing) { move(k, hide, reveal); onScreen.add(k); }
+      for (const k of left) { move(k, reveal, hide); onScreen.delete(k); }
+      reveal.sort();
+      hide.sort();
+    };
     const waitsAtItsStart = (k: string, own: readonly Track[]): boolean => {
       if (entry.visible.has(k)) return false;
       for (const seg of segments) {
@@ -1239,6 +1277,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       if (numbering?.folded.length) lintFoldedHeads(warnings, foldedCameras, graph, join, step.cls, numbering.folded);
       beatKeys(step).forEach((beatKey, b) => {
         const tracks = (tracksByStep.get(beatKey) ?? []).map(({ slot: _slot, cfg: _cfg, ...t }) => t);
+        rowStep.set(beatKey, { step: step.key, first: b === 0 });
         const follower = !!beatShape.get(beatKey)?.continues;
         const ownReveals = follower ? [] : [...(revealByStep.get(beatKey) ?? [])].sort();
         const carried = explicit && !follower ? ownReveals.filter(k => k.startsWith('occ|') && waitsAtItsStart(k, tracks)) : [];
@@ -1253,6 +1292,9 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         }
         const bridgeReveals = chainHead ? ownReveals.filter(k => !carried.includes(k)) : ownReveals;
         const hides = follower ? [] : [...(hideByStep.get(beatKey) ?? [])].filter(k => !bridgeReveals.includes(k)).sort();
+        for (const k of carried) onScreen.add(k);
+        if (follower) for (const k of bridgeReveals) onScreen.add(k);
+        else settleVisibility(beatKey, step, bridgeReveals, hides);
         const camera = resolvedCamera(cameraOf(graph, join));
         if (camera?.orientationLink && linkProblem(graph, join)) delete camera.orientationLink;
         const shape = b ? beatShape.get(beatKey) : undefined;
@@ -1276,7 +1318,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         if (!shape?.continues) firstHeadDone.add(join.id);
         const out: Json = { key: beatKey, id: beatKey, title: stepTitle, desc: b || copies ? '' : text.body ?? '', stageId: stage.id, group: stage.label, ...(focus ? { focus } : {}), ...(chained ? { continues: true } : {}), ...(text.phase ? { phase: text.phase } : {}) };
         rowJoin.set(out, join.id);
-        rowStep.set(beatKey, { step: step.key, first: b === 0 });
         if ((join.verb === 'prepare' || join.verb === 'inspect') && !b) out['scopedOperations'] = scopedOperations(model, samples, join.id);
         if (join.verb === 'inspect') out['inspection'] = true;
         else if (join.verb === 'actuate' && borrowsScene(join, byId)) Object.assign(out, { inspection: true, borrowed: true });

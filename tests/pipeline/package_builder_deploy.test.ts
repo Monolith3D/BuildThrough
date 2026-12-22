@@ -176,11 +176,37 @@ test('packaging includes only pairs with both projects shipped', temporary(direc
   const pair = {projects:['alpha','beta'],rows:[]};
   packager.writeJson(path.join(source,'alpha+beta.json'),pair);
   packager.writeJson(path.join(source,'alpha+gamma.json'),{...pair,projects:['alpha','gamma']});
-  assert.deepEqual(packager.copyPairs(out,['alpha'],source),[]);
-  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],source),['variants/_pairs/index.json']);
+  assert.deepEqual(packager.copyPairs(out,['alpha'],undefined,source),[]);
+  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],undefined,source),['variants/_pairs/index.json']);
   assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[pair]);
   packager.writeJson(path.join(source,'alpha+beta.json'),{...pair,projects:['alpha','gamma']});
-  assert.throws(() => packager.copyPairs(out,['alpha','beta'],source),/Invalid project pair/);
+  assert.throws(() => packager.copyPairs(out,['alpha','beta'],undefined,source),/Invalid project pair/);
+}));
+
+test('packaging refuses a guide context build its partner no longer has', temporary(directory => {
+  const source = path.join(directory,'pairs'), out = path.join(directory,'bundle');
+  const ship = (alone: string) => {
+    packager.writeJson(path.join(source,'alpha+beta.json'),{projects:['alpha','beta'],rows:[],assemble:[{project:'beta',partner:'alpha',alone}]});
+    return packager.copyPairs(out,['alpha','beta'],(project,code) => project === 'alpha' && code === 'K',source);
+  };
+  assert.deepEqual(ship('K'),['variants/_pairs/index.json']);
+  assert.throws(() => ship('Z'),/alpha has no build Z/);
+}));
+
+test('a guide context names one exact build of its partner', temporary(async directory => {
+  const file = path.join(directory,'matrix.json'), registry = { datasets: { alpha: { project: 'alpha' }, bare: { project: 'bare' } }, projects: {} } as unknown as Parameters<typeof packager.buildsOf>[0];
+  const paths = packager.packagerHooks.datasetPaths;
+  const axis = (id: string, codes: string[], more = {}) => ({ id, label: id, values: codes.map(code => ({ code, label: code })), ...more });
+  packager.writeJson(file,{ version: 1, sections: [], rows: [], axes: [axis('kind',['K','S']), axis('ends',[],{ codeFields: ['front','rear'], values: ['NF','FN'].map(code => ({ code, label: code, codeParts: [...code] })) }), axis('span',['100X100','200X200'],{ fromDimensions: ['build_x','build_y'] })],
+    dimensions: ['build_x','build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' })) });
+  packager.packagerHooks.datasetPaths = ((id: string) => ({ matrix: id === 'alpha' ? file : path.join(directory,'absent.json') })) as unknown as typeof paths;
+  try {
+    const has = await packager.buildsOf(registry);
+    assert.equal(has('alpha','K-N-F-100-100'),true);
+    for (const code of ['K-N-F','K-N-F-50-50','K-N-F-150-150','K-N-F-100-100-extra','K-N-N-100-100','Z-N-F-100-100']) assert.equal(has('alpha',code),false,code);
+    assert.equal(has('bare','K'),false);
+    assert.equal(has('unknown','K'),false);
+  } finally { packager.packagerHooks.datasetPaths = paths; }
 }));
 
 test('the verifier rejects shared UI asset drift', SLOW, temporary(directory => {
