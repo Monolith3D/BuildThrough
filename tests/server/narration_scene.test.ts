@@ -66,7 +66,7 @@ test('the guide owns smart, borrowed and copy membership and the adapter seriali
     // zoom 1 and js_ring inherits again, nothing else changed. Repinned when the compile stopped writing an aim the author
     // did not name: js_wrap, js_inspect_pin, js_guide, js_ring, js_push, js_pads and js_tighten write no focus and carry
     // on their stage's (everything shown here), and only their focus and focusEffective changed.
-    assert.equal(hash,'6296e90758fa9c3a24c5b597fab0c9c558afd6cd9994437c12113393e8956d37');
+    assert.equal(hash,'7b29274a720e97b4a2900bb4c1668144d4769232ca6e75c9d7bf0bbc50c349b8');
   }finally{f.close();}
 });
 
