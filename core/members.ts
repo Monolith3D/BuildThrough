@@ -240,7 +240,7 @@ function refuse(id: string, error: unknown, dropped: MemberSlot[], played: boole
   problems.push((PROJECTS[id]?.label || id) + ': ' + (error as Error).message);
 }
 type StageRole = 'scene' | 'context' | 'later';
-let revision = 0, stagePlaced: unknown[] | null = null;
+let revision = 0, combined = false, stagePlaced: unknown[] | null = null;
 export const memberRevision = () => revision;
 function stageRole(c: Combination, id: string): StageRole {
   const guide = PROJECT_STATE.projKey, rows = c.pairs.flatMap(p => p.assemble ?? []);
@@ -274,7 +274,9 @@ export function syncStageMembers() {
   else if (!stageInputs().every((input,i) => stagePlaced && input === stagePlaced[i])) syncMembers(true);
 }
 export function syncMembers(played = false) {
-  revision++;
+  const now = !!MATRIX_STATE.MAT?.combination;
+  if (now || combined) revision++;
+  combined = now;
   stagePlaced = null;
   problems.length = 0;
   placeMembers(played);
