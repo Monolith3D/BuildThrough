@@ -18,7 +18,7 @@ import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/packa
 import { chromium, type Page } from 'playwright';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
-import { matrixExclusion } from '../../core/matrix-selection-domain.js';
+import { partsLeftOut } from '../../core/matrix-selection-domain.js';
 import { validateMatrixDocument } from '../../core/matrix-document.js';
 import { partNameKey } from '../../core/part-names.js';
 import { primerProblems, type PrimerDocument } from '../../core/primer.js';
@@ -397,7 +397,7 @@ test('a project with a 3D model is packaged without a withheld option value, and
     assert.deepEqual(primer.sections.map(s => [s.id, s.items.map(i => i.id)]), [['both', ['any']]]);
     const whole = { ...HEATED.matrix, rows, dimensions: [size] } as unknown as BuildMatrix, builds = matrixBuildConfigs(tree);
     assert.deepEqual(builds, matrixBuildConfigs(whole).filter(config => config['heater'] === 'off'));
-    const excluded = (doc: BuildMatrix, config: (typeof builds)[number]) => matrixExclusion(doc as Parameters<typeof matrixExclusion>[0], config).excludedOccurrenceIds;
+    const excluded = (doc: BuildMatrix, config: (typeof builds)[number]) => partsLeftOut(doc as Parameters<typeof partsLeftOut>[0], config);
     for (const config of builds) assert.deepEqual(excluded(tree, config), excluded(whole, config), 'every remaining build draws what it drew');
     assert.deepEqual(Object.keys((JSON.parse(fs.readFileSync(at('builderCopy', shipped), 'utf8')) as { records: Dict }).records), ['config.option.heater.off']);
     await assert.rejects(build({ other: { heater: ['on'] } }), /names other, which the site does not offer/);

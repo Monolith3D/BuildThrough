@@ -13,7 +13,7 @@ import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { readSizeDocumentsFor } from './size-documents.js';
-import { currentBuild, generatorContext, setPartners, type LoadedProject } from './build-projects.js';
+import { allPartners, currentBuild, generatorContext, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
 import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { occurrenceRegistryKey } from './util.js';
 import './edge-fade.js';
@@ -31,8 +31,10 @@ import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from '
 import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
-import { refreshedBuild, type BuildSpec } from './build-resolve.js';
+import type { BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
+import { refreshTransparentEdges } from './transparent-material.js';
+import { invalidate } from './instance.js';
 import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
@@ -104,8 +106,8 @@ export function loadProjectModel(loader: BootLoader, ds: { modelChunks?: Readonl
 }
 export const projectModelLoader = (loader: BootLoader, ds: { modelChunks?: Readonly<Record<string, readonly string[]>> }): BootLoader => ({ loadAsync: path => loadProjectModel(loader, ds, path) });
 
-function syncGenerators(phase: SceneGeneratorPlugin['phase']): boolean {
-  const build = currentBuild(), registries = build.projects.map(project => project.registry);
+function syncGenerators(phase: SceneGeneratorPlugin['phase'], build: Build): boolean {
+  const registries = build.projects.map(project => project.registry);
   let changed = false;
   for (const generator of sceneGenerators(phase)) for (const project of build.projects) {
     const { ds, role, guide, cell, registry } = project;
@@ -114,12 +116,19 @@ function syncGenerators(phase: SceneGeneratorPlugin['phase']): boolean {
   return changed;
 }
 
+export function geometryArrived(): void {
+  setModel('arrivals', (MODEL_STATE.arrivals ?? 0) + 1);
+  syncFaceAppearances();
+  for (const { registry } of [openProject(), ...allPartners()]) registry.forEach(({ meshes }) => { meshes.forEach(refreshTransparentEdges); });
+  invalidate();
+}
+
 export function setBuildState(spec: BuildSpec | null | undefined): void {
   setModel('BUILD', spec || null);
-  const drawn = syncGenerators('before-contributors');
+  const build = currentBuild(spec?.config), drawn = syncGenerators('before-contributors', build);
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
-  if ((syncGenerators('after-contributors') || drawn) && MODEL_STATE.BUILD) setModel('BUILD', refreshedBuild(MODEL_STATE.BUILD));
+  if ((syncGenerators('after-contributors', build) || drawn) && MODEL_STATE.BUILD) setModel('BUILD', { ...MODEL_STATE.BUILD });
   openGuideOfBuild();
 }
 
@@ -267,7 +276,7 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   await loadBuilderCopy();
   owned();
   centerCells();
-  syncFaceAppearances();
+  geometryArrived();
   collectMaterials();
   await loadLook({ requireMaterialReferences: true });
   owned();

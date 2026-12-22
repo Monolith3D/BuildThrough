@@ -55,9 +55,9 @@ test('a tool is drawn on the pages that show it, never in Configure, and moves t
   assert.deepEqual(MODEL_STATE.cells[0]?.root.position.toArray(), [-10, 0, 0]);
 });
 
-test('a build that lists its own parts keeps the tool, unless it is left out by name', async () => {
+test('the tool is in every build that does not leave it out by name', async () => {
   const { key } = await withTool();
-  assert.deepEqual([{ keep: new Set(['occ|own']) }, { keep: new Set(['occ|own']), exclude: new Set([key]) }].map(build => buildHas(build, key)), [true, false]);
+  assert.deepEqual([{ out: new Set(['occ|other']) }, { out: new Set([key]) }].map(build => buildHas(build, key)), [true, false]);
 });
 
 test('a tool that goes by the size of the model moves with it, and keeps its place on the page', async () => {

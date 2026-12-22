@@ -178,7 +178,7 @@ interface GuideAnswerState {
 const ROUTED_VIEWS: ReadonlySet<string> = new Set<RoutedView>(['builder', 'guide', 'intro', 'config', 'deliv', 'about', 'primer', 'preview']);
 const PRIMER_PHASE: PhaseName = 'Plan', noop = () => {};
 const hasPreflightEntries = (v: unknown): v is { preflight: unknown[] } => Boolean(v && typeof v === 'object' && 'preflight' in v && Array.isArray(v.preflight));
-const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD?.keep?.size;
+const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD?.rows.length;
 const hasProjectConfig = (): boolean => !!PROJECT_STATE.DS?.matrix && (MATRIX_STATE.MAT ? configurableMatrix(MATRIX_STATE.MAT) : true);
 const phaseIntro = (phase: string, fallback: string): string => phaseNarration(phase).intro || fallback;
 const escapeKey = (fn: () => void): ((e: KeyboardEvent) => ModeKeyResult) => e => e.key === 'Escape' ? (fn(), true) : 'handled';

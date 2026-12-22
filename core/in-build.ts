@@ -3,11 +3,7 @@ import type { BuilderRegistryEntry } from './state.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 
-export function buildHas(build: Pick<BuildSpec, 'keep' | 'exclude'> | null, key: string): boolean {
-  if (!build) return true;
-  if (build.exclude) return !build.exclude.has(key);
-  return !build.keep || !!MODEL_STATE.registry.get(key)?.narrationOnly || build.keep.has(key);
-}
+export const buildHas = (build: Pick<BuildSpec, 'out'> | null, key: string): boolean => !build?.out.has(key);
 export const inBuild = (key: string): boolean => MODEL_STATE.registry.get(key)?.smartObject ? GUIDE_STATE.OPEN?.holds(key) === true : buildHas(MODEL_STATE.BUILD, key);
 
 let listed: { of: readonly unknown[]; parts: [string, BuilderRegistryEntry][] } | null = null;

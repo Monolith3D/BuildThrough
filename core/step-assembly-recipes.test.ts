@@ -556,6 +556,12 @@ test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains'
     throw new Error('HTTP 404 ' + path);
   };
 
+  const replaced = await stationFilesAdapter.manifest({
+    project: 'addon', base: 'variants/projects/addon/', label: 'Addon', config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] }, hidden: { hidden: new Set(), outOfBuild: new Set(['occ-a']) },
+    matrix: recipeMatrix, parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }], smartObjects: null, sourceUrl, nameOf: comp => comp, fetchJson: fetchWithVersions,
+  });
+  assert.deepEqual([replaced.input.sources, replaced.missing], [[], []], 'a station whose parts the other project replaces brings no file');
+
   const versionedResult = await stationFilesAdapter.manifest({
     project: 'addon', base: 'variants/projects/addon/', label: 'Addon',
     config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] }, hidden: { hidden: new Set(), outOfBuild: new Set() },

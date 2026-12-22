@@ -132,7 +132,7 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
   const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
-  const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
+  const build:typeof MODEL_STATE.BUILD={rows:['r1'],out:new Set(),config:{}};
   const findByClass=(root:El, cls:string):El[]=>{
     const out:El[]=[];
     const visit=(node:El)=>{ if(node.className.split(/\s+/).includes(cls)) out.push(node); node.children.forEach(visit); };
@@ -195,10 +195,11 @@ test('Download stays a locked tile when deliverables are off and a withheld path
   const { datasetRow }=await import('../core/state-doubles.support.ts');
   const { LOCKED_LABEL }=await import('../core/deploy-flags.js');
   const { CONFIGURATION_STATE }=await import('../core/state-configuration.js');
+  const { buildSpecFromMatrix }=await import('../core/build-resolve.js');
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, settings:SETTINGS_STATE.BUILDER_SETTINGS, configured:CONFIGURATION_STATE.configured, treeCfg:CONFIGURATION_STATE.treeCfg, flags:globalThis.MONOLITH_DEPLOY_FLAGS, getById:document.getElementById.bind(document)};
   const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
-  const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
+  const build:typeof MODEL_STATE.BUILD={rows:['r1'],out:new Set(),config:{}};
   const sizedMatrix={version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true},{code:'L',label:'Large'}]}],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]};
   const findByClass=(root:El, cls:string):El[]=>{
     const out:El[]=[];
@@ -254,12 +255,14 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     openTestGuide(guideOf([]));
     setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:true,provenance:false}}));
     setBuilderDocs('_deliv', {bom:{schemaVersion:2, data:[{name:'Bracket', category:'Parts', quantity:1, componentId:'cmp_a', geomId:'geo_a', url:'files/bracket.stl'}], occurrences:{a:{item:'cmp_a'}}, rules:{version:1, ignoreComponents:[], aliases:{}}}, preflight:{}});
-    for(const offered of [true, false]){
+    for(const parts of [{occurrences:['occ|a']}, {vkey:'frames'}]) for(const offered of [true, false]){
+      setMatrix('MAT', {...sizedMatrix, rows:[{id:'r1',name:'Frame',section:'Frame',cells:{},...parts}]});
+      setModel('BUILD', buildSpecFromMatrix({size:'S'}));
       lead.textContent='';
       const u=harness({deliverablesEnabled:()=>offered});
       u.api.enterBuilder();
       assert.equal(findByClass(u.hosts.buildTiles,'soontile').length, 1, 'an unwritten guide renders its coming-soon tile');
-      assert.equal(findByClass(u.hosts.buildTiles,'delivtile').length, offered ? 1 : 0, offered ? 'an unwritten guide still renders Download when BOM or files exist' : 'no Download tile on an unwritten guide while deliverables are off');
+      assert.equal(findByClass(u.hosts.buildTiles,'delivtile').length, offered ? 1 : 0, offered ? 'an unwritten guide still renders Download when BOM or files exist, also of a project whose parts are generated' : 'no Download tile on an unwritten guide while deliverables are off');
       assert.equal(/Download/.test(lead.textContent), offered, offered ? 'unwritten guide with Download points at Download' : 'unwritten guide without Download names no Download');
     }
 
@@ -305,7 +308,7 @@ test('a stage tile counts only the bill of materials parts its own stage adds', 
     setProject('projKey','staged'); setProject('dsKey','staged');
     setProject('DS', datasetRow({project:'staged',seq:'staged',matrix:'variants/projects/staged/decision_matrix.json',derived:{bom:false,provenance:false}}));
     setModel('registry', registry as unknown as typeof MODEL_STATE.registry);
-    setModel('BUILD', {vars:new Set([0]), variants:new Set([0]), keep:new Set(['occ|a','occ|b','occ|ctx','occ|n1','occ|n2']), config:{}} as unknown as typeof MODEL_STATE.BUILD);
+    setModel('BUILD', {rows:[], out:new Set(['occ|alt']), config:{}});
     openTestGuide(guide, key=>key!=='occ|alt');
     setMatrix('MAT', {version:1, axes:[], rows:[], sections:[]});
     setConfiguration('configured', true); setConfiguration('treeCfg', {});

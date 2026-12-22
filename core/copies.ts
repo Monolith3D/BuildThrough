@@ -212,11 +212,11 @@ function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[], lo
   return meshes.length;
 }
 
-let drawn: { open: BuildGuide | null; registry: typeof MODEL_STATE.registry | null; errors: string[] } = { open: null, registry: null, errors: [] };
+let drawn: { open: BuildGuide | null; registry: typeof MODEL_STATE.registry | null; arrived: number | undefined; errors: string[] } = { open: null, registry: null, arrived: 0, errors: [] };
 
 export function syncCopies(): readonly string[] {
   const { OPEN: open } = GUIDE_STATE, { registry } = MODEL_STATE, errors: string[] = [], looks: [THREE.Material, THREE.Material][] = [];
-  if (drawn.open === open && drawn.registry === registry) return drawn.errors;
+  if (drawn.open === open && drawn.registry === registry && drawn.arrived === MODEL_STATE.arrivals) return drawn.errors;
   removeCopies();
   let room = MAX_COPY_MESHES;
   if (open) for (const copy of open.guide.copies) {
@@ -229,7 +229,7 @@ export function syncCopies(): readonly string[] {
   }
   joinSourceMaterialBuckets(looks);
   if (errors.length) console.warn('[builder] copies left out', errors);
-  drawn = { open, registry, errors };
+  drawn = { open, registry, arrived: MODEL_STATE.arrivals, errors };
   return errors;
 }
 

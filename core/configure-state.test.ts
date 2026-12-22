@@ -46,7 +46,7 @@ test('Configure restores the canonical assembled state',()=>{
     ['tmpdup|more',{meshes:[copy],narrationOnly:true}]
   ])));
   setGuide('GUIDE', listGuide({hidden:[{parts:['excluded']}]}));
-  setModel('BUILD', partialBuild({config:{},exclude:new Set(['unselected'])}));
+  setModel('BUILD', partialBuild({config:{},out:new Set(['unselected'])}));
   ST.needsRender=0;
 
   applyCanonicalConfigureState();

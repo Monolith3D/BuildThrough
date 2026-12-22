@@ -67,7 +67,7 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},sourceProjectOf:(row:{project?:string}|null)=>row?.project,buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
     loadPartNames:note('names'),loadBuilderCopy:note('copy'),centerCells:note('center'),
-    syncFaceAppearances:note('faces'),collectMaterials:note('collect'),loadLook:note('look'),
+    openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),collectMaterials:note('collect'),loadLook:note('look'),
     applyMaterials:note('materials'),setupLight:note('light')
   };
   const boot=runInNewContext(executable,dependencies) as BootUnderTest;

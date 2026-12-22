@@ -48,7 +48,7 @@ test('a site knows from the parts of the open build that more is to come', ()=>{
   setModel('registry', new Map(registryEntries([['occ|a',{meshes:[]}],['occ|b',{meshes:[]}]])));
   const guide=guideOf([{stage:'Frame',id:'f1',shows:['occ|a']},{stage:'Panel',id:'p1',shows:['occ|b']}]);
   for(const [keep,more] of [['occ|a',false],['occ|b',true]] as const){
-    setModel('BUILD', partialBuild({keep:new Set([keep])}));
+    setModel('BUILD', partialBuild({out:new Set(['occ|a','occ|b'].filter(key=>key!==keep))}));
     openTestGuide(guide, key=>key===keep);
     assert.equal(currentStageReleaseView('alpha').comingSoon, more);
   }

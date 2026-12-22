@@ -18,7 +18,8 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
   const config = build.config as MatrixConfig;
   const matrix = o.matrix !== undefined ? o.matrix : MATRIX_STATE.MAT;
   const winners = new Set(build.rows.map(String));
-  const rows = (matrix?.rows || []).filter(row => row.kind !== 'option' && winners.has(rowKey(row)));
+  const { hidden, outOfBuild } = o.hidden;
+  const rows = (matrix?.rows || []).filter(row => row.kind !== 'option' && winners.has(rowKey(row)) && !(row.occurrences?.length && row.occurrences.every(id => outOfBuild.has(id))));
 
   const sources: StepSource[] = [];
   const missing: MissingSource[] = [];
@@ -61,7 +62,6 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
 
   const rowOf = new Map<string, MatrixRow>();
   rows.forEach(row => (row.occurrences || []).forEach(occId => { if (!rowOf.has(occId)) rowOf.set(occId, row); }));
-  const { hidden, outOfBuild } = o.hidden;
   const name = o.nameOf || ((comp: string) => comp);
   const uncarried = new Map<string, number>(), hiddenCounts = new Map<string, number>();
   o.parts.forEach(part => {
