@@ -14,6 +14,7 @@ import { aggregateBom, allFileParts, generatedPackageFiles, type BomItem } from 
 import { buildSpecFromMatrix, type BuildSpec } from '../core/build-resolve.js';
 import { buildLabelShort, currentBuildId, normalizeCfg } from '../core/config-resolve.js';
 import { copyText } from '../core/builder-copy.js';
+import { chosenParts, currentBuild } from '../core/build-projects.js';
 import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress, restoreGuideProgress } from '../core/questionnaire.js';
 import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.js';
 import { resumeFrom } from '../core/store.js';
@@ -181,7 +182,10 @@ interface GuideAnswerState {
 const ROUTED_VIEWS: ReadonlySet<string> = new Set<RoutedView>(['builder', 'guide', 'intro', 'config', 'deliv', 'about', 'primer', 'preview']);
 const PRIMER_PHASE: PhaseName = 'Plan', noop = () => {};
 const hasPreflightEntries = (v: unknown): v is { preflight: unknown[] } => Boolean(v && typeof v === 'object' && 'preflight' in v && Array.isArray(v.preflight));
-const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD && (!!MATRIX_STATE.MAT?.combination || !!MODEL_STATE.BUILD.keep?.size);
+function hasResolvedBuild(): boolean {
+  const build = currentBuild();
+  return !!MODEL_STATE.BUILD && build.projects.some(project => chosenParts(build, project).length > 0);
+}
 const hasProjectConfig = (): boolean => !!PROJECT_STATE.DS?.matrix && (MATRIX_STATE.MAT ? configurableMatrix(MATRIX_STATE.MAT) : true);
 const phaseIntro = (phase: string, fallback: string): string => phaseNarration(phase).intro || fallback;
 const escapeKey = (fn: () => void): ((e: KeyboardEvent) => ModeKeyResult) => e => e.key === 'Escape' ? (fn(), true) : 'handled';

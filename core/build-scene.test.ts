@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
+const { geometryArrived, setBuildState } = await import('./boot.js');
 const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
+const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { currentBuild, setPartners } = await import('./build-projects.js');
 const { registerSizingEngine, setSizingDocument } = await import('./configure-sizing.js');
 const { fitSamples } = await import('./consumer-fit.js');
@@ -100,6 +102,17 @@ test('without pages a guide lies in its place as in Configure, however often it 
   }
 });
 
+test('a project finds its place when the part it stands on has arrived', () => {
+  const at = openBuild('chassis', only(everyAlignment(200), 'chassis', 'clips')), shape = partOf(at('chassis'), 'plate').geometry, triangles = shape.getAttribute('position');
+  shape.deleteAttribute('position');
+  shape.boundingBox = null;
+  geometryArrived();
+  assert.deepEqual(placementProblems(), ['clips: The matching part has no geometry.']);
+  shape.setAttribute('position', triangles);
+  geometryArrived();
+  assert.deepEqual(placementProblems(), []);
+});
+
 test('a scene generator draws into its own project, from its own choices', () => {
   const calls: string[] = [];
   registerSceneGenerator({
@@ -120,6 +133,8 @@ test('a scene generator draws into its own project, from its own choices', () =>
   assert.deepEqual(middleOf(partOf(at('chassis'), 'post')), [5, -55, 30], 'and the part stands where its project stands');
   openBuild('chassis', world);
   assert.deepEqual([...new Set(calls)], ['B 2 no guide', 'B 2 own guide'], 'only the open guide divides what is drawn');
+  setBuildState(buildSpecFromMatrix({ family: 'A' }));
+  assert.equal(calls.at(-1), 'A 2 own guide', 'also for a build that is only shown');
 });
 
 const lamp: Side = { matrix: tree({ glow: ['G'] }, ['bulb']), boxes: { bulb: [[0, 0, 90], [5, 5, 95]] } };
@@ -227,7 +242,7 @@ test('the pages are arranged once, and again after a failure or when the open gu
     assert.throws(arrangePages, /no plan/);
     registerSizingEngine(beamSizing);
     const turns = [() => undefined, () => undefined, () => setGuide('OPEN', { holds: () => false } as never), () => setSizingDocument({ ...railSizes }), () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
-    assert.deepEqual(turns.map(turn => turn - must(turns[0], 'first')), [0, 0, 1, 2, 3, 4]);
+    assert.deepEqual(turns.map((turn, i) => turn === turns[i - 1]), [false, true, false, false, false, false]);
   } finally { registerSizingEngine(null); setSizingDocument(null); }
 });
 

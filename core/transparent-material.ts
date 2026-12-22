@@ -9,6 +9,7 @@ const originalSides = new WeakMap<THREE.Material, THREE.Side>();
 function edgeGeometry(source: THREE.BufferGeometry): THREE.EdgesGeometry {
   const cached = edgesByGeometry.get(source);
   if (cached) return cached;
+  if (!source.getAttribute('position')?.count) return new THREE.EdgesGeometry();
   const geometry = new THREE.EdgesGeometry(source, 30);
   edgesByGeometry.set(source, geometry);
   const dispose = () => {

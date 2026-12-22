@@ -110,7 +110,7 @@ test('a build spec over an imported tree selects exact occurrence rows', () => {
     ]));
     loadedMatrix().axes=[{id:'fit', values:[{code:'heater', default:true},{code:'hardware'}]}];
     const spec=must(buildSpecFromMatrix({fit:'heater'}),'build spec');
-    eq([...must(spec.keep,'keep census')], ['occ|heater_body'], 'a row brings its own parts');
+    eq([...spec.out], ['occ|heater_hardware'], 'a row that is not chosen leaves its parts out');
     eq(spec.config, {fit:'heater'}, 'matrix build spec preserves native option identity for step applicability');
 
     loadedMatrix().axes=[
@@ -125,7 +125,7 @@ test('a build spec over an imported tree selects exact occurrence rows', () => {
     const inactiveSpec=must(buildSpecFromMatrix({shape:'square',joint:'hinged'}),'build spec');
     eq(inactiveSpec.config, {shape:'square',joint:'fixed'}, 'inactive option fields canonicalize to their declared default before row selection');
     eq(inactiveSpec.rows, ['fixed_package'], 'canonical inactive defaults select exactly one established matrix row');
-    eq([...must(inactiveSpec.keep,'keep census')], ['occ|heater_body'], 'inactive fields retain deterministic occurrence resolution');
+    eq([...inactiveSpec.out], ['occ|heater_hardware'], 'inactive fields retain deterministic occurrence resolution');
   } finally {
     setMatrix('MAT', null);
     setModel('registry', new Map());

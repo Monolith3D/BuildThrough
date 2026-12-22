@@ -63,7 +63,7 @@ function wantedSize(recipe: SizeRecipe): { family: string; size: Record<string, 
   const size: Record<string, number> = {};
   for (const id of Object.keys(reference)) size[id] = typeof values[id] === 'number' ? values[id] : reference[id] as number;
   if (Object.keys(reference).every(id => size[id] === reference[id])) return null;
-  return { family, size, key: family + ' ' + Object.keys(size).map(id => size[id]).join(' ') };
+  return { family, size, key: [family, ...Object.values(size), MODEL_STATE.arrivals].join(' ') };
 }
 
 function restOf(mesh: THREE.Mesh, store: Originals = originals): { seat: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 } {
@@ -79,7 +79,7 @@ function referenceBoxOf(key: string, registry: Registry | null | undefined = MOD
   const box = new THREE.Box3(), part = new THREE.Box3(), m = new THREE.Matrix4();
   for (const mesh of entry.meshes) {
     const geometry = store.get(mesh)?.geometry ?? mesh.geometry;
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (!geometry.boundingBox && geometry.getAttribute('position')?.count) geometry.computeBoundingBox();
     if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) continue;
     const rest = restOf(mesh, store);
     m.compose(rest.seat, rest.quat, rest.scale);
@@ -225,7 +225,7 @@ export function sizeMemberScene(id: string, registry: Registry, recipe: SizeReci
   const reference = recipe.families[family]?.size || {};
   const at: Record<string, number> = {};
   for (const dim of Object.keys(reference)) at[dim] = typeof size[dim] === 'number' && Number.isFinite(size[dim]) ? size[dim] : reference[dim] as number;
-  const key = family + ' ' + Object.keys(at).map(dim => at[dim]).join(' ');
+  const key = [family, ...Object.values(at), MODEL_STATE.arrivals].join(' ');
   const was = memberSizes.get(id);
   if (was && was.key === key && was.registry === registry) return was.scene;
   const store: Originals = was && was.registry === registry ? was.store : new Map<THREE.Mesh, Original>();

@@ -10,6 +10,7 @@ export interface ModelFields {
   FACE_GROUPS: BuilderFaceGroupCatalog;
   MANIFEST: BuilderManifest | null;
   BUILD: BuildSpec | null;
+  arrivals?: number;
   matBuckets: MaterialBucket[];
   OCCURRENCE_SLOTS: Map<string, readonly string[]>;
   OCCURRENCE_SLOT_REP: Map<string, string>;

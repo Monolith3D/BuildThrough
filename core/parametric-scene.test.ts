@@ -6,13 +6,15 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { Quat, Vec } from './guide.js';
 import type { SizeDocuments } from './size-documents.js';
+import { must } from './checked.js';
 import { at, model, open, type NamedPage } from './model.support.ts';
 
 globalThis.window = {} as Window & typeof globalThis;
-const { setBuildState } = await import('./boot.js');
+const { geometryArrived, setBuildState } = await import('./boot.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { SIZE_UNAVAILABLE_NOTICE, setParametricHooks } = await import('./parametric-scene.js');
 const { PARAMETRIC_SURFACE, setSizeDocuments } = await import('./size-documents.js');
+const { ST } = await import('./state.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { MODEL_STATE } = await import('./state-model.js');
@@ -109,4 +111,35 @@ test('a project whose sizes cannot be drawn keeps its standard size, asks for no
   choose();
   assert.deepEqual([said, asked.mock.callCount()], [[SIZE_UNAVAILABLE_NOTICE, null], 0]);
   assert.ok(!/[A-Z]{3,}|_|evaluat|model|server|scene|recipe/.test(SIZE_UNAVAILABLE_NOTICE));
+});
+
+test('a part whose triangles come later takes the size that is chosen by then, with its outline', () => {
+  const beam = sized()('beam'), shape = beam.geometry, triangles = shape.getAttribute('position'), arrives = (): void => { shape.setAttribute('position', triangles); geometryArrived(); setBuildState(null); };
+  (beam.material as THREE.Material).opacity = 0.3;
+  shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(), 3));
+  shape.boundingBox = null;
+  choose({ build_x: 450 });
+  choose({ build_x: 350 });
+  syncTransparentEdges(beam);
+  arrives();
+  const { geometry: outline } = beam.children[0] as THREE.LineSegments;
+  outline.computeBoundingBox();
+  assert.deepEqual([reach(beam, 'x'), outline.boundingBox?.max.x], [[-200, 200], 200]);
+  choose();
+  assert.deepEqual([reach(beam, 'x'), beam.geometry], [[-150, 150], shape]);
+});
+
+test('triangles that arrive late are stretched, for the copies of the part too, and the picture is drawn again', () => {
+  const part = sized([{ id: 'one', shows: ['occ|beam', 'tmpdup|beside'] }], { copies: [{ id: 'beside', parts: ['occ|beam'], copies: 1, offset: [0, 50, 0] }] }), beam = part('beam'), shape = beam.geometry, triangles = shape.getAttribute('position');
+  shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(), 3));
+  shape.boundingBox = null;
+  choose({ build_x: 350 });
+  at(0, 0);
+  shape.setAttribute('position', triangles);
+  ST.needsRender = 0;
+  geometryArrived();
+  setBuildState(null);
+  assert.ok(ST.needsRender > 0);
+  at(0, 0);
+  assert.deepEqual([beam, must(MODEL_STATE.registry.get('tmpdup|beside')?.meshes[0], 'the copy')].map(mesh => reach(mesh, 'x')), [[-200, 200], [-200, 200]]);
 });

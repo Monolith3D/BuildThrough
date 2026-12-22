@@ -32,7 +32,7 @@ export interface PageReport { lines: number; occurrences: number }
 interface Selection {
   matrixBuildConfigs: (matrix: unknown) => Config[];
   selectedMatrixRows: (matrix: unknown, config: Config) => Row[];
-  matrixExclusion: (matrix: unknown, config: Config) => { excludedOccurrenceIds: Set<string> };
+  partsLeftOut: (matrix: unknown, config: Config) => Set<string>;
   partNameKey: (name: string) => string;
 }
 
@@ -41,7 +41,7 @@ async function coreSelection(): Promise<Selection> {
   const [lanes, selection, names] = await Promise.all([load('build-lanes.js'), load('matrix-selection-domain.js'), load('part-names.js')]);
   return {
     matrixBuildConfigs: lanes['matrixBuildConfigs'] as Selection['matrixBuildConfigs'], selectedMatrixRows: selection['selectedMatrixRows'] as Selection['selectedMatrixRows'],
-    matrixExclusion: selection['matrixExclusion'] as Selection['matrixExclusion'], partNameKey: names['partNameKey'] as Selection['partNameKey'],
+    partsLeftOut: selection['partsLeftOut'] as Selection['partsLeftOut'], partNameKey: names['partNameKey'] as Selection['partNameKey'],
   };
 }
 
@@ -54,7 +54,7 @@ const allowed = (row: Row, withheld: WithheldOptions): Row | null => {
 const allAllowed = (rows: unknown, withheld: WithheldOptions): Row[] => (rows as Row[]).map(row => allowed(row, withheld)).filter(row => row !== null);
 
 export async function withholdOptions(project: string, matrix: Row, withheld: WithheldOptions): Promise<Withholding> {
-  const { matrixBuildConfigs, selectedMatrixRows, matrixExclusion } = await coreSelection();
+  const { matrixBuildConfigs, selectedMatrixRows, partsLeftOut } = await coreSelection();
   const axes = Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : [];
   const refuse = (why: string): never => { throw new Error(`${project}: withheld options ${why}`); };
   for (const [field, codes] of Object.entries(withheld)) {
@@ -80,7 +80,7 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
   const selected = new Set<unknown>(), excluded = new Map<string, number>();
   for (const config of configs) {
     for (const row of selectedMatrixRows(tree, config)) selected.add(row);
-    for (const id of matrixExclusion(tree, config).excludedOccurrenceIds) excluded.set(id, (excluded.get(id) ?? 0) + 1);
+    for (const id of partsLeftOut(tree, config)) excluded.set(id, (excluded.get(id) ?? 0) + 1);
   }
   const never = new Set([...excluded].filter(([, count]) => count === configs.length).map(([id]) => bare(id)));
   const cells = (row: Row): Row => isRecord(row['cells']) ? {

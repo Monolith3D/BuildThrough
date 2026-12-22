@@ -132,7 +132,7 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
   const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
-  const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
+  const build:typeof MODEL_STATE.BUILD={rows:[],out:new Set(),config:{}};
   const findByClass=(root:El, cls:string):El[]=>{
     const out:El[]=[];
     const visit=(node:El)=>{ if(node.className.split(/\s+/).includes(cls)) out.push(node); node.children.forEach(visit); };
@@ -198,7 +198,7 @@ test('Download stays a locked tile when deliverables are off and a withheld path
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, settings:SETTINGS_STATE.BUILDER_SETTINGS, configured:CONFIGURATION_STATE.configured, treeCfg:CONFIGURATION_STATE.treeCfg, flags:globalThis.MONOLITH_DEPLOY_FLAGS, getById:document.getElementById.bind(document)};
   const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
-  const build={vars:new Set([0]),variants:new Set([0]),keep:new Set(['occ|a']),config:{}} as unknown as typeof MODEL_STATE.BUILD;
+  const build:typeof MODEL_STATE.BUILD={rows:[],out:new Set(),config:{}};
   const sizedMatrix={version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true},{code:'L',label:'Large'}]}],rows:[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}],sections:[]};
   const findByClass=(root:El, cls:string):El[]=>{
     const out:El[]=[];
@@ -305,7 +305,7 @@ test('a stage tile counts only the bill of materials parts its own stage adds', 
     setProject('projKey','staged'); setProject('dsKey','staged');
     setProject('DS', datasetRow({project:'staged',seq:'staged',matrix:'variants/projects/staged/decision_matrix.json',derived:{bom:false,provenance:false}}));
     setModel('registry', registry as unknown as typeof MODEL_STATE.registry);
-    setModel('BUILD', {vars:new Set([0]), variants:new Set([0]), keep:new Set(['occ|a','occ|b','occ|ctx','occ|n1','occ|n2']), config:{}} as unknown as typeof MODEL_STATE.BUILD);
+    setModel('BUILD', {rows:[], out:new Set(['occ|alt']), config:{}});
     openTestGuide(guide, key=>key!=='occ|alt');
     setMatrix('MAT', {version:1, axes:[], rows:[], sections:[]});
     setConfiguration('configured', true); setConfiguration('treeCfg', {});
