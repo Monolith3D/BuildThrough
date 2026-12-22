@@ -9,11 +9,10 @@ import { must } from './checked.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
 import { publishedParts } from './guide-load.js';
-import { arrangeConfigure, arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
+import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SCREW_MM, SCREW_TURNS } from './constants.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
-import { applyBuildVisibility } from './in-build.js';
 import { magazineFeed, magazineFeedDistance, magazineQueuePose } from './magazine-motion.js';
 import { initSpin } from './meshlib.js';
 import { followsLegs, matters, placeAt, planPage, turns, type PagePlan, type PartPlan } from './motion.js';
@@ -198,19 +197,13 @@ function lay(scene: Scene): void {
 }
 
 export function showPage(index: number, progress: number): Scene | undefined {
-  if (SURFACES_STATE.configOn || SURFACES_STATE.introScene) {
+  const { configOn, introScene } = SURFACES_STATE, page = configOn || introScene ? undefined : pages()[index];
+  if (!page) {
     shown = null;
-    if (SURFACES_STATE.configOn) applyCanonicalConfigureState();
+    if (configOn || !introScene) applyCanonicalConfigureState();
     return undefined;
   }
   readyForPages();
-  const page = pages()[index];
-  if (!page) {
-    shown = null;
-    applyBuildVisibility();
-    arrangeConfigure(false);
-    return undefined;
-  }
   const scene = sceneOf(page), enters = !ST.fitPass && scene.plan.entrance, frame: Frame = { page, tt: clamp(progress, 0, 1) * scene.plan.span, slideBy: enters ? slideDistance() : 0 };
   const fresh = shown !== scene || shownEpoch !== sceneEpoch() || shownFit !== !!ST.fitPass;
   if (fresh) lay(scene);
@@ -220,9 +213,9 @@ export function showPage(index: number, progress: number): Scene | undefined {
 
 export function showJobs(index: number, jobs: readonly PlayJob[] | null | undefined): void {
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
-  readyForPages();
   const page = pages()[index];
   if (!page || !jobs?.length) return;
+  readyForPages();
   const scene = sceneOf(page), slideBy = !ST.fitPass && scene.plan.entrance ? slideDistance() : 0, own = new Map<Row, number>();
   for (const job of jobs) {
     if (job.step != null && job.step !== index) continue;

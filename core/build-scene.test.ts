@@ -53,6 +53,35 @@ test('a guide with a part across both ends is not pushed apart at all', () => {
   assert.deepEqual([middleOf(partOf(at('clips'), 'left')), placementProblems()], [[-50, 10, 10], ['clips: A part crosses both ends.']]);
 });
 
+test('a project that stands on one without a place is left out with it, and only the one at fault is named', () => {
+  const { chassis, clips } = everyAlignment(200).sides, crossing: Side = { ...must(clips, 'clips'), matrix: tree({ opt: ['O'] }, ['left', 'rod']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], rod: [[-60, 0, 0], [60, 20, 20]] } };
+  const knob: Side = { matrix: tree({ kind: ['K'] }, ['cap']), boxes: { cap: [[0, 0, 0], [5, 5, 5]] } }, world = {
+    ...everyAlignment(200), sides: { chassis: must(chassis, 'chassis'), clips: crossing, knob },
+    pairs: [everyAlignment(200).pairs[0] as PairMatrix, { projects: ['clips', 'knob'], rows: [], align: [{ project: 'knob', points: [{ at: [0, 0, 20] }] }] } as PairMatrix],
+  };
+  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [placementProblems(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
+  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.'], false, false], guide);
+  const around = { ...world, pairs: [...world.pairs, { projects: ['chassis', 'knob'], rows: [], align: [{ project: 'chassis', points: [{ at: [0, 0, 0] }] }] } as PairMatrix], sides: { ...world.sides, clips: must(clips, 'clips') } };
+  openBuild('chassis', around);
+  configure();
+  assert.deepEqual(placementProblems(), ['clips: Circular alignment between projects.']);
+});
+
+test('without pages a guide lies in its place as in Configure, however often it is drawn and whatever was drawn before', () => {
+  const at = openBuild('clips', only(everyAlignment(300), 'chassis', 'clips')), left = partOf(at('clips'), 'left'), root = must(at('clips').cell, 'guide'), rest = left.quaternion.clone();
+  configure();
+  const inConfigure = middleOf(left);
+  configure(false);
+  left.position.x += 40;
+  left.userData.baseQuat = rest;
+  left.quaternion.set(0, 0, 1, 0);
+  root.rotation.z = Math.PI / 2;
+  for (const _ of [1, 2, 3]) {
+    showPage(0, 1);
+    assert.deepEqual([middleOf(left), left.quaternion.toArray(), root.quaternion.w], [inConfigure, rest.toArray(), 1]);
+  }
+});
+
 test('a scene generator draws into its own project, from its own choices', () => {
   const calls: string[] = [];
   registerSceneGenerator({
@@ -170,15 +199,15 @@ test('on its pages a guide is neither copied nor pushed nor cut, whatever its pa
   assert.deepEqual(kept('clips', 'left'), [true, 0, true, -50], 'it notes where the part would sit');
 });
 
-test('the pages are arranged once, and again after a failure or when the sizing data, the tree or the partners change', () => {
+test('the pages are arranged once, and again after a failure or when the open guide, the sizing data, the tree or the partners change', () => {
   setSizingDocument(railSizes);
   try {
     openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
     registerSizingEngine({ ...beamSizing, plan() { throw new Error('no plan'); } });
     assert.throws(arrangePages, /no plan/);
     registerSizingEngine(beamSizing);
-    const turns = [() => undefined, () => undefined, () => setSizingDocument({ ...railSizes }), () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
-    assert.deepEqual(turns.map(turn => turn - must(turns[0], 'first')), [0, 0, 1, 2, 3]);
+    const turns = [() => undefined, () => undefined, () => setGuide('OPEN', { holds: () => false } as never), () => setSizingDocument({ ...railSizes }), () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
+    assert.deepEqual(turns.map(turn => turn - must(turns[0], 'first')), [0, 0, 1, 2, 3, 4]);
   } finally { registerSizingEngine(null); setSizingDocument(null); }
 });
 

@@ -13,7 +13,6 @@ import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { readSizeDocumentsFor } from './size-documents.js';
-import { rearrange } from './build-scene.js';
 import { currentBuild, generatorContext, setPartners, type LoadedProject } from './build-projects.js';
 import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { occurrenceRegistryKey } from './util.js';
@@ -120,7 +119,6 @@ export function setBuildState(spec: BuildSpec | null | undefined): void {
   const drawn = syncGenerators('before-contributors');
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
-  rearrange();
   if ((syncGenerators('after-contributors') || drawn) && MODEL_STATE.BUILD) setModel('BUILD', refreshedBuild(MODEL_STATE.BUILD));
   openGuideOfBuild();
 }
