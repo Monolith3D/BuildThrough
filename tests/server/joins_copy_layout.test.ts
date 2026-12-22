@@ -231,3 +231,24 @@ test('an authored single row compiles as a native line after camera relayout',as
  layoutCopyGrids(doc,layouts,{[pattern.createdAtStepKey]:view('RIGHT+TOP')});
  for(let i=1;i<=3;i++)assert.deepEqual(narrationCopyOffset(pattern,i),[0,-55*i,0]);
 });
+
+test('a repeated assembly whose body differs per build is copied once, with what both bodies carry', () => {
+  // Two drives in each build, on a small or a large motor. The same worm goes onto either.
+  const part = (id: string, name: string, at: Vec3, size: Vec3): Occurrence => ({ ...occurrence({ id, at }), geomId: name, name, local: { min: size.map(v => -v / 2) as Vec3, max: size.map(v => v / 2) as Vec3 },
+    box: { min: at.map((v, i) => v - numAt(size, i) / 2) as Vec3, max: at.map((v, i) => v + numAt(size, i) / 2) as Vec3 } });
+  const list = [0, 1].flatMap(i => [part(`small${i}`, 'small motor', [i * 200, 0, 0], [36, 36, 20]), part(`large${i}`, 'large motor', [i * 200, 0, 0], [42, 42, 20]), part(`worm${i}`, 'worm', [i * 200, 0, 15], [8, 8, 10])]);
+  const occ = new Map(list.map(o => [o.occId, o]));
+  const samples = ['small', 'large'].map((motor): Sample => ({ key: `motor=${motor}`, params: { motor }, family: `motor=${motor}`, label: motor, code: motor, evaluation: `motor=${motor}`, occIds: new Set([`${motor}0`, `${motor}1`, 'worm0', 'worm1']), seatsHash: motor, stored: true, seat: (id: string) => occ.get(id) }));
+  const project = { ...design([]), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'motor', values: ['small', 'large'] }], dimensions: [], source: 'matrix' } } as unknown as Project;
+  const graph: Graph = emptyGraph('rails'), problems: Problem[] = [];
+  graph.joins = [must(normalizeJoin({ id: 'drive', name: 'Drive', chapter: 'Drives', base: { part: { occ: ['small0', 'large0', 'small1', 'large1'] } }, inputs: [{ part: { name: 'worm' }, how: { kind: 'place', dir: '-z', distance: 20 } }] }, problems), 'join')];
+  graph.presentation = { steps: { drive: normalizeStepPresentation({ title: 'Mount the worm', copies: 'Repeat for the second drive' }, 'drive', problems) } };
+  assert.deepEqual(problems, []);
+  const out = compileGraph(buildModel(project, graph));
+  assert.deepEqual(out.errors, []);
+  const stage = must(Object.values((out.doc['seq'] as { stageTimelines: Record<string, { narrationDuplicates?: Pattern[]; segments: { stepKey: string; sets?: { id: string; members: string[] }[] }[] }> }).stageTimelines)[0], 'stage');
+  const sets = stage.segments.flatMap(s => s.stepKey === 'js_drive_copies' ? s.sets ?? [] : []);
+  assert.deepEqual(sets.map(s => s.members), [['occ|large0', 'occ|small0', 'occ|worm0']]);
+  assert.equal(stage.narrationDuplicates?.length, 1);
+  assert.equal(Math.max(...must(stage.narrationDuplicates?.[0], 'copy').offset.map(Math.abs)), 52, 'the larger body and the gap decide the distance');
+});
