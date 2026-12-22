@@ -51,6 +51,7 @@ export async function prepareMembers(load: (id:string,ds:DatasetRow) => Promise<
     slot.bom = bom;
     slot.partNames = names;
     slot.geometryMeta = metadata.document.geometryMeta;
+    slot.geometryAppearances = metadata.document.geometryAppearances;
     const seq = (doc as {seq?: ConfigureHideSequence & {steps?:unknown[]}} | null)?.seq;
     slot.hasGuide = !!seq?.steps?.length;
     slot.sequence = seq ?? null;
