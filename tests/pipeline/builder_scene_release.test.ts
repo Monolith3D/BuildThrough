@@ -157,7 +157,7 @@ test('scene files left out are not read or required while the files to copy are 
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'scene-release-bare-'));
   try {
     fs.writeFileSync(path.join(bare, 'smart_objects.json'), JSON.stringify(smart));
-    assert.deepEqual(projectSceneAssets(bare, bare, new Set()), { files: [], references: [] });
+    assert.deepEqual(projectSceneAssets(bare, bare, new Set()), { files: [], partnerFiles: [], references: [] });
     assert.throws(() => projectSceneAssets(bare, bare), /ENOENT/, 'the unfiltered reader still validates its declared inputs');
   } finally { fs.rmSync(bare, { recursive: true, force: true }); }
 });

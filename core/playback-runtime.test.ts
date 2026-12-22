@@ -36,6 +36,15 @@ test('a group-owned translation stays global while its child rotates',()=>{
     'the authored rotation still applies to the part orientation');
 });
 
+test('a part placed at a wider partner turns about its own pivot, not the one at the standard width',()=>{
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial()),half=Math.SQRT1_2;
+  mesh.userData.seat=new THREE.Vector3(5,0,0);mesh.userData.placedSeat=new THREE.Vector3(30,0,0);
+  new THREE.Group().add(mesh);
+  applyPlaybackRuntimeRow({mesh,key:'part',cv:0,seat:mesh.userData.placedSeat,p0:[0,0,0],p1:[0,0,0],dx:0,dy:0,dz:0,dist:0,start:0,duration:500,stagger:0,scheduled:true,rotates:true,screw:false,magazine:null},
+    {tt:0,timelineState:{pose:{},rotation:{part:[0,half,0,half]},rotationPivot:{part:[5,0,0]}},entranceDistance:0,entranceRight:new THREE.Vector3(1,0,0),unison:null});
+  assert.ok(mesh.position.distanceTo(new THREE.Vector3(30,0,0))<1e-9);
+});
+
 test('a scheduled screw spins only during its driven phase, including rewind and a shifted slot',async()=>{
   const {samplePlaybackRuntimeRow}=await import('./playback-runtime.js');
   const row={key:'bolt',cv:0,p0:[0,0,60] as const,p1:[0,0,0] as const,dx:0,dy:0,dz:-60,dist:60,start:300,duration:2000,stagger:0,scheduled:true,screw:true,magazine:null,

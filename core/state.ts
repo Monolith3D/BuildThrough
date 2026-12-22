@@ -127,7 +127,7 @@ interface BuilderState {
   _aoCache: Map<string, string[]>;
   _ndCache: { key: string | null; d: number; steps?: Map<number, number>; complete?: boolean };
   _thumbCache: ThumbnailCache;
-  _previewDefaultFrame: { registryRevision?: number; step: number; vi: number | null; seq: BuilderSequence | null; build: BuildSpec | null; seqRev: number; aspect: number; fov: number; pos: THREE.Vector3; target: THREE.Vector3 } | null;
+  _previewDefaultFrame: { registryRevision?: number; step: number; vi: number | null; seq: BuilderSequence | null; build: BuildSpec | null; seqRev: number; placed: number; aspect: number; fov: number; pos: THREE.Vector3; target: THREE.Vector3 } | null;
   _canvasResizeObserver: ResizeObserver;
   _environmentLoad: Promise<boolean> | null;
   _ucM4: THREE.Matrix4;

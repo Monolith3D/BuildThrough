@@ -1,5 +1,6 @@
 import { checkPair } from '../core/member-ids.ts';
 import type { PairMatrix } from '../core/pairs.ts';
+import type { MatrixDocument } from '../core/matrix-document.ts';
 import { projectLinkIndex } from '../core/dataset-schema.ts';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
@@ -601,7 +602,10 @@ export function copyProjectData(outDir: string, registry: Registry, options: Cop
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
     const releasedScenes = playedScenes(paths.root, project, path.join(outDir, sequenceRelative), options.pluginDirs ?? null);
     const sceneAssets = projectSceneAssets(packagerConfig.ROOT, paths.root, releasedScenes);
-    if (sceneAssets.references.length) row.sceneLibraries = [...new Set(sceneAssets.references.map(ref => ref.asset.library))].sort(compareCodePoints);
+    const absent = sceneAssets.references.find(({ asset }) => asset.project && !Object.values(registry.datasets as Record<string, Dict>).some(item => item.project === asset.project));
+    if (absent) throw new OperationError(`${datasetId}: ${absent.id} uses parts of ${String(absent.asset.project)}, which this site does not include`);
+    const sceneLibraries = new Set(sceneAssets.references.filter(ref => !ref.asset.project).map(ref => ref.asset.library));
+    if (sceneLibraries.size) row.sceneLibraries = [...sceneLibraries].sort(compareCodePoints);
     else delete row.sceneLibraries;
     const generated = row.generated === 'frame', required: string[] = [];
     for (const kind of PROJECT_FILE_KINDS) {
@@ -708,7 +712,21 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
   return shipped;
 }
 
-export function copyPairs(outDir: string, projects: Iterable<string>, folder = process.env.BUILDER_PAIRS): string[] {
+type HasBuild = (project: string, code: string) => boolean;
+export async function buildsOf(registry: Registry): Promise<HasBuild> {
+  const [{ buildConfigState, configCode, parseConfigCode }, { applySizeKeys, dimensionCode, dimensionTail }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js')]);
+  return (project, code) => {
+    const id = objectKeys(registry.datasets).find(dataset => projectOf(dataset, datasetRow(registry, dataset)) === project), file = id && packagerHooks.datasetPaths(id, registry).matrix;
+    const matrix = file && fs.existsSync(file) ? readJsonText(file) as MatrixDocument : null, config = parseConfigCode(matrix, code);
+    if (!matrix || !config) return false;
+    const sizes = matrix.dimensions ?? [], tail = dimensionTail(matrix, code, sizes), size = Object.fromEntries(sizes.map((d, i) => [d.id, Number(tail[i])]));
+    applySizeKeys(matrix, config, size, sizes);
+    return matrix.axes.every(axis => axis.values.some(value => value.code === config[axis.id])) && buildConfigState(matrix, config).valid
+      && [configCode(matrix, config), dimensionCode(matrix, size, config, sizes)].filter(Boolean).join('-') === code;
+  };
+}
+
+export function copyPairs(outDir: string, projects: Iterable<string>, hasBuild: HasBuild = () => false, folder = process.env.BUILDER_PAIRS): string[] {
   if (!folder) return [];
   const shipped = new Set(projects), pairs: PairMatrix[] = [];
   for (const file of fs.readdirSync(folder).sort()) {
@@ -717,7 +735,9 @@ export function copyPairs(outDir: string, projects: Iterable<string>, folder = p
     if (!name.split('+').every(id => shipped.has(id))) continue;
     const source = path.join(folder,file);
     if (isLink(source) || !isRegularFile(source)) throw new OperationError('Invalid pair file ' + file);
-    pairs.push(checkPair(readJsonText(source) as PairMatrix,name));
+    const pair = checkPair(readJsonText(source) as PairMatrix,name);
+    for (const { partner, alone } of pair.assemble ?? []) if (alone && !hasBuild(partner,alone)) throw new OperationError(`${name}: ${partner} has no build ${alone}`);
+    pairs.push(pair);
   }
   if (!pairs.length) return [];
   writeJson(path.join(outDir,BUILDER_FILES.pairIndex),pairs);
@@ -2035,7 +2055,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     }
     writeJson(registryFile(outDir), registry);
     let data = copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, stageRelease, pluginDirs: plugins.length ? plugins.map(plugin => plugin.dir) : null });
-    data.push(...copyPairs(outDir, projects));
+    data.push(...copyPairs(outDir, projects, await buildsOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
     const stamp = builderVersion.builderVersion();

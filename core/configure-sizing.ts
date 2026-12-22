@@ -167,7 +167,7 @@ export function gantryBeltAnswer(): GantryBeltLengths | { unavailable: string } 
   }
 }
 
-let sized: { key: string; scene: SizedScene; boxKey: string } | null = null;
+let sized: { key: string; scene: SizedScene; boxKey: string; slot: MemberSlot } | null = null;
 let pending = false;
 
 export function configureSizingActive() { return !!sized; }
@@ -182,6 +182,8 @@ export function sizedDatumBounds(occId: string, path: string, baseBox: () => Dat
   return engine.datumBounds(sizingDoc, occId, path, size, member.config, live ? () => null : baseBox) ?? baseBox();
 }
 export function configureSizingBoxKey() { return sized ? sized.boxKey : ''; }
+
+export function restoreGuideBaseline() { if (sized && isGuideSlot(sized.slot)) restoreConfigureBaseline(); }
 
 export function restoreConfigureBaseline() {
   const state = sized;
@@ -203,9 +205,9 @@ export function syncConfigureSizing(sizedView: boolean): boolean {
   if (member && !isGuideSlot(member.slot)) return false;
   return writeConfigureSizing(sizedView, member);
 }
-export function syncMemberSizing(slot: MemberSlot): boolean {
+export function syncMemberSizing(slot: MemberSlot, sizedView = sizedViewOpen): boolean {
   const member = sizedMember();
-  return !!member && member.slot === slot && writeConfigureSizing(sizedViewOpen, member);
+  return !!member && member.slot === slot && writeConfigureSizing(sizedView, member);
 }
 function writeConfigureSizing(sizedView: boolean, member: SizedMember | null): boolean {
   const size = sizedView ? chosenGantrySize() : null;
@@ -231,7 +233,7 @@ function writeConfigureSizing(sizedView: boolean, member: SizedMember | null): b
     restoreConfigureBaseline();
     const scene = asPlaybackMember(member.slot, member.config, () => active.plan(doc, size));
     if (scene.errors.length) console.warn('[sizing] parts left at the baseline:', scene.errors);
-    sized = { key, scene, boxKey: '' };
+    sized = { key, scene, boxKey: '', slot: member.slot };
     changed = true;
   }
   const before = sized.boxKey;
