@@ -389,7 +389,8 @@ test('a project with a 3D model is packaged without a withheld option value, and
     assert.deepEqual(tree.axes?.[0]?.values?.map(value => value.code), ['off']);
     const whole = { ...HEATED.matrix, rows } as unknown as BuildMatrix, builds = matrixBuildConfigs(tree);
     assert.deepEqual(builds, matrixBuildConfigs(whole).filter(config => config['heater'] === 'off'));
-    for (const config of builds) assert.deepEqual(matrixExclusion(tree, config).excludedOccurrenceIds, matrixExclusion(whole, config).excludedOccurrenceIds, 'every remaining build draws what it drew');
+    const excluded = (doc: BuildMatrix, config: (typeof builds)[number]) => matrixExclusion(doc as Parameters<typeof matrixExclusion>[0], config).excludedOccurrenceIds;
+    for (const config of builds) assert.deepEqual(excluded(tree, config), excluded(whole, config), 'every remaining build draws what it drew');
     assert.deepEqual(Object.keys((JSON.parse(fs.readFileSync(at('builderCopy', shipped), 'utf8')) as { records: Dict }).records), ['config.option.heater.off']);
     await assert.rejects(build({ other: { heater: ['on'] } }), /names other, which the site does not offer/);
   } finally {
