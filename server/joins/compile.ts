@@ -8,7 +8,7 @@ import '../builder_contexts.ts';
 import { at as elemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import { effectiveView } from './camera_check.ts';
-import { cleanDisplayName, displayCase, singularName } from './copy.ts';
+import { cleanDisplayName, displayCase, effectivePartNames, singularName } from './copy.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
 import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, stepAdmission } from './guide.ts';
 import { type Graph, type Join, type Problem, type Ref, type Teaching, STACK_SPREAD_MM, benchInspection, borrowsScene, cameraOf, cameraOwnsView, continuationOwner, dimensionValues, literalOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
@@ -306,9 +306,15 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       for (const a of inst.arrivals) if (a.kind !== 'unit' && !stateMove(a)) addAtom(`grp_a_${id}_${a.input}`, a.occ);
     }
   }
+  const partNames = effectivePartNames(model.project.dataset, {});
+  const nameOf = (id: string): string => {
+    const raw = model.project.occ.get(id)?.name ?? id;
+    return Object.hasOwn(partNames, raw) ? partNames[raw] as string : raw;
+  };
   for (const [atom, members] of atomMembers) if (members.size) {
-    const name = neutralLabel(model, [...members].map(id => model.project.occ.get(id)?.name ?? id), true);
-    groups.push({ id: atom, name: name.length > 60 ? name.slice(0, 57) + '...' : name, parent: null, members: [...members].sort().map(key) });
+    const read = sizeNeutralNames(model.project.space, [...members].map(nameOf), configurationWords(model.project)), of = (id: string): string => read.get(nameOf(id)) ?? id;
+    const name = neutralLabel(model, read.keys(), true), together = new Set(read.values()).size < 2 || samples.some(sm => new Set([...members].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1);
+    groups.push({ id: atom, name: together && name.length <= 60 ? name : `Group ${groups.length + 1}`, parent: null, members: [...members].sort().map(key) });
   }
   const omittedKeys: string[] = [];
   if (model.project.omitted.size) {

@@ -7,14 +7,9 @@ import { ancestorsOf } from './instance.js';
 import { stepSetUnitName } from './playback-units.js';
 import { cartAtomsAt, cartCreatedAt, cartIndex } from './carts.js';
 import { inBuild } from './sequence.js';
-import { groupMemberIndex, isNarrationDuplicateTarget, smartObjectTargets } from './stage-timeline.js';
+import { groupMemberIndex, isNarrationDuplicateTarget, smartObjectTargets, usefulGroupName } from './stage-timeline.js';
 import type { TimelineGroup, TimelineSequence } from './stage-timeline.js';
 import type { BuilderRegistryEntry } from './state.js';
-
-const usefulGroupName = (group: TimelineGroup | undefined) => {
-  const name = String(group?.name || '').replace(/\s+/g, ' ').trim();
-  return /^group\s+\d+$/i.test(name) ? '' : name;
-};
 
 export function functionalGroupLabel(keys: Iterable<string>, groups: TimelineGroup[], ancestorsFor: (key: string) => Iterable<string>): string {
   const unique = [...new Set([...keys].map(key => at(String(key).split('#'), 0)).filter(Boolean))];

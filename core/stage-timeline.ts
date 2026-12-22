@@ -296,6 +296,11 @@ export function narrationDuplicatePattern(seq: TimelineSequence | null | undefin
 }
 
 const groupMemberCache = new WeakMap<TimelineSequence, Map<string, string[]>>();
+export const usefulGroupName = (group: TimelineGroup | undefined) => {
+  const name = String(group?.name || '').replace(/\s+/g, ' ').trim();
+  return /^group\s+\d+$/i.test(name) ? '' : name;
+};
+
 export function groupMemberIndex(seq: TimelineSequence | null | undefined) {
   const cached = seq && groupMemberCache.get(seq);
   if (cached) return cached;
