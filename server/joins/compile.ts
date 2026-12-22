@@ -313,8 +313,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   };
   for (const [atom, members] of atomMembers) if (members.size) {
     const read = sizeNeutralNames(model.project.space, [...members].map(nameOf), configurationWords(model.project)), of = (id: string): string => read.get(nameOf(id)) ?? id;
-    const name = neutralLabel(model, read.keys(), true), together = new Set(read.values()).size < 2 || samples.some(sm => new Set([...members].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1);
-    groups.push({ id: atom, name: together && name.length <= 60 ? name : `Group ${groups.length + 1}`, parent: null, members: [...members].sort().map(key) });
+    const kinds = new Set(read.values()).size, named = kinds < 2 || (kinds === 2 && samples.some(sm => new Set([...members].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1));
+    groups.push({ id: atom, name: named ? neutralLabel(model, read.keys(), true) : `Group ${groups.length + 1}`, parent: null, members: [...members].sort().map(key) });
   }
   const omittedKeys: string[] = [];
   if (model.project.omitted.size) {

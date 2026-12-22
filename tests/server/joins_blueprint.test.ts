@@ -704,7 +704,7 @@ test('a part group reads as the part list does, and has no name when no build ho
   const named = names();
   assert.equal(named['grp_a_prep_0'], 'M4 set screw');
   assert.equal(usefulGroupName({ id: 'x', name: named['grp_a_prep_base'] ?? '' }), '', 'two motors no build has together');
-  for (const name of Object.values(named)) assert.ok(!name.includes('...'), name);
+  for (const name of Object.values(named)) assert.ok(!name.includes('...') && !name.includes('and more'), name);
 });
 
 test('an authored focus is its join\'s first head\'s, as its title is: a later head carries on the aim before it', async () => {
