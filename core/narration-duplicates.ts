@@ -9,7 +9,7 @@ import { descendantParts, effPose, effRotationChain } from './instance.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { setEntryAtoms } from './carts.js';
-import { narrationCopyOffset, narrationDuplicateTarget, sampleTimelineState, stepTimelineKey, timelineRecord, sequenceSmartObjects, smartObjectTarget, type NarrationDuplicatePattern, type TimelineSequence, type TimelineState } from './stage-timeline.js';
+import { narrationCopyOffset, narrationDuplicateTarget, sampleTimelineState, stepTimelineKey, timelineRecord, sequenceSmartObjects, smartObjectTarget, usefulGroupName, type NarrationDuplicatePattern, type TimelineSequence, type TimelineState } from './stage-timeline.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { joinSourceMaterialBuckets, leaveMaterialBuckets } from './materials.js';
 
@@ -217,7 +217,7 @@ function patternLabel(seq: TimelineSequence, stageId: string, pattern: Narration
   if (pattern.sourceTarget === 'stage-built') return 'Temporary duplicate · ' + (seq.stageTimelines?.[stageId]?.label || 'stage build') + ' ×' + pattern.copies;
   const group = seq.groups?.find(i => i.id === pattern.sourceTarget);
   const first = keys[0] !== undefined ? MODEL_STATE.registry.get(keys[0]) : undefined;
-  const subject = String(group?.name || first?.name || first?.comp || pattern.sourceTarget);
+  const subject = String(usefulGroupName(group) || first?.name || first?.comp || pattern.sourceTarget);
   return pattern.kind === 'context' ? 'Context · ' + subject : 'Temporary duplicate · ' + subject + ' ×' + pattern.copies;
 }
 function clonePatternMeshes(seq: TimelineSequence, stageId: string, pattern: NarrationDuplicatePattern, state: TimelineState, keys: string[], window?: GeometryWindow) {

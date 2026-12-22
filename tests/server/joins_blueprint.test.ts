@@ -681,6 +681,29 @@ test('fixed focus must show a subject in every family that plays a shared head',
   assert.deepEqual(compileGraph(buildModel(project, graph)).errors, [], 'a family that does not play the head needs no focus');
 });
 
+test('a part group reads as a part does, and has no name when its parts are three kinds or never stand together', async () => {
+  const { compileGraph } = await import('../../server/joins/compile.ts');
+  const { usefulGroupName } = await import('../../core/stage-timeline.js');
+  const kinds = ['washer', 'spacer', 'bearing'];
+  const project = design([0, 1].flatMap(i => [
+    { id: `motor${i}`, name: i ? 'tall motor' : 'flat motor', at: vec(i * 100, 0, 0), size: vec(20, 20, 10) },
+    { id: `screw${i}`, name: `set screw__worm_${i ? 'tall' : 'flat'}`, at: vec(i * 100, 0, 6), size: vec(4, 4, 2) },
+    ...kinds.map((name, k) => ({ id: `${name}${i}`, name, at: vec(i * 100, 60 + 10 * k, 0), size: vec(4, 4, 2) })),
+    { id: `pin${i}`, name: 'pin', at: vec(i * 100, 60, 2), size: vec(2, 2, 2) },
+  ]));
+  const template = at(project.samples, 0);
+  project.samples = [0, 1].map(i => ({ ...template, key: `family=${i}`, family: `family=${i}`, label: `Family ${i}`, params: { family: String(i) }, occIds: new Set(['motor', 'screw', 'pin', ...kinds].map(id => id + String(i))) }));
+  project.checkSamples = new Map(project.samples.map(s => [s.family, s]));
+  const both = (...ids: string[]): { occ: string[] } => ({ occ: ids.flatMap(id => [`${id}0`, `${id}1`]) });
+  const graph = graphOf([
+    { id: 'prep', chapter: 'Prepare', base: { part: both('motor') }, inputs: [{ part: both('screw'), how: { kind: 'place', dir: '+z', distance: 10 } }] },
+    { id: 'stack', chapter: 'Stack', base: { part: both(...kinds) }, inputs: [{ part: both('pin'), how: { kind: 'place', dir: '+z', distance: 10 } }] },
+  ], {});
+  const groups = (compileGraph(buildModel(project, graph)).doc as { seq: { groups: { id: string; name: string }[] } }).seq.groups;
+  const useful = Object.fromEntries(groups.map(g => [g.id, usefulGroupName(g)]));
+  assert.deepEqual(useful, { grp_a_prep_base: '', grp_a_prep_0: 'Set screw', grp_a_stack_base: '', grp_a_stack_0: 'Pin' });
+});
+
 test('an authored focus is its join\'s first head\'s, as its title is: a later head carries on the aim before it', async () => {
   const { compileGraph } = await import('../../server/joins/compile.ts');
   const project = design([

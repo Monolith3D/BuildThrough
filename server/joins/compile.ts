@@ -306,9 +306,11 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       for (const a of inst.arrivals) if (a.kind !== 'unit' && !stateMove(a)) addAtom(`grp_a_${id}_${a.input}`, a.occ);
     }
   }
+  const nameOf = (id: string): string => (model.project.occ.get(id)?.name ?? id).replace(/(?!^)__.*$/, '');
   for (const [atom, members] of atomMembers) if (members.size) {
-    const name = neutralLabel(model, [...members].map(id => model.project.occ.get(id)?.name ?? id), true);
-    groups.push({ id: atom, name: name.length > 60 ? name.slice(0, 57) + '...' : name, parent: null, members: [...members].sort().map(key) });
+    const read = sizeNeutralNames(model.project.space, [...members].map(nameOf), configurationWords(model.project)), of = (id: string): string => read.get(nameOf(id)) ?? id;
+    const kinds = new Set(read.values()).size, named = kinds < 2 || (kinds === 2 && samples.some(sm => new Set([...members].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1));
+    groups.push({ id: atom, name: named ? neutralLabel(model, read.keys(), true) : `Group ${groups.length + 1}`, parent: null, members: [...members].sort().map(key) });
   }
   const omittedKeys: string[] = [];
   if (model.project.omitted.size) {
