@@ -106,7 +106,6 @@ export interface Motion {
 interface PrepareOperation {
   id: string;
   faces: { part: Selector; groups: string[] }[];
-  when?: Record<string, string[]>;
   through?: { reason: string }
 }
 interface ContextParticipant {
@@ -991,7 +990,7 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
     ['distance', v => verb !== 'unscrew' && verb !== 'retighten' ? shape(problems, id, 'distance is how far an unscrew backs its fasteners out, or a retighten drives them home') : typeof v === 'number' && v > 0 ? v : shape(problems, id, 'distance must be a positive number of millimetres')],
     ['operations', ops => {
       if (verb !== 'prepare' && verb !== 'inspect') return shape(problems, id, 'operations belong to a prepare (stationary work on its unit) or an inspect (faces it points out)');
-      if (!Array.isArray(ops) || !ops.length) return shape(problems, id, 'operations is a non-empty list of {id, faces: [{part, groups}], when?}');
+      if (!Array.isArray(ops) || !ops.length) return shape(problems, id, 'operations is a non-empty list of {id, faces: [{part, groups}]}');
       const ids = new Set<string>(), list: PrepareOperation[] = [];
       ops.forEach((op, k) => {
         const where = `operations[${k}]`;
@@ -999,18 +998,17 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
           shape(problems, id, `${where} needs a unique id (letters, digits, - or _) and faces: [{part, groups: [face group ids]}]`);
           return;
         }
-        unknownFields(op, ['id', 'faces', 'when', 'through'], where, problems, id);
+        unknownFields(op, ['id', 'faces', 'through'], where, problems, id);
         ids.add(op['id']);
         const faces = (op['faces'] as unknown[]).flatMap((f, i) => {
           const part = isRecord(f) ? normalizeSelector(f['part'], `${where}.faces[${i}].part`, problems, id) : null;
           const groups = isRecord(f) ? globList(f['groups']) : null;
           return part && groups ? [{ part, groups }] : (shape(problems, id, `${where}.faces[${i}] is {part: selector, groups: [face group ids]}`), []);
         });
-        const when = op['when'] !== undefined ? normalizeWhen(op['when'], `${where}.when`, problems, id) : undefined;
         const t = op['through'];
         const tr = isRecord(t) ? nonEmptyString(t['reason']) : null;
         const through = t === undefined ? undefined : isRecord(t) && tr && hasOnlyKeys(t, ['reason']) ? { reason: tr } : shape(problems, id, `${where}.through is {reason}: why its faces are drawn through the part that hides them`) ?? undefined;
-        list.push({ id: op['id'], faces, ...(when ? { when } : {}), ...(through ? { through } : {}) });
+        list.push({ id: op['id'], faces, ...(through ? { through } : {}) });
       });
       return list;
     }],

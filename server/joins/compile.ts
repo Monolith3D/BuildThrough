@@ -1921,32 +1921,19 @@ const faceGroupsOf = (model: GraphModel): Record<string, { geometry: string; mes
 function scopedOperations(model: GraphModel, samples: readonly SampleModel[], id: string): Json[] {
   const groups = faceGroupsOf(model);
   const join = model.graph.joins.find(j => j.id === id);
-  const dimensions = new Set(model.project.space.dimensions.map(d => d.id));
   const out: Json[] = [];
   for (const op of join?.operations ?? []) {
     const targets = new Set<string>();
-    const configs: Json[] = [];
     const highlights = new Map<string, Json>();
-    const seenConfigs = new Set<string>();
-    for (const sm of samples) {
-      const here = (sm.nodes.get(id)?.preparation ?? []).filter(p => p.id === op.id);
-      if (!here.length) continue;
-      const config = Object.fromEntries(Object.entries(sm.sample.params).filter(([axis]) => !dimensions.has(axis) || Object.hasOwn(op.when ?? {}, axis)));
-      const identity = JSON.stringify(Object.entries(config).sort(([a], [b]) => a.localeCompare(b)));
-      if (!seenConfigs.has(identity)) {
-        configs.push(config);
-        seenConfigs.add(identity);
-      }
-      for (const prep of here) for (const [target, names] of prep.faces) {
-        targets.add(key(target));
-        const geometry = model.project.occ.get(target)?.geomId;
-        for (const name of names) {
-          const group = groups[name];
-          if (group && group.geometry === geometry) highlights.set(`${target}|${name}`, { target: key(target), geometry: group.geometry, mesh: group.mesh, group: name, color: PREPARE_COLOR, ...(op.through ? { through: true } : {}) });
-        }
+    for (const sm of samples) for (const prep of sm.nodes.get(id)?.preparation ?? []) if (prep.id === op.id) for (const [target, names] of prep.faces) {
+      targets.add(key(target));
+      const geometry = model.project.occ.get(target)?.geomId;
+      for (const name of names) {
+        const group = groups[name];
+        if (group && group.geometry === geometry) highlights.set(`${target}|${name}`, { target: key(target), geometry: group.geometry, mesh: group.mesh, group: name, color: PREPARE_COLOR, ...(op.through ? { through: true } : {}) });
       }
     }
-    if (targets.size) out.push({ id: op.id, targets: [...targets], when: { configs }, faceHighlights: [...highlights.values()] });
+    if (targets.size) out.push({ id: op.id, targets: [...targets], faceHighlights: [...highlights.values()] });
   }
   return out;
 }

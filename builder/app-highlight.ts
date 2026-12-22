@@ -10,8 +10,7 @@ import { HIGHLIGHT_END_T, activeHighlightUnit, heldHighlightUnit, playbackSubste
 import { builderCalloutName, manualPartName } from '../core/callout-name.js';
 import { narrationCalloutRows } from '../core/narration-duplicates.js';
 import { selEmissive, setPartHighlight } from '../core/appearance.js';
-import { meshInBuild, stepInvolved, stepMotionInvolved } from '../core/sequence.js';
-import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
+import { meshInBuild, stepInvolved, stepMarksFaces, stepMotionInvolved } from '../core/sequence.js';
 import { $ } from './app.js';
 import { invalidate } from './app-frame-loop.js';
 import { onTrackerBomArrived, trackerAttachContents, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerRowDecorate } from './app-tracker.js';
@@ -29,7 +28,7 @@ function previewStepKeys(index: number): string[] {
   if (!step || CURSOR_STATE.previewVariant == null) return [];
   try {
     const moving = stepMotionInvolved(step, CURSOR_STATE.previewVariant);
-    return moving.length || stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD) ? moving : stepInvolved(step, CURSOR_STATE.previewVariant);
+    return moving.length || stepMarksFaces(step) ? moving : stepInvolved(step, CURSOR_STATE.previewVariant);
   } catch (_) { return []; }
 }
 

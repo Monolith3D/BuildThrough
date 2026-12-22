@@ -697,8 +697,7 @@ export function computeSpatialScope(
   const nearbyOccs = [...sigOccs].sort();
 
   const impactedJoinObjs = resolvedAfter.joins.filter(j => impactedJoins.has(j.id) || (presentationOnly && linkedJoins.has(j.id)));
-  const joinWhens = (j: Join): Record<string, string[]>[] => [...(j.motion?.when ? [j.motion.when] : []), ...(j.operations?.flatMap(o => o.when ? [o.when] : []) ?? [])];
-  const whenGuards = impactedJoinObjs.flatMap(joinWhens);
+  const whenGuards = impactedJoinObjs.flatMap(j => j.motion?.when ? [j.motion.when] : []);
   const contextAxes = new Set<string>();
   for (const j of resolvedAfter.joins) if (graphJoins.has(j.id)) {
     for (const axis of Object.keys(j.context?.buildCells ?? {})) contextAxes.add(axis);
@@ -706,10 +705,8 @@ export function computeSpatialScope(
   }
   const extraAxes = [...contextAxes].sort();
   const candidates = !seeds.size && newSamples.size ? allSamples.filter(s => newSamples.has(s.key))
-    : allSamples.filter(s => newSamples.has(s.key) || someIn(changedParts, p => hasOcc(s, p)) || impactedJoinObjs.some(j => {
-      const guards = joinWhens(j);
-      return (!guards.length || guards.some(w => whenMatches(w, s.params))) && someIn(joinDirectParts.get(j.id) ?? [], p => hasOcc(s, p));
-    }));
+    : allSamples.filter(s => newSamples.has(s.key) || someIn(changedParts, p => hasOcc(s, p)) || impactedJoinObjs.some(j =>
+      (!j.motion?.when || whenMatches(j.motion.when, s.params)) && someIn(joinDirectParts.get(j.id) ?? [], p => hasOcc(s, p))));
   const pool = candidates.length ? candidates : allSamples.slice(0, 1);
   const bySig = new Map<string, Sample>();
   const preferred = new Set(project.checkSamples.values());
@@ -740,10 +737,8 @@ export function computeSpatialScope(
     }
   }
   for (const id of linkedJoins) impactedJoins.add(id);
-  const activates = (s: Sample, j: Join, parts: ReadonlySet<string>): boolean => {
-    const guards = joinWhens(j);
-    return (!guards.length || guards.some(w => whenMatches(w, s.params))) && someIn(parts, p => hasOcc(s, p));
-  };
+  const activates = (s: Sample, j: Join, parts: ReadonlySet<string>): boolean =>
+    (!j.motion?.when || whenMatches(j.motion.when, s.params)) && someIn(parts, p => hasOcc(s, p));
   for (const id of impactedJoins) {
     const j = byIdAfter.get(id);
     if (!j || isRest(j)) continue;

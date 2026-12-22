@@ -70,11 +70,9 @@ test('runtime hydration and canonical serialization',()=>{
   assert.equal(animOf(seq.steps[1]).duration,600);
   assert.equal(animOf(seq.steps[0]).delay,0,'runtime hydration exposes no delay before a stage first step');
   assert.equal(animOf(seq.steps[1]).delay,500,'runtime hydration exposes the same native bridge timing to legacy playback readers');
-  at(seq.steps,0).when={options:{size:'legacy-shadow-gate'}};
   stored=canonicalSequence(seq);
   assert.equal(at(stored.steps,1).start,undefined,'runtime hydration is stripped during serialization');
   assert.equal(at(stored.steps,1).anim,undefined,'runtime timing cache is stripped during serialization');
-  assert.equal(at(stored.steps,0).when,undefined,'canonical persistence removes legacy step-level configuration gates');
 });
 
 test('bridge repair',()=>{

@@ -1,6 +1,5 @@
 import type { MatrixRow } from './matrix-selection.js';
 import { at, must } from './checked.js';
-import { isRecord } from './doc-check.js';
 import { sizeKeyed } from './matrix-axis.js';
 
 export { sizeKeyed };
@@ -54,7 +53,6 @@ export interface BuildMatrix {
   dimensions?: MatrixDimension[];
   tabs?: MatrixTab[]
 }
-interface StepGate { when?: { options?: Record<string, string | string[]> } }
 interface BuildLane {
   config: BuildConfig;
   key: string;
@@ -70,7 +68,6 @@ export const matrixTabs = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefined)
 const rowsOf = (matrix: BuildMatrix | null | undefined) => matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
 const axisValue = (axis: MatrixAxis, code: string | undefined) => (axis.values || []).find(value => value.code === code);
 const codeCase = (value: unknown) => String(value == null ? '' : value).toUpperCase();
-const asArray = <T>(value: T | T[]): T[] => Array.isArray(value) ? value : [value];
 const tabIncluded = (matrix: BuildMatrix | null | undefined, tab: MatrixTab | undefined, config: Readonly<Record<string, unknown>> | null | undefined) => {
   const include = tabIncludeField(matrix, tab);
   return !(include && String((config || {})[include] ?? '') === 'N');
@@ -521,58 +518,4 @@ export function selectBuildOverrideToken(matrix: BuildMatrix | null | undefined,
     }
   }
   return best;
-}
-
-export function stepMatchesConfig(step: StepGate | null | undefined, config: BuildConfig | null | undefined) {
-  const options = step?.when?.options;
-  return !isRecord(options) || Object.entries(options).every(([axis, wanted]) => {
-    const selected = config?.[axis];
-    return selected !== undefined && asArray(wanted).includes(selected);
-  });
-}
-
-export function stepOptionValues(step: StepGate | null | undefined, matrix: BuildMatrix | null | undefined, axisId: string): string[] {
-  const axis = matrixAxes(matrix).find(candidate => candidate.id === axisId);
-  if (!axis) return [];
-  const all = (axis.values || []).map(value => value.code);
-  const raw = step?.when?.options?.[axisId];
-  if (raw == null) return all;
-  const wanted = new Set(asArray(raw));
-  return all.filter(code => wanted.has(code));
-}
-
-export function setStepOptionEnabled(step: StepGate | null | undefined, matrix: BuildMatrix | null | undefined, axisId: string, code: string, enabled: boolean) {
-  const axis = step && matrix ? matrixAxes(matrix).find(candidate => candidate.id === axisId) : undefined;
-  if (!step || !axis || !axisValue(axis, code)) return false;
-  const all = (axis.values || []).map(value => value.code);
-  const selected = new Set(stepOptionValues(step, matrix, axisId));
-  if (enabled) selected.add(code); else selected.delete(code);
-  if (!selected.size) return false;
-  const options: Record<string, string | string[]> = { ...(step.when?.options || {}) };
-  const values = all.filter(value => selected.has(value));
-  if (values.length === all.length) delete options[axisId];
-  else options[axisId] = values.length === 1 ? at(values, 0) : values;
-  if (Object.keys(options).length) step.when = { options }; else delete step.when;
-  return true;
-}
-
-export function clearStepBuildGate(step: StepGate | null | undefined) {
-  if (!step?.when) return false;
-  delete step.when;
-  return true;
-}
-
-export function stepBuildSummary(step: StepGate | null | undefined, matrix: BuildMatrix | null | undefined) {
-  const options = step?.when?.options;
-  if (!isRecord(options) || !Object.keys(options).length) return 'All builds';
-  const axes = matrixAxes(matrix), labels: string[] = [];
-  for (const axis of axes) {
-    if (options[axis.id] == null) continue;
-    const wanted = new Set(asArray(options[axis.id]));
-    const values = (axis.values || []).filter(value => wanted.has(value.code)).map(value => value.label || value.code);
-    if (values.length) labels.push(values.join(' / '));
-  }
-  const known = new Set(axes.map(axis => axis.id));
-  for (const [axis, raw] of Object.entries(options)) if (!known.has(axis)) labels.push(asArray(raw).join(' / '));
-  return labels.join(' · ') || 'All builds';
 }

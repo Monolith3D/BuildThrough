@@ -35,7 +35,7 @@ function admitted(participant: Participant, first = false): { full: boolean; com
   const seq: TimelineSequence = { timelineVersion: 1, stageOrder: ['st'], groups: [{ id: 'grp_belt', name: 'Belt', members: ['belt|belt'] }], roleGroup: {},
     steps: [...(first ? [] : [{ key: 'before', stageId: 'st' }]), { key: 'home', stageId: 'st', stateTargets: ['belt|belt'],
       ...(participant === 'face-highlight' ? { faceHighlights: [{ target: 'occ|p', geometry: 'part', faces: [0] }] } : {}),
-      ...(participant === 'scoped-operation' ? { scopedOperations: [{ targets: ['occ|p'], when: { configs: [{ drive: 'A' }] } }] } : {}) }],
+      ...(participant === 'scoped-operation' ? { scopedOperations: [{ targets: ['occ|p'] }] } : {}) }],
     // Face highlights and scoped work act on a part already in sight.
     stageTimelines: { st: { version: 1, id: 'st', label: 'Fixture', initial: { visible: ['belt|belt', ...(participant === 'face-highlight' || participant === 'scoped-operation' ? ['occ|p'] : [])], pose: {}, rotation: {}, rotationPivot: {} },
       smartObjects: [{ id: 'belt', kind: 'belt', descriptor: 'fixture/belt', initialState: 'loose', stepStates: { home: 'tight' } }],
@@ -44,8 +44,7 @@ function admitted(participant: Participant, first = false): { full: boolean; com
   const runtime = hydrateTimelineRuntime(seq);
   setSequence('SEQ', runtime); setSequence('seqRev', Math.random());
   setModel('registry', new Map([['occ|p', { meshes: [], members: new Set([1]), geomId: 'part' }], ['belt|belt', { meshes: [], members: new Set([0, 1]) }]]) as never);
-  // The scoped operation is active in this build (drive A): only the part decides.
-  setModel('BUILD', participant === 'scoped-operation' ? { config: { drive: 'A' }, variants: new Set([0, 1]), vars: new Set([0, 1]), vkeys: [], rows: [], exclude: new Set() } as never : null); setModel('VIEW_BUILD', null);
+  setModel('BUILD', null); setModel('VIEW_BUILD', null);
   const step = must(runtime.steps.find(s => s.key === 'home'), 'the step');
   const compact = JSON.parse(JSON.stringify(stepAdmissionInput(runtime, step))) as StepAdmissionInput;
   const doc = JSON.parse(JSON.stringify(configureSceneFromSequence(runtime, { dataset: 'fixture', revision: 1, sourceHashes: { sequence: '1'.repeat(64), matrix: '2'.repeat(64), manifest: '3'.repeat(64) } }))) as ConfigureSceneDocument;

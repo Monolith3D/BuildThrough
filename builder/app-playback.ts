@@ -10,7 +10,7 @@ import { applyConsumerMotionJobs, applyConsumerState, consumerStepTiming } from 
 import { playbackMagazinePeerKeys } from '../core/playback-units.js';
 import { captureRewind, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
 import { recordReach } from '../core/store.js';
-import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
+import { stepMarksFaces } from '../core/sequence.js';
 import { $ } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stepStill } from './app-island.js';
@@ -375,14 +375,14 @@ function stepPreview(dir: number): void {
       }
       setProgress(0);
       if (continueChain(-1)) return;
-      if (stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD)) {
+      if (stepMarksFaces(step)) {
         const prev = adjacentPreviewStep(-1);
         if (prev != null) rewindIntoStep(prev);
       }
       return;
     }
     if (launchManualUnit(u, -1)) return;
-    if (stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD)) {
+    if (stepMarksFaces(step)) {
       setProgress(0);
       const prev = adjacentPreviewStep(-1);
       if (prev != null) rewindIntoStep(prev);

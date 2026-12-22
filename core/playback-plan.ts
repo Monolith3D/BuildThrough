@@ -7,8 +7,7 @@ import { playbackParticipantLeaders, playbackParticipantSlots } from './playback
 import { ancestorsOf, effPose, functionalParticipantKey, movingParts } from './instance.js';
 import { magazineQueuePlan, safeMagazineStagger } from './magazine-motion.js';
 import { partMotionExtent, slotPartEnd, staggerSlotOffsets, unionExtent, type SlotExtent } from './stagger-slots.js';
-import { activeBuild, logicalBuildPaths, playbackVariant, variantInBuild } from './sequence.js';
-import { stepHasResolvedFaceHighlights } from './scoped-operations.js';
+import { activeBuild, logicalBuildPaths, playbackVariant, stepMarksFaces, variantInBuild } from './sequence.js';
 import { sequenceSmartObjects, smartObjectTarget, smartStepStateTiming, timelineRecord, timelineRecordTracks, timelineTrackBehavior } from './stage-timeline.js';
 import type { TimelineRecord, TimelineState, TimelineStep, TimelineTrack, TrackBehaviors } from './stage-timeline.js';
 import { activeBuildOverrideTarget, buildOverrides, inVar } from './util.js';
@@ -389,7 +388,7 @@ export function compilePlaybackStep(index: number): CompiledPlaybackStep {
       const entry = MODEL_STATE.registry.get(key);
       return !!entry && inVar(entry, cv);
     };
-    const entrance = index === 0 && !stepHasResolvedFaceHighlights(step, build) && !movers.some(inCell) && (step.finish?.visible || []).some(inCell);
+    const entrance = index === 0 && !stepMarksFaces(step) && !movers.some(inCell) && (step.finish?.visible || []).some(inCell);
     cells[String(cv)] = { span: Math.max(1, span), dur, stag, delay: 0, entrance, transformOwned: true, parts };
   });
   const compiled: CompiledPlaybackStep = { motion: { v: 2, cells }, slots, bundles };

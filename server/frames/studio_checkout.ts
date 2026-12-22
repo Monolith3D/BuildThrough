@@ -25,7 +25,6 @@ export interface CoreModules {
   'project-plugins.js': typeof import('../../core/project-plugins.ts');
   'reference-frame.js': typeof import('../../core/reference-frame.ts');
   'scene-asset-runtime.js': typeof import('../../core/scene-asset-runtime.ts');
-  'scoped-operations.js': typeof import('../../core/scoped-operations.ts');
   'sequence.js': typeof import('../../core/sequence.ts');
   'smart-objects.js': typeof import('../../core/smart-objects.ts');
   'stage-timeline.js': typeof import('../../core/stage-timeline.ts');

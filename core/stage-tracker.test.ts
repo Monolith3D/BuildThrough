@@ -12,7 +12,6 @@ import { at, must } from './checked.js';
 import { calloutMultiplier } from './callout-name.js';
 import type { TrackerLanding, TrackerRow } from './stage-tracker.js';
 import { canonicalSequence, hydrateTimelineRuntime, timelineRecord, smartObjectTargets } from './stage-timeline.js';
-import { stepHasResolvedFaceHighlights } from './scoped-operations.js';
 import type { TimelineSequence, TimelineStep } from './stage-timeline.js';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
@@ -326,7 +325,7 @@ async function builderTrackerFixture(first:Partial<TimelineStep>,moving=false){
   const {MODEL_STATE,setModel}=await import('./state-model.js');
   const {CURSOR_STATE,setCursor}=await import('./state-cursor.js');
   const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
-  const {inBuild,stepInvolved,stepMotionInvolved}=await import('./sequence.js');
+  const {inBuild,stepInvolved,stepMarksFaces,stepMotionInvolved}=await import('./sequence.js');
   const {isNarrationDuplicateTarget}=await import('./stage-timeline.js');
   const previous={sequence:SEQUENCE_STATE.SEQ,registry:MODEL_STATE.registry,build:MODEL_STATE.BUILD,
     view:MODEL_STATE.VIEW_BUILD,variant:CURSOR_STATE.previewVariant,matrix:MATRIX_STATE.MAT};
@@ -350,13 +349,13 @@ async function builderTrackerFixture(first:Partial<TimelineStep>,moving=false){
     const functions=appTrackerFunctions(names);
     assert.equal(functions.match(/function /g)?.length,names.size,'all production adapter functions are exercised');
     const api=runInNewContext(stripTypeScriptTypes(functions)+'\n({raw:trackerStepRawKeys,introductions:()=>trackerIntroducedIndex({introduced:null})})',{
-      SEQUENCE_STATE,MODEL_STATE,CURSOR_STATE,stepMotionInvolved,stepInvolved,stepHasResolvedFaceHighlights,
+      SEQUENCE_STATE,MODEL_STATE,CURSOR_STATE,stepMotionInvolved,stepInvolved,stepMarksFaces,
       inBuild,isNarrationDuplicateTarget,timelineRecord,trackerIntroductions,smartObjectTargets,
       readerSurfaces:{buildMembers:()=>[0,1]}
     }) as {raw:(index:number)=>string[];introductions:()=>Map<number,string[]>};
     const step=at(must(SEQUENCE_STATE.SEQ,'the fixture sequence').steps,0);
     return {raw:[...api.raw(0)],introduced:Array.from(api.introductions(),([index,keys]):[number,string[]]=>[index,[...keys]]),involved:stepInvolved(step,0),
-      highlighted:stepHasResolvedFaceHighlights(step,MODEL_STATE.BUILD)};
+      highlighted:stepMarksFaces(step)};
   }finally{
     setSequence('SEQ',previous.sequence);nextSeqRev();setModel('registry',previous.registry);
     setModel('BUILD',previous.build);setModel('VIEW_BUILD',previous.view);

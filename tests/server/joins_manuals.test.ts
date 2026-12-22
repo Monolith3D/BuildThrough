@@ -27,7 +27,6 @@ import type { Vec3 } from '../../server/joins/vec.ts';
 import { add, len, sub, transformDir } from '../../server/joins/vec.ts';
 import { sampleTimelineState } from '../../core/stage-timeline.js';
 import type { TimelineSequence } from '../../core/stage-timeline.js';
-import { operationMatchesConfig } from '../../core/scoped-operations.js';
 import { playbackCorners } from '../../server/joins/camera_check.ts';
 import { boxCorners } from '../../server/joins/framing.ts';
 import { transformedBox, turnMatrix } from '../../server/joins/working.ts';
@@ -38,7 +37,7 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 type Json = Record<string, unknown>;
 interface Track { target: string; channel: string; from: number[]; to: number[]; xf?: string; set?: string; setName?: string; behaviors?: { screwIn?: boolean; staggerMs?: number } }
 interface Segment { stepKey: string; tracks: Track[] }
-interface Step { key: string; title: string; scopedOperations?: { id: string; targets: string[]; when: { configs: Json[] }; faceHighlights: Json[] }[] }
+interface Step { key: string; title: string; scopedOperations?: { id: string; targets: string[]; faceHighlights: Json[] }[] }
 interface Doc { seq: { steps: Step[]; stageTimelines: Record<string, { segments: Segment[] }>; groups: { name: string; parent: unknown }[] } }
 
 interface Part { id: string; name: string; at: Vec3; size: Vec3; head?: Vec3; axis?: Vec3 }
@@ -67,7 +66,6 @@ function graphOf(joins: Json[], steps: Json = {}): Graph {
   return graph;
 }
 const violations = (model: GraphModel): string[] => checkInvariants(model, model.graph).violations.filter(v => v.invariant !== 3 && v.invariant !== 4).map(v => `${v.invariant}:${v.code}:${v.step ?? ''}`);
-const matchesOperation = (operation: unknown, config: Record<string, string>): boolean => operationMatchesConfig(operation as Parameters<typeof operationMatchesConfig>[0], config);
 const tracksOf = (doc: Doc, key: string): Track[] => Object.values(doc.seq.stageTimelines).flatMap(s => s.segments).filter(s => s.stepKey === key).flatMap(s => s.tracks);
 const near = (got: readonly number[], want: readonly number[], eps: number, what: string): void => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - numAt(want, i)) <= eps), `${what}: ${JSON.stringify(got)} is not ${JSON.stringify(want)}`);
 const sample = (model: GraphModel, label: string): SampleModel => must(model.samples.find(s => s.sample.label === label), label);
@@ -87,14 +85,15 @@ const mounts = [
 ];
 fs.mkdirSync(path.join(root, 'variants', 'projects', 'manuals'), { recursive: true });
 fs.writeFileSync(path.join(root, 'variants', 'projects', 'manuals', 'face_groups.json'), JSON.stringify({ format: 'monolith-face-groups-v1', groups: {
-  fg_tap: { geometry: 'geo_duct', mesh: 0, ranges: [[0, 4]] }, fg_drill: { geometry: 'geo_duct', mesh: 0, ranges: [[8, 2]] }, fg_other: { geometry: 'geo_fan', mesh: 0, ranges: [[0, 1]] },
+  fg_tap: { geometry: 'geo_duct', mesh: 0, ranges: [[0, 4]] }, fg_drill: { geometry: 'geo_duct', mesh: 0, ranges: [[8, 2]] }, fg_other: { geometry: 'geo_fan', mesh: 0, ranges: [[0, 1]] }, fg_bracket: { geometry: 'geo_bracket', mesh: 0, ranges: [[0, 2]] },
 } }));
 
-test('a prepare is stationary work on its unit: its scoped operations and face highlights in the configurations it applies to', () => {
+test('a prepare is stationary work on its unit, and marks a face wherever the part it sits on is in the build', () => {
   const project = design(parts, mounts);
   const graph = graphOf([
-    { id: 'tap', verb: 'prepare', chapter: 'Prepare', base: { part: { occ: ['duct'] } }, operations: [{ id: 'tap_holes', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap', 'fg_other'] }] }] },
-    { id: 'drill', verb: 'prepare', chapter: 'Prepare', base: { result: 'tap' }, operations: [{ id: 'drill_extrusion', faces: [{ part: { occ: ['duct'] }, groups: ['fg_drill'] }], when: { mount: 'E' } }] },
+    { id: 'unit', verb: 'given', chapter: 'Prepare', parts: [{ occ: ['duct', 'bracket'] }] },
+    { id: 'tap', verb: 'prepare', chapter: 'Prepare', base: { result: 'unit' }, operations: [{ id: 'tap_holes', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap', 'fg_other'] }] }] },
+    { id: 'drill', verb: 'prepare', chapter: 'Prepare', base: { result: 'tap' }, operations: [{ id: 'drill_bracket', faces: [{ part: { occ: ['bracket'] }, groups: ['fg_bracket'] }] }] },
     { id: 'fan', chapter: 'Assemble', base: { result: 'drill' }, inputs: [{ part: { occ: ['fan'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 30 } }] },
   ], { tap: { title: 'Tap the holes' }, drill: { title: 'Drill the clearance holes' }, fan: { title: 'Place the fan' } });
   const model = buildModel(project, graph);
@@ -105,19 +104,20 @@ test('a prepare is stationary work on its unit: its scoped operations and face h
   assert.deepEqual(compiled.untitled, []);
   const doc = compiled.doc as unknown as Doc;
   const tap = must(doc.seq.steps.find(s => s.key === 'js_tap'), 'tap step'), drill = must(doc.seq.steps.find(s => s.key === 'js_drill'), 'drill step');
-  // Applies wherever its faces' part is: both mounts. The fan's face group is not on the duct's body, so it is not drawn there.
-  assert.deepEqual(tap.scopedOperations, [{ id: 'tap_holes', targets: ['occ|duct'], when: { configs: [{ mount: 'P' }, { mount: 'E' }] }, faceHighlights: [{ target: 'occ|duct', geometry: 'geo_duct', mesh: 0, group: 'fg_tap', color: '#ff2d20' }] }]);
-  // Only in the configurations its matrix values name.
-  assert.deepEqual(drill.scopedOperations?.map(o => [o.id, o.when.configs]), [['drill_extrusion', [{ mount: 'E' }]]]);
+  // The fan's face group is not on the duct's body, so it is not drawn there.
+  assert.deepEqual(tap.scopedOperations, [{ id: 'tap_holes', targets: ['occ|duct'], faceHighlights: [{ target: 'occ|duct', geometry: 'geo_duct', mesh: 0, group: 'fg_tap', color: '#ff2d20' }] }]);
+  assert.deepEqual(drill.scopedOperations?.map(o => [o.id, o.targets]), [['drill_bracket', ['occ|bracket']]]);
   // Stationary: nothing moves, the unit stays in sight, and its chain goes on.
   assert.deepEqual(tracksOf(doc, 'js_tap'), []);
   assert.ok(sample(model, 'P').states.get('js_tap')?.finish.has('duct'));
-  assert.equal(sample(model, 'P').nodes.get('drill')?.preparation?.length, 0, 'the extrusion drilling is not done in the panel mount');
+  assert.deepEqual(['P', 'E'].map(mount => sample(model, mount).nodes.get('drill')?.preparation?.length), [1, 0], 'the bracket is drilled only in the mount that has it');
   // A prepare names its operations, and only a prepare has them.
   const problems: Problem[] = [];
   normalizeJoin({ id: 'x', verb: 'prepare', base: { part: { occ: ['duct'] } } }, problems);
   normalizeJoin({ id: 'y', base: { part: { occ: ['duct'] } }, inputs: [{ part: { occ: ['fan'] }, how: 'place' }], operations: [{ id: 'a', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }] }] }, problems);
   assert.equal(problems.filter(p => p.code === 'BAD_SHAPE').length, 2, JSON.stringify(problems));
+  normalizeJoin({ id: 'z', verb: 'prepare', base: { part: { occ: ['duct'] } }, operations: [{ id: 'a', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }], when: { mount: ['E'] } }] }, problems);
+  assert.match(problems.at(-1)?.message ?? '', /when/, 'a mark cannot carry a build rule of its own');
 });
 
 test('an inspection draws its highlighted faces through the part that hides them, only when authored with a reason', async () => {
@@ -149,7 +149,7 @@ for (const turned of [false, true]) for (const laterChapter of [false, true]) {
       { id: 'unit', verb: 'given', chapter: 'Bench', parts: [{ occ: ['duct', 'fan'] }], ...(!turned ? { workingFrame: frame } : {}) },
       ...(turned ? [{ id: 'turn', verb: 'actuate', chapter: 'Bench', base: { result: 'unit' }, motion: { kind: 'turn', ...frame }, returns: false }] : []),
       { id: 'first', verb: 'prepare', chapter: 'Bench', base: { result: turned ? 'turn' : 'unit' }, operations: [{ id: 'first', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }] }] },
-      { id: 'inspect', verb: 'prepare', chapter: laterChapter ? 'Inspect' : 'Bench', base: { result: 'first' }, operations: [{ id: 'inspect', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }], when: { mount: ['E'] } }] },
+      { id: 'inspect', verb: 'prepare', chapter: laterChapter ? 'Inspect' : 'Bench', base: { result: 'first' }, operations: [{ id: 'inspect', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }] }] },
     ], { ...(turned ? { turn: { title: 'Turn the unit' } } : {}), first: { title: 'Prepare the unit' }, inspect: { title: 'Inspect the unit' } });
     const model = buildModel(project, graph, project.samples.filter(s => s.params['mount'] === 'E'));
     assert.deepEqual(model.problems.filter(p => !p.warning), []);
@@ -173,10 +173,6 @@ for (const turned of [false, true]) for (const laterChapter of [false, true]) {
         }
       }
     }
-    const work = must((compiled.doc as unknown as Doc).seq.steps.find(s => s.key === 'js_inspect'), 'inspection step');
-    const op = must(work.scopedOperations?.[0], 'inspection operation');
-    assert.equal(matchesOperation(op, { mount: 'P' }), false, 'holding a pose does not widen the operation predicate');
-    assert.equal(matchesOperation(op, { mount: 'E' }), true);
     assert.ok(tracksOf(compiled.doc as unknown as Doc, 'js_inspect').every(t => JSON.stringify(t.from) === JSON.stringify(t.to)), 'the preparation stays stationary');
   });
 }
@@ -228,36 +224,6 @@ test('one occurrence two sizes of one family pose differently is still refused: 
   const model = buildModel(project, pivotGraph());
   assert.deepEqual(model.problems.filter(p => !p.warning), []);
   assert.ok(compileGraph(model).errors.some(p => p.code === 'TRACK_COLLISION'), 'incompatible configured poses no build scope can tell apart are refused, not overwritten by the last sample');
-});
-
-test('stationary preparation admission excludes implicit sampled sizes and keeps explicit size predicates', () => {
-  const project = design(parts, mounts);
-  project.space.dimensions = [{ id: 'length', min: 100, max: 500, step: 100, default: 100 }];
-  for (const s of project.samples) s.params = { ...s.params, length: 100 };
-  const original = must(project.samples[0], 'panel sample');
-  project.samples.push({ ...original, key: original.key + ',length=200', params: { ...original.params, length: 200 } });
-  const graph = graphOf([
-    { id: 'tap', verb: 'prepare', chapter: 'Prepare', base: { part: { occ: ['duct'] } }, operations: [
-      { id: 'all_mounts', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }] },
-      { id: 'extrusion_only', faces: [{ part: { occ: ['duct'] }, groups: ['fg_drill'] }], when: { mount: ['E'] } },
-      { id: 'explicit_size', faces: [{ part: { occ: ['duct'] }, groups: ['fg_drill'] }], when: { length: ['100'] } },
-    ] },
-  ], { tap: { title: 'Tap the holes' } });
-  const model = buildModel(project, graph);
-  assert.deepEqual(model.problems.filter(p => !p.warning), []);
-  const compiled = compileGraph(model);
-  assert.deepEqual(compiled.errors, []);
-  const ops = must((compiled.doc as unknown as Doc).seq.steps[0]?.scopedOperations, 'preparation operations');
-  const all = must(ops.find(o => o.id === 'all_mounts'), 'unconditional operation');
-  assert.deepEqual(all.when.configs, [{ mount: 'P' }, { mount: 'E' }], 'sampled sizes neither block nor duplicate the same decision config');
-  assert.equal(matchesOperation(all, { mount: 'P' }), true, 'match the Builder decision config, which has no size field');
-  assert.equal(matchesOperation(all, { mount: 'E' }), true);
-  const extrusion = must(ops.find(o => o.id === 'extrusion_only'), 'conditional operation');
-  assert.deepEqual(extrusion.when.configs, [{ mount: 'E' }]);
-  assert.equal(matchesOperation(extrusion, { mount: 'P' }), false);
-  const explicit = must(ops.find(o => o.id === 'explicit_size'), 'explicit size operation');
-  assert.ok(explicit.when.configs.every(c => c['length'] === 100), 'never silently drop an authored size constraint');
-  assert.equal(matchesOperation(explicit, { mount: 'P' }), false, 'a missing explicit predicate remains closed');
 });
 
 test('held fasteners go in undriven, stand out of their thread once their unit is installed, and a retighten drives them home', () => {

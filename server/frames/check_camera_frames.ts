@@ -1147,16 +1147,16 @@ export async function runBackend(input: BackendInput): Promise<void> {
       'state.js', 'state-model.js', 'state-sequence.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js',
       'stage-timeline.js', 'carts.js', 'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js',
       'sequence.js', 'orient-apply.js', 'consumer-player.js', 'consumer-fit.js', 'camera-fit.js', 'util.js', 'constants.js', 'reference-frame.js',
-      'scoped-operations.js', 'view-link.js', 'playback-units.js', 'playback-plan.js', 'callout-name.js', 'smart-objects.js', 'narration-duplicates.js', 'step-chain.js', 'project-plugins.js',
+      'view-link.js', 'playback-units.js', 'playback-plan.js', 'callout-name.js', 'smart-objects.js', 'narration-duplicates.js', 'step-chain.js', 'project-plugins.js',
     ]),
   ]);
   const [
     { ST }, { MODEL_STATE }, { SEQUENCE_STATE }, { MATRIX_STATE }, { CONFIGURATION_STATE }, { CURSOR_STATE }, { setPlayer }, { setSurfaces },
     timeline, { cartStationResolverFromManifest, setCartStationResolver }, { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats },
     { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs }, { buildMeshLib, centerCells, cellMeshes }, { matrixBuildConfigs, canonicalBuildConfig },
-    { buildSpecFromMatrix }, { playbackVariant, stepAffectsBuildVariants, meshInBuild, stepMotionInvolved, inBuild }, { applyVariantOrient },
+    { buildSpecFromMatrix }, { playbackVariant, stepAffectsBuildVariants, meshInBuild, stepMarksFaces, stepMotionInvolved, inBuild }, { applyVariantOrient },
     { applyConsumerState }, { inFocus, stepFraming }, { effZoom, orthographicAt }, { inVar, visIn, buildOverrides }, { FIT_M, STATIC_FACE_FIT_M },
-    { referenceFovDegrees: coreReferenceFov }, { stepHasResolvedFaceHighlights }, { resolveStepFocus, resolveStepView }, { playbackSubstepUnits },
+    { referenceFovDegrees: coreReferenceFov }, { resolveStepFocus, resolveStepView }, { playbackSubstepUnits },
     { compilePlaybackStep }, { builderCalloutName }, { syncSmartObjectRegistry }, { syncNarrationDuplicateRegistry }, { displayedIndexOf, displayedStepIndexes }, { contextGeneratorByKind },
   ] = core;
   const sha256 = (data: Buffer | string): string => crypto.createHash('sha256').update(data).digest('hex');
@@ -1358,7 +1358,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
       const fitIds = uniqNum([...samples.start.fit, ...samples.finish.fit]);
       if (!fitIds.length) throw Error('Step ' + String(s.key) + ' aims at parts it does not show (its own aim, or the one it carries on from the step before it in its stage), so it has no picture to check. Name its aim: camera.focus, [] for all it shows.');
       const zoom = effZoom(i, vi);
-      const margin = stepHasResolvedFaceHighlights(s, model.BUILD as never) ? STATIC_FACE_FIT_M : FIT_M;
+      const margin = stepMarksFaces(s) ? STATIC_FACE_FIT_M : FIT_M;
       fitRequests++;
       const frameId = intern(frameMap, frames, JSON.stringify(['step', i, vi, fitIds, zoom, margin, input.aspect]), () => {
         const native = stepFraming(i, vi, margin);

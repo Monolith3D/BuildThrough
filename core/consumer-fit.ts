@@ -22,8 +22,7 @@ import { cellMeshes, srcPts, type FitSource } from './meshlib.js';
 import { applyVariantOrient } from './orient-apply.js';
 import { applyConsumerState, showStepMembers } from './consumer-player.js';
 import { markSceneForeign } from './scene-epoch.js';
-import { activeBuild, affectingSteps, meshInBuild, nextAffecting, playbackVariant, stepAffectsVariant } from './sequence.js';
-import { stepHasResolvedFaceHighlights } from './scoped-operations.js';
+import { activeBuild, affectingSteps, meshInBuild, nextAffecting, playbackVariant, stepAffectsVariant, stepMarksFaces } from './sequence.js';
 import { clamp, ease, inVar, meshOpacity, normVi } from './util.js';
 import { resolvedFocusSet } from './view-link.js';
 import { MIN_INTER_STEP_BRIDGE_MS, continuedMagazineEntryTargets, timelineBridgeDuration } from './stage-timeline.js';
@@ -344,7 +343,7 @@ export function motionFramingOf(src: FitSource, dir: THREE.Vector3, margin?: num
 }
 export function stepFraming(stepIdx: number, vi: number, margin?: number) {
   const step = SEQUENCE_STATE.SEQ?.steps[stepIdx];
-  return motionFramingOf(focusFitSamples(stepIdx, vi), ISO, margin ?? (step && stepHasResolvedFaceHighlights(step, activeBuild()) ? STATIC_FACE_FIT_M : undefined), stepIdx, vi);
+  return motionFramingOf(focusFitSamples(stepIdx, vi), ISO, margin ?? (stepMarksFaces(step) ? STATIC_FACE_FIT_M : undefined), stepIdx, vi);
 }
 
 const previewFrameKey = (step: number, vi: number, cover: boolean) => step + '|' + vi + (cover ? '|cover' : '');

@@ -12,7 +12,7 @@ const loadedSeq=()=>must(SEQUENCE_STATE.SEQ,'the loaded sequence');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { partialBuild } = await import('./state-doubles.support.ts');
 type Mesh = import('three').Mesh;
-const { activeBuild, applyBuildVisibility, inBuild, meshInBuild, playbackVariant, stepAffectsVariant, stepAppliesToBuild, stepInvolved, stepMotionInvolved, variantInBuild } = await import('./sequence.js');
+const { activeBuild, applyBuildVisibility, inBuild, meshInBuild, playbackVariant, stepAffectsVariant, stepInvolved, stepMarksFaces, stepMotionInvolved, variantInBuild } = await import('./sequence.js');
 
 // Mesh stand-ins: build membership reads only `visible` and `userData`.
 const mesh0={visible:true, userData:{cellVi:0}} as unknown as Mesh;
@@ -101,62 +101,46 @@ test('static preparation, stage reviews and scoped operations', () => {
   setModel('BUILD', partialBuild({variants:new Set([0]),keep:new Set()}));
   assert.ok(stepAffectsVariant(staticReview,0)===false,'a static stage review is omitted when none of its visible geometry belongs to the configured build');
 
-  const panelPreparation={
-    ...staticHighlight,
-    when:{options:{field_001:'opt_001',field_002:'opt_001'}}
-  };
-  loadedSeq().steps=[panelPreparation];
-  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct']),config:{field_001:'opt_001',field_002:'opt_001'}}));
-  assert.ok(stepAppliesToBuild(panelPreparation)===true,'legacy step-level build availability no longer gates the step');
-  assert.ok(JSON.stringify(stepInvolved(panelPreparation,1))===JSON.stringify(['duct']),'step involvement comes from its content rather than build-availability authoring');
-  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct']),config:{field_001:'opt_001',field_002:'opt_002'}}));
-  assert.ok(stepAppliesToBuild(panelPreparation)===true,'legacy step-level option gates cannot veto configured occurrence content');
-  assert.ok(JSON.stringify(stepInvolved(panelPreparation,1))===JSON.stringify(['duct']),'configured Builder navigation derives applicability from surviving occurrence content');
-  assert.ok(stepAffectsVariant(panelPreparation,1)===true,'configured Builder camera fitting derives applicability from surviving occurrence content');
   const scopedPreparation={
     start:{visible:['duct'],pose:{}},
     finish:{visible:['duct'],pose:{}},
     scopedOperations:[{
       id:'panel-holes',
       targets:['duct'],
-      when:{configs:[{field_001:'opt_001',field_002:'opt_001'}]},
       faceHighlights:[{target:'duct',geometry:'geo_duct',faces:[12],color:'#ff0000'}]
     }]
   };
-  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct']),config:{field_001:'opt_001',field_002:'opt_001'}}));
-  assert.ok(stepAppliesToBuild(scopedPreparation)===true,'a coherent step applies when one nested occurrence operation matches');
-  assert.ok(JSON.stringify(stepInvolved(scopedPreparation,1))===JSON.stringify(['duct']),'matching nested highlights keep the coherent step in Builder navigation');
-  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct']),config:{field_001:'opt_002',field_002:'opt_003'}}));
-  assert.ok(stepAppliesToBuild(scopedPreparation)===true,'nested operation scope does not gate the public step');
-  assert.ok(stepInvolved(scopedPreparation,1).length===0,'a static step is omitted when neither motion nor an operation matches');
+  loadedSeq().steps=[scopedPreparation];
+  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct'])}));
+  assert.deepEqual(stepInvolved(scopedPreparation,1),['duct'],'marked faces keep a static step where their part is in the build');
+  assert.equal(stepMarksFaces(scopedPreparation),true,'the marks show with their part');
+  MODEL_STATE.registry.set('shim',{geomId:'geo_shim',members:new Set([1]),meshes:[]});
+  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['shim'])}));
+  assert.deepEqual(stepInvolved(scopedPreparation,1),[],'a static step is omitted in a build without its marked part');
+  assert.equal(stepMarksFaces(scopedPreparation),false,'and it marks nothing there');
   const movingScopedPreparation={
     ...scopedPreparation,
-    start:{visible:['duct'],pose:{duct:[0,0,0]}},
-    finish:{visible:['duct'],pose:{duct:[5,0,0]}}
+    start:{visible:['duct','shim'],pose:{shim:[0,0,0]}},
+    finish:{visible:['duct','shim'],pose:{shim:[5,0,0]}}
   };
-  assert.ok(JSON.stringify(stepInvolved(movingScopedPreparation,1))===JSON.stringify(['duct']),'motion keeps a step visible when its nested operation targets another build');
+  assert.deepEqual(stepInvolved(movingScopedPreparation,1),['shim'],'motion keeps a step whose marked part is not in the build');
+  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct'])}));
   const instructionOnlyOperation={
     start:{visible:['duct'],pose:{}},
     finish:{visible:['duct'],pose:{}},
     scopedOperations:[{
       id:'apply-adhesive',
-      targets:['duct'],
-      when:{configs:[{field_001:'opt_002',field_002:'opt_003'}]}
+      targets:['duct']
     }]
   };
-  assert.ok(JSON.stringify(stepInvolved(instructionOnlyOperation,1))===JSON.stringify(['duct']),'a matching custom operation keeps a static step visible without requiring face highlights');
-  const shim={geomId:'geo_shim',members:new Set([1]),meshes:[]};
-  MODEL_STATE.registry.set('shim',shim);
+  assert.ok(JSON.stringify(stepInvolved(instructionOnlyOperation,1))===JSON.stringify(['duct']),'stationary work keeps its step without marking a face');
   setSequence('SEQ', {steps:[],groups:[{id:'panel-stack',name:'Panel stack'}],roleGroup:{duct:'panel-stack',shim:'panel-stack'}});
-  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct','shim']),config:{field_001:'opt_002',field_002:'opt_003'}}));
+  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct','shim'])}));
   const groupedInstructionOperation={
     start:{visible:['duct','shim'],pose:{}},
     finish:{visible:['duct','shim'],pose:{}},
     scopedOperations:[{id:'route-contact',targets:['panel-stack']}]
   };
   assert.ok(JSON.stringify(stepInvolved(groupedInstructionOperation,1))===JSON.stringify(['duct','shim']),'a functional group operation expands to its configured occurrence members');
-  setModel('BUILD', partialBuild({variants:new Set([1]),keep:new Set(['duct'])}));
-  assert.ok(stepAppliesToBuild(panelPreparation)===true,'a legacy build without a resolved option configuration remains content-filtered');
   setModel('BUILD', null);
-  assert.ok(stepAppliesToBuild(panelPreparation)===true,'full-superset Builder authoring keeps the step editable');
 });

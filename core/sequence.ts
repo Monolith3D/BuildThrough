@@ -10,8 +10,7 @@ import { authoredParts, descendantParts, effPose, movingParts, namesOnlyState, p
 import { sequenceUsesStageTimelines, type TimelineSequence, type TimelineStep } from './stage-timeline.js';
 import { stepAdmissionInput, type StepAdmissionInput } from './step-admission.js';
 import { buildOverrides, filterBuildScopedTargets, inVar } from './util.js';
-import { faceHighlightTargetKeys } from './face-highlights.js';
-import { activeScopedOperations, operationMatchesConfig, operationTargets } from './scoped-operations.js';
+import { faceHighlightTargetKeys, stepFaceMarks } from './face-highlights.js';
 import { matrixBuildConfigs, type BuildConfig } from './build-lanes.js';
 import { buildSpecFromMatrix } from './build-resolve.js';
 import { BUILDER_DEPLOY } from './constants.js';
@@ -89,6 +88,7 @@ export function inBuildFor(key: string, build: ActiveBuild | BuildConfig | null 
   return true;
 }
 export const inBuild = (key: string) => inBuildFor(key, activeBuild());
+export const stepMarksFaces = (step: TimelineStep | null | undefined) => stepFaceMarks(step).some(mark => inBuild(mark.target));
 
 export function meshInBuild(key: string, mesh: THREE.Object3D | null | undefined) {
   const build = activeBuild();
@@ -132,8 +132,8 @@ export function applyBuildVisibility() {
 }
 
 export function stepAppliesToBuild(_step: TimelineStep) {
-  const covers = SEQUENCE_STATE.SEQ?.covers;
-  return !Array.isArray(covers) || !covers.length || operationMatchesConfig({ when: { configs: covers } }, activeBuild()?.config);
+  const covers = SEQUENCE_STATE.SEQ?.covers, config = activeBuild()?.config;
+  return !covers?.length || !config || covers.some(entry => Object.entries(entry).every(([axis, code]) => config[axis] === code));
 }
 
 export function nextAffecting(vi: number, dir: number) {
@@ -180,13 +180,13 @@ export function stepMotionInvolved(step: TimelineStep, vi: number | null): strin
 }
 
 function additionalStepInvolvement(step: Pick<TimelineStep, 'faceHighlights' | 'scopedOperations'>, vi: number | null, out: string[], firstVisible: () => string[]): string[] {
-  const build = activeBuild(), seen = new Set(out);
-  for (const k of faceHighlightTargetKeys(step, vi, MODEL_STATE.registry, build)) if (!seen.has(k) && variantInBuild(k, vi) && inBuild(k)) {
+  const seen = new Set(out);
+  for (const k of faceHighlightTargetKeys(step, vi)) if (!seen.has(k) && variantInBuild(k, vi) && inBuild(k)) {
     out.push(k);
     seen.add(k);
   }
-  for (const operation of activeScopedOperations(step, build)) for (const k of operationTargets(operation)) {
-    for (const member of MODEL_STATE.registry.has(k) ? [k] : descendantParts(at(String(k || '').split('#'), 0))) {
+  for (const operation of step.scopedOperations ?? []) for (const k of operation.targets ?? []) {
+    for (const member of MODEL_STATE.registry.has(k) ? [k] : descendantParts(at(k.split('#'), 0))) {
       if (!seen.has(member) && activePart(member, vi)) {
         out.push(member);
         seen.add(member);

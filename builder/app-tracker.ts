@@ -12,8 +12,7 @@ import { manualNameForComp } from '../core/callout-name.js';
 import { isTrackerCartKey, stageTrackerState, trackerAssembledBefore, trackerInSightKeys, trackerAppearingUnits, trackerIntroductions, trackerRowsSame as trackerRowsEqual, trackerOutermostOwners, trackerCartId, trackerCartKey, trackerParts, trackerRowParts, trackerSplitKeys, trackerTintAfter, trackerUnitOrder, type TrackerAssembly, type TrackerLanding, type TrackerTint, type TrackerRow, type TrackerRowParts, type TrackerUnitBefore } from '../core/stage-tracker.js';
 import { bomCategoryFor, bomCategoryOrder, bomItemForOccurrence, bomUnitCategories, linkedBomIdentities } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
-import { inBuild, stepInvolved, stepMotionInvolved } from '../core/sequence.js';
-import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
+import { inBuild, stepInvolved, stepMarksFaces, stepMotionInvolved } from '../core/sequence.js';
 import { groupMemberIndex, isNarrationDuplicateTarget, makeVisibilityExpander, narrationDuplicatePattern, segmentSetMembers, smartObjectTargets, timelineBoundary, timelineMovingTargets, timelineRecord } from '../core/stage-timeline.js';
 import { narrationStepStandsFor } from '../core/narration-duplicates.js';
 import { cartAtomsAt, cartIndex, cartParentAt, foldedUnitsAt, isStableSetEntry } from '../core/carts.js';
@@ -103,7 +102,7 @@ function trackerStepRawKeys(index: number): string[] {
   const variant = CURSOR_STATE.previewVariant;
   try {
     const moving = stepMotionInvolved(step, variant);
-    return step.inspection === true || moving.length || stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD) ? moving : stepInvolved(step, variant);
+    return step.inspection === true || moving.length || stepMarksFaces(step) ? moving : stepInvolved(step, variant);
   } catch (_) { return []; }
 }
 

@@ -3,9 +3,8 @@ import { SURFACES_STATE } from './state-surfaces.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { MODEL_STATE } from './state-model.js';
 import { at } from './checked.js';
-import { resolvedOperationFaceHighlights, type ScopedOperation } from './scoped-operations.js';
 import type { BuilderRegistryEntry } from './state.js';
-import type { BuildConfig } from './build-lanes.js';
+import type { TimelineStep } from './stage-timeline.js';
 
 export interface FaceGroup {
   geometry: string;
@@ -34,7 +33,7 @@ interface FaceHighlightRecord {
   faces?: number[];
   through?: true
 }
-interface FaceHighlightStep { faceHighlights?: unknown[]; scopedOperations?: ScopedOperation[] }
+type FaceHighlightStep = Pick<TimelineStep, 'faceHighlights' | 'scopedOperations'>;
 type ResolvedFaceGroup = { id: string; geometry: string; mesh: number; faces: number[]; ranges: Array<number | [number, number]>; appearance?: string };
 
 const DEFAULT_FACE_HIGHLIGHT_COLOR = '#ff2d20';
@@ -93,12 +92,12 @@ export function normalizeFaceHighlight(record: unknown): FaceHighlightRecord | n
   return group ? { target, geometry, mesh: nonNegInt(c.mesh), group, ...tail } : { target, geometry, mesh: nonNegInt(c.mesh), faces, ...tail };
 }
 
-const normalizedFaceHighlights = (step: FaceHighlightStep | null | undefined, build: BuildConfig | { config?: BuildConfig } | null = MODEL_STATE.BUILD, operationId = '') =>
-  resolvedOperationFaceHighlights(step, build, operationId).map(normalizeFaceHighlight).filter((r): r is FaceHighlightRecord => r !== null);
+export const stepFaceMarks = (step: FaceHighlightStep | null | undefined) =>
+  [...step?.faceHighlights ?? [], ...(step?.scopedOperations ?? []).flatMap(op => op.faceHighlights ?? [])].map(normalizeFaceHighlight).filter((r): r is FaceHighlightRecord => r !== null);
 
-export function faceHighlightTargetKeys(step: FaceHighlightStep | null | undefined, vi: number | null = null, registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry, build: BuildConfig | { config?: BuildConfig } | null = MODEL_STATE.BUILD, operationId = '') {
+export function faceHighlightTargetKeys(step: FaceHighlightStep | null | undefined, vi: number | null = null, registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry) {
   const keys: string[] = [];
-  for (const r of normalizedFaceHighlights(step, build, operationId)) {
+  for (const r of stepFaceMarks(step)) {
     const entry = registry?.get(r.target);
     if (!entry || String(entry.geomId || '') !== r.geometry || (vi != null && entry.members && !entry.members.has(vi))) continue;
     if (!keys.includes(r.target)) keys.push(r.target);
@@ -154,12 +153,11 @@ function highlightMeshes(target: string, entry: BuilderRegistryEntry, registry: 
   return meshes;
 }
 
-export function syncFaceHighlights(step: FaceHighlightStep | null | undefined, vi: number | null = null, registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry, options: { build?: BuildConfig | { config?: BuildConfig } | null; operationId?: string } = {}) {
+export function syncFaceHighlights(step: FaceHighlightStep | null | undefined, vi: number | null = null, registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry) {
   clearFaceHighlights(registry);
   if (SURFACES_STATE.configOn) return [];
   const applied: { target: string; mesh: THREE.Mesh; group: string; faces: number }[] = [];
-  const build = Object.prototype.hasOwnProperty.call(options, 'build') ? options.build : MODEL_STATE.BUILD;
-  for (const record of normalizedFaceHighlights(step, build, options.operationId || '')) {
+  for (const record of stepFaceMarks(step)) {
     const entry = registry?.get(record.target);
     if (!entry || String(entry.geomId || '') !== record.geometry) continue;
     const group = resolveFaceGroup(record, SEQUENCE_STATE.SEQ);

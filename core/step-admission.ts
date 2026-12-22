@@ -1,6 +1,5 @@
 import { timelineAdmissionTargets, timelineBoundary, timelineStepMovingTargets, timelineWorkTargets } from './stage-timeline.js';
-import type { TimelineSequence, TimelineStep } from './stage-timeline.js';
-import type { ScopedOperation } from './scoped-operations.js';
+import type { ScopedOperation, TimelineSequence, TimelineStep } from './stage-timeline.js';
 
 export interface StepAdmissionInput {
   motionTargets:string[];

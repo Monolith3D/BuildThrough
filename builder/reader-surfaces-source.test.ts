@@ -180,7 +180,7 @@ test('the stage tracker', () => {
   assert.match(stageTracker,/import \{ calloutMultiplier \} from '\.\/callout-name\.js';/,'a row is written in the callout\'s own count-first grammar, not a second one');
   assert.doesNotMatch(stageTracker,/registry|ST\./,'the fold is pure: the Builder hands it the keys and the names, it invents no inventory of its own');
   assert.match(app,/const state\s*=\s*stageTrackerState\(prefix,\s*stepKeys,\s*trackerUnitName,\s*landing,\s*stepAssemblies\);/,'the island folds the stage prefix through the shared tracker with the BOM items\' names, the step being read landing unit by unit');
-  assert.match(app,/const moving\s*=\s*stepMotionInvolved\(step,\s*CURSOR_STATE\.previewVariant\);\s*return moving\.length\s*\|\|\s*stepHasResolvedFaceHighlights\(step,\s*MODEL_STATE\.BUILD\)\s*\?\s*moving\s*:\s*stepInvolved\(step,\s*CURSOR_STATE\.previewVariant\);/,'a step\'s tracked keys are the callout\'s own movers/revealed sets');
+  assert.match(app,/const moving\s*=\s*stepMotionInvolved\(step,\s*CURSOR_STATE\.previewVariant\);\s*return moving\.length\s*\|\|\s*stepMarksFaces\(step\)\s*\?\s*moving\s*:\s*stepInvolved\(step,\s*CURSOR_STATE\.previewVariant\);/,'a step\'s tracked keys are the callout\'s own movers/revealed sets');
   assert.match(app,/function trackerCarried\(keys: readonly string\[\]\): string\[\] \{\s*const riders\s*=\s*smartObjectTargets\(SEQUENCE_STATE\.SEQ\);\s*return keys\.filter\(key\s*=>\s*!riders\.has\(key\)\s*&&\s*!isNarrationDuplicateTarget\(key\)\);/,'riders - the procedural belts and narration duplicates - are never listed as parts to pick up');
   assert.match(app,/units\s*=\s*playbackSubstepUnits\(index,\s*cache\.variant,\s*keys\)\.map\(unit\s*=>\s*\(\{\s*keys:\s*trackerCarried\(unit\.keys\),\s*win:\s*\[unit\.win\[0\],\s*unit\.win\[1\]\] as \[number,\s*number\]\s*\}\)\);/,'a step lands in the playback plan\'s own substep units, each with its window');
   assert.match(app,/out\s*=\s*trackerUnitOrder\(units\)\.filter\(unit\s*=>\s*unit\.keys\.length\s*>\s*0\);/,'units land in the order they finish');
@@ -330,7 +330,7 @@ test('the stage tracker', () => {
   // Animation off: the members read as sub-steps - one press, one member, in both
   // directions - and the displayed step never changes.
   assert.match(app,/if\s*\(!PLAYER_STATE\.animOn\)\s*\{\s*go\(next,\s*forward\s*\?\s*1\s*:\s*0,\s*\{\s*fit:\s*keyed\s*\}\);\s*return true;\s*\}/,'with animation off a chain advances exactly one member per press');
-  assert.match(app,/stepHasResolvedFaceHighlights\(step,\s*MODEL_STATE\.BUILD\)\)\s*\{\s*setProgress\(0\);\s*const prev\s*=\s*adjacentPreviewStep\(-1\);/,'Builder can rewind from the completed last zero-motion face-highlight step');
+  assert.match(app,/stepMarksFaces\(step\)\)\s*\{\s*setProgress\(0\);\s*const prev\s*=\s*adjacentPreviewStep\(-1\);/,'Builder can rewind from the completed last zero-motion face-highlight step');
   // auto-FIT, not auto-fill. A track nothing lands in used to stand there holding width: the unconfigured
   // Configure page is ONE tile, and it sat in a third of the page with two empty thirds beside it
   // Collapsing the empty tracks spans one tile across the row and splits two

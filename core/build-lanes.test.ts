@@ -11,7 +11,6 @@ import {
   buildOverrideToken,
   buildOverrideTokenMatches,
   canonicalBuildConfig,
-  clearStepBuildGate,
   codeFieldsOf,
   codeHeadLength,
   codePositions,
@@ -30,10 +29,6 @@ import {
   resolveBuildConfig,
   selectBuildOverrideToken,
   SINGLE_BUILD_CODE,
-  setStepOptionEnabled,
-  stepBuildSummary,
-  stepMatchesConfig,
-  stepOptionValues,
   tabIncludeField,
 } from './build-lanes.js';
 
@@ -104,23 +99,6 @@ test('inactive dependent fields',()=>{
   eq(buildConfigKey(dependentMatrix,{shape:'square',layout:'wide',joint:'fixed',cover:'closed'}),'square|wide|fixed|closed','stale hidden values collapse to the same logical build identity');
   eq(buildConfigLabel(dependentMatrix,{shape:'square',layout:'wide',joint:'hinged',cover:'closed'}),'Square · Wide · Closed','inactive fields are omitted from logical build labels');
   eq(buildConfigLabel(dependentMatrix,{shape:'round',layout:'compact',joint:'hinged',cover:'closed'}),'Round · Compact · Hinged','all-out dependencies are omitted without project-specific logic');
-});
-
-test('step option gate',()=>{
-  const step: Parameters<typeof setStepOptionEnabled>[0]={};
-  eq(stepOptionValues(step,matrix,'size'),['small','large'],'ungated axis exposes every option');
-  eq(setStepOptionEnabled(step,matrix,'size','large',false),true,'can narrow a step');
-  eq(step.when,{options:{size:'small'}},'single remaining option uses compact schema');
-  eq(stepMatchesConfig(step,{size:'small',mount:'wall'}),true,'narrowed step matches selected build');
-  eq(stepMatchesConfig(step,{size:'large',mount:'wall'}),false,'narrowed step rejects other build');
-  eq(stepBuildSummary(step,matrix),'Small','summary uses human option labels');
-  eq(setStepOptionEnabled(step,matrix,'size','small',false),false,'cannot disable the last option on an axis');
-  eq(setStepOptionEnabled(step,matrix,'size','large',true),true,'re-enabling every option clears the axis gate');
-  eq(step.when,undefined,'all options restores native shared behavior');
-  step.when={options:{size:'small',mount:['wall','rail']}};
-  eq(stepBuildSummary(step,matrix),'Small · Wall / Rail','multi-option summary is explicit');
-  eq(clearStepBuildGate(step),true,'gate can be removed');
-  eq(step.when,undefined,'clearing restores all builds');
 });
 
 test('resolveBuildConfig',()=>{
@@ -340,16 +318,6 @@ test('override token specificity, tie-breaking, and step gate edge cases',()=>{
   assert.equal(selectBuildOverrideToken(laneMatrix,{a:'1',b:'x'},['not-a-token','build:1|','build:1|x']), 'build:1|x','higher specificity wins');
   assert.equal(selectBuildOverrideToken(laneMatrix,{a:'1',b:'x'},['build:|x','build:1|']), 'build:1|','equal specificity breaks ties lexicographically');
 
-  assert.equal(stepMatchesConfig({}, {a:'1'}), true);
-  assert.equal(stepMatchesConfig({when:{options:{a:['1','2']}}}, {a:'2'}), true);
-  assert.equal(stepMatchesConfig({when:{options:{a:'1'}}}, {b:'x'}), false,'missing axis fails step gate');
-  assert.deepEqual(stepOptionValues({},laneMatrix,'missing'), []);
-  assert.equal(setStepOptionEnabled({},laneMatrix,'missing','1',false), false);
-  assert.equal(setStepOptionEnabled({},laneMatrix,'a','bad',false), false);
-  assert.equal(setStepOptionEnabled(null,laneMatrix,'a','1',false), false);
-  assert.equal(clearStepBuildGate({}), false);
-  assert.equal(stepBuildSummary({},laneMatrix), 'All builds');
-  assert.equal(stepBuildSummary({when:{options:{extra:['p','q']}}},laneMatrix), 'p / q','unlisted gate axes still appear in summary');
   assert.equal(configurableMatrix(null), false);
   assert.equal(configurableMatrix({axes:[]}), false);
   assert.equal(configurableMatrix({axes:[],dimensions:[{id:'x',min:200,max:400,step:10,default:300}]}), true);

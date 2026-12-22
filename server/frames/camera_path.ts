@@ -68,15 +68,15 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
     loadCore(codeRoot, [
       'state.js', 'state-model.js', 'state-sequence.js', 'state-cursor.js', 'state-surfaces.js', 'state-player.js',
       'stage-timeline.js', 'view-link.js', 'sequence.js', 'consumer-fit.js', 'camera-fit.js', 'orient-apply.js',
-      'consumer-player.js', 'constants.js', 'scoped-operations.js', 'step-chain.js', 'placement.js', 'phase-surfaces.js',
+      'consumer-player.js', 'constants.js', 'step-chain.js', 'placement.js', 'phase-surfaces.js',
       'narration-duplicates.js', 'matrix-selection-domain.js', 'state-matrix.js', 'util.js', 'build-lanes.js',
     ]),
   ]);
   const [
     { ST }, { MODEL_STATE }, { SEQUENCE_STATE, setSequence }, { setCursor }, { setSurfaces }, { setPlayer },
     { timelineRecord, timelineBridgeDuration, narrationDuplicateTarget, timelineRecordTracks, sequenceSmartObjects, smartObjectTarget, smartStepStateTiming }, { resolveStepView },
-    { stepAffectsVariant, consumerPreviewVariant, variantInBuild, meshInBuild, stepMotionInvolved }, { inFocus, focusFitSamples, stepFraming }, { orthographicAt },
-    { applyVariantOrient }, { applyConsumerState }, { FIT_M, STATIC_FACE_FIT_M }, { stepHasResolvedFaceHighlights }, { chainPredecessorIndex }, { effectiveMatrixMm },
+    { stepAffectsVariant, consumerPreviewVariant, variantInBuild, meshInBuild, stepMarksFaces, stepMotionInvolved }, { inFocus, focusFitSamples, stepFraming }, { orthographicAt },
+    { applyVariantOrient }, { applyConsumerState }, { FIT_M, STATIC_FACE_FIT_M }, { chainPredecessorIndex }, { effectiveMatrixMm },
     { surfacePathWithheld }, { syncNarrationDuplicateRegistry, sourceKeys }, { cellsSelected }, { MATRIX_STATE }, { inVar, visIn, buildOverrides }, { buildOverrideTokenMatches },
   ] = core;
 
@@ -258,7 +258,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
         let eye: Vec3 = [0, 0, 0];
         let distance = 0;
         if (hasFinite(pts)) {
-          const framing = stepFraming(index, vi, stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD) ? STATIC_FACE_FIT_M : FIT_M);
+          const framing = stepFraming(index, vi, stepMarksFaces(step) ? STATIC_FACE_FIT_M : FIT_M);
           const toModel = cell.matrixWorld.clone().invert();
           const t = framing.target.clone().applyMatrix4(toModel);
           const e = framing.pos.clone().applyMatrix4(toModel);

@@ -1,7 +1,5 @@
-import type { ScopedOperation } from './scoped-operations.js';
 import { cartAtomsAt, cartCarriedAtomsAt, cartCarries, cartIndex, invalidateCartCarry, isStableSetEntry, setEntryAtoms, validateCarts, type Cart } from './carts.js';
 import { chainSuccessorIndex, stepChainErrors, stepContinues, type ChainAdmits } from './step-chain.js';
-import type { BuildConfig } from './build-lanes.js';
 import type { CameraView } from './view-link.js';
 import type { PhaseName } from './primitives.js';
 import { at, must } from './checked.js';
@@ -113,6 +111,7 @@ export interface TimelineStage {
   narrationDuplicates?: NarrationDuplicatePattern[];
   smartObjects?: SmartObjectRecord[]
 }
+export interface ScopedOperation { id?: string; targets?: string[]; faceHighlights?: unknown[] }
 export interface TimelineStep {
   key?: string;
   _k?: string;
@@ -135,7 +134,6 @@ export interface TimelineStep {
   motion?: unknown;
   views?: Record<string, CameraView | number[]>;
   orientationLink?: { stepKey: string; transform: 'identity' | 'mirror-yz' };
-  when?: { options?: Record<string, string | string[]>; configs?: BuildConfig[] };
   bCell?: Record<string, boolean | 0 | 1>;
   vCell?: Record<string, boolean | 0 | 1>;
   autoIns?: boolean;
@@ -496,7 +494,6 @@ export function migrateSequenceToStageTimelines(source: Partial<TimelineSequence
     step.stageId ||= stageSlug(stepStageLabel(step));
     step.key ||= stepTimelineKey(step, index);
     step.id ||= step.key;
-    delete step.when;
     delete step._k;
     delete step._ins;
     LEGACY_STEP_MOTION_FIELDS.forEach(field => delete (step as unknown as Record<string, unknown>)[field]);

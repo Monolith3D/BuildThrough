@@ -368,7 +368,6 @@ interface JoinPlan {
   bypass: boolean;
   selectors: readonly PlanSelector[];
   predRefs: readonly { id: string; needFree: boolean }[]
-  opWhens: readonly (Record<string, string[]> | undefined)[];
   motionWhen?: Record<string, string[]>
   contextCells?: NonNullable<Join['context']>['buildCells'];
   smartDescs: readonly string[]
@@ -1596,9 +1595,8 @@ function takeInstances(ctx: Ctx, join: Join, result: string, choice: { count?: n
 }
 
 function preparationOf(ctx: Ctx, join: Join, instances: readonly Instance[]): NonNullable<NodeModel['preparation']> {
-  const params = ctx.sample.params as Record<string, unknown>;
   const out: NonNullable<NodeModel['preparation']> = [];
-  for (const op of join.operations ?? []) if (!op.when || whenMatches(op.when, params)) for (const inst of instances) {
+  for (const op of join.operations ?? []) for (const inst of instances) {
     const faces: [string, string[]][] = [];
     op.faces.forEach((f, i) => {
       for (const p of selectorParts(ctx, join, f.part, `operations.${op.id}.faces[${i}]`)) if (inst.partsAfter.includes(p)) faces.push([p, f.groups]);
@@ -3037,7 +3035,7 @@ function createMechanicsScope(project: Project, graph: Graph, samples: readonly 
     const isPartialActuate = join.verb === 'actuate' && !!(join.parts?.length);
     joinPlans.set(id, {
       bypass: isRest(join) || !!join.context?.generator || (isPartialActuate && !(join.base && 'result' in join.base)),
-      selectors, predRefs: [...predMap].map(([pid, needFree]) => ({ id: pid, needFree })), opWhens: (join.operations ?? []).map(op => op.when),
+      selectors, predRefs: [...predMap].map(([pid, needFree]) => ({ id: pid, needFree })),
       ...(join.motion?.when ? { motionWhen: join.motion.when } : {}), ...(join.context?.buildCells ? { contextCells: join.context.buildCells } : {}),
       smartDescs, isPush: join.verb === 'push', isPartialActuate, isTranslateActuate: isPartialActuate && join.motion?.kind === 'translate', memo: new Map(),
     });
@@ -3356,7 +3354,6 @@ function stage1Key(ctx: Ctx, join: Join, plan: JoinPlan, scope: MechanicsScope):
     else predExtra.push(b);
     predIdx++;
   };
-  for (const w of plan.opWhens) if (w) pushBit(whenMatches(w, params));
   if (plan.motionWhen) pushBit(whenMatches(plan.motionWhen, params));
   if (plan.contextCells) pushBit(cellsSelected(plan.contextCells, ctx.sample.params));
   for (const desc of plan.smartDescs) pushBit(smartExists(ctx.project, desc, ctx.sample));

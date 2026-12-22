@@ -155,21 +155,20 @@ test('a projection carries admission inputs, not configuration verdicts', () => 
   must(MODEL_STATE.registry.get('occ|r1'),'the occ|r1 registry entry').replacedBySmartObject=true;
 
   const blank=()=>({motionTargets:[],workTargets:[],introductionTargets:[],firstVisible:[],faceHighlights:[],scopedOperations:[]});
-  const scoped={...blank(),scopedOperations:[{targets:['grp_bear'],when:{configs:[{drive:'A'}]}}]};
+  const scoped={...blank(),scopedOperations:[{targets:['grp_bear']}]};
   const admissionBuild=(config: BuildConfig,exclude: string[]=[]): import('./build-resolve.js').BuildSpec=>{
     const variants=new Set(config.drive==='A'?[1]:config.drive==='2'?[0]:[0,1]);
     return {config,variants,vars:variants,vkeys:[],rows:[],exclude:new Set(exclude)};
   };
-  setModel('BUILD', admissionBuild({drive:'2'}));
-  check(!stepAdmissionAffectsVariant(scoped,1),'a compact scoped operation still rejects another build');
+  setModel('BUILD', admissionBuild({drive:'2'},['occ|b1']));
+  check(!stepAdmissionAffectsVariant(scoped,1),'compact stationary work is not admitted without its part');
   const held={...scoped,workTargets:['occ|c1'],introductionTargets:['occ|c1'],firstVisible:['occ|c1']};
-  check(!stepAdmissionAffectsVariant(held,0),'a constant carrier pose cannot admit inactive scoped work');
-  check(!stepAdmissionAffectsVariant({...held,workTargets:[]},0),'common first-visible context cannot admit inactive scoped work');
-  check(stepAdmissionAffectsVariant({...held,motionTargets:['occ|c1']},0),'actual selected motion still admits alongside an inactive scoped operation');
+  check(!stepAdmissionAffectsVariant(held,0),'a constant carrier pose cannot admit work on an absent part');
+  check(!stepAdmissionAffectsVariant({...held,workTargets:[]},0),'common first-visible context cannot admit work on an absent part');
+  check(stepAdmissionAffectsVariant({...held,motionTargets:['occ|c1']},0),'actual selected motion still admits beside work on an absent part');
   setModel('BUILD', admissionBuild({drive:'A'}));
   check(stepAdmissionAffectsVariant(scoped,1),'a compact scoped operation still expands its selected group');
   setModel('BUILD', admissionBuild({drive:'A'},['occ|b1']));
-  check(!stepAdmissionAffectsVariant(scoped,1),'a selected operation cannot admit a matrix-excluded occurrence');
   check(!stepAdmissionAffectsVariant({...scoped,workTargets:['occ|c1'],firstVisible:['occ|c1']},1),'a held common carrier cannot substitute for an excluded operation target');
   setModel('BUILD', null);
   // A push driving the bearing home as it puts a common object in a state (c1 stands for a belt it tensions): the bearing
@@ -205,7 +204,7 @@ test('stationary scoped preparation filters full hydrated playback', () => {
   const registry=MODEL_STATE.registry, previousBuild=MODEL_STATE.BUILD, viewBuild=MODEL_STATE.VIEW_BUILD;
   const source=structuredClone(doc);
   at(must(must(source.stageTimelines,'timelines').st,'the source stage').segments,0).tracks=[{id:'hold',target:'occ|c1',channel:'rotation',startMs:0,durationMs:500,from:[0,0,Math.SQRT1_2,Math.SQRT1_2],to:[0,0,Math.SQRT1_2,Math.SQRT1_2]}];
-  at(source.steps,0).scopedOperations=[{targets:['grp_bear'],when:{configs:[{drive:'A'}]}}];
+  at(source.steps,0).scopedOperations=[{targets:['grp_bear']}];
   const variants=new Set([0,1]);
   const build=(drive: string): import('./build-resolve.js').BuildSpec=>({config:{drive},variants,vars:variants,vkeys:[],rows:[],exclude:new Set()});
   try {
@@ -217,7 +216,7 @@ test('stationary scoped preparation filters full hydrated playback', () => {
     setSequence('SEQ',hydrateTimelineRuntime(canonicalSequence(source))); nextSeqRev();
     const first=at(loadedSeq().steps,0);
     setModel('BUILD',build('2'));
-    check(!stepAffectsVariant(first,0),'a held carrier and its initial context cannot admit the inactive full step');
+    check(!stepAffectsVariant(first,0),'a held carrier and its initial context cannot admit work on an absent part');
     setModel('BUILD',build('A'));
     check(stepAffectsVariant(first,1),'the same held full step admits its active selected work');
   } finally {
