@@ -230,30 +230,30 @@ export function syncMembers() {
   for (const m of c.members) { const slot = slots().find(s => slotIdOf(c,s) === m.id) ?? slotOf(m.id); if (slot) slot.config = memberConfig(c,m,cfg); }
   const primary = slots().find(s => s.ds === PROJECT_STATE.DS) ?? null;
   primary?.copies?.forEach(group => group.removeFromParent());
-  if (primary) delete primary.copies;
+  if (primary) { delete primary.copies; delete primary.sets; delete primary.paths; }
   primary?.registry.forEach(entry => entry.meshes.forEach(mesh => {
     const d = mesh.userData.compositionDelta;
     if (d && d.pos.every((v,i) => Math.abs(v - mesh.position.getComponent(i)) <= 1e-4)) mesh.position.set(mesh.position.x - d.delta[0], mesh.position.y - d.delta[1], mesh.position.z - d.delta[2]);
     delete mesh.userData.compositionDelta;
   }));
   const secondary = slots().flatMap(slot => slot.ds !== PROJECT_STATE.DS && slot.MAT && slot.config && slot.cells[0]?.group ? [{ slot, mat: slot.MAT, config: slot.config, cell: slot.cells[0].group }] : []);
-  const sceneBounds = new Map<string, { min: number[]; max: number[] } | null>();
+  const stands = new Map<string, string[]>(), sceneBounds = new Map<string, { min: number[]; max: number[] } | null>();
   for (const { slot, mat, config, cell } of secondary) {
-    cell.visible = false; slot.copies?.forEach(group => group.removeFromParent()); delete slot.copies;
+    cell.visible = false; slot.copies?.forEach(group => group.removeFromParent()); delete slot.copies; delete slot.sets;
     const excluded = matrixExclusion(mat,config).excludedOccurrenceIds;
     for (const id of hidden.get(slot.id) ?? []) excluded.add(id);
     const exclude = new Set([...excluded].map(occurrenceRegistryKey)), selected = selectedOccurrenceIds(mat,config);
     slot.BUILD = {config,variants:new Set([0]),vars:new Set([0]),vkeys:[],rows:[],exclude};
     const paths = activeAlignOf(c,slot.id,all)?.align.paths, scene = slot.sizes && sizeMemberScene(slot.id,slot.registry,slot.sizes.recipe,config,size);
     sceneBounds.set(slot.id, scene?.bounds ?? null);
-    const inBuild: string[] = [], unlisted = bomExcludedMembers(slot.sequence);
+    const inBuild: string[] = [], standing: string[] = [], unlisted = bomExcludedMembers(slot.sequence);
     slot.registry.forEach((entry,key) => {
       const kept = (!paths || String(entry.path || '').split('+').some(s => paths.includes(s))) && !entry.narrationOnly && !exclude.has(key), visible = kept && !slot.hides?.(key);
       const occ = entry.occId || key.replace(/^occ\|/,'');
-      if (kept && selected.has(occ) && !unlisted.has(occ)) inBuild.push(occ);
+      if (kept && selected.has(occ)) { standing.push(occ); if (!unlisted.has(occ)) inBuild.push(occ); }
       for (const mesh of entry.meshes) { if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat); delete mesh.userData.compositionDelta; mesh.visible = visible; }
     });
-    slot.inBuild = inBuild;
+    slot.inBuild = inBuild; stands.set(slot.id, standing);
     if (slot.ds.generated) MODEL_STATE.registry?.forEach(entry => {
       for (const mesh of entry.meshes) if (inGroup(mesh, cell)) mesh.visible = true;
     });
@@ -270,7 +270,7 @@ export function syncMembers() {
         const pMat = memberMatOf(c,pid,primary), pCfg = primary.config ?? {};
         const pExclude = new Set([...(pMat ? matrixExclusion(pMat,pCfg).excludedOccurrenceIds : []), ...(hidden.get(pid) ?? [])].map(occurrenceRegistryKey));
         if (local.align.paths) {
-          const paths = local.align.paths;
+          const paths = primary.paths = local.align.paths;
           primary.registry.forEach(entry => {
             if (!String(entry.path || '').split('+').some(s => paths.includes(s)))
               for (const mesh of entry.meshes) if (inGroup(mesh, root)) mesh.visible = false;
@@ -278,6 +278,7 @@ export function syncMembers() {
         }
         if (local.align.datum && local.datum) applyDatumSpan(primary,[...selectedOccurrenceIds(pMat,pCfg)].filter(id => !hidden.get(pid)?.has(id)),local.align.datum.span,local.datum.mid,local.datum.delta);
         if (local.poses && local.poses.length > 1) {
+          primary.sets = local.poses.length;
           const [firstPose, ...extraPoses] = local.poses, baseInv = firstPose ? firstPose.clone().invert() : new THREE.Matrix4();
           const meshes = [...primary.registry.entries()].flatMap(([k, r]) => pExclude.has(k) || r.narrationOnly ? [] : r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0 && inGroup(mesh, root));
           if (!meshes.length) throw new Error('No matching parts for this placement.');
@@ -294,11 +295,12 @@ export function syncMembers() {
   for (const { slot, cell } of secondary) {
     try {
       const local = localOf(slot.id);
-      if (local?.align.datum && local.datum) applyDatumSpan(slot,slot.inBuild ?? [],local.align.datum.span,local.datum.mid,local.datum.delta);
+      if (local?.align.datum && local.datum) applyDatumSpan(slot,stands.get(slot.id) ?? [],local.align.datum.span,local.datum.mid,local.datum.delta);
       rootMatrix.clone().multiply(local ? frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix) : frameShift).decompose(cell.position,cell.quaternion,cell.scale);
       if (local?.poses) {
         const meshes = [...slot.registry.values()].flatMap(r => r.meshes).filter(mesh => mesh.visible && mesh.userData.cellVi === 0);
         if (!meshes.length) throw new Error('No matching parts for this placement.');
+        slot.sets = local.poses.length;
         slot.copies = local.poses.map(pose => {
           const group = Object.assign(new THREE.Group(), { matrixAutoUpdate: false });
           group.matrix.copy(pose); meshes.forEach(mesh => group.add(mesh.clone())); cell.add(group);

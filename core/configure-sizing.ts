@@ -6,7 +6,7 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { PROJECT_STATE } from './state-project.js';
 import { asPlaybackMember, isGuideSlot, slots, type MemberSlot } from './member-slots.js';
-import { memberConfig } from './pairs.js';
+import { memberView } from './pairs.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import { ensureBrowserPlugins } from './project-plugins.js';
 import { isRecord } from './doc-check.js';
@@ -104,7 +104,7 @@ function sizedMember(): SizedMember | null {
   if (!c) return declaresSizing(matrix) ? { slot: guide, matrix, config } : null;
   for (const slot of [guide, ...list.filter(item => item !== guide)]) {
     const id = isGuideSlot(slot) ? PROJECT_STATE.projKey : slot.id, member = c.members.find(m => m.id === id);
-    if (member && declaresSizing(member.matrix, id)) return { slot, matrix: member.matrix, config: memberConfig(c, member, config) };
+    if (member && declaresSizing(member.matrix, id)) return { slot, matrix: member.matrix, config: memberView(c, member, config) };
   }
   return null;
 }
@@ -116,6 +116,7 @@ export function ensureSizingDocument(fetchJson: (path: string) => Promise<unknow
   if (sizingDoc && sizingBase === base) return Promise.resolve(sizingDoc);
   if (sizingLoad && sizingBase === base) return sizingLoad;
   sizingBase = base;
+  sizingDoc = null;
   sizingFailed = false;
   sizingLoad = Promise.all([fetchJson(base + SIZING_FILE), engine ? null : ensureBrowserPlugins('sizing')]).then(([doc]) => {
     if (!validSizingDocument(doc)) throw new Error(SIZING_FILE + ' has an invalid shape');

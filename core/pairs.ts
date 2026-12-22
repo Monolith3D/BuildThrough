@@ -171,6 +171,10 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
 export function memberConfig(c: Combination, m: MemberMatrix, cfg: BuildConfig): BuildConfig {
   return Object.fromEntries(m.matrix.axes.map(a => [a.id,cfg[c.field(m.id + '.' + a.id)] ?? '']));
 }
+export function memberView(c: Combination, m: MemberMatrix, cfg: BuildConfig): BuildConfig {
+  const own = m.matrix.axes.map(a => [a.id,cfg[c.field(m.id + '.' + a.id)]] as const), ids = new Set(own.map(([id]) => id));
+  return Object.fromEntries([...Object.entries(cfg).filter(([id]) => !ids.has(id)), ...own.filter((e): e is [string, string] => e[1] !== undefined)]);
+}
 export function qualifiedConfig(c: Combination, cfg: BuildConfig): BuildConfig {
   return Object.assign({}, ...c.members.map(m => remap(memberConfig(c,m,cfg), k => m.id + '.' + k))) as BuildConfig;
 }

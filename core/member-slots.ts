@@ -17,6 +17,8 @@ export interface MemberSlot {
   hides?: (key: string) => boolean;
   hasGuide?: boolean;
   copies?: import('three').Group[];
+  sets?: number;
+  paths?: string[];
   inBuild?: string[];
   geometryMeta?: NonNullable<import('./state-authored.js').AuthoredDocument['geometryMeta']>;
   config?: Record<string,string>;
