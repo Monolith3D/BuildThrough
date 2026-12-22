@@ -2324,7 +2324,7 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
         continue;
       }
       for (const p of unitInst.origin) warnLeadingSide(ctx, join, sample, where, p, legs ? legs[legs.length - 1] : d, target.partsAfter);
-      bucket.get(target.id)?.push(arrival({ ...shared, blind: !!input.blind, kind: 'unit', occ: [...unitInst.partsAfter], dir: d, distance: literalOf(input.how.distance) ?? 0, legs: legs ?? [], ...(startLegs ? { startLegs } : {}), unit: unitInst.id, hinge, ...rockFields(rock, rocking), ...(turned ? { ...turned, screw: true } : {}) }));
+      bucket.get(target.id)?.push(arrival({ ...shared, blind: !!input.blind, kind: 'unit', occ: [...unitInst.partsAfter], dir: d, distance: literalOf(input.how.distance) ?? 0, legs: legs ?? [], ...(startLegs ? { startLegs } : {}), unit: unitInst.id, hinge, ...rockFields(rock, rocking), ...(turned ? { ...turned, dir: legs ? d : turned.dir, screw: true } : {}) }));
     }
   } else if (input.part) {
     if ((input.how.via ?? []).some(isRecord)) {

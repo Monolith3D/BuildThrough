@@ -120,6 +120,12 @@ test('a finished unit turns as one piece on the thread it names, about that thre
   assert.deepEqual(tracks.map(t => (t['pivot'] as number[]).slice(0, 2)), [[0, 0], [0, 0]], 'the clip on the nut goes round with it');
 });
 
+test('a unit that comes along a path keeps the path and turns on its last leg', () => {
+  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] });
+  assert.deepEqual(f.problems, []);
+  assert.deepEqual(ops(f)[0]?.phases.map(ph => [ph.from.offset, ph.to.offset, ph.thread]), [[[0, 40, 60], [0, 0, 60], undefined], [[0, 0, 60], [0, 0, 0], { pitchMm: 0.8, travelMm: 12 }]]);
+});
+
 test('only the threads that meet are excused, along the whole turn', () => {
   const f = unit(), op = ops(f)[0];
   assert.ok(op);
