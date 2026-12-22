@@ -90,6 +90,7 @@ const sharedLibraries = new Map<string, Promise<BootAsset>>();
 function sharedMeshLibrary(loader: BootLoader, ds: { lib: string; libParts?: readonly string[] }): Promise<BootAsset> {
   const known = sharedLibraries.get(ds.lib) ?? loadMeshLibrary(loader, ds);
   sharedLibraries.set(ds.lib, known);
+  known.catch(() => { sharedLibraries.delete(ds.lib); });
   return known;
 }
 async function partnerModel(loader: BootLoader, project: string) {

@@ -206,7 +206,7 @@ B, S0, S1, dur, delay, visS, visF, cells, cellPlan, partPlan, stag, span: Math.m
 
 const _cEnR = new THREE.Vector3();
 const consumerRenderPlanCache = new WeakMap<ConsumerTiming, Map<string, { registry: typeof MODEL_STATE.registry; registryRevision: number; plan: ConsumerRenderPlan }>>();
-let consumerMeshIndexCache: { registry: typeof MODEL_STATE.registry; registryRevision: number; meshes: THREE.Mesh[] } | null = null;
+let consumerMeshIndexCache: { registry: typeof MODEL_STATE.registry; registryRevision: number; memberRevision: number; meshes: THREE.Mesh[] } | null = null;
 let activeConsumerRenderPlan: ConsumerRenderPlan | null = null;
 let activeConsumerFitPass: boolean | null = null;
 let activeConsumerSceneEpoch = -1;
@@ -230,7 +230,7 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
   if (cached && cached.registry === MODEL_STATE.registry && cached.registryRevision === registryRevision && cached.plan.memberRevision === memberRevision()) return cached.plan;
   const meshIndex = consumerMeshIndexCache;
   const records: ConsumerRenderRecord[] = [];
-  const buildMeshIndex = !meshIndex || meshIndex.registry !== MODEL_STATE.registry || meshIndex.registryRevision !== registryRevision;
+  const buildMeshIndex = !meshIndex || meshIndex.registry !== MODEL_STATE.registry || meshIndex.registryRevision !== registryRevision || meshIndex.memberRevision !== memberRevision();
   const allMeshes: THREE.Mesh[] = meshIndex && !buildMeshIndex ? meshIndex.meshes : [];
   const occurrenceOwners = new Map<string, string>();
   const cells = buildOverrides(T.B.bCell);
@@ -258,7 +258,7 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
         records.push({ entry, key, mesh, cv, seat, p0: [0, 0, 0], p1: [0, 0, 0], dx: 0, dy: 0, dz: 0, dist: 0, part, start, duration, stagger: 0, slotOffset: 0, scheduled: false, rotates: false, screw: false, magazine: null, dynamic: primary && (window.start !== window.end || !!instance.followsCarriers?.()), driverOwned: !primary, smart: primary ? { instance, startState: window.start, endState: window.end, start, duration } : undefined });
         return;
       }
-      if (!meshInBuild(key, mesh) || !inCell(mesh) || !visIn(T.B, T.visF, key, cv, cells) || !claimOccurrenceSlot(occurrenceOwners, key, cv)) return;
+      if (!meshInBuild(key, mesh) || context.replaced.has(key) || !inCell(mesh) || !visIn(T.B, T.visF, key, cv, cells) || !claimOccurrenceSlot(occurrenceOwners, key, cv)) return;
       const seat = (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3;
       const p0 = effPose(T.S0, key, cv, poses0);
       const p1 = effPose(T.S1, key, cv, poses1);
@@ -286,7 +286,7 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
       records.push({ entry, key, mesh, cv, seat, p0, p1, dx, dy, dz, dist, part, start, duration, stagger, slotOffset: playbackSlotOffset(part), scheduled, rotates, screw, screwPhases, magazine, dynamic: dist > 1e-3 || scheduled || rotates });
     });
   });
-  if (buildMeshIndex) consumerMeshIndexCache = { registry: MODEL_STATE.registry, registryRevision, meshes: allMeshes };
+  if (buildMeshIndex) consumerMeshIndexCache = { registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), meshes: allMeshes };
   const ordered = [...records.filter(record => !record.smart), ...records.filter(record => !!record.smart)];
   records.length = 0;
   records.push(...ordered);

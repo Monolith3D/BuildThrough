@@ -11,7 +11,7 @@ import { at, must } from './checked.js';
 import { slots, type MemberSlot } from './member-slots.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { restoreGuideBaseline } from './configure-sizing.js';
-import { framesStage, memberRevision, syncStageMembers } from './members.js';
+import { framesMesh, framesStage, memberRevision, syncStageMembers } from './members.js';
 import { effZoom, effectiveViewAt, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -250,14 +250,14 @@ const slotVariant = (slot: MemberSlot): number | null =>
   (slot.BUILD?.variants && [...slot.BUILD.variants].find(Number.isInteger)) ?? slot.variants.find(v => v && Number.isInteger(v.vi))?.vi ?? null;
 const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry && !mesh.userData.noFrame && (!ST.camera || mesh.layers.test(ST.camera.layers));
 
-function collectSamples(pts: number[], box: THREE.Box3, tb: THREE.Box3, filterFn?: FitFilter) {
-  const vi = playbackVariant();
+function collectSamples(pts: number[], box: THREE.Box3, tb: THREE.Box3, filterFn?: FitFilter, asIs = false) {
+  const vi = playbackVariant(), working = !asIs && !SURFACES_STATE.configOn;
   for (const slot of slots()) {
     const playing = slot.registry === MODEL_STATE.registry, vIdx = playing ? vi : slotVariant(slot);
-    if (!playing && !SURFACES_STATE.configOn && !framesStage(slot)) continue;
+    if (!playing && working && !framesStage(slot)) continue;
     slot.registry.forEach((e, k) => {
       for (const m of vIdx == null ? e.meshes : cellMeshes(e, vIdx)) {
-        if (!frames(m) || !(playing ? meshInBuild(k, m) : slotMeshInBuild(slot, k, m)) || (filterFn && !filterFn(e, k))) continue;
+        if (!frames(m) || !(playing ? meshInBuild(k, m) : slotMeshInBuild(slot, k, m)) || (filterFn && !filterFn(e, k)) || (playing && working && !framesMesh(m))) continue;
         if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
         const bb = must(m.geometry.boundingBox, 'mesh bounding box');
         tb.copy(bb).applyMatrix4(m.matrixWorld);
@@ -279,7 +279,7 @@ export function fitSamples(filterFn?: FitFilter, options: { asIs?: boolean } = {
   for (const tt of ready ? (SURFACES_STATE.configOn ? [CURSOR_STATE.t] : [0, 1]) : [null]) {
     if (tt != null) applyConsumerState(CURSOR_STATE.cur, tt);
     ST.spreadRoot.updateWorldMatrix(true, true);
-    collectSamples(pts, box, tb, filterFn);
+    collectSamples(pts, box, tb, filterFn, options.asIs);
   }
   ST.fitPass = false;
   if (ready && !SURFACES_STATE.configOn) restoreLiveState();
@@ -307,7 +307,7 @@ export function authoredFitSamples(stepIdx: number, filterFn?: FitFilter, option
 }
 
 function normalizedDist(vi: number) {
-  const key = vi + '|' + SEQUENCE_STATE.seqRev + '|' + narrationDuplicateRegistryRevision() + '|' + fitAspect().toFixed(4) + '|' + currentFov();
+  const key = vi + '|' + SEQUENCE_STATE.seqRev + '|' + narrationDuplicateRegistryRevision() + '|' + memberRevision() + '|' + fitAspect().toFixed(4) + '|' + currentFov();
   if (ST._ndCache.key === key) return ST._ndCache.d;
   const cell = cellGroupOf(vi);
   if (!cell) return 1;
@@ -355,7 +355,7 @@ function rememberPreviewDefaultFrame(step: number, vi: number | null, frame: Cam
   const aspect = fitAspect();
   const fov = currentFov();
   lruSet(previewFrameCache, previewFrameKey(step, vi, cover), { step, vi, ...snap, aspect, fov, cover, pos: frame.pos.clone(), target: frame.target.clone() }, 256);
-  if (!cover) ST._previewDefaultFrame = { step, vi, seq: snap.seq, build: snap.build, seqRev: snap.seqRev, registryRevision: snap.registryRevision, aspect, fov, pos: frame.pos.clone(), target: frame.target.clone() };
+  if (!cover) ST._previewDefaultFrame = { step, vi, seq: snap.seq, build: snap.build, seqRev: snap.seqRev, registryRevision: snap.registryRevision, placed: snap.placed, aspect, fov, pos: frame.pos.clone(), target: frame.target.clone() };
 }
 function previewDefaultFrame(step: number, vi: number | null): CameraPose | null {
   if (vi == null) return null;

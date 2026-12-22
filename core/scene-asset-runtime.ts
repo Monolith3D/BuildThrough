@@ -15,11 +15,11 @@ type PartnerLoad=(project:string)=>Promise<{manifest:unknown;scene:THREE.Object3
 const noPartner:PartnerLoad=project=>Promise.reject(new Error(`this page cannot load parts of ${project}`));
 const loaded=new WeakMap<object,LoadedSceneAsset[]>();
 export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promise<unknown>,load:(url:string)=>Promise<{scene:THREE.Object3D}>,library:MeshLibrary,partner:PartnerLoad=noPartner):Promise<Array<SceneOccurrence&{narrationOnly:true;sceneAsset:{descriptor:string;cells?:SceneCells}}>>{
-  const descriptors=sceneAssetDescriptors(doc),assets=new Map<string,SceneAsset>(),rows:LoadedSceneAsset[]=[];
+  const descriptors=sceneAssetDescriptors(doc),assets=new Map<string,SceneAsset>(),partners=new Map<string,ReturnType<PartnerLoad>>(),rows:LoadedSceneAsset[]=[];
   for(const [id,descriptor] of Object.entries(descriptors)){
     let asset=assets.get(descriptor.asset);
     if(!asset){
-      const doc=await read(descriptor.asset),shared=partnerAsset(doc),from=shared&&await partner(shared.project);
+      const doc=await read(descriptor.asset),shared=partnerAsset(doc),from=shared&&await(partners.get(shared.project)??partners.set(shared.project,partner(shared.project)).get(shared.project));
       asset=openSceneAsset(doc,()=>({library:'',manifest:from?.manifest}));assets.set(descriptor.asset,asset);
       const scene=(from??await load(asset.library)).scene,used=new Set(asset.parts.map(part=>sani(part.comp))),nameOf=(name:string)=>sani(`${String(shared?.project)}__${name}`);
       const meshes=shared?new Map([...buildMeshLib(scene,name=>used.has(nameOf(name))&&!library.has(nameOf(name)))].map(([name,value])=>[nameOf(name),value] as const)):buildMeshLib(scene);

@@ -713,12 +713,16 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
 }
 
 type HasBuild = (project: string, code: string) => boolean;
-async function buildsOf(registry: Registry): Promise<HasBuild> {
-  const { buildConfigState, parseConfigCode } = await import('../core/build-lanes.js');
+export async function buildsOf(registry: Registry): Promise<HasBuild> {
+  const [{ buildConfigState, configCode, parseConfigCode }, { applySizeKeys, dimensionCode, dimensionTail }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js')]);
   return (project, code) => {
     const id = objectKeys(registry.datasets).find(dataset => projectOf(dataset, datasetRow(registry, dataset)) === project), file = id && packagerHooks.datasetPaths(id, registry).matrix;
-    const matrix = file ? readJsonText(file) as MatrixDocument : null, config = parseConfigCode(matrix, code);
-    return !!matrix && !!config && matrix.axes.every(axis => axis.fromDimensions || config[axis.id]) && buildConfigState(matrix, config).valid;
+    const matrix = file && fs.existsSync(file) ? readJsonText(file) as MatrixDocument : null, config = parseConfigCode(matrix, code);
+    if (!matrix || !config) return false;
+    const sizes = matrix.dimensions ?? [], tail = dimensionTail(matrix, code, sizes), size = Object.fromEntries(sizes.map((d, i) => [d.id, Number(tail[i])]));
+    applySizeKeys(matrix, config, size, sizes);
+    return matrix.axes.every(axis => axis.values.some(value => value.code === config[axis.id])) && buildConfigState(matrix, config).valid
+      && [configCode(matrix, config), dimensionCode(matrix, size, config, sizes)].filter(Boolean).join('-') === code;
   };
 }
 

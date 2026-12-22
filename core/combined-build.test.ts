@@ -16,7 +16,7 @@ const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { setPartNames } = await import('./part-names.js');
 const { memberSlot, playbackSlot, setSlots, slotOf, slots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
-const { ensureStageSizing, framesStage, memberProblems, memberRevision, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
+const { ensureStageSizing, framesMesh, framesStage, memberProblems, memberRevision, memberStepAlignments, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, setBomDonor, generatedPackageFiles, packageFolder, setExactBeltLength } = await import('./bom.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
@@ -440,7 +440,7 @@ test('playing a guide never empties another project, and a pair without a partne
 
 test('a project opened alone plays its guide beside its partner, and nothing else learns of it', async t => {
   t.mock.method(console, 'warn', () => undefined);
-  const rules: PairMatrix = { ...pair, assemble: [{ project: 'module', partner: 'carrier', alone: 'K-100-100' }] };
+  const rules: PairMatrix = { ...pair, assemble: [{ project: 'module', partner: 'carrier', alone: 'K-100-100' }], rows: [...pair.rows, { target: { project: 'module', occurrences: ['stop'] }, cells: { pair: { both: 'out' } } }] };
   setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
   sectioned(['carrier', 'module']);
   setSizingDocument(sizing, '');
@@ -468,7 +468,9 @@ test('a project opened alone plays its guide beside its partner, and nothing els
     assert.deepEqual(asked.map(path => path.startsWith('data/carrier/')), [true], 'the sizes of the partner load before the first frame');
     setSizingDocument(sizing, '');
     syncStageMembers();
-    showStageMembers(stageContext(() => true));
+    const context = stageContext(() => true);
+    showStageMembers(context);
+    assert.deepEqual([...context.replaced], ['occ|stop'], 'the partner takes the place of its stand-in');
     assert.equal(scene.visible, true, 'the partner stands beside the guide');
     assert.deepEqual(centre(carrier, 'beam').toArray().map(Math.round), [0, 10, 10], 'where the pair places it');
     assert.deepEqual(centre(playbackSlot(), 'left_end').toArray(), seat, 'and the guide stays where it was');
@@ -478,6 +480,91 @@ test('a project opened alone plays its guide beside its partner, and nothing els
     syncMembers();
     assert.equal(scene.parent, null, 'Configure shows the project alone');
     unchanged('back in Configure');
+  } finally {
+    setBeside(null);
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
+    setSizingDocument(null);
+    reset();
+  }
+});
+
+test('playing a guide changes neither the quantities of a placed copy nor the ends a STEP file is built from', () => {
+  const side = (parts: string[], boxes: Side['boxes']): Side => ({ matrix: tree({ kind: ['A'] }, parts), boxes, bom: billOf(Object.fromEntries(parts.map(id => [id, id]))), names: { version: 1, names: {} }, hidden: [], notes: {}, paths: Object.fromEntries(parts.map(id => [id, id])) });
+  const world: World = {
+    sides: { foot: side(['pad', 'shelf'], { pad: [[0, 0, 0], [10, 10, 10]], shelf: [[0, 0, 0], [5, 5, 5]] }), plate: side(['sheet'], { sheet: [[0, 0, 0], [100, 100, 5]] }) },
+    config: { 'foot.kind': 'A', 'plate.kind': 'A' },
+    pair: { projects: ['foot', 'plate'], rows: [], align: [{ project: 'foot', paths: ['pad'], points: [{ at: [0, 0, 0] }, { at: [90, 0, 0] }] }], assemble: [{ project: 'foot', partner: 'plate' }] },
+  };
+  sectioned(['foot', 'plate']);
+  try {
+    for (const guide of ['foot', 'plate']) {
+      openWith(guide, world);
+      syncMembers();
+      const bill = listed();
+      assert.deepEqual(bill, [['foot', [['pad', 2]]], ['plate', [['sheet', 1]]]], guide);
+      syncStageMembers();
+      assert.deepEqual(listed(), bill, guide);
+    }
+    setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+    setSizingDocument(sizing, '');
+    registerSizingEngine({ plan: () => ({ errors: [], write: () => '', undo: () => undefined }), datumBounds: () => ({ min: [-100, 0, 0], max: [100, 20, 20] }), beltLengths: () => { throw new Error('no belt'); } });
+    const module = openWith('module', { ...base(), pair: { ...pair, assemble: [{ project: 'module', partner: 'carrier' }] } })('module');
+    const offsets = () => [...must(memberStepAlignments(must(MATRIX_STATE.MAT, 'tree'), CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize).get('module')?.datumSpan, 'span').offsets];
+    const before = offsets();
+    assert.deepEqual(before, [['left_end', -50], ['right_end', 50], ['stop', 50]]);
+    module.registry.forEach(entry => entry.meshes.forEach(mesh => mesh.position.x += 100));
+    assert.deepEqual(offsets(), before, 'wherever the last step left the parts');
+  } finally {
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
+    setSizingDocument(null);
+    reset();
+  }
+});
+
+test('a partner survives a part that spans both ends, stays off the bench, and never stops a guide that cannot use it', t => {
+  const failures = t.mock.method(console, 'error', () => undefined);
+  const rules: PairMatrix = { ...pair, assemble: [{ project: 'module', partner: 'carrier', alone: 'K-100-100' }] };
+  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+  setSizingDocument(sizing, '');
+  sectioned(['carrier', 'module']);
+  try {
+    engine();
+    const at = openWith('module', { ...base(), pair: rules }), carrier = at('carrier'), module = at('module'), scene = must(carrier.cells[0], 'partner').group;
+    const tool = new THREE.Mesh(new THREE.BoxGeometry(200, 5, 5), new THREE.MeshBasicMaterial());
+    tool.userData = { partKey: 'occ|tool', cellVi: 0, seat: tool.position.clone() };
+    must(module.cells[0], 'guide').group.add(tool);
+    module.registry.set('occ|tool', { meshes: [tool], name: 'tool', comp: 'tool', occId: 'tool', path: 'tool', vi: 0, members: new Set([0]), narrationOnly: true, sceneAsset: { descriptor: 'tool' } });
+    syncStageMembers();
+    assert.equal(carrier.placed, true, 'a tool across both ends stays where it is');
+    assert.equal(tool.userData.placedSeat, undefined);
+    assert.equal(framesMesh(must(carrier.registry.get('occ|beam')?.meshes[0], 'beam')), false);
+    assert.equal(framesMesh(tool), true);
+    showStageMembers({ ...stageContext(() => true), partners: new Set() });
+    setSizingDocument({ ...sizing }, '');
+    syncStageMembers();
+    assert.equal(scene.visible, false, 'a bench step stays clean when the partner is placed again');
+
+    const own = must(sides.module, 'module').matrix, keyed = structuredClone(must(sides.carrier, 'carrier').matrix);
+    keyed.axes.push({ id: 'span', label: 'span', fromDimensions: ['build_x', 'build_y'], values: ['100X100', '200X200'].map(code => ({ code, label: code })) });
+    const alone = (partnerTree: MatrixDocument, code = 'K-100-100') => {
+      setSlots([playbackSlot()]);
+      setMatrix('MAT', own);
+      carrier.MAT = partnerTree;
+      setBeside({ pair: rules, partner: 'carrier', code, slots: [playbackSlot(), carrier] });
+      syncMembers();
+      syncStageMembers();
+    };
+    alone(keyed);
+    assert.equal(must(carrier.config, 'build').span, '100X100', 'a build named by its size keeps the parts of that size');
+    assert.equal(failures.mock.callCount(), 0);
+    setBeside({ pair: { ...rules, projects: ['carrier', 'other'] }, partner: 'carrier', code: 'K-100-100', slots: [playbackSlot(), carrier] });
+    syncStageMembers();
+    assert.equal(failures.mock.callCount(), 1, 'a pair that does not fit is reported once');
+    syncStageMembers();
+    assert.equal(failures.mock.callCount(), 1);
+    assert.equal(stageContext(() => true).partners.size, 0);
   } finally {
     setBeside(null);
     setDimensionSurfaceGate(null);

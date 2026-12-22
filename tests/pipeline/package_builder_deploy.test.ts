@@ -193,6 +193,22 @@ test('packaging refuses a guide context build its partner no longer has', tempor
   assert.throws(() => ship('Z'),/alpha has no build Z/);
 }));
 
+test('a guide context names one exact build of its partner', temporary(async directory => {
+  const file = path.join(directory,'matrix.json'), registry = { datasets: { alpha: { project: 'alpha' }, bare: { project: 'bare' } }, projects: {} } as unknown as Parameters<typeof packager.buildsOf>[0];
+  const paths = packager.packagerHooks.datasetPaths;
+  const axis = (id: string, codes: string[], more = {}) => ({ id, label: id, values: codes.map(code => ({ code, label: code })), ...more });
+  packager.writeJson(file,{ version: 1, sections: [], rows: [], axes: [axis('kind',['K','S']), axis('ends',[],{ codeFields: ['front','rear'], values: ['NF','FN'].map(code => ({ code, label: code, codeParts: [...code] })) }), axis('span',['100X100','200X200'],{ fromDimensions: ['build_x','build_y'] })],
+    dimensions: ['build_x','build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' })) });
+  packager.packagerHooks.datasetPaths = ((id: string) => ({ matrix: id === 'alpha' ? file : path.join(directory,'absent.json') })) as unknown as typeof paths;
+  try {
+    const has = await packager.buildsOf(registry);
+    assert.equal(has('alpha','K-N-F-100-100'),true);
+    for (const code of ['K-N-F','K-N-F-50-50','K-N-F-150-150','K-N-F-100-100-extra','K-N-N-100-100','Z-N-F-100-100']) assert.equal(has('alpha',code),false,code);
+    assert.equal(has('bare','K'),false);
+    assert.equal(has('unknown','K'),false);
+  } finally { packager.packagerHooks.datasetPaths = paths; }
+}));
+
 test('the verifier rejects shared UI asset drift', SLOW, temporary(directory => {
   const out = path.join(directory, 'bundle');
   fs.mkdirSync(out);

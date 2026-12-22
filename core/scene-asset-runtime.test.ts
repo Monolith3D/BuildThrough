@@ -58,7 +58,7 @@ test('an asset can borrow parts of another project, loading that project once an
   const parts=await load([asset('left','occ_aa','occ_bb'),asset('right','occ_aa')],library,partner);
   assert.deepEqual(parts.map(item=>[item.occId,item.comp,item.name,item.project,item.m[3]]),[['occ_narr_left_occ_aa','machine__block','block:1','machine',3],['occ_narr_left_occ_bb','machine__pin','pin:1','machine',3],['occ_narr_right_occ_aa','machine__block','block:1','machine',3]]);
   assert.deepEqual([...library.keys()].sort(),['machine_block','machine_pin'],'only the borrowed meshes join the guide');
-  assert.deepEqual([...new Set(asked)],['machine']);
+  assert.deepEqual(asked,['machine']);
   await assert.rejects(load([asset('left','occ_ee')],new Map(),partner),/machine has no part occ_ee/);
   await assert.rejects(load([asset('left','occ_dd')],new Map(),partner),/is resized by machine/);
   await assert.rejects(load([asset('left','occ_aa','occ_aa')],new Map(),partner),/each once/);
