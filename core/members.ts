@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { PROJECT_STATE, projectLease } from './state-project.js';
+import { PROJECT_STATE, projectLease, setProject } from './state-project.js';
 import { MODEL_STATE } from './state-model.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
+import { MATRIX_STATE, setMatrix } from './state-matrix.js';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { DATASETS, type DatasetRow } from './datasets.js';
 import { PROJECTS } from './projects.js';
-import { slots, setSlots, slotOf, type MemberSlot } from './member-slots.js';
+import { playbackSlot, setScenery, slots, setSlots, slotOf, type MemberSlot } from './member-slots.js';
 import { pairs } from './project-selector.js';
 import { readBuilderRoute, routeProjects } from './builder-route.js';
 import { fetchData } from './data-transport.js';
@@ -13,8 +13,8 @@ import { validateMatrixDocument, type MatrixDocument } from './matrix-document.j
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { effectiveDimensionValues } from './dimensions.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
-import type { BuildConfig } from './build-lanes.js';
-import { activePairs, combineMatrices, matches, memberConfig, pairEffects, qualifiedConfig, type Alignment, type Combination, type Place } from './pairs.js';
+import { configCode, type BuildConfig } from './build-lanes.js';
+import { activePairs, combineMatrices, matches, memberConfig, pairEffects, qualifiedConfig, readCombinedCode, type Alignment, type Combination, type PairMatrix, type Place } from './pairs.js';
 import { readPartNames } from './part-names.js';
 import { readSizeDocumentsFor, sizeDocuments } from './size-documents.js';
 import { sizedScene } from './size-recipe.js';
@@ -33,34 +33,45 @@ async function json<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function prepareMembers(load: (id:string,ds:DatasetRow) => Promise<MemberSlot>, models: (ds:DatasetRow) => unknown) {
-  const ids = routeProjects(readBuilderRoute());
-  if (ids.length < 2) return;
+type LoadMember = (id:string,ds:DatasetRow) => Promise<MemberSlot>;
+async function loadMember(id: string, ds: DatasetRow, load: LoadMember): Promise<MemberSlot> {
+  if (!ds.matrix) throw new Error('Missing decision tree for ' + id);
+  const [slot, matrix, bom, names, {doc}, metadata] = await Promise.all([
+    load(id,ds), json<MatrixDocument>(ds.matrix), ds.derivedPaths.bom ? json<BomSource>(ds.derivedPaths.bom) : null,
+    readPartNames(ds.base,ds.partNames !== false), fetchSequenceDoc(ds.seq || id,{surface:'builder'}), fetchBuilderProject(ds.seq || id)
+  ]);
+  const problems = validateMatrixDocument(matrix);
+  if (problems.length) throw new Error(id + ': ' + problems.join(', '));
+  slot.MAT = reconcileMatrixWithManifest(matrix,slot.MANIFEST).document;
+  slot.bom = bom;
+  slot.partNames = names;
+  slot.geometryMeta = metadata.document.geometryMeta;
+  slot.geometryAppearances = metadata.document.geometryAppearances;
+  const seq = (doc as {seq?: ConfigureHideSequence & {steps?:unknown[]}} | null)?.seq;
+  slot.hasGuide = !!seq?.steps?.length;
+  slot.sequence = seq ?? null;
+  slot.hides = configureGroupHides(seq);
+  slot.sizes = await readSizeDocumentsFor(matrix,ds.base);
+  return slot;
+}
+
+export async function prepareMembers(load: LoadMember, models: (ds:DatasetRow) => unknown) {
+  const ids = routeProjects(readBuilderRoute()), guide = String(PROJECT_STATE.projKey || '');
+  setBeside(null);
+  const carried = ids.length < 2 ? pairs.flatMap(pair => (pair.assemble ?? []).flatMap(({project,partner,alone}) => project === guide && alone ? [{pair,partner,code:alone}] : []))[0] : undefined;
+  const rowOf = (id: string) => DATASETS[PROJECTS[id]?.sets[0] || ''];
+  if (ids.length < 2 && !(carried && rowOf(carried.partner))) return;
   const lease = projectLease();
-  const members = await Promise.all(ids.map(async id => {
-    const ds = DATASETS[PROJECTS[id]?.sets[0] || ''];
-    if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
-    if (id === PROJECT_STATE.projKey) return slots()[0] as MemberSlot;
-    const [slot, matrix, bom, names, {doc}, metadata] = await Promise.all([
-      load(id,ds), json<MatrixDocument>(ds.matrix), ds.derivedPaths.bom ? json<BomSource>(ds.derivedPaths.bom) : null,
-      readPartNames(ds.base,ds.partNames !== false), fetchSequenceDoc(ds.seq || id,{surface:'builder'}), fetchBuilderProject(ds.seq || id)
-    ]);
-    const problems = validateMatrixDocument(matrix);
-    if (problems.length) throw new Error(id + ': ' + problems.join(', '));
-    slot.MAT = reconcileMatrixWithManifest(matrix,slot.MANIFEST).document;
-    slot.bom = bom;
-    slot.partNames = names;
-    slot.geometryMeta = metadata.document.geometryMeta;
-    slot.geometryAppearances = metadata.document.geometryAppearances;
-    const seq = (doc as {seq?: ConfigureHideSequence & {steps?:unknown[]}} | null)?.seq;
-    slot.hasGuide = !!seq?.steps?.length;
-    slot.sequence = seq ?? null;
-    slot.hides = configureGroupHides(seq);
-    slot.sizes = await readSizeDocumentsFor(matrix,ds.base);
-    return slot;
+  const loading = Promise.all((carried ? [carried.partner] : ids).map(async id => {
+    if (id === guide) return slots()[0] as MemberSlot;
+    const ds = rowOf(id);
+    if (!ds) throw new Error('Missing decision tree for ' + id);
+    return loadMember(id,ds,load);
   }));
+  const members = await (carried ? loading.catch((error: unknown) => { console.error('The guide plays without ' + carried.partner,error); return []; }) : loading);
   if (!lease.current()) throw new Error('Project changed while loading.');
-  setSlots(members);
+  if (carried && members.length) setBeside({ ...carried, slots: [playbackSlot(),...members] });
+  else if (!carried) setSlots(members);
   const needs = [...new Set(members.filter(s => s.ds !== PROJECT_STATE.DS).flatMap(s => [
     ...(s.ds.generated ? ['generator:' + String(s.ds.generated)] : []),
     ...(s.ds.stepAdapter ? ['step:' + String(s.ds.stepAdapter)] : []),
@@ -68,6 +79,24 @@ export async function prepareMembers(load: (id:string,ds:DatasetRow) => Promise<
   if (needs.length) { await Promise.all(needs.map(ensureBrowserPlugins)); if (!lease.current()) throw new Error('Project changed while loading.'); }
   for (const slot of members) if (slot.ds !== PROJECT_STATE.DS)
     for (const g of sceneGenerators()) if (g.applies(slot.ds)) await g.load({ds:slot.ds,models:models(slot.ds)});
+}
+
+interface Beside { pair: PairMatrix; partner: string; code: string; slots: MemberSlot[]; of?: MatrixDocument; matrix?: MatrixDocument }
+let beside: Beside | null = null;
+export const setBeside = (next: Beside | null) => { beside = next; setScenery(next?.slots ?? []); };
+function onStage<T>(run: () => T): T {
+  const own = MATRIX_STATE.MAT, held = beside, { treeCfg, cfgSize } = CONFIGURATION_STATE, { SLOTS } = PROJECT_STATE, guide = String(PROJECT_STATE.projKey || '');
+  if (!held || !own || own.combination) return run();
+  if (held.of !== own || !held.matrix) {
+    held.of = own;
+    held.matrix = combineMatrices(held.slots.map(slot => slot.ds === PROJECT_STATE.DS ? { id: guide, label: guide, matrix: own } : { id: slot.id, label: slot.id, matrix: slot.MAT as MatrixDocument }),[held.pair],guide);
+  }
+  const c = held.matrix.combination as Combination, codes: Record<string, string> = { [held.partner]: held.code, [guide]: configCode(own,treeCfg) };
+  const build = readCombinedCode(c,c.members.map(m => codes[m.id]).join('+'));
+  if (!build) return run();
+  setMatrix('MAT',held.matrix); setConfiguration('treeCfg',build.config); setConfiguration('cfgSize',build.size); setProject('SLOTS',held.slots);
+  try { return run(); }
+  finally { setMatrix('MAT',own); setConfiguration('treeCfg',treeCfg); setConfiguration('cfgSize',cfgSize); setProject('SLOTS',SLOTS ?? []); }
 }
 
 export function combinedMatrix(matrix: MatrixDocument): MatrixDocument {
@@ -251,7 +280,7 @@ export const framesStage = (slot: MemberSlot) => { const c = MATRIX_STATE.MAT?.c
 const guidesPartner = () => !!MATRIX_STATE.MAT?.combination?.pairs.some(p => p.assemble?.length);
 export const partnerMesh = (mesh: THREE.Object3D) => guidesPartner() && slots().some(slot => slot.ds !== PROJECT_STATE.DS && !!slot.cells[0] && inGroup(mesh,slot.cells[0].group));
 export interface StageContext { readonly partners: ReadonlySet<string>; readonly seated: boolean }
-export function stageContext(shows: (key: string) => boolean): StageContext {
+export const stageContext = (shows: (key: string) => boolean): StageContext => onStage(() => {
   const c = MATRIX_STATE.MAT?.combination, guide = String(PROJECT_STATE.projKey || ''), partners = new Set<string>();
   if (!c) return { partners, seated: false };
   const all = qualifiedConfig(c,CONFIGURATION_STATE.treeCfg);
@@ -260,25 +289,26 @@ export function stageContext(shows: (key: string) => boolean): StageContext {
     if (!standIns.length || standIns.some(id => shows(occurrenceRegistryKey(id)))) partners.add(slot.id);
   }
   return { partners, seated: partners.size > 0 && partners.has(activeAlignOf(c,guide,all)?.partnerId ?? '') };
-}
-export function showStageMembers({ partners }: StageContext) {
+});
+export const showStageMembers = ({ partners }: StageContext) => { onStage(() => {
   const c = MATRIX_STATE.MAT?.combination;
   if (c && guidesPartner()) for (const slot of slots()) if (slot.ds !== PROJECT_STATE.DS && slot.placed && slot.cells[0]) {
     const role = stageRole(c,slot.id);
     slot.cells[0].group.visible = role === 'scene' || (role === 'context' && partners.has(slot.id));
   }
-}
+}); };
 const stageInputs = () => [MATRIX_STATE.MAT, MODEL_STATE.cells?.[0]?.group, sizingDocument()];
-export function syncStageMembers() {
+export const syncStageMembers = () => { onStage(() => {
   if (!guidesPartner()) restoreConfigureBaseline();
   else if (!stageInputs().every((input,i) => stagePlaced && input === stagePlaced[i])) syncMembers(true);
-}
+}); };
 export function syncMembers(played = false) {
   const now = !!MATRIX_STATE.MAT?.combination;
   if (now || combined) revision++;
   combined = now;
   stagePlaced = null;
   problems.length = 0;
+  if (!played && beside) for (const slot of beside.slots) if (slot.ds !== PROJECT_STATE.DS) slot.cells.forEach(cell => cell.group.removeFromParent());
   placeMembers(played);
   if (played) stagePlaced = stageInputs();
 }

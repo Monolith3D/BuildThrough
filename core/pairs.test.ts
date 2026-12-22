@@ -27,7 +27,8 @@ test('a guide context names both projects of its pair and each part it shows its
   const of = (row: Partial<NonNullable<PairMatrix['assemble']>[number]>) => () => checkPair({ projects: ['a', 'b'], rows: [], assemble: [{ project: 'b', partner: 'a', ...row }] }, 'a+b');
   assert.doesNotThrow(of({}));
   assert.doesNotThrow(of({ shown: ['part_1', 'part_2'] }));
-  for (const wrong of [{ partner: 'c' }, { partner: 'b' }, { project: 'c' }, { shown: [] }, { shown: ['part_1', 'part_1'] }, { shown: [''] }]) assert.throws(of(wrong), /invalid guide context/, JSON.stringify(wrong));
+  assert.doesNotThrow(of({ alone: 'K-100-100' }));
+  for (const wrong of [{ partner: 'c' }, { partner: 'b' }, { project: 'c' }, { shown: [] }, { shown: ['part_1', 'part_1'] }, { shown: [''] }, { alone: '' }, { alone: 'K+O' }]) assert.throws(of(wrong), /invalid guide context/, JSON.stringify(wrong));
 });
 
 import { placements } from './members.js';

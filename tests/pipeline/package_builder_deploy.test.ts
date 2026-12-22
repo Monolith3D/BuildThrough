@@ -176,11 +176,21 @@ test('packaging includes only pairs with both projects shipped', temporary(direc
   const pair = {projects:['alpha','beta'],rows:[]};
   packager.writeJson(path.join(source,'alpha+beta.json'),pair);
   packager.writeJson(path.join(source,'alpha+gamma.json'),{...pair,projects:['alpha','gamma']});
-  assert.deepEqual(packager.copyPairs(out,['alpha'],source),[]);
-  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],source),['variants/_pairs/index.json']);
+  assert.deepEqual(packager.copyPairs(out,['alpha'],undefined,source),[]);
+  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],undefined,source),['variants/_pairs/index.json']);
   assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[pair]);
   packager.writeJson(path.join(source,'alpha+beta.json'),{...pair,projects:['alpha','gamma']});
-  assert.throws(() => packager.copyPairs(out,['alpha','beta'],source),/Invalid project pair/);
+  assert.throws(() => packager.copyPairs(out,['alpha','beta'],undefined,source),/Invalid project pair/);
+}));
+
+test('packaging refuses a guide context build its partner no longer has', temporary(directory => {
+  const source = path.join(directory,'pairs'), out = path.join(directory,'bundle');
+  const ship = (alone: string) => {
+    packager.writeJson(path.join(source,'alpha+beta.json'),{projects:['alpha','beta'],rows:[],assemble:[{project:'beta',partner:'alpha',alone}]});
+    return packager.copyPairs(out,['alpha','beta'],(project,code) => project === 'alpha' && code === 'K',source);
+  };
+  assert.deepEqual(ship('K'),['variants/_pairs/index.json']);
+  assert.throws(() => ship('Z'),/alpha has no build Z/);
 }));
 
 test('the verifier rejects shared UI asset drift', SLOW, temporary(directory => {

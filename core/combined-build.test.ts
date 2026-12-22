@@ -14,9 +14,9 @@ const { setSequence } = await import('./state-sequence.js');
 const { setAuthored } = await import('./state-authored.js');
 const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { setPartNames } = await import('./part-names.js');
-const { memberSlot, playbackSlot, setSlots } = await import('./member-slots.js');
+const { memberSlot, playbackSlot, setSlots, slotOf, slots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
-const { framesStage, memberProblems, memberRevision, partnerMesh, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
+const { framesStage, memberProblems, memberRevision, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, setBomDonor, generatedPackageFiles, packageFolder, setExactBeltLength } = await import('./bom.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
@@ -431,6 +431,48 @@ test('playing a guide never empties another project, and a pair without a partne
       assert.equal(memberRevision() > before, !!assemble, label);
     }
   } finally {
+    setDimensionSurfaceGate(null);
+    registerSizingEngine(null);
+    setSizingDocument(null);
+    reset();
+  }
+});
+
+test('a project opened alone plays its guide beside its partner, and nothing else learns of it', () => {
+  const rules: PairMatrix = { ...pair, assemble: [{ project: 'module', partner: 'carrier', alone: 'K-100-100' }] };
+  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
+  sectioned(['carrier', 'module']);
+  setSizingDocument(sizing, '');
+  try {
+    engine();
+    const at = openWith('module', { ...base(), pair: rules }), carrier = at('carrier'), scene = must(carrier.cells[0], 'partner').group;
+    scene.visible = false;
+    scene.removeFromParent();
+    setSlots([playbackSlot()]);
+    const own = must(sides.module, 'module').matrix, config = { opt: 'O' }, size = {};
+    setMatrix('MAT', own);
+    setConfiguration('treeCfg', config);
+    setConfiguration('cfgSize', size);
+    syncMembers();
+    const bill = listed(), seat = centre(playbackSlot(), 'left_end').toArray();
+    const unchanged = (label: string) => {
+      assert.ok(MATRIX_STATE.MAT === own && CONFIGURATION_STATE.treeCfg === config && CONFIGURATION_STATE.cfgSize === size, label);
+      assert.deepEqual([slots().map(slot => slot.ds.id), listed(), memberProblems()], [['module'], bill, []], label);
+    };
+    setBeside({ pair: rules, partner: 'carrier', code: 'K-100-100', slots: [playbackSlot(), carrier] });
+    syncStageMembers();
+    showStageMembers(stageContext(() => true));
+    assert.equal(scene.visible, true, 'the partner stands beside the guide');
+    assert.deepEqual(centre(carrier, 'beam').toArray().map(Math.round), [0, 10, 10], 'where the pair places it');
+    assert.deepEqual(centre(playbackSlot(), 'left_end').toArray(), seat, 'and the guide stays where it was');
+    assert.equal(must(must(carrier.registry.get('occ|gone'), 'gone').meshes[0], 'gone').visible, false, 'without the parts the guide replaces');
+    assert.equal(slotOf('carrier'), carrier, 'its parts keep their names and finishes');
+    unchanged('while the guide plays');
+    syncMembers();
+    assert.equal(scene.parent, null, 'Configure shows the project alone');
+    unchanged('back in Configure');
+  } finally {
+    setBeside(null);
     setDimensionSurfaceGate(null);
     registerSizingEngine(null);
     setSizingDocument(null);

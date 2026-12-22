@@ -59,6 +59,9 @@ folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `suppl
 `in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. List them in the
 entry's `shown`, with their other variants, so the partner does not draw them twice.
 
+An entry's `alone` is one build code of the partner, at the size the guide was modelled at. Opened without the partner,
+the guide plays beside that build, which stays out of Configure, the parts list and the downloads.
+
 ## How the graph works
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
