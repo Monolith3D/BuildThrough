@@ -31,7 +31,7 @@ for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_P
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 type Json = Record<string, unknown>;
 interface Track { target: string; channel: string; from: number[]; to: number[]; pivot?: number[] }
-interface Doc { seq: { steps: { key: string; continues?: boolean }[]; stageTimelines: Record<string, { initial: { pose: Record<string, number[]> }; segments: { stepKey: string; tracks: Track[]; bridgeBefore: { visibility: { reveal: string[]; hide: string[] } } }[] }> } }
+interface Doc { seq: { steps: { key: string; continues?: boolean }[]; stageTimelines: Record<string, { initial: { pose: Record<string, number[]>; rotation: Record<string, number[]> }; segments: { stepKey: string; tracks: Track[]; bridgeBefore: { visibility: { reveal: string[]; hide: string[] } } }[] }> } }
 
 /** A rigid placement: a quarter-turn count about +z, then a translation. */
 const placement = (turns: number, at: Vec3): Mat => {
@@ -211,11 +211,8 @@ test('a donor body turned in its own frame has its fasteners worked along its ow
     near(of('js_loosen', p, 'translation').to, must(out[p], p), `${p} backed out along its own turned axis`);
     near(of('js_tighten', p, 'translation').from, must(out[p], p), `${p} tightened from where it stands`);
     near(of('js_tighten', p, 'translation').to, [0, 0, 0], `${p} driven home`);
-    for (const key of ['js_loosen', 'js_tighten']) {
-      const turn = of(key, p, 'rotation');
-      sameTurn(turn.from, quarter(must(turned[p], p)), `${key} ${p} keeps its block's turn`);
-      sameTurn(turn.to, quarter(must(turned[p], p)), `${key} ${p} keeps its block's turn`);
-    }
+    sameTurn(of('js_turn', p, 'rotation').to, quarter(must(turned[p], p)), `${p} turned with its block`);
+    for (const key of ['js_loosen', 'js_tighten']) assert.deepEqual(tracksOf(doc, key).filter(t => t.channel === 'rotation'), [], `${key} ${p} keeps its block's turn`);
   }
   const sm = must(model.samples[0], 'sample');
   for (const p of screws) near(transformDir(must(sm.rotationsAfter?.get('tighten')?.get(p), `${p} turn`).matrix, [0, 0, 1]), must(out[p], p).map(v => v / 4), `${p} still turned with its block`);
@@ -253,18 +250,14 @@ test('the stock brackets are shown on their stock sides, then go home to the sea
   assert.deepEqual([...compiled.errors, ...compiled.untitled], []);
   const doc = compiled.doc as unknown as Doc;
   assert.deepEqual(doc.seq.steps.map(s => [s.key, s.continues ?? false]), [['js_left', false], ['js_left_b2', true], ['js_left_b3', true], ['js_right', true], ['js_right_b2', true], ['js_right_b3', true]], 'one displayed step: each carried across, levelled and slid in, one after the other');
-  const initial = must(Object.values(doc.seq.stageTimelines)[0], 'stage').initial.pose;
-  near(initial['occ|bracket_left'], [-44, -30, 0], 'the left bracket starts in front of the right seat, its stock side');
-  near(initial['occ|bracket_right'], [44, -60, 0], 'the right bracket starts further in front of the left seat, its stock side');
+  const { pose, rotation } = must(Object.values(doc.seq.stageTimelines)[0], 'stage').initial;
+  near(pose['occ|bracket_left'], [-44, -30, 0], 'the left bracket starts in front of the right seat, its stock side');
+  near(pose['occ|bracket_right'], [44, -60, 0], 'the right bracket starts further in front of the left seat, its stock side');
+  for (const p of both) sameTurn(rotation[`occ|${p}`], halfTurn([0, 0, 1]), `${p} is shown turned round, as stock`);
   const first = tracksOf(doc, 'js_left');
-  sameTurn(must(first.find(t => t.target === 'occ|bracket_left' && t.channel === 'rotation'), 'carried turned').from, halfTurn([0, 0, 1]), 'shown turned round, as stock');
+  assert.deepEqual(first.map(t => t.target + ' ' + t.channel), ['occ|bracket_left translation'], 'it is carried turned, and the right bracket waits');
   near(must(first.find(t => t.target === 'occ|bracket_left' && t.channel === 'translation'), 'across').to, [0, -30, 0], 'carried across in front of its own seat');
-  // The right bracket keeps its stock turn where it waits while the left goes home past it.
-  for (const key of ['js_left', 'js_left_b2', 'js_left_b3']) {
-    const held = must(tracksOf(doc, key).find(t => t.target === 'occ|bracket_right' && t.channel === 'rotation'), `${key} holds the right bracket`);
-    sameTurn(held.from, halfTurn([0, 0, 1]), `${key}: the right bracket is shown turned as stock`);
-    sameTurn(held.to, halfTurn([0, 0, 1]), `${key}: the right bracket stays turned as stock`);
-  }
+  for (const key of ['js_left_b2', 'js_left_b3']) assert.ok(!tracksOf(doc, key).some(t => t.target === 'occ|bracket_right'), `${key}: the right bracket waits while the left goes home past it`);
   near(must(tracksOf(doc, 'js_left_b3').find(t => t.target === 'occ|bracket_left' && t.channel === 'translation'), 'left in').to, [0, 0, 0], 'the left bracket slides into its registered seat');
   near(must(tracksOf(doc, 'js_right_b3').find(t => t.target === 'occ|bracket_right' && t.channel === 'translation'), 'right in').to, [0, 0, 0], 'the right bracket slides into its registered seat');
   const context = gateContext(compiled.doc, graph, { model });

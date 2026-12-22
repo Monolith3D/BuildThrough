@@ -227,34 +227,17 @@ test('stationary scoped preparation filters full hydrated playback', () => {
 });
 
 
-test('an unscoped named constant track retains its shipped base participation',()=>{
-  const previous=SEQUENCE_STATE.SEQ;
-  const registry=MODEL_STATE.registry, build=MODEL_STATE.BUILD, viewBuild=MODEL_STATE.VIEW_BUILD;
-  const source=structuredClone(doc);
-  const segment=at(must(must(source.stageTimelines,'timelines').st,'stage').segments,0);
-  segment.sets=[{id:'base',name:'Bottom plate',members:['occ|c1']}];
-  segment.tracks=[{id:'held_base',target:'occ|c1',channel:'rotation',startMs:0,durationMs:500,from:[0,0,0,1],to:[0,0,0,1],set:'base',setName:'Bottom plate'}];
-  try {
-    setModel('registry',new Map([['occ|c1',{meshes:[],members:new Set([0])}]]));
-    setModel('BUILD',null); setModel('VIEW_BUILD',null);
-    setSequence('SEQ',hydrateTimelineRuntime(canonicalSequence(source))); nextSeqRev();
-    const first=at(loadedSeq().steps,0);
-    check(timelineStepMovingTargets(loadedSeq(),first).includes('occ|c1'),'the named unscoped hold remains a reported participant for highlight and callout consumers');
-    check(stepAffectsVariant(first,0),'the same base still admits the unscoped shipped step');
-  } finally {
-    setSequence('SEQ',previous); nextSeqRev();
-    setModel('registry',registry); setModel('BUILD',build); setModel('VIEW_BUILD',viewBuild);
+test('a held turn is not a movement, on an inspection and on any other step',()=>{
+  for(const inspection of [true,false]){
+    const source=structuredClone(doc);
+    at(source.steps,0).inspection=inspection;
+    const segment=at(must(must(source.stageTimelines,'timelines').st,'stage').segments,0);
+    segment.sets=[{id:'base',name:'Bottom plate',members:['occ|c1']}];
+    segment.tracks=[
+      {id:'hold',target:'occ|c1',channel:'rotation',startMs:0,durationMs:500,from:[0,0,0,1],to:[0,0,0,1],set:'base',setName:'Bottom plate'},
+      {id:'move',target:'occ|b1',channel:'translation',startMs:0,durationMs:500,from:[0,0,10],to:[0,0,0]}
+    ];
+    const sequence=hydrateTimelineRuntime(canonicalSequence(source));
+    assert.deepEqual(timelineStepMovingTargets(sequence,0),['occ|b1'],'only the part that moves is a mover');
   }
-});
-
-test('explicit inspection distinguishes a held pose from actual motion without face operations',()=>{
-  const source=structuredClone(doc);
-  at(source.steps,0).inspection=true;
-  const segment=at(must(must(source.stageTimelines,'timelines').st,'stage').segments,0);
-  segment.tracks=[
-    {id:'hold',target:'occ|c1',channel:'rotation',startMs:0,durationMs:500,from:[0,0,0,1],to:[0,0,0,1]},
-    {id:'move',target:'occ|b1',channel:'translation',startMs:0,durationMs:500,from:[0,0,10],to:[0,0,0]}
-  ];
-  const sequence=hydrateTimelineRuntime(canonicalSequence(source));
-  assert.deepEqual(timelineStepMovingTargets(sequence,0),['occ|b1'],'read-only context holds do not count as movers, actual motion still does');
 });

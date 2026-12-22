@@ -179,31 +179,6 @@ function staggeredLegs(name:string,legs:(target:string,i:number)=>Record<string,
   return parts;
 }
 
-test('a staggered held turn whose pivot changes later in the step moves its part only in its own slot',()=>{
-  const tilted=[0.258819,0,0,0.965926];
-  const parts=staggeredLegs('pivot',(_target,i)=>[
-    {id:`t_${i}`,channel:'translation',startMs:0,durationMs:500,from:[0,0,20],to:[0,0,0]},
-    {id:`h_${i}`,channel:'rotation',startMs:0,durationMs:500,from:tilted,to:tilted,pivot:[i*30,0,0]},
-    {id:`p_${i}`,channel:'rotation',startMs:500,durationMs:500,from:tilted,to:tilted,pivot:[i*30,0,10]},
-  ]);
-  const plan=must(consumerStepTiming(0).cellPlan(0)?.parts,'the part plans');
-  assert.deepEqual(parts.map(key=>must(plan[key],key).start),[0,1000],'the pivot change is the first part\'s motion: the second slot waits for it');
-  assert.equal(consumerStepTiming(0).span,2000);
-  const position=(key:string)=>must(must(MODEL_STATE.registry.get(key),key).meshes[0],'mesh').position.toArray();
-  applyConsumerState(0,0);
-  const waiting=position(parts[1]);
-  applyConsumerState(0,0.3);
-  assert.deepEqual(position(parts[1]),waiting,'the first part\'s pivot change at 500 ms does not move the second part');
-  applyConsumerState(0,1);
-  const end=position(parts[1]);
-  applyConsumerState(0,0.78);
-  assert.deepEqual(position(parts[1]),end,'from 500 ms into its slot the second part holds its turn about its second pivot');
-  applyConsumerState(0,0.745);
-  const before=position(parts[1]);
-  assert.ok(Math.hypot(...before.map((value,i)=>value-at(end,i)))>1,'just before that it is still about its first pivot');
-  setCursor('previewVariant',null);
-});
-
 test('a staggered part of several legs holds its slot until its last leg ends, and the step lasts every slot',()=>{
   // Each part is lowered (0-500 ms), then turned in (500-1000 ms): two legs of one 1000 ms segment, staggered 500 ms.
   // The second part's slot starts when the first is seated, and the step ends when the second is seated too.

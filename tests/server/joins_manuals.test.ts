@@ -192,11 +192,19 @@ const pivotGraph = (): Graph => graphOf([
   { id: 'unit', verb: 'given', parts: [{ occ: ['duct', 'pin_p', 'pin_e'] }], workingFrame: { axis: '+z', pivot: { part: { name: 'pivot' }, point: [0, 0, 0] }, angle: 90 } },
   { id: 'inspect', verb: 'prepare', base: { result: 'unit' }, operations: [{ id: 'inspect', faces: [{ part: { occ: ['duct'] }, groups: ['fg_tap'] }] }] },
 ], { inspect: { title: 'Inspect the unit' } });
-/** What a configuration plays of a compiled guide: each track of its occurrences whose build scope matches it, named by its occurrence. */
-const playedBy = (doc: Doc, sample: Sample, axes: readonly string[]): string[] => Object.values(doc.seq.stageTimelines).flatMap(s => s.segments).flatMap(seg => seg.tracks
-  .filter(t => sample.occIds.has(t.target.replace(/^occ\|/, '').replace(/#build:.*$/, '')))
-  .filter(t => { const at = t.target.indexOf('#build:'); return at < 0 || t.target.slice(at + '#build:'.length).split('|').every((code, i) => !code || code === String(sample.params[axes[i] ?? ''] ?? '')); })
-  .map(t => JSON.stringify([seg.stepKey, t.target.replace(/#build:.*$/, ''), t.channel, t.from, t.to, (t as Track & { pivot?: number[] }).pivot ?? null]))).sort();
+/** What a configuration plays of a compiled guide: each start and track of its occurrences whose build scope matches it, named by its occurrence. */
+const playedBy = (doc: Doc, sample: Sample, axes: readonly string[]): string[] => {
+  const plain = (target: string): string => target.replace(/#build:.*$/, '');
+  const plays = (target: string): boolean => {
+    const at = target.indexOf('#build:');
+    return sample.occIds.has(plain(target).replace(/^occ\|/, '')) && (at < 0 || target.slice(at + '#build:'.length).split('|').every((code, i) => !code || code === String(sample.params[axes[i] ?? ''] ?? '')));
+  };
+  const stages = Object.values(doc.seq.stageTimelines) as unknown as { initial: Record<'pose' | 'rotation' | 'rotationPivot', Record<string, number[]>>; segments: { stepKey: string; tracks: (Track & { pivot?: number[] })[] }[] }[];
+  return stages.flatMap((stage, i) => [
+    ...(['pose', 'rotation', 'rotationPivot'] as const).flatMap(field => Object.entries(stage.initial[field]).filter(([k]) => plays(k)).map(([k, v]) => JSON.stringify([i, field, plain(k), v]))),
+    ...stage.segments.flatMap(seg => seg.tracks.filter(t => plays(t.target)).map(t => JSON.stringify([seg.stepKey, plain(t.target), t.channel, t.from, t.to, t.pivot ?? null]))),
+  ]).sort();
+};
 
 test('one occurrence the configurations pose differently plays each configuration as it plays alone', () => {
   const project = design(pivotParts, [{ params: { mount: 'P' }, parts: ['duct', 'pin_p'] }, { params: { mount: 'E' }, parts: ['duct', 'pin_e'] }]);
@@ -205,18 +213,38 @@ test('one occurrence the configurations pose differently plays each configuratio
   const combined = compileGraph(model);
   assert.deepEqual(combined.errors.filter(p => p.code === 'TRACK_COLLISION' || p.code === 'INITIAL_POSE_COLLISION'), [], 'each mount plays its own pose: neither refused nor overwritten by the last sample');
   const doc = combined.doc as unknown as Doc, axes = project.space.axes.map(a => a.id);
-  const scoped = tracksOf(doc, 'js_inspect').filter(t => t.target.startsWith('occ|duct'));
-  assert.deepEqual([...new Set(scoped.map(t => t.target))].sort(), ['occ|duct#build:E', 'occ|duct#build:P'], 'the duct is scoped by the mount, the one axis that tells the two apart');
+  const turned = Object.values((doc as unknown as { seq: { stageTimelines: Record<string, { initial: { rotation: Record<string, number[]> } }> } }).seq.stageTimelines).flatMap(st => Object.keys(st.initial.rotation));
+  assert.deepEqual(turned.filter(t => t.startsWith('occ|duct')).sort(), ['occ|duct#build:E', 'occ|duct#build:P'], 'the duct is scoped by the mount, the one axis that tells the two apart');
   const initial = (d: Doc): { pose: string[]; visible: string[] }[] => Object.values((d as unknown as { seq: { stageTimelines: Record<string, { initial: { pose: Record<string, unknown>; visible: string[] } }> } }).seq.stageTimelines)
     .map(st => ({ pose: [...new Set(Object.keys(st.initial.pose).map(k => k.replace(/#build:.*$/, '')))].sort(), visible: [...st.initial.visible].sort() }));
   const alone = project.samples.map(one => compileGraph(buildModel(project, pivotGraph(), [one])).doc as unknown as Doc);
   project.samples.forEach((one, i) => assert.deepEqual(playedBy(doc, one, axes), playedBy(must(alone[i], one.label), one, axes), `${one.label} plays what it plays compiled alone`));
+  const reversed = compileGraph(buildModel(project, pivotGraph(), [...project.samples].reverse())).doc as unknown as Doc;
+  for (const one of project.samples) assert.deepEqual(playedBy(reversed, one, axes), playedBy(doc, one, axes), 'the order configurations are processed in changes nothing');
   // Scoping re-keys poses and reveals nothing: each chapter starts with what the configurations start it with alone.
   initial(doc).forEach((stage, s) => {
     const own = alone.map(d => must(initial(d)[s], 'stage'));
     assert.deepEqual(stage.pose, [...new Set(own.flatMap(o => o.pose))].sort(), 'posed where a configuration poses it');
     assert.deepEqual(stage.visible, [...new Set(own.flatMap(o => o.visible))].sort(), 'shown where a configuration shows it');
   });
+});
+
+test('a unit built turned over and turned back is upright once it is installed', () => {
+  const project = design([{ id: 'frame', name: 'frame', at: [0, 0, -30], size: [80, 80, 10] }, { id: 'plate', name: 'plate', at: [0, 0, 0], size: [20, 20, 4] }, { id: 'spacer', name: 'spacer', at: [0, 0, -5], size: [6, 6, 6] }, { id: 'cap', name: 'cap', at: [0, 0, 5], size: [6, 6, 6] }, { id: 'cover', name: 'cover', at: [30, 0, -20], size: [8, 8, 4] }], [{ params: { mount: 'P' }, parts: ['frame', 'plate', 'spacer', 'cap', 'cover'] }]);
+  const over = { axis: '+x', pivot: { part: { occ: ['plate'] }, point: [0, 0, 0] }, angle: 180 }, place = (occ: string, dir: string, distance: number): Json => ({ part: { occ: [occ] }, how: { kind: 'place', dir, distance } });
+  for (const capped of [false, true]) {
+    const compiled = compileGraph(buildModel(project, graphOf([
+      { id: 'bench', workingFrame: over, base: { part: { occ: ['plate'] } }, inputs: [place('spacer', '-z', 20)] },
+      { id: 'over', verb: 'actuate', base: { result: 'bench' }, motion: { kind: 'turn', ...over } },
+      ...(capped ? [{ id: 'add', base: { result: 'over' }, inputs: [place('cap', '+z', 20)] }] : []),
+      { id: 'install', base: { part: { occ: ['frame'] } }, inputs: [{ result: capped ? 'add' : 'over', how: { kind: 'place', dir: '+z', distance: 40 } }] },
+      { id: 'next', base: { result: 'install' }, inputs: [place('cover', '+z', 20)] },
+    ], Object.fromEntries(['bench', 'over', 'add', 'install', 'next'].filter(id => capped || id !== 'add').map(id => [id, { title: `Do ${id}` }])))));
+    assert.deepEqual(compiled.errors, []);
+    const seq = compiled.doc['seq'] as TimelineSequence, turned = (key: string): string[] => Object.entries(sampleTimelineState(seq, seq.steps.findIndex(s => s.key === key), 500).rotation).filter(([, q]) => Math.abs(q[3] ?? 0) < 1 - 1e-6).map(([k]) => k).sort();
+    assert.deepEqual(turned('js_bench'), ['occ|plate', 'occ|spacer']);
+    for (const key of ['js_over', 'js_install', 'js_next']) assert.deepEqual(turned(key), [], key);
+  }
 });
 
 test('one occurrence two sizes of one family pose differently is still refused: no axis tells them apart', () => {
@@ -227,7 +255,7 @@ test('one occurrence two sizes of one family pose differently is still refused: 
   project.checkSamples = new Map(project.samples.map(s => [s.key, s]));
   const model = buildModel(project, pivotGraph());
   assert.deepEqual(model.problems.filter(p => !p.warning), []);
-  assert.ok(compileGraph(model).errors.some(p => p.code === 'TRACK_COLLISION'), 'incompatible configured poses no build scope can tell apart are refused, not overwritten by the last sample');
+  assert.ok(compileGraph(model).errors.some(p => p.code === 'INITIAL_POSE_COLLISION'), 'incompatible configured poses no build scope can tell apart are refused, not overwritten by the last sample');
 });
 
 test('stationary preparation admission excludes implicit sampled sizes and keeps explicit size predicates', () => {
@@ -825,7 +853,7 @@ test('a chain member brings into sight itself a part that could not wait still f
     { id: 'bracket', chapter: 'Assemble', base: { result: 'fan' }, inputs: [{ part: { occ: ['bracket'] }, how: { kind: 'place', dir: [0, 1, 0], distance: 20, rock } }] },
   ], titles)));
   assert.deepEqual(tilted.errors, []);
-  assert.ok(tracksOf(tilted.doc as unknown as Doc, 'js_bracket').some(t => t.target === 'occ|bracket' && t.channel === 'rotation'), 'the bracket arrives turned');
+  assert.ok(Object.values((tilted.doc['seq'] as TimelineSequence).stageTimelines ?? {}).some(st => st.initial.rotation?.['occ|bracket']), 'the bracket arrives turned');
   assert.ok(reveals(tilted.doc, 'js_bracket').includes('occ|bracket'));
   assert.ok(!reveals(tilted.doc, 'js_fan').includes('occ|bracket'));
   // The gate reads it the same way: a turned arrival brought in with the chain's head is shown before its introduction.
@@ -1014,9 +1042,7 @@ test('a zero-motion bench copies row retains its held pose and configuration adm
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
   assert.deepEqual(compiled.steps.find(s => s.key === 'js_prep_copies')?.samples, ['P', 'E'], 'a rendered source pattern still admits the one-corner configuration');
-  const holds = tracksOf(compiled.doc as unknown as Doc, 'js_prep_copies');
-  assert.ok(holds.length > 0, 'the zero-motion copies row carries the working pose');
-  assert.ok(holds.every(track => JSON.stringify(track.from) === JSON.stringify(track.to)), 'the copies lesson adds no physical movement');
+  assert.deepEqual(tracksOf(compiled.doc as unknown as Doc, 'js_prep_copies'), [], 'the copies lesson adds no physical movement');
   const sequence = compiled.doc['seq'] as TimelineSequence;
   const taught = sequence.steps.findIndex(step => step.key === 'js_prep');
   const copies = sequence.steps.findIndex(step => step.key === 'js_prep_copies');
@@ -3276,11 +3302,8 @@ test('rocked parts of one batch go in one by one, each lowered then turned in be
   }
   // A part waiting for its turn is shown from the step's head where its approach begins, tilted as it begins it: it never
   // waits level and snaps to its tilt when it is lowered.
-  for (const p of parts.slice(1)) {
-    const waiting = played.filter(x => x.track.target === `occ|${p}` && x.track.channel === 'rotation' && x.end <= approach(p).start);
-    const tilted = (q: number[]): boolean => q.every((v, i) => Math.abs(v - (turn(p).track.from[i] ?? NaN)) < 1e-5);
-    assert.ok(waiting.length > 0 && waiting.every(x => !moving(x.track) && tilted(x.track.from)), `${p} waits tilted`);
-  }
+  const { rotation } = (stage as unknown as { initial: { rotation: Record<string, number[]> } }).initial;
+  for (const p of parts) assert.ok(rotation[`occ|${p}`]?.every((v, i) => Math.abs(v - (turn(p).track.from[i] ?? NaN)) < 1e-5), `${p} waits tilted`);
 });
 
 /** A compiled two-configuration batch: its errors, each configuration's rows (what moves or turns on each, of its own

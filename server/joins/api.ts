@@ -1763,14 +1763,11 @@ async function guideOf(project: Project, graph: Graph, inputs: string, keep: boo
   const copyCheck = effectiveCopyContext(graph.dataset, partNames, copy);
   const offences = [...validateCopy(compiled.doc, copyCheck), ...graph.joins.flatMap(j => j.name ? validateCopyString(j.name, { path: `joins[${JSON.stringify(j.id)}].name`, step: j.id }, copyCheck, false, 'name') : [])];
   done('compile', t2);
-  const seq = compiled.doc['seq'] as Json;
-  const stages = Object.fromEntries(Object.keys((seq['stageTimelines'] ?? {}) as Json).map(id => [id, { joinGraphRev: graph.rev }]));
-  const doc: Json = { ...compiled.doc, seq: { ...seq, authority: { ...(seq['authority'] as Json), joinGraphRev: graph.rev, stages } } };
   const t3 = clock();
-  const validation = await validateSequence(doc);
+  const validation = await validateSequence(compiled.doc);
   done('validate', t3);
   if (!validation.ok) throw new Refused(validation.problems.map(m => ({ code: 'SEQUENCE_INVALID', message: m })));
-  const { doc: _doc, ...rest } = compiled;
+  const { doc, ...rest } = compiled;
   const guide: Guide = { checked, compiled: rest, text: keep && !givenChecked ? JSON.stringify(doc) : '', partNames, copy, copyViews, offences, forward, loose };
   if (keep && !givenChecked) keptGuide = { project, graph: gText, inputs, beatMs, guide };
   return { guide, doc };

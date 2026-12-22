@@ -54,3 +54,20 @@ test('the Builder moves a unit prepared in place from its approach, forward, bac
     }
   }
 });
+
+test('a part that starts its stage turned is drawn turned, with no track and no frame of its own',()=>{
+  const seq=sequence('authoring'), chapter=must(seq.stageTimelines?.['chapter'],'the chapter');
+  const quarter=[0,0,Math.SQRT1_2,Math.SQRT1_2], pivot=[10,2,3];
+  chapter.initial.rotation['occ|cargo']=quarter;
+  chapter.initial.rotationPivot['occ|cargo']=pivot;
+  for(const segment of chapter.segments)segment.tracks=segment.tracks.filter(t=>t.target==='occ|beam');
+  chapter.initial.pose['occ|cargo']=[0,5,0];
+  hydrateTimelineRuntime(seq,{mode:'authoring'});
+  boot(seq);
+  for(const step of [0,1,0])for(const progress of [0,.5,1]){
+    const plan=must(applyConsumerState(step,progress),'the render plan'), cargo=must(plan.records.find(r=>r.key==='occ|cargo'),'the cargo');
+    assert.equal(plan.dynamicRecords.some(r=>r.key==='occ|cargo'),false);
+    cargo.mesh.quaternion.toArray().forEach((v,i)=>{assert.ok(Math.abs(v-(quarter[i]??0))<1e-9);});
+    cargo.mesh.position.toArray().forEach((v,i)=>{assert.ok(Math.abs(v-([10,7,3][i]??0))<1e-9);});
+  }
+});

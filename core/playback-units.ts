@@ -2,7 +2,7 @@ import { compilePlaybackStep, playbackTimelineTracks } from './playback-plan.js'
 import { SEQUENCE_STATE } from './state-sequence.js';
 import { isNarrationDuplicateTarget, segmentSetMembers, smartObjectTargets, timelineRecord, timelineRecordTracks } from './stage-timeline.js';
 import { at } from './checked.js';
-import { slotPartWindow, trackChangesPlacement } from './stagger-slots.js';
+import { slotPartWindow } from './stagger-slots.js';
 
 export const HIGHLIGHT_END_T = 0.999;
 type HighlightWindow = { keys: string[]; win: readonly [number, number] };
@@ -84,8 +84,7 @@ export function playbackSubstepUnits(index: number, variant: number | null | und
     if (!candidates.has(key)) continue;
     scheduled.add(key);
     let [begin, end] = slotPartWindow(part, part.start, part.duration);
-    const allTracks = hasFeed ? playbackTimelineTracks(record, key, variant ?? 0) : [];
-    const tracks = allTracks.filter(t => trackChangesPlacement(t, allTracks));
+    const tracks = hasFeed ? playbackTimelineTracks(record, key, variant ?? 0) : [];
     if (tracks.some(t => t.behaviors?.feed === true)) {
       const assembly = tracks.filter(t => t.behaviors?.feed !== true);
       if (!assembly.length) continue;

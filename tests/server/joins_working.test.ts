@@ -115,23 +115,21 @@ test('back_sheet rests flat on its sheet, and an authored turn is required befor
   assert.deepEqual(op.end.offset.map(v=>Math.round(v*1e6)/1e6+0),[0,50,0],'the turn ends where the installation starts');
 });
 
-test('held rotation appears as constant tracks through a following translation',async()=>{
+test('a sheet that lies turned starts its stage turned, and only the turn back is a rotation track',()=>{
   const g=fixture([{id:'shift',verb:'actuate',base:{result:'sheet'},motion:{kind:'translate',dir:'+x',distance:10},returns:true,chapter:'Bench'},
     {id:'turn',verb:'actuate',base:{result:'shift'},motion:{kind:'turn',axis:'+x',pivot,angle:-90},chapter:'Bench'}]);
   const m=buildModel(project,g,[sample]);
   assert.deepEqual(m.samples[0]!.problems,[]);
   const c=compileGraph(m);
   assert.deepEqual(c.errors,[]);
-  const timelines=(c.doc as any).seq.stageTimelines;
-  const segments=Object.values(timelines).flatMap((s:any)=>s.segments) as any[];
-  const shift=segments.filter(s=>s.stepKey.startsWith('js_shift'));
-  assert.equal(shift.length,2);
-  for(const s of shift) {
-    const rotation=s.tracks.find((t:any)=>t.target==='occ|'+sheet&&t.channel==='rotation');
-    assert.ok(rotation);
-    assert.deepEqual(rotation.from,rotation.to);
-    assert.ok(Math.abs(rotation.from[0]-Math.SQRT1_2)<1e-6);
-  }
+  const target='occ|'+sheet,to4=(v:unknown)=>(v as number[]).map(x=>Math.round(x*1e4)/1e4+0);
+  const stage=must(Object.values((c.doc['seq'] as TimelineSequence).stageTimelines??{}).find(s=>s.segments.some(x=>x.stepKey.startsWith('js_shift'))),'the stage');
+  assert.deepEqual(to4(stage.initial.rotation[target]),[0.7071,0,0,0.7071]);
+  assert.deepEqual(to4(stage.initial.rotationPivot[target]),to4(transformPoint(seat.world,point)));
+  const tracksOf=(join:string)=>stage.segments.filter(s=>s.stepKey.startsWith('js_'+join)).map(s=>s.tracks.map(t=>[t.channel,to4(t.from),to4(t.to)]));
+  const at=to4(stage.initial.pose[target]),out=[at[0]!+10,at[1],at[2]];
+  assert.deepEqual(tracksOf('shift'),[[['translation',at,out]],[['translation',out,at]]],'it is moved from where it starts, and back');
+  assert.deepEqual(tracksOf('turn'),[[['rotation',[0.7071,0,0,0.7071],[0,0,0,1]]]]);
 });
 
 test('proof places held movers and receivers in the same physical frame',()=>{
@@ -152,10 +150,23 @@ test('a later authored turn stays anchored to its own physical pivot part',()=>{
   assert.equal(result.part,'bracket');
   const sm:any={rotationsBefore:new Map([['turn',new Map([['body',base]])]]),sample:{seat:()=>({world:[[1,0,0,10],[0,1,0,0],[0,0,1,0],[0,0,0,1]]})},posesBefore:new Map()};
   const tracks: Parameters<typeof applyWorkingFrameTracks>[0] = [];
-  applyWorkingFrameTracks(tracks,sm,'turn',[{kind:'turn',moves:[{kind:'turn',ops:[op],phase:0,input:0}]}] as never,0,['body'],'turn',500);
+  applyWorkingFrameTracks(tracks,sm,'turn',[{kind:'turn',moves:[{kind:'turn',ops:[op],phase:0,input:0}]}] as never,0,new Set(['body']),'turn',500,{shown:()=>true,at:()=>[0,0,0],turned:new Map([['body',base]]),done:new Map()});
   const pivotFrame = (tracks[0] as Record<string, unknown> | undefined)?.['pivotFrame'] as { target?: string; point?: number[] } | undefined;
   assert.equal(pivotFrame?.target,'occ|bracket');
   assert.deepEqual(pivotFrame?.point,[0,0,0]);
+});
+
+test('a turned part has a rotation track only on the page that turns it, and starts turned where it is first shown',()=>{
+  const base={matrix:turnMatrix([1,0,0],[0,0,0],Math.PI/2),pivot:[0,0,0] as Vec3,part:'sheet',local:[0,0,0] as Vec3};
+  const page=(before:unknown,shown:boolean)=>{
+    const tracks: Parameters<typeof applyWorkingFrameTracks>[0] = [];
+    const sm={rotationsBefore:new Map([['next',new Map(before?[['body',before]]:[])]]),sample:{seat:()=>({world:IDENTITY})},posesBefore:new Map()};
+    const turns=applyWorkingFrameTracks(tracks,sm as never,'next',[],0,new Set(['body']),'next',500,{shown:()=>shown,at:()=>[0,0,0],turned:new Map(shown?[['body',base]]:[]),done:new Map()});
+    return {tracks:tracks.map(t=>[t.channel,(t.from as number[]).map(v=>Math.round(v*1e4)/1e4),t.to]),start:turns.get('body')?.start?.turn,after:turns.get('body')?.turn};
+  };
+  assert.deepEqual(page(base,true),{tracks:[],start:undefined,after:undefined},'it stays as it stood');
+  assert.deepEqual(page(base,false),{tracks:[],start:base,after:base},'it is shown turned');
+  assert.deepEqual(page(null,true),{tracks:[['rotation',[0,0,0,1],[0,0,0,1]]],start:undefined,after:undefined},'taken away turned, it is back upright');
 });
 
 function aligning(distance:number):Graph {
@@ -223,14 +234,10 @@ test('carrier magazines need no terminal screw and preserve each seat while queu
   assert.equal(segments.length,1,'the magazine uses the same serial slot beat as a screw stack');
   const tracks=segments[0].tracks.filter((t:any)=>t.channel==='translation');
   assert.equal(tracks.length,2);
-  // Turned with the carrier, each piece's rotation is one transform with its translation: the Builder plans the queue's
-  // slots once, so a rotation of its own would put a piece back in the first slot.
-  type Row={channel:string;target:string;xf?:string;set?:string};
-  const rows=(segments[0] as {tracks:Row[]}).tracks;
-  for(const t of rows.filter(r=>r.channel==='translation')) {
-    const turn=must(rows.find(r=>r.channel==='rotation'&&r.target===t.target),'a turned piece has its rotation');
-    assert.deepEqual([turn.xf,turn.set],[t.xf,t.set]);
-  }
+  // Turned with the carrier, each piece starts turned and only travels: a rotation of its own would put it back in the first slot.
+  const start=must(Object.values((c.doc['seq'] as TimelineSequence).stageTimelines??{})[0],'the stage').initial;
+  assert.equal(segments[0].tracks.length,tracks.length);
+  assert.deepEqual(Object.keys(start.rotation).filter(k=>k==='occ|'+nut||k==='occ|'+clip).length,2,'each piece starts turned');
   for(const [i,t] of tracks.entries()) {
     assert.equal(t.behaviors.magazine,true);
     assert.equal(t.behaviors.staggerMs,500);

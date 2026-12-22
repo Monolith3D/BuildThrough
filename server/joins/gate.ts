@@ -537,10 +537,8 @@ export function checkChapters(c: GateContext): GateFailure[] {
   return failures;
 }
 
-const startsUnturned = (records: readonly TimelineRecord[], part: string, accept: (target: string) => boolean = () => true): boolean => {
-  const turn = records.flatMap(next => timelineRecordTracks(next)).find(t => t.channel === 'rotation' && rootTarget(t.target) === part && accept(t.target) && Array.isArray(t.from));
-  return !turn || (turn.from as number[]).slice(0, 3).every(v => Math.abs(v) <= 1e-6);
-};
+const startsUnturned = (records: readonly TimelineRecord[], part: string, accept: (target: string) => boolean = () => true): boolean =>
+  !records.some(({ stage }) => Object.entries(stage.initial.rotation).some(([target, turn]) => rootTarget(target) === part && accept(target) && turn.slice(0, 3).some(v => Math.abs(v) > 1e-6)));
 
 export function checkOffsets(c: GateContext): GateFailure[] {
   const failures: GateFailure[] = [], model = c.model;

@@ -14,7 +14,7 @@ import { sceneEpoch } from './scene-epoch.js';
 import { narrationDuplicateRegistryRevision, narrationDuplicateVisibleInStage } from './narration-duplicates.js';
 import { applySmartObjectRuntimeRow, resolveSmartObjectWindow } from './smart-objects.js';
 import type { SmartObjectRuntimeRow } from './smart-objects.js';
-import { claimOccurrenceSlot, effPose } from './instance.js';
+import { claimOccurrenceSlot, effPose, effRotationChain } from './instance.js';
 import { activeBuild, applyBuildVisibility, meshInBuild, playbackVariant, variantInBuild } from './sequence.js';
 import { applyPlaybackRuntimeRow, playbackFrameState, playbackSlotOffset, playbackTimelineFrame, playbackUsesTimelineTranslation } from './playback-runtime.js';
 import type { PlaybackMagazinePlan } from './playback-runtime.js';
@@ -237,6 +237,8 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
   const cells = buildOverrides(T.B.bCell);
   const poses0 = buildOverrides(T.S0.pose);
   const poses1 = buildOverrides(T.S1.pose);
+  const turns0 = buildOverrides(T.S0.rotation);
+  let samplesTimeline = false;
   const context = stepContext(T, variant);
   MODEL_STATE.registry.forEach((entry, key) => {
     if (!entry.meshes.length) return;
@@ -273,7 +275,8 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
       const stagger = finiteNumber(part && part.stagger, T.stag);
       const tracks = playbackTimelineTracks(timeline, key, cv);
       const scheduled = playbackUsesTimelineTranslation(tracks, T.dur);
-      const rotates = tracks.some(track => track.channel === 'rotation');
+      const turns = tracks.some(track => track.channel === 'rotation'), rotates = turns || effRotationChain(T.S0, key, cv, turns0).length > 0;
+      samplesTimeline ||= scheduled || turns;
       const screw = (part?.screw === true || tracks.some(track => track.behaviors?.screwIn === true)) && dist > 1e-3;
       const magazine = part && part.spreadGroup && finiteNumber(part.spread, 0) > 0 && dist > 1e-3 ? {
         groupStart: finiteNumber(part.spreadStart, T.delay),
@@ -284,14 +287,14 @@ function consumerRenderPlan(T: ConsumerTiming, timeline: TimelineRecord | null):
       const translations = tracks.filter(t => t.channel === 'translation');
       const timeOrigin = start - Math.min(...translations.map(t => t.startMs));
       const screwPhases = scheduled ? translations.filter(t => t.behaviors?.screwIn === true).map(t => ({ startMs: timeOrigin + t.startMs, durationMs: t.durationMs, from: t.from as Vector3Tuple, to: t.to as Vector3Tuple })) : undefined;
-      records.push({ entry, key, mesh, cv, seat, p0, p1, dx, dy, dz, dist, part, start, duration, stagger, slotOffset: playbackSlotOffset(part), scheduled, rotates, screw, screwPhases, magazine, dynamic: dist > 1e-3 || scheduled || rotates });
+      records.push({ entry, key, mesh, cv, seat, p0, p1, dx, dy, dz, dist, part, start, duration, stagger, slotOffset: playbackSlotOffset(part), scheduled, rotates, screw, screwPhases, magazine, dynamic: dist > 1e-3 || scheduled || turns });
     });
   });
   if (buildMeshIndex) consumerMeshIndexCache = { registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), meshes: allMeshes };
   const ordered = [...records.filter(record => !record.smart), ...records.filter(record => !!record.smart)];
   records.length = 0;
   records.push(...ordered);
-  const plan: ConsumerRenderPlan = { timing: T, registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), context, previewVariant: variant, records, dynamicRecords: records.filter(record => record.dynamic), allMeshes, samplesTimeline: records.some(record => record.scheduled || record.rotates) };
+  const plan: ConsumerRenderPlan = { timing: T, registry: MODEL_STATE.registry, registryRevision, memberRevision: memberRevision(), context, previewVariant: variant, records, dynamicRecords: records.filter(record => record.dynamic), allMeshes, samplesTimeline };
   const bucket = cachedByTiming || new Map<string, { registry: typeof MODEL_STATE.registry; registryRevision: number; plan: ConsumerRenderPlan }>();
   bucket.set(cacheKey, { registry: MODEL_STATE.registry, registryRevision, plan });
   if (!cachedByTiming) consumerRenderPlanCache.set(T, bucket);

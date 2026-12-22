@@ -175,14 +175,21 @@ test('the size recipe compiles both the held result placement and its changing l
   assert.equal(project.checkSamples.get(reference.family), reference, 'size playback never adds geometry check samples');
   const moves = sizeMovesAt(family, larger.params as Record<string, number>);
   type Track = { id: string; target: string; channel: string; from: number[]; to: number[]; pivot?: number[]; pivotFrame?: { target: string; point: number[] } };
-  type Stage = { initial: { pose: Record<string, number[]>; rotationPivot: Record<string, number[]> }; segments: { tracks: Track[]; bridgeBefore?: { tracks: Track[] } }[] };
+  type Stage = { initial: { rotation: Record<string, number[]>; pose: Record<string, number[]>; rotationPivot: Record<string, number[]> }; segments: { tracks: Track[]; bridgeBefore?: { tracks: Track[] } }[] };
   const stages = (doc: typeof base.doc) => (doc['seq'] as { stageTimelines: Record<string, Stage> }).stageTimelines;
   let pivotPoints = 0, translations = 0;
   const moved = (v: number[], index: number | undefined): number[] => v.map((x, i) => x + (index === undefined ? 0 : moves[index]![i]!));
   for (const [id, stage] of Object.entries(stages(base.doc))) {
     const other = stages(large.doc)[id]!;
     for (const [target, v] of Object.entries(stage.initial.pose)) close(moved(v, family.poses[id]?.[target]), other.initial.pose[target]!);
-    for (const [target, v] of Object.entries(stage.initial.rotationPivot)) close(moved(v, family.pivots[id]?.[target]), other.initial.rotationPivot[target]!);
+    const seat = larger.seat('plate')!;
+    for (const [target, v] of Object.entries(stage.initial.rotationPivot)) {
+      assert.deepEqual(stage.initial.rotation[target], other.initial.rotation[target]);
+      assert.ok(family.pivots[id]?.[target] !== undefined, 'the pivot moves as the plate stretches');
+      close(moved(v, family.pivots[id]?.[target]), other.initial.rotationPivot[target]!);
+      close(other.initial.rotationPivot[target]!, [seat.box.min[0] + 0.25 * (seat.box.max[0] - seat.box.min[0]), 100, 20]);
+      pivotPoints++;
+    }
     const tracks = (s: Stage) => s.segments.flatMap(x => [...x.tracks, ...(x.bridgeBefore?.tracks ?? [])]);
     const targetTracks = new Map(tracks(other).map(t => [t.id, t]));
     for (const track of tracks(stage)) {
@@ -190,19 +197,10 @@ test('the size recipe compiles both the held result placement and its changing l
       if (track.channel === 'translation') {
         for (const end of ['from', 'to'] as const) close(moved(track[end], changes?.[end]), target[end]);
         translations++;
-      } else if (track.pivotFrame && target.pivotFrame) {
-        close(moved(track.pivot!, changes?.pivot), target.pivot!);
-        close(moved(track.pivotFrame.point, changes?.pivotPoint), target.pivotFrame.point);
-        assert.ok(changes?.pivotPoint !== undefined, 'the local pivot moves as the plate stretches');
-        const seat = larger.seat('plate')!;
-        const resolved = transformPoint(seat.world, target.pivotFrame.point as Vec3);
-        close(resolved, target.pivot!);
-        close(resolved, [seat.box.min[0] + 0.25 * (seat.box.max[0] - seat.box.min[0]), 100, 20]);
-        pivotPoints++;
-      }
+      } else assert.fail('nothing turns in this guide');
     }
   }
-  assert.ok(pivotPoints > 0 && translations > 0, 'compares actual held rotation and translation tracks');
+  assert.ok(pivotPoints > 0 && translations > 0, 'compares actual start turns and translation tracks');
 });
 
 test('Builder playback uses the published local pivot and held placement at both sizes and restores the reference', async () => {

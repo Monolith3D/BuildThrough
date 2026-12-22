@@ -3,7 +3,7 @@ import type { Mat } from '../numeric.ts';
 import { add, invertRigid, len, mul, sub, transformBox, transformDir, transformPoint, type Box, type Vec3 } from './vec.ts';
 import type { SampleModel } from './resolve.ts';
 import type { Beat, Operation, Pose } from './operations.ts';
-import { PartSet } from './part_set.ts';
+import { memoWeak } from './util.ts';
 
 export const HALF_TURN_RAD = Math.PI - 1e-2;
 export interface FrameRotation {
@@ -81,27 +81,12 @@ export function matrixQuaternion(m: Mat): number[] {
   return q.map(v => v / n);
 }
 
-const EMPTY_ROTS: ReadonlyMap<string, FrameRotation> = new Map();
-const nonIdentityMemo = new WeakMap<ReadonlyMap<string, FrameRotation>, Map<string, FrameRotation>>();
-const isIdentityMatrix = (m: Mat): boolean => {
-  const a = m[0];
-  const b = m[1];
-  const c = m[2];
-  return !!a && !!b && !!c
-    && Math.abs((a[0] ?? 0) - 1) < 1e-6 && Math.abs(a[1] ?? 0) < 1e-6 && Math.abs(a[2] ?? 0) < 1e-6
-    && Math.abs(b[0] ?? 0) < 1e-6 && Math.abs((b[1] ?? 0) - 1) < 1e-6 && Math.abs(b[2] ?? 0) < 1e-6
-    && Math.abs(c[0] ?? 0) < 1e-6 && Math.abs(c[1] ?? 0) < 1e-6 && Math.abs((c[2] ?? 0) - 1) < 1e-6;
+const displacedMemo = new WeakMap<ReadonlyMap<string, FrameRotation | undefined>, string[]>();
+export const displaced = (map: ReadonlyMap<string, FrameRotation | undefined>): string[] => [...map].flatMap(([p, r]) => sameTransform(r) ? [] : [p]);
+export const displacedBefore = (sm: SampleModel, join: string): readonly string[] => {
+  const map = sm.rotationsBefore?.get(join);
+  return map?.size ? memoWeak(displacedMemo, map, () => displaced(map)) : [];
 };
-export function nonIdentityRotations(map: ReadonlyMap<string, FrameRotation> | undefined): ReadonlyMap<string, FrameRotation> {
-  if (!map?.size) return EMPTY_ROTS;
-  let out = nonIdentityMemo.get(map);
-  if (!out) {
-    out = new Map<string, FrameRotation>();
-    for (const [p, r] of map) if (r.matrix !== IDENTITY && !isIdentityMatrix(r.matrix)) out.set(p, r);
-    nonIdentityMemo.set(map, out);
-  }
-  return out;
-}
 
 interface FrameTrack {
   id: string;
@@ -116,108 +101,69 @@ interface FrameTrack {
   durationMs: number;
   behaviors?: Record<string, unknown>
 }
-const rotatingTargets = new WeakMap<FrameTrack[], { seen: number; targets: Set<string> }>();
-function rotating(tracks: FrameTrack[]): Set<string> {
-  const known = rotatingTargets.get(tracks) ?? { seen: 0, targets: new Set<string>() };
-  for (rotatingTargets.set(tracks, known); known.seen < tracks.length; known.seen++) {
-    const t = tracks[known.seen];
-    if (t?.channel === 'rotation') known.targets.add(t.target);
-  }
-  return known.targets;
+export interface BeatTurn { start?: { turn: FrameRotation; shift: Vec3 }; turn?: FrameRotation }
+export interface Standing {
+  shown: (part: string) => boolean;
+  at: (part: string) => Vec3;
+  turned: ReadonlyMap<string, FrameRotation>;
+  done: Map<string, FrameRotation | undefined>
 }
-export function applyWorkingFrameTracks(tracks: FrameTrack[], sm: SampleModel, join: string, beats: Beat[], index: number, visible: Iterable<string>, beatKey: string, ms: number, from = 0, rotatedTargets?: ReadonlySet<string>): void {
+const shiftOf = (r: FrameRotation | undefined, pivot: Vec3): Vec3 => sub(transformPoint(r?.matrix ?? IDENTITY, pivot), pivot);
+export function applyWorkingFrameTracks(tracks: FrameTrack[], sm: SampleModel, join: string, beats: Beat[], index: number, visible: ReadonlySet<string>, beatKey: string, ms: number, { shown, at, turned, done }: Standing): Map<string, BeatTurn> {
+  const out = new Map<string, BeatTurn>();
   const before = sm.rotationsBefore?.get(join);
-  if (!before?.size && !beats.length) return;
-  const nonIdBefore = nonIdentityRotations(before);
-  if (!beats.length && !nonIdBefore.size && !rotatedTargets?.size && !tracks.length) return;
+  const placed = displacedBefore(sm, join);
+  if (!beats.length && !placed.length && !turned.size) return out;
   const firstOwn = new Map<string, FrameTrack>();
-  let indexed = Math.min(from, tracks.length);
-  const own = (target: string, channel: 'translation' | 'rotation'): FrameTrack | undefined => {
-    for (; indexed < tracks.length; indexed++) {
-      const t = tracks[indexed] as FrameTrack, k = t.target + '\u0000' + t.channel;
-      if (!firstOwn.has(k)) firstOwn.set(k, t);
-    }
-    return firstOwn.get(target + '\u0000' + channel);
-  };
-  const turned = new Map<string, FrameRotation | undefined>();
-  const rotations = {
-    get: (p: string): FrameRotation | undefined => turned.has(p) ? turned.get(p) : before?.get(p),
-    set: (p: string, r: FrameRotation): void => { turned.set(p, r); },
-    delete: (p: string): void => { turned.set(p, undefined); },
-  };
-  const active = new Map<string, { op: Operation; from: Pose; to: Pose }>(), seen = new Set<string>();
-  for (let b = 0; b <= index; b++) for (const move of beats[b]?.moves ?? []) for (const op of move.ops) {
-    const ph = op.phases[move.phase];
-    for (const p of op.movers) {
-      seen.add(p);
-      if (!ph) continue;
-      const r = rotationAt(op, p, ph.to);
-      if (r) rotations.set(p, r); else rotations.delete(p);
-      if (b === index) active.set(p, { op, from: ph.from, to: ph.to });
-    }
+  for (const t of tracks) {
+    const k = t.target + '\u0000' + t.channel;
+    if (!firstOwn.has(k)) firstOwn.set(k, t);
   }
-  const waiting = new Map<string, { r: FrameRotation; at: Vec3 }>();
-  for (let b = index + 1; beats[b]?.continues; b++) for (const move of beats[b]?.moves ?? []) for (const op of move.ops) {
-    const ph = op.phases[move.phase];
-    if (!ph) continue;
-    for (const p of op.movers) {
-      if (seen.has(p)) continue;
-      seen.add(p);
-      const r = rotationAt(op, p, ph.from);
-      if (r) waiting.set(p, { r, at: ph.from.offset });
-    }
-  }
-  const visibleSet: ReadonlySet<string> = visible instanceof Set || visible instanceof PartSet ? visible : new Set(visible);
-  const matched = new Set<string>();
-  for (const p of active.keys()) if (visibleSet.has(p)) matched.add(p);
-  for (const p of nonIdBefore.keys()) if (visibleSet.has(p)) matched.add(p);
-  for (const [p, r] of turned) if (r && !sameRotation(r, undefined) && visibleSet.has(p)) matched.add(p);
-  for (const [p, w] of waiting) if (!sameRotation(w.r, undefined) && visibleSet.has(p)) matched.add(p);
-  const addRotated = (targets: ReadonlySet<string> | undefined): void => {
-    if (!targets?.size) return;
-    for (const target of targets) if (target.startsWith('occ|')) {
-      const p = target.slice(4);
-      if (visibleSet.has(p)) matched.add(p);
+  const active = new Map<string, { op: Operation; from: Pose; to: Pose }>(), waiting = new Map<string, FrameRotation>();
+  const eachMove = (beat: Beat | undefined, use: (op: Operation, phase: Operation['phases'][number], part: string) => void): void => {
+    for (const move of beat?.moves ?? []) for (const op of move.ops) {
+      const phase = op.phases[move.phase];
+      if (phase) for (const p of op.movers) use(op, phase, p);
     }
   };
-  addRotated(rotatedTargets);
-  if (tracks.length) addRotated(rotating(tracks));
-  if (!matched.size) return;
-  for (const p of matched) {
-    const a = active.get(p);
+  eachMove(beats[index], (op, { from, to }, p) => { active.set(p, { op, from, to }); });
+  for (let b = index + 1; beats[b]?.continues; b++) eachMove(beats[b], (op, { from }, p) => {
+    const r = done.has(p) || waiting.has(p) ? undefined : rotationAt(op, p, from);
+    if (r) waiting.set(p, r);
+  });
+  for (const p of new Set([...active.keys(), ...waiting.keys(), ...displaced(done), ...placed, ...turned.keys()])) if (visible.has(p)) {
+    const a = active.get(p), hinge = a?.op.hinge;
     const base = a?.op.rotations?.get(p);
-    const held = waiting.get(p)?.r ?? rotations.get(p);
-    const known = base ?? held ?? before?.get(p);
+    const still = waiting.get(p) ?? (done.has(p) ? done.get(p) : before?.get(p));
+    const r0 = a ? rotationAt(a.op, p, a.from) : still;
+    const r1 = a ? rotationAt(a.op, p, a.to) : still;
+    const first = !shown(p), was = first ? r0 : turned.get(p);
+    const known = base ?? r0 ?? r1 ?? was;
     if (!known) continue;
-    const r0 = a ? rotationAt(a.op, p, a.from) : held;
-    const r1 = a ? rotationAt(a.op, p, a.to) : held;
-    const target = 'occ|' + p;
-    if (!a && sameRotation(r0, undefined) && !rotatedTargets?.has(target) && !rotating(tracks).has(target)) continue;
-    const pivot = a?.op.hinge && base ? transformPoint(invertRigid(base.matrix), a.op.hinge.origin) : known.pivot;
-    const correction = sub(transformPoint(r0?.matrix ?? IDENTITY, pivot), pivot);
-    const old = own(target, 'rotation');
-    const part = a?.op.hinge?.part ?? known.part;
-    const seat = sm.sample.seat(part);
-    const local = seat ? transformPoint(invertRigid(seat.world), pivot) : pivot;
-    const mid = a?.op.hinge && Math.abs(a.to.angle - a.from.angle) >= HALF_TURN_RAD ? matrixQuaternion(rotationAt(a.op, p, { offset: a.from.offset, angle: (a.from.angle + a.to.angle) / 2 })?.matrix ?? IDENTITY) : undefined;
-    const values = { from: matrixQuaternion(r0?.matrix ?? IDENTITY), to: matrixQuaternion(r1?.matrix ?? IDENTITY), ...(mid ? { mid } : {}), pivot: [...pivot], pivotFrame: { target: 'occ|' + part, point: [...local] } };
-    const moved = own(target, 'translation') as (FrameTrack & { xf?: string; set?: string; slot?: number }) | undefined;
-    const bundle = moved ? { ...(moved.xf ? { xf: moved.xf } : {}), ...(moved.set ? { set: moved.set } : {}), ...(moved.slot !== undefined ? { slot: moved.slot } : {}) } : {};
-    if (old) {
-      Object.assign(old, values, bundle);
-      if (!mid) delete old.mid;
+    const mid = hinge && Math.abs(a.to.angle - a.from.angle) >= HALF_TURN_RAD ? matrixQuaternion(rotationAt(a.op, p, { offset: a.from.offset, angle: (a.from.angle + a.to.angle) / 2 })?.matrix ?? IDENTITY) : undefined;
+    const turns = !!mid || !sameRotation(r0, r1) || !sameRotation(was, r0);
+    const pivot = !turns && !first && was ? was.pivot : hinge && base ? transformPoint(invertRigid(base.matrix), hinge.origin) : known.pivot;
+    const target = 'occ|' + p, shift = shiftOf(r0, pivot);
+    const moved = firstOwn.get(target + '\u0000translation') as (FrameTrack & { xf?: string; set?: string; slot?: number }) | undefined;
+    if (moved) for (const end of ['from', 'to'] as const) moved[end] = add(moved[end] as Vec3, shift);
+    else if (!first && len(sub(shift, shiftOf(was, was?.pivot ?? pivot))) > 1e-9) {
+      const stand = add(a?.from.offset ?? at(p), shift);
+      tracks.push({ id: 't_frame_' + beatKey + '_' + p, target, channel: 'translation', startMs: 0, durationMs: ms, from: stand, to: stand });
     }
-    else tracks.push({ id: 'r_' + beatKey + '_' + p, target, channel: 'rotation', startMs: 0, durationMs: ms, ...values, ...bundle });
-    if (len(correction) > 1e-9) {
-      const translation = own(target, 'translation');
-      if (translation) {
-        translation.from = add(translation.from as Vec3, correction);
-        translation.to = add(translation.to as Vec3, correction);
+    if (turns) {
+      const part = hinge?.part ?? known.part, seat = sm.sample.seat(part);
+      const values = { from: matrixQuaternion(r0?.matrix ?? IDENTITY), to: matrixQuaternion(r1?.matrix ?? IDENTITY), ...(mid ? { mid } : {}), pivot: [...pivot], pivotFrame: { target: 'occ|' + part, point: [...(seat ? transformPoint(invertRigid(seat.world), pivot) : pivot)] } };
+      const bundle = moved ? { ...(moved.xf ? { xf: moved.xf } : {}), ...(moved.set ? { set: moved.set } : {}), ...(moved.slot !== undefined ? { slot: moved.slot } : {}) } : {};
+      const old = firstOwn.get(target + '\u0000rotation');
+      if (old) {
+        if (base || r1) Object.assign(old, values, bundle);
+        if (!mid) delete old.mid;
       }
-      else {
-        const atPos = add(a?.from.offset ?? waiting.get(p)?.at ?? sm.posesBefore.get(join)?.get(p) ?? sm.initialPose(p), correction);
-        tracks.push({ id: 't_frame_' + beatKey + '_' + p, target, channel: 'translation', startMs: 0, durationMs: ms, from: atPos, to: atPos });
-      }
+      else tracks.push({ id: 'r_' + beatKey + '_' + p, target, channel: 'rotation', startMs: 0, durationMs: ms, ...values, ...bundle });
     }
+    const stands = (r: FrameRotation | undefined): FrameRotation | undefined => !r || sameTransform(r) ? undefined : !turns && sameTransform(r, was) && was?.pivot === pivot ? was : { ...known, matrix: r.matrix, pivot };
+    const start = first ? stands(r0) : undefined, turn = stands(r1);
+    if (start || turn !== was) out.set(p, { ...(start ? { start: { turn: start, shift } } : {}), ...(turn ? { turn } : {}) });
   }
+  return out;
 }

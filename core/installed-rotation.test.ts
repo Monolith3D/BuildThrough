@@ -1,8 +1,9 @@
-// Installed rotations: a part an earlier stage installed enters a
+// Installed rotations: in a chapter no join graph made, a part an earlier stage installed enters a
 // later stage in the rotation it was installed in, whatever that stage's stored entry scene says.
 // The X-endstop T-nuts entered Y endstop in their untwisted drop-in pose because that entry scene was
 // copied from the start of X endstop. A part no earlier stage installed keeps its stored rotation, and
-// stored entry offsets (a bench stage moving whole assemblies out) are untouched.
+// stored entry offsets (a bench stage moving whole assemblies out) are untouched. A chapter compiled from its graph
+// holds the rotation a part has when the chapter first shows it, so there the stored one always stands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -34,4 +35,12 @@ test('installed rotations carry into later stages',()=>{
   assert.ok(!y.start.rotation['occ|nut'],'a later stage shows the installed T-nut in its installed rotation, not the stored turned one');
   assert.ok(JSON.stringify(y.start.pose['occ|nut'])===JSON.stringify([10,0,0]),'the later stage keeps its stored entry offset (bench positions stay authored)');
   assert.ok(JSON.stringify(y.start.rotation['occ|new'])===JSON.stringify(TURNED),'a part no earlier stage installed keeps its stored rotation');
+});
+test('a part finished in one chapter starts the next one turned over when a graph made that chapter',()=>{
+  for(const made of [{joinGraphRev:7},{stages:{y:{joinGraphRev:7}}}])for(const mode of ['authoring','reader'] as const){
+    const compiled={...structuredClone(seq),authority:{version:1,authoring:'sequence',...made}} as unknown as import('./stage-timeline.js').TimelineSequence;
+    const y=must(timelineRecord(hydrateTimelineRuntime(compiled,{mode}),1),'the Y endstop record');
+    assert.deepEqual(y.start.rotation['occ|nut'],TURNED,mode);
+    assert.deepEqual(y.finish.rotation['occ|nut'],TURNED,mode);
+  }
 });

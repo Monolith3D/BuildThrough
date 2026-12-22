@@ -83,9 +83,9 @@ function compiled(configs: { key: string; parts: string[] }[], frame: boolean) {
   const model = buildModel(design(parts, configs), graph);
   assert.deepEqual(model.problems.filter(p => !p.warning), []);
   const out = compileGraph(model);
-  const doc = out.doc as unknown as { seq: { stageTimelines: Record<string, { segments: { stepKey: string; tracks: (Track & { behaviors?: Record<string, unknown> })[] }[] }> } };
+  const doc = out.doc as unknown as { seq: { stageTimelines: Record<string, { initial: { rotation: Record<string, number[]> }; segments: { stepKey: string; tracks: (Track & { behaviors?: Record<string, unknown> })[] }[] }> } };
   const tracks = Object.values(doc.seq.stageTimelines).flatMap(s => s.segments).filter(s => s.stepKey.startsWith('js_load')).flatMap(s => s.tracks);
-  return { errors: out.errors, tracks };
+  return { errors: out.errors, tracks, turned: Object.keys(Object.values(doc.seq.stageTimelines)[0]?.initial.rotation ?? {}) };
 }
 
 test('a piece one configuration moves alone joins the staggered train another plays it in, in either processing order', () => {
@@ -104,16 +104,13 @@ test('a piece one configuration moves alone joins the staggered train another pl
 });
 
 test('a working frame keeps each configuration\'s ordered moves apart', () => {
-  const { errors, tracks } = compiled([{ key: 'A', parts: ['plate', 'a', 'b'] }, { key: 'B', parts: ['plate', 'b', 'c'] }], true);
+  const { errors, tracks, turned } = compiled([{ key: 'A', parts: ['plate', 'a', 'b'] }, { key: 'B', parts: ['plate', 'b', 'c'] }], true);
   assert.deepEqual(errors, []);
   const setOf = (id: string) => tracks.find(t => t.target === `occ|${id}` && t.channel === 'translation')?.set;
   assert.ok(setOf('a') && setOf('b') && setOf('c'));
   assert.equal(new Set([setOf('a'), setOf('b'), setOf('c')]).size, 3, 'a, b and c are three moves, in order');
-  assert.ok(tracks.some(t => t.target === 'occ|plate' && t.channel === 'rotation'), 'the base holds its working frame');
-  for (const id of ['a', 'b', 'c']) {
-    const rotation = tracks.find(t => t.target === `occ|${id}` && t.channel === 'rotation');
-    if (rotation) assert.equal(rotation.set, setOf(id), 'a rotation plays in its translation\'s move');
-  }
+  assert.ok(turned.includes('occ|plate'), 'the base starts in its working frame');
+  assert.ok(tracks.every(t => t.channel === 'translation'), 'nothing turns while the pieces are loaded');
 });
 
 test('a train another configuration lacks entirely leaves the shared train one transform, in either processing order', () => {

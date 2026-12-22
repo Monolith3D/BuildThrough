@@ -159,32 +159,10 @@ test('two build paths in one cell keep their own automatic order for a shared gr
   assert.deepEqual(order(near),nearOrder,'the first path still reads its own order from the warm cache');
 });
 
-test('stagger slot helpers detect placement changes, extents, offsets, and part windows',async()=>{
-  const {trackChangesPlacement,rotationChangesPlacement,partMotionExtent,unionExtent,staggerSlotOffsets,slotPartEnd,slotPartWindow}=await import('./stagger-slots.js');
-  const staticRot={channel:'rotation',target:'p',startMs:0,durationMs:500,from:[0,0,0,1],to:[0,0,0,1],pivot:[0,0,0],pivotFrame:'world'};
-  assert.equal(trackChangesPlacement(staticRot,[staticRot]),false);
-  assert.equal(trackChangesPlacement({...staticRot,to:[0,1,0,0]},[staticRot]),true);
-  const withSameMid={...staticRot,mid:[0,0,0,1]};
-  assert.equal(trackChangesPlacement(withSameMid,[withSameMid]),false);
-  assert.equal(trackChangesPlacement({...staticRot,mid:[0,1,0,0]},[staticRot]),true);
-  assert.equal(trackChangesPlacement({...staticRot,startMs:10},[staticRot]),true);
-  assert.equal(trackChangesPlacement({...staticRot,startMs:-5},[staticRot]),false);
-  assert.equal(trackChangesPlacement(staticRot,[staticRot,{...staticRot}]),false);
-  assert.equal(trackChangesPlacement(staticRot,[staticRot,{...staticRot,target:'other',pivot:[9,0,0]}]),false);
-  assert.equal(trackChangesPlacement(staticRot,[staticRot,{...staticRot,channel:'translation',pivot:[9,0,0]}]),false);
-  for(const patch of [{from:[1,0,0,0]},{to:[1,0,0,0]},{mid:[1,0,0,0]},{pivot:[1,0,0]},{pivotFrame:'local'}]){
-    assert.equal(trackChangesPlacement(staticRot,[staticRot,{...staticRot,...patch}]),true);
-  }
-  assert.equal(rotationChangesPlacement([{channel:'translation',target:'p',startMs:0,durationMs:400,from:[0,0,0],to:[1,0,0]},staticRot]),false);
-  assert.equal(rotationChangesPlacement([staticRot,{...staticRot,startMs:50}]),true);
-
-  const movingTracks=[
-    {channel:'translation',target:'p',startMs:-10,durationMs:0,from:[0,0,0],to:[1,0,0]},
-    {channel:'translation',target:'p',startMs:200,durationMs:700,from:[1,0,0],to:[2,0,0]},
-    staticRot,
-  ];
-  assert.deepEqual(partMotionExtent(movingTracks,100,400),{lo:0,hi:900});
-  assert.deepEqual(partMotionExtent([staticRot],100,400),{lo:100,hi:500});
+test('stagger slot helpers detect extents, offsets, and part windows',async()=>{
+  const {partMotionExtent,unionExtent,staggerSlotOffsets,slotPartEnd,slotPartWindow}=await import('./stagger-slots.js');
+  assert.deepEqual(partMotionExtent([{startMs:-10,durationMs:0},{startMs:200,durationMs:700}],100,400),{lo:0,hi:900});
+  assert.deepEqual(partMotionExtent([],100,400),{lo:100,hi:500});
   assert.deepEqual(unionExtent(undefined,{lo:10,hi:50}),{lo:10,hi:50});
   assert.deepEqual(unionExtent({lo:20,hi:40},{lo:10,hi:50}),{lo:10,hi:50});
 

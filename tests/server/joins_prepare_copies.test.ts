@@ -61,7 +61,7 @@ const compiled = (parts: Part[], faces: (p: Part) => [string, string], workingFr
   assert.deepEqual(checkInvariants(model, model.graph).violations.filter(v => v.invariant !== 3 && v.invariant !== 4), []);
   const out = compileGraph(model);
   assert.deepEqual(out.errors, []);
-  return { model, doc: out.doc as unknown as { seq: { steps: { key: string; title: string }[]; stageTimelines: Record<string, { segments: { stepKey: string; tracks: Track[] }[]; narrationDuplicates?: { createdAtStepKey: string; copies: number; standsFor?: string[] }[] }> } } };
+  return { model, doc: out.doc as unknown as { seq: { steps: { key: string; title: string }[]; stageTimelines: Record<string, { initial: { rotation: Record<string, number[]> }; segments: { stepKey: string; tracks: Track[] }[]; narrationDuplicates?: { createdAtStepKey: string; copies: number; standsFor?: string[] }[] }> } } };
 };
 const classes = (model: GraphModel, join: string): string[][] => must(model.samples[0], 'sample').copies.classes.get(join) ?? [];
 const standsFor = (doc: ReturnType<typeof compiled>['doc']): string[][] => Object.values(doc.seq.stageTimelines).flatMap(s => s.narrationDuplicates ?? []).map(d => [...(d.standsFor ?? [])].sort());
@@ -78,15 +78,12 @@ test('four identical drilled uprights are taught once, then shown done together 
   const [pattern, ...more] = Object.values(doc.seq.stageTimelines).flatMap(s => s.narrationDuplicates ?? []);
   assert.deepEqual(more, []);
   assert.deepEqual([pattern?.createdAtStepKey, pattern?.copies, pattern?.standsFor], ['js_drill_adjacent_copies', 3, ['occ|up1', 'occ|up2', 'occ|up3']]);
-  // The copies are render-only copies of the taught upright, posed as it is: only it holds the working turn, the real
-  // copies are never played.
-  const turned = (key: string): Track[] => Object.values(doc.seq.stageTimelines).flatMap(s => s.segments).filter(s => s.stepKey === key).flatMap(s => s.tracks);
-  const quarter = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
-  for (const key of ['js_drill_first', 'js_drill_adjacent', 'js_drill_adjacent_copies']) {
-    const tracks = turned(key);
-    assert.deepEqual(tracks.map(t => [t.target, t.channel]), [['occ|up0', 'rotation']], key);
-    assert.ok(tracks.every(t => t.to.every((v, i) => Math.abs(v - (quarter[i] as number)) < 1e-9)), key);
-  }
+  // The copies are render-only copies of the taught upright, posed as it is: only it starts in the working turn, the
+  // real copies are never played.
+  const starts = Object.values(doc.seq.stageTimelines).flatMap(s => Object.entries(s.initial.rotation));
+  assert.deepEqual([...new Set(starts.map(([target]) => target))], ['occ|up0']);
+  assert.ok(starts.every(([, turn]) => turn.every((v, i) => Math.abs(v - ([Math.SQRT1_2, 0, 0, Math.SQRT1_2][i] as number)) < 1e-9)));
+  assert.deepEqual(Object.values(doc.seq.stageTimelines).flatMap(s => s.segments).flatMap(s => s.tracks), []);
 });
 
 test('an upright drilled through other faces, or a mirrored one, keeps its own taught step beside the copies', () => {

@@ -12,7 +12,6 @@ import { SCREW_MM, SCREW_TURNS } from './constants.js';
 import type { TimelineState, TimelineTrack } from './stage-timeline.js';
 import { buildOverrides, clamp, ease, groupMembers, inVar, screwProgress } from './util.js';
 import { must } from './checked.js';
-import { rotationChangesPlacement } from './stagger-slots.js';
 
 type PlaybackVector3 = readonly [number, number, number];
 interface ScrewMotionTransform {
@@ -181,7 +180,7 @@ export function playbackTimelineFrame<State>(tt: number, duration: number, sampl
 
 export function playbackUsesTimelineTranslation(tracks: TimelineTrack[], duration: number) {
   const translations = tracks.filter(t => t.channel === 'translation');
-  return translations.some(t => t.behaviors?.progress !== undefined) || (translations.length > 0 && rotationChangesPlacement(tracks)) || translations.length > 1 || translations.some(t => (+t.startMs || 0) !== 0 || Math.abs((+t.durationMs || duration) - duration) > 1e-6);
+  return translations.some(t => t.behaviors?.progress !== undefined) || (translations.length > 0 && translations.length < tracks.length) || translations.length > 1 || translations.some(t => (+t.startMs || 0) !== 0 || Math.abs((+t.durationMs || duration) - duration) > 1e-6);
 }
 
 const lerp3 = (a: PlaybackVector3, b: PlaybackVector3, t: number): PlaybackVector3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

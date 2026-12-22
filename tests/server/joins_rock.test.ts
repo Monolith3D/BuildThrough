@@ -56,10 +56,11 @@ test('rock lowers held tilted and turns about off-centre pivots on opposite face
     assert.equal((first.from.angle + first.to.angle) / 2, (turn.from.angle + turn.to.angle) / 2);
     const compiled = compileGraph(model);
     assert.deepEqual(compiled.errors, []);
-    const seq = compiled.doc['seq'] as { stageTimelines: Record<string, { segments: { tracks: { channel: string; from: number[]; to: number[]; pivotFrame?: { point: number[] } }[] }[] }> };
+    const seq = compiled.doc['seq'] as { stageTimelines: Record<string, { initial: { rotation: Record<string, number[]> }; segments: { tracks: { channel: string; from: number[]; to: number[]; pivotFrame?: { point: number[] } }[] }[] }> };
     const turns = Object.values(seq.stageTimelines).flatMap(s => s.segments).flatMap(s => s.tracks.filter(t => t.channel === 'rotation'));
-    assert.equal(turns.length, 2);
-    const track = item(turns, 1);
+    assert.equal(turns.length, 1, 'the lowering holds the tilt it starts with');
+    const track = item(turns, 0);
+    assert.deepEqual(Object.values(seq.stageTimelines).flatMap(s => Object.values(s.initial.rotation)).map(q => q.map(v => Math.round(v * 1e6) / 1e6 + 0)), [track.from.map(v => Math.round(v * 1e6) / 1e6 + 0)]);
     required(track.pivotFrame).point.forEach((v, k) => assert.ok(Math.abs(v - item(hinge.local, k)) < 1e-4));
     assert.ok(Math.abs(2 * Math.atan2(item(track.from, 0), item(track.from, 3)) - turn.from.angle) < 1e-6);
     assert.deepEqual(track.to, [0, 0, 0, 1]);

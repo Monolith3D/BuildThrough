@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,9 +19,9 @@ import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, samp
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { Snapshot } from './timeline.ts';
 import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartDescriptors, smartTarget } from './util.ts';
-import { type Vec3, isZero, len, roundVec, sub } from './vec.ts';
+import { type Vec3, add, isZero, len, roundVec, sub } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
-import { type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
+import { type BeatTurn, type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, IDENTITY, displaced, displacedBefore, matrixQuaternion, rotationAt, sameTransform } from './working.ts';
 export { beatsOf } from './operations.ts';
 const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../../core/view-link.js');
 
@@ -198,7 +199,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
   return sharingParts(() => compileGraphInner(model, opts), occTable(model.project));
 }
 
-const ZERO3: Vec3 = [0, 0, 0], NOOP = (): void => {};
+const ZERO3: Vec3 = [0, 0, 0], AT_SEAT: Start = { pose: ZERO3 }, UPRIGHT: FrameRotation = { matrix: IDENTITY, pivot: ZERO3, part: '', local: ZERO3 }, NOOP = (): void => {};
 const EMPTY_STR_SET: ReadonlySet<string> = new Set();
 const EMPTY_OBJ_MAP: ReadonlyMap<string, unknown> = new Map();
 const EMPTY_COPY_TRAINS = new Map<string, { stacks: string[]; pieces: string[] }>();
@@ -207,9 +208,9 @@ const trackKey = (t: Track): string =>
 interface TrackEntry { track: Track; samples: SampleModel[] }
 interface BeatTrackGroup {
   byKey: Map<string, TrackEntry>;
-  byCfgSig: Map<string, { entries: TrackEntry[]; samples: SampleModel[] }>;
-  rotated: Set<string>
+  byCfgSig: Map<string, { entries: TrackEntry[]; samples: SampleModel[] }>
 }
+interface Start { pose: Vec3; rotation?: number[]; pivot?: number[] }
 interface ShownEntry {
   parts: ReadonlySet<string>;
   standIns?: readonly string[] | undefined;
@@ -220,6 +221,7 @@ interface CachedBeat {
   cfgSig: { entries: TrackEntry[]; samples: SampleModel[] } | null;
   offsets: [string, Vec3][];
   movers: ReadonlySet<string>;
+  turns: ReadonlyMap<string, BeatTurn>;
   timeline: string[]
 }
 type OrderKey = readonly [number, number, number, number];
@@ -322,13 +324,12 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   const tracksByStep = new Map<string, Track[]>();
   const beatGroups = new Map<string, BeatTrackGroup>();
   const calloutsByStep = new Map<string, Map<string, { id: string; name: string; members: Set<string> }>>();
-  const beatGroup = (beatKey: string): BeatTrackGroup => into(beatGroups, beatKey, () => ({ byKey: new Map(), byCfgSig: new Map(), rotated: new Set() }));
+  const beatGroup = (beatKey: string): BeatTrackGroup => into(beatGroups, beatKey, () => ({ byKey: new Map(), byCfgSig: new Map() }));
   const recordTracks = (beatKey: string, sm: SampleModel, own: Track[]): { entries: TrackEntry[]; cfgSig: { entries: TrackEntry[]; samples: SampleModel[] } | null } => {
     if (!own.length) return { entries: [], cfgSig: null };
     const group = beatGroup(beatKey);
     const entries: TrackEntry[] = [], keys: string[] = [];
     for (const t of own) {
-      if (t.channel === 'rotation') group.rotated.add(t.target);
       const k = trackKey(t);
       keys.push(k);
       let entry = group.byKey.get(k);
@@ -348,21 +349,15 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   const misordered: Problem[] = [];
   const beatShape = new Map<string, { continues: boolean }>();
   const plannedRows = new Map<string, Map<SampleModel, { movers: ReadonlySet<string>; continues: boolean }>>();
-  const stageEntry = new Map<string, { visible: Set<string>; pose: Map<string, Vec3> }>();
-  const silentReveals = new Map<string, Map<string, Vec3>>();
   const stageEntryBits = new Map<string, BitBuilder>();
   const stageEntryExtras = new Map<string, Set<string>>();
   const stageSeededBits = new Map<string, BitBuilder>();
   const stageEntryStarts = new Map<string, Map<SampleModel, ReadonlySet<string>>>();
-  const stageHasNonZero = new Map<string, Set<string>>();
-  const stageSilentOrder = new Map<string, Map<string, OrderKey>>();
-  const stageEntryOrder = new Map<string, Map<string, OrderKey>>();
+  const offSeat = new Map<string, Set<string>>();
+  const startOrder = new Map<string, Map<string, OrderKey>>();
   const table = occTable(model.project);
   const stageSeededOf = (stageId: string): BitBuilder => into(stageSeededBits, stageId, () => new BitBuilder(undefined, table));
-  const recordOrder = (map: Map<string, Map<string, OrderKey>>, stageId: string, pk: string, order: OrderKey): void => {
-    const m = into(map, stageId, () => new Map());
-    if (!m.has(pk)) m.set(pk, order);
-  };
+  const recordOrder = (stageId: string, pk: string, order: OrderKey): void => { into(into(startOrder, stageId, () => new Map()), pk, () => order); };
   const appearing = new Map<string, Map<string, string>>();
   const stepSamples = stepAdmission(model);
   const motion = new Map<string, Map<SampleModel, string[]>>();
@@ -372,23 +367,24 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   const setsByStep = scenes.sets;
   const faces = groundFacesOf(model);
   const physicalRests = restFaces(graph, model.chapterOf);
-  const firstPoses = new Map<string, Map<string, Map<SampleModel, Vec3>>>();
-  const entryPoses = new Map<string, Map<string, Map<SampleModel, Vec3>>>();
+  const starts = new Map<string, Map<string, Map<SampleModel, Start>>>();
   const partOfPose = new Map<string, string>();
+  const startsOf = (stage: string, pk: string): Map<SampleModel, Start> => into(into(starts, stage, () => new Map()), pk, () => new Map());
   const seedInitial = (sm: SampleModel, stage: string, part: string, pose: Vec3, order: OrderKey, fromEntry = false): void => {
     if (!fromEntry && stageEntryStarts.get(stage)?.get(sm)?.has(part)) return;
     const pk = poseKey(part, sm);
     partOfPose.set(pk, part);
-    const requirements = into(into(firstPoses, stage, () => new Map()), pk, () => new Map());
+    const requirements = startsOf(stage, pk);
     if (requirements.has(sm)) return;
-    requirements.set(sm, pose);
-    if (!isZero(pose, 1e-6)) addTo(stageHasNonZero, stage, part);
-    const staged = into(silentReveals, stage, () => new Map());
-    if (!staged.has(pk)) {
-      staged.set(pk, pose);
-      recordOrder(stageSilentOrder, stage, pk, order);
-    }
+    requirements.set(sm, isZero(pose, 1e-6) ? AT_SEAT : { pose });
+    if (!isZero(pose, 1e-6)) addTo(offSeat, stage, part);
+    recordOrder(stage, pk, order);
     if (!conditionParts.has(part)) stageSeededOf(stage).add(part);
+  };
+  const seedTurn = (sm: SampleModel, stage: string, part: string, { turn, shift }: NonNullable<BeatTurn['start']>): void => {
+    const own = startsOf(stage, poseKey(part, sm)), pose = own.get(sm)?.pose ?? ZERO3;
+    own.set(sm, { pose: add(pose, shift), rotation: matrixQuaternion(turn.matrix), pivot: [...turn.pivot] });
+    addTo(offSeat, stage, part);
   };
 
   const teachingByJoin = new Map<string, Teaching | undefined>(), batchIdxByJoin = new Map<string, Map<number, number>>(), stepsByJoin = new Map<string, GuideStep[]>();
@@ -493,7 +489,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     const sighted = new BitBuilder(undefined, table);
     const hasOffset = new BitBuilder(undefined, table);
     const offset = new Map<string, Vec3>();
-    const held = new Map<string, { angle: number; op: Operation }>();
+    const playedTurns = new Map<string, Map<string, FrameRotation | undefined>>();
     const installedRank = new Map<string, number>();
     const fixtureRank = new Map<string, number>();
     for (const id of fixtureWalk) for (const i of sm.nodes.get(id)?.instances ?? []) for (const p of i.startParts) if (sm.sample.occIds.has(p) && !fixtureRank.has(p)) fixtureRank.set(p, fixtureRank.size);
@@ -556,6 +552,14 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     };
     for (const stage of stages) {
       let admitted = false;
+      const seen = new BitBuilder(undefined, table), turned = new Map<string, FrameRotation>();
+      const keepTurns = (turns: ReadonlyMap<string, BeatTurn>, shown: ReadonlySet<string>): void => {
+        for (const [p, { start, turn }] of turns) {
+          if (start) seedTurn(sm, stage.id, p, start);
+          if (turn) turned.set(p, turn); else turned.delete(p);
+        }
+        seen.addAll(shown);
+      };
       stage.steps.forEach((step, index) => {
         const state = sm.states.get(step.key);
         const join = byId.get(step.join);
@@ -634,17 +638,9 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         let localRanks: Map<string, number> | null = null;
         const rankOf = (p: string): number => installedRank.get(p) ?? (fixtureRank.has(p) ? 1_000_000 + (fixtureRank.get(p) as number) : 2_000_000 + ((localRanks ??= localRankOf(state)).get(p) ?? 1_000_000));
         if (index === 0 && entering) {
-          const entry = into(stageEntry, stage.id, () => ({ visible: new Set<string>(), pose: new Map<string, Vec3>() }));
           const seedEntryPart = (p: string): void => {
             if (!state.start.has(p)) return;
-            const off = getOffset(p), ord: OrderKey = [smIdx, index, -1, rankOf(p)];
-            seedInitial(sm, stage.id, p, off, ord, true);
-            if (!isZero(off, 1e-6)) {
-              const pk = poseKey(p, sm);
-              if (!entry.pose.has(pk)) recordOrder(stageEntryOrder, stage.id, pk, ord);
-              entry.pose.set(pk, off);
-              into(into(entryPoses, stage.id, () => new Map()), p, () => new Map()).set(sm, off);
-            }
+            seedInitial(sm, stage.id, p, getOffset(p), [smIdx, index, -1, rankOf(p)], true);
           };
           for (const p of offset.keys()) seedEntryPart(p);
           if (conditionParts.size) for (const p of conditionParts) if (!offset.has(p)) seedEntryPart(p);
@@ -653,11 +649,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
             if (conditionParts.has(p)) return false;
             const pk = key(p);
             partOfPose.set(pk, p);
-            const staged = into(silentReveals, stage.id, () => new Map());
-            if (!staged.has(pk)) {
-              staged.set(pk, ZERO3);
-              recordOrder(stageSilentOrder, stage.id, pk, [smIdx, index, -1, rankOf(p)]);
-            }
+            recordOrder(stage.id, pk, [smIdx, index, -1, rankOf(p)]);
             return true;
           };
           if (state.start instanceof PartSet && state.start.table === seeded.table) seeded.addWhere(state.start, addZeroSilent);
@@ -698,6 +690,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         for (const r of state.represented ?? []) for (const copy of r.copies) for (const p of copy) setOffset(p, after?.get(p) ?? sm.initialPose(p));
         if (state.active) for (const member of startExtras.values()) if (member.kind === 'generated') into(contextSteps, step.key, () => ({ stage: stage.id, join: member.join, samples: [] })).samples.push(sm);
         const beats = state.plan;
+        const standing = { shown: (p: string) => seen.has(p), at: getOffset, turned, done: into(playedTurns, step.join, () => new Map<string, FrameRotation | undefined>()) };
         const updateInstalled = (): void => {
           if (!state.bench) {
             const addInst = (p: string): void => {
@@ -721,9 +714,11 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           const ex = startExtras.size ? [...startExtras.keys()] : undefined;
           into(shownByStep, step.key, () => new Map()).set(sm, { parts: startParts, ...(si?.length ? { standIns: si } : {}), ...(ex ? { extras: ex } : {}) });
           for (const p of sm.nodes.get(step.join)?.worked?.get(state.played?.id ?? '') ?? []) if (state.start.has(p)) addTo(subjectByStep, step.key, key(p));
-          const tracks: Track[] = [];
-          applyWorkingFrameTracks(tracks, sm, step.join, beats, 0, state.start, step.key, beatMs);
-          recordTracks(step.key, sm, tracks);
+          if (!waiting) {
+            const tracks: Track[] = [];
+            keepTurns(applyWorkingFrameTracks(tracks, sm, step.join, beats, 0, state.start, step.key, beatMs, standing), state.start);
+            recordTracks(step.key, sm, tracks);
+          }
           updateInstalled();
           return;
         }
@@ -736,20 +731,10 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         const allowMag = stepPres.teaching?.magazine !== false;
         const batchIdxOf = batchIdxByJoin.get(step.join);
         const rotBefore = sm.rotationsBefore?.get(step.join);
-        const nonIdBefore = nonIdentityRotations(rotBefore);
-        let stepHasHinge = false, stepHasNonIdOpRot = false;
-        for (const bt of beats) for (const mv of bt.moves) for (const o of mv.ops) {
-          if (o.hinge) stepHasHinge = true;
-          if (o.rotations?.size && !stepHasNonIdOpRot) for (const p of o.movers) {
-            const r = o.rotations.get(p);
-            if (r && !sameRotation(r, undefined)) {
-              stepHasNonIdOpRot = true;
-              break;
-            }
-          }
-        }
+        const stepHasHinge = beats.some(bt => bt.moves.some(mv => mv.ops.some(o => o.hinge)));
+        const stepHasNonIdOpRot = beats.some(bt => bt.moves.some(mv => mv.ops.some(o => o.rotations?.size && o.movers.some(p => !sameTransform(o.rotations?.get(p))))));
         const beatExtras = startExtras.size ? [...startExtras.values()].filter(m => m.kind !== 'occurrence').map(m => m.target) : undefined;
-        const joined = new Set<string>(), stepTurned = new Map<string, FrameRotation | undefined>();
+        const joined = new Set<string>();
         beats.forEach((beat, b) => {
           const beatKey = beatKeyOf(step.key, rows[b] as number);
           const visible = state.beats[b] as ReadonlySet<string>;
@@ -798,37 +783,26 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
             into(shownByStep, beatKey, () => new Map()).set(sm, { parts: visible, ...(si?.length ? { standIns: si } : {}), ...(beatExtras?.length ? { extras: beatExtras } : {}) });
           }
           if ((rows[b] as number) > 0) into(beatShape, beatKey, () => ({ continues: beat.continues }));
-          const group = beatGroup(beatKey);
-          for (const mv of beat.moves) for (const o of mv.ops) if (o.phases[mv.phase]) for (const p of o.movers) stepTurned.set(p, o.rotations?.get(p));
+          for (const mv of beat.moves) for (const o of mv.ops) {
+            const ph = o.phases[mv.phase];
+            if (ph) for (const p of o.movers) standing.done.set(p, rotationAt(o, p, ph.to));
+          }
           let cacheKey: string | null = null;
-          if (held.size === 0 && !stepHasHinge && (!stepHasNonIdOpRot || beats.length === 1)) {
+          if (!stepHasHinge && (!stepHasNonIdOpRot || beats.length === 1)) {
             const parts: string[] = [beatKey, beat.kind, beat.slot ? `${beat.slot.batch},${beat.slot.segment},${beat.slot.phase},${beat.slot.whole ? 1 : 0}` : ''];
-            if (nonIdBefore.size) for (const [p, r] of nonIdBefore) if (visible.has(p)) parts.push(`nb:${p}:${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}:${(before?.get(p) ?? sm.initialPose(p)).join(',')}`);
-            if (group.rotated.size) for (const target of group.rotated) if (target.startsWith('occ|')) {
-              const p = target.slice(4);
-              if (!visible.has(p)) continue;
-              const r = stepTurned.has(p) ? stepTurned.get(p) : rotBefore?.get(p);
-              if (r) parts.push(`gr:${p}:${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}`);
-            }
+            const turnSig = (p: string, r: FrameRotation | undefined): string => `${p}:${r ? `${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}` : ''}:${seen.has(p) ? rotSigOf(turned.get(p) ?? UPRIGHT) : ''}`;
+            for (const p of new Set([...displacedBefore(sm, step.join), ...displaced(standing.done), ...turned.keys()])) if (visible.has(p)) parts.push(`nb:${turnSig(p, standing.done.has(p) ? standing.done.get(p) : rotBefore?.get(p))}:${getOffset(p).join(',')}`);
             for (const move of beat.moves) {
               parts.push(`m:${move.kind}:${move.input}:${move.phase}:${move.at ?? ''}:${move.train ?? ''}`);
               const hasUnitLike = move.ops.some(o => o.kind === 'unit' || o.kind === 'actuate' || o.kind === 'push');
               for (const op of move.ops) {
                 const ph = op.phases[move.phase] as Phase;
                 const unitLabel = op.unit && hasUnitLike ? (bodyName(sm, op.unit, step.join, model.walk) ?? '') : '';
-                let activeRot = '';
-                if (op.rotations?.size || rotBefore?.size) {
-                  const ar: string[] = [];
-                  for (const p of op.movers) {
-                    const r = op.rotations?.get(p) ?? (stepTurned.has(p) ? stepTurned.get(p) : rotBefore?.get(p));
-                    if (r) ar.push(`${p}:${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}`);
-                  }
-                  if (ar.length) activeRot = ar.join(';');
-                }
+                const activeRot = op.rotations?.size ? op.movers.map(p => turnSig(p, op.rotations?.get(p))).join(';') : '';
                 parts.push(`${op.key}\x01${op.join}\x01${op.input}\x01${op.sub}\x01${op.kind}\x01${op.screw ? 1 : 0}\x01${op.returns ? 1 : 0}\x01${op.phases.length}\x01${op.frame.join(',')}\x01${unitLabel}\x01${op.movers.join(',')}\x01${op.stack ? `${op.stack.screw}|${op.stack.order.join(',')}|${op.stack.unstaged?.join(',') ?? ''}` : ''}\x01${ph.kind}|${ph.from.offset.join(',')}|${ph.to.offset.join(',')}|${ph.from.angle}|${ph.to.angle}|${ph.from.fromStart?.join(',') ?? ''}|${ph.to.fromStart?.join(',') ?? ''}|${ph.screwIn ? 1 : 0}\x01${activeRot}`);
               }
             }
-            cacheKey = parts.join('\x02');
+            cacheKey = crypto.createHash('sha1').update(parts.join('\x02')).digest('base64');
           }
           const cached = cacheKey !== null ? beatCache.get(cacheKey) : undefined;
           if (cached) {
@@ -838,6 +812,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
             if (cached.cfgSig) cached.cfgSig.samples.push(sm);
             into(motion, beatKey, () => new Map()).set(sm, cached.timeline);
             for (const p of cached.movers) joined.add(p);
+            keepTurns(cached.turns, visible);
             return;
           }
           const beatMovers = new Set<string>(), beatOffsets: [string, Vec3][] = [];
@@ -847,7 +822,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           }
           recordPlanned(beatKey, beatMovers, beat.continues);
           const tracks: Track[] = [];
-          const turning = new Set<string>();
           const trains = beat.kind === 'magazine' && trainsAgree(step.key) ? copyTrainsOf(beat) : EMPTY_COPY_TRAINS;
           const addCallout = (kind: string, idx: number, movers: readonly string[]): void => {
             const k = `${kind}:${idx}`, name = idx >= 0 ? labelsOf[k] : undefined;
@@ -925,18 +899,16 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                   const stagger = timing.behaviors?.['staggerMs'];
                   const behaviors = stagger !== undefined || isFeed ? { ...(stagger !== undefined ? { staggerMs: stagger } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
                   tracks.push({ ...rotationTrack(`r_${beatKey}_${p}${suffix}`, p, op, ph.from.angle, ph.to.angle, beatMs), startMs, set, ...(setName !== undefined ? { setName } : {}), slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
-                  turning.add(p);
-                  if (Math.abs(ph.to.angle) > 1e-9) held.set(p, { angle: ph.to.angle, op }); else held.delete(p);
                 }
               }
             }
           });
-          for (const [p, h] of held) if (!turning.has(p) && visible.has(p)) tracks.push(rotationTrack(`r_${beatKey}_${p}`, p, h.op, h.angle, h.angle, beatMs));
-          applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, 0, group.rotated);
+          const turns = applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, standing);
+          keepTurns(turns, visible);
           const recorded = recordTracks(beatKey, sm, tracks);
           const timeline = beatTimeline(beat);
           into(motion, beatKey, () => new Map()).set(sm, timeline);
-          if (cacheKey !== null && held.size === 0 && !stepHasHinge) beatCache.set(cacheKey, { entries: recorded.entries, cfgSig: recorded.cfgSig, offsets: beatOffsets, movers: beatMovers, timeline });
+          if (cacheKey !== null) beatCache.set(cacheKey, { entries: recorded.entries, cfgSig: recorded.cfgSig, offsets: beatOffsets, movers: beatMovers, turns, timeline });
         });
         forEachAdded(state.beats[beats.length - 1] as ReadonlySet<string>, state.finish, p => addTo(revealByStep, step.key, key(p)));
         updateInstalled();
@@ -944,46 +916,25 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     }
   }
 
-  const backfillStarts = (starts: ReadonlyMap<SampleModel, ReadonlySet<string>> | undefined, part: string, existing: Map<SampleModel, Vec3> | undefined): Map<SampleModel, Vec3> | undefined => {
-    if (!starts?.size) return existing;
-    if (!existing) {
-      const built = new Map<SampleModel, Vec3>();
-      for (const sm of samples) if (starts.get(sm)?.has(part)) built.set(sm, ZERO3);
-      return built.size ? built : undefined;
-    }
-    let extra = false;
-    for (const [sm, start] of starts) if (start.has(part) && !existing.has(sm)) {
-      extra = true;
-      break;
-    }
-    if (!extra) return existing;
-    const merged = new Map<SampleModel, Vec3>();
-    for (const sm of samples) {
-      const ex = existing.get(sm);
-      if (ex !== undefined) merged.set(sm, ex);
-      else if (starts.get(sm)?.has(part)) merged.set(sm, ZERO3);
-    }
-    return merged;
-  };
-  for (const [stageId, nonZeroParts] of stageHasNonZero) {
-    const starts = stageEntryStarts.get(stageId), partsMap = firstPoses.get(stageId);
-    if (!starts?.size || !partsMap) continue;
-    for (const part of nonZeroParts) if (!conditionParts.has(part)) {
-      const pk = key(part);
-      const reqs = partsMap.get(pk);
-      const merged = reqs ? backfillStarts(starts, part, reqs) : undefined;
-      if (merged && merged !== reqs) partsMap.set(pk, merged);
-    }
+  const beatKeys = (step: GuideStep): string[] => Array.from({ length: beatsOfStep.get(step.key) ?? 1 }, (_, b) => beatKeyOf(step.key, b));
+  const turnRows = new Map<string, Map<SampleModel, string[]>>();
+  for (const stage of stages) for (const row of stage.steps.flatMap(beatKeys)) for (const { track, samples: turning } of beatGroups.get(row)?.byKey.values() ?? []) if (track.channel === 'rotation') {
+    const part = partOfPose.get(track.target);
+    if (part === undefined) continue;
+    addTo(offSeat, stage.id, part);
+    const rows = into(turnRows, `${stage.id}\0${part}`, () => new Map());
+    for (const sm of turning) pushTo(rows, sm, row);
   }
-  for (const stage of stages) {
-    const sr = silentReveals.get(stage.id);
-    const so = stageSilentOrder.get(stage.id);
-    const fp = firstPoses.get(stage.id);
-    const se = stageEntry.get(stage.id);
-    const eo = stageEntryOrder.get(stage.id);
-    if (sr && so) sortMapByOrder(sr, so);
-    if (fp && so) sortMapByOrder(fp, so);
-    if (se && eo) sortMapByOrder(se.pose, eo);
+  const seatedToo = (stageId: string, part: string): Map<SampleModel, Start> => {
+    const own = startsOf(stageId, key(part));
+    for (const [sm, start] of stageEntryStarts.get(stageId) ?? []) if (start.has(part) && !own.has(sm)) own.set(sm, AT_SEAT);
+    return own;
+  };
+  for (const [stageId, parts] of offSeat) for (const part of parts) if (!conditionParts.has(part)) seatedToo(stageId, part);
+  for (const [stageId, order] of startOrder) {
+    sortMapByOrder(order, order);
+    const own = starts.get(stageId);
+    if (own) sortMapByOrder(own, order);
   }
 
   {
@@ -1007,11 +958,11 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         addSource(part, byValue);
       }
     }
-    for (const parts of firstPoses.values()) for (const [k, poses] of parts) {
+    for (const [stageId, parts] of starts) for (const [k, own] of parts) {
       const part = partOfPose.get(k);
-      if (!part || poses.size < 2) continue;
-      const byValue = new Map<string, SampleModel[]>();
-      for (const [sm, pose] of poses) pushTo(byValue, JSON.stringify(r3(pose)), sm);
+      if (!part || own.size < 2) continue;
+      const rows = turnRows.get(`${stageId}\0${part}`), byValue = new Map<string, SampleModel[]>();
+      for (const [sm, start] of own) pushTo(byValue, JSON.stringify([r3(start.pose), start.rotation, start.pivot, rows?.get(sm)]), sm);
       addSource(part, byValue);
     }
     const smIndex = new Map<SampleModel, number>(samples.map((sm, i) => [sm, i]));
@@ -1026,28 +977,24 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       divergentAxes.set(part, chosen);
       scopedParts.set(key(part), part);
       const plainKey = key(part);
-      for (const stage of stages) {
-        const parts = firstPoses.get(stage.id);
-        const poses = backfillStarts(stageEntryStarts.get(stage.id), part, parts?.get(plainKey));
-        if (!poses) continue;
-        parts?.delete(plainKey);
-        const dstParts = parts ?? into(firstPoses, stage.id, () => new Map());
-        const staged = silentReveals.get(stage.id);
-        const wasStaged = !!staged?.delete(plainKey);
-        for (const [sm, pose] of poses) {
+      for (const [stageId, order] of startOrder) {
+        const at = order.get(plainKey);
+        if (!at) continue;
+        const own = seatedToo(stageId, part);
+        starts.get(stageId)?.delete(plainKey);
+        order.delete(plainKey);
+        for (const [sm, start] of own) {
           const pk = poseKey(part, sm);
-          into(dstParts, pk, () => new Map()).set(sm, pose);
-          if (wasStaged && !staged?.has(pk)) staged?.set(pk, pose);
+          startsOf(stageId, pk).set(sm, start);
+          order.set(pk, at);
         }
       }
-      for (const [stage, entry] of stageEntry) if (entry.pose.delete(plainKey)) for (const [sm, off] of entryPoses.get(stage)?.get(part) ?? []) entry.pose.set(poseKey(part, sm), off);
     }
   }
 
   const errors: Problem[] = [...jumps, ...misordered], untitled: Problem[] = [];
   const stepPlays = (beatKey: string): boolean => (motion.get(beatKey)?.size ?? 0) > 0 || stepSamples.has(beatKey);
-  const beatKeys = (step: GuideStep): string[] => Array.from({ length: beatsOfStep.get(step.key) ?? 1 }, (_, b) => beatKeyOf(step.key, b));
-  errors.push(...initialPoseCollisions(firstPoses), ...uncheckedPlayback(model, samples, (step, m) => beatKeys(step).map(k => motion.get(k)?.get(m))));
+  errors.push(...initialPoseCollisions(starts), ...uncheckedPlayback(model, samples, (step, m) => beatKeys(step).map(k => motion.get(k)?.get(m))));
 
   for (const [stepKey, group] of beatGroups) {
     const tracks: Track[] = [];
@@ -1207,14 +1154,16 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   const ownExtras = new Map<SampleModel, Set<string>>();
   for (const shown of shownByStep.values()) for (const [sm, entry] of shown) for (const target of entry.extras ?? []) if (!target.startsWith('occ|')) addTo(ownExtras, sm, target);
   for (const stage of stages) {
-    const entry = stageEntry.get(stage.id) ?? { visible: new Set<string>(), pose: new Map<string, Vec3>() };
-    for (const p of stageEntryBits.get(stage.id) ?? []) entry.visible.add(key(p));
-    for (const t of stageEntryExtras.get(stage.id) ?? []) entry.visible.add(t);
-    const pose: Record<string, number[]> = {};
-    for (const [k, v] of entry.pose) if (!k.startsWith('tmpdup|')) pose[k] = r3(v);
-    for (const [k, v] of silentReveals.get(stage.id) ?? []) if (!(k in pose) && !k.startsWith('tmpdup|')) pose[k] = r3(v);
+    const entryVisible = new Set([...[...stageEntryBits.get(stage.id) ?? []].map(key), ...stageEntryExtras.get(stage.id) ?? []]);
+    const initial: Record<'pose' | 'rotation' | 'rotationPivot', Record<string, number[]>> = { pose: {}, rotation: {}, rotationPivot: {} };
+    for (const k of startOrder.get(stage.id)?.keys() ?? []) if (!k.startsWith('tmpdup|')) {
+      const { pose, rotation, pivot } = starts.get(stage.id)?.get(k)?.values().next().value ?? AT_SEAT;
+      initial.pose[k] = r3(pose);
+      if (rotation) initial.rotation[k] = rotation;
+      if (pivot) initial.rotationPivot[k] = pivot;
+    }
     const segments: Json[] = [];
-    const onScreen = new Set(entry.visible);
+    const onScreen = new Set(entryVisible);
     const settleVisibility = (row: string, step: GuideStep, reveal: string[], hide: string[]): void => {
       const now = new BitBuilder(undefined, table), later = new BitBuilder(undefined, table), own = new BitBuilder(undefined, table);
       const nowExtras = new Set<string>(), laterExtras = new Set<string>(), extras = new Set<string>();
@@ -1249,16 +1198,14 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       hide.sort();
     };
     const waitsAtItsStart = (k: string, own: readonly Track[]): boolean => {
-      if (entry.visible.has(k)) return false;
+      if (entryVisible.has(k) || initial.rotation[k]) return false;
       for (const seg of segments) {
         const seen = [((seg['bridgeBefore'] as Json)['visibility'] as Json)['reveal'], (seg['visibility'] as Json)['reveal']] as string[][];
         if (seen.some(list => list.includes(k)) || (seg['tracks'] as Track[]).some(t => t.target === k)) return false;
       }
-      const first = (channel: Track['channel']) => own.filter(t => t.target === k && t.channel === channel).sort((a, b) => a.startMs - b.startMs)[0];
-      const at = pose[k] ?? [0, 0, 0];
-      const moved = first('translation');
-      const turned = first('rotation');
-      return (!moved || !moved.from.some((v, i) => Math.abs(v - (at[i] ?? 0)) > 1e-6)) && (!turned || turned.from.slice(0, 3).every(v => Math.abs(v) <= 1e-6));
+      const at = initial.pose[k] ?? [0, 0, 0];
+      const moved = own.filter(t => t.target === k && t.channel === 'translation').sort((a, b) => a.startMs - b.startMs)[0];
+      return !moved || !moved.from.some((v, i) => Math.abs(v - (at[i] ?? 0)) > 1e-6);
     };
     for (const step of stage.steps) {
       const join = byId.get(step.join) as Join;
@@ -1385,7 +1332,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     }
     const copies = [...(patternsByStage.get(stage.steps[0]?.key ?? '')?.values() ?? [])];
     const standIns = new Map<string, { step: string; at: number[] }>();
-    const now = new Map(Object.entries(pose));
+    const now = new Map(Object.entries(initial.pose));
     for (const seg of segments) {
       for (const t of [...(((seg['bridgeBefore'] as Json)['visibility'] as Json)['reveal'] as string[]), ...((seg['tracks'] as Track[]).map(t => t.target))]) {
         if (toolSources.has(t) && !standIns.has(t)) standIns.set(t, { step: String(seg['stepKey']), at: now.get(toolSources.get(t) ?? '') ?? [0, 0, 0] });
@@ -1409,12 +1356,12 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       }
       copies.push({ id, sourceTarget, createdAtStepKey: step, copies: 1, offset: offset as Vec3, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set([sourceTarget]), standsFor: new Set() });
     }
-    errors.push(...stageCopyProblems(stage.label, entry.visible, toolSources, copies));
+    errors.push(...stageCopyProblems(stage.label, entryVisible, toolSources, copies));
     const narration = copies.map(narrationCopyRecord);
     for (const pt of copies) if (pt.layout) copyLayouts.push({ stage: stage.id, id: pt.id, step: pt.createdAtStepKey, copies: pt.copies, layout: pt.layout, grid: { offset: pt.offset, rowOffset: pt.rowOffset, columns: pt.columns } });
     stageTimelines[stage.id] = {
       version: 1, id: stage.id, label: stage.label,
-      initial: { visible: [...entry.visible].sort(), pose, rotation: {}, rotationPivot: {} }, segments,
+      initial: { visible: [...entryVisible].sort(), ...initial }, segments,
       ...(narration.length ? { narrationDuplicates: narration } : {}),
       ...(smartRecords.get(stage.id)?.length ? { smartObjects: smartRecords.get(stage.id) } : {}),
     };
@@ -1444,7 +1391,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     seq: {
       subassembly: graph.presentation.title ?? model.project.projectId, unit: 'mm', steps, groups, roleGroup,
       ...(carts.length ? { carts } : {}), timelineVersion: 1, stageOrder: stages.map(s => s.id), stageTimelines,
-      authority: { version: 1, authoring: 'sequence' }, ...(graph.covers ? { covers: graph.covers.map(entry => ({ ...entry })) } : {}),
+      authority: { version: 1, authoring: 'sequence', joinGraphRev: graph.rev, stages: Object.fromEntries(stages.map(s => [s.id, { joinGraphRev: graph.rev }])) }, ...(graph.covers ? { covers: graph.covers.map(entry => ({ ...entry })) } : {}),
     },
   };
   const copyViews = opts.layoutCopies === false ? {} : layoutCopyGrids(doc, copyLayouts, opts.copyViews);
@@ -1460,12 +1407,12 @@ function lintRowOrder(misordered: Problem[], step: GuideStep, sm: SampleModel, r
   if (back > 0 && !misordered.some(p => p.join === step.join && p.sample === sm.sample.label)) misordered.push({ code: 'BATCH_ROW_ADMISSION', join: step.join, sample: sm.sample.label, message: `${step.key} would lay ${sm.sample.label}'s beat ${back + 1} on row ${(rows[back] ?? 0) + 1}, at or before its beat ${back} on row ${(rows[back - 1] ?? 0) + 1}, out of the order it was checked in: a beat would be dropped or replayed`, alternatives: ['teach the batches of a concurrent group with no other input between them', 'give the input between them a batch of its own outside the group'] });
 }
 
-function initialPoseCollisions(firstPoses: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<SampleModel, Vec3>>>): Problem[] {
+function initialPoseCollisions(starts: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<SampleModel, Start>>>): Problem[] {
   const out: Problem[] = [];
-  for (const [stage, parts] of firstPoses) for (const [part, requirements] of parts) {
+  for (const [stage, parts] of starts) for (const [part, requirements] of parts) {
     const values = [...requirements].sort(([a], [b]) => a.sample.key.localeCompare(b.sample.key));
     const first = values[0];
-    if (first && values.some(([, pose]) => !isZero(sub(pose, first[1]), 1e-6))) out.push({ code: 'INITIAL_POSE_COLLISION', subject: part, message: `${part} needs different initial poses in ${stage} for ${values.map(([sm]) => sm.sample.label).join(', ')}: one chapter cannot play both`, alternatives: ['use distinct occurrences or chapters for different teaching poses'] });
+    if (first && values.some(([, { pose, rotation, pivot }]) => !isZero(sub(pose, first[1].pose), 1e-6) || JSON.stringify([rotation, pivot]) !== JSON.stringify([first[1].rotation, first[1].pivot]))) out.push({ code: 'INITIAL_POSE_COLLISION', subject: part, message: `${part} needs different initial poses in ${stage} for ${values.map(([sm]) => sm.sample.label).join(', ')}: one chapter cannot play both`, alternatives: ['use distinct occurrences or chapters for different teaching poses'] });
   }
   return out;
 }

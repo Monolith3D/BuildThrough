@@ -1,14 +1,4 @@
-interface SlotTrack {
-  channel?: unknown;
-  target?: unknown;
-  startMs?: unknown;
-  durationMs?: unknown;
-  from?: unknown;
-  to?: unknown;
-  mid?: unknown;
-  pivot?: unknown;
-  pivotFrame?: unknown;
-}
+interface SlotTrack { startMs?: unknown; durationMs?: unknown }
 export interface SlotExtent { lo: number; hi: number }
 interface SlotPartTiming {
   start?: unknown;
@@ -20,20 +10,10 @@ interface SlotPartTiming {
 const finite = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 const trackStart = (track: SlotTrack) => Math.max(0, finite(track.startMs, 0));
 const trackEnd = (track: SlotTrack) => trackStart(track) + Math.max(1, finite(track.durationMs, 1));
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-export function trackChangesPlacement(track: SlotTrack, tracks: readonly SlotTrack[]): boolean {
-  if (!same(track.from, track.to) || (track.mid != null && !same(track.mid, track.from)) || trackStart(track) > 0) return true;
-  return tracks.some(other => other !== track && other.target === track.target && other.channel === track.channel
-    && (['from', 'to', 'mid', 'pivot', 'pivotFrame'] as const).some(key => !same(other[key], track[key])));
-}
-
-export const rotationChangesPlacement = (tracks: readonly SlotTrack[]): boolean =>
-  tracks.some(track => track.channel === 'rotation' && trackChangesPlacement(track, tracks));
 
 export function partMotionExtent(tracks: readonly SlotTrack[], start: number, duration: number): SlotExtent {
   let lo = start, hi = start + duration;
-  for (const track of tracks) if (trackChangesPlacement(track, tracks)) {
+  for (const track of tracks) {
     lo = Math.min(lo, trackStart(track));
     hi = Math.max(hi, trackEnd(track));
   }
