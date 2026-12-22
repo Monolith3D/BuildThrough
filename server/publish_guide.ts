@@ -280,7 +280,7 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
     return { id, label: String(seq.stageTimelines?.[id]?.label ?? id), ...(phase ? { phase } : {}), entry: entryOf.get(id) ?? list([]), ...(graph ? { graph: true as const } : {}) };
   }));
   return {
-    format: GUIDE_FORMAT, rev, ...(dataset ? { dataset } : {}), parts, lists, ...(shifts.length ? { shifts } : {}),
+    format: GUIDE_FORMAT, rev, ...(dataset ? { dataset } : {}), ...(seq.covers ? { covers: seq.covers } : {}), parts, lists, ...(shifts.length ? { shifts } : {}),
     atoms: groups.flatMap(group => { const name = usefulGroupName(group), keys = partsOf(group); return name && keys.length ? [[list(keys), name] as [number, string]] : []; }),
     hidden: groups.flatMap(group => group.cfgExclude || group.cfgExcludeTabs?.length ? [{ group: group.id, of: sorted(partsOf(group)), ...(group.cfgExclude ? {} : { tabs: group.cfgExcludeTabs ?? [] }) }] : []),
     ...(unlisted.length ? { unlisted: sorted(unlisted) } : {}), carts, copies,

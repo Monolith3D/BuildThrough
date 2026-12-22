@@ -98,6 +98,7 @@ export interface Guide {
   format: typeof GUIDE_FORMAT;
   rev: number;
   dataset?: string;
+  covers?: Record<string, string>[];
   parts: (string | [part: string, cells: Cells])[];
   lists: number[][];
   shifts?: Record<string, number>[];
@@ -217,9 +218,9 @@ export class BuildGuide {
     this.present = guide.parts.map(entry => typeof entry === 'string' ? (has(entry) ? entry : null) : has(entry[0]) && cellsSelected(entry[1], build.config) ? entry[0] : null);
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
-    const pages: BuildPage[] = [];
+    const pages: BuildPage[] = [], covered = !guide.covers || guide.covers.some(choices => Object.entries(choices).every(([axis, code]) => build.config[axis] === code));
     let before: GuidePage | undefined, chained = false;
-    for (const page of guide.pages) {
+    for (const page of covered ? guide.pages : []) {
       chained &&= page.follows === true && page.stage === before?.stage;
       if (plays(page)) { pages.push(new BuildPage(this, page, pages.length, chained)); chained = true; }
       before = page;

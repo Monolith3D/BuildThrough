@@ -29,6 +29,13 @@ test('a build gets only the pages that have something of it', () => {
   assert.deepEqual(open('all', ['frame']).pages.map(page => page.id), ['look'], 'without its parts a page is gone');
 });
 
+test('a guide that covers only some builds has no pages in the others', () => {
+  const covering = { ...guide, covers: [{ drive: 'front', size: 'small' }] }, pagesOf = (config: Record<string, string>) => new BuildGuide(covering, { config, has: () => true }).pages.length;
+  assert.ok(pagesOf({ drive: 'front', size: 'small' }) > 0);
+  assert.equal(pagesOf({ drive: 'front', size: 'large' }), 0);
+  assert.equal(pagesOf({}), 0);
+});
+
 test('one part that goes in two ways is two atoms, and the matrix cells pick one', () => {
   const front = open('front', ['frame', 'motor', 'long']).find('front'), all = open('all', ['frame', 'motor', 'long']).find('all');
   assert.deepEqual(front?.moves.map(({ parts, from }) => ({ parts, from })), [{ parts: ['motor'], from: [0, 0, 20] }]);
