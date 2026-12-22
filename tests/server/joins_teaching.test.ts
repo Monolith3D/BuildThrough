@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { beatsOf, checkPhases } from '../../server/joins/operations.ts';
-import type { Operation } from '../../server/joins/operations.ts';
+import { beatsOf, checkPhases, copyTrainsAgreement, createBeatPlanner, runLayout, stepRowLayout } from '../../server/joins/operations.ts';
+import type { Beat, Operation } from '../../server/joins/operations.ts';
 import { emptyGraph, normalizeJoin, normalizeTeaching } from '../../server/joins/model.ts';
+import type { Teaching } from '../../server/joins/model.ts';
 import { presentationProblems } from '../../server/joins/views.ts';
 import { must } from '../../server/checked.ts';
 
@@ -126,4 +127,128 @@ test('a batch of parts that each go in over two legs plays part by part in one d
   // A batch of one-leg parts still shares one staggered beat.
   const row = beatsOf([operation(0, 0, 'nut-a'), operation(1, 1, 'nut-b')], { batches: [[0, 1]] });
   assert.deepEqual(legs(row), [[['nut-a', 0], ['nut-b', 0]]]);
+});
+
+test('beat planner matches standalone runLayout and beatsOf across repeated shapes while bounding segment lookups', () => {
+  let segmentCalls = 0;
+  const segmentOf = (_join: string, input: number): number => {
+    segmentCalls++;
+    return input < 2 ? 0 : 1;
+  };
+  const teaching: Teaching = { batches: [[0, 1], [2, 3]], concurrent: [[0, 1]] };
+  const configs: Operation[][] = [
+    ...Array.from({ length: 4 }, (_, i) => [operation(0, 0, `z${i}`), operation(1, 1, `a${i}`), operation(2, 2, `c${i}`), operation(3, 3, `b${i}`)]),
+    ...Array.from({ length: 4 }, (_, i) => [operation(0, 0, `p${i}`), operation(2, 2, `q${i}`)]),
+  ];
+  const planner = createBeatPlanner(segmentOf);
+  const samplePlans = configs.map(ops => planner.sampleBeats(ops, teaching));
+  const stepPlans = planner.planStep(configs, teaching);
+  const plannerCalls = segmentCalls;
+
+  segmentCalls = 0;
+  const standaloneSample = configs.map(ops => beatsOf(ops, teaching, segmentOf));
+  const standaloneLayout = runLayout(configs, teaching, segmentOf);
+  const standaloneStep = configs.map(ops => beatsOf(ops, teaching, segmentOf, standaloneLayout));
+  const standaloneCalls = segmentCalls;
+
+  assert.deepEqual(samplePlans, standaloneSample);
+  assert.deepEqual(stepPlans, standaloneStep);
+  configs.forEach((ops, i) => {
+    assert.deepEqual(stepPlans[i]?.[0]?.workingSet, ops.map(op => op.movers[0]).sort(), 'workingSet uses each configuration own sorted movers');
+    for (const beat of stepPlans[i] ?? []) for (const move of beat.moves) for (const op of move.ops) assert.ok(ops.includes(op), 'remapped beats reference the configuration own operations');
+  });
+  assert.ok(plannerCalls < standaloneCalls / 3, `expected planner segment lookups (${plannerCalls}) to stay well below standalone (${standaloneCalls})`);
+});
+
+test('beat planner preserves multi-leg serial runLayout alignment with omitted parts and distinct mover identities', () => {
+  const teaching: Teaching = { batches: [[0, 1]] };
+  const configs: Operation[][] = [
+    [operation(0, 0, 'clip-a', 2), operation(1, 1, 'clip-b', 2)],
+    [operation(1, 1, 'clip-b', 2)],
+    [operation(0, 0, 'clip-a', 2), operation(1, 1, 'clip-c', 2)],
+    [operation(0, 0, 'clip-a', 2), operation(1, 1, 'clip-c', 2)],
+  ];
+  const planner = createBeatPlanner();
+  const planned = planner.planStep(configs, teaching);
+  const layout = runLayout(configs, teaching);
+  const expected = configs.map(ops => beatsOf(ops, teaching, undefined, layout));
+  assert.deepEqual(planned, expected);
+  assert.deepEqual(planned[1]?.map(b => b.moves.length), [0, 0, 1, 1], 'omitted leading multi-leg part keeps placeholder rows');
+  assert.deepEqual(planned[2]?.[0]?.workingSet, ['clip-a', 'clip-c']);
+  assert.notEqual(planned[2]?.[0], planned[3]?.[0], 'distinct configurations do not share mutable Beat objects');
+});
+
+test('direct scheduling helpers and planner isolate mutations without stale cache lifetime', () => {
+  const teaching: Teaching = { batches: [[0, 1]] };
+  const ops = [operation(0, 0, 'a'), operation(1, 1, 'b')];
+  assert.equal(beatsOf(ops, teaching).length, 1);
+  teaching.batches = [[0], [1]];
+  assert.equal(beatsOf(ops, teaching).length, 2, 'mutating teaching is observed immediately by direct beatsOf');
+  ops[1] = operation(1, 0, 'b');
+  assert.equal(beatsOf(ops, teaching).length, 1, 'mutating ops is observed immediately by direct beatsOf');
+
+  const planner = createBeatPlanner();
+  const shared = [operation(0, 0, 'x'), operation(1, 1, 'y')];
+  const [first, second] = planner.planStep([shared, shared], { batches: [[0], [1]] });
+  const firstBeat = must(first?.[0], 'first beat');
+  const secondBeat = must(second?.[0], 'second beat');
+  firstBeat.continues = true;
+  assert.equal(secondBeat.continues, false, 'mutating one configuration plan never mutates a sibling');
+
+  const plan: Beat[] = beatsOf([operation(0, 0, 'x'), operation(1, 1, 'y')], { batches: [[0], [1]] });
+  assert.deepEqual(stepRowLayout([plan], { batches: [[0], [1]] }).rowsOf(plan), [0, 1]);
+  must(plan[0], 'beat 0').slot = { batch: 1, segment: 0, phase: 0 };
+  must(plan[1], 'beat 1').slot = { batch: 0, segment: 0, phase: 0 };
+  assert.deepEqual(stepRowLayout([plan], { batches: [[0], [1]] }).rowsOf(plan), [1, 0], 'stepRowLayout reads live beat slots');
+
+  const magOp = (input: number, part: string, order: string[]): Operation => {
+    const op = operation(input, input, part);
+    op.stack = { screw: `pin${input}`, order };
+    return op;
+  };
+  const makeMag = (order0: string[], order1: string[]): Beat[] => beatsOf([magOp(0, 'washer', order0), magOp(1, 'washer', order1)], { batches: [[0, 1]] });
+  assert.equal(copyTrainsAgreement([makeMag(['washer'], ['washer']), makeMag(['washer', 'shim'], ['washer'])]), false);
+});
+
+test('separate implicit batches can split an authored continuation across segments', () => {
+  const planner = createBeatPlanner((_join, input) => input);
+  const rows = [[operation(0, 0, 'base'), operation(1, 1, 'cover')]];
+  const explicit = { batches: [[0], [1]] };
+  const current = planner.planStep(rows, explicit);
+  const authored = planner.planAuthoredIfChanged(rows, current, undefined, explicit);
+  assert.deepEqual(current[0]?.map(beat => beat.continues), [false, false]);
+  assert.deepEqual(authored?.[0]?.map(beat => beat.continues), [false, true]);
+});
+
+test('planAuthoredIfChanged detects stateOnly, magazine-off stack, non-singleton, and skips benign singleton batches', () => {
+  const planner = createBeatPlanner();
+  const unscrewA = { ...operation(0, 0, 'bolt-a'), kind: 'unscrew' as const };
+  const unscrewB = { ...operation(1, 1, 'bolt-b'), kind: 'unscrew' as const };
+  const unscrewEffective: Teaching = { batches: [[0], [1]] };
+  const unscrewCurrent = planner.planStep([[unscrewA, unscrewB]], unscrewEffective);
+  const unscrewAuthored = planner.planAuthoredIfChanged([[unscrewA, unscrewB]], unscrewCurrent, undefined, unscrewEffective);
+  assert.ok(unscrewAuthored, 'unbatched stateOnly pair folds relative to singleton batches');
+  assert.equal(unscrewAuthored[0]?.length, 1);
+
+  const s0 = operation(0, 0, 'w0'), s1 = operation(0, 0, 'w1');
+  s0.sub = 0; s1.sub = 1;
+  s0.stack = { screw: 'pin', order: ['w0', 'w1'] };
+  s1.stack = { screw: 'pin', order: ['w0', 'w1'] };
+  const magOffAuthored: Teaching = { batches: [], magazine: false };
+  const magOffEffective: Teaching = { batches: [[0]], magazine: false };
+  const magOffCurrent = planner.planStep([[s0, s1]], magOffEffective);
+  const magOffReplan = planner.planAuthoredIfChanged([[s0, s1]], magOffCurrent, magOffAuthored, magOffEffective);
+  assert.ok(magOffReplan, 'magazine: false stack changes shape when its batch is added');
+  assert.equal(magOffReplan[0]?.[0]?.kind, 'magazine');
+
+  const pair = [operation(0, 0, 'p0'), operation(1, 1, 'p1')];
+  const mergedEffective: Teaching = { batches: [[0, 1]] };
+  const mergedCurrent = planner.planStep([pair], mergedEffective);
+  assert.ok(planner.planAuthoredIfChanged([pair], mergedCurrent, undefined, mergedEffective), 'non-singleton added batch changes shape');
+
+  const keptBatch = [0];
+  const benignAuthored: Teaching = { batches: [keptBatch] };
+  const benignEffective: Teaching = { batches: [keptBatch, [1]] };
+  const benignCurrent = planner.planStep([pair], benignEffective);
+  assert.equal(planner.planAuthoredIfChanged([pair], benignCurrent, benignAuthored, benignEffective), null, 'benign trailing singleton batch preserves shape');
 });

@@ -6,8 +6,8 @@ import { numAt } from '../checked.ts';
 import { singularName } from './copy.ts';
 import { fitExtent, screenShift, translatedFitDistance, viewBasis } from './framing.ts';
 import { groundFacesOf } from './ground.ts';
-import { type Graph, type Join, literalOf, movesInUnit, presentationOf, resultUses, statesUnit, teachingOf } from './model.ts';
-import { type Beat, type Operation, type RunLayout, type SegmentOf, beatsOf } from './operations.ts';
+import { type Graph, type Join, type Teaching, literalOf, movesInUnit, presentationOf, resultUses, statesUnit, teachingOf } from './model.ts';
+import { type Beat, type BeatPlanner, type Operation, type SegmentOf, createBeatPlanner } from './operations.ts';
 import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
 import { sampleHasOccurrence } from './project.ts';
 import { instanceKey, windowKey } from './repeat.ts';
@@ -287,33 +287,48 @@ export function representedCopies(sm: SampleModel, join: string, instances: read
   return out;
 }
 
-export function planBeats(graph: Graph, sm: SampleModel, steps: readonly GuideStep[], segmentOf?: SegmentOf, layoutOf?: (stepKey: string) => RunLayout | undefined): void {
+export function planBeats(graph: Graph, models: readonly SampleModel[], steps: readonly GuideStep[], segmentOf?: SegmentOf, planner: BeatPlanner = createBeatPlanner(segmentOf), teachingByJoin?: ReadonlyMap<string, Teaching | undefined>): void {
+  const teaching = new Map<string, Teaching | undefined>(teachingByJoin);
   let visible: BitBuilder | null = null;
   for (const step of steps) {
-    const state = sm.states.get(step.key);
-    if (!state) continue;
-    state.plan = state.played ? beatsOf(playedOperations(sm, step.join, step.cls), teachingOf(graph, step.join), segmentOf, layoutOf?.(step.key)) : [];
-    if (!state.plan.length) {
-      state.beats = [];
-      continue;
+    const playing: { state: StepState; ops: Operation[] }[] = [];
+    for (const m of models) {
+      const state = m.states.get(step.key);
+      if (!state) continue;
+      delete state.authoredPlan;
+      if (step.kind !== 'copies' && state.played) playing.push({ state, ops: playedOperations(m, step.join, step.cls) });
+      else if (state.plan.length || state.beats.length) { state.plan = []; state.beats = []; }
     }
-    const shown = visible ? visible.clear().addAll(state.start) : (visible = new BitBuilder(state.start));
-    let last: PartSet | null = null;
-    state.beats = state.plan.map(beat => {
-      if (!beat.continues) {
-        const before = shown.size;
-        for (const p of beat.workingSet) shown.add(p);
-        if (shown.size !== before) last = null;
-      }
-      return last ??= shown.freeze();
+    if (!playing.length) continue;
+    const ops = playing.map(p => p.ops), effective = into(teaching, step.join, () => teachingOf(graph, step.join));
+    const plans = planner.planStep(ops, effective);
+    playing.forEach((p, i) => {
+      p.state.plan = plans[i] ?? [];
+      if (!p.state.plan.length) { p.state.beats = []; return; }
+      const shown = visible ? visible.clear().addAll(p.state.start) : (visible = new BitBuilder(p.state.start));
+      let last: PartSet | null = null;
+      p.state.beats = p.state.plan.map(beat => {
+        if (!beat.continues) {
+          const before = shown.size;
+          for (const part of beat.workingSet) shown.add(part);
+          if (shown.size !== before) last = null;
+        }
+        return last ??= shown.freeze();
+      });
     });
+    const authoredPlans = planner.planAuthoredIfChanged(ops, plans, presentationOf(graph, step.join).teaching, effective);
+    if (authoredPlans) playing.forEach((p, i) => { p.state.authoredPlan = authoredPlans[i] ?? []; });
   }
 }
 
 export function playedOperations(sm: SampleModel, join: string, cls?: number): Operation[] {
+  const list = sm.operations.get(join);
+  if (!list?.length) return [];
   const classes = sm.copies?.classes.get(join);
-  const taught = new Set((classes ?? []).filter((_, k) => cls === undefined || k === cls).map(c => c[0]).filter((x): x is string => !!x));
-  return (sm.operations.get(join) ?? []).filter(op => !op.copy && (!classes || taught.has(op.instance)));
+  if (!classes) return list.filter(op => !op.copy);
+  if (cls !== undefined) { const id = classes[cls]?.[0]; return id ? list.filter(op => !op.copy && op.instance === id) : []; }
+  const taught = new Set(classes.map(c => c[0]).filter((x): x is string => !!x));
+  return list.filter(op => !op.copy && taught.has(op.instance));
 }
 
 export interface CopyPattern {

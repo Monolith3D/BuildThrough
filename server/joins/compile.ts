@@ -10,9 +10,9 @@ import { projectFolder } from '../dataset_documents.ts';
 import { effectiveView, viewRotation } from './camera_check.ts';
 import { cleanDisplayName, displayCase, singularName } from './copy.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
-import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, playedOperations, stepAdmission } from './guide.ts';
+import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, stepAdmission } from './guide.ts';
 import { type Graph, type Join, type Problem, type Ref, type Teaching, STACK_SPREAD_MM, benchInspection, borrowsScene, cameraOf, cameraOwnsView, continuationOwner, dimensionValues, literalOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
-import { type Beat, type Operation, type Phase, copyTrains, operationSignature, stackKeyOf } from './operations.ts';
+import { type Beat, type Operation, type Phase, type StepRowLayout, copyTrains, copyTrainsAgreement, operationSignature, stackKeyOf, stepRowLayout } from './operations.ts';
 import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
 import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
@@ -201,6 +201,7 @@ export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCam
 const ZERO3: Vec3 = [0, 0, 0], NOOP = (): void => {};
 const EMPTY_STR_SET: ReadonlySet<string> = new Set();
 const EMPTY_OBJ_MAP: ReadonlyMap<string, unknown> = new Map();
+const EMPTY_COPY_TRAINS = new Map<string, { stacks: string[]; pieces: string[] }>();
 const trackKey = (t: Track): string =>
   `${t.id}\0${t.target}\0${t.channel}\0${t.startMs}\0${t.durationMs}\0${t.from.join(',')}\0${t.to.join(',')}\0${t.mid?.join(',') ?? ''}\0${t.pivot?.join(',') ?? ''}\0${t.pivotFrame ? `${t.pivotFrame.target}:${t.pivotFrame.point.join(',')}` : ''}\0${t.set ?? ''}\0${t.slotSet ?? ''}\0${t.setName === undefined ? '\x01' : t.setName}\0${t.calloutOwner ?? ''}\0${t.xf ?? ''}\0${t.slot ?? ''}\0${t.behaviors ? JSON.stringify(t.behaviors) : ''}`;
 interface TrackEntry { track: Track; samples: SampleModel[] }
@@ -321,8 +322,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   const calloutsByStep = new Map<string, Map<string, { id: string; name: string; members: Set<string> }>>();
   const beatGroup = (beatKey: string): BeatTrackGroup => into(beatGroups, beatKey, () => ({ byKey: new Map(), byCfgSig: new Map(), rotated: new Set() }));
   const recordTracks = (beatKey: string, sm: SampleModel, own: Track[]): { entries: TrackEntry[]; cfgSig: { entries: TrackEntry[]; samples: SampleModel[] } | null } => {
-    const group = beatGroup(beatKey);
     if (!own.length) return { entries: [], cfgSig: null };
+    const group = beatGroup(beatKey);
     const entries: TrackEntry[] = [], keys: string[] = [];
     for (const t of own) {
       if (t.channel === 'rotation') group.rotated.add(t.target);
@@ -388,87 +389,32 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     if (!conditionParts.has(part)) stageSeededOf(stage).add(part);
   };
 
-  const layouts = new Map<string, { row: (place: Place) => number; batches: () => number[] }>();
-  const mixedTrains = new Set<string>();
-  const batchesByStep = new Map<string, Map<number, number>>();
+  const teachingByJoin = new Map<string, Teaching | undefined>(), batchIdxByJoin = new Map<string, Map<number, number>>(), stepsByJoin = new Map<string, GuideStep[]>();
   for (const st of model.steps) {
-    const b = teachingOf(graph, st.join)?.batches;
-    if (!b?.length) continue;
-    const m = new Map<number, number>();
-    b.forEach((list, idx) => { for (const inp of list) if (!m.has(inp)) m.set(inp, idx); });
-    batchesByStep.set(st.key, m);
+    if (st.kind !== 'copies') pushTo(stepsByJoin, st.join, st);
+    if (teachingByJoin.has(st.join)) continue;
+    const t = teachingOf(graph, st.join, byId.get(st.join));
+    teachingByJoin.set(st.join, t);
+    if (t?.batches.length) {
+      const m = new Map<number, number>();
+      t.batches.forEach((list, idx) => { for (const inp of list) if (!m.has(inp)) m.set(inp, idx); });
+      batchIdxByJoin.set(st.join, m);
+    }
   }
-  const seenMixedPlans = new Set<readonly Beat[]>();
-  for (const other of samples) for (const [stepKey, batchOf] of batchesByStep) {
-    const plan = other.states.get(stepKey)?.plan;
-    if (!plan?.length || seenMixedPlans.has(plan)) continue;
-    seenMixedPlans.add(plan);
-    for (const beat of plan) if (!beat.slot || beat.slot.whole) for (const move of beat.moves) {
+  const mixedByStep = new Map<string, Set<number>>();
+  const mixedBatchesOf = (stepKey: string, join: string): Set<number> => into(mixedByStep, stepKey, () => {
+    const out = new Set<number>(), batchOf = batchIdxByJoin.get(join);
+    if (!batchOf) return out;
+    for (const other of samples) for (const beat of other.states.get(stepKey)?.plan ?? []) if (!beat.slot || beat.slot.whole) for (const move of beat.moves) {
       const batch = batchOf.get(move.input);
-      if (batch !== undefined && !mixedTrains.has(`${stepKey}|${batch}`) && !move.ops.every(o => o.movers.every(q => hardware.has(q)))) mixedTrains.add(`${stepKey}|${batch}`);
+      if (batch !== undefined && !out.has(batch) && !move.ops.every(o => o.movers.every(q => hardware.has(q)))) out.add(batch);
     }
-  }
-  const trainsAgreed = new Map<string, boolean>();
-  const trainsAgree = (stepKey: string): boolean => into(trainsAgreed, stepKey, () => {
-    const plans: Beat[][] = [];
-    let hasMag = false;
-    for (const sm of samples) {
-      const plan = sm.states.get(stepKey)?.plan;
-      if (plan?.length) {
-        plans.push(plan);
-        if (!hasMag && plan.some(b => b.kind === 'magazine')) hasMag = true;
-      }
-    }
-    if (!hasMag || plans.length < 2) return true;
-    const movedState = new Map<string, { val: string | null; mixed: boolean }>();
-    const trains: [string, string][] = [];
-    const seenSigs = new Set<string>();
-    for (const plan of plans) {
-      const planSig = plan.map(beat => `${beat.kind}:${beat.moves.map(m => m.ops.map(o => `${o.key}|${o.stack ? stackKeyOf(o) : ''}|${o.movers.join(',')}`).join(';')).join('/')}`).join('\x03');
-      if (seenSigs.has(planSig)) continue;
-      seenSigs.add(planSig);
-      const of = new Map<string, string>(), moved = new Set<string>();
-      for (const beat of plan) if (beat.kind === 'magazine') for (const train of copyTrains(beat).values()) {
-        const sig = JSON.stringify(train.pieces);
-        for (const p of train.pieces) of.set(p, sig);
-      }
-      for (const [p, sig] of of) trains.push([p, sig]);
-      for (const beat of plan) for (const move of beat.moves) for (const op of move.ops) for (const p of op.movers) moved.add(p);
-      for (const p of moved) {
-        const v = of.get(p) ?? null;
-        const cur = movedState.get(p);
-        if (!cur) movedState.set(p, { val: v, mixed: false });
-        else if (cur.val !== v) cur.mixed = true;
-      }
-    }
-    return !trains.some(([p, sig]) => {
-      const m = movedState.get(p);
-      return !!m && (m.mixed || m.val !== sig);
-    });
+    return out;
   });
-  const layoutOf = (stepKey: string) => into(layouts, stepKey, () => layoutBy(sm => sm.states.get(stepKey)?.plan, teachingOf(graph, stepByStepKey.get(stepKey)?.join ?? '')));
-  function layoutBy(planOf: (sm: SampleModel) => readonly Beat[] | undefined, teaching: Teaching | undefined): { row: (place: Place) => number; batches: () => number[] } {
-    const firstOfBatch = (batch: number): number => Math.min(...[batch, ...(teaching?.concurrent?.find(group => group.includes(batch)) ?? [])].flatMap(b => teaching?.batches[b] ?? []), Infinity);
-    const width = new Map<string, { first: number; segments: Map<number, number> }>();
-    const seenPlans = new Set<readonly Beat[]>();
-    for (const other of samples) {
-      const plan = planOf(other);
-      if (!plan?.length || seenPlans.has(plan)) continue;
-      seenPlans.add(plan);
-      for (const place of placesOf(plan)) {
-        const entry = into(width, place.key, () => ({ first: place.batch !== undefined ? firstOfBatch(place.batch) : place.input, segments: new Map<number, number>() }));
-        entry.segments.set(place.segment, Math.max(entry.segments.get(place.segment) ?? 0, place.phase + 1));
-      }
-    }
-    const offset = (k: string, segment: number): number => [...(width.get(k)?.segments ?? [])].reduce((n, [s, w]) => s < segment ? n + w : n, 0);
-    const start = new Map<string, number>();
-    let cursor = 0;
-    for (const [k, entry] of [...width].sort(([ka, a], [kb, b]) => a.first - b.first || (ka < kb ? -1 : ka > kb ? 1 : 0))) {
-      start.set(k, cursor);
-      cursor += [...entry.segments.values()].reduce((n, w) => n + w, 0);
-    }
-    return { row: (place: Place): number => (start.get(place.key) ?? 0) + offset(place.key, place.segment) + place.phase, batches: () => [...width.keys()].filter(k => k.startsWith('batch|')).map(k => Number(k.slice('batch|'.length))) };
-  }
+  const copyTrainsMemo = new Map<Beat, Map<string, { stacks: string[]; pieces: string[] }>>(), trainsAgreed = new Map<string, boolean>(), layouts = new Map<string, StepRowLayout>();
+  const copyTrainsOf = (beat: Beat): Map<string, { stacks: string[]; pieces: string[] }> => beat.kind === 'magazine' ? into(copyTrainsMemo, beat, () => copyTrains(beat)) : EMPTY_COPY_TRAINS;
+  const trainsAgree = (stepKey: string): boolean => into(trainsAgreed, stepKey, () => copyTrainsAgreement(samples.map(sm => sm.states.get(stepKey)?.plan), copyTrainsOf));
+  const layoutOf = (stepKey: string): StepRowLayout => into(layouts, stepKey, () => stepRowLayout(samples.map(sm => sm.states.get(stepKey)?.plan), teachingByJoin.get(stepByStepKey.get(stepKey)?.join ?? '')));
 
   const numberings = new Map<string, HeadNumbering | null>();
   const authoredNumbering = new Map<string, boolean>();
@@ -477,7 +423,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     const playing = samples.filter(sm => sm.states.get(stepKey)?.authoredPlan);
     if (!playing.length) return null;
     const now = layoutOf(stepKey);
-    const before = layoutBy(sm => sm.states.get(stepKey)?.authoredPlan, presentationOf(graph, join).teaching);
+    const before = stepRowLayout(playing.map(sm => sm.states.get(stepKey)?.authoredPlan), presentationOf(graph, join).teaching);
     const toBefore = new Map<number, number>();
     const continuedBefore = new Map<number, boolean>();
     const continuedNow = new Map<number, boolean>();
@@ -485,8 +431,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     for (const sm of playing) {
       const state = sm.states.get(stepKey) as StepState;
       const old = state.authoredPlan ?? [];
-      const oldRows = placesOf(old).map(p => before.row(p));
-      const newRows = placesOf(state.plan).map(p => now.row(p));
+      const oldRows = before.rowsOf(old);
+      const newRows = now.rowsOf(state.plan);
       old.forEach((beat, i) => {
         const r = oldRows[i] as number;
         last = Math.max(last, r);
@@ -511,7 +457,8 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
   });
   const keepsNumbering = (join: string): boolean => into(authoredNumbering, join, () => {
     const own = presentationOf(graph, join).heads ?? [];
-    const numbered = model.steps.filter(st => st.join === join && st.kind !== 'copies').map(st => numberingOf(st.key)).filter((n): n is HeadNumbering => !!n);
+    if (!own.length) return false;
+    const numbered = (stepsByJoin.get(join) ?? []).map(st => numberingOf(st.key)).filter((n): n is HeadNumbering => !!n);
     return numbered.some(n => n.folded.length) && numbered.every(n => [...n.authored].every(h => h === 0 || !!own[h - 1]));
   });
 
@@ -627,13 +574,12 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         const poseAt = (p: string, done: boolean): Vec3 => (done ? after?.get(p) : before?.get(p)) ?? sm.initialPose(p);
         const done = step.kind === 'copies' || !state.played;
         const carried = index > 0 && step.kind === 'taught' && !state.played;
-        const ops = state.played ? playedOperations(sm, step.join, step.cls) : [];
         let unitMovers: Set<string> | null = null;
-        for (const op of ops) if (op.kind === 'unit') {
-          unitMovers ??= new Set();
-          for (const p of op.movers) {
-            unitMovers.add(p);
-            if (!previous.has(p)) setOffset(p, op.start.offset);
+        if (state.played) {
+          const classes = sm.copies?.classes.get(step.join), taughtId = classes ? classes[step.cls]?.[0] : undefined;
+          if (!classes || taughtId) for (const op of sm.operations.get(step.join) ?? []) if (op.kind === 'unit' && !op.copy && (!classes || op.instance === taughtId)) {
+            unitMovers ??= new Set();
+            for (const p of op.movers) { unitMovers.add(p); if (!previous.has(p)) setOffset(p, op.start.offset); }
           }
         }
         const checkOffset = (p: string): void => {
@@ -750,10 +696,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         for (const r of state.represented ?? []) for (const copy of r.copies) for (const p of copy) setOffset(p, after?.get(p) ?? sm.initialPose(p));
         if (state.active) for (const member of startExtras.values()) if (member.kind === 'generated') into(contextSteps, step.key, () => ({ stage: stage.id, join: member.join, samples: [] })).samples.push(sm);
         const beats = state.plan;
-        const layout = layoutOf(step.key);
-        const rows = placesOf(beats).map(place => layout.row(place));
-        lintRowOrder(misordered, step, sm, rows);
-        beatsOfStep.set(step.key, Math.max(beatsOfStep.get(step.key) ?? 1, Math.max(-1, ...rows) + 1));
         const updateInstalled = (): void => {
           if (!state.bench) {
             const addInst = (p: string): void => {
@@ -783,12 +725,14 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           updateInstalled();
           return;
         }
+        const rows = layoutOf(step.key).rowsOf(beats);
+        lintRowOrder(misordered, step, sm, rows);
+        beatsOfStep.set(step.key, Math.max(beatsOfStep.get(step.key) ?? 1, Math.max(-1, ...rows) + 1));
         const stepPres = presentationOf(graph, step.join);
         const labelsOf = stepPres.labels ?? {};
-        const stepTeaching = teachingOf(graph, step.join);
+        const stepTeaching = teachingByJoin.get(step.join);
         const allowMag = stepPres.teaching?.magazine !== false;
-        const teachingBatches = stepTeaching?.batches ?? [];
-        const batchIdxOf = batchesByStep.get(step.key);
+        const batchIdxOf = batchIdxByJoin.get(step.join);
         const rotBefore = sm.rotationsBefore?.get(step.join);
         const nonIdBefore = nonIdentityRotations(rotBefore);
         let stepHasHinge = false, stepHasNonIdOpRot = false;
@@ -814,8 +758,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
               const run = [beat];
               for (let k = b + 1; beats[k]?.continues; k++) run.push(beats[k] as typeof beat);
               let firstByPart: Map<string, { from: Beat; first: Operation }> | null = null;
-              let runTrains: Map<Beat, Map<string, { stacks: string[]; pieces: string[] }>> | null = null;
-              const agree = trainsAgree(step.key);
+              let agree: boolean | undefined;
               const handleAdded = (p: string, ordIdx: number): void => {
                 incoming.add(key(p));
                 if (!firstByPart) {
@@ -825,7 +768,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 const hit = firstByPart.get(p);
                 const from = hit?.from;
                 const first = hit?.first;
-                const trained = !!first && !!from && agree && into(runTrains ??= new Map<Beat, Map<string, { stacks: string[]; pieces: string[] }>>(), from, () => copyTrains(from)).has(stackKeyOf(first));
+                const trained = !!first && from?.kind === 'magazine' && (agree ??= trainsAgree(step.key)) && copyTrainsOf(from).has(stackKeyOf(first));
                 const at = (from?.kind === 'magazine' && !trained ? first?.stack?.unstaged : undefined) ?? first?.start.offset ?? offset.get(p) ?? ZERO3;
                 setOffset(p, at);
                 seedInitial(sm, stage.id, p, at, [smIdx, index, b, ordIdx]);
@@ -903,13 +846,14 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
           recordPlanned(beatKey, beatMovers, beat.continues);
           const tracks: Track[] = [];
           const turning = new Set<string>();
-          const trains = trainsAgree(step.key) ? copyTrains(beat) : new Map<string, { stacks: string[]; pieces: string[] }>();
+          const trains = beat.kind === 'magazine' && trainsAgree(step.key) ? copyTrainsOf(beat) : EMPTY_COPY_TRAINS;
           const addCallout = (kind: string, idx: number, movers: readonly string[]): void => {
             const k = `${kind}:${idx}`, name = idx >= 0 ? labelsOf[k] : undefined;
             if (!name) return;
             const col = into(into(calloutsByStep, beatKey, () => new Map()), k, () => ({ id: `callout_${beatKey}_${kind}_${idx}`, name, members: new Set<string>() }));
             for (const p of movers) col.members.add(key(p));
           };
+          const multiTrainTiming = beat.moves.length > 1 ? new Map<number, Pick<Track, 'xf' | 'behaviors'> | null>() : null;
           beat.moves.forEach((move, slot) => {
             const set = `mv_${beatKey}_${slot}`;
             const hasUnitLike = move.ops.some(o => o.kind === 'unit' || o.kind === 'actuate' || o.kind === 'push');
@@ -923,16 +867,26 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
             const labels = [...new Set(move.ops.map(op => op.input >= 0 ? labelsOf[String(op.input)] : undefined))];
             const unitNames = units.map(u => bodyName(sm, u, step.join, model.walk)).filter((n): n is string => !!n);
             const setName = labels.length === 1 && labels[0] ? singularName(labels[0]) : Object.hasOwn(labelsOf, 'motion') ? singularName(labelsOf['motion'] as string) : units.length && unitNames.length === units.length ? neutralLabel(model, unitNames.map(singularName), true) : undefined;
-            const trainMoves = beat.moves.filter(m => (m.train ?? 0) === (move.train ?? 0));
-            const baseTiming: Pick<Track, 'xf' | 'behaviors'> = move.train !== undefined ? { xf: `xf_${beatKey}_${move.train}` } : {};
-            if (trainMoves.length > 1) {
-              baseTiming.xf ??= `xf_${beatKey}`;
+            let baseTiming: Pick<Track, 'xf' | 'behaviors'>;
+            const trainId = move.train ?? 0;
+            const sharedTiming = multiTrainTiming ? into(multiTrainTiming, trainId, () => {
+              const trainMoves = beat.moves.filter(m => (m.train ?? 0) === trainId);
+              if (trainMoves.length <= 1) return null;
+              const xf = move.train !== undefined ? `xf_${beatKey}_${move.train}` : `xf_${beatKey}`;
               const loose = trainMoves.every(m => m.ops.every(o => o.kind !== 'unit' && o.movers.every(q => hardware.has(q))))
-                && ((!!beat.slot && !beat.slot.whole) || !trainMoves.some(m => mixedTrains.has(`${step.key}|${batchIdxOf?.get(m.input) ?? teachingBatches.findIndex(list => list.includes(m.input))}`)));
-              baseTiming.behaviors = loose && allowMag ? { magazine: true, staggerMs: beatMs, manualOrder: true } : { staggerMs: beatMs };
-            } else if (allowMag && new Set(move.ops.flatMap(o => o.movers)).size > 1 && move.ops.every(o => o.kind !== 'unit' && o.movers.every(q => hardware.has(q)))) {
-              baseTiming.xf ??= `xf_${beatKey}_${slot}`;
-              baseTiming.behaviors = { magazine: true };
+                && ((!!beat.slot && !beat.slot.whole) || !trainMoves.some(m => {
+                  const bIdx = batchIdxOf?.get(m.input) ?? -1;
+                  return bIdx >= 0 && mixedBatchesOf(step.key, step.join).has(bIdx);
+                }));
+              return { xf, behaviors: loose && allowMag ? { magazine: true, staggerMs: beatMs, manualOrder: true } : { staggerMs: beatMs } };
+            }) : null;
+            if (sharedTiming) baseTiming = sharedTiming;
+            else {
+              baseTiming = move.train !== undefined ? { xf: `xf_${beatKey}_${move.train}` } : {};
+              if (allowMag && new Set(move.ops.flatMap(o => o.movers)).size > 1 && move.ops.every(o => o.kind !== 'unit' && o.movers.every(q => hardware.has(q)))) {
+                baseTiming.xf ??= `xf_${beatKey}_${slot}`;
+                baseTiming.behaviors = { magazine: true };
+              }
             }
             for (const op of move.ops) {
               const ph = op.phases[move.phase] as Phase;
@@ -2015,26 +1969,6 @@ interface HeadNumbering {
   folded: number[];
   authored: ReadonlySet<number>
 }
-interface Place {
-  key: string;
-  batch?: number;
-  input: number;
-  segment: number;
-  phase: number
-}
-const placesMemo = new WeakMap<readonly Beat[], Place[]>();
-function placesOf(plan: readonly Beat[]): Place[] {
-  return memoWeak(placesMemo, plan, () => {
-    const seen = new Map<string, number>();
-    return plan.map(beat => {
-      const input = beat.moves[0]?.input ?? 0;
-      if (beat.slot) return { key: `batch|${beat.slot.batch}`, batch: beat.slot.batch, input, segment: beat.slot.segment, phase: beat.slot.phase };
-      const k = `input|${input}`, phase = seen.get(k) ?? 0;
-      seen.set(k, phase + 1);
-      return { key: k, input, segment: 0, phase };
-    });
-  });
-}
 
 function contextRecords(model: GraphModel, steps: ReadonlyMap<string, { stage: string; join: string; samples: SampleModel[] }>): { stage: string; record: Json }[] {
   const out: { stage: string; record: Json }[] = [];
@@ -2107,9 +2041,10 @@ function reconcileTransform(kept: Track, other: Track): string | null {
 }
 
 export function unifyTransforms(beatKey: string, tracks: Track[]): string | null {
+  const trained = tracks.filter(t => t.xf !== undefined);
+  if (trained.length < 2) return null;
   const node = (t: Track): string => `${t.cfg ?? ''}\u0000${t.xf ?? ''}`;
   const { parent, find, unite } = unionFind();
-  const trained = tracks.filter(t => t.xf !== undefined);
   const byTarget = new Map<string, string>();
   for (const t of trained) {
     const n = node(t), phase = `${t.target}|${t.startMs}|${t.durationMs}`;
@@ -2164,8 +2099,9 @@ export function scheduleSlots(beatKey: string, tracks: Track[]): string | null {
     }
     return null;
   }
-  const { parent, find, unite } = unionFind();
   const moving = tracks.filter(t => t.set !== undefined);
+  if (!moving.length || tracks.every(t => (t.slot ?? 0) === 0)) return null;
+  const { parent, find, unite } = unionFind();
   const byCfg = new Map<string, Map<number, string[]>>();
   for (const t of moving) {
     if (!parent.has(t.target)) parent.set(t.target, t.target);

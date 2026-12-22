@@ -6,7 +6,7 @@ import { compileGraph, scheduleSlots, unifyTransforms } from '../../server/joins
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Join, Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
+import { buildMechanics, buildModel, finishModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 
 const track = (cfg: string, target: string, slot: number, extra: Partial<Track> = {}): Track => ({
@@ -151,4 +151,54 @@ test('pieces one configuration trains together and another splits into two train
   const tracks = [track('A', 'c', 0, { xf: 'xf_b' }), track('A', 'd', 1, { xf: 'xf_b' }), track('B', 'a', 0, { xf: 'xf_b_0' }), track('B', 'c', 0, { xf: 'xf_b_1' }), track('B', 'd', 1, { xf: 'xf_b_1' })];
   assert.equal(unifyTransforms('b', tracks), null);
   assert.deepEqual(tracks.map(t => `${t.cfg}:${t.target}:${t.xf}`), ['A:c:xf_b', 'A:d:xf_b', 'B:a:xf_b_0', 'B:c:xf_b', 'B:d:xf_b']);
+});
+
+test('partial compile matches standalone compile and keeps per-sample plan mutations isolated', () => {
+  const four: Part[] = [...parts, { id: 'd', at: [40, 0, 4.5], size: [5, 5, 5] }];
+  const configs = [
+    { key: 'A', parts: ['plate', 'a', 'b', 'c', 'd'] },
+    { key: 'B', parts: ['plate', 'c', 'd'] },
+    { key: 'C', parts: ['plate', 'a', 'b', 'c', 'd'] },
+  ];
+  const graph = emptyGraph('slots'), problems: Problem[] = [];
+  const drop = (id: string) => ({ part: { occ: [id] }, how: { kind: 'place', dir: [0, 0, 1], distance: 20 } });
+  graph.joins = [
+    { id: 'plate', verb: 'given', parts: [{ occ: ['plate'] }], chapter: 'Load' },
+    { id: 'load', chapter: 'Load', base: { result: 'plate' }, inputs: [drop('a'), drop('b'), drop('c'), drop('d')] },
+  ].map(j => normalizeJoin(j, problems) as Join);
+  assert.deepEqual(problems, []);
+  graph.presentation = { steps: { load: { title: 'Load the pieces', teaching: { batches: [[0, 1], [2, 3]], concurrent: [[0, 1]] } } } };
+
+  const full = buildModel(design(four, configs), graph);
+  assert.deepEqual(full.problems.filter(p => !p.warning), []);
+  const sampleB = full.samples[1];
+  assert.ok(sampleB);
+  const partial = compileGraph({ ...full, samples: [sampleB] }, { familyAlone: true });
+  const alone = compileGraph(buildModel(design(four, [configs[1] as { key: string; parts: string[] }]), graph), { familyAlone: true });
+  assert.deepEqual(partial.errors, []);
+  assert.deepEqual(alone.errors, []);
+  const tracksOf = (doc: unknown) => Object.values((doc as { seq: { stageTimelines: Record<string, { segments: { stepKey: string; tracks: Track[] }[] }> } }).seq.stageTimelines)
+    .flatMap(s => s.segments).filter(s => s.stepKey.startsWith('js_load')).flatMap(s => s.tracks);
+  assert.deepEqual(tracksOf(partial.doc), tracksOf(alone.doc), 'partial compile produces the same tracks as compiling that configuration alone');
+
+  const planA = full.samples[0]?.states.get('js_load')?.plan;
+  const planC = full.samples[2]?.states.get('js_load')?.plan;
+  assert.ok(planA?.[0] && planC?.[0]);
+  planA[0].continues = true;
+  assert.equal(planC[0].continues, false, 'mutating sample A plan does not alias identical-shape sample C');
+
+  const foldGraph = emptyGraph('slots');
+  foldGraph.joins = [
+    { id: 'plate', verb: 'given', parts: [{ occ: ['plate'] }], chapter: 'Load' },
+    { id: 'load', chapter: 'Load', base: { result: 'plate' }, inputs: [{ part: { occ: ['a', 'b'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 20 } }] },
+  ].map(j => normalizeJoin(j, problems) as Join);
+  assert.deepEqual(problems, []);
+  foldGraph.presentation = { steps: { load: { title: 'Load the pieces' } } };
+  const mech = buildMechanics(design(parts, [{ key: 'A', parts: ['plate', 'a', 'b'] }]), foldGraph);
+  const withHeads = { ...foldGraph, presentation: { steps: { load: { title: 'Load the pieces', heads: ['Second piece'] } } } };
+  const finished = finishModel(mech, withHeads);
+  assert.ok(finished.samples[0]?.states.get('js_load')?.authoredPlan, 'cached MechanicsModel preserves authoredPlan even before heads are authored');
+  const compiledAgain = compileGraph(finished);
+  assert.deepEqual(compiledAgain.errors, []);
+  assert.ok(compiledAgain.warnings.some(w => w.code === 'HEAD_FOLDED'), 'adding heads to a cached MechanicsModel still emits HEAD_FOLDED');
 });
