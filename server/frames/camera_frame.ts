@@ -238,9 +238,11 @@ export function rectUnionArea(rectangles: readonly (readonly unknown[])[], clip:
   return area;
 }
 
-export function rayTriangleDistance(origin: Vec3, direction: Vec3, triangles: Triangle[]): number | null {
+export function rayTriangleDistance(origin: Vec3, direction: Vec3, tris: ArrayLike<number>, from = 0, to = tris.length / 9): number | null {
   let best: number | null = null;
-  for (const [v0, v1, v2] of triangles) {
+  const point = (at: number): Vec3 => [numAt(tris, at), numAt(tris, at + 1), numAt(tris, at + 2)];
+  for (let i = from; i < to; i++) {
+    const v0 = point(i * 9), v1 = point(i * 9 + 3), v2 = point(i * 9 + 6);
     const e1 = sub(v1, v0);
     const e2 = sub(v2, v0);
     const h = cross(direction, e2);

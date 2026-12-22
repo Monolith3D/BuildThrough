@@ -4,6 +4,7 @@
 // was. Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node --test tests/server/joins_manuals.test.ts
+import { displacedOf, presentOf } from '../../server/joins/operations.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -631,9 +632,9 @@ test('concurrent trains are swept against each other as they play at once: cross
     assert.deepEqual(compileGraph(model).errors, []);
     const ops = must(model.samples[0]?.operations.get('pair'), 'ops');
     const pieces = ops.flatMap(op => testing.piecesOf(op));
-    const relative = pieces.filter(p => p.op.present.length && p.op.present.every(q => q === 'c1' || q === 'c2'));
+    const relative = pieces.filter(p => presentOf(p.op).length && presentOf(p.op).every(q => q === 'c1' || q === 'c2'));
     const probe = boxProbe(project);
-    const answers = await Promise.all(relative.map(piece => testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+    const answers = await Promise.all(relative.map(piece => testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
       box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, probe as never)));
     return { relative, answers };
   };
@@ -1184,10 +1185,10 @@ test('concurrent trains are swept as the Builder plays them: a screw on its scre
   assert.deepEqual(model.problems.filter(p => !p.warning), []);
   const ops = must(model.samples[0]?.operations.get('cross'), 'ops');
   const probe = boxProbe(project);
-  const relative = ops.flatMap(op => testing.piecesOf(op)).filter(p => p.op.present.length === 1);
+  const relative = ops.flatMap(op => testing.piecesOf(op)).filter(p => presentOf(p.op).length === 1);
   assert.equal(relative.length, 1);
   const piece = must(relative[0], 'relative piece');
-  const answer = await testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+  const answer = await testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
     box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, probe);
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
@@ -1211,7 +1212,7 @@ test('a coupled turn is swept as the Builder plays it: one clock for offset and 
     const x = placed(a, poses), y = placed(b, poses);
     return [`${a}|${b}`, Math.hypot(...[0, 1, 2].map(i => Math.max(0, numAt(y.min, i) - numAt(x.max, i), numAt(x.min, i) - numAt(y.max, i))))];
   })) };
-  const answer = await testing.sweepWith({ movers: op.movers, present: op.present, displaced: new Map(op.displaced), hinge: op.hinge, phases: checkPhases(op),
+  const answer = await testing.sweepWith({ movers: op.movers, present: presentOf(op), displaced: new Map(displacedOf(op)), hinge: op.hinge, phases: checkPhases(op),
     box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, probe);
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
@@ -1327,8 +1328,8 @@ test('a screw\'s corner is swept exactly: concurrent with a placement, the relat
   ] }], { cross: { title: 'Place the pieces', teaching: { batches: [[0], [1]], concurrent: [[0, 1]] } } });
   const model = buildModel(project, graph);
   const ops = must(model.samples[0]?.operations.get('cross'), 'ops');
-  const piece = must(ops.flatMap(op => testing.piecesOf(op)).find(p => p.op.present.length === 1), 'relative piece');
-  const answer = await testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+  const piece = must(ops.flatMap(op => testing.piecesOf(op)).find(p => presentOf(p.op).length === 1), 'relative piece');
+  const answer = await testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
     box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, boxProbe(project));
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
@@ -1641,8 +1642,8 @@ test('a batch\'s later hardware is shown from its step\'s head where its own mov
   near(pose(at('js_load_b3'), 1e6, 'washer'), [0, 0, 0], 1e-6, 'washer home after its stack');
   // What is checked is what is shown: the cover's sweep meets the waiting screws and washer where they wait.
   const cover = must(sm.operations.get('load')?.find(op => op.movers.includes('cover')), 'cover op');
-  for (const p of ['s1', 's2', 'washer']) assert.ok(cover.present.includes(p), p);
-  near(must(new Map(cover.displaced).get('s1'), 's1 displaced'), sub([0, 0, 20], cover.frame), 1e-6, 's1 waits displaced');
+  for (const p of ['s1', 's2', 'washer']) assert.ok(presentOf(cover).includes(p), p);
+  near(must(new Map(displacedOf(cover)).get('s1'), 's1 displaced'), sub([0, 0, 20], cover.frame), 1e-6, 's1 waits displaced');
   assert.deepEqual(await waitingOffsets(compiled.doc, model), [], 'the same wait rule admits loose parts and the unstaged stack');
 });
 
@@ -2233,7 +2234,7 @@ test('a part fastened to what moves is its cargo however the unit was put togeth
     assert.deepEqual([...model.problems, ...model.samples.flatMap(m => m.problems)].filter(p => !p.warning).map(p => p.code + ' ' + p.message), [], how);
     const op = must(must(model.samples[0], 'sample').operations.get('slide')?.[0], 'the slide');
     assert.deepEqual(op.movers, ['carriage']);
-    assert.ok(op.present.includes('rail'), 'the rail stays and is met');
+    assert.ok(presentOf(op).includes('rail'), 'the rail stays and is met');
   }
   // Built on the carriage, a rail bolted to it as well as running on it is its cargo: the slide is refused.
   const bolted = design(parts.filter(p => p.id !== 'bolt'), [{ params: { size: 'one' }, parts: ['rail', 'carriage'] }]);
@@ -2303,7 +2304,7 @@ test('a door hinge seated over a fixed screw head turns off it when the CAD says
   assert.deepEqual(refusals(pivoting), []);
   const op = must(must(pivoting.samples[0], 'sample').operations.get('open')?.[0], 'the opening');
   assert.deepEqual([...op.movers].sort(), ['door', 'hinge']);
-  assert.ok(op.present.includes('pin') && !op.movers.includes('pin'), 'the screw stays and is met');
+  assert.ok(presentOf(op).includes('pin') && !op.movers.includes('pin'), 'the screw stays and is met');
   // The same stack recorded as a clamp holds the hinge to the frame: the opening is refused, as before.
   assert.match(refusals(opened(project(stack('fastens', 'verified', 'clamped')))).join(' '), /^PARTIAL_MOVER/);
   // An unverified pivot, a pivot about another axis, and a straight move keep the stack rigid.
@@ -2396,7 +2397,7 @@ test('a carriage moved in a represented bench copy brings its rail back into sig
     assert.deepEqual([...new Set(ops.flatMap(op => op.movers))].sort(), expect);
     for (const op of ops) {
       const rail = op.movers.includes('c2') ? 'r2' : 'r1';
-      assert.ok(op.present.includes(rail), `${op.movers.join()} is met by its retained ${rail}`);
+      assert.ok(presentOf(op).includes(rail), `${op.movers.join()} is met by its retained ${rail}`);
       const step = model.steps.find(st => st.join === 'slide' && st.kind === 'taught' && sm.states.get(st.key)?.played?.partsAfter.includes(rail));
       const state = sm.states.get(must(step, `the step moving ${op.movers.join()}`).key);
       assert.ok(state?.start.has(rail) && state.finish.has(rail), `${rail} is in sight while its carriage moves`);
@@ -2456,12 +2457,12 @@ test('a tool stands in for a part at its seat, and the part pushes it out as it 
   const sm = must(model.samples[0], 'sample');
   assert.deepEqual(sm.problems, []);
   // The stand-in is there for the work done while it stands: the ring's checks meet it.
-  assert.ok(must(sm.operations.get('ring')?.[0], 'ring op').present.includes('pin~guide'));
+  assert.ok(presentOf(must(sm.operations.get('ring')?.[0], 'ring op')).includes('pin~guide'));
   // The pin and its stand-in move at once, each out of the other's way at rest, swept against each other.
   const push = must(sm.operations.get('push'), 'push ops');
   const pin = must(push.find(op => op.movers.includes('pin')), 'pin op'), leave = must(push.find(op => op.kind === 'leave'), 'leave op');
   assert.equal(pin.order, leave.order);
-  assert.ok(!pin.present.includes('pin~guide') && !leave.present.includes('pin'));
+  assert.ok(!presentOf(pin).includes('pin~guide') && !presentOf(leave).includes('pin'));
   assert.ok(pin.concurrent?.some(c => c.movers.includes('pin~guide')), 'the pin is swept against its stand-in moving away');
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
@@ -2502,7 +2503,7 @@ test('a part goes in short of its seat, a tool stands in for it there, and a pus
   const rel = (op: { frame: number[] }, v: number[]): number[] => v.map((x, i) => Math.round((x - (op.frame[i] ?? 0)) * 1e6) / 1e6 + 0);
   const short = must(sm.operations.get('pin')?.[0], 'pin op');
   assert.deepEqual([rel(short, short.start.offset), rel(short, short.end.offset)], [[0, 0, -40], [0, 0, -25]]);
-  assert.ok(must(sm.operations.get('ring')?.[0], 'ring op').present.includes('pin~guide'));
+  assert.ok(presentOf(must(sm.operations.get('ring')?.[0], 'ring op')).includes('pin~guide'));
   // The push drives it home from there, in the same window as its stand-in leaving, swept against it.
   const push = must(sm.operations.get('home'), 'push ops');
   const pin = must(push.find(op => op.kind === 'push'), 'push op'), leave = must(push.find(op => op.kind === 'leave'), 'leave op');
@@ -2746,7 +2747,7 @@ test('a hex nut threaded onto a screw is a fastener driven on from the screw tip
   const fixed = buildModel(project, graphOf([...join({ kind: 'screw', distance: 10 }), { id: 'pad', base: { result: 'fasten' }, inputs: [{ part: { occ: ['pad'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 10 } }] }], { ...title, pad: { title: 'Stick on the pad' } }));
   const sample = must(fixed.samples[0], 'sample'), catalog = { key: 'test', missing: new Map<string, string>(), solids: new Map() };
   // A later operation the nut stands in, seated: its findings are keyed by every part in the scene.
-  const identities = (): string[] => playedOperations(sample, 'pad').map(op => { assert.ok(op.present.includes('nut'), 'the nut is in the scene'); return operationIdentity(project, sample, catalog, op); });
+  const identities = (): string[] => playedOperations(sample, 'pad').map(op => { assert.ok(presentOf(op).includes('nut'), 'the nut is in the scene'); return operationIdentity(project, sample, catalog, op); });
   const withNut = identities(), nutFacts = project.occ.get('nut')?.fastener;
   must(project.occ.get('nut'), 'nut').fastener = null;
   assert.deepEqual(identities(), withNut, 'the identity ignores the fastener a nut reads from its screw');
@@ -3958,13 +3959,13 @@ test('already fitted members in one push window are swept in relative motion wit
   };
   const read = async ({ project, ops }: ReturnType<typeof build>) => {
     const results = [];
-    for (const piece of ops.flatMap(op => testing.piecesOf(op))) results.push(await testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+    for (const piece of ops.flatMap(op => testing.piecesOf(op))) results.push(await testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
       box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, boxProbe(project)));
     return results;
   };
   const together = build();
   assert.ok((await read(together)).every(answer => answer.status === 'clear'), 'fixed relative contact cannot become a sweep through a frozen peer');
-  assert.ok(together.ops.every(op => op.present.includes('carrier')), 'stationary receivers remain checked');
+  assert.ok(together.ops.every(op => presentOf(op).includes('carrier')), 'stationary receivers remain checked');
   assert.ok((await read(build(5, true))).some(answer => answer.status === 'collision'), 'a stationary obstacle is never removed with the co-movers');
   const different = build(10);
   assert.ok(different.ops.some(op => op.concurrent?.length), 'different progress retains a relative sweep');

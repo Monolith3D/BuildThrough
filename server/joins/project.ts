@@ -15,7 +15,7 @@ import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, omissionsFile, omittedOccurrences, readDeclarations, readOmissions } from './declarations.ts';
 import { type Evaluation, type EvaluatorSpec, evaluatorSpec, listEvaluations, readEvaluation } from './evaluate.ts';
 import { storePaths } from './store.ts';
-import { isRecord, memoWeak, pushTo, sha256 as sha } from './util.ts';
+import { into, isRecord, memoWeak, pushTo, sha256 as sha } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCenter, boxVolume, dot, invertRigid, len, scale, sub, transformBox, transformDir, unit } from './vec.ts';
 
 export const BUILDER_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -217,8 +217,8 @@ export function* admittedOccurrences(sample: Sample): Iterable<string> {
   yield* sample.narration?.keys() ?? [];
 }
 export const sampleHasOccurrence = (sample: Sample, id: string): boolean => sample.occIds.has(id) || !!sample.narration?.has(id);
-export const registrationOf = (sample: Sample, id: string): string => sample.narration?.get(id)?.narration?.descriptor ?? '';
-export function bodiesOf(sample: Sample, ids: readonly string[]): string[][] {
+export const registrationOf = (sample: Pick<Sample, 'narration'>, id: string): string => sample.narration?.get(id)?.narration?.descriptor ?? '';
+export function bodiesOf(sample: Pick<Sample, 'narration'>, ids: readonly string[]): string[][] {
   const out = new Map<string, string[]>();
   for (const id of ids) pushTo(out, registrationOf(sample, id), id);
   return [...out.values()];
@@ -229,6 +229,7 @@ export function withNarrationParticipants(sample: Sample, ids: Iterable<string>)
 }
 const placedSceneAssets = (references: SceneAssetReference[], params: Record<string, unknown> = {}) =>
   references.flatMap(({ id, descriptor, asset }) => sceneOccurrences(id, descriptor, asset, scenePlacementMatrix(descriptor.placement, params)));
+const placedSeats = new WeakMap<Occurrence, Map<string, Occurrence>>();
 function narrationSample(sample: Sample, references: SceneAssetReference[], occ: Map<string, Occurrence>, selected: (cells: unknown, config: unknown) => boolean): Sample {
   if (!references.length) return sample;
   const seats = new Map<string, Occurrence>();
@@ -239,7 +240,7 @@ function narrationSample(sample: Sample, references: SceneAssetReference[], occ:
     const base = present(occ.get(part.occId), 'source occurrence');
     const world = effectiveMatrixMm({ ...part });
     const box = transformBox(world, present(base.local, 'source bounds'));
-    seats.set(part.occId, { ...base, world, box, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), narration: { ...present(base.narration, 'source reference'), transform: part.sourceTransform } });
+    seats.set(part.occId, into(memoWeak(placedSeats, base, () => new Map()), worldText(world), () => ({ ...base, world, box, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), narration: { ...present(base.narration, 'source reference'), transform: part.sourceTransform } })));
   }
   const out = Object.defineProperties({}, Object.getOwnPropertyDescriptors(sample)) as Sample;
   out.narration = seats;
