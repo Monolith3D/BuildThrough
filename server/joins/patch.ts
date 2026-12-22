@@ -152,6 +152,7 @@ export function canPatchSequence(beforeGraph: Graph, afterGraph: Graph, scopeJoi
     [beforeGraph.covers, afterGraph.covers], [beforeGraph.acceptances, afterGraph.acceptances], [beforeGraph.positions, afterGraph.positions],
     [beforeGraph.presentation?.title, afterGraph.presentation?.title], [beforeGraph.presentation?.home, afterGraph.presentation?.home],
     [beforeGraph.presentation?.chapterOrder, afterGraph.presentation?.chapterOrder], [beforeGraph.presentation?.chapters, afterGraph.presentation?.chapters],
+    [beforeGraph.presentation?.openUnits, afterGraph.presentation?.openUnits],
   ] as const).every(([a, b]) => sameJson(a, b));
   if (!sameTop || beforeGraph.joins.length !== afterGraph.joins.length || beforeGraph.joins.some((j, i) => j.id !== afterGraph.joins[i]?.id)) return { ok: false };
   const beforeMech = resolveMechanics(beforeGraph).graph, afterMech = resolveMechanics(afterGraph).graph;

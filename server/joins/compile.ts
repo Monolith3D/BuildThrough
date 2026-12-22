@@ -1825,7 +1825,7 @@ function unitCarts(model: GraphModel, samples: readonly SampleModel[], atomOf: R
     const introduced = new Set<string>();
     for (const id of activeWalk) {
       const node = sm.nodes.get(id);
-      if (!node?.exists) continue;
+      if (!node?.exists || benchInspection(node.join)) continue;
       const step = stepByJoin.get(id) as string;
       for (const inst of node.instances) {
         if (node.join.name) label.set(inst.id, node.join.name);
@@ -1855,7 +1855,7 @@ function unitCarts(model: GraphModel, samples: readonly SampleModel[], atomOf: R
     }
   }
   return [...kept].map(unit => ({
-    id: unitCartId(unit), label: label.get(unit) ?? unit, unit: true, history: (unitSteps.get(unit) ?? []).flatMap(([step, e]) => {
+    id: unitCartId(unit), label: label.get(unit) ?? unit, unit: true, ...(model.graph.presentation?.openUnits ? { open: true } : {}), history: (unitSteps.get(unit) ?? []).flatMap(([step, e]) => {
       const nest = e.nest.filter(child => kept.has(child)).map(unitCartId).sort();
       return e.add.length || nest.length ? [{ step, ...(e.add.length ? { add: e.add } : {}), ...(nest.length ? { nest } : {}) }] : [];
     })
