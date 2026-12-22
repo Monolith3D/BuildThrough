@@ -21,6 +21,7 @@ import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../co
 import { matrixExclusion } from '../../core/matrix-selection-domain.js';
 import { validateMatrixDocument } from '../../core/matrix-document.js';
 import { partNameKey } from '../../core/part-names.js';
+import { primerProblems, type PrimerDocument } from '../../core/primer.js';
 
 type Dict = Record<string, unknown>;
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -367,9 +368,12 @@ test('a withheld option value takes out its choice and the parts only it brings,
 test('a project with a 3D model is packaged without a withheld option value, and no part of it becomes part of every build', async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-withheld-'))), saved = { ...siteHooks }, env = process.env[PROJECTS_ENV];
   try {
-    const folder = projectFolder(dir, 'widget'), at = (kind: 'decisionTree' | 'builderCopy', root = folder) => path.join(root, folderFile(kind) as string);
+    const folder = projectFolder(dir, 'widget'), at = (kind: 'decisionTree' | 'builderCopy' | 'primer', root = folder) => path.join(root, folderFile(kind) as string);
     const rows = [...HEATED.matrix.rows, { id: 'bracket', section: 'sec', kind: 'subassembly', occurrences: ['occ_bracket'], cells: { heater: { off: 'out' } } }];
-    write(at('decisionTree'), { ...HEATED.matrix, rows });
+    const size = { id: 'build_x', min: 100, max: 300, step: 50, default: 100, when: { heater: ['on', 'off'] }, bounds: [{ when: { heater: ['on'] }, max: 200 }, { when: { heater: ['off', 'on'] }, max: 250 }] };
+    write(at('decisionTree'), { ...HEATED.matrix, rows, dimensions: [size] });
+    const item = (id: string, heater: string[]) => ({ id, tag: 'Know', title: id, short: id, when: { heater } });
+    write(at('primer'), { version: 1, title: 'Widget', lead: 'Read first', sections: [{ id: 'both', title: 'Both', items: [item('any', ['on', 'off']), item('hot', ['on'])] }, { id: 'heat', title: 'Heat', items: [item('hotter', ['on'])] }] });
     write(at('builderCopy'), { version: 1, _rev: 1, records: { 'config.option.heater.on': { note: 'Hot' }, 'config.option.heater.off': { note: 'Cold' } } });
     const file = path.join(dir, 'site.json'), packaged: string[] = [];
     const build = (withheldOptions: Dict) => { write(file, { format: 'builder-site-v1', projects: [{ path: 'widget' }], switches: { withheldOptions } }); return buildSite(file, path.join(dir, 'out'), path.join(dir, 'cache')); };
@@ -387,7 +391,11 @@ test('a project with a 3D model is packaged without a withheld option value, and
     assert.equal(fs.readFileSync(at('decisionTree'), 'utf8'), source, 'the project itself is left alone');
     assert.deepEqual(validateMatrixDocument(tree), []);
     assert.deepEqual(tree.axes?.[0]?.values?.map(value => value.code), ['off']);
-    const whole = { ...HEATED.matrix, rows } as unknown as BuildMatrix, builds = matrixBuildConfigs(tree);
+    assert.deepEqual(tree.dimensions?.map(({ when, bounds }) => ({ when, bounds })), [{ when: { heater: ['off'] }, bounds: [{ when: { heater: ['off'] }, max: 250 }] }]);
+    const primer = JSON.parse(fs.readFileSync(at('primer', shipped), 'utf8')) as PrimerDocument;
+    assert.deepEqual(primerProblems(primer, tree), []);
+    assert.deepEqual(primer.sections.map(s => [s.id, s.items.map(i => i.id)]), [['both', ['any']]]);
+    const whole = { ...HEATED.matrix, rows, dimensions: [size] } as unknown as BuildMatrix, builds = matrixBuildConfigs(tree);
     assert.deepEqual(builds, matrixBuildConfigs(whole).filter(config => config['heater'] === 'off'));
     const excluded = (doc: BuildMatrix, config: (typeof builds)[number]) => matrixExclusion(doc as Parameters<typeof matrixExclusion>[0], config).excludedOccurrenceIds;
     for (const config of builds) assert.deepEqual(excluded(tree, config), excluded(whole, config), 'every remaining build draws what it drew');
