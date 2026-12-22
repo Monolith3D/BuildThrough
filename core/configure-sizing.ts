@@ -182,12 +182,15 @@ export function sizedDatumBounds(occId: string, path: string, baseBox: () => Dat
 }
 export function configureSizingBoxKey() { return sized ? sized.boxKey : ''; }
 
+let baseline = 0;
+export const baselineRevision = (): number => baseline;
 export function restoreGuideBaseline() { if (sized && isGuideSlot(sized.slot)) restoreConfigureBaseline(); }
 
 export function restoreConfigureBaseline() {
   const state = sized;
   if (!state) return;
   sized = null;
+  baseline++;
   state.scene.undo();
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }
@@ -233,6 +236,7 @@ function writeConfigureSizing(sizedView: boolean, member: SizedMember | null): b
     const scene = asPlaybackMember(member.slot, member.config, () => active.plan(doc, size));
     if (scene.errors.length) console.warn('[sizing] parts left at the baseline:', scene.errors);
     sized = { key, scene, boxKey: '', slot: member.slot };
+    baseline++;
     changed = true;
   }
   const before = sized.boxKey;

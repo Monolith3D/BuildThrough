@@ -64,7 +64,7 @@ import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stageEndReducedMotion, playMoreOpen, setPlayMore, togglePlayMore } from './app-island.js';
 import { updateMoveHighlight } from './app-highlight.js';
 import { clearManualJobs, stopPlay, playToggle, playAllToggle, previewPrev, previewNext } from './app-playback.js';
-import { go, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
+import { go, keepStage, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
 
 type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
 type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'builderPreview';
@@ -252,6 +252,8 @@ setParametricHooks({ changed: forgetFits, refresh: refreshBuild });
 registerMembers(syncMembers);
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
+  const stage = SURFACES_STATE.builderPreview ? readerSurfaces.stageRuns().find(run => run.g === PLAYER_STATE.builderPlayGroup) : undefined;
+  if (stage) keepStage(stage);
   if (SURFACES_STATE.configOn) {
     showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     return;

@@ -540,7 +540,7 @@ export function createStagesScreen(R: ReaderContext) {
     setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : phaseIntro(activePhase, buildIntro));
   }
 
-  const pub = { thumbsSettled, enterBuilder, exitBuilder, stageMembersBefore, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
+  const pub = { thumbsSettled, enterBuilder, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
   Object.assign(R, pub, { renderBuildChoiceStrip, markDownloadOpened });
   return pub;
 }

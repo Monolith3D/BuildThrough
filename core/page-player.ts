@@ -7,7 +7,8 @@ import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { must } from './checked.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { restoreGuideBaseline } from './configure-sizing.js';
+import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
+import { publishedParts } from './guide-load.js';
 import { memberRevision, partnerMesh, showStageMembers, stageContext, syncStageMembers, type StageContext } from './members.js';
 import { SCREW_MM, SCREW_TURNS } from './constants.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
@@ -44,7 +45,7 @@ interface Row {
 }
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: StageContext; rows: Row[]; moving: Row[] }
 
-const sceneRevision = (): string => copiesRevision() + '|' + memberRevision() + '|' + GUIDE_STATE.guideRev;
+const sceneRevision = (): string => [copiesRevision(), memberRevision(), GUIDE_STATE.guideRev, baselineRevision()].join('|');
 const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3 }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
 
 function boxOf(part: string, { at }: PartState): OrderingBox | null {
@@ -80,7 +81,7 @@ export function readyForPages(): void {
   syncStageMembers();
 }
 function contextOf(page: BuildPage): StageContext {
-  const seen = new Set([...page.shows, ...page.opens]);
+  const { guide } = page.guide, seen = new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)));
   return stageContext(key => seen.has(key));
 }
 export const showPageMembers = (index: number): void => { const page = pages()[index]; if (page) showStageMembers(contextOf(page)); };

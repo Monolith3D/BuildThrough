@@ -102,6 +102,8 @@ test('a size moves what waits from the start of a stage, what a page leaves stan
   const guide = publishGuide({ sequence: { ...compiled, authority: { version: 1, authoring: 'sequence', joinGraphRev: 7 } }, playback: { format: '', dataset: '', graphRev: 7, families: { wide: family } } as unknown as NonNullable<Parameters<typeof publishGuide>[0]['playback']> });
   const open = new BuildGuide(guide, { has: () => true, config: {}, shift: by => [100 * ((by.wide ?? -1) + 1), 0, 0] });
   const starts = (id: string, part: string): number | undefined => open.find(id)?.start(part).at[0];
+  const seated = publishGuide({ sequence: { ...sequence({ a: [{ key: 'a1', brings: ['occ|one'] }, { key: 'a2', brings: ['occ|two'] }] }), authority: { version: 1, authoring: 'sequence', joinGraphRev: 7 } }, playback: { format: '', dataset: '', graphRev: 7, families: { wide: { ...family, poses: {}, tracks: { a1_0: { to: 1 } } } } } as unknown as NonNullable<Parameters<typeof publishGuide>[0]['playback']> });
+  assert.equal(new BuildGuide(seated, { has: () => true, config: {}, shift: () => [200, 0, 0] }).find('a2')?.start('occ|one').at[0], 200, 'a part at its seat moves with the size too');
   assert.equal(starts('a1', 'occ|two'), 100, 'it waits where the stage starts it');
   assert.deepEqual([open.find('a1')?.end('occ|one').at[0], starts('a2', 'occ|one'), starts('a3', 'occ|one')], [205, 205, 205], 'it stays where it was left');
   assert.equal(starts('a2', 'occ|two'), 350, 'it starts where its move does');

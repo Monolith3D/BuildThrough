@@ -1157,7 +1157,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     { ST }, { MODEL_STATE, setModel }, { GUIDE_STATE, setGuide }, { setMatrix }, { setConfiguration }, { setCursor }, { setPlayer }, { setSurfaces }, { BuildGuide }, { openGuideOfBuild }, { inBuild },
     { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats }, { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs }, { buildMeshLib, centerCells }, { matrixBuildConfigs, canonicalBuildConfig },
     { buildSpecFromMatrix }, { applyPageView }, { showPage, spanOf, unitsOf }, { pageFraming }, { effZoom, orthographicAt }, { FIT_M, STATIC_FACE_FIT_M },
-    { referenceFovDegrees: coreReferenceFov }, { builderCalloutName }, { syncSmartObjectRegistry }, { syncCopies }, { contextGeneratorByKind },
+    { referenceFovDegrees: coreReferenceFov }, { builderCalloutName }, { syncSmartObjectRegistry }, { copyFits, isCopy, syncCopies }, { contextGeneratorByKind },
   ] = core;
   const sha256 = (data: Buffer | string): string => crypto.createHash('sha256').update(data).digest('hex');
   const started = performance.now();
@@ -1299,7 +1299,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     if (guide.drawn.length) complete(syncSmartObjectRegistry().errors);
     openGuideOfBuild();
     complete(syncCopies());
-    const open = nonNull(GUIDE_STATE.OPEN, 'guide of the build'), expected = new BuildGuide(guide, { config, has: key => inBuild(key) });
+    const open = nonNull(GUIDE_STATE.OPEN, 'guide of the build'), expected = new BuildGuide(guide, { config, has: key => isCopy(key) ? copyFits(key) : inBuild(key) });
     for (const [si, { page: published, i }] of steps.entries()) {
       const stepCoverage = at(coverage, si), page = open.find(published.id), step = stepOf.get(published.id), name = published.id;
       if (!page) {

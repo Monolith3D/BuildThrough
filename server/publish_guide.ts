@@ -180,9 +180,9 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
     const lays = new Map<string, { lay: Omit<PageLay, 'of'>; keys: Key[] }>();
     for (const key of keys) {
       const at = state.pose[key], turn = turns(key) ? state.rotation[key] : undefined, pivot = state.rotationPivot[key], by = heldShift.get(key), aboutBy = heldAbout.get(key);
-      if (zero(at) && still(turn)) continue;
+      if (zero(at) && by === undefined && still(turn)) continue;
       const lay: Omit<PageLay, 'of'> = {
-        ...(zero(at) ? {} : { at: at as Vec, ...(by === undefined ? {} : { by }) }),
+        ...(zero(at) ? {} : { at: at as Vec }), ...(by === undefined ? {} : { by }),
         ...(still(turn) ? {} : { turn: turn as Quat, about: framed.get(key + '|' + JSON.stringify(pivot)) ?? aboutOf(pivot), ...(aboutBy === undefined ? {} : { aboutBy }) }),
       };
       const name = JSON.stringify(lay), group = lays.get(name);

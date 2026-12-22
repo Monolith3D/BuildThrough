@@ -5,7 +5,7 @@ import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { currentPage, pages } from '../core/state-guide.js';
 import { at } from '../core/checked.js';
-import { showPage } from '../core/page-player.js';
+import { readyForPages, showPage } from '../core/page-player.js';
 import { fitAll, fitStagePreview, startPreviewTransition } from '../core/consumer-fit.js';
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { recordReach, stagePhase } from '../core/store.js';
@@ -124,6 +124,7 @@ export function go(i: number, progressOverride: number | null = null, { apply = 
     syncFaceHighlights(null);
     return;
   }
+  readyForPages();
   updatePreviewText();
   setProgress(progressOverride == null ? (SURFACES_STATE.builderPreview ? 0 : 1) : progressOverride, { apply, render, highlight });
   syncFaceHighlights(page);
@@ -163,6 +164,12 @@ export function transitionIntoStep(i: number, after: (() => void) | null = null,
   transition = PLAYER_STATE.pvTrans;
 }
 
+export function keepStage({ start, end, steps }: { start: number; end: number; steps: number[] }): void {
+  setPlayer('builderPlayStart', start);
+  setPlayer('builderPlayEnd', end);
+  setPlayer('builderPlaySteps', steps);
+}
+
 export function playGroup(g: string, start: number, end: number, from: number, stepIndexes: number[] | null = null): void {
   const stage = stepIndexes?.length ? stepIndexes : Array.from({ length: end - start + 1 }, (_, i) => start + i), steps = stage.filter((i, at) => pages()[i] && (at === 0 || !pages()[i]?.follows));
   if (!steps.length) return;
@@ -176,10 +183,8 @@ export function playGroup(g: string, start: number, end: number, from: number, s
   setSurfaces('configOn', false);
   clearMoveHighlight();
   setSurfaces('builderPreview', true);
-  setPlayer('builderPlayStart', start);
-  setPlayer('builderPlayEnd', end);
   setPlayer('builderPlayGroup', g);
-  setPlayer('builderPlaySteps', steps);
+  keepStage({ start, end, steps });
   trackerEnsureBom();
   setPlayMore(false, false);
   clearStageEndBlock();
