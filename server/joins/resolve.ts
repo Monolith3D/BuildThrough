@@ -2863,7 +2863,8 @@ function expandOnce(shared: Shared, world: World, at: At, placed: ReadonlySet<st
   };
   const made = expandJoin(ctx, join);
   straightenArrivals(made);
-  if (!ctx.shared || ctx.problems.some(p => !p.warning)) return made;
+  if (!ctx.shared) return made;
+  if (ctx.problems.some(p => !p.warning)) trail.push([({ sample: { label } }) => label, sample.label]);
   const node = into(root.nodes ??= new Map(), nodeKey(made), () => made);
   let end = root;
   for (const [read, seen] of trail) {

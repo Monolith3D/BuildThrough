@@ -415,8 +415,8 @@ test('copies installed in place stay installed: taught for invariant 3, met by l
   assert.deepEqual(codes(continued).filter(c => c.startsWith('3:') || c.startsWith('6:')), []);
   // Attachment copies are owed their render-only copies too, from the witnesses, and their real parts are refused.
   const screwed = attachments();
+  assert.deepEqual(codes(attachments()).filter(c => c.startsWith('6:')), [], 'as derived');
   const copiesState = got(only(screwed).states, 'js_screws_copies');
-  assert.deepEqual(codes(screwed).filter(c => c.startsWith('6:')), [], 'as derived');
   copiesState.represented = [];
   copiesState.start = new Set([...copiesState.start, 'screw1', 'screw2']); copiesState.finish = new Set([...copiesState.finish, 'screw1', 'screw2']);
   assert.ok(codes(screwed).includes('6:COPY_NOT_REPRESENTED'), 'an attachment copy without its render-only copy');
