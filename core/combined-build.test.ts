@@ -93,6 +93,13 @@ test('a project that finds no place lists nothing at all: no supply, no sheet to
   assert.deepEqual(inEvery(wide(200), said), [['Bar', 'Beam', 'Belt', 'Bolt kit', 'Lid', 'Strip'], ['strip.dxf'], 1]);
   const alone = { carrier: [['Beam', 'Belt', 'Bolt kit', 'Lid'], [], 1], slide: [['Bar', 'Strip'], ['strip.dxf'], 0] };
   for (const [guide, own] of Object.entries(alone)) { openBuild(guide, wide(100)); assert.deepEqual(said(), own, guide); }
+  const foot: Side = { matrix: tree({ opt: ['O'] }, ['pad']), boxes: { pad: [[0, 0, 0], [5, 5, 5]] }, bom: billOf({ pad: 'Pad' }) }, twice: PairMatrix = { projects: ['foot', 'slide'], rows: [], align: [{ project: 'foot', points: [{ at: [0, 0, 20] }, { at: [9, 0, 20] }] }] };
+  named(['carrier', 'foot', 'slide']);
+  for (const [size, pads] of [[200, 2], [100, 1]] as const) {
+    const { sides, pairs, ...more } = wide(size);
+    openBuild('foot', { ...more, sides: { ...sides, foot }, pairs: [...pairs, twice] });
+    assert.deepEqual(listed().find(([label]) => label === 'foot'), ['foot', [['Pad', pads]]], 'a guide that would stand twice on it is listed as it is drawn');
+  }
 });
 
 test('repeated, limited, unlisted and generated parts count the same in every guide', () => {

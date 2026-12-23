@@ -132,8 +132,11 @@ test('a STEP file is built for the chosen size, whatever was drawn before, and a
   });
   registerSizingEngine(beamSizing);
   setSizingDocument({ schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as never);
-  try { assert.deepEqual(inEvery(beside)[1], [['knob', [[50, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]); }
-  finally { registerSizingEngine(null); setSizingDocument(null); }
+  const covered: World = { ...beside, pairs: beside.pairs.map(pair => pair.projects.includes('rail') ? { ...pair, rows: [{ target: { project: 'slider', occurrences: ['right'] }, cells: { pair: { both: 'out' } } }] } : pair) };
+  try {
+    assert.deepEqual(inEvery(beside)[1], [['knob', [[50, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]);
+    assert.deepEqual(inEvery(covered)[1]?.[0], ['knob', [[50, 200]], []], 'also on a part this build does not draw');
+  } finally { registerSizingEngine(null); setSizingDocument(null); }
   assert.deepEqual(inEvery(only(everyAlignment(300), 'chassis', 'clips'))[0]?.[1], ['clips', [[0, -150]], [['left', -100], ['right', 100]]], 'also beside a partner that stretches by its recipe');
 });
 

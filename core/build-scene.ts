@@ -82,7 +82,7 @@ function workOut(build: Build, sized: boolean): Stands {
       const box = boxOf(partner, at);
       if (!box) throw new Error('The matching part has no geometry.');
       const pushed = new THREE.Vector3();
-      if (base.span) pushed[base.span.axis] = base.span.offsets.get(at) ?? 0;
+      if (base.span) pushed[base.span.axis] = endMove(box, base.span) ?? 0;
       const from = new THREE.Box3(point(datum.min), point(datum.max)), to = new THREE.Box3(point(box.min), point(box.max)).translate(pushed), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
       shift = to.getCenter(new THREE.Vector3()).sub(mid);
       for (const axis of ['x', 'y', 'z'] as const) if (Math.abs(delta[axis]) > TOLERANCE_MM) {
@@ -197,7 +197,7 @@ function arrangePartner(partner: BuildProject, stand: Stand, frame: THREE.Matrix
 }
 
 function arrange(build: Build, onPages: boolean, sized: boolean): void {
-  const guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), attached = onPages && build.pairs.some(({ assemble }) => assemble?.length), { stands } = standsOf(build, sized), own = stands.get(guide.id);
+  const guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), attached = onPages && partners.some(({ role }) => role === 'context'), { stands } = standsOf(build, sized), own = stands.get(guide.id);
   for (const group of copies) group.removeFromParent();
   for (const { userData } of pushed) delete userData.placedSeat;
   copies = [];

@@ -40,10 +40,10 @@ test('a project that finds no place is left out and named', () => {
   const told = (guide: string) => {
     const at = openBuild(guide, { ...only(everyAlignment(200), 'chassis', 'clips'), pairs: [{ projects: ['chassis', 'clips'], rows: [], align: [{ project: 'clips', datum: { occurrences: ['plate'], min: [-50, 0, 0], max: [50, 200, 10], span: 'x' } }] }] });
     configure();
-    return [placementProblems(), at(guide === 'clips' ? 'chassis' : 'clips').cell?.visible];
+    return [placementProblems(), at(guide === 'clips' ? 'chassis' : 'clips').cell?.visible, fitSamples().box.max.toArray()];
   };
-  assert.deepEqual(told('chassis'), [['clips: The matching parts differ in size.'], false]);
-  assert.deepEqual(told('clips'), [['clips: The matching parts differ in size.'], false], 'the open project stays, whichever of the two has the rule');
+  assert.deepEqual(told('chassis'), [['clips: The matching parts differ in size.'], false, [100, 50, 10]], 'and the camera frames what is drawn');
+  assert.deepEqual(told('clips'), [['clips: The matching parts differ in size.'], false, [60, 20, 20]], 'the open project stays, whichever of the two has the rule');
 });
 
 test('a guide with a part across both ends is not pushed apart at all', () => {
@@ -198,13 +198,15 @@ test('a partner turns with the work on the pages, and Configure puts it back', (
   assert.equal(at('rail').cell?.parent, ST.spreadRoot);
 });
 
-test('without a rule for guides the other projects stand still while the work turns, also where a guide has no pages', () => {
-  const at = openBuild('slider', { sides: { lamp, slider }, pairs: [{ projects: ['lamp', 'slider'], rows: [] }] }), bulb = partOf(at('lamp'), 'bulb');
-  must(at('slider').cell, 'guide').rotation.z = Math.PI / 2;
-  arrangePages();
-  assert.deepEqual(middleOf(bulb), [3, 3, 93]);
-  showPage(0, 1);
-  assert.ok(parts().includes(bulb));
+test('without a partner this guide is built onto the other projects stand still while the work turns, also where a guide has no pages', () => {
+  for (const [guide, sides, rules] of [['slider', { lamp, slider }, []], ['rail', { lamp, rail, slider }, [beside]]] as const) {
+    const at = openBuild(guide, { sides, pairs: [...rules, { projects: ['lamp', guide], rows: [] }] }), bulb = partOf(at('lamp'), 'bulb');
+    must(at(guide).cell, 'guide').rotation.z = Math.PI / 2;
+    arrangePages();
+    assert.deepEqual(middleOf(bulb), [3, 3, 93], guide);
+    showPage(0, 1);
+    assert.ok(parts().includes(bulb));
+  }
 });
 
 test('on its pages a guide is neither copied nor pushed nor cut, whatever its pair says', () => {

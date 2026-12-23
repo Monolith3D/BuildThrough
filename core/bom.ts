@@ -523,7 +523,8 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
 
 const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
 function memberOf(build: Build, project: BuildProject): BomMember {
-  const { id, role, guide, partNames, config } = project, unlisted = bomExcludedMembers(guide), sets = alignmentOf(build, id)?.align.points?.filter(point => matches(point.when, build.choices)).length;
+  const { id, role, guide, partNames, config } = project, unlisted = bomExcludedMembers(guide), stand = alignmentOf(build, id);
+  const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
     project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project).filter(part => !unlisted.has(part)),
     geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, optional: build.projects.length > 1,

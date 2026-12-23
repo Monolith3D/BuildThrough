@@ -89,9 +89,9 @@ const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry &&
 
 function collectSamples(pts: number[], box: THREE.Box3, filter?: FitFilter, asIs = false): void {
   const working = !asIs && !SURFACES_STATE.configOn;
-  for (const { role, fixed, registry } of [openProject(), ...allPartners()]) {
+  for (const { role, fixed, cell, registry } of [openProject(), ...allPartners()]) {
     const guide = role === 'guide';
-    if (!guide && (working ? role !== 'view' : fixed)) continue;
+    if (!guide && (!cell?.visible || (working ? role !== 'view' : fixed))) continue;
     registry.forEach((entry, key) => {
       for (const mesh of entry.meshes) {
         if (!frames(mesh) || (guide && !inBuild(key)) || (filter && !filter(entry, key))) continue;
