@@ -521,10 +521,11 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
   });
 }
 
+const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
 function memberOf(build: Build, project: BuildProject): BomMember {
   const { id, role, guide, partNames, config } = project, unlisted = bomExcludedMembers(guide), sets = alignmentOf(build, id)?.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
-    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: standsOf(build).refused.has(id) ? [] : chosenParts(build, project).filter(part => !unlisted.has(part)),
+    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project).filter(part => !unlisted.has(part)),
     geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, optional: build.projects.length > 1,
   };
 }
@@ -549,7 +550,7 @@ export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
 export function currentBomRows(build: Build = currentBuild()): BomItem[] {
   const parts = buildParts();
-  return build.projects.flatMap(project => {
+  return listedProjects(build).flatMap(project => {
     const { id, ds, role, partNames } = project, section = parts?.find(p => p.project === id)?.label;
     const generated = generatorBomLines(generatorContext(build, project)).map(line => {
       const row: BomItem = { name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId };
@@ -562,7 +563,7 @@ export function currentBomRows(build: Build = currentBuild()): BomItem[] {
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
   const parts = buildParts(), build = currentBuild();
-  const generated = build.projects.flatMap(project => generatorCutFiles(generatorContext(build, project)).map(file => ({
+  const generated = listedProjects(build).flatMap(project => generatorCutFiles(generatorContext(build, project)).map(file => ({
     folder:(parts?.find(p => p.project === project.id)?.label || project.ds.label || project.id) + '/DXFs', name:file.name, text:file.text
   })));
   const sheets = currentBomRows(build).flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
@@ -623,7 +624,7 @@ const selectedDonors = new Map<string, string>();
 interface BomNaming { project: string; table: PartNamesDocument | null; source: BomSource | null; cfg: Record<string, unknown> | null | undefined }
 const guideNaming = (cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg): BomNaming => ({ project: '', table: partNamesDocument(), source: bomSource(), cfg });
 const namingOf = ({ id, role, partNames, bom, config }: BuildProject): BomNaming => ({ project: role === 'guide' ? '' : id, table: partNames, source: bom, cfg: config });
-const donorNaming = (): BomNaming => currentBuild().projects.map(namingOf).find(n => n.table?.donors?.length) ?? guideNaming();
+const donorNaming = (): BomNaming => listedProjects(currentBuild()).map(namingOf).find(n => n.table?.donors?.length) ?? guideNaming();
 const donorGroup = (table: PartNamesDocument | null) => table?.donors?.[0]?.id;
 const donorOptions = ({ table, cfg }: BomNaming) => (table?.donors || []).filter(d => matchesBomConfig(d.when, cfg || {}));
 const donorChoice = (table: PartNamesDocument | null) => {

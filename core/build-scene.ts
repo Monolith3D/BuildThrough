@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import type { BuildConfig } from './build-lanes.js';
 import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, onPath, pairKeeps, stageBuild, type Build, type BuildProject } from './build-projects.js';
 import { configureHides } from './configure-hidden.js';
-import { sizedDatumBounds, sizedProject, sizingDocument, syncSizing } from './configure-sizing.js';
+import { sizedDatumBounds, sizedProject, sizingDocument, sizingEngine, syncSizing } from './configure-sizing.js';
 import { copiesRevision } from './copies.js';
 import { matrixExclusion, selectedOccurrenceIds } from './matrix-selection-domain.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
 import { sizeMemberScene } from './parametric-scene.js';
 import { effectiveMatrixMm } from './placement.js';
-import { generatorReferenceBox } from './project-plugins.js';
+import { generatorPlugin, generatorReferenceBox } from './project-plugins.js';
 import { PROJECTS } from './projects.js';
 import { sizedScene, type Box3 } from './size-recipe.js';
 import type { BuilderRegistryEntry } from './state.js';
@@ -81,7 +81,9 @@ function workOut(build: Build, sized: boolean): Stands {
       if (!at || !partner.registry.has(occurrenceRegistryKey(at))) throw new Error('The matching part is missing.');
       const box = boxOf(partner, at);
       if (!box) throw new Error('The matching part has no geometry.');
-      const from = new THREE.Box3(point(datum.min), point(datum.max)), to = new THREE.Box3(point(box.min), point(box.max)), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
+      const pushed = new THREE.Vector3();
+      if (base.span) pushed[base.span.axis] = base.span.offsets.get(at) ?? 0;
+      const from = new THREE.Box3(point(datum.min), point(datum.max)), to = new THREE.Box3(point(box.min), point(box.max)).translate(pushed), mid = from.getCenter(new THREE.Vector3()), delta = to.getSize(new THREE.Vector3()).sub(from.getSize(new THREE.Vector3()));
       shift = to.getCenter(new THREE.Vector3()).sub(mid);
       for (const axis of ['x', 'y', 'z'] as const) if (Math.abs(delta[axis]) > TOLERANCE_MM) {
         if (axis !== datum.span) throw new Error('The matching parts differ in size.');
@@ -131,7 +133,7 @@ const ALONE: Stands = { stands: new Map(), refused: new Set(), problems: [] };
 let known: { of: readonly unknown[]; answer: Stands }[] = [];
 export function standsOf(build: Build, sized = true): Stands {
   if (build.projects.length < 2) return ALONE;
-  const of = [JSON.stringify([build.choices, build.size, sized]), sizingDocument(), ...build.pairs, ...build.projects.flatMap(({ role, registry, matrix, sizes, cell, guide }) => [role, registry, registry.size, matrix, sizes, cell, guide])];
+  const of = [JSON.stringify([build.choices, build.size, sized]), sizingDocument(), sizingEngine(), ...build.pairs, ...build.projects.flatMap(({ ds, role, registry, matrix, sizes, cell, guide }) => [generatorPlugin(ds.generated), role, registry, registry.size, matrix, sizes, cell, guide])];
   const kept = known.find(entry => entry.of.length === of.length && entry.of.every((value, i) => value === of[i])), answer = kept?.answer ?? workOut(build, sized);
   if (!kept) known = [{ of, answer }, ...known.slice(0, 3)];
   return answer;

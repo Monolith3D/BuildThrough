@@ -85,6 +85,16 @@ test('a parts list leaves out a project that finds no place, whatever is or was 
   }
 });
 
+test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
+  registerGeneratorPlugin({ id: 'strip-maker', bomLines: () => [{ name: 'Strip', quantity: 1, include: '', componentId: 'strip' }], cutFiles: () => [{ name: 'strip.dxf', text: '', quantity: 1, include: '' }] });
+  const bar: Side = { matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }), ds: { generated: 'strip-maker', derived: { bom: true } } };
+  const wide = (size: number): World => ({ sides: { carrier, slide: bar }, pairs: [pair(-100, 100)], size: { build_x: size, build_y: size } });
+  const said = () => [listed().flatMap(([, items]) => (items as [string, number][]).map(([name]) => name)).sort(), generatedPackageFiles().map(({ name }) => name), bomDonorOptions().length];
+  assert.deepEqual(inEvery(wide(200), said), [['Bar', 'Beam', 'Belt', 'Bolt kit', 'Lid', 'Strip'], ['strip.dxf'], 1]);
+  const alone = { carrier: [['Beam', 'Belt', 'Bolt kit', 'Lid'], [], 1], slide: [['Bar', 'Strip'], ['strip.dxf'], 0] };
+  for (const [guide, own] of Object.entries(alone)) { openBuild(guide, wide(100)); assert.deepEqual(said(), own, guide); }
+});
+
 test('repeated, limited, unlisted and generated parts count the same in every guide', () => {
   const plate: Side = { matrix: tree({ size: ['A', 'B'] }, ['sheet']), choices: { size: 'B' }, boxes: { sheet: [[0, 0, 0], [100, 100, 5]] }, bom: billOf({ sheet: 'Sheet' }), partNames: { version: 1, names: { Panel: 'Cut panel' } }, ds: { generated: 'panel-maker', derived: { bom: true } } };
   const foot: Side = {

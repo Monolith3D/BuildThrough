@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { arrangePages, pageContext, placementProblems, showPartners, stageRevision } = await import('./build-scene.js');
-const { setPartners } = await import('./build-projects.js');
+const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
+const { currentBuild, setPartners } = await import('./build-projects.js');
 const { registerSizingEngine, setSizingDocument } = await import('./configure-sizing.js');
 const { fitSamples } = await import('./consumer-fit.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { showPage } = await import('./page-player.js');
-const { registerSceneGenerator } = await import('./project-plugins.js');
+const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
 const { ST } = await import('./state.js');
 const { setGuide } = await import('./state-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
@@ -65,6 +65,24 @@ test('a project that stands on one without a place is left out with it, and only
   openBuild('chassis', around);
   configure();
   assert.deepEqual(placementProblems(), ['clips: Circular alignment between projects.']);
+});
+
+test('a plugin that registers late still decides where the projects stand', () => {
+  const chassis = must(generatorPlugin('chassis'), 'the plugin');
+  try {
+    registerGeneratorPlugin({ id: 'chassis' });
+    openBuild('chassis', only(everyAlignment(200), 'chassis', 'shell'));
+    assert.deepEqual(placementProblems(), ['shell: The matching outlines are unavailable.']);
+  } finally { registerGeneratorPlugin(chassis); }
+  assert.deepEqual(placementProblems(), []);
+  setSizingDocument(railSizes);
+  try {
+    openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
+    const moved = () => [...standsOf(currentBuild()).stands.get('slider')?.span?.offsets ?? []];
+    assert.deepEqual(moved(), []);
+    registerSizingEngine(beamSizing);
+    assert.deepEqual(moved(), [['left', -50], ['right', 50]]);
+  } finally { registerSizingEngine(null); setSizingDocument(null); }
 });
 
 test('without pages a guide lies in its place as in Configure, however often it is drawn and whatever was drawn before', () => {

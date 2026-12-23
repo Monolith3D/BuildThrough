@@ -108,7 +108,7 @@ test('files of single parts and of whole stations move with the end their parts 
   await assert.rejects(moved('station-files', { both: ['left', 'right'] }), /A part crosses both ends/);
 });
 
-test('a STEP file is built for the chosen size, whatever was drawn before', () => {
+test('a STEP file is built for the chosen size, whatever was drawn before, and a part that moves with the size takes along what stands on it', () => {
   const sized = ['build_x', 'build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: SIZING_SURFACE }));
   const beside: World = {
     size: { build_x: 200, build_y: 200 },
@@ -132,7 +132,7 @@ test('a STEP file is built for the chosen size, whatever was drawn before', () =
   });
   registerSizingEngine(beamSizing);
   setSizingDocument({ schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as never);
-  try { assert.deepEqual(inEvery(beside)[1], [['knob', [[0, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]); }
+  try { assert.deepEqual(inEvery(beside)[1], [['knob', [[50, 200]], []], ['rail', [[0, 0]], []], ['slider', [[0, 200]], [['left', -50], ['right', 50]]]]); }
   finally { registerSizingEngine(null); setSizingDocument(null); }
   assert.deepEqual(inEvery(only(everyAlignment(300), 'chassis', 'clips'))[0]?.[1], ['clips', [[0, -150]], [['left', -100], ['right', 100]]], 'also beside a partner that stretches by its recipe');
 });
