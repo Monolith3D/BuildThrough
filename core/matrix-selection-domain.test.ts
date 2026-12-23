@@ -27,17 +27,11 @@ const matrix={axes,rows:[
   {id:'option',kind:'option',cells:{},occurrences:['option-only']},
 ]};
 const config={drive:'A',mount:'A'};
-// The exclusion the pure domain computes, compared with the UI adapter's later.
-let excluded: ReturnType<typeof domain.matrixExclusion>;
-test('the pure domain selects rows, occurrences and exclusions', () => {
+test('the pure domain selects rows and parts, and names the parts other rows bring', () => {
   const before=JSON.stringify({matrix,config});
   assert.deepEqual(domain.selectedMatrixRows(matrix,config).map(row=>row.id),['winner','independent']);
   assert.deepEqual([...domain.selectedOccurrenceIds(matrix,config)],['a','shared','independent']);
-  excluded=domain.matrixExclusion(matrix,config);
-  assert.deepEqual([...excluded.excludedOccurrenceIds],['b','motorless']);
-  assert.deepEqual([...excluded.decidedSections],['mounts','']);
-  assert.equal(excluded.winnerRows,2);
-  assert.equal(excluded.losingBoundRows,2);
+  assert.deepEqual([...domain.partsLeftOut(matrix,config)],['b','motorless']);
   assert.equal(domain.rowRuledOut(axes,at(matrix.rows,1),config),false,'missing a need is not an explicit out');
   assert.equal(domain.rowRuledOut(axes,{cells:{drive:{A:'out'}}},config),true);
   assert.equal(domain.rowSelected(axes,{cells:{retired:{X:'need'}}},config),true,'row cells outside declared axes do not gate a row');
@@ -48,7 +42,7 @@ test('the pure domain selects rows, occurrences and exclusions', () => {
   assert.equal(JSON.stringify({matrix,config}),before,'selection leaves caller inputs unchanged');
   assert.deepEqual(domain.selectedMatrixRows(null,{}),[]);
   assert.deepEqual([...domain.selectedOccurrenceIds(undefined,{})],[]);
-  assert.deepEqual(domain.matrixExclusion(null,{}),{excludedOccurrenceIds:new Set(),decidedSections:new Set(),winnerRows:0,losingBoundRows:0});
+  assert.deepEqual(domain.partsLeftOut(null,{}),new Set());
   assert.deepEqual(domain.selectedMatrixRows({axes:[],rows:[{id:'neutral'}]},{}),[{id:'neutral'}]);
   // Malformed on purpose: the domain must refuse axes that are not an array.
   const malformed={axes:null,rows:[{}]} as unknown as Parameters<typeof domain.selectedMatrixRows>[0];
@@ -64,11 +58,10 @@ test('the UI adapter is a live view over the pure domain', async () => {
   setMatrix('MAT', matrix as unknown as typeof MATRIX_STATE.MAT);setConfiguration('treeCfg', config);   // no version or sections: selection reads axes and rows
   assert.deepEqual(ui.selectedMatrixRows(),domain.selectedMatrixRows(matrix,config));
   assert.deepEqual(ui.selectedOccurrenceIds(),domain.selectedOccurrenceIds(matrix,config));
-  assert.deepEqual(ui.matrixExclusion(),excluded);
   setMatrix('MAT', null);
   assert.equal(ui.rowSelected(at(matrix.rows,0),config),false);
   assert.deepEqual(ui.selectedMatrixRows(),[]);
   Object.defineProperty(MATRIX_STATE,'MAT',{configurable:true,get(){throw new Error('domain accessed UI matrix');}});
-  assert.deepEqual(domain.matrixExclusion(matrix,config),excluded);
+  assert.deepEqual([...domain.partsLeftOut(matrix,config)],['b','motorless']);
   Reflect.deleteProperty(MATRIX_STATE,'MAT');
 });

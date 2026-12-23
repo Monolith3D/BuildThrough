@@ -108,6 +108,17 @@ test('files of single parts and of whole stations move with the end their parts 
   await assert.rejects(moved('station-files', { both: ['left', 'right'] }), /A part crosses both ends/);
 });
 
+test('a station whose parts another project replaces is no part of the build, and nobody asks for its files', async () => {
+  const { sides, pairs, ...rest } = filed(only(everyAlignment(200), 'chassis', 'clips')), clips = must(sides.clips, 'clips');
+  const matrix = { ...clips.matrix, rows: ['left', 'right'].map(id => ({ id, name: id, section: 'all', cells: {}, occurrences: [id], files: [{ url: `files/STEP/${id}.step` }] })) };
+  const replaced = pairs.map(pair => pair.projects.includes('clips') ? { ...pair, rows: [{ target: { project: 'clips', occurrences: ['right'] }, cells: { pair: { both: 'out' as const } } }] } : pair);
+  for (const guide of ['chassis', 'clips']) {
+    const { sources } = await stepOf(guide, { ...rest, pairs: replaced, sides: { ...sides, clips: { ...clips, matrix, ds: { base: 'p/clips/', stepAdapter: 'station-files' } } } });
+    assert.deepEqual(captureStepAssemblyContext()?.members?.map(({ context }) => context.build?.rows), [['parts'], ['left']], guide);
+    assert.deepEqual(sources.filter(({ folder }) => folder !== 'chassis').map(({ label }) => label), ['left'], guide);
+  }
+});
+
 test('a STEP file is built for the chosen size, whatever was drawn before, and a part that moves with the size takes along what stands on it', () => {
   const sized = ['build_x', 'build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: SIZING_SURFACE }));
   const beside: World = {

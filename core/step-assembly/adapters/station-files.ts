@@ -3,7 +3,7 @@ import type { MatrixConfig } from '../../matrix-selection.js';
 import type { MatrixRow } from '../../matrix-selection-domain.js';
 import { IDENTITY } from '../assembler.js';
 import type { AssemblyInput, StepSource } from '../assembler.js';
-import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
+import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowsInBuild, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
 import type { CadRecipe, HiddenPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export interface StationFilesOptions extends StepAdapterOptionsBase {
@@ -11,14 +11,11 @@ export interface StationFilesOptions extends StepAdapterOptionsBase {
   recipes?: ReadonlyMap<string, CadRecipe> | undefined;
 }
 
-const rowKey = (row: MatrixRow) => String(row.id || row.name);
-
 export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
   const build = settledBuild(o.config, o.build);
   const config = build.config as MatrixConfig;
   const matrix = o.matrix !== undefined ? o.matrix : MATRIX_STATE.MAT;
-  const winners = new Set(build.rows.map(String));
-  const rows = (matrix?.rows || []).filter(row => row.kind !== 'option' && winners.has(rowKey(row)));
+  const rows = rowsInBuild(matrix, build);
 
   const sources: StepSource[] = [];
   const missing: MissingSource[] = [];

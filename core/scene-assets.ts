@@ -124,7 +124,7 @@ export function openSceneAsset(value: unknown, modelOf: (project: string) => Par
   });
   return { format: 'monolith-scene-asset-v1', id: asset.id, label: asset.label, project: asset.project, library, parts };
 }
-const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
+export const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
 export const isSceneAsset = (key: string): boolean => key.startsWith('occ|occ_narr_');
 export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, placementMatrix?: number[]): SceneOccurrence[] {
   const registration = sceneMatrix(d.registration);

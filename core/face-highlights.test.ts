@@ -6,9 +6,14 @@ import assert from 'node:assert/strict';
 import type { Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { model, open } from './model.support.ts';
 
+const { reapplyLookMaterials } = await import('./appearance.js');
+const { geometryArrived } = await import('./boot.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { syncFaceAppearances, syncFaceHighlights } = await import('./face-highlights.js');
+const { collectMaterials } = await import('./materials.js');
 const { showPage } = await import('./page-player.js');
+const { ST } = await import('./state.js');
+const { setSettings } = await import('./state-settings.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setSurfaces } = await import('./state-surfaces.js');
@@ -28,6 +33,16 @@ test('a page marks faces of its parts, each once, and the next page takes the ma
   assert.deepEqual(marks(a), [2]);
   mark(1);
   assert.deepEqual(marks(a), []);
+});
+
+test('a mark is no material of the look', () => {
+  const { a } = model({ a: [0, 0, 0] });
+  open([marked([face({ through: true })])]);
+  mark(0);
+  ST.pivot.add(ST.spreadRoot);
+  setModel('matBuckets', []);
+  collectMaterials();
+  assert.deepEqual(MODEL_STATE.matBuckets.flatMap(({ mats }) => mats), [a.material]);
 });
 
 test('Configure shows no marks', () => {
@@ -65,6 +80,24 @@ test('a mark can name a group of faces that the guide or the project lists', () 
   setModel('FACE_GROUPS', groups({ rows: { geometry: 'geo_a', mesh: 0, ranges: [[2, 3], [8, 1]] } }));
   open([marked([face({ faces: undefined, group: 'pair' })]), marked([face({ faces: undefined, group: 'rows' })]), marked([face({ faces: undefined, group: 'nowhere' })])], { faceGroups: groups({ pair: { geometry: 'geo_a', mesh: 0, faces: [4, 5] } }) });
   assert.deepEqual([0, 1, 2].map(index => { mark(index); return marks(a); }), [[2], [4], []]);
+});
+
+test('a finish on a part that arrives late wears the look, and the one before it is forgotten', () => {
+  const { a } = model({ a: [0, 0, 0] }), finish = () => (a.children[0] as Mesh).material as MeshStandardMaterial;
+  setModel('FACE_GROUPS', groups({ logo: { geometry: 'geo_a', mesh: 0, faces: [0, 1], appearance: 'n:mirror' } }));
+  setSettings('MATERIAL_REFERENCE_DOC', { version: 2, _rev: 1, exposure: 1, env: 1, lightV: 10, matV: 7, mats: { 'n:mirror': { color: [0.25, 0.5, 0.75], metal: 1, rough: 0.5, opacity: 1 } }, materialNames: {} });
+  ST.scene = {} as typeof ST.scene;
+  ST.pivot.add(ST.spreadRoot);
+  setModel('matBuckets', []);
+  syncFaceAppearances();
+  collectMaterials();
+  reapplyLookMaterials();
+  const before = finish(), buckets = MODEL_STATE.matBuckets.slice(), gathered = () => MODEL_STATE.matBuckets.flatMap(({ mats }) => mats);
+  assert.ok(gathered().includes(before));
+  geometryArrived();
+  assert.deepEqual([finish() === before, finish().color.toArray(), gathered().includes(before), gathered().includes(finish())], [false, [0.25, 0.5, 0.75], false, true]);
+  assert.deepEqual(MODEL_STATE.matBuckets, buckets, 'nothing else is gathered again');
+  setSettings('MATERIAL_REFERENCE_DOC', null);
 });
 
 test('a face with a finish of its own has it on every part of that shape, fades with the part and outlasts the marks', () => {

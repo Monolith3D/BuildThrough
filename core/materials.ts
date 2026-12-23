@@ -50,7 +50,7 @@ function materialBucketSig(m: THREE.MeshStandardMaterial, pk: string, project: L
 function forEachMeshMaterial(root: THREE.Object3D, visit: (m: THREE.MeshStandardMaterial, pk: string, look: string, project: LoadedProject | null) => void) {
   const open = openProject();
   root.traverse(o => {
-    if (!('isMesh' in o) || o.isMesh !== true || !('material' in o) || !o.material) return;
+    if (!('isMesh' in o) || o.isMesh !== true || !('material' in o) || !o.material || o.userData.faceHighlightOverlay) return;
     const mesh = o as THREE.Mesh;
     const pk = String(mesh.userData.partKey || '');
     const look = String(mesh.userData.narrationSourceKey || pk);

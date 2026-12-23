@@ -4,14 +4,14 @@ import { CURSOR_STATE } from '../core/state-cursor.js';
 import { setSurfaces } from '../core/state-surfaces.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
 import { pages as guidePages } from '../core/state-guide.js';
-import { MODEL_STATE, setModel } from '../core/state-model.js';
+import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { at, must } from '../core/checked.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
 import { applyCanonicalConfigureState } from '../core/configure-state.js';
 import { showPage } from '../core/page-player.js';
-import { openGuideOfBuild } from '../core/open-guide.js';
+import { setBuildState } from '../core/boot.js';
 import { buildSpecFromMatrix } from '../core/build-resolve.js';
 import { defCfg } from '../core/config-resolve.js';
 import { axisValueLabel, configCode, matrixAxes, optionExclusions, parseConfigCode } from '../core/build-lanes.js';
@@ -462,18 +462,15 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
       if (b && !el.classList.contains('on')) b.scrollTop = 0;
     });
   };
-  const showBuild = (build: typeof MODEL_STATE.BUILD): void => {
-    setModel('BUILD', build);
-    openGuideOfBuild();
-  };
   const presentBuild = (code: string): void => {
     const spec = presentationSpec(code, choice);
     if (!spec) return;
     if (MODEL_STATE.BUILD !== shownBuild) buildWas = MODEL_STATE.BUILD;
-    showBuild(shownBuild = spec);
+    setBuildState(spec);
+    shownBuild = MODEL_STATE.BUILD;
   };
   const restoreBuild = (): void => {
-    if (shownBuild && MODEL_STATE.BUILD === shownBuild) showBuild(buildWas);
+    if (shownBuild && MODEL_STATE.BUILD === shownBuild) setBuildState(buildWas);
     shownBuild = buildWas = null;
   };
   const poseScene = (): void => {

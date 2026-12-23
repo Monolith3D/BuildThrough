@@ -17,7 +17,7 @@ import { CONFIGURE_FRAMES_THE_TURN, FIT_M, FLIPY, HOME_FIT_COVER, ISO, STATIC_FA
 import type { BuildPage } from './guide.js';
 import { inBuild } from './in-build.js';
 import { invalidate } from './instance.js';
-import { srcPts, type FitSource } from './meshlib.js';
+import { geometryBox, srcPts, type FitSource } from './meshlib.js';
 import { applyPageView } from './orient-apply.js';
 import { readyForPages, showPage, showPagePartners } from './page-player.js';
 import { markSceneForeign } from './scene-epoch.js';
@@ -92,8 +92,8 @@ function collectSamples(pts: number[], box: THREE.Box3, filter?: FitFilter, asIs
   for (const { id, cell, registry } of onPage ? [guide] : [guide, ...allPartners().filter(project => !project.fixed && project.cell?.visible)]) {
     const count = (mesh: THREE.Mesh, key: string, entry: BuilderRegistryEntry | undefined): void => {
       if (!entry || !frames(mesh) || (id === guide.id && !inBuild(key)) || (filter && !filter(entry, key))) return;
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
+      const bounds = geometryBox(mesh.geometry);
+      if (!bounds) return;
       box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
       for (let i = 0; i < 8; i++) {
         corner.set(i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).applyMatrix4(mesh.matrixWorld);
@@ -207,8 +207,8 @@ function framingDiffers(from: number, to: number, camFrom: CameraPose, camTo: Ca
 const centerOf = (rows: readonly TransitionRow[], index: number): THREE.Vector3 | null => {
   const box = new THREE.Box3();
   for (const { key, meshes, from, to } of rows) if (from && to && inFocus(key, index)) for (const mesh of meshes) if (mesh.geometry && !mesh.userData.noFrame) {
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    if (mesh.geometry.boundingBox) box.union(scratch.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld));
+    const shape = geometryBox(mesh.geometry);
+    if (shape) box.union(scratch.copy(shape).applyMatrix4(mesh.matrixWorld));
   }
   return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
 };

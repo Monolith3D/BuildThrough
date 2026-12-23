@@ -1,3 +1,4 @@
+import type { MatrixRow } from '../matrix-selection-domain.js';
 import type { MatrixConfig } from '../matrix-selection.js';
 import { buildSpecFromMatrix } from '../build-resolve.js';
 import { MATRIX_STATE } from '../state-matrix.js';
@@ -347,14 +348,17 @@ async function fetchRootOverlayChain(context: Pick<StepAdapterContext, 'sourceUr
   return chain.reverse();
 }
 
+export function rowsInBuild(matrix: StepAdapterContext['matrix'], build: ResolvedStepBuild): MatrixRow[] {
+  const winners = new Set(build.rows.map(String));
+  return (matrix?.rows ?? []).filter(({ id, name, kind }) => kind !== 'option' && winners.has(String(id || name)));
+}
+
 export async function fetchRowRecipes(
   context: Pick<StepAdapterContext, 'matrix' | 'sourceUrl' | 'fetchJson' | 'recipeVersion' | 'recipeOverlays'>,
   build: ResolvedStepBuild, overlays: readonly RecipeVersionOverlay[] = []
 ): Promise<Map<string, CadRecipe>> {
   const matrix = context.matrix !== undefined ? context.matrix : MATRIX_STATE.MAT;
-  const winners = new Set(build.rows.map(String));
-  const links = new Set((matrix?.rows || []).filter(row => row.kind !== 'option' && winners.has(String(row.id || row.name)))
-    .map(rowStepLink).filter((link): link is string => !!link && RECIPE_LINK.test(link)));
+  const links = new Set(rowsInBuild(matrix, build).map(rowStepLink).filter((link): link is string => !!link && RECIPE_LINK.test(link)));
   const direct = overlays.length ? overlays : context.recipeOverlays?.length ? context.recipeOverlays : null;
   if (direct && !direct.every(isRecipeVersionOverlay)) throw new Error('Recipe overlay has an invalid shape');
   const rootOverlays = new Map<string, readonly RecipeVersionOverlay[]>();

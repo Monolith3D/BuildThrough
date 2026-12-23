@@ -311,12 +311,13 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   const contextOf = (project: BuildProject): StepAssemblyContext | null => {
     const { id, ds, matrix, guide, partNames, bom } = project, adapter = stepAdapterFor(id, ds);
     if (!ds?.base || !matrix || !adapter) return null;
-    const config = resolveBuildConfig(matrix, project.config), rows = selectedMatrixRows(matrix, config).map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v);
-    const parts = manifestParts(project.manifest) as unknown as ManifestPart[], names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => itemDisplayName('', String((occId && bomItemInSource(occId, bom)?.row.name) || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), partNames);
+    const config = resolveBuildConfig(matrix, project.config), parts = manifestParts(project.manifest) as unknown as ManifestPart[], hidden = hiddenParts(build, { ...project, config }, parts);
+    const rows = selectedMatrixRows(matrix, config).filter(({ occurrences }) => !occurrences?.length || !occurrences.every(part => hidden.outOfBuild.has(part))).map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v);
+    const names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => itemDisplayName('', String((occId && bomItemInSource(occId, bom)?.row.name) || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), partNames);
     for (const { occId, comp } of parts) if (occId && !names.has(occId)) names.set(occId, nameOf(comp, occId));
     return Object.freeze({
       project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, ownGantry, gantrySize, sizing: id === sized?.id ? sizingDocument() : null,
-      build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(hiddenParts(build, { ...project, config }, parts)),
+      build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(hidden),
       unlisted: new Set(parts.map(part => part.occId).filter(occId => !bomLists(occId, bom))), parts: Object.freeze([...parts]), guide, smartObjects: project.smartObjects, groupNames: partNames?.groups ? Object.freeze({ ...partNames.groups }) : undefined,
       recipeVersion: askedVersion || ds.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? names.get(occId) : undefined) ?? nameOf(comp, occId),
     });

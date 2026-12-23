@@ -13,7 +13,7 @@ import { arrangePages, pageContext, showPartners, stageRevision, type PageContex
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
-import { initSpin } from './meshlib.js';
+import { geometryBox, initSpin } from './meshlib.js';
 import { followsLegs, matters, placeAt, planPage, runMs, turns, type PagePlan, type PartPlan } from './motion.js';
 import { ease, screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision, syncCopies } from './copies.js';
@@ -56,8 +56,8 @@ function boxOf(part: string, { at }: PartState): OrderingBox | null {
     const box = new THREE.Box3();
     for (const mesh of entry.meshes) {
       if (!mesh.geometry) continue;
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      if (mesh.geometry.boundingBox) box.union(meshBox.copy(mesh.geometry.boundingBox).applyMatrix4(matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale)));
+      const shape = geometryBox(mesh.geometry);
+      if (shape) box.union(meshBox.copy(shape).applyMatrix4(matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale)));
     }
     seatBoxes.set(entry, known = { revision: sceneRevision(), box });
   }
@@ -161,7 +161,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   if (mesh.userData.baseQuat) mesh.quaternion.copy(mesh.userData.baseQuat);
   if (!mesh.userData.spinOffset) initSpin(mesh);
   const rest = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
-  if (row.about) offset.set(...row.about).sub(rest); else offset.copy(must(mesh.userData.spinOffset, 'spin offset'));
+  if (row.about) offset.set(...row.about).sub(rest); else if (mesh.userData.spinOffset) offset.copy(mesh.userData.spinOffset); else offset.set(0, 0, 0);
   if (held) {
     turn.set(...held).normalize();
     about.set(...must(state, 'held state').about);

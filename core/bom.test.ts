@@ -139,7 +139,7 @@ test('configured BOM, unlisted parts and assembly files',()=>{
 test('native BOM issues',()=>{
   setMatrix('MAT', null);
   // A whole BuildSpec: `vkeys` is the legacy selector census this case turns on.
-  setModel('BUILD', {config:{},rows:[]});
+  setModel('BUILD', {config:{},rows:[],out:new Set<string>()});
   // TYPE GAP (not a fixture defect): schema-1 rows carry `selectors`, which
   // `BomItem` does not declare.
   const legacySelectorRows: Array<import('./bom.js').BomItem & { selectors?: string[]; }>=[

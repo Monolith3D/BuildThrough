@@ -43,7 +43,7 @@ test('each family shows its reference tree, and the other stored trees are never
     const shown = selection.selectedOccurrenceIds(matrix, { family });
     assert.deepEqual([...shown].sort(), [...inTree(reference)].sort(), `${family} shows ${reference}`);
     assert.equal(shown.size, count);
-    const excluded = selection.matrixExclusion(matrix, { family }).excludedOccurrenceIds;
+    const excluded = selection.partsLeftOut(matrix, { family });
     for (const tree of trees.filter(t => t !== reference)) for (const id of inTree(tree)) assert.ok(excluded.has(id), `${id} of ${tree} is never shown under ${family}`);
   }
 });
