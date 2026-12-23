@@ -7,12 +7,12 @@ import { buildGeometry, loadComponent } from './build_studio_assets.ts';
 import { readSceneAsset, sceneAssetDescriptors } from '../core/scene-assets.ts';
 import type { SceneAsset, SceneAssetDescriptor } from '../core/scene-assets.ts';
 import { applyFiles, fingerprint } from '../server/studio_file_transaction.ts';
-import { fastenerFact, fastenerLike } from '../server/part_facts.ts';
+import { fastenerFact, libraryFasteners } from '../server/part_facts.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { datasetRow, projectFolder } from '../server/dataset_documents.ts';
 import { BUILDER_FILES, folderName } from '../server/project_files.ts';
 
-interface SceneIntake {id:string;label:string;step:string;credit:NonNullable<SceneAsset['credit']>;root:string;scratch:string}
+interface SceneIntake {id:string;label:string;step:string;fasteners?:string[];credit:NonNullable<SceneAsset['credit']>;root:string;scratch:string}
 const hash=(data:string|Buffer)=>crypto.createHash('sha256').update(data).digest('hex');
 async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.id)) throw new Error('asset id must be a slug');
@@ -24,7 +24,7 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
   const occurrences=JSON.parse(fs.readFileSync(path.join(work,'occurrences.json'),'utf8')) as {comp:string;path:string;m:number[]}[];
   const names=new Map(Object.keys(map).map(comp=>[comp,input.id+'__'+comp]));
   const bounds=new Map<string,SceneAsset['parts'][number]['bounds']>();
-  const fasteners=new Map<string,NonNullable<SceneAsset['parts'][number]['fastener']>>();
+  const fasteners=new Map<string,NonNullable<SceneAsset['parts'][number]['fastener']>>(),said=new Set([...libraryFasteners(path.join(work,'export_meta.json')),...input.fasteners??[]]);
   for(const [comp,obj] of Object.entries(map)){
     const meshes=loadComponent(comp,obj,{root:work});
     const lo:[number,number,number]=[Infinity,Infinity,Infinity],hi:[number,number,number]=[-Infinity,-Infinity,-Infinity];
@@ -32,9 +32,9 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
       const axis=i%3,value=present(mesh.vertices[i],'required scene asset value')*10;lo[axis]=Math.min(present(lo[axis],'required scene asset value'),value);hi[axis]=Math.max(present(hi[axis],'required scene asset value'),value);
     }
     bounds.set(comp,[lo,hi]);
-    if(fastenerLike([comp])){
+    if(said.has(comp)){
       const vertices=Float64Array.from(meshes.flatMap(([,mesh])=>Array.from(mesh.vertices,value=>value*10)));
-      const fact=fastenerFact([comp],{geomId:comp,objects:[],nodes:[],vertices,faces:new Int32Array(),bounds:[lo,hi]},new Set());
+      const fact=fastenerFact(vertices);
       if(fact) fasteners.set(comp,fact);
     }
   }

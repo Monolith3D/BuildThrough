@@ -2,12 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { meshFrameMatrix } from './placement.ts';
-import { CliParser, runCli } from '../server/cli_args.ts';
 import { InputError, WrongTypeError } from '../server/errors.ts';
-import { pathAsPosix, readText } from '../server/files.ts';
-import { compareCodePoints, filledText, integerFrom, isFilled, isObject, jsonEquals, manifestParts, numberFrom, numberValueOf, show, storedText } from '../server/json_value.ts';
-import { roundHalfEven, toFixedHalfEven } from '../server/rounding.ts';
-import { copyObject, deepCopy, dumps, isNumber, objectFrom, objectKeys, parse, setKey, toFloat } from '../server/storage_json.ts';
+import { readText } from '../server/files.ts';
+import { compareCodePoints, filledText, integerFrom, isFilled, isObject, manifestParts, numberFrom, numberValueOf, show, storedText } from '../server/json_value.ts';
+import { roundHalfEven } from '../server/rounding.ts';
+import { deepCopy, dumps, isNumber, objectFrom, objectKeys, parse, setKey, toFloat } from '../server/storage_json.ts';
 import { trimText } from '../server/text.ts';
 import { at, got } from '../server/checked.ts';
 import { compensatedSum } from '../server/numeric.ts';
@@ -23,7 +22,6 @@ const MANIFEST_SEPARATORS = [',', ': '] as const;
 const CONTAINER_EXPLAINS = 0.5;
 const BREP_EPSILON = 1e-6;
 
-export { manifestParts };
 export const CONFIRMATIONS_FILE = 'identity_confirmations.json';
 export const FUSION_PATHS_FILE = 'fusion_paths.json';
 export interface BrepSignature {
@@ -41,12 +39,6 @@ export interface BuildOptions {
   oldBrep?: Map<string, BrepSignature>;
   confirmedRenames?: Map<string, string>;
   releasedOccurrences?: Set<string>;
-}
-export interface SlimCounts {
-  parts: number;
-  sourcePath: number;
-  obj: number;
-  rounded: number
 }
 interface FusionOccurrence { path: string; component: string }
 interface RenameEvidence {
@@ -115,7 +107,7 @@ const cleanLeaf = (partPath: string, fallback: string): string => trimText(((par
 const distance = (a: unknown, b: unknown): number =>
   Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 ? compensatedSum([0, 1, 2].map(i => (numberFrom(a[i]) - numberFrom(b[i])) ** 2)) ** 0.5 : Infinity;
 const rowText = (row: unknown, field: 'path' | 'comp'): string => filledText(isObject(row) ? row[field] : null);
-const partSource = (part: Dict): string => filledText(isFilled(part.sourcePath) ? part.sourcePath : part.path);
+const partSource = (part: Dict): string => filledText(part.path);
 const pushTo = <T>(map: Map<string, T[]>, key: string, value: T): void => {
   const r = map.get(key);
   if (r) r.push(value);
@@ -130,6 +122,8 @@ const singleRoot = (paths: Iterable<string>): string | null => {
   }
   return roots.size === 1 ? at([...roots], 0) : null;
 };
+const sharedRoot = (oldParts: Dict[], occurrences: Dict[]): string | null => singleRoot(oldParts.map(partSource)) === null ? null : singleRoot(occurrences.map(row => rowText(row, 'path')));
+const rerooted = (segments: string[], root: string | null): string[] => root === null ? segments : [root, ...segments.slice(1)];
 const compareScore = (a: Score, b: Score): number => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] !== b[1] ? (a[1] < b[1] ? -1 : 1) : 0);
 const sameScore = (a: Score, b: Score): boolean => a[0] === b[0] && a[1] === b[1];
 const minScore = (scores: Score[]): Score => scores.reduce((best, s) => (compareScore(s, best) < 0 ? s : best));
@@ -164,18 +158,14 @@ function pathAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld:
   const oldParts = manifestParts(oldManifest);
   const oldByPath = new Map<string, Dict[]>();
   const oldBySubpath = new Map<string, Dict[]>();
-  const oldByTail = new Map<string, Dict[]>();
-  const oldRoot = singleRoot(oldParts.map(partSource));
-  const newRoot = singleRoot(occurrences.map(r => rowText(r, 'path')));
-  const renamedRoot = oldRoot !== null && newRoot !== null && oldRoot !== newRoot;
+  const root = sharedRoot(oldParts, occurrences);
   for (const part of oldParts) {
     const occId = filledText(part.occId);
     const sourcePath = partSource(part);
     const segs = pathSegments(sourcePath);
     if (!occId || !segs.length || reservedOld.has(occId)) continue;
-    pushTo(oldByPath, sourcePath, part);
+    for (const known of new Set([sourcePath, rerooted(segs, root).join('+')])) pushTo(oldByPath, known, part);
     for (let s = 0; s < segs.length; s++) for (let e = s + 1; e <= segs.length; e++) if (s !== 0 || e !== segs.length) pushTo(oldBySubpath, segs.slice(s, e).join('+'), part);
-    if (renamedRoot && segs.length > 1) pushTo(oldByTail, segs.slice(1).join('+'), part);
   }
   const under = new Map<string, number>();
   for (const occ of occurrences) {
@@ -200,7 +190,6 @@ function pathAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld:
       for (const p of oldByPath.get(segs.slice(s, e).join('+')) ?? []) offer(storedText(p.occId), segs.length - (e - s), p);
     }
     for (const p of oldBySubpath.get(occPath) ?? []) offer(storedText(p.occId), pathSegments(partSource(p)).length - segs.length, p);
-    if (renamedRoot && segs.length > 1 && segs[0] === newRoot) for (const p of oldByTail.get(segs.slice(1).join('+')) ?? []) offer(storedText(p.occId), 2, p);
     for (const [occId, [delta, part]] of candidates) pairs.push({ score: [delta, roundHalfEven(distance(isObject(occ) ? occ.c : null, part.c), 9)], path: occPath, occId, part });
   }
   const byNew = new Map<string, Score[]>();
@@ -223,7 +212,7 @@ function pathAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld:
 
 function containerAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld: Set<string>, reservedNew: Set<string>, conflict: Conflict = () => false) {
   const allOld = manifestParts(oldManifest);
-  const newRoot = singleRoot(allOld.map(partSource)) !== null ? singleRoot(occurrences.map(r => rowText(r, 'path'))) : null;
+  const root = sharedRoot(allOld, occurrences);
   interface OldRow {
     part: Dict;
     occId: string;
@@ -240,7 +229,7 @@ function containerAssignments(occurrences: Dict[], oldManifest: unknown, reserve
   }
   let olds: OldRow[] = allOld.flatMap(part => {
     const occId = filledText(part.occId), segs = pathSegments(partSource(part));
-    return !occId || reservedOld.has(occId) || segs.length < 3 ? [] : [{ part, occId, original: segs, segments: newRoot === null ? segs : [newRoot, ...segs.slice(1)] }];
+    return !occId || reservedOld.has(occId) || segs.length < 3 ? [] : [{ part, occId, original: segs, segments: rerooted(segs, root) }];
   });
   let news: NewRow[] = occurrences.map(row => ({ path: rowText(row, 'path'), segments: pathSegments(rowText(row, 'path')), occurrence: row }))
     .filter(r => r.segments.length >= 3 && !reservedNew.has(r.path));
@@ -617,103 +606,13 @@ export function writeProjectManifest(outputDir: string, datasetId: string, optio
   return { ...report, faceGroups: Object.keys(faceGroups.groups as Dict).length };
 }
 
-export function componentObjects(entry: unknown): Map<string, string> {
+export function componentObjects(manifest: unknown): Map<string, string> {
   const objects = new Map<string, string>();
-  if (!isObject(entry)) return objects;
-  if (isObject(entry[OBJECTS_FIELD])) for (const c of objectKeys(entry[OBJECTS_FIELD])) objects.set(c, storedText(entry[OBJECTS_FIELD][c]));
-  for (const part of isFilled(entry.parts) ? iterated(entry.parts) : []) {
-    if (isObject(part) && isFilled(part.obj) && isFilled(part.comp)) {
-      const comp = storedText(part.comp);
-      if (!objects.has(comp)) objects.set(comp, storedText(part.obj));
-    }
+  for (const entry of isObject(manifest) ? objectKeys(manifest).map(key => manifest[key]) : []) {
+    const listed = isObject(entry) ? entry[OBJECTS_FIELD] : null;
+    if (isObject(listed)) for (const comp of objectKeys(listed)) if (!objects.has(comp)) objects.set(comp, storedText(listed[comp]));
   }
   return objects;
 }
 
-export function objectPathFor(part: unknown, objects: Map<string, string>): string {
-  if (!isObject(part)) return '';
-  return isFilled(part.obj) ? storedText(part.obj) : objects.get(isFilled(part.comp) ? storedText(part.comp) : '') ?? '';
-}
-
-export function slimManifest(document: unknown): [unknown, SlimCounts] {
-  const counts: SlimCounts = { parts: 0, sourcePath: 0, obj: 0, rounded: 0 };
-  if (!isObject(document)) return [document, counts];
-  const slimmed: [string, unknown][] = [];
-  for (const entryId of objectKeys(document)) {
-    const entry = document[entryId];
-    if (!isObject(entry) || !Array.isArray(entry.parts)) {
-      slimmed.push([entryId, entry]);
-      continue;
-    }
-    const objects = componentObjects(entry);
-    const parts: unknown[] = (entry.parts as unknown[]).map((part): unknown => {
-      if (!isObject(part)) return part;
-      counts.parts++;
-      const trimmed = copyObject(part);
-      if (Object.hasOwn(trimmed, 'sourcePath')) {
-        const sp = trimmed.sourcePath;
-        delete trimmed.sourcePath;
-        if (sp !== null) {
-          if (storedText(sp) !== filledText(trimmed.path)) setKey(trimmed, 'sourcePath', sp);
-          else counts.sourcePath++;
-        }
-      }
-      if (Object.hasOwn(trimmed, 'obj')) {
-        const obj = trimmed.obj;
-        delete trimmed.obj;
-        if (obj !== null) counts.obj++;
-      }
-      const m = Object.hasOwn(trimmed, 'm') ? trimmed.m : null;
-      const c = Object.hasOwn(trimmed, 'c') ? trimmed.c : null;
-      setKey(trimmed, 'm', roundedMatrix(m));
-      setKey(trimmed, 'c', roundedCentroid(c));
-      if (!jsonEquals(trimmed.m, m) || !jsonEquals(trimmed.c, c)) counts.rounded++;
-      return trimmed;
-    });
-    const rebuilt: [string, unknown][] = objectKeys(entry).filter(k => k !== 'parts' && k !== OBJECTS_FIELD).map(k => [k, entry[k]]);
-    if (objects.size) rebuilt.push([OBJECTS_FIELD, objectFrom([...objects.keys()].sort(compareCodePoints).map(c => [c, got(objects, c)] as const))]);
-    rebuilt.push(['parts', parts]);
-    slimmed.push([entryId, objectFrom(rebuilt)]);
-  }
-  return [objectFrom(slimmed), counts];
-}
-
 export const dumpManifest = (document: unknown): string => dumps(document, { ensureAscii: false, separators: MANIFEST_SEPARATORS });
-
-export function slimManifestFile(target: string, options: { check?: boolean } = {}): Dict {
-  const existing = readText(target);
-  const [document, counts] = slimManifest(parse(existing));
-  const dumped = dumpManifest(document);
-  const changed = dumped !== existing;
-  if (changed && !options.check) fs.writeFileSync(target, dumped, 'utf8');
-  return { path: pathAsPosix(target), before: Buffer.byteLength(existing, 'utf8'), after: Buffer.byteLength(dumped, 'utf8'), changed, ...counts };
-}
-
-export function main(argv: string[]): number {
-  const parser = new CliParser('project_manifest.ts', 'Migrate a project manifest to the stored shape.');
-  parser.option('--slim', { action: 'append', default: [], help: 'manifest.json to rewrite in place (repeatable)' });
-  parser.option('--check', { action: 'store_true', help: 'report without writing' });
-  const args = parser.parse(argv);
-  const names = args.slim as string[];
-  const check = Boolean(args.check);
-  if (!names.length) {
-    process.stderr.write('usage: project_manifest.ts [-h] [--slim MANIFEST] [--check]\nproject_manifest.ts: error: nothing to do: pass --slim <manifest.json>\n');
-    return 2;
-  }
-  let stale = 0;
-  for (const name of names) {
-    const report = slimManifestFile(name, { check });
-    const before = numberValueOf(report.before);
-    const saved = before - numberValueOf(report.after);
-    const state = report.changed ? (check ? 'stale' : 'written') : 'current';
-    process.stdout.write(`${storedText(report.path)}: ${before} -> ${storedText(report.after)} bytes (-${saved}, ${toFixedHalfEven(100 * saved / before, 1)}%) ${state}; parts ${storedText(report.parts)}, sourcePath ${storedText(report.sourcePath)}, obj ${storedText(report.obj)}, rounded ${storedText(report.rounded)}\n`);
-    stale += report.changed ? 1 : 0;
-  }
-  if (check && stale) {
-    process.stderr.write(`${stale} manifest(s) not in the stored shape\n`);
-    return 1;
-  }
-  return 0;
-}
-
-runCli(import.meta.url, main);

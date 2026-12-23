@@ -10,7 +10,7 @@ import { sani, trimText } from '../server/text.ts';
 import { dumps, toFloat } from '../server/storage_json.ts';
 import { geomHash } from './asset_identity.ts';
 import * as fas from './fusion_appearance_source.ts';
-import * as nm from './normalize_materials.ts';
+import { canonicalMaterialKey, displayMaterialName } from '../core/material-identity.ts';
 import * as oms from './obj_master_split.ts';
 import * as fidelity from './source_fidelity.ts';
 import { catalogueFile, designFromPart, readCatalogue, type CataloguePart } from './standard_components.ts';
@@ -20,7 +20,7 @@ import { meshVolumeMm3 } from '../core/profile-sweep.ts';
 import { pathSegments, type BrepSignature } from './project_manifest.ts';
 import * as sx from './step_structure_extract.ts';
 import type { TopoDS_Face, TopoDS_Shape } from '../core/step-assembly/occt-types.js';
-import { progress, type Oc } from './step_kernel.ts';
+import { progress, shapeTypeName, type Oc } from './step_kernel.ts';
 import { edgeToleranceMm, missesChord } from './step_mesh_probe.ts';
 
 export { edgeToleranceMm, missesChord };
@@ -31,10 +31,9 @@ type Rgb = [number, number, number];
 type Rgb255 = [number, number, number];
 
 const APPEARANCE_RGB_255 = new Map<string, Rgb255>([['_unmapped', [128, 128, 128]]]);
-const ROMAN_SECTION_RE = /^_?(?:I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)_/i;
 const AXES = [0, 1, 2] as const;
-const PLACEHOLDER_MATERIAL_KEYS = new Set(['material-0']);
-const GEOMETRY_ALIAS_RE = /__geo_[0-9a-f]+$/i;
+const OBJ_MESH_SHRINK = 0.02;
+const OBJ_MESH_SHRINK_MIN_MM = 0.05;
 const RIGID_MEAN_TOL = 2e-4;
 const RIGID_Q99_TOL = 5e-3;
 const REFINE_DEFLECTION_MM = 0.001;
@@ -177,13 +176,6 @@ function safeNames(comps: string[]): Map<string, string> {
   return out;
 }
 
-function wrappedPath(route: string, wrapSection: string | null): string {
-  if (!wrapSection || ROMAN_SECTION_RE.test(at((route || '').split('+', 1), 0))) return route;
-  const section = trimText(wrapSection).replace(/^\++|\++$/g, '');
-  if (!section) return route;
-  return `${section.includes(':') ? section : `${section}:1`}+${route}`;
-}
-
 function parentHint(route: string): string {
   const segments = String(route || '').split('+');
   return segmentBase(segments.length >= 2 ? at(segments, segments.length - 2) : segments.length ? at(segments, segments.length - 1) : 'component');
@@ -208,6 +200,7 @@ export function leafProductsByPath(document: sx.StepDocument): [Map<string, stri
   interface RawLeaf {
     path: string;
     base_comp: string;
+    unnamed: boolean;
     hint: string;
     shape: TopoDS_Shape;
     shape_key: string;
@@ -218,7 +211,7 @@ export function leafProductsByPath(document: sx.StepDocument): [Map<string, stri
   sx.walkLabels(document.free, undefined, ({ label, product, productName, base, route, isLeaf }) => {
     if (!isLeaf || product.shape.IsNull()) return undefined;
     const joined = route.join('+');
-    raw.push({ path: joined, base_comp: cleanName(productName || base), hint: parentHint(joined), shape: product.shape, shape_key: product.entry, product_id: trimText(product.productId), color: sx.occurrenceColor(label) });
+    raw.push({ path: joined, base_comp: cleanName(productName || base), unnamed: [sx.UNNAMED, shapeTypeName(product.shape)].some(word => lower(word) === lower(cleanName(productName || base))), hint: parentHint(joined), shape: product.shape, shape_key: product.entry, product_id: trimText(product.productId), color: sx.occurrenceColor(label) });
     return undefined;
   });
   const baseKeys = new Map<string, Set<string>>();
@@ -234,12 +227,11 @@ export function leafProductsByPath(document: sx.StepDocument): [Map<string, stri
   }
   const pathToComp = new Map<string, string>();
   const products = new Map<string, Product>();
-  const generic = new Set(['solid', 'unnamed', 'body']);
   const used = new Set<string>();
   const ordered = [...groups.values()].sort((a, b) => compareCodePoints(lower(a.base), lower(b.base)) || compareCodePoints(at(a.leaves, 0).path, at(b.leaves, 0).path));
   const comps = fidelity.distinctComponentNames(ordered.map(group => {
     const first = at(group.leaves, 0), cleanBase = cleanName(group.base);
-    let comp = got(baseKeys, group.base).size === 1 ? cleanBase : (hint => generic.has(lower(cleanBase)) ? `${hint}__${cleanBase}` : `${cleanBase}__${hint}`)(sani(first.hint) || 'shape');
+    let comp = got(baseKeys, group.base).size === 1 ? cleanBase : (hint => first.unnamed ? `${hint}__${cleanBase}` : `${cleanBase}__${hint}`)(sani(first.hint) || 'shape');
     const rawComp = comp;
     for (let n = 2; used.has(lower(comp)); n += 1) comp = `${rawComp}_${n}`;
     used.add(lower(comp));
@@ -367,8 +359,8 @@ function mtlColor(name: string, mtlColors: Map<string, Rgb> | null): Rgb | null 
   if (!mtlColors?.size) return null;
   const exact = mtlColors.get(name);
   if (exact) return exact;
-  const want = nm.canonicalMaterialKey(name);
-  for (const [rawName, color] of mtlColors) if (nm.canonicalMaterialKey(rawName) === want) return color;
+  const want = canonicalMaterialKey(name);
+  for (const [rawName, color] of mtlColors) if (canonicalMaterialKey(rawName) === want) return color;
   return null;
 }
 
@@ -382,8 +374,10 @@ function writeMtl(target: string, materials: string[], mtlColors: Map<string, Rg
 
 function normalMaterial(value: unknown, fallback = UNKNOWN_MATERIAL, appearanceSource: Dict | null = null): string {
   const raw = cleanName(value, fallback);
-  const resolved = fas.resolveName(raw, appearanceSource);
-  return resolved !== nm.displayMaterialName(raw) ? resolved : (nm.normalizedMaterialName(raw, APPEARANCE_RGB_255.keys()) || fallback);
+  if (raw === UNKNOWN_MATERIAL) return raw;
+  const resolved = fas.resolveName(raw, appearanceSource), key = canonicalMaterialKey(raw);
+  if (resolved !== displayMaterialName(raw)) return resolved;
+  return [...APPEARANCE_RGB_255.keys()].find(known => canonicalMaterialKey(known) === key) ?? (resolved || fallback);
 }
 
 const g9 = (value: number): string => formatSignificant(value, 9);
@@ -472,7 +466,7 @@ export interface Leaf {
   product_entry: string
 }
 
-function sourceLeafRecords(payload: Dict, wrapSection: string | null, compByPath: Map<string, string>): Leaf[] {
+function sourceLeafRecords(payload: Dict, compByPath: Map<string, string>): Leaf[] {
   const leaves: Leaf[] = [];
   for (const occ of (payload.occurrences ?? []) as Dict[]) {
     if (occ.is_leaf !== true) continue;
@@ -483,7 +477,7 @@ function sourceLeafRecords(payload: Dict, wrapSection: string | null, compByPath
     const sourcePath = String(occ.path);
     if (!compByPath.has(sourcePath)) throw new OperationError(`STEP leaf has no native product mapping: ${sourcePath}`);
     leaves.push({
-      doc: String(payload.doc), source_path: sourcePath, path: wrappedPath(sourcePath, wrapSection),
+      doc: String(payload.doc), source_path: sourcePath, path: sourcePath,
       comp: cleanName(compByPath.get(sourcePath) ?? occ.comp), m: m.map(numberValueOf), c: c.map(numberValueOf),
       bbox: [(box[0] as unknown[]).map(numberValueOf), (box[1] as unknown[]).map(numberValueOf)], product_entry: String(occ.product_entry),
     });
@@ -543,7 +537,7 @@ export function assignObjUnits(
   const boxes = leaves.map(leaf => ({ min: at(leaf.bbox, 0).map(v => v - padMm), max: at(leaf.bbox, 1).map(v => v + padMm) }));
   const sameReference = (i: number, j: number): boolean => {
     const a = at(leaves, i), b = at(leaves, j);
-    return !!a.product_entry && a.product_entry === b.product_entry && sameMatrix(a.m ?? [], b.m ?? []) && (a.m !== undefined) === (b.m !== undefined);
+    return i === j || !!a.product_entry && a.product_entry === b.product_entry && sameMatrix(a.m ?? [], b.m ?? []) && (a.m !== undefined) === (b.m !== undefined);
   };
   for (const unit of units) {
     const low = at(unit.bbox, 0).map(v => v * objToMm);
@@ -553,28 +547,20 @@ export function assignObjUnits(
     boxes.forEach(({ min, max }, i) => {
       if (AXES.every(a => numAt(low, a) >= numAt(min, a) && numAt(high, a) <= numAt(max, a))) candidates.push(i);
     });
-    const equivalent = candidates.length > 0 && candidates.every(i => sameReference(i, numAt(candidates, 0)));
-    const sizeMatched: number[] = [];
-    if (candidates.length > 1 && !equivalent) {
-      const extent = AXES.map(a => numAt(high, a) - numAt(low, a));
-      for (const i of candidates) {
-        const { min, max } = at(boxes, i);
-        const leafExtent = AXES.map(a => (numAt(max, a) - numAt(min, a)) - 2.0 * padMm);
-        if (AXES.every(a => Math.abs(numAt(leafExtent, a) - numAt(extent, a)) <= Math.max(2.0 * padMm + 0.02 * numAt(leafExtent, a), 0.05))) sizeMatched.push(i);
-      }
-    }
-    const sizeEquivalent = sizeMatched.length > 1 && sizeMatched.every(i => sameReference(i, numAt(sizeMatched, 0)));
-    const sizeUnique = sizeMatched.length === 1 || sizeEquivalent;
-    const named = candidates.length > 1 && !equivalent && !sizeUnique && unit.name ? candidates.filter(i => at(leaves, i).source_path === unit.name) : [];
-    const nameUnique = named.length === 1;
-    const accepted = candidates.length === 1 || equivalent || sizeUnique || nameUnique;
-    const selected = accepted ? must(nameUnique ? numAt(named, 0) : sizeUnique ? numAt(sizeMatched, 0) : candidates.length ? numAt(candidates, 0) : null, 'selected leaf') : null;
-    const record: Dict = {
-      index: Math.trunc(unit.index), name: unit.name ?? null, candidates: candidates.map(i => at(leaves, i).source_path),
-      selected: selected === null ? null : at(leaves, selected).source_path,
-      disposition: candidates.length === 1 ? 'unique' : equivalent ? 'equivalent-native-references'
-        : sizeEquivalent ? 'size-equivalent-native-references' : sizeUnique ? 'size-unique' : nameUnique ? 'named' : candidates.length ? 'ambiguous' : 'unmatched',
-    };
+    const oneOf = (found: number[]): number | null => found.length && found.every(i => sameReference(i, numAt(found, 0))) ? numAt(found, 0) : null;
+    const extent = AXES.map(a => numAt(high, a) - numAt(low, a));
+    const sized = candidates.filter(i => {
+      const { min, max } = at(boxes, i);
+      return AXES.every(a => {
+        const leafExtent = numAt(max, a) - numAt(min, a) - 2.0 * padMm;
+        return Math.abs(leafExtent - numAt(extent, a)) <= Math.max(2.0 * padMm + OBJ_MESH_SHRINK * leafExtent, OBJ_MESH_SHRINK_MIN_MM);
+      });
+    });
+    const answers: [string, number | null][] = [
+      ['named', oneOf(candidates.filter(i => at(leaves, i).source_path === unit.name))], ['unique', oneOf(candidates)], ['size-unique', oneOf(sized)],
+    ];
+    const [disposition, selected] = answers.find(([, leaf]) => leaf !== null) ?? [candidates.length ? 'ambiguous' : 'unmatched', null];
+    const record: Dict = { index: Math.trunc(unit.index), name: unit.name ?? null, candidates: candidates.map(i => at(leaves, i).source_path), selected: selected === null ? null : at(leaves, selected).source_path, disposition };
     trace?.push(record);
     if (selected !== null) {
       assignments.set(Math.trunc(unit.index), selected);
@@ -625,8 +611,7 @@ function unbakeNormals(normals: Float64Array, m: readonly number[]): Float64Arra
   return local;
 }
 
-const isPlaceholderMaterial = (value: unknown): boolean => PLACEHOLDER_MATERIAL_KEYS.has(nm.canonicalMaterialKey(value));
-export const materialScore = (faceMaterials: readonly (string | null)[]): number => faceMaterials.filter(mat => mat && mat !== UNKNOWN_MATERIAL && !isPlaceholderMaterial(mat)).length;
+const materialScore = (faceMaterials: readonly (string | null)[]): number => faceMaterials.filter(mat => mat && mat !== UNKNOWN_MATERIAL).length;
 
 function quantileSorted(sorted: Float64Array, q: number): number {
   const n = sorted.length;
@@ -672,47 +657,6 @@ function bodySetsRigidlyEqual(left: Map<string, Body>, right: Map<string, Body>)
     unpaired.splice(match, 1);
   }
   return !unpaired.length;
-}
-
-export function recoverPlaceholderAliasMaterials(bodies: Map<string, Body[]>): number {
-  let recovered = 0;
-  for (const [component, aliasBodies] of bodies) {
-    const base = component.replace(GEOMETRY_ALIAS_RE, ''), donors = bodies.get(base);
-    if (base === component || !donors?.length) continue;
-    for (const body of aliasBodies) {
-      if (!body.face_materials.length || !body.face_materials.every(isPlaceholderMaterial)) continue;
-      const candidates: [number, number, string][] = [];
-      for (const donor of donors) {
-        const donorMaterials = new Set(donor.face_materials.filter(v => v && v !== UNKNOWN_MATERIAL && !isPlaceholderMaterial(v)).map(v => normalMaterial(v)));
-        if (donorMaterials.size !== 1) continue;
-        const d = bodyRigidDistance(body, donor);
-        if (d !== null) candidates.push([d[0], d[1], at([...donorMaterials], 0)]);
-      }
-      candidates.sort((a, b) => a[0] - b[0] || a[1] - b[1] || compareCodePoints(a[2], b[2]));
-      const [best, second] = candidates;
-      if (best === undefined || best[0] > RIGID_MEAN_TOL || best[1] > RIGID_Q99_TOL) continue;
-      if (second !== undefined && second[0] === best[0] && second[1] === best[1] && second[2] !== best[2]) continue;
-      body.face_materials = new Array<string>(body.face_materials.length).fill(best[2]);
-      recovered += 1;
-    }
-  }
-  return recovered;
-}
-
-export function replacePlaceholderMaterials(bodies: Map<string, Body[]>, fallbackByComponent: Map<string, string>): number {
-  let replaced = 0;
-  for (const [component, componentBodies] of bodies) {
-    const fallback = normalMaterial(fallbackByComponent.get(component), UNKNOWN_MATERIAL);
-    if (fallback === UNKNOWN_MATERIAL || isPlaceholderMaterial(fallback)) continue;
-    for (const body of componentBodies) {
-      const next = body.face_materials.map(v => (isPlaceholderMaterial(v) ? fallback : v));
-      if (next.some((v, i) => v !== body.face_materials[i])) {
-        body.face_materials = next;
-        replaced += 1;
-      }
-    }
-  }
-  return replaced;
 }
 
 function dominantStableMaterialFromBodies(bodies: Body[]): string {
@@ -774,12 +718,10 @@ function bodiesFromObj(objPath: string, leaves: Leaf[], products: Map<string, Pr
   for (const [comp, compBodies] of byCompHash) {
     bodies.set(comp, [...compBodies.values()].sort((a, b) => compareCodePoints(String(a.source_unit), String(b.source_unit)) || (a.source_index ?? 0) - (b.source_index ?? 0)));
   }
-  const aliasMaterialBodies = recoverPlaceholderAliasMaterials(bodies);
-  const fallbackMaterialBodies = replacePlaceholderMaterials(bodies, new Map([...bodies.keys()].map(c => [c, fallbackMaterial(products.get(c))])));
   return [bodies, {
     source: path.basename(objPath), units: units.length, assigned_units: assignments.size, unassigned_units: misses.length, unassigned: misses.slice(0, 50),
-    assigned_components: assignedComp.size, assigned_leaves: assignedLeaf.size, body_components: bodies.size, alias_material_bodies: aliasMaterialBodies,
-    fallback_material_bodies: fallbackMaterialBodies, unit_mode: unitsMeta.unit, unit_scale_to_cm: toFloat(unitsMeta.obj_to_cm), span_delta_mm: toFloat(unitsMeta.max_span_delta_mm),
+    assigned_components: assignedComp.size, assigned_leaves: assignedLeaf.size, body_components: bodies.size,
+    unit_mode: unitsMeta.unit, unit_scale_to_cm: toFloat(unitsMeta.obj_to_cm), span_delta_mm: toFloat(unitsMeta.max_span_delta_mm),
   }];
 }
 
@@ -957,7 +899,6 @@ const mtlSiblings = (folder: string): string[] => {
 
 export const importHooks = { writeStepFallbackComponent };
 interface ImportOptions {
-  wrapSection?: string | null;
   objPath?: string | null;
   appearancesPath?: string | null;
   occurrencesPath?: string | null
@@ -966,7 +907,6 @@ interface ImportOptions {
 export async function importStep(stepPath: string, outDir: string, options: ImportOptions = {}): Promise<Dict> {
   const started = performance.now();
   for (const key of [...APPEARANCE_RGB_255.keys()]) if (key !== '_unmapped') APPEARANCE_RGB_255.delete(key);
-  const wrapSection = options.wrapSection ?? null;
   const masterObjPath = options.objPath ?? null;
   const sourcePaths = new Map<string, string>([['step', stepPath]]);
   if (masterObjPath) {
@@ -984,8 +924,8 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
   const document = await sx.readDocument(stepPath);
   const payload = sx.extractDocument(document, sx.pathStem(stepPath));
   const [compByPath, products] = leafProductsByPath(document);
-  const leaves = sourceLeafRecords(payload, wrapSection, compByPath);
-  if (new Set(leaves.map(row => row.path)).size !== leaves.length) throw new OperationError('duplicate occurrence paths after optional section wrapping');
+  const leaves = sourceLeafRecords(payload, compByPath);
+  if (new Set(leaves.map(row => row.path)).size !== leaves.length) throw new OperationError('the export places two parts at one path');
   const tessellationMm: Dict = {};
   const sourceContract: Dict = { schemaVersion: fidelity.VERSION, kind: 'studio-source-contract', inputs: inputHashes, occurrences: leaves.map(leafJson), components: {}, units: 'mm (matrix translation: cm)', tessellationMm };
   jsonDump(path.join(outDir, fidelity.CONTRACT_FILE), sourceContract);
@@ -1017,17 +957,19 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
       missingProducts.push(comp);
       continue;
     }
-    const target = path.join(componentsDir, got(compObjMap, comp));
+    const target = path.join(componentsDir, got(compObjMap, comp)), id = claims.get(comp), sourceName = nameKey(product?.source_name ?? comp);
+    const named = Object.keys(catalogue).filter(key => key === sourceName || nameKey(catalogue[key]?.name ?? '') === sourceName);
     let result: [Float64Array, Dict, number, string];
     if (compBodies !== undefined) result = writeObjComponent(comp, compBodies, target, mtlColors, product, appearanceSource);
     else {
-      const prod = must(product, 'STEP product'), id = claims.get(comp);
-      const named = Object.keys(catalogue).filter(key => key === nameKey(prod.source_name) || nameKey(catalogue[key]?.name ?? '') === nameKey(prod.source_name));
+      const prod = must(product, 'STEP product');
       const placed = id ? libraryPart(document.oc, comp, prod, id, catalogue[id], target) : id === null ? 'its occurrences name different library entries' : 'only its name matches: the source names no library id or Fusion lineage';
       result = typeof placed === 'string' ? importHooks.writeStepFallbackComponent(document, comp, prod, target) : placed;
       if (typeof placed === 'string' && (id !== undefined || named.length)) result[1].library_candidate = { ids: id ? [id] : named, reason: placed };
       tessellationMm[comp] = result[1].tolerance_mm;
     }
+    const kinds = new Set((id ? [id] : named).map(key => catalogue[key]?.kind));
+    if (kinds.size === 1 && !kinds.has(undefined)) result[1].library_kind = at([...kinds], 0);
     const [vertices, materialRecord, tris, material] = result;
     triTotal += tris;
     if (material === '_unmapped') unmappedProducts.push(comp);
@@ -1066,7 +1008,7 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
   const maxDelta = sourceDeltas.length ? sourceDeltas.reduce((a, b) => Math.max(a, b)) : 0;
   const meta: Dict = {
     master: path.basename(stepPath), obj: masterObjPath === null ? null : path.basename(masterObjPath),
-    doc: payload.doc, occurrences: occurrences.length, unique_components: compObjMap.size, mode: objMeta ? 'step+obj' : 'step', mesh_rule: MESH_METHOD, wrap_section: wrapSection,
+    doc: payload.doc, occurrences: occurrences.length, unique_components: compObjMap.size, mode: objMeta ? 'step+obj' : 'step', mesh_rule: MESH_METHOD,
     palette: paletteStats((payload.occurrences ?? []) as Dict[]), unmapped_products: unmappedProducts, triangles: triTotal, obj_import: objMeta,
     appearance_source: appearanceSource?.source ?? null, source_fidelity_version: fidelity.VERSION, source_contract_sha256: fidelity.sha256(path.join(outDir, fidelity.CONTRACT_FILE)),
     source_c_delta_mm: { max: toFloat(sourceDeltas.length ? roundHalfEven(maxDelta, 5) : 0.0), over_0_05: sourceDeltas.filter(d => d >= 0.05).length, note: "occurrences.json c is emitted from the generated mesh bbox centre; this records delta vs step_structure_extract's analytic BRep bbox centre." },
@@ -1098,7 +1040,6 @@ export function summary(meta: Dict): string {
     const obj = meta.obj_import as Dict;
     lines.push(`obj assignment: ${String(obj.assigned_units)}/${String(obj.units)} units, ${String(obj.body_components)} components, ${String(obj.unit_mode)} span delta ${floatText(numberValueOf(obj.span_delta_mm))} mm`);
   }
-  if (meta.wrap_section) lines.push(`wrap section: ${String(meta.wrap_section)}`);
   return lines.join('\n');
 }
 
@@ -1110,8 +1051,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--appearances', { help: 'Fusion appearance sidecar for the matching OBJ.' })
     .option('--occurrences', { help: 'The export\'s occurrence sidecar, whose rows may name a library id or Fusion lineage.' })
     .option('--out', { required: true }).option('--summary', { action: 'store_true' })
-    .option('--summary-out', { help: 'Write the import summary to this file (the Builder import reads it).' })
-    .option('--wrap-section', { help: 'Synthesize a roman root segment for lone subassembly STEP testing.' });
+    .option('--summary-out', { help: 'Write the import summary to this file (the Builder import reads it).' });
   const args = parser.parse(argv);
   const step = (args.step_opt ?? args.step) as string | null;
   if (!step) {
@@ -1119,8 +1059,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const meta = await importStep(step, String(args.out), {
-    occurrencesPath: args.occurrences as string | null, wrapSection: args.wrap_section as string | null,
-    objPath: args.obj as string | null, appearancesPath: args.appearances as string | null,
+    occurrencesPath: args.occurrences as string | null, objPath: args.obj as string | null, appearancesPath: args.appearances as string | null,
   });
   if (args.summary) process.stdout.write(summary(meta) + '\n');
   if (args.summary_out) fs.writeFileSync(String(args.summary_out), summary(meta), 'utf8');

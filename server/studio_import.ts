@@ -27,7 +27,7 @@ import { foldCase, sani, splitLines, trimText } from './text.ts';
 import * as fileTransaction from './studio_file_transaction.ts';
 import type { TransactionFile } from './studio_file_transaction.ts';
 import { BUILDER_FILES, DERIVED_DIR, PROJECT_DOCUMENT, builderFile, dataFolder, folderFile, folderName, foldProject, newRowPaths, projectFileRel, projectFolders, projectsRoots, readerRow, type ProjectFileKind, type ProjectFolder } from './project_files.ts';
-import { writeCatalogPartFacts } from './part_facts.ts';
+import { libraryFasteners, writePartFacts } from './part_facts.ts';
 import { reconcileMatrixWithManifest, seedMatrixFromManifest } from './studio_matrix_seed.ts';
 
 type Dict = Record<string, unknown>;
@@ -295,7 +295,7 @@ function writeFusionPaths(item: Dict, workDir: string): string {
   return `\noccurrence sidecar: ${path.basename(sidecar)}, ${paths.size} of ${Array.isArray(occurrences) ? occurrences.length : 0} occurrences listed`;
 }
 
-export async function runIntakeStage(item: Dict, workDir: string, opts: Dict, print: (line: string) => void): Promise<string> {
+export async function runIntakeStage(item: Dict, workDir: string, print: (line: string) => void): Promise<string> {
   const steps = stepsOf(item);
   let summary: string;
   if (steps.length > 1) summary = await runMultiStepIntake(steps, item, workDir, print);
@@ -308,7 +308,6 @@ export async function runIntakeStage(item: Dict, workDir: string, opts: Dict, pr
       const args = ['--step', stepPath, '--out', workDir, ...occurrencesArgs(item), '--summary-out', summaryFile];
       if (objPath !== null) args.push('--obj', objPath);
       if (appearancesPath !== null) args.push('--appearances', appearancesPath);
-      if (opts.wrap_section != null) args.push('--wrap-section', storedText(opts.wrap_section));
       await runStepCommand(args, '', print);
       summary = readText(summaryFile) + `\nappearance source: ${appearancesPath !== null ? path.basename(appearancesPath) : 'STEP colours'}`;
     } finally { removeFile(summaryFile, true); }
@@ -414,7 +413,7 @@ export function runGate3Stage(workDir: string): Dict {
   const [occurrences] = loadRebuildDocs(workDir);
   const parts = new Map<string, Dict>();
   const byPath = new Map<string, Dict>();
-  for (const part of manifestParts(readJson(path.join(workDir, 'manifest.json'), {}))) parts.set(filledText(part.sourcePath, filledText(part.path)), part);
+  for (const part of manifestParts(readJson(path.join(workDir, 'manifest.json'), {}))) parts.set(filledText(part.path), part);
   for (const row of occurrences) byPath.set(filledText(isObject(row) ? row.path : null), row);
   const onlyOcc = [...byPath.keys()].filter(k => !parts.has(k)).sort(compareCodePoints);
   const onlyManifest = [...parts.keys()].filter(k => !byPath.has(k)).sort(compareCodePoints);
@@ -463,7 +462,7 @@ const BBOX_INDEX_FILE = folderName('boundingBoxes');
 const PROMOTED_RECORDS: ProjectFileKind[] = ['faceGroups', 'materialBindings', 'importMeta', 'identities', 'identityReport', 'sourceContract', 'sourceFidelity', 'objAssignment', 'cadSources'];
 
 function promotionGeometry(args: {
-  dataset: string; row: Dict; workDir: string; promotedGlb: string; generatedDir: string; liveManifestPath: string; liveGlbPath: string; liveFaceGroupsPath: string; liveFactsPath: string;
+  dataset: string; row: Dict; workDir: string; promotedGlb: string; generatedDir: string; liveManifestPath: string; liveGlbPath: string; liveFaceGroupsPath: string; liveFactsDir: string;
   provenanceManifestPath?: string; provenanceGlbPath?: string; provenanceFaceGroupsPath?: string; liveDerivedDir: string; appearanceSource: string;
 }) {
   const beside = path.join(args.generatedDir, 'project');
@@ -481,8 +480,8 @@ function promotionGeometry(args: {
   const bboxIndex = path.join(args.generatedDir, BBOX_INDEX_FILE);
   const members = memberCachePath(args.liveDerivedDir);
   const catalog = loadGeometryCatalog(manifestPath, args.promotedGlb, bboxIndex, fs.existsSync(members) ? members : null, null, args.liveGlbPath);
-  const writtenFacts = writeCatalogPartFacts(catalog, { dataset: args.dataset, factsDir: path.join(args.generatedDir, 'joins'), existingFactsFile: args.liveFactsPath });
-  return { quantization, generated: [...generated], issues, bboxIndex, factsFile: writtenFacts.factsFile, directionalFile: writtenFacts.directionalFile };
+  const partFacts = writePartFacts(catalog, { dataset: args.dataset, factsDir: path.join(args.generatedDir, 'joins'), known: { manifestFile: args.liveManifestPath, factsDir: args.liveFactsDir }, libraryFasteners: libraryFasteners(path.join(args.workDir, 'export_meta.json')) });
+  return { quantization, generated: [...generated], issues, bboxIndex, partFacts };
 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
@@ -558,7 +557,7 @@ async function runJob(jobId: string, dataset: string, opts: Dict): Promise<void>
     makeFolders(path.dirname(workDir));
     fs.mkdirSync(workDir);
     patchJob(job, { work_dir: rel(workDir), item, input_hashes: inputHashes(item), source_fidelity_version: importPipeline.sourceFidelity.VERSION }, true);
-    const ok = await stage(job, 'intake', print => runIntakeStage(item, workDir, opts, print))
+    const ok = await stage(job, 'intake', print => runIntakeStage(item, workDir, print))
       && await stage(job, 'identity', () => runGate0Stage(workDir))
       && await stage(job, 'build', () => runBuildStage(workDir, dataset, jobProjectDir))
       && await stage(job, 'placement', () => runGate1Stage(workDir))
@@ -742,7 +741,7 @@ function importCadSources(dataset: string, job: Dict, workDir: string, manifestD
   });
   const originsFile = path.join(workDir, stepUnion.STEP_SOURCES_FILE);
   const origins = fs.existsSync(originsFile) ? new Map(Object.entries(readJson(originsFile, {}) as Record<string, string>)) : null;
-  const parts = manifestParts(manifestDoc).map(part => ({ occId: filledText(part.occId), path: filledText(part.sourcePath, filledText(part.path)) }));
+  const parts = manifestParts(manifestDoc).map(part => ({ occId: filledText(part.occId), path: filledText(part.path) }));
   return { doc: cadSources.cadSourcesDoc(dataset, parts, exports, origins), steps };
 }
 
@@ -813,7 +812,7 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
   if (!quantizeGlb.isGlb(promotedGlb)) throw new ImportRefusedError('gate-green job output is not binary glTF: shared.glb');
   const appearanceSource = promotionAppearanceSource(workDir, liveAppearancesPath);
   const geometry = promotionGeometry({
-    dataset: datasetId, row, workDir, promotedGlb, generatedDir, liveManifestPath, liveGlbPath, liveFaceGroupsPath, liveFactsPath,
+    dataset: datasetId, row, workDir, promotedGlb, generatedDir, liveManifestPath, liveGlbPath, liveFaceGroupsPath, liveFactsDir,
     provenanceManifestPath: projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.manifest)) : liveManifestPath,
     provenanceGlbPath: projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.lib)) : liveGlbPath,
     provenanceFaceGroupsPath: projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.base), folderName('faceGroups')) : liveFaceGroupsPath,
@@ -832,7 +831,7 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
     [appearanceSource, liveAppearancesPath], [bindingPath, inProject('materialBindings')], [matrixPath, liveMatrixPath],
     ...workFiles.map(([file, kind]): [string, string] => [path.join(workDir, file), inProject(kind)]), [sourcesPath, inProject('cadSources')],
     ...geometry.generated.map(([name, source]): [string, string] => [source, derivedTarget(must(dsreg.DERIVED_FILES[name], `the derived file name for ${name}`))]),
-    [geometry.bboxIndex, derivedTarget(BBOX_INDEX_FILE)], [geometry.factsFile, liveFactsPath], [geometry.directionalFile, liveDirectionalPath], [candidatePath, registryFile],
+    [geometry.bboxIndex, derivedTarget(BBOX_INDEX_FILE)], [geometry.partFacts.factsFile, liveFactsPath], [geometry.partFacts.directionalFile, liveDirectionalPath], [candidatePath, registryFile],
   ];
   const outputHashes = job.output_hashes as Dict;
   const expectedHashes = new Map<string, string | null>(pairs.map(([source]) => {
@@ -844,11 +843,12 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
   const liveTarget = { root: base, manifest: liveManifestPath, glb: liveGlbPath, derivedDir: liveDerivedDir, derived: dsreg.normalizeDerived(row.derived), row, projectDir };
   const files = applyTransaction(pairs, transactionDir, { expectedHashes, expectedTargets, matrixPaths: [liveMatrixPath], verify: () => validateLiveDataset(datasetId, liveTarget) });
   if (projectDir !== null) makeFolders(projectTarget(projectDir, 'guide'));
-  const q = geometry.quantization;
+  const q = geometry.quantization, { factsFile: _facts, directionalFile: _directional, ...partFacts } = geometry.partFacts;
   return finishTransaction(transactionDir, {
     record_id: recordId, kind: 'promote', dataset: datasetId, job_id: jobId, ...(projectDir !== null ? { project_dir: rel(projectDir) } : {}),
     created_at: now(), transaction_dir: rel(transactionDir), matrixPath: liveMatrixPath,
     geometry: { quantized: isFilled(q.changed), sourceBytes: Object.hasOwn(q, 'before') ? q.before : null, promotedBytes: Object.hasOwn(q, 'after') ? q.after : null, maxDisplacementMm: Object.hasOwn(q, 'maxDisplacementMm') ? q.maxDisplacementMm : null },
+    partFacts,
     cadSources: { files: Object.keys(sources.doc.files), stored: storedSources, root: root === null ? 'not configured' : root },
   }, files);
 }

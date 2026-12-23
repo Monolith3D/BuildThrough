@@ -1,16 +1,13 @@
-// The project manifest: stable occurrence ids across re-imports, the stored
-// slim shape, the comp -> OBJ map read from either shape, and the shipped
-// manifests.
+// The project manifest: stable occurrence ids across re-imports, its stored shape and the comp -> OBJ map.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildManifest, componentObjects, dumpManifest, fusionPathsFromSidecar, objectPathFor, oldFusionPaths, roundedMatrix, slimManifest, writeProjectManifest } from '../../pipeline/project_manifest.ts';
-import type { SlimCounts } from '../../pipeline/project_manifest.ts';
+import { buildManifest, componentObjects, dumpManifest, fusionPathsFromSidecar, oldFusionPaths, roundedMatrix, writeProjectManifest } from '../../pipeline/project_manifest.ts';
 import { MATRIX_EPS, rigidMatrix } from '../../pipeline/placement.ts';
 import { at, must } from '../../server/checked.ts';
-import { jsonEquals, numberValueOf } from '../../server/json_value.ts';
+import { numberValueOf } from '../../server/json_value.ts';
 import { importChanges, reachingParts } from '../../server/import_report.ts';
 import { parse } from '../../server/storage_json.ts';
 
@@ -18,45 +15,12 @@ import { parse } from '../../server/storage_json.ts';
 /** A manifest part, the keys these tests read or delete. */
 type ManifestPart = {
   occId: string; geomId?: string; componentId?: string; name?: string; comp?: string; rel?: string[];
-  sourcePath?: string; path: string; m: unknown; c: unknown; obj?: string;
+  path: string; m: unknown; c: unknown; obj?: string;
 };
-/** One manifest entry in either the legacy or the slim shape. */
-type ManifestEntry = { doc?: string; variant?: string; parts: ManifestPart[]; objects?: Record<string, string> };
+type ManifestEntry = { doc?: string; variant?: string; objects?: Record<string, string>; parts: ManifestPart[] };
 type Manifest = Record<string, ManifestEntry>;
 /** The face-group sidecar keys the writer test reads. */
 type FaceGroupsDoc = { format: string; groups: Record<string, unknown> };
-
-function legacyEntry(): ManifestEntry {
-  return {
-    doc: 'sample',
-    variant: 'sample',
-    parts: [
-      {
-        occId: 'occ_a',
-        geomId: 'geo_a',
-        componentId: 'cmp_a',
-        name: 'Bolt:1',
-        comp: 'M3 bolt',
-        rel: ['Frame:1', 'Bolt:1'],
-        sourcePath: 'Frame:1+Bolt:1',
-        path: 'Frame:1+Bolt:1',
-        m: [1.0, 0.0, 0.0, 1.2345678901234, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -2.465221557162504e-12, 0.0, 0.0, 0.0, 1.0],
-        c: [1.23456789, 0.0, 0.0],
-        obj: 'components/M3_bolt.obj',
-      },
-    ],
-  };
-}
-
-/** The slim shape slim_manifest writes: no per-part obj or duplicate sourcePath, one objects map. */
-function slimEntry(): ManifestEntry {
-  const entry = legacyEntry();
-  const part = at(entry.parts, 0);
-  delete part.obj;
-  delete part.sourcePath;
-  entry.objects = { 'M3 bolt': 'components/M3_bolt.obj' };
-  return entry;
-}
 
 function partsByPath(manifest: Manifest, entryId: string): Record<string, ManifestPart> {
   return Object.fromEntries(must(manifest[entryId], `the ${entryId} entry`).parts.map(part => [part.path, part]));
@@ -66,9 +30,9 @@ test('occurrence ids survive wrapper paths and geometry re-exports', () => {
   const oldManifest = {
     'example:1': {
       parts: [
-        { occId: 'occ_path', geomId: 'geo_old_bolt', sourcePath: 'Section:1+Bolt:1', c: [10.0, 0.0, 0.0] },
-        { occId: 'occ_exact', geomId: 'geo_exact', sourcePath: 'Exact:1+Part:1', c: [0.0, 0.0, 0.0] },
-        { occId: 'occ_geometry', geomId: 'geo_shared', sourcePath: 'Old:1+Widget:1', c: [50.0, 0.0, 0.0] },
+        { occId: 'occ_path', geomId: 'geo_old_bolt', path: 'Section:1+Bolt:1', c: [10.0, 0.0, 0.0] },
+        { occId: 'occ_exact', geomId: 'geo_exact', path: 'Exact:1+Part:1', c: [0.0, 0.0, 0.0] },
+        { occId: 'occ_geometry', geomId: 'geo_shared', path: 'Old:1+Widget:1', c: [50.0, 0.0, 0.0] },
       ],
     },
   };
@@ -94,7 +58,7 @@ test('occurrence ids survive wrapper paths and geometry re-exports', () => {
   assert.equal(report.matchedByGeometry, 1);
   assert.equal(report.newOccurrences, 1);
   assert.deepEqual(report.orphanedOccurrences, []);
-  assert.ok(Object.values(parts).every(part => !('sourcePath' in part) && !('obj' in part)));
+  assert.ok(Object.values(parts).every(part => !('obj' in part)));
   assert.deepEqual(must(built['example:1'], 'the example:1 entry').objects, Object.fromEntries(Object.keys(objMap).sort().map(key => [key, `components/${key}.obj`])));
 
   // Fusion can drop the version suffix from the document root on re-export
@@ -165,47 +129,9 @@ test('the manifest writer stores the slim shape, the face groups and the identit
   }
 });
 
-test('the objects map reads both shapes', () => {
-  assert.deepEqual(Object.fromEntries(componentObjects(legacyEntry())), { 'M3 bolt': 'components/M3_bolt.obj' });
-  const slimmed = slimEntry();
-  const objects = componentObjects(slimmed);
-  assert.deepEqual(Object.fromEntries(objects), { 'M3 bolt': 'components/M3_bolt.obj' });
-  assert.equal(objectPathFor(slimmed.parts[0], objects), 'components/M3_bolt.obj');
-  // A part's own obj still wins over the map (the old shape).
-  assert.equal(objectPathFor(legacyEntry().parts[0], new Map()), 'components/M3_bolt.obj');
-});
-
-test('slim drops the duplicate path and the repeated obj', () => {
-  const [slimmed, counts] = slimManifest({ 'sample:1': legacyEntry() }) as [Manifest, SlimCounts];
-  const entry = must(slimmed['sample:1'], 'the sample:1 entry');
-  const part = at(entry.parts, 0);
-  assert.ok(!('sourcePath' in part) && !('obj' in part));
-  assert.deepEqual(entry.objects, { 'M3 bolt': 'components/M3_bolt.obj' });
-  assert.deepEqual(counts, { parts: 1, sourcePath: 1, obj: 1, rounded: 1 });
-  // Identity, naming and structure are untouched.
-  assert.equal(part.occId, 'occ_a');
-  assert.equal(part.path, 'Frame:1+Bolt:1');
-  assert.deepEqual(part.rel, ['Frame:1', 'Bolt:1']);
-  // The slim shape reads the same as the one slimEntry builds by hand.
-  assert.deepEqual(Object.fromEntries(componentObjects(slimmed['sample:1'])), Object.fromEntries(componentObjects(slimEntry())));
-});
-
-test('a sourcePath that is not a duplicate is kept', () => {
-  const entry = legacyEntry();
-  at(entry.parts, 0).sourcePath = 'Other:1+Bolt:1';
-  const [slimmed, counts] = slimManifest({ 'sample:1': entry }) as [Manifest, SlimCounts];
-  assert.equal(at(must(slimmed['sample:1'], 'the sample:1 entry').parts, 0).sourcePath, 'Other:1+Bolt:1');
-  assert.equal(counts.sourcePath, 0);
-});
-
-test('slim is idempotent', () => {
-  const [once] = slimManifest({ 'sample:1': legacyEntry() });
-  const [twice, counts] = slimManifest(parse(dumpManifest(once)));
-  assert.ok(jsonEquals(twice, once));
-  assert.equal(dumpManifest(twice), dumpManifest(once));
-  assert.equal(counts.sourcePath, 0);
-  assert.equal(counts.obj, 0);
-  assert.equal(counts.rounded, 0);
+test('the objects of every group in a manifest are read', () => {
+  const manifest = { 'lamp:1': { objects: { Arm: 'components/Arm.obj' }, parts: [] }, 'lamp:2': { objects: { Foot: 'components/Foot.obj' }, parts: [] } };
+  assert.deepEqual(Object.fromEntries(componentObjects(manifest)), { Arm: 'components/Arm.obj', Foot: 'components/Foot.obj' });
 });
 
 test('rounding stays inside the rigid transform budget', () => {

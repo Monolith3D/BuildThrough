@@ -4,7 +4,9 @@ import { readGlb, type GlbScene } from '../glb.ts';
 import { numAt } from '../checked.ts';
 import { meshTree, type Bounds, type MeshNode, type MeshTree } from '../frames/mesh_visibility.ts';
 import { eigh3, type Mat } from '../numeric.ts';
-import { manifestObjects, manifestParts, meshNodesForObject } from '../studio_geometry_meshes.ts';
+import { componentObjects } from '../../pipeline/project_manifest.ts';
+import { manifestParts } from '../json_value.ts';
+import { meshNodesForObject } from '../studio_geometry_meshes.ts';
 import { registryRow, rowFolder, type Connection, type Project, type Seat } from './project.ts';
 import { sourceFile } from '../project_files.ts';
 import { into, memoWeak, pushTo as pushMap } from './util.ts';
@@ -546,7 +548,7 @@ function loadFaceLibrary(project: Pick<Project, 'dataset' | 'root'>): Library | 
     if (g && Array.isArray(g.ranges)) pushMap(groups, g.geometry, [id, { geometry: g.geometry, mesh: Number(g.mesh) || 0, ranges: g.ranges }]);
   }
   const manifest: unknown = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-  const objects = manifestObjects(manifest), compOf = new Map<string, string>();
+  const objects = componentObjects(manifest), compOf = new Map<string, string>();
   for (const part of manifestParts(manifest)) {
     const geomId = String(part['geomId'] ?? '');
     const comp = String(part['comp'] ?? part['name'] ?? '');

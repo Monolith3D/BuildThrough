@@ -25,7 +25,7 @@ test('the STEP intake and the identity gate run on the TypeScript pipeline', { s
     await writeBoxStep(step);
     const work = path.join(root, 'work');
     const printed: string[] = [];
-    const summary = await runIntakeStage({ step }, work, { deflection: 0.1 }, line => printed.push(line));
+    const summary = await runIntakeStage({ step }, work, line => printed.push(line));
     assert.match(summary, /^master: source\.step\nmode: step\n/);
     assert.match(summary, /\nappearance source: STEP colours$/);
     const meta = parse(fs.readFileSync(path.join(work, 'export_meta.json'), 'utf8')) as Dict;
@@ -55,7 +55,7 @@ test('a failed intake reports the pipeline error line', { skip }, async () => {
   try {
     const step = path.join(root, 'broken.step');
     fs.writeFileSync(step, 'ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n');
-    await assert.rejects(runIntakeStage({ step }, path.join(root, 'work'), {}, () => undefined), /OperationError: STEP (read|transfer) failed/);
+    await assert.rejects(runIntakeStage({ step }, path.join(root, 'work'), () => undefined), /OperationError: STEP (read|transfer) failed/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -849,7 +849,7 @@ const turnedBox = (box: Box, matrix: Mat): Box => {
 
 const deflectionMatch = (project: Project, a: string, b: string, flexureOnly = false) => {
   const fact = project.occ.get(a)?.deflection, name = project.occ.get(b)?.name ?? '';
-  return fact && (flexureOnly ? fact.kind === 'flexure' : fact.kind !== 'spring-named') && fact.into?.some(p => deflectionPattern(p) === name) ? { fact, name } : null;
+  return fact && (!flexureOnly || fact.kind === 'flexure') && fact.into?.some(p => deflectionPattern(p) === name) ? { fact, name } : null;
 };
 const deflectionRule = (project: Project): ((m: string, c: string) => boolean) => (m, c) => !!deflectionMatch(project, m, c) || !!deflectionMatch(project, c, m);
 const deflectionMaxRule = (project: Project, flexureOnly = false): ((m: string, c: string) => number | undefined) => (m, c) => {

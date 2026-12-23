@@ -4,18 +4,14 @@ import path from 'node:path';
 import { at, f64At, i32At, numAt } from '../server/checked.ts';
 import { det3, matmul, npRound, type Mat, type Vec3 } from '../server/numeric.ts';
 import { compareCodePoints, compareJson, numberValueOf } from '../server/json_value.ts';
-import { roundHalfEven, toFixedHalfEven } from '../server/rounding.ts';
-import { dumps, objectKeys, parse, toFloat } from '../server/storage_json.ts';
+import { roundHalfEven } from '../server/rounding.ts';
+import { objectKeys, toFloat } from '../server/storage_json.ts';
 import { sani } from '../server/text.ts';
 import { concatMeshes, globBodies, loadObjMesh } from './obj_mesh_reader.ts';
 
-export { sani };
 export interface Mesh { vertices: Float64Array; faces: Int32Array }
 
 type Dict = Record<string, unknown>;
-const HERE = path.resolve(import.meta.dirname, '..');
-const REBUILD = path.join(HERE, 'pipeline', '_work');
-const COMP = path.join(REBUILD, 'components');
 const NONRIGID_EPS = 1e-4;
 const HASH_TOL = 4;
 
@@ -23,16 +19,14 @@ const head = (text: string, count: number): string => {
   const pts = Array.from(text);
   return pts.length <= count ? text : pts.slice(0, count).join('');
 };
-const readJson = (target: string): unknown => parse(fs.readFileSync(target, 'utf8'));
 
-function compBodies(comp: string, objmap: Dict, componentsDir: string | null = null): string[] {
-  const dir = componentsDir ?? COMP;
+function compBodies(comp: string, objmap: Dict, dir: string): string[] {
   const objfn = objmap[comp];
   const first = typeof objfn === 'string' && objfn ? path.join(dir, objfn) : '';
   return [...new Set([...(first && fs.existsSync(first) ? [first] : []), ...globBodies(dir, sani(comp))])];
 }
 
-function compMesh(comp: string, objmap: Dict, componentsDir: string | null = null): Mesh | null {
+function compMesh(comp: string, objmap: Dict, componentsDir: string): Mesh | null {
   const parts: Mesh[] = [];
   for (const body of compBodies(comp, objmap, componentsDir)) {
     try {
@@ -86,8 +80,7 @@ export function geomHash(verts: ArrayLike<number>, faces: ArrayLike<number>, tol
   return hash.update('|' + String(count)).digest('hex').slice(0, 16);
 }
 
-export function computeIdentities(objmap: Dict | null = null, componentsDir: string | null = null): Dict {
-  const map = objmap ?? readJson(path.join(REBUILD, 'comp_obj_map.json')) as Dict;
+export function computeIdentities(map: Dict, componentsDir: string): Dict {
   const out: Dict = {};
   for (const comp of objectKeys(map)) {
     const bodies = compBodies(comp, map, componentsDir);
@@ -99,9 +92,7 @@ export function computeIdentities(objmap: Dict | null = null, componentsDir: str
   return out;
 }
 
-export function detectAnomalies(occurrences: Dict[] | null = null, identities: Dict | null = null): Dict {
-  const occ = occurrences ?? readJson(path.join(REBUILD, 'occurrences.json')) as Dict[];
-  const ident = identities ?? computeIdentities();
+export function detectAnomalies(occ: Dict[], ident: Dict): Dict {
   const byHash = new Map<string, Set<string>>(), byName = new Map<string, Set<unknown>>();
   for (const comp of objectKeys(ident)) {
     const hash = (ident[comp] as Dict).geomHash;
@@ -158,38 +149,3 @@ export function detectAnomalies(occurrences: Dict[] | null = null, identities: D
     open_hard: openHard,
   };
 }
-
-export function main(): number {
-  const objmap = readJson(path.join(REBUILD, 'comp_obj_map.json')) as Dict;
-  const occ = readJson(path.join(REBUILD, 'occurrences.json')) as Dict[];
-  const rep = detectAnomalies(occ, computeIdentities(objmap));
-  const c = rep.counts as Record<string, number>;
-  const hard = rep.hard as { missingGeom: string[]; nonRigid: Dict[]; mirrors: Dict[] };
-  const out = path.join(REBUILD, 'anomalies.json');
-  fs.writeFileSync(out, dumps(rep, { indent: 2, ensureAscii: false }), 'utf8');
-  const green = rep.open_hard === 0;
-  const lines = [
-    '=== ASSET IDENTITY + ANOMALY GATE (host-side, frozen export) ===',
-    `  occurrences        : ${c.occurrences}`,
-    `  components (names)  : ${c.components}`,
-    `  unique geometries  : ${c.geometries}  (by canonical mesh hash)`,
-    `  aliases (soft)     : ${c.aliases}`,
-    ...(rep.soft as { aliases: { geomHash: string; names: string[] }[] }).aliases.map(a => `     alias ${a.geomHash}  <-  ${a.names.join(' == ')}`),
-    '  --- HARD anomalies ---',
-    `  name-collisions    : ${c.nameCollisions}   (${c.nameCollisions === 0 ? 'none' : 'RESOLVE IN CAD'})`,
-    `  missing geometry   : ${c.missingGeom}`,
-    ...hard.missingGeom.slice(0, 10).map(m => `     missing: ${m}`),
-    `  non-rigid m        : ${c.nonRigid}`,
-    ...hard.nonRigid.slice(0, 5).map(r => `     ${toFixedHalfEven(numberValueOf(r.err), 6)}  ${head(String(r.comp), 28).padEnd(28)} ${String(r.path)}`),
-    `  mirrors (det<0)    : ${c.mirrors}`,
-    ...hard.mirrors.slice(0, 5).map(r => `     det=${toFixedHalfEven(numberValueOf(r.det), 4)}  ${head(String(r.comp), 28).padEnd(28)} ${String(r.path)}`),
-    `  duplicate paths    : ${c.dupPaths}`,
-    '',
-    `  report -> ${path.relative(HERE, out)}`,
-    `  >>> GATE 0 ${green ? 'GREEN' : 'RED (do not swap)'} - open HARD anomalies: ${rep.open_hard as number}`,
-  ];
-  process.stdout.write(lines.join('\n') + '\n');
-  return green ? 0 : 1;
-}
-
-if (import.meta.main) process.exitCode = main();
