@@ -24,7 +24,7 @@ test('a fresh proof read observes changed concurrent geometry without retaining 
   assert.notEqual(next[1], first[1]); assert.equal(first[1]?.phases[0]?.from.offset[2], 5); assert.equal(next[1]?.phases[0]?.from.offset[2], 12);
 });
 test('two moves that differ only in the turn of the screw that leads them are not taken for one', () => withProofScope(() => {
-  const at = { world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], box: { min: [-1, -1, -1], max: [1, 1, 1] } as Box };
+  const at = { world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], box: { min: [-1, -1, -1], max: [1, 1, 1] } };
   const seats = new Map([['screw', { ...at, fastener: { axis: [0, 0, 1], head: null } }], ['washer', { ...at, fastener: null }]]);
   // Only what the key of a sweep reads: names, seats and solids.
   const sm = { sample: { seat: (id: string) => seats.get(id) } } as unknown as SampleModel, project = { occ: new Map(), connectionsOf: new Map() } as unknown as Project;

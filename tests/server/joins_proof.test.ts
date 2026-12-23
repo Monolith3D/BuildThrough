@@ -80,8 +80,8 @@ test('a kept collision reads as the blocker and where, a clear one resting on it
   const catalogs = (m: Json) => m === sm ? catalog as never : null;
   const blocked = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');
   assert.equal(blocked?.status, 'collision', JSON.stringify(blocked));
-  const { former, ...first } = must(blocked?.collisions?.[0], 'the collision');
-  assert.deepEqual(former(), []);
+  const first = must(blocked?.collisions?.[0], 'the collision');
+  assert.deepEqual(testing.olderNamesOf(first), []);
   assert.deepEqual(first, { part: project.occ.get(k.movers[0])?.name, blocker: project.occ.get(k.partners[member])?.name, mover: k.movers[0], other: k.partners[member], operation: op.key, operationIdentity: operationIdentity(project, sm as never, catalog as never, op as import('../../server/joins/operations.ts').Operation), phase: piece.phases[0].label, at: 42.5 });
   writeAnswer('enclosure', k.key, { status: 'clear', probes: 1, findings: [], seat: [], deflection: [], thread: [], contact: [{ m: 0, p: member }], excusedNames: [] });
   const proven = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');

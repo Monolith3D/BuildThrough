@@ -114,13 +114,13 @@ test('a stored acceptance still names its finding once lowering held tilted excu
   leg.label = 'lowered, held tilted';
   leg.permits = { seat: false, deflection: false, thread: false };
   const before = f.issue();
-  assert.deepEqual(before.former?.(), [], 'nothing to bridge before the change');
+  assert.deepEqual(testing.olderNamesOf(before), [], 'nothing to bridge before the change');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: before.code as 'SWEEP_COLLISION', identity: before.identity, decision: 'sanction' }] };
   // The same leg now excuses a declared flexure within its bound: the operation, and so the finding, has a new identity.
   leg.permits = { seat: false, deflection: true, thread: false, boundedFlexure: true };
   const after = f.issue();
   assert.notEqual(after.identity, before.identity);
-  assert.ok(after.former?.().includes(before.identity), 'the finding remembers the identity it had');
+  assert.ok(testing.olderNamesOf(after).includes(before.identity), 'the finding remembers the identity it had');
   assert.ok(acceptedPhysicalIssue(f.model, after), 'its stored acceptance still accepts it');
   // A changed contact is a new finding, bridged or not.
   leg.from.offset[1] -= 1;
@@ -137,7 +137,7 @@ test('a legacy acceptance whose witness was measured before lowering excused a f
   assert.ok(acceptedPhysicalIssue(f.model, before, seenBefore(f.model, before)), 'accepted by its witness before the change');
   leg.permits = { seat: false, deflection: true, thread: false, boundedFlexure: true };
   const after = f.issue();
-  assert.ok(after.former?.().includes(before.identity));
+  assert.ok(testing.olderNamesOf(after).includes(before.identity));
   assert.deepEqual(acceptedPhysicalIssue(f.model, after, seenBefore(f.model, before))?.acceptanceEvidence, before, 'the witness names the finding by the identity it had');
   assert.equal(acceptedPhysicalIssue(f.model, f.issue(15), seenBefore(f.model, before)), null, 'a changed contact is not bridged');
 });
@@ -150,7 +150,7 @@ test('a rotation of a part the operation does not read leaves its finding standi
   const after = f.issue();
   assert.equal(after.identity, before.identity, 'the unchanged contact keeps its identity');
   // An acceptance stored when every rotation of the build was read still names it.
-  const legacy = must(after.former?.()[0], 'the identity it had with every rotation');
+  const legacy = must(testing.olderNamesOf(after)[0], 'the identity it had with every rotation');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: after.code as 'SWEEP_COLLISION', identity: legacy, decision: 'sanction' }] };
   assert.ok(acceptedPhysicalIssue(f.model, after));
   // Turning a part the operation reads is a new finding.
@@ -162,15 +162,15 @@ test('an acceptance bound through an earlier identity outlives later unrelated e
   const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'elsewhere', local: [0, 0, 0] as [number, number, number] };
   f.op.rotations = new Map([...(f.op.rotations ?? []), ['elsewhere', turned]]);
   const bound = f.issue();
-  const legacy = must(bound.former?.()[0], 'the identity it had with every rotation');
+  const legacy = must(testing.olderNamesOf(bound)[0], 'the identity it had with every rotation');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: bound.code as 'SWEEP_COLLISION', identity: legacy, decision: 'sanction' }] };
   const first = must(acceptedPhysicalIssue(f.model, bound), 'accepted through its earlier identity');
-  assert.deepEqual(first.acceptanceEvidence, { ...bound, formerIdentities: bound.former?.() }, 'the finding itself is the witness');
+  assert.deepEqual(first.acceptanceEvidence, { ...bound, formerIdentities: testing.olderNamesOf(bound) }, 'the finding itself is the witness');
   // Another part elsewhere is turned: the every-rotation identity moves on, the finding does not.
   f.op.rotations = new Map([...f.op.rotations, ['farther', { ...turned, part: 'farther' }]]);
   const later = f.issue();
   assert.equal(later.identity, bound.identity);
-  assert.ok(!later.former?.().includes(legacy));
+  assert.ok(!testing.olderNamesOf(later).includes(legacy));
   assert.equal(acceptedPhysicalIssue(f.model, later), null, 'nothing binds it without a witness');
   assert.ok(acceptedPhysicalIssue(f.model, later, seenBefore(f.model, must(first.acceptanceEvidence, 'its witness'))), 'the write before it is the witness');
   // A reload reads the witness its write kept.

@@ -926,7 +926,7 @@ export interface JoinProof {
   motionKeys: string[];
   motionIncomplete?: string;
   status: 'proven' | 'collision' | 'unchecked' | 'pending'
-  collisions?: { part: string; blocker: string; phase: string; at: number; reason?: string; mover: string; other: string; operation: string; operationIdentity: string; former: () => string[] }[]
+  collisions?: { part: string; blocker: string; phase: string; at: number; reason?: string; mover: string; other: string; operation: string; operationIdentity: string }[]
   why?: string
 }
 
@@ -1009,6 +1009,9 @@ const operationNames = (project: Project, sm: SampleModel, catalog: Catalog, op:
   return { identity, former: () => known ??= proofScope.run(scope, former) };
 });
 
+const olderNames = new WeakMap<object, () => string[]>();
+const olderNamesOf = (named: object): string[] => olderNames.get(named)?.() ?? [];
+
 export const physicalIdentity = (model: GraphModel, sm: SampleModel, join: string, motionKeys: readonly string[] = []): string =>
   physicalHash([CHECKER_VERSION, model.project.dataset, sm.sample.family, join, motionKeys, guidedPieces(sm, join).map(({ op, movers, phases }) => [movers, phases, displacedOf(op)])]);
 
@@ -1025,7 +1028,6 @@ export interface PhysicalIssue {
   phase?: string;
   at?: number;
   operationIdentity?: string;
-  former?: () => string[];
   formerIdentities?: string[];
   contactReason?: string
 }
@@ -1045,7 +1047,9 @@ export const physicalIssues = (rows: ReturnType<typeof proofOf>): PhysicalIssue[
   return [
     ...collisions.map((c): PhysicalIssue => {
       const issue: Unnamed = { ...at, code: 'SWEEP_COLLISION', parts: [c.mover, c.other], operation: c.operation, phase: c.phase, at: c.at, operationIdentity: c.operationIdentity, ...(c.reason ? { contactReason: c.reason } : {}), message: `${c.part} meets ${c.blocker} during ${c.phase} at ${c.at}${c.reason ? ': ' + c.reason : ''}` };
-      return { ...issue, identity: findingName(issue), former: () => c.former().map(operationIdentity => findingName({ ...issue, operationIdentity })) };
+      const named = { ...issue, identity: findingName(issue) };
+      olderNames.set(named, () => olderNamesOf(c).map(operationIdentity => findingName({ ...issue, operationIdentity })));
+      return named;
     }),
     ...(status !== 'collision' ? [gap(why ?? `Motion proof is ${status}`)] : motionIncomplete ? [gap(motionIncomplete)] : []),
   ];
@@ -1068,7 +1072,7 @@ export function acceptanceLookup(model: GraphModel): AcceptanceLookup {
 export function acceptedPhysicalIssue(model: GraphModel, issue: PhysicalIssue, lookup = acceptanceLookup(model)): { acceptance: Acceptance; acceptanceEvidence?: PhysicalIssue } | null {
   const accepted = issue.code === 'CAD_GEOMETRY_GAP' ? undefined : lookup.accepted.get(issue.join), under = (name: string) => accepted?.get(`${issue.code}|${name}`), own = under(issue.identity);
   if (!accepted || own) return own ? { acceptance: own.acceptance } : null;
-  const former = issue.former?.() ?? issue.formerIdentities ?? [], itself: PhysicalIssue = former.length ? { ...issue, formerIdentities: former } : issue;
+  const former = issue.formerIdentities ?? olderNamesOf(issue), itself: PhysicalIssue = former.length ? { ...issue, formerIdentities: former } : issue;
   const older = former.map((name): [string, PhysicalIssue] => [name, itself]);
   for (const name of [issue.identity, ...former]) for (const old of lookup.witnesses().get(`${issue.code}|${name}`) ?? []) older.push(...(old.identity === issue.identity ? old.formerIdentities ?? [] : []).map((was): [string, PhysicalIssue] => [was, old]), [earliestName(old), old]);
   const hits = older.flatMap(([name, acceptanceEvidence]) => { const hit = under(name); return hit ? [{ ...hit, acceptanceEvidence }] : []; }).sort((a, b) => a.index - b.index);
@@ -1115,9 +1119,11 @@ function proofOfPiece(project: Project, sm: SampleModel, catalog: Catalog, asked
 }
 function proofOfJoin(project: Project, sm: SampleModel, catalog: Catalog, join: string, bench: ReturnType<typeof benchCrossings>, uncheckedWhy: string | undefined): Omit<JoinProof, 'identity'> {
   const collisions: NonNullable<JoinProof['collisions']> = [], pieces = guidedPieces(sm, join).map(piece => ({ op: piece.op, ...proofOfPiece(project, sm, catalog, piece) }));
-  const add = (op: Operation, c: Omit<(typeof collisions)[number], 'operation' | 'operationIdentity' | 'former'>): void => {
+  const add = (op: Operation, c: Omit<(typeof collisions)[number], 'operation' | 'operationIdentity'>): void => {
     const { identity, former } = operationNames(project, sm, catalog, op);
-    collisions.push({ ...c, operation: op.key, operationIdentity: identity, former });
+    const collision = { ...c, operation: op.key, operationIdentity: identity };
+    olderNames.set(collision, former);
+    collisions.push(collision);
   };
   for (const piece of pieces) for (const c of piece.collisions) add(piece.op, { part: nameOf(project, c.mover), blocker: nameOf(project, c.other), ...c });
   for (const c of bench.crossings) {
@@ -1150,7 +1156,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
 }
 
 export const testing = {
-  byName, earliestName,
+  byName, earliestName, olderNamesOf,
   absentParts, phasePairs, readWorkingBoxes, sweepWith, startInside, startPairs, startReason, poseBox, sweptBoxOver, turnReach, distances, piecesOf, keptAnswer, guidedPieces,
   specOf: (project: Project, catalog: Catalog, op: Operation) => specOf(project, catalog, { op, movers: op.movers, phases: checkPhases(op) }),
   mover: (g: BuildGeometry, hinge: HingeFrame | null, rotations?: Map<string, FrameRotation>) => createMover(g, hinge, rotations),
