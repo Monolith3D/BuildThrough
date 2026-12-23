@@ -22,7 +22,7 @@ interface Span { readonly axis: Axis; readonly mid: number; readonly delta: numb
 export interface DatumSpanShift extends Span { readonly offsets: ReadonlyMap<string, number> }
 interface Stand { readonly frame: THREE.Matrix4; readonly poses: readonly THREE.Matrix4[] | null; readonly span: DatumSpanShift | null }
 interface Placed extends Stand { readonly world: THREE.Matrix4 }
-interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly refused: ReadonlySet<string>; readonly problems: readonly { id: string; message: string }[] }
+interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly lost: ReadonlySet<string>; readonly refused: ReadonlySet<string>; readonly problems: readonly { id: string; message: string }[] }
 const TOLERANCE_MM = 0.05;
 
 function transform(place: Place, size: Record<string, number>) {
@@ -118,18 +118,16 @@ function workOut(build: Build, sized: boolean): Stands {
     }
     return placed.get(id) ?? null;
   };
-  const partners = guide.cell ? build.projects.filter(({ role, cell }) => role !== 'guide' && cell) : [], home = partners.length ? placeOf(guide) : null, stands = new Map<string, Stand>();
+  const partners = guide.cell ? build.projects.filter(({ role, cell }) => role !== 'guide' && cell) : [], stands = new Map<string, Stand>();
+  const lost = new Set((partners.length ? [guide, ...partners] : []).flatMap(project => placeOf(project) ? [] : [project.id])), home = placed.get(guide.id);
   if (home) {
     const back = home.world.clone().invert();
-    for (const project of [guide, ...partners]) {
-      const at = placeOf(project);
-      if (at) stands.set(project.id, { ...at, frame: back.clone().multiply(at.frame) });
-    }
+    for (const [id, at] of placed) if (at) stands.set(id, { ...at, frame: back.clone().multiply(at.frame) });
   }
-  return { stands, refused: new Set(partners.flatMap(({ id }) => stands.has(id) ? [] : [id])), problems };
+  return { stands, lost, refused: home ? lost : new Set(partners.map(({ id }) => id)), problems };
 }
 
-const ALONE: Stands = { stands: new Map(), refused: new Set(), problems: [] };
+const ALONE: Stands = { stands: new Map(), lost: new Set(), refused: new Set(), problems: [] };
 let known: { of: readonly unknown[]; answer: Stands }[] = [];
 export function standsOf(build: Build, sized = true): Stands {
   if (build.projects.length < 2) return ALONE;
