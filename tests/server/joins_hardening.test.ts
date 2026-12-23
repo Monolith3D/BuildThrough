@@ -97,7 +97,7 @@ test('missing CAD candidates in the sweep never report clear: true on obstructio
 
 test('the brief of a join and free-directions give the same ways out, as far as each other', async () => {
   const head: Vec3 = [0.5, 0, Math.cos(Math.PI / 6)];
-  const screw: Occurrence = { ...makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), fastener: { axis: head, head: null, inferredHead: head, headFrom: 'its shape' } as unknown as Occurrence['fastener'] };
+  const screw: Occurrence = { ...makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), fastener: { axis: head, head: null, inferredHead: head, headFrom: 'its shape' } };
   const { project, sample } = syntheticProject([screw, makeBoxOcc('occ_wall', 'Wall', [-5, -5, 40], [5, 5, 50]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
   const join = (id: string, name: string, base: unknown): Join => must(normalizeJoin({ id, verb: 'join', base, inputs: [{ part: { name }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), id);
   const graph = { ...emptyGraph(project.dataset), joins: [join('wall', 'Wall', { part: { name: 'Base' } }), join('fit', 'Screw', { result: 'wall' })] }, model = buildModel(project, graph), casts: unknown[] = [];

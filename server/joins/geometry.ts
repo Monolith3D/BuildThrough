@@ -2,23 +2,23 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { atomicWriteFile, errMsg, looseFastener, occName as nameOf, realOf, sha256, threadPartners } from './util.ts';
-import { deflectionMaxMm, deflectionPattern } from '../part_facts.ts';
+import { atomicWriteFile, errMsg, into, looseFastener, memoWeak, occName as nameOf, realOf, sha256, threadPartners } from './util.ts';
+import { deflectionMaxMm, deflectionPattern, type DeflectionFact } from '../part_facts.ts';
 import { familyLabel, modelsAt, withNarrationParticipants, type Project, type Seat } from './project.ts';
-import { partsText, type GraphModel, type Instance, type SampleModel } from './resolve.ts';
+import { partsText, type GraphModel, type SampleModel } from './resolve.ts';
 import { playedOperations } from './guide.ts';
-import { beforeLoweredFlexure, checkPhases, displacedOf, ownRotations, phasePose, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
+import { beforeLoweredFlexure, checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
 import { BitBuilder, partsListed, PartSet } from './part_set.ts';
-import { IDENTITY, transformedBox, type FrameRotation } from './working.ts';
-import { add, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, growBoxBy, invertRigid, len, mul, orthoBasis, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, turnPoint, unionBox, unit, type Box, type Vec3 } from './vec.ts';
+import { IDENTITY, standingBox, transformedBox, type FrameRotation } from './working.ts';
+import { boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
 import type { Mat } from '../numeric.ts';
-import { GeometryUnavailable, createMover, distanceAdvance, distanceBounds, distanceCommon, distanceDepth, distances, ensureMeshes, inLane, invalidateDesign, knownCatalog, laneCount, lanesFor, placementBounds, pointToSource, remainingMs, sessionInfo, solidCatalog, toSource, withGeometry, type BuildGeometry, type Catalog, type DistanceBound, type GeometryLane, type GeometryMover, type SolidRef } from './engine.ts';
+import { GeometryUnavailable, createMover, distanceAdvance, distanceBounds, distanceCommon, distanceDepth, distances, ensureMeshes, inLane, invalidateDesign, knownCatalog, laneCount, lanesFor, placementBounds, pointToSource, remainingMs, sessionInfo, solidCatalog, toSource, withGeometry, type BuildGeometry, type Catalog, type GeometryLane, type GeometryMover, type SolidRef } from './engine.ts';
 export { closeSession, killSession, sessionInfo } from './engine.ts';
-import { benchPlane, groundFacesOf, handJoins, planeGap, type BenchPlane } from './ground.ts';
-import type { GizmoFace } from '../../core/gizmo-views.ts';
+import { benchCrossings, benchFinding, benchUndecided, groundFacesOf, handJoins, turnReach, type Standing } from './ground.ts';
 import { physicalAcceptanceEvidence, storePaths } from './store.ts';
 import { globMatch, type Acceptance, type ProjectAcceptance } from './model.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
+import { BOUND_CAP_MM, BOX_MARGIN_MM, type HingeFrame, type Probe, SUPPORT_MM, type StartAnswer, type StartSpec, type SweepAnswer, type SweepProof, type SweepSpec, TOUCH_MM, ZERO3, ZERO_POSE, contactCandidates, lengthAlong, pairKey, partnerBox, phasePairs, poseBox, startInside, startPairs, startReason, sweepProof, sweepWith, sweptBoxOver, unanswered, unread } from './sweep.ts';
 export { CHECKER_VERSION };
 
 export interface StoredAnswer {
@@ -39,11 +39,11 @@ export const answersDir = (dataset: string): string => path.join(path.dirname(st
 const answerFile = (dataset: string, key: string): string => path.join(answersDir(dataset), key.slice(0, 2), `${key}.json`);
 export const hasAnswer = (dataset: string, key: string): boolean => {
   const file = answerFile(dataset, key), { answers, present } = scopeNow();
-  return answers.has(file) ? answers.get(file) !== null : keptIn(present, file, () => fs.existsSync(file));
+  return answers.has(file) ? answers.get(file) !== null : into(present, file, () => fs.existsSync(file));
 };
 export const readAnswer = (dataset: string, key: string): StoredAnswer | null => {
   const file = answerFile(dataset, key);
-  return keptIn(scopeNow().answers, file, () => {
+  return into(scopeNow().answers, file, () => {
     try {
       const answer = JSON.parse(fs.readFileSync(file, 'utf8')) as StoredAnswer, now = new Date();
       try { fs.utimesSync(file, now, now); } catch {}
@@ -92,28 +92,8 @@ export function allAnswers(dataset: string): StoredAnswer[] {
   });
   return out;
 }
-const TOUCH_MM = 0.02;
-const SEPARATION_MM = 0.3;
-const MAX_PROBES = 160;
-const MAX_BOUND_PROBES = 4000;
-const SUPPORT_MM = 0.2;
-const SEAT_FOLLOW_MM = 0.25;
-const PRESS_FIT_MM = 0.5;
-const ENTRY_FRACTION = 0.01;
-const BOX_MARGIN_MM = 0.05;
-const ACROSS_MM = 1;
-const PINCH_MM3 = 0.1;
-const START_STEP_MM = 0.1;
 const START_CHECK = 'start-clear-1';
-const BOUND_CAP_MM = 5;
-const FINDING_GRACE_MS = 0;
-const TRACE_SWEEP = !!process.env['JOINS_SWEEP_TRACE'];
-const traceSweep = (row: Json): void => {
-  process.stderr.write(JSON.stringify({ sweep: row }) + '\n');
-};
 type Json = Record<string, unknown>;
-type SweepProof = 'opencascade' | 'solidcraft';
-const sweepProof = (): SweepProof => process.env['SOLIDCRAFT_CLI'] ? 'solidcraft' : 'opencascade';
 const isSwept = (proof: OpResult['proof']): boolean => proof === 'opencascade' || proof === 'solidcraft';
 
 export interface Finding {
@@ -154,700 +134,34 @@ export interface JoinSampleResult {
   arrivals: OpResult[];
   notRun?: boolean
 }
-interface HingeFrame { axis: Vec3; origin: Vec3 }
-
-const poseBox = (base: Box, hinge: HingeFrame | null, pose: Pose): Box =>
-  !hinge || Math.abs(pose.angle) < 1e-9 ? shiftBox(base, pose.offset)
-    : shiftBox(boxOf(boxCorners(base).map(c => {
-      const p = turnPoint(c, hinge.axis, hinge.origin, pose.angle);
-      return { min: p, max: p };
-    })), pose.offset);
-const hingeReach = (base: Box, hinge: HingeFrame): number => Math.max(0, ...boxCorners(base).map(c => len(cross(sub(c, hinge.origin), hinge.axis))));
-function sweptBoxOver(base: Box, hinge: HingeFrame | null, phase: Phase): Box {
-  let swept = unionBox(poseBox(base, hinge, phase.from), poseBox(base, hinge, phase.to));
-  if (phase.kind === 'turn' && hinge) {
-    const n = 16;
-    for (let k = 1; k < n; k++) swept = unionBox(swept, poseBox(base, hinge, phasePose(phase, k / n)));
-    swept = growBoxBy(swept, hingeReach(base, hinge) * Math.abs(phase.to.angle - phase.from.angle) / n);
-  }
-  return swept;
-}
-
-const pairKey = (m: string, c: string): string => `${m}|${c}`;
-const ZERO3: Vec3 = [0, 0, 0];
-const ZERO_POSE: Pose = { offset: ZERO3, angle: 0 };
-const inc = (map: Map<string, number>, key: string): void => { map.set(key, (map.get(key) ?? 0) + 1); };
-const keptIn = <K, V>(map: { has(k: K): boolean; get(k: K): V | undefined; set(k: K, v: V): unknown }, key: K, make: () => NoInfer<V>): V => {
-  const hit = map.get(key);
-  if (hit !== undefined || map.has(key)) return hit as V;
-  const v = make();
-  map.set(key, v);
-  return v;
-};
-const partnerBox = (spec: SweepSpec, id: string): Box | undefined => {
-  const b = spec.box(id);
-  return b && shiftBox(b, spec.displaced.get(id) ?? ZERO3);
-};
-const displacedPoses = (spec: SweepSpec): Map<string, Pose> => new Map([...spec.displaced].map(([c, offset]) => [c, { offset, angle: 0 }]));
-const asBound = (raw: number | DistanceBound | undefined): DistanceBound | undefined => typeof raw === 'number' ? { lb: raw, ub: Infinity, overlap: false } : raw;
-const boxReach = (b: Box, w: Vec3, far: boolean): number => [0, 1, 2].reduce((sum, i) => sum + (((w[i] as number) >= 0) === far ? b.max[i] as number : b.min[i] as number) * (w[i] as number), 0);
-const boxExtentAlong = (b: Box, dir: Vec3): number => [0, 1, 2].reduce((sum, i) => sum + ((b.max[i] as number) - (b.min[i] as number)) * Math.abs(dir[i] as number), 0);
-const phaseUnit = (phase: Phase, x: number, digits = 2): number => round(phase.kind === 'line' ? x : x * 180 / Math.PI, digits);
-const phaseUnitLabel = (phase: Phase): string => phase.kind === 'line' ? 'mm' : 'degrees';
 const ROLLUP_ORDER = ['collision', 'unchecked', 'accepted'] as const;
 const rollupStatus = <S extends 'clear' | 'collision' | 'unchecked' | 'accepted'>(items: readonly { status: S }[], fallback: S = 'clear' as S): S => {
   for (const status of ROLLUP_ORDER) if (items.some(x => x.status === status)) return status as S;
   return fallback;
 };
 
-export interface Probe {
-  measure(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, number>>
-  bound?(poses: Map<string, Pose>, pairs: [string, string][], within?: number, decide?: boolean): Promise<Map<string, number | DistanceBound>>
-  advance?(from: Map<string, Pose>, to: Map<string, Pose>, pairs: [string, string][], starts: number[], continues: (Json | null)[], turn?: { axis: Vec3; origin: Vec3; angle: number; travel: Vec3 }): Promise<{ events: Map<string, AdvanceEvent>; calls: number }>
-  depth?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, number>>
-  common?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, { volume: number; small: number; area?: number }>>
-  others?: () => readonly Probe[];
-  warm?(): void
-}
-export interface AdvanceEvent {
-  kind: 'apart' | 'within' | 'undecided' | 'paused' | 'bare';
-  at: number;
-  continuation?: Json
-}
-export interface SweepSpec {
-  movers: string[];
-  present: readonly string[];
-  displaced: Map<string, Vec3>;
-  phases: Phase[];
-  hinge: HingeFrame | null;
-  box: (id: string) => Box | undefined
-  turnsInto: ReadonlySet<string>;
-  threadDriver?: string;
-  deflects: (mover: string, partner: string) => boolean
-  flexureMaxMm?: (mover: string, partner: string) => number | undefined;
-  deflectionMaxMm?: (mover: string, partner: string) => number | undefined
-  deadline?: number;
-  end?: Pose
-}
-interface SweepAnswer {
-  status: 'clear' | 'collision' | 'unchecked';
-  proof: 'boxes' | SweepProof;
-  probes: number;
-  bounds?: number
-  findings: { mover: string; partner: string; phase: number; at: number; reason?: string }[]
-  seat: [string, string][];
-  deflection: [string, string][];
-  thread: [string, string][];
-  reason?: string
-}
-
-function pairScan(spec: SweepSpec, moverBox: (box: Box) => Box, match: (a: Box, b: Box) => boolean, skip?: ReadonlySet<string>): [string, string][] {
-  const pairs: [string, string][] = [];
-  const movers = new Set(spec.movers);
-  const partners = new Map<string, Box | undefined>();
-  for (const m of spec.movers) {
-    const box = spec.box(m);
-    if (!box) continue;
-    const at = moverBox(box);
-    for (const c of spec.present) if (!movers.has(c) && !skip?.has(c)) {
-      const other = keptIn(partners, c, () => partnerBox(spec, c));
-      if (other && match(at, other)) pairs.push([m, c]);
-    }
-  }
-  return pairs;
-}
-const phasePairs = (spec: SweepSpec, phase: Phase): [string, string][] => pairScan(spec, b => sweptBoxOver(b, spec.hinge, phase), (a, b) => boxesOverlap(a, b, BOX_MARGIN_MM));
-const contactCandidates = (spec: SweepSpec): [string, string][] => pairScan(spec, b => poseBox(b, spec.hinge, spec.end ?? ZERO_POSE), (a, b) => boxDistance(a, b) <= SUPPORT_MM);
-export const sweepWith = (spec: SweepSpec, probe: Probe): Promise<SweepAnswer> => sweepPhases(spec, probe);
-
-async function sweepPhases(spec: SweepSpec, probe: Probe): Promise<SweepAnswer> {
-  const all = spec.phases.map(ph => phasePairs(spec, ph));
-  if (!all.some(p => p.length)) return { status: 'clear', proof: 'boxes', probes: 0, bounds: 0, findings: [], seat: [], deflection: [], thread: [] };
-  const findings: SweepAnswer['findings'] = [];
-  const seatPairs = new Map<string, [string, string]>();
-  const deflected = new Map<string, [string, string]>();
-  const threaded = new Map<string, [string, string]>();
-  const poses = displacedPoses(spec), moverReach = new Map<string, number>();
-  const at = (pose: Pose): Map<string, Pose> => {
-    const out = new Map(poses);
-    for (const m of spec.movers) out.set(m, pose);
-    return out;
-  };
-  let partnerReach = new Map<string, number>();
-  let probes = 0;
-  let boundCalls = 0;
-  let sweptCalls = 0;
-  let unchecked: string | undefined;
-  let graceUntil: number | undefined;
-  const found = (f: SweepAnswer['findings'][number]): void => {
-    findings.push(f);
-    graceUntil ??= performance.now() + FINDING_GRACE_MS;
-  };
-  const lateReason = (where: string): string | undefined =>
-    spec.deadline !== undefined && performance.now() > spec.deadline ? `the time budget ran out in ${where} after ${probes} exact and ${boundCalls + sweptCalls} bound probes`
-      : graceUntil !== undefined && performance.now() > graceUntil ? `the rest of the operation was not swept after its first collision, in ${where}` : undefined;
-  let exactPerPair = new Map<string, number>(), boundPerPair = new Map<string, number>();
-  const measureExact = async (posed: Map<string, Pose>, pairs: [string, string][], limit: number): Promise<Map<string, number>> => {
-    const exact = await probe.measure(posed, pairs);
-    probes++;
-    for (const pr of pairs) {
-      const k = pairKey(...pr), d = exact.get(k);
-      inc(exactPerPair, k);
-      if (TRACE_SWEEP) traceSweep({ what: 'exact', pair: pr, limit, d });
-      if (d === undefined) throw new GeometryUnavailable(`no distance for ${pr[0]} and ${pr[1]}`);
-    }
-    return exact;
-  };
-  const settle = async (posed: Map<string, Pose>, pairs: [string, string][], limit: number, asked?: Map<string, number | DistanceBound>, decide = false): Promise<Map<string, { within: boolean; d: number }>> => {
-    const out = new Map<string, { within: boolean; d: number }>();
-    let exactFor = pairs;
-    if (probe.bound && pairs.length) {
-      const b = asked ?? await probe.bound(posed, pairs, limit, decide || undefined);
-      if (TRACE_SWEEP && !decide) for (const pr of pairs) traceSweep({ what: 'bound', pair: pr, limit, at: posed.get(spec.movers[0] ?? '') ?? null, bound: b.get(pairKey(...pr)) ?? null });
-      boundCalls++;
-      exactFor = [];
-      for (const pr of pairs) {
-        const k = pairKey(...pr), x = asBound(b.get(k));
-        inc(boundPerPair, k);
-        if (decide && (!x || !x.unresolved)) out.set(k, !x || x.overlap || x.lb <= limit ? { within: true, d: 0 } : { within: false, d: x.lb });
-        else if (!x || x.unresolved) exactFor.push(pr);
-        else if (x.overlap || x.ub <= limit) out.set(k, { within: true, d: 0 });
-        else if (x.lb > limit) out.set(k, { within: false, d: x.lb });
-        else exactFor.push(pr);
-      }
-    }
-    if (exactFor.length) {
-      const exact = await measureExact(posed, exactFor, limit);
-      for (const pr of exactFor) {
-        const k = pairKey(...pr);
-        const d = exact.get(k) as number;
-        out.set(k, { within: d <= limit, d });
-      }
-    }
-    return out;
-  };
-  const inOrder = async <T>(first: number, next: (u: number) => number | null, look: (p: Probe, u: number) => Promise<T>, use: (u: number, seen: T) => Promise<boolean>): Promise<void> => {
-    const ahead: { u: number; answer: Promise<{ v: T } | { error: unknown } | null> }[] = [];
-    let u: number | null = first;
-    let width = 1;
-    let asked = 0;
-    const fill = (): void => {
-      const pool: readonly Probe[] = [probe, ...(probe.others?.() ?? [])];
-      while (u !== null && ahead.length < Math.min(width, pool.length)) {
-        const p = pool[asked++ % pool.length] as Probe, x: number = u;
-        ahead.push({ u: x, answer: look(p, x).then(v => ({ v }), (error: unknown) => p === probe ? { error } : null) });
-        u = next(x);
-      }
-    };
-    fill();
-    try {
-      while (ahead.length) {
-        const head = ahead.shift() as (typeof ahead)[number], got = await head.answer;
-        if (got && 'error' in got) throw got.error;
-        if (!await use(head.u, got ? got.v : await look(probe, head.u))) return;
-        width++;
-        fill();
-      }
-    } finally { for (const left of ahead) unread(left.answer); }
-  };
-  for (let pi = 0; pi < spec.phases.length && !unchecked; pi++) {
-    const phase = spec.phases[pi] as Phase, pairs = all[pi] ?? [];
-    if (!pairs.length) continue;
-    exactPerPair = new Map();
-    boundPerPair = new Map();
-    partnerReach = new Map();
-    const span = phase.kind === 'line' ? len(sub(phase.to.offset, phase.from.offset)) : Math.abs(phase.to.angle - phase.from.angle);
-    const poseAt = (u: number): Pose => phasePose(phase, span > 0 ? Math.min(1, u / span) : 0);
-    const atU = (u: number): Map<string, Pose> => at(poseAt(u));
-    const checkLate = (): boolean => {
-      const late = lateReason(phase.label);
-      if (late) unchecked = late;
-      return !!late;
-    };
-    const axisAt = phase.kind === 'turn' && spec.hinge ? { axis: spec.hinge.axis, origin: add(spec.hinge.origin, phase.from.offset) } : null;
-    const travel = phase.kind === 'turn' ? len(sub(phase.to.offset, phase.from.offset)) : 0;
-    const coupled = travel > 1e-6;
-    if (coupled && (!axisAt || !(span > 0))) {
-      unchecked = `${phase.label}: a coupled turn needs a hinge and a nonzero angle`;
-      break;
-    }
-    const perRadian = coupled ? travel / span : 0;
-    const radius = (m: string, c: string, dist: number): number => {
-      if (!axisAt) return 1;
-      const rm = keptIn(moverReach, m, () => {
-        const b = spec.box(m);
-        return b && spec.hinge ? hingeReach(b, spec.hinge) : Infinity;
-      });
-      if (coupled) return Math.max(1e-6, rm + perRadian);
-      const rc = keptIn(partnerReach, c, () => {
-        const b = partnerBox(spec, c);
-        return b ? hingeReach(b, axisAt) : Infinity;
-      });
-      return Math.max(1e-6, Math.min(rm, rc + dist));
-    };
-    const live = new Map<string, [string, string]>(pairs.map(pr => [pairKey(...pr), pr]));
-    if (phase.kind === 'line' && span > 0 && phase.from.angle === phase.to.angle) {
-      for (const [key, [m, c]] of live) {
-        const moving = spec.box(m), other = partnerBox(spec, c);
-        if (!moving || !other) continue;
-        const swept = sweptBoxOver(moving, spec.hinge, phase);
-        if ([0, 1, 2].some(i => phase.from.offset[i] === phase.to.offset[i] && (swept.max[i] === other.min[i] || other.max[i] === swept.min[i]))) live.delete(key);
-      }
-    }
-    const safeUntil = new Map<string, number>(), seatSwept = new Map<string, number>();
-    const bumpSafe = (k: string, val: number): void => {
-      safeUntil.set(k, Math.max(safeUntil.get(k) ?? -Infinity, val));
-    };
-    const lineDir = phase.kind === 'line' && span > 0 ? scale(sub(phase.to.offset, phase.from.offset), 1 / span) : null;
-    const followOf = (pr: [string, string]): number => {
-      const along = (b: Box | undefined): number => b ? (lineDir ? boxExtentAlong(b, lineDir) : Math.max(...[0, 1, 2].map(i => (b.max[i] as number) - (b.min[i] as number)))) : Infinity;
-      return Math.min(SEAT_FOLLOW_MM, Math.max(TOUCH_MM, Math.min(along(spec.box(pr[0])), along(spec.box(pr[1]))) / 2)) / (axisAt ? Math.max(1e-6, radius(pr[0], pr[1], Infinity)) : 1);
-    };
-    type Graze = { kind: 'entry'; at: number; overlap?: string } | { kind: 'left'; at: number; d: number } | { kind: 'end' } | { kind: 'unchecked'; why: string };
-    const graze = async (pr: [string, string], u0: number): Promise<Graze> => {
-      if (!probe.depth || !probe.common) return { kind: 'entry', at: u0 };
-      const k = pairKey(...pr), step = followOf(pr);
-      type Common = { volume: number; small: number; area?: number };
-      const entered = (c: Common): boolean => (c.volume <= 0 ? 0 : (c.area ?? 0) > 0 ? 2 * c.volume / (c.area as number) : Infinity) > TOUCH_MM || c.volume > ENTRY_FRACTION * c.small;
-      const unmade = (c: Common | undefined): boolean => !c || c.volume < 0 || c.small <= 0 || (c.area ?? 0) < 0;
-      const look = async (p: Probe, u: number): Promise<{ depth: number; c?: Common | undefined; b?: Map<string, number | DistanceBound> }> => {
-        const posed = atU(u);
-        const depth = (await (p.depth as NonNullable<Probe['depth']>)(posed, [pr])).get(k) ?? -1;
-        if (depth < 0 || depth > TOUCH_MM) return { depth };
-        const c = (await (p.common as NonNullable<Probe['common']>)(posed, [pr])).get(k);
-        return unmade(c) || entered(c as Common) || !(u > u0) || !p.bound ? { depth, c } : { depth, c, b: await p.bound(posed, [pr], TOUCH_MM) };
-      };
-      let out: Graze = { kind: 'end' };
-      const stop = (res: Graze): false => {
-        out = res;
-        return false;
-      };
-      await inOrder(u0, u => u >= span ? null : Math.min(span, u + step), look, async (u, seen) => {
-        const late = lateReason(phase.label);
-        if (late) return stop({ kind: 'unchecked', why: late });
-        const depth = seen.depth;
-        boundCalls++;
-        if (depth < 0) return stop({ kind: 'unchecked', why: `${phase.label}: whether ${pr[0]} enters ${pr[1]} cannot be judged (a part without a tessellation)` });
-        if (depth > TOUCH_MM) return stop({ kind: 'entry', at: u0, overlap: `overlapping at least ${round(depth, 3)} mm deep` });
-        const c = seen.c;
-        probes++;
-        if (TRACE_SWEEP) traceSweep({ what: 'graze', phase: phase.label, pair: pr, u, depth, common: c ?? null });
-        if (unmade(c)) return stop({ kind: 'unchecked', why: `${phase.label}: the common volume of ${pr[0]} and ${pr[1]} could not be made` });
-        if (entered(c as Common)) return stop({ kind: 'entry', at: u0, overlap: `${round((c as Common).volume, 3)} mm3 of common material` });
-        if (u > u0) {
-          const r = (await settle(atU(u), [pr], TOUCH_MM, seen.b)).get(k);
-          if (r && !r.within) return stop({ kind: 'left', at: u, d: r.d });
-        }
-        return u >= span ? stop({ kind: 'end' }) : true;
-      });
-      return out;
-    };
-    const resume = (pr: [string, string], u: number, d: number): number => u + (d - TOUCH_MM / 2) / radius(pr[0], pr[1], d);
-    const onGraze = async (k: string, pr: [string, string], uAt: number, onLeft: (nu: number) => void): Promise<boolean> => {
-      const g = await graze(pr, uAt);
-      if (g.kind === 'unchecked') {
-        unchecked = g.why;
-        return false;
-      }
-      if (g.kind === 'entry') {
-        live.delete(k);
-        found({ mover: pr[0], partner: pr[1], phase: pi, at: phaseUnit(phase, g.at), ...(g.overlap ? { reason: g.overlap } : {}) });
-        return true;
-      }
-      if (g.kind === 'end') {
-        live.delete(k);
-        return true;
-      }
-      onLeft(resume(pr, g.at, g.d));
-      return true;
-    };
-    for (const [k, [m, c]] of [...live]) {
-      const maxMm = phase.permits.boundedFlexure ? spec.flexureMaxMm?.(m, c) : spec.deflectionMaxMm?.(m, c);
-      if (phase.permits.deflection && spec.deflects(m, c) && (!phase.permits.boundedFlexure || maxMm !== undefined)) {
-        if (maxMm !== undefined) {
-          if (!probe.depth) {
-            unchecked = `${phase.label}: bounded deflection needs overlap depth geometry`;
-            break;
-          }
-          const step = Math.min(followOf([m, c]), maxMm / (4 * (axisAt ? radius(m, c, Infinity) : 1)));
-          for (let u = 0; ; u = Math.min(span, u + step)) {
-            if (boundCalls >= MAX_BOUND_PROBES) {
-              unchecked = `${phase.label}: bounded deflection exceeded the overlap-depth probe budget`;
-              break;
-            }
-            if (checkLate()) break;
-            const depth = (await probe.depth(atU(u), [[m, c]])).get(k) ?? -1;
-            boundCalls++;
-            if (depth < 0) {
-              unchecked = `${phase.label}: bounded deflection overlap depth could not be measured`;
-              break;
-            }
-            if (depth > maxMm + 1e-9) {
-              found({ mover: m, partner: c, phase: pi, at: phaseUnit(phase, u), reason: `exceeding declared deflection: ${round(depth, 3)} mm overlap exceeds maxMm ${maxMm} mm` });
-              break;
-            }
-            if (u >= span) {
-              deflected.set(k, [m, c]);
-              break;
-            }
-          }
-        } else deflected.set(k, [m, c]);
-        live.delete(k);
-        continue;
-      }
-      if (phase.permits.thread && spec.turnsInto.has(c) && (spec.threadDriver ?? m) === m) {
-        threaded.set(k, [m, c]);
-        live.delete(k);
-      }
-    }
-    if (phase.permits.seat && live.size) {
-      const start = poseAt(0);
-      const near = [...live.values()].filter(([m, c]) => {
-        const a = spec.box(m);
-        const b = partnerBox(spec, c);
-        return !!a && !!b && boxDistance(poseBox(a, spec.hinge, start), b) <= TOUCH_MM;
-      });
-      const touching: [string, string][] = [];
-      if (near.length) {
-        const seat = await settle(at(start), near, TOUCH_MM);
-        for (const pr of near) {
-          const k = pairKey(...pr);
-          const r = seat.get(k);
-          if (r) {
-            if (r.within) touching.push(pr);
-            else safeUntil.set(k, resume(pr, 0, r.d));
-          }
-        }
-      }
-      if (touching.length && span > 0) {
-        const reach = phase.kind === 'line' ? 1 : Math.max(1e-6, ...touching.map(([m]) => {
-          const b = spec.box(m);
-          return b && spec.hinge ? hingeReach(b, spec.hinge) : 1;
-        })) + perRadian;
-        const uh = Math.min(span, SEPARATION_MM / reach);
-        const out = await settle(atU(uh), touching, TOUCH_MM / 2);
-        let departing: [string, string][] = [], partners: [string, string][] = [];
-        for (const pr of touching) {
-          const k = pairKey(...pr);
-          const r = out.get(k);
-          if (r) {
-            live.delete(k);
-            (r.within ? partners : departing).push(pr);
-          }
-        }
-        const contactAt = (u: number, list: [string, string][], asked?: Map<string, number | DistanceBound>) => settle(atU(u), list, TOUCH_MM, asked, true);
-        const leaves = (pr: [string, string], u: number, d: number): void => {
-          const k = pairKey(...pr);
-          live.set(k, pr);
-          safeUntil.set(k, resume(pr, u, d));
-          seatSwept.set(k, u);
-        };
-        const step = (TOUCH_MM / 2) / reach;
-        const contactLook = (p: Probe, u: number, list: [string, string][]): Promise<Map<string, number | DistanceBound> | undefined> =>
-          probe.bound && p.bound ? p.bound(atU(u), list, TOUCH_MM, true) : Promise.resolve(undefined);
-        if (departing.length && step < uh - 1e-12) await inOrder(step, u => u + step < uh - 1e-12 ? u + step : null, (p, u) => contactLook(p, u, departing), async (u, b) => {
-          if (checkLate()) return false;
-          const res = await contactAt(u, departing, b), still: [string, string][] = [];
-          for (const pr of departing) {
-            const r = res.get(pairKey(...pr));
-            if (!r || r.within) still.push(pr);
-            else leaves(pr, u, r.d);
-          }
-          departing = still;
-          return departing.length > 0;
-        });
-        if (unchecked) break;
-        for (const pr of departing) leaves(pr, uh, (out.get(pairKey(...pr)) as { d: number }).d);
-        if (partners.length && probe.depth) {
-          const seatDepth = new Map<string, number>();
-          for (const u of [0, uh / 2, uh]) {
-            const d = await probe.depth(atU(u), partners);
-            boundCalls++;
-            for (const pr of partners) {
-              const k = pairKey(...pr);
-              const v = d.get(k) ?? -1;
-              const was = seatDepth.get(k);
-              seatDepth.set(k, was === undefined ? v : v < 0 || was < 0 ? -1 : Math.max(was, v));
-            }
-          }
-          const follow = Math.min(...partners.map(followOf));
-          const seatCommon = probe.common ? await probe.common(atU(0), partners) : undefined;
-          const fitLook = (p: Probe, u: number, list: [string, string][]) => Promise.all([(p.depth as NonNullable<Probe['depth']>)(atU(u), list), contactLook(p, u, list), seatCommon && p.common ? p.common(atU(u), list) : undefined]);
-          await inOrder(Math.min(span, follow), u => u >= span ? null : Math.min(span, u + follow), (p, u) => fitLook(p, u, partners), async (u, [depth, asked, common]) => {
-            if (checkLate()) return false;
-            const res = await contactAt(u, partners, asked);
-            const still: [string, string][] = [];
-            boundCalls++;
-            for (const pr of partners) {
-              const k = pairKey(...pr);
-              const d0 = seatDepth.get(k) ?? 0;
-              const du = depth.get(k) ?? 0;
-              const r = res.get(k);
-              if (TRACE_SWEEP) traceSweep({ what: 'fit', phase: phase.label, pair: pr, u, seatDepth: d0, depth: du, contact: r ?? null });
-              if (d0 < 0 || du < 0) {
-                unchecked = `${phase.label}: the fit of ${pr[0]} and ${pr[1]} cannot be judged (a part without a tessellation)`;
-                break;
-              }
-              const c0 = seatCommon?.get(k), cu = common?.get(k);
-              if (c0 && cu && c0.volume >= 0 && cu.volume > c0.volume + ENTRY_FRACTION * cu.small) {
-                found({ mover: pr[0], partner: pr[1], phase: pi, at: phaseUnit(phase, u), reason: `${round(cu.volume, 3)} mm3 of common material, ${round(c0.volume, 3)} at its seat` });
-                continue;
-              }
-              if (du > d0 + PRESS_FIT_MM) {
-                const fine = follow / 4;
-                const around = [-3, -2, -1, 0, 1, 2, 3].map(n => u + n * fine).filter(x => x > 0 && x <= span + 1e-12);
-                const looks: { x: number; deep: boolean }[] = [];
-                for (const x of around) {
-                  const v = x === u ? du : ((await (probe.depth as NonNullable<Probe['depth']>)(atU(x), [pr])).get(k) ?? -1);
-                  if (x !== u) boundCalls++;
-                  if (TRACE_SWEEP) traceSweep({ what: 'fit-closer', phase: phase.label, pair: pr, u: x, seatDepth: d0, depth: v });
-                  looks.push({ x, deep: v > d0 + PRESS_FIT_MM });
-                }
-                const twice = looks.findIndex((l, i) => l.deep && looks[i + 1]?.deep);
-                if (twice >= 0) {
-                  found({ mover: pr[0], partner: pr[1], phase: pi, at: phaseUnit(phase, (looks[twice] as { x: number }).x) });
-                  continue;
-                }
-                unchecked = `${phase.label}: ${pr[0]} is deeper into ${pr[1]} than a press fit beyond its seat at one look (${phaseUnit(phase, u)} ${phaseUnitLabel(phase)} out) and not at the looks around it: not resolved, so not cleared`;
-                break;
-              }
-              if (r && !r.within) {
-                leaves(pr, u, r.d);
-                continue;
-              }
-              still.push(pr);
-            }
-            if (unchecked) return false;
-            partners = still;
-            return partners.length > 0 && u < span;
-          });
-          if (unchecked) break;
-        }
-        for (const pr of partners) seatPairs.set(pairKey(...pr), pr);
-      }
-    }
-    const probeOver = (items: readonly [string, [string, string]][], checkBounds = false): boolean => {
-      const over = items.find(([k]) => (exactPerPair.get(k) ?? 0) >= MAX_PROBES || (checkBounds && (boundPerPair.get(k) ?? 0) >= MAX_BOUND_PROBES));
-      if (!over) return false;
-      unchecked = `${phase.label}: ${over[1][0]} and ${over[1][1]} needed more than ${(exactPerPair.get(over[0]) ?? 0) >= MAX_PROBES ? `${MAX_PROBES} exact` : `${MAX_BOUND_PROBES} bound`} probes`;
-      return true;
-    };
-    const advanceBy = (k: string, pr: [string, string], uk: number, d: number, bump: (nu: number) => void): void => {
-      const rr = radius(pr[0], pr[1], d);
-      if (d > (span - uk) * rr + TOUCH_MM) live.delete(k); else bump(uk + (d - TOUCH_MM / 2) / rr);
-    };
-    if ((phase.kind === 'line' || axisAt) && probe.advance && live.size && span > 0) {
-      const from = poseAt(0);
-      const to = poseAt(span);
-      const turnOf = axisAt ? { axis: axisAt.axis, origin: axisAt.origin, angle: to.angle - from.angle, travel: sub(to.offset, from.offset) } : undefined;
-      let pending = new Map<string, number>([...live.keys()].map(k => [k, Math.min(span, Math.max(seatSwept.get(k) ?? 0, safeUntil.get(k) ?? 0))]));
-      let continuing = new Map<string, Json>();
-      const bare = new Set<string>();
-      while (pending.size) {
-        if (checkLate()) break;
-        const keys = [...pending.keys()];
-        const { events, calls } = await probe.advance(at(from), at(to), keys.map(k => live.get(k) as [string, string]), keys.map(k => (pending.get(k) ?? 0) / span), keys.map(k => continuing.get(k) ?? null), turnOf);
-        sweptCalls += calls;
-        const next = new Map<string, number>();
-        const exactAt = new Map<number, [string, [string, string]][]>();
-        const schedule = (k: string, nu: number): void => { if (nu > span) live.delete(k); else next.set(k, nu); };
-        continuing = new Map();
-        for (const k of keys) {
-          const ev = events.get(k), pr = live.get(k) as [string, string];
-          if (!ev) throw new GeometryUnavailable(`no advancement for ${pr[0]} and ${pr[1]}`);
-          if (TRACE_SWEEP) traceSweep({ what: 'advance', phase: phase.label, pair: pr, from: pending.get(k), event: ev });
-          const uk = Math.min(span, ev.at * span);
-          if (ev.kind === 'apart') live.delete(k);
-          else if (ev.kind === 'within') { if (!await onGraze(k, pr, uk, nu => schedule(k, nu))) break; }
-          else if (ev.kind === 'paused') {
-            next.set(k, uk);
-            if (ev.continuation) continuing.set(k, ev.continuation);
-          }
-          else if (ev.kind === 'bare') bare.add(k);
-          else keptIn(exactAt, uk, () => []).push([k, pr]);
-        }
-        if (unchecked) break;
-        for (const [uk, ks] of exactAt) {
-          if (probeOver(ks)) break;
-          const exact = await measureExact(atU(uk), ks.map(([, pr]) => pr), TOUCH_MM);
-          for (const [k, pr] of ks) {
-            const d = exact.get(k) as number;
-            if (d <= TOUCH_MM) { if (!await onGraze(k, pr, uk, nu => schedule(k, nu))) break; }
-            else schedule(k, resume(pr, uk, d));
-          }
-          if (unchecked) break;
-        }
-        if (unchecked) break;
-        pending = next;
-      }
-      if (unchecked) break;
-      for (const k of [...live.keys()]) if (!bare.has(k)) live.delete(k);
-    }
-    let u = 0;
-    while (live.size && u <= span + 1e-12) {
-      const late = lateReason(phase.label);
-      if (late) {
-        unchecked = `${late}, ${phaseUnit(phase, u, 1)} ${phaseUnitLabel(phase)} from its seat-side end`;
-        break;
-      }
-      const pose = poseAt(u), due: [string, [string, string]][] = [];
-      for (const [k, pr] of [...live]) {
-        const a = spec.box(pr[0]);
-        const b = partnerBox(spec, pr[1]);
-        const bound = a && b ? boxDistance(poseBox(a, spec.hinge, pose), b) : 0;
-        if (bound > TOUCH_MM) {
-          advanceBy(k, pr, u, bound, nu => bumpSafe(k, nu));
-          if (!live.has(k)) continue;
-        }
-        if ((safeUntil.get(k) ?? -Infinity) <= u + 1e-12) due.push([k, pr]);
-      }
-      if (due.length) {
-        if (probeOver(due, true)) break;
-        const res = await settle(at(pose), due.map(([, pr]) => pr), TOUCH_MM);
-        for (const [k, pr] of due) {
-          const r = res.get(k);
-          if (!r) throw new GeometryUnavailable(`no distance for ${pr[0]} and ${pr[1]}`);
-          if (r.within) { if (!await onGraze(k, pr, u, nu => bumpSafe(k, nu))) break; }
-          else advanceBy(k, pr, u, r.d, nu => bumpSafe(k, nu));
-        }
-        if (unchecked) break;
-      }
-      if (!live.size) break;
-      const next = Math.min(...[...live.keys()].map(k => safeUntil.get(k) ?? u));
-      if (!(next > u)) {
-        unchecked = `${phase.label}: the advancement stalled at ${round(u, 3)}`;
-        break;
-      }
-      if ((u = next) > span) break;
-    }
-  }
-  return {
-    status: findings.length ? 'collision' : unchecked ? 'unchecked' : 'clear', proof: sweepProof(), probes, bounds: boundCalls + sweptCalls, findings,
-    seat: [...seatPairs.values()], deflection: [...deflected.values()], thread: [...threaded.values()], ...(unchecked ? { reason: unchecked } : {}),
-  };
-}
-
-export interface StartSpec {
-  pose: Pose;
-  phase: number;
-  at: number;
-  along: Vec3 | null;
-  approachMm: number;
-  lengthMm: number | null
-}
-interface StartAnswer {
-  status: 'clear' | 'collision' | 'unchecked';
-  inside: { mover: string; partner: string; mm: number | null }[];
-  looks: number;
-  reason?: string
-}
-const acrossDirections = (start: StartSpec): Vec3[] => start.along ? orthoBasis(start.along) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-function startPairs(spec: SweepSpec, start: StartSpec, skip: ReadonlySet<string>): [string, string][] {
-  const across = acrossDirections(start);
-  return pairScan(spec, b => poseBox(b, spec.hinge, start.pose), (at, other) => boxesOverlap(at, other)
-    && across.some(w => {
-      const mid = (boxReach(at, w, false) + boxReach(at, w, true)) / 2;
-      return boxReach(other, w, false) < mid - ACROSS_MM && boxReach(other, w, true) > mid + ACROSS_MM;
-    }), skip);
-}
-
-export async function startInside(spec: SweepSpec, start: StartSpec, pairs: [string, string][], probe: Probe): Promise<StartAnswer> {
-  if (!pairs.length) return { status: 'clear', inside: [], looks: 0 };
-  const commonOf = probe.common?.bind(probe);
-  if (!commonOf) return { status: 'unchecked', inside: [], looks: 0, reason: 'where it starts needs the common solids' };
-  const across = acrossDirections(start), basePoses = displacedPoses(spec);
-  let looks = 0;
-  const posedAt = (e: number, shift: Vec3): Map<string, Pose> => {
-    const out = new Map(basePoses);
-    const offset = add(add(start.pose.offset, start.along ? scale(start.along, e) : ZERO3), shift);
-    for (const m of spec.movers) out.set(m, { offset, angle: start.pose.angle });
-    return out;
-  };
-  const pinched = async (e: number, list: [string, string][]): Promise<Map<string, boolean> | [string, string]> => {
-    const out = new Map<string, boolean>(list.map(pr => [pairKey(...pr), false]));
-    let near = list;
-    if (probe.bound) {
-      const b = await probe.bound(posedAt(e, ZERO3), list);
-      looks++;
-      near = list.filter(pr => {
-        const raw = b.get(pairKey(...pr));
-        const lb = typeof raw === 'number' ? raw : raw?.lb;
-        return lb === undefined || lb < ACROSS_MM;
-      });
-    }
-    if (!near.length) return out;
-    const volumes: Map<string, { volume: number; small: number; area?: number }>[] = [];
-    for (const shift of [ZERO3, ...across.flatMap(u => [scale(u, ACROSS_MM), scale(u, -ACROSS_MM)])]) {
-      volumes.push(await commonOf(posedAt(e, shift), near));
-      looks++;
-    }
-    for (const pr of near) {
-      const k = pairKey(...pr), v = volumes.map(m => m.get(k)?.volume ?? -1);
-      if (v.some(x => x < 0)) return pr;
-      const here = v[0] as number;
-      out.set(k, across.some((_, i) => (v[1 + 2 * i] as number) > here + PINCH_MM3 && (v[2 + 2 * i] as number) > here + PINCH_MM3));
-    }
-    return out;
-  };
-  const cannot = (pr: [string, string]): StartAnswer => ({ status: 'unchecked', inside: [], looks, reason: `whether ${pr[0]} starts inside ${pr[1]} cannot be judged (their common solid could not be made)` });
-  const first = await pinched(0, pairs);
-  if (Array.isArray(first)) return cannot(first);
-  const out: StartAnswer['inside'] = [];
-  for (const [m, c] of pairs.filter(pr => first.get(pairKey(...pr)))) {
-    const along = start.along;
-    if (!along) {
-      out.push({ mover: m, partner: c, mm: null });
-      continue;
-    }
-    const mb = poseBox(spec.box(m) as Box, spec.hinge, start.pose);
-    const cb = partnerBox(spec, c) as Box;
-    let lo = 0;
-    let hi = Math.max(START_STEP_MM, boxReach(cb, along, true) - boxReach(mb, along, false));
-    while (hi - lo > START_STEP_MM) {
-      const mid = (lo + hi) / 2, r = await pinched(mid, [[m, c]]);
-      if (Array.isArray(r)) return cannot(r);
-      if (r.get(pairKey(m, c))) lo = mid; else hi = mid;
-    }
-    out.push({ mover: m, partner: c, mm: round(Math.ceil(hi / START_STEP_MM - 1e-9) * START_STEP_MM, 3) });
-  }
-  return { status: out.length ? 'collision' : 'clear', inside: out, looks };
-}
-
-function startReason(start: StartSpec, rows: { partner: string; mm: number | null }[], nameOf: (id: string) => string): string {
-  const counts = new Map<string, number>();
-  for (const r of [...rows].sort((a, b) => (b.mm ?? 0) - (a.mm ?? 0) || nameOf(a.partner).localeCompare(nameOf(b.partner)))) inc(counts, nameOf(r.partner));
-  const names = [...counts].map(([n, k]) => k > 1 ? `${k}x ${n}` : n);
-  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
-  const depths = rows.map(r => r.mm).filter((x): x is number => x !== null);
-  if (!depths.length || !start.along) return `starts inside ${list}: it must start clear of ${rows.length > 1 ? 'them' : 'it'}`;
-  const deep = round(Math.max(...depths), 1);
-  const approach = round(start.approachMm, 1);
-  const needs = round(start.approachMm + Math.max(...depths), 1);
-  const length = start.lengthMm === null ? null : round(start.lengthMm, 1);
-  const must = length === null ? `at least ${needs} mm plus clearance` : needs <= length + 0.5 ? `at least ${length} mm, its length, plus clearance` : `at least ${needs} mm, more than its length of ${length} mm, plus clearance`;
-  return `starts ${deep} mm inside ${list}: its approach of ${approach} mm must be ${must}`;
-}
-
 function solidBox(list: readonly SolidRef[] | undefined): Box | undefined {
   if (!list?.length) return undefined;
   if (list.length === 1) return (list[0] as SolidRef).box;
-  return keptIn(scopeNow().boxes, list, () => boxOf(list.map(s => s.box)));
+  return memoWeak(scopeNow().boxes, list, () => boxOf(list.map(s => s.box)));
 }
 const catalogBox = (catalog: Catalog) => (id: string): Box | undefined => solidBox(catalog.solids.get(realOf(id)));
-const turnedBox = (box: Box, matrix: Mat): Box => keptIn(keptIn(scopeNow().turned, box, () => new WeakMap()), matrix, () => transformedBox(box, matrix));
+const turnedBox = (box: Box, matrix: Mat): Box => memoWeak(memoWeak(scopeNow().turned, box, () => new WeakMap()), matrix, () => transformedBox(box, matrix));
 
-const deflectionMatch = (project: Project, a: string, b: string, flexureOnly = false) => {
+const flexInto = (project: Project, a: string, b: string, flexureOnly = false): { fact: DeflectionFact; name: string } | null => {
   const fact = project.occ.get(a)?.deflection, name = project.occ.get(b)?.name ?? '';
   return fact && (flexureOnly ? fact.kind === 'flexure' : fact.kind !== 'spring-named') && fact.into?.some(p => deflectionPattern(p) === name) ? { fact, name } : null;
 };
-const deflectionRule = (project: Project): ((m: string, c: string) => boolean) => (m, c) => !!deflectionMatch(project, m, c) || !!deflectionMatch(project, c, m);
-const deflectionMaxRule = (project: Project, flexureOnly = false): ((m: string, c: string) => number | undefined) => (m, c) => {
-  const bounds = ([[m, c], [c, m]] as const).flatMap(([a, b]) => {
-    const hit = deflectionMatch(project, a, b, flexureOnly);
-    const bound = hit ? deflectionMaxMm(hit.fact, hit.name) : undefined;
-    return bound !== undefined ? [bound] : [];
-  });
-  return bounds.length ? Math.min(...bounds) : undefined;
+export const declaredFlex = (project: Project, a: string, b: string): { part: string; fact: DeflectionFact; into: string } | null => {
+  for (const [part, other] of [[a, b], [b, a]] as const) {
+    const flex = flexInto(project, part, other);
+    if (flex) return { part, fact: flex.fact, into: flex.name };
+  }
+  return null;
+};
+const flexLimit = (project: Project, a: string, b: string, flexureOnly = false): number | undefined => {
+  const limits = [flexInto(project, a, b, flexureOnly), flexInto(project, b, a, flexureOnly)].flatMap(flex => flex ? deflectionMaxMm(flex.fact, flex.name) ?? [] : []);
+  return limits.length ? Math.min(...limits) : undefined;
 };
 
 interface Piece {
@@ -875,7 +189,7 @@ function specOf(project: Project, catalog: Catalog, piece: Piece, deadline?: num
       const rotation = op.rotations?.get(id);
       return raw && rotation ? turnedBox(raw, rotation.matrix) : raw;
     },
-    ...(op.threadDriver ? { threadDriver: op.threadDriver } : {}), turnsInto: new Set(op.threadDriver ? [op.threadedOnto ?? ''] : op.screw || looseFastener(op.fastenerState) ? [...piece.movers.flatMap(p => threadPartners(project, p)), ...(op.threadedOnto ? [op.threadedOnto] : [])] : []), deflects: deflectionRule(project), flexureMaxMm: deflectionMaxRule(project, true), deflectionMaxMm: deflectionMaxRule(project),
+    ...(op.threadDriver ? { threadDriver: op.threadDriver } : {}), turnsInto: new Set(op.threadDriver ? [op.threadedOnto ?? ''] : op.screw || looseFastener(op.fastenerState) ? [...piece.movers.flatMap(p => threadPartners(project, p)), ...(op.threadedOnto ? [op.threadedOnto] : [])] : []), deflects: (m, c) => !!declaredFlex(project, m, c), flexureMaxMm: (m, c) => flexLimit(project, m, c, true), deflectionMaxMm: (m, c) => flexLimit(project, m, c),
     end: { offset: sub(op.end.offset, op.frame), angle: op.end.angle }, ...(deadline !== undefined ? { deadline } : {}),
   };
 }
@@ -903,7 +217,7 @@ const asRead = (): Pick<ProofScope, 'proofs' | 'answers' | 'present'> => ({ proo
 const scratch = (): ProofScope => ({ pieces: new WeakMap(), situations: new WeakMap(), alike: new Map(), numbers: { of: new WeakMap(), texts: new Map() }, operations: new WeakMap(), partTexts: new Map(), rotationTexts: { orders: new Map(), texts: new WeakMap() }, boxes: new WeakMap(), turned: new WeakMap(), ...asRead() });
 const scopeNow = (): ProofScope => proofScope.getStore() ?? scratch();
 export const withProofScope = <T>(read: () => T, options: { fresh?: boolean } = {}): T => proofScope.getStore() && !options.fresh ? read() : proofScope.run(scratch(), read);
-export const keptProofScope = <T>(owner: object, read: () => T): T => proofScope.run({ ...keptIn(keptScopes, owner, scratch), ...asRead() }, read);
+export const keptProofScope = <T>(owner: object, read: () => T): T => proofScope.run({ ...memoWeak(keptScopes, owner, scratch), ...asRead() }, read);
 
 const NEAR_MM = SUPPORT_MM + BOX_MARGIN_MM;
 function near(spec: SweepSpec): string[] {
@@ -917,7 +231,7 @@ function near(spec: SweepSpec): string[] {
 }
 function numberOf(value: object): number {
   const { of, texts } = scopeNow().numbers;
-  return keptIn(of, value, () => keptIn(texts, JSON.stringify(value), () => texts.size + 1));
+  return memoWeak(of, value, () => into(texts, JSON.stringify(value), () => texts.size + 1));
 }
 function situationText(sm: SampleModel, catalog: Catalog, { op, movers, phases, relative }: Piece, spec: SweepSpec): string {
   const seat = (id: string | undefined): Seat | undefined => sm.sample.seat(id ?? '');
@@ -929,9 +243,9 @@ function situationText(sm: SampleModel, catalog: Catalog, { op, movers, phases, 
 }
 function situationOf(project: Project, sm: SampleModel, catalog: Catalog, asked: Piece): Situation {
   const scope = scopeNow();
-  return keptIn(keptIn(keptIn(scope.situations, asked, () => new WeakMap()), catalog, () => new WeakMap()), sm, () => {
+  return memoWeak(memoWeak(memoWeak(scope.situations, asked, () => new WeakMap()), catalog, () => new WeakMap()), sm, () => {
     const all = specOf(project, catalog, asked), present = near(all), piece = { ...asked, op: { ...asked.op, present } }, spec = { ...all, present };
-    return keptIn(scope.alike, situationText(sm, catalog, piece, spec), () => ({ piece, spec, key: sweepKeyOf(project, sm, catalog, piece, spec) }));
+    return into(scope.alike, situationText(sm, catalog, piece, spec), () => ({ piece, spec, key: sweepKeyOf(project, sm, catalog, piece, spec) }));
   });
 }
 const sweepsAny = (k: SweepKey): boolean => k.partners.length > 0;
@@ -999,18 +313,18 @@ function absentParts(sm: SampleModel, catalog: Catalog, piece: Piece, spec: Swee
     }
     const raw = growBoxBy(seat, ABSENT_MARGIN_MM);
     const rotation = piece.op.rotations?.get(id);
-    const stand = shiftBox(rotation ? transformedBox(raw, rotation.matrix) : raw, spec.displaced.get(id) ?? ZERO3);
+    const stand = standingBox(raw, rotation, spec.displaced.get(id));
     const meets = piece.movers.some(m => {
-      const mover = keptIn(moverBounds, m, () => ({ box: spec.box(m) ?? sm.sample.seat(m)?.box, phases: new Map() }));
+      const mover = into(moverBounds, m, () => ({ box: spec.box(m) ?? sm.sample.seat(m)?.box, phases: new Map() }));
       const box = mover.box;
-      return !box || piece.phases.some(ph => boxesOverlap(keptIn(mover.phases, ph, () => sweptBoxOver(box, spec.hinge, ph)), stand, BOX_MARGIN_MM));
+      return !box || piece.phases.some(ph => boxesOverlap(into(mover.phases, ph, () => sweptBoxOver(box, spec.hinge, ph)), stand, BOX_MARGIN_MM));
     });
     (meets ? reachable : unreachable).push(id);
   }
   return { reachable, unreachable };
 }
 
-const piecesOf = (op: Operation): Piece[] => keptIn(scopeNow().pieces, op, () => {
+const piecesOf = (op: Operation): Piece[] => memoWeak(scopeNow().pieces, op, () => {
   const own = splitPieces(op, false);
   return own.length ? [...own, ...splitPieces(op, true)] : [];
 });
@@ -1094,7 +408,7 @@ function startSpecOf(sm: SampleModel, piece: Piece, spec: SweepSpec): StartSpec 
   const m = piece.movers.length === 1 ? piece.movers[0] as string : null;
   const fastener = m ? sm.sample.seat(m)?.fastener : null;
   const box = m ? spec.box(m) : undefined;
-  if (along && fastener && box && Math.abs(dot(unit(transformDir(op.rotations?.get(m as string)?.matrix ?? IDENTITY, fastener.axis)), along)) > 0.99) lengthMm = boxExtentAlong(box, along);
+  if (along && fastener && box && Math.abs(dot(unit(transformDir(op.rotations?.get(m as string)?.matrix ?? IDENTITY, fastener.axis)), along)) > 0.99) lengthMm = lengthAlong(box, along);
   return { pose: from, phase: at.phase, at: round(at.end ? span : 0, 2), along, approachMm: at.ph.kind === 'line' ? leg : 0, lengthMm };
 }
 
@@ -1218,12 +532,6 @@ async function helpJoins(lane: GeometryLane): Promise<void> {
   }
 }
 
-const unanswered = new Set<Promise<unknown>>();
-const unread = (work: Promise<unknown>): void => {
-  const settled = work.then(() => undefined, () => undefined);
-  unanswered.add(settled);
-  void settled.then(() => unanswered.delete(settled));
-};
 const byPair = <T>(pairs: [string, string][], answer: T[]): Map<string, T> => new Map(pairs.map((pr, i) => [pairKey(...pr), answer[i] as T]));
 function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number, run: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Required<Pick<Probe, 'bound' | 'depth' | 'common'>> {
   const timeout = (): number => remainingMs(requestDeadline, 600000);
@@ -1253,7 +561,7 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
       const probe: Probe = {
         others: () => {
           const cur = laneNow.getStore();
-          return cur ? spareLanes(cur).map(lane => keptIn(remote, lane, () => laneProbe(project, sm, g, lane, involved, sourcePoses, requestDeadline))) : [];
+          return cur ? spareLanes(cur).map(lane => into(remote, lane, () => laneProbe(project, sm, g, lane, involved, sourcePoses, requestDeadline))) : [];
         },
         measure: (poses, pairs) => mover.measure(poses, pairs, requestDeadline),
         advance: async (from, to, pairs, starts, continues, turn) => {
@@ -1364,7 +672,7 @@ const guidedPieces = (sm: SampleModel, joinId: string): Piece[] => guidedWork(sm
 const movingJoins = (model: GraphModel, sm: SampleModel): string[] => model.walk.filter(id => guidedPieces(sm, id).length);
 
 const cardinalCache = new WeakMap<FrameRotation, boolean>();
-const cardinalWorkingRotation = (r: FrameRotation): boolean => keptIn(cardinalCache, r, () => {
+const cardinalWorkingRotation = (r: FrameRotation): boolean => memoWeak(cardinalCache, r, () => {
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     const a = Math.abs((r.matrix[i] as number[])[j] as number);
     if (a >= 1e-8 && Math.abs(a - 1) >= 1e-8) return false;
@@ -1389,144 +697,11 @@ async function readWorkingBoxes(project: Project, sm: SampleModel, catalog: Cata
   if (readOne) return read(readOne);
   await withGeometry(project, sm.sample, catalog, ({ g }) => read(async (p, r) => (await placementBounds(project, sm.sample, g, createMover(g, null, new Map([[p, r]])).sourcePoses(new Map()), deadline === undefined ? undefined : deadline - performance.now())).get(p)), deadline);
 }
-function turnedSeatBox(sm: SampleModel, catalog: Catalog, p: string, rotation: FrameRotation | undefined): Box | null {
-  const raw = sm.sample.seat(p)?.box ?? solidBox(catalog.solids.get(realOf(p)));
-  if (!raw || !rotation) return raw ?? null;
-  return (catalog.workingBoxes?.size ? catalog.workingBoxes.get(workingBoxKey(p, rotation)) : undefined) ?? (cardinalWorkingRotation(rotation) ? turnedBox(raw, rotation.matrix) : null);
-}
-function seatedPlane(sm: SampleModel, catalog: Catalog, inst: Instance, parts: readonly string[], rotations: ReadonlyMap<string, FrameRotation> | undefined, face: GizmoFace): { plane?: BenchPlane; unread: string[] } {
-  const frame = sm.frames.get(inst.id);
-  if (frame?.kind !== 'bench') return { unread: [] };
-  const unread: string[] = [];
-  const [ox, oy, oz] = frame.offset;
-  let has = false;
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i] as string, box = turnedSeatBox(sm, catalog, p, rotations?.get(p));
-    if (!box) {
-      unread.push(p);
-      continue;
-    }
-    has = true;
-    const x0 = box.min[0] + ox;
-    const y0 = box.min[1] + oy;
-    const z0 = box.min[2] + oz;
-    const x1 = box.max[0] + ox;
-    const y1 = box.max[1] + oy;
-    const z1 = box.max[2] + oz;
-    if (x0 < minX) minX = x0;
-    if (y0 < minY) minY = y0;
-    if (z0 < minZ) minZ = z0;
-    if (x1 > maxX) maxX = x1;
-    if (y1 > maxY) maxY = y1;
-    if (z1 > maxZ) maxZ = z1;
-  }
-  if (unread.length) return { unread };
-  const plane = benchPlane(sm, inst, face, has ? { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] } : undefined);
-  return plane ? { plane, unread } : { unread };
-}
-
-interface BenchCrossing {
-  op: Operation;
-  mover: string;
-  face: GizmoFace;
-  phase: number;
-  at: number;
-  depth: number;
-  startDepth?: number
-}
-
-function turnReach(base: Box, hinge: HingeFrame, d: Vec3, from: number, to: number): number {
-  const lo = Math.min(from, to);
-  const hi = Math.max(from, to);
-  const dk = dot(d, hinge.axis);
-  let reach = -Infinity;
-  for (const corner of boxCorners(base)) {
-    const v = sub(corner, hinge.origin);
-    const kv = dot(hinge.axis, v);
-    const c = dot(d, hinge.origin) + dk * kv;
-    const a = dot(d, v) - dk * kv;
-    const b = dot(d, cross(hinge.axis, v));
-    reach = Math.max(reach, c + a * Math.cos(lo) + b * Math.sin(lo), c + a * Math.cos(hi) + b * Math.sin(hi));
-    const peak = Math.atan2(b, a);
-    const at = peak + 2 * Math.PI * Math.ceil((lo - peak) / (2 * Math.PI));
-    if (at <= hi) reach = Math.max(reach, c + Math.hypot(a, b));
-  }
-  return reach;
-}
-
-function benchOpCrossings(sm: SampleModel, catalog: Catalog, op: Operation, phases: readonly Phase[], seated: ReturnType<typeof seatedPlane>, onCrossing: (c: Omit<BenchCrossing, 'op'>) => void, onOpen: () => { unread: string[]; turning: string[] }): void {
-  if (!seated.plane) {
-    if (seated.unread.length) onOpen().unread.push(...seated.unread);
-    return;
-  }
-  const plane = seated.plane;
-  const hinge = op.hinge ? { axis: op.hinge.axis, origin: op.hinge.origin } : null;
-  const turned = (angle: number): boolean => !!hinge && Math.abs(angle) > 1e-9;
-  const startPose: Pose = { offset: sub(op.start.offset, op.frame), angle: op.start.angle };
-  for (const mover of op.movers) {
-    const box = turnedSeatBox(sm, catalog, mover, op.rotations?.get(mover));
-    if (!box) {
-      onOpen().unread.push(mover);
-      continue;
-    }
-    const gap = (pose: Pose): number => planeGap(plane, shiftBox(box, pose.offset), op.frame);
-    const bound = (a: Pose, b: Pose): number => turnReach(box, hinge as HingeFrame, plane.outward, a.angle, b.angle) + Math.max(dot(a.offset, plane.outward), dot(b.offset, plane.outward)) + dot(op.frame, plane.outward) - plane.extent;
-    let turning = false, startGap = -Infinity;
-    if (!turned(startPose.angle)) startGap = gap(startPose);
-    else if (bound(startPose, startPose) > SUPPORT_MM) turning = true;
-    let deepest = startGap, first: { phase: number; at: number } | undefined;
-    phases.forEach((ph, k) => {
-      if (turned(ph.from.angle) || turned(ph.to.angle)) {
-        if (bound(ph.from, ph.to) > SUPPORT_MM) turning = true;
-        return;
-      }
-      const a = gap(ph.from), b = gap(ph.to);
-      deepest = Math.max(deepest, a, b);
-      if (!first && Math.max(a, b) > SUPPORT_MM) first = { phase: k, at: (a > SUPPORT_MM ? 0 : (SUPPORT_MM - a) / (b - a)) * len(sub(ph.to.offset, ph.from.offset)) };
-    });
-    if (turning) onOpen().turning.push(mover);
-    if (!first && startGap > SUPPORT_MM) {
-      const k = Math.max(0, phases.length - 1);
-      const ph = phases[k];
-      first = { phase: k, at: ph ? len(sub(ph.to.offset, ph.from.offset)) : 0 };
-    }
-    if (first) onCrossing({ mover, face: plane.face, phase: first.phase, at: round(first.at, 2), depth: round(deepest, 2), ...(startGap > SUPPORT_MM ? { startDepth: round(startGap, 2) } : {}) });
-  }
-}
-
-function benchCrossings(sm: SampleModel, catalog: Catalog, id: string, face: GizmoFace | undefined): { crossings: BenchCrossing[]; undecided: Map<Operation, { unread: string[]; turning: string[] }> } {
-  const crossings: BenchCrossing[] = [];
-  const undecided = new Map<Operation, { unread: string[]; turning: string[] }>();
-  const node = sm.nodes.get(id);
-  if (!node?.exists || !node.instances.some(i => sm.frames?.get(i.id)?.kind === 'bench')) return { crossings, undecided };
-  const planes = new Map<Instance, ReturnType<typeof seatedPlane>>();
-  for (const op of playedOperations(sm, id)) {
-    const inst = node.instances.find(i => i.id === op.instance);
-    if (!inst || sm.frames?.get(inst.id)?.kind !== 'bench') continue;
-    const seated = keptIn(planes, inst, () => seatedPlane(sm, catalog, inst, inst.partsAfter, sm.rotationsAfter?.get(id), face ?? 'BOTTOM'));
-    benchOpCrossings(sm, catalog, op, checkPhases(op), seated, c => crossings.push({ op, ...c }), () => keptIn(undecided, op, () => ({ unread: [], turning: [] })));
-  }
-  return { crossings, undecided };
-}
-
-const benchName = (face: GizmoFace): string => `the ${face} bench plane`;
-const benchFinding = (project: Project, c: BenchCrossing, phases: readonly Phase[]): Finding => ({
-  mover: c.mover, moverPart: nameOf(project, c.mover), blocker: `bench:${c.face}`, blockerPart: benchName(c.face), phase: phases[c.phase]?.label ?? String(c.phase), atMm: c.at,
-  reason: `${c.depth} mm through ${benchName(c.face)}${c.startDepth !== undefined ? ' from where the step starts' : ''}`,
-});
-const benchUndecided = (project: Project, open: { unread: string[]; turning: string[] }[]): string => {
-  const unread = [...new Set(open.flatMap(o => o.unread))];
-  const turning = [...new Set(open.flatMap(o => o.turning))];
-  return [...(unread.length ? [`The bench plane check needs the read turned bounds of ${partsText(project, unread).slice(0, 200)}`] : []),
-  ...(turning.length ? [`The bench plane check cannot prove ${partsText(project, turning).slice(0, 200)} clear of the bench plane while turned`] : [])].join('; ');
+const standingIn = (sm: SampleModel, catalog: Catalog): Standing => (part, turn) => {
+  const box = sm.sample.seat(part)?.box ?? solidBox(catalog.solids.get(realOf(part)));
+  if (!box || !turn) return box ?? null;
+  return catalog.workingBoxes?.get(workingBoxKey(part, turn)) ?? (cardinalWorkingRotation(turn) ? turnedBox(box, turn.matrix) : null);
 };
-
 export function geometryStatus(project: Project, model: GraphModel, joins: string[]): Promise<Json> {
   const stale: string[] = [];
   const unknown = new Map<string, string>();
@@ -1566,7 +741,7 @@ export type CheckProgress = ProgressFields & (
 const geometrySamples = new WeakMap<SampleModel, SampleModel['sample']>();
 export function geometrySample(sm: SampleModel): SampleModel['sample'] {
   if (!sm.sample.narration?.size) return sm.sample;
-  return keptIn(geometrySamples, sm, () => {
+  return memoWeak(geometrySamples, sm, () => {
     const lists = [...[...sm.nodes.values()].flatMap(node => node.instances.map(instance => instance.partsAfter)), ...[...sm.operations.values()].flatMap(ops => ops.map(op => op.movers))];
     const { table } = [...sm.present?.values() ?? []].find(set => set instanceof PartSet) ?? new PartSet(), parts = new BitBuilder(undefined, table);
     for (const list of new Set(lists)) parts.addAll(partsListed(list, table));
@@ -1673,7 +848,7 @@ export function checkJoins(project: Project, model: GraphModel, joins: string[],
         const work = guidedWork(sm, r.join).filter(w => w.pieces.length);
         if (work.length !== r.arrivals.length) continue;
         const byOp = new Map(work.map((w, i) => [w.op, r.arrivals[i]]));
-        const bench = benchCrossings(sm, catalog, r.join, grounds.get(r.join));
+        const bench = benchCrossings(sm, standingIn(sm, catalog), r.join, grounds.get(r.join));
         for (const c of bench.crossings) {
           const a = byOp.get(c.op);
           if (!a) continue;
@@ -1775,11 +950,11 @@ function operationJson(given: Operation, kept: RotationTexts): string {
 }
 interface RotationTexts { orders: Map<string, string[]>; texts: WeakMap<FrameRotation, string> }
 const ROTATIONS_KEPT_FROM = 16;
-const rotationText = (r: FrameRotation, kept: RotationTexts): string => keptIn(kept.texts, r, () => physicalJson(r));
+const rotationText = (r: FrameRotation, kept: RotationTexts): string => memoWeak(kept.texts, r, () => physicalJson(r));
 function rotationsJson(rotations: Map<string, FrameRotation>, kept: RotationTexts): string {
   const keys = [...rotations.keys()];
   if (kept.orders.size > 512) kept.orders.clear();
-  const sorted = keptIn(kept.orders, keys.join('\u0000'), () => [...keys].sort((a, b) => String(a).localeCompare(String(b))));
+  const sorted = into(kept.orders, keys.join('\u0000'), () => [...keys].sort((a, b) => String(a).localeCompare(String(b))));
   return `[${sorted.map(key => `[${JSON.stringify(key)},${rotationText(rotations.get(key) as FrameRotation, kept)}]`).join(',')}]`;
 }
 
@@ -1807,7 +982,7 @@ function benchLocal(sm: SampleModel, op: Operation, digits?: number): Operation 
 const partText = (project: Project, sm: SampleModel, catalog: Catalog, id: string): string => {
   const seat = sm.sample.seat?.(id), solids = catalog.solids.get(realOf(id)), missing = catalog.missing.get(id);
   const text = (): string => physicalJson({ id, seat: physicalFacts(seat), facts: physicalFacts(project.occ.get(id)), solids, missing, connections: project.connectionsOf?.get(id) ?? [] });
-  return seat && solids && missing === undefined ? keptIn(keptIn(keptIn(scopeNow().partTexts, id, () => new WeakMap()), seat, () => new WeakMap()), solids, text) : text();
+  return seat && solids && missing === undefined ? memoWeak(memoWeak(into(scopeNow().partTexts, id, () => new WeakMap()), seat, () => new WeakMap()), solids, text) : text();
 };
 export function operationIdentity(project: Project, sm: SampleModel, catalog: Catalog, played: Operation, everyRotation = false, asPlayed: false | 'played' | 'unit' = false): string {
   const op = asPlayed === 'played' ? played : asPlayed === 'unit' ? benchLocal(sm, played) : benchLocal(sm, played, 3);
@@ -1819,7 +994,7 @@ export function operationIdentity(project: Project, sm: SampleModel, catalog: Ca
   return hash.update(']}').digest('hex');
 }
 interface OperationNames { identity: string; former: () => string[] }
-const operationNames = (project: Project, sm: SampleModel, catalog: Catalog, op: Operation): OperationNames => keptIn(keptIn(keptIn(scopeNow().operations, op, () => new WeakMap()), catalog, () => new WeakMap()), sm, () => {
+const operationNames = (project: Project, sm: SampleModel, catalog: Catalog, op: Operation): OperationNames => memoWeak(memoWeak(memoWeak(scopeNow().operations, op, () => new WeakMap()), catalog, () => new WeakMap()), sm, () => {
   const of = (which: Operation, every: boolean, way: false | 'played' | 'unit' = false): string => operationIdentity(project, sm, catalog, which, every, way);
   const identity = of(op, false), before = beforeLoweredFlexure(op);
   const former = (): string[] => {
@@ -1874,7 +1049,7 @@ export interface AcceptanceLookup {
 }
 function byName(seen: readonly PhysicalIssue[]): Map<string, PhysicalIssue[]> {
   const out = new Map<string, PhysicalIssue[]>();
-  for (const old of seen) for (const name of new Set([old.identity, ...(old.operationIdentity ? [findingName(old)] : [])])) keptIn(out, `${old.code}|${name}`, () => []).push(old);
+  for (const old of seen) for (const name of new Set([old.identity, ...(old.operationIdentity ? [findingName(old)] : [])])) into(out, `${old.code}|${name}`, () => []).push(old);
   return out;
 }
 export function acceptanceLookup(model: GraphModel): AcceptanceLookup {
@@ -1917,7 +1092,7 @@ interface PieceProof {
 }
 function proofOfPiece(project: Project, sm: SampleModel, catalog: Catalog, asked: Piece): PieceProof {
   const situation = situationOf(project, sm, catalog, asked), { piece, spec, key: k } = situation;
-  return keptIn(scopeNow().proofs, situation, () => {
+  return memoWeak(scopeNow().proofs, situation, () => {
     if (!k) return { open: true, gap: `Required CAD solids are unavailable: ${missingSolidsText(project, sm, catalog, piece, spec)}`, collisions: [] };
     const answer = sweepsAny(k) ? keptAnswer(project.dataset, k) : null;
     if (!answer) return { key: k.key, open: sweepsAny(k), collisions: [] };
@@ -1960,7 +1135,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
       family, checkedAt: sm.sample.label, joins: joins.map((join): JoinProof => {
         const why = unchecked.get(`${family}|${join}`);
         if (!catalog) return { join, motionKeys: [], status: why === undefined ? 'pending' : 'unchecked', why: why ?? `${sm.sample.label}: its CAD solids have not been read yet (a proof reads them)` };
-        return proofOfJoin(project, sm, catalog, join, held.has(join) ? { crossings: [], undecided: new Map() } : benchCrossings(sm, catalog, join, grounds.get(join)), why);
+        return proofOfJoin(project, sm, catalog, join, held.has(join) ? { crossings: [], undecided: new Map() } : benchCrossings(sm, standingIn(sm, catalog), join, grounds.get(join)), why);
       })
     }];
   }));

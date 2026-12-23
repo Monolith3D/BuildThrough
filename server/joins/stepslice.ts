@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { scanStepEntities } from '../../core/step-assembly/step-parse.ts';
 import { atomicWriteFile, into, pushTo, sha256 } from './util.ts';
 
 function writeStepSection(file: string, header: string, body: string, atomic = false): void {
@@ -8,46 +9,14 @@ function writeStepSection(file: string, header: string, body: string, atomic = f
   if (atomic) atomicWriteFile(file, text, { encoding: 'latin1' }); else fs.writeFileSync(file, text, 'latin1');
 }
 
-interface Parsed {
-  text: string;
-  start: Int32Array;
-  end: Int32Array;
-  id: Map<number, number>;
-  header: string
-}
-
+interface Parsed { header: string; entities: Map<number, string> }
 function parse(file: string): Parsed {
-  const text = fs.readFileSync(file, 'latin1'), data = text.indexOf('DATA;');
-  if (data < 0) throw new Error(`${path.basename(file)} has no DATA section`);
-  const starts: number[] = [];
-  const ends: number[] = [];
-  const id = new Map<number, number>();
-  const endsec = text.lastIndexOf('ENDSEC;');
-  const n = endsec > data ? endsec : text.length;
-  for (let i = data + 5; i < n;) {
-    const hash = text.indexOf('#', i);
-    if (hash < 0 || hash >= n) break;
-    let j = hash, quoted = false;
-    for (; j < n; j++) {
-      const c = text.charCodeAt(j);
-      if (c === 39) quoted = !quoted;
-      else if (c === 59 && !quoted) break;
-    }
-    const eq = text.indexOf('=', hash), num = Number(text.slice(hash + 1, eq));
-    if (Number.isFinite(num) && eq > 0 && eq < j) {
-      id.set(num, starts.length);
-      starts.push(hash);
-      ends.push(j + 1);
-    }
-    i = j + 1;
-  }
-  return { text, start: Int32Array.from(starts), end: Int32Array.from(ends), id, header: text.slice(0, data) };
+  const text = fs.readFileSync(file, 'latin1'), entities = new Map<number, string>();
+  scanStepEntities(text, ({ id, from, end }) => { entities.set(id, text.slice(from, end)); });
+  return { header: text.slice(0, text.indexOf('DATA;')), entities };
 }
 
-const entityText = (p: Parsed, num: number): string => {
-  const k = p.id.get(num);
-  return k === undefined ? '' : p.text.slice(p.start[k], p.end[k]);
-};
+const entityText = (p: Parsed, num: number): string => p.entities.get(num) ?? '';
 function refsOf(entity: string): number[] {
   const out: number[] = [];
   let quoted = false;
@@ -124,8 +93,8 @@ export function splitStep(file: string, dir: string): SplitIndex {
   const reps = new Map<number, number[]>();
   const defs = new Map<number, number[]>();
   const rels = new Map<number, number[]>();
-  for (const [num, k] of p.id) {
-    const entity = p.text.slice(p.start[k], p.end[k]), type = typeOf(entity);
+  for (const [num, entity] of p.entities) {
+    const type = typeOf(entity);
     if (type === 'MANIFOLD_SOLID_BREP' || type === 'BREP_WITH_VOIDS') {
       const name = nameOf(entity);
       if (name) solids.set(name, num);
@@ -176,7 +145,7 @@ export function sliceStep(index: SplitIndex, splitDir: string, names: Iterable<s
   for (const f of files) {
     const p = parse(path.join(splitDir, f));
     header ||= p.header;
-    for (const num of p.id.keys()) entities.set(num, entityText(p, num));
+    for (const [num, entity] of p.entities) entities.set(num, entity);
   }
   writeStepSection(out, header, [...entities.keys()].sort((a, b) => a - b).map(k => entities.get(k)).join('\n'), true);
   return out;

@@ -646,7 +646,8 @@ test('an engine source change is no change of proof inputs: the checker is named
 
 test('a camera, title or label edit is never an edit to a join: no join changes and nothing moves differently', async () => {
   const { project, graph } = bench();
-  const motions = (model: GraphModel): unknown => model.walk.map(id => only(model).operations.get(id));
+  const { operationIdentity } = await import('../../server/joins/geometry.ts');
+  const motions = (model: GraphModel): string[] => model.walk.flatMap(id => (only(model).operations.get(id) ?? []).map(op => operationIdentity(project, only(model), { key: 'test', solids: new Map(), missing: new Map() }, op)));
   const model = buildModel(project, graph), was = motions(model);
   const presented = structuredClone(graph);
   presented.presentation = { title: 'Corners', steps: { rear: { title: 'Bring in the corners', camera: { view: 'FRONT+TOP', zoom: 1.2 }, labels: { 0: 'Corner' } } } };

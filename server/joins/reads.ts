@@ -5,7 +5,7 @@ import { encodePng } from '../frames/raster_image.ts';
 import type { Mat } from '../numeric.ts';
 import { type GeometryReadQuery, GeometryUnavailable, ReadsWorkerGone, buildSources, geometryEngine, knownCatalog } from './engine.ts';
 import { connectionRole, faceLibrary, holeFit, libraryHoles, libraryRevolved, screwInHole } from './faces.ts';
-import { isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
+import { REST_CONTACT_MM, REST_TIP_DEG, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts';
 import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
@@ -13,7 +13,8 @@ import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithH
 import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
 import { errMsg, into, isRecord, occName, pushTo, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
-import { type FrameRotation, sameTransform, transformedBox } from './working.ts';
+import { declaredFlex } from './geometry.ts';
+import { type FrameRotation, sameTransform, standingBox } from './working.ts';
 export { closeReads, killReads } from './engine.ts';
 export { ReadsWorker, ReadsWorkerGone, placementsFrame, seatOffset } from './solidcraft.ts';
 
@@ -271,13 +272,10 @@ function partsNamed(project: Project, model: () => GraphModel, sample: Sample, v
 const onePart = (project: Project, ids: string[], where: string, sample: Sample): string => ids.length === 1 ? ids[0] as string
   : refuse('AMBIGUOUS_PART', `${where} names ${ids.length} parts here: name one (its occurrence id), or use parts: [...] to move them as one`, ids.slice(0, 8).map(id => `"${id}" (${occName(project, id)} at ${JSON.stringify(roundVec(sample.seat(id)?.center ?? [0, 0, 0], 1))})`));
 
-function declaredPair(project: Project, a: string, b: string): string | null {
-  const one = (x: string, y: string): string | null => {
-    const fact = project.occ.get(x)?.deflection, other = project.occ.get(y)?.name ?? '';
-    return fact && fact.kind !== 'spring-named' && fact.into !== null && fact.into.includes(other) ? `${occName(project, x)} is declared a ${fact.kind} into ${other}` : null;
-  };
-  return one(a, b) ?? one(b, a);
-}
+const declaredPair = (project: Project, a: string, b: string): string | null => {
+  const flex = declaredFlex(project, a, b);
+  return flex && `${occName(project, flex.part)} is declared a ${flex.fact.kind} into ${flex.into}`;
+};
 
 function directionOf(value: unknown, seat: Seat | undefined, where: string, base?: Seat, rot?: FrameRotation, baseRot?: FrameRotation): Vec3 {
   if (typeof value === 'string') {
@@ -291,9 +289,7 @@ function directionOf(value: unknown, seat: Seat | undefined, where: string, base
 
 const boxOfSeat = (scene: Scene, id: string): Box | null => {
   const seat = scene.sample.seat(id);
-  if (!seat) return null;
-  const rot = scene.rotations.get(id);
-  return shiftBox(rot ? transformedBox(seat.box, rot.matrix) : seat.box, scene.offsets.get(id) ?? [0, 0, 0]);
+  return seat ? standingBox(seat.box, scene.rotations.get(id), scene.offsets.get(id)) : null;
 };
 const unionOf = (boxes: (Box | null)[]): Box | null => {
   const list = boxes.filter((b): b is Box => !!b);
@@ -797,9 +793,7 @@ export interface RestFace {
   reading: string
 }
 
-const REST_CONTACT_MM = 0.02;
 const REST_BAND_MM = 0.2;
-const REST_TIP_DEG = 10;
 const FLAT_TIP_DEG = 30;
 const SETTLED_ALIKE = 0.9;
 const mm = (v: number): string => String(round(v, v >= 10 ? 0 : 1));

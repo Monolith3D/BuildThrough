@@ -4,6 +4,7 @@ export interface StepEntityHeader {
   id: number;
   rank: number;
   type: string;
+  from: number;
   start: number;
   end: number;
 }
@@ -78,24 +79,21 @@ export function decodeStepString(raw: string): string {
   return out.join('');
 }
 
-function entityEnd(text: string, from: number): number {
-  let i = from;
-  for (; ;) {
-    const quote = text.indexOf("'", i), semi = text.indexOf(';', i);
-    if (semi < 0) return text.length;
-    if (quote < 0 || semi < quote) return semi + 1;
-    let k = quote + 1;
-    for (; ;) {
-      const close = text.indexOf("'", k);
+function entityEnds(text: string): (from: number) => number {
+  let quote = -1;
+  return from => {
+    for (let i = from; ;) {
+      const semi = text.indexOf(';', i);
+      if (semi < 0) return text.length;
+      if (quote < i) quote = text.indexOf("'", i);
+      if (quote < 0) quote = text.length;
+      if (semi < quote) return semi + 1;
+      let close = text.indexOf("'", quote + 1);
+      while (close >= 0 && text[close + 1] === "'") close = text.indexOf("'", close + 2);
       if (close < 0) return text.length;
-      if (text[close + 1] === "'") {
-        k = close + 2;
-        continue;
-      }
       i = close + 1;
-      break;
     }
-  }
+  };
 }
 
 export function parseStepParameters(text: string, open: number, decodeString?: (raw: string) => string): [StepArg[], number] {
@@ -182,30 +180,27 @@ export function parseComplexParts(text: string, open: number, decodeString?: (ra
   return parts;
 }
 
+const blank = (code: number): boolean => code <= 32;
+function afterBlanks(text: string, from: number): number {
+  let i = from;
+  for (; ;) {
+    while (i < text.length && blank(text.charCodeAt(i))) i++;
+    if (!text.startsWith('/*', i)) return i;
+    const close = text.indexOf('*/', i + 2);
+    if (close < 0) return text.length;
+    i = close + 2;
+  }
+}
 export function scanStepEntities(text: string, visit: (entity: StepEntityHeader) => void): void {
   const data = /(^|[;\s])DATA\s*(\([^)]*\))?\s*;/m.exec(text);
   if (!data) throw new Error('not a STEP file (no DATA section)');
-  const head = /\s*(?:\/\*[\s\S]*?\*\/\s*)*#(\d+)\s*=\s*/y;
-  let pos = data.index + data[0].length;
-  let rank = 0;
-  for (; ;) {
-    head.lastIndex = pos;
-    const match = head.exec(text);
-    if (!match) break;
-    const id = Number(match[1]);
-    const i = head.lastIndex;
-    let open = i, type = '';
-    if (text[i] !== '(') {
-      let j = i;
-      while (j < text.length && text[j] !== '(' && !SPACE.has(text.charAt(j))) j += 1;
-      type = text.slice(i, j);
-      while (j < text.length && text[j] !== '(') j += 1;
-      open = j;
-    }
-    const end = entityEnd(text, open);
-    rank += 1;
-    visit({ id, rank, type, start: open, end });
-    pos = end;
+  const endOf = entityEnds(text);
+  for (let from = afterBlanks(text, data.index + data[0].length), rank = 1; text[from] === '#'; rank++) {
+    const equals = text.indexOf('=', from), id = Number(text.slice(from + 1, equals)), begin = afterBlanks(text, equals + 1), start = text.indexOf('(', begin);
+    if (equals < 0 || start < 0 || !Number.isInteger(id)) break;
+    const end = endOf(start);
+    visit({ id, rank, type: text.slice(begin, start).trimEnd(), from, start, end });
+    from = afterBlanks(text, end);
   }
 }
 
