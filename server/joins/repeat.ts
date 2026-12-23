@@ -83,20 +83,32 @@ function pointTriangleDistance(p: Point2, triangle: Polygon2): number {
   }));
 }
 
-function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
-  if (!raw.length || raw.length % 9) return false;
-  const a = placedTriangles(raw, left), b = placedTriangles(raw, right);
-  if (!a.length || !b.length) return false;
-  const bounds = (list: Triangle[]) => [0, 1, 2].flatMap(axis => {
+const facedPoints = new WeakMap<Float64Array, Float64Array>();
+const facesOnly = (raw: Float64Array): Float64Array => raw.filter((_, i, all) => {
+  const n = i - i % 9, p = (k: number): Vec3 => [all[n + k] ?? NaN, all[n + k + 1] ?? NaN, all[n + k + 2] ?? NaN];
+  return !(len(cross(sub(p(3), p(0)), sub(p(6), p(0)))) <= 1e-10);
+});
+function sameReach(points: Float64Array, left: Mat, right: Mat): boolean {
+  const reach = (row: number[]): [number, number] => {
+    const [a = 0, b = 0, c = 0, d = 0] = row;
     let min = Infinity, max = -Infinity;
-    for (const t of list) for (const p of t.points) {
-      min = Math.min(min, p[axis] ?? NaN);
-      max = Math.max(max, p[axis] ?? NaN);
+    for (let i = 0; i < points.length; i += 3) {
+      const v = a * (points[i] as number) + b * (points[i + 1] as number) + c * (points[i + 2] as number) + d;
+      if (v < min) min = v;
+      if (v > max) max = v;
     }
     return [min, max];
+  };
+  return [0, 1, 2].every(axis => {
+    const [min, max] = reach(at(left, axis)), [low, high] = reach(at(right, axis));
+    return Math.abs(min - low) <= PRECISION_MM && Math.abs(max - high) <= PRECISION_MM;
   });
-  const low = bounds(a), high = bounds(b);
-  if (low.some((v, i) => Math.abs(v - at(high, i)) > PRECISION_MM)) return false;
+}
+
+function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
+  if (!raw.length || raw.length % 9 || !sameReach(memoWeak(facedPoints, raw, () => facesOnly(raw)), left, right)) return false;
+  const a = placedTriangles(raw, left), b = placedTriangles(raw, right);
+  if (!a.length || !b.length) return false;
   let work = 0;
   const covers = (source: Triangle[], target: Triangle[]): boolean => source.every(s => {
     const abs = s.normal.map(Math.abs);

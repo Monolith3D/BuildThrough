@@ -541,7 +541,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     const floor = projectRevisionFloor(dataset, root);
     const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && receiptRecordAt(paths.history, stored.rev)?.['reserved'] !== true;
     if (options.onlyBelowFloor && stored.rev >= floor.rev) return stored;
-    const next = make(stored);
+    const next = { ...make(stored) };
     preserveIntent(stored, next, record['replaceIntent'] === true);
     const baseline = stored.audit?.since !== undefined ? stored.audit : undefined;
     if (baseline && differ(next.audit, baseline)) refuse('AUDIT_BASELINE_FIXED', `the audit baseline of ${dataset} is revision ${baseline.since} and never changes`);

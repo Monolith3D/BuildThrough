@@ -2887,10 +2887,9 @@ function workOf(graph: Graph, byId: ReadonlyMap<string, Join>, hasTool: boolean,
 
 const STATES_KEPT = 3;
 const freshKept = (): Kept => ({ state: 0, graph: null, worlds: [], lists: new WeakMap(), pasts: new WeakMap(), units: new Map(), behinds: new WeakMap(), settled: new WeakMap(), plays: new Map(), facts: { state: 0, fasteners: new Map(), turns: new Map() }, copies: freshCopies(), shapes: new Map(), builds: new Map(), plans: new Map() });
-const keptWork = new WeakMap<Project, Kept>();
+const keptWork = new WeakMap<object, Kept>();
 function keptFor(project: Project, graph: Graph, samples: readonly Sample[]): Kept {
-  if (!samples.every(sample => project.samples.includes(sample))) return freshKept();
-  const kept = memoWeak(keptWork, project, freshKept);
+  const own = new Set(project.samples), sized = [...samples].reverse().find(sample => !own.has(sample)), kept = memoWeak(keptWork, sized ?? project, freshKept);
   if (kept.graph !== graph) {
     kept.graph = graph;
     kept.facts.state = ++kept.state;
