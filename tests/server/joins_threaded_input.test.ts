@@ -12,6 +12,8 @@ import { IDENTITY } from '../../server/joins/working.ts';
 import { testing } from '../../server/joins/geometry.ts';
 import type { Catalog } from '../../server/joins/engine.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
+import { checkPhases } from '../../server/joins/operations.ts';
+import { must } from '../../server/checked.ts';
 import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 
 function fixture(changes: Record<string, unknown> = {}, shift = 0, coaxialOther = false, fact: Occurrence['fastener'] = null, futureMate = false, asUnit = false, frame = false) {
@@ -143,6 +145,33 @@ test('only the threads that meet are excused, along the whole turn', () => {
   assert.deepEqual(spec.phases.map(ph => [ph.kind, ph.permits.thread, Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [['turn', true, 12, 15], ['line', false, 108, 0]], 'right-hand, out of the thread and then clear of it');
 });
 
+test('a screw that is turned level before it goes in stays on its own axis', () => {
+  const f = fixture({ threadedOnto: undefined, how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, align: { axis: '+x', angle: 90, pivot: { part: 'nut', at: [0.5, 0.5, 0.5] } } } }, 0, false, { axis: [0, 0, 1], head: [0, 0, 1] }), op = must(ops(f)[0]);
+  assert.deepEqual(f.problems, []);
+  assert.deepEqual([op.hinge?.axis.map(Math.round), op.phases.at(-1)?.thread], [[1, 0, 0], { pitchMm: 0.8, travelMm: 12 }]);
+  assert.ok(checkPhases(op).every(ph => Math.abs(ph.to.angle - ph.from.angle) < Math.PI), 'the check never spins it about the axis it was tilted on');
+  assert.ok(played(f).every(t => t['pivot'] === undefined), 'nor does the guide');
+});
+
+test('beside other inputs in one timed group a unit is checked on the single turn it plays', () => {
+  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] }), fit = must(f.graph.joins.find(j => j.id === 'fit'));
+  const other = must(normalizeJoin({ id: 'fit', base: { result: 'rest' }, inputs: [{ part: 'other', how: { kind: 'place', dir: '+x', distance: 90 } }] }, [])).inputs ?? [];
+  fit.inputs = [...fit.inputs ?? [], ...other];
+  must(f.graph.presentation?.steps?.['fit']).teaching = { batches: [[0], [1]], concurrent: [[0, 1]] };
+  const model = buildModel(f.project, f.graph), op = must(model.samples[0]?.operations.get('fit')?.find(o => o.threadDriver)), once = { pitchMm: 5, travelMm: 5 };
+  assert.deepEqual(op.phases.map(ph => ph.thread), [undefined, once]);
+  assert.deepEqual(checkPhases(op).filter(ph => ph.kind === 'turn').map(ph => [Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [[5, 1]]);
+  assert.deepEqual(played({ ...f, model }).filter(t => t['pivot']).map(t => t['behaviors']), Array(2).fill({ progress: 'screw', screwIn: true, thread: once }));
+});
+
+test('a unit that starts inside its thread is still looked at where it starts', () => {
+  const f = unit({}, { distance: 5 }), op = must(ops(f)[0]), sm = must(f.model.samples[0]);
+  const catalog: Catalog = { key: 'one', solids: new Map([...f.project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
+  const phases = checkPhases(op);
+  assert.deepEqual(phases.map(ph => ph.kind), ['turn']);
+  assert.deepEqual(testing.startSpecOf(sm, { op, movers: op.movers, phases }, testing.specOf(f.project, catalog, op))?.pose.offset, [0, 0, 5]);
+});
+
 test('a unit is refused where the thread it names is not there or it would do something else too', () => {
   for (const [changes, how, code] of [
     [{ threadedOnto: undefined }, {}, 'BAD_SHAPE'], [{}, { kind: 'place' }, 'BAD_SHAPE'], [{ short: 5 }, {}, 'BAD_SHAPE'],
@@ -208,4 +237,6 @@ test('a nut turns from the end of the rod to its seat', () => {
 test('parts without a metric name or without a common thread keep the default turn', () => {
   assert.equal(meeting({ screw: { ...screw, name: 'Screw' }, block: block(2.1) }, 'screw', [0, 0, 1]), null);
   assert.equal(meeting({ screw, block: { ...block(2.1), at: -40 } }, 'screw', [0, 0, 1]), null);
+  assert.equal(meeting({ screw, block: { ...block(2.1), at: -11.97 } }, 'screw', [0, 0, 1]), null, 'a graze that rounds to nothing is no thread');
+  assert.equal(meeting({ screw: { ...screw, head: [0, 0, -1] }, block: block(2.1) }, 'screw', [0, 0, 1]), null, 'a screw does not go in head first');
 });

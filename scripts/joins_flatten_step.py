@@ -674,11 +674,15 @@ def lathed(mesh, k, c, sides=48, most=32):
             r = radii[q] = out[inside].max()
             tris.append(ring + len(points) * (2 * sides + 2)); slack.append(np.full(len(ring), mesh.defl[inside].max()))
             points.append(np.vstack([c + z0 * k + r * rim, c + z1 * k + r * rim, c + z0 * k, c + z1 * k]))
+    if not points:
+        return None, None
+    corners = radii / np.cos(np.pi / sides)
 
     def holds(others):
         rel = others - c
         z = rel @ k
-        return bool(((z > cuts[0]) & (z < cuts[-1]) & (np.linalg.norm(np.cross(rel, k), axis=1) < radii[np.clip(np.searchsorted(cuts, z) - 1, 0, len(radii) - 1)])).any())
+        band = lambda side: corners[np.clip(np.searchsorted(cuts, z, side) - 1, 0, len(corners) - 1)]
+        return bool(((z >= cuts[0]) & (z <= cuts[-1]) & (np.linalg.norm(np.cross(rel, k), axis=1) <= np.maximum(band('left'), band('right')))).any())
     return Mesh(np.vstack(points), np.vstack(tris), np.concatenate(slack)), holds
 
 

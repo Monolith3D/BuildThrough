@@ -13,13 +13,12 @@ import { cleanDisplayName, displayCase, singularName } from './copy.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
 import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, stepAdmission } from './guide.ts';
 import { type Graph, type Join, type Problem, type Ref, type Teaching, STACK_SPREAD_MM, benchInspection, borrowsScene, cameraOf, cameraOwnsView, continuationOwner, dimensionValues, literalOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
-import { type Beat, type Operation, type Phase, type StepRowLayout, copyTrains, copyTrainsAgreement, operationSignature, stackKeyOf, stepRowLayout } from './operations.ts';
+import { type Beat, type Operation, type Phase, type StepRowLayout, copyTrains, copyTrainsAgreement, operationSignature, stackKeyOf, stepRowLayout, unitThreadHinge } from './operations.ts';
 import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
 import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { Snapshot } from './timeline.ts';
 import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartDescriptors, smartTarget } from './util.ts';
-import { UNKNOWN_THREAD } from '../../core/motion-progress.js';
 import { type Vec3, invertRigid, isZero, len, roundVec, sub, transformPoint } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
 import { type FrameRotation, HALF_TURN_RAD, IDENTITY, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
@@ -908,8 +907,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
                 : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
               const isFeed = (stepTeaching?.feed?.[String(op.input)] ?? 0) > move.phase;
-              const about = ph.thread ? op.hinge : null, oneTurn = Math.min(UNKNOWN_THREAD.travelMm, ph.thread?.travelMm ?? Infinity);
-              const thread = move.at === undefined ? ph.thread : about ? { pitchMm: oneTurn, travelMm: oneTurn } : undefined;
+              const about = unitThreadHinge(op, ph), { thread } = ph;
               const suffix = move.at === undefined ? '' : `_input${op.input}_phase${move.phase}`;
               const startMs = (move.at ?? 0) * beatMs;
               for (const p of op.movers) {

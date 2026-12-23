@@ -67,6 +67,18 @@ assert wound['calls']['swept'] < 60, f'a tooth is swept as the ring it turns, no
 for met in wound['events'][1:]:
     assert 'within' in met and 0.2 < met['at'] * 12 % 1 < 0.3 and 5.5 <= met['at'] * 12 <= 7, wound
 
+# A tooth 50 mm out is swept as a ring with 48 corners, 0.1 mm outside its circle. A speck in such a corner, 0.005 mm
+# from the circle, lies inside that ring and touches the tooth.
+far = worker.mesh_of(BRepPrimAPI_MakeBox(gp_Pnt(49, -0.5, 0), gp_Pnt(50, 0.5, 1)).Shape(), TopLoc_Location(), 0.01)
+rim = np.hypot(50, 0.5) + 0.005
+speck = worker.mesh_of(BRepPrimAPI_MakeBox(gp_Pnt(-0.002, rim, 0.6), gp_Pnt(0.002, rim + 0.004, 0.604)).Shape(), TopLoc_Location(), 0.001)
+scenes = {'made': {'far': [far], 'speck': [speck]}}
+still = {'far': moved(0, 0, 0)}
+near = worker.distance_advance(scenes, {'key': 'made', 'pairs': [['far', 'speck']], 'from': still, 'to': still, 'touch': 0.02, 'cap': 5, 'maxMs': 600000,
+                                        'turn': {'axis': [0, 0, 1], 'center': [0, 0, 0], 'angle': 2 * np.pi, 'travel': [0, 0, 1]}})
+out['near'] = near
+assert 'apart' not in near['events'][0], near
+
 # A request that runs out after a finished piece is a pause with its continuation, and the next request passing it
 # goes on from there: the whole leg, found not to clear, is not asked again, its first half is.
 box = worker.mesh_of(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape(), TopLoc_Location(), 0.01)

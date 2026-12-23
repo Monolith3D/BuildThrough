@@ -94,6 +94,7 @@ const overlay = <V>(base: ReadonlyMap<string, V>, over: ReadonlyMap<string, V>):
 const sortedTimes = (values: Iterable<number>): number[] => [...new Set([...values].map(t => Math.round(t * 1e9) / 1e9))].sort((x, y) => x - y);
 const isScrewPhase = (op: Operation, ph: Phase): boolean => ph.screwIn ?? (op.phases.length === 1 && op.screw);
 const screwOf = (op: Operation, ph: Phase): ScrewThread | null => isScrewPhase(op, ph) ? ph.thread ?? UNKNOWN_THREAD : null;
+export const unitThreadHinge = (op: Operation, ph: Phase): OpHinge | null => ph.thread && op.threadDriver ? op.hinge : null;
 const BEAT_MS = 500;
 const playedBeats = (ph: Phase): number => ph.thread ? screwRunMs(BEAT_MS, len(sub(ph.to.offset, ph.from.offset)), ph.thread) / BEAT_MS : 1;
 const orientedBox = (sm: SampleModel, op: Operation, p: string): Box | null => {
@@ -1032,6 +1033,7 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
       const groups: InstanceBeats[] = insts.size === 1
         ? [{ group: played, beats: planFor(played) }]
         : [...insts].map(inst => { const group = played.filter(op => op.instance === inst); return { group, beats: planFor(group) }; });
+      timedThreads(list, groups);
       waitingParts(groups, opPresentSet, presentCache, opMetas);
       concurrentPathsApart(played, groups, teaching, sm, problems, nameOf, opPresentSet, presentCache, opMetas);
       pushedApart(played);
@@ -1197,7 +1199,7 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
   };
   const implicit = (a: Operation, b: Operation): boolean => stateMove(a) && stateMove(b) && a.instance === b.instance && a.input === b.input && a.order === b.order && a.sub === b.sub;
   if (!teaching?.concurrent?.length && !list.some((op, i) => list.slice(i + 1).some(o => implicit(op, o))) && list.every(op => !bodyOf(op))) return;
-  const threads = (op: Operation, ph: Phase): boolean => !!(ph.thread && op.hinge), turns = (op: Operation, ph: Phase): boolean => threads(op, ph) || Math.abs(ph.to.angle - ph.from.angle) > 1e-9 || Math.abs(ph.from.angle) > 1e-9;
+  const threads = (op: Operation, ph: Phase): boolean => !!unitThreadHinge(op, ph), turns = (op: Operation, ph: Phase): boolean => threads(op, ph) || Math.abs(ph.to.angle - ph.from.angle) > 1e-9 || Math.abs(ph.from.angle) > 1e-9;
   const swept = (op: Operation, ph: Phase): Box | null => {
     let out: Box | null = null;
     for (const p of op.movers) {
@@ -1239,7 +1241,7 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
       count.set(train, k + (timed ? 1 : Math.max(1, ...phases.map(playedBeats))));
       for (const op of move.ops) {
         const ph = op.phases[move.phase];
-        if (ph) played.push({ op, ph, train, start: k, beats: timed ? 1 : playedBeats(ph), screw: timed && isScrewPhase(op, ph) ? UNKNOWN_THREAD : screwOf(op, ph), box: swept(op, ph) });
+        if (ph) played.push({ op, ph, train, start: k, beats: timed ? 1 : playedBeats(ph), screw: screwOf(op, ph), box: swept(op, ph) });
       }
     }
     const completePairs = new Map<Operation, Set<Operation>>();
@@ -1890,6 +1892,15 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   };
 }
 
+function timedThreads(list: readonly Operation[], groups: readonly InstanceBeats[]): void {
+  const timed = new Set(groups.flatMap(g => g.beats).flatMap(b => b.moves).filter(m => m.at !== undefined).flatMap(m => m.ops.map(op => `${op.input}|${m.phase}`)));
+  if (timed.size) for (const op of list) op.phases = op.phases.map((ph, k) => {
+    if (!ph.thread || !timed.has(`${op.input}|${k}`)) return ph;
+    const { thread, ...rest } = ph, once = Math.min(UNKNOWN_THREAD.travelMm, thread.travelMm);
+    return unitThreadHinge(op, ph) ? { ...rest, thread: { pitchMm: once, travelMm: once } } : rest;
+  });
+}
+
 function turnedIn(ph: Phase, thread: ScrewThread): Phase[] {
   const dist = len(sub(ph.to.offset, ph.from.offset)), corner = screwProgress(screwTimeSplit(dist, thread) ?? 0, dist, thread), meets = phasePose(ph, corner);
   const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle + screwTurn(1, dist, thread).angle } };
@@ -1901,7 +1912,7 @@ export function checkPhases(op: Operation): Phase[] {
   const atSeat = (p: Pose): boolean => samePose(p, { offset: ZERO, angle: 0 });
   const phases = op.phases.flatMap(ph => {
     const moved = { ...ph, from: rel(ph.from), to: rel(ph.to) };
-    if (ph.thread && op.hinge) return turnedIn(moved, ph.thread);
+    if (ph.thread && unitThreadHinge(op, ph)) return turnedIn(moved, ph.thread);
     if (!(Math.abs(ph.to.angle - ph.from.angle) > 1e-9 && len(sub(ph.to.offset, ph.from.offset)) > 1e-6)) return [moved];
     const fs = playedSamples(moved, null);
     const seatEnd = atSeat(moved.to) ? fs.length - 2 : atSeat(moved.from) ? 0 : -1;

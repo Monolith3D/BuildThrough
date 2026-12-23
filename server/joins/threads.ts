@@ -42,10 +42,10 @@ export function threadMeeting(library: Library | null, project: Project, seatOf:
     const ends = (bores: Bore[]): number[] => bores.flatMap(h => [dot(h.from, out), dot(h.to, out)]);
     const end = (screw: Revolved, screwAt: Seat, t: number): number => dot(transformPoint(screwAt.world, add(screw.centre, scale(screw.axis, t))), out);
     const screw = shaftOf(library, moving.geomId, seat, out, size.diameter), rod = screw ? null : shaftOf(library, part.geomId, at, out, size.diameter);
-    const travel = screw ? Math.max(...ends(boresIn(screw, seat, part, at))) - end(screw, seat, screw.low)
+    const travel = screw ? screw.head === 'low' ? 0 : Math.max(...ends(boresIn(screw, seat, part, at))) - end(screw, seat, screw.low)
       : rod && rod.head !== 'high' ? end(rod, at, rod.high) - Math.min(...ends(boresIn(rod, at, moving, seat))) : 0;
-    const body = screw ?? rod;
-    if (body && Number.isFinite(travel) && travel > (met?.thread.travelMm ?? 0)) met = { mate, origin: transformPoint((screw ? seat : at).world, body.centre), thread: { pitchMm: size.pitchMm, travelMm: round(travel, 1) } };
+    const body = screw ?? rod, travelMm = round(travel, 1);
+    if (body && Number.isFinite(travelMm) && travelMm > (met?.thread.travelMm ?? 0)) met = { mate, origin: transformPoint((screw ? seat : at).world, body.centre), thread: { pitchMm: size.pitchMm, travelMm } };
   }
   return met;
 }

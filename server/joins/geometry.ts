@@ -1067,7 +1067,7 @@ function startSpecOf(sm: SampleModel, piece: Piece, spec: SweepSpec): StartSpec 
   const op = piece.op;
   if (piece.relative || op.copy || SEATED_STARTS.has(op.kind) || !piece.phases.length) return null;
   const from: Pose = { offset: sub(op.start.offset, op.frame), angle: op.start.angle };
-  const here = (p: Pose): boolean => len(sub(p.offset, from.offset)) < 1e-6 && Math.abs(p.angle - from.angle) < 1e-9;
+  const here = (p: Pose): boolean => len(sub(p.offset, from.offset)) < 1e-6 && Math.abs(Math.sin((p.angle - from.angle) / 2)) < 1e-9;
   const n = piece.phases.length - 1;
   const last = piece.phases[n] as Phase;
   const first = piece.phases[0] as Phase;
