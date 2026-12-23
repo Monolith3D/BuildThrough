@@ -173,9 +173,13 @@ test('side-ground corner views validate and keep the work standing, on the step 
 test('a view from below the bench is a finding, also when it leans', () => {
   const view = must(g.GIZMO_CELLS.find(c => c.faces.length === 2 && c.name.includes('BOTTOM')), 'a view from below').name;
   assert.deepEqual([view, 'GROUND(LEFT):FRONT+BOTTOM'].map(own => rowLooks([row('fit', { view: own }, 'BOTTOM')]).problems.map(p => [p.code, !!p.warning])), [[['VIEW_BELOW_BENCH', false]], [['VIEW_NOT_LEVEL', false], ['VIEW_BELOW_BENCH', false]]]);
-  // A step that gets the home view is judged by it. A view carried on was judged where it was set.
-  const top = 'GROUND(TOP):FRONT+BOTTOM', below = (...rows: ReturnType<typeof row>[]): (string | undefined)[] => rowLooks(rows).problems.map(p => p.code === 'VIEW_BELOW_BENCH' ? p.join : p.code);
-  assert.deepEqual([below(row('home', undefined, 'TOP')), below(row('one', { view: top }, 'TOP'), row('two', undefined, 'BOTTOM'))], [['VIEW_NOT_LEVEL', 'home'], []]);
+  // A step that gets the home view is judged by it.
+  const top = 'GROUND(TOP):FRONT+BOTTOM', found = (...rows: ReturnType<typeof row>[]): string[] => rowLooks(rows).problems.map(p => `${p.code} ${p.join}`);
+  assert.deepEqual(found(row('home', undefined, 'TOP')), ['VIEW_NOT_LEVEL home', 'VIEW_BELOW_BENCH home']);
+  // A view carried on is judged again where the work is laid on another face, on a step that only comes closer or goes on from the one before too.
+  const one = row('one', { view: top }, 'TOP'), turned = ['VIEW_NOT_LEVEL two', 'VIEW_BELOW_BENCH two'];
+  assert.deepEqual(found(one, row('two', undefined, 'TOP'), row('three', { zoom: 2 }, 'TOP')), []);
+  for (const next of [row('two', undefined, 'BOTTOM'), row('two', { zoom: 2 }, 'BOTTOM'), { ...row('two', undefined, 'BOTTOM'), follower: true }]) assert.deepEqual(found(one, next, row('three', undefined, 'BOTTOM')), turned);
 });
 
 test('a camera names a gizmo view: a free quaternion is refused, a leaning view warns, the rest face is physical', async () => {

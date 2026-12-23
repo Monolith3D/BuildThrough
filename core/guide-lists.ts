@@ -5,6 +5,10 @@ export function readList(list: readonly number[]): number[] {
   for (const n of list) if (n >= 0) out.push(n); else for (let more = -n, at = out[out.length - 1] as number; more > 0; more--) out.push(++at);
   return out;
 }
+export function markList(list: readonly number[], on: Uint8Array): void {
+  let last = 0;
+  for (const n of list) if (n >= 0) on[last = n] = 1; else on.fill(1, last + 1, (last -= n) + 1);
+}
 export function writeList(ids: readonly number[]): number[] {
   const out: number[] = [];
   let more = 0;

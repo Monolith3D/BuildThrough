@@ -7,10 +7,11 @@ import { must } from '../../server/checked.ts';
 import { guideProblems, guideText, readGuide } from '../../server/guide_file.ts';
 
 const move: PageMove = { of: 0, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 0], by: [0, null, null, null] };
+const flat = { dims: [], values: [0] };
 const guide = (): Guide => guideOf([
   { id: 'fit', stage: 'Work', title: 'Fit the pin', shows: ['occ|pin'], moves: [move], view: { r: [0, 0, 0, 1], z: 1.2 } },
   { id: 'look', stage: 'Work', title: 'Look at it', shows: ['occ|pin'], opens: ['occ|pin'], moving: [], work: 1 },
-], { dataset: 'demo', rev: 7, sizes: { grid: { x: [1, 2] }, shifts: [[[0, 1], [0, 1], [0, 1]] as never] }, atoms: [[0, 'Pin']] });
+], { dataset: 'demo', rev: 7, sizes: { grid: { x: [1, 2] }, shifts: [[flat, flat, { dims: ['x'], values: [0, 1] }]] }, atoms: [[0, 'Pin']], unlisted: 0, copies: [{ id: 'more', of: 0, page: 1, copies: 1, offset: [0, 0, 9], by: [[0, null, { drive: { front: 'need' } }]] }] });
 
 test('a guide written and read back is the same, one row for each page, part and list', () => {
   const own = guide(), text = guideText(own), rows = text.split('\n');
@@ -22,6 +23,7 @@ test('a guide written and read back is the same, one row for each page, part and
 test('a file with something missing is refused in plain words', () => {
   const refused = (change: (own: Guide, page: GuidePage) => void): string[] => { const own = guide(); change(own, must(own.pages[0], 'a page')); return guideProblems(JSON.parse(guideText(own))); };
   assert.deepEqual(refused(() => {}), []);
+  assert.deepEqual(refused(own => { must(own.copies[0], 'a copy').page = -1; }), [], 'the page of a copy can be held back');
   for (const [said, change] of [
     ['page fit names list 99, which is missing', (_own, page) => { page.shows = 99; }],
     ['list 0 names part 99, which is missing', own => { own.lists[0] = [99]; }],
@@ -30,6 +32,14 @@ test('a file with something missing is refused in plain words', () => {
     ['page fit move 0 needs from and to, or a turn about a point', (_own, page) => { page.moves = [{ of: 0, start: 0, ms: 500 }]; }],
     ['page look needs an id of its own', (_own, page) => { page.id = 'look'; }],
     ['page fit view must be 4 numbers', (_own, page) => { page.view = { r: [0, 0, 1] as never }; }],
+    ['unlisted names list 9, which is missing', own => { own.unlisted = 9; }],
+    ['copy more names page 9, which is missing', own => { must(own.copies[0], 'a copy').page = 9; }],
+    ['copy more names size step 9, which is missing', own => { must(own.copies[0], 'a copy').by = [[null, 9]]; }],
+    ['copy more must mark choices need or out', own => { must(own.copies[0], 'a copy').by = [[0, null, { drive: { front: 'yes' as never } }]]; }],
+    ['part 0 must mark choices need or out', own => { own.parts[0] = ['occ|pin', { drive: 'front' as never }]; }],
+    ['part 0 needs a name', own => { own.parts[0] = ['' , {}]; }],
+    ['size step 0 needs a table of its sizes for x, y and z', own => { must(own.sizes, 'sizes').grid = { x: [1, 2, 3] }; }],
+    ['size step 0 needs a table of its sizes for x, y and z', own => { must(own.sizes, 'sizes').grid = {}; }],
   ] as [string, (own: Guide, page: GuidePage) => void][]) assert.deepEqual(refused(change), [said]);
   assert.deepEqual(guideProblems({ ...guide(), pages: undefined }), ['pages must be a list']);
   assert.deepEqual(guideProblems({ format: 'something else' }), ['format must be buildthrough-guide-v1']);

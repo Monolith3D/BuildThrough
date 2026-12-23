@@ -3,6 +3,7 @@
 // stack into one line, compact parts take the grid nearest to the frame. The spacing stays as authored.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { COPY_PREFIX, copyRows } from '../../core/copies.ts';
 import type { GuideCopy } from '../../core/guide.ts';
 import { gizmoView, viewTurn } from '../../core/gizmo-views.ts';
 import { must, numAt } from '../../server/checked.ts';
@@ -151,6 +152,13 @@ test('a grid or a single row its author wrote is kept as written, whatever the v
 
 test('a chapter can take the finished copies for its picture', () => {
   assert.deepEqual(played(railsOf(4, 'TOP', authored, { join: 'drill', scene: 'copies' })).pages.map(page => [page.id, page.page.tile ?? false]), [['js_drill', false], ['js_drill_copies', true]]);
+});
+
+test('each build has the number of copies it needs, on the same page, and none where it has one unit', () => {
+  const units = [0, 1, 2].flatMap(n => [box(`pad${n}`, 'pad', n * 100), box(`washer${n}`, 'washer', n * 100, 10)]), sizes = ['one', 'two', 'three'];
+  const model = modelOf(design(units, sizes.map((size, n) => ({ params: { size }, parts: units.slice(0, 2 * n + 2).map(({ id }) => id) }))), [{ id: 'pads', chapter: 'Pads', base: { part: { name: 'pad' } }, inputs: [{ part: { name: 'washer' }, how: place('+z', 20) }] }]);
+  const own = (size: string) => { const open = played(model, size); return [open.guide.copies.filter(({ id }) => open.holds(COPY_PREFIX + id)).map(({ copies }) => copies), open.pages.flatMap(page => copyRows(page, () => 'Pad').map(({ count }) => count))]; };
+  assert.deepEqual(sizes.map(own), [[[], []], [[1], ['1x']], [[2], ['2x']]]);
 });
 
 test('a repeated unit whose body differs per build is copied once, as far apart as the larger body needs', () => {

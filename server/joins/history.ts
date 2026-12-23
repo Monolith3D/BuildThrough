@@ -57,7 +57,7 @@ export function compileSummary(meta: Json): Json {
   }
   if (examples.more) out['moreExamples'] = examples.more;
   if (warned.more) out['moreWarnings'] = warned.more;
-  for (const key of ['guideSha', 'guideFile']) if (meta[key] !== undefined) out[key] = meta[key];
+  if (meta['guideSha'] !== undefined) out['guideSha'] = meta['guideSha'];
   return out;
 }
 

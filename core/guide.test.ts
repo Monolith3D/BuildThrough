@@ -57,6 +57,13 @@ test('what the guide draws itself is there as any part is: the build has it, and
   assert.deepEqual([holds('front'), holds('all'), holds('front', ['belt|x'])], [true, false, false]);
 });
 
+test('a copy or a view that a page brings is in the builds that play such a page, and in no other', () => {
+  const thing = (id: string, role?: 'narration') => ({ key: 'belt|' + id, id, kind: 'belt', descriptor: '', initialState: '', ...(role ? { role } : {}) });
+  const own = { ...guide, parts: [...guide.parts, 'belt|view', 'belt|x'], drawn: [thing('view', 'narration'), thing('x')], lists: [...guide.lists, [0, 1, 5, 6]], pages: guide.pages.map(page => page.id === 'front' ? { ...page, shows: 9 } : page) };
+  const holds = (drive: string): boolean[] => { const build = new BuildGuide(own, { config: { drive }, has: () => true }); return ['tmpdup|more', 'belt|view', 'belt|x'].map(key => build.holds(key)); };
+  assert.deepEqual([holds('front'), holds('all')], [[true, true, true], [false, false, true]]);
+});
+
 test('a page names nothing the build does not have, copies included', () => {
   assert.deepEqual(open('all', ['frame', 'motor', 'short']).find('screw')?.moves[0]?.parts, ['short']);
   assert.deepEqual(open('all', ['frame', 'motor', 'short']).parts(6), ['tmpdup|more']);

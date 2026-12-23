@@ -234,12 +234,12 @@ export function syncCopies(): readonly string[] {
   return errors;
 }
 
-const copiesOn = ({ guide, page }: BuildPage): GuideCopy[] => guide.guide.copies.filter(copy => guide.guide.pages[copy.page] === page && guide.parts(copy.of).length > 0);
+const copiesOn = ({ guide, page }: BuildPage): GuideCopy[] => guide.guide.copies.filter(copy => guide.guide.pages[copy.page] === page && guide.holds(COPY_PREFIX + copy.id));
 export const copiedParts = (page: BuildPage): string[] => copiesOn(page).flatMap(copy => page.guide.parts(copy.of));
 export const copiesStandFor = (page: BuildPage): string[] => [...new Set(copiesOn(page).flatMap(copy => copy.standsFor === undefined ? [] : page.guide.parts(copy.standsFor)))];
 export function copyRows(page: BuildPage, nameOf: (key: string) => string): { count: string; name: string; keys: string[] }[] {
   return copiesOn(page).flatMap(copy => {
-    const key = COPY_PREFIX + copy.id, name = page.guide.holds(key) ? /^(\d+)x\s+(.+)$/.exec(copy.name ?? '')?.[2] ?? (copy.name || nameOf(key)) : '';
+    const key = COPY_PREFIX + copy.id, name = /^(\d+)x\s+(.+)$/.exec(copy.name ?? '')?.[2] ?? (copy.name || nameOf(key));
     return name ? [{ count: copy.copies + 'x', name, keys: [key] }] : [];
   });
 }

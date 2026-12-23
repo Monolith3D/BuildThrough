@@ -152,7 +152,7 @@ export async function verifyGuide(project: Project, graph: Graph, graphSha: stri
   const acceptedIds = new Set(physical.accepted.map(({ identity }) => identity)), issues = physical.findings.filter(issue => !acceptedIds.has(issue.identity)), open = openFailuresOf(project, graph, [...invariants.violations, ...findings, ...issues]);
   if (scope.mode === 'full') writeScopeBaseline(dataset, project, graph.rev, graphSha, { proofInputIdentity: scopeInputs, openFailureJoins: open.joins, openFailureFamilies: open.families, openFailureSamples: open.samples, hasGlobalFailure: open.global });
   const answer: Json = {
-    rev: graph.rev, graphFormat: GRAPH_FORMAT, scope: scope.report(), admitted: invariants.ok && !findings.length && !issues.length, guideSha: sha256(JSON.stringify(compiled.made.guide)), steps: compiled.made.steps.length,
+    rev: graph.rev, graphFormat: GRAPH_FORMAT, scope: scope.report(), admitted: invariants.ok && !findings.length && !issues.length, guideSha: sha256(guideText(compiled.made.guide)), steps: compiled.made.steps.length,
     invariants: { ok: invariants.ok, invariants: invariants.invariants, violations: invariants.violations.length, first: invariants.violations.slice(0, limit), information: invariants.information },
     findings: { ok: !findings.length, ...counted(findings), first: findings.slice(0, limit) }, physical: { status: physical.status, ...counted(issues), accepted: physical.accepted.length, first: issues.slice(0, limit) },
   };
@@ -228,7 +228,7 @@ export async function buildGuide(project: Project, graph: Graph, scope: Authorin
       if (current.rev !== null && current.rev > graph.rev) refuse('REVISION_BELOW_SERVED', `${target} is revision ${current.rev}, above graph revision ${graph.rev}: a project's revision only goes up, nothing was written`, { alternatives: [`renumber with expectedRev ${graph.rev} (or write the graph) to take a revision above it, then build again`] });
       const was = [paths.report, paths.sequence, target, marker].map(file => ({ file, bytes: readIfFile(file) }));
       try {
-        const text = guideText(guide), sha = sha256(text), graphSha = storedGraphSha(dataset), summary = compileSummary({ ...report, guideSha: sha, guideFile: path.relative(BUILDER_ROOT, target).split(path.sep).join('/') }), adopts = !fs.existsSync(marker);
+        const text = guideText(guide), sha = sha256(text), graphSha = storedGraphSha(dataset), summary = compileSummary({ ...report, guideSha: sha }), adopts = !fs.existsSync(marker);
         raiseRevisionMark(dataset, graph.rev, 'build');
         writeOutput(paths.report, { ...summary, open: stillOpen });
         appendReportReceipt(paths.history, 'compile', graph.rev, graphSha, summary);

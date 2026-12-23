@@ -97,6 +97,12 @@ test('a view of a belt is drawn in the builds whose matrix has that belt, and in
     assert.deepEqual(errors,[]);
     const see=(label:string)=>{const open=openAt(guide,model,label),page=must(open.find('js_see'),label);return [page.shows.filter(key=>!key.startsWith('tmpdup|')),page.drawn.map(({key})=>key),open.holds('belt|ctx~see~belt')];};
     assert.deepEqual([see('one'),see('two')],[[['belt|ctx~see~belt'],['belt|ctx~see~belt'],true],[[],[],false]]);
+    // A page that shows the belt alone is not played without it, and what its camera looks at brings the belt nowhere.
+    const alone=f.graph([{id:'belt',verb:'smart',descriptor:'belt',initial:'loose',chapter:'Check'},{id:'pin',verb:'inspect',chapter:'Check',parts:[{occ:['pin']}]},{id:'see',verb:'inspect',chapter:'Check',context:{participants:[{id:'belt',source:{result:'belt'}}],reason:'the belt on its own'}}]);
+    alone.presentation.steps={...alone.presentation.steps,see:{title:'See the belt',camera:{focus:[{result:'belt'}]}}};
+    const seen=buildModel(f.project,alone),own=compileGraph(seen);
+    assert.deepEqual(own.errors,[]);
+    assert.deepEqual(['one','two'].map(label=>{const open=openAt(own.guide,seen,label);return [open.pages.map(({id})=>id),open.holds('belt|ctx~see~belt')];}),[[['js_pin','js_see'],true],[['js_pin'],false]]);
   }finally{f.close();}
 });
 

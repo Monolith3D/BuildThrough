@@ -220,12 +220,6 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
     look.from = { direction: carried(last?.direction), zoom: camera0(row)?.zoom === undefined ? carried(last?.zoom) : own };
     if (row.follower) { if (before) look.view = before; return; }
     if (row.stage !== stage) { stage = row.stage; current = null; }
-    const judge = (r: readonly number[]): void => {
-      const q = [...r];
-      const tilt = unlevelProblem(`${row.join.id}'s view`, row.join, q, face ?? 'BOTTOM');
-      if (tilt) problems.push(tilt);
-      if (face !== undefined && fromBelowBench(q, benchUp(face))) problems.push({ code: 'VIEW_BELOW_BENCH', join: row.join.id, message: `${row.join.id}'s view looks at ${groundPhrase(row.join, face)} from below the bench`, alternatives: viewAlternatives(face) });
-    };
     let camera = row.camera, linked: Linked | null = null;
     if (camera?.orientationLink) {
       const found = linkOf(row);
@@ -246,7 +240,6 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
         if (before) look.view = before;
         return;
       }
-      judge(q);
       const source: CameraSource = linked ? { from: 'linked', step: linked.source.id } : own;
       look.from = { direction: source, zoom: row.camera?.zoom !== undefined ? own : linked ? source : look.from.zoom };
       write(linked?.counterpart && row.camera?.zoom === undefined ? linked.turned : q, camera.zoom ?? zoomOf(row), camera.projection);
@@ -255,9 +248,16 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
       return;
     }
     if (camera?.projection) problems.push({ code: 'CAMERA_WITHOUT_VIEW', warning: true, join: row.join.id, subject: row.id, message: `${row.join.id} has a projection but no view of its own, so it plays the projection of the view it carries on: give it a view to play it` });
-    if (!current) { write(homeQ, zoomOf(row)); judge(homeQ); current = { q: homeQ }; }
+    if (!current) { write(homeQ, zoomOf(row)); current = { q: homeQ }; }
     else if (camera?.zoom !== undefined) write(current.q, camera.zoom, current.projection);
     else if (before) look.view = before;
+  });
+  rows.forEach(({ join, face }, i) => {
+    const { view, from } = looks[i] as RowLook;
+    if (!view || (from.direction.from === 'carried' && rows[i - 1]?.face === face)) return;
+    const tilt = unlevelProblem(`${join.id}'s view`, join, view.r, face ?? 'BOTTOM');
+    if (tilt) problems.push(tilt);
+    if (face !== undefined && fromBelowBench(view.r, benchUp(face))) problems.push({ code: 'VIEW_BELOW_BENCH', join: join.id, message: `${join.id}'s view looks at ${groundPhrase(join, face)} from below the bench`, alternatives: viewAlternatives(face) });
   });
   const admission = new Map((preferences.admission ?? []).map(own => [own.key, own.samples]));
   for (const st of new Set(rows.map(row => row.stage))) {

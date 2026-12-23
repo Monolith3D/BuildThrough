@@ -364,7 +364,6 @@ class Compiler {
 
   private addCopy(id: string, stage: number, page: number, step: GuideStep, lay: PageLay[]): void {
     const pattern = this.patterns[stage]?.find(own => own.id === id) as CopyPattern, sources = [...pattern.sources].map(bareOf), { copies, offset, columns, rowOffset, slot, destinations, kind, clip, standsFor } = pattern, name = this.scenes.sets.get(step.key)?.get(id)?.name;
-    this.book.part(COPY + id);
     this.copies.push({ stage, pattern, copy: {
       id, of: this.book.ordered(sources.sort(byKey)), ...(name ? { name: `${copies}x ${name}` } : {}), ...(lay.length ? { lay } : {}), page, copies, offset,
       ...(kind === 'context' || destinations ? {} : { ...(columns ? { columns } : {}), rowOffset, slot }), ...(destinations ? { destinations } : {}), ...(standsFor.size ? { standsFor: this.book.ordered([...standsFor].sort().map(bareOf)) } : {}), ...(kind === 'context' ? { context: true as const } : {}), ...(clip ? { clip } : {}),

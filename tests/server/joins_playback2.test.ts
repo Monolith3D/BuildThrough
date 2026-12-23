@@ -122,13 +122,14 @@ test('S6: a continuous operation keys its complete subject once, followers inher
 test('S6: an aim carried on to a step that shows none of it is told, and naming the step\'s own aim settles it', async () => {
   scenario('carried-aim-hidden');
   const hidden = async (): Promise<string[]> => (await compiled()).warnings.filter(p => p.code === 'FOCUS_HIDDEN').map(p => String(p.join));
-  // Two units worked one after the other in one chapter: the second is held in the hand and shows nothing of the first.
+  // Two units worked one after the other in one chapter: the second is held in the hand, seen from its own side, and shows nothing of the first.
   await add({ id: 'rear', chapter: 'Prepare', base: { part: { name: '*_back_sheet' } },
     inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] }, { camera: { focus: [{ part: { name: '*_seal_tape_back' } }] } });
+  const seen = { view: 'BACK', reason: 'Onto the face the inserts go into' };
   await add({ id: 'corner', chapter: 'Prepare', rests: { hand: true, reason: 'A corner is held while its inserts go in' }, base: { part: { name: '[a]_gusset_x12', in: '*_Lid' } },
-    inputs: [{ part: { name: 'M3_Threaded_Insert', in: ['*Gusset_Unit*', '*_Lid'] }, how: { kind: 'place', dir: 'axis', distance: 20 }, together: true }] });
+    inputs: [{ part: { name: 'M3_Threaded_Insert', in: ['*Gusset_Unit*', '*_Lid'] }, how: { kind: 'place', dir: 'axis', distance: 20 }, together: true }] }, { camera: seen });
   assert.deepEqual(await hidden(), ['corner'], 'the corner carries on the tape as its aim and shows no tape');
-  assert.equal((await write({ op: 'set-camera', id: 'corner', camera: { focus: [] } })).ok, true);
+  assert.equal((await write({ op: 'set-camera', id: 'corner', camera: { ...seen, focus: [] } })).ok, true);
   assert.deepEqual(await hidden(), []);
   for (const [, guide] of (await compiled()).opened) assert.equal(guide.find('js_corner')?.focus(), null, 'an empty aim looks at everything');
 });

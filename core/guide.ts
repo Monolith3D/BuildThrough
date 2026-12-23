@@ -1,5 +1,5 @@
 import type { GizmoFace } from './gizmo-views.js';
-import { readList } from './guide-lists.js';
+import { markList, readList } from './guide-lists.js';
 import type { ScrewThread } from './motion-progress.js';
 import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
 import { sizeTableAt, type SizeTable } from './size-recipe.js';
@@ -215,6 +215,7 @@ export class BuildGuide {
   private readonly read: (readonly string[] | undefined)[] = [];
   private readonly shifts: Vec[] = [];
   private readonly byId: Map<string, BuildPage>;
+  private shown: ReadonlySet<string> | undefined;
 
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
@@ -232,7 +233,15 @@ export class BuildGuide {
     this.pages = pages;
     this.byId = new Map(pages.map(page => [page.id, page]));
   }
-  holds(key: string): boolean { return this.present.includes(key); }
+  holds(key: string): boolean {
+    const own = this.guide.drawn.find(object => object.key === key);
+    return own && own.role !== 'narration' ? this.present.includes(key) : (this.shown ??= this.onPages()).has(key);
+  }
+  private onPages(): ReadonlySet<string> {
+    const on = new Uint8Array(this.present.length);
+    for (const list of new Set(this.pages.flatMap(({ page }) => page.opens === undefined ? page.shows : [page.shows, page.opens]))) markList(this.guide.lists[list] ?? [], on);
+    return new Set(this.present.filter((key, at): key is string => on[at] === 1 && key !== null));
+  }
   drawsItself(key: string): boolean { return this.guide.drawn.some(object => object.key === key); }
   part(at: number): string | null { return this.present[at] ?? null; }
   parts(list: number): readonly string[] {
