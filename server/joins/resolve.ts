@@ -10,7 +10,7 @@ import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, projectionsOverlap, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
-import { createBeatPlanner, displacedOf, presentOf, sampleOperations, type Operation, type SegmentOf } from './operations.ts';
+import { createBeatPlanner, displacedOf, presentOf, sampleOperations, type Operation, type Play, type PlayFacts, type SegmentOf } from './operations.ts';
 import { must, numAt } from '../checked.ts';
 import { threadMeeting } from './threads.ts';
 import { addTo, fastenerTransition, into, isRecord, isStandIn, looseFastener, memoWeak, occName, pushTo, realOf, smartDescriptor, smartExists, smartTarget, standInId, threadPartners, toolOf, type FastenerState } from './util.ts';
@@ -751,7 +751,7 @@ interface At {
   rest?: string[];
   taken?: Set<string>
 }
-interface Kept { state: number; graph: Graph | null; worlds: World[]; lists: WeakMap<readonly string[], Map<string, string[]>>; pasts: WeakMap<Instance, UnitPast[]>; units: Map<string, UnitPast>; behinds: WeakMap<object, Behind[]>; settled: WeakMap<NodeModel, Map<string, NodeModel>> }
+interface Kept { state: number; graph: Graph | null; worlds: World[]; lists: WeakMap<readonly string[], Map<string, string[]>>; pasts: WeakMap<Instance, UnitPast[]>; units: Map<string, UnitPast>; behinds: WeakMap<object, Behind[]>; settled: WeakMap<NodeModel, Map<string, NodeModel>>; plays: Map<string, { state: number; of: Map<string, Play[]> }>; facts: PlayFacts }
 interface Shared { project: Project; graph: Graph; byId: Map<string, Join>; works: ReadonlyMap<string, string>; hasTool: boolean; kept: Kept }
 interface Ctx extends Shared {
   sample: Pick<Sample, 'seat' | 'reference' | 'narration'>;
@@ -2601,7 +2601,6 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       const byId = new Map(graph.joins.map(j => [j.id, j]));
       const hasTool = graph.joins.some(j => j.verb === 'tool'), kept = keptFor(project, graph, samples), works = new Map(graph.joins.map(j => [j.id, workOf(graph, byId, hasTool, j)]));
       for (const sample of samples) models.push(expandSample({ project, graph, byId, works, hasTool, kept }, sample, walk));
-      forgetOld(kept);
       oneMotionPerFamily(project, models, kept.settled);
       for (const m of models) m.frames = framesOf(m, project, graph);
       const base = { graph, project, walk, uses, chainStart, branchParent, chapterOf, problems, samples: models, steps };
@@ -2619,8 +2618,11 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       const nameOf = (id: string): string => project.occ.get(id)?.name ?? id;
       const partOf = (id: string): string => project.occ.get(id)?.geomId ?? id;
       const alignJoins = new Set(graph.joins.filter(j => j.inputs?.some(inp => !!inp.how.align)).map(j => j.id));
+      const plays = new Map(graph.joins.map(j => [j.id, into(kept.plays, JSON.stringify([works.get(j.id), teachingByJoin.get(j.id), (j.inputs ?? []).map((_, n) => segmentOf(j.id, n))]), () => ({ state: 0, of: new Map<string, Play[]>() }))]));
+      for (const play of plays.values()) play.state = kept.state;
       for (const m of models) {
-        const run = () => sampleOperations({ walk, graph, nameOf, partOf, threadsInto, steps, states: m.states, joinsById: byId, firstStepAt, planner, teachingByJoin }, m);
+        const playsOf = (join: string, node: NodeModel): Play[] => into(must(plays.get(join), 'the plays of a join').of, playKey(project, m.sample, node), () => []);
+        const run = () => sampleOperations({ walk, graph, nameOf, partOf, threadsInto, steps, states: m.states, joinsById: byId, firstStepAt, planner, teachingByJoin, playsOf, facts: kept.facts }, m);
         let r = run();
         const levels = [...m.frames.values()].filter(f => f.kind === 'bench').length;
         for (let pass = 0; pass <= levels && r.gaps.size; pass++) {
@@ -2657,6 +2659,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
           if (blockers.length) m.problems.push({ code: 'ALIGNMENT_NOT_CLEAR', join: id, sample: m.sample.label, message: `${partsText(project, op.movers)} cannot be established clear of ${partsText(project, blockers)} for its alignment turn`, alternatives: ['author a farther clear position with how.distance or the first path waypoint', 'keep the turn clear, then enter along the seat axis'] });
         }
       }
+      forgetOld(kept);
       planBeats(graph, models, steps, segmentOf, planner, teachingByJoin);
       const hits = new Map<string, number>();
       for (const m of models) for (const [k, n] of m.filterHits) hits.set(k, (hits.get(k) ?? 0) + n);
@@ -2838,9 +2841,9 @@ function expandOnce(shared: Shared, world: World, at: At, placed: ReadonlySet<st
   return node;
 }
 
+const movesKey = (list: readonly Arrival[] | undefined): unknown => list?.map(a => { const { occ, ...own } = a; return [listKey(occ), own, a.short ? rawInsertionDir(a) : 0]; });
 const nodeKey = ({ exists, label, chapter, lifetime, instances, preparation, context, worked }: NodeModel): string => {
-  const moves = (list: readonly Arrival[] | undefined): unknown => list?.map(({ occ, ...a }) => [listKey(occ), a, a.short ? rawInsertionDir({ occ, ...a }) : 0]);
-  return JSON.stringify([exists, label, chapter, lifetime, instances.map(({ id, index, origin, startParts, baseParts, partsAfter, arrivals, waits }) => [id, index, listKey(origin), listKey(startParts), listKey(baseParts), listKey(partsAfter), moves(arrivals), moves(waits)]), preparation, context, worked && [...worked]]);
+  return JSON.stringify([exists, label, chapter, lifetime, instances.map(({ id, index, origin, startParts, baseParts, partsAfter, arrivals, waits }) => [id, index, listKey(origin), listKey(startParts), listKey(baseParts), listKey(partsAfter), movesKey(arrivals), movesKey(waits)]), preparation, context, worked && [...worked]]);
 };
 
 function workOf(graph: Graph, byId: ReadonlyMap<string, Join>, hasTool: boolean, join: Join): string {
@@ -2850,23 +2853,35 @@ function workOf(graph: Graph, byId: ReadonlyMap<string, Join>, hasTool: boolean,
 }
 
 const STATES_KEPT = 3;
-const freshKept = (): Kept => ({ state: 0, graph: null, worlds: [], lists: new WeakMap(), pasts: new WeakMap(), units: new Map(), behinds: new WeakMap(), settled: new WeakMap() });
+const freshKept = (): Kept => ({ state: 0, graph: null, worlds: [], lists: new WeakMap(), pasts: new WeakMap(), units: new Map(), behinds: new WeakMap(), settled: new WeakMap(), plays: new Map(), facts: { state: 0, fasteners: new Map(), turns: new Map() } });
 const keptWork = new WeakMap<Project, Kept>();
 function keptFor(project: Project, graph: Graph, samples: readonly Sample[]): Kept {
   if (!samples.every(sample => project.samples.includes(sample))) return freshKept();
   const kept = memoWeak(keptWork, project, freshKept);
   if (kept.graph !== graph) {
     kept.graph = graph;
-    kept.state++;
+    kept.facts.state = ++kept.state;
   }
   return kept;
 }
-function forgetOld({ state, worlds, units }: Kept): void {
+function forgetOld({ state, worlds, units, plays }: Kept): void {
   const old = (at: { state: number }): boolean => at.state <= state - STATES_KEPT;
   const sweep = <K>(forks: Map<K, Fork>): void => { for (const [key, fork] of forks) if (old(fork)) forks.delete(key); else sweep(fork.next); };
   for (const { forks } of worlds) sweep(forks);
   for (const [key, unit] of units) if (old(unit)) units.delete(key);
+  for (const [key, { of, ...play }] of plays) if (old(play)) plays.delete(key); else for (const [work, list] of of) {
+    const own = list.filter(one => !old(one));
+    if (own.length) of.set(work, own); else of.delete(work);
+  }
 }
+
+const seatIds = new WeakMap<Seat, number>(), playKeys = new WeakMap<NodeModel, string>();
+let seatCount = 0;
+const playKey = (project: Project, sample: Sample, node: NodeModel): string => memoWeak(playKeys, node, () => {
+  const { placed } = viewOf(project, sample), table = occTable(project), all = node.instances.map(inst => partsListed(inst.partsAfter, table));
+  const own = [...placed].flatMap(id => { const seat = all.some(set => set.has(id)) ? sample.seat(id) : undefined; return seat ? [`${id}@${memoWeak(seatIds, seat, () => ++seatCount)}`] : []; });
+  return JSON.stringify([node.lifetime, own, node.instances.map(({ id, origin, startParts, arrivals }) => [id, origin, listKey(startParts), movesKey(arrivals)])]);
+});
 
 function expandSample(shared: Shared, given: Sample, walk: string[]): SampleModel {
   const { project, byId } = shared, sample: Sample = shared.hasTool ? toolSampleOf(given) : given, view = viewOf(project, given), { placed } = view, world = worldOf(shared.kept.worlds, given, view);

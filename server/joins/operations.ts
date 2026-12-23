@@ -6,7 +6,7 @@ import { type Graph, type Join, type Problem, type Teaching, STACK_SPREAD_MM, be
 import { BitBuilder, PartSet } from './part_set.ts';
 import { admittedOccurrences, registrationOf } from './project.ts';
 import { isCopy } from './repeat.ts';
-import { type Arrival, type Hinged, type Instance, type SampleModel, insertionDir, stateMove } from './resolve.ts';
+import { type Arrival, type Hinged, type Instance, type NodeModel, type SampleModel, insertionDir, stateMove } from './resolve.ts';
 import { type Fastener, type FastenerState, addTo, fastenerTransition, into, looseFastener, pushTo, realOf } from './util.ts';
 import { type Box, type Vec3, add, boxCorners, cross, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, rotationAt, sameRotation, sameTransform, transformedBox, turnMatrix } from './working.ts';
@@ -249,21 +249,47 @@ const setTurn = (op: Pick<Operation, 'rotations'>, part: string, rotation: Frame
 
 type Waiting = Map<string, { start: Vec3; seat: Vec3; rotation?: FrameRotation }>;
 const startsAt = ({ frames, instanceOf }: Pick<SampleModel, 'frames' | 'instanceOf'>, waiting: Waiting) => (p: string): Vec3 => waiting.get(p)?.start ?? frames.get(instanceOf.get(p) ?? '')?.offset ?? ZERO;
-interface OperationModel { walk: string[]; graph: Graph; nameOf: (occId: string) => string; partOf: (occId: string) => string; threadsInto: (occId: string) => string[]; steps: readonly GuideStep[]; states: ReadonlyMap<string, StepState>; joinsById: ReadonlyMap<string, Join>; firstStepAt: ReadonlyMap<string, number>; planner: BeatPlanner; teachingByJoin: ReadonlyMap<string, Teaching | undefined> }
+interface OperationModel { walk: string[]; graph: Graph; nameOf: (occId: string) => string; partOf: (occId: string) => string; threadsInto: (occId: string) => string[]; steps: readonly GuideStep[]; states: ReadonlyMap<string, StepState>; joinsById: ReadonlyMap<string, Join>; firstStepAt: ReadonlyMap<string, number>; planner: BeatPlanner; teachingByJoin: ReadonlyMap<string, Teaching | undefined>; playsOf: (join: string, node: NodeModel) => Play[]; facts: PlayFacts }
 interface PartState { pose: Vec3 | undefined; turn: FrameRotation | undefined; fastener: Fastener | undefined; waits?: boolean }
+export interface PlayFacts { state: number; fasteners: Map<string, Fastener>; turns: Map<string, FrameRotation> }
+export interface Play { state: number; trail: readonly [(at: Stage) => unknown, unknown][]; acts: readonly ((at: Stage) => void)[] }
+interface Stage {
+  sm: SampleModel; id: string; here: number; node: NodeModel; poses: Timeline<Vec3>; rotations: Timeline<FrameRotation>; fasteners: Map<string, Fastener>; waits: Set<string>; waiting: Waiting; views: { version: number; turns: Map<string, FrameRotation> }[]; version: number;
+  problems: Problem[]; gaps: Map<string, Vec3>; list: Operation[];
+  initial(part: string): Vec3; turn(part: string, to: FrameRotation | undefined): void; turnsNow(movers?: readonly string[], moving?: FrameRotation): Map<string, FrameRotation>;
+  frameTurn(instance: string): FrameRotation | undefined; begin(): void; shownBefore(parts: readonly string[]): boolean; holding(instance: string): PartSet; installedLater(part: string): boolean; loose(instance: Instance): string; reference(parts: readonly string[]): string | undefined
+}
+interface Book { instance: string; view: number; changes: [boolean, readonly string[]][]; edits?: Map<string, Vec3 | null>; turns: [string, FrameRotation][] }
+interface Books { of: Map<Operation, Book>; holds(op: Operation, part: string): boolean }
+
+const sameSeen = (a: unknown, b: unknown): boolean => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]));
+
+function bound(stage: Stage, op: Operation, book: Book): Operation {
+  const { version, turns } = stage.views[book.view] as Stage['views'][number], displaced = new Offsets(stage.poses, stage.initial, op.frame, version);
+  let present = stage.holding(book.instance);
+  for (const [adds, parts] of book.changes) present = adds ? present.union(parts) : present.without(parts);
+  if (book.edits) displaced.edits = book.edits;
+  const own: Operation = { ...op, present, displaced, rotations: turns };
+  for (const [part, turn] of book.turns) setTurn(own, part, turn);
+  const parts = operationParts.get(op);
+  if (parts !== undefined) operationParts.set(own, parts);
+  return own;
+}
+
 export function sampleOperations(model: OperationModel, sm: SampleModel): { ops: Map<string, Operation[]>; problems: Problem[]; initial: (occId: string) => Vec3; after: Map<string, ReadonlyMap<string, Vec3>>; before: Map<string, ReadonlyMap<string, Vec3>>; gaps: Map<string, Vec3> } {
-  const { nameOf, partOf, steps, states, joinsById } = model;
+  const { steps, states, facts } = model, { walk } = model;
   const ops = new Map<string, Operation[]>(), problems: Problem[] = [], gaps = new Map<string, Vec3>();
   const poses = new Timeline<Vec3>(), rotations = new Timeline<FrameRotation>();
   const admitted: ReadonlySet<string> = sm.sample.narration?.size ? new Set(admittedOccurrences(sm.sample)) : sm.sample.occIds;
+  const turnFact = (turn: FrameRotation): FrameRotation => into(facts.turns, JSON.stringify(turn), () => turn);
+  const frameTurns = new Map([...sm.frames].flatMap(([id, { rotation }]) => rotation ? [[id, turnFact(rotation)] as const] : []));
   let foreignTurn = false;
   const setRotation = (p: string, r: FrameRotation | undefined): void => {
     if (!r) { rotations.delete(p); return; }
     if (!admitted.has(p)) foreignTurn = true;
     rotations.set(p, r);
   };
-  if ([...sm.frames.values()].some(f => f.rotation)) for (const p of admitted) setRotation(p, sm.frames.get(sm.instanceOf.get(p) ?? '')?.rotation);
-  const rotationOf = (p: string): FrameRotation | undefined => rotations.get(p);
+  if (frameTurns.size) for (const p of admitted) setRotation(p, frameTurns.get(sm.instanceOf.get(p) ?? ''));
   const rotView = (): Map<string, FrameRotation> => rotations.view() as Map<string, FrameRotation>;
   const turnsNow = (movers: readonly string[] = [], moving?: FrameRotation): Map<string, FrameRotation> => {
     if (!foreignTurn && movers.every(p => rotations.get(p) === moving || !admitted.has(p))) return rotView();
@@ -277,72 +303,70 @@ export function sampleOperations(model: OperationModel, sm: SampleModel): { ops:
   const rotationsBefore = sm.rotationsBefore = new Map<string, ReadonlyMap<string, FrameRotation>>();
   const rotationsAfter = sm.rotationsAfter = new Map<string, ReadonlyMap<string, FrameRotation>>();
   const waiting: Waiting = new Map();
-  for (const id of model.walk) for (const inst of sm.nodes.get(id)?.instances ?? []) for (const a of inst.waits ?? []) {
+  for (const id of walk) for (const inst of sm.nodes.get(id)?.instances ?? []) for (const a of inst.waits ?? []) {
     const seat = sm.frames.get(inst.id)?.offset ?? ZERO;
     const start = add(seat, a.legs[0] ?? ZERO);
     const h = hingeOf(sm, a.rocking ? a.hinge : null);
-    const rotation = h ? { matrix: turnMatrix(h.axis, h.origin, h.angle * Math.PI / 180), pivot: h.origin, part: h.part, local: h.local, axis: h.axis } : undefined;
+    const rotation = h ? turnFact({ matrix: turnMatrix(h.axis, h.origin, h.angle * Math.PI / 180), pivot: h.origin, part: h.part, local: h.local, axis: h.axis }) : undefined;
     for (const p of a.occ) waiting.set(p, { start, seat, ...(rotation ? { rotation } : {}) });
   }
-  const stillWaiting = new Set(waiting.keys());
+  const waits = new Set(waiting.keys());
   const after = new Map<string, ReadonlyMap<string, Vec3>>(), before = new Map<string, ReadonlyMap<string, Vec3>>();
   const initial = startsAt(sm, waiting);
   const poseOf = (p: string): Vec3 => poses.get(p) ?? initial(p);
-  const placeOf = (p: string): Vec3 => stillWaiting.has(p) ? waiting.get(p)?.seat ?? ZERO : poseOf(p);
-  const headed = (p: string): boolean => !!sm.sample.seat(p)?.fastener?.head;
   const frameOf = (rid: string | undefined): Vec3 => (rid ? sm.frames.get(rid)?.offset : undefined) ?? ZERO;
-  const shownBefore = (join: string, parts: readonly string[]): boolean => {
-    const at = model.firstStepAt.get(join) ?? -1, prev = at > 0 ? steps[at - 1] : undefined;
-    const state = prev && prev.stage === steps[at]?.stage ? states.get(prev.key) : undefined;
-    return !!state && parts.length > 0 && parts.every(p => state.finish.has(p));
-  };
   const playing = new Map<string, StepState>();
   for (const st of steps) if (st.kind === 'taught') {
     const state = states.get(st.key), key = `${st.join}|${state?.played?.id}`;
     if (state?.played && !playing.has(key)) playing.set(key, state);
   }
-  const holdingOf = (join: string, instance: string): PartSet => {
-    const base = asPartSet(sm.present.get(`${join}|${instance}`)), state = playing.get(`${join}|${instance}`);
-    if (!state || !base.size) return base;
-    const start = asPartSet(state.start), shown = state.hiddenInstalled?.size ? start.union(state.hiddenInstalled) : start;
-    return base.isSubsetOf(shown) ? base : new BitBuilder(undefined, base.table).addIntersection(base, shown).freeze();
-  };
-  const fastenerAt = new Map<string, Fastener>();
-  const fastener = (p: string): Fastener => into(fastenerAt, p, () => ({}));
-  const threadsInto = (p: string): string[] => {
-    const mate = fastenerAt.get(p)?.declared?.mate;
-    return [...new Set([...model.threadsInto(p), ...mate ? [mate] : []])];
-  };
-  const stands = (p: string, state: FastenerState): Vec3 | undefined => fastenerAt.get(p)?.state === state ? fastenerAt.get(p)?.off : undefined;
+  const fasteners = new Map<string, Fastener>(), drafts = new Map<string, Fastener>();
   for (const node of sm.nodes.values()) for (const inst of node.instances) for (const a of inst.arrivals) {
-    if (a.threadedOnto && a.threadAxis && a.occ[0]) fastener(a.threadDriver ?? a.occ[0]).declared = { mate: a.threadedOnto, axis: a.threadAxis };
-    if (a.held) for (const p of a.occ) fastener(p).threads = threadsInto(p);
+    if (a.threadedOnto && a.threadAxis && a.occ[0]) into(drafts, a.threadDriver ?? a.occ[0], () => ({})).declared = { mate: a.threadedOnto, axis: a.threadAxis };
+    if (a.held) for (const p of a.occ) into(drafts, p, () => ({})).threads = threadsOf(model, p, drafts.get(p));
   }
-  model.walk.forEach((id, at) => {
+  walk.forEach((id, at) => {
     for (const inst of sm.nodes.get(id)?.instances ?? []) for (const a of inst.arrivals) if (a.kind === 'retighten' && a.dir) for (const p of a.occ) {
-      const f = fastenerAt.get(p);
+      const f = drafts.get(p);
       if (f?.threads && !f.home) f.home = { off: scale(a.dir, a.distance), until: at };
     }
   });
-  const heldBy = (inst: Instance, q: string, earlier: (b: Arrival) => boolean): boolean => inst.startParts.includes(q) || inst.baseParts.includes(q) || inst.arrivals.some(b => earlier(b) && b.occ.includes(q));
-  const receiverPresent = (p: string, inst: Instance, arrival: Arrival, externalOnly = false): boolean =>
-    (fastenerAt.get(p)?.threads ?? []).some(q => heldBy(inst, q, b => b.order <= arrival.order) && !(externalOnly && arrival.occ.includes(q)));
-  const installedIntoThreadBeforeRetighten = (p: string, from: number): boolean => model.walk.slice(from + 1, Math.max(from + 1, fastenerAt.get(p)?.home?.until ?? -1))
-    .some(id => sm.nodes.get(id)?.instances.some(inst => inst.arrivals.some(b => b.kind === 'unit' && b.occ.includes(p) && (!fastenerAt.get(p)?.threads?.length || receiverPresent(p, inst, b, true)))));
-  const threadOf = (occ: readonly string[], inst: Instance, order: number): string | undefined => {
-    const mates = [...new Set(occ.flatMap(threadsInto))].filter(q => poses.has(q) && heldBy(inst, q, b => b.order < order));
-    return mates.length === 1 ? mates[0] : undefined;
-  };
-  const short = (p: string): Vec3 | undefined => fastenerAt.get(p)?.short;
+  for (const [p, f] of drafts) fasteners.set(p, fastenerFact(facts, f));
+  const references = new Set([...sm.owner].flatMap(([p, { role }]) => role === 'reference' ? [p] : []));
   const scenes = new Map<string, Map<string, PartState>>();
-  const stateNow = (p: string): PartState => ({ pose: poses.get(p), turn: rotations.get(p), fastener: structuredClone(fastenerAt.get(p)), waits: stillWaiting.has(p) });
-  const putState = (p: string, { pose: at, turn, fastener: f, waits }: PartState): void => {
+  const stateNow = (p: string): PartState => ({ pose: poses.get(p), turn: rotations.get(p), fastener: fasteners.get(p), waits: waits.has(p) });
+  const putState = (p: string, { pose: at, turn, fastener: f, waits: still }: PartState): void => {
     if (at) poses.set(p, at); else poses.delete(p);
     setRotation(p, turn);
-    if (f) fastenerAt.set(p, structuredClone(f)); else fastenerAt.delete(p);
-    if (waits) stillWaiting.add(p);
+    if (f) fasteners.set(p, f); else fasteners.delete(p);
+    if (still) waits.add(p);
   };
-  for (const [here, id] of model.walk.entries()) {
+  const stage: Stage = {
+    sm, id: '', here: 0, node: undefined as unknown as NodeModel, poses, rotations, fasteners, waits, waiting, views: [], version: 0, problems, gaps, list: [], initial, turn: setRotation, turnsNow, frameTurn: rid => frameTurns.get(rid),
+    begin: () => {
+      before.set(stage.id, poses.view());
+      rotationsBefore.set(stage.id, turnsNow());
+    },
+    shownBefore: parts => {
+      const at = model.firstStepAt.get(stage.id) ?? -1, prev = at > 0 ? steps[at - 1] : undefined;
+      const state = prev && prev.stage === steps[at]?.stage ? states.get(prev.key) : undefined;
+      return !!state && parts.length > 0 && parts.every(p => state.finish.has(p));
+    },
+    holding: instance => {
+      const base = asPartSet(sm.present.get(`${stage.id}|${instance}`)), state = playing.get(`${stage.id}|${instance}`);
+      if (!state || !base.size) return base;
+      const start = asPartSet(state.start), shown = state.hiddenInstalled?.size ? start.union(state.hiddenInstalled) : start;
+      return base.isSubsetOf(shown) ? base : new BitBuilder(undefined, base.table).addIntersection(base, shown).freeze();
+    },
+    installedLater: p => {
+      const { home, threads } = fasteners.get(p) ?? {};
+      return walk.slice(stage.here + 1, Math.max(stage.here + 1, home?.until ?? -1)).some(id => sm.nodes.get(id)?.instances.some(inst => inst.arrivals.some(b => b.kind === 'unit' && b.occ.includes(p)
+        && (!threads?.length || threads.some(q => !b.occ.includes(q) && (inst.startParts.includes(q) || inst.baseParts.includes(q) || inst.arrivals.some(c => c.order <= b.order && c.occ.includes(q))))))));
+    },
+    loose: inst => [...fasteners].flatMap(([p, f]) => f.state === 'backed-out' && f.off && inst.partsAfter.includes(p) ? [p] : []).join(' '),
+    reference: parts => { const p = references.size ? parts.find(q => references.has(q)) : undefined; return p && `${sm.nodes.get(sm.owner.get(p)?.join ?? '')?.label ?? 'a reference'} (${p})`; },
+  };
+  for (const [here, id] of walk.entries()) {
     const node = sm.nodes.get(id);
     if (!node?.exists) {
       before.set(id, poses.view());
@@ -353,11 +377,11 @@ export function sampleOperations(model: OperationModel, sm: SampleModel): { ops:
       const basePoses = poses.view(), baseTurns = rotView(), addedPoses = new Map<string, Vec3>(), addedTurns = new Map<string, FrameRotation>();
       for (const inst of node.instances) for (const p of inst.startParts) {
         if (!basePoses.has(p) && !addedPoses.has(p)) addedPoses.set(p, frameOf(inst.id));
-        const turn = sm.frames.get(inst.id)?.rotation;
+        const turn = frameTurns.get(inst.id);
         if (turn) addedTurns.set(p, turn);
       }
       const scene = addedPoses.size ? overlay(basePoses, addedPoses) : basePoses, turned = addedTurns.size ? overlay(baseTurns, addedTurns) : baseTurns;
-      for (const inst of node.instances) scenes.set(inst.id, new Map(inst.startParts.map(p => [p, { pose: scene.get(p) ?? frameOf(inst.id), turn: turned.get(p), fastener: structuredClone(fastenerAt.get(p)) }])));
+      for (const inst of node.instances) scenes.set(inst.id, new Map(inst.startParts.map(p => [p, { pose: scene.get(p) ?? frameOf(inst.id), turn: turned.get(p), fastener: fasteners.get(p) }])));
       before.set(id, scene);
       after.set(id, scene);
       rotationsBefore.set(id, turned);
@@ -366,229 +390,302 @@ export function sampleOperations(model: OperationModel, sm: SampleModel): { ops:
       continue;
     }
     const borrowed = node.lifetime === 'step' ? new Map(node.instances.flatMap(inst => inst.partsAfter.map(p => [p, stateNow(p)] as const))) : null;
-    const finish = (list: Operation[]): void => {
-      ops.set(id, list);
-      after.set(id, poses.view());
-      rotationsAfter.set(id, rotView());
-      if (!borrowed) return;
-      for (const inst of node.instances) scenes.set(inst.id, new Map(inst.partsAfter.map(p => [p, { ...stateNow(p), pose: poseOf(p) }])));
-      for (const [p, state] of borrowed) putState(p, state);
-    };
     if (borrowed) for (const inst of node.instances) {
       const scene = scenes.get(inst.id);
-      for (const p of inst.partsAfter) putState(p, { pose: scene?.get(p)?.pose ?? frameOf(inst.id), turn: scene?.get(p)?.turn, fastener: scene ? scene.get(p)?.fastener : fastenerAt.get(p) });
+      for (const p of inst.partsAfter) putState(p, { pose: scene?.get(p)?.pose ?? frameOf(inst.id), turn: scene?.get(p)?.turn, fastener: scene ? scene.get(p)?.fastener : fasteners.get(p) });
     }
-    for (const inst of node.instances) for (const p of inst.startParts) if (!poses.has(p)) {
-      poses.set(p, waiting.get(p)?.start ?? frameOf(inst.id));
-      const turned = waiting.get(p)?.rotation;
-      if (turned) setRotation(p, turned);
-    }
-    before.set(id, poses.view());
-    rotationsBefore.set(id, turnsNow());
-    const teaching = model.teachingByJoin.get(id);
-    if (!node.instances.some(i => i.arrivals.length) && !teaching?.feed) {
-      finish(EMPTY_OPS);
-      continue;
-    }
-    const list: Operation[] = [];
-    for (const inst of node.instances) {
-      let holds: PartSet | undefined;
-      const anchorFor = (fits: (p: string) => boolean): string | undefined => {
-        for (const parts of [inst.origin, inst.baseParts, inst.startParts]) for (const p of parts) if (!headed(p) && fits(p)) return p;
-        return undefined;
-      };
-      const anchor = anchorFor(() => true), frame: Vec3 = anchor ? placeOf(anchor) : frameOf(inst.id);
-      const anchorOf = (a: Arrival): string | undefined => {
-        if (!stateMove(a)) return anchor;
-        const body = registrationOf(sm.sample, a.occ[0] ?? '');
-        return anchorFor(p => registrationOf(sm.sample, p) === body) ?? anchor;
-      };
-      const byOrder = new Map<number, Arrival[]>();
-      for (const a of inst.arrivals) pushTo(byOrder, a.order, a);
-      for (const order of [...byOrder.keys()].sort((x, y) => x - y)) {
-        const group = (byOrder.get(order) ?? []).sort((x, y) => x.sub - y.sub), { version } = poses;
-        const ends: [readonly string[], Vec3, Operation['kind'], Vec3, FastenerState | undefined][] = [];
-        for (const a of group) {
-          const first = a.occ[0] ?? '';
-          const seen = !!a.startLegs || (a.kind === 'unit' && !!a.unit && sm.frames.get(a.unit)?.kind === 'bench' && shownBefore(id, a.occ));
-          const screw = (a.kind === 'unscrew' || a.kind === 'retighten') && a.occ.length === 1 && fastenerAt.get(first)?.leftBehind ? first : '';
-          const out = screw ? stands(screw, 'backed-out') : undefined;
-          const seat = out ? sub(poseOf(screw), out) : screw && a.kind === 'unscrew' && !stands(screw, 'held') ? poseOf(screw) : undefined;
-          const thread = a.kind !== 'unit' && a.kind !== 'actuate' && a.occ.length && a.occ.every(headed) ? threadOf(a.occ, inst, a.order) : undefined;
-          const own = anchorOf(a), anchorAt = own ? placeOf(own) : frame;
-          const carrier = a.stackScrew && joinsById.get(id)?.inputs?.[a.input]?.screw ? a.stackScrew : undefined;
-          const at = seat ?? (carrier ? placeOf(carrier) : thread && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
-          const riding = carries(a) && a.occ.some(q => !stands(q, 'backed-out'));
-          const transportingShort = a.kind === 'unit' || shortUnitPush(a);
-          const offOf = (p: string): Vec3 | undefined => stands(p, 'held') ?? (transportingShort ? short(p) : undefined) ?? (riding ? stands(p, 'backed-out') : undefined);
-          const rotation = a.kind === 'actuate' ? rotationOf(first) : own && !a.approach ? rotationOf(own) : sm.frames.get(inst.id)?.rotation;
-          const back = rotation && seen && a.kind === 'unit' && !a.startLegs ? invertRigid(rotation.matrix) : null, moves = back ? new Set(a.occ) : null;
-          const poseIn = back ? (p: string): Vec3 => moves?.has(p) ? add(at, transformDir(back, sub(poseOf(p), at))) : poseOf(p) : poseOf;
-          const offIn = back ? (p: string): Vec3 | undefined => {
-            const off = offOf(p);
-            return off && moves?.has(p) ? transformDir(back, off) : off;
-          } : offOf;
-          const op = operationOf(sm, id, inst, a, at, poseIn, problems, nameOf, seen, offIn);
-          if (!op && a.kind === 'retighten') for (const p of a.occ) if (len(sub(poseOf(p), anchorAt)) <= 1e-6) delete fastenerAt.get(p)?.short;
-          if (!op) continue;
-          if (op.stack) operationParts.set(op, a.occ.map(partOf).sort().join('+'));
-          if ((a.kind === 'unit' || a.kind === 'actuate') && a.occ.some(p => !sameTransform(rotationOf(p), rotationOf(first)))) {
-            problems.push({ code: 'MIXED_POSE', join: id, sample: sm.sample.label, message: `${id}: the moving result contains CAD parts left in different rigid working poses` });
-            continue;
-          }
-          if (a.kind === 'unit' && a.occ.some(p => !sameRotation(rotationOf(p), rotation))) {
-            problems.push({ code: 'WORKING_FRAME_MISMATCH', join: id, sample: sm.sample.label, message: `${nameOf(first)}: turn the prepared result to the receiver's working orientation before installing it` });
-            continue;
-          }
-          op.rotations = turnsNow(op.movers, rotation);
-          const about = a.kind === 'actuate' ? op.start.offset : at, turn = (q: Vec3): Vec3 => rotation ? add(about, transformDir(rotation.matrix, sub(q, about))) : q;
-          if (rotation) {
-            const asInstalled = op.kind === 'unscrew' || op.kind === 'retighten' || (op.kind === 'push' && !a.approach), { offset: end } = op.end;
-            for (const ph of op.phases) for (const p of asInstalled ? [ph.to] : [ph.from, ph.to]) if (!asInstalled || op.kind === 'unscrew') p.offset = turn(p.offset);
-            op.start = op.phases[0]?.from ?? op.start;
-            op.end = { ...op.end, offset: op.kind === 'retighten' ? end : turn(end) };
-            if (op.hinge) op.hinge = { ...op.hinge, origin: transformPoint(rotation.matrix, op.hinge.origin), axis: unit(transformDir(rotation.matrix, op.hinge.axis)) };
-          }
-          if (a.startLegs) {
-            const p = elemAt(a.occ, 0);
-            const point = sm.sample.seat(p)?.center ?? ZERO;
-            const destination = rotation?.matrix ?? IDENTITY;
-            const atStart = add(poseOf(p), sub(transformPoint(rotationOf(p)?.matrix ?? IDENTITY, point), transformPoint(destination, point)));
-            for (const ph of op.phases) for (const pt of [ph.from, ph.to]) if (pt.fromStart) pt.offset = add(atStart, transformDir(destination, pt.fromStart));
-            op.start = elemAt(op.phases, 0).from;
-          }
-          if (seen && op.phases.length && len(sub(op.start.offset, turn(add(at, a.legs[0] ?? ZERO)))) > 1e-6) op.fromBench = true;
-          if (a.kind === 'unit' && a.unit && !a.startLegs && sm.frames.get(a.unit)?.kind === 'bench' && !sm.frames.get(a.unit)?.authoredOffset) {
-            const gap = sub(turn(add(at, a.legs[0] ?? (a.dir ? scale(a.dir, a.distance) : ZERO))), sub(poseOf(first), offOf(first) ?? ZERO));
-            if (len(gap) > 1e-6) gaps.set(a.unit, gap);
-          }
-          const homeOf = (p: string): { off: Vec3; until: number } | undefined => fastenerAt.get(p)?.home;
-          const raw = a.held && op.movers.length && op.movers.every(p => (homeOf(p)?.until ?? -1) > here && (receiverPresent(p, inst, a) || !installedIntoThreadBeforeRetighten(p, here))) ? homeOf(op.movers[0] ?? '')?.off : undefined;
-          const inPlace = raw && rotation ? transformDir(rotation.matrix, raw) : raw;
-          if (raw && inPlace && op.movers.every(p => {
-            const o = homeOf(p)?.off;
-            return !!o && len(sub(o, raw)) < 1e-9;
-          })) {
-            const last = op.phases[op.phases.length - 1];
-            if (last) op.phases[op.phases.length - 1] = { ...last, to: { ...last.to, offset: add(last.to.offset, inPlace) }, label: 'put in, held out of its thread' };
-            op.end = { ...op.end, offset: add(op.end.offset, inPlace) };
-            for (const p of op.movers) Object.assign(fastener(p), { state: 'held', off: inPlace });
-          }
-          const reachesThread = (p: string): boolean => a.kind === 'unit' && fastenerAt.get(p)?.state === 'held' && (homeOf(p)?.until ?? -1) > here && (!fastenerAt.get(p)?.threads?.length || receiverPresent(p, inst, a));
-          const standing = carries(a) ? op.movers.filter(p => fastenerAt.has(p) && (!!stands(p, 'held') || (riding && !!stands(p, 'backed-out')) || reachesThread(p))) : [];
-          if (transportingShort) for (const p of op.movers) if (short(p) && !standing.includes(p)) standing.push(p);
-          const turnedOut = op.phases.some(ph => ph.kind === 'turn') ? standing.filter(p => !!offOf(p)) : [];
-          if (turnedOut.length) problems.push({ code: turnedOut.some(p => !!short(p)) ? 'SHORT_MEMBER_TURN' : 'HELD_STANDOFF_TURN', join: id, sample: sm.sample.label, warning: true, message: `${id} turns a unit whose retained members (${[...new Set(turnedOut.map(nameOf))].slice(0, 3).join(', ')}) stand away from their seats: loose, they turn with it`, alternatives: [turnedOut.some(p => !!short(p)) ? 'push the staged members home before the turn' : 'retighten them before the turn', 'move the unit in a straight line instead'] });
-          const byOff = new Map<string, { off: Vec3; movers: string[]; already: boolean; state: FastenerState | undefined }>();
-          for (const p of standing) {
-            const now = offOf(p);
-            const rawOff = homeOf(p)?.off ?? ZERO;
-            const off = now ?? (rotation ? transformDir(rotation.matrix, rawOff) : rawOff);
-            const state = fastenerAt.get(p)?.state;
-            into(byOff, `${off.map(v => Math.round(v * 1e6) / 1e6).join(',')}|${now ? 'out' : 'in'}|${state}`, () => ({ off, movers: [], already: !!now, state })).movers.push(p);
-          }
-          const extra = [...byOff.values()].map(({ off, movers, already, state }, n) => {
-            const held: Operation = { ...op, key: `${op.key}|held${n ? n + 1 : ''}`, movers, ...(state ? { fastenerState: state } : {}), phases: op.phases.map(ph => ({ ...ph, from: { ...ph.from }, to: { ...ph.to } })) };
-            const outAt = (atPose: Pose): Vec3 => already && op.hinge && Math.abs(atPose.angle) > 1e-12 ? transformDir(turnMatrix(op.hinge.axis, ZERO, atPose.angle), off) : off;
-            if (already || a.short) for (const ph of held.phases) {
-              ph.from = { ...ph.from, offset: add(ph.from.offset, outAt(ph.from)) };
-              ph.to = { ...ph.to, offset: add(ph.to.offset, outAt(ph.to)) };
-            }
-            else {
-              const last = held.phases[held.phases.length - 1];
-              if (last) last.to = { ...last.to, offset: add(last.to.offset, off) };
-            }
-            held.end = { ...held.end, offset: add(held.end.offset, outAt(held.end)) };
-            held.start = held.phases[0]?.from ?? held.start;
-            for (const p of movers) if (!short(p)) fastener(p).off = outAt(held.end);
-            return held;
-          });
-          if (standing.length) op.movers = op.movers.filter(p => !standing.includes(p));
-          const added: string[] = [], gone: string[] = [];
-          for (const b of inst.arrivals) {
-            if (b.order < a.order || (b.order === a.order && b.stackScrew && b.stackScrew === a.stackScrew && b.sub < a.sub)) added.push(...b.occ);
-            if (b.order === a.order && ((b.kind === 'leave') !== (a.kind === 'leave') || (b !== a && registrationOf(sm.sample, b.occ[0] ?? '') !== registrationOf(sm.sample, first)))) gone.push(...b.occ);
-          }
-          gone.push(...op.movers);
-          holds ??= holdingOf(id, inst.id);
-          const present = (added.length ? holds.union(added) : holds).without(gone);
-          const copy = isCopy(sm.copies, id, inst.id, a.order);
-          for (const one of [op, ...extra]) {
-            one.present = present;
-            one.displaced = new Offsets(poses, initial, op.frame, version);
-            if (copy) one.copy = true;
-            if (!one.movers.length) continue;
-            const decl = one.movers.length === 1 ? fastenerAt.get(one.movers[0] ?? '')?.declared : undefined;
-            if (decl) {
-              one.threadedOnto = decl.mate;
-              one.threadAxis = decl.axis;
-            }
-            retainedThreadContact(one, sm);
-            list.push(one);
-            for (const p of one.movers) if (a.short && !a.unit) fastener(p).short = sub(one.end.offset, one.frame);
-            else if ((a.kind === 'push' && !a.unit) || a.kind === 'unscrew') delete fastenerAt.get(p)?.short;
-            if (a.kind === 'actuate' || a.kind === 'retighten') for (const p of one.movers) {
-              const f = fastenerAt.get(p);
-              if (!f?.short) continue;
-              const o = a.kind === 'actuate' ? add(f.short, sub(one.end.offset, one.start.offset)) : sub(one.end.offset, anchorAt);
-              if (len(o) <= 1e-6) delete f.short;
-              else f.short = o;
-            }
-            const turned = new Map<FrameRotation | undefined, FrameRotation | undefined>();
-            for (const p of one.movers) {
-              const was = one.rotations?.get(p);
-              if (!turned.has(was)) turned.set(was, rotationAt(one, p, one.end));
-              setRotation(p, turned.get(was));
-            }
-            ends.push([one.movers, one.end.offset, one.kind, one.frame, fastenerTransition(a)]);
-          }
-        }
-        for (const [movers, , kind] of ends) if (kind === 'actuate') for (const [p, f] of fastenerAt) if (f.state === 'backed-out' && f.off && !movers.includes(p) && inst.partsAfter.includes(p)) f.leftBehind = true;
-        for (const [movers, end, kind, seat, state] of ends) for (const p of movers) {
-          poses.set(p, end);
-          stillWaiting.delete(p);
-          if (state) fastener(p).state = state;
-          if (kind === 'retighten') delete fastener(p).off;
-          if (kind === 'unscrew') fastener(p).off = sub(end, seat);
-        }
-      }
-    }
-    const inputCount = joinsById.get(id)?.inputs?.length ?? 0;
-    for (const [key, n] of Object.entries(teaching?.feed ?? {})) if (Number(key) >= inputCount || list.some(op => op.input === Number(key) && op.phases.length <= n)) {
-      problems.push({ code: 'BAD_TEACHING', join: id, sample: sm.sample.label, message: `teaching.feed input ${key} needs an existing input and at least one assembly phase after its ${n} feeding phases` });
-    }
-    concurrentThreads(list, teaching);
-    const played = list.filter(op => !op.copy);
-    if (played.length) {
-      resolveMagazineQueues(played, sm, problems, nameOf, joinsById.get(id));
-      const groups = [...new Set(played.map(op => op.instance))].map((inst): InstanceBeats => {
-        const group = played.filter(op => op.instance === inst);
-        return { group, beats: model.planner.sampleBeats(group, teaching) };
-      });
-      waitingParts(groups);
-      concurrentPathsApart(played, groups, teaching, sm, problems, nameOf);
-      pushedApart(played);
-      parallelStacksApart(played, groups, sm, problems, nameOf);
-    }
-    finish(list);
+    Object.assign(stage, { id, here, node, views: [], list: EMPTY_OPS });
+    playJoin(model, stage, admitted);
+    ops.set(id, stage.list);
+    after.set(id, poses.view());
+    rotationsAfter.set(id, rotView());
+    if (!borrowed) continue;
+    for (const inst of node.instances) scenes.set(inst.id, new Map(inst.partsAfter.map(p => [p, { ...stateNow(p), pose: poseOf(p) }])));
+    for (const [p, state] of borrowed) putState(p, state);
   }
   return { ops, problems, initial, after, before, gaps };
 }
 
+const fastenerFact = ({ fasteners }: PlayFacts, f: Fastener): Fastener => into(fasteners, JSON.stringify(f), () => f);
+const threadsOf = (model: Pick<OperationModel, 'threadsInto'>, p: string, f: Fastener | undefined): string[] => [...new Set([...model.threadsInto(p), ...f?.declared ? [f.declared.mate] : []])];
+
+function playJoin(model: OperationModel, stage: Stage, admitted: ReadonlySet<string>): void {
+  const known = model.playsOf(stage.id, stage.node), k = known.findIndex(({ trail }) => trail.every(([read, seen]) => sameSeen(read(stage), seen))), play = known[k];
+  if (play) {
+    play.state = model.facts.state;
+    for (const change of play.acts) change(stage);
+    if (k) known.unshift(...known.splice(k, 1));
+    return;
+  }
+  const made = draftJoin(model, stage);
+  if (stage.node.instances.every(inst => inst.arrivals.every(a => a.occ.every(p => admitted.has(p))))) known.unshift({ state: model.facts.state, ...made });
+}
+
+function draftJoin(model: OperationModel, stage: Stage): Pick<Play, 'trail' | 'acts'> {
+  const { nameOf, partOf, joinsById, facts } = model, { sm, id, node, poses, rotations } = stage, label = sm.sample.label;
+  const trail: [(at: Stage) => unknown, unknown][] = [], acts: ((at: Stage) => void)[] = [], once = new Set<string>(), problems: Problem[] = [];
+  const posesAt = poses.version, turnsAt = rotations.version, fastenersWere = new Map<string, Fastener | undefined>(), waitedFor = new Set<string>();
+  const look = <T>(read: (at: Stage) => T, seen: T = read(stage)): T => { trail.push([read, seen]); return seen; };
+  const act = (change: (at: Stage) => void): void => { change(stage); acts.push(change); };
+  const first = (key: string): boolean => !once.has(key) && !!once.add(key);
+  const frameAt = (rid: string | undefined): Vec3 => rid ? look(at => at.sm.frames.get(rid)?.offset) ?? ZERO : ZERO;
+  const onBench = (rid: string): boolean => look(at => at.sm.frames.get(rid)?.kind === 'bench');
+  const hasPose = (p: string): boolean => { if (first(`has ${p}`)) look(at => at.poses.has(p), poses.valueAt(p, posesAt) !== undefined); return poses.has(p); };
+  const poseOf = (p: string): Vec3 => { if (first(`pose ${p}`)) look(at => at.poses.get(p) ?? at.initial(p), poses.valueAt(p, posesAt) ?? stage.initial(p)); return poses.get(p) ?? stage.initial(p); };
+  const knowsTurn = (p: string): void => { if (first(`turn ${p}`)) look(at => at.rotations.get(p), rotations.valueAt(p, turnsAt)); };
+  const rotationOf = (p: string): FrameRotation | undefined => { knowsTurn(p); return rotations.get(p); };
+  const fastener = (p: string): Fastener | undefined => { if (first(`fastener ${p}`)) look(at => at.fasteners.get(p), fastenersWere.has(p) ? fastenersWere.get(p) : stage.fasteners.get(p)); return stage.fasteners.get(p); };
+  const change = (p: string, to: (f: Fastener) => Fastener): void => {
+    const was = fastener(p), next = fastenerFact(facts, to({ ...was }));
+    if (!fastenersWere.has(p)) fastenersWere.set(p, was);
+    act(at => { at.fasteners.set(p, next); });
+  };
+  const without = (key: 'short' | 'off') => (f: Fastener): Fastener => { const { [key]: _gone, ...rest } = f; return rest; };
+  const stillWaits = (p: string): boolean => { if (first(`waits ${p}`)) look(at => at.waits.has(p), waitedFor.has(p) || stage.waits.has(p)); return stage.waits.has(p); };
+  const placeOf = (p: string): Vec3 => stillWaits(p) ? look(at => at.waiting.get(p)?.seat) ?? ZERO : poseOf(p);
+  const headed = (p: string): boolean => !!sm.sample.seat(p)?.fastener?.head;
+  const threadsInto = (p: string): string[] => threadsOf(model, p, fastener(p));
+  const stands = (p: string, state: FastenerState): Vec3 | undefined => fastener(p)?.state === state ? fastener(p)?.off : undefined;
+  const short = (p: string): Vec3 | undefined => fastener(p)?.short;
+  const homeOf = (p: string): Fastener['home'] => fastener(p)?.home;
+  const homeLater = (p: string): boolean => { fastener(p); return look(at => (at.fasteners.get(p)?.home?.until ?? -1) > at.here); };
+  const books: Books = {
+    of: new Map(), holds: (op, p) => {
+      const { instance, changes } = must(books.of.get(op), 'the parts around an operation');
+      for (let i = changes.length - 1; i >= 0; i--) if (changes[i]?.[1].includes(p)) return !!changes[i]?.[0];
+      return look(at => at.holding(instance).has(p));
+    },
+  };
+  const views = { count: 0 };
+
+  for (const inst of node.instances) for (const p of inst.startParts) if (!hasPose(p)) {
+    const start = look(at => at.waiting.get(p)?.start) ?? frameAt(inst.id), turned = look(at => at.waiting.get(p)?.rotation);
+    act(at => {
+      at.poses.set(p, start);
+      if (turned) at.turn(p, turned);
+    });
+  }
+  act(at => { at.begin(); });
+  const teaching = model.teachingByJoin.get(id);
+  if (!node.instances.some(i => i.arrivals.length) && !teaching?.feed) return { trail, acts };
+  const list: Operation[] = [];
+  node.instances.forEach((inst, n) => {
+    const heldBy = (q: string, earlier: (b: Arrival) => boolean): boolean => inst.startParts.includes(q) || inst.arrivals.some(b => earlier(b) && b.occ.includes(q)) || look(at => !!at.node.instances[n]?.baseParts.includes(q));
+    const receiverPresent = (p: string, arrival: Arrival): boolean => (fastener(p)?.threads ?? []).some(q => heldBy(q, b => b.order <= arrival.order));
+    const threadOf = (occ: readonly string[], order: number): string | undefined => {
+      const mates = [...new Set(occ.flatMap(threadsInto))].filter(q => hasPose(q) && heldBy(q, b => b.order < order));
+      return mates.length === 1 ? mates[0] : undefined;
+    };
+    const anchorFor = (fits: (p: string, at: Stage) => boolean): string | undefined => {
+      const holds = (p: string, at = stage): boolean => !at.sm.sample.seat(p)?.fastener?.head && fits(p, at);
+      return inst.origin.find(p => holds(p)) ?? look(at => at.node.instances[n]?.baseParts.find(p => holds(p, at))) ?? inst.startParts.find(p => holds(p));
+    };
+    const anchor = anchorFor(() => true), frame: Vec3 = anchor ? placeOf(anchor) : frameAt(inst.id);
+    const anchorOf = (a: Arrival): string | undefined => {
+      if (!stateMove(a)) return anchor;
+      const body = registrationOf(sm.sample, a.occ[0] ?? '');
+      return anchorFor((p, at) => registrationOf(at.sm.sample, p) === body) ?? anchor;
+    };
+    const byOrder = new Map<number, Arrival[]>();
+    for (const a of inst.arrivals) pushTo(byOrder, a.order, a);
+    const loose = inst.arrivals.some(a => a.kind === 'actuate') ? look(at => { const own = at.node.instances[n]; return own ? at.loose(own) : ''; }).split(' ').filter(Boolean) : [];
+    for (const order of [...byOrder.keys()].sort((x, y) => x - y)) {
+      const group = (byOrder.get(order) ?? []).sort((x, y) => x.sub - y.sub);
+      act(at => { at.version = at.poses.version; });
+      const ends: [readonly string[], Vec3, Operation['kind'], Vec3, FastenerState | undefined][] = [];
+      for (const a of group) {
+        const lead = a.occ[0] ?? '';
+        const seen = !!a.startLegs || (a.kind === 'unit' && !!a.unit && onBench(a.unit) && look(at => at.shownBefore(a.occ)));
+        const screw = (a.kind === 'unscrew' || a.kind === 'retighten') && a.occ.length === 1 && fastener(lead)?.leftBehind ? lead : '';
+        const out = screw ? stands(screw, 'backed-out') : undefined;
+        const seat = out ? sub(poseOf(screw), out) : screw && a.kind === 'unscrew' && !stands(screw, 'held') ? poseOf(screw) : undefined;
+        const thread = a.kind !== 'unit' && a.kind !== 'actuate' && a.occ.length && a.occ.every(headed) ? threadOf(a.occ, a.order) : undefined;
+        const own = anchorOf(a), anchorAt = own ? placeOf(own) : frame;
+        const carrier = a.stackScrew && joinsById.get(id)?.inputs?.[a.input]?.screw ? a.stackScrew : undefined;
+        const at = seat ?? (carrier ? placeOf(carrier) : thread && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
+        const riding = carries(a) && a.occ.some(q => !stands(q, 'backed-out'));
+        const transportingShort = a.kind === 'unit' || shortUnitPush(a);
+        const offOf = (p: string): Vec3 | undefined => stands(p, 'held') ?? (transportingShort ? short(p) : undefined) ?? (riding ? stands(p, 'backed-out') : undefined);
+        const rotation = a.kind === 'actuate' ? rotationOf(lead) : own && !a.approach ? rotationOf(own) : look(s => s.frameTurn(inst.id));
+        const back = rotation && seen && a.kind === 'unit' && !a.startLegs ? invertRigid(rotation.matrix) : null, moves = back ? new Set(a.occ) : null;
+        const poseIn = back ? (p: string): Vec3 => moves?.has(p) ? add(at, transformDir(back, sub(poseOf(p), at))) : poseOf(p) : poseOf;
+        const offIn = back ? (p: string): Vec3 | undefined => {
+          const off = offOf(p);
+          return off && moves?.has(p) ? transformDir(back, off) : off;
+        } : offOf;
+        const reference = a.kind === 'unit' || a.kind === 'actuate' ? look(s => s.reference(a.occ)) : undefined;
+        const op = operationOf(sm, node, inst, a, at, poseIn, problems, nameOf, { reference, unitFrame: () => frameAt(a.unit ?? undefined), fromWhereItIs: seen, standsOff: offIn });
+        if (!op && a.kind === 'retighten') for (const p of a.occ) if (len(sub(poseOf(p), anchorAt)) <= 1e-6 && short(p)) change(p, without('short'));
+        if (!op) continue;
+        if (op.stack) operationParts.set(op, a.occ.map(partOf).sort().join('+'));
+        if ((a.kind === 'unit' || a.kind === 'actuate') && a.occ.some(p => !sameTransform(rotationOf(p), rotationOf(lead)))) {
+          problems.push({ code: 'MIXED_POSE', join: id, sample: label, message: `${id}: the moving result contains CAD parts left in different rigid working poses` });
+          continue;
+        }
+        if (a.kind === 'unit' && a.occ.some(p => !sameRotation(rotationOf(p), rotation))) {
+          problems.push({ code: 'WORKING_FRAME_MISMATCH', join: id, sample: label, message: `${nameOf(lead)}: turn the prepared result to the receiver's working orientation before installing it` });
+          continue;
+        }
+        const turning = op.movers, view = views.count++;
+        act(s => { s.views.push({ version: s.version, turns: s.turnsNow(turning, rotation) }); });
+        op.rotations = must(stage.views[view], 'the turns of an operation').turns;
+        const about = a.kind === 'actuate' ? op.start.offset : at, turn = (q: Vec3): Vec3 => rotation ? add(about, transformDir(rotation.matrix, sub(q, about))) : q;
+        if (rotation) {
+          const asInstalled = op.kind === 'unscrew' || op.kind === 'retighten' || (op.kind === 'push' && !a.approach), { offset: end } = op.end;
+          for (const ph of op.phases) for (const p of asInstalled ? [ph.to] : [ph.from, ph.to]) if (!asInstalled || op.kind === 'unscrew') p.offset = turn(p.offset);
+          op.start = op.phases[0]?.from ?? op.start;
+          op.end = { ...op.end, offset: op.kind === 'retighten' ? end : turn(end) };
+          if (op.hinge) op.hinge = { ...op.hinge, origin: transformPoint(rotation.matrix, op.hinge.origin), axis: unit(transformDir(rotation.matrix, op.hinge.axis)) };
+        }
+        if (a.startLegs) {
+          const p = elemAt(a.occ, 0);
+          const point = sm.sample.seat(p)?.center ?? ZERO;
+          const destination = rotation?.matrix ?? IDENTITY;
+          const atStart = add(poseOf(p), sub(transformPoint(rotationOf(p)?.matrix ?? IDENTITY, point), transformPoint(destination, point)));
+          for (const ph of op.phases) for (const pt of [ph.from, ph.to]) if (pt.fromStart) pt.offset = add(atStart, transformDir(destination, pt.fromStart));
+          op.start = elemAt(op.phases, 0).from;
+        }
+        if (seen && op.phases.length && len(sub(op.start.offset, turn(add(at, a.legs[0] ?? ZERO)))) > 1e-6) op.fromBench = true;
+        if (a.kind === 'unit' && a.unit && !a.startLegs) {
+          const { unit: rid } = a;
+          if (look(({ sm: { frames } }) => frames.get(rid)?.kind === 'bench' && !frames.get(rid)?.authoredOffset)) {
+            const gap = sub(turn(add(at, a.legs[0] ?? (a.dir ? scale(a.dir, a.distance) : ZERO))), sub(poseOf(lead), offOf(lead) ?? ZERO));
+            if (len(gap) > 1e-6) act(s => { s.gaps.set(rid, gap); });
+          }
+        }
+        const raw = a.held && op.movers.length && op.movers.every(p => homeLater(p) && (receiverPresent(p, a) || !look(s => s.installedLater(p)))) ? homeOf(op.movers[0] ?? '')?.off : undefined;
+        const inPlace = raw && rotation ? transformDir(rotation.matrix, raw) : raw;
+        if (raw && inPlace && op.movers.every(p => {
+          const o = homeOf(p)?.off;
+          return !!o && len(sub(o, raw)) < 1e-9;
+        })) {
+          const last = op.phases[op.phases.length - 1];
+          if (last) op.phases[op.phases.length - 1] = { ...last, to: { ...last.to, offset: add(last.to.offset, inPlace) }, label: 'put in, held out of its thread' };
+          op.end = { ...op.end, offset: add(op.end.offset, inPlace) };
+          for (const p of op.movers) change(p, f => ({ ...f, state: 'held', off: inPlace }));
+        }
+        const reachesThread = (p: string): boolean => a.kind === 'unit' && fastener(p)?.state === 'held' && homeLater(p) && (!fastener(p)?.threads?.length || receiverPresent(p, a));
+        const standing = carries(a) ? op.movers.filter(p => !!fastener(p) && (!!stands(p, 'held') || (riding && !!stands(p, 'backed-out')) || reachesThread(p))) : [];
+        if (transportingShort) for (const p of op.movers) if (short(p) && !standing.includes(p)) standing.push(p);
+        const turnedOut = op.phases.some(ph => ph.kind === 'turn') ? standing.filter(p => !!offOf(p)) : [];
+        if (turnedOut.length) problems.push({ code: turnedOut.some(p => !!short(p)) ? 'SHORT_MEMBER_TURN' : 'HELD_STANDOFF_TURN', join: id, sample: label, warning: true, message: `${id} turns a unit whose retained members (${[...new Set(turnedOut.map(nameOf))].slice(0, 3).join(', ')}) stand away from their seats: loose, they turn with it`, alternatives: [turnedOut.some(p => !!short(p)) ? 'push the staged members home before the turn' : 'retighten them before the turn', 'move the unit in a straight line instead'] });
+        const byOff = new Map<string, { off: Vec3; movers: string[]; already: boolean; state: FastenerState | undefined }>();
+        for (const p of standing) {
+          const now = offOf(p);
+          const rawOff = homeOf(p)?.off ?? ZERO;
+          const off = now ?? (rotation ? transformDir(rotation.matrix, rawOff) : rawOff);
+          const state = fastener(p)?.state;
+          into(byOff, `${off.map(v => Math.round(v * 1e6) / 1e6).join(',')}|${now ? 'out' : 'in'}|${state}`, () => ({ off, movers: [], already: !!now, state })).movers.push(p);
+        }
+        const extra = [...byOff.values()].map(({ off, movers, already, state }, k) => {
+          const held: Operation = { ...op, key: `${op.key}|held${k ? k + 1 : ''}`, movers, ...(state ? { fastenerState: state } : {}), phases: op.phases.map(ph => ({ ...ph, from: { ...ph.from }, to: { ...ph.to } })) };
+          const outAt = (atPose: Pose): Vec3 => already && op.hinge && Math.abs(atPose.angle) > 1e-12 ? transformDir(turnMatrix(op.hinge.axis, ZERO, atPose.angle), off) : off;
+          if (already || a.short) for (const ph of held.phases) {
+            ph.from = { ...ph.from, offset: add(ph.from.offset, outAt(ph.from)) };
+            ph.to = { ...ph.to, offset: add(ph.to.offset, outAt(ph.to)) };
+          }
+          else {
+            const last = held.phases[held.phases.length - 1];
+            if (last) last.to = { ...last.to, offset: add(last.to.offset, off) };
+          }
+          held.end = { ...held.end, offset: add(held.end.offset, outAt(held.end)) };
+          held.start = held.phases[0]?.from ?? held.start;
+          for (const p of movers) if (!short(p)) change(p, f => ({ ...f, off: outAt(held.end) }));
+          return held;
+        });
+        if (standing.length) op.movers = op.movers.filter(p => !standing.includes(p));
+        const added: string[] = [], gone: string[] = [];
+        for (const b of inst.arrivals) {
+          if (b.order < a.order || (b.order === a.order && b.stackScrew && b.stackScrew === a.stackScrew && b.sub < a.sub)) added.push(...b.occ);
+          if (b.order === a.order && ((b.kind === 'leave') !== (a.kind === 'leave') || (b !== a && registrationOf(sm.sample, b.occ[0] ?? '') !== registrationOf(sm.sample, lead)))) gone.push(...b.occ);
+        }
+        gone.push(...op.movers);
+        const copy = look(s => isCopy(s.sm.copies, id, inst.id, a.order));
+        for (const one of [op, ...extra]) {
+          books.of.set(one, { instance: inst.id, view, changes: [...(added.length ? [[true, added] as [boolean, string[]]] : []), [false, gone]], turns: [] });
+          if (copy) one.copy = true;
+          if (!one.movers.length) continue;
+          const decl = one.movers.length === 1 ? fastener(one.movers[0] ?? '')?.declared : undefined;
+          if (decl) {
+            one.threadedOnto = decl.mate;
+            one.threadAxis = decl.axis;
+          }
+          retainedThreadContact(one, sm);
+          list.push(one);
+          for (const p of one.movers) if (a.short && !a.unit) change(p, f => ({ ...f, short: sub(one.end.offset, one.frame) }));
+          else if (((a.kind === 'push' && !a.unit) || a.kind === 'unscrew') && short(p)) change(p, without('short'));
+          if (a.kind === 'actuate' || a.kind === 'retighten') for (const p of one.movers) {
+            const f = fastener(p);
+            if (!f?.short) continue;
+            const o = a.kind === 'actuate' ? add(f.short, sub(one.end.offset, one.start.offset)) : sub(one.end.offset, anchorAt);
+            change(p, len(o) <= 1e-6 ? without('short') : was => ({ ...was, short: o }));
+          }
+          const turned = new Map<FrameRotation | undefined, FrameRotation | undefined>(), turns: [string, FrameRotation | undefined][] = [];
+          for (const p of one.movers) {
+            const was = one.rotations?.get(p);
+            if (!turned.has(was)) turned.set(was, rotationAt(one, p, one.end));
+            turns.push([p, turned.get(was)]);
+          }
+          act(s => { for (const [p, to] of turns) s.turn(p, to); });
+          ends.push([one.movers, one.end.offset, one.kind, one.frame, fastenerTransition(a)]);
+        }
+      }
+      for (const [movers, , kind] of ends) if (kind === 'actuate') for (const p of loose) if (!movers.includes(p) && fastener(p)?.state === 'backed-out' && fastener(p)?.off) change(p, f => ({ ...f, leftBehind: true }));
+      for (const [movers, end, kind, seat, state] of ends) {
+        for (const p of movers) if (stage.waits.has(p)) waitedFor.add(p);
+        act(s => {
+          for (const p of movers) {
+            s.poses.set(p, end);
+            s.waits.delete(p);
+          }
+        });
+        for (const p of movers) if (state || (kind === 'retighten' && fastener(p)?.off) || kind === 'unscrew') change(p, f => ({ ...(kind === 'retighten' ? without('off')(f) : f), ...(state ? { state } : {}), ...(kind === 'unscrew' ? { off: sub(end, seat) } : {}) }));
+      }
+    }
+  });
+  const inputCount = joinsById.get(id)?.inputs?.length ?? 0;
+  for (const [key, n] of Object.entries(teaching?.feed ?? {})) if (Number(key) >= inputCount || list.some(op => op.input === Number(key) && op.phases.length <= n)) {
+    problems.push({ code: 'BAD_TEACHING', join: id, sample: label, message: `teaching.feed input ${key} needs an existing input and at least one assembly phase after its ${n} feeding phases` });
+  }
+  concurrentThreads(list, teaching);
+  const played = list.filter(op => !op.copy);
+  if (played.length) {
+    resolveMagazineQueues(played, sm, problems, nameOf, joinsById.get(id));
+    const groups = [...new Set(played.map(op => op.instance))].map((inst): InstanceBeats => {
+      const group = played.filter(op => op.instance === inst);
+      return { group, beats: model.planner.sampleBeats(group, teaching) };
+    });
+    waitingParts(groups, books);
+    concurrentPathsApart(played, groups, teaching, sm, problems, nameOf, books, knowsTurn);
+    pushedApart(played);
+    parallelStacksApart(played, groups, sm, problems, nameOf);
+  }
+  const bookOf = list.map(op => must(books.of.get(op), 'the parts around an operation'));
+  act(at => {
+    at.list = list.map((op, i) => bound(at, op, bookOf[i] as Book));
+    for (const problem of problems) at.problems.push({ ...problem, sample: at.sm.sample.label });
+  });
+  return { trail, acts };
+}
+
 interface InstanceBeats { group: Operation[]; beats: Beat[] }
 
-function waitingParts(groups: readonly InstanceBeats[]): void {
+function waitingParts(groups: readonly InstanceBeats[], { of, holds }: Books): void {
   const displace = (op: Operation, entries: Iterable<readonly [string, Vec3]>, dropZero = true): void => {
-    const list = [...entries].filter(([p]) => !op.movers.includes(p));
-    if (!list.length || !(op.displaced instanceof Offsets)) return;
-    const edits = op.displaced.edits ??= new Map();
-    op.present = asPartSet(op.present as PartSet).union(list.map(([p]) => p));
+    const list = [...entries].filter(([p]) => !op.movers.includes(p)), book = of.get(op);
+    if (!list.length || !book) return;
+    const edits = book.edits ??= new Map();
+    book.changes.push([true, list.map(([p]) => p)]);
     for (const [p, at] of list) {
       const off = sub(at, op.frame);
       edits.set(p, dropZero && isZero(off, 1e-6) ? null : off);
     }
   };
-  const turn = (op: Operation, p: string, r: FrameRotation | undefined): void => { if (r) setTurn(op, p, r); };
+  const turn = (op: Operation, p: string, r: FrameRotation | undefined): void => {
+    if (!r) return;
+    setTurn(op, p, r);
+    of.get(op)?.turns.push([p, r]);
+  };
   for (const { group, beats } of groups) {
     const moverRot = new Map<string, FrameRotation>(), fromBench = group.filter(next => next.fromBench), moved = new Map<string, { at: Vec3; instance: string }>();
     for (const op of group) for (const p of op.movers) if (!moverRot.has(p)) {
@@ -630,13 +727,13 @@ function waitingParts(groups: readonly InstanceBeats[]): void {
         }
         later.push(...ahead);
         for (const op of move.ops) {
-          const extra = new Map<string, Vec3>(), here = op.present as PartSet, away = (p: string): boolean => !op.movers.includes(p);
-          for (const next of fromBench) for (const p of next.movers) if (!here.has(p) && away(p)) extra.set(p, moved.get(p)?.at ?? next.start.offset);
+          const extra = new Map<string, Vec3>(), here = (p: string): boolean => holds(op, p), away = (p: string): boolean => !op.movers.includes(p);
+          for (const next of fromBench) for (const p of next.movers) if (away(p) && !here(p)) extra.set(p, moved.get(p)?.at ?? next.start.offset);
           for (const [p, at] of later) if (away(p)) {
             extra.set(p, at);
             turn(op, p, moverRot.get(p));
           }
-          for (const [p, m] of moved) if (m.instance !== op.instance && away(p) && !here.has(p)) extra.set(p, m.at);
+          for (const [p, m] of moved) if (m.instance !== op.instance && away(p) && !here(p)) extra.set(p, m.at);
           displace(op, extra);
         }
         for (const op of move.ops) {
@@ -666,7 +763,7 @@ function playedSamples(ph: Pick<Phase, 'from' | 'to'>, screw: ScrewThread | null
 
 const strictBoxesMeet = (a: Box, b: Box): boolean => [0, 1, 2].every(i => (a.min[i] as number) < (b.max[i] as number) - 1e-6 && (b.min[i] as number) < (a.max[i] as number) - 1e-6);
 
-function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[], teaching: Teaching | undefined, sm: SampleModel, problems: Problem[], nameOf: (p: string) => string): void {
+function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[], teaching: Teaching | undefined, sm: SampleModel, problems: Problem[], nameOf: (p: string) => string, books: Books, knowsTurn: (p: string) => void): void {
   const sameUnitMotion = (a: Operation, b: Operation): boolean => a.phases.length === b.phases.length && JSON.stringify(a.hinge) === JSON.stringify(b.hinge)
     && a.phases.every((ph, i) => {
       const peer = b.phases[i];
@@ -703,9 +800,10 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
   };
   const turnsAt = (a: Operation, b: Operation, at: Pose): { rotations?: Map<string, FrameRotation> } => {
     const own = b.movers.map(p => [p, rotationAt(b, p, at)] as const);
+    b.movers.forEach(knowsTurn);
     return own.every(([p, r]) => sameTransform(r, a.rotations?.get(p))) ? {} : { rotations: new Map(own.map(([p, r]) => [p, r ?? { matrix: IDENTITY, pivot: ZERO, part: p, local: ZERO }])) };
   };
-  const remove = (op: Operation, peer: Operation): void => { op.present = (op.present as PartSet).without(peer.movers); };
+  const remove = (op: Operation, peer: Operation): void => { books.of.get(op)?.changes.push([false, peer.movers]); };
   for (const { beats } of groups) for (const beat of beats) {
     if (!beat.moves.some(m => m.train !== undefined || m.ops.filter(op => stateMove(op)).length > 1) && new Set(beat.moves.flatMap(m => m.ops.map(bodyOf))).size < 2) continue;
     const played: { op: Operation; ph: Phase; train: number; start: number; beats: number; screw: ScrewThread | null; box: Box | null }[] = [];
@@ -1288,10 +1386,10 @@ export function stepRowLayout(plans: readonly (readonly Beat[] | undefined)[], t
   return { rowsOf: plan => !plan.length ? [] : into(rowsCache, plan, () => (planPlaces.get(plan) ?? placesOfPlan(plan)).map(rowOf)) };
 }
 
-function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival, frame: Vec3, poseOf: (p: string) => Vec3, problems: Problem[], nameOf: (occId: string) => string, fromWhereItIs = false, standsOff: (p: string) => Vec3 | undefined = () => undefined): Operation | null {
-  const ref = a.occ.find(p => sm.owner.get(p)?.role === 'reference');
-  if (ref && (a.kind === 'unit' || a.kind === 'actuate')) {
-    problems.push({ code: 'REFERENCE_MOVES', join: joinId, sample: sm.sample.label, message: `${joinId} would move ${sm.nodes.get(sm.owner.get(ref)?.join ?? '')?.label ?? 'a reference'} (${ref}), which is a reference: shown, never installed or moved`, alternatives: ['actuate a unit that holds no reference part'] });
+function operationOf(sm: SampleModel, { join: { id: joinId, returns: goesBack } }: NodeModel, inst: Instance, a: Arrival, frame: Vec3, poseOf: (p: string) => Vec3, problems: Problem[], nameOf: (occId: string) => string,
+  { reference, unitFrame, fromWhereItIs, standsOff }: { reference: string | undefined; unitFrame: () => Vec3; fromWhereItIs: boolean; standsOff: (p: string) => Vec3 | undefined }): Operation | null {
+  if (reference) {
+    problems.push({ code: 'REFERENCE_MOVES', join: joinId, sample: sm.sample.label, message: `${joinId} would move ${reference}, which is a reference: shown, never installed or moved`, alternatives: ['actuate a unit that holds no reference part'] });
     return null;
   }
   const key = [joinId, inst.id, a.input, a.order, a.sub, a.occ[0] ?? ''].join('|');
@@ -1300,7 +1398,7 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   const approachStart = add(frame, a.legs[0] ?? (a.dir ? scale(a.dir, a.distance) : ZERO));
   if (carries(a)) {
     const at = (p: string, q: Vec3): boolean => len(sub(sub(poseOf(p), standsOff(p) ?? ZERO), q)) <= 1e-6;
-    const home: Vec3 = a.kind === 'unit' && a.unit ? (sm.frames.get(a.unit)?.offset ?? ZERO) : frame;
+    const home: Vec3 = a.kind === 'unit' && a.unit ? unitFrame() : frame;
     const apart = a.occ.every(p => at(p, startOffset)) ? [] : a.occ.some(p => at(p, home)) ? a.occ.filter(p => !at(p, home)) : a.occ.filter(p => !at(p, startOffset));
     if (apart.length) {
       const names = [...new Set(apart.map(nameOf))];
@@ -1314,7 +1412,7 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   let returns = false;
   const angle = (a.hinge?.angle ?? 0) * Math.PI / 180;
   if (a.kind === 'actuate') {
-    returns = sm.nodes.get(joinId)?.join.returns === true;
+    returns = goesBack === true;
     const to = a.hinge ? pose(start.offset, angle) : pose(add(start.offset, a.legs[0] ?? ZERO));
     const kind: Phase['kind'] = a.hinge ? 'turn' : 'line';
     const permits = a.hinge ? SEAT_ONLY : a.screw ? SEAT_THREAD : SEAT_DEFLECT;
