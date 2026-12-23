@@ -17,7 +17,7 @@ export const SURFACE_REGISTRY_FIELDS: Record<string, readonly string[]> = surfac
 export const SURFACE_DERIVED_ARTIFACTS: Record<string, readonly string[]> = surfaceDerivedKeys();
 export const SURFACE_PROJECT_FILES: Record<string, readonly string[]> = surfaceProjectNames();
 export const SURFACE_RUNTIME_FILES: Record<string, readonly string[]> = {
-  'builder.project-selector': ['builder/project-picker.js'],
+  'builder.project-selector': ['builder/project-picker.js', 'builder/card-film.js', 'core/card-films.js'],
   'builder.downloads-only': ['builder/downloads-entry.js'],
 };
 export const SURFACES_NEEDING_PROFILES: readonly string[] = ['builder.configure-sizing', 'builder.step-download', 'builder.parametric-scene'];
