@@ -8,12 +8,22 @@ import { builderFile, sourceFile } from '../project_files.ts';
 import { buildSources, geometryEngine } from './engine.ts';
 import { listEvaluations } from './evaluate.ts';
 import { acceptanceHistoryDigest } from './history.ts';
-import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder } from './project.ts';
+import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder, type Sample } from './project.ts';
 import { buildSources as nativeBuildSources, fileSha } from './solidcraft.ts';
 import { storePaths } from './store.ts';
-import { errMsg, sha256 } from './util.ts';
+import { errMsg, memoWeak, sha256 } from './util.ts';
 
 const proofSourceCache = new WeakMap<Project, { key: string; files: string[]; missing: string[]; stamps: string[] }>();
+
+const partSamples = new WeakMap<Project, Sample[]>();
+const eachPartOnce = (project: Project): Sample[] => memoWeak(partSamples, project, () => {
+  const known = new Set<unknown>();
+  return [...project.checkSamples.values()].filter(sample => {
+    const seats = [...sample.occIds].map(id => sample.seat(id)), adds = !!sample.geometry || !known.size || seats.some(seat => seat && !known.has(seat));
+    if (adds) for (const seat of seats) known.add(seat);
+    return adds;
+  });
+});
 
 export function proofInputIdentity(project: Project, forScope = false): string {
   const row = registryRow(project.dataset, project.root);
@@ -48,7 +58,7 @@ export function proofInputIdentity(project: Project, forScope = false): string {
     missing.push(...hit.missing);
   } else {
     const discovered = new Set<string>();
-    for (const sample of project.checkSamples.values()) {
+    for (const sample of eachPartOnce(project)) {
       try {
         const source = buildSources(project, sample);
         for (const file of [...source.files, ...(source.inputs ?? [])]) {

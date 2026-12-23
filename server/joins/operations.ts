@@ -260,7 +260,7 @@ interface Stage {
   turn(part: string, to: FrameRotation | undefined): void; frameTurn(instance: string): FrameRotation | undefined; turnsAt(version: number, movers: readonly string[], moving: FrameRotation | undefined): Map<string, FrameRotation>; begin(): void; shownBefore(parts: readonly string[]): boolean; holding(join: string, instance: string): PartSet; installedLater(part: string): boolean; loose(instance: Instance): string; reference(parts: readonly string[]): string | undefined
 }
 interface Book { instance: string; group: number; turning: readonly string[]; to: FrameRotation | undefined; changes: [boolean, readonly string[]][]; edits?: Map<string, Vec3 | null>; turns: [string, FrameRotation][] }
-interface Books { of: Map<Operation, Book>; holds(op: Operation, part: string): boolean }
+interface Books { of: Map<Operation, Book>; holds: (op: Operation, part: string) => boolean }
 export interface Play { state: number; trail: readonly [(at: Stage) => unknown, unknown][]; acts: readonly ((at: Stage) => void)[]; effect: string; problems: readonly Problem[]; list: readonly Operation[]; books: readonly Book[] }
 export interface Played { play: Play; begins: Marks; groups: readonly number[]; ops: () => Operation[] }
 
