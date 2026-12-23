@@ -53,13 +53,8 @@ const TOUCH_EPS = 1e-7;
 const TAU = Math.PI * 2;
 const FACE_TOLERANCE_MM = 1e-6;
 const MIN_BORE_SEGMENTS = 12;
-let activeProfileDir = DEFAULT_PROFILE_DIR;
 
-export const profileDir = (): string => activeProfileDir;
-export function setProfileDir(dir: string | null): void {
-  activeProfileDir = dir ? dir.replace(/\/?$/, '/') : DEFAULT_PROFILE_DIR;
-}
-export const profileFilePath = (name: string, dir: string = activeProfileDir): string => dir + name + '.profile.json';
+export const profileFilePath = (name: string, dir: string = DEFAULT_PROFILE_DIR): string => dir + name + '.profile.json';
 
 const isFin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isPoint2 = (v: unknown): v is Point2 => Array.isArray(v) && v.length === 2 && v.every(isFin);

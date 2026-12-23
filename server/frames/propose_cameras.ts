@@ -5,7 +5,6 @@ const PIVOT: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 const BENCH_UP: Record<GizmoFace, Vec3> = { BOTTOM: [0, 0, 1], TOP: [0, 0, -1], FRONT: [0, 1, 0], BACK: [0, -1, 0], RIGHT: [-1, 0, 0], LEFT: [1, 0, 0] };
 const FRAME_ASPECT = 4 / 3;
 const MIRROR_VIEW_SIN = 0.05;
-const FLAT_ASPECT = 3;
 export const BELOW_BENCH = -0.3;
 export const MIRROR_TOL_SHARE = 0.02;
 export const MIRROR_TOL_MM = 2;
@@ -36,35 +35,11 @@ export function segmentHits(p: Vec3, d: Vec3, length: number, b: readonly [Vec3,
 export const benchUp = (face: GizmoFace = 'BOTTOM'): Vec3 => [...BENCH_UP[face]];
 export const fromBelowBench = (r: readonly number[], up: Vec3): boolean => dot(viewDirection(r), up) < BELOW_BENCH;
 export const onMirrorPlane = (direction: Vec3): boolean => Math.abs(direction[0]) < MIRROR_VIEW_SIN;
-export const facingOf = (normal: Vec3, outward: Vec3): number => Math.abs(dot(normal, outward));
-export const alongDegrees = (view: Vec3, travel: Vec3): number => Math.acos(Math.min(1, Math.abs(dot(view, travel)))) * 180 / Math.PI;
 export const frameFill = (w: number, h: number): number => !(w > 0) || !(h > 0) ? 0 : w * h * Math.min(1 / h, FRAME_ASPECT / w) ** 2 / FRAME_ASPECT;
 
 export function mirrorWork(movers: readonly (readonly [Vec3, Vec3])[], plane: number, tol: number): boolean {
   const near = (a: readonly [Vec3, Vec3], b: readonly [Vec3, Vec3]): boolean => [0, 1].every(c => [0, 1, 2].every(i => Math.abs((a[c]?.[i] ?? 0) - (b[c]?.[i] ?? 0)) <= tol));
   return movers.length > 0 && movers.every(b => movers.some(other => near([[2 * plane - b[1][0], b[0][1], b[0][2]], [2 * plane - b[0][0], b[1][1], b[1][2]]], other)));
-}
-
-export function flatPart(boxes: Iterable<readonly [string, readonly [Vec3, Vec3]]>): { key: string; normal: Vec3 } | null {
-  let best: { key: string; extent: number[]; order: number[]; area: number } | null = null;
-  for (const [key, b] of boxes) {
-    const extent = [0, 1, 2].map(a => Math.max(0, (b[1][a] ?? 0) - (b[0][a] ?? 0)));
-    const order = [0, 1, 2].sort((x, y) => (extent[x] ?? 0) - (extent[y] ?? 0));
-    const area = (extent[order[1] ?? 1] ?? 0) * (extent[order[2] ?? 2] ?? 0);
-    if (!best || area > best.area + 1e-9 || (Math.abs(area - best.area) <= 1e-9 && key < best.key)) best = { key, extent, order, area };
-  }
-  const [thin = 0, middle = 1] = best?.order ?? [];
-  if (!best || !(best.area > 0) || (best.extent[thin] ?? 0) * FLAT_ASPECT > (best.extent[middle] ?? 0)) return null;
-  const normal: Vec3 = [0, 0, 0];
-  normal[thin] = 1;
-  return { key: best.key, normal };
-}
-
-export function travelOf(moves: Iterable<readonly [readonly [Vec3, Vec3], readonly [Vec3, Vec3]]>): Vec3 | null {
-  const travel: Vec3 = [0, 0, 0];
-  for (const [a, b] of moves) for (const i of [0, 1, 2] as const) travel[i] += (b[0][i] + b[1][i] - a[0][i] - a[1][i]) / 2;
-  const length = Math.hypot(...travel);
-  return length > 1e-6 ? travel.map(v => v / length) as Vec3 : null;
 }
 
 export interface CameraCandidate {

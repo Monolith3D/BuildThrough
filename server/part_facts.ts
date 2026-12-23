@@ -171,7 +171,6 @@ export function deflectionFact(names: readonly string[], declared: ReadonlyMap<s
   }
   return names.some(namedSpring) ? { kind: 'spring-named', into: null } : null;
 }
-export const deflectsInto = (fact: DeflectionFact, other: string): boolean => fact.into === null || fact.into.some(p => deflectionPattern(p) === componentBaseName(other));
 export function deflectionMaxMm(fact: DeflectionFact, other: string): number | undefined {
   const bounds = fact.into?.flatMap(p => typeof p !== 'string' && p.pattern === componentBaseName(other) ? [p.maxMm] : []) ?? [];
   return bounds.length ? Math.min(...bounds) : fact.maxMm;

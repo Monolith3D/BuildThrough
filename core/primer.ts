@@ -119,7 +119,6 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
   return out;
 }
 
-export const primerValid = (doc: unknown, matrix?: BuildMatrix | null): doc is PrimerDocument => primerProblems(doc, matrix).length === 0;
 export const primerItemApplies = (item: PrimerItem, config: Readonly<Record<string, unknown>> | null): boolean =>
   !config || !item.when || Object.entries(item.when).every(([field, codes]) => codes.includes(String(config[field] ?? '')));
 export const primerSections = (doc: PrimerDocument, config: Readonly<Record<string, unknown>> | null): PrimerSection[] =>

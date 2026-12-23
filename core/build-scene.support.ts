@@ -64,7 +64,6 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   ST.pivot = new THREE.Group();
   ST.pivot.add(ST.spreadRoot);
   ST._m4 = new THREE.Matrix4();
-  setModel('matBuckets', []);
   setModel('BUILD', null);
   setModel('OCCURRENCE_SLOT_REP', new Map());
   setGuide('OPEN', null);

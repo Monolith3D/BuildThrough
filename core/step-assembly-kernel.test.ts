@@ -25,7 +25,7 @@ test('the STEP kernel is cached',{skip:missing.length&&!required?absent:false},(
 });
 
 if(!missing.length){
-  const {compileKernel,instantiateKernel,kernelHeapBytes}=await import('./step-assembly/kernel.js');
+  const {compileKernel,instantiateKernel}=await import('./step-assembly/kernel.js');
   const {assembleStep,FINISH,srgbToLinear}=await import('./step-assembly/assembler.js');
   const {readStepStructure}=await import('./step-assembly/step-structure.js');
   /** sRGB, as the source file writes them. */
@@ -118,7 +118,7 @@ if(!missing.length){
       const {oc,initMs}=await instantiateKernel(compiled);
       const t=performance.now();
       last=await assembleStep(oc,input,{fetchFile});
-      runs.push({ms:Math.round(performance.now()-t),initMs,heap:kernelHeapBytes(oc)});
+      runs.push({ms:Math.round(performance.now()-t),initMs,heap:(oc.wasmMemory).buffer.byteLength});
     }
     const {step,stats}=must(last,'the last run');
     const text=new TextDecoder().decode(step);

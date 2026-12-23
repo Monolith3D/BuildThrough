@@ -27,13 +27,11 @@ import {
   meshVolumeMm3,
   panelLoops,
   panelMesh,
-  profileDir,
   profileFilePath,
   railHoles,
   railMesh,
   roundedRectLoop,
   sectionLoops,
-  setProfileDir,
   triangleCount,
 } from './profile-sweep.js';
 import type { GasketSpec, MeshData, PanelSpec, RailSpec, SectionLoop, SectionProfile } from './profile-sweep.js';
@@ -489,13 +487,5 @@ test('a profile file is checked before it is meshed',()=>{
   assert.ok(!isSectionProfile({curves:[{t:'spline',a:[0,0]}]}),'an unknown curve kind is refused');
   assert.ok(!isSectionProfile({curves:[goodLine],widthU_mm:'20'}),'a declared width is a number');
   assert.ok(isSectionProfile({curves:[goodLine]}),'widths may be left out');
-  eq(profileDir(),DEFAULT_PROFILE_DIR,'default profile dir');
-  setProfileDir('custom/profiles');
-  try{
-    eq(profileDir(),'custom/profiles/','custom profile dir adds trailing slash');
-    eq(profileFilePath('2020'),'custom/profiles/2020.profile.json','profileFilePath resolves against active dir');
-  }finally{
-    setProfileDir(null);
-  }
-  eq(profileDir(),DEFAULT_PROFILE_DIR,'reset restores default profile dir');
+  eq(profileFilePath('2020'),DEFAULT_PROFILE_DIR+'2020.profile.json','a profile is a file of that folder');
 });

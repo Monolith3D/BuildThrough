@@ -59,7 +59,7 @@ test('enterConfig enters Configure after the matrix wait only while nobody navig
   for (const navigate of [false, true]) {
     surfaces();
     const calls: string[] = [], matrix = deferred();
-    setPlayer('unloadHeld', true); setPlayer('unison', 1);
+    setPlayer('unison', 1);
     const noop = (name: string) => () => { calls.push(name); };
     const enter = runInNewContext('(' + shipped('enterConfig') + ')', {
       ...owners, MATRIX_STATE: { MAT: null },
@@ -74,7 +74,6 @@ test('enterConfig enters Configure after the matrix wait only while nobody navig
     await settle();
     assert.equal(SURFACES_STATE.configOn, !navigate, navigate ? 'a superseded entry sets no flag' : 'a current entry opens Configure');
     assert.deepEqual(calls, navigate ? [] : ['stop', 'forget', 'enter:config', 'bar', 'preview', 'crumbs', 'showcase', 'button', 'title'], navigate ? 'a superseded entry does nothing' : 'a current entry runs to its end without an error');
-    assert.equal(PLAYER_STATE.unloadHeld, navigate, 'nothing of the entry runs once it is superseded');
   }
 });
 

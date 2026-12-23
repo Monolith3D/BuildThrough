@@ -1,4 +1,4 @@
-export const KERNEL_PACKAGE = 'replicad-opencascadejs', KERNEL_VERSION = '1.1.0';
+export const KERNEL_VERSION = '1.1.0';
 export const KERNEL_BASE = 'https://cdn.jsdelivr.net/npm/replicad-opencascadejs@1.1.0/dist/';
 export const KERNEL_WASM = KERNEL_BASE + 'replicad_single.wasm', KERNEL_WASM_BYTES = 22980267;
 const KERNEL_CACHE = 'monolith-step-kernel-v1';
@@ -103,5 +103,3 @@ export async function instantiateKernel(compiled: CompiledKernel): Promise<{ oc:
   const oc = await Promise.race([factoryRun, instantiateFailed]);
   return { oc, initMs: Math.round(performance.now() - t0) };
 }
-
-export const kernelHeapBytes = (oc: Oc): number => (oc?.wasmMemory as WebAssembly.Memory | undefined)?.buffer.byteLength ?? 0;

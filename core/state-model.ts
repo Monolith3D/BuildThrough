@@ -1,17 +1,14 @@
 import type * as THREE from 'three';
 import type { BuildSpec } from './build-resolve.js';
-import type { MaterialBucket } from './materials.js';
 import type { BuilderFaceGroupCatalog, BuilderManifest, BuilderRegistryEntry } from './state.js';
 import { stateOwner } from './state.js';
 
 export interface ModelFields {
-  APPR: Record<string, string>;
   MATERIAL_BINDINGS: Record<string, string>;
   FACE_GROUPS: BuilderFaceGroupCatalog;
   MANIFEST: BuilderManifest | null;
   BUILD: BuildSpec | null;
   arrivals?: number;
-  matBuckets: MaterialBucket[];
   OCCURRENCE_SLOTS: Map<string, readonly string[]>;
   OCCURRENCE_SLOT_REP: Map<string, string>;
   registry: Map<string, BuilderRegistryEntry>;

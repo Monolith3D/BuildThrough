@@ -12,7 +12,7 @@
 // diagnostic, which is how the augmentation would have been a silent no-op).
 // `Mesh` and `MeshStandardMaterial` only INHERIT `userData`, so a declaration
 // here is a new own member and narrows for real. Every Builder mesh in the
-// registry, every overlay, and every look-bucket material is typed by that.
+// registry, every overlay, and every material the look dresses is typed by that.
 // Sites still annotated as the bare `THREE.Object3D` (the raycast parent walk,
 // the gizmo handles, the material-preview lights) keep the upstream `any`.
 import type * as THREE from 'three';
@@ -87,9 +87,13 @@ export interface BuilderMeshUserData {
 
 /** Everything the builder stores on a material's `userData`. */
 export interface BuilderMaterialUserData {
-  /** Bucket albedo before any highlight tint. */
+  /** The values the material was loaded with. */
+  asLoaded?: import('../core/materials.js').MaterialValues | undefined;
+  /** The entry of the material library an imported part names itself. */
+  materialId?: string | undefined;
+  /** The colour of the finish before any highlight tint. */
   baseColor?: BuilderHighlightRGB | undefined;
-  /** Bucket opacity before any fade; `meshOpacity` multiplies into it. */
+  /** The opacity of the finish before any fade; `meshOpacity` multiplies into it. */
   baseOpacity?: number | undefined;
   /** How far the playback highlight currently tints this material, 0..1. */
   hlTint?: number | undefined;

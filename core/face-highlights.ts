@@ -3,7 +3,7 @@ import { SURFACES_STATE } from './state-surfaces.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { at } from './checked.js';
-import { joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
+import { dress } from './materials.js';
 import type { BuildPage } from './guide.js';
 import type { BuilderRegistryEntry } from './state.js';
 
@@ -201,12 +201,11 @@ function drawFinishes(mesh: THREE.Mesh, groups: readonly (ResolvedFaceGroup & { 
 }
 
 export function syncFaceAppearances(): void {
-  const byGeometry = new Map<string, Array<ResolvedFaceGroup & { appearance: string }>>(), entries = [...MODEL_STATE.registry.values()], finishes = (): THREE.Object3D[] => entries.flatMap(({ meshes }) => meshes.flatMap(mesh => (mesh.userData.faceAppearanceOverlays ?? []) as THREE.Object3D[]));
+  const byGeometry = new Map<string, Array<ResolvedFaceGroup & { appearance: string }>>();
   for (const group of faceAppearanceGroups()) byGeometry.set(group.geometry, [...byGeometry.get(group.geometry) ?? [], group]);
-  leaveMaterialBuckets(finishes());
-  for (const { meshes, geomId } of entries) for (const mesh of meshes) {
+  for (const { meshes, geomId } of MODEL_STATE.registry.values()) for (const mesh of meshes) {
     disposeMeshOverlays(mesh, 'faceAppearanceOverlays');
     drawFinishes(mesh, byGeometry.get(String(geomId || '')) ?? []);
+    dress(mesh.userData.faceAppearanceOverlays ?? []);
   }
-  if (MODEL_STATE.matBuckets?.length) joinOrCollectMaterials(finishes());
 }

@@ -490,8 +490,6 @@ export function configurableAxisStates(axes: MatrixAxis[] | null | undefined, ex
   return (Array.isArray(axes) ? axes : []).filter(a => !isIncludeField(null, a.id) && !sizeKeyed(a))
     .map(axis => ({ axis, on: (Array.isArray(axis?.values) ? axis.values : []).some(v => !ex.has(axis.id + '|' + v.code)) }));
 }
-export const configurableAxes = (axes: MatrixAxis[] | null | undefined, exclusions: Iterable<string> | null | undefined) =>
-  configurableAxisStates(axes, exclusions).filter(s => s.on).map(s => s.axis);
 
 const configTabScope = () => String(PROJECT_STATE.projKey || PROJECT_STATE.dsKey || 'project');
 function readRememberedTabs(): Record<string, string> {

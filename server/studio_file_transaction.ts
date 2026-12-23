@@ -90,8 +90,6 @@ function restoreLocked(files: TransactionFile[]): string[] {
   });
 }
 
-export const restoreFiles = (files: TransactionFile[]): string[] => lockedTargets(files.map(item => item.targetPath), () => restoreLocked(files));
-
 export interface ApplyOptions {
   expectedTargets: Map<string, string | null>;
   expectedSources?: Map<string, string | null> | null;

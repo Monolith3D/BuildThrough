@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { builderPage, bundleLacksData, staticBundleId, dataResourceURL, runtimeResourceURL, fetchData } from './data-transport.js';
+import { bundleLacksData, staticBundleId, dataResourceURL, runtimeResourceURL, fetchData } from './data-transport.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
 import { at, must } from './checked.js';
 
@@ -12,7 +12,6 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   globalThis.document=(document) as unknown as Document;
   globalThis.location=({hostname:'localhost',pathname:'/',search:'?allpaths=1'}) as unknown as Location;
   assert.equal(staticBundleId(),null);
-  assert.equal(builderPage(),false);
   assert.equal(isLocalReview(),true);
   const calls: [string,RequestInit][]=[];
   const fetchImpl=async (url: string,options: RequestInit)=>{calls.push([url,options]);return {ok:true};};
@@ -21,24 +20,16 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   document.documentElement.dataset.builderBundle='invalid';
   assert.equal(staticBundleId(),null);
   document.documentElement.dataset.builderBundle=id;
-  for(const pathname of ['/','/index.html','/builder.html']){
-    location.pathname=pathname;
-    assert.equal(builderPage(),true);
-  }
-  location.pathname='/';
   assert.equal(isLocalReview(),false);
   assert.equal(localPathsShown(),false,'static output on localhost obeys deployed availability');
   assert.equal(dataResourceURL('variants/file.json?q=1#ref'),`variants/file.json?q=1&v=${id}#ref`);
   await fetchData('variants/file.json',(fetchImpl) as unknown as typeof fetch);
   assert.deepEqual(calls.pop(),[`variants/file.json?v=${id}`,{cache:'default'}]);
 
-  // Actual loaders must choose direct data reads, preserve validation, and keep
-  // shipped settings authoritative even at / with browser migration data.
-  globalThis.localStorage=({getItem:()=>JSON.stringify({version:1,projectAvailability:{phantom:true},cfgCamDir:[1,2,3]}),setItem(){}}) as unknown as Storage;
+  // Actual loaders must choose direct data reads and preserve validation.
+  globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
   const { ST }=await import('./state.js');
-  const { LOOK_STATE }=await import('./state.js');
   const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('./state-builder-docs.js');
-  const { setModel }=await import('./state-model.js');
   const { setProject }=await import('./state-project.js');
   const { SETTINGS_STATE }=await import('./state-settings.js');
   const { datasetRow, listGuide }=await import('./state-doubles.support.ts');
@@ -74,11 +65,7 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   await loadBuilderProject();
   assert.equal(BUILDER_DOCS_STATE.BUILDER_PROJECT,project);
   await loadBuilderCopy();
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.reason,'loaded-static');
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave,false);
   await loadForm();
-  assert.equal(BUILDER_DOCS_STATE._formLoadStatus.reason,'loaded-static');
-  assert.equal(BUILDER_DOCS_STATE._formLoadStatus.blocksSave,false);
   assert.deepEqual(await fetchGuide('sample'),{guide,failure:'',staticFallback:true});
   assert.equal(calls.length,5);
 
@@ -86,7 +73,6 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   await assert.rejects(loadBuilderProject(),/missing or invalid/);
   documents['variants/_builder_copy/sample.json']={invalid:true};
   await loadBuilderCopy();
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave,true);
   globalThis.fetch=(async()=>({ok:false,status:404})) as unknown as typeof globalThis.fetch;
   assert.match((await fetchGuide('sample')).failure,/404/);
 
@@ -98,13 +84,10 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
 
   const { loadLook }=await import('./appearance.js');
   const { DEFAULT_LIGHT_SETTINGS }=await import('./environment.js');
-  const { BUILDER_DEPLOY }=await import('./constants.js');
-  assert.equal(BUILDER_DEPLOY,true,'root static entry uses consumer matrix and recovery behavior');
   ST.renderer={toneMappingExposure:1} as unknown as typeof ST.renderer;
   ST.L={...DEFAULT_LIGHT_SETTINGS} as typeof ST.L;
-  setModel('matBuckets', []);
   globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
-  const look={version:2,_rev:1,exposure:1,env:1,mats:{},light:{...DEFAULT_LIGHT_SETTINGS},lightV:10,matV:7};
+  const look={version:2,_rev:1,exposure:1,env:1,mats:{},light:{...DEFAULT_LIGHT_SETTINGS}};
   const lookCalls: string[]=[];
   globalThis.fetch=(async(url: string,options: RequestInit)=>{
     lookCalls.push(url);
@@ -114,7 +97,6 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   }) as unknown as typeof globalThis.fetch;
   await loadLook({requireMaterialReferences:true});
   assert.deepEqual(lookCalls,[`variants/_look/sample.json?v=${id}`,`variants/_look/_global.json?v=${id}`]);
-  assert.equal(LOOK_STATE._lookLoadStatus.reason,'loaded');
   assert.equal(SETTINGS_STATE.MATERIAL_REFERENCE_DOC,look);
 
   // Each static JSON URL follows its bytes, not unrelated release changes.

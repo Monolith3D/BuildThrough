@@ -33,7 +33,6 @@ export const scopeHooks = {
 
 export const projectSurfaces = (): string[] => PHASE_SURFACES.map(s => s.id);
 export const surfaceDefaultOff = (): string[] => PHASE_SURFACES.filter(s => s.defaultOff).map(s => s.id);
-export const surfaceDeployFlag = (): Record<string, string> => Object.fromEntries(PHASE_SURFACES.flatMap(s => s.deployFlag ? [[s.id, s.deployFlag]] : []));
 export const surfaceRuntimeModules = (): string[] => Object.values(SURFACE_RUNTIME_FILES).flat().filter(item => /\.m?js$/.test(item));
 export const settingsDocument = (target: string | null = null): Dict => scopeHooks.settingsDocument(target);
 export const deployFlagDefaults = (): Record<string, boolean> => scopeHooks.deployFlagDefaults();

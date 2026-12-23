@@ -1,9 +1,6 @@
 import { cardFilmPath, type CardFilm } from '../core/card-films.js';
 import { fetchData } from '../core/data-transport.js';
 
-// Picture n of a film from its start is also picture n from its end. Letting go jumps to the same picture in the
-// backward part and plays on from there, so no browser has to run a video in reverse. A film that goes one way round
-// has "round", the seconds of that round. A short rest on the still picture and the backward first half follow it.
 const WAIT = 140, REST = 260, FADE = 200, HOMEWARD = 1.6, STUCK = 1500, LAST = .1;
 
 interface Player { card: HTMLElement; leave(): void; resume(): void; drop(): void }
@@ -108,8 +105,6 @@ function left(card: HTMLElement): void {
   clearTimeout(timer);
   if (current?.card === card) release();
 }
-// Where nothing hovers, the card in the middle of the screen plays once scrolling rests. An observer sees that also inside
-// a frame that the page around it scrolls. Its first word on a card is only where the card is, so nothing plays on arrival.
 function crossedMiddle(changes: IntersectionObserverEntry[]): void {
   let moved = false;
   for (const { target, isIntersecting } of changes) {

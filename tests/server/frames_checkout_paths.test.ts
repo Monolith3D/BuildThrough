@@ -105,7 +105,7 @@ test('frames go to STUDIO_RENDER_DIR, or to monolith-studio/joins-render in the 
 // The command line tools, run as their own processes from copies of
 // server/frames in a throwaway main checkout and a Git worktree of it. Each copy
 // reaches the repository's sibling server files through links. The copies have no
-// core folder and no sequences, so the path each tool fails on names the code
+// core modules and no sequences, so the path each tool fails on names the code
 // root it chose.
 const git = gitExecutable();
 const main = path.join(scratch, 'main');
@@ -123,6 +123,11 @@ gitIn(main, 'add', 'server');
 gitIn(main, 'commit', '--quiet', '-m', 'frame tools');
 gitIn(main, 'worktree', 'add', '--quiet', '-b', 'side', worktree);
 for (const checkout of [main, worktree]) {
+  // The lens of the viewer is the one file of core/ the frame tools read before they look for a checkout.
+  const lens = path.join(checkout, 'core', 'reference-frame.ts');
+  fs.mkdirSync(path.dirname(lens));
+  links.push(lens);
+  fs.symlinkSync(path.join(repo, 'core', 'reference-frame.ts'), lens, 'file');
   for (const entry of fs.readdirSync(path.join(repo, 'server'), { withFileTypes: true })) {
     if (entry.name === 'frames') continue;
     const dst = path.join(checkout, 'server', entry.name);

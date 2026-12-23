@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ST } from './state.js';
 import { allPartners, openProject, ownerOf, type LoadedProject, type Owner } from './build-projects.js';
+import { dress } from './materials.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import type { BuildGuide, DrawnThing } from './guide.js';
@@ -36,19 +36,16 @@ export interface SmartObjectRuntimeRow {
   start: number;
   duration: number
 }
-interface SmartObjectMaterialHooks { join(roots: THREE.Object3D[]): void; leave(roots: readonly THREE.Object3D[]): void }
 const drivenQuat = new THREE.Quaternion(), smartEntranceOffset = new THREE.Vector3(), parentTurn = new THREE.Quaternion();
 const drivers = new Map<string, SmartObjectDriver>();
 const detachedStatics: { mesh: THREE.Mesh; parent: THREE.Object3D }[] = [];
 const replacedStaticEntries: BuilderRegistryEntry[] = [];
 const drawnThings: { registry: LoadedProject['registry']; key: string; entry: BuilderRegistryEntry }[] = [];
-let materialHooks: SmartObjectMaterialHooks | null = null;
 
 export const registerSmartObjectDriver = (kind: string, driver: SmartObjectDriver) => {
   drivers.set(String(kind), driver);
 };
 export const smartObjectDriver = (kind: string) => drivers.get(String(kind)) || null;
-export const setSmartObjectMaterialHooks = (hooks: SmartObjectMaterialHooks | null) => { materialHooks = hooks; };
 
 export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, registry = MODEL_STATE.registry) {
   const rows = instance.drivenRotations?.();
@@ -121,7 +118,6 @@ export function applySmartObjectsConfigureState(excluded?: (key: string) => bool
 }
 
 export function syncSmartObjectRegistry(): { objects: number; errors: string[] } {
-  materialHooks?.leave(drawnThings.flatMap(({ entry }) => entry.meshes));
   for (const { registry, key, entry } of drawnThings) {
     for (const mesh of entry.meshes) mesh.removeFromParent();
     entry.smartObject?.instance.dispose?.();
@@ -134,7 +130,7 @@ export function syncSmartObjectRegistry(): { objects: number; errors: string[] }
   replacedStaticEntries.length = 0;
   const result = { objects: 0, errors: [] as string[] }, drawn = [openProject(), ...allPartners()].flatMap(project => drawThings(project, result));
   if (result.errors.length) console.warn('[builder] drawn objects left out', result.errors);
-  if (materialHooks && ST.pivot && MODEL_STATE.matBuckets?.length && drawn.length) materialHooks.join(drawn);
+  dress(drawn);
   return result;
 }
 

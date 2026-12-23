@@ -49,8 +49,6 @@ test('the Builder runtime does not import legacy authoring recovery', () => {
 test('packaging asset owners are declared surfaces', () => {
   const surfaces = new Set(deployScope.projectSurfaces());
   for (const surface of Object.keys(deployScope.SURFACE_PROJECT_FILES)) assert.ok(surfaces.has(surface), surface);
-  const flags = deployScope.deployFlagDefaults();
-  for (const flag of Object.values(deployScope.surfaceDeployFlag())) assert.ok(flag in flags, flag);
 });
 
 test('shared runtime assets follow included projects and all owners', () => {
