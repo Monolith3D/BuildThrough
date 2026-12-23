@@ -9,6 +9,7 @@ import { draw, model, open, thing } from './model.support.ts';
 import type { SmartObjectInstance } from './smart-objects.js';
 
 const { applySmartObjectsConfigureState, syncSmartObjectRegistry } = await import('./smart-objects.js');
+const { narrates } = await import('./smart-descriptor.js');
 const { showPage } = await import('./page-player.js');
 const { setGuide } = await import('./state-guide.js');
 const { MODEL_STATE } = await import('./state-model.js');
@@ -94,4 +95,9 @@ test('Configure hides a belt with the parts it stands for, by itself, or in a bu
     return MODEL_STATE.registry.get('belt|x')?.meshes[0]?.visible;
   };
   assert.deepEqual([shown(), shown(key => key === 'pin'), shown(key => key === 'occ|old'), shown(key => key === 'belt|x'), shown(undefined, elsewhere)], [true, true, false, false, false]);
+});
+
+test('a drawn part takes the narration role of its descriptor, unless it has its own', () => {
+  const table = { view: { role: 'narration' }, copy: { extends: 'view' } };
+  assert.deepEqual([narrates({ descriptor: 'view' }, table), narrates({ descriptor: 'copy' }, table), narrates({ role: 'build', descriptor: 'view' }, table), narrates({ descriptor: 'belt' }, table), narrates({ descriptor: 'view' }, undefined)], [true, true, false, false, false]);
 });

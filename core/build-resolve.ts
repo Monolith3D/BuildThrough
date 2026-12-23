@@ -2,7 +2,7 @@ import { showErrorBanner } from './status-chrome.js';
 import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { combinedMatrix, currentBuild } from './build-projects.js';
+import { combinedMatrix, currentBuild, pairKeeps } from './build-projects.js';
 import { ensureSizingDocument } from './configure-sizing.js';
 import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData } from './data-transport.js';
@@ -97,8 +97,9 @@ export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
   const resolved = resolveBuildConfig(MATRIX_STATE.MAT, config), rows = selectedMatrixRows(resolved), keep = keepKeysFor(resolved, rows);
   if (!MATRIX_STATE.MAT.combination && !keep.size && !rows.some(drawsModel) && !unstoredSizeKey(MATRIX_STATE.MAT, resolved)) return null;
   const exclude = new Set([...matrixExclusion(resolved).excludedOccurrenceIds].map(occurrenceRegistryKey).filter(key => !keep.has(key)));
-  for (const id of currentBuild(resolved).hidden.get(currentProjectKey()) ?? []) {
-    const key = occurrenceRegistryKey(id);
+  const build = currentBuild(resolved), own = currentProjectKey(), keeps = pairKeeps(build, own), out = [...build.hidden.get(own) ?? []].map(occurrenceRegistryKey);
+  MODEL_STATE.registry.forEach((entry, key) => { if (!entry.smartObject && !keeps(entry.occId || key, entry)) out.push(key); });
+  for (const key of out) {
     keep.delete(key);
     exclude.add(key);
   }

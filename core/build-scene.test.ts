@@ -12,7 +12,9 @@ const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { showPage } = await import('./page-player.js');
 const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
 const { ST } = await import('./state.js');
-const { setGuide } = await import('./state-guide.js');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { guideOf } = await import('./guide.support.ts');
+const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamSizing, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
@@ -34,6 +36,18 @@ test('a build looks the same whichever of its guides is open, at every size', ()
     });
     for (const drawn of seen) assert.deepEqual(drawn, seen[0]);
   }
+});
+
+test('a guide has the same pages whether it is the open one or the one of another project', () => {
+  const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }]), world = everyAlignment(200);
+  openBuild('foot', world);
+  setGuide('GUIDE', guide);
+  openGuideOfBuild();
+  const open = GUIDE_STATE.OPEN?.pages.map(page => page.id);
+  openBuild('chassis', world);
+  const build = currentBuild(), foot = must(build.projects.find(({ id }) => id === 'foot'), 'foot');
+  assert.deepEqual(open, ['pad'], 'the stand is not on the path the foot is placed by');
+  assert.deepEqual(guideOfPartner(build, { ...foot, guide })?.pages.map(page => page.id), open);
 });
 
 test('a project that finds no place is left out and named', () => {

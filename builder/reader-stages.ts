@@ -31,6 +31,7 @@ import { currentBuild, type BuildProject } from '../core/build-projects.js';
 import { standsOf } from '../core/build-scene.js';
 import { memberConfig } from '../core/pairs.js';
 import { guideOfPartner } from '../core/open-guide.js';
+import { narrates } from '../core/smart-descriptor.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
 import type { BuildGuide, BuildPage } from '../core/guide.js';
@@ -315,8 +316,9 @@ export function createStagesScreen(R: ReaderContext) {
     const th = ctx.thumbs[g];
     const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomSource | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
     const before = new Set((partner?.runs ?? stageRuns()).filter(r => r.end < i).flatMap(r => at(shown, r.end).shows));
+    const { descriptors } = (partner?.own.smartObjects ?? {}) as { descriptors?: Parameters<typeof narrates>[1] };
     const parts = at(shown, end).shows.filter(key => {
-      const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: thing.role === 'narration', occId: '' }] : [])[0];
+      const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0];
       return !!entry && !entry.narrationOnly && !before.has(key) && (!bomed || !entry.occId || !!bomItemInSource(entry.occId, bom));
     }).length;
     const node = ctx.progress.groups[g], r = node ? Math.min(node.r, n - 1) : -1;
