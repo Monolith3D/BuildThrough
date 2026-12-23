@@ -71,8 +71,17 @@ const recordAt = (value: unknown, ...keys: string[]): JsonRecord => {
   for (const key of keys) at = isRecord(at) ? at[key] : null;
   return isRecord(at) ? at : {};
 };
-export const partName = (component: string): string => component.split('__')[0] || component;
-const listed = (names: readonly string[]): string[] => [...new Set(names.map(partName))].sort();
+const shortName = (component: string): string => component.split('__')[0] || component;
+export const partNames = (component: string): string[] => [component, shortName(component)];
+export function namesToSay(parts: GeometryCatalog['parts']): Map<string, string[]> {
+  const shapes = new Map<string, Set<string>>(), names = new Map<string, Map<string, string>>();
+  for (const part of parts) {
+    const geomId = storedText(part.geomId), component = storedText(part.comp), short = shortName(component), shown = names.get(geomId) ?? new Map<string, string>(), first = shown.get(short);
+    shapes.set(short, (shapes.get(short) ?? new Set()).add(geomId));
+    names.set(geomId, shown.set(short, first !== undefined && first < component ? first : component));
+  }
+  return new Map([...names].map(([geomId, shown]) => [geomId, [...shown].map(([short, component]) => got(shapes, short).size > 1 ? component : short)]));
+}
 const isHeadless = (fact: unknown): boolean => typeof fact === 'object' && fact !== null && 'head' in fact && fact.head === null;
 const roundAcross = (bounds: LocalMesh['bounds']): boolean => {
   const [a, b, c] = extentsOf(bounds) as [number, number, number], same = (x: number, y: number): boolean => Math.abs(x - y) <= 0.02 * Math.max(x, y);
@@ -80,7 +89,7 @@ const roundAcross = (bounds: LocalMesh['bounds']): boolean => {
 };
 
 function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, known: KnownParts, options: PartFactsOptions) {
-  const measured = recordAt(known.facts, 'parts', 'fasteners', 'geometries'), priorFasteners = Object.fromEntries(Object.entries(measured).filter(([, fact]) => isRecord(fact))), priorDirectional = recordAt(known.directional, 'geometries');
+  const priorFasteners = recordAt(known.facts, 'parts', 'fasteners', 'geometries'), priorDirectional = recordAt(known.directional, 'geometries');
   const geometryOf = new Map(manifestParts(known.manifest).map(part => [storedText(part.occId), storedText(part.geomId)]));
   const partsOf = new Map<string, { names: Set<string>; were: Set<string> }>();
   for (const part of catalog.parts) {
@@ -89,21 +98,22 @@ function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, know
     if (was !== undefined) row.were.add(was);
     partsOf.set(geomId, row);
   }
-  const fasteners: Record<string, unknown> = {}, directional: Record<string, unknown> = {}, unmeasured: string[] = [], unsaid: string[] = [];
+  const fasteners: Record<string, unknown> = {}, directional: Record<string, unknown> = {}, unmeasured: string[] = [], unsaid: string[] = [], sayable = namesToSay(catalog.parts);
   for (const geomId of [...partsOf.keys()].sort()) {
     const { names: found, were } = got(partsOf, geomId), names = [...found].sort(), { vertices, bounds } = got(catalog.entries, geomId);
     const said = names.map(name => options.say?.(name) ?? null).find(kind => kind !== null) ?? null;
     const isNew = known.facts === null || !were.size, kind = said ?? (isNew && names.some(name => options.libraryFasteners?.has(name)) ? 'fastener' : null);
     const kept = (entries: JsonRecord): boolean => said === null && [geomId, ...were].some(id => id in entries);
-    const fastens = kind === 'fastener' || kept(priorFasteners), fact = fastens ? priorFasteners[geomId] ?? fastenerFact(vertices) : null;
-    const insert = kind === 'fastener' && isHeadless(fact), pressesIn = kind === 'press-in' || kept(priorDirectional);
-    const turned = !pressesIn && !insert ? null : priorDirectional[geomId] as unknown as DirectionalEntry | undefined ?? directionalEntry(vertices);
-    if (fact) fasteners[geomId] = fact;
-    if (turned && (pressesIn || turned.trailing)) directional[geomId] = turned;
-    if (fastens ? !fact : pressesIn && !turned) unmeasured.push(...names);
-    if ((isNew || options.say) && kind === null && !fastens && !pressesIn && roundAcross(bounds) && directionalEntry(vertices)) unsaid.push(...names);
+    const factOf = <T>(entries: JsonRecord, measure: () => T): T | JsonValue => entries[geomId] ?? (said === null && geomId in entries ? null : measure());
+    const fastens = kind === 'fastener' || kept(priorFasteners), fact = fastens ? factOf(priorFasteners, () => fastenerFact(vertices)) : null;
+    const insert = isHeadless(fact) && (kind === 'fastener' || ![geomId, ...were].some(id => isRecord(priorFasteners[id]))), pressesIn = kind === 'press-in' || kept(priorDirectional);
+    const turned = pressesIn || insert ? factOf(priorDirectional, () => directionalEntry(vertices)) as DirectionalEntry | null : null;
+    if (fastens) fasteners[geomId] = fact;
+    if (pressesIn || turned?.trailing) directional[geomId] = turned;
+    if (fastens ? !fact : pressesIn && !turned) unmeasured.push(...got(sayable, geomId));
+    if ((isNew || options.say) && kind === null && !fastens && !pressesIn && roundAcross(bounds) && directionalEntry(vertices)) unsaid.push(...got(sayable, geomId));
   }
-  return { fasteners, directional, unmeasured, unsaid };
+  return { fasteners, directional, unmeasured: unmeasured.sort(), unsaid: unsaid.sort() };
 }
 
 export function libraryFasteners(importMetaFile: string): ReadonlySet<string> {
@@ -123,13 +133,13 @@ export function writePartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts
     parts: { seats: parts['seats'] ?? null, smartObjects: parts['smartObjects'] ?? null, fasteners: { format: FASTENER_FACTS_FORMAT, geometries: read.fasteners } },
   }, { indent: 2, ensureAscii: false }) + '\n');
   fs.writeFileSync(directionalFile, JSON.stringify({ format: DIRECTIONAL_FACTS_FORMAT, ratio: DIRECTIONAL_RADIUS_RATIO, minimumMm: DIRECTIONAL_MINIMUM_MM, geometries: read.directional }, null, 2) + '\n');
-  return { factsFile, directionalFile, fasteners: Object.keys(read.fasteners).length, directional: Object.keys(read.directional).length, unmeasured: listed(read.unmeasured), unsaid: listed(read.unsaid) };
+  return { factsFile, directionalFile, fasteners: Object.keys(read.fasteners).length, directional: Object.keys(read.directional).length, unmeasured: read.unmeasured, unsaid: read.unsaid };
 }
 
 export function partFactsLines(dataset: string, facts: Omit<WrittenPartFacts, 'factsFile' | 'directionalFile'>): string[] {
   return [
     `part facts: ${facts.fasteners} fasteners, ${facts.directional} parts that go in one end first`,
-    ...(facts.unmeasured.length ? [`no axis found in the shape of: ${facts.unmeasured.join(', ')}`] : []),
+    ...(facts.unmeasured.length ? [`kept, but their shape shows no axis: ${facts.unmeasured.join(', ')}`] : []),
     ...(facts.unsaid.length ? [`round parts the project says nothing about: ${facts.unsaid.join(', ')}`, `  say it with: node scripts/part_facts.ts ${dataset} --fastener "<part>" (or --press-in for a bearing or bushing)`] : []),
   ];
 }

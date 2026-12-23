@@ -103,6 +103,7 @@ export function indexedSourceName(file: string, root: string = BUILDER_ROOT): st
 }
 
 export const SCREW_AXIS_MIN_SCORE = 0.9;
+const STATED_AXIS_MIN_SCORE = 0.8;
 export const T_NUT_THICKNESS_RATIO = 0.8;
 export const DIRECTIONAL_RADIUS_RATIO = 1.05;
 export const DIRECTIONAL_MINIMUM_MM = 0.15;
@@ -333,9 +334,16 @@ export function tNutAxisCandidate(vertices: Float64Array): Dict | null {
   return { local: [0, 1, 2].map(axis => pf(axis === at(order, 0) ? 1 : 0)), score: pf(roundHalfEven(1 - thin / next, 6)) };
 }
 
+function hexAxisCandidate(vertices: Float64Array): Dict | null {
+  const [low, high] = boundsOf(vertices), middle = low.map((v, k) => (v + numAt(high, k)) / 2), rows = vertexPoints(vertices).map(point => sub(point, middle));
+  const scores = ([[1, 2], [0, 2], [0, 1]] as [number, number][]).map(keep => roundnessScore(projectPlane(rows, keep))), score = Math.max(...scores), axis = scores.indexOf(score);
+  return score < STATED_AXIS_MIN_SCORE ? null : { local: [0, 1, 2].map(k => pf(k === axis ? 1 : 0)), score: pf(roundHalfEven(score, 6)) };
+}
+
 export function partAxis(vertices: Float64Array): Dict | null {
-  const round = screwAxisCandidate(vertices);
-  return round !== null && n(round.score as StoredNumber) >= SCREW_AXIS_MIN_SCORE ? round : tNutAxisCandidate(vertices);
+  const round = screwAxisCandidate(vertices), score = round === null ? 0 : n(round.score as StoredNumber);
+  if (score >= SCREW_AXIS_MIN_SCORE) return round;
+  return tNutAxisCandidate(vertices) ?? (score >= STATED_AXIS_MIN_SCORE ? round : round && hexAxisCandidate(vertices));
 }
 
 export const componentBaseName = (name: unknown): string => filledText(name).split('__geo_')[0] ?? '';

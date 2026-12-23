@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, leadingRadius, trailingEnd } from '../../server/studio_geometry_meshes.ts';
 import { main as partFactsMain } from '../../scripts/part_facts.ts';
-import { ASSEMBLY_FACTS_FORMAT, DIRECTIONAL_FACTS_FORMAT, FASTENER_FACTS_FORMAT, writePartFacts } from '../../server/part_facts.ts';
+import { ASSEMBLY_FACTS_FORMAT, DIRECTIONAL_FACTS_FORMAT, FASTENER_FACTS_FORMAT, fastenerFact, writePartFacts } from '../../server/part_facts.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects } from '../../server/project_files.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
@@ -225,18 +225,20 @@ test('a project says which of its parts are fasteners, and the join engine can s
   }
 });
 
+const factsIn = (folder: string): { fasteners: Record<string, unknown>; directional: Record<string, unknown> } => ({
+  fasteners: (JSON.parse(fs.readFileSync(path.join(folder, 'facts.json'), 'utf8')) as { parts: { fasteners: { geometries: Record<string, unknown> } } }).parts.fasteners.geometries,
+  directional: (JSON.parse(fs.readFileSync(path.join(folder, 'directional.json'), 'utf8')) as { geometries: Record<string, unknown> }).geometries,
+});
+const project = (rows: [occId: string, geomId: string, comp: string, vertices: Float64Array][]) => ({
+  parts: rows.map(([occId, geomId, comp]) => ({ occId, geomId, comp })),
+  entries: new Map(rows.map(([, geomId, , vertices]) => [geomId, { geomId, objects: [], nodes: [], vertices, faces: new Int32Array(), bounds: [[0, 1, 2].map(k => Math.min(...vertices.filter((_, i) => i % 3 === k))), [0, 1, 2].map(k => Math.max(...vertices.filter((_, i) => i % 3 === k)))] as [number[], number[]] }])),
+});
+
 test('a part keeps its kind when the CAD renames it or draws it anew, and the parts library answers for a new part', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'part-facts-kept-'));
   try {
     const screw = turned([[0, 1.5], [10, 1.5], [10, 2.75], [13, 2.75]]), longer = turned([[0, 1.5], [16, 1.5], [16, 2.75], [19, 2.75]]), bearing = turned([[0, 6.5], [3, 6.5], [3, 7.5], [4, 7.5]]);
-    const facts = (folder: string): { fasteners: Record<string, unknown>; directional: Record<string, unknown> } => ({
-      fasteners: (JSON.parse(fs.readFileSync(path.join(root, folder, 'facts.json'), 'utf8')) as { parts: { fasteners: { geometries: Record<string, unknown> } } }).parts.fasteners.geometries,
-      directional: (JSON.parse(fs.readFileSync(path.join(root, folder, 'directional.json'), 'utf8')) as { geometries: Record<string, unknown> }).geometries,
-    });
-    const project = (rows: [occId: string, geomId: string, comp: string, vertices: Float64Array][]) => ({
-      parts: rows.map(([occId, geomId, comp]) => ({ occId, geomId, comp })),
-      entries: new Map(rows.map(([, geomId, , vertices]) => [geomId, { geomId, objects: [], nodes: [], vertices, faces: new Int32Array(), bounds: [[0, 1, 2].map(k => Math.min(...vertices.filter((_, i) => i % 3 === k))), [0, 1, 2].map(k => Math.max(...vertices.filter((_, i) => i % 3 === k)))] as [number[], number[]] }])),
-    });
+    const facts = (folder: string) => factsIn(path.join(root, folder));
     const manifestFile = path.join(root, 'manifest.json'), first = project([['occ_a', 'geo_screw', 'M3x10 SHCS', screw], ['occ_b', 'geo_bearing', 'F695', bearing]]);
     writePartFacts(first, { dataset: 'demo', factsDir: path.join(root, 'one'), known: { manifestFile, factsDir: path.join(root, 'none') }, say: name => name === 'F695' ? 'press-in' : 'fastener' });
     assert.deepEqual([Object.keys(facts('one').fasteners), Object.keys(facts('one').directional)], [['geo_screw'], ['geo_bearing']]);
@@ -245,8 +247,63 @@ test('a part keeps its kind when the CAD renames it or draws it anew, and the pa
     const written = writePartFacts(next, { dataset: 'demo', factsDir: path.join(root, 'two'), known: { manifestFile, factsDir: path.join(root, 'one') }, libraryFasteners: new Set(['Schraube', 'Kugellager', 'Stift']) });
     assert.deepEqual(Object.keys(facts('two').fasteners), ['geo_library', 'geo_longer'], 'the renamed longer screw stays one, and the library speaks only for a part the project never had');
     assert.deepEqual(facts('two').directional, facts('one').directional, 'the renamed bearing still goes in narrow end first');
-    assert.deepEqual([written.unsaid, written.unmeasured], [['M3x10 SHCS'], []], 'a familiar name alone says nothing, and a part under two assemblies is listed once');
+    assert.deepEqual([written.unsaid, written.unmeasured], [['M3x10 SHCS__Arm', 'M3x10 SHCS__Fuss'], []], 'a familiar name alone says nothing');
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('what an author said outlives a shape that shows no axis', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'part-facts-axisless-'));
+  try {
+    const manifestFile = path.join(root, 'manifest.json'), screw = turned([[0, 1.5], [10, 1.5], [10, 2.75], [13, 2.75]]), bearing = turned([[0, 6.5], [3, 6.5], [3, 7.5], [4, 7.5]]), cube = Float64Array.from(box([10, 10, 10]).vertices.flat());
+    const importOf = (from: string, to: string, rows: Parameters<typeof project>[0], say?: (name: string) => 'fastener' | 'press-in') => {
+      const parts = project(rows), written = writePartFacts(parts, { dataset: 'demo', factsDir: path.join(root, to), known: { manifestFile, factsDir: path.join(root, from) }, ...(say ? { say } : {}) });
+      fs.writeFileSync(manifestFile, JSON.stringify({ 'demo:1': { parts: parts.parts } }));
+      return { ...factsIn(path.join(root, to)), unmeasured: written.unmeasured };
+    };
+    const said = importOf('none', 'one', [['occ_a', 'geo_a', 'Bolzen', screw], ['occ_b', 'geo_b', 'Lager', bearing]], name => name === 'Lager' ? 'press-in' : 'fastener');
+    const lost = importOf('one', 'two', [['occ_a', 'geo_a2', 'Bolzen', cube], ['occ_b', 'geo_b2', 'Lager', cube]]);
+    assert.deepEqual(lost, { fasteners: { geo_a2: null }, directional: { geo_b2: null }, unmeasured: ['Bolzen', 'Lager'] }, 'the kind stays, without an axis');
+    assert.deepEqual(importOf('two', 'same', [['occ_a', 'geo_a2', 'Bolzen', cube], ['occ_b', 'geo_b2', 'Lager', cube]]), lost, 'an import of the same shape changes nothing');
+    assert.deepEqual(importOf('same', 'three', [['occ_a', 'geo_a', 'Bolzen', screw], ['occ_b', 'geo_b', 'Lager', bearing]]), said, 'the first shape brings the axis back');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a hex bolt gets its axis once it is said to be a fastener', () => {
+  // Real meshes have more points on one side than on the other, so the middle of the points is not the axis.
+  const ring = (radius: number, sides: number, z: number): number[] => Array.from({ length: sides }, (_, k) => [radius * Math.cos(2 * Math.PI * k / sides), radius * Math.sin(2 * Math.PI * k / sides), z]).flat();
+  for (const [size, shank, head, across] of [[4, 12, 2.8, 7], [4, 6, 2.8, 7], [8, 20, 5.3, 13]] as const) {
+    const corner = across / Math.sqrt(3), bolt = Float64Array.from([...ring(size / 2, 24, 0), ...ring(size / 2, 24, shank), ...ring(corner, 6, shank), ...ring(corner, 6, shank + head), ...Array.from({ length: 200 }, () => [corner / 2, 0, shank + head]).flat()]);
+    const fact = fastenerFact(bolt);
+    assert.deepEqual([fact?.axis, fact?.head], [[0, 0, 1], [0, 0, 1]], `M${size} x ${shank}`);
+  }
+});
+
+test('parts that share a short name are shown and answered by their full names', () => {
+  const plate = box([30, 20, 6]), screw = turnedMesh([[0, 1.5], [10, 1.5], [10, 2.75], [13, 2.75]]);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'part-facts-names-')), folder = path.join(root, 'lamp'), saved = process.env[PROJECTS_ENV];
+  try {
+    fs.mkdirSync(path.join(folder, 'model', 'derived'), { recursive: true });
+    fs.writeFileSync(path.join(folder, 'model', 'shared.glb'), writeGlb([['Lamp__SOLID', plate], ['Lamp__SOLID_2', screw]]));
+    fs.writeFileSync(path.join(folder, 'model', 'manifest.json'), JSON.stringify({ 'lamp:1': { objects: { Lamp__SOLID: 'components/Lamp__SOLID.obj', Lamp__SOLID_2: 'components/Lamp__SOLID_2.obj' }, parts: [
+      { occId: 'occ_plate', geomId: 'geo_plate', comp: 'Lamp__SOLID', path: 'Lamp:1+SOLID:1' }, { occId: 'occ_screw', geomId: 'geo_screw', comp: 'Lamp__SOLID_2', path: 'Lamp:1+SOLID:2' }] } }));
+    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify({ format: PROJECT_FORMAT, id: 'lamp', registry: { project: 'lamp', projectLabel: 'Lamp', label: 'Lamp', seq: 'lamp', instanced: true, derived: { bom: false, provenance: false } }, settings: {} }));
+    let output = '';
+    const partFacts = (...said: string[]): string[] => {
+      output = '';
+      assert.equal(partFactsMain(['--projects', folder, 'lamp', ...said], text => { output += text; }), 0);
+      return Object.keys(factsIn(path.join(folder, 'guide', 'joins')).fasteners);
+    };
+    assert.deepEqual(partFacts(), []);
+    assert.match(output, /says nothing about: Lamp__SOLID_2\n/);
+    assert.deepEqual(partFacts('--fastener', 'Lamp__SOLID_2'), ['geo_screw'], 'the plate beside it is left alone');
+    assert.deepEqual(partFacts('--fastener', 'Lamp', '--neither', 'Lamp__SOLID'), ['geo_screw'], 'a full name goes before a short one');
+  } finally {
+    if (saved === undefined) delete process.env[PROJECTS_ENV];
+    else process.env[PROJECTS_ENV] = saved;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

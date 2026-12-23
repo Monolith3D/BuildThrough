@@ -59,7 +59,6 @@ export interface ManifestPart extends BomItem {
   rel?: string[];
   comp?: string;
   path?: string;
-  sourcePath?: string;
   sec?: string;
   fgroup?: string;
   cfg?: BuildConfig;
@@ -852,7 +851,7 @@ export function validateManifestDocument(doc: unknown): string[] {
   return entries.flatMap(([vkey, entry]) => checkRecord(entry, childPath('', vkey), (rec, path) => [
     ...checkOptionalStrings(rec, path, ['variant', 'doc']), ...checkOpt(rec, path, 'objects', requireStringMap),
     ...checkOpt(rec, path, 'parts', (parts, p) => checkArrayRecords(parts, p, (r, pp) => [
-      ...checkOptionalStrings(r, pp, ['occId', 'comp', 'componentId', 'geomId', 'name', 'path', 'sourcePath', 'sec', 'fgroup']),
+      ...checkOptionalStrings(r, pp, ['occId', 'comp', 'componentId', 'geomId', 'name', 'path', 'sec', 'fgroup']),
       ...checkOpt(r, pp, 'rel', requireStringArray), ...checkOpt(r, pp, 'ungrouped', requireBoolean), ...checkOpt(r, pp, 'cfg', requireStringMap),
       ...checkOpt(r, pp, 'm', (v, mp) => requireNumberTuple(v, mp, 16)), ...checkOpt(r, pp, 'c', (v, cp) => requireNumberTuple(v, cp, 3)),
       ...checkOpt(r, pp, 'meshFrame', (mf, fp) => checkRecord(mf, fp, (frame, fPath) => [
