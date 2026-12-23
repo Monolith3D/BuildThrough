@@ -1,0 +1,265 @@
+// The pages of a project in a real browser: which one opens, which tiles it shows, what waits for what, the parts list, and About.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import type { Page } from 'playwright';
+import zipReader from '../assets/vendor/jszip-3.10.1.mjs';
+import { guideOf } from '../core/guide.support.ts';
+import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
+import { builderShellHTML } from './shell.js';
+
+/** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out. */
+interface Given {
+  axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
+  withheld?: object; copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; later?: string;
+}
+const BOOT = `
+  const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve] = await Promise.all(['/builder/reader-surfaces.js', '/core/state-surfaces.js', '/core/state-builder-docs.js', '/core/state-configuration.js', '/core/state-matrix.js',
+    '/core/state-project.js', '/core/state-model.js', '/core/state-guide.js', '/core/state-settings.js', '/core/part-names.js', '/core/guide.js', '/core/build-resolve.js'].map(url => import(url)));
+  const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
+  Object.assign(window, { log: [], leave: state.supersedeRoute });
+  window.openProject = given => {
+    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, withheld, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, later } = given;
+    const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
+    for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'builderPreview']) state.setSurfaces(key, false);
+    document.body.className = 'm-ui-root';
+    window.log.length = 0; state.setSurfaces('_navTok', 0);
+    window.MONOLITH_DEPLOY_FLAGS = flags;
+    project.setProject('projKey', 'demo'); project.setProject('dsKey', 'demo');
+    project.setProject('DS', { project: 'demo', seq: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', stepAdapter: 'station-files' });
+    const tree = { version: 1, sections: [], axes, rows };
+    matrix.setMatrix('MAT', waits ? null : tree);
+    model.setModel('registry', new Map([...new Set([...(guide?.parts ?? []), ...parts.map(id => 'occ|' + id)])].map(key => [key, key.startsWith('tmpdup|') ? { meshes: [], narrationOnly: true } : { meshes: [], occId: key.slice(4) }])));
+    model.setModel('MANIFEST', { main: { parts: parts.map(id => ({ occId: id, name: id, componentId: id })) } });
+    guides.setGuide('GUIDE', guide); guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: {}, has: key => !gone.includes(key) }));
+    conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
+    model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
+    docs.setBuilderDocs('_delivFailures', {});
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { preflight: {}, bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl' })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
+    docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
+    docs.setBuilderDocs('PRIMER', primer ? { title: 'Before you build', lead: 'Read this', sections: [] } : null);
+    names.setPartNames(table);
+    sets.setSettings('BUILDER_SETTINGS', { ...settings, withheldSurfacePaths: withheld ? { demo: withheld } : {}, stageReleases: { demo: Object.fromEntries((guides.GUIDE_STATE.OPEN?.pages ?? []).map(({ stage }) => [stage.id, stage.label !== later])) } });
+    window.api = surfaces.createReaderSurfaces({
+      $: id => document.getElementById(id), historyEnabled: false, ...(flags ? {} : { deliverablesEnabled: () => download }), guidedSetupEnabled: () => !!form, setBuild() {}, syncBuildUrl() {}, setDocTitle() {}, buildName: () => String(conf.CONFIGURATION_STATE.treeCfg?.size ?? ''), projectLabel: () => 'Demo', showError: error => { console.error(error); }, getThumbs: () => ({}), leaveForProjects: () => { window.log.push('projects'); },
+      loadMatrix: () => waits ? new Promise(done => { window.matrixArrives = () => { matrix.setMatrix('MAT', tree); done(tree); }; }) : Promise.resolve(matrix.MATRIX_STATE.MAT),
+      enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { if (id === 'deliverables') state.setSurfaces('delivOn', false); document.body.classList.remove(CLASS[id]); },
+      enterConfig: () => { state.setSurfaces('builderOn', false); state.setSurfaces('configOn', true); document.body.classList.remove('builder'); document.body.classList.add('config'); window.api.setJourney('Configure'); }, exitConfig: () => { state.setSurfaces('configOn', false); document.body.classList.remove('config'); },
+    });
+  };
+  document.getElementById('loadOverlay')?.remove();
+  document.body.dataset.ready = '1';`;
+const at = browserTests(() => ({ '/builder.html': moduleDocument('', builderShellHTML(), BOOT) }));
+const thrown: string[] = [];
+let shared: Page | undefined;
+async function page(): Promise<Page> {
+  if (!shared) {
+    shared = await at.browser.newPage();
+    shared.on('pageerror', error => { thrown.push(String(error)); });
+    await shared.addInitScript({ content: `localStorage.setItem('monolith.allpaths', '0'); window.seen = ${seen.toString()};` });
+    await shared.goto(at.base + '/builder.html');
+    await shared.locator('body[data-ready="1"]').waitFor({ state: 'attached' });
+  }
+  return shared;
+}
+type InPage = { openProject(given: Given): void; api: Record<string, (...args: unknown[]) => unknown>; log: string[]; seen: typeof seen; leave(): void; matrixArrives(): void };
+const seen = (w: InPage) => {
+  const KINDS = ['cfgtile', 'delivtile', 'stagetile', 'soontile', 'primertile'], text = (el: ParentNode | null | undefined, inside: string) => el?.querySelector(inside)?.textContent ?? '';
+  const tiles = [...document.querySelectorAll<HTMLElement>('#buildTiles .btile')];
+  return {
+    tiles: tiles.map(({ classList }) => [KINDS.find(kind => classList.contains(kind)), ...['locked', 'seqlocked', 'ready'].filter(name => classList.contains(name))].join(' ')),
+    says: tiles.map(tile => text(tile, '.meta')), facts: tiles.map(tile => text(tile, '.facts')), lead: text(document, '#buildHd .lead'), view: String(w.api.curView?.()), log: [...w.log],
+    steps: [...document.querySelectorAll('.surface:not([hidden]) .journey .jlbl, #buildTop .journey .jlbl')].map(el => el.textContent),
+  };
+};
+/** Calls the page in the order given, all in one go, and says what is on it then. */
+const does = async (given: Given | null, ...calls: [string, ...unknown[]][]) => (await page()).evaluate(([what, list]) => {
+  const w = window as unknown as InPage;
+  if (what) w.openProject(what);
+  for (const [name, ...args] of list) w.api[name]?.(...args);
+  return w.seen(w);
+}, [given, calls] as const);
+const open = (given: Given) => does(given, ['enterBuilder']);
+const ONE = guideOf([{ stage: 'Frame', id: 's1', title: 'Mount bracket', shows: ['occ|a'] }]), ROWS = [{ id: 'r1', name: 'Bracket', section: 'Frame', cells: {}, occurrences: ['occ|a'] }], SIZE = [{ id: 'size', label: 'Size', values: [{ code: 'S', label: 'Small', default: true }, { code: 'L', label: 'Large' }] }];
+
+const UNWRITTEN = guideOf([]), CHOSEN = { axes: SIZE, config: { size: 'S' } }, KEPT = { ...CHOSEN, withheld: { 'builder.stage-preview': { size: ['S'] } } };
+
+test('a page has a tile for what the project has, and the first stage waits for the download there is', async () => {
+  const cases: [string, Given, string[]][] = [
+    ['nothing to choose and no files', {}, ['stagetile ready']],
+    ['a stage that is not ready to be shown', { guide: guideOf([{ stage: 'Frame', id: 's1', shows: ['occ|a'] }, { stage: 'Panel', id: 's2', shows: ['occ|a'] }]), later: 'Panel' }, ['stagetile ready', 'soontile locked']],
+    ['nothing to choose, with files', { bom: ['a'] }, ['delivtile', 'stagetile seqlocked']],
+    ['a parts list on its way', { bom: 'loading' }, ['delivtile', 'stagetile seqlocked']],
+    ['no guide yet, its parts are made by a generator', { guide: UNWRITTEN, generated: true }, ['soontile locked']],
+    ['no guide yet, with files', { guide: UNWRITTEN, bom: ['a'] }, ['delivtile', 'soontile locked']],
+    ['nothing chosen yet', { axes: SIZE, configured: false }, ['cfgtile']],
+    ['this site gives no downloads', { ...CHOSEN, flags: { deliverables: false } }, ['cfgtile', 'delivtile locked', 'stagetile ready']],
+    ['no downloads, and none to miss', { flags: { deliverables: false } }, ['stagetile ready']],
+    ['a guide kept back, its download failed', { ...KEPT, bom: 'failed' }, ['cfgtile', 'delivtile', 'soontile locked']],
+    ['a guide kept back, no downloads', { ...KEPT, bom: 'failed', download: false }, ['cfgtile', 'soontile locked']],
+    ['no guide yet, no downloads', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], download: false }, ['cfgtile', 'soontile locked']],
+    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {}, vkey: 'frames' }] }, ['cfgtile', 'delivtile', 'soontile locked']],
+  ];
+  for (const [name, given, tiles] of cases) {
+    const page = await open({ rows: ROWS, guide: ONE, ...given });
+    assert.deepEqual(page.tiles, tiles, name);
+    if (tiles.includes('soontile locked') && !given.generated && !given.later) assert.equal(page.lead.includes('Download'), tiles.includes('delivtile'), name + ': the words point at Download only when it is there');
+  }
+});
+test('the tile to choose with says what the project says, or something true of any project', async () => {
+  const given = { axes: SIZE, configured: false };
+  assert.deepEqual((await open({ ...given, copy: { 'builder.tile.configure': { note: 'Choose the size of your box' } } })).says, ['Choose the size of your box']);
+  const [plain] = (await open(given)).says;
+  assert.ok(plain && !/printer/i.test(plain), plain);
+});
+test('a locked download opens nothing and says so', async () => {
+  await open({ rows: ROWS, guide: ONE, ...CHOSEN, flags: { deliverables: false } });
+  const tile = (await page()).locator('.delivtile');
+  assert.deepEqual([await tile.getAttribute('aria-disabled'), await tile.locator('.pv').textContent()], ['true', 'Not available yet']);
+  await tile.dispatchEvent('click');
+  assert.deepEqual((await does(null)).log, ['builder']);
+});
+test('a parts list that did not load is asked for again when the page opens again, and only then', async () => {
+  const own = await page(), asks: number[] = [], says = (what: RegExp) => own.locator('.delivtile .meta', { hasText: what }).waitFor(), list = '**/projects/demo/bom.json';
+  let status = 503;
+  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: [{ name: 'Bracket', category: 'Parts', quantity: 1 }] }) : route.fulfill({ status }); });
+  await open({ rows: ROWS, guide: ONE, bom: 'failed' });
+  await says(/did not load/);
+  await does(null, ['buildBuildTiles']);
+  assert.deepEqual(asks, [503], 'drawing the page again asks for nothing');
+  await does(null, ['exitBuilder'], ['enterBuilder']);
+  await says(/did not load/);
+  status = 200;
+  await does(null, ['exitBuilder'], ['enterBuilder']);
+  await own.waitForFunction(() => !/did not load|Loading/.test(document.querySelector('.delivtile')?.textContent ?? 'Loading'));
+  assert.deepEqual(asks, [503, 503, 200]);
+  await own.unroute(list);
+});
+test('a stage counts the parts it adds: not those from before, not one the build leaves out, not a copy that only shows a way', async () => {
+  const guide = guideOf([
+    { stage: 'Frame', id: 's1', shows: ['occ|a'] },
+    { stage: 'Panel', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] },
+    { stage: 'Panel', id: 's3', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|n1', 'occ|other'] },
+    { stage: 'Screws', id: 's4', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|desk', 'occ|n1', 'occ|n2', 'tmpdup|copy'] },
+  ]);
+  assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], download: false })).facts, ['1 part', '1 part', '2 parts']);
+});
+test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
+  const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };
+  const cases: [string, Given, string, string[]][] = [
+    ['options and nothing else', { ...choice, configured: false }, 'config', ['Configure', 'Download']],
+    ['options still on their way', { ...choice, configured: false, waits: true }, 'builder', ['Configure', 'Download']],
+    ['something to read first', { ...choice, configured: false, primer: true }, 'builder', ['Plan', 'Configure', 'Download']],
+    ['a guide and a download', { ...choice, guide: ONE }, 'builder', ['Configure', 'Download', 'Prepare', 'Assemble', 'Verify']],
+    ['chosen, without a guide', choice, 'deliv', ['Configure', 'Download']],
+    ['nothing to choose and no guide', none, 'deliv', ['Download']],
+    ['a page that leads nowhere', { rows: ROWS, axes: none.axes, guide: UNWRITTEN }, 'builder', []],
+  ];
+  for (const [name, given, view, steps] of cases) {
+    const page = await does(given, ['openProject']);
+    assert.deepEqual([page.view, page.steps, page.log.includes('builder')], [view, steps, view === 'builder'], name);
+  }
+  const back = async (given: Given, ...calls: string[][]) => { const { view, log } = await does(given, ['openProject'], ...calls as [string][], ['histBack']); return [view, log.includes('projects')]; };
+  assert.deepEqual(await back({ ...choice, configured: false }), ['config', true], 'one page up from the first page are the projects');
+  assert.deepEqual(await back(choice), ['config', false], 'one page up from its download are the options');
+  assert.deepEqual(await back(none, ['applyView', 'config']), ['deliv', true], 'an old link to options there are none of lands on the download');
+});
+test('questions wait for the options, and open nothing once the reader has gone elsewhere', async () => {
+  const form = JSON.parse(readFileSync(new URL('../tests/fixtures/synthetic-setup-form.json', import.meta.url), 'utf8')) as object;
+  const given = { axes: [{ id: 'family', label: 'Frame', values: [{ code: 'FL', label: 'Flying', default: true }, { code: 'FI', label: 'Fixed' }] }], configured: false, form, waits: true };
+  for (const leaves of [true, false]) {
+    await does(given, ['enterBuilder'], ['enterGuide']);
+    const { view, questions } = await (await page()).evaluate(async gone => {
+      const w = window as unknown as InPage;
+      if (gone) w.leave();
+      w.matrixArrives();
+      for (let turns = 0; turns < 5; turns++) await new Promise(requestAnimationFrame);
+      return { view: w.api.curView?.(), questions: document.querySelectorAll('#guideQuestions button').length > 0 };
+    }, leaves);
+    assert.deepEqual([view, questions], leaves ? ['builder', false] : ['guide', true]);
+    assert.equal((await does(null, ['applyView', 'builder'])).view, 'builder');
+  }
+});
+
+const parts = (...names: string[]) => [{ id: 'all', name: 'All', section: 'Frame', cells: {}, occurrences: names.map(name => 'occ|' + name) }];
+const SHOP = ['Rail', 'Carriage', 'Bolt', 'Spacer', 'Bracket'], SHOPS: Given = {
+  rows: parts(...SHOP), bom: SHOP, categories: { Rail: 'Motion', Carriage: 'Motion', Bolt: 'Motion', Spacer: 'Motion', Bracket: 'Printed' },
+  names: { version: 1, names: {}, shops: [{ id: 'rails', name: 'Linear motion' }, { id: 'bolts', name: 'Fasteners' }], ordering: { Rail: { shop: 'rails' }, Carriage: { shop: 'rails' }, Bolt: { shop: 'bolts' } } },
+};
+/** The parts list as the reader has it: every group with its count and its rows, which groups are shut, the open drawers, and where the focus is. */
+const list = async () => (await page()).evaluate(() => {
+  const own = (el: Element, rows: string) => [...el.querySelectorAll(rows)].filter(row => row.parentElement?.closest('details') === el).map(row => row.querySelector('.bomname')?.textContent), text = (el: ParentNode | null | undefined, inside: string) => el?.querySelector(inside)?.textContent;
+  return {
+    groups: [...document.querySelectorAll<HTMLDetailsElement>('#bomTable details.bomcat')].map(cat => ({ name: text(cat, '.bcname'), rows: own(cat, 'tr:not(.bomdrawer)'), shops: [...cat.querySelectorAll<HTMLDetailsElement>('details.bomshop')].map(shop => [text(shop, '.bomshop-name'), text(shop, '.bccount'), ...own(shop, 'tr:not(.bomdrawer)')]) })),
+    shut: [...document.querySelectorAll('#bomTable details.bomshop:not([open])')].map(el => text(el, '.bomshop-name')), drawers: document.querySelectorAll('#bomTable tr.bomdrawer').length,
+    told: document.querySelectorAll('#bomTable [aria-expanded="true"]').length, focus: text(document.activeElement?.closest('summary'), '.bomshop-name'),
+  };
+});
+test('a parts list has one group per shop after the rows of no shop, and keeps what the reader shut when it is drawn again', async () => {
+  await does(SHOPS, ['enterDeliverables']);
+  const own = await page(), shop = (name: string) => own.locator('details.bomshop', { hasText: name }), head = (name: string) => shop(name).locator('> summary');
+  const groups = [{ name: 'Motion', rows: ['Spacer'], shops: [['Linear motion', '2 distinct items · 2 parts', 'Carriage', 'Rail'], ['Fasteners', '1 distinct item · 1 part', 'Bolt']] }, { name: 'Printed', rows: ['Bracket'], shops: [] }];
+  const rest = { groups, shut: [] as string[], drawers: 0, told: 0, focus: undefined as string | undefined };
+  assert.deepEqual(await list(), rest);
+  assert.deepEqual(await own.locator('details.bomshop').evaluateAll(all => all.map(el => el.dataset.bomShop)), ['Motion|rails', 'Motion|bolts']);
+  for (const cat of ['Motion', 'Printed']) await own.locator(`details.bomcat[data-bom-cat="${cat}"] > summary`).click();
+  await shop('Linear motion').locator('.bomtoggle').first().click();
+  assert.deepEqual({ ...await list(), focus: undefined }, { ...rest, drawers: 1, told: 1 }, 'a part opens its drawer inside the shop');
+  await head('Fasteners').click();
+  assert.equal((await list()).drawers, 1, 'shutting another shop leaves it open');
+  await head('Linear motion').click();
+  await own.locator('#bomTable tr.bomdrawer').waitFor({ state: 'detached' });
+  assert.deepEqual(await list(), { ...rest, shut: ['Linear motion', 'Fasteners'], focus: 'Linear motion' }, 'shutting its own shop closes it');
+  await head('Fasteners').click();
+  await does(null, ['buildBomTable']);
+  assert.deepEqual(await list(), { ...rest, shut: ['Linear motion'], focus: 'Fasteners' });
+});
+const JSZip = zipReader as { loadAsync(data: Buffer): Promise<{ files: Record<string, { async(type: 'string'): Promise<string> }> }> };
+test('a download is the build it was asked for, whatever the reader changes meanwhile, and its sheet has nothing that only works here', async () => {
+  const own = await page(), files = [['alpha.step', 'A'], ['beta.step', 'B'], ['gone.step', 'A']];
+  await own.route('**/files/*', route => route.request().url().includes('gone') ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
+  await own.evaluate(() => {
+    const w = window as unknown as { asked: string[]; made(): void; finish(): void; Worker: unknown };
+    w.asked = [];
+    w.Worker = class {
+      onmessage?: (event: { data: object }) => void;
+      postMessage({ id, input }: { id: number; input: { sources: { url: string }[] } }) {
+        w.asked.push(...input.sources.map(({ url }) => url.split('/').at(-1) ?? ''));
+        w.finish = () => this.onmessage?.({ data: { type: 'done', id, step: new TextEncoder().encode('ISO-10303-21;'), stats: { sources: [], placedFromFiles: 1, placedReused: 0, unplaced: [], generated: [] }, kernel: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: true, wasmBytes: 0, cold: false, instanceMs: 0 } } });
+        w.made();
+      }
+      terminate() { /* nothing runs */ }
+    };
+  });
+  const rows = files.map(([name = '', size = '']) => ({ id: name, name, section: 'Frame', cells: { size: { A: size === 'A' ? 'need' : 'out', B: size === 'B' ? 'need' : 'out' } }, occurrences: ['occ|' + name], files: [{ url: 'files/' + name }] }));
+  const build = (size: string, bom: Given['bom'] = files.flatMap(([name = '', of]) => of === size ? [name] : [])): Given => ({ rows, bom, axes: [{ id: 'size', label: 'Size', values: [{ code: 'A', label: 'Build A', default: true }, { code: 'B', label: 'Build B' }] }], config: { size },
+    names: { version: 1, names: {}, donors: [{ id: 'old', label: 'Old machine', parts: [{ name: 'Screw', quantity: 1 }] }] } });
+  /** What only makes sense on the page: a panel to try again, the choice to reuse parts, an open part, and its button. */
+  const LIVE = ['.action-details', '#bomDonorControl', '.bomdrawer', '.bomtoggle', '#pkgCol'], live = (on: Page) => on.evaluate(all => all.filter(one => document.querySelector('#delivPanel ' + one)), LIVE);
+  const download = async (other: Given) => {
+    const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(async next => {
+      const w = window as unknown as InPage & { asked: string[]; made(): void; finish?: () => void };
+      w.asked = [];
+      const made = new Promise<void>(done => { w.made = done; });
+      void w.api.downloadPackage?.();
+      w.openProject(next);
+      await made;
+      w.finish?.();
+    }, other)]);
+    const { files: packed } = await JSZip.loadAsync(readFileSync(await saved.path())), text = async (name: string) => String(await packed[name]?.async('string')), sheet = await at.browser.newPage();
+    await sheet.setContent(await text('Build_sheet.html'));
+    const says = await sheet.evaluate(() => ({ build: document.body.dataset.packageBuild, missing: [...document.querySelectorAll('tr.pkgmissing')].map(row => row.textContent), fails: document.querySelector('#filesFailures')?.textContent, note: document.querySelector('#bomNote')?.textContent }));
+    return { name: saved.suggestedFilename(), packed: Object.keys(packed).filter(one => !one.endsWith('/')), asked: await own.evaluate(() => (window as unknown as { asked: string[] }).asked), told: await own.locator('#dlProg').textContent(), parts: (await text('BOM/BOM.csv')).trim().split('\n').slice(1).map(row => row.split(',')[0]), ...says, live: await live(sheet) };
+  };
+  await does(build('A'), ['enterDeliverables']);
+  await own.locator('#bomTable summary').first().click();
+  await own.locator('.bomtoggle').first().click();
+  assert.deepEqual(await live(own), LIVE.slice(1));
+  const always = { name: 'demo-A-files.zip', asked: ['alpha.step', 'gone.step'], build: 'A', live: [] };
+  assert.deepEqual(await download(build('B')), { ...always, packed: ['CAD/demo-A.step', 'STLs/1x_alpha.step.stl', 'BOM/BOM.csv', 'NOTICE.txt', 'checklist.js', 'Build_sheet.html'], parts: ['Alpha.step', 'Gone.step'], told: 'Downloaded · the build sheet, the BOM and 2 files.',
+    missing: ['1xGone.stepFilenot downloaded'], fails: 'One file could not be downloaded and is not in the zip.', note: 'Every part this configuration resolved to, as it stood when this sheet was made.' });
+  await does(build('A', 'failed'), ['enterDeliverables']);
+  await own.locator('#bomTable .action-details').waitFor();
+  assert.deepEqual((await download(build('B'))).live, []);
+});
+test('nothing went wrong unseen on any of these pages', () => { assert.deepEqual(thrown, []); });
