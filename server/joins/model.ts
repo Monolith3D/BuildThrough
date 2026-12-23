@@ -70,7 +70,8 @@ export interface How {
   via?: unknown[];
   open?: Hinge;
   align?: WorkingFrame;
-  rock?: Rock
+  rock?: Rock;
+  thread?: { pitch?: number; length?: number }
 }
 export interface Fit { kind: typeof FIT_KINDS[number]; into: Selector; maxRadialMm?: number }
 export interface Input {
@@ -313,7 +314,7 @@ const isPlainNameSel = (s: Selector): boolean => s.position === undefined && s.o
 const FIELDS = {
   selector: ['name', 'in', 'parent', 'position', 'occ', 'count', 'side', 'seatedIn', 'along', 'with', 'supplied'],
   input: ['part', 'result', 'count', 'in', 'origin', 'stack', 'carrier', 'axis', 'screw', 'how', 'leave', 'together', 'blind', 'held', 'short', 'threadedOnto', 'threadedInto', 'fit'],
-  how: ['kind', 'dir', 'distance', 'spread', 'via', 'open', 'align', 'rock'],
+  how: ['kind', 'dir', 'distance', 'spread', 'via', 'open', 'align', 'rock', 'thread'],
   camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
@@ -741,6 +742,7 @@ function normalizeHow(value: unknown, where: string, problems: Problem[], join?:
       const through = normalizeSelector(v['through'], `${where}.open.through`, problems, join);
       return through ? { axis: v['axis'], through, angle: v['angle'] } : null;
     }],
+    ['thread', v => isRecord(v) && isNonEmptyRecord(v, isPosNum) && hasOnlyKeys(v, ['pitch', 'length']) ? { ...v } : null, `${where}.thread is {pitch?, length?} in mm: what the part names or the CAD do not say about the thread this input turns in`],
   ], problems, join);
   return out;
 }
@@ -820,7 +822,7 @@ function normalizeInput(value: unknown, where: string, problems: Problem[], join
     }],
     ['threadedOnto', v => normalizeSelector(v, `${where}.threadedOnto`, problems, join)], ['threadedInto', v => normalizeSelector(v, `${where}.threadedInto`, problems, join)],
   ], problems, join);
-  const baseBad = !out.part || out.short !== undefined || !!out.part.with || !!out.part.supplied || !!how.align || !!how.rock;
+  const baseBad = out.short !== undefined || !!out.part?.with || !!out.part?.supplied || !!how.align || !!how.rock || !!how.open, threads = rec['threadedOnto'] !== undefined || rec['threadedInto'] !== undefined;
   checkRules(problems, join, [
     [(rec['count'] !== undefined || rec['in'] !== undefined || rec['origin'] !== undefined) && out.result === undefined, `${where}: count, in and origin choose instances of a result input, a part input names its parts with its selector`],
     [how.kind === 'stack' && !out.stack, `${where}: a stack input lists its pieces in stack`],
@@ -831,9 +833,10 @@ function normalizeInput(value: unknown, where: string, problems: Problem[], join
     [how.rock && ((!out.part && out.result === undefined) || how.open || how.align || !['place', 'slide', 'path'].includes(how.kind)), `${where}: rock brings a loose part or a whole unit in held tilted, then turns it level, so it needs a place, slide or path input without open or align`],
     [how.open && out.result === undefined, `${where}: open holds a whole unit on its hinge while it arrives, so it needs a result input`],
     [how.align && (!out.part || how.open), `${where}: align turns a loose part clear of its receiver and needs a part input without open`],
-    [out.result !== undefined && (how.kind === 'screw' || how.kind === 'stack'), `${where}: a unit arrives whole (place, slide or path, optionally open on its hinge), it is not screwed or stacked: its fasteners are inputs of their own`],
-    [rec['threadedOnto'] !== undefined && (baseBad || how.kind !== 'screw' || out.held), `${where}.threadedOnto belongs to one loose screwed part, without held, short, supplied members or alignment`],
-    [rec['threadedInto'] !== undefined && (baseBad || !['screw', 'place'].includes(how.kind) || (how.kind === 'place' && !out.held) || out.threadedOnto), `${where}.threadedInto belongs to one headed screw, driven or held, without short, supplied members, alignment or threadedOnto`],
+    [out.result !== undefined && (how.kind === 'stack' || (how.kind === 'screw' && !threads)), `${where}: a unit arrives whole (place, slide or path, optionally open on its hinge), or turns as one piece on the thread it names (screw or path, with threadedInto or threadedOnto): its fasteners are inputs of their own`],
+    [threads && out.result !== undefined && (baseBad || !['screw', 'path'].includes(how.kind) || (out.threadedOnto && out.threadedInto)), `${where}: a unit turns on one thread, threadedInto or threadedOnto, in a screw or path input without short, open, rock or alignment`],
+    [rec['threadedOnto'] !== undefined && out.result === undefined && (baseBad || !out.part || how.kind !== 'screw' || out.held), `${where}.threadedOnto belongs to one loose screwed part, without held, short, supplied members or alignment`],
+    [rec['threadedInto'] !== undefined && out.result === undefined && (baseBad || !out.part || !['screw', 'place'].includes(how.kind) || (how.kind === 'place' && !out.held) || out.threadedOnto), `${where}.threadedInto belongs to one headed screw, driven or held, without short, supplied members, alignment or threadedOnto`],
     [out.part?.with && (how.kind === 'screw' || out.held || how.align), `${where}.part.with: a part supplied with parts installed in it arrives with them as one rigid piece (place, slide or path, optionally rocked), not screwed, held or aligned`],
     [out.part?.supplied && (how.kind === 'screw' || out.held || how.align), `${where}.part.supplied: a supplied assembly arrives whole as one rigid piece (place, slide or path, optionally rocked), not screwed, held or aligned`],
   ]);

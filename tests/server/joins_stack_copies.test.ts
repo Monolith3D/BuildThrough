@@ -58,7 +58,7 @@ function play(doc: Json, parts: Part[], configs: Config[]): Played[] {
   };
   return configs.map(({ parts: own, params }) => {
     const { pages } = openGuide(doc['seq'], { has: hasOnly(own), config: params }), timing = planPage(must(pages.find(page => page.id === 'js_load'), 'js_load'), boxOf);
-    const plan = Object.fromEntries([...timing.parts].map(([key, { start, queue }]) => [key, { start, ...(queue ? { spread: queue.gap, spreadOffset: queue.offset, spreadOrder: queue.order } : {}) }]));
+    const plan = Object.fromEntries([...timing.parts].map(([key, { start, queue }]) => [key, { start, ...(queue ? { spread: queue.gap, spreadOffset: queue.offset, spreadOrder: queue.ahead.length } : {}) }]));
     return { admitted: pages.map(page => page.id), displayed: pages.filter(page => !page.follows).map(page => page.id), starts: Object.fromEntries(Object.entries(plan).map(([key, { start }]) => [key, start])), plan, span: timing.span };
   });
 }

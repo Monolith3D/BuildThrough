@@ -91,8 +91,8 @@ test('a claim the geometry does not bear out is left out and the written move st
   assert.deepEqual(played(fixture({threadedInto:undefined,held:true,how:{kind:'place',dir:'+z',distance:20}},{headless:true})),[[0,0,20],false],'held without a head arrives, not held');
   assert.deepEqual(played(fixture({threadedInto:undefined,how:{kind:'path',via:[[20,0,0],[10,0,0]]}})),[[20,0,0],false],'a path across the axis plays without a screw turn');
 });
-test('a thread declaration cannot describe a carried or supplied assembly or two mating modes',()=>{
-  for(const change of [{part:{name:'screw',supplied:['insertOther']}},{part:undefined,result:'other-unit'},{short:1},{threadedOnto:'insert'}])assert.ok(fixture(change).problems.some(p=>p.code==='BAD_SHAPE'));
+test('a thread declaration cannot describe a supplied assembly or two mating modes',()=>{
+  for(const change of [{part:{name:'screw',supplied:['insertOther']}},{short:1},{threadedOnto:'insert'}])assert.ok(fixture(change).problems.some(p=>p.code==='BAD_SHAPE'));
 });
 
 for (const negativeHead of [false, true]) test(`a declared mating thread preserves dir head on the ${negativeHead ? 'negative' : 'positive'} head side`, () => {

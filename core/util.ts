@@ -10,7 +10,7 @@ import { fadeTransparentEdges } from './transparent-material.js';
 import { configCode } from './build-lanes.js';
 
 export const clone = <T>(o: T): T => structuredClone(o);
-export { ease, screwProgress, screwTimeSplit } from './motion-progress.js';
+export { ease } from './motion-progress.js';
 
 export const sani3 = (s: unknown) => String(s || '').replace(/\s/g, '_').replace(/[\[\]\.:\/]/g, '');
 const occurrenceKeys = new Map<string, string>();

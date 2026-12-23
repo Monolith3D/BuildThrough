@@ -202,7 +202,7 @@ function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[], lo
         const own = Array.isArray(source.material) ? source.material : [source.material], materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         looks.push(...own.map((m, k): [THREE.Material, THREE.Material] => [m, materials[k] as THREE.Material]));
         mesh.visible = false;
-        mesh.userData = { ...source.userData, partKey: target, narrationSourceKey: key, ...(window ? { narrationOwnedGeometry: true } : {}), seat: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), faceHighlightOverlays: [], faceAppearanceOverlays: [], spun: false, timelineRotated: false };
+        mesh.userData = { ...source.userData, partKey: target, narrationSourceKey: key, ...(window ? { narrationOwnedGeometry: true } : {}), seat: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), faceHighlightOverlays: [], faceAppearanceOverlays: [], spun: false };
         source.parent?.add(mesh);
         meshes.push(mesh);
       }

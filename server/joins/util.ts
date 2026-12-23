@@ -123,7 +123,7 @@ export interface Fastener {
   short?: Vec3
 }
 export const fastenerTransition = (a: Pick<Arrival, 'kind' | 'held' | 'screw' | 'short' | 'unit'>): FastenerState | undefined =>
-  a.kind === 'unscrew' ? 'backed-out' : a.kind === 'retighten' ? 'driven' : a.held ? 'held' : a.screw && (!a.short || a.unit) ? 'driven' : undefined;
+  a.kind === 'unscrew' ? 'backed-out' : a.kind === 'retighten' ? 'driven' : a.held ? 'held' : a.screw && a.kind !== 'unit' && (!a.short || a.unit) ? 'driven' : undefined;
 export const looseFastener = (state: FastenerState | undefined): boolean => state === 'held' || state === 'backed-out';
 export function threadPartners(project: Project, fastener: string): string[] {
   const partners = new Set<string>();
