@@ -249,7 +249,7 @@ function receiversOf(model: GraphModel, { sample }: SampleModel, window: readonl
   const boxes = window.flatMap(p => sample.seat(p)?.box ?? []), tied = new Set(window.flatMap(p => (connectionsOf.get(p) ?? []).flatMap(c => c.members.map(m => m.occId))));
   const receives = (p: string, box: Box | undefined): boolean => !listed.has(p) && (tied.has(p) || (!!box && boxes.some(b => boxDistance(b, box) <= CONTACT_MM)));
   const inCad = (): string[] => [...occ].flatMap(([p, { box }]) => receives(p, box) ? [p] : []);
-  const seated = (window.some(p => placed.has(p)) ? inCad() : into(memoWeak(beside, model, () => new Map<string, string[]>()), window.join('\0'), inCad)).filter(p => !placed.has(p));
+  const seated = (window.some(p => placed.has(realOf(p))) ? inCad() : into(memoWeak(beside, model, () => new Map<string, string[]>()), window.join('\0'), inCad)).filter(p => !placed.has(p));
   const moved = [...around.standIns, ...placed].filter(p => receives(p, sample.seat(p)?.box));
   return [...new Set([...seated, ...moved])].filter(p => around.has(p)).sort();
 }

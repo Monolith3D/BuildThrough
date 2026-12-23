@@ -222,14 +222,14 @@ const selectorKeys = new WeakMap<Selector, string>(), coreKeys = new WeakMap<Sel
 const selectorKey = (sel: Selector): string => memoWeak(selectorKeys, sel, () => sel.occ ? 'o:' + JSON.stringify(sel.occ) : JSON.stringify([sel.name ?? null, sel.parent ?? null, sel.in?.length ? sel.in : null, sel.along ?? null, sel.seatedIn ? selectorKey(sel.seatedIn) : null]));
 const coreKeyOf = (sel: Selector): string => memoWeak(coreKeys, sel, () => JSON.stringify([sel.name ?? null, sel.parent ?? null, sel.in?.length ? sel.in : null]));
 const seatFnOf = (sample: Sample): unknown => (sample as { readonly seat: unknown }).seat;
-interface SampleView { seat: unknown; admitted: number; known: Map<string, readonly string[]>; here: PartSet; placed: ReadonlySet<string>; order?: ReadonlyMap<string, number> }
+interface SampleView { project: Project; seat: unknown; counts: string; known: Map<string, readonly string[]>; here: PartSet; placed: ReadonlySet<string>; order?: ReadonlyMap<string, number> }
 const sampleViews = new WeakMap<Sample, SampleView>();
 export function viewOf(project: Project, sample: Sample): SampleView {
-  const seat = seatFnOf(sample), admitted = sample.occIds.size + (sample.narration?.size ?? 0);
+  const seat = seatFnOf(sample), counts = [project.occ.size, sample.occIds.size, sample.narration?.size ?? 0].join();
   let view = sampleViews.get(sample);
-  if (!view || view.seat !== seat || view.admitted !== admitted) {
+  if (view?.project !== project || view.seat !== seat || view.counts !== counts) {
     const ids = [...admittedOccurrences(sample)];
-    sampleViews.set(sample, view = { seat, admitted, known: new Map(), here: new BitBuilder(ids, occTable(project)).freeze(), placed: new Set(ids.filter(id => sample.seat(id) !== project.occ.get(id))) });
+    sampleViews.set(sample, view = { project, seat, counts, known: new Map(), here: new BitBuilder(ids, occTable(project)).freeze(), placed: new Set(ids.filter(id => sample.seat(id) !== project.occ.get(id))) });
   }
   return view;
 }

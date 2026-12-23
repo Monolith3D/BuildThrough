@@ -13,12 +13,12 @@ import { test } from 'node:test';
 import { hasOnly, openGuide } from './opened_guide.support.ts';
 import { emptyGraph, normalizeCamera, normalizeJoin, normalizeStepPresentation, normalizeTeaching } from '../../server/joins/model.ts';
 import type { Graph, Problem } from '../../server/joins/model.ts';
-import { must, numAt } from '../../server/checked.ts';
+import { at, must, numAt } from '../../server/checked.ts';
 import type { Connection, Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { threadedNutFacts } from '../../server/joins/project.ts';
 import { operationIdentity } from '../../server/joins/geometry.ts';
 import { guideScenes, playedOperations } from '../../server/joins/guide.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
+import { buildModel, resolveSelector } from '../../server/joins/resolve.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import type { Operation } from '../../server/joins/operations.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
@@ -3990,4 +3990,35 @@ test('ejecting a temporary guide leaves completion of identical copies until the
   assert.ok(keys.includes('js_home_copies'), 'the complete second unit is still shown');
   assert.deepEqual(compiled.errors, []);
   assert.deepEqual(compiled.untitled, []);
+});
+
+// Each pin pushes its own guide out. In the moved build the second pin stands on another block. Which build the compiler
+// reads first must not decide what the pin rests on there, so the second pin is a copy of the first in both.
+for (const first of ['stock', 'moved']) test(`a pin that pushes its guide out rests on the block of its own build, the ${first} build read first`, () => {
+  const parts: Part[] = [box('bed', 'bed', 20, 0, [220, 40, 10]), box('blockA', 'block', -50, 10), box('blockB', 'block', 50, 10), box('blockC', 'block', 90, 10),
+    box('pinA', 'pin', -50, 20, [4, 4, 10]), box('pinB', 'pin', 50, 20, [4, 4, 10])];
+  const project = design(parts, ['stock', 'moved'].map(size => ({ params: { size }, parts: parts.map(p => p.id) }))), away = occurrence(box('pinB', 'pin', 90, 20, [4, 4, 10]));
+  const [stock, given] = [at(project.samples, 0), at(project.samples, 1)], moved = { ...given, seat: (id: string) => id === 'pinB' ? away : given.seat(id) };
+  const samples = first === 'stock' ? [stock, moved] : [moved, stock];
+  const model = buildModel({ ...project, samples }, graphOf([
+    { id: 'rest', base: { part: { occ: ['bed'] } }, inputs: [{ part: { name: 'block' }, how: { kind: 'place', dir: '+z', distance: 20 } }] },
+    { id: 'guide', verb: 'tool', base: { result: 'rest' }, inputs: [{ part: { name: 'pin' }, how: { kind: 'place', dir: '+z', distance: 40 } }] },
+    { id: 'push', base: { result: 'guide' }, inputs: [{ part: { name: 'pin' }, how: { kind: 'place', dir: '+z', distance: 25 } }] },
+  ], { rest: { title: 'Place the blocks' }, guide: { title: 'Insert the guides' }, push: { title: 'Push out the guides' } }));
+  assert.deepEqual([...model.problems, ...model.samples.flatMap(sm => sm.problems)], []);
+  const second = (sm: SampleModel): unknown => [sm.sample.label, [...sm.copies.windows].filter(([key]) => key.startsWith('push')).map(([, copy]) => Object.fromEntries(copy.mapping))];
+  assert.deepEqual(Object.fromEntries(model.samples.map(second) as [string, unknown][]), {
+    stock: [{ pinA: 'pinB', 'pinA~guide': 'pinB~guide', blockA: 'blockB' }], moved: [{ pinA: 'pinB', 'pinA~guide': 'pinB~guide', blockA: 'blockC' }],
+  });
+});
+
+// A build is read again when its project is another one, though the build itself is the same object.
+test('what a build shows is remembered for its own project only', () => {
+  const parts: Part[] = [box('block', 'block'), box('pin', 'pin', 0, 10, [4, 4, 10])], project = design(parts, [{ params: { size: 'one' }, parts: parts.map(p => p.id) }]);
+  const graph = graphOf([]), sample = at(project.samples, 0), named = (own: Project): string[] => resolveSelector(own, graph, sample, { name: 'pin' });
+  assert.deepEqual(named(project), ['pin']);
+  const renamed = new Map(project.occ);
+  renamed.set('pin', { ...must(renamed.get('pin'), 'pin'), name: 'dowel' });
+  assert.deepEqual(named({ ...project, occ: renamed }), []);
+  assert.deepEqual(named(project), ['pin']);
 });
