@@ -208,7 +208,7 @@ setConfiguration('cfgSize', null);
 setAuthored('AUTHORED', { v: 1, _rev: 0, steps: {}, groups: {}, geometryRoles: {}, geometryMeta: {}, geometryAppearances: {}, roleGroup: {}, deletedKeys: {}, inserts: [], _insSeq: 0 });
 setPlayer('annoSpan', 1);
 setPlayer('hlUnits', []);
-setPlayer('_hlPrev', new Set());
+setPlayer('_hlPrev', new Map());
 setPlayer('_fade', new Map());
 setPlayer('animOn', true);
 setPlayer('repeatAll', false);

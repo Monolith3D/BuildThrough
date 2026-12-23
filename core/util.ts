@@ -6,6 +6,7 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { must } from './checked.js';
 import type * as THREE from 'three';
+import { returnToSharedFinish, takeOwnFinish } from './part-mesh.js';
 import { fadeTransparentEdges } from './transparent-material.js';
 import { configCode } from './build-lanes.js';
 
@@ -35,6 +36,7 @@ export const sani = (s: unknown) => String(s || '').replace(/[^A-Za-z0-9]+/g, '_
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 type OpacityMaterial = THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean; userData: { baseOpacity?: number } };
 export function meshOpacity(m: THREE.Mesh, v: number) {
+  if (v < 1) takeOwnFinish(m);
   const list = (x: THREE.Material | THREE.Material[]) => (Array.isArray(x) ? x : [x]) as OpacityMaterial[];
   const ms = list(m.material);
   if (Array.isArray(m.userData?.faceAppearanceOverlays)) for (const ov of m.userData.faceAppearanceOverlays) ms.push(...list(ov.material));
@@ -45,6 +47,7 @@ export function meshOpacity(m: THREE.Mesh, v: number) {
     mt.depthWrite = o >= 0.999;
   }
   fadeTransparentEdges(m, v);
+  returnToSharedFinish(m);
 }
 export const prettyBuildId = (id: unknown) => String(id || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 export function cfgCode() {

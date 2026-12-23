@@ -39,11 +39,11 @@ setModel('registry', new Map([...materials].map(([key, material]) => [key, { mes
 openTestGuide(guide);
 let isRewinding = false;
 const doubles: Record<string, (...args: never[]) => unknown> = {
-  $: () => null, manualJobsActive: () => false, rewinding: () => isRewinding, displayedStep: (index: number) => index, selEmissive: () => 1,
+  $: () => null, manualJobsActive: () => false, rewinding: () => isRewinding, displayedStep: (index: number) => index,
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
-  '../core/appearance.js': ['selEmissive', 'setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate'],
+  '../core/appearance.js': ['setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate', 'requestBuilderFrame'], '../core/part-mesh.js': ['takeOwnFinish', 'returnToSharedFinish'],
   './app-tracker.js': ['onTrackerBomArrived', 'trackerAttachContents', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerKeysContents', 'trackerRowDecorate'],
   './app-playback.js': ['manualJobsActive', 'rewinding'], './app-stage-nav.js': ['displayedStep'],
 };
@@ -57,7 +57,7 @@ registerHooks({ resolve(specifier, context, next) {
 let opened = 0;
 async function stage() {
   now = 0; isRewinding = false; lit.clear(); setCursor('cur', 0); setCursor('t', 0); setSurfaces('builderPreview', true);
-  setPlayer('hlUnits', []); setPlayer('manualJobs', []); setPlayer('_hlPrev', new Set()); setPlayer('_fade', new Map()); setPlayer('pvTrans', null); setPlayer('camTween', null);
+  setPlayer('hlUnits', []); setPlayer('manualJobs', []); setPlayer('_hlPrev', new Map()); setPlayer('_fade', new Map()); setPlayer('pvTrans', null); setPlayer('camTween', null);
   const api = await import(new URL(`./app-highlight.ts?stage=${String(++opened)}`, import.meta.url).href) as HighlightApi;
   const frame = (ms = 50) => { now += ms; api.updateMoveHighlight(); };
   const go = (index: number, t = 0) => { setCursor('cur', index); setCursor('t', t); api.rebuildUnits(); frame(0); };
