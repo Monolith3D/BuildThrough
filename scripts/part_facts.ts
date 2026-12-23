@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { componentBaseName, loadGeometryCatalog } from '../server/studio_geometry_meshes.ts';
-import { libraryFasteners, partFactsDir, partFactsLines, writePartFacts, type SaidKind } from '../server/part_facts.ts';
+import { loadGeometryCatalog } from '../server/studio_geometry_meshes.ts';
+import { libraryFasteners, partFactsDir, partFactsLines, partName, writePartFacts, type SaidKind } from '../server/part_facts.ts';
 import { projectFolder } from '../server/dataset_documents.ts';
 import { storedText } from '../server/json_value.ts';
 import { globMatch } from '../server/joins/model.ts';
@@ -28,7 +28,7 @@ export function main(argv: readonly string[], write: (text: string) => void = te
     }
     const model = projectFolder(root, dataset), factsDir = partFactsDir(root, dataset), manifestFile = path.join(model, 'manifest.json');
     const catalog = loadGeometryCatalog(manifestFile, path.join(model, 'shared.glb'), path.join(model, 'derived', 'bbox_index.json'));
-    const names = [...new Set(catalog.parts.map(part => componentBaseName(storedText(part.comp))))].sort();
+    const names = [...new Set(catalog.parts.map(part => partName(storedText(part.comp))))].sort();
     const missing = said.filter(({ pattern }) => !names.some(name => globMatch(pattern, name)));
     if (missing.length) {
       process.stderr.write(`no part of ${dataset} is named ${missing.map(({ pattern }) => JSON.stringify(pattern)).join(', ')}. Its parts: ${names.join(', ')}\n`);
@@ -36,7 +36,7 @@ export function main(argv: readonly string[], write: (text: string) => void = te
     }
     const facts = writePartFacts(catalog, {
       dataset, factsDir, known: { manifestFile, factsDir }, libraryFasteners: libraryFasteners(path.join(model, folderName('importMeta'))),
-      say: name => said.find(({ pattern }) => globMatch(pattern, name))?.kind ?? null,
+      say: component => said.find(({ pattern }) => globMatch(pattern, partName(component)))?.kind ?? null,
     });
     write(partFactsLines(dataset, facts).join('\n') + '\n');
     return facts.unmeasured.length ? 1 : 0;

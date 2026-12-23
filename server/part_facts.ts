@@ -71,7 +71,8 @@ const recordAt = (value: unknown, ...keys: string[]): JsonRecord => {
   for (const key of keys) at = isRecord(at) ? at[key] : null;
   return isRecord(at) ? at : {};
 };
-const listed = (names: readonly string[]): string[] => [...new Set(names.map(componentBaseName))].sort();
+export const partName = (component: string): string => component.split('__')[0] || component;
+const listed = (names: readonly string[]): string[] => [...new Set(names.map(partName))].sort();
 const isHeadless = (fact: unknown): boolean => typeof fact === 'object' && fact !== null && 'head' in fact && fact.head === null;
 const roundAcross = (bounds: LocalMesh['bounds']): boolean => {
   const [a, b, c] = extentsOf(bounds) as [number, number, number], same = (x: number, y: number): boolean => Math.abs(x - y) <= 0.02 * Math.max(x, y);
@@ -91,7 +92,7 @@ function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, know
   const fasteners: Record<string, unknown> = {}, directional: Record<string, unknown> = {}, unmeasured: string[] = [], unsaid: string[] = [];
   for (const geomId of [...partsOf.keys()].sort()) {
     const { names: found, were } = got(partsOf, geomId), names = [...found].sort(), { vertices, bounds } = got(catalog.entries, geomId);
-    const said = names.map(name => options.say?.(componentBaseName(name)) ?? null).find(kind => kind !== null) ?? null;
+    const said = names.map(name => options.say?.(name) ?? null).find(kind => kind !== null) ?? null;
     const isNew = known.facts === null || !were.size, kind = said ?? (isNew && names.some(name => options.libraryFasteners?.has(name)) ? 'fastener' : null);
     const kept = (entries: JsonRecord): boolean => said === null && [geomId, ...were].some(id => id in entries);
     const fastens = kind === 'fastener' || kept(priorFasteners), fact = fastens ? priorFasteners[geomId] ?? fastenerFact(vertices) : null;

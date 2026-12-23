@@ -241,11 +241,11 @@ test('a part keeps its kind when the CAD renames it or draws it anew, and the pa
     writePartFacts(first, { dataset: 'demo', factsDir: path.join(root, 'one'), known: { manifestFile, factsDir: path.join(root, 'none') }, say: name => name === 'F695' ? 'press-in' : 'fastener' });
     assert.deepEqual([Object.keys(facts('one').fasteners), Object.keys(facts('one').directional)], [['geo_screw'], ['geo_bearing']]);
     fs.writeFileSync(manifestFile, JSON.stringify({ 'demo:1': { parts: first.parts } }));
-    const next = project([['occ_a', 'geo_longer', 'Schraube', longer], ['occ_b', 'geo_bearing', 'Kugellager', bearing], ['occ_c', 'geo_library', 'Stift', screw], ['occ_d', 'geo_round', 'M3x10 SHCS', turned([[0, 2], [9, 2]])]]);
+    const next = project([['occ_a', 'geo_longer', 'Schraube', longer], ['occ_b', 'geo_bearing', 'Kugellager', bearing], ['occ_c', 'geo_library', 'Stift', screw], ['occ_d', 'geo_round', 'M3x10 SHCS__Arm', turned([[0, 2], [9, 2]])], ['occ_e', 'geo_round2', 'M3x10 SHCS__Fuss', turned([[0, 2], [8, 2]])]]);
     const written = writePartFacts(next, { dataset: 'demo', factsDir: path.join(root, 'two'), known: { manifestFile, factsDir: path.join(root, 'one') }, libraryFasteners: new Set(['Schraube', 'Kugellager', 'Stift']) });
     assert.deepEqual(Object.keys(facts('two').fasteners), ['geo_library', 'geo_longer'], 'the renamed longer screw stays one, and the library speaks only for a part the project never had');
     assert.deepEqual(facts('two').directional, facts('one').directional, 'the renamed bearing still goes in narrow end first');
-    assert.deepEqual([written.unsaid, written.unmeasured], [['M3x10 SHCS'], []], 'a familiar name alone says nothing');
+    assert.deepEqual([written.unsaid, written.unmeasured], [['M3x10 SHCS'], []], 'a familiar name alone says nothing, and a part under two assemblies is listed once');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
