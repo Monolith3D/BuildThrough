@@ -448,6 +448,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
     try { return await request.promise; } finally { if (delivPending === request) delivPending = null; }
   }
 
+  function forgetFailedLoad(): void { if (BUILDER_DOCS_STATE._deliv?.sourceFailed) setBuilderDocs('_deliv', null); }
+
   function closeBomRow(host: HTMLElement, key: string): void {
     if (openBomKey === key) openBomKey = null;
     closeBomPreview();
@@ -809,7 +811,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
         { label: 'Download' }
       ]);
     }
-    if (BUILDER_DOCS_STATE._deliv?.sourceFailed) setBuilderDocs('_deliv', null);
+    forgetFailedLoad();
     if (!BUILDER_DOCS_STATE._deliv) {
       $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Loading the bill of materials…'));
       $('pkgList')?.replaceChildren();
@@ -821,7 +823,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
       }
     }
     setDocTitle();
-    ST._delivTileLoadFailed = false;
     void loadDeliverables().then(() => {
       if (!SURFACES_STATE.delivOn) return;
       buildBomTable();
@@ -834,6 +835,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
 
   function exitDeliverables(): void { exitToBuilder('delivOn', 'deliverables', closeBomPreview); }
   const pub = { loadDeliverables, buildBomTable, buildFilesSection, downloadPackage, enterDeliverables, exitDeliverables };
-  Object.assign(R, pub, { bomCounts, bindResilienceActions });
+  Object.assign(R, pub, { bomCounts, bindResilienceActions, forgetFailedLoad });
   return pub;
 }

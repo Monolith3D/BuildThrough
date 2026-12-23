@@ -171,6 +171,7 @@ export interface ReaderContext {
   loadDeliverables: (opts?: LoadDeliverablesOptions) => Promise<unknown>;
   bomCounts: (cats: readonly BomCategory[]) => { lines: number; parts: number; kitRows: number; kits: number; looseLines: number; looseParts: number };
   bindResilienceActions: () => void;
+  forgetFailedLoad: () => void;
   enterDeliverables: () => void;
   exitDeliverables: () => void;
   api: unknown;
