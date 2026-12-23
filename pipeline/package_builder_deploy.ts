@@ -1075,7 +1075,7 @@ const LIBRARY_ASSET = new RegExp(`^${BUILDER_FILES.library.replace(/[.*+?^${}()|
 const PROJECT_FOLDER = new RegExp(`^${PROJECTS_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^/]+/`);
 const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)].sort(compareCodePoints).map(item => `/${item}\n  Cache-Control: public, max-age=31536000, immutable\n\n`).join('');
 
-const ADDRESSED_NAME = /^[^/]+\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?)$/i;
+const ADDRESSED_NAME = /^[^/]+\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/i;
 const CONTENT_ADDRESS = /(?:^|[/.])[a-f0-9]{64}(?=[/.])/i;
 
 export function geometryCacheHeaders(paths: string[]): string {
