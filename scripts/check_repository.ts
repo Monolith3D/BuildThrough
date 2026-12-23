@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +17,7 @@ import {
 
 export const MAX_TEXT_SCAN = 25 * 1024 * 1024;
 const GITHUB_FILE_LIMIT = 100 * 1024 * 1024;
-const REQUIRED_FILES = ['.githooks/pre-commit', 'scripts/serve.ts', 'scripts/install_git_hooks.ts', 'builder/builder.html', 'server/studio_app.ts', 'scripts/run_js_tests.ts', 'docs/AUTHORING.md', BUILDER_FILES.registry, 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.ts'] as const;
+const REQUIRED_FILES = ['.gitattributes', '.gitignore', '.githooks/pre-commit', 'scripts/serve.ts', 'scripts/install_git_hooks.ts', 'builder/builder.html', 'server/studio_app.ts', 'scripts/run_js_tests.ts', 'docs/AUTHORING.md', BUILDER_FILES.registry, 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.ts'] as const;
 const LOCAL_DEPENDENCY_DIRS = new Set(['.venv', 'node_modules']);
 const LOCAL_CACHE_ROOT_DIRS = new Set(['.impeccable']);
 const LFS_POINTER = 'version https://git-lfs.github.com/spec/v1\n';
@@ -54,6 +55,7 @@ export function pythonSyntaxErrors(files: ReadonlyArray<readonly [name: string, 
   return (JSON.parse(result.stdout.toString('utf8')) as string[]).map(error => `Python syntax error: ${error}`);
 }
 
+const targetOf = (link: string): fs.Stats | null => { try { return fs.statSync(link); } catch { return null; } };
 export interface TreeEntry { full: string; relative: string; isDir: boolean; isFile: boolean; isSymlink: boolean }
 export function walkTree(root: string, prune: (relativeParts: string[]) => boolean = () => false): TreeEntry[] {
   const entries: TreeEntry[] = [], active = new Set<string>();
@@ -68,7 +70,7 @@ export function walkTree(root: string, prune: (relativeParts: string[]) => boole
     for (const entry of dirents) {
       if (entry.name === '.git') continue;
       const full = path.join(directory, entry.name), childParts = [...relativeParts, entry.name], link = entry.isSymbolicLink();
-      const target = link ? fs.statSync(full, { throwIfNoEntry: false }) : entry, isDir = target?.isDirectory() ?? false;
+      const target = link ? targetOf(full) : entry, isDir = target?.isDirectory() ?? false;
       entries.push({ full, relative: childParts.join('/'), isDir, isFile: target?.isFile() ?? false, isSymlink: link && !isDir });
       if (isDir && !prune(childParts)) visit(full, childParts);
     }
@@ -86,7 +88,7 @@ export function projectFiles(registry: unknown): string[] {
 }
 export const lenientText = (data: Buffer): string => normalizeNewlines(data.toString('utf8'));
 
-interface View { names: string[]; read: string[]; published: ReadonlySet<string>; size: (file: string) => number; bytes: (file: string) => Buffer }
+interface View { names: string[]; links: string[]; read: string[]; published: ReadonlySet<string>; size: (file: string) => number; bytes: (file: string) => Buffer }
 export interface Verdict { problems: string[]; files: number; bytes: number; glbs: number }
 
 function verdictOf(root: string, view: View): Verdict {
@@ -101,7 +103,7 @@ function verdictOf(root: string, view: View): Verdict {
   for (const name of view.names) problems.push(...relativePathFindings(name));
   for (const name of view.published) problems.push(...boundaryPathHits(name, terms).map(hit => `repository boundary: ${hit.reason}: ${hit.path}`));
   for (const file of REQUIRED_FILES) if (!view.names.includes(file)) problems.push(`missing required file: ${file}`);
-  problems.push(...repositoryPolicyFileFindings(textOf('.gitignore') ?? ''));
+  problems.push(...view.links.map(link => `link present: ${link}`), ...repositoryPolicyFileFindings(textOf('.gitignore') ?? ''));
   for (const file of view.read) {
     let size: number, text: string;
     try {
@@ -114,7 +116,9 @@ function verdictOf(root: string, view: View): Verdict {
       }
       if (!TEXT_SUFFIXES.has(suffixOf(file))) continue;
       if (size > MAX_TEXT_SCAN) throw new OperationError(`${size} bytes is over the ${MAX_TEXT_SCAN} byte scan limit`);
-      texts.set(file, text = lenientText(view.bytes(file)));
+      const bytes = view.bytes(file);
+      if (!isUtf8(bytes)) problems.push(`text file is not UTF-8: ${file}`);
+      texts.set(file, text = lenientText(bytes));
     } catch (error) {
       problems.push(`file not scanned: ${file}: ${errorText(error)}`);
       continue;
@@ -133,35 +137,41 @@ function verdictOf(root: string, view: View): Verdict {
 }
 
 export function stagedProblems(root: string = ROOT): Verdict {
-  let names: string[], changed: string[];
+  let names: string[], changed: string[], links: string[];
   try {
-    names = gitNames(root, 'ls-files').map(posix);
+    const entries = gitNames(root, 'ls-files', '-s').map(entry => ({ regular: entry.startsWith('100'), name: posix(entry.slice(entry.indexOf('\t') + 1)) }));
+    names = entries.map(entry => entry.name);
+    links = entries.filter(entry => !entry.regular).map(entry => entry.name);
     changed = gitNames(root, 'diff', '--cached', '--name-only', '--relative', '--diff-filter=ACMR').map(posix);
   } catch (error) { return { problems: [`unable to inspect staged paths: ${errorText(error)}`], files: 0, bytes: 0, glbs: 0 }; }
   return verdictOf(root, {
-    names, read: changed, published: new Set(names),
-    size: file => Number(gitBytes(root, 'cat-file', '-s', `:./${file}`)), bytes: file => gitBytes(root, 'cat-file', 'blob', `:./${file}`),
+    names, links, read: changed.filter(file => !links.includes(file)), published: new Set(names),
+    size: file => {
+      const size = gitBytes(root, 'cat-file', '-s', `:./${file}`).toString('latin1').trim();
+      if (!/^\d+$/.test(size)) throw new OperationError(`git gave no size: ${JSON.stringify(size)}`);
+      return Number(size);
+    },
+    bytes: file => gitBytes(root, 'cat-file', 'blob', `:./${file}`),
   });
 }
 
 export function treeProblems(root: string = ROOT): Verdict {
-  const files = walkTree(root, parts => {
+  const entries = walkTree(root, parts => {
     const last = parts.at(-1) ?? '';
     return LOCAL_DEPENDENCY_DIRS.has(last) || (parts.length === 1 && LOCAL_CACHE_ROOT_DIRS.has(last)) || parts.join('/') === PRIVATE_DIR;
-  }).filter(entry => entry.isFile && !LOCAL_DEPENDENCY_DIRS.has(pathName(entry.relative)));
-  const names = files.map(entry => entry.relative), there = new Set(names);
+  }).filter(entry => !entry.isDir && !LOCAL_DEPENDENCY_DIRS.has(pathName(entry.relative)));
+  const names = entries.filter(entry => entry.isFile).map(entry => entry.relative), links = entries.filter(entry => entry.isSymlink).map(entry => entry.relative), there = new Set(names);
   let listed = names;
   try { listed = gitNames(root, 'ls-files', '--cached', '--others', '--exclude-standard').map(posix).filter(file => there.has(file) || isFile(path.join(root, file))); }
   catch (error) { if (!(error instanceof OperationError)) throw error; }
   const verdict = verdictOf(root, {
-    names, read: [...new Set([...names, ...listed])], published: new Set(listed),
+    names, links, read: [...new Set([...names, ...listed])], published: new Set(listed),
     size: file => fs.statSync(path.join(root, file)).size, bytes: file => fs.readFileSync(path.join(root, file)),
   });
   const registry = path.join(root, ...BUILDER_FILES.registry.split('/'));
   try {
     if (isFile(registry)) for (const item of projectFiles(JSON.parse(lenientText(fs.readFileSync(registry))))) if (!isFile(path.resolve(root, item))) verdict.problems.push(`registry target missing: ${item}`);
   } catch (error) { verdict.problems.push(`invalid dataset registry: ${errorText(error)}`); }
-  verdict.problems.push(...files.filter(entry => entry.isSymlink).map(entry => `symbolic link present: ${entry.relative}`));
   return verdict;
 }
 

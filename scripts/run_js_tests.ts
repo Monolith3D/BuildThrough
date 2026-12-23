@@ -72,10 +72,11 @@ async function freeCores(): Promise<number> {
 }
 const lastTimes = (): Record<string, number> => { try { return JSON.parse(readFileSync(TIMES, 'utf8')) as Record<string, number>; } catch { return {}; } };
 
-interface Result { rel: string; tests: number; passed: number; failed: number; skips: string[]; fullOnly: number; broken: boolean; seconds: number; idle: number; output: [NodeJS.WriteStream, string][] }
-async function runFile(file: string, argv: string[], limit: number): Promise<Result> {
-  const result: Result = { rel: relativeName(file), tests: 0, passed: 0, failed: 0, skips: [], fullOnly: 0, broken: false, seconds: 0, idle: 1, output: [] };
-  const began = performance.now(), before = clocks(), say = (text: string, stream: NodeJS.WriteStream = process.stdout): void => { result.output.push([stream, text]); };
+interface Result { rel: string; tests: number; passed: number; failed: number; skips: string[]; fullOnly: number; broken: boolean; seconds: number; idle: number }
+type Say = (text: string, stream?: NodeJS.WriteStream) => void;
+async function runFile(file: string, argv: string[], limit: number, say: Say): Promise<Result> {
+  const result: Result = { rel: relativeName(file), tests: 0, passed: 0, failed: 0, skips: [], fullOnly: 0, broken: false, seconds: 0, idle: 1 };
+  const began = performance.now(), before = clocks();
   const events = run({ files: [file], cwd: ROOT, concurrency: 1, isolation: 'process', execArgv: ['--import', pathToFileURL(join(ROOT, 'server', 'module_names.ts')).href], argv, timeout: Math.max(limit * 3, 180) * 1000 }) as AsyncIterable<TestEvent>;
   for await (const { type, data } of events) {
     if (type === 'test:stdout') say(data.message);
@@ -147,16 +148,21 @@ async function main(): Promise<void> {
   }
   process.setMaxListeners(process.getMaxListeners() + jobs);
   const began = performance.now(), argv = [...(kernel ? ['--require-step-kernel'] : []), ...(asked.full ? ['--full'] : [])];
-  const results: Result[] = [];
-  let next = 0, printed = 0;
+  const results: Result[] = [], waiting = ordered.map((): [string, NodeJS.WriteStream][] => []);
+  let next = 0, printed = -1;
+  const turn = (at: number): void => {
+    printed = at;
+    const rel = relativeName(ordered[at] ?? '');
+    if (at < ordered.length) console.log(`\n# ${rel}${at >= beside ? `\n  runs alone: ${alone[rel] ?? ''}` : ''}`);
+    for (const [text, stream] of waiting[at]?.splice(0) ?? []) stream.write(text);
+    if (results[at]) turn(at + 1);
+  };
+  turn(0);
   const work = async (until: number): Promise<void> => {
     for (let at = next++; at < until; at = next++) {
       const file = ordered[at] as string;
-      results[at] = await runFile(file, argv, limitOf(relativeName(file)));
-      for (let result = results[printed]; result; result = results[++printed]) {
-        console.log(`\n# ${result.rel}${printed >= beside ? `\n  runs alone: ${alone[result.rel] ?? ''}` : ''}`);
-        for (const [stream, text] of result.output) stream.write(text);
-      }
+      results[at] = await runFile(file, argv, limitOf(relativeName(file)), (text, stream = process.stdout) => { if (at === printed) stream.write(text); else waiting[at]?.push([text, stream]); });
+      if (at === printed) turn(at + 1);
     }
   };
   await Promise.all(Array.from({ length: Math.min(jobs, beside) }, () => work(beside)));

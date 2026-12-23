@@ -47,15 +47,19 @@ async function withFixtureProject<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
-async function runMode(mode: string): Promise<[number, string[][]]> {
+const SHA = 'b'.repeat(64);
+async function runMode(mode: string, receipts: Record<string, unknown> = {}, smoke = async (): Promise<boolean> => true): Promise<[number, string[][]]> {
   const commands: string[][] = [];
   const capture = (label: string, command: string[]): check.CheckRow => {
     commands.push(command);
+    const made = command.includes('pipeline/package_builder_deploy.ts') ? { verification: { ok: true }, artifact: { manifestSha256: SHA }, ...receipts['package'] as object }
+      : command.includes('scripts/check-builder-journey.ts') ? { ok: true, manifestSha256: SHA, ...receipts['browser'] as object } : null;
+    if (made && command.includes('--report')) fs.writeFileSync(argument(command, '--report'), JSON.stringify(made));
     // ESLint finds nothing: an empty report, and the exit code a clean run gives.
     if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
     return { label, command, ok: true, returnCode: 0, output: '' };
   };
-  const status = await withFixtureProject(() => withHooks({ run: capture, httpSmoke: async () => true },
+  const status = await withFixtureProject(() => withHooks({ run: capture, httpSmoke: smoke },
     () => check.main([mode, '--node', 'fixture-node'])));
   return [status, commands];
 }
@@ -77,6 +81,27 @@ test('full gate runs the JavaScript tests once, without a duplicate lifecycle', 
   assert.equal(argument(journeys[0] ?? [], '--bundle'), argument(packaged, '--out'));
   assert.deepEqual((journeys[0] ?? []).slice(1, 2 + check.journeyRendererArgs().length),
     ['scripts/check-builder-journey.ts', ...check.journeyRendererArgs()]);
+});
+
+test('the full gate fails when the browser journey does not prove the package that was made', async () => {
+  for (const receipts of [{ package: { verification: { ok: false } } }, { package: { artifact: {} } }, { browser: { ok: false } }, { browser: { manifestSha256: 'd'.repeat(64) } }]) {
+    assert.equal((await runMode('--full', receipts))[0], 1, JSON.stringify(receipts));
+  }
+});
+
+test('a row that throws is a failed row, and every other row still ends', async () => {
+  const [status, commands] = await runMode('--quick', {}, () => Promise.reject(new Error('the smoke broke')));
+  assert.equal(status, 1);
+  assert.ok(commands.some(command => command.includes('scripts/garden.ts')));
+});
+
+test('a command that ends is not held by a program it left running', async () => {
+  const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-check-left-')), 'pid');
+  const leave = `const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true }); child.unref(); require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); console.log('done');`;
+  const result = await withHooks({}, () => check.run('leaves one behind', [process.execPath, '-e', leave]));
+  process.kill(Number(fs.readFileSync(pidFile, 'utf8')));
+  fs.rmSync(path.dirname(pidFile), { recursive: true, force: true });
+  assert.deepEqual([result.ok, result.output], [true, 'done\n']);
 });
 
 test('the journey renders on Mesa llvmpipe wherever Linux has Mesa EGL', () => {

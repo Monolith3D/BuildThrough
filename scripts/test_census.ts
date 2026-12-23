@@ -134,7 +134,27 @@ async function judge(root: string, file: string, cases: string[], timeoutMs: num
   return cases.map(name => ({ name, status: alone.get(name) ?? 'fail', kill: kills.get(name) ?? null, pool: pools.get(name)?.length ?? 0 }));
 }
 
-export async function census(root: string, out: string, files: readonly string[], jobs: number, sample: number): Promise<void> {
+function copyOf(root: string): { top: string; root: string } {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-census-copy-')), git = (...args: string[]): string => gitText(args, { cwd: root }).trim(), copy = path.join(top, git('rev-parse', '--show-prefix'));
+  for (const file of git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(name => name && fs.existsSync(path.join(root, name)))) {
+    fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
+    fs.copyFileSync(path.join(root, file), path.join(copy, file));
+  }
+  fs.symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');
+  fs.writeFileSync(path.join(top, '.git'), `gitdir: ${git('rev-parse', '--absolute-git-dir')}\n`);
+  return { top, root: fs.realpathSync(copy) };
+}
+
+export async function census(checkout: string, out: string, files: readonly string[], jobs: number, sample: number): Promise<void> {
+  const { top, root } = copyOf(checkout), remove = (): void => { fs.rmSync(top, { recursive: true, force: true }); };
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => {
+    remove();
+    process.exit(130);
+  });
+  try { await censusOf(root, out, files, jobs, sample); } finally { remove(); }
+}
+
+async function censusOf(root: string, out: string, files: readonly string[], jobs: number, sample: number): Promise<void> {
   const began = Date.now(), log = (text: string): void => { console.log(`[${((Date.now() - began) / 60000).toFixed(1)} min] ${text}`); };
   const faults = new Map<string, Fault>(), covering = new Map<string, string[]>(), whole = new Map<string, Run>();
   const timeoutOf = (file: string): number => Math.max(20_000, (whole.get(file)?.ms ?? 0) * 4), byName = (a: { file: string; name: string }, b: { file: string; name: string }): number => a.file.localeCompare(b.file) || a.name.localeCompare(b.name);

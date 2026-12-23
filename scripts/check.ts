@@ -31,17 +31,17 @@ async function withTempDir<T>(prefix: string, body: (dir: string) => Promise<T>)
 
 export async function run(label: string, command: string[], options: { cwd?: string; verdict?: boolean; env?: NodeJS.ProcessEnv } = {}): Promise<CheckRow> {
   print(`\n[${label}]`);
-  const [executable, ...args] = command as [string, ...string[]], shown: Buffer[] = [];
-  const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk: Buffer) => shown.push(chunk));
-  const returnCode = await new Promise<number>(resolve => {
-    child.once('error', error => {
-      shown.push(Buffer.from(`could not start ${executable}: ${error.message}`));
-      resolve(-1);
-    });
-    child.once('close', (status, signal) => { resolve(status ?? (signal && !WINDOWS ? -(os.constants.signals[signal] ?? 1) : 1)); });
+  const [executable, ...args] = command as [string, ...string[]];
+  const { returnCode, output } = await withTempDir('builder-check-output-', async holder => {
+    const file = path.join(holder, 'output.txt'), fd = fs.openSync(file, 'w');
+    try {
+      const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['inherit', fd, fd], windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
+      return await new Promise<{ returnCode: number; output: string }>(resolve => {
+        child.once('error', error => { resolve({ returnCode: -1, output: `could not start ${executable}: ${error.message}` }); });
+        child.once('exit', (status, signal) => { resolve({ returnCode: status ?? (signal && !WINDOWS ? -(os.constants.signals[signal] ?? 1) : 1), output: normalizeNewlines(fs.readFileSync(file, 'utf8')) }); });
+      });
+    } finally { fs.closeSync(fd); }
   });
-  const output = normalizeNewlines(Buffer.concat(shown).toString('utf8'));
   if (output) print(output.trimEnd());
   if (options.verdict ?? true) print(returnCode === 0 ? 'PASS' : `FAIL (${returnCode})`);
   return { label, command, ok: returnCode === 0, returnCode, output };
@@ -62,7 +62,7 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
       cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: path.join(holder, 'project-revisions') },
     });
     let log = '';
-    const ended = new Promise<string>(resolve => child.once('close', code => { resolve(`the server ended with ${String(code)}`); }).once('error', error => { resolve(error.message); }));
+    const ended = new Promise<string>(resolve => child.once('exit', code => { resolve(`the server ended with ${String(code)}`); }).once('error', error => { resolve(error.message); }));
     const ready = new Promise<string>(resolve => {
       for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk: Buffer) => { if ((log += chunk.toString('utf8')).includes('  open    http')) resolve(''); });
       AbortSignal.timeout(60_000).addEventListener('abort', () => { resolve('the server did not start in 60 s'); });
@@ -86,7 +86,10 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
       return false;
     } finally {
       child.kill();
+      const force = setTimeout(() => child.kill('SIGKILL'), 5000);
       await ended;
+      clearTimeout(force);
+      for (const stream of [child.stdout, child.stderr]) stream.destroy();
     }
   });
 }
@@ -196,14 +199,18 @@ export const hooks = {
 
 type Step = () => CheckRow | Promise<CheckRow>;
 async function runBeside(steps: readonly Step[]): Promise<CheckRow[]> {
-  const pending = steps.map(step => block.run([], async (): Promise<[CheckRow, string[]]> => [await step(), block.getStore() ?? []])), rows: CheckRow[] = [];
-  try {
-    for (const row of pending) {
-      const [result, lines] = await row;
-      for (const line of lines) hooks.print(line);
-      rows.push(result);
+  const pending = steps.map(step => block.run([], async (): Promise<[CheckRow, string[]]> => {
+    const lines = block.getStore() ?? [];
+    try { return [await step(), lines]; } catch (error) {
+      print(`FAIL: ${errorText(error)}`);
+      return [{ label: /^\n\[(.*)\]/.exec(lines[0] ?? '')?.[1] ?? 'a check', ok: false }, lines];
     }
-  } finally { await Promise.allSettled(pending); }
+  })), rows: CheckRow[] = [];
+  for (const row of pending) {
+    const [result, lines] = await row;
+    for (const line of lines) hooks.print(line);
+    rows.push(result);
+  }
   return rows;
 }
 
@@ -223,8 +230,15 @@ function packageSteps(node: string, full: boolean, site: string | null, temporar
       print(`\n[${label}]\nnot run: the checkout ships no project (name project folders in BUILDER_PROJECTS)`);
       return { label, ok: true };
     }
-    const packaged = await hooks.run(label, [node, 'pipeline/package_builder_deploy.ts', '--out', out, ...beside.flatMap(folder => ['--projects', folder]), ...(full ? [] : ['--dataset', chosen, '--settings', settingsFile])]);
-    return full && packaged.ok ? hooks.run('Generated Builder browser journey', [node, 'scripts/check-builder-journey.ts', ...journeyRendererArgs(), '--bundle', out, '--report', path.join(temporary, 'browser.json'), '--artifacts', path.join(temporary, 'browser')]) : packaged;
+    const receipt = (name: string): string => path.join(temporary, `${name}.json`), journey = 'Generated Builder browser journey';
+    const packaged = await hooks.run(label, [node, 'pipeline/package_builder_deploy.ts', '--out', out, ...(full ? ['--report', receipt('package')] : []), ...beside.flatMap(folder => ['--projects', folder]), ...(full ? [] : ['--dataset', chosen, '--settings', settingsFile])]);
+    if (!full || !packaged.ok) return packaged;
+    const travelled = await hooks.run(journey, [node, 'scripts/check-builder-journey.ts', ...journeyRendererArgs(), '--bundle', out, '--report', receipt('browser'), '--artifacts', path.join(temporary, 'browser')]);
+    if (!travelled.ok) return travelled;
+    const made = JSON.parse(fs.readFileSync(receipt('package'), 'utf8')) as { verification?: { ok?: boolean }; artifact?: { manifestSha256?: string } };
+    const seen = JSON.parse(fs.readFileSync(receipt('browser'), 'utf8')) as { ok?: boolean; manifestSha256?: string }, sha = made.artifact?.manifestSha256;
+    if (made.verification?.ok !== true || seen.ok !== true || !sha || seen.manifestSha256 !== sha) throw new Error('the browser journey does not prove the package that was made');
+    return travelled;
   };
 }
 
@@ -241,7 +255,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--lower-lint-baseline', { action: 'store_true', help: 'lower scripts/eslint-baseline.json to a fresh ESLint run, and nothing else' });
   const args = parser.parse(argv);
   const text = (name: string): string | null => typeof args[name] === 'string' && args[name] ? args[name] : null, list = (name: string): string[] => (args[name] as string[] | null) ?? [];
-  const full = Boolean(args['full']), affected = text('affected'), lower = Boolean(args['lower_lint_baseline']), site = text('site') && path.resolve(String(text('site')));
+  const full = Boolean(args['full']), affected = typeof args['affected'] === 'string' ? args['affected'] : null, lower = Boolean(args['lower_lint_baseline']), site = text('site') && path.resolve(String(text('site')));
   const usageError = (message: string): number => {
     process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${message}\n`);
     return 2;

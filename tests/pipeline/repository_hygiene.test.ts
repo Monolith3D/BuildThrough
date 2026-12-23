@@ -207,6 +207,24 @@ test('a text file that is not UTF-8 is still scanned, staged or in the tree', ()
   }
 });
 
+test('a file that is not UTF-8, a link and a missing policy file are refused, and a link that leads nowhere stops nothing', () => {
+  const { root, git } = hygieneRepo('builder-repository-odd-');
+  try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.writeFileSync(path.join(root, 'scripts', 'a.py'), Buffer.concat([Buffer.from('# '), Buffer.from([0xe9]), Buffer.from('\nx = 1\n')]));
+    fs.symlinkSync('loop.ts', path.join(root, 'scripts', 'loop.ts'));
+    git('add', 'scripts');
+    git('update-index', '--add', '--cacheinfo', `160000,${'a'.repeat(40)},assets/monolith-ui-primitives.css`);
+    const staged = repository.stagedProblems(root).problems, tree = repository.treeProblems(root).problems;
+    for (const problems of [staged, tree]) for (const expected of ['text file is not UTF-8: scripts/a.py', 'link present: scripts/loop.ts', 'missing required file: .gitattributes', 'missing required file: .gitignore']) {
+      assert.ok(problems.includes(expected), `${expected}: ${JSON.stringify(problems)}`);
+    }
+    assert.ok(staged.includes('link present: assets/monolith-ui-primitives.css'), 'a folder of another repository is no file of this one');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a text file too large to scan is reported, never passed', () => {
   const { root, git } = hygieneRepo('builder-repository-large-');
   try {
