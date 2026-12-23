@@ -6,7 +6,8 @@ import { must } from '../../server/checked.ts';
 import { type Problem, STACK_SPREAD_MM } from '../../server/joins/model.ts';
 import type { SampleModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { bare, blocking, design, type Json, modelOf, type Part, pageOf, planOf, played, sampleOf, shapeProblems, went } from './joins_boxes.support.ts';
+import { bare, blocking, box, design, type Json, modelOf, type Part, pageOf, place, planOf, played, sampleOf, shapeProblems, went } from './joins_boxes.support.ts';
+import { standsOf } from './opened_guide.support.ts';
 
 type Bounds = [id: string, name: string, min: Vec3, max: Vec3];
 const mid = (a: Vec3, b: Vec3): Vec3 => a.map((v, i) => (v + (b[i] ?? 0)) / 2) as Vec3;
@@ -36,6 +37,14 @@ test('parts load along an authored axis one behind the other, and only a last sc
       assert.deepEqual([op.movers, op.start.offset[2], to], [[id], waits, [0, 0, 0]], 'checked where the reader sees it wait');
     });
   }
+});
+
+test('a stack loaded onto a unit that was turned waits and lands where that unit lies', () => {
+  const project = design([box('body', 'Body', 0, 0, [40, 40, 10]), { ...box('pin', 'Pin', 10, 10, [4, 4, 10]), head: [0, 0, 1] }, box('washer', 'Washer', -10, 10, [8, 8, 2]), { ...box('screw', 'M3x12 SHCS', -10, 16, [4, 4, 10]), head: [0, 0, 1] }]), unit = ['Body', 'Pin'].map(name => ({ name }));
+  const turn = (id: string, base: string, axis: string, through: string): Json => ({ id, verb: 'actuate', chapter: 'Unit', base: { result: base }, parts: unit, motion: { kind: 'hinge', axis, through: { name: through }, angle: 90 } });
+  const guide = played(modelOf(project, [{ id: 'start', chapter: 'Unit', base: { part: { name: 'Body' } }, inputs: [{ part: { name: 'Pin' }, how: place('+z', 20) }] }, turn('over', 'start', '+x', 'Body'), turn('round', 'over', '+z', 'Pin'),
+    { id: 'load', chapter: 'Unit', base: { result: 'round' }, inputs: [{ stack: [{ name: 'Washer' }, { name: 'M3x12 SHCS' }], how: { kind: 'stack', dir: '+z', distance: 25 } }] }, { id: 'look', verb: 'inspect', chapter: 'Unit', base: { result: 'load' }, parts: [{ name: 'Body' }] }]));
+  for (const id of ['washer', 'screw']) assert.deepEqual(standsOf(pageOf(guide, 'js_load'), `occ|${id}`)[1], standsOf(pageOf(guide, 'js_look'), `occ|${id}`)[0], id);
 });
 
 test('a stack takes the parts of a name that sit on its carrier, in turn along it, and a side keeps one end', () => {

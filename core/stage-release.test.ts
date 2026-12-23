@@ -55,6 +55,18 @@ test('a site knows from the parts of the open build that more is to come', ()=>{
   setModel('BUILD', null);
 });
 
+test('a drawn thing of a stage to come counts in the builds whose matrix has it', ()=>{
+  setSettings('BUILDER_SETTINGS', normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null, unreleasedParts:{alpha:['belt|wide']}}));
+  setModel('registry', new Map(registryEntries([['occ|a',{meshes:[]}]])));
+  const guide=guideOf([{stage:'Frame',id:'f1',shows:['occ|a']}]);
+  for(const [out,more] of [[[],true],[['belt|wide'],false]] as const){
+    setModel('BUILD', partialBuild({out:new Set(out)}));
+    openTestGuide(guide);
+    assert.equal(currentStageReleaseView('alpha').comingSoon, more);
+  }
+  setModel('BUILD', null);
+});
+
 test('a local Builder shows every stage', ()=>{
   const saved=globalThis.location;
   try{

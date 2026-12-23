@@ -1,5 +1,5 @@
 import { matrixTabs } from './build-lanes.js';
-import { hasPart, type Build, type BuildProject } from './build-projects.js';
+import { hasPart, leftOut, type Build, type BuildProject } from './build-projects.js';
 import { BuildGuide, type Guide } from './guide.js';
 import { publishedParts } from './guide-lists.js';
 import type { BuilderRegistryEntry } from './state.js';
@@ -20,7 +20,7 @@ export function hiddenParts(build: Build, project: BuildProject, parts: readonly
   };
   for (const part of parts) if (part.occId) { const key = occurrenceRegistryKey(part.occId); judge(part.occId, key, !has(key, part)); }
   if (guide) {
-    const open = new BuildGuide(guide, { config, has: () => true });
+    const out = leftOut(build, project), open = new BuildGuide(guide, { config, has: key => !out.has(key) });
     for (const { key } of guide.drawn) judge(key, key, !open.holds(key));
   }
   return { outOfBuild, hidden };

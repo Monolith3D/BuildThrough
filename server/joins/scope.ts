@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { affectedCamerasOf, cameraEditedJoins } from '../frames/camera_contract.ts';
-import { type Graph, type How, type Join, type Motion, type Selector, baseRefs, cameraOf, globMatch, isRest, literalOf, refuse } from './model.ts';
+import { type Graph, type How, type Join, type Motion, type Selector, baseRefs, cameraOf, isRest, literalOf, presentationOf, refuse } from './model.ts';
 import { type Project, type Sample, guideSamples } from './project.ts';
 import { type GraphModel, resolveSelector, structure } from './resolve.ts';
 import { storePaths } from './store.ts';
@@ -78,8 +78,6 @@ const someIn = <T>(iter: Iterable<T>, pred: (v: T) => boolean): boolean => {
   for (const v of iter) if (pred(v)) return true;
   return false;
 };
-const whenMatches = (when: Record<string, string[]>, params: Record<string, unknown>): boolean =>
-  Object.entries(when).every(([axis, values]) => values.some(v => globMatch(v, String(params[axis] ?? ''))));
 const sampleOccs = function*(s: Sample): Generator<string> {
   yield* s.occIds;
   if (s.narration) yield* s.narration.keys();
@@ -669,6 +667,11 @@ export function computeSpatialScope(
     }
     for (const users of viewUsers.values()) if (someIn(users, linkedIn)) for (const id of users) if (link(id)) grew = true;
   }
+  const pagesOf = (id: string): string[] => {
+    const out: string[] = [], next = (join: string): string | undefined => byIdAfter.get(join)?.verb === 'actuate' ? presentationOf(resolvedAfter, join).continues : undefined;
+    for (let page = next(id); page && !out.includes(page); page = next(page)) out.push(page);
+    return out;
+  };
   const impactedJoins = new Set<string>([...graphJoins, ...spatialJoins]);
   const sigOccs = new Set<string>(changedParts);
   const addJoinFocus = (id: string): void => {
@@ -677,7 +680,7 @@ export function computeSpatialScope(
   };
   for (const id of graphJoins) {
     for (const p of ownPartsOf(id)) sigOccs.add(p);
-    for (const p of joinDirectParts.get(id) ?? []) sigOccs.add(p);
+    for (const own of [id, ...pagesOf(id)]) for (const p of joinDirectParts.get(own) ?? []) sigOccs.add(p);
     addJoinFocus(id);
   }
   for (const id of linkedJoins) addJoinFocus(id);
@@ -697,19 +700,11 @@ export function computeSpatialScope(
   const nearbyOccs = [...sigOccs].sort();
 
   const impactedJoinObjs = resolvedAfter.joins.filter(j => impactedJoins.has(j.id) || (presentationOnly && linkedJoins.has(j.id)));
-  const joinWhens = (j: Join): Record<string, string[]>[] => [...(j.motion?.when ? [j.motion.when] : []), ...(j.operations?.flatMap(o => o.when ? [o.when] : []) ?? [])];
-  const whenGuards = impactedJoinObjs.flatMap(joinWhens);
   const contextAxes = new Set<string>();
-  for (const j of resolvedAfter.joins) if (graphJoins.has(j.id)) {
-    for (const axis of Object.keys(j.context?.buildCells ?? {})) contextAxes.add(axis);
-    if (j.context?.generator || j.verb === 'smart') for (const axis of project.space.axes) contextAxes.add(axis.id);
-  }
+  for (const j of resolvedAfter.joins) if (graphJoins.has(j.id) && (j.context?.generator || j.verb === 'smart')) for (const axis of project.space.axes) contextAxes.add(axis.id);
   const extraAxes = [...contextAxes].sort();
   const candidates = !seeds.size && newSamples.size ? allSamples.filter(s => newSamples.has(s.key))
-    : allSamples.filter(s => newSamples.has(s.key) || someIn(changedParts, p => hasOcc(s, p)) || impactedJoinObjs.some(j => {
-      const guards = joinWhens(j);
-      return (!guards.length || guards.some(w => whenMatches(w, s.params))) && someIn(joinDirectParts.get(j.id) ?? [], p => hasOcc(s, p));
-    }));
+    : allSamples.filter(s => newSamples.has(s.key) || someIn(changedParts, p => hasOcc(s, p)) || impactedJoinObjs.some(j => someIn(joinDirectParts.get(j.id) ?? [], p => hasOcc(s, p))));
   const pool = candidates.length ? candidates : allSamples.slice(0, 1);
   const bySig = new Map<string, Sample>();
   const preferred = new Set(project.checkSamples.values());
@@ -719,7 +714,7 @@ export function computeSpatialScope(
       const seat = s.seat(id), base = project.occ.get(id);
       partsSig.push(seat === base ? id : `${id}@${seat ? JSON.stringify(seat.world) : 'none'}`);
     }
-    const sig = `${whenGuards.map(w => whenMatches(w, s.params) ? '1' : '0').join('')}|${extraAxes.map(a => `${a}=${String(s.params[a] ?? '')}`).join(',')}|${partsSig.join(',')}`;
+    const sig = `${extraAxes.map(a => `${a}=${String(s.params[a] ?? '')}`).join(',')}|${partsSig.join(',')}`;
     if (!bySig.has(sig)) bySig.set(sig, s);
   }
   const impactedSamples = [...bySig.values()];
@@ -740,17 +735,14 @@ export function computeSpatialScope(
     }
   }
   for (const id of linkedJoins) impactedJoins.add(id);
-  const activates = (s: Sample, j: Join, parts: ReadonlySet<string>): boolean => {
-    const guards = joinWhens(j);
-    return (!guards.length || guards.some(w => whenMatches(w, s.params))) && someIn(parts, p => hasOcc(s, p));
-  };
   for (const id of impactedJoins) {
     const j = byIdAfter.get(id);
     if (!j || isRest(j)) continue;
     const parts = unitPartsOf(id);
     if (!parts.size) return full('join-activation-unknown');
-    if (impactedSamples.some(s => activates(s, j, parts))) continue;
-    const active = allSamples.filter(s => activates(s, j, parts));
+    const needs = [parts, ...pagesOf(id).map(page => joinDirectParts.get(page) ?? parts)], plays = (s: Sample): boolean => needs.every(own => someIn(own, p => hasOcc(s, p)));
+    if (impactedSamples.some(plays)) continue;
+    const active = allSamples.filter(plays);
     const pick = active.find(s => preferred.has(s)) ?? active[0];
     if (pick && !kept.has(pick.key)) {
       kept.add(pick.key);

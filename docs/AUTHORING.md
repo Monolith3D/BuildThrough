@@ -82,9 +82,9 @@ Plan backwards: the first removal is the last step. Insert deeper removals earli
 
 ## What a guide file holds
 
-`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them:
+`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them. What the guide draws itself is picked there too: a row lists it in `smartObjects` by its name in the guide (`belt|<join id>`), a stand-in scene as `asset|<descriptor>`.
 
-- **`parts`**: every part once. One with choices (`need`, `out`) is only in the builds they allow.
+- **`parts`**: every part once. A part that plays differently for some choices (`need`, `out`) is there once for each.
 - **`lists`**: groups of parts by position, which everything else points at. `[4, -2]` is 4, 5, 6.
 - **`pages`**: the steps. `shows` lies on the table, `lay` says where a part lies away from its place, `moves` what goes
   where and when, `view` is the camera. A page plays in every build that has a part it is about.

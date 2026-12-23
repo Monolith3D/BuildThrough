@@ -6,12 +6,12 @@ import type { Browser, CDPSession } from 'playwright';
 import { BUILDER_ROOT, familyLabel, type Project, type Sample } from './project.ts';
 import { Refused, continuationOwner, refuse, type Graph, type Problem } from './model.ts';
 import type { Guide } from '../../core/guide.ts';
-import { readList } from '../../core/guide-lists.ts';
 import { launchFrameBrowser, openFramePage } from '../frames/browser.ts';
 import { RENDER_TTL_MS, cameraVerdict, pruneRenderRoot, type CameraVerdictExpected, type CameraVerdictStepInput } from '../frames/camera_contract.ts';
 import { REFERENCE_SHOT_SIZE, roleTint, shotModeFields } from '../frames/shot_frame.ts';
 export { RENDER_TTL_MS, pruneRenderRoot };
 import type { Cdp } from '../frames/builder_step_shots.ts';
+import { openBuild } from './camera_check.ts';
 import { cameraData } from './camera_data.ts';
 import type { Compiled } from './build.ts';
 import { errMsg, sha256 } from './util.ts';
@@ -266,8 +266,8 @@ function stepsToShoot(project: Project, id: string, built: Compiled): { steps: R
   return { steps, samples, ...(samples.length ? {} : { leftOut: { code: 'NO_RENDER_SAMPLE', join: id, message: 'no family reference sample plays this join' } }) };
 }
 
-const pageAt = ({ made: { guide } }: Compiled, key: string): number => guide.pages.findIndex(page => page.id === key);
-function chainOf(built: Compiled, key: string): Guide['pages'] {
+const pageAt = ({ made: { guide } }: Pick<Compiled, 'made'>, key: string): number => guide.pages.findIndex(page => page.id === key);
+function chainOf(built: Pick<Compiled, 'made'>, key: string): Guide['pages'] {
   const { pages } = built.made.guide, at = pageAt(built, key);
   let first = at, last = at;
   while (first > 0 && pages[first]?.follows && pages[first - 1]?.stage === pages[at]?.stage) first--;
@@ -278,9 +278,9 @@ function displayedRow(built: Compiled, step: ReaderStep, sample: string): Reader
   const heads = new Map(built.made.steps.map(s => [s.key, s]));
   return chainOf(built, step.key).map(page => heads.get(page.id)).find(head => head?.samples.includes(sample)) ?? step;
 }
-function moversOf(built: Compiled, key: string, sample: string): string[] {
-  const { guide, builds } = built.made, plays = new Set(builds.find(build => build.sample === sample)?.pages.map(at => guide.pages[at]?.id));
-  return chainOf(built, key).filter(page => plays.has(page.id)).flatMap(page => readList(guide.lists[page.moving] ?? []).map(at => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; }));
+export function moversOf(built: Pick<Compiled, 'made' | 'checked'>, key: string, sample: string): string[] {
+  const build = built.checked.model.samples.find(own => own.sample.label === sample), open = build && openBuild(built.made.guide, build);
+  return open ? chainOf(built, key).flatMap(page => open.find(page.id)?.moving ?? []) : [];
 }
 
 async function served(project: Project, built: Compiled): Promise<{ r: Runtime; hash: string }> {

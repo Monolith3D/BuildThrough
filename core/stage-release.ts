@@ -4,7 +4,7 @@ import { MODEL_STATE } from './state-model.js';
 import { asRecord } from './doc-check.js';
 import { currentProjectKey } from './state-project.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
-import { inBuild } from './in-build.js';
+import { buildHas, partsOf } from './in-build.js';
 import { cellsSelected } from './matrix-selection-domain.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import type { Guide } from './guide.js';
@@ -26,8 +26,8 @@ export function stageReleaseView(settings: unknown, projectKey: string, stages: 
 }
 
 function inOpenBuild(part: Unreleased): boolean {
-  const [key, cells] = typeof part === 'string' ? [part] : part, modelled = key.startsWith('occ|');
-  return (!modelled || (MODEL_STATE.registry.has(key) && inBuild(key))) && (!cells || cellsSelected(cells, MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}));
+  const [key, cells] = typeof part === 'string' ? [part] : part;
+  return partsOf(MODEL_STATE.registry, own => buildHas(MODEL_STATE.BUILD, own))(key) && (!cells || cellsSelected(cells, MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}));
 }
 
 const NOTHING: StageReleaseView = Object.freeze({ hidden: new Set<string>(), comingSoon: false });

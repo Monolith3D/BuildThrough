@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { type Cells, type DrawnThing, GUIDE_FORMAT, type Guide, type GuideCart, type GuideCopy, type GuidePage, type PageLay, type PageMove, type PageSet } from '../../core/guide.ts';
+import { type DrawnThing, GUIDE_FORMAT, type Guide, type GuideCart, type GuideCopy, type GuidePage, type PageLay, type PageMove, type PageSet } from '../../core/guide.ts';
 import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
+import { readList } from '../../core/guide-lists.ts';
 import { contextGenerator } from '../../core/project-plugins.js';
 import { descriptorFields } from '../../core/smart-descriptor.js';
 import '../builder_contexts.ts';
@@ -71,7 +71,6 @@ class Compiler {
   readonly byId: Map<string, Join>;
   readonly stages: Stage[];
   readonly drawn = new Map<string, { thing: DrawnThing; sets?: string; from?: string }>();
-  readonly given = new Map<string, Cells>();
   readonly tools: ReadonlySet<string>;
   readonly patterns: CopyPattern[][];
   readonly book: PartBook;
@@ -103,7 +102,7 @@ class Compiler {
     this.faces = groundFacesOf(model);
     this.listDrawn();
     this.tools = new Set(this.samples.flatMap(({ nodes }) => [...nodes.values()].flatMap(({ join, instances }) => join.verb === 'tool' ? instances.flatMap(unit => unit.arrivals.flatMap(({ occ }) => occ.filter(isStandIn))) : [])));
-    this.book = new PartBook(this.samples.map(sm => this.foldedBuild(sm)), this.table, keyOf, key => this.given.get(key), (one, other) => { this.alike(Math.min(one, other), Math.max(one, other)); });
+    this.book = new PartBook(this.samples.map(sm => this.foldedBuild(sm)), this.table, keyOf, (one, other) => { this.alike(Math.min(one, other), Math.max(one, other)); });
     this.builds = this.buildPages();
   }
 
@@ -112,23 +111,17 @@ class Compiler {
   plansOf(step: string): (Beat[] | undefined)[] { return this.samples.map(sm => sm.states.get(step)?.plan); }
 
   private listDrawn(): void {
-    const { model, scenes } = this, table = smartDescriptors(model.project);
-    const add = (thing: Omit<DrawnThing, 'initialState'>, state: string, cells: Cells | undefined, more: { sets?: string; from?: string } = {}): void => {
-      const all = { ...descriptorFields(table, thing.descriptor)?.buildCells as Cells | undefined, ...cells };
-      if (Object.keys(all).length) this.given.set(thing.key, all);
-      this.drawn.set(thing.key, { thing: { ...thing, initialState: state }, ...more });
-    };
+    const { model, scenes } = this;
+    const add = (thing: Omit<DrawnThing, 'initialState'>, state: string, more: { sets?: string; from?: string } = {}): void => { this.drawn.set(thing.key, { thing: { ...thing, initialState: state }, ...more }); };
     for (const join of model.graph.joins) if (join.verb === 'smart') {
       const kind = String(smartDescriptor(model.project, join.descriptor ?? '')?.kind ?? 'smart'), key = smartTarget(kind, join.id);
       this.states.set(join.id, join.initial ?? '');
-      if (scenes.smart.has(key)) add({ key, id: join.id, kind, descriptor: join.descriptor ?? '' }, join.initial ?? '', undefined, { sets: join.id });
+      if (scenes.smart.has(key)) add({ key, id: join.id, kind, descriptor: join.descriptor ?? '' }, join.initial ?? '', { sets: join.id });
     }
     for (const step of model.steps) for (const sm of this.samples) for (const p of sm.states.get(step.key)?.active ? sm.states.get(step.key)?.context?.participants ?? [] : []) if (p.kind === 'smart' && !this.drawn.has(p.target)) {
-      add({ key: p.target, id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration' }, '', this.byId.get(step.join)?.context?.buildCells, { from: p.source });
+      add({ key: p.target, id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration' }, '', { from: p.source });
     }
-    for (const thing of generatedContexts(model, this.samples)) add(thing.thing, thing.thing.initialState, thing.cells);
-    for (const id of Object.keys(table)) { const { kind, buildCells } = descriptorFields(table, id) ?? {}; if (kind === 'asset' && buildCells) for (const occ of model.project.occ.keys()) if (occ.startsWith(`occ_narr_${id}_`)) this.given.set(keyOf(occ), buildCells as Cells); }
-    for (const pattern of this.patterns.flat()) if (pattern.buildCells) this.given.set(COPY + pattern.id, pattern.buildCells);
+    for (const thing of generatedContexts(model, this.samples)) add(thing, thing.initialState);
   }
 
   private alike(one: number, other: number): void {
@@ -138,9 +131,9 @@ class Compiler {
 
   private foldedBuild({ sample }: SampleModel): FoldedBuild {
     const config = Object.fromEntries(this.model.project.space.axes.map(({ id }) => [id, String(sample.params[id] ?? '')])), own = this.bits(sample.occIds).addAll(sample.narration?.keys() ?? []);
-    for (const key of this.drawn.keys()) if (cellsSelected(this.given.get(key), config)) own.add(key);
+    for (const key of this.drawn.keys()) if (!sample.without?.has(key)) own.add(key);
     for (const part of this.tools) if (sample.occIds.has(realOf(part)) || !!sample.narration?.has(realOf(part))) own.add(part);
-    for (const pattern of this.patterns.flat()) if (cellsSelected(this.given.get(COPY + pattern.id), config) && [...pattern.sources].some(key => sample.occIds.has(bareOf(key)) || !!sample.narration?.has(bareOf(key)))) own.add(COPY + pattern.id);
+    for (const pattern of this.patterns.flat()) if ([...pattern.sources].some(key => sample.occIds.has(bareOf(key)) || !!sample.narration?.has(bareOf(key)))) own.add(COPY + pattern.id);
     return { config, own: own.freeze() };
   }
 
@@ -167,7 +160,9 @@ class Compiler {
     this.stages.forEach((stage, at) => { this.writeStage(stage, at); });
     const looks = this.lookAt(), pages = this.rows.map(row => row.page);
     this.layCopies(looks);
-    const carts = this.carts(), report = this.report(), hidden = [...model.project.omitted].filter(id => this.samples.some(sm => sm.sample.occIds.has(id) && !sm.owner.has(id)));
+    const carts = this.carts();
+    this.nameCopies(carts);
+    const report = this.report(), hidden = [...model.project.omitted].filter(id => this.samples.some(sm => sm.sample.occIds.has(id) && !sm.owner.has(id)));
     this.lint(looks, report.steps);
     const guide: Guide = {
       format: GUIDE_FORMAT, rev: model.graph.rev, dataset: model.graph.dataset, ...(model.graph.covers ? { covers: model.graph.covers.map(entry => ({ ...entry })) } : {}), parts: book.parts, lists: book.lists, ...(sizes?.shifts.length ? { sizes: { grid: sizes.grid, shifts: sizes.shifts } } : {}), atoms: this.atoms(), hidden: hidden.length ? [{ group: 'grp_omitted_duplicates', of: book.list(hidden) }] : [], carts,
@@ -243,7 +238,8 @@ class Compiler {
       }
       if (!copied && !explicit) addTo(this.heads, join.id, `class${step.cls + 1}:${head}`);
       const id = rowId(step.key, row), lay = this.laysOf(here.map(page => page?.lay), plays), moves = this.moves(here, plays), sets = this.sets(step, row, here, plays), movingList = book.fold(moving, this.everywhere, byKey), actsList = book.fold(acts, this.everywhere, byKey), chained = follows || explicit;
-      const drawn = [...this.drawn.keys()].filter(key => shows.some(own => own?.has(key))).map(key => [book.part(key), stateOf(key, this.rows.length === starts ? was : this.states), stateOf(key, this.states)] as [number, string, string]);
+      const listed = book.fold(shows, plays), nameOf = (part: number): string => { const own = book.parts[part] as Guide['parts'][number]; return typeof own === 'string' ? own : own[0]; };
+      const drawn = readList(book.lists[listed] as number[]).flatMap((part): [number, string, string][] => { const key = nameOf(part); return this.drawn.has(key) ? [[part, stateOf(key, this.rows.length === starts ? was : this.states), stateOf(key, this.states)]] : []; });
       if (this.rows.length === starts) for (const [pattern, own] of lays) this.addCopy(pattern, stage, starts, step, own);
       for (const part of new Set(here.flatMap(own => [...own?.debut ?? []].filter(isStandIn)))) {
         const id = standInPatternId(part), known = this.copies.find(own => own.copy.id === id);
@@ -252,7 +248,7 @@ class Compiler {
       }
       const page: GuidePage = {
         id, stage, title, ...(row === 0 && !copied && text.body ? { text: text.body } : {}), ...(chained ? { follows: true } : {}), ...(looks ? { look: true } : {}),
-        ms: Math.max(BEAT_MS, ...here.flatMap(own => own?.legs.map(leg => leg.start + leg.ms) ?? [])), lead: opens ? 0 : LEAD_MS, shows: book.fold(shows, plays),
+        ms: Math.max(BEAT_MS, ...here.flatMap(own => own?.legs.map(leg => leg.start + leg.ms) ?? [])), lead: opens ? 0 : LEAD_MS, shows: listed,
         ...(lay.length ? { lay } : {}), ...(moves.length ? { moves } : {}), ...(sets.length ? { sets } : {}), moving: movingList, ...(actsList === movingList ? {} : { acts: actsList }), ...(work.some(own => own?.size) ? { work: book.fold(work, this.everywhere) } : {}),
         ...(marked.length ? { marks: marked.map(mark => ({ id: mark.id, of: book.fold(mark.on.map((own, b) => plays(b) ? own : undefined), plays, byKey), ...(mark.faces.length ? { faces: mark.faces } : {}) })) } : {}), ...(drawn.length ? { drawn } : {}),
       };
@@ -351,7 +347,7 @@ class Compiler {
     for (const p of problems) (p.warning ? this.warnings : this.errors).push(p);
     this.rows.forEach((row, i) => {
       const before = this.rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined;
-      if (row.keepsView && !row.follows && before?.z !== undefined) { const { z: _z, ...view } = before, look = looks[i] as RowLook; Object.assign(look, { view, own: true, from: { ...look.from, zoom: { from: 'copies', step: row.id } } }); const next = looks[i + 1]; if (next && this.rows[i + 1]?.stage === row.stage && !next.own) { next.view = before; next.own = true; } }
+      if (row.keepsView && !row.follows && before?.z !== undefined) { const { z: _z, ...view } = before, look = looks[i] as RowLook; Object.assign(look, { view, own: true, from: { ...look.from, zoom: { from: 'copies', step: row.id } } }); const next = looks[i + 1]; if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; } }
     });
     let carried: string[] | undefined, aim: CameraSource = { from: 'everything', step: null };
     this.rows.forEach((row, i) => {
@@ -385,6 +381,15 @@ class Compiler {
       }
       const by = this.book.apart(this.samples.map(({ sample }) => this.sizes?.copy(sample, pattern, turn) ?? undefined)).filter(({ value }) => value.some(shift => shift !== null));
       if (by.length) copy.by = by.map(({ value: [along, across], only }) => [along, across, ...(only ? [only] : [])] as NonNullable<GuideCopy['by']>[number]);
+    }
+  }
+
+  private nameCopies(carts: readonly GuideCart[]): void {
+    const { book } = this, named = (list: number | undefined): string => JSON.stringify([...new Set(readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; }))].sort());
+    const units = carts.map(({ name, at }) => ({ name, parts: named(at[0]?.[1]) }));
+    for (const { copy } of this.copies) if (copy.standsFor !== undefined) {
+      const parts = named(copy.standsFor), names = new Set(units.flatMap(unit => unit.parts === parts ? [unit.name] : []));
+      if (names.size === 1) copy.title = [...names][0] as string;
     }
   }
 
@@ -547,7 +552,7 @@ const faceGroupsOf = (model: GraphModel): Record<string, { geometry: string; mes
   }
 });
 
-function generatedContexts(model: GraphModel, samples: readonly SampleModel[]): { thing: DrawnThing; cells: Cells | undefined }[] {
+function generatedContexts(model: GraphModel, samples: readonly SampleModel[]): DrawnThing[] {
   const dimensions = new Set(model.project.space.dimensions.map(d => d.id)), names = model.project.space.axes.map(axis => axis.id);
   return model.graph.joins.flatMap(join => {
     const declared = join.context, gen = declared?.generator && declared.region !== undefined ? contextGenerator(declared.generator) : null, step = model.steps.find(own => own.join === join.id)?.key ?? '';
@@ -561,6 +566,6 @@ function generatedContexts(model: GraphModel, samples: readonly SampleModel[]): 
     for (const { params, input } of resolved) { const entry = into(inputs, JSON.stringify(input), () => ({ when: Object.fromEntries(axes.map(axis => [axis, new Set<string>()])), input })); for (const axis of axes) entry.when[axis]?.add(String(params[axis] ?? '')); }
     const compiled = gen.compileRecord({ generator: declared.generator, region: declared.region, ...(declared.choices ? { choices: declared.choices } : {}), ...(declared.compare ? { compare: declared.compare } : {}), ...(declared.standoff ? { standoff: declared.standoff } : {}), ...(declared.subjects ? { subjects: declared.subjects } : {}) },
       [...inputs.values()].map(({ when, input }) => ({ when: Object.fromEntries(Object.entries(when).map(([axis, codes]) => [axis, [...codes].sort()])), input })));
-    return [{ thing: { key: resolved[0].target, id: join.id, kind: gen.smartKind, descriptor: gen.id, role: 'narration' as const, initialState: compiled.initialState, context: compiled.context }, cells: declared.buildCells }];
+    return [{ key: resolved[0].target, id: join.id, kind: gen.smartKind, descriptor: gen.id, role: 'narration' as const, initialState: compiled.initialState, context: compiled.context }];
   });
 }

@@ -13,27 +13,28 @@ import { boxCorners } from '../../server/joins/framing.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import type { Project } from '../../server/joins/project.ts';
 import { transformedBox } from '../../server/joins/working.ts';
-import { bare, blocking, box, design, guideOf, heaterParts, type Json, modelOf, mountE, mounts, type Part, pageOf, place, played, projectFile, root, sampleOf, shapeProblems, violations } from './joins_boxes.support.ts';
+import { bare, blocking, box, design, guideOf, heaterParts, type Json, modelOf, mountE, mountP, mounts, type Part, pageOf, place, played, projectFile, root, sampleOf, shapeProblems, violations } from './joins_boxes.support.ts';
 import { openAt } from './opened_guide.support.ts';
 
 projectFile('face_groups.json', { format: 'monolith-face-groups-v1', groups: {
-  fg_tap: { geometry: 'geo_duct', mesh: 0, ranges: [[0, 4]] }, fg_drill: { geometry: 'geo_duct', mesh: 0, ranges: [[8, 2]] }, fg_other: { geometry: 'geo_fan', mesh: 0, ranges: [[0, 1]] },
+  fg_tap: { geometry: 'geo_duct', mesh: 0, ranges: [[0, 4]] }, fg_drill: { geometry: 'geo_duct', mesh: 0, ranges: [[8, 2]] }, fg_other: { geometry: 'geo_fan', mesh: 0, ranges: [[0, 1]] }, fg_tip: { geometry: 'geo_screw', mesh: 0, ranges: [[0, 2]] },
 } });
-projectFile('smart_objects.json', { format: 'monolith-smart-objects-v1', descriptors: { 'test/belt-v1': { kind: 'belt', model: 'test', buildCells: { mount: { E: 'need' } }, states: { start: {}, wrapped: {}, tight: {} } } } });
+projectFile('smart_objects.json', { format: 'monolith-smart-objects-v1', descriptors: { 'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } } } });
 fs.mkdirSync(path.join(root, 'core'), { recursive: true });
 fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'variants/projects/boxes/manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
 
-const project = design(heaterParts, mounts);
-const onDuct = (id: string, groups: string[], more: Json = {}): Json => ({ id, faces: [{ part: { occ: ['duct'] }, groups }], ...more });
+// Mount P has no screws, and its matrix leaves the belt out.
+const project = design(heaterParts, [{ ...mountP, without: ['belt|belt'] }, mountE]);
+const onDuct = (id: string, groups: string[], more: Json = {}): Json => ({ id, faces: [{ part: { occ: ['duct'] }, groups }], ...more }), onScrew: Json = { id: 'file_tip', faces: [{ part: { occ: ['screw1'] }, groups: ['fg_tip'] }] };
 const prepare = (id: string, base: Json, operations: Json[], chapter = 'Prepare'): Json => ({ id, verb: 'prepare', chapter, base, operations });
 const marksOf = (guide: BuildGuide, id: string): [string, string[], string[]][] => (guide.find(id)?.marks ?? []).map(mark => [mark.id, bare(mark.parts), mark.faces.map(face => String((face as Json)['group']))]);
 const fan: Json = { id: 'fan', chapter: 'Assemble', base: { part: { occ: ['duct'] } }, inputs: [{ part: { occ: ['fan'] }, how: place('+z', 30) }] };
 
-test('a prepare marks the faces to work on, in the builds it applies to, and moves nothing', () => {
+test('a prepare marks the faces to work on, in the builds that have their part, and moves nothing', () => {
   const model = modelOf(project, [
     prepare('tap', { part: { occ: ['duct'] } }, [onDuct('tap_holes', ['fg_tap', 'fg_other'])]),
-    prepare('drill', { result: 'tap' }, [onDuct('drill_extrusion', ['fg_drill'], { when: { mount: 'E' } })]),
-    { ...fan, base: { result: 'drill' } },
+    prepare('file', { part: { occ: ['screw1'] } }, [onScrew]),
+    { ...fan, base: { result: 'tap' } },
   ]);
   assert.deepEqual(violations(model), []);
   const { guide } = guideOf(model), [p, e] = ['P', 'E'].map(label => openAt(guide, model, label)) as [BuildGuide, BuildGuide];
@@ -41,8 +42,8 @@ test('a prepare marks the faces to work on, in the builds it applies to, and mov
     assert.deepEqual(marksOf(build, 'js_tap'), [['tap_holes', ['duct'], ['fg_tap']]], 'a face group of another part is not drawn on the duct');
     assert.deepEqual([bare(pageOf(build, 'js_tap').shows), pageOf(build, 'js_tap').moves], [['duct'], []]);
   }
-  assert.equal(p.find('js_drill'), null, 'mount P is not drilled');
-  assert.deepEqual(marksOf(e, 'js_drill'), [['drill_extrusion', ['duct'], ['fg_drill']]]);
+  assert.equal(p.find('js_file'), null, 'mount P has no screw to file');
+  assert.deepEqual(marksOf(e, 'js_file'), [['file_tip', ['screw1'], ['fg_tip']]]);
   assert.equal(shapeProblems({ id: 'x', verb: 'prepare', base: { part: { occ: ['duct'] } } }).length, 1, 'a prepare names its operations');
   assert.equal(shapeProblems({ id: 'y', base: { part: { occ: ['duct'] } }, inputs: [{ part: { occ: ['fan'] }, how: 'place' }], operations: [onDuct('a', ['fg_tap'])] }).length, 1, 'only a prepare has them');
 });
@@ -97,15 +98,14 @@ test('two sizes of one choice that hold a part differently are refused, as no re
   assert.ok(compileGraph(model).errors.some(p => p.code === 'BUILDS_ALIKE'));
 });
 
-test('sampled sizes never narrow a preparation, and one that names a size is refused instead of losing it', () => {
+test('sampled sizes never narrow a preparation', () => {
   const sized = design(heaterParts, mounts), original = must(sized.samples[0], 'mount P');
   sized.space.dimensions = [{ id: 'length', min: 100, max: 500, step: 100, default: 100 }];
   for (const s of sized.samples) s.params = { ...s.params, length: 100 };
   sized.samples.push({ ...original, key: original.key + ',length=200', params: { ...original.params, length: 200 } });
-  const tap = (...operations: Json[]): Json[] => [prepare('tap', { part: { occ: ['duct'] } }, operations)], mount = onDuct('all_mounts', ['fg_tap']);
-  const model = modelOf(sized, tap(mount, onDuct('extrusion_only', ['fg_drill'], { when: { mount: ['E'] } }))), { guide } = guideOf(model);
-  assert.deepEqual(['P', 'E'].map(label => marksOf(openAt(guide, model, label), 'js_tap').map(([id]) => id)), [['all_mounts'], ['all_mounts', 'extrusion_only']]);
-  assert.ok(compileGraph(modelOf(sized, tap(mount, onDuct('explicit_size', ['fg_drill'], { when: { length: ['100'] } })))).errors.some(p => p.code === 'BUILDS_ALIKE'));
+  const tap = (...operations: Json[]): Json[] => [prepare('tap', { part: { occ: ['duct', 'screw1'] } }, operations)];
+  const model = modelOf(sized, tap(onDuct('all_mounts', ['fg_tap']), onScrew)), { guide } = guideOf(model);
+  assert.deepEqual(['P', 'E'].map(label => marksOf(openAt(guide, model, label), 'js_tap').map(([id]) => id)), [['all_mounts'], ['all_mounts', 'file_tip']]);
 });
 
 const bench: Part[] = [box('rail', 'rail', 0, 0, [100, 10, 6]), box('mount', 'mount', 0, 8, [20, 10, 10]), box('frame', 'frame', 0, -10, [200, 40, 4])];

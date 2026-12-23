@@ -11,7 +11,7 @@ import { partNamesDocument, type PartNamesDocument } from './part-names.js';
 import type { GeneratorContext } from './project-plugins.js';
 import { pairs } from './project-selector.js';
 import { PROJECTS } from './projects.js';
-import { sceneOccurrenceId, type SceneAsset } from './scene-assets.js';
+import { sceneOccurrenceId, sceneTarget, type SceneAsset } from './scene-assets.js';
 import { openSizeRecipe } from './size-documents.js';
 import type { SizeRecipe } from './size-recipe.js';
 import { AUTHORED_STATE, type AuthoredDocument } from './state-authored.js';
@@ -99,11 +99,12 @@ export function alignmentOf(build: Build, id: string): { align: Alignment; partn
 export const onPath = (entry: Pick<BuilderRegistryEntry, 'path'> | undefined, paths: readonly string[] | undefined): boolean => !paths || String(entry?.path || '').split('+').some(part => paths.includes(part));
 export function leftOut(build: Build, { id, matrix, config }: BuildProject): Set<string> {
   const chosen = new Set([...selectedOccurrenceIds(matrix, config)].map(occurrenceRegistryKey));
-  return new Set([...[...partsLeftOut(matrix, config)].map(occurrenceRegistryKey).filter(key => !chosen.has(key)), ...[...build.hidden.get(id) ?? []].map(occurrenceRegistryKey)]);
+  return new Set([...[...partsLeftOut(matrix, config)].map(name => name.includes('|') ? name : occurrenceRegistryKey(name)).filter(key => !chosen.has(key)), ...[...build.hidden.get(id) ?? []].map(occurrenceRegistryKey)]);
 }
-export function hasPart(build: Build, project: BuildProject): (key: string, entry: Pick<BuilderRegistryEntry, 'path'> | undefined) => boolean {
+export const isLeftOut = (out: ReadonlySet<string>, key: string, entry?: Pick<BuilderRegistryEntry, 'sceneAsset'>): boolean => out.has(key) || (!!entry?.sceneAsset && out.has(sceneTarget(entry.sceneAsset.descriptor)));
+export function hasPart(build: Build, project: BuildProject): (key: string, entry: Pick<BuilderRegistryEntry, 'path' | 'sceneAsset'> | undefined) => boolean {
   const out = leftOut(build, project), paths = alignmentOf(build, project.id)?.align.paths;
-  return (key, entry) => !out.has(key) && onPath(entry, paths);
+  return (key, entry) => !isLeftOut(out, key, entry) && onPath(entry, paths);
 }
 export function chosenParts(build: Build, project: BuildProject): string[] {
   const has = hasPart(build, project);
@@ -116,7 +117,7 @@ export function drawnParts(choice: BuildConfig, assets: readonly { id: string; a
     const { id, role, manifest, guide, config } = project, out = leftOut(build, project), has = role === 'guide' ? (key: string) => !out.has(key) : hasPart(build, project);
     for (const { occId, path } of manifestParts(manifest)) if (occId && has(occurrenceRegistryKey(occId), { path: path ?? '' })) add(id, occId);
     const open = role === 'guide' && guide && assets.length ? new BuildGuide(guide, { config, has: key => !out.has(key) }) : null;
-    for (const { id: descriptor, asset } of open ? assets : []) for (const { id: part } of asset.parts) if (open?.holds(occurrenceRegistryKey(sceneOccurrenceId(descriptor, part)))) add(asset.project ?? asset.library, part);
+    for (const { id: descriptor, asset } of open ? assets : []) if (!out.has(sceneTarget(descriptor))) for (const { id: part } of asset.parts) if (open?.holds(occurrenceRegistryKey(sceneOccurrenceId(descriptor, part)))) add(asset.project ?? asset.library, part);
   }
   return drawn;
 }

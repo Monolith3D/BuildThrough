@@ -126,6 +126,11 @@ test('each kind of repeated unit has its own copy, standing for its own parts', 
   assert.deepEqual(copiesOf(model), [['rep_spacers_1', ['shaft0', 'spacer0'], ['shaft1', 'spacer1'], 'js_spacers_copies'], ['rep_spacers_2', ['shaft2', 'spacer2'], ['shaft3', 'spacer3'], 'js_spacers_copies']]);
 });
 
+test('copies are called by the name of the unit they stand for', () => {
+  const titles = (more?: Json): (string | undefined)[] => played(modelOf(design([...stack(0), ...stack(1)]), [join('spacers', { part: { name: 'shaft' } }, { name: 'spacer' }, place('-z', 20), more)])).guide.copies.map(copy => copy.title);
+  assert.deepEqual([titles({ name: 'Shaft with its spacer' }), titles()], [['Shaft with its spacer'], [undefined]]);
+});
+
 test('a copy a later step works on as real parts stands for none of them: that step shows them', () => {
   const parts = [1, 2].flatMap(i => [box(`r${i}`, 'rail', i * 300, 0, [100, 10, 6]), box(`c${i}`, 'carriage', i * 300, 7, [20, 14, 8])]);
   const model = modelOf(design(parts), [join('rail', { part: { name: 'rail' } }, { name: 'carriage' }, place('+x', 80)),

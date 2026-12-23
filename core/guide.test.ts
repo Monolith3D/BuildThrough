@@ -52,9 +52,9 @@ test('a page that goes on from one the build skips starts a step of its own', ()
   assert.deepEqual(new BuildGuide({ ...guide, copies: [], pages: pages.slice(1) }, { config: { drive: 'front' }, has: part => part === 'frame' }).pages.map(page => page.follows), [false, true]);
 });
 
-test('what the guide draws itself is there by its cells, not by the list of parts', () => {
-  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '' }], holds = (drive: string): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: () => false }).holds('belt|x');
-  assert.deepEqual([holds('front'), holds('all')], [true, false]);
+test('what the guide draws itself is there as any part is: the build has it, and its cells fit', () => {
+  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '' }], holds = (drive: string, out: string[] = []): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: key => !out.includes(key) }).holds('belt|x');
+  assert.deepEqual([holds('front'), holds('all'), holds('front', ['belt|x'])], [true, false, false]);
 });
 
 test('a page names nothing the build does not have, copies included', () => {
