@@ -83,12 +83,12 @@ test('a unit that went in short goes home whole, and what stood in it earlier is
   const unit = modelOf(low, [on('sub', { part: { occ: ['pin'] } }, ['ring'], place('+z', 10)), { id: 'ins', chapter: 'Build', base: onBlock, inputs: [{ result: 'sub', how: place('-z', 40), short: 25 }] }, push('home', 'ins', 'pin')]);
   assert.deepEqual([blocking(unit), bare(opOf(unit, 'home', 'pin').movers)], [[], ['pin', 'ring']]);
   const parts = [box('frame', 'frame', 60, 0, [20, 20, 4]), box('block', 'block', 0, 0, [20, 20, 10]), box('pin', 'pin', 0, 10, [4, 4, 12]), box('cap', 'cap', 0, 18, [10, 10, 2])];
-  const model = modelOf(design(parts), [on('pin', onBlock, ['pin'], place('+z', 20), { short: 5 }), push('pin_home', 'pin', 'pin'), on('cap', { result: 'pin_home' }, ['cap'], place('+z', 10)),
+  const build = (): GraphModel => modelOf(design(parts), [on('pin', onBlock, ['pin'], place('+z', 20), { short: 5 }), push('pin_home', 'pin', 'pin'), on('cap', { result: 'pin_home' }, ['cap'], place('+z', 10)),
     { id: 'install', chapter: 'Build', base: { result: 'rest' }, inputs: [{ result: 'cap', how: place('+z', 30), short: 10 }] }, push('installed', 'install', 'block')]);
-  const alone = (): (string | undefined)[] => checkInvariants(model).violations.filter(v => v.code === 'PART_MOVED_ALONE').map(v => v.join);
-  assert.deepEqual(alone(), []);
-  opOf(model, 'installed', 'block').movers = ['block'];
-  assert.ok(alone().includes('installed'), 'a member of the unit left behind is still refused');
+  const alone = (model: GraphModel): (string | undefined)[] => checkInvariants(model).violations.filter(v => v.code === 'PART_MOVED_ALONE').map(v => v.join), broken = build();
+  assert.deepEqual(alone(build()), []);
+  opOf(broken, 'installed', 'block').movers = ['block'];
+  assert.ok(alone(broken).includes('installed'), 'a member of the unit left behind is still refused');
 });
 
 test('on a path a part or a tool stops short on its last leg, and a push drives it from there', () => {
