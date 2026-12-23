@@ -41,6 +41,7 @@ interface ThumbnailSession {
   view0: ViewCopy | null;
   fitAspect0: number | undefined;
   sCur: number;
+  t0: number;
   clearColor: THREE.Color;
   clearAlpha: number;
 }
@@ -50,7 +51,7 @@ export interface ThumbnailCache {
   running?: boolean;
   complete?: boolean;
   error?: string;
-  onUpdate?: ((thumbs: Record<string, string>) => void) | null
+  onCover?: ((stage: string, cover: string) => void) | null
 }
 
 const cacheKey = () => ([currentBuildId() || routeConfigCode(), buildLabel()].filter(Boolean).join('~') || 'build') + '|guide:' + (GUIDE_STATE.GUIDE?.rev || 0) + '|size:' + JSON.stringify(GUIDE_STATE.OPEN?.build.size ?? null) + '|pages:' + pages().length;
@@ -58,7 +59,7 @@ const storedKey = (key: string, project = PROJECT_STATE.projKey || ''): string |
   const b = staticBundleId();
   return b ? STORED_PREFIX + b + '|' + project + '|' + key : null;
 };
-const nextTask = () => new Promise<void>(r => setTimeout(r, 0));
+const nextTask = () => new Promise<void>(r => { requestAnimationFrame(() => setTimeout(r)); });
 const perspectiveOf = (cam: THREE.PerspectiveCamera | THREE.OrthographicCamera): THREE.PerspectiveCamera | null => 'isPerspectiveCamera' in cam && cam.isPerspectiveCamera === true ? cam : null;
 
 function restorePerspective(cam: THREE.PerspectiveCamera | null, a0: number | null, fov0: number | null, view0: ViewCopy | null) {
@@ -74,7 +75,7 @@ function makeCanvas(w: number, h: number) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return { cv: c, ctx: must(c.getContext('2d'), 'thumbnail 2d context') };
+  return { cv: c, ctx: must(c.getContext('2d', { willReadFrequently: true }), 'thumbnail 2d context') };
 }
 
 function readStoredCovers(key: string): Record<string, string> | null {
@@ -135,7 +136,8 @@ function beginCapture() {
   const fov0 = perspectiveCamera ? perspectiveCamera.fov : null;
   const view0 = perspectiveCamera?.view ? { ...perspectiveCamera.view } : null;
   const fitAspect0 = ST.fitAspect;
-  const sCur = CURSOR_STATE.cur;
+  const { cur: sCur, t: t0 } = CURSOR_STATE;
+  setCursor('t', 1);
   const clearColor = new THREE.Color();
   ST.renderer.getClearColor(clearColor);
   const clearAlpha = ST.renderer.getClearAlpha();
@@ -148,7 +150,7 @@ function beginCapture() {
   }
   ST.renderer.setClearColor(0x000000, 0);
   applyLight();
-  return { W, H, target, old, cv, ctx, fgCtx, cam: perspectiveCamera, a0, fov0, view0, fitAspect0, sCur, clearColor, clearAlpha };
+  return { W, H, target, old, cv, ctx, fgCtx, cam: perspectiveCamera, a0, fov0, view0, fitAspect0, sCur, t0, clearColor, clearAlpha };
 }
 
 function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
@@ -166,14 +168,15 @@ function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
     return session.cv.toDataURL('image/jpeg', 0.82);
   } finally {
     ST.coverRender = previousCover;
-    resetCells();
-    applyLight();
   }
 }
 
-function endCapture(session: ThumbnailSession, restoreStep = session.sCur) {
+function endCapture(session: ThumbnailSession, movedOn = false) {
   ST.fitAspect = session.fitAspect0;
-  setCursor('cur', Math.max(0, Math.min(pages().length - 1, restoreStep)));
+  if (!movedOn) {
+    setCursor('cur', Math.max(0, Math.min(pages().length - 1, session.sCur)));
+    setCursor('t', session.t0);
+  }
   restorePerspective(session.cam, session.a0, session.fov0, session.view0);
   ST.renderer.setRenderTarget(session.old);
   ST.renderer.setClearColor(session.clearColor, session.clearAlpha);
@@ -202,7 +205,8 @@ async function captureIncrementally(cache: ThumbnailCache) {
         cache.running = false;
         return;
       }
-      cache.thumbs[job.g] = captureJob(session, job);
+      const cover = cache.thumbs[job.g] = captureJob(session, job);
+      cache.onCover?.(job.g, cover);
       await nextTask();
     }
     cache.complete = true;
@@ -211,25 +215,16 @@ async function captureIncrementally(cache: ThumbnailCache) {
     cache.error = error instanceof Error ? error.message : String(error);
     console.warn('thumbs', error);
   } finally {
-    if (session) {
-      const interrupted = !project.current() || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn;
-      endCapture(session, interrupted ? CURSOR_STATE.cur : session.sCur);
-    }
-    if (ST._thumbCache === cache) {
-      cache.running = false;
-      const notify = cache.onUpdate;
-      if (cache.complete && typeof notify === 'function') setTimeout(() => {
-        if (ST._thumbCache === cache) notify(cache.thumbs);
-      }, 0);
-    }
+    if (session) endCapture(session, !project.current() || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn);
+    if (ST._thumbCache === cache) cache.running = false;
   }
 }
 
-export function ensureConsumerBuildThumbs(onUpdate?: ((thumbs: Record<string, string>) => void) | null): Record<string, string> {
-  const key = cacheKey(), notify = typeof onUpdate === 'function' ? onUpdate : null;
+export function ensureConsumerBuildThumbs(onCover: ThumbnailCache['onCover'] = null): Record<string, string> {
+  const key = cacheKey();
   let cache = ST._thumbCache;
   if (cache && cache.key === key) {
-    if (notify) cache.onUpdate = notify;
+    cache.onCover = onCover;
     if (!cache.complete && !cache.running) {
       cache.running = true;
       void captureIncrementally(cache);
@@ -238,10 +233,10 @@ export function ensureConsumerBuildThumbs(onUpdate?: ((thumbs: Record<string, st
   }
   const stored = readStoredCovers(key);
   if (stored) {
-    ST._thumbCache = { key, thumbs: stored, running: false, complete: true, error: '', onUpdate: notify };
+    ST._thumbCache = { key, thumbs: stored, running: false, complete: true, error: '', onCover };
     return stored;
   }
-  cache = { key, thumbs: {}, running: true, complete: false, error: '', onUpdate: notify };
+  cache = { key, thumbs: {}, running: true, complete: false, error: '', onCover };
   ST._thumbCache = cache;
   void captureIncrementally(cache);
   return cache.thumbs;
@@ -252,7 +247,7 @@ export function ensureConsumerStageThumb(g: string): string {
   const key = cacheKey();
   let cache = ST._thumbCache;
   if (!cache || cache.key !== key) {
-    cache = { key, thumbs: {}, running: false, complete: false, error: '', onUpdate: null };
+    cache = { key, thumbs: {}, running: false, complete: false, error: '', onCover: null };
     ST._thumbCache = cache;
   }
   if (cache.thumbs[g]) return cache.thumbs[g];

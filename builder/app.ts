@@ -757,7 +757,6 @@ loadDataset(loader, {
   if (!bootLease.current()) return;
   if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !GUIDE_STATE._guideStaticFallback))
     installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS });
-  await readerSurfaces.thumbsSettled();
   await hideLoading();
 }).catch((error: unknown) => {
   finishBootDownload(true);

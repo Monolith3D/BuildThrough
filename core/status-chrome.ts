@@ -1,17 +1,5 @@
-import { THEME } from './theme.js';
 
 interface ByteProgressView { text: string; fraction: number | null; label?: string }
-
-export function showLoadingOverlay(opts: { text?: string; logo?: string } = {}) {
-  if (typeof document === 'undefined' || !document.body) return null;
-  const existing = document.getElementById('loadOverlay');
-  if (existing) return existing;
-  const host = document.createElement('div');
-  host.innerHTML = `<div id="loadOverlay"><div class="lo-box"><div class="lo-logo"><span class="lockup">${opts.logo || THEME.wordmark || THEME.name}</span></div><div class="lo-bar"><span></span></div><div class="lo-txt">${opts.text || 'Loading the Builder…'}</div></div></div>`;
-  const el = host.firstElementChild;
-  if (el) document.body.appendChild(el);
-  return el;
-}
 
 function paintProgress(text: Element, track: Element, bar: HTMLElement | null, opts: ByteProgressView) {
   text.textContent = opts.text;

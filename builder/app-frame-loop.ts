@@ -9,7 +9,7 @@ import { fitAll, fitStagePreview, tickCamTween, tickPreviewTransition } from '..
 import { applyViewComposition, ensureViewComposition, refreshViewComposition } from '../core/viewport-safe.js';
 import { applyLight } from '../core/appearance.js';
 import { spaceMouseMotionActive, tickSpaceMouse } from '../core/spacemouse.js';
-import { scrimScissor, syncSceneArea } from '../core/viewport.js';
+import { sceneShown, scrimScissor, syncSceneArea } from '../core/viewport.js';
 import { syncIslandCorner } from '../core/island-corner.js';
 import { syncIslandFrame } from '../core/island-frame.js';
 import { bootComplete, introduction, configureShowcase, frameCfg, refitConfigureHome } from './app.js';
@@ -100,7 +100,7 @@ function resize(): void {
 
 function frame(now = performance.now()): void {
   ST._frameRequest = 0;
-  if (window.__stop) return;
+  if (window.__stop || (ST._thumbCache.running && !sceneShown())) return;
   resize();
   if (!SURFACES_STATE.builderPreview) useCam(ST.cameraP);
   syncTransportEnd();

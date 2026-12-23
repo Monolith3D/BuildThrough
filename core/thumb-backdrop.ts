@@ -2,6 +2,15 @@ type GradientStop = readonly [number, string];
 const cssToken = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 const tint = (name: string, alpha: number) => `rgba(${cssToken(name, '128,128,128')},${alpha})`;
 
+function layerOf(w: number, h: number): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2D canvas context unavailable');
+  return ctx;
+}
+
 function ellipseGradient(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, stops: readonly GradientStop[]) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -27,16 +36,12 @@ function diagLine(ctx: CanvasRenderingContext2D, dir: number, color: string, wid
 }
 
 function weavePattern(ctx: CanvasRenderingContext2D, glow: boolean): CanvasPattern {
-  const tile = document.createElement('canvas');
-  tile.width = 14;
-  tile.height = 14;
-  const t = tile.getContext('2d');
-  if (!t) throw new Error('2D canvas context unavailable');
+  const t = layerOf(14, 14);
   const lines: [number, string, number][] = glow
     ? [[1, tint('--strand-rgb', .08), 0], [-1, tint('--strand-deep-rgb', .05), 7]]
     : [[1, 'rgba(255,255,255,.48)', 0], [1, tint('--plate-ink-rgb', .10), 7], [-1, 'rgba(255,255,255,.30)', 7], [-1, tint('--plate-ink-deep-rgb', .075), 0]];
   lines.forEach(([dir, color, off]) => diagLine(t, dir, color, 3.3, off));
-  const pattern = ctx.createPattern(tile, 'repeat');
+  const pattern = ctx.createPattern(t.canvas, 'repeat');
   if (!pattern) throw new Error('Canvas pattern unavailable');
   return pattern;
 }
@@ -52,9 +57,10 @@ function drawRotatedWeave(ctx: CanvasRenderingContext2D, w: number, h: number, p
   ctx.restore();
 }
 
-function drawThumbnailBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, opts: { spotX?: number } = {}) {
-  const spotX = (opts.spotX == null ? .5 : Number(opts.spotX)) * w;
-  ctx.clearRect(0, 0, w, h);
+let backdrop: HTMLCanvasElement | null = null;
+function thumbnailBackdrop(w: number, h: number): HTMLCanvasElement {
+  if (backdrop?.width === w && backdrop.height === h) return backdrop;
+  const ctx = layerOf(w, h), middle = w / 2;
   const fillLinear = (y0: number, y1: number, stops: readonly GradientStop[]) => {
     const g = ctx.createLinearGradient(0, y0, 0, y1);
     stops.forEach(([o, c]) => g.addColorStop(o, c));
@@ -62,31 +68,28 @@ function drawThumbnailBackdrop(ctx: CanvasRenderingContext2D, w: number, h: numb
     ctx.fillRect(0, 0, w, h);
   };
   fillLinear(0, h, [[0, cssToken('--thumb-bg0', 'rgb(242, 242, 242)')], [.56, cssToken('--thumb-bg1', 'rgb(230, 230, 230)')], [1, cssToken('--thumb-bg2', 'rgb(210, 210, 210)')]]);
-  ellipseGradient(ctx, spotX, h * .02, w * .78, h * .46, [[0, 'rgba(255,255,255,.72)'], [.72, 'rgba(255,255,255,0)'], [1, 'rgba(255,255,255,0)']]);
-  ellipseGradient(ctx, spotX, h * .58, w * .74, h * .62, [[0, tint('--plate-shade-rgb', 0)], [.34, tint('--plate-shade-rgb', 0)], [.66, tint('--plate-shade-rgb', .13)], [1, tint('--plate-shade-rgb', .42)]]);
-  ellipseGradient(ctx, spotX, h * .66, w * .60, h * .42, [[0, tint('--glow-rgb', .16)], [.5, tint('--glow-edge-rgb', .05)], [1, tint('--glow-edge-rgb', 0)]]);
+  ellipseGradient(ctx, middle, h * .02, w * .78, h * .46, [[0, 'rgba(255,255,255,.72)'], [.72, 'rgba(255,255,255,0)'], [1, 'rgba(255,255,255,0)']]);
+  ellipseGradient(ctx, middle, h * .58, w * .74, h * .62, [[0, tint('--plate-shade-rgb', 0)], [.34, tint('--plate-shade-rgb', 0)], [.66, tint('--plate-shade-rgb', .13)], [1, tint('--plate-shade-rgb', .42)]]);
+  ellipseGradient(ctx, middle, h * .66, w * .60, h * .42, [[0, tint('--glow-rgb', .16)], [.5, tint('--glow-edge-rgb', .05)], [1, tint('--glow-edge-rgb', 0)]]);
   drawRotatedWeave(ctx, w, h, weavePattern(ctx, false), .28);
-  const layer = document.createElement('canvas');
-  layer.width = w;
-  layer.height = h;
-  const lctx = layer.getContext('2d');
-  if (!lctx) throw new Error('2D canvas context unavailable');
+  const lctx = layerOf(w, h);
   drawRotatedWeave(lctx, w, h, weavePattern(lctx, true), 1);
   lctx.globalCompositeOperation = 'destination-in';
-  ellipseGradient(lctx, spotX, h * .58, w * .68, h * .58, [[0, 'rgba(0,0,0,1)'], [.42, 'rgba(0,0,0,.55)'], [.78, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0)']]);
+  ellipseGradient(lctx, middle, h * .58, w * .68, h * .58, [[0, 'rgba(0,0,0,1)'], [.42, 'rgba(0,0,0,.55)'], [.78, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0)']]);
   lctx.globalCompositeOperation = 'source-over';
   ctx.save();
   ctx.globalAlpha = .42;
-  ctx.drawImage(layer, 0, 0);
+  ctx.drawImage(lctx.canvas, 0, 0);
   ctx.restore();
   fillLinear(h, 0, [[0, tint('--plate-shade-rgb', .34)], [.10, tint('--plate-shade-rgb', .12)], [.26, 'rgba(0,0,0,0)']]);
+  return backdrop = ctx.canvas;
 }
 
-export function paintRenderOverThumbnailBackdrop(ctx: CanvasRenderingContext2D, fgCtx: CanvasRenderingContext2D, buf: Uint8Array, w: number, h: number, opts: { spotX?: number } = {}) {
+export function paintRenderOverThumbnailBackdrop(ctx: CanvasRenderingContext2D, fgCtx: CanvasRenderingContext2D, buf: Uint8Array, w: number, h: number) {
   const img = fgCtx.createImageData(w, h);
   for (let y = 0; y < h; y++) img.data.set(buf.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
   fgCtx.clearRect(0, 0, w, h);
   fgCtx.putImageData(img, 0, 0);
-  drawThumbnailBackdrop(ctx, w, h, opts);
+  ctx.drawImage(thumbnailBackdrop(w, h), 0, 0);
   ctx.drawImage(fgCtx.canvas, 0, 0);
 }
