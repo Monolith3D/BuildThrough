@@ -8,8 +8,8 @@ globalThis.location=({search:'', pathname:'/builder.html'}) as unknown as Locati
 
 const { CONFIGURATION_STATE, setConfiguration }=await import('./state-configuration.js');
 const { setMatrix }=await import('./state-matrix.js');
-const { configCode, configurableMatrix, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey }=await import('./build-lanes.js');
-const { applySizeKeys, clampDimension, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText }=await import('./dimensions.js');
+const { configCode, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey }=await import('./build-lanes.js');
+const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText }=await import('./dimensions.js');
 const { cfgCode }=await import('./util.js');
 const { applyCfgCode, cfgCodeHonoured }=await import('./config-resolve.js');
 const { combineMatrices }=await import('./pairs.js');
@@ -274,4 +274,14 @@ test('size-keyed axes derive their code from dimensions, stay out of the code he
   assert.equal(CONFIGURATION_STATE.treeCfg.size, '250X250X250');
   assert.equal(cfgCodeHonoured('P1-250X250X250'), true);
   setMatrix('MAT', plain); setConfiguration('cfgSize', null); setConfiguration('treeCfg', {});
+});
+
+test('Configure has something to choose only where its panel lists it', () => {
+  const size={id:'x',min:200,max:400,step:10,default:300}, one={id:'build',values:[{code:'A'}]};
+  for (const [matrix, expected, why] of [
+    [null, false, 'no matrix'], [{axes:[]}, false, 'no options'], [{axes:[one],dimensions:[{...size,min:300,max:300}]}, false, 'one value and one size'],
+    [{axes:[],dimensions:[size]}, true, 'a size with a range'], [{axes:[one,{id:'rail',values:[{code:'9'},{code:'12'}]}]}, true, 'a second value'],
+    [{axes:[one,{id:'with_doors',values:[{code:'Y'},{code:'N'}]}]}, false, 'a part switch the panel does not list'],
+    [{axes:[one],dimensions:[{...size,surface:'builder.configure-sizing'}]}, false, 'a size this site does not offer'],
+  ] as const) assert.equal(configurableMatrix(matrix as unknown as Parameters<typeof configurableMatrix>[0]), expected, why);
 });

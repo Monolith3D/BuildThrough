@@ -165,7 +165,7 @@ export function setCrumbs(hostOrId: string | Element, segs: Crumb[]) {
   if (!c) return;
   c.innerHTML = segs.map((s, idx) => (idx > 0 ? '<span class="csep">&gt;</span>' : '') + (s.onClick
     ? `<a class="clink" data-ci="${idx}" ${s.href ? `href="${escHTML(s.href)}"` : 'role="link" tabindex="0"'}>${escHTML(s.label)}</a>`
-    : `<span class="ccur" aria-current="page">${escHTML(s.label)}</span>`)).join('');
+    : `<span class="ccur"${idx === segs.length - 1 ? ' aria-current="page"' : ''}>${escHTML(s.label)}</span>`)).join('');
   c.querySelectorAll<HTMLAnchorElement>('.clink').forEach(a => {
     a.onclick = e => {
       if (a.hasAttribute('href') && (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;

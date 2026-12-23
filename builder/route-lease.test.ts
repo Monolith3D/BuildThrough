@@ -65,7 +65,7 @@ test('enterConfig enters Configure after the matrix wait only while nobody navig
       ...owners, MATRIX_STATE: { MAT: null },
       loadMatrix: () => matrix.promise, showError: noop('error'),
       stopPlay: noop('stop'), configCodeNow: () => 'CODE', forgetCfgIntent: noop('forget'), enterSurface: noop('enter:config'), configModeKey: null,
-      setJourney: noop('journey'), projectSurfacePhase: () => 'Configure', buildCfgBar: noop('bar'), applyCfgPreview: noop('preview'),
+      readerSurfaces: { setCrumbs: noop('crumbs'), projectCrumbs3: () => [] }, buildCfgBar: noop('bar'), applyCfgPreview: noop('preview'),
       configureShowcase: { enter: noop('showcase') }, performance, syncConfigureShowcaseButton: noop('button'), $: () => null, setDocTitle: noop('title'),
     }) as () => void;
     enter();
@@ -73,7 +73,7 @@ test('enterConfig enters Configure after the matrix wait only while nobody navig
     matrix.resolve({});
     await settle();
     assert.equal(SURFACES_STATE.configOn, !navigate, navigate ? 'a superseded entry sets no flag' : 'a current entry opens Configure');
-    assert.equal(calls.includes('enter:config'), !navigate);
+    assert.deepEqual(calls, navigate ? [] : ['stop', 'forget', 'enter:config', 'bar', 'preview', 'crumbs', 'showcase', 'button', 'title'], navigate ? 'a superseded entry does nothing' : 'a current entry runs to its end without an error');
     assert.equal(PLAYER_STATE.unloadHeld, navigate, 'nothing of the entry runs once it is superseded');
   }
 });

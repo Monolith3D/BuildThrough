@@ -101,7 +101,7 @@ test('assembly advancement still fails if a finished step does not advance', asy
 })
 
 test('software journey rejects browser exceptions and retains them in failed evidence', softwareOnly, () => {
-  const receipt = stalledJourney('<body class="booted"><script>throw Error("journey negative control")</script>'
+  const receipt = stalledJourney('<body class="booted builder"><script>throw Error("journey negative control")</script>'
     + '<div id="buildTiles"><div class="cfgtile">Configure</div></div></body>')
   assert.equal(receipt.ok, false)
   assert.match(String(receipt.error), /Browser exceptions/)
@@ -109,7 +109,7 @@ test('software journey rejects browser exceptions and retains them in failed evi
 })
 
 test('software journey rejects missing resources and retains them in failed evidence', softwareOnly, () => {
-  const receipt = stalledJourney('<body class="booted"><script src="/missing-runtime.js"></script>'
+  const receipt = stalledJourney('<body class="booted builder"><script src="/missing-runtime.js"></script>'
     + '<div id="buildTiles"><div class="cfgtile">Configure</div></div></body>')
   assert.equal(receipt.ok, false)
   assert.match(String(receipt.error), /Failed release resources/)

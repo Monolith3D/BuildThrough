@@ -18,7 +18,7 @@ import { setConfiguration } from '../core/state-configuration.js';
 import { setMatrix } from '../core/state-matrix.js';
 import { setProject } from '../core/state-project.js';
 import { cfgCode, esc } from '../core/util.js';
-import { CONFIGURE_START_NOTE } from './configure-tile.js';
+import { CONFIGURE_START_NOTE } from './reader-stages.js';
 import { createReaderSurfaces, renderPrimer, type ModeKeyResult, type ReaderSurfaceId } from './reader-surfaces.js';
 
 const PAGE_LABEL = 'Download page';
@@ -277,7 +277,11 @@ function showConfigured(project: string, page: DownloadPage, configure: NonNulla
 }
 
 export async function bootDownloads(project: string): Promise<void> {
-  const page = await loadPage(project);
+  const page = await loadPage(project), [link, ...links] = page.links || [];
+  if (link && !link.note && !links.length && !page.configure && !page.primer && !page.files?.length && !page.sections?.length) {
+    location.replace(link.href);
+    return;
+  }
   const staticPage = mountStaticBuilderPage({ title: page.label + ' | ' + THEME.name });
   setProject('projKey', project);
   setProject('dsKey', project);

@@ -147,6 +147,7 @@ test('reader navigation waits for a cold Configure scene guide', () => {
   const intents:string[]=[],entered:string[]=[];
   document.body.addEventListener=()=>{};
   document.body.classList.contains=name=>name==='config'&&SURFACES_STATE.configOn;
+  setProject('DS', {...PROJECT_STATE.DS,matrix:'matrix.json'});
   setSurfaces('configOn', true);setSurfaces('builderOn', false);
   const deferred=createReaderSurfaces({$:()=>null,historyEnabled:false,
     prepareView(view,continuation){intents.push(view);if(ready)return false;resume=continuation;return true;},

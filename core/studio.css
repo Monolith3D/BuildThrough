@@ -135,11 +135,17 @@
   #loadOverlay .lo-bar span.counted{ animation:none; transition:width .2s ease; }
   #loadOverlay .lo-txt{ font-size:var(--m-ui-type-body); color:var(--muted); letter-spacing:.02em; text-align:center; font-variant-numeric:tabular-nums; }
   @keyframes loSlide{ 0%{ transform:translateX(-120%); } 100%{ transform:translateX(320%); } }
-  body.bootgate:not(.booted) :is(.play,#pvTop,#pvCap,#pvIsland,#viewCtl,#cfgTop,#cfgBar,#introTop,#introPanel,#buildPanel,#guidePanel,#delivPanel,#aboutPanel,#primerPanel){ visibility:hidden !important; }
+  body.bootgate:not(.booted) :is(.play,#pvTop,#pvCap,#pvIsland,#viewCtl,#cfgTop,#cfgHd,#cfgBar,#introTop,#introPanel,#buildPanel,#guidePanel,#delivPanel,#aboutPanel,#primerPanel){ visibility:hidden !important; }
   body.bootfailed #c{ visibility:hidden !important; }
   .hud{ display:none !important; }
   body.config .hud, body.config #buildPanel, body.config .play{ display:none !important; }
   body.config #cfgBar{ display:flex; }
+  /* The breadcrumb over the model: it names the project where the project page is not shown. */
+  #cfgHd{ display:none; position:absolute; z-index:10; top:calc(var(--header-h) + 6px); --cfg-hd-x:calc(var(--builder-page-pad-x) + env(safe-area-inset-left, 0px)); left:var(--cfg-hd-x); max-width:calc(100% - var(--cfg-hd-x) - var(--builder-page-pad-x) - env(safe-area-inset-right, 0px)); pointer-events:none; }
+  #cfgHd .clink{ pointer-events:auto; }
+  .dev-touch #cfgHd{ --cfg-hd-x:calc(var(--builder-page-pad-narrow) + env(safe-area-inset-left, 0px)); }
+  html[data-island-placement="sidebar"] #cfgHd{ max-width:calc(100% - var(--cfg-hd-x) - var(--island-size, var(--island-max-w)) - var(--island-dock-inset) - var(--builder-page-pad-narrow) - env(safe-area-inset-right, 0px)); }
+  body.config #cfgHd{ display:block; }
   #delivBody, #guideBody, .builder-page-body{ max-width:var(--builder-page-max); width:100%; margin:0 auto; padding:var(--builder-page-body-top) var(--builder-page-pad-x) calc(44px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; display:flex; flex-direction:column; gap:28px; }
   #delivBody, #aboutBody, #primerBody{ display:grid; grid-template-columns:minmax(0,816fr) minmax(0,404fr); gap:16px; align-items:start; padding-top:18px; padding-bottom:calc(var(--builder-page-body-bottom) + env(safe-area-inset-bottom, 0px)); }
   #delivBody:not(:has(.delivcol-side)), #delivBody:has(> .delivcol-side[hidden]){ grid-template-columns:minmax(0,1fr); }
@@ -420,11 +426,11 @@
   .builder-page-top .acts{ position:static; right:auto; top:auto; width:auto; min-width:0; margin-left:0; flex-wrap:nowrap; justify-content:flex-end; transform:none; }
   .builder-page-top .acts .b{ flex:0 0 auto; }
   :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd){ padding-top:18px; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs{ gap:9px; margin-bottom:11px; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .clink{ display:flex; align-items:center; gap:7px; height:var(--ctl-icon); margin-block:-3px; padding:0 4px 0 0; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .clink:first-child::before{ content:'\2039'; color:var(--accent-hi); font-size:16px; font-weight:500; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .csep{ font-size:0; }
-  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .crumbs .csep::before{ content:'/'; color:rgba(255,255,255,.28); font-size:var(--m-ui-type-body); }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd,#cfgHd) .crumbs{ gap:9px; margin-bottom:11px; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd,#cfgHd) .crumbs .clink{ display:flex; align-items:center; gap:7px; height:var(--ctl-icon); margin-block:-3px; padding:0 4px 0 0; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd,#cfgHd) .crumbs .clink:first-child::before{ content:'\2039'; color:var(--accent-hi); font-size:16px; font-weight:500; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd,#cfgHd) .crumbs .csep{ font-size:0; }
+  :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd,#cfgHd) .crumbs .csep::before{ content:'/'; color:rgba(255,255,255,.28); font-size:var(--m-ui-type-body); }
   :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .k{ display:flex; align-items:center; gap:14px; }
   :is(#buildHd,#guideHd,#delivHd,#aboutHd,#primerHd) .k::after{ content:''; flex:1; height:1px; background:linear-gradient(to right,rgba(var(--accent-rgb),.34),rgba(255,255,255,.06) 40%,rgba(255,255,255,.05)); }
   body.builder #buildTiles{ padding-top:18px; grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr)); container:buildtiles / inline-size; }

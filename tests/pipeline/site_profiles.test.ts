@@ -675,11 +675,15 @@ test('a file-only page with a primer opens on Before you build and switches to t
     await tab.locator('#delivHd .crumbs a.clink', { hasText: 'Demo Module' }).click();
     await tab.waitForSelector('body.booted.primer #primerGo');
     assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-    served = { format: DOWNLOAD_PAGE_FORMAT, project: 'demo', label: 'Demo Module', intro: 'Kept in its own repository.', links: [{ label: 'Repository', href: 'https://example.invalid/demo' }] };
+    served = { format: DOWNLOAD_PAGE_FORMAT, project: 'demo', label: 'Demo Module', intro: 'Kept in its own repository.', links: [{ label: 'Repository', href: 'https://example.invalid/demo', note: 'Install it from there.' }] };
     await tab.goto(`http://127.0.0.1:${String(address.port)}/?linked#demo`);
     await tab.waitForSelector('body.booted.deliv');
     assert.equal(await tab.locator('#bomSec').isVisible(), false, 'a page with no files shows no empty downloads card');
     assert.equal(await tab.getByRole('link', { name: 'Repository' }).isVisible(), true);
+    const elsewhere = `http://127.0.0.1:${String(address.port)}/package.json?elsewhere`;
+    served = { ...served, links: [{ label: 'Repository', href: elsewhere }] };
+    await tab.goto(`http://127.0.0.1:${String(address.port)}/?single#demo`);
+    await tab.waitForURL(elsewhere);
   } finally {
     await browser.close();
     await new Promise<void>(resolve => server.close(() => resolve()));

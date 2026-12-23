@@ -106,7 +106,6 @@ export function valueCodeParts(axis: MatrixAxis | null | undefined, value: Matri
 }
 
 export const singleBuildMatrix = (matrix: BuildMatrix | null | undefined): boolean => !!matrix && !matrix.combination && !matrixAxes(matrix).some(axis => !sizeKeyed(axis));
-export const configurableMatrix = (matrix: BuildMatrix | null | undefined): boolean => !!matrix && (matrixAxes(matrix).some(axis => !sizeKeyed(axis)) || (Array.isArray(matrix.dimensions) && matrix.dimensions.length > 0));
 export const codeHeadLength = (matrix: BuildMatrix | null | undefined): number => singleBuildMatrix(matrix) ? 1 : codePositions(matrix).length;
 
 export function codePositions(matrix: BuildMatrix | null | undefined): string[] {

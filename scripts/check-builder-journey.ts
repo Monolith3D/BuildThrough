@@ -154,7 +154,7 @@ try {
   context = await browser.newContext({ viewport: rendering.viewport, deviceScaleFactor: rendering.deviceScaleFactor, acceptDownloads: true });
   page = await context.newPage();
   page.setDefaultTimeout(120000);
-  const p = page, tile = (sel: string) => p.locator(`#buildTiles ${sel}`);
+  const p = page, tile = (sel: string) => p.locator(`body.builder #buildTiles ${sel}`);
   const bomLoaded = () => p.waitForFunction(() => /\d/.test(document.querySelector('#bomCount')?.textContent || ''));
   rendering.renderer = await p.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
@@ -169,12 +169,14 @@ try {
   p.on('response', r => {
     if (r.status() >= 400 && !r.url().endsWith('/favicon.ico') && !(r.status() === 404 && new URL(r.url()).pathname === '/catalogue.json')) receipt.httpErrors.push({ url: r.url(), status: r.status() });
   });
+  const shown = (surface: 'config' | 'deliv') => p.locator('body.' + surface).count().then(Boolean);
+  const arrived = (tiles: string, ...skippedTo: string[]) => p.locator([`body.builder #buildTiles :is(${tiles})`, ...skippedTo].join(', ')).filter({ visible: true }).first().waitFor();
   for (const datasetId of journeyDatasets) {
-    await route(datasetId, 'project', () => p.goto(`${base}/builder.html#${datasetId}`), () => tile('.cfgtile, #buildTiles .stagetile, #buildTiles .delivtile').first().waitFor());
+    await route(datasetId, 'project', () => p.goto(`${base}/builder.html#${datasetId}`), () => arrived('.cfgtile, .stagetile, .delivtile', 'body.config #cfgDone', 'body.deliv #bomCount'));
     let configuredURL = p.url(), configuration: string | null = null;
-    if (await tile('.cfgtile').count() > 0) {
+    if (await shown('config') || await tile('.cfgtile').count() > 0) {
       await route(datasetId, 'Configure', async () => {
-        await tile('.cfgtile').click();
+        if (!await shown('config')) await tile('.cfgtile').click();
         const openButton = p.getByRole('button', { name: 'Open', exact: true });
         await p.locator('#cfgDone:visible').or(openButton).waitFor();
         if (await openButton.isVisible()) await openButton.click();
@@ -192,15 +194,16 @@ try {
         await pickOption(toggle.key, toggle.other);
         await pickOption(toggle.key, toggle.current);
       }
-      await route(datasetId, 'configured stages', () => p.locator('#cfgDone').click(), () => tile('.stagetile, #buildTiles .soontile, #buildTiles .delivtile').first().waitFor());
+      await route(datasetId, 'configured stages', () => p.locator('#cfgDone').click(), () => arrived('.stagetile, .soontile, .delivtile', 'body.deliv #bomCount'));
       configuredURL = p.url();
       configuration = readBuilderRoute(new URL(configuredURL)).code;
       assert(configuration, 'Configured build must have a shareable configuration code');
       receipt.configuration ??= configuration;
     }
     receipt.stageCount ??= await tile('.stagetile').count();
-    if (await tile('.delivtile').count() > 0) {
-      await route(datasetId, 'Download', () => tile('.delivtile').click(), bomLoaded);
+    const onDownload = await shown('deliv');
+    if (onDownload || await tile('.delivtile').count() > 0) {
+      await route(datasetId, 'Download', () => onDownload ? Promise.resolve() : tile('.delivtile').click(), bomLoaded);
       const bomCount = await p.locator('#bomCount').innerText();
       const totals = /^(\d+) distinct items? · (\d+) parts?(?: · (\d+) kits?)?$/i.exec(bomCount.trim());
       assert(totals, 'BOM must show item and part totals, and kits when it has any: ' + bomCount);
@@ -261,7 +264,7 @@ try {
         (receipt.downloads ??= {})[datasetId] = downloadInfo;
         console.log(`Download verified (${datasetId}): ${loose.length} items, ${partCount} parts, ${kitCount} kits, ${stls.length} STL`);
       }
-      await route(datasetId, 'return to stages', () => p.goBack(), () => tile('.stagetile, #buildTiles .soontile, #buildTiles .cfgtile').first().waitFor());
+      if (!onDownload) await route(datasetId, 'return to stages', () => p.goBack(), () => arrived('.stagetile, .soontile, .cfgtile'));
     }
     if (await tile('.stagetile').count() > 0) {
       await route(datasetId, 'assembly', () => tile('.stagetile').first().click(), () => p.locator('#pvTitle').waitFor());
@@ -277,20 +280,22 @@ try {
     const project = bundleRegistry?.datasets?.[datasetId]?.project ?? datasetId;
     for (const [axisKey, codes] of Object.entries(bundleSettings?.withheldSurfacePaths?.[project]?.['builder.stage-preview'] ?? {})) {
       for (const code of codes) {
-        await p.goto(configuredURL);
+        await p.goto(configuredURL.replace(/\/deliverables$/, '') + '/configure');
         await ready();
-        await tile('.cfgtile').click();
+        await p.locator('#cfgDone').waitFor();
         const label = (await p.locator(`#cfgSel [data-detail-key="${axisKey}"] button[data-val="${code}"]`).innerText()).trim() || code;
         await pickOption(axisKey, code);
+        const closed = tile('.soontile').or(p.locator('body.deliv #bomCount'));
         await route(datasetId, `${label} guide boundary`, async () => {
           await p.locator('#cfgDone').click();
           const switchBuild = p.getByRole('button', { name: 'Switch and clear', exact: true });
-          await tile('.soontile').or(switchBuild).waitFor();
+          await closed.or(switchBuild).waitFor();
           if (await switchBuild.isVisible()) await switchBuild.click();
-        }, () => tile('.soontile').waitFor());
+        }, () => closed.waitFor());
         assert.equal(await tile('.stagetile').count(), 0);
-        if (await tile('.delivtile').count() > 0) {
-          await route(datasetId, `${label} BOM`, () => tile('.delivtile').click(), bomLoaded);
+        const landed = await shown('deliv');
+        if (landed || await tile('.delivtile').count() > 0) {
+          await route(datasetId, `${label} BOM`, () => landed ? Promise.resolve() : tile('.delivtile').click(), bomLoaded);
           await p.waitForFunction(() => {
             const el = document.querySelector<HTMLButtonElement>('#dlPkg');
             return !!el && !el.disabled && el.offsetParent !== null;

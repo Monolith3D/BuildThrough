@@ -90,6 +90,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
       </div>
     </div>
     ${builderPageTopHTML({ id: 'cfgTop', journey: true, extraClass: 'floatbar', theme })}
+    <div id="cfgHd"><nav class="crumbs" aria-label="Breadcrumb"></nav></div>
     ${builderPageTopHTML({ id: 'introTop', journey: true, extraClass: 'floatbar', theme })}
     <div id="introPanel" class="builder-page intro-page">
       <div id="introCol" class="island intro-island">

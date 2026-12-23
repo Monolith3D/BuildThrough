@@ -1,7 +1,7 @@
-import { setCrumbs as renderCrumbs, setJourney, setPageIntro, wireActionTile as wireTile, htmlFragmentEl, escHTML, externalLinkHTML, type PhaseName } from '../core/primitives.js';
+import { setCrumbs as renderCrumbs, setPageIntro, wireActionTile as wireTile, htmlFragmentEl, escHTML, externalLinkHTML, type PhaseName } from '../core/primitives.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
-import { CONFIGURATION_STATE } from '../core/state-configuration.js';
+import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { BUILDER_DOCS_STATE, beginIntroductionLoad, setBuilderDocs } from '../core/state-builder-docs.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
@@ -24,7 +24,8 @@ import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
-import { configurableMatrix, matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
+import { configurableMatrix } from '../core/dimensions.js';
+import { matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
 import { choiceOf, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.js';
 import { mkFusedSeg } from '../core/config-ui.js';
 import { primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.js';
@@ -53,7 +54,7 @@ export interface LoadDeliverablesOptions { force?: boolean; kind?: 'bom' | 'pref
 export interface BuilderBomItem extends BomItem { name: string; unit?: string }
 export type BomCategory = [string, BuilderBomItem[]];
 
-interface CrumbSegment { label: string; onClick?: (() => void) | undefined; to?: 'projects' | 'builder' }
+interface CrumbSegment { label: string; onClick?: (() => void) | undefined; to?: 'projects' | RoutedView }
 interface HistoryOptions { stage?: string | number; step?: number }
 interface IntroductionStart { page?: number; code?: string }
 interface ReaderSurfaceLabels {
@@ -145,6 +146,13 @@ export interface ReaderContext {
   hasProjectConfig: () => boolean;
   currentProjectSurfaceIds: () => Set<string>;
   phaseIntro: (phase: string, fallback: string) => string;
+  projectCrumb: () => CrumbSegment;
+  onlyWayOn: () => 'config' | 'deliv' | null;
+  openProject: () => void;
+  takeOnlyBuild: () => void;
+  curView: () => RoutedView;
+  histReplace: (view: RoutedView) => void;
+  setJourney: (active: string) => void;
   stageRuns: () => StageRun[];
   histPush: (view: RoutedView, opts?: HistoryOptions) => void;
   gotoProjects: () => void;
@@ -365,18 +373,21 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const setCrumbs = (hostId: string, segs: CrumbSegment[]): void => renderCrumbs(hostId, segs.map(s => ({
     ...s, href: (() => {
       try {
-        return s.to === 'projects' ? safeProjectsHomeAddress() : s.to === 'builder' ? viewUrl('builder') : undefined;
+        return s.to === 'projects' ? safeProjectsHomeAddress() : s.to ? viewUrl(s.to) : undefined;
       } catch (_) {
         return undefined;
       }
     })()
   })));
-  const projectCrumbs3 = (leaf: string): CrumbSegment[] => [{ label: 'All projects', onClick: gotoProjects, to: 'projects' }, {
-    label: projectLabel(), onClick: () => {
-      applyView('builder');
-      histPush('builder');
-    }, to: 'builder'
-  }, { label: leaf }];
+  const pageAbove = (from: RoutedView): RoutedView | null => (from !== 'deliv' && from !== 'config') || !R.onlyWayOn() ? 'builder' : from === 'deliv' && hasProjectConfig() ? 'config' : null;
+  const projectCrumb = (): CrumbSegment => {
+    const to = pageAbove(curView());
+    return to ? { label: projectLabel(), onClick: () => {
+      applyView(to);
+      histPush(curView());
+    }, to } : { label: projectLabel() };
+  };
+  const projectCrumbs3 = (leaf: string): CrumbSegment[] => [{ label: 'All projects', onClick: gotoProjects, to: 'projects' }, projectCrumb(), { label: leaf }];
   const exitToBuilder = (flag: ExitToBuilderFlag, id: ReaderSurfaceId, before?: () => void): void => {
     if (!SURFACES_STATE[flag]) return;
     before?.();
@@ -387,6 +398,11 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     const spec = buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg);
     if (spec) setBuild(spec);
     return spec;
+  };
+  const takeOnlyBuild = (): void => {
+    if (!MATRIX_STATE.MAT || hasProjectConfig() || hasResolvedBuild()) return;
+    setConfiguration('configured', true);
+    applyMatrixBuild();
   };
   const withMatrix = (run: () => void): void => {
     const nav = supersedeRoute(), go = () => { if (nav.current()) run(); };
@@ -485,8 +501,12 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   };
   const histBack = (): boolean => {
     if (!historyEnabled || curDepth() <= 0) {
-      applyView('builder');
-      if (historyEnabled) histReplace('builder', 0);
+      const above = pageAbove(curView());
+      if (!above) gotoProjects();
+      else {
+        applyView(above);
+        if (historyEnabled) histReplace(curView(), 0);
+      }
       return true;
     }
     try {
@@ -509,7 +529,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
 
   function enterGuide(): void {
     if (!guidedSetup()) {
-      if (!SURFACES_STATE.builderOn) R.enterBuilder();
+      R.openProject();
       return;
     }
     withMatrix(() => {
@@ -522,11 +542,11 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       if (CONFIGURATION_STATE.configured) resetGuideProgress();
       enterSurface('guide', escapeKey(() => onGuideEscape(R.api)));
       const guidePhase = projectSurfacePhase('builder.guide');
-      setJourney(guidePhase);
+      R.setJourney(guidePhase);
       renderGuideSurface({
-        $, setCrumbs, setPageIntro: (id: string, _p: string, intro: string) => setPageIntro(id, guidePhase || 'Plan', phaseIntro(guidePhase, intro)), setJourney: () => setJourney(guidePhase), projectLabel, gotoProjects, goBuilder: () => {
-          exitGuide();
-          histPush('builder');
+        $, setCrumbs, setPageIntro: (id: string, _p: string, intro: string) => setPageIntro(id, guidePhase || 'Plan', phaseIntro(guidePhase, intro)), setJourney: () => { R.setJourney(guidePhase); }, projectLabel, gotoProjects, goBuilder: () => {
+          applyView('builder');
+          histPush(curView());
         }, goConfig: () => {
           enterConfig();
           histPush('config');
@@ -586,7 +606,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   function enterIntroduction(): void {
     const doc = BUILDER_DOCS_STATE.INTRO;
     if (!introductionAvailable() || !doc) {
-      if (!SURFACES_STATE.builderOn) R.enterBuilder();
+      R.openProject();
       return;
     }
     if (options.prepareView?.('intro', () => enterIntroduction())) return;
@@ -602,7 +622,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
         if (options.onIntroductionEscape) options.onIntroductionEscape();
         else gotoProjects();
       }));
-      setJourney(projectSurfacePhase('builder.introduction'));
+      R.setJourney(projectSurfacePhase('builder.introduction'));
       renderIntroductionPage(doc);
       if (options.enterIntroductionScene) {
         const start: IntroductionStart | undefined = routeNow.view === 'intro' && routeNow.project === PROJECT_STATE.projKey ? { page: Math.max(0, routeNow.page - 1), code: routeNow.code }
@@ -620,8 +640,8 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       gotoProjects();
       return;
     }
-    exitIntroduction();
-    histPush('builder');
+    applyView('builder');
+    histPush(curView());
   };
   const introductionRouteChanged = (): void => {
     if (SURFACES_STATE.introOn && historyEnabled && (history.state as { v?: unknown } | null)?.v === 'intro') histReplace('intro');
@@ -671,7 +691,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   function enterPrimer(): void {
     const primer = BUILDER_DOCS_STATE.PRIMER;
     if (!primer || !primerAvailable()) {
-      if (!SURFACES_STATE.builderOn) R.enterBuilder();
+      R.openProject();
       return;
     }
     if (!primerWired) {
@@ -703,7 +723,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       });
     }
     enterSubPage('primerOn', 'primer', 'primerHd', primer.title, primer.lead, onPrimerEscape);
-    setJourney(PRIMER_PHASE);
+    R.setJourney(PRIMER_PHASE);
     drawPrimer();
     setDocTitle();
   }
@@ -711,14 +731,12 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const redrawPrimer = (): void => { if (SURFACES_STATE.primerOn) drawPrimer(); };
 
   function applyView(requested: RoutedView): void {
-    const blocked = (requested === 'guide' && !guidedSetup()) || (requested === 'intro' && !introductionAvailable()) || (requested === 'primer' && !primerAvailable()) || (requested === 'deliv' && !deliverables());
+    const blocked = (requested === 'guide' && !guidedSetup()) || (requested === 'intro' && !introductionAvailable()) || (requested === 'primer' && !primerAvailable()) || (requested === 'deliv' && !deliverables()) || (requested === 'config' && !hasProjectConfig());
     const target: RoutedView = blocked ? 'builder' : requested;
     if (options.prepareView?.(target, () => applyView(target)) || curView() === target) return;
     ([[SURFACES_STATE.configOn, exitConfig], [SURFACES_STATE.guideOn, exitGuide], [SURFACES_STATE.introOn, exitIntroduction], [SURFACES_STATE.delivOn, () => R.exitDeliverables()], [SURFACES_STATE.aboutOn, exitAbout], [SURFACES_STATE.primerOn, exitPrimer], [SURFACES_STATE.builderPreview, exitGroupPreview]] as const).find(([on]) => on)?.[1]();
     ({
-      builder: () => {
-        if (!SURFACES_STATE.builderOn) R.enterBuilder();
-      }, guide: () => {
+      builder: R.openProject, guide: () => {
         if (!SURFACES_STATE.guideOn) enterGuide();
       },
       intro: () => {
@@ -734,7 +752,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       primer: () => {
         if (!SURFACES_STATE.primerOn) enterPrimer();
       }, preview: () => {
-        if (!enterRoutePreview()) R.enterBuilder();
+        if (!enterRoutePreview()) R.openProject();
       },
     } as Record<RoutedView, () => void>)[target]();
   }
@@ -749,7 +767,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   }
 
   function finishInitialRoute(view: string): void {
-    const target = routeView(view) || curView();
+    const asked = routeView(view) || curView(), target = asked === 'builder' ? curView() : asked;
     applyView(target);
     setSurfaces('_baseView', target);
     histReplace(target, 0);
@@ -759,7 +777,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
     captureBuildThumb, setDocTitle, syncBuildUrl, buildName, projectLabel, onFilesSection, onBuilderEscape, onDeliverablesEscape,
     packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild,
-    hasProjectConfig, currentProjectSurfaceIds, phaseIntro, stageRuns, histPush, gotoProjects, applyView,
+    hasProjectConfig, currentProjectSurfaceIds, phaseIntro, projectCrumb, stageRuns, histPush, histReplace, curView, takeOnlyBuild, gotoProjects, applyView,
     guideTileState, enterGuide, primerAvailable, introductionGuides, introductionListed, enterIntroduction,
   } as ReaderContext;
   const api = {
@@ -767,7 +785,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     enterGuide, exitGuide, introductionAvailable, enterIntroduction, exitIntroduction, introductionBack, introductionRouteChanged,
     enterAbout, exitAbout, enterPrimer, exitPrimer, primerAvailable, redrawPrimer, renderBuildChoiceStrip: R.renderBuildChoiceStrip,
     applyMatrixBuild, applyView, curDepth, curView, syncPreviewRoute, enterRoutePreview, finishInitialRoute,
-    hasProjectConfig, hasResolvedBuild, histBack, histPush, histReplace, initialRouteView, previewRouteAvailable, projectLabel, routeView, setCrumbs, viewUrl, wireTile, gotoProjects,
+    hasProjectConfig, hasResolvedBuild, histBack, histPush, histReplace, initialRouteView, previewRouteAvailable, projectLabel, projectCrumbs3, setJourney: R.setJourney, routeView, takeOnlyBuild, setCrumbs, viewUrl, wireTile, gotoProjects,
   };
   R.api = api;
   return api;

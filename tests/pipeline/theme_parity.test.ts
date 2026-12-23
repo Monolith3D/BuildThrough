@@ -61,8 +61,6 @@ test('a freshly imported project without a sequence opens into the unwritten-gui
     await page.locator('body.booted').waitFor({ state: 'attached' });
     await page.locator('#buildTiles .projtile').first().click();
     await page.locator('body.booted').waitFor({ state: 'attached' });
-    await page.locator('#buildTiles .cfgtile').waitFor({ state: 'visible' });
-    await page.locator('#buildTiles .cfgtile').click();
     await page.locator('#cfgDone').waitFor({ state: 'visible' });
     await page.locator('#cfgDone').click();
     await page.locator('#buildTiles .soontile').waitFor({ state: 'visible' });

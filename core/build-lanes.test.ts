@@ -11,7 +11,6 @@ import {
   codeHeadLength,
   codePositions,
   configCode,
-  configurableMatrix,
   fieldInBuild,
   fieldOnTab,
   fieldTab,
@@ -259,19 +258,4 @@ test('optionExclusions, conditional rules, sticky open-preference and composite 
   const keepLetter=resolveBuildConfig(rules,{a:'a3',b:'b1',c:'X1_Y1'});
   assert.equal(keepLetter.c, 'X1_Y2','composite fallback preserves non-conflicting codeFields letters');
   assert.deepEqual(resolveBuildConfig({axes:[]},{a:'x'}), {a:'x'});
-});
-
-test('a matrix is configurable once it holds a choice or a dimension',()=>{
-  const laneMatrix: import('./build-lanes.js').BuildMatrix={
-    axes:[
-      {id:'a',label:'A',values:[{code:'1',label:'One'},{code:'2',label:'Two'}]},
-      {id:'b',label:'B',values:[{code:'x',label:'Ex'},{code:'y',label:'Why'}]}
-    ],
-    rows:[{id:'r',kind:'subassembly',occurrences:['p1'],cells:{a:{'2':'out'}}}]
-  };
-
-  assert.equal(configurableMatrix(null), false);
-  assert.equal(configurableMatrix({axes:[]}), false);
-  assert.equal(configurableMatrix({axes:[],dimensions:[{id:'x',min:200,max:400,step:10,default:300}]}), true);
-  assert.equal(configurableMatrix(laneMatrix), true);
 });

@@ -127,7 +127,7 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
   const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
   const { setModel, MODEL_STATE }=await import('../core/state-model.js');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
-  const { CONFIGURE_START_NOTE }=await import('./configure-tile.js');
+  const { CONFIGURE_START_NOTE }=await import('./reader-stages.js');
   assert.ok(!/printer/i.test(CONFIGURE_START_NOTE), 'default Configure note is project-neutral');
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
@@ -174,7 +174,7 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
     assert.equal(findByClass(h.hosts.buildTiles,'soontile').length, 1, 'unwritten zero-axis generated project still renders the coming-soon tile');
     openTestGuide(guide);
 
-    setMatrix('MAT', {version:1,axes:[{id:'size',label:'Size',values:[{code:'S',label:'Small',default:true}]}],rows:[],sections:[]});
+    setMatrix('MAT', {version:1,axes:[{id:'finish',label:'Finish',values:[{code:'S',label:'Small',default:true},{code:'L',label:'Large'}]}],rows:[],sections:[]});
     setConfiguration('configured', false);
     setBuilderDocs('BUILDER_COPY', {version:1,_rev:1,records:{'builder.tile.configure':{note:'Choose the size for your enclosure'}}});
     h.api.buildBuildTiles();
@@ -320,5 +320,77 @@ test('a stage tile counts only the bill of materials parts its own stage adds', 
   }finally{
     setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
     openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setBuilderDocs('_deliv', saved.deliv);
+  }
+});
+
+// ONE SINGLE WAY ON (builder/reader-stages.ts onlyWayOn): what the project offers decides whether its page is shown.
+test('a project page with one single way on is not shown, one with a second way or something to read is', async ()=>{
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
+  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { datasetRow }=await import('../core/state-doubles.support.ts');
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, primer:BUILDER_DOCS_STATE.PRIMER, deliv:BUILDER_DOCS_STATE._deliv};
+  const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
+  const rows=[{id:'r1',name:'Bracket',section:'Frame',cells:{},occurrences:['occ|a']}];
+  const choice={version:1,axes:[{id:'finish',label:'Finish',values:[{code:'S',label:'Short',default:true},{code:'L',label:'Long'}]}],rows,sections:[]};
+  const none={version:1,axes:[{id:'build',label:'Build',values:[{code:'A',label:'All',default:true}]}],rows,sections:[]};
+  const primer={title:'Before you build',lead:'Read this',sections:[]} as unknown as typeof BUILDER_DOCS_STATE.PRIMER;
+  const journey=new El('ol'), panel=new El('div');
+  const phases=()=>[...journey.innerHTML.matchAll(/class="jlbl">([^<]*)/g)].map(found=>found[1]);
+  const open=(given:{matrix:typeof choice; configured?:boolean; guided?:boolean; read?:boolean; files?:boolean})=>{
+    setProject('projKey','one'); setProject('dsKey','one');
+    setProject('DS', datasetRow({project:'one',seq:'one',matrix:'variants/projects/one/decision_matrix.json',derived:{bom:given.files!==false,provenance:false}}));
+    setModel('registry', new Map([['occ|a', {members:new Set([0]),meshes:[]}]]) as unknown as typeof MODEL_STATE.registry);
+    setModel('BUILD', {rows:['r1'],out:new Set<string>(),config:{}});
+    openTestGuide(given.guided?guide:guideOf([])); setMatrix('MAT', given.matrix); setBuilderDocs('_deliv', null);
+    setBuilderDocs('PRIMER', given.read?primer:null);
+    setConfiguration('configured', !!given.configured); setConfiguration('treeCfg', {});
+    const doors:string[]=[];
+    const h=harness({deliverablesEnabled:()=>true, leaveForProjects:()=>{ doors.push('projects'); },
+      enterConfig:()=>{ setSurfaces('builderOn', false); setSurfaces('configOn', true); body.classList.remove('builder'); body.classList.add('config'); h.api.setJourney('Configure'); },
+      exitConfig:()=>{ setSurfaces('configOn', false); body.classList.remove('config'); },
+      exitSurface:id=>{ if(id==='deliverables') setSurfaces('delivOn', false); body.classList.remove(SURFACE_CLASS[id]); }});
+    h.hosts.primerPanel=panel;
+    h.api.openProject();
+    return {...h, doors};
+  };
+  const page=document as unknown as {querySelectorAll:(selector:string)=>unknown[]}, queryAll=page.querySelectorAll;
+  try{
+    page.querySelectorAll=selector=>selector==='.journey'?[journey]:[];
+    const first=open({matrix:choice});
+    assert.equal(first.api.curView(), 'config', 'options and nothing else: the project opens in Configure');
+    assert.deepEqual(first.calls.filter(call=>call==='enter:builder'), [], 'and its page is never drawn on the way');
+    assert.deepEqual(phases(), ['Configure','Download'], 'the steps at the top are the ones this project has');
+    first.api.histBack();
+    assert.deepEqual(first.doors, ['projects'], 'one page up from there are the projects, never the skipped page');
+
+    assert.equal(open({matrix:choice, read:true}).api.curView(), 'builder', 'something to read keeps the page');
+    assert.deepEqual(phases(), ['Plan','Configure','Download']);
+    assert.equal(open({matrix:choice, configured:true, guided:true}).api.curView(), 'builder', 'a guide and a download are two ways on');
+    assert.deepEqual(phases(), ['Configure','Download','Prepare','Assemble','Verify']);
+
+    const chosen=open({matrix:choice, configured:true, guided:true});
+    setConfiguration('configured', false); setModel('BUILD', null);
+    chosen.api.redrawProject();
+    assert.equal(chosen.api.curView(), 'config', 'back on the address without a build: Configure, not the page with one tile');
+
+    const only=open({matrix:choice, configured:true});
+    assert.equal(only.api.curView(), 'deliv', 'a chosen build without a guide opens its Download');
+    only.api.histBack();
+    assert.equal(only.api.curView(), 'config', 'and one page up is Configure');
+
+    const single=open({matrix:none, configured:true});
+    assert.equal(single.api.curView(), 'deliv', 'nothing to choose and no guide: the project opens on its Download');
+    assert.deepEqual(phases(), ['Download']);
+    single.api.applyView('config');
+    assert.equal(single.api.curView(), 'deliv', 'an old link to its Configure lands there too');
+    single.api.histBack();
+    assert.deepEqual(single.doors, ['projects']);
+    assert.equal(open({matrix:none, configured:true, files:false}).api.curView(), 'builder', 'a page that leads nowhere is still shown');
+  }finally{
+    page.querySelectorAll=queryAll;
+    setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
+    openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setBuilderDocs('PRIMER', saved.primer); setBuilderDocs('_deliv', saved.deliv);
   }
 });
