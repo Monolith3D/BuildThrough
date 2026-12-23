@@ -17,7 +17,7 @@ const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setModel } = await import('./state-model.js');
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { defCfg } = await import('./config-resolve.js');
-const { guideOf } = await import('./guide.support.ts');
+const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamSizing, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
@@ -178,11 +178,15 @@ test('on the pages a partner leaves out the parts the guide draws itself, in Con
   assert.deepEqual([partOf(at('rail'), 'beam').visible, partOf(at('rail'), 'cap').visible], [true, true]);
 });
 
-test('the camera frames the work and what is always in view, not the partner beside it', () => {
-  openBuild('slider', { sides: { lamp, rail, slider }, pairs: [beside, { projects: ['lamp', 'slider'], rows: [] }] });
-  arrangePages();
-  showPartners(pageContext(() => true));
-  assert.deepEqual(fitSamples().box.max.toArray(), [60, 20, 95]);
+test('on a guide page the camera frames the work, and in Configure all that is drawn', () => {
+  const wide = () => Math.round(fitSamples().box.getSize(new Vector3()).x);
+  openBuild('clips', everyAlignment(300));
+  openTestGuide(guideOf([{ id: 'one', stage: 'Stage', shows: ['occ|left', 'occ|right'] }]));
+  showPage(0, 1);
+  assert.deepEqual(parts().map(mesh => mesh.userData.partKey).sort(), ['occ|left', 'occ|pad', 'occ|pad', 'occ|panel', 'occ|right']);
+  assert.equal(wide(), 120);
+  configure();
+  assert.equal(wide(), 340);
 });
 
 test('a project built later in the guide of another has no place on its pages', () => {

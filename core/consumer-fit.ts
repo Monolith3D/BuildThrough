@@ -88,12 +88,10 @@ export function fitAll(options: FitToOptions = {}): void {
 const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry && !mesh.userData.noFrame && (!ST.camera || mesh.layers.test(ST.camera.layers));
 
 function collectSamples(pts: number[], box: THREE.Box3, filter?: FitFilter, asIs = false): void {
-  const working = !asIs && !SURFACES_STATE.configOn;
-  for (const { role, fixed, cell, registry } of [openProject(), ...allPartners()]) {
-    const guide = role === 'guide';
-    if (!guide && (!cell?.visible || (working ? role !== 'view' : fixed))) continue;
+  const guide = openProject(), onPage = !asIs && !SURFACES_STATE.configOn && pages().length > 0;
+  for (const { id, cell, registry } of onPage ? [guide] : [guide, ...allPartners().filter(project => !project.fixed && project.cell?.visible)]) {
     const count = (mesh: THREE.Mesh, key: string, entry: BuilderRegistryEntry | undefined): void => {
-      if (!entry || !frames(mesh) || (guide && !inBuild(key)) || (filter && !filter(entry, key))) return;
+      if (!entry || !frames(mesh) || (id === guide.id && !inBuild(key)) || (filter && !filter(entry, key))) return;
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
       box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
