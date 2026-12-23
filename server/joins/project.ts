@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { effectiveMatrixMm } from '../../pipeline/placement.ts';
-import { present } from '../checked.ts';
+import { numAt, present } from '../checked.ts';
 import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, deflectionPathFor, directionalFileOf, factsFileOf, partFactsDir } from '../part_facts.ts';
@@ -69,12 +69,14 @@ export interface Seat {
   directional?: DirectionalFact | null
 }
 export function resizedSeat(base: Seat, box: Box, shift: Vec3): Seat {
-  const world = base.world.map((row, i) => i < 3 ? row.map((v, j) => j === 3 ? v + (shift[i] ?? 0) : v) : [...row]);
-  const before = transformBox(invertRigid(base.world), base.box);
-  const after = transformBox(invertRigid(world), box);
-  const bounds = base.local ?? before;
-  const local: Box = { min: bounds.min.map((v, i) => v + present(after.min[i], 'required scene asset value') - present(before.min[i], 'required scene asset value')) as Vec3, max: bounds.max.map((v, i) => v + present(after.max[i], 'required scene asset value') - present(before.max[i], 'required scene asset value')) as Vec3 };
-  return { world, box, local, center: boxCenter(box), fastener: base.fastener, ...(base.directional ? { directional: base.directional } : {}) };
+  const world = base.world.map((row, i) => i < 3 ? [...row.slice(0, 3), numAt(row, 3) + numAt(shift, i)] : row);
+  return { ...base, world, box, center: boxCenter(box), local: movedOnly(base.box, box, shift) ? localOf(base) : stretched(base, world, box) };
+}
+const localOf = ({ local, world, box }: Seat): Box => local ?? transformBox(invertRigid(world), box);
+const movedOnly = (from: Box, to: Box, shift: Vec3): boolean => shift.every((v, i) => Math.abs(numAt(to.min, i) - numAt(from.min, i) - v) < 1e-9 && Math.abs(numAt(to.max, i) - numAt(from.max, i) - v) < 1e-9);
+function stretched(base: Seat, world: Mat, box: Box): Box {
+  const before = transformBox(invertRigid(base.world), base.box), after = transformBox(invertRigid(world), box), { min, max } = localOf(base);
+  return { min: min.map((v, i) => v + numAt(after.min, i) - numAt(before.min, i)) as Vec3, max: max.map((v, i) => v + numAt(after.max, i) - numAt(before.max, i)) as Vec3 };
 }
 interface Dimension {
   id: string;
@@ -111,10 +113,6 @@ export const modelsAt = <T extends { sample: Sample }>(models: readonly T[], sam
   const asked = [...samples];
   return models.filter(m => asked.some(s => sameSample(s, m.sample)));
 };
-export function isCheckedSample(project: Pick<Project, 'checkSamples'>, sample: Sample): boolean {
-  const checked = project.checkSamples.get(sample.family);
-  return checked && sample.key ? checked.key === sample.key : [...project.checkSamples.values()].some(candidate => sameSample(candidate, sample) || (!!sample.key && candidate.key === sample.key));
-}
 
 interface FamilyReference {
   family: string;

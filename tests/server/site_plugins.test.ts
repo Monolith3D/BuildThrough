@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { guideOf } from '../../core/guide.support.ts';
 import { test } from 'node:test';
 import {
   CORE_IMPORT_PREFIX,
@@ -106,32 +107,7 @@ function writeSyntheticProject(root: string, id = 'demo-proj'): string {
     sections: [{ id: 'main', label: 'Main' }],
     rows: [{ id: 'row_demo', name: 'Demo part', section: 'main', kind: 'subassembly', occurrences: ['occ_demo'], cells: { edition: { std: 'need' } } }],
   });
-  writeFile(path.join(projectDir, 'guide', 'sequence.json'), {
-    version: 2,
-    _rev: 1,
-    format: 'monolith-sequence-doc-v2',
-    dataset: id,
-    seq: {
-      timelineVersion: 1,
-      stageOrder: ['build'],
-      groups: [{ id: 'grp_demo', name: 'Demo', members: ['occ|occ_demo'] }],
-      roleGroup: { 'occ|occ_demo': 'grp_demo' },
-      steps: [{ key: 's1', id: 's1', stageId: 'build', title: 'Place demo part', desc: 'Place it.', group: 'Build', focus: ['occ|occ_demo'] }],
-      stageTimelines: {
-        build: {
-          version: 1,
-          id: 'build',
-          label: 'Build',
-          initial: { visible: ['occ|occ_demo'], pose: {}, rotation: {}, rotationPivot: {} },
-          segments: [{
-            kind: 'step', stepKey: 's1', durationMs: 200,
-            bridgeBefore: { kind: 'bridge', durationMs: 100, visibility: { reveal: [], hide: [] }, tracks: [] },
-            visibility: { reveal: [], hide: [] }, focusEffective: ['occ|occ_demo'], behaviors: {}, tracks: [],
-          }],
-        },
-      },
-    },
-  });
+  writeFile(path.join(projectDir, 'guide', 'sequence.json'), guideOf([{ id: 's1', stage: 'Build', title: 'Place demo part', text: 'Place it.', shows: ['occ|occ_demo'] }], { dataset: id }));
   writeFile(path.join(projectDir, PROJECT_DOCUMENT), {
     format: 'builder-project-v1',
     id,
@@ -529,7 +505,7 @@ test('site.ts readProfile validates plugins in builder-site-v1 and buildSite for
     registry: { project: 'widget', projectLabel: 'Widget', label: 'Widget', seq: 'widget', instanced: true, derived: {} },
     settings: {},
   });
-  writeFile(path.join(projDir, 'guide', 'sequence.json'), { seq: { stageOrder: ['s1'] } });
+  writeFile(path.join(projDir, 'guide', 'sequence.json'), guideOf([]));
 
   const profileFile = path.join(dir, 'site.json');
   writeFile(profileFile, { format: 'builder-site-v1', plugins: ['acme-site-plugin'], projects: [{ path: 'widget' }] });

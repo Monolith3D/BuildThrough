@@ -9,7 +9,7 @@ export function guideOf(pages: readonly PageFields[], { cells = {}, ...fields }:
   const list = (keys: readonly string[]): number => lists.push(keys.map(key => { const at = parts.indexOf(key); return at < 0 ? parts.push(key) - 1 : at; })) - 1;
   const own = pages.map(({ stage, shows, opens = [], moving = shows.filter(key => !opens.includes(key)), ...page }): GuidePage =>
     ({ title: '', ms: 1000, lead: 0, ...page, stage: stages.indexOf(stage), opens: list(opens), shows: list(shows), moving: list(moving) }));
-  return { format: GUIDE_FORMAT, rev: 1, parts: parts.map(key => cells[key] ? [key, cells[key]] : key), lists, atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: stages.map(label => ({ id: label.toLowerCase(), label, entry: list([]) })), pages: own, ...fields };
+  return { format: GUIDE_FORMAT, rev: 1, parts: parts.map(key => cells[key] ? [key, cells[key]] : key), lists, atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: stages.map(label => ({ id: label.toLowerCase(), label })), pages: own, ...fields };
 }
 
 export function openTestGuide(guide: Guide | null, has: GuideBuild['has'] = () => true): void {

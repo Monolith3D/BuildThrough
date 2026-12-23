@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { ViewEntry } from '../../server/joins/views.ts';
+import { rowLooks, type ViewPreferences, type ViewRow } from '../../server/joins/views.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-covers-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -21,7 +21,7 @@ for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_P
 const { handle } = await import('../../server/joins/api.ts');
 const { graphAt, readGraph } = await import('../../server/joins/store.ts');
 const { covered, guideSamples, loadProject } = await import('../../server/joins/project.ts');
-const { emptyGraph, normalizeCovers, physicalOf } = await import('../../server/joins/model.ts');
+const { emptyGraph, normalizeChapters, normalizeCovers, physicalOf } = await import('../../server/joins/model.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -96,66 +96,38 @@ test('set-covers through the API: refusals for slips, the scoped model and confi
   assert.deepEqual(graphAt('enclosure', readGraph('enclosure'), rev - 1)?.graph.covers, [{ family: 'FI' }]);
 });
 
-test('chapter cover alternatives use admitted teaching or completed-copy scenes', async () => {
-  const {normalizeChapters} = await import('../../server/joins/model.ts');
-  const {applyStepViews} = await import('../../server/joins/views.ts');
-  const problems: {code:string;message:string}[]=[];
-  const chapters=normalizeChapters({Prepare:{cover:['optional',{join:'repeat',scene:'copies'}]}},problems);
+const row = (id: string, join: string, more: Partial<ViewRow> = {}): ViewRow => ({ id, stage: 'bench', label: 'Prepare', join: { id: join, chapter: 'Prepare' }, follower: false, ...more });
+const looked = (rows: ViewRow[], preferences: ViewPreferences) => { const { looks, problems } = rowLooks(rows, 'HOME', preferences); return { tiles: rows.filter((_, i) => looks[i]?.tile).map(({ id }) => id), looks, problems: problems.map(p => [p.code, p.sample]) }; };
+
+test('a stage shows its optional lesson where it plays, and the finished copies elsewhere', () => {
+  const problems: { code: string; message: string }[] = [];
+  const chapters = normalizeChapters({ Prepare: { cover: ['optional', { join: 'repeat', scene: 'copies' }] } }, problems);
   assert.deepEqual(problems, []);
-  const entries=[
-    {step:{key:'optional',stageId:'bench',group:'Prepare'} as Json,join:{id:'optional'},follower:false},
-    {step:{key:'taught',stageId:'bench',group:'Prepare'} as Json,join:{id:'repeat'},follower:false},
-    {step:{key:'copies',stageId:'bench',group:'Prepare'} as Json,join:{id:'repeat'},follower:true,copies:true},
-  ];
-  const admission=[{key:'optional',samples:['on']},{key:'taught',samples:['on','off']},{key:'copies',samples:['on','off']}];
-  assert.deepEqual(applyStepViews(entries as never,'HOME',{chapters,admission}),[]);
-  assert.equal(entries[0]?.step['isStageThumbnail'],true);
-  assert.equal(entries[1]?.step['isStageThumbnail'],undefined);
-  assert.equal(entries[2]?.step['isStageThumbnail'],true);
-  // The existing thumbnail consumer chooses the first applicable marked scene, so the optional lesson wins
-  // where it plays and the completed-copy scene supplies the other configuration's cover.
-  for(const [sample,wanted] of [['on','optional'],['off','copies']] as const) {
-    const cover=entries.find(e=>e.step['isStageThumbnail'] && admission.find(r=>r.key===e.step['key'])?.samples.includes(sample));
-    assert.equal(cover?.step['key'],wanted);
-  }
-  const missing=applyStepViews(entries,'HOME',{chapters,admission:admission.map(r=>r.key==='copies'?{...r,samples:['on']}:r)});
-  assert.ok(missing.some(p=>p.code==='COVER_NOT_ADMITTED' && p.sample==='off'));
-  // A guide that plays no step of one candidate (a build the optional lesson is not in) marks the candidates it plays.
-  const without=entries.slice(1).map(e=>({...e,step:{...e.step}}));
-  assert.deepEqual(applyStepViews(without,'HOME',{chapters,admission:admission.slice(1)}),[]);
-  assert.deepEqual(without.map(e=>e.step['isStageThumbnail']),[undefined,true]);
+  const rows = [row('optional', 'optional'), row('taught', 'repeat'), row('copies', 'repeat', { follower: true, copies: true })];
+  const admission = [{ key: 'optional', samples: ['on'] }, { key: 'taught', samples: ['on', 'off'] }, { key: 'copies', samples: ['on', 'off'] }];
+  const both = looked(rows, { chapters, admission });
+  assert.deepEqual([both.tiles, both.problems], [['optional', 'copies'], []]);
+  const missing = looked(rows, { chapters, admission: admission.map(own => own.key === 'copies' ? { ...own, samples: ['on'] } : own) });
+  assert.deepEqual(missing.problems, [['COVER_NOT_ADMITTED', 'off']]);
+  // A guide that plays no step of one candidate takes the candidates it plays.
+  const without = looked(rows.slice(1), { chapters, admission: admission.slice(1) });
+  assert.deepEqual([without.tiles, without.problems], [['copies'], []]);
 });
 
-test('each configuration gets the last admitted scene of a chapter cover join', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  for (const explicit of [true, false]) {
-    const entries = ['first', 'finish', 'alternate'].map((key): ViewEntry => ({
-      step: { key, stageId: 'bench', group: 'Prepare' },
-      join: { id: 'assemble', chapter: 'Prepare' }, follower: false,
-      camera: { cover: { view: 'FRONT' } },
-    }));
-    const admission = [
-      { key: 'first', samples: ['a'] }, { key: 'finish', samples: ['a'] }, { key: 'alternate', samples: ['b'] },
-    ];
-    const chapters = explicit ? { Prepare: { cover: 'assemble' } } : undefined;
-    assert.deepEqual(applyStepViews(entries, 'HOME', { chapters, admission }), []);
-    assert.deepEqual(entries.map(e => e.step['isStageThumbnail']), [undefined, true, true]);
-    for (const entry of entries.slice(1)) assert.ok(entry.step['cover']);
+test('each configuration gets the last admitted scene of a chapter cover join', () => {
+  const rows = ['first', 'finish', 'alternate'].map(id => row(id, 'assemble', { camera: { cover: { view: 'FRONT' } } }));
+  const admission = [{ key: 'first', samples: ['a'] }, { key: 'finish', samples: ['a'] }, { key: 'alternate', samples: ['b'] }];
+  for (const chapters of [{ Prepare: { cover: 'assemble' } }, undefined]) {
+    const { tiles, looks, problems } = looked(rows, { chapters, admission });
+    assert.deepEqual([tiles, problems], [['finish', 'alternate'], []]);
+    assert.ok(looks.slice(1).every(look => look.cover));
   }
 });
 
-test('a shared scene cannot replace a later finish in a configuration that plays both', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const chapters = { Prepare: { cover: 'assemble' } };
-  const makeEntries = () => ['shared', 'finish'].map((key): ViewEntry => ({
-    step: { key, stageId: 'bench', group: 'Prepare' }, join: { id: 'assemble' }, follower: false,
-  }));
-  const admission = [{ key: 'shared', samples: ['a', 'b'] }, { key: 'finish', samples: ['b'] }];
-  const entries = makeEntries();
-  const problems = applyStepViews(entries, 'HOME', { chapters, admission });
-  assert.deepEqual(problems.map(p => [p.code, p.sample]), [['COVER_NOT_ADMITTED', 'a']]);
-  assert.deepEqual(entries.map(e => e.step['isStageThumbnail']), [undefined, true]);
-  const unscoped = makeEntries();
-  assert.deepEqual(applyStepViews(unscoped, 'HOME', { chapters }), []);
-  assert.deepEqual(unscoped.map(e => e.step['isStageThumbnail']), [undefined, true]);
+test('a shared scene cannot replace a later finish in a configuration that plays both', () => {
+  const rows = ['shared', 'finish'].map(id => row(id, 'assemble')), chapters = { Prepare: { cover: 'assemble' } };
+  const { tiles, problems } = looked(rows, { chapters, admission: [{ key: 'shared', samples: ['a', 'b'] }, { key: 'finish', samples: ['b'] }] });
+  assert.deepEqual([tiles, problems], [['finish'], [['COVER_NOT_ADMITTED', 'a']]]);
+  const unscoped = looked(rows, { chapters });
+  assert.deepEqual([unscoped.tiles, unscoped.problems], [['finish'], []]);
 });

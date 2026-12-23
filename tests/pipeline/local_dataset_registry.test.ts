@@ -12,7 +12,7 @@ import { forbiddenBundlePathReason } from '../../pipeline/builder_deploy_policy.
 import { buildDatasets, validateDatasetRegistry } from '../../core/datasets.js';
 import { storePaths } from '../../server/joins/store.ts';
 import { partFactsDir } from '../../server/part_facts.ts';
-import { LOCAL_REGISTRY_ENV, datasetRow, datasetRows, localRegistryFile, mergeLocalBuilderSettings, projectFolder, registryDocument, requireDatasetRow, safeDatasetFile } from '../../server/dataset_documents.ts';
+import { LOCAL_REGISTRY_ENV, datasetRow, datasetRows, localRegistryFile, mergeLocalBuilderSettings, projectFolder, registryDocument, requireDatasetRow } from '../../server/dataset_documents.ts';
 import {
   PROJECTS_ENV, PROJECT_DOCUMENT, areaFolder, areaFolderRel, bundleGlob, bundlePath, configureProjects, dataArea, dataFolder, declares,
   documentsDir, foldProject, folderName, projectAddress, projectFile, projectFileRel, projectFolders, projectSource, projectsRoots,
@@ -262,23 +262,6 @@ test('the single dataset resolver reads tracked, local and projects registries a
     assert.throws(() => requireDatasetRow(root, 'missing'), /dataset missing is not in core\/datasets\.registry\.json \(known: tracked, kept\)/);
     assert.deepEqual(Object.keys((registryDocument(root, { includeLocal: false })['datasets'] as Dict)), ['tracked']);
 
-    const manifest = path.join(root, 'variants', 'projects', 'tracked', 'manifest.json');
-    fs.mkdirSync(path.dirname(manifest), { recursive: true });
-    fs.writeFileSync(manifest, '{}');
-    assert.equal(safeDatasetFile(root, 'tracked', 'manifest', { declaredOnly: true }), manifest);
-    assert.equal(safeDatasetFile(root, 'tracked', 'form', { declaredOnly: true }), null, 'undeclared optional field returns null');
-
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-safe-escape-'));
-    try {
-      const escaped = path.join(outside, 'secret.json');
-      fs.writeFileSync(escaped, '{}');
-      const link = path.join(root, 'variants', 'projects', 'tracked', 'decision_matrix.json');
-      fs.symlinkSync(escaped, link);
-      assert.equal(safeDatasetFile(root, 'tracked', 'decisionTree', { declaredOnly: true }), null, 'symlink leaving Builder root is refused');
-    } finally {
-      fs.rmSync(outside, { recursive: true, force: true });
-    }
-
     const corrupt = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-corrupt-registry-'));
     try {
       fs.mkdirSync(path.join(corrupt, 'core'), { recursive: true });
@@ -295,22 +278,9 @@ test('the single dataset resolver reads tracked, local and projects registries a
     }
   });
 
-  withProjects((folder, root) => {
+  withProjects((_folder, root) => {
     assert.deepEqual(Object.keys(datasetRows(root)), ['kept']);
     assert.equal(requireDatasetRow(root, 'kept')['project'], 'kept');
-    assert.equal(safeDatasetFile(root, 'kept', 'manifest', { declaredOnly: true }), path.join(folder, 'model', 'manifest.json'));
-    assert.equal(safeDatasetFile(root, 'kept', 'decisionTree', { declaredOnly: true }), path.join(folder, 'model', 'decision_matrix.json'));
-    assert.equal(safeDatasetFile(root, 'kept', 'form', { declaredOnly: true }), null);
-
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-projects-escape-'));
-    try {
-      fs.rmSync(path.join(folder, 'model', 'manifest.json'));
-      fs.writeFileSync(path.join(outside, 'manifest.json'), '{}');
-      fs.symlinkSync(path.join(outside, 'manifest.json'), path.join(folder, 'model', 'manifest.json'));
-      assert.equal(safeDatasetFile(root, 'kept', 'manifest', { declaredOnly: true }), null, 'symlink leaving project folder is refused');
-    } finally {
-      fs.rmSync(outside, { recursive: true, force: true });
-    }
   });
 });
 

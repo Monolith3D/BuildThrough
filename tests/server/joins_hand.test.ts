@@ -13,12 +13,12 @@ import type { Catalog } from '../../server/joins/solidcraft.ts';
 import type { Box } from '../../server/joins/vec.ts';
 import { boxCenter } from '../../server/joins/vec.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
-import { checkGraph } from '../../server/joins/api.ts';
+import { checkGraph } from '../../server/joins/check.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
+import type { CompileResult } from '../../server/joins/compile.ts';
 import { checkJoins, physicalIdentity, proofOf, testing } from '../../server/joins/geometry.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
-import { checkCameras, gateContext, supportFromProofStore } from '../../server/joins/gate.ts';
 import { groundFacesOf, handFace, handJoins, restFaces } from '../../server/joins/ground.ts';
 import { cameraCells } from '../../server/joins/camera_data.ts';
 import { gizmoView, groundViews, viewLevel } from '../../core/gizmo-views.ts';
@@ -33,6 +33,8 @@ test.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
 const HAND = { hand: true, reason: 'A round unit with no stable face: the builder holds the pin level and slides the pieces on' };
 type Json = Record<string, unknown>;
+/** The faces a join's work lies on, page by page. */
+const grounds = (made: CompileResult, join: string): string[] => made.steps.filter(step => step.join === join).map(step => got(made.guide.pages.find(page => page.id === step.key), step.key).rests ?? 'BOTTOM');
 interface Options {
   /** The shaft join's rests. */
   rests?: Json | null
@@ -99,10 +101,8 @@ function fixture(o: Options = {}) {
       contact: key.movers.flatMap((mv, m) => key.partners.flatMap((pt, q) => touch(mv, pt) ? [{ m, p: q }] : [])), excusedNames: [] });
   }
   const proof = () => got(proofOf(project, model, new Map(), () => catalog)[0], 'proof').joins;
-  const evidence = () => supportFromProofStore(project, model, (p, m) => proofOf(p, m, new Map(), () => catalog),
-    () => ({ unchecked: new Map(), pending: [] } as never));
   const check = async (ids: string[]) => (await checkJoins(project, model, ids, ['one'], { timeoutMs: 60000 }, async () => catalog) as { results: { join: string; status: string; support?: Json; arrivals: { findings: { blocker: string }[] }[] }[] }).results;
-  return { project, graph, model, sm, catalog, proof, evidence, check };
+  return { project, graph, model, sm, catalog, proof, check };
 }
 /** The ground a held join of the fixture is seen on: its pieces go on along Z. */
 const heldInHandFace = (j: Join) => j.rests && 'hand' in j.rests && j.rests.hand ? j.rests.viewFace ?? handFace([0, 0, 1]) : undefined;
@@ -184,7 +184,7 @@ test('a join continuing a held unit rests on the bench again unless it holds it 
   assert.equal(held.proof().find(j => j.join === 'more')?.status, 'proven');
 });
 
-test('the held unit is seen with its axis level: its ground, its views and the gate agree', () => {
+test('the held unit is seen with its axis level: its ground and its pages agree', () => {
   // Pieces going on along Z: a ground whose up is square to Z, the front one first. Along X the floor keeps it level.
   assert.equal(handFace([0, 0, 1]), 'FRONT');
   assert.equal(handFace([0, 0, -1]), 'FRONT');
@@ -198,12 +198,7 @@ test('the held unit is seen with its axis level: its ground, its views and the g
   assert.ok(cameraCells('FRONT').every(([, q]) => viewLevel(q, 'FRONT').level));
   const compiled = compileGraph(f.model);
   assert.deepEqual(compiled.errors, []);
-  const steps = (compiled.doc as { seq: { steps: Json[] } }).seq.steps;
-  const shaftStep = got(steps.find(s => s['join'] === 'shaft' || String(s['key']).includes('shaft')), 'shaft step');
-  assert.deepEqual((shaftStep['views'] as Record<string, { ground?: Json }>)['0']?.ground, { face: 'FRONT' });
-  assert.ok(compiled.cameraSlots.filter(s => s.join === 'shaft').every(s => s.face === 'FRONT'));
-  const ctx = gateContext(compiled.doc, f.graph, { model: f.model, support: f.evidence() });
-  assert.deepEqual(checkCameras(ctx).filter(p => /GROUND/.test(p.code)), []);
+  assert.deepEqual(grounds(compiled, 'shaft'), ['FRONT', 'FRONT', 'FRONT']);
 });
 
 test('held in the hand is part of the physical identity, and a supplied unit is held as any unit', () => {
@@ -235,7 +230,7 @@ test('a shared view on a held unit resolves on the ground its axis keeps level, 
   assert.ok(!compiled.errors.some(e => /VAR_UNRESOLVED/.test(e.code ?? '')), JSON.stringify(compiled.errors));
   const resolved = buildModel(f.project, f.graph, f.project.samples) as unknown as { problems?: { code: string }[] };
   assert.deepEqual((resolved.problems ?? []).filter(p => p.code === 'VAR_UNRESOLVED'), []);
-  assert.ok(compiled.cameraSlots.filter(s => s.join === 'shaft').every(s => s.face === 'FRONT'));
+  assert.deepEqual([...new Set(grounds(compiled, 'shaft'))], ['FRONT']);
 });
 
 test('a held inspect with no arrival of its own is seen on the hand face of the unit it works on', () => {
@@ -257,12 +252,11 @@ test('a held inspect with no arrival of its own is seen on the hand face of the 
   assert.equal(groundFacesOf(held).get('shaft'), 'FRONT');
   const compiled = compileGraph(held);
   assert.deepEqual(compiled.errors.filter(e => e.join === 'lock'), []);
-  assert.ok(compiled.cameraSlots.filter(s => s.join === 'lock').every(s => s.face === 'FRONT'));
-  // A view that leans on that face plays as written, and its warning says the unit is held in the hand.
-  const leaning = compileGraph(build(HAND, 'GROUND(BOTTOM):BACK+RIGHT')), warned = leaning.warnings.filter(e => e.join === 'lock' && e.code === 'VIEW_NOT_LEVEL');
+  assert.deepEqual(grounds(compiled, 'lock'), ['FRONT']);
+  // A view that leans on that face plays as written, and its finding says the unit is held in the hand.
+  const leaning = compileGraph(build(HAND, 'GROUND(BOTTOM):BACK+RIGHT')), warned = leaning.errors.filter(e => e.join === 'lock' && e.code === 'VIEW_NOT_LEVEL');
   assert.ok(warned.some(e => /held in the hand, seen on FRONT/.test(e.message)), JSON.stringify(warned));
-  const views = (leaning.doc as { seq: { steps: Json[] } }).seq.steps.find(s => s['key'] === 'js_lock')?.['views'] as Record<string, Json> | undefined;
-  assert.deepEqual([views?.['0']?.['r'], views?.['0']?.['ground']], [gizmoView('GROUND(BOTTOM):BACK+RIGHT'), { face: 'FRONT' }]);
+  assert.deepEqual([leaning.guide.pages.find(page => page.id === 'js_lock')?.view?.r, grounds(leaning, 'lock')], [gizmoView('GROUND(BOTTOM):BACK+RIGHT'), ['FRONT']]);
   // Not held: it rests on the floor as before.
   assert.equal(groundFacesOf(build(null, 'GROUND(BOTTOM):BACK+RIGHT')).has('lock'), false);
 });
@@ -333,16 +327,15 @@ test('a repeated held inspect compiles every copy on the face it takes from its 
     { id: 'lock', verb: 'inspect', chapter: 'Shaft', base: { result: 'shaft' }, rests: HAND, parts: [{ occ: ['pulley', 'pulley2'] }] },
   ].map(j => got(normalizeJoin(j, problems), 'join'));
   assert.deepEqual(problems, []);
+  graph.presentation.steps = { shaft: { camera: { view: 'GROUND(FRONT):LEFT+TOP', reason: 'shaft level' } } };
   const m = buildModel(f.project, graph, f.project.samples);
   assert.deepEqual(m.problems.filter(p => !p.warning), []);
   assert.equal(got(got(m.samples[0], 'sample').nodes.get('lock'), 'lock').instances.length, 2);
   assert.equal(groundFacesOf(m).get('lock'), 'FRONT');
-  const compiled = compileGraph(m), slots = compiled.cameraSlots.filter(s => s.join === 'lock');
+  const compiled = compileGraph(m);
   assert.deepEqual(compiled.errors, []);
-  assert.ok(slots.length > 0);
-  assert.ok(slots.every(s => s.face === 'FRONT'), JSON.stringify(slots));
+  assert.deepEqual([...new Set(grounds(compiled, 'lock'))], ['FRONT']);
 });
-
 
 test('an explicit held-work view keeps the chosen up direction without adding a bench or a contact', () => {
   const problems: Problem[] = [];
@@ -357,9 +350,7 @@ test('an explicit held-work view keeps the chosen up direction without adding a 
   assert.equal(physicalIdentity(explicit.model,explicit.sm,'shaft',explicit.catalog),physicalIdentity(ordinary.model,ordinary.sm,'shaft',ordinary.catalog));
   const compiled=compileGraph(explicit.model);
   assert.deepEqual(compiled.errors,[]);
-  const slots=compiled.cameraSlots.filter(slot=>slot.join==='shaft');
-  assert.ok(slots.length);
-  assert.ok(slots.every(slot=>slot.face==='BOTTOM'));
+  assert.deepEqual([...new Set(grounds(compiled,'shaft'))],['BOTTOM']);
   const bad:Problem[]=[];
   normalizeJoin({...raw,rests:{...raw.rests,viewFace:'SIDEWAYS'}},bad);
   assert.ok(bad.length);

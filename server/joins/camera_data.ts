@@ -5,14 +5,13 @@ import { cameraVerdict, cutSeverity, hiddenThreshold, type CutSeverity } from '.
 import { BELOW_BENCH, MIRROR_TOL_MM, MIRROR_TOL_SHARE, benchUp, frameFill, mirrorWork, onMirrorPlane, rankStepCells, type RankedCameraCandidate } from '../frames/propose_cameras.ts';
 import { openPlaybackRig, type GeometryMeshes } from './mesh_library.ts';
 import { Refused, continues, type Join } from './model.ts';
-import type { Project, Sample } from './project.ts';
-import type { GraphModel } from './resolve.ts';
+import type { Sample } from './project.ts';
 import type { ViewJoinFacts } from './rest_lint.ts';
-import type { CameraSlot } from './compile.ts';
+import type { Compiled } from './build.ts';
+import type { CameraSource, CameraSources } from './views.ts';
 import { into, occName, pushTo as pushMap } from './util.ts';
 import { boxVolume, dot, len, round, sub, unit } from './vec.ts';
 import '../builder_contexts.ts';
-const { focusOrigin, previousStepInStage, resolveStepViewDetails } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 type Visibility = typeof import('../frames/mesh_visibility.ts');
@@ -144,44 +143,9 @@ interface DataInput {
   joins: ReadonlyMap<string, Join>;
   name: (key: string) => string;
   receiversOf: (key: string) => string[];
-  sourcesOf: (index: number) => CameraSources;
+  sourcesOf: (key: string) => CameraSources;
   playedOnly?: boolean;
 }
-interface CameraSource {
-  from: 'written' | 'linked' | 'carried' | 'home' | 'copies' | 'everything';
-  step: string | null
-}
-export interface CameraSources { direction: CameraSource; zoom: CameraSource; aim: CameraSource }
-export type WrittenCameras = ReadonlyMap<string, Pick<CameraSlot, 'join' | 'authored' | 'copies' | 'link' | 'zoom' | 'focus'>>;
-
-export function cameraSources(steps: readonly Json[], index: number, written?: WrittenCameras): CameraSources {
-  const rows = steps as unknown as Parameters<typeof resolveStepViewDetails>[0];
-  const keyAt = (i: number): string => String(steps[i]?.['key'] ?? '');
-  const slot = (i: number) => written?.get(keyAt(i));
-  const firstOf = (join: string): string | null => {
-    for (const [key, s] of written ?? []) if (s.join === join) return key;
-    return null;
-  };
-  const carriedOn = (i: number): CameraSource => {
-    const prev = previousStepInStage(rows, i);
-    const d = prev < 0 ? null : resolveStepViewDetails(rows, prev, '0');
-    const h = !d ? null : d.kind === 'inherited' ? d.sourceIdx : prev;
-    return h === null ? { from: 'home', step: keyAt(i) } : { from: 'carried', step: keyAt(h) };
-  };
-  const view = (what: 'direction' | 'zoom'): CameraSource => {
-    const d = resolveStepViewDetails(rows, index, '0');
-    if (!d) return { from: 'home', step: null };
-    if (d.kind !== 'explicit') return { from: d.kind === 'inherited' ? 'carried' : 'linked', step: keyAt(d.sourceIdx) };
-    const s = slot(index);
-    if (!written || !s || (what === 'zoom' && s.zoom)) return { from: 'written', step: keyAt(index) };
-    if (s.authored) return s.link ? { from: 'linked', step: firstOf(s.link) } : what === 'zoom' ? carriedOn(index) : { from: 'written', step: keyAt(index) };
-    return what === 'zoom' && s.copies ? { from: 'copies', step: keyAt(index) } : carriedOn(index);
-  };
-  const origin = focusOrigin(rows, index);
-  const aim: CameraSource = origin.kind === 'none' ? { from: 'everything', step: null } : origin.sourceIdx !== index ? { from: 'carried', step: keyAt(origin.sourceIdx) } : { from: slot(index)?.copies ? 'copies' : 'written', step: keyAt(index) };
-  return { direction: view('direction'), zoom: view('zoom'), aim };
-}
-
 export function groupConfigs<T extends object>(rows: readonly { code: string; value: T }[]): Grouped<T>[] {
   const out = new Map<string, Grouped<T>>();
   for (const { code, value } of rows) {
@@ -347,7 +311,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
       first ??= { rig: config.rig, read: s };
       if (s.allMovers.length > s.movers.length) moversRead = { read: s.movers.length, of: s.allMovers.length };
       if (held && held.distance > 0) {
-        const { direction, zoom, aim } = input.sourcesOf(index);
+        const { direction, zoom, aim } = input.sourcesOf(key);
         const from = direction.from === 'carried' ? direction.step : null;
         played.push({
           code: config.code, value: {
@@ -383,21 +347,16 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
   return out;
 }
 
-export async function cameraData(project: Project, ids: readonly string[], built: { doc: Json; meta: { steps: unknown[]; graphRev?: unknown }; cameraSlots?: readonly CameraSlot[] }, model: GraphModel, samples: readonly Sample[], options: { playedOnly?: boolean } = {}): Promise<Json> {
-  const playback = await openPlaybackRig(project, built.doc);
+export async function cameraData({ project, graph, checked: { model }, made }: Compiled, ids: readonly string[], samples: readonly Sample[], options: { playedOnly?: boolean } = {}): Promise<Json> {
+  const playback = await openPlaybackRig(project, made.guide);
   if (!playback) throw new Refused([{ code: 'NO_RENDER_SAMPLE', message: 'the registered project has no manifest' }]);
   const [visibility, { viewJoinFacts }] = await Promise.all([import('../frames/mesh_visibility.ts'), import('./rest_lint.ts')]);
-  const wanted = new Set(ids);
-  const all = built.meta.steps as { key: string; join: string; samples: string[] }[];
-  const joinOf = new Map(all.map(s => [s.key, s.join]));
-  const labelsOf = new Map(all.map(s => [s.key, new Set(s.samples)]));
+  const wanted = new Set(ids), all = made.steps, labelsOf = new Map(all.map(s => [s.key, new Set(s.samples)]));
   const configs = samples.flatMap(sample => {
     const rig = playback.rigCode(sample.code);
     return rig ? [{ code: sample.code, rig, plays: (key: string) => !!labelsOf.get(key)?.has(sample.label) }] : [];
   });
-  const { rig, library } = playback;
-  const id = (key: string): string => key.replace(/^occ\|/, '');
-  const written: WrittenCameras | undefined = built.cameraSlots ? new Map(built.cameraSlots.map(s => [s.key, s])) : undefined;
+  const { rig, library } = playback, id = (key: string): string => key.replace(/^occ\|/, ''), everything: CameraSource = { from: 'everything', step: null };
   try {
     const targetSteps = all.filter(s => wanted.has(s.join));
     const expected = targetSteps.flatMap(s => {
@@ -405,12 +364,12 @@ export async function cameraData(project: Project, ids: readonly string[], built
       return codes.length ? [{ key: s.key, join: s.join, configs: codes }] : [];
     });
     const steps = readCameraData(rig, visibility, library, {
-      keys: targetSteps.map(s => s.key), configs, joinOf, facts: viewJoinFacts(model), joins: new Map(model.graph.joins.map(j => [j.id, j])),
+      keys: targetSteps.map(s => s.key), configs, joinOf: new Map([...made.pages].map(([page, { join }]) => [page, join])), facts: viewJoinFacts(model), joins: new Map(model.graph.joins.map(j => [j.id, j])),
       name: key => occName(project, id(key)),
       receiversOf: key => [...new Set((project.connectionsOf.get(id(key)) ?? []).flatMap(c => c.members.filter(m => m.occId !== id(key) && !project.occ.get(m.occId)?.fastener).map(m => `occ|${m.occId}`)))],
-      sourcesOf: index => cameraSources((built.doc['seq'] as { steps: Json[] }).steps, index, written), ...(options.playedOnly ? { playedOnly: true } : {}),
+      sourcesOf: key => made.cameras.get(key) ?? { direction: { from: 'home', step: null }, zoom: { from: 'home', step: null }, aim: everything }, ...(options.playedOnly ? { playedOnly: true } : {}),
     });
-    return { rev: model.graph.rev, readOnly: true, configs: samples.map(s => ({ code: s.code, label: s.label })), verdict: cameraVerdict(steps, expected), steps };
+    return { rev: graph.rev, readOnly: true, configs: samples.map(s => ({ code: s.code, label: s.label })), verdict: cameraVerdict(steps, expected), steps };
   } finally {
     playback.close();
     if (library) visibility.releaseGeometryTrees(library);

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { readGuide } from '../../server/guide_file.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-scene-'));
 delete process.env['SOLIDCRAFT_CLI'];
@@ -155,8 +156,7 @@ test('a hinge pivot is carried relative to its hinge part, and is the absolute p
   assert.equal(hung.ok, true, why(hung));
   const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
   assert.equal(compiled.ok, true, why(compiled));
-  const doc = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8'));
-  const turns = Object.values(doc.seq.stageTimelines as Record<string, Json>).flatMap((st: Json) => st.segments).flatMap((s: Json) => s.tracks).filter((t: Json) => t.channel === 'rotation');
+  const guide = readGuide(fs.readFileSync(compiled['sequence'], 'utf8'), 'the guide'), turns = guide.pages.flatMap(page => page.moves ?? []).filter(move => move.turn);
   assert.ok(turns.length, 'the door turns');
   const project = await loadProject('enclosure');
   const model = buildModel(project, readGraph('enclosure'));
@@ -168,25 +168,10 @@ test('a hinge pivot is carried relative to its hinge part, and is the absolute p
     assert.ok(seat, `the hinge part is seated at ${sm.sample.label}`);
     seats.set('occ|' + op.hinge.part, transformPoint(seat.world, op.hinge.local) as number[]);
   }
-  for (const track of turns) {
-    assert.ok(track.pivotFrame, `${track.id} names its pivot's part`);
-    const resolved = seats.get(track.pivotFrame.target);
-    assert.ok(resolved, `${track.pivotFrame.target} is a hinge part`);
-    resolved.forEach((v, k) => assert.ok(Math.abs(v - track.pivot[k]) < 1e-3, `${track.id}: ${resolved} is ${track.pivot}`));
-  }
-});
-
-test('a Builder code names its family and size, and a size nothing evaluated is refused, never borrowed', async () => {
-  scenario('codes');
-  const project = await loadProject('enclosure');
-  assert.deepEqual(await paramsFromCode(project, 'FI-300-350-250'), { family: 'FI', build_x: 300, build_y: 350, build_z: 250 });
-  assert.deepEqual(await paramsFromCode(project, 'FL-600-600-600'), { family: 'FL', build_x: 600, build_y: 600, build_z: 600 });
-  assert.deepEqual(await paramsFromCode(project, 'FI'), { family: 'FI', build_x: 250, build_y: 250, build_z: 250 }, 'a family code alone is the default size');
-  // Letters that name no family are refused, never read as the first one.
-  for (const bad of ['QQ', 'FI_250', 'XX-300-300-300']) await assert.rejects(paramsFromCode(project, bad), (e: Json) => e.problems?.[0]?.code === 'UNKNOWN_CONFIG', bad);
-  // A size that is not offered, or a tail longer than the dimensions.
-  for (const bad of ['FI-275-300-250', 'FI-650-300-250', 'FI-abc-300-250', 'FI-300-300-250-7', 'FL-200-250-250']) {
-    await assert.rejects(paramsFromCode(project, bad), (e: Json) => e.problems?.[0]?.code === 'BAD_SIZE', bad);
+  for (const { about } of turns) {
+    const part = guide.parts[about?.on ?? -1], key = typeof part === 'string' ? part : part?.[0] ?? '', resolved = seats.get(key);
+    assert.ok(about && resolved, `${key} is a hinge part`);
+    resolved.forEach((v, k) => assert.ok(Math.abs(v - (about.at[k] ?? 0)) < 1e-3, `${resolved.join()} is ${about.at.join()}`));
   }
   // Each stored tree is an internal sample keyed by its parameter values, its code the family and its sizes.
   const stored = project.samples.filter(s => s.stored).map(s => [s.code, s.evaluation, s.occIds.size]);

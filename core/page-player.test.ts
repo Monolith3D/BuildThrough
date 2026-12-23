@@ -129,6 +129,12 @@ test('a unit goes round the thread it is screwed into, by one turn for each pitc
   assert.ok(clip.quaternion.angleTo(new THREE.Quaternion()) < 1e-6);
 });
 
+test('a part that only lies turned is drawn as it lies while others move, and lies straight on the next page', () => {
+  const { a } = model({ a: [5, 0, 0], b: HOME });
+  open([{ id: 'in', shows: ['a', 'b'], lay: [{ parts: ['a'], at: [0, 0, 10], turn: quarter, about: { at: [5, 0, 0] } }], moves: [go(['b'], [0, 0, 10])] }, { id: 'next', shows: ['a', 'b'], moves: [go(['b'], [0, 0, 5])] }]);
+  assert.deepEqual([at(0, 0, a), at(0, 1, a), at(1, 0, a)], [[[5, 0, 10, ...quarter]], [[5, 0, 10, ...quarter]], [[5, 0, 0, ...level]]]);
+});
+
 test('an ordinary move eases in and out', () => {
   const { a } = model({ a: HOME });
   open([{ id: 'in', shows: ['a'], moves: [go(['a'], [0, 0, 10])] }]);

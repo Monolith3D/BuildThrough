@@ -81,6 +81,9 @@ const CAM_UP = cross(CAM_BACK, CAM_RIGHT);
 const GIZMO_SCREEN = { right: CAM_RIGHT, up: CAM_UP, back: CAM_BACK };
 const CARDINAL_AXES: readonly Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]];
 
+const CAMERA_RIGHT: Vec3 = unit(cross([0, 1, 0], GIZMO_CAMERA));
+export const mirroredView = (view: Quat): Quat => { const q = qnorm(view), m = qrotate(q, [1, 0, 0]), c = cross(CAMERA_RIGHT, m); return qnorm(qmul([c[0], c[1], c[2], -dot(CAMERA_RIGHT, m)], q)); };
+export const mirroredFace = (face: GizmoFace | undefined): GizmoFace | undefined => face === 'LEFT' ? 'RIGHT' : face === 'RIGHT' ? 'LEFT' : face;
 export const groundUp = (face: GizmoFace = 'BOTTOM'): Vec3 => neg(GIZMO_FACES.find(f => f.label === face)?.n ?? [0, 1, 0]);
 
 export function clickCell(from: Quat, thDeg: number, phDeg: number, ground: GizmoFace = 'BOTTOM', screen = GIZMO_SCREEN): Quat {

@@ -37,8 +37,10 @@ test('a nested _rev is never mistaken for the document own one', () => {
 test('the ordinary shape is read from the prefix', () => {
   withFolder(folder => {
     const target = path.join(folder, 'doc.json');
-    fs.writeFileSync(target, '{\n  "version": 2,\n  "_rev": 2013,\n  "seq": {}\n}\n');
-    assert.equal(documentRevision(target), 2013);
+    for (const text of ['{\n  "version": 2,\n  "_rev": 2013,\n  "steps": {}\n}\n', '{\n"format": "buildthrough-guide-v1",\n"rev": 2013,\n"parts": []\n}\n']) {
+      fs.writeFileSync(target, text);
+      assert.equal(documentRevision(target), 2013);
+    }
   });
 });
 

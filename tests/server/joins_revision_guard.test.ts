@@ -31,7 +31,7 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 function serve(dataRoot: string, dataset: string, rev: number): string {
   const file = path.join(dataRoot, 'variants', '_sequence', `${dataset}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 2, dataset, seq: {}, _rev: rev }));
+  fs.writeFileSync(file, JSON.stringify({ format: 'buildthrough-guide-v1', rev, dataset, pages: [] }));
   return file;
 }
 let n = 0;

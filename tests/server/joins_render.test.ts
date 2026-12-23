@@ -175,7 +175,7 @@ test('only the family reference samples are rendered, regardless of other stored
   const otherFamily = { label: 'FI 250', family: 'FI' } as Sample;
   const otherSize = { label: 'FL 350', family: 'FL' } as Sample;
   const project = { samples: [reference, otherSize, otherFamily], checkSamples: new Map([['FL', reference], ['FI', otherFamily]]) } as unknown as Project;
-  const steps = [{ key: 'step', join: 'join', stage: 'stage', families: ['FL'], samples: [reference.label, otherSize.label] }];
+  const steps = [{ key: 'step', join: 'join', kind: 'taught' as const, stage: 'stage', title: 'Step', beats: 1, families: ['FL'], samples: [reference.label, otherSize.label] }];
   assert.deepEqual(renderSamples(project, steps), [reference]);
 });
 

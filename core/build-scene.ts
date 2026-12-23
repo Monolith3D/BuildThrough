@@ -69,7 +69,7 @@ function workOut(build: Build, sized: boolean): Stands {
   const boxOf = ({ id, registry, sizes, config }: BuildProject, part: string): Box3 | null => {
     const entry = registry.get(occurrenceRegistryKey(part)), box = entry ? boxAsLoaded(entry) : null;
     if (!entry || !box) return null;
-    return (sizes && sizedScene(sizes.recipe, config, build.size, other => other === part ? box : null)?.parts.get(part)?.box) ?? (id === stretched ? sizedDatumBounds(build, part, entry.path || '', box) : box);
+    return (sizes && sizedScene(sizes, config, build.size, other => other === part ? box : null)?.parts.get(part)?.box) ?? (id === stretched ? sizedDatumBounds(build, part, entry.path || '', box) : box);
   };
   const place = (project: BuildProject): Placed | null => {
     const found = alignmentOf(build, project.id), still = new THREE.Matrix4();
@@ -97,7 +97,7 @@ function workOut(build: Build, sized: boolean): Stands {
       }
     }
     if (align.matchBounds) {
-      const box = generatorReferenceBox({ dataset: partner.ds, matrix: partner.matrix, config: partner.config, cfgSize: build.size }), own = project.sizes && sizedScene(project.sizes.recipe, project.config, build.size, () => null)?.bounds;
+      const box = generatorReferenceBox({ dataset: partner.ds, matrix: partner.matrix, config: partner.config, cfgSize: build.size }), own = project.sizes && sizedScene(project.sizes, project.config, build.size, () => null)?.bounds;
       if (!box || !own) throw new Error('The matching outlines are unavailable.');
       shift = point(box.min).sub(point(own.min));
       if (box.max.some((v, i) => Math.abs(v - shift.getComponent(i) - Number(own.max[i])) > TOLERANCE_MM)) throw new Error('The outlines do not match at this size.');
@@ -152,7 +152,7 @@ function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: TH
 }
 function seatParts(build: Build, project: BuildProject, onPages: boolean): void {
   const { id, registry, sizes, config, drawnByGuide } = project, shows = shownParts(build, project);
-  if (sizes) sizeMemberScene(id, registry, sizes.recipe, config, build.size);
+  if (sizes) sizeMemberScene(id, registry, sizes, config, build.size);
   registry.forEach((entry, key) => {
     const visible = shows(key, entry) && !(onPages && drawnByGuide?.has(entry.occId ?? ''));
     for (const mesh of entry.meshes) {

@@ -10,7 +10,8 @@ import { isPhaseName } from './primitives.js';
 import { cfgCode } from './util.js';
 import { singleBuildMatrix } from './build-lanes.js';
 import { partnerOf } from './build-projects.js';
-import { readList, type BuildGuide, type BuildPage, type Guide } from './guide.js';
+import type { BuildGuide, BuildPage, Guide } from './guide.js';
+import { readList } from './guide-lists.js';
 
 interface ProgressGroupNode { n: number | null; r: number; fp?: string | undefined }
 interface ProgressBuild { tot: number | null; ts: number; groups: Record<string, ProgressGroupNode> }

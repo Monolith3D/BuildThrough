@@ -9,7 +9,7 @@ import { setConfiguration } from '../../core/state-configuration.js';
 import { setBuilderDocs } from '../../core/state-builder-docs.js';
 import { setAuthored, type AUTHORED_STATE } from '../../core/state-authored.js';
 import { GUIDE_STATE, setGuide } from '../../core/state-guide.js';
-import type { BuildGuide } from '../../core/guide.ts';
+import type { BuildGuide, Guide } from '../../core/guide.ts';
 import { MATRIX_STATE, setMatrix } from '../../core/state-matrix.js';
 import { setModel } from '../../core/state-model.js';
 import { setProject } from '../../core/state-project.js';
@@ -23,11 +23,9 @@ import { defCfg, normalizeCfg } from '../../core/config-resolve.js';
 import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
-import type { SizePlaybackDoc } from '../../core/size-recipe.js';
 import { openSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
 import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
-import type { SequenceDocument } from '../published_guide.ts';
-import { publishGuide } from '../publish_guide.ts';
+import { NO_GUIDE, readGuide } from '../guide_file.ts';
 
 type Descriptor = { extends?: string;[key: string]: unknown };
 type DescriptorDoc = { format?: string; descriptors?: Record<string, Descriptor> };
@@ -54,7 +52,7 @@ function stubDriver(descriptors: DescriptorDoc, geometry: THREE.BufferGeometry):
   };
 }
 
-export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: unknown; root?: string; smartObjects?: unknown; projectDir?: string; sequenceFile?: string; onRead?: (file: string) => void } = {}) {
+export function bootHeadlessBuilder(project: string, options: { guide?: Guide; root?: string; smartObjects?: unknown; projectDir?: string; guideFile?: string; onRead?: (file: string) => void } = {}) {
   const root = options.root ?? '.';
   const text = (rel: string): string => {
     const file = pathResolve(sourceFile(root, rel));
@@ -64,7 +62,7 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
   const projectDir = options.projectDir ?? projectFolderRel(project).replace(/\/$/, '');
   const manifest = JSON.parse(text(`${projectDir}/manifest.json`)) as CensusManifest;
   const matrix = JSON.parse(text(`${projectDir}/decision_matrix.json`)) as MatrixDocument;
-  const sequenceDoc = (options.sequenceDoc || JSON.parse(text(options.sequenceFile ?? `${areaFolderRel('sequence')}${project}.json`))) as SequenceDocument;
+  const guideFile = options.guideFile ?? `${areaFolderRel('sequence')}${project}.json`, guide = options.guide ?? (existsSync(pathResolve(sourceFile(root, guideFile))) ? readGuide(text(guideFile), guideFile) : NO_GUIDE);
   const settingsPath = pathResolve(sourceFile(root, BUILDER_FILES.settings));
   const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {}) as BuilderSettings;
   const descriptorPath = `${projectDir}/smart_objects.json`;
@@ -103,8 +101,6 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
 
   const reconciled = reconcileMatrixWithManifest(matrix, manifest);
   setMatrix('MAT', reconciled.document);
-  const playbackFile = pathResolve(sourceFile(root, `${projectDir}/size_playback.json`)), playback = existsSync(playbackFile) ? JSON.parse(text(`${projectDir}/size_playback.json`)) as SizePlaybackDoc : null;
-  const guide = publishGuide({ sequence: sequenceDoc.seq, manifest, rev: sequenceDoc._rev ?? 0, dataset: project, matrix, descriptors, playback });
   setGuide('GUIDE', guide);
   for (const kind of new Set(guide.drawn.map(object => object.kind))) registerSmartObjectDriver(kind, stubDriver(descriptors, geometry));
   const smart = syncSmartObjectRegistry();

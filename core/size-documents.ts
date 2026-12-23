@@ -1,31 +1,23 @@
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
-import { sizePlaybackProblems, sizeRecipeProblems } from './size-recipe.js';
-import type { SizePlaybackDoc, SizeRecipe } from './size-recipe.js';
+import { sizeRecipeProblems, type SizeRecipe } from './size-recipe.js';
 
 export const PARAMETRIC_SURFACE = 'builder.parametric-scene';
 const SIZE_RECIPE_FILE = 'size_recipe.json';
-const SIZE_PLAYBACK_FILE = 'size_playback.json';
 
-export interface SizeDocuments { recipe: SizeRecipe; playback: SizePlaybackDoc | null }
-
-let documents: SizeDocuments | null = null;
+let recipe: SizeRecipe | null = null;
 let readFor: unknown = null;
 const listeners = new Set<() => void>();
 
-export function sizeDocuments(): SizeDocuments | null {
-  return readFor !== null && readFor === MATRIX_STATE.MAT ? documents : null;
-}
-export function sizeDocumentsRead(): boolean {
-  return readFor !== null && readFor === MATRIX_STATE.MAT;
-}
-export function onSizeDocuments(listener: () => void): () => void {
+export const sizeRecipeRead = (): boolean => readFor !== null && readFor === MATRIX_STATE.MAT;
+export const openSizeRecipe = (): SizeRecipe | null => sizeRecipeRead() ? recipe : null;
+export function onSizeRecipe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-export function setSizeDocuments(docs: SizeDocuments | null): void {
-  documents = docs;
+export function setSizeRecipe(read: SizeRecipe | null): void {
+  recipe = read;
   readFor = MATRIX_STATE.MAT ?? {};
   listeners.forEach(listener => listener());
 }
@@ -35,40 +27,20 @@ function treeDeclaresSizes(tree: unknown): boolean {
   return declared.some(d => !!d && typeof d === 'object' && (d as { surface?: unknown }).surface === PARAMETRIC_SURFACE);
 }
 
-async function optionalJson(path: string, label: string, problemsOf: (doc: unknown) => string[]): Promise<unknown> {
-  if (bundleLacksData(path)) return null;
+export async function readSizeRecipeFor(tree: unknown, datasetBase: string): Promise<SizeRecipe | null> {
+  const path = datasetBase.replace(/\/?$/, '/') + SIZE_RECIPE_FILE;
+  if (!treeDeclaresSizes(tree) || bundleLacksData(path)) return null;
   const response = await fetchData(path);
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${label} HTTP ${response.status}`);
-  const doc = await response.json();
-  const problems = problemsOf(doc);
-  if (problems.length) throw new Error(`${label} ${path}: ${problems.join('; ')}`);
-  return doc;
+  if (!response.ok) throw new Error(`Size recipe HTTP ${response.status}`);
+  const doc: unknown = await response.json(), problems = sizeRecipeProblems(doc);
+  if (problems.length) throw new Error(`Size recipe ${path}: ${problems.join('; ')}`);
+  return doc as SizeRecipe | null;
 }
 
-async function readSizeDocuments(): Promise<SizeDocuments | null> {
-  const matrix = MATRIX_STATE.MAT;
-  const local = matrix?.combination?.members.find(m => m.id === PROJECT_STATE.projKey)?.matrix;
-  return readSizeDocumentsFor(local ?? matrix, String(PROJECT_STATE.DS?.base || ''));
-}
-
-export async function readSizeDocumentsFor(tree: unknown, datasetBase: string): Promise<SizeDocuments | null> {
-  if (!treeDeclaresSizes(tree)) return null;
-  const base = datasetBase.replace(/\/?$/, '/');
-  const recipe = await optionalJson(base + SIZE_RECIPE_FILE, 'Size recipe', sizeRecipeProblems) as SizeRecipe | null;
-  if (!recipe) return null;
-  let playback: SizePlaybackDoc | null = null;
-  try { playback = await optionalJson(base + SIZE_PLAYBACK_FILE, 'Size playback', sizePlaybackProblems) as SizePlaybackDoc | null; }
-  catch (error) { console.warn('[sizes] the size playback could not be read: bench spots stay where the reference size has them', error); }
-  return { recipe, playback };
-}
-
-export async function loadSizeDocuments(): Promise<void> {
-  const tree = MATRIX_STATE.MAT;
-  documents = null; readFor = null;
-  const read = await readSizeDocuments();
-  if (MATRIX_STATE.MAT !== tree) return;
-  documents = read;
-  readFor = tree ?? {};
-  listeners.forEach(listener => listener());
+export async function loadSizeRecipe(): Promise<void> {
+  const tree = MATRIX_STATE.MAT, own = tree?.combination?.members.find(m => m.id === PROJECT_STATE.projKey)?.matrix;
+  recipe = null; readFor = null;
+  const read = await readSizeRecipeFor(own ?? tree, String(PROJECT_STATE.DS?.base || ''));
+  if (MATRIX_STATE.MAT === tree) setSizeRecipe(read);
 }

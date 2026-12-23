@@ -24,12 +24,13 @@ const { commitGraph, commitSteps, graphAt, projectRevisionFloor, raiseRevisionMa
 const { readReceipts } = await import('../../server/joins/history.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-/** The project's served sequence in the builder root, as the Builder serves it. */
-function serve(dataset: string, fields: Record<string, unknown>): void {
+/** The guide the Builder serves for a project, at a revision. */
+function serve(dataset: string, rev: number): void {
   const file = path.join(builder, 'variants', '_sequence', `${dataset}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 2, format: 'served', dataset, seq: {}, ...fields }));
+  fs.writeFileSync(file, guideFile(rev, dataset));
 }
+const guideFile = (rev: number, dataset?: string): string => JSON.stringify({ format: 'buildthrough-guide-v1', rev, ...(dataset ? { dataset } : {}), pages: [] });
 let n = 0;
 /** One write of a store, by its stored revision, as the API makes it. */
 const write = (dataset: string): number => {
@@ -56,8 +57,8 @@ test('a project with nothing served starts at 1', () => {
   assert.equal(write('unserved'), 2);
 });
 
-test('a new graph for a project served at _rev 2705 starts at 2706, and a second counter beside it counts too', () => {
-  serve('served', { _rev: 2705 });
+test('a new graph for a project served at revision 2705 starts at 2706', () => {
+  serve('served', 2705);
   assert.equal(projectRevisionFloor('served', builder).rev, 2705);
   assert.equal(write('served'), 2706);
   assert.equal(write('served'), 2707);
@@ -67,11 +68,6 @@ test('a new graph for a project served at _rev 2705 starts at 2706, and a second
   assert.equal(graphAt('served', graph, 2705, builder), null, 'a number the store skipped is no revision of it');
   assert.ok(graphAt('served', graph, 2706, builder));
   assert.deepEqual(graph.audit, { since: 2706 });
-  // An older compiled file kept the graph revision beside a per-file count: the higher of the two is the floor.
-  serve('two-counters', { _rev: 41, graphRev: 652 });
-  assert.equal(write('two-counters'), 653);
-  serve('authority', { _rev: 1556, seq: { authority: { joinGraphRev: 1588 } } });
-  assert.equal(write('authority'), 1589);
 });
 
 test('a store from before the rule at rev 69, for a project served at 2705, is renumbered by its next write, its order and receipts kept', () => {
@@ -79,7 +75,7 @@ test('a store from before the rule at rev 69, for a project served at 2705, is r
   assert.equal(readGraph('fork', builder).rev, 69);
   const before = readGraph('fork', builder), at40 = graphAt('fork', before, 40, builder);
   assert.ok(at40);
-  serve('fork', { _rev: 2705 });
+  serve('fork', 2705);
   // rev n becomes 2705 + n: the store's first write follows the floor, the write follows the renumbered store.
   const next = write('fork');
   assert.equal(next, 2775);
@@ -101,7 +97,7 @@ test('a store from before the rule at rev 69, for a project served at 2705, is r
 
 test('the renumber op lifts a store from before the rule in one step that changes nothing, and leaves one in line alone', () => {
   legacy('lift', 3);
-  serve('lift', { _rev: 500 });
+  serve('lift', 500);
   const before = readGraph('lift', builder);
   const renumber = (expected: number) => commitGraph('lift', expected, g => structuredClone(g), { op: 'renumber', reason: 'Lift the store above the project revision.' }, builder, { onlyBelowFloor: true });
   const lifted = renumber(3);
@@ -119,7 +115,7 @@ test('the renumber op lifts a store from before the rule in one step that change
 test('the highest revision ever had is kept: a served file restored to 10 does not bring a new graph back to 11', () => {
   // Served at 2705 (write-sequence raises the mark as it writes), then the file restored to an old revision.
   raiseRevisionMark('restored', 2705, 'write-sequence', builder);
-  serve('restored', { _rev: 10 });
+  serve('restored', 10);
   assert.equal(write('restored'), 2706);
   // A write raises it too: the store removed and the file restored again, a new graph still goes above it.
   fs.rmSync(storePaths('restored', builder).dir, { recursive: true });
@@ -161,7 +157,7 @@ const store = path.resolve(import.meta.dirname, '../../server/joins/store.ts');
 for (const stop of STEPS) test(`a renumber stopped after its ${stop} step is settled on the next read`, () => {
   const dataset = `stopped-${stop}`;
   legacy(dataset, 3);
-  serve(dataset, { _rev: 500 });
+  serve(dataset, 500);
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
     const [store, builder, dataset, stop] = process.argv.slice(1);
     const { commitGraph, readGraph, commitSteps } = await import(store);
@@ -246,19 +242,19 @@ test('seeding raises a mark from a served sequence file, and what a server serve
   const elsewhere = path.join(root, 'elsewhere');
   const file = path.join(elsewhere, 'variants', '_sequence', 'seeded.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 2, _rev: 41, graphRev: 652, dataset: 'seeded', seq: {} }));
+  fs.writeFileSync(file, guideFile(652, 'seeded'));
   assert.deepEqual(seedRevisionMark('seeded', file, 'seed', builder), { before: 0, mark: 652, named: 652 });
   assert.equal(write('seeded'), 653);
-  fs.writeFileSync(file, JSON.stringify({ version: 2, _rev: 10, dataset: 'seeded', seq: {} }));
+  fs.writeFileSync(file, guideFile(10, 'seeded'));
   assert.deepEqual(seedRevisionMark('seeded', file, 'seed', builder), { before: 653, mark: 653, named: 10 }, 'never lowered');
-  fs.writeFileSync(path.join(elsewhere, 'variants', '_sequence', 'other.json'), JSON.stringify({ version: 2, _rev: 2705, dataset: 'other', seq: {} }));
+  fs.writeFileSync(path.join(elsewhere, 'variants', '_sequence', 'other.json'), guideFile(2705, 'other'));
   // A served file that names another dataset than its file name gives is skipped with why, and raises nothing.
   const misnamed = path.join(elsewhere, 'variants', '_sequence', 'misnamed.json');
-  fs.writeFileSync(misnamed, JSON.stringify({ version: 2, _rev: 9000, dataset: 'other', seq: {} }));
+  fs.writeFileSync(misnamed, guideFile(9000, 'other'));
   const served = seedServedRevisionMarks(elsewhere, 'serve', builder);
   assert.deepEqual(served.raised, [{ dataset: 'other', before: 0, mark: 2705 }]);
   assert.deepEqual(served.skipped.map(s => s.file), [misnamed]);
-  assert.match(served.skipped[0]?.why ?? '', /sequence of other, not of misnamed/);
+  assert.match(served.skipped[0]?.why ?? '', /guide of other, not of misnamed/);
   assert.equal(revisionMark('misnamed', builder), 0);
   assert.equal(revisionMark('other', builder), 2705, 'the misnamed file never raises the dataset it names either');
   assert.equal(write('other'), 2706);
@@ -274,7 +270,7 @@ test('seeding raises a mark from a served sequence file, and what a server serve
   assert.equal(revisionMark('second-target', builder), 0);
   // Nor does one that names no dataset.
   const unnamed = path.join(elsewhere, 'unnamed.json');
-  fs.writeFileSync(unnamed, JSON.stringify({ version: 2, _rev: 2705, seq: {} }));
+  fs.writeFileSync(unnamed, guideFile(2705));
   assert.throws(() => seedRevisionMark('unnamed', unnamed, 'seed', builder), /SEED_DATASET_MISMATCH|not of unnamed/);
   assert.equal(revisionMark('unnamed', builder), 0);
 });
@@ -282,16 +278,16 @@ test('seeding raises a mark from a served sequence file, and what a server serve
 test('a served file that names another dataset, or none, counts for nothing in the floor of a graph write', () => {
   const file = path.join(builder, 'variants', '_sequence', 'second-target.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 2, _rev: 2705, dataset: 'other', seq: {} }));
+  fs.writeFileSync(file, guideFile(2705, 'other'));
   const floor = projectRevisionFloor('second-target', builder);
   assert.equal(floor.rev, 0);
   assert.deepEqual(floor.sources.filter(source => source.file === file), []);
-  assert.match(floor.ignored[0] ?? '', /sequence of other, not of second-target/);
+  assert.match(floor.ignored[0] ?? '', /guide of other, not of second-target/);
   assert.equal(write('second-target'), 1, 'never 2706: the file is not this project');
-  fs.writeFileSync(file, JSON.stringify({ version: 2, _rev: 2705, seq: {} }));
-  assert.match(projectRevisionFloor('second-target', builder).ignored[0] ?? '', /sequence of no named dataset/);
+  fs.writeFileSync(file, guideFile(2705));
+  assert.match(projectRevisionFloor('second-target', builder).ignored[0] ?? '', /guide of no named dataset/);
   assert.equal(write('second-target'), 2);
   // Named as this project's, it counts (within MAX_REVISION_JUMP of the mark: joins_revision_guard.test.ts).
-  fs.writeFileSync(file, JSON.stringify({ version: 2, _rev: 705, dataset: 'second-target', seq: {} }));
+  fs.writeFileSync(file, guideFile(705, 'second-target'));
   assert.equal(write('second-target'), 706);
 });

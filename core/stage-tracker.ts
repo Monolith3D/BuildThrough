@@ -16,7 +16,7 @@ export function trackerIntroductions(pages: readonly BuildPage[], live: (key: st
   const introduced = new Map<number, string[]>(), seen = new Set<string>(), taught = pages.filter(page => !page.page.look);
   for (const page of taught) {
     const landing = new Set(landingParts(page)), fresh: string[] = [];
-    for (const key of [...page === taught[0] ? page.guide.parts(page.stage.entry) : [], ...page.opens, ...page.shows]) {
+    for (const key of [...page.opens, ...page.shows]) {
       if (seen.has(key)) continue;
       seen.add(key);
       if (!landing.has(key) && !page.guide.drawsItself(key) && live(key)) fresh.push(key);

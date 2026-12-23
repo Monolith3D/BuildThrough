@@ -2,7 +2,7 @@ import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { publishedParts } from './guide-load.js';
+import { publishedParts } from './guide-lists.js';
 import type { Guide } from './guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';

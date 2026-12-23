@@ -43,6 +43,7 @@ export interface Operation {
   join: string;
   instance: string;
   input: number;
+  entry?: number;
   order: number;
   sub: number;
   kind: Arrival['kind']
@@ -415,7 +416,8 @@ export function sampleOperations(model: OperationModel, sm: SampleModel): { ops:
           const seat = out ? sub(poseOf(screw), out) : screw && a.kind === 'unscrew' && !stands(screw, 'held') ? poseOf(screw) : undefined;
           const thread = a.kind !== 'unit' && a.kind !== 'actuate' && a.occ.length && a.occ.every(headed) ? threadOf(a.occ, inst, a.order) : undefined;
           const own = anchorOf(a), anchorAt = own ? placeOf(own) : frame;
-          const at = seat ?? (thread && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
+          const carrier = a.stackScrew && joinsById.get(id)?.inputs?.[a.input]?.screw ? a.stackScrew : undefined;
+          const at = seat ?? (carrier ? placeOf(carrier) : thread && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
           const riding = carries(a) && a.occ.some(q => !stands(q, 'backed-out'));
           const transportingShort = a.kind === 'unit' || shortUnitPush(a);
           const offOf = (p: string): Vec3 | undefined => stands(p, 'held') ?? (transportingShort ? short(p) : undefined) ?? (riding ? stands(p, 'backed-out') : undefined);
@@ -439,12 +441,12 @@ export function sampleOperations(model: OperationModel, sm: SampleModel): { ops:
             continue;
           }
           op.rotations = turnsNow(op.movers, rotation);
-          const turn = (q: Vec3): Vec3 => rotation ? add(at, transformDir(rotation.matrix, sub(q, at))) : q;
+          const about = a.kind === 'actuate' ? op.start.offset : at, turn = (q: Vec3): Vec3 => rotation ? add(about, transformDir(rotation.matrix, sub(q, about))) : q;
           if (rotation) {
-            const asInstalled = op.kind === 'unscrew' || op.kind === 'retighten';
+            const asInstalled = op.kind === 'unscrew' || op.kind === 'retighten' || (op.kind === 'push' && !a.approach), { offset: end } = op.end;
             for (const ph of op.phases) for (const p of asInstalled ? [ph.to] : [ph.from, ph.to]) if (!asInstalled || op.kind === 'unscrew') p.offset = turn(p.offset);
             op.start = op.phases[0]?.from ?? op.start;
-            op.end = { ...op.end, offset: asInstalled && op.kind === 'retighten' ? op.end.offset : turn(op.end.offset) };
+            op.end = { ...op.end, offset: op.kind === 'retighten' ? end : turn(end) };
             if (op.hinge) op.hinge = { ...op.hinge, origin: transformPoint(rotation.matrix, op.hinge.origin), axis: unit(transformDir(rotation.matrix, op.hinge.axis)) };
           }
           if (a.startLegs) {
@@ -1327,9 +1329,9 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
     returns = sm.nodes.get(joinId)?.join.returns === true;
     const to = a.hinge ? pose(start.offset, angle) : pose(add(start.offset, a.legs[0] ?? ZERO));
     const kind: Phase['kind'] = a.hinge ? 'turn' : 'line';
-    const permits = a.hinge ? SEAT_ONLY : SEAT_DEFLECT;
-    phases = [step(kind, pose(start.offset), to, permits, a.hinge ? 'turned on its hinge' : 'moved out')];
-    if (returns) phases.push(step(kind, to, pose(start.offset), permits, a.hinge ? 'turned back' : 'moved back'));
+    const permits = a.hinge ? SEAT_ONLY : a.screw ? SEAT_THREAD : SEAT_DEFLECT;
+    phases = [step(kind, pose(start.offset), to, permits, a.hinge ? 'turned on its hinge' : 'moved out', a.screw)];
+    if (returns) phases.push(step(kind, to, pose(start.offset), permits, a.hinge ? 'turned back' : 'moved back', a.screw));
     end = returns ? pose(start.offset) : to;
   } else if (a.kind === 'unscrew' || a.kind === 'leave') {
     const out = add(frame, a.legs[0] ?? ZERO), unscrew = a.kind === 'unscrew';
@@ -1359,7 +1361,7 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   }
   const stack = a.stackScrew ? { screw: a.stackScrew, order: inst.arrivals.filter(b => b.stackScrew === a.stackScrew && b.input === a.input && b.order === a.order).sort((x, y) => x.sub - y.sub).flatMap(b => b.occ) } : null;
   return {
-    key, join: joinId, instance: inst.id, input: a.input, order: a.order, sub: a.sub, kind: a.kind,
+    key, join: joinId, instance: inst.id, input: a.input, ...(a.entry !== undefined ? { entry: a.entry } : {}), order: a.order, sub: a.sub, kind: a.kind,
     movers: a.occ, hinge, frame: [...frame] as Vec3, start: phases[0]?.from ?? start, end, phases, screw: a.kind === 'push' && !a.approach ? false : a.screw, stack, unit: a.unit, returns,
     ...(a.held ? { fastenerState: 'held' as const } : {}), ...(a.threadedOnto && a.threadAxis ? { threadedOnto: a.threadedOnto, threadAxis: a.threadAxis, ...(a.threadDriver ? { threadDriver: a.threadDriver } : {}) } : {}), present: [], displaced: [],
   };
