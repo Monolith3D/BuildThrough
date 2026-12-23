@@ -25,7 +25,7 @@ import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as
 import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { configurableMatrix, matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
-import { compoundAxis, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.js';
+import { choiceOf, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.js';
 import { mkFusedSeg } from '../core/config-ui.js';
 import { primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.js';
 import { sceneAssetCredits } from '../core/scene-asset-runtime.js';
@@ -304,10 +304,8 @@ const previewRouteAvailable = (): boolean => !!routeStageRun();
 
 const introParagraphsHTML = (text: string): string => String(text || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p) + '</p>').join('');
 const introDeeperHTML = (text: string | undefined): string => text?.trim() ? '<div class="intro-deeper"><div class="k t-kicker--page">' + esc(copyText('builder.introduction.deeper', 'title', 'Deeper')) + '</div>' + introParagraphsHTML(text) + '</div>' : '';
-function introAxis(id: string): { label?: string; values: { code: string; label?: string }[] } | null {
-  const c = compoundAxis(id);
-  return c ? { label: c.label, values: c.values.map(v => ({ code: v.code, label: v.label })) } : matrixAxes(MATRIX_STATE.MAT).find(a => a.id === id) || null;
-}
+const introAxis = (doc: IntroductionDocument, id: string): { label?: string; values: { code: string; label?: string }[] } | null =>
+  choiceOf(doc, id) ?? matrixAxes(MATRIX_STATE.MAT).find(a => a.id === id) ?? null;
 function guideSelectedLabels(question: FormQuestion, qn: FormDocument): string[] {
   const answers = CONFIGURATION_STATE.guideAnswers || {}, raw = question ? answers[question.id] : null;
   const state: GuideAnswerState = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : raw ? { answer: raw } : {};
@@ -546,7 +544,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     const guide = !!(guidedSetup() && hasProjectConfig() && MATRIX_STATE.MAT && hasQuestionnaire() && !introductionConcludes(doc));
     const cta = at(doc.pages, doc.pages.length - 1).cta || (guide ? copyText('builder.tile.guide', 'title', 'Guided setup') : copyText('builder.tile.configure', 'title', 'Configure your build'));
     const selectorHTML = (axes: string[]) => axes.map(id => {
-      const a = introAxis(id);
+      const a = introAxis(doc, id);
       return a?.values?.length ? '<div class="intro-paths cfg-selector" role="group" data-axis="' + esc(id) + '" aria-label="' + esc(String(a.label || id)) + '"></div>' : '';
     }).join('');
     host.replaceChildren(htmlFragmentEl(doc.pages.map((p, i) => '<section class="intro-slide' + (i === 0 ? ' intro-hero' : '') + '" data-page="' + i + '" aria-hidden="' + (i === 0 ? 'false' : 'true') + '">'
@@ -555,14 +553,14 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
         : '<div class="k t-kicker--page">' + String(i).padStart(2, '0') + (p.kicker ? ' &middot; ' + esc(p.kicker) : '') + '</div><h2>' + esc(p.title) + '</h2><div class="intro-body island-body">' + (p.selectors ? selectorHTML(p.selectors) : '') + introParagraphsHTML(p.body) + introDeeperHTML(p.deeper) + '</div>')
       + '</section>').join('')));
     host.querySelectorAll<HTMLElement>('.intro-paths[data-axis]').forEach(row => {
-      const id = String(row.dataset.axis || ''), axis = introAxis(id);
+      const id = String(row.dataset.axis || ''), axis = introAxis(doc, id);
       if (!axis || !Array.isArray(axis.values)) return;
       const cell = Object.assign(document.createElement('span'), { className: 'cs clast' });
       cell.dataset.axisId = id;
       cell.append(Object.assign(document.createElement('span'), { className: 'csl', textContent: String(axis.label || id) }),
         mkFusedSeg(id, axis.values.map(v => ({ value: String(v.code), label: String(v.label || v.code), axisLabel: String(axis.label || id) })), undefined, value => {
           panel.dispatchEvent(new CustomEvent('intro-pick', { detail: { axis: id, value } }));
-        }, row));
+        }, row, {}));
       row.appendChild(cell);
     });
     ['introNav', 'introCta'].forEach(id => { $(id)?.remove(); });
