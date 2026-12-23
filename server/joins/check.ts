@@ -83,12 +83,13 @@ export function cachedCheckedOf(project: Project, graph: Graph, text = mechanica
 export function checkGraph(project: Project, graph: Graph): Checked {
   const text = mechanicalKey(graph), hit = cachedCheckedOf(project, graph, text);
   if (hit) return hit;
+  known = known.filter(one => one.dataset === project.dataset && one.content === project.contentHash);
   checkCounters.fresh++;
   const base = sharingParts(() => buildMechanics(project, graph), occTable(project));
   const own = [...unknownParts(project, graph), ...omittedInUse(base.model)];
   const kept: Checked['kept'] = {};
   const checked = finishChecked(base, own, kept, graph);
-  known = [{ dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, checked }, ...known.filter(one => one.dataset === project.dataset && one.content === project.contentHash)].slice(0, STATES_KEPT);
+  known = [{ dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, checked }, ...known].slice(0, STATES_KEPT);
   return cloneChecked(checked);
 }
 export const checkCounters = { fresh: 0 };
