@@ -147,7 +147,7 @@ const collectDue = (plan: readonly BeatPlan[], k: number): string[] => {
 const setIds = new WeakMap<object, number>(), setTexts = new WeakMap<Project, Map<string, number>>(), stateTexts = new WeakMap<StepState, string>(), playTexts = new WeakMap<object, string>();
 const idOf = (project: Project, of: Iterable<string> | undefined): number => of ? memoWeak(setIds, of, () => { const texts = memoWeak(setTexts, project, () => new Map<string, number>()); return into(texts, of instanceof PartSet ? of.text : [...of].sort().join(), () => texts.size + 1); }) : 0;
 const movesText = (ops: readonly Operation[]): string => ops.map(op => `${op.copy ? 'c' : ''}${op.instance},${op.kind},${op.input},${op.order},${op.sub},${op.movers.join('+')}`).join(';');
-const stateText = (project: Project, state: StepState | undefined): string => state ? memoWeak(stateTexts, state, () => sha256([
+export const stateText = (project: Project, state: StepState | undefined): string => state ? memoWeak(stateTexts, state, () => sha256([
   ...[state.start, state.finish, state.away, state.hiddenInstalled, ...state.beats, ...state.plan.map(beat => beat.workingSet)].map(of => idOf(project, of)), state.active, state.bench, state.played?.id, state.finished.map(i => i.id), JSON.stringify(state.represented),
   state.plan.map(beat => `${beat.continues}${beat.moves.map(({ ops }) => movesText(ops)).join('/')}`).join('|'),
 ].join('\n'))) : '';

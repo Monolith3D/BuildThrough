@@ -679,27 +679,21 @@ function sharedPath(project: Project, a: string, b: string): number {
   return n;
 }
 
-interface InstanceScore { linked: number; depth: number; distance: () => number }
-function instanceScore(project: Project, seat: SeatOf, target: readonly string[], inst: { parts: readonly string[]; origin?: readonly string[] }, targetSet?: ReadonlySet<string>): InstanceScore {
-  let d: number | undefined;
-  return {
-    linked: (targetSet && inst.parts.length <= target.length ? connected(project, inst.parts, targetSet) : connected(project, target, new Set(inst.parts))) ? 1 : 0,
-    depth: Math.max(0, ...target.flatMap(m => (inst.origin ?? inst.parts).map(o => sharedPath(project, m, o)))),
-    distance: () => d ??= setDistance(seat, target, inst.parts),
-  };
+interface InstanceRank { at: number; linked: number; depth: number; distance: number }
+function rankInstances(project: Project, seat: SeatOf, target: readonly string[], instances: readonly { parts: readonly string[]; origin?: readonly string[]; index?: number }[]): InstanceRank[] {
+  const wanted = new Set(target), scored = instances.map(({ parts, origin, index = 0 }, at) => ({
+    at, index, linked: (parts.length <= target.length ? connected(project, parts, wanted) : connected(project, target, new Set(parts))) ? 1 : 0,
+    depth: Math.max(0, ...target.flatMap(m => (origin ?? parts).map(o => sharedPath(project, m, o)))), get distance() { const d = setDistance(seat, target, parts); Object.defineProperty(this, 'distance', { value: d }); return d; },
+  }));
+  return scored.sort((a, b) => b.linked - a.linked || b.depth - a.depth || a.distance - b.distance || a.index - b.index || a.at - b.at);
 }
 
 function bindInstance(project: Project, seat: SeatOf, moving: readonly string[], instances: readonly { parts: string[]; origin?: string[] }[]): { index: number } | { tie: [number, number] } | { none: true } {
   if (instances.length <= 1) return instances.length ? { index: 0 } : { none: true };
-  const movingSet = new Set(moving);
-  const scored = instances.map((inst, i) => ({ i, ...instanceScore(project, seat, moving, inst, movingSet) }));
-  let pool = scored.filter(s => s.linked === Math.max(...scored.map(x => x.linked)));
-  if (pool.length === 1) return { index: (pool[0] as typeof scored[number]).i };
-  pool = pool.filter(s => s.depth === Math.max(...pool.map(x => x.depth)));
-  if (pool.length === 1) return { index: (pool[0] as typeof scored[number]).i };
-  const [best, second] = pool.map(s => ({ i: s.i, d: s.distance() })).sort((a, b) => a.d - b.d);
-  if (!best || !Number.isFinite(best.d)) return { none: true };
-  return second && second.d - best.d < BIND_TIE_MM ? { tie: [best.i, second.i] } : { index: best.i };
+  const [best, second] = rankInstances(project, seat, moving, instances) as [InstanceRank, InstanceRank];
+  if (second.linked !== best.linked || second.depth !== best.depth) return { index: best.at };
+  if (!Number.isFinite(best.distance)) return { none: true };
+  return second.distance - best.distance < BIND_TIE_MM ? { tie: [best.at, second.at] } : { index: best.at };
 }
 
 function axisPierces(box: Box, point: Vec3, axis: Vec3, tol: number): boolean {
@@ -1131,23 +1125,7 @@ function joinLabel(ctx: Ctx, join: Join, startParts: readonly string[]): string 
   return cont ? nodeOf(ctx, cont)?.label ?? cont : startParts[0] ? occName(ctx.project, startParts[0]) : join.id;
 }
 
-function matches(ctx: Ctx, selector: Selector, id: string): boolean {
-  if (selector.position) {
-    const named = ctx.graph.positions[selector.position];
-    return !!named && !named.position && matches(ctx, named, id);
-  }
-  if (selector.occ) return selector.occ.includes(id);
-  const occ = ctx.project.occ.get(id);
-  return !!occ && matchesCore(occ, selector);
-}
-
-function affinity(ctx: Ctx, inst: Instance, target: readonly string[]): [number, number, number] {
-  if (!target.length) return [0, 0, -inst.index];
-  const s = instanceScore(ctx.project, ctx.seat, target, { parts: inst.partsAfter, origin: inst.origin });
-  const distance = s.distance();
-  return [s.linked, s.depth, Number.isFinite(distance) ? -distance : -Infinity];
-}
-const better = (a: [number, number, number], b: [number, number, number]): number => b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
+const matches = (ctx: Ctx, selector: Selector, id: string): boolean => partsListed(pick(ctx, selector), occTable(ctx.project)).has(id);
 
 function takeInstances(ctx: Ctx, join: Join, result: string, choice: { count?: number | undefined; in?: string[] | undefined; origin?: Selector | undefined }, role: 'base' | 'input', where: string, target: readonly string[] = []): Instance[] {
   const node = nodeOf(ctx, result);
@@ -1173,10 +1151,10 @@ function takeInstances(ctx: Ctx, join: Join, result: string, choice: { count?: n
   }
   let picked = free;
   if (choice.count !== undefined) {
-    const ranked = free.map(inst => ({ inst, score: affinity(ctx, inst, target) })).sort((a, b) => better(a.score, b.score) || a.inst.index - b.inst.index);
+    const ranked = target.length ? rankInstances(ctx.project, ctx.seat, target, free.map(inst => ({ parts: inst.partsAfter, origin: inst.origin, index: inst.index }))).map(rank => ({ ...rank, inst: free[rank.at] as Instance })) : [...free].sort((a, b) => a.index - b.index).map(inst => ({ inst, linked: 0, depth: 0, distance: inst.index }));
     const last = ranked[choice.count - 1], next = ranked[choice.count];
     if (ranked.length < choice.count) fail(ctx, join, 'RESULT_CONSUMED', `${where} takes ${choice.count} of ${result}, and ${ranked.length} of its instances are left in ${ctx.label}`, { alternatives: ['take fewer', `check which joins take ${result} (brief)`] });
-    else if (last && next && better(last.score, next.score) === 0) fail(ctx, join, 'AMBIGUOUS_INSTANCE', `${where} takes ${choice.count} of ${result}, and ${describeInstance(ctx, last.inst)} and ${describeInstance(ctx, next.inst)} are tied to it alike: which one is not decided`, { alternatives: ['name the CAD subassemblies the instances sit in with in'] });
+    else if (last && next && last.linked === next.linked && last.depth === next.depth && last.distance === next.distance) fail(ctx, join, 'AMBIGUOUS_INSTANCE', `${where} takes ${choice.count} of ${result}, and ${describeInstance(ctx, last.inst)} and ${describeInstance(ctx, next.inst)} are tied to it alike: which one is not decided`, { alternatives: ['name the CAD subassemblies the instances sit in with in'] });
     picked = ranked.slice(0, choice.count).map(r => r.inst);
   }
   for (const inst of picked) {
@@ -2882,7 +2860,7 @@ function expandOnce(shared: Shared, world: World, at: At, placed: ReadonlySet<st
 }
 
 const movesKey = (list: readonly Arrival[] | undefined): unknown => list?.map(a => { const { occ, ...own } = a; return [listKey(occ), own, a.short ? rawInsertionDir(a) : 0]; });
-const nodeKey = ({ exists, label, chapter, lifetime, instances, preparation, context, worked }: NodeModel): string => {
+export const nodeKey = ({ exists, label, chapter, lifetime, instances, preparation, context, worked }: NodeModel): string => {
   return JSON.stringify([exists, label, chapter, lifetime, instances.map(({ id, index, origin, startParts, baseParts, partsAfter, arrivals, waits }) => [id, index, listKey(origin), listKey(startParts), listKey(baseParts), listKey(partsAfter), movesKey(arrivals), movesKey(waits)]), preparation, context, worked && [...worked]]);
 };
 

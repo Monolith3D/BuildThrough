@@ -15,7 +15,7 @@ import { errMsg, sha256 } from './util.ts';
 
 const proofSourceCache = new WeakMap<Project, { key: string; files: string[]; missing: string[]; stamps: string[] }>();
 
-export function proofInputIdentity(project: Project, forScope = false): string {
+export function proofInputIdentity(project: Project): string {
   const row = registryRow(project.dataset, project.root);
   const base = rowFolder(row, project.root);
   const paths = storePaths(project.dataset, project.root);
@@ -65,10 +65,6 @@ export function proofInputIdentity(project: Project, forScope = false): string {
       const list = [...discovered];
       proofSourceCache.set(project, { key: sourceKey, files: list, missing: [...missing], stamps: list.map(fileStamp) });
     }
-  }
-  if (forScope) {
-    files.delete(matrixFileOf(row, project.root));
-    files.delete(paths.history);
   }
   const digests = [...files].sort().map(file => {
     if (file === paths.history) return [file, acceptanceHistoryDigest(file)];

@@ -270,6 +270,19 @@ test('every write stores gizmo views only: a gizmo quaternion by its name, a fre
   assert.equal(fixed.ok, true, why(fixed));
 });
 
+test('a report names a leaning view, a view the gizmo does not make and a broken continuation once each', async () => {
+  const dir = scenario('named-once');
+  await add(corners('prep_rear', '*_Back'));
+  await install('Prepare', 'prep_rear');
+  const file = path.join(dir, 'enclosure', 'graph.json'), stored = JSON.parse(fs.readFileSync(file, 'utf8')) as Graph, reason = 'The view this test fixes';
+  // Written by hand: a write refuses the last two.
+  stored.presentation.steps = { prep_rear: { camera: { view: SIDE, cover: { view: 'BACK+TOP' }, heads: { 1: { view: 'BACK@R90', reason } }, reason } }, fit_prep_rear: { continues: 'nowhere', camera: { view: 'FRONT twist', reason } } };
+  fs.writeFileSync(file, JSON.stringify(stored, null, 2) + '\n');
+  const report = await handle({ op: 'compile', dataset: 'enclosure', sizes: false, write: false, arrivals: false, report: 'full' }), told = [report['findings'], report['warnings']].flat() as { code: string; join?: string; message: string }[], onHead = (p: { message: string }): boolean => p.message.startsWith('camera.heads.1.view');
+  assert.equal(told.filter(p => p.code === 'VIEW_NOT_LEVEL' && onHead(p)).length, 1, 'a later head that leans as much is a view of its own');
+  for (const [code, join] of [['VIEW_NOT_LEVEL', 'prep_rear'], ['VIEW_NOT_GIZMO', 'fit_prep_rear'], ['NARRATION_CONTINUATION_INVALID', 'fit_prep_rear']]) assert.equal(told.filter(p => p.code === code && p.join === join && !onHead(p)).length, 1, `${code}: ${JSON.stringify(told)}`);
+});
+
 test('a stage cover is seen square: a corner or side edge cover is refused, a square one is kept, a played corner tile stands', async () => {
   scenario('cover-square');
   await add(corners('prep_rear', '*_Back'));
