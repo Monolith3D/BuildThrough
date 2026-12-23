@@ -1,4 +1,3 @@
-import { must } from './checked.js';
 export type MatrixConfig = Record<string, string>;
 export interface MatrixRow {
   id?: string;
@@ -18,12 +17,6 @@ export interface MatrixRow {
   smartObjects?: string[];
   sourceOccurrences?: string[];
   files?: { label?: string; url: string }[];
-}
-export interface MatrixExclusion {
-  excludedOccurrenceIds: Set<string>;
-  decidedSections: Set<string>;
-  winnerRows: number;
-  losingBoundRows: number
 }
 interface MatrixSelectionSource { axes: readonly { id: string }[]; rows?: readonly MatrixRow[] }
 
@@ -62,16 +55,10 @@ export function selectedOccurrenceIds(matrix: MatrixSelectionSource | null | und
   return out;
 }
 
-export function matrixExclusion(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): MatrixExclusion {
-  const winners: MatrixRow[] = [], losers: MatrixRow[] = [];
-  const rows: readonly MatrixRow[] = matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
-  for (const row of rows)
-    if (row.kind !== 'option') (rowSelected(must(matrix, 'matrix').axes, row, config) ? winners : losers).push(row);
-  const winnerIds = new Set<string>(), excludedOccurrenceIds = new Set<string>();
-  addOccurrences(winners, winnerIds);
-  const boundLosers = losers.filter(r => Array.isArray(r.occurrences) && r.occurrences.length > 0);
-  addOccurrences(boundLosers, excludedOccurrenceIds, winnerIds);
-  return { excludedOccurrenceIds, decidedSections: new Set(winners.map(r => String(r.section || ''))), winnerRows: winners.length, losingBoundRows: boundLosers.length };
+export function partsLeftOut(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> {
+  const chosen = selectedOccurrenceIds(matrix, config), out = new Set<string>();
+  addOccurrences((matrix?.rows ?? []).filter(row => row.kind !== 'option'), out, chosen);
+  return out;
 }
 
 export function partsInEveryVariant(ids: readonly string[], { axes, rows }: { axes: readonly { id: string; values: readonly { code: string }[] }[]; rows: readonly MatrixRow[] }, partOf: (id: string) => { geomId?: string; m?: number[] | undefined } | undefined): Set<string> {

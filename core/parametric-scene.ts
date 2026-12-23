@@ -6,6 +6,7 @@ import { effectiveDimensionValues } from './dimensions.js';
 import { effectiveMatrixMm } from './placement.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { invalidate } from './instance.js';
+import { geometryBox } from './meshlib.js';
 import { recipeFamily, regionMove, sizeMovesAt, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizeRecipe, SizedRegions, SizedScene, Vec3 } from './size-recipe.js';
 import { PARAMETRIC_SURFACE, onSizeDocuments, sizeDocuments, sizeDocumentsRead } from './size-documents.js';
@@ -63,7 +64,7 @@ function wantedSize(recipe: SizeRecipe): { family: string; size: Record<string, 
   const size: Record<string, number> = {};
   for (const id of Object.keys(reference)) size[id] = typeof values[id] === 'number' ? values[id] : reference[id] as number;
   if (Object.keys(reference).every(id => size[id] === reference[id])) return null;
-  return { family, size, key: family + ' ' + Object.keys(size).map(id => size[id]).join(' ') };
+  return { family, size, key: [family, ...Object.values(size), MODEL_STATE.arrivals].join(' ') };
 }
 
 function restOf(mesh: THREE.Mesh, store: Originals = originals): { seat: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 } {
@@ -79,11 +80,11 @@ function referenceBoxOf(key: string, registry: Registry | null | undefined = MOD
   const box = new THREE.Box3(), part = new THREE.Box3(), m = new THREE.Matrix4();
   for (const mesh of entry.meshes) {
     const geometry = store.get(mesh)?.geometry ?? mesh.geometry;
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
-    if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) continue;
+    const own = geometryBox(geometry);
+    if (!own || own.isEmpty()) continue;
     const rest = restOf(mesh, store);
     m.compose(rest.seat, rest.quat, rest.scale);
-    box.union(part.copy(geometry.boundingBox).applyMatrix4(m));
+    box.union(part.copy(own).applyMatrix4(m));
   }
   return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
 }
@@ -225,7 +226,7 @@ export function sizeMemberScene(id: string, registry: Registry, recipe: SizeReci
   const reference = recipe.families[family]?.size || {};
   const at: Record<string, number> = {};
   for (const dim of Object.keys(reference)) at[dim] = typeof size[dim] === 'number' && Number.isFinite(size[dim]) ? size[dim] : reference[dim] as number;
-  const key = family + ' ' + Object.keys(at).map(dim => at[dim]).join(' ');
+  const key = [family, ...Object.values(at), MODEL_STATE.arrivals].join(' ');
   const was = memberSizes.get(id);
   if (was && was.key === key && was.registry === registry) return was.scene;
   const store: Originals = was && was.registry === registry ? was.store : new Map<THREE.Mesh, Original>();

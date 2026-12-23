@@ -44,7 +44,7 @@ test('reused identity does not freeze matrix selection or a generated registry',
   const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
   const {MODEL_STATE,setModel}=await import('./state-model.js');
   const {partial,registryEntries}=await import('./state-doubles.support.ts');
-  const {buildSpecFromMatrix,refreshedBuild}=await import('./build-resolve.js');
+  const {buildSpecFromMatrix}=await import('./build-resolve.js');
   setMatrix('MAT', partial<import('./build-resolve.js').MatrixDocument>({axes:[{id:'fit',values:[{code:'A'},{code:'B'}]}],rows:[
     {id:'a',source:'A',cells:{fit:{A:'need'}},occurrences:['same.id','a:1']},
     {id:'b',source:'B',cells:{fit:{B:'need'}},occurrences:['sameid','b/2']},
@@ -54,21 +54,11 @@ test('reused identity does not freeze matrix selection or a generated registry',
   setModel('MANIFEST', {'generated:1':{parts:[]}});
   setModel('smartObjectDescriptors', {descriptors:{}});
   const first=must(buildSpecFromMatrix({fit:'A'}),'the fit A build');
-  assert.ok(must(first.keep,'its keep set').has('occ|sameid'));
-  assert.ok(!must(first.exclude,'its exclude set').has('occ|sameid'),'a winning sanitized alias beats a losing binding');
-  assert.ok(must(first.exclude,'its exclude set').has('occ|b2'));
-  must(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,0).occurrences,'the occurrences of row a').push('new:1');
-  const edited=must(buildSpecFromMatrix({fit:'A'}),'the edited build');
-  assert.ok(must(edited.keep,'its keep set').has('occ|new1'),'in-place occurrence changes are immediate');
-  assert.ok(!must(first.keep,'the first keep set').has('occ|new1'),'previous build sets remain independent');
-  must(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,0).cells,'the cells of row a').fit={B:'need'};
-  const moved=must(buildSpecFromMatrix({fit:'A'}),'the moved build');
-  assert.ok(!must(moved.keep,'its keep set').has('occ|a1'));
-  assert.ok(must(moved.exclude,'its exclude set').has('occ|a1'),'in-place selection changes are immediate');
-  assert.equal(refreshedBuild(moved),moved,'nothing new was drawn');
-  MODEL_STATE.registry.set('frame|rail',partial<import('./state.js').BuilderRegistryEntry>({}));
-  const grown=refreshedBuild(moved);
-  assert.ok(must(grown.keep,'the refreshed keep set').has('frame|rail')&&!must(moved.keep,'its keep set').has('frame|rail'),'a part the generator draws later joins the build');
+  assert.deepEqual([...first.out],['occ|b2'],'a chosen part stays, also when another row spells it differently');
+  const row=at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,0);
+  must(row.occurrences,'the occurrences of row a').push('new:1');
+  must(row.cells,'the cells of row a').fit={B:'need'};
+  assert.deepEqual([[...must(buildSpecFromMatrix({fit:'A'}),'the edited build').out],[...first.out]],[['occ|sameid','occ|a1','occ|new1','occ|b2'],['occ|b2']],'changes in place are seen at once, the build before keeps its own');
 
   const {buildShared}=await import('./loader.js');
   const THREE=await import('three');

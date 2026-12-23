@@ -14,7 +14,8 @@ globalThis.location=(({search:'',pathname:'/builder.html',origin:'http://localho
 const {setConfiguration}=await import('./state-configuration.js');
 const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
 const {setModel}=await import('./state-model.js');
-const {matrixExclusion,rowSelected}=await import('./matrix-selection.js');
+const {rowSelected}=await import('./matrix-selection.js');
+const {partsLeftOut}=await import('./matrix-selection-domain.js');
 
 const AXES=[
   {id:'drive',values:[{code:'2'},{code:'A'}]},
@@ -41,12 +42,7 @@ assert.equal(rowSelected(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,0),c
 assert.equal(rowSelected(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,1),cfg),false,'NP row loses for frontpr=Y');
 assert.equal(rowSelected(at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,2),cfg),false,'motorless loses for drive=A');
 
-const exclusion=matrixExclusion(cfg);
-assert.equal(exclusion.winnerRows,1,'one winner row');
-assert.ok(exclusion.excludedOccurrenceIds.has('np_a'),'losing NP binding excluded');
-assert.ok(exclusion.excludedOccurrenceIds.has('ml_a'),'zero-winner section binding excluded');
-assert.ok(!exclusion.excludedOccurrenceIds.has('shared_x'),'winner-shared binding never excluded');
-assert.ok(!exclusion.excludedOccurrenceIds.has('ft_a'),'winner binding never excluded');
+assert.deepEqual([...partsLeftOut(MATRIX_STATE.MAT,cfg)],['np_a','np_b','ml_a'],'only parts no chosen row names');
 });
 
 // Resolve the real runtime dependencies through the same domain loader used
@@ -55,11 +51,7 @@ test('the build spec carries the exclusion',async()=>{
   const {buildSpecFromMatrix}=await import('./build-resolve.js');
   const spec=buildSpecFromMatrix(cfg);
   assert.ok(spec,'spec resolves');
-  assert.ok(spec.exclude,'spec carries exclude set');
-  assert.ok(spec.exclude.has('occ|np_a'),'spec excludes losing binding as occ key');
-  assert.ok(!spec.exclude.has('occ|shared_x'),'spec never excludes winner-shared binding');
-  assert.equal(must(spec.keep,'the kept parts').size,3);
-  assert.equal(spec.exclude.size,3);
+  assert.deepEqual([...spec.out],['occ|np_a','occ|np_b','occ|ml_a']);
   const {buildHas}=await import('./in-build.js');
   assert.equal(buildHas(spec,'occ|np_a'),false,'excluded key is out of build');
   assert.equal(buildHas(spec,'occ|ft_a'),true,'winner key is in build');

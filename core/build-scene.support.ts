@@ -23,7 +23,7 @@ const { setSizeDocuments } = await import('./size-documents.js');
 const { ST } = await import('./state.js');
 const { setAuthored } = await import('./state-authored.js');
 const { setBuilderDocs } = await import('./state-builder-docs.js');
-const { setConfiguration } = await import('./state-configuration.js');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { setGuide } = await import('./state-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
@@ -70,7 +70,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setSurfaces('configOn', false);
   setSurfaces('introScene', false);
   setMatrix('MAT', null);
-  const partners = Object.entries(sides).flatMap(([id, { matrix, boxes = {}, paths, hidden = [], unlisted = [], ds: row, bom = null, partNames = null, sizes = null, geometryMeta = {}, manifest = null, ...more }]) => {
+  const partners = Object.entries(sides).flatMap(([id, { matrix, boxes = {}, paths, hidden = [], unlisted = [], ds: row, bom = null, partNames = null, sizes = null, geometryMeta = {}, manifest = { all: { parts: Object.keys(boxes).map(part => ({ occId: part, comp: part, name: part, path: paths?.[part] ?? id })) } }, ...more }]) => {
     const cell = new THREE.Group(), ds = datasetRow({ id, project: id, base: `p/${id}/`, ...row } as DeepPartial<DatasetRow>), names = (parts: string[]) => parts.map(part => 'occ|' + part);
     const registry: LoadedProject['registry'] = new Map(Object.entries(boxes).map(([part, box]) => {
       const mesh = boxPart(part, box);
@@ -98,7 +98,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   const field = MATRIX_STATE.MAT?.combination?.field ?? ((name: string) => name.replace(guide + '.', ''));
   setConfiguration('treeCfg', { ...defCfg(), ...Object.fromEntries(Object.entries(sides).flatMap(([id, { choices = {} }]) => Object.entries(choices).map(([axis, code]) => [field(id + '.' + axis), code]))) });
   setConfiguration('cfgSize', { ...size });
-  setBuildState(buildSpecFromMatrix(defCfg()));
+  setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
   return id => must(stageBuild().projects.find(project => project.id === id), id);
 }
 export function configure(sized = true): void {

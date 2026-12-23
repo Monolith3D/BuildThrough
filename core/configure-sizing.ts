@@ -8,6 +8,7 @@ import { isRecord } from './doc-check.js';
 import type { BuildConfig, BuildMatrix } from './build-lanes.js';
 import type { PathNode, Topology } from './belt-driver/path_solver.js';
 import type { BuilderRegistryEntry } from './state.js';
+import { MODEL_STATE } from './state-model.js';
 
 export const SIZING_SURFACE = 'builder.configure-sizing';
 export const SIZING_FILE = 'sizing.json';
@@ -173,7 +174,7 @@ function restoreBaseline() {
 export function syncSizing(build: Build, shown: boolean): void {
   const project = sizedProject(build), size = shown && engine && sizingDoc ? chosenGantrySize(build) : null;
   if (!project || !size || !engine || !sizingDoc || (isBaselineSize(size) && !engine.needsSizingAtBaseline?.(engineProject(project)))) { restoreBaseline(); return; }
-  const key = JSON.stringify([size.x, size.y, project.view, project.cell?.uuid, project.registry.size]);
+  const key = JSON.stringify([size.x, size.y, project.view, project.cell?.uuid, project.registry.size, MODEL_STATE.arrivals]);
   if (sized?.key !== key) {
     restoreBaseline();
     const scene = engine.plan(sizingDoc, size, engineProject(project));

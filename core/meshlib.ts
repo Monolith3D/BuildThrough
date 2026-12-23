@@ -90,14 +90,15 @@ export function buildMeshLib(libScene: THREE.Object3D, wanted: (name: string) =>
   return lib;
 }
 
+export function geometryBox(geometry: THREE.BufferGeometry): THREE.Box3 | null {
+  if (!geometry.boundingBox && geometry.getAttribute('position')?.count) geometry.computeBoundingBox();
+  return geometry.boundingBox;
+}
+
 export function initSpin(m: THREE.Mesh) {
   m.userData.baseQuat = m.quaternion.clone();
-  const c = new THREE.Vector3();
-  if (m.geometry) {
-    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-    if (m.geometry.boundingBox) m.geometry.boundingBox.getCenter(c);
-  }
-  m.userData.spinOffset = c.multiply(m.scale).applyQuaternion(m.userData.baseQuat);
+  const box = geometryBox(m.geometry);
+  if (box) m.userData.spinOffset = box.getCenter(new THREE.Vector3()).multiply(m.scale).applyQuaternion(m.userData.baseQuat);
 }
 
 export function srcPts(src: FitSource): number[] {
