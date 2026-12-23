@@ -149,7 +149,7 @@ export function focusFitSamples(index: number): FitSamplesResult {
     }
     lruSet(sampleCache, key, known, SAMPLE_LIMIT);
     return { pts: known.pts, box: known.box };
-  } finally { restoreLiveState(); }
+  } finally { if (!ST.fitPass) restoreLiveState(); }
 }
 
 export function fitTo(source: FitSource, dir: THREE.Vector3, margin?: number, options: FitToOptions = {}): void {

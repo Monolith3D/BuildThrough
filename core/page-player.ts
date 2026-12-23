@@ -67,8 +67,9 @@ export function planOf(page: BuildPage): PagePlan {
 export const spanOf = (page: BuildPage | null | undefined): number => page ? planOf(page).span : 1;
 
 function contextOf(page: BuildPage): PageContext {
-  const { guide } = page.guide, seen = new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)));
-  return pageContext(key => seen.has(key));
+  const { guide } = page.guide;
+  let seen: Set<string> | null = null;
+  return pageContext(key => (seen ??= new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)))).has(key));
 }
 export const showPagePartners = (index: number): void => { const page = pages()[index]; if (page) showPartners(contextOf(page)); };
 
