@@ -12,7 +12,12 @@ const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { showPage } = await import('./page-player.js');
 const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
 const { ST } = await import('./state.js');
-const { setGuide } = await import('./state-guide.js');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { setModel } = await import('./state-model.js');
+const { buildSpecFromMatrix } = await import('./build-resolve.js');
+const { defCfg } = await import('./config-resolve.js');
+const { guideOf } = await import('./guide.support.ts');
+const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamSizing, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
@@ -34,6 +39,20 @@ test('a build looks the same whichever of its guides is open, at every size', ()
     });
     for (const drawn of seen) assert.deepEqual(drawn, seen[0]);
   }
+});
+
+test('a guide has the same pages whether it is the open one or the one of another project', () => {
+  const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }, { stage: 'Foot', id: 'tool', shows: ['occ|occ_narr_key_1'] }]), world = everyAlignment(200);
+  openBuild('foot', world);
+  openRegistry().set('occ|occ_narr_key_1', { meshes: [], name: 'Key', occId: 'occ_narr_key_1', path: 'Key', narrationOnly: true });
+  setModel('BUILD', buildSpecFromMatrix(defCfg()));
+  setGuide('GUIDE', guide);
+  openGuideOfBuild();
+  const open = GUIDE_STATE.OPEN?.pages.map(page => page.id);
+  openBuild('chassis', world);
+  const build = currentBuild(), foot = must(build.projects.find(({ id }) => id === 'foot'), 'foot');
+  assert.deepEqual(open, ['pad', 'tool'], 'the stand is not on the path the foot is placed by, and a tool needs no path');
+  assert.deepEqual(guideOfPartner(build, { ...foot, guide })?.pages.map(page => page.id), open);
 });
 
 test('a project that finds no place is left out and named', () => {
@@ -59,8 +78,8 @@ test('a project that stands on one without a place is left out with it, and only
     ...everyAlignment(200), sides: { chassis: must(chassis, 'chassis'), clips: crossing, knob },
     pairs: [everyAlignment(200).pairs[0] as PairMatrix, { projects: ['clips', 'knob'], rows: [], align: [{ project: 'knob', points: [{ at: [0, 0, 20] }] }] } as PairMatrix],
   };
-  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [placementProblems(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
-  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.'], false, false], guide);
+  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [placementProblems(), [...standsOf(currentBuild()).lost].sort(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
+  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.'], ['clips', 'knob'], false, false], guide);
   const around = { ...world, pairs: [...world.pairs, { projects: ['chassis', 'knob'], rows: [], align: [{ project: 'chassis', points: [{ at: [0, 0, 0] }] }] } as PairMatrix], sides: { ...world.sides, clips: must(clips, 'clips') } };
   openBuild('chassis', around);
   configure();

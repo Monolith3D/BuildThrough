@@ -102,7 +102,7 @@ export async function installProjectPicker(): Promise<PickItem[]> {
       const labels = selected().map(labelOf);
       return labels.length > 1 ? [{label:labels.length + ' combined projects', fileLabel:listPhrase(labels)}] : [{label}];
     },
-    buildParts: project => selected().length > 1 ? selected().map(id => ({project:id,label:labelOf(id),guide:project === id,fields:[id]})) : null,
+    buildParts: project => selected().length > 1 ? selected().map(id => ({project:id,label:labelOf(id),guide:project === id})) : null,
   });
   window.addEventListener('popstate', () => {
     if (!readBuilderRoute(location).project || document.body.dataset.page === 'selector') location.reload();

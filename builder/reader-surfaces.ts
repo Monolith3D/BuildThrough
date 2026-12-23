@@ -6,6 +6,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, beginIntroductionLoad, setBuilderDocs } from '../core/state-builder-docs.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
 import { GUIDE_STATE, pages } from '../core/state-guide.js';
+import type { BuildGuide } from '../core/guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE, projectLease } from '../core/state-project.js';
 import { at } from '../core/checked.js';
@@ -34,7 +35,7 @@ import { leaveForProjects, safeProjectsHomeAddress } from '../core/projects-home
 import type { FormAnswer, FormDocument, FormQuestion } from '../core/form.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import type { IntroductionSurface, IntroductionSurfaceOptions } from './introduction-surface.js';
-import { createStagesScreen } from './reader-stages.js';
+import { runsOf, createStagesScreen } from './reader-stages.js';
 import { createDeliverablesScreen } from './reader-deliverables.js';
 
 export type RoutedView = 'builder' | 'guide' | 'intro' | 'config' | 'deliv' | 'about' | 'primer' | 'preview';
@@ -79,6 +80,7 @@ interface ReaderSurfaceOptions {
   playGroup?: (group: string, start: number, end: number, from: number, stepIndexes: number[]) => void;
   getThumbs?: (onReady: () => void) => Record<string, string>;
   getStageThumb?: (g: string) => string;
+  storedCovers?: (project: string, guide: BuildGuide) => Record<string, string>;
   captureBuildThumb?: () => string;
   setDocTitle?: () => void;
   syncBuildUrl?: () => void;
@@ -122,6 +124,7 @@ export interface ReaderContext {
   playGroup: (group: string, start: number, end: number, from: number, stepIndexes: number[]) => void;
   getThumbs: (onReady: () => void) => Record<string, string>;
   getStageThumb: (g: string) => string;
+  storedCovers: (project: string, guide: BuildGuide) => Record<string, string>;
   captureBuildThumb: () => string;
   setDocTitle: () => void;
   syncBuildUrl: () => void;
@@ -178,7 +181,7 @@ interface GuideAnswerState {
 const ROUTED_VIEWS: ReadonlySet<string> = new Set<RoutedView>(['builder', 'guide', 'intro', 'config', 'deliv', 'about', 'primer', 'preview']);
 const PRIMER_PHASE: PhaseName = 'Plan', noop = () => {};
 const hasPreflightEntries = (v: unknown): v is { preflight: unknown[] } => Boolean(v && typeof v === 'object' && 'preflight' in v && Array.isArray(v.preflight));
-const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD?.keep?.size;
+const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD && (!!MATRIX_STATE.MAT?.combination || !!MODEL_STATE.BUILD.keep?.size);
 const hasProjectConfig = (): boolean => !!PROJECT_STATE.DS?.matrix && (MATRIX_STATE.MAT ? configurableMatrix(MATRIX_STATE.MAT) : true);
 const phaseIntro = (phase: string, fallback: string): string => phaseNarration(phase).intro || fallback;
 const escapeKey = (fn: () => void): ((e: KeyboardEvent) => ModeKeyResult) => e => e.key === 'Escape' ? (fn(), true) : 'handled';
@@ -277,16 +280,7 @@ let stageRunsMemo: { open: unknown; hidden: Set<string>; runs: StageRun[] } | nu
 function stageRuns(): StageRun[] {
   const { OPEN: open } = GUIDE_STATE, { hidden } = currentStageReleaseView(String(PROJECT_STATE.projKey || ''));
   if (stageRunsMemo && stageRunsMemo.open === open && stageRunsMemo.hidden === hidden) return stageRunsMemo.runs;
-  const runs = new Map<string, StageRun>();
-  for (const { index, stage: { id, label: g }, follows } of pages()) {
-    if (hidden.has(id)) continue;
-    let run = runs.get(id);
-    if (!run) runs.set(id, run = { id, g, start: index, end: index, steps: [], members: [] });
-    run.end = index;
-    run.members.push(index);
-    if (!follows) run.steps.push(index);
-  }
-  return (stageRunsMemo = { open, hidden, runs: [...runs.values()] }).runs;
+  return (stageRunsMemo = { open, hidden, runs: runsOf(pages(), hidden) }).runs;
 }
 
 const stageSlugOf = (run: StageRun): string => uniqueStageSlugs(stageRuns().map(r => r.g)).get(run.g) || '';
@@ -341,6 +335,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const playGroup = options.playGroup || noop;
   const getThumbs = options.getThumbs || (() => ({}));
   const getStageThumb = options.getStageThumb || (() => '');
+  const storedCovers = options.storedCovers || (() => ({}));
   const captureBuildThumb = options.captureBuildThumb || (() => '');
   const setDocTitle = options.setDocTitle || noop;
   const ensureGuidePanel = options.ensureGuidePanel || noop;
@@ -763,7 +758,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   }
 
   const R = {
-    options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb,
+    options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
     captureBuildThumb, setDocTitle, syncBuildUrl, buildName, projectLabel, onFilesSection, onBuilderEscape, onDeliverablesEscape,
     packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild,
     hasProjectConfig, currentProjectSurfaceIds, phaseIntro, stageRuns, histPush, gotoProjects, applyView,

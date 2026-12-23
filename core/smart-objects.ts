@@ -4,7 +4,7 @@ import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import type { DrawnThing } from './guide.js';
 import { inBuild } from './in-build.js';
-import { descriptorFields } from './smart-descriptor.js';
+import { narrates } from './smart-descriptor.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { clamp, ease, meshOpacity, occurrenceRegistryKey } from './util.js';
 
@@ -150,7 +150,7 @@ export function syncSmartObjectRegistry(): { objects: number; errors: string[] }
       if (!mesh.parent) parent?.add(mesh);
       drawn.push(mesh);
     }
-    const narration = (record.role ?? descriptorFields(table, record.descriptor)?.role) === 'narration';
+    const narration = narrates(record, table);
     MODEL_STATE.registry.set(key, { meshes: instance.meshes, name: instance.label || 'Smart ' + record.kind + ' · ' + record.id, smartObject: { record, instance }, ...(narration ? { narrationOnly: true } : {}) });
     if (!narration) for (const part of new Set((instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey))) {
       const entry = MODEL_STATE.registry.get(part);
