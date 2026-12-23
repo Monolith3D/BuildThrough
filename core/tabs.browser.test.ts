@@ -13,7 +13,7 @@ after(async () => { await browser?.close(); });
 
 const TAB_NAMES = ['Frame', 'Long project name', 'Another long project', 'Panels', 'Belt tensioner', 'Doors'];
 const frames = (page: Page) => page.evaluate(() => new Promise<void>(done => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); }));
-async function tabPage(width: number, options: Parameters<Browser['newPage']>[0] = {}): Promise<Page> {
+async function tabPage(width: number, options: Parameters<Browser['newPage']>[0] = {}, tabNames = TAB_NAMES): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 }, ...options });
   for (const sheet of ['monolith-ui-contracts.css', 'monolith-ui-primitives.css']) await page.addStyleTag({ path: asset(sheet) });
   await page.addScriptTag({ path: asset('monolith-ui-primitives.js') });
@@ -23,7 +23,7 @@ async function tabPage(width: number, options: Parameters<Browser['newPage']>[0]
     const { MonolithUI } = window as unknown as { MonolithUI: { enhance: (root: ParentNode) => void } };
     MonolithUI.enhance(document);
     MonolithUI.enhance(document);
-  }, [TAB_NAMES, width] as const);
+  }, [tabNames, width] as const);
   await frames(page);
   return page;
 }
@@ -73,6 +73,23 @@ test('one slow press on a tab cut off at the edge chooses it and brings it whole
     await page.mouse.up();
     await wholeInView(page, 'Another long project');
     assert.equal((await tabState(page)).panel, true);
+  } finally { await page.close(); }
+});
+
+test('the arrows get past a tab wider than the row, both ways', async () => {
+  const page = await tabPage(300, { reducedMotion: 'reduce' }, ['Frame', 'A project name that is a good deal longer than the whole row of tabs is wide', 'Doors', 'Panels']);
+  try {
+    for (const [direction, end] of [['forward', 'start'], ['back', 'end']] as const) {
+      const places = [(await tabState(page)).left];
+      while ((await tabState(page)).more !== end) {
+        await page.locator(`[data-direction="${direction}"]`).click();
+        await frames(page);
+        const { left } = await tabState(page), before = must(places.at(-1), 'the last place');
+        assert(direction === 'forward' ? left > before : left < before, `${direction} moved from ${String(before)} to ${String(left)}`);
+        places.push(left);
+      }
+      assert(places.length > 3, 'the wide name is shown in steps, not jumped over');
+    }
   } finally { await page.close(); }
 });
 

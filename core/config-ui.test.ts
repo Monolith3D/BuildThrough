@@ -39,11 +39,24 @@ test('forced single-choice fields stay visible and inapplicable fields hide', ()
 });
 
 const source = readFileSync(new URL('./config-ui.ts', import.meta.url), 'utf8');
-const { installFakeDom } = await import('./config-ui-dom.support.ts');
+const { installFakeDom, tabStrip } = await import('./config-ui-dom.support.ts');
 const dom = installFakeDom('cfgSel');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { buildConfigPanel } = await import('./config-ui.js');
+const { buildConfigPanel, renderConfigHead } = await import('./config-ui.js');
+
+test('a page chosen before the first frame stays chosen, and the tabs keep one keyboard stop', () => {
+  const pages = ['frame', 'doors', 'panels'].map(id => ({ id, label: id })), head = dom.head as unknown as Element;
+  const draw = (open: string) => { renderConfigHead(head, pages, open, 'cfgSel', draw); };
+  draw('frame');
+  tabStrip(dom.tabs).click('doors');
+  dom.flushFrames();
+  assert.deepEqual([tabStrip(dom.tabs).active, tabStrip(dom.tabs).tabIndexes], ['doors', [-1, 0, -1]]);
+  tabStrip(dom.tabs).key('doors', 'End');
+  assert.equal(tabStrip(dom.tabs).active, 'panels');
+  renderConfigHead(head, [], '', 'cfgSel', draw);
+  assert.equal(tabStrip(dom.tabs).list, null);
+});
 
 test('the wiring the DOM cannot see', () => {
   const builderApp = builderAppSource;

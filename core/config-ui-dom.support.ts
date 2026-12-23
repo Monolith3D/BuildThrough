@@ -18,7 +18,7 @@ class FakeElement {
   _attrs: Record<string,string>; _listeners: Record<string,FakeListener[]>; _text: string; _html: string;
   onclick: ((event?:unknown)=>unknown)|null; tabIndex: number; type: string;
   value: string; disabled: boolean;
-  scrollTop: number;
+  scrollTop: number; inPage=false;
   constructor(tag:string){
     this.tagName=String(tag).toUpperCase();
     this.children=[]; this.parentNode=null;
@@ -33,6 +33,7 @@ class FakeElement {
     this.scrollTop=0;
   }
   get parentElement(){ return this.parentNode; }
+  get isConnected():boolean{ return this.parentNode?this.parentNode.isConnected:this.inPage; }
   /** Runs the listeners one event type carries, the way the browser would. */
   dispatch(type:string, event:Record<string,unknown>={}){ (this._listeners[type]||[]).slice().forEach(fn=>fn({type, preventDefault(){}, ...event})); }
   get className(){ return [...this._classes].join(' '); }
@@ -110,6 +111,7 @@ export function installFakeDom(hostId='cfgSel'){
   head.className='cfgttl island-head';
   const title=createElement('div');
   title.className='pvTitle';
+  host.inPage=head.inPage=true;
   head.appendChild(title);
   globalThis.HTMLElement=(FakeHTMLElement) as unknown as typeof globalThis.HTMLElement;
   globalThis.HTMLSpanElement=FakeHTMLSpanElement as unknown as typeof globalThis.HTMLSpanElement;
@@ -131,7 +133,7 @@ export function installFakeDom(hostId='cfgSel'){
   }) as unknown as Document;
   globalThis.window=({MonolithUI:{
     enhance:()=>null,
-    select:(tab:FakeElement)=>{ must(tab.parentNode,'the tab row').children.forEach(item=>{ item.setAttribute('aria-selected', String(item===tab)); }); }
+    select:(tab:FakeElement)=>{ must(tab.parentNode,'the tab row').children.forEach(item=>{ item.setAttribute('aria-selected', String(item===tab)); item.tabIndex=item===tab?0:-1; }); }
   }}) as unknown as typeof globalThis.window;
   globalThis.requestAnimationFrame=fn=>{ frames.push(fn as ()=>void); return frames.length; };
   globalThis.cancelAnimationFrame=()=>{};
@@ -174,7 +176,7 @@ export function stepperCell(host:FakeElement, dimId:string){
 }
 
 /** The tabs in the head's title slot: the pages on offer, in strip order, which one is open, and
- *  a press on them. A tree with no pages leaves that slot empty, so `[]` and `''` are
+ *  what a press or a key does to them. A tree with no pages leaves that slot empty, so `[]` and `''` are
  *  what "no tabs" looks like from here - `words` is the slot's text. */
 export function tabStrip(slot:FakeElement){
   const list=slot.querySelector('.m-ui-tabs');
@@ -186,9 +188,19 @@ export function tabStrip(slot:FakeElement){
     labels:buttons.map(button=>button.textContent),
     ids:buttons.map(button=>button.dataset.val),
     roles:buttons.map(button=>button.getAttribute('role')),
+    /** The roving tab order: only the open page is reachable with one Tab press. */
+    tabIndexes:buttons.map(button=>button.tabIndex),
     controls:buttons.map(button=>button.getAttribute('aria-controls')),
     active:buttons.find(button=>button.getAttribute('aria-selected')==='true')?.dataset.val||'',
-    click(id:string){ const button=find(id); if(button&&button.onclick) button.onclick(); }
+    click(id:string){ const button=find(id); if(button&&button.onclick) button.onclick(); },
+    /** A key pressed while standing on one tab, answered as the shared tabs do (core/tabs.browser.test.ts). */
+    key(id:string,name:string){
+      const from=buttons.findIndex(entry=>entry.dataset.val===id), count=buttons.length;
+      const to=({ArrowRight:(from+1)%count, ArrowLeft:(from-1+count)%count, Home:0, End:count-1} as Record<string,number>)[name];
+      buttons[from]?.focus();
+      const next=to===undefined?undefined:buttons[to];
+      if(next){ next.onclick?.(); next.focus(); }
+    }
   };
 }
 

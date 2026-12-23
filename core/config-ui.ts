@@ -562,7 +562,7 @@ export function renderConfigHead(head: Element, live: MatrixTab[], activeTab: st
     tab.onclick = () => { if (id !== activeTab) onPick(id); };
     if (id !== activeTab || kept && tab.getAttribute('aria-selected') === 'true') return;
     window.MonolithUI.select(tab);
-    if (!kept) requestAnimationFrame(() => { window.MonolithUI.select(tab); });
+    if (!kept) requestAnimationFrame(() => { if (strip.isConnected && tab.getAttribute('aria-selected') === 'true') window.MonolithUI.select(tab); });
     if (held) tab.focus({ preventScroll: true });
   });
 }

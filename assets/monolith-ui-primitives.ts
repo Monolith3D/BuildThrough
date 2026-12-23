@@ -50,7 +50,10 @@ interface Window {
     const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX, right = view.right - ROW_CLEARANCE_PX;
     const boxes = Array.from(row.children, child => child.getBoundingClientRect()).filter(box => box.width);
     const next = forward ? boxes.find(box => box.right > right + 1) : boxes.reverse().find(box => box.left < left - 1);
-    if (next) scrollRow(row, row.scrollLeft + (forward ? next.left - left : next.right - right), true);
+    if (!next) return;
+    const whole = forward ? next.left - left : right - next.right, rest = forward ? next.right - right : left - next.left;
+    const step = whole > 1 ? whole : Math.min(rest, right - left);
+    scrollRow(row, row.scrollLeft + (forward ? step : -step), true);
   }
 
   function rowArrow(row: HTMLElement, direction: 'back' | 'forward'): HTMLButtonElement {
