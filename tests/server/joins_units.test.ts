@@ -49,6 +49,13 @@ test('a unit fitted into one without a name is inside that one, which has no nam
   assert.equal(door?.name, undefined);
 });
 
+test('a unit is inside the next one from the page it goes in on, not from the first page of that step', () => {
+  const parts = [...doorParts, box('knob', 'knob', 50, 8, [4, 4, 4])], place20 = place('+z', 20);
+  const fit = { id: 'fit', chapter: 'Build', base: { result: 'door' }, inputs: [{ part: { occ: ['knob'] }, how: place20 }, { result: 'hinge', how: place20 }] };
+  const guide = played(modelOf(design(parts), [unit('hinge', 'hinge', 'pin', { name: 'Hinge C' }), unit('door', 'straight', 'vhb', { name: 'Left door' }), fit], { fit: { title: 'Fit', teaching: { batches: [[0], [1]] } } }));
+  assert.deepEqual(guide.pages.filter(page => page.id.startsWith('js_fit')).map(page => [bare(page.moving), cartsOn(guide, page.id).find(([name]) => name === 'Hinge C')?.[2]]), [[['knob'], null], [['hinge', 'pin'], 'Left door']]);
+});
+
 test('looking at the parts first leaves the units built from them their names', () => {
   const guide = played(modelOf(design(doorParts), [{ id: 'look', verb: 'inspect', chapter: 'Build', parts: [{ occ: doorParts.map(({ id }) => id) }] }, unit('hinge', 'hinge', 'pin', { name: 'Hinge C' }), unit('door', 'straight', 'vhb', { name: 'Left door' })]));
   assert.deepEqual(guide.guide.carts.map(cart => cart.name).sort(), ['Hinge C', 'Left door']);

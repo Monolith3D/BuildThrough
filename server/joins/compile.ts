@@ -383,8 +383,13 @@ class Compiler {
     }
   }
 
+  private named(list: number | undefined): string[] {
+    const { book } = this;
+    return readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; });
+  }
+
   private nameCopies(carts: readonly GuideCart[]): void {
-    const { book } = this, named = (list: number | undefined): string => JSON.stringify([...new Set(readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; }))].sort());
+    const named = (list: number | undefined): string => JSON.stringify([...new Set(this.named(list))].sort());
     const units = carts.flatMap(({ name, at }) => name ? [{ name, parts: named(at[0]?.[1]) }] : []);
     for (const { copy } of this.copies) if (copy.standsFor !== undefined) {
       const parts = named(copy.standsFor), names = new Set(units.flatMap(unit => unit.parts === parts ? [unit.name] : []));
@@ -393,10 +398,11 @@ class Compiler {
   }
 
   private carts(): GuideCart[] {
-    const { samples, model, byId } = this, pageOf = new Map<string, number>(), now = samples.map(() => new Map<string, BitBuilder>()), inside = new Map<string, string>(), labels = new Map<string, string>(), carts = new Map<string, GuideCart['at']>(), owners = samples.map(sm => soleUnits(sm, model.walk));
-    this.rows.forEach((row, at) => { if (!pageOf.has(row.step.join)) pageOf.set(row.step.join, at); });
+    const { samples, model, byId } = this, pagesOf = new Map<string, number[]>(), now = samples.map(() => new Map<string, BitBuilder>()), inside = new Map<string, string>(), labels = new Map<string, string>(), carts = new Map<string, GuideCart['at']>(), owners = samples.map(sm => soleUnits(sm, model.walk));
+    const moving = new Map<number, Set<string>>(), moved = (page: number): Set<string> => into(moving, page, () => new Set(this.named(this.rows[page]?.page.moving)));
+    this.rows.forEach((row, at) => { into(pagesOf, row.step.join, () => []).push(at); });
     for (const join of model.walk) {
-      const at = pageOf.get(join), verb = byId.get(join)?.verb, touched = new Set<string>();
+      const pages = pagesOf.get(join) ?? [], [at] = pages, verb = byId.get(join)?.verb, touched = new Map<string, number>();
       if (at === undefined || verb === 'given' || verb === 'reference' || benchInspection(byId.get(join))) continue;
       samples.forEach((sm, b) => {
         const node = sm.nodes.get(join);
@@ -405,11 +411,11 @@ class Compiler {
           if (node.join.name) labels.set(unit.id, node.join.name);
           const parts = into(now[b] as Map<string, BitBuilder>, unit.id, () => this.bits(restOf(sm, unit.id).filter(part => owners[b]?.get(part) === unit.id)));
           for (const part of [...unit.startParts, ...unit.arrivals.flatMap(arrival => arrival.kind === 'unit' || stateMove(arrival) ? [] : arrival.occ)]) if (owners[b]?.get(part) === unit.id) parts.add(part);
-          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) { parts.addAll(now[b]?.get(arrival.unit) ?? []); inside.set(arrival.unit, unit.id); touched.add(arrival.unit); }
-          touched.add(unit.id);
+          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) { parts.addAll(now[b]?.get(arrival.unit) ?? []); inside.set(arrival.unit, unit.id); touched.set(arrival.unit, Math.min(touched.get(arrival.unit) ?? Infinity, pages.find(page => arrival.occ.some(part => moved(page).has(keyOf(part)))) ?? at)); }
+          touched.set(unit.id, at);
         }
       });
-      for (const unit of touched) into(carts, unit, () => []).push([at, this.book.fold(now.map(own => own.get(unit)?.freeze())), inside.get(unit) ?? null]);
+      for (const [unit, page] of touched) into(carts, unit, () => []).push([page, this.book.fold(now.map(own => own.get(unit)?.freeze())), inside.get(unit) ?? null]);
     }
     const kept = new Set([...carts].flatMap(([unit, at]) => labels.has(unit) && at.some(([, of]) => this.book.lists[of]?.length) ? [unit] : []));
     for (const unit of kept) for (const [, , parent] of carts.get(unit) ?? []) if (parent) kept.add(parent);
