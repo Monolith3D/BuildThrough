@@ -49,4 +49,6 @@ test('controls over the screen leave a band that shows the frame in its middle, 
     near(my, band.cy, 'its middle down');
     near(Math.max((cx - mx) / (band.sw / 2), (my - cy) / (band.sh / 2)), 1, 'the frame fills the band');
   }
+  controls = [];
+  assert.deepEqual([refreshViewComposition(), compositionFrame(), refreshViewComposition()], [true, null, false], 'without controls the whole screen is free again, and that is said once');
 });
