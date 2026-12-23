@@ -19,6 +19,7 @@ const { setBuilderDocs }=await import('../core/state-builder-docs.js');
 const { setMatrix }=await import('../core/state-matrix.js');
 const { setConfiguration }=await import('../core/state-configuration.js');
 const { setModel }=await import('../core/state-model.js');
+const { setGuide }=await import('../core/state-guide.js');
 const { partial, registryEntries }=await import('../core/state-doubles.support.ts');
 const { parseCatalogue }=await import('../core/catalogue.js');
 
@@ -71,6 +72,12 @@ test('a preview turns ONE native unit: every body of one stepper, one screw of m
   assert.deepEqual(frame.unitFor({name:'M5x10 BHCS',componentId:'frame|M5x10 BHCS'}), ['frame|hardware|M5x10 BHCS|printer-frame']);
   assert.deepEqual(frame.unitFor({name:'Top panel',componentId:'frame|Top panel'}), [], 'nothing drawn, nothing to turn');
   assert.deepEqual(frame.unitFor({name:'Foam Tape (3mm)',componentId:'frame|Foam Tape (3mm)'}), [], 'a supply the frame does not draw has none');
+});
+
+test('a supplied row is shown by the drawn part its quantity names, the first one the build has', () => {
+  const index=bomPreviewIndex(setModel('registry', new Map(registryEntries(['belt|a','belt|b','belt|c','belt|empty'].map(key=>[key,{meshes:key==='belt|empty'?[]:[{}],smartObject:{}}])))));
+  setGuide('OPEN', {holds:(key:string)=>key!=='belt|a'} as never);
+  assert.deepEqual([['belt|a','belt|b','belt|c'],['belt|nowhere','belt|empty','belt|c'],['belt|nowhere'],[]].map(preview=>index.unitFor({name:'Belt',preview})), [['belt|b'],['belt|c'],[],[]]);
 });
 
 test('only loaded geometry is drawn, and only the configured build is read', () => {

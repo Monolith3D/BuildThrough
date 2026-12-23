@@ -25,6 +25,8 @@ export type BuilderHighlightRGB = [number, number, number];
  * spin never compounds on itself across frames.
  */
 export interface BuilderDrivenRotationMemo {
+  /** How the mesh lay before any belt turned it. */
+  made: THREE.Quaternion;
   base: THREE.Quaternion;
   written: THREE.Quaternion;
   live: boolean;
@@ -35,8 +37,6 @@ export interface BuilderMeshUserData {
   narrationOwnedGeometry?: boolean;
   /** Registry key of the part this mesh belongs to (`<vi>|<leaf>`). */
   partKey?: string | undefined;
-  /** The other project of the build whose registry holds `partKey`; absent on the open project's meshes. */
-  project?: string | undefined;
   /** The mesh's REST position; every pose is expressed relative to it. */
   seat?: THREE.Vector3 | undefined;
   placedSeat?: import('three').Vector3 | undefined;
@@ -57,20 +57,8 @@ export interface BuilderMeshUserData {
 
   /** Scenery a driver keeps out of every camera walk (a belt ribbon). */
   noFrame?: boolean | undefined;
-  /** Drawn only while Configure shows a size other than the baseline (core/gantry-sizing.ts). */
-  configureSizing?: boolean | undefined;
   /** Which end of a procedural belt this marker stands for. */
   beltEnd?: string | undefined;
-  /** A procedural belt's material length (core/belt-driver/index.ts). */
-  beltLengthMm?: number | undefined;
-  /** The printer-gantry station a generated part sits at (core/printer-gantry.ts). */
-  station?: string | undefined;
-  /** The source configuration row that part was chosen from (core/printer-gantry.ts). */
-  sourceRow?: string | undefined;
-  /** The installation placement key the configuration chose for that part (the selection's row). It differs from `sourceRow` only for a placement-only station (core/printer-config.ts). */
-  placementRow?: string | undefined;
-  /** The frame corner of a Z idler spacer (core/printer-gantry.ts). */
-  corner?: string | undefined;
   /** The narration source this mesh was duplicated from. */
   narrationSourceKey?: string | undefined;
   /** The narration duplicate pattern that produced this mesh. */

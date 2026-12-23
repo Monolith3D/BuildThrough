@@ -3,26 +3,26 @@ import { ST } from '../core/state.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
 import { setSurfaces } from '../core/state-surfaces.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
-import { pages as guidePages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { at, must } from '../core/checked.js';
+import { at } from '../core/checked.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
 import { applyCanonicalConfigureState } from '../core/configure-state.js';
 import { showPage } from '../core/page-player.js';
 import { setBuildState } from '../core/boot.js';
 import { buildSpecFromMatrix } from '../core/build-resolve.js';
-import { defCfg } from '../core/config-resolve.js';
-import { axisValueLabel, configCode, matrixAxes, optionExclusions, parseConfigCode } from '../core/build-lanes.js';
-import { compoundAxis, compoundCodeOf, copyState, emptyState, expandChoice, introductionDocValid, nextOffered, pageSelectors, pageSkipped, pageState, sequentialSlot, type IntroGroup, type IntroState, type IntroductionDocument, type IntroductionPage } from '../core/introduction.js';
+import { codeOfConfig, configOfCode, defCfg, keepWanted } from '../core/config-resolve.js';
+import { allPartners } from '../core/build-projects.js';
+import { axisValueLabel, matrixAxes, optionExclusions, resolveBuildConfig, type BuildConfig } from '../core/build-lanes.js';
+import { choiceOf, codeOfChoice, fieldsOf, introductionDocValid, nextOffered, pageSkipped, shownAt, type IntroductionDocument, type IntroductionPage, type Shown } from '../core/introduction.js';
 import { captureThumbs, positionThumbs } from '../core/config-ui.js';
 import { applySmartObjectDrivenRotations, smartObjectConfigureState, type SmartObjectInstance } from '../core/smart-objects.js';
 import { markSceneForeign } from '../core/scene-epoch.js';
 
 interface IntroPart {
   mesh: THREE.Mesh;
-  group: IntroGroup;
+  group: string;
   seat: THREE.Vector3;
   baseQuat: THREE.Quaternion;
   belt: boolean
@@ -30,9 +30,9 @@ interface IntroPart {
 interface IntroBelt {
   instance: SmartObjectInstance;
   meshes: THREE.Mesh[];
-  rail: string[];
+  first: string;
   final: string;
-  posed: number
+  routed: boolean | null
 }
 interface ListenerRec {
   target: EventTarget;
@@ -77,7 +77,6 @@ const CLOSE_FRAME_MM = 190;
 const CLOSE_ELEVATION = 0.12;
 const WAYIN_GAP_MM = 12;
 const CTA_DISC_MM = 40;
-const CTA_FADE_AT = 0.7;
 const PAGE_INPUT_MS = 650;
 const MAX_FRAME_MS = 50;
 const WHEEL_MIN = 6;
@@ -89,11 +88,11 @@ const _up = new THREE.Vector3();
 const _target = new THREE.Vector3();
 const _closeDir = new THREE.Vector3();
 const _corner = new THREE.Vector3();
-const _carriage = new THREE.Vector3();
+const _anchor = new THREE.Vector3();
 const _wayIn = new THREE.Vector3();
 const _box = new THREE.Box3();
 const _meshBox = new THREE.Box3();
-const _carriageBox = new THREE.Box3();
+const _anchorBox = new THREE.Box3();
 const introDebug = (): boolean => typeof location !== 'undefined' && /introdebug/.test(location.search);
 const columnBoxNow = (r: DOMRect): string => [r.left, r.top, r.width, r.height].map(Math.round).join(',');
 const typing = (t: EventTarget | null): boolean => !!(t && (['INPUT', 'TEXTAREA', 'SELECT'].includes((t as HTMLElement).tagName) || (t as HTMLElement).isContentEditable));
@@ -102,58 +101,26 @@ function finiteBox(mesh: THREE.Mesh, into: THREE.Box3): void {
   _meshBox.makeEmpty().expandByObject(mesh);
   if (Number.isFinite(_meshBox.min.x) && Number.isFinite(_meshBox.max.x) && _meshBox.max.x - _meshBox.min.x < 1e5) into.union(_meshBox);
 }
-const presentationSpec = (code: string, choice: Record<string, string>) =>
-  MATRIX_STATE.MAT ? buildSpecFromMatrix({ ...defCfg(), ...((code ? parseConfigCode(MATRIX_STATE.MAT, code) : null) || {}), ...expandChoice(choice) }) : null;
-const axisValues = (id: string): { code: string; default?: boolean }[] => {
-  const c = compoundAxis(id);
-  return c ? c.values.map(v => ({ code: v.code })) : (matrixAxes(MATRIX_STATE.MAT).find(a => a.id === id)?.values || []).map(v => ({ code: String(v.code), default: !!v.default }));
-};
-function configExclusions(config: Record<string, string | undefined>): Set<string> {
-  const m = MATRIX_STATE.MAT;
-  if (!m) return new Set();
-  const rows = m.rows.map(r => r.kind === 'option' && r.optAxis && r.cells && r.optAxis in r.cells
-    ? { ...r, cells: Object.fromEntries(Object.entries(r.cells).filter(([t]) => t !== r.optAxis)) } : r);
-  return optionExclusions({ ...m, rows }, config as Record<string, string>);
-}
-function valueOut(ex: ReadonlySet<string>, axis: string, code: string): boolean {
-  const c = compoundAxis(axis);
-  if (!c) return ex.has(axis + '|' + code);
-  const v = c.values.find(x => x.code === code);
-  return !v || c.fields.some((f, i) => ex.has(f + '|' + at(v.parts, i)));
-}
-function poseBelt(belt: IntroBelt, u: number): void {
-  if (belt.posed === u) return;
-  belt.posed = u;
-  const rail = belt.rail;
-  if (rail.length >= 2) {
-    const f = u * (rail.length - 1);
-    const i0 = Math.min(rail.length - 2, Math.floor(f));
-    belt.instance.apply(at(rail, i0), at(rail, i0 + 1), f - i0);
-  }
-  else belt.instance.apply(belt.final, belt.final, 1);
+function poseBelt(belt: IntroBelt, routed: boolean): void {
+  if (belt.routed === routed) return;
+  belt.routed = routed;
+  const state = routed ? belt.final : belt.first;
+  belt.instance.apply(state, state, 1);
   applySmartObjectDrivenRotations(belt.instance);
 }
-const placePart = (p: IntroPart, state: IntroState): void => {
-  if (!p.belt) {
-    p.mesh.position.copy(p.seat);
-    p.mesh.quaternion.copy(p.baseQuat);
+function seatPart({ mesh, seat, baseQuat, belt }: IntroPart, visible: boolean): void {
+  if (!belt) {
+    mesh.position.copy(seat);
+    mesh.quaternion.copy(baseQuat);
   }
-  p.mesh.visible = state[p.group].reveal > 0;
-};
+  mesh.visible = visible;
+}
 function releaseIntroParts(parts: IntroPart[], belts: IntroBelt[]): void {
-  parts.forEach(p => {
-    if (!p.belt) {
-      p.mesh.position.copy(p.seat);
-      p.mesh.quaternion.copy(p.baseQuat);
-    }
-    p.mesh.visible = false;
-  });
-  belts.forEach(b => {
-    b.instance.apply(b.final, b.final, 1);
-    applySmartObjectDrivenRotations(b.instance);
-    b.meshes.forEach(m => {
-      m.visible = false;
-    });
+  parts.forEach(part => { seatPart(part, false); });
+  belts.forEach(belt => {
+    belt.routed = null;
+    poseBelt(belt, true);
+    belt.meshes.forEach(mesh => { mesh.visible = false; });
   });
 }
 function readHomeDirection(frontDir: THREE.Vector3): { elevation: number; baseTheta: number } {
@@ -169,47 +136,21 @@ function readHomeDirection(frontDir: THREE.Vector3): { elevation: number; baseTh
   return { elevation: Math.asin(Math.max(-0.95, Math.min(0.95, _dir.y))), baseTheta: Math.atan2(_dir.z, _dir.x) };
 }
 
-let anchorPattern: RegExp | null = null;
-let groupSections: Partial<Record<string, string[]>> = {};
-let rowGroups = new Map<string, IntroGroup>();
-let unboundKeys: string[] = [];
-let offPage = new Set<string>();
-
-function indexRowGroups(): void {
-  rowGroups = new Map();
-  unboundKeys = [];
-  offPage = new Set();
-  const matrix = MATRIX_STATE.MAT as ({ rows?: { kind?: string; section?: string; occurrences?: unknown[] }[]; sections?: { id?: string; label?: string; sourcePath?: string }[] } | null);
-  const sectionGroup = new Map<string, IntroGroup>(), named = new Map<string, IntroGroup>();
-  Object.keys(groupSections).forEach(g => (groupSections[g] || []).forEach(s => named.set(String(s).trim().toLowerCase(), g as IntroGroup)));
-  (Array.isArray(matrix?.sections) ? matrix.sections : []).forEach(s => {
-    if (!s?.id) return;
-    const g = [s.label, s.id, s.sourcePath].map(n => named.get(String(n || '').trim().toLowerCase())).find(Boolean);
-    if (g) sectionGroup.set(String(s.id), g);
-  });
-  (Array.isArray(matrix?.rows) ? matrix.rows : []).forEach(row => {
-    if (!row || row.kind === 'option' || !Array.isArray(row.occurrences)) return;
-    const g = sectionGroup.get(String(row.section || ''));
-    row.occurrences.forEach(occ => {
-      const key = 'occ|' + String(occ);
-      if (g) {
-        rowGroups.set(key, g);
-        offPage.delete(key);
-      } else if (!rowGroups.has(key)) offPage.add(key);
-    });
-  });
+function groupsByPart({ groups }: IntroductionDocument): { groupOf: Map<string, string>; offPage: Set<string> } {
+  const matrix = MATRIX_STATE.MAT, key = (name: unknown) => String(name || '').trim().toLowerCase(), groupOf = new Map<string, string>(), offPage = new Set<string>();
+  const named = new Map(Object.entries(groups).flatMap(([group, sections]) => sections.map(section => [key(section), group] as const)));
+  const bySection = new Map((matrix?.sections ?? []).map(({ id, label, sourcePath }) => [id, [label, id, sourcePath].map(name => named.get(key(name))).find(Boolean)] as const));
+  for (const row of matrix?.rows ?? []) if (row.kind !== 'option') for (const part of [...(row.occurrences ?? []).map(occ => 'occ|' + occ), ...row.smartObjects ?? []]) {
+    const group = bySection.get(row.section ?? '');
+    if (group) groupOf.set(part, group); else offPage.add(part);
+  }
+  groupOf.forEach((_, part) => offPage.delete(part));
+  return { groupOf, offPage };
 }
 
-function groupOfEntry(entry: BuilderRegistryEntry, key = ''): IntroGroup {
-  if (entry.smartObject) return 'belts';
-  const byRow = key ? rowGroups.get(key) : undefined;
-  if (byRow) return byRow;
-  if (key) unboundKeys.push(key);
-  return 'hardware';
-}
-
-function collectIntroParts(choice: Record<string, string>, pageCount: number, center: THREE.Vector3, frameBox: THREE.Box3): { parts: IntroPart[]; belts: IntroBelt[]; carriage: THREE.Mesh | null; errors: string[] } {
-  indexRowGroups();
+function collectIntroParts(doc: IntroductionDocument, center: THREE.Vector3, frameBox: THREE.Box3): { parts: IntroPart[]; belts: IntroBelt[]; anchor: THREE.Mesh | null; errors: string[] } {
+  const { groupOf, offPage } = groupsByPart(doc), fallback = at(Object.keys(doc.groups), 0), name = doc.anchor?.trim();
+  const anchorPattern = name ? new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i') : null;
   applyCanonicalConfigureState();
   ST.scene.updateMatrixWorld(true);
   const visible = new Map<string, { entry: BuilderRegistryEntry; meshes: THREE.Mesh[] }>();
@@ -220,35 +161,32 @@ function collectIntroParts(choice: Record<string, string>, pageCount: number, ce
   });
   _box.makeEmpty();
   visible.forEach(r => r.meshes.forEach(m => finiteBox(m, _box)));
-  if (!visible.size || _box.isEmpty()) return { parts: [], belts: [], carriage: null, errors: ['the presentation build has no visible geometry'] };
+  if (!visible.size || _box.isEmpty()) return { parts: [], belts: [], anchor: null, errors: ['the presentation build has no visible geometry'] };
   _box.getCenter(center);
   frameBox.copy(_box);
-  const belts: IntroBelt[] = [];
+  const belts: IntroBelt[] = [], parts: IntroPart[] = [], unbound: string[] = [];
   visible.forEach(({ entry: { smartObject: smart }, meshes }) => {
     if (!smart) return;
-    const { instance } = smart, final = smartObjectConfigureState(smart.record, instance), states = [...instance.stateOrder?.() ?? []], cut = states.indexOf(final);
-    belts.push({ instance, meshes, rail: cut >= 0 ? states.slice(0, cut + 1) : states.length ? states : [final], final, posed: -2 });
+    const { instance } = smart, final = smartObjectConfigureState(smart.record, instance);
+    belts.push({ instance, meshes, first: instance.stateOrder?.()[0] ?? final, final, routed: null });
   });
-  belts.forEach(b => poseBelt(b, 0));
-  const parts: IntroPart[] = [];
-  const counts = { rails: 0, hardware: 0, belts: 0, endstops: 0, zjoints: 0, cta: 0 };
-  let carriage: THREE.Mesh | null = null;
-  visible.forEach((r, key) => {
-    const group = groupOfEntry(r.entry, key), belt = group === 'belts';
-    if (!carriage && anchorPattern?.test(String(r.entry.comp || r.entry.name || ''))) carriage = r.meshes[0] ?? null;
-    r.meshes.forEach(mesh => {
-      if (!mesh.geometry?.getAttribute('position')) return;
+  belts.forEach(belt => { poseBelt(belt, false); });
+  let anchor: THREE.Mesh | null = null;
+  visible.forEach(({ entry, meshes }, key) => {
+    const belt = !!entry.smartObject, group = groupOf.get(key) ?? fallback;
+    if (!groupOf.has(key)) unbound.push(key);
+    if (!anchor && anchorPattern?.test(String(entry.comp || entry.name || ''))) anchor = meshes[0] ?? null;
+    for (const mesh of meshes) if (mesh.geometry?.getAttribute('position')) {
       const seat = (!belt && mesh.userData.seat ? mesh.userData.seat : mesh.position).clone();
       const baseQuat = (!belt && mesh.userData.baseQuat ? mesh.userData.baseQuat : mesh.quaternion).clone();
       mesh.visible = false;
       parts.push({ mesh, group, seat, baseQuat, belt });
-      counts[group]++;
-    });
+    }
   });
-  if (introDebug()) (globalThis as unknown as { __introParts?: string[] }).__introParts = [...visible].map(([key, r]) => [groupOfEntry(r.entry, key), key, r.entry.name || ''].join('\t'));
-  if (unboundKeys.length) console.warn('[Builder] introduction: ' + unboundKeys.length + ' occurrences bound to no row of any section the document names, shown as hardware: ' + unboundKeys.slice(0, 8).join(', '));
-  console.debug('[Builder] introduction: ' + parts.length + ' parts (' + counts.rails + ' rails, ' + counts.hardware + ' hardware, ' + counts.belts + ' belt, ' + counts.endstops + ' endstop, ' + counts.zjoints + ' Z joint) in ' + pageCount + ' pages, ' + belts.length + ' belts routed in sequence, ' + JSON.stringify(choice) + (carriage ? '' : anchorPattern ? ', no part matches the anchor: the way in stands on the front face of the build' : ', no anchor: the way in stands on the front face of the build'));
-  return { parts, belts, carriage, errors: [] };
+  if (introDebug()) (globalThis as unknown as { __introParts?: string[] }).__introParts = [...visible].map(([key, { entry }]) => [groupOf.get(key) ?? fallback, key, entry.name || ''].join('\t'));
+  if (unbound.length) console.warn('[Builder] introduction: ' + unbound.length + ' parts bound to no row of any section the document names, shown with ' + fallback + ': ' + unbound.slice(0, 8).join(', '));
+  if (anchorPattern && !anchor) console.debug('[Builder] introduction: no part matches the anchor, the way in stands on the front face of the build');
+  return { parts, belts, anchor, errors: [] };
 }
 
 interface IntroCameraState {
@@ -256,11 +194,10 @@ interface IntroCameraState {
   frameBox: THREE.Box3;
   center: THREE.Vector3;
   frontDir: THREE.Vector3;
-  carriage: THREE.Mesh | null;
-  state: IntroState;
+  anchor: THREE.Mesh | null;
   elevation: number;
   theta: number;
-  closeNow: number;
+  close: boolean;
   lastColumnBox: string;
   onColumnResize: () => void;
 }
@@ -307,7 +244,7 @@ function placeIntroCamera(s: IntroCameraState): string {
   const fracH = frameH / height;
   const fracW = clearW / width;
   const pitch = Math.min(s.elevation, FLAT_ELEVATION);
-  const k = s.closeNow * s.closeNow * (3 - 2 * s.closeNow);
+  const k = s.close ? 1 : 0;
   _dir.set(Math.cos(pitch) * Math.cos(s.theta), Math.sin(pitch), Math.cos(pitch) * Math.sin(s.theta));
   _closeDir.set(Math.cos(CLOSE_ELEVATION) * s.frontDir.x, Math.sin(CLOSE_ELEVATION), Math.cos(CLOSE_ELEVATION) * s.frontDir.z);
   _dir.lerp(_closeDir, k).normalize();
@@ -321,19 +258,19 @@ function placeIntroCamera(s: IntroCameraState): string {
     const along = _corner.dot(_dir);
     dist = Math.max(dist, Math.abs(_corner.dot(_up)) * FRAME_MARGIN / (tanHalf * fracH) + along, Math.abs(_corner.dot(_right)) * FRAME_MARGIN / (tanHalf * aspect * fracW) + along);
   }
-  if (s.carriage) {
-    _carriageBox.setFromObject(s.carriage).getCenter(_carriage);
-    _carriageBox.getSize(_v);
-    _carriage.addScaledVector(s.frontDir, 0.5 * Math.abs(_v.x * s.frontDir.x + _v.z * s.frontDir.z));
-    _wayIn.copy(_carriage);
+  if (s.anchor) {
+    _anchorBox.setFromObject(s.anchor).getCenter(_anchor);
+    _anchorBox.getSize(_v);
+    _anchor.addScaledVector(s.frontDir, 0.5 * Math.abs(_v.x * s.frontDir.x + _v.z * s.frontDir.z));
+    _wayIn.copy(_anchor);
   } else {
     _wayIn.set(s.center.x, s.frameBox.max.y + CTA_DISC_MM / 2 + WAYIN_GAP_MM, s.center.z);
-    _carriage.set(s.center.x, (s.frameBox.min.y + _wayIn.y + CTA_DISC_MM / 2) / 2, s.center.z);
+    _anchor.set(s.center.x, (s.frameBox.min.y + _wayIn.y + CTA_DISC_MM / 2) / 2, s.center.z);
   }
-  const closeFrame = s.carriage ? CLOSE_FRAME_MM : Math.max(CLOSE_FRAME_MM, (_wayIn.y + CTA_DISC_MM / 2 - s.frameBox.min.y) * FRAME_MARGIN);
+  const closeFrame = s.anchor ? CLOSE_FRAME_MM : Math.max(CLOSE_FRAME_MM, (_wayIn.y + CTA_DISC_MM / 2 - s.frameBox.min.y) * FRAME_MARGIN);
   dist = dist * (1 - k) + ((closeFrame / 2) / (tanHalf * Math.min(fracH, fracW * aspect))) * k;
   const perPx = (2 * dist * tanHalf) / height;
-  _target.copy(s.center).lerp(_carriage, k).addScaledVector(_right, -(clearW / 2 - width / 2) * perPx).addScaledVector(_up, (frameY + frameH / 2 - height / 2) * perPx);
+  _target.copy(s.center).lerp(_anchor, k).addScaledVector(_right, -(clearW / 2 - width / 2) * perPx).addScaledVector(_up, (frameY + frameH / 2 - height / 2) * perPx);
   camera.position.copy(_target).addScaledVector(_dir, dist);
   camera.up.copy(WORLD_UP);
   camera.lookAt(_target);
@@ -341,7 +278,7 @@ function placeIntroCamera(s: IntroCameraState): string {
   ST.controls?.target?.copy(_target);
   const cta = s.options.cta();
   if (cta) {
-    cta.classList.toggle('on', s.closeNow > 0.55 && s.state.cta.flight >= CTA_FADE_AT);
+    cta.classList.toggle('on', s.close);
     _v.copy(_wayIn).project(camera);
     const panelRect = s.options.panel()?.getBoundingClientRect() ?? canvasRect;
     cta.style.transform = 'translate(' + (canvasRect.left - panelRect.left + (_v.x * 0.5 + 0.5) * width).toFixed(1) + 'px, ' + (canvasRect.top - panelRect.top + (0.5 - _v.y * 0.5) * height).toFixed(1) + 'px) translate(-50%, -50%)';
@@ -419,15 +356,16 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
   let on = false;
   let parts: IntroPart[] = [];
   let belts: IntroBelt[] = [];
-  let carriage: THREE.Mesh | null = null;
+  let anchor: THREE.Mesh | null = null;
+  let doc: IntroductionDocument | null = null;
   let pages: IntroductionPage[] = [];
   let pageIndex = 0;
-  let choice: Record<string, string> = {};
-  let base: Record<string, string> = {};
-  let state: IntroState = emptyState();
+  let config: BuildConfig = {};
+  let wanted: BuildConfig = {};
+  let shown: Shown = shownAt([], 0);
   let clock = 0;
   let clockAt = 0;
-  let closeNow = 0;
+  let close = false;
   let thetaNow = 0;
   let driftNow = 0;
   let lastNow = 0;
@@ -446,12 +384,14 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
   const frameBox = new THREE.Box3();
 
   const reduced = (): boolean => { try { return !!options.reducedMotion?.(); } catch (_) { return false; } };
-  const chosenConfig = (): Record<string, string | undefined> => ({ ...base, ...expandChoice(choice) });
-  const groupEmpty = (group: IntroGroup): boolean => (group === 'belts' ? !belts.length : true) && !parts.some(p => p.group === group);
-  const settled = (axis: string): boolean => {
-    const ex = configExclusions(chosenConfig());
-    return axisValues(axis).filter(v => !valueOut(ex, axis, v.code)).length <= 1;
+  const axisOf = (id: string) => matrixAxes(MATRIX_STATE.MAT).find(axis => axis.id === id);
+  const chosen = (id: string): string | undefined => { const joined = choiceOf(doc, id); return joined ? codeOfChoice(joined, config) : config[id]; };
+  const possible = (id: string, code: string): boolean => {
+    const own = fieldsOf(doc, id, code), out = optionExclusions(MATRIX_STATE.MAT, { ...config, ...own });
+    return Object.entries(own).every(([field, value]) => !out.has(field + '|' + value));
   };
+  const groupEmpty = (group: string): boolean => !parts.some(p => p.group === group);
+  const settled = (id: string): boolean => ((choiceOf(doc, id) ?? axisOf(id))?.values ?? []).filter(({ code }) => possible(id, code)).length <= 1;
   const skipped = (index: number): boolean => {
     const p = pages[index];
     return !!p && !p.cta && pageSkipped(p, settled, groupEmpty);
@@ -462,11 +402,10 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
       if (b && !el.classList.contains('on')) b.scrollTop = 0;
     });
   };
-  const presentBuild = (code: string): void => {
-    const spec = presentationSpec(code, choice);
-    if (!spec) return;
+  const presentBuild = (): void => {
+    if (!MATRIX_STATE.MAT) return;
     if (MODEL_STATE.BUILD !== shownBuild) buildWas = MODEL_STATE.BUILD;
-    setBuildState(spec);
+    setBuildState(buildSpecFromMatrix(config));
     shownBuild = MODEL_STATE.BUILD;
   };
   const restoreBuild = (): void => {
@@ -474,41 +413,33 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     shownBuild = buildWas = null;
   };
   const poseScene = (): void => {
-    parts.forEach(p => placePart(p, state));
-    belts.forEach((b, i) => poseBelt(b, sequentialSlot(state.belts.tail, i, belts.length)));
+    parts.forEach(part => { seatPart(part, shown.groups.has(part.group)); });
+    belts.forEach(belt => { poseBelt(belt, shown.routed); });
   };
 
-  function collect(): string[] {
+  function collect(document: IntroductionDocument): string[] {
     releaseIntroParts(parts, belts);
-    const built = collectIntroParts(choice, pages.length, center, frameBox);
-    parts = built.parts;
-    belts = built.belts;
-    carriage = built.carriage;
-    return built.errors;
+    let errors: string[];
+    ({ parts, belts, anchor, errors } = collectIntroParts(document, center, frameBox));
+    for (const { cell } of allPartners()) if (cell) cell.visible = false;
+    return errors;
   }
 
   function showChoices(): void {
-    const config = chosenConfig();
-    const ex = configExclusions(config);
     const rows = new Set<HTMLElement>();
     options.choiceButtons().forEach(el => {
       const row = el.closest<HTMLElement>('.intro-paths');
       if (row) rows.add(row);
     });
     rows.forEach(row => {
-      const axis = String(row.dataset.axis || '');
-      const matrixAxis = matrixAxes(MATRIX_STATE.MAT).find(a => a.id === axis) || null;
-      const compound = compoundAxis(axis);
+      const id = String(row.dataset.axis || ''), axis = choiceOf(doc, id) ? undefined : axisOf(id), now = chosen(id);
       captureThumbs(row);
       let allowed = 0;
       row.querySelectorAll<HTMLElement>('.stab').forEach(el => {
         const code = String(el.dataset.val || '');
-        if (matrixAxis) {
-          const label = axisValueLabel(matrixAxis, (matrixAxis.values || []).find(v => v.code === code) || null, config as Record<string, string>);
-          if (label && el.textContent !== label) el.textContent = label;
-        }
-        const cur = compound ? compoundCodeOf(compound, config) === code : config[axis] === code;
-        const out = valueOut(ex, axis, code);
+        const label = axisValueLabel(axis, axis?.values?.find(v => v.code === code), config);
+        if (label && el.textContent !== label) el.textContent = label;
+        const cur = code === now, out = !possible(id, code);
         el.classList.toggle('on', cur);
         el.setAttribute('aria-pressed', cur ? 'true' : 'false');
         el.classList.toggle('bcollapsed', out);
@@ -522,16 +453,6 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     options.nav()?.querySelectorAll<HTMLElement>('[data-page]').forEach(el => {
       el.hidden = skipped(Number(el.getAttribute('data-page')));
     });
-  }
-
-  function settleChoices(): void {
-    for (const axis in choice) {
-      const ex = configExclusions(chosenConfig());
-      if (!valueOut(ex, axis, must(choice[axis], 'introduction choice'))) continue;
-      const values = axisValues(axis);
-      const fallback = values.find(v => v.default && !valueOut(ex, axis, v.code)) || values.find(v => !valueOut(ex, axis, v.code));
-      if (fallback) choice[axis] = fallback.code;
-    }
   }
 
   function turnTo(index: number): void {
@@ -551,28 +472,30 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
   }
 
   function applyScene(): void {
-    state = pageState(pages, pageIndex);
-    closeNow = pages[pageIndex]?.cta ? 1 : 0;
+    shown = shownAt(pages, pageIndex);
+    close = !!pages[pageIndex]?.cta;
     poseScene();
     ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
   }
 
   function goTo(index: number): void {
     if (!on || !pages.length) return;
-    const next = Math.max(0, Math.min(pages.length - 1, Math.round(index)));
+    const asked = Math.max(0, Math.min(pages.length - 1, Math.round(index))), ahead = skipped(asked) ? nextOffered(pages, asked, 1, skipped) : asked;
+    const next = skipped(ahead) ? nextOffered(pages, asked, -1, skipped) : ahead;
     if (next === pageIndex) return;
     pageIndex = next;
     turnTo(next);
     applyScene();
   }
 
-  function selectOption(axis: string, code: string): void {
-    if (!on || !axis || !code || choice[axis] === code || valueOut(configExclusions(chosenConfig()), axis, code)) return;
-    choice[axis] = code;
-    settleChoices();
-    choice = { ...choice };
-    if (shownBuild || !MODEL_STATE.BUILD) presentBuild(options.presentationCode?.() || '');
-    const errors = collect();
+  function selectOption(id: string, code: string): void {
+    const { MAT } = MATRIX_STATE;
+    if (!on || !doc || !MAT || !id || !code || chosen(id) === code || !possible(id, code)) return;
+    const own = fieldsOf(doc, id, code), fields = Object.keys(own);
+    wanted = { ...wanted, ...own };
+    config = keepWanted(MAT, resolveBuildConfig(MAT, { ...config, ...own }, fields[0]), wanted, fields);
+    if (shownBuild || !MODEL_STATE.BUILD) presentBuild();
+    const errors = collect(doc);
     if (errors.length) console.warn('[Builder] introduction: ' + errors.join('; '));
     applyScene();
     showChoices();
@@ -589,27 +512,15 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
   function enter(document: IntroductionDocument, start?: IntroductionStart): { errors: string[] } {
     if (on) exit();
     if (!introductionDocValid(document)) return { errors: ['introduction document is invalid'] };
+    doc = document;
     pages = document.pages;
-    groupSections = document.groups;
-    const anchor = String(document.anchor || '').trim();
-    anchorPattern = anchor ? new RegExp(anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i') : null;
     pageIndex = 0;
-    state = emptyState();
-    closeNow = 0;
     thetaNow = 0;
     driftNow = 0;
-    const code = options.presentationCode?.() || '';
-    base = { ...(defCfg() as Record<string, string>), ...((MATRIX_STATE.MAT && code ? parseConfigCode(MATRIX_STATE.MAT, code) : null) || {}) };
-    choice = {};
-    const from = { ...base, ...((start?.code && MATRIX_STATE.MAT ? parseConfigCode(MATRIX_STATE.MAT, start.code) : null) || {}) } as Record<string, string>;
-    pages.forEach(page => pageSelectors(page).forEach(axis => {
-      const c = compoundAxis(axis);
-      if (c) choice[axis] = compoundCodeOf(c, from);
-      else if (from[axis] != null) choice[axis] = String(from[axis]);
-    }));
-    settleChoices();
-    presentBuild(code);
-    const errors = collect();
+    wanted = { ...defCfg(), ...configOfCode(options.presentationCode?.()), ...configOfCode(start?.code) };
+    config = resolveBuildConfig(MATRIX_STATE.MAT, wanted);
+    presentBuild();
+    const errors = collect(document);
     if (errors.length) {
       restoreBuild();
       return { errors };
@@ -655,7 +566,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     releaseIntroParts(parts, belts);
     parts = [];
     belts = [];
-    carriage = null;
+    anchor = null;
     options.cta()?.classList.remove('on');
     restoreBuild();
     if (ST.controls) ST.controls.enabled = controlsWere;
@@ -664,7 +575,7 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
       groundWroteDepth = null;
     }
     try {
-      if (MODEL_STATE.BUILD && guidePages().length) showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
+      if (MODEL_STATE.BUILD) showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     } catch (_) {}
     ST._resizeDirty = true;
     ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
@@ -674,13 +585,13 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     if (!on) return false;
     if (clockAt > 0) clock += Math.max(0, Math.min(MAX_FRAME_MS, now - clockAt));
     clockAt = now;
-    if (introDebug()) (globalThis as unknown as { __introNow?: unknown }).__introNow = { page: pageIndex, choice: { ...choice }, state: copyState(state), close: closeNow, parts: parts.length, frames: ++debugFrames, at: clock };
+    if (introDebug()) (globalThis as unknown as { __introNow?: unknown }).__introNow = { page: pageIndex, config, shown: [...shown.groups], routed: shown.routed, close, parts: parts.length, frames: ++debugFrames, at: clock };
     poseScene();
     const calm = reduced();
-    if (!calm) driftNow += Math.max(0, clock - lastNow) * DRIFT_RAD_PER_MS * (1 - closeNow);
+    if (!calm) driftNow += Math.max(0, clock - lastNow) * DRIFT_RAD_PER_MS * (close ? 0 : 1);
     lastNow = clock;
     lastColumnBox = placeIntroCamera({
-      options, frameBox, center, frontDir, carriage, state, elevation, theta: baseTheta + thetaNow + driftNow, closeNow, lastColumnBox, onColumnResize: () => {
+      options, frameBox, center, frontDir, anchor, elevation, theta: baseTheta + thetaNow + driftNow, close, lastColumnBox, onColumnResize: () => {
         showChoices();
         syncOverflow();
       }
@@ -688,6 +599,5 @@ export function createIntroductionSurface(options: IntroductionSurfaceOptions): 
     return !calm;
   }
 
-  const configuration = (): Record<string, string> => Object.fromEntries(Object.entries(chosenConfig()).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
-  return { enter, exit, tick, active: () => on, page: () => pageIndex, goTo, configuration, state: () => ({ page: pageIndex, code: on && MATRIX_STATE.MAT ? configCode(MATRIX_STATE.MAT, configuration()) : '' }) };
+  return { enter, exit, tick, active: () => on, page: () => pageIndex, goTo, configuration: () => ({ ...config }), state: () => ({ page: pageIndex, code: on ? codeOfConfig(config) : '' }) };
 }

@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
 import type { BuildMatrix } from './build-lanes.js';
+import type { Build, BuildProject } from './build-projects.js';
 import type { DatasetRow } from './datasets.js';
 import type { Guide } from './guide.js';
-import type { BuilderRegistryEntry } from './state.js';
 
 export const OVERLAY_LAYER = 1;
 const PLUGIN_MODULE_RE = /^\.\/(?:_runtime\/[a-f0-9]{64}\/)?plugins\/[a-z0-9][a-z0-9-]*\/.+\.m?js$/;
@@ -12,12 +12,7 @@ export interface ContextBox {
   max: [number, number, number];
 }
 
-export interface GeneratorContext {
-  dataset: Partial<DatasetRow> | null | undefined;
-  matrix: BuildMatrix | null | undefined;
-  config: Record<string, string>;
-  cfgSize: Record<string, number> | null | undefined;
-}
+export interface PluginContext { readonly build: Build; readonly project: BuildProject }
 
 export interface GeneratorBomLine {
   name: string;
@@ -49,9 +44,9 @@ export interface ConfigNoticeItem {
 
 export interface GeneratorPlugin {
   readonly id: string;
-  bomLines?(ctx: GeneratorContext): GeneratorBomLine[];
-  cutFiles?(ctx: GeneratorContext): GeneratorCutFile[];
-  contributorReferenceBox?(ctx: GeneratorContext): ContextBox | null;
+  bomLines?(of: PluginContext): GeneratorBomLine[];
+  cutFiles?(of: PluginContext): GeneratorCutFile[];
+  contributorReferenceBox?(of: PluginContext): ContextBox | null;
   upgradeConfigCode?(matrix: BuildMatrix, code: unknown): unknown;
   configNotices?(ctx: ConfigNoticeContext): ConfigNoticeItem[];
   previewKeys?(row: { componentId?: string }, registry: ReadonlyMap<string, { name?: string }>): string[] | null;
@@ -62,19 +57,12 @@ export interface SceneGeneratorLoadContext {
   models: unknown;
 }
 
-export interface SceneGeneratorContext extends GeneratorContext {
-  guide: Guide | null;
-  cell: THREE.Object3D;
-  registry: Map<string, BuilderRegistryEntry>;
-  registries: readonly ReadonlyMap<string, BuilderRegistryEntry>[];
-}
-
 export interface SceneGeneratorPlugin {
   readonly id: string;
   readonly phase: 'before-contributors' | 'after-contributors';
   applies(ds: { generated?: unknown; printer?: unknown } | null | undefined): boolean;
   load(ctx: SceneGeneratorLoadContext): Promise<void>;
-  sync(ctx: SceneGeneratorContext): { registryChanged: boolean };
+  sync(of: PluginContext): { registryChanged: boolean };
   dispose(): void;
   boxKey?(): string;
   syncCameraLayers?(camera: THREE.Camera | null | undefined): void;
@@ -152,11 +140,15 @@ export interface ScenePlacementRule {
   matrix(placement: Readonly<ScenePlacement>, config: Readonly<Record<string, unknown>>): number[];
 }
 
+export interface SupplyAnswer { quantity?: number; unavailable?: string; preview?: readonly string[] }
+type SupplyMeasure = (of: PluginContext) => SupplyAnswer;
+
 const generators = new Map<string, GeneratorPlugin>();
 const scenes = new Map<string, SceneGeneratorPlugin>();
 const contextsById = new Map<string, ContextGeneratorPlugin>();
 const contextsByKind = new Map<string, ContextGeneratorPlugin>();
 const placements = new Map<string, ScenePlacementRule>();
+const supplies = new Map<string, SupplyMeasure>();
 
 export function registerGeneratorPlugin(plugin: GeneratorPlugin): void {
   generators.set(plugin.id, plugin);
@@ -169,6 +161,11 @@ export function registerSceneGenerator(plugin: SceneGeneratorPlugin): void {
 }
 export const sceneGenerators = (phase?: SceneGeneratorPlugin['phase']): SceneGeneratorPlugin[] =>
   [...scenes.values()].filter(item => !phase || item.phase === phase);
+
+export function registerSupplyQuantity(name: string, measure: SupplyMeasure): void {
+  supplies.set(name, measure);
+}
+export const supplyQuantity = (name: string, of: PluginContext): SupplyAnswer => supplies.get(name)?.(of) ?? {};
 
 export function registerScenePlacement(rule: ScenePlacementRule): void {
   placements.set(rule.kind, rule);
@@ -222,16 +219,17 @@ export function sceneGeneratorBoxKey(): string {
   return keys.join('|');
 }
 
-export function generatorBomLines(ctx: GeneratorContext): GeneratorBomLine[] {
-  return generatorPlugin(ctx.dataset?.generated)?.bomLines?.(ctx) ?? [];
+const generatorOf = ({ project }: PluginContext): GeneratorPlugin | null => generatorPlugin((project.ds as DatasetRow | undefined)?.generated);
+export function generatorBomLines(of: PluginContext): GeneratorBomLine[] {
+  return generatorOf(of)?.bomLines?.(of) ?? [];
 }
 
-export function generatorCutFiles(ctx: GeneratorContext): GeneratorCutFile[] {
-  return generatorPlugin(ctx.dataset?.generated)?.cutFiles?.(ctx) ?? [];
+export function generatorCutFiles(of: PluginContext): GeneratorCutFile[] {
+  return generatorOf(of)?.cutFiles?.(of) ?? [];
 }
 
-export function generatorReferenceBox(ctx: GeneratorContext): ContextBox | null {
-  return generatorPlugin(ctx.dataset?.generated)?.contributorReferenceBox?.(ctx) ?? null;
+export function generatorReferenceBox(of: PluginContext): ContextBox | null {
+  return generatorOf(of)?.contributorReferenceBox?.(of) ?? null;
 }
 
 export function upgradeConfigCode(matrix: BuildMatrix | null | undefined, code: unknown, ds: { generated?: unknown; printer?: unknown } | null | undefined): unknown {

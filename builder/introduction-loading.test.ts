@@ -7,7 +7,7 @@ import { datasetRow } from '../core/state-doubles.support.ts';
 
 test('Introduction loading: dormant engine, shared preparation, delegation and document behavior', async () => {
   const options: import('./introduction-surface.js').IntroductionSurfaceOptions={panel:()=>null,column:()=>null,pages:()=>[],nav:()=>null,cta:()=>null,choiceButtons:()=>[]};
-  const document: import('../core/introduction.js').IntroductionDocument={version:3,groups:{rails:['Rails']},pages:[{title:'Start',body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]};
+  const document: import('../core/introduction.js').IntroductionDocument={version:4,groups:{rails:['Rails']},pages:[{title:'Start',body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]};
   let imports=0,constructions=0,entered=0,exits=0,page=0;
   let active=false;
   const lazy=createLazyIntroductionSurface(options,async()=>{
@@ -81,7 +81,7 @@ test('Introduction loading: dormant engine, shared preparation, delegation and d
 
 // The introduction load epoch (core/state-builder-docs.ts beginIntroductionLoad): a document answered for a
 // project replaced meanwhile, or after a newer introduction load began, is not installed.
-const introduction=(title:string): import('../core/introduction.js').IntroductionDocument=>({version:3,groups:{rails:['Rails']},pages:[{title,body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]});
+const introduction=(title:string): import('../core/introduction.js').IntroductionDocument=>({version:4,groups:{rails:['Rails']},pages:[{title,body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]});
 // The first page title of the installed document, read at call time.
 const installedTitle=()=>BUILDER_DOCS_STATE.INTRO?.pages[0]?.title;
 test('an introduction fetched for a project the page no longer holds is not installed', async () => {

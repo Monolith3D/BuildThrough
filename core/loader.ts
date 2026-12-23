@@ -30,8 +30,8 @@ class ModelGroup extends THREE.Group {
   }
 }
 
-export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, partner?: { id: string; registry: Map<string, BuilderRegistryEntry> }): THREE.Group {
-  const pool = new Map<string, LoaderPart>(), cell = new ModelGroup(), missing = new Set<string>(), { registry } = partner ?? MODEL_STATE;
+export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, partner?: Map<string, BuilderRegistryEntry>): THREE.Group {
+  const pool = new Map<string, LoaderPart>(), cell = new ModelGroup(), missing = new Set<string>(), registry = partner ?? MODEL_STATE.registry;
   for (const part of parts) {
     const id = String(part.occId || occPosKey(part));
     if (!pool.has(id)) pool.set(id, part);
@@ -61,7 +61,7 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
       const mesh = new THREE.Mesh(source.geom, source.mat.clone());
       if (part.narrationOnly) mesh.visible = false;
       ST._m4.decompose(mesh.position, mesh.quaternion, mesh.scale);
-      Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() }, partner ? { project: partner.id } : {});
+      Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() });
       cell.add(mesh);
       registry.get(partKey)?.meshes.push(mesh);
       registry.get(partKey)?.shapes?.push(source.geom);

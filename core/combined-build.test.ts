@@ -4,24 +4,24 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor, setExactBeltLength } = await import('./bom.js');
+const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor } = await import('./bom.js');
 const { arrangePages, placementProblems } = await import('./build-scene.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { ensureSizingDocument, gantryBeltAnswer, registerSizingEngine, setSizingDocument, sizingDocument } = await import('./configure-sizing.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
-const { registerGeneratorPlugin } = await import('./project-plugins.js');
+const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
-const { beamSizing, billOf, configure, openBuild, tree } = await import('./build-scene.support.ts');
+const { beamLength, beamSizer, billOf, configure, openBuild, tree } = await import('./build-scene.support.ts');
 const { projectChoiceRows } = await import('../builder/reader-stages.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { PROJECT_STATE, setProject } = await import('./state-project.js');
-import type { SizingDocument } from './configure-sizing.js';
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
 
+const asked: unknown[] = [];
 const carrier: Side = {
-  matrix: tree({ supply: ['K', 'S'] }, ['beam', 'lid', 'bolt_1', 'bolt_2', 'gone'], { dimensions: ['build_x', 'build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' })) }),
+  matrix: tree({ supply: ['K', 'S'] }, ['beam', 'lid', 'bolt_1', 'bolt_2', 'gone'], { dimensions: [beamLength] }),
+  sizes: { sizer: { ...beamSizer, at(doc, of) { asked.push([of.project.id, of.project.config.supply, of.build.size.length]); return beamSizer.at(doc, of); } }, doc: {} },
   boxes: { beam: [[-50, 0, 0], [50, 20, 20]], lid: [[-5, 30, 0], [5, 40, 5]], bolt_1: [[-30, 0, 30], [-20, 5, 35]], bolt_2: [[20, 0, 30], [30, 5, 35]], gone: [[0, 0, 60], [5, 5, 65]] },
   bom: billOf({ beam: 'Beam', lid: 'Lid', bolt_1: 'Bolt', bolt_2: 'Bolt', gone: 'Old clamp' }, { supplies: [{ name: 'Belt', category: 'bought', unit: 'm', quantityFrom: 'beltLength' }] }),
   partNames: {
@@ -35,17 +35,10 @@ const pair = (min: number, max: number, assemble: PairMatrix['assemble'] = []): 
   projects: ['carrier', 'slide'], rows: [{ target: { project: 'carrier', occurrences: ['gone'] }, cells: { pair: { both: 'out' } }, replaces: true }], assemble,
   align: [{ project: 'slide', datum: { occurrences: ['beam'], min: [min, 0, 0], max: [max, 20, 20], span: 'x' } }],
 });
-const world = (more: Partial<World> = {}): World => ({ sides: { carrier, slide }, pairs: [pair(-50, 50)], size: { build_x: 200, build_y: 200 }, ...more });
+const world = (more: Partial<World> = {}): World => ({ sides: { carrier, slide }, pairs: [pair(-50, 50)], size: { length: 200 }, ...more });
 
 setDimensionSurfaceGate({ available: () => true, offered: () => true });
-setSizingDocument({ schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as unknown as SizingDocument);
-setExactBeltLength(() => { const belt = gantryBeltAnswer(); return belt && !('unavailable' in belt) ? belt.purchaseM : belt; });
-const planned: unknown[] = [];
-registerSizingEngine({
-  ...beamSizing,
-  plan(doc, size, project) { planned.push([project.dataset.id, project.config.supply, size]); return beamSizing.plan(doc, size, project); },
-  beltLengths: (_doc, { x }, { config }) => ({ drive: 'awd', widthMm: 9, perBeltMm: x, belts: 2, totalMm: 2 * x, purchaseM: config.supply === 'K' ? x / 50 : 0 }),
-});
+registerSupplyQuantity('beltLength', ({ build: { size: { length = 0 } }, project: { config } }) => ({ quantity: config.supply === 'K' ? length / 50 : 0 }));
 const named = (ids: string[]) => installProjectSelectorHooks({
   projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }], buildParts: project => ids.map(id => ({ label: id, project: id, guide: id === project })),
 });
@@ -71,15 +64,16 @@ test('the parts list names the same kits, files, shops and reused parts whicheve
   assert.deepEqual(reused, ['Beam']);
 });
 
-test('the sizing plugin gets the project it sizes, whichever guide is open', () => {
-  planned.length = 0;
+test('a sizer gets the project it sizes, whichever guide is open', () => {
+  asked.length = 0;
   inEvery(world({ sides: { carrier: { ...carrier, choices: { supply: 'S' } }, slide } }), () => { configure(); return placementProblems(); });
-  assert.deepEqual(planned, [['carrier', 'S', { x: 200, y: 200 }], ['carrier', 'S', { x: 200, y: 200 }]]);
+  assert.ok(asked.length > 1);
+  for (const one of asked) assert.deepEqual(one, ['carrier', 'S', 200]);
 });
 
 test('a parts list leaves out a project that finds no place, whatever is or was drawn', () => {
   const bar: Side = { matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }) };
-  const wide = (size: number, assemble?: PairMatrix['assemble']): World => ({ sides: { carrier, slide: bar }, pairs: [pair(-100, 100, assemble)], size: { build_x: size, build_y: size } });
+  const wide = (size: number, assemble?: PairMatrix['assemble']): World => ({ sides: { carrier, slide: bar }, pairs: [pair(-100, 100, assemble)], size: { length: size } });
   const stages = () => [() => undefined, configure, () => applyCanonicalConfigureState({ baseline: true }), arrangePages].map(stage => { stage(); return listed().map(([label]) => label); });
   for (const assemble of [[{ project: 'slide', partner: 'carrier' }], undefined]) {
     assert.deepEqual(inEvery(wide(200, assemble), stages), Array(4).fill(['carrier', 'slide']));
@@ -94,7 +88,7 @@ test('each project lists its own options and sizes as when it stands alone, whic
   setDimensionSurfaceGate({ available: ofCarrier, offered: ofCarrier });
   try {
     const together = inEvery(world({ sides }), () => Object.fromEntries(Object.keys(sides).map(id => [id, said(id)])));
-    const both = { carrier: [['Build size', '200 \u00d7 200'], ['supply', 'K']], slide: [['supply', 'S'], ['opt', 'O']] };
+    const both = { carrier: [['supply', 'K'], ['Length', '200']], slide: [['supply', 'S'], ['opt', 'O']] };
     assert.deepEqual(together, both);
     for (const [id, own] of Object.entries({ carrier: { supply: 'K' }, slide: { supply: 'S', opt: 'O' } })) {
       setMatrix('MAT', sides[id as keyof typeof sides].matrix);
@@ -108,7 +102,7 @@ test('each project lists its own options and sizes as when it stands alone, whic
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
   registerGeneratorPlugin({ id: 'strip-maker', bomLines: () => [{ name: 'Strip', quantity: 1, include: '', componentId: 'strip' }], cutFiles: () => [{ name: 'strip.dxf', text: '', quantity: 1, include: '' }] });
   const bar: Side = { matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }), ds: { generated: 'strip-maker', derived: { bom: true } } };
-  const wide = (size: number): World => ({ sides: { carrier, slide: bar }, pairs: [pair(-100, 100)], size: { build_x: size, build_y: size } });
+  const wide = (size: number): World => ({ sides: { carrier, slide: bar }, pairs: [pair(-100, 100)], size: { length: size } });
   const said = () => [listed().flatMap(([, items]) => (items as [string, number][]).map(([name]) => name)).sort(), generatedPackageFiles().map(({ name }) => name), bomDonorOptions().length];
   assert.deepEqual(inEvery(wide(200), said), [['Bar', 'Beam', 'Belt', 'Bolt kit', 'Lid', 'Strip'], ['strip.dxf'], 1]);
   const alone = { carrier: [['Beam', 'Belt', 'Bolt kit', 'Lid'], [], 1], slide: [['Bar', 'Strip'], ['strip.dxf'], 0] };
@@ -129,8 +123,8 @@ test('repeated, limited, unlisted and generated parts count the same in every gu
     bom: billOf({ pad: 'Pad', nut: 'Nut', shelf: 'Shelf', jig: 'Jig' }), paths: { pad: 'corner', nut: 'corner', shelf: 'middle', jig: 'corner' }, unlisted: ['jig'],
   };
   registerGeneratorPlugin({
-    id: 'panel-maker', bomLines: ({ config }) => [{ name: 'Panel', quantity: config.size === 'B' ? 3 : 1, include: '', componentId: 'panel' }],
-    cutFiles: ({ config }) => [{ name: `panel-${String(config.size)}.dxf`, text: '', quantity: 1, include: '' }],
+    id: 'panel-maker', bomLines: ({ project: { config } }) => [{ name: 'Panel', quantity: config.size === 'B' ? 3 : 1, include: '', componentId: 'panel' }],
+    cutFiles: ({ project: { config } }) => [{ name: `panel-${String(config.size)}.dxf`, text: '', quantity: 1, include: '' }],
   });
   const seen = inEvery({ sides: { foot, plate }, pairs: [{ projects: ['foot', 'plate'], rows: [], align: [{ project: 'foot', paths: ['corner'], points: [{ at: [0, 0, 0] }, { at: [90, 0, 0] }] }] }] }, () => ({ bill: listed(), files: generatedPackageFiles().map(file => file.name) }));
   assert.deepEqual(seen, { bill: [['foot', [['Nut', 2], ['Pad', 2]]], ['plate', [['Sheet', 1], ['Panel', 3]]]], files: ['panel-B.dxf'] });
@@ -139,12 +133,4 @@ test('repeated, limited, unlisted and generated parts count the same in every gu
 test('a project with nothing to list hides no other list', () => {
   const bill = inEvery(world({ sides: { carrier, slide: { ...slide, unlisted: ['left', 'right', 'stop'] } } }), () => { const rows = listed(); assert.equal(bomNativeIssue(), null); return rows; });
   assert.deepEqual(bill.map(([label]) => label), ['carrier']);
-});
-
-test('sizing data of another project never stands in when the new one does not load', async t => {
-  t.mock.method(console, 'warn', () => undefined);
-  openBuild('carrier', world());
-  setSizingDocument(sizingDocument(), 'data/other/');
-  for (let turn = 0; turn < 2; turn++) assert.equal(await ensureSizingDocument(() => Promise.reject(new Error('offline'))), null);
-  assert.equal(sizingDocument(), null);
 });

@@ -132,35 +132,18 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
     const part = parts?.get(id), item = part ? bomIdentity(part) : '';
     if (item) add(item, id, id);
   }
-  const drawn = (id: string): boolean => {
-    const e = registry.get(occurrenceRegistryKey(id));
+  const drawn = (key: string): boolean => {
+    const e = registry.get(key);
     return !!e && !e.narrationOnly && Array.isArray(e.meshes) && e.meshes.length > 0;
-  };
-  const rules = source && !Array.isArray(source) && Array.isArray(source.rules?.supplies) ? source.rules.supplies : [];
-  const beltRows = new Set(rules.filter(rule => rule && rule.quantityFrom === 'beltLength' && rule.name).map(rule => String(rule.name)));
-  let beltKey: string | null | undefined;
-  const beltPreviewKey = (): string | null => {
-    if (beltKey !== undefined) return beltKey;
-    beltKey = null;
-    for (const [key, entry] of registry) {
-      if (!entry.narrationOnly && inBuild(key) && entry.smartObject?.instance.previewObject) {
-        beltKey = key;
-        break;
-      }
-    }
-    return beltKey;
   };
   return {
     unitFor(row) {
       if (row.kit || row.project) return [];
-      if (beltRows.has(String(row.name || ''))) {
-        const key = beltPreviewKey();
-        return key ? [key] : [];
-      }
+      if (row.preview) return row.preview.filter(key => drawn(key) && inBuild(key)).slice(0, 1);
       const pluginKeys = resolveBomPreviewKeys(row, registry);
       if (pluginKeys !== null) return pluginKeys;
       const keys = new Set([bomIdentity(row), ...(row.mergedFrom || []).map(m => bomIdentity({ componentId: m }))].filter(Boolean));
-      for (const key of keys) for (const bodies of byItem.get(key)?.values() || []) if (bodies.length && bodies.every(drawn)) return bodies;
+      for (const key of keys) for (const bodies of byItem.get(key)?.values() || []) if (bodies.length && bodies.every(id => drawn(occurrenceRegistryKey(id)))) return bodies;
       return [];
     },
   };

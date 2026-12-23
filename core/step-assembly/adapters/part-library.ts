@@ -112,7 +112,6 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
 export const partLibraryAdapter: StepAdapter = {
   id: 'part-library',
   sourcesFromTree: false,
-  size() { return null; },
   async manifest(context) {
     const sources = cadSourcesDocument(await context.fetchJson(context.base + CAD_SOURCES_FILE));
     return partLibraryStepManifest({

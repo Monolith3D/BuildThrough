@@ -12,10 +12,10 @@ import { configChoiceRows, currentBuildId } from './config-summary.js';
 import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { alignmentOf, chosenParts, currentBuild, generatorContext, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
+import { alignmentOf, chosenParts, currentBuild, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
 import { standsOf } from './build-scene.js';
 import { matches } from './pairs.js';
-import { generatorBomLines, generatorCutFiles } from './project-plugins.js';
+import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument } from './part-names.js';
 
@@ -55,6 +55,7 @@ export interface BomItem {
   orderingFiles?: ExternalLinkInput[];
   fileFolder?: string;
   cutOutline?: PlateOutline;
+  preview?: readonly string[];
 }
 export interface ManifestPart extends BomItem {
   occId?: string;
@@ -134,11 +135,11 @@ export interface BomMember {
   cfg: Record<string, unknown> | null;
   size?: Readonly<Record<string, number>> | null;
   sets?: number;
+  supply?: (name: string) => SupplyAnswer;
   optional?: boolean
 }
 export interface GeneratedPackageFile { folder: string; name: string; text: string }
 export interface BomSection { label: string; categories: Array<[string, BomItem[]]> }
-export type ExactBeltLength = number | { unavailable: string } | null;
 type GeometryMetadata = Record<string, { description?: string; note?: string; links?: ExternalLinkInput[] }>;
 interface BomOccurrenceResult {
   applied: boolean;
@@ -146,7 +147,6 @@ interface BomOccurrenceResult {
   matchedOccurrences: number;
   rows: BomItem[]
 }
-type SupplyQuantity = { quantity: number } | { unavailable: string };
 
 const stripOcc = (v: unknown) => String(v || '').replace(/^occ\|/, '');
 const stripOccTrim = (v: unknown) => stripOcc(v).trim();
@@ -324,22 +324,6 @@ const BOM_ISSUE_MESSAGES: Record<string, string> = {
 };
 export const bomNativeIssue = () => ST._bomNativeIssue || null;
 export const bomExcludedMembers = (guide: Guide | null | undefined): Set<string> => new Set(guide?.unlisted === undefined ? [] : publishedParts(guide, guide.unlisted).map(stripOcc));
-export function totalBeltLength(xRail: number, yRail: number) {
-  const x = Number(xRail) || 0, y = Number(yRail) || 0;
-  return x > 0 && y > 0 ? Math.ceil((4 * (x + y) + 600) / 1000) : 0;
-}
-
-let exactBeltLength: (() => ExactBeltLength) | null = null;
-export function setExactBeltLength(provider: (() => ExactBeltLength) | null) { exactBeltLength = provider; }
-const SUPPLY_QUANTITIES: Record<string, () => SupplyQuantity> = {
-  beltLength: () => {
-    const exact = exactBeltLength ? exactBeltLength() : null;
-    if (typeof exact === 'number' && exact > 0) return { quantity: exact };
-    if (exact !== null && typeof exact === 'object') return { unavailable: exact.unavailable || SUPPLY_QUANTITY_UNAVAILABLE };
-    const rule = totalBeltLength(Number(CONFIGURATION_STATE.cfgSize?.xRail) || 0, Number(CONFIGURATION_STATE.cfgSize?.yRail) || 0);
-    return rule > 0 ? { quantity: rule } : { unavailable: '' };
-  }
-};
 
 type SizeTerm = (value: (axis: string) => number) => number;
 const SIZE_TOKEN = /\s*(\d+(?:\.\d*)?|\.\d+|[A-Za-z_]\w*|[-+*/()])\s*/y;
@@ -492,31 +476,30 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
   return { rows: out, lengths };
 }
 
-function sizedSupply(name: string, measured: ReadonlyMap<string, number>, sized: BomSizedRules | null): SupplyQuantity {
+function sizedSupply(name: string, measured: ReadonlyMap<string, number>, sized: BomSizedRules | null): SupplyAnswer {
   const mm = measured.get(name) || 0;
-  if (!(mm > 0)) return { unavailable: '' };
+  if (!(mm > 0)) return {};
   const step = sized?.supplies?.[name]?.roundUpM || 0.1;
   return { quantity: round3(Math.ceil(mm / 1000 / step - 1e-9) * step) };
 }
 
-export function supplyRows(source: BomSource | null | undefined = bomSource(), cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, measured: ReadonlyMap<string, number> = new Map(), sets = 1): BomItem[] {
+export function supplyRows(source: BomSource | null | undefined = bomSource(), cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, measured: ReadonlyMap<string, number> = new Map(), sets = 1, answer: (name: string) => SupplyAnswer = () => ({})): BomItem[] {
   const rules = bomRulesOf(source);
   const supplies = rules?.supplies;
   const sized = rules?.sized || null;
   if (!Array.isArray(supplies)) return [];
   const config = cfg || {};
   return supplies.filter(s => s?.name && s.category && matchesBomConfig(s.when, config)).map(supply => {
-    const measuredLength = supply.quantity === undefined && supply.quantityFrom === 'sizedLength';
-    const compute = measuredLength ? () => sizedSupply(String(supply.name), measured, sized) : supply.quantityFrom ? SUPPLY_QUANTITIES[supply.quantityFrom] : undefined;
-    const each: SupplyQuantity = supply.quantity !== undefined ? { quantity: supply.quantity } : compute ? compute() : { unavailable: '' };
-    const answer = sets === 1 || measuredLength || !('quantity' in each) ? each : { quantity: round3(each.quantity * sets) };
-    const row: BomItem = { category: String(supply.category), name: String(supply.name) };
-    if ('quantity' in answer && answer.quantity > 0) {
-      row.quantity = answer.quantity;
+    const from = supply.quantity === undefined ? supply.quantityFrom : undefined, measuredLength = from === 'sizedLength';
+    const each = supply.quantity !== undefined ? { quantity: supply.quantity } : measuredLength ? sizedSupply(String(supply.name), measured, sized) : from ? answer(from) : {};
+    const quantity = round3((each.quantity ?? 0) * (measuredLength ? 1 : sets));
+    const row: BomItem = { category: String(supply.category), name: String(supply.name), ...(each.preview ? { preview: each.preview } : {}) };
+    if (quantity > 0) {
+      row.quantity = quantity;
       if (supply.unit) row.unit = String(supply.unit);
       return row;
     }
-    row.note = ['unavailable' in answer ? answer.unavailable : '', supply.note ? String(supply.note) : ''].filter(Boolean).join(' ') || SUPPLY_QUANTITY_UNAVAILABLE;
+    row.note = [each.unavailable, supply.note ? String(supply.note) : ''].filter(Boolean).join(' ') || SUPPLY_QUANTITY_UNAVAILABLE;
     return row;
   });
 }
@@ -527,7 +510,7 @@ function memberOf(build: Build, project: BuildProject): BomMember {
   const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
     project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project).filter(part => !unlisted.has(part)),
-    geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, optional: build.projects.length > 1,
+    geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, supply: name => supplyQuantity(name, { build, project }), optional: build.projects.length > 1,
   };
 }
 export const openBomMember = (build: Build = currentBuild()): BomMember => memberOf(build, guideOf(build));
@@ -543,7 +526,7 @@ export function memberBomRows(member: BomMember): BomItem[] {
   const sets = member.sets ?? 1;
   const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
   const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
-  const rows = [...counted, ...supplyRows(member.source, member.cfg, lengths, sets)];
+  const rows = [...counted, ...supplyRows(member.source, member.cfg, lengths, sets, member.supply)];
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
 export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
@@ -553,7 +536,7 @@ export function currentBomRows(build: Build = currentBuild()): BomItem[] {
   const parts = buildParts();
   return listedProjects(build).flatMap(project => {
     const { id, ds, role, partNames } = project, section = parts?.find(p => p.project === id)?.label;
-    const generated = generatorBomLines(generatorContext(build, project)).map(line => {
+    const generated = generatorBomLines({ build, project }).map(line => {
       const row: BomItem = { name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId };
       return role === 'guide' ? row : { ...row, project:id, orderingFiles:orderingFileLinks(row, partNames) };
     });
@@ -564,7 +547,7 @@ export function currentBomRows(build: Build = currentBuild()): BomItem[] {
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
   const parts = buildParts(), build = currentBuild();
-  const generated = listedProjects(build).flatMap(project => generatorCutFiles(generatorContext(build, project)).map(file => ({
+  const generated = listedProjects(build).flatMap(project => generatorCutFiles({ build, project }).map(file => ({
     folder:(parts?.find(p => p.project === project.id)?.label || project.ds.label || project.id) + '/DXFs', name:file.name, text:file.text
   })));
   const sheets = currentBomRows(build).flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);

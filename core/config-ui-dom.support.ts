@@ -78,6 +78,7 @@ class FakeElement {
     return classes.every(name=>this._classes.has(name))
       &&attrs.every(name=>name in this._attrs||(name.startsWith('data-')&&this.dataset[dataName(name)]!==undefined));
   }
+  closest(selector:string):FakeElement|null{ return this.matches(selector)?this:this.parentNode?.closest(selector)??null; }
   querySelectorAll(selector:string){
     const out: FakeElement[]=[];
     const walk=(node:FakeElement)=>node.children.forEach(child=>{ if(child.matches(selector)) out.push(child); walk(child); });
@@ -131,7 +132,7 @@ export function installFakeDom(hostId='cfgSel'){
     },
     querySelectorAll:()=>[]
   }) as unknown as Document;
-  globalThis.window=({MonolithUI:{
+  globalThis.window=Object.assign(new EventTarget(),{MonolithUI:{
     enhance:()=>null,
     select:(tab:FakeElement)=>{ must(tab.parentNode,'the tab row').children.forEach(item=>{ item.setAttribute('aria-selected', String(item===tab)); item.tabIndex=item===tab?0:-1; }); }
   }}) as unknown as typeof globalThis.window;

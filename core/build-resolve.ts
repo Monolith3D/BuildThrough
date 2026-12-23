@@ -3,7 +3,6 @@ import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { combinedMatrix, currentBuild, guideOf, leftOut } from './build-projects.js';
-import { ensureSizingDocument } from './configure-sizing.js';
 import { PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
@@ -12,7 +11,7 @@ import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-re
 import { BUILDER_DEPLOY } from './constants.js';
 import { loadForm } from './form.js';
 import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
-import { loadSizeRecipe } from './size-documents.js';
+import { readSizes } from './sizing.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { selectedMatrixRows, type MatrixConfig } from './matrix-selection.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
@@ -59,7 +58,10 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   if (!project.current()) throw new Error('Decision tree load superseded: the project changed');
   const reconciliation = reconcileMatrixWithManifest(fetched as MatrixDocument, await matrixManifest());
   if (reconciliation.changed) throw new Error("Decision tree is out of date with the imported assembly. Ask the guide's author to reconcile it.");
+  const sizes = await readSizes(reconciliation.document, PROJECT_STATE.DS?.base || '');
+  if (!project.current()) throw new Error('Decision tree load superseded: the project changed');
   const document = combinedMatrix(reconciliation.document);
+  setMatrix('SIZES', sizes);
   setMatrix('MAT', document);
   setConfiguration('treeCfg', defCfg());
   normalizeCfg();
@@ -70,8 +72,6 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
     else if (code && BUILDER_DEPLOY && !cfgCodeHonoured(code)) showErrorBanner('This link names a combination this project does not offer, so the nearest build is shown.', { prefix: '', dismiss: 'OK', tone: 'info' });
   } catch (_) {}
   if (!BUILDER_DEPLOY || isPhaseSurfaceEnabled('builder.guide', proj)) await loadForm().catch(() => null);
-  await ensureSizingDocument();
-  await loadSizeRecipe();
   return document;
 }
 

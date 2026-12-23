@@ -21,15 +21,15 @@ export interface SizeRecipe {
   parts:Readonly<Record<string,Readonly<Record<string,SizePartRule>>>>;
 }
 
-interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];box:Box3;regions?:[SizedRegions|null,SizedRegions|null,SizedRegions|null] }
-export interface SizedRegions { cuts:readonly number[];moves:number[] }
+export interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];regions:[SizedRegions|null,SizedRegions|null,SizedRegions|null] }
+interface SizedRegions { cuts:readonly number[];moves:number[] }
 export interface SizedScene {
   family:string;tree:string;size:Record<string,number>;
   reference:boolean;
   bounds:Box3;referenceBounds:Box3;
-  parts:Map<string,SizedPart>;
+  named:readonly string[];
+  part(occId:string):SizedPart|null;
 }
-type ReferenceBox=(occId:string)=>Box3|null|undefined;
 
 const AXES=['x','y','z'] as const;
 const isRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -130,12 +130,12 @@ function stretchedBox(stretch:SizeStretch,family:string,refSize:Record<string,nu
   return {min,max};
 }
 
-export function recipeFamily(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined):string|null{
+function recipeFamily(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined):string|null{
   const value=config?String(config[recipe.axis]??''):'';
   return value&&recipe.families[value]?value:null;
 }
 
-export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined,size:Readonly<Record<string,number>>,referenceBox:ReferenceBox):SizedScene|null{
+export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined,size:Readonly<Record<string,number>>):SizedScene|null{
   const family=recipeFamily(recipe,config);
   if(!family) return null;
   const fam=recipe.families[family] as SizeFamily;
@@ -152,10 +152,10 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
     const lo0=referenceBounds.min[i] as number, ext0=(referenceBounds.max[i] as number)-lo0;
     return (lo+a*ext)-(lo0+a*ext0);
   };
-  const parts=new Map<string,SizedPart>();
-  for(const [occId,rule] of Object.entries(recipe.parts[family]||{})){
-    const ref=referenceBox(occId);
-    if(!ref) continue;
+  const rules=recipe.parts[family]||{};
+  const part=(occId:string):SizedPart|null=>{
+    const rule=rules[occId];
+    if(!rule) return null;
     const held:Vec3=[0,0,0];
     for(const h of rule.hold||[]){
       const v=at[h.dim], v0=refSize[h.dim];
@@ -179,12 +179,12 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
       hi[i]=round4(anchorShift(i,pair[1])+(held[i] as number));
       stretch[i]=anchorFraction(pair[0])!==anchorFraction(pair[1]);
     });
-    const shift=[0,1,2].map(i=>round4(((lo[i] as number)+(hi[i] as number))/2)) as Vec3;
-    const box:Box3={min:ref.min.map((v,i)=>v+(lo[i] as number)) as Vec3,max:ref.max.map((v,i)=>v+(hi[i] as number)) as Vec3};
-    parts.set(occId,{lo,hi,shift,stretch,box,...(regions.some(Boolean)?{regions}:{})});
-  }
-  return {family,tree:fam.tree,size:at,reference,bounds,referenceBounds,parts};
+    return {lo,hi,shift:[0,1,2].map(i=>round4(((lo[i] as number)+(hi[i] as number))/2)) as Vec3,stretch,regions};
+  };
+  return {family,tree:fam.tree,size:at,reference,bounds,referenceBounds,named:Object.keys(rules),part};
 }
+
+export const sizedBox=({lo,hi}:SizedPart,{min,max}:Box3):Box3=>({min:min.map((v,i)=>v+(lo[i] as number)) as Vec3,max:max.map((v,i)=>v+(hi[i] as number)) as Vec3});
 
 export function regionMove(regions:SizedRegions,x:number):number{
   let k=0;

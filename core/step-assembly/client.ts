@@ -10,9 +10,9 @@ import { DS_LABELS } from '../projects.js';
 import { projectFileLabel } from '../project-selector.js';
 import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
-import { sizedProject, sizingBaselineMm, sizingDocument, type SizingDocument } from '../configure-sizing.js';
 import { at, must } from '../checked.js';
 import { currentBuild, guideOf, type BuildProject } from '../build-projects.js';
+import type { PluginContext } from '../project-plugins.js';
 import { resolveBuildConfig } from '../build-lanes.js';
 import { selectedMatrixRows } from '../matrix-selection-domain.js';
 import { hiddenParts, type ConfigureHidden } from '../configure-hidden.js';
@@ -52,9 +52,7 @@ export interface StepAssemblyContext {
   readonly adapter: StepAdapter;
   readonly config: Readonly<Record<string, unknown>>;
   readonly cfgSize: Readonly<Record<string, number>> | null;
-  readonly ownGantry: boolean;
-  readonly gantrySize: Readonly<{ x: number; y: number }>;
-  readonly sizing: SizingDocument | null;
+  readonly of: PluginContext;
   readonly build: ResolvedStepBuild | null;
   readonly hidden: ConfigureHidden;
   readonly unlisted?: ReadonlySet<string>;
@@ -306,8 +304,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   const local = localPage(), params = urlParams(), asked = params.get(LOCAL_SOURCE_PARAM), page = pageUrl();
   const askedVersion = local ? (params.get(LOCAL_RECIPE_VERSION_PARAM) || '').trim() : '', fileName = options.fileName || stepDownloadFileName();
   const sourceUrl = (url: string): string | null => stepSourceUrl(url, local, asked, page);
-  const build = currentBuild(), { projects } = build, ownGantry = projects.length > 1, sized = sizedProject(build), cfgSize = Object.freeze({ ...build.size });
-  const gantrySize = Object.freeze({ x: cfgSize.build_x ?? sizingBaselineMm(), y: cfgSize.build_y ?? sizingBaselineMm() });
+  const build = currentBuild(), { projects } = build, cfgSize = Object.freeze({ ...build.size });
   const contextOf = (project: BuildProject): StepAssemblyContext | null => {
     const { id, ds, matrix, guide, partNames, bom } = project, adapter = stepAdapterFor(id, ds);
     if (!ds?.base || !matrix || !adapter) return null;
@@ -316,7 +313,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
     const names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => itemDisplayName('', String((occId && bomItemInSource(occId, bom)?.row.name) || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), partNames);
     for (const { occId, comp } of parts) if (occId && !names.has(occId)) names.set(occId, nameOf(comp, occId));
     return Object.freeze({
-      project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, ownGantry, gantrySize, sizing: id === sized?.id ? sizingDocument() : null,
+      project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, of: Object.freeze({ build, project }),
       build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(hidden),
       unlisted: new Set(parts.map(part => part.occId).filter(occId => !bomLists(occId, bom))), parts: Object.freeze([...parts]), guide, smartObjects: project.smartObjects, groupNames: partNames?.groups ? Object.freeze({ ...partNames.groups }) : undefined,
       recipeVersion: askedVersion || ds.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? names.get(occId) : undefined) ?? nameOf(comp, occId),
@@ -324,7 +321,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   };
   const contexts = projects.map(contextOf), lead = contexts[projects.indexOf(guideOf(build))];
   if (!lead || contexts.includes(null)) return null;
-  if (!ownGantry) return lead;
+  if (projects.length < 2) return lead;
   const { stands, problems: [problem] } = standsOf(build);
   const members = (contexts as StepAssemblyContext[]).map(context => {
     const stand = stands.get(context.project), poses = stand ? stand.poses?.map(pose => stand.frame.clone().multiply(pose)) ?? [stand.frame] : [];

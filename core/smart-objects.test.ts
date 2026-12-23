@@ -8,7 +8,9 @@ import type { DrawnThing } from './guide.js';
 import { draw, model, open, thing } from './model.support.ts';
 import type { SmartObjectInstance } from './smart-objects.js';
 
-const { applySmartObjectsConfigureState, syncSmartObjectRegistry } = await import('./smart-objects.js');
+const { applySmartObjectDrivenRotations, applySmartObjectsConfigureState, syncSmartObjectRegistry } = await import('./smart-objects.js');
+const { putBack } = await import('./meshlib.js');
+const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { narrates } = await import('./smart-descriptor.js');
 const { showPage } = await import('./page-player.js');
 const { setGuide } = await import('./state-guide.js');
@@ -66,6 +68,28 @@ test('a belt turns the pulleys it runs over by how far it went, and back', () =>
   draw(() => belt({ followsCarriers: () => true, drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle }] }));
   const turned = [1, 1, 0.5, 0].map(now => { angle = now; showPage(0, 1); return Math.round(2e6 * Math.asin(pulley.quaternion.z)) / 1e6; });
   assert.deepEqual(turned, [1, 1, 0.5, 0]);
+});
+
+test('Configure puts a pulley back that no belt turns any more, a page leaves it as the belts of the build did', () => {
+  const { pulley } = model({ pulley: [0, 0, 0] }), turned = () => Math.round(2e6 * Math.asin(pulley.quaternion.z)) / 1e6;
+  open([{ id: 'driven', shows: ['pulley', 'belt|x'] }, { id: 'alone', shows: ['pulley'] }], { drawn: [thing('x', 'loose')] });
+  draw(() => belt({ drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle: 1 }] }));
+  const seen = [0, 1, 0].map(index => { showPage(index, 1); return turned(); });
+  applyCanonicalConfigureState();
+  const inConfigure = turned();
+  open([{ id: 'driven', shows: ['pulley', 'belt|x'] }], { drawn: [thing('x', 'loose')], cells: { 'belt|x': { drive: { other: 'need' } } } });
+  applyCanonicalConfigureState();
+  assert.deepEqual([seen, inConfigure, turned()], [[1, 1, 1], 1, 0]);
+});
+
+test('a pulley that a step had turned before the first belt ran over it is put back as it was made', () => {
+  const { pulley } = model({ pulley: [0, 0, 0] }), at = (angle: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle);
+  pulley.userData.baseQuat = pulley.quaternion.clone();
+  pulley.quaternion.copy(at(2));
+  applySmartObjectDrivenRotations(belt({ drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle: 1 }] }));
+  const turned = pulley.quaternion.angleTo(at(3));
+  putBack(pulley);
+  assert.deepEqual([turned, pulley.quaternion.angleTo(at(0))].map(angle => Math.round(angle * 1e4)), [0, 0]);
 });
 
 const elsewhere = { cells: { 'belt|x': { drive: { other: 'need' as const } } } };
