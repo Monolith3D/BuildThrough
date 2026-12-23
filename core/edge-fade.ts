@@ -1,12 +1,9 @@
 export const EDGE_FADE_TOLERANCE_PX = 1;
-export interface EdgeFadeState { top: boolean; bottom: boolean }
 
 export const edgeFadeTop = (scrollTop: number, clientHeight: number, scrollHeight: number): boolean =>
   scrollHeight - clientHeight > EDGE_FADE_TOLERANCE_PX && scrollTop > EDGE_FADE_TOLERANCE_PX;
 export const edgeFadeBottom = (scrollTop: number, clientHeight: number, scrollHeight: number): boolean =>
   scrollHeight - clientHeight > EDGE_FADE_TOLERANCE_PX && scrollTop < scrollHeight - clientHeight - EDGE_FADE_TOLERANCE_PX;
-export const edgeFadeState = (scrollTop: number, clientHeight: number, scrollHeight: number): EdgeFadeState =>
-  ({ top: edgeFadeTop(scrollTop, clientHeight, scrollHeight), bottom: edgeFadeBottom(scrollTop, clientHeight, scrollHeight) });
 
 const FADE_HOST_SELECTOR = '.island, #cfgBar, .timeline-view-as-panel, #buildPanel';
 const SCROLLER_SELECTOR = '.cfg-selector, .island-body, .island-drawer';

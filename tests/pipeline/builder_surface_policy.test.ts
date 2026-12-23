@@ -62,7 +62,6 @@ test('surface helpers: project shipping, unrecorded surfaces, shared project fil
   const surfaces = scope.projectSurfaces();
   assert.ok(surfaces.includes('builder.guide') && surfaces.includes('builder.download'));
   assert.ok(Array.isArray(scope.surfaceDefaultOff()));
-  assert.equal(typeof scope.surfaceDeployFlag(), 'object');
   assert.deepEqual(scope.surfaceRuntimeModules().sort(), ['builder/downloads-entry.js', 'builder/project-picker.js']);
 
   // Settings parsing filters non-booleans and defaults missing projects to shipped.

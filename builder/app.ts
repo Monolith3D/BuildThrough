@@ -192,7 +192,6 @@ bindConfigureShowcaseActivity(configureShowcase, { root: document, controls: ST.
 syncConfigureShowcaseButton($('vcSpin'), configureShowcase);
 
 setModel('BUILD', null);
-setModel('matBuckets', []);
 setGuide('GUIDE', null);
 setGuide('OPEN', null);
 setGuide('guideRev', 0);
@@ -205,7 +204,6 @@ setSurfaces('_baseView', 'builder');
 (['INTRO', 'PRIMER', '_deliv', 'FORM'] as const).forEach(k => setBuilderDocs(k, null));
 setConfiguration('treeCfg', {});
 setConfiguration('guideAnswers', {});
-setConfiguration('guideReview', false);
 setConfiguration('cfgSize', null);
 setAuthored('AUTHORED', { v: 1, _rev: 0, steps: {}, groups: {}, geometryRoles: {}, geometryMeta: {}, geometryAppearances: {}, roleGroup: {}, deletedKeys: {}, inserts: [], _insSeq: 0 });
 setPlayer('annoSpan', 1);
@@ -230,7 +228,6 @@ const bootDsKey = bootProject ? at(bootProject.sets, 0) : '';
 setProject('dsKey', bootDsKey);
 setProject('DS', DATASETS[bootDsKey] || emptyDataset());
 setProject('_manPath', PROJECT_STATE.DS.manifest);
-setProject('LS', 'monolith_studio_seq_v4' + PROJECT_STATE.DS.seq);
 
 const loader = createTrackedGltfLoader(new GLTFLoader());
 let bootTracking = false;
@@ -321,7 +318,6 @@ function enterConfig() {
   const go2 = () => {
     if (!navigation.current()) return;
     stopPlay();
-    setPlayer('unloadHeld', false);
     setPlayer('unison', null);
     setSurfaces('configOn', true);
     setSurfaces('builderOn', false);
@@ -760,7 +756,7 @@ loadDataset(loader, {
   finishBootDownload();
   if (!bootLease.current()) return;
   if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !GUIDE_STATE._guideStaticFallback))
-    setGuide('_builderFreshnessGuard', installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS }));
+    installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS });
   await readerSurfaces.thumbsSettled();
   await hideLoading();
 }).catch((error: unknown) => {

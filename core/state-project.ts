@@ -4,8 +4,6 @@ import { stateOwner } from './state.js';
 
 interface ProjectFields {
   DS: DatasetRow;
-  LS: string;
-  LSAUTH: string;
   _manPath: string;
   dsKey: string | null;
   projKey: string;

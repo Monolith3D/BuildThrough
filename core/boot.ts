@@ -17,7 +17,7 @@ import { allPartners, currentBuild, openProject, setPartners, type Build, type L
 import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { occurrenceRegistryKey } from './util.js';
 import './edge-fade.js';
-import { APPEARANCE_DOCUMENT_LABEL, appearanceMap, applyMaterials, loadLook, setupLight, validateAppearanceDocument, type AppearanceDocument } from './appearance.js';
+import { applyMaterials, loadLook, setupLight } from './appearance.js';
 import { documentRefusal } from './doc-check.js';
 import { loadBuilderCopy } from './builder-copy.js';
 import { openGuideOfBuild } from './open-guide.js';
@@ -27,8 +27,6 @@ import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGenerated
 import type { SectionProfile } from './profile-sweep.js';
 import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
 import { PROJECTS } from './projects.js';
-import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
-import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
 import type { BuildSpec } from './build-resolve.js';
@@ -39,8 +37,6 @@ import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateMan
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
-
-setSmartObjectMaterialHooks({ join: joinOrCollectMaterials, leave: leaveMaterialBuckets });
 
 interface BootAsset { scene: THREE.Object3D }
 interface BootLoader {
@@ -219,7 +215,6 @@ async function loadBelts(doc: unknown, { base }: DatasetRow): Promise<void> {
 
 export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise<void> {
   if (!PROJECT_STATE.DS || PROJECT_STATE.DS.empty) {
-    setModel('APPR', {});
     setModel('MATERIAL_BINDINGS', {});
     setModel('FACE_GROUPS', { format: 'monolith-face-groups-v1', groups: {} });
     setModel('smartObjectDescriptors', null);
@@ -228,16 +223,14 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   }
   const project = projectLease();
   const owned = () => { if (!project.current()) throw new Error('Project load superseded'); };
-  const [manifest, appearance, materialBindingDoc, faceGroupDoc, smartObjectDoc, asset] = await Promise.all([
+  const [manifest, materialBindingDoc, faceGroupDoc, smartObjectDoc, asset] = await Promise.all([
     projectManifest(PROJECT_STATE._manPath),
-    PROJECT_STATE.DS.appearances ? fetchRequiredJson<AppearanceDocument>(PROJECT_STATE.DS.appearances, APPEARANCE_DOCUMENT_LABEL, validateAppearanceDocument) : Promise.reject<AppearanceDocument>(new Error(APPEARANCE_DOCUMENT_LABEL + ' path is missing')),
     projectBindings(PROJECT_STATE.DS),
     fetchOptionalJson<FaceGroupCatalog>(PROJECT_STATE.DS.faceGroups, 'Project face groups', { format: 'monolith-face-groups-v1', groups: {} }, doc => objectDoc(doc) && doc.format === 'monolith-face-groups-v1' && objectDoc(doc.groups) ? [] : ['must be a monolith-face-groups-v1 document with a groups object']),
     projectSmartObjects(PROJECT_STATE.DS),
     loadMeshLibrary(loader, PROJECT_STATE.DS)
   ]);
   owned();
-  setModel('APPR', appearanceMap(appearance));
   setModel('MATERIAL_BINDINGS', bindingsOf(materialBindingDoc));
   setModel('FACE_GROUPS', faceGroupDoc);
   setModel('smartObjectDescriptors', smartObjectDoc);
@@ -272,7 +265,6 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   owned();
   centerCells();
   geometryArrived();
-  collectMaterials();
   await loadLook({ requireMaterialReferences: true });
   owned();
   applyMaterials();

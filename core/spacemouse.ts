@@ -76,7 +76,6 @@ export const SPACEMOUSE_USAGE_PAGE = 0x01;
 export const SPACEMOUSE_USAGE = 0x08;
 export const SPACEMOUSE_SPEED_GAIN = 2;
 export const SPACEMOUSE_ROTATION_GAIN = 5;
-export const SPACEMOUSE_HID_FILTERS = SPACEMOUSE_VENDOR_IDS.map(vendorId => ({ vendorId, usagePage: SPACEMOUSE_USAGE_PAGE, usage: SPACEMOUSE_USAGE }));
 
 const AXIS_MAX = 350;
 const DEADZONE = 0.055;

@@ -9,7 +9,6 @@ const { validateLookDocument } = await import('./appearance.js');
 const { documentRefusal } = await import('./doc-check.js');
 
 const ok = (condition: unknown, msg: string) => assert.ok(condition, msg);
-const eq = (actual: unknown, expected: unknown, msg: string) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 function refuses(problems: string[], needle: string, msg: string) {
   ok(problems.length > 0, msg + ' (refused)');
   ok(problems.some(problem => problem.includes(needle)), msg + ' (names ' + needle + '; got ' + JSON.stringify(problems.slice(0, 3)) + ')');
@@ -21,9 +20,8 @@ const drop = (target: object, key: string) => { Reflect.deleteProperty(target, k
 
 test('6. negative controls: the look', () => {
   const look: LookDocument = {
-    version: 2, _rev: 1, exposure: 1, env: 1, lightV: 10, matV: 7,
+    version: 2, _rev: 1, exposure: 1, env: 1,
     mats: { 'n:aluminum-satin': { color: [0.58, 0.58, 0.58], metal: 0.8, rough: 0.25, opacity: 1 } },
-    materialNames: { 'n:aluminum-satin': 'Aluminum - Satin' },
     light: { cameraStrength: 5, cameraTemperature: 6000, az: 325, el: 40, shadow: 0.3, blur: 4, bounce: 4 },
   };
   const matsOf = (doc: LookDocument) => must(doc.mats, 'the look materials');
@@ -53,10 +51,6 @@ test('6. negative controls: the look', () => {
     const broken = copy(look);
     drop(broken, 'version');
     refuses(validateLookDocument(broken), 'version', 'a look with no version is refused');
-  }
-  {
-    const legacy: import('./appearance.js').LookDocument = { version: 1 };
-    eq(validateLookDocument(legacy), [], 'a pre-v2 look still validates');
   }
 });
 

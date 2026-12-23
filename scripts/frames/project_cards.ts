@@ -42,7 +42,6 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   const THREE = await import('three');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { ST } = await import(base + 'core/state.js') as typeof import('../../core/state.ts');
-  const { setModel } = await import(base + 'core/state-model.js') as typeof import('../../core/state-model.ts');
   const { SETTINGS_STATE } = await import(base + 'core/state-settings.js') as typeof import('../../core/state-settings.ts');
   const { initScene } = await import(base + 'core/scene.js') as typeof import('../../core/scene.ts');
   const { applyEnvironmentTint, applyLight, loadBuilderEnvironment, loadLook, setupLight } = await import(base + 'core/appearance.js') as typeof import('../../core/appearance.ts');
@@ -58,7 +57,6 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
-  setModel('matBuckets', []);
   initScene(canvas);
   ST.pivot.rotation.x = 0;
   await loadLook();
@@ -66,7 +64,7 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   applyEnvironmentTint(true);
 
   const gltf = await new GLTFLoader().loadAsync(modelUrl);
-  const refs = SETTINGS_STATE.MATERIAL_REFERENCES || {};
+  const refs = SETTINGS_STATE.MATERIAL_REFERENCE_DOC?.mats ?? {};
   gltf.scene.traverse(obj => {
     if (!(obj instanceof THREE.Mesh)) return;
     const mats = (Array.isArray(obj.material) ? obj.material : [obj.material]) as ThreeTypes.Material[];

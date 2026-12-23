@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { beatsOf, checkPhases, copyTrainsAgreement, createBeatPlanner, runLayout, stepRowLayout } from '../../server/joins/operations.ts';
+import { beatsOf, checkPhases, copyTrainsAgreement, createBeatPlanner, stepRowLayout } from '../../server/joins/operations.ts';
 import type { Beat, Operation } from '../../server/joins/operations.ts';
 import { emptyGraph, normalizeJoin, normalizeTeaching } from '../../server/joins/model.ts';
 import type { Teaching } from '../../server/joins/model.ts';
@@ -129,7 +129,7 @@ test('a batch of parts that each go in over two legs plays part by part in one d
   assert.deepEqual(legs(row), [[['nut-a', 0], ['nut-b', 0]]]);
 });
 
-test('beat planner matches standalone runLayout and beatsOf across repeated shapes while bounding segment lookups', () => {
+test('the beat planner answers as beatsOf does and looks segments up once per repeated shape', () => {
   let segmentCalls = 0;
   const segmentOf = (_join: string, input: number): number => {
     segmentCalls++;
@@ -147,12 +147,9 @@ test('beat planner matches standalone runLayout and beatsOf across repeated shap
 
   segmentCalls = 0;
   const standaloneSample = configs.map(ops => beatsOf(ops, teaching, segmentOf));
-  const standaloneLayout = runLayout(configs, teaching, segmentOf);
-  const standaloneStep = configs.map(ops => beatsOf(ops, teaching, segmentOf, standaloneLayout));
   const standaloneCalls = segmentCalls;
 
   assert.deepEqual(samplePlans, standaloneSample);
-  assert.deepEqual(stepPlans, standaloneStep);
   configs.forEach((ops, i) => {
     assert.deepEqual(stepPlans[i]?.[0]?.workingSet, ops.map(op => op.movers[0]).sort(), 'workingSet uses each configuration own sorted movers');
     for (const beat of stepPlans[i] ?? []) for (const move of beat.moves) for (const op of move.ops) assert.ok(ops.includes(op), 'remapped beats reference the configuration own operations');
@@ -160,7 +157,7 @@ test('beat planner matches standalone runLayout and beatsOf across repeated shap
   assert.ok(plannerCalls < standaloneCalls / 3, `expected planner segment lookups (${plannerCalls}) to stay well below standalone (${standaloneCalls})`);
 });
 
-test('beat planner preserves multi-leg serial runLayout alignment with omitted parts and distinct mover identities', () => {
+test('the beat planner keeps the rows of a serial run aligned when a build omits a part', () => {
   const teaching: Teaching = { batches: [[0, 1]] };
   const configs: Operation[][] = [
     [operation(0, 0, 'clip-a', 2), operation(1, 1, 'clip-b', 2)],
@@ -170,9 +167,6 @@ test('beat planner preserves multi-leg serial runLayout alignment with omitted p
   ];
   const planner = createBeatPlanner();
   const planned = planner.planStep(configs, teaching);
-  const layout = runLayout(configs, teaching);
-  const expected = configs.map(ops => beatsOf(ops, teaching, undefined, layout));
-  assert.deepEqual(planned, expected);
   assert.deepEqual(planned[1]?.map(b => b.moves.length), [0, 0, 1, 1], 'omitted leading multi-leg part keeps placeholder rows');
   assert.deepEqual(planned[2]?.[0]?.workingSet, ['clip-a', 'clip-c']);
   assert.notEqual(planned[2]?.[0], planned[3]?.[0], 'distinct configurations do not share mutable Beat objects');

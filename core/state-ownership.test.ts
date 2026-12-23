@@ -8,15 +8,11 @@ import { allLeases, generation, leaseOf } from './state-lease.js';
 import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from './state-surfaces.js';
 
 test('an owner is a plain object with one write path', () => {
-  interface Fields { count: number; label: string | null; dir?: number[] }
+  interface Fields { count: number; label: string | null }
   const owner = stateOwner<Fields>();
   assert.equal(Object.getPrototypeOf(owner.state), Object.prototype, 'a plain data object, not a class or a proxy');
   assert.equal(owner.set('count', 3), 3, 'set returns the value, so it stands where an assignment was a value');
   assert.equal(owner.state.count, 3);
-  owner.set('dir', [1, 2, 3]);
-  assert.equal('dir' in owner.state, true);
-  assert.equal(owner.unset('dir'), true, 'unset answers like the delete operator');
-  assert.equal('dir' in owner.state, false, 'unset removes the key, as delete ST.field did');
   Reflect.set(owner.state, 'label', 'by name');
   assert.equal(owner.state.label, 'by name', 'tests may still write by name on the plain object');
 });

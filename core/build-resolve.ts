@@ -8,7 +8,6 @@ import { fetchData } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
 import { resolveBuildConfig, type BuildConfig } from './build-lanes.js';
 import { applyCfgCode, cfgCodeHonoured, defCfg, normalizeCfg } from './config-resolve.js';
-import { BUILDER_DEPLOY } from './constants.js';
 import { loadForm } from './form.js';
 import { isPhaseSurfaceEnabled } from './phase-surfaces.js';
 import { readSizes } from './sizing.js';
@@ -68,10 +67,10 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   const proj = PROJECT_STATE.projKey || '';
   try {
     const code = routeConfigCode();
-    if (code && !applyCfgCode(code) && BUILDER_DEPLOY) showErrorBanner("This link's build code is not one this Builder knows, so the default build is shown.", { prefix: '', dismiss: 'OK', tone: 'info' });
-    else if (code && BUILDER_DEPLOY && !cfgCodeHonoured(code)) showErrorBanner('This link names a combination this project does not offer, so the nearest build is shown.', { prefix: '', dismiss: 'OK', tone: 'info' });
+    if (code && !applyCfgCode(code)) showErrorBanner("This link's build code is not one this Builder knows, so the default build is shown.", { prefix: '', dismiss: 'OK', tone: 'info' });
+    else if (code && !cfgCodeHonoured(code)) showErrorBanner('This link names a combination this project does not offer, so the nearest build is shown.', { prefix: '', dismiss: 'OK', tone: 'info' });
   } catch (_) {}
-  if (!BUILDER_DEPLOY || isPhaseSurfaceEnabled('builder.guide', proj)) await loadForm().catch(() => null);
+  if (isPhaseSurfaceEnabled('builder.guide', proj)) await loadForm().catch(() => null);
   return document;
 }
 

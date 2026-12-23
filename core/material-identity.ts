@@ -14,19 +14,11 @@ export function canonicalMaterialKey(value: unknown){
     .replace(/^-+|-+$/g, '');
 }
 
-export function materialSigFromName(value: unknown){
-  const key=canonicalMaterialKey(value);
-  return key ? 'n:'+key : '';
-}
-
-export function legacyMaterialSigs(value: unknown){
-  const raw=String(value||'').trim();
-  const display=displayMaterialName(raw);
-  const out=new Set<string>();
-  if(raw) out.add('n:'+raw);
-  if(display) out.add('n:'+display);
-  if(raw) out.add('n:'+raw.replace(/_/g,' '));
-  const sig=materialSigFromName(raw);
-  if(sig) out.delete(sig);
-  return [...out].filter(Boolean);
+const sigs = new Map<string, string>();
+export function materialSigFromName(value: unknown): string {
+  const name = String(value || ''), known = sigs.get(name);
+  if (known !== undefined) return known;
+  const key = canonicalMaterialKey(name), sig = key && 'n:' + key;
+  sigs.set(name, sig);
+  return sig;
 }

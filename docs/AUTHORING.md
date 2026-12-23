@@ -23,27 +23,20 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 8. **Iterate.** Run `build` for live playback, log steers, fix findings in batches, and repeat until clean.
 9. **Walkthrough.** Verify desktop and phone: switch configs, check BOM counts/names, open a downloaded STEP file, and step every stage.
 
-## Add-ons on mount seats
+## Two projects as one build
 
-An add-on that fits at fixed points of a base, such as one set of parts at each of several fixed points, is placed at seats the base
-declares.
+`pairs/<a>+<b>.json`, with the two project ids in alphabetical order, says how two projects go together. Each keeps its own decision
+matrix.
 
-- The base's decision matrix lists `seats`. Each has an `id`, an `at` position `[x, y, z]` in mm in the base's
-  model, an optional `rotate` `[x, y, z]` in degrees and an optional `when` (fields to values, as on a row). A
-  coordinate may follow a size: `{ "size": "build_x", "times": 0.5, "plus": 20 }`. An id may be listed once per set of
-  choices, and the first entry whose `when` matches is the seat.
-- The add-on's decision matrix has a `mount`: the `seats` it uses, the `stack` of its parts placed once per seat
-  (globs matched against an occurrence id or an assembly path segment such as `Part:1`), and where that stack sits in
-  its own model (`at`, `rotate`).
-- When the stack's height follows the add-on's own options, give `anchors` instead of `at` and `rotate`: a list of
-  `{ at, rotate, when }` over the add-on's fields, where the first match wins. The checker refuses a list that leaves a
-  combination of those fields uncovered when the tree's rules allow it.
-- In a combined build the stack is drawn at every seat the base's choices offer, and the BOM and downloads count one
-  set per seat. The add-on's other parts are neither drawn nor counted. Shown alone, the add-on is unchanged.
-- An add-on's `pin` sets its fields in a combined build. A field may instead follow a base field:
-  `{ "from": "<base field>", "map": { "<base value>": ["<add-on value>"] } }`. Each base value needs an entry, and
-  each entry is a list. The combined build rules out the add-on values its base value does not list, and any add-on
-  option that would leave none of them. It hides values no entry lists.
+- `rows` are matrix rows between the two. `cells` name a field as `<project>.<field>` and mark its values `need` or `out`, so a choice
+  in one project can rule out a choice in the other, with a `reason` the reader sees. A row with a `target` (`project` and
+  `occurrences`) says which parts leave the build: `"cells": { "pair": { "both": "out" } }` takes them out whenever both projects
+  are chosen, and `replaces: true` adds that the other project brings parts in their place. `when` limits a row to some choices.
+- `sizes` narrow a size both projects have: `dim`, `min`, `max`, `step`, `snap` and `when`.
+- `align` places one `project` at the other. `points` are positions in the other's model, one set of parts at each, and `origins` say
+  which spot of its own model goes there (`at` in mm, `rotate` in degrees, `when`). A coordinate may follow a size:
+  `{ "size": "build_x", "times": 0.5, "plus": 20 }`. `paths` keep only the named assemblies, `matchBounds` lets the outlines meet, and
+  `datum` lays the project onto a part both of them model.
 
 ## A partner as guide context
 

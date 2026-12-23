@@ -3,16 +3,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
+import type { BufferGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { model, open } from './model.support.ts';
 
-const { reapplyLookMaterials } = await import('./appearance.js');
 const { geometryArrived } = await import('./boot.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { syncFaceAppearances, syncFaceHighlights } = await import('./face-highlights.js');
-const { collectMaterials } = await import('./materials.js');
+const { dress } = await import('./materials.js');
 const { showPage } = await import('./page-player.js');
-const { ST } = await import('./state.js');
 const { setSettings } = await import('./state-settings.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
@@ -35,14 +33,13 @@ test('a page marks faces of its parts, each once, and the next page takes the ma
   assert.deepEqual(marks(a), []);
 });
 
-test('a mark is no material of the look', () => {
+test('a mark keeps its colour when its part is dressed', () => {
   const { a } = model({ a: [0, 0, 0] });
   open([marked([face({ through: true })])]);
   mark(0);
-  ST.pivot.add(ST.spreadRoot);
-  setModel('matBuckets', []);
-  collectMaterials();
-  assert.deepEqual(MODEL_STATE.matBuckets.flatMap(({ mats }) => mats), [a.material]);
+  const { material } = a.children[0] as Mesh<BufferGeometry, MeshBasicMaterial>, before = JSON.stringify(material);
+  dress([a]);
+  assert.equal(JSON.stringify(material), before);
 });
 
 test('Configure shows no marks', () => {
@@ -82,21 +79,15 @@ test('a mark can name a group of faces that the guide or the project lists', () 
   assert.deepEqual([0, 1, 2].map(index => { mark(index); return marks(a); }), [[2], [4], []]);
 });
 
-test('a finish on a part that arrives late wears the look, and the one before it is forgotten', () => {
-  const { a } = model({ a: [0, 0, 0] }), finish = () => (a.children[0] as Mesh).material as MeshStandardMaterial;
+test('a finish on a part that arrives late wears the look, and replaces the one before it', () => {
+  const { a } = model({ a: [0, 0, 0] }), finish = () => (a.children as Mesh[]).map(({ material }) => material as MeshStandardMaterial);
   setModel('FACE_GROUPS', groups({ logo: { geometry: 'geo_a', mesh: 0, faces: [0, 1], appearance: 'n:mirror' } }));
-  setSettings('MATERIAL_REFERENCE_DOC', { version: 2, _rev: 1, exposure: 1, env: 1, lightV: 10, matV: 7, mats: { 'n:mirror': { color: [0.25, 0.5, 0.75], metal: 1, rough: 0.5, opacity: 1 } }, materialNames: {} });
-  ST.scene = {} as typeof ST.scene;
-  ST.pivot.add(ST.spreadRoot);
-  setModel('matBuckets', []);
+  setSettings('MATERIAL_REFERENCE_DOC', { version: 2, mats: { 'n:mirror': { color: [0.25, 0.5, 0.75], metal: 1, rough: 0.5, opacity: 1 } } });
   syncFaceAppearances();
-  collectMaterials();
-  reapplyLookMaterials();
-  const before = finish(), buckets = MODEL_STATE.matBuckets.slice(), gathered = () => MODEL_STATE.matBuckets.flatMap(({ mats }) => mats);
-  assert.ok(gathered().includes(before));
+  const [before] = finish();
   geometryArrived();
-  assert.deepEqual([finish() === before, finish().color.toArray(), gathered().includes(before), gathered().includes(finish())], [false, [0.25, 0.5, 0.75], false, true]);
-  assert.deepEqual(MODEL_STATE.matBuckets, buckets, 'nothing else is gathered again');
+  const now = finish();
+  assert.deepEqual([now.length, now[0] === before, now[0]?.color.toArray(), now[0]?.metalness], [1, false, [0.25, 0.5, 0.75], 1]);
   setSettings('MATERIAL_REFERENCE_DOC', null);
 });
 

@@ -13,7 +13,6 @@ import { at, got, must, nonNull, present } from '../../server/checked.ts';
 import { guideText } from '../../server/guide_file.ts';
 import type { Guide, GuidePage } from '../../core/guide.ts';
 import * as camera from '../../server/frames/check_camera_frames.ts';
-import * as reference from '../../core/reference-frame.ts';
 
 type Json = Record<string, unknown>;
 const rec = (value: unknown): Json => value as Json;
@@ -223,67 +222,6 @@ function analyzerOf(state: Configured, config: Record<string, string> | null = n
 
 const configOf = (analyzer: camera.CameraAnalyzer, row: Json): Json => at(analyzer.data.configs as Json[], n((row.configIds as unknown[])[0]));
 
-const { gizmoView } = await builderImport<typeof import('../../core/gizmo-views.ts')>('core/gizmo-views.ts');
-/** describeCase of the fixture's first step seen from a gizmo view, at a zoom, on a declared ground, with other blocks. */
-function described(view: string, options: { ground?: string; zoom?: number; glb?: Buffer } = {}): camera.DescribedCase {
-  const state = configured();
-  Object.assign(pageOf(state), { view: { r: gizmoView(view), z: options.zoom ?? 1 }, ...(options.ground ? { rests: options.ground } : {}) });
-  const analyzer = analyzerOf(state, { kind: 'A', unrelated: 'X' }, {}, options.glb);
-  analyzer.prepare([['one', 0]]);
-  return analyzer.describeCase(0);
-}
-
-test('describeCase reports the configured cube camera in CAD root and detects tip-down', () => {
-  const capture = (view: string, ground?: string): camera.DescribedCase => described(view, ground ? { ground } : {});
-  const upright = capture('FRONT+RIGHT+TOP'), down = capture('BOTTOM tip-down');
-  assert.equal(upright.productUpright, true);
-  assert.equal(down.productUpright, false);
-  assert.notDeepEqual(upright.upDirection, down.upDirection);
-  assert.notDeepEqual(upright.camera.directionTargetToCamera, down.camera.directionTargetToCamera);
-
-  for (const row of [upright, down]) {
-    const dir = arr(row.camera.directionTargetToCamera);
-    near(row.upDirection.reduce((sum: number, v, i) => sum + n(v) * n(dir[i]), 0), 0, 5);
-  }
-
-  assert.equal(capture('FRONT+RIGHT+TOP', 'BOTTOM').productUpright, true);
-  assert.equal(capture('FRONT+RIGHT+TOP', 'TOP').productUpright, false);
-  assert.equal(capture('BOTTOM tip-down', 'TOP').productUpright, true);
-  // Each moving unit's row carries how much of it the frame holds beside its occlusion, as its group measured it.
-  for (const name of ['start', 'finish'] as const) {
-    const units = upright.states[name].occlusion;
-    assert.ok(units.length > 0);
-    for (const unit of units) assert.ok(n(unit.inFrameFraction) > 0 && n(unit.inFrameFraction) <= 1, `${name} ${str(unit.name)} in frame ${str(unit.inFrameFraction)}`);
-  }
-});
-
-test('the frame data states each moving unit\'s share of the frame, how a flat one faces the view and the view\'s angle to its travel', async () => {
-  const { compactReview, frameVerdict, verdictInput } = await import('../../server/joins/frame_verdict.ts');
-  // The carrier is a 10 x 10 x 1 mm plate that arrives along its own normal (CAD Z).
-  type Ends = Record<'start' | 'finish', number>;
-  interface Facts { unit: string; share: Ends; facing: Ends & { part: string }; alongDeg: number }
-  const movers = (view: string, zoom = 1): Facts => {
-    const review = described(view, { zoom, glb: cubeGlb(1) }), step = at(frameVerdict([verdictInput(review)]).steps as { verdict: string; movers: Facts[] }[], 0);
-    assert.equal(step.verdict, 'pass', 'facts fail nothing');
-    assert.deepEqual(compactReview(review)['movers'], step.movers, 'the frame op\'s reviews state the same facts');
-    return at(step.movers, 0);
-  };
-  // From above it faces the view whole and comes straight at it. From the front it is edge-on and crosses the view.
-  const top = movers('TOP'), front = movers('FRONT'), corner = movers('FRONT+RIGHT+TOP'), wide = movers('FRONT+RIGHT+TOP', 0.5);
-  assert.equal(top.unit, 'carrier');
-  assert.equal(top.facing.part, 'carrier');
-  for (const boundary of ['start', 'finish'] as const) {
-    assert.ok(top.facing[boundary] > 85 && front.facing[boundary] < 5, `${boundary}: face-on ${top.facing[boundary]}, edge-on ${front.facing[boundary]}`);
-    near(corner.facing[boundary], Math.asin(1 / Math.sqrt(3)) * 180 / Math.PI, 0, `corner ${boundary} ${corner.facing[boundary]}`);
-    // Half the zoom shows the plate at half the size: a quarter of the frame it filled.
-    near(wide.share[boundary] / corner.share[boundary], 0.25, 1, `${boundary} share ${wide.share[boundary]} against ${corner.share[boundary]}`);
-  }
-  assert.ok(top.alongDeg < 5 && front.alongDeg > 85, `along ${top.alongDeg}, across ${front.alongDeg}`);
-  near(corner.alongDeg, Math.acos(1 / Math.sqrt(3)) * 180 / Math.PI, 0);
-  // Coming at the camera, it fills more of the frame where it starts, nearer the eye, than where it ends.
-  assert.ok(top.share.start > top.share.finish && top.share.finish > 0, `share ${top.share.start} then ${top.share.finish}`);
-});
-
 test('a shared fit matches the native fit and unrelated configurations reuse cases', () => {
   const state = configured();
   const analyzer = analyzerOf(state);
@@ -422,7 +360,6 @@ test('a fully framed focus part is not cut off', () => {
   analyzer.prepare([['one', 0]]);
   const geometries = analyzer.data.geometries as Record<string, unknown>[], indices = geometries.map(g => g.indices);
   for (const g of geometries) Object.defineProperty(g, 'indices', { configurable: true, get() { throw new Error('box projection must not expand triangle indices'); } });
-  assert.ok(Object.values(analyzer.focusMetrics(0)).every(row => n(row.screenAreaFraction) > 0));
   const parts = analyzer.focusParts(0);
   geometries.forEach((g, i) => Object.defineProperty(g, 'indices', { configurable: true, writable: true, value: indices[i] }));
   const report = camera.analyze(analyzer, [['one', 0]]);
@@ -573,16 +510,6 @@ test('the reference frame is 4:3 at 35 degrees and the FOV only widens below 4:3
     near(camera.referenceFovDegrees(narrow), 2 * Math.atan(camera.REFERENCE_TAN_HALF_V * (4 / 3) / narrow) * 180 / Math.PI, 9);
   }
   near(camera.referenceFovDegrees(9 / 19.5), 84.658472, 5);
-});
-
-test('the frame review measures against the Builder reference frame in core/reference-frame.ts', () => {
-  assert.equal(camera.REFERENCE_FRAME_ASPECT, reference.REFERENCE_FRAME_ASPECT);
-  assert.equal(camera.FOV_DEGREES, reference.REFERENCE_FOV_DEGREES);
-  near(camera.REFERENCE_TAN_HALF_V, reference.REFERENCE_TAN_HALF_V, 12);
-  near(camera.REFERENCE_TAN_HALF_H, reference.REFERENCE_TAN_HALF_H, 12);
-  for (const aspect of [0.3, 9 / 19.5, 390 / 844, 0.75, 1.0, 4 / 3, 1.6, 16 / 9, 2.4, 8.0]) {
-    near(camera.referenceFovDegrees(aspect), reference.referenceFovDegrees(aspect), 9, `field of view at aspect ${aspect}`);
-  }
 });
 
 test('nonsense and out-of-range shapes are refused', () => {
@@ -754,21 +681,6 @@ test('the decision matrix is never optional for an analyzer', () => {
   assert.throws(() => new camera.CameraAnalyzer('s.json', 'm.json', 'g.glb'), error => error instanceof Error && error.constructor.name === 'InputError');
 });
 
-test('read-only frame descriptions retain native occlusion evidence without findings', () => {
-  const state=configured(), analyzer=analyzerOf(state,{kind:'A'});
-  analyzer.prepare([['one',0]]);
-  const id=(analyzer.data.cases as Json[]).findIndex(item=>item.stepKey==='s1');
-  assert.ok(id>=0);
-  const description=analyzer.describeCase(id);
-  assert.equal(description.format,camera.FORMAT);
-  assert.ok(!Object.hasOwn(description,'findings'));
-  assert.equal(description.upDirection.length,3);
-  assert.ok(description.states.start.parts.length>0);
-  assert.ok(!Object.hasOwn(at(description.states.start.parts, 0),'cornersNormalized'));
-  assert.ok(description.states.start.occlusion.every((unit:Json)=>typeof unit.occlusionTested==='boolean'));
-  assert.ok(description.states.start.onScreen>0);
-});
-
 test('repeat copies are framed subjects while bridge-only copies remain outside physical motion', () => {
   const state=configured(), target='tmpdup|second', {guide}=state, page=pageOf(state,'s2');
   const part=guide.parts.push(target)-1, only=guide.lists.push([part])-1, none=guide.lists.push([])-1, shown=guide.lists.push([guide.parts.indexOf(OCC.carrier),part])-1;
@@ -780,32 +692,18 @@ test('repeat copies are framed subjects while bridge-only copies remain outside 
   analyzer.prepare([['one',1]]);
   const id=(analyzer.data.cases as Json[]).findIndex(item=>item.stepKey==='s2');
   assert.ok(id>=0);
-  const description=analyzer.describeCase(id);
-  assert.deepEqual(description.partsMoving,[]);
-  assert.deepEqual(description.moverGroups,[]);
-  assert.deepEqual(description.framedSubjects.members,[target]);
-  assert.deepEqual(at(description.framedSubjects.groups,0).members,[target]);
-  for(const moment of ['start','finish'] as const) {
-    const view=description.framedSubjects.states[moment];
-    assert.ok(view.screenBox);
-    assert.equal(n(view.inFrameFraction),1);
-    assert.equal(n(view.onScreen),1);
-    assert.equal(n(view.cutByFrameEdge),0);
-    assert.equal(at(view.parts,0).occurrence,target);
-    assert.equal(at(view.parts,0).focus,true);
-    assert.equal(view.focusPartsOnScreen,true);
-    assert.equal(typeof at(view.occlusion,0).occlusionTested,'boolean');
-  }
+  const row=analyzer.analyzeCase(id), subjects=row.allSubjects as Json;
+  assert.deepEqual(row.moverGroups,[]);
+  assert.deepEqual(subjects.members,[target]);
+  assert.deepEqual(at(row.subjectGroups as Json[],0).members,[target]);
+  for(const moment of ['start','finish'] as const) assert.equal(n((subjects.states as Record<string,Json>)[moment]?.inFrameFraction),1);
   must(guide.copies[0],'the copy').offset=[1000,0,0];
   page.focus=0;
   const outside=analyzerOf(state,{kind:'A'});
   outside.prepare([['one',1]]);
   const outsideId=(outside.data.cases as Json[]).findIndex(item=>item.stepKey==='s2');
-  const outsideView=outside.describeCase(outsideId).framedSubjects.states.start;
-  assert.equal(n(outsideView.inFrameFraction),0,'revealed subjects outside the authored frame are measured');
-  assert.equal(n(outsideView.onScreen),0);
-  assert.equal(at(outsideView.parts,0).focus,false);
-  assert.equal(outsideView.focusPartsOnScreen,false);
+  const outsideStates=(outside.analyzeCase(outsideId).allSubjects as Json).states as Record<string,Json>;
+  assert.equal(n(outsideStates.start?.inFrameFraction),0,'revealed subjects outside the authored frame are measured');
 });
 
 // ------------------------------------------------------------------ verdicts by default, full output only on request
@@ -936,22 +834,6 @@ test('the backend scene transport lives under the ephemeral root, stops at its c
 });
 
 // A box-tier clear is measured clearance, not an untested mesh suspect. The native description feeds joins_camera.
-for (const item of [
-  {name:'box-cleared groups',value:{boxTested:true,boxSuspect:false,occlusionTested:false,meshConfirmed:false},unknown:false},
-  {name:'suspected groups with no mesh verdict',value:{boxTested:true,boxSuspect:true,occlusionTested:false,meshConfirmed:false},unknown:true},
-  {name:'unprojectable groups',value:{boxTested:false,boxSuspect:false,occlusionTested:false,meshConfirmed:false},unknown:true},
-]) test('frame descriptions distinguish '+item.name,()=>{
- const state=configured(),analyzer=analyzerOf(state,{kind:'A'});
- analyzer.prepare([['one',0]]);
- Object.assign(analyzer,{occlusion:()=>({...item.value,validRaySamples:0,meshOcclusionFraction:null})});
- const id=(analyzer.data.cases as Json[]).findIndex(row=>row.stepKey==='s1');assert.ok(id>=0);
- const description=analyzer.describeCase(id) as {states:Record<'start'|'finish',{occlusion:unknown[];occlusionUntested:number}>};
- for(const boundary of ['start','finish'] as const){
-  const view=description.states[boundary];assert.ok(view.occlusion.length>0,'the fixture actually has moving groups');
-  assert.equal(view.occlusionUntested,item.unknown?view.occlusion.length:0);
- }
-});
-
 test('calibration reports unavailable explicitly instead of hardcoding a project stage or silent zero floor', () => {
   const state = configured();
   const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]);

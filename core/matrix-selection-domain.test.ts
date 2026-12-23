@@ -32,8 +32,6 @@ test('the pure domain selects rows and parts, and names the parts other rows bri
   assert.deepEqual(domain.selectedMatrixRows(matrix,config).map(row=>row.id),['winner','independent']);
   assert.deepEqual([...domain.selectedOccurrenceIds(matrix,config)],['a','shared','independent']);
   assert.deepEqual([...domain.partsLeftOut(matrix,config)],['b','motorless']);
-  assert.equal(domain.rowRuledOut(axes,at(matrix.rows,1),config),false,'missing a need is not an explicit out');
-  assert.equal(domain.rowRuledOut(axes,{cells:{drive:{A:'out'}}},config),true);
   assert.equal(domain.rowSelected(axes,{cells:{retired:{X:'need'}}},config),true,'row cells outside declared axes do not gate a row');
   assert.equal(domain.cellsSelected({retired:{X:'need'}},config),false,'descriptor cells judge every named axis');
   assert.equal(domain.cellsSelected({count:{'2':'need'}},{count:2}),true,'descriptor values retain string coercion');

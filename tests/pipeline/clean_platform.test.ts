@@ -94,7 +94,6 @@ test('a clean room lists its intake, has no datasets and passes the dataset-nati
       fs.mkdirSync(intake);
       fs.writeFileSync(path.join(intake, 'sample.step'), 'ISO-10303-21;\nEND-ISO-10303-21;\n', 'utf8');
       fs.mkdirSync(path.join(builderImport.importConfig.INTAKE_ROOT, '.hidden'));
-      assert.deepEqual(builderImport.listIntake().map(item => item.dataset), ['sample-project']);
       assert.deepEqual(dsreg.datasetIds(), []);
       const report = native.checkAll();
       assert.equal(report.ok, true);
@@ -128,7 +127,6 @@ test('a synthetic import promotes, re-imports, refuses stale outputs and rolls b
       const intake = path.join(builderImport.importConfig.INTAKE_ROOT, dataset);
       fs.mkdirSync(intake, { recursive: true });
       await writeBoxStep(path.join(intake, 'sample.step'));
-      assert.deepEqual(builderImport.listIntake().map(item => item.dataset), [dataset]);
       assert.deepEqual(dsreg.datasetIds(), []);
 
       const preservedAppearances = { Box: 'Steel - Satin' };

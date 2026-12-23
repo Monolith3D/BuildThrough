@@ -44,7 +44,6 @@ test('live copy load',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadBuilderCopy();
   assert.equal(must(BUILDER_DOCS_STATE.BUILDER_COPY.records.hello,'hello copy record').intro, 'Live');
-  assert.deepEqual(BUILDER_DOCS_STATE._builderCopyLoadStatus, {reason:'loaded',detail:'',source:'api',loaded:true,blocksSave:false});
 });
 
 test('missing durable copy from API does not probe static fallback',async()=>{
@@ -57,8 +56,6 @@ test('missing durable copy from API does not probe static fallback',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadBuilderCopy();
   assert.deepEqual(urls, ['/load-builder-copy?dataset=sample-project']);
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.reason, 'missing-durable');
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave, false);
 });
 
 test('static fallback',async()=>{
@@ -71,8 +68,6 @@ test('static fallback',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadBuilderCopy();
   assert.equal(must(BUILDER_DOCS_STATE.BUILDER_COPY.records.static,'static copy record').body, 'Static');
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.reason, 'static-fallback');
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave, false);
 });
 
 test('load error blocks save',async()=>{
@@ -83,8 +78,6 @@ test('load error blocks save',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadBuilderCopy();
   assert.deepEqual(BUILDER_DOCS_STATE.BUILDER_COPY.records, {});
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.reason, 'load-error');
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave, true);
 });
 
 test('invalid document blocks save',async()=>{
@@ -93,8 +86,6 @@ test('invalid document blocks save',async()=>{
     throw new Error('unexpected '+url);
   }) as unknown as typeof globalThis.fetch;
   await loadBuilderCopy();
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.reason, 'invalid-doc');
-  assert.equal(BUILDER_DOCS_STATE._builderCopyLoadStatus.blocksSave, true);
 });
 
 test('latest copy load wins',async()=>{
