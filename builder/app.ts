@@ -624,10 +624,6 @@ function wireControls() {
       setSurfaces('_vnav', false);
     }
   });
-  window.addEventListener('hashchange', () => {
-    dismissDialogs();
-    applyAddressRoute();
-  });
   window.addEventListener('resize', () => {
     ST._resizeDirty = true;
     if (SURFACES_STATE.configOn) {
