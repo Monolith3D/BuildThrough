@@ -4,9 +4,10 @@ import { gizmoView } from '../../core/gizmo-views.ts';
 import { must } from '../checked.ts';
 import { affectedCamerasOf, affectedStagesOf, cameraEditedJoins, stageContinuityOf, stageDigest, staleCamerasOf, zoomWithoutFocusLint } from '../frames/camera_contract.ts';
 import { areaFolderRel } from '../project_files.ts';
-import { buildGuide, compileNow, type CompileProgress, filterInvariants, forgetCompiled, invariantsOf, storeGuide, verifyGuide } from './build.ts';
+import { buildGuide, compileNow, type CompileProgress, forgetCompiled, invariantsOf, storeGuide, verifyGuide } from './build.ts';
 import { cameraData } from './camera_data.ts';
-import { cachedCheckedOf, type Checked, checkGraph, scopedCheckGraph } from './check.ts';
+import { changesBetween } from './changes.ts';
+import { type Checked, checkGraph } from './check.ts';
 import { findingCollector, lintFindings, problemKey } from './findings.ts';
 import { proofInputIdentity } from './inputs.ts';
 import { compileGraph } from './compile.ts';
@@ -15,16 +16,15 @@ import { EvaluationFailed, listEvaluations, runEvaluation } from './evaluate.ts'
 import { declareDeflection, declareOmission, deflectionRev, listDeflections, listOmissions, removeDeflection, removeOmission } from './declarations.ts';
 import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysicalIssue, cachedAnswers, checkJoins, closeSession, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
 import { hardwareLint } from './hardware_lint.ts';
-import { type InvariantReport, type Violation, asProblem, checkInvariants, modelInvariants, violationKey } from './invariants.ts';
+import { type InvariantReport, type Violation, asProblem, checkInvariants, violationKey } from './invariants.ts';
 import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeCovers, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
 import { type Params, type Project, type Sample, BUILDER_ROOT, Unevaluated, covered, familyLabel, guideSamples, hardwareOf, loadProject, modelsAt, paramsKey, pickSamples } from './project.ts';
 import { backgroundProofEnabled, proofIdle, proofQueue, runProof, scheduleProof } from './proof.ts';
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
 import { differences, instanceKey, windowKey } from './repeat.ts';
-import { type GraphModel, type SampleModel, closeNames, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, suppliedFormOf } from './resolve.ts';
-import { type AuthoringScope, computeSpatialScope, diffBaselineSamples, parseScope, readScopeBaseline } from './scope.ts';
+import { type GraphModel, type SampleModel, closeNames, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
 import { occtPython } from './solidcraft.ts';
-import { StaleRevision, commitGraph, graphAt, preserveIntent, projectRevisionFloor, readGraph, readGraphState, seedRevisionMark, storedGraphSha } from './store.ts';
+import { StaleRevision, commitGraph, preserveIntent, projectRevisionFloor, readGraphState, seedRevisionMark } from './store.ts';
 import { errMsg, into, isRecord, occName, pushTo, smartDescriptors } from './util.ts';
 import { localView, referenceProblems, referencesOf } from './vars.ts';
 import { type Vec3, boxSize, round, roundVec } from './vec.ts';
@@ -84,39 +84,6 @@ function samplesOf(project: Project, wanted: unknown): Sample[] {
     if (error instanceof Unevaluated) refuse('UNEVALUATED', error.message, { alternatives: [...(project.evaluator ? [`evaluate it first: {"op": "evaluate", "config": ${JSON.stringify(error.params)}} (minutes, once)`] : []), ...error.nearest.map(label => `config: "${label}"`)] });
     refuse('UNKNOWN_CONFIG', errMsg(error), { alternatives: project.samples.slice(0, 8).map(s => `config: "${s.label}"`) });
   }
-}
-
-function resolveBaselineScope(project: Project, dataset: string, graph: Graph, req: Request): AuthoringScope {
-  const requested = parseScope(req['scope']);
-  const full = (reason: string): AuthoringScope => computeSpatialScope(project, null, graph, { requested: 'full', reason });
-  if (requested === 'full') return full('explicit-full');
-  const allSamples = guideSamples(project, graph.covers);
-  const baseline = readScopeBaseline(dataset);
-  if (!baseline) return full('no-baseline');
-  if (baseline.hasGlobalFailure) return full('open-global-failure');
-  const nonMatrixChanged = baseline.nonMatrixContentHash !== undefined && project.nonMatrixContentHash !== undefined ? baseline.nonMatrixContentHash !== project.nonMatrixContentHash : baseline.contentHash !== project.contentHash;
-  if (nonMatrixChanged || baseline.directionalHash !== (project.directionalHash ?? '') || (baseline.proofInputIdentity && baseline.proofInputIdentity !== proofInputIdentity(project, true))) return full('project-inputs-changed');
-  const currentSha = storedGraphSha(dataset);
-  if (baseline.rev === graph.rev && baseline.graphSha && currentSha && baseline.graphSha !== currentSha) return full('graph-rewritten-same-rev');
-  const before = baseline.rev === graph.rev ? { graph, sha256: currentSha } : graphAt(dataset, graph, baseline.rev);
-  if (!before) return full('baseline-rev-unavailable');
-  if (baseline.graphSha && before.sha256 && baseline.graphSha !== before.sha256) return full('baseline-graph-mismatch');
-  const { newSamples, newParts, changedSamples, removedSamples, hasUnscopedNewSample } = diffBaselineSamples(project, baseline, allSamples, project.samples);
-  if (removedSamples.size) return full('samples-removed');
-  if (changedSamples.size) return full('samples-changed');
-  if (baseline.contentHash !== project.contentHash && !newSamples.size) return full('matrix-changed');
-  if (newSamples.size && (!newParts.size || hasUnscopedNewSample)) return full('new-samples-unscoped');
-  const known = new Set(graph.joins.map(j => j.id));
-  const open = (baseline.openFailureJoins ?? []).filter(id => known.has(id));
-  return computeSpatialScope(project, before.graph, graph, {
-    requested,
-    seedJoins: open,
-    seedParts: newParts,
-    newSampleKeys: newSamples,
-    forceFamilies: baseline.openFailureFamilies ?? [],
-    forceSamples: baseline.openFailureSamples ?? [],
-    reason: newSamples.size ? 'config-and-graph-impact' : open.length ? 'open-failures-and-graph-impact' : 'spatial-impact',
-  });
 }
 
 function resolveResultName(graph: Graph, name: string, model: GraphModel | null): string | Problem {
@@ -696,13 +663,7 @@ function proofSummary(project: Project, checked: Checked, only?: string): Json {
   return { background: backgroundProofEnabled(), running: q.running, ...(q.last ? { last: q.last } : {}), families };
 }
 async function proveLatest(dataset: string, onlyJoins?: readonly string[], onlyFamilies?: readonly string[]): Promise<{ rev: number; unchecked: Map<string, string> }> {
-  const project = await loadProject(dataset);
-  const graph = readGraph(dataset);
-  const allSamples = guideSamples(project, graph.covers);
-  const picked = onlyFamilies?.length ? allSamples.filter(s => onlyFamilies.includes(s.family)) : allSamples;
-  const checked = onlyJoins?.length && picked.length < allSamples.length
-    ? scopedCheckGraph(project, graph, { mode: 'scoped', reason: 'background-proof', joins: new Set(onlyJoins), graphJoins: new Set(onlyJoins), spatialJoins: new Set(), samples: picked, families: new Set(picked.map(s => s.family)), totalJoins: graph.joins.length, totalBuilds: allSamples.length, report: () => ({ mode: 'scoped', reason: 'background-proof', impactedJoins: onlyJoins.length, totalJoins: graph.joins.length, impactedBuilds: picked.length, totalBuilds: allSamples.length }) })
-    : checkGraph(project, graph);
+  const project = await loadProject(dataset), { graph } = readGraphState(dataset), checked = checkGraph(project, graph);
   const joins = onlyJoins?.length ? checked.model.walk.filter(id => onlyJoins.includes(id)) : checked.model.walk;
   const families = onlyFamilies?.length ? [...onlyFamilies] : [...project.checkSamples.keys()];
   const r = await checkJoins(project, checked.model, joins, families, { timeoutMs: 3600000, arrivalTimeoutMs: 600000 });
@@ -746,9 +707,10 @@ const freshReferenceProblems = (before: Graph, after: Graph): Problem[] => {
   const standing = new Set(referenceProblems(before).map(p => p.message));
   return referenceProblems(after).filter(p => !standing.has(p.message));
 };
-export function resolveGraph(project: Project, graph: Graph, scope?: AuthoringScope): { checked: Checked } | { unresolved: Problem } {
+export function resolveGraph(project: Project, graph: Graph): { checked: Checked; raw: Problem[] } | { unresolved: Problem } {
   try {
-    return { checked: scope && scope.mode === 'scoped' ? scopedCheckGraph(project, graph, scope) : checkGraph(project, graph) };
+    const checked = checkGraph(project, graph), { raw } = checked;
+    return { checked, raw };
   } catch (error) {
     if (error instanceof Refused) throw error;
     return { unresolved: { code: 'GRAPH_UNRESOLVED', message: `the graph cannot be resolved: ${errMsg(error)}`, alternatives: ['change or undo the joins this write touched, then read graph again'] } };
@@ -762,24 +724,12 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   if (typeof expected !== 'number') refuse('STALE_REVISION', `every write names expectedRev, the revision it was made against (now ${graph.rev})`);
   if (expected !== graph.rev) throw new StaleRevision(graph.rev, expected);
   if (!reason) refuse('WRITE_REASON_REQUIRED', 'Every graph write records reason: the physical purpose or presentation intent of this change');
-  const requestedScope = parseScope(req['scope']);
-  const warmBefore = cachedCheckedOf(project, graph);
-  let writeScope: AuthoringScope | null = null;
-  if (requestedScope !== 'full' && op !== 'set-covers' && op !== 'set-acceptance' && op !== 'set-var') {
-    try {
-      const preview = applyOp(graph, req, warmBefore?.model ?? null, []);
-      writeScope = computeSpatialScope(project, graph, preview.graph, { requested: requestedScope, seedJoins: preview.touched, presentationSeeds: preview.presentation ?? [], beforeModel: warmBefore?.model ?? null, reason: 'write-spatial-impact' });
-    } catch { writeScope = null; }
-  }
-  const tb = clock();
-  let before = warmBefore ?? ((read: ReturnType<typeof resolveGraph>) => 'checked' in read ? read.checked : null)(resolveGraph(project, graph, writeScope ?? undefined));
-  const resolvedBefore = !!before;
+  const tb = clock(), beforeRead = resolveGraph(project, graph), before = 'checked' in beforeRead ? beforeRead.checked : null;
   timings['checkBefore'] = ms(tb);
   const inputIdentity = proofInputIdentity(project);
   const copy: CopyOffence[] = [];
   const applied = applyOp(graph, req, before?.model ?? null, copy);
   const touched = applied.touched;
-  writeScope ??= computeSpatialScope(project, graph, applied.graph, { requested: requestedScope, seedJoins: touched, presentationSeeds: applied.presentation ?? [], beforeModel: before?.model ?? null, reason: 'write-spatial-impact' });
   const stood = new Set(storedRuleBreakingViews(graph).values());
   const added = [...storedRuleBreakingViews(applied.graph)].filter(([, view]) => !stood.has(view));
   if (added.length) throw new Refused(added.map(([at, view]) => (at.endsWith('.cover.view') ? notCoverProblem : notGizmoProblem)(at, JSON.parse(view), undefined, true)));
@@ -787,25 +737,20 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const supplied = (j: Join): string[] => suppliedFormOf(project, applied.graph, j);
   const tr = clock();
   const standingForward = forwardIdentities(graph);
-  const standingMembers = before ? forwardMemberIdentities(before.model) : [];
-  const migrating = standingForward.length > 0 || standingMembers.length > 0;
+  const migrating = standingForward.length > 0 || (!!before && startsLoose(before.model));
   const collected = findingCollector();
   const forwardJoins = newForwardProblems(standingForward, forwardIdentities(applied.graph), () => reverseAuthoringProblems(applied.graph, supplied), migrating);
   collected.add('forward', forwardJoins);
   timings['reverse'] = ms(tr);
   const references = freshReferenceProblems(graph, applied.graph);
   collected.add('reference', references);
-  const enforced = (r: InvariantReport) => filterInvariants(r, writeScope).violations.filter(x => x.invariant !== 3 && x.invariant !== 4);
-  const invariantsAt = (c: Checked, g: Graph): InvariantReport => checkInvariants(c.model, g, {}, c.kept.invariants ??= modelInvariants(c.model));
+  const enforced = (r: InvariantReport) => r.violations.filter(x => x.invariant !== 3 && x.invariant !== 4);
+  const invariantsAt = (c: Checked, g: Graph): InvariantReport => checkInvariants(c.model, g, {}, c.invariants);
   const standing = new Set((before?.raw ?? []).map(problemKey));
   const standingViolations = new Set(before ? enforced(invariantsAt(before, graph)).map(violationKey) : []);
   const partsBefore = (before?.model.samples ?? []).flatMap(sm => touched.flatMap(id => (sm.nodes.get(id)?.instances ?? []).flatMap(instance => instance.partsAfter)));
-  const stageScope = writeScope;
-  const inStageScope = (model: GraphModel): GraphModel =>
-    stageScope.mode === 'scoped' && model.samples.length > stageScope.samples.length ? { ...model, samples: modelsAt(model.samples, stageScope.samples) } : model;
-  const stagesBefore = before ? stageDigest(inStageScope(before.model)) : null;
-  before = null;
-  const afterRead = resolveGraph(project, applied.graph, writeScope);
+  const stagesBefore = before ? stageDigest(before.model) : null;
+  const afterRead = resolveGraph(project, applied.graph);
   const checked = 'checked' in afterRead ? afterRead.checked : null;
   const keys = { problems: references.map(problemKey), invariants: [] as string[] };
   const freshViolationsOf = (r: InvariantReport) => enforced(r).filter(x => !standingViolations.has(violationKey(x)));
@@ -821,14 +766,14 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   }
   else {
     const tl = clock();
-    collected.add('forward', newForwardProblems(standingMembers, forwardMemberIdentities(checked.model), () => [...reverseAuthoringProblems(applied.graph, supplied), ...looseInstanceProblems(checked.model)], migrating).filter(p => !forwardJoins.some(f => f.join === p.join)));
+    collected.add('forward', newForwardProblems(before ? forwardMemberIdentities(before.model, checked.model) : [], forwardMemberIdentities(checked.model, before?.model), () => [...reverseAuthoringProblems(applied.graph, supplied), ...looseInstanceProblems(checked.model)], migrating).filter(p => !forwardJoins.some(f => f.join === p.join)));
     timings['reverse'] += ms(tl);
     collected.add('graph', checked.raw.filter(p => !standing.has(problemKey(p))));
     addViolations(freshViolationsOf(invariantsAt(checked, applied.graph)).filter(x => x.invariant !== 5));
     copy.push(...authoredCopyOffences({}, project, graph, checked.model, [...touched, ...(applied.presentation ?? [])]));
     collected.add('copy', copy);
     unmatched.push(...fillAcceptances(graph, applied.graph, checked.model, () => {
-      const current = physicalIssues(proofOf(project, checked.model, proofQueue(dataset).unchecked, undefined, writeScope.mode === 'scoped' ? writeScope.joins : undefined, writeScope.mode === 'scoped' ? writeScope.families : undefined));
+      const current = physicalIssues(proofOf(project, checked.model, proofQueue(dataset).unchecked, undefined, new Set(applied.graph.joins.flatMap(({ id, intent }) => intent?.acceptances?.length ? [id] : []))));
       const accept = acceptanceLookup(checked.model);
       physical['accepted'] = current.flatMap(issue => {
         const by = acceptedPhysicalIssue(checked.model, issue, accept);
@@ -850,16 +795,14 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
     Object.assign(record, { touched, physical, physicalInputs: inputIdentity, anchors: { joins: touched, parts: [...parts].sort(), positions: Object.keys({ ...graph.positions, ...applied.graph.positions }).filter(k => JSON.stringify(graph.positions[k]) !== JSON.stringify(applied.graph.positions[k])), presentation: applied.presentation ?? [] } });
     return applied.graph;
   }, record);
-  if (checked) {
-    const scoped = writeScope.mode === 'scoped', proofJoins = scoped ? [...writeScope.joins] : touched;
-    scheduleProof(dataset, proofJoins, run => proveLatest(dataset, run.joins ?? undefined, run.families ?? undefined), { joins: scoped ? proofJoins : null, families: scoped ? [...writeScope.families] : null });
-  }
+  const changes = checked && before ? changesBetween(before.model, checked.model) : null;
+  if (checked && changes?.joins.size !== 0) scheduleProof(dataset, changes ? [...changes.joins] : touched, run => proveLatest(dataset, run.joins ?? undefined, run.families ?? undefined), { joins: changes ? [...changes.joins] : null });
   const tm = clock();
   const migration = checked ? migrationOf(applied.graph, checked.model, supplied, false) : {};
   timings['migration'] = ms(tm);
   const tlint = clock();
   const camEdited = cameraEditedJoins(graph, applied.graph, applied.presentation ?? []);
-  const stagesAfter = checked ? stageDigest(inStageScope(checked.model)) : null;
+  const stagesAfter = checked ? stageDigest(checked.model) : null;
   const affectedCameras = affectedCamerasOf(applied.graph, checked?.model ?? null, camEdited, graph);
   const staleCameras = staleCamerasOf(graph, applied.graph, checked?.model ?? null, touched, camEdited);
   const affectedStages = stagesBefore && stagesAfter ? affectedStagesOf(stagesBefore, stagesAfter, touched) : [];
@@ -867,8 +810,8 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const lint = checked ? lintFindings([...hardwareLint(checked.model, touched, applied.graph), ...zoomWithoutFocusLint(applied.graph, camEdited, checked.model)], checked.model) : [];
   timings['lint'] = ms(tlint);
   return {
-    rev: committed.rev, touched, scope: writeScope.report(), ...(applied.promotion ? { promotion: applied.promotion } : {}), ...(affectedCameras.length ? { affectedCameras } : {}), ...(staleCameras.length ? { staleCameras } : {}), ...(affectedStages.length ? { affectedStages } : {}), ...(stageContinuity.length ? { stageContinuity } : {}),
-    warnings: checked?.warnings ?? [], standing: checked?.errors ?? [], ...migration, physical, findings: collected.finish(checked?.model ?? (resolvedBefore ? scopedCheckGraph(project, graph, writeScope).model : null)), ...(lint.length ? { lint } : {}),
+    rev: committed.rev, touched, ...(changes ? { changes: { joins: [...changes.joins].sort(), builds: changes.builds.size, totalBuilds: checked?.model.samples.length ?? 0 } } : {}), ...(applied.promotion ? { promotion: applied.promotion } : {}), ...(affectedCameras.length ? { affectedCameras } : {}), ...(staleCameras.length ? { staleCameras } : {}), ...(affectedStages.length ? { affectedStages } : {}), ...(stageContinuity.length ? { stageContinuity } : {}),
+    warnings: checked?.warnings ?? [], standing: checked?.errors ?? [], ...migration, physical, findings: collected.finish(checked?.model ?? before?.model ?? null), ...(lint.length ? { lint } : {}),
     ...(checked ? { summary: familySummaries(checked.model), stale: await geometryStatus(project, checked.model, touched) } : {}), proof: physical['status'],
   };
 }
@@ -962,6 +905,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
   try {
     if (['publish', 'adopt', 'write-sequence', 'install-preview'].includes(op)) refuse('RENAMED_OP', 'Use build (joins_build) to compile and write the Builder sequence', { alternatives: ['build'] });
     if (op === 'ops') return answer({ ops: OPS });
+    if (req['scope'] !== undefined && req['scope'] !== 'full') refuse('BAD_SHAPE', 'every answer covers the whole guide: leave scope out, or give check with propose scope "full" to measure every join', { alternatives: ['full'] });
     const dataset = String(req.dataset ?? '');
     if (op === 'seed') {
       const file = req['file'];
@@ -1070,56 +1014,37 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         return answer({ rev: graph.rev, problems: checked.problems, ...migrationOf(graph, checked.model, j => suppliedFormOf(project, graph, j), true), families: familySummaries(checked.model, b => asked.has(b) ? { missingParts: missingParts(project, b) } : {}), proof: proofSummary(project, checked) });
       }
       case 'check': {
-        const requestedScope = parseScope(req['scope']);
-        let target = graph;
-        let touched: string[] = [];
-        let checkScope: AuthoringScope | null = null;
+        let target = graph, touched: string[] = [], changed: ReadonlySet<string> = new Set();
         if (req['propose'] !== undefined) {
-          const warm = cachedCheckedOf(project, graph);
-          const proposeOpts = { prefix: 'propose', allowBatch: true, emptyMessage: 'propose needs a list of write requests (add, edit, delete, move, set-position, batch)', badOpMessage: (i: number) => `propose op ${i} is not a graph write (${[...WRITE_OPS].join(', ')})` };
-          if (requestedScope !== 'full' && req['config'] === undefined) {
-            try {
-              const pre = runOpSequence(graph, req['propose'], warm?.model ?? null, proposeOpts);
-              checkScope = computeSpatialScope(project, graph, pre.graph, { requested: requestedScope, seedJoins: pre.touched, beforeModel: warm?.model ?? null, reason: 'propose-spatial-impact' });
-            } catch { checkScope = null; }
-          }
-          const base = warm ?? (checkScope ? scopedCheckGraph(project, graph, checkScope) : checkGraph(project, graph));
-          const seq = runOpSequence(graph, req['propose'], base.model, proposeOpts);
+          const base = checkGraph(project, graph), seq = runOpSequence(graph, req['propose'], base.model, { prefix: 'propose', allowBatch: true, emptyMessage: 'propose needs a list of write requests (add, edit, delete, move, set-position, batch)', badOpMessage: i => `propose op ${i} is not a graph write (${[...WRITE_OPS].join(', ')})` });
           const badRefs = freshReferenceProblems(graph, seq.graph);
           if (badRefs.length) throw new Refused(badRefs);
-          checkScope ??= req['config'] === undefined ? computeSpatialScope(project, graph, seq.graph, { requested: requestedScope, seedJoins: seq.touched, beforeModel: base.model, reason: 'propose-spatial-impact' }) : null;
-          const standing = new Set(base.errors.map(problemKey));
-          const afterChecked = checkScope ? scopedCheckGraph(project, seq.graph, checkScope) : checkGraph(project, seq.graph);
-          const fresh = afterChecked.errors.filter(p => !standing.has(problemKey(p)));
+          const standing = new Set(base.errors.map(problemKey)), after = checkGraph(project, seq.graph), fresh = after.errors.filter(p => !standing.has(problemKey(p)));
           if (fresh.length) throw new Refused(fresh);
           target = seq.graph;
           touched = [...new Set(seq.touched)];
-        } else if (typeof req['chapter'] !== 'string' && !Array.isArray(req['joins']) && req['join'] === undefined && req['config'] === undefined) {
-          checkScope = resolveBaselineScope(project, dataset, graph, req);
+          changed = changesBetween(base.model, after.model).joins;
         }
-        const checked = checkScope ? scopedCheckGraph(project, target, checkScope) : checkGraph(project, target);
+        const checked = checkGraph(project, target);
         if (req['propose'] !== undefined) assertAuthoredCopy({}, project, graph, checked.model, touched);
-        if (req['geometry'] === false) return answer({ rev: graph.rev, proposed: true, committed: false, touched, ...(checkScope ? { scope: checkScope.report() } : {}), proposedGraph: target, physical: { status: 'incomplete', measured: [] }, problems: checked.problems });
-        const families = checkScope?.mode === 'scoped' ? [...checkScope.families] : [...new Set(samplesOf(project, req['config']).map(s => s.family))];
+        if (req['geometry'] === false) return answer({ rev: graph.rev, proposed: true, committed: false, touched, proposedGraph: target, physical: { status: 'incomplete', measured: [] }, problems: checked.problems });
+        const families = [...new Set(samplesOf(project, req['config']).map(s => s.family))];
         const joins = typeof req['chapter'] === 'string' ? joinsNamed(target, checked.model, req, 'check')
           : Array.isArray(req['joins']) ? (req['joins'] as unknown[]).map(String)
             : req['join'] !== undefined ? [String(req['join'])]
-              : requestedScope === 'full' ? checked.model.walk
-                : req['propose'] !== undefined && !touched.length ? []
-                  : checkScope?.mode === 'scoped' ? checked.model.walk.filter(id => checkScope.joins.has(id))
-                    : touched.length ? touched.filter(id => checked.model.walk.includes(id))
-                      : checked.model.walk;
+              : req['propose'] !== undefined && req['scope'] !== 'full' ? checked.model.walk.filter(id => touched.includes(id) || (req['config'] === undefined && changed.has(id)))
+                : checked.model.walk;
         const tc = clock();
         const result = await runProof(dataset, joins, () => checkJoins(project, checked.model, joins, families, { timeoutMs: Number(req['timeoutMs'] ?? 600000), arrivalTimeoutMs: Number(req['arrivalTimeoutMs'] ?? 600000), force: req['force'] === true, ...(onProgress ? { onProgress } : {}) }));
         timings['geometry'] = ms(tc);
-        return answer({ rev: graph.rev, ...(checkScope ? { scope: checkScope.report() } : {}), ...(req['propose'] !== undefined ? { proposed: true, committed: false, touched, proposedGraph: target } : {}), ...result });
+        return answer({ rev: graph.rev, ...(req['propose'] !== undefined ? { proposed: true, committed: false, touched, proposedGraph: target } : {}), ...result });
       }
-      case 'gate': return answer(await verifyGuide(project, graph, pinnedGraphSha, resolveBaselineScope(project, dataset, graph, req), req, timings, onProgress));
+      case 'gate': return answer(await verifyGuide(project, graph, pinnedGraphSha, req, timings, onProgress));
       case 'geometry-status': {
         const checked = checkGraph(project, graph);
         return answer({ rev: graph.rev, stale: await geometryStatus(project, checked.model, checked.model.walk), proof: proofSummary(project, checked) });
       }
-      case 'compile': return answer(await storeGuide(project, graph, pinnedGraphSha, resolveBaselineScope(project, dataset, graph, req), req, timings, onProgress));
+      case 'compile': return answer(await storeGuide(project, graph, pinnedGraphSha, req, timings, onProgress));
       case 'facts': {
         const answers = cachedAnswers(dataset), omissions = listOmissions(project);
         const deflections = listDeflections(project).map(d => {
@@ -1164,7 +1089,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       }
       case 'build': {
         requireRev(req, graph, 'build');
-        return answer(await buildGuide(project, graph, resolveBaselineScope(project, dataset, graph, req), timings, onProgress));
+        return answer(await buildGuide(project, graph, timings, onProgress));
       }
       default: refuse('UNKNOWN_OP', `unknown op ${op}`, { alternatives: [...OPS.read, ...OPS.write] });
     }

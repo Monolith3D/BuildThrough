@@ -91,7 +91,7 @@ Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts
 - **Inspect:** read notes, `graph` (`last` marks the unfinished chapter closest to assembled), `report`, `compile` (`write: false`), `inventory`, and batched geometry reads.
 - **Plan and ground:** pick removal order, clear direction or pivot, and bench units. Check `rest-faces`: default to the largest stable footprint (or print-bed face for a lone printed part) with work reachable. Use `hand: true` only when no face is stable.
 - **Write in batches:** write a stage in one `batch`, share values (`set-var`), stagger repeats, and set titles/cameras. Review blast radius (`stale`, `staleCameras`, `stageContinuity`), `motions`, `camera`, and lint.
-- **Verify and build:** test fixes with `check` `propose`, then `check` until parts arrive `clear` or `accepted`. Writes, `check`, `gate`, and `build` scope spatially by default (`scope: "full"` sweeps all). Run `build` early.
+- **Verify and build:** test fixes with `check` `propose`, then `check` until parts arrive `clear` or `accepted`. `check` measures only what has no answer yet, with `propose` only the joins it touches or changes. A write lists the joins it `changes`. Run `build` early.
 
 ## Collisions and acceptances
 

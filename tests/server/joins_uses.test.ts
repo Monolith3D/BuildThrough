@@ -150,3 +150,13 @@ test('agreement does not depend on the order of the members', () => {
   assert.equal(verdict({ left: 0.86, right: 0.9, other: 0.94 }), false);
   assert.equal(verdict({ left: 0.9, right: 0.92, other: 0.88 }), true);
 });
+
+test('uses resolves a chapter camera mirror plane var to its plane', () => {
+  const authored = { ...emptyGraph('uses'), joins: [{ id: 'one', verb: 'join', chapter: 'Frame', base: { part: { occ: ['a'] } }, inputs: [] }], presentation: { chapters: { Frame: { camera: { view: { var: 'side', mirror: { var: 'flip' } } } } } } } as unknown as Graph;
+  authored.vars = { side: { type: 'view', value: 'FRONT', why: 'the open side' }, flip: { type: 'plane', value: 'YZ', why: 'the far side mirrors it' } };
+  const resolved = structuredClone(authored);
+  must(resolved.presentation.chapters?.['Frame']?.camera, 'camera').view = 'BACK';
+  const model = { graph: resolved, samples: [], project: { checkSamples: new Map() } } as unknown as ReturnType<typeof buildModel>;
+  const users = (usesOf(model, authored, { var: 'flip' })['users'] as { items: unknown[] }).items;
+  assert.deepEqual(users, [{ chapter: 'Frame', field: 'camera.view.mirror', resolves: 'YZ' }]);
+});

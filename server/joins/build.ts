@@ -12,19 +12,18 @@ import { copyContext, effectiveCopyContext, PART_NAMES_MARKER, partNamesFile, va
 import { type Finding, findingCollector, lintFindings, openKey, overBuilds, problemKey } from './findings.ts';
 import { acceptanceLookup, acceptedBy, type PhysicalIssue, physicalIssues, proofOf } from './geometry.ts';
 import { hardwareLint, type LintFinding } from './hardware_lint.ts';
-import { appendReportReceipt, compileSummary, fullReportReceipt, gateSummary, readReceipts } from './history.ts';
+import { appendReportReceipt, compileReceipt, compileSummary, gateSummary, readReceipts } from './history.ts';
 import { proofInputIdentity } from './inputs.ts';
-import { asProblem, checkInvariants, type InvariantReport, modelInvariants, type Violation, violationKey } from './invariants.ts';
+import { asProblem, checkInvariants, type InvariantReport, violationKey } from './invariants.ts';
 import { withLock } from './locks.ts';
 import { openPlaybackRig } from './mesh_library.ts';
 import { type Graph, GRAPH_FORMAT, type Problem, refuse, Refused, reverseAuthoringProblems } from './model.ts';
 import { partNamesOf } from './names.ts';
 import { playedOverlaps } from './played_overlap.ts';
-import { BUILDER_ROOT, covered, familyLabel, fileStamp, guideSamples, loadProject, type Project, type Sample } from './project.ts';
+import { BUILDER_ROOT, covered, fileStamp, loadProject, type Project } from './project.ts';
 import { proofQueue } from './proof.ts';
 import { looseInstanceProblems, suppliedFormOf } from './resolve.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
-import { type AuthoringScope, writeScopeBaseline } from './scope.ts';
 import { sizeRecipeFile, Sizes } from './sizes.ts';
 import { graphAt, raiseRevisionMark, readGraph, readGuideRevision, storePaths, storedGraphSha, withStoreLock, writeOutput } from './store.ts';
 import { atomicWriteFile, countByCode, errMsg, into, pushTo, sha256 } from './util.ts';
@@ -39,7 +38,7 @@ const readIfFile = (file: string): Buffer | null => fs.existsSync(file) && fs.st
 const counted = (list: readonly { code?: unknown }[]): Json => ({ count: list.length, byCode: countByCode(list) });
 const openBefore = (file: string): string[] | null => { try { return (JSON.parse(fs.readFileSync(file, 'utf8')) as { open?: string[] }).open ?? null; } catch { return null; } };
 const PLAYED_CODES = ['HAND_REST_HAS_STABLE_FACE', 'PLAYED_PASS_THROUGH', 'REST_NOT_LARGEST'];
-const openAfter = (before: readonly string[] | null, open: readonly string[], scope: AuthoringScope, arrivals: boolean): string[] => [...new Set([...open, ...(before ?? []).filter(key => { const [code = '', join = ''] = key.split('|'); return (scope.mode === 'scoped' && !scope.joins.has(join)) || (!arrivals && PLAYED_CODES.includes(code)); })])].sort();
+const openAfter = (before: readonly string[] | null, open: readonly string[], arrivals: boolean): string[] => [...new Set([...open, ...(before ?? []).filter(key => !arrivals && PLAYED_CODES.includes(key.split('|')[0] ?? ''))])].sort();
 
 export interface Compiled { project: Project; graph: Graph; checked: Checked; inputs: string; made: CompileResult; partNames: Record<string, string>; findings: Finding[]; warnings: Problem[] }
 let kept: { project: Project; of: string; compiled: Compiled } | null = null;
@@ -65,94 +64,66 @@ export function compileNow(project: Project, graph: Graph, timings: Record<strin
   found.add('compile', overBuilds(made.errors));
   found.add('camera', camerasInside(made.guide, project, model.samples.filter(sm => project.checkSamples.get(sm.sample.family)?.key === sm.sample.key), joinsOf(made)));
   done('findings', tk);
-  const compiled = { project, graph, checked, inputs, made, partNames, findings: found.finish(model), warnings: [...checked.warnings, ...overBuilds(made.warnings)] };
+  const findings = found.finish(model), defect = ({ code, join, message }: Problem): string => `${code}|${join ?? ''}|${message.replace(/^(camera\.view .*|\S+'s view) leans /, '')}`, told = new Set(findings.map(defect));
+  const compiled = { project, graph, checked, inputs, made, partNames, findings, warnings: [...checked.warnings.filter(own => !told.has(defect(own))), ...overBuilds(made.warnings)] };
   if (opts.keep) kept = { project, of, compiled };
   return compiled;
 }
 
 type Physical = { status: string; findings: PhysicalIssue[]; accepted: { identity: string; projectWide?: unknown }[] };
 export type Report = Json & { steps: Json[]; standing: Problem[]; findings: Finding[]; warnings: Problem[]; physical: Physical; lint: Finding[]; open: string[] };
-let played: { project: Project; of: string; rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> } | null = null;
+interface Measured { rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> }
+let played: { of: string; measured: Measured } | null = null;
+async function measurePlayed({ project, graph, checked: { model }, inputs, made }: Compiled): Promise<Measured> {
+  const pages = joinsOf(made), codes = [...project.checkSamples.values()].filter(sample => sample.stored && covered(graph.covers, sample)).map(sample => sample.code), facts = viewJoinFacts(model), of = sha256(JSON.stringify([project.dataset, project.contentHash, inputs, codes, [...facts], [...pages], made.guide]));
+  if (played?.of === of) return played.measured;
+  const rig = await openPlaybackRig(project, made.guide, { requireLib: true });
+  let measured: Measured = { rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };
+  if (rig) try {
+    measured = { rests: await restLint(project, made.guide, codes, pages, facts, undefined, rig), overlaps: await playedOverlaps(project, made.guide, codes, pages, undefined, rig) };
+  } finally { rig.close(); }
+  played = { of, measured };
+  return measured;
+}
 
-export async function reportOf({ project, graph, checked, inputs, made, findings, warnings }: Compiled, timings: Record<string, number>, opts: { scope: AuthoringScope; arrivals?: boolean; onProgress?: OnProgress | undefined }): Promise<Report> {
-  const done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); }, { model } = checked, scoped = opts.scope.mode === 'scoped' ? opts.scope : null;
-  const tp = clock(), queue = proofQueue(project.dataset), rows = proofOf(project, model, queue.unchecked, undefined, scoped?.joins, scoped?.families), issues = physicalIssues(rows), accept = acceptanceLookup(model);
+export async function reportOf(compiled: Compiled, timings: Record<string, number>, opts: { arrivals?: boolean; onProgress?: OnProgress | undefined } = {}): Promise<Report> {
+  const done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); }, { project, graph, checked, inputs, made, findings, warnings } = compiled, { model } = checked;
+  const tp = clock(), queue = proofQueue(project.dataset), rows = proofOf(project, model, queue.unchecked), issues = physicalIssues(rows), accept = acceptanceLookup(model);
   const accepted = issues.flatMap(issue => { const by = acceptedBy(model, issue, accept); return by ? [{ identity: issue.identity, ...by }] : []; }), acceptedIds = new Set(accepted.map(({ identity }) => identity)), pending = new Set(queue.pending);
-  const unmeasured = !!scoped && (scoped.families.size < new Set(guideSamples(project, graph.covers).map(s => s.family)).size || scoped.samples.length < scoped.totalBuilds || made.steps.some(step => !scoped.joins.has(step.join)));
-  const physical: Physical = { status: issues.some(issue => !acceptedIds.has(issue.identity)) ? 'incomplete' : unmeasured ? 'scoped' : accepted.length ? 'accepted-with-exceptions' : 'proven', findings: issues, accepted };
+  const physical: Physical = { status: issues.some(issue => !acceptedIds.has(issue.identity)) ? 'incomplete' : accepted.length ? 'accepted-with-exceptions' : 'proven', findings: issues, accepted };
   const waits = new Set(rows.flatMap(row => row.joins.filter(join => join.status === 'pending' || join.status === 'unchecked').map(({ join }) => join))), issuesOf = new Map<string, PhysicalIssue[]>();
   for (const issue of issues) pushTo(issuesOf, issue.join, issue);
   const checkOf = (join: string): string => {
     const own = issuesOf.get(join) ?? [];
-    if (scoped && !scoped.joins.has(join)) return 'unchecked';
     if (waits.has(join) || own.some(issue => issue.code === 'CAD_GEOMETRY_GAP')) return pending.has(join) ? 'checking' : 'unchecked';
     return own.some(issue => !acceptedIds.has(issue.identity)) ? 'collision' : own.length ? 'accepted' : 'clear';
   };
   done('proof', tp);
-  const tl = clock(), found: LintFinding[] = [...hardwareLint(model, scoped ? [...scoped.joins] : undefined, graph)];
-  let play: typeof played = null;
-  if (opts.arrivals) {
-    const joinOf = joinsOf(made), keys = scoped ? new Set([...joinOf].flatMap(([page, join]) => scoped.joins.has(join) ? [page] : [])) : undefined, codes = (scoped ? scoped.samples : [...project.checkSamples.values()]).filter(sample => sample.stored && covered(graph.covers, sample)).map(sample => sample.code);
-    const of = sha256(JSON.stringify([inputs, graph, made.guide, keys && [...keys], codes]));
-    if (played?.project !== project || played.of !== of) {
-      const rig = keys && !keys.size ? null : await openPlaybackRig(project, made.guide, { requireLib: true });
-      try {
-        played = rig ? { project, of, rests: await restLint(project, made.guide, codes, joinOf, viewJoinFacts(model), keys, rig), overlaps: await playedOverlaps(project, made.guide, codes, joinOf, keys, rig) } : { project, of, rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };
-      } finally { rig?.close(); }
-    }
-    play = played;
-    found.push(...play.rests.findings, ...play.overlaps.findings);
-  }
+  const tl = clock(), found: LintFinding[] = [...hardwareLint(model, undefined, graph)], play = opts.arrivals ? await measurePlayed(compiled) : null;
+  if (play) found.push(...play.rests.findings, ...play.overlaps.findings);
   const stepOf = (page: string): string => made.pages.get(page)?.step ?? page, lint = lintFindings(found, model), codesOf = new Map<string, Set<string>>(), lintOf = new Map<string, Set<string>>();
   for (const finding of findings) for (const step of new Set([...finding.steps.map(stepOf), ...made.steps.flatMap(own => own.join === finding.join ? [own.key] : [])])) into(codesOf, step, () => new Set()).add(finding.code);
   for (const finding of lint) for (const step of finding.steps) into(lintOf, stepOf(step), () => new Set()).add(finding.code);
   done('lint', tl);
   if (proofInputIdentity(await loadProject(graph.dataset)) !== inputs) refuse('PROOF_INPUTS_CHANGED', 'Physical inputs changed during compilation, nothing was written');
-  const { mode, reason, impactedJoins, totalJoins, impactedBuilds, totalBuilds } = opts.scope.report();
   return {
-    format: 'monolith-join-compile-report-v1', dataset: graph.dataset, graphRev: graph.rev, scope: { mode, reason, impactedJoins, totalJoins, impactedBuilds, totalBuilds },
+    format: 'monolith-join-compile-report-v1', dataset: graph.dataset, graphRev: graph.rev,
     steps: made.steps.map(step => ({ ...step, check: checkOf(step.join), ...(codesOf.has(step.key) ? { findings: [...codesOf.get(step.key) ?? []] } : {}), ...(lintOf.has(step.key) ? { lint: [...lintOf.get(step.key) ?? []] } : {}) })),
     stats: made.stats, warnings, standing: checked.errors, findings, physical, lint, open: [...new Set([...findings, ...warnings, ...lint].map(openKey))].sort(),
-    lintScope: {
-      model: scoped ? `${scoped.joins.size} of ${scoped.totalJoins} joins in ${scoped.samples.length} of ${scoped.totalBuilds} builds (${scoped.reason})` : 'every join',
-      rests: play ? { steps: play.rests.steps, ms: play.rests.ms, scope: scoped ? 'scoped' : 'all' } : 'not measured', played: play ? { steps: play.overlaps.steps, pairs: play.overlaps.pairs, samples: play.overlaps.samples, ms: play.overlaps.ms, scope: scoped ? 'scoped' : 'all' } : 'not measured',
-    },
+    measured: { rests: play ? { steps: play.rests.steps, ms: play.rests.ms } : 'not measured', played: play ? { steps: play.overlaps.steps, pairs: play.overlaps.pairs, samples: play.overlaps.samples, ms: play.overlaps.ms } : 'not measured' },
   };
 }
 
 export const invariantsOf = (checked: Checked, graph: Graph): InvariantReport =>
-  checkInvariants(checked.model, graph, { history: storePaths(graph.dataset).history, storedSha: storedGraphSha(graph.dataset) }, checked.kept.invariants ??= modelInvariants(checked.model));
+  checkInvariants(checked.model, graph, { history: storePaths(graph.dataset).history, storedSha: storedGraphSha(graph.dataset) }, checked.invariants);
 
-export function filterInvariants(report: InvariantReport, scope: AuthoringScope): InvariantReport {
-  if (scope.mode !== 'scoped') return report;
-  const keep = (v: Violation): boolean => !v.join || scope.joins.has(v.join), violations = report.violations.filter(keep), information = report.information.filter(keep), of = (list: Violation[], n: number): number => list.filter(v => v.invariant === n).length;
-  const invariants = Object.fromEntries(([1, 2, 3, 4, 5, 6] as const).map(n => [n, { ok: !of(violations, n), violations: of(violations, n), information: of(information, n) }])) as InvariantReport['invariants'];
-  return { ...report, ok: !violations.length, invariants, violations, information };
-}
-
-export type OpenFailures = { joins: Set<string>; families: Set<string>; samples: Set<string>; global: boolean };
-export function openFailuresOf(project: Project, graph: Graph, problems: readonly { join?: string | undefined; sample?: string | undefined }[]): OpenFailures {
-  const open: OpenFailures = { joins: new Set(), families: new Set(), samples: new Set(), global: false }, joins = new Set(graph.joins.map(join => join.id)), builds = new Map<string, Sample[]>();
-  for (const sample of guideSamples(project, graph.covers)) for (const name of new Set([sample.key, sample.label, sample.code, sample.family, familyLabel(sample.family)])) if (name) pushTo(builds, name, sample);
-  for (const { join, sample } of problems) {
-    if (join && joins.has(join)) open.joins.add(join); else open.global = true;
-    for (const name of sample === undefined ? [] : builds.has(sample) ? [sample] : sample.split(', ')) {
-      const named = builds.get(name);
-      if (!named) open.global = true;
-      for (const { key, label, code, family } of named ?? []) { open.families.add(family); if ([key, label, code].includes(name)) open.samples.add(key); }
-    }
-  }
-  return open;
-}
-
-export async function verifyGuide(project: Project, graph: Graph, graphSha: string | null, scope: AuthoringScope, req: Json, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
-  const { dataset } = graph, limit = Math.max(0, Number(req['limit'] ?? 50)), scopeInputs = proofInputIdentity(project, true), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { scope, onProgress });
-  const ti = clock(), invariants = filterInvariants(invariantsOf(compiled.checked, graph), scope), inScope = <T extends Pick<Problem, 'join'>>(list: readonly T[]): T[] => scope.mode === 'scoped' ? list.filter(p => !p.join || scope.joins.has(p.join)) : [...list], findings = inScope(report.findings), { physical } = report;
+export async function verifyGuide(project: Project, graph: Graph, graphSha: string | null, req: Json, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
+  const { dataset } = graph, limit = Math.max(0, Number(req['limit'] ?? 50)), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { onProgress });
+  const ti = clock(), invariants = invariantsOf(compiled.checked, graph), { findings, physical } = report;
   timings['invariants'] = ms(ti);
-  const acceptedIds = new Set(physical.accepted.map(({ identity }) => identity)), issues = physical.findings.filter(issue => !acceptedIds.has(issue.identity)), open = openFailuresOf(project, graph, [...invariants.violations, ...findings, ...issues]);
-  if (scope.mode === 'full') writeScopeBaseline(dataset, project, graph.rev, graphSha, { proofInputIdentity: scopeInputs, openFailureJoins: open.joins, openFailureFamilies: open.families, openFailureSamples: open.samples, hasGlobalFailure: open.global });
+  const acceptedIds = new Set(physical.accepted.map(({ identity }) => identity)), issues = physical.findings.filter(issue => !acceptedIds.has(issue.identity));
   const answer: Json = {
-    rev: graph.rev, graphFormat: GRAPH_FORMAT, scope: scope.report(), admitted: invariants.ok && !findings.length && !issues.length, guideSha: sha256(guideText(compiled.made.guide)), steps: compiled.made.steps.length,
+    rev: graph.rev, graphFormat: GRAPH_FORMAT, admitted: invariants.ok && !findings.length && !issues.length, guideSha: sha256(guideText(compiled.made.guide)), steps: compiled.made.steps.length,
     invariants: { ok: invariants.ok, invariants: invariants.invariants, violations: invariants.violations.length, first: invariants.violations.slice(0, limit), information: invariants.information },
     findings: { ok: !findings.length, ...counted(findings), first: findings.slice(0, limit) }, physical: { status: physical.status, ...counted(issues), accepted: physical.accepted.length, first: issues.slice(0, limit) },
   };
@@ -167,7 +138,7 @@ export async function verifyGuide(project: Project, graph: Graph, graphSha: stri
   }
 }
 
-export async function storeGuide(project: Project, graph: Graph, graphSha: string | null, scope: AuthoringScope, req: Json, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
+export async function storeGuide(project: Project, graph: Graph, graphSha: string | null, req: Json, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
   const { dataset } = graph, paths = storePaths(dataset), full = req['report'] === 'full', arrivals = req['arrivals'] !== false, sizes = req['sizes'] !== false;
   if (req['report'] !== undefined && !['full', 'summary'].includes(String(req['report']))) refuse('BAD_SHAPE', 'compile report is full or summary');
   for (const flag of ['arrivals', 'sizes']) if (req[flag] !== undefined && typeof req[flag] !== 'boolean') refuse('BAD_SHAPE', `compile ${flag} is true or false`);
@@ -176,20 +147,20 @@ export async function storeGuide(project: Project, graph: Graph, graphSha: strin
     if (req['write'] !== false) refuse('BAD_SHAPE', 'compile of a past revision regenerates its report and writes nothing: pass write: false');
     const past = Number.isInteger(rev) ? graphAt(dataset, graph, rev) : null;
     if (!past) refuse('UNKNOWN_REVISION', `${dataset} has no revision ${String(req['rev'])} its history can read back (it is at ${graph.rev})`);
-    const known = full ? null : fullReportReceipt(paths.history, 'compile', rev, past.sha256);
+    const known = full ? null : compileReceipt(paths.history, rev, past.sha256);
     if (known) return { rev, kept: true, ...known };
-    const report = await reportOf(compileNow(project, { ...past.graph, rev }, timings, { sizes }), timings, { scope, arrivals });
+    const report = await reportOf(compileNow(project, { ...past.graph, rev }, timings, { sizes }), timings, { arrivals });
     return { rev, regenerated: true, ...(full ? report : compileSummary(report)) };
   }
-  const compiled = compileNow(project, graph, timings, { keep: true, sizes, onProgress }), report = await reportOf(compiled, timings, { scope, arrivals, onProgress }), summary = compileSummary(report), t = clock();
+  const compiled = compileNow(project, graph, timings, { keep: true, sizes, onProgress }), report = await reportOf(compiled, timings, { arrivals, onProgress }), summary = compileSummary(report), t = clock();
   if (req['write'] !== false) withStoreLock(dataset, (current, currentSha) => {
     if (current.rev !== graph.rev || currentSha !== graphSha) refuse('STALE_REVISION', `the graph moved to revision ${current.rev} while revision ${graph.rev} was being compiled: nothing was written`, { alternatives: ['compile again'] });
     atomicWriteFile(paths.sequence, guideText(compiled.made.guide), { sync: true });
-    writeOutput(paths.report, { ...summary, open: openAfter(openBefore(paths.report), report.open, scope, arrivals) });
+    writeOutput(paths.report, { ...summary, open: openAfter(openBefore(paths.report), report.open, arrivals) });
     appendReportReceipt(paths.history, 'compile', graph.rev, graphSha, summary);
   });
   timings['write'] = ms(t);
-  return { rev: graph.rev, scope: scope.report(), sequence: req['write'] !== false ? paths.sequence : null, ...(full ? report : summary) };
+  return { rev: graph.rev, sequence: req['write'] !== false ? paths.sequence : null, ...(full ? report : summary) };
 }
 
 function openFindings({ project, graph, checked }: Compiled, issues: readonly PhysicalIssue[], invariants: InvariantReport): Problem[] {
@@ -215,10 +186,10 @@ function writePartNames(dataset: string, names: Record<string, string>): Json {
 
 const guideTarget = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR'] ? path.join(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`) : datasetDocument(BUILDER_ROOT, dataset, 'sequence');
 
-export async function buildGuide(project: Project, graph: Graph, scope: AuthoringScope, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
+export async function buildGuide(project: Project, graph: Graph, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
   const { dataset } = graph, paths = storePaths(dataset), target = guideTarget(dataset), marker = path.join(paths.dir, 'authority.json'), readRevision = (): { bytes: Buffer | null; rev: number | null; sha: string | null } => { const bytes = readIfFile(target); return { bytes, rev: readGuideRevision(target, dataset).rev, sha: bytes ? sha256(bytes) : null }; };
-  const replaced = readRevision(), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { scope, onProgress }), invariants = filterInvariants(invariantsOf(compiled.checked, graph), scope), { made: { guide, steps }, inputs, partNames } = compiled;
-  const before = openBefore(paths.report), stillOpen = openAfter(before, report.open, scope, false), t = clock(), written = await withLock(paths.lock.replace(/\.lock$/, '.write-sequence.lock'), async () => {
+  const replaced = readRevision(), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { onProgress }), invariants = invariantsOf(compiled.checked, graph), { made: { guide, steps }, inputs, partNames } = compiled;
+  const before = openBefore(paths.report), stillOpen = openAfter(before, report.open, false), t = clock(), written = await withLock(paths.lock.replace(/\.lock$/, '.write-sequence.lock'), async () => {
     const now = readGraph(dataset);
     if (now.rev !== graph.rev) refuse('STALE_REVISION', `the graph moved to revision ${now.rev} while revision ${graph.rev} was being written: nothing was written`, { alternatives: [`build with expectedRev ${now.rev}`] });
     if (JSON.stringify(now) !== JSON.stringify(graph) || proofInputIdentity(await loadProject(dataset)) !== inputs) refuse('PROOF_INPUTS_CHANGED', 'The graph or physical inputs changed after compilation, nothing was written');
@@ -243,11 +214,11 @@ export async function buildGuide(project: Project, graph: Graph, scope: Authorin
     });
   }, 120000);
   timings['write'] = ms(t);
-  const stood = new Set(before ?? []), kept = new Set(stillOpen), fixed = [...stood].filter(key => !kept.has(key)), codeOf = (key: string): { code: string } => ({ code: key.split('|')[0] ?? '' }), open = openFindings(compiled, report.physical.findings, invariants), { physical } = report, partial = scope.mode === 'scoped';
+  const stood = new Set(before ?? []), kept = new Set(stillOpen), fixed = [...stood].filter(key => !kept.has(key)), codeOf = (key: string): { code: string } => ({ code: key.split('|')[0] ?? '' }), open = openFindings(compiled, report.physical.findings, invariants), { physical } = report;
   return {
-    rev: graph.rev, scope: scope.report(), ...written, steps: steps.length, standing: report.standing, report: paths.report, ...(partial ? { coverage: { mode: 'scoped', joins: scope.joins.size, totalJoins: scope.totalJoins, note: 'collisions are measured only in the builds and joins in scope: run gate with scope "full" for the whole guide' } } : {}),
+    rev: graph.rev, ...written, steps: steps.length, standing: report.standing, report: paths.report,
     changes: before === null ? null : { new: { ...counted(stillOpen.filter(key => !stood.has(key)).map(codeOf)), first: [...report.findings, ...report.warnings, ...report.lint].filter(p => !stood.has(openKey(p))).slice(0, 50) }, carried: counted(stillOpen.filter(key => stood.has(key)).map(codeOf)), fixed: { ...counted(fixed.map(codeOf)), keys: fixed.slice(0, 50) } },
-    invariants: { ok: invariants.ok, ...(partial ? { scoped: true } : {}), ...counted(invariants.violations.map(v => ({ code: `INVARIANT_${v.invariant}_${v.code}` }))) },
-    findings: { compiled: counted(report.findings), open: { count: open.length, ...(partial ? { scoped: true } : {}), first: open.slice(0, 50) }, physical: { status: physical.status, ...counted(physical.findings), accepted: physical.accepted.length, ...(physical.accepted.some(own => own.projectWide) ? { acceptedProjectWide: physical.accepted.filter(own => own.projectWide).length } : {}) }, warnings: counted(report.warnings) },
+    invariants: { ok: invariants.ok, ...counted(invariants.violations.map(v => ({ code: `INVARIANT_${v.invariant}_${v.code}` }))) },
+    findings: { compiled: counted(report.findings), open: { count: open.length, first: open.slice(0, 50) }, physical: { status: physical.status, ...counted(physical.findings), accepted: physical.accepted.length, ...(physical.accepted.some(own => own.projectWide) ? { acceptedProjectWide: physical.accepted.filter(own => own.projectWide).length } : {}) }, warnings: counted(report.warnings) },
   };
 }

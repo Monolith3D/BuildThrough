@@ -79,7 +79,6 @@ interface StorePaths {
   cache: string;
   renumber: string;
   lean: string;
-  scope: string;
 }
 const DATASET_ID = /^[A-Za-z0-9_-]+$/;
 const isRev = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -94,7 +93,7 @@ export function storePaths(dataset: string, root = BUILDER_ROOT): StorePaths {
   return {
     dir, graph: path.join(dir, 'graph.json'), notes: path.join(dir, NOTES_FILE), sequence: path.join(dir, 'sequence.json'), report: path.join(dir, 'compile-report.json'),
     lock: path.join(state, `${dataset}.lock`), history: path.join(state, `${dataset}.history.jsonl`), cache: path.join(state, `${dataset}.geometry-cache.json`),
-    renumber: path.join(state, `${dataset}.renumber.json`), lean: path.join(state, `${dataset}.history.lean.json`), scope: path.join(state, `${dataset}.scope.json`),
+    renumber: path.join(state, `${dataset}.renumber.json`), lean: path.join(state, `${dataset}.history.lean.json`),
   };
 }
 
@@ -102,7 +101,7 @@ export const graphText = (value: unknown): string => JSON.stringify(value, null,
 export const readGraph = (dataset: string, root = BUILDER_ROOT): Graph => readStored(dataset, root).graph;
 
 export function readGraphState(dataset: string, root = BUILDER_ROOT): { graph: Graph; sha256: string | null; missingStore: boolean; splitBrain: boolean; artifacts: string[]; warning?: string } {
-  const stored = readStored(dataset, root);
+  const stored = latestStored(dataset, root);
   if (!stored.missingStore) return { graph: stored.graph, sha256: stored.sha256, missingStore: false, splitBrain: false, artifacts: [] };
   const paths = storePaths(dataset, root);
   const artifacts = [paths.sequence, paths.report, path.join(paths.dir, 'authority.json')].filter(f => fs.existsSync(f));
@@ -143,6 +142,17 @@ function readStored(dataset: string, root: string, locked = false): Stored {
   const format = String((stored.graph as { format?: unknown }).format);
   if (stored.graph.dataset === dataset && format === GRAPH_FORMAT_V1) refuseV1(paths.graph, dataset);
   if (stored.graph.dataset !== dataset || format !== GRAPH_FORMAT) throw new Error(`${paths.graph} is not a ${GRAPH_FORMAT} document of ${dataset}`);
+  return stored;
+}
+
+const latest = new Map<string, { stamp: string; text: string; stored: Stored }>();
+function latestStored(dataset: string, root: string): Stored {
+  const paths = storePaths(dataset, root), stamp = [paths.graph, paths.notes, paths.renumber].map(fileStamp).join(), was = latest.get(paths.graph);
+  if (was?.stamp === stamp) return was.stored;
+  const read = readStored(dataset, root);
+  if (read.missingStore) return read;
+  const text = JSON.stringify(read.graph), stored = was?.text === text ? { ...read, graph: was.stored.graph } : read;
+  latest.set(paths.graph, { stamp: [paths.graph, paths.notes, paths.renumber].map(fileStamp).join() === stamp ? stamp : '', text, stored });
   return stored;
 }
 
@@ -530,7 +540,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     const floor = projectRevisionFloor(dataset, root);
     const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && receiptRecordAt(paths.history, stored.rev)?.['reserved'] !== true;
     if (options.onlyBelowFloor && stored.rev >= floor.rev) return stored;
-    const next = make(stored);
+    const next = { ...make(stored) };
     preserveIntent(stored, next, record['replaceIntent'] === true);
     const baseline = stored.audit?.since !== undefined ? stored.audit : undefined;
     if (baseline && differ(next.audit, baseline)) refuse('AUDIT_BASELINE_FIXED', `the audit baseline of ${dataset} is revision ${baseline.since} and never changes`);
@@ -599,7 +609,8 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
       fs.rmSync(paths.renumber, { force: true });
       throw error;
     }
-    return renumbered ? Object.assign(next, { renumbered }) : next;
+    latest.set(paths.graph, { stamp: '', text: JSON.stringify(next), stored: { graph: next, split, write, notes: null, sha256: sha256(storedText) } });
+    return renumbered ? { ...next, renumbered } : next;
   });
 }
 

@@ -112,8 +112,9 @@ export interface Sample {
 export const sameSample = (a: Sample, b: Sample): boolean => a === b || (a.key === b.key && (a.params === b.params
   || (Object.keys(a.params).length === Object.keys(b.params).length && Object.entries(a.params).every(([k, v]) => k in b.params && String(b.params[k]) === String(v)))));
 export const modelsAt = <T extends { sample: Sample }>(models: readonly T[], samples: Iterable<Sample>): T[] => {
-  const asked = [...samples];
-  return models.filter(m => asked.some(s => sameSample(s, m.sample)));
+  const asked = new Set(samples), byKey = new Map<string, Sample[]>();
+  for (const sample of asked) pushTo(byKey, sample.key, sample);
+  return models.filter(({ sample }) => asked.has(sample) || byKey.get(sample.key)?.some(s => sameSample(s, sample)));
 };
 
 interface FamilyReference {
@@ -166,7 +167,6 @@ export interface Project {
   connections: Connection[];
   connectionsOf: Map<string, Connection[]>
   contentHash: string;
-  nonMatrixContentHash?: string;
   directionalHash?: string;
   references: Map<string, FamilyReference>;
   omitted: Set<string>
@@ -354,7 +354,6 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   if (known && known.stamp === stamp) return known.project;
 
   const contentHash = hashFiles(files);
-  const nonMatrixContentHash = hashFiles(files.filter(f => f !== matrixFile));
   const manifest = readJson(manifestFile);
   const parts: Json[] = Object.values(rec(manifest)).flatMap(v => arr(v, 'parts') as Json[]);
   const geometries = rec(readOptionalJson(bboxFile), 'geometries');
@@ -428,7 +427,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(partnerModel(root, id).dataset, root));
   const checkSamples = checkSamplesOf(space, samples, references);
-  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, nonMatrixContentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }

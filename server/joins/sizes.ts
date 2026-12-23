@@ -8,7 +8,7 @@ import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
 import { BitBuilder, type PartSet, type PartTable } from './part_set.ts';
 import { type Project, paramsKey, registryRow, resizedSeat, rowFolder, type Sample, type Seat, withSceneAssetSeats } from './project.ts';
 import { type GraphModel, buildModel } from './resolve.ts';
-import { into } from './util.ts';
+import { into, memoWeak, sha256 } from './util.ts';
 import { round } from './vec.ts';
 
 type Shifts = NonNullable<Guide['sizes']>['shifts'];
@@ -35,6 +35,7 @@ export function atSize(project: Project, recipe: SizeRecipe, build: Sample, size
   return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), stored: true, reference: build });
 }
 
+const sizedSamples = new WeakMap<Sample, Map<string, Sample>>();
 export class Sizes {
   readonly grid: Record<string, number[]> = {};
   readonly shifts: Shifts = [];
@@ -45,6 +46,7 @@ export class Sizes {
   static of({ project, graph, samples, problems }: GraphModel): Sizes | null {
     const recipe = readSizeRecipe(project), sizes = new Sizes(), keyOf = ({ code, join }: Problem): string => `${code}|${join ?? ''}`, known = new Set([...problems, ...samples.flatMap(sm => sm.problems)].map(keyOf));
     if (!recipe) return null;
+    const text = sha256(JSON.stringify(recipe));
     for (const { sample } of samples) {
       const family = recipe.families[String(sample.params[recipe.axis])], dims = Object.keys(family?.size ?? {});
       if (!family || !sample.stored || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) continue;
@@ -53,7 +55,7 @@ export class Sizes {
         sizes.grid[dim] = offered.length ? offered : [family.size[dim] as number];
       }
       const all = dims.reduce<Record<string, number>[]>((list, dim) => list.flatMap(size => (sizes.grid[dim] as number[]).map(value => ({ ...size, [dim]: value }))), [{}]);
-      const model = buildModel(project, graph, [sample, ...all.map(size => atSize(project, recipe, sample, size))]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
+      const model = buildModel(project, graph, [sample, ...all.map(size => into(memoWeak(sizedSamples, sample, () => new Map<string, Sample>()), `${text}${JSON.stringify(size)}`, () => atSize(project, recipe, sample, size)))]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
       for (const { problem, at: size } of [...model.problems.map(problem => ({ problem, at: sample.label })), ...model.samples.flatMap(sm => sm.problems.map(problem => ({ problem, at: sm.sample.label })))]) if (!problem.warning && !known.has(keyOf(problem))) { known.add(keyOf(problem)); sizes.problems.push({ ...problem, sample: size }); }
       for (const { key, join } of model.steps) {
         const odd = own?.samples[0]?.states.get(key)?.active ? undefined : at.find(({ samples: [sm] }) => sm?.states.get(key)?.active)?.samples[0];

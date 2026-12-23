@@ -6,6 +6,7 @@ import type { PartSet } from './part_set.ts';
 import { familyLabel, modelsAt } from './project.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import { pushTo } from './util.ts';
+import { continuesNothing } from './views.ts';
 
 interface Found { errors: Problem[]; warnings: Problem[] }
 const EMPTY = 'the reader would look at empty space';
@@ -73,7 +74,7 @@ export function continuationProblems(graph: Graph, rows: readonly ContinuedRow[]
   const errors: Problem[] = [], warnings: Problem[] = [], told = new Set<string>();
   rows.forEach((row, i) => {
     const text = presentationOf(graph, row.join), before = rows[i - 1], prior = before?.join;
-    if (!text.continues || told.has(row.join)) return;
+    if (!text.continues || told.has(row.join) || continuesNothing(graph, row.join, text.continues)) return;
     told.add(row.join);
     if (!row.follows || prior !== text.continues || before?.stage !== row.stage) {
       errors.push({ code: 'NARRATION_CONTINUATION_INVALID', join: row.join, message: `${row.join} continues ${text.continues}, which must be the join emitted just before it in its chapter${prior ? ` (it follows ${prior})` : ''}` });

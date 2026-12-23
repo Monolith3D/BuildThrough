@@ -10,7 +10,7 @@ import { emptyGraph, normalizeCamera, normalizeJoin } from '../../server/joins/m
 import type { Graph, Problem } from '../../server/joins/model.ts';
 import { at, got, must, numAt } from '../../server/checked.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
+import { buildModel, resolveSelector } from '../../server/joins/resolve.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 
@@ -24,11 +24,13 @@ function occurrence(p: Part): Occurrence {
 }
 const CORNERS: Vec3[] = [[0, 0, 150], [400, 0, 150], [0, 400, 150], [400, 400, 150]];
 function design(): Project {
-  const parts: Part[] = CORNERS.flatMap((c, i) => [
+  return projectOf(CORNERS.flatMap((c, i) => [
     { id: `upright${i}`, name: 'upright', at: c, size: [20, 20, 300] as Vec3 },
     ...[0, 1, 2].map(k => ({ id: `outside${i}_${k}`, name: 'nut', at: [c[0] + 8, c[1], 40 + k * 60] as Vec3, size: [4, 6, 10] as Vec3 })),
     ...[0, 1].map(k => ({ id: `next${i}_${k}`, name: 'nut', at: [c[0], c[1] + 8, 60 + k * 80] as Vec3, size: [6, 4, 10] as Vec3 })),
-  ]);
+  ]));
+}
+function projectOf(parts: Part[]): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
   return { dataset: 'origin', projectId: 'origin', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
@@ -101,4 +103,23 @@ test('a camera focus takes no instances, so origin on it is a shape refusal', ()
 test('an origin that started no instance anywhere is refused as an empty choice', () => {
   const model = build(uprights(i => ({ result: 'outside', origin: { occ: [`upright${i}`] } })).map(j => j['id'] === 'next3' ? { ...j, base: { result: 'outside', origin: { occ: ['next3_0'] } } } : j));
   assert.ok(model.problems.some(p => p.code === 'FILTER_EMPTY' && p.join === 'next3'), errorCodes(model).join(','));
+});
+
+test('a selector names the same parts for a join that takes them as for a read that lists them', () => {
+  const { graph, problems } = graphOf([
+    { id: 'pair', chapter: 'Rails', base: { part: { name: 'rail' } }, inputs: [0, 1].map(i => ({ carrier: { occ: [`rail${i}`] }, stack: [{ occ: [`clip${i}`] }], how: { kind: 'stack', dir: '-z', distance: 40 } })) },
+    { id: 'long', chapter: 'Rails', base: { result: 'pair', origin: { name: 'rail', along: 'x' } }, inputs: [{ part: { occ: ['cap'] }, how: { kind: 'place', dir: '-z', distance: 40 } }] },
+    { id: 'pressed', chapter: 'Rails', base: { result: 'pair', origin: { name: 'rail', in: 'Frame', along: 'y', seatedIn: { name: 'cap' } } }, inputs: [{ part: { occ: ['foot'] }, how: { kind: 'place', dir: '-z', distance: 40 } }] },
+  ]);
+  assert.deepEqual(problems, []);
+  const model = buildModel(projectOf([
+    { id: 'rail0', name: 'rail', at: [0, 0, 0], size: [300, 20, 20] }, { id: 'rail1', name: 'rail', at: [0, 300, 0], size: [20, 300, 20] },
+    { id: 'clip0', name: 'clip', at: [100, 0, 12], size: [6, 6, 4] }, { id: 'clip1', name: 'clip', at: [0, 300, 12], size: [6, 6, 4] },
+    { id: 'cap', name: 'cap', at: [0, 0, 15], size: [20, 20, 10] }, { id: 'foot', name: 'foot', at: [0, 200, 15], size: [20, 20, 10] },
+  ]), graph), sample = at(model.samples, 0);
+  for (const [join, listed] of [['long', ['rail0']], ['pressed', []]] as const) {
+    const { base } = must(graph.joins.find(j => j.id === join), join), origin = must(base && 'origin' in base ? base.origin : undefined, 'origin');
+    assert.deepEqual(resolveSelector(model.project, graph, sample.sample, origin), listed, `${join} read`);
+    assert.deepEqual(got(sample.nodes, join).instances.flatMap(inst => inst.origin), listed, `${join} taken`);
+  }
 });

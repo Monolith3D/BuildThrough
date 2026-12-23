@@ -38,7 +38,7 @@ const dataset = str('Dataset id');
 const expectedRev = num('Graph rev (stale refused)');
 const reason = str('Physical or presentation intent');
 const replaceIntent = bool('Replace protected intent');
-const scope = str('Check scope', { enum: ['scoped', 'full'], default: 'scoped' });
+const scope = str('With propose: full checks every join, not only what it changes', { enum: ['full'] });
 const editExpectedRev = num('Rev guard: graph rev, facts rev (deflection), or facts omissionsRev (omission)');
 const config = desc('Params, sample, family, or list (default: evaluated samples)');
 const readConfig = desc('One config: sample, params, or family (default first)');
@@ -138,7 +138,7 @@ const TOOLS: ToolSpec[] = [
   }, ['dataset'], [...rules('op', GEOMETRY_OPS, { distance: ['op', 'a', 'b'], obstruction: ['op'], section: ['op'], 'free-directions': ['op'], 'geometry-status': ['op'] }, ['op', 'part']), { required: ['queries'] }]),
   toolSpec('joins_edit', false,
     'Mutate graph, declarations, revisions, or cache (affectedStages, staleCameras, stageContinuity, lint). move links after join or "rest" (bare inspect moved after a join joins it). declare-deflection uses facts rev, declare-omission uses omissionsRev. evaluate needs JOINS_PARAMETRIC_ROOT, 6 GB.', {
-    op: str('Mutation op', { enum: [...EDIT_OPS] }), dataset, expectedRev: editExpectedRev, reason, replaceIntent, scope, join,
+    op: str('Mutation op', { enum: [...EDIT_OPS] }), dataset, expectedRev: editExpectedRev, reason, replaceIntent, join,
     id: str('Join id'), set: obj('edit patch (null removes)'), after: str('move target id or "rest"'), ops: arr('batch ops', OBJ_ITEM),
     name: str('Var, position, or acceptance name'),
     type: str('set-var type', { enum: ['distance', 'spread', 'view', 'zoom', 'ground', 'spacing', 'plane', 'angle', 'direction'] }),
@@ -160,7 +160,7 @@ const TOOLS: ToolSpec[] = [
   toolSpec('joins_presentation', false,
     'Edit presentation after motion settles (returns affectedCameras). set-camera uses gizmo views (free quaternions refused, unset carries prior, rested keeps ground up, hand keeps insertion level). batch runs presentation ops only.', {
     op: str('Presentation op or batch', { enum: [...PRESENTATION_OPS, 'batch'] }),
-    dataset, expectedRev, reason, scope, id: str('Join id'), replaceIntent,
+    dataset, expectedRev, reason, id: str('Join id'), replaceIntent,
     camera: nullable('object', '{view,cover?,zoom?,focus?,projection?,heads?}', undefined, { properties: { projection: { type: 'string', enum: ['orthographic', 'perspective'] } } }),
     title: nullable('string', 'First step title'), heads: nullable('array', 'Later arrival titles', STR_ITEM),
     classes: nullable('array', 'Other class titles', STR_ITEM), copies: nullable('string', 'Remaining-copies title'), body: nullable('string', 'Step body'),
@@ -198,8 +198,8 @@ const TOOLS: ToolSpec[] = [
     tint: bool('false for real materials'), appearance: bool('true for untinted materials'), cover: bool('true renders chapter cover'),
   }, ['dataset']),
   toolSpec('joins_build', false,
-    `Compile graph to ${SEQUENCE_DOCUMENT} (auto-adopts first build, proof/gate scoped). storeOnly:true writes store copy only.`, {
-    dataset, scope,
+    `Compile graph to ${SEQUENCE_DOCUMENT} (auto-adopts first build). storeOnly:true writes store copy only.`, {
+    dataset,
     expectedRev: num('Graph rev (ignored when storeOnly:true)'),
     storeOnly: bool('Store copy only'), arrivals: bool('storeOnly:true: false skips arrival lint'),
   }, ['dataset'], [

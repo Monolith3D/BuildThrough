@@ -1,9 +1,10 @@
 import { benchInspection, isRest, restJoinOf, type Graph, type Problem } from './model.ts';
 import type { Arrival, GraphModel, Instance, SampleModel } from './resolve.ts';
-import { playedArrivals, stepAdmission, type GuideStep } from './guide.ts';
-import { instanceKey, windowKey } from './repeat.ts';
+import { playedArrivals, stepAdmission, type GuideStep, type StepState } from './guide.ts';
+import type { Project } from './project.ts';
+import { instanceKey, windowKey, type Copies } from './repeat.ts';
 import { readReceipts } from './history.ts';
-import { into, isStandIn, occName, pushTo as pushMap, toolOf } from './util.ts';
+import { into, isStandIn, memoWeak, occName, pushTo as pushMap, sha256, toolOf } from './util.ts';
 import type { Operation } from './operations.ts';
 import { BitBuilder, EMPTY_SPAN, occTable, PartSet, spanFrom, spanHasId, spanOutside, spansOverlap, spanWord, type BitSpan } from './part_set.ts';
 
@@ -143,9 +144,20 @@ const collectDue = (plan: readonly BeatPlan[], k: number): string[] => {
   return due;
 };
 
+const setIds = new WeakMap<object, number>(), setTexts = new WeakMap<Project, Map<string, number>>(), stateTexts = new WeakMap<StepState, string>(), playTexts = new WeakMap<object, string>();
+const idOf = (project: Project, of: Iterable<string> | undefined): number => of ? memoWeak(setIds, of, () => { const texts = memoWeak(setTexts, project, () => new Map<string, number>()); return into(texts, of instanceof PartSet ? of.text : [...of].sort().join(), () => texts.size + 1); }) : 0;
+const movesText = (ops: readonly Operation[]): string => ops.map(op => `${op.copy ? 'c' : ''}${op.instance},${op.kind},${op.input},${op.order},${op.sub},${op.movers.join('+')}`).join(';');
+export const stateText = (project: Project, state: StepState | undefined): string => state ? memoWeak(stateTexts, state, () => sha256([
+  ...[state.start, state.finish, state.away, state.hiddenInstalled, ...state.beats, ...state.plan.map(beat => beat.workingSet)].map(of => idOf(project, of)), state.active, state.bench, state.played?.id, state.finished.map(i => i.id), JSON.stringify(state.represented),
+  state.plan.map(beat => `${beat.continues}${beat.moves.map(({ ops }) => movesText(ops)).join('/')}`).join('|'),
+].join('\n'))) : '';
+interface CheckedBuild { shape: string; copies: Copies; benched: string; states: readonly string[]; plays: string; shown: string; owner: SampleModel['owner']; violations: Violation[]; information: Violation[] }
+const checkedBuilds = new WeakMap<Project, Map<string, CheckedBuild>>();
+const sameBuild = (a: CheckedBuild, b: CheckedBuild): boolean => a.shape === b.shape && a.copies === b.copies && a.benched === b.benched && a.plays === b.plays && a.shown === b.shown && a.states.length === b.states.length && a.states.every((text, i) => text === b.states[i])
+  && (a.owner === b.owner || (a.owner.size === b.owner.size && [...a.owner].every(([id, { join }]) => b.owner.get(id)?.join === join)));
+
 export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'violations' | 'information'> {
-  const violations: Violation[] = [];
-  const information: Violation[] = [];
+  let violations: Violation[] = [], information: Violation[] = [];
   const walk = model.walk;
   const steps = model.steps;
   const name = (p: string): string => occName(model.project, p);
@@ -735,8 +747,22 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
     }
   }
 
-  for (let i = 0; i < stored.length; i++) checkSample(stored[i] as SampleModel);
-  return { violations, information };
+  const all = { violations, information }, known = memoWeak(checkedBuilds, model.project, () => new Map<string, CheckedBuild>());
+  const everywhere = `${!!rest}|${walk.map(id => arrivesSomewhere(id) ? 1 : 0).join('')}|${steps.map(({ key, stage, cls, kind }) => `${key},${stage},${cls},${kind}`).join(';')}`;
+  for (const sm of stored) {
+    const shown = `${sm.sample.label}|${stepAdmitted.map(on => on?.has(sm.sample.key) ? 1 : 0).join('')}|${everywhere}`;
+    const now: CheckedBuild = { shape: sm.shape ?? '', copies: sm.copies, benched: [...sm.frames].flatMap(([id, { kind }]) => kind === 'bench' ? [id] : []).join(), states: steps.map(step => stateText(model.project, sm.states.get(step.key))), plays: [...sm.playback?.plays.values() ?? []].map(({ play }) => memoWeak(playTexts, play, () => sha256(movesText(play.list)))).join(), shown, owner: sm.owner, violations: [], information: [] };
+    const was = sm.shape ? known.get(sm.sample.key) : undefined;
+    if (was && sameBuild(was, now)) Object.assign(now, { violations: was.violations, information: was.information });
+    else {
+      ({ violations, information } = now);
+      checkSample(sm);
+    }
+    if (sm.shape) known.set(sm.sample.key, now);
+    for (const own of now.violations) all.violations.push(own);
+    for (const own of now.information) all.information.push(own);
+  }
+  return all;
 }
 
 export function checkInvariants(model: GraphModel, graph: Graph = model.graph, options: InvariantOptions = {}, own = modelInvariants(model)): InvariantReport {

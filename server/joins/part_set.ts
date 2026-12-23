@@ -311,11 +311,15 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
     return parts.every((part, i) => !i || (parts[i - 1] as string) < part) ? parts : parts.sort();
   }
   toJSON(): Record<string, never> { return {}; }
+  get text(): string { return `${this.#base}:${this.#bits.join()}`; }
   *entries(): SetIterator<[string, string]> { for (const part of this.values()) yield [part, part]; }
   forEach(each: (value: string, key: string, set: ReadonlySet<string>) => void, self?: unknown): void {
     for (const part of this.values()) each.call(self, part, part, this);
   }
 }
+
+export const setText = (set: ReadonlySet<string>): string => set instanceof PartSet ? set.text : [...set].sort().join();
+export const covers = (part: ReadonlySet<string>, by: ReadonlySet<string>, more: ReadonlySet<string> | undefined): boolean => part instanceof PartSet && by instanceof PartSet && part.table === by.table && (!more || (more instanceof PartSet && more.table === part.table)) && !spanOutside(part, by, more);
 
 export class BitBuilder implements BitSpan {
   readonly table: PartTable; #words: Uint32Array; #hi = 0; #size = 0;
