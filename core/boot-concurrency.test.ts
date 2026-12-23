@@ -56,7 +56,6 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     registerSceneGenerator:(g:{id:string;phase:string;applies:(d:Record<string,unknown>)=>boolean;load:()=>Promise<void>;sync:()=>{registryChanged:boolean};dispose:()=>void})=>{registeredScenes.set(g.id,g);},
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
-    setSmartObjectMaterialHooks(){},joinOrCollectMaterials(){},leaveMaterialBuckets(){},
     runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
     readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
@@ -67,7 +66,7 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},sourceProjectOf:(row:{project?:string}|null)=>row?.project,buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
     loadPartNames:note('names'),loadBuilderCopy:note('copy'),centerCells:note('center'),
-    openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),collectMaterials:note('collect'),loadLook:note('look'),
+    openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),loadLook:note('look'),
     applyMaterials:note('materials'),setupLight:note('light')
   };
   const boot=runInNewContext(executable,dependencies) as BootUnderTest;
@@ -90,7 +89,7 @@ for(const first of ['documents','mesh']) test('independent project reads overlap
   assert.equal(f.ST.MANIFEST,f.manifest);
   assert.equal(f.events.filter(event=>event.startsWith('asset:')).length,1);
   assert.deepEqual(f.events.filter(event=>!event.startsWith('fetch:')&&!event.startsWith('asset:')),
-    ['mesh-library','build','sections','hardware','gantry','names','project','copy','center','faces','collect','look','materials','fit','light','guide']);
+    ['mesh-library','build','sections','hardware','gantry','names','project','copy','center','faces','look','materials','fit','light','guide']);
 });
 
 test('generated assets overlap but all settle before anything reads them',async()=>{
@@ -172,5 +171,5 @@ for(const stage of ['documents','assets','narration'] as const) test('a project 
     assert.deepEqual(after,[],'nothing is built for the stale load');
   }
   if(stage==='narration') assert.ok(!after.includes('build'),'no shared scene of the stale load is built');
-  assert.ok(!after.includes('names')&&!after.includes('collect')&&!after.includes('guide'),'no consumer runs for the stale load');
+  assert.ok(!after.includes('names')&&!after.includes('guide'),'no consumer runs for the stale load');
 });

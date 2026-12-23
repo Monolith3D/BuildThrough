@@ -7,37 +7,35 @@ globalThis.location=({search:'',pathname:'/builder.html'}) as Location;
 const THREE=await import('three');
 const { ST }=await import('./state.js');
 const { setModel }=await import('./state-model.js');
+const { setSettings }=await import('./state-settings.js');
 const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.js');
 const { environmentTintKey, normalizeLightSettings }=await import('./environment.js');
 const { meshOpacity }=await import('./util.js');
-const { collectMaterials }=await import('./materials.js');
 const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.js');
-type Bucket=import('./materials.js').MaterialBucket;
 
 function fixture(opacity:number){
   const shape=new THREE.Shape().moveTo(0,0).lineTo(10,0).lineTo(10,10).lineTo(0,10).closePath();
   const hole=new THREE.Path().absarc(5,5,1,0,Math.PI*2,true);
   shape.holes.push(hole);
   const geometry=new THREE.ExtrudeGeometry(shape,{depth:0.1,bevelEnabled:false,curveSegments:24});
-  const material=new THREE.MeshStandardMaterial({side:THREE.FrontSide});
+  const material=new THREE.MeshStandardMaterial({name:'Sheet',side:THREE.FrontSide});
   const mesh=new THREE.Mesh(geometry,material);
-  const cur={color:[1,1,1],metal:0.1,rough:0.3,opacity};
-  const bucket={cur,mats:[material]} as Bucket;
+  setModel('registry',new Map());
   ST.scene=new THREE.Scene(); ST.pivot=new THREE.Group(); ST.pivot.add(mesh);
-  setModel('matBuckets',[bucket]);
-  applyMaterials();
-  return {mesh,material,bucket,geometry};
+  const look=(clear:number)=>{ setSettings('MATERIAL_REFERENCE_DOC',{version:2,mats:{'n:sheet':{color:[1,1,1],metal:0.1,rough:0.3,opacity:clear}}}); applyMaterials(); };
+  look(opacity);
+  return {mesh,material,look,geometry};
 }
 
 test('the actual Builder material mapping makes a clear sheet and its hole legible without changing the look',()=>{
-  const {mesh,material,bucket,geometry}=fixture(0.05);
+  const {mesh,material,geometry}=fixture(0.05);
   assert.equal(material.opacity,CLEAR_OPACITY_FLOOR);
   assert.equal(material.userData.baseOpacity,CLEAR_OPACITY_FLOOR);
   assert.equal(material.side,THREE.DoubleSide);
   assert.equal(material.transparent,true);
   assert.equal(material.depthWrite,false);
   assert.ok(material.color.b>material.color.r,'clear material receives a cool tint');
-  assert.deepEqual(bucket.cur,{color:[1,1,1],metal:0.1,rough:0.3,opacity:0.05});
+  assert.deepEqual([material.metalness,material.roughness],[0.1,0.3]);
   assert.equal(mesh.geometry,geometry);
   const edges=mesh.children[0] as import('three').LineSegments<import('three').EdgesGeometry,import('three').LineBasicMaterial>;
   assert.ok(edges?.isLineSegments);
@@ -58,16 +56,11 @@ test('the actual Builder material mapping makes a clear sheet and its hole legib
   assert.deepEqual(material.userData.baseColor,tint,'highlight restores the displayed tint');
 });
 
-test('a clear part keeps its tint however often the materials are gathered, also after it was away and as a copy',()=>{
+test('a clear part keeps its tint however often it is dressed, also as a copy',()=>{
   const {mesh}=fixture(1),material=new THREE.MeshStandardMaterial({color:0xcce6ff,opacity:0.1});
   mesh.material=material;
-  setModel('matBuckets',[]);
-  const drawn=(of=material):number[]=>{ collectMaterials(); applyMaterials(); return [...of.color.toArray(),of.opacity]; }, first=drawn();
+  const drawn=(of=material):number[]=>{ applyMaterials(); return [...of.color.toArray(),of.opacity]; }, first=drawn();
   assert.deepEqual([drawn(),drawn()],[first,first]);
-  mesh.removeFromParent();
-  collectMaterials();
-  ST.pivot.add(mesh);
-  assert.deepEqual(drawn(),first,'it was away while they were gathered');
   mesh.material=material.clone();
   assert.deepEqual(drawn(mesh.material),first,'a copy starts from the same colour');
 });
@@ -118,11 +111,10 @@ test('edges follow replacement geometry, reuse shared reference geometry and dis
 });
 
 test('translucent opacity above the floor is retained and returning to opaque removes the overlay',()=>{
-  const {mesh,material,bucket}=fixture(0.55);
+  const {mesh,material,look}=fixture(0.55);
   assert.equal(material.opacity,0.55);
   assert.equal(mesh.children.length,1);
-  bucket.cur.opacity=1;
-  applyMaterials();
+  look(1);
   assert.equal(material.side,THREE.FrontSide);
   assert.equal(mesh.children.length,0);
   assert.deepEqual(material.color.toArray(),[1,1,1]);

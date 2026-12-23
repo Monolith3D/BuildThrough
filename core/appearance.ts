@@ -1,20 +1,15 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { LOOK_STATE, ST, beginLookLoad, setLook } from './state.js';
-import { MODEL_STATE } from './state-model.js';
+import { ST, beginLookLoad, setLook } from './state.js';
 import { PROJECT_STATE } from './state-project.js';
 import { SETTINGS_STATE, setSettings } from './state-settings.js';
 import { at } from './checked.js';
 import { runtimeResourceURL } from './data-transport.js';
-import { readableTransparentMaterial, syncTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
-import { materialSigFromName } from './material-identity.js';
-import { clone, geometryKeyOfEntry } from './util.js';
 import { errorMessage, fetchApiOrStaticDoc } from './doc-loader.js';
-import { checkRecordEntries, childPath, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord, requireStringMap } from './doc-check.js';
-import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, BUILDER_LOOK_VERSION, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.js';
-import type { MaterialBucket, MaterialValues } from './materials.js';
-import type { LoadedProject } from './build-projects.js';
+import { checkRecordEntries, childPath, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord } from './doc-check.js';
+import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.js';
+import { dress, type MaterialValues } from './materials.js';
 import type { BuilderMaterial } from '../types/studio-three-userdata.js';
 import { leaseOf } from './state-lease.js';
 
@@ -30,12 +25,8 @@ export interface LookDocument {
   exposure?: number;
   env?: number;
   mats?: Record<string, Partial<MaterialValues>>;
-  materialNames?: Record<string, string>;
   light?: AppearanceLightSettings;
-  lightV?: number;
-  matV?: number;
 }
-export type MaterialReferenceDocument = LookDocument;
 const _hlTint: HighlightRGB = [0, 0, 0], _ldir = new THREE.Vector3();
 export const LIGHT0 = { ...DEFAULT_LIGHT_SETTINGS, az: 325, el: 40, shadow: 0.30, blur: 4 };
 const GLOBAL_LOOK_DATASET = '_global';
@@ -213,43 +204,10 @@ export function applyLight() {
   ST.scene.environmentRotation.setFromQuaternion(ST._envQ);
 }
 
-export function authoredAppearance({ registry, geometryAppearances }: Pick<LoadedProject, 'registry' | 'geometryAppearances'>, key: string, sig: string, legacySigs: string[] = []) {
-  const rec = geometryAppearances[geometryKeyOfEntry(registry.get(key), key)];
-  const slots = rec?.slots && typeof rec.slots === 'object' ? rec.slots : null;
-  if (!slots) return '';
-  for (const candidate of [sig, ...legacySigs]) if (candidate && slots[candidate]) return slots[candidate];
-  return '';
-}
-
-export function applyMaterials() {
-  MODEL_STATE.matBuckets.forEach((b: MaterialBucket) => {
-    b.mats.forEach((m: BuilderMaterial<THREE.MeshStandardMaterial>) => writeBucketValues(b, m));
-  });
-  ST.pivot.traverse(object => {
-    if (object instanceof THREE.Mesh) syncTransparentEdges(object as THREE.Mesh);
-  });
+export function applyMaterials(): void {
+  dress([ST.pivot]);
   ST.scene.environmentIntensity = ST.envIntensity;
   invalidate();
-}
-
-export function asLoaded(m: BuilderMaterial<THREE.MeshStandardMaterial>): MaterialValues {
-  const { r, g, b } = m.color;
-  return m.userData.asLoaded ??= { color: [r, g, b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 };
-}
-
-export function writeBucketValues(b: MaterialBucket, m: BuilderMaterial<THREE.MeshStandardMaterial>) {
-  asLoaded(m);
-  const op = b.cur.opacity == null ? 1 : b.cur.opacity;
-  m.color.setRGB(at(b.cur.color, 0), at(b.cur.color, 1), at(b.cur.color, 2));
-  m.metalness = b.cur.metal;
-  m.roughness = b.cur.rough;
-  m.opacity = op;
-  m.transparent = op < 0.999;
-  m.depthWrite = op >= 0.999;
-  readableTransparentMaterial(m);
-  m.userData.baseColor = [m.color.r, m.color.g, m.color.b];
-  m.userData.baseOpacity = m.opacity;
-  m.needsUpdate = true;
 }
 
 export function selEmissive() {
@@ -284,81 +242,15 @@ export function setPartHighlight(material: BuilderMaterial<THREE.MeshStandardMat
   data.hlTint = k;
 }
 
-function migrateLookDocMats(j: LookDocument): Record<string, Partial<MaterialValues>> {
-  if (!j?.mats || typeof j.mats !== 'object') return {};
-  if (Number(j.matV) >= 7) return j.mats;
-  const next: Record<string, Partial<MaterialValues>> = {}, collisions: string[] = [];
-  for (const [sig, values] of Object.entries(j.mats)) {
-    const text = String(sig || '');
-    const ns = text.startsWith('n:') ? materialSigFromName(text.slice(2)) || text : text;
-    if (next[ns] && ns !== sig) collisions.push(ns);
-    next[ns] = values;
-  }
-  if (collisions.length) console.info('[builder] migrated look material key collisions:', [...new Set(collisions)]);
-  j.mats = next;
-  j.matV = 7;
-  return next;
+function applyLookLighting(own: LookDocument) {
+  const library = SETTINGS_STATE.MATERIAL_REFERENCE_DOC, { exposure, env, light } = library?.light ? library : own;
+  if (typeof exposure === 'number') ST.renderer.toneMappingExposure = exposure;
+  if (typeof env === 'number') ST.envIntensity = env;
+  if (light) Object.assign(ST.L, normalizeLightSettings({ ...light }));
 }
 
-function applyLookMaterials(j: LookDocument) {
-  const mats = migrateLookDocMats(j);
-  const references = SETTINGS_STATE.MATERIAL_REFERENCES || {};
-  if (mats && Number(j.matV) >= 7) MODEL_STATE.matBuckets.forEach((b: MaterialBucket) => {
-    if (mats[b.sig] && !references[b.sig]) b.cur = Object.assign(clone(b.def), mats[b.sig]);
-  });
-}
-
-function applyLookLighting(doc: LookDocument) {
-  const global = SETTINGS_STATE.MATERIAL_REFERENCE_DOC;
-  const j = global && Number(global.lightV) >= 9 && global.light ? global : doc;
-  if (!j || Number(j.lightV) < 4) return;
-  if (Number(j.lightV) >= 9) {
-    if (typeof j.exposure === 'number') ST.renderer.toneMappingExposure = j.exposure;
-    if (typeof j.env === 'number') ST.envIntensity = j.env;
-    if (j.light && typeof j.light === 'object') {
-      Object.assign(ST.L, normalizeLightSettings({ ...j.light }));
-      normalizeLightSettings(ST.L);
-    }
-    return;
-  }
-  ST.renderer.toneMappingExposure = BUILDER_LOOK_PROFILE.exposure;
-  ST.envIntensity = BUILDER_LOOK_PROFILE.environment;
-  Object.assign(ST.L, LIGHT0);
-}
-
-function materialReferenceValues(base: MaterialValues, ref: Partial<MaterialValues> | null | undefined): MaterialValues {
-  const next: MaterialValues = clone(base);
-  if (!ref || typeof ref !== 'object') return next;
-  if (Array.isArray(ref.color) && ref.color.length === 3 && ref.color.every(Number.isFinite)) next.color = ref.color.slice();
-  for (const key of ['metal', 'rough', 'opacity'] as const) {
-    const v = ref[key];
-    if (typeof v === 'number' && Number.isFinite(v)) next[key] = v;
-  }
-  return next;
-}
-
-export function applyMaterialReferences(doc: MaterialReferenceDocument | null | undefined) {
-  const mats = doc ? migrateLookDocMats(doc) : {};
-  setSettings('MATERIAL_REFERENCES', mats || {});
-  setSettings('MATERIAL_LIBRARY_NAMES', doc?.materialNames && typeof doc.materialNames === 'object' ? { ...doc.materialNames } : {});
-  MODEL_STATE.matBuckets.forEach((b: MaterialBucket) => {
-    b.sourceDef ??= clone(b.def);
-    b.def = materialReferenceValues(b.sourceDef, mats[b.sig]);
-    b.cur = clone(b.def);
-    const label = SETTINGS_STATE.MATERIAL_LIBRARY_NAMES[b.sig];
-    if (label) b.label = label;
-  });
-}
-
-const lookSkeleton = (): LookDocument => ({ version: 2, _rev: 0, exposure: BUILDER_LOOK_PROFILE.exposure, env: BUILDER_LOOK_PROFILE.environment, mats: {}, materialNames: {}, light: {}, lightV: BUILDER_LOOK_VERSION, matV: 7 });
+const plainLook = (): LookDocument => ({ version: 2, exposure: BUILDER_LOOK_PROFILE.exposure, env: BUILDER_LOOK_PROFILE.environment, light: {} });
 const lookDocValid = (doc: unknown): doc is LookDocument => validateLookDocument(doc).length === 0;
-
-export function reapplyLookMaterials() {
-  applyMaterialReferences(SETTINGS_STATE.MATERIAL_REFERENCE_DOC);
-  const doc = LOOK_STATE.LOOKDOC;
-  if (doc?.mats && Number(doc.matV) >= 6) applyLookMaterials(doc);
-  applyMaterials();
-}
 
 export async function loadLook(opts: { requireMaterialReferences?: boolean } = {}) {
   const dataset = PROJECT_STATE.DS, seq = String(dataset?.seq || ''), begun = beginLookLoad(), load = leaseOf(() => begun.current() && dataset === PROJECT_STATE.DS && seq === String(PROJECT_STATE.DS?.seq || ''));
@@ -368,14 +260,11 @@ export async function loadLook(opts: { requireMaterialReferences?: boolean } = {
   });
   const [{ doc }, library] = await Promise.all([read(seq, 'load-look'), read(GLOBAL_LOOK_DATASET, 'Builder material library', lookDocValid)]);
   if (!load.current()) return;
-  const references = lookDocValid(library.doc) ? library.doc : null, look = lookDocValid(doc) ? doc : lookSkeleton();
+  const references = lookDocValid(library.doc) ? library.doc : null, look = lookDocValid(doc) ? doc : plainLook();
   setLook('LOOKDOC', look);
   if (typeof document !== 'undefined') document.documentElement.dataset.materialLibrary = references ? library.source : 'error';
   setSettings('MATERIAL_REFERENCE_DOC', references);
-  applyMaterialReferences(references);
   applyLookLighting(look);
-  if (look.mats && Number(look.matV) >= 6) applyLookMaterials(look);
-  normalizeLightSettings(ST.L);
   ST.L.az = LIGHT0.az;
   ST.L.el = LIGHT0.el;
   ST.L.blur = LIGHT0.blur;
@@ -386,8 +275,7 @@ export function validateLookDocument(doc: unknown): string[] {
   if (!isRecord(doc)) return [problemAt('', 'look must be an object')];
   const problems: string[] = [...requireFiniteNumber(doc.version, 'version')];
   if (doc._rev !== undefined && !(Number.isInteger(doc._rev) && (doc._rev as number) >= 0)) problems.push(problemAt('_rev', 'must be a revision count: a non-negative whole number'));
-  for (const field of ['exposure', 'env', 'lightV', 'matV'] as const) if (doc[field] != null) problems.push(...requireFiniteNumber(doc[field], field));
-  if (doc.materialNames != null) problems.push(...requireStringMap(doc.materialNames, 'materialNames'));
+  for (const field of ['exposure', 'env'] as const) if (doc[field] != null) problems.push(...requireFiniteNumber(doc[field], field));
   if (doc.light != null) problems.push(...checkRecordEntries(doc.light, 'light', requireFiniteNumber));
   if (doc.mats != null) {
     problems.push(...checkRecordEntries(doc.mats, 'mats', (values, path) => {

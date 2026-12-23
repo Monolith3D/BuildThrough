@@ -5,20 +5,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { Quat, Vec } from './guide.js';
-import { at, model, open, pose, thing } from './model.support.ts';
+import { model, open, pose, thing } from './model.support.ts';
 
-const { applyMaterials, writeBucketValues } = await import('./appearance.js');
 const { must } = await import('./checked.js');
 const { copiesStandFor, geometryWindow } = await import('./copies.js');
-const { collectMaterials } = await import('./materials.js');
+const { dress } = await import('./materials.js');
 const { openGuideOfBuild } = await import('./open-guide.js');
 const { showPage } = await import('./page-player.js');
 const { registerContextGenerator } = await import('./project-plugins.js');
-const { ST } = await import('./state.js');
 const { setAuthored } = await import('./state-authored.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
+const { setSettings } = await import('./state-settings.js');
 
 const HOME: Vec = [0, 0, 0], quarter: Quat = [0, 0, 0.707107, 0.707107];
 const drawn = (id = 'more'): THREE.Mesh[] => MODEL_STATE.registry.get('tmpdup|' + id)?.meshes ?? [];
@@ -103,41 +102,38 @@ test('cutting a copy leaves its part whole and keeps what its surface needs', ()
   assert.equal(geometryWindow(source, placement, { min: [1000, 1000, 1000], max: [1001, 1001, 1001] }).getAttribute('position').count, 0);
 });
 
-const finish = (sig: string, color: number[], mats: THREE.Material[]) => ({ sig, def: { color, metal: 0, rough: 0.5 }, cur: { color, metal: 0, rough: 0.5 }, mats, keys: new Set(), label: '', legacySigs: new Set(), sourceSigs: new Set(), materialNames: new Map() }) as unknown as (typeof MODEL_STATE.matBuckets)[number];
+const library = (mats: Record<string, number[]>) => { setSettings('MATERIAL_REFERENCE_DOC', { version: 2, mats: Object.fromEntries(Object.entries(mats).map(([id, color]) => [id, { color }])) }); };
 const paint = ({ material }: THREE.Mesh): string => (material as THREE.MeshStandardMaterial).color.getHexString();
 const oneCopy = { copies: [{ id: 'more', parts: ['a'], copies: 2, offset: [0, 25, 0] as Vec }] };
 
-test('a copy has the finish of its part, also when that finish changes, and leaves it when the next build draws its own', () => {
-  const { a } = model({ a: HOME }), last = finish('n:red', [0.8, 0.1, 0.1], [a.material as THREE.Material]), looks = [finish('n:blue', [0.1, 0.1, 0.8], [a.material as THREE.Material]), last];
-  const apply = () => { looks.forEach(look => { look.mats.forEach(m => { writeBucketValues(look, m); }); }); };
-  setModel('matBuckets', looks);
-  apply();
+test('a copy has the finish of its part, also when the part is lit up just then, and is thrown away when the next build draws its own', () => {
+  const { a } = model({ a: HOME }), own = a.material as THREE.MeshStandardMaterial;
+  own.name = 'Red';
+  library({ 'n:red': [0.8, 0.1, 0.1] });
+  dress([a]);
+  const red = paint(a);
+  own.color.set(0xffffff);
   open([{ id: 'one', shows: ['a', 'tmpdup|more'] }], oneCopy);
   showPage(0, 0);
-  const [red, before] = [paint(a), drawn()];
+  const before = drawn();
   assert.deepEqual(before.map(paint), [red, red]);
-  last.cur.color = [0.2, 0.3, 0.4];
-  apply();
-  assert.ok(paint(a) !== red && before.every(copy => paint(copy) === paint(a)));
   let thrownAway = 0;
   before.forEach(copy => { (copy.material as THREE.Material).addEventListener('dispose', () => { thrownAway++; }); });
   open([{ id: 'one', shows: ['a', 'tmpdup|more'] }], oneCopy);
   showPage(0, 0);
-  assert.deepEqual([thrownAway, before.some(({ parent }) => parent), looks.map(({ mats }) => mats.length)], [2, false, [3, 3]]);
-  setModel('matBuckets', []);
+  assert.deepEqual([thrownAway, before.some(({ parent }) => parent), drawn().length], [2, false, 2]);
 });
 
-test('a copy keeps a finish chosen for the part itself when the model is sorted into finishes again', () => {
+test('a copy has the finish chosen for the part itself', () => {
   const { a } = model({ a: HOME });
   (a.material as THREE.Material).name = 'Steel Raw';
-  setModel('matBuckets', []);
+  library({ 'n:steel-raw': [1, 1, 1], 'n:steel-satin': [0.5, 0.5, 0.5], 'n:black': [0, 0, 0] });
   setModel('MATERIAL_BINDINGS', { 'n:steel-raw': 'n:steel-satin' });
   setAuthored('AUTHORED', { geometryAppearances: { geo_a: { slots: { 'n:steel-raw': 'n:black' } } } } as unknown as Parameters<typeof setAuthored<'AUTHORED'>>[1]);
-  ST.scene = new THREE.Scene();
-  ST.pivot.add(ST.spreadRoot);
   open([{ id: 'one', shows: ['a', 'tmpdup|more'] }], oneCopy);
-  at(0, 0);
-  collectMaterials();
-  applyMaterials();
-  assert.deepEqual(MODEL_STATE.matBuckets.map(({ sig, mats }) => [sig, mats.length]), [['n:black', 3]]);
+  showPage(0, 0);
+  assert.deepEqual(drawn().map(paint), ['000000', '000000']);
+  setModel('MATERIAL_BINDINGS', {});
+  setAuthored('AUTHORED', { geometryAppearances: {} } as unknown as Parameters<typeof setAuthored<'AUTHORED'>>[1]);
+  setSettings('MATERIAL_REFERENCE_DOC', null);
 });

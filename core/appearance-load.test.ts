@@ -8,13 +8,14 @@ globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Locat
 
 const { ST } = await import('./state.js');
 const { LOOK_STATE, setLook } = await import('./state.js');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { PROJECT_STATE, setProject } = await import('./state-project.js');
+const { setModel } = await import('./state-model.js');
 const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');
 const { datasetRow }=await import('./state-doubles.support.ts');
-const { loadLook } = await import('./appearance.js');
+const THREE = await import('three');
+const { applyMaterials, loadLook } = await import('./appearance.js');
 const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.js');
-const { at, must } = await import('./checked.js');
+const { must } = await import('./checked.js');
 
 const eq=(actual: unknown, expected: unknown, msg: string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 
@@ -26,20 +27,25 @@ globalThis.localStorage = ({
   clear(){ ls.clear(); }
 }) as unknown as Storage;
 
+const part=new THREE.Mesh<import('three').BufferGeometry, import('three').MeshStandardMaterial>();
+/** What the part looks like once it is dressed in the look that was read. */
+const worn=()=>{ applyMaterials(); const {color,metalness:metal,roughness:rough,opacity}=part.material; return {color:color.toArray(),metal,rough,opacity}; };
+
 function resetLookState(){
   setProject('DS', datasetRow({seq:'overlay'}));
   ST.renderer={toneMappingExposure:1} as unknown as typeof ST.renderer;
   ST.envIntensity=1;
-  ST.L={warmth:55, harsh:1.1, az:0, el:0, shadow:0.3, blur:4} as unknown as typeof ST.L;   // the legacy warmth/harsh light form
-  setModel('matBuckets', [{sig:'bucket_a', def:{color:[1,1,1], metal:0, rough:1, opacity:1}, cur:{color:[1,1,1], metal:0, rough:1, opacity:1}}] as unknown as typeof MODEL_STATE.matBuckets);
+  ST.L={...DEFAULT_LIGHT_SETTINGS, az:0, el:0, shadow:0.3, blur:4};
+  part.material=new THREE.MeshStandardMaterial({name:'Bucket A', color:new THREE.Color(1,1,1), metalness:0, roughness:1});
+  setModel('registry', new Map());
+  ST.scene=new THREE.Scene(); ST.pivot=new THREE.Group(); ST.pivot.add(part);
 }
 
 function currentLookDoc(exposure: number,env: number,color: number[]){
   return {
     version:2,_rev:1,exposure,env,
-    mats:{bucket_a:{color,metal:0.4,rough:0.5,opacity:1}},
-    light:{...DEFAULT_LIGHT_SETTINGS},
-    lightV:10,matV:7
+    mats:{'n:bucket-a':{color,metal:0.4,rough:0.5,opacity:1}},
+    light:{...DEFAULT_LIGHT_SETTINGS}
   };
 }
 
@@ -49,7 +55,7 @@ test('a project without a look of its own keeps the standard one, and no file is
   globalThis.fetch = (async (url: string) => { urls.push(String(url)); return {ok:true, json:async()=>({ok:true, doc:null})}; }) as unknown as typeof globalThis.fetch;
   await loadLook();
   eq(urls.includes('variants/_look/overlay.json'), false, 'an answer without a look is an answer');
-  eq([ST.renderer.toneMappingExposure, ST.envIntensity, at(MODEL_STATE.matBuckets,0).cur.color], [1, 1, [1,1,1]], 'nothing changes');
+  eq([ST.renderer.toneMappingExposure, ST.envIntensity, worn().color], [1, 1, [1,1,1]], 'nothing changes');
 });
 
 test('invalid durable look doc',async()=>{
@@ -60,22 +66,14 @@ test('invalid durable look doc',async()=>{
   eq(ST.renderer.toneMappingExposure, 1, 'invalid durable look doc does not apply exposure');
 });
 
-test('legacy durable look doc',async()=>{
+test('the look of a project alone sets its materials and its light',async()=>{
   resetLookState();
-  globalThis.fetch = (async () => ({ok:true, json:async()=>({ok:true, doc:{
-    version:2,
-    _rev:9,
-    exposure:1.75,
-    env:2.25,
-    mats:{bucket_a:{color:[0.1,0.2,0.3], metal:0.4, rough:0.5, opacity:0.6}},
-    light:{warmth:35},
-    lightV:4,
-    matV:6
+  globalThis.fetch = (async (url: string) => ({ok:true, json:async()=>({ok:true, doc:String(url).includes('dataset=_global') ? null : {
+    version:2, _rev:9, exposure:1.75, env:2.25, mats:{'n:bucket-a':{color:[0.1,0.2,0.3], metal:0.4}}, light:{cameraTemperature:4500,ambientTint:0.4}
   }})})) as unknown as typeof globalThis.fetch;
   await loadLook();
-  eq(ST.renderer.toneMappingExposure, 1, 'legacy durable look migrates to the current exposure profile');
-  eq(ST.envIntensity, 1, 'legacy durable look migrates to the current environment profile');
-  eq(at(MODEL_STATE.matBuckets,0).cur, {color:[0.1,0.2,0.3], metal:0.4, rough:0.5, opacity:0.6}, 'durable look doc applies materials');
+  eq([ST.renderer.toneMappingExposure, ST.envIntensity, ST.L.cameraTemperature, ST.L.ambientTint, ST.L.cameraStrength], [1.75, 2.25, 4500, 0.4, DEFAULT_LIGHT_SETTINGS.cameraStrength], 'its light');
+  eq(worn(), {color:[0.1,0.2,0.3], metal:0.4, rough:1, opacity:1}, 'what its look does not name stays as made');
 });
 
 test('global material references',async()=>{
@@ -90,42 +88,16 @@ test('global material references',async()=>{
       _rev:globalRef?4:11,
       exposure:globalRef?7:1.4,
       env:globalRef?7:1.6,
-      mats:{bucket_a:globalRef
-        ? {color:[0.7,0.6,0.5], metal:0.9, rough:0.22, opacity:0.95}
+      mats:{'n:bucket-a':globalRef
+        ? {color:[0.7,0.6,0.5], metal:0.9, rough:0.22, opacity:1}
         : {color:[0.2,0.25,0.3], metal:0.3, rough:0.44, opacity:0.8}},
-      light:globalRef?{warmth:99}:{warmth:42},
-      lightV:4,
-      matV:7
+      light:{cameraTemperature:globalRef?6500:4200}
     }})};
   }) as unknown as typeof globalThis.fetch;
   await loadLook();
   eq(referenceFetches, ['/load-look?dataset=overlay', '/load-look?dataset=_global'], 'unlocked look loads project values then global material references');
-  eq(at(MODEL_STATE.matBuckets,0).def, {color:[0.7,0.6,0.5], metal:0.9, rough:0.22, opacity:0.95}, 'global material values become the reset baseline');
-  eq(at(MODEL_STATE.matBuckets,0).cur, {color:[0.7,0.6,0.5], metal:0.9, rough:0.22, opacity:0.95}, 'project look cannot shadow a Builder material reference');
-  eq(ST.renderer.toneMappingExposure, 1, 'legacy project exposure migrates without taking values from global references');
-  eq(ST.L.cameraTemperature, DEFAULT_LIGHT_SETTINGS.cameraTemperature, 'legacy project lighting migrates to one camera temperature');
-  eq(ST.L.ambientTint, DEFAULT_LIGHT_SETTINGS.ambientTint, 'legacy project lighting migrates to the background-matched environment tint');
-  eq('warmth' in ST.L||'cameraWarmth' in ST.L||'keyWarmth' in ST.L||'fillWarmth' in ST.L||'rimWarmth' in ST.L||'harsh' in ST.L, false, 'legacy camera-light fields are removed after migration');
-});
-
-test('v9 lighting migration',async()=>{
-  resetLookState();
-  localStorage.clear();
-  globalThis.fetch = (async (url: string) => ({ok:true, json:async()=>({ok:true, doc:String(url).includes('dataset=_global')?null:{
-    version:2,
-    _rev:12,
-    exposure:1,
-    env:1,
-    mats:{},
-    light:{cameraWarmth:25,harsh:4.5,ambientR:0.3,ambientG:0.2,ambientB:0.8,ambientTint:0.4},
-    lightV:9,
-    matV:7
-  }})})) as unknown as typeof globalThis.fetch;
-  await loadLook();
-  eq(ST.L.cameraTemperature, 4500, 'v9 camera warmth migrates to the exact Kelvin value');
-  eq(ST.L.cameraStrength, 4.5, 'v9 camera strength survives migration');
-  eq(ST.L.ambientTint, 0.4, 'v9 environment tint survives migration');
-  eq('cameraWarmth' in ST.L||'harsh' in ST.L, false, 'v9 field names are removed after migration');
+  eq(worn(), {color:[0.7,0.6,0.5], metal:0.9, rough:0.22, opacity:1}, 'project look cannot shadow a Builder material reference');
+  eq([ST.renderer.toneMappingExposure, ST.envIntensity, ST.L.cameraTemperature], [7, 7, 6500], 'the light is the one of the library');
 });
 
 test('static Builder material library fallback',async()=>{
@@ -142,7 +114,7 @@ test('static Builder material library fallback',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadLook({requireMaterialReferences:true});
   eq(staticReferenceFetches, ['/load-look?dataset=overlay','/load-look?dataset=_global','variants/_look/_global.json'], 'static Builder falls back to its packaged Builder material library');
-  eq(at(MODEL_STATE.matBuckets,0).def.color, [0.65,0.55,0.45], 'packaged Builder material values become the static reset baseline');
+  eq(worn().color, [0.65,0.55,0.45], 'packaged Builder material values are used');
 });
 
 test('required Builder material library fails visibly',async()=>{

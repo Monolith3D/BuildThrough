@@ -12,6 +12,8 @@ globalThis.localStorage=({getItem(){return null;},setItem(){},removeItem(){}}) a
 const THREE=await import('three');
 const { buildMeshLib, float32Attribute, bakeLibraryGeometry }=await import('./meshlib.js');
 const { at, must }=await import('./checked.js');
+const { dress }=await import('./materials.js');
+const { setModel }=await import('./state-model.js');
 
 const POSITION_RANGE=32767, NORMAL_RANGE=127;
 
@@ -64,8 +66,8 @@ test('a quantized mesh bakes to plain float geometry', async () => {
   baked=at(entry,0).geom;
   const libraryMaterial=at(entry,0).mat as import('three').MeshStandardMaterial;
   assert.equal(libraryMaterial.flatShading,false,'the runtime library preserves smooth shading');
-  const {writeBucketValues}=await import('./appearance.js');
-  writeBucketValues({cur:{color:[0.5,0.5,0.5],metal:0.8,rough:0.3,opacity:1}} as Parameters<typeof writeBucketValues>[0],libraryMaterial);
+  setModel('registry',new Map());
+  dress([new THREE.Mesh(baked,libraryMaterial)]);
   assert.equal(libraryMaterial.flatShading,false,'applying the material look must not disable smooth shading');
 
   const position=baked.getAttribute('position');

@@ -27,8 +27,6 @@ import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGenerated
 import type { SectionProfile } from './profile-sweep.js';
 import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
 import { PROJECTS } from './projects.js';
-import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
-import { setSmartObjectMaterialHooks } from './smart-objects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
 import type { BuildSpec } from './build-resolve.js';
@@ -39,8 +37,6 @@ import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateMan
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
-
-setSmartObjectMaterialHooks({ join: joinOrCollectMaterials, leave: leaveMaterialBuckets });
 
 interface BootAsset { scene: THREE.Object3D }
 interface BootLoader {
@@ -269,7 +265,6 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   owned();
   centerCells();
   geometryArrived();
-  collectMaterials();
   await loadLook({ requireMaterialReferences: true });
   owned();
   applyMaterials();
