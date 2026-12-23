@@ -13,7 +13,6 @@ import type { GeometryMeshes } from '../joins/mesh_library.ts';
 export const VISIBILITY_GRID = 5;
 export const VISIBILITY_HITS = 25;
 export const EXPOSED_END_ASPECT = 2;
-export const COVERAGE_GRID: readonly [number, number] = [64, 48];
 const VISIBILITY_GRID_MAX = 32, LEAF_TRIANGLES = 4;
 const WORLD_OUTWARD: Vec3 = [...ISO];
 const WORLD_RIGHT = unit(cross([0, 1, 0], WORLD_OUTWARD));
@@ -311,53 +310,3 @@ function onTriangles(camera: CameraFrame, part: readonly PlacedMesh[], count: nu
   return out;
 }
 
-function markSilhouette(camera: CameraFrame, solid: readonly Vec3[], covered: Uint8Array): void {
-  const [nx, ny] = COVERAGE_GRID, pts: [number, number][] = [];
-  for (const p of projectPoints([...solid], camera)) {
-    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
-    pts.push([p[0], p[1]]);
-  }
-  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const chain = (input: [number, number][]): [number, number][] => {
-    const out: [number, number][] = [];
-    for (const q of input) {
-      for (let a = out.at(-2), b = out.at(-1); a && b && (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0; a = out.at(-2), b = out.at(-1)) out.pop();
-      out.push(q);
-    }
-    out.pop();
-    return out;
-  };
-  const hull = pts.length < 3 ? pts : [...chain(pts), ...chain([...pts].reverse())];
-  if (hull.length < 3) return;
-  let y0 = Infinity, y1 = -Infinity;
-  for (const q of hull) {
-    if (q[1] < y0) y0 = q[1];
-    if (q[1] > y1) y1 = q[1];
-  }
-  const top = Math.max(0, Math.ceil(y0 * ny - 0.5));
-  const bottom = Math.min(ny - 1, Math.floor(y1 * ny - 0.5));
-  for (let j = top; j <= bottom; j++) {
-    const y = (j + 0.5) / ny;
-    let xl = Infinity, xr = -Infinity;
-    for (const [k, a] of hull.entries()) {
-      const b = hull[(k + 1) % hull.length] ?? a;
-      if ((a[1] - y) * (b[1] - y) > 0) continue;
-      const x = Math.abs(b[1] - a[1]) < 1e-12 ? null : a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
-      for (const v of x === null ? [a[0], b[0]] : [x]) {
-        if (v < xl) xl = v;
-        if (v > xr) xr = v;
-      }
-    }
-    const i0 = Math.max(0, Math.ceil(xl * nx - 0.5));
-    const i1 = Math.min(nx - 1, Math.floor(xr * nx - 0.5));
-    for (let i = i0, at = j * nx; i <= i1; i++) covered[at + i] = 1;
-  }
-}
-
-export function frameCoverage(camera: CameraFrame, solids: Iterable<readonly Vec3[]>): number {
-  const covered = new Uint8Array(COVERAGE_GRID[0] * COVERAGE_GRID[1]);
-  for (const solid of solids) markSilhouette(camera, solid, covered);
-  let count = 0;
-  for (const flag of covered) count += flag;
-  return count / covered.length;
-}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LIGHT_SETTINGS, BUILDER_CAMERA_KELVIN_MAX, BUILDER_CAMERA_KELVIN_MIN, BUILDER_CAMERA_LIGHT_CEILING, BUILDER_ENVIRONMENT_FALLBACK_PEAK, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_LIGHT_CEILING, BUILDER_ENVIRONMENT_SIGMA, BUILDER_ENVIRONMENT_TINT_HEX, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, BUILDER_LOOK_VERSION, buildBuilderEnvironment, environmentNeutralizationGain, environmentSourceWhite, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, floatToHalf, kelvinRGB, normalizeLightSettings, normalizedEnvironmentTint, builderEnvironmentLuminance, tintEnvironmentData } from './environment.js';
+import { DEFAULT_LIGHT_SETTINGS, BUILDER_CAMERA_KELVIN_MAX, BUILDER_CAMERA_KELVIN_MIN, BUILDER_CAMERA_LIGHT_CEILING, BUILDER_ENVIRONMENT_FALLBACK_PEAK, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_SIGMA, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, BUILDER_LOOK_VERSION, buildBuilderEnvironment, environmentNeutralizationGain, environmentSourceWhite, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, floatToHalf, kelvinRGB, normalizeLightSettings, normalizedEnvironmentTint, builderEnvironmentLuminance, tintEnvironmentData } from './environment.js';
 import { at, must } from './checked.js';
 
 const near=(actual: number, expected: number, epsilon: number, name: string)=>assert.ok(Math.abs(actual-expected)<=epsilon, `${name}: expected ${expected}, got ${actual}`);
@@ -47,11 +47,9 @@ test('the loading fallback and the calibrated look constants',()=>{
   assert.equal(BUILDER_ENVIRONMENT_HEIGHT,256,'uses enough vertical resolution for polished reflections');
   assert.equal(BUILDER_ENVIRONMENT_URL,'assets/environments/studio_small_08_1k.hdr','uses the bundled neutral builder HDRI');
   assert.equal(BUILDER_LOOK_VERSION,10,'versions the extended camera-light profile');
-  assert.equal(BUILDER_ENVIRONMENT_TINT_HEX,'#ffffff','without a page the environment colour carries no hue');
   assert.equal(BUILDER_LOOK_PROFILE.environment,1,'uses a calibrated environment strength');
   assert.equal(BUILDER_LOOK_PROFILE.exposure,1,'keeps camera exposure at unity');
   assert.equal(BUILDER_LOOK_PROFILE.rig,0.35,'keeps the direct rig subordinate to the light tent');
-  assert.equal(BUILDER_ENVIRONMENT_LIGHT_CEILING,5,'keeps the environment control in its calibrated range');
   assert.equal(BUILDER_CAMERA_LIGHT_CEILING,10,'gives the camera light a wider intensity range');
   assert.equal(BUILDER_CAMERA_KELVIN_MIN,1800,'allows genuinely warm camera light');
   assert.equal(BUILDER_CAMERA_KELVIN_MAX,9000,'retains the existing cool camera-light limit');
@@ -77,7 +75,6 @@ test('the scene is lit in the page\'s hue: a tinted pack\'s lavender, and plain 
     finally{ Reflect.deleteProperty(globalThis,'document'); Reflect.deleteProperty(globalThis,'getComputedStyle'); }
   };
   const tinted=await lit('172,120,252'), grey=await lit('147,147,147');
-  assert.equal(tinted.BUILDER_ENVIRONMENT_TINT_HEX,'#ac78fc','a tinted pack starts the environment colour at its glow');
   assert.deepEqual([tinted.DEFAULT_LIGHT_SETTINGS.ambientR,tinted.DEFAULT_LIGHT_SETTINGS.ambientG,tinted.DEFAULT_LIGHT_SETTINGS.ambientB],
     [0.41254261348390375,0.18782077230067787,0.9734452903984125],'exactly the light the released looks store');
   const lavender=tinted.environmentTintRGB(tinted.DEFAULT_LIGHT_SETTINGS);

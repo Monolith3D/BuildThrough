@@ -384,15 +384,6 @@ export function pathBeltPose(descriptor: PathBeltDescriptor, startState: string,
   return { geometry, samples, routeMm: route, totalLength: total, carried };
 }
 
-export function assertPathBeltSolvable(descriptor: PathBeltDescriptor): void {
-  for (const name of Object.keys(descriptor.states)) {
-    try { pathBeltPose(descriptor, name, name, 1); }
-    catch (error) {
-      fail(`State ${name} does not solve: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-}
-
 interface PathBeltTooth {
   index: number;
   point: Vec2;

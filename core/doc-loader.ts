@@ -3,13 +3,6 @@ import { loadResponse } from './save-response.js';
 
 export const errorMessage = (error: unknown, fallback = 'unknown error'): string => error instanceof Error ? error.message : String(error || fallback);
 
-export interface ManagedDocLoadStatus {
-  reason: string;
-  detail: string;
-  source: string;
-  loaded: boolean;
-  blocksSave: boolean
-}
 interface FetchApiOrStaticOptions {
   apiUrl: string | null;
   staticPath: string | null;
@@ -24,7 +17,6 @@ interface FetchApiOrStaticOptions {
   acceptStatic?: (doc: unknown) => boolean;
   clearFailureOnStatic?: boolean;
   owns?: () => boolean;
-  onApiError?: (error: unknown) => void;
 }
 
 export async function fetchApiOrStaticDoc(options: FetchApiOrStaticOptions): Promise<{ doc: unknown; failure: string; source: '' | 'api' | 'static'; stale: boolean }> {
@@ -45,7 +37,6 @@ export async function fetchApiOrStaticDoc(options: FetchApiOrStaticOptions): Pro
         else failure = j.error || options.apiLabel + ' returned not ok';
       } else failure = options.apiLabel + ' HTTP ' + r.status;
     } catch (e) {
-      options.onApiError?.(e);
       failure = errorMessage(e, fallback) || (options.apiFallbackError ?? '');
     }
   }
@@ -69,21 +60,13 @@ export async function fetchApiOrStaticDoc(options: FetchApiOrStaticOptions): Pro
   return { doc, failure, source, stale: false };
 }
 
-export async function loadManagedBuilderDoc<T>(options: {
-  apiUrl: string | null; staticPath: string | null; apiLabel: string; staticLabel: string; invalidDetail: string; owns: () => boolean;
-  valid: (doc: unknown) => doc is T; skeleton: () => T; current: () => T; setDoc: (doc: T) => void; setStatus: (status: ManagedDocLoadStatus) => void; onApiError: (error: unknown) => void;
+export async function loadBuilderDoc<T>(options: Pick<FetchApiOrStaticOptions, 'apiUrl' | 'staticPath' | 'apiLabel' | 'staticLabel'> & {
+  owns: () => boolean; valid: (doc: unknown) => doc is T; empty: () => T; current: () => T; install: (doc: T) => void;
 }): Promise<T> {
-  const { doc, failure, source, stale } = await fetchApiOrStaticDoc({
-    apiUrl: options.apiUrl, staticPath: options.staticPath, apiLabel: options.apiLabel, staticLabel: options.staticLabel,
-    checkBundle: true, requireStaticOnHttp: true, owns: options.owns, onApiError: options.onApiError
-  });
+  const { doc, failure, stale } = await fetchApiOrStaticDoc({ ...options, checkBundle: true, requireStaticOnHttp: true, clearFailureOnStatic: true });
   if (stale) return options.current();
-  const valid = Boolean(doc && options.valid(doc));
-  options.setDoc(valid ? doc as T : options.skeleton());
-  if (doc && !valid) options.setStatus({ reason: 'invalid-doc', detail: options.invalidDetail, source: source || 'unknown', loaded: false, blocksSave: true });
-  else if (valid && source === 'api') options.setStatus({ reason: 'loaded', detail: '', source: 'api', loaded: true, blocksSave: false });
-  else if (valid && source === 'static') options.setStatus({ reason: failure ? 'static-fallback' : 'loaded-static', detail: failure, source: 'static', loaded: true, blocksSave: false });
-  else if (failure) options.setStatus({ reason: 'load-error', detail: failure, source: 'skeleton', loaded: false, blocksSave: true });
-  else options.setStatus({ reason: 'missing-durable', detail: '', source: 'skeleton', loaded: false, blocksSave: false });
+  const valid = options.valid(doc);
+  if (failure || (doc && !valid)) console.warn('[builder] ' + options.staticLabel + ': ' + (failure || 'the document has an invalid shape'));
+  options.install(valid ? doc : options.empty());
   return options.current();
 }

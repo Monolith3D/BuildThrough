@@ -1,6 +1,5 @@
 import type { SourceRevisions } from './builder-source-freshness.js';
 import type { BuildGuide, BuildPage, Guide } from './guide.js';
-import type { BuilderFreshnessGuard } from './state.js';
 import { CURSOR_STATE } from './state-cursor.js';
 import { generation, type Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
@@ -11,7 +10,6 @@ interface GuideFields {
   guideRev: number;
   BUILDER_SOURCE_REVISIONS: SourceRevisions;
   _guideStaticFallback: boolean;
-  _builderFreshnessGuard: BuilderFreshnessGuard | null;
 }
 
 const owner = stateOwner<GuideFields>();

@@ -214,11 +214,6 @@ function intakeItem(datasetDir: string): Dict | null {
   };
 }
 
-export function listIntake(): Dict[] {
-  if (!fs.existsSync(importConfig.INTAKE_ROOT)) return [];
-  return fs.readdirSync(importConfig.INTAKE_ROOT).map(name => path.join(importConfig.INTAKE_ROOT, name))
-    .sort((a, b) => compareCodePoints(foldCase(path.basename(a)), foldCase(path.basename(b)))).map(intakeItem).filter((item): item is Dict => item !== null);
-}
 function itemForDataset(dataset: string): Dict {
   const item = intakeItem(intakeDir(dataset));
   if (item === null) throw new ImportNotFoundError(`dataset has no STEP file: ${dataset}`);

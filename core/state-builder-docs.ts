@@ -1,6 +1,6 @@
-import type { BuilderCopyDocument, BuilderCopyLoadStatus } from './builder-copy.js';
+import type { BuilderCopyDocument } from './builder-copy.js';
 import type { BuilderProjectDocument } from './builder-project.js';
-import type { FormDocument, FormLoadStatus } from './form.js';
+import type { FormDocument } from './form.js';
 import type { BuilderDeliverables, BuilderFailure } from './state.js';
 import { generation, type Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
@@ -8,16 +8,12 @@ import { stateOwner } from './state.js';
 interface BuilderDocsFields {
   BUILDER_PROJECT: BuilderProjectDocument;
   FORM: FormDocument | null;
-  _formLoadStatus: FormLoadStatus;
   BUILDER_COPY: BuilderCopyDocument;
-  _builderCopyLoadStatus: BuilderCopyLoadStatus;
   INTRO: import('./introduction.js').IntroductionDocument | null;
   PRIMER: import('./primer.js').PrimerDocument | null;
   _builderProjectStaticFallback: boolean;
   _deliv: BuilderDeliverables | null;
   _delivFailures: Record<string, BuilderFailure>;
-  builderCopyLoadError: unknown;
-  formLoadError: unknown;
 }
 
 const owner = stateOwner<BuilderDocsFields>();

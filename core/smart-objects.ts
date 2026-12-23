@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ST } from './state.js';
 import { GUIDE_STATE, pages } from './state-guide.js';
-import { MODEL_STATE, setModel } from './state-model.js';
+import { MODEL_STATE } from './state-model.js';
 import type { DrawnThing } from './guide.js';
 import { inBuild } from './in-build.js';
 import { descriptorFields } from './smart-descriptor.js';
@@ -164,7 +164,6 @@ export function syncSmartObjectRegistry(): { objects: number; errors: string[] }
     }
     result.objects++;
   }
-  setModel('smartObjectErrors', result.errors.slice());
   if (result.errors.length) console.warn('[builder] drawn objects left out', result.errors);
   if (materialHooks && ST.pivot && MODEL_STATE.matBuckets?.length && drawn.length) materialHooks.join(drawn);
   return result;

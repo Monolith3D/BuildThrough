@@ -5,15 +5,13 @@ import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { SETTINGS_STATE, setSettings } from './state-settings.js';
 import { at } from './checked.js';
-import { bundleLacksData, fetchData, runtimeResourceURL, staticBundleId } from './data-transport.js';
-import { BUILDER_DEPLOY, LSLOOK, LSLOOK_GLOBAL, LSLOOK_LOCK } from './constants.js';
+import { runtimeResourceURL } from './data-transport.js';
 import { readableTransparentMaterial, syncTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
 import { materialSigFromName } from './material-identity.js';
 import { clone, geometryKeyOfEntry } from './util.js';
-import { loadResponse } from './save-response.js';
-import { errorMessage } from './doc-loader.js';
-import { checkRecordEntries, childPath, documentRefusal, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringMap } from './doc-check.js';
+import { errorMessage, fetchApiOrStaticDoc } from './doc-loader.js';
+import { checkRecordEntries, childPath, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord, requireStringMap } from './doc-check.js';
 import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, BUILDER_LOOK_VERSION, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.js';
 import type { MaterialBucket, MaterialValues } from './materials.js';
 import type { LoadedProject } from './build-projects.js';
@@ -38,27 +36,9 @@ export interface LookDocument {
   matV?: number;
 }
 export type MaterialReferenceDocument = LookDocument;
-export interface LookLoadStatus {
-  reason: string;
-  detail: string;
-  recoveryAvailable: boolean;
-  blocksSave?: boolean
-}
-export type AppearanceMap = Record<string, string>;
-export interface AppearanceCatalog {
-  schema: number;
-  source?: Record<string, unknown>;
-  materials: Record<string, unknown>;
-  aliases?: Record<string, string>;
-  map?: AppearanceMap
-}
-export type AppearanceDocument = AppearanceMap | AppearanceCatalog;
-
 const _hlTint: HighlightRGB = [0, 0, 0], _ldir = new THREE.Vector3();
 export const LIGHT0 = { ...DEFAULT_LIGHT_SETTINGS, az: 325, el: 40, shadow: 0.30, blur: 4 };
 const GLOBAL_LOOK_DATASET = '_global';
-export const APPEARANCE_DOCUMENT_LABEL = 'Project appearances';
-const LOOK_DOCUMENT_LABEL = 'Look';
 export const ENVIRONMENT_FAILED_NOTICE = 'The lighting could not load, so the model is shown in neutral light. Reload the page to try again.';
 
 export function setupLight() {
@@ -76,7 +56,7 @@ export function setupLight() {
   Object.assign(sc, { left: -h, right: h, top: h, bottom: -h, near: 0.5, far: diag * 3 });
   sc.updateProjectionMatrix();
   if (!ST.groundMat) {
-    ST.groundMat = new THREE.ShadowMaterial({ transparent: true, opacity: ST.L.shadow, depthWrite: !BUILDER_DEPLOY });
+    ST.groundMat = new THREE.ShadowMaterial({ transparent: true, opacity: ST.L.shadow, depthWrite: false });
     const W = Math.max(sz.x, sz.z) * 3 + 200, ground = new THREE.Mesh(new THREE.PlaneGeometry(W, W), ST.groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(ST.lightCenter.x, b.min.y - 0.5, ST.lightCenter.z);
@@ -103,7 +83,6 @@ function placeLight(light: THREE.DirectionalLight, azDeg: number, elDeg: number,
 }
 
 let environmentExhausted = false;
-export const builderEnvironmentFailed = () => environmentExhausted;
 
 function makeEnvTexture(data: ArrayBufferView, width: number, height: number, type: THREE.TextureDataType, flipY: boolean) {
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, type);
@@ -246,7 +225,7 @@ export function applyMaterials() {
   MODEL_STATE.matBuckets.forEach((b: MaterialBucket) => {
     b.mats.forEach((m: BuilderMaterial<THREE.MeshStandardMaterial>) => writeBucketValues(b, m));
   });
-  if (BUILDER_DEPLOY) ST.pivot.traverse(object => {
+  ST.pivot.traverse(object => {
     if (object instanceof THREE.Mesh) syncTransparentEdges(object as THREE.Mesh);
   });
   ST.scene.environmentIntensity = ST.envIntensity;
@@ -261,7 +240,7 @@ export function writeBucketValues(b: MaterialBucket, m: BuilderMaterial<THREE.Me
   m.opacity = op;
   m.transparent = op < 0.999;
   m.depthWrite = op >= 0.999;
-  if (BUILDER_DEPLOY) readableTransparentMaterial(m);
+  readableTransparentMaterial(m);
   m.userData.baseColor = [m.color.r, m.color.g, m.color.b];
   m.userData.baseOpacity = m.opacity;
   m.needsUpdate = true;
@@ -368,35 +347,6 @@ export function applyMaterialReferences(doc: MaterialReferenceDocument | null | 
 const lookSkeleton = (): LookDocument => ({ version: 2, _rev: 0, exposure: BUILDER_LOOK_PROFILE.exposure, env: BUILDER_LOOK_PROFILE.environment, mats: {}, materialNames: {}, light: {}, lightV: BUILDER_LOOK_VERSION, matV: 7 });
 const lookDocValid = (doc: unknown): doc is LookDocument => validateLookDocument(doc).length === 0;
 
-function readLookStorageDraft(key: string): { draft: LookDocument | null; error: string } {
-  if (typeof localStorage === 'undefined') return { draft: null, error: '' };
-  let raw = '';
-  try { raw = localStorage.getItem(key) || ''; } catch (e) { return { draft: null, error: 'read failed: ' + errorMessage(e) }; }
-  if (!raw) return { draft: null, error: '' };
-  let doc: unknown = null;
-  try { doc = JSON.parse(raw); } catch (e) { return { draft: null, error: 'parse failed: ' + errorMessage(e) }; }
-  const problems = validateLookDocument(doc);
-  return problems.length ? { draft: null, error: errorMessage(documentRefusal('Look recovery draft', key, problems)) } : { draft: doc as LookDocument, error: '' };
-}
-
-function setLookLoadStatus(reason: string, detail: string, draft: LookDocument | null, blocksSave = false) {
-  setLook('_lookRecoveryDraft', draft || null);
-  setLook('_lookLoadStatus', { reason, detail: detail || '', recoveryAvailable: !!draft, blocksSave });
-}
-
-function isLookLocked() {
-  try { return typeof localStorage !== 'undefined' && localStorage.getItem(LSLOOK_LOCK) === '1'; } catch { return false; }
-}
-export function setLookLocked(locked: boolean) {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (locked) localStorage.setItem(LSLOOK_LOCK, '1');
-      else localStorage.removeItem(LSLOOK_LOCK);
-    }
-  } catch {}
-}
-const writeLookStorage = (key: string, doc: unknown) => { try { localStorage.setItem(key, JSON.stringify(doc)); } catch {} };
-
 export function reapplyLookMaterials() {
   applyMaterialReferences(SETTINGS_STATE.MATERIAL_REFERENCE_DOC);
   const doc = LOOK_STATE.LOOKDOC;
@@ -404,154 +354,26 @@ export function reapplyLookMaterials() {
   applyMaterials();
 }
 
-async function loadStaticLook(dataset: string): Promise<{ doc: LookDocument | null; failure: string }> {
-  if (!dataset) return { doc: null, failure: 'missing look dataset' };
-  try {
-    const path = 'variants/_look/' + encodeURIComponent(dataset) + '.json', response = await fetchData(path);
-    if (!response.ok) return { doc: null, failure: 'static look HTTP ' + response.status };
-    const doc: unknown = await response.json(), problems = validateLookDocument(doc);
-    return problems.length ? { doc: null, failure: errorMessage(documentRefusal(LOOK_DOCUMENT_LABEL, path, problems)) } : { doc: doc as LookDocument, failure: '' };
-  } catch (error) { return { doc: null, failure: errorMessage(error) || 'static look failed to load' }; }
-}
-
-async function fetchLookJson(dataset: string, labels: { notOk: string; httpPrefix: string; failed: string }, validate?: (doc: unknown) => boolean) {
-  if (staticBundleId()) return { doc: null as unknown, failure: '', error: null as unknown };
-  try {
-    const r = await fetch('/load-look?dataset=' + encodeURIComponent(dataset), { cache: 'no-store' });
-    if (!r.ok) return { doc: null as unknown, failure: labels.httpPrefix + r.status, error: null as unknown };
-    const j = loadResponse(await r.json());
-    return j.ok && (!validate || validate(j.doc)) ? { doc: j.doc, failure: '', error: null as unknown } : { doc: null as unknown, failure: j.error || labels.notOk, error: null as unknown };
-  } catch (e) { return { doc: null as unknown, failure: errorMessage(e) || labels.failed, error: e }; }
-}
-
 export async function loadLook(opts: { requireMaterialReferences?: boolean } = {}) {
-  const epoch = beginLookLoad();
-  const dataset = PROJECT_STATE.DS;
-  const datasetKey = String(PROJECT_STATE.DS?.seq || '');
-  const load = leaseOf(() => epoch.current() && dataset === PROJECT_STATE.DS && datasetKey === String(PROJECT_STATE.DS?.seq || ''));
-  const locked = isLookLocked();
-  const lookDataset = locked ? GLOBAL_LOOK_DATASET : (PROJECT_STATE.DS?.seq || '');
-  setLook('lookLocked', locked);
-  setLook('_lookLoadStatus', { reason: 'loading', detail: '', recoveryAvailable: !!LOOK_STATE._lookRecoveryDraft, blocksSave: true });
-  const primary = await fetchLookJson(lookDataset || '', { notOk: 'load-look returned not ok', httpPrefix: 'load-look HTTP ', failed: 'load-look failed' });
-  let doc: unknown = primary.doc;
-  let failure = primary.failure;
-  let referenceDoc: unknown = null;
-  let referenceFailure = '';
-  let globalReadError = '';
-  let staticFallback = false;
-  let globalStorageFallback = false;
-  let referenceStaticFallback = false;
+  const dataset = PROJECT_STATE.DS, seq = String(dataset?.seq || ''), begun = beginLookLoad(), load = leaseOf(() => begun.current() && dataset === PROJECT_STATE.DS && seq === String(PROJECT_STATE.DS?.seq || ''));
+  const read = (name: string, apiLabel: string, acceptApi?: (doc: unknown) => boolean) => fetchApiOrStaticDoc({
+    apiUrl: '/load-look?dataset=' + encodeURIComponent(name), staticPath: name && 'variants/_look/' + encodeURIComponent(name) + '.json', apiLabel, staticLabel: apiLabel + ' file',
+    checkBundle: !acceptApi, ...(acceptApi ? { acceptApi } : {}), acceptStatic: lookDocValid, clearFailureOnStatic: true, owns: () => load.current(),
+  });
+  const [{ doc }, library] = await Promise.all([read(seq, 'load-look'), read(GLOBAL_LOOK_DATASET, 'Builder material library', lookDocValid)]);
   if (!load.current()) return;
-  if (!doc && lookDataset && (failure || staticBundleId()) && !bundleLacksData('variants/_look/' + encodeURIComponent(lookDataset) + '.json')) {
-    const staticLook = await loadStaticLook(lookDataset);
-    if (staticLook.doc) {
-      doc = staticLook.doc;
-      failure = '';
-      staticFallback = true;
-    }
-    else if (!failure && staticBundleId()) failure = staticLook.failure;
-  }
-  if (!load.current()) return;
-  if (locked && !doc) {
-    const globalDraft = readLookStorageDraft(LSLOOK_GLOBAL);
-    globalReadError = globalDraft.error || '';
-    if (globalDraft.draft) {
-      doc = globalDraft.draft;
-      failure = '';
-      globalStorageFallback = true;
-    }
-  }
-  if (locked) referenceDoc = doc;
-  else {
-    const ref = await fetchLookJson(GLOBAL_LOOK_DATASET, { notOk: 'Builder material library is missing', httpPrefix: 'Builder material library HTTP ', failed: 'Builder material library failed to load' }, lookDocValid);
-    referenceDoc = ref.doc;
-    referenceFailure = ref.failure;
-    if (!load.current()) return;
-    if (!referenceDoc) {
-      const staticRef = await loadStaticLook(GLOBAL_LOOK_DATASET);
-      if (staticRef.doc) {
-        referenceDoc = staticRef.doc;
-        referenceFailure = '';
-        referenceStaticFallback = true;
-      }
-      else if (!referenceFailure) referenceFailure = staticRef.failure;
-    }
-  }
-  if (!load.current()) return;
-  setLook('lookLoadError', primary.error);
-  setLook('_lookStaticFallback', staticFallback);
-  setLook('_lookGlobalStorageFallback', globalStorageFallback);
-  setSettings('_materialReferenceStaticFallback', referenceStaticFallback);
-  setLook('_lookGlobalReadError', !!globalReadError);
-  setLook('_lookGlobalReadDetail', globalReadError);
-  const recover = (reason: string, detail: string, blocksSave: boolean) => {
-    const recovery = readLookStorageDraft(LSLOOK);
-    setLook('_lookRecoveryReadError', !!recovery.error);
-    setLook('_lookRecoveryReadDetail', recovery.error || '');
-    setLookLoadStatus(reason, detail, recovery.draft, blocksSave);
-    setLook('LOOKDOC', lookSkeleton());
-  };
-  if (doc && !lookDocValid(doc)) recover('invalid-durable', errorMessage(documentRefusal(LOOK_DOCUMENT_LABEL, 'variants/_look/' + (lookDataset || GLOBAL_LOOK_DATASET) + '.json', validateLookDocument(doc))), true);
-  else if (lookDocValid(doc)) {
-    setLook('LOOKDOC', doc);
-    writeLookStorage(LSLOOK, doc);
-    if (locked) writeLookStorage(LSLOOK_GLOBAL, doc);
-    setLook('_lookRecoveryReadError', false);
-    setLook('_lookRecoveryReadDetail', '');
-    setLookLoadStatus('loaded', '', null);
-  } else recover(failure ? 'load-error' : 'missing-durable', failure, !!failure);
-  const validRef = referenceDoc && lookDocValid(referenceDoc) ? referenceDoc : null;
-  setSettings('materialReferenceLoadError', validRef ? '' : referenceFailure || 'Builder material library is missing');
-  if (typeof document !== 'undefined') document.documentElement.dataset.materialLibrary = validRef ? (SETTINGS_STATE._materialReferenceStaticFallback ? 'static' : 'api') : 'error';
-  setSettings('MATERIAL_REFERENCE_DOC', validRef);
-  applyMaterialReferences(validRef);
-  if (validRef) writeLookStorage(LSLOOK_GLOBAL, validRef);
-  const active = LOOK_STATE.LOOKDOC || lookSkeleton();
-  applyLookLighting(active);
-  if (active.mats && Number(active.matV) >= 6) applyLookMaterials(active);
+  const references = lookDocValid(library.doc) ? library.doc : null, look = lookDocValid(doc) ? doc : lookSkeleton();
+  setLook('LOOKDOC', look);
+  if (typeof document !== 'undefined') document.documentElement.dataset.materialLibrary = references ? library.source : 'error';
+  setSettings('MATERIAL_REFERENCE_DOC', references);
+  applyMaterialReferences(references);
+  applyLookLighting(look);
+  if (look.mats && Number(look.matV) >= 6) applyLookMaterials(look);
   normalizeLightSettings(ST.L);
   ST.L.az = LIGHT0.az;
   ST.L.el = LIGHT0.el;
   ST.L.blur = LIGHT0.blur;
-  if (opts.requireMaterialReferences === true && !SETTINGS_STATE.MATERIAL_REFERENCE_DOC) {
-    throw new Error('Builder material library unavailable: ' + SETTINGS_STATE.materialReferenceLoadError);
-  }
-}
-
-const isAppearanceCatalog = (doc: unknown): doc is AppearanceCatalog => isRecord(doc) && 'schema' in doc;
-
-export function appearanceMap(doc: unknown): AppearanceMap {
-  const source = isRecord(doc) ? (isAppearanceCatalog(doc) ? doc.map : doc) : null;
-  if (!isRecord(source)) return {};
-  const map: AppearanceMap = {};
-  for (const [key, value] of Object.entries(source)) if (typeof value === 'string') map[key] = value;
-  return map;
-}
-
-export function validateAppearanceDocument(doc: unknown): string[] {
-  if (!isRecord(doc)) return [problemAt('', 'appearances must be an object')];
-  if (!isAppearanceCatalog(doc)) return checkRecordEntries(doc, '', (material, path) => requireString(material, path, { nonEmpty: true }));
-  const problems: string[] = [...requireFiniteNumber(doc.schema, 'schema')];
-  if (typeof doc.schema === 'number' && doc.schema !== 1) problems.push(problemAt('schema', 'appearance catalog schema must be 1, not ' + doc.schema));
-  if (doc.source !== undefined) problems.push(...requireRecord(doc.source, 'source'));
-  const materialsShape = requireRecord(doc.materials, 'materials');
-  problems.push(...materialsShape);
-  if (!materialsShape.length) {
-    if (!Object.keys(doc.materials).length) problems.push(problemAt('materials', 'an appearance catalog with no materials describes nothing'));
-    problems.push(...checkRecordEntries(doc.materials, 'materials', requireRecord));
-  }
-  if (doc.aliases !== undefined) problems.push(...requireStringMap(doc.aliases, 'aliases', { nonEmptyValues: true }));
-  if (doc.map !== undefined) {
-    const mapShape = requireStringMap(doc.map, 'map', { nonEmptyValues: true });
-    problems.push(...mapShape);
-    if (!mapShape.length && !materialsShape.length) {
-      for (const [component, material] of Object.entries(doc.map as Record<string, string>)) {
-        if (!(material in doc.materials)) problems.push(problemAt(childPath('map', component), 'names a material the catalog does not define: ' + JSON.stringify(material)));
-      }
-    }
-  }
-  return problems;
+  if (opts.requireMaterialReferences === true && !references) throw new Error('Builder material library unavailable: ' + (library.failure || 'it is missing'));
 }
 
 export function validateLookDocument(doc: unknown): string[] {

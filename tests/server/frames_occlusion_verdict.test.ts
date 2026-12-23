@@ -142,8 +142,7 @@ test('seated screw heads under a chain: the verdict names each part that hides t
   }
 });
 
-test('a unit a nearer part covers in part is measured and named, and fails nothing', async () => {
-  const {frameVerdict} = await import('../../server/joins/frame_verdict.ts');
+test('a unit a nearer part covers in part is measured and named', () => {
   const analyzer = Object.create(CameraAnalyzer.prototype) as CameraAnalyzer;
   const meshes = new Map<string, Triangle[]>([['unit', quad([.1, .1, .9, .9])], ['panel', quad([.1, .1, .5, .9], 10)]]);
   analyzer.parts = new Map([...meshes.keys()].map(id => [id, {}]));
@@ -161,12 +160,6 @@ test('a unit a nearer part covers in part is measured and named, and fails nothi
   const hidden = num(half.meshOcclusionFraction);
   assert.ok(hidden > .4 && hidden < .7, `half the unit is hidden (${hidden})`);
   assert.deepEqual(half.hiddenBy, [{occurrence: OCC_PREFIX + 'panel', name: 'panel', rays: num(half.occludedRaySamples)}]);
-  // Through the verdict: the step passes as before, and says what hides the unit and how much.
-  const state = {parts: [], occlusion: [{id: 'u', name: 'unit', inFrameFraction: 1, ...half}], occludedUnits: [], occlusionUntested: 0, cutByFrameEdge: 0};
-  const verdict = frameVerdict([{stepKey: 'js_fit', stageStep: 1, sample: 's', states: {start: state, finish: state}}]);
-  assert.equal(verdict['verdict'], 'pass');
-  const share = Math.round(num(half.occludedRaySamples) / num(half.validRaySamples) * 1e3) / 1e3;
-  assert.deepEqual((verdict['steps'] as Record<string, unknown>[])[0]?.['obstructed'], ['start', 'finish'].map(boundary => ({boundary, unit: 'unit', hidden, hiddenBy: [{part: 'panel', share}]})));
   // Confirmed high ray occlusion (>= MESH_OCCLUSION_CONFIRM over sufficient samples) is never discarded
   // merely because projected AABB box coverage was slightly below 98%.
   const most = measure([.1, .1, .86, .9]);

@@ -3,6 +3,7 @@
 // the component-level appearance fallback or to one global material bucket.
 
 import { test } from 'node:test';
+import * as THREE from 'three';
 import assert from 'node:assert/strict';
 
 globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Location;
@@ -33,9 +34,8 @@ function fakeMat(name: string, rgb: [number, number, number], metalness=0.01, ro
 }
 
 test('an unbound see-through appearance keeps its source opacity', () => {
-  const smoky=fakeMat('Acrylic (Smoky transparent)', [0.52,0.52,0.52], 0, 0, 0.25);
+  const smoky=new THREE.MeshStandardMaterial({name:'Acrylic (Smoky transparent)', color:new THREE.Color(0.52,0.52,0.52), metalness:0, roughness:0, opacity:0.25, transparent:true});
   setModel('registry', new Map(registryEntries([['cover', {name:'Cover', comp:'Cover'}]])));
-  setModel('APPR', {});
   setModel('MATERIAL_BINDINGS', {});
   setAuthored('AUTHORED', partial<import('./state-authored.js').AuthoredDocument>({}));
   setModel('matBuckets', []);
@@ -54,7 +54,6 @@ test('multi-appearance material slots', () => {
   setModel('registry', new Map(registryEntries([
     ['hybrid_part', {name:'Hybrid face part', comp:'Hybrid face part'}],
   ])));
-  setModel('APPR', {});
   setModel('MATERIAL_BINDINGS', {
     'n:aluminum-satin':'n:aluminum-satin',
     'n:abs-black':'n:abs-black',

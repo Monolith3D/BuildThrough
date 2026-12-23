@@ -786,8 +786,6 @@
   #pvCap{ position:absolute; left:18px; bottom:84px; max-width:540px; z-index:8; pointer-events:none; }
   :is(#pvCap,#pvIsland) .pvStep{ display:block; }
   #pvCap .pvDesc{ color:var(--muted); font-size:13.5px; line-height:1.65; white-space:pre-wrap; }
-  .look-lock-note{ padding:8px 9px; border:1px solid var(--line); border-radius:4px; background:rgba(255,255,255,.03); color:var(--muted); font:600 11px/1.35 var(--mono); font-variant-numeric:tabular-nums; }
-  [data-look-locked="1"]{ opacity:.82; }
   details>summary{ cursor:pointer; color:var(--muted); list-style:none; } details[open]>summary{ color:var(--txt); }
   #introPanel{ display:none; }
   body.intro :is(.play,.hud,#buildPanel,#guidePanel,#delivPanel,#cfgBar,#cfgTop,#pvTop,#pvCap,#pvIsland,#viewCtl){ display:none !important; }

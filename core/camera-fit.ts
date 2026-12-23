@@ -19,7 +19,7 @@ export function useCam(cam: THREE.PerspectiveCamera | THREE.OrthographicCamera) 
 const ISO_FLAT = new THREE.Vector3(-0.6124, 0.5, 0.6124);
 
 function cfgCamDir() {
-  const v = SETTINGS_STATE.cfgCamDir || (SETTINGS_STATE.BUILDER_SETTINGS && SETTINGS_STATE.BUILDER_SETTINGS.cfgCameraDir);
+  const v = SETTINGS_STATE.cfgCamDir || SETTINGS_STATE.BUILDER_SETTINGS?.cfgCameraDir;
   if (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) return new THREE.Vector3(v[0], v[1], v[2]).normalize();
   return null;
 }

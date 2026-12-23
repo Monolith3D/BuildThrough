@@ -6,7 +6,7 @@ import { builderAppSource } from '../builder/app-source.support.ts';
 
 globalThis.location = ({ search: '', pathname: '/builder.html' }) as unknown as Location;
 
-const { configurableAxes, configurableAxisStates } = await import('./config-ui.js');
+const { configurableAxisStates } = await import('./config-ui.js');
 
 const axes = [
   { id: 'finish', values: [{ code: 'matte' }, { code: 'satin' }, { code: 'gloss' }] },
@@ -23,19 +23,14 @@ const exclusions = new Set([
 
 test('forced single-choice fields stay visible and inapplicable fields hide', () => {
   assert.deepEqual(
-    configurableAxes(axes, exclusions).map(axis => axis.id),
-    ['finish', 'mount', 'power'],
-    'the configurator keeps forced single-choice fields visible and hides only inapplicable fields',
-  );
-  assert.deepEqual(
     configurableAxisStates(axes, exclusions).map(state => [state.axis.id, state.on]),
     [['finish', true], ['mount', true], ['size', false], ['power', true]],
     'inactive option rows remain represented so Configure can animate them closed',
   );
   assert.equal(at(axes, 0).values.map(value => value.code).join(','), 'matte,satin,gloss', 'filtering does not mutate matrix fields');
-  assert.deepEqual(configurableAxes([...axes, { id: 'with_mod', values: [{ code: 'Y', label: 'Included' }, { code: 'N', label: 'Not included' }] }], exclusions).map(axis => axis.id),
-    ['finish', 'mount', 'power'], 'inclusion fields are never configurable axes');
-  assert.deepEqual(configurableAxes(null, exclusions), [], 'missing fields produce an empty configuration surface');
+  assert.deepEqual(configurableAxisStates([...axes, { id: 'with_mod', values: [{ code: 'Y', label: 'Included' }, { code: 'N', label: 'Not included' }] }], exclusions).map(state => state.axis.id),
+    ['finish', 'mount', 'size', 'power'], 'inclusion fields are never configurable axes');
+  assert.deepEqual(configurableAxisStates(null, exclusions), [], 'missing fields produce an empty configuration surface');
 });
 
 const source = readFileSync(new URL('./config-ui.ts', import.meta.url), 'utf8');

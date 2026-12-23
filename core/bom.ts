@@ -1,15 +1,12 @@
 import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
-import { MATRIX_STATE } from './state-matrix.js';
 import { publishedParts } from './guide-lists.js';
 import type { Guide } from './guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
-import { THEME } from './theme.js';
-import { configChoiceRows, currentBuildId } from './config-summary.js';
-import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
+import type { BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
 import { alignmentOf, chosenParts, currentBuild, generatorContext, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
@@ -836,12 +833,6 @@ export const packageFolder = (row: BomItem | null | undefined): string => {
   const f = fileKindFolder(row);
   return row?.section ? row.section + '/' + f : f;
 };
-
-export function configTxt() {
-  const cfg = CONFIGURATION_STATE.treeCfg || {};
-  return THEME.name + ' build: ' + (buildConfigLabel(MATRIX_STATE.MAT, cfg) || currentBuildId() || 'Unconfigured') + '\n\n'
-    + configChoiceRows(MATRIX_STATE.MAT, cfg).map(row => row.label + ': ' + row.value + '\n').join('');
-}
 
 const checkRecord = (value: unknown, path: string, fn: (rec: Record<string, unknown>, p: string) => string[]): string[] => {
   const s = requireRecord(value, path);

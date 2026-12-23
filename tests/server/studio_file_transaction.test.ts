@@ -109,7 +109,7 @@ test('a rollback refuses a newer save before restoring any file', () => withFold
   const second = path.join(folder, 'new.json');
   const files = tx.applyFiles([[source, target], [source, second]], path.join(folder, 'record'), { expectedTargets: tx.captureTargets([target, second]) });
   fs.writeFileSync(target, 'a newer write');
-  assert.throws(() => tx.restoreFiles(files), StaleRevError);
+  assert.throws(() => tx.rollbackFiles(files, path.join(folder, 'rollback')), StaleRevError);
   assert.equal(read(target), 'a newer write');
   assert.equal(read(second), read(source));
 }));
@@ -118,7 +118,7 @@ test('a rollback refuses a corrupt backup', () => withFolder(folder => {
   const [source, target] = fixtureFiles(folder);
   const files = tx.applyFiles([[source, target]], path.join(folder, 'record'), { expectedTargets: tx.captureTargets([target]) });
   fs.writeFileSync(must(at(files, 0).backupPath, 'backup path'), 'corrupt');
-  assert.throws(() => tx.restoreFiles(files), /backup missing or changed/);
+  assert.throws(() => tx.rollbackFiles(files, path.join(folder, 'rollback')), /backup missing or changed/);
   assert.equal(read(target), read(source));
 }));
 

@@ -12,7 +12,6 @@ interface ConfigurationFields {
   cfgDetailKey: string;
   configured: boolean;
   guidePhase: string;
-  guideReview: boolean;
   cfgSize: Record<string, number> | null;
   cfgTab: Record<string, string>;
   cfgPreviewTab: Record<string, string>;
