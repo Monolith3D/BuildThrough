@@ -213,6 +213,7 @@ export class BuildGuide {
   readonly pages: readonly BuildPage[];
   private readonly present: (string | null)[];
   private readonly read: (readonly string[] | undefined)[] = [];
+  private readonly sets: (ReadonlySet<string> | undefined)[] = [];
   private readonly shifts: Vec[] = [];
   private readonly byId: Map<string, BuildPage>;
   private shown: ReadonlySet<string> | undefined;
@@ -247,6 +248,7 @@ export class BuildGuide {
   parts(list: number): readonly string[] {
     return this.read[list] ??= Object.freeze(readList(this.guide.lists[list] ?? []).flatMap(at => this.present[at] ?? []));
   }
+  private within(list: number): ReadonlySet<string> { return this.sets[list] ??= new Set(this.parts(list)); }
   stageOf(page: GuidePage): GuideStage { return this.guide.stages[page.stage] as GuideStage; }
   find(id: string): BuildPage | null { return this.byId.get(id) ?? null; }
   shift(by: number | null | undefined): Vec | null {
@@ -272,10 +274,12 @@ export class BuildGuide {
     return found ? found as Vec : plus(about.at, by);
   }
   carts(page: BuildPage | null): BuildCart[] {
-    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, carts = this.guide.carts.flatMap(({ id, name, unit, at }) => {
-      const now = at.filter(([from]) => from <= upTo).at(-1), parts = now ? this.parts(now[1]) : [];
-      return now && parts.length ? [{ id, name: name ?? id, unit: unit === true, parts, inside: now[2] }] : [];
-    }), here = new Set(carts.map(({ id }) => id));
-    return carts.map(cart => cart.inside !== null && !here.has(cart.inside) ? { ...cart, inside: null } : cart);
+    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, listOf = new Map<string, number>(), carts = this.guide.carts.flatMap(({ id, name, unit, at }) => {
+      const past = at.filter(([from]) => from <= upTo), list = past.at(-1)?.[1], parts = list === undefined ? [] : this.parts(list);
+      if (list === undefined || !parts.length) return [];
+      listOf.set(id, list);
+      return [{ cart: { id, name: name ?? id, unit: unit === true, parts }, into: past.map(([, , inside]) => inside) }];
+    }), holds = (id: string, parts: readonly string[]): boolean => { const list = listOf.get(id); return list !== undefined && parts.every(part => this.within(list).has(part)); };
+    return carts.map(({ cart, into }) => ({ ...cart, inside: into.filter(id => id !== null && holds(id, cart.parts)).at(-1) ?? null }));
   }
 }

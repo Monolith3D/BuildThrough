@@ -313,7 +313,6 @@ const FIELDS = {
   camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
-  pres: ['title', 'home', 'chapters', 'chapterOrder', 'steps'],
   context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'reason'],
   motion: { translate: ['kind', 'dir', 'distance', 'through'], turn: ['kind', 'axis', 'pivot', 'angle'], hinge: ['kind', 'axis', 'through', 'angle'] },
 } as const;
@@ -590,10 +589,9 @@ export function normalizeStepPresentation(value: unknown, join: string, problems
 }
 export function normalizePresentation(value: unknown, problems: Problem[]): Presentation {
   if (value === undefined) return {};
-  const rec = checkObj(value, FIELDS.pres, 'presentation', 'presentation must be {title?, home?, chapters?, chapterOrder?, steps?}', problems);
-  if (!rec) return {};
+  if (!isRecord(value)) return shape(problems, undefined, 'presentation must be {title?, home?, chapters?, chapterOrder?, steps?}') ?? {};
   const out: Presentation = {};
-  readFields<Presentation>(rec, out, [
+  readFields<Presentation>(value, out, [
     ['title', nonEmptyString, 'presentation.title is a non-empty string'],
     ['home', v => {
       const h = normalizeCameraView({ view: v }, undefined, problems).view;

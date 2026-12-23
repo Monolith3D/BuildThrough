@@ -9,7 +9,7 @@ import type { Guide, GuideCopy } from '../core/guide.js';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 const STUBS: Record<string, string> = {
-  './app.js': 'export const $=()=>null;export const readerSurfaces={buildMembers:()=>globalThis.trackerPages(),stageMembersBefore:()=>[],loadDeliverables:async()=>null};',
+  './app.js': 'export const $=()=>null;export const readerSurfaces={buildMembers:()=>globalThis.trackerPages(),stageMembersBefore:()=>globalThis.trackerBefore??[],loadDeliverables:async()=>null};',
   './bom-preview.js': 'export const openPartDialog=()=>{};', './app-island.js': 'export const revealTrackerRows=()=>{},stageEndReducedMotion=()=>true;',
 };
 registerHooks({ resolve(specifier, context, next) {
@@ -25,7 +25,7 @@ const { copyRows } = await import('../core/copies.js');
 const { builderCalloutName, manualPartName } = await import('../core/callout-name.js');
 const { setPartNames } = await import('../core/part-names.js');
 const { trackerLegendCopies, trackerLegendRows } = await import('../core/stage-tracker.js');
-const { trackerIntroducedRows, trackerKeysContents } = await import('./app-tracker.js');
+const { trackerIntroducedRows, trackerKeysContents, trackerListed } = await import('./app-tracker.js');
 Object.assign(globalThis, { trackerPages: () => pages().map(page => page.index) });
 setSurfaces('builderPreview', true);
 
@@ -78,4 +78,23 @@ test('a unit that comes into sight whole is one row with its result, opened to i
   assert.deepEqual(trackerKeysContents(split).map(row => [row.count, row.name]), [[1, 'M3 nut'], [1, 'Upright']]);
   at(guide.pages, 1).sets = [{ id: 'split', of, name: 'Flap upright', cart: true }];
   assert.deepEqual(rows()[0], ['Flap upright', 1, true], 'the name the page gives it comes first');
+});
+
+test('the list has the parts of an assembly until the step after it is fitted, and only a hand-made cart a page names is a row before that', () => {
+  const parts = { 'occ|leaf': 'Leaf', 'occ|pin': 'Pin', 'occ|rail': 'Rail', 'occ|cap': 'Cap' }, hinge = ['occ|leaf', 'occ|pin'], own = [...hinge, 'occ|rail'], every = [...own, 'occ|cap'];
+  registry(parts);
+  setBuilderDocs('_deliv', { bom: { schemaVersion: 1, data: Object.values(parts).map(name => ({ name, componentId: name })), occurrences: Object.fromEntries(Object.entries(parts).map(([key, item]) => [key.slice(4), { item }])) } });
+  const guide = guideOf([
+    { id: 'leaf', stage: 'Hinge', shows: ['occ|leaf'] }, { id: 'pin', stage: 'Hinge', opens: ['occ|leaf'], shows: hinge }, { id: 'turn', stage: 'S', opens: hinge, shows: hinge, moving: hinge }, { id: 'rail', stage: 'S', opens: hinge, shows: own, moving: ['occ|rail'] },
+    { id: 'fit', stage: 'S', opens: own, shows: own, moving: hinge }, { id: 'cap', stage: 'S', opens: own, shows: every }, { id: 'end', stage: 'S', opens: every, shows: every, moving: ['occ|cap'] },
+  ]);
+  const list = (keys: string[]) => guide.lists.push(keys.map(key => guide.parts.indexOf(key))) - 1, held = list(hinge);
+  guide.carts.push({ id: 'hinge', name: 'Hinge', unit: true, at: [[0, list(['occ|leaf']), null], [1, held, null], [4, held, 'frame']] }, { id: 'frame', at: [[3, list(['occ|rail']), null], [4, list(own), null]] });
+  Object.assign(globalThis, { trackerBefore: [0, 1] });
+  const rows = (): string[][] => { openTestGuide(guide); return pages().map(page => trackerListed(page).rows.map(row => row.name).sort()); }, wanted = [[], ['Leaf'], [], ['Leaf', 'Pin'], ['Leaf', 'Pin', 'Rail'], ['Hinge', 'Rail'], ['Cap', 'Hinge', 'Rail']];
+  assert.deepEqual(rows(), wanted);
+  at(guide.pages, 2).sets = [{ id: 'hinge', of: held, name: 'Hinge', cart: true }];
+  assert.deepEqual(rows(), wanted, 'a page that names the assembly does not make it a row');
+  delete at(guide.carts, 0).unit;
+  assert.deepEqual(rows()[3], ['Hinge'], 'a hand-made cart is one row from the page that names it');
 });

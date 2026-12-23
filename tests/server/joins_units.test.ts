@@ -56,12 +56,22 @@ test('a unit is inside the next one from the page it goes in on, not from the fi
   assert.deepEqual(guide.pages.filter(page => page.id.startsWith('js_fit')).map(page => [bare(page.moving), cartsOn(guide, page.id).find(([name]) => name === 'Hinge C')?.[2]]), [[['knob'], null], [['hinge', 'pin'], 'Left door']]);
 });
 
+test('a unit is inside the next one only from the page it goes in on in its own build', () => {
+  const parts = [box('rail', 'rail', 0, 0, [300, 20, 10]), box('cap', 'cap', 140, 10, [6, 6, 6]), box('knob', 'knob', 0, 10, [6, 6, 6]), ...['l', 'r'].flatMap((side, i) => [box('leaf_' + side, 'leaf', i * 100 - 50, 20, [10, 10, 4]), box('pin_' + side, 'pin', i * 100 - 50, 24, [4, 4, 4])])];
+  const fit = (id: string, base: string, leaf: string): Json => ({ id, name: 'Frame', chapter: 'Build', base: { result: base }, inputs: [{ result: 'hinge', origin: { occ: [leaf] }, how: place('+z', 30) }] }), add = (id: string, base: Json, part: string): Json => ({ id, name: 'Frame', chapter: 'Build', base, inputs: [{ part: { occ: [part] }, how: place('+z', 20) }] });
+  const joins: Json[] = [{ id: 'hinge', name: 'Hinge', chapter: 'Build', base: { part: { name: 'leaf' } }, inputs: [{ part: { name: 'pin' }, how: place('+z', 10) }] }, add('frame', { part: { occ: ['rail'] } }, 'cap'), fit('left', 'frame', 'leaf_l'), add('knob', { result: 'left' }, 'knob'), fit('right', 'knob', 'leaf_r')];
+  const both = parts.map(({ id }) => id), model = modelOf(design(parts, [{ params: { sides: 'both' }, parts: both }, { params: { sides: 'right' }, parts: both.filter(id => !id.endsWith('_l')) }]), joins);
+  const rightOn = (label: string): unknown => { const guide = played(model, label); return Object.fromEntries(guide.pages.map(page => [page.id, cartsOn(guide, page.id).find(([, own]) => own.join() === 'leaf_r,pin_r')?.[2] ?? null])); };
+  assert.deepEqual(rightOn('right'), { js_hinge: null, js_frame: null, js_knob: null, js_right: 'Frame' });
+  assert.equal((rightOn('both') as Record<string, unknown>)['js_right'], 'Frame');
+});
+
 test('looking at the parts first leaves the units built from them their names', () => {
   const guide = played(modelOf(design(doorParts), [{ id: 'look', verb: 'inspect', chapter: 'Build', parts: [{ occ: doorParts.map(({ id }) => id) }] }, unit('hinge', 'hinge', 'pin', { name: 'Hinge C' }), unit('door', 'straight', 'vhb', { name: 'Left door' })]));
   assert.deepEqual(guide.guide.carts.map(cart => cart.name).sort(), ['Hinge C', 'Left door']);
 });
 
-test('a unit without a name is no cart, and names that differ by a sign stay two', () => {
+test('a unit without a name that no named unit goes into is no cart, and names that differ by a sign stay two', () => {
   const guide = played(modelOf(design(doorParts), [{ id: 'fixture', verb: 'given', chapter: 'Build', parts: [{ occ: ['straight'] }] }, unit('pinned', 'hinge', 'pin'),
     { id: 'frame', name: 'Frame', chapter: 'Build', base: { result: 'fixture' }, inputs: [{ result: 'pinned', how: place('+z', 30) }] }, { id: 'host', name: 'Host', chapter: 'Build', base: { part: { occ: ['vhb'] } }, inputs: [{ result: 'frame', how: place('+z', 30) }] }]));
   assert.deepEqual(guide.guide.carts.map(cart => cart.name).filter(name => !['Frame', 'Host'].includes(name ?? '')), []);

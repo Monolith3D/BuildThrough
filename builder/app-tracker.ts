@@ -393,6 +393,13 @@ const trackerClearLanded = (list: HTMLElement): void => {
   }
 };
 
+export function trackerListed(page: BuildPage) {
+  const done = pages().filter(other => other.stage === page.stage && other.index < page.index), units = trackerFittedOwners(cartsBefore(page)), inSight = trackerInSight(page);
+  const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...introducedOn(other), ...trackerLandings(other).flat(), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
+  return { last: done.at(-1)?.index, ...stageTrackerState([...stepKeys.keys()], index => stepKeys.get(index) ?? [], trackerUnitName,
+    index => trackerStepAssemblies(at(pages(), index)).filter(({ members }) => members.some(member => stepKeys.get(index)?.includes(member)))) };
+}
+
 export function syncStageTracker(): void {
   const host = $('pvTracker'), list = trackerListEl();
   if (!host || !list) return;
@@ -408,17 +415,14 @@ export function syncStageTracker(): void {
   const stage = String(PLAYER_STATE.builderPlayGroup || ''), step = CURSOR_STATE.cur, page = pages()[step], left = trackerStepShown;
   const sameStage = trackerStageShown === stage, sameStep = sameStage && left === step;
   if (!page || (sameStep && !trackerRepaint)) return;
-  const done = pages().filter(other => other.stage === page.stage && other.index < step), units = trackerFittedOwners(cartsBefore(page)), inSight = trackerInSight(page);
-  const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...introducedOn(other), ...trackerLandings(other).flat(), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
-  const { rows, before, deltas, contents } = stageTrackerState([...stepKeys.keys()], index => stepKeys.get(index) ?? [], trackerUnitName,
-    index => trackerStepAssemblies(at(pages(), index)).filter(({ members }) => members.some(member => stepKeys.get(index)?.includes(member))));
+  const { last, rows, before, deltas, contents } = trackerListed(page);
   trackerContentsShown = new Map<string, Iterable<string>>([...known().cartParts, ...contents]);
   if (!sameStage) trackerOpen.clear();
   trackerStageShown = stage;
   trackerStepShown = step;
   const unchanged = !trackerRepaint && trackerRowsSame(rows, trackerRowsShown);
   trackerRepaint = false;
-  const arrived = !unchanged && sameStage && left === done.at(-1)?.index && trackerRowsSame(before, trackerRowsShown) ? deltas.map(delta => delta.name) : [];
+  const arrived = !unchanged && sameStage && left === last && trackerRowsSame(before, trackerRowsShown) ? deltas.map(delta => delta.name) : [];
   const glide = arrived.length > 0 && PLAYER_STATE.animOn && !trackerReducedMotion();
   const tint = trackerTintAfter(trackerArrived, arrived, sameStep, performance.now(), TRACKER_ARRIVED_MS), dropped = !!trackerArrived && !tint;
   trackerArrived = tint;
