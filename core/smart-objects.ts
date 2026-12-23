@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { ST } from './state.js';
-import { GUIDE_STATE, pages } from './state-guide.js';
-import { MODEL_STATE, setModel } from './state-model.js';
-import type { DrawnThing } from './guide.js';
-import { inBuild } from './in-build.js';
+import { allPartners, openProject, ownerOf, type LoadedProject, type Owner } from './build-projects.js';
+import { GUIDE_STATE } from './state-guide.js';
+import { MODEL_STATE } from './state-model.js';
+import type { BuildGuide, DrawnThing } from './guide.js';
 import { narrates } from './smart-descriptor.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { clamp, ease, meshOpacity, occurrenceRegistryKey } from './util.js';
@@ -26,7 +26,7 @@ export interface SmartObjectPreview {
   geometries: THREE.BufferGeometry[];
   materials: THREE.Material[]
 }
-export interface SmartObjectInstanceContext { record: DrawnThing; parent: THREE.Object3D }
+export interface SmartObjectInstanceContext { record: DrawnThing; parent: THREE.Object3D; owner: () => Owner }
 export interface SmartObjectDriver { create(context: SmartObjectInstanceContext): SmartObjectInstance | null }
 export interface SmartObjectDrivenRotation { key: string; axis: THREE.Vector3; angle: number }
 export interface SmartObjectRuntimeRow {
@@ -37,11 +37,11 @@ export interface SmartObjectRuntimeRow {
   duration: number
 }
 interface SmartObjectMaterialHooks { join(roots: THREE.Object3D[]): void; leave(roots: readonly THREE.Object3D[]): void }
-interface DrivenRotationMemo { base: THREE.Quaternion; written: THREE.Quaternion; live: boolean }
 const drivenQuat = new THREE.Quaternion(), smartEntranceOffset = new THREE.Vector3(), parentTurn = new THREE.Quaternion();
 const drivers = new Map<string, SmartObjectDriver>();
 const detachedStatics: { mesh: THREE.Mesh; parent: THREE.Object3D }[] = [];
 const replacedStaticEntries: BuilderRegistryEntry[] = [];
+const drawnThings: { registry: LoadedProject['registry']; key: string; entry: BuilderRegistryEntry }[] = [];
 let materialHooks: SmartObjectMaterialHooks | null = null;
 
 export const registerSmartObjectDriver = (kind: string, driver: SmartObjectDriver) => {
@@ -50,18 +50,14 @@ export const registerSmartObjectDriver = (kind: string, driver: SmartObjectDrive
 export const smartObjectDriver = (kind: string) => drivers.get(String(kind)) || null;
 export const setSmartObjectMaterialHooks = (hooks: SmartObjectMaterialHooks | null) => { materialHooks = hooks; };
 
-export function applySmartObjectDrivenRotations(instance: SmartObjectInstance) {
+export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, registry = MODEL_STATE.registry) {
   const rows = instance.drivenRotations?.();
-  if (!rows?.length || instance.meshes.some(m => MODEL_STATE.registry?.get(String(m.userData.partKey ?? ''))?.narrationOnly)) return;
+  if (!rows?.length || instance.meshes.some(m => registry.get(String(m.userData.partKey ?? ''))?.narrationOnly)) return;
   for (const row of rows) {
-    const entry = MODEL_STATE.registry.get(row.key);
+    const entry = registry.get(row.key);
     if (!entry) continue;
     for (const mesh of entry.meshes) {
-      let memo = mesh.userData.drivenRotation as DrivenRotationMemo | undefined;
-      if (!memo) {
-        memo = { base: new THREE.Quaternion(), written: new THREE.Quaternion(), live: false };
-        mesh.userData.drivenRotation = memo;
-      }
+      const memo = mesh.userData.drivenRotation ??= { made: mesh.quaternion.clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), live: false };
       if (!memo.live || !memo.written.equals(mesh.quaternion)) memo.base.copy(mesh.quaternion);
       if (!row.angle) {
         if (memo.live) {
@@ -77,8 +73,8 @@ export function applySmartObjectDrivenRotations(instance: SmartObjectInstance) {
   }
 }
 
-export function smartObjectConfigureState(object: DrawnThing, instance?: SmartObjectInstance): string {
-  const states = pages().flatMap(page => page.drawn.filter(({ key }) => key === object.key).map(({ to }) => to)), order = instance?.stateOrder?.() ?? [];
+export function smartObjectConfigureState(object: DrawnThing, instance?: SmartObjectInstance, guide = GUIDE_STATE.OPEN): string {
+  const states = (guide?.pages ?? []).flatMap(page => page.drawn.filter(({ key }) => key === object.key).map(({ to }) => to)), order = instance?.stateOrder?.() ?? [];
   let best = states.at(-1) ?? object.initialState, rank = -1;
   for (const state of states) if (order.indexOf(state) >= Math.max(0, rank)) { rank = order.indexOf(state); best = state; }
   return best;
@@ -105,17 +101,17 @@ export function applySmartObjectRuntimeRow(row: SmartObjectRuntimeRow, tt: numbe
   applySmartObjectDrivenRotations(row.instance);
 }
 
-export function applySmartObjectsConfigureState(excluded?: (key: string) => boolean): void {
-  MODEL_STATE.registry.forEach((entry, key) => {
+export function applySmartObjectsConfigureState(excluded?: (key: string) => boolean, registry = MODEL_STATE.registry, guide: BuildGuide | null = GUIDE_STATE.OPEN): void {
+  registry.forEach((entry, key) => {
     const smart = entry.smartObject;
     if (!smart) return;
-    const { instance, record } = smart, replaced = (instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey).filter(part => MODEL_STATE.registry.has(part));
-    const drawn = !entry.narrationOnly && !(excluded && (excluded(key) || (replaced.length > 0 && replaced.every(excluded)))) && inBuild(key);
+    const { instance, record } = smart, replaced = (instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey).filter(part => registry.has(part));
+    const drawn = !entry.narrationOnly && !(excluded && (excluded(key) || (replaced.length > 0 && replaced.every(excluded)))) && guide?.holds(key) === true;
     if (drawn) {
-      const state = smartObjectConfigureState(record, instance);
+      const state = smartObjectConfigureState(record, instance, guide);
       seatSmartObjectMeshes(instance);
       instance.apply(state, state, 1);
-      applySmartObjectDrivenRotations(instance);
+      applySmartObjectDrivenRotations(instance, registry);
     }
     for (const mesh of entry.meshes) {
       mesh.visible = drawn && !instance.hasFailed?.();
@@ -125,35 +121,43 @@ export function applySmartObjectsConfigureState(excluded?: (key: string) => bool
 }
 
 export function syncSmartObjectRegistry(): { objects: number; errors: string[] } {
-  const stale = [...MODEL_STATE.registry].filter(([, entry]) => entry.smartObject);
-  materialHooks?.leave(stale.flatMap(([, entry]) => entry.meshes));
-  for (const [key, entry] of stale) {
+  materialHooks?.leave(drawnThings.flatMap(({ entry }) => entry.meshes));
+  for (const { registry, key, entry } of drawnThings) {
     for (const mesh of entry.meshes) mesh.removeFromParent();
     entry.smartObject?.instance.dispose?.();
-    MODEL_STATE.registry.delete(key);
+    registry.delete(key);
   }
+  drawnThings.length = 0;
   detachedStatics.forEach(({ mesh, parent }) => { if (!mesh.parent) parent.add(mesh); });
   detachedStatics.length = 0;
   replacedStaticEntries.forEach(entry => { delete entry.replacedBySmartObject; });
   replacedStaticEntries.length = 0;
+  const result = { objects: 0, errors: [] as string[] }, drawn = [openProject(), ...allPartners()].flatMap(project => drawThings(project, result));
+  if (result.errors.length) console.warn('[builder] drawn objects left out', result.errors);
+  if (materialHooks && ST.pivot && MODEL_STATE.matBuckets?.length && drawn.length) materialHooks.join(drawn);
+  return result;
+}
 
-  const result = { objects: 0, errors: [] as string[] }, parent = MODEL_STATE.cells?.[0]?.group, table = (MODEL_STATE.smartObjectDescriptors as { descriptors?: Record<string, { extends?: string; role?: string }> } | null | undefined)?.descriptors, drawn: THREE.Object3D[] = [];
-  for (const record of parent ? GUIDE_STATE.GUIDE?.drawn ?? [] : []) {
-    const { key } = record, driver = smartObjectDriver(record.kind);
+function drawThings({ id, role, guide, cell, registry, smartObjects }: LoadedProject, result: { objects: number; errors: string[] }): THREE.Object3D[] {
+  const table = (smartObjects as { descriptors?: Record<string, { extends?: string; role?: string }> } | null | undefined)?.descriptors, drawn: THREE.Object3D[] = [];
+  for (const record of cell ? guide?.drawn ?? [] : []) {
+    const { key } = record, driver = smartObjectDriver(record.kind), narration = narrates(record, table);
+    if (narration && role !== 'guide') continue;
     let instance: SmartObjectInstance | null = null;
-    try { instance = driver && !MODEL_STATE.registry.has(key) ? driver.create({ record, parent: parent as THREE.Object3D }) : null; }
+    try { instance = driver && !registry.has(key) ? driver.create({ record, parent: cell as THREE.Object3D, owner: () => ownerOf(id) }) : null; }
     catch (error) { result.errors.push(key + ': ' + (error instanceof Error ? error.message : String(error))); continue; }
     if (!instance) { result.errors.push(key + (driver ? ' drew nothing' : ' has no registered ' + record.kind + ' driver')); continue; }
     for (const mesh of instance.meshes) {
       mesh.visible = false;
       mesh.userData = { ...mesh.userData, partKey: key, cellVi: 0, seat: mesh.userData.seat || mesh.position.clone() };
-      if (!mesh.parent) parent?.add(mesh);
+      if (!mesh.parent) cell?.add(mesh);
       drawn.push(mesh);
     }
-    const narration = narrates(record, table);
-    MODEL_STATE.registry.set(key, { meshes: instance.meshes, name: instance.label || 'Smart ' + record.kind + ' · ' + record.id, smartObject: { record, instance }, ...(narration ? { narrationOnly: true } : {}) });
+    const entry: BuilderRegistryEntry = { meshes: instance.meshes, name: instance.label || 'Smart ' + record.kind + ' · ' + record.id, smartObject: { record, instance }, ...(narration ? { narrationOnly: true } : {}) };
+    registry.set(key, entry);
+    drawnThings.push({ registry, key, entry });
     if (!narration) for (const part of new Set((instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey))) {
-      const entry = MODEL_STATE.registry.get(part);
+      const entry = registry.get(part);
       if (!entry) continue;
       entry.replacedBySmartObject = true;
       replacedStaticEntries.push(entry);
@@ -164,8 +168,5 @@ export function syncSmartObjectRegistry(): { objects: number; errors: string[] }
     }
     result.objects++;
   }
-  setModel('smartObjectErrors', result.errors.slice());
-  if (result.errors.length) console.warn('[builder] drawn objects left out', result.errors);
-  if (materialHooks && ST.pivot && MODEL_STATE.matBuckets?.length && drawn.length) materialHooks.join(drawn);
-  return result;
+  return drawn;
 }

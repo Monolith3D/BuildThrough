@@ -31,7 +31,7 @@ const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
 const { setSurfaces } = await import('./state-surfaces.js');
 
-export interface Side extends Partial<Pick<LoadedProject, 'bom' | 'partNames' | 'sizes' | 'geometryMeta' | 'manifest' | 'drawnByGuide' | 'fixed'>> {
+export interface Side extends Partial<Pick<LoadedProject, 'bom' | 'guide' | 'partNames' | 'sizes' | 'geometryMeta' | 'manifest' | 'drawnByGuide' | 'fixed'>> {
   matrix: MatrixDocument;
   boxes?: Record<string, [min: Vec, max: Vec]>;
   paths?: Record<string, string>;
@@ -109,7 +109,7 @@ export function configure(sized = true): void {
 export const beamLength = { id: 'length', label: 'Length', min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' };
 export const beamSizer: Sizer = {
   surface: beamLength.surface, file: 'beam.json', onPages: false, problems: () => [],
-  at: (_doc, project, { length = 100 }) => ({
+  at: (_doc, { build: { size: { length = 100 } }, project }) => ({
     key: length === 100 ? '' : String(length),
     boxOf: (part, { min, max }) => part === 'beam' ? { min: [min[0] * length / 100, min[1] + length - 100, min[2]], max: [max[0] * length / 100, max[1] + length - 100, max[2]] } : { min, max },
     draw() {
@@ -139,7 +139,7 @@ const wide = (codes: string[], part: string, min: [number, number, number], max:
   };
   return { boxes: { [part]: [min, max] }, sizes: { sizer: recipeSizer, doc: recipe } };
 };
-registerGeneratorPlugin({ id: 'chassis', contributorReferenceBox: ({ config, cfgSize }) => { const half = Number(cfgSize?.width) / 2, low = config.family === 'B' ? 20 : 0; return { min: [-half, 60, low], max: [half, 65, low + 40] }; } });
+registerGeneratorPlugin({ id: 'chassis', contributorReferenceBox: ({ build: { size }, project: { config } }) => { const half = Number(size.width) / 2, low = config.family === 'B' ? 20 : 0; return { min: [-half, 60, low], max: [half, 65, low + 40] }; } });
 export const everyAlignment = (size: number): World => ({
   size: { width: size },
   sides: {

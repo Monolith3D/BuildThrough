@@ -25,6 +25,8 @@ export type BuilderHighlightRGB = [number, number, number];
  * spin never compounds on itself across frames.
  */
 export interface BuilderDrivenRotationMemo {
+  /** How the mesh lay before any belt turned it. */
+  made: THREE.Quaternion;
   base: THREE.Quaternion;
   written: THREE.Quaternion;
   live: boolean;
@@ -35,8 +37,6 @@ export interface BuilderMeshUserData {
   narrationOwnedGeometry?: boolean;
   /** Registry key of the part this mesh belongs to (`<vi>|<leaf>`). */
   partKey?: string | undefined;
-  /** The other project of the build whose registry holds `partKey`; absent on the open project's meshes. */
-  project?: string | undefined;
   /** The mesh's REST position; every pose is expressed relative to it. */
   seat?: THREE.Vector3 | undefined;
   placedSeat?: import('three').Vector3 | undefined;

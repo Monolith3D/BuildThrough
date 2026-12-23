@@ -8,6 +8,7 @@ import { clearFaceHighlights } from './face-highlights.js';
 import { inBuild } from './in-build.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { applySmartObjectsConfigureState } from './smart-objects.js';
+import { putBack } from './meshlib.js';
 import { meshOpacity } from './util.js';
 import { arrangeConfigure } from './build-scene.js';
 import { configureHides } from './configure-hidden.js';
@@ -23,10 +24,7 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
   MODEL_STATE.registry.forEach((entry, key) => {
     const visible = !entry.narrationOnly && !hides(key) && inBuild(key) && claimOccurrenceSlot(owners, key);
     for (const mesh of entry.meshes) {
-      const { userData } = mesh, { seat } = userData;
-      if (seat) mesh.position.set(seat.x, seat.y, seat.z);
-      if (userData.baseQuat) mesh.quaternion.copy(userData.baseQuat);
-      userData.spun = false;
+      putBack(mesh);
       mesh.visible = visible;
       if (visible) meshOpacity(mesh, 1);
     }
