@@ -1,13 +1,13 @@
 import type { Oc } from './kernel.js';
 import type { EmbindObject, STEPControl_Reader, StepData_StepModel, TDF_Label, TopAbs_ShapeEnumValues, TopoDS_Edge, TopoDS_Shape, gp_Dir, gp_Pnt } from './occt-types.js';
-import { IDENTITY16, invertRigid, multiply, readStepStructure } from './step-structure.js';
-import type { Matrix16, StepItemColor, StepLeaf, StepStructure } from './step-structure.js';
+import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.js';
+import { readStepStructure, type StepItemColor, type StepLeaf, type StepStructure } from './step-structure.js';
 import { MATCH_TOLERANCE_MM, fileFrame, matchParts, partKey } from './match.js';
 import type { Point2, SectionArc, SectionCircle, SectionLine, SectionProfile } from '../profile-sweep.js';
 import { srgbToLinear } from '../environment.js';
 import { at, must } from '../checked.js';
 
-export type { Matrix16 } from './step-structure.js';
+export type { Matrix16 } from '../matrix.js';
 export const IDENTITY: Matrix16 = IDENTITY16;
 
 const SAME_PART_MM = 0.05;
@@ -174,7 +174,7 @@ export function matrixProblems(value: unknown): string[] {
   return [];
 }
 
-export { multiply } from './step-structure.js';
+export { multiply } from '../matrix.js';
 export { srgbToLinear } from '../environment.js';
 
 export function treeName(name: string): string {

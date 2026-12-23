@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { at, f64At, i32At, numAt } from '../server/checked.ts';
-import { det3, matmul, npRound, type Mat, type Vec3 } from '../server/numeric.ts';
+import { invertRigid, multiply } from '../core/matrix.ts';
+import { rowsOf } from '../server/joins/vec.ts';
+import { det3, npRound } from '../server/numeric.ts';
 import { compareCodePoints, compareJson, numberValueOf } from '../server/json_value.ts';
 import { roundHalfEven, toFixedHalfEven } from '../server/rounding.ts';
 import { dumps, objectKeys, parse, toFloat } from '../server/storage_json.ts';
@@ -128,22 +130,11 @@ export function detectAnomalies(occurrences: Dict[] | null = null, identities: D
   const dups: string[] = [];
   for (const row of occ) {
     const m = (row.m as unknown[]).map(numberValueOf);
-    const r0: Vec3 = [numAt(m, 0), numAt(m, 1), numAt(m, 2)];
-    const r1: Vec3 = [numAt(m, 4), numAt(m, 5), numAt(m, 6)];
-    const r2: Vec3 = [numAt(m, 8), numAt(m, 9), numAt(m, 10)];
-    const r: Mat = [r0, r1, r2];
-    const product = matmul(r, [[r0[0], r1[0], r2[0]], [r0[1], r1[1], r2[1]], [r0[2], r1[2], r2[2]]]);
-    let err = 0;
-    for (let i = 0; i < 3; i++) {
-      const pr = at(product, i);
-      for (let j = 0; j < 3; j++) {
-        const d = Math.abs(numAt(pr, j) - (i === j ? 1 : 0));
-        if (d > err || Number.isNaN(d)) err = d;
-      }
-    }
+    const turned = multiply(m, invertRigid(m));
+    const err = Math.max(...[0, 1, 2].flatMap(i => [0, 1, 2].map(j => Math.abs(numAt(turned, i * 4 + j) - (i === j ? 1 : 0)))));
     if (err > NONRIGID_EPS) nonrigid.push({ comp: row.comp, path: head(String(row.path), 100), err: toFloat(roundHalfEven(err, 6)) });
     else {
-      const det = det3(r);
+      const det = det3(rowsOf(m));
       if (det < 0) mirrors.push({ comp: row.comp, path: head(String(row.path), 100), det: toFloat(roundHalfEven(det, 4)) });
     }
     const route = String(row.path);

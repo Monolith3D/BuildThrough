@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import { at, f64At, numAt } from '../server/checked.ts';
 import { pathAsPosix } from '../server/files.ts';
 import { GLB_MAGIC, GLTF_COMPONENTS, GLTF_WIDTHS, decodeGlbValues, encodeGlb, gltfNodeMatrix, readGlbChunks } from '../server/glb.ts';
-import { matmul, rint, type Mat } from '../server/numeric.ts';
+import { mul } from '../server/joins/vec.ts';
+import { rint, type Mat } from '../server/numeric.ts';
 import { InputError, MissingKeyError } from '../server/errors.ts';
 import { compareCodePoints, isFilled, storedText } from '../server/json_value.ts';
 import { toFixedHalfEven } from '../server/rounding.ts';
@@ -268,7 +269,7 @@ function quantizeDocument(document: Dict, binary: Buffer): [Dict, Buffer, Quanti
       report.primitives++;
     });
     const dequantize: Mat = [[scale, 0, 0, numAt(centre, 0)], [0, scale, 0, numAt(centre, 1)], [0, 0, scale, numAt(centre, 2)], [0, 0, 0, 1]];
-    for (const owner of owners) setNodeMatrix(at(nodes, owner), matmul(gltfNodeMatrix(at(nodes, owner)), dequantize));
+    for (const owner of owners) setNodeMatrix(at(nodes, owner), mul(gltfNodeMatrix(at(nodes, owner)), dequantize));
     report.meshes++;
   });
   const [rewritten, blob] = rewriteBuffers(document, binary, payloads, accessorUsage(document));

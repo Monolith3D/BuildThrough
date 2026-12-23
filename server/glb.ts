@@ -1,5 +1,6 @@
 import { at, got, must } from './checked.ts';
-import { identity4, matmul } from './numeric.ts';
+import { mul } from './joins/vec.ts';
+import { identity4 } from './numeric.ts';
 import type { Mat } from './numeric.ts';
 import { isNumber, numberValue } from './storage_json.ts';
 
@@ -185,7 +186,7 @@ export function gltfNodeMatrix(node: Dict): Mat {
   let matrix = identity4();
   if (Object.hasOwn(node, 'translation') && Array.isArray(node.translation)) {
     const translation = floats(node.translation);
-    matrix = matmul(matrix, [[1, 0, 0, orNaN(translation[0])], [0, 1, 0, orNaN(translation[1])], [0, 0, 1, orNaN(translation[2])], [0, 0, 0, 1]]);
+    matrix = mul(matrix, [[1, 0, 0, orNaN(translation[0])], [0, 1, 0, orNaN(translation[1])], [0, 0, 1, orNaN(translation[2])], [0, 0, 0, 1]]);
   }
   if (Object.hasOwn(node, 'rotation') && Array.isArray(node.rotation)) {
     const rotation = floats(node.rotation);
@@ -195,7 +196,7 @@ export function gltfNodeMatrix(node: Dict): Mat {
     const w = orNaN(rotation[3]);
     const n = x * x + y * y + z * z + w * w;
     const s = n > 0 ? 2 / n : 0;
-    matrix = matmul(matrix, [
+    matrix = mul(matrix, [
       [1 - s * (y * y + z * z), s * (x * y - z * w), s * (x * z + y * w), 0],
       [s * (x * y + z * w), 1 - s * (x * x + z * z), s * (y * z - x * w), 0],
       [s * (x * z - y * w), s * (y * z + x * w), 1 - s * (x * x + y * y), 0],
@@ -204,7 +205,7 @@ export function gltfNodeMatrix(node: Dict): Mat {
   }
   if (Object.hasOwn(node, 'scale') && Array.isArray(node.scale)) {
     const scale = floats(node.scale);
-    matrix = matmul(matrix, [[orNaN(scale[0]), 0, 0, 0], [0, orNaN(scale[1]), 0, 0], [0, 0, orNaN(scale[2]), 0], [0, 0, 0, 1]]);
+    matrix = mul(matrix, [[orNaN(scale[0]), 0, 0, 0], [0, orNaN(scale[1]), 0, 0], [0, 0, orNaN(scale[2]), 0], [0, 0, 0, 1]]);
   }
   return matrix;
 }
@@ -287,7 +288,7 @@ export function readGlb(data: Uint8Array): GlbScene {
       chain.unshift(current);
       current = parent.get(current);
     }
-    return chain.reduce((matrix, item) => matmul(matrix, got(edgeMatrix, item)), identity4());
+    return chain.reduce((matrix, item) => mul(matrix, got(edgeMatrix, item)), identity4());
   };
   return { geometry, nodes: order.map(name => ({ name, matrix: world(name), geometry: geometryOf.get(name) ?? null })) };
 }
