@@ -3,6 +3,7 @@ import { THEME } from '../core/theme.js';
 import { builderShellHTML } from './shell.js';
 import { createLazyIntroductionSurface, createReaderSurfaces, loadProjectIntroduction, loadProjectPrimer, type RoutedView } from './reader-surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
@@ -38,8 +39,7 @@ import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/c
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { sizedBoxKey } from '../core/sizing.js';
 import { showErrorBanner, showFatalPage, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
-import { createDownloadTracker, createTrackedGltfLoader, expectedBootAssetKeys, followDownloads, formatByteProgress, setActiveDownloadTracker, activeDownloadTracker } from '../core/download-progress.js';
-import { fetchProjectPayload } from '../core/project-payload.js';
+import { forgetOldModels, modelBytes, type ModelLoader } from '../core/model-files.js';
 import { initSpaceMouse } from '../core/spacemouse.js';
 import { installAppHeight } from '../core/viewport.js';
 import { syncIslandCorner } from '../core/island-corner.js';
@@ -56,11 +56,13 @@ import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
 import { cfgCode, prettyBuildId } from '../core/util.js';
+import { missingShapes, type ShapesFor } from '../core/build-geometry.js';
+import { loadLikely, stopWaiting, thumbsDrawable, whenDrawable } from './app-geometry.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stageEndReducedMotion, playMoreOpen, setPlayMore, togglePlayMore } from './app-island.js';
 import { updateMoveHighlight } from './app-highlight.js';
 import { clearManualJobs, stopPlay, playToggle, playAllToggle, previewPrev, previewNext } from './app-playback.js';
-import { go, keepStage, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
+import { go, keepStage, playGroup as startGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
 
 type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
 type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'builderPreview';
@@ -140,9 +142,9 @@ window.addEventListener('pageshow', event => {
 
 function prepareReaderView(view: RoutedView, resume: () => void): boolean {
   const navigation = supersedeRoute();
-  if (view !== 'intro' || introduction.ready()) return false;
+  if (view !== 'intro' || (introduction.ready() && !missingShapes('everything').length)) return false;
   const fromHistory = SURFACES_STATE._vnav;
-  void introduction.load().then(() => {
+  void Promise.all([introduction.load(), new Promise<void>((done, failed) => { whenDrawable(done, failed, 'everything'); })]).then(() => {
     if (!navigation.current()) return;
     const previous = SURFACES_STATE._vnav;
     setSurfaces('_vnav', fromHistory);
@@ -229,21 +231,8 @@ setProject('dsKey', bootDsKey);
 setProject('DS', DATASETS[bootDsKey] || emptyDataset());
 setProject('_manPath', PROJECT_STATE.DS.manifest);
 
-const loader = createTrackedGltfLoader(new GLTFLoader());
-let bootTracking = false;
-let stopBootFollow: (() => void) | null = null;
-const bootTracker = createDownloadTracker();
-function finishBootDownload(failed = false): void {
-  if (!bootTracking) return;
-  bootTracking = false;
-  stopBootFollow?.();
-  stopBootFollow = null;
-  if (activeDownloadTracker() === bootTracker) setActiveDownloadTracker(null);
-  if (!failed && bootTracker.snapshot().started) {
-    bootTracker.pruneSeeded();
-    updateLoadingOverlayProgress({ text: 'Preparing the 3D scene\u2026', fraction: 1 });
-  }
-}
+const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const loader: ModelLoader = { loadAsync: async path => gltf.parseAsync(await modelBytes(path), THREE.LoaderUtils.extractUrlBase(path)) };
 
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
@@ -290,10 +279,24 @@ const configModeKey = (e: KeyboardEvent): true | 'handled' =>
     : e.key === 'Enter' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('button,input,select,textarea,a,[role="tab"]')) ? (runCommand('builder.config.done'), true) : 'handled';
 export const builderPreviewModeKey = (e: KeyboardEvent): boolean => e.key !== 'Escape' ? false : (playMoreOpen() ? setPlayMore(false) : runCommand('builder.preview.exit'), true);
 
+const drawn = (run: () => void, use: ShapesFor, undo: () => void): boolean => whenDrawable(run, error => {
+  undo();
+  showError((error as Error).message || error);
+}, use);
+const playGroup: typeof startGroup = (...stage) => {
+  const navigation = supersedeRoute();
+  drawn(() => { if (navigation.current()) startGroup(...stage); }, 'guide', () => { if (navigation.current()) histReplace(readerSurfaces.curView(), curDepth()); });
+};
+const tileThumbs: typeof ensureConsumerBuildThumbs = redraw => {
+  if (!thumbsDrawable(() => redraw?.({}))) return {};
+  void loadLikely();
+  return ensureConsumerBuildThumbs(redraw);
+};
+
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
   enterConfig, exitConfig: abandonConfig, exitGroupPreview, playGroup,
-  getThumbs: ensureConsumerBuildThumbs, getStageThumb: ensureConsumerStageThumb, storedCovers: storedCoversOf, captureBuildThumb: captureConfiguredBuildThumb,
+  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: captureConfiguredBuildThumb,
   setDocTitle, syncBuildUrl, showError, historyEnabled: true,
   buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || DS_LABELS[PROJECT_STATE.dsKey || ''] || '',
   projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), DS_LABELS[PROJECT_STATE.dsKey || ''] || 'Build'),
@@ -324,6 +327,7 @@ function enterConfig() {
     setSurfaces('delivOn', false);
     setSurfaces('guideOn', false);
     setConfiguration('_cfgEntryCode', configCodeNow());
+    shownCode = '';
     forgetCfgIntent();
     setConfiguration('_cfgEntryConfigured', !!CONFIGURATION_STATE.configured);
     enterSurface('config', configModeKey);
@@ -357,9 +361,25 @@ function exitConfig(configured = true, openBuilder = true) {
   }
 }
 
+let waitingFit: boolean | null = null, shownCode = '';
 function applyCfgPreview(fit = false): void {
   clearFaceHighlights();
   if (!MATRIX_STATE.MAT) return;
+  waitingFit = fit || waitingFit === true;
+  drawn(() => {
+    const frame = waitingFit === true;
+    waitingFit = null;
+    drawCfgPreview(frame);
+    shownCode = configCodeNow();
+    void loadLikely();
+  }, 'configure', () => {
+    if (!shownCode) return;
+    waitingFit = null;
+    applyCfgCode(shownCode);
+    buildCfgBar();
+  });
+}
+function drawCfgPreview(fit: boolean): void {
   const framedBox = sceneGeneratorBoxKey(), sizedBox = sizedBoxKey();
   const built = configureShowcase.preserveSpinningView(() => applyMatrixBuild());
   readerSurfaces.setJourney(projectSurfacePhase('builder.configure'));
@@ -457,19 +477,29 @@ function discardConfigChanges(): void {
   const back = (entry && progressForCode(entry) ? entry : otherBuildsProgress()[0]) || entry;
   if (!back) return;
   try { applyCfgCode(back); } catch (_) {}
-  try { applyMatrixBuild(); } catch (_) {}
+  waitingFit ??= false;
+}
+function settleConfigBuild(): void {
+  const stale = waitingFit !== null;
+  waitingFit = null;
+  if (stale) try { applyMatrixBuild(); } catch (_) {}
 }
 function abandonConfig(): void {
   if (!SURFACES_STATE.configOn) return;
   const wasConfigured = !!CONFIGURATION_STATE._cfgEntryConfigured;
   if (configCodeNow() !== CONFIGURATION_STATE._cfgEntryCode) discardConfigChanges();
+  stopWaiting();
+  settleConfigBuild();
   if (!wasConfigured) setBuild(null);
   exitConfig(wasConfigured, false);
 }
 function applyConfigExit(act: 'go' | 'switch' | 'discard' | 'keep'): void {
   if (act === 'keep') return;
   if (act === 'switch') switchProgressToCurrentBuild(); else if (act === 'discard') discardConfigChanges();
-  exitConfig();
+  drawn(() => {
+    settleConfigBuild();
+    exitConfig();
+  }, 'guide', buildCfgBar);
 }
 function togglePlayerFlag(flag: 'repeatAll' | 'animOn' | 'substepsOn', buttonId: string): void {
   const next = !PLAYER_STATE[flag];
@@ -677,7 +707,6 @@ async function applyInitialRoute() {
     setConfiguration('configured', !!code);
     return (MATRIX_STATE.MAT || !PROJECT_STATE.DS?.matrix ? Promise.resolve(MATRIX_STATE.MAT) : loadMatrix()).then(() => {
       if (!navigation.current()) return;
-      finishBootDownload();
       if (!readerSurfaces.hasProjectConfig()) {
         readerSurfaces.openProject();
         finishInitialRoute('builder');
@@ -690,7 +719,6 @@ async function applyInitialRoute() {
   if (code && route.view !== 'intro') {
     setConfiguration('configured', true);
     return (MATRIX_STATE.MAT ? Promise.resolve(MATRIX_STATE.MAT) : loadMatrix()).then(() => {
-      finishBootDownload();
       applyMatrixBuild();
       if (!navigation.current()) return;
       const view = initialRouteView(sp, 'builder', route);
@@ -707,10 +735,8 @@ async function applyInitialRoute() {
   else if (view !== 'about' && (MATRIX_STATE.MAT || PROJECT_STATE.DS?.matrix)) {
     try { await (MATRIX_STATE.MAT ? Promise.resolve(MATRIX_STATE.MAT) : loadMatrix()); } catch (_) {}
     if (!navigation.current()) return;
-    finishBootDownload();
     readerSurfaces.takeOnlyBuild();
   }
-  finishBootDownload();
   if (view === 'builder') readerSurfaces.openProject();
   finishInitialRoute(view);
   return Promise.resolve();
@@ -718,17 +744,6 @@ async function applyInitialRoute() {
 
 wireControls();
 const bootLease = projectLease();
-if (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty) {
-  const bootDs = PROJECT_STATE.DS;
-  bootTracking = true;
-  setActiveDownloadTracker(bootTracker);
-  stopBootFollow = followDownloads(bootTracker, snap => {
-    if (snap.started) updateLoadingOverlayProgress({ text: formatByteProgress(snap.loaded, snap.total, 'Downloading 3D assets') || 'Loading the Builder\u2026', fraction: snap.fraction });
-  });
-  void fetchProjectPayload(bootDs.base).then(payload => {
-    if (payload && bootLease.current() && bootTracking) bootTracker.seed(payload.assets, expectedBootAssetKeys(bootDs, !!staticBundleId()));
-  });
-}
 loadDataset(loader, {
   loadProjectData: async () => {
     await Promise.all([loadBuilderProject(), loadPartners(loader)]);
@@ -747,20 +762,20 @@ loadDataset(loader, {
       }),
     ]);
   },
-  loadGuide, fitAll,
+  loadGuide, fitAll, downloading: updateLoadingOverlayProgress,
 }).then(async () => {
+  updateLoadingOverlayProgress({ text: 'Preparing the 3D scene\u2026', fraction: 1 });
   if (pages().length && (readBuilderRoute(location).view !== 'config' || !readerSurfaces.hasProjectConfig())) go(CURSOR_STATE.cur);
   await applyInitialRoute();
   markBootComplete();
   requestBuilderFrame();
-  finishBootDownload();
   if (!bootLease.current()) return;
   if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !GUIDE_STATE._guideStaticFallback))
     installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS });
   await readerSurfaces.thumbsSettled();
   await hideLoading();
+  await forgetOldModels();
 }).catch((error: unknown) => {
-  finishBootDownload(true);
   hideLoadingNow();
   const e = error as Error, h = $('hudT');
   if (h) h.textContent = 'LOAD ERROR: ' + String(e);

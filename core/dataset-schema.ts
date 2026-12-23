@@ -37,8 +37,8 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
   if (row.modelChunks !== undefined) {
     const models = record(row.modelChunks);
     const glb = (v: unknown) => local(v) && String(v).endsWith('.glb');
-    if (!models || !Object.keys(models).length) fail('modelChunks must map each split model to its chunks');
-    for (const [model, chunks] of Object.entries(models)) if (!glb(model) || !Array.isArray(chunks) || !chunks.length || !chunks.every(glb)) fail(`a model and its addressed files must be project-local GLB files under ${base}`);
+    if (!models || !Object.keys(models).length) fail('modelChunks must map each model to its files');
+    for (const [model, chunks] of Object.entries(models)) if (!(glb(model) || SCENE_LIBRARY_RE.test(model)) || !Array.isArray(chunks) || !chunks.length || !chunks.every(SCENE_LIBRARY_RE.test(model) ? file => SCENE_LIBRARY_RE.test(String(file)) && String(file).startsWith(model.slice(0, model.lastIndexOf('/') + 1)) : glb)) fail(`a model and its addressed files must be project-local GLB files under ${base}`);
   }
   if (row.sceneLibraries !== undefined && (!Array.isArray(row.sceneLibraries) || !row.sceneLibraries.length || row.sceneLibraries.some(v => typeof v !== 'string' || !SCENE_LIBRARY_RE.test(v)))) fail('sceneLibraries must name content-addressed library models');
   if (row.matrix !== undefined && row.matrix !== null && row.matrix !== base + PROJECT_BASE_FILES.matrix) fail(`decision tree must be project-local at ${base}${PROJECT_BASE_FILES.matrix}`);
