@@ -2,7 +2,9 @@ import {
   CameraFrame, FIT_MARGIN, FOV_DEGREES, ISO, MESH_RAY_EPS_MM, MESH_RAY_SAMPLE_FLOOR, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V,
   bboxCorners, cross, norm, projectPoints, projectedMetrics, rayForFrame, rayTriangleDistance, sub, transformPoint, unit
 } from './camera_frame.ts';
-import type { Triangle, Vec3 } from './camera_frame.ts';
+import type { Vec3 } from './camera_frame.ts';
+import { numAt } from '../checked.ts';
+import { into, memoWeak } from '../joins/util.ts';
 import { segmentHits } from './propose_cameras.ts';
 import { unrotate } from './camera_path.ts';
 import type { CameraStop, MeshPlacements } from './camera_path.ts';
@@ -17,14 +19,16 @@ const WORLD_OUTWARD: Vec3 = [...ISO];
 const WORLD_RIGHT = unit(cross([0, 1, 0], WORLD_OUTWARD));
 const WORLD_UP = cross(WORLD_OUTWARD, WORLD_RIGHT);
 
+export type Bounds = readonly [number, number, number, number, number, number];
 export interface MeshNode {
-  bounds: Float64Array;
+  bounds: Bounds;
   axis: 0 | 1 | 2;
-  triangles?: Triangle[];
+  from: number;
+  to: number;
   low?: MeshNode;
   high?: MeshNode
 }
-export interface MeshTree { root: MeshNode | null; count: number }
+export interface MeshTree { root: MeshNode | null; tris: Float64Array }
 export interface PlacedMesh { tree: MeshTree; inverse: readonly number[]; matrix?: readonly number[] }
 export interface MeshScene {
   boxes: ReadonlyMap<string, readonly [Vec3, Vec3]>;
@@ -41,47 +45,46 @@ export function stopCamera(stop: Pick<CameraStop, 'eye' | 'target' | 'world'> & 
   });
 }
 
-export function meshTree(triangles: readonly Triangle[], leaf = LEAF_TRIANGLES): MeshTree {
-  const build = (group: Triangle[]): MeshNode => {
-    const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
-    for (const t of group) for (const p of t) for (const a of [0, 1, 2] as const) {
-      if (p[a] < lo[a]) lo[a] = p[a];
-      if (p[a] > hi[a]) hi[a] = p[a];
+export function meshTree(tris: ArrayLike<number>, leaf = LEAF_TRIANGLES): MeshTree {
+  const count = Math.floor(tris.length / 9), order = Float64Array.from({ length: count }, (_, i) => i), sorted = new Float64Array(count * 9), PLACES = 2 ** 26;
+  const build = (from: number, to: number): MeshNode => {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = from; i < to; i++) for (let k = 0, at = (order[i] as number) * 9; k < 9; k++) {
+      const v = tris[at + k] as number, a = k % 3;
+      if (v < (lo[a] as number)) lo[a] = v;
+      if (v > (hi[a] as number)) hi[a] = v;
     }
-    const e = sub(hi, lo);
-    const axis: 0 | 1 | 2 = e[0] >= e[1] && e[0] >= e[2] ? 0 : e[1] >= e[2] ? 1 : 2;
-    const bounds = Float64Array.of(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
-    if (group.length <= leaf) return { bounds, axis, triangles: group };
-    group.sort((x, y) => x[0][axis] + x[1][axis] + x[2][axis] - (y[0][axis] + y[1][axis] + y[2][axis]));
-    const half = group.length >> 1;
-    return { bounds, axis, low: build(group.slice(0, half)), high: build(group.slice(half)) };
+    const [x = 0, y = 0, z = 0] = hi.map((v, a) => v - (lo[a] as number)), axis: 0 | 1 | 2 = x >= y && x >= z ? 0 : y >= z ? 1 : 2, node = { bounds: [...lo, ...hi] as unknown as Bounds, axis, from, to };
+    if (to - from <= leaf) return node;
+    const low = lo[axis] as number, wide = 3 * ((hi[axis] as number) - low) || 1, half = from + ((to - from) >> 1), part = order.subarray(from, to);
+    for (let i = 0; i < part.length; i++) {
+      const at = part[i] as number, t = at * 9 + axis, along = (tris[t] as number) - low + ((tris[t + 3] as number) - low) + ((tris[t + 6] as number) - low);
+      part[i] = Math.floor(along / wide * (PLACES - 1)) * PLACES + at;
+    }
+    part.sort();
+    for (let i = 0; i < part.length; i++) part[i] = (part[i] as number) % PLACES;
+    return { ...node, low: build(from, half), high: build(half, to) };
   };
-  return { root: triangles.length ? build([...triangles]) : null, count: triangles.length };
+  const root = count ? build(0, count) : null;
+  for (let i = 0; i < count; i++) for (let k = 0; k < 9; k++) sorted[i * 9 + k] = tris[(order[i] as number) * 9 + k] as number;
+  return { root, tris: sorted };
 }
 
 const libraryTrees = new WeakMap<GeometryMeshes, Map<string, MeshTree | null>>();
 export const releaseGeometryTrees = (library: GeometryMeshes): boolean => libraryTrees.delete(library);
 
-export function geometryTree(library: GeometryMeshes, geomId: string): MeshTree | null {
-  let trees = libraryTrees.get(library);
-  if (!trees) libraryTrees.set(library, trees = new Map<string, MeshTree | null>());
-  if (!trees.has(geomId)) {
-    const mesh = library(geomId);
-    const t = mesh?.tris;
-    const triangles: Triangle[] = [];
-    if (t) for (let k = 0; k + 8 < t.length; k += 9) triangles.push([[t[k] ?? 0, t[k + 1] ?? 0, t[k + 2] ?? 0], [t[k + 3] ?? 0, t[k + 4] ?? 0, t[k + 5] ?? 0], [t[k + 6] ?? 0, t[k + 7] ?? 0, t[k + 8] ?? 0]]);
-    trees.set(geomId, mesh ? meshTree(triangles) : null);
-  }
-  return trees.get(geomId) ?? null;
-}
+export const geometryTree = (library: GeometryMeshes, geomId: string): MeshTree | null => into(memoWeak(libraryTrees, library, () => new Map<string, MeshTree | null>()), geomId, () => {
+  const mesh = library(geomId);
+  return mesh && meshTree(mesh.tris);
+});
 
 export function nearestHit(origin: Vec3, direction: Vec3, mesh: MeshTree, length = Infinity, any = false): number | null {
   let best = length, found = false;
   const inv: Vec3 = [1 / direction[0], 1 / direction[1], 1 / direction[2]];
-  const crosses = (box: Float64Array): boolean => {
+  const crosses = (box: Bounds): boolean => {
     let t0 = 1e-6, t1 = best;
     for (const a of [0, 1, 2] as const) {
-      const u = ((box[a] ?? 0) - origin[a]) * inv[a], v = ((box[a + 3] ?? 0) - origin[a]) * inv[a];
+      const u = (box[a] - origin[a]) * inv[a], v = (box[a + 3 as 3] - origin[a]) * inv[a];
       if (Number.isNaN(u) || Number.isNaN(v)) continue;
       if (u < v) {
         if (u > t0) t0 = u;
@@ -96,8 +99,8 @@ export function nearestHit(origin: Vec3, direction: Vec3, mesh: MeshTree, length
   };
   const visit = (node: MeshNode): void => {
     if ((any && found) || !crosses(node.bounds)) return;
-    if (node.triangles) {
-      const distance = rayTriangleDistance(origin, direction, node.triangles);
+    if (!node.low) {
+      const distance = rayTriangleDistance(origin, direction, mesh.tris, node.from, node.to);
       if (distance !== null && distance < best) {
         best = distance;
         found = true;
@@ -212,7 +215,7 @@ function projectedBox(sampler: CameraFrame, box: readonly [Vec3, Vec3]): ReturnT
 
 export function meshHiddenShare(camera: CameraFrame, subject: string, blockers: Iterable<string>, scene: MeshScene, within?: readonly [Vec3, Vec3], attribute = false): { share: number; rays: number; by?: Record<string, number> } | null {
   const own = scene.meshes(subject), box = within ?? scene.boxes.get(subject);
-  if (!own?.some(mesh => mesh.tree.count) || !box) return null;
+  if (!own?.some(mesh => mesh.tree.root) || !box) return null;
   const raw = screenRect(box, camera);
   if (!raw) return null;
   const fx0 = Math.max(0, raw[0]);
@@ -283,16 +286,9 @@ function nearRay(camera: CameraFrame, x: number, y: number): [Vec3, Vec3] {
 function onTriangles(camera: CameraFrame, part: readonly PlacedMesh[], count: number): [number, number][] {
   const patches: { points: Vec3[]; end: number }[] = [];
   let area = 0;
-  const leaves = (node: MeshNode | null | undefined, out: Triangle[]): Triangle[] => {
-    if (node?.triangles) out.push(...node.triangles); else if (node) {
-      leaves(node.low, out);
-      leaves(node.high, out);
-    }
-    return out;
-  };
   for (const { tree, matrix } of part) {
-    for (const triangle of leaves(tree.root, [])) {
-      const points = projectPoints(triangle.map(p => matrix ? transformPoint(p, matrix as number[]) : p), camera);
+    for (let t = 0; t < tree.tris.length; t += 9) {
+      const points = projectPoints([0, 3, 6].map(k => { const p: Vec3 = [numAt(tree.tris, t + k), numAt(tree.tris, t + k + 1), numAt(tree.tris, t + k + 2)]; return matrix ? transformPoint(p, matrix as number[]) : p; }), camera);
       const [a, b, c] = points;
       if (!a || !b || !c || points.some(p => !(p[2] > camera.near) || !p.every(Number.isFinite))) continue;
       const weight = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));

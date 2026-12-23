@@ -5,7 +5,7 @@ import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_l
 import type { LintFinding } from './hardware_lint.ts';
 import { continues, heldInHand, literalOf, type Graph } from './model.ts';
 import type { GraphModel } from './resolve.ts';
-import { hardwareOf, type Project } from './project.ts';
+import { hardwareOf, type Project, type Seat } from './project.ts';
 import { groundFacesOf, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { into, pushTo } from './util.ts';
 import { hull2, orthoBasis, round, unit } from './vec.ts';
@@ -29,13 +29,16 @@ export type RestRig = Pick<CameraRig, 'steps' | 'admits' | 'scene' | 'measurable
 
 function lonePrintedFace(model: GraphModel, joinId: string, hardware: ReadonlySet<string>): GizmoFace | undefined {
   let agreed: GizmoFace | null = null;
+  const read = new Set<Seat>();
   for (const sm of model.samples) {
     if (!sm.sample.stored) continue;
     for (const inst of sm.nodes.get(joinId)?.instances ?? []) {
       const unitParts = (inst.startParts.length ? inst.startParts : inst.baseParts).filter(id => !hardware.has(id));
       const id = unitParts.length === 1 ? unitParts[0] : undefined;
       const occ = id ? model.project.occ.get(id) : undefined, seat = id ? sm.sample.seat(id) : undefined;
+      if (seat && read.has(seat)) continue;
       if (!occ || !seat || !isPrintedPart(model.project, occ.name)) return undefined;
+      read.add(seat);
       const face = printPlateFaceOf(seat.world);
       if (!face || (agreed && agreed !== face)) return undefined;
       agreed = face;
@@ -87,6 +90,20 @@ function benchJoins(graph: Pick<Graph, 'joins'>): Set<string> {
 
 export const hullArea = (points: readonly (readonly [number, number])[]): number => meshHullArea(points as unknown as number[][]);
 
+function outermost(points: [number, number][]): [number, number][] {
+  if (points.length < 64) return points;
+  const far = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]].map(([x = 0, y = 0]) => {
+    let best = points[0] as [number, number], reach = -Infinity;
+    for (const p of points) if (p[0] * x + p[1] * y > reach) { best = p; reach = p[0] * x + p[1] * y; }
+    return best;
+  });
+  const edges = far.flatMap((a, i) => {
+    const b = far[(i + 1) % far.length] as [number, number], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return length > 1e-6 ? [{ a, x: (b[0] - a[0]) / length, y: (b[1] - a[1]) / length }] : [];
+  });
+  return edges.length < 3 ? points : points.filter(p => edges.some(({ a, x, y }) => x * (p[1] - a[1]) - y * (p[0] - a[0]) < 1e-3));
+}
+
 function contactBand(points: Float64Array, down: Vec3, band: number): { d: Vec3; u: Vec3; w: Vec3; top: number; near: [number, number][] } {
   const d = unit(down);
   const [u, w] = orthoBasis(d);
@@ -99,7 +116,7 @@ function contactBand(points: Float64Array, down: Vec3, band: number): { d: Vec3;
     const z = points[i + 2] ?? 0;
     if (x * d[0] + y * d[1] + z * d[2] >= top - band) near.push([x * u[0] + y * u[1] + z * u[2], x * w[0] + y * w[1] + z * w[2]]);
   }
-  return { d, u, w, top, near };
+  return { d, u, w, top, near: outermost(near) };
 }
 
 export const footprint = (points: Float64Array, down: Vec3, band: number): number => hullArea(contactBand(points, down, band).near);

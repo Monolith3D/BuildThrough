@@ -10,8 +10,8 @@ globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Locat
 const { ST } = await import('./state.js');
 const { setAuthored } = await import('./state-authored.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { datasetRow, partial, registryEntries } = await import('./state-doubles.support.ts');
-const { memberSlot, playbackSlot, setSlots } = await import('./member-slots.js');
+const { loadedProject, partial, registryEntries } = await import('./state-doubles.support.ts');
+const { setPartners } = await import('./build-projects.js');
 const { collectMaterials } = await import('./materials.js');
 const { applyMaterialReferences, applyMaterials } = await import('./appearance.js');
 const { must } = await import('./checked.js');
@@ -119,19 +119,18 @@ test('multi-appearance material slots', () => {
 test('a partner keeps the finishes its own project chose, in either project\'s guide', () => {
   const own = fakeMat('Aluminum_-_Satin', [0.72,0.72,0.70]), theirs = fakeMat('Aluminum_-_Satin', [0.72,0.72,0.70]);
   const finish = (id: string) => ({ mount: { slots: { 'n:aluminum-satin': id } } });
-  const partner = { ...memberSlot('partner', datasetRow({ id: 'partner' })), registry: new Map(registryEntries([['part', { name: 'Mount', comp: 'Mount' }]])), geometryAppearances: finish('n:black-anodized') };
   setModel('registry', new Map(registryEntries([['part', { name: 'Mount', comp: 'Mount' }]])));
   setModel('MATERIAL_BINDINGS', {});
   setAuthored('AUTHORED', partial<import('./state-authored.js').AuthoredDocument>({ geometryAppearances: finish('n:brass-polished') }));
   setModel('matBuckets', []);
-  setSlots([playbackSlot(), partner]);
+  setPartners([loadedProject('partner', { registry: new Map(registryEntries([['part', { name: 'Mount', comp: 'Mount' }]])), geometryAppearances: finish('n:black-anodized') })]);
   ST.pivot = { traverse(fn: (object: object) => void) {
     fn({ isMesh: true, userData: { partKey: 'part' }, material: own });
-    fn({ isMesh: true, userData: { partKey: 'part', slotId: 'partner' }, material: theirs });
+    fn({ isMesh: true, userData: { partKey: 'part', project: 'partner' }, material: theirs });
   } } as unknown as import('three').Group;
   collectMaterials();
   const bucketOf = (material: object) => MODEL_STATE.matBuckets.find(bucket => bucket.mats.includes(material as import('three').MeshStandardMaterial))?.sig;
-  setSlots([playbackSlot()]);
+  setPartners([]);
   eq(bucketOf(own), 'n:brass-polished', 'the guide project reads its own document');
   eq(bucketOf(theirs), 'n:black-anodized', 'the partner reads the partner\'s');
 });

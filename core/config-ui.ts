@@ -11,7 +11,7 @@ import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
-import { memberProblems } from './members.js';
+import { placementProblems } from './build-scene.js';
 import { runCommand } from './app-control.js';
 import { pluginConfigNotices } from './project-plugins.js';
 import { matches } from './pairs.js';
@@ -521,22 +521,45 @@ export function activeConfigTab(live: MatrixTab[]) {
 }
 export const configTabButtonId = (tabId: string) => 'cfgtab-' + tabId;
 
-function mkConfigTabs(tabs: MatrixTab[], activeId: string, panelId: string) {
-  const list = mkEl('div', 'm-ui-tabs');
-  list.dataset.mUiRow = list.dataset.mUiTabs = '';
+export function mkConfigTabs(tabs: MatrixTab[], activeId: string, panelId: string, onPick: (id: string) => void) {
+  const list = mkEl('div', 'cfgtabs');
   list.setAttribute('role', 'tablist');
   list.setAttribute('aria-label', 'Configuration pages');
-  for (const tab of tabs) {
-    const b = mkEl('button', 'm-ui-tab', tab.label);
+  const turn = (index: number) => {
+    const tab = tabs[(index + tabs.length) % tabs.length];
+    if (tab && tab.id !== activeId) onPick(tab.id);
+  };
+  tabs.forEach((tab, index) => {
+    const b = mkEl('button', 'cfgtab', tab.label), open = tab.id === activeId;
     b.type = 'button';
     b.id = configTabButtonId(tab.id);
     b.dataset.val = tab.id;
     b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', String(tab.id === activeId));
+    b.setAttribute('aria-selected', open ? 'true' : 'false');
     if (panelId) b.setAttribute('aria-controls', panelId);
+    b.tabIndex = open ? 0 : -1;
+    b.onclick = () => turn(index);
+    b.addEventListener('keydown', event => {
+      if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      turn(event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : index + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1));
+    });
     list.appendChild(b);
-  }
+  });
   return list;
+}
+
+export const tabRowScrollTo = (scrollLeft: number, width: number, start: number, end: number, pad: number) =>
+  start - pad < scrollLeft ? Math.max(0, start - pad) : end + pad > scrollLeft + width ? Math.min(start - pad, end + pad - width) : scrollLeft;
+
+function revealOpenTab(strip: HTMLElement) {
+  const tab = htmlEl(strip.querySelector('.cfgtab[aria-selected="true"]'));
+  if (!tab || !strip.isConnected) return;
+  const row = strip.getBoundingClientRect(), box = tab.getBoundingClientRect();
+  if (!row.width) return;
+  const pad = parseFloat(getComputedStyle(strip).scrollPaddingInlineStart) || 0;
+  const start = box.left - row.left + strip.scrollLeft;
+  strip.scrollLeft = tabRowScrollTo(strip.scrollLeft, strip.clientWidth, start, start + box.width, pad);
 }
 
 export function renderConfigHead(head: Element, live: MatrixTab[], activeTab: string, panelId: string, onPick: (id: string) => void) {
@@ -547,23 +570,20 @@ export function renderConfigHead(head: Element, live: MatrixTab[], activeTab: st
     slot.textContent = '';
     return;
   }
-  const pages = JSON.stringify(live.map(tab => [tab.id, tab.label])), prior = htmlEl(slot.querySelector('.m-ui-tabs'));
-  const kept = prior?.dataset.pages === pages ? prior : null, strip = kept || mkConfigTabs(live, activeTab, panelId);
-  const held = !kept && slot.contains(document.activeElement), left = prior?.scrollLeft || 0;
-  if (!kept) {
-    strip.dataset.pages = pages;
-    slot.textContent = '';
-    slot.appendChild(strip);
-    window.MonolithUI.enhance(slot);
-    strip.scrollLeft = left;
-  }
-  strip.querySelectorAll<HTMLElement>('.m-ui-tab').forEach(tab => {
-    const id = tab.dataset.val || '';
-    tab.onclick = () => { if (id !== activeTab) onPick(id); };
-    if (id !== activeTab || kept && tab.getAttribute('aria-selected') === 'true') return;
-    window.MonolithUI.select(tab);
-    if (!kept) requestAnimationFrame(() => { if (strip.isConnected && tab.getAttribute('aria-selected') === 'true') window.MonolithUI.select(tab); });
-    if (held) tab.focus({ preventScroll: true });
+  let held = false;
+  try {
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    held = !!active && slot.contains(active);
+  } catch (_) {}
+  const kept = slot.querySelector('.cfgtabs')?.scrollLeft || 0;
+  slot.textContent = '';
+  const strip = mkConfigTabs(live, activeTab, panelId, onPick);
+  slot.appendChild(strip);
+  strip.scrollLeft = kept;
+  revealOpenTab(strip);
+  requestAnimationFrame(() => revealOpenTab(strip));
+  if (held) strip.querySelectorAll('.cfgtab').forEach(b => {
+    if (b instanceof HTMLElement && b.getAttribute('aria-selected') === 'true') b.focus();
   });
 }
 
@@ -701,7 +721,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   for (const sel of ['[data-plugin-notice]', '[data-printer-clearance]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
-  const problems = memberProblems();
+  const problems = placementProblems();
   for (const rule of MATRIX_STATE.MAT.constraints ?? []) if (matches(rule.when,CONFIGURATION_STATE.treeCfg)
     && cells.some(({axis}) => rule.cells[axis.id]) && !problems.includes(rule.reason)) problems.push(rule.reason);
   if (problems.length) appendConfigNotice(host, 'memberProblem', '1', problems.join(' '));

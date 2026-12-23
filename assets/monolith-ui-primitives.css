@@ -119,140 +119,73 @@
 .m-ui-select[data-m-ui-state="error"],
 .m-ui-textarea[data-m-ui-state="error"] { border-color: var(--m-ui-color-danger); outline-color: var(--m-ui-color-danger); }
 
-/* Tabs are pills on a tray: a rounded tray holds rounded items a few pixels in, with gaps and no dividers, and the
-   chosen item is lit. data-m-ui-tabs gives them the keyboard, data-m-ui-row lets them turn sideways where they do not
-   fit: the side with more to see fades out, and a mouse gets an arrow there (primitives.js). */
 .m-ui-tabs,
-.m-ui-tray {
-  box-sizing: border-box;
+.m-ui-navigation {
   display: inline-flex;
-  align-items: center;
-  gap: var(--m-ui-tray-gap);
   max-width: 100%;
-  padding: var(--m-ui-tray-pad);
-  border: 1px solid var(--m-ui-tray-edge);
-  border-radius: var(--m-ui-radius-pill);
-  background: var(--m-ui-tray-ground);
-}
-.m-ui-tab {
-  --focus-offset: calc(-1 * var(--m-ui-focus-width));
-  box-sizing: border-box;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: var(--m-ui-tray-item-height);
-  margin: 0;
-  padding: 0 var(--m-ui-tray-item-padding);
-  color: var(--m-ui-tray-ink);
-  border: 0;
-  border-radius: var(--m-ui-radius-pill);
-  background: transparent;
-  font: 500 var(--m-ui-tray-item-size)/1 var(--m-ui-type-family);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--m-ui-motion-fast) ease, background var(--m-ui-motion-fast) ease;
-}
-.m-ui-tab:hover,
-.m-ui-tab[data-m-ui-state="hover"] { color: var(--m-ui-color-text); background: var(--m-ui-tray-hover); }
-.m-ui-tab:is([aria-selected="true"], [aria-pressed="true"], [data-m-ui-state="selected"]) { color: var(--m-ui-tray-on-ink); background: var(--m-ui-tray-on); }
-.m-ui-tab:focus-visible,
-.m-ui-tab[data-m-ui-state="focus-visible"] { outline: var(--m-ui-focus-width) solid var(--m-ui-color-link); outline-offset: var(--focus-offset); }
-.m-ui-tab:disabled,
-.m-ui-tab[aria-disabled="true"],
-.m-ui-tab[data-m-ui-state="disabled"] { color: var(--m-ui-color-text-disabled); background: transparent; cursor: default; pointer-events: none; }
-.m-ui-tabs,
-[data-m-ui-row] { overflow-x: auto; scrollbar-width: none; }
-.m-ui-tabs::-webkit-scrollbar,
-[data-m-ui-row]::-webkit-scrollbar { display: none; }
-[data-m-ui-row][data-m-ui-more="end"] { mask-image: linear-gradient(to right, black calc(100% - 36px), transparent); }
-[data-m-ui-row][data-m-ui-more="start"] { mask-image: linear-gradient(to left, black calc(100% - 36px), transparent); }
-[data-m-ui-row][data-m-ui-more="both"] { mask-image: linear-gradient(to right, transparent, black 36px calc(100% - 36px), transparent); }
-.m-ui-tabrow { position: relative; display: flex; min-width: 0; max-width: 100%; }
-.m-ui-tabrow > .m-ui-tabs { flex: 0 1 auto; min-width: 0; }
-.m-ui-tabrow__arrow {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  display: none;
-  place-items: center;
-  width: calc(var(--m-ui-tray-item-height) - 6px);
-  height: calc(var(--m-ui-tray-item-height) - 6px);
-  padding: 0;
-  transform: translateY(-50%);
-  color: var(--m-ui-color-text);
-  border: 1px solid var(--m-ui-tray-edge);
-  border-radius: var(--m-ui-radius-pill);
-  background: var(--m-ui-tray-ground);
-  cursor: pointer;
-}
-.m-ui-tabrow__arrow:hover { background: linear-gradient(var(--m-ui-tray-hover) 0 0) var(--m-ui-tray-ground); }
-.m-ui-tabrow__arrow[data-direction="back"] { left: 6px; }
-.m-ui-tabrow__arrow[data-direction="forward"] { right: 6px; }
-.m-ui-tabrow__arrow svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-@media (hover: hover) and (pointer: fine) {
-  .m-ui-tabrow:is([data-m-ui-more="start"], [data-m-ui-more="both"]) > [data-direction="back"],
-  .m-ui-tabrow:is([data-m-ui-more="end"], [data-m-ui-more="both"]) > [data-direction="forward"] { display: grid; }
-}
-.m-ui-tabpanel[hidden] { display: none; }
-/* Navigation and progress steps are the same tray at the size of an app's own controls. */
-.m-ui-navigation,
-.m-ui-progress-steps {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--m-ui-tray-gap);
-  max-width: 100%;
-  padding: var(--m-ui-tray-pad);
   overflow-x: auto;
-  scrollbar-width: none;
   border: 1px solid var(--m-ui-color-border);
-  border-radius: var(--m-ui-radius-pill);
+  border-radius: var(--m-ui-radius-control);
   background: var(--m-ui-color-subtle-fill);
 }
-.m-ui-navigation::-webkit-scrollbar,
-.m-ui-progress-steps::-webkit-scrollbar { display: none; }
-.m-ui-navigation__item,
-.m-ui-progress-step {
-  box-sizing: border-box;
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
+.m-ui-tab,
+.m-ui-navigation__item {
   min-height: var(--m-ui-control-min-height);
-  margin: 0;
-  /* The label's line box puts its capitals about 0.1em above the pill's centre,
-     so the top pad takes that much from the bottom pad. */
-  padding: calc(var(--m-ui-control-padding-y) + .1em) var(--m-ui-control-padding-x) calc(var(--m-ui-control-padding-y) - .1em);
+  padding: var(--m-ui-control-padding-y) var(--m-ui-control-padding-x);
   color: var(--m-ui-color-text-muted);
   border: 0;
-  border-radius: var(--m-ui-radius-pill);
+  border-radius: 0;
   background: transparent;
   font: 400 var(--m-ui-type-control)/20px var(--m-ui-type-family);
   white-space: nowrap;
-  text-decoration: none;
-  transition: color var(--m-ui-motion-fast) ease, background var(--m-ui-motion-fast) ease;
 }
+.m-ui-tab,
 a.m-ui-navigation__item,
 button.m-ui-navigation__item { cursor: pointer; }
 .m-ui-navigation__item { cursor: default; }
+.m-ui-tab + .m-ui-tab,
+.m-ui-navigation__item + .m-ui-navigation__item { border-left: 1px solid var(--m-ui-color-border); }
+.m-ui-tab:hover,
+.m-ui-tab[data-m-ui-state="hover"],
 .m-ui-navigation__item:hover,
 .m-ui-navigation__item[data-m-ui-state="hover"] { color: var(--m-ui-color-text); background: var(--m-ui-state-hover); }
-/* The ring sits inside the pill, so the tray's scroll edge never clips it. An app
-   that composes the Builder skin draws its focus ring from --focus-offset with a
-   stronger selector, so the item hands it the same inset, as the Builder's own
-   tray pills do. */
-.m-ui-navigation__item { --focus-offset: calc(-1 * var(--m-ui-focus-width)); }
+.m-ui-tab:focus-visible,
+.m-ui-tab[data-m-ui-state="focus-visible"],
 .m-ui-navigation__item:focus-visible,
-.m-ui-navigation__item[data-m-ui-state="focus-visible"] { outline: var(--m-ui-focus-width) solid var(--m-ui-color-link); outline-offset: calc(-1 * var(--m-ui-focus-width)); }
+.m-ui-navigation__item[data-m-ui-state="focus-visible"] { position: relative; outline: var(--m-ui-focus-width) solid var(--m-ui-color-link); outline-offset: calc(-1 * var(--m-ui-focus-width)); z-index: 1; }
+.m-ui-tab[aria-selected="true"],
 .m-ui-navigation__item[aria-current],
+.m-ui-tab[data-m-ui-state="selected"],
 .m-ui-navigation__item[data-m-ui-state="selected"] { color: var(--m-ui-color-link); background: var(--m-ui-color-selection); font-weight: 600; }
+.m-ui-tab:disabled,
+.m-ui-tab[aria-disabled="true"],
+.m-ui-tab[data-m-ui-state="disabled"],
 .m-ui-navigation__item:disabled,
 .m-ui-navigation__item[aria-disabled="true"],
-.m-ui-navigation__item[data-m-ui-state="disabled"] { color: var(--m-ui-color-text-disabled); background: transparent; cursor: default; pointer-events: none; }
+.m-ui-navigation__item[data-m-ui-state="disabled"] { color: var(--m-ui-color-text-disabled); cursor: default; pointer-events: none; }
+.m-ui-tabpanel[hidden] { display: none; }
 
-.m-ui-progress-steps { margin: 0; list-style: none; }
+.m-ui-progress-steps {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  border: 1px solid var(--m-ui-color-border);
+  border-radius: var(--m-ui-radius-control);
+  background: var(--m-ui-color-subtle-fill);
+}
+.m-ui-progress-step {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--m-ui-control-min-height);
+  padding: var(--m-ui-control-padding-y) var(--m-ui-control-padding-x);
+  color: var(--m-ui-color-text-muted);
+  font: 400 var(--m-ui-type-control)/20px var(--m-ui-type-family);
+  white-space: nowrap;
+}
+.m-ui-progress-step + .m-ui-progress-step { border-left: 1px solid var(--m-ui-color-border); }
 .m-ui-progress-step[data-m-ui-state="complete"] { color: var(--m-ui-color-accent); }
 .m-ui-progress-step[aria-current="step"],
 .m-ui-progress-step[data-m-ui-state="current"] {
@@ -334,8 +267,7 @@ button.m-ui-navigation__item { cursor: pointer; }
   .m-ui-select,
   .m-ui-textarea,
   .m-ui-tab,
-  .m-ui-navigation__item,
-  .m-ui-progress-step { transition-duration: .001ms !important; }
+  .m-ui-navigation__item { transition-duration: .001ms !important; }
   .m-ui-button[aria-busy="true"]::before,
   .m-ui-button[data-m-ui-state="loading"]::before,
   .m-ui-status[data-m-ui-state="loading"]::before { animation: none; }

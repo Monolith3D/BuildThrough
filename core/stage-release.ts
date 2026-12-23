@@ -2,7 +2,7 @@ import { SETTINGS_STATE } from './state-settings.js';
 import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { asRecord } from './doc-check.js';
-import { currentProjectKey } from './phase-surfaces.js';
+import { currentProjectKey } from './state-project.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
 import { inBuild } from './in-build.js';
 import { cellsSelected } from './matrix-selection-domain.js';

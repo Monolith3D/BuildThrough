@@ -4,6 +4,7 @@
 // Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_blueprint.test.ts
+import { presentOf } from '../../server/joins/operations.ts';
 import { openPage } from './opened_guide.support.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
@@ -148,9 +149,9 @@ test('a step meets only what the guide shows: copies not yet shown are not in a 
   const state = got(sm.states, 'js_prep_2'), op = must(playedOperations(sm, 'prep').find(o => o.instance === 'prep#3'), 'the distinct corner\'s operation');
   const hidden = ['corner1', 'corner2', 'insert1', 'insert2'];
   assert.ok(hidden.every(p => !state.start.has(p)), 'the copies are not shown yet');
-  assert.deepEqual(op.present.filter(p => hidden.includes(p)), [], 'so the taught operation does not meet them');
-  assert.ok(op.present.every(p => state.start.has(p)), 'everything it meets is shown when its step starts');
-  assert.ok(op.present.includes('frame') && op.present.includes('corner0'), 'what is installed in place stays in its way');
+  assert.deepEqual(presentOf(op).filter(p => hidden.includes(p)), [], 'so the taught operation does not meet them');
+  assert.ok(presentOf(op).every(p => state.start.has(p)), 'everything it meets is shown when its step starts');
+  assert.ok(presentOf(op).includes('frame') && presentOf(op).includes('corner0'), 'what is installed in place stays in its way');
 });
 
 test('whole-unit paths and loose-part directions can use the arriving part CAD frame', () => {
@@ -225,6 +226,25 @@ test('attachment copies need their receiving interface mapped onto receivers of 
   // Negative controls: a receiver shared with the first window (the plate) proves nothing, and neither does another receiver body.
   assert.equal(only(attachments(true)).copies.windows.size, 0, 'screws resting on the shared plate are played');
   assert.equal(only(attachments(false, true)).copies.windows.size, 0, 'a screw into another kind of nut is played, and so is every window before it');
+});
+
+for (const [name, cad, moved, copies] of [['moved away from', 104, 600, 1], ['moved onto', 600, 104, 2]] as const) test(`a build reads what a window rests on at its own seats: a stop ${name} the second screw in another build`, () => {
+  const stop = (x: number): Part => ({ id: 'stop', name: 'stop', at: [x, 0, 10], size: [5, 5, 2] });
+  const project = design([
+    { id: 'plate', name: 'plate', at: [100, 0, 0], size: [300, 40, 4] }, stop(cad),
+    ...[0, 1, 2].flatMap(i => [{ id: `nut${i}`, name: 'nut', at: vec(i * 100, 0, 4), size: vec(8, 8, 4) }, { id: `screw${i}`, name: 'screw', at: vec(i * 100, 0, 9), size: vec(3, 3, 6) }]),
+  ]);
+  const graph = graphOf([
+    { id: 'nuts', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: [{ part: { name: 'nut' }, how: { kind: 'place', dir: '+z', distance: 10 }, together: true }, { part: { name: 'stop' }, how: { kind: 'place', dir: '+z', distance: 10 } }] },
+    { id: 'screws', chapter: 'Build', base: { result: 'nuts' }, inputs: [{ part: { name: 'screw' }, how: { kind: 'place', dir: '+z', distance: 20 } }] },
+  ]);
+  const still = at(project.samples, 0), elsewhere = occurrence(stop(moved)), other: Sample = { ...still, key: 'two', label: 'two', code: 'two', evaluation: 'two', seatsHash: 'two', seat: id => id === 'stop' ? elsewhere : still.seat(id) };
+  for (const order of [[still, other], [other, still]]) {
+    project.samples = order;
+    const { samples } = buildModel(project, graph, order), windows = (sample: Sample): number => must(samples.find(sm => sm.sample === sample), 'build').copies.windows.size;
+    assert.equal(windows(still), copies, 'at its CAD seat');
+    assert.equal(windows(other), 3 - copies, 'where this build has it');
+  }
 });
 
 test('a tray is refused: the instances of one join get the same work', () => {
@@ -395,7 +415,7 @@ test('copies installed in place stay installed: taught for invariant 3, met by l
   const state = got(only(model).states, 'js_clips');
   assert.ok(state.hiddenInstalled?.has('corner1') && !state.start.has('corner1'), 'out of sight, still installed');
   const clip = must(only(model).operations.get('clips')?.[0], 'clip operation');
-  for (const p of ['corner1', 'insert1', 'corner2', 'insert2']) assert.ok(clip.present.includes(p), `${p} is met by the clip's checks`);
+  for (const p of ['corner1', 'insert1', 'corner2', 'insert2']) assert.ok(presentOf(clip).includes(p), `${p} is met by the clip's checks`);
   // A step continuing the copied unit itself defers its copies: they show done after it, never between its steps.
   const continued = buildModel(project, graphOf([frame, prep, { id: 'clips', chapter: 'Fit', base: { result: 'prep' }, inputs: [{ part: { name: 'clip' }, how: { kind: 'place', dir: '+z', distance: 10 } }] }]));
   assert.deepEqual(continued.steps.map(st => st.key), ['js_prep', 'js_clips', 'js_clips_copies']);

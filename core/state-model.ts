@@ -22,7 +22,3 @@ export interface ModelFields {
 const owner = stateOwner<ModelFields>();
 export const MODEL_STATE: Readonly<ModelFields> = owner.state;
 export const setModel = owner.set;
-
-export function modelSlotTarget(): ModelFields {
-  return owner.state;
-}

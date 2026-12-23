@@ -55,7 +55,7 @@ const top = (lo: Vec3, hi: Vec3): Triangle[] => faces(lo, hi, ['-x', '+x', '-y',
 const blockBox: [Vec3, Vec3] = [[-100, -10, -10], [100, 10, 10]], nutBox: [Vec3, Vec3] = [[-3.5, -3.5, 5], [3.5, 3.5, 9.5]];
 const blockTris = [...faces(blockBox[0], blockBox[1], ['+z']), ...faces([-4, -4, 4], [4, 4, 10], ['+z']).map(([a, b, c]): Triangle => [a, c, b]),
   ...top([-100, -10, 10], [100, -4, 10]), ...top([-100, 4, 10], [100, 10, 10]), ...top([-100, -4, 10], [-4, 4, 10]), ...top([4, -4, 10], [100, 4, 10])];
-const placed = new Map<string, PlacedMesh[]>([['block', [{ tree: meshTree(blockTris), inverse: IDENTITY_MATRIX }]], ['nut', [{ tree: meshTree(faces(nutBox[0], nutBox[1])), inverse: IDENTITY_MATRIX }]]]);
+const placed = new Map<string, PlacedMesh[]>([['block', [{ tree: meshTree(blockTris.flat(2)), inverse: IDENTITY_MATRIX }]], ['nut', [{ tree: meshTree(faces(nutBox[0], nutBox[1]).flat(2)), inverse: IDENTITY_MATRIX }]]]);
 const seated: MeshScene = { boxes: new Map([['block', blockBox], ['nut', nutBox]]), meshes: key => placed.get(key) ?? null };
 
 test('a view that hides the seated nut loses in Tier 1 to one that shows it through the pocket opening', () => {

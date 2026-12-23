@@ -15,7 +15,7 @@ import { IDENTITY, applyWorkingFrameTracks, rotationAt, sameRotation, sameTransf
 import { sampleTimelineState, type TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 import { validateStageTimelineSequence } from '../../server/sequence/validate.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { checkPhases } from '../../server/joins/operations.ts';
+import { checkPhases, displacedOf, presentOf } from '../../server/joins/operations.ts';
 import { must } from '../../server/checked.ts';
 import { magazineQueuePlan } from '../../core/magazine-motion.js';
 
@@ -217,8 +217,8 @@ test('carrier magazines need no terminal screw and preserve each seat while queu
   // first piece at the approach start, each next one out along the feed by the queue's offset, side by side or not.
   const queue=must(magazineQueuePlan(ops.map(op=>{const from=must(op.stack?.unstaged,'unstaged');return {travel:op.end.offset.map((v,i)=>v-(from[i]??0)),boxes:op.movers.map(p=>{const b=must(sample.seat(p),p).box;return [b.min.map((v,i)=>v+(from[i]??0)),b.max.map((v,i)=>v+(from[i]??0))] as const;})};}),STACK_SPREAD_MM),'queue');
   ops.forEach((op,n)=>{const from=must(op.stack?.unstaged,'unstaged'),dir=from.map((v,i)=>v-(op.end.offset[i]??0)),l=Math.hypot(...dir),q=queue[n]?.offset??NaN;assert.deepEqual(op.start.offset.map(v=>Math.round(v*1e6)/1e6+0),from.map((v,i)=>Math.round((v+(dir[i]??0)/l*q)*1e6)/1e6+0),'checked where the Builder stages it');});
-  assert.ok(ops[0]!.present.includes(clip),'the waiting clip is part of the nut sweep');
-  assert.deepEqual(new Map(ops[0]!.displaced).get(clip),ops[1]!.start.offset.map((v,i)=>v-ops[0]!.frame[i]!));
+  assert.ok(presentOf(ops[0]!).includes(clip),'the waiting clip is part of the nut sweep');
+  assert.deepEqual(new Map(displacedOf(ops[0]!)).get(clip),ops[1]!.start.offset.map((v,i)=>v-ops[0]!.frame[i]!));
   const c=compileGraph(m),segments=Object.values((c.doc as any).seq.stageTimelines).flatMap((s:any)=>s.segments) as any[];
   assert.deepEqual(c.errors,[]);
   assert.equal(segments.length,1,'the magazine uses the same serial slot beat as a screw stack');

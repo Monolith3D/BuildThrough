@@ -1,10 +1,10 @@
-import type { Arrival, GraphModel, Instance, NodeModel, SampleModel } from './resolve.ts';
+import { viewOf, type Arrival, type GraphModel, type Instance, type NodeModel, type SampleModel } from './resolve.ts';
 import { registryRow, type Project } from './project.ts';
 import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
 import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { at, numAt } from '../checked.ts';
-import { memoWeak, occName, pushTo, realOf, toolOf } from './util.ts';
+import { into, isStandIn, memoWeak, occName, pushTo, realOf, toolOf } from './util.ts';
 import { inspectsUnit, presentationOf } from './model.ts';
 
 type Point2 = [number, number];
@@ -242,35 +242,19 @@ function sameTurn(a: { axis: Vec3; origin: Vec3; angle: number }, b: { axis: Vec
   return len(sub(offset, [a.axis[0] * along, a.axis[1] * along, a.axis[2] * along])) <= POSITION_MM;
 }
 
-function receiversOf(model: GraphModel, sm: SampleModel, window: readonly string[], around: readonly string[]): string[] {
-  if (!window.length || !around.length) return [];
-  const mine = new Set(window), winBoxes: Box[] = [];
-  let tied: Set<string> | null = null;
-  for (const p of window) {
-    const conns = model.project.connectionsOf.get(p);
-    if (conns) {
-      tied ??= new Set();
-      for (const c of conns) for (const m of c.members) tied.add(m.occId);
-    }
-    const b = sm.sample.seat(p)?.box;
-    if (b) winBoxes.push(b);
-  }
-  if (!tied && !winBoxes.length) return [];
-  const out = new Set<string>();
-  for (const p of around) {
-    if (mine.has(p) || out.has(p)) continue;
-    if (tied?.has(p)) {
-      out.add(p);
-      continue;
-    }
-    if (!winBoxes.length) continue;
-    const box = sm.sample.seat(p)?.box;
-    if (box && winBoxes.some(b => boxDistance(b, box) <= CONTACT_MM)) out.add(p);
-  }
-  return out.size ? [...out].sort() : [];
+interface Around { has: (part: string) => boolean; standIns: readonly string[] }
+const beside = new WeakMap<GraphModel, Map<string, string[]>>();
+function receiversOf(model: GraphModel, { sample }: SampleModel, window: readonly string[], around: Around): string[] {
+  const { occ, connectionsOf } = model.project, { placed } = viewOf(model.project, sample), listed = new Set(window);
+  const boxes = window.flatMap(p => sample.seat(p)?.box ?? []), tied = new Set(window.flatMap(p => (connectionsOf.get(p) ?? []).flatMap(c => c.members.map(m => m.occId))));
+  const receives = (p: string, box: Box | undefined): boolean => !listed.has(p) && (tied.has(p) || (!!box && boxes.some(b => boxDistance(b, box) <= CONTACT_MM)));
+  const inCad = (): string[] => [...occ].flatMap(([p, { box }]) => receives(p, box) ? [p] : []);
+  const seated = (window.some(p => placed.has(realOf(p))) ? inCad() : into(memoWeak(beside, model, () => new Map<string, string[]>()), window.join('\0'), inCad)).filter(p => !placed.has(p));
+  const moved = [...around.standIns, ...placed].filter(p => receives(p, sample.seat(p)?.box));
+  return [...new Set([...seated, ...moved])].filter(p => around.has(p)).sort();
 }
 
-function windowWitness(model: GraphModel, sm: SampleModel, join: string, first: readonly string[], copy: readonly string[], firstReceivers: () => readonly string[], copyAround: readonly string[], lastArrival?: ReadonlyMap<string, Arrival>): { mapping: Map<string, string>; differs: string[] } {
+function windowWitness(model: GraphModel, sm: SampleModel, join: string, first: readonly string[], copy: readonly string[], firstReceivers: () => readonly string[], copyAround: Around, lastArrival?: ReadonlyMap<string, Arrival>): { mapping: Map<string, string>; differs: string[] } {
   const main = mainPart(model, first);
   const anchor = copy.find(p => repeatPartType(model, p) === repeatPartType(model, main));
   if (!anchor) return { mapping: new Map(), differs: ['no part of the type of its first window'] };
@@ -323,9 +307,38 @@ function workedDiffers(node: NodeModel, a: Instance, b: Instance, mapping: Reado
   return first.length !== second.length || first.some((x, i) => x !== second[i]);
 }
 
+interface Alike { classes: string[][]; instances: Map<string, Witness>; grouped: boolean }
+function alikeIn(model: GraphModel, sm: SampleModel, node: NodeModel, lastArrival: ReadonlyMap<string, Arrival>): Alike {
+  const id = node.join.id, inUnit = inspectsUnit(node.join);
+  const idle = (i: Instance): boolean => ((node.join.verb === 'actuate' || node.join.verb === 'unscrew' || node.join.verb === 'retighten') && !i.arrivals.length)
+    || (inUnit && !!node.join.parts?.length && !node.worked?.has(i.id));
+  if (node.join.verb !== 'join' && node.join.verb !== 'tool' && node.join.verb !== 'push' && node.join.verb !== 'prepare' && !inUnit) {
+    return { classes: node.instances.filter(i => !idle(i)).map(i => [i.id]), instances: new Map(), grouped: false };
+  }
+  const classes: Instance[][] = [], instances = new Map<string, Witness>();
+  for (const inst of [...node.instances].filter(i => !idle(i)).sort((a, b) => a.index - b.index)) {
+    let placed = false;
+    for (const cls of classes) {
+      const rep = at(cls, 0);
+      const repMain = rep.origin[0] ?? mainPart(model, rep.partsAfter);
+      const instMain = inst.origin[0] ?? mainPart(model, inst.partsAfter);
+      const w = differences(model, sm, id, rep.partsAfter, inst.partsAfter, repMain, instMain, lastArrival);
+      if (w.differs.length || w.mapping.size !== rep.partsAfter.length || unitMotionsDiffer(sm, rep, inst, repMain, instMain)) continue;
+      if (node.join.verb === 'prepare' && workDiffers(node, rep, inst, w.mapping)) continue;
+      if (inUnit && (workedDiffers(node, rep, inst, w.mapping) || (!!node.join.operations?.length && workDiffers(node, rep, inst, w.mapping)))) continue;
+      cls.push(inst);
+      instances.set(instanceKey(id, inst.id), { of: rep.id, mapping: w.mapping });
+      placed = true;
+      break;
+    }
+    if (!placed) classes.push([inst]);
+  }
+  return { classes: classes.map(c => c.map(i => i.id)), instances, grouped: true };
+}
+
 export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
   const copies: Copies = { instances: new Map(), windows: new Map(), classes: new Map() };
-  const lastArrival = new Map<string, Arrival>();
+  const lastArrival = new Map<string, Arrival>(), hasTool = model.graph.joins.some(j => j.verb === 'tool');
   for (const id of sm.walk) {
     const node = sm.nodes.get(id);
     if (node) {
@@ -339,32 +352,10 @@ export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
       }
     }
     if (!node?.exists || node.join.verb === 'given' || node.join.verb === 'reference') continue;
-    const inUnit = inspectsUnit(node.join);
-    const idle = (i: Instance): boolean => ((node.join.verb === 'actuate' || node.join.verb === 'unscrew' || node.join.verb === 'retighten') && !i.arrivals.length)
-      || (inUnit && !!node.join.parts?.length && !node.worked?.has(i.id));
-    if (node.join.verb !== 'join' && node.join.verb !== 'tool' && node.join.verb !== 'push' && node.join.verb !== 'prepare' && !inUnit) {
-      copies.classes.set(id, node.instances.filter(i => !idle(i)).map(i => [i.id]));
-      continue;
-    }
-    const classes: Instance[][] = [];
-    for (const inst of [...node.instances].filter(i => !idle(i)).sort((a, b) => a.index - b.index)) {
-      let placed = false;
-      for (const cls of classes) {
-        const rep = at(cls, 0);
-        const repMain = rep.origin[0] ?? mainPart(model, rep.partsAfter);
-        const instMain = inst.origin[0] ?? mainPart(model, inst.partsAfter);
-        const w = differences(model, sm, id, rep.partsAfter, inst.partsAfter, repMain, instMain, lastArrival);
-        if (w.differs.length || w.mapping.size !== rep.partsAfter.length || unitMotionsDiffer(sm, rep, inst, repMain, instMain)) continue;
-        if (node.join.verb === 'prepare' && workDiffers(node, rep, inst, w.mapping)) continue;
-        if (inUnit && (workedDiffers(node, rep, inst, w.mapping) || (!!node.join.operations?.length && workDiffers(node, rep, inst, w.mapping)))) continue;
-        cls.push(inst);
-        copies.instances.set(instanceKey(id, inst.id), { of: rep.id, mapping: w.mapping });
-        placed = true;
-        break;
-      }
-      if (!placed) classes.push([inst]);
-    }
-    copies.classes.set(id, classes.map(c => c.map(i => i.id)));
+    const own = alikeIn(model, sm, node, lastArrival);
+    copies.classes.set(id, own.classes);
+    for (const [key, witness] of own.instances) copies.instances.set(key, witness);
+    if (!own.grouped) continue;
     if (presentationOf(model.graph, id).teaching?.copies === false) continue;
     for (const inst of node.instances) {
       if (copies.instances.has(instanceKey(id, inst.id))) continue;
@@ -378,12 +369,10 @@ export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
       for (let i = orders.length - 1; i >= 0 && own.includes(at(orders, i)); i--) tail.unshift(at(orders, i));
       const firstOrder = own[0];
       if (firstOrder === undefined || !tail.length || at(tail, tail.length - 1) === firstOrder) continue;
-      const before = [...(sm.present.get(`${id}|${inst.id}`) ?? []), ...inst.baseParts, ...inst.startParts];
-      const around = (order: number): string[] => {
-        const list = [...before];
-        for (const a of inst.arrivals) if (a.order < order) for (const p of a.occ) list.push(p);
-        return list;
-      };
+      const before = sm.present.get(`${id}|${inst.id}`), around = (order: number): Around => ({
+        has: p => !!before?.has(p) || inst.baseParts.includes(p) || inst.startParts.includes(p) || inst.arrivals.some(a => a.order < order && a.occ.includes(p)),
+        standIns: hasTool ? [...before ?? [], ...inst.baseParts, ...inst.startParts, ...inst.arrivals.flatMap(a => a.occ)].filter(isStandIn) : [],
+      });
       const firstWindow = windowOf(firstOrder);
       let r1: string[] | undefined;
       const firstReceivers = (): readonly string[] => r1 ??= receiversOf(model, sm, firstWindow, around(firstOrder));

@@ -73,3 +73,18 @@ export function matrixExclusion(matrix: MatrixSelectionSource | null | undefined
   addOccurrences(boundLosers, excludedOccurrenceIds, winnerIds);
   return { excludedOccurrenceIds, decidedSections: new Set(winners.map(r => String(r.section || ''))), winnerRows: winners.length, losingBoundRows: boundLosers.length };
 }
+
+export function partsInEveryVariant(ids: readonly string[], { axes, rows }: { axes: readonly { id: string; values: readonly { code: string }[] }[]; rows: readonly MatrixRow[] }, partOf: (id: string) => { geomId?: string; m?: number[] | undefined } | undefined): Set<string> {
+  const found = new Set(ids), partsIn = (row: MatrixRow) => (row.occurrences ?? []).flatMap(id => { const { geomId, m } = partOf(id) ?? {}; return m ? [{ id, geomId, m }] : []; });
+  const together = (a: MatrixRow, b: MatrixRow) => axes.every(({ id, values }) => values.some(({ code }) => cellSelected(a.cells?.[id], code) && cellSelected(b.cells?.[id], code)));
+  for (const row of rows) {
+    const mine = partsIn(row).filter(({ id }) => ids.includes(id)), [first] = mine;
+    if (first) for (const other of rows) if (other.section === row.section && !together(row, other)) {
+      const theirs = partsIn(other), arranged = (by: readonly number[]) => mine.map(({ geomId, m }) => theirs.find(part => part.geomId === geomId && part.m.every((v, i) => Math.abs(v - (m[i] as number) - (by[i] as number)) < 1e-3)));
+      const shifts = theirs.filter(({ geomId }) => geomId === first.geomId).map(({ m }) => m.map((v, i) => i % 4 === 3 ? v - (first.m[i] as number) : 0)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+      const twins = shifts.map(arranged).find(parts => parts.every(Boolean));
+      for (const twin of twins ?? []) if (twin) found.add(twin.id);
+    }
+  }
+  return found;
+}

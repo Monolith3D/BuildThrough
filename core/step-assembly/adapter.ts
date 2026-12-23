@@ -3,8 +3,7 @@ import { buildSpecFromMatrix } from '../build-resolve.js';
 import { MATRIX_STATE } from '../state-matrix.js';
 import type { PROJECT_STATE } from '../state-project.js';
 import type { SizingDocument } from '../configure-sizing.js';
-import { matrixTabs } from '../build-lanes.js';
-import { configureHiddenOccurrences, wholeBuildTab, type ConfigureHidden } from '../configure-hidden.js';
+import type { ConfigureHidden } from '../configure-hidden.js';
 import type { Guide } from '../guide.js';
 import { matrixSourceLabel } from '../matrix-seed.js';
 import type { PlacementPart } from '../placement.js';
@@ -87,7 +86,7 @@ export interface RecipeVersionOverlay {
 export interface StepAdapterOptionsBase {
   config: Record<string, unknown>;
   build?: ResolvedStepBuild | null;
-  hidden?: ConfigureHidden | undefined;
+  hidden: ConfigureHidden;
   unlisted?: ReadonlySet<string> | undefined;
   matrix?: typeof MATRIX_STATE.MAT | undefined;
   parts: readonly ManifestPart[];
@@ -101,7 +100,7 @@ export interface StepAdapterContext {
   label: string;
   config: Record<string, unknown>;
   build: ResolvedStepBuild | null;
-  hidden?: ConfigureHidden | undefined;
+  hidden: ConfigureHidden;
   unlisted?: ReadonlySet<string> | undefined;
   parts: readonly ManifestPart[];
   guide?: Guide | null | undefined;
@@ -137,9 +136,6 @@ export function settledBuild(config: Record<string, unknown>, build?: ResolvedSt
   if (!settled) throw new Error('This build has no decision tree to resolve.');
   return settled;
 }
-
-export const configureHidden = (config: MatrixConfig, guide: Guide | null | undefined, occurrenceIds: Iterable<string>, matrix: typeof MATRIX_STATE.MAT = MATRIX_STATE.MAT): ConfigureHidden =>
-  configureHiddenOccurrences(config, guide, wholeBuildTab(matrixTabs(matrix)), occurrenceIds);
 
 export const rowStepLink = (row: { files?: readonly { url?: string }[] }): string | null =>
   (row.files || []).map(file => String(file?.url || '')).find(url => /\.(?:step|stp)$/i.test(url) || RECIPE_LINK.test(url)) || null;

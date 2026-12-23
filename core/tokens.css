@@ -7,7 +7,7 @@
   --bad:var(--m-ui-color-danger); --bad-rest:var(--m-ui-color-danger-rest); --bad-fill:var(--m-ui-color-danger-fill);
   --bad-press:rgba(239,83,80,.16);
   --m-ui-color-action:#d9d9d9; --m-ui-color-action-hover:#ebebeb; --m-ui-color-accent:#fafafa; --m-ui-color-link:#fafafa; --on-primary-rgb:21,21,21;
-  --m-ui-color-selection:rgba(var(--accent-rgb),.16); --m-ui-tray-on:rgba(var(--accent-rgb),.2); --m-ui-color-accent-pale:rgb(var(--accent-pale-rgb)); --m-ui-state-selected-border:var(--m-ui-color-accent); --m-ui-state-hover:#262626; --m-ui-color-on-action:rgb(var(--on-primary-rgb));
+  --m-ui-color-selection:rgba(var(--accent-rgb),.16); --m-ui-state-selected-border:var(--m-ui-color-accent); --m-ui-state-hover:#262626; --m-ui-color-on-action:rgb(var(--on-primary-rgb));
   --accent-rgb:250,250,250; --accent-pale-rgb:255,255,255; --primary-rgb:217,217,217; --primary-hi-rgb:235,235,235; --lit:linear-gradient(180deg,#e0e0e0,#d0d0d0);
   --glow-rgb:147,147,147; --glow-edge-rgb:122,122,122; --strand-rgb:163,163,163; --strand-deep-rgb:100,100,100; --thumb-bg0:#f2f2f2; --thumb-bg1:#e6e6e6;
   --thumb-bg2:#d2d2d2; --plate-shade-rgb:39,39,39; --plate-ink-rgb:70,70,70; --plate-ink-deep-rgb:53,53,53; --plate-letter-rgb:30,30,30; --mock-centre:#151515;
@@ -22,7 +22,7 @@
   --ink-rgb:255,255,255; --panel-rgb:27,27,27; --bg-rgb:21,21,21;
   --ink-strong:rgb(var(--ink-rgb)); --txt:rgba(var(--ink-rgb),.87); --muted:rgba(var(--ink-rgb),.58); --low:rgba(var(--ink-rgb),.46);
   --note-ink:rgba(var(--ink-rgb),.66);
-  --accent-hi:var(--link); --accent-pale:var(--m-ui-color-accent-pale);
+  --accent-hi:var(--link); --accent-pale:rgb(var(--accent-pale-rgb));
   --primary-hi-ink:var(--m-ui-color-on-action-hover);
   --progress:var(--primary-hi);
   --lit-edge:inset 0 1px 0 rgba(var(--ink-rgb),.18); --lit-ink:rgb(var(--on-primary-rgb));
@@ -47,11 +47,11 @@ body{
   --ctl-btn-h:42px;
   --tile-action-h:36px; --tile-foot-h:44px; --header-h:54px;
   --label-size:11px;
-  --ctl-label-size:var(--m-ui-tray-item-size);
-  --tray-pad:var(--m-ui-tray-pad); --tray-gap:var(--m-ui-tray-gap); --tray-edge:var(--m-ui-tray-edge); --tray-bg:rgba(var(--panel-rgb),.72);
-  --tray-on:var(--m-ui-tray-on); --tray-on-ink:var(--m-ui-tray-on-ink); --tray-item-r:var(--m-ui-radius-pill);
+  --ctl-label-size:13px;
+  --tray-pad:3px; --tray-gap:2px; --tray-edge:rgba(var(--ink-rgb),.1); --tray-bg:rgba(var(--panel-rgb),.72);
+  --tray-on:rgba(var(--accent-rgb),.2); --tray-on-ink:var(--accent-pale); --tray-item-r:999px;
   --tray-item-size:var(--ctl-label-size); --tray-item-lh:16px; --tray-item-pad-y:calc((var(--ctl-icon) - var(--tray-item-lh)) / 2); --tray-step-w:var(--ctl-icon);
-  --tray-ink:var(--m-ui-tray-ink); --field-label-ink:rgba(var(--ink-rgb),.62);
+  --tray-ink:rgba(var(--ink-rgb),.62); --field-label-ink:rgba(var(--ink-rgb),.62);
   --cluster-btn-bg:transparent; --cluster-btn-edge:transparent; --cluster-btn-ink:rgba(var(--ink-rgb),.72);
   --cluster-on-bg:rgba(var(--accent-rgb),.2); --cluster-on-edge:transparent; --cluster-on-ink:var(--accent); --cluster-on-shadow:none;
   --cfgdone-pad:0 15px; --cfgdone-r:999px; --cfgdone-edge:0; --cfgdone-inset:14px var(--island-pad) var(--island-floor);

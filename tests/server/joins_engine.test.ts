@@ -1,3 +1,4 @@
+import { presentOf } from '../../server/joins/operations.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -110,7 +111,7 @@ test('the in-memory engine checks a clear arrival and an obstruction end to end 
   assert.ok(operations);
   const op = operations[0];
   assert.ok(op);
-  const sheet = op.movers[0], blocker = op.present.find(p => !op.movers.includes(p));
+  const sheet = op.movers[0], blocker = presentOf(op).find(p => !op.movers.includes(p));
   assert.ok(sheet && blocker);
   const identity = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
   for (const [label,x] of [['clear',1.03],['collision',0]] as const) {

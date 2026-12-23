@@ -15,12 +15,12 @@ import { setAuthored } from '../core/state-authored.js';
 import { MATRIX_STATE, setMatrix } from '../core/state-matrix.js';
 import { GUIDE_STATE, beginGuideLoad, pages, setGuide } from '../core/state-guide.js';
 import { MODEL_STATE, setModel } from '../core/state-model.js';
-import { PROJECT_STATE, projectLease, setProject } from '../core/state-project.js';
+import { currentProjectKey, PROJECT_STATE, projectLease, setProject } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { at } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
 import { DATASETS } from '../core/datasets.js';
-import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadMemberDataset, loadDataset, projectModelLoader, registerMembers, setBuildState } from '../core/boot.js';
+import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadDataset, loadPartners, setBuildState } from '../core/boot.js';
 import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
 import { setParametricHooks } from '../core/parametric-scene.js';
 import { loadBuilderProject } from '../core/builder-project.js';
@@ -53,11 +53,9 @@ import { isPhaseSurfaceAvailable, projectSurfacePhase } from '../core/phase-surf
 import { mountShellHTML, setJourney } from '../core/primitives.js';
 import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
 import { builderRouteUrl, legacyAddressToHash, readBuilderRoute } from '../core/builder-route.js';
-import { applyBuildVisibility } from '../core/in-build.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
 import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
-import { prepareMembers, syncMembers } from '../core/members.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
 import { cfgCode, prettyBuildId } from '../core/util.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
@@ -249,7 +247,6 @@ function finishBootDownload(failed = false): void {
 }
 
 setParametricHooks({ changed: forgetFits, refresh: refreshBuild });
-registerMembers(syncMembers);
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
   const stage = SURFACES_STATE.builderPreview ? readerSurfaces.stageRuns().find(run => run.g === PLAYER_STATE.builderPlayGroup) : undefined;
@@ -260,7 +257,7 @@ function setBuild(spec: BuildSpec | null): void {
   }
   if (pages().length) go(CURSOR_STATE.cur);
   else {
-    applyBuildVisibility();
+    showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     fitAll();
     if (ST.renderer) {
       syncCameraLayers(ST.camera);
@@ -733,9 +730,9 @@ if (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty) {
 }
 loadDataset(loader, {
   loadProjectData: async () => {
-    await Promise.all([loadBuilderProject(), prepareMembers((id,ds) => loadMemberDataset(loader,id,ds),ds => projectModelLoader(loader,ds))]);
+    await Promise.all([loadBuilderProject(), loadPartners(loader)]);
     if (readBuilderRoute(location).project.includes('+')) await loadMatrix();
-    const project = String(PROJECT_STATE.projKey || PROJECT_STATE.DS?.project || PROJECT_STATE.dsKey || '');
+    const project = currentProjectKey();
     const base = PROJECT_STATE.DS?.base || '';
     await Promise.all([
       loadProjectIntroduction(isPhaseSurfaceAvailable('builder.introduction', project), base),

@@ -73,7 +73,7 @@ test('reused identity does not freeze matrix selection or a generated registry',
   const {buildShared}=await import('./loader.js');
   const THREE=await import('three');
   setModel('BUILD', null);ST.spreadRoot=new THREE.Group();
-  const target={registry:new Map(),cells:[],OCCURRENCE_SLOTS:new Map(),OCCURRENCE_SLOT_REP:new Map()};
-  buildShared([{occId:'a.b'},{occId:'with space:2'}],new Map(),target);
-  assert.deepEqual([...target.registry.keys()],['occ|ab','occ|with_space2'],'loader and build identities agree');
+  setModel('registry', new Map());
+  buildShared([{occId:'a.b'},{occId:'with space:2'}],new Map());
+  assert.deepEqual([...MODEL_STATE.registry.keys()],['occ|ab','occ|with_space2'],'loader and build identities agree');
 });

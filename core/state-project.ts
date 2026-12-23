@@ -3,7 +3,6 @@ import type { Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
 
 interface ProjectFields {
-  SLOTS?: import('./member-slots.js').MemberSlot[];
   DS: DatasetRow;
   LS: string;
   LSAUTH: string;
@@ -15,6 +14,7 @@ interface ProjectFields {
 const owner = stateOwner<ProjectFields>();
 export const PROJECT_STATE: Readonly<ProjectFields> = owner.state;
 export const setProject = owner.set;
+export const currentProjectKey = () => String(PROJECT_STATE.projKey || PROJECT_STATE.DS?.project || PROJECT_STATE.dsKey || '');
 
 export function projectLease(): Lease {
   const ds = PROJECT_STATE.DS;

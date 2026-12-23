@@ -503,7 +503,7 @@
   }
   #cfgBar{ --cfg-island-w:380px; display:none; flex-direction:column; position:absolute; z-index:11; top:16px; right:16px; bottom:16px; left:auto; margin:0; width:var(--cfg-island-w); box-shadow:var(--elev-float); overflow:hidden; transition:transform 220ms ease; }
   :is(#cfgBar,#pvIsland) .cfgttl{ flex:0 0 auto; border-bottom:var(--island-head-edge); font-size:var(--m-ui-type-section); text-transform:none; letter-spacing:0; font-weight:700; color:var(--txt); }
-  #cfgBar .cfgttl{ display:flex; flex-direction:column; gap:0; padding:17px var(--island-pad, 18px) 12px; }
+  #cfgBar .cfgttl{ display:flex; flex-direction:column; gap:0; padding:17px var(--island-pad, 18px) 0; }
   #cfgBar .cfgttl:not(.hastabs){ display:none; }
   #cfgBar > .cfgqr{ position:absolute; top:13px; right:14px; z-index:3; }
   .island-corner{ display:flex; align-items:center; gap:var(--tray-gap); padding:var(--tray-pad); border:1px solid var(--tray-edge); border-radius:var(--r-control); background:var(--tray-bg); }
@@ -522,6 +522,12 @@
   :is(#cfgBar,.island-corner) .cfgqr.on, body.stage-end .island-corner #pvExitTop{ color:var(--cluster-on-ink); border-color:var(--cluster-on-edge); background:var(--cluster-on-bg); box-shadow:var(--cluster-on-shadow); }
   .dev-touch :is(#cfgBar,.island-corner) .cfgqr{ width:var(--ctl-icon-touch); height:var(--ctl-icon-touch); padding:0; }
   html[data-corner-slot="header"] .builder-page-top > .island-corner{ grid-column:3; justify-self:end; margin-block:calc((var(--builder-header-ctl) - var(--ctl-icon)) / 2 - var(--tray-pad) - 1px); pointer-events:auto; }
+  .cfgtabs{ display:flex; column-gap:20px; margin:-16px -4px -4px; padding:4px; overflow:auto hidden; scrollbar-width:none; }
+  .cfgtabs::-webkit-scrollbar{ height:0; }
+  .cfgtabs .cfgtab{ flex:0 0 auto; padding:12px 0; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--muted); font:inherit; line-height:1.2; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:color .12s, border-color .12s; }
+  .cfgtabs .cfgtab:hover{ color:var(--txt); }
+  .cfgtabs .cfgtab[aria-selected="true"]{ color:var(--txt); border-bottom-color:var(--accent); }
+  .cfgtabs .cfgtab:focus-visible{ border-radius:var(--r-control); }
   .cfg-selector .cs{ display:flex; flex-direction:column; flex-shrink:0; gap:7px; min-width:0; margin-bottom:13px; transition:height .3s cubic-bezier(.4,0,.2,1), margin-bottom .3s cubic-bezier(.4,0,.2,1), opacity .26s ease; }
   .cfg-selector .cs.clast{ margin-bottom:0; }
   .cfg-selector .cs.cnoanim{ transition:none; }

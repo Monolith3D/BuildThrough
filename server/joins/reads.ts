@@ -7,7 +7,7 @@ import { type GeometryReadQuery, GeometryUnavailable, ReadsWorkerGone, buildSour
 import { connectionRole, faceLibrary, holeFit, libraryHoles, libraryRevolved, screwInHole } from './faces.ts';
 import { isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts';
-import type { Operation } from './operations.ts';
+import { displacedOf, type Operation } from './operations.ts';
 import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
 import { type GraphModel, closeNames, dirText, directionsWithHead, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
 import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
@@ -219,12 +219,12 @@ function sceneOf(project: Project, model: () => GraphModel, sample: Sample, req:
     if (!moving) refuse('NOT_MOVED_HERE', `${subject.map(id => occName(project, id)).join(', ')} does not arrive in ${at.join}${node.instances.length > 1 ? ` (${inst.id})` : ''}`, ['moment: "after" or "before"', ...mine.slice(0, 4).map(o => `a part it moves: ${o.movers.slice(0, 2).map(id => occName(project, id)).join(', ')}`)]);
     op = moving;
     for (const id of [...moving.present, ...moving.movers]) parts.add(id);
-    for (const [id, off] of moving.displaced) offsets.set(id, off);
+    for (const [id, off] of displacedOf(moving)) offsets.set(id, off);
     for (const [id, rot] of moving.rotations ?? []) if (parts.has(id)) rotations.set(id, rot);
   } else if (moment === 'before' || moment === 'after') {
     for (const id of sm.present.get(`${at.join}|${inst.id}`) ?? []) parts.add(id);
     if (moment === 'after') for (const a of inst.arrivals) for (const id of a.occ) parts.add(id);
-    for (const [id, off] of mine[0]?.displaced ?? []) if (parts.has(id)) offsets.set(id, off);
+    for (const [id, off] of mine[0] ? displacedOf(mine[0]) : []) if (parts.has(id)) offsets.set(id, off);
     for (const [id, rot] of (moment === 'before' ? sm.rotationsBefore?.get(at.join) : sm.rotationsAfter?.get(at.join)) ?? []) if (parts.has(id)) rotations.set(id, rot);
   } else refuse('BAD_SHAPE', `moment is "arrival", "before" or "after", not ${moment}`);
   const frame = sm.frames.get(inst.id);

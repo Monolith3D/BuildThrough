@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readGlb, type GlbScene } from '../glb.ts';
-import { meshTree, type MeshNode, type MeshTree } from '../frames/mesh_visibility.ts';
+import { numAt } from '../checked.ts';
+import { meshTree, type Bounds, type MeshNode, type MeshTree } from '../frames/mesh_visibility.ts';
 import { eigh3, type Mat } from '../numeric.ts';
 import { manifestObjects, manifestParts, meshNodesForObject } from '../studio_geometry_meshes.ts';
 import { registryRow, rowFolder, type Connection, type Project, type Seat } from './project.ts';
@@ -170,19 +171,19 @@ function coverage(angles: readonly number[]): number {
 
 const bvhCache = new WeakMap<PartMesh, MeshTree>();
 const bvhOf = (m: PartMesh): MeshTree => memoWeak(bvhCache, m, () => {
-  const tris: [Vec3, Vec3, Vec3][] = [];
-  for (let t = 0, count = Math.floor(m.faces.length / 3); t < count; t++) tris.push([vertex(m, corner(m, t, 0)), vertex(m, corner(m, t, 1)), vertex(m, corner(m, t, 2))]);
+  const tris: number[] = [];
+  for (let t = 0, count = Math.floor(m.faces.length / 3); t < count; t++) for (let k = 0; k < 3; k++) tris.push(...vertex(m, corner(m, t, k)));
   return meshTree(tris);
 });
 
 function nearestHit(meshes: readonly PartMesh[], origin: Vec3, dir: Vec3, reach: number): { along: number; facing: boolean } | null {
   let best: number | null = null, facing = false;
   const inv: Vec3 = [1 / dir[0], 1 / dir[1], 1 / dir[2]];
-  const crosses = (b: Float64Array): boolean => {
+  const crosses = (b: Bounds): boolean => {
     let t0 = 1e-6, t1 = best ?? reach;
     for (let a = 0; a < 3; a++) {
-      const lo = (b[a] ?? 0) - 1e-6;
-      const hi = (b[a + 3] ?? 0) + 1e-6;
+      const lo = b[a as 0] - 1e-6;
+      const hi = b[a + 3 as 3] + 1e-6;
       const o = origin[a as 0];
       const d = dir[a as 0];
       if (d === 0) {
@@ -201,10 +202,12 @@ function nearestHit(meshes: readonly PartMesh[], origin: Vec3, dir: Vec3, reach:
     }
     return true;
   };
-  const visit = (node: MeshNode): void => {
+  const visit = (node: MeshNode, tris: Float64Array): void => {
     if (!crosses(node.bounds)) return;
-    if (node.triangles) {
-      for (const [a, b, c] of node.triangles) {
+    if (!node.low) {
+      const point = (at: number): Vec3 => [numAt(tris, at), numAt(tris, at + 1), numAt(tris, at + 2)];
+      for (let t = node.from * 9; t < node.to * 9; t += 9) {
+        const a = point(t), b = point(t + 3), c = point(t + 6);
         const e1 = sub(b, a);
         const e2 = sub(c, a);
         const h = cross(dir, e2);
@@ -223,12 +226,12 @@ function nearestHit(meshes: readonly PartMesh[], origin: Vec3, dir: Vec3, reach:
       return;
     }
     const [first, second] = dir[node.axis] >= 0 ? [node.low, node.high] : [node.high, node.low];
-    if (first) visit(first);
-    if (second) visit(second);
+    if (first) visit(first, tris);
+    if (second) visit(second, tris);
   };
   for (const m of meshes) {
-    const root = bvhOf(m).root;
-    if (root) visit(root);
+    const { root, tris } = bvhOf(m);
+    if (root) visit(root, tris);
   }
   return best === null ? null : { along: best, facing };
 }

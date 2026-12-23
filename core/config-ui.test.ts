@@ -39,23 +39,18 @@ test('forced single-choice fields stay visible and inapplicable fields hide', ()
 });
 
 const source = readFileSync(new URL('./config-ui.ts', import.meta.url), 'utf8');
-const { installFakeDom, tabStrip } = await import('./config-ui-dom.support.ts');
+const { installFakeDom } = await import('./config-ui-dom.support.ts');
 const dom = installFakeDom('cfgSel');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { buildConfigPanel, renderConfigHead } = await import('./config-ui.js');
+const { buildConfigPanel, tabRowScrollTo } = await import('./config-ui.js');
 
-test('a page chosen before the first frame stays chosen, and the tabs keep one keyboard stop', () => {
-  const pages = ['frame', 'doors', 'panels'].map(id => ({ id, label: id })), head = dom.head as unknown as Element;
-  const draw = (open: string) => { renderConfigHead(head, pages, open, 'cfgSel', draw); };
-  draw('frame');
-  tabStrip(dom.tabs).click('doors');
-  dom.flushFrames();
-  assert.deepEqual([tabStrip(dom.tabs).active, tabStrip(dom.tabs).tabIndexes], ['doors', [-1, 0, -1]]);
-  tabStrip(dom.tabs).key('doors', 'End');
-  assert.equal(tabStrip(dom.tabs).active, 'panels');
-  renderConfigHead(head, [], '', 'cfgSel', draw);
-  assert.equal(tabStrip(dom.tabs).list, null);
+test('the open tab scrolls into view clear of the edge fades, moving the row as little as possible', () => {
+  assert.equal(tabRowScrollTo(0, 300, 40, 100, 28), 0, 'a tab in view leaves the row where it is');
+  assert.equal(tabRowScrollTo(0, 300, 400, 470, 28), 198, 'a tab hidden on the right comes in to sit clear of the right fade');
+  assert.equal(tabRowScrollTo(300, 300, 100, 160, 28), 72, 'a tab hidden on the left comes in to sit clear of the left fade');
+  assert.equal(tabRowScrollTo(200, 300, 10, 60, 28), 0, 'never past the start of the row');
+  assert.equal(tabRowScrollTo(0, 100, 200, 400, 28), 172, 'a tab wider than the row shows its start');
 });
 
 test('the wiring the DOM cannot see', () => {
