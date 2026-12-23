@@ -377,8 +377,8 @@ const toolSampleOf = (given: Sample): Sample => {
 };
 interface StandingState { positions: Map<string, Vec3>; short: Map<string, boolean>; turned: Set<string> }
 interface Step { order: number; occ: readonly string[]; set: PartSet; first: number; unit: boolean }
-interface UnitPast { turn: number; place: number; join: Join; inst: Instance; prev: UnitPast | undefined; units: UnitPast[]; start: PartSet; base: PartSet; steps: Step[]; fastenings: { occ: readonly string[]; state: FastenerState }[]; standing?: StandingState }
-interface Behind { own: UnitPast | undefined; others: readonly UnitPast[] }
+interface UnitPast { state: number; turn: number; place: number; join: Join; inst: Instance; prev: UnitPast | undefined; units: UnitPast[]; start: PartSet; base: PartSet; steps: Step[]; fastenings: { occ: readonly string[]; state: FastenerState }[]; standing?: StandingState; history?: { state: number; units: readonly UnitPast[] } }
+interface Behind { own: UnitPast | undefined; history: readonly UnitPast[]; others: readonly UnitPast[] }
 
 const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const oneOf = <T>(list: T[], same: (was: T) => boolean, make: () => T): T => {
@@ -391,26 +391,32 @@ const oneOf = <T>(list: T[], same: (was: T) => boolean, make: () => T): T => {
 function behind(ctx: Ctx, inst: Instance): Behind {
   const parts = partsListed(inst.partsAfter, occTable(ctx.project)), reached = new Map<UnitPast | undefined, number>();
   const lands = ({ steps }: UnitPast): number => steps.reduce((n, { first }) => parts.hasId(first) ? n + 1 : n, 0);
+  const { kept } = ctx;
   return ctx.look(({ past, landed, went }) => {
-    const own = past.get(inst.id), mine = into(reached, own, () => historyOf(own).reduce((n, unit) => n + lands(unit), 0));
+    const own = past.get(inst.id), history = historyOf(own, kept.state), mine = into(reached, own, () => history.reduce((n, unit) => n + lands(unit), 0));
     let all = 0;
     for (const first of landed) if (parts.hasId(first)) all++;
-    const held = all === mine ? null : new Set(historyOf(own)), others = held ? went.filter(unit => !held.has(unit) && lands(unit) > 0) : [];
-    return oneOf(into(ctx.behinds, own, () => []), was => sameList(was.others, others), () => ({ own, others }));
+    const held = all === mine ? null : new Set(history), others = held ? went.filter(unit => !held.has(unit) && lands(unit) > 0) : [];
+    return oneOf(memoWeak(kept.behinds, own ?? NO_PAST, () => []), was => was.history === history && sameList(was.others, others), () => ({ own, history, others }));
   });
 }
-function historyOf(own: UnitPast | undefined): UnitPast[] {
-  const seen = new Set<UnitPast>(), queue = [own];
+const NO_PAST = {}, NO_HISTORY: readonly UnitPast[] = [];
+function historyOf(own: UnitPast | undefined, state: number): readonly UnitPast[] {
+  if (!own) return NO_HISTORY;
+  if (own.history?.state === state) return own.history.units;
+  const seen = new Set<UnitPast>(), queue: (UnitPast | undefined)[] = [own];
   while (queue.length) for (let unit = queue.pop(); unit && !seen.has(unit); unit = unit.prev) {
     seen.add(unit);
     queue.push(...unit.units);
   }
-  return inTurn([...seen]);
+  const units = inTurn([...seen]), was = own.history?.units;
+  own.history = { state, units: was && sameList(was, units) ? was : units };
+  return own.history.units;
 }
 const inTurn = (units: UnitPast[]): UnitPast[] => units.sort((a, b) => a.turn - b.turn || a.place - b.place);
 const inOrder = (arrivals: readonly Arrival[]): Arrival[] => [...arrivals].sort((x, y) => x.order - y.order);
 
-function grow({ lists }: Ctx, base: readonly string[], added: readonly string[]): string[] {
+function grow({ kept: { lists } }: Ctx, base: readonly string[], added: readonly string[]): string[] {
   return into(memoWeak(lists, base, () => new Map<string, string[]>()), added.join('\0'), () => {
     const held = new Set(base), more = added.filter(p => !held.has(p) && held.add(p));
     return more.length ? [...base, ...more] : base as string[];
@@ -451,18 +457,31 @@ function standingOf(project: Project, unit: UnitPast | undefined): StandingState
   })();
 }
 
-function recordNode({ project, pasts }: Shared, at: At, node: NodeModel, turn: number): void {
+const listIds = new WeakMap<readonly string[], number>();
+let listCount = 0;
+const listKey = (list: readonly string[]): string => list.length <= 4 ? list.join('+') : `#${memoWeak(listIds, list, () => ++listCount)}`;
+const unitIds = new WeakMap<UnitPast, number>();
+let unitCount = 0;
+const unitKey = (unit: UnitPast | undefined): number => unit ? memoWeak(unitIds, unit, () => ++unitCount) : 0;
+const pastKey = ({ id, verb, motion, returns, parts }: Join, inst: Instance, place: number, prev: UnitPast | undefined, units: readonly UnitPast[]): string => JSON.stringify([
+  id, verb, motion, returns, parts?.length, inst.id, place, unitKey(prev), units.map(unitKey), listKey(inst.origin), listKey(inst.startParts), listKey(inst.baseParts), listKey(inst.partsAfter),
+  inst.arrivals.map(a => [a.kind, a.order, listKey(a.occ), a.unit, a.held, a.screw, a.short ? [a.short, rawInsertionDir(a)] : 0, a.kind === 'actuate' ? [a.dir, a.distance] : 0]),
+]);
+
+function recordNode({ project, kept: { pasts, state, units: known } }: Shared, at: At, node: NodeModel, turn: number): void {
   const table = occTable(project);
   for (const [place, inst] of node.instances.entries()) {
     for (const a of inst.waits ?? []) for (const p of a.occ) at.waits.set(p, a);
     if (!inst.arrivals.length) continue;
     for (const a of inst.arrivals) if (a.short && rawInsertionDir(a)) for (const p of a.occ) at.short.set(p, a);
     const prev = at.past.get(inst.id), units = inst.arrivals.flatMap(a => a.kind === 'unit' && a.unit ? at.past.get(a.unit) ?? [] : []);
-    const unit = oneOf(into(pasts, inst, () => []), was => was.prev === prev && sameList(was.units, units), () => ({
-      turn, place, join: node.join, inst, prev, units, start: partsListed(inst.startParts, table), base: partsListed(inst.baseParts, table),
+    const unit = oneOf(memoWeak(pasts, inst, () => []), was => was.prev === prev && sameList(was.units, units), () => into(known, pastKey(node.join, inst, place, prev, units), () => ({
+      state: 0, turn, place, join: node.join, inst, prev, units, start: partsListed(inst.startParts, table), base: partsListed(inst.baseParts, table),
       steps: inst.arrivals.flatMap(({ kind, order, occ }) => kind === 'actuate' || kind === 'unscrew' || kind === 'retighten' ? [] : [{ order, occ, set: partsListed(occ, table), first: table.tryId(occ[0] ?? ''), unit: kind === 'unit' && occ.length >= 2 }]),
       fastenings: inOrder(inst.arrivals).flatMap(a => { const state = fastenerTransition(a); return state ? [{ occ: a.occ, state }] : []; }),
-    }));
+    })));
+    unit.turn = turn;
+    unit.state = state;
     at.past.set(inst.id, unit);
     if (unit.steps.length) at.went.push(unit);
     for (const { first } of unit.steps) at.landed.push(first);
@@ -471,7 +490,9 @@ function recordNode({ project, pasts }: Shared, at: At, node: NodeModel, turn: n
 
 interface Link { at: number; id: string; slides: boolean; members: { part: number; role: string; screw: boolean }[]; screws: { part: number; id: string }[] }
 interface Linkage { ids: PartTable; near: number[][]; links: Link[][]; boxes: Float64Array; now: Float64Array; count: number; listed: WeakMap<readonly string[], readonly number[]>; unscrewed: WeakMap<readonly string[], Link[]> }
-function linkageOf(project: Project): Linkage {
+const linkages = new WeakMap<Project, Linkage>();
+const linkageOf = (project: Project): Linkage => memoWeak(linkages, project, () => readLinkage(project));
+function readLinkage(project: Project): Linkage {
   const ids = occTable(project), grid = spatialGrid3d<{ part: number; box: Box }>(25, (dx, dy, dz) => dx * dy * dz > 512), all = [...project.occ].map(([id, { box }]) => ({ part: ids.idOf(id), box }));
   for (const at of all) grid.add(at, at.box);
   const boxes = new Float64Array(ids.size * 6);
@@ -488,7 +509,7 @@ const UNIT = 1, MOVER = 2, LINKED = 4, STILL = 8, PENDING = 16, STAY = 32, ASKED
 
 function cargoOf(ctx: Ctx, inst: Instance, moving: readonly string[], motion?: Motion): { rides: string[]; unknown: string[]; fastened: string[] } {
   type Test = (part: number) => boolean;
-  const linkage = ctx.linkage(), { ids, near, links, boxes, count } = linkage, straight = motion?.kind === 'translate';
+  const linkage = linkageOf(ctx.project), { ids, near, links, boxes, count } = linkage, straight = motion?.kind === 'translate';
   const idsOf = (list: readonly string[]): readonly number[] => memoWeak(linkage.listed, list, () => list.map(id => ids.idOf(id)));
   const setOf = (list: readonly string[]): PartSet => partsListed(list, ids);
   const unit = idsOf(inst.partsAfter), mover = idsOf(moving), flags = new Uint8Array(ids.size), rides = new Set<number>(), unknown = new Set<number>();
@@ -497,7 +518,7 @@ function cargoOf(ctx: Ctx, inst: Instance, moving: readonly string[], motion?: M
   for (const p of mover) mark(p, MOVER);
   const inUnit: Test = p => is(p, UNIT), moves: Test = p => is(p, MOVER), isFixed: Test = p => ((flags[p] as number) & (UNIT | MOVER)) === UNIT, linksOf = (p: number): readonly Link[] => links[p] ?? [];
   const pivots = pivotPairs(ctx, inst, new Set(moving), motion), pivoted = (link: Link, a: number, b: number): boolean => pivots.size > 0 && pivots.has(pivotPair(link.id, ids.nameOf(a), ids.nameOf(b)));
-  const { own, others } = behind(ctx, inst), history = historyOf(own), joined = inTurn([...history, ...others]);
+  const { own, history, others } = behind(ctx, inst), joined = inTurn([...history, ...others]);
   const { positions, short } = standingOf(ctx.project, own), shorted = new Set([...short].flatMap(([id, is]) => is ? [ids.idOf(id)] : [])), loose = new Set<number>();
   for (const { fastenings } of history) for (const { occ, state } of fastenings) for (const p of idsOf(occ)) if (looseFastener(state)) loose.add(p); else loose.delete(p);
   const tight: Test = p => !loose.has(p) && !shorted.has(p);
@@ -730,7 +751,8 @@ interface At {
   rest?: string[];
   taken?: Set<string>
 }
-interface Shared { linkage: () => Linkage; project: Project; graph: Graph; byId: Map<string, Join>; hasTool: boolean; lists: WeakMap<readonly string[], Map<string, string[]>>; pasts: Map<Instance, UnitPast[]>; behinds: Map<UnitPast | undefined, Behind[]> }
+interface Kept { state: number; graph: Graph | null; worlds: World[]; lists: WeakMap<readonly string[], Map<string, string[]>>; pasts: WeakMap<Instance, UnitPast[]>; units: Map<string, UnitPast>; behinds: WeakMap<object, Behind[]>; settled: WeakMap<NodeModel, Map<string, NodeModel>> }
+interface Shared { project: Project; graph: Graph; byId: Map<string, Join>; works: ReadonlyMap<string, string>; hasTool: boolean; kept: Kept }
 interface Ctx extends Shared {
   sample: Pick<Sample, 'seat' | 'reference' | 'narration'>;
   label: string;
@@ -741,7 +763,7 @@ interface Ctx extends Shared {
   look: <T>(read: (at: At) => T) => T;
   act: (change: (at: At) => void) => void
 }
-interface Fork { read?: (at: At) => unknown; next: Map<unknown, Fork>; done?: { node: NodeModel; acts: ((at: At) => void)[] } }
+interface Fork { state: number; read?: (at: At) => unknown; next: Map<unknown, Fork>; done?: { node: NodeModel; acts: ((at: At) => void)[] }; nodes?: Map<string, NodeModel> }
 interface World { seats: Map<string, Seat | undefined>; plain: BitBuilder; reference: Sample | undefined; forks: Map<string, Fork> }
 
 const inventoryOf = (project: Project, sample: Sample): string[] => [...sample.occIds].filter(id => !project.omitted.has(id) && !isStandIn(id));
@@ -1224,8 +1246,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
     return node;
   }
   if (join.verb === 'given' || join.verb === 'reference') {
-    const ids = isRest(join) ? [...ctx.look(at => at.rest ?? inventoryOf(ctx.project, at.sample))] : [];
-    if (isRest(join)) ctx.shared = false;
+    const ids = isRest(join) ? [...ctx.look(at => grow(ctx, EMPTY_LIST, at.rest ?? inventoryOf(ctx.project, at.sample)))] : [];
     (join.parts ?? []).forEach((sel, i) => ids.push(...selectorParts(ctx, join, sel, `parts[${i}]`)));
     const unique = [...new Set(ids)];
     claim(ctx, join, unique, join.verb === 'given' ? 'given' : 'reference', 'parts');
@@ -1423,12 +1444,19 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
   return node;
 }
 
+function besides(ctx: Ctx, part: string, there: readonly (readonly string[])[]): readonly string[] {
+  if (ctx.placed.has(part) || isStandIn(part)) return there.flat();
+  const { ids, near } = linkageOf(ctx.project), sets = there.map(list => partsListed(list, ids));
+  const beside = [...(near[ids.idOf(part)] ?? []).map(id => ids.nameOf(id)).filter(id => !ctx.placed.has(id)), ...ctx.placed].filter(id => sets.some(set => set.has(id)));
+  const placeOf = (id: string): [number, number] => { const n = sets.findIndex(set => set.has(id)); return [n, there[n]?.indexOf(id) ?? 0]; };
+  return beside.length > 1 ? beside.map(id => ({ id, at: placeOf(id) })).sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]).map(({ id }) => id) : beside;
+}
 function readThreads(ctx: Ctx, join: Join, instances: readonly Instance[]): void {
   for (const inst of instances) for (const a of inst.arrivals) {
     const told = join.verb === 'join' ? join.inputs?.[a.input]?.how.thread : undefined, out = insertionDir(a);
     if (!a.screw || !out) continue;
-    const before = inst.arrivals.filter(b => b.order < a.order || (b.order === a.order && b.sub < a.sub)).flatMap(b => b.occ);
-    const read = told?.pitch && told.length ? null : threadMeeting(shapes(ctx.project), ctx.project, ctx.seat, a.threadDriver ?? a.occ[0] ?? '', a.threadedOnto ? [a.threadedOnto] : new Set([...inst.baseParts, ...inst.startParts, ...before]), unit(out), !!a.threadedOnto)?.thread;
+    const driver = a.threadDriver ?? a.occ[0] ?? '', before = (): string[] => inst.arrivals.filter(b => b.order < a.order || (b.order === a.order && b.sub < a.sub)).flatMap(b => b.occ);
+    const read = told?.pitch && told.length ? null : threadMeeting(shapes(ctx.project), ctx.project, ctx.seat, driver, a.threadedOnto ? [a.threadedOnto] : besides(ctx, driver, [inst.baseParts, inst.startParts, before()]), unit(out), !!a.threadedOnto)?.thread;
     const pitchMm = told?.pitch ?? read?.pitchMm, met = told?.length ?? read?.travelMm;
     const travelMm = a.kind === 'unscrew' ? a.distance : (met ?? 0) - (a.short ?? 0);
     if (pitchMm && met && travelMm > 0) a.thread = { pitchMm, travelMm };
@@ -2571,10 +2599,10 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
     const models: SampleModel[] = [], steps: GuideStep[] = [];
     if (!structural.some(p => p.code === 'CYCLE')) {
       const byId = new Map(graph.joins.map(j => [j.id, j]));
-      let linkage: Linkage | undefined;
-      const shared: Shared = { linkage: () => linkage ??= linkageOf(project), project, graph, byId, hasTool: graph.joins.some(j => j.verb === 'tool'), lists: new WeakMap(), pasts: new Map(), behinds: new Map() }, worlds: World[] = [];
-      for (const sample of samples) models.push(expandSample(shared, worlds, sample, walk));
-      oneMotionPerFamily(project, models);
+      const hasTool = graph.joins.some(j => j.verb === 'tool'), kept = keptFor(project, graph, samples), works = new Map(graph.joins.map(j => [j.id, workOf(graph, byId, hasTool, j)]));
+      for (const sample of samples) models.push(expandSample({ project, graph, byId, works, hasTool, kept }, sample, walk));
+      forgetOld(kept);
+      oneMotionPerFamily(project, models, kept.settled);
       for (const m of models) m.frames = framesOf(m, project, graph);
       const base = { graph, project, walk, uses, chainStart, branchParent, chapterOf, problems, samples: models, steps };
       for (const m of models) m.copies = copiesOf(base, m);
@@ -2652,7 +2680,7 @@ export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
 
 export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project, authored.covers)): GraphModel => finishModel(buildMechanics(project, authored, samples), authored);
 
-function oneMotionPerFamily(project: Project, models: SampleModel[]): void {
+function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept['settled']): void {
   const families = new Map<string, SampleModel[]>();
   const sameDir = (e: Vec3, d: Vec3): boolean => e === d || (e[0] === d[0] && e[1] === d[1] && e[2] === d[2]) || angleDeg(e, d) <= SAME_DIRECTION_DEG;
   for (const m of models) pushTo(families, m.sample.family, m);
@@ -2670,11 +2698,19 @@ function oneMotionPerFamily(project: Project, models: SampleModel[]): void {
       const d = !a.dir || stateMove(a) ? null : a.dir, dir = d && (directions.get(`${id}|${a.input}`) ?? []).find(e => sameDir(e, d));
       return d && dir && (dir[0] !== d[0] || dir[1] !== d[1] || dir[2] !== d[2]) ? dir : null;
     };
-    for (const m of group) if ([...m.nodes].some(([id, node]) => node.instances.some(inst => inst.arrivals.some(a => settled(id, a))))) m.nodes = new Map([...m.nodes].map(([id, node]) => [id, { ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => {
-      const dir = settled(id, a), next: Arrival = dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a;
-      if (dir && next.kind === 'unit' && next.unit) m.installedInto.set(next.unit, { join: id, into: inst.id, arrival: next });
-      return next;
-    }) })) }]));
+    for (const m of group) for (const [id, node] of m.nodes) {
+      const turns = node.instances.flatMap(inst => inst.arrivals.map(a => settled(id, a)));
+      if (!turns.some(dir => dir)) continue;
+      const own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), JSON.stringify(turns), () => {
+        let k = 0;
+        return { ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => {
+          const dir = turns[k++];
+          return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a;
+        }) })) };
+      });
+      m.nodes.set(id, own);
+      for (const inst of own.instances) for (const a of inst.arrivals) if (a.kind === 'unit' && a.unit) m.installedInto.set(a.unit, { join: id, into: inst.id, arrival: a });
+    }
   }
 }
 
@@ -2772,10 +2808,14 @@ function worldOf(worlds: World[], sample: Sample, { here, placed }: SampleView):
 }
 
 function expandOnce(shared: Shared, world: World, at: At, placed: ReadonlySet<string>, join: Join): NodeModel {
-  const root = into(world.forks, join.id, (): Fork => ({ next: new Map() }));
+  const { state } = shared.kept, root = into(world.forks, must(shared.works.get(join.id), 'the work of a join'), (): Fork => ({ state, next: new Map() }));
   let fork: Fork | undefined = root;
-  while (fork?.read) fork = fork.next.get(fork.read(at));
+  while (fork?.read) {
+    fork.state = state;
+    fork = fork.next.get(fork.read(at));
+  }
   if (fork?.done) {
+    fork.state = state;
     for (const act of fork.done.acts) act(at);
     return fork.done.node;
   }
@@ -2785,20 +2825,51 @@ function expandOnce(shared: Shared, world: World, at: At, placed: ReadonlySet<st
     look: read => { const seen = read(at); trail.push([read, seen]); return seen; },
     act: change => { change(at); acts.push(change); },
   };
-  const node = expandJoin(ctx, join);
-  straightenArrivals(node);
-  if (!ctx.shared || ctx.problems.some(p => !p.warning)) return node;
+  const made = expandJoin(ctx, join);
+  straightenArrivals(made);
+  if (!ctx.shared || ctx.problems.some(p => !p.warning)) return made;
+  const node = into(root.nodes ??= new Map(), nodeKey(made), () => made);
   let end = root;
   for (const [read, seen] of trail) {
     end.read ??= read;
-    end = into(end.next, seen, () => ({ next: new Map() }));
+    end = into(end.next, seen, () => ({ state, next: new Map() }));
   }
   end.done = { node, acts };
   return node;
 }
 
-function expandSample(shared: Shared, worlds: World[], given: Sample, walk: string[]): SampleModel {
-  const { project, byId } = shared, sample: Sample = shared.hasTool ? toolSampleOf(given) : given, view = viewOf(project, given), { placed } = view, world = worldOf(worlds, given, view);
+const nodeKey = ({ exists, label, chapter, lifetime, instances, preparation, context, worked }: NodeModel): string => {
+  const moves = (list: readonly Arrival[] | undefined): unknown => list?.map(({ occ, ...a }) => [listKey(occ), a, a.short ? rawInsertionDir({ occ, ...a }) : 0]);
+  return JSON.stringify([exists, label, chapter, lifetime, instances.map(({ id, index, origin, startParts, baseParts, partsAfter, arrivals, waits }) => [id, index, listKey(origin), listKey(startParts), listKey(baseParts), listKey(partsAfter), moves(arrivals), moves(waits)]), preparation, context, worked && [...worked]]);
+};
+
+function workOf(graph: Graph, byId: ReadonlyMap<string, Join>, hasTool: boolean, join: Join): string {
+  const { intent: _why, ...own } = join, step = presentationOf(graph, join.id), named = [...Object.keys(join.sets ?? {}), ...(join.context?.participants ?? []).flatMap(p => 'result' in p.source ? [p.source.result] : [])];
+  const text = JSON.stringify([own, step.continues, step.labels, borrowsScene(join, byId), hasTool, named.map(id => { const other = byId.get(id); return other && [id, other.verb, other.descriptor, borrowsScene(other, byId)]; })]);
+  return text.includes('"position":') ? text + JSON.stringify(graph.positions) : text;
+}
+
+const STATES_KEPT = 3;
+const freshKept = (): Kept => ({ state: 0, graph: null, worlds: [], lists: new WeakMap(), pasts: new WeakMap(), units: new Map(), behinds: new WeakMap(), settled: new WeakMap() });
+const keptWork = new WeakMap<Project, Kept>();
+function keptFor(project: Project, graph: Graph, samples: readonly Sample[]): Kept {
+  if (!samples.every(sample => project.samples.includes(sample))) return freshKept();
+  const kept = memoWeak(keptWork, project, freshKept);
+  if (kept.graph !== graph) {
+    kept.graph = graph;
+    kept.state++;
+  }
+  return kept;
+}
+function forgetOld({ state, worlds, units }: Kept): void {
+  const old = (at: { state: number }): boolean => at.state <= state - STATES_KEPT;
+  const sweep = <K>(forks: Map<K, Fork>): void => { for (const [key, fork] of forks) if (old(fork)) forks.delete(key); else sweep(fork.next); };
+  for (const { forks } of worlds) sweep(forks);
+  for (const [key, unit] of units) if (old(unit)) units.delete(key);
+}
+
+function expandSample(shared: Shared, given: Sample, walk: string[]): SampleModel {
+  const { project, byId } = shared, sample: Sample = shared.hasTool ? toolSampleOf(given) : given, view = viewOf(project, given), { placed } = view, world = worldOf(shared.kept.worlds, given, view);
   const expand = (first: Partial<At> = {}): At => {
     const at: At = { sample, nodes: new Map(), claims: new Map(), consumedBy: new Map(), tip: new Map(), filterHits: new Map(), problems: [], past: new Map(), went: [], landed: [], short: new Map(), waits: new Map(), ...first };
     for (const [turn, id] of walk.entries()) {
