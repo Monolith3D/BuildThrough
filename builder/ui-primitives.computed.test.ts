@@ -1821,12 +1821,12 @@ test('a pointer scissors its render to where the island scrim turns solid, and t
   }
 });
 
-// THE SHARED 4:3 CROP IS NEVER UNDER THE SCRIM. The island scrim's fade darkens the scene 40px past the island's edge,
-// so the clear frame the camera composes the 4:3 crop into (core/viewport-safe.ts) stops where that fade begins: on
-// a sidebar's scene side, above a bottom bar, on a pointer canvas (under which the island lies) and on a touch canvas
-// (which stops at the island's edge). core/viewport.ts scrimFadeEdge is the real measurement. The side is the one the
-// frame solver placed the island on: a phone sheet taller than the scene above it is still a sheet.
-test('the clear frame of the shared 4:3 crop stops where the island scrim begins to fade, on every device', async () => {
+// THE SHARED 4:3 CROP STAYS CLEAR OF THE SCRIM with a pointer. The island scrim's fade darkens the scene 40px past the
+// island's edge, so the clear frame the camera composes the 4:3 crop into (core/viewport-safe.ts) stops where that fade
+// begins. A touch screen draws its scene beside the island only, and those 40px would cost a phone up to a fifth of the
+// model's size, so there the frame is the whole scene. core/viewport.ts scrimFadeEdge is the real measurement. The side
+// is the one the frame solver placed the island on.
+test('the clear frame of the shared 4:3 crop stops where the island scrim begins to fade, and is the whole scene on a touch screen', async () => {
   const cases: Array<[string, Device]> = [...DEVICES.map((device): [string, Device] => [device.name, device]),
     ['pointer 760x1000, a bottom bar', probe(760, 1000, 'desktop')], ['pointer 1200x900, a sidebar', probe(1200, 900, 'desktop')],
     ['phone 412x820, a sheet taller than the scene', probe(412, 820, 'mobile')]];
@@ -1842,8 +1842,13 @@ test('the clear frame of the shared 4:3 crop stops where the island scrim begins
       return { c: { l: c.left, t: c.top, w: c.width, h: c.height }, i: { l: i.left, t: i.top, w: i.width, h: i.height }, edge: m.scrimFadeEdge(c),
         fade: parseFloat(getComputedStyle(document.body).getPropertyValue('--island-scrim-fade')), placement: document.documentElement.dataset.islandPlacement };
     });
-    assert.ok(g?.edge, name + ': the Configure island and its scrim are laid out');
+    assert.ok(g, name + ': the Configure island and its scrim are laid out');
     const bottom = g.placement === 'bottombar';
+    if (device.category !== 'desktop') {
+      assert.equal(g.edge, null, name + ': the frame is the whole scene');
+      continue;
+    }
+    assert.ok(g.edge, name + ': the frame gives up the fade');
     if (bottom) assert.deepEqual(g.edge, { side: 'bottom', at: g.i.t - g.c.t - g.fade }, name + ': the frame ends 40px above the bar, where its fade begins');
     else assert.deepEqual(g.edge, { side: 'right', at: g.i.l - g.c.l - g.fade }, name + ': the frame ends 40px short of the sidebar, where its fade begins');
     assert.ok(g.edge.at < (bottom ? g.c.h : g.c.w), name + ': the fade lies inside the canvas, so the frame gives it up');

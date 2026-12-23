@@ -102,7 +102,7 @@ export function syncSceneArea(): boolean {
 }
 
 export function scrimFadeEdge(canvas: DOMRect): { side: 'right' | 'bottom'; at: number } | null {
-  if (typeof document === 'undefined' || !document.body?.classList || !hasIslandBody(document.body.classList)) return null;
+  if (sceneAreaActive() || typeof document === 'undefined' || !document.body?.classList || !hasIslandBody(document.body.classList)) return null;
   const island = islandBox();
   const stage = document.querySelector('.stage')?.getBoundingClientRect();
   if (!island || !stage?.width) return null;
