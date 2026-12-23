@@ -26,6 +26,7 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
   const nav=await import('./builder/app-stage-nav.js');
   const {CURSOR_STATE}=await import('./core/state-cursor.js');
   const {showPage}=await import('./core/page-player.js');
+  const {runMs}=await import('./core/motion.js');
   const goes=m=>m.turn?m.turn[2]!=null||JSON.stringify(m.turn[0])!==JSON.stringify(m.turn[1]):JSON.stringify(m.from)!==JSON.stringify(m.to),steps=[];
   for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){
     const scene=showPage(index,0),rows=[];
@@ -34,9 +35,9 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
       if(r.smart){rows.push({key:r.key,set:'',pool:'',staggered:false,channel:'smart',start,duration:ms});continue;}
       const moves=scene.page.movesOf(r.key),lead=moves.find(m=>m.cart)||moves[0]||{},set=lead.cart||r.key,pool=lead.pool?'xf|'+lead.pool:'set|'+set,staggered=moves.some(m=>m.how.stagger>0);
       const row=(channel,from,duration)=>rows.push({key:r.key,set,pool,staggered,channel,start:from,duration});
-      if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,m.ms);});
+      if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,runMs(m));});
       else if(r.far>1e-3)row('translation',start,ms);
-      if(queue&&queue.order>0&&start>queue.start)row('feed',queue.start,start-queue.start);
+      if(queue&&queue.ahead.length&&start>queue.ahead[0])row('feed',queue.ahead[0],start-queue.ahead[0]);
       if(r.turns)moves.forEach(m=>{if(m.turn&&goes(m))row('rotation',m.start+offset,m.ms);});
     }
     if(scene)steps.push({index,key:scene.page.id,span:scene.plan.span,rows});

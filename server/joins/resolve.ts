@@ -5,6 +5,7 @@ import { narrationContextId, narrationDuplicateTarget } from '../../core/narrati
 import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { contextGenerator, contextTarget } from '../../core/project-plugins.js';
 import type { BuildMatrix } from '../../core/build-lanes.js';
+import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
 import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
@@ -12,6 +13,7 @@ import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxe
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
 import { createBeatPlanner, createOpMemo, sampleOperations, type Operation, type SegmentOf } from './operations.ts';
 import { must, numAt } from '../checked.ts';
+import { threadMeeting } from './threads.ts';
 import { addTo, fastenerTransition, into, isRecord, isStandIn, looseFastener, memoWeak, occName, pushTo, realOf, smartDescriptor, smartExists, smartTarget, standInId, threadPartners, toolOf, type FastenerState } from './util.ts';
 import { copiesOf, type Copies } from './repeat.ts';
 import { guideSteps, planBeats, stepStates, type GuideStep, type StepState } from './guide.ts';
@@ -92,6 +94,9 @@ export interface Arrival {
   screw: boolean
   threadedOnto?: string;
   threadAxis?: Vec3;
+  threadDriver?: string;
+  threadOrigin?: Vec3;
+  thread?: ScrewThread;
   order: number;
   sub: number;
   unit: string | null;
@@ -532,6 +537,7 @@ export const longestAxis = (seat: Seat | undefined): Axis | null => seat ? memoW
   return size.every((v, i) => i === k || (size[k] ?? 0) - v > ALONG_MARGIN_MM) ? (AXES[k] ?? null) : null;
 }) : null;
 
+const shapes = (project: Project): ReturnType<typeof faceLibrary> => { try { return faceLibrary(project); } catch { return null; } };
 function holderMeshes(project: Project, id: string): readonly PartMesh[] {
   const geomId = project.occ.get(id)?.geomId;
   if (!geomId) return [];
@@ -1746,6 +1752,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         inst.arrivals.push(arrival({ input, kind: join.verb, occ: [id], dir: head, distance, legs: [scale(head, distance)], screw: true, order: at }));
       }
     }
+    readThreads(ctx, join, instances);
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
     return node;
   }
@@ -1860,8 +1867,43 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
   }
   (join.inputs ?? []).forEach((input, k) => expandInput(ctx, join, instances, input, k, bump));
   shortOnLastLeg(ctx, join, instances);
+  readThreads(ctx, join, instances);
   pushOut(ctx, instances);
   return node;
+}
+
+function readThreads(ctx: Ctx, join: Join, instances: readonly Instance[]): void {
+  for (const inst of instances) for (const a of inst.arrivals) {
+    const told = join.verb === 'join' ? join.inputs?.[a.input]?.how.thread : undefined, out = insertionDir(a);
+    if (!a.screw || !out) continue;
+    const before = inst.arrivals.filter(b => b.order < a.order || (b.order === a.order && b.sub < a.sub)).flatMap(b => b.occ);
+    const read = told?.pitch && told.length ? null : threadMeeting(shapes(ctx.project), ctx.project, ctx.seat, a.threadDriver ?? a.occ[0] ?? '', a.threadedOnto ? [a.threadedOnto] : new Set([...inst.baseParts, ...inst.startParts, ...before]), unit(out), !!a.threadedOnto)?.thread;
+    const pitchMm = told?.pitch ?? read?.pitchMm, met = told?.length ?? read?.travelMm;
+    const travelMm = a.kind === 'unscrew' ? a.distance : (met ?? 0) - (a.short ?? 0);
+    if (pitchMm && met && travelMm > 0) a.thread = { pitchMm, travelMm };
+    else if (told && !(pitchMm && met)) fail(ctx, join, 'BAD_SHAPE', `inputs[${a.input}].how.thread needs ${pitchMm ? 'its length' : met ? 'its pitch' : 'its pitch and length'} too: the part names and the CAD do not say it`);
+  }
+  (join.verb === 'join' ? join.inputs ?? [] : []).forEach((input, k) => {
+    const mine = instances.flatMap(inst => inst.arrivals.filter(a => a.input === k));
+    if (input.how.thread && mine.length && !mine.some(a => a.screw)) fail(ctx, join, 'BAD_SHAPE', `inputs[${k}].how.thread: nothing this input brings in is screwed in`);
+  });
+}
+
+function unitThread(ctx: Ctx, join: Join, input: Input, where: string, parts: readonly string[], target: Instance, legs: readonly Vec3[] | null): Pick<Arrival, 'threadedOnto' | 'threadAxis' | 'threadDriver' | 'threadOrigin' | 'dir'> | null {
+  const field = input.threadedInto ? 'threadedInto' : 'threadedOnto', last = legs?.at(-1);
+  const mates = selectorParts(ctx, join, must(input.threadedInto ?? input.threadedOnto, 'a declared thread'), `${where}.${field}`).filter(p => target.partsAfter.includes(p));
+  const given = last ? unit(last) : input.how.dir === undefined || input.how.dir === 'head' ? null : resolveDirection(ctx, join, { ...input.how, kind: 'place' }, parts, where, target.partsAfter, false, target.origin);
+  if (!last && input.how.dir !== undefined && input.how.dir !== 'head' && !given) return null;
+  const found = parts.flatMap(driver => {
+    const at = ctx.seat(driver), out = given ?? headSide(at);
+    const met = out ? threadMeeting(shapes(ctx.project), ctx.project, ctx.seat, driver, mates, out, true) : null;
+    if (met && out) return [{ threadedOnto: met.mate, threadAxis: out, threadDriver: driver, threadOrigin: met.origin, dir: out }];
+    const on = input.how.thread && out && at?.fastener && axisAngle(at.fastener.axis, out) <= FASTENER_AXIS_TOL_DEG ? mates.find(p => len(cross(sub(ctx.seat(p)?.center ?? at.box.max, at.center), out)) <= STACK_AXIS_TOL_MM) : undefined;
+    return on && at && out ? [{ threadedOnto: on, threadAxis: out, threadDriver: driver, threadOrigin: at.center, dir: out }] : [];
+  });
+  if (found.length === 1) return found[0] ?? null;
+  fail(ctx, join, found.length ? 'THREAD_AMBIGUOUS' : mates.length ? 'THREAD_NOT_COAXIAL' : 'THREAD_NOT_INSTALLED', `${where}.${field} must name one installed thread that one part of the unit turns in${given ? ` along ${dirText(given)}` : ''}, found ${found.length ? found.map(f => `${occName(ctx.project, f.threadDriver)} in ${occName(ctx.project, f.threadedOnto)}`).join(' and ') : 'none'}`);
+  return null;
 }
 
 function shortOnLastLeg(ctx: Ctx, join: Join, instances: readonly Instance[]): void {
@@ -2274,13 +2316,15 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
         fail(ctx, join, 'BAD_DIRECTION', `${where}: a unit levelled before it slides in needs an approach to level at: a path, or a direction and distance`);
         continue;
       }
+      const turned = input.threadedInto || input.threadedOnto ? unitThread(ctx, join, input, where, unitInst.partsAfter, target, legs) : null;
+      if ((input.threadedInto || input.threadedOnto) && !turned) continue;
       const hinge = rocking && rock ? null : resolveHinge(ctx, join, input.how, unitInst.partsAfter, where);
       if (startLegs && (rocking || hinge)) {
         failJoin(ctx, join, 'BAD_DIRECTION', `${where}: pickup waypoints need an ordinary unit path, without open or rock`);
         continue;
       }
       for (const p of unitInst.origin) warnLeadingSide(ctx, join, sample, where, p, legs ? legs[legs.length - 1] : d, target.partsAfter);
-      bucket.get(target.id)?.push(arrival({ ...shared, blind: !!input.blind, kind: 'unit', occ: [...unitInst.partsAfter], dir: d, distance: literalOf(input.how.distance) ?? 0, legs: legs ?? [], ...(startLegs ? { startLegs } : {}), unit: unitInst.id, hinge, ...rockFields(rock, rocking) }));
+      bucket.get(target.id)?.push(arrival({ ...shared, blind: !!input.blind, kind: 'unit', occ: [...unitInst.partsAfter], dir: d, distance: literalOf(input.how.distance) ?? 0, legs: legs ?? [], ...(startLegs ? { startLegs } : {}), unit: unitInst.id, hinge, ...rockFields(rock, rocking), ...(turned ? { ...turned, dir: legs ? d : turned.dir, screw: true } : {}) }));
     }
   } else if (input.part) {
     if ((input.how.via ?? []).some(isRecord)) {
@@ -3564,7 +3608,7 @@ function connectionOrder(ctx: Ctx, walk: string[], present: ReadonlyMap<string, 
       }
     }
     for (const a of inst.arrivals) {
-      const screw = a.screw ? a.occ[0] : undefined;
+      const screw = a.screw && a.kind !== 'unit' ? a.occ[0] : undefined;
       const conns = screw ? ctx.project.connectionsOf.get(screw) : undefined;
       if (!screw || !conns?.length) continue;
       const blindLater = (x: string, y: string): boolean => (blindArrivals.get(x) ?? []).some(b => b.receiver.has(y) && (b.at > at || (b.at === at && b.order > a.order)));

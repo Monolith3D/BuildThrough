@@ -7,6 +7,7 @@ import type { BuildMatrix } from '../../core/build-lanes.js';
 import { at, must } from '../../server/checked.ts';
 import { cartAtomsAt, cartCreatedAt, cartParentAt, validateCarts, type CartEvent } from '../../server/sequence/carts.ts';
 import { writeCarriedParts } from '../../server/sequence/carry.ts';
+import { screwProgress } from '../../core/motion-progress.js';
 import { makeVisibilityExpander, sampleTimelineState, segmentSetMembers, timelineAdmissionTargets, timelineRecord, timelineStepMovingTargets, type TimelineSegment, type TimelineSequence, type TimelineStep, type TimelineTrack } from '../../server/sequence/stage-timeline.ts';
 import { stepAdmissionInput } from '../../server/sequence/step-admission.ts';
 import { chainCameraIndex, chainMemberIndexes, stepChainErrors } from '../../server/sequence/step-chain.ts';
@@ -68,6 +69,13 @@ test('a wrong unit is refused', () => {
   const early = units();
   at(must(early.stageTimelines?.st, 'st').segments, 0).sets = [{ id: 'screws' }];
   refused(early, /holds nothing at step s1/);
+});
+
+test('a screw is sampled where the player draws it, on its own thread', () => {
+  const thread = { pitchMm: 2, travelMm: 2 }, from: [number, number, number] = [0, 0, 20];
+  const seq = guide({ x: { initial: state(['occ|a']), segments: [segment('x1', { tracks: [move('in', 'occ|a', from, [0, 0, 0], { behaviors: { progress: 'screw', screwIn: true, thread } })] })] } });
+  for (const t of [0.2, 0.6, 0.9]) assert.ok(Math.abs(must(sampleTimelineState(seq, 0, t * 500).pose['occ|a']?.[2], 'height') - 20 * (1 - screwProgress(t, 20, thread))) < 1e-9);
+  assert.notEqual(screwProgress(0.6, 20, thread), screwProgress(0.6, 20));
 });
 
 test('state adds up over a stage, and a part put in before keeps the turn it was put in with', () => {

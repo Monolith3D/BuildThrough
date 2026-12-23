@@ -783,7 +783,7 @@ export async function ensureMeshes(project: Project, build: Sample, g: BuildGeom
   g.meshMs += performance.now() - t0;
 }
 
-export interface SourceTurn { axis: number[]; center: number[]; angle: number }
+export interface SourceTurn { axis: number[]; center: number[]; angle: number; travel: number[] }
 export interface DistanceBound {
   lb: number;
   ub: number;

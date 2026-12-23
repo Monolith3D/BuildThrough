@@ -652,6 +652,40 @@ def placement_bounds(scenes, request):
     return _ok(boxes={occ: list(shape_box([move_shape(posed(s, l, poses, occ), frame) if frame else posed(s, l, poses, occ) for s, l in _require_solids(key, occ)]).Get()) for occ in request['parts']})
 
 
+def lathed(mesh, k, c, sides=48, most=32):
+    rel = mesh.tris - c
+    along = rel @ k
+    out = np.linalg.norm(rel - along[:, :, None] * k, axis=2).max(axis=1)
+    low, high, cuts = along.min(axis=1), along.max(axis=1), np.unique(np.round(along, 4))
+    cuts[0], cuts[-1] = low.min(), high.max()
+    if len(cuts) > most:
+        cuts = np.linspace(cuts[0], cuts[-1], most)
+    u = unit(np.cross(k, np.eye(3)[np.argmin(np.abs(k))]))
+    turn = 2 * np.pi * np.arange(sides) / sides
+    rim = (np.cos(turn)[:, None] * u + np.sin(turn)[:, None] * np.cross(k, u)) / np.cos(np.pi / sides)
+    j, n = np.arange(sides), (np.arange(sides) + 1) % sides
+    ring = np.vstack([np.column_stack([j, n, n + sides]), np.column_stack([j, n + sides, j + sides]),
+                      np.column_stack([np.full(sides, 2 * sides), n, j]), np.column_stack([np.full(sides, 2 * sides + 1), j + sides, n + sides])])
+    points, tris, slack, radii = [], [], [], np.zeros(len(cuts) - 1)
+    for q, (z0, z1) in enumerate(zip(cuts[:-1], cuts[1:])):
+        edge = min(1e-4, 0.25 * (z1 - z0))
+        inside = (low < z1 - edge) & (high > z0 + edge)
+        if inside.any():
+            r = radii[q] = out[inside].max()
+            tris.append(ring + len(points) * (2 * sides + 2)); slack.append(np.full(len(ring), mesh.defl[inside].max()))
+            points.append(np.vstack([c + z0 * k + r * rim, c + z1 * k + r * rim, c + z0 * k, c + z1 * k]))
+    if not points:
+        return None, None
+    corners = radii / np.cos(np.pi / sides)
+
+    def holds(others):
+        rel = others - c
+        z = rel @ k
+        band = lambda side: corners[np.clip(np.searchsorted(cuts, z, side) - 1, 0, len(corners) - 1)]
+        return bool(((z >= cuts[0]) & (z <= cuts[-1]) & (np.linalg.norm(np.cross(rel, k), axis=1) <= np.maximum(band('left'), band('right')))).any())
+    return Mesh(np.vstack(points), np.vstack(tris), np.concatenate(slack)), holds
+
+
 class Advance:
     def __init__(self, key, meshes, a, b, s0, request, going_on):
         start, end, turn = request.get('from', {}), request.get('to', {}), request.get('turn')
@@ -667,14 +701,27 @@ class Advance:
         else:
             k = unit(ra.T @ np.asarray(turn['axis'], dtype=np.float64))
             c, angle = ra.T @ (np.asarray(turn['center'], dtype=np.float64) - ta0), float(turn['angle'])
+            v = ra.T @ np.asarray(turn.get('travel', [0.0, 0.0, 0.0]), dtype=np.float64)
+            far = float(np.linalg.norm(v))
             rad = lambda pts: float(np.linalg.norm(np.cross(pts - c, k), axis=1).max())
             reach_a = max(rad(np.vstack([A.vertices for A in self.ma])) + max(A.dmax for A in self.ma), 1e-9)
-            reach_b = rad(_pose_tris(np.vstack([B.vertices for B in self.mb]), r, t)) + max(B.dmax for B in self.mb)
-            self.span = abs(angle) * reach_a
-            self.sweep = lambda g0, g1, A, B, decide: turned_bounds(A, B, r, t, k, c, -angle * g0, -angle * g1, self.cap, decide=decide, budget=ADVANCE_SWEEP_BUDGET, deadline=self.deadline)
-            self.placed = lambda g: (q := _turn_matrix(k, -angle * g), q @ r, q @ (t - c) + c)[1:]
-            self.rate = lambda d: abs(angle) * max(1e-9, min(reach_a, reach_b + d))
-            arcs = max(1, int(np.ceil((1.0 - s0) * self.span / INITIAL_ARC_MM)))
+            reach_b = rad(_pose_tris(np.vstack([B.vertices for B in self.mb]), r, t)) + max(B.dmax for B in self.mb) + far
+            self.span = abs(angle) * reach_a + far
+            round_of = {id(A): lathed(A, k, c) for A in self.ma} if far else {}
+
+            def sweep(g0, g1, A, B, decide):
+                slack, (whole, holds) = far * (g1 - g0) / 2, round_of.get(id(A), (None, None))
+                if whole is not None and not holds(_pose_tris(B.vertices, r, t - v * g0)):
+                    low = swept_bounds(whole, B, r, t - v * g0, -v * (g1 - g0), self.cap, decide=decide, budget=ADVANCE_SWEEP_BUDGET, deadline=self.deadline)
+                    if low > decide:
+                        return low
+                if (g1 - g0) * self.span > 2 * INITIAL_ARC_MM:
+                    return -np.inf
+                return turned_bounds(A, B, r, t - v * (g0 + g1) / 2, k, c, -angle * g0, -angle * g1, self.cap, decide=decide + slack, budget=ADVANCE_SWEEP_BUDGET, deadline=self.deadline) - slack
+            self.sweep = sweep
+            self.placed = lambda g: (q := _turn_matrix(k, -angle * g), q @ r, q @ (t - v * g - c) + c)[1:]
+            self.rate = lambda d: abs(angle) * max(1e-9, min(reach_a, reach_b + d)) + far
+            arcs = 1 if far else max(1, int(np.ceil((1.0 - s0) * self.span / INITIAL_ARC_MM)))
         edges = [s0 + (1.0 - s0) * q / arcs for q in range(arcs + 1)]
         self.stack = [(edges[q], edges[q + 1], max_depth) for q in range(arcs - 1, -1, -1)]
         self.u, self.part, self.last, self.worked, self.waited = s0, None, -np.inf, False, False
