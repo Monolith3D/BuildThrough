@@ -42,6 +42,7 @@ export interface Profile {
   pairs?: string | null;
   standardComponents?: string | null;
   materials?: string | null;
+  cardFilms?: string | null;
   libraryPartNames?: boolean;
   plugins?: string[];
   projects: SiteProject[];
@@ -71,13 +72,14 @@ export function readProfile(file: string): Profile {
   const doc = readJson(file);
   if (!isObject(doc) || doc['format'] !== PROFILE_FORMAT) return refuse(`format must be ${PROFILE_FORMAT}`);
   if ('brand' in doc) refuse('"brand" was renamed to "theme"');
-  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'pairs', 'standardComponents', 'libraryPartNames', 'materials', 'plugins', 'projects', 'projectOrder', 'switches'].includes(k));
+  const unknown = Object.keys(doc).filter(k => !['format', 'theme', 'pairs', 'standardComponents', 'libraryPartNames', 'materials', 'cardFilms', 'plugins', 'projects', 'projectOrder', 'switches'].includes(k));
   if (unknown.length) refuse(`unknown fields: ${unknown.join(', ')}`);
-  const { theme, pairs, standardComponents, libraryPartNames, materials, plugins, projects, projectOrder, switches = {} } = doc;
+  const { theme, pairs, standardComponents, libraryPartNames, materials, cardFilms, plugins, projects, projectOrder, switches = {} } = doc;
   if (pairs !== undefined && !nonEmptyStr(pairs)) refuse('pairs must name a pairs file path');
   if (standardComponents !== undefined && !nonEmptyStr(standardComponents)) refuse('standardComponents must name a standard components folder path');
   if (libraryPartNames !== undefined && typeof libraryPartNames !== 'boolean') refuse('libraryPartNames must be true or false');
   if (materials !== undefined && !nonEmptyStr(materials)) refuse('materials must name a material list file path');
+  if (cardFilms !== undefined && !nonEmptyStr(cardFilms)) refuse('cardFilms must name a folder of card films');
   let order: string[] | undefined;
   if (projectOrder !== undefined) {
     if (!Array.isArray(projectOrder) || !projectOrder.length || !projectOrder.every(nonEmptyStr)) return refuse('projectOrder must list project names in display order');
@@ -122,6 +124,7 @@ export function readProfile(file: string): Profile {
     ...(typeof standardComponents === 'string' ? { standardComponents } : {}),
     ...(libraryPartNames === true ? { libraryPartNames } : {}),
     ...(typeof materials === 'string' ? { materials } : {}),
+    ...(typeof cardFilms === 'string' ? { cardFilms } : {}),
     ...(Array.isArray(plugins) ? { plugins } : {}),
     projects: listed,
     ...(order ? { projectOrder: order } : {}),
@@ -412,7 +415,8 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const packaging = [
     '--out', out, '--settings', settingsFile, ...projects, ...pluginArgs,
     ...(Object.keys(profile.switches.deployFlags).length ? ['--deploy-flags', JSON.stringify(profile.switches.deployFlags)] : []),
-    ...(profile.theme ? ['--theme', resolveThemeSpec(profile.theme, profileDir)] : []), ...(pages.length ? ['--pages', pagesDir] : []), '--cards', store, '--report', report,
+    ...(profile.theme ? ['--theme', resolveThemeSpec(profile.theme, profileDir)] : []), ...(pages.length ? ['--pages', pagesDir] : []),
+    ...(profile.cardFilms ? ['--card-films', path.resolve(profileDir, profile.cardFilms)] : []), '--cards', store, '--report', report,
   ];
   const runPackager = (args: string[]): number => packagerEnv ? siteHooks.packager(args, packagerEnv) : siteHooks.packager(args);
   if (runPackager(packaging) !== 0) return 1;

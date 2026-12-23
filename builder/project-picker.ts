@@ -4,6 +4,7 @@ import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
 import { installProjectSelectorHooks, setPairs, pairs, projectSelectorOffered } from '../core/project-selector.js';
 import { evaluateSelection, type PairMatrix } from '../core/pairs.js';
 import { routeProjects } from '../core/builder-route.js';
+import { installCardFilm } from './card-film.js';
 import { mountStaticBuilderPage } from './shell.js';
 import { escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl } from '../core/primitives.js';
 import { THEME } from '../core/theme.js';
@@ -218,6 +219,8 @@ export function renderProjectPicker(items: PickItem[]): void {
         else openItems([item]);
       });
       tile.querySelector<HTMLImageElement>('.project-thumb')?.addEventListener('error', e => (e.target as HTMLElement).remove());
+      const film = locked || !item.cover ? undefined : SETTINGS_STATE.BUILDER_SETTINGS?.cardFilms?.[item.id], picture = tile.querySelector<HTMLElement>('.projectcover');
+      if (film && picture) installCardFilm(tile, picture, item.id, film);
       tile.dataset.item = item.id;
       tile.classList.toggle('picked', on);
       if (selecting && action) {
