@@ -105,7 +105,7 @@ const TOOLS: ToolSpec[] = [
     'Read AUTHORING.md before authoring. Pass dataset for its knowledge folder and stored preferences. Call first.',
     { dataset: str('Optional dataset id for preferences') }, []),
   toolSpec('joins_read', true,
-    'Read-only graph, CAD catalog, and dossier views: graph (rev, walk, chapters, problems, acceptances, covers, proof), walk, inventory (counts by subassembly, config default covered/"all"), facts (rev, omissionsRev, connections), configuration, catalog, part (dossier, facts, placements), uses (vars/peers, paged), motions, brief (geometry:true adds OCCT free dirs), scene, ops.', {
+    'Read-only graph, CAD catalog, and dossier views: graph (rev, walk, chapters, problems, acceptances, covers, proof), walk, inventory (counts by subassembly, config default covered/"all"), facts (rev, omissionsRev, connections), configuration, catalog, part (dossier, facts, placements), uses (vars/peers, paged), motions, brief (geometry:true adds free dirs), scene, ops.', {
     mode: str('View', { enum: [...READ_MODES] }), dataset,
     config: desc('Config(s) or one config for catalog/scene (default: evaluated samples)'),
     filter: str('inventory subassembly glob'), name: str('catalog CAD glob', { default: '*' }),

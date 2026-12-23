@@ -10,7 +10,7 @@ import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts
 import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
 import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithHead, partsText, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
-import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
+import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourceOf, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
 import { errMsg, into, isRecord, occName, pushTo, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
 import { declaredFlex } from './geometry.ts';
@@ -91,7 +91,7 @@ async function ensureParts(project: Project, sample: Sample, ids: Iterable<strin
   if (!need.length) return design;
   const t0 = clock(), byFile = new Map<string, RequestedPart[]>();
   for (const id of need) {
-    const s = source.get(id);
+    const s = sourceOf(source, id);
     if (!s) design.missing.set(id, 'no CAD source entry for it (cad_sources.json or fusion_identity.json)');
     else pushTo(byFile, s.file, { id, ...s });
   }
@@ -386,7 +386,8 @@ interface Ctx {
   req: Json;
   timings: Record<string, number>;
   sample: Sample;
-  sampleNote?: string
+  sampleNote?: string;
+  until?: number
 }
 const head = (ctx: Ctx, scene: Scene): Json => ({ sample: ctx.sample.label, family: familyLabel(ctx.sample.family), ...(ctx.sampleNote ? { configNote: ctx.sampleNote } : {}), scene: scene.json });
 const namedMany = (ctx: Ctx, field: string, scene: Set<string> | null): string[] => partsNamed(ctx.project, ctx.model, ctx.sample, ctx.req[field], field, scene);
@@ -555,7 +556,7 @@ async function castOut(ctx: Ctx, scene: Scene, movers: string[], paths: Vec3[][]
   if (!others.length) return { paths: lengths.map(length => ({ hit: null, length, clearByBoxes: true, unproven: false, unreadCount: 0 })), seat: [], candidates: 0, notRead: [] };
   const { design, fr, loaded } = await loadFor(ctx, movers, others);
   const answer = loaded.length
-    ? await ask(project, sample, [...movers, ...loaded], { cast: true, movers, others: loaded, paths: paths.map(legs => legs.map(v => fr.toSrcDir(v))), poses: posesOf(scene, design, fr, [...movers, ...loaded]), touch: TOUCH_MM, all, seatedFit }, ctx.timings)
+    ? await ask(project, sample, [...movers, ...loaded], { cast: true, movers, others: loaded, paths: paths.map(legs => legs.map(v => fr.toSrcDir(v))), poses: posesOf(scene, design, fr, [...movers, ...loaded]), touch: TOUCH_MM, all, seatedFit }, ctx.timings, ctx.until === undefined ? undefined : Math.max(1, Math.min(120000, ctx.until - clock())))
     : { paths: paths.map(() => ({ hits: {} })), seat: {} };
   const describe = ([id, h]: [string, Json]): Json => {
     const slope = Math.max(Number(h['slope'] ?? 1), 1e-3);
@@ -638,15 +639,16 @@ async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<
   return { rows, cast };
 }
 
-export async function freeDirections(project: Project, model: GraphModel, sm: SampleModel, join: string, bench = false): Promise<Json[]> {
-  const inst = sm.nodes.get(join)?.instances[0], out: Json[] = [];
+export async function freeDirections(project: Project, model: GraphModel, sm: SampleModel, join: string, { bench = false, timeoutMs = 300000 }: { bench?: boolean; timeoutMs?: number } = {}): Promise<Json[]> {
+  const inst = sm.nodes.get(join)?.instances[0], out: Json[] = [], until = clock() + timeoutMs;
   if (!inst) return out;
   for (const op of (sm.operations.get(join) ?? []).filter(o => o.instance === inst.id && o.kind !== 'unit' && o.kind !== 'actuate').sort((a, b) => a.order - b.order)) {
     const own = [...inst.baseParts, ...inst.startParts, ...inst.arrivals.filter(o => o.order < op.order).flatMap(o => o.occ)];
     const scene: Scene = { sample: sm.sample, parts: new Set([...(bench ? own : presentOf(op)), ...op.movers]), offsets: new Map(bench ? [] : displacedOf(op)), rotations: new Map(op.rotations), op, base: null, json: {} };
     const about = { input: op.input, order: op.order, parts: partsText(project, op.movers), current: op.phases.map(ph => ph.label).join(', ') };
     try {
-      const { rows, cast } = await directionsOut({ project, model: () => model, req: {}, timings: {}, sample: sm.sample }, scene, op.movers), driver = rows.find(row => row['headSide']);
+      if (clock() > until) throw new GeometryUnavailable('time budget');
+      const { rows, cast } = await directionsOut({ project, model: () => model, req: {}, timings: {}, sample: sm.sample, until }, scene, op.movers), driver = rows.find(row => row['headSide']);
       out.push({ ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) });
     } catch (error) { out.push({ ...about, directions: [], status: 'unchecked', reason: errMsg(error) }); }
   }

@@ -12,8 +12,7 @@ function writeStepSection(file: string, header: string, body: string, atomic = f
 interface Parsed { header: string; entities: Map<number, string> }
 function parse(file: string): Parsed {
   const text = fs.readFileSync(file, 'latin1'), entities = new Map<number, string>();
-  scanStepEntities(text, ({ id, from, end }) => { entities.set(id, text.slice(from, end)); });
-  return { header: text.slice(0, text.indexOf('DATA;')), entities };
+  return { ...scanStepEntities(text, ({ id, from, end }) => { entities.set(id, text.slice(from, end)); }), entities };
 }
 
 const entityText = (p: Parsed, num: number): string => p.entities.get(num) ?? '';

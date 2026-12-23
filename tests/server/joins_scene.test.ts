@@ -120,6 +120,20 @@ test('an evaluation is cut into one STEP per part by its text, and a solid writt
   assert.throws(() => sliceStep(index, split, ['P_9_body'], path.join(dir, 'slices')), /none of the asked solids/);
 });
 
+test('a STEP file is cut the same with a spaced or named DATA section, comments and entities in several sections', () => {
+  const cut = (name: string, text: string) => {
+    const dir = scenario(name), source = path.join(dir, 'evaluation.step');
+    fs.writeFileSync(source, text, 'latin1');
+    const index = splitStep(source, path.join(dir, 'split'));
+    return Object.fromEntries(Object.entries(index.solids).map(([solid, { file, identity }]) => [solid, { identity, text: fs.readFileSync(path.join(dir, 'split', file), 'latin1') }]));
+  };
+  const plain = cut('data-plain', STEP), first = STEP.indexOf('\n#', STEP.indexOf('DATA;')), middle = STEP.indexOf('\n#', STEP.length / 2);
+  assert.equal(Object.keys(plain).length, 3);
+  assert.deepEqual(cut('data-spaced', STEP.replace('DATA;', 'DATA ;')), plain);
+  assert.deepEqual(cut('data-named', STEP.replace('DATA;', "DATA('one');")), plain);
+  assert.deepEqual(cut('data-comments', STEP.slice(0, first) + '\n/* #1=X(;) */' + STEP.slice(first)), plain);
+  assert.deepEqual(cut('data-sections', STEP.slice(0, middle) + '\nENDSEC;\nDATA;' + STEP.slice(middle)), plain);
+});
 test('slices preserve whitespace and complete multiline STEP records', () => {
   const dir = scenario('split-whitespace');
   const source = path.join(dir, 'evaluation.step');

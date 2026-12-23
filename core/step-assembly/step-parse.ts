@@ -191,17 +191,26 @@ function afterBlanks(text: string, from: number): number {
     i = close + 2;
   }
 }
-export function scanStepEntities(text: string, visit: (entity: StepEntityHeader) => void): void {
+export function scanStepEntities(text: string, visit: (entity: StepEntityHeader) => void): { header: string } {
   const data = /(^|[;\s])DATA\s*(\([^)]*\))?\s*;/m.exec(text);
   if (!data) throw new Error('not a STEP file (no DATA section)');
-  const endOf = entityEnds(text);
-  for (let from = afterBlanks(text, data.index + data[0].length), rank = 1; text[from] === '#'; rank++) {
+  const endOf = entityEnds(text), nextSection = /ENDSEC\s*;\s*DATA\s*(\([^)]*\))?\s*;/y;
+  let from = afterBlanks(text, data.index + data[0].length), rank = 0;
+  for (; ;) {
+    if (text[from] !== '#') {
+      nextSection.lastIndex = from;
+      if (!nextSection.test(text)) break;
+      from = afterBlanks(text, nextSection.lastIndex);
+      continue;
+    }
     const equals = text.indexOf('=', from), id = Number(text.slice(from + 1, equals)), begin = afterBlanks(text, equals + 1), start = text.indexOf('(', begin);
     if (equals < 0 || start < 0 || !Number.isInteger(id)) break;
     const end = endOf(start);
-    visit({ id, rank, type: text.slice(begin, start).trimEnd(), from, start, end });
+    rank += 1;
+    visit({ id, rank, type: /^[^\s/]*/.exec(text.slice(begin, start))?.[0] ?? '', from, start, end });
     from = afterBlanks(text, end);
   }
+  return { header: text.slice(0, data.index + (data[1] ?? '').length) };
 }
 
 export const refOf = (value: StepArg | undefined): number | null =>

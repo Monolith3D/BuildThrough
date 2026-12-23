@@ -116,6 +116,24 @@ test('the brief of a join and free-directions give the same ways out, as far as 
   assert.equal(brief.driverAccess['headSide'], true, 'a head read from its shape counts too');
 });
 
+test('the ways out of a tool are read from the CAD of the part it stands in for, and past the time budget nothing is asked', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_pin', 'Pin', [0, 0, 0], [2, 2, 10]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
+  const join = must(normalizeJoin({ id: 'guide', verb: 'tool', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Pin' }, how: { kind: 'place', dir: '+z', distance: 40 } }] }, []), 'guide');
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins: [join] }), tool = must(model.samples[0]?.operations.get('guide')?.[0]?.movers[0], 'the tool');
+  assert.notEqual(tool, 'occ_pin', 'a tool moves a part of its own');
+  const asked: GeometryReadRequest[] = [];
+  const engine: GeometryEngine = {
+    ...mockReadsEngine(sample, body => { asked.push(body); return 'load' in body ? { ok: true, loaded: [tool, 'occ_base'], placed: {}, boxes: {} } : { ok: true, paths: (body as unknown as { paths: unknown[] }).paths.map(() => ({ hits: {} })), seat: {} }; }, 9005),
+    buildSources: () => ({ files: [], source: new Map(['occ_pin', 'occ_base'].map(id => [id, { file: 'fixture.step', path: id }])) }),
+  };
+  const read = (timeoutMs?: number) => withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'guide', timeoutMs === undefined ? {} : { timeoutMs })) as unknown as Promise<{ directions: Json[]; reason?: string }[]>;
+  const [ways] = await read();
+  assert.equal(ways?.directions.length, 6, JSON.stringify(ways));
+  assert.ok(ways.directions.every(d => d['clear'] === true));
+  const before = asked.length, [late] = await read(-1);
+  assert.deepEqual([late?.directions, late?.reason, asked.length], [[], 'time budget', before]);
+});
+
 test('a neighbour a part is declared to flex into is named as declared, with a limit or without one', async () => {
   const pad = (into: unknown): Occurrence => ({ ...makeBoxOcc('occ_pad', 'Insulation', [0, 0, 0], [20, 20, 5]), deflection: { kind: 'spring', into } as Occurrence['deflection'] });
   for (const into of [['Screw'], [{ pattern: 'Screw', maxMm: 0.651 }]]) {

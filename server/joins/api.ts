@@ -576,7 +576,7 @@ async function brief(project: Project, graph: Graph, req: Request, t: Record<str
     };
     if (req['geometry'] === true) {
       const t2 = clock();
-      entry['freeDirections'] = await (await import('./reads.ts')).freeDirections(project, checked.model, b, id, req['bench'] === true);
+      entry['freeDirections'] = await (await import('./reads.ts')).freeDirections(project, checked.model, b, id, { bench: req['bench'] === true, ...(req['timeoutMs'] !== undefined ? { timeoutMs: Number(req['timeoutMs']) } : {}) });
       t[`freeDirections:${b.sample.label}`] = ms(t2);
     }
     out.push(entry);
