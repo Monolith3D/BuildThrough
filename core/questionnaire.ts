@@ -202,22 +202,6 @@ function answerById(question: FormQuestion | null | undefined, answerId: GuideAn
   return visibleAnswers(question).find(a => a && a.id === id) || null;
 }
 
-function questionRailValues(question: FormQuestion, state: GuideState | null | undefined): { x: number; y: number } | null {
-  if (isText(question)) {
-    const binding = question.rail;
-    if (!binding?.x || !binding.y) return null;
-    const values = fieldValues(question, state), offset = Number(binding.offset) || 0;
-    const toRail = (v: string) => {
-      const n = Number(v);
-      return Number.isFinite(n) && n > 0 ? Math.round(n + offset) : 0;
-    };
-    const x = toRail(values[binding.x] || ''), y = toRail(values[binding.y] || '');
-    return x && y ? { x, y } : null;
-  }
-  const rail = Number(answerById(question, state)?.rail) || 0;
-  return rail ? { x: rail, y: rail } : null;
-}
-
 function recomputeGuideConfig() {
   const qn = questionnaire();
   setConfiguration('guideAnswers', CONFIGURATION_STATE.guideAnswers || {});
@@ -229,14 +213,6 @@ function recomputeGuideConfig() {
   applyAnswerSet(rec.route?.tree);
   guideAnswerRoutes(qn, CONFIGURATION_STATE.guideAnswers).forEach(applyAnswerSet);
   setConfiguration('guideRecommendation', rec);
-  for (const q of deck) {
-    const rails = questionRailValues(q, guideQuestionState(q));
-    if (!rails) continue;
-    const size = CONFIGURATION_STATE.cfgSize || {};
-    setConfiguration('cfgSize', size);
-    size.xRail = rails.x;
-    size.yRail = rails.y;
-  }
   normalizeCfg();
 }
 

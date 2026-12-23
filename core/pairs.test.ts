@@ -32,7 +32,6 @@ test('a guide context names both projects of its pair', () => {
 
 import { placements } from './build-scene.js';
 import { OVERLAY_LAYER } from './project-plugins.js';
-import { registerSizingEngine, setSizingDocument, sizingEngine, sizingDocument } from './configure-sizing.js';
 import { combineMatrices, combinedCode, readCombinedCode } from './pairs.js';
 import { resolveBuildConfig } from './build-lanes.js';
 
@@ -51,10 +50,4 @@ test('repeated placement subtracts the chosen origin at each attachment point', 
   ]},{},{width:120});
   assert.deepEqual(poses.map(p => p.elements.slice(12,15)),[[-60,0,-10],[60,0,-10]]);
 });
-test('generated geometry keeps its own layer and releases its sizing state', () => {
-  assert.notEqual(OVERLAY_LAYER,0);
-  registerSizingEngine(null);
-  setSizingDocument(null);
-  assert.equal(sizingEngine(),null);
-  assert.equal(sizingDocument(),null);
-});
+test('generated geometry keeps its own layer', () => { assert.notEqual(OVERLAY_LAYER,0); });

@@ -9,7 +9,6 @@ const { geometryArrived, setBuildState } = await import('./boot.js');
 const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { currentBuild, setPartners } = await import('./build-projects.js');
-const { registerSizingEngine, setSizingDocument } = await import('./configure-sizing.js');
 const { fitSamples } = await import('./consumer-fit.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { showPage } = await import('./page-player.js');
@@ -21,9 +20,8 @@ const { defCfg } = await import('./config-resolve.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { beamSizing, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
+const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
-import type { SizingDocument } from './configure-sizing.js';
 import type { PairMatrix } from './pairs.js';
 import type { Side } from './build-scene.support.ts';
 
@@ -99,14 +97,6 @@ test('a plugin that registers late still decides where the projects stand', () =
     assert.deepEqual(placementProblems(), ['shell: The matching outlines are unavailable.']);
   } finally { registerGeneratorPlugin(chassis); }
   assert.deepEqual(placementProblems(), []);
-  setSizingDocument(railSizes);
-  try {
-    openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
-    const moved = () => [...standsOf(currentBuild()).stands.get('slider')?.span?.offsets ?? []];
-    assert.deepEqual(moved(), []);
-    registerSizingEngine(beamSizing);
-    assert.deepEqual(moved(), [['left', -50], ['right', 50]]);
-  } finally { registerSizingEngine(null); setSizingDocument(null); }
 });
 
 test('without pages a guide lies in its place as in Configure, however often it is drawn and whatever was drawn before', () => {
@@ -140,8 +130,8 @@ test('a scene generator draws into its own project, from its own choices', () =>
   const calls: string[] = [];
   registerSceneGenerator({
     id: 'posts', phase: 'before-contributors', applies: ds => ds?.generated === 'chassis', load: () => Promise.resolve(), dispose() {},
-    sync({ cell, config, registry, registries, guide }) {
-      calls.push([config.family, registries.length, guide ? 'own guide' : 'no guide'].join(' '));
+    sync({ cell, config, registry, projects, guide }) {
+      calls.push([config.family, projects.length, guide ? 'own guide' : 'no guide'].join(' '));
       if (registry.has('occ|post')) return { registryChanged: false };
       const post = boxPart('post', [[0, 0, 0], [10, 10, 100]]);
       cell.add(post);
@@ -162,7 +152,7 @@ test('a scene generator draws into its own project, from its own choices', () =>
 
 const lamp: Side = { matrix: tree({ glow: ['G'] }, ['bulb']), boxes: { bulb: [[0, 0, 90], [5, 5, 95]] } };
 const rail: Side = {
-  matrix: tree({ kind: ['K'] }, ['beam', 'cap', 'old'], { dimensions: ['build_x', 'build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' })) }),
+  matrix: tree({ kind: ['K'] }, ['beam', 'cap', 'old'], { dimensions: [beamLength] }), sizes: beamSizes,
   boxes: { beam: [[-50, 100, 0], [50, 120, 20]], cap: [[-5, 130, 0], [5, 140, 5]], old: [[0, 100, 60], [5, 105, 65]] },
 };
 const slider: Side = { matrix: tree({ opt: ['O'] }, ['left', 'right', 'dummy']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]], dummy: [[45, 30, 0], [50, 35, 5]] } };
@@ -172,7 +162,6 @@ const beside: PairMatrix = {
   align: [{ project: 'slider', datum: { occurrences: ['beam'], min: [-50, 0, 0], max: [50, 20, 20], span: 'x' } }],
 };
 setDimensionSurfaceGate({ available: () => true, offered: () => true });
-const railSizes = { schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as unknown as SizingDocument;
 const seenOn = (at: ReturnType<typeof openBuild>, page: string) => {
   arrangePages();
   showPartners(pageContext(key => key === 'occ|' + page));
@@ -213,20 +202,27 @@ test('a project built later in the guide of another has no place on its pages', 
 });
 
 test('beside its partner a guide plays at the chosen size, and a tool goes along unless it spans both ends', () => {
-  registerSizingEngine(beamSizing);
-  setSizingDocument(railSizes);
-  try {
-    const at = openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
-    for (const [id, end] of [['jig', -50], ['ruler', 100]] as const) {
-      const mesh = boxPart(id, [[-100, 0, 0], [end, 5, 5]]);
-      must(at('slider').cell, 'cell').add(mesh);
-      openRegistry().set('occ|' + id, { meshes: [mesh], name: id, narrationOnly: true });
-    }
-    setGuide('OPEN', { holds: () => true } as never);
+  const at = openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { length: 200 } });
+  for (const [id, end] of [['jig', -50], ['ruler', 100]] as const) {
+    const mesh = boxPart(id, [[-100, 0, 0], [end, 5, 5]]);
+    must(at('slider').cell, 'cell').add(mesh);
+    openRegistry().set('occ|' + id, { meshes: [mesh], name: id, narrationOnly: true });
+  }
+  setGuide('OPEN', { holds: () => true, guide: { copies: [] } } as never);
+  arrangePages();
+  assert.deepEqual(['left', 'right', 'jig', 'ruler'].map(id => { const { seat, placedSeat } = partOf({ registry: openRegistry() }, id).userData; return placedSeat && placedSeat.x - must(seat, id).x; }), [-50, 50, -50, undefined]);
+  assert.equal(pageContext(() => true).seated, true);
+});
+
+test('on the pages only the project whose guide is open keeps its standard size', () => {
+  for (const pairs of [[beside], [{ projects: ['rail', 'slider'], rows: [] }] as PairMatrix[]]) {
+    const at = openBuild('slider', { sides: { rail, slider }, pairs, size: { length: 200 } });
     arrangePages();
-    assert.deepEqual(['left', 'right', 'jig', 'ruler'].map(id => { const { seat, placedSeat } = partOf({ registry: openRegistry() }, id).userData; return placedSeat && placedSeat.x - must(seat, id).x; }), [-50, 50, -50, undefined]);
-    assert.equal(pageContext(() => true).seated, true);
-  } finally { registerSizingEngine(null); setSizingDocument(null); }
+    assert.equal(partOf(at('rail'), 'beam').scale.x, 2);
+  }
+  const at = openBuild('rail', { sides: { rail, slider }, pairs: [beside], size: { length: 200 } });
+  arrangePages();
+  assert.equal(partOf(at('rail'), 'beam').scale.x, 1);
 });
 
 test('a partner turns with the work on the pages, and Configure puts it back', () => {
@@ -261,20 +257,18 @@ test('on its pages a guide is neither copied nor pushed nor cut, whatever its pa
   assert.deepEqual(kept('clips', 'left'), [true, 0, true, -50], 'it notes where the part would sit');
 });
 
-test('the pages are arranged once, and again after a failure or when the open guide, the sizing data, the tree or the partners change', () => {
-  setSizingDocument(railSizes);
-  try {
-    openBuild('slider', { sides: { rail, slider }, pairs: [beside], size: { build_x: 200, build_y: 200 } });
-    registerSizingEngine({ ...beamSizing, plan() { throw new Error('no plan'); } });
-    assert.throws(arrangePages, /no plan/);
-    registerSizingEngine(beamSizing);
-    const turns = [() => undefined, () => undefined, () => setGuide('OPEN', { holds: () => false } as never), () => setSizingDocument({ ...railSizes }), () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
-    assert.deepEqual(turns.map((turn, i) => turn === turns[i - 1]), [false, true, false, false, false, false]);
-  } finally { registerSizingEngine(null); setSizingDocument(null); }
+test('the pages are arranged once, and again after a failure or when the tree, its sizes, the guide or the partners change', () => {
+  let fails = true;
+  const draw = () => { if (fails) throw new Error('no drawing'); return { write: () => '', undo() {} }; }, sizer: typeof beamSizer = { ...beamSizer, at: (...of) => ({ ...must(beamSizer.at(...of), 'sized'), draw }) };
+  openBuild('slider', { sides: { rail: { ...rail, sizes: { sizer, doc: {} } }, slider }, pairs: [beside], size: { length: 200 } });
+  assert.throws(arrangePages, /no drawing/);
+  fails = false;
+  const turns = [() => undefined, () => undefined, () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setMatrix('SIZES', beamSizes), () => setGuide('OPEN', null), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
+  assert.deepEqual(turns.map((turn, i) => turn === turns[i - 1]), [false, true, false, false, false, false]);
 });
 
 test('a guide opened alone plays beside the fixed build of its partner, and Configure shows the project alone', () => {
-  const at = openBuild('slider', { sides: { rail: { ...rail, fixed: { config: { kind: 'K' }, size: { build_x: 100, build_y: 100 } } }, slider }, pairs: [beside] });
+  const at = openBuild('slider', { sides: { rail: { ...rail, fixed: { config: { kind: 'K' }, size: { length: 100 } } }, slider }, pairs: [beside] });
   assert.deepEqual(seenOn(at, 'dummy'), ['beam', 'cap'], 'without the part the guide replaces');
   assert.deepEqual(middleOf(partOf(at('rail'), 'beam')), [0, 10, 10]);
   assert.deepEqual(middleOf(partOf(at('slider'), 'left')), [-50, 10, 10]);
@@ -282,17 +276,14 @@ test('a guide opened alone plays beside the fixed build of its partner, and Conf
   assert.deepEqual(parts().map(mesh => mesh.userData.partKey), ['occ|left', 'occ|right', 'occ|dummy']);
 });
 
-test('a project that sizes itself is worked out again when geometry has arrived, and only then', () => {
-  let planned = 0;
-  registerSizingEngine({ ...beamSizing, plan(...asked) { planned++; return beamSizing.plan(...asked); } });
-  setSizingDocument(railSizes);
-  try {
-    openBuild('rail', { sides: { rail }, pairs: [], size: { build_x: 200, build_y: 200 } });
-    configure();
-    configure();
-    assert.equal(planned, 1);
-    geometryArrived();
-    configure();
-    assert.equal(planned, 2);
-  } finally { registerSizingEngine(null); setSizingDocument(null); }
+test('a project that sizes itself is drawn again when geometry has arrived, and only then', () => {
+  let drawings = 0;
+  const sizer: typeof beamSizer = { ...beamSizer, at: (...of) => { const sized = must(beamSizer.at(...of), 'sized'); return { ...sized, draw: () => { drawings++; return sized.draw(); } }; } };
+  openBuild('rail', { sides: { rail: { ...rail, sizes: { sizer, doc: {} } } }, pairs: [], size: { length: 200 } });
+  configure();
+  configure();
+  assert.equal(drawings, 1);
+  geometryArrived();
+  configure();
+  assert.equal(drawings, 2);
 });

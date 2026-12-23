@@ -68,6 +68,19 @@ export function updateAssetDownloadPill(opts: ByteProgressView | null): void {
   if (text && track) paintProgress(text, track, track.querySelector('span'), opts);
 }
 
+export function showNotice(text: string | null): void {
+  if (typeof document === 'undefined') return;
+  let line = document.getElementById('buildNotice');
+  if (!text) { line?.remove(); return; }
+  if (!line) {
+    line = Object.assign(document.createElement('div'), { id: 'buildNotice' });
+    line.setAttribute('role', 'status');
+    line.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);padding:6px 12px;border-radius:6px;background:rgba(20,20,20,0.82);color:#f2f2f2;font:13px/1.4 system-ui,sans-serif;z-index:50;pointer-events:none;max-width:70vw;text-align:center';
+    document.body.appendChild(line);
+  }
+  line.textContent = text;
+}
+
 export function showErrorBanner(msg: unknown, opts: { id?: string; prefix?: string; dismiss?: string; recover?: { home: () => void }; tone?: 'error' | 'info' } = {}) {
   if (typeof document === 'undefined') return null;
   const id = opts.id || 'errBanner', prefix = opts.prefix ?? 'Something went wrong: ';

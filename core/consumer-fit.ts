@@ -9,7 +9,7 @@ import { copiesRevision } from './copies.js';
 import { at, must } from './checked.js';
 import { allPartners, openProject } from './build-projects.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { copiesIn, stageRevision } from './build-scene.js';
+import { arrangePages, copiesIn, stageRevision } from './build-scene.js';
 import { effZoom, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, viewAt, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -19,7 +19,7 @@ import { inBuild } from './in-build.js';
 import { invalidate } from './instance.js';
 import { geometryBox, srcPts, type FitSource } from './meshlib.js';
 import { applyPageView } from './orient-apply.js';
-import { readyForPages, showPage, showPagePartners } from './page-player.js';
+import { showPage, showPagePartners } from './page-player.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { clamp, ease, meshOpacity } from './util.js';
 
@@ -341,7 +341,7 @@ export function renderTransition(T: PageTransition, p: number): void {
   const flatFrom = orthographicAt(T.fromPage), flatTo = orthographicAt(T.toPage);
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
-  readyForPages();
+  arrangePages();
   showPagePartners(p < 2 / 3 ? T.fromPage : T.toPage);
   const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1));
   const together = !T.crossSlide && T.framingDiffers && !!T.sharedCenterFrom && !!T.sharedCenterTo;

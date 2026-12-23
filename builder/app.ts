@@ -22,7 +22,6 @@ import { initScene } from '../core/scene.js';
 import { DATASETS } from '../core/datasets.js';
 import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadDataset, loadPartners, setBuildState } from '../core/boot.js';
 import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
-import { setParametricHooks } from '../core/parametric-scene.js';
 import { loadBuilderProject } from '../core/builder-project.js';
 import { builderSourceRevisions, installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
 import { staticBundleId } from '../core/data-transport.js';
@@ -38,7 +37,7 @@ import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppC
 import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/config-ui.js';
 import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
-import { configureSizingBoxKey } from '../core/configure-sizing.js';
+import { sizedBoxKey } from '../core/sizing.js';
 import { showErrorBanner, showFatalPage, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
 import { createDownloadTracker, createTrackedGltfLoader, expectedBootAssetKeys, followDownloads, formatByteProgress, setActiveDownloadTracker, activeDownloadTracker } from '../core/download-progress.js';
 import { fetchProjectPayload } from '../core/project-payload.js';
@@ -199,6 +198,7 @@ setGuide('GUIDE', null);
 setGuide('OPEN', null);
 setGuide('guideRev', 0);
 setMatrix('MAT', null);
+setMatrix('SIZES', null);
 setSurfaces('_navTok', 0);
 setSurfaces('_vnav', false);
 setSurfaces('_baseView', 'builder');
@@ -249,7 +249,6 @@ function finishBootDownload(failed = false): void {
   }
 }
 
-setParametricHooks({ changed: forgetFits, refresh: refreshBuild });
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
   const stage = SURFACES_STATE.builderPreview ? readerSurfaces.stageRuns().find(run => run.g === PLAYER_STATE.builderPlayGroup) : undefined;
@@ -366,13 +365,13 @@ function exitConfig(configured = true, openBuilder = true) {
 function applyCfgPreview(fit = false): void {
   clearFaceHighlights();
   if (!MATRIX_STATE.MAT) return;
-  const framedBox = sceneGeneratorBoxKey(), sizedBox = configureSizingBoxKey();
+  const framedBox = sceneGeneratorBoxKey(), sizedBox = sizedBoxKey();
   if (!configureShowcase.preserveSpinningView(() => applyMatrixBuild())) return;
   if (fit) {
     ST._resizeDirty = true;
     try { fitConfigureView(); } catch (_) {}
   }
-  else if (sceneGeneratorBoxKey() !== framedBox || configureSizingBoxKey() !== sizedBox) {
+  else if (sceneGeneratorBoxKey() !== framedBox || sizedBoxKey() !== sizedBox) {
     if (!ST.camera || !ST.controls) { try { fitConfigureView(); } catch (_) {} }
     else {
       const direction = ST.camera.position.clone().sub(ST.controls.target);

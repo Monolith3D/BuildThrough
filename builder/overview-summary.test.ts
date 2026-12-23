@@ -3,31 +3,24 @@ import assert from 'node:assert/strict';
 import {
   buildChoiceCellHTML,
   buildChoiceRows,
-  buildChoiceSizeRow,
   deliverablesFacts,
   deliverablesMeta,
   selectOverviewChoiceRows
 } from './reader-stages.js';
-import { at, must } from '../core/checked.js';
+import { at } from '../core/checked.js';
 
-test('build choice rows and the rail size row', () => {
+test('build choice rows', () => {
   const rows=buildChoiceRows([
     {id:'finish', label:'Finish', value:'Matte'},
     {id:'scale', label:'Scale', value:'Compact'}
-  ], {}, {xRail:300, yRail:280});
-  assert.equal(rows.length, 3);
-  assert.equal(at(rows, 2).value, '300 x 280 mm');
+  ]);
+  assert.equal(rows.length, 2);
   assert.match(buildChoiceCellHTML(rows[0]), /data-axis="finish"/);
-  assert.deepEqual(must(buildChoiceSizeRow({xRail:250,yRail:250}), 'the rail size row').mobileValue, '250');
-  assert.equal(buildChoiceSizeRow({xRail:0,yRail:250}), null);
   assert.deepEqual(buildChoiceRows([
     {id:'power', label:'Size', value:'100W'},
     {id:'mounting', label:'Mounting', value:'Panel'}
   ], {}, null).map(row=>row.value), ['100W','Panel']);
 });
-// A tree that declares FREE NUMBERS says each of them in its own cell: the one
-// "Dimensions" pseudo-row could only ever hold two, and a frame build volume
-// plus a top hat is four. A project whose tree declares none keeps it.
 test('a tree that declares free numbers says each of them in its own cell', () => {
   const dimensions=[
     {id:'frame_x', label:'Frame X', unit:'mm', min:150, max:1000, step:50, default:350},
@@ -39,8 +32,6 @@ test('a tree that declares free numbers says each of them in its own cell', () =
   assert.equal(at(sizedRows, 1).mobileValue, '400', 'the narrow strip drops the unit, not the number');
   assert.deepEqual(buildChoiceRows([{id:'drive', label:'Drive', value:'AWD'}], {}, null, dimensions).map(row=>row.value),
     ['AWD','350 mm','0 mm'], 'a number nothing has set shows its default');
-  assert.deepEqual(buildChoiceRows([{id:'drive', label:'Drive', value:'AWD'}], {}, {xRail:300, yRail:280}, []).map(row=>row.value),
-    ['AWD','300 x 280 mm'], 'a project that declares no numbers keeps the rail row exactly as it was');
   assert.equal(buildChoiceRows([{id:'empty',label:'Spares',value:'0'}]).length,0);
 });
 test('overview choice rows', () => {

@@ -5,7 +5,8 @@ import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { currentPage, pages } from '../core/state-guide.js';
 import { at } from '../core/checked.js';
-import { readyForPages, showPage } from '../core/page-player.js';
+import { arrangePages } from '../core/build-scene.js';
+import { showPage } from '../core/page-player.js';
 import { fitAll, fitStagePreview, startPreviewTransition } from '../core/consumer-fit.js';
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { recordReach, stagePhase } from '../core/store.js';
@@ -124,7 +125,7 @@ export function go(i: number, progressOverride: number | null = null, { apply = 
     syncFaceHighlights(null);
     return;
   }
-  readyForPages();
+  arrangePages();
   updatePreviewText();
   setProgress(progressOverride == null ? (SURFACES_STATE.builderPreview ? 0 : 1) : progressOverride, { apply, render, highlight });
   syncFaceHighlights(page);
