@@ -30,7 +30,7 @@ import { fetchGuide } from '../core/guide-load.js';
 import { showPage } from '../core/page-player.js';
 import { fitAll, fitStagePreview, forgetFits } from '../core/consumer-fit.js';
 import { applyViewComposition, refreshViewComposition } from '../core/viewport-safe.js';
-import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb } from '../core/consumer-thumbs.js';
+import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, storedCoversOf } from '../core/consumer-thumbs.js';
 import { loadMatrix, type BuildSpec } from '../core/build-resolve.js';
 import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normalizeCfg } from '../core/config-resolve.js';
 import { confirmDialog, dismissDialogs, shareDialog, shareLink } from '../core/chrome.js';
@@ -135,6 +135,9 @@ async function loadGuide(): Promise<void> {
 
 window.addEventListener('pagehide', event => {
   if (!event.persisted) supersedeRoute();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted && SURFACES_STATE.builderOn && !SURFACES_STATE.configOn && !SURFACES_STATE.builderPreview) readerSurfaces.buildBuildTiles();
 });
 
 function prepareReaderView(view: RoutedView, resume: () => void): boolean {
@@ -297,7 +300,7 @@ export const builderPreviewModeKey = (e: KeyboardEvent): boolean => e.key !== 'E
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
   enterConfig, exitConfig: abandonConfig, exitGroupPreview, playGroup,
-  getThumbs: ensureConsumerBuildThumbs, getStageThumb: ensureConsumerStageThumb, captureBuildThumb: captureConfiguredBuildThumb,
+  getThumbs: ensureConsumerBuildThumbs, getStageThumb: ensureConsumerStageThumb, storedCovers: storedCoversOf, captureBuildThumb: captureConfiguredBuildThumb,
   setDocTitle, syncBuildUrl, showError, historyEnabled: true,
   buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || DS_LABELS[PROJECT_STATE.dsKey || ''] || '',
   projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), DS_LABELS[PROJECT_STATE.dsKey || ''] || 'Build'),

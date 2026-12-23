@@ -33,6 +33,8 @@ const {
   switchProgressToCurrentBuild
 } = await import('./store.js');
 const { must } = await import('./checked.js');
+const { setPartners } = await import('./build-projects.js');
+const { loadedProject } = await import('./state-doubles.support.ts');
 const { setProject } = await import('./state-project.js');
 const { cfgCode } = await import('./util.js');
 // One stage of test pages: its name, how many pages, and the part prefix (the name when absent).
@@ -227,6 +229,57 @@ test('two projects with no options never read each other\'s progress',()=>{
   setPlayer('builderPlayStart', null);
   setPlayer('builderPlayEnd', null);
   setPlayer('builderPlaySteps', []);
+});
+
+test('every guide of one combined build keeps its own progress, and another configuration clears them all', () => {
+  localStorage.clear();
+  const matrix = (code: string) => ({ version: 1, sections: [], axes: [{ id: 'size', label: 'Size', values: ['S', code].map(value => ({ code: value, label: value })) }], rows: [] });
+  const guides = { desk: testGuide([['Assembly', 4, 'desk']], 3), lamp: testGuide([['Assembly', 6, 'lamp']], 9) };
+  setMatrix('MAT', { ...matrix('L'), axes: [], combination: { members: Object.keys(guides).map(id => ({ id, label: id, matrix: matrix('L') })), field: name => name } });
+  setPartners(Object.entries(guides).map(([id, guide]) => loadedProject(id, { guide })));
+  setConfiguration('treeCfg', { 'desk.size': 'S', 'lamp.size': 'S' });
+  const opened = Object.fromEntries(Object.entries(guides).map(([project, guide]) => {
+    openTestGuide(guide);
+    return [project, { project, open: GUIDE_STATE.OPEN }];
+  })), open = (project: 'desk' | 'lamp') => {
+    setProject('projKey', project);
+    setProject('dsKey', project);
+    openTestGuide(guides[project]);
+  };
+  for (const [project, reach] of [['desk', 2], ['lamp', 4]] as const) {
+    open(project);
+    setPlayer('builderPlayGroup', 'Assembly');
+    setPlayer('builderPlayStart', 0);
+    setPlayer('builderPlayEnd', 5);
+    setPlayer('builderPlaySteps', [0, 1, 2, 3, 4, 5]);
+    recordReach(reach);
+  }
+  eq(progForBuild().groups['Assembly']?.r, 4, 'the open guide');
+  eq(progForBuild(must(opened['desk'], 'desk')).groups['Assembly']?.r, 2, 'the guide opened before it');
+  eq(progressSwitchImpact().total, 0, 'nothing is lost in the same configuration');
+  setConfiguration('treeCfg', { 'desk.size': 'L', 'lamp.size': 'S' });
+  for (const project of ['desk', 'lamp'] as const) {
+    open(project);
+    eq(progressSwitchImpact().total, 2, `both guides are named with ${project} open`);
+  }
+  recordReach(1);
+  switchProgressToCurrentBuild();
+  for (const [project, reach] of [['desk', undefined], ['lamp', 1]] as const) {
+    open(project);
+    eq(progressSwitchImpact().total, 0, `${project} has nothing of the other configuration`);
+    eq(progForBuild().groups['Assembly']?.r, reach, `${project} keeps what was built in this one`);
+  }
+  setPartners([]);
+  setConfiguration('treeCfg', {});
+  setProject('projKey', '');
+  setProject('dsKey', null);
+  openTestGuide(testGuide([]));
+  setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [] });
+  setPlayer('builderPlayGroup', null);
+  setPlayer('builderPlayStart', null);
+  setPlayer('builderPlayEnd', null);
+  setPlayer('builderPlaySteps', []);
+  localStorage.clear();
 });
 
 test('progress follows a former name while codes and newer records stay intact', async () => {

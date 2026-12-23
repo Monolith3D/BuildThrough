@@ -7,6 +7,7 @@ import { staticBundleId } from './data-transport.js';
 import { SURFACES_STATE } from './state-surfaces.js';
 import { GUIDE_STATE, pages } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
+import { MATRIX_STATE } from './state-matrix.js';
 import { at, must } from './checked.js';
 import { fitAll, fitSamples, fitStagePreview, fitTo } from './consumer-fit.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
@@ -17,7 +18,7 @@ import { routeConfigCode } from './builder-route.js';
 import { applyLight } from './appearance.js';
 import { buildLabel, currentBuildId } from './config-resolve.js';
 import { invalidate, resetCells } from './instance.js';
-import type { BuildPage } from './guide.js';
+import type { BuildGuide, BuildPage } from './guide.js';
 import { showPage } from './page-player.js';
 import { sizeKey } from './parametric-scene.js';
 import { applyReferenceFov } from './reference-frame.js';
@@ -92,16 +93,31 @@ function readStoredCovers(key: string): Record<string, string> | null {
   } catch (_) { return null; }
 }
 
-function storeCovers(key: string, thumbs: Record<string, string>): void {
+const ofThisBuild = (key: string, project: string): boolean => {
+  const start = storedKey(currentBuildId() || routeConfigCode(), project);
+  return !!start && key.startsWith(start) && /^[~|]/.test(key.slice(start.length));
+};
+const forgetCovers = (keep: (key: string) => boolean): void => {
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith(STORED_PREFIX) && !keep(key)) sessionStorage.removeItem(key);
+};
+export function storeCovers(key: string, thumbs: Record<string, string>): void {
   try {
-    const stored = storedKey(key);
+    const stored = storedKey(key), text = JSON.stringify(thumbs), partners = (MATRIX_STATE.MAT?.combination?.members ?? []).filter(({ id }) => id !== PROJECT_STATE.projKey);
     if (!stored) return;
-    for (let i = sessionStorage.length - 1; i >= 0; i--) {
-      const k = sessionStorage.key(i);
-      if (k?.startsWith(STORED_PREFIX) && k !== stored) sessionStorage.removeItem(k);
+    forgetCovers(name => name === stored || partners.some(({ id }) => ofThisBuild(name, id)));
+    try { sessionStorage.setItem(stored, text); } catch (_) {
+      forgetCovers(name => name === stored);
+      sessionStorage.setItem(stored, text);
     }
-    sessionStorage.setItem(stored, JSON.stringify(thumbs));
   } catch (_) {}
+}
+
+export function storedCoversOf(project: string, { guide, pages: own }: BuildGuide): Record<string, string> {
+  try {
+    const key = Object.keys(sessionStorage).find(name => ofThisBuild(name, project) && name.includes('|guide:' + (guide.rev || 0) + '|') && name.endsWith('|pages:' + own.length));
+    return (JSON.parse(key && sessionStorage.getItem(key) || '{}') ?? {}) as Record<string, string>;
+  } catch (_) {}
+  return {};
 }
 
 function stageJobs(): ThumbnailJob[] {
