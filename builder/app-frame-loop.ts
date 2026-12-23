@@ -68,12 +68,16 @@ function refitForComposition(): void {
   } catch (_) {}
 }
 
+let resizedUnseen = false;
 function resize(): void {
-  if (!ST._resizeDirty) return;
+  const shown = sceneShown();
+  if (!ST._resizeDirty && !(resizedUnseen && shown)) return;
   ST._resizeDirty = false;
   syncIslandFrame();
   syncIslandCorner();
   syncSceneArea();
+  resizedUnseen = !shown;
+  if (!shown) return;
   const canvas = must(ST.canvas, 'Builder canvas'), pixelRatio = builderPixelRatio();
   if (Math.abs(ST.renderer.getPixelRatio() - pixelRatio) > 1e-6) ST.renderer.setPixelRatio(pixelRatio);
   const w = canvas.clientWidth;
@@ -100,9 +104,10 @@ function resize(): void {
 
 function frame(now = performance.now()): void {
   ST._frameRequest = 0;
-  if (window.__stop || (ST._thumbCache.running && !sceneShown())) return;
+  if (window.__stop) return;
   resize();
   if (!SURFACES_STATE.builderPreview) useCam(ST.cameraP);
+  if (!sceneShown()) return;
   syncTransportEnd();
   if (!PLAYER_STATE.paused) {
     if (PLAYER_STATE.camTween) tickCamTween();

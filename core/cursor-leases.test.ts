@@ -34,7 +34,7 @@ test('the incremental stage covers stop and give the live step back when the pro
     const cache: Cache = { thumbs: {}, running: true, complete: false, error: '', onCover: stage => { shown.push(stage); } };
     const capture = runInNewContext('(' + shipped('./consumer-thumbs.js', 'captureIncrementally') + ')', {
       projectLease, Error, String, console, setTimeout,
-      ST: { _thumbCache: cache },
+      ST: { _thumbCache: cache, renderer: { render: () => { calls.push('screen'); } } },
       SURFACES_STATE: { builderOn: true, builderPreview: false, configOn: false },
       nextTask: () => new Promise<void>(resolve => { waits.push(resolve); }),
       beginCapture: () => { calls.push('begin'); return { sCur: 3 }; },
@@ -51,7 +51,7 @@ test('the incremental stage covers stop and give the live step back when the pro
     await release(); await release();
     await done;
     const expected = {
-      never: ['begin', 'capture:a', 'capture:b', 'kept', 'end'],
+      never: ['begin', 'capture:a', 'capture:b', 'kept', 'end', 'screen'],
       start: [],
       between: ['begin', 'capture:a', 'end'],
     }[replaceAt];

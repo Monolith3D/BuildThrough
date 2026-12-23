@@ -284,6 +284,7 @@ export const enterSurface = (id: SurfaceId, onKey: ModeKeyHandler): void => {
       return r === 'handled' ? { preventDefault: false, stopPropagation: false } : r;
     }
   });
+  invalidate();
 };
 const configModeKey = (e: KeyboardEvent): true | 'handled' =>
   e.key === 'Escape' ? (runCommand('builder.preview.exit'), true)
