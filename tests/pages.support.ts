@@ -21,6 +21,7 @@ export interface OpenPages { browser: Browser; base: string; asked: string[]; cl
 
 /** A browser and a server of the checkout. `answers` are the pages and documents of the test, by address, `asked` is the one being answered. */
 export async function openPages(answers: (base: string, asked: string) => Readonly<Record<string, string | Buffer>>): Promise<OpenPages> {
+  const browser = await chromium.launch({ headless: true });
   let base = '';
   const asked: string[] = [];
   const server = http.createServer((request, response) => {
@@ -35,7 +36,6 @@ export async function openPages(answers: (base: string, asked: string) => Readon
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const browser = await chromium.launch({ headless: true });
   return {
     browser, base, asked,
     close: async () => {

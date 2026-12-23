@@ -11,7 +11,8 @@ const translated = new Map<string, { version: string; code: string }>();
 function browserProject(root: string): BrowserProject {
   const known = projects.get(root);
   if (known) return known;
-  const ts = createRequire(path.join(root, 'package.json'))('typescript') as typeof TS;
+  let ts: typeof TS;
+  try { ts = createRequire(path.join(root, 'package.json'))('typescript') as typeof TS; } catch { throw new Error('TypeScript is not installed. Run pnpm install'); }
   const explain = (diagnostics: readonly TS.Diagnostic[]): string =>
     ts.formatDiagnostics(diagnostics, { getCanonicalFileName: name => name, getCurrentDirectory: () => root, getNewLine: () => '\n' }).trimEnd();
   const read = ts.readConfigFile(path.join(root, 'tsconfig.json'), name => ts.sys.readFile(name));
@@ -29,6 +30,17 @@ export function browserSource(root: string, served: string): string | null {
   return isFile(source) ? source : null;
 }
 
+function namedAsJavaScript(ts: typeof TS, code: string): string {
+  const ends: number[] = [];
+  const visit = (node: TS.Node): void => {
+    const name = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+    if (name && ts.isStringLiteralLike(name) && /^\.\.?\/.*\.ts$/.test(name.text)) ends.push(name.end - 1);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile('module.js', code, ts.ScriptTarget.Latest));
+  return ends.reduce((text, end) => `${text.slice(0, end - 3)}.js${text.slice(end)}`, code);
+}
+
 export function browserModule(root: string, source: string, inlineSourceMap = false): string {
   const { mtimeNs, size } = fs.statSync(source, { bigint: true }), version = `${String(mtimeNs)}:${String(size)}:${String(inlineSourceMap)}`;
   const known = translated.get(source);
@@ -38,11 +50,7 @@ export function browserModule(root: string, source: string, inlineSourceMap = fa
     fileName: source, reportDiagnostics: true, compilerOptions: { ...options, sourceMap: false, inlineSourceMap, rewriteRelativeImportExtensions: false },
   });
   if (diagnostics?.length) throw new Error(explain(diagnostics));
-  let code = outputText;
-  for (const { fileName, pos } of ts.preProcessFile(outputText, true, true).importedFiles) {
-    const end = pos + 1 + fileName.length;
-    if (/^\.\.?\/.*\.ts$/.test(fileName)) code = `${code.slice(0, end - 3)}.js${code.slice(end)}`;
-  }
+  const code = namedAsJavaScript(ts, outputText);
   translated.set(source, { version, code });
   return code;
 }

@@ -29,9 +29,9 @@ before(() => {
 after(() => { fs.rmSync(project, { recursive: true, force: true }); });
 
 test('a module names its neighbours as JavaScript and leaves every other address alone', () => {
-  const file = write('core/a.ts', "import { twice } from './b.ts';\nexport const load = (url: string): Promise<unknown> => import(url);\nexport const later = () => import('./b.ts');\nexport const four: number = twice(2);\n");
+  const file = write('core/a.ts', "import { twice } from './b.ts';\nexport const load = (url: string): Promise<unknown> => import(url);\nexport const ticks = /`/g;\nexport const later = () => import('./b.ts');\nexport const four: number = twice(2);\n");
   const code = browserModule(project, file);
-  assert.equal(code, "import { twice } from './b.js';\nexport const load = (url) => import(url);\nexport const later = () => import('./b.js');\nexport const four = twice(2);\n");
+  assert.equal(code, "import { twice } from './b.js';\nexport const load = (url) => import(url);\nexport const ticks = /`/g;\nexport const later = () => import('./b.js');\nexport const four = twice(2);\n");
   assert.equal(compileBrowser(project).get('core/a.js'), code, 'a package holds the same text');
   assert.deepEqual([...compileBrowser(project).keys()].sort(), ['core/a.js', 'core/b.js']);
   assert.ok(!fs.existsSync(path.join(project, 'core', 'a.js')), 'nothing is written beside the sources');
