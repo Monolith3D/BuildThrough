@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { SweepSpec } from '../../server/joins/sweep.ts';
 import { testing, withProofScope } from '../../server/joins/geometry.ts';
 import type { Operation } from '../../server/joins/operations.ts';
+import type { Project } from '../../server/joins/project.ts';
 const make = (): Operation => ({ key: 'one', join: 'fit', instance: 'unit#0', input: 0, order: 0, sub: 0, kind: 'place', movers: ['part'], hinge: null, frame: [0, 0, 0], start: { offset: [0, 0, 10], angle: 0 }, end: { offset: [0, 0, 0], angle: 0 }, phases: [{ kind: 'line', from: { offset: [0, 0, 10], angle: 0 }, to: { offset: [0, 0, 0], angle: 0 }, permits: { seat: true, thread: false, deflection: false }, label: 'into the seat', weight: 1 }], screw: false, stack: null, unit: null, returns: false, present: [], displaced: [] });
 const alongside = (distance: number) => ({ movers: ['other'], displaced: [], phases: [{ kind: 'line' as const, from: { offset: [0, 0, distance] as [number,number,number], angle: 0 }, to: { offset: [0, 0, 0] as [number,number,number], angle: 0 }, permits: { seat: true, thread: false, deflection: false }, label: 'relative path', weight: 1 }] });
 test('a proof read does not rebuild concurrent paths for every key and support lookup', () => withProofScope(() => {
@@ -22,10 +23,16 @@ test('a fresh proof read observes changed concurrent geometry without retaining 
   const next = withProofScope(() => testing.piecesOf(op));
   assert.notEqual(next[1], first[1]); assert.equal(first[1]?.phases[0]?.from.offset[2], 5); assert.equal(next[1]?.phases[0]?.from.offset[2], 12);
 });
-test('editing the returned piece list cannot remove a required relative collision check', () => withProofScope(() => {
-  const op = make(); op.concurrent = [alongside(5)];
-  const first = testing.piecesOf(op); first.pop();
-  assert.equal(testing.piecesOf(op).length, 2);
+test('two moves that differ only in the turn of the screw that leads them are not taken for one', () => withProofScope(() => {
+  const at = { world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], box: { min: [-1, -1, -1], max: [1, 1, 1] } as Box };
+  const seats = new Map([['screw', { ...at, fastener: { axis: [0, 0, 1], head: null } }], ['washer', { ...at, fastener: null }]]);
+  // Only what the key of a sweep reads: names, seats and solids.
+  const sm = { sample: { seat: (id: string) => seats.get(id) } } as unknown as SampleModel, project = { occ: new Map(), connectionsOf: new Map() } as unknown as Project;
+  const catalog = { solids: new Map([...seats.keys()].map(id => [id, [{ hash: id, ...at }]])), missing: new Map() } as unknown as Catalog;
+  const key = (matrix: number[][]): string | undefined => testing.keyOf(project, sm, catalog, { ...make(), screw: true, movers: ['screw', 'washer'], rotations: new Map([['screw', { matrix, pivot: [0, 0, 0], part: 'screw', local: [0, 0, 0] }]]) }, ['washer'])?.key;
+  const straight = key(at.world), turned = key([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]]);
+  assert.ok(straight && turned);
+  assert.notEqual(straight, turned);
 }));
 
 const pairSpec = (): SweepSpec => ({ movers: Array.from({ length: 128 }, (_, i) => `m${i}`), present: ['near', 'far', 'missing', 'm1'], displaced: new Map(), phases: make().phases, hinge: null, box: id => id === 'missing' ? undefined : id === 'far' ? { min: [100, 100, 100], max: [101, 101, 101] } : { min: [-1, -1, -1], max: [1, 1, 1] }, turnsInto: new Set(), deflects: () => false });

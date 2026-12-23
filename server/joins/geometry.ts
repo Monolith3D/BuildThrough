@@ -199,7 +199,7 @@ const relMatrix = (inv: Mat, world: Mat): string => mul(inv, world).slice(0, 3).
 interface Situation { piece: Piece; spec: SweepSpec; key: SweepKey | null }
 type PerPlace<T> = WeakMap<Catalog, WeakMap<SampleModel, T>>;
 interface ProofScope {
-  pieces: WeakMap<Operation, Piece[]>;
+  pieces: WeakMap<Operation, readonly Piece[]>;
   situations: WeakMap<Piece, PerPlace<Situation>>;
   alike: Map<string, Situation>;
   numbers: { of: WeakMap<object, number>; texts: Map<string, number> };
@@ -239,7 +239,7 @@ function situationText(sm: SampleModel, catalog: Catalog, { op, movers, phases, 
     const solids = catalog.solids.get(realOf(id)), turn = op.rotations?.get(id);
     return `${id}:${solids?.length ? numberOf(solids) : `${JSON.stringify(seat(id)?.box)}${catalog.missing.get(id) ?? ''}`}:${turn ? numberOf(turn.matrix) : ''}:${spec.displaced.get(id)?.join() ?? ''}`;
   };
-  return `${movers.map(part).join('|')}\n${presentOf(op).map(part).join('|')}\n${JSON.stringify([phases, relative, spec.hinge, spec.end, sub(op.start.offset, op.frame), op.start.angle, op.kind, !!op.copy, op.stack?.screw, op.screw, looseFastener(op.fastenerState), op.threadedOnto, op.threadDriver, op.threadAxis ?? seat(op.movers[0])?.fastener?.axis, seat(movers[0])?.fastener?.axis])}`;
+  return `${movers.map(part).join('|')}\n${presentOf(op).map(part).join('|')}\n${JSON.stringify([phases, relative, spec.hinge, spec.end, sub(op.start.offset, op.frame), op.start.angle, op.kind, !!op.copy, op.stack?.screw, op.screw, looseFastener(op.fastenerState), op.threadedOnto, op.threadDriver, op.threadAxis ?? seat(op.movers[0])?.fastener?.axis, op.rotations?.get(op.movers[0] ?? '')?.matrix, seat(movers[0])?.fastener?.axis])}`;
 }
 function situationOf(project: Project, sm: SampleModel, catalog: Catalog, asked: Piece): Situation {
   const scope = scopeNow();
@@ -324,7 +324,7 @@ function absentParts(sm: SampleModel, catalog: Catalog, piece: Piece, spec: Swee
   return { reachable, unreachable };
 }
 
-const piecesOf = (op: Operation): Piece[] => memoWeak(scopeNow().pieces, op, () => {
+const piecesOf = (op: Operation): readonly Piece[] => memoWeak(scopeNow().pieces, op, () => {
   const own = splitPieces(op, false);
   return own.length ? [...own, ...splitPieces(op, true)] : [];
 });
@@ -667,7 +667,7 @@ function joinAnswered(project: Project, sm: SampleModel, catalog: Catalog, joinI
   return true;
 }
 
-const guidedWork = (sm: SampleModel, joinId: string): { op: Operation; pieces: Piece[] }[] => playedOperations(sm, joinId).map(op => ({ op, pieces: piecesOf(op) }));
+const guidedWork = (sm: SampleModel, joinId: string): { op: Operation; pieces: readonly Piece[] }[] => playedOperations(sm, joinId).map(op => ({ op, pieces: piecesOf(op) }));
 const guidedPieces = (sm: SampleModel, joinId: string): Piece[] => guidedWork(sm, joinId).flatMap(w => w.pieces);
 const movingJoins = (model: GraphModel, sm: SampleModel): string[] => model.walk.filter(id => guidedPieces(sm, id).length);
 
@@ -706,19 +706,21 @@ export function geometryStatus(project: Project, model: GraphModel, joins: strin
   const stale: string[] = [];
   const unknown = new Map<string, string>();
   let fresh = 0;
-  withProofScope(() => { for (const family of [...new Set(model.samples.map(m => m.sample.family))]) {
-    const sm = familyCheck(project, model, family);
-    if (!sm) continue;
-    const catalog = knownCatalog(project, geometrySample(sm));
-    if (!catalog) {
-      unknown.set(familyLabel(family), `${sm.sample.label}: its CAD solids have not been read yet (a check reads them)`);
-      continue;
+  withProofScope(() => {
+    for (const family of [...new Set(model.samples.map(m => m.sample.family))]) {
+      const sm = familyCheck(project, model, family);
+      if (!sm) continue;
+      const catalog = knownCatalog(project, geometrySample(sm));
+      if (!catalog) {
+        unknown.set(familyLabel(family), `${sm.sample.label}: its CAD solids have not been read yet (a check reads them)`);
+        continue;
+      }
+      for (const id of joins) if (guidedPieces(sm, id).length) {
+        if (joinAnswered(project, sm, catalog, id)) fresh++;
+        else stale.push(`${id} for ${familyLabel(family)}`);
+      }
     }
-    for (const id of joins) if (guidedPieces(sm, id).length) {
-      if (joinAnswered(project, sm, catalog, id)) fresh++;
-      else stale.push(`${id} for ${familyLabel(family)}`);
-    }
-  } }, { fresh: true });
+  }, { fresh: true });
   return Promise.resolve({ cached: fresh, stale: stale.length, staleChecks: stale.slice(0, 50), ...(unknown.size ? { unknown: Object.fromEntries(unknown) } : {}) });
 }
 

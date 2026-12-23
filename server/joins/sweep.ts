@@ -111,13 +111,13 @@ export interface SweepAnswer {
 function pairScan(spec: SweepSpec, moverBox: (box: Box) => Box, match: (a: Box, b: Box) => boolean, skip?: ReadonlySet<string>): [string, string][] {
   const pairs: [string, string][] = [];
   const movers = new Set(spec.movers);
-  const partners = new Map<string, Box | undefined>();
+  const partners = new Map<string, Box | null>();
   for (const m of spec.movers) {
     const box = spec.box(m);
     if (!box) continue;
     const at = moverBox(box);
     for (const c of spec.present) if (!movers.has(c) && !skip?.has(c)) {
-      const other = into(partners, c, () => partnerBox(spec, c));
+      const other = into(partners, c, () => partnerBox(spec, c) ?? null);
       if (other && match(at, other)) pairs.push([m, c]);
     }
   }
