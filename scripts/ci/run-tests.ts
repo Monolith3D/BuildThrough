@@ -1,30 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { STEP_KERNEL_TEST } from '../affected.ts';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const REQUIRE_KERNEL = '--require-step-kernel';
-
-async function main(argv: string[]): Promise<number> {
-  const flags = argv.filter(a => a.startsWith('--'));
-  const files = argv.filter(a => !a.startsWith('--'));
-  if (!files.length) {
-    process.stderr.write('Usage: node scripts/ci/run-tests.ts [--full] [--require-step-kernel] [--jobs=N] <test file>...\n');
-    return 2;
-  }
-  if (flags.includes(REQUIRE_KERNEL)) {
-    const { cacheKernel, kernelFixture } = await import('../cache-step-kernel.ts');
-    console.log(`STEP kernel: ${(kernelFixture().missing.length ? await cacheKernel() : kernelFixture()).cache}`);
-  }
-  const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ci-tests-'));
-  try {
-    const list = path.join(holder, 'files.txt');
-    fs.writeFileSync(list, files.join('\n') + '\n', 'utf8');
-    const runner = flags.filter(f => f !== REQUIRE_KERNEL || files.includes(STEP_KERNEL_TEST));
-    return spawnSync(process.execPath, ['scripts/run_js_tests.ts', ...runner, '--files-from', list], { cwd: ROOT, stdio: 'inherit', windowsHide: true }).status ?? 1;
-  } finally { fs.rmSync(holder, { recursive: true, force: true, maxRetries: 5 }); }
+const KERNEL = '--require-step-kernel', argv = process.argv.slice(2);
+if (argv.includes(KERNEL)) {
+  const { cacheKernel, kernelFixture } = await import('../cache-step-kernel.ts');
+  console.log(`STEP kernel: ${(kernelFixture().missing.length ? await cacheKernel() : kernelFixture()).cache}`);
 }
-
-process.exitCode = await main(process.argv.slice(2));
+const args = argv.filter(arg => arg !== KERNEL || argv.includes(STEP_KERNEL_TEST));
+process.exitCode = spawnSync(process.execPath, ['scripts/run_js_tests.ts', ...args], { cwd: path.resolve(import.meta.dirname, '..', '..'), stdio: 'inherit', windowsHide: true }).status ?? 1;

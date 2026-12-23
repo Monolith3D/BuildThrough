@@ -98,7 +98,7 @@ test('a change to how the checks run checks everything', () => {
 
 test('what is packaged, and a test with full-only cases, run packaging with --full', () => {
   for (const file of ['pipeline/package_builder_deploy.ts', 'variants/projects/sample/shared.glb', 'core/datasets.registry.json',
-    'scripts/builder-runtime-closure.ts', 'tests/pipeline/package.test.ts']) {
+    'scripts/site.ts', 'tests/pipeline/package.test.ts']) {
     const result = out(pr([file]));
     assert.equal(result['packaging'], 'true', file);
     assert.equal(result['full_files'], 'tests/pipeline/package.test.ts', file);

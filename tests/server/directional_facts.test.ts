@@ -1,12 +1,11 @@
-// Which end of a round part trails (its wide end: a knurl, a flange), read from its mesh (scripts/directional_facts.ts).
+// Which end of a round part trails (its wide end: a knurl, a flange), read from its mesh.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, isDirectionalComponent, leadingRadius, trailingEnd } from '../../server/studio_geometry_meshes.ts';
-import { main as directionalFactsMain } from '../../scripts/directional_facts.ts';
-import { ASSEMBLY_FACTS_FORMAT, DIRECTIONAL_FACTS_FORMAT, FASTENER_FACTS_FORMAT, writeProjectPartFacts } from '../../server/part_facts.ts';
+import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, isDirectionalComponent, leadingRadius, loadGeometryCatalog, trailingEnd } from '../../server/studio_geometry_meshes.ts';
+import { ASSEMBLY_FACTS_FORMAT, DIRECTIONAL_FACTS_FORMAT, FASTENER_FACTS_FORMAT, writeCatalogPartFacts, type WrittenPartFacts } from '../../server/part_facts.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects } from '../../server/project_files.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
@@ -23,6 +22,9 @@ function turned(profile: [number, number][], segments: number[] | number = 24): 
   return Float64Array.from(out);
 }
 const axis = [0, 0, 1];
+/** The facts of a project's model as an import writes them. */
+const writeFacts = (modelDir: string, factsDir: string): WrittenPartFacts =>
+  writeCatalogPartFacts(loadGeometryCatalog(path.join(modelDir, 'manifest.json'), path.join(modelDir, 'shared.glb'), path.join(modelDir, 'derived', 'bbox_index.json')), { dataset: 'screw-demo', factsDir });
 
 test('a flange or a knurl at one end trails, a pilot or a bare body leads', () => {
   // A flanged bearing: body radius 6.5 over 4 mm, flange 7.5 at +z.
@@ -127,11 +129,8 @@ test('directional_facts --projects writes fastener and directional facts for an 
       settings: {},
     }));
 
-    let stdout = '';
-    const code = directionalFactsMain(['--projects', projectDir, 'screw-demo'], text => { stdout += text; });
-    assert.equal(code, 0, stdout);
-    assert.match(stdout, /2 fastener geometries/);
-    assert.match(stdout, /1 directional geometries, 1 with a trailing end/);
+    const written = writeFacts(modelDir, path.join(projectDir, 'guide', 'joins'));
+    assert.deepEqual([written.fasteners, written.directional, written.directionalWithTrailing], [2, 1, 1]);
 
     const factsPath = path.join(projectDir, 'guide', 'joins', 'facts.json');
     const dirPath = path.join(projectDir, 'guide', 'joins', 'directional.json');
@@ -158,7 +157,7 @@ test('directional_facts --projects writes fastener and directional facts for an 
       parts: { ...factsDoc.parts, seats: { kept: true, z: '__FLOAT_38__' }, fasteners: { ...factsDoc.parts.fasteners, roundSeat: ['M3xD5x4 threaded insert'] } },
     }, null, 2).replace(/"__FLOAT_38__"/g, '38.0').replace(/"__FLOAT_NEG1__"/g, '-1.0') + '\n';
     fs.writeFileSync(factsPath, priorRaw);
-    writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') });
+    writeFacts(modelDir, path.join(projectDir, 'guide', 'joins'));
     const preservedText = fs.readFileSync(factsPath, 'utf8');
     assert.ok(preservedText.includes('"depth": 38.0'), 'whole-number floats in authored connections stay formatted with .0');
     assert.ok(preservedText.includes('-1.0'), 'negative whole-number floats stay formatted with .0');
@@ -175,7 +174,7 @@ test('directional_facts --projects writes fastener and directional facts for an 
     // Corrupt existing facts.json aborts with a path-named error instead of wiping authored data.
     fs.writeFileSync(factsPath, '{corrupt');
     assert.throws(
-      () => writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') }),
+      () => writeFacts(modelDir, path.join(projectDir, 'guide', 'joins')),
       (error: unknown) => error instanceof Error && error.message.includes('facts.json'),
     );
     assert.equal(fs.readFileSync(factsPath, 'utf8'), '{corrupt', 'corrupt facts.json is never overwritten');
@@ -210,7 +209,7 @@ test('directional_facts --projects writes fastener and directional facts for an 
     assert.ok(missingProblems.some(p => p.code === 'NOT_A_FASTENER' && !p.warning), 'missing facts.json emits NOT_A_FASTENER');
 
     // Restore clean facts without roundSeat exclusion and verify join engine resolution.
-    writeProjectPartFacts({ dataset: 'screw-demo', modelDir, factsDir: path.join(projectDir, 'guide', 'joins') });
+    writeFacts(modelDir, path.join(projectDir, 'guide', 'joins'));
     const project = await loadProject('screw-demo');
     assert.ok(project.occ.get('occ_screw')?.fastener?.head, 'loadProject populates fastener facts on the screw');
     assert.ok(project.occ.get('occ_insert')?.directional?.trailing, 'loadProject populates directional facts on the insert');

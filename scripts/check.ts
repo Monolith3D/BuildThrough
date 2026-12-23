@@ -1,294 +1,111 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { performance } from 'node:perf_hooks';
-import { CliParser, runCli } from '../server/cli_args.ts';
-import { compareCodePoints, isFilled, isObject, jsonEquals, kindOf, numberValueOf, ownValue } from '../server/json_value.ts';
-import { roundHalfEven } from '../server/rounding.ts';
-import { trimText, WHITESPACE } from '../server/text.ts';
-import { errorText, MissingKeyError, NotAnObjectError, WrongTypeError } from '../server/errors.ts';
-import { createTempFolder, isInside, normalizeNewlines, readBytes, readText, resolvePath, which, WINDOWS } from '../server/files.ts';
-import { isoformat, runtime } from '../server/runtime.ts';
-import { dumps, InvalidJsonError, InvalidUtf8Error, JsonFloat, parse, toFloat, type JsonValue } from '../server/storage_json.ts';
-import { AffectedError, affectedCounts, jsTestFiles, selectAffected, selectionDocument, selectionLines, STEP_KERNEL_TEST, type Selection } from './affected.ts';
-import { pathStem } from './repository_rules.ts';
 import { loadRegistry, loadTrackedRegistry } from '../pipeline/dataset_registry.ts';
+import { CliParser, runCli } from '../server/cli_args.ts';
+import { WrongTypeError, errorText } from '../server/errors.ts';
+import { createTempFolder, normalizeNewlines, which, WINDOWS } from '../server/files.ts';
+import { compareCodePoints, filledText, isObject } from '../server/json_value.ts';
 import { BUILDER_FILES, builderFile, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
-import { liveProjectFolders } from './site.ts';
+import { AffectedError, STEP_KERNEL_TEST, affectedCounts, jsTestFiles, selectAffected, selectionDocument, selectionLines, type Selection } from './affected.ts';
 import { externalTestDirs } from './run_js_tests.ts';
 import { withProjects } from './script_utils.ts';
+import { liveProjectFolders } from './site.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
-export interface CheckRow {
-  label: string;
-  command?: string[];
-  ok: boolean;
-  returnCode?: number;
-  durationMs?: number | JsonFloat;
-  output?: string;
-  scope?: string
-}
-export interface SourceIdentity {
-  commit: string;
-  clean: boolean;
-  statusSha256: string;
-  diffSha256: string;
-  untracked: Array<{ path: string; sha256: string }>
-}
+export interface CheckRow { label: string; command?: string[]; ok: boolean; returnCode?: number; output?: string }
 
-const RSTRIP = new RegExp(`${WHITESPACE}+$`);
-const rstrip = (text: string): string => text.replace(RSTRIP, '');
-const returnCodeOf = (status: number | null, signal: NodeJS.Signals | null): number =>
-  status !== null ? status : signal ? (WINDOWS ? 1 : -(os.constants.signals[signal] ?? 0)) : -1;
-const launchErrorText = (error: Error, exe: string): string => {
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === 'ENOENT' ? `could not start ${exe}: program not found` : code === 'EACCES' ? `could not start ${exe}: permission denied` : error.message;
-};
-const durationSince = (started: number): JsonFloat | number => toFloat(roundHalfEven(performance.now() - started, 1));
-const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
-const sha256 = (data: Buffer): string => crypto.createHash('sha256').update(data).digest('hex');
-const readJson = (file: string): JsonValue => parse(readText(file));
 const repoPath = (file: string): string => path.relative(ROOT, file).split(path.sep).join('/');
-
+const block = new AsyncLocalStorage<string[]>();
+const print = (text: string): void => {
+  const lines = block.getStore();
+  if (lines) lines.push(text); else hooks.print(text);
+};
 async function withTempDir<T>(prefix: string, body: (dir: string) => Promise<T>): Promise<T> {
   const dir = createTempFolder(os.tmpdir(), prefix);
   try { return await body(dir); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
-const block = new AsyncLocalStorage<string[]>();
-const print = (text: string): void => {
-  const lines = block.getStore();
-  if (lines) lines.push(text);
-  else hooks.print(text);
-};
-
 export async function run(label: string, command: string[], options: { cwd?: string; verdict?: boolean; env?: NodeJS.ProcessEnv } = {}): Promise<CheckRow> {
   print(`\n[${label}]`);
-  const started = performance.now();
-  return withTempDir('builder-check-output-', async holder => {
-    const capture = path.join(holder, 'output.txt'), fd = fs.openSync(capture, 'w+');
-    let code: number, output: string;
-    try {
-      const [executable, ...args] = command as [string, ...string[]];
-      const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['inherit', fd, fd], windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
-      const ended = await new Promise<Error | [number | null, NodeJS.Signals | null]>(resolve => {
-        child.on('error', resolve);
-        child.on('close', (s, g) => resolve([s, g]));
-      });
-      if (ended instanceof Error) {
-        code = -1;
-        output = launchErrorText(ended, executable);
-      }
-      else {
-        code = returnCodeOf(...ended);
-        output = normalizeNewlines(fs.readFileSync(capture).toString('utf8'));
-      }
-    } finally { fs.closeSync(fd); }
-    if (output) print(rstrip(output));
-    if (options.verdict ?? true) print(code === 0 ? 'PASS' : `FAIL (${code})`);
-    return { label, command, ok: code === 0, returnCode: code, durationMs: durationSince(started), output };
-  });
-}
-
-class ProcessError extends Error {}
-
-function gitStream(root: string, args: string[], sink: (chunk: Buffer) => void): Promise<void> {
-  const command = ['git', '-C', root, ...args];
-  return new Promise((resolve, reject) => {
-    const child = spawn('git', command.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    child.stdout.on('data', sink);
-    child.stderr.resume();
-    child.on('error', e => reject(new ProcessError(launchErrorText(e, 'git'))));
-    child.on('close', (s, g) => {
-      const c = returnCodeOf(s, g);
-      if (c === 0) resolve();
-      else reject(new ProcessError(`${command.join(' ')} exited with status ${c}`));
+  const [executable, ...args] = command as [string, ...string[]], shown: Buffer[] = [];
+  const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk: Buffer) => shown.push(chunk));
+  const returnCode = await new Promise<number>(resolve => {
+    child.once('error', error => {
+      shown.push(Buffer.from(`could not start ${executable}: ${error.message}`));
+      resolve(-1);
     });
+    child.once('close', (status, signal) => { resolve(status ?? (signal && !WINDOWS ? -(os.constants.signals[signal] ?? 1) : 1)); });
   });
-}
-
-async function gitBuffer(root: string, args: string[]): Promise<Buffer> {
-  const c: Buffer[] = [];
-  await gitStream(root, args, chunk => c.push(chunk));
-  return Buffer.concat(c);
-}
-async function gitSha256(root: string, args: string[]): Promise<string> {
-  const h = crypto.createHash('sha256');
-  await gitStream(root, args, chunk => h.update(chunk));
-  return h.digest('hex');
-}
-
-export async function sourceIdentity(root: string = ROOT): Promise<SourceIdentity> {
-  const status = await gitBuffer(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
-  const untracked = (await gitBuffer(root, ['ls-files', '--others', '--exclude-standard', '-z'])).toString('utf8').split('\0').filter(Boolean)
-    .map(raw => ({ path: raw, sha256: sha256(readBytes(path.join(root, raw))) }));
-  return {
-    commit: trimText((await gitBuffer(root, ['rev-parse', 'HEAD'])).toString('utf8')),
-    clean: status.length === 0, statusSha256: sha256(status), diffSha256: await gitSha256(root, ['diff', '--binary', 'HEAD', '--']), untracked,
-  };
-}
-
-export function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const a = probe.address();
-      probe.close(() => resolve(typeof a === 'object' && a ? a.port : 0));
-    });
-  });
-}
-
-async function urlRead(url: string, timeoutMs: number): Promise<Buffer> {
-  let response: Response;
-  try { response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }); }
-  catch (error) {
-    if (error instanceof Error && error.name === 'TimeoutError') throw new Error('timed out');
-    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-    if (WINDOWS && (cause as NodeJS.ErrnoException).code === 'ECONNREFUSED') throw new Error('connection refused');
-    throw new Error(errorText(cause));
-  }
-  if (!response.ok) throw new Error(`HTTP Error ${response.status}: ${response.statusText}`);
-  return Buffer.from(await response.arrayBuffer());
+  const output = normalizeNewlines(Buffer.concat(shown).toString('utf8'));
+  if (output) print(output.trimEnd());
+  if (options.verdict ?? true) print(returnCode === 0 ? 'PASS' : `FAIL (${returnCode})`);
+  return { label, command, ok: returnCode === 0, returnCode, output };
 }
 
 export async function httpSmoke(node: string, site?: string | null): Promise<boolean> {
   print('\n[HTTP boot smoke]');
-  const port = await freePort(), beside = liveProjectFolders(site);
+  const beside = liveProjectFolders(site);
+  const port = await new Promise<number>((resolve, reject) => {
+    const probe = net.createServer().once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => { resolve(port); });
+    });
+  });
   return withTempDir('builder-check-smoke-', async holder => {
-    const logFile = path.join(holder, 'server.log');
-    const logFd = fs.openSync(logFile, 'w+');
-    let returncode = null as number | null;
-    const child = spawn(node, ['scripts/serve.ts', '--host', '127.0.0.1', '--port', String(port), '--readonly', '--lan-readonly-port', '0', ...beside.flatMap(f => ['--projects', f])], {
-      cwd: ROOT, stdio: ['inherit', logFd, logFd], windowsHide: true, env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: path.join(holder, 'project-revisions') },
+    const child = spawn(node, ['scripts/serve.ts', '--port', String(port), '--readonly', ...beside.flatMap(folder => ['--projects', folder])], {
+      cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: path.join(holder, 'project-revisions') },
     });
-    const exited = new Promise<void>(resolve => {
-      child.on('exit', (s, g) => {
-        returncode = returnCodeOf(s, g);
-        resolve();
-      });
-      child.on('error', () => {
-        returncode ??= 1;
-        resolve();
-      });
+    let log = '';
+    const ended = new Promise<string>(resolve => child.once('close', code => { resolve(`the server ended with ${String(code)}`); }).once('error', error => { resolve(error.message); }));
+    const ready = new Promise<string>(resolve => {
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk: Buffer) => { if ((log += chunk.toString('utf8')).includes('  open    http')) resolve(''); });
+      AbortSignal.timeout(60_000).addEventListener('abort', () => { resolve('the server did not start in 60 s'); });
     });
-    const waitExit = (ms: number): Promise<boolean> => Promise.race([exited.then(() => true), sleep(ms).then(() => false)]);
     try {
-      const base = `http://127.0.0.1:${port}`, deadline = performance.now() + 20_000;
-      let registry: JsonValue | undefined;
-      let loaded = false;
-      let lastError = 'server did not become ready';
-      while (performance.now() < deadline) {
-        if (returncode !== null) {
-          lastError = `server exited with ${returncode}`;
-          break;
-        }
-        let body: Buffer;
-        try {
-          body = await urlRead(base + '/' + BUILDER_FILES.siteRegistry, 2000);
-        } catch (e) {
-          lastError = errorText(e);
-          await sleep(200);
-          continue;
-        }
-        try {
-          registry = parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-          loaded = true;
-          break;
-        }
-        catch (e) {
-          if (!(e instanceof InvalidJsonError)) throw e;
-          lastError = e.message;
-          await sleep(200);
-        }
-      }
-      if (!loaded || registry === null || registry === undefined) {
-        print(`FAIL: ${lastError}`);
-        return false;
-      }
-      for (const target of ['/builder.html', '/assets/monolith-ui-contracts.css', '/assets/monolith-ui-primitives.css', '/assets/monolith-ui-primitives.js']) {
-        if (!(await urlRead(base + target, 5000)).length) throw new Error(`empty HTTP response: ${target}`);
-      }
-      const datasets = isObject(registry) ? registry['datasets'] : null;
-      const expected = withProjects(beside.length ? beside : null, () => Object.keys(loadRegistry(builderFile(ROOT, 'registry')).datasets).sort(compareCodePoints));
-      const actual = isObject(datasets) ? Object.keys(datasets).sort(compareCodePoints) : null;
-      if (!actual || actual.join('\0') !== expected.join('\0')) throw new Error('unexpected runtime dataset registry');
-      print('datasets: ' + actual.join(', '));
-      print('PASS');
+      const failure = await Promise.race([ready, ended]);
+      if (failure) throw new Error(`${failure}\n${log}`);
+      const read = async (address: string): Promise<string> => {
+        const response = await fetch(`http://127.0.0.1:${port}/${address}`, { signal: AbortSignal.timeout(5000) }), body = await response.text();
+        if (!response.ok || !body.length) throw new Error(`${address}: HTTP ${response.status}, ${body.length} characters`);
+        return body;
+      };
+      for (const address of ['builder.html', 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.js']) await read(address);
+      const named = (registry: unknown): string => isObject(registry) && isObject(registry['datasets']) ? Object.keys(registry['datasets']).sort(compareCodePoints).join(', ') : 'none listed';
+      const served = named(JSON.parse(await read(BUILDER_FILES.siteRegistry)));
+      if (served !== named(withProjects(beside.length ? beside : null, () => loadRegistry(builderFile(ROOT, 'registry'))))) throw new Error(`unexpected projects served: ${served}`);
+      print(`datasets: ${served}\nPASS`);
       return true;
     } catch (error) {
       print(`FAIL: ${errorText(error)}`);
       return false;
-    }
-    finally {
-      if (returncode === null) {
-        child.kill();
-        if (!(await waitExit(5000))) {
-          child.kill('SIGKILL');
-          await waitExit(5000);
-        }
-      }
-      fs.closeSync(logFd);
-      if (returncode === null || ![0, 1, -15, -1073741510].includes(returncode)) {
-        const output = trimText(normalizeNewlines(fs.readFileSync(logFile).toString('utf8')));
-        if (output) print(output);
-      }
+    } finally {
+      child.kill();
+      await ended;
     }
   });
 }
 
-function receiptField(value: unknown, key: string, fallback: unknown = null): unknown {
-  if (!isObject(value)) throw new NotAnObjectError(`expected an object, got ${kindOf(value)}`);
-  return ownValue(value, key, fallback);
-}
-function requiredReceiptField(value: unknown, key: string): unknown {
-  if (!isObject(value)) throw new WrongTypeError(`expected an object with "${key}", got ${kindOf(value)}`);
-  if (!Object.hasOwn(value, key)) throw new MissingKeyError(key);
-  return value[key];
-}
-function receiptItems(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value as unknown[];
-  if (isObject(value)) return Object.keys(value);
-  if (typeof value === 'string') return [...value];
-  throw new WrongTypeError(`expected an array, object or string, got ${kindOf(value)}`);
-}
-function scalarName(value: unknown): unknown {
-  if (Array.isArray(value) || isObject(value)) throw new WrongTypeError(`an ${kindOf(value)} cannot be used as a key`);
-  return value;
-}
-const caughtReceiptError = (error: unknown, classes: Array<abstract new (...args: never[]) => Error>): error is Error =>
-  error instanceof Error && ('errno' in error || classes.includes(error.constructor as abstract new (...args: never[]) => Error));
-
 export function quickGateDataset(registryPath = builderFile(ROOT, 'registry')): string | null {
-  const roots = projectsRoots().length > 0;
-  const builderRoot = path.dirname(path.dirname(registryPath));
-  const registry = roots ? loadRegistry(registryPath) : loadTrackedRegistry(registryPath);
-  const settingsFile = builderFile(builderRoot, 'settings');
-  const read = fs.existsSync(settingsFile) ? readJson(settingsFile) : null;
+  const roots = projectsRoots().length > 0, builderRoot = path.dirname(path.dirname(registryPath));
+  const { datasets } = roots ? loadRegistry(registryPath) : loadTrackedRegistry(registryPath);
+  const file = builderFile(builderRoot, 'settings'), read = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as unknown : null;
   const settings = roots && isObject(read) ? settingsWithProjects(read) : read;
-  const availability = isObject(settings) ? ownValue(settings, 'projectAvailability') : null;
-  const ships = (id: string): boolean => {
-    const p = registry.datasets[id]?.project;
-    return !(isObject(availability) && typeof p === 'string' && ownValue(availability, p) === false);
-  };
+  const offered = isObject(settings) && isObject(settings['projectAvailability']) ? settings['projectAvailability'] : {};
   const size = (id: string): number => {
-    const lib = registry.datasets[id]?.lib;
-    const f = sourceFile(builderRoot, typeof lib === 'string' ? lib : '');
-    return fs.existsSync(f) ? fs.statSync(f).size : Number.POSITIVE_INFINITY;
+    const library = datasets[id]?.lib;
+    return typeof library === 'string' && fs.statSync(sourceFile(builderRoot, library), { throwIfNoEntry: false })?.size || Number.POSITIVE_INFINITY;
   };
-  return Object.keys(registry.datasets).filter(ships).sort(compareCodePoints).sort((a, b) => size(a) - size(b))[0] ?? null;
+  return Object.keys(datasets).filter(id => offered[filledText(datasets[id]?.project)] !== false).sort(compareCodePoints).sort((a, b) => size(a) - size(b))[0] ?? null;
 }
-export const NO_PROJECT = 'not run: the checkout ships no project (name project folders in BUILDER_PROJECTS)';
-
-export function quickGateSettings(live: JsonValue, project: string): JsonValue {
-  const rec = (v: unknown): Record<string, JsonValue> => isObject(v) ? v as Record<string, JsonValue> : {};
-  const doc = { ...rec(live) };
-  doc.projectAvailability = { ...rec(doc.projectAvailability), [project]: true };
-  return doc;
+export function quickGateSettings(live: unknown, project: string): Record<string, unknown> {
+  const doc = isObject(live) ? live : {};
+  return { ...doc, projectAvailability: { ...(isObject(doc['projectAvailability']) ? doc['projectAvailability'] : {}), [project]: true } };
 }
 
 export const MESA_EGL_VENDOR = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
@@ -299,236 +116,121 @@ export const LINT_BASELINE = path.join(ROOT, 'scripts', 'eslint-baseline.json');
 export const LINT_BASELINE_FORMAT = 'monolith-eslint-baseline-v1';
 export const LINT_HEAP_MB = 5120;
 export type LintCounts = Record<string, Record<string, number>>;
-export interface LintBaseline { format: string; files: LintCounts }
 export const lintHeapArgs = (nodeOptions: string = process.env['NODE_OPTIONS'] ?? ''): string[] =>
   /--max[-_]old[-_]space[-_]size\b/.test(nodeOptions) ? [] : [`--max-old-space-size=${String(LINT_HEAP_MB)}`];
 export const lintThreads = (cores: number = os.availableParallelism(), bytes: number = process.constrainedMemory() || os.totalmem()): number =>
   Math.max(1, Math.min(4, cores, Math.floor(bytes / (5 * 2 ** 30))));
 
-const eslintCommand = (node: string, reportFile: string, external = false): string[] => [
-  node, ...lintHeapArgs(), external ? path.join(ROOT, 'node_modules/eslint/bin/eslint.js') : 'node_modules/eslint/bin/eslint.js',
-  ...(external ? ['--config', path.join(ROOT, 'eslint.config.js')] : []), '.', '--concurrency', String(lintThreads()), '--format', 'json', '--output-file', reportFile,
-];
-
-function writeExternalLintTsconfig(holder: string, dirs: readonly string[]): string {
-  const file = path.join(holder, 'tsconfig.tests.ext.json');
-  fs.writeFileSync(file, JSON.stringify({
-    extends: path.join(ROOT, 'tsconfig.tests.json'),
-    include: dirs.flatMap(dir => [path.join(dir, '**/*.test.ts'), path.join(dir, '**/*.support.ts')]),
-  }));
-  return file;
-}
-
-function readLintReport(file: string): unknown[] {
-  const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!Array.isArray(parsed)) throw new WrongTypeError('the ESLint report is not a list of files');
-  return parsed as unknown[];
-}
-const isLintReportError = (error: unknown): error is Error => error instanceof SyntaxError || caughtReceiptError(error, [WrongTypeError]);
-
-async function runExternalLint(node: string, extraDirs: readonly string[]): Promise<{ ok: boolean; reports: unknown[]; output: string }> {
-  if (!extraDirs.length) return { ok: true, reports: [], output: '' };
-  return withTempDir('builder-lint-ext-', async holder => {
-    const reports: unknown[] = [];
-    const outputs: string[] = [];
-    const env = { ...process.env, BUILDER_TEST_TSCONFIG: writeExternalLintTsconfig(holder, extraDirs) };
-    for (let i = 0; i < extraDirs.length; i++) {
-      const dir = extraDirs[i] as string;
-      const reportFile = path.join(holder, `eslint-${String(i)}.json`);
-      const row = await hooks.run(`ESLint (${repoPath(dir)})`, eslintCommand(node, reportFile, true), { cwd: dir, verdict: false, env });
-      if (row.output) outputs.push(row.output);
-      if (row.returnCode !== 0 && row.returnCode !== 1) return { ok: false, reports, output: outputs.join('\n') };
-      reports.push(...readLintReport(reportFile));
-    }
-    return { ok: true, reports, output: outputs.join('\n') };
-  });
-}
-
 export function lintCounts(report: unknown, root: string = ROOT): LintCounts {
   if (!Array.isArray(report)) throw new WrongTypeError('the ESLint report is not a list of files');
   const counts: LintCounts = {};
-  for (const file of report as unknown[]) {
-    if (!isObject(file) || typeof file['filePath'] !== 'string' || !Array.isArray(file['messages'])) throw new WrongTypeError('the ESLint report has a file without a path or messages');
-    const rel = path.relative(root, file['filePath']).split(path.sep).join('/');
-    for (const msg of file['messages'] as unknown[]) {
-      if (!isObject(msg) || msg['severity'] !== 2) continue;
-      const rule = typeof msg['ruleId'] === 'string' ? msg['ruleId'] : 'fatal';
-      const rules = counts[rel] ??= {};
-      rules[rule] = (rules[rule] ?? 0) + 1;
+  for (const { filePath, messages } of report as { filePath: string; messages: { severity: number; ruleId?: string | null }[] }[]) {
+    for (const { ruleId } of messages.filter(message => message.severity === 2)) {
+      const rules = counts[path.relative(root, filePath).split(path.sep).join('/')] ??= {};
+      rules[ruleId ?? 'fatal'] = (rules[ruleId ?? 'fatal'] ?? 0) + 1;
     }
   }
   return counts;
 }
-
-export function readLintBaseline(file: string = LINT_BASELINE): LintBaseline | null {
-  if (!fs.existsSync(file)) return null;
-  const doc: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!isObject(doc) || doc['format'] !== LINT_BASELINE_FORMAT || !isObject(doc['files'])) throw new WrongTypeError(`${file} is not a ${LINT_BASELINE_FORMAT} document`);
-  const files: LintCounts = {};
-  for (const [name, rules] of Object.entries(doc['files'])) {
-    if (!isObject(rules)) throw new WrongTypeError(`${file}: ${name} does not list rule counts`);
-    const kept: Record<string, number> = {};
-    for (const [rule, count] of Object.entries(rules)) {
-      if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) throw new WrongTypeError(`${file}: ${name} ${rule} is not a positive count`);
-      kept[rule] = count;
-    }
-    files[name] = kept;
-  }
-  return { format: LINT_BASELINE_FORMAT, files };
+const eachCount = (counts: LintCounts): [file: string, rule: string, count: number][] => Object.keys(counts).sort(compareCodePoints)
+  .flatMap(file => Object.entries(counts[file] ?? {}).sort(([a], [b]) => compareCodePoints(a, b)).map(([rule, count]): [string, string, number] => [file, rule, count]));
+const countsOf = (rows: Iterable<[file: string, rule: string, count: number]>): LintCounts => {
+  const counts: LintCounts = {};
+  for (const [file, rule, count] of rows) if (count > 0) (counts[file] ??= {})[rule] = count;
+  return counts;
+};
+export const lintTotal = (counts: LintCounts): number => eachCount(counts).reduce((sum, [, , count]) => sum + count, 0);
+export const lintBaselineText = (files: LintCounts): string => JSON.stringify({ format: LINT_BASELINE_FORMAT, files: countsOf(eachCount(files)) }, null, 2) + '\n';
+export const lintRegressions = (counts: LintCounts, baseline: LintCounts): string[] =>
+  eachCount(counts).filter(([file, rule, now]) => now > (baseline[file]?.[rule] ?? 0)).map(([file, rule, now]) => `${file} ${rule}: ${baseline[file]?.[rule] ?? 0} -> ${now}`);
+export const loweredLintBaseline = (counts: LintCounts, baseline: LintCounts): LintCounts =>
+  countsOf(eachCount(baseline).map(([file, rule, allowed]) => [file, rule, Math.min(allowed, counts[file]?.[rule] ?? 0)]));
+export function readLintBaseline(file: string = LINT_BASELINE): LintCounts {
+  if (!fs.existsSync(file)) return {};
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown; files?: LintCounts };
+  if (doc.format !== LINT_BASELINE_FORMAT || !isObject(doc.files)) throw new WrongTypeError(`${file} is not a ${LINT_BASELINE_FORMAT} document`);
+  for (const [name, rule, count] of eachCount(doc.files)) if (!Number.isInteger(count) || count < 1) throw new WrongTypeError(`${file}: ${name} ${rule} is not a positive count`);
+  return doc.files;
 }
 
-function forEachLintCount(counts: LintCounts, visit: (name: string, rule: string, count: number) => void): void {
-  for (const name of Object.keys(counts).sort(compareCodePoints)) for (const rule of Object.keys(counts[name] ?? {}).sort(compareCodePoints)) visit(name, rule, counts[name]?.[rule] ?? 0);
-}
+const lintAll = (node: string, externalDirs: readonly string[]): Promise<LintCounts> => withTempDir('builder-lint-', async holder => {
+  const report = async (label: string, options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Promise<unknown[]> => {
+    const file = path.join(holder, 'eslint.json'), eslint = 'node_modules/eslint/bin/eslint.js';
+    fs.rmSync(file, { force: true });
+    const { returnCode } = await hooks.run(label, [
+      node, ...lintHeapArgs(), ...(options.cwd ? [path.join(ROOT, eslint), '--config', path.join(ROOT, 'eslint.config.js')] : [eslint]),
+      '.', '--concurrency', String(lintThreads()), '--format', 'json', '--output-file', file,
+    ], { ...options, verdict: false });
+    if (returnCode !== 0 && returnCode !== 1) throw new Error(`ESLint did not run to the end (exit ${String(returnCode)})`);
+    return [JSON.parse(fs.readFileSync(file, 'utf8'))].flat() as unknown[];
+  };
+  const reports = await report('ESLint'), config = path.join(holder, 'tsconfig.tests.ext.json');
+  fs.writeFileSync(config, JSON.stringify({ extends: path.join(ROOT, 'tsconfig.tests.json'), include: externalDirs.flatMap(dir => [path.join(dir, '**/*.test.ts'), path.join(dir, '**/*.support.ts')]) }));
+  for (const cwd of externalDirs) reports.push(...await report(`ESLint (${repoPath(cwd)})`, { cwd, env: { ...process.env, BUILDER_TEST_TSCONFIG: config } }));
+  return lintCounts(reports);
+});
 
-export function lintBaselineText(files: LintCounts): string {
-  const sorted: LintCounts = {};
-  forEachLintCount(files, (n, r, c) => { (sorted[n] ??= {})[r] = c; });
-  return JSON.stringify({ format: LINT_BASELINE_FORMAT, files: sorted }, null, 2) + '\n';
-}
-
-export function lintRegressions(counts: LintCounts, baseline: LintCounts): string[] {
-  const out: string[] = [];
-  forEachLintCount(counts, (n, r, now) => {
-    const allowed = baseline[n]?.[r] ?? 0;
-    if (now > allowed) out.push(`${n} ${r}: ${allowed} -> ${now}`);
-  });
-  return out;
-}
-
-export function loweredLintBaseline(counts: LintCounts, baseline: LintCounts): LintCounts {
-  const out: LintCounts = {};
-  forEachLintCount(baseline, (n, r, allowed) => {
-    const kept = Math.min(allowed, counts[n]?.[r] ?? 0);
-    if (kept > 0) (out[n] ??= {})[r] = kept;
-  });
-  return out;
-}
-
-export const lintTotal = (counts: LintCounts): number => Object.values(counts).reduce((sum, r) => sum + Object.values(r).reduce((a, b) => a + b, 0), 0);
-
-type LintCollection =
-  | { ok: true; row: CheckRow; counts: LintCounts; extraOutput: string }
-  | { ok: false; row: CheckRow; extraOutput: string; reason: 'base' | 'external' | 'report'; message?: string };
-
-async function collectLintCounts(node: string, reportFile: string, extraDirs: readonly string[]): Promise<LintCollection> {
-  fs.rmSync(reportFile, { force: true });
-  const row = await hooks.run('ESLint', eslintCommand(node, reportFile), { verdict: false });
-  if (row.returnCode !== 0 && row.returnCode !== 1) return { ok: false, row, extraOutput: '', reason: 'base' };
-  let extraOutput = '';
+export async function lintCheck(node: string, baselineFile: string = LINT_BASELINE, externalDirs: readonly string[] = [], lower = false): Promise<CheckRow> {
+  const lines: string[] = [];
+  let ok = false;
   try {
-    const baseReport = readLintReport(reportFile);
-    const extra = await runExternalLint(node, extraDirs);
-    extraOutput = extra.output;
-    if (!extra.ok) return { ok: false, row, extraOutput, reason: 'external' };
-    return { ok: true, row, counts: lintCounts([...baseReport, ...extra.reports]), extraOutput };
-  } catch (error) {
-    if (!isLintReportError(error)) throw error;
-    return { ok: false, row, extraOutput, reason: 'report', message: error.message };
-  }
-}
-
-export async function lintCheck(node: string, reportFile: string, baselineFile: string = LINT_BASELINE, extraDirs: readonly string[] = []): Promise<CheckRow> {
-  const collected = await collectLintCounts(node, reportFile, extraDirs);
-  if (!collected.ok && collected.reason !== 'report') {
-    print(collected.reason === 'base' ? `FAIL (${String(collected.row.returnCode)}): ESLint did not run to the end` : 'FAIL: ESLint did not run to the end on external tests');
-    return { ...collected.row, ok: false, ...(collected.extraOutput ? { output: [collected.row.output ?? '', collected.extraOutput].filter(Boolean).join('\n') } : {}) };
-  }
-  let verdict: string[], ok = false;
-  if (!collected.ok) verdict = [`ESLint report unavailable: ${collected.message ?? ''}`];
-  else {
-    try {
-      const baseline = readLintBaseline(baselineFile);
-      const allowedCounts = baseline?.files ?? {};
-      const regressions = lintRegressions(collected.counts, allowedCounts);
-      const total = lintTotal(collected.counts);
-      const allowed = lintTotal(allowedCounts);
-      ok = regressions.length === 0;
-      verdict = ok
-        ? [`ESLint: ${total} error(s), none above the baseline of ${allowed} (${repoPath(baselineFile)}${baseline ? '' : ', no baseline file'})`]
-        : [`ESLint: ${regressions.length} count(s) above the baseline (${repoPath(baselineFile)}):`, ...regressions.map(line => '  ' + line)];
-      if (ok && total < allowed) verdict.push(`The baseline can come down by ${allowed - total}: node scripts/check.ts --lower-lint-baseline`);
-    } catch (error) {
-      if (!isLintReportError(error)) throw error;
-      verdict = [`ESLint report unavailable: ${error.message}`];
-    }
-  }
-  for (const line of verdict) print(line);
-  print(ok ? 'PASS' : 'FAIL (lint)');
-  return { ...collected.row, ok, output: [collected.row.output ?? '', collected.extraOutput, ...verdict].filter(Boolean).join('\n') };
-}
-
-export async function lowerLintBaseline(node: string, baselineFile: string = LINT_BASELINE, extraDirs: readonly string[] = []): Promise<number> {
-  return withTempDir('builder-lint-', async holder => {
-    const collected = await collectLintCounts(node, path.join(holder, 'eslint.json'), extraDirs);
-    if (!collected.ok) {
-      print(collected.reason === 'base' ? `ESLint did not run to the end (exit ${String(collected.row.returnCode)}).`
-        : collected.reason === 'external' ? 'ESLint did not run to the end on external tests.' : `${collected.message ?? 'ESLint report unavailable'}.`);
-      return 1;
-    }
-    const baseline = readLintBaseline(baselineFile);
-    if (!baseline) {
-      print(`No lint baseline at ${repoPath(baselineFile)}.`);
-      return 1;
-    }
-    const regressions = lintRegressions(collected.counts, baseline.files);
-    for (const line of regressions) print(`above the baseline: ${line}`);
-    if (regressions.length) return 1;
-    const files = loweredLintBaseline(collected.counts, baseline.files);
-    fs.writeFileSync(baselineFile, lintBaselineText(files), 'utf8');
-    print(`Lint baseline: ${lintTotal(baseline.files)} -> ${lintTotal(files)} error(s)`);
-    return 0;
-  });
-}
-
-function verifyPackageReceipt(file: string, evidenceErrors: string[]): JsonValue | null {
-  let doc: JsonValue | null = null;
-  try {
-    doc = readJson(file);
-    if (!isFilled(receiptField(receiptField(doc, 'verification', {}), 'ok'))) evidenceErrors.push('Package receipt does not prove a verified artifact');
-    else {
-      const sha = receiptField(receiptField(doc, 'artifact', {}), 'manifestSha256', '');
-      if (typeof sha !== 'string') throw new WrongTypeError(`expected a string, got ${kindOf(sha)}`);
-      if (!/^[0-9a-f]{64}$/.test(sha)) evidenceErrors.push('Package receipt does not prove a verified artifact');
-    }
-  } catch (error) {
-    if (!caughtReceiptError(error, [InvalidJsonError, InvalidUtf8Error, NotAnObjectError, WrongTypeError])) throw error;
-    evidenceErrors.push(`Package receipt unavailable: ${error.message}`);
-  }
-  return doc;
-}
-
-function verifyJourneyReceipt(file: string, artifact: JsonValue | null, evidenceErrors: string[]): JsonValue | null {
-  let doc: JsonValue | null = null;
-  try {
-    doc = readJson(file);
-    const items = receiptItems(receiptField(doc, 'routes', []));
-    const names = items.map(row => scalarName(requiredReceiptField(row, 'name')));
-    const routesOk = ['project', 'Configure', 'Download', 'assembly', 'direct assembly link'].every(n => names.includes(n))
-      && items.every(row => {
-        const d = receiptField(row, 'durationMs');
-        return (typeof d === 'number' || typeof d === 'boolean' || d instanceof JsonFloat) && numberValueOf(d) >= 0;
-      });
-    const proven = isFilled(receiptField(doc, 'ok')) && receiptField(doc, 'format') === 'monolith-builder-journey-v1'
-      && jsonEquals(receiptField(doc, 'manifestSha256'), receiptField(receiptField(isFilled(artifact) ? artifact : {}, 'artifact', {}), 'manifestSha256'))
-      && routesOk && isFilled(receiptField(receiptField(doc, 'download', {}), 'sha256'));
-    if (!proven) evidenceErrors.push('Browser receipt does not prove the packaged release journey');
-  } catch (error) {
-    if (!caughtReceiptError(error, [InvalidJsonError, InvalidUtf8Error, NotAnObjectError, WrongTypeError, MissingKeyError])) throw error;
-    evidenceErrors.push(`Browser receipt unavailable: ${error.message}`);
-  }
-  return doc;
+    const counts = await lintAll(node, externalDirs), baseline = readLintBaseline(baselineFile), above = lintRegressions(counts, baseline);
+    const now = lintTotal(counts), allowed = lintTotal(baseline);
+    ok = above.length === 0;
+    if (!ok) lines.push(`ESLint: ${above.length} count(s) above the baseline (${repoPath(baselineFile)}):`, ...above.map(line => `above the baseline: ${line}`));
+    else if (lower) {
+      fs.writeFileSync(baselineFile, lintBaselineText(loweredLintBaseline(counts, baseline)), 'utf8');
+      lines.push(`Lint baseline: ${allowed} -> ${now} error(s)`);
+    } else lines.push(`ESLint: ${now} error(s), none above the baseline of ${allowed}${now < allowed ? '. It can come down: node scripts/check.ts --lower-lint-baseline' : ''}`);
+  } catch (error) { lines.push(errorText(error)); }
+  lines.push(ok ? 'PASS' : 'FAIL (lint)');
+  print(lines.join('\n'));
+  return { label: 'ESLint', ok, output: lines.join('\n') };
 }
 
 export const hooks = {
   run: run as (...args: Parameters<typeof run>) => CheckRow | Promise<CheckRow>,
-  httpSmoke, sourceIdentity, selectAffected,
+  httpSmoke, selectAffected,
   print(text: string): void { process.stdout.write(text + '\n'); },
 };
 
+type Step = () => CheckRow | Promise<CheckRow>;
+async function runBeside(steps: readonly Step[]): Promise<CheckRow[]> {
+  const pending = steps.map(step => block.run([], async (): Promise<[CheckRow, string[]]> => [await step(), block.getStore() ?? []])), rows: CheckRow[] = [];
+  try {
+    for (const row of pending) {
+      const [result, lines] = await row;
+      for (const line of lines) hooks.print(line);
+      rows.push(result);
+    }
+  } finally { await Promise.allSettled(pending); }
+  return rows;
+}
+
+function packageSteps(node: string, full: boolean, site: string | null, temporary: string): Step {
+  const beside = liveProjectFolders(site), out = path.join(temporary, 'builder'), settingsFile = path.join(temporary, 'quick-settings.json');
+  const label = full ? 'Enabled release package' : 'Static Builder package (small fixture)';
+  const chosen = withProjects(beside.length ? beside : null, () => {
+    const dataset = quickGateDataset(), live = builderFile(ROOT, 'settings');
+    if (dataset !== null && !full) {
+      const read: unknown = fs.existsSync(live) ? JSON.parse(fs.readFileSync(live, 'utf8')) : {};
+      fs.writeFileSync(settingsFile, JSON.stringify(quickGateSettings(isObject(read) ? settingsWithProjects(read) : read, dataset), null, 2), 'utf8');
+    }
+    return dataset;
+  });
+  return async () => {
+    if (chosen === null) {
+      print(`\n[${label}]\nnot run: the checkout ships no project (name project folders in BUILDER_PROJECTS)`);
+      return { label, ok: true };
+    }
+    const packaged = await hooks.run(label, [node, 'pipeline/package_builder_deploy.ts', '--out', out, ...beside.flatMap(folder => ['--projects', folder]), ...(full ? [] : ['--dataset', chosen, '--settings', settingsFile])]);
+    return full && packaged.ok ? hooks.run('Generated Builder browser journey', [node, 'scripts/check-builder-journey.ts', ...journeyRendererArgs(), '--bundle', out, '--report', path.join(temporary, 'browser.json'), '--artifacts', path.join(temporary, 'browser')]) : packaged;
+  };
+}
+
 export async function main(argv: string[]): Promise<number> {
   const parser = new CliParser('check.ts', 'Run portable Builder repository checks.')
-    .option('--quick', { action: 'store_true', help: 'run the portable core checks' })
+    .option('--quick', { action: 'store_true', help: 'run the portable core checks (the default)' })
     .option('--full', { action: 'store_true', help: 'run everything: every test, the enabled release package and its browser journey' })
     .option('--affected', { help: 'run only the tests the changes since the merge base with this ref affect (scripts/affected.ts)' })
     .option('--json', { action: 'store_true', help: 'with --affected, print the selection as JSON and run nothing' })
@@ -536,199 +238,63 @@ export async function main(argv: string[]): Promise<number> {
     .option('--tests', { action: 'append', help: 'external test folder (repeatable)' })
     .option('--site', { help: 'site profile naming local project folders' })
     .option('--node', { help: 'path to the Node.js executable' })
-    .option('--report', { help: 'write a check receipt outside the source checkout' })
     .option('--lower-lint-baseline', { action: 'store_true', help: 'lower scripts/eslint-baseline.json to a fresh ESLint run, and nothing else' });
   const args = parser.parse(argv);
-  const usageError = (msg: string): number => {
-    process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
+  const text = (name: string): string | null => typeof args[name] === 'string' && args[name] ? args[name] : null, list = (name: string): string[] => (args[name] as string[] | null) ?? [];
+  const full = Boolean(args['full']), affected = text('affected'), lower = Boolean(args['lower_lint_baseline']), site = text('site') && path.resolve(String(text('site')));
+  const usageError = (message: string): number => {
+    process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${message}\n`);
     return 2;
   };
-  const lowerLint = Boolean(args['lower_lint_baseline']);
-  const full = Boolean(args['full']);
-  const affected = typeof args['affected'] === 'string' ? args['affected'] : null;
-  const report = typeof args['report'] === 'string' ? args['report'] : null;
-  const bad = ([
-    [Boolean(args['quick'] && full), '--full cannot be combined with --quick'],
-    [lowerLint && Boolean(args['quick'] || full || affected !== null || report !== null), '--lower-lint-baseline runs alone'],
-    [affected !== null && Boolean(args['quick'] || full), '--affected cannot be combined with --quick or --full'],
-    [Boolean(args['json']) && affected === null, '--json needs --affected'],
-    [report !== null && isInside(resolvePath(report), resolvePath(ROOT)), '--report must be outside the source checkout'],
-  ] as Array<[boolean, string]>).find(([cond]) => cond);
-  if (bad) return usageError(bad[1]);
+  if ([args['quick'], full, affected !== null, lower].filter(Boolean).length > 1) return usageError('--quick, --full, --affected and --lower-lint-baseline run alone');
+  if (args['json'] && affected === null) return usageError('--json needs --affected');
+  const node = text('node') ?? which('node');
+  if (!node) return usageError('Node.js was not found. Supply --node PATH.');
 
-  const startedAt = isoformat(runtime().utcNow());
-  let sourceBefore: SourceIdentity | null = null;
-  try { sourceBefore = report !== null ? await hooks.sourceIdentity() : null; }
-  catch (error) {
-    if (!(error instanceof ProcessError) && !caughtReceiptError(error, [])) throw error;
-    print(`Cannot identify checked source: ${errorText(error)}`);
-    return 1;
-  }
-
-  const hadProjects = projectsRoots().length > 0;
-  const cliProjects = (args['projects'] as string[] | null) ?? [];
-  const cliTests = (args['tests'] as string[] | null) ?? [];
-  const site = typeof args['site'] === 'string' && args['site'] ? path.resolve(args['site']) : null;
-  return withProjects(cliProjects.length ? cliProjects : null, async () => {
-    let externalTests: { projects: string[]; dirs: string[] };
+  const hadProjects = projectsRoots().length > 0, projects = list('projects'), tests = list('tests');
+  return withProjects(projects.length ? projects : null, async () => {
+    let external: ReturnType<typeof externalTestDirs>, selection: Selection | null = null;
     try {
-      externalTests = externalTestDirs({ projects: cliProjects.length ? cliProjects : undefined, tests: cliTests, site });
+      external = externalTestDirs({ projects: projects.length ? projects : undefined, tests, site });
+      if (affected !== null) selection = await hooks.selectAffected(ROOT, affected, site ? liveProjectFolders(site) : undefined);
+    } catch (error) { return usageError(error instanceof AffectedError ? `Cannot select the affected tests: ${error.message}` : errorText(error)); }
+    if (args['json'] && selection) {
+      print(JSON.stringify(selectionDocument(selection, jsTestFiles(ROOT)), null, 2));
+      return 0;
     }
-    catch (error) { return usageError(errorText(error)); }
-    const externalTestArgs = [...(cliProjects.length || site ? externalTests.projects.flatMap(f => ['--projects', f]) : []), ...cliTests.flatMap(f => ['--tests', f])];
-    let selection: Selection | null = null;
-    if (affected !== null) {
-      try { selection = await hooks.selectAffected(ROOT, affected, site ? liveProjectFolders(site) : undefined); }
-      catch (error) {
-        if (!(error instanceof AffectedError)) throw error;
-        const msg = `Cannot select the affected tests: ${error.message}`;
-        if (args['json']) process.stderr.write(msg + '\n'); else print(msg);
-        return 2;
-      }
-      if (args['json']) {
-        print(JSON.stringify(selectionDocument(selection, jsTestFiles(ROOT)), null, 2));
-        return 0;
-      }
-      for (const line of selectionLines(selection)) print(line);
-    }
-    const everyTest = full || (selection !== null && selection.full !== null);
-    const node = typeof args['node'] === 'string' && args['node'] ? args['node'] : which('node');
-    if (!node) {
-      print('Node.js was not found. Supply --node PATH.');
-      return 2;
-    }
-    if (lowerLint) return lowerLintBaseline(node, LINT_BASELINE, externalTests.dirs);
+    if (lower) return (await lintCheck(node, LINT_BASELINE, external.dirs, true)).ok ? 0 : 1;
+    if (selection) for (const line of selectionLines(selection)) print(line);
 
-    const results: CheckRow[] = [], evidenceErrors: string[] = [];
-    let artifact: JsonValue | null = null, browserJourney: JsonValue | null = null;
-    await withTempDir('monolith-builder-package-', async temporary => {
-      const selected = selection?.full === null ? selection.javascript.map(t => t.file) : null;
-      const testList = path.join(temporary, 'affected-tests.txt');
-      if (selected?.length) fs.writeFileSync(testList, selected.join('\n') + '\n', 'utf8');
-      const javascriptArgs = selected === null ? (everyTest ? ['--require-step-kernel', '--full'] : [])
-        : [...(selected.includes(STEP_KERNEL_TEST) ? ['--require-step-kernel'] : []), '--full', '--files-from', testList];
-      type Row = [string, string[] | ((dir: string) => CheckRow | Promise<CheckRow>)];
-      const beside = liveProjectFolders(site);
-      const projectArgs = beside.flatMap(f => ['--projects', f]);
-      const checks: Row[] = [
-        ['Repository packaging and privacy', [node, 'scripts/check_repository.ts']],
-        ['Current dataset integrity', [node, 'pipeline/check_dataset_native.ts', ...projectArgs]],
-        ['Dataset conformance', [node, 'pipeline/check_dataset_conformance.ts', '--all', ...projectArgs]],
-        ['Strict TypeScript', [node, 'scripts/typecheck.ts']],
-        ['Node-side TypeScript', [node, 'scripts/typecheck-node.ts']],
-        ['Test fixture TypeScript', [node, 'scripts/typecheck-tests.ts', ...externalTestArgs]],
-        ['ESLint', dir => lintCheck(node, path.join(dir, 'eslint.json'), LINT_BASELINE, externalTests.dirs)],
-      ];
-      if (selected?.length !== 0) {
-        const jsCommand = [node, 'scripts/run_js_tests.ts', ...javascriptArgs, ...externalTestArgs];
-        if (!hadProjects && cliProjects.length) {
-          const env = { ...process.env };
-          delete env['BUILDER_PROJECTS'];
-          checks.push(['JavaScript tests', () => hooks.run('JavaScript tests', jsCommand, { env })]);
-        } else checks.push(['JavaScript tests', jsCommand]);
-      }
-      checks.push(['Garden', [node, 'scripts/garden.ts', 'check', ...(affected !== null ? ['--base', affected] : [])]]);
-
-      type Lane = Promise<[CheckRow, string[]]>;
-      const lanes: Lane[] = [];
-      const lane = (step: () => CheckRow | Promise<CheckRow>): Lane => {
-        const pending = block.run([], async (): Promise<[CheckRow, string[]]> => [await step(), block.getStore() ?? []]);
-        pending.catch(() => undefined);
-        return pending;
-      };
-      const reported = async (pending: Lane): Promise<CheckRow> => {
-        const [row, lines] = await pending;
-        for (const line of lines) hooks.print(line);
-        results.push(row);
-        return row;
-      };
-      try {
-        for (const [label, listed] of checks) lanes.push(lane(() => typeof listed === 'function' ? listed(temporary) : hooks.run(label, listed)));
-        const listedRows = lanes.length;
-
-        const out = path.join(temporary, 'builder');
-        const packageReport = path.join(temporary, 'package.json');
-        const quickSettings = path.join(temporary, 'quick-settings.json');
-        const quick = withProjects(beside.length ? beside : null, () => {
-          const chosen = quickGateDataset();
-          if (!full && chosen !== null) {
-            const live = builderFile(ROOT, 'settings');
-            const read = fs.existsSync(live) ? readJson(live) : {};
-            fs.writeFileSync(quickSettings, dumps(quickGateSettings(isObject(read) ? settingsWithProjects(read) as JsonValue : read, chosen), { indent: 2 }) + '\n', 'utf8');
-          }
-          return chosen;
-        });
-        const packageLabel = full ? 'Enabled release package' : 'Static Builder package (small fixture)';
-        const packaging = lane(() => quick === null ? { label: packageLabel, ok: true, scope: NO_PROJECT } : hooks.run(packageLabel, [
-          node, 'pipeline/package_builder_deploy.ts', '--out', out, ...projectArgs,
-          ...(full ? [] : ['--dataset', quick, '--settings', quickSettings]), ...(report !== null || full ? ['--report', packageReport] : []),
-        ]));
-        const journeyReport = path.join(temporary, 'browser.json');
-        const browserArtifacts = report !== null ? path.join(path.dirname(report), pathStem(path.basename(report)) + '.browser') : path.join(temporary, 'browser');
-        const journey = full && quick !== null ? lane(async () => (await packaging)[0].ok
-          ? hooks.run('Generated Builder browser journey', [node, 'scripts/check-builder-journey.ts', ...journeyRendererArgs(), '--bundle', out, '--report', journeyReport, '--artifacts', browserArtifacts])
-          : { label: 'Generated Builder browser journey', ok: false, scope: 'not run because package generation failed' }) : null;
-        const smoke = lane(async () => {
-          const t0 = performance.now();
-          return { label: 'Source HTTP smoke', ok: await hooks.httpSmoke(node, site), durationMs: durationSince(t0), scope: 'nonempty source resources and registry, no browser execution' };
-        });
-        lanes.push(packaging, ...(journey ? [journey] : []), smoke);
-
-        for (const pending of lanes.slice(0, listedRows)) await reported(pending);
-        if (selected?.length === 0) {
+    const externalArgs = [...(projects.length || site ? external.projects.flatMap(folder => ['--projects', folder]) : []), ...tests.flatMap(folder => ['--tests', folder])];
+    const beside = liveProjectFolders(site).flatMap(folder => ['--projects', folder]);
+    const rows = await withTempDir('monolith-builder-package-', temporary => {
+      const row = (label: string, command: string[], env?: NodeJS.ProcessEnv): Step => () => hooks.run(label, [node, ...command], env ? { env } : {});
+      const selected = selection?.full === null ? selection.javascript.map(test => test.file) : null, testList = path.join(temporary, 'affected-tests.txt');
+      if (selected) fs.writeFileSync(testList, selected.join('\n') + '\n', 'utf8');
+      const kernel = selected ? selected.includes(STEP_KERNEL_TEST) : full || selection !== null;
+      const testArgs = [...(kernel ? ['--require-step-kernel'] : []), ...(full || selection ? ['--full'] : []), ...(selected ? ['--files-from', testList] : []), ...externalArgs];
+      const { BUILDER_PROJECTS: _named, ...unnamed } = process.env;
+      return runBeside([
+        row('Repository packaging and privacy', ['scripts/check_repository.ts']),
+        row('Current dataset integrity', ['pipeline/check_dataset_native.ts', ...beside]),
+        row('Dataset conformance', ['pipeline/check_dataset_conformance.ts', '--all', ...beside]),
+        row('Strict TypeScript', ['scripts/typecheck.ts']),
+        row('Node-side TypeScript', ['scripts/typecheck-node.ts']),
+        row('Test fixture TypeScript', ['scripts/typecheck-tests.ts', ...externalArgs]),
+        () => lintCheck(node, LINT_BASELINE, external.dirs),
+        selected?.length === 0 ? () => {
           print('\n[JavaScript tests]\nnone affected\nPASS');
-          results.push({ label: 'JavaScript tests', ok: true, scope: 'no affected JavaScript tests' });
-        }
-        const packageOk = (await reported(packaging)).ok;
-        if ((report !== null || full) && quick !== null) artifact = verifyPackageReceipt(packageReport, evidenceErrors);
-        if (journey) {
-          await reported(journey);
-          if (packageOk) browserJourney = verifyJourneyReceipt(journeyReport, artifact, evidenceErrors);
-        }
-        await reported(smoke);
-      } finally { await Promise.allSettled(lanes); }
+          return { label: 'JavaScript tests', ok: true };
+        } : row('JavaScript tests', ['scripts/run_js_tests.ts', ...testArgs], !hadProjects && projects.length ? unnamed : undefined),
+        row('Garden', ['scripts/garden.ts', 'check', ...(affected !== null ? ['--base', affected] : [])]),
+        packageSteps(node, full, site, temporary),
+        async () => ({ label: 'Source HTTP smoke', ok: await hooks.httpSmoke(node, site) }),
+      ]);
     });
-
-    if (report !== null) {
-      let sourceAfter: SourceIdentity | null = null;
-      try {
-        sourceAfter = await hooks.sourceIdentity();
-        if (!jsonEquals(sourceBefore, sourceAfter)) evidenceErrors.push('Source changed during verification');
-      }
-      catch (error) {
-        if (!(error instanceof ProcessError) && !caughtReceiptError(error, [])) throw error;
-        evidenceErrors.push(`Cannot reidentify checked source: ${error.message}`);
-      }
-      const javascript = results.find(row => row.label === 'JavaScript tests');
-      if (!javascript) throw new Error('StopIteration');
-      const jsOut = javascript.output ?? '';
-      const skipped = jsOut.split('\n').filter(l => l.startsWith('SKIPPED ') && l.length > 8).map(l => l.slice(8));
-      const kernel = 'core/step-assembly-kernel.test.ts';
-      const receipt = {
-        format: 'monolith-studio-checks-v1', startedAt, finishedAt: isoformat(runtime().utcNow()), mode: full ? 'full' : selection ? 'affected' : 'quick',
-        ok: results.every(r => r.ok) && !evidenceErrors.length, sourceAtStart: sourceBefore, sourceAtEnd: sourceAfter, sourceStable: jsonEquals(sourceBefore, sourceAfter),
-        checks: results, package: artifact, browser: browserJourney, evidenceErrors,
-        coverage: {
-          browserJourney: !full ? 'not-run' : isFilled(browserJourney) && isFilled(receiptField(browserJourney, 'ok')) && !evidenceErrors.length && results.some(r => r.label === 'Generated Builder browser journey' && r.ok) ? 'passed' : 'not-proven',
-          routeReadiness: isFilled(browserJourney) && isFilled(receiptField(browserJourney, 'routes')) ? 'measured' : 'not-run',
-          stepKernelExecution: javascript.ok && jsOut.includes(`# ${kernel}`) && !skipped.includes(kernel) ? 'passed' : 'not-proven',
-          javascriptSkippedFiles: skipped,
-        },
-      };
-      try {
-        fs.mkdirSync(path.dirname(path.resolve(report)), { recursive: true });
-        fs.writeFileSync(report, dumps(receipt, { indent: 2, ensureAscii: false }) + '\n', 'utf8');
-      }
-      catch (error) { evidenceErrors.push(`Cannot write check receipt: ${errorText(error)}`); }
-    }
-    for (const error of evidenceErrors) print(`FAIL: ${error}`);
-    if (selection) {
-      const { selected: count, total } = affectedCounts(selection);
-      print(`\naffected: ${count} of ${total} tests`);
-    }
-    const passed = results.filter(r => r.ok).length;
-    print(`\nBuilder checks: ${passed}/${results.length} passed`);
-    return passed === results.length && !evidenceErrors.length ? 0 : 1;
+    if (selection) print(`\naffected: ${affectedCounts(selection).selected} of ${affectedCounts(selection).total} tests`);
+    const failed = rows.filter(result => !result.ok).map(result => result.label);
+    print(`\nBuilder checks: ${rows.length - failed.length}/${rows.length} passed${failed.length ? `. Failed: ${failed.join(', ')}` : ''}`);
+    return failed.length ? 1 : 0;
   });
 }
 

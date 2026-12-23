@@ -4,355 +4,197 @@ import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import '../server/module_names.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const MODULE_NAMES = pathToFileURL(join(ROOT, 'server', 'module_names.ts')).href;
-
 const TEST_DIRS = ['core', 'builder', 'scripts', 'tests/server', 'tests/pipeline'];
 const TEST_SUFFIXES = ['.test.ts'];
-const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
-const PLUGINS_ENV = 'BUILDER_PLUGINS';
-const STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
-const PROJECT_DOCUMENT = 'project.json';
-const FLAGS = ['--require-step-kernel', '--full'];
-const FILE_LIMIT_SECONDS = 60;
-const IDLE_FLOOR = 0.4;
-const FULL_ONLY_REASON = 'full only';
+const USAGE = 'Usage: node scripts/run_js_tests.ts [--require-step-kernel] [--full] [--jobs=N] [--files-from LIST] [--file-limit=SECONDS] [--idle-floor=SHARE] [--projects DIR]... [--tests DIR]... [--site PROFILE] [TEST FILE]...';
+const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS', PLUGINS_ENV = 'BUILDER_PLUGINS', STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
 const KERNEL = 'core/step-assembly-kernel.test.ts';
-const LONGER: Record<string, { seconds: number; why: string }> = {
+const OUTSIDE_INPUT = /: (?:needs the released project data of |no standard components catalogue: )/;
+const TIMES = join(ROOT, 'node_modules', '.cache', 'run_js_tests.json');
+interface Limits { longer?: Record<string, { seconds: number; why: string }>; alone?: Record<string, string> }
+const LONGER: NonNullable<Limits['longer']> = {
   'tests/server/joins_lean_history.test.ts': { seconds: 120, why: 'one case writes 80 revisions of a 45 MB graph, each synced to disk' },
   'tests/server/studio_import_promotion_geometry.test.ts': { seconds: 120, why: 'every case runs a real fixture import and promotion end to end' },
   'tests/pipeline/builder_progress_switch.test.ts': { seconds: 120, why: 'three walks through the served Builder, each building guide progress first' },
 };
-const ALONE: Record<string, string> = {
+const ALONE: NonNullable<Limits['alone']> = {
   'tests/pipeline/builder_journey.test.ts': 'it holds a real browser to waits of a few seconds',
   'tests/pipeline/theme_parity.test.ts': 'it runs three Playwright theme walkthroughs in a real browser',
   'tests/server/joins_preflight.test.ts': 'it times a worker process against a budget in milliseconds',
 };
-const TIMES = join(ROOT, 'node_modules', '.cache', 'run_js_tests.json');
-const OUTSIDE_INPUT = /: (?:needs the released project data of |no standard components catalogue: )/;
 
-export interface ExternalOptions {
-  projects?: readonly string[] | undefined;
-  tests?: readonly string[] | undefined;
-  site?: string | null | undefined
-}
+export const EXTERNAL_OPTIONS = {
+  projects: { type: 'string', multiple: true }, tests: { type: 'string', multiple: true }, plugins: { type: 'string', multiple: true }, site: { type: 'string' },
+} as const;
+export interface ExternalOptions { projects?: readonly string[] | undefined; tests?: readonly string[] | undefined; site?: string | null | undefined }
 
-export function parseExternalArgs(argv: readonly string[]): { projects: string[]; tests: string[]; plugins: string[]; site: string | null; rest: string[] } {
-  const projects: string[] = [];
-  const tests: string[] = [];
-  const plugins: string[] = [];
-  const rest: string[] = [];
-  let site: string | null = null;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
-    const take = (flag: string): string | null => arg === flag && i + 1 < argv.length ? argv[++i] as string : arg.startsWith(`${flag}=`) ? arg.slice(flag.length + 1) : null;
-    const project = take('--projects');
-    const testDir = project === null ? take('--tests') : null;
-    const pluginDir = project === null && testDir === null ? take('--plugins') : null;
-    const siteArg = project === null && testDir === null && pluginDir === null ? take('--site') : null;
-    if (project !== null) projects.push(project);
-    else if (testDir !== null) tests.push(testDir);
-    else if (pluginDir !== null) plugins.push(pluginDir);
-    else if (siteArg !== null) site = siteArg;
-    else rest.push(arg);
-  }
-  return { projects, tests, plugins, site, rest };
-}
-
-const isDir = (folder: string): boolean => {
-  try {
-    return statSync(folder).isDirectory();
-  } catch {
-    return false;
-  }
-};
-const uniqueResolved = (folders: Iterable<string>): string[] => [...new Set([...folders].map(f => resolve(f)))];
-const expandProjectFolders = (roots: readonly string[]): string[] => uniqueResolved(roots.flatMap(root =>
-  !isDir(root) ? [] : existsSync(join(root, PROJECT_DOCUMENT)) ? [root] : readdirSync(root).sort().map(n => join(root, n)).filter(c => existsSync(join(c, PROJECT_DOCUMENT)))));
-
-function siteProjectFolders(file: string): string[] {
-  const abs = resolve(file);
-  if (!existsSync(abs) || !statSync(abs).isFile()) return [];
-  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-  const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['projects']) ? (doc as Record<string, unknown>)['projects'] as unknown[] : [];
-  return listed.flatMap(e => typeof e === 'object' && e !== null && !Array.isArray(e) && typeof (e as Record<string, unknown>)['path'] === 'string'
-    ? [resolve(dirname(abs), (e as Record<string, unknown>)['path'] as string)] : []).filter(f => existsSync(join(f, PROJECT_DOCUMENT)));
-}
-
-function sitePluginFolders(file: string): string[] {
-  const abs = resolve(file);
-  if (!existsSync(abs) || !statSync(abs).isFile()) return [];
-  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-  const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['plugins']) ? (doc as Record<string, unknown>)['plugins'] as unknown[] : [];
-  return listed.flatMap(e => typeof e === 'string' && e.trim() ? [resolve(dirname(abs), e)] : []);
-}
-
-function siteStandardComponentsDir(file: string): string | null {
-  const abs = resolve(file);
-  if (!existsSync(abs) || !statSync(abs).isFile()) return null;
-  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-  const raw = typeof doc === 'object' && doc !== null && !Array.isArray(doc) ? (doc as Record<string, unknown>)['standardComponents'] : null;
-  return typeof raw === 'string' && raw.trim() ? resolve(dirname(abs), raw) : null;
-}
-
-export function externalTestDirs(options: ExternalOptions = {}): { projects: string[]; dirs: string[] } {
-  const raw = options.projects?.length ? options.projects.map(e => resolve(e)) : options.site ? siteProjectFolders(options.site)
-    : (process.env[RELEASED_ENV] ?? '').split(delimiter).filter(Boolean).map(e => resolve(ROOT, e));
-  const projects = expandProjectFolders(raw);
-  const dirs = projects.map(f => join(f, 'checks', 'tests')).filter(isDir);
-  for (const folder of options.tests ?? []) {
-    const abs = resolve(folder);
-    if (!isDir(abs)) throw new Error('Not a test folder: ' + folder);
-    dirs.push(abs);
-  }
-  return { projects, dirs: uniqueResolved(dirs) };
-}
-
-export const externalTestFiles = (dirs: readonly string[], suffixes: readonly string[] = TEST_SUFFIXES): string[] =>
-  dirs.flatMap(dir => isDir(dir) ? readdirSync(dir).filter(x => suffixes.some(s => x.endsWith(s))).sort().map(n => join(dir, n)) : []);
-
+const isDir = (folder: string): boolean => statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const isProject = (folder: string): boolean => existsSync(join(folder, 'project.json'));
+const uniqueResolved = (folders: readonly string[]): string[] => [...new Set(folders.map(folder => resolve(folder)))];
 const relativeName = (file: string): string => relative(ROOT, file).replace(/\\/g, '/');
+
+function siteFolders(profile: string | null | undefined): { projects: string[]; plugins: string[]; standardComponents: string | null } {
+  if (!profile || !existsSync(profile)) return { projects: [], plugins: [], standardComponents: null };
+  const doc = JSON.parse(readFileSync(profile, 'utf8')) as { projects?: { path?: string }[]; plugins?: string[]; standardComponents?: string };
+  const beside = (folder: string): string => resolve(dirname(profile), folder);
+  return {
+    projects: (doc.projects ?? []).flatMap(({ path }) => path ? [beside(path)] : []).filter(isProject),
+    plugins: (doc.plugins ?? []).map(beside), standardComponents: doc.standardComponents ? beside(doc.standardComponents) : null,
+  };
+}
+
+export function externalTestDirs({ projects, tests = [], site }: ExternalOptions = {}): { projects: string[]; dirs: string[] } {
+  const roots = projects?.length ? projects : site ? siteFolders(site).projects : (process.env[RELEASED_ENV] ?? '').split(delimiter).filter(Boolean).map(folder => resolve(ROOT, folder));
+  const folders = uniqueResolved(roots.flatMap(root => !isDir(root) ? [] : isProject(root) ? [root] : readdirSync(root).sort().map(name => join(root, name)).filter(isProject)));
+  for (const folder of tests) if (!isDir(folder)) throw new Error('Not a test folder: ' + folder);
+  return { projects: folders, dirs: uniqueResolved([...folders.map(folder => join(folder, 'checks', 'tests')).filter(isDir), ...tests]) };
+}
+export const externalTestFiles = (dirs: readonly string[], suffixes: readonly string[] = TEST_SUFFIXES): string[] =>
+  dirs.filter(isDir).flatMap(dir => readdirSync(dir).filter(name => suffixes.some(suffix => name.endsWith(suffix))).sort().map(name => join(dir, name)));
+
+function refuse(message: string, code = 2): never {
+  console.error(message);
+  process.exit(code);
+}
 const clocks = (): [idle: number, all: number] => cpus().reduce<[number, number]>(([idle, all], { times }) => [idle + times.idle, all + times.user + times.nice + times.sys + times.idle + times.irq], [0, 0]);
-const idleSince = (before: [idle: number, all: number]): number => {
-  const [idle, all] = clocks();
-  return all > before[1] ? (idle - before[0]) / (all - before[1]) : 1;
+const idleSince = ([idle, all]: [number, number]): number => {
+  const [idleNow, allNow] = clocks();
+  return allNow > all ? (idleNow - idle) / (allNow - all) : 1;
 };
-async function idleCores(): Promise<number> {
-  const b = clocks();
-  await new Promise(r => setTimeout(r, 500));
-  return Math.round(cpus().length * idleSince(b));
+async function freeCores(): Promise<number> {
+  const before = clocks(), cores = availableParallelism();
+  await new Promise(done => setTimeout(done, 500));
+  return Math.max(Math.min(4, cores), Math.min(cores, Math.round(cpus().length * idleSince(before))));
 }
+const lastTimes = (): Record<string, number> => { try { return JSON.parse(readFileSync(TIMES, 'utf8')) as Record<string, number>; } catch { return {}; } };
 
-interface FileResult {
-  tests: number;
-  passed: number;
-  failed: number;
-  skipped: number;
-  skips: string[];
-  fullOnly: number;
-  seconds: number | null;
-  idle: number;
-  processFailed: boolean
-}
-interface DirLimits { longer?: Record<string, { seconds: number; why: string }>; alone?: Record<string, string> }
-
-const lastTimes = (): Record<string, number> => {
-  try {
-    const r: unknown = JSON.parse(readFileSync(TIMES, 'utf8'));
-    return typeof r === 'object' && r !== null ? r as Record<string, number> : {};
-  } catch {
-    return {};
+interface Result { rel: string; tests: number; passed: number; failed: number; skips: string[]; fullOnly: number; broken: boolean; seconds: number; idle: number; output: [NodeJS.WriteStream, string][] }
+async function runFile(file: string, argv: string[], limit: number): Promise<Result> {
+  const result: Result = { rel: relativeName(file), tests: 0, passed: 0, failed: 0, skips: [], fullOnly: 0, broken: false, seconds: 0, idle: 1, output: [] };
+  const began = performance.now(), before = clocks(), say = (text: string, stream: NodeJS.WriteStream = process.stdout): void => { result.output.push([stream, text]); };
+  const events = run({ files: [file], cwd: ROOT, concurrency: 1, isolation: 'process', execArgv: ['--import', pathToFileURL(join(ROOT, 'server', 'module_names.ts')).href], argv, timeout: Math.max(limit * 3, 180) * 1000 }) as AsyncIterable<TestEvent>;
+  for await (const { type, data } of events) {
+    if (type === 'test:stdout') say(data.message);
+    else if (type === 'test:stderr') say(data.message, process.stderr);
+    else if (type === 'test:diagnostic' && data.file) say(`  ${data.message}\n`);
+    else if (type === 'test:summary' && data.file === undefined && !data.success) result.broken = true;
+    if (type !== 'test:pass' && type !== 'test:fail' || data.details.type === 'suite') continue;
+    result.tests++;
+    if (type === 'test:fail') {
+      const { error } = data.details, cause = error.cause ?? error;
+      result.failed++;
+      say(`  not ok ${/[\\/]/.test(data.name) && data.name.endsWith('.test.ts') ? relativeName(data.name) : data.name}\n${(cause instanceof Error ? cause.stack ?? cause.message : String(cause)).replace(/^/gm, '    ')}\n`, process.stderr);
+    } else if (data.skip !== undefined && data.skip !== false) {
+      const reason = typeof data.skip === 'string' ? data.skip : 'skipped';
+      result.skips.push(`${data.name}: ${reason}`);
+      if (reason.startsWith('full only')) result.fullOnly++;
+      say(`  skip ${data.name}: ${reason}\n`);
+    } else result.passed++;
   }
-};
-function failureText(error: Error): string {
-  const cause = (error as Error & { cause?: unknown }).cause;
-  return (cause instanceof Error ? cause.stack ?? cause.message : cause === undefined ? error.stack ?? error.message : String(cause)).split('\n').map(l => '    ' + l).join('\n');
+  return Object.assign(result, { seconds: Math.round((performance.now() - began) / 100) / 10, idle: idleSince(before) });
+}
+
+function options() {
+  try {
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+      ...EXTERNAL_OPTIONS, 'require-step-kernel': { type: 'boolean', default: false }, full: { type: 'boolean', default: false }, jobs: { type: 'string' },
+      'files-from': { type: 'string' }, 'file-limit': { type: 'string', default: '60' }, 'idle-floor': { type: 'string', default: '0.4' },
+    } });
+    const jobs = values.jobs === undefined ? null : Number(values.jobs), fileLimit = Number(values['file-limit']), idleFloor = Number(values['idle-floor']);
+    if ((jobs === null || Number.isInteger(jobs) && jobs > 0) && fileLimit > 0 && idleFloor >= 0 && idleFloor <= 1) return { ...values, named: positionals, jobs, fileLimit, idleFloor };
+  } catch {}
+  return refuse(USAGE);
+}
+
+function chosenFiles(dirs: readonly string[], named: readonly string[], list: string | undefined): string[] {
+  const files = externalTestFiles([...TEST_DIRS.map(dir => join(ROOT, dir)), ...dirs]);
+  if (list === undefined && !named.length) return files;
+  const listed = [...named, ...list === undefined ? [] : readFileSync(list, 'utf8').split(/\r?\n/).map(line => line.trim()).filter(Boolean)], found = new Set(files.map(relativeName)), unknown = listed.filter(name => !found.has(name));
+  if (unknown.length || !listed.length) refuse(unknown.length ? 'Not a test file this runner finds: ' + unknown.join(', ') : `The list names no test file: ${list ?? ''}`);
+  return files.filter(file => listed.includes(relativeName(file)));
 }
 
 async function main(): Promise<void> {
-  const parsed = parseExternalArgs(process.argv.slice(2)), argv = parsed.rest;
-  const listAt = argv.indexOf('--files-from');
-  const listFile = listAt >= 0 ? argv[listAt + 1] : undefined;
-  const opt = (prefix: string): string | undefined => argv.filter(a => a.startsWith(prefix)).at(-1);
-  const jobsArg = opt('--jobs=');
-  const limitArg = opt('--file-limit=');
-  const floorArg = opt('--idle-floor=');
-  const fileLimit = limitArg === undefined ? FILE_LIMIT_SECONDS : Number(limitArg.slice('--file-limit='.length));
-  const idleFloor = floorArg === undefined ? IDLE_FLOOR : Number(floorArg.slice('--idle-floor='.length));
-  const cores = availableParallelism();
-  const jobs = jobsArg === undefined ? Math.max(Math.min(4, cores), Math.min(cores, await idleCores())) : Number(jobsArg.slice('--jobs='.length));
-  const flags = argv.filter((a, i) => a !== jobsArg && a !== limitArg && a !== floorArg && (listAt < 0 || (i !== listAt && i !== listAt + 1)));
-  const requireKernel = flags.includes('--require-step-kernel');
-  const full = flags.includes('--full');
-  if (flags.some(a => !FLAGS.includes(a)) || (listAt >= 0 && !listFile) || !Number.isInteger(jobs) || jobs < 1 || !(fileLimit > 0) || !(idleFloor >= 0 && idleFloor <= 1)) {
-    console.error('Usage: node scripts/run_js_tests.ts [--require-step-kernel] [--full] [--jobs=N] [--files-from LIST] [--file-limit=SECONDS] [--idle-floor=SHARE] [--projects DIR]... [--tests DIR]... [--site PROFILE]');
-    process.exit(2);
-  }
-  let external: { projects: string[]; dirs: string[] };
-  try {
-    external = externalTestDirs(parsed);
-  } catch (e) {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exit(2);
-  }
-  if (parsed.projects.length || parsed.site) process.env[RELEASED_ENV] = external.projects.join(delimiter);
-  const resolvedPlugins = parsed.plugins.length ? parsed.plugins.map(e => resolve(e)) : parsed.site ? sitePluginFolders(parsed.site) : [];
-  if (resolvedPlugins.length && (parsed.plugins.length || !process.env[PLUGINS_ENV])) process.env[PLUGINS_ENV] = uniqueResolved(resolvedPlugins).join(delimiter);
-  const siteStandard = parsed.site ? siteStandardComponentsDir(parsed.site) : null;
-  if (siteStandard && !process.env[STANDARD_COMPONENTS_ENV]) process.env[STANDARD_COMPONENTS_ENV] = siteStandard;
+  const asked = options(), site = siteFolders(asked.site), kernel = asked['require-step-kernel'];
+  let external: ReturnType<typeof externalTestDirs>;
+  try { external = externalTestDirs(asked); } catch (error) { refuse(error instanceof Error ? error.message : String(error)); }
+  if (asked.projects?.length || asked.site) process.env[RELEASED_ENV] = external.projects.join(delimiter);
+  const plugins = asked.plugins ?? (process.env[PLUGINS_ENV] ? [] : site.plugins);
+  if (plugins.length) process.env[PLUGINS_ENV] = uniqueResolved(plugins).join(delimiter);
+  if (site.standardComponents) process.env[STANDARD_COMPONENTS_ENV] ||= site.standardComponents;
 
-  const longer: Record<string, { seconds: number; why: string }> = { ...LONGER };
-  const aloneMap: Record<string, string> = { ...ALONE };
-  for (const dir of external.dirs) {
-    const cfgPath = join(dir, 'runner.json');
-    if (!existsSync(cfgPath)) continue;
-    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8')) as DirLimits;
-    for (const [n, e] of Object.entries(cfg.longer ?? {})) longer[relativeName(join(dir, n))] = e;
-    for (const [n, why] of Object.entries(cfg.alone ?? {})) aloneMap[relativeName(join(dir, n))] = why;
+  const longer = { ...LONGER }, alone = { ...ALONE };
+  for (const file of external.dirs.map(dir => join(dir, 'runner.json')).filter(file => existsSync(file))) {
+    const limits = JSON.parse(readFileSync(file, 'utf8')) as Limits, named = (name: string): string => relativeName(join(dirname(file), name));
+    for (const [name, entry] of Object.entries(limits.longer ?? {})) longer[named(name)] = entry;
+    for (const [name, why] of Object.entries(limits.alone ?? {})) alone[named(name)] = why;
   }
+  const files = chosenFiles(external.dirs, asked.named, asked['files-from']), jobs = asked.jobs ?? await freeCores(), times = lastTimes();
+  if (kernel && !files.some(file => relativeName(file) === KERNEL)) refuse('FAILED core/step-assembly-kernel.test (required test missing)', 1);
 
-  let files = externalTestFiles([...TEST_DIRS.map(d => join(ROOT, d)), ...external.dirs], TEST_SUFFIXES);
-  if (listFile !== undefined) {
-    const listed = readFileSync(listFile, 'utf8').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    const found = new Set(files.map(relativeName));
-    const unknown = listed.filter(n => !found.has(n));
-    if (unknown.length || !listed.length) {
-      console.error(unknown.length ? 'Not a test file this runner finds: ' + unknown.join(', ') : 'The list names no test file: ' + listFile);
-      process.exit(2);
-    }
-    files = files.filter(f => listed.includes(relativeName(f)));
-  }
-  if (requireKernel && !files.some(f => relativeName(f) === KERNEL)) {
-    console.error('FAILED core/step-assembly-kernel.test (required test missing)');
-    process.exit(1);
-  }
-
-  const results = new Map<string, FileResult>(files.map(f => [relativeName(f), { tests: 0, passed: 0, failed: 0, skipped: 0, skips: [], fullOnly: 0, seconds: null, idle: 1, processFailed: false }]));
-  const times = lastTimes();
-  const seconds = (f: string): number => {
-    const k = times[relativeName(f)];
-    return typeof k === 'number' ? k : Infinity;
-  };
-  const alone = jobs === 1 ? [] : files.filter(f => Object.hasOwn(aloneMap, relativeName(f)));
-  const ordered = jobs === 1 ? files : [...files.filter(f => !alone.includes(f)).map((file, index) => ({ file, index })).sort((a, b) => (seconds(b.file) - seconds(a.file)) || a.index - b.index).map(e => e.file), ...alone];
-  const testName = (n: string): string => /[\\/]/.test(n) && n.endsWith('.test.ts') ? relativeName(n) : n;
+  const seconds = (file: string): number => times[relativeName(file)] ?? Infinity, last = (file: string): number => jobs > 1 && relativeName(file) in alone ? 1 : 0;
+  const ordered = jobs === 1 ? files : [...files].sort((a, b) => last(a) - last(b) || (seconds(a) === seconds(b) ? 0 : seconds(b) - seconds(a)));
+  const beside = ordered.filter(file => !last(file)).length, limitOf = (rel: string): number => longer[rel]?.seconds ?? asked.fileLimit;
 
   delete process.env['NODE_TEST_CONTEXT'];
-  const runMarks = mkdtempSync(join(tmpdir(), 'builder-test-revisions-'));
-  const runShared = mkdtempSync(join(tmpdir(), 'builder-test-shared-'));
-  process.env['MONOLITH_STUDIO_REVISION_DIR'] = runMarks;
-  process.env['STUDIO_TEST_SHARED_DIR'] = runShared;
-  process.once('exit', () => {
-    for (const f of [runMarks, runShared]) try {
-      rmSync(f, { recursive: true, force: true });
-    } catch {}
-  });
-
-  const blocks = ordered.map(f => ({ rel: relativeName(f), waiting: [] as Array<[NodeJS.WriteStream, string]>, ended: false }));
-  let printing = 0, headed = -1;
-  function print(index: number, stream: NodeJS.WriteStream, text: string): void {
-    blocks[index]?.waiting.push([stream, text]);
-    for (let blk = blocks[printing]; blk !== undefined; blk = blocks[++printing]) {
-      if (headed < printing) {
-        headed = printing;
-        console.log('\n# ' + blk.rel);
-      }
-      for (const [to, written] of blk.waiting.splice(0)) to.write(written);
-      if (!blk.ended) break;
-    }
+  for (const [name, prefix] of [['MONOLITH_STUDIO_REVISION_DIR', 'builder-test-revisions-'], ['STUDIO_TEST_SHARED_DIR', 'builder-test-shared-']] as const) {
+    const folder = process.env[name] = mkdtempSync(join(tmpdir(), prefix));
+    process.once('exit', () => { try { rmSync(folder, { recursive: true, force: true }); } catch {} });
   }
-
-  function report(event: TestEvent, index: number, result: FileResult): void {
-    if (event.type === 'test:stdout') print(index, process.stdout, event.data.message);
-    else if (event.type === 'test:stderr') print(index, process.stderr, event.data.message);
-    else if (event.type === 'test:diagnostic' && event.data.file) print(index, process.stdout, '  ' + event.data.message + '\n');
-    else if (event.type === 'test:summary' && event.data.file === undefined && !event.data.success) result.processFailed = true;
-    else if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details.type !== 'suite') {
-      result.tests++;
-      if (event.type === 'test:fail') {
-        result.failed++;
-        print(index, process.stderr, '  not ok ' + testName(event.data.name) + '\n' + failureText(event.data.details.error) + '\n');
-      }
-      else if (event.data.skip !== undefined && event.data.skip !== false) {
-        const reason = typeof event.data.skip === 'string' ? event.data.skip : 'skipped';
-        result.skipped++;
-        result.skips.push(event.data.name + ': ' + reason);
-        if (reason.startsWith(FULL_ONLY_REASON)) result.fullOnly++;
-        print(index, process.stdout, '  skip ' + event.data.name + ': ' + reason + '\n');
-      } else result.passed++;
-    }
-  }
-
-  const began = performance.now();
-  const testArgv = [...(requireKernel ? ['--require-step-kernel'] : []), ...(full ? ['--full'] : [])];
-  const execArgv = ['--import', MODULE_NAMES];
-  const limitOf = (rel: string): number => longer[rel]?.seconds ?? fileLimit;
-  const beside = ordered.length - alone.length;
   process.setMaxListeners(process.getMaxListeners() + jobs);
-  let next = 0;
-  async function runFiles(until: number): Promise<void> {
-    for (let i = next++; i < until; i = next++) {
-      const file = ordered[i] as string;
-      const blk = blocks[i] as typeof blocks[number];
-      const result = results.get(blk.rel) as FileResult;
-      if (i >= beside) print(i, process.stdout, '  runs alone: ' + (aloneMap[blk.rel] ?? '') + '\n');
-      const started = performance.now();
-      const clocksBefore = clocks();
-      const timeout = Math.max(limitOf(blk.rel) * 3, 180) * 1000;
-      for await (const event of run({ files: [file], cwd: ROOT, concurrency: 1, isolation: 'process', execArgv, argv: testArgv, timeout }) as AsyncIterable<TestEvent>) report(event, i, result);
-      result.seconds = Math.round((performance.now() - started) / 100) / 10;
-      result.idle = idleSince(clocksBefore);
-      blk.ended = true;
-      print(i, process.stdout, '');
+  const began = performance.now(), argv = [...(kernel ? ['--require-step-kernel'] : []), ...(asked.full ? ['--full'] : [])];
+  const results: Result[] = [];
+  let next = 0, printed = 0;
+  const work = async (until: number): Promise<void> => {
+    for (let at = next++; at < until; at = next++) {
+      const file = ordered[at] as string;
+      results[at] = await runFile(file, argv, limitOf(relativeName(file)));
+      for (let result = results[printed]; result; result = results[++printed]) {
+        console.log(`\n# ${result.rel}${printed >= beside ? `\n  runs alone: ${alone[result.rel] ?? ''}` : ''}`);
+        for (const [stream, text] of result.output) stream.write(text);
+      }
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(jobs, beside) }, () => runFiles(beside)));
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, beside) }, () => work(beside)));
   next = beside;
-  await runFiles(ordered.length);
+  await work(ordered.length);
 
-  const failedFiles = new Set<string>(), partialSkips: string[] = [];
-  let skipped = 0;
-  let tests = 0;
-  let testsPassed = 0;
-  let testsFailed = 0;
-  let testsSkipped = 0;
-  let fullOnly = 0;
-  for (const [rel, r] of results) {
-    tests += r.tests;
-    testsPassed += r.passed;
-    testsFailed += r.failed;
-    testsSkipped += r.skipped;
-    fullOnly += r.fullOnly;
-    const kernelUnproven = requireKernel && rel === KERNEL && (r.passed === 0 || r.skips.some(s => !OUTSIDE_INPUT.test(s)));
-    if (r.failed > 0 || r.tests === 0 || r.processFailed || kernelUnproven) {
-      failedFiles.add(rel);
-      console.error('FAILED ' + rel + ' (' + (r.failed > 0 ? r.failed + ' failed' : r.tests === 0 ? 'no test result' : r.processFailed ? 'its run failed' : 'skipped, the kernel is required') + ')');
-    } else if (r.passed === 0) {
-      skipped++;
-      console.log('SKIPPED ' + rel);
-      for (const s of r.skips) console.log('  ' + s);
-    }
-    else if (r.skipped > 0) for (const s of r.skips) partialSkips.push(rel + ' > ' + s);
+  const failed = new Set<string>(), fail = (rel: string, why: string): void => {
+    failed.add(rel);
+    console.error(`FAILED ${rel} (${why})`);
+  };
+  for (const { rel, tests, failed: failures, broken, passed, skips } of results) {
+    if (failures) fail(rel, failures + ' failed');
+    else if (!tests) fail(rel, 'no test result');
+    else if (broken) fail(rel, 'its run failed');
+    else if (kernel && rel === KERNEL && (!passed || skips.some(skip => !OUTSIDE_INPUT.test(skip)))) fail(rel, 'skipped, the kernel is required');
+    else if (skips.length) console.log([passed ? `Skipped tests of ${rel}:` : `SKIPPED ${rel}`, ...skips].join('\n  '));
   }
-  if (partialSkips.length) {
-    console.log('Skipped tests in passing files:');
-    for (const s of partialSkips) console.log('  ' + s);
+  const slowest = [...results].sort((a, b) => b.seconds - a.seconds), percent = (share: number): string => Math.round(share * 100) + '%';
+  if (results.length > 1) {
+    console.log(`\n${files.length} files, ${Math.min(jobs, files.length)} at a time${beside < files.length ? `, then ${files.length - beside} alone` : ''}: ${Math.round((performance.now() - began) / 1000)} s. Slowest (s, processors idle while it ran):`);
+    for (const { rel, seconds: took, idle } of slowest.slice(0, 10)) console.log(`  ${took.toFixed(1).padStart(7)}  ${percent(idle).padStart(4)}  ${rel}`);
   }
+  for (const { rel, seconds: took, idle } of slowest.filter(result => result.seconds > limitOf(result.rel))) {
+    const own = longer[rel], over = `took ${took} s, over ${own ? `its own ${own.seconds} s limit (${own.why})` : `the ${asked.fileLimit} s limit for a test file`}, with ${percent(idle)} of the processors idle`;
+    if (idle >= asked.idleFloor) fail(rel, over);
+    else console.log(`OVER THE LIMIT, not judged: ${rel} ${over}, under the ${percent(asked.idleFloor)} a judged time needs`);
+  }
+  if (existsSync(dirname(dirname(TIMES)))) try {
+    mkdirSync(dirname(TIMES), { recursive: true });
+    writeFileSync(`${TIMES}.${process.pid}`, JSON.stringify({ ...lastTimes(), ...Object.fromEntries(results.map(({ rel, seconds: took }) => [rel, took])) }, null, 1) + '\n');
+    renameSync(`${TIMES}.${process.pid}`, TIMES);
+  } catch {}
 
-  const timed = [...results].flatMap(([rel, r]) => r.seconds === null ? [] : [{ rel, seconds: r.seconds, idle: r.idle }]).sort((a, b) => b.seconds - a.seconds);
-  const percent = (share: number): string => Math.round(share * 100) + '%';
-  if (timed.length > 1) {
-    console.log('\n' + files.length + ' files, ' + Math.min(jobs, files.length) + ' at a time' + (alone.length ? ', then ' + alone.length + ' alone' : '') + ': ' + Math.round((performance.now() - began) / 1000) + ' s. Slowest (s, processors idle while it ran):');
-    for (const { rel, seconds: took, idle } of timed.slice(0, 10)) console.log('  ' + took.toFixed(1).padStart(7) + '  ' + percent(idle).padStart(4) + '  ' + rel);
-  }
-  for (const { rel, seconds: took, idle } of timed.filter(e => e.seconds > limitOf(e.rel))) {
-    const was = typeof times[rel] === 'number' ? ', ' + times[rel] + ' s in the run before' : '';
-    const own = longer[rel];
-    const limit = own ? 'its own ' + own.seconds + ' s limit (' + own.why + ')' : 'the ' + fileLimit + ' s limit for a test file';
-    if (idle >= idleFloor) {
-      failedFiles.add(rel);
-      console.error('FAILED ' + rel + ' (took ' + took + ' s, over ' + limit + ', with ' + percent(idle) + ' of the processors idle' + was + ')');
-    }
-    else console.log('OVER THE LIMIT, not judged: ' + rel + ' took ' + took + ' s, over ' + limit + ', with ' + percent(idle) + ' of the processors idle, under the ' + percent(idleFloor) + ' a judged time needs' + was);
-  }
-  if (existsSync(dirname(dirname(TIMES)))) {
-    try {
-      mkdirSync(dirname(TIMES), { recursive: true });
-      const tmp = TIMES + '.' + process.pid;
-      writeFileSync(tmp, JSON.stringify({ ...lastTimes(), ...Object.fromEntries(timed.map(e => [e.rel, e.seconds])) }, null, 1) + '\n');
-      renameSync(tmp, TIMES);
-    } catch {}
-  }
-
-  console.log('\nJS tests: ' + files.length + ' files, ' + tests + ' tests: ' + testsPassed + ' passed, ' + testsFailed + ' failed, ' + testsSkipped + ' skipped');
-  if (failedFiles.size) {
-    console.error('JS tests failed: ' + failedFiles.size + ' of ' + files.length);
-    process.exit(1);
-  }
-  if (fullOnly) console.log('FULL ONLY, not run: ' + fullOnly + ' case(s) left to node scripts/run_js_tests.ts --full');
-  console.log('JS tests passed: ' + (files.length - skipped) + ' files' + (skipped ? ', skipped: ' + skipped : '') + (fullOnly ? ', full-only cases not run: ' + fullOnly : ''));
+  const total = (count: (result: Result) => number): number => results.reduce((sum, result) => sum + count(result), 0);
+  const fullOnly = total(result => result.fullOnly), skipped = results.filter(result => !result.passed && !failed.has(result.rel)).length;
+  console.log(`\nJS tests: ${files.length} files, ${total(result => result.tests)} tests: ${total(result => result.passed)} passed, ${total(result => result.failed)} failed, ${total(result => result.skips.length)} skipped`);
+  if (failed.size) refuse(`JS tests failed: ${failed.size} of ${files.length}`, 1);
+  console.log(`JS tests passed: ${files.length - skipped} files${skipped ? `, skipped: ${skipped}` : ''}${fullOnly ? `. FULL ONLY, not run: ${fullOnly} case(s) left to node scripts/run_js_tests.ts --full` : ''}`);
 }
 
 if (import.meta.filename === resolve(process.argv[1] ?? '')) await main();

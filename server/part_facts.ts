@@ -3,7 +3,7 @@ import path from 'node:path';
 import { InputError } from './errors.ts';
 import { isFilled, storedText } from './json_value.ts';
 import { JsonFloat, dumps, parseBytes, type JsonValue } from './storage_json.ts';
-import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, headDirection, isBoreSeatedComponent, isDirectionalComponent, isFastenerComponent, isTNutComponent, leadingRadius, loadGeometryCatalog, screwAxisCandidate, screwAxisEntry, trailingEnd, type GeometryCatalog, type LocalMesh } from './studio_geometry_meshes.ts';
+import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, headDirection, isBoreSeatedComponent, isDirectionalComponent, isFastenerComponent, isTNutComponent, leadingRadius, screwAxisCandidate, screwAxisEntry, trailingEnd, type GeometryCatalog, type LocalMesh } from './studio_geometry_meshes.ts';
 import { datasetDocument } from './dataset_documents.ts';
 
 export const ASSEMBLY_FACTS_FORMAT = 'monolith-assembly-facts-v1';
@@ -101,8 +101,8 @@ export interface WrittenPartFacts {
   directionalWithTrailing: number
 }
 
-function writeLoadedPartFacts(catalog: LoadedPartCatalog, options: { dataset: string; factsDir: string; existingFactsFile?: string }): WrittenPartFacts {
-  const factsFile = path.join(options.factsDir, 'facts.json');
+export function writeCatalogPartFacts(source: Pick<GeometryCatalog, 'entries' | 'parts'>, options: { dataset: string; factsDir: string; existingFactsFile?: string }): WrittenPartFacts {
+  const catalog = catalogParts(source), factsFile = path.join(options.factsDir, 'facts.json');
   const directionalFile = path.join(options.factsDir, 'directional.json');
   const priorFile = options.existingFactsFile ?? factsFile;
   let existing: unknown = null;
@@ -119,11 +119,6 @@ function writeLoadedPartFacts(catalog: LoadedPartCatalog, options: { dataset: st
   fs.writeFileSync(directionalFile, JSON.stringify(directional.doc, null, 2) + '\n');
   return { factsFile, directionalFile, fasteners: facts.fasteners, directional: directional.count, directionalWithTrailing: directional.withTrailing };
 }
-
-export const writeCatalogPartFacts = (catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, options: { dataset: string; factsDir: string; existingFactsFile?: string }): WrittenPartFacts =>
-  writeLoadedPartFacts(catalogParts(catalog), options);
-export const writeProjectPartFacts = (options: { dataset: string; modelDir: string; factsDir: string }): WrittenPartFacts =>
-  writeLoadedPartFacts(catalogParts(loadGeometryCatalog(path.join(options.modelDir, 'manifest.json'), path.join(options.modelDir, 'shared.glb'), path.join(options.modelDir, 'derived', 'bbox_index.json'))), options);
 
 export const DEFLECTION_FORMAT = 'monolith-part-deflection-v1', DEFLECTION_FILE = 'part_deflection.json';
 export type Deflection = 'flexure' | 'spring';

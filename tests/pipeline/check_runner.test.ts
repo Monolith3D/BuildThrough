@@ -1,4 +1,4 @@
-// The rows of scripts/check.ts, the order they run in, the receipt it writes and the lint ratchet.
+// The rows of scripts/check.ts, the test runner and the lint ratchet.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,15 +10,6 @@ import * as check from '../../scripts/check.ts';
 import { configureProjects, projectsRoots } from '../../server/project_files.ts';
 
 const BUILDER = path.resolve(import.meta.dirname, '..', '..');
-
-function browserReceipt(options: { ok?: boolean; manifest?: string } = {}): Record<string, unknown> {
-  return {
-    format: 'monolith-builder-journey-v1', ok: options.ok ?? true, manifestSha256: options.manifest ?? 'b'.repeat(64),
-    routes: ['project', 'Configure', 'Download', 'assembly', 'direct assembly link', 'Printed BOM', 'Sheet metal BOM']
-      .map(name => ({ name, durationMs: 10 })),
-    download: { sha256: 'c'.repeat(64) },
-  };
-}
 
 function withTemp<T>(prefix: string, action: (root: string) => Promise<T>): Promise<T> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -60,12 +51,6 @@ async function runMode(mode: string): Promise<[number, string[][]]> {
   const commands: string[][] = [];
   const capture = (label: string, command: string[]): check.CheckRow => {
     commands.push(command);
-    if (command.includes('pipeline/package_builder_deploy.ts') && command.includes('--report')) {
-      fs.writeFileSync(argument(command, '--report'), JSON.stringify({ verification: { ok: true }, artifact: { manifestSha256: 'b'.repeat(64) } }));
-    }
-    if (command.includes('scripts/check-builder-journey.ts')) {
-      fs.writeFileSync(argument(command, '--report'), JSON.stringify(browserReceipt()));
-    }
     // ESLint finds nothing: an empty report, and the exit code a clean run gives.
     if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
     return { label, command, ok: true, returnCode: 0, output: '' };
@@ -193,124 +178,7 @@ test('the JS runner fails a file over its time limit when the processors were id
   }
 });
 
-interface ReportOptions {
-  mode?: string;
-  package?: boolean;
-  changed?: boolean;
-  browserReport?: boolean;
-  browserOk?: boolean;
-  browserManifest?: string;
-  browserExit?: boolean;
-  browserPatch?: Record<string, unknown> | null;
-}
-
-/** The receipt keys these tests read. */
-interface Receipt {
-  ok: boolean; sourceStable: boolean;
-  sourceAtStart: { commit: string };
-  package: { artifact: { manifestSha256: string } };
-  browser: { manifestSha256: string };
-  coverage: {
-    stepKernelExecution: string; browserJourney: string; routeReadiness: string;
-    javascriptSkippedFiles: string[];
-  };
-}
-
-async function reportRun(root: string, options: ReportOptions = {}): Promise<[number, Receipt]> {
-  const mode = options.mode ?? '--full';
-  const report = path.join(root, 'checks.json');
-  const source: check.SourceIdentity = { commit: 'a'.repeat(40), clean: true, statusSha256: '', diffSha256: '', untracked: [] };
-  const identities = [source, options.changed ? { ...source, clean: false } : source];
-  const capture = (label: string, command: string[]): check.CheckRow => {
-    let output = '';
-    if (command.includes('scripts/run_js_tests.ts')) {
-      output = '# core/step-assembly-kernel.test.ts\n';
-      if (mode === '--quick') output += 'SKIPPED core/step-assembly-kernel.test.ts\n';
-    }
-    if (command.includes('pipeline/package_builder_deploy.ts') && (options.package ?? true)) {
-      fs.writeFileSync(argument(command, '--report'), JSON.stringify({ verification: { ok: true }, artifact: { manifestSha256: 'b'.repeat(64) } }));
-    }
-    if (command.includes('scripts/check-builder-journey.ts') && (options.browserReport ?? true)) {
-      const browser = browserReceipt({ ok: options.browserOk ?? true, manifest: options.browserManifest ?? 'b'.repeat(64) });
-      Object.assign(browser, options.browserPatch ?? {});
-      fs.writeFileSync(argument(command, '--report'), JSON.stringify(browser));
-    }
-    if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
-    const ok = command.includes('scripts/check-builder-journey.ts') ? options.browserExit ?? true : true;
-    return { label, command, output, ok, returnCode: ok ? 0 : 1 };
-  };
-  const status = await withFixtureProject(() => withHooks({
-    run: capture,
-    httpSmoke: async () => true,
-    sourceIdentity: async () => identities.shift() ?? source,
-  }, () => check.main([mode, '--node', 'fixture-node', '--report', report])));
-  return [status, JSON.parse(fs.readFileSync(report, 'utf8')) as Receipt];
-}
-
-test('the full receipt binds source, artifact and actual coverage', () => withTemp('builder-check-receipt-', async root => {
-  const [status, receipt] = await reportRun(root);
-  assert.equal(status, 0);
-  assert.ok(receipt['ok'] && receipt['sourceStable']);
-  assert.equal(receipt['sourceAtStart'].commit, 'a'.repeat(40));
-  assert.equal(receipt['package'].artifact.manifestSha256, 'b'.repeat(64));
-  const coverage = receipt['coverage'];
-  assert.equal(coverage.stepKernelExecution, 'passed');
-  assert.equal(coverage.browserJourney, 'passed');
-  assert.equal(receipt['browser'].manifestSha256, receipt['package'].artifact.manifestSha256);
-  assert.equal(coverage.routeReadiness, 'measured');
-}));
-
-test('the quick receipt does not promote skipped capabilities', () => withTemp('builder-check-quick-', async root => {
-  const [status, receipt] = await reportRun(root, { mode: '--quick' });
-  assert.equal(status, 0);
-  assert.equal(receipt['coverage'].stepKernelExecution, 'not-proven');
-  assert.deepEqual(receipt['coverage'].javascriptSkippedFiles, ['core/step-assembly-kernel.test.ts']);
-}));
-
-test('missing evidence, source drift and test failures fail the receipt', async () => {
-  const cases: ReportOptions[] = [
-    { package: false }, { changed: true },
-    { browserReport: false }, { browserOk: false }, { browserManifest: 'd'.repeat(64) },
-    { browserExit: false }, { browserPatch: { routes: [] } }, { browserPatch: { download: {} } },
-  ];
-  for (const options of cases) {
-    await withTemp('builder-check-fail-', async root => {
-      const [status, receipt] = await reportRun(root, options);
-      assert.equal(status, 1, JSON.stringify(options));
-      assert.equal(receipt['ok'], false, JSON.stringify(options));
-      if (Object.keys(options).some(key => key.startsWith('browser'))) {
-        assert.equal(receipt['coverage'].browserJourney, 'not-proven', JSON.stringify(options));
-      }
-    });
-  }
-});
-
-test('source identity distinguishes dirty bytes at the same commit', () => withTemp('builder-check-identity-', async root => {
-  const git = (...args: string[]): void => {
-    assert.equal(spawnSync('git', ['-C', root, ...args]).status, 0, args.join(' '));
-  };
-  git('init');
-  const source = path.join(root, 'source.txt');
-  fs.writeFileSync(source, 'baseline');
-  git('add', 'source.txt');
-  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture');
-  const clean = await check.sourceIdentity(root);
-  assert.ok(clean.clean);
-  fs.writeFileSync(source, 'first edit');
-  const first = await check.sourceIdentity(root);
-  fs.writeFileSync(source, 'second edit');
-  const second = await check.sourceIdentity(root);
-  assert.equal(first.commit, second.commit);
-  assert.equal(first.statusSha256, second.statusSha256);
-  assert.notEqual(first.diffSha256, second.diffSha256);
-  const extra = path.join(root, 'extra.txt');
-  fs.writeFileSync(extra, 'new');
-  const untracked = await check.sourceIdentity(root);
-  fs.writeFileSync(extra, 'changed');
-  assert.notDeepEqual(untracked.untracked, (await check.sourceIdentity(root)).untracked);
-}));
-
-test('a command launch failure is preserved as failed evidence', async () => {
+test('a command that does not start is a failed row that says so', async () => {
   const result = await withHooks({}, async () => check.run('fixture', ['builder-check-missing-runtime-executable']));
   assert.equal(result.ok, false);
   assert.equal(result.returnCode, -1);
@@ -336,7 +204,7 @@ async function lintRun(root: string, report: unknown, exit: number, baseline: ch
     if (report !== undefined) fs.writeFileSync(argument(command, '--output-file'), JSON.stringify(report));
     return { label, command, ok: exit === 0, returnCode: exit, output: '' };
   };
-  return withHooks({ run: capture }, async () => check.lintCheck('fixture-node', path.join(root, 'eslint.json'), baselineFile));
+  return withHooks({ run: capture }, async () => check.lintCheck('fixture-node', baselineFile));
 }
 
 test('the lint ratchet counts errors per file and rule, relative to the checkout', () => {
@@ -386,23 +254,22 @@ test('the lint baseline only comes down, and is written sorted', () => withTemp(
   assert.ok(text.endsWith('}\n') && !text.endsWith('\n\n'), 'one LF');
   const file = path.join(root, 'baseline.json');
   fs.writeFileSync(file, check.lintBaselineText(baseline));
-  const lower = (report: unknown): Promise<number> => withHooks({
+  const lower = (report: unknown): Promise<check.CheckRow> => withHooks({
     run: (label: string, command: string[]): check.CheckRow => {
       fs.writeFileSync(argument(command, '--output-file'), JSON.stringify(report));
       return { label, command, ok: false, returnCode: 1, output: '' };
     },
-  }, async () => check.lowerLintBaseline('fixture-node', file));
-  assert.equal(await lower(eslintReport({ 'z.ts': ['r1', 'r1', 'r1', 'r1'] })), 1, 'a count that rose is refused');
+  }, async () => check.lintCheck('fixture-node', file, [], true));
+  assert.equal((await lower(eslintReport({ 'z.ts': ['r1', 'r1', 'r1', 'r1'] }))).ok, false, 'a count that rose is refused');
   assert.equal(fs.readFileSync(file, 'utf8'), check.lintBaselineText(baseline), 'and the file is left alone');
-  assert.equal(await lower(eslintReport({ 'z.ts': ['r1'] })), 0);
-  assert.deepEqual(check.readLintBaseline(file)?.files, { 'z.ts': { r1: 1 } });
+  assert.equal((await lower(eslintReport({ 'z.ts': ['r1'] }))).ok, true);
+  assert.deepEqual(check.readLintBaseline(file), { 'z.ts': { r1: 1 } });
 }));
 
 test('the committed lint baseline is well formed and in its own sorted form', () => {
   const baseline = check.readLintBaseline();
-  assert.ok(baseline, 'scripts/eslint-baseline.json exists');
-  assert.equal(fs.readFileSync(check.LINT_BASELINE, 'utf8'), check.lintBaselineText(baseline.files));
-  for (const name of Object.keys(baseline.files)) assert.ok(fs.existsSync(path.join(BUILDER, name)), name + ' is a file in the checkout');
+  assert.equal(fs.readFileSync(check.LINT_BASELINE, 'utf8'), check.lintBaselineText(baseline));
+  for (const name of Object.keys(baseline)) assert.ok(fs.existsSync(path.join(BUILDER, name)), name + ' is a file in the checkout');
 });
 
 test('the lint ratchet flags an import across scripts/boundaries.json and a string that names a project from BUILDER_PROJECT_NAMES', async () => {
