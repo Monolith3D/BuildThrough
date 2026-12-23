@@ -8,7 +8,7 @@ import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
 import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
-import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, projectionsOverlap, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
+import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
 import { createBeatPlanner, displacedOf, presentOf, sampleOperations, type Operation, type SegmentOf } from './operations.ts';
 import { must, numAt } from '../checked.ts';
@@ -190,9 +190,6 @@ const FASTENER_AXIS_TOL_DEG = 5;
 const COAXIAL_NEAR_MM = 25;
 const COAXIAL_CANDIDATES = 32;
 const COAXIAL_READS = 12;
-const MIN_APPROACH_MM = 12;
-const MAX_APPROACH_MM = 400;
-const CLUSTER_GAP_MM = 2;
 const SIDE_PLANE_MM = 0.1;
 export const STACK_AXIS_TOL_MM = 1.6;
 
@@ -696,23 +693,6 @@ function axisPierces(box: Box, point: Vec3, axis: Vec3, tol: number): boolean {
 }
 
 const angleDeg = (a: Vec3, b: Vec3): number => Math.acos(Math.max(-1, Math.min(1, dot(unit(a), unit(b))))) * 180 / Math.PI;
-
-export function clearingDistance(seat: SeatOf, moving: readonly string[], present: Iterable<string>, d: Vec3): number {
-  const mbox = boxOfIds(seat, moving), [moverLo, moverHi] = extentAlong(mbox, d);
-  const candidates = [...present].flatMap(id => {
-    const at = moving.includes(id) ? undefined : seat(id);
-    if (!at || !projectionsOverlap(mbox, at.box, d, 0.05)) return [];
-    const [lo, hi] = extentAlong(at.box, d);
-    return hi > moverLo + 1e-6 ? [{ lo, hi }] : [];
-  }).sort((a, b) => a.lo - b.lo);
-  let reach = moverHi, travel = 0;
-  for (const c of candidates) {
-    if (c.lo > reach + CLUSTER_GAP_MM + (moverHi - moverLo)) break;
-    travel = Math.max(travel, c.hi - moverLo);
-    reach = Math.max(reach, moverHi + travel);
-  }
-  return Math.min(MAX_APPROACH_MM, Math.max(MIN_APPROACH_MM, travel + Math.min(60, Math.max(10, 0.5 * (moverHi - moverLo)))));
-}
 
 interface At {
   sample: Sample;

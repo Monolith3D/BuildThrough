@@ -644,16 +644,15 @@ test('an engine source change is no change of proof inputs: the checker is named
 
 // ------------------------------------------------------------------ presentation apart from the joins
 
-test('a camera, title or label edit is never an edit to a join: no join changes and no physical identity does', async () => {
+test('a camera, title or label edit is never an edit to a join: no join changes and nothing moves differently', async () => {
   const { project, graph } = bench();
-  const { physicalIdentity } = await import('../../server/joins/geometry.ts');
-  const model = buildModel(project, graph);
-  const ids = model.walk.map(id => physicalIdentity(model, only(model), id, null));
+  const motions = (model: GraphModel): unknown => model.walk.map(id => only(model).operations.get(id));
+  const model = buildModel(project, graph), was = motions(model);
   const presented = structuredClone(graph);
   presented.presentation = { title: 'Corners', steps: { rear: { title: 'Bring in the corners', camera: { view: 'FRONT+TOP', zoom: 1.2 }, labels: { 0: 'Corner' } } } };
   const again = buildModel(project, presented);
   assert.deepEqual(presented.joins, graph.joins);
-  assert.deepEqual(again.walk.map(id => physicalIdentity(again, only(again), id, null)), ids);
+  assert.deepEqual(motions(again), was);
   // Its receipt lists the presentation it changed and no join.
   store.commitGraph('presentation', 0, () => ({ ...structuredClone(graph), dataset: 'presentation' }), { op: 'add', reason: 'first' });
   store.commitGraph('presentation', 1, current => ({ ...structuredClone(current), presentation: presented.presentation }), { op: 'set-camera', reason: 'a camera' });

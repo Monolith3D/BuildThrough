@@ -23,8 +23,9 @@ const { enableBackgroundProof, proofIdle, proofQueue, runProof, scheduleProof } 
 const { loadProject } = await import('../../server/joins/project.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
 const { readGraph } = await import('../../server/joins/store.ts');
-const { testing, proofOf, operationIdentity, identityCounters } = await import('../../server/joins/geometry.ts');
+const { testing, proofOf, operationIdentity } = await import('../../server/joins/geometry.ts');
 const { writeAnswer } = await import('../../server/joins/geometry.ts');
+const { must } = await import('../../server/checked.ts');
 
 type Json = Record<string, any>;
 let rev = 0;
@@ -60,11 +61,9 @@ test('background proof precomputes evidence, and a read shows where each unmeasu
   assert.ok(fixed && fixed.proven === 0, JSON.stringify(read.proof).slice(0, 400));
   const entry = (fixed.joins as Json[]).find(j => j.join === 'install');
   assert.ok(entry && ['unchecked', 'pending'].includes(entry.status) && entry.why, JSON.stringify(entry));
-  // Read again after another check kept an answer: the same model reads the same, and works out no identity again.
-  const computed = identityCounters.computed;
+  // Read again after another check kept an answer: the same model reads the same.
   writeAnswer('enclosure', 'another-check', { status: 'clear', probes: 1, findings: [], seat: [], deflection: [], thread: [], excusedNames: [] });
   assert.deepEqual(((await handle({ op: 'graph', dataset: 'enclosure' })) as Json).proof, read.proof);
-  assert.equal(identityCounters.computed, computed, 'the identities are kept with the checked model');
 });
 
 test('a kept collision reads as the blocker and where, a clear one resting on its seat as proven', async () => {
@@ -81,8 +80,8 @@ test('a kept collision reads as the blocker and where, a clear one resting on it
   const catalogs = (m: Json) => m === sm ? catalog as never : null;
   const blocked = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');
   assert.equal(blocked?.status, 'collision', JSON.stringify(blocked));
-  const { contactIdentity, ...first } = blocked?.collisions?.[0] ?? {};
-  assert.match(contactIdentity ?? '', /^[0-9a-f]{64}$/, 'the contact it reads');
+  const { former, ...first } = must(blocked?.collisions?.[0], 'the collision');
+  assert.deepEqual(former(), []);
   assert.deepEqual(first, { part: project.occ.get(k.movers[0])?.name, blocker: project.occ.get(k.partners[member])?.name, mover: k.movers[0], other: k.partners[member], operation: op.key, operationIdentity: operationIdentity(project, sm as never, catalog as never, op as import('../../server/joins/operations.ts').Operation), phase: piece.phases[0].label, at: 42.5 });
   writeAnswer('enclosure', k.key, { status: 'clear', probes: 1, findings: [], seat: [], deflection: [], thread: [], contact: [{ m: 0, p: member }], excusedNames: [] });
   const proven = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');

@@ -46,14 +46,14 @@ export function parseDirection(value: unknown): Vec3 | null {
   return vec && len(vec) >= 1e-9 ? unit(vec) : null;
 }
 
-export const transformPoint = (m: Mat, p: Vec3): Vec3 => [0, 1, 2].map(i => {
-  const r = at(m, i);
-  return at(r, 0) * p[0] + at(r, 1) * p[1] + at(r, 2) * p[2] + at(r, 3);
-}) as Vec3;
-export const transformDir = (m: Mat, d: Vec3): Vec3 => [0, 1, 2].map(i => {
-  const r = at(m, i);
-  return at(r, 0) * d[0] + at(r, 1) * d[1] + at(r, 2) * d[2];
-}) as Vec3;
+type Row = readonly [number, number, number, number];
+const rowOf = (m: Mat, i: number): Row => at(m, i) as unknown as Row;
+const along = (r: Row, v: Vec3): number => r[0] * v[0] + r[1] * v[1] + r[2] * v[2];
+export const transformPoint = (m: Mat, p: Vec3): Vec3 => {
+  const a = rowOf(m, 0), b = rowOf(m, 1), c = rowOf(m, 2);
+  return [along(a, p) + a[3], along(b, p) + b[3], along(c, p) + c[3]];
+};
+export const transformDir = (m: Mat, d: Vec3): Vec3 => [along(rowOf(m, 0), d), along(rowOf(m, 1), d), along(rowOf(m, 2), d)];
 
 export function turnPoint(p: Vec3, axis: Vec3, origin: Vec3, radians: number): Vec3 {
   const v = sub(p, origin);
@@ -63,15 +63,8 @@ export function turnPoint(p: Vec3, axis: Vec3, origin: Vec3, radians: number): V
   const kd = dot(axis, v);
   return add(origin, [v[0] * c + kv[0] * s + axis[0] * kd * (1 - c), v[1] * c + kv[1] * s + axis[1] * kd * (1 - c), v[2] * c + kv[2] * s + axis[2] * kd * (1 - c)]);
 }
-export const emptyBox = (): Box => ({ min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
-export function growBox(box: Box, p: Vec3): void {
-  for (let i = 0; i < 3; i++) {
-    box.min[i] = Math.min(at(box.min, i), at(p, i));
-    box.max[i] = Math.max(at(box.max, i), at(p, i));
-  }
-}
 export const unionBox = (a: Box, b: Box): Box => ({ min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1]), Math.min(a.min[2], b.min[2])], max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1]), Math.max(a.max[2], b.max[2])] });
-export const boxOf = (boxes: readonly Box[]): Box => boxes.reduce(unionBox, emptyBox());
+export const boxOf = (boxes: readonly Box[]): Box => boxes.reduce(unionBox, { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
 export const boxCenter = (b: Box): Vec3 => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
 export const boxSize = (b: Box): Vec3 => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
 export const boxVolume = (b: Box, minAxis = 0): number => Math.max(minAxis, b.max[0] - b.min[0]) * Math.max(minAxis, b.max[1] - b.min[1]) * Math.max(minAxis, b.max[2] - b.min[2]);
@@ -100,22 +93,18 @@ export function hull2(points: readonly (readonly [number, number])[], eps = 0): 
   return [...chain(pts), ...chain([...pts].reverse())];
 }
 
-export function transformBox(m: Mat, local: Box): Box {
-  const out = emptyBox();
-  for (const c of boxCorners(local)) growBox(out, transformPoint(m, c));
-  return out;
+const least = (b: Box, x: number, y: number, z: number): number => x * (x < 0 ? b.max : b.min)[0] + y * (y < 0 ? b.max : b.min)[1] + z * (z < 0 ? b.max : b.min)[2];
+const most = (b: Box, x: number, y: number, z: number): number => x * (x < 0 ? b.min : b.max)[0] + y * (y < 0 ? b.min : b.max)[1] + z * (z < 0 ? b.min : b.max)[2];
+export const extentAlong = (b: Box, [x, y, z]: Vec3): [number, number] => [least(b, x, y, z), most(b, x, y, z)];
+export function transformBox(m: Mat, b: Box): Box {
+  const r = rowOf(m, 0), s = rowOf(m, 1), t = rowOf(m, 2);
+  return {
+    min: [least(b, r[0], r[1], r[2]) + r[3], least(b, s[0], s[1], s[2]) + s[3], least(b, t[0], t[1], t[2]) + t[3]],
+    max: [most(b, r[0], r[1], r[2]) + r[3], most(b, s[0], s[1], s[2]) + s[3], most(b, t[0], t[1], t[2]) + t[3]],
+  };
 }
-export const boxesOverlap = (a: Box, b: Box, tol = 0): boolean => [0, 1, 2].every(i => at(a.max, i) >= at(b.min, i) - tol && at(b.max, i) >= at(a.min, i) - tol);
-export const boxDistance = (a: Box, b: Box): number => Math.hypot(...[0, 1, 2].map(i => Math.max(0, at(b.min, i) - at(a.max, i), at(a.min, i) - at(b.max, i))));
-export function extentAlong(b: Box, d: Vec3): [number, number] {
-  let lo = Infinity, hi = -Infinity;
-  for (const p of boxCorners(b)) {
-    const s = dot(p, d);
-    lo = Math.min(lo, s);
-    hi = Math.max(hi, s);
-  }
-  return [lo, hi];
-}
+export const boxesOverlap = (a: Box, b: Box, tol = 0): boolean => a.max[0] >= b.min[0] - tol && b.max[0] >= a.min[0] - tol && a.max[1] >= b.min[1] - tol && b.max[1] >= a.min[1] - tol && a.max[2] >= b.min[2] - tol && b.max[2] >= a.min[2] - tol;
+export const boxDistance = (a: Box, b: Box): number => Math.hypot(Math.max(0, b.min[0] - a.max[0], a.min[0] - b.max[0]), Math.max(0, b.min[1] - a.max[1], a.min[1] - b.max[1]), Math.max(0, b.min[2] - a.max[2], a.min[2] - b.max[2]));
 export const projectionsOverlap = (a: Box, b: Box, d: Vec3, tol = 0): boolean => orthoBasis(d).every(axis => {
   const [a0, a1] = extentAlong(a, axis);
   const [b0, b1] = extentAlong(b, axis);

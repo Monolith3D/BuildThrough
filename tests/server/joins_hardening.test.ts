@@ -6,8 +6,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { geometryEngine, withGeometryEngine } from '../../server/joins/engine.ts';
 import type { GeometryEngine, GeometryReadRequest } from '../../server/joins/engine.ts';
-import { geometryRead, testingReads } from '../../server/joins/reads.ts';
-import { emptyGraph } from '../../server/joins/model.ts';
+import { freeDirections, geometryRead, testingReads } from '../../server/joins/reads.ts';
+import { emptyGraph, normalizeJoin, type Join } from '../../server/joins/model.ts';
+import { at, must } from '../../server/checked.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { turnMatrix } from '../../server/joins/working.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
@@ -92,6 +93,27 @@ test('missing CAD candidates in the sweep never report clear: true on obstructio
   assert.equal(typeof plusZ?.['attemptedMm'], 'number', `unproven direction reports attemptedMm: ${JSON.stringify(plusZ)}`);
   assert.ok(Number(plusZ?.['attemptedMm']) > 0, JSON.stringify(plusZ));
   assert.doesNotMatch(String(fd['reading']), /meets undefined/);
+});
+
+test('the brief of a join and free-directions give the same ways out, as far as each other', async () => {
+  const head: Vec3 = [0.5, 0, Math.cos(Math.PI / 6)];
+  const screw: Occurrence = { ...makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), fastener: { axis: head, head: null, inferredHead: head, headFrom: 'its shape' } as unknown as Occurrence['fastener'] };
+  const { project, sample } = syntheticProject([screw, makeBoxOcc('occ_wall', 'Wall', [-5, -5, 40], [5, 5, 50]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
+  const join = (id: string, name: string, base: unknown): Join => must(normalizeJoin({ id, verb: 'join', base, inputs: [{ part: { name }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), id);
+  const graph = { ...emptyGraph(project.dataset), joins: [join('wall', 'Wall', { part: { name: 'Base' } }), join('fit', 'Screw', { result: 'wall' })] }, model = buildModel(project, graph), casts: unknown[] = [];
+  const engine = mockReadsEngine(sample, body => {
+    if ('load' in body) return { ok: true, loaded: ['occ_mover', 'occ_wall', 'occ_base'], placed: {}, boxes: {} };
+    const { paths } = body as unknown as { paths: Vec3[][] };
+    casts.push(paths);
+    return { ok: true, paths: paths.map(([leg]) => ({ hits: leg && leg[2] > 30 && leg[0] === 0 ? { occ_wall: { travel: 30, mover: 'occ_mover', kind: 'hit' } } : {} })), seat: {} };
+  }, 9003);
+  const [brief] = await withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'fit')) as unknown as { directions: Json[]; driverAccess: Json }[];
+  const asked = await withGeometryEngine(engine, () => geometryRead(project, () => model, { op: 'free-directions', config: 'cfg', part: 'occ_mover', at: 'fit' }, {}));
+  assert.ok(brief?.directions.length === 7, JSON.stringify(brief));
+  assert.deepEqual(brief.directions, asked['directions']);
+  assert.deepEqual(casts[0], casts[1], 'both go as far');
+  assert.equal(brief.directions.find(d => d['dir'] === '+z')?.['freeMm'], 30);
+  assert.equal(brief.driverAccess['headSide'], true, 'a head read from its shape counts too');
 });
 
 test('unread CAD ahead of a farther loaded hit marks obstruction and free-directions unproven without claiming freeMm', async () => {

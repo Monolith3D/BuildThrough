@@ -7,9 +7,9 @@ import { type GeometryReadQuery, GeometryUnavailable, ReadsWorkerGone, buildSour
 import { connectionRole, faceLibrary, holeFit, libraryHoles, libraryRevolved, screwInHole } from './faces.ts';
 import { isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts';
-import { displacedOf, type Operation } from './operations.ts';
+import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
-import { type GraphModel, closeNames, dirText, directionsWithHead, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
+import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithHead, partsText, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
 import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
 import { errMsg, into, isRecord, occName, pushTo, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
@@ -220,7 +220,7 @@ function sceneOf(project: Project, model: () => GraphModel, sample: Sample, req:
     op = moving;
     for (const id of [...moving.present, ...moving.movers]) parts.add(id);
     for (const [id, off] of displacedOf(moving)) offsets.set(id, off);
-    for (const [id, rot] of moving.rotations ?? []) if (parts.has(id)) rotations.set(id, rot);
+    for (const [id, rot] of moving.rotations ?? []) rotations.set(id, rot);
   } else if (moment === 'before' || moment === 'after') {
     for (const id of sm.present.get(`${at.join}|${inst.id}`) ?? []) parts.add(id);
     if (moment === 'after') for (const a of inst.arrivals) for (const id of a.occ) parts.add(id);
@@ -627,27 +627,43 @@ async function obstructionRead(ctx: Ctx): Promise<Json> {
   };
 }
 
+async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<{ rows: Json[]; cast: CastOut }> {
+  const only = movers.length === 1 ? movers[0] : undefined, fastener = only === undefined ? undefined : ctx.sample.seat(only)?.fastener, turn = only === undefined ? undefined : scene.rotations.get(only);
+  const side = fastener?.head ?? fastener?.inferredHead ?? null, headSide = side && turn ? unit(transformDir(turn.matrix, side)) : side;
+  const ways = directionsWithHead(headSide, 4).map(([label, d]) => ({ label, d, ...reachAlong(scene, movers, d) }));
+  const cast = await castOut(ctx, scene, movers, ways.map(({ d, reach }) => [scale(d, Math.max(reach, 1))]), false, ctx.req['seatedFit'] !== false);
+  const rows = ways.map(({ label, d, clearByBoxes }, k): Json => {
+    const out = cast.paths[k] as PathOut, hit = out.hit, base: Json = { dir: label, ...(headSide && len(sub(d, headSide)) < 1e-6 ? { headSide: true } : {}) };
+    if (clearByBoxes || out.clearByBoxes) return { ...base, clear: true, clearAfterMm: 0, by: 'boxes: nothing present along it' };
+    const blocked = hit ? { blockedBy: hit['part'], occ: hit['occ'], face: hit['face'], point: hit['point'] } : {};
+    if (out.unproven) return { ...base, clear: false, unproven: true, attemptedMm: round(out.length, 2), ...(hit ? { ...blocked, loadedAtMm: hit['atMm'] } : {}) };
+    return hit ? { ...base, clear: false, freeMm: hit['atMm'], ...blocked } : { ...base, clear: true, clearAfterMm: round(out.length, 2) };
+  });
+  return { rows, cast };
+}
+
+export async function freeDirections(project: Project, model: GraphModel, sm: SampleModel, join: string, bench = false): Promise<Json[]> {
+  const inst = sm.nodes.get(join)?.instances[0], out: Json[] = [];
+  if (!inst) return out;
+  for (const op of (sm.operations.get(join) ?? []).filter(o => o.instance === inst.id && o.kind !== 'unit' && o.kind !== 'actuate').sort((a, b) => a.order - b.order)) {
+    const own = [...inst.baseParts, ...inst.startParts, ...inst.arrivals.filter(o => o.order < op.order).flatMap(o => o.occ)];
+    const scene: Scene = { sample: sm.sample, parts: new Set([...(bench ? own : presentOf(op)), ...op.movers]), offsets: new Map(bench ? [] : displacedOf(op)), rotations: new Map(op.rotations), op, base: null, json: {} };
+    const about = { input: op.input, order: op.order, parts: partsText(project, op.movers), current: op.phases.map(ph => ph.label).join(', ') };
+    try {
+      const { rows, cast } = await directionsOut({ project, model: () => model, req: {}, timings: {}, sample: sm.sample }, scene, op.movers), driver = rows.find(row => row['headSide']);
+      out.push({ ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) });
+    } catch (error) { out.push({ ...about, directions: [], status: 'unchecked', reason: errMsg(error) }); }
+  }
+  return out;
+}
+
 async function freeDirectionsRead(ctx: Ctx): Promise<Json> {
   const { project, model, req, sample } = ctx, t0 = clock();
   const movers = moversOf(ctx, namesScene(model, sample, req));
   const scene = sceneOf(project, model, sample, req, movers);
   const seat = movers.length === 1 ? sample.seat(movers[0] ?? '') : undefined;
   ctx.timings['scene'] = msSince(t0);
-  const rawHead = seat?.fastener?.head ?? seat?.fastener?.inferredHead ?? null;
-  const moverRot = movers.length === 1 ? scene.rotations.get(movers[0] ?? '') : undefined;
-  const headSide = rawHead ? (moverRot ? unit(transformDir(moverRot.matrix, rawHead)) : rawHead) : null;
-  const dirs = directionsWithHead(headSide, 4);
-  const reaches = dirs.map(([, d]) => reachAlong(scene, movers, d));
-  const cast = await castOut(ctx, scene, movers, dirs.map(([, d], k) => [scale(d, Math.max(reaches[k]?.reach ?? 1, 1))]), false, req['seatedFit'] !== false);
-  const rows: Json[] = dirs.map(([label, d], k) => {
-    const out = cast.paths[k] as PathOut;
-    const base: Json = { dir: label, ...(headSide && len(sub(d, headSide)) < 1e-6 ? { headSide: true } : {}) };
-    if (reaches[k]?.clearByBoxes || out.clearByBoxes) return { ...base, clear: true, clearAfterMm: 0, by: 'boxes: nothing present along it' };
-    if (out.unproven) return { ...base, clear: false, unproven: true, attemptedMm: round(out.length, 2), ...(out.hit ? { blockedBy: out.hit['part'], occ: out.hit['occ'], loadedAtMm: out.hit['atMm'], face: out.hit['face'], point: out.hit['point'] } : {}) };
-    return out.hit
-      ? { ...base, clear: false, freeMm: out.hit['atMm'], blockedBy: out.hit['part'], occ: out.hit['occ'], face: out.hit['face'], point: out.hit['point'] }
-      : { ...base, clear: true, clearAfterMm: round(out.length, 2) };
-  });
+  const { rows, cast } = await directionsOut(ctx, scene, movers);
   const who = whoText(project, movers);
   const free = rows.filter(r => r['clear'] === true).map(r => String(r['dir']));
   const overlapping = cast.seat.filter(t => t['overlap'] === true).map(t => String(t['part']));

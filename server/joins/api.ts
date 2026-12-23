@@ -13,7 +13,7 @@ import { compileGraph } from './compile.ts';
 import { type CopyOffence, assertAuthoredCopy, authoredCopyOffences } from './copy.ts';
 import { EvaluationFailed, listEvaluations, runEvaluation } from './evaluate.ts';
 import { declareDeflection, declareOmission, deflectionRev, listDeflections, listOmissions, removeDeflection, removeOmission } from './declarations.ts';
-import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysicalIssue, cachedAnswers, checkJoins, closeSession, freeDirections, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
+import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysicalIssue, cachedAnswers, checkJoins, closeSession, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
 import { hardwareLint } from './hardware_lint.ts';
 import { type InvariantReport, type Violation, asProblem, checkInvariants, modelInvariants, violationKey } from './invariants.ts';
 import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeCovers, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
@@ -576,7 +576,7 @@ async function brief(project: Project, graph: Graph, req: Request, t: Record<str
     };
     if (req['geometry'] === true) {
       const t2 = clock();
-      entry['freeDirections'] = await freeDirections(project, b, id, { timeoutMs: Number(req['timeoutMs'] ?? 300000), bench: req['bench'] === true });
+      entry['freeDirections'] = await (await import('./reads.ts')).freeDirections(project, checked.model, b, id, req['bench'] === true);
       t[`freeDirections:${b.sample.label}`] = ms(t2);
     }
     out.push(entry);
@@ -831,7 +831,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
       const current = physicalIssues(proofOf(project, checked.model, proofQueue(dataset).unchecked, undefined, writeScope.mode === 'scoped' ? writeScope.joins : undefined, writeScope.mode === 'scoped' ? writeScope.families : undefined));
       const accept = acceptanceLookup(checked.model);
       physical['accepted'] = current.flatMap(issue => {
-        const by = acceptedPhysicalIssue(checked.model, issue, [], accept);
+        const by = acceptedPhysicalIssue(checked.model, issue, accept);
         return by ? [{ ...issue, ...(by.acceptanceEvidence ? { acceptanceEvidence: by.acceptanceEvidence } : {}), accepted: saidOf(by.acceptance) }] : [];
       });
       return current;
