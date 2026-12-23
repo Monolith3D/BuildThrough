@@ -23,7 +23,7 @@
   },
   "manifest": {
     "schema_version": "manifest-v3",
-    "required_part_fields": ["occId", "geomId", "componentId", "sourcePath", "path", "comp", "m", "c"]
+    "required_part_fields": ["occId", "geomId", "componentId", "path", "comp", "m", "c"]
   },
   "format": {
     "geometry_once_occurrence_manifest_required": true,

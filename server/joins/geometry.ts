@@ -150,7 +150,7 @@ const turnedBox = (box: Box, matrix: Mat): Box => memoWeak(memoWeak(scopeNow().t
 
 const flexInto = (project: Project, a: string, b: string, flexureOnly = false): { fact: DeflectionFact; name: string } | null => {
   const fact = project.occ.get(a)?.deflection, name = project.occ.get(b)?.name ?? '';
-  return fact && (flexureOnly ? fact.kind === 'flexure' : fact.kind !== 'spring-named') && fact.into?.some(p => deflectionPattern(p) === name) ? { fact, name } : null;
+  return fact && (!flexureOnly || fact.kind === 'flexure') && fact.into?.some(p => deflectionPattern(p) === name) ? { fact, name } : null;
 };
 export const declaredFlex = (project: Project, a: string, b: string): { part: string; fact: DeflectionFact; into: string } | null => {
   for (const [part, other] of [[a, b], [b, a]] as const) {

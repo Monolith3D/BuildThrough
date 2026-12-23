@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { InputError } from './errors.ts';
-import { isFilled, storedText } from './json_value.ts';
+import { isFilled, manifestParts, storedText } from './json_value.ts';
 import { JsonFloat, dumps, parseBytes, type JsonValue } from './storage_json.ts';
-import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, headDirection, isBoreSeatedComponent, isDirectionalComponent, isFastenerComponent, isTNutComponent, leadingRadius, loadGeometryCatalog, screwAxisCandidate, screwAxisEntry, trailingEnd, type GeometryCatalog, type LocalMesh } from './studio_geometry_meshes.ts';
+import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, extentsOf, headDirection, leadingRadius, partAxis, screwAxisCandidate, trailingEnd, type GeometryCatalog, type LocalMesh } from './studio_geometry_meshes.ts';
+import { got } from './checked.ts';
 import { datasetDocument } from './dataset_documents.ts';
 
 export const ASSEMBLY_FACTS_FORMAT = 'monolith-assembly-facts-v1';
@@ -14,11 +15,11 @@ const CONNECTIONS_FORMAT = 'monolith-connections-v1';
 export type JsonRecord = { [key: string]: JsonValue };
 export const isRecord = (value: unknown): value is JsonRecord => !!value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof JsonFloat);
 export interface FastenerFact { axis: number[]; score: number; head: number[] | null }
+interface DirectionalEntry { axis: number[]; trailing: number[] | null; leadingRadius?: number }
 
 export const partFactsDir = (root: string, dataset: string): string => datasetDocument(root, dataset, 'joins');
 export const factsFileOf = (root: string, dataset: string): string => path.join(partFactsDir(root, dataset), 'facts.json');
 export const directionalFileOf = (root: string, dataset: string): string => path.join(partFactsDir(root, dataset), 'directional.json');
-export const fastenerLike = (names: Iterable<string>): boolean => [...names].some(name => isFastenerComponent(name) || isTNutComponent(name) || isBoreSeatedComponent(name));
 
 const unit = (v: readonly number[]): number[] | null => {
   const n = Math.hypot(...v);
@@ -26,111 +27,130 @@ const unit = (v: readonly number[]): number[] | null => {
 };
 const plainNum = (value: unknown): number => value instanceof JsonFloat ? value.value : Number(value);
 const round6 = (value: number): number => Math.round(value * 1e6) / 1e6 + 0;
+const rounded = (v: readonly number[]): number[] => v.map(round6);
 
-export function fastenerFact(names: readonly string[], mesh: LocalMesh, roundSeats: ReadonlySet<string>): FastenerFact | null {
-  if (names.some(name => roundSeats.has(componentBaseName(name)))) return null;
-  const entry = screwAxisEntry(names, mesh.vertices);
-  if (entry === null) return null;
-  const local = (entry['local'] as unknown[] | null | undefined ?? []).map(plainNum);
-  const axis = unit(local);
-  if (axis === null) return null;
-  const head = headDirection(mesh.vertices, axis);
-  return { axis: local, score: plainNum(entry['score'] ?? 0), head: head === null ? null : head.map(plainNum) };
+export function fastenerFact(vertices: Float64Array): FastenerFact | null {
+  const measured = partAxis(vertices), local = ((measured?.local as unknown[] | undefined) ?? []).map(plainNum), axis = unit(local);
+  if (measured === null || axis === null) return null;
+  const head = headDirection(vertices, axis);
+  return { axis: rounded(local), score: round6(plainNum(measured.score)), head: head && rounded(head) };
 }
 
-interface LoadedPartCatalog { entries: Map<string, LocalMesh>; names: Map<string, Set<string>> }
-function catalogParts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>): LoadedPartCatalog {
-  const names = new Map<string, Set<string>>();
-  for (const part of catalog.parts) {
-    const geomId = isFilled(part.geomId) ? storedText(part.geomId) : '';
-    if (geomId) names.set(geomId, (names.get(geomId) ?? new Set<string>()).add(isFilled(part.comp) ? storedText(part.comp) : ''));
-  }
-  return { entries: catalog.entries, names };
+function directionalEntry(vertices: Float64Array): DirectionalEntry | null {
+  const round = screwAxisCandidate(vertices);
+  if (!round || plainNum(round.score) < SCREW_AXIS_MIN_SCORE) return null;
+  const axis = (round.local as unknown[]).map(plainNum), trailing = trailingEnd(vertices, axis), leading = trailing && leadingRadius(vertices, axis);
+  return { axis: rounded(axis), trailing: trailing && rounded(trailing), ...(leading !== null ? { leadingRadius: round6(leading) } : {}) };
 }
 
-function directionalFromCatalog(catalog: LoadedPartCatalog): { doc: Record<string, unknown>; count: number; withTrailing: number } {
-  const geometries: Record<string, unknown> = {};
-  let count = 0, withTrailing = 0;
-  for (const geomId of [...catalog.names.keys()].sort()) {
-    const comps = [...catalog.names.get(geomId) ?? []].filter(Boolean).sort();
-    const mesh = catalog.entries.get(geomId);
-    if (!mesh || !comps.some(isDirectionalComponent)) continue;
-    const candidate = screwAxisCandidate(mesh.vertices);
-    if (!candidate || plainNum(candidate.score) < SCREW_AXIS_MIN_SCORE) continue;
-    const axis = ((candidate.local as unknown[] | undefined) ?? []).map(plainNum);
-    const trailing = trailingEnd(mesh.vertices, axis);
-    const leading = trailing ? leadingRadius(mesh.vertices, axis) : null;
-    geometries[geomId] = { names: comps, axis: axis.map(round6), trailing: trailing ? trailing.map(round6) : null, ...(leading !== null ? { leadingRadius: round6(leading) } : {}) };
-    count++;
-    if (trailing) withTrailing++;
-  }
-  return { doc: { format: DIRECTIONAL_FACTS_FORMAT, ratio: DIRECTIONAL_RADIUS_RATIO, minimumMm: DIRECTIONAL_MINIMUM_MM, geometries }, count, withTrailing };
+export type SaidKind = 'fastener' | 'press-in' | 'neither';
+interface KnownParts { manifest: unknown; facts: unknown; directional: unknown }
+interface PartFactsOptions {
+  dataset: string;
+  factsDir: string;
+  known: { manifestFile: string; factsDir: string };
+  libraryFasteners?: ReadonlySet<string>;
+  say?: (components: readonly string[]) => SaidKind | null;
 }
-
-function partFactsFromCatalog(catalog: LoadedPartCatalog, dataset: string, existing?: unknown): { doc: Record<string, unknown>; fasteners: number } {
-  const prior = isRecord(existing) ? existing : null;
-  const priorParts = prior && isRecord(prior['parts']) ? prior['parts'] : null;
-  const priorFasteners = priorParts && isRecord(priorParts['fasteners']) ? priorParts['fasteners'] : null;
-  const roundSeat = priorFasteners && Array.isArray(priorFasteners['roundSeat']) ? priorFasteners['roundSeat'].filter((e): e is string => typeof e === 'string') : [];
-  const roundSeats = new Set(roundSeat), geometries: Record<string, unknown> = {};
-  let fasteners = 0;
-  for (const geomId of [...catalog.names.keys()].sort()) {
-    const comps = [...catalog.names.get(geomId) ?? []].filter(Boolean).sort();
-    const mesh = catalog.entries.get(geomId);
-    if (!mesh || !fastenerLike(comps)) continue;
-    const fact = fastenerFact(comps, mesh, roundSeats);
-    if (!fact) continue;
-    geometries[geomId] = { axis: fact.axis.map(round6), score: round6(fact.score), head: fact.head === null ? null : fact.head.map(round6) };
-    fasteners++;
-  }
-  return {
-    doc: {
-      format: ASSEMBLY_FACTS_FORMAT, dataset,
-      connections: prior && isRecord(prior['connections']) ? prior['connections'] : { format: CONNECTIONS_FORMAT, dataset, rules: {}, connections: [] },
-      parts: { seats: priorParts && 'seats' in priorParts ? priorParts['seats'] : null, smartObjects: priorParts && 'smartObjects' in priorParts ? priorParts['smartObjects'] : null, fasteners: { format: FASTENER_FACTS_FORMAT, roundSeat, geometries } },
-    },
-    fasteners,
-  };
-}
-
 export interface WrittenPartFacts {
   factsFile: string;
   directionalFile: string;
   fasteners: number;
   directional: number;
-  directionalWithTrailing: number
+  unmeasured: string[];
+  unsaid: string[]
 }
 
-function writeLoadedPartFacts(catalog: LoadedPartCatalog, options: { dataset: string; factsDir: string; existingFactsFile?: string }): WrittenPartFacts {
-  const factsFile = path.join(options.factsDir, 'facts.json');
-  const directionalFile = path.join(options.factsDir, 'directional.json');
-  const priorFile = options.existingFactsFile ?? factsFile;
-  let existing: unknown = null;
-  if (fs.existsSync(priorFile)) {
-    try { existing = parseBytes(fs.readFileSync(priorFile)); }
-    catch (error) {
-      throw new InputError(`cannot read ${priorFile}: ${error instanceof Error ? error.message : String(error)}`);
-    }
+function readKnown(file: string, parse: (bytes: Buffer) => unknown = parseBytes): unknown {
+  if (!fs.existsSync(file)) return null;
+  try { return parse(fs.readFileSync(file)); }
+  catch (error) { throw new InputError(`cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`); }
+}
+const recordAt = (value: unknown, ...keys: string[]): JsonRecord => {
+  let at: unknown = value;
+  for (const key of keys) at = isRecord(at) ? at[key] : null;
+  return isRecord(at) ? at : {};
+};
+export const shortName = (component: string): string => component.split('__')[0] || component;
+export function namesToSay(parts: GeometryCatalog['parts']): Map<string, string[]> {
+  const shapes = new Map<string, Set<string>>(), names = new Map<string, Map<string, string>>();
+  for (const part of parts) {
+    const geomId = storedText(part.geomId), component = storedText(part.comp), short = shortName(component), shown = names.get(geomId) ?? new Map<string, string>(), first = shown.get(short);
+    shapes.set(short, (shapes.get(short) ?? new Set()).add(geomId));
+    names.set(geomId, shown.set(short, first !== undefined && first < component ? first : component));
   }
-  const facts = partFactsFromCatalog(catalog, options.dataset, existing);
-  const directional = directionalFromCatalog(catalog);
-  fs.mkdirSync(options.factsDir, { recursive: true });
-  fs.writeFileSync(factsFile, dumps(facts.doc, { indent: 2, ensureAscii: false }) + '\n');
-  fs.writeFileSync(directionalFile, JSON.stringify(directional.doc, null, 2) + '\n');
-  return { factsFile, directionalFile, fasteners: facts.fasteners, directional: directional.count, directionalWithTrailing: directional.withTrailing };
+  return new Map([...names].map(([geomId, shown]) => [geomId, [...shown].map(([short, component]) => got(shapes, short).size > 1 ? component : short)]));
+}
+const roundAcross = (bounds: LocalMesh['bounds']): boolean => {
+  const [a, b, c] = extentsOf(bounds) as [number, number, number], same = (x: number, y: number): boolean => Math.abs(x - y) <= 0.02 * Math.max(x, y);
+  return same(a, b) || same(b, c) || same(a, c);
+};
+
+function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, known: KnownParts, options: PartFactsOptions) {
+  const priorFasteners = recordAt(known.facts, 'parts', 'fasteners', 'geometries'), priorDirectional = recordAt(known.directional, 'geometries');
+  const geometryOf = new Map(manifestParts(known.manifest).map(part => [storedText(part.occId), storedText(part.geomId)]));
+  const partsOf = new Map<string, { names: Set<string>; were: Set<string> }>();
+  for (const part of catalog.parts) {
+    const geomId = storedText(part.geomId), row = partsOf.get(geomId) ?? { names: new Set<string>(), were: new Set<string>() }, was = geometryOf.get(storedText(part.occId));
+    row.names.add(storedText(part.comp));
+    if (was !== undefined) row.were.add(was);
+    partsOf.set(geomId, row);
+  }
+  const fasteners: Record<string, unknown> = {}, directional: Record<string, unknown> = {}, unmeasured: string[] = [], unsaid: string[] = [], sayable = namesToSay(catalog.parts);
+  for (const geomId of [...partsOf.keys()].sort()) {
+    const { names: found, were } = got(partsOf, geomId), names = [...found].sort(), { vertices, bounds } = got(catalog.entries, geomId);
+    const said = options.say?.(names) ?? null;
+    const isNew = known.facts === null || !were.size, kind = said ?? (isNew && names.some(name => options.libraryFasteners?.has(name)) ? 'fastener' : null);
+    const kept = (entries: JsonRecord): boolean => said === null && [geomId, ...were].some(id => isRecord(entries[id]));
+    const measured = (entries: JsonRecord): JsonRecord | null => {
+      const entry = entries[geomId];
+      return isRecord(entry) && (entry['axis'] || said === null) ? entry : null;
+    };
+    const fastens = kind === 'fastener' || kept(priorFasteners), pressesIn = kind === 'press-in' || kept(priorDirectional);
+    const fact = fastens ? measured(priorFasteners) ?? fastenerFact(vertices) ?? { axis: null, head: null } : null;
+    const insert = !!fact?.['axis'] && fact['head'] === null && (said === 'fastener' || !measured(priorFasteners));
+    const turned = pressesIn || insert ? measured(priorDirectional) ?? directionalEntry(vertices) ?? { axis: null, trailing: null } : null;
+    if (fact) fasteners[geomId] = fact;
+    if (turned && (pressesIn || turned['trailing'])) directional[geomId] = turned;
+    if (fact ? !fact['axis'] : pressesIn && !turned?.['axis']) unmeasured.push(...got(sayable, geomId));
+    if ((isNew || options.say) && kind === null && !fact && !pressesIn && roundAcross(bounds) && directionalEntry(vertices)) unsaid.push(...got(sayable, geomId));
+  }
+  return { fasteners, directional, unmeasured: unmeasured.sort(), unsaid: unsaid.sort() };
 }
 
-export const writeCatalogPartFacts = (catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, options: { dataset: string; factsDir: string; existingFactsFile?: string }): WrittenPartFacts =>
-  writeLoadedPartFacts(catalogParts(catalog), options);
-export const writeProjectPartFacts = (options: { dataset: string; modelDir: string; factsDir: string }): WrittenPartFacts =>
-  writeLoadedPartFacts(catalogParts(loadGeometryCatalog(path.join(options.modelDir, 'manifest.json'), path.join(options.modelDir, 'shared.glb'), path.join(options.modelDir, 'derived', 'bbox_index.json'))), options);
+export function libraryFasteners(importMetaFile: string): ReadonlySet<string> {
+  const materials = recordAt(readKnown(importMetaFile), 'product_materials');
+  return new Set(Object.keys(materials).filter(comp => recordAt(materials, comp)['library_kind'] === 'fastener'));
+}
+
+export function writePartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, options: PartFactsOptions): WrittenPartFacts {
+  const { dataset, factsDir, known: at } = options;
+  const known = { manifest: readKnown(at.manifestFile), facts: readKnown(path.join(at.factsDir, 'facts.json')), directional: readKnown(path.join(at.factsDir, 'directional.json'), bytes => JSON.parse(bytes.toString('utf8'))) };
+  const read = readPartFacts(catalog, known, options), parts = recordAt(known.facts, 'parts'), connections = recordAt(known.facts, 'connections');
+  const factsFile = path.join(factsDir, 'facts.json'), directionalFile = path.join(factsDir, 'directional.json');
+  fs.mkdirSync(factsDir, { recursive: true });
+  fs.writeFileSync(factsFile, dumps({
+    format: ASSEMBLY_FACTS_FORMAT, dataset,
+    connections: Object.keys(connections).length ? connections : { format: CONNECTIONS_FORMAT, dataset, rules: {}, connections: [] },
+    parts: { seats: parts['seats'] ?? null, smartObjects: parts['smartObjects'] ?? null, fasteners: { format: FASTENER_FACTS_FORMAT, geometries: read.fasteners } },
+  }, { indent: 2, ensureAscii: false }) + '\n');
+  fs.writeFileSync(directionalFile, JSON.stringify({ format: DIRECTIONAL_FACTS_FORMAT, ratio: DIRECTIONAL_RADIUS_RATIO, minimumMm: DIRECTIONAL_MINIMUM_MM, geometries: read.directional }, null, 2) + '\n');
+  return { factsFile, directionalFile, fasteners: Object.keys(read.fasteners).length, directional: Object.keys(read.directional).length, unmeasured: read.unmeasured, unsaid: read.unsaid };
+}
+
+export function partFactsLines(dataset: string, facts: Omit<WrittenPartFacts, 'factsFile' | 'directionalFile'>): string[] {
+  return [
+    `part facts: ${facts.fasteners} fasteners, ${facts.directional} parts that go in one end first`,
+    ...(facts.unmeasured.length ? [`kept, but their shape shows no axis: ${facts.unmeasured.join(', ')}`] : []),
+    ...(facts.unsaid.length ? [`round parts the project says nothing about: ${facts.unsaid.join(', ')}`, `  say it with: node scripts/part_facts.ts ${dataset} --fastener "<part>" (or --press-in for a bearing or bushing)`] : []),
+  ];
+}
 
 export const DEFLECTION_FORMAT = 'monolith-part-deflection-v1', DEFLECTION_FILE = 'part_deflection.json';
 export type Deflection = 'flexure' | 'spring';
-export type DeflectionKind = Deflection | 'spring-named';
 export type DeflectionPartner = string | { pattern: string; maxMm: number };
 export const deflectionPattern = (partner: DeflectionPartner): string => typeof partner === 'string' ? partner : partner.pattern;
-export interface DeflectionFact { kind: DeflectionKind; into: readonly DeflectionPartner[] | null; maxMm?: number }
+export interface DeflectionFact { kind: Deflection; into: readonly DeflectionPartner[] | null; maxMm?: number }
 export interface DeflectionDeclaration {
   component: string;
   deflects: Deflection;
@@ -163,13 +183,12 @@ export function readDeflections(bytes: Uint8Array | null | undefined): Map<strin
   return out;
 }
 
-export const namedSpring = (name: string): boolean => componentBaseName(name).toLowerCase().split(/[^a-z0-9]+/).some(w => w === 'spring' || w === 'springs');
 export function deflectionFact(names: readonly string[], declared: ReadonlyMap<string, DeflectionDeclaration>): DeflectionFact | null {
   for (const name of names) {
     const found = declared.get(componentBaseName(name));
     if (found !== undefined) return { kind: found.deflects, into: found.into, ...(found.maxMm !== undefined ? { maxMm: found.maxMm } : {}) };
   }
-  return names.some(namedSpring) ? { kind: 'spring-named', into: null } : null;
+  return null;
 }
 export function deflectionMaxMm(fact: DeflectionFact, other: string): number | undefined {
   const bounds = fact.into?.flatMap(p => typeof p !== 'string' && p.pattern === componentBaseName(other) ? [p.maxMm] : []) ?? [];

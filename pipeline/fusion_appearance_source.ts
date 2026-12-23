@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalMaterialKey, displayMaterialName } from './normalize_materials.ts';
+import { canonicalMaterialKey, displayMaterialName } from '../core/material-identity.ts';
 import { InputError, NotAnObjectError } from '../server/errors.ts';
 import { makeFolders, readText, replaceFile, writeBytes } from '../server/files.ts';
 import { integerFrom, isFilled, isObject, jsonEquals, numberFrom, storedText } from '../server/json_value.ts';

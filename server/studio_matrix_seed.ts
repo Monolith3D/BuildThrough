@@ -24,8 +24,7 @@ export function partPath(part: Dict): string[] {
     const segments = rel.map(matrixSourceSegment).filter(Boolean);
     if (segments.length) return segments;
   }
-  const source = filledText(part.sourcePath) || filledText(part.path);
-  const segments = source.split('+').map(matrixSourceSegment).filter(Boolean);
+  const segments = filledText(part.path).split('+').map(matrixSourceSegment).filter(Boolean);
   return segments.length > 1 ? segments.slice(1) : segments;
 }
 
