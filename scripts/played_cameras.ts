@@ -119,7 +119,7 @@ const play = (root: string, dataset: string, wanted: string[] | null, alone = fa
   try {
     const beside = Promise.all(others.map((group, i) => playBeside(root, dataset, group, scratch, String(i)))), played: Played = {};
     beside.catch(() => {});
-    for (const code of own) played[code] = codes.has(code) ? [...rig.path(code).map((stop): [string, Camera] => [stop.key, cameraOf(stop)]), ...rig.covers(code).map(({ stage, stop }): [string, Camera] => [`cover ${stage}`, cameraOf(stop)])] : [];
+    for (const code of own) played[code] = codes.has(code) ? [...rig.path(code).map((stop): [string, Camera] => [stop.key, cameraOf(stop)]), ...rig.covers(code).flatMap(({ stage, stop: look }): [string, Camera][] => { const stop = look(); return stop.distance > 0 ? [[`cover ${stage}`, cameraOf(stop)]] : []; })] : [];
     return { total: codes.size, sequenceSha256, played: Object.assign(played, ...await beside) as Played };
   } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 });

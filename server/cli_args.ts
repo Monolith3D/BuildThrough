@@ -103,7 +103,7 @@ export class CliParser {
           continue;
         }
         const raw = inline ?? argv[++i];
-        if (raw === undefined) this.fail(`${option.flag} needs a value`);
+        if (raw === undefined || (inline === undefined && raw.startsWith('--'))) this.fail(`${option.flag} needs a value`);
         const value = this.convert(option, raw);
         if (option.kind === 'append') (out[option.dest] as unknown[]).push(value); else out[option.dest] = value;
         continue;

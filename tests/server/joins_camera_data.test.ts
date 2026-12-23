@@ -115,6 +115,27 @@ test('configurations whose numbers all agree share one group, and one that diffe
   assert.equal(top.measures[0]?.belowBench, false);
 });
 
+test('a stage picture that cannot be worked out is a finding of its page, and all other pages keep theirs', () => {
+  const steps = readCameraData({ ...rig(), covers: () => [{ stage: 'st', key: 'js_a', stop: () => { throw new Error('no picture'); } }] }, visibility, library, {
+    keys: ['js_a', 'js_b'], configs: [{ code: 'A', rig: 'A', plays: () => true }], joinOf: new Map([['js_a', 'a'], ['js_b', 'b']]), facts: new Map(), joins: new Map(), name: k => k, receiversOf: () => [], sourcesOf: writtenOn, playedOnly: true,
+  });
+  assert.deepEqual(steps.map(({ configs, played, failed }) => [configs, played.length, failed?.map(({ why }) => why)]), [[['A'], 1, ['no picture']], [['A'], 1, undefined]]);
+});
+
+test('a moving part of which only a sliver is left at the end is a hint, and one that is gone is a problem', () => {
+  /** One lid right above the seated insert, and one that leaves open `left` of the 4 mm along its left side. */
+  const seenPast = (left: number): [string[], string[]] => {
+    const boxes: [Vec3, Vec3][] = [[[-201.5, -30, 9], [-140, 30, 10]], [[-260, -30, 9], [-201.5, 2 - left, 10]]], own = rig();
+    const lids = boxes.map((box, i): [string, MeshPlacements] => [`occ|lid_${i}`, { box, meshes: [{ geomId: `lid_${i}`, matrix: translate([0, 0, 0]), inverse: translate([0, 0, 0]) }], solids: [[...box]] }]);
+    const [step] = readCameraData({ ...own, placements: (code, i, t, keys) => new Map([...own.placements(code, i, t, keys), ...(t === 1 && !keys ? lids : [])]), stop: (code, i) => own.stop(code, i, { view: { r: view('GROUND(BOTTOM):TOP'), z: 1, f: 0 } }) }, visibility, geom => { const lid = boxes[Number(/^lid_(\d)$/.exec(geom)?.[1] ?? 9)]; return lid ? boxMesh(...lid) : library(geom); }, {
+      keys: ['js_a'], configs: [{ code: 'A', rig: 'A', plays: () => true }], joinOf: new Map([['js_a', 'a']]), facts: new Map(), joins: new Map(), name: k => k.replace(/^occ\|/, ''), receiversOf: () => [], sourcesOf: writtenOn, playedOnly: true,
+    });
+    const verdict = cameraVerdict([must(step, 'js_a')]), of = (issues: typeof verdict.lint): string[] => issues.filter(({ at }) => at === 'finish').map(({ kind, part, share }) => `${kind} ${part ?? ''} ${share ?? ''}`);
+    return [of(verdict.examples), of(verdict.lint)];
+  };
+  assert.deepEqual([0, 1.5, 3].map(seenPast), [[['mover-hidden-finish insert_a 1'], []], [[], ['mover-nearly-hidden insert_a 0.92']], [[], []]]);
+});
+
 test('camera-data lists every cell of the ground by name plus Tier 1->Tier 2 ranked views with no blended magic cost or score', () => {
   const steps = read(['js_a', 'js_b'], ['A']);
   const [a, b] = steps;

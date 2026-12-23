@@ -150,7 +150,11 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
       const config = codeIndex().get(code) ?? {};
       setConfiguration('treeCfg', config);
       syncSceneAssetSeats(config);
-      if (guide.drawn.length) syncSmartObjectRegistry();
+      if (!guide.drawn.length) return;
+      syncSmartObjectRegistry();
+      setGuide('guideRev', ++revision);
+      const own = opened.get(code);
+      if (own) own.rev = revision;
     },
     clearBuild() {
       opened.clear();

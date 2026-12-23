@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { BoxGeometry, Mesh } from 'three';
 import type { Guide, GuidePage, Vec } from '../../core/guide.ts';
+import { registerSmartObjectDriver } from '../../core/smart-objects.js';
 import { nonNull, present } from '../../server/checked.ts';
 import { cameraSummary, checkCameras, main, selectPages, type CameraReport } from '../../server/frames/check_camera_frames.ts';
 import { cameraRig, type CameraRig } from '../../server/frames/camera_path.ts';
@@ -84,6 +86,29 @@ test('a part without a shape is a finding of its pages, and all pages are still 
   assert.equal(report.verdict.verdict, 'fail');
 });
 
+test('a page that looks only at a part without a shape says so, and has no picture to judge', async () => {
+  project(own => { (own.manifest['assembly'] as { parts: { comp: string }[] }).parts.forEach((part, i) => { if (i === 1) part.comp = 'nowhere'; }); page(own, 's3').focus = 1; page(own, 's3').keyed = true; });
+  const report = await checkCameras('blocks', { config: { kind: 'A' } }), [unmeasured] = report.verdict.examples.filter(({ kind, step }) => kind === 'unmeasured' && step === 's3');
+  assert.match(unmeasured?.why ?? '', /nothing it looks at has a shape: /);
+  assert.ok(measured(report).includes('s4'));
+});
+
+test('a project without its shapes is refused, not passed', async () => {
+  project();
+  fs.rmSync(path.join(scratch, String(made), 'model/shared.glb'));
+  await assert.rejects(checkCameras('blocks'), /no shapes to look at/);
+});
+
+test('a drawn thing is still in the picture when its build is opened again', async () => {
+  registerSmartObjectDriver('test-flag', { create: () => ({ meshes: [new Mesh(new BoxGeometry(4, 4, 4))], apply() {} }) });
+  const guide = project(own => {
+    own.guide.drawn.push({ key: 'flag|one', id: 'one', kind: 'test-flag', descriptor: 'one', initialState: 'still' });
+    const at = own.guide.parts.push('flag|one') - 1, list = own.guide.lists.push([0, 1, at]) - 1;
+    Object.assign(page(own, 's1'), { shows: list, opens: list });
+  });
+  await rigged(guide, rig => assert.deepEqual(['A', 'B', 'A', 'B'].map(code => rig.placements(code, 0, 1).has('flag|one')), [true, true, true, true]));
+});
+
 /** A spot between the carrier and the eye of the first page, `share` of the way out. */
 const between = async (share: number): Promise<Vec> => rigged(project(), rig => { const { eye, target } = nonNull(rig.stop('A', 0), 'a view'); return eye.map((v, i) => (target[i] ?? 0) + (v - (target[i] ?? 0)) * share) as Vec; });
 
@@ -104,7 +129,8 @@ test('a camera inside a part, a part cut by the frame, a part far beside the mid
   project(own => { page(own, 's4').focus = 2; }, { late: [200, 0, 0] });
   const aside = await checkCameras('blocks', { config: { kind: 'A' }, minMoverShare: 0.5, minFrameMm: 1000, allowTight: ['s1'] });
   assert.ok(issues(aside, 's4').includes('mover-off-centre s4 carrier'), issues(aside, 's4').join());
-  assert.deepEqual([issues(aside).filter(text => text.startsWith('frame-too-tight')), issues(aside).filter(text => text.startsWith('mover-too-small'))], [['frame-too-tight s2', 'frame-too-tight s3', 'frame-too-tight s4'], ['mover-too-small s1', 'mover-too-small s2', 'mover-too-small s3', 'mover-too-small s4'].filter(text => issues(aside).includes(text))]);
+  assert.deepEqual([issues(aside).filter(text => text.startsWith('frame-too-tight')), issues(aside).filter(text => text.startsWith('mover-too-small'))], [['frame-too-tight s2', 'frame-too-tight s3', 'frame-too-tight s4'], ['mover-too-small s1', 'mover-too-small s2', 'mover-too-small s3', 'mover-too-small s4']]);
+  assert.ok(cameraSummary(aside).includes('pages with a problem: s1, s2, s3, s4'), 'a page that only misses a floor is named too');
 });
 
 test('two builds that show the same page share its picture, and a part more makes another one', async () => {
@@ -120,7 +146,7 @@ test('two builds that show the same page share its picture, and a part more make
 
 test('the picture of a stage is judged by the view the stage shows', async () => {
   const guide = project(own => { Object.assign(page(own, 's1'), { tile: true, cover: { view: { r: [0, 0, 0, 1], z: 6 }, focus: 0 } }); });
-  await rigged(guide, rig => assert.deepEqual(rig.covers('A').map(({ stage, stop }) => [stage, stop.key, stop.view?.z]), [['one', 's1', 6], ['two', 's4', 1]]));
+  await rigged(guide, rig => assert.deepEqual(rig.covers('A').map(({ stage, key, stop }) => [stage, key, stop().view?.z]), [['one', 's1', 6], ['two', 's4', 1]]));
   assert.ok(issues(await checkCameras('blocks', { config: { kind: 'A' } }), 's1').includes('cover-cut s1 carrier'));
 });
 
@@ -144,8 +170,11 @@ test('the command prints what it found, writes every measure on request and says
   fs.rmSync(path.dirname(short.full.path), { recursive: true });
   assert.deepEqual([short.builds, short.steps, full.steps.length], [1, undefined, 3]);
   assert.match(cameraSummary(full), /3 pages in 1 build,/);
-  for (const [argv, why] of [[[], /--dataset is required: blocks/], [['--dataset', 'other'], /no project other: blocks/], [['--dataset', 'blocks', '--config', 'size=1'], /no option size: kind/], [['--dataset', 'blocks', '--config', 'kind=C'], /no build has these options/]] as const) {
+  for (const [argv, why] of [[[], /--dataset is required: blocks/], [['--dataset', 'other'], /no project other: blocks/], [['--dataset', 'blocks', '--config', 'size=1'], /no option size: kind/], [['--dataset', 'blocks', '--config', 'kind=C'], /no build has these options/],
+    [['--dataset', 'blocks', '--config', 'kind=A', '--config', 'kind=B'], /each option once/], [['--dataset', 'blocks', '--min-frame-mm', '0'], /more than 0/], [['--dataset', 'blocks', '--legibility-floor', '0.1', '--legibility-stage', 'one'], /not both/]] as const) {
     assert.equal(await main([...argv]), 2);
     assert.match(errors.at(-1) ?? '', why);
   }
+  t.mock.method(process, 'exit', (code: number) => { throw new Error(`exit ${code}`); });
+  await assert.rejects(main(['--dataset', 'blocks', '--allow-tight', '--fail-on-findings']), /exit 2/, 'an option without its value does not take the next option for it');
 });

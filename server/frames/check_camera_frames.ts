@@ -50,8 +50,14 @@ export async function checkCameras(dataset: string, options: CameraFloors & { se
     return { codes: own, keys: new Set([...pages, ...calibrating ?? []]) };
   });
   const checked = steps.filter(({ key }) => pages.has(key)), shares = steps.filter(({ key }) => calibrating?.has(key)).flatMap(({ played }) => played.flatMap(({ movers }) => movers?.share ? [movers.share] : [])), minMoverShare = options.minMoverShare ?? (shares.length ? Math.min(...shares) : null);
+  if (calibrating && !shares.length) throw new InputError(`nothing moves in ${String(options.moverStage)}`);
   const verdict = cameraVerdict(checked, undefined, Infinity), floors = floorIssues(guide, checked, { ...options, minMoverShare });
-  for (const issue of floors) { verdict.examples.push(issue); verdict.problemCounts[issue.kind] = (verdict.problemCounts[issue.kind] ?? 0) + 1; }
+  for (const issue of floors) {
+    const row = verdict.steps.find(({ step, configs }) => step === issue.step && configs === issue.configs);
+    verdict.examples.push(issue);
+    verdict.problemCounts[issue.kind] = (verdict.problemCounts[issue.kind] ?? 0) + 1;
+    if (row) Object.assign(row, { verdict: 'fail', problems: { ...row.problems, [issue.kind]: 1 } });
+  }
   return { dataset, guide: file, rev: guide.rev, builds: codes.length, minMoverShare, verdict: floors.length ? { ...verdict, verdict: 'fail' } : verdict, steps: checked };
 }
 
@@ -83,13 +89,16 @@ export async function main(argv: string[]): Promise<number> {
   try {
     if ((args.projects as string[]).length) configureProjects(args.projects as string[]);
     if (!args.dataset) throw new InputError(`--dataset is required: ${Object.keys(datasetRows(BUILDER_ROOT, { includeLocal: true })).sort().join(', ')}`);
-    const config = Object.fromEntries((args.config as string[]).map(item => { const at = item.indexOf('='); if (at < 1) throw new InputError('--config needs AXIS=VALUE'); return [item.slice(0, at), item.slice(at + 1)]; }));
+    const config = Object.fromEntries((args.config as string[]).map(item => { const at = item.indexOf('='); if (at < 1) throw new InputError('--config needs AXIS=VALUE'); return [item.slice(0, at), item.slice(at + 1)]; })), floors = [args.min_frame_mm, args.legibility_floor] as (number | null)[];
+    if (Object.keys(config).length < (args.config as string[]).length) throw new InputError('--config names each option once');
+    if (floors.some(floor => floor !== null && floor <= 0)) throw new InputError('a floor is more than 0');
+    if (floors[1] !== null && args.legibility_stage) throw new InputError('--legibility-floor or --legibility-stage, not both');
     const report = await checkCameras(String(args.dataset), {
       sequence: text('sequence'), config, stage: text('stage'), step: text('step'), minFrameMm: args.min_frame_mm as number | null, allowTight: (args.allow_tight as string[]).flatMap(item => item.split(',').map(key => key.trim())),
       minMoverShare: args.legibility_floor as number | null, moverStage: text('legibility_stage'),
     });
     const full = args.full || args.json_out ? fullOutputPath(text('json_out'), 'camera-frames', 'camera-frames.json', process.env, [BUILDER_ROOT]) : null, bytes = full ? writeCappedJson(full, fullOutputCap(args.full_cap_mb), report) : 0, { steps: _steps, ...short } = report;
-    console.log(args.format === 'json' ? JSON.stringify({ ...short, verdict: { ...short.verdict, examples: bounded(short.verdict.examples).items, lint: bounded(short.verdict.lint).items }, ...(full ? { full: { path: full, bytes } } : {}) }, null, 1) : cameraSummary(report) + (full ? `\nevery measure: ${full} (${bytes} bytes, single-use: delete it after reading)` : ''));
+    console.log(args.format === 'json' ? JSON.stringify({ ...short, verdict: { ...short.verdict, steps: bounded(short.verdict.steps.filter(row => row.verdict === 'fail'), STEP_LIMIT).items, examples: bounded(short.verdict.examples).items, lint: bounded(short.verdict.lint).items }, ...(full ? { full: { path: full, bytes } } : {}) }, null, 1) : cameraSummary(report) + (full ? `\nevery measure: ${full} (${bytes} bytes, single-use: delete it after reading)` : ''));
     return args.fail_on_findings && report.verdict.verdict === 'fail' ? 1 : 0;
   } catch (error) {
     if (!(error instanceof InputError || error instanceof FullOutputError)) throw error;

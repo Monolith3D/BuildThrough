@@ -7,6 +7,7 @@ import type { LintFinding } from '../joins/hardware_lint.ts';
 export const HIDDEN_PART = 0.5;
 export const START_HIDDEN_PART = 0.10;
 export const FINISH_HIDDEN_PART = 0.95;
+export const NEARLY_HIDDEN_PART = 0.9;
 export const OFF_CENTRE = 0.35;
 export const RENDER_TTL_MS = 6 * 60 * 60 * 1000;
 export type CameraRelation = 'linked' | 'mirrored' | 'continued' | 'inherited';
@@ -159,6 +160,7 @@ export interface CameraVerdictMeasure {
   bare?: readonly string[];
   aside?: readonly { part: string; at: 'start' | 'finish'; share: number }[];
   hidden: readonly { part: string; role: 'mover' | 'receiver'; at: 'start' | 'finish'; share: number; by: readonly string[] }[];
+  nearlyHidden?: readonly { part: string; share: number; by: readonly string[] }[];
   cut: readonly VerdictCut[];
 }
 export interface CameraVerdictStepInput {
@@ -239,6 +241,7 @@ export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected
       if (p.inside) record(ownProblems, problemCounts, examples, { kind: 'camera-inside', ...own, part: p.inside });
       for (const part of p.bare ?? []) record(ownProblems, problemCounts, examples, { kind: 'part-without-shape', ...own, part });
       for (const { part, at, share } of p.aside ?? []) record(ownLint, lintCounts, lint, { kind: 'mover-off-centre', ...own, part, at, share });
+      for (const { part, share, by } of p.nearlyHidden ?? []) record(ownLint, lintCounts, lint, { kind: 'mover-nearly-hidden', ...own, part, at: 'finish', share, by });
       for (const h of p.hidden) record(ownProblems, problemCounts, examples, { kind: h.role === 'mover' ? (h.at === 'start' ? 'mover-hidden-start' : 'mover-hidden-finish') : 'receiver-hidden', step: s.key, join: s.join, configs: p.configs, part: h.part, at: h.at, share: h.share, by: h.by });
       for (const c of p.cut) {
         const issue: CameraVerdictIssue = { kind: `${c.role}-cut`, step: s.key, join: s.join, configs: p.configs, part: c.part, at: c.at, share: c.share };

@@ -49,7 +49,7 @@ export interface CameraRig {
   admits(code: string, index: number): boolean;
   path(code: string): CameraStop[];
   stop(code: string, index: number, override?: { view: PageView }): CameraStop | null;
-  covers(code: string): { stage: string; stop: CameraStop }[];
+  covers(code: string): StageCover[];
   previous(code: string, index: number): number | null;
   measurable(key: string): boolean;
   name(key: string): string;
@@ -62,6 +62,7 @@ export interface CameraRig {
   mesh(geomId: string): Mesh | null;
   close(): void;
 }
+export interface StageCover { stage: string; key: string; stop: () => CameraStop }
 interface Solid { meshes: THREE.Mesh[]; box: THREE.Box3; geomId: string }
 
 const NOWHERE = {} as BuildPage;
@@ -94,6 +95,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     const guide = open(code);
     if (seated !== code) {
       if (posed) fresh(NOWHERE);
+      still = null;
       boot.seatBuild(code);
     }
     seated = code;
@@ -172,12 +174,11 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     const before = stopAt(code, indexOf.get(pages[own.index - 1]?.id ?? '') ?? -1);
     return before && { ...before, index, key: own.id };
   };
-  const covers = (code: string): { stage: string; stop: CameraStop }[] => {
+  const covers = (code: string): StageCover[] => {
     open(code);
     return stageJobs().map(({ page }) => {
-      const stage = page.stage.id, index = indexOf.get(page.id) ?? -1;
-      if (!page.page.tile) return { stage, stop: stopAt(code, index) as CameraStop };
-      return { stage, stop: once(code, known(code, index, 'cover'), () => {
+      const index = indexOf.get(page.id) ?? -1;
+      return { stage: page.stage.id, key: page.id, stop: () => !page.page.tile ? stopAt(code, index) as CameraStop : once(code, known(code, index, 'cover'), () => {
         ST.coverRender = true;
         try { return looked(code, page); } finally { ST.coverRender = false; }
       }) };
