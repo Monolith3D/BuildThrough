@@ -10,13 +10,12 @@ import { applyCanonicalConfigureState } from './configure-state.js';
 import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
 import { publishedParts } from './guide-load.js';
 import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
-import { SCREW_MM, SCREW_TURNS } from './constants.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
-import { magazineFeed, magazineFeedDistance, magazineQueuePose } from './magazine-motion.js';
+import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
 import { initSpin } from './meshlib.js';
-import { followsLegs, matters, placeAt, planPage, turns, type PagePlan, type PartPlan } from './motion.js';
-import { ease, screwProgress } from './motion-progress.js';
+import { followsLegs, matters, placeAt, planPage, runMs, turns, type PagePlan, type PartPlan } from './motion.js';
+import { ease, screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision, syncCopies } from './copies.js';
 import type { OrderingBox } from './playback-ordering.js';
 import { sceneEpoch } from './scene-epoch.js';
@@ -25,7 +24,7 @@ import { clamp, meshOpacity } from './util.js';
 
 export interface PlayUnit { keys: string[]; win: [number, number] }
 export interface PlayJob { step?: number; win?: [number, number]; q?: number; keys?: string[] }
-interface ScrewLeg { start: number; ms: number; from: Vec; to: Vec }
+interface ScrewLeg { start: number; ms: number; from: Vec; to: Vec; thread: ScrewThread | undefined }
 interface Row {
   key: string;
   mesh: THREE.Mesh;
@@ -38,6 +37,8 @@ interface Row {
   turns: boolean;
   screw: boolean;
   screwLegs: ScrewLeg[] | null;
+  thread?: ScrewThread | undefined;
+  about?: Vec | undefined;
   moves: boolean;
   smart?: SmartObjectRuntimeRow;
   driven?: boolean;
@@ -106,9 +107,9 @@ function sceneOf(page: BuildPage): Scene {
       }
       if (context.replaced.has(key) || !claimOccurrenceSlot(owners, key)) continue;
       const p0 = page.start(key).at, p1 = page.end(key).at, far = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), moves = page.movesOf(key), legs = followsLegs(page, key), turned = moves.some(turns);
-      const lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start));
+      const lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start)), threaded = lines.find(move => move.how.thread);
       rows.push({ key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, p0, p1, far, plan: part, legs, turns: turned, screw: part.screw && far > 1e-3, moves: far > 1e-3 || legs || turned,
-        screwLegs: legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: move.ms, from: move.from as Vec, to: move.to as Vec })) : null });
+        screwLegs: legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: runMs(move), from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, thread: threaded?.how.thread, about: threaded?.about });
     }
   });
   rows.push(...smart);
@@ -125,13 +126,13 @@ function allMeshes(): THREE.Mesh[] {
   return meshes.list;
 }
 
-const spin = new THREE.Quaternion(), axis = new THREE.Vector3(), offset = new THREE.Vector3(), slide = new THREE.Vector3(), point = new THREE.Vector3(), turn = new THREE.Quaternion(), about = new THREE.Vector3(), rest = new THREE.Quaternion(), screenRight = new THREE.Vector3();
+const spin = new THREE.Quaternion(), axis = new THREE.Vector3(), offset = new THREE.Vector3(), slide = new THREE.Vector3(), point = new THREE.Vector3(), turn = new THREE.Quaternion(), about = new THREE.Vector3(), screenRight = new THREE.Vector3();
 interface Frame { page: BuildPage; tt: number; slideBy: number }
 
-function screwed(time: number, from: Vec, to: Vec): { progress: number; angle: number } {
+function screwed(time: number, from: Vec, to: Vec, thread?: ScrewThread): { progress: number; angle: number } {
   const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
   if (far <= 1e-9) return { progress: 1, angle: 0 };
-  const progress = screwProgress(clamp(time, 0, 1), far), thread = Math.max(0, 1 - SCREW_MM / far), angle = clamp((progress - thread) / (1 - thread || 1), 0, 1) * SCREW_TURNS * 2 * Math.PI;
+  const progress = screwProgress(clamp(time, 0, 1), far, thread), { angle } = screwTurn(progress, far, thread);
   if (angle) axis.set((to[0] - from[0]) / far, (to[1] - from[1]) / far, (to[2] - from[2]) / far);
   return { progress, angle };
 }
@@ -142,41 +143,39 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   const { mesh, seat, plan, p0, p1 } = row, together = PLAYER_STATE.unison, time = clamp((tt - plan.start) / Math.max(1, plan.ms), 0, 1);
   const state = row.legs || row.turns ? placeAt(page, row.key, tt - Math.max(0, plan.offset)) : null;
   let progress = ease(time), angle = 0, from = p0, at: Vec;
-  if (plan.queue) from = magazineQueuePose(p0, p1, plan.queue.offset, together != null ? 0 : magazineFeedDistance(magazineFeed(tt - plan.queue.start, plan.ms, plan.stagger), plan.queue.order, plan.queue.gap)) as Vec;
+  if (plan.queue) from = magazineQueuePose(p0, p1, plan.queue.offset, together != null ? 0 : magazineFeed(tt, plan.queue.ms, plan.queue.ahead) * plan.queue.gap) as Vec;
   if (row.screwLegs) {
-    if (row.screw) progress = screwed(time, p0, p1).progress;
-    for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to).angle;
-  } else if (row.screw) ({ progress, angle } = screwed(time, plan.queue && together == null ? from : p0, p1));
+    if (row.screw) progress = screwed(time, p0, p1, row.thread).progress;
+    for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread).angle;
+  } else if (row.screw) ({ progress, angle } = screwed(time, plan.queue && together == null ? from : p0, p1, row.thread));
   if (together != null) { progress = together; angle = 0; }
   if (state && row.legs) ({ at } = state);
   else at = [from[0] + (p1[0] - from[0]) * progress, from[1] + (p1[1] - from[1]) * progress, from[2] + (p1[2] - from[2]) * progress];
-  const x = seat.x + at[0], y = seat.y + at[1], z = seat.z + at[2];
-  if (angle) {
-    if (mesh.userData.baseQuat === undefined) initSpin(mesh);
-    spin.setFromAxisAngle(axis, angle);
-    mesh.quaternion.copy(spin).multiply(must(mesh.userData.baseQuat, 'rest orientation'));
-    const center = must(mesh.userData.spinOffset, 'spin offset');
-    offset.copy(center).applyQuaternion(spin);
-    mesh.position.set(x + center.x - offset.x, y + center.y - offset.y, z + center.z - offset.z);
-    mesh.userData.spun = true;
-  } else {
-    if (slideBy && mesh.parent) { entranceOffset(slide, mesh.parent, slideBy, screenRight, progress); mesh.position.set(x + slide.x, y + slide.y, z + slide.z); }
-    else mesh.position.set(x, y, z);
-    if (mesh.userData.spun || mesh.userData.timelineRotated) {
-      mesh.quaternion.copy(must(mesh.userData.baseQuat, 'rest orientation'));
-      mesh.userData.spun = mesh.userData.timelineRotated = false;
-    }
+  mesh.position.set(seat.x + at[0], seat.y + at[1], seat.z + at[2]);
+  const held = row.turns ? state?.turn : null;
+  if (!angle && slideBy && mesh.parent) { entranceOffset(slide, mesh.parent, slideBy, screenRight, progress); mesh.position.add(slide); }
+  if (!angle && !held) {
+    if (mesh.userData.spun) { mesh.quaternion.copy(must(mesh.userData.baseQuat, 'rest orientation')); mesh.userData.spun = false; }
+    return;
   }
-  if (!row.turns || !state?.turn) return;
-  if (mesh.userData.baseQuat === undefined) initSpin(mesh);
-  const base = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
-  turn.set(...state.turn).normalize();
-  about.set(...state.about);
-  point.copy(base).sub(about).applyQuaternion(turn).add(about);
-  rest.copy(mesh.userData.spun ? mesh.quaternion : must(mesh.userData.baseQuat, 'rest orientation'));
-  mesh.position.set(point.x + mesh.position.x - base.x, point.y + mesh.position.y - base.y, point.z + mesh.position.z - base.z);
-  mesh.quaternion.copy(turn).multiply(rest);
-  mesh.userData.timelineRotated = true;
+  if (mesh.userData.baseQuat) mesh.quaternion.copy(mesh.userData.baseQuat);
+  if (!mesh.userData.spinOffset) initSpin(mesh);
+  const rest = mesh.userData.placedSeat === seat ? mesh.userData.seat as THREE.Vector3 : seat;
+  if (row.about) offset.set(...row.about).sub(rest); else offset.copy(must(mesh.userData.spinOffset, 'spin offset'));
+  if (held) {
+    turn.set(...held).normalize();
+    about.set(...must(state, 'held state').about);
+    mesh.position.sub(rest).add(point.copy(rest).sub(about).applyQuaternion(turn).add(about));
+    mesh.quaternion.premultiply(turn);
+    offset.applyQuaternion(turn);
+    if (!row.thread) axis.applyQuaternion(turn);
+  }
+  if (angle) {
+    spin.setFromAxisAngle(axis, angle);
+    mesh.position.add(offset).sub(offset.applyQuaternion(spin));
+    mesh.quaternion.premultiply(spin);
+  }
+  mesh.userData.spun = true;
 }
 
 function slideDistance(): number {
@@ -245,6 +244,12 @@ export function unitsOf(page: BuildPage, keys: Iterable<string>): PlayUnit[] {
   if (still.length) add([0, span], [0, span], still);
   return [...units.values()].sort((a, b) => a.win[0] - b.win[0] || a.win[1] - b.win[1]);
 }
+
+export const threadedMs = (page: BuildPage, keys: readonly string[]): number => Math.max(0, ...keys.filter(key => page.movesOf(key).some(move => move.how.thread)).map(key => {
+  const plan = planOf(page).parts.get(key);
+  return plan ? plan.end - plan.begin : 0;
+}));
+
 export function queuePeers(page: BuildPage, keys: Iterable<string>): string[] {
   const { parts } = planOf(page), wanted = new Set(keys), rows = new Set([...wanted].flatMap(key => parts.get(key)?.queue?.group ?? []));
   return [...parts].filter(([key, { queue }]) => wanted.has(key) || (queue && rows.has(queue.group))).map(([key]) => key);

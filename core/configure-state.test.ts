@@ -32,7 +32,7 @@ function mesh(seat: [number,number,number]): import('three').Mesh{
 }
 
 const selected=mesh([1,2,3]),turned=mesh([16,17,18]),excluded=mesh([4,5,6]),unselected=mesh([7,8,9]),copy=mesh([13,14,15]);
-Object.assign(turned.userData,{spun:false,timelineRotated:true});
+Object.assign(turned.userData,{spun:true});
 const cell=new THREE.Group();
 cell.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1),0.7);
 
@@ -56,7 +56,6 @@ test('Configure restores the canonical assembled state',()=>{
   assert.equal(selected.userData.spun,false,'Configure clears temporary spin state');
   assert.deepEqual(turned.position.toArray(),[16,17,18],'Configure restores a step-rotated mesh to its imported CAD seat');
   assert.deepEqual(turned.quaternion.toArray(),must(turned.userData.baseQuat,'the turned base rotation').toArray(),'Configure removes an authored step rotation, not only a screw spin');
-  assert.equal(turned.userData.timelineRotated,false,'Configure clears the authored rotation latch');
   assert.equal(turned.visible,true,'Configure keeps the step-rotated part visible in the assembled view');
   assert.equal(selected.visible,true,'Configure keeps selected build geometry visible');
   assert.equal((selected.material as import('three').Material).opacity,0.75,'Configure restores the material base opacity');
@@ -75,7 +74,7 @@ test('every playback path preserves canonical Configure state',()=>{
   ]){
     selected.position.set(20,30,40);
     turned.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),1);
-    turned.userData.timelineRotated=true;
+    turned.userData.spun=true;
     cell.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),0.5);
     setSurfaces('configOn', true);
     assert.doesNotThrow(apply,'Configure asks for no page');

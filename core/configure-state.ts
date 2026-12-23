@@ -26,7 +26,7 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
       const { userData } = mesh, { seat } = userData;
       if (seat) mesh.position.set(seat.x, seat.y, seat.z);
       if (userData.baseQuat) mesh.quaternion.copy(userData.baseQuat);
-      userData.spun = userData.timelineRotated = false;
+      userData.spun = false;
       mesh.visible = visible;
       if (visible) meshOpacity(mesh, 1);
     }

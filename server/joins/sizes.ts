@@ -134,10 +134,8 @@ function pointsOf(doc: Json, keep: Set<string>, stageNames: Map<string, string>)
             out.set(`track\t${id}\tfrom`, t['from'] as number[]);
             out.set(`track\t${id}\tto`, t['to'] as number[]);
           }
-          else {
-            if (Array.isArray(t['pivot'])) out.set(`track\t${id}\tpivot`, t['pivot'] as number[]);
-            if (isRecord(t['pivotFrame']) && Array.isArray(t['pivotFrame']['point'])) out.set(`track\t${id}\tpivotPoint`, t['pivotFrame']['point'] as number[]);
-          }
+          if (Array.isArray(t['pivot'])) out.set(`track\t${id}\tpivot`, t['pivot'] as number[]);
+          if (isRecord(t['pivotFrame']) && Array.isArray(t['pivotFrame']['point'])) out.set(`track\t${id}\tpivotPoint`, t['pivotFrame']['point'] as number[]);
         }
       }
     }

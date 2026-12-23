@@ -1,4 +1,4 @@
-import { ease, screwProgress } from '../../core/motion-progress.js';
+import { ease, screwProgress, type ScrewThread } from '../../core/motion-progress.js';
 import { NARRATION_DUPLICATE_TARGET_PREFIX, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { SceneCells } from '../../core/scene-assets.js';
 import { at } from '../checked.ts';
@@ -20,6 +20,7 @@ export interface TrackBehaviors {
   progress?: 'linear' | 'smooth' | 'screw';
   feed?: boolean;
   screwIn?: boolean;
+  thread?: ScrewThread;
   magazine?: boolean;
   staggerMs?: number;
   spreadMm?: number;
@@ -454,6 +455,7 @@ const progress = (item: Pick<TimelineTrack, 'startMs' | 'durationMs'> | null | u
 
 interface CompiledSampleTrack {
   progress?: TrackBehaviors['progress'];
+  thread?: ScrewThread | undefined;
   target: string;
   channel: string;
   startMs: number;
@@ -476,7 +478,7 @@ function compiledSampleRecord(record: TimelineRecord, expand: VisibilityExpander
   const vis = record.segment.visibility || {}, tracks = sortTracks(timelineRecordTracks(record)).map(t => ({
     target: t.target, channel: t.channel, startMs: Math.max(0, number(t.startMs, 0)), durationMs: Math.max(1, number(t.durationMs, 1)),
     from: t.channel === 'rotation' ? quat(t.from) : vec3(t.from), to: t.channel === 'rotation' ? quat(t.to) : vec3(t.to),
-    ...(t.channel === 'rotation' && t.mid != null ? { mid: quat(t.mid) } : {}), pivot: vec3(t.pivot), ...(t.behaviors?.progress ? { progress: t.behaviors.progress } : {})
+    ...(t.channel === 'rotation' && t.mid != null ? { mid: quat(t.mid) } : {}), pivot: vec3(t.pivot), ...(t.behaviors?.progress ? { progress: t.behaviors.progress } : {}), ...(t.behaviors?.thread ? { thread: t.behaviors.thread } : {})
   }));
   const compiled = { span: segmentDurationMs(record.segment), reveal: unique(vis.reveal).flatMap(k => expand(k, record.segment.stepKey)), hide: unique(vis.hide).flatMap(k => expand(k, record.segment.stepKey)), tracks };
   timelineSampleCache.set(record, compiled);
@@ -498,7 +500,7 @@ export function sampleTimelineRecordState(record: TimelineRecord, timeMs: number
     let p = progress(track, t);
     if (track.channel === 'translation') {
       if (track.progress === 'smooth') p = ease(p);
-      else if (track.progress === 'screw') p = screwProgress(p, Math.hypot(...track.to.map((v, i) => v - at(track.from, i))));
+      else if (track.progress === 'screw') p = screwProgress(p, Math.hypot(...track.to.map((v, i) => v - at(track.from, i))), track.thread);
       state.pose[track.target] = track.from.map((v, i) => lerp(v, at(track.to, i), p));
     } else if (track.channel === 'rotation') {
       state.rotation[track.target] = rotationAt(track, p);

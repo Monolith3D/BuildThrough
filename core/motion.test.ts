@@ -45,6 +45,14 @@ test('a screw held in a unit goes in with that unit', () => {
   assert.deepEqual(['a', 'b', 'c'].map(part => plan.parts.get(part)?.slot), [0, 1, 1]);
 });
 
+test('the screws of one group go in together, also in a build that has no other group of the step', () => {
+  const go = (of: number, cart: string): PageMove => ({ ...down(of, { stagger: 500 }), pool: 'step', cart });
+  const startsOf = (...moves: PageMove[]) => { const { parts } = planPage(page(moves, up), boxOf); return ['a', 'b'].map(part => parts.get(part)?.start); };
+  assert.deepEqual(startsOf(go(7, 'screws'), go(2, 'clamps')), [0, 0]);
+  assert.deepEqual(startsOf(go(7, 'screws'), go(6, 'clamps')), [0, 0], 'this build has no clamps');
+  assert.deepEqual(startsOf(go(7, 'screws')).sort(), [0, 500], 'the only group of a step goes in one by one');
+});
+
 test('a waiting row lines up behind the first part, one gap apart', () => {
   const plan = planPage(page([down(3, { stagger: 500, queue: true, gap: 6, order: 5 })], up), boxOf), rows = ['c', 'a', 'b'].map(part => plan.parts.get(part)?.queue);
   assert.deepEqual(rows.map(row => row?.offset), [0, 10, 20], 'each part is 4 long');
@@ -55,6 +63,16 @@ test('a screw turns, a part that stays where it is does not', () => {
   const plan = planPage(page([down(0, { screw: true }), { ...down(1, { screw: true }), from: [0, 0, 0] }], [{ of: 0, at: [0, 0, 30] }], { moving: 3 }), boxOf);
   assert.equal(plan.parts.get('a')?.screw, true);
   assert.equal(plan.parts.get('b')?.screw, false);
+});
+
+test('a screw with a known thread gets the time its turns take, the next one waits for it', () => {
+  const thread = { pitchMm: 0.8, travelMm: 4 }, near30 = [{ of: 3, at: [0, 0, 20] }] as PageLay[], near4 = [{ of: 3, at: [0, 0, 4] }] as PageLay[];
+  const go = (z: number, travelMm: number): PageMove => ({ ...down(3, { screw: true, thread: { ...thread, travelMm }, stagger: 500, queue: true, gap: 6, order: 5 }), from: [0, 0, z] });
+  const plan = planPage(page([go(20, 4)], near30), boxOf), row = ['c', 'a', 'b'].map(part => plan.parts.get(part));
+  assert.deepEqual(row.map(part => [part?.start, part?.ms]), [[0, 1500], [1500, 1500], [3000, 1500]], '5 turns of a quarter second and the way there');
+  assert.equal(plan.span, 4500);
+  const deep = planPage(page([go(4, 40)], near4), boxOf);
+  assert.deepEqual(['c', 'a', 'b'].map(part => deep.parts.get(part)?.ms), [1250, 2500, 3750], 'a screw that waits behind another in the same thread turns further');
 });
 
 test('legs play one after another, and a turn goes about its point', () => {

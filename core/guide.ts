@@ -1,3 +1,4 @@
+import type { ScrewThread } from './motion-progress.js';
 import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
 
 export const GUIDE_FORMAT = 'buildthrough-guide-v1';
@@ -10,6 +11,7 @@ export interface About { at: Vec; on?: number; point?: Vec }
 export interface PageLay { of: number; at?: Vec; turn?: Quat; about?: About; by?: number; aboutBy?: number }
 export interface MoveHow {
   screw?: true;
+  thread?: ScrewThread;
   ease?: 'linear' | 'smooth' | 'screw';
   feed?: true;
   queue?: true;
@@ -119,7 +121,7 @@ export interface GuideBuild {
   shift?: ((by: Record<string, number>) => readonly number[] | null) | undefined;
   spot?: ((part: string, point: Vec) => readonly number[] | null) | undefined;
 }
-export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
+export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
 export interface BuildCart { id: string; name: string; unit: boolean; open: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
@@ -173,7 +175,7 @@ export class BuildPage {
       const parts = this.guide.parts(of);
       if (!parts.length) return [];
       const [from, to, turn, point] = (by ?? []).map(at => this.guide.shift(at));
-      return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, about: this.guide.spot(about, turn, point), how: { ...how, ...(order === undefined ? {} : { order: this.guide.parts(order) }) } }];
+      return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, ...(about ? { about: this.guide.spot(about, turn, point) } : {}), how: { ...how, ...(order === undefined ? {} : { order: this.guide.parts(order) }) } }];
     });
   }
   movesOf(part: string): readonly BuildMove[] {
@@ -190,7 +192,7 @@ export class BuildPage {
     let end = ends.get(part);
     if (!end) {
       end = { ...this.start(part) };
-      for (const move of [...moves].sort((a, b) => a.start - b.start)) if (move.turn) { end.turn = move.turn[1]; end.about = move.about; } else if (move.to) end.at = move.to;
+      for (const move of [...moves].sort((a, b) => a.start - b.start)) if (move.turn) { end.turn = move.turn[1]; end.about = move.about ?? ZERO; } else if (move.to) end.at = move.to;
       ends.set(part, end);
     }
     return end;

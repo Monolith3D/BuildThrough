@@ -52,7 +52,6 @@ export interface BuilderMeshUserData {
   /** A screw spin is staged on this mesh and has not been un-latched yet. */
   spun?: boolean | undefined;
   /** An authored rotation track currently holds this mesh off `baseQuat`. */
-  timelineRotated?: boolean | undefined;
   /** Smart-object driven rotation memo (see `core/smart-objects.ts`). */
   drivenRotation?: BuilderDrivenRotationMemo | undefined;
 

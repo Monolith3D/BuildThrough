@@ -112,6 +112,7 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
   const how = (track: TimelineTrack, together: NonNullable<TimelineTrack['behaviors']>, moved: readonly TimelineTrack[]): MoveHow | undefined => {
     const own = track.behaviors ?? {}, order = together.manualOrder ? own.participantOrder ?? together.participantOrder : undefined, out: MoveHow = {};
     if (own.screwIn === true) out.screw = true;
+    if (own.thread) out.thread = own.thread;
     if (own.progress) out.ease = own.progress;
     if (own.feed === true) out.feed = true;
     if (together.magazine === true) out.queue = true;
@@ -128,7 +129,7 @@ export function publishGuide({ sequence, rev = 0, dataset, manifest, matrix, des
       const turn = track.channel === 'rotation', behavior = how(track, beats.get(beatOf(track)) ?? {}, tracks);
       const move: Omit<PageMove, 'of'> = {
         start: Number(track.startMs) || 0, ms: Number(track.durationMs) || 0,
-        ...(turn ? { turn: (track.mid == null ? [track.from, track.to] : [track.from, track.to, track.mid]) as NonNullable<PageMove['turn']>, about: aboutOf(track.pivot, track.pivotFrame) } : { from: track.from as Vec, to: track.to as Vec }),
+        ...(turn ? { turn: (track.mid == null ? [track.from, track.to] : [track.from, track.to, track.mid]) as NonNullable<PageMove['turn']>, about: aboutOf(track.pivot, track.pivotFrame) } : { from: track.from as Vec, to: track.to as Vec, ...(track.pivot ? { about: aboutOf(track.pivot, track.pivotFrame) } : {}) }),
         ...(by?.some(at => at !== null) ? { by } : {}), ...(behavior ? { how: behavior } : {}),
         ...(track.set ? { cart: track.set } : {}), ...(typeof track.setName === 'string' ? { name: track.setName } : {}), ...(track.calloutOwner ? { owner: track.calloutOwner } : {}),
         ...(track.xf ? { pool: track.xf } : {}), ...(track.slotSet ? { slot: track.slotSet } : {}),
