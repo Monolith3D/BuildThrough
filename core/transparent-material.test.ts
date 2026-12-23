@@ -10,6 +10,7 @@ const { setModel }=await import('./state-model.js');
 const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.js');
 const { environmentTintKey, normalizeLightSettings }=await import('./environment.js');
 const { meshOpacity }=await import('./util.js');
+const { collectMaterials }=await import('./materials.js');
 const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.js');
 type Bucket=import('./materials.js').MaterialBucket;
 
@@ -55,6 +56,20 @@ test('the actual Builder material mapping makes a clear sheet and its hole legib
   assert.equal(mesh.children.length,1,'reapplying the look does not duplicate edges');
   assert.deepEqual(material.color.toArray(),tint,'reapplication does not accumulate tint');
   assert.deepEqual(material.userData.baseColor,tint,'highlight restores the displayed tint');
+});
+
+test('a clear part keeps its tint however often the materials are gathered, also after it was away and as a copy',()=>{
+  const {mesh}=fixture(1),material=new THREE.MeshStandardMaterial({color:0xcce6ff,opacity:0.1});
+  mesh.material=material;
+  setModel('matBuckets',[]);
+  const drawn=(of=material):number[]=>{ collectMaterials(); applyMaterials(); return [...of.color.toArray(),of.opacity]; }, first=drawn();
+  assert.deepEqual([drawn(),drawn()],[first,first]);
+  mesh.removeFromParent();
+  collectMaterials();
+  ST.pivot.add(mesh);
+  assert.deepEqual(drawn(),first,'it was away while they were gathered');
+  mesh.material=material.clone();
+  assert.deepEqual(drawn(mesh.material),first,'a copy starts from the same colour');
 });
 
 test('opaque material values and sidedness are unchanged and receive no edge overlay',()=>{

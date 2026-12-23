@@ -294,7 +294,7 @@ async function loadPartner(loader: BootLoader, id: string, code?: string): Promi
   if (cell) cell.visible = false;
   return {
     id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, geometryMeta, geometryAppearances,
-    drawnByGuide: partsInEveryVariant(borrowedParts(id), matrix, part => registry.get(occurrenceRegistryKey(part))),
+    drawnByGuide: partsInEveryVariant(borrowedParts(), matrix, part => registry.get(occurrenceRegistryKey(part))),
     ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
   };
 }
