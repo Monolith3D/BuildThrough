@@ -4,30 +4,33 @@
 // was. Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node --test tests/server/joins_manuals.test.ts
+import { displacedOf, presentOf } from '../../server/joins/operations.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { hasOnly, openGuide } from './opened_guide.support.ts';
 import { emptyGraph, normalizeCamera, normalizeJoin, normalizeStepPresentation, normalizeTeaching } from '../../server/joins/model.ts';
 import type { Graph, Problem } from '../../server/joins/model.ts';
-import { must, numAt } from '../../server/checked.ts';
+import { at, must, numAt } from '../../server/checked.ts';
 import type { Connection, Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { threadedNutFacts } from '../../server/joins/project.ts';
 import { operationIdentity } from '../../server/joins/geometry.ts';
 import { guideScenes, playedOperations } from '../../server/joins/guide.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
+import { buildModel, resolveSelector } from '../../server/joins/resolve.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import type { Operation } from '../../server/joins/operations.ts';
+import { copiesOf } from '../../server/joins/repeat.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { checkMotion, checkOffsets, checkVisibility, gateContext } from '../../server/joins/gate.ts';
 import { sourceOf } from '../../server/joins/solidcraft.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { add, len, sub, transformDir } from '../../server/joins/vec.ts';
-import { sampleTimelineState } from '../../core/stage-timeline.js';
-import type { TimelineSequence } from '../../core/stage-timeline.js';
-import { operationMatchesConfig } from '../../core/scoped-operations.js';
+import { sampleTimelineState } from '../../server/sequence/stage-timeline.ts';
+import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
+import { operationMatchesConfig } from '../../server/sequence/scoped-operations.ts';
 import { playbackCorners } from '../../server/joins/camera_check.ts';
 import { boxCorners } from '../../server/joins/framing.ts';
 import { transformedBox, turnMatrix } from '../../server/joins/working.ts';
@@ -630,9 +633,9 @@ test('concurrent trains are swept against each other as they play at once: cross
     assert.deepEqual(compileGraph(model).errors, []);
     const ops = must(model.samples[0]?.operations.get('pair'), 'ops');
     const pieces = ops.flatMap(op => testing.piecesOf(op));
-    const relative = pieces.filter(p => p.op.present.length && p.op.present.every(q => q === 'c1' || q === 'c2'));
+    const relative = pieces.filter(p => presentOf(p.op).length && presentOf(p.op).every(q => q === 'c1' || q === 'c2'));
     const probe = boxProbe(project);
-    const answers = await Promise.all(relative.map(piece => testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+    const answers = await Promise.all(relative.map(piece => testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
       box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, probe as never)));
     return { relative, answers };
   };
@@ -751,7 +754,7 @@ test('a screw put in held and driven home in place stands out of its thread from
 });
 
 test('a join\'s steps carry its journey phase, and an explicit continuation folds a join into the displayed step before it', async () => {
-  const { stepChainErrors, chainHeadIndex } = await import('../../core/step-chain.js');
+  const { stepChainErrors, chainMemberIndexes } = await import('../../server/sequence/step-chain.ts');
   const { presentationProblems } = await import('../../server/joins/views.ts');
   const project = design(parts, mounts);
   const joins = [
@@ -767,7 +770,7 @@ test('a join\'s steps carry its journey phase, and an explicit continuation fold
   const { compiled, rows } = rowsOf({ fan: { title: 'Place the fan', phase: 'Prepare' }, bracket: { title: 'Fit the bracket', phase: 'Prepare', continues: 'fan' } });
   assert.deepEqual(compiled.errors, []);
   assert.deepEqual(rows.map(r => [r.title, r.phase, r.continues ?? false]), [['Place the fan', 'Prepare', false], ['Fit the bracket', 'Prepare', true]]);
-  assert.equal(chainHeadIndex(rows as never, 1), 0, 'the Builder reads one displayed step');
+  assert.equal(chainMemberIndexes(rows as never, 1)[0], 0, 'the Builder reads one displayed step');
   assert.deepEqual(stepChainErrors(rows as never), []);
   assert.equal(rows[1]?.focus, undefined, 'a continued step frames what its head frames');
   // Its motion is its own: the bracket still comes in.
@@ -1125,7 +1128,7 @@ test('each shown copy introduces only what its own copy stands for in its own st
   assert.deepEqual(patterns.map(p => [p.id, [...(p.standsFor ?? [])].sort()]), [['rep_spacers_1', ['occ|shaft1', 'occ|spacer1']], ['rep_spacers_2', ['occ|shaft3', 'occ|spacer3']]], 'one copy per kind');
   assert.deepEqual(introductionsMissing(compiled.doc, model), []);
   assert.deepEqual(introductionsMissing(unshown(compiled.doc, ['tmpdup|rep_spacers_2']), model), ['occ|shaft3', 'occ|spacer3'], 'the hidden copy introduces nothing');
-  const { sequenceDocProblems } = await import('../../core/sequence-storage.js');
+  const { sequenceDocProblems } = await import('../../server/sequence/validate.ts');
   // The first copy claims the second copy's parts, the second copy is gone: a valid document, but the copy shown
   // renders only the first kind, and nothing natively stands it for the second.
   const claimed = unshown(compiled.doc, ['tmpdup|rep_spacers_2']);
@@ -1183,10 +1186,10 @@ test('concurrent trains are swept as the Builder plays them: a screw on its scre
   assert.deepEqual(model.problems.filter(p => !p.warning), []);
   const ops = must(model.samples[0]?.operations.get('cross'), 'ops');
   const probe = boxProbe(project);
-  const relative = ops.flatMap(op => testing.piecesOf(op)).filter(p => p.op.present.length === 1);
+  const relative = ops.flatMap(op => testing.piecesOf(op)).filter(p => presentOf(p.op).length === 1);
   assert.equal(relative.length, 1);
   const piece = must(relative[0], 'relative piece');
-  const answer = await testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+  const answer = await testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
     box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, probe);
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
@@ -1210,7 +1213,7 @@ test('a coupled turn is swept as the Builder plays it: one clock for offset and 
     const x = placed(a, poses), y = placed(b, poses);
     return [`${a}|${b}`, Math.hypot(...[0, 1, 2].map(i => Math.max(0, numAt(y.min, i) - numAt(x.max, i), numAt(x.min, i) - numAt(y.max, i))))];
   })) };
-  const answer = await testing.sweepWith({ movers: op.movers, present: op.present, displaced: new Map(op.displaced), hinge: op.hinge, phases: checkPhases(op),
+  const answer = await testing.sweepWith({ movers: op.movers, present: presentOf(op), displaced: new Map(displacedOf(op)), hinge: op.hinge, phases: checkPhases(op),
     box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, probe);
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
@@ -1326,8 +1329,8 @@ test('a screw\'s corner is swept exactly: concurrent with a placement, the relat
   ] }], { cross: { title: 'Place the pieces', teaching: { batches: [[0], [1]], concurrent: [[0, 1]] } } });
   const model = buildModel(project, graph);
   const ops = must(model.samples[0]?.operations.get('cross'), 'ops');
-  const piece = must(ops.flatMap(op => testing.piecesOf(op)).find(p => p.op.present.length === 1), 'relative piece');
-  const answer = await testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+  const piece = must(ops.flatMap(op => testing.piecesOf(op)).find(p => presentOf(p.op).length === 1), 'relative piece');
+  const answer = await testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
     box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, boxProbe(project));
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
@@ -1487,28 +1490,10 @@ const afterSeat = (inputs: Json[], teaching: Json, configs: { params: Record<str
     { id: 'seat', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: ['washer'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 10 } }] },
     { id: 'load', chapter: 'Build', base: { result: 'seat' }, inputs }], { seat: { title: 'Seat the washer' }, load: { title: 'Fit the cover', heads, teaching } }));
 
-/**
- * What the Builder shows a configuration of a compiled guide: the rows it admits, by the Builder's own admission inputs
- * (core/step-admission.ts, the guide's first-row fallback included) read the way core/sequence.ts reads them, and the
- * displayed steps they fold into (core/step-chain.ts).
- */
-async function shownIn(doc: Json, parts: readonly string[]): Promise<{ admitted: string[]; displayed: string[] }> {
-  globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location;
-  globalThis.window = {} as Window & typeof globalThis;
-  const { hydrateTimelineRuntime } = await import('../../core/stage-timeline.js');
-  const { stepAdmissionInput } = await import('../../core/step-admission.js');
-  const { displayedStepIndexes } = await import('../../core/step-chain.js');
-  const sequence = structuredClone(doc['seq']) as TimelineSequence & { steps: { key: string }[] };
-  hydrateTimelineRuntime(sequence);
-  const present = (targets: readonly unknown[]): boolean => targets.some(t => parts.includes(String(t).replace(/^occ\|/, '').split('#')[0] ?? ''));
-  const admitted = sequence.steps.flatMap((step, i) => {
-    const input = stepAdmissionInput(sequence, step);
-    const involved = present(input.motionTargets) || (!input.scopedOperations.length && present(input.firstVisible));
-    const fallback = !input.scopedOperations.length && present(input.workTargets.length ? input.workTargets : input.introductionTargets);
-    return involved || fallback ? [i] : [];
-  });
-  const key = (i: number): string => String(sequence.steps[i]?.key);
-  return { admitted: admitted.map(key), displayed: displayedStepIndexes(sequence.steps as Parameters<typeof displayedStepIndexes>[0], admitted).map(key) };
+/** The pages a configuration of a compiled guide has, and those that start a step of their own. */
+function shownIn(doc: Json, parts: readonly string[]): { admitted: string[]; displayed: string[] } {
+  const { pages } = openGuide(doc['seq'], { has: hasOnly(parts) });
+  return { admitted: pages.map(page => page.id), displayed: pages.filter(page => !page.follows).map(page => page.id) };
 }
 
 test('a batch a configuration omits keeps its rows, and every configuration is shown exactly the rows it plays', async () => {
@@ -1520,12 +1505,10 @@ test('a batch a configuration omits keeps its rows, and every configuration is s
   assert.deepEqual(plain.errors, []);
   const plainDoc = plain.doc as unknown as Doc;
   assert.deepEqual(rowsOf(plainDoc), ['washer', 'capA,other', 'cover', 's1,s2']);
-  assert.deepEqual(await shownIn(plain.doc, must(both[1], 'B').parts), { admitted: ['js_seat', 'js_load_b2', 'js_load_b3'], displayed: ['js_seat', 'js_load_b2'] });
-  assert.deepEqual((await shownIn(plain.doc, must(both[0], 'A').parts)).displayed, ['js_seat', 'js_load', 'js_load_b2']);
+  assert.deepEqual(shownIn(plain.doc, must(both[1], 'B').parts), { admitted: ['js_seat', 'js_load_b2', 'js_load_b3'], displayed: ['js_seat', 'js_load_b2'] });
+  assert.deepEqual(shownIn(plain.doc, must(both[0], 'A').parts).displayed, ['js_seat', 'js_load', 'js_load_b2']);
   // Hydrated, the cover is seated once and the screws stay seated: nothing plays a configuration's part twice.
   const sequence = structuredClone(plain.doc['seq']) as TimelineSequence & { steps: { key: string }[] };
-  const { hydrateTimelineRuntime } = await import('../../core/stage-timeline.js');
-  hydrateTimelineRuntime(sequence);
   const at = (key: string): number => sequence.steps.findIndex(st => st.key === key);
   const pose = (index: number, t: number, p: string): number[] => sampleTimelineState(sequence, index, t).pose[`occ|${p}`] ?? [0, 0, 0];
   near(pose(at('js_load_b2'), 1e6, 'cover'), [0, 0, 0], 1e-6, 'the cover seated in its row');
@@ -1535,8 +1518,8 @@ test('a batch a configuration omits keeps its rows, and every configuration is s
   const segmented = compileGraph(afterSeat([place(['capA']), place(['s0'], 20), place(['cover']), place(['s1', 's2'], 20)], { batches: [[0, 1], [2, 3]] }, both, ['Secure the cover']));
   assert.deepEqual(segmented.errors, []);
   assert.deepEqual(rowsOf(segmented.doc as unknown as Doc), ['washer', 'capA', 's0', 'cover', 's1,s2']);
-  assert.deepEqual(await shownIn(segmented.doc, must(both[1], 'B').parts), { admitted: ['js_seat', 'js_load_b3', 'js_load_b4'], displayed: ['js_seat', 'js_load_b3'] });
-  assert.deepEqual((await shownIn(segmented.doc, must(both[0], 'A').parts)).displayed, ['js_seat', 'js_load', 'js_load_b3']);
+  assert.deepEqual(shownIn(segmented.doc, must(both[1], 'B').parts), { admitted: ['js_seat', 'js_load_b3', 'js_load_b4'], displayed: ['js_seat', 'js_load_b3'] });
+  assert.deepEqual(shownIn(segmented.doc, must(both[0], 'A').parts).displayed, ['js_seat', 'js_load', 'js_load_b3']);
   // As the guide's first step, B would be shown the first row though it plays nothing there (the Builder shows the
   // guide's first row wherever the guide is): refused, never compiled.
   for (const inputs of [[place(['capA']), place(['other']), place(['cover']), place(['s1', 's2'], 20)], [place(['capA']), place(['s0'], 20), place(['cover']), place(['s1', 's2'], 20)]]) {
@@ -1556,12 +1539,10 @@ test('unbatched inputs a configuration omits keep their rows too, so a shared ba
   assert.deepEqual(compiled.errors, []);
   const doc = compiled.doc as unknown as Doc;
   assert.deepEqual(rowsOf(doc), ['washer', 'capA', 'cover', 's1,s2', 'other']);
-  assert.deepEqual(await shownIn(compiled.doc, must(configs[0], 'A').parts), { admitted: ['js_seat', 'js_load', 'js_load_b2', 'js_load_b3'], displayed: ['js_seat', 'js_load', 'js_load_b2'] });
-  assert.deepEqual(await shownIn(compiled.doc, must(configs[1], 'B').parts), { admitted: ['js_seat', 'js_load_b2', 'js_load_b3', 'js_load_b4'], displayed: ['js_seat', 'js_load_b2', 'js_load_b4'] });
+  assert.deepEqual(shownIn(compiled.doc, must(configs[0], 'A').parts), { admitted: ['js_seat', 'js_load', 'js_load_b2', 'js_load_b3'], displayed: ['js_seat', 'js_load', 'js_load_b2'] });
+  assert.deepEqual(shownIn(compiled.doc, must(configs[1], 'B').parts), { admitted: ['js_seat', 'js_load_b2', 'js_load_b3', 'js_load_b4'], displayed: ['js_seat', 'js_load_b2', 'js_load_b4'] });
   // Hydrated, an installed part stays seated at the next row's start: the cover after its row, the screws after theirs.
   const sequence = structuredClone(compiled.doc['seq']) as TimelineSequence & { steps: { key: string }[] };
-  const { hydrateTimelineRuntime } = await import('../../core/stage-timeline.js');
-  hydrateTimelineRuntime(sequence);
   const at = (key: string): number => sequence.steps.findIndex(st => st.key === key);
   const pose = (index: number, t: number, p: string): number[] => sampleTimelineState(sequence, index, t).pose[`occ|${p}`] ?? [0, 0, 0];
   near(pose(at('js_load_b2'), 1e6, 'cover'), [0, 0, 0], 1e-6, 'the cover seated in its row');
@@ -1600,8 +1581,6 @@ test('a concurrent group is one run of inputs: an input between its batches is r
   assert.deepEqual(run.errors, []);
   assert.deepEqual(rowsOf(run.doc as unknown as Doc), ['washer', 'cover,other', 's0']);
   const sequence = structuredClone(run.doc['seq']) as TimelineSequence & { steps: { key: string }[] };
-  const { hydrateTimelineRuntime } = await import('../../core/stage-timeline.js');
-  hydrateTimelineRuntime(sequence);
   const last = sequence.steps.length - 1;
   near(sampleTimelineState(sequence, last, 1e6).pose['occ|s0'] ?? [0, 0, 0], [0, 0, 0], 1e-6, 's0 seated in its row');
 });
@@ -1646,12 +1625,11 @@ async function waitingOffsets(doc: unknown, model: GraphModel) {
 test('a batch\'s later hardware is shown from its step\'s head where its own move begins, and the earlier moves are checked against it there', async () => {
   globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location;
   globalThis.window = {} as Window & typeof globalThis;
-  const { hydrateTimelineRuntime, sampleTimelineState } = await import('../../core/stage-timeline.js');
+  const { sampleTimelineState } = await import('../../server/sequence/stage-timeline.ts');
   const model = coverModel(coverInputs(), { batches: [[0, 1, 2]] }), sm = must(model.samples[0], 'sample');
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
   const sequence = compiled.doc['seq'] as Parameters<typeof sampleTimelineState>[0] & { steps: { key: string }[] };
-  hydrateTimelineRuntime(sequence);
   const at = (key: string): number => sequence.steps.findIndex(s => s.key === key);
   const pose = (index: number, t: number, p: string): number[] => sampleTimelineState(sequence, index, t).pose[`occ|${p}`] ?? [0, 0, 0];
   const washer = must(sm.operations.get('load')?.find(op => op.movers.includes('washer')), 'washer op');
@@ -1665,8 +1643,8 @@ test('a batch\'s later hardware is shown from its step\'s head where its own mov
   near(pose(at('js_load_b3'), 1e6, 'washer'), [0, 0, 0], 1e-6, 'washer home after its stack');
   // What is checked is what is shown: the cover's sweep meets the waiting screws and washer where they wait.
   const cover = must(sm.operations.get('load')?.find(op => op.movers.includes('cover')), 'cover op');
-  for (const p of ['s1', 's2', 'washer']) assert.ok(cover.present.includes(p), p);
-  near(must(new Map(cover.displaced).get('s1'), 's1 displaced'), sub([0, 0, 20], cover.frame), 1e-6, 's1 waits displaced');
+  for (const p of ['s1', 's2', 'washer']) assert.ok(presentOf(cover).includes(p), p);
+  near(must(new Map(displacedOf(cover)).get('s1'), 's1 displaced'), sub([0, 0, 20], cover.frame), 1e-6, 's1 waits displaced');
   assert.deepEqual(await waitingOffsets(compiled.doc, model), [], 'the same wait rule admits loose parts and the unstaged stack');
 });
 
@@ -1751,10 +1729,9 @@ test('a batch a configuration ends early still takes all its rows: the next batc
   assert.deepEqual(rows, ['cover', 's0', 'other'], 'the other part plays once, in its own row after the whole batch');
   assert.deepEqual(doc.seq.steps.map(st => !!(st as unknown as Json)['continues']), [false, true, false], 'the other part starts a step of its own');
   // Played and admitted as written: the other part waits through the batch and goes home in its own row.
-  const { hydrateTimelineRuntime, sampleTimelineState } = await import('../../core/stage-timeline.js');
-  const { stepAdmissionInput } = await import('../../core/step-admission.js');
+  const { sampleTimelineState } = await import('../../server/sequence/stage-timeline.ts');
+  const { stepAdmissionInput } = await import('../../server/sequence/step-admission.ts');
   const sequence = compiled.doc['seq'] as Parameters<typeof sampleTimelineState>[0] & { steps: { key: string }[] };
-  hydrateTimelineRuntime(sequence);
   const at = (key: string): number => sequence.steps.findIndex(st => st.key === key);
   const pose = (index: number, t: number, p: string): number[] => sampleTimelineState(sequence, index, t).pose[`occ|${p}`] ?? [0, 0, 0];
   near(pose(at('js_load_b2'), 1e6, 'other'), [0, 0, 10], 1e-6, 'other still waiting after the screw row');
@@ -1993,9 +1970,7 @@ test('an inspection leaves later state, the gate and playback as if it only look
   assert.deepEqual(refused, []);
   // 3. Both inspections are marked read-only and admitted by the parts their scene shows.
   const seq = (compiled.doc as unknown as { seq: TimelineSequence }).seq;
-  const { hydrateTimelineRuntime } = await import('../../core/stage-timeline.js');
-  hydrateTimelineRuntime(seq);
-  const { stepAdmissionInput } = await import('../../core/step-admission.js');
+  const { stepAdmissionInput } = await import('../../server/sequence/step-admission.ts');
   for (const key of ['js_check', 'js_again']) {
     const step = must(seq.steps.find(st => st.key === key), key);
     assert.equal(step.inspection, true);
@@ -2260,7 +2235,7 @@ test('a part fastened to what moves is its cargo however the unit was put togeth
     assert.deepEqual([...model.problems, ...model.samples.flatMap(m => m.problems)].filter(p => !p.warning).map(p => p.code + ' ' + p.message), [], how);
     const op = must(must(model.samples[0], 'sample').operations.get('slide')?.[0], 'the slide');
     assert.deepEqual(op.movers, ['carriage']);
-    assert.ok(op.present.includes('rail'), 'the rail stays and is met');
+    assert.ok(presentOf(op).includes('rail'), 'the rail stays and is met');
   }
   // Built on the carriage, a rail bolted to it as well as running on it is its cargo: the slide is refused.
   const bolted = design(parts.filter(p => p.id !== 'bolt'), [{ params: { size: 'one' }, parts: ['rail', 'carriage'] }]);
@@ -2330,7 +2305,7 @@ test('a door hinge seated over a fixed screw head turns off it when the CAD says
   assert.deepEqual(refusals(pivoting), []);
   const op = must(must(pivoting.samples[0], 'sample').operations.get('open')?.[0], 'the opening');
   assert.deepEqual([...op.movers].sort(), ['door', 'hinge']);
-  assert.ok(op.present.includes('pin') && !op.movers.includes('pin'), 'the screw stays and is met');
+  assert.ok(presentOf(op).includes('pin') && !op.movers.includes('pin'), 'the screw stays and is met');
   // The same stack recorded as a clamp holds the hinge to the frame: the opening is refused, as before.
   assert.match(refusals(opened(project(stack('fastens', 'verified', 'clamped')))).join(' '), /^PARTIAL_MOVER/);
   // An unverified pivot, a pivot about another axis, and a straight move keep the stack rigid.
@@ -2423,7 +2398,7 @@ test('a carriage moved in a represented bench copy brings its rail back into sig
     assert.deepEqual([...new Set(ops.flatMap(op => op.movers))].sort(), expect);
     for (const op of ops) {
       const rail = op.movers.includes('c2') ? 'r2' : 'r1';
-      assert.ok(op.present.includes(rail), `${op.movers.join()} is met by its retained ${rail}`);
+      assert.ok(presentOf(op).includes(rail), `${op.movers.join()} is met by its retained ${rail}`);
       const step = model.steps.find(st => st.join === 'slide' && st.kind === 'taught' && sm.states.get(st.key)?.played?.partsAfter.includes(rail));
       const state = sm.states.get(must(step, `the step moving ${op.movers.join()}`).key);
       assert.ok(state?.start.has(rail) && state.finish.has(rail), `${rail} is in sight while its carriage moves`);
@@ -2483,12 +2458,12 @@ test('a tool stands in for a part at its seat, and the part pushes it out as it 
   const sm = must(model.samples[0], 'sample');
   assert.deepEqual(sm.problems, []);
   // The stand-in is there for the work done while it stands: the ring's checks meet it.
-  assert.ok(must(sm.operations.get('ring')?.[0], 'ring op').present.includes('pin~guide'));
+  assert.ok(presentOf(must(sm.operations.get('ring')?.[0], 'ring op')).includes('pin~guide'));
   // The pin and its stand-in move at once, each out of the other's way at rest, swept against each other.
   const push = must(sm.operations.get('push'), 'push ops');
   const pin = must(push.find(op => op.movers.includes('pin')), 'pin op'), leave = must(push.find(op => op.kind === 'leave'), 'leave op');
   assert.equal(pin.order, leave.order);
-  assert.ok(!pin.present.includes('pin~guide') && !leave.present.includes('pin'));
+  assert.ok(!presentOf(pin).includes('pin~guide') && !presentOf(leave).includes('pin'));
   assert.ok(pin.concurrent?.some(c => c.movers.includes('pin~guide')), 'the pin is swept against its stand-in moving away');
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
@@ -2529,7 +2504,7 @@ test('a part goes in short of its seat, a tool stands in for it there, and a pus
   const rel = (op: { frame: number[] }, v: number[]): number[] => v.map((x, i) => Math.round((x - (op.frame[i] ?? 0)) * 1e6) / 1e6 + 0);
   const short = must(sm.operations.get('pin')?.[0], 'pin op');
   assert.deepEqual([rel(short, short.start.offset), rel(short, short.end.offset)], [[0, 0, -40], [0, 0, -25]]);
-  assert.ok(must(sm.operations.get('ring')?.[0], 'ring op').present.includes('pin~guide'));
+  assert.ok(presentOf(must(sm.operations.get('ring')?.[0], 'ring op')).includes('pin~guide'));
   // The push drives it home from there, in the same window as its stand-in leaving, swept against it.
   const push = must(sm.operations.get('home'), 'push ops');
   const pin = must(push.find(op => op.kind === 'push'), 'push op'), leave = must(push.find(op => op.kind === 'leave'), 'leave op');
@@ -2656,7 +2631,7 @@ test('round 2: a tool lifecycle holds the invariants, deferred copies are shown,
   assert.deepEqual(life.problems.filter(p => !p.warning), []);
   assert.deepEqual(violations(life), [], 'named by its tool, its departure no unit move, gone once pushed out');
   // The emitted document is one the Builder accepts: valid copy ids, and the stand-in in no stage entry state.
-  const { sequenceDocProblems } = await import('../../core/sequence-storage.js');
+  const { sequenceDocProblems } = await import('../../server/sequence/validate.ts');
   const lifeDoc = compileGraph(life);
   assert.deepEqual(lifeDoc.errors, []);
   assert.deepEqual(sequenceDocProblems(lifeDoc.doc), []);
@@ -2683,7 +2658,7 @@ test('round 2: a tool lifecycle holds the invariants, deferred copies are shown,
   ], { wrap: { title: 'Wrap the belt' }, lid: { title: 'Fit the lid' }, tighten: { title: 'Tighten the belt' } }));
   const compiled = compileGraph(belts);
   assert.deepEqual(compiled.errors, []);
-  const { validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
   const seq = (compiled.doc as unknown as { seq: { stageOrder: string[]; stageTimelines: Record<string, { smartObjects?: { id: string; initialState: string; stepStates: Record<string, string> }[] }> } }).seq;
   assert.deepEqual(validateStageTimelineSequence(seq), []);
   const records = seq.stageOrder.map(id => (seq.stageTimelines[id]?.smartObjects ?? []).map(r => `${r.id}:${r.initialState}:${Object.values(r.stepStates).join(',')}`));
@@ -2773,7 +2748,7 @@ test('a hex nut threaded onto a screw is a fastener driven on from the screw tip
   const fixed = buildModel(project, graphOf([...join({ kind: 'screw', distance: 10 }), { id: 'pad', base: { result: 'fasten' }, inputs: [{ part: { occ: ['pad'] }, how: { kind: 'place', dir: [0, 0, 1], distance: 10 } }] }], { ...title, pad: { title: 'Stick on the pad' } }));
   const sample = must(fixed.samples[0], 'sample'), catalog = { key: 'test', missing: new Map<string, string>(), solids: new Map() };
   // A later operation the nut stands in, seated: its findings are keyed by every part in the scene.
-  const identities = (): string[] => playedOperations(sample, 'pad').map(op => { assert.ok(op.present.includes('nut'), 'the nut is in the scene'); return operationIdentity(project, sample, catalog, op); });
+  const identities = (): string[] => playedOperations(sample, 'pad').map(op => { assert.ok(presentOf(op).includes('nut'), 'the nut is in the scene'); return operationIdentity(project, sample, catalog, op); });
   const withNut = identities(), nutFacts = project.occ.get('nut')?.fastener;
   must(project.occ.get('nut'), 'nut').fastener = null;
   assert.deepEqual(identities(), withNut, 'the identity ignores the fastener a nut reads from its screw');
@@ -3089,9 +3064,9 @@ test('the graph\'s units are carts the stage list can name: a unit installed who
   assert.ok(carts.every(c => c.unit === true));
   assert.ok(door.history.some(e => e.nest?.includes(hinge.id)), JSON.stringify(door.history));
   assert.equal(compiled.stats.carts, carts.length);
-  const { validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
   assert.deepEqual(validateStageTimelineSequence(seq), []);
-  const { validateCarts } = await import('../../core/carts.js');
+  const { validateCarts } = await import('../../server/sequence/carts.ts');
   const cartsOf = (joins: Json[], titles: Json) => {
     const out = compileGraph(buildModel(project, graphOf(joins, titles)));
     assert.deepEqual(out.errors, []);
@@ -3142,12 +3117,12 @@ test('repeated units are carts too: each holds its own parts of the atoms its in
   const panel = must(carts.find(c => c.label === 'Rear panel'), 'the panel cart');
   assert.deepEqual(panel.history.flatMap(e => e.nest ?? []).sort(), [0, 1, 2].map(i => corner(i).id).sort(), 'the panel holds the three corners');
   // The Builder folds a whole repeated unit under its panel: every part the panel took in is in it.
-  const { cartAtomsAt, validateCarts } = await import('../../core/carts.js');
+  const { cartAtomsAt, validateCarts } = await import('../../server/sequence/carts.ts');
   const members = new Map(seq.groups.map(g => [g.id, g.members]));
   const held = new Set(cartAtomsAt(seq as never, panel.id, 'js_rear').flatMap(a => members.get(a) ?? [a]));
   assert.deepEqual([...held].sort(), parts.map(p => `occ|${p.id}`).sort());
   assert.deepEqual(validateCarts(seq as never), []);
-  const { validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
   assert.deepEqual(validateStageTimelineSequence(seq as never), []);
   // The validator still refuses an occurrence no atom holds.
   const stray = { ...seq, carts: [{ id: 'stray', label: 'Stray', unit: true, history: [{ step: 'js_prep', add: ['occ|nowhere'] }] }] };
@@ -3183,10 +3158,10 @@ test('repeated units in a guide every configuration compiles: each cart holds ex
   assert.deepEqual(out.errors, []);
   type Seq = { groups: { id: string; members: string[] }[]; carts?: { id: string; label: string; history: { step: string }[] }[] };
   const seq = (out.doc as unknown as { seq: Seq }).seq;
-  const { cartAtomsAt, validateCarts } = await import('../../core/carts.js');
+  const { cartAtomsAt, validateCarts } = await import('../../server/sequence/carts.ts');
   const members = new Map(seq.groups.map(g => [g.id, g.members]));
   assert.deepEqual(validateCarts(seq as never), []);
-  const { validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
   assert.deepEqual(validateStageTimelineSequence(seq as never), []);
   // At every step a corner cart has history, it holds exactly what its instance holds in every configuration.
   for (const i of [0, 1, 2]) {
@@ -3219,17 +3194,17 @@ test('repeated named tool units emit validator-compatible carts: a stand-in is n
   const seq = (out.doc as unknown as { seq: Seq }).seq;
   const added = (seq.carts ?? []).flatMap(c => c.history.flatMap(e => e.add ?? []));
   assert.ok(!added.some(a => a.startsWith('tmpdup|')), `no stand-in is named: ${added.join(', ')}`);
-  const { validateCarts } = await import('../../core/carts.js');
+  const { validateCarts } = await import('../../server/sequence/carts.ts');
   assert.deepEqual(validateCarts(seq as never), []);
-  const { validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
   assert.deepEqual(validateStageTimelineSequence(seq as never), []);
 });
 
 /**
  * When each track of a compiled stage plays, in ms from the stage's start, as the Builder plays it: a step's bridge, then
- * its tracks. A translation of a staggered transform waits for its set's slot (core/playback-plan.ts: a slot per set of
+ * its tracks. A translation of a staggered transform waits for its set's slot (core/motion.ts: a slot per set of
  * the transform, in the order its tracks name them). A rotation plays at its own startMs in the step, never in a slot
- * (core/consumer-player.ts samples it from core/stage-timeline.ts sampleTimelineState at the step's own time).
+ * (server/sequence/stage-timeline.ts sampleTimelineState at the step's own time).
  */
 function playedTimes(stage: { segments: { stepKey: string; durationMs: number; bridgeBefore?: { durationMs: number }; tracks: (Track & { startMs: number; durationMs: number })[] }[] }): { step: string; track: Track; start: number; end: number }[] {
   const out: { step: string; track: Track; start: number; end: number }[] = [];
@@ -3295,7 +3270,7 @@ async function batchAcross(inputs: Json[], batch: number[] | { batches: number[]
   for (const sm of model.samples) {
     const label = sm.sample.label;
     rows[label] = doc.seq.steps.map(st => [...new Set(tracksOf(doc, st.key).filter(t => JSON.stringify(t.from) !== JSON.stringify(t.to) && sampleHasPart(sm, t.target.slice(4))).map(t => t.target.slice(4)))].sort().join(','));
-    displayed[label] = (await shownIn(compiled.doc, [...sm.sample.occIds])).displayed.length;
+    displayed[label] = shownIn(compiled.doc, [...sm.sample.occIds]).displayed.length;
   }
   return { errors: compiled.errors.map(e => `${e.code}: ${e.message}`), rows, displayed };
 }
@@ -3611,7 +3586,7 @@ test('a unit put together before a step that comes into sight whole there is nam
   const compiled = compileGraph(model);
   assert.deepEqual(compiled.errors, []);
   type Seg = { stepKey: string; sets?: { id: string; name?: string; members?: string[] }[]; tracks: Track[]; bridgeBefore: { visibility: { reveal: string[] } } };
-  type Seq = Parameters<typeof import('../../core/carts.js').validateCarts>[0] & { carts: { id: string; label: string; unit?: boolean; history: { step: string; add?: string[] }[] }[]; groups: { id: string; members: string[] }[]; stageTimelines: Record<string, { segments: Seg[] }> };
+  type Seq = Parameters<typeof import('../../server/sequence/carts.ts').validateCarts>[0] & { carts: { id: string; label: string; unit?: boolean; history: { step: string; add?: string[] }[] }[]; groups: { id: string; members: string[] }[]; stageTimelines: Record<string, { segments: Seg[] }> };
   const seq = (compiled.doc as unknown as { seq: Seq }).seq;
   const segments = Object.values(seq.stageTimelines).flatMap(t => t.segments);
   const named = segments.flatMap(seg => (seg.sets ?? []).filter(set => !set.members).map(set => [seg.stepKey, set.id, set.name]));
@@ -3622,7 +3597,7 @@ test('a unit put together before a step that comes into sight whole there is nam
   const door = must(segments.find(seg => seg.stepKey === 'js_door'), 'door segment');
   const moving = new Set(door.tracks.map(t => t.target));
   const introduced = door.bridgeBefore.visibility.reveal.filter(k => !moving.has(k));
-  const { cartAtomsAt, validateCarts } = await import('../../core/carts.js');
+  const { cartAtomsAt, validateCarts } = await import('../../server/sequence/carts.ts');
   const members = new Map(seq.groups.map(g => [g.id, g.members]));
   const before = (cart: { id: string }) => [...new Set(cartAtomsAt(seq, cart.id, 'js_side_copies').flatMap(a => members.get(a) ?? [a]))];
   const { trackerAppearingUnits } = await import('../../core/stage-tracker.js');
@@ -3630,7 +3605,7 @@ test('a unit put together before a step that comes into sight whole there is nam
   assert.deepEqual(whole.units.map(u => u.id), [doorUnit.id]);
   assert.deepEqual([...must(whole.units[0], 'unit').keys].sort(), ['occ|halfA2', 'occ|halfB2']);
   assert.deepEqual(validateCarts(seq), []);
-  const { validateStageTimelineSequence } = await import('../../core/stage-timeline.js');
+  const { validateStageTimelineSequence } = await import('../../server/sequence/validate.ts');
   assert.deepEqual(validateStageTimelineSequence(seq as never), []);
 });
 
@@ -3643,7 +3618,7 @@ test('a step working on a joined unit writes no aim its author did not name: eac
   ] };
   const { compiled, rows } = narrated(ps, [join], { split: { title: 'Join the halves', heads: ['Secure the joint'], teaching: { batches: [[0], [1]] } } });
   assert.deepEqual(compiled.errors, []);
-  // The stage's first step names none, so both heads frame everything the stage shows (core/view-link.ts resolveStepFocus).
+  // The stage's first step names none, so both heads frame everything the stage shows (server/sequence/view-link.ts resolveStepFocus).
   assert.deepEqual([rows.find(r => r.key === 'js_split')?.focus, rows.find(r => r.key === 'js_split_b2')?.focus], [undefined, undefined]);
 });
 
@@ -3800,7 +3775,6 @@ test('a stationary step on identical units is taught once and its copies are sho
   assert.deepEqual([compiled.errors, compiled.untitled], [[], []]);
 });
 
-
 for (const verb of ['prepare', 'inspect']) test(`a remainder first worked stationary by ${verb} has its existing cart members before later arrivals`, async () => {
   const parts: Part[] = [box('body', 'duct', 0, 0, [60, 60, 10]), box('lid', 'lid', 0, 10, [60, 60, 10])];
   const project = design(parts, [{ params: { size: 'one' }, parts: parts.map(p => p.id) }]);
@@ -3812,8 +3786,8 @@ for (const verb of ['prepare', 'inspect']) test(`a remainder first worked statio
   ], { check: { title: 'Check the body' }, install: { title: 'Fit the lid' }, finish: { title: 'Check the whole' } });
   const out = compileGraph(buildModel(project, graph));
   assert.deepEqual(out.errors, []);
-  const { cartAtomsAt, validateCarts } = await import('../../core/carts.js');
-  const { sequenceDocProblems } = await import('../../core/sequence-storage.js');
+  const { cartAtomsAt, validateCarts } = await import('../../server/sequence/carts.ts');
+  const { sequenceDocProblems } = await import('../../server/sequence/validate.ts');
   type Seq = Parameters<typeof cartAtomsAt>[0] & { groups: { id: string; members: string[] }[]; carts: { id: string }[] };
   const seq = (out.doc as unknown as { seq: Seq }).seq;
   assert.deepEqual(sequenceDocProblems(out.doc as never), []);
@@ -3827,7 +3801,6 @@ for (const verb of ['prepare', 'inspect']) test(`a remainder first worked statio
   const untouched = compileGraph(buildModel(project, graphOf([{ id: 'rest', verb: 'given', name: 'Machine' }])));
   assert.deepEqual((untouched.doc as unknown as { seq: { carts?: unknown[] } }).seq.carts ?? [], [], 'an unworked remainder is no displayed cart');
 });
-
 
 test('configured focus materializes a scene once per configuration rather than for every absent alternative', () => {
   const parts = Array.from({ length: 80 }, (_, i) => box('p'+i, 'plate '+i, i*30, 0, [10, 10, 10]));
@@ -3867,7 +3840,6 @@ test('a reverse unit insertion can stop at its last path waypoint, then push hom
   assert.deepEqual(keys, ['js_prepare', 'js_install', 'js_seat']);
 });
 
-
 test('a pin pushed home does not carry the receiver of a future short unit installation', () => {
   const parts: Part[] = [box('frame', 'frame', 60, 0, [20, 20, 4]), box('block', 'block', 0, 0, [20, 20, 10]),
     box('pin', 'pin', 0, 10, [4, 4, 12]), box('cap', 'cap', 0, 18, [10, 10, 2])];
@@ -3887,7 +3859,6 @@ test('a pin pushed home does not carry the receiver of a future short unit insta
   op.movers = ['block'];
   assert.ok(movedAlone().some(v => v.join === 'installed'), 'omitting a member of the unit already installed short still refuses');
 });
-
 
 test('a temporary guide can depart on a different axis and distance from its insertion', () => {
   const project = design([
@@ -3989,13 +3960,13 @@ test('already fitted members in one push window are swept in relative motion wit
   };
   const read = async ({ project, ops }: ReturnType<typeof build>) => {
     const results = [];
-    for (const piece of ops.flatMap(op => testing.piecesOf(op))) results.push(await testing.sweepWith({ movers: piece.movers, present: piece.op.present, displaced: new Map(piece.op.displaced), phases: piece.phases, hinge: null,
+    for (const piece of ops.flatMap(op => testing.piecesOf(op))) results.push(await testing.sweepWith({ movers: piece.movers, present: presentOf(piece.op), displaced: new Map(displacedOf(piece.op)), phases: piece.phases, hinge: null,
       box: (id: string) => project.occ.get(id)?.box, turnsInto: new Set<string>(), deflects: () => false }, boxProbe(project)));
     return results;
   };
   const together = build();
   assert.ok((await read(together)).every(answer => answer.status === 'clear'), 'fixed relative contact cannot become a sweep through a frozen peer');
-  assert.ok(together.ops.every(op => op.present.includes('carrier')), 'stationary receivers remain checked');
+  assert.ok(together.ops.every(op => presentOf(op).includes('carrier')), 'stationary receivers remain checked');
   assert.ok((await read(build(5, true))).some(answer => answer.status === 'collision'), 'a stationary obstacle is never removed with the co-movers');
   const different = build(10);
   assert.ok(different.ops.some(op => op.concurrent?.length), 'different progress retains a relative sweep');
@@ -4020,4 +3991,47 @@ test('ejecting a temporary guide leaves completion of identical copies until the
   assert.ok(keys.includes('js_home_copies'), 'the complete second unit is still shown');
   assert.deepEqual(compiled.errors, []);
   assert.deepEqual(compiled.untitled, []);
+});
+
+// Each pin pushes its own guide out. In the moved build the second pin stands on another block. Which build the compiler
+// reads first must not decide what the pin rests on there, so the second pin is a copy of the first in both.
+for (const first of ['stock', 'moved']) test(`a pin that pushes its guide out rests on the block of its own build, the ${first} build read first`, () => {
+  const parts: Part[] = [box('bed', 'bed', 20, 0, [220, 40, 10]), box('blockA', 'block', -50, 10), box('blockB', 'block', 50, 10), box('blockC', 'block', 90, 10),
+    box('pinA', 'pin', -50, 20, [4, 4, 10]), box('pinB', 'pin', 50, 20, [4, 4, 10])];
+  const project = design(parts, ['stock', 'moved'].map(size => ({ params: { size }, parts: parts.map(p => p.id) }))), away = occurrence(box('pinB', 'pin', 90, 20, [4, 4, 10]));
+  const [stock, given] = [at(project.samples, 0), at(project.samples, 1)], moved = { ...given, seat: (id: string) => id === 'pinB' ? away : given.seat(id) };
+  const samples = first === 'stock' ? [stock, moved] : [moved, stock];
+  const model = buildModel({ ...project, samples }, graphOf([
+    { id: 'rest', base: { part: { occ: ['bed'] } }, inputs: [{ part: { name: 'block' }, how: { kind: 'place', dir: '+z', distance: 20 } }] },
+    { id: 'guide', verb: 'tool', base: { result: 'rest' }, inputs: [{ part: { name: 'pin' }, how: { kind: 'place', dir: '+z', distance: 40 } }] },
+    { id: 'push', base: { result: 'guide' }, inputs: [{ part: { name: 'pin' }, how: { kind: 'place', dir: '+z', distance: 25 } }] },
+  ], { rest: { title: 'Place the blocks' }, guide: { title: 'Insert the guides' }, push: { title: 'Push out the guides' } }));
+  assert.deepEqual([...model.problems, ...model.samples.flatMap(sm => sm.problems)], []);
+  const second = (sm: SampleModel): unknown => [sm.sample.label, [...sm.copies.windows].filter(([key]) => key.startsWith('push')).map(([, copy]) => Object.fromEntries(copy.mapping))];
+  assert.deepEqual(Object.fromEntries(model.samples.map(second) as [string, unknown][]), {
+    stock: [{ pinA: 'pinB', 'pinA~guide': 'pinB~guide', blockA: 'blockB' }], moved: [{ pinA: 'pinB', 'pinA~guide': 'pinB~guide', blockA: 'blockC' }],
+  });
+});
+
+// A build is read again when its project is another one, though the build itself is the same object.
+test('what a build shows is remembered for its own project only', () => {
+  const parts: Part[] = [box('block', 'block'), box('pin', 'pin', 0, 10, [4, 4, 10])], project = design(parts, [{ params: { size: 'one' }, parts: parts.map(p => p.id) }]);
+  const graph = graphOf([]), sample = at(project.samples, 0), named = (own: Project): string[] => resolveSelector(own, graph, sample, { name: 'pin' });
+  assert.deepEqual(named(project), ['pin']);
+  const renamed = new Map(project.occ);
+  renamed.set('pin', { ...must(renamed.get('pin'), 'pin'), name: 'dowel' });
+  assert.deepEqual(named({ ...project, occ: renamed }), []);
+  assert.deepEqual(named(project), ['pin']);
+});
+
+test('whether two instances are copies is read from each build, also where the step itself is the same in both', () => {
+  const parts = ['A', 'B'].flatMap((side, i) => [box('corner' + side, 'corner', 100 * i), box('insert' + side, 'insert', 100 * i, 6, [4, 4, 2]), box('cap' + side, 'cap', 100 * i, 10, [20, 20, 6])]);
+  const model = buildModel(design(parts, ['one', 'two'].map(variant => ({ params: { variant }, parts: parts.map(p => p.id) }))), graphOf([
+    { id: 'fit', base: { part: { name: 'corner' } }, inputs: [{ part: { name: 'insert' }, how: { kind: 'place', dir: '+z', distance: 20 } }] },
+    { id: 'close', base: { result: 'fit' }, inputs: [{ part: { name: 'cap' }, how: { kind: 'place', dir: '+z', distance: 30 } }] },
+  ], { fit: { title: 'Fit the inserts' }, close: { title: 'Close the corners' } }));
+  const one = at(model.samples, 0), given = at(model.samples, 1), fit = must(given.nodes.get('fit'), 'fit');
+  const aside = { ...fit, instances: fit.instances.map((inst, i) => i ? { ...inst, arrivals: inst.arrivals.map(a => ({ ...a, dir: [1, 0, 0] as Vec3 })) } : inst) }, two = { ...given, nodes: new Map(given.nodes).set('fit', aside) };
+  assert.equal(one.nodes.get('close'), two.nodes.get('close'), 'the caps go on by one and the same step');
+  assert.deepEqual([one, two, one].map(sm => copiesOf(model, sm).classes.get('close')?.length), [1, 2, 1]);
 });

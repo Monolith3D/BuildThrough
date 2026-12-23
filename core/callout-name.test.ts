@@ -9,6 +9,9 @@ globalThis.location=(({search:'',pathname:'/builder.html'} as unknown) as Locati
 
 const { manualNameForComp, calloutMultiplier, manualPartName, builderCalloutName }=await import('./callout-name.js');
 const { setPartNames }=await import('./part-names.js');
+const { pages }=await import('./state-guide.js');
+const { guideOf, openTestGuide }=await import('./guide.support.ts');
+const { at }=await import('./checked.js');
 const { MODEL_STATE, setModel }=await import('./state-model.js');
 
 const SAMPLE_CALLOUTS={
@@ -71,8 +74,9 @@ test('through the registry', ()=>{
       ['occ|c',{name:'F695 flanged bearing:3',comp:'F695 flanged bearing__geo_cc0c45e9',meshes:[]}],
     ]));
     assert.ok(manualPartName('occ|c')==='F695 Bearing','occurrence resolves through its component');
-    assert.ok(builderCalloutName(null,0,['occ|a','occ|b'])==='2x M3x8 FHCS','homogeneous unit reads count first');
-    assert.ok(builderCalloutName(null,0,['occ|a'])==='M3x8 FHCS','single part carries no count');
+    openTestGuide(guideOf([{id:'install',stage:'S',shows:['occ|a','occ|b']}]));
+    assert.ok(builderCalloutName(at(pages(),0),['occ|a','occ|b'])==='2x M3x8 FHCS','homogeneous unit reads count first');
+    assert.ok(builderCalloutName(at(pages(),0),['occ|a'])==='M3x8 FHCS','single part carries no count');
   }finally{ setPartNames(null); }
 });
 
@@ -85,23 +89,21 @@ test('riders and the last-resort count', ()=>{
   setPartNames(SAMPLE_CALLOUTS);
   try{
     MODEL_STATE.registry.set('occ|d',{name:'Custom M3x24 standoff:8',comp:'Custom M3x24mm standoff (5mm OD, F-F threads)',meshes:[]});
-    MODEL_STATE.registry.set('tmpdup|duplicate_1',{name:'Temporary duplicate · Custom M3x24 standoff:8 ×1',narrationSourceKeys:['occ|d'],meshes:[]});
     MODEL_STATE.registry.set('belt|xy_lower',{name:'XY belt · lower plane',meshes:[]});
     MODEL_STATE.registry.set('belt|xy_upper',{name:'XY belt · upper plane',meshes:[]});
-    const RIDER_SEQ: import('./stage-timeline.js').TimelineSequence={groups:[],roleGroup:{},steps:[{}],stageOrder:['st'],
-      stageTimelines:{st:{version:1,id:'st',label:'Stage',initial:{visible:[],pose:{},rotation:{},rotationPivot:{}},segments:[],
-        smartObjects:[
-          {kind:'belt',id:'xy_lower',descriptor:'sample/xy-belt-v1',initialState:'staged',stepStates:{}},
-          {kind:'belt',id:'xy_upper',descriptor:'sample/xy-belt-v1',initialState:'staged',stepStates:{}}
-        ]}}};
+    const belt=(id: string)=>({key:'belt|'+id,id,kind:'belt',descriptor:'sample/xy-belt-v1',initialState:'staged',stage:0});
+    const guide=guideOf([{id:'install',stage:'S',shows:['occ|a','occ|d','tmpdup|duplicate_1']}],{drawn:[belt('xy_lower'),belt('xy_upper')]});
+    guide.copies.push({id:'duplicate_1',of:guide.lists.push([guide.parts.indexOf('occ|d')])-1,stage:0,page:0,copies:1,offset:[0,0,0]});
+    openTestGuide(guide);
+    const page=at(pages(),0);
     assert.ok(manualPartName('tmpdup|duplicate_1')==='Custom 24mm standoff','a narration duplicate reads as the part it copies, never as its authoring label');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['tmpdup|duplicate_1'])==='Custom 24mm standoff','the duplicate alone paints the real part identity');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['occ|a','occ|c'])==='2 parts','a mixed unit with no owning name reads as a plain count');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['occ|a','occ|c','belt|xy_lower'])==='2 parts','the belt rides along and is not counted as a part to pick up');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['occ|a','occ|b','belt|xy_lower'])==='2x M3x8 FHCS','a rider never breaks a homogeneous unit into a mixed one');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['occ|a','occ|c','tmpdup|duplicate_1'])==='2 parts','a narration duplicate is a rider too');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['belt|xy_lower'])==='XY belt · lower plane','a unit of riders alone still names itself');
-    assert.ok(builderCalloutName(RIDER_SEQ,0,['belt|xy_lower','belt|xy_upper'])==='XY belt · lower plane + XY belt · upper plane','two belts moving together keep both belt names');
+    assert.ok(builderCalloutName(page,['tmpdup|duplicate_1'])==='Custom 24mm standoff','the duplicate alone paints the real part identity');
+    assert.ok(builderCalloutName(page,['occ|a','occ|c'])==='2 parts','a mixed unit with no owning name reads as a plain count');
+    assert.ok(builderCalloutName(page,['occ|a','occ|c','belt|xy_lower'])==='2 parts','the belt rides along and is not counted as a part to pick up');
+    assert.ok(builderCalloutName(page,['occ|a','occ|b','belt|xy_lower'])==='2x M3x8 FHCS','a rider never breaks a homogeneous unit into a mixed one');
+    assert.ok(builderCalloutName(page,['occ|a','occ|c','tmpdup|duplicate_1'])==='2 parts','a narration duplicate is a rider too');
+    assert.ok(builderCalloutName(page,['belt|xy_lower'])==='XY belt · lower plane','a unit of riders alone still names itself');
+    assert.ok(builderCalloutName(page,['belt|xy_lower','belt|xy_upper'])==='XY belt · lower plane + XY belt · upper plane','two belts moving together keep both belt names');
   }finally{ setPartNames(null); }
 });
 
@@ -120,10 +122,11 @@ test('input move labels win in every homogeneous callout row, including a single
       ['occ|label_a',{name:'24mm pivot pin:1',comp:'24mm pivot pin',meshes:[]}],
       ['occ|label_b',{name:'24mm pivot pin:2',comp:'24mm pivot pin',meshes:[]}],
     ]));
-    const seq:import('./stage-timeline.js').TimelineSequence={steps:[{key:'install',stageId:'stage'}],groups:[],roleGroup:{},stageOrder:['stage'],stageTimelines:{stage:{version:1,id:'stage',label:'Install',initial:{visible:[],pose:{},rotation:{},rotationPivot:{}},segments:[{kind:'step',stepKey:'install',durationMs:500,tracks:['a','b'].map(id=>({id,target:'occ|label_'+id,channel:'translation' as const,startMs:0,durationMs:500,from:[0,0,10],to:[0,0,0],set:'input',setName:label}))} as import('./stage-timeline.js').TimelineSegment]}}};
-    assert.equal(builderCalloutName(seq,0,['occ|label_a']),label);
-    assert.equal(builderCalloutName(seq,0,['occ|label_b']),label);
-    assert.equal(builderCalloutName(seq,0,['occ|label_a','occ|label_b']),'2x '+label);
+    openTestGuide(guideOf([{id:'install',stage:'S',shows:['occ|label_a','occ|label_b'],moves:[{of:1,start:0,ms:500,from:[0,0,10],to:[0,0,0],cart:'input',name:label}]}]));
+    const page=at(pages(),0);
+    assert.equal(builderCalloutName(page,['occ|label_a']),label);
+    assert.equal(builderCalloutName(page,['occ|label_b']),label);
+    assert.equal(builderCalloutName(page,['occ|label_a','occ|label_b']),'2x '+label);
   }
 });
 
@@ -145,41 +148,38 @@ const flapUnits:Array<{family:string;parts:Array<[string,string]>}>=[
 for(const {family,parts} of flapUnits) test(family+' chain finish uses the seated continuation unit name',()=>{
   const keys=parts.map(([key])=>key);
   setModel('registry',new Map(parts.map(([key,comp])=>[key,{name:comp,comp,meshes:[]}])));
-  const tracks:import('./stage-timeline.js').TimelineTrack[]=keys.map(target=>({
-    id:'t_js_b3_left_sheet_b4_'+target.slice(4),target,channel:'translation',
-    startMs:0,durationMs:500,from:[-30,0,0],to:[0,0,0],
-    set:'mv_js_b3_left_sheet_b4_0',setName:'Flap upright',
-  }));
-  const headTracks:import('./stage-timeline.js').TimelineTrack[]=[];
-  const seq:import('./stage-timeline.js').TimelineSequence={groups:[],roleGroup:{},steps:[
-    {key:'js_b3_left_sheet',stageId:'left'},
-    {key:'js_b3_left_sheet_b4',stageId:'left',continues:true},
-  ],stageOrder:['left'],stageTimelines:{left:{version:1,id:'left',label:'Left flap',
-    initial:{visible:[],pose:{},rotation:{},rotationPivot:{}},segments:[
-      {kind:'step',stepKey:'js_b3_left_sheet',durationMs:500,tracks:headTracks,behaviors:{},focusEffective:[],visibility:{reveal:[],hide:[]}},
-      {kind:'step',stepKey:'js_b3_left_sheet_b4',durationMs:500,tracks,behaviors:{},focusEffective:[],visibility:{reveal:[],hide:[]}},
-    ]}}};
-  assert.equal(builderCalloutName(seq,0,keys),keys.length+' parts','the head has no label for these members');
-  assert.equal(builderCalloutName(seq,1,keys),'Flap upright','the compiler already emitted the unit name');
-  assert.equal(builderCalloutName(seq,0,keys,1),'Flap upright','the finish uses that name before the generic fallback');
-  headTracks.push(...tracks.map(track=>({...track,setName:'Held flap unit'})));
-  assert.equal(builderCalloutName(seq,0,keys,1),'Held flap unit','a head that owns the unit keeps its authored name');
-  assert.equal(builderCalloutName(null,0,keys,1),keys.length+' parts','unnamed mixed units retain the count fallback');
+  const guide=guideOf([
+    {id:'left_sheet',stage:'Left',shows:keys},
+    {id:'left_sheet_b4',stage:'Left',follows:true,shows:keys,moves:[{of:4,start:0,ms:500,from:[-30,0,0],to:[0,0,0],cart:'mv_left_sheet_b4_0',name:'Flap upright'}]},
+  ]);
+  const names=()=>{ openTestGuide(guide); const head=at(pages(),0), next=at(pages(),1); return [builderCalloutName(head,keys),builderCalloutName(next,keys),builderCalloutName(next,keys,head)]; };
+  assert.deepEqual(names(),[keys.length+' parts','Flap upright','Flap upright'],'the head has no label, so the finish uses the name the compiler gave its own page');
+  at(guide.pages,0).moves=[{of:1,start:0,ms:500,from:[-30,0,0],to:[0,0,0],cart:'held',name:'Held flap unit'}];
+  assert.equal(at(names(),2),'Held flap unit','a head that owns the unit keeps its authored name');
 });
 
-test('a copy of a whole built stage is named after its stage, never as a count of its parts', async ()=>{
-  const { SEQUENCE_STATE, setSequence }=await import('./state-sequence.js');
-  const prior=SEQUENCE_STATE.SEQ;
-  const parts=['occ|i1','occ|i2','occ|i3'];
-  try{
-    parts.forEach((key,i)=>MODEL_STATE.registry.set(key,{name:'Idler part '+i+':1',comp:'Idler part '+i,meshes:[]}));
-    MODEL_STATE.registry.set('tmpdup|built_copy',{name:'Temporary duplicate · built stage',narrationSourceKeys:parts,narrationStageId:'idlers',narrationPatternId:'built_copy',meshes:[]});
-    setSequence('SEQ',{groups:[],roleGroup:{},steps:[{}],stageOrder:['idlers'],
-      stageTimelines:{idlers:{version:1,id:'idlers',label:'Front idlers',initial:{visible:[],pose:{},rotation:{},rotationPivot:{}},segments:[],
-        narrationDuplicates:[{id:'built_copy',sourceTarget:'stage-built',createdAtStepKey:'s2',copies:1,offset:[0,0,0],standsFor:[...parts,'occ|other_variant']}]}}} as never);
-    assert.equal(manualPartName('tmpdup|built_copy'),'Front idlers');
-  }finally{
-    setSequence('SEQ',prior);
-    ['occ|i1','occ|i2','occ|i3','tmpdup|built_copy'].forEach(key=>MODEL_STATE.registry.delete(key));
-  }
+test('a copy of a whole built stage is named after its stage, never as a count of its parts',()=>{
+  const parts=['occ|i1','occ|i2','occ|i3'], registry=new Map<string,unknown>(parts.map((key,i)=>[key,{name:'Idler part '+i+':1',comp:'Idler part '+i,meshes:[]}]));
+  registry.set('tmpdup|built_copy',{name:'built_copy',narrationSourceKeys:parts,meshes:[]});
+  setModel('registry',registry as never);
+  const copy={id:'built_copy',of:1,standsFor:1,stage:0,page:0,copies:1,offset:[0,0,0] as [number,number,number]}, page={id:'s2',stage:'Front idlers',shows:parts};
+  openTestGuide(guideOf([page],{copies:[{...copy,title:'Front idlers'}]}));
+  assert.equal(manualPartName('tmpdup|built_copy'),'Front idlers');
+  openTestGuide(guideOf([page],{copies:[copy]}));
+  assert.equal(manualPartName('tmpdup|built_copy'),'3 parts','without a title it says how many parts it stands for');
+});
+
+test('a unit of different parts is called by the smallest set of its page that holds it, and a belt riding along changes nothing',()=>{
+  const names={a1:'Bracket',a2:'Screw',b1:'Bracket',b2:'Screw',x:'Nut'}, all=['occ|a1','occ|a2','occ|b1','occ|b2'];
+  setModel('registry', new Map(Object.entries(names).map(([id,comp])=>['occ|'+id,{name:comp,comp,meshes:[]}])));
+  const called=(keys: string[], sets: Record<string,string[]>)=>{
+    const guide=guideOf([{id:'fit',stage:'S',shows:['occ|x',...all,'belt|xy']}],{drawn:[{key:'belt|xy',id:'xy',kind:'belt',descriptor:'belt',initialState:'on',stage:0}]});
+    at(guide.pages,0).sets=Object.entries(sets).map(([id,parts])=>({id,name:id.replace(/ \d$/,''),of:guide.lists.push(parts.map(key=>guide.parts.indexOf(key)))-1}));
+    openTestGuide(guide);
+    return builderCalloutName(at(pages(),0),keys);
+  };
+  const left=['occ|a1','occ|a2'], right=['occ|b1','occ|b2'], nested={'Both sides':all,'Left side':left};
+  assert.deepEqual([called(left,nested),called([...left,'belt|xy'],nested),called(all,nested),called(['occ|a1','occ|x'],nested)],['Left side','Left side','Both sides','2 parts']);
+  assert.equal(called(['occ|a1','occ|b1'],nested),'2x Bracket','parts of one kind are counted');
+  assert.deepEqual([called(all,{'Side 1':left,'Side 2':right}),called(all,{'Left side':left,'Right side':right})],['Side','4 parts'],'two sets with one name are that name');
 });

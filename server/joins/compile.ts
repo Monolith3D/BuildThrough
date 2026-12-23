@@ -1,30 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { buildOverrideToken } from '../../core/build-lanes.js';
 import { contextGenerator } from '../../core/project-plugins.js';
 import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
 import '../builder_contexts.ts';
 import { at as elemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
+import { segmentDurationMs } from '../sequence/stage-timeline.ts';
+import { SEQUENCE_FORMAT } from '../sequence/validate.ts';
 import { effectiveView } from './camera_check.ts';
 import { cleanDisplayName, displayCase, singularName } from './copy.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
 import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, stepAdmission } from './guide.ts';
 import { type Graph, type Join, type Problem, type Ref, type Teaching, STACK_SPREAD_MM, benchInspection, borrowsScene, cameraOf, cameraOwnsView, continuationOwner, dimensionValues, literalOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
-import { type Beat, type Operation, type Phase, type StepRowLayout, copyTrains, copyTrainsAgreement, operationSignature, stackKeyOf, stepRowLayout } from './operations.ts';
+import { type Beat, type Operation, type Phase, type StepRowLayout, copyTrains, copyTrainsAgreement, operationSignature, stackKeyOf, stepRowLayout, unitThreadHinge } from './operations.ts';
 import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
 import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, sampleHasOccurrence } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { Snapshot } from './timeline.ts';
 import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartDescriptors, smartTarget } from './util.ts';
-import { type Vec3, isZero, len, roundVec, sub } from './vec.ts';
+import { type Vec3, invertRigid, isZero, len, roundVec, sub, transformPoint } from './vec.ts';
 import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
-import { type FrameRotation, HALF_TURN_RAD, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
+import { type FrameRotation, HALF_TURN_RAD, IDENTITY, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
 export { beatsOf } from './operations.ts';
-const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../../core/view-link.js');
+const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../sequence/view-link.ts');
 
-const SEQUENCE_FORMAT = 'monolith-sequence-doc-v2';
 const BEAT_MS = 500;
 const BRIDGE_MS = 500;
 type Json = Record<string, unknown>;
@@ -66,12 +66,7 @@ const unionFind = () => {
   return { parent, find, unite };
 };
 
-let builderBeat: Promise<number> | null = null;
-export const builderBeatMs = (): Promise<number> => builderBeat ??= (async () => {
-  const beat = (await import(pathToFileURL(path.join(BUILDER_ROOT, 'core', 'stage-timeline.js')).href) as { segmentDurationMs(segment: unknown): number }).segmentDurationMs({});
-  if (!(beat > 0)) throw new Error(`the Builder's segment duration reads ${String(beat)}`);
-  return beat;
-})();
+export const builderBeatMs = (): number => segmentDurationMs({});
 
 export interface CameraSlot {
   key: string;
@@ -306,9 +301,11 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       for (const a of inst.arrivals) if (a.kind !== 'unit' && !stateMove(a)) addAtom(`grp_a_${id}_${a.input}`, a.occ);
     }
   }
+  const nameOf = (id: string): string => (model.project.occ.get(id)?.name ?? id).replace(/(?!^)__.*$/, '');
   for (const [atom, members] of atomMembers) if (members.size) {
-    const name = neutralLabel(model, [...members].map(id => model.project.occ.get(id)?.name ?? id), true);
-    groups.push({ id: atom, name: name.length > 60 ? name.slice(0, 57) + '...' : name, parent: null, members: [...members].sort().map(key) });
+    const read = sizeNeutralNames(model.project.space, [...members].map(nameOf), configurationWords(model.project)), of = (id: string): string => read.get(nameOf(id)) ?? id;
+    const kinds = new Set(read.values()).size, named = kinds < 2 || (kinds === 2 && samples.some(sm => new Set([...members].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1));
+    groups.push({ id: atom, name: named ? neutralLabel(model, read.keys(), true) : `Group ${groups.length + 1}`, parent: null, members: [...members].sort().map(key) });
   }
   const omittedKeys: string[] = [];
   if (model.project.omitted.size) {
@@ -823,7 +820,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                   }
                   if (ar.length) activeRot = ar.join(';');
                 }
-                parts.push(`${op.key}\x01${op.join}\x01${op.input}\x01${op.sub}\x01${op.kind}\x01${op.screw ? 1 : 0}\x01${op.returns ? 1 : 0}\x01${op.phases.length}\x01${op.frame.join(',')}\x01${unitLabel}\x01${op.movers.join(',')}\x01${op.stack ? `${op.stack.screw}|${op.stack.order.join(',')}|${op.stack.unstaged?.join(',') ?? ''}` : ''}\x01${ph.kind}|${ph.from.offset.join(',')}|${ph.to.offset.join(',')}|${ph.from.angle}|${ph.to.angle}|${ph.from.fromStart?.join(',') ?? ''}|${ph.to.fromStart?.join(',') ?? ''}|${ph.screwIn ? 1 : 0}\x01${activeRot}`);
+                parts.push(`${op.key}\x01${op.join}\x01${op.input}\x01${op.sub}\x01${op.kind}\x01${op.screw ? 1 : 0}\x01${op.returns ? 1 : 0}\x01${op.phases.length}\x01${op.frame.join(',')}\x01${unitLabel}\x01${op.movers.join(',')}\x01${op.stack ? `${op.stack.screw}|${op.stack.order.join(',')}|${op.stack.unstaged?.join(',') ?? ''}` : ''}\x01${ph.kind}|${ph.from.offset.join(',')}|${ph.to.offset.join(',')}|${ph.from.angle}|${ph.to.angle}|${ph.from.fromStart?.join(',') ?? ''}|${ph.to.fromStart?.join(',') ?? ''}|${ph.screwIn ? 1 : 0}|${ph.thread ? `${ph.thread.pitchMm},${ph.thread.travelMm}` : ''}\x01${activeRot}`);
               }
             }
             cacheKey = parts.join('\x02');
@@ -894,7 +891,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 const train = trains.get(stackKeyOf(op));
                 const id = train ? `${beatKey}_copies_${train.pieces[0] ?? ''}` : `${beatKey}_${op.input}_${op.stack.screw}`;
                 const spreadMm = train ? 0 : literalOf(byId.get(op.join)?.inputs?.[op.input]?.how.spread) ?? STACK_SPREAD_MM;
-                const behaviors: Json = { magazine: true, spreadMm, staggerMs: beatMs, manualOrder: true, participantOrder: (train ? train.pieces : op.stack.order).map(key), ...(op.screw ? { screwIn: true } : {}) };
+                const behaviors: Json = { magazine: true, spreadMm, staggerMs: beatMs, manualOrder: true, participantOrder: (train ? train.pieces : op.stack.order).map(key), ...(op.screw ? { screwIn: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}) };
                 const from = r3((train ? undefined : op.stack.unstaged) ?? ph.from.offset);
                 for (const p of op.movers) {
                   tracks.push({ id: `t_${beatKey}_${p}`, target: key(p), channel: 'translation', startMs: 0, durationMs: beatMs, from, to: r3(ph.to.offset), behaviors: { ...behaviors }, xf: `xf_${id}`, set: `mg_${id}`, ...(labelsOf[String(op.input)] ? { setName: singularName(labelsOf[String(op.input)] as string) } : {}), slot: 0 });
@@ -910,12 +907,13 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
                 ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
                 : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
               const isFeed = (stepTeaching?.feed?.[String(op.input)] ?? 0) > move.phase;
+              const about = unitThreadHinge(op, ph), { thread } = ph;
               const suffix = move.at === undefined ? '' : `_input${op.input}_phase${move.phase}`;
               const startMs = (move.at ?? 0) * beatMs;
               for (const p of op.movers) {
                 if (ph.kind === 'line' || len(sub(ph.to.offset, ph.from.offset)) > 1e-6) {
-                  const behaviors = timing.behaviors || ph.screwIn || isFeed ? { ...(timing.behaviors ?? {}), ...(ph.screwIn ? { screwIn: true } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
-                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
+                  const behaviors = timing.behaviors || ph.screwIn || isFeed ? { ...(timing.behaviors ?? {}), ...(ph.screwIn ? { screwIn: true, ...(thread ? { thread } : {}) } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
+                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...(about ? { pivot: r3(transformPoint(invertRigid(op.rotations?.get(p)?.matrix ?? IDENTITY), about.origin)), pivotFrame: { target: key(about.part), point: r3(about.local) } } : {}), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
                   setOffset(p, ph.to.offset);
                   beatOffsets.push([p, ph.to.offset]);
                 }
@@ -999,7 +997,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       for (const { part, entries } of byTrack.values()) if (entries.length >= 2) {
         const byValue = new Map<string, SampleModel[]>();
         for (const { track: t, samples: ss } of entries) {
-          const list = into(byValue, JSON.stringify([t.channel, t.from, t.to, t.mid ?? null, t.pivot ?? null, t.startMs, t.durationMs]), () => []);
+          const list = into(byValue, JSON.stringify([t.channel, t.from, t.to, t.mid ?? null, t.pivot ?? null, t.startMs, t.durationMs, t.behaviors?.['thread'] ?? null]), () => []);
           for (const sm of ss) list.push(sm);
         }
         addSource(part, byValue);
@@ -1089,7 +1087,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     if (split) errors.push(trackCollision(split));
     const seen = new Map<string, Track>();
     const kept: Track[] = [];
-    const sig = (t: Track): string => JSON.stringify([t.from, t.to, t.mid ?? null, t.slot, t.pivot ?? null, t.startMs, t.durationMs]);
+    const sig = (t: Track): string => JSON.stringify([t.from, t.to, t.mid ?? null, t.slot, t.pivot ?? null, t.startMs, t.durationMs, t.behaviors?.['thread'] ?? null]);
     for (const t of tracks) {
       const prior = seen.get(t.id);
       if (!prior) {
@@ -1200,6 +1198,10 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     const at = rowStep.get(row);
     return !!at?.first && !!stepSamples.get(at.step)?.has(sm.sample.key) && !playsStep(at.step, sm);
   };
+  const ownParts = new Map<SampleModel, PartSet>();
+  const ownPartsOf = (sm: SampleModel): PartSet => into(ownParts, sm, () => new BitBuilder(undefined, table).addAll(sm.sample.occIds).freeze());
+  const ownExtras = new Map<SampleModel, Set<string>>();
+  for (const shown of shownByStep.values()) for (const [sm, entry] of shown) for (const target of entry.extras ?? []) if (!target.startsWith('occ|')) addTo(ownExtras, sm, target);
   for (const stage of stages) {
     const entry = stageEntry.get(stage.id) ?? { visible: new Set<string>(), pose: new Map<string, Vec3>() };
     for (const p of stageEntryBits.get(stage.id) ?? []) entry.visible.add(key(p));
@@ -1208,6 +1210,40 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
     for (const [k, v] of entry.pose) if (!k.startsWith('tmpdup|')) pose[k] = r3(v);
     for (const [k, v] of silentReveals.get(stage.id) ?? []) if (!(k in pose) && !k.startsWith('tmpdup|')) pose[k] = r3(v);
     const segments: Json[] = [];
+    const onScreen = new Set(entry.visible);
+    const settleVisibility = (row: string, step: GuideStep, reveal: string[], hide: string[]): void => {
+      const now = new BitBuilder(undefined, table), later = new BitBuilder(undefined, table), own = new BitBuilder(undefined, table);
+      const nowExtras = new Set<string>(), laterExtras = new Set<string>(), extras = new Set<string>();
+      for (const sm of samples) if (rowPlays(row, sm)) {
+        own.addAll(ownPartsOf(sm));
+        for (const target of ownExtras.get(sm) ?? []) extras.add(target);
+        const at = shownByStep.has(row) ? row : step.key;
+        for (const k of new Set([step.key, ...beatKeys(step)])) {
+          const shown = shownByStep.get(k)?.get(sm);
+          if (!shown) continue;
+          later.addAll(shown.parts);
+          for (const target of shown.extras ?? []) laterExtras.add(target);
+          if (k !== at) continue;
+          now.addAll(shown.parts);
+          for (const target of shown.extras ?? []) if (extras.has(target)) nowExtras.add(target);
+        }
+      }
+      for (const k of hide) onScreen.delete(k);
+      for (const k of reveal) onScreen.add(k);
+      if (!now.size) return;
+      const move = (k: string, from: string[], to: string[]): void => {
+        const at = from.indexOf(k);
+        if (at >= 0) from.splice(at, 1);
+        to.push(k);
+      };
+      const partKeys = (set: Iterable<string>): string[] => [...set].map(p => key(p)).filter(k => k.startsWith('occ|'));
+      const missing = [...partKeys(now.freeze()), ...nowExtras].filter(k => !onScreen.has(k));
+      const left = [...partKeys([...own.freeze()].filter(p => !later.has(p))), ...[...extras].filter(k => !laterExtras.has(k))].filter(k => onScreen.has(k));
+      for (const k of missing) { move(k, hide, reveal); onScreen.add(k); }
+      for (const k of left) { move(k, reveal, hide); onScreen.delete(k); }
+      reveal.sort();
+      hide.sort();
+    };
     const waitsAtItsStart = (k: string, own: readonly Track[]): boolean => {
       if (entry.visible.has(k)) return false;
       for (const seg of segments) {
@@ -1237,6 +1273,7 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
       if (numbering?.folded.length) lintFoldedHeads(warnings, foldedCameras, graph, join, step.cls, numbering.folded);
       beatKeys(step).forEach((beatKey, b) => {
         const tracks = (tracksByStep.get(beatKey) ?? []).map(({ slot: _slot, cfg: _cfg, ...t }) => t);
+        rowStep.set(beatKey, { step: step.key, first: b === 0 });
         const follower = !!beatShape.get(beatKey)?.continues;
         const ownReveals = follower ? [] : [...(revealByStep.get(beatKey) ?? [])].sort();
         const carried = explicit && !follower ? ownReveals.filter(k => k.startsWith('occ|') && waitsAtItsStart(k, tracks)) : [];
@@ -1251,6 +1288,9 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         }
         const bridgeReveals = chainHead ? ownReveals.filter(k => !carried.includes(k)) : ownReveals;
         const hides = follower ? [] : [...(hideByStep.get(beatKey) ?? [])].filter(k => !bridgeReveals.includes(k)).sort();
+        for (const k of carried) onScreen.add(k);
+        if (follower) for (const k of bridgeReveals) onScreen.add(k);
+        else settleVisibility(beatKey, step, bridgeReveals, hides);
         const camera = resolvedCamera(cameraOf(graph, join));
         if (camera?.orientationLink && linkProblem(graph, join)) delete camera.orientationLink;
         const shape = b ? beatShape.get(beatKey) : undefined;
@@ -1274,7 +1314,6 @@ function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCamer
         if (!shape?.continues) firstHeadDone.add(join.id);
         const out: Json = { key: beatKey, id: beatKey, title: stepTitle, desc: b || copies ? '' : text.body ?? '', stageId: stage.id, group: stage.label, ...(focus ? { focus } : {}), ...(chained ? { continues: true } : {}), ...(text.phase ? { phase: text.phase } : {}) };
         rowJoin.set(out, join.id);
-        rowStep.set(beatKey, { step: step.key, first: b === 0 });
         if ((join.verb === 'prepare' || join.verb === 'inspect') && !b) out['scopedOperations'] = scopedOperations(model, samples, join.id);
         if (join.verb === 'inspect') out['inspection'] = true;
         else if (join.verb === 'actuate' && borrowsScene(join, byId)) Object.assign(out, { inspection: true, borrowed: true });

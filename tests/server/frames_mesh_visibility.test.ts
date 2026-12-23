@@ -29,7 +29,7 @@ function box(lo: Vec3, hi: Vec3, open: string[] = []): Triangle[] {
 }
 /** A scene of parts at rest (their triangles already in the model frame). */
 function scene(parts: Record<string, { tris: Triangle[]; box: [Vec3, Vec3] }>): MeshScene {
-  const placed = new Map(Object.entries(parts).map(([key, part]): [string, PlacedMesh[]] => [key, [{ tree: meshTree(part.tris), inverse: IDENTITY }]]));
+  const placed = new Map(Object.entries(parts).map(([key, part]): [string, PlacedMesh[]] => [key, [{ tree: meshTree(part.tris.flat(2)), inverse: IDENTITY }]]));
   return { boxes: new Map(Object.entries(parts).map(([key, part]) => [key, part.box])), meshes: key => placed.get(key) ?? null };
 }
 /** The Builder's camera 200 mm out along `dir` from the origin. */
@@ -159,7 +159,7 @@ test('a part reaching behind the camera still hides what lies behind it', () => 
   const panel: Triangle[] = [[[-50, -50, -50], [50, -50, 250], [50, 50, 250]], [[-50, -50, -50], [50, 50, 250], [-50, 50, -50]]];
   const sloped = scene({ panel: { tris: panel, box: [[-50, -50, -50], [50, 50, 250]] }, nut });
   const camera = stopCamera({ eye, target: [0, 0, 0], world: facing([0, 0, 1]) });
-  assert.ok(Math.abs((partHit(eye, [0, 0, -1], [{ tree: meshTree(panel), inverse: IDENTITY }]) ?? 0) - 100) < 1e-9, 'the panel at 100 mm');
+  assert.ok(Math.abs((partHit(eye, [0, 0, -1], [{ tree: meshTree(panel.flat(2)), inverse: IDENTITY }]) ?? 0) - 100) < 1e-9, 'the panel at 100 mm');
   const share = meshHiddenShare(camera, 'nut', ['panel'], sloped);
   assert.ok(share && share.rays >= VISIBILITY_HITS && share.share > 0.9, JSON.stringify(share));
 });
@@ -214,17 +214,17 @@ test('framedShare measures what the 4:3 frame holds on placed corners', () => {
 
 test('the box tree finds the same nearest hit as the frame tool over every triangle, and a placed mesh in its own frame', () => {
   const tris = [...box([-10, -10, -10], [10, 10, 10]), ...box([20, -5, -5], [30, 5, 5]), ...box([-40, 0, 0], [-35, 30, 2])];
-  const tree = meshTree(tris, 2);
+  const tree = meshTree(tris.flat(2), 2);
   let seed = 7;
   const random = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
   for (let i = 0; i < 300; i++) {
     const origin: Vec3 = [random() * 200, random() * 200, random() * 200], toward: Vec3 = [random() * 40, random() * 40, random() * 40];
     const d: Vec3 = [toward[0] - origin[0], toward[1] - origin[1], toward[2] - origin[2]], n = Math.hypot(...d);
     const direction: Vec3 = [d[0] / n, d[1] / n, d[2] / n];
-    assert.equal(nearestHit(origin, direction, tree), rayTriangleDistance(origin, direction, tris));
+    assert.equal(nearestHit(origin, direction, tree), rayTriangleDistance(origin, direction, tris.flat(2)));
   }
   // The same box placed 100 mm along x: the ray carried into its frame meets it at the model-frame distance.
-  const shifted: PlacedMesh = { tree: meshTree(box([-1, -1, -1], [1, 1, 1])), inverse: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -100, 0, 0, 1] };
+  const shifted: PlacedMesh = { tree: meshTree(box([-1, -1, -1], [1, 1, 1]).flat(2)), inverse: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -100, 0, 0, 1] };
   assert.ok(Math.abs((partHit([100, 0, 50], [0, 0, -1], [shifted]) ?? 0) - 49) < 1e-9);
   assert.equal(partHit([0, 0, 50], [0, 0, -1], [shifted]), null);
   assert.equal(partHit([100, 0, 50], [0, 0, -1], [shifted], 40), null, 'not before the given length');

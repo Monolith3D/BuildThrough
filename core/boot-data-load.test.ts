@@ -2,14 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 const { fetchRequiredJson, loadDataset }=await import('./boot.js');
 const { AUTHORED_STATE, setAuthored }=await import('./state-authored.js');
-const { SEQUENCE_STATE, setSequence }=await import('./state-sequence.js');
-// The loaded sequence, read where the test expects it present (the owner types it nullable).
-const loadedSeq=()=>must(SEQUENCE_STATE.SEQ,'the loaded sequence');
 const { setProject }=await import('./state-project.js');
 const { datasetRow }=await import('./state-doubles.support.ts');
 
@@ -90,25 +86,11 @@ test('optional JSON falls back only when it is absent', async ()=>{
     'Project smart objects could not be fetched: Failed to fetch','a network failure is not absence');
 });
 
-// Empty projects belong to the caller. Shared boot must not apply a previous
-// project's overlay or silently enter Builder recovery on a Builder page.
-test('empty projects belong to the caller', async ()=>{
-  const { defaultSEQ }=await import('./sequence-storage.js');
+test('an empty project loads nothing and leaves the edits of the page alone', async ()=>{
   setProject('DS', datasetRow({empty:true}));
-  setSequence('SEQ', defaultSEQ());
   setAuthored('AUTHORED', {v:1,_rev:0,steps:{},groups:{},geometryRoles:{},roleGroup:{},deletedKeys:{},
-    inserts:[{id:'ins_previous',payload:{title:'Previous project'}}],_insSeq:1});
-  const previous=JSON.stringify(AUTHORED_STATE.AUTHORED);
-  const calls:string[]=[];
-  await loadDataset({loadAsync:async()=>{throw new Error('empty project must not load meshes');}}, {
-    loadUI:()=>calls.push('ui'),
-    loadEmptySequence:()=>{calls.push('empty');setSequence('SEQ', defaultSEQ());loadedSeq().subassembly='Caller-owned empty';},
-    loadProjectData:()=>{throw new Error('empty project must not fetch project data');},
-    loadSequence:()=>{throw new Error('empty project must not fetch a sequence');},
-    layout:()=>calls.push('layout')
-  });
-  assert.deepEqual(calls,['ui','empty','layout']);
-  assert.equal(loadedSeq().subassembly,'Caller-owned empty');
-  assert.equal(loadedSeq().steps.length,0);
+    inserts:[{id:'ins_previous'}],_insSeq:1});
+  const previous=JSON.stringify(AUTHORED_STATE.AUTHORED), refuse=()=>Promise.reject(new Error('an empty project asks for nothing'));
+  await loadDataset({loadAsync:refuse}, {loadProjectData:refuse,loadGuide:refuse,fitAll:()=>{}});
   assert.equal(JSON.stringify(AUTHORED_STATE.AUTHORED),previous);
 });

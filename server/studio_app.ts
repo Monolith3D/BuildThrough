@@ -5,22 +5,20 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { parseCatalogue, type CatalogueSnapshot } from '../core/catalogue.ts';
 import * as browserBuild from './browser_build.ts';
-import { appTagOf, closeAll as closeBuilderContexts, refreshAll } from './builder_contexts.ts';
+import { appTagOf, forgetApp } from './builder_contexts.ts';
 import { at, must } from './checked.ts';
 import { FileSystemError, InputError, OperationError, StaleRevError, errorText } from './errors.ts';
 import { isDir, isFile, isInside, isSymlink, mtimeSeconds, readBytes, readText, resolvePath, samePath, slashRelative } from './files.ts';
 import { compareCodePoints, filledText, integerFrom, isObject, show } from './json_value.ts';
 import { runtime } from './runtime.ts';
-import { decodeUtf8, dumps, isInt, parse, parseBytes } from './storage_json.ts';
+import { decodeUtf8, dumps, isInt, parse } from './storage_json.ts';
 import { trimText } from './text.ts';
 import * as extensions from './extensions.ts';
 import { AuthorizationError, LOCAL_ACTOR } from './studio_authz.ts';
-import * as configure from './studio_configure.ts';
+import { UNWRITTEN, GuideShelf, type GuideSources } from './published_guide.ts';
 import * as localState from './studio_local_state.ts';
 import * as revisionHistory from './studio_revision_history.ts';
-import { gateReady, setGateDataRoot } from './studio_sequence_gate.ts';
 import * as builderProjectProjection from '../pipeline/builder_project_projection.ts';
-import * as builderSequenceProjection from '../pipeline/builder_sequence_projection.ts';
 import * as builderVersion from '../pipeline/builder_version.ts';
 import * as datasetRegistry from '../pipeline/dataset_registry.ts';
 import { configureRegistryBackupRoot } from '../pipeline/dataset_registry_write.ts';
@@ -111,7 +109,7 @@ const SHARE_DOCS = (['sequence', 'authored', 'look', 'form', 'builderCopy'] as c
 const SHARE_ROUTES = new Map(Object.entries({
   '/catalogue.json': '', '/builder-version.json': '', '/load-settings': 'name',
   '/load-builder-project': 'dataset', '/load-builder-copy': 'dataset', '/load-form': 'dataset', '/load-look': 'dataset',
-  '/load-sequence': 'dataset', '/load-configure': 'dataset', '/load-configuration': 'dataset', '/source-revisions': 'dataset',
+  '/load-sequence': 'dataset', '/load-configuration': 'dataset', '/source-revisions': 'dataset',
 }));
 
 function sharedNames(registry: Dict): { keys: Set<string>; projects: Set<string> } {
@@ -237,10 +235,8 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
   const root = resolvePath(dataRoot || APP_DIR);
   if (root !== APP_DIR) throw new InputError('this server mounts only its own Builder app root');
   Object.assign(appState, rootDirs(root));
-  configure.closeCompilers();
   datasetRegistry.registryConfig.BUILDER_ROOT = root;
   datasetRegistry.registryConfig.REGISTRY_PATH = builderFile(root, 'registry');
-  setGateDataRoot(root);
   const layout = localState.stateLayout(APP_DIR);
   revisionHistory.historyConfig.HERE = root;
   revisionHistory.historyConfig.HISTORY_DIR = layout.history;
@@ -249,8 +245,7 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
 }
 
 export function close(): Promise<void> {
-  configure.closeCompilers();
-  closeBuilderContexts();
+  if (APP_TAG !== null) forgetApp(APP_TAG);
   return Promise.resolve();
 }
 
@@ -263,12 +258,14 @@ export function memoryReport(): Dict {
   };
 }
 
-export function mergeStepNotes(dataset: string, document: unknown): boolean {
-  const notes = extensions.stepNotes();
-  const seq = isObject(document) ? document.seq : null;
-  if (notes === null || !isObject(seq) || !notes.holds(dataset)) return false;
-  notes.merge(dataset, seq);
-  return true;
+const shelf = new GuideShelf();
+function publishedGuide(name: string, target: string): { text: string; sourceHash: string } | null {
+  const { datasets } = datasetRegistry.readRegistryDocument(), id = isObject(datasets) ? Object.keys(datasets).find(own => { const row = datasets[own]; return isObject(row) && (filledText(row.seq) || own) === name; }) : undefined;
+  if (id === undefined && !isFile(target)) return null;
+  const paths = id === undefined ? null : datasetRegistry.paths(id);
+  const bytes = (kind: ProjectFileKind): Buffer | null => { const file = paths && datasetRegistry.datasetFile(paths, kind); return file && isFile(file) ? readBytes(file) : null; };
+  const sources: GuideSources = { sequence: isFile(target) ? readBytes(target) : UNWRITTEN, manifest: bytes('manifest'), matrix: bytes('decisionTree'), smartObjects: bytes('smartObjects'), sizePlayback: bytes('sizePlayback') };
+  return { text: shelf.text(sources, localState.stateLayout(APP_DIR).guides), sourceHash: crypto.createHash('sha256').update(sources.sequence).digest('hex') };
 }
 
 export const extensionServices = (): extensions.HostServices => ({
@@ -543,7 +540,6 @@ class BuilderRequest {
       '/load-form': () => this.loadDoc('form'),
       '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)), missing: target => builderSettings(target) }),
       '/load-sequence': () => this.loadSequence(),
-      '/load-configure': async () => { if (await this.requireBuilderCode()) await this.loadConfigure(); },
       '/load-configuration': async () => { if (await this.requireBuilderCode()) await this.loadConfiguration(); },
       '/source-revisions': () => this.jsonRoute(() => {
         const dataset = this.query('dataset');
@@ -772,6 +768,11 @@ class BuilderRequest {
       this.sendBytes(200, 'application/json', dumps(look, { indent: 2 }) + '\n', withBody);
       return;
     }
+    const guide = this.relPath()?.startsWith(areaFolderRel('sequence')) && target.endsWith('.json') && isFile(target) ? publishedGuide(path.basename(this.relPath() ?? '', '.json'), target) : null;
+    if (guide) {
+      this.sendBytes(200, 'application/json; charset=utf-8', guide.text, withBody);
+      return;
+    }
     if (samePath(target, path.join(APP_DIR, 'builder', 'builder.html'))) {
       const themed = appState.theme ? themePage(readText(target), appState.theme) : readText(target);
       const plugged = pluginsPage(themed, appState.plugins);
@@ -877,31 +878,10 @@ class BuilderRequest {
   }
 
   private loadSequence(): void {
-    this.jsonRoute(() => {
-      const query = parseQs(queryOf(this.path));
-      const dataset = query.get('dataset')?.[0] ?? '';
-      const builderSurface = (query.get('surface')?.[0] ?? '') === 'builder';
-      const target = this.docPath('sequence', dataset);
-      if (!fs.existsSync(target)) return { ok: true, doc: null };
-      const source = readBytes(target);
-      let document = parseBytes(source);
-      if (builderSurface) document = builderSequenceProjection.projectSequenceDoc(document) as typeof document;
-      else mergeStepNotes(dataset, document);
-      return { ok: true, doc: document, ...(builderSurface ? { sourceHash: crypto.createHash('sha256').update(source).digest('hex') } : {}) };
-    });
-  }
-
-  private async loadConfigure(): Promise<void> {
     try {
-      const dataset = this.query('dataset');
-      const paths = datasetRegistry.paths(dataset);
-      const sequenceDataset = filledText(paths.row.seq) || dataset;
-      const doc = await configure.loadScene({ dataset: paths.id, sequenceDataset, sequencePath: this.docPath('sequence', sequenceDataset), matrixPath: paths.matrix, manifestPath: paths.manifest });
-      this.sendJson(200, { ok: true, doc });
-    } catch (error) {
-      if (error instanceof configure.ConfigureSourceChanged) this.sendJson(409, { ok: false, error: 'configure-sources-changed', detail: errorText(error) });
-      else this.sendJson(400, { ok: false, error: errorText(error) });
-    }
+      const dataset = this.query('dataset'), guide = publishedGuide(dataset, this.docPath('sequence', dataset));
+      this.sendBytes(200, 'application/json', guide ? `{"ok":true,"doc":${guide.text},"sourceHash":"${guide.sourceHash}"}` : '{"ok":true,"doc":null}');
+    } catch (error) { this.sendJson(400, { ok: false, error: errorText(error) }); }
   }
 
   private async loadConfiguration(): Promise<void> {
@@ -962,8 +942,6 @@ async function prepareBuilderCode(): Promise<void> {
   if (broken.length) throw new Error(`Browser code does not compile: ${broken.join(', ')}. Fix the reported TypeScript errors and retry.`);
   try {
     await ensureNodePluginsLoaded({ plugins: appState.plugins });
-    await refreshAll();
-    await gateReady();
   }
   catch (error) {
     process.stderr.write(`[builder] Builder code is unavailable: ${errorText(error)}\n`);

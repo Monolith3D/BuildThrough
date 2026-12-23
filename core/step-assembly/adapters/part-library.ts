@@ -58,8 +58,8 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
   const build = settledBuild(o.config, o.build);
   const config = build.config as MatrixConfig;
   const name = o.nameOf || ((comp: string) => comp);
-  const { outOfBuild } = o.hidden || configureHidden(config, o.sequence, o.parts.map(part => part.occId), o.matrix);
-  const hidden = bomExcludedOccurrences(o.sequence);
+  const { outOfBuild } = o.hidden || configureHidden(config, o.guide, o.parts.map(part => part.occId), o.matrix);
+  const hidden = bomExcludedOccurrences(o.guide);
   const paths = assemblyPaths(o.parts);
 
   const uncarried = new Map<string, number>(), hiddenCounts = new Map<string, number>();
@@ -116,7 +116,7 @@ export const partLibraryAdapter: StepAdapter = {
   async manifest(context) {
     const sources = cadSourcesDocument(await context.fetchJson(context.base + CAD_SOURCES_FILE));
     return partLibraryStepManifest({
-config: context.config, build: context.build, hidden: context.hidden, unlisted: context.unlisted, matrix: context.matrix, parts: context.parts, sequence: context.sequence,
+config: context.config, build: context.build, hidden: context.hidden, unlisted: context.unlisted, matrix: context.matrix, parts: context.parts, guide: context.guide,
       sources, sourceUrl: context.sourceUrl, nameOf: context.nameOf, name: context.label
 });
   }

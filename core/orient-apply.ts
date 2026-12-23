@@ -1,24 +1,12 @@
 import * as THREE from 'three';
 import { setOrient } from './state.js';
 import { CURSOR_STATE } from './state-cursor.js';
-import { effectiveViewAt } from './camera-fit.js';
+import { viewAt } from './camera-fit.js';
 import { setCellWorld } from './meshlib.js';
 
-export function effectiveView(vi: number) { return effectiveViewAt(CURSOR_STATE.cur, vi); }
-
-export function applyVariantOrient(vi: number) {
-  const q = effectiveView(vi);
-  if (q && !Array.isArray(q) && Array.isArray(q.r)) {
-    setOrient('orientR', new THREE.Quaternion().fromArray(q.r));
-    setOrient('flipped', !!q.f);
-  }
-  else if (Array.isArray(q) && q.length === 4) {
-    setOrient('orientR', new THREE.Quaternion().fromArray(q));
-    setOrient('flipped', false);
-  }
-  else {
-    setOrient('orientR', new THREE.Quaternion());
-    setOrient('flipped', false);
-  }
-  setCellWorld(vi);
+export function applyPageView(): void {
+  const view = viewAt(CURSOR_STATE.cur);
+  setOrient('orientR', view ? new THREE.Quaternion().fromArray(view.r) : new THREE.Quaternion());
+  setOrient('flipped', !!view?.f);
+  setCellWorld();
 }

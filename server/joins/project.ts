@@ -8,14 +8,14 @@ import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, deflectionPathFor, directionalFileOf, factsFileOf, partFactsDir } from '../part_facts.ts';
 import { folderName, sourceFile } from '../project_files.ts';
-import { type SceneAssetReference, projectSceneAssets } from '../scene_assets.ts';
+import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences } from '../../core/scene-assets.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, omissionsFile, omittedOccurrences, readDeclarations, readOmissions } from './declarations.ts';
 import { type Evaluation, type EvaluatorSpec, evaluatorSpec, listEvaluations, readEvaluation } from './evaluate.ts';
 import { storePaths } from './store.ts';
-import { isRecord, memoWeak, pushTo, sha256 as sha } from './util.ts';
+import { into, isRecord, memoWeak, pushTo, sha256 as sha } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCenter, boxVolume, dot, invertRigid, len, scale, sub, transformBox, transformDir, unit } from './vec.ts';
 
 export const BUILDER_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -58,7 +58,7 @@ export interface Occurrence {
   fastener: FastenerFact | null;
   directional?: DirectionalFact | null;
   deflection: DeflectionFact | null
-  narration?: { descriptor: string; source: { file: string; sha256: string }; path: string; transform: number[] }
+  narration?: { descriptor: string; source: { file: string; sha256: string } | { project: string; occId: string }; path: string; transform: number[] }
 }
 export interface Seat {
   world: Mat;
@@ -157,7 +157,8 @@ export interface Project {
   occ: Map<string, Occurrence>;
   space: ConfigSpace;
   samples: Sample[];
-  sceneAssets?: SceneAssetReference[]
+  sceneAssets?: SceneAssetReference[];
+  partners?: ReadonlyMap<string, Project>
   checkSamples: Map<string, Sample>;
   evaluator: EvaluatorSpec | null;
   deflectionFile: string;
@@ -216,8 +217,8 @@ export function* admittedOccurrences(sample: Sample): Iterable<string> {
   yield* sample.narration?.keys() ?? [];
 }
 export const sampleHasOccurrence = (sample: Sample, id: string): boolean => sample.occIds.has(id) || !!sample.narration?.has(id);
-export const registrationOf = (sample: Sample, id: string): string => sample.narration?.get(id)?.narration?.descriptor ?? '';
-export function bodiesOf(sample: Sample, ids: readonly string[]): string[][] {
+export const registrationOf = (sample: Pick<Sample, 'narration'>, id: string): string => sample.narration?.get(id)?.narration?.descriptor ?? '';
+export function bodiesOf(sample: Pick<Sample, 'narration'>, ids: readonly string[]): string[][] {
   const out = new Map<string, string[]>();
   for (const id of ids) pushTo(out, registrationOf(sample, id), id);
   return [...out.values()];
@@ -228,6 +229,7 @@ export function withNarrationParticipants(sample: Sample, ids: Iterable<string>)
 }
 const placedSceneAssets = (references: SceneAssetReference[], params: Record<string, unknown> = {}) =>
   references.flatMap(({ id, descriptor, asset }) => sceneOccurrences(id, descriptor, asset, scenePlacementMatrix(descriptor.placement, params)));
+const placedSeats = new WeakMap<Occurrence, Map<string, Occurrence>>();
 function narrationSample(sample: Sample, references: SceneAssetReference[], occ: Map<string, Occurrence>, selected: (cells: unknown, config: unknown) => boolean): Sample {
   if (!references.length) return sample;
   const seats = new Map<string, Occurrence>();
@@ -238,7 +240,7 @@ function narrationSample(sample: Sample, references: SceneAssetReference[], occ:
     const base = present(occ.get(part.occId), 'source occurrence');
     const world = effectiveMatrixMm({ ...part });
     const box = transformBox(world, present(base.local, 'source bounds'));
-    seats.set(part.occId, { ...base, world, box, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), narration: { ...present(base.narration, 'source reference'), transform: part.sourceTransform } });
+    seats.set(part.occId, into(memoWeak(placedSeats, base, () => new Map()), worldText(world), () => ({ ...base, world, box, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), narration: { ...present(base.narration, 'source reference'), transform: part.sourceTransform } })));
   }
   const out = Object.defineProperties({}, Object.getOwnPropertyDescriptors(sample)) as Sample;
   out.narration = seats;
@@ -347,7 +349,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const omissionFile = omissionsFile(dataset, root);
   const sceneAssets = projectSceneAssets(root, base);
   if (sceneAssets.references.some(reference => reference.descriptor.placement)) await (await import('../plugin_runtime.ts')).ensureNodePluginsLoaded();
-  const files = [manifestFile, matrixFile, factsFile, declarationsFile, deflectionFile, bboxFile, configurationFile, omissionFile, ...evaluations.map(e => e.measure), ...sceneAssets.files];
+  const files = [manifestFile, matrixFile, factsFile, declarationsFile, deflectionFile, bboxFile, configurationFile, omissionFile, ...evaluations.map(e => e.measure), ...sceneAssets.files, ...sceneAssets.partnerFiles];
   const stamp = stampOf([...files, directionalFile]);
   const cacheKey = dataset + '@' + root;
   const known = projects.get(cacheKey);
@@ -422,11 +424,13 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
     const [lo, hi] = part.bounds;
     const box = transformBox(world, { min: lo, max: hi });
     const segments = [part.descriptor, ...part.path.split('+')];
-    occ.set(part.occId, { key: 'occ|' + part.occId, occId: part.occId, geomId: part.geomId, name: part.name, path: segments, scope: scopeOf(segments), world, box, local: { min: lo, max: hi }, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), deflection: null, narration: { descriptor: part.descriptor, source: part.assetSource, path: part.path, transform: part.sourceTransform } });
+    occ.set(part.occId, { key: 'occ|' + part.occId, occId: part.occId, geomId: part.geomId, name: part.name, path: segments, scope: scopeOf(segments), world, box, local: { min: lo, max: hi }, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), deflection: null, narration: { descriptor: part.descriptor, source: part.assetSource ?? { project: str(part.project), occId: part.id }, path: part.path, transform: part.sourceTransform } });
   }
   for (let i = 0; i < samples.length; i++) samples[i] = narrationSample(present(samples[i], 'sample'), sceneAssets.references, occ, lib.cellsSelected);
+  const partners = new Map<string, Project>();
+  for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(partnerModel(root, id).dataset, root));
   const checkSamples = checkSamplesOf(space, samples, references);
-  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, nonMatrixContentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, nonMatrixContentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }

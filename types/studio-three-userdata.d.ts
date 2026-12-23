@@ -39,6 +39,7 @@ export interface BuilderMeshUserData {
   slotId?: string | undefined;
   /** The mesh's REST position; every pose is expressed relative to it. */
   seat?: THREE.Vector3 | undefined;
+  placedSeat?: import('three').Vector3 | undefined;
   compositionDelta?: { delta: readonly [number, number, number]; pos: readonly [number, number, number] } | undefined;
   /** Which variant cell owns this mesh; `null`/absent means every cell. */
   cellVi?: number | undefined;
@@ -52,7 +53,6 @@ export interface BuilderMeshUserData {
   /** A screw spin is staged on this mesh and has not been un-latched yet. */
   spun?: boolean | undefined;
   /** An authored rotation track currently holds this mesh off `baseQuat`. */
-  timelineRotated?: boolean | undefined;
   /** Smart-object driven rotation memo (see `core/smart-objects.ts`). */
   drivenRotation?: BuilderDrivenRotationMemo | undefined;
 

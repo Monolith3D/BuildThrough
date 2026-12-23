@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { foldedUnitsAt, type Cart } from '../../core/carts.js';
-import type { TimelineSequence } from '../../core/stage-timeline.js';
+import { BuildPage } from '../../core/guide.ts';
+import { openGuide } from './opened_guide.support.ts';
+import type { Cart } from '../../server/sequence/carts.ts';
+import type { TimelineSequence } from '../../server/sequence/stage-timeline.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { emptyGraph, normalizeJoin, normalizePresentation, type Problem } from '../../server/joins/model.ts';
 import type { Project } from '../../server/joins/project.ts';
@@ -30,7 +32,11 @@ const compile = (joins: { id: string }[], presentation = {}) => {
   assert.deepEqual(problems, []);
   return (compileGraph(buildModel(design(), graph), { beatMs: 500 }).doc as unknown as { seq: TimelineSequence & { carts?: Cart[] } }).seq;
 };
-const labels = (seq: ReturnType<typeof compile>, join: string): string[] => foldedUnitsAt(seq, seq.steps.find(s => String(s.key).startsWith('js_' + join))?.key as string).map(c => c.label ?? '').sort();
+/** What the tracker folds on a page: closed units, and open ones that were in another before it. */
+const labels = (seq: ReturnType<typeof compile>, join: string): string[] => {
+  const guide = openGuide(seq), at = guide.pages.findIndex(page => page.id.startsWith('js_' + join)), before = guide.pages[at - 1];
+  return guide.carts(before ? new BuildPage(guide, before.page, -1) : null).filter(cart => cart.unit && (!cart.open || cart.inside)).map(cart => cart.name).sort();
+};
 
 test('an open unit is one row from the step after it went into another unit', () => {
   const open = compile([...plate, ...frame], { openUnits: true });

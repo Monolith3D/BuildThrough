@@ -1,3 +1,4 @@
+import { displacedOf, presentOf } from '../../server/joins/operations.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,7 +37,7 @@ function fixture() {
     const seat = sm.sample.seat(id);
     if (seat) catalog.solids.set(id, [{ hash: id, world: seat.world, box: seat.box }]);
   }
-  const op = at(got(sm.operations, 'fit'), 0);
+  const made = at(got(sm.operations, 'fit'), 0), op = Object.assign(made, { present: [...presentOf(made)], displaced: displacedOf(made) });
   got(sm.operations, 'fit').push({ ...structuredClone(op), key: 'sibling' });
   const issue = () => {
     const piece = at(testing.piecesOf(op), 0);
@@ -264,7 +265,7 @@ test('the streamed operation identity is the hash of the whole record it always 
   const json = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => v instanceof Map ? [...v].sort(([a], [b]) => String(a).localeCompare(String(b))) : v instanceof Set ? [...v].sort() : v);
   // A seat or occurrence as an identity reads it: without its directional fact.
   const facts = <T extends object>(value: T | undefined): T | undefined => value && 'directional' in value ? Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'directional')) as T : value;
-  const reference = (op: typeof f.op, everyRotation: boolean): string => crypto.createHash('sha256').update(json({
+  const reference = (op: Parameters<typeof ownRotations>[0], everyRotation: boolean): string => crypto.createHash('sha256').update(json({
     version: 'operation-finding-1', checker: CHECKER_VERSION, family: f.sm.sample.family, config: f.sm.sample.key, op: everyRotation ? op : ownRotations(op),
     motionKeys: testing.piecesOf(op).map(piece => testing.keyOf(project, f.sm, f.catalog, op, piece.movers)?.key ?? null),
     parts: [...new Set([...op.movers, ...op.present])].sort().map(id => ({ id, seat: facts(f.sm.sample.seat(id)), facts: facts(project.occ.get(id)), solids: f.catalog.solids.get(id), missing: f.catalog.missing.get(id), connections: project.connectionsOf.get(id) ?? [] })),

@@ -76,7 +76,7 @@ function rig(): DataRig {
       eye: [target[0] + d[0] * distance, target[1] + d[1] * distance, target[2] + d[2] * distance], distance, frameHeight: 250 / z, focus: [...parts(code, i, 1).keys()], unmeasured: [], visibleStart: [], visibleFinish: [] };
   };
   return {
-    steps: () => SPECS.map(s => ({ key: s.key, title: s.key })), admits: () => true, measurable: () => true,
+    steps: () => SPECS.map(s => ({ key: s.key, title: s.key, stage: 'st', follows: false })), admits: () => true, measurable: () => true,
     neighbours: (_c, i) => ({ prev: i > 0 ? i - 1 : null, next: i + 1 < SPECS.length ? i + 1 : null }),
     scene: (code, i) => { const keys = [...parts(code, i, 1).keys()]; return { start: keys, finish: keys, moving: keys.filter(k => k.startsWith('occ|insert')) }; },
     stop, placements: (code, i, t, keys) => { const all = parts(code, i, t); return keys ? new Map([...all].filter(([k]) => keys.includes(k))) : all; },
@@ -190,7 +190,7 @@ test('where each value of a step\'s camera comes from: written, linked, carried 
     ['linked', { join: 'j5', authored: true, link: 'j2', focus: true }], ['after', { join: 'j6', authored: false }],
     ['turned', { join: 'j7', authored: true }],
   ]);
-  const at = (key: string): CameraSources => cameraSources(steps, steps.findIndex(s => s.key === key), '0', written);
+  const at = (key: string): CameraSources => cameraSources(steps, steps.findIndex(s => s.key === key), written);
   const row = (key: string): string[] => { const s = at(key); return [s.direction.from, String(s.direction.step), s.zoom.from, String(s.zoom.step), s.aim.from, String(s.aim.step)]; };
   assert.deepEqual(row('open'), ['home', 'open', 'home', 'open', 'everything', 'null']);
   assert.deepEqual(row('own'), ['written', 'own', 'written', 'own', 'written', 'own']);
@@ -202,7 +202,7 @@ test('where each value of a step\'s camera comes from: written, linked, carried 
   // A direction written without a zoom keeps the zoom carried on, so only its direction is its own.
   assert.deepEqual(row('turned'), ['written', 'turned', 'carried', 'linked', 'carried', 'linked']);
   // Without the compile's record every view is taken as written.
-  assert.deepEqual(cameraSources(steps, 0, '0').direction, { from: 'written', step: 'open' });
+  assert.deepEqual(cameraSources(steps, 0).direction, { from: 'written', step: 'open' });
 });
 
 test('a join that loads parts the way the one before it did onto the same unit is flagged as one that could be merged', () => {
@@ -273,7 +273,7 @@ test('START vs FINISH occlusion thresholds, mover vs receiver cut severity, and 
     ]);
   };
   const cutRig: DataRig = {
-    steps: () => [{ key: 'js_a', title: 'js_a' }], admits: () => true, measurable: () => true,
+    steps: () => [{ key: 'js_a', title: 'js_a', stage: 'st', follows: false }], admits: () => true, measurable: () => true,
     neighbours: () => ({ prev: null, next: null }),
     scene: () => ({ start: ['occ|beam', 'occ|insert_a'], finish: ['occ|beam', 'occ|insert_a'], moving: ['occ|insert_a'] }),
     stop: (_c, _i, override) => {

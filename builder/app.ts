@@ -1,23 +1,23 @@
 import { projectName } from '../core/project-selector.js';
 import { THEME } from '../core/theme.js';
 import { builderShellHTML } from './shell.js';
-import { createBuilderGuideSession, createLazyIntroductionSurface, createReaderSurfaces, loadProjectIntroduction, loadProjectPrimer, type GuideLoadOwnership, type RoutedView } from './reader-surfaces.js';
+import { createLazyIntroductionSurface, createReaderSurfaces, loadProjectIntroduction, loadProjectPrimer, type RoutedView } from './reader-surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
-import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
+import { CURSOR_STATE } from '../core/state-cursor.js';
 import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.js';
 import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { allLeases } from '../core/state-lease.js';
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { setAuthored } from '../core/state-authored.js';
 import { MATRIX_STATE, setMatrix } from '../core/state-matrix.js';
-import { SEQUENCE_STATE, setSequence, beginSequenceLoad } from '../core/state-sequence.js';
+import { GUIDE_STATE, beginGuideLoad, pages, setGuide } from '../core/state-guide.js';
 import { MODEL_STATE, setModel } from '../core/state-model.js';
 import { PROJECT_STATE, projectLease, setProject } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { at, must } from '../core/checked.js';
+import { at } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
 import { DATASETS } from '../core/datasets.js';
 import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadMemberDataset, loadDataset, projectModelLoader, registerMembers, setBuildState } from '../core/boot.js';
@@ -25,10 +25,10 @@ import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, s
 import { setParametricHooks } from '../core/parametric-scene.js';
 import { loadBuilderProject } from '../core/builder-project.js';
 import { builderSourceRevisions, installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
-import { staticBundleId, jsonSourceHash } from '../core/data-transport.js';
-import { fetchConfigureScene } from '../core/configure-storage.js';
-import { applyConsumerState } from '../core/consumer-player.js';
-import { fitAll, fitStagePreview, forgetFits, layout } from '../core/consumer-fit.js';
+import { staticBundleId } from '../core/data-transport.js';
+import { fetchGuide } from '../core/guide-load.js';
+import { showPage } from '../core/page-player.js';
+import { fitAll, fitStagePreview, forgetFits } from '../core/consumer-fit.js';
 import { applyViewComposition, refreshViewComposition } from '../core/viewport-safe.js';
 import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb } from '../core/consumer-thumbs.js';
 import { loadMatrix, type BuildSpec } from '../core/build-resolve.js';
@@ -49,25 +49,22 @@ import { installViewportResetGesture } from '../core/viewport-reset-gesture.js';
 import { bindConfigureShowcaseActivity, createConfigureShowcase, measureConfigureHomeView, persistConfigureShowcaseEnabled, readConfigureShowcaseEnabled, syncConfigureShowcaseButton } from '../core/configure-showcase.js';
 import { admittedProject } from './project-gallery.js';
 import { leaveForProjects } from '../core/projects-home.js';
-import { isPhaseSurfaceAvailable, projectJourney, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { isPhaseSurfaceAvailable, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { mountShellHTML, setJourney } from '../core/primitives.js';
-import { groupName, otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
+import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
 import { builderRouteUrl, legacyAddressToHash, readBuilderRoute } from '../core/builder-route.js';
-import { applyBuildVisibility, playbackVariant } from '../core/sequence.js';
+import { applyBuildVisibility } from '../core/in-build.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
-import { defaultSEQ, fetchSequenceDoc, migrateGroups, sequenceDocValid } from '../core/sequence-storage.js';
-import { canonicalSequence, hydrateTimelineRuntime, sequenceSmartObjects } from '../core/stage-timeline.js';
-import { sequenceCarries } from '../core/carts.js';
-import { syncNarrationDuplicateRegistry } from '../core/narration-duplicates.js';
+import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
 import { prepareMembers, syncMembers } from '../core/members.js';
 import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
-import { cfgCode, clone, prettyBuildId } from '../core/util.js';
+import { cfgCode, prettyBuildId } from '../core/util.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stageEndReducedMotion, playMoreOpen, setPlayMore, togglePlayMore } from './app-island.js';
 import { updateMoveHighlight } from './app-highlight.js';
 import { clearManualJobs, stopPlay, playToggle, playAllToggle, previewPrev, previewNext } from './app-playback.js';
-import { go, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
+import { go, keepStage, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
 
 type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
 type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'builderPreview';
@@ -81,11 +78,6 @@ mountShellHTML(builderShellHTML());
 document.body.classList.add('bootgate');
 export const $ = (id: string): HTMLElement | null => document.getElementById(id);
 initAppControl();
-
-export function setProjectJourney(active: string): void {
-  const steps = SEQUENCE_STATE.SEQ && Array.isArray(SEQUENCE_STATE.SEQ.steps) ? SEQUENCE_STATE.SEQ.steps : [];
-  setJourney(active, projectJourney({ surfaceIds: SURFACES_STATE._phaseSurfaceIds || [], runs: steps.map((step, index) => ({ g: groupName(step), start: index, end: index, n: 1, phase: step.phase || '' })) }));
-}
 
 export let bootComplete = false;
 function markBootComplete(): void {
@@ -122,75 +114,36 @@ const hideLoadingNow = (): void => { hideLoadOverlayNow(); };
 const refreshBuild = (): void => {
   if (MODEL_STATE.BUILD) {
     forgetFits();
+    forgetOpenGuide();
     setBuild(MODEL_STATE.BUILD);
   }
 };
 
-async function loadBuilderSequence(options: GuideLoadOwnership): Promise<{ nSteps: number; source: 'static' | 'durable' }> {
-  beginSequenceLoad();
-  const loaded = await fetchSequenceDoc(PROJECT_STATE.DS.seq || '', { surface: 'builder', captureIdentity: true, signal: options.signal });
-  if (!options.owns()) throw new Error('Assembly load superseded');
-  const commit = (sequence: ReturnType<typeof canonicalSequence>, doc: typeof SEQUENCE_STATE.SEQDOC, staticFallback: boolean): void => {
-    setSequence('SEQ', sequence);
-    setSequence('SEQDOC', doc);
-    setSequence('_sequenceStaticFallback', staticFallback);
-    setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT, doc));
-    migrateGroups(sequence);
-    hydrateTimelineRuntime(sequence, { mode: 'reader' });
-    if (readBuilderRoute(location).view !== 'config') guideSession.prepare();
-    syncSmartObjectRegistry(sequence);
-    setSequence('CONFIGURE_SCENE', null);
-    setCursor('cur', 0);
-  };
-  const doc = loaded.doc;
-  if (!sequenceDocValid(doc)) {
-    if (!doc && !loaded.failure && !staticBundleId()) {
-      commit(canonicalSequence(defaultSEQ()), null, false);
-      return { nSteps: 0, source: 'durable' };
-    }
-    throw new Error('Builder sequence unavailable: ' + (loaded.failure || (doc ? 'invalid durable sequence' : 'durable sequence is missing')));
-  }
-  const sequence = clone(doc.seq);
-  if (SEQUENCE_STATE.CONFIGURE_SCENE && await jsonSourceHash(doc) !== SEQUENCE_STATE.CONFIGURE_SCENE.sourceHashes.sequence)
-    throw new Error('The assembly instructions changed. Reload Builder before continuing.');
-  if (!MATRIX_STATE.MAT && PROJECT_STATE.DS?.matrix && sequenceCarries(sequence)) {
-    try {
-      await loadMatrix();
-    } catch (error) {
-      if (!options.owns()) throw new Error('Assembly load superseded');
-      throw new Error('Builder sequence unavailable: ' + (error instanceof Error ? error.message : String(error)));
-    }
-  }
-  const contextKinds = new Set(sequenceSmartObjects(sequence).filter(({ record }) => record.context !== undefined || isContextGeneratorKind(record.kind)).map(({ record }) => record.kind));
-  for (const kind of contextKinds) {
+async function loadGuide(): Promise<void> {
+  const project = projectLease(), load = beginGuideLoad();
+  const [{ guide, failure, staticFallback }] = await Promise.all([fetchGuide(PROJECT_STATE.DS.seq || ''), MATRIX_STATE.MAT || !PROJECT_STATE.DS.matrix ? null : loadMatrix().catch(() => null)]);
+  if (!guide && (failure || staticBundleId())) throw new Error('Assembly instructions unavailable: ' + (failure || 'the guide is missing'));
+  for (const kind of new Set(guide?.drawn.filter(object => object.context !== undefined || isContextGeneratorKind(object.kind)).map(object => object.kind))) {
     await ensureBrowserPlugins('context:' + kind);
-    await contextGeneratorByKind(kind)?.prepareBrowser?.({ onReady: refreshBuild, sequence });
+    await contextGeneratorByKind(kind)?.prepareBrowser?.({ onReady: refreshBuild, ...(guide ? { guide } : {}) });
   }
-  if (!options.owns()) throw new Error('Assembly load superseded');
-  commit(sequence, doc, loaded.staticFallback);
-  return { nSteps: sequence.steps.length, source: loaded.staticFallback ? 'static' : 'durable' };
+  if (!project.current() || !load.current()) throw new Error('Assembly load superseded');
+  setGuide('GUIDE', guide);
+  setGuide('_guideStaticFallback', staticFallback);
+  setGuide('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT, guide));
+  syncSmartObjectRegistry();
+  openGuideOfBuild();
 }
 
-const guideSession = createBuilderGuideSession({
-  identity: () => PROJECT_STATE.DS, sequence: () => SEQUENCE_STATE.SEQ || null, load: loadBuilderSequence, prepare: syncNarrationDuplicateRegistry, loaded: () => {
-    if (SURFACES_STATE.configOn) applyCfgPreview(false);
-  }
-});
-const ensureBuilderGuide = () => guideSession.ensure();
 window.addEventListener('pagehide', event => {
-  if (!event.persisted) {
-    supersedeRoute();
-    guideSession.dispose();
-  }
+  if (!event.persisted) supersedeRoute();
 });
 
 function prepareReaderView(view: RoutedView, resume: () => void): boolean {
   const navigation = supersedeRoute();
-  const needsGuide = !(SEQUENCE_STATE.SEQ || PROJECT_STATE.DS.empty || view === 'config' || view === 'about');
-  const needsIntroduction = view === 'intro' && !introduction.ready();
-  if (!needsGuide && !needsIntroduction) return false;
+  if (view !== 'intro' || introduction.ready()) return false;
   const fromHistory = SURFACES_STATE._vnav;
-  void Promise.all([needsGuide ? ensureBuilderGuide() : undefined, needsIntroduction ? introduction.load() : undefined]).then(() => {
+  void introduction.load().then(() => {
     if (!navigation.current()) return;
     const previous = SURFACES_STATE._vnav;
     setSurfaces('_vnav', fromHistory);
@@ -201,27 +154,6 @@ function prepareReaderView(view: RoutedView, resume: () => void): boolean {
     showError((error as Error).message || error);
   });
   return true;
-}
-
-async function loadBuilderAssembly(): Promise<void> {
-  if (readBuilderRoute(location).view === 'config') {
-    const project = projectLease(), load = beginSequenceLoad();
-    if (!MATRIX_STATE.MAT && PROJECT_STATE.DS.matrix) await loadMatrix();
-    if (!MATRIX_STATE.MAT || configurableMatrix(MATRIX_STATE.MAT)) {
-      const scene = await fetchConfigureScene(PROJECT_STATE.dsKey || '', MODEL_STATE.MANIFEST, MATRIX_STATE.MAT);
-      if (!project.current()) throw new Error('Assembly load superseded');
-      if (scene) {
-        if (!load.current()) return;
-        setSequence('CONFIGURE_SCENE', scene);
-        setSequence('SEQ', null);
-        setSequence('SEQDOC', null);
-        setSequence('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT, scene));
-        syncSmartObjectRegistry(scene);
-        return;
-      }
-    }
-  }
-  await guideSession.loadInitial();
 }
 
 if (!webglOK()) {
@@ -262,7 +194,9 @@ syncConfigureShowcaseButton($('vcSpin'), configureShowcase);
 
 setModel('BUILD', null);
 setModel('matBuckets', []);
-setSequence('seqRev', 0);
+setGuide('GUIDE', null);
+setGuide('OPEN', null);
+setGuide('guideRev', 0);
 setMatrix('MAT', null);
 setSurfaces('_navTok', 0);
 setSurfaces('_vnav', false);
@@ -318,11 +252,13 @@ setParametricHooks({ changed: forgetFits, refresh: refreshBuild });
 registerMembers(syncMembers);
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
+  const stage = SURFACES_STATE.builderPreview ? readerSurfaces.stageRuns().find(run => run.g === PLAYER_STATE.builderPlayGroup) : undefined;
+  if (stage) keepStage(stage);
   if (SURFACES_STATE.configOn) {
-    applyConsumerState(CURSOR_STATE.cur, CURSOR_STATE.t);
+    showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     return;
   }
-  if (SEQUENCE_STATE.SEQ?.steps?.length) go(Math.min(CURSOR_STATE.cur, SEQUENCE_STATE.SEQ.steps.length - 1));
+  if (pages().length) go(CURSOR_STATE.cur);
   else {
     applyBuildVisibility();
     fitAll();
@@ -334,7 +270,6 @@ function setBuild(spec: BuildSpec | null): void {
 }
 
 export const setDocTitle = () => { document.title = THEME.name; };
-export const activePreviewVariant = () => playbackVariant() ?? readerSurfaces.activePreviewVariant();
 function syncBuildUrl() {
   try {
     const current = readBuilderRoute(location), code = cfgCode();
@@ -400,7 +335,7 @@ function enterConfig() {
     forgetCfgIntent();
     setConfiguration('_cfgEntryConfigured', !!CONFIGURATION_STATE.configured);
     enterSurface('config', configModeKey);
-    setProjectJourney(projectSurfacePhase('builder.configure'));
+    setJourney(projectSurfacePhase('builder.configure'));
     buildCfgBar();
     applyCfgPreview(true);
     configureShowcase.enter(performance.now());
@@ -413,7 +348,6 @@ function enterConfig() {
 function exitConfig(configured = true, openBuilder = true) {
   if (!SURFACES_STATE.configOn) return;
   configureShowcase.exit();
-  guideSession.prepare();
   setConfiguration('configured', configured);
   exitSurface('config');
   try {
@@ -559,7 +493,7 @@ function resetView() {
     }
     ST.camera?.clearViewOffset?.();
     applyViewComposition(ST.camera);
-    if (SURFACES_STATE.builderPreview) fitStagePreview(CURSOR_STATE.previewVariant); else fitAll();
+    if (SURFACES_STATE.builderPreview) fitStagePreview(); else fitAll();
   } catch (_) {}
 }
 function toggleConfigureShowcase() {
@@ -572,13 +506,7 @@ function toggleConfigureShowcase() {
 async function finishConfig() {
   if (holdForUnreadSize()) return;
   const navigation = supersedeRoute(), action = await confirmConfigSwitch();
-  if (action === 'keep' || !navigation.current() || !SURFACES_STATE.configOn) return;
-  const selection = configCodeNow();
-  try {
-    await ensureBuilderGuide();
-    if (!navigation.current() || !SURFACES_STATE.configOn || selection !== configCodeNow()) return;
-    applyConfigExit(action);
-  } catch (error) { if (navigation.current()) showError(error instanceof Error ? error.message : error); }
+  if (navigation.current() && SURFACES_STATE.configOn) applyConfigExit(action);
 }
 function builderShareRoute(): { view?: string; stageSlug?: string; step?: number } {
   const view = readerSurfaces.curView();
@@ -800,17 +728,10 @@ if (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty) {
     if (snap.started) updateLoadingOverlayProgress({ text: formatByteProgress(snap.loaded, snap.total, 'Downloading 3D assets') || 'Loading the Builder\u2026', fraction: snap.fraction });
   });
   void fetchProjectPayload(bootDs.base).then(payload => {
-    if (payload && bootLease.current() && bootTracking) bootTracker.seed(payload.assets, expectedBootAssetKeys(bootDs, readBuilderRoute(location).view, !!staticBundleId(), String(PROJECT_STATE.dsKey || '')));
+    if (payload && bootLease.current() && bootTracking) bootTracker.seed(payload.assets, expectedBootAssetKeys(bootDs, !!staticBundleId()));
   });
 }
 loadDataset(loader, {
-  loadEmptySequence: () => {
-    const blank = canonicalSequence(defaultSEQ());
-    setSequence('SEQ', blank);
-    blank.subassembly = 'Blank manual';
-    hydrateTimelineRuntime(blank, { mode: 'reader' });
-    setCursor('cur', 0);
-  },
   loadProjectData: async () => {
     await Promise.all([loadBuilderProject(), prepareMembers((id,ds) => loadMemberDataset(loader,id,ds),ds => projectModelLoader(loader,ds))]);
     if (readBuilderRoute(location).project.includes('+')) await loadMatrix();
@@ -828,16 +749,16 @@ loadDataset(loader, {
       }),
     ]);
   },
-  loadSequence: loadBuilderAssembly, layout, fitAll, requireMaterialReferences: true,
+  loadGuide, fitAll,
 }).then(async () => {
-  if (SEQUENCE_STATE.SEQ && (readBuilderRoute(location).view !== 'config' || (MATRIX_STATE.MAT && !configurableMatrix(MATRIX_STATE.MAT)))) go(Math.min(CURSOR_STATE.cur, must(SEQUENCE_STATE.SEQ, 'Builder sequence').steps.length - 1));
+  if (pages().length && (readBuilderRoute(location).view !== 'config' || (MATRIX_STATE.MAT && !configurableMatrix(MATRIX_STATE.MAT)))) go(CURSOR_STATE.cur);
   await applyInitialRoute();
   markBootComplete();
   requestBuilderFrame();
   finishBootDownload();
   if (!bootLease.current()) return;
-  if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !SEQUENCE_STATE._sequenceStaticFallback))
-    setSequence('_builderFreshnessGuard', installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => SEQUENCE_STATE.BUILDER_SOURCE_REVISIONS }));
+  if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !GUIDE_STATE._guideStaticFallback))
+    setGuide('_builderFreshnessGuard', installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS }));
   await readerSurfaces.thumbsSettled();
   await hideLoading();
 }).catch((error: unknown) => {

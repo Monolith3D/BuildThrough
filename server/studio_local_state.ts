@@ -37,6 +37,7 @@ export interface StateLayout {
   transactions: string;
   history: string;
   registryBackups: string;
+  guides: string;
 }
 
 export function stateLayout(appRoot: string, stateRoot: string | null = null): StateLayout {
@@ -44,5 +45,5 @@ export function stateLayout(appRoot: string, stateRoot: string | null = null): S
   const root = trimmed ? resolvePath(expandUser(trimmed)) : defaultStateRoot(appRoot);
   assertOutsideRepo(root, resolvePath(appRoot));
   const at = (name: string): string => path.join(root, name);
-  return { root, intake: at('intake'), transactions: at('transactions'), history: at('history'), registryBackups: at('registry-backups') };
+  return { root, intake: at('intake'), transactions: at('transactions'), history: at('history'), registryBackups: at('registry-backups'), guides: at('guides') };
 }

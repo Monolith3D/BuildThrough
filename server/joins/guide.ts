@@ -8,7 +8,7 @@ import { fitExtent, screenShift, translatedFitDistance, viewBasis } from './fram
 import { groundFacesOf } from './ground.ts';
 import { type Graph, type Join, type Teaching, literalOf, movesInUnit, presentationOf, resultUses, statesUnit, teachingOf } from './model.ts';
 import { type Beat, type BeatPlanner, type Operation, type SegmentOf, createBeatPlanner } from './operations.ts';
-import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
+import { BitBuilder, occTable, partsListed, PartSet, sharingParts } from './part_set.ts';
 import { sampleHasOccurrence } from './project.ts';
 import { instanceKey, windowKey } from './repeat.ts';
 import type { Arrival, ContextAt, GraphModel, Instance, SampleModel } from './resolve.ts';
@@ -142,9 +142,9 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
     const base = sm.nodes.get(step.join)?.join.base;
     const onCopy = !!base && 'result' in base && sm.copies.instances.has(instanceKey(base.result, inst.id));
     startBuf.clear();
-    for (const a of played) for (const p of a.occ) startBuf.add(p);
-    if (inUnit) for (const p of inst.partsAfter) startBuf.add(p);
-    if (onCopy) for (const p of inst.baseParts) startBuf.add(p);
+    for (const a of played) startBuf.addAll(partsListed(a.occ, table));
+    if (inUnit) startBuf.addAll(partsListed(inst.partsAfter, table));
+    if (onCopy) startBuf.addAll(partsListed(inst.baseParts, table));
     movedBy.set(step.key, startBuf.freeze());
   }
   let awayStage = '';
@@ -232,12 +232,11 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
           const present = sm.present.get(`${step.join}|${played.id}`);
           if (present) startBuf.addIntersection(present, inPlaceOf());
         }
-        for (const p of played.startParts) startBuf.add(p);
-        for (const p of played.baseParts) startBuf.add(p);
-        if (before) for (const a of arrivals) if (a.kind === 'unit' && a.occ.every(p => before.has(p))) for (const p of a.occ) startBuf.add(p);
+        startBuf.addAll(partsListed(played.startParts, table)).addAll(partsListed(played.baseParts, table));
+        if (before) for (const a of arrivals) if (a.kind === 'unit' && partsListed(a.occ, table).isSubsetOf(before)) startBuf.addAll(partsListed(a.occ, table));
         if (awaySet) startBuf.deleteAll(awaySet);
         const start = startBuf.freeze(), startSize = startBuf.size;
-        for (const a of arrivals) for (const p of a.occ) startBuf.add(p);
+        for (const a of arrivals) startBuf.addAll(partsListed(a.occ, table));
         if (startBuf.size > startSize && awaySet) startBuf.deleteAll(awaySet);
         const finish = startBuf.size === startSize ? start : startBuf.freeze();
         state = { played, arrivals, finished: [], start, finish, plan: [], beats: [], bench };
@@ -250,7 +249,7 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
       const represented = representedCopies(sm, step.join, all, takenLater());
       startBuf.clear();
       if (!bench) startBuf.addAll(inPlaceOf());
-      for (const i of all) for (const p of i.partsAfter) startBuf.add(p);
+      for (const i of all) startBuf.addAll(partsListed(i.partsAfter, table));
       for (const r of represented) for (const copy of r.copies) for (const p of copy) startBuf.delete(p);
       if (awaySet) startBuf.deleteAll(awaySet);
       const start = startBuf.freeze();

@@ -47,16 +47,9 @@ export function uncompressedContentLength(response: Pick<Response, 'headers'>): 
   return Number.isInteger(length) && length > 0 ? length : null;
 }
 
-export function expectedBootAssetKeys(ds: DatasetRow, routeView: string, staticBundle: boolean, dsKey = ''): Set<string> {
-  const paths: (string | undefined)[] = [ds.manifest, ds.appearances, ds.materialBindings, ds.faceGroups, ds.smartObjects, ...(ds.sceneLibraries || []), ...Object.values(ds.modelChunks || {}).flat()];
-  if (ds.instanced) paths.push(ds.lib, ...(ds.libParts || []));
-  if (ds.seq) paths.push(`variants/_builder_project/${ds.seq}.json`, `variants/_builder_copy/${ds.seq}.json`, `variants/_look/${ds.seq}.json`);
-  if (staticBundle) {
-    const configureKey = dsKey || ds.seq;
-    if (routeView === 'config') { if (configureKey) paths.push(`variants/_configure/${configureKey}.json`); }
-    else if (ds.seq) paths.push(`variants/_sequence/${ds.seq}.json`);
-  }
-  if (ds.matrix && routeView !== 'about') paths.push(ds.matrix);
+export function expectedBootAssetKeys(ds: DatasetRow, staticBundle: boolean): Set<string> {
+  const paths: (string | null | undefined)[] = [ds.manifest, ds.matrix, ds.appearances, ds.materialBindings, ds.faceGroups, ds.smartObjects, ds.lib, ...(ds.libParts || []), ...(ds.sceneLibraries || []), ...Object.values(ds.modelChunks || {}).flat()];
+  if (ds.seq) paths.push(`variants/_builder_project/${ds.seq}.json`, `variants/_builder_copy/${ds.seq}.json`, `variants/_look/${ds.seq}.json`, ...(staticBundle ? [`variants/_sequence/${ds.seq}.json`] : []));
   return new Set(paths.filter((p): p is string => !!p).map(normalizeAssetKey));
 }
 

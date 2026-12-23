@@ -13,7 +13,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import { isPackedSequenceDoc, unpackSequenceDoc } from '../../core/sequence-pack.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
 import * as deployScope from '../../pipeline/builder_deploy_scope.ts';
@@ -43,38 +42,7 @@ restoreAfterEach();
 test('the Builder runtime does not import legacy authoring recovery', () => {
   const closure = packager.runtimeClosure(ROOT, false, THREE_SERVED) as Closure;
   assert.ok(!['core/authored-read.js', 'core/authored-stats.js'].some(name => closure.files.includes(name)));
-  assert.ok(closure.files.includes('core/sequence-pack.js'), 'sequence unpacker ships in the Builder runtime');
-  assert.ok(!closure.staticProfiles.metadata.files.includes('core/sequence-pack.js'), 'metadata profile does not eagerly load sequence decoding');
-});
-
-test('a shipped sequence is the playback projection: no step carries its authoring note', () => {
-  const step = { key: 's1', title: 'Seat the bearing', internalWorkflow: 'check the shim order first' };
-  const document = { version: 1, format: 'monolith-sequence-doc-v1', dataset: 'demo', seq: { steps: [step], groups: [], stageOrder: [], stageTimelines: {} } };
-  const shipped = packager.shippedSequence(document, 'demo', 'demo', null, null) as { seq: { steps: Dict[] } };
-  assert.equal(isPackedSequenceDoc(shipped), false, 'small sequences without savings stay unwrapped');
-  assert.deepEqual(shipped.seq.steps, [{ key: 's1', title: 'Seat the bearing' }]);
-  assert.equal(step.internalWorkflow, 'check the shim order first', 'the source document is not changed');
-
-  const occA = 'occ|synthetic_demo_component_primary_01', occB = 'occ|synthetic_demo_component_secondary_02';
-  const repeated = [occA, occB, occA];
-  const large = {
-    version: 1, format: 'monolith-sequence-doc-v1', dataset: 'demo',
-    seq: {
-      steps: [
-        { key: 's1', title: 'Step 1', focus: repeated, internalWorkflow: 'strip me' },
-        { key: 's2', title: 'Step 2', focus: repeated },
-        { key: 's3', title: 'Step 3', focus: repeated },
-      ],
-      groups: [], stageOrder: ['st'], stageTimelines: { st: { segments: [{ focusEffective: repeated }, { focusEffective: repeated }] } },
-    },
-  };
-  const packed = packager.shippedSequence(large, 'demo', 'demo', { stageReleases: { demo: { st: true } } }, null);
-  assert.equal(isPackedSequenceDoc(packed), true, 'repeated occ focus arrays compress at the package boundary');
-  assert.ok(JSON.stringify(packed).length < JSON.stringify(large).length);
-  const unpacked = unpackSequenceDoc(packed) as { seq: { steps: Dict[]; stageTimelines: { st: { segments: Dict[] } } } };
-  assert.deepEqual(unpacked.seq.steps[0], { key: 's1', title: 'Step 1', focus: repeated });
-  assert.deepEqual(unpacked.seq.stageTimelines.st.segments[0]?.focusEffective, repeated);
-  assert.equal(large.seq.steps[0]?.internalWorkflow, 'strip me', 'source guide remains unchanged');
+  assert.ok(closure.files.includes('core/guide.js') && !closure.staticProfiles.metadata.files.includes('core/guide.js'), 'the front page opens without the guide reader');
 });
 
 test('packaging asset owners are declared surfaces', () => {
@@ -176,11 +144,37 @@ test('packaging includes only pairs with both projects shipped', temporary(direc
   const pair = {projects:['alpha','beta'],rows:[]};
   packager.writeJson(path.join(source,'alpha+beta.json'),pair);
   packager.writeJson(path.join(source,'alpha+gamma.json'),{...pair,projects:['alpha','gamma']});
-  assert.deepEqual(packager.copyPairs(out,['alpha'],source),[]);
-  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],source),['variants/_pairs/index.json']);
+  assert.deepEqual(packager.copyPairs(out,['alpha'],undefined,source),[]);
+  assert.deepEqual(packager.copyPairs(out,['alpha','beta'],undefined,source),['variants/_pairs/index.json']);
   assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[pair]);
   packager.writeJson(path.join(source,'alpha+beta.json'),{...pair,projects:['alpha','gamma']});
-  assert.throws(() => packager.copyPairs(out,['alpha','beta'],source),/Invalid project pair/);
+  assert.throws(() => packager.copyPairs(out,['alpha','beta'],undefined,source),/Invalid project pair/);
+}));
+
+test('packaging refuses a guide context build its partner no longer has', temporary(directory => {
+  const source = path.join(directory,'pairs'), out = path.join(directory,'bundle');
+  const ship = (alone: string) => {
+    packager.writeJson(path.join(source,'alpha+beta.json'),{projects:['alpha','beta'],rows:[],assemble:[{project:'beta',partner:'alpha',alone}]});
+    return packager.copyPairs(out,['alpha','beta'],(project,code) => project === 'alpha' && code === 'K',source);
+  };
+  assert.deepEqual(ship('K'),['variants/_pairs/index.json']);
+  assert.throws(() => ship('Z'),/alpha has no build Z/);
+}));
+
+test('a guide context names one exact build of its partner', temporary(async directory => {
+  const file = path.join(directory,'matrix.json'), registry = { datasets: { alpha: { project: 'alpha' }, bare: { project: 'bare' } }, projects: {} } as unknown as Parameters<typeof packager.buildsOf>[0];
+  const paths = packager.packagerHooks.datasetPaths;
+  const axis = (id: string, codes: string[], more = {}) => ({ id, label: id, values: codes.map(code => ({ code, label: code })), ...more });
+  packager.writeJson(file,{ version: 1, sections: [], rows: [], axes: [axis('kind',['K','S']), axis('ends',[],{ codeFields: ['front','rear'], values: ['NF','FN'].map(code => ({ code, label: code, codeParts: [...code] })) }), axis('span',['100X100','200X200'],{ fromDimensions: ['build_x','build_y'] })],
+    dimensions: ['build_x','build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' })) });
+  packager.packagerHooks.datasetPaths = ((id: string) => ({ matrix: id === 'alpha' ? file : path.join(directory,'absent.json') })) as unknown as typeof paths;
+  try {
+    const has = await packager.buildsOf(registry);
+    assert.equal(has('alpha','K-N-F-100-100'),true);
+    for (const code of ['K-N-F','K-N-F-50-50','K-N-F-150-150','K-N-F-100-100-extra','K-N-N-100-100','Z-N-F-100-100']) assert.equal(has('alpha',code),false,code);
+    assert.equal(has('bare','K'),false);
+    assert.equal(has('unknown','K'),false);
+  } finally { packager.packagerHooks.datasetPaths = paths; }
 }));
 
 test('the verifier rejects shared UI asset drift', SLOW, temporary(directory => {
@@ -913,7 +907,6 @@ function loadingFixture(root: string): Dict {
   const closure = closureFixture(root);
   packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { fixture: { seq: 'different-sequence-key' }, second: { seq: 'second' } } });
   for (const key of ['different-sequence-key', 'second']) packager.writeJson(path.join(root, `variants/_builder_project/${key}.json`), {});
-  for (const key of ['fixture', 'second']) packager.writeJson(path.join(root, `variants/_configure/${key}.json`), {});
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core/shell.css'), 'body{color:black}');
   return { ok: true, ...closure };
@@ -927,11 +920,10 @@ test('loading budgets measure each shipped project and all styles', SLOW, tempor
   assert.ok(report.ok && !issues.length);
   assert.equal(report.basis, 'decoded-artifact-bytes-and-static-imports');
   const rows = report.measurements as Dict[];
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 4);
   assert.equal(rows[0]?.bytes, (rows[0]?.files as string[]).reduce((sum, item) => sum + fs.statSync(path.join(directory, item)).size, 0));
   assert.deepEqual(rows[1]?.files, ['core/lazy.css', 'core/shell.css']);
   assert.deepEqual(rows[2]?.files, ['variants/_builder_project/different-sequence-key.json']);
-  assert.deepEqual(rows[3]?.files, ['variants/_configure/fixture.json']);
 }));
 
 test('loading budgets refuse an eager renderer, a missing profile and missing data', SLOW, temporary(directory => {
@@ -945,7 +937,7 @@ test('loading budgets refuse an eager renderer, a missing profile and missing da
     assert.ok(!packager.verifyLoadingBudgets(directory, broken, issues).ok);
     assert.ok(issues.some(issue => issue.includes('loading budgets unavailable')), issues.join('\n'));
   }
-  fs.unlinkSync(path.join(directory, 'variants/_configure/second.json'));
+  fs.unlinkSync(path.join(directory, 'variants/_builder_project/second.json'));
   issues = [];
   assert.ok(!packager.verifyLoadingBudgets(directory, closure, issues).ok);
   assert.ok(issues.some(issue => issue.includes('second.json')), issues.join('\n'));
@@ -955,7 +947,7 @@ test('loading budgets fail one byte over each limit', SLOW, temporary(directory 
   const closure = loadingFixture(directory);
   const targets: Record<string, string> = {
     metadataModules: 'common.js', stylesheets: 'core/shell.css',
-    projectMetadata: 'variants/_builder_project/different-sequence-key.json', configureScene: 'variants/_configure/fixture.json',
+    projectMetadata: 'variants/_builder_project/different-sequence-key.json',
   };
   for (const [name, relative] of Object.entries(targets)) {
     const target = path.join(directory, relative);

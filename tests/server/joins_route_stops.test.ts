@@ -9,8 +9,8 @@ import {compileGraph} from '../../server/joins/compile.ts';
 import {checkOffsets,gateContext} from '../../server/joins/gate.ts';
 import {checkInvariants} from '../../server/joins/invariants.ts';
 import {phasePose} from '../../server/joins/operations.ts';
-import {sampleTimelineState} from '../../core/stage-timeline.js';
-import type {TimelineSequence} from '../../core/stage-timeline.js';
+import {sampleTimelineState} from '../../server/sequence/stage-timeline.ts';
+import type {TimelineSequence} from '../../server/sequence/stage-timeline.ts';
 
 function fixture(stops=true,via:Vec3[]=[[-20,57,0],[-20,7,0],[20,0,0]]) {
   const points:{id:string;at:Vec3}[]=[{id:'frame',at:[0,0,-10]},{id:'body',at:[0,0,10]},{id:'pin',at:[5,0,20]}];

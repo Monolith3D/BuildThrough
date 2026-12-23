@@ -74,7 +74,7 @@ test('missing mover bounds never certify an absent obstacle as unreachable', () 
 test('a turned mover retains its complete swept envelope for every absent obstacle', () => {
   const f = missingFixture(2), phase = f.op.phases[0]; assert.ok(phase);
   f.seats.set('part', { box: { min: [10, -1, -1], max: [20, 1, 1] } });
-  f.seats.set('arc', { box: { min: [-1, -1, -16], max: [1, 1, -14] } }); f.op.present.push('arc');
+  f.seats.set('arc', { box: { min: [-1, -1, -16], max: [1, 1, -14] } }); f.op.present = [...f.op.present, 'arc'];
   f.op.hinge = { axis: [0, 1, 0], origin: [0, 0, 0], angle: Math.PI / 2, through: ['part'], part: 'part', local: [0, 0, 0], axisLocal: [0, 1, 0] }; f.op.start = { offset: [0, 0, 0], angle: 0 }; f.op.end = { offset: [0, 0, 0], angle: Math.PI / 2 }; f.spec.hinge = f.op.hinge;
   f.op.phases = [{ ...phase, kind: 'turn', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [0, 0, 0], angle: Math.PI / 2 } }]; f.piece.phases = f.op.phases;
   assert.deepEqual(testing.absentParts(f.sm, f.catalog, f.piece, f.spec), { reachable: ['arc'], unreachable: ['absent0', 'absent1'] });

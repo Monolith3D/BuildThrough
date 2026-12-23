@@ -5,7 +5,7 @@ import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { BUILDER_DOCS_STATE, beginIntroductionLoad, setBuilderDocs } from '../core/state-builder-docs.js';
 import { MATRIX_STATE } from '../core/state-matrix.js';
-import { SEQUENCE_STATE } from '../core/state-sequence.js';
+import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE, projectLease } from '../core/state-project.js';
 import { at } from '../core/checked.js';
@@ -15,15 +15,13 @@ import { buildLabelShort, currentBuildId, normalizeCfg } from '../core/config-re
 import { copyText } from '../core/builder-copy.js';
 import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress, restoreGuideProgress } from '../core/questionnaire.js';
 import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.js';
-import { activeBuild, consumerPreviewVariant, stepAffectsVariant } from '../core/sequence.js';
-import { displayedIndexOf, displayedStepIndexes } from '../core/step-chain.js';
-import { groupName, resumeFrom } from '../core/store.js';
+import { resumeFrom } from '../core/store.js';
 import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, type BuilderRoute } from '../core/builder-route.js';
 import { BUILDER_DEPLOY, DS_LABELS } from '../core/constants.js';
 import { DATASETS } from '../core/datasets.js';
 import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
-import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectJourney, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { configurableMatrix, matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
 import { compoundAxis, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.js';
@@ -34,7 +32,6 @@ import { cfgCode, esc, prettyBuildId } from '../core/util.js';
 import { stepDownloadOffered } from '../core/step-assembly/client.js';
 import { leaveForProjects, safeProjectsHomeAddress } from '../core/projects-home.js';
 import type { FormAnswer, FormDocument, FormQuestion } from '../core/form.js';
-import type { TimelineStep } from '../core/stage-timeline.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import type { IntroductionSurface, IntroductionSurfaceOptions } from './introduction-surface.js';
 import { createStagesScreen } from './reader-stages.js';
@@ -54,7 +51,6 @@ export interface StageRun {
 export interface LoadDeliverablesOptions { force?: boolean; kind?: 'bom' | 'preflight' }
 export interface BuilderBomItem extends BomItem { name: string; unit?: string }
 export type BomCategory = [string, BuilderBomItem[]];
-export interface GuideLoadOwnership { signal: AbortSignal; owns: () => boolean }
 
 interface CrumbSegment { label: string; onClick?: (() => void) | undefined; to?: 'projects' | 'builder' }
 interface HistoryOptions { stage?: string | number; step?: number }
@@ -105,7 +101,6 @@ interface ReaderSurfaceOptions {
   onPrimerEscape?: (api: unknown) => void;
   showBuilderCrumbs?: () => boolean;
   showDeliverablesCrumbs?: () => boolean;
-  warnDuplicateStage?: boolean;
   labels?: Partial<ReaderSurfaceLabels>;
   runCommand?: (command: string, detail?: unknown) => unknown;
   guidedSetupEnabled?: () => boolean;
@@ -146,7 +141,6 @@ export interface ReaderContext {
   hasResolvedBuild: () => boolean;
   hasProjectConfig: () => boolean;
   currentProjectSurfaceIds: () => Set<string>;
-  setProjectJourney: (active: string) => void;
   phaseIntro: (phase: string, fallback: string) => string;
   stageRuns: () => StageRun[];
   histPush: (view: RoutedView, opts?: HistoryOptions) => void;
@@ -171,13 +165,6 @@ export interface ReaderContext {
   api: unknown;
 }
 
-interface GuideSessionOptions<Sequence> {
-  identity: () => unknown;
-  sequence: () => Sequence | null;
-  load: (ownership: GuideLoadOwnership) => Promise<unknown>;
-  prepare: (sequence: Sequence) => void;
-  loaded: () => void
-}
 type IntroductionModule = Pick<typeof import('./introduction-surface.js'), 'createIntroductionSurface'>;
 type MatrixSource = () => Promise<BuildMatrix | null | undefined>;
 export interface PrimerView { config: Readonly<Record<string, unknown>> | null; linkShown: (link: PrimerLink) => boolean }
@@ -191,83 +178,16 @@ interface GuideAnswerState {
 const ROUTED_VIEWS: ReadonlySet<string> = new Set<RoutedView>(['builder', 'guide', 'intro', 'config', 'deliv', 'about', 'primer', 'preview']);
 const PRIMER_PHASE: PhaseName = 'Plan', noop = () => {};
 const hasPreflightEntries = (v: unknown): v is { preflight: unknown[] } => Boolean(v && typeof v === 'object' && 'preflight' in v && Array.isArray(v.preflight));
-const hasResolvedBuild = (): boolean => !!(MODEL_STATE.BUILD && [MODEL_STATE.BUILD.vars, MODEL_STATE.BUILD.variants, MODEL_STATE.BUILD.keep].some(s => s && typeof s.size === 'number' && s.size));
+const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD?.keep?.size;
 const hasProjectConfig = (): boolean => !!PROJECT_STATE.DS?.matrix && (MATRIX_STATE.MAT ? configurableMatrix(MATRIX_STATE.MAT) : true);
 const phaseIntro = (phase: string, fallback: string): string => phaseNarration(phase).intro || fallback;
 const escapeKey = (fn: () => void): ((e: KeyboardEvent) => ModeKeyResult) => e => e.key === 'Escape' ? (fn(), true) : 'handled';
-const activePreviewVariant = (): number => consumerPreviewVariant();
 const curView = (): RoutedView => (['preview', 'config', 'guide', 'intro', 'deliv', 'about', 'primer'] as const).find(c => document.body.classList.contains(c)) || 'builder';
 const curDepth = (): number => {
   const d = (history.state as { d?: unknown } | null)?.d;
   return typeof d === 'number' ? d : 0;
 };
 const routeView = (view: string | null): RoutedView | '' => view && ROUTED_VIEWS.has(view) ? view as RoutedView : '';
-
-export function createBuilderGuideSession<Sequence>(options: GuideSessionOptions<Sequence>) {
-  let disposed = false, prepared: { identity: unknown; sequence: Sequence } | null = null;
-  let pending: { identity: unknown; promise: Promise<void>; prepareOnReady: boolean; cancel: (reason: Error) => void } | null = null;
-  function prepare(): void {
-    if (disposed) return;
-    const identity = options.identity(), sequence = options.sequence();
-    if (sequence === null || (prepared && prepared.identity === identity && prepared.sequence === sequence)) return;
-    options.prepare(sequence);
-    prepared = { identity, sequence };
-  }
-  function load(interactive: boolean): Promise<void> {
-    if (disposed) return Promise.reject(new Error('Assembly session disposed'));
-    const identity = options.identity();
-    if (pending && pending.identity !== identity) pending.cancel(new Error('Assembly load superseded'));
-    if (options.sequence() !== null) {
-      if (interactive) prepare();
-      return Promise.resolve();
-    }
-    if (pending && pending.identity === identity) {
-      pending.prepareOnReady ||= interactive;
-      return pending.promise;
-    }
-    const controller = new AbortController();
-    let current = true;
-    let cancel: (reason: Error) => void = noop;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const owns = () => current && !disposed && options.identity() === identity;
-    const stopped = new Promise<never>((_r, reject) => {
-      cancel = reason => {
-        current = false;
-        clearTimeout(timer);
-        controller.abort();
-        reject(reason);
-      };
-      if (interactive) timer = setTimeout(() => cancel(new Error('Loading assembly instructions timed out. Please try again.')), 30000);
-    });
-    const request = Promise.race([
-      Promise.resolve().then(() => {
-        if (!owns()) throw new Error('Assembly load superseded');
-        return options.load({ signal: controller.signal, owns });
-      }),
-      stopped,
-    ]).then(() => {
-      if (!owns()) throw new Error('Assembly load superseded');
-      if (pending?.promise === request && pending.prepareOnReady) {
-        prepare();
-        options.loaded();
-      }
-    }).finally(() => {
-      current = false;
-      clearTimeout(timer);
-      if (pending?.promise === request) pending = null;
-    });
-    pending = { identity, promise: request, prepareOnReady: interactive, cancel };
-    return request;
-  }
-  const dispose = (): void => {
-    if (disposed) return;
-    disposed = true;
-    pending?.cancel(new Error('Assembly session disposed'));
-    pending = null;
-    prepared = null;
-  };
-  return { loadInitial: () => load(false), ensure: () => load(true), prepare, dispose };
-}
 
 export function createLazyIntroductionSurface(options: IntroductionSurfaceOptions, loadModule: () => Promise<IntroductionModule> = () => import('./introduction-surface.js')): IntroductionSurface & { load: () => Promise<void>; ready: () => boolean } {
   let surface: IntroductionSurface | null = null, pending: Promise<void> | null = null;
@@ -353,29 +273,20 @@ function syncBuildUrlDefault(): void {
   } catch (_) {}
 }
 
-let stageRunsMemo: { sequence: unknown; registry: unknown; build: unknown; seqRev: number; vi: number; hidden: Set<string>; runs: StageRun[] } | null = null;
+let stageRunsMemo: { open: unknown; hidden: Set<string>; runs: StageRun[] } | null = null;
 function stageRuns(): StageRun[] {
-  const runs: StageRun[] = [], sequence = SEQUENCE_STATE.SEQ;
-  if (!sequence || !Array.isArray(sequence.steps)) return runs;
-  const vi = activePreviewVariant();
-  const registry = MODEL_STATE.registry;
-  const build = activeBuild();
-  const seqRev = SEQUENCE_STATE.seqRev || 0;
-  const hidden = currentStageReleaseView(String(PROJECT_STATE.projKey || '')).hidden;
-  const memo = stageRunsMemo;
-  if (memo && memo.sequence === sequence && memo.registry === registry && memo.build === build && memo.seqRev === seqRev && memo.vi === vi && memo.hidden === hidden) return memo.runs;
-  let prevG: string | null = null;
-  sequence.steps.forEach((s: TimelineStep, i: number) => {
-    const g = groupName(s);
-    if (g === prevG) return;
-    prevG = g;
-    const members: number[] = [];
-    for (let j = i; j < sequence.steps.length && groupName(sequence.steps[j]) === g; j++)
-      if (stepAffectsVariant(at(sequence.steps, j), vi)) members.push(j);
-    const steps = displayedStepIndexes(sequence.steps, members);
-    if (steps.length && !hidden.has(String(s.stageId || ''))) runs.push({ id: String(s.stageId || g), g, start: at(steps, 0), end: at(members, members.length - 1), steps, members });
-  });
-  return (stageRunsMemo = { sequence, registry, build, seqRev, vi, hidden, runs }).runs;
+  const { OPEN: open } = GUIDE_STATE, { hidden } = currentStageReleaseView(String(PROJECT_STATE.projKey || ''));
+  if (stageRunsMemo && stageRunsMemo.open === open && stageRunsMemo.hidden === hidden) return stageRunsMemo.runs;
+  const runs = new Map<string, StageRun>();
+  for (const { index, stage: { id, label: g }, follows } of pages()) {
+    if (hidden.has(id)) continue;
+    let run = runs.get(id);
+    if (!run) runs.set(id, run = { id, g, start: index, end: index, steps: [], members: [] });
+    run.end = index;
+    run.members.push(index);
+    if (!follows) run.steps.push(index);
+  }
+  return (stageRunsMemo = { open, hidden, runs: [...runs.values()] }).runs;
 }
 
 const stageSlugOf = (run: StageRun): string => uniqueStageSlugs(stageRuns().map(r => r.g)).get(run.g) || '';
@@ -515,18 +426,11 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
         hasPrepare = !!(docs && Object.values(docs).some(e => hasPreflightEntries(e) && e.preflight.length));
       } catch (_) {}
     }
-    const ids = new Set<string>([...phaseSurfaceAvailability({
+    return new Set<string>([...phaseSurfaceAvailability({
       introduction: introductionListed(), guide: !!(guidedSetup() && hasProjectConfig() && MATRIX_STATE.MAT && hasQuestionnaire() && !introductionGuides()),
       configure: hasProjectConfig(), download: hasDownload, prepare: hasPrepare,
-      stages: !!(SEQUENCE_STATE.SEQ && Array.isArray(SEQUENCE_STATE.SEQ.steps) && SEQUENCE_STATE.SEQ.steps.length), verify: false,
+      stages: !!GUIDE_STATE.GUIDE?.pages.length, verify: false,
     })].filter((id): id is string => typeof id === 'string'));
-    setSurfaces('_phaseSurfaceIds', [...ids]);
-    return ids;
-  }
-
-  function setProjectJourney(active: string): void {
-    const seq = SEQUENCE_STATE.SEQ;
-    setJourney(active, projectJourney({ surfaceIds: [...currentProjectSurfaceIds()], runs: stageRuns().map(run => ({ ...run, n: run.steps.length, phase: seq?.steps[run.start]?.phase || '' })) }));
   }
 
   function enterRoutePreview(): boolean {
@@ -559,7 +463,8 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       if (opts.step != null) step = Math.max(0, Math.floor(Number(opts.step) || 0));
       else if (run && SURFACES_STATE.builderPreview && PLAYER_STATE.builderPlayGroup === run.g) {
         const steps = Array.isArray(PLAYER_STATE.builderPlaySteps) && PLAYER_STATE.builderPlaySteps.length ? PLAYER_STATE.builderPlaySteps : run.steps;
-        const shown = SEQUENCE_STATE.SEQ ? displayedIndexOf(SEQUENCE_STATE.SEQ.steps, CURSOR_STATE.cur, index => steps.includes(index)) : CURSOR_STATE.cur;
+        let shown = CURSOR_STATE.cur;
+        while (pages()[shown]?.follows) shown--;
         step = Math.max(0, steps.indexOf(shown) + 1);
       } else if (run && current.stage && runForRouteStage(current.stage) === run) step = current.step;
     }
@@ -624,9 +529,9 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       if (CONFIGURATION_STATE.configured) resetGuideProgress();
       enterSurface('guide', escapeKey(() => onGuideEscape(R.api)));
       const guidePhase = projectSurfacePhase('builder.guide');
-      setProjectJourney(guidePhase);
+      setJourney(guidePhase);
       renderGuideSurface({
-        $, setCrumbs, setPageIntro: (id: string, _p: string, intro: string) => setPageIntro(id, guidePhase || 'Plan', phaseIntro(guidePhase, intro)), setJourney: () => setProjectJourney(guidePhase), projectLabel, gotoProjects, goBuilder: () => {
+        $, setCrumbs, setPageIntro: (id: string, _p: string, intro: string) => setPageIntro(id, guidePhase || 'Plan', phaseIntro(guidePhase, intro)), setJourney: () => setJourney(guidePhase), projectLabel, gotoProjects, goBuilder: () => {
           exitGuide();
           histPush('builder');
         }, goConfig: () => {
@@ -704,7 +609,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
         if (options.onIntroductionEscape) options.onIntroductionEscape();
         else gotoProjects();
       }));
-      setProjectJourney(projectSurfacePhase('builder.introduction'));
+      setJourney(projectSurfacePhase('builder.introduction'));
       renderIntroductionPage(doc);
       if (options.enterIntroductionScene) {
         const start: IntroductionStart | undefined = routeNow.view === 'intro' && routeNow.project === PROJECT_STATE.projKey ? { page: Math.max(0, routeNow.page - 1), code: routeNow.code }
@@ -739,14 +644,11 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     setPageIntro(hd, title, lead);
   };
   function aboutFacts() {
-    const doc = (SEQUENCE_STATE.SEQDOC || SEQUENCE_STATE.CONFIGURE_SCENE) as { _rev?: unknown; graphRev?: unknown } | null | undefined;
-    const rev = Number(doc?._rev);
-    const graphRev = Number(doc?.graphRev);
     const row = PROJECT_STATE.dsKey ? DATASETS[PROJECT_STATE.dsKey] : undefined;
     return {
       projectLabel: projectLabel(), project: { label: projectLabel(), repo: row?.repo, repoLicense: row?.repoLicense },
       geometryCredits: sceneAssetCredits().map(c => ({ name: c.name, source: c.source, licence: c.licence, text: c.licenseUrl, what: 'Reference geometry used to explain assembly.' })),
-      sequenceRevision: Number.isFinite(rev) && rev > 0 ? rev : null, graphRevision: Number.isInteger(graphRev) && graphRev >= 0 ? graphRev : null, builderVersion,
+      sequenceRevision: GUIDE_STATE.GUIDE?.rev || null, builderVersion,
     };
   }
   function enterAbout(): void {
@@ -808,7 +710,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       });
     }
     enterSubPage('primerOn', 'primer', 'primerHd', primer.title, primer.lead, onPrimerEscape);
-    setProjectJourney(PRIMER_PHASE);
+    setJourney(PRIMER_PHASE);
     drawPrimer();
     setDocTitle();
   }
@@ -864,14 +766,14 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb,
     captureBuildThumb, setDocTitle, syncBuildUrl, buildName, projectLabel, onFilesSection, onBuilderEscape, onDeliverablesEscape,
     packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild,
-    hasProjectConfig, currentProjectSurfaceIds, setProjectJourney, phaseIntro, stageRuns, histPush, gotoProjects, applyView,
+    hasProjectConfig, currentProjectSurfaceIds, phaseIntro, stageRuns, histPush, gotoProjects, applyView,
     guideTileState, enterGuide, primerAvailable, introductionGuides, introductionListed, enterIntroduction,
   } as ReaderContext;
   const api = {
     ...createStagesScreen(R), ...createDeliverablesScreen(R),
     enterGuide, exitGuide, introductionAvailable, enterIntroduction, exitIntroduction, introductionBack, introductionRouteChanged,
     enterAbout, exitAbout, enterPrimer, exitPrimer, primerAvailable, redrawPrimer, renderBuildChoiceStrip: R.renderBuildChoiceStrip,
-    activePreviewVariant, applyMatrixBuild, applyView, curDepth, curView, syncPreviewRoute, enterRoutePreview, finishInitialRoute,
+    applyMatrixBuild, applyView, curDepth, curView, syncPreviewRoute, enterRoutePreview, finishInitialRoute,
     hasProjectConfig, hasResolvedBuild, histBack, histPush, histReplace, initialRouteView, previewRouteAvailable, projectLabel, routeView, setCrumbs, viewUrl, wireTile, gotoProjects,
   };
   R.api = api;

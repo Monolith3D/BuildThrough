@@ -45,6 +45,23 @@ declares.
   each entry is a list. The combined build rules out the add-on values its base value does not list, and any add-on
   option that would leave none of them. It hides values no entry lists.
 
+## A partner as guide context
+
+A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
+partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in).
+It is never a step, and the camera frames the guide's own parts. While the partner's guide plays, the project is left
+out. Projects without an entry stay in view in every step.
+
+To work on the partner's own parts, add `assets/<id>/asset.json` with
+`{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it
+from the smart objects document (`registration` maps the partner's frame onto the guide's, in mm). Load both project
+folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `supplied` names the other members with
+`in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. List them in the
+entry's `shown`, with their other variants, so the partner does not draw them twice.
+
+An entry's `alone` is one build code of the partner, at the size the guide was modelled at. Opened without the partner,
+the guide plays beside that build, which stays out of Configure, the parts list and the downloads.
+
 ## How the graph works
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
@@ -81,6 +98,7 @@ Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts
 ## Physical rules
 
 - Fasten nuts straight away. Never carry, turn, or swing loose hardware, and keep loose parts on an upward face.
+- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
 - Fit spacers and inserts into printed parts during preparation.
 - Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and omit modelling helpers with a reason.
 

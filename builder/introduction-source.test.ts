@@ -3,7 +3,7 @@
 // The page is a Plan surface BEFORE Guided setup for a project that has not been configured. What
 // it must never do: sit in front of a deep link (a code in the address is a build, and a build never
 // sees the page), hide the scene it sits over, scroll (its pages are switched, never scrolled),
-// count as a configured project (it shows a presentation build through VIEW_BUILD, never BUILD), or
+// count as a configured project (it holds a presentation build only while it is open), or
 // leave a part where it flew it. Run from the repo root:
 //   node builder/introduction-source.test.ts
 import { test } from 'node:test';
@@ -19,7 +19,6 @@ test('where the page sits in the journey', () => {
   assert.equal(at(PHASE_SURFACES,intro).capability,'introduction');
   assert.equal(at(PHASE_SURFACES,intro).projectScoped,true);
 });
-
 
 // ── phase-surface availability honours the capability ───────────────────────────────────────
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;

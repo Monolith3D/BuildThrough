@@ -13,6 +13,7 @@
   --m-ui-color-action: #7450b6;
   --m-ui-color-action-hover: #9674cb;
   --m-ui-color-accent: #a985dd;
+  --m-ui-color-accent-pale: #cdb9ef;
   --m-ui-color-link: #b99ae6;
   --m-ui-color-selection: rgba(169,133,221,.16);
   --m-ui-color-danger: #ef5350;
@@ -42,6 +43,18 @@
   --m-ui-space-6: 32px;
   --m-ui-radius-control: 4px;
   --m-ui-radius-surface: 8px;
+  --m-ui-radius-pill: 999px;
+  --m-ui-tray-pad: 3px;
+  --m-ui-tray-gap: 2px;
+  --m-ui-tray-edge: rgba(255,255,255,.1);
+  --m-ui-tray-ground: var(--m-ui-color-surface);
+  --m-ui-tray-ink: rgba(255,255,255,.62);
+  --m-ui-tray-hover: rgba(255,255,255,.06);
+  --m-ui-tray-on: rgba(169,133,221,.2);
+  --m-ui-tray-on-ink: var(--m-ui-color-accent-pale);
+  --m-ui-tray-item-height: 36px;
+  --m-ui-tray-item-padding: 14px;
+  --m-ui-tray-item-size: 13px;
   --m-ui-elevation-raised: 0 2px 10px rgba(0,0,0,.34), 0 0 0 1px rgba(255,255,255,.03);
   --m-ui-control-min-height: 32px;
   --m-ui-control-large-height: 40px;

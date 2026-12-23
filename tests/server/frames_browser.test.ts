@@ -81,7 +81,7 @@ test('runJobs captures through Playwright and closes its browser on success and 
     '/core/util.js': 'export const cfgCode = () => "B"',
     '/core/state.js': 'export const ST = {}',
     '/core/state-model.js': 'export const MODEL_STATE = { registry: new Map([["part", {}]]) }',
-    '/core/state-sequence.js': 'export const SEQUENCE_STATE = { SEQ: { steps: [{}] } }',
+    '/core/state-guide.js': 'export const pages = () => [{ page: {} }]',
     '/core/state-player.js': 'export const PLAYER_STATE = { animOn: false }',
     '/core/state-cursor.js': 'export const CURSOR_STATE = { cur: 0, t: 0 }',
     '/builder/app-stage-nav.js': `import { CURSOR_STATE } from '../core/state-cursor.js'

@@ -1,7 +1,7 @@
 import { must } from '../checked.ts';
 import { faceLibrary, libraryHoles } from './faces.ts';
 import { type Graph, type Input, type Problem, isVarRef } from './model.ts';
-import type { Operation } from './operations.ts';
+import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, hardwareOf } from './project.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import { into, memoWeak, occName, pushTo as pushMap } from './util.ts';
@@ -427,7 +427,7 @@ export function floatingStack(model: GraphModel, joins?: ReadonlySet<string>): L
           if (travel < 1 || movers.length < 2) continue;
           const stacks = stacksOf(sm, movers, looseOf);
           if (!stacks.length) continue;
-          const moverSet = new Set(movers), displaced = new Map(first.displaced);
+          const moverSet = new Set(movers), displaced = new Map(displacedOf(first));
           for (const { parts, axis } of stacks) {
             const sorted = [...parts].sort().join(',');
             const key = `${step.key}|${sorted}`;
@@ -448,7 +448,7 @@ export function floatingStack(model: GraphModel, joins?: ReadonlySet<string>): L
             }))));
             if (holder) continue;
             const startBoxes = parts.map(p => boxAt(p, first.start.offset));
-            if (first.present.some(id => !moverSet.has(id) && carries(id, startBoxes, () => add(first.frame, displaced.get(id) ?? [0, 0, 0])))) continue;
+            if (presentOf(first).some(id => !moverSet.has(id) && carries(id, startBoxes, () => add(first.frame, displaced.get(id) ?? [0, 0, 0])))) continue;
             const fromFacts = new Set<string>();
             for (const id of parts) for (const c of project.connectionsOf?.get(id) ?? []) for (const m of c.members) if (m.role === 'fastener') fromFacts.add(m.occId);
             let carrier: string | null = null;

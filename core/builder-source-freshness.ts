@@ -2,13 +2,13 @@ import { staticBundleId } from './data-transport.js';
 import { loadResponse } from './save-response.js';
 
 export interface SourceRevisions { project: number | null; sequence: number | null }
-interface RevisionDocument { sourceRevision?: unknown; _rev?: unknown }
+interface RevisionDocument { sourceRevision?: unknown; rev?: unknown }
 
 const revision = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
 const completeRevisions = (r: SourceRevisions | null) => r && r.project != null && r.sequence != null ? r : null;
 
-export const builderSourceRevisions = (projectDocument: RevisionDocument | null | undefined, sequenceDocument: RevisionDocument | null | undefined): SourceRevisions =>
-  ({ project: revision(projectDocument?.sourceRevision), sequence: revision(sequenceDocument?._rev) });
+export const builderSourceRevisions = (projectDocument: RevisionDocument | null | undefined, guide: RevisionDocument | null | undefined): SourceRevisions =>
+  ({ project: revision(projectDocument?.sourceRevision), sequence: revision(guide?.rev) });
 
 export const builderSourcesChanged = (baseline: SourceRevisions | null | undefined, next: SourceRevisions | null | undefined) =>
   !!baseline && !!next && (['project', 'sequence'] as const).some(f => baseline[f] != null && next[f] != null && baseline[f] !== next[f]);
@@ -21,16 +21,9 @@ async function jsonDocument(response: Response | null | undefined): Promise<Revi
 
 export async function fetchBuilderSourceRevisions(dataset: unknown, fetchImpl: typeof globalThis.fetch = globalThis.fetch) {
   if (typeof fetchImpl !== 'function' || !dataset) return null;
-  const encoded = encodeURIComponent(String(dataset));
   try {
-    const doc = await jsonDocument(await fetchImpl('/source-revisions?dataset=' + encoded, { cache: 'no-store' })) as SourceRevisions | null;
-    const rev = completeRevisions(doc && { project: revision(doc.project), sequence: revision(doc.sequence) });
-    if (rev) return rev;
-  } catch (_) {}
-  try {
-    const [pRes, sRes] = await Promise.all([fetchImpl('/load-builder-project?dataset=' + encoded, { cache: 'no-store' }), fetchImpl('/load-sequence?dataset=' + encoded, { cache: 'no-store' })]);
-    const [pDoc, sDoc] = await Promise.all([jsonDocument(pRes), jsonDocument(sRes)]);
-    return completeRevisions(builderSourceRevisions(pDoc, sDoc));
+    const doc = await jsonDocument(await fetchImpl('/source-revisions?dataset=' + encodeURIComponent(String(dataset)), { cache: 'no-store' })) as SourceRevisions | null;
+    return completeRevisions(doc && { project: revision(doc.project), sequence: revision(doc.sequence) });
   } catch (_) { return null; }
 }
 

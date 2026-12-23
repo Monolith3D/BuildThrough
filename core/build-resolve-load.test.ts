@@ -10,7 +10,6 @@ const { setConfiguration }=await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix }=await import('./state-matrix.js');
 const { MODEL_STATE, setModel }=await import('./state-model.js');
 const { PROJECT_STATE, setProject }=await import('./state-project.js');
-const { SEQUENCE_STATE, setSequence }=await import('./state-sequence.js');
 const { setBuilderDocs }=await import('./state-builder-docs.js');
 const { datasetRow }=await import('./state-doubles.support.ts');
 const { buildSpecFromMatrix, loadMatrix }=await import('./build-resolve.js');
@@ -47,7 +46,6 @@ function reset(){
   setProject('DS', datasetRow({seq:'sample',matrix:'variants/projects/sample/decision_matrix.json'}));
   setModel('MANIFEST', manifest);
   setMatrix('MAT', null);
-  setModel('VARIANT_INDEX', []);
   setConfiguration('treeCfg', {});
 }
 
@@ -106,16 +104,13 @@ test('a build spec over an imported tree selects exact occurrence rows', () => {
     const hardwareRow=must(loadedMatrix().rows.find(row=>row.name==='100W mount hardware'),'100W mount hardware row');
     heaterRow.cells={fit:{heater:'need'}};
     hardwareRow.cells={fit:{heater:'out'}};
-    heaterRow.source='project:1';
-    hardwareRow.source='project:1';
-    setModel('variants', [{vi:0,vkey:'project:1',label:'project:1'}]);
     setModel('registry', new Map([
-      ['occ|heater_body',{meshes:[],members:new Set([0])}],
-      ['occ|heater_hardware',{meshes:[],members:new Set([0])}],
+      ['occ|heater_body',{meshes:[]}],
+      ['occ|heater_hardware',{meshes:[]}],
     ]));
     loadedMatrix().axes=[{id:'fit', values:[{code:'heater', default:true},{code:'hardware'}]}];
     const spec=must(buildSpecFromMatrix({fit:'heater'}),'build spec');
-    eq([...must(spec.keep,'keep census')], ['occ|heater_body'], 'exact occurrence rows do not expand back to every part in their shared imported variant');
+    eq([...must(spec.keep,'keep census')], ['occ|heater_body'], 'a row brings its own parts');
     eq(spec.config, {fit:'heater'}, 'matrix build spec preserves native option identity for step applicability');
 
     loadedMatrix().axes=[
@@ -134,7 +129,6 @@ test('a build spec over an imported tree selects exact occurrence rows', () => {
   } finally {
     setMatrix('MAT', null);
     setModel('registry', new Map());
-    setModel('variants', []);
   }
 });
 
@@ -178,11 +172,8 @@ test('a decision tree fetched for a project the page no longer holds installs no
     setProject('DS', first);
     setModel('MANIFEST', {'project:1':{parts:[]}});
     setMatrix('MAT', null);
-    setSequence('SEQ', null);
-    setSequence('seqRev', 3);
     await assert.rejects(loadMatrix(), /Decision tree load superseded/);
     eq(MATRIX_STATE.MAT, null, 'the stale tree is not installed over the loaded project');
-    eq(SEQUENCE_STATE.seqRev, 3, 'no carried sequence refresh runs for it');
   } finally {
     globalThis.fetch=originalFetch;
     Reflect.set(PROJECT_STATE,'DS',null);

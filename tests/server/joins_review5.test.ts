@@ -5,7 +5,7 @@ import { cameraInside, frameCopies, playbackCorners } from '../../server/joins/c
 import { builderCamera, boxCorners } from '../../server/joins/framing.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Box, Vec3 } from '../../server/joins/vec.ts';
-import type { TimelineSequence, TimelineState } from '../../core/stage-timeline.js';
+import type { TimelineSequence, TimelineState } from '../../server/sequence/stage-timeline.ts';
 
 const cube: Box = { min: [-5, -5, -5], max: [5, 5, 5] };
 const camera = builderCamera(boxCorners(cube), [0, 0, 0, 1], 0.2)!.camera;

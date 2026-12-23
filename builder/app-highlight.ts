@@ -2,59 +2,35 @@ import * as THREE from 'three';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
-import { SEQUENCE_STATE } from '../core/state-sequence.js';
 import { MODEL_STATE } from '../core/state-model.js';
+import { currentPage, pages } from '../core/state-guide.js';
 import { at } from '../core/checked.js';
-import { consumerStepTiming } from '../core/consumer-player.js';
-import { HIGHLIGHT_END_T, activeHighlightUnit, heldHighlightUnit, playbackSubstepUnits } from '../core/playback-units.js';
+import type { BuildPage } from '../core/guide.js';
+import { REACHED } from '../core/motion.js';
+import { heldUnit, spanOf, unitAt, unitsOf } from '../core/page-player.js';
 import { builderCalloutName, manualPartName } from '../core/callout-name.js';
-import { narrationCalloutRows } from '../core/narration-duplicates.js';
+import { copyRows } from '../core/copies.js';
 import { selEmissive, setPartHighlight } from '../core/appearance.js';
-import { meshInBuild, stepInvolved, stepMotionInvolved } from '../core/sequence.js';
-import { stepHasResolvedFaceHighlights } from '../core/scoped-operations.js';
 import { $ } from './app.js';
 import { invalidate } from './app-frame-loop.js';
 import { onTrackerBomArrived, trackerAttachContents, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerRowDecorate } from './app-tracker.js';
-import { TRACKER_SINGLE_COUNT, trackerLegendCopies, trackerLegendRows, trackerParts } from '../core/stage-tracker.js';
+import { TRACKER_SINGLE_COUNT, namedParts, trackerLegendCopies, trackerLegendRows, trackerParts } from '../core/stage-tracker.js';
 import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playback.js';
-import { displayedStep, chainNext, adjacentPreviewStep } from './app-stage-nav.js';
+import { displayedStep } from './app-stage-nav.js';
 
 export interface HighlightUnit { keys: string[]; win: [number, number]; name: string }
 let _hlHold: HighlightUnit | null = null;
 let _installsBomHooked = false;
 let _installsMarked = -1;
 
-function previewStepKeys(index: number): string[] {
-  const step = SEQUENCE_STATE.SEQ?.steps?.[index];
-  if (!step || CURSOR_STATE.previewVariant == null) return [];
-  try {
-    const moving = stepMotionInvolved(step, CURSOR_STATE.previewVariant);
-    return moving.length || stepHasResolvedFaceHighlights(step, MODEL_STATE.BUILD) ? moving : stepInvolved(step, CURSOR_STATE.previewVariant);
-  } catch (_) { return []; }
-}
-
-function highlightHold(): HighlightUnit | null {
-  if (!SURFACES_STATE.builderPreview || CURSOR_STATE.previewVariant == null || !PLAYER_STATE.hlUnits.length) return null;
-  const next = chainNext(CURSOR_STATE.cur) ?? adjacentPreviewStep(1);
-  if (next == null) return null;
-  const keys = previewStepKeys(next);
-  try {
-    return heldHighlightUnit(PLAYER_STATE.hlUnits, keys.length ? playbackSubstepUnits(next, CURSOR_STATE.previewVariant, keys) : [], PLAYER_STATE.annoSpan || 1);
-  } catch (_) {
-    return null;
-  }
-}
+const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? currentPage() : null;
 
 export function rebuildUnits(): void {
-  setPlayer('hlUnits', []);
-  const keys = previewStepKeys(CURSOR_STATE.cur);
-  if (keys.length) {
-    const T = consumerStepTiming(CURSOR_STATE.cur);
-    const head = displayedStep(CURSOR_STATE.cur);
-    setPlayer('annoSpan', T.span);
-    setPlayer('hlUnits', playbackSubstepUnits(CURSOR_STATE.cur, CURSOR_STATE.previewVariant, keys).map(({ keys: unitKeys, win }): HighlightUnit => ({ keys: unitKeys, win, name: builderCalloutName(SEQUENCE_STATE.SEQ, head, unitKeys, CURSOR_STATE.cur) })));
-  }
-  _hlHold = highlightHold();
+  const page = shownPage(), next = page ? pages()[page.index + 1] : undefined;
+  const units = page ? unitsOf(page, namedParts(page)).map((unit): HighlightUnit => ({ ...unit, name: builderCalloutName(page, unit.keys, pages()[displayedStep(page.index)]) })) : [];
+  setPlayer('hlUnits', units);
+  if (units.length) setPlayer('annoSpan', spanOf(page));
+  _hlHold = next && next.stage === page?.stage ? heldUnit(units, unitsOf(next, namedParts(next)), PLAYER_STATE.annoSpan || 1, REACHED) : null;
   paintInstalls();
 }
 
@@ -89,7 +65,7 @@ function installsRowEl(count: string, label: string, keys: readonly string[]): H
 
 function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): number {
   trackerForgetDecorated();
-  const rows: HTMLElement[] = [];
+  const rows: HTMLElement[] = [], page = shownPage();
   trackerIntroducedRows(CURSOR_STATE.cur).forEach(row => {
     const parts = trackerParts(row.name, row.count);
     const el = installsRowEl(parts.count, parts.name, row.keys);
@@ -101,7 +77,7 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
     const p = legendParts(u.name);
     return { name: p.name, count: p.count ? Number.parseInt(p.count, 10) : 1, keys: u.keys, assembly: trackerIsAssembly(u.keys) };
   }));
-  trackerLegendCopies(narrationCalloutRows(SEQUENCE_STATE.SEQ, CURSOR_STATE.cur, manualPartName, key => MODEL_STATE.registry.get(key)?.meshes.some(mesh => meshInBuild(key, mesh)) ?? false), legend).forEach(row => {
+  trackerLegendCopies(page ? copyRows(page, manualPartName) : [], legend).forEach(row => {
     const el = installsRowEl(row.count, row.name, row.keys);
     el.classList.add('pvInstalls-intro');
     rows.push(el);
@@ -158,7 +134,7 @@ export function updateMoveHighlight(): void {
   let barName = '';
   let barIv = 0;
   let barUnit: HighlightUnit | null = null;
-  const live = SURFACES_STATE.builderPreview && CURSOR_STATE.previewVariant != null;
+  const live = SURFACES_STATE.builderPreview;
   const inPv = live && !PLAYER_STATE.pvTrans && !PLAYER_STATE.camTween;
   const pick = (unit: HighlightUnit, keys: readonly string[] = unit.keys): void => {
     keys.forEach((k: string) => want.set(k, pulse));
@@ -168,11 +144,11 @@ export function updateMoveHighlight(): void {
     invalidate();
   };
   if (inPv && manualJobsActive()) PLAYER_STATE.manualJobs.filter((j: ManualMotionJob) => j.step === CURSOR_STATE.cur).forEach((j: ManualMotionJob) => pick(j, j.highlightKeys || j.keys || []));
-  else if (inPv && CURSOR_STATE.t < HIGHLIGHT_END_T && PLAYER_STATE.hlUnits?.length && !rewinding()) {
-    const target = activeHighlightUnit(PLAYER_STATE.hlUnits, CURSOR_STATE.t * (PLAYER_STATE.annoSpan || 1));
+  else if (inPv && CURSOR_STATE.t < REACHED && PLAYER_STATE.hlUnits?.length && !rewinding()) {
+    const target = unitAt(PLAYER_STATE.hlUnits, CURSOR_STATE.t * (PLAYER_STATE.annoSpan || 1));
     if (target) pick(target);
   }
-  else if (live && CURSOR_STATE.t >= HIGHLIGHT_END_T && _hlHold && !manualJobsActive()) pick(_hlHold);
+  else if (live && CURSOR_STATE.t >= REACHED && _hlHold && !manualJobsActive()) pick(_hlHold);
   PLAYER_STATE._hlPrev.forEach((k: string) => {
     if (!want.has(k) && !PLAYER_STATE._fade.has(k)) PLAYER_STATE._fade.set(k, now);
   });

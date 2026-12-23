@@ -32,7 +32,6 @@ function resetScene(primaryId: string, primaryDs: ReturnType<typeof datasetRow>)
   const root = new THREE.Group();
   ST.spreadRoot.add(root);
   setModel('registry', new Map());
-  setModel('variants', []);
   setModel('cells', [{ group: root, root }]);
   setModel('MANIFEST', null);
   setModel('BUILD', null);
@@ -52,7 +51,7 @@ function addBoxMesh(slot: MemberSlot, occId: string, path: string, min: [number,
   mesh.position.set(cx, cy, cz);
   mesh.userData = { partKey: 'occ|' + occId, cellVi: 0, seat: new THREE.Vector3(cx, cy, cz) };
   must(slot.cells[0], 'slot cell').group.add(mesh);
-  slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path, vi: 0, members: new Set([0]) });
+  slot.registry.set('occ|' + occId, { meshes: [mesh], name: occId, comp: occId, occId, path });
   return mesh;
 }
 
@@ -319,7 +318,7 @@ test('setBuildState routes secondary SceneGeneratorPlugin meshes into the owner 
       mesh.position.set(0, 0, 100);
       mesh.userData = { partKey: 'frame|post', cellVi: 0, seat: new THREE.Vector3(0, 0, 100) };
       cell.add(mesh);
-      MODEL_STATE.registry.set('frame|post', { meshes: [mesh], name: 'Post', comp: 'Post', vi: 0, members: new Set([0]) });
+      MODEL_STATE.registry.set('frame|post', { meshes: [mesh], name: 'Post', comp: 'Post' });
       liveMesh = mesh;
       createdCount++;
       return { registryChanged: true };
@@ -351,8 +350,8 @@ test('setBuildState routes secondary SceneGeneratorPlugin meshes into the owner 
   setConfiguration('cfgSize', {});
   registerMembers(syncMembers);
   try {
-    setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, variants: new Set([0]), vars: new Set([0]), vkeys: [], rows: [] });
-    setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, variants: new Set([0]), vars: new Set([0]), vkeys: [], rows: [] });
+    setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, rows: [] });
+    setBuildState({ config: { family: 'VT', 'chassis.family': 'FI' }, rows: [] });
     assert.deepEqual(memberProblems(), []);
     assert.equal(seenFamily, 'FI', 'secondary generator reads its own colliding axis code unprefixed');
     assert.equal(sawPrimaryEntry, true, 'secondary generator retains access to primary registry for cross-member finish updates');

@@ -117,7 +117,7 @@ test('a retained runtime cannot be forged or modified during copy', temporary(di
   assert.throws(() => runtime.retain(current, old, rows), /changed during copy/);
 }));
 
-for (const item of ['../x.js', 'assets/../x.js', 'core//x.js', 'core/a%2fb.js', '/core/x.js', 'core/x.js?v=1', 'core/private.py', 'core/stands-for-lint.js', 'variants/_authored/secret.txt']) {
+for (const item of ['../x.js', 'assets/../x.js', 'core//x.js', 'core/a%2fb.js', '/core/x.js', 'core/x.js?v=1', 'core/private.py', 'variants/_authored/secret.txt']) {
   test(`an unsafe runtime path is refused (${item})`, () => {
     assert.throws(() => runtime.logicalPath(item), (error: unknown) => error instanceof InputError);
   });

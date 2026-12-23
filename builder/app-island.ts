@@ -1,14 +1,11 @@
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
-import { SEQUENCE_STATE } from '../core/state-sequence.js';
+import { pages } from '../core/state-guide.js';
 import { setDrawerOpen } from '../core/primitives.js';
-import { stepMotionInvolved } from '../core/sequence.js';
-import { sequenceSmartObjects } from '../core/stage-timeline.js';
 import { $, readerSurfaces } from './app.js';
 import { trackerListEl } from './app-tracker.js';
 import { manualJobsActive } from './app-playback.js';
-import { chainNext, chainPrev, atPreviewEnd, atPreviewStart } from './app-stage-nav.js';
 
 let _transportEndApplied: boolean | null = null, _transportStartApplied: boolean | null = null;
 let _stageEndApplied: boolean | null = null, _stageEndPending: boolean | null = null;
@@ -18,38 +15,26 @@ let islandScrollToken = 0;
 let islandFollowToken = 0;
 let islandStageEndAt: number | null = null;
 
-export function stepStill(index: number): boolean {
-  const sequence = SEQUENCE_STATE.SEQ, step = sequence?.steps?.[index];
-  if (!step || !SURFACES_STATE.builderPreview || CURSOR_STATE.previewVariant == null) return false;
-  try {
-    if (stepMotionInvolved(step, CURSOR_STATE.previewVariant).length) return false;
-  } catch (_) {
-    return false;
-  }
-  const stageId = String(step.stageId || step.group || '');
-  return !sequenceSmartObjects(sequence).some(o => o.stageId === stageId && !!o.record.stepStates && !!step.key && Object.prototype.hasOwnProperty.call(o.record.stepStates, String(step.key)));
-}
+export const stepStill = (index: number): boolean => SURFACES_STATE.builderPreview && pages()[index]?.moving.length === 0;
 
-const nextExhausted = (): boolean => atPreviewEnd() && (CURSOR_STATE.t >= 0.999 || stepStill(CURSOR_STATE.cur)) && !manualJobsActive() && chainNext(CURSOR_STATE.cur) == null;
-const prevExhausted = (): boolean => atPreviewStart() && (CURSOR_STATE.t <= 0.001 || stepStill(CURSOR_STATE.cur)) && !manualJobsActive() && chainPrev(CURSOR_STATE.cur) == null;
-function syncTransportButton(id: string, spent: boolean, applied: boolean | null): boolean | null {
-  if (spent === applied) return applied;
+function spent(dir: 1 | -1, played: boolean): boolean {
+  const { cur } = CURSOR_STATE;
+  return SURFACES_STATE.builderPreview && pages()[cur + dir]?.stage !== pages()[cur]?.stage && (played || stepStill(cur)) && !manualJobsActive();
+}
+const nextExhausted = (): boolean => spent(1, CURSOR_STATE.t >= 0.999);
+const prevExhausted = (): boolean => spent(-1, CURSOR_STATE.t <= 0.001);
+function syncTransportButton(id: string, off: boolean, applied: boolean | null): boolean | null {
+  if (off === applied) return applied;
   const btn = $(id);
   if (btn instanceof HTMLButtonElement) {
-    btn.disabled = spent;
-    if (spent) btn.classList.remove('shortcut-pressed');
+    btn.disabled = off;
+    if (off) btn.classList.remove('shortcut-pressed');
   }
-  return spent;
+  return off;
 }
 
 const STAGE_END_DRAWER_MS = 340;
-export function stageEndReducedMotion(): boolean {
-  try {
-    return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  } catch (_) {
-    return false;
-  }
-}
+export const stageEndReducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function stageEndDrawerAnimate(): boolean { return !!PLAYER_STATE.animOn && !stageEndReducedMotion(); }
 function setStageEndDrawer(host: HTMLElement, open: boolean, animate: boolean): void {
   setDrawerOpen(host, open, { animate, collapsedClass: 'pvcollapsed', noanimClass: 'pvnoanim', duration: STAGE_END_DRAWER_MS });

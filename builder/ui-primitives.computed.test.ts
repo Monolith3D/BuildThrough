@@ -538,11 +538,11 @@ const ROWS: Row[] = [
     body: ASSEMBLE, attrs: SIDEBAR, target: '#pvHead', expect: { 'padding-top': '14px', 'padding-bottom': '12px', 'grid-template-columns': /^[\d.]+px [\d.]+px [\d.]+px$/, 'row-gap': '6px', 'border-bottom-width': '0px' } },
   // The tabs take the option list's place under the strip, so the head starts where the list would: 14px under the strip
   // and the list's own 4px.
-  { desc: 'Configure states its own arrangement and its own inset, once - no bottom inset, the tabs carry it',
+  { desc: 'Configure states its own arrangement and its own inset, once, with room under the tab row',
     also: ['ONE .cfgttl box for both island forms - the box, the hairline and the 16px/700 title token stated once', 'Configure states its arrangement and its inset, once'],
     body: CONFIGURE, attrs: SIDEBAR, mark: [['#cfgBar .cfgttl', 'hastabs']], target: '#cfgBar .cfgttl',
     expect: { ...hairline('bottom'), 'font-size': '15px', 'font-weight': '700', display: 'flex', 'flex-direction': 'column', 'row-gap': '0px',
-      'padding-top': '18px', 'padding-right': '18px', 'padding-bottom': '0px', 'padding-left': '18px' } },
+      'padding-top': '18px', 'padding-right': '18px', 'padding-bottom': '12px', 'padding-left': '18px' } },
   // The head's stage name is a kicker: the accent page eyebrow. The configurator's field label stays quiet (next row).
   { desc: 'the head kicker is the accent page kicker, the eyebrow every Builder page and the home page wear',
     html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, target: '#pvStage',
@@ -632,12 +632,12 @@ const ROWS: Row[] = [
     body: ASSEMBLE, attrs: SIDEBAR, target: '#pvBody', expect: { '--ef-size': '28px', '--ef-top': '0px', '--ef-bottom': '0px' } },
   { desc: 'the finger-sized row is stated once, on the hand axis',
     html: 'dev-touch', body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .seg.fused:not(.stepper) .stab', expect: { 'min-height': '36px' } },
-  { desc: 'and a tab reaches the same 44px with its own padding, at every width and in every hand',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', '<div class="cfgtabs"><button class="cfgtab">Frame</button></div>']], target: '.cfgtabs .cfgtab',
-    expect: { 'padding-top': '12px', 'padding-bottom': '12px', 'padding-left': '0px', 'padding-right': '0px' } },
-  { desc: 'and the tabs are one row that scrolls sideways under the island fade, never wrapping',
-    body: CONFIGURE, attrs: BOTTOMBAR, fill: [['#cfgSel', '<div class="cfgtabs"><button class="cfgtab">Frame</button></div>']], target: '.cfgtabs',
-    expect: { 'flex-wrap': 'nowrap', 'overflow-x': 'auto', '--ef-size': '28px', '--ef-left': '0px', '--ef-right': '0px' } },
+  { desc: 'a Configure page is a pill of the shared tab row, one control tall in every hand',
+    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', '<div class="m-ui-tabs" data-m-ui-row><button class="m-ui-tab">Frame</button></div>']], target: '.m-ui-tab',
+    expect: { height: '36px', 'padding-left': '14px', 'padding-right': '14px', 'font-size': '13px', 'border-top-left-radius': '999px' } },
+  { desc: 'and the tabs are one row that scrolls sideways, never wrapping',
+    body: CONFIGURE, attrs: BOTTOMBAR, fill: [['#cfgSel', '<div class="m-ui-tabs" data-m-ui-row><button class="m-ui-tab">Frame</button></div>']], target: '.m-ui-tabs',
+    expect: { 'flex-wrap': 'nowrap', 'overflow-x': 'auto', height: '44px' } },
 
   // ── THE NOTE (StepNote) ─────────────────────────────────────────────────────────────────────────
   { desc: 'the box, the type and the kept line breaks, in the module own rule',

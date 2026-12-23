@@ -200,13 +200,13 @@ export class Cdp {
   }
 }
 
-const BUILDER_READY_JS = "(async()=>{try{const {ST}=await import('./core/state.js');const {MODEL_STATE}=await import('./core/state-model.js');const {SEQUENCE_STATE}=await import('./core/state-sequence.js');return !!(SEQUENCE_STATE.SEQ&&SEQUENCE_STATE.SEQ.steps&&SEQUENCE_STATE.SEQ.steps.length&&MODEL_STATE.registry&&MODEL_STATE.registry.size&&document.querySelector('#pvStep')&&document.querySelector('#pvStep').textContent.trim());}catch(_){return false;}})()";
+const BUILDER_READY_JS = "(async()=>{try{const {MODEL_STATE}=await import('./core/state-model.js');const {pages}=await import('./core/state-guide.js');return !!(pages().length&&MODEL_STATE.registry&&MODEL_STATE.registry.size&&document.querySelector('#pvStep')&&document.querySelector('#pvStep').textContent.trim());}catch(_){return false;}})()";
 const ANIM_OFF_JS = "(async()=>{const {PLAYER_STATE,setPlayer}=await import('./core/state-player.js');if(PLAYER_STATE.animOn){const t=document.getElementById('animTgl');if(t)t.click();else setPlayer('animOn',false);}return !!PLAYER_STATE.animOn;})()";
 const STEP_LABEL_JS = "(document.querySelector('#pvStep')||{}).textContent||''";
 const CALLOUT_JS = "(document.querySelector('#pvPart')||{}).textContent||Array.from(document.querySelectorAll('#pvInstalls .pvInstalls-row')).map(el=>(el.querySelector('.pvtrack-n')?.textContent||'')+' '+(el.querySelector('.pvPart')?.textContent||'')).join(' | ')";
 const VISIBLE_READY_JS = "document.body.classList.contains('booted')&&!document.getElementById('loadOverlay')";
 
-export const configuredStepsJs = (stageId: string, keys: string[]): string => `(async()=>{const {SEQUENCE_STATE}=await import('./core/state-sequence.js');const {playbackVariant,stepAffectsBuildVariants}=await import('./core/sequence.js');const {displayedStepIndexes}=await import('./core/step-chain.js');const rows=SEQUENCE_STATE.SEQ.steps,vi=playbackVariant();const admitted=rows.flatMap((step,i)=>step.stageId===${JSON.stringify(stageId)}&&stepAffectsBuildVariants(step,[vi])?[i]:[]);const heads=displayedStepIndexes(rows,admitted);return ${JSON.stringify(keys)}.map(key=>{const at=heads.findIndex(i=>rows[i].key===key);if(at<0)throw Error('Step not admitted in this configured Builder: '+key);return at+1;});})()`;
+export const configuredStepsJs = (stageId: string, keys: string[]): string => `(async()=>{const {pages}=await import('./core/state-guide.js');const heads=pages().filter(page=>page.stage.id===${JSON.stringify(stageId)}&&!page.follows).map(page=>page.id);return ${JSON.stringify(keys)}.map(key=>{const at=heads.indexOf(key);if(at<0)throw Error('Step not admitted in this configured Builder: '+key);return at+1;});})()`;
 
 export const END_BOUNDARY_JS = "(async()=>{const nav=await import('./builder/app-stage-nav.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');let last=CURSOR_STATE.cur;for(let next=nav.chainNext(last);next!=null;next=nav.chainNext(last))last=next;if(last===CURSOR_STATE.cur)nav.setProgress(1);else nav.go(last,1);return +CURSOR_STATE.t;})()";
 
@@ -238,13 +238,13 @@ async function saveShot(c: Pick<Cdp, 'eval' | 'send'>, job: Json, file: string, 
   return file;
 }
 
-export const MOTION_SAMPLES_JS = `(async()=>{const nav=await import('./builder/app-stage-nav.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');const {consumerStepTiming,applyConsumerState}=await import('./core/consumer-player.js');const samples=[];for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){const timing=consumerStepTiming(index),plan=applyConsumerState(index,0),mids=new Set();for(const row of plan?.dynamicRecords||[])mids.add(Math.min(1,(row.start+row.duration/2)/timing.span));if(!mids.size)mids.add(0.5);for(const progress of [...mids].sort((a,b)=>a-b))if(progress>0&&progress<1)samples.push({index,progress});}return samples;})()`;
+export const MOTION_SAMPLES_JS = `(async()=>{const nav=await import('./builder/app-stage-nav.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');const {showPage}=await import('./core/page-player.js');const samples=[];for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){const scene=showPage(index,0),mids=new Set((scene?.moving||[]).map(({plan})=>Math.min(1,(plan.start+plan.ms/2)/scene.plan.span)));if(!mids.size)mids.add(0.5);for(const progress of [...mids].sort((a,b)=>a-b))if(progress>0&&progress<1)samples.push({index,progress});}return samples;})()`;
 
 export async function captureMotionFrames(c: Pick<Cdp, 'eval' | 'send'>, job: Json, n: number): Promise<Json[]> {
   const samples = await c.eval(MOTION_SAMPLES_JS, true) as { index: number; progress: number }[];
   const frames: Json[] = [];
   for (const [i, sample] of samples.entries()) {
-    await c.eval(`(async()=>{const nav=await import('./builder/app-stage-nav.js');const {SEQUENCE_STATE}=await import('./core/state-sequence.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');const step=SEQUENCE_STATE.SEQ.steps[${sample.index}];const keyed=Object.prototype.hasOwnProperty.call(step,'focus')||!!step.views;nav.go(${sample.index},${sample.progress},{fit:CURSOR_STATE.cur!==${sample.index}&&keyed});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()`, true);
+    await c.eval(`(async()=>{const nav=await import('./builder/app-stage-nav.js');const {pages}=await import('./core/state-guide.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');const keyed=pages()[${sample.index}].page.keyed===true;nav.go(${sample.index},${sample.progress},{fit:CURSOR_STATE.cur!==${sample.index}&&keyed});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()`, true);
     await waitForVisibleBuilder(c, job);
     frames.push({ ...sample, file: await saveShot(c, job, `step_${two(n)}_mid_${two(i + 1)}.png`, true), part: textOf(await c.eval(CALLOUT_JS)) });
   }

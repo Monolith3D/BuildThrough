@@ -5,11 +5,10 @@ import { PATH_BELT_MODEL, PATH_BELT_MAX_LENGTH_MM, PATH_BELT_PROFILE, PATH_BELT_
 import type { BuilderRegistryEntry } from '../state.js';
 import { registerSmartObjectDriver, type SmartObjectDrivenRotation, type SmartObjectInstance, type SmartObjectInstanceContext } from '../smart-objects.js';
 import { effectiveMatrixMm } from '../placement.js';
-import { activeBuild, inBuild, variantInBuild } from '../sequence.js';
+import { partsInBuild } from '../in-build.js';
 import { CONFIGURATION_STATE } from '../state-configuration.js';
 import { MATRIX_STATE } from '../state-matrix.js';
 import { MODEL_STATE } from '../state-model.js';
-import { inVar } from '../util.js';
 
 export type RibbonSample = { point: [number, number]; distanceAlong: number };
 export interface BeltStateSpec {
@@ -46,7 +45,7 @@ export interface BeltDescriptor {
 }
 export interface SmartObjectDescriptorDocument { format: string; descriptors: Record<string, BeltDescriptor> }
 export interface BeltModelPlugin {
-  create(descriptor: BeltDescriptor, vi: number, parent: THREE.Object3D): SmartObjectInstance;
+  create(descriptor: BeltDescriptor, parent: THREE.Object3D): SmartObjectInstance;
   loadData?: (descriptors: Record<string, BeltDescriptor>, root: string, readJson: (path: string) => Promise<unknown>) => Promise<void>;
 }
 export interface ToothRow {
@@ -123,8 +122,6 @@ export const baseMatrixOf = (descriptor: BeltDescriptor) => {
   const b = descriptor.placement?.baseTransform;
   return new THREE.Matrix4().fromArray(Array.isArray(b) && b.length === 16 ? b : IDENTITY16);
 };
-export const activeInBuild = (key: string, entry: BuilderRegistryEntry, vi: number) => inVar(entry, vi) && variantInBuild(key, vi) && inBuild(key);
-
 export function wrapApex(path: BeltPath, node: string): [number, number] | null {
   const arc = path.primitives.find((p): p is ArcPrimitive => p.type === 'arc' && p.node === node);
   if (!arc || !Array.isArray(arc.center) || typeof arc.radius !== 'number' || typeof arc.startAngle !== 'number' || typeof arc.sweep !== 'number') return null;
@@ -159,7 +156,7 @@ export function beltConfig(descriptor: BeltDescriptor): Record<string, string> {
     const v = (axis.values || []).find(r => r.default) || axis.values?.[0];
     if (v?.code != null) defaults[axis.id] = String(v.code);
   }
-  const build = activeBuild();
+  const build = MODEL_STATE.BUILD;
   const config: Record<string, string> = { ...defaults, ...(build ? {} : (CONFIGURATION_STATE.treeCfg || {})), ...((build?.config || {}) as Record<string, string>) };
   for (const [axis, marks] of Object.entries(descriptor.buildCells || {})) {
     const needed = Object.keys(marks).filter(code => marks[code] === 'need');
@@ -381,10 +378,9 @@ export function updateBeltTeeth(teethMesh: THREE.InstancedMesh, rows: readonly T
 
 export abstract class BaseBeltInstance<R extends Record<string, string>> implements SmartObjectInstance {
   meshes: THREE.Mesh[]; label?: string; placementAnchor: string | null = null;
-  protected readonly vi: number; protected readonly rig: BeltRig<{ [K in keyof R]: THREE.Mesh }>; protected failed = false;
+  protected readonly rig: BeltRig<{ [K in keyof R]: THREE.Mesh }>; protected failed = false;
   hasFailed() { return this.failed; }
-  constructor(descriptor: BeltDescriptor, vi: number, parent: THREE.Object3D, rigOptions: { capacity: number; toothCapacity: number; toothDepth: number; toothWidth: number; withUv: boolean; markers: R }) {
-    this.vi = vi;
+  constructor(descriptor: BeltDescriptor, parent: THREE.Object3D, rigOptions: { capacity: number; toothCapacity: number; toothDepth: number; toothWidth: number; withUv: boolean; markers: R }) {
     if (typeof descriptor.label === 'string' && descriptor.label) this.label = descriptor.label;
     this.rig = createBeltRig(descriptor, parent, rigOptions);
     this.meshes = this.rig.meshes;
@@ -441,7 +437,7 @@ export function updateGT2Teeth(teethMesh: THREE.InstancedMesh, rows: readonly To
   updateBeltTeeth(teethMesh, rows, { rendered, rootBase: PATH_BELT_PROFILE.backingDepthMm - tip, tip, depth: PATH_BELT_PROFILE.toothDepthMm, scaleZ: widthMm / REFERENCE_BELT_WIDTH_MM, centreZ, overflowError, normalAt: i => routedNormal(rendered, i, path, reserveLengthMm, teethSide) });
 }
 
-export function resolveToothedContacts(path: BeltPath, placement: THREE.Matrix4, spinAxis: THREE.Vector3, vi: number, pulleyComponents?: readonly string[], planeZ = 0): Map<string, string> {
+export function resolveToothedContacts(path: BeltPath, placement: THREE.Matrix4, spinAxis: THREE.Vector3, pulleyComponents?: readonly string[], planeZ = 0): Map<string, string> {
   const resolved = new Map<string, string>();
   const pulleys = new Set((pulleyComponents || []).map(n => String(n || '').trim()).filter(Boolean));
   if (!pulleys.size) return resolved;
@@ -450,13 +446,13 @@ export function resolveToothedContacts(path: BeltPath, placement: THREE.Matrix4,
     centres.push({ node: String(p.node), centre: new THREE.Vector3(p.center[0], p.center[1], planeZ).applyMatrix4(placement) });
   if (!centres.length) return resolved;
   const best = new Map<string, { key: string; along: number }>();
-  MODEL_STATE.registry.forEach((entry, key) => {
+  for (const [key, entry] of partsInBuild()) {
     const comp = String(entry.comp || '').replace(/__.*$/, '').trim();
-    if (!comp || !pulleys.has(comp) || !Array.isArray(entry.m) || entry.m.length !== 16 || !activeInBuild(key, entry, vi)) return;
+    if (!comp || !pulleys.has(comp) || !Array.isArray(entry.m) || entry.m.length !== 16) continue;
     let matrix: number[];
-    try { matrix = effectiveMatrixMm(entry); } catch { return; }
+    try { matrix = effectiveMatrixMm(entry); } catch { continue; }
     _partAxis.set(at(matrix, 0), at(matrix, 4), at(matrix, 8)).normalize();
-    if (Math.abs(_partAxis.dot(spinAxis)) < CONTACT_AXIS_PARALLEL) return;
+    if (Math.abs(_partAxis.dot(spinAxis)) < CONTACT_AXIS_PARALLEL) continue;
     _partOrigin.set(at(matrix, 3), at(matrix, 7), at(matrix, 11));
     for (const { node, centre } of centres) {
       _contactDelta.copy(centre).sub(_partOrigin);
@@ -465,7 +461,7 @@ export function resolveToothedContacts(path: BeltPath, placement: THREE.Matrix4,
       const cur = best.get(node);
       if (!cur || along < cur.along || (along === cur.along && key < cur.key)) best.set(node, { key, along });
     }
-  });
+  }
   best.forEach((v, node) => resolved.set(node, v.key));
   return resolved;
 }
@@ -483,8 +479,8 @@ export function toothedContactTravel(path: BeltPath, visibleDistance: number): A
 export abstract class RoutedBeltInstance extends BaseBeltInstance<{ start: string; front: string; node: string }> {
   protected readonly placementMatrix = new THREE.Matrix4(); protected readonly spinAxis = new THREE.Vector3(0, 0, 1);
   protected readonly drivenRows: SmartObjectDrivenRotation[] = []; protected readonly carriers: CarrierReader | null; protected lastKey = '';
-  constructor(descriptor: BeltDescriptor, vi: number, parent: THREE.Object3D, carriers: CarrierReader | null, rig: { capacity: number; toothCapacity: number; toothDepth: number; toothWidth: number }) {
-    super(descriptor, vi, parent, { ...rig, withUv: true, markers: { start: 'start', front: 'front', node: 'node' } });
+  constructor(descriptor: BeltDescriptor, parent: THREE.Object3D, carriers: CarrierReader | null, rig: { capacity: number; toothCapacity: number; toothDepth: number; toothWidth: number }) {
+    super(descriptor, parent, { ...rig, withUv: true, markers: { start: 'start', front: 'front', node: 'node' } });
     this.carriers = carriers;
   }
   protected setPlacement(placement: THREE.Matrix4) {
@@ -503,7 +499,7 @@ export abstract class RoutedBeltInstance extends BaseBeltInstance<{ start: strin
     return this.drivenRows;
   }
   protected pushDriven(key: string, travel: number, sweep: number) {
-    this.drivenRows.push({ key, vi: this.vi, axis: this.spinAxis, angle: travel * PULLEY_RADIANS_PER_MM * Math.sign(sweep) });
+    this.drivenRows.push({ key, axis: this.spinAxis, angle: travel * PULLEY_RADIANS_PER_MM * Math.sign(sweep) });
   }
 }
 
@@ -520,18 +516,18 @@ export function carrierOccurrenceRoot(path: string | undefined, occurrence: stri
   for (let i = 0; i + wanted.length <= segments.length; i++) if (wanted.every((s, o) => segmentMatches(at(segments, i + o), s))) return segments.slice(0, i + wanted.length).join('+');
   return null;
 }
-export function resolveCarrierEntries(name: string, occurrence: string, vi: number): BuilderRegistryEntry[] {
+export function resolveCarrierEntries(name: string, occurrence: string): BuilderRegistryEntry[] {
   const roots = new Map<string, BuilderRegistryEntry[]>();
   const last = occurrenceSegment(occurrence.split('+').pop() ?? '').replace(/:\d+$/, '');
-  MODEL_STATE.registry?.forEach((entry, key) => {
+  for (const [, entry] of partsInBuild()) {
     const path = entry.path || entry.sourcePath;
-    if (!path || !path.toLowerCase().includes(last) || entry.narrationOnly || entry.smartObject || !activeInBuild(key, entry, vi)) return;
+    if (!path || !path.toLowerCase().includes(last) || entry.narrationOnly || entry.smartObject) continue;
     const root = carrierOccurrenceRoot(path, occurrence);
-    if (root === null) return;
+    if (root === null) continue;
     let list = roots.get(root);
     if (!list) roots.set(root, list = []);
     list.push(entry);
-  });
+  }
   if (roots.size > 1) {
     const found = [...roots.keys()].sort();
     throw new Error(`Carrier ${name} names ${occurrence}, which matches ${found.length} occurrences (${found.join(', ')}): name it with the parent that tells them apart, as Parent+${occurrence}`);
@@ -548,15 +544,16 @@ export function carrierKey(carriers: ReadonlyMap<string, [number, number]>): str
 export class CarrierReader {
   private cache: { registry: unknown; size: number; build: unknown; entries: Map<string, BuilderRegistryEntry[]> } | null = null;
   private readonly offsets = new Map<string, [number, number]>();
-  constructor(private readonly occurrences: Record<string, string>, private readonly vi: number) {}
+  private readonly occurrences: Record<string, string>;
+  constructor(occurrences: Record<string, string>) { this.occurrences = occurrences; }
   resolve(): Map<string, BuilderRegistryEntry[]> {
     const registry = MODEL_STATE.registry;
     const size = registry ? registry.size : 0;
-    const build = activeBuild();
+    const build = MODEL_STATE.BUILD;
     const cached = this.cache;
     if (cached && cached.registry === registry && cached.size === size && cached.build === build) return cached.entries;
     const entries = new Map<string, BuilderRegistryEntry[]>();
-    for (const [name, occ] of Object.entries(this.occurrences)) entries.set(name, resolveCarrierEntries(name, occ, this.vi));
+    for (const [name, occ] of Object.entries(this.occurrences)) entries.set(name, resolveCarrierEntries(name, occ));
     this.cache = { registry, size, build, entries };
     return entries;
   }
@@ -570,7 +567,7 @@ export class CarrierReader {
     this.resolve().forEach((entries, name) => {
       const xs: number[] = [], ys: number[] = [];
       for (const entry of entries) for (const mesh of entry.meshes) {
-        if (!mesh.visible || !mesh.parent || (mesh.userData.cellVi != null && Number(mesh.userData.cellVi) !== this.vi)) continue;
+        if (!mesh.visible || !mesh.parent) continue;
         const seat = mesh.userData.seat as { x: number; y: number; z: number } | undefined;
         if (!seat) continue;
         if (!updated.has(mesh.parent)) {
@@ -598,11 +595,11 @@ class PathBeltInstance extends RoutedBeltInstance {
   private readonly spec: PathBeltDescriptor; private readonly carried: boolean;
   private currentPose: PathBeltPose | null = null; private restPose: PathBeltPose | null = null; private restKey = '';
   private contacts: { registry: unknown; build: unknown; map: Map<string, string> } | null = null;
-  constructor(descriptor: BeltDescriptor, vi: number, parent: THREE.Object3D) {
+  constructor(descriptor: BeltDescriptor, parent: THREE.Object3D) {
     const spec = validatePathBeltDescriptor(descriptor, 'belt descriptor');
     const carried = pathBeltFollowsCarriers(spec);
-    const carriers = carried ? new CarrierReader(Object.fromEntries(Object.entries(spec.carriers ?? {}).map(([n, c]) => [n, c.occurrence])), vi) : null;
-    super(descriptor, vi, parent, carriers, { capacity: PATH_BELT_RIBBON_CAPACITY, toothCapacity: PATH_BELT_TOOTH_CAPACITY, toothDepth: PATH_BELT_PROFILE.toothDepthMm, toothWidth: REFERENCE_BELT_WIDTH_MM });
+    const carriers = carried ? new CarrierReader(Object.fromEntries(Object.entries(spec.carriers ?? {}).map(([n, c]) => [n, c.occurrence]))) : null;
+    super(descriptor, parent, carriers, { capacity: PATH_BELT_RIBBON_CAPACITY, toothCapacity: PATH_BELT_TOOTH_CAPACITY, toothDepth: PATH_BELT_PROFILE.toothDepthMm, toothWidth: REFERENCE_BELT_WIDTH_MM });
     this.spec = spec;
     this.carried = carried;
     this.carriers?.resolve();
@@ -618,9 +615,9 @@ class PathBeltInstance extends RoutedBeltInstance {
       return this.drivenRows;
     }
     return this.runDriven('[builder] path belt driver could not resolve its pulley contacts', () => {
-      const registry = MODEL_STATE.registry, build = activeBuild();
+      const registry = MODEL_STATE.registry, build = MODEL_STATE.BUILD;
       if (!this.contacts || this.contacts.registry !== registry || this.contacts.build !== build)
-        this.contacts = { registry, build, map: resolveToothedContacts(rest.geometry.path, this.placementMatrix, this.spinAxis, this.vi, this.spec.pulleyComponents, this.spec.plane.zMm) };
+        this.contacts = { registry, build, map: resolveToothedContacts(rest.geometry.path, this.placementMatrix, this.spinAxis, this.spec.pulleyComponents, this.spec.plane.zMm) };
       const contacts = this.contacts.map;
       if (!contacts.size) return;
       const toMap = (p: PathBeltPose) => new Map(toothedContactTravel(p.geometry.path, p.routeMm).map(r => [r.node, r]));
@@ -682,9 +679,9 @@ class PathBeltInstance extends RoutedBeltInstance {
 registerSmartObjectDriver('belt', {
   create(context: SmartObjectInstanceContext): SmartObjectInstance {
     const descriptor = beltDescriptor(context.record.descriptor);
-    if (descriptor.model === PATH_BELT_MODEL) return new PathBeltInstance(descriptor, context.vi, context.parent);
+    if (descriptor.model === PATH_BELT_MODEL) return new PathBeltInstance(descriptor, context.parent);
     const plugin = BELT_MODELS.get(descriptor.model);
-    if (plugin) return plugin.create(descriptor, context.vi, context.parent);
+    if (plugin) return plugin.create(descriptor, context.parent);
     throw new Error('Descriptor ' + context.record.descriptor + ' targets unsupported belt model ' + descriptor.model);
   }
 });

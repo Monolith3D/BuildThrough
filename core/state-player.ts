@@ -1,5 +1,5 @@
 import type { CameraTween, PreviewTransition } from './consumer-fit.js';
-import type { BuilderHighlightUnit, BuilderManualJob, BuilderReviewTransition } from './state.js';
+import type { BuilderHighlightUnit, BuilderManualJob } from './state.js';
 import { stateOwner } from './state.js';
 
 export interface PlayerFields {
@@ -36,7 +36,7 @@ export interface PlayerFields {
   builderPlayStart: number | null;
   camTween: CameraTween | null;
   playGate: number | null;
-  pvTrans: PreviewTransition | BuilderReviewTransition | null;
+  pvTrans: PreviewTransition | null;
 }
 
 const owner = stateOwner<PlayerFields>();

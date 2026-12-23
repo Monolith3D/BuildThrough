@@ -21,7 +21,6 @@ import {
   takePluginsOption,
 } from '../../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../../server/plugin_runtime.ts';
-import { BuilderContext } from '../../server/builder_contexts.ts';
 import { readText } from '../../server/files.ts';
 import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
@@ -29,7 +28,7 @@ import * as packager from '../../pipeline/package_builder_deploy.ts';
 import { buildSite, readProfile, siteHooks } from '../../scripts/site.ts';
 import * as app from '../../server/studio_app.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects } from '../../server/project_files.ts';
-import { contextGenerator, type ContextGeneratorPlugin } from '../../core/project-plugins.js';
+import { contextGenerator } from '../../core/project-plugins.js';
 import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { serveApp } from './http.support.ts';
 
@@ -578,7 +577,7 @@ test('site.ts readProfile validates plugins in builder-site-v1 and buildSite for
   }
 }));
 
-test('ensureNodePluginsLoaded loads an external Node plugin importing buildthrough/core/project-plugins.js and registers a context generator in main and BuilderContext graphs', temporary(async dir => {
+test('ensureNodePluginsLoaded loads an external Node plugin importing buildthrough/core/project-plugins.js and registers a context generator', temporary(async dir => {
   const customId = 'synthetic-ctx-gen';
   const pluginDir = writeSyntheticPlugin(dir, 'ctx-plugin', {
     nodeTs: [
@@ -605,26 +604,6 @@ test('ensureNodePluginsLoaded loads an external Node plugin importing buildthrou
   assert.equal(gen.id, customId);
   assert.equal(gen.smartKind, 'synthetic-ctx');
   assert.deepEqual(gen.clipWindow({}, {}, {}), { min: [0, 0, 0], max: [10, 10, 10] });
-
-  // BuilderContext with loadPlugins: true loads configured plugins into its isolated tagged module graph.
-  configurePlugins([pluginDir]);
-  const ctx = new BuilderContext({
-    name: 'plugin-ctx-test',
-    loadLocation: undefined,
-    callLocation: undefined,
-    loadPlugins: true,
-    entries: ['core/project-plugins.js'],
-  });
-  try {
-    await ctx.ready();
-    const pluginsMod = ctx.module<{ contextGenerator: (id: unknown) => ContextGeneratorPlugin | null }>('core/project-plugins.js');
-    const isolatedGen = pluginsMod.contextGenerator(customId);
-    assert.ok(isolatedGen !== null, 'tagged BuilderContext graph also registers the external plugin');
-    assert.equal(isolatedGen.id, customId);
-    assert.notEqual(isolatedGen, gen, 'tagged BuilderContext graph holds its own isolated instance');
-  } finally {
-    ctx.close();
-  }
 }));
 
 test('external plugin core contract exports remain available and functional', async () => {

@@ -1,4 +1,5 @@
 import { at } from './checked.js';
+import { ease } from './motion-progress.js';
 
 type Vector3Tuple = readonly [number, number, number];
 export interface MagazineQueueRow {
@@ -40,18 +41,8 @@ export function safeMagazineStagger(durationMs: unknown, staggerMs: unknown, ena
   return enabled && stagger > 0 ? Math.max(stagger, duration) : stagger;
 }
 
-export function magazineFeed(elapsedMs: unknown, durationMs: unknown, staggerMs: unknown) {
-  const elapsed = finiteNonNegative(elapsedMs);
-  const duration = Math.max(1, finiteNonNegative(durationMs, 1));
-  const stagger = finiteNonNegative(staggerMs);
-  if (stagger <= 0) return 0;
-  const completed = Math.floor(elapsed / stagger);
-  const phase = Math.min(1, (elapsed - completed * stagger) / duration);
-  return completed + phase * phase * (3 - 2 * phase);
-}
-
-export const magazineFeedDistance = (feedSlots: unknown, partOrder: unknown, spreadMm: unknown) =>
-  Math.min(finiteNonNegative(feedSlots), finiteNonNegative(partOrder)) * finiteNonNegative(spreadMm);
+export const magazineFeed = (timeMs: number, durationMs: number, ahead: readonly number[]) =>
+  ahead.reduce((slots, start) => slots + ease((timeMs - start) / Math.max(1, durationMs)), 0);
 
 export function magazineStagedOffsets(intervals: { min?: number; max?: number }[] | null | undefined, spreadMm: unknown) {
   const gap = finiteNonNegative(spreadMm);

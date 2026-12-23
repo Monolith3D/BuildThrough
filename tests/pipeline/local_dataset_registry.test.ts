@@ -333,7 +333,7 @@ test('project_files helpers: area/folder guards, declares, surface maps, travers
   assert.ok((surfaceProjectNames()['builder.step-download'] ?? []).includes('step_seats.json'));
   assert.equal(bundleGlob('bom'), 'variants/projects/*/derived/bom.json');
   assert.ok(shippedAreas('seq').includes('_sequence') && shippedAreas('seq').includes('_look'));
-  assert.deepEqual(shippedAreas('dataset'), ['_configure']);
+  assert.deepEqual(shippedAreas('dataset'), []);
 
   const savedEnv = process.env[PROJECTS_ENV];
   try {

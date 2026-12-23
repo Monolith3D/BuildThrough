@@ -12,7 +12,7 @@ import { projectSceneAssets } from '../server/scene_assets.ts';
 import { datasetRow, projectFolder } from '../server/dataset_documents.ts';
 import { BUILDER_FILES, folderName } from '../server/project_files.ts';
 
-interface SceneIntake {id:string;label:string;step:string;credit:SceneAsset['credit'];root:string;scratch:string}
+interface SceneIntake {id:string;label:string;step:string;credit:NonNullable<SceneAsset['credit']>;root:string;scratch:string}
 const hash=(data:string|Buffer)=>crypto.createHash('sha256').update(data).digest('hex');
 async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.id)) throw new Error('asset id must be a slug');

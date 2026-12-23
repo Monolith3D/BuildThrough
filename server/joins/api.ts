@@ -1,7 +1,6 @@
 import { occTable, sharingParts } from './part_set.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { gizmoView } from '../../core/gizmo-views.ts';
 import { STANDARD_COMPONENTS_ENV, collisionProxyStamp } from '../../pipeline/standard_components.ts';
 import { NATIVE_LIBRARY_INDEX } from '../cad_source_identity.ts';
@@ -1465,7 +1464,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         return answer({ rev: graph.rev, ...partOf(checkGraph(project, graph).model, graph, ids, typeof req['limit'] === 'number' ? req['limit'] : undefined, placed) });
       }
       case 'walk': {
-        const compiled = compileGraph(checkGraph(project, graph).model, { beatMs: await builderBeatMs() });
+        const compiled = compileGraph(checkGraph(project, graph).model, { beatMs: builderBeatMs() });
         return answer({ rev: graph.rev, steps: compiled.steps, stats: compiled.stats });
       }
       case 'report': {
@@ -1619,7 +1618,7 @@ const invariantsOf = (checked: Checked, graph: Graph): InvariantReport =>
 
 async function sizesNow(project: Project, graph: Graph, timings: Record<string, number>, built: { doc: Json; meta: { steps: CompileResult['steps'] }; copyViews: Record<string, number[]> }, preview = false): Promise<{ doc: SizePlayback; file: string } | null> {
   const t = clock();
-  const doc = await sizePlayback(project, graph, { beatMs: await builderBeatMs(), offGrid: [Object.fromEntries(project.space.dimensions.map(d => [d.id, d.min + d.step * 1.5 + 7]))], copyViews: built.copyViews, written: { doc: built.doc, steps: built.meta.steps, copyViews: built.copyViews } });
+  const doc = await sizePlayback(project, graph, { beatMs: builderBeatMs(), offGrid: [Object.fromEntries(project.space.dimensions.map(d => [d.id, d.min + d.step * 1.5 + 7]))], copyViews: built.copyViews, written: { doc: built.doc, steps: built.meta.steps, copyViews: built.copyViews } });
   timings['sizes'] = ms(t);
   if (!doc) return null;
   const problems = Object.entries(doc.families).flatMap(([family, row]) => row.problems.map(message => ({ code: 'SIZE_COMPILE_FAILED', message: `${family}: ${message}` })));
@@ -1739,7 +1738,7 @@ interface Guide {
 }
 let keptGuide: { project: Project; graph: string; inputs: string; beatMs: number; guide: Guide } | null = null;
 async function guideOf(project: Project, graph: Graph, inputs: string, keep: boolean, done: (step: string, t: number) => void, givenChecked?: Checked): Promise<{ guide: Guide; doc: Json }> {
-  const gText = JSON.stringify(graph), beatMs = await builderBeatMs();
+  const gText = JSON.stringify(graph), beatMs = builderBeatMs();
   if (!givenChecked && keep && keptGuide && keptGuide.project === project && keptGuide.graph === gText && keptGuide.inputs === inputs && keptGuide.beatMs === beatMs) {
     done('kept', clock());
     return { guide: keptGuide.guide, doc: JSON.parse(keptGuide.guide.text) as Json };
@@ -1820,7 +1819,6 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
   const queue = proofQueue(project.dataset);
   const rows = proofOf(project, checked.model, queue.unchecked, undefined, scoped?.joins, scoped?.families);
   const findings = physicalIssues(rows);
-  const support = supportFromProofRows(rows, queue);
   const accept = acceptanceLookup(checked.model);
   const accepted = findings.flatMap(f => {
     const by = acceptedBy(checked.model, f, accept);
@@ -1875,7 +1873,7 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
     lintScope: { model: scoped ? `${scoped.joins.size} of ${scoped.totalJoins} joins in ${scoped.samples.length} of ${scoped.totalBuilds} builds (${scoped.reason})` : 'every join', rests: rests ? { steps: rests.steps, ms: rests.ms, scope: scoped ? 'scoped' : Array.isArray(opts.arrivals) ? 'joins named' : 'all' } : 'not measured', played: played ? { steps: played.steps, pairs: played.pairs, samples: played.samples, ms: played.ms } : 'not measured' },
   };
   if (proofInputIdentity(await loadProject(graph.dataset)) !== inputs) refuse('PROOF_INPUTS_CHANGED', 'Physical inputs changed during compilation, nothing was written');
-  return { doc, meta, checked, support, partNames, copy, inputs, copyViews, cameraSlots: compiled.cameraSlots, guide };
+  return { doc, meta, checked, get support() { return supportFromProofRows(rows, queue); }, partNames, copy, inputs, copyViews, cameraSlots: compiled.cameraSlots, guide };
 }
 
 type ArrivalScope = 'all' | readonly string[];
@@ -1889,17 +1887,8 @@ const lintFindings = (found: readonly LintFinding[], model: GraphModel): Finding
     return typeof step === 'string' ? { ...finding, steps: [step] } : finding;
   });
 
-let validator: Promise<(doc: unknown) => string[]> | null = null;
 async function validateSequence(doc: unknown): Promise<{ ok: boolean; problems: string[] }> {
-  validator ??= (async () => {
-    const fn = ((await import(pathToFileURL(path.join(BUILDER_ROOT, 'core', 'sequence-storage.js')).href) as Json)['sequenceDocProblems']) as (d: unknown) => unknown;
-    return (d: unknown) => {
-      const result = fn(d);
-      const list = Array.isArray(result) ? result : isRecord(result) && Array.isArray(result['problems']) ? result['problems'] as unknown[] : [];
-      return list.map(p => typeof p === 'string' ? p : JSON.stringify(p));
-    };
-  })();
-  const problems = (await validator)(doc);
+  const { sequenceDocProblems } = await import('../sequence/validate.ts'), problems = sequenceDocProblems(doc);
   return { ok: problems.length === 0, problems };
 }
 

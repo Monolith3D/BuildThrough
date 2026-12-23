@@ -26,6 +26,10 @@ import { EXAMPLE_LIMIT, STEP_LIMIT, FullOutputError, bounded, ephemeralRunDir, e
 import { configurePlugins } from '../plugins.ts';
 import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
 import { builderFile, folderName, projectModelBase, sourceFile, standardComponentsRoot } from '../project_files.ts';
+import { partnerModel } from '../scene_assets.ts';
+import type { TimelineSequence } from '../sequence/stage-timeline.ts';
+import { resolveStepFocus, resolveStepView } from '../sequence/view-link.ts';
+import type { BuildPage } from '../../core/guide.ts';
 
 const { CliParser } = await builderImport<typeof import('../cli_args.ts')>('server/cli_args.ts');
 const { deepCopy, dumpChunks, dumps, parse, toFloat, isNumber, numberValue } = await builderImport<typeof import('../storage_json.ts')>('server/storage_json.ts');
@@ -86,7 +90,7 @@ export const BUILDER_REPO = process.env.MONOLITH_STUDIO_ROOT ? resolvePath(proce
 const sortedStr = (values: Iterable<string>): string[] => [...values].sort(compareCodePoints);
 const stripOcc = (key: string): string => (key.startsWith(OCC_PREFIX) ? key.slice(OCC_PREFIX.length) : key);
 const F = (value: number): Float => toFloat(value);
-const stepKeyOf = (step: Json): string => String(step.key || step._k || step.id || '').trim();
+const stepKeyOf = (step: Json): string => String(step.key || step.id || '').trim();
 const readJson = (file: string): unknown => parse(fs.readFileSync(file, 'utf8'));
 const memo = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   let v = map.get(key);
@@ -547,7 +551,7 @@ export class CameraAnalyzer {
     const result: OcclusionResult = { ...untested, boxTested: true, boxSuspect: coverage >= BOX_COVERAGE_SUSPECT, boxCoverageFraction: round(coverage) };
     if (!(coverage > 0)) return result;
     if (camera === null) throw new Error('Internal error: the occlusion rays need a camera.');
-    const meshes = (id: string): PlacedMesh[] => [{ tree: meshTree([...this.displayTriangles(id, state)]), inverse: IDENTITY }];
+    const meshes = (id: string): PlacedMesh[] => [{ tree: meshTree([...this.displayTriangles(id, state)].flat(2)), inverse: IDENTITY }];
     const own = sortedStr([...members].filter(m => this.parts.has(m))).flatMap(meshes);
     const blockers = candidates.map(r => stripOcc(str(r.occurrence)));
     const box = own.flatMap(({ tree }) => tree.root ? [tree.root.bounds] : []);
@@ -971,8 +975,8 @@ function runSelftest(print: (line: string) => void = line => { process.stdout.wr
   };
   const [origin, direction] = rayForFrame(makeFrame(5.0, 1.0), 0.5, 0.5);
   const mover: Triangle[] = [[[-1, -1, 0], [1, -1, 0], [1, 1, 0]], [[-1, -1, 0], [1, 1, 0], [-1, 1, 0]]];
-  const moverHit = rayTriangleDistance(origin, direction, mover);
-  const blockerHit = rayTriangleDistance(origin, direction, mover.map(t => t.map(([x, y]) => [x, y, 1.0]) as Triangle));
+  const moverHit = rayTriangleDistance(origin, direction, mover.flat(2));
+  const blockerHit = rayTriangleDistance(origin, direction, mover.flatMap(t => t.flatMap(([x, y]) => [x, y, 1.0])));
   const hand = makeFrame(200.0, 2.0).toJson();
   const refH = 2.0 * 200.0 * REFERENCE_TAN_HALF_V;
   const phoneFov = referenceFovDegrees(9 / 19.5);
@@ -1139,24 +1143,21 @@ interface BackendInput {
 
 export async function runBackend(input: BackendInput): Promise<void> {
   Object.assign(globalThis, { window: globalThis, location: { search: '', pathname: '/builder.html', origin: 'http://localhost' } });
-  const [THREE, { GLTFLoader }, core] = await Promise.all([
+  const [THREE, { GLTFLoader }, core, { publishGuide }] = await Promise.all([
     import(builderThreeUrl(input.builderRoot)) as Promise<typeof import('three')>,
     import(builderThreeUrl(input.builderRoot, 'examples/jsm/loaders/GLTFLoader.js')) as Promise<{ GLTFLoader: new () => GltfLoader }>,
     loadCore(input.builderRoot, [
-      'state.js', 'state-model.js', 'state-sequence.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js',
-      'stage-timeline.js', 'carts.js', 'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js',
-      'sequence.js', 'orient-apply.js', 'consumer-player.js', 'consumer-fit.js', 'camera-fit.js', 'util.js', 'constants.js', 'reference-frame.js',
-      'scoped-operations.js', 'view-link.js', 'playback-units.js', 'playback-plan.js', 'callout-name.js', 'smart-objects.js', 'narration-duplicates.js', 'step-chain.js', 'project-plugins.js',
+      'state.js', 'state-model.js', 'state-guide.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js', 'guide.js', 'open-guide.js', 'in-build.js',
+      'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js', 'orient-apply.js', 'page-player.js', 'consumer-fit.js', 'camera-fit.js', 'constants.js',
+      'reference-frame.js', 'callout-name.js', 'smart-objects.js', 'copies.js', 'project-plugins.js',
     ]),
+    builderImport<typeof import('../publish_guide.ts')>('server/publish_guide.ts', input.builderRoot),
   ]);
   const [
-    { ST }, { MODEL_STATE }, { SEQUENCE_STATE }, { MATRIX_STATE }, { CONFIGURATION_STATE }, { CURSOR_STATE }, { setPlayer }, { setSurfaces },
-    timeline, { cartStationResolverFromManifest, setCartStationResolver }, { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats },
-    { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs }, { buildMeshLib, centerCells, cellMeshes }, { matrixBuildConfigs, canonicalBuildConfig },
-    { buildSpecFromMatrix }, { playbackVariant, stepAffectsBuildVariants, meshInBuild, stepMotionInvolved, inBuild }, { applyVariantOrient },
-    { applyConsumerState }, { inFocus, stepFraming }, { effZoom, orthographicAt }, { inVar, visIn, buildOverrides }, { FIT_M, STATIC_FACE_FIT_M },
-    { referenceFovDegrees: coreReferenceFov }, { stepHasResolvedFaceHighlights }, { resolveStepFocus, resolveStepView }, { playbackSubstepUnits },
-    { compilePlaybackStep }, { builderCalloutName }, { syncSmartObjectRegistry }, { syncNarrationDuplicateRegistry }, { displayedIndexOf, displayedStepIndexes }, { contextGeneratorByKind },
+    { ST }, { MODEL_STATE, setModel }, { GUIDE_STATE, setGuide }, { setMatrix }, { setConfiguration }, { setCursor }, { setPlayer }, { setSurfaces }, { BuildGuide }, { openGuideOfBuild }, { inBuild },
+    { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats }, { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs }, { buildMeshLib, centerCells }, { matrixBuildConfigs, canonicalBuildConfig },
+    { buildSpecFromMatrix }, { applyPageView }, { showPage, spanOf, unitsOf }, { pageFraming }, { effZoom, orthographicAt }, { FIT_M, STATIC_FACE_FIT_M },
+    { referenceFovDegrees: coreReferenceFov }, { builderCalloutName }, { syncSmartObjectRegistry }, { copyFits, isCopy, syncCopies }, { contextGeneratorByKind },
   ] = core;
   const sha256 = (data: Buffer | string): string => crypto.createHash('sha256').update(data).digest('hex');
   const started = performance.now();
@@ -1168,19 +1169,15 @@ export async function runBackend(input: BackendInput): Promise<void> {
     return data;
   };
   const sourceJson = <T = unknown>(rel: string): Promise<T> => Promise.resolve(JSON.parse(sourceBytes(rel).toString('utf8')) as T);
-  const st = ST as unknown as Json;
-  const model = MODEL_STATE as unknown as Json;
-  const seqState = SEQUENCE_STATE as unknown as Json;
-  const cfgState = CONFIGURATION_STATE as unknown as Json;
-  const cursor = CURSOR_STATE as unknown as Json;
-  setCartStationResolver(cartStationResolverFromManifest(input.manifest));
-  const seq = timeline.hydrateTimelineRuntime(timeline.canonicalSequence(structuredClone(input.sequence.seq || input.sequence))) as unknown as Json;
-  Object.assign(st, { spreadRoot: new THREE.Group(), _m4: new THREE.Matrix4(), _logicalBuildPaths: null });
-  Object.assign(cfgState, { treeCfg: {} });
-  Object.assign(cursor, { previewVariant: null, cur: 0, t: 0 });
-  Object.assign(seqState, { SEQ: seq, SEQDOC: input.sequence, seqRev: 1 });
-  Object.assign(MATRIX_STATE as unknown as Json, { MAT: input.matrix });
-  Object.assign(model, { MANIFEST: input.manifest, BUILD: null, VIEW_BUILD: null, registry: new Map(), variants: [], VARIANT_INDEX: [], cells: [], smartObjectDescriptors: input.smartObjects });
+  const st = ST as unknown as Json, matrix = input.matrix as never, seq = (input.sequence.seq ?? input.sequence) as TimelineSequence;
+  const guide = publishGuide({ sequence: seq, manifest: input.manifest, matrix, descriptors: input.smartObjects });
+  Object.assign(st, { spreadRoot: new THREE.Group(), _m4: new THREE.Matrix4() });
+  setConfiguration('treeCfg', {});
+  setCursor('cur', 0);
+  setCursor('t', 0);
+  setGuide('GUIDE', guide);
+  setMatrix('MAT', matrix);
+  for (const [field, value] of Object.entries({ MANIFEST: input.manifest, BUILD: null, registry: new Map(), cells: [], smartObjectDescriptors: input.smartObjects })) setModel(field as 'MANIFEST', value as never);
   const bytes = fs.readFileSync(input.geometryPath);
   const geometrySha256 = sha256(bytes);
   const loader = new GLTFLoader();
@@ -1196,16 +1193,18 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const generatedMembers = memberSpecs.length ? overlayGeneratedMembers(library, memberSpecs, await loadMemberSections(memberSpecs, rel => sourceJson<never>(rel))) : null;
   if (generatedMembers && (generatedMembers.missing.length || generatedMembers.fastenersMissing.length)) throw Error('Generated member geometry is incomplete: ' + JSON.stringify(generatedMembers));
   await ensureNodePluginsLoaded({ builderRoot: input.builderRoot });
-  const narration = await loadSceneAssetLibrary(input.smartObjects, sourceJson, rel => parseGlb(sourceBytes(rel)), library);
+  const narration = await loadSceneAssetLibrary(input.smartObjects, sourceJson, rel => parseGlb(sourceBytes(rel)), library, async project => {
+    const { manifest, library: file } = partnerModel(input.builderRoot, project);
+    return { manifest, scene: (await parseGlb(sourceBytes(file))).scene };
+  });
   const warn = console.warn;
   console.warn = () => undefined;
   try {
-    buildShared(Object.entries(input.manifest as Record<string, { parts?: unknown[] }>).map(([k, row]) => [k, { ...row, parts: [...(row.parts || []), ...narration] }]) as never, library);
+    buildShared([...Object.values(input.manifest as Record<string, { parts?: unknown[] }>).flatMap(row => row.parts ?? []), ...narration] as never, library);
   } finally {
     console.warn = warn;
   }
-  const registry = (): Map<string, Json> => model.registry as Map<string, Json>;
-  const inventory = [...registry()].filter(([, e]) => !e.narrationOnly).map(([key, e]) => ({ key, name: e.name, geometry: e.geomId, meshes: asList(e.meshes).length }));
+  const inventory = [...MODEL_STATE.registry].filter(([, e]) => !e.narrationOnly).map(([key, e]) => ({ key, name: e.name, geometry: e.geomId, meshes: e.meshes.length }));
   const camera = new THREE.PerspectiveCamera(coreReferenceFov(input.aspect), input.aspect, 0.1, 8000);
   const target = new THREE.Vector3();
   const pivot = new THREE.Group();
@@ -1223,25 +1222,20 @@ export async function runBackend(input: BackendInput): Promise<void> {
   pivot.rotation.x = -Math.PI / 2;
   pivot.add(st.spreadRoot as InstanceType<typeof THREE.Group>);
   pivot.updateMatrixWorld(true);
-  const selectedKeys = new Set(input.stepKeys);
-  const steps = asList<Json>(seq.steps).map((s, i) => ({ s, i })).filter(({ s }) => typeof s.key === 'string' && selectedKeys.has(s.key));
+  const selectedKeys = new Set(input.stepKeys), stepOf = new Map(seq.steps.map(step => [step.key, step]));
+  const steps = guide.pages.map((page, i) => ({ page, i })).filter(({ page }) => selectedKeys.has(page.id));
   if (steps.length !== selectedKeys.size) throw Error('Unknown or duplicate requested step');
-  const stagesList = Object.values(asRecord(seq.stageTimelines)).map(asRecord);
-  const hasSmart = stagesList.some(s => asList(s.smartObjects).length > 0);
-  const hasDuplicates = stagesList.some(s => asList(s.narrationDuplicates).length > 0);
-  if (hasSmart) {
+  if (guide.drawn.length) {
     const [{ loadBeltDescriptorData }] = await loadCore(input.builderRoot, ['belt-driver/index.js']);
     await loadBeltDescriptorData(input.smartObjects, projectBase, sourceJson);
   }
-  const smartKinds = new Set(stagesList.flatMap(s => asList<Json>(s.smartObjects)).map(r => r.kind).filter((kind): kind is string => typeof kind === 'string' && kind.length > 0));
-  for (const kind of smartKinds) {
+  for (const kind of new Set(guide.drawn.map(object => object.kind))) {
     await contextGeneratorByKind(kind)?.prepareNode?.({
       builderRoot: input.builderRoot,
       standardComponentsDir: standardComponentsRoot(),
       readBytes: sourceBytes,
     });
   }
-  const matrix = input.matrix as never;
   const configs = [...new Map(matrixBuildConfigs(matrix).map(c => {
     const v = canonicalBuildConfig(matrix, c);
     return [JSON.stringify(v), v] as const;
@@ -1261,7 +1255,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     list.push(make());
     return id;
   });
-  const coverage = steps.map(({ s }) => ({ stepKey: s.key, admitted: 0, unadmitted: 0 }));
+  const coverage = steps.map(({ page }) => ({ stepKey: page.id, admitted: 0, unadmitted: 0 }));
   let stateUses = 0;
   let fitRequests = 0;
   let verifiedFits = 0;
@@ -1282,127 +1276,96 @@ export async function runBackend(input: BackendInput): Promise<void> {
       return { positions, indices, bounds: [box.min.toArray(), box.max.toArray()] };
     });
   };
-  const capture = (vi: number, i: number): { scene: number[]; fit: number[] } => {
-    const scene: number[] = [], fit: number[] = [];
-    registry().forEach((entry, key) => {
-      for (const mesh of cellMeshes(entry as never, vi)) {
-        if (!mesh.visible || !mesh.parent || !mesh.geometry || !meshInBuild(key, mesh)) continue;
-        const geometry = geometryId(mesh, !!entry.smartObject);
-        const matrix4 = mesh.matrixWorld.toArray();
+  const capture = (page: BuildPage): { scene: number[]; fit: number[] } => {
+    const scene: number[] = [], fit: number[] = [], focus = page.focus();
+    MODEL_STATE.registry.forEach((entry, key) => {
+      for (const mesh of entry.meshes) {
+        if (!mesh.visible || !mesh.parent || !mesh.geometry) continue;
+        const geometry = geometryId(mesh, !!entry.smartObject), matrix4 = mesh.matrixWorld.toArray();
         stateUses++;
         const id = intern(stateMap, states, JSON.stringify([key, geometry, matrix4]), () => ({ occurrence: key, geometry, matrix: matrix4 }));
         scene.push(id);
-        if (!mesh.userData.noFrame && inVar(entry as never, vi) && inFocus(key, i)) fit.push(id);
+        if (!mesh.userData.noFrame && (!focus || focus.has(key))) fit.push(id);
       }
     });
     return { scene: uniqNum(scene), fit: uniqNum(fit) };
   };
-  const syncRegistry = (sync: (s: never) => { errors: string[] }): void => {
-    const res = sync(seq as never);
-    if (res.errors.length) throw Error(res.errors.join('; '));
-    model.registry = new Map(registry());
-    seqState.seqRev = num(seqState.seqRev) + 1;
-  };
-  const controls = st.controls as { update(): void };
-  const applyAt = (i: number, t: number): void => {
-    cursor.t = t;
-    applyConsumerState(i, t);
-    pivot.updateMatrixWorld(true);
-  };
+  const complete = (errors: readonly string[]): void => { if (errors.length) throw Error(errors.join('; ')); };
+  const controls = st.controls as { update(): void }, cell = nonNull(MODEL_STATE.cells[0] ?? null, 'model').group;
   for (const [ci, config] of configs.entries()) {
-    model.BUILD = buildSpecFromMatrix(config);
+    setModel('BUILD', buildSpecFromMatrix(config));
     syncSceneAssetSeats(config);
-    cfgState.treeCfg = config;
-    cursor.previewVariant = null;
-    Object.assign(st, { _logicalBuildPaths: null });
-    seqState.seqRev = num(seqState.seqRev) + 1;
-    const vi = playbackVariant();
-    if (vi == null) throw Error('Configuration has no playback variant');
-    cursor.previewVariant = vi;
-    if (hasSmart) syncRegistry(syncSmartObjectRegistry);
-    if (hasDuplicates) syncRegistry(syncNarrationDuplicateRegistry);
-    const rows = seq.steps as never[], stageSteps = new Map<number, number>();
-    for (const stageId of new Set(steps.map(({ s }) => String(s.stageId)))) {
-      const admitted = (seq.steps as Json[]).flatMap((row, idx) => row.stageId === stageId && stepAffectsBuildVariants(row as never, [vi]) ? [idx] : []);
-      const heads = displayedStepIndexes(rows, admitted), shown = new Set(heads);
-      for (const idx of admitted) stageSteps.set(idx, heads.indexOf(displayedIndexOf(rows, idx, head => shown.has(head))) + 1);
-    }
-    for (const [si, { s, i }] of steps.entries()) {
-      const stepCoverage = at(coverage, si);
-      if (!stepAffectsBuildVariants(s, [vi])) {
+    setConfiguration('treeCfg', config);
+    if (guide.drawn.length) complete(syncSmartObjectRegistry().errors);
+    openGuideOfBuild();
+    complete(syncCopies());
+    const open = nonNull(GUIDE_STATE.OPEN, 'guide of the build'), expected = new BuildGuide(guide, { config, has: key => isCopy(key) ? copyFits(key) : inBuild(key) });
+    for (const [si, { page: published, i }] of steps.entries()) {
+      const stepCoverage = at(coverage, si), page = open.find(published.id), step = stepOf.get(published.id), name = published.id;
+      if (!page) {
         stepCoverage.unadmitted++;
         continue;
       }
       stepCoverage.admitted++;
-      const record = nonNull(timeline.timelineRecord(seq as never, i), 'timeline record');
-      const visible = new Set(record.finish.visible);
-      const cells = buildOverrides(s.bCell as object | undefined);
-      for (const key of visible) {
-        if (!inBuild(key) || !visIn(s, visible, key, vi, cells)) continue;
-        const entry = registry().get(key);
-        if (!entry || !(cellMeshes(entry as never, vi) as unknown[]).length) throw Error('Configured visible geometry is missing at ' + String(s.key) + ': ' + key);
-      }
-      cursor.cur = i;
-      cursor.t = 0;
-      applyVariantOrient(vi);
-      pivot.updateMatrixWorld(true);
+      for (const key of expected.find(name)?.shows ?? []) if (!MODEL_STATE.registry.get(key)?.meshes.length) throw Error('Configured visible geometry is missing at ' + name + ': ' + key);
+      setCursor('cur', page.index);
+      setCursor('t', 0);
+      applyPageView();
+      const applyAt = (t: number): void => {
+        setCursor('t', t);
+        showPage(page.index, t);
+        pivot.updateMatrixWorld(true);
+      };
       const sample = (t: number) => {
-        applyAt(i, t);
-        return capture(vi, i);
+        applyAt(t);
+        return capture(page);
       };
       const samples = { start: sample(0), finish: sample(1) };
-      const fitIds = uniqNum([...samples.start.fit, ...samples.finish.fit]);
-      if (!fitIds.length) throw Error('Step ' + String(s.key) + ' aims at parts it does not show (its own aim, or the one it carries on from the step before it in its stage), so it has no picture to check. Name its aim: camera.focus, [] for all it shows.');
-      const zoom = effZoom(i, vi);
-      const margin = stepHasResolvedFaceHighlights(s, model.BUILD as never) ? STATIC_FACE_FIT_M : FIT_M;
+      const fitIds = page.focus()?.size === 0 ? [] : uniqNum([...samples.start.fit, ...samples.finish.fit]);
+      if (!fitIds.length) throw Error('Step ' + name + ' aims at parts it does not show (its own aim, or the one it carries on from the step before it in its stage), so it has no picture to check. Name its aim: camera.focus, [] for all it shows.');
+      const zoom = effZoom(page.index), margin = page.marks.some(mark => mark.faces.length) ? STATIC_FACE_FIT_M : FIT_M;
+      const native = () => nonNull(pageFraming(page.index), 'camera of the page');
       fitRequests++;
-      const frameId = intern(frameMap, frames, JSON.stringify(['step', i, vi, fitIds, zoom, margin, input.aspect]), () => {
-        const native = stepFraming(i, vi, margin);
-        camera.position.copy(native.pos);
-        target.copy(native.target);
+      const frameId = intern(frameMap, frames, JSON.stringify(['step', i, fitIds, zoom, margin, input.aspect]), () => {
+        const { pos, target: aim } = native();
+        camera.position.copy(pos);
+        target.copy(aim);
         controls.update();
         camera.updateProjectionMatrix();
-        return { target: target.toArray(), position: camera.position.toArray(), zoom, margin, aspect: camera.aspect, fov: camera.fov, near: camera.near, far: camera.far, orthographic: orthographicAt(i, vi), matrixWorld: camera.matrixWorld.toArray(), projectionMatrix: camera.projectionMatrix.toArray(), fitStates: fitIds };
+        return { target: target.toArray(), position: camera.position.toArray(), zoom, margin, aspect: camera.aspect, fov: camera.fov, near: camera.near, far: camera.far, orthographic: orthographicAt(page.index), matrixWorld: camera.matrixWorld.toArray(), projectionMatrix: camera.projectionMatrix.toArray(), fitStates: fitIds };
       });
       if (input.verifyNativeFit) {
-        const baseline = stepFraming(i, vi, margin);
-        const frame = at(frames, frameId);
+        const baseline = native(), frame = at(frames, frameId);
         const error = Math.max(baseline.target.distanceTo(new THREE.Vector3().fromArray(frame.target as number[])), baseline.pos.distanceTo(new THREE.Vector3().fromArray(frame.position as number[])));
         maxFitError = Math.max(maxFitError, error);
         verifiedFits++;
-        if (error > 1e-6) throw Error('Shared fit diverges from native fit: ' + String(s.key) + ' ' + String(error));
+        if (error > 1e-6) throw Error('Shared fit diverges from native fit: ' + name + ' ' + String(error));
       }
-      const context = new Set(timeline.timelineStepContextSmartTargets?.(seq as never, i) ?? []);
-      const moving = stepMotionInvolved(s, vi).filter(key => !context.has(key));
-      const span = compilePlaybackStep(i).motion.cells[String(vi)]?.span;
-      const sampled = new Map<number, number[]>([[0, samples.start.scene], [1, samples.finish.scene]]);
-      const groups = playbackSubstepUnits(i, vi, moving).map(u => {
-        if (span === undefined || !(span > 0) || !Number.isFinite(span) || u.win.some(v => !Number.isFinite(v)) || u.win[0] < 0 || u.win[1] < u.win[0] || u.win[1] > span) throw Error('Canonical playback motion window is invalid at ' + String(s.key));
-        const fractions = u.win.map(v => v / span);
-        const boundaries: Json = { spanMs: span, windowMs: u.win, fractions };
-        for (const [j, name] of BOUNDARIES.entries()) {
+      const still = new Set(step?.scopedOperations?.length || step?.inspection ? page.drawn.filter(({ from, to }) => from === to).map(({ key }) => key) : []);
+      const span = spanOf(page), sampled = new Map<number, number[]>([[0, samples.start.scene], [1, samples.finish.scene]]);
+      const groups = unitsOf(page, page.moving.filter(key => !still.has(key))).map(({ keys, win }) => {
+        if (!(span > 0) || !Number.isFinite(span) || win.some(v => !Number.isFinite(v)) || win[0] < 0 || win[1] < win[0] || win[1] > span) throw Error('Canonical playback motion window is invalid at ' + name);
+        const fractions = win.map(v => v / span);
+        const boundaries: Json = { spanMs: span, windowMs: win, fractions };
+        for (const [j, boundary] of BOUNDARIES.entries()) {
           const t = at(fractions, j);
-          if (t !== 0 && t !== 1) boundaries[name] = captureSceneDelta(samples.start.scene, memo(sampled, t, () => sample(t).scene));
+          if (t !== 0 && t !== 1) boundaries[boundary] = captureSceneDelta(samples.start.scene, memo(sampled, t, () => sample(t).scene));
         }
-        return { id: (u as { id?: string }).id || u.keys.join(','), name: builderCalloutName(seq as never, i, u.keys), members: u.keys, motionBoundaries: boundaries };
+        return { id: keys.join(','), name: builderCalloutName(page, keys), members: keys, motionBoundaries: boundaries };
       });
-      applyAt(i, 1);
-      const revealed = new Set([...(record.segment.bridgeBefore?.visibility?.reveal ?? []), ...(record.segment.visibility?.reveal ?? [])]);
+      applyAt(1);
       const shown = new Set([...samples.start.scene, ...samples.finish.scene].map(id => String(at(states, id).occurrence)));
-      const subjects = (record.stage.narrationDuplicates ?? []).filter(p => p.createdAtStepKey === s.key).map(p => 'tmpdup|' + p.id).filter(k => revealed.has(k) && shown.has(k)).map(k => ({ id: k, name: builderCalloutName(seq as never, i, [k]), members: [k] }));
-      const focus = resolveStepFocus(seq.steps as never, i);
-      const view = resolveStepView(seq.steps as never, i, vi);
-      const stageStep = stageSteps.get(i) ?? 0;
-      const signature = JSON.stringify([s.key, stageStep, frameId, samples.start.scene, samples.finish.scene, groups, subjects, focus, view]);
+      const subjects = guide.copies.filter(copy => copy.page === i).map(copy => 'tmpdup|' + copy.id).filter(key => shown.has(key)).map(key => ({ id: key, name: builderCalloutName(page, [key]), members: [key] }));
+      const index = seq.steps.findIndex(own => own.key === name), focus = resolveStepFocus(seq.steps, index), view = resolveStepView(seq.steps, index, '0');
+      const stageStep = open.pages.filter(own => own.stage === page.stage && own.index <= page.index && !own.follows).length;
+      const signature = JSON.stringify([name, stageStep, frameId, samples.start.scene, samples.finish.scene, groups, subjects, focus, view]);
       const found = caseMap.get(signature);
       if (found !== undefined) {
         (at(cases, found).configIds as number[]).push(ci);
         continue;
       }
-      const cell = asRecord(asList(model.cells)[vi]);
-      const views: unknown = Array.isArray(s.views) ? asList(s.views)[vi] : recordOf(s.views)?.[String(vi)];
       caseMap.set(signature, cases.length);
-      cases.push({ cadRootWorld: (cell.group as InstanceType<typeof THREE.Group>).matrixWorld.toArray(), stepKey: s.key, stageId: s.stageId, stageStep, title: s.title || '', index: i, configIds: [ci], frame: frameId, start: samples.start.scene, finish: samples.finish.scene, groups, subjects, focus, view, orientationLink: s.orientationLink || null, explicitView: views != null });
+      cases.push({ cadRootWorld: cell.matrixWorld.toArray(), stepKey: name, stageId: page.stage.id, stageStep, title: page.title, index: i, configIds: [ci], frame: frameId, start: samples.start.scene, finish: samples.finish.scene, groups, subjects, focus, view, orientationLink: step?.orientationLink ?? null, explicitView: step?.views?.['0'] != null });
     }
   }
   writeSceneTransport(input.output, input.outputCap ?? fullOutputCap(null), { schemaVersion: 2, geometrySha256, dataSources, generatedMembers, inventory, geometries, states, frames, cases, configs, coverage, statistics: { geometryLoads: 1, uniqueGeometries: geometries.length, occurrenceStateUses: stateUses, uniqueOccurrenceStates: states.length, fitRequests, uniqueFits: frames.length, uniqueCases: cases.length, verifiedFits, maxFitError, seconds: (performance.now() - started) / 1000 }, warnings: [], nodeVersion: process.version });

@@ -52,3 +52,19 @@ test('a borrowed move of a part fitted short leaves its later installation as it
   assert.deepEqual(moved.problems, [], 'the borrowed move adds no MIXED_POSE to the installation');
   assert.deepEqual(moved.ops, control.ops, 'and the installation plays exactly what it plays without it');
 });
+
+test('a borrowed move reads the earlier joins of its own build', () => {
+  const p = design('bench-builds', { body: box([0, 0, 0], [10, 10, 10]), cap: box([0, 0, 11], [10, 10, 12]), cover: box([0, 0, 12], [10, 10, 20]) }), covered = p.samples[0];
+  assert.ok(covered);
+  const open: Sample = { ...covered, key: 'two', label: 'two', code: 'two', evaluation: 'two', seatsHash: 'two', occIds: new Set(['body', 'cap']) };
+  const g = graph(p.dataset, [
+    { id: 'fit', base: { part: { occ: ['body', 'cover'] } }, inputs: [{ part: { occ: ['cap'] }, how: { kind: 'place', dir: '+z', distance: 30 } }] },
+    { id: 'scene', verb: 'inspect', parts: [{ occ: ['body', 'cap'] }], walk: { after: 'fit' } },
+    { id: 'slide', verb: 'actuate', base: { result: 'scene' }, parts: [{ occ: ['body'] }], motion: { kind: 'translate', dir: '+x', distance: 10 }, returns: false },
+  ]);
+  for (const samples of [[open, covered], [covered, open]]) {
+    const left = (sample: Sample): string[] => buildModel(p, g, samples).samples.find(sm => sm.sample === sample)?.problems.filter(x => x.code === 'PARTIAL_MOVER').map(x => x.join ?? '') ?? [];
+    assert.deepEqual(left(open), ['slide'], 'the cap was joined onto the body it leaves');
+    assert.deepEqual(left(covered), [], 'the cap was joined onto the cover');
+  }
+});

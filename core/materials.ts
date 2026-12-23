@@ -2,9 +2,8 @@ import { ST } from './state.js';
 import { MODEL_STATE } from './state-model.js';
 import { slotOf } from './member-slots.js';
 import { authoredAppearanceForKeySlot, reapplyLookMaterials, writeBucketValues } from './appearance.js';
-import { partMaterial } from './instance.js';
 import { displayMaterialName, legacyMaterialSigs, materialSigFromName } from './material-identity.js';
-import { clone, partTypeName } from './util.js';
+import { clone } from './util.js';
 import * as THREE from 'three';
 
 export interface MaterialValues {
@@ -18,7 +17,6 @@ export interface MaterialBucket {
   def: MaterialValues;
   cur: MaterialValues;
   mats: THREE.MeshStandardMaterial[];
-  parts: Map<string, number>;
   keys: Set<string>;
   label: string;
   legacySigs: Set<string>;
@@ -34,21 +32,7 @@ function bucketLabel(b: MaterialBucket) {
     const top = [...b.materialNames.entries()].sort((a, b) => b[1] - a[1])[0];
     return top?.[0] || displayMaterialName(b.sig.slice(2));
   }
-  const tally = new Map<string, number>();
-  b.parts.forEach((c, t) => {
-    const m = partMaterial(t);
-    if (m) tally.set(m, (tally.get(m) || 0) + c);
-  });
-  let best: string | null = null, bc = -1;
-  tally.forEach((c, m) => {
-    if (c > bc) {
-      bc = c;
-      best = m;
-    }
-  });
   const [r = NaN, g = NaN, bl = NaN] = b.def.color, L = (Math.max(r, g, bl) + Math.min(r, g, bl)) / 2;
-  if (best === 'Printed') return L < 0.20 ? 'Aluminum black anodized' : 'Aluminum bead-blasted';
-  if (best) return best;
   return (r - bl) > 0.10 && r >= g && g >= bl ? 'Brass' : L > 0.55 ? 'Aluminum bead-blasted' : 'Steel satin';
 }
 
@@ -85,7 +69,7 @@ export function collectMaterials() {
     let b = by.get(sig);
     if (!b) {
       const def: MaterialValues = { color: [c.r, c.g, c.b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 };
-      b = { sig, def, cur: clone(def), mats: [], parts: new Map(), keys: new Set(), label: '', legacySigs: new Set(), sourceSigs: new Set(), materialNames: new Map() };
+      b = { sig, def, cur: clone(def), mats: [], keys: new Set(), label: '', legacySigs: new Set(), sourceSigs: new Set(), materialNames: new Map() };
       by.set(sig, b);
       MODEL_STATE.matBuckets.push(b);
     }
@@ -96,11 +80,7 @@ export function collectMaterials() {
       if (dn) b.materialNames.set(dn, (b.materialNames.get(dn) || 0) + 1);
     }
     b.mats.push(m);
-    if (pk) {
-      b.keys.add(pk);
-      const n = partTypeName(pk);
-      b.parts.set(n, (b.parts.get(n) || 0) + 1);
-    }
+    if (pk) b.keys.add(pk);
   });
   const sum = (c: number[]) => (c[0] ?? NaN) + (c[1] ?? NaN) + (c[2] ?? NaN);
   MODEL_STATE.matBuckets.sort((a, b) => sum(b.def.color) - sum(a.def.color));
@@ -128,21 +108,17 @@ export function joinOrCollectMaterials(roots: THREE.Object3D[]) {
   });
 }
 
-export function joinSourceMaterialBuckets(pairs: [THREE.Material, THREE.Material][]) {
-  if (!Array.isArray(MODEL_STATE.matBuckets)) return;
-  for (const [source, copy] of pairs) for (const b of MODEL_STATE.matBuckets) {
-    const m = copy as THREE.MeshStandardMaterial;
-    if (!b.mats.includes(source as THREE.MeshStandardMaterial)) continue;
-    if (!b.mats.includes(m)) b.mats.push(m);
-    writeBucketValues(b, m);
+export function joinSourceMaterialBuckets(pairs: readonly (readonly [source: THREE.Material, copy: THREE.Material])[]) {
+  const copies = new Map<THREE.Material, THREE.MeshStandardMaterial[]>();
+  for (const [source, copy] of pairs) copies.set(source, [...copies.get(source) ?? [], copy as THREE.MeshStandardMaterial]);
+  if (copies.size) for (const b of MODEL_STATE.matBuckets ?? []) for (const copy of b.mats.flatMap(m => copies.get(m) ?? [])) {
+    b.mats.push(copy);
+    writeBucketValues(b, copy);
   }
 }
 
-export function leaveMaterialBuckets(root: THREE.Object3D) {
+export function leaveMaterialBuckets(roots: readonly THREE.Object3D[]) {
   const leaving = new Set<THREE.Material>();
-  forEachMeshMaterial(root, m => leaving.add(m));
-  if (!leaving.size || !Array.isArray(MODEL_STATE.matBuckets)) return;
-  MODEL_STATE.matBuckets.forEach(b => {
-    if (b.mats.some(m => leaving.has(m))) b.mats = b.mats.filter(m => !leaving.has(m));
-  });
+  for (const root of roots) forEachMeshMaterial(root, m => leaving.add(m));
+  if (leaving.size) for (const b of MODEL_STATE.matBuckets ?? []) b.mats = b.mats.filter(m => !leaving.has(m));
 }

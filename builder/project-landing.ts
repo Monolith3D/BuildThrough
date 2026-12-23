@@ -9,7 +9,7 @@ import { copyText, loadBuilderCopy } from '../core/builder-copy.js';
 import { fetchData } from '../core/data-transport.js';
 import { isProjectEnabled } from '../core/project-availability.js';
 import { guidedSetupEnabled } from '../core/deploy-flags.js';
-import { isPhaseSurfaceOffered, phaseNarration, projectJourney, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { isPhaseSurfaceOffered, phaseNarration, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { setCrumbs, setJourney, setPageIntro } from '../core/primitives.js';
 import { safeProjectsHomeAddress } from '../core/projects-home.js';
 import { CONFIGURE_START_NOTE, configureTile } from './configure-tile.js';
@@ -45,7 +45,7 @@ export function renderProjectLanding(project: string, onConfigure: () => void, o
   const phase = projectSurfacePhase('builder.configure') || projectSurfacePhase('builder.guide');
   setPageIntro('buildHd', phase, phaseNarration(phase).intro || copyText('builder.page.configure', 'intro', 'Start by configuring your build. Your choices generate the stages, the files and the BOM.'));
   setCrumbs('buildHd', [{ label: 'All projects', onClick: onProjects, href: safeProjectsHomeAddress() }, ...projectCrumbs(project, must(PROJECTS[project], 'project ' + project).label)]);
-  setJourney(phase, projectJourney({ surfaceIds: ['builder.configure'] }));
+  setJourney(phase);
   const entry = Object.assign(document.createElement('div'), { className: 'buildentry' });
   const tile = configureTile({ title: copyText('builder.tile.configure', 'title', 'Configure your build'), meta: copyText('builder.tile.configure', 'note', CONFIGURE_START_NOTE), action: 'Configure', onOpen: onConfigure });
   tile.classList.add('entry-lead');

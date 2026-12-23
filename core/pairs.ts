@@ -27,11 +27,18 @@ interface PairRow {
   reason?: string;
   replaces?: boolean;
 }
+export interface AssembleContext {
+  project: string;
+  partner: string;
+  shown?: string[];
+  alone?: string;
+}
 export interface PairMatrix {
   projects: [string, string];
   rows: PairRow[];
   sizes?: { dim: string; min: number; max: number; step?: number; snap?: boolean; when?: When }[];
   align?: Alignment[];
+  assemble?: AssembleContext[];
 }
 export const matches = (when: When | undefined, cfg: BuildConfig) =>
   Object.entries(when ?? {}).every(([axis, codes]) => codes.includes(cfg[axis] ?? ''));

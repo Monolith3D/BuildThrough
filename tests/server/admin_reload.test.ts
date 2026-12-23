@@ -51,7 +51,7 @@ test('a reload swaps the app, carries its state and says serve.ts did not reload
   assert.ok(report.ok, JSON.stringify(report));
   assert.notEqual(host.app, first);
   assert.ok(report.reloaded.includes('server/studio_app.ts'));
-  assert.ok(report.reloaded.includes('server/studio_configure.ts'));
+  assert.ok(report.reloaded.includes('server/published_guide.ts'));
   assert.ok(!report.reloaded.includes('serve.ts'));
   assert.deepEqual(report.failed, []);
   assert.ok(report.dataRootRebound);
@@ -87,13 +87,13 @@ test('an app copy that fails to import is a failure, not a crash', async () => {
   assert.equal(host.app, live);
 });
 
-test('repeated reloads forget previous app graph records so loadedByTag does not grow', async () => {
+test('repeated reloads forget previous app graph records so filesOf does not grow', async () => {
   await loadApp();
   const report1 = await reloadApp();
   assert.ok(report1.ok);
   const report2 = await reloadApp();
   assert.ok(report2.ok);
-  const appGraphs = [...(globalThis.__builderShared?.loadedByTag.keys() ?? [])]
-    .filter(key => /^app\.\d+$/.test(key));
+  const appGraphs = [...(globalThis.__builderModules?.filesOf.keys() ?? [])]
+    .filter(key => /^\d+$/.test(key));
   assert.equal(appGraphs.length, 1, `expected 1 active app graph after reloads, found ${JSON.stringify(appGraphs)}`);
 });

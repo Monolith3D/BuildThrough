@@ -4,13 +4,12 @@ import { setConfiguration } from './state-configuration.js';
 import { setBuilderDocs } from './state-builder-docs.js';
 import { setAuthored } from './state-authored.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
-import { SEQUENCE_STATE, setSequence } from './state-sequence.js';
+import { setGuide } from './state-guide.js';
+import { listGuide } from './state-doubles.support.ts';
 import { setModel } from './state-model.js';
 import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, compositionBomRows, compositionCategoryOrder, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { at, must } from './checked.js';
-// The loaded sequence, read where the test expects it present (the owner types it nullable).
-const loadedSeq=()=>must(SEQUENCE_STATE.SEQ,'the loaded sequence');
 
 // What pipeline/bom_items.ts actually writes: a BomDocument whose rows carry
 // `kind` and whose rules block carries the ignore/alias record.
@@ -88,7 +87,7 @@ test('BOM rows for occurrences',()=>{
   );
 });
 
-test('configured BOM, bomExclude and assembly files',()=>{
+test('configured BOM, unlisted parts and assembly files',()=>{
   // The same document the reimport check below hands to matrix-seed, so it is
   // typed as that module declares it.
   const sizeMatrix: import('./matrix-seed.js').SeedMatrixDocument={version:1,sections:[],axes:[{id:'size',values:[{code:'small'},{code:'large'}]}],rows:[
@@ -104,14 +103,12 @@ test('configured BOM, bomExclude and assembly files',()=>{
 
   assert.deepEqual(currentBomRows().map(row=>[row.name,row.quantity]),[['Bracket',2]]);
 
-  // bomExclude: a flagged group keeps every member occurrence out of the
-  // configured BOM (the Supplementary dialog's BOM checkbox), and clearing
-  // the flag restores them - negative control both ways.
-  setSequence('SEQ', {steps:[],groups:[{id:'grp_bom_hidden',name:'Hidden from BOM',parent:null,members:['occ|occ_a2'],bomExclude:true}],roleGroup:{}});
-  assert.deepEqual(currentBomRows().map(row=>[row.name,row.quantity]),[['Bracket',1]],'a bomExclude group member leaves the configured BOM');
-  at(loadedSeq().groups,0).bomExclude=false;
-  assert.deepEqual(currentBomRows().map(row=>[row.name,row.quantity]),[['Bracket',2]],'clearing bomExclude restores the member');
-  Reflect.deleteProperty(SEQUENCE_STATE,'SEQ');
+  // A part the guide keeps out of the parts list is not counted, and is again once the guide lists it.
+  setGuide('GUIDE', listGuide({unlisted:['occ|occ_a2']}));
+  assert.deepEqual(currentBomRows().map(row=>[row.name,row.quantity]),[['Bracket',1]],'an unlisted part leaves the configured BOM');
+  setGuide('GUIDE', listGuide({}));
+  assert.deepEqual(currentBomRows().map(row=>[row.name,row.quantity]),[['Bracket',2]],'a listed part is counted');
+  setGuide('GUIDE', null);
   assert.equal(bomNativeIssue(),null);
   assert.deepEqual(allFileParts().map(row=>row.url),['https://github.com/example/project/blob/main/bracket.stl']);
   assert.match(bomCsv(),/Printed bracket|bracket\.stl/);
@@ -142,7 +139,7 @@ test('configured BOM, bomExclude and assembly files',()=>{
 test('native BOM issues',()=>{
   setMatrix('MAT', null);
   // A whole BuildSpec: `vkeys` is the legacy selector census this case turns on.
-  setModel('BUILD', {config:{},variants:new Set<number>(),vars:new Set<number>(),rows:[],vkeys:['legacy-a']});
+  setModel('BUILD', {config:{},rows:[]});
   // TYPE GAP (not a fixture defect): schema-1 rows carry `selectors`, which
   // `BomItem` does not declare.
   const legacySelectorRows: Array<import('./bom.js').BomItem & { selectors?: string[]; }>=[

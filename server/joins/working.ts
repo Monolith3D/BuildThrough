@@ -4,6 +4,7 @@ import { add, invertRigid, len, mul, sub, transformBox, transformDir, transformP
 import type { SampleModel } from './resolve.ts';
 import type { Beat, Operation, Pose } from './operations.ts';
 import { PartSet } from './part_set.ts';
+import { into } from './util.ts';
 
 export const HALF_TURN_RAD = Math.PI - 1e-2;
 export interface FrameRotation {
@@ -97,7 +98,8 @@ export function nonIdentityRotations(map: ReadonlyMap<string, FrameRotation> | u
   let out = nonIdentityMemo.get(map);
   if (!out) {
     out = new Map<string, FrameRotation>();
-    for (const [p, r] of map) if (r.matrix !== IDENTITY && !isIdentityMatrix(r.matrix)) out.set(p, r);
+    const found = out;
+    map.forEach((r, p) => { if (r.matrix !== IDENTITY && !isIdentityMatrix(r.matrix)) found.set(p, r); });
     nonIdentityMemo.set(map, out);
   }
   return out;
@@ -145,15 +147,21 @@ export function applyWorkingFrameTracks(tracks: FrameTrack[], sm: SampleModel, j
     set: (p: string, r: FrameRotation): void => { turned.set(p, r); },
     delete: (p: string): void => { turned.set(p, undefined); },
   };
-  const active = new Map<string, { op: Operation; from: Pose; to: Pose }>(), seen = new Set<string>();
+  type Active = { op: Operation; from: Pose; to: Pose };
+  const active = new Map<string, Active>(), seen = new Set<string>(), still = {}, poses = new Map<Pose, Map<FrameRotation | undefined, FrameRotation | undefined>>();
+  const at = (op: Operation, p: string, to: Pose): FrameRotation | undefined => {
+    const base = op.rotations?.get(p), known = into(poses, to, () => new Map());
+    if (!known.has(base)) known.set(base, rotationAt(op, p, to));
+    return known.get(base);
+  };
   for (let b = 0; b <= index; b++) for (const move of beats[b]?.moves ?? []) for (const op of move.ops) {
-    const ph = op.phases[move.phase];
+    const ph = op.phases[move.phase], act = ph && { op, from: ph.from, to: ph.to };
     for (const p of op.movers) {
       seen.add(p);
-      if (!ph) continue;
-      const r = rotationAt(op, p, ph.to);
+      if (!act) continue;
+      const r = at(op, p, act.to);
       if (r) rotations.set(p, r); else rotations.delete(p);
-      if (b === index) active.set(p, { op, from: ph.from, to: ph.to });
+      if (b === index) active.set(p, act);
     }
   }
   const waiting = new Map<string, { r: FrameRotation; at: Vec3 }>();
@@ -163,7 +171,7 @@ export function applyWorkingFrameTracks(tracks: FrameTrack[], sm: SampleModel, j
     for (const p of op.movers) {
       if (seen.has(p)) continue;
       seen.add(p);
-      const r = rotationAt(op, p, ph.from);
+      const r = at(op, p, ph.from);
       if (r) waiting.set(p, { r, at: ph.from.offset });
     }
   }
@@ -183,29 +191,33 @@ export function applyWorkingFrameTracks(tracks: FrameTrack[], sm: SampleModel, j
   addRotated(rotatedTargets);
   if (tracks.length) addRotated(rotating(tracks));
   if (!matched.size) return;
+  const shapeOf = (p: string, a: Active | undefined, base: FrameRotation | undefined, held: FrameRotation | undefined, known: FrameRotation) => {
+    const r0 = a ? at(a.op, p, a.from) : held, r1 = a ? at(a.op, p, a.to) : held;
+    const pivot = a?.op.hinge && base ? transformPoint(invertRigid(base.matrix), a.op.hinge.origin) : known.pivot;
+    const part = a?.op.hinge?.part ?? known.part, seat = sm.sample.seat(part);
+    const mid = a?.op.hinge && Math.abs(a.to.angle - a.from.angle) >= HALF_TURN_RAD ? matrixQuaternion(rotationAt(a.op, p, { offset: a.from.offset, angle: (a.from.angle + a.to.angle) / 2 })?.matrix ?? IDENTITY) : undefined;
+    return {
+      correction: sub(transformPoint(r0?.matrix ?? IDENTITY, pivot), pivot),
+      turn: { from: matrixQuaternion(r0?.matrix ?? IDENTITY), to: matrixQuaternion(r1?.matrix ?? IDENTITY), mid, pivot, pivotFrame: { target: 'occ|' + part, point: seat ? transformPoint(invertRigid(seat.world), pivot) : pivot } },
+    };
+  };
+  const shapes = new Map<object, Map<FrameRotation, Map<FrameRotation | undefined, ReturnType<typeof shapeOf>>>>();
   for (const p of matched) {
     const a = active.get(p);
     const base = a?.op.rotations?.get(p);
     const held = waiting.get(p)?.r ?? rotations.get(p);
     const known = base ?? held ?? before?.get(p);
     if (!known) continue;
-    const r0 = a ? rotationAt(a.op, p, a.from) : held;
-    const r1 = a ? rotationAt(a.op, p, a.to) : held;
     const target = 'occ|' + p;
-    if (!a && sameRotation(r0, undefined) && !rotatedTargets?.has(target) && !rotating(tracks).has(target)) continue;
-    const pivot = a?.op.hinge && base ? transformPoint(invertRigid(base.matrix), a.op.hinge.origin) : known.pivot;
-    const correction = sub(transformPoint(r0?.matrix ?? IDENTITY, pivot), pivot);
+    if (!a && sameRotation(held, undefined) && !rotatedTargets?.has(target) && !rotating(tracks).has(target)) continue;
+    const { correction, turn } = into(into(into(shapes, a ?? still, () => new Map()), known, () => new Map()), a ? base : held, () => shapeOf(p, a, base, held, known));
     const old = own(target, 'rotation');
-    const part = a?.op.hinge?.part ?? known.part;
-    const seat = sm.sample.seat(part);
-    const local = seat ? transformPoint(invertRigid(seat.world), pivot) : pivot;
-    const mid = a?.op.hinge && Math.abs(a.to.angle - a.from.angle) >= HALF_TURN_RAD ? matrixQuaternion(rotationAt(a.op, p, { offset: a.from.offset, angle: (a.from.angle + a.to.angle) / 2 })?.matrix ?? IDENTITY) : undefined;
-    const values = { from: matrixQuaternion(r0?.matrix ?? IDENTITY), to: matrixQuaternion(r1?.matrix ?? IDENTITY), ...(mid ? { mid } : {}), pivot: [...pivot], pivotFrame: { target: 'occ|' + part, point: [...local] } };
+    const values = { from: [...turn.from], to: [...turn.to], ...(turn.mid ? { mid: [...turn.mid] } : {}), pivot: [...turn.pivot], pivotFrame: { target: turn.pivotFrame.target, point: [...turn.pivotFrame.point] } };
     const moved = own(target, 'translation') as (FrameTrack & { xf?: string; set?: string; slot?: number }) | undefined;
     const bundle = moved ? { ...(moved.xf ? { xf: moved.xf } : {}), ...(moved.set ? { set: moved.set } : {}), ...(moved.slot !== undefined ? { slot: moved.slot } : {}) } : {};
     if (old) {
       Object.assign(old, values, bundle);
-      if (!mid) delete old.mid;
+      if (!turn.mid) delete old.mid;
     }
     else tracks.push({ id: 'r_' + beatKey + '_' + p, target, channel: 'rotation', startMs: 0, durationMs: ms, ...values, ...bundle });
     if (len(correction) > 1e-9) {

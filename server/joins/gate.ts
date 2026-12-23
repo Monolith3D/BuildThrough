@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { type BuildConfig, type BuildMatrix, buildOverrideTokenMatches, selectBuildOverrideToken } from '../../core/build-lanes.js';
-import { setEntryAtoms } from '../../core/carts.js';
+import { setEntryAtoms } from '../sequence/carts.ts';
 import { type GizmoFace, type Quat, GIZMO_FACES, coverViewName, gizmoViewName, viewLevel, viewTurn } from '../../core/gizmo-views.ts';
-import { type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep, type TimelineTrack, groupMemberIndex, narrationDuplicatePattern, sampleTimelineState, segmentSetMembers, timelineRecordTracks, visitTimelineStages } from '../../core/stage-timeline.js';
+import { type TimelineRecord, type TimelineSequence, type TimelineState, type TimelineStep, type TimelineTrack, groupMemberIndex, narrationDuplicatePattern, sampleTimelineState, segmentSetMembers, timelineRecordTracks, visitTimelineStages } from '../sequence/stage-timeline.ts';
 import { isContextGeneratorKind } from '../../core/project-plugins.js';
-import type { CameraView } from '../../core/view-link.js';
+import type { CameraView } from '../sequence/view-link.ts';
 import { at, must } from '../checked.ts';
 import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
 import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
@@ -30,7 +30,7 @@ import { Snapshot } from './timeline.ts';
 import { addTo, errMsg, into, looseFastener, memoWeak, pushTo, sha256 } from './util.ts';
 import { resolveMechanics } from './vars.ts';
 import type { Vec3 } from './vec.ts';
-const { resolveCoverView, resolveStepFocus, resolveStepViewDetails } = await import('../../core/view-link.js');
+const { resolveCoverView, resolveStepFocus, resolveStepViewDetails } = await import('../sequence/view-link.ts');
 
 interface GuideDocument {
   format: string;
@@ -111,7 +111,7 @@ interface GateContext extends GateScope {
   dupIndex?: Map<string, DupMatch>;
   admitted?: { known: Set<string>; samples: Map<string, Set<string>> }
 }
-const keyOf = (s: TimelineStep): string => String(s.key ?? s.id ?? s._k ?? '');
+const keyOf = (s: TimelineStep): string => String(s.key ?? s.id ?? '');
 const occ = (s: string): string => s.startsWith('occ|') ? s : `occ|${s}`;
 const bare = (s: string): string => s.startsWith('occ|') ? s.slice(4) : s;
 const near = (a: number[], b: number[], tol = 0.001): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - (b[i] ?? Infinity)) <= tol);

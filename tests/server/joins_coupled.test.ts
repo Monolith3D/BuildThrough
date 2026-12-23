@@ -1,3 +1,4 @@
+import { openGuide } from './opened_guide.support.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -92,7 +93,7 @@ test('a coupled rock is one turn that translates, from the tilted approach start
     const played = { kind: turn.kind, from: { offset: [0, 0, 40] as Vec3, angle: turn.from.angle }, to: { offset: [0, 0, 0] as Vec3, angle: 0 } };
     for (const piece of checked) for (const end of [piece.from, piece.to]) {
       const f = 1 - end.angle / turn.from.angle;
-      near(end.offset, playedPose(played, f, false).offset, 1e-9, 'checked offset');
+      near(end.offset, playedPose(played, f, null).offset, 1e-9, 'checked offset');
     }
     assert.deepEqual(checked.map(p => p.permits.seat), checked.map((_p, k) => k === 0));
   }
@@ -127,13 +128,12 @@ const corners = (b: Box): Vec3[] => Array.from({ length: 8 }, (_, k) => [k & 1 ?
 test('the hydrated Builder plays the checked coupled pose at every fraction of its one beat', async () => {
   globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location;
   globalThis.window = {} as Window & typeof globalThis;
-  const { hydrateTimelineRuntime, sampleTimelineState } = await import('../../core/stage-timeline.js');
+  const { sampleTimelineState } = await import('../../server/sequence/stage-timeline.ts');
   for (const [i, clip] of clips.entries()) {
     const { op, model } = operation(clip, item(cases, i));
     const compiled = compileGraph(model);
     assert.deepEqual(compiled.errors, []);
     const sequence = compiled.doc['seq'] as Parameters<typeof sampleTimelineState>[0];
-    hydrateTimelineRuntime(sequence);
     const steps = required(sequence.steps), index = steps.findIndex(s => s.key === 'js_fit');
     assert.ok(index >= 0);
     // One beat: the translation and the turn start together and last the beat.
@@ -223,26 +223,26 @@ test('the swept box of a coupled turn follows its translation across the axis, w
   assert.equal(answer.status, 'collision', JSON.stringify(answer));
 });
 
-test('a coupled turn never asks the fixed-axis native advance, and is still swept to its end', async () => {
-  const far: Box = { min: [30, 30, 30], max: [31, 31, 31] };
+test('a coupled turn tells the native advance how far it travels, and is swept to its end without it', async () => {
   // Just outside the mover's circle where the turn ends: clear by 0.4 mm, so it is approached a step at a time.
   const spec = coupledSpec([10, 0, 0], { min: [0, 10.5, 0], max: [1, 11, 30] }, coupledPhase([0, 0, 10], Math.PI / 2));
-  const advance = async (): Promise<never> => { throw new Error('asked the fixed-axis advance'); };
-  const probe: Probe = { ...boxProbe(spec), advance };
-  const answer = await testing.sweepWith(spec, probe);
+  assert.equal((await testing.sweepWith(spec, boxProbe(spec))).status, 'clear');
+  const asked: unknown[] = [];
+  const advance: NonNullable<Probe['advance']> = async (_from, _to, _pairs, _starts, _continues, turn) => {
+    asked.push(turn);
+    return { events: new Map([['nut|rail', { kind: 'apart' as const, at: 1 }]]), calls: 1 };
+  };
+  const answer = await testing.sweepWith(spec, { ...boxProbe(spec), advance });
   assert.equal(answer.status, 'clear', JSON.stringify(answer));
-  assert.equal((await testing.sweepWith({ ...spec, box: id => id === 'nut' ? required(spec.box('nut')) : far }, probe)).status, 'clear');
-  // The same probe is asked for a turn in place, which the native advance does sweep.
-  const inPlace = { ...spec, phases: [coupledPhase([0, 0, 0], Math.PI / 2)] };
-  await assert.rejects(testing.sweepWith(inPlace, { ...boxProbe(inPlace), advance }), /fixed-axis advance/);
+  assert.deepEqual(asked, [{ axis: [0, 0, 1], origin: [0, 0, 0], angle: Math.PI / 2, travel: [0, 0, 10] }]);
 });
 
 test('with a turned working frame and the scene pivot resolver, every part corner plays where it is checked', async () => {
   globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as Location;
   globalThis.window = {} as Window & typeof globalThis;
   const { setModel } = await import('../../core/state-model.js');
-  await import('../../core/parametric-scene.js');
-  const { hydrateTimelineRuntime, sampleTimelineState } = await import('../../core/stage-timeline.js');
+  const { sizedSpot: spot } = await import('../../core/parametric-scene.js');
+  const { placeAt } = await import('../../core/motion.ts');
   // The scene resolves each track's relative pivot from the registry, as the Builder does.
   setModel('registry', new Map([...sample.occIds].map(id => {
     const world = required(sample.seat(id)).world;
@@ -263,14 +263,11 @@ test('with a turned working frame and the scene pivot resolver, every part corne
     assert.notDeepEqual(base, IDENTITY);
     const compiled = compileGraph(model);
     assert.deepEqual(compiled.errors, []);
-    const sequence = compiled.doc['seq'] as Parameters<typeof sampleTimelineState>[0];
-    hydrateTimelineRuntime(sequence);
+    const open = openGuide(compiled.doc['seq'], { spot });
     for (const [k, phase] of op.phases.entries()) {
-      const index = required(sequence.steps).findIndex(st => st.key === (k ? `js_fit_b${k + 1}` : 'js_fit'));
-      assert.ok(index >= 0);
+      const page = required(open.find(k ? `js_fit_b${k + 1}` : 'js_fit'));
       for (const f of [0, 0.25, 0.5, 0.75, 1]) {
-        const played = sampleTimelineState(sequence, index, f * 500), pose = phasePose(phase, f);
-        const q = required(played.rotation['occ|' + clip]), pivot = required(played.rotationPivot['occ|' + clip]) as Vec3, offset = required(played.pose['occ|' + clip]) as Vec3;
+        const { at: offset, turn, about: pivot } = placeAt(page, 'occ|' + clip, f * 500), q = required(turn), pose = phasePose(phase, f);
         const turned = turnMatrix(hinge.axis, hinge.origin, pose.angle);
         for (const corner of corners(required(sample.seat(clip)).box)) {
           const checked = transformPoint(turned, transformPoint(base, corner));

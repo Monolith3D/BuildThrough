@@ -10,7 +10,7 @@
 // fixture handed to a typed export is checked against that export's type, so an
 // incomplete fixture fails here instead of quietly taking a different branch in
 // the test. A stand-in that is partial on purpose says so where it is built
-// (core/state-doubles.support.ts, core/timeline-fixtures.support.ts). A value a
+// (core/state-doubles.support.ts, core/guide.support.ts). A value a
 // test expects to exist is read through core/checked.ts (browser-side tests) or
 // server/checked.ts (Node-side tests), so a missing one fails with its name.
 //

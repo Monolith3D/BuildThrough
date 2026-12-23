@@ -2,6 +2,7 @@
 // scratch store, the compiler's fix and the sequence write gate's rule that refuses it. No CAD worker is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_playback2.test.ts
+import { presentOf, type Operation } from '../../server/joins/operations.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -94,9 +95,9 @@ test('S4: configured carrier slots and an ordinary input share one authored teac
   assert.deepEqual(segment.visibility,{reveal:[],hide:[]});
   assert.equal(new Set(segment.tracks.map((t:Json)=>t.xf)).size,1);
   for(const sample of model.samples) {
-    const ops=sample.operations.get('load');
+    const ops=sample.operations.get('load') as Operation[];
     assert.equal(ops.length,3,sample.sample.code);
-    assert.ok(ops[0].present.includes(ops[2].movers[0]),'proof includes the later ordinary input while the magazine loads');
+    assert.ok(presentOf(ops[0] as Operation).includes(ops[2]?.movers[0] ?? ''),'proof includes the later ordinary input while the magazine loads');
     assert.ok(ops.every((op:Json)=>segment.bridgeBefore.visibility.reveal.includes('occ|'+op.movers[0])),'the whole selected working set is introduced before motion');
   }
 });
@@ -120,7 +121,7 @@ test('S6: a continuous operation keys its complete subject once, followers inher
   const [a, b] = built.doc.seq.steps;
   assert.equal(Object.hasOwn(b, 'focus'), false, 'a follower has no new framing boundary');
   assert.equal(Object.hasOwn(b, 'views'), false, 'a follower holds the head orientation');
-  const { resolveStepFocus } = await import('../../core/view-link.ts');
+  const { resolveStepFocus } = await import('../../server/sequence/view-link.ts');
   assert.deepEqual(resolveStepFocus(built.doc.seq.steps, 1), a.focus);
   const segments = built.doc.seq.stageTimelines[a.stageId].segments;
   assert.deepEqual(segments[1].focusEffective, a.focus, 'validators see the resolved focus without an authored key');
@@ -288,7 +289,7 @@ test('the written Builder sequence carries the graph revision it was written fro
   assert.equal(rewritten['sequenceRev'], rev);
   // The Builder's own document rules take it.
   const { pathToFileURL } = await import('node:url');
-  const storage = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../core/sequence-storage.js')).href) as { sequenceDocProblems: (d: unknown) => unknown };
+  const storage = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../server/sequence/validate.ts')).href) as { sequenceDocProblems: (d: unknown) => unknown };
   const problems = storage.sequenceDocProblems(first);
   assert.deepEqual(Array.isArray(problems) ? problems : (problems as Json)['problems'] ?? [], []);
 });

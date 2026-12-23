@@ -8,8 +8,8 @@ import {buildModel} from '../../server/joins/resolve.ts';
 import {compileGraph} from '../../server/joins/compile.ts';
 import {checkOffsets,checkTiming,gateContext} from '../../server/joins/gate.ts';
 import {checkInvariants} from '../../server/joins/invariants.ts';
-import {sampleTimelineState} from '../../core/stage-timeline.js';
-import type {TimelineSequence,TimelineTrack} from '../../core/stage-timeline.js';
+import {sampleTimelineState} from '../../server/sequence/stage-timeline.ts';
+import type {TimelineSequence,TimelineTrack} from '../../server/sequence/stage-timeline.ts';
 
 function fixture(concurrent=true){
   const points:{id:string;at:Vec3}[]=[{id:'frame',at:[0,0,-10]},{id:'body',at:[0,0,10]},{id:'pin',at:[0,0,20]},{id:'bolt1',at:[30,0,5]},{id:'bolt2',at:[-30,0,5]}];

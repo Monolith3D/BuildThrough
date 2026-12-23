@@ -5,8 +5,6 @@
 // Run: node core/stage-release.test.ts from the Builder root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { StepAdmissionInput } from './step-admission.js';
-import type { TimelineStep } from './stage-timeline.js';
 
 globalThis.location=({hostname:'build.example.org',search:'',pathname:'/builder'}) as unknown as Location;
 const store: Record<string,string>={};
@@ -18,11 +16,11 @@ globalThis.localStorage=({
 globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({ok:false})})) as unknown as typeof globalThis.fetch;
 
 const { setSettings }=await import('./state-settings.js');
+const { setModel }=await import('./state-model.js');
+const { partialBuild, registryEntries }=await import('./state-doubles.support.ts');
+const { guideOf, openTestGuide }=await import('./guide.support.ts');
 const { normalizeBuilderSettingsDoc }=await import('./builder-settings.js');
-const { currentStageReleaseView, isStageReleased, stageReleaseView, unreleasedStageGates }=await import('./stage-release.js');
-
-const input=(target: string): StepAdmissionInput=>({motionTargets:[target],workTargets:[target],introductionTargets:[],firstVisible:[],faceHighlights:[],scopedOperations:[]});
-const step=(key: string, stageId: string)=>({key, stageId}) as TimelineStep;
+const { currentStageReleaseView, isStageReleased, stageReleaseView, unreleasedParts }=await import('./stage-release.js');
 
 test('the release switch reads real entries only', ()=>{
   const reloaded=normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null,
@@ -32,27 +30,35 @@ test('the release switch reads real entries only', ()=>{
   assert.equal(isStageReleased('beta','a', reloaded), false, 'one project at a time');
 });
 
-test('the pure rule: released stages stay, unreleased and changed ones are hidden, one coming soon', ()=>{
+test('the pure rule: released stages stay, unreleased ones are hidden behind one coming soon', ()=>{
   const settings={stageReleases:{alpha:{on:true,also:true}},
-    unreleasedStageGates:{alpha:{reach:[input('occ|dropped')], hold:{also:[input('occ|changed')]}}, other:'junk'}};
-  assert.deepEqual(unreleasedStageGates(settings,'other'), {reach:[], hold:{}}, 'malformed gates ask nothing');
-  const steps=[step('s1','on'), step('s2','new'), step('s3','also')];
-  const view=(keys: string[], held=steps)=>stageReleaseView(settings,'alpha',{steps:held, admits:s=>keys.includes(String(s.key)), admitsInput:i=>keys.some(key=>i.workTargets.includes(key))});
+    unreleasedParts:{alpha:['occ|dropped'], other:'junk'}};
+  assert.deepEqual(unreleasedParts(settings,'other'), [], 'a malformed list asks nothing');
+  const view=(stages: string[], parts: string[]=[])=>stageReleaseView(settings,'alpha',stages,part=>typeof part==='string'&&parts.includes(part));
   // A local page reading as a visitor holds the new stage itself.
-  assert.deepEqual([...view(['s1','s3']).hidden], ['new']);
-  assert.equal(view(['s1','s3']).comingSoon, false, 'a build that never reaches the new stage misses nothing');
-  assert.equal(view(['s1','s2','s3']).comingSoon, true, 'one that does ends on coming soon');
-  // A deployment holds only released stages and asks the gates.
-  const bundle=[step('s1','on'), step('s3','also')];
-  assert.deepEqual(view(['s1'], bundle), {hidden:new Set(), comingSoon:false});
-  assert.deepEqual(view(['s1','occ|dropped'], bundle), {hidden:new Set(), comingSoon:true}, 'reach: released stages play, then coming soon');
-  assert.deepEqual(view(['s1','s3','occ|changed'], bundle), {hidden:new Set(['also']), comingSoon:true}, 'hold: a stage that would play differently goes under the same tile');
+  assert.deepEqual(view(['on','also']), {hidden:new Set(), comingSoon:false}, 'a build that never reaches the new stage misses nothing');
+  assert.deepEqual(view(['on','new','also']), {hidden:new Set(['new']), comingSoon:true}, 'one that does ends on coming soon');
+  // A deployment holds only released stages and asks for the parts of the others.
+  assert.deepEqual(view([]), {hidden:new Set(), comingSoon:false});
+  assert.deepEqual(view([],['occ|dropped']), {hidden:new Set(), comingSoon:true}, 'released stages play, then coming soon');
+});
+
+test('a site knows from the parts of the open build that more is to come', ()=>{
+  setSettings('BUILDER_SETTINGS', normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null, unreleasedParts:{alpha:['occ|b']}}));
+  setModel('registry', new Map(registryEntries([['occ|a',{meshes:[]}],['occ|b',{meshes:[]}]])));
+  const guide=guideOf([{stage:'Frame',id:'f1',shows:['occ|a']},{stage:'Panel',id:'p1',shows:['occ|b']}]);
+  for(const [keep,more] of [['occ|a',false],['occ|b',true]] as const){
+    setModel('BUILD', partialBuild({keep:new Set([keep])}));
+    openTestGuide(guide, key=>key===keep);
+    assert.equal(currentStageReleaseView('alpha').comingSoon, more);
+  }
+  setModel('BUILD', null);
 });
 
 test('a local Builder shows every stage', ()=>{
   const saved=globalThis.location;
   try{
-    setSettings('BUILDER_SETTINGS', normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null, stageReleases:{alpha:{}}, unreleasedStageGates:{alpha:{reach:[input('occ|b')], hold:{x:[input('occ|b')]}}}}));
+    setSettings('BUILDER_SETTINGS', normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null, stageReleases:{alpha:{}}, unreleasedParts:{alpha:['occ|b']}}));
     for(const hostname of ['localhost','127.0.0.1','192.168.1.68']){
       globalThis.location=({hostname,search:'',pathname:'/builder.html'}) as unknown as Location;
       const view=currentStageReleaseView('alpha');

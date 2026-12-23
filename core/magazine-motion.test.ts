@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   magazineFeed,
-  magazineFeedDistance,
   magazineQueuePose,
   magazineQueuePlan,
   magazineStagedOffsets,
@@ -17,15 +16,13 @@ test('magazine stagger and feed',()=>{
   eq(safeMagazineStagger(600,800,true),800,'an intentionally larger magazine gap is preserved');
   eq(safeMagazineStagger(600,140,false),140,'ordinary parallel stagger keeps its authored overlap');
   eq(safeMagazineStagger(600,0,true),0,'explicit stagger-off still moves the group together');
-  eq(magazineFeed(300,600,600),0.5,'queue advances through the active install');
-  eq(magazineFeed(150,600,600),0.15625,'queued train shares the active install ease-in instead of jumping into linear motion');
-  eq(magazineFeed(450,600,600),0.84375,'queued train shares the active install ease-out before the slot handoff');
-  eq(magazineFeed(600,600,600),1,'one landing completes exactly one queue pitch');
-  eq(magazineFeed(700,600,800),1,'queue holds after landing when an intentional inter-slot gap remains');
-  eq(magazineFeed(1100,600,800),1.5,'next install advances the train from the next magazine pitch');
-  eq(magazineFeedDistance(0.5,1,6),3,'queued part closes half of its spread gap during the preceding install');
-  eq(magazineFeedDistance(1.5,1,6),6,'active part stops feeding after reaching its contact pose');
-  eq(magazineFeedDistance(1.5,2,6),9,'parts behind the active one continue advancing as one train');
+  eq(magazineFeed(300,600,[0,600]),0.5,'queue advances through the active install');
+  eq(magazineFeed(150,600,[0,600]),0.15625,'queued train shares the active install ease-in instead of jumping into linear motion');
+  eq(magazineFeed(450,600,[0,600]),0.84375,'queued train shares the active install ease-out before the slot handoff');
+  eq(magazineFeed(600,600,[0,600]),1,'one landing completes exactly one queue pitch');
+  eq(magazineFeed(700,600,[0,800]),1,'queue holds after landing when an intentional inter-slot gap remains');
+  eq(magazineFeed(1100,600,[0]),1,'the next one stops at its contact pose');
+  eq(magazineFeed(1100,600,[0,800]),1.5,'next install advances the train from the next magazine pitch');
 });
 
 test('the queue plan and geometry-aware staging',()=>{

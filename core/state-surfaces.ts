@@ -2,7 +2,6 @@ import type { Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
 
 interface SurfacesFields {
-  _phaseSurfaceIds: string[];
   _baseView: string;
   _navTok: number;
   _vnav: boolean;

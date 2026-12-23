@@ -27,7 +27,7 @@ type Json = Record<string, unknown>;
 
 const view = (name: string): number[] => must(gizmoView(name), name);
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-/** Where copy n (1 to copies) of a grid stands from the unit (core/stage-timeline.ts narrationCopyOffset, slot 1). */
+/** Where copy n (1 to copies) of a grid stands from the unit (slot 1). */
 const copyAt = (g: CopyGrid, n: number): Vec3 => { const c = n % g.columns, r = Math.floor(n / g.columns); return [0, 1, 2].map(i => numAt(g.offset, i) * c + numAt(g.rowOffset, i) * r) as Vec3; };
 /** Every copy's offset on the screen of a view: right and up. */
 const onScreen = (g: CopyGrid, copies: number, q: number[]): [number, number][] => { const { right, up } = viewBasis(q); return Array.from({ length: copies }, (_, k) => { const o = copyAt(g, k + 1); return [dot(o, right), dot(o, up)]; }); };
@@ -222,14 +222,12 @@ test('a chapter can select its compiled completed-copy finish for its tile', () 
   assert.deepEqual(sequence.steps.filter(s=>s['isStageThumbnail']).map(s=>s['key']), [pattern.createdAtStepKey]);
 });
 
-
 test('an authored single row compiles as a native line after camera relayout',async()=>{
  const {doc,pattern,layouts}=railGuide(4,'TOP',{...authoredGrid,columns:0});
- const {narrationCopyOffset}=await import('../../core/stage-timeline.ts');
  assert.equal(pattern.columns,undefined);assert.equal(pattern.rowOffset,undefined);
- for(let i=1;i<=3;i++)assert.deepEqual(narrationCopyOffset(pattern,i),[0,-55*i,0]);
+ assert.deepEqual(pattern.offset,[0,-55,0]);
  layoutCopyGrids(doc,layouts,{[pattern.createdAtStepKey]:view('RIGHT+TOP')});
- for(let i=1;i<=3;i++)assert.deepEqual(narrationCopyOffset(pattern,i),[0,-55*i,0]);
+ assert.deepEqual(pattern.offset,[0,-55,0]);
 });
 
 test('a repeated assembly whose body differs per build is copied once, with what both bodies carry', () => {

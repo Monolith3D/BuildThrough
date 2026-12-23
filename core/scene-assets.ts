@@ -15,8 +15,9 @@ export interface SceneAsset {
   format: 'monolith-scene-asset-v1';
   id: string;
   label: string;
-  credit: { id: string; name: string; source: string; licence: string; licenseUrl: string };
-  source: { file: string; sha256: string };
+  credit?: { id: string; name: string; source: string; licence: string; licenseUrl: string };
+  source?: { file: string; sha256: string };
+  project?: string;
   library: string;
   parts: SceneAssetPart[];
 }
@@ -32,8 +33,9 @@ export interface SceneAssetDescriptor {
 export interface SceneOccurrence extends SceneAssetPart {
   occId: string;
   descriptor: string;
-  credit: SceneAsset['credit'];
-  assetSource: SceneAsset['source'];
+  project?: string;
+  credit?: SceneAsset['credit'];
+  assetSource?: SceneAsset['source'];
   sourceTransform: number[]
 }
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -97,6 +99,31 @@ export function readSceneAsset(value: unknown): SceneAsset {
   }
   return value as unknown as SceneAsset;
 }
+export interface PartnerModel { library: string; manifest: unknown; boundsOf?: (geomId: string) => SceneAssetPart['bounds'] | null }
+interface PartnerAsset { id: string; label: string; project: string; occurrences: string[] }
+export function partnerAsset(value: unknown): PartnerAsset | null {
+  if (!isRecord(value) || value.project === undefined) return null;
+  const { format, id, label, project, occurrences } = value;
+  if (format !== 'monolith-scene-asset-v1' || !slug.test(String(id)) || typeof label !== 'string' || !label.trim() || !slug.test(String(project))
+    || Object.keys(value).some(key => !['format', 'id', 'label', 'project', 'occurrences'].includes(key))) throw new Error('a scene asset from another project has only an id, a label, a project and occurrences');
+  if (!Array.isArray(occurrences) || !occurrences.length || new Set(occurrences).size !== occurrences.length || occurrences.some(o => typeof o !== 'string' || !/^occ_[a-f0-9]+$/.test(o))) throw new Error(`scene asset ${String(id)} needs occurrences of ${String(project)}, each once`);
+  return value as unknown as PartnerAsset;
+}
+export function openSceneAsset(value: unknown, modelOf: (project: string) => PartnerModel): SceneAsset {
+  const asset = partnerAsset(value);
+  if (!asset) return readSceneAsset(value);
+  const { library, manifest, boundsOf } = modelOf(asset.project), rows = new Map<string, Record<string, unknown>>();
+  for (const variant of Object.values(isRecord(manifest) ? manifest : {})) if (isRecord(variant) && Array.isArray(variant.parts)) for (const part of variant.parts) if (isRecord(part)) rows.set(String(part.occId), part);
+  const parts = asset.occurrences.map((id): SceneAssetPart => {
+    const part = rows.get(id), geomId = String(part?.geomId || '');
+    if (!part) throw new Error(`scene asset ${asset.id}: ${asset.project} has no part ${id}`);
+    if (part.meshFrame) throw new Error(`scene asset ${asset.id}: ${id} is resized by ${asset.project} and cannot be shared`);
+    const bounds = boundsOf ? boundsOf(geomId) : [[0, 0, 0], [0, 0, 0]] as SceneAssetPart['bounds'];
+    if (!bounds) throw new Error(`scene asset ${asset.id}: ${asset.project} records no bounds for ${id}`);
+    return { id, geomId, comp: asset.project + '__' + String(part.comp || part.componentId || geomId), name: String(part.name || id), path: String(part.path || part.name || id), m: sceneMatrix(part.m), bounds };
+  });
+  return { format: 'monolith-scene-asset-v1', id: asset.id, label: asset.label, project: asset.project, library, parts };
+}
 const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
 export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, placementMatrix?: number[]): SceneOccurrence[] {
   const registration = sceneMatrix(d.registration);
@@ -107,6 +134,6 @@ export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: Sce
     for (const i of [3, 7, 11]) local[i] = (local[i] as number) * 10;
     const m = sceneMultiply(root, local);
     for (const i of [3, 7, 11]) m[i] = (m[i] as number) / 10;
-    return { ...p, occId: sceneOccurrenceId(id, p.id), m, descriptor: id, credit: asset.credit, assetSource: asset.source, sourceTransform: root };
+    return { ...p, occId: sceneOccurrenceId(id, p.id), m, descriptor: id, ...(asset.credit ? { credit: asset.credit } : {}), ...(asset.source ? { assetSource: asset.source } : {}), ...(asset.project ? { project: asset.project } : {}), sourceTransform: root };
   });
 }

@@ -1,18 +1,13 @@
 import type * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { BuildConfig } from './build-lanes.js';
 import type { ThumbnailCache } from './consumer-thumbs.js';
 import type { AppCommand, SaveStatus, UiMode } from './app-control.js';
-import type { BuildSpec, MatrixDocument } from './build-resolve.js';
 import type { BomDocument, BomItem, ManifestDocument } from './bom.js';
 import type { FaceGroupCatalog } from './face-highlights.js';
-import type { HydratedTimelineSequence, TimelineStep } from './stage-timeline.js';
 import type { LookDocument, LookLoadStatus } from './appearance.js';
 import { generation, type Lease } from './state-lease.js';
 
 export type TimerId = ReturnType<typeof setTimeout>;
-export type BuilderSequenceStep = TimelineStep;
-export type BuilderSequence = HydratedTimelineSequence;
 export type BuilderFaceGroupCatalog = FaceGroupCatalog;
 export type BuilderManifest = ManifestDocument;
 
@@ -24,12 +19,6 @@ export interface BuilderManualJob extends BuilderHighlightUnit {
   t0: number;
   dur: number;
   q?: number
-}
-export interface BuilderVariant {
-  vi: number;
-  vkey?: string;
-  label: string;
-  keys?: string[]
 }
 export interface BuilderFailure {
   kind: string;
@@ -44,12 +33,6 @@ export interface BuilderDeliverables {
   preflight?: Record<string, { preflight: { id?: string; title?: string; items?: unknown[] }[]; bom_mode?: string }>;
   sourceFailed?: boolean;
   failures?: Record<string, BuilderFailure>
-}
-export interface BuilderSequenceLoadStatus {
-  reason: string;
-  detail: string;
-  recoveryAvailable: boolean;
-  blocksSave?: boolean
 }
 export interface BuilderMaterialLibraryRow {
   id: string;
@@ -66,51 +49,26 @@ export interface BuilderGuideRecommendation {
   variables: Record<string, string>
 }
 export interface BuilderFreshnessGuard { check: () => Promise<boolean>; dispose: () => void }
-export interface BuilderReviewTransition {
-  fromStep: number;
-  toStep: number;
-  variants: { vi: number; cell: THREE.Object3D; qFrom: THREE.Quaternion; qTo: THREE.Quaternion; fromState: Map<string, { vis: boolean; pos: THREE.Vector3[] }>; toStartState: Map<string, { vis: boolean; pos: THREE.Vector3[] }>; basePosition: THREE.Vector3; cellBasePosition: THREE.Vector3; sharedCenterFrom: THREE.Vector3 | null; sharedCenterTo: THREE.Vector3 | null; crossSlide: boolean }[];
-  camFrom: { pos: THREE.Vector3; target: THREE.Vector3 };
-  camTo: { pos: THREE.Vector3; target: THREE.Vector3 };
-  dur: number;
-  slideD: number;
-  t0: number;
-  mode: 'builder-fwd';
-  commit: () => void;
-}
 export interface BuilderRegistryEntry {
-  generatedGroup?: string;
-  meshFrame?: import('./placement.js').MeshFrame;
   meshes: THREE.Mesh[];
+  meshFrame?: import('./placement.js').MeshFrame;
   narrationOnly?: boolean;
-  buildCells?: import('./scene-assets.js').SceneCells;
-  sceneAsset?: { descriptor: string; cells?: import('./scene-assets.js').SceneCells };
-  narrationStageId?: string;
-  narrationPatternId?: string;
   narrationSourceKeys?: string[];
+  sceneAsset?: { descriptor: string };
   replacedBySmartObject?: boolean;
-  smartObject?: { stageId: string; record: import('./stage-timeline.js').SmartObjectRecord; instances: Map<number, { meshes: THREE.Mesh[]; apply(startState: string, endState: string, progress: number): void; followsCarriers?(): boolean; hasFailed?(): boolean; dispose?(): void; previewObject?(): import('./smart-objects.js').SmartObjectPreview | null }> };
-  vi?: number;
-  members?: Set<number> | undefined;
+  generatedGroup?: string;
+  smartObject?: { record: import('./guide.js').DrawnThing; instance: import('./smart-objects.js').SmartObjectInstance };
   name?: string;
   comp?: string | undefined;
   geomId?: string;
-  cfg?: BuildConfig;
-  cfgVars?: Set<number> | null;
-  ungrouped?: boolean;
-  m?: number[] | undefined;
-  c?: number[] | undefined;
-  occId?: string;
   componentId?: string;
-  sec?: string;
-  fgroup?: string;
-  vkey?: string;
-  label?: string;
+  occId?: string;
   path?: string;
   sourcePath?: string;
+  c?: number[] | undefined;
+  m?: number[] | undefined;
 }
 
-interface BuilderLogicalBuildPath { config: BuildConfig; spec: BuildSpec }
 interface BuilderState {
   commands: Map<string, AppCommand>;
   uiModes: UiMode[];
@@ -124,13 +82,10 @@ interface BuilderState {
   controls: OrbitControls;
   fitAspect?: number | undefined;
   fitPass: boolean;
-  _aoCache: Map<string, string[]>;
   _ndCache: { key: string | null; d: number; steps?: Map<number, number>; complete?: boolean };
   _thumbCache: ThumbnailCache;
-  _previewDefaultFrame: { registryRevision?: number; step: number; vi: number | null; seq: BuilderSequence | null; build: BuildSpec | null; seqRev: number; aspect: number; fov: number; pos: THREE.Vector3; target: THREE.Vector3 } | null;
   _canvasResizeObserver: ResizeObserver;
   _environmentLoad: Promise<boolean> | null;
-  _ucM4: THREE.Matrix4;
   canvas: HTMLCanvasElement | null;
   environmentSource: { data: Uint16Array; width: number; height: number; neutralization: number[] };
   environmentTarget: THREE.WebGLRenderTarget | null;
@@ -167,11 +122,9 @@ interface BuilderState {
   _dlgOpen: boolean;
   _environmentTintKey: string;
   _envQ: THREE.Quaternion;
-  _logicalBuildPaths: { matrix: MatrixDocument; registry: Map<string, BuilderRegistryEntry>; paths: BuilderLogicalBuildPath[] } | BuilderLogicalBuildPath[] | null;
   _m4: THREE.Matrix4;
   _selEm: THREE.Color;
   _selEmSrc: string;
-  _symAxis: Map<string, number>;
   _thumbPrev: Record<string, { orientation: 'vertical' | 'horizontal'; visible?: boolean; top: number; height: number; left: number; width: number }>;
   envIntensity: number;
   envSign: number;
@@ -213,15 +166,6 @@ const lookOwner = stateOwner<LookFields>(), lookLoads = generation();
 export const LOOK_STATE: Readonly<LookFields> = lookOwner.state, setLook = lookOwner.set;
 export const beginLookLoad = (): Lease => lookLoads.begin();
 
-interface OrientFields {
-  orientZ: number;
-  orientR: THREE.Quaternion;
-  flipped: boolean;
-  orienting: number | null
-}
+interface OrientFields { orientR: THREE.Quaternion; flipped: boolean }
 const orientOwner = stateOwner<OrientFields>();
 export const ORIENT_STATE: Readonly<OrientFields> = orientOwner.state, setOrient = orientOwner.set;
-
-interface PanelsFields { spreadSaved: boolean; spread: number }
-const panelsOwner = stateOwner<PanelsFields>();
-export const PANELS_STATE: Readonly<PanelsFields> = panelsOwner.state, setPanels = panelsOwner.set;

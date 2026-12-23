@@ -16,23 +16,21 @@ type PlaybackApi = Pick<typeof import('./app-playback.js'),
 
 type PlayerDouble = Omit<PlayerFields, 'hlUnits'> & { hlUnits: Array<{ keys: string[]; win: [number, number] }> };
 
-function transport(substeps = false, animation = true) {
+function transport(substeps = false, animation = true, threadMs = 0) {
   let now = 0;
-  const cursor = { cur: 0, t: 0, previewVariant: 0 };
+  const cursor = { cur: 0, t: 0 };
   const player = { animOn: animation, substepsOn: substeps, hlUnits: [], manualJobs: [],
     playing: false, paused: false, playAll: false, repeatAll: false, replayPhase: 0,
     playGate: null, replayEndGate: null, pvTrans: null, camTween: null, annoSpan: 1500 } as unknown as PlayerDouble;
-  const rows = [{ key: 'batch' }, { key: 'independent' }, { key: 'final-still' }];
-  const spans = [1500, 500, 500];
-  const timing = (index: number) => ({ span: spans[index], dur: 500 });
+  const rows = [{ id: 'batch', ms: 500 }, { id: 'independent', ms: 500 }, { id: 'final-still', ms: 500 }], spans = [1500, 500, 500];
   const units = (): PlayerDouble['hlUnits'] => cursor.cur === 0 ? [0, 1, 2].map(slot => ({ keys: [`part-${slot}`], win: [slot * 500, (slot + 1) * 500] })) : [];
   const go = (index: number, t = 0) => { cursor.cur = index; cursor.t = t; player.annoSpan = at(spans, index); player.hlUnits = units(); };
   const exports = {} as PlaybackApi;
   const boundary: Record<string, unknown> = {
     ST: {}, PLAYER_STATE: player, CURSOR_STATE: cursor, SURFACES_STATE: { builderPreview: true },
-    SEQUENCE_STATE: { SEQ: { steps: rows } }, MODEL_STATE: { registry: new Map() },
+    MODEL_STATE: { registry: new Map() }, currentPage: () => rows[cursor.cur], spanOf: (page: typeof rows[number]) => spans[rows.indexOf(page)], queuePeers: (_page: unknown, keys: string[]) => keys,
+    threadedMs: () => threadMs,
     setPlayer: <K extends keyof PlayerDouble>(key: K, value: PlayerDouble[K]) => player[key] = value,
-    consumerStepTiming: timing, playbackMagazinePeerKeys: (_i: number, _v: number, keys: string[]) => keys,
     $: () => null, setProgress: (t: number) => cursor.t = t, setFrameProgress: (t: number) => cursor.t = t,
     previewStepIndexes: () => [0, 1, 2], displayedStep: (i: number) => i, chainNext: () => null,
     continueChain: () => false, adjacentPreviewStep: (dir: number) => rows[cursor.cur + dir] ? cursor.cur + dir : null,
@@ -116,6 +114,15 @@ test('Sub-steps on holds each 500 ms member without leaving its displayed operat
     assert.equal(h.cursor.cur, 0);
     assert.equal(h.player.playing, false);
   }
+});
+
+test('Sub-steps give a long thread the time its turns need', () => {
+  const h = transport(true, true, 2000);
+  h.api.previewNext();
+  h.tick(500);
+  assert.equal(h.player.manualJobs.length, 1);
+  h.tick(1500);
+  assert.equal(h.player.manualJobs.length, 0);
 });
 
 test('Play all crosses independent stops and the final still instruction is complete on arrival', () => {

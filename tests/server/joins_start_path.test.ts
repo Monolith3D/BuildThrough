@@ -5,13 +5,13 @@ import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
-import { checkPhases, operationSignature } from '../../server/joins/operations.ts';
+import { checkPhases, operationSignature, displacedOf, presentOf } from '../../server/joins/operations.ts';
 import { physicalIdentity, testing } from '../../server/joins/geometry.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import { add, boxCenter, mul, sub, transformBox } from '../../server/joins/vec.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { sampleTimelineRecordState, visitTimelineStages } from '../../core/stage-timeline.js';
-import type { TimelineRecord } from '../../core/stage-timeline.js';
+import { sampleTimelineRecordState, visitTimelineStages } from '../../server/sequence/stage-timeline.ts';
+import type { TimelineRecord } from '../../server/sequence/stage-timeline.ts';
 import { must } from '../../server/checked.ts';
 type Json=Record<string,any>;
 const path=[{from:'start',at:[0,0,40]},{from:'start',at:[20,0,40]},[0,0,60],[0,0,20]];
@@ -81,8 +81,8 @@ for(const count of [3,7]) test(`S4: ${count} queued members have one directed in
       assert.equal(track.behaviors.spreadMm,12,'the Builder stages the queue once, by the stack spread');
       assert.ok(record.bridgeFinish.visible.includes(track.target));
       for(const later of ops.slice(i+1)) {
-        assert.ok(op.present.includes(later.movers[0]!));
-        close(new Map(op.displaced).get(later.movers[0]!)!,sub(later.start.offset,op.frame));
+        assert.ok(presentOf(op).includes(later.movers[0]!));
+        close(new Map(displacedOf(op)).get(later.movers[0]!)!,sub(later.start.offset,op.frame));
       }
     }
     const carry=records.find(r=>r.segment.stepKey==='js_carry')!;
@@ -93,9 +93,9 @@ for(const count of [3,7]) test(`S4: ${count} queued members have one directed in
 test('S4: mixed batches check every waiting input, including across magazine boundaries',()=>{
   const {sm,compiled,ops}=queueFixture(3,true);
   assert.deepEqual(sm.problems,[]);assert.deepEqual(compiled.errors,[]);
-  assert.ok(ops[0]!.present.includes('cover'),'the first clamp sweep meets the whole batch working set');
-  assert.ok(ops[1]!.present.includes('cover'),'a stack sweep meets later ordinary inputs');
-  close(new Map(ops[0]!.displaced).get('cover')!,sub(ops.at(-1)!.start.offset,ops[0]!.frame));
+  assert.ok(presentOf(ops[0]!).includes('cover'),'the first clamp sweep meets the whole batch working set');
+  assert.ok(presentOf(ops[1]!).includes('cover'),'a stack sweep meets later ordinary inputs');
+  close(new Map(displacedOf(ops[0]!)).get('cover')!,sub(ops.at(-1)!.start.offset,ops[0]!.frame));
   const seq=(compiled.doc as Json).seq,segments=Object.values(seq.stageTimelines).flatMap((s:any)=>s.segments) as Json[];
   const load=segments.filter(s=>s.stepKey.startsWith('js_load'));
   assert.equal(load.length,1);
@@ -112,7 +112,7 @@ test('S4: queue spacing and batch waiting geometry invalidate the current physic
 
 test('S4: the ordinary proof sweep refuses real interference with an introduced waiting member',async()=>{
   const {sm,ops}=queueFixture(3,true),op=ops[0]!,waiting='member0';
-  assert.ok(op.present.includes(waiting),'the complete batch waiting set reaches the sweep');
+  assert.ok(presentOf(op).includes(waiting),'the complete batch waiting set reaches the sweep');
   const box=(id:string)=>sm.sample.seat(id)!.box;
   const each=(poses:Map<string,Json>,pairs:[string,string][],depth:boolean)=>new Map(pairs.map(([m,c])=>{
     const a=box(m),b=box(c),ma=poses.get(m)?.offset??[0,0,0],cb=poses.get(c)?.offset??[0,0,0];
@@ -120,7 +120,7 @@ test('S4: the ordinary proof sweep refuses real interference with an introduced 
     return [`${m}|${c}`,depth?Math.max(0,Math.min(...gaps.map(x=>-x))):Math.hypot(...gaps.map(x=>Math.max(0,x)))];
   }));
   const probe={measure:async(poses:Map<string,Json>,pairs:[string,string][])=>each(poses,pairs,false),depth:async(poses:Map<string,Json>,pairs:[string,string][])=>each(poses,pairs,true)};
-  const spec={movers:op.movers,present:[waiting],displaced:new Map(op.displaced),phases:checkPhases(op),hinge:null,box,turnsInto:new Set<string>(),deflects:()=>false};
+  const spec={movers:op.movers,present:[waiting],displaced:new Map(displacedOf(op)),phases:checkPhases(op),hinge:null,box,turnsInto:new Set<string>(),deflects:()=>false};
   const result=await testing.sweepWith(spec as never,probe as never);
   assert.equal(result.status,'collision',JSON.stringify(result));
 });

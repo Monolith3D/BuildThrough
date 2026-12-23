@@ -1,258 +1,100 @@
-import fs from 'node:fs';
-import { OperationError } from '../server/errors.ts';
+import { readList, writeList, type About, type Guide, type GuidePage, type PageLay } from '../core/guide.ts';
 import { isObject } from '../server/json_value.ts';
-import { copyObject, objectKeys } from '../server/storage_json.ts';
-import { must } from '../server/checked.ts';
 
 type Dict = Record<string, unknown>;
-const SETTINGS_FIELD = 'stageReleases', BUNDLE_GATES_FIELD = 'unreleasedStageGates';
-
-const stageOrderOf = (doc: unknown): string[] =>
-  isObject(doc) && isObject(doc.seq) && Array.isArray(doc.seq.stageOrder) ? doc.seq.stageOrder.map(String) : [];
+const COPY = 'tmpdup|';
+const nameOf = (part: Guide['parts'][number] | undefined): string => typeof part === 'string' ? part : part?.[0] ?? '';
+const partsOf = (guide: Guide, lists: readonly (number | undefined)[]): string[] => lists.flatMap(list => list === undefined ? [] : readList(guide.lists[list] ?? []).map(at => nameOf(guide.parts[at])));
+export interface ReleasedGuide {
+  guide: Guide;
+  stages: string[];
+  heldBack: Record<string, string>;
+  reach: Guide['parts'];
+}
 
 export function stageReleased(settings: Dict | null | undefined, project: string, stageId: string): boolean {
-  const all = isObject(settings) ? settings[SETTINGS_FIELD] : null;
-  const own = isObject(all) ? all[project] : null;
+  const all = settings?.stageReleases, own = isObject(all) ? all[project] : null;
   return isObject(own) && own[stageId] === true;
 }
 
-export const unreleasedStages = (document: unknown, settings: Dict | null | undefined, project: string): string[] =>
-  stageOrderOf(document).filter(id => !stageReleased(settings, project, id));
-
-interface WithheldSequence {
-  document: unknown;
-  stages: string[];
-  heldBack: Record<string, string>;
-  steps: string[];
-  carts: string[]
-}
-const label = (stages: Dict, stageId: string): string => {
-  const s = stages[stageId];
-  return isObject(s) && typeof s.label === 'string' && s.label ? `${s.label} (${stageId})` : stageId;
-};
-
-export function withholdStages(document: unknown, stageIds: Iterable<string>): WithheldSequence {
-  const dropped = new Set(stageIds);
-  if (!dropped.size || !isObject(document) || !isObject(document.seq)) return { document, stages: [], heldBack: {}, steps: [], carts: [] };
-  const sequence = document.seq;
-  const stages = isObject(sequence.stageTimelines) ? sequence.stageTimelines : null;
-  const order = Array.isArray(sequence.stageOrder) ? sequence.stageOrder.map(String) : null;
-  if (!stages || !order || !Array.isArray(sequence.steps)) throw new OperationError('only a stage-timeline sequence can withhold a stage');
-  const steps = sequence.steps.filter(isObject);
-  const stageOf = new Map(steps.map(s => [String(s.key), String(s.stageId ?? '')] as const));
-  const position = new Map(steps.map((s, i) => [String(s.key), i] as const));
-  const stagePosition = new Map(order.map((id, i) => [id, i] as const));
-  const carts = (Array.isArray(sequence.carts) ? sequence.carts : []).filter(isObject);
-  const heldBack: Record<string, string> = {};
-  const hold = (stageId: string, reason: string): boolean => {
-    if (dropped.has(stageId) || !stagePosition.has(stageId)) return false;
-    dropped.add(stageId);
-    heldBack[stageId] = reason;
-    return true;
-  };
-  for (let grew = true; grew;) {
-    grew = false;
-    const droppedKeys = new Set(steps.filter(s => dropped.has(String(s.stageId ?? ''))).map(s => String(s.key)));
-    for (const step of steps) {
-      const own = String(step.stageId ?? '');
-      const link = isObject(step.orientationLink) ? String(step.orientationLink.stepKey ?? '') : '';
-      if (!dropped.has(own) && link && droppedKeys.has(link)) {
-        grew = hold(own, `step ${String(step.key)} takes its camera from step ${link} in ${label(stages, stageOf.get(link) ?? '')}`) || grew;
-      }
-    }
-    for (const cart of carts) {
-      const id = String(cart.id ?? '');
-      const events = (Array.isArray(cart.history) ? cart.history : []).filter(isObject).map(e => String(e.step ?? ''));
-      const first = events.filter(k => droppedKeys.has(k)).reduce((min, k) => Math.min(min, position.get(k) ?? Infinity), Infinity);
-      if (first === Infinity) continue;
-      const firstStageId = stageOf.get(steps[first]?.key as string ?? '') ?? '';
-      const firstStage = stagePosition.get(firstStageId) ?? Infinity;
-      const token = JSON.stringify(`set|${id}`);
-      for (const stageId of order) {
-        if (dropped.has(stageId) || (stagePosition.get(stageId) ?? -1) <= firstStage) continue;
-        const changes = events.some(k => stageOf.get(k) === stageId);
-        const nests = carts.some(other => (Array.isArray(other.history) ? other.history : []).filter(isObject)
-          .some(e => stageOf.get(String(e.step ?? '')) === stageId && ['nest', 'release'].some(f => Array.isArray(e[f]) && e[f].map(String).includes(id))));
-        if (changes || nests || JSON.stringify(stages[stageId]).includes(token)) {
-          grew = hold(stageId, `it uses cart ${typeof cart.label === 'string' && cart.label ? cart.label : id}, which ${label(stages, firstStageId)} changes first`) || grew;
-        }
-      }
-    }
-  }
-  const droppedSteps = steps.filter(s => dropped.has(String(s.stageId ?? ''))).map(s => String(s.key));
-  const droppedKeys = new Set(droppedSteps);
-  const projectedSequence = copyObject(sequence);
-  projectedSequence.steps = sequence.steps.filter(s => !(isObject(s) && dropped.has(String(s.stageId ?? ''))));
-  projectedSequence.stageOrder = order.filter(id => !dropped.has(id));
-  projectedSequence.stageTimelines = Object.fromEntries(objectKeys(stages).filter(id => !dropped.has(id)).map(id => [id, stages[id]]));
-  if (isObject(sequence.authority) && isObject(sequence.authority.stages)) {
-    const authority = copyObject(sequence.authority);
-    const authorityStages = sequence.authority.stages;
-    authority.stages = Object.fromEntries(objectKeys(authorityStages).filter(id => !dropped.has(id)).map(id => [id, authorityStages[id]]));
-    projectedSequence.authority = authority;
-  }
-  const goneCarts: string[] = [];
-  if (Array.isArray(sequence.carts)) {
-    const kept: unknown[] = [];
-    for (const cart of sequence.carts) {
-      if (!isObject(cart) || !Array.isArray(cart.history)) {
-        kept.push(cart);
-        continue;
-      }
-      const history = cart.history.filter(e => !(isObject(e) && droppedKeys.has(String(e.step ?? ''))));
-      if (!history.length) {
-        goneCarts.push(String(cart.id));
-        continue;
-      }
-      kept.push(history.length === cart.history.length ? cart : Object.assign(copyObject(cart), { history }));
-    }
-    projectedSequence.carts = kept;
-  }
-  const projected = copyObject(document);
-  projected.seq = projectedSequence;
-  return { document: projected, stages: order.filter(id => dropped.has(id)), heldBack, steps: droppedSteps, carts: goneCarts };
-}
-
-const differentKeys = (a: readonly string[], b: readonly string[]): string[] => {
-  const left = new Set(a), right = new Set(b);
-  return [...left].filter(k => !right.has(k)).concat([...right].filter(k => !left.has(k)));
-};
-
-interface BoundaryState {
-  visible: string[];
-  pose: Record<string, unknown>;
-  rotation: Record<string, unknown>;
-  rotationPivot: Record<string, unknown>
-}
-function changedStateKeys(a: BoundaryState | undefined, b: BoundaryState | undefined): string[] {
-  const out = differentKeys(a?.visible ?? [], b?.visible ?? []);
-  for (const field of ['pose', 'rotation', 'rotationPivot'] as const) {
-    const left = a?.[field] ?? {}, right = b?.[field] ?? {};
-    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) out.push(key);
-  }
-  return out;
-}
-
-export interface StageReleaseSource {
-  project: string;
-  seq: string;
-  sequenceText: string;
-  matrixText: string | null;
-  manifestText: string
-}
-export interface StageGates { reach: unknown[]; hold: Record<string, unknown[]> }
-export interface StageRelease {
-  withheld: Map<string, string[]>;
-  heldBack: Map<string, Record<string, string>>;
-  gates: Record<string, StageGates>;
-  keepAll?: boolean
-}
-
-export const keepEveryStage = (): StageRelease => ({ withheld: new Map(), heldBack: new Map(), gates: {}, keepAll: true });
-const workInput = (targets: string[]): Dict => ({ motionTargets: [], workTargets: targets, introductionTargets: [], firstVisible: [], faceHighlights: [], scopedOperations: [] });
-
-export async function prepareStageRelease(sources: readonly StageReleaseSource[], settings: Dict | null | undefined): Promise<StageRelease> {
-  const release: StageRelease = { withheld: new Map(), heldBack: new Map(), gates: {} };
-  const [{ sequenceDocProblems }, { canonicalSequence, hydrateTimelineRuntime, timelineRecord, timelineRecordTracks, timelineRecordBridgeTracks }, { cartStationResolverFromManifest, setCartMatrixSource, setCartStationResolver }, { stepAdmissionInput }] = await Promise.all([
-    import('../core/sequence-storage.js'),
-    import('../core/stage-timeline.js'),
-    import('../core/carts.js'),
-    import('../core/step-admission.js'),
-  ]);
-  for (const source of sources) {
-    const document: unknown = JSON.parse(source.sequenceText);
-    let withheld = withholdStages(document, unreleasedStages(document, settings, source.project));
-    if (!withheld.stages.length) continue;
-    const matrix: unknown = source.matrixText === null ? null : JSON.parse(source.matrixText);
-    const manifest: unknown = JSON.parse(source.manifestText);
-    const gates: StageGates = { reach: [], hold: {} }, seen = new Set<string>();
-    try {
-      setCartMatrixSource(() => matrix);
-      setCartStationResolver(cartStationResolverFromManifest(manifest));
-      const hydrate = (doc: unknown) => hydrateTimelineRuntime(canonicalSequence((doc as { seq: Parameters<typeof canonicalSequence>[0] }).seq), { mode: 'reader' });
-      const full = hydrate(document);
-      let shipped = hydrate(withheld.document);
-      for (; ;) {
-        const problems = sequenceDocProblems(withheld.document);
-        if (problems.length) throw new OperationError(`${source.seq}: withholding ${withheld.stages.join(', ')} leaves an invalid sequence: ${problems.join('; ')}`);
-        const changed = new Map<string, Set<string>>();
-        const fullIndex = new Map(full.steps.map((s, i) => [String(s.key), i] as const));
-        shipped.steps.forEach((step, index) => {
-          const fullAt = fullIndex.get(String(step.key));
-          if (fullAt === undefined) return;
-          const keys = changed.get(String(step.stageId ?? '')) ?? new Set<string>();
-          const before = stepAdmissionInput(full, must(full.steps[fullAt], 'full step'));
-          const after = stepAdmissionInput(shipped, step);
-          for (const field of ['motionTargets', 'workTargets', 'introductionTargets', 'firstVisible'] as const) differentKeys(before[field], after[field]).forEach(k => keys.add(k));
-          const a = timelineRecord(full, fullAt), b = timelineRecord(shipped, index);
-          for (const edge of ['bridgeStart', 'bridgeFinish', 'start', 'finish'] as const) changedStateKeys(a?.[edge], b?.[edge]).forEach(k => keys.add(k));
-          const tracks = (rec: typeof a) => [...timelineRecordTracks(rec), ...timelineRecordBridgeTracks(rec)].map(t => JSON.stringify(t));
-          differentKeys(tracks(a), tracks(b)).forEach(t => keys.add(String((JSON.parse(t) as { target?: unknown }).target ?? '')));
-          if (keys.size) changed.set(String(step.stageId ?? ''), keys);
-        });
-        const unscoped = [...changed.entries()].filter(([, keys]) => [...keys].some(k => !k.startsWith('occ|'))).map(([id]) => id);
-        if (!unscoped.length) {
-          for (const [stageId, keys] of changed) gates.hold[stageId] = [workInput([...new Set([...keys].map(k => k.split('#')[0] ?? k))].sort())];
-          break;
-        }
-        const next = withholdStages(document, [...withheld.stages, ...unscoped]);
-        for (const id of unscoped) next.heldBack[id] = 'its playback changes in a way no part of a build can scope';
-        withheld = { ...next, heldBack: { ...withheld.heldBack, ...next.heldBack } };
-        shipped = hydrate(withheld.document);
-      }
-      const off = new Set(withheld.stages);
-      for (const step of full.steps) {
-        if (!off.has(String(step.stageId ?? ''))) continue;
-        const text = JSON.stringify(stepAdmissionInput(full, step));
-        if (!seen.has(text)) {
-          seen.add(text);
-          gates.reach.push(JSON.parse(text));
-        }
-      }
-    } finally {
-      setCartMatrixSource(null);
-      setCartStationResolver(null);
-    }
-    release.withheld.set(source.seq, withheld.stages);
-    release.heldBack.set(source.seq, withheld.heldBack);
-    const prior = release.gates[source.project];
-    release.gates[source.project] = prior ? { reach: [...prior.reach, ...gates.reach], hold: { ...prior.hold, ...gates.hold } } : gates;
-  }
-  return release;
-}
-
-export const stageReleaseSources = (rows: readonly { project: string; seq: string; sequencePath: string; matrixPath: string | null; manifestPath: string }[]): StageReleaseSource[] =>
-  rows.filter(r => fs.existsSync(r.sequencePath)).map(r => ({
-    project: r.project, seq: r.seq, sequenceText: fs.readFileSync(r.sequencePath, 'utf8'),
-    matrixText: r.matrixPath !== null && fs.existsSync(r.matrixPath) ? fs.readFileSync(r.matrixPath, 'utf8') : null,
-    manifestText: fs.readFileSync(r.manifestPath, 'utf8'),
-  }));
-
-export function applyToBundleSettings(bundleSettings: Dict, release: StageRelease): Dict {
-  delete bundleSettings[SETTINGS_FIELD];
-  delete bundleSettings[BUNDLE_GATES_FIELD];
-  const projects = objectKeys(release.gates).filter(p => {
-    const g = release.gates[p];
-    return !!g && (g.reach.length > 0 || objectKeys(g.hold).length > 0);
+function stagesToLeaveOut(guide: Guide, released: (stageId: string) => boolean): { off: Set<number>; heldBack: Record<string, string> } {
+  const off = new Set(guide.stages.flatMap(({ id }, at) => released(id) ? [] : [at])), heldBack: Record<string, string> = {};
+  const stageOf = (page: number): number => guide.pages[page]?.stage ?? -1, label = (stage: number): string => { const own = guide.stages[stage]; return own ? `${own.label} (${own.id})` : ''; };
+  const drawnIn = new Map([...guide.drawn.map(({ key, stage }) => [key, stage] as const), ...guide.copies.map(({ id, stage }) => [COPY + id, stage] as const)]);
+  const shown = guide.stages.map((_, at) => new Set([...guide.pages.filter(({ stage }) => stage === at).flatMap(page => partsOf(guide, [page.shows, page.opens])), ...guide.copies.flatMap(({ stage, clip }) => stage === at && clip ? [clip] : [])].filter(key => drawnIn.has(key))));
+  const carts = guide.carts.map(cart => {
+    const around = guide.carts.flatMap(other => other.at.flatMap(([page, , inside], i) => inside === cart.id || other.at[i - 1]?.[2] === cart.id ? [page] : []));
+    const shown = guide.pages.flatMap(({ stage, sets, moves }) => sets?.some(set => set.id === cart.id) || moves?.some(move => move.cart === cart.id || move.slot === cart.id) ? [stage] : []);
+    return { name: cart.name ?? cart.id, changes: cart.at.map(([page]) => stageOf(page)), stages: new Set([...cart.at.map(([page]) => stageOf(page)), ...around.map(stageOf), ...shown]) };
   });
-  if (projects.length) bundleSettings[BUNDLE_GATES_FIELD] = Object.fromEntries(projects.map(p => [p, release.gates[p]]));
-  return bundleSettings;
-}
-
-export function releaseReport(release: StageRelease): string[] {
-  const lines: string[] = [];
-  for (const [seq, stages] of release.withheld) {
-    const held = release.heldBack.get(seq) ?? {};
-    for (const id of stages) lines.push(held[id] ? `${seq}: ${id} held back because ${held[id]}` : `${seq}: ${id} not released`);
+  const hold = (stage: number, reason: string): void => { off.add(stage); heldBack[guide.stages[stage]?.id ?? ''] = reason; };
+  for (let size = -1; size !== off.size;) {
+    size = off.size;
+    shown.forEach((keys, stage) => {
+      const owner = off.has(stage) ? undefined : [...keys].map(key => drawnIn.get(key) as number).find(at => off.has(at));
+      if (owner !== undefined) hold(stage, `it shows what ${label(owner)} draws first`);
+    });
+    for (const { name, changes, stages } of carts) {
+      const first = changes.find(stage => off.has(stage));
+      for (const stage of stages) if (first !== undefined && stage > first && !off.has(stage)) hold(stage, `it uses cart ${name}, which ${label(first)} changes first`);
+    }
   }
-  return lines;
+  return { off, heldBack };
 }
 
-export function bundledSequenceSource(document: unknown, seq: string, project: string, settings: Dict | null | undefined, release: StageRelease | null | undefined): unknown {
-  if (release?.keepAll) return document;
-  const off = unreleasedStages(document, settings, project);
-  const prepared = release?.withheld.get(seq) ?? [];
-  const missing = off.filter(id => !prepared.includes(id));
-  if (missing.length) throw new OperationError(`${seq}: unreleased stages ${missing.join(', ')} were not prepared for this bundle`);
-  return prepared.length ? withholdStages(document, prepared).document : document;
+interface Numbers { list: (at: number) => number; part: (at: number) => number; shift: (at: number) => number }
+function renumbered(guide: Guide, { list, part, shift }: Numbers): Omit<Guide, 'parts' | 'lists' | 'shifts'> {
+  const by = <T extends (number | null)[]>(edges: T): T => edges.map(at => at === null ? null : shift(at)) as T;
+  const about = (own: About): About => ({ ...own, ...(own.on === undefined ? {} : { on: part(own.on) }) });
+  const lay = (own: PageLay): PageLay => ({ ...own, of: list(own.of), ...(own.about ? { about: about(own.about) } : {}), ...(own.by === undefined ? {} : { by: shift(own.by) }), ...(own.aboutBy === undefined ? {} : { aboutBy: shift(own.aboutBy) }) });
+  const pageOf = (page: GuidePage): GuidePage => ({
+    ...page, shows: list(page.shows), moving: list(page.moving), ...(page.opens === undefined ? {} : { opens: list(page.opens) }), ...(page.acts === undefined ? {} : { acts: list(page.acts) }), ...(page.work === undefined ? {} : { work: list(page.work) }),
+    ...(page.focus === undefined ? {} : { focus: list(page.focus) }), ...(page.cover?.focus === undefined ? {} : { cover: { ...page.cover, focus: list(page.cover.focus) } }), ...(page.lay ? { lay: page.lay.map(lay) } : {}),
+    ...(page.moves ? { moves: page.moves.map(move => ({ ...move, of: list(move.of), ...(move.about ? { about: about(move.about) } : {}), ...(move.by ? { by: by(move.by) } : {}), ...(move.how?.order === undefined ? {} : { how: { ...move.how, order: list(move.how.order) } }) })) } : {}),
+    ...(page.sets ? { sets: page.sets.map(set => ({ ...set, of: list(set.of) })) } : {}), ...(page.marks ? { marks: page.marks.map(mark => ({ ...mark, of: list(mark.of) })) } : {}),
+    ...(page.drawn ? { drawn: page.drawn.map(([at, ...states]) => [part(at), ...states] as NonNullable<GuidePage['drawn']>[number]) } : {}),
+  });
+  const { parts: _parts, lists: _lists, shifts: _shifts, ...rest } = guide;
+  return {
+    ...rest, atoms: guide.atoms.map(([of, name]) => [list(of), name]), hidden: guide.hidden.map(own => ({ ...own, of: list(own.of) })), ...(guide.unlisted === undefined ? {} : { unlisted: list(guide.unlisted) }),
+    carts: guide.carts.map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [page, list(of), inside]) })), stages: guide.stages.map(stage => ({ ...stage, entry: list(stage.entry) })), pages: guide.pages.map(pageOf),
+    copies: guide.copies.map(copy => ({ ...copy, of: list(copy.of), ...(copy.lay ? { lay: copy.lay.map(lay) } : {}), ...(copy.by ? { by: by(copy.by) } : {}), ...(copy.standsFor === undefined ? {} : { standsFor: list(copy.standsFor) }) })),
+  };
 }
+
+export function releaseStages(guide: Guide, released: (stageId: string) => boolean): ReleasedGuide {
+  const { off, heldBack } = stagesToLeaveOut(guide, released);
+  if (!off.size) return { guide, stages: [], heldBack, reach: [] };
+  const copied = new Map(guide.copies.map(({ id, of }) => [COPY + id, of])), idsOf = (list: number | undefined): number[] => list === undefined ? [] : readList(guide.lists[list] ?? []);
+  const reach = new Set(guide.pages.filter(page => off.has(page.stage)).flatMap(page => [...idsOf(page.acts ?? page.moving), ...idsOf(page.work)]).flatMap(at => { const of = copied.get(nameOf(guide.parts[at])); return of === undefined ? [at] : idsOf(of); }));
+  const gone = new Set([...guide.copies.filter(copy => off.has(copy.stage)).map(copy => COPY + copy.id), ...guide.drawn.filter(object => off.has(object.stage)).map(object => object.key)]), stays = (at: number): boolean => !gone.has(nameOf(guide.parts[at]));
+  const stageAt = new Map(guide.stages.flatMap((_, at) => off.has(at) ? [] : [at]).map((old, at) => [old, at])), pageAt = new Map(guide.pages.flatMap((page, at) => off.has(page.stage) ? [] : [at]).map((old, at) => [old, at]));
+  const stage = <T extends { stage: number }>(own: T): T[] => { const at = stageAt.get(own.stage); return at === undefined ? [] : [{ ...own, stage: at }]; };
+  const left: Guide = {
+    ...guide, stages: guide.stages.filter((_, at) => !off.has(at)), drawn: guide.drawn.flatMap(stage), copies: guide.copies.flatMap(stage).map(copy => ({ ...copy, page: pageAt.get(copy.page) ?? 0 })),
+    pages: guide.pages.flatMap(stage).map(page => page.drawn ? { ...page, drawn: page.drawn.filter(([at]) => stays(at)) } : page),
+    carts: guide.carts.map(cart => ({ ...cart, at: cart.at.flatMap(([page, of, inside]) => { const at = pageAt.get(page); return at === undefined ? [] : [[at, of, inside] as [number, number, string | null]]; }) })).filter(cart => cart.at.length),
+  };
+  const lists = new Set<number>(), parts = new Set<number>(), shifts = new Set<number>(), note = (into: Set<number>) => (at: number): number => { into.add(at); return at; };
+  renumbered(left, { list: note(lists), part: note(parts), shift: note(shifts) });
+  for (const list of lists) for (const at of readList(guide.lists[list] ?? [])) if (stays(at)) parts.add(at);
+  const order = (used: Set<number>): { kept: number[]; now: (at: number) => number } => { const kept = [...used].sort((a, b) => a - b), at = new Map(kept.map((old, i) => [old, i])); return { kept, now: old => at.get(old) as number }; };
+  const list = order(lists), part = order(parts), shift = order(shifts);
+  return {
+    stages: [...off].sort((a, b) => a - b).map(at => guide.stages[at]?.id ?? ''), heldBack, reach: [...reach].sort((a, b) => a - b).map(at => guide.parts[at] as Guide['parts'][number]),
+    guide: {
+      ...renumbered(left, { list: list.now, part: part.now, shift: shift.now }), parts: part.kept.map(at => guide.parts[at] as Guide['parts'][number]),
+      lists: list.kept.map(at => writeList(readList(guide.lists[at] ?? []).filter(stays).map(part.now))), ...(shifts.size ? { shifts: shift.kept.map(at => guide.shifts?.[at] ?? {}) } : {}),
+    },
+  };
+}
+
+export function applyToBundleSettings(settings: Dict, reach: Readonly<Record<string, Guide['parts']>>): Dict {
+  delete settings.stageReleases;
+  delete settings.unreleasedParts;
+  const parts = Object.entries(reach).filter(([, own]) => own.length);
+  if (parts.length) settings.unreleasedParts = Object.fromEntries(parts);
+  return settings;
+}
+
+export const releaseReport = (name: string, { stages, heldBack }: ReleasedGuide): string[] => stages.map(id => heldBack[id] ? `${name}: ${id} held back because ${heldBack[id]}` : `${name}: ${id} not released`);

@@ -7,9 +7,6 @@ import { cfgCode } from './util.js';
 import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
 import { upgradeConfigCode } from './project-plugins.js';
-import type * as THREE from 'three';
-
-export interface CapturedVariantPart { vis: boolean; pos: THREE.Vector3[] }
 
 export function defCfg(): BuildConfig {
   const config: BuildConfig = {};

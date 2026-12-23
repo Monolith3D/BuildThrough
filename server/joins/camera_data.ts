@@ -12,7 +12,7 @@ import type { CameraSlot } from './compile.ts';
 import { into, occName, pushTo as pushMap } from './util.ts';
 import { boxVolume, dot, len, round, sub, unit } from './vec.ts';
 import '../builder_contexts.ts';
-const { focusOrigin, previousStepInStage, resolveStepViewDetails } = await import('../../core/view-link.js');
+const { focusOrigin, previousStepInStage, resolveStepViewDetails } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 type Visibility = typeof import('../frames/mesh_visibility.ts');
@@ -144,7 +144,7 @@ interface DataInput {
   joins: ReadonlyMap<string, Join>;
   name: (key: string) => string;
   receiversOf: (key: string) => string[];
-  sourcesOf: (index: number, rig: string) => CameraSources;
+  sourcesOf: (index: number) => CameraSources;
   playedOnly?: boolean;
 }
 interface CameraSource {
@@ -154,7 +154,7 @@ interface CameraSource {
 export interface CameraSources { direction: CameraSource; zoom: CameraSource; aim: CameraSource }
 export type WrittenCameras = ReadonlyMap<string, Pick<CameraSlot, 'join' | 'authored' | 'copies' | 'link' | 'zoom' | 'focus'>>;
 
-export function cameraSources(steps: readonly Json[], index: number, variant: string, written?: WrittenCameras): CameraSources {
+export function cameraSources(steps: readonly Json[], index: number, written?: WrittenCameras): CameraSources {
   const rows = steps as unknown as Parameters<typeof resolveStepViewDetails>[0];
   const keyAt = (i: number): string => String(steps[i]?.['key'] ?? '');
   const slot = (i: number) => written?.get(keyAt(i));
@@ -164,12 +164,12 @@ export function cameraSources(steps: readonly Json[], index: number, variant: st
   };
   const carriedOn = (i: number): CameraSource => {
     const prev = previousStepInStage(rows, i);
-    const d = prev < 0 ? null : resolveStepViewDetails(rows, prev, variant);
+    const d = prev < 0 ? null : resolveStepViewDetails(rows, prev, '0');
     const h = !d ? null : d.kind === 'inherited' ? d.sourceIdx : prev;
     return h === null ? { from: 'home', step: keyAt(i) } : { from: 'carried', step: keyAt(h) };
   };
   const view = (what: 'direction' | 'zoom'): CameraSource => {
-    const d = resolveStepViewDetails(rows, index, variant);
+    const d = resolveStepViewDetails(rows, index, '0');
     if (!d) return { from: 'home', step: null };
     if (d.kind !== 'explicit') return { from: d.kind === 'inherited' ? 'carried' : 'linked', step: keyAt(d.sourceIdx) };
     const s = slot(index);
@@ -347,7 +347,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
       first ??= { rig: config.rig, read: s };
       if (s.allMovers.length > s.movers.length) moversRead = { read: s.movers.length, of: s.allMovers.length };
       if (held && held.distance > 0) {
-        const { direction, zoom, aim } = input.sourcesOf(index, config.rig);
+        const { direction, zoom, aim } = input.sourcesOf(index);
         const from = direction.from === 'carried' ? direction.step : null;
         played.push({
           code: config.code, value: {
@@ -408,7 +408,7 @@ export async function cameraData(project: Project, ids: readonly string[], built
       keys: targetSteps.map(s => s.key), configs, joinOf, facts: viewJoinFacts(model), joins: new Map(model.graph.joins.map(j => [j.id, j])),
       name: key => occName(project, id(key)),
       receiversOf: key => [...new Set((project.connectionsOf.get(id(key)) ?? []).flatMap(c => c.members.filter(m => m.occId !== id(key) && !project.occ.get(m.occId)?.fastener).map(m => `occ|${m.occId}`)))],
-      sourcesOf: (index, code) => cameraSources(rig.steps(), index, String(rig.variant(code)), written), ...(options.playedOnly ? { playedOnly: true } : {}),
+      sourcesOf: index => cameraSources((built.doc['seq'] as { steps: Json[] }).steps, index, written), ...(options.playedOnly ? { playedOnly: true } : {}),
     });
     return { rev: model.graph.rev, readOnly: true, configs: samples.map(s => ({ code: s.code, label: s.label })), verdict: cameraVerdict(steps, expected), steps };
   } finally {

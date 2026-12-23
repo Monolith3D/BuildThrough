@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import type { MatrixDocument } from './build-resolve.js';
 import type { SectionProfile } from './profile-sweep.js';
-import type { ConfigureGroup } from './step-assembly/adapter.js';
 import { at, must } from './checked.js';
 globalThis.location=({search:'',pathname:'/builder.html',hostname:'build.example.org',href:'https://build.example.org/builder'}) as unknown as Location;
 const {readStepStructure,multiply,invertRigid}=await import('./step-assembly/step-structure.js');
@@ -207,7 +206,6 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
   const { assembleBuildStep, captureStepAssemblyContext } = await import('./step-assembly/client.js');
   const { setConfiguration } = await import('./state-configuration.js');
   const { setModel } = await import('./state-model.js');
-  const { setSequence } = await import('./state-sequence.js');
   const savedWorker = globalThis.Worker;
   const savedFetch = globalThis.fetch;
   const workers: Array<{
@@ -252,9 +250,6 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     setModel('registry', new Map());
     setModel('MANIFEST', null);
     setModel('smartObjectDescriptors', null);
-    setSequence('SEQ', null);
-    const hiddenGroup: ConfigureGroup = { id: 'g', cfgExclude: true };
-    assert.equal(hiddenGroup.cfgExclude, true);
 
     // 1. Pre-await context capture: switching Build A -> B (including replacing MATRIX_STATE.MAT and PROJECT_STATE.DS) still assembles Build A's STEP source.
     const snapshotA = must(captureStepAssemblyContext(), 'captured Build A STEP context');

@@ -61,7 +61,7 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
 
   const rowOf = new Map<string, MatrixRow>();
   rows.forEach(row => (row.occurrences || []).forEach(occId => { if (!rowOf.has(occId)) rowOf.set(occId, row); }));
-  const { hidden, outOfBuild } = o.hidden || configureHidden(config, o.sequence, o.parts.map(part => part.occId), matrix);
+  const { hidden, outOfBuild } = o.hidden || configureHidden(config, o.guide, o.parts.map(part => part.occId), matrix);
   const name = o.nameOf || ((comp: string) => comp);
   const uncarried = new Map<string, number>(), hiddenCounts = new Map<string, number>();
   o.parts.forEach(part => {
@@ -87,7 +87,7 @@ export const stationFilesAdapter: StepAdapter = {
     const recipes = await fetchRowRecipes(context, build);
     return stationFilesStepManifest({
 config: context.config, build, hidden: context.hidden, matrix: context.matrix, parts: context.parts,
-      sequence: context.sequence, sourceUrl: context.sourceUrl, nameOf: context.nameOf, name: context.label, recipes
+      guide: context.guide, sourceUrl: context.sourceUrl, nameOf: context.nameOf, name: context.label, recipes
 });
   }
 };

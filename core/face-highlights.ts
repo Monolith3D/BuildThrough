@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { SURFACES_STATE } from './state-surfaces.js';
-import { SEQUENCE_STATE } from './state-sequence.js';
+import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { at } from './checked.js';
-import { resolvedOperationFaceHighlights, type ScopedOperation } from './scoped-operations.js';
+import type { BuildPage } from './guide.js';
 import type { BuilderRegistryEntry } from './state.js';
-import type { BuildConfig } from './build-lanes.js';
 
 export interface FaceGroup {
   geometry: string;
@@ -15,7 +14,6 @@ export interface FaceGroup {
   appearance?: string
 }
 export interface FaceGroupCatalog { format: string; groups: Record<string, FaceGroup> }
-interface FaceGroupSequence { faceGroups?: unknown }
 interface RawFaceHighlight {
   target?: unknown;
   geometry?: unknown;
@@ -34,13 +32,12 @@ interface FaceHighlightRecord {
   faces?: number[];
   through?: true
 }
-interface FaceHighlightStep { faceHighlights?: unknown[]; scopedOperations?: ScopedOperation[] }
 type ResolvedFaceGroup = { id: string; geometry: string; mesh: number; faces: number[]; ranges: Array<number | [number, number]>; appearance?: string };
 
 const DEFAULT_FACE_HIGHLIGHT_COLOR = '#ff2d20';
 const FACE_GROUP_FORMAT = 'monolith-face-groups-v1';
 const APPEARANCE_SIG_RE = /^n:[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const THROUGH_RENDER_ORDER = 1_000_000;
+const THROUGH_RENDER_ORDER = 1_000_000;
 const activeOverlayMeshes = new Set<THREE.Mesh>();
 
 const nonNegInt = (v: unknown) => Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 0;
@@ -66,12 +63,12 @@ function validCatalog(catalog: unknown): FaceGroupCatalog | null {
   return c.format === FACE_GROUP_FORMAT && c.groups && typeof c.groups === 'object' && !Array.isArray(c.groups) ? c as FaceGroupCatalog : null;
 }
 
-export function resolveFaceGroup(record: unknown, sequence: FaceGroupSequence | null = SEQUENCE_STATE.SEQ): ResolvedFaceGroup | null {
+export function resolveFaceGroup(record: unknown, own: unknown = GUIDE_STATE.GUIDE?.faceGroups): ResolvedFaceGroup | null {
   if (!record || typeof record !== 'object') return null;
   const c = record as RawFaceHighlight;
   if (Array.isArray(c.faces) && c.faces.length) return { id: '', geometry: String(c.geometry || ''), mesh: nonNegInt(c.mesh), faces: normalizedFaces(c.faces), ranges: [] };
   const id = String(c.group || '').trim();
-  const group = id && (validCatalog(sequence?.faceGroups)?.groups[id] || validCatalog(MODEL_STATE.FACE_GROUPS)?.groups[id]);
+  const group = id && (validCatalog(own)?.groups[id] || validCatalog(MODEL_STATE.FACE_GROUPS)?.groups[id]);
   if (!group || typeof group !== 'object') return null;
   const geometry = String(group.geometry || '').trim();
   const faces = Array.isArray(group.faces) ? normalizedFaces(group.faces) : expandedFaceRanges(group.ranges);
@@ -91,19 +88,6 @@ export function normalizeFaceHighlight(record: unknown): FaceHighlightRecord | n
   const color = /^#[0-9a-f]{6}$/i.test(String(c.color || '')) ? String(c.color).toLowerCase() : DEFAULT_FACE_HIGHLIGHT_COLOR;
   const tail = { color, ...(c.through === true ? { through: true as const } : {}) };
   return group ? { target, geometry, mesh: nonNegInt(c.mesh), group, ...tail } : { target, geometry, mesh: nonNegInt(c.mesh), faces, ...tail };
-}
-
-const normalizedFaceHighlights = (step: FaceHighlightStep | null | undefined, build: BuildConfig | { config?: BuildConfig } | null = MODEL_STATE.BUILD, operationId = '') =>
-  resolvedOperationFaceHighlights(step, build, operationId).map(normalizeFaceHighlight).filter((r): r is FaceHighlightRecord => r !== null);
-
-export function faceHighlightTargetKeys(step: FaceHighlightStep | null | undefined, vi: number | null = null, registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry, build: BuildConfig | { config?: BuildConfig } | null = MODEL_STATE.BUILD, operationId = '') {
-  const keys: string[] = [];
-  for (const r of normalizedFaceHighlights(step, build, operationId)) {
-    const entry = registry?.get(r.target);
-    if (!entry || String(entry.geomId || '') !== r.geometry || (vi != null && entry.members && !entry.members.has(vi))) continue;
-    if (!keys.includes(r.target)) keys.push(r.target);
-  }
-  return keys;
 }
 
 function overlayGeometry(source: THREE.BufferGeometry | null | undefined, faces: number[]): THREE.BufferGeometry | null {
@@ -137,8 +121,7 @@ function disposeMeshOverlays(mesh: THREE.Mesh, field: 'faceHighlightOverlays' | 
   if (mesh?.userData) mesh.userData[field] = [];
 }
 
-export function clearFaceHighlights(_registry?: Map<string, BuilderRegistryEntry>) {
-  if (!activeOverlayMeshes.size) return;
+export function clearFaceHighlights(): void {
   for (const mesh of [...activeOverlayMeshes]) {
     disposeMeshOverlays(mesh, 'faceHighlightOverlays');
     activeOverlayMeshes.delete(mesh);
@@ -148,24 +131,23 @@ export function clearFaceHighlights(_registry?: Map<string, BuilderRegistryEntry
 function highlightMeshes(target: string, entry: BuilderRegistryEntry, registry: Map<string, BuilderRegistryEntry>) {
   const meshes = [...(entry.meshes || [])];
   registry.forEach(copy => {
-    if (copy?.narrationPatternId && copy.narrationSourceKeys?.includes(target))
+    if (copy.narrationSourceKeys?.includes(target))
       for (const mesh of copy.meshes || []) if (mesh.userData?.narrationSourceKey === target && !mesh.userData.narrationOwnedGeometry) meshes.push(mesh);
   });
   return meshes;
 }
 
-export function syncFaceHighlights(step: FaceHighlightStep | null | undefined, vi: number | null = null, registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry, options: { build?: BuildConfig | { config?: BuildConfig } | null; operationId?: string } = {}) {
-  clearFaceHighlights(registry);
+export function syncFaceHighlights(page: BuildPage | null) {
+  clearFaceHighlights();
   if (SURFACES_STATE.configOn) return [];
-  const applied: { target: string; mesh: THREE.Mesh; group: string; faces: number }[] = [];
-  const build = Object.prototype.hasOwnProperty.call(options, 'build') ? options.build : MODEL_STATE.BUILD;
-  for (const record of normalizedFaceHighlights(step, build, options.operationId || '')) {
-    const entry = registry?.get(record.target);
+  const applied: { target: string; mesh: THREE.Mesh; group: string; faces: number }[] = [], registry = MODEL_STATE.registry;
+  for (const record of (page?.marks ?? []).flatMap(mark => mark.faces).flatMap(face => normalizeFaceHighlight(face) ?? [])) {
+    const entry = registry.get(record.target);
     if (!entry || String(entry.geomId || '') !== record.geometry) continue;
-    const group = resolveFaceGroup(record, SEQUENCE_STATE.SEQ);
+    const group = resolveFaceGroup(record);
     if (!group || group.geometry !== record.geometry) continue;
     for (const mesh of highlightMeshes(record.target, entry, registry)) {
-      if ((vi != null && mesh.userData?.cellVi != null && mesh.userData.cellVi !== vi) || faceGroupMeshKey(mesh) !== group.mesh) continue;
+      if (faceGroupMeshKey(mesh) !== group.mesh) continue;
       const geometry = overlayGeometry(mesh.geometry, group.faces);
       if (!geometry) continue;
       const overlay = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
@@ -184,15 +166,15 @@ export function syncFaceHighlights(step: FaceHighlightStep | null | undefined, v
   return applied;
 }
 
-export function faceAppearanceGroups(sequence: FaceGroupSequence | null = SEQUENCE_STATE.SEQ): Array<ResolvedFaceGroup & { appearance: string }> {
+export function faceAppearanceGroups(): Array<ResolvedFaceGroup & { appearance: string }> {
   const out: Array<ResolvedFaceGroup & { appearance: string }> = [], seen = new Set<string>();
-  for (const catalog of [validCatalog(MODEL_STATE.FACE_GROUPS), validCatalog(sequence?.faceGroups)]) {
+  for (const catalog of [validCatalog(MODEL_STATE.FACE_GROUPS), validCatalog(GUIDE_STATE.GUIDE?.faceGroups)]) {
     if (!catalog) continue;
     for (const [id, group] of Object.entries(catalog.groups)) {
       if (!group || typeof group !== 'object' || seen.has(id)) continue;
       const appearance = String(group.appearance || '').trim();
       if (!APPEARANCE_SIG_RE.test(appearance)) continue;
-      const resolved = resolveFaceGroup({ group: id }, { faceGroups: catalog });
+      const resolved = resolveFaceGroup({ group: id }, catalog);
       if (resolved) {
         seen.add(id);
         out.push({ ...resolved, appearance });
@@ -202,17 +184,16 @@ export function faceAppearanceGroups(sequence: FaceGroupSequence | null = SEQUEN
   return out;
 }
 
-export function syncFaceAppearances(registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry, sequence: FaceGroupSequence | null = SEQUENCE_STATE.SEQ) {
+export function syncFaceAppearances() {
   const applied: { geometry: string; group: string; appearance: string; meshes: number }[] = [];
-  if (!registry || typeof registry.forEach !== 'function') return applied;
   const byGeometry = new Map<string, Array<ResolvedFaceGroup & { appearance: string }>>();
-  for (const group of faceAppearanceGroups(sequence)) {
+  for (const group of faceAppearanceGroups()) {
     const list = byGeometry.get(group.geometry) || [];
     list.push(group);
     byGeometry.set(group.geometry, list);
   }
-  registry.forEach(entry => {
-    for (const mesh of entry?.meshes || []) {
+  MODEL_STATE.registry.forEach(entry => {
+    for (const mesh of entry.meshes) {
       disposeMeshOverlays(mesh, 'faceAppearanceOverlays');
       for (const group of byGeometry.get(String(entry.geomId || '')) || []) {
         if (faceGroupMeshKey(mesh) !== group.mesh) continue;

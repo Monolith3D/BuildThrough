@@ -17,8 +17,6 @@ const {
   phaseNarration,
   phaseSurfaceAvailability,
   phaseSurfaceDefaultEnabled,
-  projectJourney,
-  projectPhasePlan,
   projectSurfacePhase
 }=await import('./phase-surfaces.js');
 
@@ -33,7 +31,7 @@ test('phase surface defaults and switches',()=>{
   assert.equal(store.monolith_builder_phase_surface_availability_v1, undefined);
 });
 
-test('project surface phases, narration and the phase plan',()=>{
+test('project surface phases and narration',()=>{
   setAuthored('AUTHORED', {} as typeof AUTHORED_STATE.AUTHORED);   // a fresh document: phases appear only once written
   const available=phaseSurfaceAvailability({configure:true,download:true,stages:true,guide:false,prepare:false,verify:false});
   assert.deepEqual([...available], ['builder.configure','builder.download','builder.stage-tiles','builder.stage-preview']);
@@ -43,15 +41,6 @@ test('project surface phases, narration and the phase plan',()=>{
   assert.equal(projectSurfacePhase('builder.configure'), 'Plan');
   assert.equal(projectSurfacePhase('builder.download'), '');
   assert.deepEqual(phaseNarration('Assemble'), {intro:'Install the selected heater.'});
-
-  // Stage runs carrying only the fields the phase plan reads.
-  const runs=[{g:'Heater assembly',phase:''},{g:'Final mounting',phase:'Assemble'}] as import('./phase-surfaces.js').PhaseRun[];
-  const plan=projectPhasePlan({surfaceIds:available,runs});
-  assert.deepEqual(plan.active, ['Plan','Configure','Download','Prepare','Assemble','Verify']);
-  assert.deepEqual(plan.used, ['Plan','Assemble']);
-  assert.equal(plan.unassignedSurfaces.length, 1);
-  assert.equal(plan.unassignedRuns.length, 1);
-  assert.deepEqual(projectJourney({surfaceIds:available,runs}), ['Plan','Configure','Download','Prepare','Assemble','Verify']);
 });
 
 // URL-ONLY: an unlisted surface ships and opens from its address, and a deployed Builder offers it

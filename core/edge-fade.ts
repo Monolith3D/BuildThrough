@@ -9,7 +9,7 @@ export const edgeFadeState = (scrollTop: number, clientHeight: number, scrollHei
   ({ top: edgeFadeTop(scrollTop, clientHeight, scrollHeight), bottom: edgeFadeBottom(scrollTop, clientHeight, scrollHeight) });
 
 const FADE_HOST_SELECTOR = '.island, #cfgBar, .timeline-view-as-panel, #buildPanel';
-const SCROLLER_SELECTOR = '.cfg-selector, .island-body, .island-drawer, .cfgtabs';
+const SCROLLER_SELECTOR = '.cfg-selector, .island-body, .island-drawer';
 const hookedHosts = new WeakSet<Element>(), hookedScrollers = new WeakSet<Element>();
 const measuredChildren = new WeakMap<Element, Set<Element>>();
 const pendingHosts = new Set<Element>();
@@ -19,15 +19,10 @@ let scanScheduled = false;
 let sizes: ResizeObserver | null = null;
 
 function applyFade(el: Element) {
-  const box = el as HTMLElement, across = box.matches('.cfgtabs');
-  const at = across ? box.scrollLeft : box.scrollTop;
-  const view = across ? box.clientWidth : box.clientHeight;
-  const full = across ? box.scrollWidth : box.scrollHeight;
-  const before = edgeFadeTop(at, view, full), after = edgeFadeBottom(at, view, full);
-  const beforeClass = across ? 'fade-left' : 'fade-top';
-  const afterClass = across ? 'fade-right' : 'fade-bottom';
-  if (el.classList.contains(beforeClass) !== before) el.classList.toggle(beforeClass, before);
-  if (el.classList.contains(afterClass) !== after) el.classList.toggle(afterClass, after);
+  const top = edgeFadeTop(el.scrollTop, el.clientHeight, el.scrollHeight);
+  const bottom = edgeFadeBottom(el.scrollTop, el.clientHeight, el.scrollHeight);
+  if (el.classList.contains('fade-top') !== top) el.classList.toggle('fade-top', top);
+  if (el.classList.contains('fade-bottom') !== bottom) el.classList.toggle('fade-bottom', bottom);
 }
 
 const onScroll = (event: Event) => { if (event.currentTarget instanceof Element) applyFade(event.currentTarget); };

@@ -25,24 +25,22 @@ export interface PlayedStep {
 export const PLAYED_SCHEDULE_JS = `(async()=>{
   const nav=await import('./builder/app-stage-nav.js');
   const {CURSOR_STATE}=await import('./core/state-cursor.js');
-  const {SEQUENCE_STATE}=await import('./core/state-sequence.js');
-  const {consumerStepTiming,applyConsumerState}=await import('./core/consumer-player.js');
-  const {playbackTimelineTracks}=await import('./core/playback-plan.js');
-  const {timelineRecord}=await import('./core/stage-timeline.js');
-  const turns=t=>t.mid!=null||JSON.stringify(t.from)!==JSON.stringify(t.to),steps=[];
+  const {showPage}=await import('./core/page-player.js');
+  const {runMs}=await import('./core/motion.js');
+  const goes=m=>m.turn?m.turn[2]!=null||JSON.stringify(m.turn[0])!==JSON.stringify(m.turn[1]):JSON.stringify(m.from)!==JSON.stringify(m.to),steps=[];
   for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){
-    const timing=consumerStepTiming(index),plan=applyConsumerState(index,0),record=timelineRecord(SEQUENCE_STATE.SEQ,index),rows=[];
-    for(const r of plan?.dynamicRecords||[]){
-      if(r.smart){rows.push({key:r.key,set:'',pool:'',staggered:false,channel:'smart',start:r.start,duration:r.duration});continue;}
-      const tracks=playbackTimelineTracks(record,r.key,r.cv),lead=tracks.find(t=>t.set)||tracks[0]||{};
-      const set=lead.set||r.key,pool=lead.xf?'xf|'+lead.xf:'set|'+set,staggered=tracks.some(t=>Number(t.behaviors&&t.behaviors.staggerMs)>0);
-      const offset=typeof r.slotOffset==='number'?r.slotOffset:0,row=(channel,start,duration)=>rows.push({key:r.key,set,pool,staggered,channel,start,duration});
-      if(r.scheduled)tracks.forEach(t=>{if(t.channel==='translation'&&turns(t))row('translation',(+t.startMs||0)+offset,+t.durationMs||timing.dur);});
-      else if(r.dist>1e-3)row('translation',r.start,r.duration);
-      if(r.magazine&&r.magazine.order>0&&r.start>r.magazine.groupStart)row('feed',r.magazine.groupStart,r.start-r.magazine.groupStart);
-      if(r.rotates)tracks.forEach(t=>{if(t.channel==='rotation'&&turns(t))row('rotation',(+t.startMs||0)+offset,+t.durationMs||1);});
+    const scene=showPage(index,0),rows=[];
+    for(const r of scene?.moving||[]){
+      const {start,ms,offset,queue}=r.plan;
+      if(r.smart){rows.push({key:r.key,set:'',pool:'',staggered:false,channel:'smart',start,duration:ms});continue;}
+      const moves=scene.page.movesOf(r.key),lead=moves.find(m=>m.cart)||moves[0]||{},set=lead.cart||r.key,pool=lead.pool?'xf|'+lead.pool:'set|'+set,staggered=moves.some(m=>m.how.stagger>0);
+      const row=(channel,from,duration)=>rows.push({key:r.key,set,pool,staggered,channel,start:from,duration});
+      if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,runMs(m));});
+      else if(r.far>1e-3)row('translation',start,ms);
+      if(queue&&queue.ahead.length&&start>queue.ahead[0])row('feed',queue.ahead[0],start-queue.ahead[0]);
+      if(r.turns)moves.forEach(m=>{if(m.turn&&goes(m))row('rotation',m.start+offset,m.ms);});
     }
-    steps.push({index,key:SEQUENCE_STATE.SEQ.steps[index].key||'',span:timing.span,rows});
+    if(scene)steps.push({index,key:scene.page.id,span:scene.plan.span,rows});
   }
   return steps;
 })()`;
