@@ -56,9 +56,8 @@ export function selectedOccurrenceIds(matrix: MatrixSelectionSource | null | und
 }
 
 export function partsLeftOut(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> {
-  const chosen = selectedOccurrenceIds(matrix, config), out = new Set<string>();
-  addOccurrences((matrix?.rows ?? []).filter(row => row.kind !== 'option'), out, chosen);
-  return out;
+  const namesOf = (rows: readonly MatrixRow[]): string[] => rows.flatMap(({ occurrences, smartObjects }) => [...occurrences ?? [], ...smartObjects ?? []]), chosen = new Set(namesOf(selectedMatrixRows(matrix, config)));
+  return new Set(namesOf((matrix?.rows ?? []).filter(row => row.kind !== 'option')).filter(name => name && !chosen.has(name)));
 }
 
 export function partsInEveryVariant(ids: readonly string[], { axes, rows }: { axes: readonly { id: string; values: readonly { code: string }[] }[]; rows: readonly MatrixRow[] }, partOf: (id: string) => { geomId?: string; m?: number[] | undefined } | undefined): Set<string> {

@@ -17,7 +17,8 @@ import { openAt } from './opened_guide.support.ts';
 
 export type Json = Record<string, unknown>;
 export interface Part { id: string; name: string; at: Vec3; size: Vec3; head?: Vec3; axis?: Vec3 }
-export interface Config { params: Record<string, string>; parts: string[] }
+/** One build: its choices, its parts, and the drawn things its decision matrix leaves out. */
+export interface Config { params: Record<string, string>; parts: string[]; without?: string[] }
 
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 export const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-boxes-'));
@@ -43,7 +44,7 @@ export function design(parts: readonly Part[], configs: readonly Config[] = all(
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const samples: Sample[] = configs.map(c => {
     const key = Object.entries(c.params).map(([k, v]) => `${k}=${v}`).join(',');
-    return { key, params: c.params, family: key, label: Object.values(c.params).join(' '), code: Object.values(c.params).join('-'), evaluation: key, occIds: new Set(c.parts), seatsHash: key, stored: true, seat: (id: string) => c.parts.includes(id) ? occ.get(id) : undefined };
+    return { key, params: c.params, family: key, label: Object.values(c.params).join(' '), code: Object.values(c.params).join('-'), evaluation: key, occIds: new Set(c.parts), ...(c.without ? { without: new Set(c.without) } : {}), seatsHash: key, stored: true, seat: (id: string) => c.parts.includes(id) ? occ.get(id) : undefined };
   });
   const axes = [...new Set(configs.flatMap(c => Object.keys(c.params)))].map(id => ({ id, values: [...new Set(configs.map(c => c.params[id] as string))] }));
   return { dataset: 'boxes', projectId: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(),

@@ -9,7 +9,7 @@ import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, deflectionPathFor, directionalFileOf, factsFileOf, partFactsDir } from '../part_facts.ts';
 import { folderName, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
-import { sceneOccurrences } from '../../core/scene-assets.ts';
+import { sceneOccurrences, sceneTarget } from '../../core/scene-assets.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, omissionsFile, omittedOccurrences, readDeclarations, readOmissions } from './declarations.ts';
@@ -101,6 +101,7 @@ export interface Sample {
   evaluation: string;
   occIds: Set<string>;
   narration?: ReadonlyMap<string, Occurrence>
+  without?: ReadonlySet<string> | undefined;
   seatsHash: string;
   seat(occId: string): Seat | undefined;
   stored: boolean;
@@ -189,11 +190,11 @@ export const registryRow = (dataset: string, root = BUILDER_ROOT): RegistryRow =
 export const rowFolder = (row: RegistryRow, root = BUILDER_ROOT): string => sourceFile(root, row.base || path.dirname(row.manifest ?? '') + '/');
 export const matrixFileOf = (row: RegistryRow, root = BUILDER_ROOT): string => row.matrix ? sourceFile(root, row.matrix) : path.join(rowFolder(row, root), folderName('decisionTree'));
 
-let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; partsLeftOut: (m: unknown, c: unknown) => Set<string>; cellsSelected: (cells: unknown, config: unknown) => boolean }> | null = null;
+let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; partsLeftOut: (m: unknown, c: unknown) => Set<string>}> | null = null;
 const core = (root: string) => coreModules ??= (async () => {
   const lanes = await import(pathToFileURL(path.join(root, 'core', 'build-lanes.js')).href) as Json;
   const selection = await import(pathToFileURL(path.join(root, 'core', 'matrix-selection-domain.js')).href) as Json;
-  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], partsLeftOut: selection['partsLeftOut'], cellsSelected: selection['cellsSelected'] } as unknown as NonNullable<typeof coreModules>;
+  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], partsLeftOut: selection['partsLeftOut'] } as unknown as NonNullable<typeof coreModules>;
 })();
 
 export const paramsKey = (params: Params): string => Object.keys(params).sort().map(id => `${id}=${params[id]}`).join(',');
@@ -228,13 +229,11 @@ export function withNarrationParticipants(sample: Sample, ids: Iterable<string>)
 const placedSceneAssets = (references: SceneAssetReference[], params: Record<string, unknown> = {}) =>
   references.flatMap(({ id, descriptor, asset }) => sceneOccurrences(id, descriptor, asset, scenePlacementMatrix(descriptor.placement, params)));
 const placedSeats = new WeakMap<Occurrence, Map<string, Occurrence>>();
-function narrationSample(sample: Sample, references: SceneAssetReference[], occ: Map<string, Occurrence>, selected: (cells: unknown, config: unknown) => boolean): Sample {
+function narrationSample(sample: Sample, references: SceneAssetReference[], occ: Map<string, Occurrence>): Sample {
   if (!references.length) return sample;
   const seats = new Map<string, Occurrence>();
-  const cells = new Map(references.map(ref => [ref.id, ref.descriptor.buildCells]));
   for (const part of placedSceneAssets(references, sample.params)) {
-    const admission = cells.get(part.descriptor);
-    if (admission && !selected(admission, sample.params)) continue;
+    if (sample.without?.has(sceneTarget(part.descriptor))) continue;
     const base = present(occ.get(part.occId), 'source occurrence');
     const world = effectiveMatrixMm({ ...part });
     const box = transformBox(world, present(base.local, 'source bounds'));
@@ -255,8 +254,8 @@ function lazySeatsHash(sample: Sample, compute: () => string): Sample {
   });
   return sample;
 }
-export async function withSceneAssetSeats(project: Project, sample: Sample): Promise<Sample> {
-  return project.sceneAssets?.length ? narrationSample(sample, project.sceneAssets, project.occ, (await core(project.root)).cellsSelected) : sample;
+export function withSceneAssetSeats(project: Project, sample: Sample): Sample {
+  return project.sceneAssets?.length ? narrationSample(sample, project.sceneAssets, project.occ) : sample;
 }
 
 export function threadedNutFacts(occ: Map<string, Occurrence>, connections: readonly Connection[], connectionsOf: ReadonlyMap<string, readonly Connection[]>): void {
@@ -404,13 +403,13 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const allIds = [...occ.keys()], sortedIds = [...allIds].sort();
   const seatText = new Map(sortedIds.map(id => [id, id + ':' + worldText(occ.get(id)?.world) + ';']));
   const samples: Sample[] = points.map(({ params, evaluation, tree }) => {
-    const excluded = tree || !Object.keys(evaluation).length ? new Set<string>() : lib.partsLeftOut(matrix, evaluation);
-    const occIds = new Set(tree ? allIds.filter(id => !excluded.has(id) && (occ.get(id) as Occurrence).path.some(s => s.replace(/:\d+$/, '') === tree)) : excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
+    const chosen = tree ? Object.fromEntries(space.axes.map(a => [a.id, String(params[a.id] ?? '')])) : evaluation, excluded = Object.keys(chosen).length ? lib.partsLeftOut(matrix, chosen) : new Set<string>();
+    const occIds = new Set(tree ? allIds.filter(id => (occ.get(id) as Occurrence).path.some(s => s.replace(/:\d+$/, '') === tree)) : excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
     return lazySeatsHash({
       key: paramsKey(params), params, family: familyOf(space, params), label: pointLabel(space, params),
-      code: tree ? builderCode(matrix, lib.configCode(matrix, Object.fromEntries(space.axes.map(a => [a.id, String(params[a.id] ?? '')]))), params) : Object.keys(evaluation).length || !space.axes.length ? lib.configCode(matrix, evaluation) : '',
+      code: tree ? builderCode(matrix, lib.configCode(matrix, chosen), params) : Object.keys(evaluation).length || !space.axes.length ? lib.configCode(matrix, evaluation) : '',
       evaluation: tree ? `tree=${tree}` : Object.keys(evaluation).length ? Object.entries(evaluation).map(([k, v]) => `${k}=${v}`).join(',') : 'manifest',
-      occIds, seatsHash: '', seat: staticSeat, stored: true,
+      occIds, without: new Set([...excluded].filter(name => name.includes('|'))), seatsHash: '', seat: staticSeat, stored: true,
     }, () => sha(sortedIds.filter(id => occIds.has(id)).map(id => seatText.get(id)).join('')));
   });
   const evaluator = isRecord(declaredDoc) ? evaluatorSpec(declaredDoc['evaluator']) : null;
@@ -424,7 +423,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
     const segments = [part.descriptor, ...part.path.split('+')];
     occ.set(part.occId, { key: 'occ|' + part.occId, occId: part.occId, geomId: part.geomId, name: part.name, path: segments, scope: scopeOf(segments), world, box, local: { min: lo, max: hi }, center: boxCenter(box), fastener: fastenerAt(part.fastener, world), deflection: null, narration: { descriptor: part.descriptor, source: part.assetSource ?? { project: str(part.project), occId: part.id }, path: part.path, transform: part.sourceTransform } });
   }
-  for (let i = 0; i < samples.length; i++) samples[i] = narrationSample(present(samples[i], 'sample'), sceneAssets.references, occ, lib.cellsSelected);
+  for (let i = 0; i < samples.length; i++) samples[i] = narrationSample(present(samples[i], 'sample'), sceneAssets.references, occ);
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(partnerModel(root, id).dataset, root));
   const checkSamples = checkSamplesOf(space, samples, references);
@@ -521,7 +520,7 @@ function evaluatedSamples(space: ConfigSpace, stored: Sample[], occ: Map<string,
     out.push({
       key: evaluation.key, params, family, label: pointLabel(space, params, ''),
       code: ref.sample.code, evaluation: `the parametric model at ${evaluation.key}, parts named as at ${ref.sample.label}`,
-      occIds: new Set(seats.keys()), seatsHash, seat: id => seats.get(id), stored: false, reference: ref.sample,
+      occIds: new Set(seats.keys()), without: ref.sample.without, seatsHash, seat: id => seats.get(id), stored: false, reference: ref.sample,
       geometry: { step: evaluation.step, solids, boxes, offset: ref.offset, residualMm: ref.residualMm, reference: ref.sample.label, unmapped, deviations: ref.deviations },
     });
   }

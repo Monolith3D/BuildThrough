@@ -23,14 +23,14 @@ import { defCfg, normalizeCfg } from '../../core/config-resolve.js';
 import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
-import { openSceneAsset, sceneAssetDescriptors, sceneOccurrences, type SceneCells } from '../../core/scene-assets.js';
+import { openSceneAsset, sceneAssetDescriptors, sceneOccurrences } from '../../core/scene-assets.js';
 import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
 import { NO_GUIDE, readGuide } from '../guide_file.ts';
 
 type Descriptor = { extends?: string;[key: string]: unknown };
 type DescriptorDoc = { format?: string; descriptors?: Record<string, Descriptor> };
 type BuilderSettings = { withheldSurfacePaths?: unknown;[key: string]: unknown };
-type CensusPart = ManifestPart & { meshFrame?: MeshFrame; narrationOnly?: boolean; sceneAsset?: { descriptor: string; cells?: SceneCells } };
+type CensusPart = ManifestPart & { meshFrame?: MeshFrame; narrationOnly?: boolean; sceneAsset?: { descriptor: string } };
 type CensusManifest = Record<string, ManifestEntry & { parts?: CensusPart[] }>;
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -81,7 +81,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
 
   const sourceParts = Object.entries(sceneAssetDescriptors(descriptors)).flatMap(([id, descriptor]) =>
     sceneOccurrences(id, descriptor, openSceneAsset(JSON.parse(text(descriptor.asset)), id => partnerModel(root, id)), scenePlacementMatrix(descriptor.placement)).map(part => ({
-      ...part, narrationOnly: true, sceneAsset: { descriptor: id, ...(descriptor.buildCells ? { cells: descriptor.buildCells } : {}) },
+      ...part, narrationOnly: true, sceneAsset: { descriptor: id },
     })));
   const parts = [...Object.values(manifest).flatMap(info => info.parts ?? []) as CensusPart[], ...sourceParts].map(p => (Array.isArray(p.m) && p.m.length === 16 ? p : { ...p, m: IDENTITY }));
   const geometry = new THREE.BufferGeometry();

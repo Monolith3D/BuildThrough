@@ -46,6 +46,14 @@ test('a focus that names a part of every build keeps the one each build has', ()
   for (const c of [0, 1, 2, 3]) assert.deepEqual(bare(pageOf(openAt(guide, model, String(c)), 'js_look').focus() ?? []), [`p${c}`, `p${c + 4}`, `p${c + 8}`].sort());
 });
 
+test('a step whose view is linked keeps it after the page that shows the copies of the step before', () => {
+  const lone = [box('cap', 'cap', 300), box('knob', 'knob', 300, 6, [4, 4, 2]), box('lid', 'lid', 400), box('grip', 'grip', 400, 6, [4, 4, 2])], fit = (id: string, base: string, part: string): Json => ({ id, chapter: 'Bench', base: { part: { name: base } }, inputs: [{ part: { name: part }, how: place('+z', 10) }] });
+  const model = modelOf(design([...corners(1), ...lone]), [fit('source', 'cap', 'knob'), prep, fit('linked', 'lid', 'grip')], { source: { camera: { view: other, reason } }, prep: { camera: { view, zoom: 1.5, reason } }, linked: { camera: { orientationLink: { join: 'source', transform: 'identity' }, reason } } });
+  assert.deepEqual(played(model).pages.map(page => page.id), ['js_source', 'js_prep', 'js_prep_copies', 'js_linked']);
+  assert.deepEqual([turnOf(model, 'js_linked'), turnOf(model, 'js_prep_copies')], [turnOf(model, 'js_source'), turnOf(model, 'js_prep')]);
+  assert.notDeepEqual(turnOf(model, 'js_linked'), turnOf(model, 'js_prep'));
+});
+
 test('one kind of repeated unit carries its own camera, by class<k>:<n>', () => {
   assert.deepEqual(written(guideOf(prepared(2, { heads: { 'class2:0': { view, reason } } })), 'prep'), [false, true]);
   assert.deepEqual(written(guideOf(prepared(2)), 'prep'), [false, false]);

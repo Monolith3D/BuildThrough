@@ -886,7 +886,7 @@ async function handleCamera(project: Project, graph: Graph, op: string, req: Req
   const single = mode === 'motion' || op === 'frame';
   const model = single ? null : checkGraph(project, graph).model;
   const ids = joinsNamed(graph, model, req, op, single);
-  const built = await compileNow(project, graph, timings, { untitled: 'allow', keep: true, onProgress });
+  const built = compileNow(project, graph, timings, { untitled: 'allow', keep: true, onProgress });
   const tr = clock(), tint = req['tint'] !== false && req['appearance'] !== true;
   const only = req['config'] === 'all' ? 'all' as const : req['config'] !== undefined ? samplesOf(project, req['config']) : undefined;
   if (mode === 'motion') {

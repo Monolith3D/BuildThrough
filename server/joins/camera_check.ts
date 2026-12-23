@@ -5,14 +5,14 @@ import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { placeAt, runMs } from '../../core/motion.ts';
 import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
 import type { Problem } from './model.ts';
-import type { Project } from './project.ts';
+import type { Project, Seat } from './project.ts';
 import type { SampleModel } from './resolve.ts';
 import { into, occName } from './util.ts';
 import { add, type Box, sub, type Vec3 } from './vec.ts';
 
 export const openBuild = (guide: Guide, { sample }: SampleModel): BuildGuide => new BuildGuide(guide, {
   config: Object.fromEntries(Object.entries(sample.params).map(([axis, value]) => [axis, String(value)])),
-  has: key => !key.startsWith('occ|') || sample.occIds.has(key.slice(4)) || !!sample.narration?.has(key.slice(4)),
+  has: key => key.startsWith('occ|') ? sample.occIds.has(key.slice(4)) || !!sample.narration?.has(key.slice(4)) : !sample.without?.has(key),
 });
 
 export const placed = (corners: readonly Vec3[], { at, turn, about }: PartState): Vec3[] => corners.map(p => add(turn ? add(qrotate(turn, sub(p, about)), about) : p, at));
@@ -53,13 +53,18 @@ class PagePlaces {
 
 export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, builds: readonly SampleModel[], joinOf: ReadonlyMap<string, string>, only?: ReadonlySet<string>): Problem[] {
   const count = guide.parts.length, nameOf = (at: number): string => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; }, lists = new Map<number, PartBits>(), listed = (list: number): PartBits => into(lists, list, () => PartBits.of(readList(guide.lists[list] ?? []), count));
-  const alike = new Map<string, { id: number; whole: BuildGuide; seat: (key: string) => Place | null }>(), found: Problem[] = [];
+  const alike = new Map<string, { id: number; whole: BuildGuide; seat: (key: string) => Place | null }>(), found: Problem[] = [], seated = new Map<string, Seat>(), apart: string[] = [];
+  for (const id of new Set(guide.parts.map((_, at) => nameOf(at)).filter(key => key.startsWith('occ|')).map(key => key.slice(4)))) {
+    const own = builds.flatMap(({ sample }) => sample.seat(id) ?? []);
+    if (own[0]) seated.set(id, own[0]);
+    if (new Set(own.map(({ world }) => world)).size > 1) apart.push(id);
+  }
   const opened = builds.map(sm => {
     const { sample } = sm, own = openBuild(guide, sm), { config } = own.build, contexts = new Map(guide.drawn.flatMap(({ key, id }) => { const member = sm.nodes.get(id)?.context?.participants.find(one => one.kind === 'generated' && one.target === key); return member?.kind === 'generated' ? [[key, member.frame.box] as const] : []; }));
-    const same = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], config) ? 1 : 0).join(''), [...sample.narration?.keys() ?? []].map(id => sample.seat(id)?.world), [...contexts]]), () => {
+    const same = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], config) ? 1 : 0).join(''), apart.map(id => sample.seat(id)?.world), [...contexts]]), () => {
       const seats = new Map<string, Place | null>();
       return { id: alike.size, whole: new BuildGuide(guide, { config, has: () => true }), seat: key => into(seats, key, () => {
-        const seat = key.startsWith('occ|') ? sample.seat(key.slice(4)) : undefined, local = project.occ.get(key.slice(4))?.local, context = contexts.get(key);
+        const id = key.slice(4), seat = key.startsWith('occ|') ? sample.seat(id) ?? seated.get(id) : undefined, local = project.occ.get(id)?.local, context = contexts.get(key);
         return seat ? placeOf(local ? partCorners(local, seat.world, [0, 0, 0]) : boxCorners(seat.box)) : context ? placeOf(boxCorners(context)) : null;
       }) };
     });

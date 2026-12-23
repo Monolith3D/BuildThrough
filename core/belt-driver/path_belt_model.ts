@@ -72,7 +72,7 @@ const isVec2 = (value: unknown): value is Vec2 => Array.isArray(value) && value.
 function fail(message: string): never { throw new PathBeltError(message); }
 function check(condition: boolean, message: string): asserts condition { if (!condition) fail(message); }
 const FIELD_SETS = {
-  root: new Set(['kind', 'model', 'label', 'topology', 'teethSide', 'plane', 'materialLengthMm', 'nodes', 'commonRadius', 'carriers', 'pulleyComponents', 'states', 'placement', 'appearance', 'buildCells', 'focusTwinOf', 'provenance', 'stateNotes', 'selection', 'modelOverrides', 'extends']),
+  root: new Set(['kind', 'model', 'label', 'topology', 'teethSide', 'plane', 'materialLengthMm', 'nodes', 'commonRadius', 'carriers', 'pulleyComponents', 'states', 'placement', 'appearance', 'focusTwinOf', 'provenance', 'stateNotes', 'selection', 'modelOverrides', 'extends']),
   plane: new Set(['zMm', 'widthMm']),
   node: new Set(['id', 'centreMm', 'radiusMm', 'wrap', 'follows']),
   follows: new Set(['carrier', 'axes']),

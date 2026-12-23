@@ -219,8 +219,7 @@ export class BuildGuide {
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
     this.build = build;
-    const drawn = new Set(guide.drawn.map(({ key }) => key)), has = (key: string): boolean => drawn.has(key) || build.has(key);
-    this.present = guide.parts.map(entry => typeof entry === 'string' ? (has(entry) ? entry : null) : has(entry[0]) && cellsSelected(entry[1], build.config) ? entry[0] : null);
+    this.present = guide.parts.map(entry => { const [key, cells] = typeof entry === 'string' ? [entry] : entry; return build.has(key) && cellsSelected(cells, build.config) ? key : null; });
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
     const pages: BuildPage[] = [], covered = !guide.covers || guide.covers.some(choices => Object.entries(choices).every(([axis, code]) => build.config[axis] === code));
