@@ -1,7 +1,7 @@
 import { GIZMO_CELLS, gizmoView, gizmoViewName, qangle, viewLevel, type GizmoFace } from '../../core/gizmo-views.ts';
 import type { CameraRig, CameraStop, MeshPlacements, Quat } from '../frames/camera_path.ts';
 import { boundsOfPoints, type Vec3 } from '../frames/camera_frame.ts';
-import { pointInGrown } from './framing.ts';
+import { pointInGrown, solidBoxes } from './framing.ts';
 import { OFF_CENTRE, cameraVerdict, cutSeverity, hiddenThreshold, type CutSeverity } from '../frames/camera_contract.ts';
 import { BELOW_BENCH, MIRROR_TOL_MM, MIRROR_TOL_SHARE, benchUp, frameFill, mirrorWork, onMirrorPlane, rankStepCells, type RankedCameraCandidate } from '../frames/propose_cameras.ts';
 import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_library.ts';
@@ -223,7 +223,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
   };
   const insideOf = (stop: CameraStop, scenes: readonly Scene[]): string | null => {
     if (stop.projection === 'orthographic') return null;
-    for (const { placed } of scenes) for (const [key, { box: [min, max] }] of placed) if (pointInGrown(...stop.eye, { min, max })) return input.name(key);
+    for (const { placed } of scenes) for (const [key, { box: [min, max], solids }] of placed) if (/^(occ|tmpdup)\|/.test(key) && pointInGrown(...stop.eye, { min, max }) && solidBoxes(solids.flat()).some(box => pointInGrown(...stop.eye, box))) return input.name(key);
     return null;
   };
 

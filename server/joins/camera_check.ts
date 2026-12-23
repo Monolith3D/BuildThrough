@@ -1,9 +1,10 @@
 import { BuildGuide, SEATED, type BuildPage, type Guide, type PartState } from '../../core/guide.ts';
 import { readList } from '../../core/guide-lists.ts';
+import { COPY_PREFIX, spotOfCopy } from '../../core/copies.js';
 import { qrotate, viewTurn } from '../../core/gizmo-views.ts';
 import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { courseOf, planPage, standsAt } from '../../core/motion.ts';
-import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
+import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, solidBoxes, type CameraFit } from './framing.ts';
 import type { Problem } from './model.ts';
 import type { Project, Seat } from './project.ts';
 import type { SampleModel } from './resolve.ts';
@@ -53,11 +54,20 @@ class PagePlaces {
   inside({ fit, flat }: Omit<Look, 'from'>, moments: readonly (0 | 1 | 2)[]): Inside | null {
     if (!fit || flat) return null;
     for (const moment of moments) for (const part of this.page.shows) {
-      const box = this.at(part, moment)?.box;
-      if (box && pointInGrown(...fit.camera, box)) return { part, zoom: clearZoom(fit, this.page.shows.flatMap(other => this.at(other, moment)?.box ?? [])) };
+      const place = this.at(part, moment);
+      if (place && pointInGrown(...fit.camera, place.box) && solidBoxes(place.corners).some(box => pointInGrown(...fit.camera, box))) return { part, zoom: clearZoom(fit, this.page.shows.flatMap(other => solidBoxes(this.at(other, moment)?.corners ?? []))) };
     }
     return null;
   }
+}
+
+function copiedCorners(open: BuildGuide, key: string, seatOf: (part: string) => Place | null): Vec3[] {
+  const copy = open.guide.copies.find(({ id }) => COPY_PREFIX + id === key), lay = open.lays(copy?.lay);
+  if (!copy || copy.clip) return [];
+  return open.parts(copy.of).flatMap(part => {
+    const own = copy.destinations?.filter(({ source }) => source === part).map(({ target }) => placed(seatOf(target)?.corners ?? [], lay(part))), corners = own ? [] : placed(seatOf(part)?.corners ?? [], lay(part));
+    return own?.flat() ?? Array.from({ length: copy.copies }, (_, i) => spotOfCopy(copy, open, i + 1)).flatMap(by => corners.map(corner => add(corner, by)));
+  });
 }
 
 export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, builds: readonly SampleModel[], joinOf: ReadonlyMap<string, string>, only?: ReadonlySet<string>): Problem[] {
@@ -71,21 +81,23 @@ export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, build
     const { sample } = sm, own = openBuild(guide, sm), contexts = new Map(guide.drawn.flatMap(({ key, id }) => { const member = sm.nodes.get(id)?.context?.participants.find(one => one.kind === 'generated' && one.target === key); return member?.kind === 'generated' ? [[key, member.frame.box] as const] : []; }));
     const { id, seat } = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], own.build.config) ? 1 : 0).join(''), apart.map(part => { const where = sample.seat(part); return where && textOf(where); }), [...contexts]]), () => {
       const seats = new Map<string, Place | null>();
-      return { id: alike.size, seat: key => into(seats, key, () => {
+      const seatOf = (key: string): Place | null => into(seats, key, () => {
         const part = key.slice(4), where = key.startsWith('occ|') ? sample.seat(part) ?? seated.get(part) : undefined, local = where?.local ?? project.occ.get(part)?.local, context = contexts.get(key);
         return where ? placeOf(local ? partCorners(local, where.world, [0, 0, 0]) : boxCorners(where.box)) : context ? placeOf(boxCorners(context)) : null;
-      }) };
+      });
+      return { id: alike.size, seat: seatOf };
     });
-    return { own, id, seat, label: sample.label, tiled: new Set<string>(), held: null as Look | null };
+    const repeats = new Map<string, Place | null>(), seatOf = (key: string): Place | null => key.startsWith(COPY_PREFIX) ? into(repeats, key, () => { const corners = copiedCorners(own, key, seat); return corners.length ? placeOf(corners) : null; }) : seat(key);
+    return { own, id, seat: seatOf, label: sample.label, tiled: new Set<string>(), held: null as Look | null };
   });
-  const found: Problem[] = [];
+  const found: Problem[] = [], copied = new Set(guide.copies.map(({ page }) => guide.pages[page]?.id));
   for (const { id, shows, tile } of guide.pages) {
     const parts = readList(guide.lists[shows] ?? []), pages = new Map<string, PagePlaces>(), looks = new Map<string, Look>(), answers = new Map<string, Inside | null>();
     let asked = !only || only.has(id);
     for (const build of opened) {
       const page = build.own.find(id);
       if (!page) continue;
-      const name = `${build.id}|${parts.map(at => build.own.part(at) === null ? 0 : 1).join('')}`, places = into(pages, name, () => new PagePlaces(page, build.seat)), covers = tile && !build.tiled.has(page.stage.id);
+      const name = `${build.id}|${copied.has(id) ? build.label : ''}|${parts.map(at => build.own.part(at) === null ? 0 : 1).join('')}`, places = into(pages, name, () => new PagePlaces(page, build.seat)), covers = tile && !build.tiled.has(page.stage.id);
       const look = page.follows && !page.page.keyed && build.held ? build.held : into(looks, name, () => ({ ...places.look(false), from: `${id}|${name}` }));
       build.held = look;
       if (covers) build.tiled.add(page.stage.id);

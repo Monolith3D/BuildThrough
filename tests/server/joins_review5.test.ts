@@ -88,6 +88,17 @@ test('a part that waits in a row is looked for where it waits, not where its own
   assert.deepEqual(found([camera[0], camera[1], camera[2] - 600]), []);
 });
 
+test('the same again on other spots is looked at too, and the camera may stand between two of them', () => {
+  // A cube shown again 400 mm to either side: the camera stands back far enough for all three, where one cube alone would put it into the blocker.
+  const own = guideOf([{ id: 'p0', stage: 'Work', view: { r: NO_TURN, z: 0.2 }, shows: ['occ|cube', 'occ|blocker', 'tmpdup|again'], ms: 500 }], { copies: [{ id: 'again', of: 0, page: 0, copies: 2, offset: [400, 0, 0] }] }), boxes = new Map<string, Box>([['cube', cube], ['blocker', { min: camera.map(v => v - 2) as Vec3, max: camera.map(v => v + 2) as Vec3 }]]);
+  own.lists.push([0]);
+  Object.assign(must(own.copies[0], 'the copy'), { of: own.lists.length - 1 });
+  const build = { sample: { label: 'one', params: {}, occIds: new Set(boxes.keys()), seat: (id: string) => ({ box: boxes.get(id), world: [] }) }, nodes: new Map() } as unknown as SampleModel, found = (): string[] => camerasInside(own, { occ: new Map() }, [build], new Map()).map(p => String(p.subject));
+  assert.deepEqual(found(), []);
+  must(own.pages[0], 'the page').focus = own.lists.length - 1;
+  assert.deepEqual(found(), ['p0'], 'aimed at the one cube it stands in the blocker');
+});
+
 test('a blocker turned half about its pivot contains the camera', () => {
   assert.deepEqual(look([-camera[0], -camera[1], camera[2]], [{ lies: { turn: [0, 0, 1, 0] } }]), ['p0']);
 });
