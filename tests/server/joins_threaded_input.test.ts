@@ -146,7 +146,7 @@ test('only the threads that meet are excused, along the whole turn', () => {
 });
 
 test('a screw that is turned level before it goes in stays on its own axis', () => {
-  const f = fixture({ threadedOnto: undefined, how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, align: { axis: '+x', angle: 90, pivot: { part: 'nut', at: [0.5, 0.5, 0.5] } } } }, 0, false, { axis: [0, 0, 1], head: [0, 0, 1] }), op = must(ops(f)[0]);
+  const f = fixture({ threadedOnto: undefined, how: { kind: 'screw', dir: '+z', distance: 120, thread: THREAD, align: { axis: '+x', angle: 90, pivot: { part: 'nut', at: [0.5, 0.5, 0.5] } } } }, 0, false, { axis: [0, 0, 1], head: [0, 0, 1] }), op = must(ops(f)[0], 'the move');
   assert.deepEqual(f.problems, []);
   assert.deepEqual([op.hinge?.axis.map(Math.round), op.phases.at(-1)?.thread], [[1, 0, 0], { pitchMm: 0.8, travelMm: 12 }]);
   assert.ok(checkPhases(op).every(ph => Math.abs(ph.to.angle - ph.from.angle) < Math.PI), 'the check never spins it about the axis it was tilted on');
@@ -154,18 +154,18 @@ test('a screw that is turned level before it goes in stays on its own axis', () 
 });
 
 test('beside other inputs in one timed group a unit is checked on the single turn it plays', () => {
-  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] }), fit = must(f.graph.joins.find(j => j.id === 'fit'));
-  const other = must(normalizeJoin({ id: 'fit', base: { result: 'rest' }, inputs: [{ part: 'other', how: { kind: 'place', dir: '+x', distance: 90 } }] }, [])).inputs ?? [];
+  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] }), fit = must(f.graph.joins.find(j => j.id === 'fit'), 'the join');
+  const other = must(normalizeJoin({ id: 'fit', base: { result: 'rest' }, inputs: [{ part: 'other', how: { kind: 'place', dir: '+x', distance: 90 } }] }, []), 'the other join').inputs ?? [];
   fit.inputs = [...fit.inputs ?? [], ...other];
-  must(f.graph.presentation?.steps?.['fit']).teaching = { batches: [[0], [1]], concurrent: [[0, 1]] };
-  const model = buildModel(f.project, f.graph), op = must(model.samples[0]?.operations.get('fit')?.find(o => o.threadDriver)), once = { pitchMm: 5, travelMm: 5 };
+  must(f.graph.presentation?.steps?.['fit'], 'its step').teaching = { batches: [[0], [1]], concurrent: [[0, 1]] };
+  const model = buildModel(f.project, f.graph), op = must(model.samples[0]?.operations.get('fit')?.find(o => o.threadDriver), 'the unit'), once = { pitchMm: 5, travelMm: 5 };
   assert.deepEqual(op.phases.map(ph => ph.thread), [undefined, once]);
   assert.deepEqual(checkPhases(op).filter(ph => ph.kind === 'turn').map(ph => [Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [[5, 1]]);
   assert.deepEqual(played({ ...f, model }).filter(t => t['pivot']).map(t => t['behaviors']), Array(2).fill({ progress: 'screw', screwIn: true, thread: once }));
 });
 
 test('a unit that starts inside its thread is still looked at where it starts', () => {
-  const f = unit({}, { distance: 5 }), op = must(ops(f)[0]), sm = must(f.model.samples[0]);
+  const f = unit({}, { distance: 5 }), op = must(ops(f)[0], 'the move'), sm = must(f.model.samples[0], 'the build');
   const catalog: Catalog = { key: 'one', solids: new Map([...f.project.occ].map(([id, o]) => [id, [{ hash: id, world: o.world, box: o.box }]])), missing: new Map() };
   const phases = checkPhases(op);
   assert.deepEqual(phases.map(ph => ph.kind), ['turn']);
