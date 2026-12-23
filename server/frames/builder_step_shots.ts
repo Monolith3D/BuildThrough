@@ -3,14 +3,13 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { launchFrameBrowser, openFramePage } from './browser.ts';
-import { builderImport } from './studio_checkout.ts';
+import { CliParser } from '../cli_args.ts';
+import { dumps, parse } from '../storage_json.ts';
 import { integerFrom as pyInt, isFilled as truthy, isObject as isDict, jsonEquals as pyEq, numberFrom as pyFloat, show, storedText as pyStr } from '../json_value.ts';
 import { splitLines as splitlines, trimText as strip } from '../text.ts';
 import { decodePng, encodePng, thumbnail } from './raster_image.ts';
 import { captureReferenceFrameJs, type RoleTintSpec } from './shot_frame.ts';
 
-const { CliParser } = await builderImport<typeof import('../cli_args.ts')>('server/cli_args.ts');
-const { dumps, parse } = await builderImport<typeof import('../storage_json.ts')>('server/storage_json.ts');
 const strOr = (value: unknown, fallback = ''): string => (truthy(value) ? pyStr(value) : fallback);
 const textOf = (value: unknown): string => strip(strOr(value, ''));
 const orObj = (value: unknown): unknown => (truthy(value) ? value : {});
@@ -380,7 +379,7 @@ export async function runJobs(jobs: Json[]): Promise<void> {
   } finally { await browser.close(); }
 }
 
-const CLI_OPTIONS: readonly [string, Parameters<InstanceType<typeof CliParser>['option']>[1]?][] = [
+const CLI_OPTIONS: readonly [string, Parameters<CliParser['option']>[1]?][] = [
   ['--jobs', { help: 'JSON job file: top-level defaults + "jobs" list, one headless Chromium session for all of them' }],
   ['--project', { help: 'registered dataset id (lower-case slug), no default' }], ['--code'], ['--stage'], ['--steps'],
   ['--out', { help: 'frame folder, kept. Without it the frames go to a temporary folder deleted at the end' }],

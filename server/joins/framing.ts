@@ -107,6 +107,14 @@ export const pointInGrown = (px: number, py: number, pz: number, b: Box, clear =
   && py > b.min[1] - clear && py < b.max[1] + clear
   && pz > b.min[2] - clear && pz < b.max[2] + clear;
 
+export function solidBoxes(corners: readonly Vec3[]): Box[] {
+  return Array.from({ length: corners.length / 8 }, (_, i) => {
+    const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const p of corners.slice(i * 8, i * 8 + 8)) for (const a of [0, 1, 2] as const) { min[a] = Math.min(min[a], p[a]); max[a] = Math.max(max[a], p[a]); }
+    return { min, max };
+  });
+}
+
 export function clearZoom(fit: CameraFit, boxes: readonly Box[], clear = CAMERA_CLEAR_MM): number {
   let t = fit.dist / fit.zoom;
   const [tx, ty, tz] = fit.target, [bx, by, bz] = fit.back;

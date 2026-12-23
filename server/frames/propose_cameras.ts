@@ -1,4 +1,5 @@
-import { ISO, dot, unrotate, type Quat, type Vec3 } from './camera_path.ts';
+import { ISO, dot, unrotate, type Vec3 } from './camera_frame.ts';
+import type { Quat } from './camera_path.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 
 const PIVOT: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];

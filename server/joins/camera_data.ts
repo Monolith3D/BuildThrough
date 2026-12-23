@@ -1,15 +1,18 @@
 import { GIZMO_CELLS, gizmoView, gizmoViewName, qangle, viewLevel, type GizmoFace } from '../../core/gizmo-views.ts';
-import type { CameraRig, CameraStop, MeshPlacements, Quat, Vec3 } from '../frames/camera_path.ts';
-import { boundsOfPoints } from '../frames/camera_frame.ts';
-import { cameraVerdict, cutSeverity, hiddenThreshold, type CutSeverity } from '../frames/camera_contract.ts';
+import type { CameraRig, CameraStop, MeshPlacements, Quat } from '../frames/camera_path.ts';
+import { boundsOfPoints, type Vec3 } from '../frames/camera_frame.ts';
+import { pointInGrown, solidBoxes } from './framing.ts';
+import { NEARLY_HIDDEN_PART, OFF_CENTRE, cameraVerdict, cutSeverity, hiddenThreshold, type CutSeverity } from '../frames/camera_contract.ts';
 import { BELOW_BENCH, MIRROR_TOL_MM, MIRROR_TOL_SHARE, benchUp, frameFill, mirrorWork, onMirrorPlane, rankStepCells, type RankedCameraCandidate } from '../frames/propose_cameras.ts';
-import { openPlaybackRig, type GeometryMeshes } from './mesh_library.ts';
+import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_library.ts';
 import { Refused, continues, type Join } from './model.ts';
-import type { Sample } from './project.ts';
+import type { Project, Sample } from './project.ts';
+import type { Guide } from '../../core/guide.ts';
 import type { ViewJoinFacts } from './rest_lint.ts';
 import type { Compiled } from './build.ts';
 import type { CameraSource, CameraSources } from './views.ts';
-import { into, occName, pushTo as pushMap } from './util.ts';
+import { InputError } from '../errors.ts';
+import { errMsg, into, occName, pushTo as pushMap } from './util.ts';
 import { boxVolume, dot, len, round, sub, unit } from './vec.ts';
 import '../builder_contexts.ts';
 
@@ -107,19 +110,27 @@ export function loadsLike(a: Join | undefined, b: Join | undefined): boolean {
   return !!la && la === loads(b) && (JSON.stringify(a.base ?? null) === JSON.stringify(b.base ?? null) || continues(b) === a.id);
 }
 
+type Role = 'mover' | 'receiver' | 'aim';
+interface Cut { part: string; role: Role; at: 'start' | 'finish'; share: number; severity: CutSeverity }
 export interface Measure {
   fill: number;
   long: 'across' | 'upright' | null;
   movers: { share: number; offCentre: number } | null;
   belowBench: boolean;
+  inside: string | null;
+  frameMm: number;
   onYZPlane: boolean;
   symmetric: boolean;
   hidden: { part: string; role: 'mover' | 'receiver'; at: 'start' | 'finish'; share: number; by: string[] }[];
-  cut: { part: string; role: 'mover' | 'receiver'; at: 'start' | 'finish'; share: number; severity: CutSeverity }[];
+  nearlyHidden?: { part: string; share: number; by: string[] }[];
+  cut: Cut[];
+  aside: { part: string; at: 'start' | 'finish'; share: number }[];
   insertion: { part: string; offAxisDeg: number; fromEntrySide: boolean }[];
 }
 type Grouped<T> = T & { configs: string[] };
-interface CameraDataStep {
+type Played = { direction: CameraSource & { view: string | null }; zoom: CameraSource & { value: number }; aim: CameraSource & { parts: number; names: string[] }; newGround: boolean; newUnit: boolean; bare?: string[] } & Measure;
+type Cover = { view: string | null; zoom: number; inside: string | null; cut: Cut[] };
+export interface CameraDataStep {
   key: string;
   join: string;
   title: string;
@@ -129,12 +140,14 @@ interface CameraDataStep {
   moversRead?: { read: number; of: number };
   cells: { view: string; measures: Grouped<{ zoom: number } & Measure>[] }[];
   ranked: RankedCameraCandidate[];
-  played: Grouped<{ direction: CameraSource & { view: string | null }; zoom: CameraSource & { value: number }; aim: CameraSource & { parts: number; names: string[] }; newGround: boolean; newUnit: boolean } & Measure>[];
+  played: Grouped<Played>[];
+  covers?: Grouped<Cover>[];
+  failed?: Grouped<{ why: string }>[];
   previous: Grouped<{ key: string | null; view: string | null; zoom: number | null }>[];
   siblings: { key: string; join: string; view: string | null; zoom: number }[];
   loadsLikePrevious: boolean;
 }
-export type DataRig = Pick<CameraRig, 'steps' | 'admits' | 'scene' | 'measurable' | 'stop' | 'placements' | 'neighbours'>;
+export type DataRig = Pick<CameraRig, 'steps' | 'admits' | 'scene' | 'things' | 'picture' | 'covers' | 'measurable' | 'stop' | 'placements' | 'previous'>;
 interface DataInput {
   keys: readonly string[];
   configs: readonly { code: string; rig: string; plays: (key: string) => boolean }[];
@@ -157,24 +170,25 @@ export function groupConfigs<T extends object>(rows: readonly { code: string; va
   return [...out.values()];
 }
 
+type Scene = ReturnType<Visibility['placedScene']> & { placed: Map<string, MeshPlacements> };
+interface ThingRead { keys: string[]; name: string; beat: string; start: Scene; finish: Scene; seat: Box | null; travel: Vec3 | null }
 interface StepRead {
   index: number;
   face: GizmoFace;
-  movers: string[];
-  allMovers: string[];
+  things: ThingRead[];
+  read: ThingRead[];
+  movers: Set<string>;
   receivers: string[];
-  start: Map<string, MeshPlacements>;
-  end: Map<string, MeshPlacements>;
-  startScene: ReturnType<Visibility['placedScene']>;
-  endScene: ReturnType<Visibility['placedScene']>;
-  travel: Map<string, Vec3>;
+  at: (moment: number) => Scene;
   symmetric: boolean;
 }
+interface Answer { played: Played | null; cells: { view: string; value: { zoom: number } & Measure }[]; moversRead?: { read: number; of: number } }
 
 export function readCameraData(rig: DataRig, visibility: Visibility, library: GeometryMeshes | null, input: DataInput): CameraDataStep[] {
   const steps = rig.steps();
-  const indexOf = new Map(steps.map((s, i) => [String(s['key'] ?? ''), i]));
-  const faceOf = (key: string): GizmoFace => input.facts.get(input.joinOf.get(key) ?? '')?.face ?? 'BOTTOM';
+  const indexOf = new Map(steps.map((s, i) => [s.key, i]));
+  const factsOf = (key: string): ViewJoinFacts | undefined => input.facts.get(input.joinOf.get(key) ?? '');
+  const faceOf = (key: string): GizmoFace => factsOf(key)?.face ?? steps[indexOf.get(key) ?? -1]?.rests ?? 'BOTTOM';
   const cellsOf = new Map<GizmoFace, [string, Quat][]>();
   const cells = (face: GizmoFace): [string, Quat][] => into(cellsOf, face, () => cameraCells(face));
   const viewName = (stop: CameraStop, face: GizmoFace): string | null => !stop.view ? null : (stop.view.f ? undefined : cells(face).find(([, q]) => qangle(q, stop.view?.r ?? [0, 0, 0, 1]) < 1e-3))?.[0] ?? gizmoViewName({ r: stop.view.r, f: stop.view.f });
@@ -183,74 +197,79 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     const moving = new Set(movers);
     return [...new Set(movers.flatMap(input.receiversOf))].filter(k => !moving.has(k) && end.has(k) && rig.measurable(k));
   };
+  const boxOf = (keys: readonly string[], placed: ReadonlyMap<string, MeshPlacements>): Box | null => boundsOfPoints(keys.flatMap(k => placed.get(k)?.box ?? []));
 
   const readStep = (code: string, index: number, key: string): StepRead => {
-    const face = faceOf(key), facts = input.facts.get(input.joinOf.get(key) ?? '');
-    const allMovers = rig.scene(code, index).moving.filter(k => rig.measurable(k));
-    const movers = pick(allMovers, MOVERS_READ);
-    const start = rig.placements(code, index, 0);
-    const end = rig.placements(code, index, 1);
-    const receivers = shownReceivers(allMovers, end);
+    const face = faceOf(key), facts = factsOf(key), scenes = new Map<number, Scene>();
+    const at = (moment: number): Scene => into(scenes, moment, () => { const placed = rig.placements(code, index, moment); return Object.assign(visibility.placedScene(library, placed), { placed }); });
+    const things = rig.things(code, index).flatMap(({ keys: all, from, to }): ThingRead[] => {
+      const keys = all.filter(k => rig.measurable(k));
+      if (!keys.length) return [];
+      const start = at(from), finish = at(to), before = boxOf(keys, start.placed), seat = boxOf(keys, finish.placed), travel = before && seat ? sub(centreOf(seat), centreOf(before)) : null;
+      return [{ keys, name: input.name(largestByBox(keys, finish.placed) ?? keys[0] as string), beat: `${from}|${to}`, start, finish, seat, travel: travel && len(travel) > 1 ? travel : null }];
+    });
+    const movers = new Set(things.flatMap(({ keys }) => keys)), end = at(1).placed, receivers = shownReceivers([...movers], end);
     if (facts?.bench || facts?.hand) {
-      const moving = new Set(allMovers);
-      const host = largestByBox([...new Set([...receivers, ...(rig.stop(code, index)?.focus ?? [])])].filter(k => !moving.has(k) && end.has(k) && rig.measurable(k)), end);
+      const host = largestByBox([...new Set([...receivers, ...(rig.stop(code, index)?.focus ?? [])])].filter(k => !movers.has(k) && end.has(k) && rig.measurable(k)), end);
       if (host && !receivers.includes(host)) receivers.push(host);
     }
-    const travel = new Map<string, Vec3>(), swept: [Vec3, Vec3][] = [];
-    for (const k of allMovers) {
-      const a = start.get(k)?.box, b = end.get(k)?.box;
-      if (a && b) {
-        const t = sub(centreOf(b), centreOf(a));
-        if (len(t) > 1) travel.set(k, t);
-        const sb = boundsOfPoints([a[0], a[1], b[0], b[1]]);
-        if (sb) swept.push(sb);
-      } else if (b) swept.push([b[0], b[1]]);
-    }
-    const endBounds = boundsOfPoints([...end.values()].flatMap(p => p.box));
-    const size = endBounds ? Math.max(1, len(sub(endBounds[1], endBounds[0]))) : 1;
-    const symmetric = !!endBounds && mirrorWork(swept, (endBounds[0][0] + endBounds[1][0]) / 2, Math.max(MIRROR_TOL_MM, MIRROR_TOL_SHARE * size));
-    return { index, face, movers, allMovers, receivers, start, end, startScene: visibility.placedScene(library, start), endScene: visibility.placedScene(library, end), travel, symmetric };
+    const swept = [...movers].flatMap(k => { const own = boundsOfPoints([...(at(0).placed.get(k)?.box ?? []), ...(end.get(k)?.box ?? [])]); return own ? [own] : []; });
+    const whole = boundsOfPoints([...end.values()].flatMap(p => p.box)), size = whole ? Math.max(1, len(sub(whole[1], whole[0]))) : 1;
+    return { index, face, things, read: input.playedOnly ? things : pick(things, MOVERS_READ), movers, receivers, at, symmetric: !!whole && mirrorWork(swept, (whole[0][0] + whole[1][0]) / 2, Math.max(MIRROR_TOL_MM, MIRROR_TOL_SHARE * size)) };
   };
 
   const order = (a: { part: string; at?: string }, b: { part: string; at?: string }): number => a.part < b.part ? -1 : a.part > b.part ? 1 : (a.at ?? '') < (b.at ?? '') ? -1 : (a.at ?? '') > (b.at ?? '') ? 1 : 0;
+  const cutOf = (camera: ReturnType<Visibility['stopCamera']>, keys: readonly string[], scene: Scene, part: string, role: Role, at: 'start' | 'finish'): Cut[] => {
+    const inFrame = visibility.framed(camera, keys, scene)?.share ?? 0;
+    return inFrame < FRAMED_WHOLE ? [{ part, role, at, share: r2(1 - inFrame), severity: cutSeverity(role) }] : [];
+  };
+  const insideOf = (stop: CameraStop, scenes: readonly Scene[]): string | null => {
+    if (stop.projection === 'orthographic') return null;
+    for (const { placed } of scenes) for (const [key, { box: [min, max], solids }] of placed) if (/^(occ|tmpdup)\|/.test(key) && pointInGrown(...stop.eye, { min, max }) && solidBoxes(solids.flat()).some(box => pointInGrown(...stop.eye, box))) return input.name(key);
+    return null;
+  };
 
   const measure = (s: StepRead, stop: CameraStop): Measure => {
-    const camera = visibility.stopCamera(stop);
-    const outward = unit(camera.outward);
-    const framed = stop.focus.filter(k => s.end.has(k) && rig.measurable(k));
-    const corners = (framed.length ? framed : [...s.end.keys()].filter(k => rig.measurable(k))).flatMap(k => s.end.get(k)?.solids.flat() ?? []);
+    const camera = visibility.stopCamera(stop), outward = unit(camera.outward), end = s.at(1), first = s.at(0);
+    const framed = stop.focus.filter(k => end.placed.has(k) && rig.measurable(k));
+    const corners = (framed.length ? framed : [...end.placed.keys()]).flatMap(k => end.placed.get(k)?.solids.flat() ?? []);
     const screen = screenFill(corners, camera);
     const longAxis = corners.length ? longAxisOf(corners) : null;
     const long = longAxis ? (Math.abs(dot(longAxis, camera.up)) > Math.abs(dot(longAxis, camera.right)) && screen.height > screen.width ? 'upright' : 'across') : null;
-    const moving = new Set(s.allMovers), cluster = new Set([...s.allMovers, ...s.receivers]);
-    const subjects: [string, 'mover' | 'receiver'][] = [...s.movers.map((k): [string, 'mover'] => [k, 'mover']), ...s.receivers.map((k): [string, 'receiver'] => [k, 'receiver'])];
-    const hidden: Measure['hidden'] = [], cut: Measure['cut'] = [];
-    for (const at of ['start', 'finish'] as const) {
-      const placed = at === 'start' ? s.start : s.end;
-      const scene = at === 'start' ? s.startScene : s.endScene;
-      for (const [k, role] of subjects) {
-        if (!placed.has(k)) continue;
-        const inFrame = visibility.framedShare(camera, k, scene);
-        if (inFrame < FRAMED_WHOLE) cut.push({ part: input.name(k), role, at, share: r2(1 - inFrame), severity: cutSeverity(role) });
-        const blockers = [...placed.keys()].filter(o => o !== k && (at === 'start' ? !cluster.has(o) : role === 'mover' || !moving.has(o)));
-        const travel = s.travel.get(k), seat = s.end.get(k)?.box;
-        const within = at === 'finish' && role === 'mover' && travel && seat ? visibility.exposedEnd(seat, travel) ?? undefined : undefined;
-        const read = visibility.meshHiddenShare(camera, k, blockers, scene, within, true);
-        if (read && read.share >= hiddenThreshold(at, role) - 1e-9) {
-          hidden.push({ part: input.name(k), role, at, share: r2(read.share), by: [...new Set(Object.entries(read.by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3) });
-        }
-      }
+    const cluster = new Set([...s.movers, ...s.receivers]), hidden: Measure['hidden'] = [], nearlyHidden: NonNullable<Measure['nearlyHidden']> = [], cut: Cut[] = [];
+    const hide = (keys: readonly string[], part: string, role: 'mover' | 'receiver', at: 'start' | 'finish', scene: Scene, limit: number, blocks: (key: string) => boolean, end?: Box): boolean => {
+      const blockers = [...scene.placed.keys()].filter(blocks), shareOf = (within?: Box) => visibility.meshHiddenShare(camera, keys, blockers, scene, within, true), past = (read: ReturnType<typeof shareOf>, most: number): boolean => !!read && read.share >= most - 1e-9;
+      const read = shareOf(), nearly = role === 'mover' && at === 'finish' && past(read, NEARLY_HIDDEN_PART);
+      if (!read || !(nearly || past(read, limit))) return false;
+      const share = r2(read.share), by = [...new Set(Object.entries(read.by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3), whole = past(read, limit) && (!end || past(shareOf(end), limit));
+      if (whole) hidden.push({ part, role, at, share, by }); else if (nearly) nearlyHidden.push({ part, share, by });
+      return whole;
+    };
+    for (const { keys, name, start, finish, seat, travel } of s.read) {
+      cut.push(...cutOf(camera, keys, start, name, 'mover', 'start'), ...cutOf(camera, keys, finish, name, 'mover', 'finish'));
+      if (!hide(keys, name, 'mover', 'start', start, hiddenThreshold('start', 'mover'), o => !cluster.has(o))) hide(keys, name, 'mover', 'start', start, hiddenThreshold('finish', 'mover'), () => true);
+      hide(keys, name, 'mover', 'finish', finish, hiddenThreshold('finish', 'mover'), () => true, travel && seat ? visibility.exposedEnd(seat, travel) ?? undefined : undefined);
     }
-    const insertion = s.movers.flatMap(k => {
-      const t = s.travel.get(k);
-      if (!t) return [];
-      const along = dot(outward, unit(t));
-      return [{ part: input.name(k), offAxisDeg: Math.round(Math.acos(Math.min(1, Math.abs(along))) * 180 / Math.PI), fromEntrySide: along < -1e-6 }];
-    });
-    const moverCorners = s.allMovers.flatMap(k => [...(s.start.get(k)?.solids.flat() ?? []), ...(s.end.get(k)?.solids.flat() ?? [])]);
+    for (const key of s.receivers) for (const [at, scene] of [['start', first], ['finish', end]] as const) if (scene.placed.has(key)) {
+      cut.push(...cutOf(camera, [key], scene, input.name(key), 'receiver', at));
+      hide([key], input.name(key), 'receiver', at, scene, hiddenThreshold(at, 'receiver'), o => at === 'start' ? !cluster.has(o) : !s.movers.has(o));
+    }
+    for (const key of stop.focus) if (!cluster.has(key) && end.placed.has(key)) cut.push(...cutOf(camera, [key], end, input.name(key), 'aim', 'finish'));
+    const beats = new Map<string, ThingRead[]>(), aside: Measure['aside'] = [];
+    for (const thing of s.things) pushMap(beats, thing.beat, thing);
+    for (const [lead, ...more] of beats.values()) if (lead) for (const at of ['start', 'finish'] as const) {
+      const off = visibility.framed(camera, [lead, ...more].flatMap(({ keys }) => keys), lead[at])?.offCentre ?? 0;
+      if (off > OFF_CENTRE) aside.push({ part: lead.name, at, share: r2(off) });
+    }
+    const moverCorners = [...s.movers].flatMap(k => [...(first.placed.get(k)?.solids.flat() ?? []), ...(end.placed.get(k)?.solids.flat() ?? [])]);
     return {
-      fill: r2(screen.fill), long, hidden: hidden.sort(order), cut: cut.sort(order), insertion: insertion.sort(order),
-      movers: moverCorners.length ? frameShare(moverCorners, camera) : null, belowBench: dot(outward, benchUp(s.face)) < BELOW_BENCH, onYZPlane: onMirrorPlane(outward), symmetric: s.symmetric,
+      fill: r2(screen.fill), long, hidden: hidden.sort(order), ...(nearlyHidden.length ? { nearlyHidden: nearlyHidden.sort(order) } : {}), cut: cut.sort(order), aside: aside.sort(order),
+      insertion: s.read.flatMap(({ name, travel }) => {
+        if (!travel) return [];
+        const along = dot(outward, unit(travel));
+        return [{ part: name, offAxisDeg: Math.round(Math.acos(Math.min(1, Math.abs(along))) * 180 / Math.PI), fromEntrySide: along < -1e-6 }];
+      }).sort(order),
+      movers: moverCorners.length ? frameShare(moverCorners, camera) : null, belowBench: dot(outward, benchUp(s.face)) < BELOW_BENCH, inside: insideOf(stop, [first, s.at(0.5), end]), frameMm: Math.round(camera.frameHeightMm), onYZPlane: onMirrorPlane(outward), symmetric: s.symmetric,
     };
   };
 
@@ -263,28 +282,27 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
   });
 
   let byMovers: Map<string, { key: string; index: number; code: string; movers: string[] }[]> | null = null;
-  const moverNames = (movers: readonly string[]): string => movers.map(input.name).sort().join('|');
+  const moverNames = (movers: readonly string[]): string => movers.map(input.name).sort().join('|'), moversOn = (code: string, index: number): string[] => rig.scene(code, index).moving.filter(k => rig.measurable(k));
   const receiverOf = (code: string, index: number, movers: readonly string[]): { key: string; extents: number[] } | null => {
     const end = rig.placements(code, index, 1, [...movers, ...new Set(movers.flatMap(input.receiversOf))]);
     const best = largestByBox(shownReceivers(movers, end), end);
     const box = best ? end.get(best)?.box : undefined;
     return best && box ? { key: best, extents: extentsOf(box) } : null;
   };
-  const siblingsOf = (key: string, join: string, code: string, s: StepRead): CameraDataStep['siblings'] => {
-    if (!s.allMovers.length) return [];
+  const siblingsOf = (key: string, join: string, code: string, at: number): CameraDataStep['siblings'] => {
+    const mine = moversOn(code, at);
+    if (!mine.length) return [];
     if (!byMovers) {
       byMovers = new Map();
-      for (const [index, row] of steps.entries()) {
-        const k = String(row['key'] ?? '');
-        const c = input.configs.find(cfg => cfg.plays(k) && rig.admits(cfg.rig, index))?.rig;
-        if (!c) continue;
-        const movers = rig.scene(c, index).moving.filter(m => rig.measurable(m));
-        if (movers.length) pushMap(byMovers, moverNames(movers), { key: k, index, code: c, movers });
+      for (const config of input.configs) for (const [index, { key: k }] of steps.entries()) {
+        if (!config.plays(k) || !rig.admits(config.rig, index) || [...byMovers.values()].some(rows => rows.some(row => row.key === k))) continue;
+        const movers = moversOn(config.rig, index);
+        if (movers.length) pushMap(byMovers, moverNames(movers), { key: k, index, code: config.rig, movers });
       }
     }
-    const own = receiverOf(code, s.index, s.allMovers);
+    const own = receiverOf(code, at, mine);
     if (!own) return [];
-    return (byMovers.get(moverNames(s.allMovers)) ?? []).flatMap(other => {
+    return (byMovers.get(moverNames(mine)) ?? []).flatMap(other => {
       const otherJoin = input.joinOf.get(other.key);
       if (other.key === key || !otherJoin || otherJoin === join) return [];
       const theirs = receiverOf(other.code, other.index, other.movers);
@@ -294,84 +312,103 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     });
   };
 
-  const out: CameraDataStep[] = [];
-  for (const key of input.keys) {
-    const index = indexOf.get(key), join = input.joinOf.get(key);
-    if (index === undefined || join === undefined) continue;
-    const playing = input.configs.filter(c => c.plays(key) && rig.admits(c.rig, index));
-    if (!playing.length) continue;
-    const facts = input.facts.get(join);
-    const face = faceOf(key);
-    const cellRows = new Map<string, { code: string; value: { zoom: number } & Measure }[]>();
-    const played: { code: string; value: CameraDataStep['played'][number] extends Grouped<infer V> ? V : never }[] = [];
-    const previous: { code: string; value: { key: string | null; view: string | null; zoom: number | null } }[] = [];
-    let first: { rig: string; read: StepRead } | null = null, moversRead: CameraDataStep['moversRead'];
-    for (const config of playing) {
-      const s = readStep(config.rig, index, key), held = rig.stop(config.rig, index);
-      first ??= { rig: config.rig, read: s };
-      if (s.allMovers.length > s.movers.length) moversRead = { read: s.movers.length, of: s.allMovers.length };
-      if (held && held.distance > 0) {
-        const { direction, zoom, aim } = input.sourcesOf(key);
-        const from = direction.from === 'carried' ? direction.step : null;
-        played.push({
-          code: config.code, value: {
-            direction: { view: viewName(held, face), ...direction }, zoom: { value: zoomOf(held), ...zoom },
-            aim: { ...aim, parts: held.focus.length, names: [...new Set(held.focus.map(input.name))].sort().slice(0, AIM_NAMED) },
-            newGround: from !== null && faceOf(from) !== face, newUnit: from !== null && workUnitOf(input.joinOf.get(from) ?? '') !== workUnitOf(join), ...measure(s, held)
-          }
-        });
-      }
-      const zooms = [...new Set([1, held ? zoomOf(held) : 1])];
-      const projection = held?.projection === 'orthographic' ? { projection: 'orthographic' as const } : {};
-      if (!input.playedOnly) for (const [name, r] of cells(face)) for (const z of zooms) {
-        const stop = rig.stop(config.rig, index, { view: { r, z, f: 0, ...projection } });
-        if (stop && stop.distance > 0) pushMap(cellRows, name, { code: config.code, value: { zoom: z, ...measure(s, stop) } });
-      }
-      const prev = rig.neighbours(config.rig, index).prev;
-      const prevStop = prev === null ? null : rig.stop(config.rig, prev);
-      const prevKey = prev === null ? null : String(steps[prev]?.['key'] ?? '');
-      previous.push({ code: config.code, value: { key: prevKey, view: prevStop && prevKey !== null ? viewName(prevStop, faceOf(prevKey)) : null, zoom: prevStop ? zoomOf(prevStop) : null } });
+  const seen = <T extends CameraStop | null>(stop: T): T => {
+    if (stop && !(stop.distance > 0)) throw new Error(`nothing it looks at has a shape: ${stop.focus.map(input.name).sort().slice(0, AIM_NAMED).join(', ')}`);
+    return stop;
+  };
+  const answerOf = (code: string, index: number, key: string, join: string): Answer => {
+    const held = seen(rig.stop(code, index)), s = readStep(code, index, key), { face } = s, out: Answer = { played: null, cells: [], ...(s.things.length > s.read.length ? { moversRead: { read: s.read.length, of: s.things.length } } : {}) };
+    if (held) {
+      const { direction, zoom, aim } = input.sourcesOf(key), from = direction.from === 'carried' ? direction.step : null, { start, finish } = rig.scene(code, index), bare = [...new Set([...start, ...finish])].filter(k => !rig.measurable(k)).map(input.name).sort();
+      out.played = {
+        direction: { view: viewName(held, face), ...direction }, zoom: { value: zoomOf(held), ...zoom }, aim: { ...aim, parts: held.focus.length, names: [...new Set(held.focus.map(input.name))].sort().slice(0, AIM_NAMED) },
+        newGround: from !== null && faceOf(from) !== face, newUnit: from !== null && workUnitOf(input.joinOf.get(from) ?? '') !== workUnitOf(join), ...(bare.length ? { bare } : {}), ...measure(s, held)
+      };
     }
-    const prevKey = previous[0]?.value.key ?? null;
-    const where: CameraDataStep['where'] = facts?.hand ? 'hand' : facts?.bench ? 'bench' : 'machine';
-    const playingCodes = playing.map(c => c.code);
-    const groupedPrev = groupConfigs(previous);
-    const groupedCells = [...cellRows].map(([view, rows]) => ({ view, measures: groupConfigs(rows).sort((a, b) => a.zoom - b.zoom) }));
-    out.push({
-      key, join, title: String(steps[index]?.['title'] ?? ''), ground: face, where, configs: playingCodes, ...(moversRead ? { moversRead } : {}),
-      cells: groupedCells, ranked: input.playedOnly ? [] : rankStepCells(groupedCells, groupedPrev[0] ?? null, { bench: where === 'bench', expectedConfigs: playingCodes, resolveView: gizmoView }),
-      played: groupConfigs(played), previous: groupedPrev, siblings: !input.playedOnly && first ? siblingsOf(key, join, first.rig, first.read) : [],
-      loadsLikePrevious: prevKey !== null && loadsLike(input.joins.get(input.joinOf.get(prevKey) ?? ''), input.joins.get(join)),
-    });
+    if (input.playedOnly) return out;
+    const projection = held?.projection === 'orthographic' ? { projection: 'orthographic' as const } : {};
+    for (const [view, r] of cells(face)) for (const z of new Set([1, held ? zoomOf(held) : 1])) {
+      const stop = rig.stop(code, index, { view: { r, z, f: 0, ...projection } });
+      if (stop && stop.distance > 0) out.cells.push({ view, value: { zoom: z, ...measure(s, stop) } });
+    }
+    return out;
+  };
+  const coverOf = (code: string, stop: CameraStop): Cover => {
+    const placed = rig.placements(code, stop.index, 1), scene = Object.assign(visibility.placedScene(library, placed), { placed }), camera = visibility.stopCamera(stop);
+    return { view: viewName(stop, faceOf(stop.key)), zoom: zoomOf(stop), inside: insideOf(stop, [scene]), cut: stop.focus.filter(k => placed.has(k)).flatMap(k => cutOf(camera, [k], scene, input.name(k), 'aim', 'finish')) };
+  };
+
+  interface Gathered { answers: { code: string; value: Answer }[]; covers: { code: string; value: Cover }[]; failed: { code: string; value: { why: string } }[]; previous: { code: string; value: { key: string | null; view: string | null; zoom: number | null } }[]; siblings: CameraDataStep['siblings'] }
+  const gathered = new Map<string, Gathered>(), known = new Map<string, Answer>();
+  const stopOf = (code: string, index: number): CameraStop | null => { try { return rig.stop(code, index); } catch { return null; } };
+  for (const config of input.configs) {
+    const covers = new Map(rig.covers(config.rig).map(({ key, stop }) => [key, stop]));
+    for (const key of input.keys) {
+      const index = indexOf.get(key), join = input.joinOf.get(key);
+      if (index === undefined || join === undefined || !config.plays(key) || !rig.admits(config.rig, index)) continue;
+      const own = into(gathered, key, () => ({ answers: [], covers: [], failed: [], previous: [], siblings: [] })), { code } = config;
+      try {
+        own.answers.push({ code, value: into(known, rig.picture(config.rig, index), () => answerOf(config.rig, index, key, join)) });
+        const cover = covers.get(key), before = rig.previous(config.rig, index), stop = before === null ? null : stopOf(config.rig, before), beforeKey = before === null ? null : steps[before]?.key ?? '';
+        if (cover) own.covers.push({ code, value: coverOf(config.rig, seen(cover())) });
+        own.previous.push({ code, value: { key: beforeKey, view: stop && beforeKey !== null ? viewName(stop, faceOf(beforeKey)) : null, zoom: stop ? zoomOf(stop) : null } });
+        if (!input.playedOnly && own.previous.length === 1) own.siblings = siblingsOf(key, join, config.rig, index);
+      } catch (error) { own.failed.push({ code, value: { why: errMsg(error) } }); }
+    }
   }
-  return out;
+  return input.keys.flatMap(key => {
+    const own = gathered.get(key), join = input.joinOf.get(key);
+    if (!own || join === undefined) return [];
+    const { answers, covers, failed, previous, siblings } = own, facts = factsOf(key), step = steps[indexOf.get(key) ?? -1], prevKey = previous[0]?.value.key ?? null, cellRows = new Map<string, { code: string; value: { zoom: number } & Measure }[]>();
+    const where: CameraDataStep['where'] = facts?.hand ? 'hand' : facts?.bench || (!facts && step?.rests) ? 'bench' : 'machine', playing = [...new Set([...answers, ...failed].map(({ code }) => code))], before = groupConfigs(previous);
+    for (const { code, value } of answers) for (const cell of value.cells) pushMap(cellRows, cell.view, { code, value: cell.value });
+    const groupedCells = [...cellRows].map(([view, rows]) => ({ view, measures: groupConfigs(rows).sort((a, b) => a.zoom - b.zoom) })), moversRead = answers.find(({ value }) => value.moversRead)?.value.moversRead;
+    return [{
+      key, join, title: step?.title ?? '', ground: faceOf(key), where, configs: playing, ...(moversRead ? { moversRead } : {}),
+      cells: groupedCells, ranked: input.playedOnly ? [] : rankStepCells(groupedCells, before[0] ?? null, { bench: where === 'bench', expectedConfigs: playing, resolveView: gizmoView }),
+      played: groupConfigs(answers.flatMap(({ code, value }) => value.played ? [{ code, value: value.played }] : [])), ...(covers.length ? { covers: groupConfigs(covers) } : {}), ...(failed.length ? { failed: groupConfigs(failed) } : {}),
+      previous: before, siblings, loadsLikePrevious: prevKey !== null && loadsLike(input.joins.get(input.joinOf.get(prevKey) ?? ''), input.joins.get(join)),
+    }];
+  });
 }
 
-export async function cameraData({ project, graph, checked: { model }, made }: Compiled, ids: readonly string[], samples: readonly Sample[], options: { playedOnly?: boolean } = {}): Promise<Json> {
-  const playback = await openPlaybackRig(project, made.guide);
+const partId = (key: string): string => key.replace(/^occ\|/, '');
+const namesOf = (project: Pick<Project, 'occ' | 'connectionsOf'>, rig: Pick<CameraRig, 'name'>): Pick<DataInput, 'name' | 'receiversOf'> => ({
+  name: key => project.occ.has(partId(key)) ? occName(project, partId(key)) : rig.name(key),
+  receiversOf: key => [...new Set((project.connectionsOf.get(partId(key)) ?? []).flatMap(c => c.members.filter(m => m.occId !== partId(key) && !project.occ.get(m.occId)?.fastener).map(m => `occ|${m.occId}`)))],
+});
+async function onRig<T>(project: Project, guide: Guide, work: (playback: PlaybackRig, visibility: Visibility) => T): Promise<T> {
+  const playback = await openPlaybackRig(project, guide);
   if (!playback) throw new Refused([{ code: 'NO_RENDER_SAMPLE', message: 'the registered project has no manifest' }]);
-  const [visibility, { viewJoinFacts }] = await Promise.all([import('../frames/mesh_visibility.ts'), import('./rest_lint.ts')]);
-  const wanted = new Set(ids), all = made.steps, labelsOf = new Map(all.map(s => [s.key, new Set(s.samples)]));
-  const configs = samples.flatMap(sample => {
-    const rig = playback.rigCode(sample.code);
-    return rig ? [{ code: sample.code, rig, plays: (key: string) => !!labelsOf.get(key)?.has(sample.label) }] : [];
-  });
-  const { rig, library } = playback, id = (key: string): string => key.replace(/^occ\|/, ''), everything: CameraSource = { from: 'everything', step: null };
-  try {
-    const targetSteps = all.filter(s => wanted.has(s.join));
-    const expected = targetSteps.flatMap(s => {
-      const codes = samples.filter(sample => s.samples.includes(sample.label)).map(sample => sample.code);
-      return codes.length ? [{ key: s.key, join: s.join, configs: codes }] : [];
-    });
-    const steps = readCameraData(rig, visibility, library, {
-      keys: targetSteps.map(s => s.key), configs, joinOf: new Map([...made.pages].map(([page, { join }]) => [page, join])), facts: viewJoinFacts(model), joins: new Map(model.graph.joins.map(j => [j.id, j])),
-      name: key => occName(project, id(key)),
-      receiversOf: key => [...new Set((project.connectionsOf.get(id(key)) ?? []).flatMap(c => c.members.filter(m => m.occId !== id(key) && !project.occ.get(m.occId)?.fastener).map(m => `occ|${m.occId}`)))],
-      sourcesOf: key => made.cameras.get(key) ?? { direction: { from: 'home', step: null }, zoom: { from: 'home', step: null }, aim: everything }, ...(options.playedOnly ? { playedOnly: true } : {}),
-    });
-    return { rev: graph.rev, readOnly: true, configs: samples.map(s => ({ code: s.code, label: s.label })), verdict: cameraVerdict(steps, expected), steps };
-  } finally {
+  const visibility = await import('../frames/mesh_visibility.ts');
+  try { return work(playback, visibility); }
+  finally {
     playback.close();
-    if (library) visibility.releaseGeometryTrees(library);
+    if (playback.library) visibility.releaseGeometryTrees(playback.library);
   }
+}
+
+const EVERYTHING: CameraSource = { from: 'everything', step: null }, HOME: CameraSource = { from: 'home', step: null };
+export async function cameraData({ project, graph, checked: { model }, made }: Compiled, ids: readonly string[], samples: readonly Sample[], options: { playedOnly?: boolean } = {}): Promise<Json> {
+  const { viewJoinFacts } = await import('./rest_lint.ts'), wanted = new Set(ids), target = made.steps.filter(s => wanted.has(s.join)), labelsOf = new Map(made.steps.map(s => [s.key, new Set(s.samples)]));
+  return onRig(project, made.guide, ({ rig, library, rigCode }, visibility) => {
+    const steps = readCameraData(rig, visibility, library, {
+      keys: target.map(s => s.key), configs: samples.flatMap(({ code, label }) => { const own = rigCode(code); return own ? [{ code, rig: own, plays: (key: string) => !!labelsOf.get(key)?.has(label) }] : []; }),
+      joinOf: new Map([...made.pages].map(([page, { join }]) => [page, join])), facts: viewJoinFacts(model), joins: new Map(model.graph.joins.map(j => [j.id, j])),
+      ...namesOf(project, rig), sourcesOf: key => made.cameras.get(key) ?? { direction: HOME, zoom: HOME, aim: EVERYTHING }, ...(options.playedOnly ? { playedOnly: true } : {}),
+    });
+    const expected = target.flatMap(s => { const configs = samples.filter(sample => s.samples.includes(sample.label)).map(sample => sample.code); return configs.length ? [{ key: s.key, join: s.join, configs }] : []; });
+    return { rev: graph.rev, readOnly: true, configs: samples.map(s => ({ code: s.code, label: s.label })), verdict: cameraVerdict(steps, expected), steps };
+  });
+}
+
+export function checkGuide(project: Project, guide: Guide, wants: (codes: readonly string[]) => { codes: readonly string[]; keys?: ReadonlySet<string> }): Promise<{ codes: readonly string[]; steps: CameraDataStep[] }> {
+  return onRig(project, guide, ({ rig, library }, visibility) => {
+    if (!library) throw new InputError(`${project.dataset} has no shapes to look at`);
+    const { codes, keys } = wants(rig.codes()), pages = guide.pages.map(({ id }) => id).filter(id => !keys || keys.has(id));
+    return { codes, steps: readCameraData(rig, visibility, library, {
+      keys: pages, configs: codes.map(code => ({ code, rig: code, plays: () => true })), joinOf: new Map(pages.map(id => [id, id])), facts: new Map(), joins: new Map(),
+      ...namesOf(project, rig), sourcesOf: () => ({ direction: HOME, zoom: HOME, aim: EVERYTHING }), playedOnly: true,
+    }) };
+  });
 }

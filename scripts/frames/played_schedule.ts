@@ -1,9 +1,9 @@
 import { launchFrameBrowser, openFramePage } from '../../server/frames/browser.ts';
-import { BUILDER_ROOT, builderImport } from '../../server/frames/studio_checkout.ts';
+import path from 'node:path';
+import { CliParser } from '../../server/cli_args.ts';
 import { Cdp, DEFAULTS, jobFromArgs, landOnStep, loadBuild, readResolvedCode } from '../../server/frames/builder_step_shots.ts';
 import { FullOutputError, fullOutputCap, fullOutputPath, writeCappedJson } from '../../server/check_output.ts';
 import { isFilled as truthy } from '../../server/json_value.ts';
-const { CliParser } = await builderImport<typeof import('../../server/cli_args.ts')>('server/cli_args.ts');
 
 export type ScheduleJob = Record<string, unknown> & { width: number; height: number; steps: number[] };
 export interface PlayedRow {
@@ -125,7 +125,7 @@ export async function main(argv: string[]): Promise<number> {
   try {
     if (truthy(args.json) || args.full) {
       cap = fullOutputCap(args.full_cap_mb);
-      out = fullOutputPath(truthy(args.json) ? String(args.json) : null, 'played-schedule', 'played-schedule.json', process.env, [BUILDER_ROOT]);
+      out = fullOutputPath(truthy(args.json) ? String(args.json) : null, 'played-schedule', 'played-schedule.json', process.env, [path.resolve(import.meta.dirname, '../..')]);
     }
   }
   catch (error) {

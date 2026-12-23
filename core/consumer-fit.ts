@@ -149,7 +149,7 @@ export function focusFitSamples(index: number): FitSamplesResult {
     }
     lruSet(sampleCache, key, known, SAMPLE_LIMIT);
     return { pts: known.pts, box: known.box };
-  } finally { restoreLiveState(); }
+  } finally { if (!ST.fitPass) restoreLiveState(); }
 }
 
 export function fitTo(source: FitSource, dir: THREE.Vector3, margin?: number, options: FitToOptions = {}): void {
@@ -158,10 +158,13 @@ export function fitTo(source: FitSource, dir: THREE.Vector3, margin?: number, op
   const { target, f, dist } = rectFit(options.revolve ? revolvedSamples(raw) : raw, dir, margin || FIT_M, fitCover(options));
   applyCameraPose({ target, pos: target.clone().addScaledVector(f, dist) });
 }
-export function pageFraming(index: number): CameraPose | null {
+export function aimedPage(index: number): number {
   let aimed = index;
   while (aimed > 0 && pages()[aimed]?.focus(!!ST.coverRender)?.size === 0) aimed--;
-  const { pts } = focusFitSamples(aimed);
+  return aimed;
+}
+export function pageFraming(index: number): CameraPose | null {
+  const { pts } = focusFitSamples(aimedPage(index));
   if (!pts.length) return null;
   const { target, f, dist, flat } = rectFit(pts, ISO, pages()[index]?.marks.some(mark => mark.faces.length) ? STATIC_FACE_FIT_M : FIT_M);
   return { target, pos: target.clone().addScaledVector(f, (orthographicAt(index) ? flat : dist) / effZoom(index)) };
