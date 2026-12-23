@@ -114,9 +114,9 @@ class Compiler {
     const { model, scenes } = this;
     const add = (thing: Omit<DrawnThing, 'initialState'>, state: string, more: { sets?: string; from?: string } = {}): void => { this.drawn.set(thing.key, { thing: { ...thing, initialState: state }, ...more }); };
     for (const join of model.graph.joins) if (join.verb === 'smart') {
-      const kind = String(smartDescriptor(model.project, join.descriptor ?? '')?.kind ?? 'smart'), key = smartTarget(kind, join.id);
+      const own = smartDescriptor(model.project, join.descriptor ?? ''), kind = String(own?.kind ?? 'smart'), key = smartTarget(kind, join.id);
       this.states.set(join.id, join.initial ?? '');
-      if (scenes.smart.has(key)) add({ key, id: join.id, kind, descriptor: join.descriptor ?? '' }, join.initial ?? '', { sets: join.id });
+      if (scenes.smart.has(key)) add({ key, id: join.id, kind, descriptor: join.descriptor ?? '', ...(own?.role === 'narration' ? { role: 'narration' } : {}) }, join.initial ?? '', { sets: join.id });
     }
     for (const step of model.steps) for (const sm of this.samples) for (const p of sm.states.get(step.key)?.active ? sm.states.get(step.key)?.context?.participants ?? [] : []) if (p.kind === 'smart' && !this.drawn.has(p.target)) {
       add({ key: p.target, id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration' }, '', { from: p.source });

@@ -78,6 +78,14 @@ test('configured smart existence and selected state feed the shared scene withou
   }finally{f.close();}
 });
 
+test('a drawn thing whose descriptor only shows says so in the guide',()=>{
+  const f=fixture();try{
+    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',role:'narration',states:{loose:{},wrapped:{},tight:{}}}}}));
+    const roles=(joins:Record<string,unknown>[])=>compileGraph(buildModel(f.project,f.graph(joins))).guide.drawn.map(({key,role})=>[key,role]);
+    assert.deepEqual(roles(sceneGuideJoins),[['belt|belt','narration']]);
+  }finally{f.close();}
+});
+
 test('authored focus uses resolved smart membership in stationary and moving scenes',()=>{
   const f=fixture();try{
     const graph=f.graph(sceneGuideJoins);
