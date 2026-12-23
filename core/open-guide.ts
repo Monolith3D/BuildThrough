@@ -1,12 +1,14 @@
+import { pairKeeps, type Build, type BuildProject } from './build-projects.js';
 import { BuildGuide } from './guide.js';
 import { buildHas } from './in-build.js';
 import { copyFits, isCopy } from './copies.js';
+import { matrixExclusion } from './matrix-selection-domain.js';
 import { sizeShift, sizedSpot, sizeKey } from './parametric-scene.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { setCursor } from './state-cursor.js';
 import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
-import type { MemberSlot } from './member-slots.js';
+import { occurrenceRegistryKey } from './util.js';
 
 let opened: readonly unknown[] = [];
 export const forgetOpenGuide = (): void => { opened = []; };
@@ -20,8 +22,8 @@ export function openGuideOfBuild(): void {
   setCursor('cur', Math.max(0, GUIDE_STATE.OPEN?.find(at)?.index ?? 0));
 }
 
-export function guideOfPartner({ guide, BUILD: build, registry }: MemberSlot): BuildGuide | null {
-  if (!guide || !build) return null;
-  const config = build.config ?? {};
-  return new BuildGuide(guide, { config, has: key => isCopy(key) ? copyFits(key, guide, config) : registry.has(key) && buildHas(build, key) });
+export function guideOfPartner(build: Build, { id, guide, matrix, config, registry }: BuildProject): BuildGuide | null {
+  if (!guide) return null;
+  const keeps = pairKeeps(build, id), out = new Set([...matrixExclusion(matrix, config).excludedOccurrenceIds].map(occurrenceRegistryKey));
+  return new BuildGuide(guide, { config, has: key => { const entry = registry.get(key); return isCopy(key) ? copyFits(key, guide, config) : !!entry && !out.has(key) && keeps(entry.occId || key, entry); } });
 }

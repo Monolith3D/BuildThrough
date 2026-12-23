@@ -33,8 +33,8 @@ const {
   switchProgressToCurrentBuild
 } = await import('./store.js');
 const { must } = await import('./checked.js');
-const { memberSlot } = await import('./member-slots.js');
-const { datasetRow } = await import('./state-doubles.support.ts');
+const { setPartners } = await import('./build-projects.js');
+const { loadedProject } = await import('./state-doubles.support.ts');
 const { setProject } = await import('./state-project.js');
 const { cfgCode } = await import('./util.js');
 // One stage of test pages: its name, how many pages, and the part prefix (the name when absent).
@@ -235,8 +235,8 @@ test('every guide of one combined build keeps its own progress, and another conf
   localStorage.clear();
   const matrix = (code: string) => ({ version: 1, sections: [], axes: [{ id: 'size', label: 'Size', values: ['S', code].map(value => ({ code: value, label: value })) }], rows: [] });
   const guides = { desk: testGuide([['Assembly', 4, 'desk']], 3), lamp: testGuide([['Assembly', 6, 'lamp']], 9) };
-  setMatrix('MAT', { ...matrix('L'), axes: [], combination: { members: Object.keys(guides).map(id => ({ id, label: id, matrix: matrix('L') })), pairs: [], field: name => name } });
-  setProject('SLOTS', Object.entries(guides).map(([id, guide]) => ({ ...memberSlot(id, datasetRow({ id })), guide })));
+  setMatrix('MAT', { ...matrix('L'), axes: [], combination: { members: Object.keys(guides).map(id => ({ id, label: id, matrix: matrix('L') })), field: name => name } });
+  setPartners(Object.entries(guides).map(([id, guide]) => loadedProject(id, { guide })));
   setConfiguration('treeCfg', { 'desk.size': 'S', 'lamp.size': 'S' });
   const opened = Object.fromEntries(Object.entries(guides).map(([project, guide]) => {
     openTestGuide(guide);
@@ -269,7 +269,7 @@ test('every guide of one combined build keeps its own progress, and another conf
     eq(progressSwitchImpact().total, 0, `${project} has nothing of the other configuration`);
     eq(progForBuild().groups['Assembly']?.r, reach, `${project} keeps what was built in this one`);
   }
-  setProject('SLOTS', []);
+  setPartners([]);
   setConfiguration('treeCfg', {});
   setProject('projKey', '');
   setProject('dsKey', null);

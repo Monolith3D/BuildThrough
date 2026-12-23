@@ -37,6 +37,7 @@ const originalVertices=Array.from(must(geometry.attributes.position,'the positio
   assert.deepEqual(mesh.position.toArray(),[99.8,200.1,300.3]);
   assert.deepEqual(must(mesh.userData.seat,'the mesh seat').toArray(),mesh.position.toArray());
   assert.equal(mesh.geometry,geometry);assert.equal((mesh.material as import('three').MeshBasicMaterial).color.getHex(),material.color.getHex());
+  assert.equal(entry.shapes?.[0],geometry);assert.ok(!Object.values<unknown>({...mesh.userData}).includes(geometry),'a copy of a mesh writes its notes out as text');
   assert.deepEqual(entry.m,source);assert.equal(entry.occId,'occ_keep');
 assert.deepEqual(Array.from(must(geometry.attributes.position,'the position attribute').array),originalVertices);
 });

@@ -1,6 +1,6 @@
 import { projectRecords } from './project-links.js';
 import { AUTHORED_STATE } from './state-authored.js';
-import { PROJECT_STATE } from './state-project.js';
+import { currentProjectKey } from './state-project.js';
 import { SETTINGS_STATE } from './state-settings.js';
 import { asRecord, isRecord } from './doc-check.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
@@ -68,7 +68,6 @@ export function surfacePathWithheld(settings: unknown, surfaceId: string, projec
     return Array.isArray(codes) && code != null && codes.some(entry => typeof entry === 'string' && entry === String(code));
   });
 }
-export const currentProjectKey = () => String(PROJECT_STATE.projKey || PROJECT_STATE.DS?.project || PROJECT_STATE.dsKey || '');
 export const isPhaseSurfaceAvailable = (surfaceId: string, projectKey = currentProjectKey()) =>
   !!phaseSurfaceById(surfaceId) && (isLocalReview() || isPhaseSurfaceEnabled(surfaceId, projectKey));
 export const isPhaseSurfaceOffered = (surfaceId: string, projectKey = currentProjectKey()) =>

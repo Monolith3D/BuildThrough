@@ -29,7 +29,7 @@ const { must } = await import('./checked.js');
 const sizes = ['S', 'SX'], matrix = { version: 1, sections: [], axes: [{ id: 'size', label: 'Size', values: sizes.map(code => ({ code, label: code })) }], rows: [] };
 const guide = guideOf([{ stage: 'Base', id: 'base', opens: [], shows: ['a'] }], { rev: 4 });
 const open = (project: string, lamp: string) => {
-  setMatrix('MAT', { ...matrix, axes: [], combination: { members: ['desk', 'lamp'].map(id => ({ id, label: id, matrix })), pairs: [], field: name => name } });
+  setMatrix('MAT', { ...matrix, axes: [], combination: { members: ['desk', 'lamp'].map(id => ({ id, label: id, matrix })), field: name => name } });
   setConfiguration('treeCfg', { 'desk.size': 'S', 'lamp.size': lamp });
   setProject('projKey', project);
   openTestGuide(guide);

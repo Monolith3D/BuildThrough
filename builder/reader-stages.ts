@@ -24,11 +24,11 @@ import { isPhaseSurfaceWithheldForBuild, projectSurfacePhase } from '../core/pha
 import { showLoadingOverlay } from '../core/status-chrome.js';
 import { hideLoadOverlayAfterSettled } from '../core/boot.js';
 import { cfgCode, esc, listPhrase } from '../core/util.js';
-import { memberRefused } from '../core/members.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, matrixTabs, tabIncludeField, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
-import { slotOf, type MemberSlot } from '../core/member-slots.js';
+import { currentBuild, type BuildProject } from '../core/build-projects.js';
+import { standsOf } from '../core/build-scene.js';
 import { memberConfig } from '../core/pairs.js';
 import { guideOfPartner } from '../core/open-guide.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
@@ -54,7 +54,7 @@ interface DeliverablesStats {
   kitRows?: number | string | null;
   preflight?: number | string | null
 }
-interface PartnerGuide { project: string; slot: MemberSlot; open: BuildGuide; runs: StageRun[]; hidden: ReadonlySet<string>; comingSoon: boolean }
+interface PartnerGuide { project: string; own: BuildProject; open: BuildGuide; runs: StageRun[]; hidden: ReadonlySet<string>; comingSoon: boolean }
 interface StageTileContext {
   thumbs: Record<string, string>;
   progress: { groups: Record<string, { r: number }> };
@@ -238,11 +238,12 @@ export function runsOf(shown: readonly BuildPage[], hidden: ReadonlySet<string>)
   return [...runs.values()];
 }
 
+const closed = (project: string): boolean => standsOf(currentBuild()).lost.has(project);
 function partnerGuide(project: string): PartnerGuide | null {
-  const slot = slotOf(project), open = slot && guideOfPartner(slot);
-  if (!slot || !open) return null;
+  const build = currentBuild(), own = build.projects.find(({ id }) => id === project), open = own && guideOfPartner(build, own);
+  if (!own || !open) return null;
   const { hidden, comingSoon } = partnerStageReleaseView(project, open);
-  return { project, slot, open, hidden, comingSoon, runs: runsOf(open.pages, hidden) };
+  return { project, own, open, hidden, comingSoon, runs: runsOf(open.pages, hidden) };
 }
 function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string {
   const route = readBuilderRoute(location), url = new URL(builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true }));
@@ -312,7 +313,7 @@ export function createStagesScreen(R: ReaderContext) {
     const { g, start: i, end, steps } = run;
     const n = steps.length;
     const th = ctx.thumbs[g];
-    const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.slot.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.slot.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomSource | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
+    const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomSource | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
     const before = new Set((partner?.runs ?? stageRuns()).filter(r => r.end < i).flatMap(r => at(shown, r.end).shows));
     const parts = at(shown, end).shows.filter(key => {
       const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: thing.role === 'narration', occId: '' }] : [])[0];
@@ -488,7 +489,7 @@ export function createStagesScreen(R: ReaderContext) {
     }
     const downloadLocked = !deliverables() && (hasConfig || !!PROJECT_STATE.DS?.derived?.bom);
     if (surfaceIds.has('builder.download') || downloadPending || downloadIssue || downloadLocked) appendDeliverablesTile();
-    const thumbs = !pages().length || pathWithheld() || memberRefused(PROJECT_STATE.projKey || '') ? {} : getThumbs(() => {
+    const thumbs = !pages().length || pathWithheld() || closed(PROJECT_STATE.projKey || '') ? {} : getThumbs(() => {
       if (SURFACES_STATE.builderOn && !SURFACES_STATE.builderPreview && !SURFACES_STATE.configOn) buildBuildTiles();
     });
     persistReconcile();
@@ -500,7 +501,7 @@ export function createStagesScreen(R: ReaderContext) {
     let allDone = true;
     const sections = (parts ?? [null]).map(part => {
       const project = part?.project ?? String(PROJECT_STATE.projKey || ''), partner = part && !part.guide ? partnerGuide(part.project) : null;
-      return { part, project, partner, written: partner ? partner.slot.guide?.pages.length : !part || part.guide ? guide?.pages.length : 0 };
+      return { part, project, partner, written: partner ? partner.own.guide?.pages.length : !part || part.guide ? guide?.pages.length : 0 };
     });
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
     for (const { part, project, partner, written } of [...sections.filter(section => section.written), ...sections.filter(section => !section.written)]) {
@@ -515,12 +516,12 @@ export function createStagesScreen(R: ReaderContext) {
         body.appendChild(soonTileEl());
         continue;
       }
-      if (part && memberRefused(project)) {
+      if (part && closed(project)) {
         body.appendChild(noteEl('These projects do not fit together with the chosen options, so this guide is closed. Change them in Configure.'));
         continue;
       }
       const groups = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN }).groups, runs = partner?.runs ?? stageRuns(), shown = partner?.open.pages ?? pages();
-      const covers = partner ? storedCovers(project, partner.open) : thumbs, picture = partner?.slot.ds.base ? thumbnailUrl(partner.slot.ds.base, 0) : '';
+      const covers = partner ? storedCovers(project, partner.open) : thumbs, picture = partner?.own.ds.base ? thumbnailUrl(partner.own.ds.base, 0) : '';
       let reachable = !mustDownload;
       runs.forEach((run, index) => {
         const phase = pagePhase(at(shown, run.start)), node = groups[run.g];

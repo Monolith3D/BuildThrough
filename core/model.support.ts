@@ -6,8 +6,9 @@ import type { SmartObjectInstance } from './smart-objects.js';
 
 const THREE = await import('three');
 const { must } = await import('./checked.js');
-const { memberSlot, playbackSlot, setSlots } = await import('./member-slots.js');
+const { setPartners } = await import('./build-projects.js');
 const { showPage } = await import('./page-player.js');
+const { setPairs } = await import('./project-selector.js');
 const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.js');
 const { ST } = await import('./state.js');
 const { setCursor } = await import('./state-cursor.js');
@@ -17,7 +18,7 @@ const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setPlayer } = await import('./state-player.js');
 const { setProject } = await import('./state-project.js');
 const { setSurfaces } = await import('./state-surfaces.js');
-const { datasetRow } = await import('./state-doubles.support.ts');
+const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
 
 type Named<T> = Omit<T, 'of'> & { parts: string[] };
 export interface NamedPage extends Partial<Pick<GuidePage, 'follows' | 'ms' | 'view'>> {
@@ -57,7 +58,7 @@ export function model<K extends string>(seats: Record<K, Vec>): Record<K, Mesh> 
   setModel('BUILD', null);
   setModel('OCCURRENCE_SLOT_REP', new Map());
   setMatrix('MAT', null);
-  setSlots([playbackSlot()]);
+  setPartners([]);
   setSurfaces('configOn', false);
   setSurfaces('introScene', false);
   setPlayer('animOn', true);
@@ -66,18 +67,12 @@ export function model<K extends string>(seats: Record<K, Vec>): Record<K, Mesh> 
   return meshes;
 }
 
-/** Draws parts of another project beside the guide, whose own parts are seated for it. */
-export function partner(...meshes: Mesh[]): void {
+/** Puts another project beside the guide, whose own parts are seated for it. */
+export function partner(): void {
   setProject('DS', datasetRow({ id: 'guide', project: 'guide' }));
   setProject('projKey', 'guide');
-  const slot = memberSlot('partner', datasetRow({ id: 'partner', project: 'partner' })), group = new THREE.Group();
-  MODEL_STATE.cells[0]?.group.add(group);
-  meshes.forEach(mesh => group.add(mesh));
-  slot.cells[0] = { group, root: group };
-  slot.placed = true;
-  setSlots([playbackSlot(), slot]);
-  const pairs = [{ projects: ['guide', 'partner'], rows: [], align: [{ project: 'guide' }], assemble: [{ project: 'guide', partner: 'partner' }] }];
-  setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [], combination: { members: [], pairs, field: (name: string) => name } } as never);
+  setPairs([{ projects: ['guide', 'partner'], rows: [], align: [{ project: 'guide' }], assemble: [{ project: 'guide', partner: 'partner' }] }]);
+  setPartners([loadedProject('partner', { cell: new THREE.Group() })]);
 }
 
 /** Where parts lie when a page opens: where their first moves pick them up. */

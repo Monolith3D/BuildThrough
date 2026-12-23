@@ -3,7 +3,7 @@ import type { MatrixConfig } from '../../matrix-selection.js';
 import type { MatrixRow } from '../../matrix-selection-domain.js';
 import { IDENTITY } from '../assembler.js';
 import type { AssemblyInput, StepSource } from '../assembler.js';
-import { configureHidden, fetchRowRecipes, RECIPE_LINK, recipeSources, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
+import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
 import type { CadRecipe, HiddenPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export interface StationFilesOptions extends StepAdapterOptionsBase {
@@ -61,7 +61,7 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
 
   const rowOf = new Map<string, MatrixRow>();
   rows.forEach(row => (row.occurrences || []).forEach(occId => { if (!rowOf.has(occId)) rowOf.set(occId, row); }));
-  const { hidden, outOfBuild } = o.hidden || configureHidden(config, o.guide, o.parts.map(part => part.occId), matrix);
+  const { hidden, outOfBuild } = o.hidden;
   const name = o.nameOf || ((comp: string) => comp);
   const uncarried = new Map<string, number>(), hiddenCounts = new Map<string, number>();
   o.parts.forEach(part => {

@@ -15,6 +15,7 @@ const { centerCells } = await import('./meshlib.js');
 const { showPage } = await import('./page-player.js');
 const { registerScenePlacement } = await import('./project-plugins.js');
 const { loadSceneAssetLibrary, sceneAssetCredits, syncSceneAssetSeats } = await import('./scene-asset-runtime.js');
+const { partsInEveryVariant } = await import('./matrix-selection-domain.js');
 const { ST } = await import('./state.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 type Library = Parameters<typeof loadSceneAssetLibrary>[3];
@@ -84,4 +85,12 @@ test('parts of another project are borrowed: that project loads once and its par
   const refused: [object, RegExp][] = [[some('left', 'occ_ee'), /machine has no part occ_ee/], [some('left', 'occ_dd'), /is resized by machine/], [some('left', 'occ_aa', 'occ_aa'), /each once/], [{ ...some('left', 'occ_aa'), library: 'x' }, /has only an id/]];
   for (const [left, why] of refused) await assert.rejects(borrow({ left }), why);
   await assert.rejects(loadSceneAssetLibrary({ descriptors: { left: placed('left') } }, () => Promise.resolve(some('left', 'occ_aa')), () => Promise.reject(new Error('none')), new Map()), /cannot load parts of machine/);
+});
+
+test('borrowed parts bring the parts that take their place in the other variants', () => {
+  const model: Record<string, [string, number]> = { post: ['post', 0], bolt: ['bolt', 10], far_post: ['post', 60], far_bolt: ['bolt', 70], tall_post: ['post', 6], tall_bolt: ['bolt', 16], tall_extra: ['bolt', 40], clip: ['post', 0], foot: ['post', 0] };
+  const row = (section: string, codes: string[], ...occurrences: string[]) => ({ id: occurrences.join(), name: '', section, cells: { height: Object.fromEntries(codes.map(code => [code, 'need' as const])) }, occurrences });
+  const axes = [{ id: 'height', label: 'Height', values: [{ code: 'S', label: 'S' }, { code: 'T', label: 'T' }] }], rows = [row('tower', ['S'], 'post', 'bolt'), row('tower', ['T'], 'far_post', 'far_bolt', 'tall_post', 'tall_bolt', 'tall_extra'), row('tower', ['S', 'T'], 'clip'), row('base', ['T'], 'foot')];
+  const all = partsInEveryVariant(['post', 'bolt'], { axes, rows }, id => { const [geomId, x] = must(model[id], id); return { geomId, m: shifted(x) }; });
+  assert.deepEqual([...all], ['post', 'bolt', 'tall_post', 'tall_bolt'], 'and leave the same parts further away, parts of both variants and other sections');
 });

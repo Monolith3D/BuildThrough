@@ -9,7 +9,7 @@ import { routeConfigCode } from './builder-route.js';
 import { isPhaseName } from './primitives.js';
 import { cfgCode } from './util.js';
 import { singleBuildMatrix } from './build-lanes.js';
-import { slotOf } from './member-slots.js';
+import { partnerOf } from './build-projects.js';
 import { readList, type BuildGuide, type BuildPage, type Guide } from './guide.js';
 
 interface ProgressGroupNode { n: number | null; r: number; fp?: string | undefined }
@@ -19,7 +19,7 @@ interface LiveGroup { n: number; fp: string }
 export interface OpenedGuide { project: string; open: BuildGuide | null; guide?: Guide | null }
 
 const shownGuide = (): OpenedGuide => ({ project: PROJECT_STATE.projKey || '', open: GUIDE_STATE.OPEN, guide: GUIDE_STATE.GUIDE });
-const buildGuides = (): OpenedGuide[] => MATRIX_STATE.MAT?.combination?.members.map(({ id }) => id === PROJECT_STATE.projKey ? shownGuide() : { project: id, open: null, guide: slotOf(id)?.guide ?? null }) ?? [shownGuide()];
+const buildGuides = (): OpenedGuide[] => MATRIX_STATE.MAT?.combination?.members.map(({ id }) => id === PROJECT_STATE.projKey ? shownGuide() : { project: id, open: null, guide: partnerOf(id)?.guide ?? null }) ?? [shownGuide()];
 const storeKey = (project: string): string => MATRIX_STATE.MAT?.combination ? PROG_KEY + '|' + project : PROG_KEY;
 
 const cfgCodeForProgress = () => { try { return cfgCode() || ''; } catch (_) { return ''; } };

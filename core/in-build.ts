@@ -16,10 +16,3 @@ export function partsInBuild(): readonly [string, BuilderRegistryEntry][] {
   if (!listed || !of.every((value, i) => value === listed?.of[i])) listed = { of, parts: [...registry].filter(([key]) => inBuild(key)) };
   return listed.parts;
 }
-
-export function applyBuildVisibility(): void {
-  MODEL_STATE.registry?.forEach((entry, key) => {
-    const visible = !entry.narrationOnly && inBuild(key);
-    for (const mesh of entry.meshes) mesh.visible = visible;
-  });
-}
