@@ -1,907 +1,320 @@
+// The camera review of a guide: what the 4:3 frame of each page holds, what it cuts off, and what the review prints and writes.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, test } from 'node:test';
-import { builderImport } from '../../server/frames/studio_checkout.ts';
-import { numberValueOf as num } from '../../server/json_value.ts';
-import { resolvePath } from '../../server/files.ts';
-const { dumps, parse } = await builderImport<typeof import('../../server/storage_json.ts')>('server/storage_json.ts');
-import { fixture, OCC } from './authoring_fixture.support.ts';
-import { at, got, must, nonNull, present } from '../../server/checked.ts';
-import { guideText } from '../../server/guide_file.ts';
+import { afterEach, mock, test } from 'node:test';
+import { DESCRIPTOR_FORMAT } from '../../core/belt-driver/index.ts';
 import type { Guide, GuidePage } from '../../core/guide.ts';
+import { must } from '../../server/checked.ts';
+import { resolvePath } from '../../server/files.ts';
 import * as camera from '../../server/frames/check_camera_frames.ts';
+import { builderImport } from '../../server/frames/studio_checkout.ts';
+import { guideText } from '../../server/guide_file.ts';
+import { numberValueOf } from '../../server/json_value.ts';
+import { fixture, OCC } from './authoring_fixture.support.ts';
+import { box, writeGlb } from './glb.support.ts';
 
-type Json = Record<string, unknown>;
-const rec = (value: unknown): Json => value as Json;
-const recs = (value: unknown): Json[] => value as Json[];
-const arr = (value: unknown): unknown[] => value as unknown[];
-const str = (value: unknown): string => (value === null ? 'null' : value === undefined ? 'undefined' : String(value));
-const manifestParts = (manifest: Json): Json[] => recs(rec(manifest.assembly).parts);
-
-const BUILDER_ROOT = camera.BUILDER_REPO;
-const REF_TAN_V = camera.REFERENCE_TAN_HALF_V;
-const savedHooks = { ...camera.cameraHooks };
-afterEach(() => { Object.assign(camera.cameraHooks, savedHooks); });
-
-const n = (value: unknown): number => num(value);
-const near = (actual: unknown, expected: number, places = 7, message?: string): void => {
-  assert.ok(Math.abs(n(actual) - expected) < 0.5 * 10 ** -places, message ?? `${String(actual)} != ${expected} to ${places} places`);
+const { dumps } = await builderImport<typeof import('../../server/storage_json.ts')>('server/storage_json.ts');
+type Numbers<Names extends string> = Record<Names, number>;
+interface Found { kind: string; stepKey: string; boundary: string; stageId: string; stageStep: number; title: string; scope: string; partName: string; configIds: number[]; inFrameFraction: number; cutEdges: string[]; smallestFrameMm: number }
+type Seen = Numbers<'distance' | 'aspect' | 'fovDegrees' | 'frameWidthMm' | 'frameHeightMm' | 'viewportHeightMm' | 'extraWidthMm' | 'extraHeightMm'> & { target: number[]; position: number[] };
+interface Row extends Pick<Found, 'stepKey' | 'configIds'> { camera: Seen; focusExtentMm: number; focusStates: number; focusBoxMm: Record<string, number>; focusScope: string; frameFloor: { applied: boolean; skipped?: string }; findings: Found[] }
+interface Report {
+  format: string; findings: Found[]; stages: [{ stageId: string; steps: [Row] }]; cameraContract: Record<string, unknown>; summary: Numbers<'configurationStepCount' | 'configuredCases'> & { findingCounts: Record<string, number>; frameFloorSkipped: Record<string, number> };
+  thresholds: { minFrameMm: number; allowTight: string[]; focusCutInFrameFraction: number; legibilityFloor: number | null }; calibration: { available: boolean; stageId: string | null; legibilityFloor: number | null };
+}
+/** What the command prints. */
+interface Verdict extends Pick<Report, 'format' | 'stages'> { verdict: string; full: { path: string; bytes: number } | null; findingCounts: Record<string, number>; legibilityFloor: number | null; legibilityCalibrationAvailable: boolean; examples: [Record<string, unknown>]; moreFindings: number }
+interface Case { configIds: [number]; stepKey: string; stageStep: number; frame: number }
+interface Data { configs: { kind: string }[]; statistics: Numbers<'verifiedFits' | 'uniqueFits' | 'maxFitError'>; cases: Case[]; frames: [Seen, ...Seen[]]; inventory: { key: string }[]; coverage: [Numbers<'admitted' | 'unadmitted'>]; generatedMembers: unknown; dataSources: unknown }
+interface Look { parts: { finish: { occurrence: string }[] }; moverGroups: [{ states: { finish: { occlusion: { meshOcclusionFraction: number; meshConfirmed: boolean } } } }]; subjectGroups: [{ members: string[] }]; allSubjects: { members: string[]; states: Record<'start' | 'finish', { inFrameFraction: number }> } }
+/** A report with ordinary numbers in it, and null for one that is none. */
+const read = (text: string): unknown => JSON.parse(text.replace(/\bNaN\b|-?\bInfinity\b/g, 'null')), plain = (report: unknown) => read(dumps(report));
+const near = (actual: Record<string, unknown>, expected: Record<string, number>, by = 1e-6) => {
+  for (const [name, value] of Object.entries(expected)) assert.ok(Math.abs(numberValueOf(actual[name]) - value) < by, `${name}: ${String(numberValueOf(actual[name]))} is not ${String(value)}`);
 };
+const hooks = { ...camera.cameraHooks }, env = { ...process.env }, made: string[] = [];
+const folder = () => { const own = fs.mkdtempSync(path.join(os.tmpdir(), 'camera-review-')); made.push(own); return own; };
+afterEach(() => { Object.assign(camera.cameraHooks, hooks); process.env = { ...env }; for (const own of made.splice(0)) fs.rmSync(own, { recursive: true, force: true }); });
 
-function temporary(prefix: string): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  process.once('exit', () => fs.rmSync(directory, { recursive: true, force: true }));
-  return directory;
+const { REFERENCE_TAN_HALF_V: TAN, REFERENCE_FRAME_ASPECT: SHAPE, DEFAULT_ASPECT: DESKTOP } = camera, PHONE = 9 / 19.5;
+/** A camera on the Z axis that looks at the origin, on a screen of this shape. */
+function screen(aspect = 2, { distance = 200, zoom = 1, orthographic = false } = {}): camera.CameraFrame {
+  const tan = Math.tan(camera.referenceFovDegrees(aspect) * Math.PI / 360);
+  return new camera.CameraFrame({ target: [0, 0, 0], position: [0, 0, distance], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1], aspect, fovDegrees: camera.FOV_DEGREES, tanVertical: tan, tanHorizontal: tan * aspect, distance, zoom, margin: camera.FIT_MARGIN, orthographic });
 }
+const HEIGHT = 2 * 200 * TAN, WIDTH = HEIGHT * SHAPE;
 
-function handCamera(distance = 200.0, tanVertical = REF_TAN_V, tanHorizontal = REF_TAN_V * 2.0, zoom = 1.0, orthographic = false): camera.CameraFrame {
-  return new camera.CameraFrame({
-    target: [0, 0, 0], position: [0.0, 0.0, distance], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], outward: [0.0, 0.0, 1.0],
-    aspect: tanHorizontal / tanVertical, fovDegrees: camera.FOV_DEGREES, tanVertical, tanHorizontal, distance, zoom, margin: camera.FIT_MARGIN, orthographic,
-  });
-}
-
-test('the reported rectangle is the reference frame', () => {
-  const frame = handCamera().toJson();
-  near(frame.frameHeightMm, 2 * 200.0 * REF_TAN_V, 6);
-  near(frame.frameWidthMm, n(frame.frameHeightMm) * camera.REFERENCE_FRAME_ASPECT, 6);
-  near(frame.viewportWidthMm, 2 * 200.0 * REF_TAN_V * 2.0, 6);
-  near(frame.extraWidthMm, n(frame.viewportWidthMm) - n(frame.frameWidthMm), 6);
-  assert.equal(n(frame.extraHeightMm), 0.0);
+test('the frame is 4:3 at 35 degrees on every screen, and what a screen shows beyond it is extra', () => {
+  near(camera, { REFERENCE_FRAME_ASPECT: 4 / 3, FOV_DEGREES: 35, REFERENCE_TAN_HALF_H: TAN * SHAPE });
+  for (const wide of [4 / 3, 1.6, 16 / 9, 8]) near({ wide: camera.referenceFovDegrees(wide) }, { wide: 35 });
+  near({ phone: camera.referenceFovDegrees(PHONE), narrow: camera.referenceFovDegrees(0.3) }, { phone: 84.658472, narrow: 2 * Math.atan(TAN * (4 / 3) / 0.3) * 180 / Math.PI });
+  near(screen(2).toJson(), { frameHeightMm: HEIGHT, frameWidthMm: WIDTH, viewportWidthMm: HEIGHT * 2, extraWidthMm: HEIGHT * 2 - WIDTH, extraHeightMm: 0 });
+  assert.deepEqual([false, true].map(orthographic => screen(2, { orthographic }).toJson().projection), ['perspective', 'orthographic']);
+  near(screen(DESKTOP, { distance: 500 }).toJson(), { frameHeightMm: 315.2988, frameWidthMm: 420.3984 }, 1e-3);
+  near(screen(PHONE).toJson(), { frameHeightMm: HEIGHT, frameWidthMm: WIDTH, viewportWidthMm: WIDTH, viewportHeightMm: WIDTH / PHONE, extraHeightMm: WIDTH / PHONE - HEIGHT, extraWidthMm: 0 });
+  near(screen(2, { distance: 100, zoom: 2 }).toJson(), { frameHeightMm: HEIGHT / 2, frameWidthMm: WIDTH / 2 });
+});
+test('a part is judged by the frame, not by the screen', () => {
+  const edge = WIDTH / 2, plate = (x0: number, x1: number, y: number): [number, number, number][] => [[x0, -y, 0], [x1, -y, 0], [x0, y, 0], [x1, y, 0]];
+  for (const [points, share] of [[plate(edge - 20, edge + 20, 10), 0.5], [plate(-30, 10, 15), 1]] as const) for (const aspect of [DESKTOP, SHAPE, PHONE])
+    near(camera.projectedMetrics(camera.projectPoints(points, screen(aspect))), { inFrameFraction: share, cornerInFrameFraction: share });
+  assert.deepEqual([[0.2, 0.5, 0.8, 0.5], [0.2, 1.5, 0.8, 1.5], [0.5, 0, 1.5, 1], [1.5, 0, 2, 1], [1.5, 1.5, 2, 2]].map(rect => camera.inFrameShare(rect as never)), [1, 0, 0.5, 0, 0], 'a line in the frame is in it whole');
+});
+test('a ray goes back through the point it came from, with depth and without', () => {
+  const point: [number, number, number] = [WIDTH * 0.3, -25, -40], flat = screen(PHONE, { orthographic: true }), on = (view: camera.CameraFrame, of: typeof point) => camera.projectPoints([of], view)[0] as number[];
+  for (const view of [screen(PHONE), flat]) {
+    const [x = 0, y = 0, depth = 0] = on(view, point), [origin, direction] = camera.rayForFrame(view, x, y), t = (point[2] - origin[2]) / direction[2];
+    near({ x: origin[0] + t * direction[0], y: origin[1] + t * direction[1], depth: view.orthographic ? t : depth }, { x: point[0], y: point[1], depth });
+  }
+  near({ x: on(flat, point)[0] }, { x: Number(on(flat, [point[0], point[1], 0])[0]) });
+  assert.ok(Number(on(flat, [0, 0, 500])[2]) > 0, 'without depth nothing is behind the camera');
+});
+test('a frame can have a smallest size, which only judges a page with a focus', () => {
+  const page = { stepKey: 's1', stageId: 'one', stageStep: 1, configIds: [0], title: 'A page', camera: screen().toJson(), focusExtentMm: 40, focus: ['occ|a'] }, blanket = { ...page, focus: [] }, floor = WIDTH + 10, none = new Set<string>();
+  assert.deepEqual([[page, null, none], [page, HEIGHT - 1, none], [page, HEIGHT, none], [page, floor, new Set(['s1'])], [blanket, floor, none], [{ ...page, focus: undefined }, floor, none]].map(asked => camera.frameFinding(...asked as Parameters<typeof camera.frameFinding>)), Array(6).fill(null));
+  const { frameHeightMm, frameWidthMm, smallestFrameMm, minFrameMm, ...rest } = plain(camera.frameFinding(page, floor, new Set(['s2']))) as Record<string, unknown>;
+  near({ frameHeightMm, frameWidthMm, smallestFrameMm, minFrameMm }, { frameHeightMm: HEIGHT, frameWidthMm: WIDTH, smallestFrameMm: HEIGHT, minFrameMm: floor }, 1e-3);
+  assert.deepEqual(rest, { kind: 'frame-too-tight', scope: 'step frame', stageId: 'one', stageStep: 1, stepKey: 's1', title: 'A page', configIds: [0], focusExtentMm: 40, zoom: 1 });
+  const scope = (...asked: Parameters<typeof camera.frameFloorScope>) => { const says = camera.frameFloorScope(...asked); return says && [says.focusScope, says.applied, says.skipped, /everything visible/.test(says.why ?? '')]; };
+  assert.deepEqual([scope(page, null, none), scope(page, floor, none), scope(blanket, floor, none), scope(page, floor, new Set(['s1']))], [null, ['named', true, undefined, false], ['none', false, 'unfocused', true], ['named', false, 'allowlisted', false]]);
+});
+test('a cut is judged by the part, not by the box around it', () => {
+  const page = { stepKey: 'corner', stageId: 'one', stageStep: 1, configIds: [0], title: 'Fit the corner', camera: { zoom: 1.25 }, focus: ['occ|corner'] };
+  const corner: camera.FocusPart = { occurrence: 'occ|corner', name: 'corner', inFrameFraction: 1, boxInFrameFraction: 0.95, screenBox: [0.1, 0.2, 0.9, 0.6], measuredOn: 'mesh vertices' };
+  assert.deepEqual(camera.focusCutFindings(page, { start: [corner], finish: [corner] }), []);
+  assert.deepEqual(camera.focusCutFindings(page, { start: [{ ...corner, name: 'rail', inFrameFraction: 0.961, screenBox: [0.17, 0.24, 1.03, 0.95] }], finish: [] }).map(({ boundary, partName, cutEdges, level, zoom }) => [boundary, partName, cutEdges, level, zoom]), [['start', 'rail', ['right'], 'partly', 1.25]]);
+});
+test('a shape is written W:H or as one number', () => {
+  near(Object.fromEntries(['16:9', '9:19.5', ' 1600:900 ', '1.5', camera.parseArgs([]).aspect].map((text, i) => [i, camera.parseAspect(text)])), { 0: 16 / 9, 1: PHONE, 2: 16 / 9, 3: 1.5, 4: DESKTOP });
+  for (const [bad, says] of [['16:0', /W:H/], ['0:9', /W:H/], ['wide', /W:H/], ['16:9:1', /W:H/], ['-2', /between/], ['12', /between/]] as const) assert.throws(() => camera.parseAspect(bad), (error: Error) => error instanceof camera.ArgumentTypeError && says.test(error.message), bad);
+  const flags = ({ aspect, min_frame_mm, allow_tight }: Record<string, unknown>) => [aspect, min_frame_mm, allow_tight];
+  assert.deepEqual([flags(camera.parseArgs([])), flags(camera.parseArgs(['--aspect', '9:19.5', '--min-frame-mm', '250', '--allow-tight', 'a,b', '--allow-tight', 'c']))], [[camera.DEFAULT_ASPECT_LABEL, null, []], ['9:19.5', 250, ['a,b', 'c']]]);
 });
 
-test('the frame does not move with the viewport', () => {
-  const desktop = handCamera(500.0, REF_TAN_V, REF_TAN_V * camera.DEFAULT_ASPECT).toJson();
-  near(desktop.frameHeightMm, 2 * 500.0 * REF_TAN_V, 6);
-  near(desktop.frameHeightMm, 315.2988, 3);
-  near(desktop.frameWidthMm, 315.2988 * camera.REFERENCE_FRAME_ASPECT, 3);
-  const phoneTanV = Math.tan(camera.referenceFovDegrees(9 / 19.5) * 0.5 * Math.PI / 180);
-  const phone = handCamera(500.0, phoneTanV, phoneTanV * (9 / 19.5)).toJson();
-  near(phone.frameHeightMm, n(desktop.frameHeightMm), 6);
-  near(phone.frameWidthMm, n(desktop.frameWidthMm), 6);
-  assert.ok(n(phone.viewportWidthMm) + 1e-6 >= n(phone.frameWidthMm));
-  assert.ok(n(phone.extraHeightMm) > 0.0);
-  near(phone.extraWidthMm, 0.0, 6);
+interface World { root: string; guide: Guide; matrix: { axes: object[]; rows: object[] }; manifest: { assembly: { parts: { occId: string; comp: string; m: number[] }[] } } }
+type Seats = Record<string, [number, number, number]>;
+/** The small guide of the authoring tests with a box for each part. The late part sits in front of the carrier. */
+function world(seats: Seats = { late: [-2, -2, 2.82842712474619] }): World {
+  const made = { root: folder(), ...fixture() } as World;
+  for (const part of made.manifest.assembly.parts) { const [x, y, z] = seats[part.occId] ?? [0, 0, 0]; part.m = [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1]; }
+  made.matrix.axes.push({ id: 'unrelated', values: [{ code: 'X' }, { code: 'Y' }] });
+  return made;
+}
+const pageOf = (of: World, id = 's1'): GuidePage => must(of.guide.pages.find(page => page.id === id), id);
+const A = { kind: 'A' }, ONE: [string, number][] = [['one', 0]];
+const file = (of: World, name: string) => path.join(of.root, name);
+function analyzer(of: World, config: Record<string, string> | null = null, more: camera.AnalyzerOptions = {}): camera.CameraAnalyzer {
+  for (const [name, text] of [['seq', guideText(of.guide)], ['matrix', JSON.stringify(of.matrix)], ['manifest', JSON.stringify(of.manifest)]] as const) fs.writeFileSync(file(of, name + '.json'), text);
+  fs.writeFileSync(file(of, 'shared.glb'), writeGlb(['carrier', 'late', 'loose'].map(name => [name, box([10, 10, 10])])));
+  return new camera.CameraAnalyzer(file(of, 'seq.json'), file(of, 'manifest.json'), file(of, 'shared.glb'), null, file(of, 'matrix.json'), { smartObjectsPath: file(of, 'absent.json'), config, verifyNativeFit: true, ...more });
+}
+/** The analyzer with these pages prepared, and its data in ordinary numbers. */
+function prepared(of: World, config: Record<string, string> | null = null, pages = ONE) { const made = analyzer(of, config); made.prepare(pages); const data = plain(made.data) as Data; return { made, data, kind: ({ configIds: [first] }: Case) => String(data.configs[first]?.kind) }; }
+/** The report of the first page, and the page in it. */
+function review(from: World | camera.CameraAnalyzer, options: Parameters<typeof camera.analyze>[2] = {}) {
+  const raw = camera.analyze(from instanceof camera.CameraAnalyzer ? from : analyzer(from, A), ONE, options), report = plain(raw) as Report;
+  return { report, says: camera.humanSummary(raw), page: report.stages[0].steps[0], found: (kind: string) => report.findings.filter(item => item.kind === kind) };
+}
+/** Refused as something the caller got wrong, or as something that went wrong. */
+const refuses = (run: () => unknown, kind: 'InputError' | 'OperationError', says = /./) => { assert.throws(run, (error: Error) => error.constructor.name === kind && says.test(error.message)); };
+
+test('builds that look the same share one reading, and it is the camera the Builder uses', () => {
+  const { made, data, kind } = prepared(world()), { statistics } = data;
+  assert.deepEqual([data.configs.length, statistics.verifiedFits, statistics.uniqueFits, statistics.maxFitError < 1e-9, data.cases.map(item => item.configIds.length)], [4, 4, 1, true, [2, 2]]);
+  const rows = Object.fromEntries(data.cases.map((item, i) => [kind(item), plain(made.analyzeCase(i))])) as Record<'A' | 'B', Look>;
+  const late = (row: Look) => row.parts.finish.some(part => part.occurrence === OCC.late), hidden = (row: Look) => row.moverGroups[0].states.finish.occlusion;
+  assert.deepEqual([late(rows.A), late(rows.B), hidden(rows.A).meshOcclusionFraction > 0, hidden(rows.B).meshConfirmed], [true, false, true, false]);
+  assert.deepEqual([data.generatedMembers, data.dataSources, made.provenance.project], [null, [], null]);
 });
-
-// A box straddling the right edge of the 4:3 frame, in the plane of the
-// focus target, plus one well inside it.
-const REF_HALF_W = 200.0 * camera.REFERENCE_TAN_HALF_H;
-const straddler: [number, number, number][] = [[REF_HALF_W - 20, -10, 0], [REF_HALF_W + 20, -10, 0], [REF_HALF_W - 20, 10, 0], [REF_HALF_W + 20, 10, 0]];
-const inside: [number, number, number][] = [[-30, -30, 0], [10, -30, 0], [-30, 15, 0], [10, 15, 0]];
-
-test('findings are judged inside the 4:3 frame, the same on every screen shape', () => {
-  const phoneTanV = Math.tan(camera.referenceFovDegrees(9 / 19.5) * 0.5 * Math.PI / 180);
-  const screens = [
-    handCamera(200.0, REF_TAN_V, REF_TAN_V * camera.DEFAULT_ASPECT),
-    handCamera(200.0, REF_TAN_V, REF_TAN_V * camera.REFERENCE_FRAME_ASPECT),
-    handCamera(200.0, phoneTanV, phoneTanV * (9 / 19.5)),
-  ];
-  for (const points of [straddler, inside]) {
-    const [first, ...others] = screens.map(view => camera.projectedMetrics(camera.projectPoints(points, view)));
-    for (const other of others) assert.deepEqual(other, first);
+test('without a focus the frame is around what the build shows, and a saved zoom only comes nearer', () => {
+  const blanket = world();
+  delete pageOf(blanket).focus;
+  const { data, kind } = prepared(blanket), targets = Object.fromEntries(data.cases.map(item => [kind(item), data.frames[item.frame]?.target]));
+  assert.notDeepEqual(targets.A, targets.B);
+  assert.ok(data.statistics.maxFitError < 1e-9);
+  const own = world(), away = ({ position, target }: Seen) => Math.hypot(...position.map((v, i) => v - Number(target[i]))), before = prepared(own, A).data.frames[0];
+  must(pageOf(own).view, 'its view').z = 2;
+  const { data: { frames: [after] } } = prepared(own, A);
+  assert.deepEqual([after.target, fs.readFileSync(file(own, 'seq.json'), 'utf8')], [before.target, guideText(own.guide)]);
+  near({ away: away(after) }, { away: away(before) / 2 });
+});
+test('a page has the number its reader sees, also after a page the build leaves out', () => {
+  const { made, data, kind } = prepared(world(), { unrelated: 'X' }, [['one', 0], ['one', 1], ['one', 2]]);
+  assert.deepEqual(data.cases.map(item => kind(item) + item.stepKey + String(item.stageStep)).sort(), ['As11', 'As22', 'As33', 'Bs11', 'Bs32']);
+  data.cases.forEach((item, i) => { assert.equal(made.analyzeCase(i, false).stageStep, item.stageStep); });
+});
+test('a report has the parts of all builds, and counts the builds a page is not in', () => {
+  const only = analyzer(world(), { kind: 'B' }), { report } = review(only);
+  assert.ok((plain(only.data) as Data).inventory.some(row => row.key === OCC.late));
+  assert.equal(camera.FORMAT, 'monolith-studio-camera-frame-v2', 'the name other tools read');
+  assert.deepEqual([report.format, report.summary.configurationStepCount, report.summary.configuredCases], [camera.FORMAT, 2, 1]);
+  const some = world(), [base] = some.matrix.rows;
+  Object.assign(must(base, 'the first row'), { cells: { kind: { B: 'out' } }, occurrences: ['carrier'] });
+  some.matrix.rows.push({ id: 'neutral', section: 'neutral', occurrences: ['loose'], cells: {} });
+  const { data: { coverage: [{ admitted, unadmitted }] } } = prepared(some);
+  assert.deepEqual([admitted, unadmitted], [2, 2]);
+});
+test('a wrong option, a missing part and a missing matrix are refused', () => {
+  refuses(() => prepared(world(), { kind: 'typo' }), 'InputError');
+  refuses(() => new camera.CameraAnalyzer('s.json', 'm.json', 'g.glb'), 'InputError');
+  for (const [part, says] of [[0, /./], [1, /visible geometry is missing/]] as const) { const own = world(); must(own.manifest.assembly.parts[part], 'the part').comp = 'missing'; refuses(() => prepared(own, A), 'OperationError', says); }
+});
+test('the report has the size of the frame and of the focus, and names a frame below the smallest size', () => {
+  const own = analyzer(world(), A), { page, report, found } = review(own), { camera: seen } = page;
+  near(seen, { frameHeightMm: 2 * seen.distance * TAN, frameWidthMm: seen.frameHeightMm * SHAPE, viewportHeightMm: 2 * seen.distance * Math.tan(seen.fovDegrees * Math.PI / 360), viewportWidthMm: seen.viewportHeightMm * seen.aspect });
+  assert.deepEqual([page.focusExtentMm, page.focusStates, Object.values(page.focusBoxMm).sort(), 'minFrameMm' in report.thresholds, found('frame-too-tight'), 'frameFloor' in page], [15, 2, [10, 10, 15], false, [], false]);
+  const minFrameMm = seen.frameHeightMm * 2, tight = review(own, { minFrameMm }), allowed = review(own, { minFrameMm, allowTight: ['s1'] }), kind = 'frame-too-tight';
+  assert.deepEqual([tight.found(kind).map(({ stepKey, smallestFrameMm }) => [stepKey, smallestFrameMm]), tight.report.thresholds.minFrameMm, tight.report.summary.findingCounts[kind], tight.report.summary.frameFloorSkipped, tight.page.frameFloor.applied, tight.page.focusScope],
+    [[['s1', Number(camera.round(seen.frameHeightMm, 3))]], minFrameMm, 1, {}, true, 'named']);
+  assert.deepEqual([allowed.found(kind), allowed.report.thresholds.allowTight, allowed.report.summary.frameFloorSkipped, allowed.page.frameFloor.skipped], [[], ['s1'], { allowlisted: 1 }, 'allowlisted']);
+  const again = review(own);
+  assert.deepEqual([again.report.findings, 'frameFloor' in again.page], [report.findings, false], 'and one review leaves nothing for the next');
+  const blanket = world();
+  delete pageOf(blanket).focus;
+  const free = review(blanket, { minFrameMm: 1e6 });
+  assert.deepEqual([free.found(kind), free.page.focusScope, free.page.frameFloor.applied, free.page.frameFloor.skipped, free.report.summary.frameFloorSkipped, /skipped 1 unfocused/.test(free.says)], [[], 'none', false, 'unfocused', { unfocused: 1 }, true]);
+});
+test('a focus part the frame cuts is named at both ends of its move', () => {
+  const whole = analyzer(world(), A), { found, report } = review(whole), geometries = whole.data.geometries as { indices: unknown }[], indices = geometries.map(own => own.indices);
+  for (const own of geometries) Object.defineProperty(own, 'indices', { configurable: true, get() { throw new Error('the corners are enough'); } });
+  const parts = whole.focusParts(0);
+  geometries.forEach((own, i) => Object.defineProperty(own, 'indices', { configurable: true, writable: true, value: indices[i] }));
+  assert.deepEqual([found('focus-cut-off'), report.thresholds.focusCutInFrameFraction, camera.FOCUS_CUT_FRACTION], [[], 0.98, 0.98]);
+  assert.deepEqual([parts.start, parts.finish].map(own => own.map(part => [part.occurrence, part.measuredOn, numberValueOf(part.inFrameFraction) >= 0.98])), [[[OCC.carrier, 'mesh vertices', true]], [[OCC.carrier, 'mesh vertices', true]]]);
+  const near = world();
+  must(pageOf(near).view, 'its view').z = 4;
+  const cut = review(near), all = cut.found('focus-cut-off');
+  assert.deepEqual(all.map(item => [item.boundary, item.stageId, item.stageStep, item.stepKey, item.title, item.scope, item.partName, item.configIds, item.inFrameFraction < 0.98, item.cutEdges.length > 0]).sort(), ['finish', 'start'].map(at => [at, 'one', 1, 's1', 'Prepare carrier', 'focus part', 'carrier', cut.page.configIds, true, true]));
+  assert.deepEqual([cut.page.findings.filter(item => item.kind === 'focus-cut-off'), cut.report.summary.findingCounts['focus-cut-off']], [all, 2]);
+  assert.match(cut.says, /focus-cut-off 1:s1 (start|finish) \S+ inFrameFraction=0\.\d+/);
+  delete pageOf(near).focus;
+  assert.deepEqual(review(near).found('focus-cut-off'), []);
+});
+test('a wide page has the same frame on a phone and on a desktop', () => {
+  const own = world({ carrier: [-141.42, 141.42, 0], late: [141.42, -141.42, 0] });
+  delete pageOf(own).focus;
+  const on = (label: string) => review(analyzer(own, A, { aspect: camera.parseAspect(label), aspectLabel: label, builderRoot: camera.BUILDER_REPO })), desktop = on('16:9'), phone = on('9:19.5');
+  const { distance, frameWidthMm, frameHeightMm, target } = desktop.page.camera, { cameraContract: contract } = phone.report;
+  near(phone.page.camera, { distance, frameWidthMm, frameHeightMm, extraWidthMm: 0 });
+  target.forEach((v, i) => { near({ v: phone.page.camera.target[i] }, { v }); });
+  near(desktop.page.camera, { frameWidthMm: frameHeightMm * SHAPE, extraHeightMm: 0 });
+  assert.deepEqual([desktop.page.camera.extraWidthMm > 0, phone.page.camera.extraHeightMm > 0, desktop.report.cameraContract.aspectLabel, contract.aspectLabel], [true, true, '16:9', '9:19.5']);
+  near(contract, { referenceFrameAspect: 4 / 3, referenceFovDegrees: 35, viewportFovDegrees: 84.658472 });
+  assert.match(phone.says, /viewport 9:19\.5[^]*reference frame 4:3 at 35 deg|reference frame 4:3 at 35 deg[^]*viewport 9:19\.5/);
+  assert.match(phone.says, /frame 1:s1 distance=\d+\.\d+mm frame=\d+\.\d+x\d+\.\d+mm/);
+});
+test('a copy that is shown is looked at, though nothing moves', () => {
+  const own = world(), copy = 'tmpdup|second', { guide } = own, page = pageOf(own, 's2'), part = guide.parts.push(copy) - 1, list = (...parts: number[]) => guide.lists.push(parts) - 1;
+  const only = list(part), none = list(), shown = list(guide.parts.indexOf(OCC.carrier), part);
+  delete page.moves; delete page.lay;
+  Object.assign(page, { shows: shown, opens: shown, moving: none, work: only, focus: only });
+  const look = (offset: [number, number, number]) => {
+    guide.copies = [{ id: 'second', of: 0, page: 1, copies: 1, offset }];
+    const { made, data } = prepared(own, A, [['one', 1]]);
+    return plain(made.analyzeCase(data.cases.findIndex(item => item.stepKey === 's2'))) as Look;
+  }, { moverGroups, allSubjects, subjectGroups } = look([24, 0, 0]);
+  assert.deepEqual([moverGroups, allSubjects.members, subjectGroups[0].members, allSubjects.states.start.inFrameFraction, allSubjects.states.finish.inFrameFraction], [[], [copy], [copy], 1, 1]);
+  page.focus = 0;
+  assert.equal(look([1000, 0, 0]).allSubjects.states.start.inFrameFraction, 0);
+});
+test('a file that changes while it is read, or after, is noticed', () => {
+  for (const during of [true, false]) {
+    const own = analyzer(world()), source = resolvePath(path.join(folder(), 'section.json'));
+    fs.writeFileSync(source, '1');
+    camera.cameraHooks.runBackend = (command, options) => {
+      const result = hooks.runBackend(command, options), { output } = JSON.parse(options.input) as { output: string };
+      if (fs.existsSync(output)) {
+        const data = JSON.parse(fs.readFileSync(output, 'utf8')) as { dataSources?: object[] };
+        data.dataSources = [...data.dataSources ?? [], { path: source, sha256: crypto.createHash('sha256').update('1').digest('hex') }];
+        fs.writeFileSync(output, JSON.stringify(data));
+        if (during) fs.writeFileSync(source, '2');
+      }
+      return result;
+    };
+    if (during) { assert.throws(() => { own.prepare(ONE); }, /Source changed during camera review/); assert.equal(own.dataset, null); continue; }
+    own.prepare(ONE);
+    assert.ok(source in own.provenance.sources);
+    fs.writeFileSync(source, '2');
+    assert.throws(() => { own.prepare(ONE); }, /Source changed after camera preparation/);
   }
 });
-
-test('a part a wide screen shows beyond the 4:3 frame still reads partly out of frame', () => {
-  const desktop = handCamera(200.0, REF_TAN_V, REF_TAN_V * camera.DEFAULT_ASPECT);
-  const metric = camera.projectedMetrics(camera.projectPoints(straddler, desktop));
-  near(metric.inFrameFraction, 0.5, 6);
-  near(metric.cornerInFrameFraction, 0.5, 6);
-  const whole = camera.projectedMetrics(camera.projectPoints(inside, desktop));
-  near(whole.inFrameFraction, 1.0, 6);
-});
-
-test('a frame ray passes back through the point it was projected from, in either projection', () => {
-  const phoneTanV = Math.tan(camera.referenceFovDegrees(9 / 19.5) * 0.5 * Math.PI / 180);
-  const view = handCamera(200.0, phoneTanV, phoneTanV * (9 / 19.5));
-  const flat = handCamera(200.0, phoneTanV, phoneTanV * (9 / 19.5), 1.0, true);
-  const point: [number, number, number] = [REF_HALF_W * 0.6, -25, -40];
-  for (const frame of [view, flat]) {
-    const [x, y, depth] = at(camera.projectPoints([point], frame), 0);
-    const [origin, direction] = camera.rayForFrame(frame, x, y);
-    const t = (point[2] - origin[2]) / direction[2];
-    near(origin[0] + t * direction[0], point[0], 6);
-    near(origin[1] + t * direction[1], point[1], 6);
-    if (frame.orthographic) near(t, depth, 6, 'an orthographic depth is the distance along its ray');
-  }
-  // Orthographic: a point lands where the plane through the target draws it, whatever its depth, and the camera
-  // sees its whole line of sight.
-  const [x] = at(camera.projectPoints([point], flat), 0), [xTarget] = at(camera.projectPoints([[point[0], point[1], 0]], flat), 0);
-  near(x, xTarget, 9);
-  assert.ok(n(at(at(camera.projectPoints([[0, 0, 500]], flat), 0), 2)) > 0, 'a point behind the camera position is in front of the orthographic camera');
-});
-
-test('a saved zoom scales the frame inversely', () => {
-  const wide = handCamera(200.0).toJson(), close = handCamera(100.0, REF_TAN_V, REF_TAN_V * 2.0, 2.0).toJson();
-  near(n(close.frameHeightMm) * 2, n(wide.frameHeightMm), 6);
-  near(n(close.frameWidthMm) * 2, n(wide.frameWidthMm), 6);
-});
-
-const floorStep = (focus: string[] = ['set|cart_subject']): Json => ({
-  stepKey: 'k_s01', stageId: 'stage', stageStep: 1, configIds: [0], title: 'A step', camera: handCamera().toJson(), focusExtentMm: 40.0, focus,
-});
-
-test('the frame floor is off until a caller names one, and judges the short side', () => {
-  assert.equal(camera.frameFinding(floorStep(), null, new Set()), null);
-  const height = 2 * 200.0 * REF_TAN_V, width = height * camera.REFERENCE_FRAME_ASPECT;
-  assert.equal(camera.frameFinding(floorStep(), height - 1.0, new Set()), null);
-  const finding = nonNull(camera.frameFinding(floorStep(), width + 10.0, new Set()), 'frame finding');
-  assert.equal(finding.kind, 'frame-too-tight');
-  near(finding.smallestFrameMm, n(camera.round(height, 3)), 3);
-  near(finding.frameWidthMm, n(camera.round(width, 3)), 3);
-  near(finding.minFrameMm, n(camera.round(width + 10.0, 3)), 3);
-  assert.equal(finding.focusExtentMm, 40.0);
-  assert.equal(finding.stepKey, 'k_s01');
-});
-
-test('the allowlist exempts an occlusion-limited step and the floor only judges a focus', () => {
-  const floor = 2 * 200.0 * REF_TAN_V * camera.REFERENCE_FRAME_ASPECT + 10.0;
-  assert.equal(camera.frameFinding(floorStep(), floor, new Set(['k_s01'])), null);
-  assert.notEqual(camera.frameFinding(floorStep(), floor, new Set(['other_s01'])), null);
-  assert.notEqual(camera.frameFinding(floorStep(), floor, new Set()), null);
-  assert.equal(camera.frameFinding(floorStep([]), floor, new Set()), null);
-  const { focus: _focus, ...withoutFocus } = floorStep();
-  assert.equal(camera.frameFinding(withoutFocus, floor, new Set()), null);
-  assert.equal(camera.frameScope(floorStep()), 'named');
-  assert.equal(camera.frameScope(floorStep([])), 'none');
-});
-
-test('a skipped step records the reason it was not judged', () => {
-  const floor = 2 * 200.0 * REF_TAN_V * camera.REFERENCE_FRAME_ASPECT + 10.0;
-  assert.equal(camera.frameFloorScope(floorStep(), null, new Set()), null);
-  const judged = nonNull(camera.frameFloorScope(floorStep(), floor, new Set()), 'frame floor scope');
-  assert.deepEqual([judged.focusScope, judged.applied], ['named', true]);
-  assert.ok(!('skipped' in judged));
-  const blanket = nonNull(camera.frameFloorScope(floorStep([]), floor, new Set()), 'frame floor scope');
-  assert.deepEqual([blanket.focusScope, blanket.applied, blanket.skipped], ['none', false, 'unfocused']);
-  assert.match(present(blanket.why, 'frame floor skip reason'), /everything visible/);
-  const exempt = nonNull(camera.frameFloorScope(floorStep(), floor, new Set(['k_s01'])), 'frame floor scope');
-  assert.deepEqual([exempt.focusScope, exempt.applied, exempt.skipped], ['named', false, 'allowlisted']);
-});
-
-test('the CLI parses the floor and a comma-separated allowlist', () => {
-  let args = camera.parseArgs([]);
-  assert.equal(args.min_frame_mm, null);
-  assert.deepEqual(args.allow_tight, []);
-  args = camera.parseArgs(['--min-frame-mm', '250', '--allow-tight', 'a_s01,b_s02', '--allow-tight', 'c_s03']);
-  assert.equal(args.min_frame_mm, 250.0);
-  assert.deepEqual((args.allow_tight as string[]).flatMap(item => item.split(',').map(key => key.trim())), ['a_s01', 'b_s02', 'c_s03']);
-});
-
-/** Three 10 mm blocks, `thickness` mm along their own Z (a plate below 10). */
-function cubeGlb(thickness = 10): Buffer {
-  const vertices = ([[-5, -5, 5], [5, -5, 5], [5, 5, 5], [-5, 5, 5], [-5, -5, -5], [5, -5, -5], [5, 5, -5], [-5, 5, -5]] as const).map(([x, y, z]) => [x, y, z * thickness / 10]);
-  const indices = [0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6, 4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2, 3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0];
-  const positions = Buffer.alloc(24 * 4);
-  vertices.flat().forEach((value, index) => positions.writeFloatLE(value, index * 4));
-  const indexBytes = Buffer.alloc(36 * 2);
-  indices.forEach((value, index) => indexBytes.writeUInt16LE(value, index * 2));
-  const binary = Buffer.concat([positions, indexBytes]);
-  const doc = {
-    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, 1, 2] }],
-    nodes: ['carrier', 'late', 'loose'].map((name, mesh) => ({ mesh, name })),
-    meshes: [0, 1, 2].map(() => ({ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] })),
-    buffers: [{ byteLength: binary.length }],
-    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.length }, { buffer: 0, byteOffset: positions.length, byteLength: 72 }],
-    accessors: [
-      { bufferView: 0, componentType: 5126, count: 8, type: 'VEC3', min: [-5, -5, -thickness / 2], max: [5, 5, thickness / 2] },
-      { bufferView: 1, componentType: 5123, count: 36, type: 'SCALAR' },
-    ],
-  };
-  let json = Buffer.from(JSON.stringify(doc));
-  json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
-  const header = Buffer.alloc(12);
-  header.writeUInt32LE(0x46546c67, 0); header.writeUInt32LE(2, 4); header.writeUInt32LE(28 + json.length + binary.length, 8);
-  const chunk = (length: number, type: number): Buffer => { const out = Buffer.alloc(8); out.writeUInt32LE(length, 0); out.writeUInt32LE(type, 4); return out; };
-  return Buffer.concat([header, chunk(json.length, 0x4e4f534a), json, chunk(binary.length, 0x004e4942), binary]);
-}
-
-interface Configured { root: string; guide: Guide; matrix: Json; manifest: Json }
-const pageOf = (state: Configured, id = 's1'): GuidePage => must(state.guide.pages.find(page => page.id === id), id);
-
-function configured(seat = (occ: string): number[] => occ === 'late' ? [-2, -2, 2.82842712474619] : [0, 0, 0]): Configured {
-  const { guide, matrix, manifest } = fixture();
-  for (const part of manifestParts(manifest)) {
-    const [x = 0, y = 0, z = 0] = seat(str(part.occId));
-    part.m = [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
-  }
-  recs(matrix.axes).push({ id: 'unrelated', values: [{ code: 'X' }, { code: 'Y' }] });
-  return { root: temporary('camera-config-test-'), guide, matrix, manifest };
-}
-
-function analyzerOf(state: Configured, config: Record<string, string> | null = null, extra: camera.AnalyzerOptions = {}, glb: Buffer = cubeGlb()): camera.CameraAnalyzer {
-  for (const [name, text] of [['seq', guideText(state.guide)], ['matrix', JSON.stringify(state.matrix)], ['manifest', JSON.stringify(state.manifest)]] as const) fs.writeFileSync(path.join(state.root, name + '.json'), text);
-  fs.writeFileSync(path.join(state.root, 'shared.glb'), glb);
-  return new camera.CameraAnalyzer(path.join(state.root, 'seq.json'), path.join(state.root, 'manifest.json'), path.join(state.root, 'shared.glb'), null,
-    path.join(state.root, 'matrix.json'), { smartObjectsPath: path.join(state.root, 'absent.json'), config, verifyNativeFit: true, ...extra });
-}
-
-const configOf = (analyzer: camera.CameraAnalyzer, row: Json): Json => at(analyzer.data.configs as Json[], n((row.configIds as unknown[])[0]));
-
-test('a shared fit matches the native fit and unrelated configurations reuse cases', () => {
-  const state = configured();
-  const analyzer = analyzerOf(state);
-  analyzer.prepare([['one', 0]]);
-  const data = analyzer.data, stats = rec(data.statistics), cases = recs(data.cases);
-  assert.equal(arr(data.configs).length, 4);
-  assert.equal(stats.verifiedFits, 4);
-  assert.ok(n(stats.maxFitError) < 1e-9);
-  assert.equal(stats.uniqueFits, 1);
-  assert.equal(cases.length, 2);
-  assert.deepEqual(cases.map(item => arr(item.configIds).length).sort(), [2, 2]);
-  const rows = cases.map((_item, index) => analyzer.analyzeCase(index));
-  const byKind = new Map(rows.map(row => [str(configOf(analyzer, row).kind), row]));
-  const rowA = got(byKind, 'A'), rowB = got(byKind, 'B');
-  assert.ok(!recs(rec(rowB.parts).finish).some(part => part.occurrence === 'occ|late'));
-  assert.ok(recs(rec(rowA.parts).finish).some(part => part.occurrence === 'occ|late'));
-  assert.ok(n(rec(rec(rec(at(recs(rowA.moverGroups), 0).states).finish).occlusion).meshOcclusionFraction) > 0);
-  assert.equal(rec(rec(rec(at(recs(rowB.moverGroups), 0).states).finish).occlusion).meshConfirmed, false);
-});
-
-test('filtering before the fit changes the center for a blanket focus', () => {
-  const state = configured();
-  delete pageOf(state).focus;
-  const analyzer = analyzerOf(state);
-  analyzer.prepare([['one', 0]]);
-  const frameList = recs(analyzer.data.frames);
-  const frames = new Map(recs(analyzer.data.cases).map(item => [str(configOf(analyzer, item).kind), at(frameList, n(item.frame))]));
-  assert.notDeepEqual(got(frames, 'A').target, got(frames, 'B').target);
-  assert.ok(n(rec(analyzer.data.statistics).maxFitError) < 1e-9);
-});
-
-test('the zoom is native and the input data is unchanged', () => {
-  const state = configured();
-  const first = analyzerOf(state, { kind: 'A' });
-  first.prepare([['one', 0]]);
-  const before = at(recs(first.data.frames), 0);
-  present(pageOf(state).view, 'its view').z = 2;
-  const second = analyzerOf(state, { kind: 'A' });
-  const snapshot = fs.readFileSync(path.join(state.root, 'seq.json'));
-  second.prepare([['one', 0]]);
-  const after = at(recs(second.data.frames), 0);
-  assert.deepEqual(parse(dumps(before.target)), parse(dumps(after.target)));
-  const distance = (frame: Json): number => {
-    const pos = arr(frame.position), tgt = arr(frame.target);
-    return Math.hypot(...[0, 1, 2].map(i => n(pos[i]) - n(tgt[i])));
-  };
-  near(distance(before) / 2, distance(after));
-  assert.deepEqual(fs.readFileSync(path.join(state.root, 'seq.json')), snapshot);
-});
-
-test('an invalid configuration and missing geometry are errors', () => {
-  const state = configured();
-  assert.throws(() => analyzerOf(state, { kind: 'typo' }).prepare([['one', 0]]), error => error instanceof Error && error.constructor.name === 'InputError');
-  at(manifestParts(state.manifest), 0).comp = 'missing-geometry';
-  assert.throws(() => analyzerOf(state).prepare([['one', 0]]), error => error instanceof Error && error.constructor.name === 'OperationError');
-});
-
-test('missing context geometry cannot silently clear occlusion', () => {
-  const state = configured();
-  at(manifestParts(state.manifest), 1).comp = 'missing-context';
-  assert.throws(() => analyzerOf(state, { kind: 'A' }).prepare([['one', 0]]), /visible geometry is missing/);
-});
-
-test('the inventory keeps an excluded occurrence and the report filters it', () => {
-  const state = configured();
-  const analyzer = analyzerOf(state, { kind: 'B' });
-  const report = camera.analyze(analyzer, [['one', 0]]);
-  assert.ok(recs(analyzer.data.inventory).some(row => row.key === 'occ|late'));
-  assert.equal(report.summary.configurationStepCount, 2);
-  assert.equal(report.summary.configuredCases, 1);
-  assert.equal(report.format, 'monolith-studio-camera-frame-v2');
-});
-
-test('frame millimetres and the focus extent come from the native fit', () => {
-  const state = configured();
-  const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]);
-  const step = firstStep(report), cam = rec(step.camera);
-  near(cam.frameHeightMm, 2 * n(cam.distance) * camera.REFERENCE_TAN_HALF_V, 6);
-  near(cam.frameWidthMm, n(cam.frameHeightMm) * camera.REFERENCE_FRAME_ASPECT, 6);
-  near(cam.viewportHeightMm, 2 * n(cam.distance) * Math.tan(n(cam.fovDegrees) * 0.5 * Math.PI / 180), 6);
-  near(cam.viewportWidthMm, n(cam.viewportHeightMm) * n(cam.aspect), 6);
-
-  assert.equal(n(step.focusExtentMm), 15.0);
-  assert.equal(step.focusStates, 2);
-  assert.deepEqual(Object.values(rec(step.focusBoxMm)).map(n).sort((a, b) => a - b), [10.0, 10.0, 15.0]);
-  assert.ok(!('minFrameMm' in report.thresholds));
-  assert.deepEqual(report.findings.filter(item => item.kind === 'frame-too-tight'), []);
-});
-
-test('the frame floor flags the step and the allowlist clears it', () => {
-  const state = configured();
-  const analyzer = analyzerOf(state, { kind: 'A' });
-  const base = camera.analyze(analyzer, [['one', 0]]);
-  const step = firstStep(base), stepKey = str(step.stepKey), floor = n(rec(step.camera).frameHeightMm) * 2;
-  const flagged = camera.analyze(analyzer, [['one', 0]], { minFrameMm: floor });
-  const found = flagged.findings.filter(item => item.kind === 'frame-too-tight');
-  assert.equal(found.length, 1);
-  assert.equal(at(found, 0).stepKey, stepKey);
-  assert.equal(n(at(found, 0).smallestFrameMm), n(camera.round(n(rec(step.camera).frameHeightMm), 3)));
-  assert.equal(n(flagged.thresholds.minFrameMm), floor);
-  assert.equal(flagged.summary.findingCounts['frame-too-tight'], 1);
-  const cleared = camera.analyze(analyzer, [['one', 0]], { minFrameMm: floor, allowTight: [stepKey] });
-  assert.deepEqual(cleared.findings.filter(item => item.kind === 'frame-too-tight'), []);
-  assert.deepEqual(cleared.thresholds.allowTight, [stepKey]);
-  assert.equal(rec(firstStep(flagged).frameFloor).applied, true);
-  assert.equal(firstStep(flagged).focusScope, 'named');
-  assert.deepEqual(flagged.summary.frameFloorSkipped, {});
-  assert.equal(rec(firstStep(cleared).frameFloor).skipped, 'allowlisted');
-  assert.deepEqual(cleared.summary.frameFloorSkipped, { allowlisted: 1 });
-  assert.equal(dumps(camera.analyze(analyzer, [['one', 0]]).findings), dumps(base.findings));
-  assert.ok(!('frameFloor' in firstStep(camera.analyze(analyzer, [['one', 0]]))));
-});
-
-test('the frame floor skips an unfocused step and records the reason', () => {
-  const state = configured();
-  delete pageOf(state).focus;
-  const analyzer = analyzerOf(state, { kind: 'A' });
-  const base = camera.analyze(analyzer, [['one', 0]]);
-  const step = firstStep(base);
-  assert.equal(step.focusScope, 'none');
-  const run = camera.analyze(analyzer, [['one', 0]], { minFrameMm: n(rec(step.camera).frameWidthMm) * 2 });
-  assert.deepEqual(run.findings.filter(item => item.kind === 'frame-too-tight'), []);
-  const row = firstStep(run), rowFloor = rec(row.frameFloor);
-  assert.deepEqual([rowFloor.applied, rowFloor.skipped], [false, 'unfocused']);
-  assert.equal(rowFloor.focusScope, 'none');
-  assert.deepEqual(run.summary.frameFloorSkipped, { unfocused: 1 });
-  assert.match(camera.humanSummary(run), /skipped 1 unfocused/);
-});
-
-const focusCuts = (report: Json): Json[] => (report.findings as Json[]).filter(item => item.kind === 'focus-cut-off');
-const firstStep = (report: Json): Json => at(at(report.stages as Json[], 0).steps as Json[], 0);
-
-test('a fully framed focus part is not cut off', () => {
-  const state = configured();
-  const analyzer = analyzerOf(state, { kind: 'A' });
-  analyzer.prepare([['one', 0]]);
-  const geometries = analyzer.data.geometries as Record<string, unknown>[], indices = geometries.map(g => g.indices);
-  for (const g of geometries) Object.defineProperty(g, 'indices', { configurable: true, get() { throw new Error('box projection must not expand triangle indices'); } });
-  const parts = analyzer.focusParts(0);
-  geometries.forEach((g, i) => Object.defineProperty(g, 'indices', { configurable: true, writable: true, value: indices[i] }));
-  const report = camera.analyze(analyzer, [['one', 0]]);
-  assert.deepEqual(focusCuts(report), []);
-  assert.ok(parts.start.length > 0 && parts.finish.length > 0);
-  for (const part of [...parts.start, ...parts.finish]) {
-    assert.equal(part.measuredOn, 'mesh vertices');
-    assert.ok(n(part.inFrameFraction) >= camera.FOCUS_CUT_FRACTION, `${part.name} reads ${n(part.inFrameFraction)}`);
-  }
-  const thresholds = report.thresholds as Json;
-  near(thresholds.focusCutInFrameFraction, camera.FOCUS_CUT_FRACTION);
-});
-
-test('a focus part the zoom pushes past the frame edge is cut off at both poses', () => {
-  const state = configured();
-  present(pageOf(state).view, 'its view').z = 4;
-  const analyzer = analyzerOf(state, { kind: 'A' });
-  const report = camera.analyze(analyzer, [['one', 0]]);
-  const found = focusCuts(report);
-  const step = firstStep(report);
-  assert.ok(found.length > 0);
-  assert.deepEqual([...new Set(found.map(item => String(item.boundary)))].sort(), ['finish', 'start']);
-  for (const item of found) {
-    assert.deepEqual([item.stageId, item.stageStep, item.stepKey, item.title, item.scope], [step.stageId, step.stageStep, step.stepKey, step.title, 'focus part']);
-    assert.deepEqual(item.configIds, step.configIds);
-    assert.ok(n(item.inFrameFraction) < camera.FOCUS_CUT_FRACTION);
-    assert.ok((item.cutEdges as string[]).length > 0);
-    assert.equal(typeof item.partName, 'string');
-    assert.ok((step.findings as Json[]).includes(item));
-  }
-  const summary = report.summary as Json;
-  assert.equal((summary.findingCounts as Record<string, number>)['focus-cut-off'], found.length);
-  assert.match(camera.humanSummary(report), /focus-cut-off 1:s1 (start|finish) \S+ inFrameFraction=0\.\d+/);
-});
-
-test('an unfocused step has no focus part to cut off', () => {
-  const state = configured();
-  delete pageOf(state).focus;
-  present(pageOf(state).view, 'its view').z = 4;
-  const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]);
-  assert.equal(firstStep(report).focusScope, 'none');
-  assert.deepEqual(focusCuts(report), []);
-});
-
-test('the cut is judged on the mesh, not the box an L-shaped part projects', () => {
-  const step = { stepKey: 'corner', stageId: 'stage', stageStep: 1, configIds: [0], title: 'Fit the corner', camera: { zoom: 1.25 }, focus: ['occ|corner'] };
-  const corner: camera.FocusPart = { occurrence: 'occ|corner', name: 'corner', inFrameFraction: 1.0, boxInFrameFraction: 0.95, screenBox: [0.1, 0.2, 0.9, 0.6], measuredOn: 'mesh vertices' };
-  assert.deepEqual(camera.focusCutFindings(step, { start: [corner], finish: [corner] }), []);
-  const rail: camera.FocusPart = { ...corner, occurrence: 'occ|rail', name: 'rail', inFrameFraction: 0.961, screenBox: [0.17, 0.24, 1.03, 0.95] };
-  const found = camera.focusCutFindings(step, { start: [rail], finish: [] });
-  assert.equal(found.length, 1);
-  const only = at(found, 0);
-  assert.deepEqual([only.boundary, only.partName, only.cutEdges, only.level, only.zoom], ['start', 'rail', ['right'], 'partly', 1.25]);
-});
-
-test('a box collapsed to a line inside the frame reads fully in frame', () => {
-  assert.equal(camera.inFrameShare([0.2, 0.5, 0.8, 0.5]), 1.0);
-  assert.equal(camera.inFrameShare([0.2, 1.5, 0.8, 1.5]), 0.0);
-  near(camera.inFrameShare([0.5, 0.0, 1.5, 1.0]), 0.5);
-});
-
-test('unadmitted builds are counted without inventing a shot', () => {
-  const state = configured();
-  const rows = recs(state.matrix.rows);
-  at(rows, 0).cells = { kind: { B: 'out' } };
-  at(rows, 0).occurrences = ['carrier'];
-  rows.push({ id: 'neutral', section: 'neutral', occurrences: ['loose'], cells: {} });
-  const analyzer = analyzerOf(state);
-  analyzer.prepare([['one', 0]]);
-  const cov = at(recs(analyzer.data.coverage), 0);
-  assert.equal(cov.admitted, 2);
-  assert.equal(cov.unadmitted, 2);
-});
-
-test('each configuration numbers a step as its Builder does, past a step it folds', () => {
-  // s2 moves the late part, which only kind A has: kind B folds s2, so its s3 is its step 2.
-  const state = configured();
-  const analyzer = analyzerOf(state, { unrelated: 'X' });
-  analyzer.prepare([['one', 0], ['one', 1], ['one', 2]]);
-  const numbered = (analyzer.data.cases as Json[]).flatMap(item => (item.configIds as number[]).map((id): [string, string, number] => [String(at(analyzer.data.configs as Json[], id).kind), String(item.stepKey), n(item.stageStep)]))
-    .sort((a, b) => String(a).localeCompare(String(b)));
-  assert.deepEqual(numbered, [['A', 's1', 1], ['A', 's2', 2], ['A', 's3', 3], ['B', 's1', 1], ['B', 's3', 2]]);
-  // The findings carry that number.
-  (analyzer.data.cases as Json[]).forEach((item, id) => assert.equal(analyzer.analyzeCase(id, false).stageStep, item.stageStep));
-});
-
-test('a baked fixture does not request generated sections', () => {
-  const analyzer = analyzerOf(configured());
-  analyzer.prepare([['one', 0]]);
-  assert.equal(analyzer.data.generatedMembers, null);
-  assert.deepEqual(analyzer.data.dataSources, []);
-  assert.equal(analyzer.provenance.project, null);
-});
-
-function recordExtraSource(state: Configured, mutateDuringRun = false): string {
-  const source = path.join(state.root, 'section.profile.json');
-  fs.writeFileSync(source, '{"version":1}', 'utf8');
-  const expected = crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex');
-  camera.cameraHooks.runBackend = (command, options) => {
-    const result = savedHooks.runBackend(command, options);
-    const output = (JSON.parse(options.input) as Json).output as string;
-    if (fs.existsSync(output)) {
-      const data = JSON.parse(fs.readFileSync(output, 'utf8')) as Json;
-      const sources = Array.isArray(data.dataSources) ? recs(data.dataSources) : (data.dataSources = [] as Json[]);
-      sources.push({ path: resolvePath(source), sha256: expected });
-      fs.writeFileSync(output, JSON.stringify(data), 'utf8');
-      if (mutateDuringRun) fs.writeFileSync(source, '{"version":2}', 'utf8');
-    }
-    return result;
-  };
-  return resolvePath(source);
-}
-
-test('a profile changed during capture cannot get a valid receipt', () => {
-  const state = configured();
-  const analyzer = analyzerOf(state);
-  recordExtraSource(state, true);
-  assert.throws(() => analyzer.prepare([['one', 0]]), /Source changed during camera review/);
-  assert.equal(analyzer.dataset, null);
-});
-
-test('reusing a prepared scene checks the profile provenance', () => {
-  const state = configured();
-  const analyzer = analyzerOf(state);
-  const source = recordExtraSource(state);
-  analyzer.prepare([['one', 0]]);
-  assert.ok(source in analyzer.provenance.sources);
-  fs.writeFileSync(source, '{"version":2}', 'utf8');
-  assert.throws(() => analyzer.prepare([['one', 0]]), /Source changed after camera preparation/);
-});
-
-test('W:H and a bare ratio both parse, and the default is the desktop viewport', () => {
-  near(camera.parseAspect('16:9'), 16 / 9);
-  near(camera.parseAspect('9:19.5'), 9 / 19.5);
-  near(camera.parseAspect(' 1600:900 '), 16 / 9);
-  near(camera.parseAspect('1.5'), 1.5);
-  assert.equal(camera.parseArgs([]).aspect, camera.DEFAULT_ASPECT_LABEL);
-  near(camera.parseAspect(camera.parseArgs([]).aspect), camera.DEFAULT_ASPECT);
-  assert.equal(camera.parseArgs(['--aspect', '9:19.5']).aspect, '9:19.5');
-});
-
-test('the reference frame is 4:3 at 35 degrees and the FOV only widens below 4:3', () => {
-  near(camera.REFERENCE_FRAME_ASPECT, 4 / 3);
-  near(camera.FOV_DEGREES, 35.0);
-  near(camera.REFERENCE_TAN_HALF_H, camera.REFERENCE_TAN_HALF_V * camera.REFERENCE_FRAME_ASPECT);
-  for (const wide of [4 / 3, 1.6, 16 / 9, 2.4, 8.0]) near(camera.referenceFovDegrees(wide), camera.FOV_DEGREES, 9);
-  for (const narrow of [1.0, 0.75, 390 / 844, 9 / 19.5, 0.3]) {
-    near(camera.referenceFovDegrees(narrow), 2 * Math.atan(camera.REFERENCE_TAN_HALF_V * (4 / 3) / narrow) * 180 / Math.PI, 9);
-  }
-  near(camera.referenceFovDegrees(9 / 19.5), 84.658472, 5);
-});
-
-test('nonsense and out-of-range shapes are refused', () => {
-  for (const bad of ['16:0', '0:9', 'wide', '16:9:1', '-2', '12']) assert.throws(() => camera.parseAspect(bad), camera.ArgumentTypeError, bad);
-});
-
-function referenceState(): Configured {
-  const state = configured(occ => ({ carrier: [-141.42, 141.42], late: [141.42, -141.42] } as Record<string, number[]>)[occ] ?? [0, 0]);
-  delete pageOf(state).focus;
-  return state;
-}
-
-function referenceReport(state: Configured, label: string): camera.CameraReport {
-  const report = camera.analyze(analyzerOf(state, { kind: 'A' }, { aspect: camera.parseAspect(label), aspectLabel: label, builderRoot: BUILDER_ROOT }), [['one', 0]]);
-  assert.equal(report.cameraContract.aspectLabel, label);
-  return report;
-}
-
-test('a wide focus box is framed identically on a phone and a desktop', () => {
-  const state = referenceState();
-  const desktop = firstStep(referenceReport(state, '16:9')), phone = firstStep(referenceReport(state, '9:19.5'));
-  const desktopCam = rec(desktop.camera), phoneCam = rec(phone.camera);
-  near(phoneCam.distance, n(desktopCam.distance), 6, 'the camera distance no longer moves with the viewport');
-  near(phoneCam.frameWidthMm, n(desktopCam.frameWidthMm), 6);
-  near(phoneCam.frameHeightMm, n(desktopCam.frameHeightMm), 6);
-  near(arr(desktopCam.target)[0], n(arr(phoneCam.target)[0]), 6);
-  near(desktopCam.frameWidthMm, n(desktopCam.frameHeightMm) * camera.REFERENCE_FRAME_ASPECT, 6);
-  for (const cam of [desktopCam, phoneCam]) {
-    assert.ok(n(cam.viewportWidthMm) + 1e-6 >= n(cam.frameWidthMm));
-    assert.ok(n(cam.viewportHeightMm) + 1e-6 >= n(cam.frameHeightMm));
-  }
-  assert.ok(n(desktopCam.extraWidthMm) > 0.0);
-  near(desktopCam.extraHeightMm, 0.0, 6);
-  assert.ok(n(phoneCam.extraHeightMm) > 0.0);
-  near(phoneCam.extraWidthMm, 0.0, 6);
-});
-
-test('the contract and the summary name the reference frame', () => {
-  const report = referenceReport(referenceState(), '9:19.5');
-  const contract = report.cameraContract;
-  near(contract.referenceFrameAspect, 4 / 3, 6);
-  near(contract.referenceFovDegrees, 35.0);
-  near(contract.viewportFovDegrees, 84.658472, 5);
-  const text = camera.humanSummary(report);
-  assert.ok(text.includes('viewport 9:19.5'));
-  assert.ok(text.includes('reference frame 4:3 at 35 deg'));
-  assert.match(text, /frame 1:s1 distance=\d+\.\d+mm frame=\d+\.\d+x\d+\.\d+mm/);
-});
-
-function bareAnalyzer(): camera.CameraAnalyzer {
-  const analyzer = Object.create(camera.CameraAnalyzer.prototype) as camera.CameraAnalyzer;
-  Object.assign(analyzer, {parts: new Map([['a', {}], ['b', {}]]), boundsCache: new Map()});
-  return analyzer;
-}
-
-test('an unprojectable group reports untested', () => {
-  const result = bareAnalyzer().occlusion(new Set(), {}, [], [], null);
-  assert.equal(result.meshOcclusionFraction, null);
-  assert.equal(result.occlusionTested, false);
-  assert.equal(result.boxTested, false);
-  assert.equal(result.boxCoverageFraction, null);
-});
-
-type Box = [[number, number, number], [number, number, number]];
-const BOX_FACES: [number, number, number, number][] = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
-const boxTriangles = (box: Box): camera.Triangle[] => {
-  const c = camera.bboxCorners(box);
-  return BOX_FACES.flatMap(([a, b, d, e]) => [[at(c, a), at(c, b), at(c, d)], [at(c, a), at(c, d), at(c, e)]] as camera.Triangle[]);
-};
-
-/**
- * Occlusion verdicts in a hand-built scene: each part is its box (what the frames report's part records project) and
- * its mesh (the box itself unless given). `verdict` measures one part as a one-member mover group.
- */
-function occlusionScene(parts: Map<string, { box: Box; mesh?: camera.Triangle[] }>, view = handCamera()): { records: Json[]; verdict: (key: string) => [Json, Json] } {
-  // Each record is a frames report part record (stateRecords): its occurrence, name, corners and projected metrics.
-  const records: Json[] = [...parts].map(([key, part]) => {
-    const projected = camera.projectPoints(camera.bboxCorners(part.box), view);
-    return { occurrence: camera.OCC_PREFIX + key, name: key, cornersNormalized: projected, ...camera.projectedMetrics(projected) };
-  });
-  const meshes = new Map([...parts].map(([key, part]) => [key, part.mesh ?? boxTriangles(part.box)]));
-  const analyzer = bareAnalyzer();
-  analyzer.parts = new Map([...parts.keys()].map(key => [key, {}]));
-  Object.assign(analyzer, { displayTriangles: (occ: string): camera.Triangle[] => got(meshes, occ) });
-  return {
-    records,
-    verdict: (key: string): [Json, Json] => {
-      const metric = camera.aggregateMetrics(records.filter(row => row.occurrence === camera.OCC_PREFIX + key));
-      const occlusion = analyzer.occlusion(new Set([key]), metric, records, [], view);
-      return [{ ...metric, occlusion }, occlusion];
-    },
-  };
-}
-
-const occludedKinds = (metric: Json): string[] => camera.classifyMetric(metric, 0.0).map(([kind]) => kind).filter(kind => kind.startsWith('mover-occlu'));
-
-test('a magazine copy inside the part around it is reported hidden, and its clear twin is not', () => {
-  // Two copies of one screw, each its own mover group. One sits inside a body
-  // whose middle is behind it (a screw rising through a stepper), so the body's
-  // median depth is farther than the copy and only its near side hides it.
-  const { records, verdict } = occlusionScene(new Map([['body', { box: [[-20, -20, -20], [20, 20, 20]] }], ['hidden', { box: [[-2, -2, 5], [2, 2, 15]] }], ['shown', { box: [[-2, 30, 5], [2, 34, 15]] }]]));
-  const depth = (key: string): number => n(at(records.filter(row => row.name === key), 0).depth);
-  assert.ok(depth('body') > depth('hidden'), 'the body is farther by median depth');
-  const [hidden, hiddenOcclusion] = verdict('hidden'), [shown, shownOcclusion] = verdict('shown');
-  assert.equal(hiddenOcclusion.meshConfirmed, true);
-  near(hiddenOcclusion.meshOcclusionFraction, 1.0);
-  assert.deepEqual(occludedKinds(hidden), ['mover-occluded']);
-  assert.equal(shownOcclusion.meshConfirmed, false);
-  assert.deepEqual(occludedKinds(shown), []);
-});
-
-test('a part over a corner of the unit is measured and named, and its boxes never confirm it occluded', () => {
-  // A block in front of one quarter of the part: the boxes are not suspect, the rays still say what hides it and how much.
-  const [part, occlusion] = occlusionScene(new Map([['part', { box: [[-2, -2, 0], [2, 2, 2]] }], ['corner', { box: [[0, 0, 50], [3, 3, 52]] }]])).verdict('part');
-  assert.equal(occlusion.boxTested, true);
-  assert.equal(occlusion.boxSuspect, false);
-  assert.equal(occlusion.occlusionTested, true);
-  assert.equal(occlusion.meshConfirmed, false);
-  const hidden = n(occlusion.meshOcclusionFraction);
-  assert.ok(hidden > 0 && hidden < 0.5, `about a quarter hidden (${hidden})`);
-  assert.deepEqual(occlusion.hiddenBy, [{ occurrence: camera.OCC_PREFIX + 'corner', name: 'corner', rays: n(occlusion.occludedRaySamples) }]);
-  assert.deepEqual(occludedKinds(part), []);
-});
-
-test('geometry nearer than the near plane hides nothing', () => {
-  // The body's front face is 0.05 mm from the eye, in front of the 0.1 mm near plane the renderer clips at, so the
-  // reader looks through it at the part.
-  const view = handCamera();
-  assert.equal(view.near, camera.NEAR);
-  const [part, occlusion] = occlusionScene(new Map([['part', { box: [[-2, -2, 0], [2, 2, 2]] }], ['body', { box: [[-20, -20, -20], [20, 20, 199.95]] }]]), view).verdict('part');
-  assert.equal(occlusion.boxSuspect, true);
-  assert.equal(occlusion.occlusionTested, true);
-  assert.equal(occlusion.occludedRaySamples, 0);
-  assert.deepEqual(occludedKinds(part), []);
-});
-
-test('a box that covers the part with a mesh the rays pass through is tested and clear', () => {
-  // A window frame in front of the part: its box covers the part on screen, its bars do not.
-  const bars: Box[] = [[[-20, 15, 50], [20, 20, 52]], [[-20, -20, 50], [20, -15, 52]], [[-20, -15, 50], [-15, 15, 52]], [[15, -15, 50], [20, 15, 52]]];
-  const [part, occlusion] = occlusionScene(new Map([['part', { box: [[-2, -2, 0], [2, 2, 2]] }], ['frame', { box: [[-20, -20, 50], [20, 20, 52]], mesh: bars.flatMap(boxTriangles) }]])).verdict('part');
-  assert.equal(occlusion.boxSuspect, true);
-  assert.equal(occlusion.occlusionTested, true);
-  assert.equal(occlusion.occludedRaySamples, 0);
-  assert.deepEqual(occludedKinds(part), []);
-});
-
-test('a blocker reaching behind the camera still hides the part', () => {
-  // A tilted sheet between the eye (z 200) and the part (z 0..2): it rises past the eye plane to z 260 at the top and
-  // crosses the line of sight near z 100. Its box corners behind the eye do not project, the ones in front cover the part.
-  const sheet = (y: number): number => 100 + (8 / 3) * y;
-  const corner = (x: number, y: number): [number, number, number] => [x, y, sheet(y)];
-  const mesh: camera.Triangle[] = [[corner(-20, -30), corner(20, -30), corner(20, 60)], [corner(-20, -30), corner(20, 60), corner(-20, 60)]];
-  const box: Box = [[-20, -30, sheet(-30)], [20, 60, sheet(60)]];
-  assert.ok(camera.projectPoints(camera.bboxCorners(box), handCamera()).some(row => row[2] < 0), 'the sheet reaches behind the eye');
-  const [part, occlusion] = occlusionScene(new Map([['part', { box: [[-2, -2, 0], [2, 2, 2]] }], ['sheet', { box, mesh }]])).verdict('part');
-  assert.equal(occlusion.meshConfirmed, true);
-  assert.deepEqual(occludedKinds(part), ['mover-occluded']);
-});
-
-test('an untested suspect is a finding, and tested-and-clear is silent', () => {
-  const base = { inFrameFraction: 1.0, screenAreaFraction: 1.0, centerOffset: { norm: 0.0 } };
-  const kinds = new Set(camera.classifyMetric({ ...base, occlusion: { boxSuspect: true, occlusionTested: false, meshConfirmed: false, meshOcclusionFraction: null } }, 0.0).map(([kind]) => kind));
-  assert.ok(kinds.has('mover-occlusion-untested'));
-  assert.ok(!kinds.has('mover-occluded'));
-  assert.deepEqual(camera.classifyMetric({ ...base, occlusion: { boxSuspect: true, occlusionTested: true, meshConfirmed: false, meshOcclusionFraction: 0.0, validRaySamples: 25 } }, 0.0), []);
-});
-
-test('the decision matrix is never optional for an analyzer', () => {
-  assert.throws(() => new camera.CameraAnalyzer('s.json', 'm.json', 'g.glb'), error => error instanceof Error && error.constructor.name === 'InputError');
-});
-
-test('repeat copies are framed subjects while bridge-only copies remain outside physical motion', () => {
-  const state=configured(), target='tmpdup|second', {guide}=state, page=pageOf(state,'s2');
-  const part=guide.parts.push(target)-1, only=guide.lists.push([part])-1, none=guide.lists.push([])-1, shown=guide.lists.push([guide.parts.indexOf(OCC.carrier),part])-1;
-  guide.copies=[{id:'second',of:0,page:1,copies:1,offset:[24,0,0]}];
-  // The page shows the copy done: nothing moves.
-  delete page.moves;delete page.lay;
-  Object.assign(page,{shows:shown,opens:shown,moving:none,work:only,focus:only});
-  const analyzer=analyzerOf(state,{kind:'A'});
-  analyzer.prepare([['one',1]]);
-  const id=(analyzer.data.cases as Json[]).findIndex(item=>item.stepKey==='s2');
-  assert.ok(id>=0);
-  const row=analyzer.analyzeCase(id), subjects=row.allSubjects as Json;
-  assert.deepEqual(row.moverGroups,[]);
-  assert.deepEqual(subjects.members,[target]);
-  assert.deepEqual(at(row.subjectGroups as Json[],0).members,[target]);
-  for(const moment of ['start','finish'] as const) assert.equal(n((subjects.states as Record<string,Json>)[moment]?.inFrameFraction),1);
-  must(guide.copies[0],'the copy').offset=[1000,0,0];
-  page.focus=0;
-  const outside=analyzerOf(state,{kind:'A'});
-  outside.prepare([['one',1]]);
-  const outsideId=(outside.data.cases as Json[]).findIndex(item=>item.stepKey==='s2');
-  const outsideStates=(outside.analyzeCase(outsideId).allSubjects as Json).states as Record<string,Json>;
-  assert.equal(n(outsideStates.start?.inFrameFraction),0,'revealed subjects outside the authored frame are measured');
-});
-
-// ------------------------------------------------------------------ verdicts by default, full output only on request
-
-/** The configured fixture's files and the CLI flags that name them all, with the ephemeral root of this test. */
-function cliFixture(): { root: string; ephemeral: string; flags: string[] } {
-  const state = configured();
-  analyzerOf(state, { kind: 'A' });
-  const ephemeral = temporary('camera-ephemeral-');
-  process.env['MONOLITH_EPHEMERAL_DIR'] = ephemeral;
-  const flags = ['--builder-root', BUILDER_ROOT, '--sequence', path.join(state.root, 'seq.json'), '--manifest', path.join(state.root, 'manifest.json'),
-    '--glb', path.join(state.root, 'shared.glb'), '--decision', path.join(state.root, 'matrix.json'), '--smart-objects', path.join(state.root, 'absent.json'), '--config', 'kind=A'];
-  return { root: state.root, ephemeral, flags };
-}
-
-async function runMain(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const out = process.stdout.write.bind(process.stdout), err = process.stderr.write.bind(process.stderr);
-  let stdout = '', stderr = '';
-  process.stdout.write = (chunk: unknown): boolean => { stdout += String(chunk); return true; };
-  process.stderr.write = (chunk: unknown): boolean => { stderr += String(chunk); return true; };
-  try { return { code: await camera.main(argv), stdout, stderr }; }
-  finally { process.stdout.write = out; process.stderr.write = err; }
-}
-
-const filesUnder = (dir: string): string[] => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name)).sort();
-
-test('--format json prints the verdict, kilobytes with nothing per part, and writes no file', async () => {
-  const { root, ephemeral, flags } = cliFixture();
-  const before = filesUnder(root);
-  const run = await runMain([...flags, '--stage', 'one', '--format', 'json']);
-  assert.equal(run.code, 0, run.stderr);
-  const verdict = JSON.parse(run.stdout) as Json;
-  assert.equal(verdict.format, camera.VERDICT_FORMAT);
-  assert.ok(Buffer.byteLength(run.stdout) < 8 * 1024, `${Buffer.byteLength(run.stdout)} bytes`);
-  assert.ok(!/"parts"|"states"|"geometries"|"screenBox"/.test(run.stdout), 'no per-part record in the verdict');
-  assert.ok(['pass', 'fail'].includes(String(verdict.verdict)));
-  assert.equal((verdict.stages as Json[])[0]?.stageId, 'one');
-  assert.equal(verdict.full, null);
-  assert.deepEqual(filesUnder(root), before, 'nothing written beside the inputs');
-  assert.deepEqual(filesUnder(ephemeral), [], 'nothing written to the ephemeral root without --full');
-});
-
-test('the verdict of a large review stays in kilobytes', () => {
-  const finding = (i: number): Json => ({ kind: i % 3 ? 'mover-occluded' : 'mover-out-of-frame', configIds: Array.from({ length: 168 }, (_v, k) => k), stageId: `stage_${i % 12}`,
-    stageStep: i % 40, stepKey: `step_${i % 400}`, moverGroup: `g${i}`, moverName: `mover ${i}`, boundary: i % 2 ? 'start' : 'finish', inFrameFraction: 0.5,
-    occlusion: { meshConfirmed: true, rays: Array.from({ length: 50 }, (_v, k) => [k, k, k]) } });
-  const findings = Array.from({ length: 20000 }, (_v, i) => finding(i));
-  const parts = Array.from({ length: 900 }, (_v, k) => ({ occurrence: `occ|p${k}`, screenBox: [0, 0, 1, 1], inFrameFraction: 1 }));
-  const stages = Array.from({ length: 12 }, (_v, s) => ({ stageId: `stage_${s}`, stageLabel: `Stage ${s}`, findingCounts: { 'mover-occluded': 1000 },
-    steps: Array.from({ length: 34 }, (_w, k) => ({ stageStep: k + 1, stepKey: `step_${s * 34 + k}`, configIds: [1, 2, 3], parts: { start: parts, finish: parts },
-      findings: findings.filter(f => f.stepKey === `step_${s * 34 + k}`), camera: { distance: 100, frameWidthMm: 10, frameHeightMm: 8, zoom: 1 } })) }));
-  const result: Json = { configurations: Array.from({ length: 168 }, (_v, k) => ({ id: k })), source: { dataset: 'big', sequenceRevision: 9 }, findings, stages,
-    thresholds: {}, calibration: { legibilityFloor: 0.001 }, reuse: { fitRequests: 1, uniqueFits: 1 }, validationResiduals: [],
-    cameraContract: { referenceFovDegrees: 35, aspectLabel: '16:9', aspect: 1.77, viewportFovDegrees: 35, fitMargin: 1.1 },
-    summary: { stages: 12, steps: 408, configuredCases: 408, configurationStepCount: 1224, findings: findings.length, findingCounts: { 'mover-occluded': 13333, 'mover-out-of-frame': 6667 } } };
-  const fullBytes = Buffer.byteLength(JSON.stringify(result));
-  const verdict = dumps(camera.cameraVerdict(result)), text = camera.humanSummary(result);
-  assert.ok(fullBytes > 100 * 1024 * 1024 / 8, `the fixture is large (${fullBytes} bytes)`);
-  assert.ok(Buffer.byteLength(verdict) < 160 * 1024, `verdict ${Buffer.byteLength(verdict)} bytes`);
-  assert.ok(Buffer.byteLength(text) < 16 * 1024, `summary ${Buffer.byteLength(text)} bytes`);
-  const parsed = JSON.parse(verdict) as Json;
-  const examples = parsed.examples as Json[];
-  assert.equal(examples.length, 20);
-  assert.equal(parsed.moreFindings, 19980);
-  assert.equal(parsed.verdict, 'fail');
-  const first = examples[0] ?? {};
-  assert.ok(!('configIds' in first) && first.configIdsCount === 168, 'an example counts its builds');
-  assert.match(text, /more findings not listed/);
-});
-
-test('--full writes the complete result once, only under the ephemeral root', async () => {
-  const { root, ephemeral, flags } = cliFixture();
-  const before = filesUnder(root);
-  const run = await runMain([...flags, '--stage', 'one', '--format', 'json', '--full']);
-  assert.equal(run.code, 0, run.stderr);
-  const verdict = JSON.parse(run.stdout) as Json;
-  const written = filesUnder(ephemeral);
-  assert.equal(written.length, 1, 'one file, one format');
-  const full = verdict.full as Json;
-  assert.equal(full.path, written[0]);
-  assert.ok(!/finite-json|compact|-frames\.json$/.test(String(written[0])));
-  assert.equal((parse(fs.readFileSync(String(written[0]), 'utf8')) as Json).format, camera.FORMAT);
-  assert.equal(full.bytes, fs.statSync(String(written[0])).size);
-  assert.deepEqual(filesUnder(root), before, 'nothing written beside the inputs');
-  const outside = await runMain([...flags, '--stage', 'one', '--json-out', path.join(root, 'review.json')]);
-  assert.equal(outside.code, 2);
-  assert.match(outside.stderr, /outside the ephemeral root/);
-  assert.ok(!fs.existsSync(path.join(root, 'review.json')));
-});
-
-test('a full result past its cap is stopped and removed', async () => {
-  const { ephemeral, flags } = cliFixture();
-  const run = await runMain([...flags, '--stage', 'one', '--full', '--full-cap-mb', '0.001']);
-  assert.equal(run.code, 2);
-  assert.match(run.stderr, /passed its \d+ MB cap.*stopped and removed/);
-  assert.deepEqual(filesUnder(ephemeral), [], 'no partial file is left');
-});
-
-test('a full result is refused in a join store, even inside the ephemeral root', async () => {
-  const { ephemeral, flags } = cliFixture();
-  const store = path.join(ephemeral, 'store');
-  fs.mkdirSync(path.join(store, '.state'), { recursive: true });
-  fs.writeFileSync(path.join(store, '.state', 'example.history.jsonl'), '');
-  const saved = process.env['JOINS_STORE_DIR'];
-  process.env['JOINS_STORE_DIR'] = store;
-  try {
-    const run = await runMain([...flags, '--stage', 'one', '--json-out', path.join(store, 'example', '01-frames-observed.json')]);
-    assert.equal(run.code, 2);
-    assert.match(run.stderr, /join store JOINS_STORE_DIR/);
-  } finally { if (saved === undefined) delete process.env['JOINS_STORE_DIR']; else process.env['JOINS_STORE_DIR'] = saved; }
-  // A folder that holds a store's state is a store without the variable too.
-  const run = await runMain([...flags, '--stage', 'one', '--json-out', path.join(store, 'review.json')]);
-  assert.equal(run.code, 2);
-  assert.match(run.stderr, /inside the join graph store/);
-  assert.deepEqual(filesUnder(ephemeral), [path.join(store, '.state', 'example.history.jsonl')]);
-});
-
-test('the backend scene transport lives under the ephemeral root, stops at its cap and is removed', async () => {
-  const { ephemeral, flags } = cliFixture();
-  const ok = await runMain([...flags, '--stage', 'one', '--format', 'json']);
-  assert.equal(ok.code, 0, ok.stderr);
-  assert.deepEqual(filesUnder(ephemeral), [], 'the transport is removed once read');
-  process.env['MONOLITH_FULL_OUTPUT_CAP_MB'] = '0.001';
-  try { await assert.rejects(runMain([...flags, '--stage', 'one', '--format', 'json']), /passed its \d+ MB cap/); }
-  finally { delete process.env['MONOLITH_FULL_OUTPUT_CAP_MB']; }
-  assert.deepEqual(filesUnder(ephemeral), [], 'nothing is left past the cap');
-  assert.ok(fs.readdirSync(ephemeral).every(name => name.startsWith('camera-frames-transport-')) || fs.readdirSync(ephemeral).length === 0);
-});
-
-// A box-tier clear is measured clearance, not an untested mesh suspect. The native description feeds joins_camera.
-test('calibration reports unavailable explicitly instead of hardcoding a project stage or silent zero floor', () => {
-  const state = configured();
-  const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]);
-  const cal = report.calibration;
-  const thresholds = report.thresholds;
-  assert.equal(cal['available'], false);
-  assert.equal(cal['stageId'], null);
-  assert.equal(cal['legibilityFloor'], null);
-  assert.equal(thresholds['legibilityFloor'], null);
-  const verdict = camera.cameraVerdict(report);
-  assert.equal(verdict.legibilityFloor, null);
-  assert.equal(verdict.legibilityCalibrationAvailable, false);
-  assert.match(camera.humanSummary(report), /legibility floor: unavailable/);
-});
-
-test('calibration takes its floor from the project metadata or the CLI flags', async () => {
-  for (const metadata of [{ legibilityStage: 'one' }, { calibration: { stageId: 'one' } }, { legibilityStage: 'First stage' }]) {
-    const state = configured();
-    Object.assign(state.manifest, metadata);
-    const report = camera.analyze(analyzerOf(state, { kind: 'A' }), [['one', 0]]), floor = n(report.calibration['legibilityFloor']), verdict = camera.cameraVerdict(report);
-    assert.deepEqual([report.calibration['available'], report.calibration['stageId'], verdict.legibilityCalibrationAvailable], [true, 'one', true]);
-    assert.ok(floor > 0, `expected positive calibrated floor, got ${floor}`);
-    near(verdict.legibilityFloor, floor, 6);
-  }
-
-  const { flags } = cliFixture();
-  const calibrated = await runMain([...flags, '--stage', 'one', '--legibility-stage', 'one', '--format', 'json']);
-  assert.equal(calibrated.code, 0, calibrated.stderr);
-  const calVerdict = JSON.parse(calibrated.stdout) as Record<string, unknown>;
-  assert.equal(calVerdict['legibilityCalibrationAvailable'], true);
-  assert.ok(n(calVerdict['legibilityFloor']) > 0);
-
-  const strict = await runMain([...flags, '--stage', 'one', '--legibility-floor', '0.99', '--format', 'json', '--fail-on-findings']);
-  assert.equal(strict.code, 1, 'mover below explicit legibility floor must fail');
-  const strictVerdict = JSON.parse(strict.stdout) as Record<string, unknown>;
-  assert.equal(strictVerdict['legibilityCalibrationAvailable'], true);
-  near(strictVerdict['legibilityFloor'], 0.99, 6);
-  assert.ok(n((strictVerdict['findingCounts'] as Record<string, unknown>)['mover-below-legibility-floor']) > 0);
-
-  const conflict = await runMain([...flags, '--stage', 'one', '--legibility-floor', '0.01', '--legibility-stage', 'one']);
-  assert.equal(conflict.code, 1);
-  assert.match(conflict.stderr, /cannot be combined/);
-});
-
-test('a declared plugin provides a belt model before the checker loads its descriptor data', async () => {
-  const { DESCRIPTOR_FORMAT } = await builderImport<typeof import('../../core/belt-driver/index.ts')>('core/belt-driver/index.js');
-  const state = configured();
-  const plugin = path.join(state.root, 'plugin');
+test('a plugin gives its belt before the belts are read', () => {
+  const own = world(), smartObjectsPath = file(own, 'smart.json'), plugin = file(own, 'plugin');
   fs.mkdirSync(path.join(plugin, 'node'), { recursive: true });
   fs.writeFileSync(path.join(plugin, 'plugin.json'), JSON.stringify({ format: 'builder-plugin-v1', id: 'belt-probe', node: { entry: 'node/index.mjs' } }));
-  fs.writeFileSync(path.join(plugin, 'node', 'index.mjs'), [
-    "import { registerBeltModel } from 'buildthrough/core/belt-driver/index.js';",
-    'let loaded = false;',
-    "export const register = () => registerBeltModel('probe-belt', {",
-    '  loadData: async () => { loaded = true; },',
-    "  create() { if (!loaded) throw new Error('probe data was never loaded'); return { meshes: [], apply() {} }; },",
-    '});',
-  ].join('\n'));
-  const smart = path.join(state.root, 'smart.json');
-  fs.writeFileSync(smart, JSON.stringify({ format: DESCRIPTOR_FORMAT, descriptors: { probe: { kind: 'belt', model: 'probe-belt' } } }));
-  state.guide.drawn.push({ key: 'belt|probe', id: 'probe', kind: 'belt', descriptor: 'probe', initialState: 'start' });
-  const saved = process.env['BUILDER_PLUGINS'];
+  fs.writeFileSync(path.join(plugin, 'node', 'index.mjs'), `import { registerBeltModel } from 'buildthrough/core/belt-driver/index.js';
+    let loaded = false;
+    export const register = () => registerBeltModel('probe-belt', { loadData: async () => { loaded = true; }, create() { if (!loaded) throw new Error('its data was never loaded'); return { meshes: [], apply() {} }; } });`);
+  fs.writeFileSync(smartObjectsPath, JSON.stringify({ format: DESCRIPTOR_FORMAT, descriptors: { probe: { kind: 'belt', model: 'probe-belt' } } }));
+  own.guide.drawn.push({ key: 'belt|probe', id: 'probe', kind: 'belt', descriptor: 'probe', initialState: 'start' });
   process.env['BUILDER_PLUGINS'] = plugin;
-  try {
-    const analyzer = analyzerOf(state, { kind: 'A', unrelated: 'X' }, { smartObjectsPath: smart });
-    assert.doesNotThrow(() => analyzer.prepare([['one', 0]]));
-  } finally {
-    if (saved === undefined) delete process.env['BUILDER_PLUGINS'];
-    else process.env['BUILDER_PLUGINS'] = saved;
+  analyzer(own, { ...A, unrelated: 'X' }, { smartObjectsPath }).prepare(ONE);
+});
+
+/** Runs the command on the small guide. What it says, and the files beside the inputs and in the folder for what may be thrown away. */
+function command() {
+  const own = world(), temp = folder();
+  analyzer(own, A);
+  process.env['MONOLITH_EPHEMERAL_DIR'] = temp;
+  const given = ['--builder-root', camera.BUILDER_REPO, '--sequence', file(own, 'seq.json'), '--manifest', file(own, 'manifest.json'), '--glb', file(own, 'shared.glb'), '--decision', file(own, 'matrix.json'), '--smart-objects', file(own, 'absent.json'), '--config', 'kind=A', '--stage', 'one'];
+  const under = (at: string) => fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name)).sort(), inputs = under(own.root);
+  return { root: own.root, temp, left: (): string[] => { assert.deepEqual(under(own.root), inputs, 'nothing is written beside the inputs'); return under(temp); }, run: async (...flags: string[]) => {
+    const said = ['', ''], heard = [process.stdout, process.stderr].map((stream, i) => mock.method(stream, 'write', (text: unknown) => { said[i] += String(text); return true; }));
+    try { const code = await camera.main([...given, ...flags]); return { code, out: said[0] ?? '', errors: said[1] ?? '', verdict: (flags.includes('json') && code < 2 ? JSON.parse(said[0] ?? '') : {}) as Verdict }; } finally { for (const { mock: own } of heard) own.restore(); }
+  } };
+}
+test('the command prints a short verdict and writes nothing', async () => {
+  const { run, left, temp } = command(), { code, out, verdict } = await run('--format', 'json');
+  assert.deepEqual([code, verdict.format, ['pass', 'fail'].includes(verdict.verdict), verdict.stages[0].stageId, verdict.full, out.length < 8192, /"parts"|"states"|"geometries"|"screenBox"/.test(out), left()], [0, camera.VERDICT_FORMAT, true, 'one', null, true, false, []]);
+  process.env['MONOLITH_FULL_OUTPUT_CAP_MB'] = '0.001';
+  await assert.rejects(run('--format', 'json'), /passed its \d+ MB cap/);
+  assert.deepEqual([left(), fs.readdirSync(temp).filter(name => !name.startsWith('camera-frames-transport-'))], [[], []]);
+});
+test('the full report is one file in the folder for what may be thrown away, and stops at its cap', async () => {
+  const { run, left, root } = command(), { code, verdict: { full } } = await run('--format', 'json', '--full'), [only = '', ...others] = left();
+  assert.deepEqual([code, others, full?.path, full?.bytes, (read(fs.readFileSync(only, 'utf8')) as Report).format, /finite-json|compact|-frames\.json$/.test(only)], [0, [], only, fs.statSync(only).size, camera.FORMAT, false]);
+  fs.rmSync(only);
+  const outside = await run('--json-out', path.join(root, 'review.json')), capped = await run('--full', '--full-cap-mb', '0.001');
+  assert.deepEqual([outside.code, capped.code, left()], [2, 2, []]);
+  assert.match(outside.errors, /outside the ephemeral root/);
+  assert.match(capped.errors, /passed its \d+ MB cap.*stopped and removed/);
+});
+test('the full report never goes into a store of joins', async () => {
+  const { run, left, temp } = command(), store = path.join(temp, 'store'), history = path.join(store, '.state', 'example.history.jsonl');
+  fs.mkdirSync(path.dirname(history), { recursive: true });
+  fs.writeFileSync(history, '');
+  process.env['JOINS_STORE_DIR'] = store;
+  const named = await run('--json-out', path.join(store, 'example', '01.json'));
+  delete process.env['JOINS_STORE_DIR'];
+  const found = await run('--json-out', path.join(store, 'review.json'));
+  assert.deepEqual([named.code, found.code, left()], [2, 2, [history]]);
+  assert.match(named.errors, /join store JOINS_STORE_DIR/);
+  assert.match(found.errors, /inside the join graph store/);
+});
+test('how small a part may look is measured on the stage the project names, or given, and else is not judged', async () => {
+  const none = camera.analyze(analyzer(world(), A), ONE), { calibration: { available, stageId, legibilityFloor }, thresholds } = plain(none) as Report, verdict = camera.cameraVerdict(none);
+  assert.deepEqual([available, stageId, legibilityFloor, thresholds.legibilityFloor, verdict.legibilityFloor, verdict.legibilityCalibrationAvailable], [false, null, null, null, null, false]);
+  assert.match(camera.humanSummary(none), /legibility floor: unavailable/);
+  for (const names of [{ legibilityStage: 'one' }, { calibration: { stageId: 'one' } }, { legibilityStage: 'First stage' }]) {
+    const own = world();
+    Object.assign(own.manifest, names);
+    const report = camera.analyze(analyzer(own, A), ONE), { calibration } = plain(report) as Report, said = plain(camera.cameraVerdict(report)) as Verdict;
+    assert.deepEqual([calibration.available, calibration.stageId, Number(calibration.legibilityFloor) > 0, said.legibilityCalibrationAvailable], [true, 'one', true, true]);
+    assert.equal(said.legibilityFloor, calibration.legibilityFloor);
   }
+  const { run } = command(), measured = await run('--legibility-stage', 'one', '--format', 'json'), strict = await run('--legibility-floor', '0.99', '--format', 'json', '--fail-on-findings'), both = await run('--legibility-floor', '0.01', '--legibility-stage', 'one');
+  assert.deepEqual([measured.code, measured.verdict.legibilityCalibrationAvailable, Number(measured.verdict.legibilityFloor) > 0], [0, true, true]);
+  assert.deepEqual([strict.code, strict.verdict.legibilityCalibrationAvailable, strict.verdict.legibilityFloor, Number(strict.verdict.findingCounts['mover-below-legibility-floor']) > 0], [1, true, 0.99, true]);
+  assert.deepEqual([both.code, /cannot be combined/.test(both.errors)], [1, true]);
+});
+test('the verdict on a large guide stays short', () => {
+  const builds = Array.from({ length: 168 }, (_, i) => i), finding = (i: number) => ({ kind: i % 3 ? 'mover-occluded' : 'mover-out-of-frame', configIds: builds, stageId: `stage_${String(i % 12)}`, stageStep: i % 40, stepKey: `step_${String(i % 400)}`, moverGroup: 'g', moverName: 'mover', boundary: i % 2 ? 'start' : 'finish', inFrameFraction: 0.5, occlusion: { meshConfirmed: true, rays: builds } });
+  const findings = Array.from({ length: 20000 }, (_, i) => finding(i)), findingCounts = { 'mover-occluded': 13333, 'mover-out-of-frame': 6667 };
+  const stages = Array.from({ length: 12 }, (_, s) => ({ stageId: `stage_${String(s)}`, stageLabel: `Stage ${String(s)}`, findingCounts, steps: Array.from({ length: 34 }, (_, k) => ({ stageStep: k + 1, stepKey: `step_${String(s * 34 + k)}`, configIds: [1, 2, 3], parts: { start: builds, finish: builds }, findings: findings.filter(own => own.stepKey === `step_${String(s * 34 + k)}`), camera: { distance: 100, frameWidthMm: 10, frameHeightMm: 8, zoom: 1 } })) }));
+  const report = { configurations: builds, source: { dataset: 'big', sequenceRevision: 9 }, findings, stages, thresholds: {}, calibration: { legibilityFloor: 0.001 }, reuse: { fitRequests: 1, uniqueFits: 1 }, validationResiduals: [], cameraContract: { referenceFovDegrees: 35, aspectLabel: '16:9', aspect: 1.77, viewportFovDegrees: 35, fitMargin: 1.1 }, summary: { stages: 12, steps: 408, configuredCases: 408, configurationStepCount: 1224, findings: findings.length, findingCounts } };
+  const text = dumps(camera.cameraVerdict(report)), says = camera.humanSummary(report), verdict = JSON.parse(text) as Verdict, [example] = verdict.examples;
+  assert.deepEqual([text.length < 160 * 1024, says.length < 16 * 1024, verdict.examples.length, verdict.moreFindings, verdict.verdict, 'configIds' in example, example.configIdsCount, /more findings not listed/.test(says)], [true, true, 20, 19980, 'fail', false, 168, true]);
 });

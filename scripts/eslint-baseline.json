@@ -119,11 +119,7 @@
       "@typescript-eslint/no-non-null-assertion": 3
     },
     "tests/server/frames_builder_step_shots.test.ts": {
-      "@typescript-eslint/no-explicit-any": 4,
-      "@typescript-eslint/no-implied-eval": 3,
-      "@typescript-eslint/no-unsafe-assignment": 1,
-      "@typescript-eslint/no-unsafe-call": 3,
-      "@typescript-eslint/no-unsafe-return": 1
+      "@typescript-eslint/no-explicit-any": 1
     },
     "tests/server/joins.test.ts": {
       "@typescript-eslint/no-explicit-any": 1,
