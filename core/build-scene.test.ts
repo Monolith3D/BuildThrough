@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
+const { Vector3 } = await import('three');
 const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
 const { currentBuild, setPartners } = await import('./build-projects.js');
 const { registerSizingEngine, setSizingDocument } = await import('./configure-sizing.js');
@@ -16,7 +17,7 @@ const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setModel } = await import('./state-model.js');
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { defCfg } = await import('./config-resolve.js');
-const { guideOf } = await import('./guide.support.ts');
+const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamSizing, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
@@ -28,16 +29,18 @@ import type { Side } from './build-scene.support.ts';
 test('a build looks the same whichever of its guides is open, at every size', () => {
   for (const [size, corner] of [[200, 100], [300, 150]] as const) {
     const world = everyAlignment(size);
-    const seen = Object.keys(world.sides).map(guide => {
+    const framed: string[] = [], seen = Object.keys(world.sides).map(guide => {
       openBuild(guide, world);
       configure();
       assert.deepEqual(placementProblems(), [], guide);
       if (guide === 'chassis') assert.deepEqual(parts().map(mesh => [mesh.userData.partKey, ...middleOf(mesh)].join(' ')).sort(), [
         `occ|left ${String(-corner)} -140 10`, `occ|pad ${String(-corner - 10)} -45 -15`, `occ|pad ${String(corner + 10)} 45 -15`, 'occ|panel 0 63 40', 'occ|plate 0 0 5', `occ|right ${String(corner)} -140 10`,
       ]);
+      framed.push(fitSamples().box.getSize(new Vector3()).toArray().map(Math.round).sort((a, b) => a - b).join(' '));
       return drawnFrom('plate');
     });
     for (const drawn of seen) assert.deepEqual(drawn, seen[0]);
+    assert.deepEqual(new Set(framed), new Set([framed[0]]), 'and the camera frames all of it');
   }
 });
 
@@ -175,11 +178,15 @@ test('on the pages a partner leaves out the parts the guide draws itself, in Con
   assert.deepEqual([partOf(at('rail'), 'beam').visible, partOf(at('rail'), 'cap').visible], [true, true]);
 });
 
-test('the camera frames the work and what is always in view, not the partner beside it', () => {
-  openBuild('slider', { sides: { lamp, rail, slider }, pairs: [beside, { projects: ['lamp', 'slider'], rows: [] }] });
-  arrangePages();
-  showPartners(pageContext(() => true));
-  assert.deepEqual(fitSamples().box.max.toArray(), [60, 20, 95]);
+test('on a guide page the camera frames the work, and in Configure all that is drawn', () => {
+  const wide = () => Math.round(fitSamples().box.getSize(new Vector3()).x);
+  openBuild('clips', everyAlignment(300));
+  openTestGuide(guideOf([{ id: 'one', stage: 'Stage', shows: ['occ|left', 'occ|right'] }]));
+  showPage(0, 1);
+  assert.deepEqual(parts().map(mesh => mesh.userData.partKey).sort(), ['occ|left', 'occ|pad', 'occ|pad', 'occ|panel', 'occ|right']);
+  assert.equal(wide(), 120);
+  configure();
+  assert.equal(wide(), 340);
 });
 
 test('a project built later in the guide of another has no place on its pages', () => {

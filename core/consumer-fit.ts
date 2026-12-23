@@ -9,7 +9,7 @@ import { copiesRevision } from './copies.js';
 import { at, must } from './checked.js';
 import { allPartners, openProject } from './build-projects.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { stageRevision } from './build-scene.js';
+import { copiesIn, stageRevision } from './build-scene.js';
 import { effZoom, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, viewAt, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -88,22 +88,20 @@ export function fitAll(options: FitToOptions = {}): void {
 const frames = (mesh: THREE.Mesh): boolean => mesh.visible && !!mesh.geometry && !mesh.userData.noFrame && (!ST.camera || mesh.layers.test(ST.camera.layers));
 
 function collectSamples(pts: number[], box: THREE.Box3, filter?: FitFilter, asIs = false): void {
-  const working = !asIs && !SURFACES_STATE.configOn;
-  for (const { role, fixed, cell, registry } of [openProject(), ...allPartners()]) {
-    const guide = role === 'guide';
-    if (!guide && (!cell?.visible || (working ? role !== 'view' : fixed))) continue;
-    registry.forEach((entry, key) => {
-      for (const mesh of entry.meshes) {
-        if (!frames(mesh) || (guide && !inBuild(key)) || (filter && !filter(entry, key))) continue;
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
-        box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
-        for (let i = 0; i < 8; i++) {
-          corner.set(i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).applyMatrix4(mesh.matrixWorld);
-          pts.push(corner.x, corner.y, corner.z);
-        }
+  const guide = openProject(), onPage = !asIs && !SURFACES_STATE.configOn && pages().length > 0;
+  for (const { id, cell, registry } of onPage ? [guide] : [guide, ...allPartners().filter(project => !project.fixed && project.cell?.visible)]) {
+    const count = (mesh: THREE.Mesh, key: string, entry: BuilderRegistryEntry | undefined): void => {
+      if (!entry || !frames(mesh) || (id === guide.id && !inBuild(key)) || (filter && !filter(entry, key))) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
+      box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).applyMatrix4(mesh.matrixWorld);
+        pts.push(corner.x, corner.y, corner.z);
       }
-    });
+    };
+    registry.forEach((entry, key) => { for (const mesh of entry.meshes) count(mesh, key, entry); });
+    for (const mesh of copiesIn(cell)) count(mesh, mesh.userData.partKey ?? '', registry.get(mesh.userData.partKey ?? ''));
   }
 }
 export function fitSamples(filter?: FitFilter, options: { asIs?: boolean } = {}): FitSamplesResult {
