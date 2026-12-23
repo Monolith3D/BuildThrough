@@ -16,7 +16,7 @@ import { emptyGraph, normalizeJoin, normalizeTeaching } from '../../server/joins
 import type { Graph, Join, Problem } from '../../server/joins/model.ts';
 import { at, got, must, numAt } from '../../server/checked.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
+import { buildModel as modelOf } from '../../server/joins/resolve.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import { guideSteps, playedOperations } from '../../server/joins/guide.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
@@ -64,6 +64,8 @@ function graphOf(joins: Json[], presentation: Json = {}): Graph {
   graph.presentation = presentation;
   return graph;
 }
+/** A model a test may break: built on a project of its own, so nothing it shares with another one is touched. */
+const buildModel = (project: Project, ...rest: [Graph, Project['samples']?]): GraphModel => modelOf({ ...project }, ...rest);
 const only = (model: GraphModel): SampleModel => at(model.samples, 0);
 const codes = (model: GraphModel, graph = model.graph): string[] => checkInvariants(model, graph).violations.map(v => `${v.invariant}:${v.code}`);
 

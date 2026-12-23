@@ -30,7 +30,7 @@ const graph: Graph = { format: 'monolith-join-graph-v2', dataset: 'enclosure', r
   { id: 'fit', verb: 'join', base: { result: 'frame' }, inputs: [{ result: 'sheet', how: { kind: 'place', dir: '-y', distance: 100 } }] },
 ] };
 function fixture() {
-  const model = buildModel(project, structuredClone(graph));
+  const model = buildModel({ ...project }, structuredClone(graph));
   const sm = must(model.samples.find(s => s.sample === project.checkSamples.get(s.sample.family) && s.sample.label.startsWith('FI')), 'fixture value');
   const catalog: Catalog = { key: 'fixture', solids: new Map(), missing: new Map() };
   for (const id of sm.sample.occIds) {
