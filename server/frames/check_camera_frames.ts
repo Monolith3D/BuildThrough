@@ -966,9 +966,9 @@ export async function runBackend(input: BackendInput): Promise<void> {
     import(builderThreeUrl(input.builderRoot)) as Promise<typeof import('three')>,
     import(builderThreeUrl(input.builderRoot, 'examples/jsm/loaders/GLTFLoader.js')) as Promise<{ GLTFLoader: new () => GltfLoader }>,
     loadCore(input.builderRoot, [
-      'state.js', 'state-model.js', 'state-guide.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js', 'guide.js', 'open-guide.js', 'in-build.js',
-      'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js', 'orient-apply.js', 'page-player.js', 'consumer-fit.js', 'camera-fit.js', 'constants.js',
-      'callout-name.js', 'smart-objects.js', 'copies.js', 'project-plugins.js',
+      'state.ts', 'state-model.ts', 'state-guide.ts', 'state-matrix.ts', 'state-configuration.ts', 'state-cursor.ts', 'state-player.ts', 'state-surfaces.ts', 'guide.ts', 'open-guide.ts', 'in-build.ts',
+      'loader.ts', 'scene-asset-runtime.ts', 'generated-members.ts', 'meshlib.ts', 'build-lanes.ts', 'build-resolve.ts', 'orient-apply.ts', 'page-player.ts', 'consumer-fit.ts', 'camera-fit.ts', 'constants.ts',
+      'callout-name.ts', 'smart-objects.ts', 'copies.ts', 'project-plugins.ts',
     ]),
   ]);
   const [
@@ -1043,7 +1043,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
   const steps = guide.pages.map((page, i) => ({ page, i })).filter(({ page }) => selectedKeys.has(page.id));
   if (steps.length !== selectedKeys.size) throw Error('Unknown or duplicate requested step');
   if (guide.drawn.length) {
-    const [{ loadBeltDescriptorData }] = await loadCore(input.builderRoot, ['belt-driver/index.js']);
+    const [{ loadBeltDescriptorData }] = await loadCore(input.builderRoot, ['belt-driver/index.ts']);
     await loadBeltDescriptorData(input.smartObjects, projectBase, sourceJson);
   }
   for (const kind of new Set(guide.drawn.map(object => object.kind))) {

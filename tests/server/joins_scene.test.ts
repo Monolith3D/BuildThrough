@@ -2,7 +2,7 @@
 // the checks read evaluations through, and the relative hinge pivots the compiler emits. Everything runs on
 // text and the stored trees.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_scene.test.ts
+// Run from the repository root: node tests/server/joins_scene.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

@@ -9,8 +9,8 @@ node_modules/
 .vscode/
 *.swp
 
-# The browser runtime compiled from the .ts beside each file (tsconfig.json).
-# npm run build, the dev server and the Builder packager write it.
+# What a plain `tsc -p tsconfig.json` writes beside the sources. Nothing here reads it: Node runs the TypeScript,
+# the local server translates a module when it is asked for, and the packager writes the finished site.
 /assets/monolith-ui-primitives.js
 /assets/monolith-ui-primitives.js.map
 /builder/**/*.js

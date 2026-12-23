@@ -3,7 +3,7 @@
 // no size name. Each family shows its reference tree's parts, and the seven stored CAD trees stay
 // internal samples, keyed by their parameter values, never shown.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_configure.test.ts
+// Run from the repository root: node tests/server/joins_configure.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

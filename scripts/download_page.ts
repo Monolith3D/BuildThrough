@@ -40,7 +40,7 @@ interface Selection {
 
 async function coreSelection(): Promise<Selection> {
   const load = (name: string): Promise<Row> => import(pathToFileURL(path.join(ROOT, 'core', name)).href) as Promise<Row>;
-  const [lanes, selection, names] = await Promise.all([load('build-lanes.js'), load('matrix-selection-domain.js'), load('part-names.js')]);
+  const [lanes, selection, names] = await Promise.all([load('build-lanes.ts'), load('matrix-selection-domain.ts'), load('part-names.ts')]);
   return {
     matrixBuildConfigs: lanes['matrixBuildConfigs'] as Selection['matrixBuildConfigs'], selectedMatrixRows: selection['selectedMatrixRows'] as Selection['selectedMatrixRows'],
     partsLeftOut: selection['partsLeftOut'] as Selection['partsLeftOut'], partNameKey: names['partNameKey'] as Selection['partNameKey'],

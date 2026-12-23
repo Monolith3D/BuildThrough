@@ -3,7 +3,7 @@
 // and the one compiled guide of every build, the same at every size of a family.
 // No geometry: SolidCraft is never started here.
 //
-// Run from the repository root (after the browser build): node tests/server/joins.test.ts
+// Run from the repository root: node tests/server/joins.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

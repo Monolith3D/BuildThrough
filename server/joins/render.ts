@@ -32,7 +32,6 @@ interface Runtime {
   session: CaptureSession | null;
   base: string;
   sequences: string;
-  closeApp: () => Promise<void>
 }
 type ShotTools = typeof import('../frames/builder_step_shots.ts');
 
@@ -88,22 +87,20 @@ const loadShotTools = (): Promise<ShotTools> => shotTools ??= (async () => {
 async function start(): Promise<Runtime> {
   await loadShotTools();
   const sequences = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-render-'));
-  const { loadApp, bind } = await import('../app_host.ts');
-  const app = await loadApp();
+  const app = await import('../studio_app.ts');
   app.configureServerMode({ readonly: true });
   app.configureBuilderDataRoot(BUILDER_ROOT);
   app.appState.sequenceDir = sequences;
-  const server = await bind('127.0.0.1', 0), address = server.address();
+  const server = await app.bind('127.0.0.1', 0), address = server.address();
   if (!address || typeof address === 'string') throw new Error('render server has no localhost port');
   let browser: Browser;
   try { browser = await launchFrameBrowser(); }
   catch (error) {
     server.closeAllConnections();
     server.close();
-    await app.close();
     throw error;
   }
-  return { server, browser, session: null, base: `http://127.0.0.1:${address.port}/`, sequences, closeApp: () => app.close() };
+  return { server, browser, session: null, base: `http://127.0.0.1:${address.port}/`, sequences };
 }
 
 export async function closeRender(): Promise<void> {
@@ -117,7 +114,6 @@ export async function closeRender(): Promise<void> {
   await r.browser.close();
   r.server.closeAllConnections();
   await new Promise<void>(resolve => r.server.close(() => resolve()));
-  await r.closeApp();
   fs.rmSync(r.sequences, { recursive: true, force: true });
 }
 

@@ -112,7 +112,7 @@ test('the runtime closure refuses missing or undeclared dependencies', temporary
 }));
 
 test('the real runtime closure keeps downloads', () => {
-  const closure = packager.runtimeClosure(HERE, false, THREE_SERVED);
+  const closure = packager.runtimeClosure(HERE, false, { ...THREE_SERVED, ...packager.browserRuntime() });
   const files = new Set(closure.files as string[]);
   for (const name of ['core/step-assembly/worker.js', 'core/step-assembly/assembler.js', 'assets/vendor/jszip-3.10.1.min.js',
     'assets/vendor/qrcode-1.5.4.mjs', 'builder/introduction-surface.js', 'assets/monolith-ui-primitives.js', 'assets/package/checklist.js']) {

@@ -1,14 +1,11 @@
 // The project picker in a real browser: the shipped picker module on a page of its own, with a synthetic printer
 // part list served beside it. Two pages of one browser context share local storage like two tabs of one browser.
-// Run after the browser build: node --test builder/project-picker.browser.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
+import type { Browser, BrowserContext, Frame, Page } from 'playwright';
+import { openPages, pageHtml } from '../tests/pages.support.ts';
 
-const root = path.resolve(import.meta.dirname, '..');
 const PARTS = ['a','b','c','d','e'].map(id => ({id,label:id.toUpperCase()}));
 const PAIRS = [['a','b'],['b','c'],['b','d'],['a','e']].map(projects => ({projects,rows:[]}));
 const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css',
@@ -52,74 +49,23 @@ const BOOT = `
     }
     picker.renderProjectPicker(items);
   }`;
-const html = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><script type="importmap">'
-  + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
-  + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
-  + '</head><body class="m-ui-root"><script type="module">' + BOOT + '</script></body></html>';
-const server = http.createServer((request, response) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  if (url.pathname === '/') {
-    response.setHeader('Content-Type', 'text/html');
-    response.end(html);
-    return;
-  }
-  if (url.pathname === '/variants/_registry/datasets.json') {
-    response.setHeader('Content-Type', 'application/json');
-    response.end(fs.readFileSync(path.join(root, 'core', 'datasets.registry.json')));
-    return;
-  }
-  if (url.pathname === '/variants/_downloads/r.json') {
-    response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify({
-      format: 'builder-download-page-v1', project: 'r', label: 'External Repo',
-      intro: 'Hosted in its own repository.', links: [{ label: 'Repository', href: `${base}/repo-target` }],
-    }));
-    return;
-  }
-  if (url.pathname === '/framed') {
-    response.setHeader('Content-Type', 'text/html');
-    response.end('<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>');
-    return;
-  }
-  if (url.pathname.startsWith('/cards/')) {
-    response.setHeader('Content-Type', 'image/svg+xml');
-    response.end('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>');
-    return;
-  }
-  if (url.pathname.startsWith('/variants/_films/') && !url.pathname.endsWith('/e.mp4')) {
-    response.setHeader('Content-Type', 'video/mp4');
-    response.end(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'card-film.mp4')));
-    return;
-  }
-  if (url.pathname === '/repo-target') {
-    response.setHeader('Content-Type', 'text/html');
-    response.end('<!DOCTYPE html><title>Repo target</title><h1>Repo target</h1>');
-    return;
-  }
-  if (url.pathname === '/variants/_pairs/index.json') {
-    response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify(PAIRS));
-    return;
-  }
-  const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
-  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { response.writeHead(404); response.end(); return; }
-  response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-  response.end(fs.readFileSync(file));
-});
 let browser: Browser;
 const pageErrors: string[] = [];
 let base: string;
-before(async () => {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  base = `http://127.0.0.1:${String(address.port)}`;
-  browser = await chromium.launch({ headless: true });
-});
-after(async () => {
-  await browser?.close();
-  await new Promise<void>(resolve => server.close(() => resolve()));
-});
+let close: () => Promise<void>;
+before(async () => { ({ browser, base, close } = await openPages((at, asked) => ({
+  '/': pageHtml(sheets, `<script type="module">${BOOT}</script>`).replace('<head>', '<head><meta name="viewport" content="width=device-width">'),
+  '/framed': '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>',
+  ...(asked.startsWith('/cards/') ? { [asked]: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>' } : {}),
+  ...(asked.startsWith('/variants/_films/') && !asked.endsWith('/e.mp4') ? { [asked]: fs.readFileSync(new URL('../tests/fixtures/card-film.mp4', import.meta.url)) } : {}),
+  '/variants/_downloads/r.json': JSON.stringify({
+    format: 'builder-download-page-v1', project: 'r', label: 'External Repo',
+    intro: 'Hosted in its own repository.', links: [{ label: 'Repository', href: `${at}/repo-target` }],
+  }),
+  '/repo-target': '<!DOCTYPE html><title>Repo target</title><h1>Repo target</h1>',
+  '/variants/_pairs/index.json': JSON.stringify(PAIRS),
+}))); });
+after(() => close());
 
 async function withContext(run: (context: BrowserContext) => Promise<void>): Promise<void> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });

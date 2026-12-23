@@ -7,14 +7,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { moduleText } from '../tests/pages.support.ts';
 import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from '../core/state-surfaces.ts';
 import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.ts';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.ts';
 
-const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+const source = moduleText('builder/app.js');
 const parsed = ts.createSourceFile('app.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 function shipped(name: string): string {
   const declaration = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);

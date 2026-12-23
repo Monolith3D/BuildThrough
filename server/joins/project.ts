@@ -192,8 +192,8 @@ export const matrixFileOf = (row: RegistryRow, root = BUILDER_ROOT): string => r
 
 let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; partsLeftOut: (m: unknown, c: unknown) => Set<string>}> | null = null;
 const core = (root: string) => coreModules ??= (async () => {
-  const lanes = await import(pathToFileURL(path.join(root, 'core', 'build-lanes.js')).href) as Json;
-  const selection = await import(pathToFileURL(path.join(root, 'core', 'matrix-selection-domain.js')).href) as Json;
+  const lanes = await import(pathToFileURL(path.join(root, 'core', 'build-lanes.ts')).href) as Json;
+  const selection = await import(pathToFileURL(path.join(root, 'core', 'matrix-selection-domain.ts')).href) as Json;
   return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], partsLeftOut: selection['partsLeftOut'] } as unknown as NonNullable<typeof coreModules>;
 })();
 

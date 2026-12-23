@@ -1,7 +1,7 @@
 // An author's report (AUTHORING_REPORT.md, "System gaps and API workarounds"): each gap the
 // coordinator asked closed, replayed through the API in a fresh scratch store. No SolidCraft is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_author.test.ts
+// Run from the repository root: node tests/server/joins_author.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

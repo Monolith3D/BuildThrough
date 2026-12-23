@@ -105,13 +105,6 @@
     "tests/server/authoring_fixture.support.ts": {
       "@typescript-eslint/no-explicit-any": 1
     },
-    "tests/server/browser_build.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "tests/server/builder_contexts.test.ts": {
-      "@typescript-eslint/no-unsafe-assignment": 1,
-      "@typescript-eslint/no-unsafe-member-access": 1
-    },
     "tests/server/builder_static_transport.test.ts": {
       "garden/no-source-text": 2
     },

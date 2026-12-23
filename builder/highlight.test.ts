@@ -43,9 +43,9 @@ const doubles: Record<string, (...args: never[]) => unknown> = {
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
-  '../core/appearance.js': ['selEmissive', 'setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate'],
-  './app-tracker.js': ['onTrackerBomArrived', 'trackerAttachContents', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerKeysContents', 'trackerRowDecorate'],
-  './app-playback.js': ['manualJobsActive', 'rewinding'], './app-stage-nav.js': ['displayedStep'],
+  '../core/appearance.ts': ['selEmissive', 'setPartHighlight'], './app.ts': ['$'], './app-frame-loop.ts': ['invalidate'],
+  './app-tracker.ts': ['onTrackerBomArrived', 'trackerAttachContents', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerKeysContents', 'trackerRowDecorate'],
+  './app-playback.ts': ['manualJobsActive', 'rewinding'], './app-stage-nav.ts': ['displayedStep'],
 };
 Object.assign(globalThis, { highlightDoubles: doubles });
 const stub = (names: string[]) => 'data:text/javascript,' + encodeURIComponent(names.map(name => `export const ${name}=(...a)=>globalThis.highlightDoubles.${name}?.(...a);`).join('\n'));

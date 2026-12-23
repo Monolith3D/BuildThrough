@@ -619,24 +619,20 @@ export async function main(argv: string[]): Promise<number> {
         ['Test fixture TypeScript', [node, 'scripts/typecheck-tests.ts', ...externalTestArgs]],
         ['ESLint', dir => lintCheck(node, path.join(dir, 'eslint.json'), LINT_BASELINE, externalTests.dirs)],
       ];
-      const BUILD_ROW = 3, runtimeChecks: Row[] = [];
       if (selected?.length !== 0) {
         const jsCommand = [node, 'scripts/run_js_tests.ts', ...javascriptArgs, ...externalTestArgs];
         if (!hadProjects && cliProjects.length) {
           const env = { ...process.env };
           delete env['BUILDER_PROJECTS'];
-          runtimeChecks.push(['JavaScript tests', () => hooks.run('JavaScript tests', jsCommand, { env })]);
-        } else runtimeChecks.push(['JavaScript tests', jsCommand]);
+          checks.push(['JavaScript tests', () => hooks.run('JavaScript tests', jsCommand, { env })]);
+        } else checks.push(['JavaScript tests', jsCommand]);
       }
-      runtimeChecks.push(['Garden', [node, 'scripts/garden.ts', 'check', ...(affected !== null ? ['--base', affected] : [])]]);
+      checks.push(['Garden', [node, 'scripts/garden.ts', 'check', ...(affected !== null ? ['--base', affected] : [])]]);
 
       type Lane = Promise<[CheckRow, string[]]>;
       const lanes: Lane[] = [];
-      const lane = (after: Promise<unknown> | undefined, step: () => CheckRow | Promise<CheckRow>): Lane => {
-        const pending = block.run([], async (): Promise<[CheckRow, string[]]> => {
-          await after;
-          return [await step(), block.getStore() ?? []];
-        });
+      const lane = (step: () => CheckRow | Promise<CheckRow>): Lane => {
+        const pending = block.run([], async (): Promise<[CheckRow, string[]]> => [await step(), block.getStore() ?? []]);
         pending.catch(() => undefined);
         return pending;
       };
@@ -647,10 +643,7 @@ export async function main(argv: string[]): Promise<number> {
         return row;
       };
       try {
-        const listedRow = ([label, listed]: Row): CheckRow | Promise<CheckRow> => typeof listed === 'function' ? listed(temporary) : hooks.run(label, listed);
-        for (const [index, row] of checks.entries()) lanes.push(lane(index === BUILD_ROW ? Promise.all(lanes.slice(0, BUILD_ROW)) : undefined, () => listedRow(row)));
-        const built = lanes[BUILD_ROW];
-        for (const row of runtimeChecks) lanes.push(lane(built, () => listedRow(row)));
+        for (const [label, listed] of checks) lanes.push(lane(() => typeof listed === 'function' ? listed(temporary) : hooks.run(label, listed)));
         const listedRows = lanes.length;
 
         const out = path.join(temporary, 'builder');
@@ -666,16 +659,16 @@ export async function main(argv: string[]): Promise<number> {
           return chosen;
         });
         const packageLabel = full ? 'Enabled release package' : 'Static Builder package (small fixture)';
-        const packaging = lane(built, () => quick === null ? { label: packageLabel, ok: true, scope: NO_PROJECT } : hooks.run(packageLabel, [
+        const packaging = lane(() => quick === null ? { label: packageLabel, ok: true, scope: NO_PROJECT } : hooks.run(packageLabel, [
           node, 'pipeline/package_builder_deploy.ts', '--out', out, ...projectArgs,
           ...(full ? [] : ['--dataset', quick, '--settings', quickSettings]), ...(report !== null || full ? ['--report', packageReport] : []),
         ]));
         const journeyReport = path.join(temporary, 'browser.json');
         const browserArtifacts = report !== null ? path.join(path.dirname(report), pathStem(path.basename(report)) + '.browser') : path.join(temporary, 'browser');
-        const journey = full && quick !== null ? lane(packaging, async () => (await packaging)[0].ok
+        const journey = full && quick !== null ? lane(async () => (await packaging)[0].ok
           ? hooks.run('Generated Builder browser journey', [node, 'scripts/check-builder-journey.ts', ...journeyRendererArgs(), '--bundle', out, '--report', journeyReport, '--artifacts', browserArtifacts])
           : { label: 'Generated Builder browser journey', ok: false, scope: 'not run because package generation failed' }) : null;
-        const smoke = lane(built, async () => {
+        const smoke = lane(async () => {
           const t0 = performance.now();
           return { label: 'Source HTTP smoke', ok: await hooks.httpSmoke(node, site), durationMs: durationSince(t0), scope: 'nonempty source resources and registry, no browser execution' };
         });

@@ -68,7 +68,7 @@ test('island blocks, top to bottom', () => {
   // REWRITTEN: the Configure title and its lead are gone; Configure's
   // head is the empty title slot its page tabs fill.
   assert.match(islandHead,/export const CONFIGURE_HEAD_HTML=islandHeadHTML\(\{ title:\{\} \}\);/,'Configure has the same title slot, empty, and no lead');
-  assert.match(shell,/export \{ islandHeadHTML, ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML \} from '\.\.\/core\/island-head\.js';/,'and the Builder shell takes all three from that one module');
+  assert.match(shell,/export \{ islandHeadHTML, ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML \} from '\.\.\/core\/island-head\.ts';/,'and the Builder shell takes all three from that one module');
   assert.match(readFileSync(new URL('../core/config-ui.ts',import.meta.url),'utf8'),/const slot\s*=\s*head\.querySelector\('\.pvTitle'\);[\s\S]{0,160}slot\.textContent\s*=\s*'';/,'the form writes into the head own title slot, and empties it on a tree without pages');
   // REWRITTEN: line one is THREE columns - the stage figure, the stage name, the step counter - and the
   // first two close up (column-gap:0, the counter carrying its own 12px) so the compact head still reads

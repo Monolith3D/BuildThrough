@@ -124,7 +124,7 @@ export interface PlayedPages { sequenceSha256: string; filmed: string[]; pages: 
 const PAGE_TIMES = [0, 0.5, 1];
 
 const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, async (rig, sequenceSha256) => {
-  const [{ MODEL_STATE }] = await loadCore(root, ['state-model.js']);
+  const [{ MODEL_STATE }] = await loadCore(root, ['state-model.ts']);
   const codes = rig.codes().filter(code => prefixes.some(p => code.startsWith(p))), steps = rig.steps();
   const filmed = new Set([...(wanted ?? []).filter(code => codes.includes(code)), ...coverIn(rig, codes)]);
   const pages: Page[] = [], places = new Map<string, number>(), builds: Record<string, number[]> = {}, names: Record<string, string> = {};
@@ -303,10 +303,7 @@ const git = (...args: string[]): string => gitText(args, { cwd: ROOT }).trim();
 function atRef<T>(ref: string | null, scratch: string, folders: readonly string[], work: (checkout: string, commit: string) => T): T {
   if (!ref) return work(ROOT, git('rev-parse', 'HEAD'));
   const commit = git('rev-parse', `${ref}^{commit}`);
-  return atBase(commit, scratch, checkout => {
-    run([process.execPath, 'scripts/typecheck.ts'], { cwd: checkout });
-    return work(checkout, commit);
-  }, folders);
+  return atBase(commit, scratch, checkout => work(checkout, commit), folders);
 }
 
 export async function main(argv: string[]): Promise<number> {

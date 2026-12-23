@@ -9,8 +9,8 @@ import type { Guide, GuideCopy } from '../core/guide.ts';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 const STUBS: Record<string, string> = {
-  './app.js': 'export const $=()=>null;export const readerSurfaces={buildMembers:()=>globalThis.trackerPages(),stageMembersBefore:()=>[],loadDeliverables:async()=>null};',
-  './bom-preview.js': 'export const openPartDialog=()=>{};', './app-island.js': 'export const revealTrackerRows=()=>{},stageEndReducedMotion=()=>true;',
+  './app.ts': 'export const $=()=>null;export const readerSurfaces={buildMembers:()=>globalThis.trackerPages(),stageMembersBefore:()=>[],loadDeliverables:async()=>null};',
+  './bom-preview.ts': 'export const openPartDialog=()=>{};', './app-island.ts': 'export const revealTrackerRows=()=>{},stageEndReducedMotion=()=>true;',
 };
 registerHooks({ resolve(specifier, context, next) {
   const source = context.parentURL?.includes('/builder/app-tracker.') ? STUBS[specifier] : undefined;

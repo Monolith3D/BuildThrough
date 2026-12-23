@@ -1,7 +1,7 @@
 // The round 2 authors' defects and the practices of round 6, each replayed through the API in a
 // fresh scratch store. No SolidCraft and no CAD worker is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_round6.test.ts
+// Run from the repository root: node tests/server/joins_round6.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

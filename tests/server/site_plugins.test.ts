@@ -1,5 +1,5 @@
 // Site plugins (server/plugins.ts, server/plugin_runtime.ts, server/studio_app.ts,
-// pipeline/package_builder_deploy.ts, scripts/site.ts, server/builder_contexts.ts).
+// pipeline/package_builder_deploy.ts, scripts/site.ts, server/module_names.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -319,15 +319,13 @@ test('studio_app serves browser plugins (.js and stripped .ts) and injects build
       assert.equal((await local.request('GET', denied)).status, 404, denied);
     }
 
-    // State carry and LAN companion plan preserve plugins.
+    // The LAN companion plan carries the plugins.
     const plan = app.lanCompanionPlan({ readonly: false, lanPort: 8790, share: [] });
     assert.ok(plan !== null);
     assert.deepEqual(
       plan.filter((v, i) => v === '--plugins' || plan[i - 1] === '--plugins'),
       ['--plugins', jsPluginDir, '--plugins', tsPluginDir],
     );
-    const carried = app.exportState();
-    assert.deepEqual(carried.plugins, [jsPluginDir, tsPluginDir]);
   } finally {
     await local.close();
   }

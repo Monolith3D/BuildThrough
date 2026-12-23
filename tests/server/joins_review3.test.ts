@@ -3,7 +3,7 @@
 // the scene, a translated turn is bounded in one frame, a second obstruction just past a seat is met, a
 // body with a part left elsewhere is refused, and a failed adoption puts every file back.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_review3.test.ts
+// Run from the repository root: node tests/server/joins_review3.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

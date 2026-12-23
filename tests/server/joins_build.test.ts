@@ -2,7 +2,7 @@
 // guide in place. A file that is newer, or that moved while the build ran, is never replaced. What the engine finds
 // refuses no build: the answer says what is new, what stood and what is fixed against the last report. No geometry here.
 //
-// Run from the repository root (after the browser build): node --test tests/server/joins_build.test.ts
+// Run from the repository root: node --test tests/server/joins_build.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

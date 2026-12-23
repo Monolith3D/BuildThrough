@@ -5,7 +5,7 @@
 // it concerns (findings, not refusals). Reads still answer and list what is left, so a forward graph can be migrated over several
 // writes, and the implicit rest answers the reads that name it.
 //
-// Run from the repository root (after the browser build): node --test tests/server/joins_reverse_only.test.ts
+// Run from the repository root: node --test tests/server/joins_reverse_only.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

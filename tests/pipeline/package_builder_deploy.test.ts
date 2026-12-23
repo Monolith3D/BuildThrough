@@ -41,7 +41,7 @@ const HOME = { main: 'https://home.example/#projects' };
 restoreAfterEach();
 
 test('the Builder runtime does not import legacy authoring recovery', () => {
-  const closure = packager.runtimeClosure(ROOT, false, THREE_SERVED) as Closure;
+  const closure = packager.runtimeClosure(ROOT, false, { ...THREE_SERVED, ...packager.browserRuntime() }) as Closure;
   assert.ok(!['core/authored-read.js', 'core/authored-stats.js'].some(name => closure.files.includes(name)));
   assert.ok(closure.files.includes('core/guide.js') && !closure.staticProfiles.metadata.files.includes('core/guide.js'), 'the front page opens without the guide reader');
 });
@@ -84,7 +84,7 @@ test('the project selector ships while a shipped project turns it on, or the sit
 });
 
 test('the Builder reaches the project selector only lazily, so a bundle can leave it out', () => {
-  const closure = packager.runtimeClosure(ROOT, false, THREE_SERVED) as Closure;
+  const closure = packager.runtimeClosure(ROOT, false, { ...THREE_SERVED, ...packager.browserRuntime() }) as Closure;
   for (const name of deployScope.surfaceRuntimeModules()) {
     assert.ok(closure.files.includes(name), `${name} is part of the Builder`);
     assert.ok(!closure.staticProfiles.metadata.files.includes(name), `${name} is not loaded by the page itself`);
@@ -185,7 +185,7 @@ test('the verifier rejects shared UI asset drift', SLOW, temporary(directory => 
   const report = packager.verifySharedUiAssets(out, violations);
   assert.deepEqual(violations, []);
   assert.equal(report.count, 3);
-  for (const [destination, source] of Object.entries(packager.SHARED_UI_ASSETS)) assert.deepEqual(fs.readFileSync(asset(path.join(out, destination))), packager.withoutSourceMapLink(fs.readFileSync(source)));
+  for (const [destination, source] of Object.entries(packager.SHARED_UI_ASSETS)) assert.deepEqual(fs.readFileSync(asset(path.join(out, destination))), fs.readFileSync(source));
   fs.appendFileSync(path.join(out, 'assets', 'monolith-ui-primitives.js'), '\n// drift\n');
   violations = [];
   packager.verifySharedUiAssets(out, violations);
@@ -1052,27 +1052,6 @@ test('any bundled file over the host limit fails verification, not only a mesh l
   assert.equal(result.ok, false);
   assert.ok((result.violations as string[]).includes(at(violations, 0)), JSON.stringify(result.violations));
 }));
-
-// The packager and the site builder run in a fresh checkout, before anything is compiled, so no module
-// they load may import a `.js` file that only the browser build writes from a `.ts` beside it.
-test('the packager and the site builder load no compiled browser module', () => {
-  const pending = ['pipeline/package_builder_deploy.ts', 'scripts/site.ts'].map(file => path.join(ROOT, file));
-  const seen = new Set<string>();
-  const compiled: string[] = [];
-  const spec = /^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm;
-  while (pending.length) {
-    const file = must(pending.pop(), 'a module to read');
-    if (seen.has(file)) continue;
-    seen.add(file);
-    for (const match of fs.readFileSync(file, 'utf8').matchAll(spec)) {
-      const target = path.resolve(path.dirname(file), must(match[1], 'an import path'));
-      if (target.endsWith('.ts')) pending.push(target);
-      else if (target.endsWith('.js') && fs.existsSync(target.slice(0, -3) + '.ts')) compiled.push(`${path.relative(ROOT, file)} -> ${match[1]}`);
-    }
-  }
-  assert.ok(seen.size > 20, `the walk reached ${seen.size} modules`);
-  assert.deepEqual(compiled, []);
-});
 
 test('shared bundle lock wait falls back to polling when fs.watch throws EMFILE or emits an error', temporary(async directory => {
   const lock = path.join(directory, 'bundle.lock');

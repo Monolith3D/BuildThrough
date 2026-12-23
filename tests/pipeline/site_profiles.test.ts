@@ -4,7 +4,6 @@ import '../server/enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +15,8 @@ import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folde
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyCardFilms, copyDownloadPages, downloadPageFileProblem, selectCardFilms } from '../../pipeline/package_builder_deploy.ts';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
+import { openPages, pageHtml } from '../pages.support.ts';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.ts';
 import { partsLeftOut } from '../../core/matrix-selection-domain.ts';
@@ -516,40 +516,22 @@ test('a page carries the copy of the options it offers and the names of its own 
   assert.deepEqual(Object.keys(configure.partNames.ordering), ['M3 nut', 'Cover'], 'ordering leaves out withheld variant keys');
 });
 
+const DOWNLOADS_HTML = pageHtml(['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'],
+  '<script type="module">const entry="/builder/downloads-entry.js";(await import(entry)).bootDownloads("demo");</script>').replace('<html>', '<html class="dev-pointer">');
 // The page in a real browser with the shipped stylesheets: the Builder's own Download step beside its own Configure
 // options, recounting the bill of materials on every choice and reading no data but the page.
 async function pageView(width: number, look: (tab: Page, asked: string[]) => Promise<void>, extra: Dict = {}): Promise<void> {
   const copy = { version: 1, _rev: 0, records: { 'config.option.feet.i': { body: 'Rolling feet.' }, 'config.option.heater.on': { body: 'Active heating.' } } };
   const bom = { ...HEATED.bom, data: HEATED.bom.data.map(row => row.name === 'Cover' ? { ...row, categories: { '*': 'included in another purchase' } } : row) };
   const document = { ...configuredPage({ ...HEATED, bom, copy, partNameKey, withholding: await withholdOptions('demo', HEATED.matrix, { heater: ['on'] }) }).page, ...extra };
-  const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'];
-  const html = '<!doctype html><html class="dev-pointer"><head><script type="importmap">'
-    + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
-    + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
-    + '</head><body class="m-ui-root"><script type="module">const entry="/builder/downloads-entry.js";(await import(entry)).bootDownloads("demo");</script></body></html>';
-  const asked: string[] = [];
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://localhost'), file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname));
-    asked.push(url.pathname);
-    if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
-    if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(document)); return; }
-    if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
-    if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
-    response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-    response.end(fs.readFileSync(file));
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
+  const { browser, base, asked, close } = await openPages(() => ({ '/': DOWNLOADS_HTML, '/variants/_downloads/demo.json': JSON.stringify(document) }));
   try {
-    const address = server.address();
-    assert(address && typeof address !== 'string');
     const tab = await browser.newPage({ viewport: { width, height: 900 } });
-    await tab.goto(`http://127.0.0.1:${String(address.port)}/#demo`);
+    await tab.goto(`${base}/#demo`);
     await tab.waitForSelector('body.booted.deliv #bomTable details.bomcat');
     await look(tab, asked);
   } finally {
-    await browser.close();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    await close();
   }
 }
 
@@ -640,28 +622,10 @@ test('a file-only page with a primer opens on Before you build and switches to t
     }],
   };
   let served: object = pageDoc;
-  const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'];
-  const html = '<!doctype html><html class="dev-pointer"><head><script type="importmap">'
-    + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
-    + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
-    + '</head><body class="m-ui-root"><script type="module">const entry="/builder/downloads-entry.js";(await import(entry)).bootDownloads("demo");</script></body></html>';
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://localhost'), file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname));
-    if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
-    if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(served)); return; }
-    if (url.pathname === '/variants/_downloads/demo/demo.zip') { response.setHeader('Content-Type', 'application/zip'); response.end(zipBody); return; }
-    if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
-    if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
-    response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-    response.end(fs.readFileSync(file));
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
+  const { browser, base, close } = await openPages(() => ({ '/': DOWNLOADS_HTML, '/variants/_downloads/demo.json': JSON.stringify(served), '/variants/_downloads/demo/demo.zip': zipBody }));
   try {
-    const address = server.address();
-    assert(address && typeof address !== 'string');
     const tab = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    await tab.goto(`http://127.0.0.1:${String(address.port)}/#demo`);
+    await tab.goto(`${base}/#demo`);
     await tab.waitForSelector('body.booted.primer #primerSections details.bomcat');
     assert.equal(await tab.locator('#primerHd .k').textContent(), 'Before you build');
     assert.equal(await tab.locator('#primerGo').textContent(), 'Go to Download');
@@ -679,17 +643,16 @@ test('a file-only page with a primer opens on Before you build and switches to t
     await tab.waitForSelector('body.booted.primer #primerGo');
     assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     served = { format: DOWNLOAD_PAGE_FORMAT, project: 'demo', label: 'Demo Module', intro: 'Kept in its own repository.', links: [{ label: 'Repository', href: 'https://example.invalid/demo', note: 'Install it from there.' }] };
-    await tab.goto(`http://127.0.0.1:${String(address.port)}/?linked#demo`);
+    await tab.goto(`${base}/?linked#demo`);
     await tab.waitForSelector('body.booted.deliv');
     assert.equal(await tab.locator('#bomSec').isVisible(), false, 'a page with no files shows no empty downloads card');
     assert.equal(await tab.getByRole('link', { name: 'Repository' }).isVisible(), true);
-    const elsewhere = `http://127.0.0.1:${String(address.port)}/package.json?elsewhere`;
+    const elsewhere = `${base}/package.json?elsewhere`;
     served = { ...served, links: [{ label: 'Repository', href: elsewhere }] };
-    await tab.goto(`http://127.0.0.1:${String(address.port)}/?single#demo`);
+    await tab.goto(`${base}/?single#demo`);
     await tab.waitForURL(elsewhere);
   } finally {
-    await browser.close();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    await close();
   }
 });
 

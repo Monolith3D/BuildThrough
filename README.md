@@ -29,11 +29,10 @@ Needs Node.js 24 and pnpm. Authoring and the tests also need Python 3.11 or newe
 git clone https://github.com/Monolith3D/BuildThrough.git
 cd BuildThrough
 pnpm install --frozen-lockfile
-pnpm build
 node scripts/serve.ts --projects <project-folder>
 ```
 
-Open http://127.0.0.1:8785/ and pick a project. To put your own name on it, pass `--theme <folder>`, where `<folder>/theme.json` holds `{ "name": "My Guides" }`.
+Open http://127.0.0.1:8785/ and pick a project. To put your own name on it, pass `--theme <folder>`, where `<folder>/theme.json` holds `{ "name": "My Guides" }`. `node --watch scripts/serve.ts` starts again by itself after a change.
 
 A project folder is what BuildThrough creates when you import a project's CAD, which the next section does. Keep it wherever you keep the project. It is not part of this repository.
 

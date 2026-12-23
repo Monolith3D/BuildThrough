@@ -70,7 +70,7 @@ test('the scene is lit in the page\'s hue: a tinted pack\'s lavender, and plain 
   const lit=async (glow: string)=>{
     globalThis.document=({documentElement:{}}) as Document;
     globalThis.getComputedStyle=(()=>({getPropertyValue:(name: string)=>name==='--glow-rgb' ? glow : ''})) as unknown as typeof getComputedStyle;
-    try{ return await import(new URL('./environment.js?glow='+glow,import.meta.url).href) as typeof import('./environment.ts'); }
+    try{ return await import(new URL('./environment.ts?glow='+glow,import.meta.url).href) as typeof import('./environment.ts'); }
     finally{ Reflect.deleteProperty(globalThis,'document'); Reflect.deleteProperty(globalThis,'getComputedStyle'); }
   };
   const tinted=await lit('172,120,252'), grey=await lit('147,147,147');

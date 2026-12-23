@@ -37,8 +37,8 @@ const familyOf = (project: Project, params: Params): string => project.space.axe
 
 export async function paramsFromCode(project: Project, code: string): Promise<Params> {
   const matrix = JSON.parse(fs.readFileSync(matrixFileOf(registryRow(project.dataset, project.root), project.root), 'utf8')) as Json;
-  const lanes = await import(pathToFileURL(path.join(project.root, 'core', 'build-lanes.js')).href) as Json;
-  const dims = await import(pathToFileURL(path.join(project.root, 'core', 'dimensions.js')).href) as Json;
+  const lanes = await import(pathToFileURL(path.join(project.root, 'core', 'build-lanes.ts')).href) as Json;
+  const dims = await import(pathToFileURL(path.join(project.root, 'core', 'dimensions.ts')).href) as Json;
   const parsed = (lanes['parseConfigCode'] as (m: unknown, c: unknown) => Record<string, string> | null)(matrix, code);
   const config = parsed ?? {};
   const isSizeKeyed = lanes['sizeKeyed'] as (a: unknown) => boolean;

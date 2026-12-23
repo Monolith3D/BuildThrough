@@ -1,6 +1,6 @@
 // Findings, not refusals: synthetic checks for graph resolution and chapter walking.
 //
-// Run from the repository root (after the browser build): node --test tests/server/joins_findings.test.ts
+// Run from the repository root: node --test tests/server/joins_findings.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveGraph, walkChapters } from '../../server/joins/api.ts';

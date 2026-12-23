@@ -11,7 +11,6 @@ import type { Compiled } from './build.ts';
 import type { CameraSource, CameraSources } from './views.ts';
 import { into, occName, pushTo as pushMap } from './util.ts';
 import { boxVolume, dot, len, round, sub, unit } from './vec.ts';
-import '../builder_contexts.ts';
 
 type Json = Record<string, unknown>;
 type Visibility = typeof import('../frames/mesh_visibility.ts');

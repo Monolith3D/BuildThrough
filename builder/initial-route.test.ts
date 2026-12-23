@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { moduleText } from '../tests/pages.support.ts';
 import { readBuilderRoute, legacyAddressToHash } from '../core/builder-route.ts';
 import { configurableMatrix } from '../core/dimensions.ts';
 import { allLeases } from '../core/state-lease.ts';
 
 // Execute the shipped bootstrap function with its I/O boundaries controlled.
 // Importing app.js itself would also start WebGL and the live dataset loader.
-const source=readFileSync(new URL('./app.js',import.meta.url),'utf8');
+const source=moduleText('builder/app.js');
 const parsed=ts.createSourceFile('app.js',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
 const declaration=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='applyInitialRoute');
 assert.ok(declaration,'the deployed entry owns initial routing');

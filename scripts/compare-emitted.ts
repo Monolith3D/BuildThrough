@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sha256Bytes } from '../pipeline/builder_bundle_files.ts';
-import { emitProgram, forget } from '../server/browser_build.ts';
+import { compileBrowser } from '../server/browser_modules.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { compareFileSets, mapPath, readPathMap, report, type Digests, type PathMap } from './compare-files.ts';
 import { ROOT, atBase, run } from './pinned_guides.ts';
@@ -20,12 +20,9 @@ export function movedText(text: string, file: string, map: PathMap): string {
 }
 
 function emittedFiles(root: string): Map<string, string> {
-  try {
-    const files = new Map<string, string>();
-    for (const [file, text] of emitProgram(root)) if (/\.[cm]?js$/.test(file)) files.set(path.relative(root, file).split(path.sep).join('/'), text);
-    if (!files.size) throw new Error(`The browser program at ${root} emits no JavaScript`);
-    return new Map([...files].sort(([a], [b]) => a < b ? -1 : 1));
-  } finally { forget(root); }
+  const files = compileBrowser(root);
+  if (!files.size) throw new Error(`The browser program at ${root} emits no JavaScript`);
+  return new Map([...files].sort(([a], [b]) => a < b ? -1 : 1));
 }
 
 const digests = (files: ReadonlyMap<string, string>, text: (file: string, content: string) => string = (_, c) => c): Digests =>

@@ -3,7 +3,7 @@
 // invariants on the graph, the audit receipts, readable acceptances and the refused v1 store.
 // Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_blueprint.test.ts
+// Run from the repository root: node tests/server/joins_blueprint.test.ts
 import { openGuide, openPage, standsOf } from './opened_guide.support.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';

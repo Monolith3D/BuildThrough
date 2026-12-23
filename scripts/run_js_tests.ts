@@ -1,37 +1,13 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, cpus, tmpdir } from 'node:os';
-import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import '../server/module_names.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const ALIAS = '@builder/';
-const CORE_ALIAS = 'buildthrough/core/';
-const ROOT_URL = pathToFileURL(ROOT + sep).href;
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith(ALIAS)) return next(new URL(specifier.slice(ALIAS.length), ROOT_URL).href, context);
-    if (specifier.startsWith(CORE_ALIAS)) {
-      const sub = specifier.slice(CORE_ALIAS.length);
-      if (!sub || sub.includes('\\') || sub.split('/').some(part => !part || part === '.' || part === '..')) throw new Error(`invalid core import: ${specifier}`);
-      return next(new URL('core/' + sub, ROOT_URL).href, context);
-    }
-    if (specifier.startsWith('.') && specifier.endsWith('.js') && context.parentURL && context.parentURL.startsWith('file:') && !context.parentURL.startsWith(ROOT_URL)) {
-      const candidateJs = fileURLToPath(new URL(specifier, context.parentURL.replace(/[?#].*$/, '')));
-      if (!existsSync(candidateJs)) {
-        const candidateTs = candidateJs.slice(0, -3) + '.ts';
-        if (existsSync(candidateTs) && !lstatSync(candidateTs).isSymbolicLink()) return { url: pathToFileURL(candidateTs).href, shortCircuit: true };
-      }
-    }
-    try { return next(specifier, context); }
-    catch (error) {
-      if (!/^(?:\.|\/|file:|node:)/.test(specifier) && context.parentURL && !context.parentURL.startsWith(ROOT_URL)) return next(specifier, { ...context, parentURL: ROOT_URL });
-      throw error;
-    }
-  },
-});
+const MODULE_NAMES = pathToFileURL(join(ROOT, 'server', 'module_names.ts')).href;
 
 const TEST_DIRS = ['core', 'builder', 'scripts', 'tests/server', 'tests/pipeline'];
 const TEST_SUFFIXES = ['.test.ts'];
@@ -233,22 +209,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  if (existsSync(join(ROOT, 'tsconfig.json'))) {
-    let report: import('../server/browser_build.ts').BuildReport;
-    try { report = (await import('../server/browser_build.ts')).refresh(ROOT); }
-    catch (e) {
-      console.error('FAILED browser build: ' + (e instanceof Error ? e.message : String(e)));
-      process.exit(1);
-    }
-    const broken = Object.entries(report.failed);
-    for (const [src, diag] of broken) console.error('FAILED browser build: ' + src + ' does not compile\n' + diag);
-    if (broken.length) {
-      console.error('JS tests not run: ' + broken.length + ' browser module(s) do not compile');
-      process.exit(1);
-    }
-    console.log('Browser build: ' + report.sources + ' modules, ' + report.emitted + ' compiled, ' + report.written.length + ' files written');
-  }
-
   const results = new Map<string, FileResult>(files.map(f => [relativeName(f), { tests: 0, passed: 0, failed: 0, skipped: 0, skips: [], fullOnly: 0, seconds: null, idle: 1, processFailed: false }]));
   const times = lastTimes();
   const seconds = (f: string): number => {
@@ -307,7 +267,7 @@ async function main(): Promise<void> {
 
   const began = performance.now();
   const testArgv = [...(requireKernel ? ['--require-step-kernel'] : []), ...(full ? ['--full'] : [])];
-  const execArgv = ['--import', pathToFileURL(import.meta.filename).href];
+  const execArgv = ['--import', MODULE_NAMES];
   const limitOf = (rel: string): number => longer[rel]?.seconds ?? fileLimit;
   const beside = ordered.length - alone.length;
   process.setMaxListeners(process.getMaxListeners() + jobs);

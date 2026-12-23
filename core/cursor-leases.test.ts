@@ -6,14 +6,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { moduleText } from '../tests/pages.support.ts';
 import { projectLease, setProject } from './state-project.ts';
 import { datasetRow } from './state-doubles.support.ts';
 
 function shipped(file: string, name: string): string {
-  const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+  const source = moduleText(file);
   const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   let found: ts.FunctionDeclaration | undefined;
   const visit = (node: ts.Node): void => {
@@ -33,7 +33,7 @@ test('the incremental stage covers stop and give the live step back when the pro
     const calls: string[] = [], waits: (() => void)[] = [];
     const cache: Cache = { thumbs: {}, running: true, complete: false, error: '', onUpdate: null };
     const cursor = { cur: 7 };
-    const capture = runInNewContext('(' + shipped('./consumer-thumbs.js', 'captureIncrementally') + ')', {
+    const capture = runInNewContext('(' + shipped('core/consumer-thumbs.js', 'captureIncrementally') + ')', {
       projectLease, Error, String, console, setTimeout,
       ST: { _thumbCache: cache },
       SURFACES_STATE: { builderOn: true, builderPreview: false, configOn: false },

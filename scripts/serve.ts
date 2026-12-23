@@ -5,16 +5,15 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { COMPANION_PATH, bind, host, loadApp } from '../server/app_host.ts';
 import { must } from '../server/checked.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { errorText } from '../server/errors.ts';
+import * as app from '../server/studio_app.ts';
 import { specsFromEnv } from '../server/extensions.ts';
 import { PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
 import { PLUGINS_ENV, configurePlugins, pluginsRoots } from '../server/plugins.ts';
 import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption } from '../server/theme.ts';
 
-type App = typeof import('../server/studio_app.ts');
 type Dict = Record<string, unknown>;
 
 export const serveHooks = {
@@ -51,7 +50,7 @@ export function lanCompanionAvailable(port: number): Promise<boolean> {
       request.destroy();
       resolve(available);
     };
-    const request = http.get({ host: '127.0.0.1', port, path: COMPANION_PATH, agent: false }, response => {
+    const request = http.get({ host: '127.0.0.1', port, path: app.COMPANION_PATH, agent: false }, response => {
       if (response.statusCode !== 200) {
         finish(false);
         return;
@@ -160,13 +159,12 @@ export async function seedRevisionMarksOnStart(mode: { readonly: boolean }, data
   return lines;
 }
 
-export function reachesNetwork(app: App, hostName: string): boolean {
+export function reachesNetwork(hostName: string): boolean {
   if (hostName === 'localhost') return false;
   try { return !app.isLoopback(hostName); } catch { return true; }
 }
 
 export async function main(argv: string[]): Promise<number> {
-  const app = await loadApp();
   const parser = new CliParser('scripts/serve.ts', 'Serve the Builder.')
     .option('--port', { type: 'int', default: null })
     .option('--host', { default: '127.0.0.1', help: 'the address to listen on; any but loopback makes a read-only network preview of the shared projects' })
@@ -190,7 +188,7 @@ export async function main(argv: string[]): Promise<number> {
   if ((args.plugins as string[] | null)?.length) configurePlugins(args.plugins as string[]);
   const hostName = String(args.host), share = (args.share ?? []) as string[];
   try {
-    app.configureServerMode({ readonly: Boolean(args.readonly), shared: reachesNetwork(app, hostName) ? share : null, theme: args.theme as string | null, plugins: pluginsRoots() });
+    app.configureServerMode({ readonly: Boolean(args.readonly), shared: reachesNetwork(hostName) ? share : null, theme: args.theme as string | null, plugins: pluginsRoots() });
   }
   catch (error) { return fail(errorText(error)); }
   let mount: Dict;
@@ -208,7 +206,7 @@ export async function main(argv: string[]): Promise<number> {
   let extensionLines: string[];
   try { extensionLines = await app.startExtensions([...specsFromEnv(), ...((args.extension ?? []) as string[])]); }
   catch (error) { return fail(`cannot load the extensions: ${errorText(error)}`); }
-  const server = await bind(hostName, port), address = server.address();
+  const server = await app.bind(hostName, port), address = server.address();
   const boundPort = typeof address === 'object' && address !== null ? address.port : port;
   const lines = [
     'Builder',
@@ -223,11 +221,6 @@ export async function main(argv: string[]): Promise<number> {
     `  open    http://${hostName}:${boundPort}/builder.html`,
   ];
   process.stdout.write(lines.join('\n') + '\n');
-  const built = app.buildBrowserModules();
-  if (built !== null) {
-    const failed = Object.keys(built.failed).length;
-    process.stdout.write(`  build   ${String(built.sources)} browser modules, ${String(built.emitted)} compiled now${failed ? `, ${String(failed)} with errors (served as a 500 until fixed)` : ''}\n`);
-  }
   let keeper: LanCompanionKeeper | null = null;
   const plan = app.lanCompanionPlan({ readonly: state.readonly, lanPort: args.lan_readonly_port === null ? null : Number(args.lan_readonly_port), share });
   if (plan !== null) {
@@ -244,11 +237,7 @@ export async function main(argv: string[]): Promise<number> {
       process.stdout.write('\nstopped\n');
       server.close();
       server.closeAllConnections();
-      if (host.app) host.app.appState.serverBound = false;
-      void (keeper?.close() ?? Promise.resolve()).then(async () => {
-        await host.app?.close();
-        resolve(0);
-      });
+      void (keeper?.close() ?? Promise.resolve()).then(() => { resolve(0); });
     };
     process.once('SIGINT', stop).once('SIGTERM', stop);
   });

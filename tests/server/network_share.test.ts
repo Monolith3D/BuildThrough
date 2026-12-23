@@ -103,8 +103,8 @@ test('the local author on loopback still reads every project of the checkout', a
 });
 
 test('only a loopback address or localhost keeps a server off the network', () => {
-  for (const host of ['127.0.0.1', '127.0.0.2', '::1', 'localhost']) assert.equal(reachesNetwork(app, host), false, host);
-  for (const host of ['0.0.0.0', '::', '192.168.1.20', 'builder.example']) assert.equal(reachesNetwork(app, host), true, host);
+  for (const host of ['127.0.0.1', '127.0.0.2', '::1', 'localhost']) assert.equal(reachesNetwork(host), false, host);
+  for (const host of ['0.0.0.0', '::', '192.168.1.20', 'builder.example']) assert.equal(reachesNetwork(host), true, host);
 });
 
 /** Run serve.ts until it prints its address, or until it exits. */

@@ -1,17 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { parseCatalogue, type CatalogueSnapshot } from '../core/catalogue.ts';
-import * as browserBuild from './browser_build.ts';
-import { appTagOf, forgetApp } from './builder_contexts.ts';
+import { browserModule, browserSource } from './browser_modules.ts';
 import { at, must } from './checked.ts';
 import { FileSystemError, InputError, OperationError, StaleRevError, errorText } from './errors.ts';
-import { isDir, isFile, isInside, isSymlink, mtimeSeconds, readBytes, readText, resolvePath, samePath, slashRelative } from './files.ts';
+import { isDir, isFile, isInside, isSymlink, readBytes, readText, resolvePath, samePath, slashRelative } from './files.ts';
 import { NO_GUIDE } from './guide_file.ts';
 import { compareCodePoints, filledText, integerFrom, isObject, show } from './json_value.ts';
-import { runtime } from './runtime.ts';
 import { decodeUtf8, dumps, isInt, parse } from './storage_json.ts';
 import { trimText } from './text.ts';
 import * as extensions from './extensions.ts';
@@ -159,7 +157,6 @@ function injectAbsentFiles(html: string, files: readonly string[]): string {
 }
 
 extensions.provideRevisionHistory(revisionHistory);
-const APP_TAG = appTagOf(import.meta.url);
 const rootDirs = (root: string) => ({
   studioDir: root, dataRoot: root, authDir: areaFolder(root, 'authored'), lookDir: areaFolder(root, 'look'),
   builderCopyDir: areaFolder(root, 'builderCopy'), formDir: areaFolder(root, 'form'),
@@ -167,35 +164,9 @@ const rootDirs = (root: string) => ({
 });
 
 export const appState = {
-  processStartedAt: runtime().time(), serveScriptMtimeAtStart: mtimeSeconds(SERVE_SCRIPT, true), ...rootDirs(APP_DIR),
-  readonly: false, shared: null as string[] | null, serverBound: false, extensionSpecs: [] as string[], theme: null as SiteTheme | null, plugins: [] as SitePlugin[],
+  ...rootDirs(APP_DIR),
+  readonly: false, shared: null as string[] | null, theme: null as SiteTheme | null, plugins: [] as SitePlugin[],
 };
-
-export interface CarriedState {
-  processStartedAt: number;
-  serveScriptMtimeAtStart: number;
-  readonly: boolean;
-  shared: string[] | null;
-  extensionSpecs: string[];
-  theme?: string | null;
-  plugins?: string[];
-}
-
-export const exportState = (): CarriedState => ({
-  processStartedAt: appState.processStartedAt, serveScriptMtimeAtStart: appState.serveScriptMtimeAtStart,
-  readonly: appState.readonly, shared: appState.shared, extensionSpecs: [...appState.extensionSpecs],
-  theme: appState.theme?.dir ?? null, plugins: appState.plugins.map(plugin => plugin.dir),
-});
-
-export function adoptState(carried: CarriedState): Dict {
-  appState.processStartedAt = carried.processStartedAt;
-  appState.serveScriptMtimeAtStart = carried.serveScriptMtimeAtStart;
-  configureServerMode({ readonly: carried.readonly, shared: carried.shared, theme: carried.theme ?? null, plugins: carried.plugins ?? [] });
-  appState.extensionSpecs = [...(carried.extensionSpecs ?? [])];
-  const mount = configureBuilderDataRoot(APP_DIR);
-  appState.serverBound = true;
-  return mount;
-}
 
 export function lanCompanionPlan(options: { readonly: boolean; lanPort: number | null; share?: readonly string[] }): string[] | null {
   if (options.readonly || options.lanPort === null || Math.trunc(options.lanPort) <= 0) return null;
@@ -230,8 +201,7 @@ function builderSettings(target: string): Dict | null {
   return themeSettings(fs.existsSync(local) ? mergeLocalBuilderSettings(tracked, JSON.parse(readText(local)) as Dict, shared && new Set([...shared.keys, ...shared.projects])) : tracked, appState.theme);
 }
 
-export function configureBuilderDataRoot(dataRoot: string | null = null, options: { rebind?: boolean } = {}): Dict {
-  if (appState.serverBound && !options.rebind) throw new OperationError('Builder data root cannot change after the server is bound');
+export function configureBuilderDataRoot(dataRoot: string | null = null): Dict {
   const root = resolvePath(dataRoot || APP_DIR);
   if (root !== APP_DIR) throw new InputError('this server mounts only its own Builder app root');
   Object.assign(appState, rootDirs(root));
@@ -244,15 +214,10 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
   return { appRoot: APP_DIR, dataRoot: root, stateRoot: layout.root };
 }
 
-export function close(): Promise<void> {
-  if (APP_TAG !== null) forgetApp(APP_TAG);
-  return Promise.resolve();
-}
-
 export function memoryReport(): Dict {
   const u = process.memoryUsage();
   return {
-    ok: true, pid: process.pid, appCopy: APP_TAG,
+    ok: true, pid: process.pid,
     process: { rssBytes: u.rss, heapUsedBytes: u.heapUsed, heapTotalBytes: u.heapTotal, externalBytes: u.external, arrayBufferBytes: u.arrayBuffers, heapLimitBytes: v8.getHeapStatistics().heap_size_limit },
     extensions: extensions.memoryReports(),
   };
@@ -272,36 +237,11 @@ export async function startPlugins(): Promise<void> {
 
 export async function startExtensions(specs: readonly string[]): Promise<string[]> {
   extensions.resetExtensions();
-  appState.extensionSpecs = [...specs];
   await startPlugins();
   if (!specs.length) return [];
   if (appState.readonly) return [`  ext     ${specs.length} extension(s) not loaded: this server is read-only`];
   const loaded = await extensions.loadExtensions(specs, extensionServices());
   return [`  ext     ${loaded.map(item => item.name).join(', ')}`, ...extensions.extensionNotes()];
-}
-
-export interface ReloadReport extends Dict {
-  ok: boolean;
-  reloaded: string[];
-  notLoaded: string[];
-  failed: Dict[];
-  rebound: string[];
-  dataRootRebound: boolean;
-  dataRoot: unknown;
-  serveScript: Dict;
-  serveRestartRequired: boolean;
-  processStartedAt: unknown;
-  durationMs: number;
-  note: string;
-  dataRootError?: string;
-}
-
-let reloader: (() => Promise<ReloadReport>) | null = null;
-export const setReloader = (action: (() => Promise<ReloadReport>) | null): void => { reloader = action; };
-
-export function serveScriptState(): Dict {
-  const now = mtimeSeconds(SERVE_SCRIPT, true);
-  return { path: SERVE_SCRIPT, mtimeAtStart: appState.serveScriptMtimeAtStart, mtimeNow: now, changed: Boolean(now) && Math.abs(now - appState.serveScriptMtimeAtStart) > 0.001, reloaded: false };
 }
 
 const TOP_LEVEL_REV_RE = /"_?rev"\s*:\s*(\d+)/;
@@ -530,7 +470,7 @@ class BuilderRequest {
       '/load-form': () => this.loadDoc('form'),
       '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)), missing: target => builderSettings(target) }),
       '/load-sequence': () => this.loadGuide(),
-      '/load-configuration': async () => { if (await this.requireBuilderCode()) await this.loadConfiguration(); },
+      '/load-configuration': () => this.loadConfiguration(),
       '/source-revisions': () => this.jsonRoute(() => {
         const dataset = this.query('dataset');
         return { ok: true, doc: { project: documentRevision(this.docPath('auth', dataset)), sequence: documentRevision(this.docPath('sequence', dataset)) } };
@@ -553,26 +493,10 @@ class BuilderRequest {
     this.sendHead(true);
   }
 
-  private async requireBuilderCode(): Promise<boolean> {
-    try {
-      await prepareBuilderCode();
-      return true;
-    }
-    catch (error) {
-      this.sendJson(503, { ok: false, error: 'builder-code-unavailable', detail: errorText(error) });
-      return false;
-    }
-  }
-
   private async doPost(): Promise<void> {
     const route = this.route();
     if (route === '/catalogue-snapshot') {
       await this.cataloguePost();
-      return;
-    }
-    if (!await this.requireBuilderCode()) return;
-    if (route === '/admin/reload') {
-      await this.adminReload();
       return;
     }
     if (await this.extensionRoute(route)) return;
@@ -796,17 +720,13 @@ class BuilderRequest {
       }
       target = index;
     }
-    const compileError = compiledModuleError(target);
-    if (compileError !== null) {
-      this.sendBytes(500, 'text/plain; charset=utf-8', compileError + '\n', withBody, [], 'Browser module does not compile');
-      return;
-    }
     if (target.endsWith('/')) {
       this.sendError(404, 'File not found');
       return;
     }
+    const source = browserSource(APP_DIR, served);
     let fd: number;
-    try { fd = fs.openSync(target, 'r'); } catch {
+    try { fd = fs.openSync(source ?? target, 'r'); } catch {
       this.sendError(404, 'File not found');
       return;
     }
@@ -821,7 +741,16 @@ class BuilderRequest {
           return;
         }
       }
-      this.send(200, [['Content-type', guessType(target)], ['Content-Length', String(info.size)], ['Last-Modified', new Date(mtime).toUTCString()]], withBody && this.method !== 'HEAD' ? fs.readFileSync(fd) : null);
+      const headers: [string, string][] = [['Last-Modified', new Date(mtime).toUTCString()]];
+      if (source !== null) {
+        this.sendBytes(200, guessType(target), browserModule(APP_DIR, source, true), withBody, headers);
+        return;
+      }
+      this.send(200, [['Content-type', guessType(target)], ['Content-Length', String(info.size)], ...headers], withBody && this.method !== 'HEAD' ? fs.readFileSync(fd) : null);
+    } catch (error) {
+      if (source === null) throw error;
+      process.stderr.write(`[builder] ${served} does not compile:\n${errorText(error)}\n`);
+      this.sendBytes(500, 'text/plain; charset=utf-8', `${errorText(error)}\n`, withBody, [], 'Browser module does not compile');
     } finally { fs.closeSync(fd); }
   }
 
@@ -840,18 +769,6 @@ class BuilderRequest {
       return `<li><a href="${quote(dir ? name + '/' : name)}">${htmlEscape(isSymlink(full) ? name + '@' : dir ? name + '/' : name)}</a></li>`;
     });
     this.sendBytes(200, 'text/html; charset=utf-8', `<!DOCTYPE HTML>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<style type="text/css">\n:root {\ncolor-scheme: light dark;\n}\n</style>\n<title>${title}</title>\n</head>\n<body>\n<h1>${title}</h1>\n<hr>\n<ul>\n${items.join('\n')}\n</ul>\n<hr>\n</body>\n</html>\n`);
-  }
-
-  private async adminReload(): Promise<void> {
-    if (appState.readonly) {
-      this.sendReadOnly();
-      return;
-    }
-    try {
-      if (reloader === null) throw new OperationError('this Builder server was not started by serve.ts, so it cannot reload');
-      const report = await reloader();
-      this.sendJson(report.ok ? 200 : 500, report);
-    } catch (error) { this.sendJson(500, { ok: false, error: errorText(error) }); }
   }
 
   private jsonRoute(action: () => Dict, options: { staleIsConflict?: boolean } = {}): void {
@@ -886,52 +803,27 @@ class BuilderRequest {
   }
 }
 
-let browserBuildUnavailable = '';
-function browserBuildFailed(error: unknown): void {
-  const text = errorText(error);
-  if (text === browserBuildUnavailable) return;
-  browserBuildUnavailable = text;
-  process.stderr.write(`[builder] browser modules are not compiled, the files on disk are served as they are (run pnpm install): ${text}\n`);
-}
-
-function compiledModuleError(target: string): string | null {
-  if (!target.endsWith('.js') && !target.endsWith('.js.map')) return null;
-  const rel = path.relative(APP_DIR, target);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  let state: browserBuild.OutputState | null;
-  try { state = browserBuild.ensureOutput(APP_DIR, rel.split(path.sep).join('/')); }
-  catch (error) {
-    browserBuildFailed(error);
-    return null;
-  }
-  if (state?.error == null) return null;
-  process.stderr.write(`[builder] ${rel.split(path.sep).join('/')} does not compile:\n${state.error}\n`);
-  return state.error;
-}
-
-export function buildBrowserModules(): browserBuild.BuildReport | null {
-  try {
-    const report = browserBuild.refresh(APP_DIR);
-    for (const [source, error] of Object.entries(report.failed)) process.stderr.write(`[builder] ${source} does not compile:\n${error}\n`);
-    return report;
-  } catch (error) {
-    browserBuildFailed(error);
-    return null;
-  }
-}
-
-async function prepareBuilderCode(): Promise<void> {
-  const report = buildBrowserModules();
-  if (report === null) throw new Error('Browser compiler unavailable. Install Builder dependencies and retry.');
-  const broken = Object.keys(report.failed);
-  if (broken.length) throw new Error(`Browser code does not compile: ${broken.join(', ')}. Fix the reported TypeScript errors and retry.`);
-  try {
-    await ensureNodePluginsLoaded({ plugins: appState.plugins });
-  }
-  catch (error) {
-    process.stderr.write(`[builder] Builder code is unavailable: ${errorText(error)}\n`);
-    throw error;
-  }
+export const COMPANION_PATH = '/.well-known/studio-companion';
+export async function bind(hostName: string, port: number): Promise<http.Server> {
+  const server = http.createServer((request, response) => {
+    if (request.method === 'GET' && request.url === COMPANION_PATH) {
+      const address = server.address();
+      const wildcard = address !== null && typeof address === 'object' && (address.address === '0.0.0.0' || address.address === '::');
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ service: 'studio-lan-companion', version: 1, readonly: appState.readonly, wildcard }));
+      return;
+    }
+    void handle(request, response);
+  });
+  server.keepAliveTimeout = 5000;
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, hostName, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  return server;
 }
 
 export async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {

@@ -1,7 +1,7 @@
 // The landing test's written guide (six authors): the compiler defects it showed,
 // each replayed through the API in a fresh scratch store. No SolidCraft is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_landing.test.ts
+// Run from the repository root: node tests/server/joins_landing.test.ts
 import { FIXTURE_BASE } from './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

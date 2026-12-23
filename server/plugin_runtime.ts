@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { registerPluginRoots } from './builder_contexts.ts';
 import { loadPlugins, pluginsRoots, type SitePlugin } from './plugins.ts';
 import { standardComponentsRoot } from './project_files.ts';
 
@@ -17,7 +16,6 @@ export async function ensureNodePluginsLoaded(options: NodePluginOptions = {}): 
   const list = options.plugins
     ? options.plugins.map(item => (typeof item === 'string' ? loadPlugins([item])[0] : item)).filter((item): item is SitePlugin => !!item)
     : loadPlugins(pluginsRoots());
-  if (list.length) registerPluginRoots(list.map(item => item.dir));
   for (const plugin of list) {
     if (!plugin.node) continue;
     const key = `${plugin.id}|${plugin.node.entry}`;

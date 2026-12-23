@@ -402,13 +402,6 @@ async function toolkit(jobs: number): Promise<Toolkit> {
     finish(kit);
     process.exit(130);
   });
-  if (fs.existsSync(path.join(kit.box, 'tsconfig.json'))) {
-    const broken = Object.keys((await import('../server/browser_build.ts')).refresh(kit.box).failed);
-    if (broken.length) {
-      finish(kit);
-      throw new Error('the browser modules do not compile: ' + broken.join(', '));
-    }
-  }
   return kit;
 }
 

@@ -5,7 +5,6 @@ import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
 import { readList } from '../../core/guide-lists.ts';
 import { contextGenerator } from '../../core/project-plugins.ts';
 import { descriptorFields } from '../../core/smart-descriptor.ts';
-import '../builder_contexts.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import { continuationProblems, foldedHeadProblems, focusProblems, unknownHeadProblems, uncheckedPlayback } from './compile_lint.ts';
 import { singularName } from './copy.ts';

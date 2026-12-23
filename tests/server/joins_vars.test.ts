@@ -3,7 +3,7 @@
 // reference takes the field's default as a warning, a view is read in the receiving part's own frame, and identical
 // cameras become Builder links. Synthetic boxes stand in for CAD, then the API on the enclosure fixture.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_vars.test.ts
+// Run from the repository root: node tests/server/joins_vars.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

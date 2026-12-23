@@ -7,10 +7,9 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { at, must } from '../../server/checked.ts';
-import { lanCompanionPlan } from '../../server/studio_app.ts';
+import { bind, configureServerMode, lanCompanionPlan } from '../../server/studio_app.ts';
 import net from 'node:net';
 import http from 'node:http';
-import { bind, host, loadApp } from '../../server/app_host.ts';
 import { LanCompanionKeeper, lanPortInUse, serveHooks, lanCompanionAvailable } from '../../scripts/serve.ts';
 
 const saved = { ...serveHooks };
@@ -137,16 +136,14 @@ test('a wildcard listener reports occupied without proving companion identity', 
 });
 
 async function builderListener(address: string, readonly: boolean, action: (port: number) => Promise<void>): Promise<void> {
-  const app = await loadApp();
-  app.configureServerMode({ readonly });
+  configureServerMode({ readonly });
   const server = await bind(address, 0);
   try {
     await action((server.address() as net.AddressInfo).port);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    await app.close();
-    host.app = null;
+    configureServerMode();
   }
 }
 

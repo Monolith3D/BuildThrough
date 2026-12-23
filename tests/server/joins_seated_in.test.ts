@@ -5,7 +5,7 @@
 // listed them is refused on write and compile, and its migration advice names `with`. Synthetic meshes first
 // (faces.ts seatedWithin), then the shipped Gantry CAD and its Builder meshes.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_seated_in.test.ts
+// Run from the repository root: node tests/server/joins_seated_in.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { seatedWithin, type PartMesh } from '../../server/joins/faces.ts';

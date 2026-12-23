@@ -1,9 +1,9 @@
 // The shared tab row in a real browser: what fits, the arrows and the fade, one press or tap, the wheel and the keyboard.
-// Run after the browser build: node --test core/tabs.browser.test.ts
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { must } from './checked.ts';
+import { moduleText } from '../tests/pages.support.ts';
 import { chromium, type Browser, type Page } from 'playwright';
 
 const asset = (name: string) => path.resolve(import.meta.dirname, '../assets', name);
@@ -16,7 +16,7 @@ const frames = (page: Page) => page.evaluate(() => new Promise<void>(done => { r
 async function tabPage(width: number, options: Parameters<Browser['newPage']>[0] = {}, tabNames = TAB_NAMES): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 }, ...options });
   for (const sheet of ['monolith-ui-contracts.css', 'monolith-ui-primitives.css']) await page.addStyleTag({ path: asset(sheet) });
-  await page.addScriptTag({ path: asset('monolith-ui-primitives.js') });
+  await page.addScriptTag({ content: moduleText('assets/monolith-ui-primitives.js') });
   await page.evaluate(([names, rowWidth]) => {
     const tabs = names.map((name, index) => `<button type="button" class="m-ui-tab" role="tab" aria-controls="panel" aria-selected="${String(!index)}">${name}</button>`).join('');
     document.body.innerHTML = `<div style="width:${String(rowWidth)}px"><div class="m-ui-tabs" role="tablist" data-m-ui-tabs data-m-ui-row>${tabs}</div></div><div id="panel">Panel</div>`;

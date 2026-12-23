@@ -1,14 +1,10 @@
 // Typing a size into Configure, in a real browser: the shipped Configure panel with one size field, typed into and left
 // the way a person does (select the number, type, then Tab or Enter).
-// Run after the browser build: node --test core/size-input.browser.test.ts
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
+import { openPages, pageHtml } from '../tests/pages.support.ts';
 
-const root = path.resolve(import.meta.dirname, '..');
 const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css', 'core/types.css',
   'core/chrome.css', 'core/studio.css'];
 const BOOT = `
@@ -24,41 +20,12 @@ const BOOT = `
   window.size = () => CONFIGURATION_STATE.cfgSize.bx;
   window.holdForUnreadSize = ui.holdForUnreadSize;
   document.body.dataset.ready = '1';`;
-const html = '<!DOCTYPE html><html><head><script type="importmap">'
-  + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
-  + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
-  + '</head><body class="m-ui-root config"><div class="cfg-selector" id="cfgSel"></div><button id="done">Done</button>'
-  + '<script type="module">' + BOOT + '</script></body></html>';
-const server = http.createServer((request, response) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  if (url.pathname === '/') {
-    response.setHeader('Content-Type', 'text/html');
-    response.end(html);
-    return;
-  }
-  if (url.pathname === '/variants/_registry/datasets.json') {
-    response.setHeader('Content-Type', 'application/json');
-    response.end(fs.readFileSync(path.join(root, 'core', 'datasets.registry.json')));
-    return;
-  }
-  const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
-  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { response.writeHead(404); response.end(); return; }
-  response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-  response.end(fs.readFileSync(file));
-});
+const html = pageHtml(sheets, `<div class="cfg-selector" id="cfgSel"></div><button id="done">Done</button><script type="module">${BOOT}</script>`, 'm-ui-root config');
 let browser: Browser;
 let base: string;
-before(async () => {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  base = `http://127.0.0.1:${String(address.port)}`;
-  browser = await chromium.launch({ headless: true });
-});
-after(async () => {
-  await browser?.close();
-  await new Promise<void>(resolve => server.close(() => resolve()));
-});
+let close: () => Promise<void>;
+before(async () => { ({ browser, base, close } = await openPages(() => ({ '/': html }))); });
+after(() => close());
 
 async function sizePage(): Promise<Page> {
   const page = await browser.newPage();

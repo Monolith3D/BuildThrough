@@ -16,7 +16,7 @@ interface FixtureModule { kernelFixture(): { glue: string; wasm: string; missing
 let compiled: Promise<{ kernel: KernelModule; compiled: unknown }> | null = null;
 
 async function compileOnce(): Promise<{ kernel: KernelModule; compiled: unknown }> {
-  const kernel = await import(pathToFileURL(path.join(BUILDER, 'core', 'step-assembly', 'kernel.js')).href) as KernelModule;
+  const kernel = await import(pathToFileURL(path.join(BUILDER, 'core', 'step-assembly', 'kernel.ts')).href) as KernelModule;
   const fixture = (await import(pathToFileURL(path.join(BUILDER, 'scripts', 'cache-step-kernel.ts')).href) as FixtureModule).kernelFixture();
   if (fixture.missing.length) throw new OperationError('the pinned OpenCascade kernel is not cached; run node scripts/cache-step-kernel.ts');
   return { kernel, compiled: await kernel.compileKernel({ moduleUrl: pathToFileURL(fixture.glue).href, wasmBinary: fs.readFileSync(fixture.wasm) }) };

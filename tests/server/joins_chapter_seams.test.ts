@@ -1,7 +1,7 @@
 // A part the reader sees never jumps, across a chapter seam too where the scene continues in place. A bench scene on
 // either side of a seam opens on a free cut. Synthetic boxes stand in for CAD.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_chapter_seams.test.ts
+// Run from the repository root: node tests/server/joins_chapter_seams.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

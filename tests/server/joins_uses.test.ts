@@ -2,7 +2,7 @@
 // matched by verb and the CAD bodies it moves, never by names, its values split into equal and different, camera links
 // are found both ways, lists are paged, and nothing is written. Synthetic boxes stand in for CAD.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_uses.test.ts
+// Run from the repository root: node tests/server/joins_uses.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

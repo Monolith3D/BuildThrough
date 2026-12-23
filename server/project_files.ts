@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import './module_names.ts';
 import { DATASET_ID_RE, LIBRARY_PART_NAMES, SITE_REGISTRY, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, type DerivedKey } from '../core/dataset-schema.ts';
 
 export const DATA_DIR = 'variants/';

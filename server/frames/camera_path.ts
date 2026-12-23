@@ -58,7 +58,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
   const [{ bootHeadlessBuilder }, THREE, core] = await Promise.all([
     builderImport<typeof import('./headless_builder.ts')>('server/frames/headless_builder.ts', codeRoot),
     import(builderThreeUrl(codeRoot)) as Promise<typeof import('three')>,
-    loadCore(codeRoot, ['state.js', 'state-model.js', 'state-guide.js', 'state-cursor.js', 'state-surfaces.js', 'state-player.js', 'guide.js', 'guide-lists.js', 'consumer-fit.js', 'orient-apply.js', 'page-player.js', 'placement.js']),
+    loadCore(codeRoot, ['state.ts', 'state-model.ts', 'state-guide.ts', 'state-cursor.ts', 'state-surfaces.ts', 'state-player.ts', 'guide.ts', 'guide-lists.ts', 'consumer-fit.ts', 'orient-apply.ts', 'page-player.ts', 'placement.ts']),
   ]);
   const [{ ST }, { MODEL_STATE }, { GUIDE_STATE }, { setCursor }, { setSurfaces }, { setPlayer }, { BuildPage: Page }, { readList }, { pageFraming }, { applyPageView }, { showPage }, { effectiveMatrixMm }] = core;
 

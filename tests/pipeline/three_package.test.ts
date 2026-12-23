@@ -1,7 +1,6 @@
 // Three.js is the npm package at one pinned version, and every consumer loads
 // that package: the pages through the vendor/three/ URL folder, Node natively,
-// the source fingerprint by stable names, and each module context as its own
-// instance.
+// and the source fingerprint by stable names.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +8,6 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { THREE_PACKAGE_DIR, THREE_SERVED, THREE_URL_PREFIX, threePackageFile } from '../../pipeline/three_package.ts';
 import { REQUIRED_IMPORTMAP, importmapImports } from '../../pipeline/builder_deploy_policy.ts';
-import { appModuleUrl } from '../../server/builder_contexts.ts';
 import { must } from '../../server/checked.ts';
 import { sha256File } from '../../pipeline/builder_bundle_files.ts';
 
@@ -48,15 +46,6 @@ test('the served names map onto the installed package, and nothing else', () => 
     'vendor/three/addons/./x.js', 'vendor/three/addons//x.js', 'vendor/three/addons/', 'vendor/three', 'three.module.js']) {
     assert.equal(threePackageFile(name), null, name);
   }
-});
-
-test('each module context loads its own Three.js, core included', async () => {
-  const entry = path.join(THREE_PACKAGE_DIR, 'build', 'three.module.js');
-  const first = await import(appModuleUrl(entry, 'three-package-probe-a')) as typeof THREE;
-  const second = await import(appModuleUrl(entry, 'three-package-probe-b')) as typeof THREE;
-  assert.equal(first.REVISION, THREE.REVISION);
-  assert.notEqual(first.Object3D, second.Object3D, 'three.core.js, which three.module.js imports, is loaded per context');
-  assert.notEqual(first.Object3D, THREE.Object3D);
 });
 
 test('threePackageFile resolves every Three.js file the runtime loads and the licence it serves', () => {

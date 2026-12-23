@@ -1,7 +1,7 @@
 // The geometry reads (server/joins/reads.ts) refuse a request they cannot answer, with a reason, before any geometry
 // is read: on the enclosure fixture, with a small guide written into a scratch store.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_reads.test.ts
+// Run from the repository root: node tests/server/joins_reads.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

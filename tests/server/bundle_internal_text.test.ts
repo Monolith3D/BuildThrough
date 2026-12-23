@@ -54,7 +54,6 @@ function scanTree(root: string): string[] {
 let temporary = '';
 let staged = '';
 before(() => {
-  packager.buildBrowserRuntime();
   temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'monolith-bundle-text-'));
   staged = path.join(temporary, 'runtime');
   for (const name of ['builder', 'core', 'assets']) packager.copyRuntimeTree(path.join(ROOT, name), staged, name);
