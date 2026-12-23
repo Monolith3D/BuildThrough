@@ -5,7 +5,6 @@ import type { BuilderFaceGroupCatalog, BuilderManifest, BuilderRegistryEntry } f
 import { stateOwner } from './state.js';
 
 export interface ModelFields {
-  APPR: Record<string, string>;
   MATERIAL_BINDINGS: Record<string, string>;
   FACE_GROUPS: BuilderFaceGroupCatalog;
   MANIFEST: BuilderManifest | null;

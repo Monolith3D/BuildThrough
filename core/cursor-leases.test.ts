@@ -43,6 +43,7 @@ test('the incremental stage covers stop and give the live step back when the pro
       stageJobs: () => [{ g: 'a' }, { g: 'b' }],
       captureJob: (_session: unknown, job: { g: string }) => { calls.push('capture:' + job.g); return job.g + '.jpg'; },
       endCapture: (_session: unknown, step: number) => { calls.push('end:' + step); },
+      storeCovers: () => { calls.push('kept'); },
     }) as (cache: Cache) => Promise<void>;
     const done = capture(cache);
     const release = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); const next = waits.shift(); if (next) next(); for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -52,7 +53,7 @@ test('the incremental stage covers stop and give the live step back when the pro
     await release(); await release();
     await done;
     const expected = {
-      never: ['begin', 'capture:a', 'capture:b', 'end:3'],
+      never: ['begin', 'capture:a', 'capture:b', 'kept', 'end:3'],
       start: [],
       between: ['begin', 'capture:a', 'end:7'],
     }[replaceAt];

@@ -780,8 +780,6 @@
   #pvCap{ position:absolute; left:18px; bottom:84px; max-width:540px; z-index:8; pointer-events:none; }
   :is(#pvCap,#pvIsland) .pvStep{ display:block; }
   #pvCap .pvDesc{ color:var(--muted); font-size:13.5px; line-height:1.65; white-space:pre-wrap; }
-  .look-lock-note{ padding:8px 9px; border:1px solid var(--line); border-radius:4px; background:rgba(255,255,255,.03); color:var(--muted); font:600 11px/1.35 var(--mono); font-variant-numeric:tabular-nums; }
-  [data-look-locked="1"]{ opacity:.82; }
   details>summary{ cursor:pointer; color:var(--muted); list-style:none; } details[open]>summary{ color:var(--txt); }
   #introPanel{ display:none; }
   body.intro :is(.play,.hud,#buildPanel,#guidePanel,#delivPanel,#cfgBar,#cfgTop,#pvTop,#pvCap,#pvIsland,#viewCtl){ display:none !important; }
@@ -825,11 +823,6 @@
     .intro-cta-button{ width:116px; height:116px; font-size:14px; }
   }
   .environment-notice{ position:fixed; left:var(--m-ui-space-4); bottom:var(--m-ui-space-4); z-index:30; max-width:min(420px, calc(100vw - 2 * var(--m-ui-space-4))); white-space:normal; pointer-events:none; }
-  .asset-dl-status{ position:fixed; left:var(--m-ui-space-4); bottom:var(--m-ui-space-4); z-index:30; pointer-events:none; width:min(300px, calc(100vw - 2 * var(--m-ui-space-4))); padding:8px 16px 10px; background:var(--panel); border:1px solid var(--line); border-radius:var(--r-control); font-size:var(--m-ui-type-body); color:var(--muted); }
-  .asset-dl-status .lo-txt{ font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:6px; }
-  .asset-dl-status .lo-bar{ height:3px; border-radius:var(--r-nested); background:var(--line); overflow:hidden; }
-  .asset-dl-status .lo-bar span{ display:block; width:38%; height:100%; background:var(--accent); border-radius:var(--r-nested); animation:loSlide 1.1s ease-in-out infinite; }
-  .asset-dl-status .lo-bar span.counted{ animation:none; transition:width .2s ease; }
   :where(html) body :is(button, a[href], summary, select, input, textarea, [role="button"], [tabindex]:not([tabindex="-1"])):not(.stagetile):focus-visible{ outline:2px solid var(--focus-ink, var(--accent)); outline-offset:var(--focus-offset, 2px); }
   :is(.cfg-selector .stab, .cfg-selector .stepin, .island-foot > .b, .island-corner button, .delivsec summary, .delivsec .bomtoggle){ --focus-offset:-2px; }
   :is(.is-lit, .cfgdone, .dlg .dbtn.dok, .island-foot > .b:last-child){ --focus-ink:var(--accent-pale); }

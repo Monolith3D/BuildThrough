@@ -1,4 +1,3 @@
-import { projectRecords } from './project-links.js';
 import { AUTHORED_STATE } from './state-authored.js';
 import { currentProjectKey } from './state-project.js';
 import { SETTINGS_STATE } from './state-settings.js';
@@ -9,10 +8,8 @@ import { setDimensionSurfaceGate } from './dimensions.js';
 import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.js';
 export { PHASE_SURFACES, phaseSurfaceDefaultEnabled } from './phase-surface-policy.js';
 
-const LSPHASE_SURFACES = 'monolith_builder_phase_surface_availability_v1';
 export interface PhaseDocument { surfaces: Record<string, string | null>; narration: Record<string, { intro?: string }> }
 interface PhaseAuthored { phases?: PhaseDocument }
-type PhaseAvailability = Record<string, Record<string, boolean>>;
 
 const validPhase = (value: unknown) => isPhaseName(value) ? value : '';
 function phaseDoc(authored: PhaseAuthored | null | undefined = AUTHORED_STATE.AUTHORED): PhaseDocument {
@@ -39,21 +36,7 @@ export function phaseSurfaceAvailability(capabilities: Record<string, boolean> =
   return new Set(PHASE_SURFACES.filter(s => s.capability && capabilities[s.capability]).map(s => s.id));
 }
 
-function loadPhaseSurfaceAvailability(): PhaseAvailability {
-  const saved = SETTINGS_STATE.BUILDER_SETTINGS?.phaseSurfaces;
-  if (saved && typeof saved === 'object') return saved;
-  try {
-    if (typeof localStorage === 'undefined') return {};
-    const raw: unknown = JSON.parse(localStorage.getItem(LSPHASE_SURFACES) || '{}');
-    if (!isRecord(raw)) return {};
-    const out: PhaseAvailability = {};
-    for (const [project, surfaces] of Object.entries(raw)) if (isRecord(surfaces))
-      out[project] = Object.fromEntries(Object.entries(surfaces).filter((e): e is [string, boolean] => typeof e[1] === 'boolean'));
-    return projectRecords(out);
-  } catch (_) { return {}; }
-}
-
-export const isPhaseSurfaceEnabled = (surfaceId: string, projectKey = '') => configuredSurfaceEnabled(surfaceId, projectKey, loadPhaseSurfaceAvailability());
+export const isPhaseSurfaceEnabled = (surfaceId: string, projectKey = '') => configuredSurfaceEnabled(surfaceId, projectKey, SETTINGS_STATE.BUILDER_SETTINGS?.phaseSurfaces ?? {});
 export function isPhaseSurfaceUnlisted(surfaceId: string, projectKey = '') {
   if (isLocalReview()) return false;
   return asRecord(asRecord(SETTINGS_STATE.BUILDER_SETTINGS?.unlistedSurfaces)?.[projectKey])?.[surfaceId] === true;

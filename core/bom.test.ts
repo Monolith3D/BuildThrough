@@ -7,7 +7,7 @@ import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { setGuide } from './state-guide.js';
 import { listGuide } from './state-doubles.support.ts';
 import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { at, must } from './checked.js';
@@ -157,31 +157,6 @@ test('native BOM issues',()=>{
   setConfiguration('treeCfg', {size:'small'});
   assert.deepEqual(currentBomRows(),[]);
   assert.equal(must(bomNativeIssue(),'the native BOM issue').code,'bom-native-identity-missing');
-});
-
-test('config.txt lists the active choices',()=>{
-  // config.txt lists the choices the build label and the configuration strip show: an axis the
-  // decision tree makes inactive for the build (every value ruled out by a chosen option) is not
-  // written, matching how the live configurator omits its disabled keys.
-  setMatrix('MAT', {version:1,sections:[],axes:[
-    {id:'size',label:'Size',values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]},
-    {id:'trim',label:'Trim',values:[{code:'a',label:'Plain'},{code:'b',label:'Fancy'}]}
-  ],rows:[
-    {id:'opt_size_small',kind:'option',optAxis:'size',optCode:'small',cells:{trim:{a:'out',b:'out'}}},
-    {id:'opt_size_large',kind:'option',optAxis:'size',optCode:'large',cells:{}}
-  ]});
-  setConfiguration('treeCfg', {size:'small',trim:'b'});
-  {
-    const text=configTxt();
-    assert.match(text,/^BuildThrough build: Small\n\nSize: Small\n$/,'an inactive axis is not written to config.txt');
-    assert.doesNotMatch(text,/Trim:/,'the ruled-out Trim axis is not a choice on the small build');
-  }
-  setConfiguration('treeCfg', {size:'large',trim:'b'});
-  assert.equal(configTxt(),'BuildThrough build: Large · Fancy\n\nSize: Large\nTrim: Fancy\n','active axes are written with their labels in axis order');
-  setMatrix('MAT', null);
-  // Deliberately partial: the flag readers touch only `search` and `pathname`.
-  globalThis.location=(({search:'', pathname:'/builder.html'} as unknown) as Location);
-  assert.equal(configTxt(),'BuildThrough build: Unconfigured\n\n','no decision tree means no choice lines');
 });
 
 test('schema 2 occurrence map',()=>{

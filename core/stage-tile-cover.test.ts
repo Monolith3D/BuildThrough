@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 import { must } from './checked.js';
-import { REFERENCE_FRAME_ASPECT, REFERENCE_FOV_DEGREES, referenceFovDegrees, referenceFrameShare } from './reference-frame.js';
+import { REFERENCE_FRAME_ASPECT, REFERENCE_FOV_DEGREES, referenceFovDegrees } from './reference-frame.js';
 
 const consumerThumbs=fs.readFileSync(new URL('./consumer-thumbs.ts',import.meta.url),'utf8');
 const css=fs.readFileSync(new URL('./studio.css',import.meta.url),'utf8');
@@ -42,10 +42,7 @@ test('the stage capture is a 16:9 tile whose centre 4:3 is the reference frame',
   // ...and the reference rectangle is then the full height and 4/3 / (16/9) of the width - which is
   // precisely the centre crop `background-size:cover` takes for a 4:3 cover. Nothing is stretched:
   // the cover CROPS the capture, and what survives the crop is the authored frame.
-  const share=referenceFrameShare(CAPTURE_ASPECT);
-  assert.equal(share.y, 1);
-  assert.ok(Math.abs(share.x-REFERENCE_FRAME_ASPECT/CAPTURE_ASPECT)<1e-12, 'x share '+share.x);
-  assert.ok(Math.abs(share.x-0.75)<1e-12, 'the 4:3 cover crop keeps 3/4 of the 16:9 capture');
+  assert.ok(Math.abs(REFERENCE_FRAME_ASPECT/CAPTURE_ASPECT-0.75)<1e-12, 'the 4:3 cover crop keeps 3/4 of the 16:9 capture');
 });
 
 test('a portrait phone band is exactly what must not reach a capture camera', ()=>{

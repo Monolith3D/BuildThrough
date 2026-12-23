@@ -48,7 +48,7 @@ export function uncompressedContentLength(response: Pick<Response, 'headers'>): 
 }
 
 export function expectedBootAssetKeys(ds: DatasetRow, staticBundle: boolean): Set<string> {
-  const paths: (string | null | undefined)[] = [ds.manifest, ds.matrix, ds.appearances, ds.materialBindings, ds.faceGroups, ds.smartObjects, ds.lib, ...(ds.libParts || []), ...(ds.sceneLibraries || []), ...Object.values(ds.modelChunks || {}).flat()];
+  const paths: (string | null | undefined)[] = [ds.manifest, ds.matrix, ds.materialBindings, ds.faceGroups, ds.smartObjects, ds.lib, ...(ds.libParts || []), ...(ds.sceneLibraries || []), ...Object.values(ds.modelChunks || {}).flat()];
   if (ds.seq) paths.push(`variants/_builder_project/${ds.seq}.json`, `variants/_builder_copy/${ds.seq}.json`, `variants/_look/${ds.seq}.json`, ...(staticBundle ? [`variants/_sequence/${ds.seq}.json`] : []));
   return new Set(paths.filter((p): p is string => !!p).map(normalizeAssetKey));
 }

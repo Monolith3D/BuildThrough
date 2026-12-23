@@ -1,7 +1,6 @@
 import { BUILDER_DOCS_STATE, beginBuilderCopyLoad, setBuilderDocs } from './state-builder-docs.js';
 import { PROJECT_STATE } from './state-project.js';
-import { loadManagedBuilderDoc } from './doc-loader.js';
-import type { ManagedDocLoadStatus } from './doc-loader.js';
+import { loadBuilderDoc } from './doc-loader.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { THEME } from './theme.js';
@@ -15,7 +14,6 @@ export interface BuilderCopyRecord {
   items?: unknown
 }
 export interface BuilderCopyDocument { version: number; _rev: number; records: Record<string, BuilderCopyRecord> }
-export type BuilderCopyLoadStatus = ManagedDocLoadStatus;
 
 const DEFAULT_COPY: Readonly<Record<string, Partial<Record<BuilderCopyField, string>>>> = {
   'builder.introduction.deeper': { title: 'Deeper' },
@@ -39,15 +37,13 @@ export async function loadBuilderCopy() {
   const prior = JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
   const ds = dataset?.seq || '';
   const owns = () => load.current() && dataset === PROJECT_STATE.DS && ds === String(PROJECT_STATE.DS?.seq || '') && prior === JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
-  const status = await loadManagedBuilderDoc({
+  await loadBuilderDoc({
     apiUrl: '/load-builder-copy?dataset=' + encodeURIComponent(ds),
     staticPath: ds ? 'variants/_builder_copy/' + encodeURIComponent(ds) + '.json' : null,
-    apiLabel: 'load-builder-copy', staticLabel: 'builder copy file', invalidDetail: 'builder copy data had an invalid shape',
-    owns, valid: copyDocValid, skeleton: () => ({ version: 1, _rev: 0, records: {} }),
+    apiLabel: 'load-builder-copy', staticLabel: 'builder copy file',
+    owns, valid: copyDocValid, empty: () => ({ version: 1, _rev: 0, records: {} }),
     current: () => BUILDER_DOCS_STATE.BUILDER_COPY,
-    setDoc: doc => setBuilderDocs('BUILDER_COPY', doc),
-    setStatus: status => setBuilderDocs('_builderCopyLoadStatus', status),
-    onApiError: e => { if (owns()) setBuilderDocs('builderCopyLoadError', e); },
+    install: doc => setBuilderDocs('BUILDER_COPY', doc),
   });
   const combination = MATRIX_STATE.MAT?.combination;
   const current = BUILDER_DOCS_STATE.BUILDER_COPY;
@@ -68,7 +64,6 @@ export async function loadBuilderCopy() {
     }
     if (load.current() && current === BUILDER_DOCS_STATE.BUILDER_COPY) setBuilderDocs('BUILDER_COPY',{...current,records});
   }
-  return status;
 }
 
 export function copyText(id: string, field: BuilderCopyField, fallback = '') {

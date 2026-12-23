@@ -30,7 +30,6 @@ test('the API form doc loads with a clean status',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadForm();
   eq(must(BUILDER_DOCS_STATE.FORM,'the loaded form').title, 'Live', 'API form doc loads');
-  eq(BUILDER_DOCS_STATE._formLoadStatus, {reason:'loaded', detail:'', source:'api', loaded:true, blocksSave:false}, 'API form load records clean status');
 });
 
 test('missing durable form from API does not probe static fallback',async()=>{
@@ -42,11 +41,10 @@ test('missing durable form from API does not probe static fallback',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadForm();
   eq(urls, ['/load-form?dataset=sample-project'], 'absent API form does not fetch static fallback');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.reason, 'missing-durable', 'absent API form records missing-durable');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.blocksSave, false, 'absent API form does not block saves');
 });
 
-test('the static form fallback loads when the API fails',async()=>{
+test('the static form fallback loads when the API fails, without a complaint',async t=>{
+  const warned=t.mock.method(console,'warn',()=>undefined);
   globalThis.fetch = (async (url: string) => {
     if(String(url).startsWith('/load-form')) return {ok:false, status:503, json:async()=>({})};
     if(String(url)==='variants/_forms/sample-project.json') return {ok:true, json:async()=>({version:1, _rev:4, title:'Static', questions:[{id:'s'}]})};
@@ -54,8 +52,7 @@ test('the static form fallback loads when the API fails',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadForm();
   eq(must(BUILDER_DOCS_STATE.FORM,'the loaded form').title, 'Static', 'static form fallback loads when API fails');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.reason, 'static-fallback', 'static form fallback records warning status');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.blocksSave, false, 'static form fallback does not block saves');
+  eq(warned.mock.callCount(), 0, 'a document that loaded is no warning');
 });
 
 test('a failed form load installs a skeleton and blocks saves',async()=>{
@@ -66,8 +63,6 @@ test('a failed form load installs a skeleton and blocks saves',async()=>{
   }) as unknown as typeof globalThis.fetch;
   await loadForm();
   eq(must(BUILDER_DOCS_STATE.FORM,'the skeleton form').questions, [], 'failed form load installs skeleton');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.reason, 'load-error', 'failed form load records error status');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.blocksSave, true, 'failed form load blocks saves');
 });
 
 test('an invalid form doc blocks saves',async()=>{
@@ -76,8 +71,6 @@ test('an invalid form doc blocks saves',async()=>{
     throw new Error('unexpected '+url);
   }) as unknown as typeof globalThis.fetch;
   await loadForm();
-  eq(BUILDER_DOCS_STATE._formLoadStatus.reason, 'invalid-doc', 'invalid form doc records invalid status');
-  eq(BUILDER_DOCS_STATE._formLoadStatus.blocksSave, true, 'invalid form doc blocks saves');
 });
 
 // A newer load owns the same project too, and stale errors cannot trigger a

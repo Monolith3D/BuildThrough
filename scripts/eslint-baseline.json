@@ -53,9 +53,6 @@
     "core/island-rhythm.test.ts": {
       "garden/no-source-text": 2
     },
-    "core/look-intensity-grid.test.ts": {
-      "garden/no-source-text": 1
-    },
     "core/parts-tracker.test.ts": {
       "garden/no-source-text": 2
     },
@@ -156,7 +153,6 @@
     },
     "tests/server/joins_deflection_bound.test.ts": {
       "@typescript-eslint/no-non-null-assertion": 45,
-      "@typescript-eslint/no-unnecessary-type-assertion": 5,
       "@typescript-eslint/no-unsafe-argument": 1,
       "@typescript-eslint/no-unsafe-assignment": 3,
       "@typescript-eslint/no-unsafe-member-access": 3

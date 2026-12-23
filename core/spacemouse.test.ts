@@ -5,7 +5,6 @@ import {
   applySpaceMouseCameraMotion,
   decodeSpaceMouseReport,
   normalizeSpaceMouseAxis,
-  SPACEMOUSE_HID_FILTERS,
   SPACEMOUSE_ROTATION_GAIN,
   SPACEMOUSE_SPEED_GAIN,
   initSpaceMouse,
@@ -41,10 +40,6 @@ test('HID reports decode, axes normalize and the device filters match', () => {
   assert.equal(normalizeSpaceMouseAxis(-350),-1);
   assert.equal(SPACEMOUSE_SPEED_GAIN,2);
   assert.equal(SPACEMOUSE_ROTATION_GAIN,5);
-  assert.deepEqual(SPACEMOUSE_HID_FILTERS,[
-    {vendorId:0x046d,usagePage:0x01,usage:0x08},
-    {vendorId:0x256f,usagePage:0x01,usage:0x08}
-  ]);
   assert.equal(spaceMouseDeviceMatches({vendorId:0x256f,collections:[{usagePage:0x01,usage:0x08}]}),true);
   assert.equal(spaceMouseDeviceMatches({vendorId:0x256f,collections:[{usagePage:0xff0a,usage:0x01}]}),false);
   assert.equal(spaceMouseDeviceMatches({vendorId:0x1234,collections:[{usagePage:0x01,usage:0x08}]}),false);

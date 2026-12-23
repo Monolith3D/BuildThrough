@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { at } from './checked.js';
 import type { BuildMatrix } from './build-lanes.js';
 
-const { primerProblems, primerValid, primerSections, primerParagraphs } = await import('./primer.js');
+const { primerProblems, primerSections, primerParagraphs } = await import('./primer.js');
 type PrimerDocument = import('./primer.js').PrimerDocument;
 
 const matrix = { axes: [
@@ -31,7 +31,6 @@ const doc = (): PrimerDocument => ({
 
 test('a well-formed document passes, with or without the matrix', () => {
   assert.deepEqual(primerProblems(doc(), matrix), []);
-  assert.equal(primerValid(doc()), true);
   const bare: PrimerDocument = { version: 1, title: 'T', lead: 'L', sections: [{ id: 's', title: 'S', items: [{ id: 'i', tag: 'Buy', title: 'I', short: 'x' }] }] };
   assert.deepEqual(primerProblems(bare), [], 'glance, help, note, body, links, scope and when are optional');
 });
@@ -61,7 +60,6 @@ test('what a document gets wrong is named, and fails it', () => {
     change(broken);
     const problems = primerProblems(broken, matrix);
     assert.ok(problems.some(p => reason.test(p)), name + ': ' + problems.join('; '));
-    assert.equal(primerValid(broken, matrix), false, name);
   }
 });
 

@@ -21,9 +21,9 @@ function deferred(){let resolve:((value?:unknown)=>void)|undefined,reject:((reas
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
   const events:string[]=[],imports:string[]=[],docs=deferred(),mesh=deferred(),narration=deferred(),sections=deferred(),hardware=deferred(),gantry=deferred();
-  const ds={base:'p/',manifest:'manifest',lib:'p/shared.glb',project:'fixture',appearances:'appearance',materialBindings:'bindings',faceGroups:'faces',smartObjects:'smart',...(generated?{generated}:{})};
+  const ds={base:'p/',manifest:'manifest',lib:'p/shared.glb',project:'fixture',materialBindings:'bindings',faceGroups:'faces',smartObjects:'smart',...(generated?{generated}:{})};
   const manifest={one:{parts:[]}};
-  const values:Record<string,unknown>={manifest,appearance:{part:'steel'},bindings:{bindings:{steel:'metal'}},faces:{format:'monolith-face-groups-v1',groups:{}},smart:{format:'monolith-smart-objects-v1',descriptors:smartDescriptors}};
+  const values:Record<string,unknown>={manifest,bindings:{bindings:{steel:'metal'}},faces:{format:'monolith-face-groups-v1',groups:{}},smart:{format:'monolith-smart-objects-v1',descriptors:smartDescriptors}};
   // The shared state the boot script sees inside its own context: whatever it writes, the test reads.
   const ST: Record<string,unknown>={DS:ds,_manPath:'manifest',registry:new Map()};
   const scene={traverse(){}};
@@ -60,8 +60,8 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
     readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
-    MANIFEST_DOCUMENT_LABEL:'manifest',APPEARANCE_DOCUMENT_LABEL:'appearance',
-    manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],validateAppearanceDocument:()=>[],appearanceMap:(value:unknown)=>value,
+    MANIFEST_DOCUMENT_LABEL:'manifest',
+    manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],
     documentRefusal:(_label:string,_path:string,problems:string[])=>new Error(problems.join(',')),
     buildMeshLib:()=>{events.push('mesh-library');return new Map();},
     MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},sourceProjectOf:(row:{project?:string}|null)=>row?.project,buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
@@ -81,7 +81,7 @@ for(const first of ['documents','mesh']) test('independent project reads overlap
   const f=fixture(),pending=f.boot.loadDataset(f.loader,f.hooks);
   try{
     assert.ok(f.events.includes('asset:immutable/p/shared.glb'),'mesh request must start before JSON completes');
-    assert.equal(f.events.filter(event=>event.startsWith('fetch:')).length,5);
+    assert.equal(f.events.filter(event=>event.startsWith('fetch:')).length,4);
     if(first==='documents') f.docs.resolve(); else f.mesh.resolve({scene:f.scene});
     await flush();
     assert.ok(!f.events.includes('build'),'neither input alone can build the scene');

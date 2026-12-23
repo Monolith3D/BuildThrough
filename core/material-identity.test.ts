@@ -35,7 +35,6 @@ test('same-name materials collect into one bucket, and bindings map them', () =>
     ['part_c', {name:'Custom a'}],
     ['part_d', {name:'Custom b'}],
   ])));
-  setModel('APPR', {});
   setModel('MATERIAL_BINDINGS', {});
   setAuthored('AUTHORED', partial<AuthoredDocument>({geometryAppearances:{}}));
   setModel('matBuckets', []);
