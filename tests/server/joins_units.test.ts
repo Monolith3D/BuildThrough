@@ -5,7 +5,7 @@ import type { BuildGuide, BuildPage } from '../../core/guide.ts';
 import { placeAt } from '../../core/motion.ts';
 import { placed } from '../../server/joins/camera_check.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
-import { normalizeJoin } from '../../server/joins/model.ts';
+import { normalizeJoin, normalizePresentation } from '../../server/joins/model.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { presentationProblems } from '../../server/joins/views.ts';
@@ -222,3 +222,5 @@ test('a part short of its seat in a unit built turned over is pushed home from w
 });
 
 test('a screw named alone is no reason to split a move', () => { assert.ok(normalizeJoin({ id: 'lift', verb: 'actuate', base: { result: 'fit' }, parts: [{ occ: ['clamp', 'screw'] }], motion: { kind: 'translate', dir: '+z', distance: 1 } }, [])); });
+
+test('a stored guide setting the format no longer has goes away with the next write', () => { const problems: never[] = []; assert.deepEqual([normalizePresentation({ title: 'Guide', gone: true }, problems), problems], [{ title: 'Guide' }, []]); });
