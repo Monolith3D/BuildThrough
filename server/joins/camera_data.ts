@@ -211,7 +211,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
       const host = largestByBox([...new Set([...receivers, ...(rig.stop(code, index)?.focus ?? [])])].filter(k => !movers.has(k) && end.has(k) && rig.measurable(k)), end);
       if (host && !receivers.includes(host)) receivers.push(host);
     }
-    const swept = [...movers].flatMap(k => boundsOfPoints([...(at(0).placed.get(k)?.box ?? []), ...(end.get(k)?.box ?? [])]) ?? []).reduce<[Vec3, Vec3][]>((out, p, i, all) => i % 2 ? out : [...out, [p, all[i + 1] as Vec3]], []);
+    const swept = [...movers].flatMap(k => { const own = boundsOfPoints([...(at(0).placed.get(k)?.box ?? []), ...(end.get(k)?.box ?? [])]); return own ? [own] : []; });
     const whole = boundsOfPoints([...end.values()].flatMap(p => p.box)), size = whole ? Math.max(1, len(sub(whole[1], whole[0]))) : 1;
     return { index, face, things, read: input.playedOnly ? things : pick(things, MOVERS_READ), movers, receivers, at, symmetric: !!whole && mirrorWork(swept, (whole[0][0] + whole[1][0]) / 2, Math.max(MIRROR_TOL_MM, MIRROR_TOL_SHARE * size)) };
   };
