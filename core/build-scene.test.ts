@@ -13,6 +13,9 @@ const { showPage } = await import('./page-player.js');
 const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
 const { ST } = await import('./state.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { setModel } = await import('./state-model.js');
+const { buildSpecFromMatrix } = await import('./build-resolve.js');
+const { defCfg } = await import('./config-resolve.js');
 const { guideOf } = await import('./guide.support.ts');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
@@ -39,14 +42,16 @@ test('a build looks the same whichever of its guides is open, at every size', ()
 });
 
 test('a guide has the same pages whether it is the open one or the one of another project', () => {
-  const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }]), world = everyAlignment(200);
+  const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }, { stage: 'Foot', id: 'tool', shows: ['occ|occ_narr_key_1'] }]), world = everyAlignment(200);
   openBuild('foot', world);
+  openRegistry().set('occ|occ_narr_key_1', { meshes: [], name: 'Key', occId: 'occ_narr_key_1', path: 'Key', narrationOnly: true });
+  setModel('BUILD', buildSpecFromMatrix(defCfg()));
   setGuide('GUIDE', guide);
   openGuideOfBuild();
   const open = GUIDE_STATE.OPEN?.pages.map(page => page.id);
   openBuild('chassis', world);
   const build = currentBuild(), foot = must(build.projects.find(({ id }) => id === 'foot'), 'foot');
-  assert.deepEqual(open, ['pad'], 'the stand is not on the path the foot is placed by');
+  assert.deepEqual(open, ['pad', 'tool'], 'the stand is not on the path the foot is placed by, and a tool needs no path');
   assert.deepEqual(guideOfPartner(build, { ...foot, guide })?.pages.map(page => page.id), open);
 });
 

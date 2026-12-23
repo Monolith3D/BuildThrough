@@ -3,6 +3,7 @@ import { BuildGuide } from './guide.js';
 import { buildHas } from './in-build.js';
 import { copyFits, isCopy } from './copies.js';
 import { matrixExclusion } from './matrix-selection-domain.js';
+import { isSceneAsset } from './scene-assets.js';
 import { sizeShift, sizedSpot, sizeKey } from './parametric-scene.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { setCursor } from './state-cursor.js';
@@ -25,5 +26,5 @@ export function openGuideOfBuild(): void {
 export function guideOfPartner(build: Build, { id, guide, matrix, config, registry }: BuildProject): BuildGuide | null {
   if (!guide) return null;
   const keeps = pairKeeps(build, id), out = new Set([...matrixExclusion(matrix, config).excludedOccurrenceIds].map(occurrenceRegistryKey));
-  return new BuildGuide(guide, { config, has: key => { const entry = registry.get(key); return isCopy(key) ? copyFits(key, guide, config) : !!entry && !out.has(key) && keeps(entry.occId || key, entry); } });
+  return new BuildGuide(guide, { config, has: key => { const entry = registry.get(key); return isCopy(key) ? copyFits(key, guide, config) : isSceneAsset(key) || !!entry && !out.has(key) && keeps(entry.occId || key, entry); } });
 }

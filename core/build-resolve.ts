@@ -98,7 +98,7 @@ export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
   if (!MATRIX_STATE.MAT.combination && !keep.size && !rows.some(drawsModel) && !unstoredSizeKey(MATRIX_STATE.MAT, resolved)) return null;
   const exclude = new Set([...matrixExclusion(resolved).excludedOccurrenceIds].map(occurrenceRegistryKey).filter(key => !keep.has(key)));
   const build = currentBuild(resolved), own = currentProjectKey(), keeps = pairKeeps(build, own), out = [...build.hidden.get(own) ?? []].map(occurrenceRegistryKey);
-  MODEL_STATE.registry.forEach((entry, key) => { if (!entry.smartObject && !keeps(entry.occId || key, entry)) out.push(key); });
+  MODEL_STATE.registry.forEach((entry, key) => { if (!entry.smartObject && !entry.narrationOnly && !keeps(entry.occId || key, entry)) out.push(key); });
   for (const key of out) {
     keep.delete(key);
     exclude.add(key);
