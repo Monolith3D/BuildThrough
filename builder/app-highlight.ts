@@ -9,7 +9,7 @@ import type { BuildPage } from '../core/guide.js';
 import { REACHED } from '../core/motion.js';
 import { heldUnit, spanOf, unitAt, unitsOf } from '../core/page-player.js';
 import { builderCalloutName, manualPartName } from '../core/callout-name.js';
-import { copyRows } from '../core/copies.js';
+import { copiesRevision, copyRows } from '../core/copies.js';
 import { setPartHighlight } from '../core/appearance.js';
 import { returnToSharedFinish, takeOwnFinish } from '../core/part-mesh.js';
 import { $ } from './app.js';
@@ -23,6 +23,7 @@ export interface HighlightUnit { keys: string[]; win: [number, number]; name: st
 let _hlHold: HighlightUnit | null = null;
 let _installsBomHooked = false;
 let _installsMarked = -1;
+let _litCopies = -1;
 
 const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? currentPage() : null;
 
@@ -160,9 +161,10 @@ export function updateMoveHighlight(): void {
     else want.set(k, pulse * f);
   });
   markInstalls(barName ? installsIndex(barUnit) : -1, barIv);
-  const lit = PLAYER_STATE._hlPrev, changed = [...want].filter(([k, iv]) => lit.get(k) !== iv), gone = [...lit.keys()].filter(k => !want.has(k));
+  const lit = PLAYER_STATE._hlPrev, redrawn = _litCopies !== copiesRevision(), changed = [...want].filter(([k, iv]) => redrawn || lit.get(k) !== iv), gone = [...lit.keys()].filter(k => !want.has(k));
   for (const [k, iv] of changed) setKeyHighlight(k, iv);
   for (const k of gone) setKeyHighlight(k, 0);
   setPlayer('_hlPrev', want);
+  _litCopies = copiesRevision();
   if (changed.length || gone.length) invalidate(); else if (want.size) requestBuilderFrame();
 }

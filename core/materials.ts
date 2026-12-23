@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { BuilderMaterial } from '../types/studio-three-userdata.js';
 import { openProject, partnerOf, type LoadedProject } from './build-projects.js';
 import { materialSigFromName } from './material-identity.js';
-import { isSharedFinish, returnToSharedFinish, shareFinish } from './part-mesh.js';
+import { forgetOwnFinish, isSharedFinish, shareFinish } from './part-mesh.js';
 import { SETTINGS_STATE } from './state-settings.js';
 import { LOOK_STATE } from './state.js';
 import { readableTransparentMaterial, syncTransparentEdges } from './transparent-material.js';
@@ -55,7 +55,7 @@ export function dress(roots: readonly THREE.Object3D[]): void {
   for (const root of roots) root.traverse(object => {
     if (!(object instanceof THREE.Mesh) || object.userData.faceHighlightOverlay) return;
     const mesh = object as THREE.Mesh, project = projectOf(mesh), part = String(mesh.userData.narrationSourceKey || mesh.userData.partKey || '');
-    returnToSharedFinish(mesh, true);
+    forgetOwnFinish(mesh);
     const worn = ([mesh.material].flat() as Finish[]).map(m => {
       const loaded = madeFrom.get(m) ?? m, id = materialId(loaded, part, project), together = isSharedFinish(loaded), finished = together ? sharedFinish(loaded, id) : m;
       if (done.has(finished)) return finished;

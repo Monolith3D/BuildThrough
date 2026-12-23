@@ -199,8 +199,8 @@ async function captureIncrementally(cache: ThumbnailCache) {
     console.warn('thumbs', error);
   } finally {
     if (session) endCapture(session);
-    if (cache.complete) ST.renderer.render(ST.scene, ST.camera);
     if (ST._thumbCache === cache) cache.running = false;
+    if (cache.complete) ST.renderer.render(ST.scene, ST.camera);
   }
 }
 

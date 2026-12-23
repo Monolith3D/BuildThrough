@@ -42,7 +42,9 @@ export function meshOpacity(m: THREE.Mesh, v: number) {
   if (Array.isArray(m.userData?.faceAppearanceOverlays)) for (const ov of m.userData.faceAppearanceOverlays) ms.push(...list(ov.material));
   for (const mt of ms) {
     const o = v * (mt.userData?.baseOpacity ?? 1);
-    mt.transparent = o < 0.999;
+    const transparent = o < 0.999;
+    if (mt.transparent !== transparent) mt.needsUpdate = true;
+    mt.transparent = transparent;
     mt.opacity = o;
     mt.depthWrite = o >= 0.999;
   }

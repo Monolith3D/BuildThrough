@@ -54,21 +54,28 @@ export function shareFinish<M extends THREE.Material>(material: M): M {
 export const isSharedFinish = (material: THREE.Material): boolean => shared.has(material);
 
 function wear(mesh: THREE.Mesh, was: THREE.Material, now: THREE.Material): void {
+  if (mesh.material !== was) return;
   if (mesh.parent instanceof ModelGroup) for (const guest of mesh.parent.guests(mesh.userData.partKey, was)) guest.material = now;
   mesh.material = now;
 }
 export function takeOwnFinish(mesh: THREE.Mesh): void {
   const from = mesh.material;
   if (Array.isArray(from) || !shared.has(from)) return;
-  const own = from.clone();
-  owned.set(mesh, { from, own });
-  wear(mesh, from, own);
+  let kept = owned.get(mesh);
+  if (kept?.from !== from) {
+    kept?.own.dispose();
+    owned.set(mesh, kept = { from, own: from.clone() });
+  }
+  wear(mesh, from, kept.own);
 }
-export function returnToSharedFinish(mesh: THREE.Mesh, always = false): void {
+export function returnToSharedFinish(mesh: THREE.Mesh): void {
   const kept = owned.get(mesh);
-  if (!kept || (!always && (kept.own.userData.hlTint || kept.own.opacity !== kept.from.opacity))) return;
-  owned.delete(mesh);
-  if (mesh.material !== kept.own) return;
+  if (kept && !kept.own.userData.hlTint && kept.own.opacity === kept.from.opacity) wear(mesh, kept.own, kept.from);
+}
+export function forgetOwnFinish(mesh: THREE.Mesh): void {
+  const kept = owned.get(mesh);
+  if (!kept) return;
   wear(mesh, kept.own, kept.from);
+  owned.delete(mesh);
   kept.own.dispose();
 }

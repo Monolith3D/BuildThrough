@@ -75,10 +75,14 @@ test('a part that fades in changes alone and comes back to the shared finish', (
   const [a, b] = model(['a', 'b']).parts as [THREE.Mesh, THREE.Mesh], black = finishOf(a);
   meshOpacity(a, 0.4);
   assert.deepEqual([finishOf(a).opacity, finishOf(b).opacity], [0.4, 1]);
+  const own = finishOf(a), { version } = own;
+  assert.ok(version > black.version, 'the graphics card is told that it can be seen through');
   setPartHighlight(finishOf(a), 1);
   meshOpacity(a, 1);
   assert.notEqual(finishOf(a), black, 'it is still lit');
   setPartHighlight(finishOf(a), 0);
   meshOpacity(a, 1);
   assert.equal(finishOf(a), black);
+  meshOpacity(a, 0.4);
+  assert.equal(finishOf(a), own, 'the next fade wears the same finish again, nothing is made anew');
 });
