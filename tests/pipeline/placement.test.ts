@@ -4,7 +4,7 @@
 // old mesh frame.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DERIVATION, effectiveMatrixMm } from '../../pipeline/placement.ts';
+import { effectiveMatrixMm } from '../../pipeline/placement.ts';
 import { buildManifest } from '../../pipeline/project_manifest.ts';
 import { InputError } from '../../server/errors.ts';
 import { jsonEquals } from '../../server/json_value.ts';
@@ -19,7 +19,7 @@ const eye = (): number[] => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 function frame(matrix: number[] | null = null): MeshFrame {
   return {
-    schemaVersion: 1, derivation: DERIVATION, geometryId: 'geo_fixture',
+    schemaVersion: 1, derivation: 'rigid-mesh-registration-v1', geometryId: 'geo_fixture',
     geometryHash: 'a'.repeat(64), referenceHash: 'b'.repeat(64),
     matrixMm: matrix === null ? eye() : [...matrix],
   };

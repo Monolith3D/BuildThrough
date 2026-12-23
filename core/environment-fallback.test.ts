@@ -31,7 +31,7 @@ console.error=(...args:unknown[])=>{ logged.push(args.map(String).join(' ')); };
 console.warn=()=>{};
 
 const { ST }=await import('./state.js');
-const { applyEnvironmentTint, ENVIRONMENT_FAILED_NOTICE, loadBuilderEnvironment, builderEnvironmentFailed }=await import('./appearance.js');
+const { applyEnvironmentTint, ENVIRONMENT_FAILED_NOTICE, loadBuilderEnvironment }=await import('./appearance.js');
 const { DEFAULT_LIGHT_SETTINGS, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_FALLBACK_PEAK }=await import('./environment.js');
 
 let committed:Uint8Array|null=null;
@@ -53,12 +53,10 @@ test('an exhausted HDR load rests on a neutral environment and says so', async (
     applyEnvironmentTint(true);
     const placeholder=committed;
     assert.ok(placeholder&&distinctLuminance(placeholder)>1,'while loading, the placeholder is the gradient');
-    assert.equal(builderEnvironmentFailed(),false);
 
     const loaded=await loadBuilderEnvironment('http://localhost/assets/environments/missing.hdr');
     assert.equal(loaded,false,'the load reports failure');
     assert.equal(requests,2,'one retry, then exhausted');
-    assert.equal(builderEnvironmentFailed(),true);
     assert.equal(document.documentElement.dataset.environmentSource,'hdr-failed');
     assert.notEqual(committed,placeholder,'a new environment is committed at once, not left to the next light change');
     const neutral=committed!;

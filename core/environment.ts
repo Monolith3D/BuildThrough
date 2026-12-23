@@ -6,7 +6,6 @@ export const BUILDER_ENVIRONMENT_HEIGHT = 256;
 export const BUILDER_ENVIRONMENT_URL = 'assets/environments/studio_small_08_1k.hdr';
 export const BUILDER_LOOK_VERSION = 10;
 export const BUILDER_LOOK_PROFILE = Object.freeze({ exposure: 1, environment: 1, rig: 0.35 });
-export const BUILDER_ENVIRONMENT_LIGHT_CEILING = 5;
 export const BUILDER_CAMERA_LIGHT_CEILING = 10;
 export const BUILDER_BOUNCE_CEILING = BUILDER_CAMERA_LIGHT_CEILING;
 export const BUILDER_BOUNCE_ELEVATION_DEG = -78;
@@ -17,29 +16,6 @@ const SHOWROOM_GLOW = ((): number[] => {
   const channels = root && typeof getComputedStyle === 'function' ? String(getComputedStyle(root).getPropertyValue?.('--glow-rgb')).split(',').map(Number) : [];
   return channels.length === 3 && channels.every(value => Number.isInteger(value) && value >= 0 && value <= 255) ? channels : [255, 255, 255];
 })();
-export const BUILDER_ENVIRONMENT_TINT_HEX = '#' + SHOWROOM_GLOW.map(value => value.toString(16).padStart(2, '0')).join('');
-
-export const LOOK_INTENSITY_STEP = 0.1;
-export const LOOK_TEMPERATURE_STEP = 100;
-export function roundLookIntensity(value: unknown) {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.round(number * 10) / 10 : 0;
-}
-export function formatLookIntensity(value: unknown) {
-  return roundLookIntensity(value).toFixed(1);
-}
-export function roundLookDocIntensities<T extends { exposure?: unknown; env?: unknown; light?: LightSettings }>(doc: T): T {
-  if (!doc || typeof doc !== 'object') return doc;
-  if (Number.isFinite(Number(doc.exposure))) (doc as { exposure?: number }).exposure = roundLookIntensity(doc.exposure);
-  if (Number.isFinite(Number(doc.env))) (doc as { env?: number }).env = roundLookIntensity(doc.env);
-  const light = doc.light;
-  if (light && typeof light === 'object') {
-    if (Number.isFinite(Number(light.ambientTint))) light.ambientTint = roundLookIntensity(light.ambientTint);
-    if (Number.isFinite(Number(light.cameraStrength))) light.cameraStrength = roundLookIntensity(light.cameraStrength);
-    if (Number.isFinite(Number(light.bounce))) light.bounce = roundLookIntensity(light.bounce);
-  }
-  return doc;
-}
 
 export interface LightSettings {
   ambientR?: number;

@@ -4,13 +4,11 @@ import { stateOwner } from './state.js';
 
 export interface PlayerFields {
   animOn: boolean;
-  descOn: boolean;
   hlUnits: BuilderHighlightUnit[];
   manualJobs: BuilderManualJob[];
   _hlPrev: Set<string>;
   _fade: Map<string, number>;
   builderPlaySteps: number[];
-  _pvBusy: boolean;
   paused: boolean;
   pausedAt: number;
   playAll: boolean;
@@ -22,14 +20,8 @@ export interface PlayerFields {
   replayEndGate: null | number;
   replayHome: number;
   replayPhase: number;
-  spaceTimer: null | number;
   substepsOn: boolean;
   unison: null | number;
-  unloadFrom: number;
-  unloadHeld: boolean;
-  unloadT0: number;
-  _pvNext: string | null;
-  _pvShown: string;
   annoSpan: number;
   builderPlayEnd: number | null;
   builderPlayGroup: string | null;

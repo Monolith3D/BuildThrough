@@ -488,7 +488,6 @@ function rowSpan(outline: readonly Point2[], y: number): Point2 | null {
 }
 const SCREEN_EPS_MM = 0.5;
 export const COPY_COVER_SHARE = 0.25;
-export const copyGridStats = (): { searches: number; hits: number; crossingChecks: number } => ({ ...copyGridCounts });
 
 export function copyGridFor(layout: CopyLayout, copies: number, q: readonly number[]): CopyGridChoice | null {
   if (copies < 1) return null;
@@ -508,6 +507,7 @@ export function copyGridFor(layout: CopyLayout, copies: number, q: readonly numb
 type CopyShape = Omit<CopyGridChoice, 'offset' | 'rowOffset'> & { along: 0 | 1; sc: number; sr: number };
 const copyShapes = new Map<string, CopyShape | null>();
 const copyGridCounts = { searches: 0, hits: 0, crossingChecks: 0 };
+export const copyGridStats = (): typeof copyGridCounts => ({ ...copyGridCounts });
 const COPY_SHAPE_MEMO = 512;
 const minFilter = <T>(list: readonly T[], score: (x: T) => number, slack = 0): T[] => {
   const best = Math.min(...list.map(score));

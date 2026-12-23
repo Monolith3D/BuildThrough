@@ -1144,18 +1144,6 @@ export function createBeatPlanner(segmentOf?: SegmentOf): BeatPlanner {
   };
 }
 
-export function runLayout(configurations: readonly (readonly Operation[])[], teaching?: Teaching, segmentOf?: SegmentOf): RunLayout {
-  const ti = indexTeaching(teaching);
-  if (!ti.batchOf.size) return EMPTY_LAYOUT;
-  const runLists: BatchRun[][] = [], seen = configurations.length > 1 ? new Set<string>() : null;
-  for (const ops of configurations) if (ops.length) {
-    if (seen) { const k = opsShapeKey(ops, undefined, true); if (seen.has(k)) continue; seen.add(k); }
-    const runs = batchRuns(movesOf(ops, teaching, ti.batchOf), ti.batchOf, segmentOf);
-    if (runs.length) runLists.push(runs);
-  }
-  return layoutFromRuns(runLists);
-}
-
 export function beatsOf(ops: readonly Operation[], teaching?: Teaching, segmentOf?: SegmentOf, layout?: RunLayout): Beat[] {
   if (!ops.length) return [];
   const ti = indexTeaching(teaching), moves = movesOf(ops, teaching, ti.batchOf);

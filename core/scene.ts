@@ -79,7 +79,6 @@ export function initScene(canvas: HTMLCanvasElement) {
   setPlayer('playAll', false);
   setPlayer('repeatAll', false);
   setPlayer('animOn', true);
-  setPlayer('descOn', true);
   setSurfaces('builderOn', false);
   setSurfaces('builderPreview', false);
   setPlayer('builderPlayEnd', null);

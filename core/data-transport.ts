@@ -11,15 +11,6 @@ export function staticBundleId(doc: Document | undefined = globalThis.document):
   return typeof value === 'string' && HEX64.test(value) ? value : null;
 }
 
-export function builderPage(): boolean {
-  if (staticBundleId()) return true;
-  try {
-    return new URLSearchParams(location.search).get('builder') === '1' || /(^|\/)builder\.html$/i.test(location.pathname);
-  } catch (_) {
-    return false;
-  }
-}
-
 const plainBundlePath = (key: string) => !/[\\?#%:]/.test(key) && !key.split('/').some(p => !p || p === '.' || p === '..');
 const hashMap = (v: unknown, keyOk: (k: string) => boolean): v is Record<string, string> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, h]) => keyOk(k) && typeof h === 'string' && HEX64.test(h));
 const splitPath = (path: string) => {

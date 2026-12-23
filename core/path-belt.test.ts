@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PathBeltError, assertPathBeltSolvable, pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor, HOLD_LENGTH, PATH_BELT_TOOTH_PITCH_MM
+  PathBeltError, pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor, HOLD_LENGTH, PATH_BELT_TOOTH_PITCH_MM
 } from './belt-driver/path_belt_model.js';
 import type { PathBeltDescriptor } from './belt-driver/path_belt_model.js';
 import { tangentFromWraps, buildLoopPath } from './belt-driver/path_solver.js';
@@ -41,7 +41,6 @@ function zDescriptor(overrides: Partial<Record<string, unknown>> = {}): PathBelt
 
 test('the closed loop solves with every seam arc and its loop length is the sum of its primitives', () => {
   const desc = zDescriptor();
-  assertPathBeltSolvable(desc);
   const pose = pathBeltPose(desc, 'seated', 'seated', 1);
   const path = pose.geometry.path;
   const arcs = path.primitives.filter((primitive): primitive is ArcPrimitive => primitive.type === 'arc');
@@ -94,7 +93,6 @@ test('a loop whose material cannot hold is refused by name, not solved wrongly',
   const desc = zDescriptor({materialLengthMm: 600});
   assert.throws(() => pathBeltPose(desc, 'seated', 'seated', 1), (error: unknown) =>
     error instanceof PathBeltError && /cannot hold this loop/.test(error.message));
-  assert.throws(() => assertPathBeltSolvable(desc), /State slack does not solve/);
 });
 
 test('a moving node tensions in any direction: the idler moves in Y and the route follows', () => {

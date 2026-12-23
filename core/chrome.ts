@@ -218,27 +218,6 @@ onKey: e => {
   };
 }
 
-export function setLookLockControlState(root: HTMLElement | null | undefined, locked: boolean) {
-  if (!root) return !!locked;
-  root.dataset.lookLocked = locked ? '1' : '0';
-  let note = root.querySelector<HTMLElement>('[data-look-lock-note]');
-  if (!note && typeof document !== 'undefined') {
-    note = document.createElement('div');
-    note.className = 'look-lock-note';
-    note.setAttribute('data-look-lock-note', '');
-    root.insertBefore(note, root.firstChild || null);
-  }
-  if (note) {
-    note.hidden = !locked;
-    note.textContent = 'Look locked: global appearance is read-only.';
-  }
-  root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>('input, button, select, textarea').forEach(el => {
-    el.disabled = !!locked;
-    if (locked) el.setAttribute('aria-disabled', 'true'); else el.removeAttribute('aria-disabled');
-  });
-  return !!locked;
-}
-
 export function confirmDialog(opts: { confirmType?: DialogButtonType; tone?: string; thirdText?: string; confirmText?: string; title?: string; message?: string } = {}): Promise<'cancel' | 'third' | 'confirm'> {
   return new Promise(resolve => {
     let done: (value: 'cancel' | 'third' | 'confirm') => void = () => {};

@@ -42,5 +42,14 @@ test('a settings load that a newer load superseded installs nothing', async () =
   assert.equal(await older, installed, 'the stale load answers with the document the newer load installed');
   assert.equal(SETTINGS_STATE.BUILDER_SETTINGS, installed, 'the stale document never replaced the newer one');
   assert.equal(SETTINGS_STATE.BUILDER_SETTINGS.projectAvailability.older, undefined);
-  assert.equal(SETTINGS_STATE._builderSettingsLoadStatus.reason, 'loaded');
+});
+
+test('a settings load that was superseded asks for nothing more', async () => {
+  held = [];
+  const older = loadBuilderSettings(), olderRequest = take('/load-settings'), newer = loadBuilderSettings();
+  take('/load-settings').answer({ ok:true, doc:settingsDoc(9, 'newer') });
+  await newer;
+  olderRequest.answer({ ok:false }, false);
+  assert.equal((await older)._rev, 9);
+  assert.deepEqual(held, []);
 });

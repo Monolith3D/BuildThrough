@@ -25,18 +25,8 @@ function keyOk(k: unknown) {
   return typeof k === 'string' && /^[A-Za-z0-9_.-]+$/.test(k);
 }
 
-interface SettingsMapOps {
-  isObject(value: unknown): value is Record<string, unknown>;
-  keys(value: object): string[];
-  set(target: Record<string, unknown>, key: string, value: unknown): void;
-}
-const nativeMap: SettingsMapOps = { isObject: isRecord, keys: Object.keys, set: (target, key, value) => { target[key] = value; } };
-
-export function cleanBoolMap(v: unknown, validKey = keyOk, ops: SettingsMapOps = nativeMap): BoolMap {
-  const out: BoolMap = {};
-  if (!ops.isObject(v)) return out;
-  ops.keys(v).forEach(k => { if (validKey(k) && typeof v[k] === 'boolean') ops.set(out, k, v[k]); });
-  return out;
+function cleanBoolMap(v: unknown): BoolMap {
+  return isRecord(v) ? Object.fromEntries(Object.entries(v).filter((entry): entry is [string, boolean] => keyOk(entry[0]) && typeof entry[1] === 'boolean')) : {};
 }
 
 function homeAddress(value: unknown): string {
@@ -53,7 +43,7 @@ export function projectsHomeLanes(settings: unknown): { dev: string; main: strin
   return { dev: map.dev === undefined ? main : homeAddress(map.dev), main };
 }
 
-export function cleanDir(v: unknown): number[] | null {
+function cleanDir(v: unknown): number[] | null {
   return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? v.map(n => +n) : null;
 }
 
@@ -69,12 +59,6 @@ export function normalizeBuilderSettingsDoc(doc: unknown): BuilderSettingsDocume
   return out;
 }
 
-export function cleanNestedBoolMap(v: unknown, validKey = keyOk, ops: SettingsMapOps = nativeMap): Record<string, BoolMap> {
-  const out: Record<string, BoolMap> = {};
-  if (ops.isObject(v)) ops.keys(v).forEach(key => {
-    if (!validKey(key)) return;
-    const clean = cleanBoolMap(v[key], validKey, ops);
-    if (ops.keys(clean).length) ops.set(out, key, clean);
-  });
-  return out;
+function cleanNestedBoolMap(v: unknown): Record<string, BoolMap> {
+  return isRecord(v) ? Object.fromEntries(Object.entries(v).filter(([key]) => keyOk(key)).map(([key, map]) => [key, cleanBoolMap(map)] as const).filter(([, map]) => Object.keys(map).length)) : {};
 }

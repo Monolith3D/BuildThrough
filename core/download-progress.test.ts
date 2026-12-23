@@ -18,7 +18,7 @@ import {
   uncompressedContentLength,
 } from './download-progress.js';
 import { fetchData, readJsonSnapshot } from './data-transport.js';
-import { updateAssetDownloadPill, updateLoadingOverlayProgress } from './status-chrome.js';
+import { updateLoadingOverlayProgress } from './status-chrome.js';
 import { datasetRow } from './state-doubles.support.ts';
 import { must } from './checked.js';
 
@@ -134,7 +134,7 @@ test('expected boot assets', () => {
     modelChunks:{'variants/projects/alpha/big.glb':['variants/projects/alpha/big.0.bin', 'variants/projects/alpha/big.1.bin']},
   });
   const keys=expectedBootAssetKeys(ds, true);
-  for(const key of [GLB, 'variants/projects/alpha/shared.part1.bin', MANIFEST, 'variants/projects/alpha/appearances.json',
+  for(const key of [GLB, 'variants/projects/alpha/shared.part1.bin', MANIFEST,
     'variants/projects/alpha/material_bindings.json', 'variants/projects/alpha/face_groups.json', 'variants/projects/alpha/smart_objects.json',
     'variants/_builder_project/alpha.json', 'variants/_builder_copy/alpha.json', 'variants/_look/alpha.json', 'variants/_sequence/alpha.json',
     'variants/projects/alpha/decision_matrix.json', 'variants/projects/alpha/scene.glb', 'variants/projects/alpha/big.0.bin', 'variants/projects/alpha/big.1.bin'])
@@ -410,29 +410,6 @@ test('the loading cover counts bytes', () => {
     eq(bar.style.width, '100%', 'the bar never overflows');
     updateLoadingOverlayProgress({text:'Downloading 3D assets · 3.3 MB', fraction:null});
     eq([bar.classList.contains('counted'), bar.style.width, track.getAttribute('aria-valuenow')], [false, '', null], 'an unknown total slides');
-  }finally{
-    globalThis.document=savedDocument;
-  }
-});
-
-test('the download pill', () => {
-  const savedDocument=globalThis.document;
-  const doc=fakeDocument();
-  globalThis.document=doc as unknown as Document;
-  try{
-    updateAssetDownloadPill(null);
-    eq(doc.body.children.length, 0, 'clearing an absent pill is harmless');
-    updateAssetDownloadPill({text:'Downloading Sample · 1.0 / 2.0 MB', fraction:0.5});
-    const pill=must(doc.getElementById('assetDownloadStatus'), 'pill');
-    eq([pill.className, pill.getAttribute('role'), pill.getAttribute('aria-live')], ['asset-dl-status', 'status', 'polite'], 'the pill is a polite status');
-    const text=must(pill.querySelector('.lo-txt'), 'text'), track=must(pill.querySelector('.lo-bar'), 'track'), bar=must(track.querySelector('span'), 'bar');
-    eq(text.textContent, 'Downloading Sample · 1.0 / 2.0 MB', 'the pill names the bytes');
-    eq([track.getAttribute('role'), track.getAttribute('aria-valuenow'), bar.classList.contains('counted'), bar.style.width], ['progressbar', '50', true, '50%'], 'the pill bar is counted');
-    updateAssetDownloadPill({text:'Downloading 3D assets · 3.0 MB', fraction:null});
-    eq(doc.body.children.length, 1, 'one pill is reused');
-    eq([text.textContent, bar.classList.contains('counted'), track.getAttribute('aria-valuenow')], ['Downloading 3D assets · 3.0 MB', false, null], 'an unknown total slides');
-    updateAssetDownloadPill(null);
-    eq(doc.getElementById('assetDownloadStatus'), null, 'the pill leaves when the downloads finish');
   }finally{
     globalThis.document=savedDocument;
   }

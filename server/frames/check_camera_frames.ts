@@ -15,13 +15,11 @@ import { at, got, nonNull, numAt, present } from '../checked.ts';
 import {
   ArgumentTypeError, CameraFrame, DEFAULT_ASPECT, DEFAULT_ASPECT_LABEL, FAR, FIT_MARGIN, FOV_DEGREES, ISO,
   MESH_OCCLUSION_CONFIRM, MESH_RAY_EPS_MM, MESH_RAY_SAMPLE_FLOOR, NEAR, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V,
-  aggregateMetrics, bboxCorners, boundsOfPoints, cornerDepths, dot, inFrameShare, jsonVec, norm, parseAspect, projectPoints, projectedMetrics,
+  aggregateMetrics, bboxCorners, boundsOfPoints, cornerDepths, inFrameShare, jsonVec, norm, parseAspect, projectPoints, projectedMetrics,
   radians, rayForFrame, rayTriangleDistance, rectArea, rectUnionArea, referenceFovDegrees, round, sub, toRect, transformPoint, unionRect,
   type Float, type Mat4, type Rect, type Triangle, type Vec3,
 } from './camera_frame.ts';
-import { frameCoverage, meshHiddenShare, meshTree, type PlacedMesh } from './mesh_visibility.ts';
-import { alongDegrees, benchUp, facingOf, flatPart, travelOf } from './propose_cameras.ts';
-import type { GizmoFace } from '../../core/gizmo-views.ts';
+import { meshHiddenShare, meshTree, type PlacedMesh } from './mesh_visibility.ts';
 import { EXAMPLE_LIMIT, STEP_LIMIT, FullOutputError, bounded, ephemeralRunDir, exampleOf, fullOutputCap, fullOutputNote, fullOutputPath, writeCappedOutput } from '../check_output.ts';
 import { configurePlugins } from '../plugins.ts';
 import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
@@ -53,8 +51,6 @@ export type CameraReport = {
   summary: { stages: number; steps: number; configuredCases: number; configurationStepCount: number; findings: number; findingCounts: Record<string, number>; frameFloorSkipped?: Record<string, number> };
   findings: Json[]; stages: StageReport[];
 };
-type DescribedState = { parts: Json[]; onScreen: number; cutByFrameEdge: number; occlusion: Json[]; occludedUnits: Json[]; occlusionUntested: number; focusPartsOnScreen: boolean; focusVisible: boolean; nearestShownPart: { occurrence: unknown; name: unknown; depthMm: unknown } | null };
-export type DescribedCase = Json & { format: string; partsMoving: unknown; camera: Json; framedSubjects: { members: unknown; groups: Json[]; states: Record<'start' | 'finish', Json & DescribedState> }; upDirection: Float[]; productUpright: boolean; declaredGround: Json | null; states: Record<'start' | 'finish', DescribedState> };
 export interface AnalyzerOptions {
   aspect?: number;
   smartObjectsPath?: string | null;
@@ -68,7 +64,6 @@ export interface AnalyzerOptions {
 export type FocusPart = { occurrence: string; name: string; inFrameFraction: Float; boxInFrameFraction: Float; screenBox: Float[] | null; measuredOn: 'mesh vertices' | 'bounding box' };
 
 const BOUNDARIES = ['start', 'finish'] as const;
-const GIZMO_FACES = new Set<GizmoFace>(['TOP', 'BOTTOM', 'FRONT', 'BACK', 'LEFT', 'RIGHT']);
 export const FORMAT = 'monolith-studio-camera-frame-v2';
 export const VERDICT_FORMAT = 'monolith-studio-camera-frame-verdict-v1';
 export const FOCUS_CUT_FRACTION = 0.98;
@@ -226,12 +221,6 @@ function motionWindow(group: Json): { raw: Json; span: number; win: [number, num
   if (!Number.isFinite(span) || span <= 0 || ![...win, ...fractions].every(Number.isFinite) || fractions.some(v => v < 0 || v > 1) || win[0] < 0 || win[1] < win[0] || win[1] > span || fractions.some((v, i) => Math.abs(v - at(win, i) / span) > 1e-9)) throw new ValueError('Captured motion window disagrees with its native playback span');
   return { raw, span, win, fractions };
 }
-function cadRoot(item: Json): { vector: (v: Vec3) => Vec3; point: (p: Vec3) => Vec3 } | null {
-  const root = item.cadRootWorld as number[] | undefined;
-  if (!root) return null;
-  const vector = (v: Vec3): Vec3 => [0, 4, 8].map(i => numAt(root, i) * v[0] + numAt(root, i + 1) * v[1] + numAt(root, i + 2) * v[2]) as Vec3;
-  return { vector, point: p => vector(sub(p, [numAt(root, 12), numAt(root, 13), numAt(root, 14)])) };
-}
 export function motionBoundaryScene(item: Json, group: Json, boundary: 'start' | 'finish', count: number): number[] {
   const window = motionWindow(group);
   if (!window) return checkedScene(item[boundary], count);
@@ -327,10 +316,6 @@ export class CameraAnalyzer {
     const run = this.backendRun(selected, options);
     if (run) this.adopt(run, cameraHooks.runBackend(run.command, run.options));
   }
-  async prepareAsync(selected: Selected[], options: { calibrationStage?: string | null; skipCalibration?: boolean } = {}): Promise<void> {
-    const run = this.backendRun(selected, options);
-    if (run) this.adopt(run, await cameraHooks.runBackendAsync(run.command, run.options));
-  }
 
   private backendRun(selected: Selected[], options: { calibrationStage?: string | null; skipCalibration?: boolean } = {}): BackendRun | null {
     const keys = new Set<string>(selected.map(([stage, index]) => at(this.pagesOf(stage), index).id));
@@ -414,15 +399,6 @@ export class CameraAnalyzer {
     const m = this.stateMatrix(record);
     return this.geometry(num(record.geometry)).map(c => transformPoint(c, m));
   }
-  private unitSolids(scene: readonly number[], members: ReadonlySet<string>): Map<string, Vec3[][]> {
-    const out = new Map<string, Vec3[][]>();
-    for (const sid of scene) {
-      const r = at(this.data.states as Json[], sid);
-      const k = stripOcc(String(r.occurrence));
-      if (members.has(k)) pushTo(out, k, this.worldCorners(r));
-    }
-    return out;
-  }
   private focusBox(frameId: number): Json | null {
     const states = asList(at(this.data.frames as Json[], frameId).fitStates);
     const bounds = boundsOfPoints(states.flatMap(sid => this.worldCorners(at(this.data.states as Json[], num(sid)))));
@@ -492,11 +468,6 @@ export class CameraAnalyzer {
     };
     return { start: describe(item.start as unknown[]), finish: describe(item.finish as unknown[]) };
   }
-  focusMetrics(caseId: number): Record<'start' | 'finish', Json> {
-    const { item, frame, fit } = this.fitStateSet(caseId);
-    const shown = (ids: unknown[]): Json => aggregateMetrics(this.stateRecords(ids.filter(sid => fit.has(num(sid))), frame));
-    return { start: shown(item.start as unknown[]), finish: shown(item.finish as unknown[]) };
-  }
 
   private stateIdsFor(occId: string, state: unknown[]): number[] {
     return state.map(num).filter(sid => stripOcc(String(at(this.data.states as Json[], sid).occurrence)) === occId);
@@ -556,37 +527,20 @@ export class CameraAnalyzer {
   private groupRecords(groups: Json[], item: Json, records: Record<string, Json[]>, withOcclusion: boolean): Json[] {
     const frame = num(item.frame);
     const camera = this.camera(frame);
-    const root = cadRoot(item);
     return groups.map(group => {
       const window = motionWindow(group);
       const states: Record<'start' | 'finish', Json> = { start: {}, finish: {} };
       const row: Json = { id: group.id, name: group.name, members: group.members, states, ...(window ? { motionBoundaries: { spanMs: window.span, windowMs: window.win, fractions: window.fractions } } : {}) };
       const members = new Set(asList<string>(group.members).map(stripOcc));
-      const boxes = { start: new Map<string, [Vec3, Vec3]>(), finish: new Map<string, [Vec3, Vec3]>() };
       for (const name of BOUNDARIES) {
         const scene = motionBoundaryScene(item, group, name, asList(this.data.states).length);
         const atBoundary = window ? this.stateRecords(scene, frame) : present(records[name], `boundary records ${name}`);
         const selected = atBoundary.filter(r => members.has(stripOcc(str(r.occurrence))));
         const metric = aggregateMetrics(selected);
-        const solids = this.unitSolids(scene, members);
         metric.visibleMembers = selected.length;
-        metric.frameShare = round(frameCoverage(camera, [...solids.values()].flat()), 4);
-        if (root) {
-          for (const [key, placed] of solids) {
-            const box = boundsOfPoints(placed.flat().map(root.point));
-            if (box) boxes[name].set(key, box);
-          }
-          const flat = flatPart(boxes[name]);
-          if (flat) metric.facing = { part: str(this.parts.get(flat.key)?.name ?? flat.key), degrees: round(Math.asin(facingOf(flat.normal, root.vector(camera.outward))) * 180 / Math.PI, 1) };
-        }
         if (withOcclusion) metric.occlusion = memo(this.occlusionCache, dumps([scene, frame, sortedStr(members)]), () => this.occlusion(members, metric, atBoundary, scene, camera));
         states[name] = metric;
       }
-      const travel = travelOf([...boxes.finish].flatMap(([k, end]) => {
-        const begin = boxes.start.get(k);
-        return begin ? [[begin, end] as const] : [];
-      }));
-      if (travel && root) row.alongDeg = round(alongDegrees(root.vector(camera.outward), travel), 1);
       return row;
     });
   }
@@ -602,61 +556,6 @@ export class CameraAnalyzer {
       const subjects = this.groupRecords(asList<Json>(item.subjects), item, records, withOcclusion);
       return { stageId: stage, stageLabel: this.stages[stage]?.label ?? stage, stageStep: item.stageStep, stepKey: key, title: item.title, configIds: item.configIds, frameId: item.frame, explicitView: item.explicitView, effectiveView: item.view, focus: item.focus, camera: this.camera(frame).toJson(), parts: records, moverGroups: units, subjectGroups: subjects, highlightUnits: [], allMovers: this.allMovers(units, records), allSubjects: this.allMovers(subjects, records), findings: [], ...(this.focusBox(frame) ?? {}) };
     }));
-  }
-
-  analyzeStep(stageId: string, localIndex: number): Json {
-    this.prepare([[stageId, localIndex]]);
-    const key = at(this.pagesOf(stageId), localIndex).id;
-    const rows = asList<Json>(this.data.cases).flatMap((item, index) => (item.stepKey === key ? [this.analyzeCase(index)] : []));
-    if (rows.length !== 1) throw new ValueError('Step has ' + String(rows.length) + ' configured cases; use analyze() or restrict --config');
-    return at(rows, 0);
-  }
-
-  describeCase(caseId: number): DescribedCase {
-    const row = this.analyzeCase(caseId, true);
-    const physicalGroups = asList<Json>(row.moverGroups);
-    const nativeGroups = physicalGroups.filter(g => motionWindow(g)).length;
-    const item = at(asList<Json>(this.data.cases), caseId);
-    const frame = num(item.frame);
-    const camera = this.camera(frame);
-    const statesList = asList<Json>(this.data.states);
-    const focused = new Set(asList(at(asList<Json>(this.data.frames), frame).fitStates).map(id => str(at(statesList, num(id)).occurrence)));
-    const rowParts = asRecord(row.parts);
-    const describeState = (name: 'start' | 'finish', groups: Json[], members?: Set<string>): DescribedState => {
-      const parts: Json[] = asList<Json>(rowParts[name]).filter(r => !members || members.has(str(r.occurrence))).map(r => ({ occurrence: r.occurrence, name: r.name, screenBox: r.screenBox, clippedScreenBox: r.clippedScreenBox, inFrameFraction: r.inFrameFraction, depth: r.depth, depthRank: r.depthRank, focus: focused.has(str(r.occurrence)) }));
-      const onScreen = parts.filter(p => num(p.inFrameFraction) > 0);
-      const focus = parts.filter(p => p.focus);
-      const occlusion: Json[] = groups.map(g => {
-        const w = motionWindow(g);
-        const st = asRecord(asRecord(g.states)[name]);
-        const facing = recordOf(st.facing);
-        return { id: g.id, name: g.name, members: g.members, inFrameFraction: st.inFrameFraction, ...(st.screenAreaFraction !== undefined ? { screenAreaFraction: st.screenAreaFraction } : {}), frameShare: st.frameShare, ...(facing ? { facing } : {}), ...(g.alongDeg !== undefined ? { alongDeg: g.alongDeg as Float } : {}), ...(w ? { motionBoundaryProgress: w.fractions[name === 'start' ? 0 : 1], motionWindowMs: w.win } : {}), ...asRecord(st.occlusion) };
-      });
-      const hidden = occlusion.filter(u => u.meshConfirmed);
-      return {
-        parts, onScreen: onScreen.length, cutByFrameEdge: onScreen.filter(p => num(p.inFrameFraction) < 1).length, occlusion, occludedUnits: hidden,
-        occlusionUntested: occlusion.filter(u => !truthy(u.occlusionTested) && (!truthy(u.boxTested) || truthy(u.boxSuspect))).length,
-        focusPartsOnScreen: focus.length > 0 && focus.every(p => num(p.inFrameFraction) > 0),
-        focusVisible: focus.length > 0 && focus.every(p => num(p.inFrameFraction) > 0 && !hidden.some(u => asList(u.members).includes(p.occurrence))),
-        nearestShownPart: [...parts].filter(p => p.depth != null).sort((a, b) => num(a.depth) - num(b.depth)).map(p => ({ occurrence: p.occurrence, name: p.name, depthMm: p.depth }))[0] ?? null,
-      };
-    };
-    const describeStates = (groups: Json[], members?: Set<string>): Record<'start' | 'finish', DescribedState> => ({ start: describeState('start', groups, members), finish: describeState('finish', groups, members) });
-    const allSubjects = asRecord(row.allSubjects);
-    const allSubjectsStates = asRecord(allSubjects.states);
-    const subjectGroups = asList<Json>(row.subjectGroups);
-    const subjectBase = describeStates(subjectGroups, new Set(asList<string>(allSubjects.members)));
-    const { findings: _f, parts: _p, subjectGroups: _sg, allSubjects: _as, ...observations } = row;
-    const root = cadRoot(item);
-    if (!root) throw new RuntimeError('Camera capture lacks the configured CAD root transform');
-    const up = root.vector(camera.up);
-    const rests = typeof item.rests === 'string' && GIZMO_FACES.has(item.rests as GizmoFace) ? item.rests as GizmoFace : null;
-    return {
-      format: FORMAT, ...observations, partsMoving: asRecord(row.allMovers).members, ...(nativeGroups ? { motionBoundaryScope: { nativeGroups, wholeStepGroups: physicalGroups.length - nativeGroups } } : {}),
-      camera: { ...asRecord(row.camera), coordinateFrame: 'CAD root (mm, Z up)', target: jsonVec(root.point(camera.target)), position: jsonVec(root.point(camera.position)), directionTargetToCamera: jsonVec(root.vector(camera.outward)) },
-      framedSubjects: { members: allSubjects.members, groups: subjectGroups, states: { start: { ...asRecord(allSubjectsStates.start), ...subjectBase.start }, finish: { ...asRecord(allSubjectsStates.finish), ...subjectBase.finish } } },
-      upDirection: jsonVec(up), productUpright: dot(benchUp(rests ?? 'BOTTOM'), up) > 1e-9, declaredGround: rests && { face: rests }, states: describeStates(physicalGroups),
-    };
   }
 
   resolveStage(value: string): string {
@@ -1078,14 +977,14 @@ export async function runBackend(input: BackendInput): Promise<void> {
     loadCore(input.builderRoot, [
       'state.js', 'state-model.js', 'state-guide.js', 'state-matrix.js', 'state-configuration.js', 'state-cursor.js', 'state-player.js', 'state-surfaces.js', 'guide.js', 'open-guide.js', 'in-build.js',
       'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js', 'orient-apply.js', 'page-player.js', 'consumer-fit.js', 'camera-fit.js', 'constants.js',
-      'reference-frame.js', 'callout-name.js', 'smart-objects.js', 'copies.js', 'project-plugins.js',
+      'callout-name.js', 'smart-objects.js', 'copies.js', 'project-plugins.js',
     ]),
   ]);
   const [
     { ST }, { MODEL_STATE, setModel }, { GUIDE_STATE, setGuide }, { setMatrix }, { setConfiguration }, { setCursor }, { setPlayer }, { setSurfaces }, { BuildGuide }, { openGuideOfBuild }, { inBuild },
     { buildShared }, { loadSceneAssetLibrary, syncSceneAssetSeats }, { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs }, { buildMeshLib, centerCells }, { matrixBuildConfigs, canonicalBuildConfig },
     { buildSpecFromMatrix }, { applyPageView }, { showPage, spanOf, unitsOf }, { pageFraming }, { effZoom, orthographicAt }, { FIT_M, STATIC_FACE_FIT_M },
-    { referenceFovDegrees: coreReferenceFov }, { builderCalloutName }, { syncSmartObjectRegistry }, { copyFits, isCopy, syncCopies }, { contextGeneratorByKind },
+    { builderCalloutName }, { syncSmartObjectRegistry }, { copyFits, isCopy, syncCopies }, { contextGeneratorByKind },
   ] = core;
   const sha256 = (data: Buffer | string): string => crypto.createHash('sha256').update(data).digest('hex');
   const started = performance.now();
@@ -1132,7 +1031,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     console.warn = warn;
   }
   const inventory = [...MODEL_STATE.registry].filter(([, e]) => !e.narrationOnly).map(([key, e]) => ({ key, name: e.name, geometry: e.geomId, meshes: e.meshes.length }));
-  const camera = new THREE.PerspectiveCamera(coreReferenceFov(input.aspect), input.aspect, 0.1, 8000);
+  const camera = new THREE.PerspectiveCamera(referenceFovDegrees(input.aspect), input.aspect, 0.1, 8000);
   const target = new THREE.Vector3();
   const pivot = new THREE.Group();
   Object.assign(st, {
