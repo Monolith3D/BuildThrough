@@ -12,7 +12,7 @@ import { configChoiceRows, currentBuildId } from './config-summary.js';
 import { buildConfigLabel, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { alignmentOf, chosenParts, currentBuild, generatorContext, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
+import { alignmentOf, chosenParts, currentBuild, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
 import { standsOf } from './build-scene.js';
 import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
@@ -510,7 +510,7 @@ function memberOf(build: Build, project: BuildProject): BomMember {
   const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
     project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project).filter(part => !unlisted.has(part)),
-    geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, supply: name => supplyQuantity(name, project, build.size), optional: build.projects.length > 1,
+    geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, supply: name => supplyQuantity(name, { build, project }), optional: build.projects.length > 1,
   };
 }
 export const openBomMember = (build: Build = currentBuild()): BomMember => memberOf(build, guideOf(build));
@@ -536,7 +536,7 @@ export function currentBomRows(build: Build = currentBuild()): BomItem[] {
   const parts = buildParts();
   return listedProjects(build).flatMap(project => {
     const { id, ds, role, partNames } = project, section = parts?.find(p => p.project === id)?.label;
-    const generated = generatorBomLines(generatorContext(build, project)).map(line => {
+    const generated = generatorBomLines({ build, project }).map(line => {
       const row: BomItem = { name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId };
       return role === 'guide' ? row : { ...row, project:id, orderingFiles:orderingFileLinks(row, partNames) };
     });
@@ -547,7 +547,7 @@ export function currentBomRows(build: Build = currentBuild()): BomItem[] {
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
   const parts = buildParts(), build = currentBuild();
-  const generated = listedProjects(build).flatMap(project => generatorCutFiles(generatorContext(build, project)).map(file => ({
+  const generated = listedProjects(build).flatMap(project => generatorCutFiles({ build, project }).map(file => ({
     folder:(parts?.find(p => p.project === project.id)?.label || project.ds.label || project.id) + '/DXFs', name:file.name, text:file.text
   })));
   const sheets = currentBomRows(build).flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);

@@ -583,7 +583,7 @@ test('ensureNodePluginsLoaded loads an external Node plugin importing buildthrou
 }));
 
 test('external plugin core contract exports remain available and functional', async () => {
-  const { beltConfig, beltConfigValue, createInstalledBelt, occurrenceMatrixMm } = await import('../../core/belt-driver/index.js');
+  const { beltConfig, beltConfigValue, createInstalledBelt } = await import('../../core/belt-driver/index.js');
   const { sampleBeltAtDistance, stepBeltTeeth } = await import('../../core/belt-driver/path_solver.js');
   const { registerSupplyQuantity, supplyQuantity } = await import('../../core/project-plugins.js');
   const { registerSizer } = await import('../../core/sizing.js');
@@ -595,12 +595,11 @@ test('external plugin core contract exports remain available and functional', as
   assert.equal(typeof beltConfig, 'function');
   assert.equal(typeof beltConfigValue, 'function');
   assert.equal(typeof createInstalledBelt, 'function');
-  assert.equal(typeof occurrenceMatrixMm, 'function');
   assert.equal(typeof sampleBeltAtDistance, 'function');
   assert.equal(typeof stepBeltTeeth, 'function');
   assert.equal(typeof registerSizer, 'function');
-  registerSupplyQuantity('contract', (_, { length = 0 }) => ({ quantity: length }));
-  assert.deepEqual([supplyQuantity('contract', {} as never, { length: 2 }), supplyQuantity('unknown', {} as never, {})], [{ quantity: 2 }, {}]);
+  registerSupplyQuantity('contract', ({ build: { size: { length = 0 } } }) => ({ quantity: length }));
+  assert.deepEqual([supplyQuantity('contract', { build: { size: { length: 2 } } } as never), supplyQuantity('unknown', {} as never)], [{ quantity: 2 }, {}]);
   assert.equal(memberDrawingSources(), null);
   const windowMesh = panelWindowMesh({ widthMm: 100, heightMm: 80, thicknessMm: 3, cornerRadiusMm: 2, holeDiaMm: 3, holes: [] }, { u: [-20, 20], v: [-15, 15] });
   assert.ok(windowMesh.indices.length > 0);

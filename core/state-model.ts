@@ -15,7 +15,6 @@ export interface ModelFields {
   OCCURRENCE_SLOTS: Map<string, readonly string[]>;
   OCCURRENCE_SLOT_REP: Map<string, string>;
   registry: Map<string, BuilderRegistryEntry>;
-  smartObjectErrors?: string[];
   smartObjectDescriptors?: unknown;
   cells: Array<{ group: THREE.Object3D; root: THREE.Object3D }>;
 }

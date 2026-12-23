@@ -1,14 +1,15 @@
 import type { Object3D } from 'three';
 import { manifestParts, type BomSource, type ManifestDocument } from './bom.js';
 import type { BuildConfig } from './build-lanes.js';
+import { must } from './checked.js';
 import type { DatasetRow } from './datasets.js';
 import { effectiveDimensionValues } from './dimensions.js';
 import { BuildGuide, type Guide } from './guide.js';
 import type { MatrixDocument } from './matrix-document.js';
 import { partsLeftOut, selectedOccurrenceIds } from './matrix-selection-domain.js';
-import { activePairs, combineMatrices, matches, memberConfig, memberView, pairEffects, type Alignment, type PairMatrix } from './pairs.js';
+import { activePairs, combineMatrices, matches, memberConfig, pairEffects, type Alignment, type PairMatrix } from './pairs.js';
 import { partNamesDocument, type PartNamesDocument } from './part-names.js';
-import type { GeneratorContext } from './project-plugins.js';
+import type { PluginContext } from './project-plugins.js';
 import { pairs } from './project-selector.js';
 import { PROJECTS } from './projects.js';
 import { sceneOccurrenceId, sceneOf, type SceneAsset } from './scene-assets.js';
@@ -43,7 +44,7 @@ export interface LoadedProject {
   drawnByGuide?: ReadonlySet<string>;
   fixed?: { config: BuildConfig; size: Record<string, number> };
 }
-export interface BuildProject extends LoadedProject { config: BuildConfig; view: BuildConfig }
+export interface BuildProject extends LoadedProject { config: BuildConfig }
 export interface Build {
   projects: BuildProject[];
   pairs: PairMatrix[];
@@ -55,6 +56,7 @@ export interface Build {
 let partners: readonly LoadedProject[] = [];
 export function setPartners(list: readonly Omit<LoadedProject, 'role'>[]): void {
   for (const { cell } of partners) cell?.removeFromParent();
+  for (const { id, cell } of list) if (cell) cell.userData.project = id;
   const guide = currentProjectKey(), rules = activePairs([guide, ...list.map(project => project.id)], pairs).flatMap(pair => pair.assemble ?? []);
   partners = list.map(project => ({
     ...project, role: rules.some(rule => rule.project === guide && rule.partner === project.id) ? 'context' : project.ds.generated || rules.some(rule => rule.project === project.id && rule.partner === guide) ? 'out' : 'view',
@@ -80,7 +82,7 @@ export function combinedMatrix(own: MatrixDocument): MatrixDocument {
 
 function buildOf(list: readonly LoadedProject[], chosen: BuildConfig): Build {
   const { MAT } = MATRIX_STATE, { cfgSize } = CONFIGURATION_STATE, c = MAT?.combination, config = { ...chosen }, active = activePairs(list.map(project => project.id), pairs);
-  const projects = list.map(project => ({ ...project, config: project.fixed?.config ?? (c ? memberConfig(c, project, config) : config), view: project.fixed?.config ?? (c ? memberView(c, project, config) : config) }));
+  const projects = list.map(project => ({ ...project, config: project.fixed?.config ?? (c ? memberConfig(c, project, config) : config) }));
   const choices = Object.fromEntries(projects.flatMap(({ id, config: own }) => Object.entries(own).map(([axis, code]) => [id + '.' + axis, code])));
   return { projects, pairs: active, choices, size: Object.assign({}, cfgSize, effectiveDimensionValues(MAT, cfgSize, config), ...list.map(project => project.fixed?.size)) as Record<string, number>, hidden: pairEffects(active, choices) };
 }
@@ -102,11 +104,21 @@ export function leftOut(build: Build, { id, matrix, config, manifest }: BuildPro
   return out;
 }
 export const isLeftOut = (out: ReadonlySet<string>, key: string): boolean => out.has(key) || out.has(sceneOf(key) ?? key);
+export interface Owner extends PluginContext { readonly parts: readonly (readonly [string, BuilderRegistryEntry])[] }
+const owners = new WeakMap<LoadedProject['registry'], { of: readonly unknown[]; owner: Owner }>();
+export function ownerOf(id: string): Owner {
+  const partner = partnerOf(id), { registry } = partner ?? MODEL_STATE, { BUILD: spec } = MODEL_STATE, { cfgSize, treeCfg } = CONFIGURATION_STATE;
+  const of = [spec, registry.size, partners, MATRIX_STATE.MAT, JSON.stringify([cfgSize, spec ? null : treeCfg])], known = owners.get(registry);
+  if (known?.of.every((value, i) => value === of[i])) return known.owner;
+  const build = (partner?.fixed ? stageBuild : currentBuild)(spec?.config), project = must(build.projects.find(own => own.id === id), id), out = leftOut(build, project);
+  const owner: Owner = { build, project, parts: [...registry].filter(([key, { smartObject }]) => !smartObject && !isLeftOut(out, key)) };
+  owners.set(registry, { of, owner });
+  return owner;
+}
 export function chosenParts(build: Build, project: BuildProject): string[] {
   const out = leftOut(build, project);
   return [...selectedOccurrenceIds(project.matrix, project.config)].filter(part => !out.has(occurrenceRegistryKey(part)));
 }
-export const generatorContext = ({ size }: Build, { ds, view }: BuildProject): GeneratorContext => ({ dataset: ds, matrix: MATRIX_STATE.MAT, config: view, cfgSize: size });
 export function drawnParts(choice: BuildConfig, assets: readonly { id: string; asset: Pick<SceneAsset, 'project' | 'library' | 'parts'> }[] = []): Map<string, Set<string>> {
   const drawn = new Map<string, Set<string>>(), add = (from: string, part: string) => { drawn.set(from, (drawn.get(from) ?? new Set<string>()).add(part)); };
   for (const build of partners.some(({ fixed }) => fixed) ? [currentBuild(choice), stageBuild(choice)] : [currentBuild(choice)]) for (const project of build.projects) {

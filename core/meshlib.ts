@@ -95,6 +95,12 @@ export function geometryBox(geometry: THREE.BufferGeometry): THREE.Box3 | null {
   return geometry.boundingBox;
 }
 
+export function putBack({ position, quaternion, userData }: THREE.Mesh): void {
+  const { seat, drivenRotation, baseQuat } = userData, turn = drivenRotation?.made ?? baseQuat;
+  if (seat) position.copy(seat);
+  if (turn) quaternion.copy(turn);
+  userData.spun = false;
+}
 export function initSpin(m: THREE.Mesh) {
   m.userData.baseQuat = m.quaternion.clone();
   const box = geometryBox(m.geometry);

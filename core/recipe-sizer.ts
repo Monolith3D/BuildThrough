@@ -60,7 +60,7 @@ function draw(scene: SizedScene, registry: BuildProject['registry']): Drawing {
 
 export const recipeSizer: Sizer<SizeRecipe> = {
   surface: 'builder.parametric-scene', file: 'size_recipe.json', onPages: true, problems: sizeRecipeProblems,
-  at(recipe, { config, registry }, size) {
+  at(recipe, { build: { size }, project: { config, registry } }) {
     const scene = sizedScene(recipe, config, size);
     return scene && {
       key: scene.reference ? '' : JSON.stringify([scene.family, scene.size]), outline: scene.bounds,

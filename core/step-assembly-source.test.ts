@@ -285,10 +285,8 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
 
     // 1b. Generated adapter snapshot isolation: mutating cfgSize, MATRIX_STATE.MAT, and PROJECT_STATE.DS after capture preserves the captured 250x250 generated build.
     const { registerGeneratedStepAdapter } = await import('./step-assembly/adapters/index.js');
-    registerGeneratedStepAdapter('frame', () => ({
+    registerGeneratedStepAdapter('frame', {
       id: 'frame',
-      available: () => true,
-      size: () => ({ x: 250, y: 250 }),
       async manifest(ctx) {
         const x = Number(ctx.cfgSize?.build_x ?? 250);
         const y = Number(ctx.cfgSize?.build_y ?? 250);
@@ -300,7 +298,7 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
           hidden: [],
         };
       },
-    }));
+    });
     const genMatrix: MatrixDocument = {
       schema: 2,
       axes: [{ id: 'mode', label: 'Mode', values: [{ code: 'A', label: 'A', default: true }] }],

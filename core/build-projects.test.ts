@@ -10,7 +10,7 @@ const { setModel, MODEL_STATE } = await import('./state-model.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { setProject } = await import('./state-project.js');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { chosenParts, combinedMatrix, currentBuild, drawnParts, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
+const { chosenParts, combinedMatrix, currentBuild, drawnParts, ownerOf, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
 const { loadPartners } = await import('./boot.js');
 const { setPairs } = await import('./project-selector.js');
 const { registerSceneGenerator } = await import('./project-plugins.js');
@@ -73,6 +73,24 @@ test('the parts a choice draws are known before anything is loaded, with those t
   assert.equal(MODEL_STATE.registry.size, 0);
   setGuide('GUIDE', null);
   setModel('MANIFEST', null);
+});
+
+test('the owner of a drawn thing answers for the build as it is now, a project beside a fixed one for its own', () => {
+  const parts = (...ids: string[]) => ({ all: { parts: ids.map(occId => ({ occId })) } }), entry = (id: string): [string, never] => ['occ|' + id, { meshes: [], occId: id } as never];
+  const lamp = tree('colour', ['R', 'G'], [], { dimensions: [width], rows: [{ id: 'red', name: 'red', section: 'all', cells: { colour: { R: 'need' } }, occurrences: ['bulb'] }, { id: 'all', name: 'all', section: 'all', cells: {}, occurrences: ['stem', 'stand'] }] });
+  openProject('lamp', lamp);
+  setModel('registry', new Map([entry('bulb'), entry('stem'), entry('stand')]));
+  setModel('MANIFEST', parts('bulb', 'stem', 'stand'));
+  setPairs([{ projects: ['base', 'lamp'], rows: [{ target: { project: 'lamp', occurrences: ['stand'] }, cells: { pair: { both: 'out' } } }] }]);
+  setPartners([loadedProject('base', { matrix: tree('kind', ['K']), fixed: { config: { kind: 'K' }, size: { width: 300 } }, registry: new Map([entry('plate')]) })]);
+  const says = (colour: string, size: number, id = 'lamp') => { setConfiguration('treeCfg', { colour }); setConfiguration('cfgSize', { width: size }); const { build, project, parts: own } = ownerOf(id); return [project.config, build.size.width, own.map(([key]) => key.slice(4)).join(' ')]; };
+  assert.deepEqual([says('R', 150), says('R', 200), says('G', 200)], [[{ colour: 'R' }, 150, 'bulb stem stand'], [{ colour: 'R' }, 200, 'bulb stem stand'], [{ colour: 'G' }, 200, 'stem stand']]);
+  assert.deepEqual(says('G', 200, 'base'), [{ kind: 'K' }, 300, 'plate']);
+  assert.equal(ownerOf('lamp'), ownerOf('lamp'), 'and works it out once');
+  setPartners([]);
+  setPairs([]);
+  setModel('MANIFEST', null);
+  setModel('registry', new Map());
 });
 
 test('a partner with a fixed build stands on the stage only, at its own size', () => {

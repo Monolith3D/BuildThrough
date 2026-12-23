@@ -12,6 +12,7 @@ import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
 import { at, must } from '../checked.js';
 import { currentBuild, guideOf, type BuildProject } from '../build-projects.js';
+import type { PluginContext } from '../project-plugins.js';
 import { resolveBuildConfig } from '../build-lanes.js';
 import { selectedMatrixRows } from '../matrix-selection-domain.js';
 import { hiddenParts, type ConfigureHidden } from '../configure-hidden.js';
@@ -51,7 +52,7 @@ export interface StepAssemblyContext {
   readonly adapter: StepAdapter;
   readonly config: Readonly<Record<string, unknown>>;
   readonly cfgSize: Readonly<Record<string, number>> | null;
-  readonly projects: readonly string[];
+  readonly of: PluginContext;
   readonly build: ResolvedStepBuild | null;
   readonly hidden: ConfigureHidden;
   readonly unlisted?: ReadonlySet<string>;
@@ -303,7 +304,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   const local = localPage(), params = urlParams(), asked = params.get(LOCAL_SOURCE_PARAM), page = pageUrl();
   const askedVersion = local ? (params.get(LOCAL_RECIPE_VERSION_PARAM) || '').trim() : '', fileName = options.fileName || stepDownloadFileName();
   const sourceUrl = (url: string): string | null => stepSourceUrl(url, local, asked, page);
-  const build = currentBuild(), { projects } = build, ids = Object.freeze(projects.map(({ id }) => id)), cfgSize = Object.freeze({ ...build.size });
+  const build = currentBuild(), { projects } = build, cfgSize = Object.freeze({ ...build.size });
   const contextOf = (project: BuildProject): StepAssemblyContext | null => {
     const { id, ds, matrix, guide, partNames, bom } = project, adapter = stepAdapterFor(id, ds);
     if (!ds?.base || !matrix || !adapter) return null;
@@ -312,7 +313,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
     const names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => itemDisplayName('', String((occId && bomItemInSource(occId, bom)?.row.name) || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), partNames);
     for (const { occId, comp } of parts) if (occId && !names.has(occId)) names.set(occId, nameOf(comp, occId));
     return Object.freeze({
-      project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, projects: ids,
+      project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, of: Object.freeze({ build, project }),
       build: Object.freeze({ config: Object.freeze({ ...config }), rows: Object.freeze(rows) }), hidden: Object.freeze(hidden),
       unlisted: new Set(parts.map(part => part.occId).filter(occId => !bomLists(occId, bom))), parts: Object.freeze([...parts]), guide, smartObjects: project.smartObjects, groupNames: partNames?.groups ? Object.freeze({ ...partNames.groups }) : undefined,
       recipeVersion: askedVersion || ds.recipeVersion || undefined, sourceUrl, nameOf: (comp: string, occId?: string) => (occId ? names.get(occId) : undefined) ?? nameOf(comp, occId),
