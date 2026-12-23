@@ -437,10 +437,6 @@ test('thumbnail framing keeps camera direction and rejects blank foreground capt
     setModel('cells', priorCells);
     setProject('projKey', priorProjKey);
     setSettings('BUILDER_SETTINGS', priorSettings);
-    if (ST._environmentTintTimer) {
-      clearTimeout(ST._environmentTintTimer);
-      ST._environmentTintTimer = null;
-    }
     ST.L = priorL;
     ST.keyLight = priorKeyLight;
     ST.fillLight = priorFillLight;

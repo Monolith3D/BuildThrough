@@ -60,7 +60,7 @@ import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stageEndReducedMotion, playMoreOpen, setPlayMore, togglePlayMore } from './app-island.js';
 import { updateMoveHighlight } from './app-highlight.js';
 import { clearManualJobs, stopPlay, playToggle, playAllToggle, previewPrev, previewNext } from './app-playback.js';
-import { go, keepStage, playGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
+import { go, keepStage, playGroup, exitGroupPreview } from './app-stage-nav.js';
 
 type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
 type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'builderPreview';
@@ -306,7 +306,7 @@ export const readerSurfaces = createReaderSurfaces({
 
 export const enterBuilder = () => { readerSurfaces.enterBuilder(); };
 export const exitBuilder = () => { readerSurfaces.exitBuilder(); };
-export const histBack = () => readerSurfaces.histBack();
+const histBack = () => readerSurfaces.histBack();
 const applyMatrixBuild = () => readerSurfaces.applyMatrixBuild();
 const curDepth = () => readerSurfaces.curDepth();
 const histReplace = (view: RoutedView, depth?: number) => { readerSurfaces.histReplace(view, depth); };
@@ -542,7 +542,7 @@ function wireControls() {
     };
     ([
       ['builder.play.toggle', playToggle], ['builder.play.all-toggle', playAllToggle], ['builder.step.prev', previewPrev], ['builder.step.next', previewNext],
-      ['builder.preview.exit', exitPreview], ['builder.repeat.toggle', () => togglePlayerFlag('repeatAll', 'repeatAll')],
+      ['builder.preview.exit', histBack], ['builder.repeat.toggle', () => togglePlayerFlag('repeatAll', 'repeatAll')],
       ['builder.animation.toggle', () => togglePlayerFlag('animOn', 'animTgl')],
       ['builder.substeps.toggle', () => {
         togglePlayerFlag('substepsOn', 'substepTgl');

@@ -6,7 +6,7 @@ import { projectLease } from '../core/state-project.js';
 import { createThumbCaptureTarget, type ThumbCaptureTarget } from '../core/thumb-target.js';
 import { effectiveMatrixMm } from '../core/placement.js';
 import { configureIso } from '../core/camera-fit.js';
-import { setPartHighlight } from '../core/appearance.js';
+import { applyEnvironment, setPartHighlight } from '../core/appearance.js';
 import { meshOpacity, occurrenceRegistryKey } from '../core/util.js';
 import { builderPixelRatio } from '../core/scene.js';
 import { bomItemLinks, configuredBom, type BomItem } from '../core/bom.js';
@@ -208,6 +208,7 @@ function syncRig(r: PreviewRig): void {
     light.color.copy(source.color);
     light.intensity = source.intensity * PREVIEW_LIGHT[name];
   });
+  applyEnvironment();
   r.scene.environment = ST.scene.environment;
   r.scene.environmentIntensity = ST.scene.environmentIntensity * PREVIEW_ENVIRONMENT;
   _environment.copy(r.camera.quaternion);

@@ -260,22 +260,26 @@ test('configured BOM through a schema-2 document',()=>{
   // A LINE WITH NO QUANTITY CARRIES THE PAGE'S NOTE. The sheet has no notes column, so one is added,
   // last, only while such a line exists. A resolved belt keeps its numeric quantity and names its unit.
   const reason='Belt length unavailable: the sizing data for this build did not load.';
-  setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
-    {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{size:['large']}}
-  ]}}});
-  let answer: SupplyAnswer={unavailable:reason};
+  let answer: SupplyAnswer={};
   registerSupplyQuantity('beltLength',()=>answer);
+  const measured=(next: SupplyAnswer)=>{
+    answer=next;
+    setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
+      {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{size:['large']}}
+    ]}}});
+  };
+  measured({unavailable:reason});
   try{
   assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Note\r\n'
     +'NEMA17 S45R,1,Parts,,,,\r\n'
     +'"GT2 belt, 9/10 mm",,self-sourced,,,,'+reason+' 3 m for a 250 mm bed.',
     'the belt line says why its length is blank, in the same words as the page');
-  answer={quantity:4};
+  measured({quantity:4});
   assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Unit\r\n'
     +'NEMA17 S45R,1,Parts,,,,\r\n'
     +'"GT2 belt, 9/10 mm",4,self-sourced,,,,m',
     'a resolved length has its unit, and the piece row has no amount unit');
-  answer={quantity:3.5};
+  measured({quantity:3.5});
   assert.match(bomCsv(),/"GT2 belt, 9\/10 mm",3\.5,self-sourced,,,,m$/,'fractional lengths stay numeric');
   setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
     {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength'},

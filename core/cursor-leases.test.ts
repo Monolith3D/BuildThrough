@@ -25,24 +25,22 @@ function shipped(file: string, name: string): string {
   return found.getText(parsed);
 }
 
-interface Cache { thumbs: Record<string, string>; running: boolean; complete: boolean; error: string; onUpdate: null }
+interface Cache { thumbs: Record<string, string>; running: boolean; complete: boolean; error: string; onCover: (stage: string) => void }
 
 test('the incremental stage covers stop and give the live step back when the project changes', async () => {
   for (const replaceAt of ['never', 'start', 'between'] as const) {
     setProject('DS', datasetRow({ seq: 'one' }));
-    const calls: string[] = [], waits: (() => void)[] = [];
-    const cache: Cache = { thumbs: {}, running: true, complete: false, error: '', onUpdate: null };
-    const cursor = { cur: 7 };
+    const calls: string[] = [], shown: string[] = [], waits: (() => void)[] = [];
+    const cache: Cache = { thumbs: {}, running: true, complete: false, error: '', onCover: stage => { shown.push(stage); } };
     const capture = runInNewContext('(' + shipped('./consumer-thumbs.js', 'captureIncrementally') + ')', {
       projectLease, Error, String, console, setTimeout,
       ST: { _thumbCache: cache },
       SURFACES_STATE: { builderOn: true, builderPreview: false, configOn: false },
-      CURSOR_STATE: cursor,
       nextTask: () => new Promise<void>(resolve => { waits.push(resolve); }),
       beginCapture: () => { calls.push('begin'); return { sCur: 3 }; },
       stageJobs: () => [{ g: 'a' }, { g: 'b' }],
       captureJob: (_session: unknown, job: { g: string }) => { calls.push('capture:' + job.g); return job.g + '.jpg'; },
-      endCapture: (_session: unknown, step: number) => { calls.push('end:' + step); },
+      endCapture: (_session: unknown, movedOn = false) => { calls.push(movedOn ? 'end, moved on' : 'end'); },
       storeCovers: () => { calls.push('kept'); },
     }) as (cache: Cache) => Promise<void>;
     const done = capture(cache);
@@ -53,11 +51,12 @@ test('the incremental stage covers stop and give the live step back when the pro
     await release(); await release();
     await done;
     const expected = {
-      never: ['begin', 'capture:a', 'capture:b', 'kept', 'end:3'],
+      never: ['begin', 'capture:a', 'capture:b', 'kept', 'end'],
       start: [],
-      between: ['begin', 'capture:a', 'end:7'],
+      between: ['begin', 'capture:a', 'end, moved on'],
     }[replaceAt];
     assert.deepEqual(calls, expected, 'project replaced: ' + replaceAt);
+    assert.deepEqual(shown, expected.filter(call => call.startsWith('capture:')).map(call => call.slice(8)), 'each cover is shown as soon as it is made');
     assert.equal(cache.running, false, 'the capture never stays marked running');
     assert.equal(cache.complete, replaceAt === 'never');
   }

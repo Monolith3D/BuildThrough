@@ -14,7 +14,7 @@ import { syncFaceHighlights } from '../core/face-highlights.js';
 import { resolveDescription } from '../core/description-variables.js';
 import { clamp } from '../core/util.js';
 import { markSceneForeign } from '../core/scene-epoch.js';
-import { $, setDocTitle, exitSurface, enterSurface, builderPreviewModeKey, readerSurfaces, enterBuilder, exitBuilder, histBack } from './app.js';
+import { $, setDocTitle, exitSurface, enterSurface, builderPreviewModeKey, readerSurfaces, enterBuilder, exitBuilder } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { clearStageEndBlock, syncTransportEnd, setPlayMore } from './app-island.js';
 import { trackerEnsureBom, syncStageTracker } from './app-tracker.js';
@@ -214,8 +214,4 @@ export function exitGroupPreview(): void {
   setPlayMore(false, false);
   exitSurface('builder-preview');
   enterBuilder();
-}
-export function exitPreview(): boolean {
-  if (SURFACES_STATE.builderPreview) exitGroupPreview();
-  return histBack();
 }

@@ -94,8 +94,6 @@ interface BuilderState {
   _builderCommandsReady: boolean;
   _camSig: string;
   _dlBusy: boolean;
-  _environmentPendingTintKey: null | string;
-  _environmentTintTimer: null | TimerId;
   _frameRequest: number;
   _frameWatchdog: number;
   _guideLoadPending: boolean;

@@ -44,7 +44,7 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   const { ST } = await import(base + 'core/state.js') as typeof import('../../core/state.ts');
   const { SETTINGS_STATE } = await import(base + 'core/state-settings.js') as typeof import('../../core/state-settings.ts');
   const { initScene } = await import(base + 'core/scene.js') as typeof import('../../core/scene.ts');
-  const { applyEnvironmentTint, applyLight, loadBuilderEnvironment, loadLook, setupLight } = await import(base + 'core/appearance.js') as typeof import('../../core/appearance.ts');
+  const { applyLight, loadBuilderEnvironment, loadLook, setupLight } = await import(base + 'core/appearance.js') as typeof import('../../core/appearance.ts');
   const { materialSigFromName } = await import(base + 'core/material-identity.js') as typeof import('../../core/material-identity.ts');
   const { configureIso, useCam } = await import(base + 'core/camera-fit.js') as typeof import('../../core/camera-fit.ts');
   const { fitTo } = await import(base + 'core/consumer-fit.js') as typeof import('../../core/consumer-fit.ts');
@@ -61,7 +61,6 @@ export async function captureModelCard(base: string, modelUrl: string, dirVec: r
   ST.pivot.rotation.x = 0;
   await loadLook();
   await loadBuilderEnvironment();
-  applyEnvironmentTint(true);
 
   const gltf = await new GLTFLoader().loadAsync(modelUrl);
   const refs = SETTINGS_STATE.MATERIAL_REFERENCE_DOC?.mats ?? {};
