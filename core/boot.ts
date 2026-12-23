@@ -45,7 +45,6 @@ interface BootLoader {
 }
 interface BootHooks {
   loadProjectData: () => Promise<void>;
-  fitAll: () => void;
   loadGuide: () => Promise<void>;
 }
 type DocumentValidator = (document: unknown) => string[];
@@ -255,7 +254,6 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   await loadLook({ requireMaterialReferences: true });
   owned();
   applyMaterials();
-  hooks.fitAll();
   setupLight();
   await hooks.loadGuide();
 }

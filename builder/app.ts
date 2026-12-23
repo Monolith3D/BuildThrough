@@ -743,7 +743,7 @@ loadDataset(loader, {
       }),
     ]);
   },
-  loadGuide, fitAll,
+  loadGuide,
 }).then(async () => {
   if (pages().length && (readBuilderRoute(location).view !== 'config' || !readerSurfaces.hasProjectConfig())) go(CURSOR_STATE.cur);
   await applyInitialRoute();
