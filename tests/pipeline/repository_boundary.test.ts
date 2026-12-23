@@ -1,6 +1,5 @@
 // Repository boundary gate: the generic working-text patterns, variants data
-// fields, the private term list an installation keeps outside the repository,
-// the reviewed allowlist, and the baseline ratchet.
+// fields, and the private term list an installation keeps outside the repository.
 //
 // Every fixture that a boundary pattern would match is assembled from pieces,
 // so this file passes the scan it tests. The private term list is a synthetic
@@ -11,8 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
-import * as policy from '../../scripts/check_repository.ts';
-import type { BoundaryAllowEntry, BoundaryHit } from '../../scripts/check_repository.ts';
+import * as repository from '../../scripts/check_repository.ts';
+import * as policy from '../../scripts/repository_rules.ts';
+import type { BoundaryHit } from '../../scripts/repository_rules.ts';
 import * as terms from '../../pipeline/private_terms.ts';
 import { internalTextLeaks } from '../../pipeline/builder_deploy_policy.ts';
 
@@ -48,10 +48,6 @@ function reasons(hits: readonly BoundaryHit[]): string[] {
 
 function contentReasons(text: string, relative = 'docs/notes.md'): string[] {
   return reasons(policy.boundaryContentHits(relative, text));
-}
-
-function contentHit(relative: string, reason: string, line = 1): BoundaryHit {
-  return { path: relative, line, reason, match: 'x', kind: 'content' };
 }
 
 test('the synthetic private term list parses into its rules', () => {
@@ -108,7 +104,7 @@ test('a configured private term list is read from the environment or the checkou
     delete process.env[terms.PRIVATE_TERMS_ENV];
     const repo = path.join(dir, 'repo');
     fs.mkdirSync(repo);
-    const git = (...args: string[]): void => { assert.equal(spawnSync(policy.gitExecutable(), args, { cwd: repo, windowsHide: true }).status, 0, args.join(' ')); };
+    const git = (...args: string[]): void => { assert.equal(spawnSync(repository.gitExecutable(), args, { cwd: repo, windowsHide: true }).status, 0, args.join(' ')); };
     git('init', '--quiet');
     assert.equal(terms.privateTermsFile(repo), null, 'nothing configured');
     git('config', terms.PRIVATE_TERMS_GIT_KEY, file);
@@ -123,9 +119,8 @@ test('a configured private term list is read from the environment or the checkou
     assert.deepEqual(noArrays.problems, []);
     assert.equal(SYNTHETIC.paths.find(([r]) => r === 'synthetic lease')?.[1]([]), false);
     terms.pinPrivateTerms(bad);
-    const { verdict } = policy.boundaryTreeScan(repo);
-    assert.equal(verdict.ok, false, 'an unusable list fails the scan');
-    assert.ok(verdict.problems.some(problem => problem.includes('private term list unusable')), verdict.problems.join('\n'));
+    const { problems } = repository.treeProblems(repo);
+    assert.ok(problems.some(problem => problem.includes('private term list unusable')), problems.join('\n'));
   } finally {
     if (saved === undefined) delete process.env[terms.PRIVATE_TERMS_ENV];
     else process.env[terms.PRIVATE_TERMS_ENV] = saved;
@@ -178,13 +173,6 @@ test('a match inside an earlier pattern counts once, with its line and text', ()
   assert.deepEqual([hits[0]?.reason, hits[0]?.line, hits[0]?.match], ['maintainer wording', 3, j(MAINT, ' ', RUL)]);
 });
 
-test('the boundary configuration files are not content-scanned', () => {
-  const text = j('per ', MAINT, ' ', RUL);
-  assert.deepEqual(policy.boundaryContentHits(policy.BOUNDARY_ALLOWLIST_PATH, text), []);
-  assert.deepEqual(policy.boundaryContentHits(policy.BOUNDARY_BASELINE_PATH, text), []);
-  assert.equal(policy.boundaryContentHits('scripts/other.json', text).length, 1);
-});
-
 test('variants data keys are flagged wherever they occur, with their lines', () => {
   const document = { steps: [{ id: 's1', stepWhy: '' }, { id: 's2', nested: { stepWhy: 'because' } }], receipt: {} };
   const text = JSON.stringify(document, null, 2);
@@ -209,77 +197,9 @@ test('an internal workflow string counts only when it says something', () => {
   }
 });
 
-test('an allowlist entry allows its exact span in matching files, and a stale one is reported', () => {
-  const allowlist: BoundaryAllowEntry[] = [
-    { reason: 'quoted on purpose', glob: 'docs/*.md', span: j('his ', RUL, ' stands') },
-    { reason: 'matches nothing', glob: 'docs/*.md', span: 'absent text' },
-  ];
-  const text = j('As written, his ', RUL, ' stands. Then his ', RUL, ' changed.');
-  const used = new Set<number>();
-  const hits = policy.boundaryContentHits('docs/notes.md', text, allowlist, used);
-  assert.equal(hits.length, 1, 'only the occurrence outside the span is left');
-  assert.deepEqual([...used], [0]);
-  const stale = policy.staleAllowlistHits(allowlist, used);
-  assert.deepEqual(stale.map(hit => [hit.kind, hit.reason, hit.path]),
-    [['config', 'stale boundary allowlist entry', policy.BOUNDARY_ALLOWLIST_PATH]]);
-  assert.equal(policy.boundaryContentHits('core/notes.ts', text, allowlist).length, 2, 'the glob limits the entry');
-  assert.ok(!policy.evaluateBoundary(stale, {}).ok, 'a stale entry fails the check');
-});
-
-test('allowlist and baseline files are validated', () => {
-  assert.deepEqual(policy.parseBoundaryAllowlist(null), [[], []]);
-  const [entries, problems] = policy.parseBoundaryAllowlist(JSON.stringify([
-    { reason: 'r', glob: 'g', span: 's' }, { reason: '', glob: 'g', span: 's' }, 'loose',
-  ]));
-  assert.equal(entries.length, 1);
-  assert.equal(problems.length, 2);
-  assert.equal(policy.parseBoundaryAllowlist('{').at(1)?.length, 1);
-  assert.deepEqual(policy.parseBoundaryBaseline(null), [null, []]);
-  const [baseline, baselineProblems] = policy.parseBoundaryBaseline(JSON.stringify({ 'a.ts\tr': 2, 'no tab': 1, 'b.ts\tr': -1 }));
-  assert.deepEqual(baseline, { 'a.ts\tr': 2 });
-  assert.equal(baselineProblems.length, 2);
-});
-
-test('the baseline ratchet holds counts, fails growth and new pairs, and never covers a path hit', () => {
-  const two = [contentHit('core/a.ts', 'dated lane', 1), contentHit('core/a.ts', 'dated lane', 9)];
-  const key = 'core/a.ts\tdated lane';
-  assert.deepEqual(policy.boundaryBaselineCounts(two), { [key]: 2 });
-
-  const equal = policy.evaluateBoundary(two, { [key]: 2 });
-  assert.deepEqual([equal.ok, equal.strict, equal.exceeded], [true, false, []]);
-  assert.match(equal.summary ?? '', /2 hit\(s\) remain in 1 file/);
-
-  const grown = policy.evaluateBoundary(two, { [key]: 1 });
-  assert.equal(grown.ok, false);
-  assert.deepEqual(grown.exceeded, [{ path: 'core/a.ts', reason: 'dated lane', count: 2, baseline: 1 }]);
-
-  const shrunk = policy.evaluateBoundary(two, { [key]: 3 });
-  assert.equal(shrunk.ok, true);
-  assert.match(shrunk.summary ?? '', /1 pair\(s\) now below baseline/);
-
-  const fresh = policy.evaluateBoundary([...two, contentHit('core/b.ts', 'dated lane')], { [key]: 2 });
-  assert.equal(fresh.ok, false);
-  assert.deepEqual(fresh.exceeded.map(row => row.path), ['core/b.ts']);
-
-  terms.pinPrivateTerms(SYNTHETIC);
-  const pathHit = policy.boundaryPathHits('inbox/app.ts');
-  assert.deepEqual(policy.boundaryBaselineCounts(pathHit), {}, 'path hits are never written to the baseline');
-  const denied = policy.evaluateBoundary(pathHit, { 'inbox/app.ts\tsynthetic inbox path': 5 });
-  assert.equal(denied.ok, false);
-  assert.ok(denied.problems.some(problem => problem.includes('synthetic inbox path: inbox/app.ts')));
-});
-
-test('without a baseline every hit fails', () => {
-  const strict = policy.evaluateBoundary([contentHit('core/a.ts', 'dated lane')], null);
-  assert.deepEqual([strict.ok, strict.strict, strict.summary], [false, true, null]);
-  assert.equal(strict.exceeded.length, 1);
-  const clean = policy.evaluateBoundary([], null);
-  assert.deepEqual([clean.ok, clean.strict], [true, true]);
-});
-
 function gitRepo(prefix: string): { root: string; git: (...args: string[]) => void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const executable = policy.gitExecutable();
+  const executable = repository.gitExecutable();
   const git = (...args: string[]): void => {
     const result = spawnSync(executable, args, { cwd: root, windowsHide: true });
     assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr.toString('utf8')}`);
@@ -294,7 +214,9 @@ function write(root: string, relative: string, text: string): void {
   fs.writeFileSync(target, text, 'utf8');
 }
 
-test('the staged scan reads index blobs and the staged baseline', () => {
+const boundary = (problems: readonly string[]): string[] => problems.filter(problem => problem.startsWith('repository boundary: '));
+
+test('the staged scan reads index blobs, and every path of the index', () => {
   terms.pinPrivateTerms(SYNTHETIC);
   const { root, git } = gitRepo('builder-boundary-staged-');
   try {
@@ -302,28 +224,15 @@ test('the staged scan reads index blobs and the staged baseline', () => {
     write(root, 'inbox/app.ts', 'export {};\n');
     git('add', 'docs/notes.md', 'inbox/app.ts');
     write(root, 'docs/notes.md', 'clean in the worktree only\n');
-
-    const strict = policy.boundaryStagedScan(root).verdict;
-    assert.equal(strict.strict, true);
-    assert.deepEqual(strict.exceeded.map(row => [row.path, row.reason]), [['docs/notes.md', 'maintainer wording']]);
-    assert.ok(strict.problems.some(problem => problem.includes('synthetic inbox path: inbox/app.ts')));
-
-    write(root, policy.BOUNDARY_BASELINE_PATH, policy.boundaryBaselineText({ 'docs/notes.md\tmaintainer wording': 1 }));
-    git('add', policy.BOUNDARY_BASELINE_PATH);
-    const ratcheted = policy.boundaryStagedScan(root).verdict;
-    assert.equal(ratcheted.strict, false);
-    assert.deepEqual(ratcheted.exceeded, []);
-    assert.equal(ratcheted.ok, false, 'the path hit still fails');
-
-    const [problems, , verdict] = policy.stagedProblems(root);
-    assert.ok(problems.some(problem => problem.includes('synthetic inbox path: inbox/app.ts')));
-    assert.equal(verdict?.strict, false);
+    assert.deepEqual(boundary(repository.stagedProblems(root).problems), [
+      `repository boundary: maintainer wording in docs/notes.md:1: "${j(MAINT, ' ', RUL)}"`, 'repository boundary: synthetic inbox path: inbox/app.ts',
+    ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('the worktree scan covers tracked and untracked files but not ignored ones, and --json prints the verdict', () => {
+test('the worktree scan covers tracked and untracked files but not ignored ones', () => {
   terms.pinPrivateTerms(SYNTHETIC);
   const { root, git } = gitRepo('builder-boundary-tree-');
   try {
@@ -333,29 +242,11 @@ test('the worktree scan covers tracked and untracked files but not ignored ones,
     write(root, 'core/untracked.ts', j('// ', 'agent', 'ic notes\n'));
     write(root, 'ignored/notes.md', j('his ', RUL, '\n'));
     write(root, 'variants/_sequence/demo.json', JSON.stringify({ steps: [{ internalWorkflow: 'say more' }] }));
-
-    const { verdict, counts } = policy.boundaryTreeScan(root);
-    assert.deepEqual(counts, {
-      'core/tracked.ts\tsynthetic account': 1,
-      'core/untracked.ts\tagent process wording': 1,
-      'variants/_sequence/demo.json\tdata internal workflow text': 1,
-    });
-    assert.equal(verdict.strict, true);
-
-    write(root, policy.BOUNDARY_BASELINE_PATH, policy.boundaryBaselineText(counts));
-    const lines: string[] = [];
-    const log = console.log;
-    console.log = (...args: unknown[]): void => { lines.push(args.map(String).join(' ')); };
-    let code: number;
-    try {
-      code = policy.main(['--boundary', '--json'], root);
-    } finally {
-      console.log = log;
-    }
-    assert.equal(code, 0, lines.join('\n'));
-    const printed = JSON.parse(lines.join('\n')) as { hits: unknown[]; strict: boolean; exceeded: unknown[]; ok: boolean };
-    assert.deepEqual([printed.hits.length, printed.strict, printed.exceeded, printed.ok], [3, false, [], true]);
-    assert.deepEqual(Object.keys(printed.hits[0] as object).sort(), ['line', 'match', 'path', 'reason']);
+    assert.deepEqual(boundary(repository.treeProblems(root).problems), [
+      `repository boundary: ${j('agent', ' process')} wording in core/untracked.ts:1: "${j('agent', 'ic')}"`,
+      'repository boundary: data internal workflow text in variants/_sequence/demo.json:1: "say more"',
+      'repository boundary: synthetic account in core/tracked.ts:1: "zorblax"',
+    ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

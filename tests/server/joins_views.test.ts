@@ -329,7 +329,7 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   await add({ id: 'fit_rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await add({ id: 'fit_top', chapter: 'Fit', base: { result: 'fit_rear' }, inputs: [{ result: 'top', how: { kind: 'place', dir: '+z', distance: 60 } }] });
   const { pages, page, compiled } = await compile();
-  const { boundaryDataHits } = await import('../../scripts/check_repository.ts');
+  const { boundaryDataHits } = await import('../../scripts/repository_rules.ts');
   assert.deepEqual(boundaryDataHits('variants/_sequence/enclosure.json', fs.readFileSync(compiled['sequence'], 'utf8')), [], 'no authoring note in the compiled guide');
   // The gizmo's own quaternion and the face the unit rests on. Other work after it carries that camera on.
   assert.deepEqual([page('prep_rear').view(), page('prep_rear').page.rests, page('prep_rear').page.keyed], [{ r: g.gizmoView(SIDE) }, SIDE_GROUND, true]);

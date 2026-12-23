@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+import { BUILTIN_NAMES, FIXTURE_EXTRUSION, LEGACY_MODULE_RE } from './scripts/repository_rules.ts';
 
 const ROOT = resolve(import.meta.dirname);
 const BROWSER = [
@@ -61,20 +62,7 @@ function namesSource(node, scope, depth = 0) {
 // support file belongs to the tests wherever it sits. A root file such as serve.ts is an entry point: it may import any
 // area, and no area may import it.
 const BOUNDARIES = JSON.parse(readFileSync(resolve(ROOT, 'scripts/boundaries.json'), 'utf8'));
-const LEGACY_PROJECT_MODULES = JSON.parse(readFileSync(resolve(ROOT, 'scripts/legacy_project_modules.json'), 'utf8'));
-const LEGACY_MODULE_PATH_RE = /^(?:core|builder|pipeline|server|scripts)\/(?:.+\/)?(?:(?:.*[_-])?(?:gantry|printer|xy_belt|z_belt)|frame[-_](?:model|build|config|context|geometry|hardware|placement|scene)|legacy[-_]project[-_]plugin)/i;
-const QUARANTINED_MODULES = new Set(LEGACY_PROJECT_MODULES.quarantined);
-const QUARANTINED_IMPORTERS = Object.fromEntries(
-  Object.entries(LEGACY_PROJECT_MODULES.importers).map(([file, targets]) => [file, new Set(targets)]),
-);
 const areaOf = file => /\.(test|support)\.[cm]?[jt]s$/.test(file) ? 'tests' : file.includes('/') ? file.split('/')[0] : 'the root';
-const resolveLegacyTarget = rawTarget => {
-  if (rawTarget.endsWith('.js')) return `${rawTarget.slice(0, -3)}.ts`;
-  if (rawTarget.endsWith('.mjs')) return `${rawTarget.slice(0, -4)}.mts`;
-  if (QUARANTINED_MODULES.has(`${rawTarget}.ts`)) return `${rawTarget}.ts`;
-  if (QUARANTINED_MODULES.has(`${rawTarget}/index.ts`)) return `${rawTarget}/index.ts`;
-  return rawTarget;
-};
 // The projects shared code must not name, from the term file named in BUILDER_PROJECT_NAMES (empty when unset), so
 // the rule still knows them when a project's data lives outside the repository: a string that is an id or holds one as
 // a path segment (variants/projects/<id>/, #<id>, <id>.json), or that holds a project's name, with a space or an
@@ -85,20 +73,8 @@ const PROJECT_NAMES = PROJECT_NAMES_FILE
   ? JSON.parse(readFileSync(resolve(ROOT, PROJECT_NAMES_FILE), 'utf8'))
   : { ids: [], names: [], terms: [] };
 const literally = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ _-]/g, '[ _-]');
-const joinTerm = (a, b) => a + b;
-const BUILTIN_NEUTRAL_TERMS = [
-  joinTerm('Vo', 'ron'), joinTerm('Tri', 'dent'), joinTerm('L', 'DO'), joinTerm('Mi', 'sumi'),
-  joinTerm('HF', 'SB5'), joinTerm('HF', 'S5'), joinTerm('HF', 'S3'), joinTerm('HB', 'LTSB5'), joinTerm('HB', 'LTDB5'),
-  joinTerm('Open', 'Builds'), joinTerm('Gates ', 'Belt'), joinTerm('MG', 'N9'), joinTerm('MG', 'N12'),
-  joinTerm('EPX ', '86FR'), joinTerm('Carbon ', 'M2'), joinTerm('Chamber ', 'Heaters'),
-  joinTerm('Monolith ', 'Gantry'), joinTerm('Monolith ', 'Zero'), joinTerm('Cloaked', 'Wayne'),
-  joinTerm('Isolation ', 'Foot'), joinTerm('Vibration Isolation ', 'Feet'),
-  joinTerm('Mesh ', 'Skirts'), joinTerm('Perforated Mesh ', 'Skirts'),
-  joinTerm('Motorized Belt ', 'Tensioner'), joinTerm('v2-', 'base'), joinTerm('vt-', 'base'),
-  joinTerm('Monolith ', 'Panels'), joinTerm('Monolith ', 'Frame'),
-];
-const LEGACY_EXTRUSION_RE = new RegExp(`(?<![A-Za-z])${joinTerm('HF', 'SB5')}(?![A-Za-z])`, 'gi');
-const BUILTIN_TERM_PARTS = BUILTIN_NEUTRAL_TERMS.map(term => `(?<![A-Za-z])${literally(term)}(?![A-Za-z])`);
+const LEGACY_EXTRUSION_RE = new RegExp(`(?<![A-Za-z])${FIXTURE_EXTRUSION}(?![A-Za-z])`, 'gi');
+const BUILTIN_TERM_PARTS = BUILTIN_NAMES.map(term => `(?<![A-Za-z])${literally(term)}(?![A-Za-z])`);
 const BUILTIN_NEUTRAL = new RegExp(BUILTIN_TERM_PARTS.join('|'), 'i');
 const ID_PART = PROJECT_NAMES.ids?.length ? `(?:^|[/#])(?:${PROJECT_NAMES.ids.map(literally).join('|')})(?:$|[/.])` : null;
 const TERM_PARTS = [
@@ -128,36 +104,29 @@ const garden = {
         schema: [],
         messages: {
           area: '{{from}} may not import {{to}} (scripts/boundaries.json).',
-          quarantined: '{{from}} may not add an import of quarantined legacy project module {{to}} (scripts/legacy_project_modules.json).',
+          legacy: '{{from}} may not import {{to}}: a module of one project belongs in its site plugin.',
         },
       },
       create(context) {
         const file = relative(ROOT, context.filename).split('\\').join('/');
         const from = areaOf(file);
-        const checkQuarantine = source => {
-          if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) return;
-          if (QUARANTINED_MODULES.has(file)) return;
-          const rawTarget = relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/');
-          const target = resolveLegacyTarget(rawTarget);
-          if ((QUARANTINED_MODULES.has(target) || LEGACY_MODULE_PATH_RE.test(target)) && !QUARANTINED_IMPORTERS[file]?.has(target)) {
-            context.report({ node: source, messageId: 'quarantined', data: { from: file, to: target } });
-          }
+        const targetOf = source => source?.type === 'Literal' && typeof source.value === 'string' && source.value.startsWith('.')
+          ? relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/') : null;
+        const checkLegacy = source => {
+          const target = targetOf(source);
+          if (target !== null && LEGACY_MODULE_RE.test(target)) context.report({ node: source, messageId: 'legacy', data: { from: file, to: target } });
         };
         const check = source => {
-          if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) return;
-          const rawTarget = relative(ROOT, resolve(dirname(context.filename), source.value)).split('\\').join('/');
-          const to = areaOf(rawTarget);
-          if (from !== 'the root' && to !== from && !(BOUNDARIES[from] ?? []).includes(to)) {
-            context.report({ node: source, messageId: 'area', data: { from, to } });
-          }
-          checkQuarantine(source);
+          const target = targetOf(source), to = target === null ? from : areaOf(target);
+          if (from !== 'the root' && to !== from && !(BOUNDARIES[from] ?? []).includes(to)) context.report({ node: source, messageId: 'area', data: { from, to } });
+          checkLegacy(source);
         };
         return {
           ImportDeclaration: node => { check(node.source); },
           ExportAllDeclaration: node => { check(node.source); },
           ExportNamedDeclaration: node => { check(node.source); },
           ImportExpression: node => { check(node.source); },
-          TSImportType: node => { checkQuarantine(node.argument?.type === 'TSLiteralType' ? node.argument.literal : node.source); },
+          TSImportType: node => { checkLegacy(node.argument?.type === 'TSLiteralType' ? node.argument.literal : node.source); },
         };
       },
     },

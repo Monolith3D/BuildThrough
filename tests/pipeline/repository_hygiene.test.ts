@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import * as policy from '../../scripts/check_repository.ts';
+import * as repository from '../../scripts/check_repository.ts';
+import * as policy from '../../scripts/repository_rules.ts';
 
 test('unexpected control paths are rejected', () => {
   const cases: Record<string, string> = {
@@ -42,7 +43,7 @@ test('a staged join notes file is refused', () => {
     fs.mkdirSync(path.dirname(notes), { recursive: true });
     fs.writeFileSync(notes, JSON.stringify({ format: 'monolith-join-notes-v1', dataset: 'fixture', notes: { 'joins/a/intent/reason': [{ rev: 1, text: 'A synthetic note.' }] } }), 'utf8');
     git('add', '--force', 'variants/_joins/fixture/graph.notes.json');
-    const [findings] = policy.stagedProblems(root);
+    const { problems: findings } = repository.stagedProblems(root);
     assert.ok(findings.some(item => item.includes('local author notes file present: variants/_joins/fixture/graph.notes.json')), JSON.stringify(findings));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -109,8 +110,8 @@ test('local workflow exports are rejected', () => {
 
 test('critical repository policy rules are required', () => {
   const gitignore = [...policy.REQUIRED_GITIGNORE_LINES].sort().join('\n');
-  assert.deepEqual(policy.repositoryPolicyFileFindings(gitignore, '* text=auto'), []);
-  const findings = policy.repositoryPolicyFileFindings('*.tmp', '* text=auto');
+  assert.deepEqual(policy.repositoryPolicyFileFindings(gitignore), []);
+  const findings = policy.repositoryPolicyFileFindings('*.tmp');
   assert.ok(findings.some(item => item.includes('boundary rule')));
 });
 
@@ -125,7 +126,7 @@ test('path suffixes follow Python', () => {
 test('staged scan reads the index, not the worktree', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-repository-policy-'));
   try {
-    const git = policy.gitExecutable();
+    const git = repository.gitExecutable();
     spawnSync(git, ['init', '--quiet'], { cwd: root });
     const document = path.join(root, 'docs', 'collaboration.md');
     fs.mkdirSync(path.dirname(document), { recursive: true });
@@ -133,7 +134,7 @@ test('staged scan reads the index, not the worktree', () => {
     assert.equal(spawnSync(git, ['add', 'docs/collaboration.md'], { cwd: root }).status, 0);
     fs.writeFileSync(document, '# Collaboration\n', 'utf8');
 
-    const [findings, count] = policy.stagedProblems(root);
+    const { problems: findings, files: count } = repository.stagedProblems(root);
     assert.equal(count, 1);
     assert.ok(findings.some(item => item.includes('workspace activity export')), JSON.stringify(findings));
   } finally {
@@ -150,7 +151,7 @@ test('the private projects folder is skipped by the worktree scan, even as a lin
     fs.mkdirSync(path.join(root, 'variants', 'projects', 'kept'), { recursive: true });
     fs.writeFileSync(path.join(root, 'variants', 'projects', 'kept', '.cache.json'), '{}', 'utf8');
     fs.symlinkSync(storage, path.join(root, 'variants', 'private'));
-    const { problems } = policy.treeProblems(root);
+    const { problems } = repository.treeProblems(root);
     assert.ok(!problems.some(item => item.includes('variants/private/')), JSON.stringify(problems));
     assert.ok(problems.some(item => item.includes('variants/projects/kept/.cache.json')), 'the same file elsewhere in variants/ is reported');
   } finally {
@@ -166,7 +167,7 @@ test('a local editor cache at the root is skipped by the worktree scan, never by
     fs.writeFileSync(path.join(root, '.impeccable', 'hook.cache.json'), '{}', 'utf8');
     fs.mkdirSync(path.join(root, 'docs', '.impeccable'), { recursive: true });
     fs.writeFileSync(path.join(root, 'docs', '.impeccable', 'hook.cache.json'), '{}', 'utf8');
-    const { problems } = policy.treeProblems(root);
+    const { problems } = repository.treeProblems(root);
     assert.ok(!problems.some(item => item.includes(': .impeccable')), JSON.stringify(problems));
     assert.ok(problems.some(item => item.includes('docs/.impeccable/hook.cache.json')), 'only the root cache is skipped');
     assert.ok(policy.relativePathFindings('.impeccable/hook.cache.json').some(item => item.includes('local hidden control path present')));
@@ -177,7 +178,7 @@ test('a local editor cache at the root is skipped by the worktree scan, never by
 
 function hygieneRepo(prefix: string): { root: string; git: (...args: string[]) => void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const executable = policy.gitExecutable();
+  const executable = repository.gitExecutable();
   const git = (...args: string[]): void => {
     const result = spawnSync(executable, args, { cwd: root, windowsHide: true });
     assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr.toString('utf8')}`);
@@ -190,16 +191,16 @@ function hygieneRepo(prefix: string): { root: string; git: (...args: string[]) =
 const NOT_UTF8 = Buffer.concat([Buffer.from([0xff, 0x0a]), Buffer.from('# Workspace ' + 'Active Work\n', 'utf8')]);
 
 test('a text file that is not UTF-8 is still scanned, staged or in the tree', () => {
-  assert.equal(policy.lenientText(Buffer.from([0x61, 0xff, 0x0d, 0x0a, 0x62])), 'a\ufffd\nb');
+  assert.equal(repository.lenientText(Buffer.from([0x61, 0xff, 0x0d, 0x0a, 0x62])), 'a\ufffd\nb');
   const { root, git } = hygieneRepo('builder-repository-encoding-');
   try {
     const document = path.join(root, 'docs', 'collaboration.md');
     fs.mkdirSync(path.dirname(document), { recursive: true });
     fs.writeFileSync(document, NOT_UTF8);
     git('add', 'docs/collaboration.md');
-    const [staged] = policy.stagedProblems(root);
+    const { problems: staged } = repository.stagedProblems(root);
     assert.ok(staged.some(item => item.includes('workspace activity export')), JSON.stringify(staged));
-    const { problems } = policy.treeProblems(root);
+    const { problems } = repository.treeProblems(root);
     assert.ok(problems.some(item => item.includes('workspace activity export')), JSON.stringify(problems));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -211,16 +212,11 @@ test('a text file too large to scan is reported, never passed', () => {
   try {
     const large = path.join(root, 'variants', '_sequence', 'large.json');
     fs.mkdirSync(path.dirname(large), { recursive: true });
-    fs.writeFileSync(large, Buffer.alloc(policy.MAX_TEXT_SCAN + 1, 0x20));
+    fs.writeFileSync(large, Buffer.alloc(repository.MAX_TEXT_SCAN + 1, 0x20));
     git('add', 'variants/_sequence/large.json');
-    const [staged, , verdict] = policy.stagedProblems(root);
-    assert.ok(staged.some(item => item.startsWith('staged text file not scanned: variants/_sequence/large.json')), JSON.stringify(staged));
-    assert.equal(verdict?.ok, false, 'the boundary layer reports it too');
-    assert.ok(verdict?.problems.some(item => item.includes('text file not scanned in variants/_sequence/large.json')), JSON.stringify(verdict?.problems));
-    const { problems, boundary } = policy.treeProblems(root);
-    assert.ok(problems.some(item => item.startsWith('text file not scanned: variants/_sequence/large.json')), JSON.stringify(problems));
-    assert.equal(boundary.ok, false);
-    assert.equal(policy.boundaryTreeScan(root).verdict.ok, false);
+    for (const { problems } of [repository.stagedProblems(root), repository.treeProblems(root)]) {
+      assert.ok(problems.some(item => item.startsWith('file not scanned: variants/_sequence/large.json')), JSON.stringify(problems));
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -233,74 +229,59 @@ test('an accidental Git LFS pointer on a GLB fails the tree check', () => {
     const model = path.join(root, 'variants', 'projects', 'sample', 'shared.glb');
     fs.mkdirSync(path.dirname(model), { recursive: true });
     fs.writeFileSync(model, pointer);
-    const pointers = policy.treeProblems(root).problems.filter(item => item.startsWith('Git LFS pointer instead of the file'));
+    const pointers = repository.treeProblems(root).problems.filter(item => item.startsWith('Git LFS pointer instead of the file'));
     assert.deepEqual(pointers, ['Git LFS pointer instead of the file: variants/projects/sample/shared.glb']);
     fs.writeFileSync(model, 'glTF');
-    assert.ok(!policy.treeProblems(root).problems.some(item => item.includes('shared.glb')), 'a model file passes');
+    assert.ok(!repository.treeProblems(root).problems.some(item => item.includes('shared.glb')), 'a model file passes');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('projectFiles, personal path check, boundary config shapes, pythonSyntaxErrors, registry errors, and CLI main', () => {
-  assert.throws(() => policy.projectFiles([]), /must be an object/);
-  assert.deepEqual(policy.projectFiles({ datasets: 'nope' }), []);
-  assert.deepEqual(policy.projectFiles({ datasets: { bad: 1, demo: { manifest: 'variants/projects/demo/manifest.json', lib: '' } } }), ['variants/projects/demo/manifest.json']);
+test('the files a registry names, personal paths, Python syntax, registry errors and the command line', () => {
+  assert.throws(() => repository.projectFiles([]), /must be an object/);
+  assert.deepEqual(repository.projectFiles({ datasets: 'nope' }), []);
+  assert.deepEqual(repository.projectFiles({ datasets: { bad: 1, demo: { manifest: 'variants/projects/demo/manifest.json', lib: '' } } }), ['variants/projects/demo/manifest.json']);
 
   const winUsers = ['C:', '\\', 'Users', '\\'].join('');
   assert.deepEqual(policy.textContentFindings('docs/a.md', winUsers + 'alice\\repo', 'bob'), ['personal absolute path in docs/a.md']);
   assert.deepEqual(policy.textContentFindings('docs/a.md', winUsers + 'example\\repo', 'bob'), []);
   assert.deepEqual(policy.textContentFindings('docs/a.md', winUsers + 'example\\repo', 'example'), ['personal absolute path in docs/a.md']);
 
-  const [, allowHits] = policy.parseBoundaryAllowlist('{"not":"array"}');
-  assert.ok(allowHits.some(h => h.reason === 'invalid boundary allowlist'));
-  const [, baseHits] = policy.parseBoundaryBaseline('[1,2]');
-  assert.ok(baseHits.some(h => h.reason === 'invalid boundary baseline'));
-
   const { root, git } = hygieneRepo('builder-repo-check-extra-');
   try {
-    assert.deepEqual(policy.pythonSyntaxErrors([]), []);
-    const okPy = path.join(root, 'scripts', 'ok.py');
+    assert.deepEqual(repository.pythonSyntaxErrors([]), []);
     const badPy = path.join(root, 'scripts', 'bad.py');
-    fs.mkdirSync(path.dirname(okPy), { recursive: true });
-    fs.writeFileSync(okPy, 'x = 1\n');
+    fs.mkdirSync(path.dirname(badPy), { recursive: true });
     fs.writeFileSync(badPy, 'def broken(:\n');
-    const [okErr, badErr] = policy.pythonSyntaxErrors([
-      { path: okPy, filename: 'scripts/ok.py' },
-      { path: badPy, filename: 'scripts/bad.py' },
-    ]);
-    assert.equal(okErr, null);
-    assert.equal(typeof badErr, 'string');
+    const errors = repository.pythonSyntaxErrors([['scripts/ok.py', 'x = 1\n'], ['scripts/bad.py', 'def broken(:\n']]);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0] ?? '', /^Python syntax error: scripts\/bad\.py: /);
 
     // treeProblems catches non-object registry JSON, invalid registry JSON, missing registry target, and Python syntax errors.
     const regFile = path.join(root, 'core', 'datasets.registry.json');
     fs.mkdirSync(path.dirname(regFile), { recursive: true });
     fs.writeFileSync(regFile, '[]');
-    const nonObj = policy.treeProblems(root).problems;
+    const nonObj = repository.treeProblems(root).problems;
     assert.ok(nonObj.some(p => p.includes('invalid dataset registry:')), JSON.stringify(nonObj));
     assert.ok(nonObj.some(p => p.includes('Python syntax error: scripts/bad.py')), JSON.stringify(nonObj));
 
     fs.writeFileSync(regFile, '{bad json');
-    assert.ok(policy.treeProblems(root).problems.some(p => p.includes('invalid dataset registry:')));
+    assert.ok(repository.treeProblems(root).problems.some(p => p.includes('invalid dataset registry:')));
 
     fs.writeFileSync(regFile, JSON.stringify({ schemaVersion: 3, datasets: { demo: { manifest: 'variants/projects/demo/manifest.json' } } }));
-    assert.ok(policy.treeProblems(root).problems.some(p => p.includes('registry target missing: variants/projects/demo/manifest.json')));
+    assert.ok(repository.treeProblems(root).problems.some(p => p.includes('registry target missing: variants/projects/demo/manifest.json')));
 
     // Staged Python syntax error is reported cleanly.
     git('add', 'scripts/bad.py');
-    const [stagedErrs] = policy.stagedProblems(root);
-    assert.ok(stagedErrs.some(p => p.includes('staged Python syntax error: scripts/bad.py')), JSON.stringify(stagedErrs));
+    const { problems: stagedErrs } = repository.stagedProblems(root);
+    assert.ok(stagedErrs.some(p => p.includes('Python syntax error: scripts/bad.py')), JSON.stringify(stagedErrs));
 
-    // CLI main supports --boundary, --write-boundary-baseline, and --staged.
-    const savedLog = console.log;
-    const logs: string[] = [];
+    const savedLog = console.log, logs: string[] = [];
     console.log = (...args: unknown[]) => { logs.push(args.map(String).join(' ')); };
     try {
-      assert.equal(policy.main(['--write-boundary-baseline'], root), 0);
-      assert.equal(fs.existsSync(path.join(root, policy.BOUNDARY_BASELINE_PATH)), true);
-      assert.equal(policy.main(['--boundary'], root), 0);
-      assert.ok(logs.some(l => l.includes('REPOSITORY BOUNDARY CHECK PASS')));
-      assert.equal(policy.main(['--staged'], root), 1);
+      assert.equal(repository.main(['--staged'], root), 1);
+      assert.ok(logs.includes('STAGED REPOSITORY CHECK FAIL') && logs.some(line => line.startsWith('  - Python syntax error: scripts/bad.py')), logs.join('\n'));
     } finally {
       console.log = savedLog;
     }
@@ -327,7 +308,7 @@ test('markdown files are a closed set of six paths across the whole tree', () =>
     fs.mkdirSync(path.dirname(extra), { recursive: true });
     fs.writeFileSync(extra, '# Extra\n', 'utf8');
     git('add', 'docs/extra.md');
-    const [staged] = policy.stagedProblems(root);
+    const { problems: staged } = repository.stagedProblems(root);
     assert.ok(staged.some(item => item.includes('unexpected markdown file: docs/extra.md')), JSON.stringify(staged));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -421,13 +402,13 @@ test('project, vendor and printer names are flagged across tracked text while ho
     git('add', 'core/bad.json');
 
     delete process.env[policy.PROJECT_NAMES_ENV];
-    assert.ok(!policy.treeProblems(root).problems.some(item => item.includes('ZetaCorp')), 'empty word list when unset');
+    assert.ok(!repository.treeProblems(root).problems.some(item => item.includes('ZetaCorp')), 'empty word list when unset');
 
     process.env[policy.PROJECT_NAMES_ENV] = termsFile;
-    const { problems: tree } = policy.treeProblems(root);
+    const { problems: tree } = repository.treeProblems(root);
     assert.ok(tree.some(item => item === 'project, vendor or printer name in core/bad.json:1: ZetaCorp'), JSON.stringify(tree));
 
-    const [staged] = policy.stagedProblems(root);
+    const { problems: staged } = repository.stagedProblems(root);
     assert.ok(staged.some(item => item === 'project, vendor or printer name in core/bad.json:1: ZetaCorp'), JSON.stringify(staged));
   } finally {
     if (saved === undefined) delete process.env[policy.PROJECT_NAMES_ENV];
@@ -536,7 +517,7 @@ test('checked documents may only name existing tracked paths, headings, scripts 
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { build: 'echo ok' } }), 'utf8');
     fs.writeFileSync(path.join(root, 'README.md'), 'Run `node scripts/missing.ts` and `pnpm bogus`.\n', 'utf8');
     git('add', 'package.json', 'README.md');
-    const [staged] = policy.stagedProblems(root);
+    const { problems: staged } = repository.stagedProblems(root);
     assert.ok(staged.some(item => item === 'missing script in README.md:1: scripts/missing.ts'), JSON.stringify(staged));
     assert.ok(staged.some(item => item === 'missing package.json script in README.md:1: pnpm bogus'), JSON.stringify(staged));
   } finally {
@@ -544,52 +525,9 @@ test('checked documents may only name existing tracked paths, headings, scripts 
   }
 });
 
-test('legacy project module quarantine rejects stale entries and new legacy-named modules', () => {
-  const manifest = {
-    quarantined: ['core/printer-config.ts', 'core/frame-model.ts'],
-    importers: { 'core/config-resolve.ts': ['core/printer-config.ts'] },
-  };
-  const files: Record<string, string> = {
-    [policy.LEGACY_MODULES_PATH]: JSON.stringify(manifest),
-    'core/printer-config.ts': 'export const cfg = 1;\n',
-    'core/frame-model.ts': 'export const m = 1;\n',
-    'core/config-resolve.ts': "import { cfg } from './printer-config.js';\nexport const out = cfg;\n",
-    'core/printer-extra.test.ts': 'export const ok = 1;\n',
-  };
-  const read = (target: string): string | null => files[target] ?? null;
-  assert.deepEqual(policy.legacyProjectModuleFindings(new Set(Object.keys(files)), read), []);
-
-  const badManifest = {
-    quarantined: ['core/printer-config.ts', 'core/printer-config.ts', 'core/gone-frame.ts'],
-    importers: {
-      'core/printer-config.ts': ['core/printer-config.ts'],
-      'core/missing-importer.ts': ['core/printer-config.ts'],
-      'core/config-resolve.ts': ['core/printer-config.ts', 'core/printer-config.ts', 'core/unknown.ts'],
-    },
-  };
-  const brokenFiles: Record<string, string> = {
-    [policy.LEGACY_MODULES_PATH]: JSON.stringify(badManifest),
-    'core/printer-config.ts': 'export const cfg = 1;\n',
-    'core/config-resolve.ts': 'export const out = 1;\n',
-    'core/printer-new.ts': 'export const bad = 1;\n',
-    'core/gantry-helper.ts': 'export const bad = 2;\n',
-    'core/frame-model-v2.ts': 'export const bad = 3;\n',
-  };
-  const findings = policy.legacyProjectModuleFindings(new Set(Object.keys(brokenFiles)), t => brokenFiles[t] ?? null);
-  for (const expected of [
-    'duplicate quarantined legacy module',
-    'stale quarantined legacy module',
-    'quarantined module listed as importer',
-    'stale legacy importer',
-    'duplicate legacy import edge',
-    'unknown quarantined target',
-    'stale legacy import edge',
-    'unquarantined legacy project module: core/printer-new.ts',
-    'unquarantined legacy project module: core/gantry-helper.ts',
-    'unquarantined legacy project module: core/frame-model-v2.ts',
-  ]) {
-    assert.ok(findings.some(item => item.includes(expected)), `${expected}: ${JSON.stringify(findings)}`);
-  }
+test('a module named after one project is refused, and so is a built-in project name in a test', () => {
+  assert.deepEqual(policy.legacyModuleFindings(['core/printer-new.ts', 'core/gantry-helper.ts', 'server/z_belt.py', 'core/frame-model-v2.ts', 'core/printer-extra.test.ts', 'core/motion.ts', 'docs/printer.md']),
+    ['core/printer-new.ts', 'core/gantry-helper.ts', 'server/z_belt.py', 'core/frame-model-v2.ts'].map(file => `legacy project module: ${file}`));
 
   const j = (a: string, b: string): string => a + b;
   const { root, git } = hygieneRepo('builder-repository-builtin-terms-');
@@ -598,7 +536,7 @@ test('legacy project module quarantine rejects stale entries and new legacy-name
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `const a = '${j('Isolation ', 'Foot')}';\nconst b = '${j('Motorized Belt ', 'Tensioner')}';\n`, 'utf8');
     git('add', 'core/leak.test.ts');
-    const [staged] = policy.stagedProblems(root);
+    const { problems: staged } = repository.stagedProblems(root);
     assert.ok(staged.some(item => item.includes(`core/leak.test.ts:1: ${j('Isolation ', 'Foot')}`)), JSON.stringify(staged));
     assert.ok(staged.some(item => item.includes(`core/leak.test.ts:2: ${j('Motorized Belt ', 'Tensioner')}`)), JSON.stringify(staged));
   } finally {

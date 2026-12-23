@@ -4,7 +4,8 @@ import { CliParser, runCli } from '../server/cli_args.ts';
 import { compareCodePoints } from '../server/json_value.ts';
 import { OperationError } from '../server/errors.ts';
 import { isDir, isFile, resolvePath } from '../server/files.ts';
-import { pathSuffix, walkTree } from './check_repository.ts';
+import { walkTree } from './check_repository.ts';
+import { pathSuffix } from './repository_rules.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const CACHE_DIR_NAMES = new Set(['__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache']);
@@ -12,7 +13,7 @@ export const LEGACY_LOCAL_HOOKS = ['post-checkout', 'post-commit', 'post-merge',
 
 export function transientPaths(root: string): string[] {
   const resolved = resolvePath(root), found = new Set<string>();
-  for (const e of walkTree(resolved, undefined, { skipNestedGit: true })) {
+  for (const e of walkTree(resolved)) {
     const name = e.relative.slice(e.relative.lastIndexOf('/') + 1);
     if (e.isDir && CACHE_DIR_NAMES.has(name)) found.add(e.relative);
     else if (e.isFile && ['.pyc', '.pyo'].includes(pathSuffix(name).toLowerCase())) found.add(e.relative);

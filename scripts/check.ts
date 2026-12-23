@@ -11,11 +11,11 @@ import { compareCodePoints, isFilled, isObject, jsonEquals, kindOf, numberValueO
 import { roundHalfEven } from '../server/rounding.ts';
 import { trimText, WHITESPACE } from '../server/text.ts';
 import { errorText, MissingKeyError, NotAnObjectError, WrongTypeError } from '../server/errors.ts';
-import { createTempFolder, isInside, normalizeNewlines, readBytes, readText, resolvePath, WINDOWS } from '../server/files.ts';
+import { createTempFolder, isInside, normalizeNewlines, readBytes, readText, resolvePath, which, WINDOWS } from '../server/files.ts';
 import { isoformat, runtime } from '../server/runtime.ts';
 import { dumps, InvalidJsonError, InvalidUtf8Error, JsonFloat, parse, toFloat, type JsonValue } from '../server/storage_json.ts';
 import { AffectedError, affectedCounts, jsTestFiles, selectAffected, selectionDocument, selectionLines, STEP_KERNEL_TEST, type Selection } from './affected.ts';
-import { pathStem, which } from './check_repository.ts';
+import { pathStem } from './repository_rules.ts';
 import { loadRegistry, loadTrackedRegistry } from '../pipeline/dataset_registry.ts';
 import { BUILDER_FILES, builderFile, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
 import { liveProjectFolders } from './site.ts';

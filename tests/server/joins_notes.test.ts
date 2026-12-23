@@ -16,7 +16,7 @@ process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'output');
 const store = await import('../../server/joins/store.ts');
 const { handle } = await import('../../server/joins/api.ts');
-const { boundaryFileHits, LOCAL_NOTES_NAMES } = await import('../../scripts/check_repository.ts');
+const { boundaryFileHits, LOCAL_NOTES_NAMES } = await import('../../scripts/repository_rules.ts');
 const { MISSING_NOTE, NOTES_FILE, commitGraph, readGraph, storePaths } = store;
 type Graph = ReturnType<typeof readGraph>;
 
