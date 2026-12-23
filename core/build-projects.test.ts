@@ -64,8 +64,8 @@ test('a partner with a fixed build stands on the stage only, at its own size', (
 });
 
 const documents: Record<string, unknown> = {
-  'p/base/manifest.json': { _main: { parts: [{ occId: 'plate', comp: 'plate', name: 'Plate' }] } }, 'p/base/bindings.json': { bindings: { Steel: 'steel' } },
-  'p/base/matrix.json': tree('kind', ['K'], ['plate'], { dimensions: [width] }), 'p/gen/matrix.json': tree('mode', ['A']),
+  'p/base/manifest.json': { _main: { parts: [{ occId: 'occ_aa', comp: 'plate', name: 'Plate' }] } }, 'p/base/bindings.json': { bindings: { Steel: 'steel' } },
+  'p/base/matrix.json': tree('kind', ['K'], ['occ_aa'], { dimensions: [width] }), 'p/gen/matrix.json': tree('mode', ['A']),
 };
 async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<string[]> {
   const drawn: string[] = [], saved = { fetch: globalThis.fetch, location: globalThis.location }, rows = {
@@ -94,7 +94,7 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
 
 test('the projects of an address load beside the open one, each with its own parts and documents', async () => {
   const drawn = await load('#base+gen+lamp', [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base' }] }]), base = must(partnerOf('base'), 'base'), gen = must(partnerOf('gen'), 'gen');
-  assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.geometryMeta], [['occ|plate'], { Steel: 'steel' }, { plate: { note: 'kept' } }]);
+  assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.geometryMeta], [['occ|occ_aa'], { Steel: 'steel' }, { plate: { note: 'kept' } }]);
   assert.equal(MODEL_STATE.registry.size, 0, 'the open project keeps its own parts');
   assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and a generated project has no part in a guide');
   assert.deepEqual([base.cell?.visible, gen.cell?.visible, drawn], [false, false, ['gen']]);
@@ -109,7 +109,8 @@ test('what the guide borrows it draws itself, so every project of the build that
   await loadSceneAssetLibrary(borrowed, () => Promise.resolve(unit), () => Promise.reject(new Error('it has no library of its own')), new Map(), () => Promise.resolve({ manifest: { _main: { parts } }, scene }));
   setModel('smartObjectDescriptors', borrowed);
   try { await load('#base+lamp', []); } finally { setModel('smartObjectDescriptors', null); }
-  assert.deepEqual(partnerOf('base')?.drawnByGuide, new Set(['occ_aa']), 'also when it was borrowed from another project with the same model');
+  const base = must(partnerOf('base'), 'base');
+  assert.deepEqual([[...base.registry.keys()], base.drawnByGuide], [['occ|occ_aa'], new Set(['occ_aa'])], 'also when it was borrowed from another project with the same model');
 });
 
 test('a load that fails leaves nothing in the scene, and partners that go take their parts along', async () => {

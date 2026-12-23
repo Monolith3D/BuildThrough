@@ -253,7 +253,13 @@ export function applyMaterials() {
   invalidate();
 }
 
+export function asLoaded(m: THREE.MeshStandardMaterial): MaterialValues {
+  const { r, g, b } = m.color;
+  return (m.userData.asLoaded ??= { color: [r, g, b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 }) as MaterialValues;
+}
+
 export function writeBucketValues(b: MaterialBucket, m: BuilderMaterial<THREE.MeshStandardMaterial>) {
+  asLoaded(m);
   const op = b.cur.opacity == null ? 1 : b.cur.opacity;
   m.color.setRGB(at(b.cur.color, 0), at(b.cur.color, 1), at(b.cur.color, 2));
   m.metalness = b.cur.metal;

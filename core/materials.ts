@@ -1,7 +1,7 @@
 import { ST } from './state.js';
 import { MODEL_STATE } from './state-model.js';
 import { openProject, partnerOf, type LoadedProject } from './build-projects.js';
-import { authoredAppearance, reapplyLookMaterials, writeBucketValues } from './appearance.js';
+import { asLoaded, authoredAppearance, reapplyLookMaterials, writeBucketValues } from './appearance.js';
 import { displayMaterialName, legacyMaterialSigs, materialSigFromName } from './material-identity.js';
 import { clone } from './util.js';
 import * as THREE from 'three';
@@ -37,14 +37,13 @@ function bucketLabel(b: MaterialBucket) {
 }
 
 function materialBucketSig(m: THREE.MeshStandardMaterial, pk: string, project: LoadedProject | null) {
-  const c = m.color;
   const namedSig = m.name ? materialSigFromName(m.name) : '';
   const legacySigs = m.name ? legacyMaterialSigs(m.name) : [];
   const authoredSig = pk && namedSig && project ? authoredAppearance(project, pk, namedSig, legacySigs) : '';
   const mappedValue = namedSig && project?.materialBindings?.[namedSig];
-  const importedId: unknown = m.userData?.materialId;
+  const importedId: unknown = m.userData.materialId;
   const sig = (MATERIAL_ID_RE.test(authoredSig) ? authoredSig : '') || (typeof importedId === 'string' && MATERIAL_ID_RE.test(importedId) ? importedId : '')
-    || (typeof mappedValue === 'string' ? mappedValue : '') || namedSig || [Math.round(c.r * 50), Math.round(c.g * 50), Math.round(c.b * 50)].join(',');
+    || (typeof mappedValue === 'string' ? mappedValue : '') || namedSig || asLoaded(m).color.map(value => Math.round(value * 50)).join(',');
   return { sig, namedSig, legacySigs };
 }
 
@@ -61,14 +60,13 @@ function forEachMeshMaterial(root: THREE.Object3D, visit: (m: THREE.MeshStandard
 }
 
 export function collectMaterials() {
-  const known = new Map(MODEL_STATE.matBuckets.flatMap(({ mats, def, sourceDef }) => mats.map(m => [m, sourceDef ?? def] as const)));
   MODEL_STATE.matBuckets.length = 0;
   const by = new Map<string, MaterialBucket>();
   forEachMeshMaterial(ST.pivot, (m, pk, look, project) => {
-    const c = m.color, { sig, namedSig, legacySigs } = materialBucketSig(m, look, project);
+    const { sig, namedSig, legacySigs } = materialBucketSig(m, look, project);
     let b = by.get(sig);
     if (!b) {
-      const def = clone<MaterialValues>(known.get(m) ?? { color: [c.r, c.g, c.b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 });
+      const def = clone(asLoaded(m));
       b = { sig, def, cur: clone(def), mats: [], keys: new Set(), label: '', legacySigs: new Set(), sourceSigs: new Set(), materialNames: new Map() };
       by.set(sig, b);
       MODEL_STATE.matBuckets.push(b);

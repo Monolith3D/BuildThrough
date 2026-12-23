@@ -17,8 +17,8 @@ const { at, must } = await import('./checked.js');
 
 const eq=(actual: unknown, expected: unknown, msg: string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 
-function fakeMat(name: string, rgb: [number, number, number], metalness=0.01, roughness=0.9): {name:string; color:{r:number;g:number;b:number}; metalness:number; roughness:number; userData?:Record<string,string>}{
-  return {name, color:{r:rgb[0], g:rgb[1], b:rgb[2]}, metalness, roughness};
+function fakeMat(name: string, rgb: [number, number, number], metalness=0.01, roughness=0.9): {name:string; color:{r:number;g:number;b:number}; metalness:number; roughness:number; userData:Record<string,unknown>}{
+  return {name, color:{r:rgb[0], g:rgb[1], b:rgb[2]}, metalness, roughness, userData:{}};
 }
 
 test('canonical keys and name sigs', () => {

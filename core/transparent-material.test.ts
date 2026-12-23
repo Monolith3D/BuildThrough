@@ -58,14 +58,18 @@ test('the actual Builder material mapping makes a clear sheet and its hole legib
   assert.deepEqual(material.userData.baseColor,tint,'highlight restores the displayed tint');
 });
 
-test('a clear part keeps its tint when the materials are gathered again, as for every project that joins a build',()=>{
-  const {material}=fixture(1);
-  material.name='Acrylic';
-  material.opacity=0.1;
-  material.color.setRGB(0.8,0.9,1);
+test('a clear part keeps its tint however often the materials are gathered, also after it was away and as a copy',()=>{
+  const {mesh}=fixture(1),material=new THREE.MeshStandardMaterial({color:0xcce6ff,opacity:0.1});
+  mesh.material=material;
   setModel('matBuckets',[]);
-  const drawn=():number[]=>{ collectMaterials(); applyMaterials(); return [...material.color.toArray(),material.opacity]; }, first=drawn();
+  const drawn=(of=material):number[]=>{ collectMaterials(); applyMaterials(); return [...of.color.toArray(),of.opacity]; }, first=drawn();
   assert.deepEqual([drawn(),drawn()],[first,first]);
+  mesh.removeFromParent();
+  collectMaterials();
+  ST.pivot.add(mesh);
+  assert.deepEqual(drawn(),first,'it was away while they were gathered');
+  mesh.material=material.clone();
+  assert.deepEqual(drawn(mesh.material),first,'a copy starts from the same colour');
 });
 
 test('opaque material values and sidedness are unchanged and receive no edge overlay',()=>{
