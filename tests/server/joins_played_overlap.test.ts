@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { must } from '../../core/checked.ts';
 import { test } from 'node:test';
+import type { Guide } from '../../core/guide.ts';
+import { NO_GUIDE } from '../../server/guide_file.ts';
 import { readPlayedOverlaps, PAST_SEAT_MM } from '../../server/joins/played_overlap.ts';
 import type { PlayedRig } from '../../server/joins/played_overlap.ts';
 import { meshTree } from '../../server/frames/mesh_visibility.ts';
@@ -193,10 +195,11 @@ test('a slot peer listed once per build is seen in each build that shows it', as
     const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ 'fixture:1': { parts: ['a', 'b'].map(occId => ({ occId, geomId: 'pin', m, rel: ['Corner:1', `${occId}:1`] })) } }));
     fs.writeFileSync(path.join(folder, 'decision_matrix.json'), JSON.stringify({ axes: [{ id: 'type', values: ['A', 'B', 'C'].map(code => ({ code })) }], rows: [{ id: 'all', name: 'all', section: 's', kind: 'sub', cells: { type: { A: 'need', B: 'need', C: 'need' } }, occurrences: ['a', 'b'] }] }));
-    const track = { id: 't', target: 'occ|a', channel: 'translation', from: [0, 0, 20], to: [0, 0, 0], startMs: 0, durationMs: 500 };
-    const document = { seq: { timelineVersion: 1, stageOrder: ['work'], steps: [{ key: 'work', id: 'work', stageId: 'work', title: 'Put the pin in' }], groups: [], roleGroup: {}, carts: [], stageTimelines: { work: { version: 1, id: 'work', label: 'Work',
-      initial: { visible: ['occ|a', 'occ|b#build:A', 'occ|b#build:B'], pose: { 'occ|a': [0, 0, 20] }, rotation: {}, rotationPivot: {} }, segments: [{ kind: 'step', stepKey: 'work', durationMs: 500, tracks: [track] }] } } } };
-    const rig = await cameraRig(process.cwd(), root, 'fixture', document);
+    const guide: Guide = {
+      ...NO_GUIDE, parts: ['occ|a', ['occ|b', { type: { A: 'need' } }], ['occ|b', { type: { B: 'need' } }]], lists: [[0], [0, 1, 2]], stages: [{ id: 'work', label: 'Work' }],
+      pages: [{ id: 'work', stage: 0, title: 'Put the pin in', ms: 500, lead: 0, shows: 1, moving: 0, lay: [{ of: 0, at: [0, 0, 20] }], moves: [{ of: 0, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 0] }] }],
+    };
+    const rig = await cameraRig(process.cwd(), root, 'fixture', guide);
     const keys = rig.codes().map(code => rig.motionKey(code, 0));
     rig.close();
     assert.equal(keys.length, 3);

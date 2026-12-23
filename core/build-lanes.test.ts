@@ -1,17 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at } from './checked.js';
 import {
   applyCodeFieldLetters,
   axisValueLabel,
   buildConfigAllowed,
-  buildConfigKey,
   buildConfigLabel,
   buildConfigState,
-  buildOverrideToken,
-  buildOverrideTokenMatches,
   canonicalBuildConfig,
-  clearStepBuildGate,
   codeFieldsOf,
   codeHeadLength,
   codePositions,
@@ -22,18 +17,11 @@ import {
   fieldTab,
   isIncludeField,
   matrixBuildConfigs,
-  occurrenceRelevantAxes,
   optionExclusions,
   parseConfigCode,
-  projectOccurrenceBuildLanes,
   resolveAxisValue,
   resolveBuildConfig,
-  selectBuildOverrideToken,
   SINGLE_BUILD_CODE,
-  setStepOptionEnabled,
-  stepBuildSummary,
-  stepMatchesConfig,
-  stepOptionValues,
   tabIncludeField,
 } from './build-lanes.js';
 
@@ -52,36 +40,7 @@ const matrix: import('./build-lanes.js').BuildMatrix={
 test('logical build configs, keys and labels',()=>{
   eq(buildConfigAllowed(matrix,{size:'large',mount:'rail'}),false,'excluded configuration is invalid');
   eq(matrixBuildConfigs(matrix).length,3,'enumerates only valid logical builds');
-  eq(buildConfigKey(matrix,{size:'small',mount:'wall'}),'small|wall','stable config key follows matrix axes');
   eq(buildConfigLabel(matrix,{size:'small',mount:'wall'}),'Small · Wall','human label follows matrix axes');
-  eq(buildOverrideToken(matrix,{size:'small',mount:'wall'}),'build:small|wall','override token is namespaced');
-});
-
-test('occurrence build lanes',()=>{
-  const occurrenceMatrix={
-    axes:[
-      {id:'mode',label:'Mode',values:[{code:'S',label:'Single'},{code:'D',label:'Dual'}]},
-      {id:'finish',label:'Finish',values:[{code:'FL',label:'Flush'},{code:'EX',label:'Extended'}]},
-      {id:'sensor',label:'Sensor',values:[{code:'contact',label:'Contact'},{code:'optical',label:'Optical'}]},
-    ],
-    rows:[
-      {id:'single-unit',kind:'assembly',occurrences:['shared-screw'],cells:{mode:{S:'need'},finish:{FL:'need'}}},
-      {id:'dual-unit',kind:'assembly',occurrences:['shared-screw'],cells:{mode:{D:'need'},finish:{EX:'need'}}},
-    ],
-  };
-  eq(occurrenceRelevantAxes(occurrenceMatrix,'shared-screw'),['mode','finish'],'occurrence dependencies come from the matrix rows that actually contain it');
-  const occurrenceConfigs=[
-    {mode:'S',finish:'FL',sensor:'contact'},
-    {mode:'S',finish:'FL',sensor:'optical'},
-    {mode:'D',finish:'EX',sensor:'contact'},
-    {mode:'D',finish:'EX',sensor:'optical'},
-  ];
-  const occurrenceLanes=projectOccurrenceBuildLanes(occurrenceMatrix,occurrenceConfigs,occurrenceRelevantAxes(occurrenceMatrix,'shared-screw'));
-  eq(occurrenceLanes.length,2,'irrelevant configuration axes do not multiply occurrence override lanes');
-  eq(occurrenceLanes.map(lane=>lane.label),['Single · Flush','Dual · Extended'],'lane labels contain only occurrence-relevant differences');
-  eq(at(occurrenceLanes,0).token,'build:S|FL|','projected lane tokens preserve omitted axes as wildcards');
-  eq(selectBuildOverrideToken(occurrenceMatrix,{mode:'S',finish:'FL',sensor:'optical'},occurrenceLanes.map(lane=>lane.token)),'build:S|FL|','projected override matches every full build in its occurrence path');
-  eq(projectOccurrenceBuildLanes(occurrenceMatrix,occurrenceConfigs,['mode','finish','sensor']).length,4,'a genuinely relevant varying axis remains independently authorable');
 });
 
 test('inactive dependent fields',()=>{
@@ -100,27 +59,8 @@ test('inactive dependent fields',()=>{
   eq(buildConfigAllowed(dependentMatrix,{shape:'square',layout:'compact',joint:'hinged',cover:'closed'}),true,'fully ruled-out dependent fields are inactive, not invalid');
   eq(matrixBuildConfigs(dependentMatrix).length,9,'inactive fields collapse to one canonical logical lane');
   eq(canonicalBuildConfig(dependentMatrix,{shape:'square',layout:'compact',joint:'hinged',cover:'closed'}),{shape:'square',layout:'compact',joint:'fixed',cover:'open'},'inactive fields retain deterministic defaults for internal row selection');
-  eq(buildConfigKey(dependentMatrix,{shape:'square',layout:'wide',joint:'hinged',cover:'closed'}),'square|wide|fixed|closed','inactive field keys use their canonical default');
-  eq(buildConfigKey(dependentMatrix,{shape:'square',layout:'wide',joint:'fixed',cover:'closed'}),'square|wide|fixed|closed','stale hidden values collapse to the same logical build identity');
   eq(buildConfigLabel(dependentMatrix,{shape:'square',layout:'wide',joint:'hinged',cover:'closed'}),'Square · Wide · Closed','inactive fields are omitted from logical build labels');
   eq(buildConfigLabel(dependentMatrix,{shape:'round',layout:'compact',joint:'hinged',cover:'closed'}),'Round · Compact · Hinged','all-out dependencies are omitted without project-specific logic');
-});
-
-test('step option gate',()=>{
-  const step: Parameters<typeof setStepOptionEnabled>[0]={};
-  eq(stepOptionValues(step,matrix,'size'),['small','large'],'ungated axis exposes every option');
-  eq(setStepOptionEnabled(step,matrix,'size','large',false),true,'can narrow a step');
-  eq(step.when,{options:{size:'small'}},'single remaining option uses compact schema');
-  eq(stepMatchesConfig(step,{size:'small',mount:'wall'}),true,'narrowed step matches selected build');
-  eq(stepMatchesConfig(step,{size:'large',mount:'wall'}),false,'narrowed step rejects other build');
-  eq(stepBuildSummary(step,matrix),'Small','summary uses human option labels');
-  eq(setStepOptionEnabled(step,matrix,'size','small',false),false,'cannot disable the last option on an axis');
-  eq(setStepOptionEnabled(step,matrix,'size','large',true),true,'re-enabling every option clears the axis gate');
-  eq(step.when,undefined,'all options restores native shared behavior');
-  step.when={options:{size:'small',mount:['wall','rail']}};
-  eq(stepBuildSummary(step,matrix),'Small · Wall / Rail','multi-option summary is explicit');
-  eq(clearStepBuildGate(step),true,'gate can be removed');
-  eq(step.when,undefined,'clearing restores all builds');
 });
 
 test('resolveBuildConfig',()=>{
@@ -321,7 +261,7 @@ test('optionExclusions, conditional rules, sticky open-preference and composite 
   assert.deepEqual(resolveBuildConfig({axes:[]},{a:'x'}), {a:'x'});
 });
 
-test('override token specificity, tie-breaking, and step gate edge cases',()=>{
+test('a matrix is configurable once it holds a choice or a dimension',()=>{
   const laneMatrix: import('./build-lanes.js').BuildMatrix={
     axes:[
       {id:'a',label:'A',values:[{code:'1',label:'One'},{code:'2',label:'Two'}]},
@@ -329,27 +269,7 @@ test('override token specificity, tie-breaking, and step gate edge cases',()=>{
     ],
     rows:[{id:'r',kind:'subassembly',occurrences:['p1'],cells:{a:{'2':'out'}}}]
   };
-  assert.deepEqual(occurrenceRelevantAxes(laneMatrix,'p1'), ['a'],'out marks make an axis occurrence-relevant');
-  assert.deepEqual(occurrenceRelevantAxes(laneMatrix,'  '), []);
-  assert.deepEqual(projectOccurrenceBuildLanes(laneMatrix,[],['a']), []);
-  const singleLane=projectOccurrenceBuildLanes(laneMatrix,[{a:'1',b:'x'},{a:'1',b:'y'}],['a']);
-  assert.deepEqual(singleLane.map(l=>[l.label,l.token]), [['All builds',null]]);
 
-  assert.equal(buildOverrideTokenMatches(laneMatrix,'not-a-token',{a:'1',b:'x'}), false);
-  assert.equal(buildOverrideToken(laneMatrix,'1|x'), 'build:1|x');
-  assert.equal(selectBuildOverrideToken(laneMatrix,{a:'1',b:'x'},['not-a-token','build:1|','build:1|x']), 'build:1|x','higher specificity wins');
-  assert.equal(selectBuildOverrideToken(laneMatrix,{a:'1',b:'x'},['build:|x','build:1|']), 'build:1|','equal specificity breaks ties lexicographically');
-
-  assert.equal(stepMatchesConfig({}, {a:'1'}), true);
-  assert.equal(stepMatchesConfig({when:{options:{a:['1','2']}}}, {a:'2'}), true);
-  assert.equal(stepMatchesConfig({when:{options:{a:'1'}}}, {b:'x'}), false,'missing axis fails step gate');
-  assert.deepEqual(stepOptionValues({},laneMatrix,'missing'), []);
-  assert.equal(setStepOptionEnabled({},laneMatrix,'missing','1',false), false);
-  assert.equal(setStepOptionEnabled({},laneMatrix,'a','bad',false), false);
-  assert.equal(setStepOptionEnabled(null,laneMatrix,'a','1',false), false);
-  assert.equal(clearStepBuildGate({}), false);
-  assert.equal(stepBuildSummary({},laneMatrix), 'All builds');
-  assert.equal(stepBuildSummary({when:{options:{extra:['p','q']}}},laneMatrix), 'p / q','unlisted gate axes still appear in summary');
   assert.equal(configurableMatrix(null), false);
   assert.equal(configurableMatrix({axes:[]}), false);
   assert.equal(configurableMatrix({axes:[],dimensions:[{id:'x',min:200,max:400,step:10,default:300}]}), true);

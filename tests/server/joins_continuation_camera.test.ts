@@ -95,7 +95,8 @@ test('ending the continuation allows a real independent camera without requiring
   assert.equal((await write({ op: 'set-narration', id: 'body', continues: null })).ok, true);
   assert.equal((await write({ op: 'set-camera', id: 'body', camera: view })).ok, true);
   const project = await loadProject('enclosure'), graph = readGraph('enclosure'), compiled = compileGraph(buildModel(project, graph));
-  assert.ok(!compiled.errors.length, JSON.stringify(compiled.errors));
+  // Both units go in on a machine that stands on the floor. The view carried on from the bench leans there, and that is told once.
+  assert.deepEqual(compiled.errors.map(p => `${p.code} ${p.join}`), ['VIEW_NOT_LEVEL fit_head']);
   assert.equal(graph.presentation.steps?.['body']?.body, undefined);
   assert.ok(!compiled.warnings.some(p => p.join === 'body' && p.code.startsWith('CONTINUATION_')));
 });

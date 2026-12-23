@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { Quat, Vec } from './guide.js';
-import type { SizeDocuments } from './size-documents.js';
+import type { Guide, Quat, Vec } from './guide.js';
+import type { SizeRecipe } from './size-recipe.js';
 import { must } from './checked.js';
 import { at, model, open, type NamedPage } from './model.support.ts';
 
@@ -13,7 +13,7 @@ globalThis.window = {} as Window & typeof globalThis;
 const { geometryArrived, setBuildState } = await import('./boot.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { SIZE_UNAVAILABLE_NOTICE, setParametricHooks } = await import('./parametric-scene.js');
-const { PARAMETRIC_SURFACE, setSizeDocuments } = await import('./size-documents.js');
+const { PARAMETRIC_SURFACE, setSizeRecipe } = await import('./size-documents.js');
 const { ST } = await import('./state.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
@@ -24,17 +24,15 @@ setDimensionSurfaceGate({ available: () => true, offered: () => true });
 const HOME: Vec = [0, 0, 0], STANDARD = { build_x: 250, build_y: 250, build_z: 250 }, steps = [250, 300, 350, 400, 450, 500, 550, 600];
 const BOXES: Record<string, [size: Vec, seat: Vec]> = { post: [[20, 20, 430], [-195, -195, 215]], beam: [[300, 10, 10], [0, 0, 100]], nut: [[6, 6, 6], [150, 0, 50]], twin: [[6, 6, 6], [-150, 0, 50]], foot: [[10, 10, 10], [0, -195, 0]] };
 const still = { dims: [], values: [0] }, along = (step: number) => ({ dims: ['build_x'], values: steps.map((_, i) => i * step) });
-const DOCUMENTS = {
-  recipe: {
-    format: 'monolith-size-recipe-v1', axis: 'family', families: { A: { tree: 'T', size: STANDARD } },
-    stretch: { box: { A: { min: [-205, -205, 0], max: [205, 205, 430] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 }, y: { build_y: 1 }, z: { build_z: 1 } } },
-    parts: { A: { post: { x: 'min', y: 'min', z: ['min', 'max'] }, beam: { x: ['min', 'max'], y: 'mid', z: 'min' }, nut: { x: 'max', y: 'mid', z: 'min' }, twin: { x: 'min', y: 'mid', z: 'min' } } },
-  },
-  playback: { format: 'monolith-size-playback-v1', dataset: 'x', graphRev: 1, families: { A: { size: STANDARD, grid: { build_x: steps, build_y: steps, build_z: steps }, moves: [[along(10), still, still], [still, along(5), still]], poses: {}, pivots: {}, tracks: {} } } },
-} as unknown as SizeDocuments;
+const RECIPE: SizeRecipe = {
+  format: 'monolith-size-recipe-v1', axis: 'family', families: { A: { tree: 'T', size: STANDARD } },
+  stretch: { box: { A: { min: [-205, -205, 0], max: [205, 205, 430] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 }, y: { build_y: 1 }, z: { build_z: 1 } } },
+  parts: { A: { post: { x: 'min', y: 'min', z: ['min', 'max'] }, beam: { x: ['min', 'max'], y: 'mid', z: 'min' }, nut: { x: 'max', y: 'mid', z: 'min' }, twin: { x: 'min', y: 'mid', z: 'min' } } },
+};
+const sizes: NonNullable<Guide['sizes']> = { grid: { build_x: steps, build_y: steps, build_z: steps }, shifts: [[along(10), still, still], [still, along(5), still]] };
 
 const choose = (size: Partial<typeof STANDARD> = {}): void => { setConfiguration('cfgSize', { ...STANDARD, ...size }); setBuildState(null); };
-function sized(pages: NamedPage[] = [{ id: 'one', shows: ['occ|nut'] }], fields: Parameters<typeof open>[1] = {}, documents: SizeDocuments | null = DOCUMENTS) {
+function sized(pages: NamedPage[] = [{ id: 'one', shows: ['occ|nut'] }], fields: Parameters<typeof open>[1] = {}, recipe: SizeRecipe | null = RECIPE) {
   const meshes = model(Object.fromEntries(Object.entries(BOXES).map(([id, [, seat]]) => ['occ|' + id, seat])));
   for (const [id, [size, seat]] of Object.entries(BOXES)) {
     const entry = MODEL_STATE.registry.get('occ|' + id);
@@ -43,8 +41,8 @@ function sized(pages: NamedPage[] = [{ id: 'one', shows: ['occ|nut'] }], fields:
   }
   setMatrix('MAT', { axes: [{ id: 'family', values: [{ code: 'A', default: true }] }], rows: [], dimensions: Object.keys(STANDARD).map(id => ({ id, min: 250, max: 600, step: 50, default: 250, surface: PARAMETRIC_SURFACE })) } as never);
   setConfiguration('treeCfg', { family: 'A' });
-  open(pages, { shifts: [{ A: 0 }, { A: 1 }], ...fields });
-  setSizeDocuments(documents);
+  open(pages, { sizes, ...fields });
+  setSizeRecipe(recipe);
   choose();
   return (id: string) => meshes['occ|' + id] as THREE.Mesh;
 }
@@ -82,7 +80,7 @@ test('a part turns about its point on another part, wherever the size puts that 
 
 test('copies follow the chosen size in their shape, their pitch and the place they stand for', () => {
   sized([{ id: 'one', shows: ['occ|beam', 'occ|nut', 'tmpdup|beside', 'tmpdup|there'] }], { copies: [
-    { id: 'beside', parts: ['occ|beam'], copies: 1, offset: [0, 20, 0], by: [1, null] },
+    { id: 'beside', parts: ['occ|beam'], copies: 1, offset: [0, 20, 0], by: [[1, null]] },
     { id: 'there', parts: ['occ|nut'], copies: 1, offset: HOME, destinations: [{ source: 'occ|nut', target: 'occ|twin' }] },
   ] });
   const drawn = [{}, { build_x: 350 }, {}].map(size => {

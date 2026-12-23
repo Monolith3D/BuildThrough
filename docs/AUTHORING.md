@@ -80,6 +80,17 @@ Plan backwards: the first removal is the last step. Insert deeper removals earli
 ]
 ```
 
+## What a guide file holds
+
+`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them. What the guide draws itself is picked there too: a row lists it in `smartObjects` by its name in the guide (`belt|<join id>`), a stand-in scene as `asset|<descriptor>`.
+
+- **`parts`**: every part once. A part that plays differently for some choices (`need`, `out`) is there once for each.
+- **`lists`**: groups of parts by position, which everything else points at. `[4, -2]` is 4, 5, 6.
+- **`pages`**: the steps. `shows` lies on the table, `lay` says where a part lies away from its place, `moves` what goes
+  where and when, `view` is the camera. A page plays in every build that has a part it is about.
+- **`carts`**: the units, with what each one holds from which page on.
+- **`copies`**: parts of a page repeated at other places. **`sizes`**: the shifts of a build that is sized.
+
 ## Writing a stage
 
 Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts/joins.ts serve` stays warm).

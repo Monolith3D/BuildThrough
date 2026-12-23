@@ -1,5 +1,8 @@
+import type { GizmoFace } from './gizmo-views.js';
+import { markList, readList } from './guide-lists.js';
 import type { ScrewThread } from './motion-progress.js';
 import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
+import { sizeTableAt, type SizeTable } from './size-recipe.js';
 
 export const GUIDE_FORMAT = 'buildthrough-guide-v1';
 
@@ -8,7 +11,7 @@ export type Quat = [number, number, number, number];
 export type Cells = Record<string, Record<string, 'need' | 'out'>>;
 
 export interface About { at: Vec; on?: number; point?: Vec }
-export interface PageLay { of: number; at?: Vec; turn?: Quat; about?: About; by?: number; aboutBy?: number }
+export interface PageLay { of: number; at?: Vec; turn?: Quat; about?: About; by?: number; aboutBy?: [at: number | null, point: number | null] }
 export interface MoveHow {
   screw?: true;
   thread?: ScrewThread;
@@ -60,10 +63,11 @@ export interface GuidePage {
   view?: PageView;
   focus?: number;
   keyed?: true;
+  rests?: GizmoFace;
   tile?: true;
   cover?: { view?: PageView; focus?: number };
 }
-export interface GuideStage { id: string; label: string; phase?: string; entry: number; graph?: true }
+export interface GuideStage { id: string; label: string; phase?: string; graph?: true }
 export interface GuideCart { id: string; name?: string; unit?: true; open?: true; at: [page: number, of: number, inside: string | null][] }
 export interface GuideCopy {
   id: string;
@@ -71,14 +75,13 @@ export interface GuideCopy {
   lay?: PageLay[];
   name?: string;
   title?: string;
-  stage: number;
   page: number;
   copies: number;
   offset: Vec;
   columns?: number;
   rowOffset?: Vec;
   slot?: number;
-  by?: [number | null, number | null];
+  by?: [offset: number | null, rowOffset: number | null, only?: Cells][];
   destinations?: { source: string; target: string }[];
   standsFor?: number;
   context?: true;
@@ -90,7 +93,6 @@ export interface DrawnThing {
   kind: string;
   descriptor: string;
   initialState: string;
-  stage: number;
   role?: 'build' | 'narration';
   represents?: string[];
   context?: unknown;
@@ -103,7 +105,7 @@ export interface Guide {
   covers?: Record<string, string>[];
   parts: (string | [part: string, cells: Cells])[];
   lists: number[][];
-  shifts?: Record<string, number>[];
+  sizes?: { grid: Record<string, number[]>; shifts: [SizeTable, SizeTable, SizeTable][] };
   atoms: [of: number, name: string][];
   hidden: { group: string; of: number; tabs?: string[] }[];
   unlisted?: number;
@@ -118,7 +120,7 @@ export interface Guide {
 export interface GuideBuild {
   has: (part: string) => boolean;
   config: MatrixConfig;
-  shift?: ((by: Record<string, number>) => readonly number[] | null) | undefined;
+  size?: Readonly<Record<string, number>> | null | undefined;
   spot?: ((part: string, point: Vec) => readonly number[] | null) | undefined;
 }
 export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
@@ -151,7 +153,7 @@ export class BuildPage {
     this.text = page.text ?? '';
     this.stage = guide.stageOf(page);
   }
-  get first(): boolean { return this.guide.guide.pages[0] === this.page; }
+  get first(): boolean { return this.index === 0; }
   get ms(): number { return this.page.ms; }
   get lead(): number { return this.page.lead; }
   get shows(): readonly string[] { return this.guide.parts(this.page.shows); }
@@ -211,13 +213,14 @@ export class BuildGuide {
   readonly pages: readonly BuildPage[];
   private readonly present: (string | null)[];
   private readonly read: (readonly string[] | undefined)[] = [];
+  private readonly shifts: Vec[] = [];
   private readonly byId: Map<string, BuildPage>;
+  private shown: ReadonlySet<string> | undefined;
 
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
     this.build = build;
-    const drawn = new Set(guide.drawn.map(({ key }) => key)), has = (key: string): boolean => drawn.has(key) || build.has(key);
-    this.present = guide.parts.map(entry => typeof entry === 'string' ? (has(entry) ? entry : null) : has(entry[0]) && cellsSelected(entry[1], build.config) ? entry[0] : null);
+    this.present = guide.parts.map(entry => { const [key, cells] = typeof entry === 'string' ? [entry] : entry; return build.has(key) && cellsSelected(cells, build.config) ? key : null; });
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
     const pages: BuildPage[] = [], covered = !guide.covers || guide.covers.some(choices => Object.entries(choices).every(([axis, code]) => build.config[axis] === code));
@@ -230,23 +233,37 @@ export class BuildGuide {
     this.pages = pages;
     this.byId = new Map(pages.map(page => [page.id, page]));
   }
-  holds(key: string): boolean { return this.present.includes(key); }
+  holds(key: string): boolean {
+    const own = this.guide.drawn.find(object => object.key === key);
+    return own && own.role !== 'narration' ? this.present.includes(key) : (this.shown ??= this.onPages()).has(key);
+  }
+  private onPages(): ReadonlySet<string> {
+    const on = new Uint8Array(this.present.length);
+    for (const list of new Set(this.pages.flatMap(({ page }) => page.opens === undefined ? page.shows : [page.shows, page.opens]))) markList(this.guide.lists[list] ?? [], on);
+    return new Set(this.present.filter((key, at): key is string => on[at] === 1 && key !== null));
+  }
   drawsItself(key: string): boolean { return this.guide.drawn.some(object => object.key === key); }
   part(at: number): string | null { return this.present[at] ?? null; }
   parts(list: number): readonly string[] {
     return this.read[list] ??= Object.freeze(readList(this.guide.lists[list] ?? []).flatMap(at => this.present[at] ?? []));
   }
-  moves(page: BuildPage): boolean { return (this.guide.lists[page.page.moving] ?? []).length > 0; }
   stageOf(page: GuidePage): GuideStage { return this.guide.stages[page.stage] as GuideStage; }
   find(id: string): BuildPage | null { return this.byId.get(id) ?? null; }
-  shift(by: number | null | undefined): readonly number[] | null { return by == null ? null : this.build.shift?.(this.guide.shifts?.[by] ?? {}) ?? null; }
+  shift(by: number | null | undefined): Vec | null {
+    const { guide: { sizes }, build: { size } } = this;
+    return by == null || !size || !sizes ? null : this.shifts[by] ??= (sizes.shifts[by] ?? []).map(table => Math.round(sizeTableAt(table, sizes.grid, size) * 1e4) / 1e4) as Vec;
+  }
   lays(list: readonly PageLay[] | undefined): (part: string) => PartState {
     const lay = new Map<string, PartState>();
     for (const { of, at, turn, about, by, aboutBy } of list ?? []) {
-      const state: PartState = { at: plus(at ?? ZERO, this.shift(by)), turn: turn ?? null, about: turn ? this.spot(about, this.shift(aboutBy)) : ZERO };
+      const state: PartState = { at: plus(at ?? ZERO, this.shift(by)), turn: turn ?? null, about: turn ? this.spot(about, this.shift(aboutBy?.[0]), this.shift(aboutBy?.[1])) : ZERO };
       for (const key of this.parts(of)) lay.set(key, state);
     }
     return part => lay.get(part) ?? SEATED;
+  }
+  copyShift({ by }: GuideCopy): (Vec | null)[] {
+    const own = by?.find(([, , only]) => cellsSelected(only, this.build.config));
+    return [this.shift(own?.[0]), this.shift(own?.[1])];
   }
   spot(about: About | undefined, by?: readonly number[] | null, pointBy?: readonly number[] | null): Vec {
     if (!about) return ZERO;
@@ -255,28 +272,10 @@ export class BuildGuide {
     return found ? found as Vec : plus(about.at, by);
   }
   carts(page: BuildPage | null): BuildCart[] {
-    const upTo = page ? this.guide.pages.indexOf(page.page) : -1;
-    return this.guide.carts.flatMap(({ id, name, unit, open, at }) => {
-      const now = at.filter(([from]) => from <= upTo).at(-1);
-      return now ? [{ id, name: name ?? id, unit: unit === true, open: open === true, parts: this.parts(now[1]), inside: now[2] }] : [];
-    });
+    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, carts = this.guide.carts.flatMap(({ id, name, unit, open, at }) => {
+      const now = at.filter(([from]) => from <= upTo).at(-1), parts = now ? this.parts(now[1]) : [];
+      return now && parts.length ? [{ id, name: name ?? id, unit: unit === true, open: open === true, parts, inside: now[2] }] : [];
+    }), here = new Set(carts.map(({ id }) => id));
+    return carts.map(cart => cart.inside !== null && !here.has(cart.inside) ? { ...cart, inside: null } : cart);
   }
-}
-
-export function readList(list: readonly number[]): number[] {
-  const out: number[] = [];
-  for (const n of list) if (n >= 0) out.push(n); else for (let more = -n, at = out[out.length - 1] as number; more > 0; more--) out.push(++at);
-  return out;
-}
-export function writeList(ids: readonly number[]): number[] {
-  const out: number[] = [];
-  let more = 0;
-  ids.forEach((id, i) => {
-    if (i && id === (ids[i - 1] as number) + 1) { more++; return; }
-    if (more) out.push(-more);
-    more = 0;
-    out.push(id);
-  });
-  if (more) out.push(-more);
-  return out;
 }

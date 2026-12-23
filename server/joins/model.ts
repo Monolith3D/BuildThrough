@@ -2,7 +2,6 @@ import { GIZMO_FACES, authoredGizmoView, type CameraDirection, type GizmoFace } 
 import { GIZMO_VIEW_SYNTAX, normalizeCameraView } from './views.ts';
 import { isPhaseName, type PhaseName } from '../../core/primitives.js';
 import { contextGenerator, registeredContextGeneratorIds } from '../../core/project-plugins.js';
-import type { SceneCells } from '../../core/scene-assets.ts';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
@@ -95,7 +94,6 @@ export interface Input {
   short?: number
 }
 export interface Motion {
-  when?: Record<string, string[]>;
   kind: typeof MOTION_KINDS[number];
   dir?: unknown;
   distance?: number | VarRef;
@@ -107,7 +105,6 @@ export interface Motion {
 interface PrepareOperation {
   id: string;
   faces: { part: Selector; groups: string[] }[];
-  when?: Record<string, string[]>;
   through?: { reason: string }
 }
 interface ContextParticipant {
@@ -123,7 +120,6 @@ interface InspectionContext {
   compare?: Record<string, string>;
   standoff?: Record<string, number>;
   subjects?: string[];
-  buildCells?: SceneCells;
   participants?: ContextParticipant[];
   reason: string
 }
@@ -319,8 +315,8 @@ const FIELDS = {
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
   pres: ['title', 'home', 'chapters', 'chapterOrder', 'openUnits', 'steps'],
-  context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'buildCells', 'reason'],
-  motion: { translate: ['kind', 'dir', 'distance', 'through', 'when'], turn: ['kind', 'axis', 'pivot', 'angle', 'when'], hinge: ['kind', 'axis', 'through', 'angle', 'when'] },
+  context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'reason'],
+  motion: { translate: ['kind', 'dir', 'distance', 'through'], turn: ['kind', 'axis', 'pivot', 'angle'], hinge: ['kind', 'axis', 'through', 'angle'] },
 } as const;
 const HEAD_ADDRESS = /^(?:[1-9][0-9]*|class[1-9][0-9]*:(?:0|[1-9][0-9]*))$/;
 const VAR_NAME = /^[A-Za-z0-9][\w.-]{0,59}$/;
@@ -705,8 +701,6 @@ export function normalizeSelector(value: unknown, where: string, problems: Probl
   else if (filter && (out.position !== undefined || out.occ !== undefined)) shape(problems, join, `${where}.${filter} filters a name selector (name, in, parent), not ${out.position !== undefined ? 'a position' : 'occurrence ids'}`);
   return out;
 }
-const normalizeWhen = (v: unknown, where: string, p: Problem[], j?: string): Record<string, string[]> | undefined =>
-  isNonEmptyRecord(v, x => !!globList(x)) ? Object.fromEntries(Object.entries(v).map(([axis, x]) => [axis, globList(x) as string[]])) : shape(p, j, `${where} is {matrix axis: value or [values]}: the configurations the work is done in`) ?? undefined;
 
 function normalizeHow(value: unknown, where: string, problems: Problem[], join?: string): How | null {
   const rec = checkObj(typeof value === 'string' ? { kind: value } : value, FIELDS.how, where, `${where} must be {kind: place|screw|stack|slide|path, ...}`, problems, join);
@@ -874,7 +868,6 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
   if (!rec) return null;
   const before = problems.length;
   const hasGen = rec['generator'] !== undefined;
-  const cells = rec['buildCells'];
   const participants: ContextParticipant[] = [];
   const ids = new Set<string>();
   const gen = hasGen ? contextGenerator(rec['generator']) : null;
@@ -890,7 +883,6 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
       for (const m of declared.problems) shape(problems, join, m.startsWith('context.') ? m : 'context.' + m);
     }
   } else if (['region', 'choices', 'compare', 'standoff', 'subjects'].some(k => rec[k] !== undefined)) shape(problems, join, 'context generator fields need context.generator');
-  if (cells !== undefined && !isNonEmptyRecord(cells, m => isNonEmptyRecord(m, v => v === 'need' || v === 'out'))) shape(problems, join, 'context.buildCells names native matrix cells with need or out');
   if (rec['participants'] !== undefined) {
     if (!Array.isArray(rec['participants']) || !rec['participants'].length) shape(problems, join, 'context.participants is a non-empty list of {id, source, offset?, clip?}');
     else for (const raw of rec['participants']) {
@@ -929,7 +921,7 @@ function normalizeContext(value: unknown, join: string | undefined, problems: Pr
     ...(gen ? { generator: gen.id, ...(declared?.region !== undefined ? { region: declared.region } : {}) } : {}),
     ...(choices !== undefined ? { choices: { ...(choices as Record<string, string>) } } : {}), ...(compare !== undefined ? { compare: { ...(compare as Record<string, string>) } } : {}),
     ...(declared?.standoff !== undefined ? { standoff: declared.standoff } : {}), ...(subjects !== undefined ? { subjects: [...new Set(subjects as string[])] } : {}),
-    ...(participants.length ? { participants } : {}), ...(cells !== undefined ? { buildCells: cells as SceneCells } : {}), reason: reason as string,
+    ...(participants.length ? { participants } : {}), reason: reason as string,
   };
 }
 
@@ -937,7 +929,6 @@ function normalizeMotion(motion: unknown, problems: Problem[], id?: string): Mot
   if (!isRecord(motion) || !oneOf(MOTION_KINDS, motion['kind'])) return shape(problems, id, 'motion must be translate, hinge, or turn with a physical pivot') ?? undefined;
   const kind = motion['kind'];
   unknownFields(motion, FIELDS.motion[kind], 'motion', problems, id);
-  let out: Motion | undefined;
   if (kind === 'translate') {
     const local = typeof motion['dir'] === 'string' && motion['dir'].startsWith('part:');
     const through = motion['through'] !== undefined ? normalizeSelector(motion['through'], 'motion.through', problems, id) : null;
@@ -947,20 +938,15 @@ function normalizeMotion(motion: unknown, problems: Problem[], id?: string): Mot
       [!local && motion['through'] !== undefined, 'motion.through names the part whose own frame a part: direction is in'],
     ]);
     const distance = isRecord(motion['distance']) ? normalizeVarRef(motion['distance'], 'motion.distance', problems, id) : typeof motion['distance'] === 'number' ? motion['distance'] : undefined;
-    out = { kind: 'translate', dir: motion['dir'], ...(distance !== undefined && distance !== null ? { distance } : {}), ...(local && through ? { through } : {}) };
-  } else if (kind === 'turn') {
+    return { kind: 'translate', dir: motion['dir'], ...(distance !== undefined && distance !== null ? { distance } : {}), ...(local && through ? { through } : {}) };
+  }
+  if (kind === 'turn') {
     const frame = normalizeWorkingFrame({ axis: motion['axis'], pivot: motion['pivot'], angle: motion['angle'] }, 'motion', problems, id);
-    if (frame) out = { kind: 'turn', ...frame };
-  } else {
-    const through = motion['through'] !== undefined ? normalizeSelector(motion['through'], 'motion.through', problems, id) : null;
-    checkRules(problems, id, [[!through, 'a hinge motion names through: the pin or knuckle of the unit its axis passes through'], [!isFiniteNum(motion['angle']) || motion['angle'] === 0, 'a hinge motion turns by angle: degrees, not 0']]);
-    if (through && typeof motion['angle'] === 'number') out = { kind: 'hinge', axis: motion['axis'], through, angle: motion['angle'] };
+    return frame ? { kind: 'turn', ...frame } : undefined;
   }
-  if (motion['when'] !== undefined && out) {
-    const when = normalizeWhen(motion['when'], 'motion.when', problems, id);
-    if (when) out.when = when;
-  }
-  return out;
+  const through = motion['through'] !== undefined ? normalizeSelector(motion['through'], 'motion.through', problems, id) : null;
+  checkRules(problems, id, [[!through, 'a hinge motion names through: the pin or knuckle of the unit its axis passes through'], [!isFiniteNum(motion['angle']) || motion['angle'] === 0, 'a hinge motion turns by angle: degrees, not 0']]);
+  return through && typeof motion['angle'] === 'number' ? { kind: 'hinge', axis: motion['axis'], through, angle: motion['angle'] } : undefined;
 }
 
 export function normalizeJoin(value: unknown, problems: Problem[]): Join | null {
@@ -994,7 +980,7 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
     ['distance', v => verb !== 'unscrew' && verb !== 'retighten' ? shape(problems, id, 'distance is how far an unscrew backs its fasteners out, or a retighten drives them home') : typeof v === 'number' && v > 0 ? v : shape(problems, id, 'distance must be a positive number of millimetres')],
     ['operations', ops => {
       if (verb !== 'prepare' && verb !== 'inspect') return shape(problems, id, 'operations belong to a prepare (stationary work on its unit) or an inspect (faces it points out)');
-      if (!Array.isArray(ops) || !ops.length) return shape(problems, id, 'operations is a non-empty list of {id, faces: [{part, groups}], when?}');
+      if (!Array.isArray(ops) || !ops.length) return shape(problems, id, 'operations is a non-empty list of {id, faces: [{part, groups}]}');
       const ids = new Set<string>(), list: PrepareOperation[] = [];
       ops.forEach((op, k) => {
         const where = `operations[${k}]`;
@@ -1002,18 +988,17 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
           shape(problems, id, `${where} needs a unique id (letters, digits, - or _) and faces: [{part, groups: [face group ids]}]`);
           return;
         }
-        unknownFields(op, ['id', 'faces', 'when', 'through'], where, problems, id);
+        unknownFields(op, ['id', 'faces', 'through'], where, problems, id);
         ids.add(op['id']);
         const faces = (op['faces'] as unknown[]).flatMap((f, i) => {
           const part = isRecord(f) ? normalizeSelector(f['part'], `${where}.faces[${i}].part`, problems, id) : null;
           const groups = isRecord(f) ? globList(f['groups']) : null;
           return part && groups ? [{ part, groups }] : (shape(problems, id, `${where}.faces[${i}] is {part: selector, groups: [face group ids]}`), []);
         });
-        const when = op['when'] !== undefined ? normalizeWhen(op['when'], `${where}.when`, problems, id) : undefined;
         const t = op['through'];
         const tr = isRecord(t) ? nonEmptyString(t['reason']) : null;
         const through = t === undefined ? undefined : isRecord(t) && tr && hasOnlyKeys(t, ['reason']) ? { reason: tr } : shape(problems, id, `${where}.through is {reason}: why its faces are drawn through the part that hides them`) ?? undefined;
-        list.push({ id: op['id'], faces, ...(when ? { when } : {}), ...(through ? { through } : {}) });
+        list.push({ id: op['id'], faces, ...(through ? { through } : {}) });
       });
       return list;
     }],

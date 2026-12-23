@@ -98,7 +98,7 @@ test('author gap 6: generated names omit tree size, adoption writes them and kee
   const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
   assert.equal(adopted.ok, true, 'nothing is served yet: unmeasured work refuses no adoption');
   const { buildModel } = await import('../../server/joins/resolve.ts');
-  const { partNamesOf } = await import('../../server/joins/compile.ts');
+  const { partNamesOf } = await import('../../server/joins/names.ts');
   const names = partNamesOf(buildModel(await loadProject('enclosure'), readGraph('enclosure')));
   assert.equal(names['FI_250_back_sheet'], 'Back sheet');
   assert.equal(names['FL_350_back_sheet'], 'Back sheet');

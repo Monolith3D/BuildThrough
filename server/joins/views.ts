@@ -1,9 +1,8 @@
 import { cameraOf, coverChoices, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
-import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, nearestCoverViews, nearestGizmoViews, storedRotation, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
-import type { CameraView } from '../sequence/view-link.ts';
+import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, mirroredFace, mirroredView, nearestCoverViews, nearestGizmoViews, storedRotation, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
+import type { PageView } from '../../core/guide.ts';
+import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
 import { into } from './util.ts';
-import '../builder_contexts.ts';
-const { mirrorViewAcrossYZ, orientationLinkStatus, resolveCoverView, resolveStepViewDetails } = await import('../sequence/view-link.ts');
 
 type Json = Record<string, unknown>;
 type ViewHolder = { view?: unknown };
@@ -92,14 +91,19 @@ export function storedRuleBreakingViews(graph: Pick<Graph, 'presentation'>): Map
   return out;
 }
 
-export interface ViewEntry {
-  step: Json;
+export interface ViewRow {
+  id: string;
+  stage: string;
+  label: string;
   join: Pick<Join, 'id' | 'chapter' | 'rests'>;
   follower: boolean;
   copies?: boolean;
   camera?: ResolvedCamera | undefined;
   face?: GizmoFace | undefined
 }
+export interface CameraSource { from: 'written' | 'linked' | 'carried' | 'home' | 'copies' | 'everything'; step: string | null }
+export interface CameraSources { direction: CameraSource; zoom: CameraSource; aim: CameraSource }
+export interface RowLook { view?: PageView; own?: true; tile?: true; cover?: PageView; from: Pick<CameraSources, 'direction' | 'zoom'> }
 
 export interface ViewPreferences {
   chapters?: Record<string, ChapterCamera> | undefined;
@@ -111,7 +115,7 @@ const groundPhrase = (join: Pick<Join, 'rests'>, face: GizmoFace): string =>
 
 const unlevelProblem = (who: string, join: Pick<Join, 'id' | 'rests'>, q: number[], face: GizmoFace): Problem | null => {
   const level = viewLevel(q, face);
-  return level.level ? null : { code: 'VIEW_NOT_LEVEL', join: join.id, warning: true, message: `${who} leans ${level.tiltDeg.toFixed(1)} degrees from upright for ${groundPhrase(join, face)}: it plays as written, and these views keep its work standing`, alternatives: viewAlternatives(face) };
+  return level.level ? null : { code: 'VIEW_NOT_LEVEL', join: join.id, message: `${who} leans ${level.tiltDeg.toFixed(1)} degrees from upright for ${groundPhrase(join, face)}: it plays as written, and these views keep its work standing`, alternatives: viewAlternatives(face) };
 };
 
 export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, GizmoFace> = new Map()): Problem[] {
@@ -125,6 +129,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
       continue;
     }
     const inputs = join.verb === 'unscrew' || join.verb === 'retighten' ? join.parts?.length ?? 0 : join.inputs?.length ?? 0;
+    const named = join.verb === 'push' || join.verb === 'actuate' ? join.parts?.length ?? 0 : inputs;
     if (step.teaching?.batches.some(b => b.some(n => n >= inputs))) problems.push({ code: 'BAD_SHAPE', join: id, message: `the teaching batches of ${id} name inputs it does not have (it has ${inputs})` });
     for (const key of Object.keys(step.labels ?? {})) {
       if (key === 'motion') {
@@ -132,7 +137,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
         continue;
       }
       const [scope, value] = key.includes(':') ? key.split(':') : ['input', key];
-      const count = scope === 'batch' ? step.teaching?.batches.length ?? 0 : scope === 'concurrent' ? step.teaching?.concurrent?.length ?? 0 : inputs;
+      const count = scope === 'batch' ? step.teaching?.batches.length ?? 0 : scope === 'concurrent' ? step.teaching?.concurrent?.length ?? 0 : named;
       if (Number(value) >= count) problems.push({ code: 'BAD_SHAPE', join: id, message: `the label ${key} of ${id} names a missing ${scope} (it has ${count})` });
     }
     const stackIn = (n: number): boolean => join.inputs?.[n]?.how.kind === 'stack';
@@ -149,7 +154,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
       }
       else if (cover && !coverViewName(view)) problems.push(notCoverProblem(where, view, id));
       const tilt = unlevelProblem(`${where} ${JSON.stringify(view)} of ${id}`, join, q, faces.get(id) ?? 'BOTTOM');
-      if (tilt) problems.push(tilt);
+      if (tilt) problems.push({ ...tilt, warning: true });
     }
   }
   for (const [chapter, { camera: c }] of chapters) {
@@ -177,173 +182,119 @@ export function linkProblem(graph: Graph, join: Join): boolean {
   return !source || source === join || !sourceCamera?.view || !!sourceCamera.orientationLink || camera.view !== undefined || camera.zoom !== undefined;
 }
 
-const viewEntryObj = (r: number[] | null, z: number, face: GizmoFace | undefined, projection?: string): Json =>
-  ({ '0': { r, f: 0, z, ...(face ? { ground: { face } } : {}), ...(projection === 'orthographic' ? { projection } : {}) } });
+const camera0 = (row: ViewRow): ResolvedCamera | undefined => row.follower ? undefined : row.camera;
+const viewOf = (r: readonly number[], z: number, projection?: string): PageView => ({ r: [...r] as Quat, ...(z > 0 && z !== 1 ? { z } : {}), ...(projection === 'orthographic' ? { projection } : {}) });
 
-export function applyStepViews(entries: readonly ViewEntry[], home: string = DEFAULT_HOME_VIEW, preferences: ViewPreferences = {}): Problem[] {
-  const problems: Problem[] = [], linked = new Set<Json>();
-  const homeQ = gizmoView(home) ?? gizmoView(DEFAULT_HOME_VIEW) ?? [0, 0, 0, 1];
-  let stage: unknown = null;
-  let current: { q: number[]; face: GizmoFace | undefined; projection?: string | undefined } | null = null;
-  const badLink = (entry: ViewEntry, message: string) => problems.push({ code: 'CAMERA_LINK_INVALID', join: entry.join.id, warning: true, message: `${message}: the step keeps the view before it` });
-  interface Linked {
-    source: ViewEntry;
-    counterpart: ViewEntry | undefined;
-    sourceCamera: ResolvedCamera;
-    turned: CameraView;
-    named: string | null;
-    name: CameraDirection
-  }
-  const links = new Map<ViewEntry, Linked | { why: string } | null>();
-  const linkSource = (entry: ViewEntry, camera: ResolvedCamera | undefined): Linked | { why: string } | null => into(links, entry, () => {
-    const link = camera?.orientationLink;
+export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_VIEW, preferences: ViewPreferences = {}): { looks: RowLook[]; problems: Problem[] } {
+  const problems: Problem[] = [], looks: RowLook[] = rows.map(({ id }) => ({ from: { direction: { from: 'home', step: id }, zoom: { from: 'home', step: id } } })), homeQ = gizmoView(home) ?? gizmoView(DEFAULT_HOME_VIEW) ?? [0, 0, 0, 1];
+  const at = new Map(rows.map((row, i) => [row, i])), links = new Map<ViewRow, Linked | { why: string } | null>(), zooms = new Map<ViewRow, number>();
+  interface Linked { source: ViewRow; counterpart: boolean; sourceCamera: ResolvedCamera; turned: Quat; named: string | null; name: CameraDirection }
+  const linkOf = (row: ViewRow): Linked | { why: string } | null => into(links, row, () => {
+    const link = row.camera?.orientationLink;
     if (!link) return null;
-    const heads = (id: string, st: unknown) => entries.filter(e => !e.follower && e.join.id === id && e.step['stageId'] === st);
-    const first = entries.find(e => !e.follower && e.join.id === link.join);
-    const sources = first ? heads(link.join, first.step['stageId']) : [];
-    const counterpart = sources[heads(entry.join.id, entry.step['stageId']).indexOf(entry)];
-    const source = counterpart ?? sources[0];
-    const sourceCamera = source?.camera;
-    const view = sourceCamera?.view;
-    if (!source || source === entry || !sourceCamera || !view || sourceCamera.orientationLink) return { why: 'a camera link needs another join with an explicit view, no chains or cycles' };
-    const q = gizmoView(view);
-    const sourceView = q ? { r: q, f: 0, z: 1, ...(source.face ? { ground: { face: source.face } } : {}) } as CameraView : null;
-    const turned = link.transform === 'identity' ? sourceView : mirrorViewAcrossYZ(sourceView);
-    const named = turned ? gizmoViewName(turned) : null;
-    const name: CameraDirection | null = named ?? (turned && typeof view === 'object' ? { r: [...turned.r] as Quat } : null);
-    return turned && name ? { source, counterpart, sourceCamera, turned, named, name } : { why: 'a linked view must be a gizmo view: the source view mirrored is not one the gizmo makes' };
+    const heads = (id: string, stage: string): ViewRow[] => rows.filter(own => !own.follower && own.join.id === id && own.stage === stage), first = rows.find(own => !own.follower && own.join.id === link.join);
+    const sources = first ? heads(link.join, first.stage) : [], counterpart = sources[heads(row.join.id, row.stage).indexOf(row)], source = counterpart ?? sources[0], sourceCamera = source?.camera, view = sourceCamera?.view;
+    if (!source || source === row || !sourceCamera || !view || sourceCamera.orientationLink) return { why: 'a camera link needs another join with an explicit view, no chains or cycles' };
+    const q = gizmoView(view), turned = !q ? null : link.transform === 'identity' ? [...q] as Quat : mirroredView(q), named = turned ? gizmoViewName({ r: turned }) : null, name: CameraDirection | null = named ?? (turned && typeof view === 'object' ? { r: turned } : null);
+    return turned && name ? { source, counterpart: !!counterpart && (link.transform === 'identity' ? source.face : mirroredFace(source.face)) === row.face, sourceCamera, turned, named, name } : { why: 'a linked view must be a gizmo view: the source view mirrored is not one the gizmo makes' };
   });
-  const at = new Map(entries.map((e, i) => [e, i])), zooms = new Map<ViewEntry, number>();
-  const zoomOf = (entry: ViewEntry, trail = new Set<ViewEntry>()): number => {
-    const known = zooms.get(entry);
+  const zoomOf = (row: ViewRow, trail = new Set<ViewRow>()): number => {
+    const known = zooms.get(row);
     if (known !== undefined) return known;
-    if (trail.has(entry)) return 1;
-    trail.add(entry);
-    let zoom = entry.camera?.zoom;
+    if (trail.has(row)) return 1;
+    trail.add(row);
+    let zoom = row.camera?.zoom;
     if (zoom === undefined) {
-      const link = linkSource(entry, entry.camera);
-      const source = link && 'source' in link ? link.source : undefined;
-      let before: ViewEntry | undefined;
-      for (let i = (at.get(entry) ?? 0) - 1; !source && !before && i >= 0 && entries[i]?.step['stageId'] === entry.step['stageId']; i--) if (!entries[i]?.follower) before = entries[i];
+      const link = linkOf(row), source = link && 'source' in link ? link.source : undefined;
+      let before: ViewRow | undefined;
+      for (let i = (at.get(row) ?? 0) - 1; !source && !before && i >= 0 && rows[i]?.stage === row.stage; i--) if (!rows[i]?.follower) before = rows[i];
       zoom = source ? zoomOf(source, trail) : before ? zoomOf(before, trail) : 1;
     }
-    zooms.set(entry, zoom);
+    zooms.set(row, zoom);
     return zoom;
   };
-  for (const entry of entries) {
-    if (entry.follower) continue;
-    if (entry.step['stageId'] !== stage) {
-      stage = entry.step['stageId'];
-      current = null;
-    }
-    let camera = entry.camera, linkedRotation: number[] | undefined;
-    const face = entry.face;
+  let stage: string | null = null, current: { q: readonly number[]; projection?: string | undefined } | null = null;
+  rows.forEach((row, i) => {
+    const look = looks[i] as RowLook, before = rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined, face = row.face;
+    const write = (r: readonly number[], z: number, projection?: string): void => { look.view = viewOf(r, z, projection); look.own = true; }, last = rows[i - 1]?.stage === row.stage ? looks[i - 1]?.from : undefined, carried = (source: CameraSource | undefined): CameraSource => source ? { from: 'carried', step: source.from === 'linked' ? rows[i - 1]?.id ?? null : source.step } : { from: 'home', step: row.id }, own: CameraSource = { from: 'written', step: row.id };
+    look.from = { direction: carried(last?.direction), zoom: camera0(row)?.zoom === undefined ? carried(last?.zoom) : own };
+    if (row.follower) { if (before) look.view = before; return; }
+    if (row.stage !== stage) { stage = row.stage; current = null; }
+    let camera = row.camera, linked: Linked | null = null;
     if (camera?.orientationLink) {
-      const link = camera.orientationLink, found = linkSource(entry, camera);
+      const found = linkOf(row);
       if (!found || 'why' in found) {
-        badLink(entry, found && 'why' in found ? found.why : 'a camera link needs another join with an explicit view, no chains or cycles');
+        problems.push({ code: 'CAMERA_LINK_INVALID', join: row.join.id, warning: true, message: `${found?.why ?? 'a camera link needs another join with an explicit view, no chains or cycles'}: the step keeps the view before it` });
         const { orientationLink: _link, ...rest } = camera;
         camera = rest;
       } else {
-        const { source, counterpart, sourceCamera, turned, named, name } = found;
-        if (!named) problems.push({ ...notGizmoProblem('camera.orientationLink', name, entry.join.id), message: `${entry.join.id} follows the view of ${link.join}, a free turn the gizmo does not make: it plays as written until ${link.join} takes a gizmo view` });
-        if (camera.zoom === undefined && counterpart && turned.ground?.face === entry.face) {
-          entry.step['orientationLink'] = { stepKey: String(source.step['key'] ?? source.step['id'] ?? `js_${source.join.id}`), transform: link.transform };
-          linked.add(entry.step);
-        }
-        camera = { ...camera, view: name, zoom: camera.zoom ?? zoomOf(source), ...(sourceCamera.projection ? { projection: sourceCamera.projection } : {}) };
-        linkedRotation = turned.r;
+        linked = found;
+        if (!found.named) problems.push({ ...notGizmoProblem('camera.orientationLink', found.name, row.join.id), message: `${row.join.id} follows the view of ${camera.orientationLink.join}, a free turn the gizmo does not make: it plays as written until ${camera.orientationLink.join} takes a gizmo view` });
+        camera = { ...camera, view: found.name, zoom: camera.zoom ?? zoomOf(found.source), ...(found.sourceCamera.projection ? { projection: found.sourceCamera.projection } : {}) };
       }
     }
     if (camera?.view) {
       const q = gizmoView(camera.view);
       if (!q) {
-        problems.push({ code: 'VIEW_NOT_GIZMO', join: entry.join.id, message: `${entry.join.id}'s camera.view ${JSON.stringify(camera.view)} is not a view the gizmo makes`, alternatives: viewAlternatives(face) });
-        continue;
+        problems.push({ code: 'VIEW_NOT_GIZMO', join: row.join.id, message: `${row.join.id}'s camera.view ${JSON.stringify(camera.view)} is not a view the gizmo makes`, alternatives: viewAlternatives(face) });
+        if (before) look.view = before;
+        return;
       }
-      const tilt = unlevelProblem(`${entry.join.id}'s view`, entry.join, q, face ?? 'BOTTOM');
-      if (tilt) problems.push(tilt);
-      entry.step['views'] = viewEntryObj(q, camera.zoom ?? zoomOf(entry), face, camera.projection);
-      current = { q: linkedRotation ?? q, face, projection: camera.projection };
-      continue;
+      const source: CameraSource = linked ? { from: 'linked', step: linked.source.id } : own;
+      look.from = { direction: source, zoom: row.camera?.zoom !== undefined ? own : linked ? source : look.from.zoom };
+      write(linked?.counterpart && row.camera?.zoom === undefined ? linked.turned : q, camera.zoom ?? zoomOf(row), camera.projection);
+      if (linked?.counterpart && row.camera?.zoom === undefined) delete look.own;
+      current = { q: linked?.turned ?? q, projection: camera.projection };
+      return;
     }
-    if (camera?.projection) problems.push({ code: 'CAMERA_WITHOUT_VIEW', warning: true, join: entry.join.id, subject: String(entry.step['key'] ?? ''), message: `${entry.join.id} has a projection but no view of its own, so it plays the projection of the view it carries on: give it a view to play it` });
-    if (!current) {
-      entry.step['views'] = viewEntryObj(homeQ, zoomOf(entry), face);
-      current = { q: homeQ, face };
-      continue;
-    }
-    if (camera?.zoom !== undefined) entry.step['views'] = viewEntryObj(current.q, camera.zoom, current.face, current.projection);
-  }
-  for (const step of linked) delete step['views'];
-  const steps = entries.map(e => e.step) as Parameters<typeof resolveStepViewDetails>[0];
-  entries.forEach((entry, i) => {
-    if (!linked.has(entry.step)) return;
-    const status = orientationLinkStatus(steps, i);
-    if (!status.ok || !resolveStepViewDetails(steps, i, '0')) {
-      badLink(entry, status.reason ?? 'linked camera has no resolved view');
-      delete entry.step['orientationLink'];
-    }
+    if (camera?.projection) problems.push({ code: 'CAMERA_WITHOUT_VIEW', warning: true, join: row.join.id, subject: row.id, message: `${row.join.id} has a projection but no view of its own, so it plays the projection of the view it carries on: give it a view to play it` });
+    if (!current) { write(homeQ, zoomOf(row)); current = { q: homeQ }; }
+    else if (camera?.zoom !== undefined) write(current.q, camera.zoom, current.projection);
+    else if (before) look.view = before;
   });
-  const admissionByKey = new Map((preferences.admission ?? []).map(r => [r.key, r.samples]));
-  for (const st of new Set(entries.map(e => e.step['stageId']))) {
-    const rows = entries.filter(e => e.step['stageId'] === st && (!e.follower || e.copies));
-    const pref = preferences.chapters?.[String(rows[0]?.join.chapter ?? rows[0]?.step['group'] ?? '')];
-    const candidates = coverChoices(pref?.cover);
-    const selected = rows.filter(e => candidates.length ? candidates.some(c => c.join === e.join.id && (c.scene === 'copies') === !!e.copies) : !!e.camera?.cover && !e.copies);
+  rows.forEach(({ join, face }, i) => {
+    const { view, from } = looks[i] as RowLook;
+    if (!view || (from.direction.from === 'carried' && rows[i - 1]?.face === face)) return;
+    const tilt = unlevelProblem(`${join.id}'s view`, join, view.r, face ?? 'BOTTOM');
+    if (tilt) problems.push(tilt);
+    if (face !== undefined && fromBelowBench(view.r, benchUp(face))) problems.push({ code: 'VIEW_BELOW_BENCH', join: join.id, message: `${join.id}'s view looks at ${groundPhrase(join, face)} from below the bench`, alternatives: viewAlternatives(face) });
+  });
+  const admission = new Map((preferences.admission ?? []).map(own => [own.key, own.samples]));
+  for (const st of new Set(rows.map(row => row.stage))) {
+    const own = rows.filter(row => row.stage === st && (!row.follower || row.copies)), pref = preferences.chapters?.[String(own[0]?.join.chapter ?? own[0]?.label ?? '')], candidates = coverChoices(pref?.cover);
+    const selected = own.filter(row => candidates.length ? candidates.some(c => c.join === row.join.id && (c.scene === 'copies') === !!row.copies) : !!row.camera?.cover && !row.copies);
     if (!selected.length && !pref?.cover) continue;
-    if (!selected.length || (!candidates.length && selected.some(e => e.join.id !== selected[0]?.join.id))) {
-      problems.push({ code: 'COVER_NOT_ADMITTED', message: `chapter ${String(st)} needs an admitted finish scene for a cover candidate` });
+    if (!selected.length || (!candidates.length && selected.some(row => row.join.id !== selected[0]?.join.id))) {
+      problems.push({ code: 'COVER_NOT_ADMITTED', message: `chapter ${st} needs an admitted finish scene for a cover candidate` });
       continue;
     }
-    const admitted = new Set<string>();
-    const later = new Map<string, Set<string>>();
+    const covered = new Set<string>(), later = new Map<string, Set<string>>();
     for (const chosen of selected.reverse()) {
-      const samples = admissionByKey.get(String(chosen.step['key'] ?? ''));
+      const samples = admission.get(chosen.id);
       if (preferences.admission && !samples?.length) continue;
       if (!samples && later.has(chosen.join.id)) continue;
-      const seen = into(later, chosen.join.id, () => new Set<string>());
-      const overlaps = samples?.some(sample => seen.has(sample));
+      const seen = into(later, chosen.join.id, () => new Set<string>()), overlaps = samples?.some(sample => seen.has(sample));
       for (const sample of samples ?? []) seen.add(sample);
       if (overlaps) continue;
-      chosen.step['isStageThumbnail'] = true;
-      const own = chosen.camera?.cover ?? (chosen.copies ? entries.find(e => e.join.id === chosen.join.id && e.camera?.cover)?.camera?.cover : undefined);
-      const leaf = (chosen.step['cover'] ?? {}) as Json;
-      if (own?.view) leaf['views'] = viewEntryObj(gizmoView(own.view), own.zoom ?? 1, chosen.face);
-      else if (own?.zoom !== undefined) {
-        const v = resolveStepViewDetails(steps, at.get(chosen) ?? -1, '0')?.view;
-        if (v) leaf['views'] = { '0': { ...(Array.isArray(v) ? { r: v } : v), z: own.zoom } };
-      }
-      if (Object.keys(leaf).length) chosen.step['cover'] = leaf;
-      for (const sample of samples ?? []) admitted.add(sample);
+      const look = looks[at.get(chosen) ?? -1] as RowLook, camera = chosen.camera?.cover ?? (chosen.copies ? rows.find(row => row.join.id === chosen.join.id && row.camera?.cover)?.camera?.cover : undefined);
+      look.tile = true;
+      if (camera?.view) look.cover = viewOf(gizmoView(camera.view) ?? homeQ, camera.zoom ?? 1);
+      else if (camera?.zoom !== undefined && look.view) look.cover = viewOf(look.view.r, camera.zoom, look.view.projection);
+      for (const sample of samples ?? []) covered.add(sample);
     }
-    for (const sample of new Set(rows.flatMap(e => admissionByKey.get(String(e.step['key'] ?? '')) ?? []))) {
-      if (!admitted.has(sample)) problems.push({ code: 'COVER_NOT_ADMITTED', sample, message: `chapter ${String(st)} has no admitted cover candidate in ${sample}` });
-    }
+    for (const sample of new Set(own.flatMap(row => admission.get(row.id) ?? []))) if (!covered.has(sample)) problems.push({ code: 'COVER_NOT_ADMITTED', sample, message: `chapter ${st} has no admitted cover candidate in ${sample}` });
   }
-  return problems;
+  return { looks, problems };
 }
 
-export function coverTileProblems(doc: Json, joinOf: ReadonlyMap<string, string>, authored: ReadonlySet<string>): Problem[] {
-  const seq = (doc['seq'] ?? {}) as Json;
-  const steps = (seq['steps'] ?? []) as Json[];
-  const stages = (seq['stageTimelines'] ?? {}) as Record<string, { label?: string }>;
-  const problems: Problem[] = [];
-  steps.forEach((step, i) => {
-    if (!step['isStageThumbnail']) return;
-    const key = String(step['key'] ?? ''), join = joinOf.get(key);
-    if (join && authored.has(join)) return;
-    const raw = resolveCoverView(steps, i, '0');
-    const view = raw ? Array.isArray(raw) ? { r: raw } : raw : { r: [0, 0, 0, 1] };
-    if (coverViewName(view)) return;
-    const near = nearestCoverViews(view);
-    const named = gizmoViewName(view);
-    const stage = stages[String(step['stageId'])]?.label ?? String(step['stageId'] ?? '');
-    problems.push({
-      code: 'COVER_NOT_SQUARE', ...(join ? { join } : {}),
-      message: `the stage tile of "${stage}" (${key}) shows ${named ? JSON.stringify(named) : 'a free turn'}, the view its step plays, which is no stage cover view: give ${join ?? 'its join'} a camera.cover.view that is a face or a face with the work's top edge on its ground, rolled 0 or 180 degrees. Nearest: ${nearText(near)}`,
+export function coverTileProblems(tiles: readonly { id: string; join: string; stage: string; view: PageView | undefined }[], authored: ReadonlySet<string>): Problem[] {
+  return tiles.flatMap(({ id, join, stage, view = { r: [0, 0, 0, 1] } }) => {
+    if (authored.has(join) || coverViewName(view)) return [];
+    const near = nearestCoverViews(view), named = gizmoViewName(view);
+    return [{
+      code: 'COVER_NOT_SQUARE', join,
+      message: `the stage tile of "${stage}" (${id}) shows ${named ? JSON.stringify(named) : 'a free turn'}, the view its step plays, which is no stage cover view: give ${join} a camera.cover.view that is a face or a face with the work's top edge on its ground, rolled 0 or 180 degrees. Nearest: ${nearText(near)}`,
       alternatives: nearNames(near)
-    });
+    }];
   });
-  return problems;
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DOWNLOADS_SURFACE, downloadFilesDir, downloadPageProblems } from '../core/download-page.ts';
+import type { Guide } from '../core/guide.ts';
 import { PROJECT_THUMBNAIL_NAME, cardRecordProves } from '../core/project-card-record.ts';
 import { sha256Bytes, sha256File } from '../pipeline/builder_bundle_files.ts';
 import * as builderDataAssets from '../pipeline/builder_data_assets.ts';
@@ -227,8 +228,8 @@ export function siteSettings(profile: Profile, folders: readonly string[]): Row 
     if (stages !== 'all') continue;
     const seqFile = path.join(project.folder, folderFile('sequence') as string);
     if (!fs.existsSync(seqFile)) continue;
-    const seq = readJson(seqFile) as { seq?: { stageOrder?: string[] } };
-    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((seq.seq?.stageOrder ?? []).map(s => [s, true])) };
+    const guide = readJson(seqFile) as Partial<Guide>;
+    settings['stageReleases'] = { ...(settings['stageReleases'] as Row), [name]: Object.fromEntries((guide.stages ?? []).map(({ id }) => [id, true])) };
   }
   if (profile.projectOrder?.length) settings['projectOrder'] = [...profile.projectOrder];
   return settings;

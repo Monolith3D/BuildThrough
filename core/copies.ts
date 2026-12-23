@@ -166,8 +166,8 @@ export function copyFits(key: string, guide = GUIDE_STATE.GUIDE, config?: Record
   return !!guide && !!copy && windowOf(copy, guide, config) !== null;
 }
 
-function spotOfCopy({ offset, columns, rowOffset, slot, by }: GuideCopy, open: BuildGuide, index: number): Vec {
-  const plus = (v: Vec, shift: readonly number[] | null): Vec => shift ? v.map((n, i) => n + (shift[i] ?? 0)) as Vec : v, o = plus(offset, open.shift(by?.[0])), r = plus(rowOffset ?? [0, 0, 0], open.shift(by?.[1]));
+function spotOfCopy(copy: GuideCopy, open: BuildGuide, index: number): Vec {
+  const { offset, columns, rowOffset, slot } = copy, [along, across] = open.copyShift(copy), plus = (v: Vec, shift: readonly number[] | null | undefined): Vec => shift ? v.map((n, i) => n + (shift[i] ?? 0)) as Vec : v, o = plus(offset, along), r = plus(rowOffset ?? [0, 0, 0], across);
   const place = columns ? (slot ?? 1) + index - 1 : index, col = columns ? place % columns : index, row = columns ? Math.floor(place / columns) : 0;
   return [o[0] * col + r[0] * row, o[1] * col + r[1] * row, o[2] * col + r[2] * row];
 }
@@ -234,12 +234,12 @@ export function syncCopies(): readonly string[] {
   return errors;
 }
 
-const copiesOn = ({ guide: { guide }, page }: BuildPage): GuideCopy[] => guide.copies.filter(copy => guide.pages[copy.page] === page);
+const copiesOn = ({ guide, page }: BuildPage): GuideCopy[] => guide.guide.copies.filter(copy => guide.guide.pages[copy.page] === page && guide.holds(COPY_PREFIX + copy.id));
 export const copiedParts = (page: BuildPage): string[] => copiesOn(page).flatMap(copy => page.guide.parts(copy.of));
 export const copiesStandFor = (page: BuildPage): string[] => [...new Set(copiesOn(page).flatMap(copy => copy.standsFor === undefined ? [] : page.guide.parts(copy.standsFor)))];
 export function copyRows(page: BuildPage, nameOf: (key: string) => string): { count: string; name: string; keys: string[] }[] {
   return copiesOn(page).flatMap(copy => {
-    const key = COPY_PREFIX + copy.id, name = page.guide.holds(key) ? /^(\d+)x\s+(.+)$/.exec(copy.name ?? '')?.[2] ?? (copy.name || nameOf(key)) : '';
+    const key = COPY_PREFIX + copy.id, name = /^(\d+)x\s+(.+)$/.exec(copy.name ?? '')?.[2] ?? (copy.name || nameOf(key));
     return name ? [{ count: copy.copies + 'x', name, keys: [key] }] : [];
   });
 }

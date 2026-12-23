@@ -40,7 +40,6 @@ export interface BeltDescriptor {
   clampSeat?: { components: string[]; clampToBelt: number[] };
   selection?: { family: BeltConfigValue<string>; platform: BeltConfigValue<string>; widthMm: BeltConfigValue<number>; frontNp: BeltConfigValue<boolean>; rearNp: BeltConfigValue<boolean> };
   appearance?: { body: string; teeth: string };
-  buildCells?: Record<string, Record<string, string>>;
   provenance?: unknown;
 }
 export interface SmartObjectDescriptorDocument { format: string; descriptors: Record<string, BeltDescriptor> }
@@ -150,19 +149,13 @@ export function occurrenceMatrixMm(key: string): number[] {
   if (!entry || !Array.isArray(entry.m) || entry.m.length !== 16) throw new Error('Belt seat occurrence ' + key + ' has no registry matrix');
   return effectiveMatrixMm(entry);
 }
-export function beltConfig(descriptor: BeltDescriptor): Record<string, string> {
-  const defaults: Record<string, string> = {};
+export function beltConfig(): Record<string, string> {
+  const config: Record<string, string> = {};
   for (const axis of MATRIX_STATE.MAT?.axes || []) {
     const v = (axis.values || []).find(r => r.default) || axis.values?.[0];
-    if (v?.code != null) defaults[axis.id] = String(v.code);
+    if (v?.code != null) config[axis.id] = String(v.code);
   }
-  const build = MODEL_STATE.BUILD;
-  const config: Record<string, string> = { ...defaults, ...(build ? {} : (CONFIGURATION_STATE.treeCfg || {})), ...((build?.config || {}) as Record<string, string>) };
-  for (const [axis, marks] of Object.entries(descriptor.buildCells || {})) {
-    const needed = Object.keys(marks).filter(code => marks[code] === 'need');
-    if (needed.length && !needed.includes(config[axis] ?? '')) config[axis] = at(needed, 0);
-  }
-  return config;
+  return Object.assign(config, MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg);
 }
 export function beltConfigValue<T>(spec: BeltConfigValue<T>, config: Record<string, string>): T {
   let code: string | undefined = config[spec.axis];

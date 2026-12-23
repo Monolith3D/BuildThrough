@@ -9,7 +9,7 @@ import { followsLegs, placeAt, planPage } from './motion.ts';
 const parts = ['a', 'b', 'c', 'plate'], spots: Record<string, number> = { a: 0, b: 10, c: 20, plate: 0 };
 const boxOf = (part: string, { at }: PartState): [number[], number[]] => { const x = spots[part] ?? 0; return [[x + at[0], at[1], at[2]], [x + 2 + at[0], 2 + at[1], 4 + at[2]]]; };
 function page(moves: PageMove[], lay: PageLay[] = [], more: Partial<GuidePage> = {}) {
-  const guide = new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists: [[0], [1], [2], [0, -2], [0, -3], [2, 0, 1], [], [1, 0]], atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S', entry: 4 }],
+  const guide = new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists: [[0], [1], [2], [0, -2], [0, -3], [2, 0, 1], [], [1, 0]], atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }],
     pages: [{ id: 'p', stage: 0, title: 'P', ms: 500, lead: 0, shows: 4, moving: 3, moves, lay, ...more }] }, { config: {}, has: () => true });
   return guide.pages[0] as NonNullable<(typeof guide.pages)[0]>;
 }
@@ -93,4 +93,6 @@ test('a leg goes evenly, eases in and out, or takes the slow last stroke of a sc
 test('only the opening page of a guide, with nothing moving, slides in as a whole', () => {
   assert.equal(planPage(page([], [], { moving: 6, work: 4 }), boxOf).entrance, true);
   assert.equal(planPage(page([down(3, undefined)], up), boxOf).entrance, false);
+  const pages: GuidePage[] = [{ id: 'other', stage: 0, title: '', ms: 500, lead: 0, shows: 0, moving: 0 }, { id: 'own', stage: 0, title: '', ms: 500, lead: 0, shows: 1, moving: 2, work: 1 }], open = (part: string) => new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists: [[0], [1], []], atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages }, { config: {}, has: key => key === part }).pages.map(own => [own.id, own.about.join(), planPage(own, boxOf).entrance]);
+  assert.deepEqual([open('b'), open('a')], [[['own', 'b', true]], [['other', 'a', false]]], 'the first page is the first one this build plays');
 });

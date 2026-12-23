@@ -1,6 +1,5 @@
 import type { ScenePlacement } from './project-plugins.js';
 
-export type SceneCells = Record<string, Record<string, 'need' | 'out'>>;
 interface SceneAssetPart {
   id: string;
   geomId: string;
@@ -26,7 +25,6 @@ export interface SceneAssetDescriptor {
   role: 'narration';
   asset: string;
   label: string;
-  buildCells?: SceneCells;
   registration: number[];
   placement?: ScenePlacement;
 }
@@ -66,14 +64,10 @@ export function sceneAssetDescriptors(doc: unknown): Record<string, SceneAssetDe
   for (const [id, raw] of Object.entries(doc.descriptors)) {
     if (isRecord(raw) && raw.role !== undefined && raw.role !== 'build' && raw.role !== 'narration') throw new Error(`${id}: unknown representation role`);
     if (!isRecord(raw) || raw.kind !== 'asset') continue;
-    if (Object.keys(raw).some(key => !['kind', 'role', 'asset', 'label', 'buildCells', 'registration', 'placement'].includes(key))) throw new Error(`${id}: unknown scene asset field`);
+    if (Object.keys(raw).some(key => !['kind', 'role', 'asset', 'label', 'registration', 'placement'].includes(key))) throw new Error(`${id}: unknown scene asset field`);
     if (!slug.test(id) || raw.role !== 'narration' || !sceneAssetPath(raw.asset) || !String(raw.asset).endsWith('.json') || typeof raw.label !== 'string' || !raw.label.trim()) throw new Error(`scene asset descriptor ${id} is invalid`);
     sceneMatrix(raw.registration);
     if (raw.placement !== undefined && (!isRecord(raw.placement) || typeof raw.placement.kind !== 'string' || !raw.placement.kind)) throw new Error(`${id}: a scene placement names its kind`);
-    if (raw.buildCells !== undefined) {
-      if (!isRecord(raw.buildCells) || !Object.keys(raw.buildCells).length) throw new Error(`${id}: buildCells must name matrix cells`);
-      for (const marks of Object.values(raw.buildCells)) if (!isRecord(marks) || !Object.keys(marks).length || Object.values(marks).some(m => m !== 'need' && m !== 'out')) throw new Error(`${id}: invalid buildCells`);
-    }
     out[id] = raw as unknown as SceneAssetDescriptor;
   }
   return out;
@@ -124,8 +118,9 @@ export function openSceneAsset(value: unknown, modelOf: (project: string) => Par
   });
   return { format: 'monolith-scene-asset-v1', id: asset.id, label: asset.label, project: asset.project, library, parts };
 }
+export const sceneTarget = (descriptor: string): string => 'asset|' + descriptor;
 export const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
-export const isSceneAsset = (key: string): boolean => key.startsWith('occ|occ_narr_');
+export const sceneOf = (key: string): string | undefined => key.startsWith('occ|occ_narr_') ? sceneTarget(key.slice(13).split('_', 1)[0] ?? '') : undefined;
 export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, placementMatrix?: number[]): SceneOccurrence[] {
   const registration = sceneMatrix(d.registration);
   if (d.placement && !placementMatrix) throw new Error(`${id}: its placement matrix is required`);

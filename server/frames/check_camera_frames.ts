@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readSceneTransport, writeSceneTransport } from './scene_transport.ts';
 import { BUILDER_ROOT, builderImport, builderThreeUrl, loadCore } from './studio_checkout.ts';
-import { compareCodePoints, isFilled as truthy, jsonEquals as pyEq, numberValueOf as num, show } from '../json_value.ts';
+import { compareCodePoints, isFilled as truthy, numberValueOf as num, show } from '../json_value.ts';
 import { toFixedHalfEven as formatFixed } from '../rounding.ts';
 import { foldCase as casefold } from '../text.ts';
 import { InputError as ValueError, OperationError as RuntimeError } from '../errors.ts';
@@ -27,9 +27,8 @@ import { configurePlugins } from '../plugins.ts';
 import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
 import { builderFile, folderName, projectModelBase, sourceFile, standardComponentsRoot } from '../project_files.ts';
 import { partnerModel } from '../scene_assets.ts';
-import type { TimelineSequence } from '../sequence/stage-timeline.ts';
-import { resolveStepFocus, resolveStepView } from '../sequence/view-link.ts';
-import type { BuildPage } from '../../core/guide.ts';
+import { readGuide } from '../guide_file.ts';
+import type { BuildPage, Guide, GuidePage } from '../../core/guide.ts';
 
 const { CliParser } = await builderImport<typeof import('../cli_args.ts')>('server/cli_args.ts');
 const { deepCopy, dumpChunks, dumps, parse, toFloat, isNumber, numberValue } = await builderImport<typeof import('../storage_json.ts')>('server/storage_json.ts');
@@ -49,7 +48,7 @@ export type CameraReport = {
   format: string; configurations: unknown; coverage: Json[]; reuse: unknown; provenance: CameraProvenance;
   source: { dataset: string | null; sequence: string; sequenceRevision: number; manifest: string; runtime: string; glbSha256: string };
   cameraContract: { projection: 'perspective'; fovDegrees: Float; near: Float; far: Float; aspect: Float; aspectLabel: string; fitMargin: Float; isoDirectionTargetToCamera: Float[]; savedZoomMapping: string; fitSamples: string; referenceFrameAspect: Float; referenceFovDegrees: Float; viewportFovDegrees: Float };
-  thresholds: { legibilityFloor: Float | null; outOfFrameInFrameFraction: Float; fullyOutInFrameFraction: Float; centerOffset: Float; boxCoverageSuspect: Float; meshOcclusionConfirm: Float; mirrorDivergence: Float; focusCutInFrameFraction: Float; minFrameMm?: Float; allowTight?: string[]; minFrameScope?: string };
+  thresholds: { legibilityFloor: Float | null; outOfFrameInFrameFraction: Float; fullyOutInFrameFraction: Float; centerOffset: Float; boxCoverageSuspect: Float; meshOcclusionConfirm: Float; focusCutInFrameFraction: Float; minFrameMm?: Float; allowTight?: string[]; minFrameScope?: string };
   calibration: Record<string, unknown>; validationResiduals: Json[];
   summary: { stages: number; steps: number; configuredCases: number; configurationStepCount: number; findings: number; findingCounts: Record<string, number>; frameFloorSkipped?: Record<string, number> };
   findings: Json[]; stages: StageReport[];
@@ -73,14 +72,12 @@ const GIZMO_FACES = new Set<GizmoFace>(['TOP', 'BOTTOM', 'FRONT', 'BACK', 'LEFT'
 export const FORMAT = 'monolith-studio-camera-frame-v2';
 export const VERDICT_FORMAT = 'monolith-studio-camera-frame-verdict-v1';
 export const FOCUS_CUT_FRACTION = 0.98;
-export const MIRROR_DIVERGENCE_TOLERANCE = 0.03;
 export const OCC_PREFIX = 'occ|';
 const OUT_OF_FRAME_FRACTION = 0.50;
 const FULLY_OUT_FRACTION = 0.05;
 const CENTER_OFFSET_LIMIT = 0.35;
 const BOX_COVERAGE_SUSPECT = 0.98;
 const BELT_PREFIX = 'belt|';
-const LEGACY_CALIBRATION_STAGES: readonly string[] = ['stage_front-idlers-2wd'];
 const IDENTITY: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const SELF = import.meta.filename;
 const RECORDER = path.join(import.meta.dirname, 'studio_module_recorder.ts');
@@ -90,7 +87,6 @@ export const BUILDER_REPO = process.env.MONOLITH_STUDIO_ROOT ? resolvePath(proce
 const sortedStr = (values: Iterable<string>): string[] => [...values].sort(compareCodePoints);
 const stripOcc = (key: string): string => (key.startsWith(OCC_PREFIX) ? key.slice(OCC_PREFIX.length) : key);
 const F = (value: number): Float => toFloat(value);
-const stepKeyOf = (step: Json): string => String(step.key || step.id || '').trim();
 const readJson = (file: string): unknown => parse(fs.readFileSync(file, 'utf8'));
 const memo = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   let v = map.get(key);
@@ -258,8 +254,8 @@ export class CameraAnalyzer {
   readonly sequencePath: string; readonly manifestPath: string; readonly glbPath: string; readonly bboxIndexPath: string | null;
   readonly decisionPath: string; readonly smartObjectsPath: string | null; readonly builderRoot: string; datasetId: string | null = null;
   readonly project: string | null; readonly aspect: number; readonly aspectLabel: string; readonly config: Record<string, string>;
-  readonly verifyNativeFit: boolean; readonly timeout: number; readonly sequenceDocument: Json; readonly sequence: Json;
-  readonly steps: Json[]; readonly stepIndex: Map<string, number>; readonly stages: Json;
+  readonly verifyNativeFit: boolean; readonly timeout: number; readonly guide: Guide; private readonly guideSource: string;
+  readonly stages: Record<string, { label: string; pages: GuidePage[] }>;
   dataset: Json | null = null; provenance: CameraProvenance = { sources: {}, tools: {}, modules: [], project: null };
   sourceHash = ''; parts: Map<string, Json> = new Map(); preparedKeys: Set<string> = new Set();
   private readonly basicCache = new Map<string, Json>(); private readonly geometryCache = new Map<number, Vec3[]>();
@@ -293,20 +289,15 @@ export class CameraAnalyzer {
     this.config = options.config ?? {};
     this.verifyNativeFit = options.verifyNativeFit ?? false;
     this.timeout = options.timeout ?? 1800;
-    this.sequenceDocument = asRecord(readJson(this.sequencePath));
-    this.sequence = recordOf(this.sequenceDocument.seq) ?? this.sequenceDocument;
-    this.steps = [...asList<Json>(this.sequence.steps)];
-    this.stepIndex = new Map(this.steps.map((s, i) => [stepKeyOf(s), i]));
-    this.stages = { ...asRecord(this.sequence.stageTimelines) };
+    this.guideSource = fs.readFileSync(this.sequencePath, 'utf8');
+    this.guide = readGuide(this.guideSource, this.sequencePath);
+    this.stages = Object.fromEntries(this.guide.stages.map(({ id, label }, at) => [id, { label, pages: this.guide.pages.filter(page => page.stage === at) }]));
   }
 
-  private segmentsOf(stageId: string): Json[] { return asList<Json>(recordOf(this.stages[stageId])?.segments); }
+  private pagesOf(stageId: string): GuidePage[] { return this.stages[stageId]?.pages ?? []; }
   private tryResolveStage(value: string): string | null {
     if (Object.hasOwn(this.stages, value)) return value;
-    const matches = Object.entries(this.stages).filter(([, s]) => {
-      const l = recordOf(s)?.['label'];
-      return typeof l === 'string' && casefold(l) === casefold(value);
-    }).map(([k]) => k);
+    const matches = Object.entries(this.stages).filter(([, { label }]) => casefold(label) === casefold(value)).map(([k]) => k);
     return matches.length === 1 ? at(matches, 0) : null;
   }
 
@@ -325,20 +316,10 @@ export class CameraAnalyzer {
     } catch {
       manifest = null;
     }
-    for (const doc of [recordOf(this.sequenceDocument), recordOf(this.sequence), manifest]) {
-      const cal = recordOf(doc?.['calibration']);
-      const floor = positiveNumber(doc?.['legibilityFloor']) ?? positiveNumber(cal?.['legibilityFloor']);
-      if (floor !== null) return this.defaultCalibrationCache = { mode: 'floor', floor, stageId: null, source: 'metadata' };
-      const rawStage = nonEmptyString(doc?.['legibilityStage']) ?? nonEmptyString(cal?.['stageId']) ?? nonEmptyString(cal?.['legibilityStage']);
-      const stageId = rawStage !== null ? this.tryResolveStage(rawStage) : null;
-      if (stageId !== null) return this.defaultCalibrationCache = { mode: 'stage', floor: null, stageId, source: 'metadata' };
-    }
-    const stageOrder = asList(recordOf(this.sequence)?.['stageOrder']).filter((id): id is string => typeof id === 'string');
-    for (const stageId of [...new Set([...stageOrder, ...Object.keys(this.stages)])].filter(id => Object.hasOwn(this.stages, id))) {
-      const stage = recordOf(this.stages[stageId]);
-      if (stage?.['legibilityCalibration'] === true || stage?.['calibrationReference'] === true || recordOf(stage?.['calibration'])?.['legibility'] === true) return this.defaultCalibrationCache = { mode: 'stage', floor: null, stageId, source: 'stage-hook' };
-    }
-    for (const stageId of LEGACY_CALIBRATION_STAGES) if (Object.hasOwn(this.stages, stageId) && this.segmentsOf(stageId).length > 0) return this.defaultCalibrationCache = { mode: 'stage', floor: null, stageId, source: 'stage-hook' };
+    const cal = recordOf(manifest?.['calibration']), floor = positiveNumber(manifest?.['legibilityFloor']) ?? positiveNumber(cal?.['legibilityFloor']);
+    if (floor !== null) return this.defaultCalibrationCache = { mode: 'floor', floor, stageId: null, source: 'metadata' };
+    const rawStage = nonEmptyString(manifest?.['legibilityStage']) ?? nonEmptyString(cal?.['stageId']) ?? nonEmptyString(cal?.['legibilityStage']), stageId = rawStage !== null ? this.tryResolveStage(rawStage) : null;
+    if (stageId !== null) return this.defaultCalibrationCache = { mode: 'stage', floor: null, stageId, source: 'metadata' };
     return this.defaultCalibrationCache = { mode: 'none', floor: null, stageId: null, source: null };
   }
 
@@ -352,17 +333,13 @@ export class CameraAnalyzer {
   }
 
   private backendRun(selected: Selected[], options: { calibrationStage?: string | null; skipCalibration?: boolean } = {}): BackendRun | null {
-    const keys = new Set<string>(selected.map(([stage, index]) => str(at(this.segmentsOf(stage), index).stepKey)));
+    const keys = new Set<string>(selected.map(([stage, index]) => at(this.pagesOf(stage), index).id));
     if (options.skipCalibration !== true) {
       const calStage = options.calibrationStage !== undefined ? options.calibrationStage : (() => {
         const t = this.resolveCalibrationTarget();
         return t.mode === 'stage' ? t.stageId : null;
       })();
-      if (calStage !== null && Object.hasOwn(this.stages, calStage)) for (const segment of this.segmentsOf(calStage)) keys.add(str(segment.stepKey));
-    }
-    for (const step of this.steps) {
-      const link = asRecord(step.orientationLink);
-      if (typeof step.key === 'string' && keys.has(step.key) && link.transform === 'mirror-yz') keys.add(str(link.stepKey));
+      if (calStage !== null) for (const page of this.pagesOf(calStage)) keys.add(page.id);
     }
     if (this.dataset !== null) {
       if ([...keys].every(key => this.preparedKeys.has(key))) {
@@ -374,8 +351,7 @@ export class CameraAnalyzer {
     const smart = this.smartObjectsPath && fs.existsSync(this.smartObjectsPath) ? this.smartObjectsPath : null;
     const paths = [this.sequencePath, this.manifestPath, this.decisionPath, this.glbPath, ...(smart ? [smart] : []), ...(this.datasetId ? [builderFile(this.builderRoot, 'registry')] : [])];
     const before = Object.fromEntries(paths.map(file => [file, sha256File(file)]));
-    const current = readJson(this.sequencePath);
-    if (!pyEq(current, this.sequenceDocument)) throw new RuntimeError('Sequence changed after analyzer creation');
+    if (fs.readFileSync(this.sequencePath, 'utf8') !== this.guideSource) throw new RuntimeError('Guide changed after analyzer creation');
     const owned = Object.fromEntries([SELF, RECORDER].map(file => [file, sha256File(file)]));
     const temp = ephemeralRunDir('camera-frames-transport');
     const output = path.join(temp, 'scene.json');
@@ -385,7 +361,7 @@ export class CameraAnalyzer {
       const axis = asList<Json>(asRecord(matrix).axes).find(item => item.id === key);
       if (!axis || !asList<Json>(axis.values).some(item => item.code === value)) throw new ValueError('Unknown configuration filter: ' + key + '=' + value);
     }
-    const payload: Json = { builderRoot: this.builderRoot, project: this.project, sequence: current, manifest: readJson(this.manifestPath), matrix, geometryPath: this.glbPath, aspect: this.aspect, config: this.config, stepKeys: sortedStr(keys), verifyNativeFit: this.verifyNativeFit, smartObjects: smart ? readJson(smart) : null, output, outputCap: fullOutputCap(null) };
+    const payload: Json = { builderRoot: this.builderRoot, project: this.project, guide: this.guide, manifest: readJson(this.manifestPath), matrix, geometryPath: this.glbPath, aspect: this.aspect, config: this.config, stepKeys: sortedStr(keys), verifyNativeFit: this.verifyNativeFit, smartObjects: smart ? readJson(smart) : null, output, outputCap: fullOutputCap(null) };
     const env = { ...process.env, MONOLITH_STUDIO_ROOT: this.builderRoot, STUDIO_AUTHORING_MODULE_MANIFEST: modules, STUDIO_AUTHORING_ROOT: this.builderRoot };
     return { command: [process.execPath, '--no-warnings', '--import', pathToFileURL(RECORDER).href, SELF, '--backend'], options: { input: dumps(payload), cwd: this.builderRoot, env, timeoutMs: this.timeout * 1000 }, keys, temp, output, modules, before, owned };
   }
@@ -624,13 +600,13 @@ export class CameraAnalyzer {
       const records = { start: this.stateRecords(asList(item.start), frame), finish: this.stateRecords(asList(item.finish), frame) };
       const units = this.groupRecords(asList<Json>(item.groups), item, records, withOcclusion);
       const subjects = this.groupRecords(asList<Json>(item.subjects), item, records, withOcclusion);
-      return { stageId: stage, stageLabel: asRecord(this.stages[stage]).label ?? stage, stageStep: typeof item.stageStep === 'number' ? item.stageStep : this.segmentsOf(stage).findIndex(s => s.stepKey === key) + 1, stepKey: key, title: item.title, configIds: item.configIds, frameId: item.frame, explicitView: item.explicitView, orientationLink: item.orientationLink, effectiveView: item.view, focus: item.focus, camera: this.camera(frame).toJson(), parts: records, moverGroups: units, subjectGroups: subjects, highlightUnits: [], allMovers: this.allMovers(units, records), allSubjects: this.allMovers(subjects, records), findings: [], ...(this.focusBox(frame) ?? {}) };
+      return { stageId: stage, stageLabel: this.stages[stage]?.label ?? stage, stageStep: item.stageStep, stepKey: key, title: item.title, configIds: item.configIds, frameId: item.frame, explicitView: item.explicitView, effectiveView: item.view, focus: item.focus, camera: this.camera(frame).toJson(), parts: records, moverGroups: units, subjectGroups: subjects, highlightUnits: [], allMovers: this.allMovers(units, records), allSubjects: this.allMovers(subjects, records), findings: [], ...(this.focusBox(frame) ?? {}) };
     }));
   }
 
   analyzeStep(stageId: string, localIndex: number): Json {
     this.prepare([[stageId, localIndex]]);
-    const key = at(this.segmentsOf(stageId), localIndex).stepKey;
+    const key = at(this.pagesOf(stageId), localIndex).id;
     const rows = asList<Json>(this.data.cases).flatMap((item, index) => (item.stepKey === key ? [this.analyzeCase(index)] : []));
     if (rows.length !== 1) throw new ValueError('Step has ' + String(rows.length) + ' configured cases; use analyze() or restrict --config');
     return at(rows, 0);
@@ -674,13 +650,12 @@ export class CameraAnalyzer {
     const root = cadRoot(item);
     if (!root) throw new RuntimeError('Camera capture lacks the configured CAD root transform');
     const up = root.vector(camera.up);
-    const viewGround = recordOf(asRecord(item.view).ground);
-    const groundFace = viewGround && GIZMO_FACES.has(str(viewGround.face) as GizmoFace) ? str(viewGround.face) as GizmoFace : 'BOTTOM';
+    const rests = typeof item.rests === 'string' && GIZMO_FACES.has(item.rests as GizmoFace) ? item.rests as GizmoFace : null;
     return {
       format: FORMAT, ...observations, partsMoving: asRecord(row.allMovers).members, ...(nativeGroups ? { motionBoundaryScope: { nativeGroups, wholeStepGroups: physicalGroups.length - nativeGroups } } : {}),
       camera: { ...asRecord(row.camera), coordinateFrame: 'CAD root (mm, Z up)', target: jsonVec(root.point(camera.target)), position: jsonVec(root.point(camera.position)), directionTargetToCamera: jsonVec(root.vector(camera.outward)) },
       framedSubjects: { members: allSubjects.members, groups: subjectGroups, states: { start: { ...asRecord(allSubjectsStates.start), ...subjectBase.start }, finish: { ...asRecord(allSubjectsStates.finish), ...subjectBase.finish } } },
-      upDirection: jsonVec(up), productUpright: dot(benchUp(groundFace), up) > 1e-9, declaredGround: viewGround ?? null, states: describeStates(physicalGroups),
+      upDirection: jsonVec(up), productUpright: dot(benchUp(rests ?? 'BOTTOM'), up) > 1e-9, declaredGround: rests && { face: rests }, states: describeStates(physicalGroups),
     };
   }
 
@@ -690,17 +665,9 @@ export class CameraAnalyzer {
     throw new ValueError(`unknown or ambiguous stage ${show(value)}`);
   }
   resolveLocalStep(stageId: string, value: string): number {
-    const segments = this.segmentsOf(stageId);
-    if (/^[0-9]+$/.test(value)) {
-      const index = Number.parseInt(value, 10) - 1;
-      if (index >= 0 && index < segments.length) return index;
-    }
-    const matches = segments.flatMap((seg, i) => {
-      const key = String(truthy(seg.stepKey) ? seg.stepKey : '');
-      const gi = this.stepIndex.get(key);
-      const gs = gi !== undefined ? at(this.steps, gi) : undefined;
-      return value === key || casefold(value) === casefold(gs && truthy(gs.title) ? String(gs.title) : '') ? [i] : [];
-    });
+    const pages = this.pagesOf(stageId), index = /^[0-9]+$/.test(value) ? Number.parseInt(value, 10) - 1 : -1;
+    if (index >= 0 && index < pages.length) return index;
+    const matches = pages.flatMap(({ id, title }, i) => value === id || casefold(value) === casefold(title) ? [i] : []);
     if (matches.length === 1) return at(matches, 0);
     throw new ValueError(`unknown or ambiguous stage-local step ${stageId}/${value}`);
   }
@@ -754,22 +721,6 @@ export function focusCutFindings(step: { configIds?: unknown; stageId?: unknown;
   }
   return findings;
 }
-function mirrorDivergence(source: Json, target: Json) {
-  const sc = source.center as unknown[] | null | undefined;
-  const tc = target.center as unknown[] | null | undefined;
-  if (!sc || !tc || !truthy(sc) || !truthy(tc)) return { centerResidual: F(1.0), screenAreaResidual: F(1.0), inFrameResidual: F(1.0), maxResidual: F(1.0) };
-  const center = Math.hypot(num(tc[0]) - (1.0 - num(sc[0])), num(tc[1]) - num(sc[1]));
-  const val = (r: Json, k: string): number => (truthy(r[k]) ? num(r[k]) : 0.0);
-  const area = Math.abs(val(target, 'screenAreaFraction') - val(source, 'screenAreaFraction'));
-  const inFrame = Math.abs(val(target, 'inFrameFraction') - val(source, 'inFrameFraction'));
-  return { centerResidual: round(center), screenAreaResidual: round(area), inFrameResidual: round(inFrame), maxResidual: round(Math.max(center, area, inFrame)) };
-}
-type MirrorSide = { movers: Json; focus: Record<'start' | 'finish', Json> };
-export const mirrorPairDivergence = (source: MirrorSide, target: MirrorSide, boundary: 'start' | 'finish') =>
-  !asList(source.movers.members).length && !asList(target.movers.members).length
-    ? { compared: 'focus parts' as const, ...mirrorDivergence(source.focus[boundary], target.focus[boundary]) }
-    : { compared: 'movers' as const, ...mirrorDivergence(asRecord(asRecord(source.movers.states)[boundary]), asRecord(asRecord(target.movers.states)[boundary])) };
-
 function calibrateLegibility(analyzer: CameraAnalyzer, options: { legibilityFloor?: number | null; legibilityStage?: string | null } = {}): Json {
   const result = (stageId: string | null, method: string, legibilityFloor: Float | null, rows: Json[] = []): Json => ({ stageId, method, legibilityFloor, available: legibilityFloor !== null, rows });
   const target = analyzer.resolveCalibrationTarget(options);
@@ -803,7 +754,7 @@ export function analyze(analyzer: CameraAnalyzer, selected: Selected[], options:
   const cases = asList<Json>(dataset.cases);
   const calibrationResult = calibrateLegibility(analyzer, calOptions);
   const floor = calibrationResult['available'] === true && calibrationResult['legibilityFloor'] != null ? num(calibrationResult['legibilityFloor']) : null;
-  const wanted = new Set(selected.map(([stage, index]) => str(at(asList<Json>(asRecord(analyzer.stages[stage]).segments), index).stepKey)));
+  const wanted = new Set(selected.map(([stage, index]) => at(analyzer.stages[stage]?.pages ?? [], index).id));
   const selectedCases = cases.flatMap((item, index) => (typeof item.stepKey === 'string' && wanted.has(item.stepKey) ? [index] : []));
   const selectedRows = selectedCases.map(index => analyzer.analyzeCase(index));
   const stepFindings = new Map<Json, Json[]>(selectedRows.map(step => {
@@ -833,24 +784,6 @@ export function analyze(analyzer: CameraAnalyzer, selected: Selected[], options:
     if (tight !== null) pushFinding(step, tight);
     if (step.focusScope === 'named') for (const finding of focusCutFindings(step, analyzer.focusParts(at(selectedCases, index)))) pushFinding(step, finding);
   });
-  const selectedByKey = new Map<string, number[]>();
-  cases.forEach((item, index) => pushTo(selectedByKey, str(item.stepKey), index));
-  for (const [targetIndex, target] of selectedRows.entries()) {
-    const link = asRecord(target.orientationLink);
-    if (link.transform !== 'mirror-yz' || typeof link.stepKey !== 'string') continue;
-    const targetIds = new Set(asList(target.configIds).map(num));
-    for (const sourceId of selectedByKey.get(link.stepKey) ?? []) {
-      const common = [...new Set(asList(at(cases, sourceId).configIds).map(num))].filter(id => targetIds.has(id)).sort((a, b) => a - b);
-      if (!common.length) continue;
-      const source = analyzer.analyzeCase(sourceId, false);
-      const sourceSide: MirrorSide = { movers: asRecord(source.allMovers), focus: analyzer.focusMetrics(sourceId) };
-      const targetSide: MirrorSide = { movers: asRecord(target.allMovers), focus: analyzer.focusMetrics(at(selectedCases, targetIndex)) };
-      for (const boundary of BOUNDARIES) {
-        const residual = mirrorPairDivergence(sourceSide, targetSide, boundary);
-        if (num(residual.maxResidual) > MIRROR_DIVERGENCE_TOLERANCE) pushFinding(target, { kind: 'mirror-linked-framing-divergence', stageId: target.stageId, stageStep: target.stageStep, stepKey: target.stepKey, configIds: common, sourceStepKey: source.stepKey, boundary, ...residual });
-      }
-    }
-  }
   const residualCandidates: Json[] = [], seenStages = new Set<string>();
   for (const row of [...selectedRows].sort((a, b) => {
     const sa = str(a.stageId);
@@ -866,15 +799,13 @@ export function analyze(analyzer: CameraAnalyzer, selected: Selected[], options:
   }
   const stagesOut: StageReport[] = Object.entries(analyzer.stages).flatMap(([stageId, stage]) => {
     const rows = selectedRows.filter(row => row.stageId === stageId);
-    const label = recordOf(stage)?.label;
-    return rows.length ? [{ stageId, stageLabel: str(truthy(label) ? label : stageId), findingCounts: countKinds(rows.flatMap(r => asList<Json>(r.findings))), steps: rows }] : [];
+    return rows.length ? [{ stageId, stageLabel: stage.label || stageId, findingCounts: countKinds(rows.flatMap(r => asList<Json>(r.findings))), steps: rows }] : [];
   });
-  const rev = analyzer.sequenceDocument._rev;
   return {
     format: FORMAT, configurations: dataset.configs, coverage: asList<Json>(dataset.coverage).filter(r => typeof r.stepKey === 'string' && wanted.has(r.stepKey)), reuse: dataset.statistics, provenance: analyzer.provenance,
-    source: { dataset: analyzer.datasetId, sequence: analyzer.sequencePath, sequenceRevision: truthy(rev) ? Math.trunc(num(rev)) : 0, manifest: analyzer.manifestPath, runtime: analyzer.builderRoot, glbSha256: analyzer.sourceHash },
+    source: { dataset: analyzer.datasetId, sequence: analyzer.sequencePath, sequenceRevision: analyzer.guide.rev, manifest: analyzer.manifestPath, runtime: analyzer.builderRoot, glbSha256: analyzer.sourceHash },
     cameraContract: { projection: 'perspective', fovDegrees: F(FOV_DEGREES), near: F(NEAR), far: F(FAR), aspect: round(analyzer.aspect), aspectLabel: analyzer.aspectLabel, fitMargin: F(FIT_MARGIN), isoDirectionTargetToCamera: jsonVec(ISO), savedZoomMapping: 'native Builder motionFramingOf and effective configured zoom', fitSamples: 'visible bbox corners at authored start and finish poses', referenceFrameAspect: round(REFERENCE_FRAME_ASPECT), referenceFovDegrees: F(FOV_DEGREES), viewportFovDegrees: round(referenceFovDegrees(analyzer.aspect), 6) },
-    thresholds: { legibilityFloor: floor !== null ? F(floor) : null, outOfFrameInFrameFraction: F(OUT_OF_FRAME_FRACTION), fullyOutInFrameFraction: F(FULLY_OUT_FRACTION), centerOffset: F(CENTER_OFFSET_LIMIT), boxCoverageSuspect: F(BOX_COVERAGE_SUSPECT), meshOcclusionConfirm: F(MESH_OCCLUSION_CONFIRM), mirrorDivergence: F(MIRROR_DIVERGENCE_TOLERANCE), focusCutInFrameFraction: F(FOCUS_CUT_FRACTION), ...(minFrameMm !== null ? { minFrameMm: F(minFrameMm), allowTight: sortedStr(allow), minFrameScope: 'steps whose resolved focus names a subject; unfocused steps are out of scope' } : {}) },
+    thresholds: { legibilityFloor: floor !== null ? F(floor) : null, outOfFrameInFrameFraction: F(OUT_OF_FRAME_FRACTION), fullyOutInFrameFraction: F(FULLY_OUT_FRACTION), centerOffset: F(CENTER_OFFSET_LIMIT), boxCoverageSuspect: F(BOX_COVERAGE_SUSPECT), meshOcclusionConfirm: F(MESH_OCCLUSION_CONFIRM), focusCutInFrameFraction: F(FOCUS_CUT_FRACTION), ...(minFrameMm !== null ? { minFrameMm: F(minFrameMm), allowTight: sortedStr(allow), minFrameScope: 'steps whose resolved focus names a subject; unfocused steps are out of scope' } : {}) },
     calibration: calibrationResult, validationResiduals: [...residualCandidates].sort((a, b) => num(a.residual) - num(b.residual)).slice(0, 3),
     summary: { stages: stagesOut.length, steps: wanted.size, configuredCases: selectedRows.length, configurationStepCount: selectedRows.reduce((t, r) => t + (r.configIds as unknown[]).length, 0), findings: flatFindings.length, findingCounts: countKinds(flatFindings), ...(minFrameMm !== null ? { frameFloorSkipped: floorSkipped } : {}) },
     findings: flatFindings, stages: stagesOut,
@@ -954,7 +885,7 @@ export function humanSummary(result: Json, full: { path: string; bytes: number }
           continue;
         }
         findingLines++;
-        const group = [f.moverName, f.partName, f.sourceStepKey, f.scope].find(truthy) ?? 'mirror pair';
+        const group = [f.moverName, f.partName, f.scope].find(truthy) ?? '';
         const numbers = ['inFrameFraction', 'screenAreaFraction', 'maxResidual', 'frameHeightMm', 'frameWidthMm'].filter(k => f[k] != null).map(k => `${k}=${fx(f[k])}`);
         lines.push(`  ${str(f.kind)} ${str(step.stageStep)}:${str(step.stepKey)} ${str(f.boundary ?? '')} ${str(group)} ${numbers.join(' ')}`.replace(/\s+$/, ''));
       }
@@ -993,7 +924,6 @@ function runSelftest(print: (line: string) => void = line => { process.stdout.wr
     ['center far off frame', kinds({ centerOffset: { norm: 0.5 } }).has('mover-center-far-off-frame')], ['mesh-confirmed occlusion', kinds({ occlusion: { meshConfirmed: true } }).has('mover-occluded')],
     ['tested-and-clear occlusion is silent', kinds({ occlusion: { boxTested: true, boxSuspect: true, occlusionTested: true, meshConfirmed: false, validRaySamples: 25, meshOcclusionFraction: 0.0 } }).size === 0],
     ['untested occlusion is not clear', kinds({ occlusion: { boxTested: true, boxSuspect: true, occlusionTested: false, meshConfirmed: false, validRaySamples: 0, meshOcclusionFraction: null } }).has('mover-occlusion-untested')],
-    ['mirror divergence', num(mirrorDivergence({ center: [0.25, 0.45], screenAreaFraction: 0.10, inFrameFraction: 1.0 }, { center: [0.60, 0.45], screenAreaFraction: 0.10, inFrameFraction: 1.0 }).maxResidual) > MIRROR_DIVERGENCE_TOLERANCE],
     ['mesh ray nearer blocker', moverHit !== null && blockerHit !== null && blockerHit < moverHit], ['reference frame height at target', eq(hand.frameHeightMm, refH)],
     ['reference frame is 4:3', eq(hand.frameWidthMm, num(hand.frameHeightMm) * REFERENCE_FRAME_ASPECT)], ['a 2:1 viewport reports its extra width', num(hand.extraWidthMm) > 0 && num(hand.extraHeightMm) === 0],
     ['the guaranteed frame is not the viewport', num(hand.viewportWidthMm) > num(hand.frameWidthMm)], ['16:9 keeps the reference FOV', eq(referenceFovDegrees(16 / 9), FOV_DEGREES, 1e-9)],
@@ -1080,11 +1010,10 @@ export async function main(argv: string[]): Promise<number> {
     if (inputs.decision === null) throw new DatasetResolutionError(`dataset ${String(inputs.id)} registers no decision matrix; pass --decision`);
     analyzer = CameraAnalyzer.fromInputs(inputs, { aspect, config, verifyNativeFit: Boolean(args.verify_native_fit), timeout: num(args.timeout), aspectLabel: String(args.aspect) });
     if (args.all || !args.stage) {
-      const order = asList<string>(analyzer.sequence.stageOrder);
-      selected = (order.length ? order : Object.keys(analyzer.stages)).flatMap(stageId => asList<Json>(asRecord(analyzer.stages[stageId]).segments).map((_s, i): Selected => [stageId, i]));
+      selected = Object.entries(analyzer.stages).flatMap(([stageId, { pages }]) => pages.map((_, i): Selected => [stageId, i]));
     } else {
       const stageId = analyzer.resolveStage(str(args.stage));
-      selected = (args.step ? [analyzer.resolveLocalStep(stageId, str(args.step))] : asList<Json>(asRecord(analyzer.stages[stageId]).segments).map((_s, i) => i)).map((i): Selected => [stageId, i]);
+      selected = (args.step ? [analyzer.resolveLocalStep(stageId, str(args.step))] : (analyzer.stages[stageId]?.pages ?? []).map((_, i) => i)).map((i): Selected => [stageId, i]);
     }
     if (args.full || args.json_out) {
       if (args.json_out) {
@@ -1128,7 +1057,7 @@ interface GltfLoader {
 interface BackendInput {
   builderRoot: string;
   project: string | null;
-  sequence: Json;
+  guide: Guide;
   manifest: Json;
   matrix: Json;
   geometryPath: string;
@@ -1143,7 +1072,7 @@ interface BackendInput {
 
 export async function runBackend(input: BackendInput): Promise<void> {
   Object.assign(globalThis, { window: globalThis, location: { search: '', pathname: '/builder.html', origin: 'http://localhost' } });
-  const [THREE, { GLTFLoader }, core, { publishGuide }] = await Promise.all([
+  const [THREE, { GLTFLoader }, core] = await Promise.all([
     import(builderThreeUrl(input.builderRoot)) as Promise<typeof import('three')>,
     import(builderThreeUrl(input.builderRoot, 'examples/jsm/loaders/GLTFLoader.js')) as Promise<{ GLTFLoader: new () => GltfLoader }>,
     loadCore(input.builderRoot, [
@@ -1151,7 +1080,6 @@ export async function runBackend(input: BackendInput): Promise<void> {
       'loader.js', 'scene-asset-runtime.js', 'generated-members.js', 'meshlib.js', 'build-lanes.js', 'build-resolve.js', 'orient-apply.js', 'page-player.js', 'consumer-fit.js', 'camera-fit.js', 'constants.js',
       'reference-frame.js', 'callout-name.js', 'smart-objects.js', 'copies.js', 'project-plugins.js',
     ]),
-    builderImport<typeof import('../publish_guide.ts')>('server/publish_guide.ts', input.builderRoot),
   ]);
   const [
     { ST }, { MODEL_STATE, setModel }, { GUIDE_STATE, setGuide }, { setMatrix }, { setConfiguration }, { setCursor }, { setPlayer }, { setSurfaces }, { BuildGuide }, { openGuideOfBuild }, { inBuild },
@@ -1169,8 +1097,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     return data;
   };
   const sourceJson = <T = unknown>(rel: string): Promise<T> => Promise.resolve(JSON.parse(sourceBytes(rel).toString('utf8')) as T);
-  const st = ST as unknown as Json, matrix = input.matrix as never, seq = (input.sequence.seq ?? input.sequence) as TimelineSequence;
-  const guide = publishGuide({ sequence: seq, manifest: input.manifest, matrix, descriptors: input.smartObjects });
+  const st = ST as unknown as Json, matrix = input.matrix as never, { guide } = input;
   Object.assign(st, { spreadRoot: new THREE.Group(), _m4: new THREE.Matrix4() });
   setConfiguration('treeCfg', {});
   setCursor('cur', 0);
@@ -1222,7 +1149,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
   pivot.rotation.x = -Math.PI / 2;
   pivot.add(st.spreadRoot as InstanceType<typeof THREE.Group>);
   pivot.updateMatrixWorld(true);
-  const selectedKeys = new Set(input.stepKeys), stepOf = new Map(seq.steps.map(step => [step.key, step]));
+  const selectedKeys = new Set(input.stepKeys);
   const steps = guide.pages.map((page, i) => ({ page, i })).filter(({ page }) => selectedKeys.has(page.id));
   if (steps.length !== selectedKeys.size) throw Error('Unknown or duplicate requested step');
   if (guide.drawn.length) {
@@ -1301,7 +1228,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
     complete(syncCopies());
     const open = nonNull(GUIDE_STATE.OPEN, 'guide of the build'), expected = new BuildGuide(guide, { config, has: key => isCopy(key) ? copyFits(key) : inBuild(key) });
     for (const [si, { page: published, i }] of steps.entries()) {
-      const stepCoverage = at(coverage, si), page = open.find(published.id), step = stepOf.get(published.id), name = published.id;
+      const stepCoverage = at(coverage, si), page = open.find(published.id), name = published.id;
       if (!page) {
         stepCoverage.unadmitted++;
         continue;
@@ -1341,7 +1268,7 @@ export async function runBackend(input: BackendInput): Promise<void> {
         verifiedFits++;
         if (error > 1e-6) throw Error('Shared fit diverges from native fit: ' + name + ' ' + String(error));
       }
-      const still = new Set(step?.scopedOperations?.length || step?.inspection ? page.drawn.filter(({ from, to }) => from === to).map(({ key }) => key) : []);
+      const still = new Set(page.page.look || page.marks.some(mark => mark.id) ? page.drawn.filter(({ from, to }) => from === to).map(({ key }) => key) : []);
       const span = spanOf(page), sampled = new Map<number, number[]>([[0, samples.start.scene], [1, samples.finish.scene]]);
       const groups = unitsOf(page, page.moving.filter(key => !still.has(key))).map(({ keys, win }) => {
         if (!(span > 0) || !Number.isFinite(span) || win.some(v => !Number.isFinite(v)) || win[0] < 0 || win[1] < win[0] || win[1] > span) throw Error('Canonical playback motion window is invalid at ' + name);
@@ -1356,16 +1283,16 @@ export async function runBackend(input: BackendInput): Promise<void> {
       applyAt(1);
       const shown = new Set([...samples.start.scene, ...samples.finish.scene].map(id => String(at(states, id).occurrence)));
       const subjects = guide.copies.filter(copy => copy.page === i).map(copy => 'tmpdup|' + copy.id).filter(key => shown.has(key)).map(key => ({ id: key, name: builderCalloutName(page, [key]), members: [key] }));
-      const index = seq.steps.findIndex(own => own.key === name), focus = resolveStepFocus(seq.steps, index), view = resolveStepView(seq.steps, index, '0');
+      const focus = [...page.focus() ?? []], view = page.view(), rests = page.page.rests ?? null;
       const stageStep = open.pages.filter(own => own.stage === page.stage && own.index <= page.index && !own.follows).length;
-      const signature = JSON.stringify([name, stageStep, frameId, samples.start.scene, samples.finish.scene, groups, subjects, focus, view]);
+      const signature = JSON.stringify([name, stageStep, frameId, samples.start.scene, samples.finish.scene, groups, subjects, focus, view, rests]);
       const found = caseMap.get(signature);
       if (found !== undefined) {
         (at(cases, found).configIds as number[]).push(ci);
         continue;
       }
       caseMap.set(signature, cases.length);
-      cases.push({ cadRootWorld: cell.matrixWorld.toArray(), stepKey: name, stageId: page.stage.id, stageStep, title: page.title, index: i, configIds: [ci], frame: frameId, start: samples.start.scene, finish: samples.finish.scene, groups, subjects, focus, view, orientationLink: step?.orientationLink ?? null, explicitView: step?.views?.['0'] != null });
+      cases.push({ cadRootWorld: cell.matrixWorld.toArray(), stepKey: name, stageId: page.stage.id, stageStep, title: page.title, index: i, configIds: [ci], frame: frameId, start: samples.start.scene, finish: samples.finish.scene, groups, subjects, focus, view, rests, explicitView: page.page.keyed === true });
     }
   }
   writeSceneTransport(input.output, input.outputCap ?? fullOutputCap(null), { schemaVersion: 2, geometrySha256, dataSources, generatedMembers, inventory, geometries, states, frames, cases, configs, coverage, statistics: { geometryLoads: 1, uniqueGeometries: geometries.length, occurrenceStateUses: stateUses, uniqueOccurrenceStates: states.length, fitRequests, uniqueFits: frames.length, uniqueCases: cases.length, verifiedFits, maxFitError, seconds: (performance.now() - started) / 1000 }, warnings: [], nodeVersion: process.version });

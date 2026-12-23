@@ -57,23 +57,13 @@ export function compileSummary(meta: Json): Json {
   }
   if (examples.more) out['moreExamples'] = examples.more;
   if (warned.more) out['moreWarnings'] = warned.more;
-  for (const key of ['sequenceSha', 'sequenceFile']) if (meta[key] !== undefined) out[key] = meta[key];
+  if (meta['guideSha'] !== undefined) out['guideSha'] = meta['guideSha'];
   return out;
 }
 
-export function gateSummary(answer: Json): Json {
-  const invariants = recordOf(answer['invariants']);
-  const copy = recordOf(answer['copy']);
-  const gate = recordOf(answer['gate']);
-  const compiled = recordOf(answer['compiled']);
-  const scope = scopeOf(answer['scope']);
-  return {
-    format: GATE_SUMMARY_FORMAT, rev: answer['rev'], ...(scope ? { scope } : {}), admitted: answer['admitted'], sequenceSha: answer['sequenceSha'] ?? null, ...(answer['scopedSequenceSha'] ? { scopedSequenceSha: answer['scopedSequenceSha'] } : {}), steps: answer['steps'] ?? null,
-    invariants: { ok: invariants['ok'], violations: invariants['violations'] },
-    ...(answer['compiled'] !== undefined ? { compiled: { ok: compiled['ok'], ...(compiled['refused'] !== undefined ? { refused: compiled['refused'] } : { findings: compiled['findings'] }) } } : {}),
-    ...(answer['copy'] !== undefined ? { copy: { ok: copy['ok'], offences: copy['offences'], byRule: copy['byRule'] } } : {}),
-    ...(answer['gate'] !== undefined ? { gate: { ok: gate['ok'], status: gate['status'], failures: gate['failures'], findings: gate['findings'], byRule: gate['byRule'] } } : {}),
-  };
+export function gateSummary({ rev, scope, admitted, guideSha, steps, invariants, findings, physical }: Json): Json {
+  const without = (value: unknown, ...keys: string[]): Json => Object.fromEntries(Object.entries(recordOf(value)).filter(([key]) => !keys.includes(key))), within = scopeOf(scope);
+  return { format: GATE_SUMMARY_FORMAT, rev, ...(within ? { scope: within } : {}), admitted, guideSha, steps, invariants: without(invariants, 'invariants', 'first', 'information'), findings: without(findings, 'first'), physical: without(physical, 'first') };
 }
 
 export const reportsFile = (history: string): string => history.replace(/\.history\.jsonl$/, '.reports.jsonl');

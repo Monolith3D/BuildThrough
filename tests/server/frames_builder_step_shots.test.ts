@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as shots from '../../server/frames/builder_step_shots.ts';
-import { REFERENCE_SHOT_SIZE, ROLE_TINT_LEGEND, ROLE_TINT_PALETTE, captureReferenceFrameJs, roleTintForStep, shotModeFields } from '../../server/frames/shot_frame.ts';
+import { REFERENCE_SHOT_SIZE, ROLE_TINT_LEGEND, ROLE_TINT_PALETTE, captureReferenceFrameJs, roleTint, shotModeFields } from '../../server/frames/shot_frame.ts';
 
 type Json = Record<string, any>;
 
@@ -572,7 +572,7 @@ test('step keys are numbered as the reader of this build sees them', async()=>{
   await assert.rejects(steps('elsewhere'),/not admitted/);
 });
 
-test('shotModeFields and roleTintForStep classify movers, receivers, and diagnostic legend', () => {
+test('shotModeFields and roleTint classify movers, receivers, and diagnostic legend', () => {
   assert.deepEqual(REFERENCE_SHOT_SIZE, { width: 1200, height: 900 });
   assert.deepEqual(shotModeFields(true), { frame: '4:3', mode: 'diagnostic', legend: ROLE_TINT_LEGEND });
   assert.deepEqual(shotModeFields(false), { frame: '4:3', mode: 'appearance' });
@@ -588,28 +588,9 @@ test('shotModeFields and roleTintForStep classify movers, receivers, and diagnos
       ['rail_d', { fastener: null }],
     ]),
   };
-  const seq = {
-    steps: [
-      { key: 'head_step', stageId: 's1' },
-      { key: 'cont_step', stageId: 's1', continues: true },
-    ],
-    stageTimelines: {
-      s1: {
-        segments: [
-          { stepKey: 'head_step', tracks: [{ target: 'occ|screw_a', from: { t: [0, 0, 10] }, to: { t: [0, 0, 0] } }] },
-          { stepKey: 'cont_step', tracks: [{ target: 'occ|bracket_b', from: { t: [0, 5, 0] }, to: { t: [0, 0, 0] } }] },
-        ],
-      },
-    },
-  };
-  const roles = roleTintForStep(project, seq, 'head_step');
-  assert.deepEqual(roles.movers, ['occ|screw_a', 'occ|bracket_b']);
-  assert.deepEqual(roles.receivers, ['occ|rail_d']);
-  assert.deepEqual(roles.receiversByMover?.['occ|bracket_b'], ['occ|rail_d']);
-  const scoped = roleTintForStep(project, seq, 'head_step', new Set(['head_step']));
-  assert.deepEqual(scoped.movers, ['occ|screw_a']);
-  assert.deepEqual(scoped.receivers, ['occ|bracket_b']);
-  assert.deepEqual(roleTintForStep(project, seq, 'missing_step'), { movers: [], receivers: [], receiversByMover: {} });
+  assert.deepEqual(roleTint(project, ['occ|screw_a', 'occ|bracket_b']), { movers: ['occ|screw_a', 'occ|bracket_b'], receivers: ['occ|rail_d'], receiversByMover: { 'occ|bracket_b': ['occ|rail_d'] } });
+  assert.deepEqual(roleTint(project, ['occ|screw_a']), { movers: ['occ|screw_a'], receivers: ['occ|bracket_b'], receiversByMover: { 'occ|screw_a': ['occ|bracket_b'] } });
+  assert.deepEqual(roleTint(project, []), { movers: [], receivers: [], receiversByMover: {} });
 });
 
 test('diagnostic tint skips hidden belt end markers and scopes movers/receivers to the active variant', async () => {

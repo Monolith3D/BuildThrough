@@ -13,6 +13,10 @@ import { test } from 'node:test';
 import type { Graph, Join, How, Teaching } from '../../server/joins/model.ts';
 import { must } from '../../server/checked.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
+import type { BuildPage } from '../../core/guide.ts';
+import { readGuide } from '../../server/guide_file.ts';
+import { rowLooks, type ViewRow } from '../../server/joins/views.ts';
+import { openGuide } from './opened_guide.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-views-'));
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
@@ -48,6 +52,13 @@ const add = async (join: Json, given?: Json): Promise<void> => {
   const r = await write(camera ? { op: 'batch', ops: [{ op: 'add', join }, { op: 'set-camera', id: join['id'], camera }] } : { op: 'add', join });
   assert.equal(r.ok, true, why(r));
 };
+/** Compiles the guide and opens it as a reader of every part does. */
+async function compile(): Promise<{ compiled: Json; pages: readonly BuildPage[]; page: (join: string) => BuildPage }> {
+  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string });
+  assert.equal(compiled.ok, true, why(compiled));
+  const { pages } = openGuide(readGuide(fs.readFileSync(String(compiled['sequence']), 'utf8'), 'the compiled guide'));
+  return { compiled, pages, page: join => must(pages.find(page => page.id.startsWith(`js_${join}`)), join) };
+}
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('camera-data is a read operation and refuses a missing join', async () => {
@@ -77,22 +88,14 @@ test('a displayed step key given for a join is named as the step of its join, wi
   assert.equal(unknownJoin(graph, 'js_rl-assembled', 'edit').join, undefined, 'a key that only starts like a join names none');
 });
 
-interface Entry { step: Json; join: { id: string }; follower: boolean; camera: Json | undefined; face: string | undefined }
-const entry = (key: string, camera?: Json, face?: string, follower = false): Entry => ({ step: { key, stageId: 'bench' }, join: { id: key }, follower, camera, face });
+const row = (id: string, camera?: Json, face?: string, more: Partial<ViewRow> = {}): ViewRow => ({ id, stage: 'bench', label: 'Prepare', join: { id, chapter: 'Prepare' }, follower: false, camera: camera as ViewRow['camera'], face: face as GizmoFace | undefined, ...more });
+const link = (join: string, transform = 'identity'): Json => ({ orientationLink: { join, transform } });
 
-test('graph camera families lower to live explicit-source links and reject cycles', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const { effectiveView } = await import('../../server/joins/camera_check.ts');
-  const { resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
-  const entries = [entry('source', { view: 'FRONT+RIGHT+TOP', zoom: .8 }), entry('exact', { orientationLink: { join: 'source', transform: 'identity' }, focus: null }), entry('mirror', { orientationLink: { join: 'source', transform: 'mirror-yz' } })];
-  assert.deepEqual(applyStepViews(entries as never), []);
-  assert.deepEqual(entries[1]!.step.orientationLink, { stepKey: 'source', transform: 'identity' });
-  const steps = entries.map(e => e.step);
-  for (let i = 0; i < steps.length; i++) assert.deepEqual(effectiveView(steps as never, i), resolveStepViewDetails(steps, i, '0')?.view);
-  steps[0]!.views['0'].z = .65;
-  assert.equal(effectiveView(steps as never, 1)?.z, .65, 'source corrections reach consumers');
-  entries[0]!.camera = { orientationLink: { join: 'exact', transform: 'identity' } };
-  assert.ok(applyStepViews(entries as never).some(p => p.code === 'CAMERA_LINK_INVALID'));
+test('a linked view is the view of its source, and links in a circle are refused', () => {
+  const source = row('source', { view: 'FRONT+RIGHT+TOP', zoom: .8 }), { looks, problems } = rowLooks([source, row('exact', { ...link('source'), focus: null }), row('mirror', link('source', 'mirror-yz'))]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(looks.map(({ view }) => [g.gizmoViewName(must(view, 'a view')), view?.z]), [['FRONT+RIGHT+TOP', .8], ['FRONT+RIGHT+TOP', .8], ['FRONT+LEFT+TOP', .8]]);
+  assert.ok(rowLooks([row('source', link('exact')), row('exact', link('source'))]).problems.some(p => p.code === 'CAMERA_LINK_INVALID'));
 });
 
 const corners = (id: string, where: string, extra: Json = {}): Json => ({
@@ -110,36 +113,18 @@ const SIDE_GROUND = (['LEFT', 'RIGHT'] as const).find(f => g.groundViews(f).incl
 const fitted = (chapter: string, ...units: string[]): Json[] => units.map((unit, i) => ({ id: `fit_${unit}`, chapter, base: { result: i ? `fit_${units[i - 1]}` : 'rest' }, inputs: [{ result: unit, how: { kind: 'place', dir: '+z', distance: 60 } }] }));
 const install = async (chapter: string, ...units: string[]): Promise<void> => { for (const join of fitted(chapter, ...units)) await add(join); };
 
-test('native covers own their view and empty focus reset without rewriting playback', async () => {
+test('a cover has its own view and leaves the view of its step alone', async () => {
   scenario('cover');
   await add(corners('prep_rear', '*_Back'), { view: 'FRONT+TOP', cover: { view: 'BACK+TOP', focus: [] } });
   await install('Prepare', 'prep_rear');
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
-  assert.equal(compiled.ok, true, why(compiled));
-  const steps = JSON.parse(fs.readFileSync(compiled.sequence, 'utf8')).seq.steps;
-  const { resolveCoverView, resolveCoverFocus, resolveStepView } = await import('../../server/sequence/view-link.ts');
-  const i = steps.findIndex((s: Json) => s.isStageThumbnail);
-  assert.ok(i >= 0, 'cover is selected');
-  assert.deepEqual((resolveCoverView(steps, i, '0') as Json | null)?.r, g.gizmoView('BACK+TOP'));
-  assert.deepEqual((resolveStepView(steps, i, '0') as Json | null)?.r, g.gizmoView('FRONT+TOP'));
-  assert.deepEqual(resolveCoverFocus(steps, i), []);
-  assert.equal('focus' in must((steps as Record<string, unknown>[])[i], 'the cover step'), false, 'cover reset does not reset playback: the step writes no aim of its own');
-  const { coverBuild } = await import('../../server/joins/render.ts');
-  const source = { doc: JSON.parse(fs.readFileSync(compiled.sequence, 'utf8')), meta: { steps: [{ key: steps[i].key, join: 'prep_rear', stage: steps[i].stageId, samples: ['FL', 'FI'], families: ['FL', 'FI'] }] } };
-  const before = JSON.stringify(source);
-  const review = await coverBuild(source, 'prep_rear');
-  assert.deepEqual(review.doc.seq.steps[i].focus, []);
-  assert.deepEqual(review.doc.seq.steps[i].views['0'].r, g.gizmoView('BACK+TOP'));
-  assert.equal(JSON.stringify(source), before, 'temporary cover review never writes playback');
+  const { pages } = await compile(), cover = must(pages.find(page => page.page.tile), 'the stage picture');
+  assert.deepEqual([cover.view(true)?.r, cover.view()?.r], [g.gizmoView('BACK+TOP'), g.gizmoView('FRONT+TOP')]);
+  assert.deepEqual([cover.focus(true), cover.focus()], [null, null], 'its empty focus looks at everything');
 });
 
-test('chapter cover must be admitted everywhere its chapter is served', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const entries = ['all', 'fl_only'].map(id => ({ step: { key: id, stageId: 'bench', group: 'Prepare' } as Json, join: { id }, follower: false }));
-  const problems = applyStepViews(entries as never, 'HOME', { chapters: { Prepare: { cover: 'fl_only' } }, admission: [
-    { key: 'all', samples: ['FL', 'FI'] }, { key: 'fl_only', samples: ['FL'] },
-  ] } as never);
-  assert.ok(problems.some(p => p.code === 'COVER_NOT_ADMITTED' && p.sample === 'FI'));
+test('chapter cover must be admitted everywhere its chapter is served', () => {
+  const { problems } = rowLooks([row('all'), row('fl_only')], 'HOME', { chapters: { Prepare: { cover: 'fl_only' } }, admission: [{ key: 'all', samples: ['FL', 'FI'] }, { key: 'fl_only', samples: ['FL'] }] });
+  assert.deepEqual(problems.map(p => [p.code, p.sample]), [['COVER_NOT_ADMITTED', 'FI']]);
 });
 
 test('camera links, chapter preferences and protected source choices use the revisioned graph API', async () => {
@@ -156,65 +141,45 @@ test('camera links, chapter preferences and protected source choices use the rev
   assert.ok(codes(await write({ op: 'set-presentation', presentation: { chapters: { Prepare: { cover: 'missing' } } }, replaceIntent: true })).some(c => c === 'COVER_NOT_ADMITTED' || c === 'UNKNOWN_RESULT'));
   assert.ok(codes(await write({ op: 'set-presentation', presentation: { chapters: { Prepare: { cover: 'top', camera: { focus: null } } } } })).includes('INTENT_REPLACEMENT_REQUIRED'));
   assert.equal((await write({ op: 'set-presentation', presentation: { chapters: { Prepare: { cover: 'top', camera: { focus: null } } } }, replaceIntent: true })).ok, true);
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
-  assert.equal(compiled.ok, true, why(compiled));
-  const steps = JSON.parse(fs.readFileSync(compiled.sequence, 'utf8')).seq.steps;
-  assert.equal(steps.filter((s: Json) => s.isStageThumbnail).length, 1);
-  // Both links are broken (each names the other): the guide compiles, and neither step carries a link.
-  assert.ok((steps as Json[]).every(s => !s['orientationLink']));
-  const { effectiveView } = await import('../../server/joins/camera_check.ts');
-  const { viewOf, gateContext } = await import('../../server/joins/gate.ts');
-  const gate = gateContext(JSON.parse(fs.readFileSync(compiled.sequence, 'utf8'))) as never;
-  steps.forEach((_: Json, i: number) => assert.deepEqual(effectiveView(steps, i), viewOf(gate, i, '0')));
+  // Both links are broken (each names the other): the guide compiles, and each step has a view all the same.
+  const { pages } = await compile();
+  assert.equal(pages.filter(page => page.page.tile).length, 1);
+  assert.ok(pages.every(page => page.view()));
 });
 
-test('a zoom-only key resolves the held orientation and the face its unit rests on', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const first = entry('first', { view: SIDE, zoom: 1.2 }, SIDE_GROUND), zoom = entry('zoom', { zoom: .7 }, SIDE_GROUND);
-  assert.deepEqual(applyStepViews([first, zoom] as never), []);
-  assert.deepEqual(zoom.step.views?.['0'], { r: g.gizmoView(SIDE), f: 0, z: .7, ground: { face: SIDE_GROUND } });
+test('a zoom alone keeps the direction, and a mirrored link keeps its work standing on the other side', () => {
+  const face = SIDE_GROUND === 'LEFT' ? 'RIGHT' : 'LEFT', zoom = row('zoom', { zoom: .7 }, face);
+  const { looks: [source, paired, zoomed], problems } = rowLooks([row('source', { view: SIDE }, SIDE_GROUND), row('paired', link('source', 'mirror-yz'), face), zoom]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(source?.view, { r: g.gizmoView(SIDE) });
+  assert.ok(g.viewLevel(paired?.view as never, face).level);
+  assert.deepEqual(zoomed?.view, { ...paired?.view, z: .7 });
+  // A link whose mirrored ground is not the face the unit rests on plays its view all the same, with a warning.
+  assert.deepEqual(rowLooks([row('source', { view: SIDE }, SIDE_GROUND), row('paired', link('source', 'mirror-yz'), SIDE_GROUND)]).problems.map(p => [p.code, !!p.warning]), [['VIEW_NOT_LEVEL', false]]);
 });
 
-test('an explicit intentional follower view survives camera projection', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const views = { '0': { r: g.gizmoView('BACK+TOP'), z: .8 } };
-  const follower: Json = { key: 'turn', stageId: 'bench', continues: true, views };
-  applyStepViews([{ step: follower, join: { id: 'turn' }, follower: true }] as never);
-  assert.deepEqual(follower.views, views, 'existing deliberate follower keys are not pruned');
-});
-
-test('graph mirror identity preserves destination work-up through a later zoom-only key', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const { effectiveView } = await import('../../server/joins/camera_check.ts');
-  const face = SIDE_GROUND === 'LEFT' ? 'RIGHT' : 'LEFT';
-  const entries = [entry('source', { view: SIDE }, SIDE_GROUND), entry('paired', { orientationLink: { join: 'source', transform: 'mirror-yz' } }, face), entry('zoom', { zoom: .7 }, face)];
-  assert.deepEqual(applyStepViews(entries as never), []);
-  const steps = entries.map(e => e.step);
-  const paired = effectiveView(steps as never, 1) as Json;
-  assert.equal(paired.ground.face, face);
-  assert.ok(g.viewLevel(paired as never, face).level);
-  assert.deepEqual(steps[2]!.views['0'], { ...paired, z: .7 });
-  // A link whose mirrored ground is not the face the unit rests on plays its view as a literal one, with a warning.
-  const unlinked = [entry('source', { view: SIDE }, SIDE_GROUND), entry('paired', { orientationLink: { join: 'source', transform: 'mirror-yz' } }, SIDE_GROUND)];
-  assert.deepEqual(applyStepViews(unlinked as never).map(p => [p.code, p.warning]), [['VIEW_NOT_LEVEL', true]]);
-  const literal: { orientationLink?: unknown; views?: Record<string, { ground?: unknown }> } = unlinked[1]?.step ?? {};
-  assert.deepEqual([literal.orientationLink, literal.views?.['0']?.ground], [undefined, { face: SIDE_GROUND }]);
-});
-
-test('side-ground corner recipes validate and compile with the inherited rest face', async () => {
-  const { normalizeCameraView, applyStepViews } = await import('../../server/joins/views.ts');
+test('side-ground corner views validate and keep the work standing, on the step that carries them on too', async () => {
+  const { normalizeCameraView } = await import('../../server/joins/views.ts');
   for (const face of ['BACK', 'FRONT', 'RIGHT', 'LEFT'] as const) {
-    const cell = g.GIZMO_CELLS.find(c => c.faces.length === 3 && c.dir.reduce((s, v, i) => s + v * g.groundUp(face)[i]!, 0) > 0)!;
-    const name = `GROUND(${face}):${cell.name}`;
-    const problems: any[] = [];
-    const camera = normalizeCameraView({ view: name }, 'prep', problems);
-    assert.deepEqual(problems, [], face);
-    const entries = [entry('prep', camera, face), entry('continue', undefined, face)];
-    assert.deepEqual(applyStepViews(entries as never), [], face);
-    assert.deepEqual(entries[0]!.step.views['0'].ground, { face });
-    assert.equal(entries[1]!.step.views, undefined, 'the continuation inherits');
-    assert.ok(g.viewLevel(entries[0]!.step.views['0'], face).level);
+    const cell = must(g.GIZMO_CELLS.find(c => c.faces.length === 3 && c.dir.reduce((s, v, i) => s + v * (g.groundUp(face)[i] ?? 0), 0) > 0), face);
+    const problems: never[] = [], camera = normalizeCameraView({ view: `GROUND(${face}):${cell.name}` }, 'prep', problems);
+    const { looks, problems: found } = rowLooks([row('prep', camera, face), row('continue', undefined, face)]);
+    assert.deepEqual([problems, found], [[], []], face);
+    assert.ok(g.viewLevel(looks[0]?.view as never, face).level);
+    assert.deepEqual(looks[1]?.view, looks[0]?.view);
   }
+});
+
+test('a view from below the bench is a finding, also when it leans', () => {
+  const view = must(g.GIZMO_CELLS.find(c => c.faces.length === 2 && c.name.includes('BOTTOM')), 'a view from below').name;
+  assert.deepEqual([view, 'GROUND(LEFT):FRONT+BOTTOM'].map(own => rowLooks([row('fit', { view: own }, 'BOTTOM')]).problems.map(p => [p.code, !!p.warning])), [[['VIEW_BELOW_BENCH', false]], [['VIEW_NOT_LEVEL', false], ['VIEW_BELOW_BENCH', false]]]);
+  // A step that gets the home view is judged by it.
+  const top = 'GROUND(TOP):FRONT+BOTTOM', found = (...rows: ReturnType<typeof row>[]): string[] => rowLooks(rows).problems.map(p => `${p.code} ${p.join}`);
+  assert.deepEqual(found(row('home', undefined, 'TOP')), ['VIEW_NOT_LEVEL home', 'VIEW_BELOW_BENCH home']);
+  // A view carried on is judged again where the work is laid on another face, on a step that only comes closer or goes on from the one before too.
+  const one = row('one', { view: top }, 'TOP'), turned = ['VIEW_NOT_LEVEL two', 'VIEW_BELOW_BENCH two'];
+  assert.deepEqual(found(one, row('two', undefined, 'TOP'), row('three', { zoom: 2 }, 'TOP')), []);
+  for (const next of [row('two', undefined, 'BOTTOM'), row('two', { zoom: 2 }, 'BOTTOM'), { ...row('two', undefined, 'BOTTOM'), follower: true }]) assert.deepEqual(found(one, next, row('three', undefined, 'BOTTOM')), turned);
 });
 
 test('a camera names a gizmo view: a free quaternion is refused, a leaning view warns, the rest face is physical', async () => {
@@ -292,11 +257,9 @@ test('every write stores gizmo views only: a gizmo quaternion by its name, a fre
   assert.ok(held);
   held.view = { r: free };
   fs.writeFileSync(file, JSON.stringify(stored, null, 2) + '\n');
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
+  const { compiled, page } = await compile();
   assert.ok((foundCodes(compiled)['VIEW_NOT_GIZMO'] ?? 0) >= 1, JSON.stringify(foundCodes(compiled)));
-  const written = JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: { views?: Record<string, { r: number[] }> }[] } };
-  assert.ok(written.seq.steps.some(s => JSON.stringify(s.views?.['0']?.r) === JSON.stringify(free)), 'played as written');
+  assert.deepEqual(page('prep_rear').view()?.r, free, 'played as written');
   // Other writes go on around it: the free turn stays where it stood, as its finding, until its author picks a view.
   const other = await write({ op: 'set-text', id: 'prep_rear', title: 'Fit the rear corner inserts' });
   assert.equal(other.ok, true, why(other));
@@ -324,11 +287,10 @@ test('a stage cover is seen square: a corner or side edge cover is refused, a sq
   const plain = await write({ op: 'set-camera', id: 'prep_rear', camera: { reason, view: 'FRONT+RIGHT+TOP' } });
   assert.equal(plain.ok, true, why(plain));
   assert.equal((await write({ op: 'set-presentation', presentation: { chapters: { Prepare: { cover: 'prep_rear' } } } })).ok, true);
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
+  const { compiled } = await compile();
   assert.equal(foundCodes(compiled)['COVER_NOT_SQUARE'], 1, JSON.stringify(foundCodes(compiled)));
   assert.equal((await write({ op: 'set-camera', id: 'prep_rear', camera: { reason, view: 'FRONT+RIGHT+TOP', cover: { view: 'FRONT+TOP' } } })).ok, true);
-  const square: Json = await handle({ op: 'compile', dataset: 'enclosure' });
+  const { compiled: square } = await compile();
   assert.equal(foundCodes(square)['COVER_NOT_SQUARE'], undefined, JSON.stringify(foundCodes(square)));
 });
 
@@ -366,44 +328,22 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   await add({ id: 'top', chapter: 'Assemble', base: { part: { name: '*_lid_sheet' } }, inputs: [{ result: 'prep_top', how: { kind: 'place', dir: '+z', distance: 100 } }] }, { view: 'FRONT+RIGHT spin-left', zoom: 1.3, projection: 'orthographic' });
   await add({ id: 'fit_rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await add({ id: 'fit_top', chapter: 'Fit', base: { result: 'fit_rear' }, inputs: [{ result: 'top', how: { kind: 'place', dir: '+z', distance: 60 } }] });
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
-  assert.equal(compiled.ok, true, why(compiled));
-  const seq = JSON.parse(fs.readFileSync(compiled['sequence'], 'utf8')).seq as Json;
-  const steps = seq.steps as Json[];
-  const byJoin = (id: string) => steps.filter(s => String(s.key).startsWith(`js_${id}`));
-  const view = (id: string) => byJoin(id)[0]?.views?.['0'];
-  // The camera change: the gizmo's own quaternion and the face the unit rests on. Its reason stays in the graph.
-  assert.deepEqual(view('prep_rear'), { r: g.gizmoView(SIDE), f: 0, z: 1, ground: { face: SIDE_GROUND } });
+  const { pages, page, compiled } = await compile();
   const { boundaryDataHits } = await import('../../scripts/check_repository.ts');
   assert.deepEqual(boundaryDataHits('variants/_sequence/enclosure.json', fs.readFileSync(compiled['sequence'], 'utf8')), [], 'no authoring note in the compiled guide');
-  // Other work after it has no authored camera: it carries on the camera before it in its chapter, with no view of its
-  // own. A chapter that starts without a camera opens from the home view. An authored change is written as is.
-  assert.equal(view('prep_top'), undefined, 'prep_top: no view of its own');
-  const opening = view('rear') as { r?: number[]; z?: number } | undefined;
-  assert.deepEqual([opening?.r, opening?.z], [g.gizmoView('HOME'), 1], 'rear: its chapter opens from home');
-  // A projection is written with the view it plays with. Without one a view carries none and plays in perspective.
-  assert.deepEqual(view('top'), { r: g.gizmoView('FRONT+RIGHT spin-left'), f: 0, z: 1.3, projection: 'orthographic' });
-  const { sequenceDocProblems } = await import('../../server/sequence/validate.ts');
-  const doc = JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: { views?: Record<string, { projection?: string }> }[] } };
-  const flat = must(doc.seq.steps.find(s => s.views?.['0']?.projection), 'an orthographic row');
-  assert.deepEqual(sequenceDocProblems(doc), []);
-  must(flat.views?.['0'], 'its view').projection = 'isometric';
-  assert.equal(sequenceDocProblems(doc).filter(p => p.includes('projection must be orthographic')).length, 1);
-  let written = 0;
-  for (const step of steps) for (const v of Object.values((step.views ?? {}) as Record<string, Json>)) {
-    written++;
-    assert.ok(g.gizmoViewName(v as never), `${step.key}: a gizmo view`);
-    assert.ok(g.viewLevel(v as never, v.ground?.face ?? 'BOTTOM').level, `${step.key}: standing`);
-  }
-  assert.ok(written >= 2);
-  for (const stage of Object.keys(seq.stageTimelines as object)) { const first = steps.find(s => s.stageId === stage); assert.ok(first?.views || first?.orientationLink, stage); }
+  // The gizmo's own quaternion and the face the unit rests on. Other work after it carries that camera on.
+  assert.deepEqual([page('prep_rear').view(), page('prep_rear').page.rests, page('prep_rear').page.keyed], [{ r: g.gizmoView(SIDE) }, SIDE_GROUND, true]);
+  assert.deepEqual([page('prep_top').view(), page('prep_top').page.keyed], [page('prep_rear').view(), undefined]);
+  // A chapter that starts without a camera opens from the home view. An authored change is written as is.
+  assert.deepEqual(page('rear').view(), { r: g.gizmoView('HOME') });
+  assert.deepEqual(page('top').view(), { r: g.gizmoView('FRONT+RIGHT spin-left'), z: 1.3, projection: 'orthographic' });
+  for (const own of pages) assert.ok(g.gizmoViewName(must(own.view(), own.id)), `${own.id}: a gizmo view`);
   // A stored camera holding a free quaternion is a finding of the compile.
   const file = path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'graph.json');
   const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as { presentation: { steps: { top: { camera: { reason: 'The view this test fixes', view: unknown } } } } };
   stored.presentation.steps.top.camera.view = [0.2706, 0.6533, 0.6533, 0.2706];
   fs.writeFileSync(file, JSON.stringify(stored));
-  const found: Json = await handle({ op: 'compile', dataset: 'enclosure' } as never);
-  assert.equal(found['ok'], true, why(found));
+  const { compiled: found } = await compile();
   assert.ok((foundCodes(found)['VIEW_NOT_GIZMO'] ?? 0) > 0, why(found));
 });
 
@@ -411,14 +351,8 @@ test('a chapter opening on a side face without an authored camera opens from the
   scenario('tool-on-a-side');
   await add(corners('prep_rear', '*_Back', { rests: { face: SIDE_GROUND, reason: 'the corners lie on their side' } }));
   await install('Prepare', 'prep_rear');
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
-  interface Row { key: string; views?: Record<string, { r: number[]; ground?: { face: string } }> }
-  const text = fs.readFileSync(String(compiled['sequence']), 'utf8');
-  const rows = (JSON.parse(text) as { seq: { steps: Row[] } }).seq.steps;
-  const row = rows.find(s => s.key.startsWith('js_prep_rear'));
-  assert.deepEqual(row?.views?.['0']?.r, g.gizmoView('HOME'), 'nothing picks a view for it: home');
-  assert.equal(row?.views?.['0']?.ground?.face, SIDE_GROUND);
+  const { page } = await compile();
+  assert.deepEqual([page('prep_rear').view(), page('prep_rear').page.rests], [{ r: g.gizmoView('HOME') }, SIDE_GROUND]);
 });
 
 test('an authored zoom alone plays from the direction it carries on, and a chapter\'s camera is kept', async () => {
@@ -431,14 +365,9 @@ test('an authored zoom alone plays from the direction it carries on, and a chapt
   const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as Graph;
   stored.presentation.chapters = { ...stored.presentation.chapters, Assemble: { ...stored.presentation.chapters?.['Assemble'], camera: { view: 'FRONT', zoom: 0.65, reason: 'One authored view for this chapter' } } };
   fs.writeFileSync(file, JSON.stringify(stored));
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
-  interface Row { key: string; views?: Record<string, { r: number[]; z: number }> }
-  const rows = (JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: Row[] } }).seq.steps;
-  const view = (id: string) => rows.find(s => s.key.startsWith(`js_${id}`))?.views?.['0'];
-  // The first step of its chapter: the home view, at the zoom written.
-  assert.deepEqual([view('prep_rear')?.r, view('prep_rear')?.z], [g.gizmoView('HOME'), 0.65], 'a zoom without a view plays from home at its own zoom');
-  assert.deepEqual(view('rear'), { r: g.gizmoView('FRONT'), f: 0, z: 0.65 });
+  const { page } = await compile();
+  assert.deepEqual(page('prep_rear').view(), { r: g.gizmoView('HOME'), z: 0.65 }, 'a zoom without a view plays from home at its own zoom');
+  assert.deepEqual(page('rear').view(), { r: g.gizmoView('FRONT'), z: 0.65 });
 });
 
 test('set-narration writes a join\'s journey phase and continuation, and refuses what is not one', async () => {
@@ -446,17 +375,12 @@ test('set-narration writes a join\'s journey phase and continuation, and refuses
   await add(corners('prep_rear', '*_Back'));
   await add(corners('prep_top', '*_Lid'));
   await install('Prepare', 'prep_rear', 'prep_top');
-  const written = await write({ op: 'set-narration', id: 'prep_top', phase: 'Prepare', continues: 'prep_rear' });
-  assert.equal(written.ok, true, why(written));
+  for (const op of [{ id: 'prep_rear', phase: 'Prepare' }, { id: 'prep_top', phase: 'Prepare', continues: 'prep_rear' }]) { const written = await write({ op: 'set-narration', ...op }); assert.equal(written.ok, true, why(written)); }
   const graph = (await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph;
   assert.equal(graph.presentation.steps?.['prep_top']?.phase, 'Prepare');
   assert.equal(graph.presentation.steps?.['prep_top']?.continues, 'prep_rear');
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
-  interface Row { key: string; phase?: string; continues?: boolean; views?: unknown }
-  const rows = (JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: Row[] } }).seq.steps;
-  const top = rows.find(r => r.key === 'js_prep_top');
-  assert.deepEqual([top?.phase, top?.continues, top?.views], ['Prepare', true, undefined], 'a continued step takes its head\'s camera');
+  const { page } = await compile(), top = page('prep_top');
+  assert.deepEqual([top.stage.phase, top.follows, top.page.keyed, top.view()], ['Prepare', true, undefined, page('prep_rear').view()], 'a continued step takes its head\'s camera');
   assert.deepEqual(codes(await write({ op: 'set-narration', id: 'prep_top', phase: 'Preparation' })), ['BAD_SHAPE']);
   const removed = await write({ op: 'set-narration', id: 'prep_top', phase: null, continues: null });
   assert.equal(removed.ok, true, why(removed));
@@ -471,13 +395,8 @@ test('back on the floor after a side face, a step without a camera carries on th
   await add(corners('prep_rear', '*_Back', { rests: { face: side, reason: 'the corners lie on their side' } }));
   await add(corners('prep_top', '*_Lid'));
   await install('Prepare', 'prep_rear', 'prep_top');
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
-  interface Row { key: string; views?: Record<string, { r: number[]; ground?: { face: string } }> }
-  const rows = (JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: Row[] } }).seq.steps;
-  const rear = rows.find(s => s.key.startsWith('js_prep_rear')), top = rows.find(s => s.key.startsWith('js_prep_top'));
-  assert.deepEqual(rear?.views?.['0']?.r, g.gizmoView('BACK@R90'), 'its chapter opens from the home view');
-  assert.equal(top?.views, undefined, 'the floor step carries it on');
+  const { page } = await compile();
+  assert.deepEqual(['prep_rear', 'prep_top'].map(join => page(join).view()), [{ r: g.gizmoView('BACK@R90') }, { r: g.gizmoView('BACK@R90') }]);
 });
 
 test('a chapter camera overriding the camera tool says why, as a step\'s does', async () => {
@@ -486,13 +405,12 @@ test('a chapter camera overriding the camera tool says why, as a step\'s does', 
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep_rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await install('Assemble', 'rear');
   const unreasoned = await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { view: 'FRONT', zoom: 0.65 } } } } });
-  const compiled: Json = unreasoned.ok ? await handle({ op: 'compile', dataset: 'enclosure' }) : unreasoned;
+  const compiled: Json = unreasoned.ok ? await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string }) : unreasoned;
   assert.equal(compiled.ok, false);
   assert.ok(codes(compiled).includes('CAMERA_REASON_MISSING'), why(compiled));
   const reasoned = await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { view: 'FRONT', zoom: 0.65, reason: 'One authored view for this chapter' } } } } });
   assert.equal(reasoned.ok, true, why(reasoned));
-  const ok: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(ok.ok, true, why(ok));
+  await compile();
 });
 
 test('an authored zoom plays as written: nothing pulls it back, a camera inside a part stays a finding', async () => {
@@ -501,11 +419,9 @@ test('an authored zoom plays as written: nothing pulls it back, a camera inside 
   const written = await write({ op: 'batch', ops: [{ op: 'add', join: corners('prep_rear', '*_Back', { rests: { face: SIDE_GROUND, reason: 'the corners lie on their side' } }) }, { op: 'set-camera', id: 'prep_rear', camera: { view: SIDE, zoom: 40, protected: 'Keep this deliberate framing' } }] });
   assert.equal(written.ok, true, why(written));
   await install('Fit', 'prep_rear');
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
-  assert.equal(foundCodes(compiled)['CAMERA_PROTECTED'], undefined, why(compiled));
-  const rows = (JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: { key: string; views?: Record<string, { z?: number }> }[] } }).seq.steps;
-  assert.equal(rows.find(s => s.key.startsWith('js_prep_rear'))?.views?.['0']?.z, 40);
+  const { compiled, page } = await compile();
+  assert.equal(page('prep_rear').view()?.z, 40);
+  assert.equal(foundCodes(compiled)['CAMERA_INSIDE_PART'], 1, JSON.stringify(foundCodes(compiled)));
 });
 
 test('a cover authoring a zoom alone keeps it, from the direction playback finally takes', async () => {
@@ -513,23 +429,13 @@ test('a cover authoring a zoom alone keeps it, from the direction playback final
     scenario(`cover-zoom-${name}`);
     await add(corners('prep_rear', '*_Back', rests), { view: 'rests' in rests ? SIDE : 'FRONT+RIGHT+TOP', cover: { zoom: 0.65 } });
     await install('Prepare', 'prep_rear');
-    const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-    assert.equal(compiled.ok, true, why(compiled));
-    const { resolveCoverView, resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
-    const steps = (JSON.parse(fs.readFileSync(String(compiled['sequence']), 'utf8')) as { seq: { steps: Json[] } }).seq.steps;
-    const at = steps.findIndex(s => String(s['key']).startsWith('js_prep_rear'));
-    assert.equal(steps[at]?.['isStageThumbnail'], true, name);
-    const cover = resolveCoverView(steps, at, '0') as { r: number[]; z: number };
-    const played = resolveStepViewDetails(steps, at, '0')?.view as { r: number[] };
-    assert.equal(cover.z, 0.65, `${name}: the Builder reads the cover at its own zoom`);
-    assert.deepEqual(cover.r, played.r, `${name}: from the direction playback takes`);
+    const cover = (await compile()).page('prep_rear');
+    assert.equal(cover.page.tile, true, name);
+    assert.deepEqual(cover.view(true), { r: cover.view()?.r, z: 0.65 }, `${name}: at its own zoom, from the direction playback takes`);
   }
 });
 // Independent displayed heads on the enclosure fixture's hinge occurrences and insertion routes.
 interface HingeCameraFixture { join: Join; title: string; heads: string[]; teaching: Teaching }
-interface CameraRow extends Record<string, unknown> { key: string; focus?: string[]; views?: Record<string, { r: number[]; z: number }>; continues?: boolean }
-interface CameraTimeline extends Record<string, unknown> { segments: { stepKey: string; focusEffective?: string[] }[] }
-interface CameraDoc { seq: { steps: CameraRow[]; stageTimelines: Record<string, CameraTimeline> } }
 function hingeCameraFixture(id: string, face: GizmoFace, parts: string[][], directions: Omit<How, 'kind'>[], title: string, heads: string[]): HingeCameraFixture {
   return {
     join: { id, verb: 'join', chapter: 'Prepare the printed parts', base: { part: { occ: must(parts[0], 'hinge bases') } },
@@ -559,7 +465,7 @@ for (const [name, ids, view, siblingZoom] of [
   ['B flap', ['v2_knuckle_b_flap'], 'GROUND(FRONT):FRONT+LEFT+TOP tip-up', false],
   ['B flap with a sibling zoom', ['v2_knuckle_b_flap'], 'GROUND(FRONT):FRONT+LEFT+TOP tip-up', true],
   ['C wall', ['v2_knuckle_c_wall', 'v2_knuckle_c_flap'], 'GROUND(RIGHT):FRONT+RIGHT+BOTTOM tip-down', false],
-] as const) test(`${name}: a later-head camera keeps every unedited native row and segment`, async () => {
+] as const) test(`${name}: a later-head camera changes only where the camera stands`, async () => {
   scenario(`local-head-${name}`);
   const fixtures = hingeCameras.filter(f => (ids as readonly string[]).includes(f.join.id));
   const staged = await write({ op: 'batch', ops: fixtures.flatMap(f => [
@@ -569,11 +475,6 @@ for (const [name, ids, view, siblingZoom] of [
   ]) });
   assert.equal(staged.ok, true, why(staged));
   await install('Prepare the printed parts', ...ids);
-  const compile = async (): Promise<CameraDoc> => {
-    const result: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-    assert.equal(result.ok, true, why(result));
-    return JSON.parse(fs.readFileSync(String(result.sequence), 'utf8')) as CameraDoc;
-  };
   const sibling = siblingZoom ? { 2: { zoom: 0.8, reason: 'Keep the separately authored pivot pin zoom' } } : {};
   if (siblingZoom) {
     const prior = await write({ op: 'set-camera', id: ids[0], camera: { heads: sibling } });
@@ -585,49 +486,19 @@ for (const [name, ids, view, siblingZoom] of [
     } } } });
     assert.equal(prior.ok, true, why(prior));
   }
-  const before = await compile();
-  const { resolveStepFocus, resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
-  const fixture = must(fixtures[0], 'hinge fixture'), id = ids[0], key = `js_${id}_b2`;
-  const focus = must(fixture.join.inputs, 'hinge inputs').slice(1, 3).map(input => ({ part: must(input.part, 'nut selector') }));
+  const before = (await compile()).pages, fixture = must(fixtures[0], 'hinge fixture'), id = ids[0], key = `js_${id}_b2`;
+  const focus = must(fixture.join.inputs, 'hinge inputs').slice(1, 3).map(input => ({ part: must(input.part, 'nut selector') })), nuts = new Set(focus.flatMap(r => must(r.part.occ, 'nuts').map(occ => `occ|${occ}`)));
+  // Everything a page says but where the camera stands: the aim and the direction may carry on into the pages after it.
+  const rest = ({ page }: BuildPage): unknown => { const { view: _view, focus: _own, keyed: _keyed, cover: _cover, ...kept } = page; return kept; };
   for (const camera of [{ view, zoom: 1, focus }, { focus }, { zoom: 0.65 }, { view }]) {
-    const changed = await write({ op: 'set-camera', id, camera: { heads: { ...sibling, 1: {
-      ...camera, reason: 'Show both nut entry mouths without changing the other hinge operations',
-    } } } });
+    const changed = await write({ op: 'set-camera', id, camera: { heads: { ...sibling, 1: { ...camera, reason: 'Show both nut entry mouths without changing the other hinge operations' } } } });
     assert.equal(changed.ok, true, why(changed));
-    const after = await compile();
-    const row = must(after.seq.steps.find(s => s.key === key), 'the nut head is displayed');
-    if ('view' in camera) {
-      const shownView = must(row.views?.['0'], 'the nut view');
-      assert.deepEqual(shownView.r, g.gizmoView(view));
-      if (typeof camera.zoom === 'number') assert.equal(shownView.z, camera.zoom, 'the authored zoom, as written');
-    } else if ('zoom' in camera) {
-      // A zoom without a view: the direction carried on, at its own zoom.
-      const carried = resolveStepViewDetails(after.seq.steps, after.seq.steps.indexOf(row) - 1, '0')?.view as { r: number[] } | undefined;
-      assert.deepEqual([row.views?.['0']?.r, row.views?.['0']?.z], [carried?.r, camera.zoom]);
-    } else assert.equal(row.views, undefined, 'a head camera without a view or zoom carries on the camera before it');
-    if ('focus' in camera) assert.deepEqual(new Set(row.focus), new Set(focus.flatMap(r => must(r.part.occ, 'nut occurrences').map(occ => `occ|${occ}`))));
-    for (const prior of before.seq.steps) {
-      const next = must(after.seq.steps.find(s => s.key === prior.key), 'retained row');
-      if (prior.key === key) {
-        const { views: _a, focus: _b, ...kept } = prior;
-        const { views: _c, focus: _d, ...current } = next;
-        assert.deepEqual(current, kept, `${name}: only the requested camera fields change`);
-      } else {
-        // A row writing a zoom without a view plays it from the direction it carries on: only that direction may change.
-        const { views: was, ...kept } = prior, { views: now, ...current } = next;
-        assert.deepEqual(current, kept, `${name}: protected row ${prior.key}`);
-        if (JSON.stringify(now) !== JSON.stringify(was)) {
-          const carried = resolveStepViewDetails(after.seq.steps, after.seq.steps.indexOf(next) - 1, '0')?.view as { r: number[] } | undefined;
-          assert.deepEqual([now?.['0']?.r, now?.['0']?.z], [carried?.r, was?.['0']?.z], `${name}: ${prior.key} keeps its zoom, from the direction it carries on`);
-        }
-      }
-    }
-    for (const [stage, timeline] of Object.entries(before.seq.stageTimelines)) {
-      // Only the aims change: the head's own, and those of the steps after it in its stage that carry it on.
-      const expected = structuredClone(timeline);
-      for (const segment of expected.segments) segment.focusEffective = resolveStepFocus(after.seq.steps, after.seq.steps.findIndex(s => s.key === segment.stepKey));
-      assert.deepEqual(after.seq.stageTimelines[stage], expected, `${name}: physical payload and the effective aims`);
-    }
+    const { pages } = await compile(), at = pages.findIndex(page => page.id === key), nut = must(pages[at], 'the nut head is displayed'), carried = must(pages[at - 1], 'the page before it').view();
+    assert.deepEqual(nut.view(), { r: 'view' in camera ? g.gizmoView(view) : carried?.r, ...('zoom' in camera && camera.zoom !== 1 ? { z: camera.zoom } : {}) });
+    if ('focus' in camera) assert.deepEqual(nut.focus(), nuts);
+    assert.deepEqual(pages.map(rest), before.map(rest), 'nothing else on any page changes');
+    assert.deepEqual(pages.slice(0, at).map(page => page.view()), before.slice(0, at).map(page => page.view()), 'the pages before it keep their camera');
+    for (const [i, page] of pages.entries()) if (i > at && (before[i]?.view()?.z ?? 1) !== 1) assert.equal(page.view()?.z, before[i]?.view()?.z, `${page.id} keeps the zoom written for it`);
   }
 });
 
@@ -646,37 +517,15 @@ test('a later-head camera still belongs to all its continuous physical legs', as
   ] });
   assert.equal(staged.ok, true, why(staged));
   await install('Prepare the printed parts', fixture.join.id);
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure' });
-  assert.equal(compiled.ok, true, why(compiled));
-  const steps = (JSON.parse(fs.readFileSync(String(compiled.sequence), 'utf8')) as CameraDoc).seq.steps;
-  const { resolveStepViewDetails } = await import('../../server/sequence/view-link.ts');
-  const followers = steps.map((s, i) => ({ s, i })).filter(({ s }) => s.continues);
-  assert.ok(followers.length, 'the nut paths have continuous legs');
-  for (const { i } of followers) {
-    // A leg keeps its head's view: it writes no camera of its own.
-    const resolved = resolveStepViewDetails(steps, i, '0')?.view as { r: number[] };
-    assert.deepEqual(resolved.r, g.gizmoView(view));
-  }
+  const legs = (await compile()).pages.filter(page => page.follows);
+  assert.ok(legs.length, 'the nut paths have continuous legs');
+  for (const leg of legs) assert.deepEqual(leg.view()?.r, g.gizmoView(view));
 });
 
-test('each head of a linked join links to the source join head of the same order', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  const head = (key: string, join: string, camera?: Json): Entry => ({ step: { key, stageId: 'bench' }, join: { id: join }, follower: false, camera, face: undefined });
-  const view = { view: 'FRONT+RIGHT+TOP', zoom: 1 }, link = { orientationLink: { join: 'a', transform: 'identity' } };
-  const entries = [head('js_a', 'a', view), head('js_a_b2', 'a', view), head('js_c', 'c', link), head('js_c_b2', 'c', link), head('js_c_b3', 'c', link)];
-  assert.deepEqual(applyStepViews(entries as never), []);
-  assert.deepEqual(entries.slice(2).map(e => (e.step.orientationLink as { stepKey?: string } | undefined)?.stepKey), ['js_a', 'js_a_b2', undefined], 'the third head has no counterpart: the source has two');
-  const third = must(entries[4], 'third head').step;
-  assert.deepEqual((third.views as Record<string, { r: number[] }>)['0']?.r, g.gizmoView('FRONT+RIGHT+TOP'), 'it keeps the first source head direction as a view of its own');
-});
-
-test('a join linked across chapters pairs its heads with the source heads of the same order', async () => {
-  const { applyStepViews } = await import('../../server/joins/views.ts');
-  // The rear right motor plate mirrors the rear left one, each corner its own chapter.
-  const head = (key: string, join: string, stageId: string, camera?: Json): Entry => ({ step: { key, stageId }, join: { id: join }, follower: false, camera, face: undefined });
-  const view = { view: 'FRONT+RIGHT+TOP', zoom: 1 }, link = { orientationLink: { join: 'rl', transform: 'mirror-yz' } };
-  const entries = [head('js_rl', 'rl', 'left', view), head('js_rl_b2', 'rl', 'left', view), head('js_rl_b3', 'rl', 'left', view),
-    head('js_rr', 'rr', 'right', link), head('js_rr_b2', 'rr', 'right', link), head('js_rr_b3', 'rr', 'right', link)];
-  assert.deepEqual(applyStepViews(entries as never), []);
-  assert.deepEqual(entries.slice(3).map(e => (e.step.orientationLink as { stepKey?: string } | undefined)?.stepKey), ['js_rl', 'js_rl_b2', 'js_rl_b3']);
+// The rear right motor plate may mirror the rear left one, each corner its own chapter.
+for (const stage of ['left', 'right']) test(`each head of a linked join takes the view of the source head of the same order${stage === 'left' ? '' : ', across chapters too'}`, () => {
+  const views = ['FRONT+RIGHT+TOP', 'BACK+RIGHT+TOP'] as const, head = (id: string, join: string, own: string, camera: Json): ViewRow => row(id, camera, undefined, { join: { id: join }, stage: own });
+  const { looks, problems } = rowLooks([...views.map((view, i) => head(`a_b${i + 1}`, 'a', 'left', { view })), ...[1, 2, 3].map(i => head(`c_b${i}`, 'c', stage, link('a')))]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(looks.slice(2).map(look => [look.from.direction.step, look.view?.r]), [['a_b1', g.gizmoView(views[0])], ['a_b2', g.gizmoView(views[1])], ['a_b1', g.gizmoView(views[0])]], 'the third head has no counterpart: it takes the first');
 });

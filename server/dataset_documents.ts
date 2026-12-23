@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BUILDER_FILES, PRIVATE_DIR, builderFile, declares, projectAddress, projectFileRel, projectFolderRel, projectSource, projectsRegistry, projectsRoots, sourceFile, type ProjectFileKind } from './project_files.ts';
+import { BUILDER_FILES, PRIVATE_DIR, builderFile, projectAddress, projectFileRel, projectFolderRel, projectSource, projectsRegistry, projectsRoots, sourceFile, type ProjectFileKind } from './project_files.ts';
 
 export const LOCAL_REGISTRY_NAME = path.posix.basename(BUILDER_FILES.localRegistry);
 export const LOCAL_REGISTRY_ENV = 'MONOLITH_STUDIO_LOCAL_REGISTRY';
@@ -129,18 +129,6 @@ export function resolveContainedDatasetPath(root: string, rel: string, options: 
   const inPrivate = insideRoot(named, privateRoot, options.strict) && insideRoot(realNamed, realPathOrNearest(privateRoot), options.strict);
   if (!insideRoot(named, resolvedRoot, options.strict) || (!insideRoot(realNamed, realRoot, options.strict) && !inPrivate)) throw new DatasetPathError(`registry path escapes Builder root: ${rel}`);
   return named;
-}
-
-export function safeDatasetFile(root: string, dataset: string, kind: ProjectFileKind, options: { declaredOnly?: boolean } = {}): string | null {
-  if (!dataset) return null;
-  try {
-    const row = datasetRow(root, dataset);
-    if (!row || (options.declaredOnly && !declares(row, kind))) return null;
-    const rel = projectFileRel(dataset, row, kind);
-    if (rel.includes('\\') && rel.split(/[\\/]/).includes('..')) return null;
-    const target = resolveContainedDatasetPath(root, rel, { strict: true });
-    return fs.existsSync(target) && fs.statSync(target).isFile() ? target : null;
-  } catch { return null; }
 }
 
 export function projectFolder(root: string, project: string): string {

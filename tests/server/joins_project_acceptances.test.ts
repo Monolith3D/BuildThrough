@@ -67,7 +67,7 @@ interface Checked extends Answer {
   families: { family: string; accepted?: number; collision: number }[]
   results: { status: string; arrivals: { status: string; findings: { blockerPart: string; accepted?: Said }[] }[] }[]
 }
-interface Gated extends Answer { gate: { accepted: { code: string; identity: string; severity: string; accepted: Said }[] } }
+interface Gated extends Answer { physical: { accepted: number; first: { identity: string }[] } }
 const engine = memoryEngine(catalog);
 const ask = <T extends Answer>(req: Json): Promise<T> => withGeometryEngine(engine, () => handle({ dataset: 'enclosure', ...req } as never)) as unknown as Promise<T>;
 const write = (req: Json): Promise<Written> => ask<Written>({ expectedRev: readGraph('enclosure').rev, reason: 'Record what was decided about tape contact.', ...req });
@@ -130,10 +130,8 @@ test('a covered contact reads accepted with the project-wide reason, and another
   assert.ok(rows.length > 0 && checked.results.every(r => r.status === 'collision'));
   for (const f of rows) assert.deepEqual(f.accepted, /^bond_tape_/.test(f.blockerPart) ? wide : undefined, f.blockerPart);
   assert.deepEqual(checked.summary.acceptedProjectWide, { findings: rows.filter(f => f.accepted).length, joins: 0 });
-  // The gate reads it as it reads an acceptance on a join: information, with the project-wide acceptance named.
-  const gated = (await ask<Gated>({ op: 'gate', limit: 1000 })).gate.accepted.filter(f => f.code === 'MOTION_COLLISION');
-  assert.deepEqual(new Set(gated.map(f => f.identity)), new Set(before.tape.map(f => f.identity)));
-  assert.ok(gated.every(f => f.severity === 'info' && f.accepted.projectWide?.name === 'tape' && f.accepted.reason === tape.reason));
+  const { physical } = await ask<Gated>({ op: 'gate', limit: 1000 });
+  assert.deepEqual([physical.accepted, new Set(physical.first.map(f => f.identity))], [before.tape.length, new Set(before.frame.map(f => f.identity))], 'only what nobody accepted holds the guide');
 });
 
 test('acceptances on the join keep working beside a project-wide one', async () => {

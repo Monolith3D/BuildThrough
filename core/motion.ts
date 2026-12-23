@@ -142,7 +142,7 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
     parts.set(key, { slot: 0, start, ms, stagger: 0, offset: 0, begin: start, end: start + ms, screw: false, queue: null });
     span = Math.max(span, start + ms);
   }
-  return { span: Math.max(1, span), parts, entrance: page.first && !page.guide.moves(page) && !page.marks.some(mark => mark.faces.length) && page.shows.length > 0 };
+  return { span: Math.max(1, span), parts, entrance: page.first && !page.moving.length && !page.marks.some(mark => mark.faces.length) && page.shows.length > 0 };
 }
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;

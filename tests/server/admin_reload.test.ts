@@ -51,7 +51,7 @@ test('a reload swaps the app, carries its state and says serve.ts did not reload
   assert.ok(report.ok, JSON.stringify(report));
   assert.notEqual(host.app, first);
   assert.ok(report.reloaded.includes('server/studio_app.ts'));
-  assert.ok(report.reloaded.includes('server/published_guide.ts'));
+  assert.ok(report.reloaded.includes('server/guide_file.ts'));
   assert.ok(!report.reloaded.includes('serve.ts'));
   assert.deepEqual(report.failed, []);
   assert.ok(report.dataRootRebound);

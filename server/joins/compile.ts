@@ -1,2188 +1,570 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildOverrideToken } from '../../core/build-lanes.js';
-import { contextGenerator } from '../../core/project-plugins.js';
+import { type DrawnThing, GUIDE_FORMAT, type Guide, type GuideCart, type GuideCopy, type GuidePage, type PageLay, type PageMove, type PageSet } from '../../core/guide.ts';
 import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
+import { readList } from '../../core/guide-lists.ts';
+import { contextGenerator } from '../../core/project-plugins.js';
+import { descriptorFields } from '../../core/smart-descriptor.js';
 import '../builder_contexts.ts';
-import { at as elemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
-import { segmentDurationMs } from '../sequence/stage-timeline.ts';
-import { SEQUENCE_FORMAT } from '../sequence/validate.ts';
-import { effectiveView } from './camera_check.ts';
-import { cleanDisplayName, displayCase, singularName } from './copy.ts';
+import { continuationProblems, foldedHeadProblems, focusProblems, unknownHeadProblems, uncheckedPlayback } from './compile_lint.ts';
+import { singularName } from './copy.ts';
+import { PartBook, inOneOrder, type FoldedBuild } from './fold.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
-import { type CopyGrid, type CopyLayout, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, narrationCopyRecord, stepAdmission } from './guide.ts';
-import { type Graph, type Join, type Problem, type Ref, type Teaching, STACK_SPREAD_MM, benchInspection, borrowsScene, cameraOf, cameraOwnsView, continuationOwner, dimensionValues, literalOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
-import { type Beat, type Operation, type Phase, type StepRowLayout, copyTrains, copyTrainsAgreement, operationSignature, stackKeyOf, stepRowLayout, unitThreadHinge } from './operations.ts';
-import { BitBuilder, occTable, PartSet, sharingParts } from './part_set.ts';
-import { type ConfigSpace, BUILDER_ROOT, familyLabel, hardwareOf, modelsAt, sampleHasOccurrence } from './project.ts';
+import { type CopyPattern, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes } from './guide.ts';
+import { type Join, type Problem, type Ref, type ResolvedCamera, benchInspection, borrowsScene, cameraOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
+import { authoredTitle, branchLabel, neutralLabel, sizeNeutralNames, configurationWords } from './names.ts';
+import { type Beat, copyTrains, copyTrainsAgreement, stepRowLayout } from './operations.ts';
+import { BEAT_MS, BuildPages, factsOf, type Lay, type Leg, type PlayedPage, type TeachingFacts } from './pages.ts';
+import { BitBuilder, type PartSet, occTable, sharingParts } from './part_set.ts';
+import { BUILDER_ROOT, familyLabel, hardwareOf } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
-import { Snapshot } from './timeline.ts';
-import { addTo, into, isStandIn, memoWeak, occName, occurrenceTarget as key, pushTo, realOf, smartDescriptor, smartDescriptors, smartTarget } from './util.ts';
-import { type Vec3, invertRigid, isZero, len, roundVec, sub, transformPoint } from './vec.ts';
-import { type ViewEntry, applyStepViews, linkProblem } from './views.ts';
-import { type FrameRotation, HALF_TURN_RAD, IDENTITY, applyWorkingFrameTracks, nonIdentityRotations, sameRotation } from './working.ts';
-export { beatsOf } from './operations.ts';
-const { focusOrigin, focusReplacements, resolveStepFocus } = await import('../sequence/view-link.ts');
+import { type Sizes, SizedPages } from './sizes.ts';
+import { addTo, into, isStandIn, occName, occurrenceTarget, realOf, smartDescriptor, smartDescriptors, smartTarget, standInPatternId } from './util.ts';
+import { type RowLook, type ViewRow, coverTileProblems, linkProblem, rowLooks, type CameraSource, type CameraSources } from './views.ts';
 
-const BEAT_MS = 500;
-const BRIDGE_MS = 500;
-type Json = Record<string, unknown>;
-export interface Track {
-  id: string;
-  target: string;
-  channel: 'translation' | 'rotation';
-  startMs: number;
-  durationMs: number;
-  from: number[];
-  to: number[];
-  mid?: number[];
-  pivot?: number[];
-  pivotFrame?: { target: string; point: number[] };
-  behaviors?: Json;
-  set?: string;
-  setName?: string;
-  calloutOwner?: string;
-  xf?: string;
-  slotSet?: string;
-  slot?: number;
-  cfg?: string
-}
+const LEAD_MS = 500, COPY = 'tmpdup|', PREPARE_COLOR = '#ff2d20';
 
-const stripMagazine = (behaviors: Json | undefined): Json => Object.fromEntries(Object.entries(behaviors ?? {}).filter(([k]) => k !== 'magazine' && k !== 'manualOrder' && k !== 'participantOrder'));
-const unionFind = () => {
-  const parent = new Map<string, string>();
-  const find = (x: string): string => {
-    let r = x;
-    while (parent.get(r) !== r) r = parent.get(r) ?? r;
-    parent.set(x, r);
-    return r;
-  };
-  const unite = (a: string, b: string): void => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent.set(rb, ra);
-  };
-  return { parent, find, unite };
-};
-
-export const builderBeatMs = (): number => segmentDurationMs({});
-
-export interface CameraSlot {
-  key: string;
-  join: string;
-  stage: string;
-  follower: boolean;
-  authored: boolean;
-  protected?: true;
-  face?: GizmoFace | undefined;
-  local?: true;
-  keepsView?: true;
-  copies?: true;
-  link?: string;
-  zoom?: true;
-  focus?: true
-}
-export interface StepViewMeta {
-  key: string;
-  join: string;
-  stage: string;
-  copies: boolean;
-  cls: number;
-  head: number;
-  follower: boolean;
-  keepsView?: true;
-  face?: GizmoFace | undefined;
-  coverFocus?: true
-}
 export interface CompileResult {
-  doc: Json;
-  steps: { key: string; join: string; kind: GuideStep['kind']; stage: string; title: string; beats: number; families: string[]; samples: string[] }[]
+  guide: Guide;
+  steps: { key: string; join: string; kind: GuideStep['kind']; stage: string; title: string; beats: number; families: string[]; samples: string[] }[];
+  pages: ReadonlyMap<string, { step: string; join: string }>;
+  builds: { sample: string; pages: number[] }[];
   warnings: Problem[];
   errors: Problem[];
   untitled: Problem[];
-  cameraSlots: CameraSlot[]
-  copyLayouts: CopyLayoutEntry[];
-  copyViews: Record<string, number[]>
-  stats: { steps: number; stages: number; tracks: number; groups: number; carts: number }
-  divergentAxes?: Record<string, string[]>;
-  stepViews?: StepViewMeta[]
+  cameras: ReadonlyMap<string, CameraSources>;
+  stats: { steps: number; stages: number; moves: number; parts: number; split: number; carts: number }
 }
+interface Stage { id: string; label: string; steps: GuideStep[] }
+interface Row { id: string; step: GuideStep; row: number; stage: number; follows: boolean; page: GuidePage; look: ViewRow; focus: string[] | undefined; coverFocus: string[] | undefined; keepsView: boolean; plays: (build: number) => boolean; shows: (PartSet | undefined)[] }
 
-const quaternion = (axis: Vec3, degrees: number): number[] => {
-  const half = (degrees * Math.PI / 180) / 2, s = Math.sin(half);
-  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)].map(v => Math.round(v * 1e6) / 1e6);
-};
+const keyOf = (id: string): string => id.includes('|') ? id : occurrenceTarget(id);
+const bareOf = (key: string): string => key.startsWith('occ|') ? key.slice(4) : key;
+const byKey = (a: string, b: string): number => { const x = keyOf(a), y = keyOf(b); return x < y ? -1 : x > y ? 1 : 0; };
+const rowId = (step: string, row: number): string => row ? `${step}_b${row + 1}` : step;
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'chapter';
-const smartTargetOf = (model: Pick<GraphModel, 'project'>, join: Join): string => smartTarget(String(smartDescriptor(model.project, join.descriptor ?? '')?.kind ?? 'smart'), join.id);
-const r3 = (v: Vec3): number[] => roundVec(v, 4);
-const roundTo = (v: number): number => Math.round(v * 1e4) / 1e4 + 0;
 
-const configWordsMemo = new WeakMap<object, string[]>();
-export function configurationWords(project: { space: ConfigSpace; samples: readonly { stored: boolean; evaluation: string }[] }): string[] {
-  return memoWeak(configWordsMemo, project, () => {
-    const out = new Set(project.space.axes.flatMap(a => a.values.map(v => v.toLowerCase())));
-    for (const s of project.samples) if (s.stored) for (const kv of s.evaluation.split(',')) {
-      for (const t of (kv.includes('=') ? kv.slice(kv.indexOf('=') + 1) : '').split(/[_-]/)) if (t) out.add(t.toLowerCase());
-    }
-    return [...out];
-  });
-}
-
-export function sizeNeutralNames(space: ConfigSpace, names: Iterable<string>, words: Iterable<string> = space.axes.flatMap(a => a.values)): Map<string, string> {
-  const drop = new Set([...words].map(w => w.toLowerCase())), sizes = new Set(dimensionValues(space));
-  const isSize = (t: string): boolean => {
-    const m = /^(\d+)(mm)?$/i.exec(t);
-    return !!m && sizes.has(Number(m[1]));
-  };
-  const norm = (name: string): string => {
-    const tokens = name.split('_');
-    const kept = tokens.filter(t => !isSize(t) && !drop.has(t.toLowerCase()));
-    return kept.length && kept.length < tokens.length ? kept.join('_') : name;
-  };
-  const out = new Map<string, string>([...new Set(names)].map(n => [n, norm(n)]));
-  const bySignature = new Map<string, Set<string>>();
-  const shared = new Map<string, string>();
-  for (const v of out.values()) addTo(bySignature, v.split(/[_-]/).map(t => t.replace(/\d+/g, '#')).join('|'), v);
-  for (const group of bySignature.values()) {
-    if (group.size < 2) continue;
-    const split = [...group].map(v => v.split(/[_-]/));
-    const kept = (split[0] ?? []).filter((t, i) => split.every(tokens => tokens[i] === t));
-    if (!kept.length) continue;
-    const sep = [...group][0]?.includes('_') ? '_' : '-';
-    for (const v of group) shared.set(v, kept.join(sep));
-  }
-  for (const [n, v] of out) out.set(n, cleanDisplayName(shared.get(v) ?? v));
-  return out;
-}
-
-export const readerName = (neutral: string): string => {
-  const text = neutral.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
-  return text ? displayCase(text) : neutral;
-};
-
-export function partNamesOf(model: GraphModel): Record<string, string> {
-  const neutral = sizeNeutralNames(model.project.space, [...model.project.occ.values()].map(o => o.name), configurationWords(model.project));
-  const out: [string, string][] = [];
-  for (const [raw, n] of neutral) if (n !== raw) {
-    const text = singularName(readerName(n));
-    if (text) out.push([raw, text]);
-  }
-  return Object.fromEntries(out.sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
-}
-
-function neutralLabel(model: GraphModel, labels: Iterable<string>, read = false): string {
-  const neutral = [...new Set([...sizeNeutralNames(model.project.space, [...new Set(labels)].filter(Boolean), configurationWords(model.project)).values()])].map(n => read ? readerName(n) : n);
-  return neutral.length > 2 ? `${neutral.slice(0, 2).join(', ')} and more` : neutral.join(' and ');
-}
-
-const titled = (title: string | undefined, missing: string): { title: string; missing?: string } => title ? { title } : { title: '', missing };
-function authoredTitle(graph: Graph, step: GuideStep, head: number): { title: string; missing?: string } {
-  const own = presentationOf(graph, step.join);
-  if (step.kind === 'copies') return titled(own.copies, 'copies');
-  if (head > 0) return titled(own.heads?.[head - 1], `heads[${head - 1}]`);
-  if (step.cls > 0) return titled(own.classes?.[step.cls - 1], `classes[${step.cls - 1}]`);
-  return titled(own.title, 'title');
-}
-
-export function branchLabel(model: GraphModel | undefined, id: string, graph?: Graph, samples = model?.samples): string {
-  return (model && samples ? neutralLabel(model, samples.map(s => s.nodes.get(id)?.label ?? '')) : '') || graph?.joins.find(j => j.id === id)?.name || id;
-}
-
-export function compileGraph(model: GraphModel, opts: { beatMs?: number; headCameras?: false; familyAlone?: true; layoutCopies?: false; copyViews?: Readonly<Record<string, readonly number[]>> } = {}): CompileResult {
-  return sharingParts(() => compileGraphInner(model, opts), occTable(model.project));
-}
-
-const ZERO3: Vec3 = [0, 0, 0], NOOP = (): void => {};
-const EMPTY_STR_SET: ReadonlySet<string> = new Set();
-const EMPTY_OBJ_MAP: ReadonlyMap<string, unknown> = new Map();
-const EMPTY_COPY_TRAINS = new Map<string, { stacks: string[]; pieces: string[] }>();
-const trackKey = (t: Track): string =>
-  `${t.id}\0${t.target}\0${t.channel}\0${t.startMs}\0${t.durationMs}\0${t.from.join(',')}\0${t.to.join(',')}\0${t.mid?.join(',') ?? ''}\0${t.pivot?.join(',') ?? ''}\0${t.pivotFrame ? `${t.pivotFrame.target}:${t.pivotFrame.point.join(',')}` : ''}\0${t.set ?? ''}\0${t.slotSet ?? ''}\0${t.setName === undefined ? '\x01' : t.setName}\0${t.calloutOwner ?? ''}\0${t.xf ?? ''}\0${t.slot ?? ''}\0${t.behaviors ? JSON.stringify(t.behaviors) : ''}`;
-interface TrackEntry { track: Track; samples: SampleModel[] }
-interface BeatTrackGroup {
-  byKey: Map<string, TrackEntry>;
-  byCfgSig: Map<string, { entries: TrackEntry[]; samples: SampleModel[] }>;
-  rotated: Set<string>
-}
-interface ShownEntry {
-  parts: ReadonlySet<string>;
-  standIns?: readonly string[] | undefined;
-  extras?: readonly string[] | undefined
-}
-interface CachedBeat {
-  entries: TrackEntry[];
-  cfgSig: { entries: TrackEntry[]; samples: SampleModel[] } | null;
-  offsets: [string, Vec3][];
-  movers: ReadonlySet<string>;
-  timeline: string[]
-}
-type OrderKey = readonly [number, number, number, number];
-const cmpOrder = (a: OrderKey | undefined, b: OrderKey | undefined): number => !a || !b ? 0 : a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3];
-const sortMapByOrder = <V>(map: Map<string, V>, order: ReadonlyMap<string, OrderKey> | undefined): void => {
-  if (!order || map.size < 2) return;
-  const sorted = [...map.entries()].sort(([ka], [kb]) => cmpOrder(order.get(ka), order.get(kb)));
-  map.clear();
-  for (const [k, v] of sorted) map.set(k, v);
-};
-const forEachAdded = (before: ReadonlySet<string>, after: ReadonlySet<string>, onAdded: (part: string) => void): void => {
-  if (before === after || after.size === 0) return;
-  if (before instanceof PartSet && after instanceof PartSet) {
-    before.forEachDiff(after, NOOP, onAdded);
-    return;
-  }
-  for (const p of after) if (!before.has(p)) onAdded(p);
-};
-const internNum = (map: Map<string, number>, s: string): number => into(map, s, () => map.size + 1);
-const rotIdMemo = new WeakMap<FrameRotation, number>(), rotStrIds = new Map<string, number>();
-const rotSigOf = (r: FrameRotation): number => memoWeak(rotIdMemo, r, () => internNum(rotStrIds, `${r.matrix.map(row => row.join(',')).join(';')}|${r.pivot.join(',')}|${r.part}|${r.local.join(',')}`));
-const seatWorldMemo = new WeakMap<object, number>(), seatStrIds = new Map<string, number>();
-const seatWorldOf = (seat: { world: readonly (readonly number[])[] } | undefined): number => seat ? memoWeak(seatWorldMemo, seat, () => internNum(seatStrIds, seat.world.map(row => row.join(',')).join(';'))) : 0;
-
-function compileGraphInner(model: GraphModel, opts: { beatMs?: number; headCameras?: false; familyAlone?: true; layoutCopies?: false; copyViews?: Readonly<Record<string, readonly number[]>> }): CompileResult {
-  const graph = model.graph;
-  const beatMs = opts.beatMs ?? BEAT_MS;
-  const hardware = hardwareOf(model.project);
-  const warnings: Problem[] = [];
-  const samples = model.samples.filter(m => m.sample.stored);
-  const scenes = guideScenes(model);
-  const toolSources = new Map([...scenes.members.values()].flatMap(member => member.kind === 'copy' && !member.pattern ? [[member.target, member.source] as const] : []));
-  const byId = new Map(graph.joins.map(j => [j.id, j]));
-  const stepByStepKey = new Map(model.steps.map(st => [st.key, st]));
-  const conditionAxes = new Set(graph.joins.flatMap(join => Object.keys(join.motion?.when ?? {})));
-  const whenJoinIds = graph.joins.filter(j => j.motion?.when).map(j => j.id);
-  const conditionParts = new Set<string>();
-  if (whenJoinIds.length) for (const sm of samples) for (const id of whenJoinIds) for (const op of sm.operations.get(id) ?? []) for (const p of op.movers) conditionParts.add(p);
-  const scopedParts = new Map([...conditionParts].map(part => [key(part), part]));
-  const divergentAxes = new Map<string, ReadonlySet<string>>();
-  const scopeToken = (sm: SampleModel, part = ''): string => {
-    const axes = divergentAxes.get(part) ?? conditionAxes;
-    return buildOverrideToken(null, model.project.space.axes.map(axis => axes.has(axis.id) ? String(sm.sample.params[axis.id] ?? '') : '').join('|'));
-  };
-  const poseKey = (part: string, sm: SampleModel): string => key(part) + (conditionParts.has(part) || divergentAxes.has(part) ? '#' + scopeToken(sm, part) : '');
-  const chapterLabel = (id: string): string => model.chapterOf.get(id) ?? branchLabel(model, model.chainStart.get(id) ?? id, undefined, samples);
-  const stages: { id: string; label: string; steps: GuideStep[] }[] = [];
-  const usedStageIds = new Set<string>();
+function guideStages(model: GraphModel, samples: readonly SampleModel[]): Stage[] {
+  const stages: Stage[] = [], ids = new Set<string>(), labels = new Map<string, number>();
   for (const step of model.steps) {
-    const last = stages[stages.length - 1];
-    if (last && last.steps[0]?.stage === step.stage) {
-      last.steps.push(step);
-      continue;
-    }
-    const label = chapterLabel(step.join);
-    let id = 'stage_' + slug(label), n = 2;
-    while (usedStageIds.has(id)) id = `stage_${slug(label)}_${n++}`;
-    usedStageIds.add(id);
-    stages.push({ id, label, steps: [step] });
+    const last = stages.at(-1);
+    if (last && last.steps[0]?.stage === step.stage) { last.steps.push(step); continue; }
+    const label = model.chapterOf.get(step.join) ?? branchLabel(model, model.chainStart.get(step.join) ?? step.join, undefined, [...samples]), base = `stage_${slug(label)}`, times = (labels.get(label) ?? 0) + 1;
+    let id = base;
+    for (let n = 2; ids.has(id); n++) id = `${base}_${n}`;
+    ids.add(id);
+    labels.set(label, times);
+    stages.push({ id, label: times > 1 ? `${label} (${times})` : label, steps: [step] });
   }
-  const labelCount = new Map<string, number>();
-  for (const stage of stages) {
-    const n = (labelCount.get(stage.label) ?? 0) + 1;
-    labelCount.set(stage.label, n);
-    if (n > 1) stage.label = `${stage.label} (${n})`;
+  return stages;
+}
+
+export const compileGraph = (model: GraphModel, sizes: Sizes | null = null): CompileResult => sharingParts(() => new Compiler(model, sizes).run(), occTable(model.project));
+
+class Compiler {
+  readonly model: GraphModel;
+  readonly sizes: Sizes | null;
+  readonly table;
+  readonly samples: SampleModel[];
+  readonly scenes;
+  readonly byId: Map<string, Join>;
+  readonly stages: Stage[];
+  readonly drawn = new Map<string, { thing: DrawnThing; sets?: string; from?: string }>();
+  readonly tools: ReadonlySet<string>;
+  readonly patterns: CopyPattern[][];
+  readonly book: PartBook;
+  readonly builds: (BuildPages | SizedPages)[];
+  readonly errors: Problem[] = [];
+  readonly warnings: Problem[] = [];
+  readonly untitled: Problem[] = [];
+  readonly rows: Row[] = [];
+  readonly copies: { copy: GuideCopy; stage: number; pattern?: CopyPattern }[] = [];
+  readonly teachings = new Map<string, TeachingFacts>();
+  readonly states = new Map<string, string>();
+  readonly heads = new Map<string, Set<string>>();
+  readonly folded = new Set<string>();
+  readonly cameras = new Map<string, CameraSources>();
+  readonly everywhere = (): boolean => true;
+  readonly none: PartSet;
+  readonly faces: ReadonlyMap<string, GizmoFace>;
+
+  constructor(model: GraphModel, sizes: Sizes | null) {
+    this.model = model;
+    this.sizes = sizes;
+    this.table = occTable(model.project);
+    this.samples = model.samples.filter(sm => sm.sample.stored);
+    this.scenes = guideScenes(model);
+    this.byId = new Map(model.graph.joins.map(join => [join.id, join]));
+    this.stages = guideStages(model, this.samples);
+    this.patterns = this.stages.map(stage => [...(this.scenes.patterns.get(stage.steps[0]?.key ?? '')?.values() ?? [])]);
+    this.none = this.bits().freeze();
+    this.faces = groundFacesOf(model);
+    this.listDrawn();
+    this.tools = new Set(this.samples.flatMap(({ nodes }) => [...nodes.values()].flatMap(({ join, instances }) => join.verb === 'tool' ? instances.flatMap(unit => unit.arrivals.flatMap(({ occ }) => occ.filter(isStandIn))) : [])));
+    this.book = new PartBook(this.samples.map(sm => this.foldedBuild(sm)), this.table, keyOf, (one, other) => { this.alike(Math.min(one, other), Math.max(one, other)); });
+    this.builds = this.buildPages();
   }
 
-  const groups: Json[] = [];
-  const roleGroup: Record<string, string> = {};
-  const atomOf = new Map<string, string>();
-  const atomMembers = new Map<string, Set<string>>();
-  const addAtom = (atom: string, occIds: Iterable<string>): void => {
-    const members = into(atomMembers, atom, () => new Set<string>());
-    for (const id of occIds) if (!atomOf.has(id)) {
-      atomOf.set(id, atom);
-      members.add(id);
-    }
-  };
-  for (const sm of samples) for (const id of [...model.walk.filter(j => byId.get(j)?.verb !== 'inspect'), ...model.walk.filter(j => byId.get(j)?.verb === 'inspect')]) {
-    const node = sm.nodes.get(id);
-    if (!node?.exists) continue;
-    for (const inst of node.instances) {
-      if (inst.startParts.length) addAtom(`grp_a_${id}_base`, inst.startParts);
-      for (const a of inst.arrivals) if (a.kind !== 'unit' && !stateMove(a)) addAtom(`grp_a_${id}_${a.input}`, a.occ);
-    }
-  }
-  const nameOf = (id: string): string => (model.project.occ.get(id)?.name ?? id).replace(/(?!^)__.*$/, '');
-  for (const [atom, members] of atomMembers) if (members.size) {
-    const read = sizeNeutralNames(model.project.space, [...members].map(nameOf), configurationWords(model.project)), of = (id: string): string => read.get(nameOf(id)) ?? id;
-    const kinds = new Set(read.values()).size, named = kinds < 2 || (kinds === 2 && samples.some(sm => new Set([...members].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1));
-    groups.push({ id: atom, name: named ? neutralLabel(model, read.keys(), true) : `Group ${groups.length + 1}`, parent: null, members: [...members].sort().map(key) });
-  }
-  const omittedKeys: string[] = [];
-  if (model.project.omitted.size) {
-    for (const id of model.project.omitted) if (samples.some(sm => sm.sample.occIds.has(id) && !sm.owner.has(id))) omittedKeys.push(id);
-    omittedKeys.sort();
-  }
-  if (omittedKeys.length) groups.push({ id: 'grp_omitted_duplicates', name: 'Duplicate representations', parent: null, members: omittedKeys.map(key), cfgExclude: true });
+  bits(parts: Iterable<string> = []): BitBuilder { return new BitBuilder(parts, this.table); }
+  teaching(join: string): TeachingFacts { return into(this.teachings, join, () => factsOf(this.model, join, teachingOf(this.model.graph, join, this.byId.get(join)))); }
+  plansOf(step: string): (Beat[] | undefined)[] { return this.samples.map(sm => sm.states.get(step)?.plan); }
 
-  const tracksByStep = new Map<string, Track[]>();
-  const beatGroups = new Map<string, BeatTrackGroup>();
-  const calloutsByStep = new Map<string, Map<string, { id: string; name: string; members: Set<string> }>>();
-  const beatGroup = (beatKey: string): BeatTrackGroup => into(beatGroups, beatKey, () => ({ byKey: new Map(), byCfgSig: new Map(), rotated: new Set() }));
-  const recordTracks = (beatKey: string, sm: SampleModel, own: Track[]): { entries: TrackEntry[]; cfgSig: { entries: TrackEntry[]; samples: SampleModel[] } | null } => {
-    if (!own.length) return { entries: [], cfgSig: null };
-    const group = beatGroup(beatKey);
-    const entries: TrackEntry[] = [], keys: string[] = [];
-    for (const t of own) {
-      if (t.channel === 'rotation') group.rotated.add(t.target);
-      const k = trackKey(t);
-      keys.push(k);
-      let entry = group.byKey.get(k);
-      if (entry) entry.samples.push(sm); else group.byKey.set(k, entry = { track: t, samples: [sm] });
-      entries.push(entry);
+  private listDrawn(): void {
+    const { model, scenes } = this;
+    const add = (thing: Omit<DrawnThing, 'initialState'>, state: string, more: { sets?: string; from?: string } = {}): void => { this.drawn.set(thing.key, { thing: { ...thing, initialState: state }, ...more }); };
+    for (const join of model.graph.joins) if (join.verb === 'smart') {
+      const own = smartDescriptor(model.project, join.descriptor ?? ''), kind = String(own?.kind ?? 'smart'), key = smartTarget(kind, join.id);
+      this.states.set(join.id, join.initial ?? '');
+      if (scenes.smart.has(key)) add({ key, id: join.id, kind, descriptor: join.descriptor ?? '', ...(own?.role === 'narration' ? { role: 'narration' } : {}) }, join.initial ?? '', { sets: join.id });
     }
-    const cfgSig = into(group.byCfgSig, keys.join('\x02'), () => ({ entries, samples: [] }));
-    cfgSig.samples.push(sm);
-    return { entries, cfgSig };
-  };
-  const hideByStep = new Map<string, Set<string>>();
-  const revealByStep = new Map<string, Set<string>>();
-  const subjectByStep = new Map<string, Set<string>>();
-  const shownByStep = new Map<string, Map<SampleModel, ShownEntry>>();
-  const beatsOfStep = new Map<string, number>();
-  const jumps: Problem[] = [];
-  const misordered: Problem[] = [];
-  const beatShape = new Map<string, { continues: boolean }>();
-  const plannedRows = new Map<string, Map<SampleModel, { movers: ReadonlySet<string>; continues: boolean }>>();
-  const stageEntry = new Map<string, { visible: Set<string>; pose: Map<string, Vec3> }>();
-  const silentReveals = new Map<string, Map<string, Vec3>>();
-  const stageEntryBits = new Map<string, BitBuilder>();
-  const stageEntryExtras = new Map<string, Set<string>>();
-  const stageSeededBits = new Map<string, BitBuilder>();
-  const stageEntryStarts = new Map<string, Map<SampleModel, ReadonlySet<string>>>();
-  const stageHasNonZero = new Map<string, Set<string>>();
-  const stageSilentOrder = new Map<string, Map<string, OrderKey>>();
-  const stageEntryOrder = new Map<string, Map<string, OrderKey>>();
-  const table = occTable(model.project);
-  const stageSeededOf = (stageId: string): BitBuilder => into(stageSeededBits, stageId, () => new BitBuilder(undefined, table));
-  const recordOrder = (map: Map<string, Map<string, OrderKey>>, stageId: string, pk: string, order: OrderKey): void => {
-    const m = into(map, stageId, () => new Map());
-    if (!m.has(pk)) m.set(pk, order);
-  };
-  const appearing = new Map<string, Map<string, string>>();
-  const stepSamples = stepAdmission(model);
-  const motion = new Map<string, Map<SampleModel, string[]>>();
-  let trackCount = 0;
-
-  const patternsByStage = scenes.patterns;
-  const setsByStep = scenes.sets;
-  const faces = groundFacesOf(model);
-  const physicalRests = restFaces(graph, model.chapterOf);
-  const firstPoses = new Map<string, Map<string, Map<SampleModel, Vec3>>>();
-  const entryPoses = new Map<string, Map<string, Map<SampleModel, Vec3>>>();
-  const partOfPose = new Map<string, string>();
-  const seedInitial = (sm: SampleModel, stage: string, part: string, pose: Vec3, order: OrderKey, fromEntry = false): void => {
-    if (!fromEntry && stageEntryStarts.get(stage)?.get(sm)?.has(part)) return;
-    const pk = poseKey(part, sm);
-    partOfPose.set(pk, part);
-    const requirements = into(into(firstPoses, stage, () => new Map()), pk, () => new Map());
-    if (requirements.has(sm)) return;
-    requirements.set(sm, pose);
-    if (!isZero(pose, 1e-6)) addTo(stageHasNonZero, stage, part);
-    const staged = into(silentReveals, stage, () => new Map());
-    if (!staged.has(pk)) {
-      staged.set(pk, pose);
-      recordOrder(stageSilentOrder, stage, pk, order);
+    for (const step of model.steps) for (const sm of this.samples) for (const p of sm.states.get(step.key)?.active ? sm.states.get(step.key)?.context?.participants ?? [] : []) if (p.kind === 'smart' && !this.drawn.has(p.target)) {
+      add({ key: p.target, id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration' }, '', { from: p.source });
     }
-    if (!conditionParts.has(part)) stageSeededOf(stage).add(part);
-  };
-
-  const teachingByJoin = new Map<string, Teaching | undefined>(), batchIdxByJoin = new Map<string, Map<number, number>>(), stepsByJoin = new Map<string, GuideStep[]>();
-  for (const st of model.steps) {
-    if (st.kind !== 'copies') pushTo(stepsByJoin, st.join, st);
-    if (teachingByJoin.has(st.join)) continue;
-    const t = teachingOf(graph, st.join, byId.get(st.join));
-    teachingByJoin.set(st.join, t);
-    if (t?.batches.length) {
-      const m = new Map<number, number>();
-      t.batches.forEach((list, idx) => { for (const inp of list) if (!m.has(inp)) m.set(inp, idx); });
-      batchIdxByJoin.set(st.join, m);
-    }
-  }
-  const mixedByStep = new Map<string, Set<number>>();
-  const mixedBatchesOf = (stepKey: string, join: string): Set<number> => into(mixedByStep, stepKey, () => {
-    const out = new Set<number>(), batchOf = batchIdxByJoin.get(join);
-    if (!batchOf) return out;
-    for (const other of samples) for (const beat of other.states.get(stepKey)?.plan ?? []) if (!beat.slot || beat.slot.whole) for (const move of beat.moves) {
-      const batch = batchOf.get(move.input);
-      if (batch !== undefined && !out.has(batch) && !move.ops.every(o => o.movers.every(q => hardware.has(q)))) out.add(batch);
-    }
-    return out;
-  });
-  const copyTrainsMemo = new Map<Beat, Map<string, { stacks: string[]; pieces: string[] }>>(), trainsAgreed = new Map<string, boolean>(), layouts = new Map<string, StepRowLayout>();
-  const copyTrainsOf = (beat: Beat): Map<string, { stacks: string[]; pieces: string[] }> => beat.kind === 'magazine' ? into(copyTrainsMemo, beat, () => copyTrains(beat)) : EMPTY_COPY_TRAINS;
-  const trainsAgree = (stepKey: string): boolean => into(trainsAgreed, stepKey, () => copyTrainsAgreement(samples.map(sm => sm.states.get(stepKey)?.plan), copyTrainsOf));
-  const layoutOf = (stepKey: string): StepRowLayout => into(layouts, stepKey, () => stepRowLayout(samples.map(sm => sm.states.get(stepKey)?.plan), teachingByJoin.get(stepByStepKey.get(stepKey)?.join ?? '')));
-
-  const numberings = new Map<string, HeadNumbering | null>();
-  const authoredNumbering = new Map<string, boolean>();
-  const numberingOf = (stepKey: string): HeadNumbering | null => into(numberings, stepKey, () => {
-    const join = stepByStepKey.get(stepKey)?.join ?? '';
-    const playing = samples.filter(sm => sm.states.get(stepKey)?.authoredPlan);
-    if (!playing.length) return null;
-    const now = layoutOf(stepKey);
-    const before = stepRowLayout(playing.map(sm => sm.states.get(stepKey)?.authoredPlan), presentationOf(graph, join).teaching);
-    const toBefore = new Map<number, number>();
-    const continuedBefore = new Map<number, boolean>();
-    const continuedNow = new Map<number, boolean>();
-    let last = 0, rows = 0;
-    for (const sm of playing) {
-      const state = sm.states.get(stepKey) as StepState;
-      const old = state.authoredPlan ?? [];
-      const oldRows = before.rowsOf(old);
-      const newRows = now.rowsOf(state.plan);
-      old.forEach((beat, i) => {
-        const r = oldRows[i] as number;
-        last = Math.max(last, r);
-        if (r > 0 && !continuedBefore.has(r)) continuedBefore.set(r, beat.continues);
-      });
-      state.plan.forEach((beat, i) => {
-        const r = newRows[i] as number;
-        rows = Math.max(rows, r + 1);
-        if (r > 0 && !continuedNow.has(r)) continuedNow.set(r, beat.continues);
-        const first = beat.moves[0];
-        const j = first ? old.findIndex(o => o.moves.some(m => m.ops[0] === first.ops[0] && m.phase === first.phase)) : -1;
-        if (j >= 0 && !toBefore.has(r)) toBefore.set(r, oldRows[j] as number);
-      });
-    }
-    const headAt: number[] = [];
-    for (let r = 0, h = -1; r <= last; r++) headAt[r] = continuedBefore.get(r) ? h : ++h;
-    const heads = Array.from({ length: rows }, (_, r) => r).filter(r => !continuedNow.get(r));
-    const numbers = heads.map(r => toBefore.has(r) ? headAt[toBefore.get(r) as number] : undefined);
-    if (!numbers.every((n, i) => n !== undefined && (i === 0 || n > (numbers[i - 1] as number)))) return null;
-    const of = new Map(heads.map((r, i) => [r, numbers[i] as number])), shown = new Set(headAt);
-    return { of: row => of.get(row), folded: [...shown].filter(h => h > 0 && !numbers.includes(h)).sort((a, b) => a - b), authored: shown };
-  });
-  const keepsNumbering = (join: string): boolean => into(authoredNumbering, join, () => {
-    const own = presentationOf(graph, join).heads ?? [];
-    if (!own.length) return false;
-    const numbered = (stepsByJoin.get(join) ?? []).map(st => numberingOf(st.key)).filter((n): n is HeadNumbering => !!n);
-    return numbered.some(n => n.folded.length) && numbered.every(n => [...n.authored].every(h => h === 0 || !!own[h - 1]));
-  });
-
-  const contextSteps = new Map<string, { stage: string; join: string; samples: SampleModel[] }>();
-  const beatCache = new Map<string, CachedBeat>();
-  const fixtureWalk = model.walk.filter(id => {
-    const v = byId.get(id)?.verb;
-    return !v || v === 'given' || v === 'reference' || v === 'smart';
-  });
-  const toolWalk = model.walk.filter(id => byId.get(id)?.verb === 'tool');
-  const walkIndexOf = new Map(model.walk.map((id, i) => [id, i]));
-  const localRankOf = (state: StepState): Map<string, number> => {
-    const m = new Map<string, number>();
-    const add = (p: string): void => { if (!m.has(p)) m.set(p, m.size); };
-    if (state.played) {
-      for (const p of state.played.startParts) add(p);
-      for (const p of state.played.baseParts) add(p);
-    }
-    for (const a of state.arrivals) if (a.kind === 'unit') for (const p of a.occ) add(p);
-    for (const i of state.finished) for (const p of i.partsAfter) add(p);
-    return m;
-  };
-  for (let smIdx = 0; smIdx < samples.length; smIdx++) {
-    const sm = samples[smIdx] as SampleModel;
-    let previousFinish: ReadonlySet<string> = EMPTY_STR_SET;
-    let previousBench = false;
-    let nextInstalled = 0;
-    let walkCursor = -1;
-    let cursorDone = true;
-    const sighted = new BitBuilder(undefined, table);
-    const hasOffset = new BitBuilder(undefined, table);
-    const offset = new Map<string, Vec3>();
-    const held = new Map<string, { angle: number; op: Operation }>();
-    const installedRank = new Map<string, number>();
-    const fixtureRank = new Map<string, number>();
-    for (const id of fixtureWalk) for (const i of sm.nodes.get(id)?.instances ?? []) for (const p of i.startParts) if (sm.sample.occIds.has(p) && !fixtureRank.has(p)) fixtureRank.set(p, fixtureRank.size);
-    const smStandIns: string[] = [];
-    if (toolWalk.length) {
-      const seenSi = new Set<string>();
-      for (const id of toolWalk) for (const i of sm.nodes.get(id)?.instances ?? []) for (const a of i.arrivals) for (const p of a.occ) if (isStandIn(p) && !seenSi.has(p)) {
-        seenSi.add(p);
-        smStandIns.push(p);
-      }
-    }
-    let allSnapshots = true;
-    for (const map of sm.posesBefore.values()) if (!(map instanceof Snapshot)) {
-      allSnapshots = false;
-      break;
-    }
-    if (allSnapshots) for (const map of sm.posesAfter.values()) if (!(map instanceof Snapshot)) {
-      allSnapshots = false;
-      break;
-    }
-    const nonZeroPoseBits = new BitBuilder(undefined, table);
-    const interBuf = new BitBuilder(undefined, table);
-    let nonZeroPoseSet: PartSet | null = null;
-    const addIfNonZeroInit = (p: string): void => {
-      if (!isZero(sm.initialPose(p), 1e-6)) nonZeroPoseBits.add(p);
-    };
-    for (const p of sm.sample.occIds) addIfNonZeroInit(p);
-    if (sm.sample.narration) for (const p of sm.sample.narration.keys()) addIfNonZeroInit(p);
-    for (const p of sm.instanceOf.keys()) addIfNonZeroInit(p);
-    let fallbackCandidates: Set<string> | null = null;
-    if (!allSnapshots) {
-      fallbackCandidates = new Set<string>([...nonZeroPoseBits, ...conditionParts]);
-      for (const maps of [sm.posesBefore, sm.posesAfter]) for (const map of maps.values()) for (const [p, v] of map) if (!isZero(v, 1e-6)) fallbackCandidates.add(p);
-    }
-    const collectWalkTouched = (w: number, includeStart: boolean, includeOps: boolean, out: Set<string>): void => {
-      const id = model.walk[w], node = id ? sm.nodes.get(id) : undefined;
-      if (!node?.exists || !id) return;
-      if (includeStart || node.lifetime === 'step' || benchInspection(node.join)) for (const inst of node.instances) {
-        for (const p of inst.startParts) out.add(p);
-        if (node.lifetime === 'step') for (const p of inst.partsAfter) out.add(p);
-      }
-      if (includeOps) for (const op of sm.operations.get(id) ?? []) for (const p of op.movers) out.add(p);
-    };
-    const setOffset = (p: string, v: Vec3): void => {
-      hasOffset.add(p);
-      if (!isZero(v, 1e-6)) offset.set(p, v);
-      else offset.delete(p);
-    };
-    const getOffset = (p: string): Vec3 => offset.get(p) ?? ZERO3;
-    const smScenes = scenes.states.get(sm);
-    const recordPlanned = (beatKey: string, movers: ReadonlySet<string>, continues: boolean): void => {
-      const rowMap = into(plannedRows, beatKey, () => new Map());
-      const cur = rowMap.get(sm);
-      if (!cur) rowMap.set(sm, { movers, continues });
-      else {
-        const merged = new Set(cur.movers);
-        for (const p of movers) merged.add(p);
-        cur.movers = merged;
-      }
-    };
-    for (const stage of stages) {
-      let admitted = false;
-      stage.steps.forEach((step, index) => {
-        const state = sm.states.get(step.key);
-        const join = byId.get(step.join);
-        const scene = smScenes?.get(step.key);
-        if (!state || !join || !scene) return;
-        const waiting = !admitted && !state.active, entering = !admitted && state.active;
-        if (state.active) admitted = true;
-        const beforeParts = entering && index > 0 ? EMPTY_STR_SET : scene.beforeParts;
-        const beforeExtras = entering && index > 0 ? EMPTY_OBJ_MAP : scene.beforeExtras;
-        const startParts = scene.startParts;
-        const startExtras = scene.extras;
-        const previous = previousFinish;
-        const continues = index > 0 || (!state.bench && !previousBench);
-        previousFinish = state.finish;
-        previousBench = state.bench;
-        const before = sm.posesBefore.get(step.join);
-        const after = sm.posesAfter.get(step.join);
-        const poseAt = (p: string, done: boolean): Vec3 => (done ? after?.get(p) : before?.get(p)) ?? sm.initialPose(p);
-        const done = step.kind === 'copies' || !state.played;
-        const carried = index > 0 && step.kind === 'taught' && !state.played;
-        let unitMovers: Set<string> | null = null;
-        if (state.played) {
-          const classes = sm.copies?.classes.get(step.join), taughtId = classes ? classes[step.cls]?.[0] : undefined;
-          if (!classes || taughtId) for (const op of sm.operations.get(step.join) ?? []) if (op.kind === 'unit' && !op.copy && (!classes || op.instance === taughtId)) {
-            unitMovers ??= new Set();
-            for (const p of op.movers) { unitMovers.add(p); if (!previous.has(p)) setOffset(p, op.start.offset); }
-          }
-        }
-        const checkOffset = (p: string): void => {
-          if (!state.start.has(p)) return;
-          const had = hasOffset.has(p);
-          const at = previous.has(p) && had && (carried || unitMovers?.has(p)) ? (offset.get(p) ?? ZERO3) : poseAt(p, done);
-          if (continues && had && previous.has(p)) lintSceneJump(jumps, model, step, sm, p, offset.get(p) ?? ZERO3, at);
-          if (!isZero(at, 1e-6)) offset.set(p, at); else offset.delete(p);
-        };
-        const walkIdx = walkIndexOf.get(step.join) ?? -1;
-        if (allSnapshots && walkIdx >= walkCursor) {
-          const touched = new Set<string>();
-          if (walkIdx === walkCursor) {
-            if (cursorDone !== done) collectWalkTouched(walkIdx, false, true, touched);
-          }
-          else {
-            if (walkCursor >= 0 && !cursorDone) collectWalkTouched(walkCursor, false, true, touched);
-            for (let w = walkCursor + 1; w < walkIdx; w++) collectWalkTouched(w, true, true, touched);
-            collectWalkTouched(walkIdx, true, done, touched);
-          }
-          walkCursor = walkIdx;
-          cursorDone = done;
-          for (const p of touched) {
-            if (!isZero(poseAt(p, done), 1e-6)) {
-              if (!nonZeroPoseBits.has(p)) {
-                nonZeroPoseBits.add(p);
-                nonZeroPoseSet = null;
-              }
-            }
-            else if (nonZeroPoseBits.has(p)) {
-              nonZeroPoseBits.delete(p);
-              nonZeroPoseSet = null;
-            }
-          }
-          if (nonZeroPoseBits.size && state.start.size) {
-            nonZeroPoseSet ??= nonZeroPoseBits.freeze();
-            interBuf.clear().addIntersection(nonZeroPoseSet, state.start);
-            for (const p of interBuf) checkOffset(p);
-          }
-          else interBuf.clear();
-          if (offset.size) for (const p of [...offset.keys()]) if (!interBuf.has(p)) checkOffset(p);
-          if (unitMovers) for (const p of unitMovers) if (!interBuf.has(p)) checkOffset(p);
-        } else if (fallbackCandidates) {
-          const toCheck = new Set<string>(fallbackCandidates);
-          for (const p of offset.keys()) toCheck.add(p);
-          if (unitMovers) for (const p of unitMovers) toCheck.add(p);
-          for (const p of toCheck) checkOffset(p);
-        } else for (const p of state.start) checkOffset(p);
-        hasOffset.addAll(state.start);
-        let localRanks: Map<string, number> | null = null;
-        const rankOf = (p: string): number => installedRank.get(p) ?? (fixtureRank.has(p) ? 1_000_000 + (fixtureRank.get(p) as number) : 2_000_000 + ((localRanks ??= localRankOf(state)).get(p) ?? 1_000_000));
-        if (index === 0 && entering) {
-          const entry = into(stageEntry, stage.id, () => ({ visible: new Set<string>(), pose: new Map<string, Vec3>() }));
-          const seedEntryPart = (p: string): void => {
-            if (!state.start.has(p)) return;
-            const off = getOffset(p), ord: OrderKey = [smIdx, index, -1, rankOf(p)];
-            seedInitial(sm, stage.id, p, off, ord, true);
-            if (!isZero(off, 1e-6)) {
-              const pk = poseKey(p, sm);
-              if (!entry.pose.has(pk)) recordOrder(stageEntryOrder, stage.id, pk, ord);
-              entry.pose.set(pk, off);
-              into(into(entryPoses, stage.id, () => new Map()), p, () => new Map()).set(sm, off);
-            }
-          };
-          for (const p of offset.keys()) seedEntryPart(p);
-          if (conditionParts.size) for (const p of conditionParts) if (!offset.has(p)) seedEntryPart(p);
-          const seeded = stageSeededOf(stage.id);
-          const addZeroSilent = (p: string): boolean => {
-            if (conditionParts.has(p)) return false;
-            const pk = key(p);
-            partOfPose.set(pk, p);
-            const staged = into(silentReveals, stage.id, () => new Map());
-            if (!staged.has(pk)) {
-              staged.set(pk, ZERO3);
-              recordOrder(stageSilentOrder, stage.id, pk, [smIdx, index, -1, rankOf(p)]);
-            }
-            return true;
-          };
-          if (state.start instanceof PartSet && state.start.table === seeded.table) seeded.addWhere(state.start, addZeroSilent);
-          else for (const p of state.start) if (!seeded.has(p) && addZeroSilent(p)) seeded.add(p);
-          into(stageEntryStarts, stage.id, () => new Map()).set(sm, state.start);
-          into(stageEntryBits, stage.id, () => new BitBuilder(undefined, table)).addAll(scene.entryParts);
-          if (scene.entryExtras.size) {
-            const ex = into(stageEntryExtras, stage.id, () => new Set<string>());
-            for (const target of scene.entryExtras.keys()) ex.add(target);
-          }
-        }
-        if (!waiting) {
-          const hides = into(hideByStep, step.key, () => new Set<string>());
-          const reveals = into(revealByStep, step.key, () => new Set<string>());
-          if (beforeParts !== startParts) {
-            if (beforeParts instanceof PartSet && startParts instanceof PartSet) beforeParts.forEachDiff(startParts, p => hides.add(key(p)), p => reveals.add(key(p)));
-            else {
-              for (const p of beforeParts) if (!startParts.has(p)) hides.add(key(p));
-              for (const p of startParts) if (!beforeParts.has(p)) reveals.add(key(p));
-            }
-          }
-          if (beforeExtras !== startExtras) {
-            for (const target of beforeExtras.keys()) if (!startExtras.has(target)) hides.add(target);
-            for (const target of startExtras.keys()) if (!beforeExtras.has(target)) reveals.add(target);
-          }
-          if (!(index === 0 && entering)) {
-            if (entering) for (const p of state.start) seedInitial(sm, stage.id, p, getOffset(p), [smIdx, index, -1, rankOf(p)]);
-            else forEachAdded(previous, state.start, p => seedInitial(sm, stage.id, p, getOffset(p), [smIdx, index, -1, rankOf(p)]));
-          }
-        }
-        const unit = waiting ? null : state.played;
-        if (unit && !unit.id.startsWith(`${step.join}#`) && unit.baseParts.length && unit.baseParts.every(p => state.start.has(p) && !sighted.has(p))) {
-          const name = bodyName(sm, unit.id, step.join, model.walk);
-          if (name) into(appearing, step.key, () => new Map()).set(unit.id, singularName(name));
-        }
-        if (state.start !== previous) sighted.addAll(state.start);
-        if (state.finish !== state.start) sighted.addAll(state.finish);
-        for (const r of state.represented ?? []) for (const copy of r.copies) for (const p of copy) setOffset(p, after?.get(p) ?? sm.initialPose(p));
-        if (state.active) for (const member of startExtras.values()) if (member.kind === 'generated') into(contextSteps, step.key, () => ({ stage: stage.id, join: member.join, samples: [] })).samples.push(sm);
-        const beats = state.plan;
-        const updateInstalled = (): void => {
-          if (!state.bench) {
-            const addInst = (p: string): void => {
-              if (!installedRank.has(p) && sm.sample.occIds.has(realOf(p))) installedRank.set(p, nextInstalled++);
-            };
-            if (state.played) {
-              for (const p of state.played.startParts) addInst(p);
-              for (const p of state.played.baseParts) addInst(p);
-              for (const a of state.arrivals) for (const p of a.occ) addInst(p);
-            }
-            else if (state.finished.length) {
-              for (const i of state.finished) for (const p of i.partsAfter) addInst(p);
-            }
-            else if (fixtureRank.size) { for (const p of fixtureRank.keys()) if (state.start.has(p)) addInst(p); }
-            if (state.represented) for (const r of state.represented) for (const copy of r.copies) for (const p of copy) addInst(p);
-          }
-          for (const a of state.arrivals) if (a.kind === 'leave') for (const p of a.occ) installedRank.delete(p);
-        };
-        if (!beats.length) {
-          const si = smStandIns.length ? smStandIns.filter(p => startParts.has(p)).map(key) : undefined;
-          const ex = startExtras.size ? [...startExtras.keys()] : undefined;
-          into(shownByStep, step.key, () => new Map()).set(sm, { parts: startParts, ...(si?.length ? { standIns: si } : {}), ...(ex ? { extras: ex } : {}) });
-          for (const p of sm.nodes.get(step.join)?.worked?.get(state.played?.id ?? '') ?? []) if (state.start.has(p)) addTo(subjectByStep, step.key, key(p));
-          const tracks: Track[] = [];
-          applyWorkingFrameTracks(tracks, sm, step.join, beats, 0, state.start, step.key, beatMs);
-          recordTracks(step.key, sm, tracks);
-          updateInstalled();
-          return;
-        }
-        const rows = layoutOf(step.key).rowsOf(beats);
-        lintRowOrder(misordered, step, sm, rows);
-        beatsOfStep.set(step.key, Math.max(beatsOfStep.get(step.key) ?? 1, Math.max(-1, ...rows) + 1));
-        const stepPres = presentationOf(graph, step.join);
-        const labelsOf = stepPres.labels ?? {};
-        const stepTeaching = teachingByJoin.get(step.join);
-        const allowMag = stepPres.teaching?.magazine !== false;
-        const batchIdxOf = batchIdxByJoin.get(step.join);
-        const rotBefore = sm.rotationsBefore?.get(step.join);
-        const nonIdBefore = nonIdentityRotations(rotBefore);
-        let stepHasHinge = false, stepHasNonIdOpRot = false;
-        for (const bt of beats) for (const mv of bt.moves) for (const o of mv.ops) {
-          if (o.hinge) stepHasHinge = true;
-          if (o.rotations?.size && !stepHasNonIdOpRot) for (const p of o.movers) {
-            const r = o.rotations.get(p);
-            if (r && !sameRotation(r, undefined)) {
-              stepHasNonIdOpRot = true;
-              break;
-            }
-          }
-        }
-        const beatExtras = startExtras.size ? [...startExtras.values()].filter(m => m.kind !== 'occurrence').map(m => m.target) : undefined;
-        const joined = new Set<string>(), stepTurned = new Map<string, FrameRotation | undefined>();
-        beats.forEach((beat, b) => {
-          const beatKey = beatKeyOf(step.key, rows[b] as number);
-          const visible = state.beats[b] as ReadonlySet<string>;
-          const beforeBeat = b === 0 ? state.start : state.beats[b - 1] as ReadonlySet<string>;
-          if (!beat.continues) {
-            const incoming = into(revealByStep, beatKey, () => new Set<string>());
-            if (visible !== beforeBeat) {
-              const run = [beat];
-              for (let k = b + 1; beats[k]?.continues; k++) run.push(beats[k] as typeof beat);
-              let firstByPart: Map<string, { from: Beat; first: Operation }> | null = null;
-              let agree: boolean | undefined;
-              const handleAdded = (p: string, ordIdx: number): void => {
-                incoming.add(key(p));
-                if (!firstByPart) {
-                  firstByPart = new Map();
-                  for (const r of run) for (const move of r.moves) for (const op of move.ops) for (const m of op.movers) if (!firstByPart.has(m)) firstByPart.set(m, { from: r, first: op });
-                }
-                const hit = firstByPart.get(p);
-                const from = hit?.from;
-                const first = hit?.first;
-                const trained = !!first && from?.kind === 'magazine' && (agree ??= trainsAgree(step.key)) && copyTrainsOf(from).has(stackKeyOf(first));
-                const at = (from?.kind === 'magazine' && !trained ? first?.stack?.unstaged : undefined) ?? first?.start.offset ?? offset.get(p) ?? ZERO3;
-                setOffset(p, at);
-                seedInitial(sm, stage.id, p, at, [smIdx, index, b, ordIdx]);
-              };
-              let addedCount = 0;
-              const seenAdded = beat.workingSet.length > 1 ? new Set<string>() : null;
-              for (const p of beat.workingSet) if (!beforeBeat.has(p) && visible.has(p) && !seenAdded?.has(p)) {
-                seenAdded?.add(p);
-                handleAdded(p, addedCount++);
-              }
-              if (addedCount < visible.size - beforeBeat.size) forEachAdded(beforeBeat, visible, p => {
-                if (!seenAdded?.has(p)) handleAdded(p, addedCount++);
-              });
-            }
-            if (step.kind === 'copies' || (join.verb === 'inspect' && join.base && join.parts?.length && step.kind === 'taught')) {
-              const subject = into(subjectByStep, beatKey, () => new Set<string>());
-              if (state.played) {
-                for (const p of state.played.baseParts) if (visible.has(p)) subject.add(key(p));
-                for (const p of state.played.startParts) if (visible.has(p)) subject.add(key(p));
-                if (joined.size) for (const p of state.played.partsAfter) if (joined.has(p) && visible.has(p)) subject.add(key(p));
-              }
-              for (const p of beat.workingSet) if (visible.has(p)) subject.add(key(p));
-            }
-            const si = smStandIns.length ? smStandIns.filter(p => visible.has(p) || (visible.size < startParts.size && startParts.has(p))).map(key) : undefined;
-            into(shownByStep, beatKey, () => new Map()).set(sm, { parts: visible, ...(si?.length ? { standIns: si } : {}), ...(beatExtras?.length ? { extras: beatExtras } : {}) });
-          }
-          if ((rows[b] as number) > 0) into(beatShape, beatKey, () => ({ continues: beat.continues }));
-          const group = beatGroup(beatKey);
-          for (const mv of beat.moves) for (const o of mv.ops) if (o.phases[mv.phase]) for (const p of o.movers) stepTurned.set(p, o.rotations?.get(p));
-          let cacheKey: string | null = null;
-          if (held.size === 0 && !stepHasHinge && (!stepHasNonIdOpRot || beats.length === 1)) {
-            const parts: string[] = [beatKey, beat.kind, beat.slot ? `${beat.slot.batch},${beat.slot.segment},${beat.slot.phase},${beat.slot.whole ? 1 : 0}` : ''];
-            if (nonIdBefore.size) for (const [p, r] of nonIdBefore) if (visible.has(p)) parts.push(`nb:${p}:${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}:${(before?.get(p) ?? sm.initialPose(p)).join(',')}`);
-            if (group.rotated.size) for (const target of group.rotated) if (target.startsWith('occ|')) {
-              const p = target.slice(4);
-              if (!visible.has(p)) continue;
-              const r = stepTurned.has(p) ? stepTurned.get(p) : rotBefore?.get(p);
-              if (r) parts.push(`gr:${p}:${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}`);
-            }
-            for (const move of beat.moves) {
-              parts.push(`m:${move.kind}:${move.input}:${move.phase}:${move.at ?? ''}:${move.train ?? ''}`);
-              const hasUnitLike = move.ops.some(o => o.kind === 'unit' || o.kind === 'actuate' || o.kind === 'push');
-              for (const op of move.ops) {
-                const ph = op.phases[move.phase] as Phase;
-                const unitLabel = op.unit && hasUnitLike ? (bodyName(sm, op.unit, step.join, model.walk) ?? '') : '';
-                let activeRot = '';
-                if (op.rotations?.size || rotBefore?.size) {
-                  const ar: string[] = [];
-                  for (const p of op.movers) {
-                    const r = op.rotations?.get(p) ?? (stepTurned.has(p) ? stepTurned.get(p) : rotBefore?.get(p));
-                    if (r) ar.push(`${p}:${rotSigOf(r)}:${seatWorldOf(sm.sample.seat(r.part))}`);
-                  }
-                  if (ar.length) activeRot = ar.join(';');
-                }
-                parts.push(`${op.key}\x01${op.join}\x01${op.input}\x01${op.sub}\x01${op.kind}\x01${op.screw ? 1 : 0}\x01${op.returns ? 1 : 0}\x01${op.phases.length}\x01${op.frame.join(',')}\x01${unitLabel}\x01${op.movers.join(',')}\x01${op.stack ? `${op.stack.screw}|${op.stack.order.join(',')}|${op.stack.unstaged?.join(',') ?? ''}` : ''}\x01${ph.kind}|${ph.from.offset.join(',')}|${ph.to.offset.join(',')}|${ph.from.angle}|${ph.to.angle}|${ph.from.fromStart?.join(',') ?? ''}|${ph.to.fromStart?.join(',') ?? ''}|${ph.screwIn ? 1 : 0}|${ph.thread ? `${ph.thread.pitchMm},${ph.thread.travelMm}` : ''}\x01${activeRot}`);
-              }
-            }
-            cacheKey = parts.join('\x02');
-          }
-          const cached = cacheKey !== null ? beatCache.get(cacheKey) : undefined;
-          if (cached) {
-            recordPlanned(beatKey, cached.movers, beat.continues);
-            for (const [p, v] of cached.offsets) setOffset(p, v);
-            for (const entry of cached.entries) entry.samples.push(sm);
-            if (cached.cfgSig) cached.cfgSig.samples.push(sm);
-            into(motion, beatKey, () => new Map()).set(sm, cached.timeline);
-            for (const p of cached.movers) joined.add(p);
-            return;
-          }
-          const beatMovers = new Set<string>(), beatOffsets: [string, Vec3][] = [];
-          for (const move of beat.moves) for (const op of move.ops) for (const p of op.movers) {
-            beatMovers.add(p);
-            joined.add(p);
-          }
-          recordPlanned(beatKey, beatMovers, beat.continues);
-          const tracks: Track[] = [];
-          const turning = new Set<string>();
-          const trains = beat.kind === 'magazine' && trainsAgree(step.key) ? copyTrainsOf(beat) : EMPTY_COPY_TRAINS;
-          const addCallout = (kind: string, idx: number, movers: readonly string[]): void => {
-            const k = `${kind}:${idx}`, name = idx >= 0 ? labelsOf[k] : undefined;
-            if (!name) return;
-            const col = into(into(calloutsByStep, beatKey, () => new Map()), k, () => ({ id: `callout_${beatKey}_${kind}_${idx}`, name, members: new Set<string>() }));
-            for (const p of movers) col.members.add(key(p));
-          };
-          const multiTrainTiming = beat.moves.length > 1 ? new Map<number, Pick<Track, 'xf' | 'behaviors'> | null>() : null;
-          beat.moves.forEach((move, slot) => {
-            const set = `mv_${beatKey}_${slot}`;
-            const hasUnitLike = move.ops.some(o => o.kind === 'unit' || o.kind === 'actuate' || o.kind === 'push');
-            const units = hasUnitLike ? [...new Set(move.ops.map(op => op.unit).filter((u): u is string => !!u))] : [];
-            for (const op of move.ops) {
-              const batch = batchIdxOf?.get(op.input) ?? -1;
-              const concurrent = batch >= 0 ? (stepTeaching?.concurrent?.findIndex(g => g.includes(batch)) ?? -1) : -1;
-              addCallout('batch', batch, op.movers);
-              addCallout('concurrent', concurrent, op.movers);
-            }
-            const labels = [...new Set(move.ops.map(op => op.input >= 0 ? labelsOf[String(op.input)] : undefined))];
-            const unitNames = units.map(u => bodyName(sm, u, step.join, model.walk)).filter((n): n is string => !!n);
-            const setName = labels.length === 1 && labels[0] ? singularName(labels[0]) : Object.hasOwn(labelsOf, 'motion') ? singularName(labelsOf['motion'] as string) : units.length && unitNames.length === units.length ? neutralLabel(model, unitNames.map(singularName), true) : undefined;
-            let baseTiming: Pick<Track, 'xf' | 'behaviors'>;
-            const trainId = move.train ?? 0;
-            const sharedTiming = multiTrainTiming ? into(multiTrainTiming, trainId, () => {
-              const trainMoves = beat.moves.filter(m => (m.train ?? 0) === trainId);
-              if (trainMoves.length <= 1) return null;
-              const xf = move.train !== undefined ? `xf_${beatKey}_${move.train}` : `xf_${beatKey}`;
-              const loose = trainMoves.every(m => m.ops.every(o => o.kind !== 'unit' && o.movers.every(q => hardware.has(q))))
-                && ((!!beat.slot && !beat.slot.whole) || !trainMoves.some(m => {
-                  const bIdx = batchIdxOf?.get(m.input) ?? -1;
-                  return bIdx >= 0 && mixedBatchesOf(step.key, step.join).has(bIdx);
-                }));
-              return { xf, behaviors: loose && allowMag ? { magazine: true, staggerMs: beatMs, manualOrder: true } : { staggerMs: beatMs } };
-            }) : null;
-            if (sharedTiming) baseTiming = sharedTiming;
-            else {
-              baseTiming = move.train !== undefined ? { xf: `xf_${beatKey}_${move.train}` } : {};
-              if (allowMag && new Set(move.ops.flatMap(o => o.movers)).size > 1 && move.ops.every(o => o.kind !== 'unit' && o.movers.every(q => hardware.has(q)))) {
-                baseTiming.xf ??= `xf_${beatKey}_${slot}`;
-                baseTiming.behaviors = { magazine: true };
-              }
-            }
-            for (const op of move.ops) {
-              const ph = op.phases[move.phase] as Phase;
-              if (op.stack && beat.kind === 'magazine') {
-                const train = trains.get(stackKeyOf(op));
-                const id = train ? `${beatKey}_copies_${train.pieces[0] ?? ''}` : `${beatKey}_${op.input}_${op.stack.screw}`;
-                const spreadMm = train ? 0 : literalOf(byId.get(op.join)?.inputs?.[op.input]?.how.spread) ?? STACK_SPREAD_MM;
-                const behaviors: Json = { magazine: true, spreadMm, staggerMs: beatMs, manualOrder: true, participantOrder: (train ? train.pieces : op.stack.order).map(key), ...(op.screw ? { screwIn: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}) };
-                const from = r3((train ? undefined : op.stack.unstaged) ?? ph.from.offset);
-                for (const p of op.movers) {
-                  tracks.push({ id: `t_${beatKey}_${p}`, target: key(p), channel: 'translation', startMs: 0, durationMs: beatMs, from, to: r3(ph.to.offset), behaviors: { ...behaviors }, xf: `xf_${id}`, set: `mg_${id}`, ...(labelsOf[String(op.input)] ? { setName: singularName(labelsOf[String(op.input)] as string) } : {}), slot: 0 });
-                  setOffset(p, ph.to.offset);
-                  beatOffsets.push([p, ph.to.offset]);
-                }
-                continue;
-              }
-              const inputName = op.input >= 0 && labelsOf[String(op.input)] ? singularName(labelsOf[String(op.input)] as string) : setName;
-              const heldSet = /\|held\d*$/.test(op.key);
-              const own = { set: heldSet ? `${set}_${op.key.slice(op.key.lastIndexOf('|') + 1)}` : set, ...(heldSet ? { slotSet: set } : {}), ...(!heldSet && inputName !== undefined ? { setName: inputName } : {}), ...(inputName !== undefined ? { calloutOwner: `input_${beatKey}_${op.input}` } : {}) };
-              const timing: Pick<Track, 'xf' | 'behaviors'> = move.at !== undefined
-                ? { xf: `xf_${beatKey}_${move.train}_${move.at}`, behaviors: { progress: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } }
-                : { ...(baseTiming.xf ? { xf: baseTiming.xf } : {}), ...(baseTiming.behaviors ? { behaviors: { ...baseTiming.behaviors } } : {}) };
-              const isFeed = (stepTeaching?.feed?.[String(op.input)] ?? 0) > move.phase;
-              const about = unitThreadHinge(op, ph), { thread } = ph;
-              const suffix = move.at === undefined ? '' : `_input${op.input}_phase${move.phase}`;
-              const startMs = (move.at ?? 0) * beatMs;
-              for (const p of op.movers) {
-                if (ph.kind === 'line' || len(sub(ph.to.offset, ph.from.offset)) > 1e-6) {
-                  const behaviors = timing.behaviors || ph.screwIn || isFeed ? { ...(timing.behaviors ?? {}), ...(ph.screwIn ? { screwIn: true, ...(thread ? { thread } : {}) } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
-                  tracks.push({ id: `t_${beatKey}_${p}${suffix}`, target: key(p), channel: 'translation', startMs, durationMs: beatMs, from: r3(ph.from.offset), to: r3(ph.to.offset), ...(about ? { pivot: r3(transformPoint(invertRigid(op.rotations?.get(p)?.matrix ?? IDENTITY), about.origin)), pivotFrame: { target: key(about.part), point: r3(about.local) } } : {}), ...own, slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
-                  setOffset(p, ph.to.offset);
-                  beatOffsets.push([p, ph.to.offset]);
-                }
-                if (ph.kind === 'turn' && op.hinge) {
-                  const stagger = timing.behaviors?.['staggerMs'];
-                  const behaviors = stagger !== undefined || isFeed ? { ...(stagger !== undefined ? { staggerMs: stagger } : {}), ...(isFeed ? { feed: true } : {}) } : undefined;
-                  tracks.push({ ...rotationTrack(`r_${beatKey}_${p}${suffix}`, p, op, ph.from.angle, ph.to.angle, beatMs), startMs, set, ...(setName !== undefined ? { setName } : {}), slot, ...(timing.xf ? { xf: timing.xf } : {}), ...(behaviors ? { behaviors } : {}) });
-                  turning.add(p);
-                  if (Math.abs(ph.to.angle) > 1e-9) held.set(p, { angle: ph.to.angle, op }); else held.delete(p);
-                }
-              }
-            }
-          });
-          for (const [p, h] of held) if (!turning.has(p) && visible.has(p)) tracks.push(rotationTrack(`r_${beatKey}_${p}`, p, h.op, h.angle, h.angle, beatMs));
-          applyWorkingFrameTracks(tracks, sm, step.join, beats, b, visible, beatKey, beatMs, 0, group.rotated);
-          const recorded = recordTracks(beatKey, sm, tracks);
-          const timeline = beatTimeline(beat);
-          into(motion, beatKey, () => new Map()).set(sm, timeline);
-          if (cacheKey !== null && held.size === 0 && !stepHasHinge) beatCache.set(cacheKey, { entries: recorded.entries, cfgSig: recorded.cfgSig, offsets: beatOffsets, movers: beatMovers, timeline });
-        });
-        forEachAdded(state.beats[beats.length - 1] as ReadonlySet<string>, state.finish, p => addTo(revealByStep, step.key, key(p)));
-        updateInstalled();
-      });
-    }
+    for (const thing of generatedContexts(model, this.samples)) add(thing, thing.initialState);
   }
 
-  const backfillStarts = (starts: ReadonlyMap<SampleModel, ReadonlySet<string>> | undefined, part: string, existing: Map<SampleModel, Vec3> | undefined): Map<SampleModel, Vec3> | undefined => {
-    if (!starts?.size) return existing;
-    if (!existing) {
-      const built = new Map<SampleModel, Vec3>();
-      for (const sm of samples) if (starts.get(sm)?.has(part)) built.set(sm, ZERO3);
-      return built.size ? built : undefined;
-    }
-    let extra = false;
-    for (const [sm, start] of starts) if (start.has(part) && !existing.has(sm)) {
-      extra = true;
-      break;
-    }
-    if (!extra) return existing;
-    const merged = new Map<SampleModel, Vec3>();
-    for (const sm of samples) {
-      const ex = existing.get(sm);
-      if (ex !== undefined) merged.set(sm, ex);
-      else if (starts.get(sm)?.has(part)) merged.set(sm, ZERO3);
-    }
-    return merged;
-  };
-  for (const [stageId, nonZeroParts] of stageHasNonZero) {
-    const starts = stageEntryStarts.get(stageId), partsMap = firstPoses.get(stageId);
-    if (!starts?.size || !partsMap) continue;
-    for (const part of nonZeroParts) if (!conditionParts.has(part)) {
-      const pk = key(part);
-      const reqs = partsMap.get(pk);
-      const merged = reqs ? backfillStarts(starts, part, reqs) : undefined;
-      if (merged && merged !== reqs) partsMap.set(pk, merged);
-    }
-  }
-  for (const stage of stages) {
-    const sr = silentReveals.get(stage.id);
-    const so = stageSilentOrder.get(stage.id);
-    const fp = firstPoses.get(stage.id);
-    const se = stageEntry.get(stage.id);
-    const eo = stageEntryOrder.get(stage.id);
-    if (sr && so) sortMapByOrder(sr, so);
-    if (fp && so) sortMapByOrder(fp, so);
-    if (se && eo) sortMapByOrder(se.pose, eo);
+  private alike(one: number, other: number): void {
+    const [a, b] = [one, other].map(at => this.samples[at]?.sample.label ?? '') as [string, string];
+    if (!this.errors.some(p => p.code === 'BUILDS_ALIKE' && p.sample === a)) this.errors.push({ code: 'BUILDS_ALIKE', sample: a, message: `${a} and ${b} make the same choices in the decision matrix and play different pages: no reader could be given the right ones`, alternatives: ['give the matrix the choice that tells them apart', 'cover only one of them'] });
   }
 
-  {
-    const axisIds = model.project.space.axes.map(axis => axis.id);
-    const partSources = new Map<string, (readonly (readonly SampleModel[])[])[]>();
-    const addSource = (part: string, byValue: ReadonlyMap<string, SampleModel[]>): void => {
-      if (byValue.size >= 2 && !conditionParts.has(part) && !isStandIn(part)) pushTo(partSources, part, [...byValue.values()]);
-    };
-    for (const group of beatGroups.values()) {
-      const byTrack = new Map<string, { part: string; entries: TrackEntry[] }>();
-      for (const entry of group.byKey.values()) {
-        const part = partOfPose.get(entry.track.target);
-        if (part) into(byTrack, entry.track.id, () => ({ part, entries: [] })).entries.push(entry);
-      }
-      for (const { part, entries } of byTrack.values()) if (entries.length >= 2) {
-        const byValue = new Map<string, SampleModel[]>();
-        for (const { track: t, samples: ss } of entries) {
-          const list = into(byValue, JSON.stringify([t.channel, t.from, t.to, t.mid ?? null, t.pivot ?? null, t.startMs, t.durationMs, t.behaviors?.['thread'] ?? null]), () => []);
-          for (const sm of ss) list.push(sm);
-        }
-        addSource(part, byValue);
-      }
-    }
-    for (const parts of firstPoses.values()) for (const [k, poses] of parts) {
-      const part = partOfPose.get(k);
-      if (!part || poses.size < 2) continue;
-      const byValue = new Map<string, SampleModel[]>();
-      for (const [sm, pose] of poses) pushTo(byValue, JSON.stringify(r3(pose)), sm);
-      addSource(part, byValue);
-    }
-    const smIndex = new Map<SampleModel, number>(samples.map((sm, i) => [sm, i]));
-    const axisCodes: Int32Array[] = axisIds.map(axis => {
-      const codes = new Int32Array(samples.length), seen = new Map<string, number>();
-      for (let i = 0; i < samples.length; i++) codes[i] = into(seen, String((samples[i] as SampleModel).sample.params[axis] ?? ''), () => seen.size);
-      return codes;
+  private foldedBuild({ sample }: SampleModel): FoldedBuild {
+    const config = Object.fromEntries(this.model.project.space.axes.map(({ id }) => [id, String(sample.params[id] ?? '')])), own = this.bits(sample.occIds).addAll(sample.narration?.keys() ?? []);
+    for (const key of this.drawn.keys()) if (!sample.without?.has(key)) own.add(key);
+    for (const part of this.tools) if (sample.occIds.has(realOf(part)) || !!sample.narration?.has(realOf(part))) own.add(part);
+    for (const pattern of this.patterns.flat()) if ([...pattern.sources].some(key => sample.occIds.has(bareOf(key)) || !!sample.narration?.has(bareOf(key)))) own.add(COPY + pattern.id);
+    return { config, own: own.freeze() };
+  }
+
+  private buildPages(): (BuildPages | SizedPages)[] {
+    const { model } = this, trainMemo = new Map<Beat, ReturnType<typeof copyTrains>>(), trainsOf = (beat: Beat) => into(trainMemo, beat, () => copyTrains(beat)), agreed = new Map<string, boolean>(), mixed = new Map<string, Set<number>>();
+    const hardware = this.bits(hardwareOf(model.project)).freeze(), stepOf = new Map(model.steps.map(step => [step.key, step])), none: ReturnType<typeof copyTrains> = new Map();
+    const mixedOf = (key: string): Set<number> => into(mixed, key, () => {
+      const out = new Set<number>(), { batchOf } = this.teaching(stepOf.get(key)?.join ?? '');
+      for (const plan of this.plansOf(key)) for (const beat of plan ?? []) if (!beat.slot || beat.slot.whole) for (const move of beat.moves) { const batch = batchOf.get(move.input); if (batch !== undefined && !move.ops.every(op => op.movers.every(part => hardware.has(part)))) out.add(batch); }
+      return out;
     });
-    for (const [part, sources] of partSources) {
-      const chosen = separatingAxesForSources(axisIds, axisCodes, smIndex, sources);
-      if (!chosen.size) continue;
-      divergentAxes.set(part, chosen);
-      scopedParts.set(key(part), part);
-      const plainKey = key(part);
-      for (const stage of stages) {
-        const parts = firstPoses.get(stage.id);
-        const poses = backfillStarts(stageEntryStarts.get(stage.id), part, parts?.get(plainKey));
-        if (!poses) continue;
-        parts?.delete(plainKey);
-        const dstParts = parts ?? into(firstPoses, stage.id, () => new Map());
-        const staged = silentReveals.get(stage.id);
-        const wasStaged = !!staged?.delete(plainKey);
-        for (const [sm, pose] of poses) {
-          const pk = poseKey(part, sm);
-          into(dstParts, pk, () => new Map()).set(sm, pose);
-          if (wasStaged && !staged?.has(pk)) staged?.set(pk, pose);
-        }
-      }
-      for (const [stage, entry] of stageEntry) if (entry.pose.delete(plainKey)) for (const [sm, off] of entryPoses.get(stage)?.get(part) ?? []) entry.pose.set(poseKey(part, sm), off);
-    }
-  }
-
-  const errors: Problem[] = [...jumps, ...misordered], untitled: Problem[] = [];
-  const stepPlays = (beatKey: string): boolean => (motion.get(beatKey)?.size ?? 0) > 0 || stepSamples.has(beatKey);
-  const beatKeys = (step: GuideStep): string[] => Array.from({ length: beatsOfStep.get(step.key) ?? 1 }, (_, b) => beatKeyOf(step.key, b));
-  errors.push(...initialPoseCollisions(firstPoses), ...uncheckedPlayback(model, samples, (step, m) => beatKeys(step).map(k => motion.get(k)?.get(m))));
-
-  for (const [stepKey, group] of beatGroups) {
-    const tracks: Track[] = [];
-    let hasScoped = false;
-    for (const { track } of group.byKey.values()) if (scopedParts.has(track.target)) {
-      hasScoped = true;
-      break;
-    }
-    const emit = (entries: readonly TrackEntry[], sm: SampleModel, scoped: boolean): void => {
-      for (const { track } of entries) {
-        const t: Track = { ...track, ...(track.behaviors ? { behaviors: { ...track.behaviors } } : {}), cfg: sm.sample.key };
-        const part = scoped ? scopedParts.get(t.target) : undefined;
-        if (part) {
-          t.target = poseKey(part, sm);
-          t.id += '#' + scopeToken(sm, part);
-        }
-        tracks.push(t);
-      }
+    const facts = {
+      model, table: this.table, hardware, beatMs: BEAT_MS, teachingOf: (join: string) => this.teaching(join), nameUnits: (labels: string[]) => neutralLabel(model, labels.map(singularName), true),
+      trainsOf: (step: string, beat: Beat) => into(agreed, step, () => copyTrainsAgreement(this.plansOf(step), trainsOf)) ? trainsOf(beat) : none, mixed: (step: string, batch: number) => mixedOf(step).has(batch),
     };
-    for (const { entries, samples: cfgSamples } of group.byCfgSig.values()) {
-      const scopedIn = hasScoped ? [...new Set(entries.flatMap(e => {
-        const p = scopedParts.get(e.track.target);
-        return p ? [p] : [];
-      }))] : [];
-      if (!scopedIn.length) {
-        emit(entries, cfgSamples[0] as SampleModel, false);
-        continue;
-      }
-      const seenTokens = new Set<string>();
-      for (const sm of cfgSamples) {
-        const tokenKey = scopedIn.map(p => scopeToken(sm, p)).join('\0');
-        if (!seenTokens.has(tokenKey)) {
-          seenTokens.add(tokenKey);
-          emit(entries, sm, true);
-        }
-      }
-    }
-    const conflict = scheduleSlots(stepKey, tracks);
-    const split = unifyTransforms(stepKey, tracks);
-    if (conflict) errors.push(trackCollision(`${conflict} plays in a different order in ${stepKey} at different configurations`));
-    if (split) errors.push(trackCollision(split));
-    const seen = new Map<string, Track>();
-    const kept: Track[] = [];
-    const sig = (t: Track): string => JSON.stringify([t.from, t.to, t.mid ?? null, t.slot, t.pivot ?? null, t.startMs, t.durationMs, t.behaviors?.['thread'] ?? null]);
-    for (const t of tracks) {
-      const prior = seen.get(t.id);
-      if (!prior) {
-        seen.set(t.id, t);
-        kept.push(t);
-        continue;
-      }
-      if (sig(prior) !== sig(t)) {
-        errors.push(trackCollision(`${t.target} would move two different ways in ${stepKey} (${t.channel})`));
-        continue;
-      }
-      if (prior.calloutOwner !== t.calloutOwner) delete prior.calloutOwner;
-      const transform = reconcileTransform(prior, t);
-      if (transform) errors.push(trackCollision(`${t.target} ${transform} in ${stepKey} at different configurations`));
-    }
-    const riding = new Map(kept.flatMap(t => t.slotSet && t.set ? [[`${t.target}\u0000${t.set}`, t.slotSet] as const] : []));
-    for (const t of kept) {
-      const slotSet = t.set ? riding.get(`${t.target}\u0000${t.set}`) : undefined;
-      if (slotSet && !t.slotSet) t.slotSet = slotSet;
-    }
-    kept.sort((a, b) => a.startMs - b.startMs || (a.slot ?? 0) - (b.slot ?? 0) || (a.target < b.target ? -1 : a.target > b.target ? 1 : a.channel < b.channel ? -1 : 1));
-    tracksByStep.set(stepKey, kept);
-    trackCount += kept.length;
+    return this.samples.map(sm => {
+      const own = new BuildPages(sm, facts, this.errors), sized = this.sizes?.of(sm.sample);
+      return this.sizes && sized ? new SizedPages(own, sized.at.flatMap(({ samples }) => samples.map(at => new BuildPages(at, facts, this.errors))), this.sizes, sized.dims, this.table, this.errors) : own;
+    });
   }
 
-  const membersOf = new Map(groups.map(g => [String(g['id']), (g['members'] as string[] | undefined) ?? []]));
-  const focusHidden = new Set<string>();
-  const replacementAims = new Map<number, string[]>();
-  const focusOf = (step: GuideStep, beatKey: string, cover = false, head = 0, headFocus?: Ref[]): string[] | undefined => {
-    const join = byId.get(step.join);
-    const camera = join ? resolvedCamera(cameraOf(graph, join)) : undefined;
-    const authoredFocus = cover ? camera?.cover?.focus : headFocus ?? (head > 0 ? undefined : camera?.focus);
-    if (join && authoredFocus) {
-      const refs = authoredFocus.map(ref => {
-        const tokens = focusRef(model, ref), views = new Set<string>();
-        for (const sm of samples) for (const member of sm.states.get(step.key)?.context?.participants ?? []) {
-          if (member.kind === 'smart' && 'result' in ref && member.source === ref.result) views.add(member.target);
-          if (member.kind === 'occurrence' && member.sources.some(id => tokens.includes(key(id)))) views.add(member.target);
-          if (member.kind === 'generated' && 'result' in ref && ref.result === step.join) views.add(member.target);
-        }
-        return views.size ? [...views] : tokens;
-      });
-      const active = Object.keys(join.sets ?? {}).flatMap(id => {
-        const j = byId.get(id);
-        if (j?.verb !== 'smart' || !j.descriptor) return [];
-        return [{ id, descriptor: j.descriptor, kind: smartDescriptor(model.project, j.descriptor)?.kind ?? 'smart' }];
-      });
-      const targets = refs.map(tokens => {
-        const source = active.find(r => tokens.includes(smartTarget(r.kind, r.id)));
-        if (!source) return tokens;
-        return [...tokens, ...focusReplacements(source, active, smartDescriptors(model.project))];
-      });
-      if (!cover && targets.some((tokens, i) => tokens.length !== refs[i]?.length)) replacementAims.set(steps.length, targets.flat());
-      lintFocus(errors, focusHidden, join.id, cover, targets, shownByStep.get(beatKey) ?? shownByStep.get(step.key), membersOf, stepSamples.get(step.key), sm => {
-        const sc = scenes.states.get(sm)?.get(step.key);
-        return sc ? { has: sc.hasStart } : undefined;
-      });
-      return [...new Set(refs.flat())];
-    }
-    if (step.kind !== 'copies') return undefined;
-    if (samples.some(sm => sm.states.get(step.key)?.represented?.length)) return [];
-    const smartTokens = join?.sets ? [...new Set(samples.flatMap(sm => [...(scenes.states.get(sm)?.get(step.key)?.extras.values() ?? [])].flatMap(m => m.kind === 'smart' && Object.hasOwn(join.sets ?? {}, m.join) ? [m.target] : [])))] : [];
-    const subject = subjectByStep.get(beatKey);
-    if (subject?.size) return [...new Set([...subject, ...smartTokens])].sort();
-    if (smartTokens.length && !(tracksByStep.get(beatKey) ?? []).length) return smartTokens.sort();
-    const out = new Set<string>();
-    for (const t of tracksByStep.get(beatKey) ?? []) out.add(atomOf.get(t.target.slice(4)) ?? t.target);
-    if (!out.size) for (const k of revealByStep.get(beatKey) ?? []) if (scenes.members.get(k)?.kind !== 'generated') out.add(atomOf.get(k.slice(4)) ?? k);
-    return [...out].sort();
-  };
+  run(): CompileResult {
+    const { model, book, sizes } = this;
+    this.stages.forEach((stage, at) => { this.writeStage(stage, at); });
+    const looks = this.lookAt(), pages = this.rows.map(row => row.page);
+    this.layCopies(looks);
+    const carts = this.carts();
+    this.nameCopies(carts);
+    const report = this.report(), hidden = [...model.project.omitted].filter(id => this.samples.some(sm => sm.sample.occIds.has(id) && !sm.owner.has(id)));
+    this.lint(looks, report.steps);
+    const guide: Guide = {
+      format: GUIDE_FORMAT, rev: model.graph.rev, dataset: model.graph.dataset, ...(model.graph.covers ? { covers: model.graph.covers.map(entry => ({ ...entry })) } : {}), parts: book.parts, lists: book.lists, ...(sizes?.shifts.length ? { sizes: { grid: sizes.grid, shifts: sizes.shifts } } : {}), atoms: this.atoms(), hidden: hidden.length ? [{ group: 'grp_omitted_duplicates', of: book.list(hidden) }] : [], carts,
+      copies: this.copies.map(({ copy }) => copy), drawn: [...this.drawn.values()].map(({ thing }) => thing),
+      stages: this.stages.map(({ id, label, steps }) => { const phase = steps.map(step => presentationOf(model.graph, step.join).phase).find(Boolean); return { id, label, ...(phase ? { phase } : {}), graph: true as const }; }), pages,
+    };
+    return { guide, ...report, builds: this.samples.map((sm, b) => ({ sample: sm.sample.label, pages: this.rows.flatMap((row, at) => row.plays(b) ? [at] : []) })), warnings: this.warnings, errors: this.errors, untitled: this.untitled, cameras: this.cameras, stats: { steps: pages.length, stages: this.stages.length, moves: pages.reduce((n, page) => n + (page.moves?.length ?? 0), 0), parts: book.parts.length, split: book.split, carts: carts.length } };
+  }
 
-  for (const tracks of tracksByStep.values()) {
-    const byXf = new Map<string, Track[]>();
-    for (const t of tracks) if (t.xf && t.channel === 'translation' && t.behaviors?.['staggerMs'] !== undefined && t.behaviors['spreadMm'] === undefined) pushTo(byXf, t.xf, t);
-    for (const train of byXf.values()) {
-      if (train.some(t => !t.behaviors?.['magazine'])) {
-        for (const t of train) t.behaviors = stripMagazine(t.behaviors);
-        continue;
-      }
-      const order = [...new Set([...train].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)).map(t => t.target.replace(/#build:.*$/, '')))];
-      for (const t of train) t.behaviors = { ...t.behaviors, participantOrder: order };
+  private writeStage(stage: Stage, at: number): void {
+    for (const chain of chainsOf(stage, join => presentationOf(this.model.graph, join).continues)) {
+      const lays = chain.map(() => new Map<string, PageLay[]>()), rowsOf: number[][][] = [], played = chain.map((step, n) => {
+        for (const pattern of this.patterns[at] ?? []) if (pattern.createdAtStepKey === step.key) { const sources = this.bits([...pattern.sources].map(bareOf)).freeze(); lays[n]?.set(pattern.id, this.laysOf(this.builds.map(build => build.laysOf(sources)), this.everywhere)); }
+        const layout = stepRowLayout(this.plansOf(step.key), this.teaching(step.join).teaching);
+        return this.builds.map((build, b) => {
+          const pages = build.step(step), plan = build.sm.states.get(step.key)?.plan ?? [], rows = !pages.length ? [] : plan.length ? layout.rowsOf(plan) : [0], back = rows.findIndex((row, i) => i > 0 && row <= (rows[i - 1] ?? -1));
+          (rowsOf[n] ??= [])[b] = rows;
+          if (back > 0 && !this.errors.some(p => p.code === 'BATCH_ROW_ADMISSION' && p.join === step.join && p.sample === build.sm.sample.label)) this.errors.push({ code: 'BATCH_ROW_ADMISSION', join: step.join, sample: build.sm.sample.label, message: `${step.key} would lay ${build.sm.sample.label}'s beat ${back + 1} on row ${(rows[back] ?? 0) + 1}, at or before its beat ${back} on row ${(rows[back - 1] ?? 0) + 1}, out of the order it was checked in: a beat would be dropped or replayed`, alternatives: ['teach the batches of a concurrent group with no other input between them', 'give the input between them a batch of its own outside the group'] });
+          return pages;
+        });
+      });
+      this.builds.forEach((build, b) => { build.carryBack(played.map(own => own[b] as PlayedPage[])); });
+      chain.forEach((step, n) => { this.writeStep(step, at, n > 0, played[n] as PlayedPage[][], rowsOf[n] as number[][], lays[n] as Map<string, PageLay[]>); });
     }
   }
-  const steps: Json[] = [];
-  const stepByKey = new Map<string, Json>();
-  const rowJoin = new WeakMap<Json, string>();
-  const rowStep = new Map<string, { step: string; first: boolean }>();
-  const continuation = new Map<string, { after: string } | null>();
-  const narrationRefused = new Set<string>();
-  const firstHeadDone = new Set<string>();
-  const headsSeen = new Map<string, number>();
-  const headAddresses = new Map<string, Set<string>>();
-  const foldedCameras = new Set<string>();
-  const joinsPlayed = new Set<string>();
-  const viewEntries: ViewEntry[] = [];
-  const cameraSlots: CameraSlot[] = [];
-  const stepViews: StepViewMeta[] = [];
-  const stageTimelines: Record<string, Json> = {};
-  const copyLayouts: CopyLayoutEntry[] = [];
-  const report: CompileResult['steps'] = [];
-  const smartRecords = new Map(stages.map(stage => [stage.id, scenes.smart.get(stage.steps[0]?.key ?? '') ?? []]));
-  const playsStep = (step: string, sm: SampleModel): boolean => {
-    for (let b = 0, n = beatsOfStep.get(step) ?? 1; b < n; b++) if (motion.get(beatKeyOf(step, b))?.has(sm)) return true;
-    return false;
-  };
-  const rowPlays = (row: string, sm: SampleModel): boolean => {
-    if (motion.get(row)?.has(sm)) return true;
-    const at = rowStep.get(row);
-    return !!at?.first && !!stepSamples.get(at.step)?.has(sm.sample.key) && !playsStep(at.step, sm);
-  };
-  const ownParts = new Map<SampleModel, PartSet>();
-  const ownPartsOf = (sm: SampleModel): PartSet => into(ownParts, sm, () => new BitBuilder(undefined, table).addAll(sm.sample.occIds).freeze());
-  const ownExtras = new Map<SampleModel, Set<string>>();
-  for (const shown of shownByStep.values()) for (const [sm, entry] of shown) for (const target of entry.extras ?? []) if (!target.startsWith('occ|')) addTo(ownExtras, sm, target);
-  for (const stage of stages) {
-    const entry = stageEntry.get(stage.id) ?? { visible: new Set<string>(), pose: new Map<string, Vec3>() };
-    for (const p of stageEntryBits.get(stage.id) ?? []) entry.visible.add(key(p));
-    for (const t of stageEntryExtras.get(stage.id) ?? []) entry.visible.add(t);
-    const pose: Record<string, number[]> = {};
-    for (const [k, v] of entry.pose) if (!k.startsWith('tmpdup|')) pose[k] = r3(v);
-    for (const [k, v] of silentReveals.get(stage.id) ?? []) if (!(k in pose) && !k.startsWith('tmpdup|')) pose[k] = r3(v);
-    const segments: Json[] = [];
-    const onScreen = new Set(entry.visible);
-    const settleVisibility = (row: string, step: GuideStep, reveal: string[], hide: string[]): void => {
-      const now = new BitBuilder(undefined, table), later = new BitBuilder(undefined, table), own = new BitBuilder(undefined, table);
-      const nowExtras = new Set<string>(), laterExtras = new Set<string>(), extras = new Set<string>();
-      for (const sm of samples) if (rowPlays(row, sm)) {
-        own.addAll(ownPartsOf(sm));
-        for (const target of ownExtras.get(sm) ?? []) extras.add(target);
-        const at = shownByStep.has(row) ? row : step.key;
-        for (const k of new Set([step.key, ...beatKeys(step)])) {
-          const shown = shownByStep.get(k)?.get(sm);
-          if (!shown) continue;
-          later.addAll(shown.parts);
-          for (const target of shown.extras ?? []) laterExtras.add(target);
-          if (k !== at) continue;
-          now.addAll(shown.parts);
-          for (const target of shown.extras ?? []) if (extras.has(target)) nowExtras.add(target);
-        }
+
+  private layOf(text: string, of: number): PageLay { const { about, ...lay } = JSON.parse(text) as Lay; return { of, ...lay, ...(about ? { about: this.spot(about) } : {}) }; }
+  private spot(about: NonNullable<Lay['about']>): NonNullable<PageLay['about']> { const { on, ...rest } = about; return { ...rest, ...(on === undefined ? {} : { on: this.book.part(bareOf(on)) }) }; }
+  private laysOf(on: readonly (ReadonlyMap<string, PartSet> | undefined)[], asked: (build: number) => boolean): PageLay[] {
+    return [...new Set(on.flatMap(lays => [...lays?.keys() ?? []]))].sort().map(text => this.layOf(text, this.book.fold(on.map(lays => lays?.get(text)), asked)));
+  }
+
+  private writeStep(step: GuideStep, stage: number, explicit: boolean, played: PlayedPage[][], rowsOf: number[][], lays: ReadonlyMap<string, PageLay[]>): void {
+    const { model, book, samples, scenes } = this, join = this.byId.get(step.join) as Join, text = presentationOf(model.graph, step.join), scene = samples.map(sm => scenes.extras.get(sm)?.get(step.key)), states = samples.map(sm => sm.states.get(step.key));
+    const starts = this.rows.length, first = !this.rows.some(row => row.stage === stage), copied = step.kind === 'copies', looks = join.verb === 'inspect' || (join.verb === 'actuate' && borrowsScene(join, this.byId));
+    const was = new Map(this.states), set = !copied && step.cls === 0 && states.some(state => state?.active) ? [...this.drawn].filter(([, { sets }]) => sets !== undefined && Object.hasOwn(join.sets ?? {}, sets) && states.some(state => Object.hasOwn(state?.smart ?? {}, sets))).map(([key]) => key) : [];
+    const stateOf = (key: string, of: ReadonlyMap<string, string>): string => { const { sets, from, thing } = this.drawn.get(key) ?? {}; return of.get(sets ?? from ?? key) ?? thing?.initialState ?? ''; };
+    for (const key of set) { const id = this.drawn.get(key)?.sets as string; this.states.set(id, String(join.sets?.[id])); }
+    const rows = [...new Set(rowsOf.flat())].sort((a, b) => a - b), numbering = !copied && this.keepsNumbering(join.id) ? this.numberingOf(step) : null;
+    if (numbering?.folded.length) {
+      this.warnings.push(...foldedHeadProblems(model.graph, join, step.cls, numbering.folded));
+      for (const fold of numbering.folded) for (const address of [String(fold), `class${step.cls + 1}:${fold}`]) this.folded.add(`${join.id}|${address}`);
+    }
+    const marks = join.verb === 'prepare' || join.verb === 'inspect' ? this.marksOf(join) : [], camera = resolvedCamera(cameraOf(model.graph, join));
+    if (camera?.orientationLink && linkProblem(model.graph, join)) delete camera.orientationLink;
+    let head = -1, title = '';
+    rows.forEach((row, n) => {
+      const here = played.map((own, b) => { const at = (rowsOf[b] as number[]).indexOf(row); return at < 0 ? undefined : own[at]; }), plays = (b: number): boolean => here[b] !== undefined, opens = first && n === 0;
+      const extra = scene.map((own, b) => plays(b) && own?.size ? this.bits(own).freeze() : this.none), shows = here.map((page, b) => page?.shows.union(extra[b] as PartSet));
+      const stated = extra.map(own => n === 0 && set.length ? this.bits(set.filter(key => own.has(key))).freeze() : this.none), marked = n === 0 ? marks : [];
+      const moving = here.map((page, b) => page && page.legs.reduce((all, leg) => all.addAll(leg.parts), this.bits(stated[b])).freeze()), targets = !copied && join.verb === 'inspect' && join.base && join.parts?.length ? here.map((page, b) => page && this.subject(join, states[b], samples[b] as SampleModel, page)) : null;
+      const acts = here.map((page, b) => {
+        if (!page) return undefined;
+        if (targets) return targets[b];
+        const own = this.bits(moving[b]);
+        if (join.verb !== 'state') own.deleteAll(stated[b] as PartSet);
+        for (const mark of marked) own.addAll(mark.on[b] ?? this.none);
+        return own.size ? own.freeze() : stated[b];
+      });
+      const work = here.map((page, b) => {
+        if (!page || acts[b]?.size) return undefined;
+        const fresh = this.bits(page.brings).addAll([...extra[b] as PartSet].filter(key => key.startsWith(COPY)));
+        return looks || !this.rows.length ? shows[b] : fresh.freeze();
+      });
+      here.forEach((page, b) => { if (page && !acts[b]?.size && !work[b]?.size) here[b] = shows[b] = undefined; });
+      const follows = here.find(page => page)?.follows;
+      if (follows === undefined) return;
+      if (!follows) {
+        head = (numbering ? numbering.of(row) : undefined) ?? head + 1;
+        const authored = authoredTitle(model.graph, step, head);
+        title = authored.title;
+        if (authored.missing) this.untitled.push({ code: 'TITLE_MISSING', join: step.join, message: `${step.join} has no authored title for its ${authored.missing === 'title' ? 'first step' : authored.missing === 'copies' ? 'remaining copies step' : `step ${authored.missing}`}: a step title is always authored, never generated`, alternatives: [`set-text ${step.join} ${authored.missing.replace(/\[\d+\]$/, '')}`] });
       }
-      for (const k of hide) onScreen.delete(k);
-      for (const k of reveal) onScreen.add(k);
-      if (!now.size) return;
-      const move = (k: string, from: string[], to: string[]): void => {
-        const at = from.indexOf(k);
-        if (at >= 0) from.splice(at, 1);
-        to.push(k);
+      if (!copied && !explicit) addTo(this.heads, join.id, `class${step.cls + 1}:${head}`);
+      const id = rowId(step.key, row), lay = this.laysOf(here.map(page => page?.lay), plays), moves = this.moves(here, plays), sets = this.sets(step, row, here, plays), movingList = book.fold(moving, this.everywhere, byKey), actsList = book.fold(acts, this.everywhere, byKey), chained = follows || explicit;
+      const listed = book.fold(shows, plays), nameOf = (part: number): string => { const own = book.parts[part] as Guide['parts'][number]; return typeof own === 'string' ? own : own[0]; };
+      const drawn = readList(book.lists[listed] as number[]).flatMap((part): [number, string, string][] => { const key = nameOf(part); return this.drawn.has(key) ? [[part, stateOf(key, this.rows.length === starts ? was : this.states), stateOf(key, this.states)]] : []; });
+      if (this.rows.length === starts) for (const [pattern, own] of lays) this.addCopy(pattern, stage, starts, step, own);
+      for (const part of new Set(here.flatMap(own => [...own?.debut ?? []].filter(isStandIn)))) {
+        const id = standInPatternId(part), known = this.copies.find(own => own.copy.id === id);
+        if (!known) this.copies.push({ stage, copy: { id, of: book.list([realOf(part)]), page: this.rows.length, copies: 1, offset: [0, 0, 0] } });
+        else if (known.stage !== stage && !this.errors.some(p => p.code === 'TOOL_ACROSS_STAGES' && p.join === step.join)) this.errors.push({ code: 'TOOL_ACROSS_STAGES', join: step.join, message: `${occName(model.project, realOf(part))} is still in place as a tool when ${(this.stages[stage] as Stage).label} starts: a tool is taken out in the stage it is put in`, alternatives: ['take the tool out before the stage ends', 'put the steps that need it in the same chapter'] });
+      }
+      const page: GuidePage = {
+        id, stage, title, ...(row === 0 && !copied && text.body ? { text: text.body } : {}), ...(chained ? { follows: true } : {}), ...(looks ? { look: true } : {}),
+        ms: Math.max(BEAT_MS, ...here.flatMap(own => own?.legs.map(leg => leg.start + leg.ms) ?? [])), lead: opens ? 0 : LEAD_MS, shows: listed,
+        ...(lay.length ? { lay } : {}), ...(moves.length ? { moves } : {}), ...(sets.length ? { sets } : {}), moving: movingList, ...(actsList === movingList ? {} : { acts: actsList }), ...(work.some(own => own?.size) ? { work: book.fold(work, this.everywhere) } : {}),
+        ...(marked.length ? { marks: marked.map(mark => ({ id: mark.id, of: book.fold(mark.on.map((own, b) => plays(b) ? own : undefined), plays, byKey), ...(mark.faces.length ? { faces: mark.faces } : {}) })) } : {}), ...(drawn.length ? { drawn } : {}),
       };
-      const partKeys = (set: Iterable<string>): string[] => [...set].map(p => key(p)).filter(k => k.startsWith('occ|'));
-      const missing = [...partKeys(now.freeze()), ...nowExtras].filter(k => !onScreen.has(k));
-      const left = [...partKeys([...own.freeze()].filter(p => !later.has(p))), ...[...extras].filter(k => !laterExtras.has(k))].filter(k => onScreen.has(k));
-      for (const k of missing) { move(k, hide, reveal); onScreen.add(k); }
-      for (const k of left) { move(k, reveal, hide); onScreen.delete(k); }
-      reveal.sort();
-      hide.sort();
-    };
-    const waitsAtItsStart = (k: string, own: readonly Track[]): boolean => {
-      if (entry.visible.has(k)) return false;
-      for (const seg of segments) {
-        const seen = [((seg['bridgeBefore'] as Json)['visibility'] as Json)['reveal'], (seg['visibility'] as Json)['reveal']] as string[][];
-        if (seen.some(list => list.includes(k)) || (seg['tracks'] as Track[]).some(t => t.target === k)) return false;
-      }
-      const first = (channel: Track['channel']) => own.filter(t => t.target === k && t.channel === channel).sort((a, b) => a.startMs - b.startMs)[0];
-      const at = pose[k] ?? [0, 0, 0];
-      const moved = first('translation');
-      const turned = first('rotation');
-      return (!moved || !moved.from.some((v, i) => Math.abs(v - (at[i] ?? 0)) > 1e-6)) && (!turned || turned.from.slice(0, 3).every(v => Math.abs(v) <= 1e-6));
-    };
-    for (const step of stage.steps) {
-      const join = byId.get(step.join) as Join;
-      const text = presentationOf(graph, step.join);
-      const copies = step.kind === 'copies';
-      if (!continuation.has(join.id)) {
-        const last = steps[steps.length - 1];
-        const prior = last ? rowJoin.get(last) : undefined;
-        const ok = !!text.continues && prior === text.continues && last?.['stageId'] === stage.id;
-        continuation.set(join.id, ok ? { after: String(last?.['key'] ?? '') } : null);
-        lintContinuation(errors, warnings, graph, join.id, ok ? prior : undefined, prior, physicalRests);
-      }
-      const explicit = !!continuation.get(join.id);
-      const numbering = !copies && keepsNumbering(join.id) ? numberingOf(step.key) : null;
-      let head = -1, stepTitle = '';
-      if (numbering?.folded.length) lintFoldedHeads(warnings, foldedCameras, graph, join, step.cls, numbering.folded);
-      beatKeys(step).forEach((beatKey, b) => {
-        const tracks = (tracksByStep.get(beatKey) ?? []).map(({ slot: _slot, cfg: _cfg, ...t }) => t);
-        rowStep.set(beatKey, { step: step.key, first: b === 0 });
-        const follower = !!beatShape.get(beatKey)?.continues;
-        const ownReveals = follower ? [] : [...(revealByStep.get(beatKey) ?? [])].sort();
-        const carried = explicit && !follower ? ownReveals.filter(k => k.startsWith('occ|') && waitsAtItsStart(k, tracks)) : [];
-        let chainHead: Json | undefined;
-        if (carried.length) for (let i = segments.length - 1; i >= 0; i--) if (!stepByKey.get(String(segments[i]?.['stepKey']))?.['continues']) {
-          chainHead = segments[i];
-          break;
-        }
-        if (chainHead) {
-          const vis = (chainHead['bridgeBefore'] as Json)['visibility'] as { reveal: string[] };
-          vis.reveal = [...new Set([...vis.reveal, ...carried])].sort();
-        }
-        const bridgeReveals = chainHead ? ownReveals.filter(k => !carried.includes(k)) : ownReveals;
-        const hides = follower ? [] : [...(hideByStep.get(beatKey) ?? [])].filter(k => !bridgeReveals.includes(k)).sort();
-        for (const k of carried) onScreen.add(k);
-        if (follower) for (const k of bridgeReveals) onScreen.add(k);
-        else settleVisibility(beatKey, step, bridgeReveals, hides);
-        const camera = resolvedCamera(cameraOf(graph, join));
-        if (camera?.orientationLink && linkProblem(graph, join)) delete camera.orientationLink;
-        const shape = b ? beatShape.get(beatKey) : undefined;
-        if (!shape?.continues) {
-          head = (numbering ? numbering.of(b) : undefined) ?? head + 1;
-          const authored = authoredTitle(graph, step, head);
-          const shown = copies ? stepSamples.has(step.key) : stepPlays(beatKey);
-          stepTitle = authored.title;
-          if (shown) joinsPlayed.add(join.id);
-          if (shown && !copies && !explicit && (step.cls > 0 || head > 0)) addTo(headAddresses, join.id, `class${step.cls + 1}:${head}`);
-          if (authored.missing && shown) untitled.push(titleMissing(step.join, authored.missing));
-        }
-        const chained = !!shape?.continues || explicit;
-        const firstHead = !shape?.continues && !firstHeadDone.has(join.id);
-        const address = copies ? null : `class${step.cls + 1}:${head}`;
-        const own = opts.headCameras === false || !address ? undefined : camera?.heads?.[address] ?? (head > 0 ? camera?.heads?.[String(head)] : undefined);
-        if (head > 0 && !explicit) headsSeen.set(join.id, Math.max(headsSeen.get(join.id) ?? 0, head));
-        const headCamera: typeof camera = own ? { ...camera, ...(own.view !== undefined ? { view: own.view } : {}), ...(own.zoom !== undefined ? { zoom: own.zoom } : {}), reason: own.reason } : camera;
-        if (own?.view !== undefined && headCamera) delete headCamera.orientationLink;
-        const focus = follower || explicit || (camera?.focus === null && firstHead && !own?.focus) ? undefined : focusOf(step, beatKey, false, firstHead ? 0 : 1, own?.focus);
-        if (!shape?.continues) firstHeadDone.add(join.id);
-        const out: Json = { key: beatKey, id: beatKey, title: stepTitle, desc: b || copies ? '' : text.body ?? '', stageId: stage.id, group: stage.label, ...(focus ? { focus } : {}), ...(chained ? { continues: true } : {}), ...(text.phase ? { phase: text.phase } : {}) };
-        rowJoin.set(out, join.id);
-        if ((join.verb === 'prepare' || join.verb === 'inspect') && !b) out['scopedOperations'] = scopedOperations(model, samples, join.id);
-        if (join.verb === 'inspect') out['inspection'] = true;
-        else if (join.verb === 'actuate' && borrowsScene(join, byId)) Object.assign(out, { inspection: true, borrowed: true });
-        if (join.verb === 'inspect' && join.base && join.parts?.length && step.kind === 'taught') out['inspectionTargets'] = [...(subjectByStep.get(step.key) ?? [])].sort();
-        if (join.verb !== 'state' && join.sets) {
-          const states = Object.keys(join.sets).flatMap(id => {
-            const smart = byId.get(id);
-            return smart?.verb === 'smart' ? [smartTargetOf(model, smart)] : [];
-          });
-          if (states.length) out['stateTargets'] = states.sort();
-        }
-        if (camera?.cover?.focus != null) out['cover'] = { focus: focusOf(step, beatKey, true) ?? [] };
-        const face = faces.get(step.join);
-        const keepsView = copies && steps.at(-1)?.['stageId'] === stage.id;
-        viewEntries.push({ step: out, join, copies, follower: chained || copies, camera: copies ? undefined : headCamera, face });
-        stepViews.push({ key: beatKey, join: join.id, stage: stage.id, copies, cls: step.cls, head, follower: chained || copies, ...(keepsView ? { keepsView: true as const } : {}), face, ...(camera?.cover?.focus != null ? { coverFocus: true as const } : {}) });
-        cameraSlots.push({
-          key: beatKey, join: join.id, stage: stage.id, follower: chained || keepsView, ...(own && !chained ? { local: true as const } : {}), ...(keepsView ? { keepsView: true as const } : {}), authored: !copies && !!(headCamera?.view || headCamera?.orientationLink),
-          ...(copies ? { copies: true as const } : {}), ...(!copies && headCamera?.orientationLink ? { link: headCamera.orientationLink.join } : {}), ...(!copies && headCamera?.zoom !== undefined ? { zoom: true as const } : {}),
-          ...(!copies && focus !== undefined ? { focus: true as const } : {}), ...(!copies && camera?.protected ? { protected: true } : {}), face
-        });
-        steps.push(out);
-        stepByKey.set(beatKey, out);
-        const inherited = focus === undefined && !follower && !explicit && !copies;
-        const origin = inherited ? focusOrigin(steps, steps.length - 1).sourceIdx : -1;
-        const aim = origin < 0 ? [] : replacementAims.get(origin) ?? resolveStepFocus(steps, origin);
-        const unseen: Problem[] = [];
-        if (aim.length && !focusHidden.has(join.id)) lintFocus(unseen, new Set(), join.id, false, [aim], shownByStep.get(beatKey) ?? shownByStep.get(step.key), membersOf, stepSamples.get(step.key), sm => {
-          const sc = scenes.states.get(sm)?.get(step.key);
-          return sc ? { has: sc.hasStart } : undefined;
-        });
-        if (unseen.length) {
-          focusHidden.add(join.id);
-          const where = unseen.flatMap(p => p.sample ? [p.sample] : []);
-          const some = unseen.some(p => !p.sample) || !where.length ? '' : ` in ${where.length === 1 ? where[0] : `${where.length} configurations, ${where[0]} among them`}`;
-          warnings.push({ code: 'FOCUS_HIDDEN', warning: true, join: join.id, message: `${join.id} carries on the aim of the step before it, parts it does not show${some}: the reader would look at empty space`, alternatives: ['name its aim: camera.focus, [] for all it shows'] });
-        }
-        const sets = [
-          ...(b ? [] : [...(setsByStep.get(step.key)?.values() ?? [])].map(pt => ({ id: pt.id, ...(pt.name ? { name: `${pt.copies}x ${pt.name}` } : {}), members: [...pt.sources].sort() }))),
-          ...[...(calloutsByStep.get(beatKey)?.values() ?? [])].map(s => ({ id: s.id, name: s.name, members: [...s.members].sort() })),
-        ];
-        segments.push({
-          kind: 'step', stepKey: beatKey, durationMs: Math.max(beatMs, ...tracks.map(t => t.startMs + t.durationMs)),
-          bridgeBefore: { kind: 'bridge', durationMs: segments.length ? BRIDGE_MS : 0, visibility: { reveal: bridgeReveals, hide: hides }, tracks: [] },
-          visibility: { reveal: [], hide: [] }, tracks, behaviors: {}, focusEffective: resolveStepFocus(steps, steps.length - 1), ...(sets.length ? { sets } : {}),
-        });
+      const address = copied ? null : `class${step.cls + 1}:${head}`, own = !address ? undefined : camera?.heads?.[address] ?? (head > 0 ? camera?.heads?.[String(head)] : undefined);
+      const firstHead = !follows && !this.rows.some(other => other.step.join === step.join && !other.page.follows && other.id !== id), seen: ResolvedCamera | undefined = own && camera ? { ...camera, ...(own.view !== undefined ? { view: own.view } : {}), ...(own.zoom !== undefined ? { zoom: own.zoom } : {}), reason: own.reason } : camera;
+      if (own?.view !== undefined) delete seen?.orientationLink;
+      const focus = chained || (camera?.focus === null && firstHead && !own?.focus) ? undefined : this.focus(step, join, own?.focus ?? (firstHead ? camera?.focus : undefined), set, here, extra, states);
+      this.rows.push({
+        id, step, row, stage, follows: chained, page, plays, shows, focus, coverFocus: camera?.cover?.focus == null ? undefined : this.focus(step, join, camera.cover.focus, set, here, extra, states) ?? [], keepsView: copied && !opens,
+        look: { id, stage: (this.stages[stage] as Stage).id, label: (this.stages[stage] as Stage).label, join, follower: chained || copied, ...(copied ? { copies: true } : { camera: seen }), face: this.faces.get(step.join) },
       });
-      const keys = beatKeys(step);
-      for (let head = 0; head < keys.length;) {
-        let end = head + 1;
-        while (end < keys.length && beatShape.get(elemAt(keys, end))?.continues) end++;
-        const headKey = elemAt(keys, head);
-        const at = samples.filter(b => rowPlays(headKey, b));
-        const after = continuation.get(join.id)?.after;
-        report.push({ key: headKey, join: step.join, kind: step.kind, stage: stage.id, title: String(stepByKey.get(headKey)?.['title'] ?? ''), beats: end - head, families: [...new Set(at.map(b => familyLabel(b.sample.family)))], samples: at.map(b => b.sample.label) });
-        if (after && !narrationRefused.has(join.id)) {
-          const missing = at.find(b => !rowPlays(after, b));
-          if (missing) {
-            narrationRefused.add(join.id);
-            errors.push(previousNotAdmitted(join.id, text.continues ?? '', missing.sample.label));
-          }
-        }
-        head = end;
-      }
-    }
-    const copies = [...(patternsByStage.get(stage.steps[0]?.key ?? '')?.values() ?? [])];
-    const standIns = new Map<string, { step: string; at: number[] }>();
-    const now = new Map(Object.entries(pose));
-    for (const seg of segments) {
-      for (const t of [...(((seg['bridgeBefore'] as Json)['visibility'] as Json)['reveal'] as string[]), ...((seg['tracks'] as Track[]).map(t => t.target))]) {
-        if (toolSources.has(t) && !standIns.has(t)) standIns.set(t, { step: String(seg['stepKey']), at: now.get(toolSources.get(t) ?? '') ?? [0, 0, 0] });
-      }
-      for (const t of seg['tracks'] as Track[]) if (t.channel === 'translation') now.set(t.target, t.to);
-    }
-    for (const [token, { step, at }] of standIns) {
-      const id = token.slice('tmpdup|'.length);
-      const sourceTarget = toolSources.get(token) ?? '';
-      let offset = at.map(v => (v ? -v : 0));
-      if (!offset.some(v => Math.abs(v) > 1e-9)) {
-        const own = segments.flatMap(seg => (seg['tracks'] as Track[]).filter(t => t.target === token && t.channel === 'translation'));
-        const start = own.map(t => t.from).find(v => v.some(x => Math.abs(x) > 1e-9)) ?? own.map(t => t.to).find(v => v.some(x => Math.abs(x) > 1e-9));
-        if (start) {
-          offset = start.map(roundTo);
-          for (const t of own) {
-            t.from = t.from.map((v, i) => roundTo(v - (start[i] ?? 0)));
-            t.to = t.to.map((v, i) => roundTo(v - (start[i] ?? 0)));
-          }
-        }
-      }
-      copies.push({ id, sourceTarget, createdAtStepKey: step, copies: 1, offset: offset as Vec3, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set([sourceTarget]), standsFor: new Set() });
-    }
-    errors.push(...stageCopyProblems(stage.label, entry.visible, toolSources, copies));
-    const narration = copies.map(narrationCopyRecord);
-    for (const pt of copies) if (pt.layout) copyLayouts.push({ stage: stage.id, id: pt.id, step: pt.createdAtStepKey, copies: pt.copies, layout: pt.layout, grid: { offset: pt.offset, rowOffset: pt.rowOffset, columns: pt.columns } });
-    stageTimelines[stage.id] = {
-      version: 1, id: stage.id, label: stage.label,
-      initial: { visible: [...entry.visible].sort(), pose, rotation: {}, rotationPivot: {} }, segments,
-      ...(narration.length ? { narrationDuplicates: narration } : {}),
-      ...(smartRecords.get(stage.id)?.length ? { smartObjects: smartRecords.get(stage.id) } : {}),
-    };
+    });
   }
-  stageSmartObjects(model, stages.map(s => s.id), stageTimelines, steps, new Map(stages.map(stage => [stage.id, scenes.initials.get(stage.steps[0]?.key ?? '') ?? new Map<string, string>()])));
-  errors.push(...rowAdmissionProblems(model, samples, { firstRow: String(steps[0]?.['key'] ?? ''), beatKeys, stepSamples, motion, plannedRows, tracksByStep, beatShape, toolSources }));
-  for (const { stage, record } of contextRecords(model, contextSteps)) {
-    const tl = stageTimelines[stage];
-    if (tl) tl['smartObjects'] = [...((tl['smartObjects'] as Json[] | undefined) ?? []), record];
-  }
-  if (!opts.familyAlone) errors.push(...unknownCameraHeads(graph, joinsPlayed, foldedCameras, headAddresses, headsSeen));
-  for (const p of applyStepViews(viewEntries, graph.presentation.home, { chapters: graph.presentation.chapters, admission: report })) (p.warning ? warnings : errors).push(p);
-  const carts = unitCarts(model, samples, atomOf, new Map(steps.map((st, i) => [String(st['key']), i])));
-  const cartIds = new Set(carts.map(cart => String(cart['id'])));
-  const segmentByStep = new Map<string, Json>();
-  for (const t of Object.values(stageTimelines)) for (const seg of t['segments'] as Json[]) {
-    const k = String(seg['stepKey']);
-    if (!segmentByStep.has(k)) segmentByStep.set(k, seg);
-  }
-  for (const [stepKey, units] of appearing) {
-    const segment = segmentByStep.get(stepKey);
-    const named = [...units].map(([unit, name]) => ({ id: unitCartId(unit), name })).filter(entry => cartIds.has(entry.id)).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    if (segment && named.length) segment['sets'] = [...((segment['sets'] as Json[] | undefined) ?? []), ...named];
-  }
-  const doc: Json = {
-    version: 2, _rev: graph.rev, format: SEQUENCE_FORMAT, dataset: graph.dataset,
-    seq: {
-      subassembly: graph.presentation.title ?? model.project.projectId, unit: 'mm', steps, groups, roleGroup,
-      ...(carts.length ? { carts } : {}), timelineVersion: 1, stageOrder: stages.map(s => s.id), stageTimelines,
-      authority: { version: 1, authoring: 'sequence' }, ...(graph.covers ? { covers: graph.covers.map(entry => ({ ...entry })) } : {}),
-    },
-  };
-  const copyViews = opts.layoutCopies === false ? {} : layoutCopyGrids(doc, copyLayouts, opts.copyViews);
-  return { doc, steps: report, warnings, errors, untitled, cameraSlots, copyLayouts, copyViews, stats: { steps: steps.length, stages: stages.length, tracks: trackCount, groups: groups.length, carts: carts.length }, divergentAxes: Object.fromEntries([...divergentAxes].map(([p, set]) => [p, [...set].sort()])), stepViews };
-}
 
-function lintSceneJump(jumps: Problem[], model: GraphModel, step: GuideStep, sm: SampleModel, part: string, was: Vec3, at: Vec3): void {
-  if (!isZero(sub(was, at), 1e-6) && !jumps.some(j => j.join === step.join && j.sample === sm.sample.label)) jumps.push({ code: 'SCENE_JUMP', join: step.join, sample: sm.sample.label, message: `${occName(model.project, part)} is shown at one spot when ${step.key} starts and the step needs it at another, ${Math.round(len(sub(at, was)))} mm away, with no move between: it would jump`, alternatives: ['build it in the chapter it is used in, or use it in a later chapter'] });
-}
-
-function lintRowOrder(misordered: Problem[], step: GuideStep, sm: SampleModel, rows: readonly number[]): void {
-  const back = rows.findIndex((r, i) => i > 0 && r <= (rows[i - 1] ?? -1));
-  if (back > 0 && !misordered.some(p => p.join === step.join && p.sample === sm.sample.label)) misordered.push({ code: 'BATCH_ROW_ADMISSION', join: step.join, sample: sm.sample.label, message: `${step.key} would lay ${sm.sample.label}'s beat ${back + 1} on row ${(rows[back] ?? 0) + 1}, at or before its beat ${back} on row ${(rows[back - 1] ?? 0) + 1}, out of the order it was checked in: a beat would be dropped or replayed`, alternatives: ['teach the batches of a concurrent group with no other input between them', 'give the input between them a batch of its own outside the group'] });
-}
-
-function initialPoseCollisions(firstPoses: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<SampleModel, Vec3>>>): Problem[] {
-  const out: Problem[] = [];
-  for (const [stage, parts] of firstPoses) for (const [part, requirements] of parts) {
-    const values = [...requirements].sort(([a], [b]) => a.sample.key.localeCompare(b.sample.key));
-    const first = values[0];
-    if (first && values.some(([, pose]) => !isZero(sub(pose, first[1]), 1e-6))) out.push({ code: 'INITIAL_POSE_COLLISION', subject: part, message: `${part} needs different initial poses in ${stage} for ${values.map(([sm]) => sm.sample.label).join(', ')}: one chapter cannot play both`, alternatives: ['use distinct occurrences or chapters for different teaching poses'] });
-  }
-  return out;
-}
-
-function uncheckedPlayback(model: GraphModel, samples: readonly SampleModel[], played: (step: GuideStep, m: SampleModel) => (string[] | undefined)[]): Problem[] {
-  const byFamily = new Map<string, SampleModel[]>();
-  for (const m of samples) pushTo(byFamily, m.sample.family, m);
-  const groups: { checked: SampleModel; others: SampleModel[]; fam: string }[] = [];
-  for (const [family, members] of byFamily) {
-    if (members.length < 2) continue;
-    const check = model.project.checkSamples.get(family);
-    const checked = check && modelsAt(members, [check])[0];
-    const others = checked ? members.filter(x => x !== checked) : [];
-    if (checked && others.length) groups.push({ checked, others, fam: familyLabel(family) });
-  }
-  if (!groups.length) return [];
-  const out: Problem[] = [];
-  for (const step of model.steps) {
-    const timelineOf = (m: SampleModel): string[] | undefined => {
-      const beats = played(step, m);
-      return beats.some(Boolean) ? beats.map(b => (b ?? []).join(' ; ')) : undefined;
-    };
-    for (const { checked, others, fam } of groups) {
-      const reference = timelineOf(checked);
-      const refJson = reference ? JSON.stringify(reference) : null;
-      for (const m of others) {
-        const timeline = timelineOf(m);
-        if ((!reference && !timeline) || (reference && timeline && JSON.stringify(timeline) === refJson)) continue;
-        const how = !reference ? `plays ${step.key}, which ${checked.sample.label} does not play` : !timeline ? `does not play ${step.key}, which ${checked.sample.label} plays` : `plays ${step.key} differently from ${checked.sample.label} (its moves, their motions or their behaviour)${firstDifference(reference, timeline)}`;
-        const acrossBench = [checked, m].some(x => (x.operations.get(step.join) ?? []).some(op => op.fromBench));
-        const alternatives = acrossBench ? [`build what ${step.join} moves across the bench in an earlier chapter: each chapter is its own scene, so it is taken up where it is joined, not carried there`] : ['select parts by a name pattern every size shares, with * where the name carries the size', 'an occurrence list (occ) that names other parts at other sizes cannot make one guide'];
-        out.push({ code: 'UNCHECKED_PLAYBACK', join: step.join, sample: m.sample.label, message: `${m.sample.label} ${how}${acrossBench ? ' (it moves a body across the bench from where it was built, by a distance each size lays out differently)' : ''}. The ${fam} family is checked at ${checked.sample.label}, and every configuration of it plays the motion checked there`, alternatives });
-      }
-    }
-  }
-  return out;
-}
-
-function separatingAxes(axes: readonly string[], pairs: readonly (readonly [Readonly<Json>, Readonly<Json>])[]): Set<string> {
-  const told = (axis: string, [a, b]: readonly [Readonly<Json>, Readonly<Json>]): boolean => String(a[axis] ?? '') !== String(b[axis] ?? '');
-  const chosen = new Set<string>();
-  for (let open = [...pairs]; ;) {
-    const best = axes.map(axis => ({ axis, n: open.filter(pair => told(axis, pair)).length })).reduce((a, b) => b.n > a.n ? b : a, { axis: '', n: 0 });
-    if (!best.n) return chosen;
-    chosen.add(best.axis);
-    open = open.filter(pair => !told(best.axis, pair));
-  }
-}
-
-const pairCount = (n: number, counts: Iterable<number>): number => {
-  let sumSq = 0;
-  for (const c of counts) sumSq += c * c;
-  return (n * n - sumSq) / 2;
-};
-
-function separatingAxesForSources(axisIds: readonly string[], axisCodes: readonly Int32Array[], smIndex: ReadonlyMap<SampleModel, number>, sources: readonly (readonly (readonly SampleModel[])[])[]): Set<string> {
-  const fallback = (): Set<string> => {
-    const pairs = new Map<string, readonly [Json, Json]>();
-    for (const groups of sources) for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) for (const a of groups[i] as readonly SampleModel[]) for (const b of groups[j] as readonly SampleModel[]) pairs.set(`${a.sample.key}\u0000${b.sample.key}`, [a.sample.params, b.sample.params]);
-    return separatingAxes(axisIds, [...pairs.values()]);
-  };
-  const first = sources[0] as readonly (readonly SampleModel[])[];
-  const domain: number[] = [];
-  const posInDomain = new Map<number, number>();
-  const firstGid: number[] = [];
-  for (let g = 0; g < first.length; g++) for (const sm of first[g] as readonly SampleModel[]) {
-    const idx = smIndex.get(sm);
-    if (idx === undefined || posInDomain.has(idx)) return fallback();
-    posInDomain.set(idx, domain.length);
-    domain.push(idx);
-    firstGid.push(g);
-  }
-  const n = domain.length;
-  let gids: Int32Array;
-  if (sources.length === 1) gids = Int32Array.from(firstGid);
-  else {
-    const perSource: Int32Array[] = [Int32Array.from(firstGid)];
-    for (let s = 1; s < sources.length; s++) {
-      const groups = sources[s] as readonly (readonly SampleModel[])[];
-      const arr = new Int32Array(n).fill(-1);
-      let seen = 0;
-      for (let g = 0; g < groups.length; g++) for (const sm of groups[g] as readonly SampleModel[]) {
-        const idx = smIndex.get(sm);
-        const pos = idx === undefined ? undefined : posInDomain.get(idx);
-        if (pos === undefined || arr[pos] !== -1) return fallback();
-        arr[pos] = g;
-        seen++;
-      }
-      if (seen !== n) return fallback();
-      perSource.push(arr);
-    }
-    gids = new Int32Array(n);
-    const tupleIds = new Map<string, number>();
-    for (let i = 0; i < n; i++) {
-      let keyStr = String(perSource[0]?.[i] ?? 0);
-      for (let s = 1; s < perSource.length; s++) keyStr += '|' + String(perSource[s]?.[i] ?? 0);
-      gids[i] = into(tupleIds, keyStr, () => tupleIds.size);
-    }
-  }
-  const chosen = new Set<string>(), used = new Uint8Array(axisIds.length);
-  const openPairsOf = (cell: readonly number[]): number => {
-    const counts = new Map<number, number>();
-    for (const pos of cell) {
-      const g = gids[pos] as number;
-      counts.set(g, (counts.get(g) ?? 0) + 1);
-    }
-    return pairCount(cell.length, counts.values());
-  };
-  const all = Array.from({ length: n }, (_, i) => i);
-  let cells: { items: number[]; total: number }[] = [{ items: all, total: openPairsOf(all) }];
-  if ((cells[0]?.total ?? 0) === 0) return chosen;
-  for (; ;) {
-    let bestAxis = -1, bestSep = 0;
-    for (let ai = 0; ai < axisIds.length; ai++) {
-      if (used[ai]) continue;
-      const codes = axisCodes[ai] as Int32Array;
-      let sep = 0;
-      for (const cell of cells) {
-        const byVal = new Map<number, { n: number; byG: Map<number, number> }>();
-        for (const pos of cell.items) {
-          const bucket = into(byVal, codes[domain[pos] as number] as number, () => ({ n: 0, byG: new Map() }));
-          const g = gids[pos] as number;
-          bucket.n++;
-          bucket.byG.set(g, (bucket.byG.get(g) ?? 0) + 1);
-        }
-        let same = 0;
-        for (const bucket of byVal.values()) if (bucket.byG.size >= 2) same += pairCount(bucket.n, bucket.byG.values());
-        sep += cell.total - same;
-      }
-      if (sep > bestSep) {
-        bestSep = sep;
-        bestAxis = ai;
-      }
-    }
-    if (bestSep === 0 || bestAxis < 0) return chosen;
-    used[bestAxis] = 1;
-    chosen.add(axisIds[bestAxis] as string);
-    const codes = axisCodes[bestAxis] as Int32Array;
-    const nextCells: { items: number[]; total: number }[] = [];
-    for (const cell of cells) {
-      const split = new Map<number, number[]>();
-      for (const pos of cell.items) pushTo(split, codes[domain[pos] as number] as number, pos);
-      for (const sub of split.values()) {
-        if (sub.length < 2) continue;
-        const firstG = gids[sub[0] as number];
-        if (sub.some(pos => gids[pos] !== firstG)) nextCells.push({ items: sub, total: openPairsOf(sub) });
-      }
-    }
-    if (!nextCells.length) return chosen;
-    cells = nextCells;
-  }
-}
-
-const trackCollision = (what: string): Problem => ({ code: 'TRACK_COLLISION', message: `${what}: one occurrence plays one motion` });
-const shownHas = (entry: ShownEntry, target: string): boolean =>
-  target.startsWith('occ|') ? entry.parts.has(target.slice(4)) || (entry.extras !== undefined && entry.extras.includes(target))
-    : (entry.standIns !== undefined && entry.standIns.includes(target)) || (entry.extras !== undefined && entry.extras.includes(target));
-
-function lintFocus(errors: Problem[], reported: Set<string>, join: string, cover: boolean, refs: readonly (readonly string[])[], shown: ReadonlyMap<SampleModel, ShownEntry> | undefined,
-  membersOf: ReadonlyMap<string, readonly string[]>, displays: ReadonlySet<string> | undefined, sceneStartOf: (sm: SampleModel) => { has(target: string): boolean } | undefined): void {
-  const uniqueEntries: ShownEntry[] = [], seenEntry = new Map<ReadonlySet<string>, ShownEntry[]>();
-  const uniqueEntryOf = (entry: ShownEntry): ShownEntry => {
-    const bucket = into(seenEntry, entry.parts, () => []);
-    const hit = bucket.find(other => other.standIns?.join('\0') === entry.standIns?.join('\0') && other.extras?.join('\0') === entry.extras?.join('\0'));
-    if (hit) return hit;
-    bucket.push(entry);
-    uniqueEntries.push(entry);
-    return entry;
-  };
-  for (const entry of shown?.values() ?? []) uniqueEntryOf(entry);
-  const inUnion = (target: string): boolean => uniqueEntries.some(e => shownHas(e, target));
-  refs.forEach((keys, i) => {
-    if (keys.length && !keys.some(k => inUnion(k) || (membersOf.get(k) ?? []).some(inUnion)) && !reported.has(join)) {
-      reported.add(join);
-      errors.push({ code: 'FOCUS_HIDDEN', join, message: `camera.focus[${i}] of ${join} frames parts the step does not show: the reader would look at empty space`, alternatives: ['focus a part or result the step shows', 'remove camera.focus to carry on the aim of the step before it'] });
-    }
-  });
-  if (!refs.length || !shown?.size) return;
-  const expanded = [...new Set(refs.flat().flatMap(k => membersOf.get(k) ?? [k]))].map(k => ({ k, bare: k.slice(4) }));
-  const visibleByEntry = new Map<ShownEntry, typeof expanded>();
-  for (const [sm, visible] of shown) {
-    if (!displays?.has(sm.sample.key)) continue;
-    const identity = `${join}|${sm.sample.key}|${cover}`;
-    if (reported.has(identity)) continue;
-    const deduped = uniqueEntryOf(visible);
-    const vis = into(visibleByEntry, deduped, () => expanded.filter(e => shownHas(deduped, e.k)));
-    let hit = false;
-    if (vis.length) {
-      let sceneStart: { has(target: string): boolean } | undefined, readScene = false;
-      for (const e of vis) {
-        if (sampleHasOccurrence(sm.sample, e.bare)) {
-          hit = true;
-          break;
-        }
-        if (!readScene) {
-          sceneStart = sceneStartOf(sm);
-          readScene = true;
-        }
-        if (sceneStart?.has(e.k)) {
-          hit = true;
-          break;
-        }
-      }
-    }
-    if (!hit) {
-      reported.add(identity);
-      errors.push({ code: 'FOCUS_HIDDEN', join, sample: sm.sample.label, message: `camera.${cover ? 'cover.focus' : 'focus'} of ${join} resolves no visible subject in ${sm.sample.label}: the reader would look at empty space`, alternatives: ['focus parts or results covering every configuration that plays the step', 'remove camera.focus to carry on the aim of the step before it'] });
-    }
-  }
-}
-
-function lintContinuation(errors: Problem[], warnings: Problem[], graph: Graph, join: string, continued: string | undefined, prior: string | undefined, rests: ReadonlyMap<string, string>): void {
-  const text = presentationOf(graph, join);
-  if (text.continues && !continued) errors.push({ code: 'NARRATION_CONTINUATION_INVALID', join, message: `${join} continues ${text.continues}, which must be the join emitted just before it in its chapter${prior ? ` (it follows ${prior})` : ''}` });
-  if (!continued) return;
-  const owner = continuationOwner(graph, join) ?? continued;
-  const ownRest = rests.get(join);
-  const pageRest = rests.get(owner);
-  if (cameraOwnsView(text.camera)) warnings.push({ code: 'CONTINUATION_CAMERA_IGNORED', warning: true, join, message: `${join} inherits ${owner}'s page view and zoom, so its own playback view declarations are ignored. Its own focus remains available.`, alternatives: [`set-camera ${join} camera: null`, `set-camera ${owner}`, `set-narration ${join} continues: null`] });
-  if (ownRest && pageRest && ownRest !== pageRest) warnings.push({ code: 'CONTINUATION_REST_FACE_CHANGED', warning: true, join, message: `${join} declares rest face ${ownRest}, but its continued page keeps ${owner}'s ${pageRest} camera ground. Use the same physical bench face or give this real operation an independent page.`, alternatives: [`keep rest face ${pageRest}`, `set-narration ${join} continues: null`] });
-}
-
-function lintFoldedHeads(warnings: Problem[], reported: Set<string>, graph: Graph, join: Join, cls: number, folded: readonly number[]): void {
-  const heads = presentationOf(graph, join.id).heads;
-  for (const h of folded) {
-    const title = heads?.[h - 1];
-    if (title && !reported.has(`${join.id}|heads[${h - 1}]`) && reported.add(`${join.id}|heads[${h - 1}]`)) warnings.push({ code: 'HEAD_FOLDED', warning: true, join: join.id, message: `heads[${h - 1}] of ${join.id} ("${title}") titled a copy that now goes in staggered in the step before it, so it titles nothing: remove it. Once its heads title only its displayed steps, heads and camera.heads number those steps`, alternatives: [`set-text ${join.id} heads`] });
-    for (const address of [String(h), `class${cls + 1}:${h}`]) if (cameraOf(graph, join)?.heads?.[address] && !reported.has(`${join.id}|${address}`)) {
-      reported.add(`${join.id}|${address}`);
-      warnings.push({ code: 'HEAD_FOLDED', warning: true, join: join.id, message: `camera.heads.${address} of ${join.id} framed a copy that now goes in staggered in the step before it, so it frames nothing: remove it`, alternatives: [`remove camera.heads.${address}`] });
-    }
-  }
-}
-
-const titleMissing = (join: string, missing: string): Problem => ({ code: 'TITLE_MISSING', join, message: `${join} has no authored title for its ${missing === 'title' ? 'first step' : missing === 'copies' ? 'remaining copies step' : `step ${missing}`}: a step title is always authored, never generated`, alternatives: [`set-text ${join} ${missing.replace(/\[\d+\]$/, '')}`] });
-const previousNotAdmitted = (join: string, continues: string, sample: string): Problem => ({ code: 'NARRATION_PREVIOUS_NOT_ADMITTED', join, sample, message: `${join} continues ${continues}, whose step just before it ${sample} does not play: a continued step needs the step it continues wherever it plays` });
-
-function stageCopyProblems(stage: string, visible: ReadonlySet<string>, toolSources: ReadonlyMap<string, string>, copies: readonly { layout?: CopyLayout | undefined; copies: number; createdAtStepKey: string }[]): Problem[] {
-  const out: Problem[] = [];
-  for (const t of visible) if (toolSources.has(t)) out.push({ code: 'TOOL_ACROSS_STAGES', message: `a tool's stand-in (${t.slice('tmpdup|'.length)}) is still in place when ${stage} starts: a tool is taken out in the stage it is put in` });
-  for (const pt of copies) if (pt.layout) {
-    const msg = authoredCopyGridProblem(pt.layout, pt.copies);
-    if (msg) out.push({ code: 'COPY_LAYOUT_INVALID', message: `${pt.createdAtStepKey}: ${msg}` });
-  }
-  return out;
-}
-
-function rowAdmissionProblems(model: GraphModel, samples: readonly SampleModel[], built: {
-  firstRow: string; beatKeys: (step: GuideStep) => string[]; stepSamples: ReadonlyMap<string, ReadonlySet<string>>; motion: ReadonlyMap<string, ReadonlyMap<SampleModel, unknown>>
-  plannedRows: ReadonlyMap<string, ReadonlyMap<SampleModel, { movers: ReadonlySet<string>; continues: boolean }>>; tracksByStep: ReadonlyMap<string, readonly Track[]>
-  beatShape: ReadonlyMap<string, { continues: boolean }>; toolSources: ReadonlyMap<string, string>
-}): Problem[] {
-  const { firstRow, stepSamples, motion, plannedRows, tracksByStep, beatShape, toolSources } = built;
-  const out: Problem[] = [];
-  const allMoversByRow = new Map<string, string[]>(), trackOccsByRow = new Map<string, string[]>();
-  const allMoversOf = (k: string): readonly string[] => into(allMoversByRow, k, () => [...new Set([...(plannedRows.get(k)?.values() ?? [])].flatMap(p => [...p.movers]))]);
-  const trackOccsOf = (k: string): readonly string[] => into(trackOccsByRow, k, () => [...new Set((tracksByStep.get(k) ?? []).flatMap(t => {
-    const s = toolSources.get(t.target) ?? t.target;
-    return s.startsWith('occ|') ? [s.slice(4)] : [];
-  }))]);
-  for (const step of model.steps) {
-    const keys = built.beatKeys(step), admitted = stepSamples.get(step.key);
-    if (!admitted?.size) continue;
-    const rowMovers = keys.map(allMoversOf);
-    const rowMotion = keys.map(k => motion.get(k));
-    const rowPlanned = keys.map(k => plannedRows.get(k));
-    const rowCont = keys.map(k => !!beatShape.get(k)?.continues);
-    for (const sm of samples) {
-      if (!admitted.has(sm.sample.key)) continue;
-      let reason = '', wrong = -1;
-      for (let r = 0; r < keys.length; r++) {
-        const k = keys[r] as string, mot = rowMotion[r];
-        if (!mot?.has(sm)) {
-          if (!mot?.size) continue;
-          if (k === firstRow) {
-            reason = 'the guide\'s first row is shown wherever the guide is';
-            wrong = r;
-            break;
-          }
-          if (trackOccsOf(k).some(p => sampleHasOccurrence(sm.sample, p))) {
-            reason = 'a part another configuration moves there is in it';
-            wrong = r;
-            break;
-          }
-          continue;
-        }
-        const mine = rowPlanned[r]?.get(sm), all = rowMovers[r] as readonly string[];
-        if (!mine || all.length > mine.movers.size) {
-          const foreign = all.find(p => sampleHasOccurrence(sm.sample, p) && !mine?.movers.has(p));
-          if (foreign) {
-            reason = `another configuration moves its ${model.project.occ.get(foreign)?.name ?? foreign} there, which its own plan moves on another row`;
-            wrong = r;
-            break;
-          }
-        }
-        if (mine && r > 0 && rowCont[r] !== mine.continues) {
-          reason = mine.continues ? 'its own plan continues a step there, where the row heads a step of its own' : 'its own plan starts a step there, where the row continues the step before';
-          wrong = r;
-          break;
-        }
-        let at = r;
-        while (at > 0 && rowCont[at]) if (rowMotion[--at]?.has(sm)) {
-          at = r;
-          break;
-        }
-        if (at !== r) {
-          reason = 'it plays the row as a follower of a head it does not play';
-          wrong = r;
-          break;
-        }
-      }
-      if (wrong >= 0) out.push({ code: 'BATCH_ROW_ADMISSION', join: step.join, sample: sm.sample.label, message: `the Builder would show ${sm.sample.label} row ${wrong + 1} of ${step.key} as laid out over the configurations (${reason}): it would stop on, or replay, another configuration's work`, alternatives: ['start the guide with a step every configuration plays, before a batch only some of them play', 'teach the inputs only some configurations play in a batch of their own, after the inputs every configuration plays'] });
-    }
-  }
-  return out;
-}
-
-function unknownCameraHeads(graph: Graph, played: ReadonlySet<string>, folded: ReadonlySet<string>, headAddresses: ReadonlyMap<string, ReadonlySet<string>>, headsSeen: ReadonlyMap<string, number>): Problem[] {
-  const out: Problem[] = [];
-  for (const join of graph.joins) if (played.has(join.id)) for (const n of Object.keys(cameraOf(graph, join)?.heads ?? {})) {
-    if (folded.has(`${join.id}|${n}`)) continue;
-    if (!/^[0-9]+$/.test(n)) {
-      const shown = [...headAddresses.get(join.id) ?? []].sort();
-      if (!shown.includes(n)) out.push({ code: 'CAMERA_HEAD_UNKNOWN', join: join.id, message: `camera.heads.${n} of ${join.id} names a head it does not display: it displays ${shown.length ? shown.join(', ') : 'no head of a further identity class'}`, alternatives: [...shown.map(a => `camera.heads.${a}`), `remove camera.heads.${n}`] });
-    } else if (Number(n) > (headsSeen.get(join.id) ?? 0)) {
-      out.push({ code: 'CAMERA_HEAD_UNKNOWN', join: join.id, message: `camera.heads.${n} of ${join.id} names a head it does not display: it shows ${headsSeen.get(join.id) ?? 0} later head${(headsSeen.get(join.id) ?? 0) === 1 ? '' : 's'} after its first step`, alternatives: ['name a head by its number in heads, from 1', `remove camera.heads.${n}`] });
-    }
-  }
-  return out;
-}
-
-export interface CopyLayoutEntry {
-  stage: string;
-  id: string;
-  step: string;
-  copies: number;
-  layout: CopyLayout;
-  grid: CopyGrid
-}
-
-export function layoutCopyGrids(doc: Json, layouts: readonly CopyLayoutEntry[], views?: Readonly<Record<string, readonly number[]>>): Record<string, number[]> {
-  const seq = doc['seq'] as Json;
-  const steps = seq['steps'] as Json[];
-  const timelines = seq['stageTimelines'] as Record<string, Json>;
-  const used: Record<string, number[]> = {};
-  for (const entry of layouts) {
-    const record = ((timelines[entry.stage]?.['narrationDuplicates'] ?? []) as Json[]).find(r => r['id'] === entry.id);
-    if (!record) continue;
-    let q: number[] | undefined;
-    if (views) {
-      const named = views[entry.step];
-      if (named) q = [...named];
-    }
+  private subject(join: Join, state: StepState | undefined, sm: SampleModel, page: PlayedPage): PartSet {
+    const out = this.bits(), played = state?.played;
+    if (!state?.plan.length) for (const part of sm.nodes.get(join.id)?.worked?.get(played?.id ?? '') ?? []) out.add(part);
     else {
-      const index = steps.findIndex(st => st['key'] === entry.step);
-      const view = index < 0 ? null : effectiveView(steps, index);
-      if (view?.r?.length === 4) q = viewTurn(view);
+      for (const part of [...played?.baseParts ?? [], ...played?.startParts ?? [], ...played?.partsAfter ?? []]) out.add(part);
+      for (const part of page.brings) out.add(part);
     }
-    const laid = entry.layout.authored ?? (q ? copyGridFor(entry.layout, entry.copies, q) : null);
-    const grid: CopyGrid = laid ?? entry.grid;
-    if (q && laid) used[entry.step] = q;
-    record['offset'] = grid.offset;
-    if (grid.columns > 0) Object.assign(record, { rowOffset: grid.rowOffset, columns: grid.columns });
-    else for (const field of ['columns', 'rowOffset', 'slot']) delete record[field];
+    return this.bits().addIntersection(out.freeze(), page.shows).freeze();
   }
-  return used;
+
+  private marksOf(join: Join): { id: string; on: (PartSet | undefined)[]; faces: unknown[] }[] {
+    const groups = faceGroupsOf(this.model);
+    return (join.operations ?? []).flatMap(op => {
+      const faces = new Map<string, unknown>(), on = this.samples.map(sm => {
+        const own = (sm.nodes.get(join.id)?.preparation ?? []).filter(prepared => prepared.id === op.id).flatMap(prepared => [...prepared.faces]);
+        for (const [part, names] of own) for (const name of names) { const group = groups[name], geometry = this.model.project.occ.get(part)?.geomId; if (group && group.geometry === geometry) faces.set(`${part}|${name}`, { target: keyOf(part), geometry: group.geometry, mesh: group.mesh, group: name, color: PREPARE_COLOR, ...(op.through ? { through: true } : {}) }); }
+        return own.length ? this.bits(own.map(([part]) => part)).freeze() : undefined;
+      });
+      return on.some(own => own) ? [{ id: op.id, on, faces: [...faces.values()] }] : [];
+    });
+  }
+
+  private sets(step: GuideStep, row: number, here: readonly (PlayedPage | undefined)[], plays: (build: number) => boolean): PageSet[] {
+    const copied = row === 0 ? [...(this.scenes.sets.get(step.key)?.values() ?? [])].map(pattern => ({ id: pattern.id, of: this.book.ordered([...pattern.sources].map(bareOf).sort(byKey)), ...(pattern.name ? { name: `${pattern.copies}x ${pattern.name}` } : {}) })) : [];
+    const kinds = [...new Set(here.flatMap(page => [...page?.callouts.keys() ?? []]))], { labels } = this.teaching(step.join);
+    const units = row === 0 ? [...new Map(this.samples.flatMap((sm, b) => { const unit = plays(b) ? this.appearing(sm, step) : null; return unit ? [unit] : []; }))].map(([id, name]) => ({ id: unitCartId(id), of: this.book.fold(this.samples.map(sm => { const unit = sm.nodes.get(step.join)?.instances.find(own => own.id === id); return unit && this.bits(unit.partsAfter).freeze(); }), plays, byKey), name, cart: true as const })) : [];
+    return [...copied, ...kinds.map(kind => ({ id: `${rowId(step.key, row)} ${kind}`, of: this.book.fold(here.map(page => page && this.bits(page.callouts.get(kind)).freeze()), plays, byKey), name: labels[kind] ?? '' })), ...units];
+  }
+  private appearing(sm: SampleModel, step: GuideStep): [string, string] | null {
+    const unit = sm.states.get(step.key)?.played, build = this.builds[this.samples.indexOf(sm)];
+    if (!unit || unit.id.startsWith(`${step.join}#`) || !unit.baseParts.length || !build?.appears(step.key)) return null;
+    const name = bodyName(sm, unit.id, step.join, this.model.walk);
+    return name ? [unit.id, singularName(name)] : null;
+  }
+
+  private moves(here: readonly (PlayedPage | undefined)[], plays: (build: number) => boolean): PageMove[] {
+    const slots = slotNames(here), found = new Map<string, { move: Omit<PageMove, 'of'>; about: Leg['about']; on: (PartSet | undefined)[]; queue: string }>(), orders: string[][] = [], queues = new Map<string, Map<string, string[]>>();
+    const named = (b: number, name: string): string => name.replace(/^([my])(\d+)/, (_, kind: string, slot: string) => kind + slots(b, Number(slot)));
+    here.forEach((page, b) => {
+      const order: string[] = [];
+      for (const { parts, about, still: _still, how, cart, slot, pool, ...rest } of page?.legs ?? []) {
+        const { order: listed, ...ways } = how ?? {}, queue = `${named(b, pool ?? cart ?? '')} ${rest.start}`;
+        if (listed) into(queues, queue, () => new Map<string, string[]>()).set(listed.join(), listed);
+        const move = { ...rest, ...(how ? { how: { ...ways, ...(listed ? { order: 0 } : {}) } } : {}), ...(cart ? { cart: named(b, cart) } : {}), ...(slot ? { slot: named(b, slot) } : {}), ...(pool ? { pool: named(b, pool) } : {}) } as Omit<PageMove, 'of'>;
+        const name = JSON.stringify([move, about]), entry = into(found, name, () => ({ move, about, on: [], queue }));
+        entry.on[b] = entry.on[b]?.union(parts) ?? parts;
+        if (!order.includes(name)) order.push(name);
+      }
+      if (order.length) orders.push(order);
+    });
+    return (inOneOrder(orders) ?? [...found.keys()]).map(name => {
+      const { move, about, on, queue } = found.get(name) as NonNullable<ReturnType<typeof found.get>>, listed = [...queues.get(queue)?.values() ?? []];
+      return { of: this.book.fold(here.map((_, b) => on[b]), plays, byKey), ...move, ...(about ? { about: this.spot(about) } : {}), ...(move.how?.order === undefined ? {} : { how: { ...move.how, order: this.book.ordered(inOneOrder(listed) ?? listed.flat()) } }) };
+    });
+  }
+
+  private focus(step: GuideStep, join: Join, authored: readonly Ref[] | null | undefined, set: readonly string[], here: readonly (PlayedPage | undefined)[], extra: readonly PartSet[], states: readonly (StepState | undefined)[]): string[] | undefined {
+    if (authored) return [...new Set(authored.flatMap(ref => this.refParts(ref, step)))].flatMap(key => [key, ...this.twins(key, set)]);
+    if (step.kind !== 'copies') return undefined;
+    if (states.some(state => state?.represented?.length)) return [];
+    const smart = [...new Set(extra.flatMap(own => [...own].filter(key => Object.hasOwn(join.sets ?? {}, this.drawn.get(key)?.sets ?? ''))))], fresh = [...new Set(here.flatMap(page => [...page?.brings ?? []].map(keyOf)))].sort();
+    return fresh.length ? [...fresh, ...smart] : smart;
+  }
+  private refParts(ref: Ref, step: GuideStep): string[] {
+    const { model } = this, smart = 'result' in ref ? [...this.drawn].find(([, { sets }]) => sets === ref.result)?.[0] : undefined;
+    if (smart) return [smart, ...this.samples.flatMap(sm => (sm.states.get(step.key)?.context?.participants ?? []).flatMap(p => p.kind === 'smart' && 'result' in ref && p.source === ref.result ? [p.target] : []))].slice(-1);
+    const own = 'result' in ref ? model.samples.flatMap(sm => (sm.nodes.get(ref.result)?.instances ?? []).filter(inst => !ref.in || inst.origin.some(id => resolveSelector(model.project, model.graph, sm.sample, { name: '*', in: ref.in as string[] }).includes(id))).flatMap(inst => inst.partsAfter)) : model.samples.flatMap(sm => resolveSelector(model.project, model.graph, sm.sample, ref.part));
+    const keys = new Set(own.map(keyOf)), views = new Set<string>();
+    for (const sm of this.samples) for (const p of sm.states.get(step.key)?.context?.participants ?? []) if ((p.kind === 'occurrence' && p.sources.some(id => keys.has(keyOf(id)))) || (p.kind === 'generated' && 'result' in ref && ref.result === step.join)) views.add(p.target);
+    return [...(views.size ? views : keys)];
+  }
+  private twins(key: string, set: readonly string[]): string[] {
+    const table = smartDescriptors(this.model.project), own = this.drawn.get(key)?.thing, active = set.flatMap(other => this.drawn.get(other)?.thing ?? []);
+    if (!own || active.some(other => other.descriptor === own.descriptor && other.key !== key)) return [];
+    const twins = active.filter(other => other.kind === own.kind && other.descriptor !== own.descriptor && descriptorFields(table, other.descriptor)?.focusTwinOf === own.descriptor && !this.book.meet(key, other.key));
+    return twins.length === 1 && twins[0] ? [twins[0].key] : [];
+  }
+
+  private lookAt(): RowLook[] {
+    const { graph } = this.model, admission = this.rows.map(row => ({ key: row.id, samples: this.samples.flatMap((sm, b) => row.plays(b) ? [sm.sample.label] : []) }));
+    const { looks, problems } = rowLooks(this.rows.map(row => row.look), graph.presentation.home, { chapters: graph.presentation.chapters, admission });
+    for (const p of problems) (p.warning ? this.warnings : this.errors).push(p);
+    this.rows.forEach((row, i) => {
+      const before = this.rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined;
+      if (row.keepsView && !row.follows && before?.z !== undefined) { const { z: _z, ...view } = before, look = looks[i] as RowLook; Object.assign(look, { view, own: true, from: { ...look.from, zoom: { from: 'copies', step: row.id } } }); const next = looks[i + 1]; if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; } }
+    });
+    let carried: string[] | undefined, aim: CameraSource = { from: 'everything', step: null };
+    this.rows.forEach((row, i) => {
+      const { view, own, tile, cover, from } = looks[i] as RowLook, page = row.page, { face } = row.look;
+      if (this.rows[i - 1]?.stage !== row.stage) { carried = undefined; aim = { from: 'everything', step: null }; }
+      carried = row.focus ?? carried;
+      if (row.focus) aim = row.focus.length ? { from: row.step.kind === 'copies' ? 'copies' : 'written', step: row.id } : { from: 'everything', step: null };
+      this.cameras.set(row.id, { ...from, aim: { ...aim, from: aim.step === null || aim.step === row.id ? aim.from : 'carried' } });
+      const focus = carried?.length ? this.book.list(carried.map(bareOf)) : undefined, coverFocus = row.coverFocus === undefined ? focus : row.coverFocus.length ? this.book.list(row.coverFocus.map(bareOf)) : undefined, coverView = cover ?? view;
+      Object.assign(page, view ? { view } : {}, focus === undefined ? {} : { focus }, row.focus !== undefined || own ? { keyed: true } : {}, face && face !== 'BOTTOM' ? { rests: face } : {}, tile ? { tile: true } : {}, (row.coverFocus !== undefined || cover) && (coverFocus !== focus || JSON.stringify(coverView) !== JSON.stringify(view)) ? { cover: { ...(coverView ? { view: coverView } : {}), ...(coverFocus === undefined ? {} : { focus: coverFocus }) } } : {});
+    });
+    return looks;
+  }
+
+  private addCopy(id: string, stage: number, page: number, step: GuideStep, lay: PageLay[]): void {
+    const pattern = this.patterns[stage]?.find(own => own.id === id) as CopyPattern, sources = [...pattern.sources].map(bareOf), { copies, offset, columns, rowOffset, slot, destinations, kind, clip, standsFor } = pattern, name = this.scenes.sets.get(step.key)?.get(id)?.name;
+    this.copies.push({ stage, pattern, copy: {
+      id, of: this.book.ordered(sources.sort(byKey)), ...(name ? { name: `${copies}x ${name}` } : {}), ...(lay.length ? { lay } : {}), page, copies, offset,
+      ...(kind === 'context' || destinations ? {} : { ...(columns ? { columns } : {}), rowOffset, slot }), ...(destinations ? { destinations } : {}), ...(standsFor.size ? { standsFor: this.book.ordered([...standsFor].sort().map(bareOf)) } : {}), ...(kind === 'context' ? { context: true as const } : {}), ...(clip ? { clip } : {}),
+    } });
+  }
+  private layCopies(looks: readonly RowLook[]): void {
+    for (const { copy, pattern } of this.copies) if (pattern) {
+      const { layout, copies, createdAtStepKey: step } = pattern, view = looks[copy.page]?.view, turn = view && viewTurn(view), problem = layout && authoredCopyGridProblem(layout, copies);
+      if (problem) this.errors.push({ code: 'COPY_LAYOUT_INVALID', message: `${step}: ${problem}` });
+      if (layout) {
+        const grid = layout.authored ?? (turn && copyGridFor(layout, copies, turn)) ?? pattern;
+        Object.assign(copy, { offset: grid.offset, columns: grid.columns, rowOffset: grid.rowOffset });
+        if (!(grid.columns > 0)) for (const field of ['columns', 'rowOffset', 'slot'] as const) delete copy[field];
+      }
+      const by = this.book.apart(this.samples.map(({ sample }) => this.sizes?.copy(sample, pattern, turn) ?? undefined)).filter(({ value }) => value.some(shift => shift !== null));
+      if (by.length) copy.by = by.map(({ value: [along, across], only }) => [along, across, ...(only ? [only] : [])] as NonNullable<GuideCopy['by']>[number]);
+    }
+  }
+
+  private nameCopies(carts: readonly GuideCart[]): void {
+    const { book } = this, named = (list: number | undefined): string => JSON.stringify([...new Set(readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; }))].sort());
+    const units = carts.map(({ name, at }) => ({ name, parts: named(at[0]?.[1]) }));
+    for (const { copy } of this.copies) if (copy.standsFor !== undefined) {
+      const parts = named(copy.standsFor), names = new Set(units.flatMap(unit => unit.parts === parts ? [unit.name] : []));
+      if (names.size === 1) copy.title = [...names][0] as string;
+    }
+  }
+
+  private carts(): GuideCart[] {
+    const { samples, model, byId } = this, pageOf = new Map<string, number>(), now = samples.map(() => new Map<string, BitBuilder>()), inside = new Map<string, string>(), labels = new Map<string, string>(), carts = new Map<string, GuideCart['at']>(), owners = samples.map(sm => soleUnits(sm, model.walk));
+    this.rows.forEach((row, at) => { if (!pageOf.has(row.step.join)) pageOf.set(row.step.join, at); });
+    for (const join of model.walk) {
+      const at = pageOf.get(join), verb = byId.get(join)?.verb, touched = new Set<string>();
+      if (at === undefined || verb === 'given' || verb === 'reference' || benchInspection(byId.get(join))) continue;
+      samples.forEach((sm, b) => {
+        const node = sm.nodes.get(join);
+        if (!node?.exists) return;
+        for (const unit of node.instances) {
+          if (node.join.name) labels.set(unit.id, node.join.name);
+          const parts = into(now[b] as Map<string, BitBuilder>, unit.id, () => this.bits(restOf(sm, unit.id).filter(part => owners[b]?.get(part) === unit.id)));
+          for (const part of [...unit.startParts, ...unit.arrivals.flatMap(arrival => arrival.kind === 'unit' || stateMove(arrival) ? [] : arrival.occ)]) if (owners[b]?.get(part) === unit.id) parts.add(part);
+          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) { parts.addAll(now[b]?.get(arrival.unit) ?? []); inside.set(arrival.unit, unit.id); touched.add(arrival.unit); }
+          touched.add(unit.id);
+        }
+      });
+      for (const unit of touched) into(carts, unit, () => []).push([at, this.book.fold(now.map(own => own.get(unit)?.freeze())), inside.get(unit) ?? null]);
+    }
+    return [...carts].flatMap(([unit, at]) => labels.has(unit) && at.some(([, of]) => this.book.lists[of]?.length) ? [{ id: unitCartId(unit), name: labels.get(unit) as string, unit: true as const, ...(model.graph.presentation?.openUnits ? { open: true as const } : {}), at: at.filter(([, of, parent], i) => i === 0 || of !== at[i - 1]?.[1] || parent !== at[i - 1]?.[2]).map(([page, of, parent]) => [page, of, parent && labels.has(parent) ? unitCartId(parent) : null] as GuideCart['at'][number]) }] : []);
+  }
+
+  private atoms(): Guide['atoms'] {
+    const { model, samples } = this, atomOf = new Map<string, string>(), atoms = new Map<string, Set<string>>(), add = (atom: string, parts: readonly string[]): void => { for (const part of parts) if (!atomOf.has(part)) { atomOf.set(part, atom); into(atoms, atom, () => new Set()).add(part); } };
+    const looks = (id: string): boolean => this.byId.get(id)?.verb === 'inspect', walk = [...model.walk.filter(id => !looks(id)), ...model.walk.filter(looks)], nameOf = (id: string): string => (model.project.occ.get(id)?.name ?? id).replace(/(?!^)__.*$/, '');
+    for (const sm of samples) for (const id of walk) for (const unit of sm.nodes.get(id)?.exists ? sm.nodes.get(id)?.instances ?? [] : []) {
+      add(`${id} base`, unit.startParts);
+      for (const arrival of unit.arrivals) if (arrival.kind !== 'unit' && !stateMove(arrival)) add(`${id} ${arrival.input}`, arrival.occ);
+    }
+    return [...atoms.values()].flatMap(parts => {
+      const read = sizeNeutralNames(model.project.space, [...parts].map(nameOf), configurationWords(model.project)), of = (id: string): string => read.get(nameOf(id)) ?? id, kinds = new Set(read.values()).size;
+      return kinds < 2 || (kinds === 2 && samples.some(sm => new Set([...parts].filter(id => sm.sample.occIds.has(id)).map(of)).size > 1)) ? [[this.book.list(parts), neutralLabel(model, read.keys(), true)] as [number, string]] : [];
+    });
+  }
+
+  private readonly numberings = new Map<string, HeadNumbering | null>();
+  private numberingOf(step: GuideStep): HeadNumbering | null {
+    return into(this.numberings, step.key, () => {
+      const states = this.samples.flatMap(sm => { const state = sm.states.get(step.key); return state?.authoredPlan ? [state] : []; });
+      if (!states.length) return null;
+      const now = stepRowLayout(this.plansOf(step.key), this.teaching(step.join).teaching), before = stepRowLayout(states.map(state => state.authoredPlan), presentationOf(this.model.graph, step.join).teaching), toBefore = new Map<number, number>(), goesOn = { before: new Map<number, boolean>(), now: new Map<number, boolean>() };
+      let last = 0, rows = 0;
+      for (const state of states) {
+        const old = state.authoredPlan ?? [], oldRows = before.rowsOf(old), newRows = now.rowsOf(state.plan);
+        old.forEach((beat, i) => { const row = oldRows[i] as number; last = Math.max(last, row); if (row > 0 && !goesOn.before.has(row)) goesOn.before.set(row, beat.continues); });
+        state.plan.forEach((beat, i) => {
+          const row = newRows[i] as number, first = beat.moves[0], same = first ? old.findIndex(other => other.moves.some(move => move.ops[0] === first.ops[0] && move.phase === first.phase)) : -1;
+          rows = Math.max(rows, row + 1);
+          if (row > 0 && !goesOn.now.has(row)) goesOn.now.set(row, beat.continues);
+          if (same >= 0 && !toBefore.has(row)) toBefore.set(row, oldRows[same] as number);
+        });
+      }
+      const headAt: number[] = [];
+      for (let row = 0, head = -1; row <= last; row++) headAt[row] = goesOn.before.get(row) ? head : ++head;
+      const heads = Array.from({ length: rows }, (_, row) => row).filter(row => !goesOn.now.get(row)), numbers = heads.map(row => toBefore.has(row) ? headAt[toBefore.get(row) as number] : undefined);
+      if (!numbers.every((n, i) => n !== undefined && (i === 0 || n > (numbers[i - 1] as number)))) return null;
+      const of = new Map(heads.map((row, i) => [row, numbers[i] as number])), shown = new Set(headAt);
+      return { of: row => of.get(row), folded: [...shown].filter(head => head > 0 && !numbers.includes(head)).sort((a, b) => a - b), authored: shown };
+    });
+  }
+  private readonly kept = new Map<string, boolean>();
+  private keepsNumbering(join: string): boolean {
+    return into(this.kept, join, () => {
+      const own = presentationOf(this.model.graph, join).heads ?? [];
+      if (!own.length) return false;
+      const numbered = this.model.steps.filter(step => step.join === join && step.kind !== 'copies').flatMap(step => this.numberingOf(step) ?? []);
+      return numbered.some(n => n.folded.length) && numbered.every(n => [...n.authored].every(head => head === 0 || !!own[head - 1]));
+    });
+  }
+
+  private report(): Pick<CompileResult, 'steps' | 'pages'> {
+    const out: CompileResult['steps'] = [], pages = new Map<string, { step: string; join: string }>();
+    this.rows.forEach((row, at) => {
+      const head = out.at(-1), follows = row.page.follows && row.row > 0 && this.rows[at - 1]?.step === row.step && !this.headOf(row);
+      pages.set(row.id, { step: follows && head ? head.key : row.id, join: row.step.join });
+      if (follows && head) { head.beats++; return; }
+      const here = this.samples.filter((_, b) => row.plays(b));
+      out.push({ key: row.id, join: row.step.join, kind: row.step.kind, stage: (this.stages[row.stage] as Stage).id, title: row.page.title, beats: 1, families: [...new Set(here.map(sm => familyLabel(sm.sample.family)))], samples: here.map(sm => sm.sample.label) });
+    });
+    return { steps: out, pages };
+  }
+  private headOf(row: Row): boolean { return !this.samples.some(sm => { const plan = sm.states.get(row.step.key)?.plan ?? []; return plan.some((beat, i) => beat.continues && stepRowLayout(this.plansOf(row.step.key), this.teaching(row.step.join).teaching).rowsOf(plan)[i] === row.row); }); }
+
+  private lint(looks: readonly RowLook[], report: CompileResult['steps']): void {
+    const { model, samples } = this, rows = this.rows;
+    this.errors.push(...uncheckedPlayback(model, samples, step => { const layout = stepRowLayout(this.plansOf(step.key), this.teaching(step.join).teaching); return plan => layout.rowsOf(plan); }));
+    const found = focusProblems(samples, rows.map(row => ({ join: row.step.join, focus: row.focus, inherits: row.focus === undefined && !row.follows && row.step.kind !== 'copies', stage: row.stage, cover: row.coverFocus, shows: row.shows })));
+    this.errors.push(...found.errors);
+    this.warnings.push(...found.warnings);
+    this.errors.push(...this.sizes?.problems ?? []);
+    const continued = continuationProblems(model.graph, rows.map(row => ({ join: row.step.join, stage: row.stage, follows: row.follows })), restFaces(model.graph, model.chapterOf));
+    this.errors.push(...continued.errors);
+    this.warnings.push(...continued.warnings);
+    this.errors.push(...unknownHeadProblems(model.graph, report, this.heads, this.folded));
+    const authored = new Set(Object.entries(model.graph.presentation.steps ?? {}).flatMap(([id, step]) => step.camera?.cover?.view !== undefined ? [id] : []));
+    this.errors.push(...coverTileProblems(rows.flatMap((row, i) => looks[i]?.tile ? [{ id: row.id, join: row.step.join, stage: (this.stages[row.stage] as Stage).label, view: looks[i]?.cover ?? row.page.view }] : []), authored));
+  }
+}
+
+interface HeadNumbering { of: (row: number) => number | undefined; folded: number[]; authored: ReadonlySet<number> }
+
+function chainsOf(stage: Stage, continues: (join: string) => string | undefined): GuideStep[][] {
+  const chains: GuideStep[][] = [], goesOn = new Map<string, boolean>();
+  let last = '';
+  for (const step of stage.steps) {
+    const own = into(goesOn, step.join, () => !!last && continues(step.join) === last);
+    if (own) (chains.at(-1) as GuideStep[]).push(step); else chains.push([step]);
+    last = step.join;
+  }
+  return chains;
+}
+
+function slotNames(here: readonly (PlayedPage | undefined)[]): (build: number, slot: number) => number {
+  const lead = new Map<string, string>(), root = (part: string): string => { let at = part; while (lead.get(at) !== at) at = lead.get(at) ?? at; return at; };
+  const firsts = here.map(page => {
+    const slots = new Map<number, string>();
+    for (const { cart, slot, parts } of page?.legs ?? []) {
+      const at = /^m(\d+)/.exec(slot ?? cart ?? '')?.[1];
+      if (at !== undefined) for (const part of parts) {
+        if (!lead.has(part)) lead.set(part, part);
+        const a = root(into(slots, Number(at), () => part)), b = root(part);
+        if (a !== b) lead.set(b, a);
+      }
+    }
+    return slots;
+  });
+  const orders = firsts.map(slots => [...slots].sort(([a], [b]) => a - b).map(([, part]) => root(part))), order = orders.some(own => new Set(own).size < own.length) ? null : inOneOrder(orders);
+  return (build, slot) => { const part = order && firsts[build]?.get(slot); return part ? order.indexOf(root(part)) : slot; };
+}
+
+function restOf(sm: SampleModel, unit: string): readonly string[] {
+  const node = sm.nodes.get(unit.split('#')[0] ?? '');
+  return node?.join.verb === 'given' && !node.join.parts?.length ? node.instances.find(own => own.id === unit)?.startParts ?? [] : [];
+}
+
+function soleUnits(sm: SampleModel, walk: readonly string[]): Map<string, string> {
+  const owner = new Map<string, string>(), own = (part: string, unit: string): void => { if (isStandIn(part)) return; if (!owner.has(part)) owner.set(part, unit); else if (owner.get(part) !== unit) owner.set(part, ''); };
+  for (const id of walk) {
+    const node = sm.nodes.get(id);
+    if (node?.join.verb === 'given') for (const unit of node.instances) for (const part of restOf(sm, unit.id)) own(part, unit.id);
+    else if (node?.exists && node.join.verb !== 'reference' && !benchInspection(node.join)) for (const unit of node.instances) {
+      if (unit.id.startsWith(`${id}#`)) for (const part of unit.startParts) own(part, unit.id);
+      for (const arrival of unit.arrivals) if (arrival.kind !== 'unit' && !stateMove(arrival)) for (const part of arrival.occ) own(part, unit.id);
+    }
+  }
+  return owner;
 }
 
 const unitCartId = (unit: string): string => 'unit_' + [...unit].map(ch => /[A-Za-z0-9]/.test(ch) ? ch : `_${(ch.codePointAt(0) ?? 0).toString(16)}_`).join('');
 
-function unitCarts(model: GraphModel, samples: readonly SampleModel[], atomOf: ReadonlyMap<string, string>, stepOrder: ReadonlyMap<string, number>): Json[] {
-  const unitsOfAtom = new Map<string, Set<string>>();
-  const unitsOfPart = new Map<string, Set<string>>();
-  const label = new Map<string, string>();
-  const stepByJoin = new Map<string, string>();
-  const events = new Map<string, Map<string, { add: Set<string>; parts: Set<string>; nest: Set<string> }>>();
-  const event = (unit: string, step: string) => into(into(events, unit, () => new Map()), step, () => ({ add: new Set<string>(), parts: new Set<string>(), nest: new Set<string>() }));
-  for (const st of model.steps) if (stepOrder.has(st.key) && !stepByJoin.has(st.join)) stepByJoin.set(st.join, st.key);
-  const byId = new Map(model.graph.joins.map(j => [j.id, j]));
-  const remainderJoins = model.graph.joins.filter(j => j.verb === 'given' && !j.parts?.length).map(j => j.id);
-  const activeWalk = model.walk.filter(id => {
-    const v = byId.get(id)?.verb;
-    return v !== 'given' && v !== 'reference' && stepByJoin.has(id);
-  });
-  const recordPart = (instId: string, step: string, p: string): void => {
-    const atom = atomOf.get(p);
-    if (!atom) return;
-    addTo(unitsOfAtom, atom, instId);
-    addTo(unitsOfPart, p, instId);
-    const ev = event(instId, step);
-    ev.add.add(atom);
-    ev.parts.add(p);
-  };
-  for (const sm of samples) {
-    let remainders: Map<string, readonly string[]> | null = null;
-    if (remainderJoins.length) {
-      remainders = new Map();
-      for (const id of remainderJoins) for (const i of sm.nodes.get(id)?.instances ?? []) remainders.set(i.id, i.startParts);
-    }
-    const introduced = new Set<string>();
-    for (const id of activeWalk) {
-      const node = sm.nodes.get(id);
-      if (!node?.exists || benchInspection(node.join)) continue;
-      const step = stepByJoin.get(id) as string;
-      for (const inst of node.instances) {
-        if (node.join.name) label.set(inst.id, node.join.name);
-        if (!introduced.has(inst.id)) {
-          introduced.add(inst.id);
-          for (const p of remainders?.get(inst.id) ?? []) recordPart(inst.id, step, p);
-        }
-        if (inst.id.startsWith(`${id}#`)) for (const p of inst.startParts) recordPart(inst.id, step, p);
-        for (const a of inst.arrivals) {
-          if (a.kind !== 'unit' && !stateMove(a)) for (const p of a.occ) recordPart(inst.id, step, p);
-          else if (a.kind === 'unit' && a.unit && a.unit !== inst.id) event(inst.id, step).nest.add(a.unit);
-        }
-      }
-    }
-  }
-  const unitSteps = new Map<string, [string, { add: string[]; nest: string[] }][]>();
-  for (const [unit, byStep] of events) unitSteps.set(unit, [...byStep].sort(([a], [b]) => (stepOrder.get(a) ?? 0) - (stepOrder.get(b) ?? 0)).map(([step, e]) => [step, {
-    add: [...[...e.add].filter(atom => unitsOfAtom.get(atom)?.size === 1), ...[...e.parts].filter(p => !isStandIn(p) && (unitsOfAtom.get(atomOf.get(p) ?? '')?.size ?? 0) > 1 && unitsOfPart.get(p)?.size === 1).map(key)].sort(),
-    nest: [...e.nest].filter(child => events.has(child)),
-  }]));
-  const kept = new Set<string>();
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const unit of events.keys()) if (!kept.has(unit) && label.has(unit) && (unitSteps.get(unit) ?? []).some(([, e]) => e.add.length || e.nest.some(child => kept.has(child)))) {
-      kept.add(unit);
-      changed = true;
-    }
-  }
-  return [...kept].map(unit => ({
-    id: unitCartId(unit), label: label.get(unit) ?? unit, unit: true, ...(model.graph.presentation?.openUnits ? { open: true } : {}), history: (unitSteps.get(unit) ?? []).flatMap(([step, e]) => {
-      const nest = e.nest.filter(child => kept.has(child)).map(unitCartId).sort();
-      return e.add.length || nest.length ? [{ step, ...(e.add.length ? { add: e.add } : {}), ...(nest.length ? { nest } : {}) }] : [];
-    })
-  }));
-}
-
-const PREPARE_COLOR = '#ff2d20';
 const faceGroupFiles = new Map<string, Record<string, { geometry: string; mesh: number }>>();
-const faceGroupsOf = (model: GraphModel): Record<string, { geometry: string; mesh: number }> => {
-  const file = path.join(projectFolder(model.project.root || BUILDER_ROOT, model.project.dataset), 'face_groups.json');
-  return into(faceGroupFiles, file, () => {
-    try {
-      return (JSON.parse(fs.readFileSync(file, 'utf8')) as { groups?: Record<string, { geometry: string; mesh: number }> }).groups ?? {};
-    } catch {
-      return {};
-    }
-  });
-};
-
-function scopedOperations(model: GraphModel, samples: readonly SampleModel[], id: string): Json[] {
-  const groups = faceGroupsOf(model);
-  const join = model.graph.joins.find(j => j.id === id);
-  const dimensions = new Set(model.project.space.dimensions.map(d => d.id));
-  const out: Json[] = [];
-  for (const op of join?.operations ?? []) {
-    const targets = new Set<string>();
-    const configs: Json[] = [];
-    const highlights = new Map<string, Json>();
-    const seenConfigs = new Set<string>();
-    for (const sm of samples) {
-      const here = (sm.nodes.get(id)?.preparation ?? []).filter(p => p.id === op.id);
-      if (!here.length) continue;
-      const config = Object.fromEntries(Object.entries(sm.sample.params).filter(([axis]) => !dimensions.has(axis) || Object.hasOwn(op.when ?? {}, axis)));
-      const identity = JSON.stringify(Object.entries(config).sort(([a], [b]) => a.localeCompare(b)));
-      if (!seenConfigs.has(identity)) {
-        configs.push(config);
-        seenConfigs.add(identity);
-      }
-      for (const prep of here) for (const [target, names] of prep.faces) {
-        targets.add(key(target));
-        const geometry = model.project.occ.get(target)?.geomId;
-        for (const name of names) {
-          const group = groups[name];
-          if (group && group.geometry === geometry) highlights.set(`${target}|${name}`, { target: key(target), geometry: group.geometry, mesh: group.mesh, group: name, color: PREPARE_COLOR, ...(op.through ? { through: true } : {}) });
-        }
-      }
-    }
-    if (targets.size) out.push({ id: op.id, targets: [...targets], when: { configs }, faceHighlights: [...highlights.values()] });
+const faceGroupsOf = (model: GraphModel): Record<string, { geometry: string; mesh: number }> => into(faceGroupFiles, path.join(projectFolder(model.project.root || BUILDER_ROOT, model.project.dataset), 'face_groups.json'), () => {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(projectFolder(model.project.root || BUILDER_ROOT, model.project.dataset), 'face_groups.json'), 'utf8')) as { groups?: Record<string, { geometry: string; mesh: number }> }).groups ?? {};
+  } catch {
+    return {};
   }
-  return out;
-}
+});
 
-const beatKeyOf = (planKey: string, beat: number): string => beat ? `${planKey}_b${beat + 1}` : planKey;
-
-function rotationTrack(id: string, part: string, op: Operation, fromAngle: number, toAngle: number, beatMs: number): Track {
-  const hinge = op.hinge as NonNullable<Operation['hinge']>;
-  const mid = Math.abs(toAngle - fromAngle) >= HALF_TURN_RAD ? quaternion(hinge.axis, (fromAngle + toAngle) / 2 * 180 / Math.PI) : undefined;
-  return { id, target: key(part), channel: 'rotation', startMs: 0, durationMs: beatMs, from: quaternion(hinge.axis, fromAngle * 180 / Math.PI), to: quaternion(hinge.axis, toAngle * 180 / Math.PI), ...(mid ? { mid } : {}), pivot: r3(hinge.origin), pivotFrame: { target: key(hinge.part), point: r3(hinge.local) }, slot: 0 };
-}
-
-function stageSmartObjects(model: GraphModel, order: readonly string[], timelines: Record<string, Json>, steps: Json[], initials: ReadonlyMap<string, ReadonlyMap<string, string>>): void {
-  const smart = model.graph.joins.filter(j => j.verb === 'smart');
-  if (!smart.length) return;
-  const byToken = new Map(smart.map(j => [smartTargetOf(model, j), j]));
-  const seen = new Set<string>();
-  const taken = new Set(byToken.keys());
-  const collect = (value: unknown, out: Set<string>): void => {
-    if (typeof value === 'string') { if (byToken.has(value)) out.add(value); }
-    else if (Array.isArray(value)) for (const v of value) collect(v, out);
-    else if (value && typeof value === 'object') for (const v of Object.values(value)) collect(v, out);
-  };
-  const rename = (value: unknown, map: ReadonlyMap<string, string>): unknown =>
-    typeof value === 'string' ? map.get(value) ?? value : Array.isArray(value) ? value.map(v => rename(v, map)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rename(v, map)])) : value;
-  order.forEach((stageId, n) => {
-    const timeline = timelines[stageId];
-    if (!timeline) return;
-    const records = (timeline['smartObjects'] as Json[] | undefined) ?? [];
-    const own = steps.filter(st => st['stageId'] === stageId);
-    const found = new Set<string>();
-    for (const [k, v] of Object.entries(timeline)) if (k !== 'smartObjects') collect(v, found);
-    collect(own, found);
-    for (const r of records) found.add(smartTarget(String(r['kind']), String(r['id'])));
-    const map = new Map<string, string>(), out: Json[] = [];
-    for (const token of [...found].sort()) {
-      const join = byToken.get(token);
-      if (!join) continue;
-      const kind = token.slice(0, token.indexOf('|'));
-      let id = join.id;
-      if (seen.has(join.id)) {
-        const base = `${join.id}-${n + 1}`;
-        id = base;
-        for (let more = 2; taken.has(smartTarget(kind, id)); more++) id = `${base}-${more}`;
-      }
-      seen.add(join.id);
-      taken.add(smartTarget(kind, id));
-      if (id !== join.id) map.set(token, smartTarget(kind, id));
-      const record = records.find(r => r['id'] === join.id);
-      out.push(record ? { ...record, id } : { id, kind, descriptor: join.descriptor ?? '', initialState: initials.get(stageId)?.get(join.id) ?? join.initial ?? '', stepStates: {} });
-    }
-    if (map.size) {
-      for (const [k, v] of Object.entries(timeline)) if (k !== 'smartObjects') timeline[k] = rename(v, map);
-      for (const st of own) for (const [k, v] of Object.entries(st)) st[k] = rename(v, map);
-    }
-    const views = records.filter(r => !byToken.has(smartTarget(String(r['kind']), String(r['id']))));
-    if (out.length || views.length) timeline['smartObjects'] = [...out, ...views];
-  });
-}
-
-interface HeadNumbering {
-  of: (row: number) => number | undefined;
-  folded: number[];
-  authored: ReadonlySet<number>
-}
-
-function contextRecords(model: GraphModel, steps: ReadonlyMap<string, { stage: string; join: string; samples: SampleModel[] }>): { stage: string; record: Json }[] {
-  const out: { stage: string; record: Json }[] = [];
-  const dimensions = new Set(model.project.space.dimensions.map(d => d.id));
-  for (const { stage, join, samples } of steps.values()) {
-    const declared = model.graph.joins.find(j => j.id === join)?.context;
-    if (!declared?.generator || declared.region === undefined) continue;
-    const gen = contextGenerator(declared.generator);
-    if (!gen) continue;
-    const resolved = samples.flatMap(sm => {
-      const c = sm.nodes.get(join)?.context?.participants.find(p => p.kind === 'generated');
-      return c?.kind === 'generated' ? [{ params: sm.sample.params, input: c.frame.input }] : [];
-    });
-    const clashes = (axes: string[]): number => resolved.reduce((n, a, i) => n + resolved.slice(i + 1).filter(b => axes.every(axis => String(a.params[axis]) === String(b.params[axis])) && JSON.stringify(a.input) !== JSON.stringify(b.input)).length, 0);
-    const axes = Object.values(gen.hostAxes ?? {}).filter(axis => model.project.space.axes.some(a => a.id === axis));
-    const candidates = model.project.space.axes.map(a => a.id).filter(axis => !dimensions.has(axis) && !axes.includes(axis));
-    while (clashes(axes) && candidates.length) {
-      const best = candidates.reduce((b, axis) => clashes([...axes, axis]) < clashes([...axes, b]) ? axis : b);
-      axes.push(best);
-      candidates.splice(candidates.indexOf(best), 1);
-    }
+function generatedContexts(model: GraphModel, samples: readonly SampleModel[]): DrawnThing[] {
+  const dimensions = new Set(model.project.space.dimensions.map(d => d.id)), names = model.project.space.axes.map(axis => axis.id);
+  return model.graph.joins.flatMap(join => {
+    const declared = join.context, gen = declared?.generator && declared.region !== undefined ? contextGenerator(declared.generator) : null, step = model.steps.find(own => own.join === join.id)?.key ?? '';
+    if (!declared?.generator || !gen) return [];
+    const resolved = samples.flatMap(sm => { const own = sm.states.get(step)?.active ? sm.nodes.get(join.id)?.context?.participants.find(p => p.kind === 'generated') : undefined; return own?.kind === 'generated' ? [{ params: sm.sample.params, target: own.target, input: own.frame.input }] : []; });
+    if (!resolved[0]) return [];
+    const clashes = (axes: readonly string[]): number => resolved.reduce((n, a, i) => n + resolved.slice(i + 1).filter(b => axes.every(axis => String(a.params[axis]) === String(b.params[axis])) && JSON.stringify(a.input) !== JSON.stringify(b.input)).length, 0);
+    const axes = Object.values(gen.hostAxes ?? {}).filter(axis => names.includes(axis)), left = names.filter(axis => !dimensions.has(axis) && !axes.includes(axis));
+    while (clashes(axes) && left.length) { const best = left.reduce((b, axis) => clashes([...axes, axis]) < clashes([...axes, b]) ? axis : b); axes.push(best); left.splice(left.indexOf(best), 1); }
     const inputs = new Map<string, { when: Record<string, Set<string>>; input: unknown }>();
-    for (const r of resolved) {
-      const entry = into(inputs, JSON.stringify(r.input), () => ({ when: Object.fromEntries(axes.map(axis => [axis, new Set<string>()])), input: r.input }));
-      for (const axis of axes) entry.when[axis]?.add(String(r.params[axis] ?? ''));
-    }
-    const groupedInputs = [...inputs.values()].map(e => ({ when: Object.fromEntries(Object.entries(e.when).map(([k, v]) => [k, [...v].sort()])), input: e.input }));
-    const compiled = gen.compileRecord({
-      generator: declared.generator,
-      region: declared.region,
-      ...(declared.choices ? { choices: declared.choices } : {}),
-      ...(declared.compare ? { compare: declared.compare } : {}),
-      ...(declared.standoff ? { standoff: declared.standoff } : {}),
-      ...(declared.subjects ? { subjects: declared.subjects } : {}),
-    }, groupedInputs);
-    out.push({ stage, record: { id: join, kind: gen.smartKind, descriptor: gen.id, role: 'narration', ...(declared.buildCells ? { buildCells: declared.buildCells } : {}), initialState: compiled.initialState, stepStates: {}, context: compiled.context } });
-  }
-  return out;
-}
-
-export function firstDifference(reference: readonly string[], timeline: readonly string[]): string {
-  const at = Array.from({ length: Math.max(reference.length, timeline.length) }, (_, i) => i).find(i => reference[i] !== timeline[i]);
-  if (at === undefined) return '';
-  const cut = (text: string | undefined): string => text === undefined ? 'nothing' : text.length > 240 ? `${text.slice(0, 240)}...` : text;
-  return `: beat ${at + 1} plays "${cut(timeline[at])}" here against "${cut(reference[at])}"`;
-}
-
-const beatTimeline = (beat: Beat): string[] => beat.moves.map((move, slot) => `${slot}:${move.at ?? 0}:${move.kind}:${[...new Set(move.ops.map(op => operationSignature(op, move.phase)))].sort().join(' + ')}`);
-
-function focusRef(model: GraphModel, ref: Ref): string[] {
-  const smart = 'result' in ref ? model.graph.joins.find(j => j.id === ref.result && j.verb === 'smart') : undefined;
-  if (smart) return [smartTargetOf(model, smart)];
-  if ('result' in ref) {
-    const within = ref.in;
-    return [...new Set(model.samples.flatMap(sm => (sm.nodes.get(ref.result)?.instances ?? []).filter(inst => !within || inst.origin.some(id => resolveSelector(model.project, model.graph, sm.sample, { name: '*', in: within }).includes(id))).flatMap(inst => inst.partsAfter).map(key)))];
-  }
-  const out = new Set<string>();
-  for (const b of model.samples) for (const id of resolveSelector(model.project, model.graph, b.sample, ref.part)) out.add(key(id));
-  return [...out];
-}
-
-function reconcileTransform(kept: Track, other: Track): string | null {
-  if (kept.xf && other.xf && kept.xf !== other.xf) return `plays in two different transforms (${kept.xf}, ${other.xf})`;
-  if (kept.xf === undefined && other.xf !== undefined) kept.xf = other.xf;
-  if (!other.behaviors) return null;
-  const plain = [kept, other].some(t => t.behaviors?.['staggerMs'] !== undefined && !t.behaviors['magazine']);
-  const merged: Json = { ...other.behaviors, ...(kept.behaviors ?? {}) };
-  kept.behaviors = plain ? stripMagazine(merged) : merged;
-  return null;
-}
-
-export function unifyTransforms(beatKey: string, tracks: Track[]): string | null {
-  const trained = tracks.filter(t => t.xf !== undefined);
-  if (trained.length < 2) return null;
-  const node = (t: Track): string => `${t.cfg ?? ''}\u0000${t.xf ?? ''}`;
-  const { parent, find, unite } = unionFind();
-  const byTarget = new Map<string, string>();
-  for (const t of trained) {
-    const n = node(t), phase = `${t.target}|${t.startMs}|${t.durationMs}`;
-    if (!parent.has(n)) parent.set(n, n);
-    const seen = byTarget.get(phase);
-    if (seen === undefined) byTarget.set(phase, n); else unite(seen, n);
-  }
-  const classes = new Map<string, Set<string>>();
-  for (const n of parent.keys()) addTo(classes, find(n), n);
-  for (const members of classes.values()) {
-    const perCfg = new Map<string, string>();
-    for (const n of members) {
-      const [cfg = '', xf = ''] = n.split('\u0000'), other = perCfg.get(cfg);
-      if (other !== undefined && other !== xf) return `${beatKey} plays ${other} and ${xf} as one train at one configuration and as two at another`;
-      perCfg.set(cfg, xf);
-    }
-  }
-  const names = new Map<string, string>(), used = new Map<string, Set<string>>();
-  const ordered = [...classes].map(([root, members]) => ({ root, cfgs: [...new Set([...members].map(n => n.split('\u0000')[0] ?? ''))], raw: [...new Set([...members].map(n => n.split('\u0000')[1] ?? ''))].sort() }))
-    .sort((a, b) => (a.raw[0] ?? '') < (b.raw[0] ?? '') ? -1 : (a.raw[0] ?? '') > (b.raw[0] ?? '') ? 1 : 0);
-  for (const { root, cfgs, raw } of ordered) {
-    const free = (n: string): boolean => cfgs.every(cfg => !used.get(cfg)?.has(n));
-    let name = raw.find(free);
-    for (let k = 2; name === undefined; k++) if (free(`${raw[0] ?? `xf_${beatKey}`}_${k}`)) name = `${raw[0] ?? `xf_${beatKey}`}_${k}`;
-    for (const cfg of cfgs) addTo(used, cfg, name);
-    names.set(root, name);
-  }
-  for (const t of trained) {
-    const name = names.get(find(node(t)));
-    if (name !== undefined) t.xf = name;
-  }
-  return null;
-}
-
-export function scheduleSlots(beatKey: string, tracks: Track[]): string | null {
-  if (tracks.some(t => t.startMs > 0)) {
-    const windows = new Map<string, Track[]>();
-    for (const t of tracks) pushTo(windows, `${t.startMs}|${t.durationMs}`, t);
-    for (const window of windows.values()) {
-      const shifted = window.map(t => ({ ...t, startMs: 0 }));
-      const failure = scheduleSlots(beatKey, shifted);
-      if (failure) return failure;
-      for (const [i, t] of window.entries()) {
-        const next = shifted[i];
-        if (next) {
-          if (next.slot !== undefined) t.slot = next.slot;
-          else delete t.slot;
-          if (next.set !== undefined) t.set = next.set;
-          if (next.xf !== undefined) t.xf = next.xf;
-        }
-      }
-    }
-    return null;
-  }
-  const moving = tracks.filter(t => t.set !== undefined);
-  if (!moving.length || tracks.every(t => (t.slot ?? 0) === 0)) return null;
-  const { parent, find, unite } = unionFind();
-  const byCfg = new Map<string, Map<number, string[]>>();
-  for (const t of moving) {
-    if (!parent.has(t.target)) parent.set(t.target, t.target);
-    pushTo(into(byCfg, t.cfg ?? '', () => new Map()), t.slot ?? 0, t.target);
-  }
-  for (const slots of byCfg.values()) for (const targets of slots.values()) for (const t of targets) unite(targets[0] ?? t, t);
-  const after = new Map<string, Set<string>>();
-  for (const slots of byCfg.values()) {
-    const firsts = [...slots.keys()].sort((a, b) => a - b).map(k => slots.get(k)?.[0] ?? '');
-    const order = firsts.map(find);
-    for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) {
-      if (order[i] === order[j]) return firsts[j] ?? null;
-      addTo(after, order[i] as string, order[j] as string);
-    }
-  }
-  const level = new Map<string, number>();
-  const state = new Map<string, 'open' | 'done'>();
-  const before = new Map<string, string[]>();
-  let cycle: string | null = null;
-  for (const [m, later] of after) for (const l of later) pushTo(before, l, m);
-  const depth = (m: string): number => {
-    if (state.get(m) === 'done') return level.get(m) ?? 0;
-    if (state.get(m) === 'open') {
-      cycle ??= m;
-      return 0;
-    }
-    state.set(m, 'open');
-    const d = Math.max(-1, ...(before.get(m) ?? []).map(depth)) + 1;
-    state.set(m, 'done');
-    level.set(m, d);
-    return d;
-  };
-  for (const m of new Set([...parent.keys()].map(find))) depth(m);
-  if (cycle) return cycle;
-  for (const t of tracks) {
-    if (!parent.has(t.target)) continue;
-    const old = t.slot ?? 0, next = level.get(find(t.target)) ?? old;
-    if (old === next) continue;
-    if (t.set === `mv_${beatKey}_${old}` || t.set?.startsWith(`mv_${beatKey}_${old}_held`)) t.set = `mv_${beatKey}_${next}${t.set.slice(`mv_${beatKey}_${old}`.length)}`;
-    if (t.slotSet === `mv_${beatKey}_${old}`) t.slotSet = `mv_${beatKey}_${next}`;
-    if (t.xf === `xf_${beatKey}_${old}` && !t.behaviors?.['staggerMs']) t.xf = `xf_${beatKey}_${next}`;
-    t.slot = next;
-  }
-  return null;
+    for (const { params, input } of resolved) { const entry = into(inputs, JSON.stringify(input), () => ({ when: Object.fromEntries(axes.map(axis => [axis, new Set<string>()])), input })); for (const axis of axes) entry.when[axis]?.add(String(params[axis] ?? '')); }
+    const compiled = gen.compileRecord({ generator: declared.generator, region: declared.region, ...(declared.choices ? { choices: declared.choices } : {}), ...(declared.compare ? { compare: declared.compare } : {}), ...(declared.standoff ? { standoff: declared.standoff } : {}), ...(declared.subjects ? { subjects: declared.subjects } : {}) },
+      [...inputs.values()].map(({ when, input }) => ({ when: Object.fromEntries(Object.entries(when).map(([axis, codes]) => [axis, [...codes].sort()])), input })));
+    return [{ key: resolved[0].target, id: join.id, kind: gen.smartKind, descriptor: gen.id, role: 'narration' as const, initialState: compiled.initialState, context: compiled.context }];
+  });
 }

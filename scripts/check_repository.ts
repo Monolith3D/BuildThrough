@@ -512,10 +512,8 @@ function withRootTerms<T>(root: string, scan: () => T): T {
 
 const BOUNDARY_DATA_KEY_SET = new Set(BOUNDARY_DATA_KEYS);
 const WORKFLOW_KEY = 'internalWorkflow';
-const GROUND_KEY = 'ground';
-const REASON_KEY = 'reason';
-const WATCHED_DATA_KEYS = [...BOUNDARY_DATA_KEYS, WORKFLOW_KEY, GROUND_KEY];
-const DATA_LOCATOR_RE = new RegExp(`(?<!\\\\)"(${[...BOUNDARY_DATA_KEYS, WORKFLOW_KEY, REASON_KEY].join('|')})"[${SPACE}]*:`, 'gu');
+const WATCHED_DATA_KEYS = [...BOUNDARY_DATA_KEYS, WORKFLOW_KEY];
+const DATA_LOCATOR_RE = new RegExp(`(?<!\\\\)"(${WATCHED_DATA_KEYS.join('|')})"[${SPACE}]*:`, 'gu');
 const clip = (text: string): string => text.length > MATCH_CLIP ? `${text.slice(0, MATCH_CLIP - 3)}...` : text;
 
 function lineLocator(text: string): (index: number) => number {
@@ -553,24 +551,23 @@ export function boundaryDataHits(relative: string, text: string, lineAt: (index:
   const rendered = posix(relative);
   const seen = new Map<string, number>();
   const found: Array<[string, number, BoundaryHit]> = [];
-  const walk = (value: unknown, parent: string): void => {
+  const walk = (value: unknown): void => {
     if (Array.isArray(value)) {
-      for (const item of value) if (typeof item === 'object' && item !== null) walk(item, '#');
+      for (const item of value) if (typeof item === 'object' && item !== null) walk(item);
       return;
     }
     if (!isObject(value)) return;
     for (const [key, item] of Object.entries(value)) {
-      if (BOUNDARY_DATA_KEY_SET.has(key) || key === WORKFLOW_KEY || key === REASON_KEY) {
+      if (BOUNDARY_DATA_KEY_SET.has(key) || key === WORKFLOW_KEY) {
         const occ = seen.get(key) ?? 0;
         seen.set(key, occ + 1);
         if (BOUNDARY_DATA_KEY_SET.has(key)) found.push([key, occ, { path: rendered, line: 0, reason: `data key ${key}`, match: `"${key}"`, kind: 'data' }]);
         else if (key === WORKFLOW_KEY && nonEmptyText(item)) found.push([key, occ, { path: rendered, line: 0, reason: 'data internal workflow text', match: clip(item), kind: 'data' }]);
-        else if (key === REASON_KEY && parent === GROUND_KEY && nonEmptyText(item)) found.push([key, occ, { path: rendered, line: 0, reason: 'data ground reason text', match: clip(item), kind: 'data' }]);
       }
-      if (typeof item === 'object' && item !== null) walk(item, key);
+      if (typeof item === 'object' && item !== null) walk(item);
     }
   };
-  walk(parsed.value, '');
+  walk(parsed.value);
   if (!found.length) return [];
   const spelled = new Map<string, number[]>();
   for (const m of text.matchAll(DATA_LOCATOR_RE)) {

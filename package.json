@@ -14,8 +14,7 @@
     "typecheck:tests": "node scripts/typecheck-tests.ts",
     "lint": "node scripts/check.ts --lower-lint-baseline",
     "test": "node scripts/run_js_tests.ts",
-    "check": "node scripts/check.ts",
-    "parity": "node scripts/engine_parity.ts"
+    "check": "node scripts/check.ts"
   },
   "devDependencies": {
     "@types/node": "24.13.3",

@@ -49,6 +49,8 @@ test('copies show on their own pages, and only of the parts this build has', () 
   assert.deepEqual(copiesStandFor(must(pages()[1], 'two')), ['a', 'b'], 'each real part they stand for counts once');
   assert.deepEqual(show(key => key !== 'b'), [0, 1]);
   assert.deepEqual(copiesStandFor(must(pages()[1], 'two')), ['a']);
+  open([{ id: 'one', shows: ['b'] }, { id: 'two', shows: ['b', 'tmpdup|more'] }], { copies: [{ id: 'more', parts: ['a'], copies: 1, offset: [50, 0, 0], standsFor: ['b'], page: 1 }] }, key => key !== 'a');
+  assert.deepEqual(copiesStandFor(must(pages()[1], 'two')), [], 'a copy whose own parts are missing stands for nothing');
 });
 
 test('a copy for another place lies there, turned as the part in that place', () => {

@@ -1,6 +1,5 @@
 import type { MatrixRow } from './matrix-selection.js';
 import { at, must } from './checked.js';
-import { isRecord } from './doc-check.js';
 import { sizeKeyed } from './matrix-axis.js';
 
 export { sizeKeyed };
@@ -54,14 +53,6 @@ export interface BuildMatrix {
   dimensions?: MatrixDimension[];
   tabs?: MatrixTab[]
 }
-interface StepGate { when?: { options?: Record<string, string | string[]> } }
-interface BuildLane {
-  config: BuildConfig;
-  key: string;
-  token: string | null;
-  label: string;
-  configs: BuildConfig[]
-}
 
 const INCLUDE_FIELD_PREFIX = 'with_';
 export const SINGLE_BUILD_CODE = 'ALL';
@@ -70,7 +61,6 @@ export const matrixTabs = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefined)
 const rowsOf = (matrix: BuildMatrix | null | undefined) => matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
 const axisValue = (axis: MatrixAxis, code: string | undefined) => (axis.values || []).find(value => value.code === code);
 const codeCase = (value: unknown) => String(value == null ? '' : value).toUpperCase();
-const asArray = <T>(value: T | T[]): T[] => Array.isArray(value) ? value : [value];
 const tabIncluded = (matrix: BuildMatrix | null | undefined, tab: MatrixTab | undefined, config: Readonly<Record<string, unknown>> | null | undefined) => {
   const include = tabIncludeField(matrix, tab);
   return !(include && String((config || {})[include] ?? '') === 'N');
@@ -446,133 +436,7 @@ export function matrixBuildConfigs(matrix: BuildMatrix | null | undefined): Buil
 const axesLabel = (axes: MatrixAxis[], config: BuildConfig, labelConfig: BuildConfig) =>
   axes.map(axis => axisValueLabel(axis, axisValue(axis, config[axis.id]), labelConfig) || config[axis.id] || '').filter(Boolean).join(' · ');
 
-export function buildConfigKey(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined) {
-  const canonical = canonicalBuildConfig(matrix, config);
-  return matrixAxes(matrix).map(axis => String(canonical[axis.id] || '')).join('|');
-}
-
 export function buildConfigLabel(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined) {
   const state = buildConfigState(matrix, config);
   return axesLabel(matrixAxes(matrix).filter(axis => !state.inactiveAxes.has(axis.id) && fieldInBuild(matrix, axis, state.config)), state.config, state.config);
-}
-
-export const buildOverrideToken = (matrix: BuildMatrix | null | undefined, configOrKey: BuildConfig | string) =>
-  'build:' + (typeof configOrKey === 'string' ? configOrKey : buildConfigKey(matrix, configOrKey));
-
-export function occurrenceRelevantAxes(matrix: BuildMatrix | null | undefined, occurrenceId: unknown) {
-  const wanted = String(occurrenceId || '').trim();
-  const relevant = new Set<string>();
-  const axes = matrixAxes(matrix);
-  if (!wanted) return [];
-  for (const row of rowsOf(matrix)) {
-    if (!row || row.kind === 'option' || !Array.isArray(row.occurrences) || !row.occurrences.some(value => String(value || '').trim() === wanted)) continue;
-    for (const axis of axes) {
-      const marks = row.cells?.[axis.id];
-      if (marks && Object.values(marks).some(mark => mark === 'need' || mark === 'out')) relevant.add(axis.id);
-    }
-  }
-  return axes.map(axis => axis.id).filter(id => relevant.has(id));
-}
-
-export function projectOccurrenceBuildLanes(matrix: BuildMatrix | null | undefined, configs: BuildConfig[] | null | undefined, relevantAxes: Iterable<string> | null | undefined): BuildLane[] {
-  const rows = (Array.isArray(configs) ? configs : []).map(config => canonicalBuildConfig(matrix, config));
-  if (!rows.length) return [];
-  const allowed = new Set(relevantAxes || []);
-  const varying = matrixAxes(matrix).filter(axis => allowed.has(axis.id) && new Set(rows.map(config => config[axis.id])).size > 1);
-  if (!varying.length) return [{ config: {}, key: '', token: null, label: 'All builds', configs: rows }];
-  const lanes = new Map<string, BuildLane>();
-  for (const fullConfig of rows) {
-    const config: BuildConfig = Object.fromEntries(varying.flatMap(axis => {
-      const code = fullConfig[axis.id];
-      return code === undefined ? [] : [[axis.id, code] as const];
-    }));
-    const key = varying.map(axis => String(config[axis.id] || '')).join('|');
-    let lane = lanes.get(key);
-    if (!lane) {
-      lane = { config, key, token: buildOverrideToken(matrix, config), label: axesLabel(varying, config, fullConfig) || 'Build', configs: [] };
-      lanes.set(key, lane);
-    }
-    lane.configs.push(fullConfig);
-  }
-  return [...lanes.values()];
-}
-
-const overrideTokenCodes = (token: unknown) => {
-  const text = String(token || '');
-  return text.startsWith('build:') ? text.slice(6).split('|') : null;
-};
-
-export function buildOverrideTokenMatches(matrix: BuildMatrix | null | undefined, token: unknown, config: BuildConfig | null | undefined) {
-  const codes = overrideTokenCodes(token);
-  if (!codes) return false;
-  const active = canonicalBuildConfig(matrix, config);
-  return matrixAxes(matrix).every((axis, index) => !codes[index] || codes[index] === String(active[axis.id] || ''));
-}
-
-export function selectBuildOverrideToken(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined, tokens: unknown[] | null | undefined) {
-  let best: unknown = null, specificity = -1;
-  for (const token of tokens || []) {
-    const codes = overrideTokenCodes(token);
-    if (!codes || !buildOverrideTokenMatches(matrix, token, config)) continue;
-    const score = codes.filter(Boolean).length;
-    if (score > specificity || (score === specificity && String(token) < String(best || '\uffff'))) {
-      best = token;
-      specificity = score;
-    }
-  }
-  return best;
-}
-
-export function stepMatchesConfig(step: StepGate | null | undefined, config: BuildConfig | null | undefined) {
-  const options = step?.when?.options;
-  return !isRecord(options) || Object.entries(options).every(([axis, wanted]) => {
-    const selected = config?.[axis];
-    return selected !== undefined && asArray(wanted).includes(selected);
-  });
-}
-
-export function stepOptionValues(step: StepGate | null | undefined, matrix: BuildMatrix | null | undefined, axisId: string): string[] {
-  const axis = matrixAxes(matrix).find(candidate => candidate.id === axisId);
-  if (!axis) return [];
-  const all = (axis.values || []).map(value => value.code);
-  const raw = step?.when?.options?.[axisId];
-  if (raw == null) return all;
-  const wanted = new Set(asArray(raw));
-  return all.filter(code => wanted.has(code));
-}
-
-export function setStepOptionEnabled(step: StepGate | null | undefined, matrix: BuildMatrix | null | undefined, axisId: string, code: string, enabled: boolean) {
-  const axis = step && matrix ? matrixAxes(matrix).find(candidate => candidate.id === axisId) : undefined;
-  if (!step || !axis || !axisValue(axis, code)) return false;
-  const all = (axis.values || []).map(value => value.code);
-  const selected = new Set(stepOptionValues(step, matrix, axisId));
-  if (enabled) selected.add(code); else selected.delete(code);
-  if (!selected.size) return false;
-  const options: Record<string, string | string[]> = { ...(step.when?.options || {}) };
-  const values = all.filter(value => selected.has(value));
-  if (values.length === all.length) delete options[axisId];
-  else options[axisId] = values.length === 1 ? at(values, 0) : values;
-  if (Object.keys(options).length) step.when = { options }; else delete step.when;
-  return true;
-}
-
-export function clearStepBuildGate(step: StepGate | null | undefined) {
-  if (!step?.when) return false;
-  delete step.when;
-  return true;
-}
-
-export function stepBuildSummary(step: StepGate | null | undefined, matrix: BuildMatrix | null | undefined) {
-  const options = step?.when?.options;
-  if (!isRecord(options) || !Object.keys(options).length) return 'All builds';
-  const axes = matrixAxes(matrix), labels: string[] = [];
-  for (const axis of axes) {
-    if (options[axis.id] == null) continue;
-    const wanted = new Set(asArray(options[axis.id]));
-    const values = (axis.values || []).filter(value => wanted.has(value.code)).map(value => value.label || value.code);
-    if (values.length) labels.push(values.join(' / '));
-  }
-  const known = new Set(axes.map(axis => axis.id));
-  for (const [axis, raw] of Object.entries(options)) if (!known.has(axis)) labels.push(asArray(raw).join(' / '));
-  return labels.join(' · ') || 'All builds';
 }
