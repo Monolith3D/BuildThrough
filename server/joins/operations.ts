@@ -1024,6 +1024,7 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
     for (const [key, n] of Object.entries(teaching?.feed ?? {})) if (Number(key) >= inputCount || list.some(op => op.input === Number(key) && op.phases.length <= n)) {
       problems.push({ code: 'BAD_TEACHING', join: id, sample: sm.sample.label, message: `teaching.feed input ${key} needs an existing input and at least one assembly phase after its ${n} feeding phases` });
     }
+    concurrentThreads(list, teaching);
     const played = list.filter(op => !op.copy);
     if (played.length) {
       const nameOf = model.nameOf ?? (p => p);
@@ -1033,7 +1034,6 @@ export function sampleOperations(model: { walk: string[]; graph: Graph; nameOf?:
       const groups: InstanceBeats[] = insts.size === 1
         ? [{ group: played, beats: planFor(played) }]
         : [...insts].map(inst => { const group = played.filter(op => op.instance === inst); return { group, beats: planFor(group) }; });
-      timedThreads(list, groups);
       waitingParts(groups, opPresentSet, presentCache, opMetas);
       concurrentPathsApart(played, groups, teaching, sm, problems, nameOf, opPresentSet, presentCache, opMetas);
       pushedApart(played);
@@ -1892,10 +1892,10 @@ function operationOf(sm: SampleModel, joinId: string, inst: Instance, a: Arrival
   };
 }
 
-function timedThreads(list: readonly Operation[], groups: readonly InstanceBeats[]): void {
-  const timed = new Set(groups.flatMap(g => g.beats).flatMap(b => b.moves).filter(m => m.at !== undefined).flatMap(m => m.ops.map(op => `${op.input}|${m.phase}`)));
-  if (timed.size) for (const op of list) op.phases = op.phases.map((ph, k) => {
-    if (!ph.thread || !timed.has(`${op.input}|${k}`)) return ph;
+function concurrentThreads(list: readonly Operation[], teaching: Teaching | undefined): void {
+  const inputs = new Set((teaching?.concurrent ?? []).flat().flatMap(batch => teaching?.batches[batch] ?? []));
+  for (const op of list) if (inputs.has(op.input)) op.phases = op.phases.map(ph => {
+    if (!ph.thread) return ph;
     const { thread, ...rest } = ph, once = Math.min(UNKNOWN_THREAD.travelMm, thread.travelMm);
     return unitThreadHinge(op, ph) ? { ...rest, thread: { pitchMm: once, travelMm: once } } : rest;
   });

@@ -153,15 +153,15 @@ test('a screw that is turned level before it goes in stays on its own axis', () 
   assert.ok(played(f).every(t => t['pivot'] === undefined), 'nor does the guide');
 });
 
-test('beside other inputs in one timed group a unit is checked on the single turn it plays', () => {
-  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via: [[0, 40, 60], [0, 0, 60]] }), fit = must(f.graph.joins.find(j => j.id === 'fit'), 'the join');
+for (const [kind, via, progress] of [['of several legs', [[0, 40, 60], [0, 0, 60]], { progress: 'screw' }], ['of one leg', [[0, 0, 60]], {}]] as const) test(`a unit ${kind} in a concurrent group is checked on the single turn it plays`, () => {
+  const f = unit({}, { kind: 'path', dir: undefined, distance: undefined, via }), fit = must(f.graph.joins.find(j => j.id === 'fit'), 'the join');
   const other = must(normalizeJoin({ id: 'fit', base: { result: 'rest' }, inputs: [{ part: 'other', how: { kind: 'place', dir: '+x', distance: 90 } }] }, []), 'the other join').inputs ?? [];
   fit.inputs = [...fit.inputs ?? [], ...other];
   must(f.graph.presentation?.steps?.['fit'], 'its step').teaching = { batches: [[0], [1]], concurrent: [[0, 1]] };
   const model = buildModel(f.project, f.graph), op = must(model.samples[0]?.operations.get('fit')?.find(o => o.threadDriver), 'the unit'), once = { pitchMm: 5, travelMm: 5 };
-  assert.deepEqual(op.phases.map(ph => ph.thread), [undefined, once]);
+  assert.deepEqual(op.phases.at(-1)?.thread, once);
   assert.deepEqual(checkPhases(op).filter(ph => ph.kind === 'turn').map(ph => [Math.round(ph.to.offset[2] - ph.from.offset[2]), Math.round((ph.to.angle - ph.from.angle) / (2 * Math.PI))]), [[5, 1]]);
-  assert.deepEqual(played({ ...f, model }).filter(t => t['pivot']).map(t => t['behaviors']), Array(2).fill({ progress: 'screw', screwIn: true, thread: once }));
+  assert.deepEqual(played({ ...f, model }).filter(t => t['pivot']).map(t => t['behaviors']), Array(2).fill({ ...progress, screwIn: true, thread: once }));
 });
 
 test('a unit that starts inside its thread is still looked at where it starts', () => {

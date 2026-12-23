@@ -2900,7 +2900,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
               const d = dispMap.size ? dispMap.get(a) : undefined;
               return `${a}:${boxKey(sm.sample.seat(a)?.box)}:${d ? vecKey(d) : ''}:${matKeyOf(rotOf(a)?.matrix)}:${catalog.missing.get(a) ?? ''}`;
             }).join('|') : '';
-            const eqKey = `${mKey}\0${phKey}\0${piece.relative ? 1 : 0}\0${hinge ? `${vecKey(hinge.axis)}:${vecKey(hinge.origin)}` : ''}\0${vecKey(end.offset)},${end.angle}\0${screwAxis ? vecKey(screwAxis) : ''}\0${startKey}\0${turnsActive ? `1:${op.threadedOnto ?? ''}` : '0'}\0${cKey}\0${aKey}`;
+            const eqKey = `${mKey}\0${phKey}\0${piece.relative ? 1 : 0}\0${hinge ? `${vecKey(hinge.axis)}:${vecKey(hinge.origin)}` : ''}\0${vecKey(end.offset)},${end.angle}\0${screwAxis ? vecKey(screwAxis) : ''}\0${startKey}\0${turnsActive ? `1:${op.threadedOnto ?? ''}:${op.threadDriver ?? ''}` : '0'}\0${cKey}\0${aKey}`;
             let ev = pieceCache.get(eqKey);
             if (!ev) {
               const narrowPiece: Piece = { ...piece, op: { ...op, present: absentInPresent.length ? [...localCandidates, ...absentInPresent] : localCandidates } };
