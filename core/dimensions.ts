@@ -1,4 +1,4 @@
-import { codeHeadLength, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { codeHeadLength, isIncludeField, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
 
 interface DimensionSurfaceGate { available(surface: string, project?: string): boolean; offered(surface: string, project?: string): boolean }
 let surfaceGate: DimensionSurfaceGate | null = null;
@@ -18,6 +18,9 @@ export function matrixDimensions(matrix: BuildMatrix | null | undefined, project
 
 export const offeredDimensions = (matrix: BuildMatrix | null | undefined): MatrixDimension[] =>
   matrixDimensions(matrix).filter(d => surfacePasses('offered', matrix, d));
+
+export const configurableMatrix = (matrix: BuildMatrix | null | undefined): boolean =>
+  matrixAxes(matrix).some(axis => !sizeKeyed(axis) && !isIncludeField(matrix, axis.id) && (axis.values?.length ?? 0) > 1) || offeredDimensions(matrix).some(({ min, max }) => max > min);
 
 const boundsMatch = (when: Record<string, string[]> | undefined, config: Record<string, unknown> | null | undefined): boolean => {
   if (!when || typeof when !== 'object' || !config) return false;

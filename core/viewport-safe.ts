@@ -16,7 +16,7 @@ export interface SafeViewport {
 }
 
 const BAND_COVERAGE = 0.6, MIN_SAFE = 0.3;
-const CHROME_SELECTORS = '.play,#pvCap,#pvTop,.bartop,.builder-page-top,#orientBar,#orTop';
+const CHROME_SELECTORS = '.play,#pvCap,#pvTop,.bartop,.builder-page-top,#orientBar,#orTop,#cfgHd';
 const ISLAND_SELECTORS = '#pvIsland,#cfgBar,#introCol';
 let _frame: SafeViewport | null = null, _signature = '';
 const _size = new THREE.Vector2();

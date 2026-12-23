@@ -1,5 +1,4 @@
 import { projectKeys } from '../core/project-links.js';
-import { CONFIGURE_START_NOTE, configureTile } from './configure-tile.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CONFIGURATION_STATE } from '../core/state-configuration.js';
@@ -15,7 +14,7 @@ import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
 import { confirmDialog } from '../core/chrome.js';
-import { actionDetailsEl, clearEl, escHTML, partCollapse, partSectionEl, renderBuildChoiceStripRows, setJourney, setPageIntro, tileEl, wireActionTile as wireTile } from '../core/primitives.js';
+import { actionDetailsEl, clearEl, escHTML, partCollapse, partSectionEl, PHASES, renderBuildChoiceStripRows, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
 import { pagePhase, persistReconcile, progForBuild, resumeFrom } from '../core/store.js';
 import { currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
@@ -37,6 +36,7 @@ import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs } from '../core/bui
 import type { BuildGuide, BuildPage } from '../core/guide.js';
 import type { BomCategory, ReaderContext, StageRun } from './reader-surfaces.js';
 
+export const CONFIGURE_START_NOTE = 'Pick the options that fit your build';
 interface BuildChoiceRow {
   id?: string | number | null | undefined;
   label?: string | number | null | undefined;
@@ -54,6 +54,7 @@ interface DeliverablesStats {
   kitRows?: number | string | null;
   preflight?: number | string | null
 }
+interface GuideSection { part: BuildPart | null; project: string; partner: PartnerGuide | null; runs: StageRun[]; state: 'unwritten' | 'withheld' | 'refused' | 'open'; soon: boolean }
 interface PartnerGuide { project: string; own: BuildProject; open: BuildGuide; runs: StageRun[]; hidden: ReadonlySet<string>; comingSoon: boolean }
 interface StageTileContext {
   thumbs: Record<string, string>;
@@ -335,6 +336,46 @@ export function createStagesScreen(R: ReaderContext) {
     return { tile, isDone };
   }
 
+  const questionsListed = (): boolean => guidedSetup() && hasProjectConfig() && !!MATRIX_STATE.MAT && hasQuestionnaire() && !R.introductionGuides() && !!projectSurfacePhase('builder.guide');
+  function guideSections(): GuideSection[] {
+    return (buildParts() ?? [null]).map(part => {
+      const project = part?.project ?? String(PROJECT_STATE.projKey || ''), beside = !!part && !part.guide, partner = beside ? partnerGuide(project) : null;
+      const written = (beside ? currentBuild().projects.find(({ id }) => id === project)?.guide : GUIDE_STATE.GUIDE)?.pages.length;
+      const withheld = beside ? isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, partner?.open.build.config) : pathWithheld();
+      return { part, project, partner, runs: beside ? partner?.runs ?? [] : stageRuns(), soon: beside ? !!partner?.comingSoon : currentStageReleaseView(project).comingSoon,
+        state: !written ? 'unwritten' : withheld ? 'withheld' : part && closed(project) ? 'refused' : 'open' };
+    });
+  }
+  function downloadState(): 'open' | 'failed' | 'locked' | '' {
+    const listed = !!PROJECT_STATE.DS?.derived?.bom, docs = BUILDER_DOCS_STATE._deliv;
+    if (!deliverables()) return hasProjectConfig() || listed ? 'locked' : '';
+    if (currentProjectSurfaceIds().has('builder.download') || (listed && !docs)) return 'open';
+    return docs && (docs.sourceFailed || bomNativeIssue()) ? 'failed' : '';
+  }
+  function onlyWayOn(): 'config' | 'deliv' | null {
+    const choices = hasProjectConfig();
+    if ((choices && !MATRIX_STATE.MAT) || R.introductionListed() || R.primerAvailable() || questionsListed()) return null;
+    if (choices && !CONFIGURATION_STATE.configured) return 'config';
+    if ((choices && !hasResolvedBuild()) || !['open', 'failed'].includes(downloadState())) return null;
+    return guideSections().some(({ state, runs }) => state === 'refused' || (state === 'open' && runs.length > 0)) ? null : 'deliv';
+  }
+  function journeyPhases(): PhaseName[] {
+    const planned = R.introductionListed() || R.primerAvailable() || questionsListed();
+    const guided = guideSections().some(({ state, runs, part, partner }) => state === 'open' && (runs.length > 0 || (part?.guide === false && !partner)));
+    return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : guided);
+  }
+  const setJourney = (active: string): void => { showJourney(active, journeyPhases()); };
+  function openProject(): void {
+    R.takeOnlyBuild();
+    const way = onlyWayOn();
+    if (way) applyView(way);
+    else if (!SURFACES_STATE.builderOn) enterBuilder();
+  }
+  function redrawProject(): void {
+    openProject();
+    if (SURFACES_STATE.builderOn) buildBuildTiles(); else R.histReplace(R.curView());
+  }
+
   const stageMembersBefore = (group: string): number[] => {
     const runs = stageRuns();
     const idx = runs.findIndex(r => r.g === group);
@@ -371,7 +412,7 @@ export function createStagesScreen(R: ReaderContext) {
     ST._guideLoadPending = true;
     loadMatrix().then(() => {
       ST._guideLoadPending = false;
-      if (SURFACES_STATE.builderOn) buildBuildTiles();
+      if (PROJECT_STATE.DS === dataset && SURFACES_STATE.builderOn) redrawProject();
     }, (error: unknown) => {
       ST._guideLoadPending = false;
       if (PROJECT_STATE.DS !== dataset) return;
@@ -397,8 +438,7 @@ export function createStagesScreen(R: ReaderContext) {
       }));
       return;
     }
-    const surfaceIds = currentProjectSurfaceIds();
-    const hasGuide = guidedSetup() && hasConfig && MATRIX_STATE.MAT && hasQuestionnaire() && !R.introductionGuides() && surfaceIds.has('builder.guide') && !!projectSurfacePhase('builder.guide');
+    const hasGuide = questionsListed(), download = downloadState();
     const unconfig = hasConfig && !CONFIGURATION_STATE.configured;
     document.body.classList.toggle('preconfig', unconfig);
     let activePhase = unconfig ? (projectSurfacePhase('builder.configure') || projectSurfacePhase('builder.guide')) : projectSurfacePhase('builder.stage-tiles');
@@ -433,16 +473,10 @@ export function createStagesScreen(R: ReaderContext) {
         histPush('guide');
       }, { facts: gs?.facts || null });
     }
-    if (hasConfig) {
-      const ct = configureTile({
-        title: tcopy('configure', 'title', 'Configure your build'), meta: tcopy('configure', 'note', CONFIGURATION_STATE.configured && MATRIX_STATE.MAT ? 'Review selected options' : CONFIGURE_START_NOTE), facts: '', action: CONFIGURATION_STATE.configured ? 'Reconfigure' : labels.configureStart, onOpen: () => {
-          enterConfig();
-          histPush('config');
-        }
-      });
-      if (unconfig) ct.classList.add('entry-lead');
-      entry.appendChild(ct);
-    }
+    if (hasConfig) appendEntryTile('cfgtile', tcopy('configure', 'title', 'Configure your build'), tcopy('configure', 'note', CONFIGURATION_STATE.configured && MATRIX_STATE.MAT ? 'Review selected options' : CONFIGURE_START_NOTE), CONFIGURATION_STATE.configured ? 'Reconfigure' : labels.configureStart, () => {
+      enterConfig();
+      histPush('config');
+    }, { lead: unconfig });
     let entryPlaced = false;
     if (entry.children.length) {
       host.appendChild(entry);
@@ -461,12 +495,10 @@ export function createStagesScreen(R: ReaderContext) {
         entryPlaced = true;
       }
     };
-    const downloadPending = deliverables() && !!PROJECT_STATE.DS?.derived?.bom && !BUILDER_DOCS_STATE._deliv;
-    const downloadIssue = deliverables() && (!!BUILDER_DOCS_STATE._deliv?.sourceFailed || (!!BUILDER_DOCS_STATE._deliv && !!bomNativeIssue()));
     if (withheld) {
-      const downloadShown = surfaceIds.has('builder.download') || downloadPending || downloadIssue;
+      const downloadShown = download === 'open' || download === 'failed';
       if ((!hasConfig || hasResolvedBuild()) && downloadShown) appendDeliverablesTile();
-      if (surfaceIds.has('builder.download') && !downloadOpened()) activePhase = projectSurfacePhase('builder.download') || activePhase;
+      if (download === 'open' && !downloadOpened()) activePhase = projectSurfacePhase('builder.download') || activePhase;
       const [introId, introFallback] = !downloadShown ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
         : packageWithheld() ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO] : ['builder.page.withheld-path', WITHHELD_PATH_INTRO];
       setPageIntro('buildHd', activePhase || '', copyText(introId, 'intro', introFallback));
@@ -478,40 +510,36 @@ export function createStagesScreen(R: ReaderContext) {
       setJourney(activePhase);
       return;
     }
-    const downloadLocked = !deliverables() && (hasConfig || !!PROJECT_STATE.DS?.derived?.bom);
-    if (surfaceIds.has('builder.download') || downloadPending || downloadIssue || downloadLocked) appendDeliverablesTile();
+    if (download) appendDeliverablesTile();
     const thumbs = !pages().length || pathWithheld() || closed(PROJECT_STATE.projKey || '') ? {} : getThumbs(() => {
       if (SURFACES_STATE.builderOn && !SURFACES_STATE.builderPreview && !SURFACES_STATE.configOn) buildBuildTiles();
     });
     persistReconcile();
-    const mustDownload = (surfaceIds.has('builder.download') || downloadPending) && !downloadOpened();
+    const mustDownload = download === 'open' && !downloadOpened();
     collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
     let firstOpenPhase: string | null = null;
     let progressPhase: string | null = null;
     let anyStage = false;
     let allDone = true;
-    const sections = (parts ?? [null]).map(part => {
-      const project = part?.project ?? String(PROJECT_STATE.projKey || ''), partner = part && !part.guide ? partnerGuide(part.project) : null;
-      return { part, project, partner, written: partner ? partner.own.guide?.pages.length : !part || part.guide ? guide?.pages.length : 0 };
-    });
+    const sections = guideSections();
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
-    for (const { part, project, partner, written } of [...sections.filter(section => section.written), ...sections.filter(section => !section.written)]) {
+    for (const { part, project, partner, runs, state, soon } of [...sections.filter(section => section.state !== 'unwritten'), ...sections.filter(section => section.state === 'unwritten')]) {
       const rows = part ? projectChoiceRows(part.project) : [];
       const body = part ? partSectionEl(host, part.label, collapsedParts, rows.length ? strip => renderBuildChoiceStripRows(strip, rows, buildChoiceCellHTML) : undefined) : host;
-      if (part && !written) {
+      if (part && state === 'unwritten') {
         body.appendChild(noteEl('No assembly guide yet. Its parts and cut files are in Download.'));
         continue;
       }
-      if (part && (partner ? isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, partner.open.build.config) : pathWithheld())) {
+      if (state === 'withheld') {
         allDone = false;
         body.appendChild(soonTileEl());
         continue;
       }
-      if (part && closed(project)) {
+      if (state === 'refused') {
         body.appendChild(noteEl('These projects do not fit together with the chosen options, so this guide is closed. Change them in Configure.'));
         continue;
       }
-      const groups = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN }).groups, runs = partner?.runs ?? stageRuns(), shown = partner?.open.pages ?? pages();
+      const groups = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN }).groups, shown = partner?.open.pages ?? pages();
       const covers = partner ? storedCovers(project, partner.open) : thumbs, picture = partner?.own.ds.base ? thumbnailUrl(partner.own.ds.base, 0) : '';
       let reachable = !mustDownload;
       runs.forEach((run, index) => {
@@ -526,7 +554,6 @@ export function createStagesScreen(R: ReaderContext) {
         if (built.isDone || (node && node.r >= 0)) progressPhase = phase;
         body.appendChild(built.tile);
       });
-      const soon = partner ? partner.comingSoon : currentStageReleaseView(project).comingSoon;
       if (soon) {
         allDone = false;
         body.appendChild(soonTileEl());
@@ -540,7 +567,7 @@ export function createStagesScreen(R: ReaderContext) {
     setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : phaseIntro(activePhase, buildIntro));
   }
 
-  const pub = { thumbsSettled, enterBuilder, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
-  Object.assign(R, pub, { renderBuildChoiceStrip, markDownloadOpened });
+  const pub = { thumbsSettled, enterBuilder, openProject, redrawProject, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
+  Object.assign(R, pub, { renderBuildChoiceStrip, markDownloadOpened, onlyWayOn, setJourney });
   return pub;
 }

@@ -35,7 +35,6 @@ import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normali
 import { confirmDialog, dismissDialogs, shareDialog, shareLink } from '../core/chrome.js';
 import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppControl, registerCommand, runCommand } from '../core/app-control.js';
 import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/config-ui.js';
-import { configurableMatrix } from '../core/build-lanes.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { sizedBoxKey } from '../core/sizing.js';
 import { showErrorBanner, showFatalPage, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
@@ -49,7 +48,7 @@ import { bindConfigureShowcaseActivity, createConfigureShowcase, measureConfigur
 import { admittedProject } from './project-gallery.js';
 import { leaveForProjects } from '../core/projects-home.js';
 import { isPhaseSurfaceAvailable, projectSurfacePhase } from '../core/phase-surfaces.js';
-import { mountShellHTML, setJourney } from '../core/primitives.js';
+import { mountShellHTML } from '../core/primitives.js';
 import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
 import { builderRouteUrl, legacyAddressToHash, readBuilderRoute } from '../core/builder-route.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
@@ -251,6 +250,7 @@ function finishBootDownload(failed = false): void {
 
 function setBuild(spec: BuildSpec | null): void {
   setBuildState(spec);
+  syncCameraLayers(ST.camera);
   const stage = SURFACES_STATE.builderPreview ? readerSurfaces.stageRuns().find(run => run.g === PLAYER_STATE.builderPlayGroup) : undefined;
   if (stage) keepStage(stage);
   if (SURFACES_STATE.configOn) {
@@ -261,10 +261,7 @@ function setBuild(spec: BuildSpec | null): void {
   else {
     showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
     fitAll();
-    if (ST.renderer) {
-      syncCameraLayers(ST.camera);
-      ST.renderer.render(ST.scene, ST.camera);
-    }
+    ST.renderer?.render(ST.scene, ST.camera);
   }
 }
 
@@ -334,9 +331,9 @@ function enterConfig() {
     forgetCfgIntent();
     setConfiguration('_cfgEntryConfigured', !!CONFIGURATION_STATE.configured);
     enterSurface('config', configModeKey);
-    setJourney(projectSurfacePhase('builder.configure'));
     buildCfgBar();
     applyCfgPreview(true);
+    readerSurfaces.setCrumbs('cfgHd', readerSurfaces.projectCrumbs3('Configure'));
     configureShowcase.enter(performance.now());
     syncConfigureShowcaseButton($('vcSpin'), configureShowcase);
     setDocTitle();
@@ -357,8 +354,10 @@ function exitConfig(configured = true, openBuilder = true) {
     }
   } catch (_) {}
   if (openBuilder) {
-    enterBuilder();
-    if (!SURFACES_STATE._vnav) histReplace('builder', curDepth());
+    readerSurfaces.openProject();
+    if (SURFACES_STATE._vnav) return;
+    const shown = readerSurfaces.curView();
+    if (shown === 'builder' && curDepth() > 0) histReplace(shown, curDepth()); else readerSurfaces.histPush(shown);
   }
 }
 
@@ -366,7 +365,9 @@ function applyCfgPreview(fit = false): void {
   clearFaceHighlights();
   if (!MATRIX_STATE.MAT) return;
   const framedBox = sceneGeneratorBoxKey(), sizedBox = sizedBoxKey();
-  if (!configureShowcase.preserveSpinningView(() => applyMatrixBuild())) return;
+  const built = configureShowcase.preserveSpinningView(() => applyMatrixBuild());
+  readerSurfaces.setJourney(projectSurfacePhase('builder.configure'));
+  if (!built) return;
   if (fit) {
     ST._resizeDirty = true;
     try { fitConfigureView(); } catch (_) {}
@@ -579,6 +580,11 @@ function wireControls() {
   document.addEventListener('click', e => {
     if (playMoreOpen() && e.target instanceof Node && $('pvIsland') && !$('pvIsland')?.contains(e.target)) setPlayMore(false);
   });
+  function forgetChosenBuild() {
+    setConfiguration('configured', false);
+    setConfiguration('_cfgEntryConfigured', false);
+    setBuild(null);
+  }
   function applyAddressRoute() {
     const route = readBuilderRoute(location);
     if (route.view === 'projects') {
@@ -590,19 +596,23 @@ function wireControls() {
       return;
     }
     const leavingConfigure = SURFACES_STATE.configOn && route.view !== 'config' && route.code === CONFIGURATION_STATE._cfgEntryCode;
-    if (route.code && route.view !== 'intro' && ((cfgCode() && route.code !== cfgCode() && !leavingConfigure) || (route.view !== 'config' && !CONFIGURATION_STATE.configured && !SURFACES_STATE.configOn))) {
+    if (route.code && route.view !== 'intro' && ((cfgCode() && route.code !== cfgCode() && !leavingConfigure) || (route.view !== 'config' && !CONFIGURATION_STATE.configured && !leavingConfigure))) {
       location.reload();
       return;
     }
+    if (route.code && leavingConfigure) setConfiguration('_cfgEntryConfigured', true);
     setSurfaces('_vnav', true);
     try {
+      if (route.view === 'builder' && !route.code && CONFIGURATION_STATE.configured && readerSurfaces.hasProjectConfig()) forgetChosenBuild();
       if (route.view === 'preview') {
         if (SURFACES_STATE.builderPreview) exitGroupPreview();
         readerSurfaces.applyView('preview');
       }
       else if (route.view === 'intro' && SURFACES_STATE.introOn) introduction.goTo(Math.max(0, route.page - 1));
       else if (route.view === 'primer' && SURFACES_STATE.primerOn) readerSurfaces.redrawPrimer();
+      else if (route.view === 'builder' && SURFACES_STATE.builderOn) readerSurfaces.redrawProject();
       else readerSurfaces.applyView(route.view);
+      if (['builder', 'config'].includes(route.view) && readerSurfaces.curView() !== route.view) histReplace(readerSurfaces.curView());
     } finally { setSurfaces('_vnav', false); }
   }
   window.addEventListener('popstate', e => {
@@ -669,14 +679,11 @@ async function applyInitialRoute() {
   setSurfaces('_baseView', 'builder');
   if (route.view === 'config') {
     setConfiguration('configured', !!code);
-    return (MATRIX_STATE.MAT ? Promise.resolve(MATRIX_STATE.MAT) : loadMatrix()).then(() => {
+    return (MATRIX_STATE.MAT || !PROJECT_STATE.DS?.matrix ? Promise.resolve(MATRIX_STATE.MAT) : loadMatrix()).then(() => {
       if (!navigation.current()) return;
       finishBootDownload();
-      if (MATRIX_STATE.MAT && !configurableMatrix(MATRIX_STATE.MAT)) {
-        setConfiguration('configured', true);
-        setConfiguration('treeCfg', {});
-        applyMatrixBuild();
-        enterBuilder();
+      if (!readerSurfaces.hasProjectConfig()) {
+        readerSurfaces.openProject();
         finishInitialRoute('builder');
         return;
       }
@@ -691,7 +698,7 @@ async function applyInitialRoute() {
       applyMatrixBuild();
       if (!navigation.current()) return;
       const view = initialRouteView(sp, 'builder', route);
-      if (view === 'builder') enterBuilder();
+      if (view === 'builder') readerSurfaces.openProject();
       finishInitialRoute(view);
     });
   }
@@ -705,14 +712,10 @@ async function applyInitialRoute() {
     try { await (MATRIX_STATE.MAT ? Promise.resolve(MATRIX_STATE.MAT) : loadMatrix()); } catch (_) {}
     if (!navigation.current()) return;
     finishBootDownload();
-    if (MATRIX_STATE.MAT && !configurableMatrix(MATRIX_STATE.MAT)) {
-      setConfiguration('configured', true);
-      setConfiguration('treeCfg', {});
-      applyMatrixBuild();
-    }
+    readerSurfaces.takeOnlyBuild();
   }
   finishBootDownload();
-  if (view === 'builder') enterBuilder();
+  if (view === 'builder') readerSurfaces.openProject();
   finishInitialRoute(view);
   return Promise.resolve();
 }
@@ -750,7 +753,7 @@ loadDataset(loader, {
   },
   loadGuide, fitAll,
 }).then(async () => {
-  if (pages().length && (readBuilderRoute(location).view !== 'config' || (MATRIX_STATE.MAT && !configurableMatrix(MATRIX_STATE.MAT)))) go(CURSOR_STATE.cur);
+  if (pages().length && (readBuilderRoute(location).view !== 'config' || !readerSurfaces.hasProjectConfig())) go(CURSOR_STATE.cur);
   await applyInitialRoute();
   markBootComplete();
   requestBuilderFrame();

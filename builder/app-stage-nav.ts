@@ -14,7 +14,6 @@ import { syncFaceHighlights } from '../core/face-highlights.js';
 import { resolveDescription } from '../core/description-variables.js';
 import { clamp } from '../core/util.js';
 import { markSceneForeign } from '../core/scene-epoch.js';
-import { setJourney } from '../core/primitives.js';
 import { $, setDocTitle, exitSurface, enterSurface, builderPreviewModeKey, readerSurfaces, enterBuilder, exitBuilder, histBack } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { clearStageEndBlock, syncTransportEnd, setPlayMore } from './app-island.js';
@@ -190,7 +189,7 @@ export function playGroup(g: string, start: number, end: number, from: number, s
   setPlayMore(false, false);
   clearStageEndBlock();
   enterSurface('builder-preview', builderPreviewModeKey);
-  setJourney(stagePhase(g) || projectSurfacePhase('builder.stage-preview'));
+  readerSurfaces.setJourney(stagePhase(g) || projectSurfacePhase('builder.stage-preview'));
   markSceneForeign();
   go(from != null ? from : start);
   setProgress(0);

@@ -7,7 +7,7 @@ import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
 import { DOWNLOADS_SURFACE } from '../core/download-page.js';
 import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { admittedProject, needsProjectRuntime } from './project-gallery.js';
+import { admittedProject } from './project-gallery.js';
 import { showErrorBanner } from '../core/status-chrome.js';
 
 try {
@@ -47,8 +47,7 @@ try {
     const items = picker ? await picker.installProjectPicker() : [];
     if (picker && !route.project) picker.renderProjectPicker(items);
     else if (!admittedProject(route)) leaveForProjects({ replace: true });
-    else if (needsProjectRuntime(route)) await import('./app.js');
-    else if (!await (await import('./gallery-entry.js')).bootGallery()) await import('./app.js');
+    else await import('./app.js');
   }
 } catch (error) {
   document.getElementById('loadOverlay')?.remove();

@@ -18,6 +18,7 @@ import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
 import * as deployScope from '../../pipeline/builder_deploy_scope.ts';
 import * as dataAssets from '../../pipeline/builder_data_assets.ts';
 import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
+import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
@@ -94,10 +95,11 @@ test('the Builder reaches the project selector only lazily, so a bundle can leav
 
 test('a withheld surface module may be imported lazily, never eagerly', SLOW, temporary(directory => {
   closureFixture(directory);
-  fs.writeFileSync(path.join(directory, 'main.js'), 'import "./common.js"; import("./builder/gallery-entry.js"); import("./scene.js"); if (globalThis.on) import("./builder/project-picker.js");');
+  fs.writeFileSync(path.join(directory, 'main.js'), 'import "./common.js"; import("./scene.js"); if (globalThis.on) import("./builder/project-picker.js");');
   assert.throws(() => packager.runtimeClosure(directory), /missing import \.\/builder\/project-picker\.js/, 'an absent module is a broken import');
   const closure = packager.runtimeClosure(directory, false, {}, ['builder/project-picker.js']) as Closure;
   assert.ok(!closure.files.includes('builder/project-picker.js'));
+  fs.mkdirSync(path.join(directory, 'builder'));
   fs.writeFileSync(path.join(directory, 'builder/project-picker.js'), 'export const selector = 1;');
   assert.ok((packager.runtimeClosure(directory, false, {}, ['builder/project-picker.js']) as Closure).files.includes('builder/project-picker.js'), 'a shipped one is followed');
   fs.rmSync(path.join(directory, 'builder/project-picker.js'));
@@ -868,8 +870,7 @@ function closureFixture(root: string, eagerScene = false): Closure {
   const sources: Record<string, string> = {
     'builder.html': '<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>'
       + '<script type="module" src="./main.js"></script><script type="module">import "./inline.js";</script>',
-    'main.js': 'import "./common.js"; import("./builder/gallery-entry.js"); import("./scene.js");',
-    'builder/gallery-entry.js': 'export * from "../common.js";' + (eagerScene ? 'import "../scene.js";' : ''),
+    'main.js': 'export * from "./common.js"; import("./scene.js");' + (eagerScene ? 'import "./scene.js";' : ''),
     'common.js': 'import "./cycle.js";', 'cycle.js': 'export * from "./common.js";',
     'inline.js': '', 'scene.js': 'import "three"; new Worker(new URL("./worker.js", import.meta.url));',
     'worker.js': 'import "./worker-dependency.js";', 'worker-dependency.js': '', 'vendor/three/three.module.js': '',
@@ -885,7 +886,7 @@ function closureFixture(root: string, eagerScene = false): Closure {
 test('loading profiles separate static re-exports, cycles, inline and lazy dependencies', SLOW, temporary(directory => {
   const closure = closureFixture(directory);
   const metadata = closure.staticProfiles.metadata;
-  assert.deepEqual(metadata, { files: ['builder/gallery-entry.js', 'common.js', 'cycle.js', 'inline.js', 'main.js'], externalImports: [] });
+  assert.deepEqual(metadata, { files: ['common.js', 'cycle.js', 'inline.js', 'main.js'], externalImports: [] });
   assert.deepEqual(new Set(closure.files.filter(item => !metadata.files.includes(item))), new Set(['scene.js', 'vendor/three/three.module.js', 'worker.js', 'worker-dependency.js']));
   // Adding a static import exposes the renderer to the budget gate.
   const eager = closureFixture(directory, true);
@@ -899,8 +900,7 @@ test('loading profiles cannot hide broken lazy imports or invent entrypoints', S
   fs.unlinkSync(path.join(directory, 'worker-dependency.js'));
   assert.throws(() => packager.runtimeClosure(directory), /missing import/);
   closureFixture(directory);
-  fs.writeFileSync(path.join(directory, 'main.js'), 'import "./common.js";');
-  assert.throws(() => packager.runtimeClosure(directory), /profile entry is not in the runtime closure/);
+  assert.throws(() => computeRuntimeClosure({ root: directory, entries: ['common.js'], importMap: {}, staticProfiles: { metadata: ['scene.js'] } }), /profile entry is not in the runtime closure/);
 }));
 
 function loadingFixture(root: string): Dict {

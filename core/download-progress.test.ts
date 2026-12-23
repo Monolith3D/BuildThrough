@@ -85,7 +85,7 @@ test('the download consent question is gone', async () => {
   const gallery=await import('../builder/project-gallery.js');
   for(const name of ['payloadPrompt', 'markPayloadAccepted', 'payloadAccepted', 'payloadCached', 'payloadWorthAsking', 'PAYLOAD_DIALOG_MIN_BYTES'])
     assert.ok(!(name in payload), 'the sidecar module no longer offers '+name);
-  eq(Object.keys(gallery).sort(), ['admittedProject', 'navigateToProject', 'needsProjectRuntime'],
+  eq(Object.keys(gallery).sort(), ['admittedProject'],
     'the gallery offers no download confirmation, so Configure and About open straight away');
 });
 

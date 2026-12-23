@@ -24,7 +24,9 @@ globalThis.fetch = (async (url: unknown) => {
 }) as unknown as typeof fetch;
 
 const { loadBuilderSettings } = await import('../core/builder-settings.js');
-const { bootGallery } = await import('./gallery-entry.js');
+const { admittedProject } = await import('./project-gallery.js');
+const { leaveForProjects } = await import('../core/projects-home.js');
+const { readBuilderRoute } = await import('../core/builder-route.js');
 const { createReaderSurfaces } = await import('./reader-surfaces.js');
 const { builderShellHTML } = await import('./shell.js');
 const { PHASE_SURFACES } = await import('../core/phase-surface-policy.js');
@@ -32,14 +34,12 @@ const { PHASE_SURFACES } = await import('../core/phase-surface-policy.js');
 // builder/main.ts loads the settings, then admits the project before the scene runtime is imported.
 await loadBuilderSettings();
 
-test('an address that names no project leaves for the home page before anything is painted', async () => {
-  visits.length = 0; hash = '';
-  assert.equal(await bootGallery(), true, 'the metadata entry handled the address: the scene runtime is never loaded for it');
-  assert.deepEqual(visits, ['replace ' + MAIN], 'the Builder takes its own entry out of the history, so Back does not bounce');
-  for (const address of ['#no-such-project', '#unreleased']) {
+test('an address that names no offered project is not admitted and leaves for the home page', () => {
+  for (const address of ['', '#no-such-project', '#unreleased']) {
     visits.length = 0; hash = address;
-    assert.equal(await bootGallery(), true, address + ' is handled by the metadata entry too');
-    assert.deepEqual(visits, ['replace ' + MAIN], address + ' leaves the same way');
+    assert.equal(admittedProject(readBuilderRoute(location)), '', (address || 'no address') + ' opens no project');
+    leaveForProjects({ replace: true });
+    assert.deepEqual(visits, ['replace ' + MAIN], 'the Builder takes its own entry out of the history, so Back does not bounce');
   }
   hash = '';
 });
@@ -70,28 +70,4 @@ test('no projects surface is routed, mounted or offered', () => {
   assert.equal(api.routeView('projects'), '', 'projects is not a view the Builder routes to');
   assert.doesNotMatch(builderShellHTML(), /projPanel|projTiles|projHd|projTop/, 'the shell mounts no project selector');
   assert.ok(!PHASE_SURFACES.some(surface => surface.id === 'builder.projects'), 'no project picker surface is registered');
-});
-
-test('landingHasChoices skips the Configure landing only for zero-axis, zero-dimension matrices', async () => {
-  const { landingHasChoices } = await import('./project-landing.js');
-  const { DATASETS } = await import('../core/datasets.js');
-  const { PROJECTS } = await import('../core/projects.js');
-  const { datasetRow } = await import('../core/state-doubles.support.ts');
-  const savedFetch = globalThis.fetch;
-  PROJECTS['probe'] = { label: 'Probe', description: '', sets: ['probe'] };
-  DATASETS['probe'] = datasetRow({ project: 'probe', seq: 'probe', matrix: 'variants/projects/probe/decision_matrix.json' });
-  try {
-    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ axes: [], rows: [] }) })) as unknown as typeof fetch;
-    assert.equal(await landingHasChoices('probe'), false, 'zero-axis matrix skips Configure landing');
-    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ axes: [{ id: 'a', values: [{ code: '1' }] }], rows: [] }) })) as unknown as typeof fetch;
-    assert.equal(await landingHasChoices('probe'), true, 'matrix with axes keeps Configure landing');
-    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ axes: [], dimensions: [{ id: 'x', min: 100, max: 200, step: 10, default: 150 }], rows: [] }) })) as unknown as typeof fetch;
-    assert.equal(await landingHasChoices('probe'), true, 'matrix with dimensions keeps Configure landing');
-    globalThis.fetch = (async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch;
-    assert.equal(await landingHasChoices('probe'), true, 'unreadable matrix falls back safely');
-  } finally {
-    delete PROJECTS['probe'];
-    delete DATASETS['probe'];
-    globalThis.fetch = savedFetch;
-  }
 });

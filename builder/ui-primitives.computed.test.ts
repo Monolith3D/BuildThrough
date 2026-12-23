@@ -1284,7 +1284,7 @@ const MATRIX_ROWS: Row[] = [
   ...across('the entry row action pill', '#buildTiles .cfgtile .pv', { height: '42px', 'padding-left': '14px', 'border-top-left-radius': '999px',
     'background-color': 'rgba(250, 250, 250, 0.14)', color: 'rgb(255, 255, 255)', 'font-size': '13px', 'font-weight': '500', 'grid-column-start': '3', position: 'static' },
     {}, { body: STAGES, fill: STAGE_FILL }),
-  // THE NEXT STEP IS THE PRIMARY (builder/reader-stages.ts, builder/project-landing.ts): the lead entry's action is the lit
+  // THE NEXT STEP IS THE PRIMARY (builder/reader-stages.ts): the lead entry's action is the lit
   // pill Configure's Done and Download package wear, through the --entry-act roles, on every device.
   ...across('the lead entry\'s action is the lit primary', '#buildTiles .cfgtile.entry-lead .pv', { 'background-image': /^linear-gradient\(rgb\(224, 224, 224\), rgb\(208, 208, 208\)\)$/,
     color: C.onPrimary, 'box-shadow': /inset/, height: '42px' },

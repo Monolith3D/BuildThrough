@@ -62,12 +62,10 @@ test('the runtime closure retains lazy, worker and classic dependencies', tempor
     'builder/main.js': `// import './fake.js';
                     const prose = "import './not-code.js'";
                     export { value } from './reexport.js';
-                    import('./gallery-entry.js');
                     import('./lazy.js');
                     new Worker(new URL('./worker.js', import.meta.url), {type:'module'});
                     import 'three'; import 'three/addons/helper.js';`,
     'builder/reexport.js': 'export const value = 1;',
-    'builder/gallery-entry.js': 'export const gallery = true;',
     'builder/lazy.js': 'import "./reexport.js";',
     'builder/worker.js': 'import "./worker-only.js";',
     'builder/worker-only.js': 'import "./worker.js";',

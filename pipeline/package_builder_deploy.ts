@@ -1370,7 +1370,7 @@ export function runtimeClosure(root: string, auditAll = false, mounts: Readonly<
   try {
     return packagingHooks.runtimeClosure({
       root: resolvePath(root), entries: scripts.entries, ...(lazyEntries.length ? { lazyEntries } : {}), inlineScripts: scripts.inline,
-      staticProfiles: { metadata: [...scripts.entries, 'builder/gallery-entry.js'] }, auditEntries: scriptPaths,
+      staticProfiles: { metadata: scripts.entries }, auditEntries: scriptPaths,
       externalImports: deployPolicy.ALLOWED_EXTERNAL_DYNAMIC_IMPORTS, computedImports: COMPUTED_RUNTIME_IMPORTS, resourceScripts: RUNTIME_RESOURCE_SCRIPTS,
       importMap: Object.fromEntries(Object.entries(deployPolicy.importmapImports(html)).flatMap(([k, v]) => typeof v === 'string' ? [[k, v.replace(/^\.\//, '')]] : [])),
       mounts, withheldModules,

@@ -251,10 +251,7 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     await page.locator('#buildTiles .projtile').first().click();
     await page.locator('body.booted').waitFor({ state: 'attached' });
     await page.locator('#loadOverlay').waitFor({ state: 'hidden' });
-    await page.locator('#buildTiles .cfgtile').waitFor({ state: 'visible' });
-    addresses.push(relativeUrl());
-
-    await page.locator('#buildTiles .cfgtile').click();
+    // The project page of this project offers one single way on, so its card opens Configure.
     await page.locator('#cfgDone').waitFor({ state: 'visible' });
     await page.locator('#cfgSel [data-detail-key="family"] button.on').waitFor({ state: 'visible' });
     addresses.push(relativeUrl());

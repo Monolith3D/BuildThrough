@@ -11,7 +11,7 @@ import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { copyText } from '../core/builder-copy.js';
 import { genQrSvg, shareLink } from '../core/chrome.js';
-import { actionDetailsEl, clickDownloadBlob, externalLinkHTML, FOLDER_MARK_HTML, htmlFragmentEl, setJourney, setPageIntro, textBlockEl } from '../core/primitives.js';
+import { actionDetailsEl, clickDownloadBlob, externalLinkHTML, FOLDER_MARK_HTML, htmlFragmentEl, setPageIntro, textBlockEl } from '../core/primitives.js';
 import { PACKAGE_BOM_FOLDER, PACKAGE_BOM_NAME, PACKAGE_SHEET_NAME } from '../core/constants.js';
 import { THEME } from '../core/theme.js';
 import { isLocalHost } from '../core/deploy-flags.js';
@@ -398,7 +398,7 @@ async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, l
 export function createDeliverablesScreen(R: ReaderContext) {
   const { options, $, enterSurface, escapeKey, exitToBuilder, captureBuildThumb, setDocTitle, buildName, projectLabel,
     onFilesSection, onDeliverablesEscape, packageWithheld, offeredFileParts, offeredWholeBuild, deliverables,
-    setCrumbs, histPush, gotoProjects } = R;
+    setCrumbs, gotoProjects } = R;
 
   const bomRows = new Map<string, BomRowDetail>();
   let packageReport: PackageReport | null = null;
@@ -781,7 +781,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
 
   function enterDeliverables(): void {
     if (!deliverables()) {
-      if (!SURFACES_STATE.builderOn) R.enterBuilder();
+      R.openProject();
       return;
     }
     bindResilienceActions();
@@ -798,19 +798,14 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (SURFACES_STATE.delivOn && BUILDER_DOCS_STATE._deliv) buildBomTable();
     }).catch(() => {});
     const activePhase = projectSurfacePhase('builder.download');
-    setJourney(activePhase);
+    R.setJourney(activePhase);
     R.renderBuildChoiceStrip('delivChoiceStrip');
     const deliverableIntro = packageWithheld() ? copyText('builder.page.download-bom', 'intro', 'The parts list for your selected configuration.') : 'Everything your configuration needs, generated from the resolved build.';
     setPageIntro('delivHd', activePhase || 'Download', deliverableIntro);
     if (options.showDeliverablesCrumbs ? options.showDeliverablesCrumbs() : true) {
       setCrumbs('delivHd', [
         { label: 'All projects', onClick: gotoProjects, to: 'projects' },
-        {
-label: projectLabel(), onClick: () => {
-            exitDeliverables();
-            histPush('builder');
-          }, to: 'builder'
-},
+        R.projectCrumb(),
         { label: 'Download' }
       ]);
     }
@@ -832,7 +827,7 @@ label: projectLabel(), onClick: () => {
       buildBomTable();
       buildFilesSection();
       const phase = projectSurfacePhase('builder.download');
-      setJourney(phase);
+      R.setJourney(phase);
       setPageIntro('delivHd', phase || 'Download', deliverableIntro);
     });
   }
