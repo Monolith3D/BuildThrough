@@ -1,7 +1,7 @@
 import { BUILDER_DOCS_STATE, beginFormLoad, setBuilderDocs } from './state-builder-docs.js';
 import { PROJECT_STATE } from './state-project.js';
 import { isRecord } from './doc-check.js';
-import { loadManagedBuilderDoc, type ManagedDocLoadStatus } from './doc-loader.js';
+import { loadBuilderDoc } from './doc-loader.js';
 
 export type TreeRoute = Record<string, string>;
 export interface FormRoute { tree?: TreeRoute }
@@ -94,7 +94,6 @@ export interface FormDocument {
   recommendation?: FormRecommendation;
   questionProtocol?: Record<string, { use?: string; explains?: string }>;
 }
-export type FormLoadStatus = ManagedDocLoadStatus;
 
 export function isGuideAnswerValue(value: unknown): value is GuideAnswerValue {
   if (typeof value === 'string') return true;
@@ -116,14 +115,10 @@ export async function loadForm() {
   const fp = formPath();
   const prior = JSON.stringify(BUILDER_DOCS_STATE.FORM);
   const owns = () => load.current() && dataset === PROJECT_STATE.DS && ds === formDataset() && fp === formPath() && prior === JSON.stringify(BUILDER_DOCS_STATE.FORM);
-  return loadManagedBuilderDoc({
+  return loadBuilderDoc<FormDocument | null>({
     apiUrl: ds ? '/load-form?dataset=' + encodeURIComponent(ds) : null, staticPath: fp, apiLabel: 'load-form', staticLabel: 'form file',
-    invalidDetail: 'guided form data had an invalid shape', owns, valid: formDocValid,
-    skeleton: () => ({ version: 1, _rev: 0, title: '', intro: '', questions: [] }),
-    current: () => BUILDER_DOCS_STATE.FORM, setDoc: doc => setBuilderDocs('FORM', doc),
-    setStatus: status => setBuilderDocs('_formLoadStatus', status), onApiError: e => {
-      if (owns()) setBuilderDocs('formLoadError', e);
-    }
+    owns, valid: formDocValid, empty: () => ({ version: 1, _rev: 0, title: '', intro: '', questions: [] }),
+    current: () => BUILDER_DOCS_STATE.FORM, install: doc => setBuilderDocs('FORM', doc)
   });
 }
 

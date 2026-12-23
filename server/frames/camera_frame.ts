@@ -3,6 +3,8 @@ import { numberValueOf as num, numberFrom as pyFloat, show } from '../json_value
 import { toFixedHalfEven as formatFixed, roundHalfEven as pyRound, roundHalfEvenToInteger as pyRoundInt } from '../rounding.ts';
 import { InputError as ValueError } from '../errors.ts';
 import { toFloat, type JsonFloat } from '../storage_json.ts';
+import { REFERENCE_FOV_DEGREES as FOV_DEGREES, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, referenceFovDegrees } from '../../core/reference-frame.ts';
+export { FOV_DEGREES, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, referenceFovDegrees };
 
 export type Vec3 = [number, number, number];
 export type Mat4 = number[];
@@ -12,11 +14,7 @@ export type Float = number | JsonFloat;
 
 export const DEFAULT_ASPECT_LABEL = '16:9';
 export const DEFAULT_ASPECT = 16 / 9;
-export const REFERENCE_FRAME_ASPECT = 4 / 3;
-export const FOV_DEGREES = 35;
 export const radians = (value: number): number => value * (Math.PI / 180);
-export const REFERENCE_TAN_HALF_V = Math.tan(radians(FOV_DEGREES * 0.5));
-export const REFERENCE_TAN_HALF_H = REFERENCE_TAN_HALF_V * REFERENCE_FRAME_ASPECT;
 export const NEAR = 0.1;
 export const FAR = 8000;
 export const FIT_MARGIN = 1.18;
@@ -46,7 +44,6 @@ export function unrotate(q: readonly number[], v: readonly number[]): Vec3 {
 }
 export const rotate = (q: readonly number[], v: readonly number[]): Vec3 => unrotate([-(q[0] ?? 0), -(q[1] ?? 0), -(q[2] ?? 0), q[3] ?? 1], v);
 export const upOf = (world: readonly number[]): Vec3 => unrotate(world, [0, 1, 0]);
-export const referenceFovDegrees = (aspect: number): number => 2 * Math.atan(REFERENCE_TAN_HALF_V * Math.max(1, REFERENCE_FRAME_ASPECT / aspect)) * (180 / Math.PI);
 export const round = (value: number, digits = 9): Float => F(pyRound(value, digits));
 export const jsonVec = (value: readonly number[], digits = 9): Float[] => value.map(cell => round(cell, digits));
 

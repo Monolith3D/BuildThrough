@@ -230,7 +230,6 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
   get words(): ArrayLike<number> { return this.#bits; }
   get len(): number { return this.#bits.length; }
   get size(): number { return this.#size; }
-  bitWords(): { base: number; bits: ArrayLike<number> } { return { base: this.#base, bits: this.#bits }; }
   hasId(id: number): boolean { return spanHasId(this, id); }
   has(part: string): boolean {
     const id = this.#table.tryId(part);
@@ -303,30 +302,6 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
     const made = finishWords(table, scratch, lo, hi, true);
     if (own) scratch.fill(0, lo, hi);
     return made;
-  }
-  forEachDiff(other: PartSet, onRemoved: (part: string) => void, onAdded: (part: string) => void): void {
-    if (other === this) return;
-    if (other.#table !== this.#table) {
-      for (const part of this) if (!other.has(part)) onRemoved(part);
-      for (const part of other) if (!this.has(part)) onAdded(part);
-      return;
-    }
-    const names = this.#table.names;
-    const aBase = this.#base;
-    const aEnd = aBase + this.#bits.length;
-    const bBase = other.#base;
-    const bEnd = bBase + other.#bits.length;
-    let lo = bBase;
-    if (this.#bits.length) lo = other.#bits.length ? Math.min(aBase, bBase) : aBase;
-    const hi = Math.max(aEnd, bEnd);
-    for (let w = lo; w < hi; w++) {
-      const a = spanWord(this, w), b = spanWord(other, w);
-      for (let d = a ^ b, baseBit = w << 5; d !== 0;) {
-        const low = d & -d, name = names[baseBit + 31 - Math.clz32(low)] as string;
-        if ((a & low) !== 0) onRemoved(name); else onAdded(name);
-        d ^= low;
-      }
-    }
   }
   values(): SetIterator<string> { return iterWords(this.#table.names, this.#bits, this.#base, this.#bits.length); }
   keys(): SetIterator<string> { return this.values(); }

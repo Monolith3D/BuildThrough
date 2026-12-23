@@ -13,11 +13,10 @@ globalThis.localStorage = ({
   setItem(key:string, value:unknown){ store[key] = String(value); },
   removeItem(key:string){ delete store[key]; }
 }) as unknown as Storage;
-store.monolith_studio_ui_v1 = JSON.stringify({cfgCamDir:[0.1,0.2,0.3]});
 
 // The request options a settings request sends.
 interface FetchOptions { body?:string }
-let fetchLog:{url:string; opts:FetchOptions}[]=[];
+const fetchLog:{url:string; opts:FetchOptions}[]=[];
 globalThis.fetch = (async (url:string, opts:FetchOptions={})=>{
   fetchLog.push({url:String(url), opts});
   if(String(url).startsWith('/load-settings')){
@@ -54,34 +53,20 @@ test('load-settings applies the durable document', async () => {
   await loadBuilderSettings();
   eq(SETTINGS_STATE.BUILDER_SETTINGS.projectAvailability.alpha, false, 'load-settings project availability applied');
   eq(must(SETTINGS_STATE.BUILDER_SETTINGS.phaseSurfaces.beta,'beta phase surfaces')['builder.guide'], true, 'load-settings phase surfaces applied');
-  eq(SETTINGS_STATE.BUILDER_SETTINGS.cfgCameraDir, [0.1,0.2,0.3], 'load-settings migrates legacy configure camera direction when durable doc has none');
-  eq(SETTINGS_STATE.cfgCamDir, [0.1,0.2,0.3], 'loaded configure camera direction reaches live state');
   eq(at(fetchLog,0).url, '/load-settings?name=builder', 'settings loader asks endpoint first');
-  eq(SETTINGS_STATE._builderSettingsLoadStatus.reason, 'local-migration', 'legacy configure camera migration is visible');
-  eq(SETTINGS_STATE._builderSettingsLoadStatus.recoveryAvailable, true, 'legacy configure camera migration remains a durability risk until saved');
 });
 
-test('cache fallback when durable settings fail', async () => {
-  fetchLog=[];
-  delete store.monolith_builder_settings_v1;
-  store.monolith_builder_settings_v1 = JSON.stringify({
-    version:1,
-    _rev:8,
-    projectAvailability:{gamma:false},
-    phaseSurfaces:{gamma:{assemble:false}},
-    cfgCameraDir:[0.7,0.8,0.9]
-  });
-  globalThis.fetch = (async (url:string, opts:FetchOptions={})=>{
-    fetchLog.push({url:String(url), opts});
-    if(String(url).startsWith('/load-settings')) return {ok:false, status:503, json:async()=>({ok:false,error:'offline'})};
-    if(String(url)==='variants/_settings/builder.json') return {ok:false, status:404, json:async()=>({ok:false})};
-    if(String(url).startsWith('/save-settings')) return {ok:true, json:async()=>({ok:true, rev:9})};
-    return {ok:false, status:404, json:async()=>({ok:false})};
-  }) as unknown as typeof globalThis.fetch;
+test('settings the server does not have are read from the file beside the page', async () => {
+  globalThis.fetch = (async (url:string) => ({ok:true, json:async()=>String(url).startsWith('/load-settings') ? {ok:true, doc:null} : {version:1, projectAvailability:{gamma:true}}})) as unknown as typeof globalThis.fetch;
   await loadBuilderSettings();
-  eq(SETTINGS_STATE.BUILDER_SETTINGS.projectAvailability.gamma, false, 'cache fallback applies project availability when durable settings fail');
-  eq(must(SETTINGS_STATE.BUILDER_SETTINGS.phaseSurfaces.gamma,'gamma phase surfaces').assemble, false, 'cache fallback applies phase surfaces when durable settings fail');
-  eq(SETTINGS_STATE.BUILDER_SETTINGS.cfgCameraDir, [0.7,0.8,0.9], 'cache fallback applies configure camera direction when durable settings fail');
-  eq(SETTINGS_STATE._builderSettingsLoadStatus.recoveryAvailable, true, 'cache fallback records recovery status');
-  eq(SETTINGS_STATE._builderSettingsLoadStatus.reason, 'load-error-cache', 'cache fallback records load-error-cache reason');
+  eq(SETTINGS_STATE.BUILDER_SETTINGS.projectAvailability, {gamma:true}, 'the file counts');
+});
+
+test('without settings anywhere the empty document stands, and the console says why', async () => {
+  globalThis.fetch = (async () => ({ok:false, status:503, json:async()=>({ok:false})})) as unknown as typeof globalThis.fetch;
+  const said: string[]=[], warn=console.warn;
+  console.warn=(...args: unknown[])=>{ said.push(args.join(' ')); };
+  try{ await loadBuilderSettings(); } finally{ console.warn=warn; }
+  eq(SETTINGS_STATE.BUILDER_SETTINGS, {version:1,_rev:0,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null}, 'nothing is switched on or off');
+  eq(said, ['[builder] settings: load-settings HTTP 503'], 'the first failure is named');
 });

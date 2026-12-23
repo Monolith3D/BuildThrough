@@ -18,7 +18,7 @@ import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress
 import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.js';
 import { resumeFrom } from '../core/store.js';
 import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, type BuilderRoute } from '../core/builder-route.js';
-import { BUILDER_DEPLOY, DS_LABELS } from '../core/constants.js';
+import { DS_LABELS } from '../core/constants.js';
 import { DATASETS } from '../core/datasets.js';
 import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
@@ -356,7 +356,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const offeredFileParts = () => packageWithheld() ? [] : allFileParts();
   const offeredWholeBuild = () => !packageWithheld() && stepDownloadOffered();
   const guidedSetup = options.guidedSetupEnabled || deployGuidedSetupEnabled;
-  const deliverables = options.deliverablesEnabled || (() => !BUILDER_DEPLOY || deployDeliverablesEnabled());
+  const deliverables = options.deliverablesEnabled || deployDeliverablesEnabled;
   const pathWithheld = options.pathWithheld || (() => isPhaseSurfaceWithheldForBuild('builder.stage-preview', String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg));
   const labels: ReaderSurfaceLabels = {
     configureStart: 'Configure', deliverablesOpen: 'Open', play: 'Play', resume: 'Resume', replay: 'Replay', done: 'Done',

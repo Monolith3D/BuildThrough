@@ -87,6 +87,8 @@ export interface BuilderMeshUserData {
 
 /** Everything the builder stores on a material's `userData`. */
 export interface BuilderMaterialUserData {
+  /** The values the material was loaded with. */
+  asLoaded?: import('../core/materials.js').MaterialValues | undefined;
   /** Bucket albedo before any highlight tint. */
   baseColor?: BuilderHighlightRGB | undefined;
   /** Bucket opacity before any fade; `meshOpacity` multiplies into it. */

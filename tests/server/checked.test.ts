@@ -1,7 +1,7 @@
 // The Node checked reads return what is there and throw once the caller's proof breaks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, f32At, f64At, got, i32At, must, nonNull, numAt, present, u16At, u32At, u8At } from '../../server/checked.ts';
+import { at, f32At, f64At, got, i32At, must, nonNull, numAt, present, u32At } from '../../server/checked.ts';
 
 test('at returns present elements, including falsy ones', () => {
   assert.equal(at([4, 0, 6], 1), 0);
@@ -33,11 +33,8 @@ test('the numeric readers read their own list kind and throw out of range', () =
   assert.equal(f32At(new Float32Array([1.5]), 0), 1.5);
   assert.equal(i32At(new Int32Array([-3]), 0), -3);
   assert.equal(u32At(new Uint32Array([7]), 0), 7);
-  assert.equal(u16At(new Uint16Array([9]), 0), 9);
-  assert.equal(u8At(Buffer.from([255]), 0), 255);
   for (const read of [() => numAt([], 0), () => f64At(new Float64Array(1), 1), () => f32At(new Float32Array(0), 0),
-    () => i32At(new Int32Array(2), 5), () => u32At(new Uint32Array(0), 0), () => u16At(new Uint16Array(0), 0),
-    () => u8At(new Uint8Array(3), 3)]) {
+    () => i32At(new Int32Array(2), 5), () => u32At(new Uint32Array(0), 0),]) {
     assert.throws(read, RangeError);
   }
 });

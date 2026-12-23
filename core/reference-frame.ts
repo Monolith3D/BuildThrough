@@ -20,11 +20,6 @@ export function referenceFovDegrees(aspect:number, clearShare:number=1){
   return Math.min(MAX_REFERENCE_FOV_DEGREES, fov);
 }
 
-export function referenceFrameShare(aspect:number){
-  const a=safeAspect(aspect), scale=Math.max(1, REFERENCE_FRAME_ASPECT/a);
-  return {x:Math.min(1, REFERENCE_FRAME_ASPECT/(a*scale)), y:1/scale};
-}
-
 export function applyReferenceFov(camera:{fov:number}|null|undefined, aspect:number, clearShare:number=1){
   if(!camera) return;
   const fov=referenceFovDegrees(aspect, clearShare);

@@ -78,5 +78,5 @@ test('every runtime dependency and the pinned STEP kernel are in NOTICE', () => 
   for(const [name,version] of Object.entries(pkg.dependencies??{})){
     assert.ok(entryFor(name,version),'NOTICE names '+name+' at '+version);
   }
-  entryFor(kernel.KERNEL_PACKAGE+' '+kernel.KERNEL_VERSION);
+  entryFor('replicad-opencascadejs '+kernel.KERNEL_VERSION);
 });

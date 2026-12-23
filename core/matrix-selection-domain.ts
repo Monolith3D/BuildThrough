@@ -32,11 +32,6 @@ export const cellsSelected = (cells: Readonly<Record<string, Readonly<Record<str
     const s = String(config[axis] ?? '');
     return marks[s] !== 'out' && cellSelected(marks, s);
   });
-export const rowRuledOut = (axes: readonly { id: string }[], row: MatrixRow, config: MatrixConfig): boolean =>
-  axes.some(a => {
-    const s = config[a.id];
-    return s != null && row.cells?.[a.id]?.[s] === 'out';
-  });
 export const selectedMatrixRows = (matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): MatrixRow[] => {
   const rows: readonly MatrixRow[] = matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
   return matrix ? rows.filter(r => r.kind !== 'option' && rowSelected(matrix.axes, r, config)) : [];

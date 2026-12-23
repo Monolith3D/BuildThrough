@@ -4,7 +4,7 @@ import type { ThumbnailCache } from './consumer-thumbs.js';
 import type { AppCommand, SaveStatus, UiMode } from './app-control.js';
 import type { BomDocument, BomItem, ManifestDocument } from './bom.js';
 import type { FaceGroupCatalog } from './face-highlights.js';
-import type { LookDocument, LookLoadStatus } from './appearance.js';
+import type { LookDocument } from './appearance.js';
 import { generation, type Lease } from './state-lease.js';
 
 export type TimerId = ReturnType<typeof setTimeout>;
@@ -34,13 +34,6 @@ export interface BuilderDeliverables {
   sourceFailed?: boolean;
   failures?: Record<string, BuilderFailure>
 }
-export interface BuilderMaterialLibraryRow {
-  id: string;
-  name?: string;
-  values: { color: number[]; metal: number; rough: number; opacity?: number };
-  projectCount?: number;
-  projects?: Array<{ label: string }>
-}
 export interface BuilderGuideRecommendation {
   status: 'needs_review' | 'matched' | 'fallback';
   route: { tree: Record<string, string> };
@@ -48,7 +41,6 @@ export interface BuilderGuideRecommendation {
   cardIds: string[];
   variables: Record<string, string>
 }
-export interface BuilderFreshnessGuard { check: () => Promise<boolean>; dispose: () => void }
 export interface BuilderRegistryEntry {
   meshes: THREE.Mesh[];
   shapes?: THREE.BufferGeometry[];
@@ -134,11 +126,9 @@ interface BuilderState {
 
 export const ST = {} as BuilderState;
 
-type OptionalKeys<F> = { [K in keyof F]-?: object extends Pick<F, K> ? K : never }[keyof F];
 interface StateOwner<F extends object> {
   readonly state: Readonly<F>;
   readonly set: <K extends keyof F>(key: K, value: Required<F>[K]) => Required<F>[K];
-  readonly unset: (key: OptionalKeys<F>) => boolean;
 }
 export function stateOwner<F extends object>(): StateOwner<F> {
   const state = {} as F, fields = state as Record<PropertyKey, unknown>;
@@ -146,23 +136,11 @@ export function stateOwner<F extends object>(): StateOwner<F> {
     state, set: (key, value) => {
       fields[key] = value;
       return value;
-    }, unset: key => delete fields[key]
+    }
   };
 }
 
-interface LookFields {
-  LOOKDOC: LookDocument;
-  _lookRecoveryDraft: LookDocument | null;
-  _lookLoadStatus: LookLoadStatus;
-  _lookGlobalReadDetail: string;
-  _lookGlobalReadError: boolean;
-  _lookGlobalStorageFallback: boolean;
-  _lookRecoveryReadDetail: string;
-  _lookRecoveryReadError: boolean;
-  _lookStaticFallback: boolean;
-  lookLocked: boolean;
-  lookLoadError: unknown;
-}
+interface LookFields { LOOKDOC: LookDocument }
 const lookOwner = stateOwner<LookFields>(), lookLoads = generation();
 export const LOOK_STATE: Readonly<LookFields> = lookOwner.state, setLook = lookOwner.set;
 export const beginLookLoad = (): Lease => lookLoads.begin();

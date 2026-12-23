@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { EDGE_FADE_TOLERANCE_PX, edgeFadeBottom, edgeFadeState, edgeFadeTop } = await import('./edge-fade.js');
+const { EDGE_FADE_TOLERANCE_PX, edgeFadeBottom, edgeFadeTop } = await import('./edge-fade.js');
 
 test('the island edge-fade gate',()=>{
+  const edgeFadeState=(...at: [number,number,number])=>({top:edgeFadeTop(...at), bottom:edgeFadeBottom(...at)});
   assert.equal(EDGE_FADE_TOLERANCE_PX, 1, 'an end is reached within one pixel');
 
   // Content that fits fades at NEITHER end: a fixed bottom fade would lie at the end of the list.
@@ -29,11 +30,4 @@ test('the island edge-fade gate',()=>{
   assert.deepEqual(edgeFadeState(0.4, 400.5, 900.25), {top:false, bottom:true}, 'fractional metrics behave like the whole-pixel case');
   assert.deepEqual(edgeFadeState(560, 400, 900), {top:true, bottom:false}, 'an over-scrolled position is still the end');
   assert.deepEqual(edgeFadeState(-30, 400, 900), {top:false, bottom:true}, 'an over-scrolled top is still the top');
-
-  // The two predicates the DOM path calls are the same decision, split so the scroll handler allocates nothing.
-  for(const [scrollTop, clientHeight, scrollHeight] of [[0,400,400],[0,400,900],[250,400,900],[500,400,900],[1,400,900]] satisfies [number,number,number][]){
-    const state = edgeFadeState(scrollTop, clientHeight, scrollHeight);
-    assert.equal(edgeFadeTop(scrollTop, clientHeight, scrollHeight), state.top, 'edgeFadeTop matches the composed state');
-    assert.equal(edgeFadeBottom(scrollTop, clientHeight, scrollHeight), state.bottom, 'edgeFadeBottom matches the composed state');
-  }
 });

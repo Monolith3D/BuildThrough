@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { at } from './checked.js';
-import { extrusionMesh, profileDir, profileFilePath, railHoles, railMesh, round4 } from './profile-sweep.js';
+import { extrusionMesh, profileFilePath, railHoles, railMesh, round4 } from './profile-sweep.js';
 import { sani } from './util.js';
 import type { MeshData, SectionProfile } from './profile-sweep.js';
 import type { MeshLibrary, MeshLibraryEntry } from './meshlib.js';
@@ -225,7 +225,7 @@ export function overlayGeneratedMembers(library: MeshLibrary, specs: readonly Me
   return report;
 }
 
-export async function loadMemberSections(specs: readonly MemberSpec[], read: (path: string) => Promise<SectionProfile>, dir: string = profileDir()): Promise<Record<string, SectionProfile>> {
+export async function loadMemberSections(specs: readonly MemberSpec[], read: (path: string) => Promise<SectionProfile>, dir?: string): Promise<Record<string, SectionProfile>> {
   const sections: Record<string, SectionProfile> = {};
   await Promise.all(memberProfileIds(specs).map(async id => {
     sections[id] = await read(profileFilePath(id, dir));

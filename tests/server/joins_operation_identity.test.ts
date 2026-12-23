@@ -354,17 +354,12 @@ test('a part set built while another is still reading its parts keeps both exact
 
 test('an interned part set exposes its words read only', () => {
   sharingParts(() => {
-    const set = PartSet.of(['a', 'b']), view = set.bitWords();
+    const set = PartSet.of(['a', 'b']);
     const writeWords = (): void => {
       // @ts-expect-error the backing words are read only at the public boundary
       set.words[0] = 0;
     };
-    const writeBits = (): void => {
-      // @ts-expect-error bitWords() hands out read only bits
-      view.bits[0] = 0;
-    };
     assert.equal(typeof writeWords, 'function');
-    assert.equal(typeof writeBits, 'function');
     assert.equal(PartSet.of(['b', 'a']), set);
     assert.deepEqual([...set], ['a', 'b']);
   });

@@ -245,8 +245,12 @@ test("a project's picture is framed from its own presentation direction, else th
   try {
     assert.deepEqual(projectPictureDir('side').toArray(), [-1,0,0], 'its own direction, normalized');
     for (const project of ['other','broken']) assert.ok(projectPictureDir(project).equals(configureIso()), project+' keeps the Configure view');
+    setSettings('BUILDER_SETTINGS', {...before, cfgCameraDir:[0,1,0]});
+    const from=(own:number[]) => { setSettings('cfgCamDir', own); return configureIso().toArray(); };
+    assert.deepEqual([from([1,0,0]), from([])], [[1,0,0],[0,1,0]], 'a view that a plugin gave back leaves the one of the settings');
   } finally {
     setSettings('BUILDER_SETTINGS', before);
+    setSettings('cfgCamDir', []);
   }
 });
 

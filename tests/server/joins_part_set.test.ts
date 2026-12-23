@@ -37,8 +37,5 @@ test('Timeline, Snapshot, PartSet and BitBuilder preserve versioned history, imm
     assert.deepEqual([...b4.freeze()], ['p35', 'p66']);
     b4.deleteSpan(PartSet.of(['p35'])).addWhere(s1, p => p === 'p1');
     assert.deepEqual([...b4.freeze()], ['p1', 'p66']);
-    const rem: string[] = [], add: string[] = [];
-    s1.forEachDiff(s2, p => rem.push(p), p => add.push(p));
-    assert.deepEqual(rem, ['p1']); assert.deepEqual(add, ['p67']);
   }, table);
 });

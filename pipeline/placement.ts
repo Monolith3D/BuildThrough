@@ -6,7 +6,6 @@ import { isNumber } from '../server/storage_json.ts';
 
 export const VERSION = 1;
 export const MATRIX_EPS = 1e-9;
-export const DERIVATION = 'rigid-mesh-registration-v1';
 
 const toMat = (flat: number[]): Mat => [0, 1, 2, 3].map(r => flat.slice(r * 4, r * 4 + 4));
 const unboxMatrix = (v: unknown): unknown => Array.isArray(v) && v.every(i => isNumber(i) || typeof i === 'boolean') ? v.map(numberValueOf) : v;

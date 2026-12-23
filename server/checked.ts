@@ -13,8 +13,6 @@ export const f64At = (list: Float64Array, index: number): number => at(list, ind
 export const f32At = (list: Float32Array, index: number): number => at(list, index);
 export const i32At = (list: Int32Array, index: number): number => at(list, index);
 export const u32At = (list: Uint32Array, index: number): number => at(list, index);
-export const u16At = (list: Uint16Array, index: number): number => at(list, index);
-export const u8At = (list: Uint8Array, index: number): number => at(list, index);
 
 export function present<T>(value: T | undefined, what = 'value'): T {
   if (value === undefined) throw new Error(`Internal error: ${what} is missing.`);
