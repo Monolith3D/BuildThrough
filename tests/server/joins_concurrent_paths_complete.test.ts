@@ -1,3 +1,4 @@
+import { displacedOf, presentOf } from '../../server/joins/operations.ts';
 import assert from 'node:assert/strict';import{test}from'node:test';import{emptyGraph,normalizeJoin}from'../../server/joins/model.ts';import type{Graph,Problem}from'../../server/joins/model.ts';import{must,numAt}from'../../server/checked.ts';import type{Occurrence,Project,Sample}from'../../server/joins/project.ts';import type{Vec3}from'../../server/joins/vec.ts';import{buildModel}from'../../server/joins/resolve.ts';import{testing}from'../../server/joins/geometry.ts';const root=process.cwd();type Json=Record<string,unknown>;
 interface Part { id: string; name: string; at: Vec3; size: Vec3; head?: Vec3; axis?: Vec3 }
 function occurrence(p: Part): Occurrence {
@@ -49,8 +50,8 @@ async function read(paths:number[][][],crossing=false,gap=5,obstacle=false){
  const project=design(parts,[{params:{build:'one'},parts:parts.map(p=>p.id)}]);
  const graph=graphOf([{id:'pair',base:{part:{occ:['receiver']}},inputs:['first','second'].map((id,i)=>({part:{occ:[id]},how:{kind:'path',via:paths[i]}}))}],{pair:{title:'Fit the parts',teaching:{batches:[[0],[1]],concurrent:[[0,1]]}}});
  const model=buildModel(project,graph),sm=must(model.samples[0],'sample');assert.deepEqual([...model.problems,...sm.problems].filter(p=>!p.warning),[]);
- const pieces=must(sm.operations.get('pair'),'ops').flatMap(op=>testing.piecesOf(op)),relative=pieces.filter(p=>p.op.present.length&&p.op.present.every(q=>q==='first'||q==='second'));
- const answers=await Promise.all(pieces.map(piece=>testing.sweepWith({movers:piece.movers,present:piece.op.present,displaced:new Map(piece.op.displaced),phases:piece.phases,hinge:null,box:(id:string)=>project.occ.get(id)?.box,turnsInto:new Set<string>(),deflects:()=>false},boxProbe(project) as never)));
+ const pieces=must(sm.operations.get('pair'),'ops').flatMap(op=>testing.piecesOf(op)),relative=pieces.filter(p=>presentOf(p.op).length&&presentOf(p.op).every(q=>q==='first'||q==='second'));
+ const answers=await Promise.all(pieces.map(piece=>testing.sweepWith({movers:piece.movers,present:presentOf(piece.op),displaced:new Map(displacedOf(piece.op)),phases:piece.phases,hinge:null,box:(id:string)=>project.occ.get(id)?.box,turnsInto:new Set<string>(),deflects:()=>false},boxProbe(project) as never)));
  return{answers,relative};
 }
 test('complete concurrent feeder paths retain their true relative gap through every leg',async()=>{const result=await read([[[0,0,20],[0,0,10]],[[0,0,20],[0,0,10]]]);assert.ok(result.answers.every(a=>a.status==='clear'),JSON.stringify(result.answers.map(a=>a.status)));});

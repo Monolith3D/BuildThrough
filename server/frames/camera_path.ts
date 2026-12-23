@@ -6,9 +6,10 @@ import { projectFolder } from '../dataset_documents.ts';
 import { manifestParts as listManifestParts } from '../json_value.ts';
 import { DERIVED_DIR, folderName } from '../project_files.ts';
 import { at as itemAt } from '../checked.ts';
-import { FOV_DEGREES, ISO, REFERENCE_TAN_HALF_V, boundsOfPoints, dot, norm, rotate, sub, unit, unrotate, type Vec3 } from './camera_frame.ts';
+import { FOV_DEGREES, ISO, REFERENCE_TAN_HALF_V, dot, norm, rotate, sub, unit, unrotate, type Vec3 } from './camera_frame.ts';
 import type { BufferGeometry } from 'three';
 import type { BuildPage, PageView } from '../../core/guide.ts';
+import { into, pushTo } from '../joins/util.ts';
 export { ISO, dot, norm, rotate, sub, unit, unrotate };
 export type { Vec3 };
 
@@ -49,7 +50,7 @@ export interface CameraRig {
   measurable(key: string): boolean;
   moving(code: string, index: number): string[];
   scene(code: string, index: number): { start: string[]; finish: string[]; moving: string[] };
-  motionKey(code: string, index: number, keys?: readonly string[]): string | null;
+  motionKey(code: string, index: number): string | null;
   placements(code: string, index: number, at: number, keys?: readonly string[]): Map<string, MeshPlacements>;
   close(): void;
 }
@@ -60,7 +61,7 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
     import(builderThreeUrl(codeRoot)) as Promise<typeof import('three')>,
     loadCore(codeRoot, ['state.js', 'state-model.js', 'state-guide.js', 'state-cursor.js', 'state-surfaces.js', 'state-player.js', 'guide.js', 'consumer-fit.js', 'orient-apply.js', 'page-player.js', 'placement.js']),
   ]);
-  const [{ ST }, { MODEL_STATE }, { GUIDE_STATE }, { setCursor }, { setSurfaces }, { setPlayer }, { BuildPage: Page }, { pageFraming }, { applyPageView }, { showPage }, { effectiveMatrixMm }] = core;
+  const [{ ST }, { MODEL_STATE }, { GUIDE_STATE }, { setCursor }, { setSurfaces }, { setPlayer }, { BuildPage: Page, readList }, { pageFraming }, { applyPageView }, { showPage }, { effectiveMatrixMm }] = core;
 
   Object.assign(globalThis, { location: (globalThis as { location?: unknown }).location ?? { search: '?builder=1', pathname: '/builder.html' } });
   await ensureNodePluginsLoaded({ builderRoot: codeRoot });
@@ -116,6 +117,17 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
   };
   const pageOf = (code: string, index: number): BuildPage | null => enter(code).find(published[index]?.id ?? '');
   const indexOf = new Map(published.map((page, index) => [page.id, index]));
+  const drawn = new Set(boot.guide.drawn.map(object => object.key)), partNames = boot.guide.parts.map(entry => typeof entry === 'string' ? entry : entry[0]), placesOf = new Map<string, number[]>();
+  for (const [at, name] of partNames.entries()) pushTo(placesOf, name, at);
+  interface Member { at: number; own: boolean; peers: number[] }
+  const movingLists = new Map<number, Member[]>(), membersOf = ({ page }: BuildPage): Member[] => {
+    const shown = new Set(readList(boot.guide.lists[page.shows] ?? []));
+    return readList(boot.guide.lists[page.moving] ?? []).map(at => {
+      const name = partNames[at] ?? '';
+      return { at, own: drawn.has(name), peers: (MODEL_STATE.OCCURRENCE_SLOTS.get(name) ?? []).flatMap(peer => (placesOf.get(peer) ?? []).filter(other => shown.has(other))) };
+    });
+  };
+  const movingAt = (page: BuildPage | null): string[] => [...new Set(page?.moving)].sort();
   const measurable = (key: string): boolean => !!MODEL_STATE.registry.get(key)?.meshes.some(mesh => !!mesh.geometry.getAttribute('position'));
 
   const stops = new Map<string, CameraStop>();
@@ -158,21 +170,25 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
     try {
       showPage(page.index, at);
       cell.updateWorldMatrix(true, false);
-      const toModel = cell.matrixWorld.clone().invert(), point = new THREE.Vector3(), placed = new THREE.Matrix4(), inverse = new THREE.Matrix4();
+      const toModel = cell.matrixWorld.clone().invert(), placed = new THREE.Matrix4(), inverse = new THREE.Matrix4();
       for (const key of keys ? new Set(keys) : MODEL_STATE.registry.keys()) {
-        const meshes: MeshPlacements['meshes'] = [], solids: Vec3[][] = [];
+        const meshes: MeshPlacements['meshes'] = [], solids: Vec3[][] = [], low: Vec3 = [Infinity, Infinity, Infinity], high: Vec3 = [-Infinity, -Infinity, -Infinity];
         for (const mesh of MODEL_STATE.registry.get(key)?.meshes ?? []) {
           const box = mesh.geometry.boundingBox;
           if (!mesh.visible || !mesh.parent || !box) continue;
-          mesh.updateWorldMatrix(true, false);
-          placed.copy(mesh.matrixWorld).premultiply(toModel);
-          const geomId = geometryIds.get(box);
+          mesh.updateWorldMatrix(mesh.parent !== cell, false);
+          const { elements: m } = placed.copy(mesh.matrixWorld).premultiply(toModel), geomId = geometryIds.get(box), solid: Vec3[] = [];
           if (geomId !== undefined) meshes.push({ geomId, matrix: placed.toArray(), inverse: inverse.copy(placed).invert().toArray() });
-          const solid = Array.from({ length: 8 }, (_, c) => point.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).applyMatrix4(placed).toArray()).filter(p => p.every(Number.isFinite));
+          for (let c = 0; c < 8; c++) {
+            const x = c & 1 ? box.max.x : box.min.x, y = c & 2 ? box.max.y : box.min.y, z = c & 4 ? box.max.z : box.min.z;
+            const corner = [0, 1, 2].map(a => itemAt(m, a) * x + itemAt(m, a + 4) * y + itemAt(m, a + 8) * z + itemAt(m, a + 12)) as Vec3;
+            if (!corner.every(Number.isFinite)) continue;
+            solid.push(corner);
+            for (const a of [0, 1, 2] as const) { low[a] = Math.min(low[a], corner[a]); high[a] = Math.max(high[a], corner[a]); }
+          }
           if (solid.length) solids.push(solid);
         }
-        const box = boundsOfPoints(solids.flat());
-        if (box) out.set(key, { box, meshes, solids });
+        if (solids.length) out.set(key, { box: [low, high], meshes, solids });
       }
     } finally { ST.fitPass = was; }
     return out;
@@ -186,16 +202,21 @@ export async function cameraRig(codeRoot: string, dataRoot: string, project: str
       const { pages } = enter(code), places = pages.map(page => indexOf.get(page.id) ?? -1);
       return { prev: places.filter(at => at < index).at(-1) ?? null, next: places.find(at => at > index) ?? null };
     },
-    moving: (code, index) => [...pageOf(code, index)?.moving ?? []].sort(),
+    moving: (code, index) => movingAt(pageOf(code, index)),
     scene(code, index) {
       const page = pageOf(code, index);
-      return page ? { start: [...page.opens].sort(), finish: [...page.shows].sort(), moving: [...page.moving].sort() } : { start: [], finish: [], moving: [] };
+      return page ? { start: [...page.opens].sort(), finish: [...page.shows].sort(), moving: movingAt(page) } : { start: [], finish: [], moving: [] };
     },
-    motionKey(code, index, keys) {
+    motionKey(code, index) {
       const page = pageOf(code, index);
       if (!page) return null;
-      const shows = new Set(page.shows), moving = [...new Set([...page.moving, ...keys ?? []])].sort();
-      return moving.some(key => page.guide.drawsItself(key)) ? null : moving.map(key => key + (MODEL_STATE.OCCURRENCE_SLOTS.get(key) ?? []).filter(peer => shows.has(peer)).map(peer => '~' + peer).join('')).join('|');
+      const gone: number[] = [], beside: number[] = [];
+      for (const { at, own, peers } of into(movingLists, index, () => membersOf(page))) {
+        if (page.guide.part(at) === null) gone.push(at);
+        else if (own) return null;
+        else for (const peer of peers) if (page.guide.part(peer) !== null) beside.push(peer);
+      }
+      return `${gone.join()}|${beside.join()}`;
     },
     close() {
       boot.clearBuild();
