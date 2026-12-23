@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { islandColumns } = await import('./island-frame.js');
+const { islandColumns } = await import('./island-frame.ts');
 
 test('the six situations get the columns their room affords', () => {
   const cells: [string, number, number, string][] = [

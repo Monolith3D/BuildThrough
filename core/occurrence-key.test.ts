@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const {occurrenceRegistryKey}=await import('./util.js');
-const {at,must}=await import('./checked.js');
+const {occurrenceRegistryKey}=await import('./util.ts');
+const {at,must}=await import('./checked.ts');
 
 test('registry keys, aliases and memoization', () => {
   for(const [input,expected] of [
@@ -40,12 +40,12 @@ test('small and large identifier turnover', () => {
 // Reused identity must not freeze matrix selection or a generated registry.
 test('reused identity does not freeze matrix selection or a generated registry', async () => {
   globalThis.location=({search:'?builder=1',pathname:'/builder.html'}) as unknown as Location;
-  const {ST}=await import('./state.js');
-  const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
-  const {MODEL_STATE,setModel}=await import('./state-model.js');
+  const {ST}=await import('./state.ts');
+  const {MATRIX_STATE,setMatrix}=await import('./state-matrix.ts');
+  const {MODEL_STATE,setModel}=await import('./state-model.ts');
   const {partial,registryEntries}=await import('./state-doubles.support.ts');
-  const {buildSpecFromMatrix}=await import('./build-resolve.js');
-  setMatrix('MAT', partial<import('./build-resolve.js').MatrixDocument>({axes:[{id:'fit',values:[{code:'A'},{code:'B'}]}],rows:[
+  const {buildSpecFromMatrix}=await import('./build-resolve.ts');
+  setMatrix('MAT', partial<import('./build-resolve.ts').MatrixDocument>({axes:[{id:'fit',values:[{code:'A'},{code:'B'}]}],rows:[
     {id:'a',source:'A',cells:{fit:{A:'need'}},occurrences:['same.id','a:1']},
     {id:'b',source:'B',cells:{fit:{B:'need'}},occurrences:['sameid','b/2']},
     {id:'drawn',vkey:'generated',cells:{fit:{A:'need'}}},
@@ -61,7 +61,7 @@ test('reused identity does not freeze matrix selection or a generated registry',
   setMatrix('MAT', edited);
   assert.deepEqual([[...must(buildSpecFromMatrix({fit:'A'}),'the edited build').out],[...first.out]],[['occ|sameid','occ|a1','occ|new1','occ|b2'],['occ|b2']],'another matrix is seen at once, the build before keeps its own');
 
-  const {buildShared}=await import('./loader.js');
+  const {buildShared}=await import('./loader.ts');
   const THREE=await import('three');
   setModel('BUILD', null);ST.spreadRoot=new THREE.Group();
   setModel('registry', new Map());

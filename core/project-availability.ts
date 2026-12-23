@@ -1,6 +1,6 @@
-import { PROJECTS } from './projects.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { isLocalReview } from './deploy-flags.js';
+import { PROJECTS } from './projects.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { isLocalReview } from './deploy-flags.ts';
 
 export const projectDefaultEnabled = (key: string) => Boolean(PROJECTS[key]?.sets?.length && PROJECTS[key]?.enabled !== false);
 

@@ -1,4 +1,4 @@
-import { DATASETS, type DatasetRow } from './datasets.js';
+import { DATASETS, type DatasetRow } from './datasets.ts';
 
 interface ProjectRecord {
   label: string;

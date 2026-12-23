@@ -16,12 +16,12 @@ globalThis.localStorage = (({
   clear(){ _m.clear(); }
 } as unknown) as Storage);
 
-const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
-const { setConfiguration } = await import('./state-configuration.js');
-const { setMatrix } = await import('./state-matrix.js');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { PLAYER_STATE, setPlayer } = await import('./state-player.ts');
+const { setConfiguration } = await import('./state-configuration.ts');
+const { setMatrix } = await import('./state-matrix.ts');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.ts');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
-const { PROG_KEY, BUNDLE_VERSION } = await import('./progress-constants.js');
+const { PROG_KEY, BUNDLE_VERSION } = await import('./progress-constants.ts');
 const {
   liveGroups,
   progForBuild,
@@ -31,12 +31,12 @@ const {
   recordReach,
   resumeFrom,
   switchProgressToCurrentBuild
-} = await import('./store.js');
-const { must } = await import('./checked.js');
-const { setPartners } = await import('./build-projects.js');
+} = await import('./store.ts');
+const { must } = await import('./checked.ts');
+const { setPartners } = await import('./build-projects.ts');
 const { loadedProject } = await import('./state-doubles.support.ts');
-const { setProject } = await import('./state-project.js');
-const { cfgCode } = await import('./util.js');
+const { setProject } = await import('./state-project.ts');
+const { cfgCode } = await import('./util.ts');
 // One stage of test pages: its name, how many pages, and the part prefix (the name when absent).
 type StageSpec=[group: string, n: number, prefix?: string];
 
@@ -283,7 +283,7 @@ test('every guide of one combined build keeps its own progress, and another conf
 });
 
 test('progress follows a former name while codes and newer records stay intact', async () => {
-  const { installProjectLinks } = await import('./project-links.js');
+  const { installProjectLinks } = await import('./project-links.ts');
   installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table'] }]);
   try {
     const saved = { tot: 1, ts: 1, groups: { base: { n: 1, r: 0 } } };

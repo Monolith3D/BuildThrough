@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ShadowMaterial } from 'three';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as Location;
 const THREE=await import('three');
-const { ST }=await import('./state.js');
-const { setModel }=await import('./state-model.js');
-const { setSettings }=await import('./state-settings.js');
-const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.js');
-const { environmentTintKey, normalizeLightSettings }=await import('./environment.js');
-const { meshOpacity }=await import('./util.js');
-const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.js');
+const { ST }=await import('./state.ts');
+const { setModel }=await import('./state-model.ts');
+const { setSettings }=await import('./state-settings.ts');
+const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.ts');
+const { environmentTintKey, normalizeLightSettings }=await import('./environment.ts');
+const { meshOpacity }=await import('./util.ts');
+const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.ts');
 
 function fixture(opacity:number){
   const shape=new THREE.Shape().moveTo(0,0).lineTo(10,0).lineTo(10,10).lineTo(0,10).closePath();

@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { builderAppSource } from '../builder/app-source.support.ts';
 
-const { at } = await import('./checked.js');
+const { at } = await import('./checked.ts');
 const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');
 const app = builderAppSource;
 const tracker = readFileSync(new URL('./stage-tracker.ts', import.meta.url), 'utf8');

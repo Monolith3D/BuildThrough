@@ -1,13 +1,13 @@
-import { SETTINGS_STATE } from './state-settings.js';
-import { GUIDE_STATE, pages } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
-import { asRecord } from './doc-check.js';
-import { currentProjectKey } from './state-project.js';
-import { isLocalReview, localPathsShown } from './deploy-flags.js';
-import { buildHas, partsOf } from './in-build.js';
-import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import type { BuildGuide, Guide } from './guide.js';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { GUIDE_STATE, pages } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { asRecord } from './doc-check.ts';
+import { currentProjectKey } from './state-project.ts';
+import { isLocalReview, localPathsShown } from './deploy-flags.ts';
+import { buildHas, partsOf } from './in-build.ts';
+import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import type { BuildGuide, Guide } from './guide.ts';
 
 interface StageReleaseView { hidden: Set<string>; comingSoon: boolean }
 

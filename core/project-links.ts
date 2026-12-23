@@ -1,4 +1,4 @@
-import { projectLinkIndex, type ProjectLink } from './dataset-schema.js';
+import { projectLinkIndex, type ProjectLink } from './dataset-schema.ts';
 
 let links = projectLinkIndex([]);
 let datasets = new Set<string>();

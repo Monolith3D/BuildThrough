@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import type { BuildMatrix } from './build-lanes.js';
-import type { Build, BuildProject } from './build-projects.js';
-import { bundleLacksData, fetchData } from './data-transport.js';
-import { invalidate } from './instance.js';
-import { geometryBox } from './meshlib.js';
-import { effectiveMatrixMm } from './placement.js';
-import { loadSitePlugins, type PluginContext } from './project-plugins.js';
-import { recipeSizer } from './recipe-sizer.js';
-import type { Box3 } from './size-recipe.js';
-import type { BuilderRegistryEntry } from './state.js';
-import { MODEL_STATE } from './state-model.js';
+import type { BuildMatrix } from './build-lanes.ts';
+import type { Build, BuildProject } from './build-projects.ts';
+import { bundleLacksData, fetchData } from './data-transport.ts';
+import { invalidate } from './instance.ts';
+import { geometryBox } from './meshlib.ts';
+import { effectiveMatrixMm } from './placement.ts';
+import { loadSitePlugins, type PluginContext } from './project-plugins.ts';
+import { recipeSizer } from './recipe-sizer.ts';
+import type { Box3 } from './size-recipe.ts';
+import type { BuilderRegistryEntry } from './state.ts';
+import { MODEL_STATE } from './state-model.ts';
 
 export type Size = Readonly<Record<string, number>>;
 export interface Drawing { write(): string; undo(): void }

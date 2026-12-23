@@ -1,7 +1,7 @@
-import { builderSettingsSkeleton, normalizeBuilderSettingsDoc, type BuilderSettingsDocument } from './builder-settings-document.js';
-export { normalizeBuilderSettingsDoc, type BuilderSettingsDocument } from './builder-settings-document.js';
-import { SETTINGS_STATE, beginSettingsLoad, setSettings } from './state-settings.js';
-import { fetchApiOrStaticDoc } from './doc-loader.js';
+import { builderSettingsSkeleton, normalizeBuilderSettingsDoc, type BuilderSettingsDocument } from './builder-settings-document.ts';
+export { normalizeBuilderSettingsDoc, type BuilderSettingsDocument } from './builder-settings-document.ts';
+import { SETTINGS_STATE, beginSettingsLoad, setSettings } from './state-settings.ts';
+import { fetchApiOrStaticDoc } from './doc-loader.ts';
 
 export async function loadBuilderSettings(): Promise<BuilderSettingsDocument> {
   const lease = beginSettingsLoad();

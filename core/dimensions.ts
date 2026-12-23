@@ -1,4 +1,4 @@
-import { codeHeadLength, isIncludeField, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { codeHeadLength, isIncludeField, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.ts';
 
 interface DimensionSurfaceGate { available(surface: string, project?: string): boolean; offered(surface: string, project?: string): boolean }
 let surfaceGate: DimensionSurfaceGate | null = null;

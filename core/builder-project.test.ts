@@ -2,14 +2,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
-const { BUILDER_DOCS_STATE }=await import('./state-builder-docs.js');
-const { AUTHORED_STATE }=await import('./state-authored.js');
-const { setProject }=await import('./state-project.js');
+const { BUILDER_DOCS_STATE }=await import('./state-builder-docs.ts');
+const { AUTHORED_STATE }=await import('./state-authored.ts');
+const { setProject }=await import('./state-project.ts');
 const { datasetRow }=await import('./state-doubles.support.ts');
-const { builderProjectDocValid, loadBuilderProject }=await import('./builder-project.js');
+const { builderProjectDocValid, loadBuilderProject }=await import('./builder-project.ts');
 
 const projected={
   version:1,dataset:'sample',sourceRevision:17,

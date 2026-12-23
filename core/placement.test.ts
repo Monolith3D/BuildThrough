@@ -4,19 +4,19 @@ import assert from 'node:assert/strict';
 globalThis.location=(({search:'',pathname:'/studio.html'} as unknown) as Location);
 // Deliberately partial: the loader only needs `window` to exist.
 globalThis.window=(({} as unknown) as Window & typeof globalThis);
-const {effectiveMatrixMm,meshFrameMatrix}=await import('./placement.js');
-const {occPosKey}=await import('./instance.js');
-const {occurrenceSlotSignature}=await import('./playback-ordering.js');
+const {effectiveMatrixMm,meshFrameMatrix}=await import('./placement.ts');
+const {occPosKey}=await import('./instance.ts');
+const {occurrenceSlotSignature}=await import('./playback-ordering.ts');
 const THREE=await import('three');
-const {ST}=await import('./state.js');
-const {MODEL_STATE}=await import('./state-model.js');
-const {buildShared}=await import('./loader.js');
-const {must}=await import('./checked.js');
+const {ST}=await import('./state.ts');
+const {MODEL_STATE}=await import('./state-model.ts');
+const {buildShared}=await import('./loader.ts');
+const {must}=await import('./checked.ts');
 const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 const source=[0,-1,0,10,1,0,0,20,0,0,1,30,0,0,0,1];
 const part={occId:'occ_keep',geomId:'geo_fixture',comp:'Fixture',m:source,c:[100,200,300]};
 test('units, composition, identity, refusal, Builder/Builder shared loader and geometry/material preservation',()=>{
-const frame: import('./placement.js').MeshFrame={schemaVersion:1,derivation:'rigid-mesh-registration-v1',geometryId:'geo_fixture',geometryHash:'a'.repeat(64),referenceHash:'b'.repeat(64),matrixMm:identity.slice()};
+const frame: import('./placement.ts').MeshFrame={schemaVersion:1,derivation:'rigid-mesh-registration-v1',geometryId:'geo_fixture',geometryHash:'a'.repeat(64),referenceHash:'b'.repeat(64),matrixMm:identity.slice()};
 frame.matrixMm[3]=.1;frame.matrixMm[7]=.2;frame.matrixMm[11]=.3;
 assert.deepEqual(effectiveMatrixMm(part).filter((_,i)=>[3,7,11].includes(i)),[100,200,300]);
 const patched={...part,meshFrame:frame};
@@ -26,7 +26,7 @@ assert.equal(JSON.stringify(patched),before);
 assert.equal(occurrenceSlotSignature(part),occurrenceSlotSignature(patched));
 assert.equal(occPosKey(part),occPosKey(patched));
 // Each of these is a deliberately invalid frame: the refusals are the subject.
-for(const bad of (([null,{}, {...frame,schemaVersion:2},{...frame,geometryId:'changed'},{...frame,geometryHash:''}] as unknown) as import('./placement.js').MeshFrame[])) assert.throws(()=>meshFrameMatrix({...part,meshFrame:bad}));
+for(const bad of (([null,{}, {...frame,schemaVersion:2},{...frame,geometryId:'changed'},{...frame,geometryHash:''}] as unknown) as import('./placement.ts').MeshFrame[])) assert.throws(()=>meshFrameMatrix({...part,meshFrame:bad}));
 for(const bad of [-1,2,NaN]){const altered={...frame,matrixMm:frame.matrixMm.slice()};altered.matrixMm[0]=bad;assert.throws(()=>meshFrameMatrix({...part,meshFrame:altered}));}
 const geometry=new THREE.BoxGeometry(2,4,6),material=new THREE.MeshBasicMaterial({color:0x123456});
 const originalVertices=Array.from(must(geometry.attributes.position,'the position attribute').array);

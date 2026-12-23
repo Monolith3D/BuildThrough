@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 const {
   builderSourceRevisions,
   builderSourcesChanged,
   fetchBuilderSourceRevisions,
   installBuilderFreshnessGuard
-}=await import('./builder-source-freshness.js');
+}=await import('./builder-source-freshness.ts');
 
 let baseline: ReturnType<typeof builderSourceRevisions>;
 test('source revisions are read and compared',()=>{

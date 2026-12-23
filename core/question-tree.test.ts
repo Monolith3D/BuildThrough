@@ -8,11 +8,11 @@ import {
   questionTreeRetirement,
   questionTreeRuleMatches,
   questionTreeRulesFor,
-} from './guide-router.js';
+} from './guide-router.ts';
 
-import { must } from './checked.js';
-type FormDocument=import('./form.js').FormDocument;
-const rule: import('./form.js').FormQuestionTreeRule={
+import { must } from './checked.ts';
+type FormDocument=import('./form.ts').FormDocument;
+const rule: import('./form.ts').FormQuestionTreeRule={
   id:'target_path',
   questionId:'target',
   cells:{

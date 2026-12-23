@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.location = ({ search: '', pathname: '/builder.html', hostname: 'localhost' }) as unknown as Location;
-const { setPartNames, tablePartName, validPartNamesDocument, orderHint, partOrdering, partShops, shopDisplayName } = await import('./part-names.js');
-const { itemDisplayName, bomCsv, bomShopGroups } = await import('./bom.js');
-const { manualNameForComp } = await import('./callout-name.js');
-const { setBuilderDocs } = await import('./state-builder-docs.js');
+const { setPartNames, tablePartName, validPartNamesDocument, orderHint, partOrdering, partShops, shopDisplayName } = await import('./part-names.ts');
+const { itemDisplayName, bomCsv, bomShopGroups } = await import('./bom.ts');
+const { manualNameForComp } = await import('./callout-name.ts');
+const { setBuilderDocs } = await import('./state-builder-docs.ts');
 
 test('before a table: neutral restyled CAD names', () => {
   setPartNames(null);
@@ -101,7 +101,7 @@ test('a category\'s lines group under their shops, in the table\'s shop order', 
 });
 
 test('a cut line links the file of the shape its build selects', async () => {
-  const { bomItemLinks, bomRowsForOccurrences } = await import('./bom.js');
+  const { bomItemLinks, bomRowsForOccurrences } = await import('./bom.ts');
   const source = {
     schemaVersion: 2,
     data: [

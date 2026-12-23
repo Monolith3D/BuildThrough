@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 export const THUMB_SAMPLES = 4;
 export const THUMB_SUPERSAMPLE = 2;

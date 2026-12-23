@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { at, must } from './checked.js';
-import { effectiveDimensionValues } from './dimensions.js';
-import type { BuildGuide, BuildPage, Guide, GuideCopy, PartState, Vec } from './guide.js';
-import { dress } from './materials.js';
-import { contextGeneratorByKind } from './project-plugins.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { MODEL_STATE } from './state-model.js';
+import { at, must } from './checked.ts';
+import { effectiveDimensionValues } from './dimensions.ts';
+import type { BuildGuide, BuildPage, Guide, GuideCopy, PartState, Vec } from './guide.ts';
+import { dress } from './materials.ts';
+import { contextGeneratorByKind } from './project-plugins.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { MODEL_STATE } from './state-model.ts';
 
 interface GeometryWindow { min: readonly number[]; max: readonly number[] }
 const WINDOW_EPS = 1e-7, MAX_COPY_MESHES = 2048;

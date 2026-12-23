@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchProjectPayload, normalizePayload, payloadUrl } from './project-payload.js';
+import { fetchProjectPayload, normalizePayload, payloadUrl } from './project-payload.ts';
 import {
   activeDownloadTracker,
   createDownloadTracker,
@@ -16,11 +16,11 @@ import {
   setActiveDownloadTracker,
   trackFetchResponse,
   uncompressedContentLength,
-} from './download-progress.js';
-import { fetchData, readJsonSnapshot } from './data-transport.js';
-import { updateLoadingOverlayProgress } from './status-chrome.js';
+} from './download-progress.ts';
+import { fetchData, readJsonSnapshot } from './data-transport.ts';
+import { updateLoadingOverlayProgress } from './status-chrome.ts';
 import { datasetRow } from './state-doubles.support.ts';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 const eq=(actual:unknown, expected:unknown, msg:string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 
@@ -81,8 +81,8 @@ test('sidecar fetch', async () => {
 });
 
 test('the download consent question is gone', async () => {
-  const payload=await import('./project-payload.js');
-  const gallery=await import('../builder/project-gallery.js');
+  const payload=await import('./project-payload.ts');
+  const gallery=await import('../builder/project-gallery.ts');
   for(const name of ['payloadPrompt', 'markPayloadAccepted', 'payloadAccepted', 'payloadCached', 'payloadWorthAsking', 'PAYLOAD_DIALOG_MIN_BYTES'])
     assert.ok(!(name in payload), 'the sidecar module no longer offers '+name);
   eq(Object.keys(gallery).sort(), ['admittedProject'],

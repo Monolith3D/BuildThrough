@@ -1,5 +1,5 @@
-import { magazineQueuePlan } from '../../core/magazine-motion.js';
-import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
+import { magazineQueuePlan } from '../../core/magazine-motion.ts';
+import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.ts';
 import { at as elemAt, must, numAt } from '../checked.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { type Graph, type Join, type Problem, type Teaching, STACK_SPREAD_MM, benchInspection, literalOf } from './model.ts';

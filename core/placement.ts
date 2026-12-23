@@ -1,6 +1,6 @@
-import { rigidMatrix } from './scene-assets.js';
-export { rigidMatrix } from './scene-assets.js';
-import { at } from './checked.js';
+import { rigidMatrix } from './scene-assets.ts';
+export { rigidMatrix } from './scene-assets.ts';
+import { at } from './checked.ts';
 
 export interface MeshFrame {
   schemaVersion:1; derivation:'rigid-mesh-registration-v1'; matrixMm:number[];

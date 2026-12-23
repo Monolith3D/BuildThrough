@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import { forbiddenBundlePathReason } from '../../pipeline/builder_deploy_policy.ts';
-import { buildDatasets, validateDatasetRegistry } from '../../core/datasets.js';
+import { buildDatasets, validateDatasetRegistry } from '../../core/datasets.ts';
 import { storePaths } from '../../server/joins/store.ts';
 import { partFactsDir } from '../../server/part_facts.ts';
 import { LOCAL_REGISTRY_ENV, datasetRow, datasetRows, localRegistryFile, mergeLocalBuilderSettings, projectFolder, registryDocument, requireDatasetRow } from '../../server/dataset_documents.ts';

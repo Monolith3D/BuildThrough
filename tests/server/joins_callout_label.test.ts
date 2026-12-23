@@ -13,8 +13,8 @@ import { IDENTITY } from '../../server/joins/working.ts';
 import { boxCenter } from '../../server/joins/vec.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 globalThis.location={search:'',pathname:'/builder.html'} as Location;
-const {builderCalloutName}=await import('../../core/callout-name.js');
-const {setModel}=await import('../../core/state-model.js');
+const {builderCalloutName}=await import('../../core/callout-name.ts');
+const {setModel}=await import('../../core/state-model.ts');
 
 test('presentation input labels reach every compiled callout row and keep per-row counts',async()=>{
   const source=await loadProject('enclosure'),occ=new Map<string,Occurrence>();

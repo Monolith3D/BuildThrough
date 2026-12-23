@@ -1,11 +1,11 @@
-import type { MatrixConfig } from '../../matrix-selection.js';
-import { bomExcludedMembers as bomExcludedOccurrences } from '../../bom.js';
+import type { MatrixConfig } from '../../matrix-selection.ts';
+import { bomExcludedMembers as bomExcludedOccurrences } from '../../bom.ts';
 export { bomExcludedOccurrences };
-import { effectiveMatrixMm } from '../../placement.js';
-import { treeName } from '../assembler.js';
-import type { AssemblyInput, Matrix16, StepSource } from '../assembler.js';
-import { settledBuild } from '../adapter.js';
-import type { HiddenPart, ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
+import { effectiveMatrixMm } from '../../placement.ts';
+import { treeName } from '../assembler.ts';
+import type { AssemblyInput, Matrix16, StepSource } from '../assembler.ts';
+import { settledBuild } from '../adapter.ts';
+import type { HiddenPart, ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.ts';
 
 export const CAD_SOURCES_FILE = 'cad_sources.json';
 export const PART_STEP_FOLDER = 'files/STEP-parts/';

@@ -1,7 +1,7 @@
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { at } from './checked.js';
-import { formQuestionAnswers, type FormAnswer, type FormDocument, type FormQuestion, type FormQuestionTreeRule, type FormRoute, type GuideAnswers, type GuideAnswerValue, type GuideCondition, type RecommendationCase, type TreeRoute } from './form.js';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { at } from './checked.ts';
+import { formQuestionAnswers, type FormAnswer, type FormDocument, type FormQuestion, type FormQuestionTreeRule, type FormRoute, type GuideAnswers, type GuideAnswerValue, type GuideCondition, type RecommendationCase, type TreeRoute } from './form.ts';
 
 const EMPTY_FORM: FormDocument = { version: 1, _rev: 0, title: '', intro: '', questions: [] };
 const formDoc = (form: FormDocument | null | undefined): FormDocument => form && typeof form === 'object' ? form : EMPTY_FORM;

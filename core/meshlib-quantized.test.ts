@@ -10,10 +10,10 @@ globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Locatio
 globalThis.localStorage=({getItem(){return null;},setItem(){},removeItem(){}}) as unknown as Storage;
 
 const THREE=await import('three');
-const { buildMeshLib, float32Attribute, bakeLibraryGeometry }=await import('./meshlib.js');
-const { at, must }=await import('./checked.js');
-const { dress }=await import('./materials.js');
-const { setModel }=await import('./state-model.js');
+const { buildMeshLib, float32Attribute, bakeLibraryGeometry }=await import('./meshlib.ts');
+const { at, must }=await import('./checked.ts');
+const { dress }=await import('./materials.ts');
+const { setModel }=await import('./state-model.ts');
 
 const POSITION_RANGE=32767, NORMAL_RANGE=127;
 

@@ -10,7 +10,7 @@ import { type DeflectionFact, deflectionFact, deflectionPathFor, directionalFile
 import { folderName, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences, sceneTarget } from '../../core/scene-assets.ts';
-import { scenePlacementMatrix } from '../../core/project-plugins.js';
+import { scenePlacementMatrix } from '../../core/project-plugins.ts';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, omissionsFile, omittedOccurrences, readDeclarations, readOmissions } from './declarations.ts';
 import { type Evaluation, type EvaluatorSpec, evaluatorSpec, listEvaluations, readEvaluation } from './evaluate.ts';

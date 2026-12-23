@@ -1,6 +1,6 @@
-import { projectId, projectSlug } from './project-links.js';
-import { MEMBER_JOIN, parseMemberIds } from './member-ids.js';
-import { at, must } from './checked.js';
+import { projectId, projectSlug } from './project-links.ts';
+import { MEMBER_JOIN, parseMemberIds } from './member-ids.ts';
+import { at, must } from './checked.ts';
 
 export type BuilderRouteView = 'projects' | 'builder' | 'config' | 'deliv' | 'guide' | 'preview' | 'intro' | 'about' | 'primer';
 

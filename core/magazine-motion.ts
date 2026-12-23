@@ -1,5 +1,5 @@
-import { at } from './checked.js';
-import { ease } from './motion-progress.js';
+import { at } from './checked.ts';
+import { ease } from './motion-progress.ts';
 
 type Vector3Tuple = readonly [number, number, number];
 export interface MagazineQueueRow {

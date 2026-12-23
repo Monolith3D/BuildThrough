@@ -1,8 +1,8 @@
-import type { SourceRevisions } from './builder-source-freshness.js';
-import type { BuildGuide, BuildPage, Guide } from './guide.js';
-import { CURSOR_STATE } from './state-cursor.js';
-import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state.js';
+import type { SourceRevisions } from './builder-source-freshness.ts';
+import type { BuildGuide, BuildPage, Guide } from './guide.ts';
+import { CURSOR_STATE } from './state-cursor.ts';
+import { generation, type Lease } from './state-lease.ts';
+import { stateOwner } from './state.ts';
 
 interface GuideFields {
   GUIDE: Guide | null;

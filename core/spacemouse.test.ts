@@ -13,9 +13,9 @@ import {
   restoreMouseOrbitUp,
   spaceMouseMotionActive,
   spaceMouseDeviceMatches
-} from './spacemouse.js';
-import { ST } from './state.js';
-import { must } from './checked.js';
+} from './spacemouse.ts';
+import { ST } from './state.ts';
+import { must } from './checked.ts';
 
 function report(...values: number[]){
   const buffer=new ArrayBuffer(values.length*2), view=new DataView(buffer);

@@ -1,5 +1,5 @@
-import { at, must } from './checked.js';
-import { trackFetchResponse } from './download-progress.js';
+import { at, must } from './checked.ts';
+import { trackFetchResponse } from './download-progress.ts';
 
 const HEX64 = /^[a-f0-9]{64}$/;
 const DATA_PATH = /^variants\/.+\.(?:json|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/;

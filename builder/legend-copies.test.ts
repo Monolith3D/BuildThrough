@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { at } from '../core/checked.js';
-import type { Guide, GuideCopy } from '../core/guide.js';
+import { at } from '../core/checked.ts';
+import type { Guide, GuideCopy } from '../core/guide.ts';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 const STUBS: Record<string, string> = {
@@ -17,15 +17,15 @@ registerHooks({ resolve(specifier, context, next) {
   return source ? { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true } : next(specifier, context);
 } });
 const { guideOf, openTestGuide } = await import('../core/guide.support.ts');
-const { pages } = await import('../core/state-guide.js');
-const { setModel } = await import('../core/state-model.js');
-const { setBuilderDocs } = await import('../core/state-builder-docs.js');
-const { setSurfaces } = await import('../core/state-surfaces.js');
-const { copyRows } = await import('../core/copies.js');
-const { builderCalloutName, manualPartName } = await import('../core/callout-name.js');
-const { setPartNames } = await import('../core/part-names.js');
-const { trackerLegendCopies, trackerLegendRows } = await import('../core/stage-tracker.js');
-const { trackerIntroducedRows, trackerKeysContents } = await import('./app-tracker.js');
+const { pages } = await import('../core/state-guide.ts');
+const { setModel } = await import('../core/state-model.ts');
+const { setBuilderDocs } = await import('../core/state-builder-docs.ts');
+const { setSurfaces } = await import('../core/state-surfaces.ts');
+const { copyRows } = await import('../core/copies.ts');
+const { builderCalloutName, manualPartName } = await import('../core/callout-name.ts');
+const { setPartNames } = await import('../core/part-names.ts');
+const { trackerLegendCopies, trackerLegendRows } = await import('../core/stage-tracker.ts');
+const { trackerIntroducedRows, trackerKeysContents } = await import('./app-tracker.ts');
 Object.assign(globalThis, { trackerPages: () => pages().map(page => page.index) });
 setSurfaces('builderPreview', true);
 

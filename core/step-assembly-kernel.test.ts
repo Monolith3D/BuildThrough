@@ -11,10 +11,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {kernelFixture} from '../scripts/cache-step-kernel.ts';
-import type { TDF_Label, TopoDS_Shape } from './step-assembly/occt-types.js';
-import type { BuildPart, Matrix16 } from './step-assembly/assembler.js';
-import type { SectionProfile } from './profile-sweep.js';
-import { at, must } from './checked.js';
+import type { TDF_Label, TopoDS_Shape } from './step-assembly/occt-types.ts';
+import type { BuildPart, Matrix16 } from './step-assembly/assembler.ts';
+import type { SectionProfile } from './profile-sweep.ts';
+import { at, must } from './checked.ts';
 const {glue,wasm,cache,missing}=kernelFixture();
 const required=process.argv.includes('--require-step-kernel');
 const absent='no complete STEP kernel at '+cache+'. Run node scripts/cache-step-kernel.ts first.';
@@ -25,12 +25,12 @@ test('the STEP kernel is cached',{skip:missing.length&&!required?absent:false},(
 });
 
 if(!missing.length){
-  const {compileKernel,instantiateKernel}=await import('./step-assembly/kernel.js');
-  const {assembleStep,FINISH,srgbToLinear}=await import('./step-assembly/assembler.js');
-  const {readStepStructure}=await import('./step-assembly/step-structure.js');
+  const {compileKernel,instantiateKernel}=await import('./step-assembly/kernel.ts');
+  const {assembleStep,FINISH,srgbToLinear}=await import('./step-assembly/assembler.ts');
+  const {readStepStructure}=await import('./step-assembly/step-structure.ts');
   /** sRGB, as the source file writes them. */
   const SOURCE_COLORS={plate:[0.392,0,0.784],screw:[0.627,0.627,0.627],screwFace:[0.153,0.153,0.153]} as const;
-  const {partKey}=await import('./step-assembly/match.js');
+  const {partKey}=await import('./step-assembly/match.ts');
   const read=(path:string): unknown=>JSON.parse(readFileSync(path,'utf8'));
   const compiled=await compileKernel({moduleUrl:pathToFileURL(glue).href,wasmBinary:new Uint8Array(readFileSync(wasm))});
   // Sixteen row-major values, so place() reads each one as a number.
@@ -90,7 +90,7 @@ if(!missing.length){
   const pathLength=200+2*Math.PI*10;
   // A part no file places has no baseline, so it carries no `at` key at all.
   const part=(name:string,base:Matrix16|undefined,placements:readonly Matrix16[],extra:Partial<BuildPart>={}): BuildPart=>({key:partKey(name),name,shown:true,...(base?{at:base}:{}),placements,group:['Elsewhere'],...extra});
-  const input: import('./step-assembly/assembler.js').AssemblyInput={name:'Test build 250 x 250',
+  const input: import('./step-assembly/assembler.ts').AssemblyInput={name:'Test build 250 x 250',
     sources:[{url:'mem://sub.step',folder:'Test folder',label:'Test subassembly'},{url:'mem://kit.step',folder:'Kit folder',label:'Kit subassembly'}],
     parts:[
       part('Test plate',T(0,0,0),[T(-100,0,0)],{file:'mem://sub.step'}),
@@ -204,7 +204,7 @@ if(!missing.length){
 
   // ── a file exported again: other component origins, a pulley the build holds as one part, one file at two places ──
   // Box corners at a point (the replicad build resolves the overload by its arguments).
-  type BoxAt=new(p:import('./step-assembly/occt-types.js').gp_Pnt,dx:number,dy:number,dz:number)=>{Shape():TopoDS_Shape};
+  type BoxAt=new(p:import('./step-assembly/occt-types.ts').gp_Pnt,dx:number,dy:number,dz:number)=>{Shape():TopoDS_Shape};
   async function makeReexport(offsetPlate=false){
     const {oc}=await instantiateKernel(compiled);
     const BoxAt=oc.BRepPrimAPI_MakeBox as unknown as BoxAt;
@@ -245,7 +245,7 @@ if(!missing.length){
       part('Corner plate',T(0,dy,0),[shift(T(0,dy,0),dx)],{file,center:[20,dy+10,2.5]}),
       part('M3 test screw',T(10,10+dy,5),[shift(T(10,10+dy,5),dx)],{file,center:[10,10+dy,10]}),
       part('Test pulley',T(30,10+dy,2),[shift(T(30,10+dy,2),dx)],{file,center:[30,10+dy,4.5]})];
-    const build: import('./step-assembly/assembler.js').AssemblyInput={name:'Corners',
+    const build: import('./step-assembly/assembler.ts').AssemblyInput={name:'Corners',
       sources:[{url:'mem://corner.step',folder:'Corners',label:'Corner',place:'Corner A'},{url:'mem://corner.step',id:'mem://corner.step#B',folder:'Corners',label:'Corner',place:'Corner B'}],
       parts:[...cornerParts(0,0,'mem://corner.step'),...cornerParts(100,50,'mem://corner.step#B')],
       extrusions:[],rails:[],belts:[],groups:{frame:'Frames',belts:'Belt paths'}};
@@ -267,7 +267,7 @@ if(!missing.length){
     const corner=await makeReexport(true);
     // The build holds the file turned half a turn about Z and 300 mm along X, every origin elsewhere.
     const turned=(x:number,y:number,z:number): Matrix=>[-1,0,0,x,0,-1,0,y,0,0,1,z,0,0,0,1];
-    const build: import('./step-assembly/assembler.js').AssemblyInput={name:'Turned',
+    const build: import('./step-assembly/assembler.ts').AssemblyInput={name:'Turned',
       sources:[{url:'mem://corner.step',folder:'Corners',label:'Corner'}],
       parts:[part('Corner plate',T(280,10,1),[T(280,10,1)],{file:'mem://corner.step',center:[300,0,2.5]}),
         part('M3 test screw',T(290,-10,5),[T(290,-10,5)],{file:'mem://corner.step',center:[290,-10,10]}),
@@ -288,7 +288,7 @@ if(!missing.length){
   // the gantry. The seated file already holds it where the Builder's centre is, so it is that part.
   test('a part a seated station file holds at its centre is that file\'s part, never drawn again',async()=>{
     const source=await makeSource();
-    const build: import('./step-assembly/assembler.js').AssemblyInput={name:'Moved',
+    const build: import('./step-assembly/assembler.ts').AssemblyInput={name:'Moved',
       sources:[{url:'mem://station.step',folder:'Stations',label:'Station',seats:[[...T(0,0,0)]],seatAt:[...T(0,0,0)]}],
       parts:[part('M3 test screw',T(200,0,0),[T(200,0,0)],{center:[10,10,10]}),part('M3 test screw',T(300,0,0),[T(300,0,0)],{center:[50,10,10]})],
       extrusions:[],rails:[],belts:[],groups:{frame:'Frames',belts:'Belt paths'}};
@@ -315,7 +315,7 @@ if(!missing.length){
     assert.ok(writer.Perform(doc,'/part.step',new writerKernel.Message_ProgressRange()));
     const partFile=writerKernel.FS.readFile('/part.step').slice();
     assert.deepEqual(readStepStructure(new TextDecoder('latin1').decode(partFile)).leaves.map(leaf=>leaf.names.join('')),[''],'one unnamed part');
-    const library: import('./step-assembly/assembler.js').AssemblyInput={name:'A part-library build',
+    const library: import('./step-assembly/assembler.ts').AssemblyInput={name:'A part-library build',
       sources:[
         {url:'mem://spacer.step',id:'a',folder:'',label:'Spacer',group:['Gantry','Front idler 1'],partName:'D6x3 spacer',seats:[[...T(10,0,0)],[...T(20,0,0)]]},
         {url:'mem://spacer.step',id:'b',folder:'',label:'Spacer',group:['Gantry','Front idler 2'],partName:'D6x3 spacer',seats:[[...T(-10,0,0)]]}],

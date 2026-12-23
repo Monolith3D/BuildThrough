@@ -1,4 +1,4 @@
-import { configOptionCopyId, copyText } from './builder-copy.js';
+import { configOptionCopyId, copyText } from './builder-copy.ts';
 
 type DetailLabels = { field?: string | undefined; option?: string | undefined };
 

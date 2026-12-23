@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
-import { setBuilderDocs } from './state-builder-docs.js';
-import type { BUILDER_DOCS_STATE } from './state-builder-docs.js';
-import { setMatrix } from './state-matrix.js';
-import { setProject } from './state-project.js';
-import { LSGUIDE_PROGRESS, resetGuideProgress, restoreGuideProgress, saveGuideProgress } from './questionnaire.js';
-import { must } from './checked.js';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.ts';
+import { setBuilderDocs } from './state-builder-docs.ts';
+import type { BUILDER_DOCS_STATE } from './state-builder-docs.ts';
+import { setMatrix } from './state-matrix.ts';
+import { setProject } from './state-project.ts';
+import { LSGUIDE_PROGRESS, resetGuideProgress, restoreGuideProgress, saveGuideProgress } from './questionnaire.ts';
+import { must } from './checked.ts';
 
 // The stored progress document, as far as these tests read it.
 interface StoredProgress { v:number; scopes:Record<string,unknown> }
@@ -68,7 +68,7 @@ test('a newer form revision and empty answers keep nothing', () => {
 });
 
 test('form answers follow a renamed project and dataset until reset', async () => {
-  const { installProjectLinks } = await import('./project-links.js');
+  const { installProjectLinks } = await import('./project-links.ts');
   installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['sample-project'] }]);
   try {
     seed();
@@ -86,7 +86,7 @@ test('form answers follow a renamed project and dataset until reset', async () =
 });
 
 test('a project can change id while keeping its original dataset', async () => {
-  const { installProjectLinks } = await import('./project-links.js');
+  const { installProjectLinks } = await import('./project-links.ts');
   const row = { id: 'sample-project', project: 'a1', slug: 'sample-project' };
   seed();
   setConfiguration('guideAnswers', { goal: 'reuse' });

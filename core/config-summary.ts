@@ -1,8 +1,8 @@
-import { axisValueLabel, buildConfigState, configCode, fieldInBuild, matrixAxes, singleBuildMatrix, sizeKeyed } from './build-lanes.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { PROJECT_STATE } from './state-project.js';
-import { routeConfigCode } from './builder-route.js';
+import { axisValueLabel, buildConfigState, configCode, fieldInBuild, matrixAxes, singleBuildMatrix, sizeKeyed } from './build-lanes.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { routeConfigCode } from './builder-route.ts';
 
 interface ConfigAxis {
   id: string;

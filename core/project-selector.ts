@@ -1,7 +1,7 @@
-import { configuredSurfaceEnabled } from './phase-surface-policy.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { asRecord } from './doc-check.js';
-import type { PairMatrix } from './pairs.js';
+import { configuredSurfaceEnabled } from './phase-surface-policy.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { asRecord } from './doc-check.ts';
+import type { PairMatrix } from './pairs.ts';
 export let pairs: PairMatrix[] = [];
 export const setPairs = (items: PairMatrix[]) => { pairs = items; };
 export const PROJECT_SELECTOR_SURFACE = 'builder.project-selector';

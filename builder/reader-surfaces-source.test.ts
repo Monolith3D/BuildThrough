@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { at } from '../core/checked.js';
+import { at } from '../core/checked.ts';
 import { builderAppSource } from './app-source.support.ts';
 import { readerSurfacesSource } from './reader-source.support.ts';
 

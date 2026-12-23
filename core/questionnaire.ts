@@ -1,17 +1,17 @@
-import { projectId, projectRecords, storedDatasetId } from './project-links.js';
-import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { PROJECT_STATE } from './state-project.js';
-import { at } from './checked.js';
-import { isRecord } from './doc-check.js';
-import { applyCodeFieldLetters, codeFieldsOf, matrixAxes } from './build-lanes.js';
-import { defCfg, normalizeCfg } from './config-resolve.js';
-import { activeForm, formDefaultTreeRoute, isGuideAnswerValue } from './form.js';
-import { activeGuideQuestions, guideAnswerRoutes, resolveGuideRecommendation, visibleGuideAnswers } from './guide-router.js';
-import { esc } from './util.js';
-import { setChromeQuestionSurface } from './primitives.js';
-import type { FormAnswer, FormDocument, FormField, FormQuestion, GuideAnswers, GuideAnswerValue, TreeRoute } from './form.js';
-import { DIALOG_BUTTON_TYPES, chromeChoiceGroupHTML, chromeChoiceHTML, chromeInputSuffixHTML, chromeQuestionHTML, dialogButtonClass, type DialogButtonType } from './chrome.js';
+import { projectId, projectRecords, storedDatasetId } from './project-links.ts';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { at } from './checked.ts';
+import { isRecord } from './doc-check.ts';
+import { applyCodeFieldLetters, codeFieldsOf, matrixAxes } from './build-lanes.ts';
+import { defCfg, normalizeCfg } from './config-resolve.ts';
+import { activeForm, formDefaultTreeRoute, isGuideAnswerValue } from './form.ts';
+import { activeGuideQuestions, guideAnswerRoutes, resolveGuideRecommendation, visibleGuideAnswers } from './guide-router.ts';
+import { esc } from './util.ts';
+import { setChromeQuestionSurface } from './primitives.ts';
+import type { FormAnswer, FormDocument, FormField, FormQuestion, GuideAnswers, GuideAnswerValue, TreeRoute } from './form.ts';
+import { DIALOG_BUTTON_TYPES, chromeChoiceGroupHTML, chromeChoiceHTML, chromeInputSuffixHTML, chromeQuestionHTML, dialogButtonClass, type DialogButtonType } from './chrome.ts';
 
 export const LSGUIDE_PROGRESS = 'monolith_builder_guide_progress_v1';
 interface GuideProgressStore {

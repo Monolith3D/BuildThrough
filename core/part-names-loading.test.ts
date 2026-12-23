@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LIBRARY_PART_NAMES,loadPartNames,partNamesDocument,partOrdering,readPartNames,setLibraryPartNames,setPartNames,tablePartName} from './part-names.js';
+import {LIBRARY_PART_NAMES,loadPartNames,partNamesDocument,partOrdering,readPartNames,setLibraryPartNames,setPartNames,tablePartName} from './part-names.ts';
 
 test('reading contributor files never replaces the active project table',async()=>{
  const oldFetch=globalThis.fetch;

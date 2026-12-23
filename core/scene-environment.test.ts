@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LIGHT_SETTINGS, BUILDER_CAMERA_KELVIN_MAX, BUILDER_CAMERA_KELVIN_MIN, BUILDER_CAMERA_LIGHT_CEILING, BUILDER_ENVIRONMENT_FALLBACK_PEAK, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_SIGMA, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentSourceWhite, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, floatToHalf, kelvinRGB, normalizeLightSettings, normalizedEnvironmentTint, builderEnvironmentLuminance, tintEnvironmentData } from './environment.js';
-import { at, must } from './checked.js';
+import { DEFAULT_LIGHT_SETTINGS, BUILDER_CAMERA_KELVIN_MAX, BUILDER_CAMERA_KELVIN_MIN, BUILDER_CAMERA_LIGHT_CEILING, BUILDER_ENVIRONMENT_FALLBACK_PEAK, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_SIGMA, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentSourceWhite, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, floatToHalf, kelvinRGB, normalizeLightSettings, normalizedEnvironmentTint, builderEnvironmentLuminance, tintEnvironmentData } from './environment.ts';
+import { at, must } from './checked.ts';
 
 const near=(actual: number, expected: number, epsilon: number, name: string)=>assert.ok(Math.abs(actual-expected)<=epsilon, `${name}: expected ${expected}, got ${actual}`);
 
@@ -70,7 +70,7 @@ test('the scene is lit in the page\'s hue: a tinted pack\'s lavender, and plain 
   const lit=async (glow: string)=>{
     globalThis.document=({documentElement:{}}) as Document;
     globalThis.getComputedStyle=(()=>({getPropertyValue:(name: string)=>name==='--glow-rgb' ? glow : ''})) as unknown as typeof getComputedStyle;
-    try{ return await import(new URL('./environment.js?glow='+glow,import.meta.url).href) as typeof import('./environment.js'); }
+    try{ return await import(new URL('./environment.js?glow='+glow,import.meta.url).href) as typeof import('./environment.ts'); }
     finally{ Reflect.deleteProperty(globalThis,'document'); Reflect.deleteProperty(globalThis,'getComputedStyle'); }
   };
   const tinted=await lit('172,120,252'), grey=await lit('147,147,147');

@@ -1,9 +1,9 @@
-import { BUILDER_DOCS_STATE, setBuilderDocs } from './state-builder-docs.js';
-import { beginAuthoredLoad, setAuthored, type AuthoredDocument } from './state-authored.js';
-import { PROJECT_STATE, projectLease } from './state-project.js';
-import { isRecord } from './doc-check.js';
-import { fetchApiOrStaticDoc } from './doc-loader.js';
-import type { PhaseDocument } from './phase-surfaces.js';
+import { BUILDER_DOCS_STATE, setBuilderDocs } from './state-builder-docs.ts';
+import { beginAuthoredLoad, setAuthored, type AuthoredDocument } from './state-authored.ts';
+import { PROJECT_STATE, projectLease } from './state-project.ts';
+import { isRecord } from './doc-check.ts';
+import { fetchApiOrStaticDoc } from './doc-loader.ts';
+import type { PhaseDocument } from './phase-surfaces.ts';
 
 const PROJECT_FIELDS = ['geometryRoles', 'geometryMeta', 'geometryAppearances', 'phases'] as const;
 const ALLOWED_FIELDS = new Set<string>(['version', 'dataset', 'sourceRevision', ...PROJECT_FIELDS]);

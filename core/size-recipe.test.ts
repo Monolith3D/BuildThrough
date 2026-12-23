@@ -5,9 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { holdAt, regionMove, sizeRecipeProblems, sizedBox, sizedScene, stretchCut } from './size-recipe.js';
-import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
-import { at, must } from './checked.js';
+import { holdAt, regionMove, sizeRecipeProblems, sizedBox, sizedScene, stretchCut } from './size-recipe.ts';
+import type { Box3, SizeRecipe, Vec3 } from './size-recipe.ts';
+import { at, must } from './checked.ts';
 
 const read=(file:string):any=>JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
 const recipe=read('tests/fixtures/enclosure/projects/enclosure/size_recipe.json') as SizeRecipe;

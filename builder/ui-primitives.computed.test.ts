@@ -24,11 +24,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
-import { builderShellHTML } from './shell.js';
-import { NEUTRAL_THEME } from '../core/theme.js';
-import { CLOSE_MARK_HTML, journeyHTML, tileCaptionHTML } from '../core/primitives.js';
-import { solveIslandFrame } from '../core/island-frame.js';
-import type { DeviceCategory } from '../core/island-frame.js';
+import { builderShellHTML } from './shell.ts';
+import { NEUTRAL_THEME } from '../core/theme.ts';
+import { CLOSE_MARK_HTML, journeyHTML, tileCaptionHTML } from '../core/primitives.ts';
+import { solveIslandFrame } from '../core/island-frame.ts';
+import type { DeviceCategory } from '../core/island-frame.ts';
 
 // ── the documents ───────────────────────────────────────────────────────────────────────────────
 // builder.html's <link> order.
@@ -1962,7 +1962,7 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
   const cell = '<span class="build-choice-cell" data-axis="a"><b>Axis</b><span>Value</span></span>';
   const seen = await open.page.evaluate(async (html: string) => {
     const modulePath = '/core/primitives.js';
-    const primitives = await import(modulePath) as typeof import('../core/primitives.js');
+    const primitives = await import(modulePath) as typeof import('../core/primitives.ts');
     const host = document.querySelector<HTMLElement>('#buildTiles');
     if (!host) throw new Error('no stage grid');
     const collapse = primitives.partCollapse();

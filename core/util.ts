@@ -1,16 +1,16 @@
-import { combinedCode } from './pairs.js';
-import { dimensionCode, effectiveDimensionValues } from './dimensions.js';
-import type { BuilderRegistryEntry } from './state.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { MODEL_STATE } from './state-model.js';
-import { must } from './checked.js';
+import { combinedCode } from './pairs.ts';
+import { dimensionCode, effectiveDimensionValues } from './dimensions.ts';
+import type { BuilderRegistryEntry } from './state.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { must } from './checked.ts';
 import type * as THREE from 'three';
-import { fadeTransparentEdges } from './transparent-material.js';
-import { configCode } from './build-lanes.js';
+import { fadeTransparentEdges } from './transparent-material.ts';
+import { configCode } from './build-lanes.ts';
 
 export const clone = <T>(o: T): T => structuredClone(o);
-export { ease } from './motion-progress.js';
+export { ease } from './motion-progress.ts';
 
 export const sani3 = (s: unknown) => String(s || '').replace(/\s/g, '_').replace(/[\[\]\.:\/]/g, '');
 const occurrenceKeys = new Map<string, string>();

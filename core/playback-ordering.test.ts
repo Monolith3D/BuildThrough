@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { occurrenceSlotIndex, playbackSpatialOrder, playbackParticipantSlots, playbackParticipantLeaders } from './playback-ordering.js';
+import { occurrenceSlotIndex, playbackSpatialOrder, playbackParticipantSlots, playbackParticipantLeaders } from './playback-ordering.ts';
 
-type OrderingUnit=import('./playback-ordering.js').OrderingUnit;
+type OrderingUnit=import('./playback-ordering.ts').OrderingUnit;
 const box=(x: number,size=2): NonNullable<OrderingUnit['b0']>=>[[x-size/2,-1,-1],[x+size/2,1,1]];
 const unit=(id: string,start: number,end: number,size=2): OrderingUnit=>({id,b0:box(start,size),b1:box(end,size)});
 test('shared occurrence identity and spatial ordering contracts', () => {

@@ -6,16 +6,16 @@ import assert from 'node:assert/strict';
 import type { BufferGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { model, open } from './model.support.ts';
 
-const { geometryArrived } = await import('./boot.js');
-const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { syncFaceAppearances, syncFaceHighlights } = await import('./face-highlights.js');
-const { dress } = await import('./materials.js');
-const { showPage } = await import('./page-player.js');
-const { setSettings } = await import('./state-settings.js');
-const { pages } = await import('./state-guide.js');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { setSurfaces } = await import('./state-surfaces.js');
-const { meshOpacity } = await import('./util.js');
+const { geometryArrived } = await import('./boot.ts');
+const { applyCanonicalConfigureState } = await import('./configure-state.ts');
+const { syncFaceAppearances, syncFaceHighlights } = await import('./face-highlights.ts');
+const { dress } = await import('./materials.ts');
+const { showPage } = await import('./page-player.ts');
+const { setSettings } = await import('./state-settings.ts');
+const { pages } = await import('./state-guide.ts');
+const { MODEL_STATE, setModel } = await import('./state-model.ts');
+const { setSurfaces } = await import('./state-surfaces.ts');
+const { meshOpacity } = await import('./util.ts');
 
 const face = (more: Record<string, unknown> = {}) => ({ target: 'a', geometry: 'geo_a', faces: [0, 1], color: '#ff0000', ...more });
 const marked = (faces: unknown[] = [face()]) => ({ id: 'mark', shows: ['a'], marks: [{ parts: ['a'], faces }] });

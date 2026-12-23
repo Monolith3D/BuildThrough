@@ -20,8 +20,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 // Imported from core/, where the head is built. builder/shell.ts re-exports the same three names.
-const { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML, islandHeadHTML } = await import('./island-head.js');
-const { at } = await import('./checked.js');
+const { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML, islandHeadHTML } = await import('./island-head.ts');
+const { at } = await import('./checked.ts');
 const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');
 
 test('one builder emits both heads, and both wear the same box', () => {

@@ -19,7 +19,7 @@ globalThis.document={
   documentElement:{style:(new Map([['setProperty',null]])) as unknown as CSSStyleDeclaration, classList:({contains:()=>false}) as unknown as DOMTokenList},
   querySelector:()=>null, querySelectorAll:()=>[],
 } as unknown as Document;
-const { sceneRectFromFrame, publishSceneRect }=await import('./viewport.js');
+const { sceneRectFromFrame, publishSceneRect }=await import('./viewport.ts');
 
 test('sceneRectFromFrame restates the composition frame in stage-local pixels', ()=>{
   const stage={left:0, top:64, width:1440, height:836};

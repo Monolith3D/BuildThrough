@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 
 globalThis.location = ({ search:'', pathname:'/studio.html' }) as unknown as Location;
 
@@ -28,11 +28,11 @@ globalThis.fetch = (async (url:string, opts:FetchOptions={})=>{
   return {ok:false, status:404, json:async()=>({ok:false,error:'missing'})};
 }) as unknown as typeof globalThis.fetch;
 
-const { SETTINGS_STATE } = await import('./state-settings.js');
+const { SETTINGS_STATE } = await import('./state-settings.ts');
 const {
   loadBuilderSettings,
   normalizeBuilderSettingsDoc
-} = await import('./builder-settings.js');
+} = await import('./builder-settings.ts');
 
 const eq = (actual:unknown, expected:unknown, msg:string) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 

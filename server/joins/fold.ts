@@ -1,4 +1,4 @@
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
+import { cellsSelected } from '../../core/matrix-selection-domain.ts';
 import type { Cells, Guide } from '../../core/guide.ts';
 import { writeList } from '../../core/guide-lists.ts';
 import { BitBuilder, type PartSet, type PartTable } from './part_set.ts';

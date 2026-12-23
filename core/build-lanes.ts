@@ -1,6 +1,6 @@
-import type { MatrixRow } from './matrix-selection.js';
-import { at, must } from './checked.js';
-import { sizeKeyed } from './matrix-axis.js';
+import type { MatrixRow } from './matrix-selection.ts';
+import { at, must } from './checked.ts';
+import { sizeKeyed } from './matrix-axis.ts';
 
 export { sizeKeyed };
 
@@ -45,7 +45,7 @@ export interface MatrixDimension {
 }
 export interface MatrixTab { id: string; label: string; include?: string; guide?: boolean }
 export interface BuildMatrix {
-  combination?: import('./pairs.js').Combination;
+  combination?: import('./pairs.ts').Combination;
   constraints?: { cells: NonNullable<MatrixRow['cells']>; when: Record<string,string[]>; reason: string }[];
   axes?: MatrixAxis[];
   rows?: MatrixRow[];

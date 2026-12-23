@@ -10,7 +10,7 @@ globalThis.localStorage = ({
   removeItem(){}
 }) as unknown as Storage;
 
-const { journeyHTML } = await import('./primitives.js');
+const { journeyHTML } = await import('./primitives.ts');
 
 test('the journey renders six stages around the active one', () => {
   const html = journeyHTML('Prepare');

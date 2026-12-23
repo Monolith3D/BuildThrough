@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { MatrixDocument } from './build-resolve.js';
-import type { CadRecipe, ManifestPart, RecipeVersionOverlay } from './step-assembly/adapter.js';
-import { must } from './checked.js';
+import type { MatrixDocument } from './build-resolve.ts';
+import type { CadRecipe, ManifestPart, RecipeVersionOverlay } from './step-assembly/adapter.ts';
+import { must } from './checked.ts';
 
 globalThis.location = ({ search: '?builder=1', pathname: '/builder.html', hostname: 'localhost', href: 'http://localhost:8785/builder.html' }) as unknown as Location;
 
-const { setMatrix } = await import('./state-matrix.js');
-const { setProject } = await import('./state-project.js');
-const { setModel } = await import('./state-model.js');
+const { setMatrix } = await import('./state-matrix.ts');
+const { setProject } = await import('./state-project.ts');
+const { setModel } = await import('./state-model.ts');
 const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const {
   RECIPE_LINK,
@@ -21,14 +21,14 @@ const {
   rowStepLink,
   subassemblyFileLabel,
   subassemblyFolderLabel,
-} = await import('./step-assembly/adapter.js');
-const { checkDatasetRow, RECIPE_VERSION_RE } = await import('./dataset-schema.js');
-const { IDENTITY } = await import('./step-assembly/assembler.js');
-const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.js');
-const { stationFilesAdapter, stationFilesStepManifest } = await import('./step-assembly/adapters/station-files.js');
-const { matrixBuildConfigs } = await import('./build-lanes.js');
-const { currentBuild, guideOf } = await import('./build-projects.js');
-const { hiddenParts } = await import('./configure-hidden.js');
+} = await import('./step-assembly/adapter.ts');
+const { checkDatasetRow, RECIPE_VERSION_RE } = await import('./dataset-schema.ts');
+const { IDENTITY } = await import('./step-assembly/assembler.ts');
+const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.ts');
+const { stationFilesAdapter, stationFilesStepManifest } = await import('./step-assembly/adapters/station-files.ts');
+const { matrixBuildConfigs } = await import('./build-lanes.ts');
+const { currentBuild, guideOf } = await import('./build-projects.ts');
+const { hiddenParts } = await import('./configure-hidden.ts');
 
 const translationMatrix = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 const sourceUrl = (url: string): string | null => stepSourceUrl(url, false, null);

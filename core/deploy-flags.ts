@@ -1,6 +1,6 @@
-import { staticBundleId } from './data-transport.js';
-import { DEFAULT_DEPLOY_FLAGS, deploymentFlagAllowsSurface, type DeployFlags } from './phase-surface-policy.js';
-export { DEFAULT_DEPLOY_FLAGS } from './phase-surface-policy.js';
+import { staticBundleId } from './data-transport.ts';
+import { DEFAULT_DEPLOY_FLAGS, deploymentFlagAllowsSurface, type DeployFlags } from './phase-surface-policy.ts';
+export { DEFAULT_DEPLOY_FLAGS } from './phase-surface-policy.ts';
 
 export const LOCKED_LABEL = 'Not available yet';
 export const WITHHELD_PATH_TITLE = 'Assembly guide';

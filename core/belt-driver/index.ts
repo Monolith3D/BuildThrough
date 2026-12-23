@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { at } from '../checked.js';
-import { SmartBeltSolver, type ArcPrimitive, type BeltPath, type Primitive } from './path_solver.js';
-import { PATH_BELT_MODEL, PATH_BELT_MAX_LENGTH_MM, PATH_BELT_PROFILE, PATH_BELT_SAMPLE_SPACING_MM, PATH_BELT_TOOTH_PITCH_MM, pathBeltFollowsCarriers, pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor, type PathBeltDescriptor, type PathBeltPose } from './path_belt_model.js';
-import type { BuilderRegistryEntry } from '../state.js';
-import { registerSmartObjectDriver, type SmartObjectDrivenRotation, type SmartObjectInstance, type SmartObjectInstanceContext } from '../smart-objects.js';
-import { effectiveMatrixMm } from '../placement.js';
-import type { MatrixDocument } from '../matrix-document.js';
-import type { Owner } from '../build-projects.js';
+import { at } from '../checked.ts';
+import { SmartBeltSolver, type ArcPrimitive, type BeltPath, type Primitive } from './path_solver.ts';
+import { PATH_BELT_MODEL, PATH_BELT_MAX_LENGTH_MM, PATH_BELT_PROFILE, PATH_BELT_SAMPLE_SPACING_MM, PATH_BELT_TOOTH_PITCH_MM, pathBeltFollowsCarriers, pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor, type PathBeltDescriptor, type PathBeltPose } from './path_belt_model.ts';
+import type { BuilderRegistryEntry } from '../state.ts';
+import { registerSmartObjectDriver, type SmartObjectDrivenRotation, type SmartObjectInstance, type SmartObjectInstanceContext } from '../smart-objects.ts';
+import { effectiveMatrixMm } from '../placement.ts';
+import type { MatrixDocument } from '../matrix-document.ts';
+import type { Owner } from '../build-projects.ts';
 
 export type RibbonSample = { point: [number, number]; distanceAlong: number };
 export interface BeltStateSpec {

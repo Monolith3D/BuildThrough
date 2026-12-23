@@ -1,20 +1,20 @@
-import { syncCameraLayers } from '../core/project-plugins.js';
+import { syncCameraLayers } from '../core/project-plugins.ts';
 import * as THREE from 'three';
-import { ST } from '../core/state.js';
-import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
-import { CURSOR_STATE } from '../core/state-cursor.js';
-import { SURFACES_STATE } from '../core/state-surfaces.js';
-import { currentPage } from '../core/state-guide.js';
-import { MODEL_STATE } from '../core/state-model.js';
-import { queuePeers, showJobs, showPage, spanOf, threadedMs } from '../core/page-player.js';
-import { captureRewind, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
-import { recordReach } from '../core/store.js';
-import { $ } from './app.js';
-import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
-import { stepStill } from './app-island.js';
-import { syncStageTracker } from './app-tracker.js';
-import { type HighlightUnit, clearMoveHighlight, updateMoveHighlight } from './app-highlight.js';
-import { setProgress, setFrameProgress, previewStepIndexes, displayedStep, chainNext, adjacentPreviewStep, atPreviewEnd, go, continueChain, transitionIntoStep } from './app-stage-nav.js';
+import { ST } from '../core/state.ts';
+import { PLAYER_STATE, setPlayer } from '../core/state-player.ts';
+import { CURSOR_STATE } from '../core/state-cursor.ts';
+import { SURFACES_STATE } from '../core/state-surfaces.ts';
+import { currentPage } from '../core/state-guide.ts';
+import { MODEL_STATE } from '../core/state-model.ts';
+import { queuePeers, showJobs, showPage, spanOf, threadedMs } from '../core/page-player.ts';
+import { captureRewind, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.ts';
+import { recordReach } from '../core/store.ts';
+import { $ } from './app.ts';
+import { requestBuilderFrame, invalidate } from './app-frame-loop.ts';
+import { stepStill } from './app-island.ts';
+import { syncStageTracker } from './app-tracker.ts';
+import { type HighlightUnit, clearMoveHighlight, updateMoveHighlight } from './app-highlight.ts';
+import { setProgress, setFrameProgress, previewStepIndexes, displayedStep, chainNext, adjacentPreviewStep, atPreviewEnd, go, continueChain, transitionIntoStep } from './app-stage-nav.ts';
 
 export interface ManualMotionJob extends HighlightUnit {
   step: number;

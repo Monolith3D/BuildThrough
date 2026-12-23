@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { projectLease, setProject } from './state-project.js';
+import { projectLease, setProject } from './state-project.ts';
 import { datasetRow } from './state-doubles.support.ts';
 
 function shipped(file: string, name: string): string {

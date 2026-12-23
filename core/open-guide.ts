@@ -1,14 +1,14 @@
-import { currentBuild, guideOf, isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.js';
-import { BuildGuide, type Guide, type GuideBuild } from './guide.js';
-import { buildHas, partsOf } from './in-build.js';
-import { copyFits, isCopy } from './copies.js';
-import { atSize, spotAtSize } from './sizing.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { setCursor } from './state-cursor.js';
-import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { MODEL_STATE } from './state-model.js';
-import type { BuilderRegistryEntry } from './state.js';
+import { currentBuild, guideOf, isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.ts';
+import { BuildGuide, type Guide, type GuideBuild } from './guide.ts';
+import { buildHas, partsOf } from './in-build.ts';
+import { copyFits, isCopy } from './copies.ts';
+import { atSize, spotAtSize } from './sizing.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { setCursor } from './state-cursor.ts';
+import { GUIDE_STATE, currentPage, setGuide } from './state-guide.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { MODEL_STATE } from './state-model.ts';
+import type { BuilderRegistryEntry } from './state.ts';
 
 function openedFor(guide: Guide, config: Record<string, string>, registry: ReadonlyMap<string, BuilderRegistryEntry>, has: (key: string) => boolean, size: Pick<GuideBuild, 'size' | 'spot'> = {}): BuildGuide {
   const own = partsOf(registry, has);

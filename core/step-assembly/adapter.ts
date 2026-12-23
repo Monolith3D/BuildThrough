@@ -1,16 +1,16 @@
-import type { PluginContext } from '../project-plugins.js';
-import type { MatrixRow } from '../matrix-selection-domain.js';
-import type { MatrixConfig } from '../matrix-selection.js';
-import { buildSpecFromMatrix } from '../build-resolve.js';
-import { MATRIX_STATE } from '../state-matrix.js';
-import type { PROJECT_STATE } from '../state-project.js';
-import type { ConfigureHidden } from '../configure-hidden.js';
-import type { Guide } from '../guide.js';
-import { matrixSourceLabel } from '../matrix-seed.js';
-import type { PlacementPart } from '../placement.js';
-import { RECIPE_VERSION_RE } from '../dataset-schema.js';
-import { isRecord } from '../doc-check.js';
-import { matrixProblems, multiply, treeName, type AssemblyInput, type Matrix16, type StepSource } from './assembler.js';
+import type { PluginContext } from '../project-plugins.ts';
+import type { MatrixRow } from '../matrix-selection-domain.ts';
+import type { MatrixConfig } from '../matrix-selection.ts';
+import { buildSpecFromMatrix } from '../build-resolve.ts';
+import { MATRIX_STATE } from '../state-matrix.ts';
+import type { PROJECT_STATE } from '../state-project.ts';
+import type { ConfigureHidden } from '../configure-hidden.ts';
+import type { Guide } from '../guide.ts';
+import { matrixSourceLabel } from '../matrix-seed.ts';
+import type { PlacementPart } from '../placement.ts';
+import { RECIPE_VERSION_RE } from '../dataset-schema.ts';
+import { isRecord } from '../doc-check.ts';
+import { matrixProblems, multiply, treeName, type AssemblyInput, type Matrix16, type StepSource } from './assembler.ts';
 
 export interface ManifestPart extends PlacementPart {
   occId: string;

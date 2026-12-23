@@ -22,11 +22,11 @@ import {
   resolveBuildConfig,
   SINGLE_BUILD_CODE,
   tabIncludeField,
-} from './build-lanes.js';
+} from './build-lanes.ts';
 
 const eq=(actual:unknown, expected:unknown, msg:string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 
-const matrix: import('./build-lanes.js').BuildMatrix={
+const matrix: import('./build-lanes.ts').BuildMatrix={
   axes:[
     {id:'size',label:'Size',values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]},
     {id:'mount',label:'Mount',values:[{code:'wall',label:'Wall'},{code:'rail',label:'Rail'}]},
@@ -98,7 +98,7 @@ test('resolveBuildConfig',()=>{
 });
 
 test('inclusion fields are recognized without tab.include and never flipped by a Configure pick',()=>{
-  const combined: import('./build-lanes.js').BuildMatrix={
+  const combined: import('./build-lanes.ts').BuildMatrix={
     tabs:[
       {id:'core',label:'Core',include:'with_core'},
       {id:'addon',label:'Addon'},
@@ -136,7 +136,7 @@ test('inclusion fields are recognized without tab.include and never flipped by a
 });
 
 test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip case-insensitively',()=>{
-  const composite: import('./build-lanes.js').BuildMatrix={
+  const composite: import('./build-lanes.ts').BuildMatrix={
     axes:[
       {id:'material',values:[{code:'M',label:'Machined'},{code:'P',label:'Printed'}]},
       {id:'profile',codeFields:['front','rear'],values:[
@@ -178,7 +178,7 @@ test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip
   assert.equal(patched.profile, 'A1_B1','applyCodeFieldLetters preserves untouched positions from current value');
   assert.equal(canonicalBuildConfig(composite,{material:'M',front:'B1',rear:'B1',latch:'Y'}).profile, 'B1_B1','canonicalBuildConfig resolves composite axis from letter fields');
 
-  const constrained: import('./build-lanes.js').BuildMatrix={
+  const constrained: import('./build-lanes.ts').BuildMatrix={
     ...composite,
     rows:[{kind:'option',optAxis:'material',optCode:'P',cells:{profile:{B1_B1:'out'}}}]
   };
@@ -189,7 +189,7 @@ test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip
 });
 
 test('custom tab includes, multi-tab field resolution, fieldOnTab and labelsWhen',()=>{
-  const tabbed: import('./build-lanes.js').BuildMatrix={
+  const tabbed: import('./build-lanes.ts').BuildMatrix={
     tabs:[
       {id:'base',label:'Base',include:'enable_base'},
       {id:'derived',label:'Derived'},
@@ -222,7 +222,7 @@ test('custom tab includes, multi-tab field resolution, fieldOnTab and labelsWhen
 });
 
 test('optionExclusions, conditional rules, sticky open-preference and composite preservation',()=>{
-  const rules: import('./build-lanes.js').BuildMatrix={
+  const rules: import('./build-lanes.ts').BuildMatrix={
     axes:[
       {id:'a',values:[{code:'a1'},{code:'a2'},{code:'a3'}]},
       {id:'b',values:[{code:'b1'},{code:'b2'}]},

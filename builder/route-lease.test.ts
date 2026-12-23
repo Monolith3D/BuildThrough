@@ -10,9 +10,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
-import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.js';
-import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
+import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from '../core/state-surfaces.ts';
+import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.ts';
+import { PLAYER_STATE, setPlayer } from '../core/state-player.ts';
 
 const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('app.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);

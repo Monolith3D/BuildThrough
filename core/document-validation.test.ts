@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, must } from './checked.js';
-import type { LookDocument } from './appearance.js';
+import { at, must } from './checked.ts';
+import type { LookDocument } from './appearance.ts';
 
 globalThis.location = (({ search: '', pathname: '/studio.html' } as unknown) as Location);
 
-const { validateLookDocument } = await import('./appearance.js');
-const { documentRefusal } = await import('./doc-check.js');
+const { validateLookDocument } = await import('./appearance.ts');
+const { documentRefusal } = await import('./doc-check.ts');
 
 const ok = (condition: unknown, msg: string) => assert.ok(condition, msg);
 function refuses(problems: string[], needle: string, msg: string) {

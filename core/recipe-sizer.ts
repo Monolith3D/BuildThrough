@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type { BuildProject } from './build-projects.js';
-import { regionMove, sizedBox, sizedScene, sizeRecipeProblems, stretchCut, type SizedPart, type SizedScene, type SizeRecipe } from './size-recipe.js';
-import type { Drawing, Sizer } from './sizing.js';
-import { refreshTransparentEdges } from './transparent-material.js';
-import { occurrenceRegistryKey } from './util.js';
+import type { BuildProject } from './build-projects.ts';
+import { regionMove, sizedBox, sizedScene, sizeRecipeProblems, stretchCut, type SizedPart, type SizedScene, type SizeRecipe } from './size-recipe.ts';
+import type { Drawing, Sizer } from './sizing.ts';
+import { refreshTransparentEdges } from './transparent-material.ts';
+import { occurrenceRegistryKey } from './util.ts';
 
 interface Row { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; geometry: THREE.BufferGeometry; shape: THREE.BufferGeometry }
 

@@ -1,23 +1,23 @@
 // A small model of boxes and a guide over it that names its parts, for the tests that draw pages. Nothing here is used at runtime.
 import type { Mesh } from 'three';
-import type { DrawnThing, Guide, GuideBuild, GuideCopy, GuidePage, PageLay, PageMark, PageMove, PageView, Vec } from './guide.js';
+import type { DrawnThing, Guide, GuideBuild, GuideCopy, GuidePage, PageLay, PageMark, PageMove, PageView, Vec } from './guide.ts';
 import { guideOf, openTestGuide } from './guide.support.ts';
-import type { SmartObjectInstance } from './smart-objects.js';
+import type { SmartObjectInstance } from './smart-objects.ts';
 
 const THREE = await import('three');
-const { must } = await import('./checked.js');
-const { setPartners } = await import('./build-projects.js');
-const { showPage } = await import('./page-player.js');
-const { setPairs } = await import('./project-selector.js');
-const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.js');
-const { ST } = await import('./state.js');
-const { setCursor } = await import('./state-cursor.js');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
-const { setMatrix } = await import('./state-matrix.js');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { setPlayer } = await import('./state-player.js');
-const { setProject } = await import('./state-project.js');
-const { setSurfaces } = await import('./state-surfaces.js');
+const { must } = await import('./checked.ts');
+const { setPartners } = await import('./build-projects.ts');
+const { showPage } = await import('./page-player.ts');
+const { setPairs } = await import('./project-selector.ts');
+const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.ts');
+const { ST } = await import('./state.ts');
+const { setCursor } = await import('./state-cursor.ts');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.ts');
+const { setMatrix } = await import('./state-matrix.ts');
+const { MODEL_STATE, setModel } = await import('./state-model.ts');
+const { setPlayer } = await import('./state-player.ts');
+const { setProject } = await import('./state-project.ts');
+const { setSurfaces } = await import('./state-surfaces.ts');
 const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
 
 type Named<T> = Omit<T, 'of'> & { parts: string[] };

@@ -3,12 +3,12 @@
 // A test sets only the fields the code under test reads. `datasetRow` says so in
 // one place instead of a cast at every assignment. `loadStatus` completes a load
 // status with the empty values a fresh load reports.
-import type { AuthoredLoadStatus } from './state-authored.js';
-import type { LoadedProject } from './build-projects.js';
-import type { BuildSpec } from './build-resolve.js';
-import type { DatasetRow } from './datasets.js';
-import { GUIDE_FORMAT, type Guide } from './guide.js';
-import type { BuilderRegistryEntry } from './state.js';
+import type { AuthoredLoadStatus } from './state-authored.ts';
+import type { LoadedProject } from './build-projects.ts';
+import type { BuildSpec } from './build-resolve.ts';
+import type { DatasetRow } from './datasets.ts';
+import { GUIDE_FORMAT, type Guide } from './guide.ts';
+import type { BuilderRegistryEntry } from './state.ts';
 
 /** Every field optional, all the way down: the shape of a stand-in. */
 export type DeepPartial<T> = T extends (...args: never[]) => unknown ? T : T extends object ? {[K in keyof T]?: DeepPartial<T[K]>} : T;

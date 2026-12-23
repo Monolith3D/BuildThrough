@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
-import type { BuildMatrix } from './build-lanes.js';
-import type { Build, BuildProject } from './build-projects.js';
-import type { DatasetRow } from './datasets.js';
-import type { Guide } from './guide.js';
+import type { BuildMatrix } from './build-lanes.ts';
+import type { Build, BuildProject } from './build-projects.ts';
+import type { DatasetRow } from './datasets.ts';
+import type { Guide } from './guide.ts';
 
 export const OVERLAY_LAYER = 1;
 const PLUGIN_MODULE_RE = /^\.\/(?:_runtime\/[a-f0-9]{64}\/)?plugins\/[a-z0-9][a-z0-9-]*\/.+\.m?js$/;
@@ -269,7 +269,7 @@ export function readDeclaredPluginUrls(): string[] | null {
   return urls;
 }
 
-type SavedRoute = Pick<import('./builder-route.js').BuilderRoute,'project' | 'code'>;
+type SavedRoute = Pick<import('./builder-route.ts').BuilderRoute,'project' | 'code'>;
 type RouteResolver = (route: SavedRoute) => SavedRoute | null;
 const resolvers: RouteResolver[] = [];
 export async function savedRoute(route: SavedRoute) {

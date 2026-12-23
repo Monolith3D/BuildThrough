@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { SURFACES_STATE } from './state-surfaces.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
-import { at } from './checked.js';
-import { dress } from './materials.js';
-import type { BuildPage } from './guide.js';
-import type { BuilderRegistryEntry } from './state.js';
+import { SURFACES_STATE } from './state-surfaces.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { at } from './checked.ts';
+import { dress } from './materials.ts';
+import type { BuildPage } from './guide.ts';
+import type { BuilderRegistryEntry } from './state.ts';
 
 export interface FaceGroup {
   geometry: string;

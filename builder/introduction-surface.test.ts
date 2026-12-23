@@ -3,8 +3,8 @@
 //   node builder/introduction-surface.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHASE_SURFACES } from '../core/phase-surface-policy.js';
-import { at } from '../core/checked.js';
+import { PHASE_SURFACES } from '../core/phase-surface-policy.ts';
+import { at } from '../core/checked.ts';
 
 // ── where the page sits in the journey ──────────────────────────────────────────────────────
 test('where the page sits in the journey', () => {
@@ -19,12 +19,12 @@ test('where the page sits in the journey', () => {
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 const store:Record<string,string>={};
 globalThis.localStorage=({getItem:(k:string)=>store[k]??null,setItem:(k:string,v:unknown)=>{store[k]=String(v);},removeItem:(k:string)=>{delete store[k];}}) as unknown as Storage;
-const { setAuthored }=await import('../core/state-authored.js');
+const { setAuthored }=await import('../core/state-authored.ts');
 const { partial }=await import('../core/state-doubles.support.ts');
-const { phaseSurfaceAvailability, projectSurfacePhase, phaseSurfaceDefaultEnabled }=await import('../core/phase-surfaces.js');
+const { phaseSurfaceAvailability, projectSurfacePhase, phaseSurfaceDefaultEnabled }=await import('../core/phase-surfaces.ts');
 
 test('phase-surface availability honours the capability', () => {
-  setAuthored('AUTHORED', partial<import('../core/state-authored.js').AuthoredDocument>({}));
+  setAuthored('AUTHORED', partial<import('../core/state-authored.ts').AuthoredDocument>({}));
   assert.deepEqual([...phaseSurfaceAvailability({introduction:true, guide:true, configure:true})], ['builder.introduction','builder.guide','builder.configure']);
   assert.deepEqual([...phaseSurfaceAvailability({introduction:false, guide:true})], ['builder.guide']);
   assert.equal(projectSurfacePhase('builder.introduction'), 'Plan');
@@ -36,18 +36,18 @@ test('phase-surface availability honours the capability', () => {
 globalThis.window=new EventTarget() as unknown as Window & typeof globalThis;
 const { installFakeDom }=await import('../core/config-ui-dom.support.ts');
 type FakeDomElement=import('../core/config-ui-dom.support.ts').FakeDomElement;
-type IntroductionDocument=import('../core/introduction.js').IntroductionDocument;
+type IntroductionDocument=import('../core/introduction.ts').IntroductionDocument;
 type Side=import('../core/build-scene.support.ts').Side;
 type Row=NonNullable<Side['matrix']['rows']>[number];
 const THREE=await import('three');
-const { must }=await import('../core/checked.js');
-const { mkFusedSeg }=await import('../core/config-ui.js');
-const { choiceOf }=await import('../core/introduction.js');
-const { ST }=await import('../core/state.js');
-const { MATRIX_STATE }=await import('../core/state-matrix.js');
-const { MODEL_STATE }=await import('../core/state-model.js');
+const { must }=await import('../core/checked.ts');
+const { mkFusedSeg }=await import('../core/config-ui.ts');
+const { choiceOf }=await import('../core/introduction.ts');
+const { ST }=await import('../core/state.ts');
+const { MATRIX_STATE }=await import('../core/state-matrix.ts');
+const { MODEL_STATE }=await import('../core/state-model.ts');
 const { openBuild, parts, tree }=await import('../core/build-scene.support.ts');
-const { createIntroductionSurface }=await import('./introduction-surface.js');
+const { createIntroductionSurface }=await import('./introduction-surface.ts');
 const dom=installFakeDom();
 Object.assign(globalThis.document,{documentElement:{dataset:{}}});
 

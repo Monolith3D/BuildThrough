@@ -1,4 +1,4 @@
-import { bundleLacksData, fetchData } from './data-transport.js';
+import { bundleLacksData, fetchData } from './data-transport.ts';
 
 const PROJECT_PAYLOAD_NAME = 'payload.json', PROJECT_PAYLOAD_FORMAT = 'monolith-project-payload-v1';
 export interface ProjectPayloadAsset { path: string; bytes: number }

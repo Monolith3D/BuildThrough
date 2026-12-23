@@ -3,9 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateOwner } from './state.js';
-import { allLeases, generation, leaseOf } from './state-lease.js';
-import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from './state-surfaces.js';
+import { stateOwner } from './state.ts';
+import { allLeases, generation, leaseOf } from './state-lease.ts';
+import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from './state-surfaces.ts';
 
 test('an owner is a plain object with one write path', () => {
   interface Fields { count: number; label: string | null }

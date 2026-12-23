@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PathBeltError, pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor, HOLD_LENGTH, PATH_BELT_TOOTH_PITCH_MM
-} from './belt-driver/path_belt_model.js';
-import type { PathBeltDescriptor } from './belt-driver/path_belt_model.js';
-import { tangentFromWraps, buildLoopPath } from './belt-driver/path_solver.js';
-import type { ArcPrimitive, PathNode } from './belt-driver/path_solver.js';
+} from './belt-driver/path_belt_model.ts';
+import type { PathBeltDescriptor } from './belt-driver/path_belt_model.ts';
+import { tangentFromWraps, buildLoopPath } from './belt-driver/path_solver.ts';
+import type { ArcPrimitive, PathNode } from './belt-driver/path_solver.ts';
 
 const MATERIAL_MM = 658.009;
 const deg = (radians: number) => radians * 180 / Math.PI;

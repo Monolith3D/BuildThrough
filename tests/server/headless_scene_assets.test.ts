@@ -6,10 +6,10 @@ import path from 'node:path';
 import type { GuideCopy } from '../../core/guide.ts';
 globalThis.location = { search: '', pathname: '/builder.html' } as Location;
 const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
-const { syncCopies } = await import('../../core/copies.js');
+const { syncCopies } = await import('../../core/copies.ts');
 const { guideOf } = await import('../../core/guide.support.ts');
-const { pages } = await import('../../core/state-guide.js');
-const { MODEL_STATE } = await import('../../core/state-model.js');
+const { pages } = await import('../../core/state-guide.ts');
+const { MODEL_STATE } = await import('../../core/state-model.ts');
 const { headlessProject } = await import('./headless_project.support.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'headless-source-assets-')), manifest = headlessProject(root);

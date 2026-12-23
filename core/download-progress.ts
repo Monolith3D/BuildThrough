@@ -1,5 +1,5 @@
-import type { DatasetRow } from './datasets.js';
-import type { ProjectPayloadAsset } from './project-payload.js';
+import type { DatasetRow } from './datasets.ts';
+import type { ProjectPayloadAsset } from './project-payload.ts';
 
 const KB = 1024;
 const MB = 1024 * 1024;

@@ -50,7 +50,7 @@ test('the shown link, the QR code and Copy link name the address the dialog open
     await page.goto(base + '/builder.html#project/CODE/front-idlers/1');
     const result = await page.evaluate(async () => {
       const chromePath = '/core/chrome.js';
-      const chrome = await import(chromePath) as typeof import('./chrome.js');
+      const chrome = await import(chromePath) as typeof import('./chrome.ts');
       let copied = '';
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied = text; } } });
       const shell = chrome.shareDialog({ url: () => location.href });

@@ -1,12 +1,12 @@
-import { combinedCode, readCombinedCode } from './pairs.js';
-import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { PROJECT_STATE } from './state-project.js';
-import { routeConfigCode } from './builder-route.js';
-import { cfgCode } from './util.js';
-import { buildConfigLabel, configCode, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
-import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
-import { upgradeConfigCode } from './project-plugins.js';
+import { combinedCode, readCombinedCode } from './pairs.ts';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { routeConfigCode } from './builder-route.ts';
+import { cfgCode } from './util.ts';
+import { buildConfigLabel, configCode, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.ts';
+import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.ts';
+import { upgradeConfigCode } from './project-plugins.ts';
 
 export function defCfg(): BuildConfig {
   const config: BuildConfig = {};

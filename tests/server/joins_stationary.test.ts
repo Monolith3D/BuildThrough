@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
-import { normalizeFaceHighlight } from '../../core/face-highlights.js';
+import { normalizeFaceHighlight } from '../../core/face-highlights.ts';
 import { placeAt } from '../../core/motion.ts';
 import { must, numAt } from '../../server/checked.ts';
 import { placed } from '../../server/joins/camera_check.ts';

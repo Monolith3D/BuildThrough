@@ -1,17 +1,17 @@
 import * as THREE from 'three';
-import { at } from './checked.js';
-import { extrusionMesh, profileFilePath, railHoles, railMesh, round4 } from './profile-sweep.js';
-import { sani } from './util.js';
-import type { MeshData, SectionProfile } from './profile-sweep.js';
-import type { MeshLibrary, MeshLibraryEntry } from './meshlib.js';
-import type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
-import { memberProfileIds } from './generated-member-specs.js';
+import { at } from './checked.ts';
+import { extrusionMesh, profileFilePath, railHoles, railMesh, round4 } from './profile-sweep.ts';
+import { sani } from './util.ts';
+import type { MeshData, SectionProfile } from './profile-sweep.ts';
+import type { MeshLibrary, MeshLibraryEntry } from './meshlib.ts';
+import type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.ts';
+import { memberProfileIds } from './generated-member-specs.ts';
 
-export type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
+export type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.ts';
 export {
   EXTRUSION_BODY_FINISH, EXTRUSION_CUT_END_FINISH, MEMBERS_FILE, RAIL_FINISH_NAME,
   RAIL_SCREW, RAIL_TNUT, X_RAIL_TNUT, generatedMembersFor, memberProfileIds, parseMemberSpecs, setGeneratedMembers,
-} from './generated-member-specs.js';
+} from './generated-member-specs.ts';
 
 export function memberLibraryKey(spec: MemberSpec) { return sani(spec.comp); }
 

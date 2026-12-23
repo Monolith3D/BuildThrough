@@ -33,9 +33,9 @@ import {
   roundedRectLoop,
   sectionLoops,
   triangleCount,
-} from './profile-sweep.js';
-import type { GasketSpec, MeshData, PanelSpec, RailSpec, SectionLoop, SectionProfile } from './profile-sweep.js';
-import { at, must } from './checked.js';
+} from './profile-sweep.ts';
+import type { GasketSpec, MeshData, PanelSpec, RailSpec, SectionLoop, SectionProfile } from './profile-sweep.ts';
+import { at, must } from './checked.ts';
 
 const eq=(actual:unknown,expected:unknown,label:string)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),label);
 function near(actual:number,expected:number,tolerance:number,label:string){

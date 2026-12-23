@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as domain from './matrix-selection-domain.js';
-import { at } from './checked.js';
+import * as domain from './matrix-selection-domain.ts';
+import { at } from './checked.ts';
 
 test('a cell is selected by its acceptance rules', () => {
   // These are acceptance rules, including incomplete choices, not an alternate
@@ -50,9 +50,9 @@ test('the pure domain selects rows and parts, and names the parts other rows bri
 test('the UI adapter is a live view over the pure domain', async () => {
   // The UI adapter is a live view; the pure domain and cart model must remain
   // usable with another matrix even if the UI session is unavailable.
-  const {setConfiguration}=await import('./state-configuration.js');
-  const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
-  const ui=await import('./matrix-selection.js');
+  const {setConfiguration}=await import('./state-configuration.ts');
+  const {MATRIX_STATE,setMatrix}=await import('./state-matrix.ts');
+  const ui=await import('./matrix-selection.ts');
   setMatrix('MAT', matrix as unknown as typeof MATRIX_STATE.MAT);setConfiguration('treeCfg', config);   // no version or sections: selection reads axes and rows
   assert.deepEqual(ui.selectedMatrixRows(),domain.selectedMatrixRows(matrix,config));
   assert.deepEqual(ui.selectedOccurrenceIds(),domain.selectedOccurrenceIds(matrix,config));

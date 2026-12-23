@@ -22,7 +22,7 @@ import { edgeToleranceMm, missesChord, ruleMesh } from '../../pipeline/step_obj_
 import { MAX_CHORD_DEGREES, MAX_RADIAL_NORMAL_ERROR_DEGREES, cylinderBandQuality } from '../../pipeline/render_mesh_quality.ts';
 import { catalogueFile, readCatalogue } from '../../pipeline/standard_components.ts';
 import type { Oc } from '../../pipeline/step_kernel.ts';
-import type { TopoDS_Face, TopoDS_Shape } from '../../core/step-assembly/occt-types.js';
+import type { TopoDS_Face, TopoDS_Shape } from '../../core/step-assembly/occt-types.ts';
 import type { AssemblyOccurrence, AssemblyProduct } from './step_kernel.support.ts';
 
 const skip = kernelSkip();
@@ -355,7 +355,7 @@ test('real exports keep every component key they had before tags existed', { ski
 // B-rep. A mirrored part is another part, and a new tessellation of one B-rep is the same part.
 test('B-rep signatures tell a mirrored part apart and survive a STEP export and a new tessellation', { skip }, () => withTemp('builder-step-brep-', async root => {
   const oc = await freshKernel();
-  const placed = (shape: import('../../core/step-assembly/occt-types.js').TopoDS_Shape, m: number[]) => {
+  const placed = (shape: import('../../core/step-assembly/occt-types.ts').TopoDS_Shape, m: number[]) => {
     const t = new oc.gp_Trsf();
     t.SetValues(...(m as [number, number, number, number, number, number, number, number, number, number, number, number]));
     return new oc.BRepBuilderAPI_Transform(shape, t, true).Shape();
@@ -417,7 +417,7 @@ test('a mirrored part whose handedness cannot be decided is a rename candidate, 
   // Review round 7 of 6af8a362: three 10 x 4 x 1 mm blades at radius 10 mm, pitched 30 degrees, 120 degrees apart. Its
   // principal moments are degenerate, so no handedness decides it from its mirror image.
   const oc = await freshKernel();
-  const move = (shape: import('../../core/step-assembly/occt-types.js').TopoDS_Shape, m: number[]) => {
+  const move = (shape: import('../../core/step-assembly/occt-types.ts').TopoDS_Shape, m: number[]) => {
     const t = new oc.gp_Trsf();
     t.SetValues(...(m as [number, number, number, number, number, number, number, number, number, number, number, number]));
     return new oc.BRepBuilderAPI_Transform(shape, t, true).Shape();

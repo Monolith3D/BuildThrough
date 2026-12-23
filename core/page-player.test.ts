@@ -4,14 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { Quat, Vec } from './guide.js';
+import type { Quat, Vec } from './guide.ts';
 import { at, draw, model, open, partner, thing, type NamedPage } from './model.support.ts';
 
-const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { heldUnit, queuePeers, showJobs, showPage, spanOf, threadedMs, unitAt, unitsOf } = await import('./page-player.js');
-const { markSceneForeign } = await import('./scene-epoch.js');
-const { pages } = await import('./state-guide.js');
-const { MODEL_STATE } = await import('./state-model.js');
+const { applyCanonicalConfigureState } = await import('./configure-state.ts');
+const { heldUnit, queuePeers, showJobs, showPage, spanOf, threadedMs, unitAt, unitsOf } = await import('./page-player.ts');
+const { markSceneForeign } = await import('./scene-epoch.ts');
+const { pages } = await import('./state-guide.ts');
+const { MODEL_STATE } = await import('./state-model.ts');
 
 type Move = NonNullable<NamedPage['moves']>[number];
 const HOME: Vec = [0, 0, 0], tilted: Quat = [0.258819, 0, 0, 0.965926], quarter: Quat = [0, 0, 0.707107, 0.707107], level: Quat = [0, 0, 0, 1];

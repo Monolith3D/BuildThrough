@@ -2,11 +2,11 @@
 // itself: a "when" code the matrix lacks must keep the page away even on that first load.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { BuildMatrix } from '../core/build-lanes.js';
+import type { BuildMatrix } from '../core/build-lanes.ts';
 
-const { loadProjectPrimer } = await import('./reader-surfaces.js');
-const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('../core/state-builder-docs.js');
-const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js');
+const { loadProjectPrimer } = await import('./reader-surfaces.ts');
+const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('../core/state-builder-docs.ts');
+const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.ts');
 
 const matrix = { axes: [{ id: 'drive', values: [{ code: '2' }, { code: '4' }] }] };
 const primer = (codes: string[]) => ({

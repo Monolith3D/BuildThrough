@@ -1,6 +1,6 @@
-import type { PhaseDocument } from './phase-surfaces.js';
-import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state.js';
+import type { PhaseDocument } from './phase-surfaces.ts';
+import { generation, type Lease } from './state-lease.ts';
+import { stateOwner } from './state.ts';
 
 interface AuthoredGroup {
   name?: string;

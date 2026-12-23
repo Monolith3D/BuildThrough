@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ST } from './state.js';
-import { PLAYER_STATE } from './state-player.js';
+import { ST } from './state.ts';
+import { PLAYER_STATE } from './state-player.ts';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export const CONFIG_SHOWCASE_STORAGE_KEY = 'monolith_builder_showcase_spin_v1';

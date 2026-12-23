@@ -16,7 +16,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 import { builderAppSource } from '../builder/app-source.support.ts';
 
 const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');

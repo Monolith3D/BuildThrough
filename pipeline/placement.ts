@@ -1,4 +1,4 @@
-import * as corePlacement from '../core/placement.js';
+import * as corePlacement from '../core/placement.ts';
 import { errorText, InputError } from '../server/errors.ts';
 import type { Mat } from '../server/numeric.ts';
 import { isObject, numberValueOf } from '../server/json_value.ts';

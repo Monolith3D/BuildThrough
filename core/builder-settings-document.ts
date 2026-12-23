@@ -1,5 +1,5 @@
-import type { CardFilm } from './card-films.js';
-import type { ProjectLink } from './dataset-schema.js';
+import type { CardFilm } from './card-films.ts';
+import type { ProjectLink } from './dataset-schema.ts';
 type BoolMap = Record<string, boolean>;
 export interface BuilderSettingsDocument {
   version: number;

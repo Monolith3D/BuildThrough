@@ -5,19 +5,19 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hostname: 'build
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
-const { stageBuild } = await import('./build-projects.js');
-const { hiddenParts } = await import('./configure-hidden.js');
-const { setSettings } = await import('./state-settings.js');
-const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
-const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
-const { IDENTITY16 } = await import('./step-assembly/step-structure.js');
+const { stageBuild } = await import('./build-projects.ts');
+const { hiddenParts } = await import('./configure-hidden.ts');
+const { setSettings } = await import('./state-settings.ts');
+const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.ts');
+const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.ts');
+const { IDENTITY16 } = await import('./step-assembly/step-structure.ts');
 const { partial } = await import('./state-doubles.support.ts');
 const { beamLength, beamSizes, configure, drawnFrom, everyAlignment, matrixAt, only, openBuild, tree } = await import('./build-scene.support.ts');
-const { must } = await import('./checked.js');
-import type { BuilderSettingsDocument } from './builder-settings.js';
-import type { AssemblyInput, Matrix16 } from './step-assembly/assembler.js';
-import type { StepAdapter } from './step-assembly/adapter.js';
-import type { SectionProfile } from './profile-sweep.js';
+const { must } = await import('./checked.ts');
+import type { BuilderSettingsDocument } from './builder-settings.ts';
+import type { AssemblyInput, Matrix16 } from './step-assembly/assembler.ts';
+import type { StepAdapter } from './step-assembly/adapter.ts';
+import type { SectionProfile } from './profile-sweep.ts';
 import type { Side, World } from './build-scene.support.ts';
 
 let posted: AssemblyInput | null = null;

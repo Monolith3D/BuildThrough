@@ -24,8 +24,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { builderAppSource } from '../builder/app-source.support.ts';
 
-const { builderShellHTML } = await import('../builder/shell.js');
-const { at } = await import('./checked.js');
+const { builderShellHTML } = await import('../builder/shell.ts');
+const { at } = await import('./checked.ts');
 const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');
 const app = builderAppSource;
 const shell = readFileSync(new URL('../builder/shell.ts', import.meta.url), 'utf8');

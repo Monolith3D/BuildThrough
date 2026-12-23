@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { must } from '../core/checked.js';
+import { must } from '../core/checked.ts';
 
 const SEARCH='?view=builder';
 globalThis.location=({search:SEARCH, pathname:'/builder.html', origin:'http://127.0.0.1:8787', href:'http://127.0.0.1:8787/builder.html'+SEARCH}) as unknown as Location;
@@ -63,12 +63,12 @@ const ls=new Map<string,string>();
 globalThis.localStorage=({getItem:(k:string)=>ls.has(k)?ls.get(k):null, setItem:(k:string,v:unknown)=>ls.set(k,String(v)), removeItem:(k:string)=>ls.delete(k), clear(){ ls.clear(); }}) as unknown as Storage;
 globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({}), text:async()=>''})) as unknown as typeof globalThis.fetch;
 
-const { setConfiguration }=await import('../core/state-configuration.js');
-const { SURFACES_STATE, setSurfaces, supersedeRoute }=await import('../core/state-surfaces.js');
-const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('../core/state-builder-docs.js');
-const { MATRIX_STATE, setMatrix }=await import('../core/state-matrix.js');
-const { hasQuestionnaire }=await import('../core/questionnaire.js');
-const { createReaderSurfaces }=await import('./reader-surfaces.js');
+const { setConfiguration }=await import('../core/state-configuration.ts');
+const { SURFACES_STATE, setSurfaces, supersedeRoute }=await import('../core/state-surfaces.ts');
+const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('../core/state-builder-docs.ts');
+const { MATRIX_STATE, setMatrix }=await import('../core/state-matrix.ts');
+const { hasQuestionnaire }=await import('../core/questionnaire.ts');
+const { createReaderSurfaces }=await import('./reader-surfaces.ts');
 
 const SURFACE_CLASS: Partial<Record<string,string>>={builder:'builder', guide:'guide', config:'config', deliverables:'deliv', 'builder-preview':'preview'};
 function harness(overrides: Partial<Parameters<typeof createReaderSurfaces>[0]>={}){
@@ -95,7 +95,7 @@ function harness(overrides: Partial<Parameters<typeof createReaderSurfaces>[0]>=
 // entry stands down on its route lease (Phase 10, route/surfaces). Without one it enters as before.
 test('a guide entry superseded while the matrix loads enters nothing', async ()=>{
   const savedMatrix=MATRIX_STATE.MAT, savedForm=BUILDER_DOCS_STATE.FORM;
-  const syntheticForm=JSON.parse(readFileSync(new URL('../tests/fixtures/synthetic-setup-form.json', import.meta.url), 'utf8')) as import('../core/form.js').FormDocument;
+  const syntheticForm=JSON.parse(readFileSync(new URL('../tests/fixtures/synthetic-setup-form.json', import.meta.url), 'utf8')) as import('../core/form.ts').FormDocument;
   const syntheticMatrix={version:1, axes:[{id:'family', label:'Frame', values:[{code:'FL', label:'Flying', default:true}, {code:'FI', label:'Fixed'}]}], rows:[], sections:[]};
   setBuilderDocs('FORM', syntheticForm);
   assert.equal(hasQuestionnaire(), true);
@@ -122,12 +122,12 @@ test('a guide entry superseded while the matrix loads enters nothing', async ()=
 });
 
 test('zero-axis projects skip empty Configure and Download gates and keep Configure copy project-neutral', async ()=>{
-  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.ts');
+  const { GUIDE_STATE }=await import('../core/state-guide.ts');
   const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
-  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.ts');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
-  const { CONFIGURE_START_NOTE }=await import('./reader-stages.js');
+  const { CONFIGURE_START_NOTE }=await import('./reader-stages.ts');
   assert.ok(!/printer/i.test(CONFIGURE_START_NOTE), 'default Configure note is project-neutral');
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, copy:BUILDER_DOCS_STATE.BUILDER_COPY};
@@ -187,15 +187,15 @@ test('zero-axis projects skip empty Configure and Download gates and keep Config
 });
 
 test('Download stays a locked tile when deliverables are off and a withheld path keeps the retry tile', async ()=>{
-  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.ts');
+  const { GUIDE_STATE }=await import('../core/state-guide.ts');
   const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
-  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
-  const { setSettings, SETTINGS_STATE }=await import('../core/state-settings.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.ts');
+  const { setSettings, SETTINGS_STATE }=await import('../core/state-settings.ts');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
-  const { LOCKED_LABEL }=await import('../core/deploy-flags.js');
-  const { CONFIGURATION_STATE }=await import('../core/state-configuration.js');
-  const { buildSpecFromMatrix }=await import('../core/build-resolve.js');
+  const { LOCKED_LABEL }=await import('../core/deploy-flags.ts');
+  const { CONFIGURATION_STATE }=await import('../core/state-configuration.ts');
+  const { buildSpecFromMatrix }=await import('../core/build-resolve.ts');
 
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, manifest:MODEL_STATE.MANIFEST, deliv:BUILDER_DOCS_STATE._deliv, settings:SETTINGS_STATE.BUILDER_SETTINGS, configured:CONFIGURATION_STATE.configured, treeCfg:CONFIGURATION_STATE.treeCfg, flags:globalThis.MONOLITH_DEPLOY_FLAGS, getById:document.getElementById.bind(document)};
   const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);
@@ -283,10 +283,10 @@ test('Download stays a locked tile when deliverables are off and a withheld path
 });
 
 test('a parts list that did not load is asked for again when the page opens again, and only then', async ()=>{
-  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.ts');
+  const { GUIDE_STATE }=await import('../core/state-guide.ts');
   const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
-  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.ts');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, deliv:BUILDER_DOCS_STATE._deliv, fetch:globalThis.fetch};
   let lost=true, asked=0;
@@ -320,10 +320,10 @@ test('a parts list that did not load is asked for again when the page opens agai
 });
 
 test('a stage tile counts only the bill of materials parts its own stage adds', async ()=>{
-  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.ts');
+  const { GUIDE_STATE }=await import('../core/state-guide.ts');
   const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
-  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.ts');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, deliv:BUILDER_DOCS_STATE._deliv};
   const guide=guideOf([
@@ -363,10 +363,10 @@ test('a stage tile counts only the bill of materials parts its own stage adds', 
 
 // ONE SINGLE WAY ON (builder/reader-stages.ts onlyWayOn): what the project offers decides whether its page is shown.
 test('a project page with one single way on is not shown, one with a second way or something to read is', async ()=>{
-  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
-  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.ts');
+  const { GUIDE_STATE }=await import('../core/state-guide.ts');
   const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
-  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.ts');
   const { datasetRow }=await import('../core/state-doubles.support.ts');
   const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, primer:BUILDER_DOCS_STATE.PRIMER, deliv:BUILDER_DOCS_STATE._deliv};
   const guide=guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]);

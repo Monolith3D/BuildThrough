@@ -4,20 +4,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { Quat, Vec } from './guide.js';
+import type { Quat, Vec } from './guide.ts';
 import { model, open, pose, thing } from './model.support.ts';
 
-const { must } = await import('./checked.js');
-const { copiesStandFor, geometryWindow } = await import('./copies.js');
-const { dress } = await import('./materials.js');
-const { openGuideOfBuild } = await import('./open-guide.js');
-const { showPage } = await import('./page-player.js');
-const { registerContextGenerator } = await import('./project-plugins.js');
-const { setAuthored } = await import('./state-authored.js');
-const { setConfiguration } = await import('./state-configuration.js');
-const { pages } = await import('./state-guide.js');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { setSettings } = await import('./state-settings.js');
+const { must } = await import('./checked.ts');
+const { copiesStandFor, geometryWindow } = await import('./copies.ts');
+const { dress } = await import('./materials.ts');
+const { openGuideOfBuild } = await import('./open-guide.ts');
+const { showPage } = await import('./page-player.ts');
+const { registerContextGenerator } = await import('./project-plugins.ts');
+const { setAuthored } = await import('./state-authored.ts');
+const { setConfiguration } = await import('./state-configuration.ts');
+const { pages } = await import('./state-guide.ts');
+const { MODEL_STATE, setModel } = await import('./state-model.ts');
+const { setSettings } = await import('./state-settings.ts');
 
 const HOME: Vec = [0, 0, 0], quarter: Quat = [0, 0, 0.707107, 0.707107];
 const drawn = (id = 'more'): THREE.Mesh[] => MODEL_STATE.registry.get('tmpdup|' + id)?.meshes ?? [];

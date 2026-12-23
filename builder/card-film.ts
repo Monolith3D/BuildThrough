@@ -1,5 +1,5 @@
-import { cardFilmPath, type CardFilm } from '../core/card-films.js';
-import { fetchData } from '../core/data-transport.js';
+import { cardFilmPath, type CardFilm } from '../core/card-films.ts';
+import { fetchData } from '../core/data-transport.ts';
 
 const WAIT = 140, REST = 260, FADE = 200, HOMEWARD = 1.6, STUCK = 1500, LAST = .1;
 

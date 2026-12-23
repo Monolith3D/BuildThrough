@@ -8,14 +8,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 import {
   formatBuilderHash, isConfigCode, legacyAddressToHash, parseBuilderHash, parseLegacyQuery,
   readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs
-} from './builder-route.js';
+} from './builder-route.ts';
 
 const ALPHA='M-FI-2-9-0-P-S-FT-FT-Y-Y';
-const projects: import('./builder-route.js').BuilderRoute={project:'', code:'', view:'projects', stage:'', step:0, page:0};
+const projects: import('./builder-route.ts').BuilderRoute={project:'', code:'', view:'projects', stage:'', step:0, page:0};
 
 // ── the documented single-project addresses ──────────────────────────────────
 test('the documented single-project addresses', () => {
@@ -176,8 +176,8 @@ test('Configure, About, Primer and Deliverables are addressable before and after
 });
 
 test('bookmarks resolve to ids and only current names leave the reader', async () => {
-  const { installProjectLinks } = await import('./project-links.js');
-  const { canonicalProjectAddress, builderRouteUrl } = await import('./builder-route.js');
+  const { installProjectLinks } = await import('./project-links.ts');
+  const { canonicalProjectAddress, builderRouteUrl } = await import('./builder-route.ts');
   installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table', 'bench'] }, { project: 'b2', slug: 'chair' }]);
   try {
     for (const name of ['table', 'bench', 'desk', 'a1']) {

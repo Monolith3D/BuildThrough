@@ -18,11 +18,11 @@ import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts'
 import { copyCardFilms, copyDownloadPages, downloadPageFileProblem, selectCardFilms } from '../../pipeline/package_builder_deploy.ts';
 import { chromium, type Page } from 'playwright';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
-import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
-import { partsLeftOut } from '../../core/matrix-selection-domain.js';
-import { validateMatrixDocument } from '../../core/matrix-document.js';
-import { partNameKey } from '../../core/part-names.js';
-import { primerProblems, type PrimerDocument } from '../../core/primer.js';
+import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.ts';
+import { partsLeftOut } from '../../core/matrix-selection-domain.ts';
+import { validateMatrixDocument } from '../../core/matrix-document.ts';
+import { partNameKey } from '../../core/part-names.ts';
+import { primerProblems, type PrimerDocument } from '../../core/primer.ts';
 
 type Dict = Record<string, unknown>;
 const ROOT = path.resolve(import.meta.dirname, '..', '..');

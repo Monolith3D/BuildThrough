@@ -30,9 +30,9 @@ const logged:string[]=[];
 console.error=(...args:unknown[])=>{ logged.push(args.map(String).join(' ')); };
 console.warn=()=>{};
 
-const { ST }=await import('./state.js');
-const { applyEnvironmentTint, ENVIRONMENT_FAILED_NOTICE, loadBuilderEnvironment }=await import('./appearance.js');
-const { DEFAULT_LIGHT_SETTINGS, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_FALLBACK_PEAK }=await import('./environment.js');
+const { ST }=await import('./state.ts');
+const { applyEnvironmentTint, ENVIRONMENT_FAILED_NOTICE, loadBuilderEnvironment }=await import('./appearance.ts');
+const { DEFAULT_LIGHT_SETTINGS, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_FALLBACK_PEAK }=await import('./environment.ts');
 
 let committed:Uint8Array|null=null;
 ST.pmrem={fromEquirectangular(texture:{image:{data:Uint8Array}}){

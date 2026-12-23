@@ -1,14 +1,14 @@
-import { ST } from '../core/state.js';
-import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
-import { MODEL_STATE } from '../core/state-model.js';
-import { PROJECT_STATE } from '../core/state-project.js';
-import { bomIdentity, bomItemForOccurrence, manifestParts, openBomMember, type BomItem } from '../core/bom.js';
-import { resolveBomPreviewKeys } from '../core/project-plugins.js';
-import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
-import { escHTML, externalLinkHTML } from '../core/primitives.js';
-import { occurrenceRegistryKey } from '../core/util.js';
-import { inBuild } from '../core/in-build.js';
-import type { BuilderRegistryEntry } from '../core/state.js';
+import { ST } from '../core/state.ts';
+import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.ts';
+import { MODEL_STATE } from '../core/state-model.ts';
+import { PROJECT_STATE } from '../core/state-project.ts';
+import { bomIdentity, bomItemForOccurrence, manifestParts, openBomMember, type BomItem } from '../core/bom.ts';
+import { resolveBomPreviewKeys } from '../core/project-plugins.ts';
+import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.ts';
+import { escHTML, externalLinkHTML } from '../core/primitives.ts';
+import { occurrenceRegistryKey } from '../core/util.ts';
+import { inBuild } from '../core/in-build.ts';
+import type { BuilderRegistryEntry } from '../core/state.ts';
 
 interface BomDetailLink { label: string; url: string; meta: string }
 export interface BomDetail {

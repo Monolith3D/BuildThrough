@@ -6,14 +6,14 @@ import {
   importedMatrixStructure,
   reconcileMatrixWithManifest,
   seedMatrixFromManifest
-} from './matrix-seed.js';
-import { must } from './checked.js';
+} from './matrix-seed.ts';
+import { must } from './checked.ts';
 
 function eq(actual:unknown, expected:unknown, msg:string){
   assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 }
 
-const manifest: import('./bom.js').ManifestDocument={
+const manifest: import('./bom.ts').ManifestDocument={
   'example:1':{parts:[
     {occId:'occ_100_body', rel:['_I_Module_A:1','module_a_core:1','body:1']},
     {occId:'occ_100_coil', rel:['_I_Module_A:1','module_a_core:1','coil:1']},
@@ -49,7 +49,7 @@ test('reconcile preserves authored content and adds new subassemblies', () => {
   seeded.axes=[{id:'kit', label:'Kit', values:[{code:'vendor', label:'Vendor', default:true}]}];
   seeded.sections.unshift({id:'manual', label:'Manual'});
   seeded.rows.unshift({id:'manual_row', name:'Manual row', section:'manual', kind:'subassembly', cells:{}});
-  const changedManifest=JSON.parse(JSON.stringify(manifest)) as Record<'example:1',{parts:import('./bom.js').ManifestPart[]}>;
+  const changedManifest=JSON.parse(JSON.stringify(manifest)) as Record<'example:1',{parts:import('./bom.ts').ManifestPart[]}>;
   changedManifest['example:1'].parts.push({occId:'occ_500_side', rel:['_II_Module_B:1','module_b_side_mount:1','bolt:1']});
   const result=reconcileMatrixWithManifest(seeded,changedManifest);
   eq(result.document.axes, seeded.axes, 'reconcile preserves authored option fields');
@@ -97,13 +97,13 @@ test('a recovered native CAD row retires its temporary fallback', () => {
 test('a row whose CAD path changed keeps the cells of the approved row with its occurrences', () => {
   // A new export renamed the wrappers above two retained parts: their rows come back under new paths with the same
   // occurrence, and the one-version need each was approved with stays.
-  const before:import('./bom.js').ManifestDocument={'project:1':{parts:[
+  const before:import('./bom.ts').ManifestDocument={'project:1':{parts:[
     {occId:'occ_trim', rel:['_Version_B:1','Printed_trim:1']},
     {occId:'occ_support', rel:['_Version_B:1','Printed_support:1']},
   ]}};
   const approved=seedMatrixFromManifest(before);
   approved.rows.forEach(row=>{ row.cells={version:{B:'need'}}; });
-  const renamed:import('./bom.js').ManifestDocument={'project:1':{parts:[
+  const renamed:import('./bom.ts').ManifestDocument={'project:1':{parts:[
     {occId:'occ_trim', rel:['_Version_B:1','Trim - renamed:1']},
     {occId:'occ_support', rel:['_Version_B:1','Support - renamed:1']},
     {occId:'occ_new', rel:['_Version_B:1','New bracket:1']},
@@ -116,13 +116,13 @@ test('a row whose CAD path changed keeps the cells of the approved row with its 
 });
 
 test('an approved row kept by its own path is not taken again by another row holding its old occurrences', () => {
-  const before:import('./bom.js').ManifestDocument={'project:1':{parts:[
+  const before:import('./bom.ts').ManifestDocument={'project:1':{parts:[
     {occId:'occ_a', rel:['_Version_B:1','A:1']},
     {occId:'occ_b', rel:['_Version_B:1','B:1']},
   ]}};
   const approved=seedMatrixFromManifest(before);
   approved.rows.forEach(row=>{ row.cells={version:{B:'need'}}; });
-  const next:import('./bom.js').ManifestDocument={'project:1':{parts:[
+  const next:import('./bom.ts').ManifestDocument={'project:1':{parts:[
     {occId:'occ_a2', rel:['_Version_B:1','A:1']},
     {occId:'occ_a', rel:['_Version_B:1','C:1']},
   ]}};
@@ -169,7 +169,7 @@ test('a new part at a renamed row\'s first path never takes that row by its id',
 });
 
 test('segment, label, id, path fallback, and reconcile edge cases stay deterministic', async () => {
-  const { matrixSourceLabel, matrixSourceSegment, stableMatrixId } = await import('./matrix-seed.js');
+  const { matrixSourceLabel, matrixSourceSegment, stableMatrixId } = await import('./matrix-seed.ts');
   assert.equal(matrixSourceSegment('  Part_A:12  '), 'Part_A');
   assert.equal(matrixSourceSegment('Part_B#34'), 'Part_B');
   assert.equal(matrixSourceSegment('Part:abc'), 'Part:abc');
@@ -202,7 +202,7 @@ test('segment, label, id, path fallback, and reconcile edge cases stay determini
         { occId: 'occ_b', rel: ['_I_Alpha:1', 'Item:1'] },
       ],
     },
-  } as unknown as import('./bom.js').ManifestDocument;
+  } as unknown as import('./bom.ts').ManifestDocument;
   const imported = importedMatrixStructure(fallbackManifest);
   assert.ok(imported.sections.some(s => s.sourcePath === 'Variant_Alpha'));
   assert.ok(imported.sections.some(s => s.sourcePath === 'Doc_Group'));
@@ -216,7 +216,7 @@ test('segment, label, id, path fallback, and reconcile edge cases stay determini
   assert.ok(alphaIdx >= 0 && lowerIdx > alphaIdx);
   assert.deepEqual(importedMatrixStructure(null), { sections: [], rows: [] });
 
-  const fromInvalidDoc = reconcileMatrixWithManifest([] as unknown as import('./matrix-seed.js').SeedMatrixDocument, manifest);
+  const fromInvalidDoc = reconcileMatrixWithManifest([] as unknown as import('./matrix-seed.ts').SeedMatrixDocument, manifest);
   assert.equal(fromInvalidDoc.document.version, 1);
   assert.equal(fromInvalidDoc.changed, true);
   assert.equal(fromInvalidDoc.createdSections, 2);
@@ -228,24 +228,24 @@ test('segment, label, id, path fallback, and reconcile edge cases stay determini
   assert.equal(stable.createdSections, 0);
   assert.equal(stable.createdRows, 0);
 
-  const corrupt = JSON.parse(JSON.stringify(fromInvalidDoc.document)) as import('./matrix-seed.js').SeedMatrixDocument;
+  const corrupt = JSON.parse(JSON.stringify(fromInvalidDoc.document)) as import('./matrix-seed.ts').SeedMatrixDocument;
   corrupt.version = Number.NaN;
   const firstRow = must(corrupt.rows[0], 'first row');
   firstRow.cells = ['not-an-object'] as unknown as Record<string, Record<string, 'need' | 'forbid'>>;
   const firstSec = must(corrupt.sections[0], 'first section');
-  corrupt.sections.push('manual_string_section' as unknown as import('./matrix-document.js').MatrixSection);
-  corrupt.sections.push(firstSec.id as unknown as import('./matrix-document.js').MatrixSection);
+  corrupt.sections.push('manual_string_section' as unknown as import('./matrix-document.ts').MatrixSection);
+  corrupt.sections.push(firstSec.id as unknown as import('./matrix-document.ts').MatrixSection);
   const byIdRow = { ...must(corrupt.rows[1], 'second row'), sourcePath: 'stale+path', occurrences: [], cells: { k: { v: 'need' as const } } };
   corrupt.rows[1] = byIdRow;
   corrupt.rows.push({ id: must(firstRow.id, 'first row id'), name: 'Manual duplicate id', section: 'manual', kind: 'subassembly', cells: {} });
   const repaired = reconcileMatrixWithManifest(corrupt, manifest);
   assert.equal(repaired.document.version, 1);
-  const stringVersion = { ...JSON.parse(JSON.stringify(fromInvalidDoc.document)), version: '2' } as unknown as import('./matrix-seed.js').SeedMatrixDocument;
+  const stringVersion = { ...JSON.parse(JSON.stringify(fromInvalidDoc.document)), version: '2' } as unknown as import('./matrix-seed.ts').SeedMatrixDocument;
   assert.equal(reconcileMatrixWithManifest(stringVersion, manifest).document.version, 1);
   assert.deepEqual(must(repaired.document.rows.find(r => r.id === firstRow.id), 'repaired row').cells, {});
   assert.deepEqual(must(repaired.document.rows.find(r => r.id === byIdRow.id), 'matched by id').cells, { k: { v: 'need' } });
   assert.equal(repaired.document.rows.filter(r => r.id === firstRow.id).length, 1);
-  assert.ok(repaired.document.sections.includes('manual_string_section' as unknown as import('./matrix-document.js').MatrixSection));
+  assert.ok(repaired.document.sections.includes('manual_string_section' as unknown as import('./matrix-document.ts').MatrixSection));
   assert.equal(repaired.document.sections.filter(s => (typeof s === 'string' ? s : s.id) === firstSec.id).length, 1);
 });
 

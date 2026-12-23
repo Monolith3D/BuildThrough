@@ -12,7 +12,7 @@ restoreAfterEach();
 
 test('a frame hardware STEP ships only when its catalogue record carries cleared terms', temporary(async directory => {
   const { PART_STEP_DIR, STANDARD_COMPONENTS_ENV, catalogueFile, hardwarePackStepFile, hardwarePackSteps, partLibraryStepEntries, readCatalogue } = await import('../../pipeline/standard_components.ts');
-  const { partStepLink } = await import('../../core/step-assembly/adapters/part-library.js');
+  const { partStepLink } = await import('../../core/step-assembly/adapters/part-library.ts');
   const FRAME_HARDWARE_INDEX = PART_STEP_DIR + 'frame-hardware.json';
   assert.equal(partStepLink('frame-hardware.json'), FRAME_HARDWARE_INDEX, 'the Builder reads the index where the site serves it');
   assert.equal(typeof partLibraryStepEntries, 'function');

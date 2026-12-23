@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import { datasetRows } from '../dataset_documents.ts';
 import { admittedOccurrences, bodiesOf, guideSamples, hardwareOf, matrixFileOf, modelsAt, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
-import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
-import { contextGenerator, contextTarget } from '../../core/project-plugins.js';
-import type { BuildMatrix } from '../../core/build-lanes.js';
-import type { ScrewThread } from '../../core/motion-progress.js';
+import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.ts';
+import { contextGenerator, contextTarget } from '../../core/project-plugins.ts';
+import type { BuildMatrix } from '../../core/build-lanes.ts';
+import type { ScrewThread } from '../../core/motion-progress.ts';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
 import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';

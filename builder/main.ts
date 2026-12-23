@@ -1,14 +1,14 @@
-import { DATASETS } from '../core/datasets.js';
-import { installProjectLinks } from '../core/project-links.js';
-import { PROJECTS } from '../core/projects.js';
-import { builderRouteUrl, canonicalProjectAddress, readBuilderRoute, routeProjects } from '../core/builder-route.js';
-import { loadBuilderSettings } from '../core/builder-settings.js';
-import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
-import { DOWNLOADS_SURFACE } from '../core/download-page.js';
-import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
-import { SETTINGS_STATE } from '../core/state-settings.js';
-import { admittedProject } from './project-gallery.js';
-import { showErrorBanner } from '../core/status-chrome.js';
+import { DATASETS } from '../core/datasets.ts';
+import { installProjectLinks } from '../core/project-links.ts';
+import { PROJECTS } from '../core/projects.ts';
+import { builderRouteUrl, canonicalProjectAddress, readBuilderRoute, routeProjects } from '../core/builder-route.ts';
+import { loadBuilderSettings } from '../core/builder-settings.ts';
+import { leaveForProjects, projectsListedHere } from '../core/projects-home.ts';
+import { DOWNLOADS_SURFACE } from '../core/download-page.ts';
+import { configuredSurfaceEnabled } from '../core/phase-surface-policy.ts';
+import { SETTINGS_STATE } from '../core/state-settings.ts';
+import { admittedProject } from './project-gallery.ts';
+import { showErrorBanner } from '../core/status-chrome.ts';
 
 try {
   const probe = document.createElement('div');
@@ -33,7 +33,7 @@ try {
   window.addEventListener('popstate', redirect);
   let route = readBuilderRoute(location);
   if (routeProjects(route).some(id => !PROJECTS[id])) {
-    const saved = await (await import('../core/project-plugins.js')).savedRoute(route);
+    const saved = await (await import('../core/project-plugins.ts')).savedRoute(route);
     if (saved) {
       route = {...route,...saved};
       history.replaceState(history.state,'',builderRouteUrl(route,{preserveBuilder:true}));
@@ -41,13 +41,13 @@ try {
   }
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
   if (route.project && configuredSurfaceEnabled(DOWNLOADS_SURFACE, route.project, surfaces)) {
-    await (await import('./downloads-entry.js')).bootDownloads(route.project);
+    await (await import('./downloads-entry.ts')).bootDownloads(route.project);
   } else {
-    const picker = projectsListedHere() ? await import('./project-picker.js') : null;
+    const picker = projectsListedHere() ? await import('./project-picker.ts') : null;
     const items = picker ? await picker.installProjectPicker() : [];
     if (picker && !route.project) picker.renderProjectPicker(items);
     else if (!admittedProject(route)) leaveForProjects({ replace: true });
-    else await import('./app.js');
+    else await import('./app.ts');
   }
 } catch (error) {
   document.getElementById('loadOverlay')?.remove();

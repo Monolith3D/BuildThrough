@@ -22,8 +22,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { must } from './checked.js';
-import { REFERENCE_FRAME_ASPECT, REFERENCE_FOV_DEGREES, referenceFovDegrees } from './reference-frame.js';
+import { must } from './checked.ts';
+import { REFERENCE_FRAME_ASPECT, REFERENCE_FOV_DEGREES, referenceFovDegrees } from './reference-frame.ts';
 
 const consumerThumbs=fs.readFileSync(new URL('./consumer-thumbs.ts',import.meta.url),'utf8');
 const css=fs.readFileSync(new URL('./studio.css',import.meta.url),'utf8');

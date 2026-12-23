@@ -1,9 +1,9 @@
-import { BUILDER_DOCS_STATE, beginBuilderCopyLoad, setBuilderDocs } from './state-builder-docs.js';
-import { PROJECT_STATE } from './state-project.js';
-import { loadBuilderDoc } from './doc-loader.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { bundleLacksData, fetchData } from './data-transport.js';
-import { THEME } from './theme.js';
+import { BUILDER_DOCS_STATE, beginBuilderCopyLoad, setBuilderDocs } from './state-builder-docs.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { loadBuilderDoc } from './doc-loader.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { bundleLacksData, fetchData } from './data-transport.ts';
+import { THEME } from './theme.ts';
 
 type BuilderCopyField = 'title' | 'intro' | 'body' | 'note';
 export interface BuilderCopyRecord {

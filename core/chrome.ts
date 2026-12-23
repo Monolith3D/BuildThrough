@@ -1,9 +1,9 @@
-import { PROJECT_STATE } from './state-project.js';
-import { at } from './checked.js';
-import { formatBuilderHash, readBuilderRoute, type BuilderRouteView } from './builder-route.js';
-import { cfgCode, esc } from './util.js';
-import { bindCommand, enterDialogMode, exitDialogMode, refreshDialogOpen, registerCommand, unregisterCommand } from './app-control.js';
-import { CLOSE_MARK_HTML } from './primitives.js';
+import { PROJECT_STATE } from './state-project.ts';
+import { at } from './checked.ts';
+import { formatBuilderHash, readBuilderRoute, type BuilderRouteView } from './builder-route.ts';
+import { cfgCode, esc } from './util.ts';
+import { bindCommand, enterDialogMode, exitDialogMode, refreshDialogOpen, registerCommand, unregisterCommand } from './app-control.ts';
+import { CLOSE_MARK_HTML } from './primitives.ts';
 
 export type DialogButtonType = 'cancel' | 'neutral' | 'primary' | 'danger';
 type DialogKeyResult = boolean | 'handled';

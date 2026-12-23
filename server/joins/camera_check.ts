@@ -1,7 +1,7 @@
 import { BuildGuide, type BuildPage, type Guide, type PartState } from '../../core/guide.ts';
 import { readList } from '../../core/guide-lists.ts';
 import { qrotate, viewTurn } from '../../core/gizmo-views.ts';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
+import { cellsSelected } from '../../core/matrix-selection-domain.ts';
 import { placeAt, runMs } from '../../core/motion.ts';
 import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
 import type { Problem } from './model.ts';

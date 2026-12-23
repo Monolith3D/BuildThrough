@@ -5,13 +5,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
-import type { PlayerFields } from '../core/state-player.js';
-import { at } from '../core/checked.js';
+import type { PlayerFields } from '../core/state-player.ts';
+import { at } from '../core/checked.ts';
 
 const code = ts.transpileModule(readFileSync(new URL('./app-playback.ts', import.meta.url), 'utf8'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
-type PlaybackApi = Pick<typeof import('./app-playback.js'),
+type PlaybackApi = Pick<typeof import('./app-playback.ts'),
   'tickPlay' | 'tickManualJobs' | 'previewNext' | 'previewPrev' | 'playToggle' | 'playAllToggle'>;
 
 type PlayerDouble = Omit<PlayerFields, 'hlUnits'> & { hlUnits: Array<{ keys: string[]; win: [number, number] }> };

@@ -658,7 +658,7 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
 
 type HasBuild = (project: string, code: string) => boolean;
 export async function buildsOf(registry: Registry): Promise<HasBuild> {
-  const [{ buildConfigState, configCode, parseConfigCode }, { applySizeKeys, dimensionCode, dimensionTail }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js')]);
+  const [{ buildConfigState, configCode, parseConfigCode }, { applySizeKeys, dimensionCode, dimensionTail }] = await Promise.all([import('../core/build-lanes.ts'), import('../core/dimensions.ts')]);
   return (project, code) => {
     const id = objectKeys(registry.datasets).find(dataset => projectOf(dataset, datasetRow(registry, dataset)) === project), file = id && packagerHooks.datasetPaths(id, registry).matrix;
     const matrix = file && fs.existsSync(file) ? readJsonText(file) as MatrixDocument : null, config = parseConfigCode(matrix, code);

@@ -5,16 +5,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import type { MatrixDocument } from './build-resolve.js';
-import type { SectionProfile } from './profile-sweep.js';
-import { at, must } from './checked.js';
+import type { MatrixDocument } from './build-resolve.ts';
+import type { SectionProfile } from './profile-sweep.ts';
+import { at, must } from './checked.ts';
 globalThis.location=({search:'',pathname:'/builder.html',hostname:'build.example.org',href:'https://build.example.org/builder'}) as unknown as Location;
-const {readStepStructure,multiply,invertRigid}=await import('./step-assembly/step-structure.js');
-const {partKey,fileFrame,matchParts}=await import('./step-assembly/match.js');
-const {sectionCurveLoops,srgbToLinear,treeName}=await import('./step-assembly/assembler.js');
-const {missingFromStats,stepFailureReason,SOURCE_MIRROR}=await import('./step-assembly/client.js');
-const {setMatrix}=await import('./state-matrix.js');
-const {setProject}=await import('./state-project.js');
+const {readStepStructure,multiply,invertRigid}=await import('./step-assembly/step-structure.ts');
+const {partKey,fileFrame,matchParts}=await import('./step-assembly/match.ts');
+const {sectionCurveLoops,srgbToLinear,treeName}=await import('./step-assembly/assembler.ts');
+const {missingFromStats,stepFailureReason,SOURCE_MIRROR}=await import('./step-assembly/client.ts');
+const {setMatrix}=await import('./state-matrix.ts');
+const {setProject}=await import('./state-project.ts');
 const { datasetRow }=await import('./state-doubles.support.ts');
 const read=(path:string): unknown=>JSON.parse(readFileSync(path,'utf8'));
 const near=(a:readonly number[],b:readonly number[],tol=1e-9)=>a.length===b.length&&a.every((v,i)=>Math.abs(v-at(b,i))<=tol);
@@ -183,7 +183,7 @@ test('a STEP failure keeps its reason without developer detail',()=>{
 });
 
 test('instantiateKernel rejects promptly when WebAssembly.instantiate fails instead of hanging', { timeout: 5000 }, async () => {
-  const { instantiateKernel } = await import('./step-assembly/kernel.js');
+  const { instantiateKernel } = await import('./step-assembly/kernel.ts');
   const savedInstantiate = WebAssembly.instantiate;
   WebAssembly.instantiate = (): Promise<never> => Promise.reject(new Error('wasm instantiate boom'));
   try {
@@ -203,9 +203,9 @@ test('instantiateKernel rejects promptly when WebAssembly.instantiate fails inst
 });
 
 test('assembleBuildStep locks its filename snapshot across mid-download build switches and retires a stuck worker on timeout or abort', { timeout: 5000 }, async () => {
-  const { assembleBuildStep, captureStepAssemblyContext } = await import('./step-assembly/client.js');
-  const { setConfiguration } = await import('./state-configuration.js');
-  const { setModel } = await import('./state-model.js');
+  const { assembleBuildStep, captureStepAssemblyContext } = await import('./step-assembly/client.ts');
+  const { setConfiguration } = await import('./state-configuration.ts');
+  const { setModel } = await import('./state-model.ts');
   const savedWorker = globalThis.Worker;
   const savedFetch = globalThis.fetch;
   const workers: Array<{
@@ -284,7 +284,7 @@ test('assembleBuildStep locks its filename snapshot across mid-download build sw
     assert.match(assembled.fileName, /-A\.step$/, 'STEP filename stays Build A after switching to Build B before assembleBuildStep');
 
     // 1b. Generated adapter snapshot isolation: mutating cfgSize, MATRIX_STATE.MAT, and PROJECT_STATE.DS after capture preserves the captured 250x250 generated build.
-    const { registerGeneratedStepAdapter } = await import('./step-assembly/adapters/index.js');
+    const { registerGeneratedStepAdapter } = await import('./step-assembly/adapters/index.ts');
     registerGeneratedStepAdapter('frame', {
       id: 'frame',
       async manifest(ctx) {

@@ -1,4 +1,4 @@
-import type { PhaseName } from './primitives.js';
+import type { PhaseName } from './primitives.ts';
 
 export interface DeployFlags {
   guidedSetup: boolean;

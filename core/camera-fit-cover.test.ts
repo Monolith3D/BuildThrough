@@ -11,7 +11,7 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Camera, Color, Object3D, WebGLRenderTarget } from 'three';
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 
 globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Location;
 
@@ -34,10 +34,10 @@ globalThis.document = {
 globalThis.getComputedStyle = ((node:Partial<FakeElement>)=>node._style||{display:'block', visibility:'visible', opacity:'1'}) as unknown as typeof globalThis.getComputedStyle;
 
 const THREE = await import('three');
-const { ST } = await import('../core/state.js');
-const { rectFit, revolvedSamples } = await import('../core/camera-fit.js');
-const { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, referenceFovDegrees } = await import('../core/reference-frame.js');
-const { refreshViewComposition, compositionFrame } = await import('../core/viewport-safe.js');
+const { ST } = await import('../core/state.ts');
+const { rectFit, revolvedSamples } = await import('../core/camera-fit.ts');
+const { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, referenceFovDegrees } = await import('../core/reference-frame.ts');
+const { refreshViewComposition, compositionFrame } = await import('../core/viewport-safe.ts');
 
 before(()=>{
   ST.canvas = {getBoundingClientRect:(()=>({...canvasBox, right:canvasBox.left+canvasBox.width, bottom:canvasBox.top+canvasBox.height})) as unknown as () => DOMRect, clientWidth:canvasBox.width, clientHeight:canvasBox.height} as unknown as HTMLCanvasElement;
@@ -230,7 +230,7 @@ test('the swept envelope: a subject round in plan is framed the same either way'
 
 // --- 5. a whole-build frame does not inherit playback normalization ---------------------------------
 test('a whole-build frame does not inherit playback normalization: the cover option', async () => {
-  const { fitCover } = await import('../core/camera-fit.js');
+  const { fitCover } = await import('../core/camera-fit.ts');
   near(fitCover({cover:0.87}), 0.87, 'the cover option is read');
   near(fitCover({}), 1, 'no cover means the frame edges');
   near(fitCover({cover:4}), 1, 'a cover past the frame edge is clamped');
@@ -238,8 +238,8 @@ test('a whole-build frame does not inherit playback normalization: the cover opt
 });
 
 test("a project's picture is framed from its own presentation direction, else the Configure view's", async () => {
-  const { configureIso, projectPictureDir } = await import('../core/camera-fit.js');
-  const { SETTINGS_STATE, setSettings } = await import('../core/state-settings.js');
+  const { configureIso, projectPictureDir } = await import('../core/camera-fit.ts');
+  const { SETTINGS_STATE, setSettings } = await import('../core/state-settings.ts');
   const before = SETTINGS_STATE.BUILDER_SETTINGS;
   setSettings('BUILDER_SETTINGS', {...before, projectPresentation:{side:{thumbnailDir:[-2,0,0]}, broken:{thumbnailDir:[0,0,0]}}});
   try {
@@ -255,11 +255,11 @@ test("a project's picture is framed from its own presentation direction, else th
 });
 
 test('thumbnail framing keeps camera direction and rejects blank foreground captures', async () => {
-  const { captureConfiguredBuildThumb, frameProjectedSamples, thumbBufferIsBlank } = await import('../core/consumer-thumbs.js');
-  const { ST } = await import('../core/state.js');
-  const { MODEL_STATE, setModel } = await import('../core/state-model.js');
-  const { PROJECT_STATE, setProject } = await import('../core/state-project.js');
-  const { SETTINGS_STATE, setSettings } = await import('../core/state-settings.js');
+  const { captureConfiguredBuildThumb, frameProjectedSamples, thumbBufferIsBlank } = await import('../core/consumer-thumbs.ts');
+  const { ST } = await import('../core/state.ts');
+  const { MODEL_STATE, setModel } = await import('../core/state-model.ts');
+  const { PROJECT_STATE, setProject } = await import('../core/state-project.ts');
+  const { SETTINGS_STATE, setSettings } = await import('../core/state-settings.ts');
 
   assert.equal(thumbBufferIsBlank(new Uint8Array(16)), true, 'all-zero RGBA buffer is blank');
   assert.equal(thumbBufferIsBlank(new Uint8Array([255, 255, 255, 0, 120, 80, 40, 0])), true, 'RGB with zero alpha is blank');

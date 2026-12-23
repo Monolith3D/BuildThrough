@@ -1,7 +1,7 @@
 // Parts that move at the same time are checked against each other as the reader sees them move, not one after the other.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { magazineQueuePlan } from '../../core/magazine-motion.js';
+import { magazineQueuePlan } from '../../core/magazine-motion.ts';
 import { must, numAt } from '../../server/checked.ts';
 import { testing } from '../../server/joins/geometry.ts';
 import { checkPhases, displacedOf, type Operation, presentOf } from '../../server/joins/operations.ts';

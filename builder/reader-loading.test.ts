@@ -1,17 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, must } from '../core/checked.js';
+import { at, must } from '../core/checked.ts';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 globalThis.document=({documentElement:{dataset:{}},body:{classList:{contains:()=>false}},getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}}) as unknown as Document;
 globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
-const {SURFACES_STATE,setSurfaces,supersedeRoute}=await import('../core/state-surfaces.js');
-const {MATRIX_STATE,setMatrix}=await import('../core/state-matrix.js');
-const {BUILDER_DOCS_STATE,setBuilderDocs}=await import('../core/state-builder-docs.js');
-const {PROJECT_STATE,setProject}=await import('../core/state-project.js');
-const {setSettings}=await import('../core/state-settings.js');
+const {SURFACES_STATE,setSurfaces,supersedeRoute}=await import('../core/state-surfaces.ts');
+const {MATRIX_STATE,setMatrix}=await import('../core/state-matrix.ts');
+const {BUILDER_DOCS_STATE,setBuilderDocs}=await import('../core/state-builder-docs.ts');
+const {PROJECT_STATE,setProject}=await import('../core/state-project.ts');
+const {setSettings}=await import('../core/state-settings.ts');
 const { datasetRow, partial }=await import('../core/state-doubles.support.ts');
-const {createReaderSurfaces}=await import('./reader-surfaces.js');
+const {createReaderSurfaces}=await import('./reader-surfaces.ts');
 const api=createReaderSurfaces({$:()=>null,enterSurface(){},exitSurface(){},historyEnabled:false});
 const source=(prefix: string)=>datasetRow({seq:prefix,derivedPaths:{bom:prefix+'/bom.json',preflight:prefix+'/preflight.json'}});
 const pending:{url:string; resolve:(value:unknown)=>void}[]=[], calls:{url:string; options:{cache?:string}}[]=[];
@@ -171,7 +171,7 @@ test('reader navigation waits for a cold Configure scene guide', () => {
 test('tile entry defers before touching the current surface', () => {
   setProject('DS', {...PROJECT_STATE.DS,matrix:'matrix.json'});
   setProject('projKey', 'example');setSurfaces('configOn', true);setSurfaces('builderOn', false);
-  setSettings('BUILDER_SETTINGS', partial<import('../core/builder-settings.js').BuilderSettingsDocument>({phaseSurfaces:{example:{'builder.introduction':true}}}));
+  setSettings('BUILDER_SETTINGS', partial<import('../core/builder-settings.ts').BuilderSettingsDocument>({phaseSurfaces:{example:{'builder.introduction':true}}}));
   setBuilderDocs('INTRO', {version:4,groups:{rails:['Rails']},pages:[{title:'Start',body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]});
   let introPrepared=false;
   const directIntro=createReaderSurfaces({$:id=>id==='introPanel'?{} as HTMLElement:null,historyEnabled:false,
@@ -210,9 +210,9 @@ test('an introduction entry superseded while the matrix loads enters nothing', a
 // Switching active build state while downloadPackage() is awaiting the STEP worker must keep Build A's
 // STEP filename, BOM CSV, NOTICE, build sheet, and ZIP filename intact.
 test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name when switching to Build B mid-download', { timeout: 5000 }, async () => {
-  const { CONFIGURATION_STATE, setConfiguration } = await import('../core/state-configuration.js');
-  const { setModel } = await import('../core/state-model.js');
-  const { ST } = await import('../core/state.js');
+  const { CONFIGURATION_STATE, setConfiguration } = await import('../core/state-configuration.ts');
+  const { setModel } = await import('../core/state-model.ts');
+  const { ST } = await import('../core/state.ts');
   const { default: JSZip } = await import('../assets/vendor/jszip-3.10.1.mjs') as unknown as {
     default: { loadAsync: (data: ArrayBuffer) => Promise<{ files: Record<string, { async: (type: 'string' | 'uint8array') => Promise<unknown> }> }> };
   };
@@ -298,7 +298,7 @@ test('downloadPackage snapshot-locks Build A STEP filename, BOM, and ZIP name wh
         { id: 'row-b', name: 'Part B', section: 'Mount', cells: { size: { A: 'out', B: 'need' } }, occurrences: ['occ-b'], files: [{ url: 'files/STEP/part_b.step' }] },
       ],
     };
-    setMatrix('MAT', matrix as unknown as import('../core/build-resolve.js').MatrixDocument);
+    setMatrix('MAT', matrix as unknown as import('../core/build-resolve.ts').MatrixDocument);
     const dsA = { ...datasetRow({ project: 'snap-pkg', base: 'variants/projects/snap-pkg/', derivedPaths: { bom: 'snap/bom.json' } }), stepAdapter: 'station-files' } as unknown as typeof PROJECT_STATE.DS;
     setProject('DS', dsA);
     setProject('projKey', 'snap-pkg');
@@ -488,9 +488,9 @@ function fakeBomFragment(html: string): FakeBomElement {
 }
 
 async function withShopBom(run: (host: FakeBomElement, bom: ReturnType<typeof createReaderSurfaces>) => Promise<void>): Promise<void> {
-  const { setConfiguration } = await import('../core/state-configuration.js');
-  const { setModel } = await import('../core/state-model.js');
-  const { setPartNames } = await import('../core/part-names.js');
+  const { setConfiguration } = await import('../core/state-configuration.ts');
+  const { setModel } = await import('../core/state-model.ts');
+  const { setPartNames } = await import('../core/part-names.ts');
   const saved = { document: globalThis.document, Element: globalThis.Element, HTMLElement: globalThis.HTMLElement,
     HTMLDetailsElement: globalThis.HTMLDetailsElement, HTMLButtonElement: globalThis.HTMLButtonElement, HTMLCanvasElement: globalThis.HTMLCanvasElement };
   const fakes = { document: fakeBomDocument, Element: FakeBomElement, HTMLElement: FakeBomElement,
@@ -499,7 +499,7 @@ async function withShopBom(run: (host: FakeBomElement, bom: ReturnType<typeof cr
   const parts = ['Rail', 'Carriage', 'Bolt', 'Spacer', 'Bracket'];
   try {
     setMatrix('MAT', { schema: 2, axes: [{ id: 'size', label: 'Size', values: [{ code: 'A', label: 'A', default: true }] }],
-      rows: [{ id: 'all', name: 'All', section: 'Frame', cells: { size: { A: 'need' } }, occurrences: parts.map(name => 'occ-' + name) }] } as unknown as import('../core/build-resolve.js').MatrixDocument);
+      rows: [{ id: 'all', name: 'All', section: 'Frame', cells: { size: { A: 'need' } }, occurrences: parts.map(name => 'occ-' + name) }] } as unknown as import('../core/build-resolve.ts').MatrixDocument);
     setProject('DS', datasetRow({ project: 'shop-bom' }));
     setConfiguration('treeCfg', { size: 'A' });
     setModel('MANIFEST', { assembly: { parts: parts.map(name => ({ occId: 'occ-' + name, name, componentId: 'c-' + name })) } });

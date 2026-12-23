@@ -1,42 +1,42 @@
-import { bundleLacksData, fetchData, runtimeResourceURL } from './data-transport.js';
-import { readResponseBytes } from './download-progress.js';
-import { loadPartNames, readPartNames } from './part-names.js';
-import { ST } from './state.js';
-import { MODEL_STATE, setModel } from './state-model.js';
-import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
-import { readBuildCode } from './pairs.js';
-import { pairs } from './project-selector.js';
-import { readBuilderRoute, routeProjects } from './builder-route.js';
-import { fetchBuilderProject } from './builder-project.js';
-import { fetchGuide } from './guide-load.js';
-import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
-import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
-import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn } from './sizing.js';
-import { allPartners, currentBuild, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
-import { partsInEveryVariant } from './matrix-selection-domain.js';
-import { occurrenceRegistryKey } from './util.js';
-import './edge-fade.js';
-import { applyMaterials, loadLook, setupLight } from './appearance.js';
-import { documentRefusal } from './doc-check.js';
-import { loadBuilderCopy } from './builder-copy.js';
-import { openGuideOfBuild } from './open-guide.js';
-import { showNotice } from './status-chrome.js';
-import { buildShared } from './loader.js';
-import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
-import type { SectionProfile } from './profile-sweep.js';
-import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
-import { PROJECTS } from './projects.js';
-import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
+import { bundleLacksData, fetchData, runtimeResourceURL } from './data-transport.ts';
+import { readResponseBytes } from './download-progress.ts';
+import { loadPartNames, readPartNames } from './part-names.ts';
+import { ST } from './state.ts';
+import { MODEL_STATE, setModel } from './state-model.ts';
+import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.ts';
+import { readBuildCode } from './pairs.ts';
+import { pairs } from './project-selector.ts';
+import { readBuilderRoute, routeProjects } from './builder-route.ts';
+import { fetchBuilderProject } from './builder-project.ts';
+import { fetchGuide } from './guide-load.ts';
+import { applySizeKeys, effectiveDimensionValues } from './dimensions.ts';
+import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.ts';
+import { reconcileMatrixWithManifest } from './matrix-seed.ts';
+import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn } from './sizing.ts';
+import { allPartners, currentBuild, openProject, setPartners, type Build, type LoadedProject } from './build-projects.ts';
+import { partsInEveryVariant } from './matrix-selection-domain.ts';
+import { occurrenceRegistryKey } from './util.ts';
+import './edge-fade.ts';
+import { applyMaterials, loadLook, setupLight } from './appearance.ts';
+import { documentRefusal } from './doc-check.ts';
+import { loadBuilderCopy } from './builder-copy.ts';
+import { openGuideOfBuild } from './open-guide.ts';
+import { showNotice } from './status-chrome.ts';
+import { buildShared } from './loader.ts';
+import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.ts';
+import type { SectionProfile } from './profile-sweep.ts';
+import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.ts';
+import { PROJECTS } from './projects.ts';
+import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.ts';
 import * as THREE from 'three';
-import type { BuildSpec } from './build-resolve.js';
-import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
-import { refreshTransparentEdges } from './transparent-material.js';
-import { invalidate } from './instance.js';
-import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
-import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
-import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
-import { stepAdapterFor } from './step-assembly/adapters/index.js';
+import type { BuildSpec } from './build-resolve.ts';
+import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.ts';
+import { refreshTransparentEdges } from './transparent-material.ts';
+import { invalidate } from './instance.ts';
+import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.ts';
+import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.ts';
+import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.ts';
+import { stepAdapterFor } from './step-assembly/adapters/index.ts';
 
 interface BootAsset { scene: THREE.Object3D }
 interface BootLoader {
@@ -209,7 +209,7 @@ const projectSmartObjects = (ds: DatasetRow) => fetchOptionalJson<unknown>(ds.sm
 
 async function loadBelts(doc: unknown, { base }: DatasetRow): Promise<void> {
   if (!hasBeltDescriptor(doc)) return;
-  const [belts] = await Promise.all([import('./belt-driver/index.js'), ...[...beltModelsOf(doc)].filter(m => m !== 'path-belt').map(m => ensureBrowserPlugins('belt:' + m))]);
+  const [belts] = await Promise.all([import('./belt-driver/index.ts'), ...[...beltModelsOf(doc)].filter(m => m !== 'path-belt').map(m => ensureBrowserPlugins('belt:' + m))]);
   await belts.loadBeltDescriptorData(doc, base, url => fetchRequiredJson<unknown>(url, 'Belt paths'));
 }
 

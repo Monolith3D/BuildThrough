@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {matrixBuildConfigs,canonicalBuildConfig,buildConfigAllowed} from './build-lanes.js';
-import type {BuildConfig,BuildMatrix} from './build-lanes.js';
-import type {MatrixRow} from './matrix-selection-domain.js';
-import { at } from './checked.js';
+import {matrixBuildConfigs,canonicalBuildConfig,buildConfigAllowed} from './build-lanes.ts';
+import type {BuildConfig,BuildMatrix} from './build-lanes.ts';
+import type {MatrixRow} from './matrix-selection-domain.ts';
+import { at } from './checked.ts';
 
 // Frozen enumeration procedure: compare complete objects and first-witness
 // order, not just counts. Canonicalization remains the shared domain owner.

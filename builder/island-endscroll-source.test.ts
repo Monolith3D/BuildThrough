@@ -32,7 +32,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { at, must } from '../core/checked.js';
+import { at, must } from '../core/checked.ts';
 import { builderAppSource } from './app-source.support.ts';
 
 const app=builderAppSource;

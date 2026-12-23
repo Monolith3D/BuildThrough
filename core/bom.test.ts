@@ -1,30 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setConfiguration } from './state-configuration.js';
-import { setBuilderDocs } from './state-builder-docs.js';
-import { setAuthored } from './state-authored.js';
-import { MATRIX_STATE, setMatrix } from './state-matrix.js';
-import { setGuide } from './state-guide.js';
+import { setConfiguration } from './state-configuration.ts';
+import { setBuilderDocs } from './state-builder-docs.ts';
+import { setAuthored } from './state-authored.ts';
+import { MATRIX_STATE, setMatrix } from './state-matrix.ts';
+import { setGuide } from './state-guide.ts';
 import { listGuide } from './state-doubles.support.ts';
-import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.js';
-import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
-import { at, must } from './checked.js';
+import { setModel } from './state-model.ts';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.ts';
+import { reconcileMatrixWithManifest } from './matrix-seed.ts';
+import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.ts';
+import { at, must } from './checked.ts';
 
 // What pipeline/bom_items.ts actually writes: a BomDocument whose rows carry
 // `kind` and whose rules block carries the ignore/alias record.
-type BomPipelineDocument=Omit<import('./bom.js').BomDocument,'data'|'rules'> & {
-  data:Array<import('./bom.js').BomItem & {kind?:string}>;
-  rules?:import('./bom.js').BomDocumentRules & {version?:number;ignoreComponents?:string[];aliases?:Record<string,string>};
+type BomPipelineDocument=Omit<import('./bom.ts').BomDocument,'data'|'rules'> & {
+  data:Array<import('./bom.ts').BomItem & {kind?:string}>;
+  rules?:import('./bom.ts').BomDocumentRules & {version?:number;ignoreComponents?:string[];aliases?:Record<string,string>};
 };
-const emptyAuthored=(): import('./state-authored.js').AuthoredDocument=>({v:1,_rev:0,steps:{},groups:{},geometryRoles:{},roleGroup:{},deletedKeys:{},inserts:[],_insSeq:0});
+const emptyAuthored=(): import('./state-authored.ts').AuthoredDocument=>({v:1,_rev:0,steps:{},groups:{},geometryRoles:{},roleGroup:{},deletedKeys:{},inserts:[],_insSeq:0});
 
-const rows: import('./bom.js').BomItem[]=[
+const rows: import('./bom.ts').BomItem[]=[
   {name:'Bracket',category:'Parts',quantity:3,componentId:'cmp_a',geomId:'geo_a'},
   {name:'Spacer',category:'Parts',quantity:1,componentId:'cmp_b',geomId:'geo_b'}
 ];
-const manifest: import('./bom.js').ManifestDocument={assembly:{parts:[
+const manifest: import('./bom.ts').ManifestDocument={assembly:{parts:[
   {occId:'occ_a1',name:'Bracket',componentId:'cmp_a',geomId:'geo_a'},
   {occId:'occ_a2',name:'Bracket',componentId:'cmp_a',geomId:'geo_a'},
   {occId:'occ_b1',name:'Spacer',componentId:'cmp_b',geomId:'geo_b'}
@@ -91,7 +91,7 @@ test('BOM rows for occurrences',()=>{
 test('configured BOM, unlisted parts and assembly files',()=>{
   // The same document the reimport check below hands to matrix-seed, so it is
   // typed as that module declares it.
-  const sizeMatrix: import('./matrix-seed.js').SeedMatrixDocument={version:1,sections:[],axes:[{id:'size',values:[{code:'small'},{code:'large'}]}],rows:[
+  const sizeMatrix: import('./matrix-seed.ts').SeedMatrixDocument={version:1,sections:[],axes:[{id:'size',values:[{code:'small'},{code:'large'}]}],rows:[
     {id:'small-parts',kind:'subassembly',occurrences:['occ_a1','occ_a2'],cells:{size:{small:'need'}}},
     {id:'large-parts',kind:'subassembly',occurrences:['occ_b1'],cells:{size:{large:'need'}}}
   ]};
@@ -143,7 +143,7 @@ test('native BOM issues',()=>{
   setModel('BUILD', {config:{},rows:[],out:new Set<string>()});
   // TYPE GAP (not a fixture defect): schema-1 rows carry `selectors`, which
   // `BomItem` does not declare.
-  const legacySelectorRows: Array<import('./bom.js').BomItem & { selectors?: string[]; }>=[
+  const legacySelectorRows: Array<import('./bom.ts').BomItem & { selectors?: string[]; }>=[
     {name:'Legacy A',category:'Parts',quantity:1,selectors:['legacy-a']},
     {name:'Legacy B',category:'Parts',quantity:1,selectors:['legacy-b']}
   ];
@@ -294,7 +294,7 @@ test('configured BOM through a schema-2 document',()=>{
 });
 
 test('the CSV carries how each line is ordered, grouped by shop',async ()=>{
-  const {setPartNames}=await import('./part-names.js');
+  const {setPartNames}=await import('./part-names.ts');
   setMatrix('MAT', {version:1,sections:[],axes:[{id:'size',values:[{code:'small'},{code:'large'}]}],rows:[
     {id:'small-parts',kind:'subassembly',occurrences:['occ_a1','occ_a2','occ_m1a','occ_m1b','occ_rail'],cells:{size:{small:'need'}}}
   ]});
@@ -332,7 +332,7 @@ test('the CSV carries how each line is ordered, grouped by shop',async ()=>{
 });
 
 test('donor stock covers only what the kit leaves and the selected build needs',async()=>{
-  const {setPartNames}=await import('./part-names.js');
+  const {setPartNames}=await import('./part-names.ts');
   const cfg={material:'kit-build',rail:'small'};
   setConfiguration('treeCfg',cfg);
   setPartNames({
@@ -447,7 +447,7 @@ test('aggregateBom, links, downloads and prettyBomName cover merging, ordering a
 });
 
 test('bomWithKits scales multi-kit counts, preserves draw order, decrements donor stock, and moves kit overflow',async()=>{
-  const {setPartNames}=await import('./part-names.js');
+  const {setPartNames}=await import('./part-names.ts');
   const cfg={material:'M',type:'FL',zmat:'M'};
   setConfiguration('treeCfg',cfg);
   setBuilderDocs('_deliv', {bom:{schemaVersion:2,data:[],rules:{categories:{default:'custom-default',order:['kit','self-sourced','custom-default','reused']}}}});
@@ -468,7 +468,7 @@ test('bomWithKits scales multi-kit counts, preserves draw order, decrements dono
     assert.equal(bomDonorId(), '');
     setBomDonor('donor-fl');
     assert.equal(bomDonorId(), 'donor-fl');
-    const input: Array<[string,import('./bom.js').BomItem[]]>=[
+    const input: Array<[string,import('./bom.ts').BomItem[]]>=[
       ['kit',[
         {name:'ZBlock',category:'kit',quantity:8,categories:{'*':'kit'}},
         {name:'FramePlate',category:'kit',quantity:3,categories:{'*':'kit'}},
@@ -528,7 +528,7 @@ test('bomWithKits scales multi-kit counts, preserves draw order, decrements dono
 });
 
 test('bomShopGroups keeps donor rows ungrouped beside shop-ordered rows',async()=>{
-  const {setPartNames}=await import('./part-names.js');
+  const {setPartNames}=await import('./part-names.ts');
   setPartNames({version:1,names:{},shops:[{id:'fasteners',name:'Fasteners'}],ordering:{
     Known:{shop:'fasteners'}
   }});
@@ -547,13 +547,13 @@ test('bomShopGroups keeps donor rows ungrouped beside shop-ordered rows',async()
 });
 
 test('bomUnitCategories assigns kit, donor and remainder by kitSubassembly priority and full installOrder',async()=>{
-  const {setPartNames}=await import('./part-names.js');
+  const {setPartNames}=await import('./part-names.ts');
   const bomDoc: BomPipelineDocument={schemaVersion:2,data:[
     {name:'Screw',category:'self-sourced',quantity:6,componentId:'cmp_s',kind:'part'}
   ],occurrences:{
     u1:{item:'cmp_s'},u2:{item:'cmp_s'},u3:{item:'cmp_s'},u4:{item:'cmp_s'},u5:{item:'cmp_s'},u6:{item:'cmp_s'}
   }};
-  const unitManifest: import('./bom.js').ManifestDocument={m:{parts:[
+  const unitManifest: import('./bom.ts').ManifestDocument={m:{parts:[
     {occId:'u1',rel:['Mount:1','Generic:1','Screw:1']},
     {occId:'u2',rel:['Mount:1','Generic:1','Screw:2']},
     {occId:'u3',rel:['Mount:1','KitSub 9mm:1','Screw:3']},
@@ -671,7 +671,7 @@ test('a project sizes its own sheet and cut pieces from size expressions, and th
     {id:'size_b',label:'Size B',unit:'mm',min:100,max:500,step:10,default:200}
   ]});
   setConfiguration('treeCfg', {style:'A'}); setModel('MANIFEST', null); setAuthored('AUTHORED', emptyAuthored()); setModel('BUILD', null);
-  type Sheets=NonNullable<import('./bom.js').BomSizedRules['sheets']>;
+  type Sheets=NonNullable<import('./bom.ts').BomSizedRules['sheets']>;
   const bomWith=(sheets:Sheets,names:string[])=>({schemaVersion:2,data:[
     ...names.map((name,i)=>({name,category:'Parts',quantity:1,componentId:'cmp_plate'+String(i),geomId:'',kind:'part' as const})),
     {name:'Rod',category:'Parts',quantity:2,componentId:'cmp_rod',geomId:'',kind:'part' as const},

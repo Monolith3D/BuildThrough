@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { BuilderMaterial } from '../types/studio-three-userdata.js';
-import { openProject, partnerOf, type LoadedProject } from './build-projects.js';
-import { materialSigFromName } from './material-identity.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { LOOK_STATE } from './state.js';
-import { readableTransparentMaterial, syncTransparentEdges } from './transparent-material.js';
-import { geometryKeyOfEntry } from './util.js';
+import { openProject, partnerOf, type LoadedProject } from './build-projects.ts';
+import { materialSigFromName } from './material-identity.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { LOOK_STATE } from './state.ts';
+import { readableTransparentMaterial, syncTransparentEdges } from './transparent-material.ts';
+import { geometryKeyOfEntry } from './util.ts';
 
 export interface MaterialValues {
   color: number[];

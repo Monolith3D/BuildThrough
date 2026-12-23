@@ -1,7 +1,7 @@
-import { ST } from './state.js';
-import { SURFACES_STATE } from './state-surfaces.js';
-import { ISLAND_SELECTOR, syncIslandFrame } from './island-frame.js';
-import { syncIslandCorner } from './island-corner.js';
+import { ST } from './state.ts';
+import { SURFACES_STATE } from './state-surfaces.ts';
+import { ISLAND_SELECTOR, syncIslandFrame } from './island-frame.ts';
+import { syncIslandCorner } from './island-corner.ts';
 
 const SCENE_W = '--scene-area-w', SCENE_H = '--scene-area-h';
 const SCENE_RECT_PROPS = ['--scene-x', '--scene-y', '--scene-w', '--scene-h'] as const;

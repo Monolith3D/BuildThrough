@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILDER_DOCS_STATE, setBuilderDocs } from './state-builder-docs.js';
-import { setProject } from './state-project.js';
+import { BUILDER_DOCS_STATE, setBuilderDocs } from './state-builder-docs.ts';
+import { setProject } from './state-project.ts';
 import { datasetRow } from './state-doubles.support.ts';
-import { copyText, loadBuilderCopy } from './builder-copy.js';
-import { cfgDetail, cfgDetailId } from './config-detail.js';
-import { at, must } from './checked.js';
+import { copyText, loadBuilderCopy } from './builder-copy.ts';
+import { cfgDetail, cfgDetailId } from './config-detail.ts';
+import { at, must } from './checked.ts';
 
 test('copyText reads project copy',()=>{
   setBuilderDocs('BUILDER_COPY', {version:1,_rev:1,records:{}});
@@ -26,7 +26,7 @@ test('config detail',()=>{
     title:'Surface finish', intro:'Choose the visual finish.',
     body:'This prose comes from the project document.', note:'Labels remain generated.',
     option:'Ignored label'   // a field the record does not carry: the reader must ignore it
-  } as import('./builder-copy.js').BuilderCopyRecord;
+  } as import('./builder-copy.ts').BuilderCopyRecord;
   detail=must(cfgDetail('finish','matte',{field:'Finish',option:'Matte'}),'config detail');
   assert.equal(detail.field, 'Surface finish');
   assert.equal(detail.intro, 'Choose the visual finish.');

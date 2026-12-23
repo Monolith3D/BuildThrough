@@ -1,18 +1,18 @@
-import { ST } from './state.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { SURFACES_STATE } from './state-surfaces.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
-import { PROJECT_STATE } from './state-project.js';
-import { clearFaceHighlights } from './face-highlights.js';
-import { inBuild } from './in-build.js';
-import { claimOccurrenceSlot } from './instance.js';
-import { applySmartObjectsConfigureState } from './smart-objects.js';
-import { putBack } from './meshlib.js';
-import { meshOpacity } from './util.js';
-import { arrangeConfigure } from './build-scene.js';
-import { configureHides } from './configure-hidden.js';
-import { markSceneForeign } from './scene-epoch.js';
+import { ST } from './state.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { SURFACES_STATE } from './state-surfaces.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { clearFaceHighlights } from './face-highlights.ts';
+import { inBuild } from './in-build.ts';
+import { claimOccurrenceSlot } from './instance.ts';
+import { applySmartObjectsConfigureState } from './smart-objects.ts';
+import { putBack } from './meshlib.ts';
+import { meshOpacity } from './util.ts';
+import { arrangeConfigure } from './build-scene.ts';
+import { configureHides } from './configure-hidden.ts';
+import { markSceneForeign } from './scene-epoch.ts';
 
 export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) {
   markSceneForeign();

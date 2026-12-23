@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { loadBeltDescriptorData, registerBeltModel } from './belt-driver/index.js';
-import { pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor } from './belt-driver/path_belt_model.js';
-import { SmartBeltSolver } from './belt-driver/path_solver.js';
-import { must } from './checked.js';
+import { loadBeltDescriptorData, registerBeltModel } from './belt-driver/index.ts';
+import { pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor } from './belt-driver/path_belt_model.ts';
+import { SmartBeltSolver } from './belt-driver/path_solver.ts';
+import { must } from './checked.ts';
 import { thing } from './model.support.ts';
-import { smartObjectDriver } from './smart-objects.js';
+import { smartObjectDriver } from './smart-objects.ts';
 import { loadedProject } from './state-doubles.support.ts';
 
 const node = (id: string, centreMm: [number, number], radiusMm = 0, wrap?: 'cw' | 'ccw') => ({ id, centreMm, radiusMm, ...(wrap && { wrap }) });

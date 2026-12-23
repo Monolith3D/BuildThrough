@@ -1,4 +1,4 @@
-import type { Guide } from './guide.js';
+import type { Guide } from './guide.ts';
 
 export function readList(list: readonly number[]): number[] {
   const out: number[] = [];

@@ -1,7 +1,7 @@
-import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
-import { fetchData } from './data-transport.js';
-import type { DerivedKey, ProjectLink } from './dataset-schema.js';
-import { asRecord } from './doc-check.js';
+import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.ts';
+import { fetchData } from './data-transport.ts';
+import type { DerivedKey, ProjectLink } from './dataset-schema.ts';
+import { asRecord } from './doc-check.ts';
 
 const DOCUMENTS_DIR = 'variants/';
 type DatasetGenerator = typeof GENERATORS[number];

@@ -29,7 +29,7 @@ export function partPath(part: Dict): string[] {
   return segments.length > 1 ? segments.slice(1) : segments;
 }
 
-type Manifest = import('../core/bom.js').ManifestDocument;
+type Manifest = import('../core/bom.ts').ManifestDocument;
 type Matrix = import('../core/matrix-seed.ts').SeedMatrixDocument;
 const semantics: import('../core/matrix-seed.ts').MatrixSeedSemantics = {
   entries: value => objectKeys(value).flatMap(key => {

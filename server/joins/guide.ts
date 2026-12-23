@@ -1,5 +1,5 @@
 import { type GizmoFace, groundUp } from '../../core/gizmo-views.ts';
-import { narrationDuplicateTarget, narrationPatternId } from '../../core/narration-identity.js';
+import { narrationDuplicateTarget, narrationPatternId } from '../../core/narration-identity.ts';
 import { numAt } from '../checked.ts';
 import { singularName } from './copy.ts';
 import { fitExtent, screenShift, translatedFitDistance, viewBasis } from './framing.ts';

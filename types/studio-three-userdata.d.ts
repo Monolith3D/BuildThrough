@@ -88,7 +88,7 @@ export interface BuilderMeshUserData {
 /** Everything the builder stores on a material's `userData`. */
 export interface BuilderMaterialUserData {
   /** The values the material was loaded with. */
-  asLoaded?: import('../core/materials.js').MaterialValues | undefined;
+  asLoaded?: import('../core/materials.ts').MaterialValues | undefined;
   /** The entry of the material library an imported part names itself. */
   materialId?: string | undefined;
   /** The colour of the finish before any highlight tint. */

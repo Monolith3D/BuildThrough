@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { ST, type BuilderRegistryEntry } from './state.js';
-import { MODEL_STATE, setModel } from './state-model.js';
-import { indexOccurrenceSlots, occPosKey } from './instance.js';
-import { sani, occurrenceRegistryKey } from './util.js';
-import type { MeshLibrary } from './meshlib.js';
-import { effectiveMatrixMm, type MeshFrame } from './placement.js';
+import { ST, type BuilderRegistryEntry } from './state.ts';
+import { MODEL_STATE, setModel } from './state-model.ts';
+import { indexOccurrenceSlots, occPosKey } from './instance.ts';
+import { sani, occurrenceRegistryKey } from './util.ts';
+import type { MeshLibrary } from './meshlib.ts';
+import { effectiveMatrixMm, type MeshFrame } from './placement.ts';
 
 interface LoaderPart {
   narrationOnly?: boolean;

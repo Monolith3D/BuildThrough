@@ -6,8 +6,8 @@ import {
   magazineQueuePlan,
   magazineStagedOffsets,
   safeMagazineStagger,
-} from './magazine-motion.js';
-import { at } from './checked.js';
+} from './magazine-motion.ts';
+import { at } from './checked.ts';
 
 const eq=(actual: unknown,expected: unknown,message: string)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),message);
 
@@ -27,7 +27,7 @@ test('magazine stagger and feed',()=>{
 
 test('the queue plan and geometry-aware staging',()=>{
   const intervals=[{min:-1,max:1},{min:-2,max:2},{min:-0.5,max:0.5}];
-  const queueRow=(low: number,high: number,travel=[0,0,-30]): import('./magazine-motion.js').MagazineQueueRow=>({travel,boxes:[[[0,0,low],[1,1,high]]]});
+  const queueRow=(low: number,high: number,travel=[0,0,-30]): import('./magazine-motion.ts').MagazineQueueRow=>({travel,boxes:[[[0,0,low],[1,1,high]]]});
   eq(magazineQueuePlan([queueRow(28,34),{travel:[0,0,-30],boxes:[[[0,0,33],[1,1,35]],[[0,0,35],[1,1,37]]]}],6),
     [{min:-34,max:-28,offset:0},{min:-37,max:-33,offset:7}], 'whole group bounds define one shared offset');
   eq(magazineQueuePlan([queueRow(28,34),queueRow(35,37)],6)?.[1]?.offset,5,'absent members do not enlarge the queue');

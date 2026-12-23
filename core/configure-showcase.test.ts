@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { ST } from './state.js';
-import { setPlayer } from './state-player.js';
+import { ST } from './state.ts';
+import { setPlayer } from './state-player.ts';
 import {
   CONFIG_SHOWCASE_RADIANS_PER_MS,
   CONFIG_SHOWCASE_STORAGE_KEY,
   createConfigureShowcase,
   persistConfigureShowcaseEnabled,
   readConfigureShowcaseEnabled
-} from './configure-showcase.js';
+} from './configure-showcase.ts';
 
 function installCamera(){
   ST.camera=new THREE.PerspectiveCamera(35,1,0.1,8000);

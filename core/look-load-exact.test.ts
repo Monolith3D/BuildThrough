@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { normalizeLightSettings } = await import('./environment.js');
+const { normalizeLightSettings } = await import('./environment.ts');
 
 const eq = (actual: unknown, expected: unknown, msg: string) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 

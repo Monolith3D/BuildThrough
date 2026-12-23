@@ -7,15 +7,15 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 
 globalThis.location = { search: '', pathname: '/studio.html' } as unknown as Location;
-const { at } = await import('../core/checked.js');
+const { at } = await import('../core/checked.ts');
 const { guideOf, openTestGuide } = await import('../core/guide.support.ts');
-const { CURSOR_STATE, setCursor } = await import('../core/state-cursor.js');
-const { setModel } = await import('../core/state-model.js');
-const { PLAYER_STATE, setPlayer } = await import('../core/state-player.js');
-const { setSurfaces } = await import('../core/state-surfaces.js');
+const { CURSOR_STATE, setCursor } = await import('../core/state-cursor.ts');
+const { setModel } = await import('../core/state-model.ts');
+const { PLAYER_STATE, setPlayer } = await import('../core/state-player.ts');
+const { setSurfaces } = await import('../core/state-surfaces.ts');
 
 type Unit = { keys: string[]; win: [number, number] };
-type HighlightApi = Pick<typeof import('./app-highlight.js'), 'rebuildUnits' | 'updateMoveHighlight' | 'clearMoveHighlight'>;
+type HighlightApi = Pick<typeof import('./app-highlight.ts'), 'rebuildUnits' | 'updateMoveHighlight' | 'clearMoveHighlight'>;
 
 // Page 0 ends on a cable route and a clip, page 1 opens on the same route, page 2 starts on other parts,
 // and page 2 runs on into its follow-up 3 with the same panel. The panel is in no cart. Page 4 is another stage.

@@ -5,27 +5,27 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as u
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
-const { geometryArrived, setBuildState } = await import('./boot.js');
-const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
-const { buildSpecFromMatrix } = await import('./build-resolve.js');
-const { currentBuild, partnerOf, setPartners } = await import('./build-projects.js');
-const { fitSamples } = await import('./consumer-fit.js');
-const { setDimensionSurfaceGate } = await import('./dimensions.js');
-const { showPage } = await import('./page-player.js');
-const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
-const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.js');
-const { ST } = await import('./state.js');
-const { setSettings } = await import('./state-settings.js');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { setModel } = await import('./state-model.js');
-const { defCfg } = await import('./config-resolve.js');
+const { geometryArrived, setBuildState } = await import('./boot.ts');
+const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.ts');
+const { buildSpecFromMatrix } = await import('./build-resolve.ts');
+const { currentBuild, partnerOf, setPartners } = await import('./build-projects.ts');
+const { fitSamples } = await import('./consumer-fit.ts');
+const { setDimensionSurfaceGate } = await import('./dimensions.ts');
+const { showPage } = await import('./page-player.ts');
+const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.ts');
+const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.ts');
+const { ST } = await import('./state.ts');
+const { setSettings } = await import('./state-settings.ts');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.ts');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
+const { setModel } = await import('./state-model.ts');
+const { defCfg } = await import('./config-resolve.ts');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
-const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
-const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
+const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.ts');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.ts');
 const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
-const { must } = await import('./checked.js');
-import type { PairMatrix } from './pairs.js';
+const { must } = await import('./checked.ts');
+import type { PairMatrix } from './pairs.ts';
 import type { Side, World } from './build-scene.support.ts';
 
 test('a build looks the same whichever of its guides is open, at every size', () => {

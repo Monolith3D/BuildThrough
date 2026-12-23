@@ -4,24 +4,24 @@
 // Run from the repo root:  node builder/bom-details.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, must } from '../core/checked.js';
-import type { BomDocument, BomItem } from '../core/bom.js';
-import type { CatalogueRecord } from '../core/catalogue.js';
-import type { MatrixDocument } from '../core/build-resolve.js';
-import type { BuilderRegistryEntry } from '../core/state.js';
+import { at, must } from '../core/checked.ts';
+import type { BomDocument, BomItem } from '../core/bom.ts';
+import type { CatalogueRecord } from '../core/catalogue.ts';
+import type { MatrixDocument } from '../core/build-resolve.ts';
+import type { BuilderRegistryEntry } from '../core/state.ts';
 import type { DeepPartial } from '../core/state-doubles.support.ts';
 
 // core/util.ts reaches three through core/constants.ts: resolve it to the vendored module.
 
-const { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl }=await import('./bom-details.js');
-const { registerGeneratorPlugin }=await import('../core/project-plugins.js');
-const { setBuilderDocs }=await import('../core/state-builder-docs.js');
-const { setMatrix }=await import('../core/state-matrix.js');
-const { setConfiguration }=await import('../core/state-configuration.js');
-const { setModel }=await import('../core/state-model.js');
-const { setGuide }=await import('../core/state-guide.js');
+const { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl }=await import('./bom-details.ts');
+const { registerGeneratorPlugin }=await import('../core/project-plugins.ts');
+const { setBuilderDocs }=await import('../core/state-builder-docs.ts');
+const { setMatrix }=await import('../core/state-matrix.ts');
+const { setConfiguration }=await import('../core/state-configuration.ts');
+const { setModel }=await import('../core/state-model.ts');
+const { setGuide }=await import('../core/state-guide.ts');
 const { partial, registryEntries }=await import('../core/state-doubles.support.ts');
-const { parseCatalogue }=await import('../core/catalogue.js');
+const { parseCatalogue }=await import('../core/catalogue.ts');
 
 // A stepper bought whole, two of them, each a motor body and a shaft body sharing one unit. A screw row
 // of three units of one body each. A bracket the derived BOM folded from two CAD components.

@@ -1,6 +1,6 @@
-import { at, must } from '../checked.js';
-import { STEP_PREDEFINED_COLORS, enumOf, listOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf } from './step-parse.js';
-import type { StepArg } from './step-parse.js';
+import { at, must } from '../checked.ts';
+import { STEP_PREDEFINED_COLORS, enumOf, listOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf } from './step-parse.ts';
+import type { StepArg } from './step-parse.ts';
 
 export type Matrix16 = readonly number[];
 

@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { at } from './checked.js';
+import { at } from './checked.ts';
 import { builderAppSource } from '../builder/app-source.support.ts';
 
 globalThis.location = ({ search: '', pathname: '/builder.html' }) as unknown as Location;
 
-const { configurableAxisStates } = await import('./config-ui.js');
+const { configurableAxisStates } = await import('./config-ui.ts');
 
 const axes = [
   { id: 'finish', values: [{ code: 'matte' }, { code: 'satin' }, { code: 'gloss' }] },
@@ -36,9 +36,9 @@ test('forced single-choice fields stay visible and inapplicable fields hide', ()
 const source = readFileSync(new URL('./config-ui.ts', import.meta.url), 'utf8');
 const { installFakeDom, tabStrip } = await import('./config-ui-dom.support.ts');
 const dom = installFakeDom('cfgSel');
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { buildConfigPanel, renderConfigHead } = await import('./config-ui.js');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.ts');
+const { buildConfigPanel, renderConfigHead } = await import('./config-ui.ts');
 
 test('a page chosen before the first frame stays chosen, and the tabs keep one keyboard stop', () => {
   const pages = ['frame', 'doors', 'panels'].map(id => ({ id, label: id })), head = dom.head as unknown as Element;

@@ -1,4 +1,4 @@
-import { at } from './checked.js';
+import { at } from './checked.ts';
 
 export interface IntroductionChoice { id: string; label: string; fields: string[]; values: { code: string; label: string; parts: string[] }[] }
 export interface IntroductionPage {

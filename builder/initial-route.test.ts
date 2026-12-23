@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { readBuilderRoute, legacyAddressToHash } from '../core/builder-route.js';
-import { configurableMatrix } from '../core/dimensions.js';
-import { allLeases } from '../core/state-lease.js';
+import { readBuilderRoute, legacyAddressToHash } from '../core/builder-route.ts';
+import { configurableMatrix } from '../core/dimensions.ts';
+import { allLeases } from '../core/state-lease.ts';
 
 // Execute the shipped bootstrap function with its I/O boundaries controlled.
 // Importing app.js itself would also start WebGL and the live dataset loader.

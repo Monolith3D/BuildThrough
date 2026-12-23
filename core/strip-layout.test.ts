@@ -4,7 +4,7 @@
 // Run from the repo root:  node core/strip-layout.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stripLayout } from './primitives.js';
+import { stripLayout } from './primitives.ts';
 
 const nine = [92, 68, 76, 52, 88, 96, 84, 84, 150];   // nine choice cells' content at the label size (one-row cells add 28, wrapped cells 24)
 

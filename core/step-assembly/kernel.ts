@@ -3,7 +3,7 @@ export const KERNEL_BASE = 'https://cdn.jsdelivr.net/npm/replicad-opencascadejs@
 export const KERNEL_WASM = KERNEL_BASE + 'replicad_single.wasm', KERNEL_WASM_BYTES = 22980267;
 const KERNEL_CACHE = 'monolith-step-kernel-v1';
 
-import type { OpenCascade } from './occt-types.js';
+import type { OpenCascade } from './occt-types.ts';
 export type Oc = OpenCascade;
 export interface KernelTimings {
   fetchMs: number;

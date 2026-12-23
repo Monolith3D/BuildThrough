@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { ST, beginLookLoad, setLook } from './state.js';
-import { PROJECT_STATE } from './state-project.js';
-import { SETTINGS_STATE, setSettings } from './state-settings.js';
-import { at } from './checked.js';
-import { runtimeResourceURL } from './data-transport.js';
-import { invalidate } from './instance.js';
-import { errorMessage, fetchApiOrStaticDoc } from './doc-loader.js';
-import { checkRecordEntries, childPath, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord } from './doc-check.js';
-import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.js';
-import { dress, type MaterialValues } from './materials.js';
+import { ST, beginLookLoad, setLook } from './state.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { SETTINGS_STATE, setSettings } from './state-settings.ts';
+import { at } from './checked.ts';
+import { runtimeResourceURL } from './data-transport.ts';
+import { invalidate } from './instance.ts';
+import { errorMessage, fetchApiOrStaticDoc } from './doc-loader.ts';
+import { checkRecordEntries, childPath, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord } from './doc-check.ts';
+import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.ts';
+import { dress, type MaterialValues } from './materials.ts';
 import type { BuilderMaterial } from '../types/studio-three-userdata.js';
-import { leaseOf } from './state-lease.js';
+import { leaseOf } from './state-lease.ts';
 
 interface AppearanceLightSettings extends LightSettings {
   az?: number;

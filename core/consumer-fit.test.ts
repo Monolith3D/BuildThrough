@@ -4,16 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { PageView, Vec } from './guide.js';
+import type { PageView, Vec } from './guide.ts';
 import { at, model, open, pose } from './model.support.ts';
 
-const { effZoom } = await import('./camera-fit.js');
-const { fitStagePreview, focusFitSamples, forgetFits, pageFraming, renderTransition, returnToDefaultThen, startPreviewTransition } = await import('./consumer-fit.js');
-const { showPage } = await import('./page-player.js');
-const { ST } = await import('./state.js');
-const { setCursor } = await import('./state-cursor.js');
-const { MODEL_STATE } = await import('./state-model.js');
-const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
+const { effZoom } = await import('./camera-fit.ts');
+const { fitStagePreview, focusFitSamples, forgetFits, pageFraming, renderTransition, returnToDefaultThen, startPreviewTransition } = await import('./consumer-fit.ts');
+const { showPage } = await import('./page-player.ts');
+const { ST } = await import('./state.ts');
+const { setCursor } = await import('./state-cursor.ts');
+const { MODEL_STATE } = await import('./state-model.ts');
+const { PLAYER_STATE, setPlayer } = await import('./state-player.ts');
 
 const HOME: Vec = [0, 0, 0], view = (degrees = 0, more: Partial<PageView> = {}): PageView => ({ r: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), degrees * Math.PI / 180).toArray(), ...more });
 const across = (index: number): number[] => { const { min, max } = focusFitSamples(index).box; return [Math.round(min.x), Math.round(max.x)]; };

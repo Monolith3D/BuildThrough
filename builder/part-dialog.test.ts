@@ -2,9 +2,9 @@
 // Run from the repo root:  node builder/part-dialog.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CatalogueSnapshot } from '../core/catalogue.js';
+import type { CatalogueSnapshot } from '../core/catalogue.ts';
 
-const { catalogueToPaint }=await import('./bom-preview.js');
+const { catalogueToPaint }=await import('./bom-preview.ts');
 const snapshot=(revision:string):CatalogueSnapshot=>({revision} as unknown as CatalogueSnapshot);
 
 test('a dialog redraws with a catalogue it has not painted, whoever stored it first', () => {

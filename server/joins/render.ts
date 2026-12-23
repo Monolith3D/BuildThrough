@@ -298,7 +298,7 @@ async function served(project: Project, built: Compiled): Promise<{ r: Runtime; 
 }
 
 async function shoot(r: Runtime, hash: string, project: Project, join: string, sample: Sample, step: ReaderStep, built: Compiled, out: string, motion: boolean, tint = true): Promise<Json[]> {
-  const [shots, { stageSlug }] = await Promise.all([loadShotTools(), import('../../core/builder-route.js')]);
+  const [shots, { stageSlug }] = await Promise.all([loadShotTools(), import('../../core/builder-route.ts')]);
   const shown = displayedRow(built, step, sample.label);
   const job = {
     base: r.base, project: project.dataset, code: sample.code, stage: stageSlug(built.made.guide.stages.find(stage => stage.id === shown.stage)?.label ?? ''), steps: [1], stageId: shown.stage, stepKeys: [shown.key], out,

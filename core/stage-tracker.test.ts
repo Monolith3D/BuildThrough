@@ -3,15 +3,15 @@
 // list resets with the stage, and jumping to a step shows the list as of that step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at } from './checked.js';
-import type { Guide } from './guide.js';
-import type { TrackerRow } from './stage-tracker.js';
+import { at } from './checked.ts';
+import type { Guide } from './guide.ts';
+import type { TrackerRow } from './stage-tracker.ts';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
-const { pages } = await import('./state-guide.js');
-const { isTrackerCartKey, landingParts, namedParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFold, trackerIntroductions, trackerLegendCopies, trackerLegendRows, trackerOutermostOwners, trackerParts, trackerRowsSame, trackerTintAfter } = await import('./stage-tracker.js');
+const { pages } = await import('./state-guide.ts');
+const { isTrackerCartKey, landingParts, namedParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFold, trackerIntroductions, trackerLegendCopies, trackerLegendRows, trackerOutermostOwners, trackerParts, trackerRowsSame, trackerTintAfter } = await import('./stage-tracker.ts');
 
 // A stage shaped like Installing the mounts: T-nuts first, then the mount bodies, then the screws
 // that hold them, then more of the same T-nuts and screws on the other side.

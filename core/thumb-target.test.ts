@@ -5,17 +5,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { ThumbCaptureTarget } from './thumb-target.js';
-import { at } from './checked.js';
+import type { ThumbCaptureTarget } from './thumb-target.ts';
+import { at } from './checked.ts';
 
-const { createThumbCaptureTarget, contextMaxSamples, outputPassDefines, OUTPUT_PASS_FRAGMENT, THUMB_SAMPLES, THUMB_SUPERSAMPLE, THUMB_MSAA_SAMPLES }=await import('./thumb-target.js');
+const { createThumbCaptureTarget, contextMaxSamples, outputPassDefines, OUTPUT_PASS_FRAGMENT, THUMB_SAMPLES, THUMB_SUPERSAMPLE, THUMB_MSAA_SAMPLES }=await import('./thumb-target.ts');
 
 const W=800, H=450;
 // Capture targets made across the sections below, disposed together once the downscale has been checked.
 let supported: ThumbCaptureTarget, clamped: ThumbCaptureTarget, fallback: ThumbCaptureTarget, oneSample: ThumbCaptureTarget, probed: ThumbCaptureTarget, orderedTarget: ThumbCaptureTarget, throwing: ThumbCaptureTarget, superTarget: ThumbCaptureTarget;
 
 interface FakeRendererOptions { previous?: import('three').WebGLRenderTarget|null; contextThrows?: boolean; gl?: unknown; maxSamples?: number; renderThrows?: boolean; fill?: number }
-function fakeRenderer(options: FakeRendererOptions={}): import('./thumb-target.js').ThumbTargetRenderer & {calls: string[]}{
+function fakeRenderer(options: FakeRendererOptions={}): import('./thumb-target.ts').ThumbTargetRenderer & {calls: string[]}{
   const calls: string[]=[];
   const previous=options.previous===undefined?null:options.previous;
   return {

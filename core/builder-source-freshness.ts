@@ -1,5 +1,5 @@
-import { staticBundleId } from './data-transport.js';
-import { loadResponse } from './save-response.js';
+import { staticBundleId } from './data-transport.ts';
+import { loadResponse } from './save-response.ts';
 
 export interface SourceRevisions { project: number | null; sequence: number | null }
 interface RevisionDocument { sourceRevision?: unknown; rev?: unknown }

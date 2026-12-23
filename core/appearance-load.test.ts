@@ -6,16 +6,16 @@ import assert from 'node:assert/strict';
 
 globalThis.location = ({search:'', pathname:'/studio.html'}) as unknown as Location;
 
-const { ST } = await import('./state.js');
-const { LOOK_STATE, setLook } = await import('./state.js');
-const { PROJECT_STATE, setProject } = await import('./state-project.js');
-const { setModel } = await import('./state-model.js');
-const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');
+const { ST } = await import('./state.ts');
+const { LOOK_STATE, setLook } = await import('./state.ts');
+const { PROJECT_STATE, setProject } = await import('./state-project.ts');
+const { setModel } = await import('./state-model.ts');
+const { SETTINGS_STATE, setSettings } = await import('./state-settings.ts');
 const { datasetRow }=await import('./state-doubles.support.ts');
 const THREE = await import('three');
-const { applyMaterials, loadLook } = await import('./appearance.js');
-const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.js');
-const { must } = await import('./checked.js');
+const { applyMaterials, loadLook } = await import('./appearance.ts');
+const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.ts');
+const { must } = await import('./checked.ts');
 
 const eq=(actual: unknown, expected: unknown, msg: string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 

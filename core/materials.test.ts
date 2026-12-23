@@ -8,13 +8,13 @@ import type { MeshStandardMaterial } from 'three';
 import { model } from './model.support.ts';
 import { loadedProject } from './state-doubles.support.ts';
 
-const { setPartners } = await import('./build-projects.js');
-const { at, must } = await import('./checked.js');
-const { materialSigFromName } = await import('./material-identity.js');
-const { dress } = await import('./materials.js');
-const { setAuthored } = await import('./state-authored.js');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { setSettings } = await import('./state-settings.js');
+const { setPartners } = await import('./build-projects.ts');
+const { at, must } = await import('./checked.ts');
+const { materialSigFromName } = await import('./material-identity.ts');
+const { dress } = await import('./materials.ts');
+const { setAuthored } = await import('./state-authored.ts');
+const { MODEL_STATE, setModel } = await import('./state-model.ts');
+const { setSettings } = await import('./state-settings.ts');
 
 const finish = (name: string, more: import('three').MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ name, color: new THREE.Color(0.5, 0.25, 0.75), metalness: 0.1, roughness: 0.9, ...more });
 /** The library: every entry has a roughness of its own, so a part tells which one it wears. */

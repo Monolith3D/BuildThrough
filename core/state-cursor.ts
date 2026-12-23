@@ -1,4 +1,4 @@
-import { stateOwner } from './state.js';
+import { stateOwner } from './state.ts';
 
 interface CursorFields {
   cur: number;

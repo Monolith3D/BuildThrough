@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
-const { fetchRequiredJson, loadDataset }=await import('./boot.js');
-const { AUTHORED_STATE, setAuthored }=await import('./state-authored.js');
-const { setProject }=await import('./state-project.js');
+const { fetchRequiredJson, loadDataset }=await import('./boot.ts');
+const { AUTHORED_STATE, setAuthored }=await import('./state-authored.ts');
+const { setProject }=await import('./state-project.ts');
 const { datasetRow }=await import('./state-doubles.support.ts');
 
 // fetchRequiredJson now takes a DOCUMENT VALIDATOR - every reason to refuse
@@ -37,7 +37,7 @@ test('required JSON is returned, and a missing or invalid one fails visibly', as
 // the fallback. One that is present but malformed, or that fails for any other reason, is refused with
 // its own text, exactly as a required document is, instead of reading as "no faces" or "no belts".
 test('optional JSON falls back only when it is absent', async ()=>{
-  const { fetchOptionalJson }=await import('./boot.js');
+  const { fetchOptionalJson }=await import('./boot.ts');
   const fallback={format:'monolith-face-groups-v1',groups:{}};
   const faceValidator=(doc:unknown)=>typeof doc==='object'&&doc!==null&&'groups' in doc ? [] : ['must be a monolith-face-groups-v1 document with a groups object'];
   const refusal=async(run:()=>Promise<unknown>)=>{

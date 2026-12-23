@@ -1,7 +1,7 @@
 import { GIZMO_FACES, authoredGizmoView, type CameraDirection, type GizmoFace } from '../../core/gizmo-views.ts';
 import { GIZMO_VIEW_SYNTAX, normalizeCameraView } from './views.ts';
-import { isPhaseName, type PhaseName } from '../../core/primitives.js';
-import { contextGenerator, registeredContextGeneratorIds } from '../../core/project-plugins.js';
+import { isPhaseName, type PhaseName } from '../../core/primitives.ts';
+import { contextGenerator, registeredContextGeneratorIds } from '../../core/project-plugins.ts';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 

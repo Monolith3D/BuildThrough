@@ -1,7 +1,7 @@
-import { sani } from './util.js';
-import { ST } from './state.js';
-import { MODEL_STATE, setModel } from './state-model.js';
-import { occurrenceSlotIndex, type OccurrencePart } from './playback-ordering.js';
+import { sani } from './util.ts';
+import { ST } from './state.ts';
+import { MODEL_STATE, setModel } from './state-model.ts';
+import { occurrenceSlotIndex, type OccurrencePart } from './playback-ordering.ts';
 
 export const occPosKey = (part: OccurrencePart) => {
   if (part?.occId) return String(part.occId);

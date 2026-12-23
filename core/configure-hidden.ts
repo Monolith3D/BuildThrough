@@ -1,9 +1,9 @@
-import { matrixTabs } from './build-lanes.js';
-import { isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.js';
-import { BuildGuide, type Guide } from './guide.js';
-import { publishedParts } from './guide-lists.js';
-import type { BuilderRegistryEntry } from './state.js';
-import { occurrenceRegistryKey } from './util.js';
+import { matrixTabs } from './build-lanes.ts';
+import { isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.ts';
+import { BuildGuide, type Guide } from './guide.ts';
+import { publishedParts } from './guide-lists.ts';
+import type { BuilderRegistryEntry } from './state.ts';
+import { occurrenceRegistryKey } from './util.ts';
 
 export interface ConfigureHidden { outOfBuild: Set<string>; hidden: Set<string> }
 

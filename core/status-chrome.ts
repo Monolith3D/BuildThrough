@@ -1,4 +1,4 @@
-import { THEME } from './theme.js';
+import { THEME } from './theme.ts';
 
 interface ByteProgressView { text: string; fraction: number | null; label?: string }
 

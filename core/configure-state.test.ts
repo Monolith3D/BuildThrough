@@ -1,19 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 globalThis.location=({search:'?builder=1',pathname:'/builder.html'}) as unknown as Location;
 
 const THREE=await import('three');
-const { ST }=await import('./state.js');
-const { setConfiguration }=await import('./state-configuration.js');
-const { setSurfaces }=await import('./state-surfaces.js');
-const { setGuide }=await import('./state-guide.js');
-const { MODEL_STATE, setModel }=await import('./state-model.js');
-const { setProject }=await import('./state-project.js');
+const { ST }=await import('./state.ts');
+const { setConfiguration }=await import('./state-configuration.ts');
+const { setSurfaces }=await import('./state-surfaces.ts');
+const { setGuide }=await import('./state-guide.ts');
+const { MODEL_STATE, setModel }=await import('./state-model.ts');
+const { setProject }=await import('./state-project.ts');
 const { listGuide, partialBuild, registryEntries }=await import('./state-doubles.support.ts');
-const { applyCanonicalConfigureState }=await import('./configure-state.js');
-const { showJobs, showPage }=await import('./page-player.js');
+const { applyCanonicalConfigureState }=await import('./configure-state.ts');
+const { showJobs, showPage }=await import('./page-player.ts');
 
 function material(){
   return {userData:{baseOpacity:0.75},transparent:true,opacity:0.2,depthWrite:false};

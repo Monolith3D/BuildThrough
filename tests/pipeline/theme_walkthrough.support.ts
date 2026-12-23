@@ -9,7 +9,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { advanceAssemblyStep } from '../../scripts/builder-journey-navigation.ts';
-import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
+import { reconcileMatrixWithManifest } from '../../core/matrix-seed.ts';
 import { PROJECT_DOCUMENT } from '../../server/project_files.ts';
 import { guideOf } from '../../core/guide.support.ts';
 import { guideText } from '../../server/guide_file.ts';

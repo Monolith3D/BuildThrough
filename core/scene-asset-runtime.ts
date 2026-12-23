@@ -1,14 +1,14 @@
-import { must } from './checked.js';
+import { must } from './checked.ts';
 import * as THREE from 'three';
-import { MODEL_STATE } from './state-model.js';
-import { scenePlacementMatrix } from './project-plugins.js';
-import { openSceneAsset, partnerAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.js';
-import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence } from './scene-assets.js';
-import type { MeshLibrary } from './meshlib.js';
-import { buildMeshLib } from './meshlib.js';
-import { markSceneForeign } from './scene-epoch.js';
-import { invalidate } from './instance.js';
-import { sani } from './util.js';
+import { MODEL_STATE } from './state-model.ts';
+import { scenePlacementMatrix } from './project-plugins.ts';
+import { openSceneAsset, partnerAsset, sceneAssetDescriptors, sceneOccurrences } from './scene-assets.ts';
+import type { SceneAsset, SceneAssetDescriptor, SceneOccurrence } from './scene-assets.ts';
+import type { MeshLibrary } from './meshlib.ts';
+import { buildMeshLib } from './meshlib.ts';
+import { markSceneForeign } from './scene-epoch.ts';
+import { invalidate } from './instance.ts';
+import { sani } from './util.ts';
 interface LoadedSceneAsset {id:string;descriptor:SceneAssetDescriptor;asset:SceneAsset}
 type PartnerLoad=(project:string)=>Promise<{manifest:unknown;scene:THREE.Object3D}>;
 const noPartner:PartnerLoad=project=>Promise.reject(new Error(`this page cannot load parts of ${project}`));

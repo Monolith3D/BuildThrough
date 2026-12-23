@@ -1,11 +1,11 @@
-import { PLAYER_STATE } from '../core/state-player.js';
-import { CURSOR_STATE } from '../core/state-cursor.js';
-import { SURFACES_STATE } from '../core/state-surfaces.js';
-import { pages } from '../core/state-guide.js';
-import { setDrawerOpen } from '../core/primitives.js';
-import { $, readerSurfaces } from './app.js';
-import { trackerListEl } from './app-tracker.js';
-import { manualJobsActive } from './app-playback.js';
+import { PLAYER_STATE } from '../core/state-player.ts';
+import { CURSOR_STATE } from '../core/state-cursor.ts';
+import { SURFACES_STATE } from '../core/state-surfaces.ts';
+import { pages } from '../core/state-guide.ts';
+import { setDrawerOpen } from '../core/primitives.ts';
+import { $, readerSurfaces } from './app.ts';
+import { trackerListEl } from './app-tracker.ts';
+import { manualJobsActive } from './app-playback.ts';
 
 let _transportEndApplied: boolean | null = null, _transportStartApplied: boolean | null = null;
 let _stageEndApplied: boolean | null = null, _stageEndPending: boolean | null = null;

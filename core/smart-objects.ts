@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { allPartners, openProject, ownerOf, type LoadedProject, type Owner } from './build-projects.js';
-import { dress } from './materials.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
-import type { BuildGuide, DrawnThing } from './guide.js';
-import { narrates } from './smart-descriptor.js';
-import type { BuilderRegistryEntry } from './state.js';
-import { clamp, ease, meshOpacity, occurrenceRegistryKey } from './util.js';
+import { allPartners, openProject, ownerOf, type LoadedProject, type Owner } from './build-projects.ts';
+import { dress } from './materials.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
+import type { BuildGuide, DrawnThing } from './guide.ts';
+import { narrates } from './smart-descriptor.ts';
+import type { BuilderRegistryEntry } from './state.ts';
+import { clamp, ease, meshOpacity, occurrenceRegistryKey } from './util.ts';
 
 export interface SmartObjectInstance {
   meshes: THREE.Mesh[];

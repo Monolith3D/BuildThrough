@@ -4,7 +4,7 @@ import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel, contextAt } from '../../server/joins/resolve.ts';
-import { type ContextGeneratorPlugin, registerContextGenerator } from '../../core/project-plugins.js';
+import { type ContextGeneratorPlugin, registerContextGenerator } from '../../core/project-plugins.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { stepAdmission } from '../../server/joins/guide.ts';
 

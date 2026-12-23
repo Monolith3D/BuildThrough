@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setConfiguration } from './state-configuration.js';
-import { setMatrix } from './state-matrix.js';
-import { at } from './checked.js';
+import { setConfiguration } from './state-configuration.ts';
+import { setMatrix } from './state-matrix.ts';
+import { at } from './checked.ts';
 import {
   activeGuideQuestions,
   guideAnswerRoutes,
@@ -10,14 +10,14 @@ import {
   resolveGuideRecommendation,
   validateGuideRoute,
   visibleGuideAnswers
-} from './guide-router.js';
+} from './guide-router.ts';
 
 // TYPE GAP (not a fixture defect): `FormRecommendationModel.caseIds` says a
 // recommendation case has a stable id, but `RecommendationCase` declares no
 // `id`. The fixture carries one, so the type is widened here rather than the
 // evidence deleted.
-const recommendationCases: Array<import('./form.js').RecommendationCase & { id?: string; }>=[{id:'case-small',approved:true,answers:{'finish-choice':'quiet',scale:'small'},route:{tree:{finish:'matte',scale:'small'}},cardIds:['matched']}];
-const form: import('./form.js').FormDocument={
+const recommendationCases: Array<import('./form.ts').RecommendationCase & { id?: string; }>=[{id:'case-small',approved:true,answers:{'finish-choice':'quiet',scale:'small'},route:{tree:{finish:'matte',scale:'small'}},cardIds:['matched']}];
+const form: import('./form.ts').FormDocument={
   version:1,_rev:0,title:'',intro:'',
   answerPools:{finish:[
     {id:'quiet',label:'Low reflection',route:{tree:{finish:'matte'}}},
@@ -74,7 +74,7 @@ test('the mapping index', () => {
   assert.deepEqual(guideAnswerRoutes(form,{'finish-choice':'bright',scale:'large'}),[{finish:'gloss'}],
     'an answer hidden by its own condition contributes nothing until it is available');
 
-  const mapped: import('./form.js').FormDocument={
+  const mapped: import('./form.ts').FormDocument={
     version:1,_rev:0,title:'',intro:'',
     questions:[
       {id:'platform',answers:[{id:'alpha',route:{tree:{finish:'matte'}}},{id:'beta',route:{tree:{finish:'gloss'}}}]},
@@ -96,7 +96,7 @@ test('the mapping index', () => {
 
 // -- decks ------------------------------------------------------------------------------
 test('decks', () => {
-  const phased: import('./form.js').FormDocument={
+  const phased: import('./form.ts').FormDocument={
     version:1,_rev:0,title:'',intro:'',
     questions:[
       {id:'direction-a',answers:[{id:'x'},{id:'y'}]},

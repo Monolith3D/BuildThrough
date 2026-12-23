@@ -15,7 +15,7 @@ import path from 'node:path';
 import { mock, test } from 'node:test';
 import * as registry from '../../pipeline/dataset_registry.ts';
 import * as writer from '../../pipeline/dataset_registry_write.ts';
-import { validateDatasetRegistry } from '../../core/datasets.js';
+import { validateDatasetRegistry } from '../../core/datasets.ts';
 import * as descriptions from '../../pipeline/refresh_project_descriptions.ts';
 import { FileSystemError } from '../../server/errors.ts';
 import { replaceFile, resolvePath } from '../../server/files.ts';

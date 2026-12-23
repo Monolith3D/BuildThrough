@@ -1,11 +1,11 @@
 import type * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { ThumbnailCache } from './consumer-thumbs.js';
-import type { AppCommand, SaveStatus, UiMode } from './app-control.js';
-import type { BomDocument, BomItem, ManifestDocument } from './bom.js';
-import type { FaceGroupCatalog } from './face-highlights.js';
-import type { LookDocument } from './appearance.js';
-import { generation, type Lease } from './state-lease.js';
+import type { ThumbnailCache } from './consumer-thumbs.ts';
+import type { AppCommand, SaveStatus, UiMode } from './app-control.ts';
+import type { BomDocument, BomItem, ManifestDocument } from './bom.ts';
+import type { FaceGroupCatalog } from './face-highlights.ts';
+import type { LookDocument } from './appearance.ts';
+import { generation, type Lease } from './state-lease.ts';
 
 export type TimerId = ReturnType<typeof setTimeout>;
 export type BuilderFaceGroupCatalog = FaceGroupCatalog;
@@ -44,13 +44,13 @@ export interface BuilderGuideRecommendation {
 export interface BuilderRegistryEntry {
   meshes: THREE.Mesh[];
   shapes?: THREE.BufferGeometry[];
-  meshFrame?: import('./placement.js').MeshFrame;
+  meshFrame?: import('./placement.ts').MeshFrame;
   narrationOnly?: boolean;
   narrationSourceKeys?: string[];
   sceneAsset?: { descriptor: string };
   replacedBySmartObject?: boolean;
   generatedGroup?: string;
-  smartObject?: { record: import('./guide.js').DrawnThing; instance: import('./smart-objects.js').SmartObjectInstance };
+  smartObject?: { record: import('./guide.ts').DrawnThing; instance: import('./smart-objects.ts').SmartObjectInstance };
   name?: string;
   comp?: string | undefined;
   geomId?: string;

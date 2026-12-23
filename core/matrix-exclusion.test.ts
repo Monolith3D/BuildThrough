@@ -4,18 +4,18 @@
 // bindings (authored-empty, e.g. motorless mounts under AWD).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 // The Builder modules import 'three' by its bare name: Node resolves it to the Builder's own copy.
 
 // Deliberately partial: the module-load path touches only these.
 globalThis.window=((globalThis as unknown) as Window & typeof globalThis);
 globalThis.location=(({search:'',pathname:'/builder.html',origin:'http://localhost'} as unknown) as Location);
 
-const {setConfiguration}=await import('./state-configuration.js');
-const {MATRIX_STATE,setMatrix}=await import('./state-matrix.js');
-const {setModel}=await import('./state-model.js');
-const {rowSelected}=await import('./matrix-selection.js');
-const {partsLeftOut}=await import('./matrix-selection-domain.js');
+const {setConfiguration}=await import('./state-configuration.ts');
+const {MATRIX_STATE,setMatrix}=await import('./state-matrix.ts');
+const {setModel}=await import('./state-model.ts');
+const {rowSelected}=await import('./matrix-selection.ts');
+const {partsLeftOut}=await import('./matrix-selection-domain.ts');
 
 const AXES=[
   {id:'drive',values:[{code:'2'},{code:'A'}]},
@@ -48,11 +48,11 @@ assert.deepEqual([...partsLeftOut(MATRIX_STATE.MAT,cfg)],['np_a','np_b','ml_a'],
 // Resolve the real runtime dependencies through the same domain loader used
 // by the authoring interpreter. Missing dependencies are test failures.
 test('the build spec carries the exclusion',async()=>{
-  const {buildSpecFromMatrix}=await import('./build-resolve.js');
+  const {buildSpecFromMatrix}=await import('./build-resolve.ts');
   const spec=buildSpecFromMatrix(cfg);
   assert.ok(spec,'spec resolves');
   assert.deepEqual([...spec.out],['occ|np_a','occ|np_b','occ|ml_a']);
-  const {buildHas}=await import('./in-build.js');
+  const {buildHas}=await import('./in-build.ts');
   assert.equal(buildHas(spec,'occ|np_a'),false,'excluded key is out of build');
   assert.equal(buildHas(spec,'occ|ft_a'),true,'winner key is in build');
   assert.equal(buildHas(spec,'occ|neutral_unbound'),true,'a part no row names stays');

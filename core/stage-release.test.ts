@@ -5,8 +5,8 @@
 // Run: node core/stage-release.test.ts from the Builder root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
-import type { MatrixDocument } from './matrix-document.js';
+import { must } from './checked.ts';
+import type { MatrixDocument } from './matrix-document.ts';
 
 globalThis.location=({hostname:'build.example.org',search:'',pathname:'/builder'}) as unknown as Location;
 const store: Record<string,string>={};
@@ -17,19 +17,19 @@ globalThis.localStorage=({
 }) as unknown as Storage;
 globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({ok:false})})) as unknown as typeof globalThis.fetch;
 
-const { setSettings }=await import('./state-settings.js');
-const { MODEL_STATE, setModel }=await import('./state-model.js');
-const { guideOfPartner }=await import('./open-guide.js');
+const { setSettings }=await import('./state-settings.ts');
+const { MODEL_STATE, setModel }=await import('./state-model.ts');
+const { guideOfPartner }=await import('./open-guide.ts');
 const { loadedProject, partial, partialBuild, registryEntries }=await import('./state-doubles.support.ts');
 const { guideOf, openTestGuide }=await import('./guide.support.ts');
-const { normalizeBuilderSettingsDoc }=await import('./builder-settings.js');
-const { currentStageReleaseView, isStageReleased, partnerStageReleaseView, stageReleaseView, unreleasedParts }=await import('./stage-release.js');
-const { setMatrix } = await import('./state-matrix.js');
-const { setConfiguration } = await import('./state-configuration.js');
-const { setProject } = await import('./state-project.js');
-const { GUIDE_STATE } = await import('./state-guide.js');
-const { currentBuildId } = await import('./config-resolve.js');
-const { storeCovers, storedCoversOf } = await import('./consumer-thumbs.js');
+const { normalizeBuilderSettingsDoc }=await import('./builder-settings.ts');
+const { currentStageReleaseView, isStageReleased, partnerStageReleaseView, stageReleaseView, unreleasedParts }=await import('./stage-release.ts');
+const { setMatrix } = await import('./state-matrix.ts');
+const { setConfiguration } = await import('./state-configuration.ts');
+const { setProject } = await import('./state-project.ts');
+const { GUIDE_STATE } = await import('./state-guide.ts');
+const { currentBuildId } = await import('./config-resolve.ts');
+const { storeCovers, storedCoversOf } = await import('./consumer-thumbs.ts');
 
 test('the release switch reads real entries only', ()=>{
   const reloaded=normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null,

@@ -1,8 +1,8 @@
-import type { GizmoFace } from './gizmo-views.js';
-import { markList, readList } from './guide-lists.js';
-import type { ScrewThread } from './motion-progress.js';
-import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
-import { sizeTableAt, type SizeTable } from './size-recipe.js';
+import type { GizmoFace } from './gizmo-views.ts';
+import { markList, readList } from './guide-lists.ts';
+import type { ScrewThread } from './motion-progress.ts';
+import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.ts';
+import { sizeTableAt, type SizeTable } from './size-recipe.ts';
 
 export const GUIDE_FORMAT = 'buildthrough-guide-v1';
 

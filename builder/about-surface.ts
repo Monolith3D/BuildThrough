@@ -1,6 +1,6 @@
-import { runtimeResourceURL } from '../core/data-transport.js';
-import { escHTML as esc, externalLinkHTML } from '../core/primitives.js';
-import { projectFileLabel } from '../core/project-selector.js';
+import { runtimeResourceURL } from '../core/data-transport.ts';
+import { escHTML as esc, externalLinkHTML } from '../core/primitives.ts';
+import { projectFileLabel } from '../core/project-selector.ts';
 
 interface LicenceEntry {
   name: string;

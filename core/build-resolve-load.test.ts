@@ -6,15 +6,15 @@ import assert from 'node:assert/strict';
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 globalThis.localStorage=({getItem(){return null;},setItem(){},removeItem(){}}) as unknown as Storage;
 
-const { setConfiguration }=await import('./state-configuration.js');
-const { MATRIX_STATE, setMatrix }=await import('./state-matrix.js');
-const { MODEL_STATE, setModel }=await import('./state-model.js');
-const { PROJECT_STATE, setProject }=await import('./state-project.js');
-const { setBuilderDocs }=await import('./state-builder-docs.js');
+const { setConfiguration }=await import('./state-configuration.ts');
+const { MATRIX_STATE, setMatrix }=await import('./state-matrix.ts');
+const { MODEL_STATE, setModel }=await import('./state-model.ts');
+const { PROJECT_STATE, setProject }=await import('./state-project.ts');
+const { setBuilderDocs }=await import('./state-builder-docs.ts');
 const { datasetRow }=await import('./state-doubles.support.ts');
-const { buildSpecFromMatrix, loadMatrix }=await import('./build-resolve.js');
-const { seedMatrixFromManifest }=await import('./matrix-seed.js');
-const { must }=await import('./checked.js');
+const { buildSpecFromMatrix, loadMatrix }=await import('./build-resolve.ts');
+const { seedMatrixFromManifest }=await import('./matrix-seed.ts');
+const { must }=await import('./checked.ts');
 
 const manifest={
   'sample:1':{parts:[
@@ -28,7 +28,7 @@ function eq(actual:unknown, expected:unknown, msg:string){
 
 // A whole decision matrix. `drive` offers both codes because the option row answers with '2':
 // validateMatrixDocument refuses an option row naming a code its own field does not offer.
-function matrix(): import('./matrix-seed.js').SeedMatrixDocument{
+function matrix(): import('./matrix-seed.ts').SeedMatrixDocument{
   return {
     version:7,
     axes:[
@@ -184,7 +184,7 @@ test('a decision tree fetched for a project the page no longer holds installs no
 });
 
 test('validateMatrixDocument checks fromDimensions, snap and conditional dimension bounds', async () => {
-  const { validateMatrixDocument } = await import('./matrix-document.js');
+  const { validateMatrixDocument } = await import('./matrix-document.ts');
   const base = {
     version: 1,
     axes: [
@@ -222,7 +222,7 @@ test('validateMatrixDocument checks fromDimensions, snap and conditional dimensi
 });
 
 test('size keys follow choices through conditional bounds and keeps unstored size specs alive', async () => {
-  const { CONFIGURATION_STATE } = await import('./state-configuration.js');
+  const { CONFIGURATION_STATE } = await import('./state-configuration.ts');
   const originalFetch = globalThis.fetch;
   const doc = {
     version: 1,
@@ -247,7 +247,7 @@ test('size keys follow choices through conditional bounds and keeps unstored siz
     await loadMatrix();
     setConfiguration('cfgSize',{bx:320});
     CONFIGURATION_STATE.treeCfg.shape = 'Y';
-    const { normalizeCfg } = await import('./config-resolve.js');
+    const { normalizeCfg } = await import('./config-resolve.ts');
     normalizeCfg();
     assert.deepEqual(CONFIGURATION_STATE.cfgSize, { bx: 320 }, 'carried raw size is preserved across option toggles');
     assert.equal(CONFIGURATION_STATE.treeCfg.size, '300', 'active size key snaps into active conditional bounds');

@@ -1,4 +1,4 @@
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 export interface OccurrencePart {
   occId?: string;
   c?: number[] | undefined;

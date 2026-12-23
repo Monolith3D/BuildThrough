@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { EDGE_FADE_TOLERANCE_PX, edgeFadeBottom, edgeFadeTop } = await import('./edge-fade.js');
+const { EDGE_FADE_TOLERANCE_PX, edgeFadeBottom, edgeFadeTop } = await import('./edge-fade.ts');
 
 test('the island edge-fade gate',()=>{
   const edgeFadeState=(...at: [number,number,number])=>({top:edgeFadeTop(...at), bottom:edgeFadeBottom(...at)});

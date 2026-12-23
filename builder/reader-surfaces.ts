@@ -1,43 +1,43 @@
-import { setCrumbs as renderCrumbs, setPageIntro, wireActionTile as wireTile, htmlFragmentEl, escHTML, externalLinkHTML, type PhaseName } from '../core/primitives.js';
-import { PLAYER_STATE } from '../core/state-player.js';
-import { CURSOR_STATE } from '../core/state-cursor.js';
-import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.js';
-import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
-import { BUILDER_DOCS_STATE, beginIntroductionLoad, setBuilderDocs } from '../core/state-builder-docs.js';
-import { MATRIX_STATE } from '../core/state-matrix.js';
-import { GUIDE_STATE, pages } from '../core/state-guide.js';
-import type { BuildGuide } from '../core/guide.js';
-import { MODEL_STATE } from '../core/state-model.js';
-import { PROJECT_STATE, projectLease } from '../core/state-project.js';
-import { at } from '../core/checked.js';
-import { aggregateBom, allFileParts, generatedPackageFiles, type BomItem } from '../core/bom.js';
-import { buildSpecFromMatrix, type BuildSpec } from '../core/build-resolve.js';
-import { buildLabelShort, currentBuildId, normalizeCfg } from '../core/config-resolve.js';
-import { copyText } from '../core/builder-copy.js';
-import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress, restoreGuideProgress } from '../core/questionnaire.js';
-import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.js';
-import { resumeFrom } from '../core/store.js';
-import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, type BuilderRoute } from '../core/builder-route.js';
-import { DS_LABELS } from '../core/constants.js';
-import { DATASETS } from '../core/datasets.js';
-import { bundleLacksData, fetchData } from '../core/data-transport.js';
-import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
-import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
-import { currentStageReleaseView } from '../core/stage-release.js';
-import { configurableMatrix } from '../core/dimensions.js';
-import { matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
-import { choiceOf, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.js';
-import { mkFusedSeg } from '../core/config-ui.js';
-import { primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.js';
-import { sceneAssetCredits } from '../core/scene-asset-runtime.js';
-import { cfgCode, esc, prettyBuildId } from '../core/util.js';
-import { stepDownloadOffered } from '../core/step-assembly/client.js';
-import { leaveForProjects, safeProjectsHomeAddress } from '../core/projects-home.js';
-import type { FormAnswer, FormDocument, FormQuestion } from '../core/form.js';
-import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
-import type { IntroductionSurface, IntroductionSurfaceOptions } from './introduction-surface.js';
-import { runsOf, createStagesScreen } from './reader-stages.js';
-import { createDeliverablesScreen } from './reader-deliverables.js';
+import { setCrumbs as renderCrumbs, setPageIntro, wireActionTile as wireTile, htmlFragmentEl, escHTML, externalLinkHTML, type PhaseName } from '../core/primitives.ts';
+import { PLAYER_STATE } from '../core/state-player.ts';
+import { CURSOR_STATE } from '../core/state-cursor.ts';
+import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configuration.ts';
+import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.ts';
+import { BUILDER_DOCS_STATE, beginIntroductionLoad, setBuilderDocs } from '../core/state-builder-docs.ts';
+import { MATRIX_STATE } from '../core/state-matrix.ts';
+import { GUIDE_STATE, pages } from '../core/state-guide.ts';
+import type { BuildGuide } from '../core/guide.ts';
+import { MODEL_STATE } from '../core/state-model.ts';
+import { PROJECT_STATE, projectLease } from '../core/state-project.ts';
+import { at } from '../core/checked.ts';
+import { aggregateBom, allFileParts, generatedPackageFiles, type BomItem } from '../core/bom.ts';
+import { buildSpecFromMatrix, type BuildSpec } from '../core/build-resolve.ts';
+import { buildLabelShort, currentBuildId, normalizeCfg } from '../core/config-resolve.ts';
+import { copyText } from '../core/builder-copy.ts';
+import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress, restoreGuideProgress } from '../core/questionnaire.ts';
+import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.ts';
+import { resumeFrom } from '../core/store.ts';
+import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, type BuilderRoute } from '../core/builder-route.ts';
+import { DS_LABELS } from '../core/constants.ts';
+import { DATASETS } from '../core/datasets.ts';
+import { bundleLacksData, fetchData } from '../core/data-transport.ts';
+import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.ts';
+import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.ts';
+import { currentStageReleaseView } from '../core/stage-release.ts';
+import { configurableMatrix } from '../core/dimensions.ts';
+import { matrixAxes, type BuildMatrix } from '../core/build-lanes.ts';
+import { choiceOf, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.ts';
+import { mkFusedSeg } from '../core/config-ui.ts';
+import { primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.ts';
+import { sceneAssetCredits } from '../core/scene-asset-runtime.ts';
+import { cfgCode, esc, prettyBuildId } from '../core/util.ts';
+import { stepDownloadOffered } from '../core/step-assembly/client.ts';
+import { leaveForProjects, safeProjectsHomeAddress } from '../core/projects-home.ts';
+import type { FormAnswer, FormDocument, FormQuestion } from '../core/form.ts';
+import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.ts';
+import type { IntroductionSurface, IntroductionSurfaceOptions } from './introduction-surface.ts';
+import { runsOf, createStagesScreen } from './reader-stages.ts';
+import { createDeliverablesScreen } from './reader-deliverables.ts';
 
 export type RoutedView = 'builder' | 'guide' | 'intro' | 'config' | 'deliv' | 'about' | 'primer' | 'preview';
 export type ModeKeyResult = true | 'handled';
@@ -177,7 +177,7 @@ export interface ReaderContext {
   api: unknown;
 }
 
-type IntroductionModule = Pick<typeof import('./introduction-surface.js'), 'createIntroductionSurface'>;
+type IntroductionModule = Pick<typeof import('./introduction-surface.ts'), 'createIntroductionSurface'>;
 type MatrixSource = () => Promise<BuildMatrix | null | undefined>;
 export interface PrimerView { config: Readonly<Record<string, unknown>> | null; linkShown: (link: PrimerLink) => boolean }
 interface GuideAnswerState {
@@ -201,7 +201,7 @@ const curDepth = (): number => {
 };
 const routeView = (view: string | null): RoutedView | '' => view && ROUTED_VIEWS.has(view) ? view as RoutedView : '';
 
-export function createLazyIntroductionSurface(options: IntroductionSurfaceOptions, loadModule: () => Promise<IntroductionModule> = () => import('./introduction-surface.js')): IntroductionSurface & { load: () => Promise<void>; ready: () => boolean } {
+export function createLazyIntroductionSurface(options: IntroductionSurfaceOptions, loadModule: () => Promise<IntroductionModule> = () => import('./introduction-surface.ts')): IntroductionSurface & { load: () => Promise<void>; ready: () => boolean } {
   let surface: IntroductionSurface | null = null, pending: Promise<void> | null = null;
   return {
     ready: () => surface !== null,

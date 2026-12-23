@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const selector = await import('./project-selector.js');
-const { projectsHomeAddress } = await import('./projects-home.js');
-const { PHASE_SURFACES } = await import('./phase-surface-policy.js');
+const selector = await import('./project-selector.ts');
+const { projectsHomeAddress } = await import('./projects-home.ts');
+const { PHASE_SURFACES } = await import('./phase-surface-policy.ts');
 
 const ON = { phaseSurfaces: { 'alpha-one': { 'builder.project-selector': true }, alpha: { 'builder.configure-sizing': true } } };
 
@@ -37,9 +37,9 @@ test('without the selector the shared pages name the project alone and leave for
 });
 
 test('a combined build shows its count title on screen and names every project in its downloads', async () => {
-  const about = await import('../builder/about-surface.js');
-  const { PROJECT_STATE, setProject } = await import('./state-project.js');
-  const { buildDownloadStem } = await import('./step-assembly/client.js');
+  const about = await import('../builder/about-surface.ts');
+  const { PROJECT_STATE, setProject } = await import('./state-project.ts');
+  const { buildDownloadStem } = await import('./step-assembly/client.ts');
   const held = ['Motion for Fixed', 'Frame', 'Doors'];
   const project = PROJECT_STATE.projKey;
   selector.installProjectSelectorHooks({
@@ -64,7 +64,7 @@ test('a combined build shows its count title on screen and names every project i
 });
 
 test('a site that names a project order shows those projects first, in that order, and the rest as listed', async () => {
-  const { orderedItems } = await import('../builder/project-picker.js');
+  const { orderedItems } = await import('../builder/project-picker.ts');
   const item = (id: string, project?: string) => ({ id, label: id, note: '', cover: '', ...(project ? { project } : {}) });
   const items = [item('frame'), item('panels'), item('beta', 'beta'), item('alpha', 'alpha'), item('gamma', 'gamma')];
   const ids = (order: unknown) => orderedItems(items, order).map(entry => entry.id);

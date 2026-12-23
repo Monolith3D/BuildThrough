@@ -19,7 +19,7 @@ import { accessorData, accessorValues, readGlbBytes } from './quantize_glb.ts';
 import { meshVolumeMm3 } from '../core/profile-sweep.ts';
 import { pathSegments, type BrepSignature } from './project_manifest.ts';
 import * as sx from './step_structure_extract.ts';
-import type { TopoDS_Face, TopoDS_Shape } from '../core/step-assembly/occt-types.js';
+import type { TopoDS_Face, TopoDS_Shape } from '../core/step-assembly/occt-types.ts';
 import { progress, type Oc } from './step_kernel.ts';
 import { edgeToleranceMm, missesChord } from './step_mesh_probe.ts';
 

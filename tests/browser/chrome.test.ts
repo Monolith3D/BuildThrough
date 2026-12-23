@@ -63,8 +63,8 @@ test('dialog tab order contains panel, heading and boundary focus, then restores
     await page.locator('#opener').focus();
     await page.evaluate(async () => {
       const chromePath = '/core/chrome.js', controlPath = '/core/app-control.js';
-      const chrome = await import(chromePath) as typeof import('../../core/chrome.js');
-      const control = await import(controlPath) as typeof import('../../core/app-control.js');
+      const chrome = await import(chromePath) as typeof import('../../core/chrome.ts');
+      const control = await import(controlPath) as typeof import('../../core/app-control.ts');
       document.addEventListener('keydown', control.handleModeKey);
       const shell = chrome.dialogShell(
         '<h2 id="heading" tabindex="-1">Keyboard test</h2><button id="first">First</button>'
@@ -104,7 +104,7 @@ test('dialog tab order contains panel, heading and boundary focus, then restores
 
     await page.evaluate(async () => {
       const modulePath = '/core/chrome.js';
-      const chrome = await import(modulePath) as typeof import('../../core/chrome.js');
+      const chrome = await import(modulePath) as typeof import('../../core/chrome.ts');
       chrome.dialogShell('<h2>Nothing to tab to</h2>').show();
     });
     await settledDialog(page);

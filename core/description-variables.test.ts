@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 
 globalThis.location=(({search:'',pathname:'/builder.html'} as unknown) as Location);
 
-const { setModel }=await import('./state-model.js');
-const { setCursor }=await import('./state-cursor.js');
-const { indexOccurrenceSlots }=await import('./instance.js');
-const { resolveDescription }=await import('./description-variables.js');
+const { setModel }=await import('./state-model.ts');
+const { setCursor }=await import('./state-cursor.ts');
+const { indexOccurrenceSlots }=await import('./instance.ts');
+const { resolveDescription }=await import('./description-variables.ts');
 const { registryEntries }=await import('./state-doubles.support.ts');
 const { guideOf, openTestGuide }=await import('./guide.support.ts');
 

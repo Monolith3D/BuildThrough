@@ -1,10 +1,10 @@
-import { MATRIX_STATE } from '../../state-matrix.js';
-import type { MatrixConfig } from '../../matrix-selection.js';
-import type { MatrixRow } from '../../matrix-selection-domain.js';
-import { IDENTITY } from '../assembler.js';
-import type { AssemblyInput, StepSource } from '../assembler.js';
-import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowsInBuild, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
-import type { CadRecipe, HiddenPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
+import { MATRIX_STATE } from '../../state-matrix.ts';
+import type { MatrixConfig } from '../../matrix-selection.ts';
+import type { MatrixRow } from '../../matrix-selection-domain.ts';
+import { IDENTITY } from '../assembler.ts';
+import type { AssemblyInput, StepSource } from '../assembler.ts';
+import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowsInBuild, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.ts';
+import type { CadRecipe, HiddenPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.ts';
 
 export interface StationFilesOptions extends StepAdapterOptionsBase {
   name: string;

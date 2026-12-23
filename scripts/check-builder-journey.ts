@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type BrowserContext, type BrowserServer, type Page } from 'playwright';
 import JSZipModule from '../assets/vendor/jszip-3.10.1.mjs';
-import { readBuilderRoute } from '../core/builder-route.js';
+import { readBuilderRoute } from '../core/builder-route.ts';
 import * as builderDataAssets from '../pipeline/builder_data_assets.ts';
 import * as builderRuntimeAssets from '../pipeline/builder_runtime_assets.ts';
 import { BUILDER_FILES } from '../server/project_files.ts';

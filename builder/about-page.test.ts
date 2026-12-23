@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { at, must } from '../core/checked.js';
+import { at, must } from '../core/checked.ts';
 import { threePackageFile } from '../pipeline/three_package.ts';
 
 const read=(path:string)=>readFileSync(new URL(path,import.meta.url),'utf8');
 const shell=read('./shell.ts');
-const about=await import('./about-surface.js');
+const about=await import('./about-surface.ts');
 
 // ── the page: Download's cards, the BOM's groups ──
 test("the page: Download's cards, the BOM's groups", () => {
@@ -133,8 +133,8 @@ test('without a project the version card names the Builder alone', ()=>{
 
 test('the project root opens About in place and closes it again', async ()=>{
   installRootDocument();
-  const { THEME }=await import('../core/theme.js');
-  const { renderProjectPicker }=await import('./project-picker.js');
+  const { THEME }=await import('../core/theme.ts');
+  const { renderProjectPicker }=await import('./project-picker.ts');
   renderProjectPicker([]);
   const press=(key:string)=>keydown.forEach(fn=>fn({key, preventDefault(){}, stopPropagation(){}} as unknown as KeyboardEvent));
   const open=async()=>{

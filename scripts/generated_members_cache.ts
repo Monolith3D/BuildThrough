@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BufferAttribute, InterleavedBufferAttribute, Material } from 'three';
-import type { SectionProfile } from '../core/profile-sweep.js';
+import type { SectionProfile } from '../core/profile-sweep.ts';
 import { parseMemberSpecs } from '../core/generated-member-specs.ts';
 import { f32At, numAt } from '../server/checked.ts';
 import { datasetRow } from '../server/dataset_documents.ts';
@@ -81,7 +81,7 @@ export async function memberCacheBytes(project: string): Promise<{ bytes: Uint8A
   stubBuilderLocation();
   const row = registryRow(project);
   const [{ GLTFLoader }, { buildMeshLib }, { memberProfileIds, memberLibraryKey, overlayGeneratedMembers }, { profileFilePath }] = await Promise.all([
-    import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.js'), import('../core/generated-members.js'), import('../core/profile-sweep.js'),
+    import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.ts'), import('../core/generated-members.ts'), import('../core/profile-sweep.ts'),
   ]);
   const specsFile = projectFile(BUILDER_ROOT, project, row, 'members');
   const specs = fs.existsSync(specsFile) ? parseMemberSpecs(JSON.parse(fs.readFileSync(specsFile, 'utf8'))) : [];

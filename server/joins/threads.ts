@@ -1,4 +1,4 @@
-import { type ScrewThread } from '../../core/motion-progress.js';
+import { type ScrewThread } from '../../core/motion-progress.ts';
 import { libraryHoles, libraryRevolved, screwInHole, type Library, type Revolved } from './faces.ts';
 import type { Project, Seat } from './project.ts';
 import { threadPartners } from './util.ts';

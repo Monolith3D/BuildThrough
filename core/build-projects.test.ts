@@ -5,24 +5,24 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as u
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
-const { ST } = await import('./state.js');
-const { setModel, MODEL_STATE } = await import('./state-model.js');
-const { setMatrix } = await import('./state-matrix.js');
-const { setProject } = await import('./state-project.js');
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { chosenParts, combinedMatrix, currentBuild, drawnParts, ownerOf, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
-const { loadPartners } = await import('./boot.js');
-const { setPairs } = await import('./project-selector.js');
-const { registerSceneGenerator } = await import('./project-plugins.js');
-const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
-const { DATASETS } = await import('./datasets.js');
-const { PROJECTS } = await import('./projects.js');
+const { ST } = await import('./state.ts');
+const { setModel, MODEL_STATE } = await import('./state-model.ts');
+const { setMatrix } = await import('./state-matrix.ts');
+const { setProject } = await import('./state-project.ts');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
+const { chosenParts, combinedMatrix, currentBuild, drawnParts, ownerOf, partnerOf, setPartners, stageBuild } = await import('./build-projects.ts');
+const { loadPartners } = await import('./boot.ts');
+const { setPairs } = await import('./project-selector.ts');
+const { registerSceneGenerator } = await import('./project-plugins.ts');
+const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.ts');
+const { DATASETS } = await import('./datasets.ts');
+const { PROJECTS } = await import('./projects.ts');
 const { guideOf } = await import('./guide.support.ts');
-const { setGuide } = await import('./state-guide.js');
+const { setGuide } = await import('./state-guide.ts');
 const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
-const { must } = await import('./checked.js');
-import type { MatrixDocument } from './matrix-document.js';
-import type { PairMatrix } from './pairs.js';
+const { must } = await import('./checked.ts');
+import type { MatrixDocument } from './matrix-document.ts';
+import type { PairMatrix } from './pairs.ts';
 
 const tree = (axis: string, codes: string[], occurrences: string[] = [], more: Partial<MatrixDocument> = {}): MatrixDocument => ({
   version: 1, sections: [{ id: 'all', label: 'All' }], axes: [{ id: axis, label: axis, values: codes.map(code => ({ code, label: code })) }],

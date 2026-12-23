@@ -3,13 +3,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILDER_DOCS_STATE, setBuilderDocs } from './state-builder-docs.js';
-import { setMatrix } from './state-matrix.js';
-import type { MATRIX_STATE } from './state-matrix.js';
-import { setProject } from './state-project.js';
+import { BUILDER_DOCS_STATE, setBuilderDocs } from './state-builder-docs.ts';
+import { setMatrix } from './state-matrix.ts';
+import type { MATRIX_STATE } from './state-matrix.ts';
+import { setProject } from './state-project.ts';
 import { datasetRow } from './state-doubles.support.ts';
-import { activeForm, formDefaultTreeRoute, loadForm } from './form.js';
-import { at, must } from './checked.js';
+import { activeForm, formDefaultTreeRoute, loadForm } from './form.ts';
+import { at, must } from './checked.ts';
 
 const eq=(actual: unknown, expected: unknown, msg: string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 

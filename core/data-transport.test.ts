@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { bundleLacksData, staticBundleId, dataResourceURL, runtimeResourceURL, fetchData } from './data-transport.js';
-import { isLocalReview, localPathsShown } from './deploy-flags.js';
-import { at, must } from './checked.js';
+import { bundleLacksData, staticBundleId, dataResourceURL, runtimeResourceURL, fetchData } from './data-transport.ts';
+import { isLocalReview, localPathsShown } from './deploy-flags.ts';
+import { at, must } from './checked.ts';
 
 test('static transport, cache identity, byte integrity and sealed runtime URLs', async () => {
   // Static transport and live authoring separation.
@@ -28,18 +28,18 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
 
   // Actual loaders must choose direct data reads and preserve validation.
   globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
-  const { ST }=await import('./state.js');
-  const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('./state-builder-docs.js');
-  const { setProject }=await import('./state-project.js');
-  const { SETTINGS_STATE }=await import('./state-settings.js');
+  const { ST }=await import('./state.ts');
+  const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('./state-builder-docs.ts');
+  const { setProject }=await import('./state-project.ts');
+  const { SETTINGS_STATE }=await import('./state-settings.ts');
   const { datasetRow, listGuide }=await import('./state-doubles.support.ts');
-  const { loadBuilderSettings }=await import('./builder-settings.js');
-  const { loadBuilderProject }=await import('./builder-project.js');
-  const { loadBuilderCopy }=await import('./builder-copy.js');
-  const { loadForm }=await import('./form.js');
-  const { fetchGuide }=await import('./guide-load.js');
-  const { fetchProjectPayload }=await import('./project-payload.js');
-  const { isPhaseSurfaceAvailable }=await import('./phase-surfaces.js');
+  const { loadBuilderSettings }=await import('./builder-settings.ts');
+  const { loadBuilderProject }=await import('./builder-project.ts');
+  const { loadBuilderCopy }=await import('./builder-copy.ts');
+  const { loadForm }=await import('./form.ts');
+  const { fetchGuide }=await import('./guide-load.ts');
+  const { fetchProjectPayload }=await import('./project-payload.ts');
+  const { isPhaseSurfaceAvailable }=await import('./phase-surfaces.ts');
   setProject('DS', datasetRow({seq:'sample',project:'sample'}));
   const project={version:1,sourceRevision:5,geometryRoles:{},geometryMeta:{},geometryAppearances:{},phases:{}};
   const guide=listGuide({});
@@ -82,8 +82,8 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
     return {ok:false};
   }) as unknown as typeof fetch);
 
-  const { loadLook }=await import('./appearance.js');
-  const { DEFAULT_LIGHT_SETTINGS }=await import('./environment.js');
+  const { loadLook }=await import('./appearance.ts');
+  const { DEFAULT_LIGHT_SETTINGS }=await import('./environment.ts');
   ST.renderer={toneMappingExposure:1} as unknown as typeof ST.renderer;
   ST.L={...DEFAULT_LIGHT_SETTINGS} as typeof ST.L;
   globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
@@ -140,8 +140,8 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   globalThis.document=(Object.assign(mappedDocument({[bomPath]:hash,[namesPath]:hash}),{
     body:{classList:{contains:()=>false}},querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}
   })) as unknown as Document;
-  const {createReaderSurfaces}=await import('../builder/reader-surfaces.js');
-  const {loadPartNames,partNamesDocument}=await import('./part-names.js');
+  const {createReaderSurfaces}=await import('../builder/reader-surfaces.ts');
+  const {loadPartNames,partNamesDocument}=await import('./part-names.ts');
   const reader=createReaderSurfaces({$:()=>null,enterSurface(){},exitSurface(){},historyEnabled:false});
   setProject('DS', datasetRow({seq:'sample',derivedPaths:{bom:bomPath}}));setBuilderDocs('_deliv', null);setBuilderDocs('_delivFailures', {});
   const requests: {url:string;options:RequestInit}[]=[];const names={version:1,names:{Part:'Readable part'}};
@@ -184,12 +184,12 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   assert.equal(runtimeResourceURL('//example.com/assets/environment.hdr'),'//example.com/assets/environment.hdr');
   assert.equal(runtimeResourceURL('variants/projects/sample/shared.'+hash+'.glb'),'variants/projects/sample/shared.'+hash+'.glb');
   assert.equal(dataResourceURL(file),file.slice(0,-5)+'.'+hash+'.json');
-  const {fetchBuilderVersion,licenceRowHTML}=await import('../builder/about-surface.js');
+  const {fetchBuilderVersion,licenceRowHTML}=await import('../builder/about-surface.ts');
   await fetchBuilderVersion((async (url: string)=>{
     assert.equal(url,'./_runtime/'+runtimeId+'/builder-version.json');return {ok:true,json:async()=>({version:'held release'})};
   }) as unknown as typeof fetch);
   assert.match(licenceRowHTML({name:'Sample',licence:'MIT',what:'',source:'',text:'assets/package/checklist.js'}),new RegExp('_runtime/'+runtimeId));
-  const {thumbnailUrl}=await import('./project-thumbnail-sidecar.js');
+  const {thumbnailUrl}=await import('./project-thumbnail-sidecar.ts');
   assert.ok(thumbnailUrl('variants/projects/sample/',7).startsWith('./_runtime/'+runtimeId+'/variants/projects/sample/thumbnail.jpg?'));
   // Site pictures sealed with the site's data are asked for under their content address, beside the runtime's files.
   const picture='variants/projects/other/thumbnail.jpg', other='b'.repeat(64);

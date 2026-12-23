@@ -1,7 +1,7 @@
-import type { BuildConfig } from './build-lanes.js';
-import type { GuideAnswers } from './form.js';
-import type { BuilderGuideRecommendation } from './state.js';
-import { stateOwner } from './state.js';
+import type { BuildConfig } from './build-lanes.ts';
+import type { GuideAnswers } from './form.ts';
+import type { BuilderGuideRecommendation } from './state.ts';
+import { stateOwner } from './state.ts';
 
 interface ConfigurationFields {
   guideAnswers: GuideAnswers;

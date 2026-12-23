@@ -1,9 +1,9 @@
-import { DATASETS } from '../core/datasets.js';
-import { activePairs, evaluateSelection } from '../core/pairs.js';
-import { PROJECTS, firstProjectKey } from '../core/projects.js';
-import { isProjectEnabled } from '../core/project-availability.js';
-import { pairs } from '../core/project-selector.js';
-import { routeProjects, type BuilderRoute } from '../core/builder-route.js';
+import { DATASETS } from '../core/datasets.ts';
+import { activePairs, evaluateSelection } from '../core/pairs.ts';
+import { PROJECTS, firstProjectKey } from '../core/projects.ts';
+import { isProjectEnabled } from '../core/project-availability.ts';
+import { pairs } from '../core/project-selector.ts';
+import { routeProjects, type BuilderRoute } from '../core/builder-route.ts';
 
 export function admittedProject(route: BuilderRoute): string {
   const project = route.project || (route.code ? firstProjectKey() : '');

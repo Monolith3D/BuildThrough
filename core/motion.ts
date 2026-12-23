@@ -1,8 +1,8 @@
-import { occurrenceSlotRepresentative } from './instance.js';
-import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.js';
-import { ease, screwProgress, screwRunMs } from './motion-progress.js';
-import { magazineQueuePlan, safeMagazineStagger } from './magazine-motion.js';
-import { playbackParticipantLeaders, playbackParticipantSlots, playbackSpatialOrder, type OrderingBox } from './playback-ordering.js';
+import { occurrenceSlotRepresentative } from './instance.ts';
+import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.ts';
+import { ease, screwProgress, screwRunMs } from './motion-progress.ts';
+import { magazineQueuePlan, safeMagazineStagger } from './magazine-motion.ts';
+import { playbackParticipantLeaders, playbackParticipantSlots, playbackSpatialOrder, type OrderingBox } from './playback-ordering.ts';
 
 export const REACHED = 0.999;
 export type BoxOf = (part: string, at: PartState) => OrderingBox | null;

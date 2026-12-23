@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { chromium } from 'playwright';
-import { builderShellHTML } from './shell.js';
+import { builderShellHTML } from './shell.ts';
 
 const root = new URL('../', import.meta.url);
 const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css',

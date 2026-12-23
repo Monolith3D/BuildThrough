@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   M5_STOCK_LENGTHS_MM, SLOT_ENGAGEMENT_MM, screwLengthOf, slotEngagementMm, slotM5Bhcs, slotScrewLengthMm, slotScrewNeedMm, slotScrewProblems
-} from './slot-fastener.js';
+} from './slot-fastener.ts';
 
 test('the engagement is 5 mm and 12 mm is ordinary stock', () => {
   assert.equal(SLOT_ENGAGEMENT_MM, 5);

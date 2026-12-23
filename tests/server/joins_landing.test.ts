@@ -354,7 +354,7 @@ test('landing R4: the copies stay out of sight until a later join takes them, th
   // The Builder draws every copy.
   (globalThis as { location?: unknown }).location ??= { search: '', pathname: '/builder.html' };
   const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
-  const { syncCopies } = await import('../../core/copies.js');
+  const { syncCopies } = await import('../../core/copies.ts');
   bootHeadlessBuilder('enclosure', { guide: must(opened[0], 'a build')[1].guide, projectDir: FIXTURE_BASE });
   assert.deepEqual(syncCopies(), []);
 });

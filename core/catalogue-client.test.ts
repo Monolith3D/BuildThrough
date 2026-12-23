@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCatalogueClient } from './catalogue-client.js';
+import { createCatalogueClient } from './catalogue-client.ts';
 const snapshot = { schema: 1, revision: 'one', publishedAt: '2026-10-11T00:00:00Z', records: [], bindings: [] };
 test('catalogue client revalidates independently and retains last-good on 304, corrupt updates and offline', async () => {
   const responses = [new Response(JSON.stringify(snapshot), { headers: { ETag: '"one"' } }), new Response(null, { status: 304 }), new Response('{"private":true}'), new Response(null, { status: 503 })];
@@ -21,8 +21,8 @@ test('valid persisted cache works offline; corrupt cache never blocks BOM', asyn
 });
 
 test('a cached binding for a former name still finds the component offline', async () => {
-  const { installProjectLinks } = await import('./project-links.js');
-  const { catalogueDetail } = await import('./catalogue.js');
+  const { installProjectLinks } = await import('./project-links.ts');
+  const { catalogueDetail } = await import('./catalogue.ts');
   installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['sample'] }]);
   try {
     const doc = { ...snapshot, records: [{ id: 'item', kind: 'part', name: 'Bolt', offers: [], githubSources: [], resources: [], images: [] }],

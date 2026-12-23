@@ -1,12 +1,12 @@
-import { AUTHORED_STATE } from './state-authored.js';
-import { currentProjectKey } from './state-project.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { asRecord, isRecord } from './doc-check.js';
-import { isLocalReview, localPathsShown } from './deploy-flags.js';
-import { isPhaseName } from './primitives.js';
-import { setDimensionSurfaceGate } from './dimensions.js';
-import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.js';
-export { PHASE_SURFACES, phaseSurfaceDefaultEnabled } from './phase-surface-policy.js';
+import { AUTHORED_STATE } from './state-authored.ts';
+import { currentProjectKey } from './state-project.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { asRecord, isRecord } from './doc-check.ts';
+import { isLocalReview, localPathsShown } from './deploy-flags.ts';
+import { isPhaseName } from './primitives.ts';
+import { setDimensionSurfaceGate } from './dimensions.ts';
+import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.ts';
+export { PHASE_SURFACES, phaseSurfaceDefaultEnabled } from './phase-surface-policy.ts';
 
 export interface PhaseDocument { surfaces: Record<string, string | null>; narration: Record<string, { intro?: string }> }
 interface PhaseAuthored { phases?: PhaseDocument }

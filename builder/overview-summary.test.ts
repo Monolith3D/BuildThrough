@@ -6,8 +6,8 @@ import {
   deliverablesFacts,
   deliverablesMeta,
   selectOverviewChoiceRows
-} from './reader-stages.js';
-import { at } from '../core/checked.js';
+} from './reader-stages.ts';
+import { at } from '../core/checked.ts';
 
 test('build choice rows', () => {
   const rows=buildChoiceRows([

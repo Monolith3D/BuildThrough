@@ -1,5 +1,5 @@
-import { compileKernel, instantiateKernel, type CompiledKernel } from './kernel.js';
-import { assembleStep, type AssemblyInput } from './assembler.js';
+import { compileKernel, instantiateKernel, type CompiledKernel } from './kernel.ts';
+import { assembleStep, type AssemblyInput } from './assembler.ts';
 
 interface AssembleMessage { type: 'assemble'; id: number; input: AssemblyInput }
 let compiled: Promise<CompiledKernel> | null = null;

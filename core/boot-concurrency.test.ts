@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 // The entry point the evaluated boot script hands back (core/boot.ts), typed by what this test
 // passes it: a stand-in loader and stand-in hooks.

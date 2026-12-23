@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { OperationError } from '../server/errors.ts';
-import type { Message_ProgressRange, OpenCascade, TDF_Label, TopLoc_Location, TopoDS_Shape } from '../core/step-assembly/occt-types.js';
+import type { Message_ProgressRange, OpenCascade, TDF_Label, TopLoc_Location, TopoDS_Shape } from '../core/step-assembly/occt-types.ts';
 
 export type Oc = OpenCascade;
 const BUILDER = path.resolve(import.meta.dirname, '..');

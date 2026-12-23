@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 
 globalThis.location=({search:'', pathname:'/builder.html'}) as unknown as Location;
 
-const { CONFIGURATION_STATE, setConfiguration }=await import('./state-configuration.js');
-const { setMatrix }=await import('./state-matrix.js');
-const { configCode, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey }=await import('./build-lanes.js');
-const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText }=await import('./dimensions.js');
-const { cfgCode }=await import('./util.js');
-const { applyCfgCode, cfgCodeHonoured }=await import('./config-resolve.js');
-const { combineMatrices }=await import('./pairs.js');
-const { at, must }=await import('./checked.js');
+const { CONFIGURATION_STATE, setConfiguration }=await import('./state-configuration.ts');
+const { setMatrix }=await import('./state-matrix.ts');
+const { configCode, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey }=await import('./build-lanes.ts');
+const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText }=await import('./dimensions.ts');
+const { cfgCode }=await import('./util.ts');
+const { applyCfgCode, cfgCodeHonoured }=await import('./config-resolve.ts');
+const { combineMatrices }=await import('./pairs.ts');
+const { at, must }=await import('./checked.ts');
 
 // Two fields and four numeric dimensions. The letters are the part people have
 // saved and shared, so every assertion below checks that they do not move.
@@ -117,7 +117,7 @@ test('round trip, and a code that predates the numbers', () => {
 // loosening of it, and a code that carries one still reads back as one code
 // with the stage and step after it.
 test('the address grammar keeps the tail with the code', async () => {
-  const { formatBuilderHash, isConfigCode, parseBuilderHash }=await import('./builder-route.js');
+  const { formatBuilderHash, isConfigCode, parseBuilderHash }=await import('./builder-route.ts');
   assert.equal(isConfigCode('A-B1-2-9-0-C-D-E1-E1-Y-Y'), true);
   assert.equal(isConfigCode('A-B1-2-9-0-C-D-E1-E1-Y-Y-350-350-250-0'), true, 'a code that carries numbers is still a code');
   const route=must(parseBuilderHash('#example/A-B1-2-9-0-C-D-E1-E1-Y-Y-350-350-250-0/stage-alpha/3'),'the parsed route');

@@ -1,5 +1,5 @@
-import { at, must } from './checked.js';
-import { THEME, type Theme } from './theme.js';
+import { at, must } from './checked.ts';
+import { THEME, type Theme } from './theme.ts';
 
 type AttributeMap = Record<string, string | number | boolean | null | undefined>;
 

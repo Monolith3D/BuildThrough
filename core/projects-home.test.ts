@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { builderLane, leaveForProjects, projectsHomeAddress, projectsListedHere } = await import('./projects-home.js');
-const { setSettings } = await import('./state-settings.js');
+const { builderLane, leaveForProjects, projectsHomeAddress, projectsListedHere } = await import('./projects-home.ts');
+const { setSettings } = await import('./state-settings.ts');
 
 const DEV = 'https://preview.example/#projects';
 const MAIN = 'https://example.org/#projects';

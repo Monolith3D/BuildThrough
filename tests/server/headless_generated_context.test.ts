@@ -8,10 +8,10 @@ globalThis.location = { search: '', pathname: '/builder.html' } as Location;
 const { ensureNodePluginsLoaded } = await import('../../server/plugin_runtime.ts');
 await ensureNodePluginsLoaded();
 const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
-const { registerContextGenerator } = await import('../../core/project-plugins.js');
+const { registerContextGenerator } = await import('../../core/project-plugins.ts');
 const { guideOf } = await import('../../core/guide.support.ts');
-const { pages } = await import('../../core/state-guide.js');
-const { MODEL_STATE } = await import('../../core/state-model.js');
+const { pages } = await import('../../core/state-guide.ts');
+const { MODEL_STATE } = await import('../../core/state-model.ts');
 const { headlessProject } = await import('./headless_project.support.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'headless-generated-context-')), manifest = headlessProject(root);

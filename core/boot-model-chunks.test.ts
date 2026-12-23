@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 globalThis.location=({search:'?builder=1',pathname:'/builder.html'}) as unknown as Location;
-const { loadMeshLibrary, loadProjectModel, projectModelLoader }=await import('./boot.js');
+const { loadMeshLibrary, loadProjectModel, projectModelLoader }=await import('./boot.ts');
 
 interface Asset { scene:import('three').Object3D }
 /** Bytes served by path, as the static host would, with every request recorded. */

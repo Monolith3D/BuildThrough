@@ -1,8 +1,8 @@
-import { descriptorFields } from '../../core/smart-descriptor.js';
+import { descriptorFields } from '../../core/smart-descriptor.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.js';
+import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.ts';
 import { sourceFile } from '../project_files.ts';
 import type { Project, Sample } from './project.ts';
 import { registryRow, rowFolder } from './project.ts';

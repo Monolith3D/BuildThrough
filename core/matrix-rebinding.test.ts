@@ -13,9 +13,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileMatrixWithManifest, stableMatrixId } from './matrix-seed.js';
-import type { MatrixDocument } from './matrix-document.js';
-import { at, must } from './checked.js';
+import { reconcileMatrixWithManifest, stableMatrixId } from './matrix-seed.ts';
+import type { MatrixDocument } from './matrix-document.ts';
+import { at, must } from './checked.ts';
 
 const part = (container: string, name: string, occId: string) => ({
   comp: name, occId,
