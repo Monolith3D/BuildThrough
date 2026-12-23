@@ -13,7 +13,6 @@ const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const {
   RECIPE_LINK,
   applyRecipeOverlay,
-  configureHidden,
   fetchRowRecipes,
   isCadRecipe,
   isRecipeVersionOverlay,
@@ -28,6 +27,8 @@ const { IDENTITY } = await import('./step-assembly/assembler.js');
 const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.js');
 const { stationFilesAdapter, stationFilesStepManifest } = await import('./step-assembly/adapters/station-files.js');
 const { matrixBuildConfigs } = await import('./build-lanes.js');
+const { currentBuild, guideOf } = await import('./build-projects.js');
+const { hiddenParts } = await import('./configure-hidden.js');
 
 const translationMatrix = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 const sourceUrl = (url: string): string | null => stepSourceUrl(url, false, null);
@@ -340,6 +341,7 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
   setProject('projKey', 'duct-pack');
   setModel('registry', new Map());
 
+  const hiddenIn = (config: Record<string, string>) => { const build = currentBuild(config); return hiddenParts(build, { ...guideOf(build), guide }, addonParts); };
   assert.equal(linksStepFiles(recipeMatrix), true, 'recipe-only addon matrix links CAD files');
 
   const allowed = matrixBuildConfigs(legacyMatrix) as Record<string, string>[];
@@ -373,10 +375,10 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
     recipes.set(link, recipe);
 
     const legacy = stationFilesStepManifest({
-      config, matrix: legacyMatrix, parts: addonParts, guide, sourceUrl, name: 'Duct Pack',
+      config, hidden: hiddenIn(config), matrix: legacyMatrix, parts: addonParts, guide, sourceUrl, name: 'Duct Pack',
     });
     const recManifest = stationFilesStepManifest({
-      config, matrix: recipeMatrix, parts: addonParts, guide, sourceUrl, name: 'Duct Pack', recipes,
+      config, hidden: hiddenIn(config), matrix: recipeMatrix, parts: addonParts, guide, sourceUrl, name: 'Duct Pack', recipes,
     });
 
     assert.deepEqual(recManifest.missing, legacy.missing, `${code}: missing matches legacy (empty)`);
@@ -403,6 +405,7 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
       label: 'Duct Pack',
       config,
       build: null,
+      hidden: hiddenIn(config),
       matrix: recipeMatrix,
       parts: addonParts,
       guide,
@@ -421,10 +424,10 @@ test('stationFilesStepManifest and stationFilesAdapter support recipes across co
     assert.equal(adapterOut.input.sources.length, 2);
   }
 
-  const { hidden } = configureHidden({ size: '1', mount: 'P' }, guide, addonParts.map(p => p.occId), recipeMatrix);
-  assert.ok(hidden.size > 0);
+  const hidden = hiddenIn({ size: '1', mount: 'P' });
+  assert.ok(hidden.hidden.size > 0);
   const broken = stationFilesStepManifest({
-    config: { size: '1', mount: 'P' }, matrix: recipeMatrix, parts: addonParts, guide, sourceUrl,
+    config: { size: '1', mount: 'P' }, hidden, matrix: recipeMatrix, parts: addonParts, guide, sourceUrl,
     name: 'Duct Pack', recipes: new Map(),
   });
   assert.deepEqual(broken.input.sources, []);
@@ -555,7 +558,7 @@ test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains'
 
   const versionedResult = await stationFilesAdapter.manifest({
     project: 'addon', base: 'variants/projects/addon/', label: 'Addon',
-    config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
+    config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] }, hidden: { hidden: new Set(), outOfBuild: new Set() },
     matrix: recipeMatrix,
     parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
     smartObjects: null, recipeVersion: '1.6-dev',
@@ -567,7 +570,7 @@ test('stationFilesAdapter wires recipeOverlays and recipeVersion extends chains'
 
   const directOverlayResult = await stationFilesAdapter.manifest({
     project: 'addon', base: 'variants/projects/addon/', label: 'Addon',
-    config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] },
+    config: { size: '1' }, build: { config: { size: '1' }, rows: ['row-a'] }, hidden: { hidden: new Set(), outOfBuild: new Set() },
     matrix: recipeMatrix,
     parts: [{ occId: 'occ-a', comp: 'X_endstop_body', path: 'Main:1+X_endstop_body:1', m: [...IDENTITY] }],
     smartObjects: null, recipeOverlays: [v15Public, v16Dev],

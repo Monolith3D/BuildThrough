@@ -51,6 +51,7 @@ export interface BuilderGuideRecommendation {
 export interface BuilderFreshnessGuard { check: () => Promise<boolean>; dispose: () => void }
 export interface BuilderRegistryEntry {
   meshes: THREE.Mesh[];
+  shapes?: THREE.BufferGeometry[];
   meshFrame?: import('./placement.js').MeshFrame;
   narrationOnly?: boolean;
   narrationSourceKeys?: string[];

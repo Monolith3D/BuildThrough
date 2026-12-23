@@ -9,10 +9,9 @@ import { must } from './checked.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { baselineRevision, restoreGuideBaseline } from './configure-sizing.js';
 import { publishedParts } from './guide-load.js';
-import { memberRevision, partnerMesh, showStageMembers, stageContext, syncStageMembers, type StageContext } from './members.js';
+import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
-import { applyBuildVisibility } from './in-build.js';
 import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
 import { initSpin } from './meshlib.js';
 import { followsLegs, matters, placeAt, planPage, runMs, turns, type PagePlan, type PartPlan } from './motion.js';
@@ -44,9 +43,9 @@ interface Row {
   smart?: SmartObjectRuntimeRow;
   driven?: boolean;
 }
-interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: StageContext; rows: Row[]; moving: Row[] }
+interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
-const sceneRevision = (): string => [copiesRevision(), memberRevision(), GUIDE_STATE.guideRev, baselineRevision()].join('|');
+const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, baselineRevision()].join('|');
 const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3 }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
 
 function boxOf(part: string, { at }: PartState): OrderingBox | null {
@@ -79,13 +78,13 @@ export const spanOf = (page: BuildPage | null | undefined): number => page ? pla
 export function readyForPages(): void {
   restoreGuideBaseline();
   syncCopies();
-  syncStageMembers();
+  arrangePages();
 }
-function contextOf(page: BuildPage): StageContext {
+function contextOf(page: BuildPage): PageContext {
   const { guide } = page.guide, seen = new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)));
-  return stageContext(key => seen.has(key));
+  return pageContext(key => seen.has(key));
 }
-export const showPageMembers = (index: number): void => { const page = pages()[index]; if (page) showStageMembers(contextOf(page)); };
+export const showPagePartners = (index: number): void => { const page = pages()[index]; if (page) showPartners(contextOf(page)); };
 
 const scenes = new WeakMap<BuildPage, Scene>();
 let shown: Scene | null = null, shownFit: boolean | null = null, shownEpoch = -1, meshes: { registry: typeof MODEL_STATE.registry; revision: string; list: THREE.Mesh[] } | null = null;
@@ -122,9 +121,7 @@ function sceneOf(page: BuildPage): Scene {
 function allMeshes(): THREE.Mesh[] {
   const revision = sceneRevision();
   if (meshes?.registry !== MODEL_STATE.registry || meshes.revision !== revision) {
-    const list: THREE.Mesh[] = [];
-    MODEL_STATE.registry.forEach(entry => { for (const mesh of entry.meshes) if (!partnerMesh(mesh)) list.push(mesh); });
-    meshes = { registry: MODEL_STATE.registry, revision, list };
+    meshes = { registry: MODEL_STATE.registry, revision, list: [...MODEL_STATE.registry.values()].flatMap(entry => entry.meshes) };
   }
   return meshes.list;
 }
@@ -192,25 +189,20 @@ function lay(scene: Scene): void {
   if (shown && (shown.registry !== scene.registry || shown.revision !== scene.revision || shownEpoch !== sceneEpoch())) shown = null;
   for (const mesh of shown ? shown.rows.map(row => row.mesh) : allMeshes()) mesh.visible = false;
   for (const { mesh } of scene.rows) { mesh.visible = true; meshOpacity(mesh, 1); }
-  showStageMembers(scene.context);
+  showPartners(scene.context);
   shown = scene;
   shownFit = !!ST.fitPass;
   shownEpoch = sceneEpoch();
 }
 
 export function showPage(index: number, progress: number): Scene | undefined {
-  if (SURFACES_STATE.configOn || SURFACES_STATE.introScene) {
+  const { configOn, introScene } = SURFACES_STATE, page = configOn || introScene ? undefined : pages()[index];
+  if (!page) {
     shown = null;
-    if (SURFACES_STATE.configOn) applyCanonicalConfigureState();
+    if (configOn || !introScene) applyCanonicalConfigureState();
     return undefined;
   }
   readyForPages();
-  const page = pages()[index];
-  if (!page) {
-    shown = null;
-    applyBuildVisibility();
-    return undefined;
-  }
   const scene = sceneOf(page), enters = !ST.fitPass && scene.plan.entrance, frame: Frame = { page, tt: clamp(progress, 0, 1) * scene.plan.span, slideBy: enters ? slideDistance() : 0 };
   const fresh = shown !== scene || shownEpoch !== sceneEpoch() || shownFit !== !!ST.fitPass;
   if (fresh) lay(scene);
@@ -220,9 +212,9 @@ export function showPage(index: number, progress: number): Scene | undefined {
 
 export function showJobs(index: number, jobs: readonly PlayJob[] | null | undefined): void {
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
-  readyForPages();
   const page = pages()[index];
   if (!page || !jobs?.length) return;
+  readyForPages();
   const scene = sceneOf(page), slideBy = !ST.fitPass && scene.plan.entrance ? slideDistance() : 0, own = new Map<Row, number>();
   for (const job of jobs) {
     if (job.step != null && job.step !== index) continue;

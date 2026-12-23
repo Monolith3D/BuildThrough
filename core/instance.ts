@@ -1,6 +1,6 @@
 import { sani } from './util.js';
-import { ST, type BuilderRegistryEntry } from './state.js';
-import { MODEL_STATE, modelSlotTarget } from './state-model.js';
+import { ST } from './state.js';
+import { MODEL_STATE, setModel } from './state-model.js';
 import { occurrenceSlotIndex, type OccurrencePart } from './playback-ordering.js';
 
 export const occPosKey = (part: OccurrencePart) => {
@@ -10,11 +10,10 @@ export const occPosKey = (part: OccurrencePart) => {
   return sani(part?.comp || part?.componentId || part?.geomId || 'part') + '@' + c.map(v => Math.round((v || 0) * 10)).join(',') + '@' + rot;
 };
 
-export function indexOccurrenceSlots(registry: Map<string, BuilderRegistryEntry> = MODEL_STATE.registry, into: { OCCURRENCE_SLOTS: Map<string, readonly string[]>; OCCURRENCE_SLOT_REP: Map<string, string> } = modelSlotTarget()) {
-  const index = occurrenceSlotIndex(registry || new Map());
-  into.OCCURRENCE_SLOTS = index.slots;
-  into.OCCURRENCE_SLOT_REP = index.representatives;
-  return into.OCCURRENCE_SLOTS;
+export function indexOccurrenceSlots() {
+  const { slots, representatives } = occurrenceSlotIndex(MODEL_STATE.registry);
+  setModel('OCCURRENCE_SLOTS', slots);
+  setModel('OCCURRENCE_SLOT_REP', representatives);
 }
 
 export const occurrenceSlotRepresentative = (key: string) => MODEL_STATE.OCCURRENCE_SLOT_REP?.get(key) || key;

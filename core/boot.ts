@@ -1,11 +1,21 @@
 import { bundleLacksData, fetchData, runtimeResourceURL } from './data-transport.js';
 import { readResponseBytes } from './download-progress.js';
-import { loadPartNames } from './part-names.js';
-import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
+import { loadPartNames, readPartNames } from './part-names.js';
+import { ST } from './state.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { PROJECT_STATE, projectLease } from './state-project.js';
-import { memberConfig } from './pairs.js';
+import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
+import { readBuildCode } from './pairs.js';
+import { pairs } from './project-selector.js';
+import { readBuilderRoute, routeProjects } from './builder-route.js';
+import { fetchBuilderProject } from './builder-project.js';
+import { fetchGuide } from './guide-load.js';
+import { applySizeKeys, effectiveDimensionValues } from './dimensions.js';
+import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
+import { reconcileMatrixWithManifest } from './matrix-seed.js';
+import { readSizeDocumentsFor } from './size-documents.js';
+import { currentBuild, generatorContext, setPartners, type LoadedProject } from './build-projects.js';
+import { partsInEveryVariant } from './matrix-selection-domain.js';
+import { occurrenceRegistryKey } from './util.js';
 import './edge-fade.js';
 import { APPEARANCE_DOCUMENT_LABEL, appearanceMap, applyMaterials, loadLook, setupLight, validateAppearanceDocument, type AppearanceDocument } from './appearance.js';
 import { documentRefusal } from './doc-check.js';
@@ -15,7 +25,6 @@ import { syncParametricScene } from './parametric-scene.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
-import { playbackSlot, memberSlot, setSlots, slots, type MemberSlot } from './member-slots.js';
 import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
 import { PROJECTS } from './projects.js';
 import { collectMaterials, joinOrCollectMaterials, leaveMaterialBuckets } from './materials.js';
@@ -24,9 +33,9 @@ import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
 import { refreshedBuild, type BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
-import { MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type ManifestDocument } from './bom.js';
+import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
-import { loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
+import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
 setSmartObjectMaterialHooks({ join: joinOrCollectMaterials, leave: leaveMaterialBuckets });
@@ -42,9 +51,6 @@ interface BootHooks {
   loadGuide: () => Promise<void>;
 }
 type DocumentValidator = (document: unknown) => string[];
-
-let syncMembersHook: (() => void) | null = null;
-export const registerMembers = (sync: (() => void) | null) => { syncMembersHook = sync; };
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));
 const hasBeltDescriptor = (doc: unknown) => objectDoc(doc) && objectDoc(doc.descriptors) && Object.values(doc.descriptors).some(entry => objectDoc(entry) && entry.kind === 'belt');
@@ -85,8 +91,9 @@ function sharedMeshLibrary(loader: BootLoader, ds: { lib: string; libParts?: rea
   known.catch(() => { sharedLibraries.delete(ds.lib); });
   return known;
 }
+const rowOf = (project: string): DatasetRow | undefined => DATASETS[PROJECTS[project]?.sets[0] || ''];
 async function partnerModel(loader: BootLoader, project: string) {
-  const ds = DATASETS[PROJECTS[project]?.sets[0] || ''];
+  const ds = rowOf(project);
   if (!ds?.lib) throw new Error('This guide needs parts of ' + project + ', which this site does not include.');
   const [manifest, { scene }] = await Promise.all([fetchRequiredJson<unknown>(ds.manifest, 'Partner manifest'), sharedMeshLibrary(loader, ds)]);
   return { manifest, scene };
@@ -97,26 +104,22 @@ export function loadProjectModel(loader: BootLoader, ds: { modelChunks?: Readonl
 }
 export const projectModelLoader = (loader: BootLoader, ds: { modelChunks?: Readonly<Record<string, readonly string[]>> }): BootLoader => ({ loadAsync: path => loadProjectModel(loader, ds, path) });
 
-function syncGenerator(generator: SceneGeneratorPlugin): boolean {
-  const owner = slots().find(s => s.ds !== PROJECT_STATE.DS && s.cells.length && generator.applies(s.ds));
-  if (!owner) return generator.sync().registryChanged;
-  const savedCells = MODEL_STATE.cells, savedCfg = CONFIGURATION_STATE.treeCfg;
-  const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(m => m.id === owner.id);
-  setModel('cells', owner.cells);
-  if (c && member && savedCfg) setConfiguration('treeCfg', { ...savedCfg, ...memberConfig(c, member, savedCfg) });
-  try { return generator.sync().registryChanged; }
-  finally { setModel('cells', savedCells); if (savedCfg !== CONFIGURATION_STATE.treeCfg) setConfiguration('treeCfg', savedCfg); }
+function syncGenerators(phase: SceneGeneratorPlugin['phase']): boolean {
+  const build = currentBuild(), registries = build.projects.map(project => project.registry);
+  let changed = false;
+  for (const generator of sceneGenerators(phase)) for (const project of build.projects) {
+    const { ds, role, guide, cell, registry } = project;
+    if (cell && generator.applies(ds) && generator.sync({ ...generatorContext(build, project), guide: role === 'guide' ? guide : null, cell, registry, registries }).registryChanged) changed = true;
+  }
+  return changed;
 }
 
 export function setBuildState(spec: BuildSpec | null | undefined): void {
   setModel('BUILD', spec || null);
-  let changed = false;
-  for (const generator of sceneGenerators('before-contributors')) if (syncGenerator(generator)) changed = true;
+  const drawn = syncGenerators('before-contributors');
   syncParametricScene();
   syncSceneAssetSeats(spec?.config || {});
-  syncMembersHook?.();
-  for (const generator of sceneGenerators('after-contributors')) if (syncGenerator(generator)) changed = true;
-  if (changed && MODEL_STATE.BUILD) setModel('BUILD', refreshedBuild(MODEL_STATE.BUILD));
+  if ((syncGenerators('after-contributors') || drawn) && MODEL_STATE.BUILD) setModel('BUILD', refreshedBuild(MODEL_STATE.BUILD));
   openGuideOfBuild();
 }
 
@@ -199,18 +202,11 @@ async function overlayProjectMembers(library: MeshLibrary, project?: string, bas
   } catch (error) { console.error('[members] generated members could not be drawn', error); }
 }
 
-function projectDocumentRequests(ds: DatasetRow, manifestPath: string) {
-  return [
-    fetchRequiredJson<ManifestDocument>(manifestPath, MANIFEST_DOCUMENT_LABEL, validateManifestDocument),
-    ds.appearances ? fetchRequiredJson<AppearanceDocument>(ds.appearances, APPEARANCE_DOCUMENT_LABEL, validateAppearanceDocument) : Promise.reject<AppearanceDocument>(new Error(APPEARANCE_DOCUMENT_LABEL + ' path is missing')),
-    ds.materialBindings ? fetchRequiredJson<{ bindings: Record<string, string> }>(ds.materialBindings, 'Project material bindings', doc => objectDoc(doc) && objectDoc(doc.bindings) ? [] : ['bindings: must be an object of source material -> library material']) : Promise.reject<{ bindings: Record<string, string> }>(new Error('Project material bindings path is missing')),
-    fetchOptionalJson<FaceGroupCatalog>(ds.faceGroups, 'Project face groups', { format: 'monolith-face-groups-v1', groups: {} }, doc => objectDoc(doc) && doc.format === 'monolith-face-groups-v1' && objectDoc(doc.groups) ? [] : ['must be a monolith-face-groups-v1 document with a groups object']),
-    fetchOptionalJson<unknown>(ds.smartObjects, 'Project smart objects', null, doc => objectDoc(doc) && doc.format === 'monolith-smart-objects-v1' && objectDoc(doc.descriptors) ? [] : ['must be a monolith-smart-objects-v1 document with a descriptors object'])
-  ] as const;
-}
+const projectManifest = (path: string) => fetchRequiredJson<ManifestDocument>(path, MANIFEST_DOCUMENT_LABEL, validateManifestDocument);
+const projectBindings = (ds: DatasetRow) => ds.materialBindings ? fetchRequiredJson<{ bindings: Record<string, string> }>(ds.materialBindings, 'Project material bindings', doc => objectDoc(doc) && objectDoc(doc.bindings) ? [] : ['bindings: must be an object of source material -> library material']) : Promise.reject<{ bindings: Record<string, string> }>(new Error('Project material bindings path is missing'));
+const projectSmartObjects = (ds: DatasetRow) => fetchOptionalJson<unknown>(ds.smartObjects, 'Project smart objects', null, doc => objectDoc(doc) && doc.format === 'monolith-smart-objects-v1' && objectDoc(doc.descriptors) ? [] : ['must be a monolith-smart-objects-v1 document with a descriptors object']);
 
 export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise<void> {
-  setSlots([playbackSlot()]);
   if (!PROJECT_STATE.DS || PROJECT_STATE.DS.empty) {
     setModel('APPR', {});
     setModel('MATERIAL_BINDINGS', {});
@@ -221,8 +217,12 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   }
   const project = projectLease();
   const owned = () => { if (!project.current()) throw new Error('Project load superseded'); };
-  const [[manifest, appearance, materialBindingDoc, faceGroupDoc, smartObjectDoc], asset] = await Promise.all([
-    Promise.all(projectDocumentRequests(PROJECT_STATE.DS, PROJECT_STATE._manPath)),
+  const [manifest, appearance, materialBindingDoc, faceGroupDoc, smartObjectDoc, asset] = await Promise.all([
+    projectManifest(PROJECT_STATE._manPath),
+    PROJECT_STATE.DS.appearances ? fetchRequiredJson<AppearanceDocument>(PROJECT_STATE.DS.appearances, APPEARANCE_DOCUMENT_LABEL, validateAppearanceDocument) : Promise.reject<AppearanceDocument>(new Error(APPEARANCE_DOCUMENT_LABEL + ' path is missing')),
+    projectBindings(PROJECT_STATE.DS),
+    fetchOptionalJson<FaceGroupCatalog>(PROJECT_STATE.DS.faceGroups, 'Project face groups', { format: 'monolith-face-groups-v1', groups: {} }, doc => objectDoc(doc) && doc.format === 'monolith-face-groups-v1' && objectDoc(doc.groups) ? [] : ['must be a monolith-face-groups-v1 document with a groups object']),
+    projectSmartObjects(PROJECT_STATE.DS),
     loadMeshLibrary(loader, PROJECT_STATE.DS)
   ]);
   owned();
@@ -277,21 +277,40 @@ export async function loadDataset(loader: BootLoader, hooks: BootHooks): Promise
   await hooks.loadGuide();
 }
 
-export async function loadMemberDataset(loader: BootLoader, id: string, ds: DatasetRow): Promise<MemberSlot> {
-  const slot = memberSlot(id, ds);
-  if (!ds || ds.empty) {
-    if (ds?.generated) buildShared([], new Map(), slot);
-    for (const cell of slot.cells) cell.group.visible = false;
-    return slot;
+async function loadPartner(loader: BootLoader, id: string, code?: string): Promise<Omit<LoadedProject, 'role'>> {
+  const ds = rowOf(id), registry: LoadedProject['registry'] = new Map();
+  if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
+  const [model, tree, bom, partNames, { guide }, { document: { geometryMeta, geometryAppearances } }] = await Promise.all([
+    ds.empty ? null : Promise.all([projectManifest(ds.manifest), projectBindings(ds), projectSmartObjects(ds), sharedMeshLibrary(loader, ds)]),
+    fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomSource>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
+    readPartNames(ds.base, ds.partNames !== false), fetchGuide(ds.seq || id), fetchBuilderProject(ds.seq || id),
+  ]);
+  const [manifest = null, bindings, smartObjects = null, asset] = model ?? [], library = buildMeshLib(asset?.scene ?? new THREE.Group());
+  if (asset) await overlayProjectMembers(library, ds.project, ds.base);
+  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizeDocumentsFor(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
+  if (code && !alone) throw new Error(id + ' has no build ' + code);
+  if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
+  const cell = asset || ds.generated ? buildShared(manifestParts(manifest), library, { id, registry }) : undefined;
+  if (cell) cell.visible = false;
+  return {
+    id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, geometryMeta, geometryAppearances,
+    drawnByGuide: partsInEveryVariant(borrowedParts(id), matrix, part => registry.get(occurrenceRegistryKey(part))),
+    ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
+  };
+}
+
+export async function loadPartners(loader: BootLoader): Promise<void> {
+  setPartners([]);
+  const chosen = routeProjects(readBuilderRoute()), guide = currentProjectKey(), lease = projectLease();
+  const beside = chosen.length > 1 ? undefined : pairs.flatMap(pair => pair.assemble ?? []).find(({ project, partner, alone }) => project === guide && alone && rowOf(partner) && !rowOf(partner)?.generated);
+  try {
+    const partners = await Promise.all((beside ? [beside.partner] : chosen.filter(id => id !== guide)).map(id => loadPartner(loader, id, beside?.alone)));
+    for (const { ds } of partners) for (const generator of sceneGenerators()) if (generator.applies(ds)) await generator.load({ ds, models: projectModelLoader(loader, ds) });
+    if (!lease.current()) throw new Error('Project changed while loading.');
+    for (const { cell } of partners) if (cell) ST.spreadRoot.add(cell);
+    setPartners(partners);
+  } catch (error) {
+    if (!beside || !lease.current()) throw error;
+    console.error('The guide plays without ' + beside.partner, error);
   }
-  const [[manifest, appearance, materialBindingDoc, , smartObjectDoc], asset] = await Promise.all([Promise.all(projectDocumentRequests(ds, ds.manifest)), sharedMeshLibrary(loader, ds)]);
-  slot.APPR = appearanceMap(appearance);
-  slot.MATERIAL_BINDINGS = bindingsOf(materialBindingDoc);
-  slot.MANIFEST = manifest;
-  slot.smartObjects = smartObjectDoc;
-  const library = buildMeshLib(asset.scene);
-  await overlayProjectMembers(library, ds.project, ds.base);
-  buildShared(manifestParts(manifest), library, slot);
-  for (const cell of slot.cells) cell.group.visible = false;
-  return slot;
 }

@@ -2,8 +2,9 @@ import { showErrorBanner } from './status-chrome.js';
 import { setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
-import { combinedMatrix, ensureStageSizing, hiddenParts } from './members.js';
-import { PROJECT_STATE, projectLease } from './state-project.js';
+import { combinedMatrix, currentBuild } from './build-projects.js';
+import { ensureSizingDocument } from './configure-sizing.js';
+import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
 import { fetchData } from './data-transport.js';
 import { routeConfigCode } from './builder-route.js';
 import { resolveBuildConfig, unstoredSizeKey, type BuildConfig } from './build-lanes.js';
@@ -71,7 +72,7 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
     else if (code && BUILDER_DEPLOY && !cfgCodeHonoured(code)) showErrorBanner('This link names a combination this project does not offer, so the nearest build is shown.', { prefix: '', dismiss: 'OK', tone: 'info' });
   } catch (_) {}
   if (!BUILDER_DEPLOY || isPhaseSurfaceEnabled('builder.guide', proj)) await loadForm().catch(() => null);
-  await ensureStageSizing();
+  await ensureSizingDocument();
   await loadSizeDocuments();
   return document;
 }
@@ -96,7 +97,7 @@ export function buildSpecFromMatrix(config: MatrixConfig): BuildSpec | null {
   const resolved = resolveBuildConfig(MATRIX_STATE.MAT, config), rows = selectedMatrixRows(resolved), keep = keepKeysFor(resolved, rows);
   if (!MATRIX_STATE.MAT.combination && !keep.size && !rows.some(drawsModel) && !unstoredSizeKey(MATRIX_STATE.MAT, resolved)) return null;
   const exclude = new Set([...matrixExclusion(resolved).excludedOccurrenceIds].map(occurrenceRegistryKey).filter(key => !keep.has(key)));
-  for (const id of hiddenParts(resolved).get(PROJECT_STATE.projKey) ?? []) {
+  for (const id of currentBuild(resolved).hidden.get(currentProjectKey()) ?? []) {
     const key = occurrenceRegistryKey(id);
     keep.delete(key);
     exclude.add(key);

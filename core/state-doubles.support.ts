@@ -4,6 +4,7 @@
 // one place instead of a cast at every assignment. `loadStatus` completes a load
 // status with the empty values a fresh load reports.
 import type { AuthoredLoadStatus } from './state-authored.js';
+import type { LoadedProject } from './build-projects.js';
 import type { BuildSpec } from './build-resolve.js';
 import type { DatasetRow } from './datasets.js';
 import { GUIDE_FORMAT, type Guide } from './guide.js';
@@ -29,6 +30,13 @@ export function registryEntries(entries: [string, DeepPartial<BuilderRegistryEnt
 /** A dataset registry row carrying only the fields a test names. */
 export function datasetRow(fields: DeepPartial<DatasetRow>): DatasetRow {
   return fields as DatasetRow;
+}
+
+export function loadedProject(id: string, fields: Partial<LoadedProject> = {}): Omit<LoadedProject, 'role'> {
+  return {
+    id, ds: datasetRow({ id, project: id }), registry: new Map(), cell: undefined, manifest: null, materialBindings: {}, smartObjects: null,
+    matrix: null, guide: null, bom: null, partNames: null, sizes: null, geometryMeta: {}, geometryAppearances: {}, ...fields,
+  };
 }
 
 /**

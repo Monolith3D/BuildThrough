@@ -30,7 +30,6 @@ interface PairRow {
 export interface AssembleContext {
   project: string;
   partner: string;
-  shown?: string[];
   alone?: string;
 }
 export interface PairMatrix {
@@ -97,7 +96,6 @@ export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig) {
 export interface MemberMatrix { id: string; label: string; matrix: MatrixDocument }
 export interface Combination {
   members: MemberMatrix[];
-  pairs: PairMatrix[];
   field: (name: string) => string;
 }
 const remap = <T>(record: Record<string,T>, key: (name: string) => string) =>
@@ -120,7 +118,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     if (!key) throw new Error('Unknown pair field ' + name);
     return key;
   };
-  const doc: MatrixDocument = {...first.matrix, axes:[], rows:[], tabs:[], dimensions:[], codeOrder:[], combination:{members,pairs,field}, constraints:[]};
+  const doc: MatrixDocument = {...first.matrix, axes:[], rows:[], tabs:[], dimensions:[], codeOrder:[], combination:{members,field}, constraints:[]};
   const dims = new Map<string,MatrixDimension>();
   for (const {id,label,matrix} of members) {
     const key = (name: string) => field(id + '.' + name);
@@ -175,15 +173,13 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
   return doc;
 }
 
-export function memberConfig(c: Combination, m: MemberMatrix, cfg: BuildConfig): BuildConfig {
-  return Object.fromEntries(m.matrix.axes.map(a => [a.id,cfg[c.field(m.id + '.' + a.id)] ?? '']));
+type Member = Pick<MemberMatrix,'id'> & { matrix: MatrixDocument | null };
+export function memberConfig(c: Combination, m: Member, cfg: BuildConfig): BuildConfig {
+  return Object.fromEntries((m.matrix?.axes ?? []).map(a => [a.id,cfg[c.field(m.id + '.' + a.id)] ?? '']));
 }
-export function memberView(c: Combination, m: MemberMatrix, cfg: BuildConfig): BuildConfig {
-  const own = m.matrix.axes.map(a => [a.id,cfg[c.field(m.id + '.' + a.id)]] as const), ids = new Set(own.map(([id]) => id));
+export function memberView(c: Combination, m: Member, cfg: BuildConfig): BuildConfig {
+  const own = (m.matrix?.axes ?? []).map(a => [a.id,cfg[c.field(m.id + '.' + a.id)]] as const), ids = new Set(own.map(([id]) => id));
   return Object.fromEntries([...Object.entries(cfg).filter(([id]) => !ids.has(id)), ...own.filter((e): e is [string, string] => e[1] !== undefined)]);
-}
-export function qualifiedConfig(c: Combination, cfg: BuildConfig): BuildConfig {
-  return Object.assign({}, ...c.members.map(m => remap(memberConfig(c,m,cfg), k => m.id + '.' + k))) as BuildConfig;
 }
 export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<string,number> | null | undefined) {
   return c.members.map(m => {
@@ -191,20 +187,19 @@ export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<stri
     return [configCode(m.matrix,local),dimensionCode(m.matrix,size,local,m.matrix.dimensions)].filter(Boolean).join('-');
   }).join('+');
 }
+export function readBuildCode(matrix: MatrixDocument, code: string) {
+  const config = parseConfigCode(matrix,code), dims = matrix.dimensions ?? [], tail = dimensionTail(matrix,code,dims);
+  if (!config || matrix.axes.some(a => !a.fromDimensions && !config[a.id])) return null;
+  const size: Record<string,number> = Object.fromEntries(dims.flatMap((d,i) => tail[i] === undefined ? [] : [[d.id,Number(tail[i])]]));
+  return Object.values(size).every(Number.isFinite) ? {config,size} : null;
+}
 export function readCombinedCode(c: Combination, code: string) {
   const codes = code.split('+'), config: BuildConfig = {}, size: Record<string,number> = {};
   if (codes.length !== c.members.length) return null;
   for (const [i,m] of c.members.entries()) {
-    const parsed = parseConfigCode(m.matrix,codes[i]);
-    if (!parsed || m.matrix.axes.some(a => !a.fromDimensions && !parsed[a.id])) return null;
-    Object.assign(config,remap(parsed,k => c.field(m.id + '.' + k)));
-    const tail = dimensionTail(m.matrix,codes[i],m.matrix.dimensions);
-    for (const [j,d] of (m.matrix.dimensions ?? []).entries()) {
-      if (tail[j] === undefined) continue;
-      const n = Number(tail[j]);
-      if (!Number.isFinite(n) || (size[d.id] !== undefined && size[d.id] !== n)) return null;
-      size[d.id] = n;
-    }
+    const own = readBuildCode(m.matrix,codes[i] ?? '');
+    if (!own || Object.entries(own.size).some(([dim,mm]) => (size[dim] ??= mm) !== mm)) return null;
+    Object.assign(config,remap(own.config,k => c.field(m.id + '.' + k)));
   }
   return {config,size};
 }

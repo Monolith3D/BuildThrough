@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { PageView, Vec } from './guide.js';
-import { at, model, open, partner, pose } from './model.support.ts';
+import { at, model, open, pose } from './model.support.ts';
 
 const { effZoom } = await import('./camera-fit.js');
 const { fitStagePreview, focusFitSamples, forgetFits, pageFraming, renderTransition, returnToDefaultThen, startPreviewTransition } = await import('./consumer-fit.js');
@@ -174,10 +174,9 @@ test('parts that wait in a row fade in where they wait', () => {
   assert.deepEqual([0.5, 5 / 6, 1].map(now), [false, [0, 30, 0.5], [0, 30, 1]]);
 });
 
-test('what a belt stands for, and a partner drawn beside the guide, take no part in a transition', () => {
-  const { gone, beside } = model({ a: HOME, gone: [20, 0, 0], beside: [40, 0, 0] }), shows = ['a', 'gone', 'beside'];
+test('what a belt stands for takes no part in a transition', () => {
+  const { gone } = model({ a: HOME, gone: [20, 0, 0] }), shows = ['a', 'gone'];
   gone.removeFromParent();
-  partner(beside);
   open([{ id: 'one', shows }, { id: 'two', shows, view: view(90) }]);
   assert.deepEqual(leave(0, 1).rows.map(({ key, from, to }) => [key, !!from, !!to]), [['a', true, true]]);
 });

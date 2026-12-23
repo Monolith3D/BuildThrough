@@ -11,7 +11,7 @@ import { setAuthored, type AUTHORED_STATE } from '../../core/state-authored.js';
 import { GUIDE_STATE, setGuide } from '../../core/state-guide.js';
 import type { BuildGuide } from '../../core/guide.ts';
 import { MATRIX_STATE, setMatrix } from '../../core/state-matrix.js';
-import { modelSlotTarget, setModel } from '../../core/state-model.js';
+import { setModel } from '../../core/state-model.js';
 import { setProject } from '../../core/state-project.js';
 import { buildShared } from '../../core/loader.js';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
@@ -89,8 +89,7 @@ export function bootHeadlessBuilder(project: string, options: { sequenceDoc?: un
   const geometry = new THREE.BufferGeometry();
   const stub = [{ geom: geometry, mat: new THREE.MeshBasicMaterial(), meshIndex: 0 }];
   const library = { get: () => stub } as unknown as MeshLibrary;
-  Object.assign(modelSlotTarget(), { registry: new Map(), cells: [] });
-  const { registry } = modelSlotTarget(), prevSpread = ST.spreadRoot, prevM4 = ST._m4;
+  const registry = setModel('registry', new Map()), prevSpread = ST.spreadRoot, prevM4 = ST._m4;
   ST.spreadRoot = new THREE.Group();
   ST._m4 = prevM4 ?? new THREE.Matrix4();
   try {

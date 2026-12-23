@@ -9,8 +9,7 @@ import { inBuild } from './in-build.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { applySmartObjectsConfigureState } from './smart-objects.js';
 import { meshOpacity } from './util.js';
-import { syncConfigureSizing } from './configure-sizing.js';
-import { syncMembers } from './members.js';
+import { arrangeConfigure } from './build-scene.js';
 import { configureHides } from './configure-hidden.js';
 import { markSceneForeign } from './scene-epoch.js';
 
@@ -20,13 +19,12 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
   const tab = SURFACES_STATE.configOn ? CONFIGURATION_STATE.cfgPreviewTab?.[String(PROJECT_STATE.projKey || PROJECT_STATE.dsKey || 'project')] : '';
   MODEL_STATE.cells?.[0]?.group.quaternion.identity();
   if (!MODEL_STATE.registry) return;
-  const hides = configureHides(GUIDE_STATE.GUIDE, tab || ''), owners = new Map<string, string>();
+  const hides = configureHides({ guide: GUIDE_STATE.GUIDE, registry: MODEL_STATE.registry }, tab || ''), owners = new Map<string, string>();
   MODEL_STATE.registry.forEach((entry, key) => {
     const visible = !entry.narrationOnly && !hides(key) && inBuild(key) && claimOccurrenceSlot(owners, key);
     for (const mesh of entry.meshes) {
       const { userData } = mesh, { seat } = userData;
       if (seat) mesh.position.set(seat.x, seat.y, seat.z);
-      delete userData.compositionDelta;
       if (userData.baseQuat) mesh.quaternion.copy(userData.baseQuat);
       userData.spun = false;
       mesh.visible = visible;
@@ -34,8 +32,7 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
     }
   });
   applySmartObjectsConfigureState(hides);
-  syncConfigureSizing(!opts.baseline && !!SURFACES_STATE.configOn && !SURFACES_STATE.introScene);
-  syncMembers();
+  arrangeConfigure(!opts.baseline && !!SURFACES_STATE.configOn && !SURFACES_STATE.introScene);
   MODEL_STATE.BUILD?.exclude?.forEach(key => MODEL_STATE.registry.get(key)?.meshes.forEach(mesh => { mesh.visible = false; }));
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }
