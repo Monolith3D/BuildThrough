@@ -171,7 +171,7 @@ test('tile entry defers before touching the current surface', () => {
   setProject('DS', {...PROJECT_STATE.DS,matrix:'matrix.json'});
   setProject('projKey', 'example');setSurfaces('configOn', true);setSurfaces('builderOn', false);
   setSettings('BUILDER_SETTINGS', partial<import('../core/builder-settings.js').BuilderSettingsDocument>({phaseSurfaces:{example:{'builder.introduction':true}}}));
-  setBuilderDocs('INTRO', {version:3,groups:{rails:['Rails']},pages:[{title:'Start',body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]});
+  setBuilderDocs('INTRO', {version:4,groups:{rails:['Rails']},pages:[{title:'Start',body:'Body'},{title:'Rails',body:'Body',reveal:'rails'}]});
   let introPrepared=false;
   const directIntro=createReaderSurfaces({$:id=>id==='introPanel'?{} as HTMLElement:null,historyEnabled:false,
     prepareView(view){assert.equal(view,'intro');introPrepared=true;return true;},

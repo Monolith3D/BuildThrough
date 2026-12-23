@@ -1,10 +1,10 @@
-import { readCombinedCode } from './pairs.js';
+import { combinedCode, readCombinedCode } from './pairs.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
-import { buildConfigLabel, isIncludeField, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig } from './build-lanes.js';
+import { buildConfigLabel, configCode, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
 import { upgradeConfigCode } from './project-plugins.js';
 
@@ -28,6 +28,16 @@ export function normalizeCfg(sticky?: string) {
   }
   applySizeKeys(matrix, CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize);
 }
+export function keepWanted(matrix: BuildMatrix, config: BuildConfig, wanted: BuildConfig, picked: readonly string[]): BuildConfig {
+  const out = { ...config }, axes = matrixAxes(matrix);
+  for (const axis of axes) {
+    const code = wanted[axis.id];
+    if (picked.includes(axis.id) || sizeKeyed(axis) || code == null || code === out[axis.id]) continue;
+    const candidate = { ...out, [axis.id]: code }, resolved = resolveBuildConfig(matrix, candidate);
+    if (axes.every(other => resolved[other.id] === candidate[other.id])) out[axis.id] = code;
+  }
+  return out;
+}
 let cfgIntent: BuildConfig | null = null, cfgIntentLeft = '';
 export function forgetCfgIntent() { cfgIntent = null; }
 export function pickCfgValue(axisId: string, value: string) {
@@ -38,13 +48,7 @@ export function pickCfgValue(axisId: string, value: string) {
   normalizeCfg(axisId);
   const matrix = MATRIX_STATE.MAT;
   if (matrix && cfgIntent) {
-    for (const axis of matrix.axes) {
-      const wanted = cfgIntent[axis.id];
-      if (axis.id === axisId || sizeKeyed(axis) || wanted == null || wanted === CONFIGURATION_STATE.treeCfg[axis.id]) continue;
-      const candidate = { ...CONFIGURATION_STATE.treeCfg, [axis.id]: wanted };
-      const resolved = resolveBuildConfig(matrix, candidate);
-      if (matrix.axes.every(other => resolved[other.id] === candidate[other.id])) CONFIGURATION_STATE.treeCfg[axis.id] = wanted;
-    }
+    Object.assign(CONFIGURATION_STATE.treeCfg, keepWanted(matrix, CONFIGURATION_STATE.treeCfg, cfgIntent, [axisId]));
     applySizeKeys(matrix, CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize);
   }
   cfgIntentLeft = JSON.stringify(CONFIGURATION_STATE.treeCfg);
@@ -53,6 +57,14 @@ export function pickCfgValue(axisId: string, value: string) {
 export const buildLabel = () => MATRIX_STATE.MAT ? buildConfigLabel(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '';
 export const buildLabelShort = () => buildLabel();
 const normalizedInputCode = (code: unknown) => upgradeConfigCode(MATRIX_STATE.MAT, code, PROJECT_STATE.DS);
+export const configOfCode = (code: unknown): BuildConfig | null => {
+  const matrix = MATRIX_STATE.MAT, c = matrix?.combination;
+  return code && matrix ? (c ? readCombinedCode(c, String(code))?.config : parseConfigCode(matrix, normalizedInputCode(code))) ?? null : null;
+};
+export const codeOfConfig = (config: BuildConfig): string => {
+  const matrix = MATRIX_STATE.MAT, c = matrix?.combination;
+  return c ? combinedCode(c, config, null) : configCode(matrix, config);
+};
 export function applyCfgCode(code: unknown) {
   const matrix = MATRIX_STATE.MAT;
   if (matrix?.combination) {
