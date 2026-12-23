@@ -10,6 +10,7 @@ const { setModel }=await import('./state-model.js');
 const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.js');
 const { environmentTintKey, normalizeLightSettings }=await import('./environment.js');
 const { meshOpacity }=await import('./util.js');
+const { collectMaterials }=await import('./materials.js');
 const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.js');
 type Bucket=import('./materials.js').MaterialBucket;
 
@@ -55,6 +56,16 @@ test('the actual Builder material mapping makes a clear sheet and its hole legib
   assert.equal(mesh.children.length,1,'reapplying the look does not duplicate edges');
   assert.deepEqual(material.color.toArray(),tint,'reapplication does not accumulate tint');
   assert.deepEqual(material.userData.baseColor,tint,'highlight restores the displayed tint');
+});
+
+test('a clear part keeps its tint when the materials are gathered again, as for every project that joins a build',()=>{
+  const {material}=fixture(1);
+  material.name='Acrylic';
+  material.opacity=0.1;
+  material.color.setRGB(0.8,0.9,1);
+  setModel('matBuckets',[]);
+  const drawn=():number[]=>{ collectMaterials(); applyMaterials(); return [...material.color.toArray(),material.opacity]; }, first=drawn();
+  assert.deepEqual([drawn(),drawn()],[first,first]);
 });
 
 test('opaque material values and sidedness are unchanged and receive no edge overlay',()=>{

@@ -32,7 +32,7 @@ export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promi
 }
 const assetsOfGuide=():LoadedSceneAsset[]=>{const doc=MODEL_STATE.smartObjectDescriptors;return doc&&typeof doc==='object'?loaded.get(doc)||[]:[];};
 export const sceneAssetCredits=():NonNullable<SceneAsset['credit']>[]=>[...new Map(assetsOfGuide().flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()];
-export const borrowedParts=(project:string):string[]=>assetsOfGuide().flatMap(({asset})=>asset.project===project?asset.parts.map(({id})=>id):[]);
+export const borrowedParts=():string[]=>assetsOfGuide().flatMap(({asset})=>asset.project?asset.parts.map(({id})=>id):[]);
 export function syncSceneAssetSeats(config:Record<string,unknown>):void{
   let changed=false;
   for(const {id,descriptor,asset} of assetsOfGuide()){

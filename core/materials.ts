@@ -61,13 +61,14 @@ function forEachMeshMaterial(root: THREE.Object3D, visit: (m: THREE.MeshStandard
 }
 
 export function collectMaterials() {
+  const known = new Map(MODEL_STATE.matBuckets.flatMap(({ mats, def, sourceDef }) => mats.map(m => [m, sourceDef ?? def] as const)));
   MODEL_STATE.matBuckets.length = 0;
   const by = new Map<string, MaterialBucket>();
   forEachMeshMaterial(ST.pivot, (m, pk, look, project) => {
     const c = m.color, { sig, namedSig, legacySigs } = materialBucketSig(m, look, project);
     let b = by.get(sig);
     if (!b) {
-      const def: MaterialValues = { color: [c.r, c.g, c.b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 };
+      const def = clone<MaterialValues>(known.get(m) ?? { color: [c.r, c.g, c.b], metal: m.metalness, rough: m.roughness, opacity: Number.isFinite(m.opacity) ? m.opacity : 1 });
       b = { sig, def, cur: clone(def), mats: [], keys: new Set(), label: '', legacySigs: new Set(), sourceSigs: new Set(), materialNames: new Map() };
       by.set(sig, b);
       MODEL_STATE.matBuckets.push(b);

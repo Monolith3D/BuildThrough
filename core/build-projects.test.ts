@@ -14,6 +14,7 @@ const { chosenParts, combinedMatrix, currentBuild, partnerOf, setPartners, stage
 const { loadPartners } = await import('./boot.js');
 const { setPairs } = await import('./project-selector.js');
 const { registerSceneGenerator } = await import('./project-plugins.js');
+const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
 const { DATASETS } = await import('./datasets.js');
 const { PROJECTS } = await import('./projects.js');
 const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
@@ -97,6 +98,18 @@ test('the projects of an address load beside the open one, each with its own par
   assert.equal(MODEL_STATE.registry.size, 0, 'the open project keeps its own parts');
   assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and a generated project has no part in a guide');
   assert.deepEqual([base.cell?.visible, gen.cell?.visible, drawn], [false, false, ['gen']]);
+});
+
+test('what the guide borrows it draws itself, so every project of the build that has the part leaves it out', async () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], scene = new THREE.Group(), block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+  block.name = 'block';
+  scene.add(block);
+  const borrowed = { descriptors: { unit: { kind: 'asset', role: 'narration', asset: 'variants/library/unit/asset.json', label: 'Unit', registration: I } } };
+  const unit = { format: 'monolith-scene-asset-v1', id: 'unit', label: 'Unit', project: 'twin', occurrences: ['occ_aa'] }, parts = [{ occId: 'occ_aa', comp: 'block', name: 'Block', geomId: 'geo_block', m: I }];
+  await loadSceneAssetLibrary(borrowed, () => Promise.resolve(unit), () => Promise.reject(new Error('it has no library of its own')), new Map(), () => Promise.resolve({ manifest: { _main: { parts } }, scene }));
+  setModel('smartObjectDescriptors', borrowed);
+  try { await load('#base+lamp', []); } finally { setModel('smartObjectDescriptors', null); }
+  assert.deepEqual(partnerOf('base')?.drawnByGuide, new Set(['occ_aa']), 'also when it was borrowed from another project with the same model');
 });
 
 test('a load that fails leaves nothing in the scene, and partners that go take their parts along', async () => {
