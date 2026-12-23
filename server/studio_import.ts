@@ -873,7 +873,6 @@ export function rollback(recordIdValue: string): Dict {
 
 export const importInternals = {
   jobs: JOBS, jobOutputHashes, applyTransaction, greenJobSteps,
-  greenJob: (dataset: string, jobId: string): [Dict, string] => importInternals.greenJobSteps(dataset, jobId),
 };
 export function resetForTests(): void {
   JOBS.clear();

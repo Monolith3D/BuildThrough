@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -164,15 +164,6 @@ export const cameraHooks = {
     const run = spawnSync(at(command, 0), command.slice(1), { input: options.input, cwd: options.cwd, env: options.env, timeout: options.timeoutMs, encoding: 'utf8', maxBuffer: 1 << 28 });
     return { status: run.error ? 1 : run.status, stderr: run.error ? String(run.error.message) : run.stderr };
   },
-  runBackendAsync: (command: string[], options: BackendOptions): Promise<{ status: number | null; stderr: string }> => new Promise(resolve => {
-    const child = spawn(at(command, 0), command.slice(1), { cwd: options.cwd, env: options.env, timeout: options.timeoutMs });
-    let stderr = '';
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-    child.stdout.resume();
-    child.once('error', error => resolve({ status: 1, stderr: error.message }));
-    child.once('close', code => resolve({ status: code ?? 1, stderr }));
-    child.stdin.end(options.input);
-  }),
 };
 type BackendRun = { command: string[]; options: BackendOptions; keys: Set<string>; temp: string; output: string; modules: string; before: Record<string, string>; owned: Record<string, string> };
 type Selected = [string, number];
