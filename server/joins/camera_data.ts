@@ -235,10 +235,10 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     const longAxis = corners.length ? longAxisOf(corners) : null;
     const long = longAxis ? (Math.abs(dot(longAxis, camera.up)) > Math.abs(dot(longAxis, camera.right)) && screen.height > screen.width ? 'upright' : 'across') : null;
     const cluster = new Set([...s.movers, ...s.receivers]), hidden: Measure['hidden'] = [], cut: Cut[] = [];
-    const hide = (keys: readonly string[], part: string, role: 'mover' | 'receiver', at: 'start' | 'finish', scene: Scene, limit: number, blocks: (key: string) => boolean, within?: Box): boolean => {
-      const read = visibility.meshHiddenShare(camera, keys, [...scene.placed.keys()].filter(blocks), scene, within, true);
-      if (!read || read.share < limit - 1e-9) return false;
-      return !!hidden.push({ part, role, at, share: r2(read.share), by: [...new Set(Object.entries(read.by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3) });
+    const hide = (keys: readonly string[], part: string, role: 'mover' | 'receiver', at: 'start' | 'finish', scene: Scene, limit: number, blocks: (key: string) => boolean, end?: Box): boolean => {
+      const blockers = [...scene.placed.keys()].filter(blocks), shareOf = (within?: Box) => { const read = visibility.meshHiddenShare(camera, keys, blockers, scene, within, true); return read && read.share >= limit - 1e-9 ? read : null; };
+      const read = end && !shareOf(end) ? null : shareOf();
+      return !!read && !!hidden.push({ part, role, at, share: r2(read.share), by: [...new Set(Object.entries(read.by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3) });
     };
     for (const { keys, name, start, finish, seat, travel } of s.read) {
       cut.push(...cutOf(camera, keys, start, name, 'mover', 'start'), ...cutOf(camera, keys, finish, name, 'mover', 'finish'));

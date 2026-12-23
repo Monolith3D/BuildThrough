@@ -12,43 +12,20 @@ import { cameraRig, type CameraRig } from '../../server/frames/camera_path.ts';
 import { guideText } from '../../server/guide_file.ts';
 import { configureProjects } from '../../server/project_files.ts';
 import { fixture } from './authoring_fixture.support.ts';
+import { box, writeGlb } from './glb.support.ts';
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'camera-check-'));
 for (const name of ['STORE_DIR', 'DEFLECTION_FILE']) process.env[`JOINS_${name}`] = path.join(scratch, name);
 after(() => { fs.rmSync(scratch, { recursive: true, force: true }); });
 
-/** Three 10 mm blocks, `thickness` mm along their own Z (a plate below 10). */
-function cubeGlb(thickness = 10): Buffer {
-  const vertices = ([[-5, -5, 5], [5, -5, 5], [5, 5, 5], [-5, 5, 5], [-5, -5, -5], [5, -5, -5], [5, 5, -5], [-5, 5, -5]] as const).map(([x, y, z]) => [x, y, z * thickness / 10]);
-  const indices = [0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6, 4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2, 3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0];
-  const positions = Buffer.alloc(24 * 4);
-  vertices.flat().forEach((value, index) => positions.writeFloatLE(value, index * 4));
-  const indexBytes = Buffer.alloc(36 * 2);
-  indices.forEach((value, index) => indexBytes.writeUInt16LE(value, index * 2));
-  const binary = Buffer.concat([positions, indexBytes]);
-  const doc = {
-    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, 1, 2] }],
-    nodes: ['carrier', 'late', 'loose'].map((name, mesh) => ({ mesh, name })),
-    meshes: [0, 1, 2].map(() => ({ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] })),
-    buffers: [{ byteLength: binary.length }],
-    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.length }, { buffer: 0, byteOffset: positions.length, byteLength: 72 }],
-    accessors: [
-      { bufferView: 0, componentType: 5126, count: 8, type: 'VEC3', min: [-5, -5, -thickness / 2], max: [5, 5, thickness / 2] },
-      { bufferView: 1, componentType: 5123, count: 36, type: 'SCALAR' },
-    ],
-  };
-  let json = Buffer.from(JSON.stringify(doc));
-  json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
-  const header = Buffer.alloc(12);
-  header.writeUInt32LE(0x46546c67, 0); header.writeUInt32LE(2, 4); header.writeUInt32LE(28 + json.length + binary.length, 8);
-  const chunk = (length: number, type: number): Buffer => { const out = Buffer.alloc(8); out.writeUInt32LE(length, 0); out.writeUInt32LE(type, 4); return out; };
-  return Buffer.concat([header, chunk(json.length, 0x4e4f534a), json, chunk(binary.length, 0x004e4942), binary]);
-}
+/** Three 10 mm blocks. */
+const blocks = writeGlb(['carrier', 'late', 'loose'].map(name => [name, box([10, 10, 10])]));
 
+const BORROWED = 'occ_0123456789abcdefabcd', AS_MADE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 type Fixture = ReturnType<typeof fixture>;
 let made = 0;
 /** Writes the project with `change` made to it, as this process's only project folder, and returns its guide. */
-function project(change: (own: Fixture) => void = () => {}, seats: Record<string, Vec> = { late: [-2, -2, 20] }): Guide {
+function project(change: (own: Fixture) => void = () => {}, seats: Record<string, Vec> = { late: [-2, -2, 20] }, borrowed?: Buffer): Guide {
   const own = fixture(), folder = path.join(scratch, String(++made));
   for (const part of (own.manifest['assembly'] as { parts: { occId: string }[] }).parts) {
     const [x, y, z] = seats[part.occId] ?? [0, 0, 0];
@@ -62,8 +39,15 @@ function project(change: (own: Fixture) => void = () => {}, seats: Record<string
   write('project.json', JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: row, settings: {} }));
   write('model/manifest.json', JSON.stringify(own.manifest));
   write('model/decision_matrix.json', JSON.stringify(own.matrix));
-  write('model/shared.glb', cubeGlb());
+  write('model/shared.glb', blocks);
   write('guide/sequence.json', guideText(own.guide));
+  if (borrowed) {
+    const sha256 = 'a'.repeat(64);
+    fs.mkdirSync(path.join(folder, 'assets/tool'), { recursive: true });
+    write(`assets/tool/shared.${sha256}.glb`, borrowed);
+    write('assets/tool/asset.json', JSON.stringify({ format: 'monolith-scene-asset-v1', id: 'tool', label: 'Tool', source: { file: 'tool.step', sha256 }, library: `variants/library/tool/shared.${sha256}.glb`, credit: { id: 'source', name: 'Source', source: 'https://example.org/source', licence: 'MIT', licenseUrl: 'https://example.org/license' }, parts: [{ id: BORROWED, geomId: 'geo_0123456789abcdef', comp: 'tool', name: 'Tool', path: 'Tool+Body', m: AS_MADE, bounds: [[-50, -5, -5], [50, 5, 5]] }] }));
+    write('model/smart_objects.json', JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: { own: { kind: 'asset', role: 'narration', asset: 'variants/library/tool/asset.json', label: 'Tool', registration: AS_MADE } } }));
+  }
   configureProjects([folder]);
   return own.guide;
 }
@@ -83,6 +67,13 @@ test('a page that carries on an aim it does not show is checked with the view th
     const [first, second] = [0, 1].map(at => nonNull(rig.stop('B', at), 'a view'));
     assert.deepEqual([second?.focus, second?.target, second?.distance], [first?.focus, first?.target, first?.distance], 'it looks at what the page before it looked at');
   });
+});
+
+test('a part borrowed from another project is in the picture as the reader sees it, and can hide or be cut like any other', async () => {
+  const shows = (own: Fixture): void => { const at = own.guide.parts.push(`occ|occ_narr_own_${BORROWED}`) - 1, list = own.guide.lists.push([0, 1, at]) - 1; Object.assign(page(own, 's1'), { shows: list, opens: list }); delete page(own, 's1').focus; };
+  const near = await rigged(project(), rig => nonNull(rig.stop('A', 0), 'a view')), far = await rigged(project(shows, undefined, writeGlb([['tool', box([100, 10, 10])]])), rig => ({ stop: nonNull(rig.stop('A', 0), 'a view'), box: rig.placements('A', 0, 1).get(`occ|occ_narr_own_${BORROWED}`)?.box }));
+  assert.deepEqual(far.box, [[-50, -5, -5], [50, 5, 5]]);
+  assert.ok(far.stop.focus.includes(`occ|occ_narr_own_${BORROWED}`) && far.stop.distance > near.distance * 2, `${far.stop.distance} against ${near.distance}`);
 });
 
 test('a part without a shape is a finding of its pages, and all pages are still checked', async () => {
