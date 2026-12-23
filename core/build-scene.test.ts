@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
+const { Vector3 } = await import('three');
 const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
 const { currentBuild, setPartners } = await import('./build-projects.js');
 const { registerSizingEngine, setSizingDocument } = await import('./configure-sizing.js');
@@ -28,16 +29,18 @@ import type { Side } from './build-scene.support.ts';
 test('a build looks the same whichever of its guides is open, at every size', () => {
   for (const [size, corner] of [[200, 100], [300, 150]] as const) {
     const world = everyAlignment(size);
-    const seen = Object.keys(world.sides).map(guide => {
+    const framed: string[] = [], seen = Object.keys(world.sides).map(guide => {
       openBuild(guide, world);
       configure();
       assert.deepEqual(placementProblems(), [], guide);
       if (guide === 'chassis') assert.deepEqual(parts().map(mesh => [mesh.userData.partKey, ...middleOf(mesh)].join(' ')).sort(), [
         `occ|left ${String(-corner)} -140 10`, `occ|pad ${String(-corner - 10)} -45 -15`, `occ|pad ${String(corner + 10)} 45 -15`, 'occ|panel 0 63 40', 'occ|plate 0 0 5', `occ|right ${String(corner)} -140 10`,
       ]);
+      framed.push(fitSamples().box.getSize(new Vector3()).toArray().map(Math.round).sort((a, b) => a - b).join(' '));
       return drawnFrom('plate');
     });
     for (const drawn of seen) assert.deepEqual(drawn, seen[0]);
+    assert.deepEqual(new Set(framed), new Set([framed[0]]), 'and the camera frames all of it');
   }
 });
 

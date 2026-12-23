@@ -141,6 +141,7 @@ export const placementProblems = (): string[] => standsOf(currentBuild()).proble
 let copies: THREE.Group[] = [], pushed: THREE.Mesh[] = [], revision = 0, accompanied = false, arranged: readonly unknown[] | null = null;
 export const stageRevision = (): number => revision;
 
+export const copiesIn = (cell: THREE.Object3D | undefined): THREE.Mesh[] => copies.filter(({ parent }) => parent === cell).flatMap(({ children }) => children as THREE.Mesh[]);
 function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: THREE.Object3D): void {
   const group = Object.assign(new THREE.Group(), { matrixAutoUpdate: false });
   group.matrix.copy(pose);

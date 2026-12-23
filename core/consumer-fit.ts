@@ -9,7 +9,7 @@ import { copiesRevision } from './copies.js';
 import { at, must } from './checked.js';
 import { allPartners, openProject } from './build-projects.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
-import { stageRevision } from './build-scene.js';
+import { copiesIn, stageRevision } from './build-scene.js';
 import { effZoom, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, viewAt, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -92,18 +92,18 @@ function collectSamples(pts: number[], box: THREE.Box3, filter?: FitFilter, asIs
   for (const { role, fixed, cell, registry } of [openProject(), ...allPartners()]) {
     const guide = role === 'guide';
     if (!guide && (!cell?.visible || (working ? role !== 'view' : fixed))) continue;
-    registry.forEach((entry, key) => {
-      for (const mesh of entry.meshes) {
-        if (!frames(mesh) || (guide && !inBuild(key)) || (filter && !filter(entry, key))) continue;
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
-        box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
-        for (let i = 0; i < 8; i++) {
-          corner.set(i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).applyMatrix4(mesh.matrixWorld);
-          pts.push(corner.x, corner.y, corner.z);
-        }
+    const count = (mesh: THREE.Mesh, key: string, entry: BuilderRegistryEntry | undefined): void => {
+      if (!entry || !frames(mesh) || (guide && !inBuild(key)) || (filter && !filter(entry, key))) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const bounds = must(mesh.geometry.boundingBox, 'mesh bounding box');
+      box.union(scratch.copy(bounds).applyMatrix4(mesh.matrixWorld));
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).applyMatrix4(mesh.matrixWorld);
+        pts.push(corner.x, corner.y, corner.z);
       }
-    });
+    };
+    registry.forEach((entry, key) => { for (const mesh of entry.meshes) count(mesh, key, entry); });
+    for (const mesh of copiesIn(cell)) count(mesh, mesh.userData.partKey ?? '', registry.get(mesh.userData.partKey ?? ''));
   }
 }
 export function fitSamples(filter?: FitFilter, options: { asIs?: boolean } = {}): FitSamplesResult {
