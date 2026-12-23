@@ -8,22 +8,12 @@ import { builderFile, sourceFile } from '../project_files.ts';
 import { buildSources, geometryEngine } from './engine.ts';
 import { listEvaluations } from './evaluate.ts';
 import { acceptanceHistoryDigest } from './history.ts';
-import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder, type Sample } from './project.ts';
+import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder, type Seat } from './project.ts';
 import { buildSources as nativeBuildSources, fileSha } from './solidcraft.ts';
 import { storePaths } from './store.ts';
-import { errMsg, memoWeak, sha256 } from './util.ts';
+import { errMsg, sha256 } from './util.ts';
 
 const proofSourceCache = new WeakMap<Project, { key: string; files: string[]; missing: string[]; stamps: string[] }>();
-
-const partSamples = new WeakMap<Project, Sample[]>();
-const eachPartOnce = (project: Project): Sample[] => memoWeak(partSamples, project, () => {
-  const known = new Set<unknown>();
-  return [...project.checkSamples.values()].filter(sample => {
-    const seats = [...sample.occIds].map(id => sample.seat(id)), adds = !!sample.geometry || !known.size || seats.some(seat => seat && !known.has(seat));
-    if (adds) for (const seat of seats) known.add(seat);
-    return adds;
-  });
-});
 
 export function proofInputIdentity(project: Project, forScope = false): string {
   const row = registryRow(project.dataset, project.root);
@@ -57,14 +47,17 @@ export function proofInputIdentity(project: Project, forScope = false): string {
     for (const f of hit.files) files.add(f);
     missing.push(...hit.missing);
   } else {
-    const discovered = new Set<string>();
-    for (const sample of eachPartOnce(project)) {
+    const discovered = new Set<string>(), listed = new Set<Seat>();
+    for (const sample of project.checkSamples.values()) {
+      const seats = [...sample.occIds].flatMap(id => sample.seat(id) ?? []);
+      if (!sample.geometry && listed.size && seats.every(seat => listed.has(seat))) continue;
       try {
         const source = buildSources(project, sample);
         for (const file of [...source.files, ...(source.inputs ?? [])]) {
           discovered.add(file);
           files.add(file);
         }
+        for (const seat of seats) listed.add(seat);
       }
       catch (error) { missing.push(errMsg(error)); }
     }

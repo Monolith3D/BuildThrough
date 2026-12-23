@@ -2,6 +2,8 @@
 // model, its guide and its invariants are those of the same graph worked out with nothing known before.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { must } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
@@ -59,4 +61,34 @@ test('an edit of one join leaves what the others do as it was, the very same obj
   edits['another way in']?.(joins, {});
   const after = buildModel(project, graphOf(joins));
   for (const [i, sm] of after.samples.entries()) for (const id of ['posts', 'rings', 'cap']) assert.equal(sm.nodes.get(id), before.samples[i]?.nodes.get(id), id);
+});
+
+test('a unit that cannot be built where its installation begins is not moved further each time the guide is looked at again', () => {
+  const project = design([box('plate', 'plate', 0, 0, [80, 40, 4]), box('x', 'x', 0, 12, [8, 8, 20]), box('y', 'y', 0, 30, [8, 8, 8]), box('z', 'z', 20, 12, [8, 8, 8]), box('frame', 'frame', 0, -30, [200, 20, 20])]);
+  // Two joins are built on x, so the second one is refused, and its unit still has a way to its place in the frame.
+  const joins = [fit('one', { part: { occ: ['x'] } }, ['y'], 20), fit('two', { part: { occ: ['x'] } }, ['z'], 20), { id: 'frame', verb: 'reference', chapter: 'Mount', parts: [{ occ: ['frame', 'plate'] }] }, { id: 'mount', chapter: 'Mount', base: { result: 'frame' }, inputs: [{ result: 'two', how: place('+z', 60) }] }];
+  const offset = (model: GraphModel): unknown => structuredClone(model.samples[0]?.frames.get('two#0')?.offset), first = buildModel(project, graphOf(joins)), alone = offset(first);
+  for (const name of ['spot', 'other', 'third']) assert.deepEqual(offset(buildModel(project, { ...graphOf(joins), positions: { [name]: { occ: ['y'] } } })), alone);
+  assert.deepEqual(offset(first), alone, 'the model handed out before stays as it was');
+});
+
+test('a warning names the parts in the order the guide joins them now', () => {
+  const project = design([box('plate', 'plate', 0, 0, [80, 40, 4]), box('x', 'x', -20, 6, [8, 8, 8]), box('y', 'y', 20, 6, [8, 8, 8]), box('w', 'w', 0, -10, [8, 8, 8])]), plate = { part: { occ: ['plate'] } };
+  const own = fit('own', plate, ['y'], 20), rest = [fit('j1', plate, ['x'], 20), fit('j2', { result: 'j1' }, ['y', 'w'], 20), { id: 'act', chapter: 'Bench', verb: 'actuate', base: { result: 'j2' }, parts: [{ occ: ['plate'] }], motion: { kind: 'translate', dir: '+z', distance: 10 } }];
+  for (const joins of [[own, ...rest], [{ ...own, walk: { scope: 'step', after: 'j1' } }, ...rest]]) assert.deepEqual(plain(tells(buildModel(project, graphOf(joins)))), plain(tells(buildModel({ ...project }, graphOf(joins)))));
+});
+
+test('a guide that is edited again and again holds the states it needs and lets go of the older ones', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => `p${i}`), project = design([box('plate', 'plate', 0, 0, [400, 40, 4]), box('cap', 'cap', 0, 40, [8, 8, 8]), ...many.map((id, i) => box(id, id, i * 9 - 150, 12, [8, 8, 20]))]);
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void, held: WeakRef<object>[] = [];
+  for (const left of many.slice(0, 12)) {
+    const model = buildModel(project, graphOf([fit('base', { part: { occ: ['plate'] } }, many.filter(id => id !== left), 30), fit('top', { result: 'base' }, ['cap'], 30)])), node = must(model.samples[0]?.nodes.get('top'), 'top');
+    held.push(new WeakRef(node), new WeakRef(must(node.instances[0], 'top').partsAfter));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  for (let i = 0; i < 2; i++) { gc(); await new Promise(resolve => setImmediate(resolve)); }
+  // The first join worked out leaves one part of its state with what it wrote down about its reads, whatever comes after it.
+  const alive = held.filter(ref => ref.deref()).length;
+  assert.ok(alive <= 10, `${alive / 2} of ${held.length / 2} states are still held`);
 });

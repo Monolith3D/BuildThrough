@@ -380,7 +380,7 @@ const toolSampleOf = (given: Sample): Sample => {
 interface StandingState { positions: Map<string, Vec3>; short: Map<string, boolean>; turned: Set<string> }
 interface Step { order: number; occ: readonly string[]; set: PartSet; first: number; unit: boolean }
 interface UnitPast { state: number; turn: number; place: number; join: Join; inst: Instance; prev: UnitPast | undefined; units: UnitPast[]; start: PartSet; base: PartSet; steps: Step[]; fastenings: { occ: readonly string[]; state: FastenerState }[]; standing?: StandingState; history?: { state: number; units: readonly UnitPast[] } }
-interface Behind { own: UnitPast | undefined; history: readonly UnitPast[]; others: readonly UnitPast[] }
+interface Behind { own: UnitPast | undefined; history: readonly UnitPast[]; joined: readonly UnitPast[] }
 
 const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const oneOf = <T>(list: T[], same: (was: T) => boolean, make: () => T): T => {
@@ -398,8 +398,8 @@ function behind(ctx: Ctx, inst: Instance): Behind {
     const own = past.get(inst.id), history = historyOf(own, kept.state), mine = into(reached, own, () => history.reduce((n, unit) => n + lands(unit), 0));
     let all = 0;
     for (const first of landed) if (parts.hasId(first)) all++;
-    const held = all === mine ? null : new Set(history), others = held ? went.filter(unit => !held.has(unit) && lands(unit) > 0) : [];
-    return oneOf(memoWeak(kept.behinds, own ?? NO_PAST, () => []), was => was.history === history && sameList(was.others, others), () => ({ own, history, others }));
+    const held = all === mine ? null : new Set(history), joined = held ? inTurn([...history, ...went.filter(unit => !held.has(unit) && lands(unit) > 0)]) : history;
+    return oneOf(memoWeak(kept.behinds, own ?? NO_PAST, () => []), was => was.history === history && sameList(was.joined, joined), () => ({ own, history, joined }));
   });
 }
 const NO_PAST = {}, NO_HISTORY: readonly UnitPast[] = [];
@@ -418,11 +418,13 @@ function historyOf(own: UnitPast | undefined, state: number): readonly UnitPast[
 const inTurn = (units: UnitPast[]): UnitPast[] => units.sort((a, b) => a.turn - b.turn || a.place - b.place);
 const inOrder = (arrivals: readonly Arrival[]): Arrival[] => [...arrivals].sort((x, y) => x.order - y.order);
 
-function grow({ kept: { lists } }: Ctx, base: readonly string[], added: readonly string[]): string[] {
-  return into(memoWeak(lists, base, () => new Map<string, string[]>()), added.join('\0'), () => {
+function grow({ kept: { lists, state } }: Ctx, base: readonly string[], added: readonly string[]): string[] {
+  const grown = into(into(lists, base, () => new Map<string, Grown>()), added.join('\0'), () => {
     const held = new Set(base), more = added.filter(p => !held.has(p) && held.add(p));
-    return more.length ? [...base, ...more] : base as string[];
+    return { state, list: more.length ? [...base, ...more] : base as string[] };
   });
+  grown.state = state;
+  return grown.list;
 }
 
 function standingOf(project: Project, unit: UnitPast | undefined): StandingState {
@@ -520,7 +522,7 @@ function cargoOf(ctx: Ctx, inst: Instance, moving: readonly string[], motion?: M
   for (const p of mover) mark(p, MOVER);
   const inUnit: Test = p => is(p, UNIT), moves: Test = p => is(p, MOVER), isFixed: Test = p => ((flags[p] as number) & (UNIT | MOVER)) === UNIT, linksOf = (p: number): readonly Link[] => links[p] ?? [];
   const pivots = pivotPairs(ctx, inst, new Set(moving), motion), pivoted = (link: Link, a: number, b: number): boolean => pivots.size > 0 && pivots.has(pivotPair(link.id, ids.nameOf(a), ids.nameOf(b)));
-  const { own, history, others } = behind(ctx, inst), joined = inTurn([...history, ...others]);
+  const { own, history, joined } = behind(ctx, inst);
   const { positions, short } = standingOf(ctx.project, own), shorted = new Set([...short].flatMap(([id, is]) => is ? [ids.idOf(id)] : [])), loose = new Set<number>();
   for (const { fastenings } of history) for (const { occ, state } of fastenings) for (const p of idsOf(occ)) if (looseFastener(state)) loose.add(p); else loose.delete(p);
   const tight: Test = p => !loose.has(p) && !shorted.has(p);
@@ -753,7 +755,7 @@ interface At {
   rest?: string[];
   taken?: Set<string>
 }
-interface Kept { state: number; graph: Graph | null; worlds: World[]; lists: WeakMap<readonly string[], Map<string, string[]>>; pasts: WeakMap<Instance, UnitPast[]>; units: Map<string, UnitPast>; behinds: WeakMap<object, Behind[]>; settled: WeakMap<NodeModel, Map<string, NodeModel>>; plays: Map<string, { state: number; of: Map<string, Play[]> }>; facts: PlayFacts; copies: KnownCopies; shapes: Map<string, number>; builds: Map<Sample, Built>; plans: Map<string, StepPlan> }
+interface Kept { state: number; graph: Graph | null; worlds: World[]; lists: Map<readonly string[], Map<string, Grown>>; pasts: WeakMap<Instance, UnitPast[]>; units: Map<string, UnitPast>; behinds: WeakMap<object, Behind[]>; settled: WeakMap<NodeModel, Map<string, NodeModel>>; plays: Map<string, { state: number; of: Map<string, Play[]> }>; facts: PlayFacts; copies: KnownCopies; shapes: Map<string, number>; builds: Map<Sample, Built>; plans: Map<string, StepPlan> }
 interface Laid { present: Map<string, ReadonlySet<string>>; instanceOf: Map<string, string>; problems: Problem[] }
 interface Built { model: SampleModel; shape: string; laid: Laid; frames?: Map<string, ResultFrame>; copies?: Map<string, JoinCopies>; steps?: string; playing?: ReadonlyMap<string, unknown> }
 interface Shared { project: Project; graph: Graph; byId: Map<string, Join>; works: ReadonlyMap<string, string>; hasTool: boolean; kept: Kept }
@@ -767,6 +769,7 @@ interface Ctx extends Shared {
   look: <T>(read: (at: At) => T) => T;
   act: (change: (at: At) => void) => void
 }
+interface Grown { state: number; list: string[] }
 interface Fork { state: number; read?: (at: At) => unknown; next: Map<unknown, Fork>; done?: { node: NodeModel; acts: ((at: At) => void)[] }; nodes?: Map<string, NodeModel> }
 interface World { seats: Map<string, Seat | undefined>; plain: BitBuilder; reference: Sample | undefined; forks: Map<string, Fork> }
 
@@ -2648,9 +2651,10 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       for (const own of built) own.playing = plays;
       const again = (m: SampleModel, i: number, model: Parameters<typeof sampleOperations>[0]): Playback | null => {
         const was = before[i], own = built[i], playback = was?.model.playback;
-        if (!was || !own || !playback || own.frames !== was.frames) return null;
+        if (!was || !own || !playback || playback.gaps.size || own.frames !== was.frames) return null;
         const next = playback.again(model, m, walk.filter(id => m.nodes.get(id) !== was.model.nodes.get(id) || plays.get(id) !== was.playing?.get(id)));
-        if (next) m.frames = was.model.frames;
+        if (!next || next.gaps.size) return null;
+        m.frames = was.model.frames;
         return next;
       };
       for (const [i, m] of models.entries()) {
@@ -2856,13 +2860,15 @@ function expandOnce(shared: Shared, world: World, at: At, placed: ReadonlySet<st
     return fork.done.node;
   }
   const { sample } = at, trail: [(at: At) => unknown, unknown][] = [], acts: ((at: At) => void)[] = [];
+  let open: At | null = at;
   const ctx: Ctx = {
     ...shared, sample, label: sample.label, seat: id => sample.seat(id), placed, problems: [], shared: true,
-    look: read => { const seen = read(at); trail.push([read, seen]); return seen; },
-    act: change => { change(at); acts.push(change); },
+    look: read => { const seen = read(must(open, 'the build being worked out')); trail.push([read, seen]); return seen; },
+    act: change => { change(must(open, 'the build being worked out')); acts.push(change); },
   };
   const made = expandJoin(ctx, join);
   straightenArrivals(made);
+  open = null;
   if (!ctx.shared) return made;
   if (ctx.problems.some(p => !p.warning)) trail.push([({ sample: { label } }) => label, sample.label]);
   const node = into(root.nodes ??= new Map(), nodeKey(made), () => made);
@@ -2887,7 +2893,7 @@ function workOf(graph: Graph, byId: ReadonlyMap<string, Join>, hasTool: boolean,
 }
 
 const STATES_KEPT = 3;
-const freshKept = (): Kept => ({ state: 0, graph: null, worlds: [], lists: new WeakMap(), pasts: new WeakMap(), units: new Map(), behinds: new WeakMap(), settled: new WeakMap(), plays: new Map(), facts: { state: 0, fasteners: new Map(), turns: new Map() }, copies: freshCopies(), shapes: new Map(), builds: new Map(), plans: new Map() });
+const freshKept = (): Kept => ({ state: 0, graph: null, worlds: [], lists: new Map(), pasts: new WeakMap(), units: new Map(), behinds: new WeakMap(), settled: new WeakMap(), plays: new Map(), facts: { state: 0, fasteners: new Map(), turns: new Map() }, copies: freshCopies(), shapes: new Map(), builds: new Map(), plans: new Map() });
 const keptWork = new WeakMap<object, Kept>();
 function keptFor(project: Project, graph: Graph, samples: readonly Sample[]): Kept {
   const own = new Set(project.samples), sized = [...samples].reverse().find(sample => !own.has(sample)), kept = memoWeak(keptWork, sized ?? project, freshKept);
@@ -2897,10 +2903,17 @@ function keptFor(project: Project, graph: Graph, samples: readonly Sample[]): Ke
   }
   return kept;
 }
-function forgetOld({ state, worlds, units, plays }: Kept): void {
-  const old = (at: { state: number }): boolean => at.state <= state - STATES_KEPT;
-  const sweep = <K>(forks: Map<K, Fork>): void => { for (const [key, fork] of forks) if (old(fork)) forks.delete(key); else sweep(fork.next); };
-  for (const { forks } of worlds) sweep(forks);
+function forgetOld({ state, worlds, lists, units, plays }: Kept): void {
+  const old = (at: { state: number }): boolean => at.state <= state - STATES_KEPT, used = new Set<NodeModel>();
+  const sweep = <K>(forks: Map<K, Fork>): void => { for (const [key, fork] of forks) if (old(fork)) forks.delete(key); else { sweep(fork.next); if (fork.done) used.add(fork.done.node); } };
+  for (const { forks } of worlds) {
+    sweep(forks);
+    for (const { nodes } of forks.values()) for (const [key, node] of nodes ?? []) if (!used.has(node)) nodes?.delete(key);
+  }
+  for (const [base, grown] of lists) {
+    for (const [added, one] of grown) if (old(one)) grown.delete(added);
+    if (!grown.size) lists.delete(base);
+  }
   for (const [key, unit] of units) if (old(unit)) units.delete(key);
   for (const [key, { of, ...play }] of plays) if (old(play)) plays.delete(key); else for (const [work, list] of of) {
     const own = list.filter(one => !old(one));
