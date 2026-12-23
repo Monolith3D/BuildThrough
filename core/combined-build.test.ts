@@ -21,7 +21,7 @@ import type { Side, World } from './build-scene.support.ts';
 const asked: unknown[] = [];
 const carrier: Side = {
   matrix: tree({ supply: ['K', 'S'] }, ['beam', 'lid', 'bolt_1', 'bolt_2', 'gone'], { dimensions: [beamLength] }),
-  sizes: { sizer: { ...beamSizer, at(doc, project, size) { asked.push([project.id, project.config.supply, size.length]); return beamSizer.at(doc, project, size); } }, doc: {} },
+  sizes: { sizer: { ...beamSizer, at(doc, of) { asked.push([of.project.id, of.project.config.supply, of.build.size.length]); return beamSizer.at(doc, of); } }, doc: {} },
   boxes: { beam: [[-50, 0, 0], [50, 20, 20]], lid: [[-5, 30, 0], [5, 40, 5]], bolt_1: [[-30, 0, 30], [-20, 5, 35]], bolt_2: [[20, 0, 30], [30, 5, 35]], gone: [[0, 0, 60], [5, 5, 65]] },
   bom: billOf({ beam: 'Beam', lid: 'Lid', bolt_1: 'Bolt', bolt_2: 'Bolt', gone: 'Old clamp' }, { supplies: [{ name: 'Belt', category: 'bought', unit: 'm', quantityFrom: 'beltLength' }] }),
   partNames: {
@@ -38,7 +38,7 @@ const pair = (min: number, max: number, assemble: PairMatrix['assemble'] = []): 
 const world = (more: Partial<World> = {}): World => ({ sides: { carrier, slide }, pairs: [pair(-50, 50)], size: { length: 200 }, ...more });
 
 setDimensionSurfaceGate({ available: () => true, offered: () => true });
-registerSupplyQuantity('beltLength', ({ config }, { length = 0 }) => ({ quantity: config.supply === 'K' ? length / 50 : 0 }));
+registerSupplyQuantity('beltLength', ({ build: { size: { length = 0 } }, project: { config } }) => ({ quantity: config.supply === 'K' ? length / 50 : 0 }));
 const named = (ids: string[]) => installProjectSelectorHooks({
   projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }], buildParts: project => ids.map(id => ({ label: id, project: id, guide: id === project })),
 });
@@ -123,8 +123,8 @@ test('repeated, limited, unlisted and generated parts count the same in every gu
     bom: billOf({ pad: 'Pad', nut: 'Nut', shelf: 'Shelf', jig: 'Jig' }), paths: { pad: 'corner', nut: 'corner', shelf: 'middle', jig: 'corner' }, unlisted: ['jig'],
   };
   registerGeneratorPlugin({
-    id: 'panel-maker', bomLines: ({ config }) => [{ name: 'Panel', quantity: config.size === 'B' ? 3 : 1, include: '', componentId: 'panel' }],
-    cutFiles: ({ config }) => [{ name: `panel-${String(config.size)}.dxf`, text: '', quantity: 1, include: '' }],
+    id: 'panel-maker', bomLines: ({ project: { config } }) => [{ name: 'Panel', quantity: config.size === 'B' ? 3 : 1, include: '', componentId: 'panel' }],
+    cutFiles: ({ project: { config } }) => [{ name: `panel-${String(config.size)}.dxf`, text: '', quantity: 1, include: '' }],
   });
   const seen = inEvery({ sides: { foot, plate }, pairs: [{ projects: ['foot', 'plate'], rows: [], align: [{ project: 'foot', paths: ['corner'], points: [{ at: [0, 0, 0] }, { at: [90, 0, 0] }] }] }] }, () => ({ bill: listed(), files: generatedPackageFiles().map(file => file.name) }));
   assert.deepEqual(seen, { bill: [['foot', [['Nut', 2], ['Pad', 2]]], ['plate', [['Sheet', 1], ['Panel', 3]]]], files: ['panel-B.dxf'] });

@@ -10,7 +10,7 @@ import { SmartBeltSolver } from './belt-driver/path_solver.js';
 import { must } from './checked.js';
 import { thing } from './model.support.ts';
 import { smartObjectDriver } from './smart-objects.js';
-import { setModel } from './state-model.js';
+import { loadedProject } from './state-doubles.support.ts';
 
 const node = (id: string, centreMm: [number, number], radiusMm = 0, wrap?: 'cw' | 'ccw') => ({ id, centreMm, radiusMm, ...(wrap && { wrap }) });
 const loop = {
@@ -26,8 +26,8 @@ const strand = {
 const mirrored = { ...strand, teethSide: undefined, nodes: strand.nodes.map(({ centreMm: [x, y], wrap, ...rest }) => ({ ...rest, centreMm: [-x, y], ...(wrap && { wrap: wrap === 'cw' ? 'ccw' : 'cw' }) })) };
 
 function belt(descriptor: object) {
-  setModel('smartObjectDescriptors', { format: 'monolith-smart-objects-v1', descriptors: { belt: descriptor } });
-  const instance = must(must(smartObjectDriver('belt'), 'the belt driver').create({ record: thing('x', 'seated'), parent: new THREE.Group() }), 'a belt');
+  const project = { ...loadedProject('one', { smartObjects: { format: 'monolith-smart-objects-v1', descriptors: { belt: descriptor } } }), role: 'guide' as const, config: {} };
+  const instance = must(must(smartObjectDriver('belt'), 'the belt driver').create({ record: thing('x', 'seated'), parent: new THREE.Group(), owner: () => ({ build: { projects: [project], pairs: [], choices: {}, size: {}, hidden: new Map() }, project, parts: [] }) }), 'a belt');
   return { instance, band: instance.meshes[0] as THREE.Mesh };
 }
 

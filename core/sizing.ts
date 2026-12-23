@@ -5,7 +5,7 @@ import { bundleLacksData, fetchData } from './data-transport.js';
 import { invalidate } from './instance.js';
 import { geometryBox } from './meshlib.js';
 import { effectiveMatrixMm } from './placement.js';
-import { loadSitePlugins } from './project-plugins.js';
+import { loadSitePlugins, type PluginContext } from './project-plugins.js';
 import { recipeSizer } from './recipe-sizer.js';
 import type { Box3 } from './size-recipe.js';
 import type { BuilderRegistryEntry } from './state.js';
@@ -24,7 +24,7 @@ export interface Sizer<Doc = unknown> {
   readonly file: string;
   readonly onPages: boolean;
   problems(doc: unknown): string[];
-  at(doc: Doc, project: BuildProject, size: Size): Sized | null;
+  at(doc: Doc, of: PluginContext): Sized | null;
 }
 export interface ProjectSizes { readonly sizer: Sizer; readonly doc: unknown; readonly failure?: Error }
 export type View = 'configure' | 'pages' | 'picture';
@@ -54,9 +54,9 @@ export const SIZE_UNAVAILABLE_NOTICE = 'This size cannot be shown yet. The guide
 export const sizeUndrawn = ({ projects, size }: Build): boolean =>
   projects.some(({ matrix, sizes }) => !sizes?.doc && !!matrix?.dimensions?.some(own => own.surface && (size[own.id] ?? own.default) !== own.default));
 
-export function atSize({ size }: Build, project: BuildProject, view: View): Sized | null {
+export function atSize(build: Build, project: BuildProject, view: View): Sized | null {
   const { sizes, role } = project;
-  return sizes?.doc && (sizes.sizer.onPages || view === 'configure' || (view === 'pages' && role !== 'guide')) ? sizes.sizer.at(sizes.doc, project, size) : null;
+  return sizes?.doc && (sizes.sizer.onPages || view === 'configure' || (view === 'pages' && role !== 'guide')) ? sizes.sizer.at(sizes.doc, { build, project }) : null;
 }
 
 export function boxAround(shapes: readonly (readonly [THREE.BufferGeometry, THREE.Matrix4])[]): Box3 | null {

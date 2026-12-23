@@ -4,11 +4,14 @@ import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, leftOut, 
 import { configureHides } from './configure-hidden.js';
 import { syncCopies } from './copies.js';
 import { selectedOccurrenceIds } from './matrix-selection-domain.js';
+import { putBack } from './meshlib.js';
+import { guideOfPartner } from './open-guide.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
 import { generatorPlugin, generatorReferenceBox } from './project-plugins.js';
 import { PROJECTS } from './projects.js';
 import type { Box3 } from './size-recipe.js';
 import { atSize, boxAround, boxAsLoaded, drawSizes, type View } from './sizing.js';
+import { applySmartObjectsConfigureState } from './smart-objects.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -80,7 +83,7 @@ function workOut(build: Build, view: View): Stands {
       }
     }
     if (align.matchBounds) {
-      const box = generatorReferenceBox({ dataset: partner.ds, matrix: partner.matrix, config: partner.config, cfgSize: build.size }), own = sized.get(project.id)?.outline;
+      const box = generatorReferenceBox({ build, project: partner }), own = sized.get(project.id)?.outline;
       if (!box || !own) throw new Error('The matching outlines are unavailable.');
       shift = point(box.min).sub(point(own.min));
       if (box.max.some((v, i) => Math.abs(v - shift.getComponent(i) - Number(own.max[i])) > TOLERANCE_MM)) throw new Error('The outlines do not match at this size.');
@@ -115,7 +118,7 @@ const ALONE: Stands = { stands: new Map(), lost: new Set(), refused: new Set(), 
 let known: { of: readonly unknown[]; answer: Stands }[] = [];
 export function standsOf(build: Build, view: View = 'configure'): Stands {
   if (build.projects.length < 2) return ALONE;
-  const of = [JSON.stringify([build.choices, build.size, view, MODEL_STATE.arrivals]), ...build.pairs, ...build.projects.flatMap(({ ds, role, registry, matrix, sizes, cell, guide }) => [ds, generatorPlugin(ds.generated), role, registry, registry.size, matrix, sizes, cell, guide])];
+  const of = [build, view, MODEL_STATE.arrivals, ...build.projects.flatMap(({ ds, registry }) => [generatorPlugin(ds.generated), registry.size])];
   const kept = known.find(entry => entry.of.length === of.length && entry.of.every((value, i) => value === of[i])), answer = kept?.answer ?? workOut(build, view);
   if (!kept) known = [{ of, answer }, ...known.slice(0, 3)];
   return answer;
@@ -136,9 +139,9 @@ function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: TH
 function seatParts(build: Build, project: BuildProject, onPages: boolean): void {
   const { registry, drawnByGuide } = project, shows = shownParts(build, project);
   registry.forEach((entry, key) => {
-    const visible = shows(key, entry) && !(onPages && drawnByGuide?.has(entry.occId ?? ''));
+    const visible = shows(key, entry) && !(onPages && (entry.smartObject || drawnByGuide?.has(entry.occId ?? '')));
     for (const mesh of entry.meshes) {
-      if (mesh.userData.seat) mesh.position.copy(mesh.userData.seat);
+      putBack(mesh);
       mesh.visible = visible;
     }
   });
@@ -183,7 +186,10 @@ function arrange(build: Build, view: View): void {
   for (const { userData } of pushed) delete userData.placedSeat;
   copies = [];
   pushed = [];
-  for (const project of partners) seatParts(build, project, onPages);
+  for (const project of partners) {
+    seatParts(build, project, onPages);
+    if (!onPages && project.guide?.drawn.length) applySmartObjectsConfigureState(configureHides(project), project.registry, guideOfPartner(build, project));
+  }
   drawSizes(build, view);
   if (onPages) syncCopies();
   if (!root) return;

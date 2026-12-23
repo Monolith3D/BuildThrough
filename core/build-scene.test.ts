@@ -4,18 +4,21 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { Vector3 } = await import('three');
+const THREE = await import('three');
 const { geometryArrived, setBuildState } = await import('./boot.js');
 const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
-const { currentBuild, setPartners } = await import('./build-projects.js');
+const { currentBuild, partnerOf, setPartners } = await import('./build-projects.js');
 const { fitSamples } = await import('./consumer-fit.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
+const { collectMaterials } = await import('./materials.js');
 const { showPage } = await import('./page-player.js');
 const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
+const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.js');
 const { ST } = await import('./state.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
-const { setModel } = await import('./state-model.js');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { defCfg } = await import('./config-resolve.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
@@ -23,7 +26,7 @@ const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
 import type { PairMatrix } from './pairs.js';
-import type { Side } from './build-scene.support.ts';
+import type { Side, World } from './build-scene.support.ts';
 
 test('a build looks the same whichever of its guides is open, at every size', () => {
   for (const [size, corner] of [[200, 100], [300, 150]] as const) {
@@ -35,7 +38,7 @@ test('a build looks the same whichever of its guides is open, at every size', ()
       if (guide === 'chassis') assert.deepEqual(parts().map(mesh => [mesh.userData.partKey, ...middleOf(mesh)].join(' ')).sort(), [
         `occ|left ${String(-corner)} -140 10`, `occ|pad ${String(-corner - 10)} -45 -15`, `occ|pad ${String(corner + 10)} 45 -15`, 'occ|panel 0 63 40', 'occ|plate 0 0 5', `occ|right ${String(corner)} -140 10`,
       ]);
-      framed.push(fitSamples().box.getSize(new Vector3()).toArray().map(Math.round).sort((a, b) => a - b).join(' '));
+      framed.push(fitSamples().box.getSize(new THREE.Vector3()).toArray().map(Math.round).sort((a, b) => a - b).join(' '));
       return drawnFrom('plate');
     });
     for (const drawn of seen) assert.deepEqual(drawn, seen[0]);
@@ -56,6 +59,9 @@ test('a guide has the same pages whether it is the open one or the one of anothe
   const build = currentBuild(), foot = must(build.projects.find(({ id }) => id === 'foot'), 'foot');
   assert.deepEqual(open, ['pad', 'tool'], 'the stand is not on the path the foot is placed by, a tool needs no path, and the jig belongs to another choice');
   assert.deepEqual(guideOfPartner(build, { ...foot, guide })?.pages.map(page => page.id), open);
+  const again = (config = foot.config) => guideOfPartner(currentBuild(), { ...foot, guide, config });
+  assert.equal(again(), again(), 'the same choice opens it once');
+  assert.notEqual(again({ ...foot.config, mount: 'N' }), again());
 });
 
 test('a project that finds no place is left out and named', () => {
@@ -130,11 +136,11 @@ test('a scene generator draws into its own project, from its own choices', () =>
   const calls: string[] = [];
   registerSceneGenerator({
     id: 'posts', phase: 'before-contributors', applies: ds => ds?.generated === 'chassis', load: () => Promise.resolve(), dispose() {},
-    sync({ cell, config, registry, projects, guide }) {
-      calls.push([config.family, projects.length, guide ? 'own guide' : 'no guide'].join(' '));
+    sync({ build, project: { cell, config, registry, role } }) {
+      calls.push([config.family, build.projects.length, role].join(' '));
       if (registry.has('occ|post')) return { registryChanged: false };
       const post = boxPart('post', [[0, 0, 0], [10, 10, 100]]);
-      cell.add(post);
+      cell?.add(post);
       registry.set('occ|post', { meshes: [post], name: 'Post', comp: 'post' });
       return { registryChanged: true };
     },
@@ -145,9 +151,9 @@ test('a scene generator draws into its own project, from its own choices', () =>
   assert.deepEqual([at('chassis').registry.has('occ|post'), openRegistry().has('occ|post')], [true, false]);
   assert.deepEqual(middleOf(partOf(at('chassis'), 'post')), [5, -55, 30], 'and the part stands where its project stands');
   openBuild('chassis', world);
-  assert.deepEqual([...new Set(calls)], ['B 2 no guide', 'B 2 own guide'], 'only the open guide divides what is drawn');
+  assert.deepEqual([...new Set(calls)], ['B 2 out', 'B 2 guide']);
   setBuildState(buildSpecFromMatrix({ family: 'A' }));
-  assert.equal(calls.at(-1), 'A 2 own guide', 'also for a build that is only shown');
+  assert.equal(calls.at(-1), 'A 2 guide', 'also for a build that is only shown');
 });
 
 const lamp: Side = { matrix: tree({ glow: ['G'] }, ['bulb']), boxes: { bulb: [[0, 0, 90], [5, 5, 95]] } };
@@ -184,7 +190,7 @@ test('on the pages a partner leaves out the parts the guide draws itself, in Con
 });
 
 test('on a guide page the camera frames the work, and in Configure all that is drawn', () => {
-  const wide = () => Math.round(fitSamples().box.getSize(new Vector3()).x);
+  const wide = () => Math.round(fitSamples().box.getSize(new THREE.Vector3()).x);
   openBuild('clips', everyAlignment(300));
   openTestGuide(guideOf([{ id: 'one', stage: 'Stage', shows: ['occ|left', 'occ|right'] }]));
   showPage(0, 1);
@@ -192,6 +198,53 @@ test('on a guide page the camera frames the work, and in Configure all that is d
   assert.equal(wide(), 120);
   configure();
   assert.equal(wide(), 340);
+});
+
+test('every project draws its own things in Configure, from its own choices and parts, and a page only those of its guide', () => {
+  const asked: string[] = [];
+  registerSmartObjectDriver('ring', {
+    create: ({ record, owner }) => ({
+      meshes: [boxPart(record.id, [[0, 0, 0], [1, 1, 1]])], stateOrder: () => ['loose', 'fitted'],
+      apply(_from, to) { const { project, parts } = owner(); asked.push([record.id, to, project.id, Object.values(project.config).join(), parts.map(([key]) => key.slice(4)).join('+')].join(' ')); },
+    }),
+  });
+  const ringed = (id: string, part: string) => guideOf([{ id: 'one', stage: 'Stage', shows: ['belt|' + id, 'occ|' + part], drawn: [[0, 'loose', 'fitted']] }], { drawn: [{ key: 'belt|' + id, id, kind: 'ring', descriptor: '', initialState: 'loose' }] });
+  const world: World = { sides: { lamp: { ...lamp, guide: ringed('shade', 'bulb') }, slider: { ...slider, guide: ringed('band', 'left') } }, pairs: [{ projects: ['lamp', 'slider'], rows: [out('slider', 'dummy')] }] };
+  const rings = () => parts().map(mesh => String(mesh.userData.partKey)).filter(key => key.startsWith('belt|')).sort();
+  for (const guide of ['lamp', 'slider']) {
+    openBuild(guide, world);
+    setGuide('GUIDE', must(world.sides[guide]?.guide, guide));
+    assert.deepEqual(syncSmartObjectRegistry(), { objects: 2, errors: [] });
+    openGuideOfBuild();
+    asked.length = 0;
+    configure();
+    assert.deepEqual([rings(), [...new Set(asked)].sort()], [['belt|band', 'belt|shade'], ['band fitted slider O left+right', 'shade fitted lamp G bulb']], guide);
+    configure(false);
+    showPage(0, 1);
+    assert.deepEqual(rings(), [guide === 'lamp' ? 'belt|shade' : 'belt|band'], guide);
+  }
+  openBuild('slider', { ...world, sides: { ...world.sides, lamp: { ...world.sides['lamp'] as Side, fixed: { config: { glow: 'G' }, size: {} } } } });
+  setGuide('GUIDE', must(world.sides['slider']?.guide, 'slider'));
+  assert.deepEqual(syncSmartObjectRegistry(), { objects: 2, errors: [] }, 'also beside a project whose choices are fixed');
+});
+
+test('what another project draws has its materials, turns its parts back when it goes, and goes with it', () => {
+  const rubber = (id: string) => Object.assign(boxPart(id, [[0, 0, 0], [1, 1, 1]]), { material: new THREE.MeshStandardMaterial({ name: 'Rubber' }) }), thrown: string[] = [];
+  registerSmartObjectDriver('ring', { create: ({ record }) => ({ meshes: [rubber(record.id)], apply: () => undefined, drivenRotations: () => [{ key: 'occ|bulb', axis: new THREE.Vector3(0, 0, 1), angle: 1 }], dispose: () => { thrown.push(record.id); } }) });
+  const guide = guideOf([{ id: 'one', stage: 'Stage', shows: ['belt|shade', 'occ|bulb'] }], { drawn: [{ key: 'belt|shade', id: 'shade', kind: 'ring', descriptor: '', initialState: 'on' }], cells: { 'belt|shade': { glow: { G: 'need' } } } });
+  const at = openBuild('slider', { sides: { lamp: { ...lamp, guide }, slider }, pairs: [{ projects: ['lamp', 'slider'], rows: [] }] }), partner = must(partnerOf('lamp'), 'lamp'), bulb = must(partner.registry.get('occ|bulb')?.meshes[0], 'bulb');
+  partner.materialBindings = { 'n:rubber': 'n:rubber-black' };
+  syncSmartObjectRegistry();
+  collectMaterials();
+  assert.ok(MODEL_STATE.matBuckets.some(({ sig, mats }) => sig === 'n:rubber-black' && mats.includes(must(partner.registry.get('belt|shade')?.meshes[0], 'ring').material as import('three').MeshStandardMaterial)));
+  const turned = (glow: string) => { setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, glow }); configure(); return Math.round(2e6 * Math.asin(bulb.quaternion.z)) / 1e6; };
+  assert.deepEqual([turned('G'), turned('R'), turned('G')], [1, 0, 1]);
+  arrangePages();
+  assert.equal(bulb.quaternion.z, 0, 'and on the pages of the guide it lies as it was made');
+  assert.ok(at('lamp'));
+  setPartners([]);
+  syncSmartObjectRegistry();
+  assert.deepEqual(thrown, ['shade']);
 });
 
 test('a project built later in the guide of another has no place on its pages', () => {

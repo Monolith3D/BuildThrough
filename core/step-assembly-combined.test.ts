@@ -51,7 +51,7 @@ const boxes: StepAdapter = {
   },
 };
 registerStepAdapter('boxes', boxes);
-registerGeneratedStepAdapter('chassis', () => boxes);
+registerGeneratedStepAdapter('chassis', boxes);
 const filed = (world: World, stepAdapter = 'boxes'): World => ({
   ...world, sides: Object.fromEntries(Object.entries(world.sides).map(([id, side]): [string, Side] => [id, {
     ...side, ds: { ...side.ds, base: `p/${id}/`, stepAdapter }, partNames: { version: 1, names: { pad: 'Rubber pad' }, groups: { [id]: id + ' files' } },

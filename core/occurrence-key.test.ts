@@ -55,10 +55,11 @@ test('reused identity does not freeze matrix selection or a generated registry',
   setModel('smartObjectDescriptors', {descriptors:{}});
   const first=must(buildSpecFromMatrix({fit:'A'}),'the fit A build');
   assert.deepEqual([...first.out],['occ|b2'],'a chosen part stays, also when another row spells it differently');
-  const row=at(must(MATRIX_STATE.MAT,'the loaded matrix').rows,0);
+  const edited=structuredClone(must(MATRIX_STATE.MAT,'the loaded matrix')),row=at(edited.rows,0);
   must(row.occurrences,'the occurrences of row a').push('new:1');
   must(row.cells,'the cells of row a').fit={B:'need'};
-  assert.deepEqual([[...must(buildSpecFromMatrix({fit:'A'}),'the edited build').out],[...first.out]],[['occ|sameid','occ|a1','occ|new1','occ|b2'],['occ|b2']],'changes in place are seen at once, the build before keeps its own');
+  setMatrix('MAT', edited);
+  assert.deepEqual([[...must(buildSpecFromMatrix({fit:'A'}),'the edited build').out],[...first.out]],[['occ|sameid','occ|a1','occ|new1','occ|b2'],['occ|b2']],'another matrix is seen at once, the build before keeps its own');
 
   const {buildShared}=await import('./loader.js');
   const THREE=await import('three');

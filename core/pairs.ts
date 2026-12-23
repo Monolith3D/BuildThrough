@@ -177,10 +177,6 @@ type Member = Pick<MemberMatrix,'id'> & { matrix: MatrixDocument | null };
 export function memberConfig(c: Combination, m: Member, cfg: BuildConfig): BuildConfig {
   return Object.fromEntries((m.matrix?.axes ?? []).map(a => [a.id,cfg[c.field(m.id + '.' + a.id)] ?? '']));
 }
-export function memberView(c: Combination, m: Member, cfg: BuildConfig): BuildConfig {
-  const own = (m.matrix?.axes ?? []).map(a => [a.id,cfg[c.field(m.id + '.' + a.id)]] as const), ids = new Set(own.map(([id]) => id));
-  return Object.fromEntries([...Object.entries(cfg).filter(([id]) => !ids.has(id)), ...own.filter((e): e is [string, string] => e[1] !== undefined)]);
-}
 export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<string,number> | null | undefined) {
   return c.members.map(m => {
     const local = memberConfig(c,m,cfg);

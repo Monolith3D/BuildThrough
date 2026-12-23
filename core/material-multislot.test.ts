@@ -125,8 +125,8 @@ test('a partner keeps the finishes its own project chose, in either project\'s g
   setModel('matBuckets', []);
   setPartners([loadedProject('partner', { registry: new Map(registryEntries([['part', { name: 'Mount', comp: 'Mount' }]])), geometryAppearances: finish('n:black-anodized') })]);
   ST.pivot = { traverse(fn: (object: object) => void) {
-    fn({ isMesh: true, userData: { partKey: 'part' }, material: own });
-    fn({ isMesh: true, userData: { partKey: 'part', project: 'partner' }, material: theirs });
+    fn({ isMesh: true, userData: { partKey: 'part' }, material: own, parent: null });
+    fn({ isMesh: true, userData: { partKey: 'part' }, material: theirs, parent: { userData: {}, parent: { userData: { project: 'partner' }, parent: null } } });
   } } as unknown as import('three').Group;
   collectMaterials();
   const bucketOf = (material: object) => MODEL_STATE.matBuckets.find(bucket => bucket.mats.includes(material as import('three').MeshStandardMaterial))?.sig;

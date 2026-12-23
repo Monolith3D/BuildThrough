@@ -1,3 +1,4 @@
+import type { PluginContext } from '../project-plugins.js';
 import type { MatrixRow } from '../matrix-selection-domain.js';
 import type { MatrixConfig } from '../matrix-selection.js';
 import { buildSpecFromMatrix } from '../build-resolve.js';
@@ -108,7 +109,7 @@ export interface StepAdapterContext {
   matrix?: typeof MATRIX_STATE.MAT | undefined;
   dataset?: typeof PROJECT_STATE.DS | undefined;
   cfgSize?: Readonly<Record<string, number>> | null | undefined;
-  projects?: readonly string[] | undefined;
+  of?: PluginContext | undefined;
   recipeVersion?: string | undefined;
   recipeOverlays?: readonly RecipeVersionOverlay[] | undefined;
   sourceUrl: (url: string) => string | null;
