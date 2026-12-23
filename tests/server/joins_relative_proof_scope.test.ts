@@ -3,7 +3,7 @@ import type { SampleModel } from '../../server/joins/resolve.ts';
 import type { Catalog } from '../../server/joins/engine.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { SweepSpec } from '../../server/joins/geometry.ts';
+import type { SweepSpec } from '../../server/joins/sweep.ts';
 import { testing, withProofScope } from '../../server/joins/geometry.ts';
 import type { Operation } from '../../server/joins/operations.ts';
 const make = (): Operation => ({ key: 'one', join: 'fit', instance: 'unit#0', input: 0, order: 0, sub: 0, kind: 'place', movers: ['part'], hinge: null, frame: [0, 0, 0], start: { offset: [0, 0, 10], angle: 0 }, end: { offset: [0, 0, 0], angle: 0 }, phases: [{ kind: 'line', from: { offset: [0, 0, 10], angle: 0 }, to: { offset: [0, 0, 0], angle: 0 }, permits: { seat: true, thread: false, deflection: false }, label: 'into the seat', weight: 1 }], screw: false, stack: null, unit: null, returns: false, present: [], displaced: [] });

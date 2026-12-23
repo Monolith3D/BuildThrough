@@ -116,6 +116,16 @@ test('the brief of a join and free-directions give the same ways out, as far as 
   assert.equal(brief.driverAccess['headSide'], true, 'a head read from its shape counts too');
 });
 
+test('a neighbour a part is declared to flex into is named as declared, with a limit or without one', async () => {
+  const pad = (into: unknown): Occurrence => ({ ...makeBoxOcc('occ_pad', 'Insulation', [0, 0, 0], [20, 20, 5]), deflection: { kind: 'spring', into } as Occurrence['deflection'] });
+  for (const into of [['Screw'], [{ pattern: 'Screw', maxMm: 0.651 }]]) {
+    const { project, sample } = syntheticProject([pad(into), makeBoxOcc('occ_screw', 'Screw', [5, 5, 4], [8, 8, 12])]), graph = emptyGraph(project.dataset);
+    const engine = mockReadsEngine(sample, body => 'load' in body ? { ok: true, loaded: ['occ_pad', 'occ_screw'], placed: {}, boxes: {} } : { ok: true, near: { occ_screw: { d: 0, lb: 0, ub: 0, overlap: true, a: [6, 6, 5], b: [6, 6, 4] } } }, 9004);
+    const read = await withGeometryEngine(engine, () => geometryRead(project, () => buildModel(project, graph), { op: 'neighbours', config: 'cfg', part: 'occ_pad' }, {}));
+    assert.equal(at(read['neighbours'] as Json[], 0)['declared'], 'Insulation is declared a spring into Screw', JSON.stringify(into));
+  }
+});
+
 test('unread CAD ahead of a farther loaded hit marks obstruction and free-directions unproven without claiming freeMm', async () => {
   const mover = makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]);
   const unreadNear = makeBoxOcc('occ_unread', 'UnreadNearWall', [-5, -5, 13], [5, 5, 16]);

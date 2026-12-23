@@ -112,7 +112,7 @@ const TOOLS: ToolSpec[] = [
     in: desc('catalog ancestor glob(s)'), parent: str('catalog subassembly glob'),
     part: str('part CAD glob or occ id'), join: desc('brief join id/object or uses join id'),
     var: str('uses var name'), ids: arr('motions join ids', STR_ITEM), chapter: str('motions chapter'),
-    geometry: bool('brief: add OCCT free dirs'), bench: bool('brief: bench free dirs'),
+    geometry: bool('brief: add free dirs'), bench: bool('brief: bench free dirs'),
     timeoutMs: num('brief deadline ms', { exclusiveMinimum: 0 }), meshes: bool('scene: false for counts only'),
     limit: num('part/uses max items', { minimum: 1 }), cursor: num('uses cursor', { minimum: 0 }),
   }, ['mode'], rules('mode', READ_MODES, { part: ['dataset', 'part'], brief: ['dataset', 'join'], scene: ['dataset', 'config'], ops: [] }, ['dataset'])),
