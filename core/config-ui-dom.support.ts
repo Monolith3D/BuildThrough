@@ -194,7 +194,7 @@ export function tabStrip(slot:FakeElement){
     controls:buttons.map(button=>button.getAttribute('aria-controls')),
     active:buttons.find(button=>button.getAttribute('aria-selected')==='true')?.dataset.val||'',
     click(id:string){ const button=find(id); if(button&&button.onclick) button.onclick(); },
-    /** A key pressed while standing on one tab, answered as the shared tabs do (core/tabs.browser.test.ts). */
+    /** A key pressed while standing on one tab, answered as the shared tabs do (builder/controls.browser.test.ts). */
     key(id:string,name:string){
       const from=buttons.findIndex(entry=>entry.dataset.val===id), count=buttons.length;
       const to=({ArrowRight:(from+1)%count, ArrowLeft:(from-1+count)%count, Home:0, End:count-1} as Record<string,number>)[name];

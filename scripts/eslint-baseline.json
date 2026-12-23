@@ -1,35 +1,17 @@
 {
   "format": "monolith-eslint-baseline-v1",
   "files": {
-    "builder/boot-gate-source.test.ts": {
-      "garden/no-source-text": 2
-    },
-    "builder/callout-pin.layout.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "builder/header-module-source.test.ts": {
-      "garden/no-source-text": 4
-    },
     "builder/initial-route.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "builder/island-endscroll-source.test.ts": {
       "garden/no-source-text": 1
     },
     "builder/playback.test.ts": {
       "garden/no-source-text": 1
-    },
-    "builder/reader-surfaces-source.test.ts": {
-      "garden/no-source-text": 7
     },
     "builder/route-lease.test.ts": {
       "garden/no-source-text": 1
     },
     "core/boot-concurrency.test.ts": {
       "garden/no-source-text": 1
-    },
-    "core/config-ui.test.ts": {
-      "garden/no-source-text": 2
     },
     "core/environment-fallback.test.ts": {
       "@typescript-eslint/no-non-null-assertion": 5
@@ -38,23 +20,8 @@
       "@typescript-eslint/no-non-null-assertion": 4,
       "@typescript-eslint/restrict-template-expressions": 1
     },
-    "core/island-body.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "core/island-foot.test.ts": {
-      "garden/no-source-text": 1
-    },
     "core/island-frame.test.ts": {
       "garden/no-source-text": 1
-    },
-    "core/island-head.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "core/island-rhythm.test.ts": {
-      "garden/no-source-text": 2
-    },
-    "core/parts-tracker.test.ts": {
-      "garden/no-source-text": 2
     },
     "core/path-belt.test.ts": {
       "@typescript-eslint/no-non-null-assertion": 17,
@@ -75,12 +42,6 @@
       "garden/no-source-text": 2
     },
     "core/step-assembly-source.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "core/step-callout.test.ts": {
-      "garden/no-source-text": 1
-    },
-    "core/step-note.test.ts": {
       "garden/no-source-text": 1
     },
     "scripts/affected.test.ts": {
