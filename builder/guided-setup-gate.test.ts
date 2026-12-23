@@ -241,6 +241,7 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     setMatrix('MAT', sizedMatrix);
     setConfiguration('treeCfg', {size:'S'});
     setSettings('BUILDER_SETTINGS', {...saved.settings, withheldSurfacePaths:{sized:{'builder.stage-preview':{size:['S']}}}});
+    setProject('DS', datasetRow({project:'sized',seq:'sized',matrix:'variants/projects/sized/decision_matrix.json',derived:{bom:true,provenance:false},derivedPaths:{bom:'sized/bom.json'}}));
     setBuilderDocs('_deliv', {sourceFailed:true, failures:{}});
     for(const offered of [true, false]){
       lead.textContent='';
@@ -278,6 +279,43 @@ test('Download stays a locked tile when deliverables are off and a withheld path
     setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
     openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setModel('MANIFEST', saved.manifest); setBuilderDocs('_deliv', saved.deliv);
     setSettings('BUILDER_SETTINGS', saved.settings); setConfiguration('configured', saved.configured); setConfiguration('treeCfg', saved.treeCfg);
+  }
+});
+
+test('a parts list that did not load is asked for again when the page opens again, and only then', async ()=>{
+  const { setProject, PROJECT_STATE }=await import('../core/state-project.js');
+  const { GUIDE_STATE }=await import('../core/state-guide.js');
+  const { guideOf, openTestGuide }=await import('../core/guide.support.ts');
+  const { setModel, MODEL_STATE }=await import('../core/state-model.js');
+  const { datasetRow }=await import('../core/state-doubles.support.ts');
+  const saved={mat:MATRIX_STATE.MAT, ds:PROJECT_STATE.DS, projKey:PROJECT_STATE.projKey, dsKey:PROJECT_STATE.dsKey, guide:GUIDE_STATE.GUIDE, build:MODEL_STATE.BUILD, registry:MODEL_STATE.registry, deliv:BUILDER_DOCS_STATE._deliv, fetch:globalThis.fetch};
+  let lost=true, asked=0;
+  const settle=async()=>{ for(let i=0;i<6;i++) await new Promise(resolve=>setImmediate(resolve)); };
+  const download=(root:El):string=>root.children.map(node=>(node.className.split(/\s+/).includes('delivtile') ? node.innerHTML : '')+download(node)).join('');
+  try{
+    globalThis.fetch=(async()=>{ asked++; return lost ? {ok:false, status:503} : {ok:true, status:200, json:async()=>[{name:'Bracket', category:'Parts', quantity:1}]}; }) as unknown as typeof globalThis.fetch;
+    setProject('projKey','lost'); setProject('dsKey','lost');
+    setProject('DS', datasetRow({project:'lost',seq:'lost',matrix:'variants/projects/lost/decision_matrix.json',derived:{bom:true,provenance:false},derivedPaths:{bom:'lost/bom.json'}}));
+    setModel('registry', new Map([['occ|a', {members:new Set([0]),meshes:[]}]]) as unknown as typeof MODEL_STATE.registry);
+    setModel('BUILD', {rows:[], out:new Set<string>(), config:{}});
+    openTestGuide(guideOf([{stage:'Frame',id:'s1',title:'Mount bracket',shows:['occ|a']}]));
+    setMatrix('MAT', {version:1, axes:[], rows:[], sections:[]});
+    setConfiguration('configured', true); setConfiguration('treeCfg', {});
+    setBuilderDocs('_deliv', null);
+    const h=harness({deliverablesEnabled:()=>true});
+    h.api.enterBuilder(); await settle();
+    assert.match(download(h.hosts.buildTiles), /did not load/);
+    h.api.buildBuildTiles(); await settle();
+    assert.equal(asked, 1, 'drawing the page again asks for nothing');
+    h.api.exitBuilder(); h.api.enterBuilder(); await settle();
+    assert.deepEqual([asked, /did not load/.test(download(h.hosts.buildTiles))], [2, true], 'a list that is really missing still says so');
+    lost=false;
+    h.api.exitBuilder(); h.api.enterBuilder(); await settle();
+    assert.deepEqual([asked, /did not load/.test(download(h.hosts.buildTiles))], [3, false], 'the list is there without a visit to Download');
+  }finally{
+    globalThis.fetch=saved.fetch;
+    setMatrix('MAT', saved.mat); setProject('DS', saved.ds); setProject('projKey', saved.projKey); setProject('dsKey', saved.dsKey);
+    openTestGuide(saved.guide); setModel('BUILD', saved.build); setModel('registry', saved.registry); setBuilderDocs('_deliv', saved.deliv);
   }
 });
 

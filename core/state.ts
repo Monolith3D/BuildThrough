@@ -93,8 +93,6 @@ interface BuilderState {
   spreadRoot: THREE.Group;
   _builderCommandsReady: boolean;
   _camSig: string;
-  _delivTileLoadFailed: boolean;
-  _delivTileLoadPending: boolean;
   _dlBusy: boolean;
   _environmentPendingTintKey: null | string;
   _environmentTintTimer: null | TimerId;
