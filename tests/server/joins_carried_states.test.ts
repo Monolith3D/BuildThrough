@@ -63,6 +63,14 @@ test('an edit of one join leaves what the others do as it was, the very same obj
   for (const [i, sm] of after.samples.entries()) for (const id of ['posts', 'rings', 'cap']) assert.equal(sm.nodes.get(id), before.samples[i]?.nodes.get(id), id);
 });
 
+test('a join that builds on a large unit stays the same object however many edits came before', () => {
+  const ids = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'], project = design([box('plate', 'plate', 0, 0, [200, 40, 4]), ...ids.map((id, i) => box(id, id, i * 20 - 60, 12, [8, 8, 20])), box('far', 'far', 500, 0, [40, 40, 4]), box('lid', 'lid', 500, 12, [8, 8, 20])]);
+  const state = (apart: number, lid: number): GraphModel => buildModel(project, graphOf([fit('unit', { part: { occ: ['plate'] } }, ids.slice(0, 5), apart), fit('last', { result: 'unit' }, ['p6'], 30), fit('lid', { part: { occ: ['far'] } }, ['lid'], lid)]));
+  const last = (model: GraphModel): unknown => model.samples[0]?.nodes.get('last'), was = last(state(40, 30));
+  for (const lid of [31, 32, 33, 34, 35]) assert.equal(last(state(40, lid)), was);
+  assert.equal(last(state(41, 35)), was, 'the parts of the unit are the same');
+});
+
 test('a unit that cannot be built where its installation begins is not moved further each time the guide is looked at again', () => {
   const project = design([box('plate', 'plate', 0, 0, [80, 40, 4]), box('x', 'x', 0, 12, [8, 8, 20]), box('y', 'y', 0, 30, [8, 8, 8]), box('z', 'z', 20, 12, [8, 8, 8]), box('frame', 'frame', 0, -30, [200, 20, 20])]);
   // Two joins are built on x, so the second one is refused, and its unit still has a way to its place in the frame.

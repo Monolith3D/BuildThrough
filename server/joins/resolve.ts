@@ -461,9 +461,8 @@ function standingOf(project: Project, unit: UnitPast | undefined): StandingState
   })();
 }
 
-const listIds = new WeakMap<readonly string[], number>();
-let listCount = 0;
-const listKey = (list: readonly string[]): string => list.length <= 4 ? list.join('+') : `#${memoWeak(listIds, list, () => ++listCount)}`;
+const listTexts = new WeakMap<readonly string[], string>();
+const listKey = (list: readonly string[]): string => list.length <= 4 ? list.join('+') : memoWeak(listTexts, list, () => `#${sha256(list.join('+'))}`);
 const unitIds = new WeakMap<UnitPast, number>();
 let unitCount = 0;
 const unitKey = (unit: UnitPast | undefined): number => unit ? memoWeak(unitIds, unit, () => ++unitCount) : 0;
