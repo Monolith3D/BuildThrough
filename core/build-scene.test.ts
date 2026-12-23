@@ -59,8 +59,8 @@ test('a project that stands on one without a place is left out with it, and only
     ...everyAlignment(200), sides: { chassis: must(chassis, 'chassis'), clips: crossing, knob },
     pairs: [everyAlignment(200).pairs[0] as PairMatrix, { projects: ['clips', 'knob'], rows: [], align: [{ project: 'knob', points: [{ at: [0, 0, 20] }] }] } as PairMatrix],
   };
-  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [placementProblems(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
-  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.'], false, false], guide);
+  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [placementProblems(), [...standsOf(currentBuild()).lost].sort(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
+  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.'], ['clips', 'knob'], false, false], guide);
   const around = { ...world, pairs: [...world.pairs, { projects: ['chassis', 'knob'], rows: [], align: [{ project: 'chassis', points: [{ at: [0, 0, 0] }] }] } as PairMatrix], sides: { ...world.sides, clips: must(clips, 'clips') } };
   openBuild('chassis', around);
   configure();
