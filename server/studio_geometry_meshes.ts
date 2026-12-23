@@ -160,6 +160,17 @@ const gcd = (a: number, b: number): number => {
   return a;
 };
 
+export function facesOnce(vertices: Float64Array, faces: ArrayLike<number>): Int32Array {
+  const keys = rowIds(vertices), count = faces.length / 3, triples = new Int32Array(faces.length);
+  for (let face = 0; face < count; face++) triples.set([i32At(keys, numAt(faces, face * 3)), i32At(keys, numAt(faces, face * 3 + 1)), i32At(keys, numAt(faces, face * 3 + 2))].sort((a, b) => a - b), face * 3);
+  const group = rowIds(triples), sizes = new Int32Array(count), seen = new Int32Array(count);
+  for (const id of group) sizes[id] = i32At(sizes, id) + 1;
+  const copies = sizes.reduce(gcd, 0) || 1, kept: number[] = [];
+  if (copies < 2) return Int32Array.from(faces);
+  group.forEach((id, face) => { if ((seen[id] = i32At(seen, id) + 1) <= i32At(sizes, id) / copies) kept.push(numAt(faces, face * 3), numAt(faces, face * 3 + 1), numAt(faces, face * 3 + 2)); });
+  return Int32Array.from(kept);
+}
+
 export function objectMesh(scene: GlbScene, objectPath: string): [Float64Array, Int32Array, string[]] {
   const vertexRows: Float64Array[] = [];
   const faceRows: number[] = [];
@@ -180,23 +191,7 @@ export function objectMesh(scene: GlbScene, objectPath: string): [Float64Array, 
     vertices.set(rows, pos);
     pos += rows.length;
   }
-  const keys = rowIds(vertices), faceCount = faceRows.length / 3, triples = new Int32Array(faceRows.length);
-  for (let face = 0; face < faceCount; face++) triples.set([i32At(keys, numAt(faceRows, face * 3)), i32At(keys, numAt(faceRows, face * 3 + 1)), i32At(keys, numAt(faceRows, face * 3 + 2))].sort((a, b) => a - b), face * 3);
-  const group = rowIds(triples), sizes = new Int32Array(faceCount), seen = new Int32Array(faceCount);
-  for (const id of group) sizes[id] = i32At(sizes, id) + 1;
-  const copies = sizes.reduce(gcd, 0) || 1;
-  let faces = Int32Array.from(faceRows);
-  if (copies > 1) {
-    const retained: number[] = [];
-    group.forEach((id, face) => { if ((seen[id] = i32At(seen, id) + 1) <= i32At(sizes, id) / copies) retained.push(face); });
-    faces = new Int32Array(retained.length * 3);
-    retained.forEach((face, i) => {
-      faces[i * 3] = numAt(faceRows, face * 3);
-      faces[i * 3 + 1] = numAt(faceRows, face * 3 + 1);
-      faces[i * 3 + 2] = numAt(faceRows, face * 3 + 2);
-    });
-  }
-  return [vertices, faces, nodes];
+  return [vertices, facesOnce(vertices, faceRows), nodes];
 }
 
 export const extentsOf = (bounds: Bounds): Vec => sub(bounds[1], bounds[0]);

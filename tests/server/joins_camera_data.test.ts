@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { cameraCells, frameShare, groupConfigs, loadsLike, readCameraData } from '../../server/joins/camera_data.ts';
 import type { DataRig } from '../../server/joins/camera_data.ts';
 import { rowLooks, type CameraSources, type ViewRow } from '../../server/joins/views.ts';
+import { cameraVerdict } from '../../server/frames/camera_contract.ts';
 import type { ViewJoinFacts } from '../../server/joins/rest_lint.ts';
 import type { Join } from '../../server/joins/model.ts';
 import type { CameraStop, MeshPlacements, Quat, Vec3 } from '../../server/frames/camera_path.ts';
@@ -72,12 +73,13 @@ function rig(): DataRig {
   const stop = (code: string, i: number, override?: { view?: unknown }): CameraStop => {
     const s = must(SPECS[i], 'step'), own = override?.view as { r: Quat; z: number } | undefined;
     const r = own?.r ?? view(s.view), z = own?.z ?? s.zoom, d = scorer.viewDirection(r), distance = 400 / z, target: Vec3 = [s.x, 0, 10];
-    return { index: i, key: s.key, title: s.key, stageId: 'st', arrival: 'bridge', bridgeMs: 500, world: worldOf(r), view: { r, z, f: false }, target,
-      eye: [target[0] + d[0] * distance, target[1] + d[1] * distance, target[2] + d[2] * distance], distance, frameHeight: 250 / z, focus: [...parts(code, i, 1).keys()], unmeasured: [], visibleStart: [], visibleFinish: [] };
+    return { index: i, key: s.key, world: worldOf(r), view: { r, z, f: false }, target,
+      eye: [target[0] + d[0] * distance, target[1] + d[1] * distance, target[2] + d[2] * distance], distance, focus: [...parts(code, i, 1).keys()] };
   };
   return {
     steps: () => SPECS.map(s => ({ key: s.key, title: s.key, stage: 'st', follows: false })), admits: () => true, measurable: () => true,
-    neighbours: (_c, i) => ({ prev: i > 0 ? i - 1 : null, next: i + 1 < SPECS.length ? i + 1 : null }),
+    previous: (_c, i) => i > 0 ? i - 1 : null, covers: () => [], picture: (code, i) => `${code}|${i}`,
+    things: (code, i) => [...parts(code, i, 1).keys()].filter(k => k.startsWith('occ|insert')).map(key => ({ keys: [key], from: 0, to: 1 })),
     scene: (code, i) => { const keys = [...parts(code, i, 1).keys()]; return { start: keys, finish: keys, moving: keys.filter(k => k.startsWith('occ|insert')) }; },
     stop, placements: (code, i, t, keys) => { const all = parts(code, i, t); return keys ? new Map([...all].filter(([k]) => keys.includes(k))) : all; },
   };
@@ -184,6 +186,15 @@ test('where the direction and the zoom of a step come from: written, linked, car
   ]);
 });
 
+test('a page that cannot be measured says why, and hides no other page', () => {
+  const base = rig(), steps = readCameraData({ ...base, stop: (code, i, override) => { if (i === 0 && code === 'B') throw new Error('no picture here'); return base.stop(code, i, override); } }, visibility, library, {
+    keys: ['js_a', 'js_b'], configs: ['A', 'B'].map(code => ({ code, rig: code, plays: () => true })), joinOf: new Map([['js_a', 'a'], ['js_b', 'b']]), facts: new Map(), joins: new Map(), name: k => k, receiversOf: () => [], sourcesOf: writtenOn, playedOnly: true,
+  });
+  assert.deepEqual(steps.map(({ played, failed }) => [played.flatMap(({ configs }) => configs), failed]), [[['A'], [{ configs: ['B'], why: 'no picture here' }]], [['A', 'B'], undefined]]);
+  const { verdict, examples } = cameraVerdict(steps);
+  assert.deepEqual([verdict, examples.filter(({ kind }) => kind === 'unmeasured').map(({ step, configs, why }) => [step, configs, why])], ['fail', [['js_a', ['B'], 'no picture here']]]);
+});
+
 test('a join that loads parts the way the one before it did onto the same unit is flagged as one that could be merged', () => {
   const join = (id: string, dir: string, base: Join['base'] = { part: { name: 'plate' } }): Join => ({ id, verb: 'join', base, inputs: [{ part: { name: 'insert' }, how: { kind: 'place', dir, distance: 20 } }] });
   assert.equal(loadsLike(join('a', '+z'), join('b', '+z')), true);
@@ -253,13 +264,13 @@ test('START vs FINISH occlusion thresholds, mover vs receiver cut severity, and 
   };
   const cutRig: DataRig = {
     steps: () => [{ key: 'js_a', title: 'js_a', stage: 'st', follows: false }], admits: () => true, measurable: () => true,
-    neighbours: () => ({ prev: null, next: null }),
+    previous: () => null, covers: () => [], picture: (code, i) => `${code}|${i}`, things: () => [{ keys: ['occ|insert_a'], from: 0, to: 1 }],
     scene: () => ({ start: ['occ|beam', 'occ|insert_a'], finish: ['occ|beam', 'occ|insert_a'], moving: ['occ|insert_a'] }),
     stop: (_c, _i, override) => {
       const own = override?.view as { r: Quat; z: number } | undefined;
       const r = own?.r ?? view('GROUND(BOTTOM):FRONT'), z = own?.z ?? 2, d = scorer.viewDirection(r), distance = 200 / z, target: Vec3 = [0, 0, 10];
-      return { index: 0, key: 'js_a', title: 'js_a', stageId: 'st', arrival: 'bridge', bridgeMs: 500, world: worldOf(r), view: { r, z, f: false }, target,
-        eye: [target[0] + d[0] * distance, target[1] + d[1] * distance, target[2] + d[2] * distance], distance, frameHeight: 100 / z, focus: ['occ|insert_a'], unmeasured: [], visibleStart: [], visibleFinish: [] };
+      return { index: 0, key: 'js_a', world: worldOf(r), view: { r, z, f: false }, target,
+        eye: [target[0] + d[0] * distance, target[1] + d[1] * distance, target[2] + d[2] * distance], distance, focus: ['occ|insert_a'] };
     },
     placements: (_c, _i, t, keys) => { const all = tallParts(t); return keys ? new Map([...all].filter(([k]) => keys.includes(k))) : all; },
   };

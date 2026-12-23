@@ -192,8 +192,3 @@ export function exampleOf(value: Record<string, unknown>): Record<string, unknow
   }
   return out;
 }
-
-export function fullOutputNote(full: { path: string; bytes: number } | null, how: string): Record<string, unknown> {
-  return full ? { full: { path: full.path, bytes: full.bytes, note: 'single-use: read it, then delete it; the ephemeral root is emptied after 24 idle hours' } }
-    : { full: null, fullOutput: `${how} writes the complete per-part result once, under the ephemeral root ${ephemeralRoot()}` };
-}

@@ -119,7 +119,7 @@ export function storedCoversOf(project: string, { guide, pages: own }: BuildGuid
   return {};
 }
 
-function stageJobs(): ThumbnailJob[] {
+export function stageJobs(): ThumbnailJob[] {
   const jobs = new Map<string, ThumbnailJob>();
   for (const page of pages()) if (!jobs.get(page.stage.id)?.page.page.tile) jobs.set(page.stage.id, { g: page.stage.label, page });
   return [...jobs.values()];

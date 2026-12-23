@@ -80,10 +80,7 @@ export const renderSamples = (project: Project, steps: ReaderStep[]): Sample[] =
   const labels = new Set(steps.flatMap(s => s.samples));
   return [...project.checkSamples.values()].filter(s => labels.has(s.label));
 };
-const loadShotTools = (): Promise<ShotTools> => shotTools ??= (async () => {
-  process.env.MONOLITH_STUDIO_ROOT = BUILDER_ROOT;
-  return await import('../frames/builder_step_shots.ts');
-})();
+const loadShotTools = (): Promise<ShotTools> => shotTools ??= import('../frames/builder_step_shots.ts');
 
 async function start(): Promise<Runtime> {
   await loadShotTools();

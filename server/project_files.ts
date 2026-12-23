@@ -399,14 +399,3 @@ export function projectAddress(file: string): string | null {
   }
   return null;
 }
-
-export function projectModelBase(root: string, file: string, name?: string | null): string {
-  const resolved = realPath(file), address = projectAddress(resolved);
-  if (address !== null) return address.slice(0, address.lastIndexOf('/') + 1);
-  if (name) {
-    const own = projectFolderRel(name);
-    if (projectSource(own) !== null) return own;
-  }
-  const dir = path.dirname(resolved), rel = relSlash(path.resolve(root), dir);
-  return rel && isInsideRel(rel) ? `${rel}/` : dir.split(path.sep).join('/').replace(/\/?$/, '/');
-}

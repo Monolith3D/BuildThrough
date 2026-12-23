@@ -1,23 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { at as itemAt, must } from '../server/checked.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { ROOT, atBase, projectFoldersAt, run, sha256 } from './pinned_guides.ts';
 export { ROOT };
 import type { CameraProjection, CameraRig, CameraStop, MeshPlacements } from '../server/frames/camera_path.ts';
-import { loadCore } from '../server/frames/studio_checkout.ts';
 import { upOf } from '../server/frames/camera_frame.ts';
 export { upOf };
 import { registryDocument } from '../server/dataset_documents.ts';
 import { PROJECTS_ENV, bundlePath, projectCheckFile, projectFile, projectFolders, sourceFile } from '../server/project_files.ts';
 import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
-import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
+import { readGuide } from '../server/guide_file.ts';
 import { profilePluginFolders } from './site.ts';
 import { TRUNK_REF, gitText, withProjects } from './script_utils.ts';
 
-type Json = Record<string, unknown>;
 const FORMAT = 'monolith-played-cameras-v1';
 const POSITION = 1e3;
 const DIRECTION = 1e6;
@@ -86,20 +83,13 @@ export function releasedDatasets(root = ROOT, site?: string | null): string[] {
 }
 const sequenceOf = (root: string, dataset: string, folders: readonly string[] = projectFoldersAt()): string => bundlePath(dataset, registryAt(root, folders).datasets[dataset] ?? {}, 'sequence');
 
-export const cameraPathModule = (root: string): string => {
-  const moved = path.join(root, 'server', 'frames', 'camera_path.ts');
-  return fs.existsSync(moved) ? moved : path.join(root, 'scripts', 'frames', 'camera_path.ts');
-};
-
 async function withRig<T>(root: string, dataset: string, work: (rig: CameraRig, sequenceSha256: string) => T | Promise<T>): Promise<T> {
   const folders = projectFoldersAt();
-  await ensureNodePluginsLoaded({ builderRoot: root });
   return withProjects(folders, async () => {
     const row = registryAt(root, folders).datasets[dataset];
     if (!row) throw new Error(`${dataset} is not in ${root}'s registry`);
-    const { cameraRig } = await import(pathToFileURL(cameraPathModule(root)).href) as { cameraRig: (...a: unknown[]) => Promise<CameraRig> };
-    const bytes = fs.readFileSync(sourceFile(root, sequenceOf(root, dataset, folders)));
-    const rig = await cameraRig(root, root, row.project ?? dataset, JSON.parse(bytes.toString('utf8')) as Json);
+    const file = sourceFile(root, sequenceOf(root, dataset, folders)), bytes = fs.readFileSync(file), { cameraRig } = await import('../server/frames/camera_path.ts');
+    const rig = await cameraRig(root, row.project ?? dataset, readGuide(bytes.toString('utf8'), file));
     try {
       return await work(rig, sha256(bytes));
     } finally { rig.close(); }
@@ -113,7 +103,7 @@ const coverIn = (rig: CameraRig, codes: readonly string[]): string[] => {
 const play = (root: string, dataset: string, wanted: string[] | null): Promise<{ total: number; sequenceSha256: string; played: Played }> => withRig(root, dataset, (rig, sequenceSha256) => {
   const codes = rig.codes();
   const played: Played = {};
-  for (const code of wanted ?? coverIn(rig, codes)) played[code] = codes.includes(code) ? rig.path(code).map(stop => [stop.key, cameraOf(stop)]) : [];
+  for (const code of wanted ?? coverIn(rig, codes)) played[code] = codes.includes(code) ? [...rig.path(code).map((stop): [string, Camera] => [stop.key, cameraOf(stop)]), ...rig.covers(code).map(({ stage, stop }): [string, Camera] => [`cover ${stage}`, cameraOf(stop)])] : [];
   return { total: codes.length, sequenceSha256, played };
 });
 
@@ -123,8 +113,7 @@ export interface Page { stage: string; title: string; key: string; detail: PageD
 export interface PlayedPages { sequenceSha256: string; filmed: string[]; pages: Page[]; builds: Record<string, number[]>; names: Record<string, string> }
 const PAGE_TIMES = [0, 0.5, 1];
 
-const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, async (rig, sequenceSha256) => {
-  const [{ MODEL_STATE }] = await loadCore(root, ['state-model.js']);
+const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, (rig, sequenceSha256) => {
   const codes = rig.codes().filter(code => prefixes.some(p => code.startsWith(p))), steps = rig.steps();
   const filmed = new Set([...(wanted ?? []).filter(code => codes.includes(code)), ...coverIn(rig, codes)]);
   const pages: Page[] = [], places = new Map<string, number>(), builds: Record<string, number[]> = {}, names: Record<string, string> = {};
@@ -147,7 +136,7 @@ const playPages = (root: string, dataset: string, prefixes: readonly string[], w
       const parts = new Set(rig.scene(code, at).finish), change = partsChange(before, stage, parts);
       before = { stage, parts };
       const detail = { camera: cameras.get(at) ?? null, moves: movesOf(code, at), ...change };
-      for (const key of [...Object.keys(detail.moves), ...detail.adds, ...detail.drops]) names[key] ??= String(MODEL_STATE.registry.get(key)?.name ?? key);
+      for (const key of [...Object.keys(detail.moves), ...detail.adds, ...detail.drops]) names[key] ??= rig.name(key);
       return detail;
     };
     builds[code] = admitted.map(at => {
@@ -177,7 +166,7 @@ function runPlayer(root: string, dataset: string, codes: string[] | null, scratc
   const out = path.join(scratch, `${dataset}-${sha256(root).slice(0, 8)}-${Date.now()}.json`);
   const list = path.join(scratch, `${dataset}-codes.json`);
   if (codes) fs.writeFileSync(list, JSON.stringify(codes));
-  const command = [process.execPath, '--max-old-space-size=6144', path.join(ROOT, 'scripts', 'played_cameras.ts'), 'play', '--root', root, '--dataset', dataset, '--out', out, ...(codes ? ['--codes', list] : []), ...builds.flatMap(b => ['--builds', b])];
+  const command = [process.execPath, '--max-old-space-size=6144', path.join(root, 'scripts', 'played_cameras.ts'), 'play', '--root', root, '--dataset', dataset, '--out', out, ...(codes ? ['--codes', list] : []), ...builds.flatMap(b => ['--builds', b])];
   const env = { ...process.env };
   if (folders.length) env[PROJECTS_ENV] = folders.join(path.delimiter); else delete env[PROJECTS_ENV];
   const plugins = pluginsRoots();

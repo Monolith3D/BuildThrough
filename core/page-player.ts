@@ -11,10 +11,9 @@ import { publishedParts } from './guide-lists.js';
 import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
-import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
 import { geometryBox, initSpin } from './meshlib.js';
-import { followsLegs, matters, placeAt, planPage, runMs, turns, type PagePlan, type PartPlan } from './motion.js';
-import { ease, screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
+import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
+import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision } from './copies.js';
 import type { OrderingBox } from './playback-ordering.js';
 import { sceneEpoch } from './scene-epoch.js';
@@ -25,19 +24,11 @@ import { clamp, meshOpacity } from './util.js';
 export interface PlayUnit { keys: string[]; win: [number, number] }
 export interface PlayJob { step?: number; win?: [number, number]; q?: number; keys?: string[] }
 interface ScrewLeg { start: number; ms: number; from: Vec; to: Vec; thread: ScrewThread | undefined }
-interface Row {
+interface Row extends Course {
   key: string;
   mesh: THREE.Mesh;
   seat: THREE.Vector3;
-  p0: Vec;
-  p1: Vec;
-  far: number;
-  plan: PartPlan;
-  legs: boolean;
-  turns: boolean;
-  screw: boolean;
   screwLegs: ScrewLeg[] | null;
-  thread?: ScrewThread | undefined;
   about?: Vec | undefined;
   moves: boolean;
   smart?: SmartObjectRuntimeRow;
@@ -96,15 +87,14 @@ function sceneOf(page: BuildPage): Scene {
       if (entry.smartObject) {
         const { instance } = entry.smartObject, state = drawn.get(key), primary = instance.meshes[0] === mesh;
         const from = state?.from ?? entry.smartObject.record.initialState, to = state?.to ?? from;
-        smart.push({ key, mesh, seat: mesh.userData.seat as THREE.Vector3, p0: SEATED.at, p1: SEATED.at, far: 0, plan: part, legs: false, turns: false, screw: false, screwLegs: null, moves: primary && (from !== to || !!instance.followsCarriers?.()), driven: !primary,
+        smart.push({ key, mesh, seat: mesh.userData.seat as THREE.Vector3, p0: SEATED.at, p1: SEATED.at, far: 0, plan: part, legs: false, turns: false, screw: false, thread: undefined, screwLegs: null, moves: primary && (from !== to || !!instance.followsCarriers?.()), driven: !primary,
           ...(primary ? { smart: { instance, startState: from, endState: to, start: part.start, duration: part.ms } } : {}) });
         continue;
       }
       if (context.replaced.has(key) || !claimOccurrenceSlot(owners, key)) continue;
-      const { at: p0, turn: lies } = page.start(key), p1 = page.end(key).at, far = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), moves = page.movesOf(key), legs = followsLegs(page, key), turned = moves.some(turns);
-      const lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start)), threaded = lines.find(move => move.how.thread);
-      rows.push({ key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, p0, p1, far, plan: part, legs, turns: turned || lies !== null, screw: part.screw && far > 1e-3, moves: far > 1e-3 || legs || turned,
-        screwLegs: legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: runMs(move), from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, thread: threaded?.how.thread, about: threaded?.about });
+      const course = courseOf(page, key, part), moves = page.movesOf(key), lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start));
+      rows.push({ ...course, key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, moves: course.far > 1e-3 || course.legs || moves.some(turns),
+        screwLegs: course.legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: runMs(move), from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, about: lines.find(move => move.how.thread)?.about });
     }
   });
   rows.push(...smart);
@@ -124,30 +114,24 @@ function allMeshes(): THREE.Mesh[] {
 const spin = new THREE.Quaternion(), axis = new THREE.Vector3(), offset = new THREE.Vector3(), slide = new THREE.Vector3(), point = new THREE.Vector3(), turn = new THREE.Quaternion(), about = new THREE.Vector3(), screenRight = new THREE.Vector3();
 interface Frame { page: BuildPage; tt: number; slideBy: number }
 
-function screwed(time: number, from: Vec, to: Vec, thread?: ScrewThread): { progress: number; angle: number } {
+function screwed(time: number, from: Vec, to: Vec, thread?: ScrewThread): number {
   const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-  if (far <= 1e-9) return { progress: 1, angle: 0 };
-  const progress = screwProgress(clamp(time, 0, 1), far, thread), { angle } = screwTurn(progress, far, thread);
+  if (far <= 1e-9) return 0;
+  const { angle } = screwTurn(screwProgress(clamp(time, 0, 1), far, thread), far, thread);
   if (angle) axis.set((to[0] - from[0]) / far, (to[1] - from[1]) / far, (to[2] - from[2]) / far);
-  return { progress, angle };
+  return angle;
 }
 
 function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   if (row.smart) { applySmartObjectRuntimeRow(row.smart, tt, { entranceDistance: slideBy, entranceRight: screenRight }); return; }
   if (row.driven) return;
-  const { mesh, seat, plan, p0, p1 } = row, together = PLAYER_STATE.unison, time = clamp((tt - plan.start) / Math.max(1, plan.ms), 0, 1);
-  const state = row.legs || row.turns ? placeAt(page, row.key, tt - Math.max(0, plan.offset)) : null;
-  let progress = ease(time), angle = 0, from = p0, at: Vec;
-  if (plan.queue) from = magazineQueuePose(p0, p1, plan.queue.offset, together != null ? 0 : magazineFeed(tt, plan.queue.ms, plan.queue.ahead) * plan.queue.gap) as Vec;
-  if (row.screwLegs) {
-    if (row.screw) progress = screwed(time, p0, p1, row.thread).progress;
-    for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread).angle;
-  } else if (row.screw) ({ progress, angle } = screwed(time, plan.queue && together == null ? from : p0, p1, row.thread));
-  if (together != null) { progress = together; angle = 0; }
-  if (state && row.legs) ({ at } = state);
-  else at = [from[0] + (p1[0] - from[0]) * progress, from[1] + (p1[1] - from[1]) * progress, from[2] + (p1[2] - from[2]) * progress];
+  const { mesh, seat, p1 } = row, { at, turn: held, about: around, from, time, progress } = standsAt(page, row.key, row, tt, PLAYER_STATE.unison ?? null);
+  let angle = 0;
+  if (PLAYER_STATE.unison == null) {
+    if (row.screwLegs) { for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread); }
+    else if (row.screw) angle = screwed(time, from, p1, row.thread);
+  }
   mesh.position.set(seat.x + at[0], seat.y + at[1], seat.z + at[2]);
-  const held = row.turns ? state?.turn : null;
   if (!angle && slideBy && mesh.parent) { entranceOffset(slide, mesh.parent, slideBy, screenRight, progress); mesh.position.add(slide); }
   if (!angle && !held) {
     if (mesh.userData.spun) { mesh.quaternion.copy(must(mesh.userData.baseQuat, 'rest orientation')); mesh.userData.spun = false; }
@@ -159,7 +143,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   if (row.about) offset.set(...row.about).sub(rest); else if (mesh.userData.spinOffset) offset.copy(mesh.userData.spinOffset); else offset.set(0, 0, 0);
   if (held) {
     turn.set(...held).normalize();
-    about.set(...must(state, 'held state').about);
+    about.set(...around);
     mesh.position.sub(rest).add(point.copy(rest).sub(about).applyQuaternion(turn).add(about));
     mesh.quaternion.premultiply(turn);
     offset.applyQuaternion(turn);

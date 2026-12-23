@@ -7,12 +7,13 @@ import type { LintFinding } from '../joins/hardware_lint.ts';
 export const HIDDEN_PART = 0.5;
 export const START_HIDDEN_PART = 0.10;
 export const FINISH_HIDDEN_PART = 0.95;
+export const OFF_CENTRE = 0.35;
 export const RENDER_TTL_MS = 6 * 60 * 60 * 1000;
 export type CameraRelation = 'linked' | 'mirrored' | 'continued' | 'inherited';
 export interface AffectedCamera { join: string; relation: CameraRelation; via: string }
 export type CutSeverity = 'error' | 'lint';
 export const hiddenThreshold = (at: 'start' | 'finish', role: 'mover' | 'receiver'): number => role === 'receiver' ? HIDDEN_PART : at === 'start' ? START_HIDDEN_PART : FINISH_HIDDEN_PART;
-export const cutSeverity = (role: 'mover' | 'receiver'): CutSeverity => role === 'mover' ? 'error' : 'lint';
+export const cutSeverity = (role: 'mover' | 'receiver' | 'aim'): CutSeverity => role === 'mover' ? 'error' : 'lint';
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const stepOf = (graph: Pick<Graph, 'presentation'>, id: string): StepPresentation | undefined => graph.presentation?.steps?.[id];
@@ -149,19 +150,25 @@ export function pruneRenderRoot(root: string, maxAgeMs = RENDER_TTL_MS, keep: Re
   return removed;
 }
 
+type VerdictCut = { part: string; role: 'mover' | 'receiver' | 'aim'; at: 'start' | 'finish'; share: number; severity: CutSeverity };
 export interface CameraVerdictMeasure {
   configs: readonly string[];
   direction?: { view?: string | null };
   belowBench: boolean;
+  inside?: string | null;
+  bare?: readonly string[];
+  aside?: readonly { part: string; at: 'start' | 'finish'; share: number }[];
   hidden: readonly { part: string; role: 'mover' | 'receiver'; at: 'start' | 'finish'; share: number; by: readonly string[] }[];
-  cut: readonly { part: string; role: 'mover' | 'receiver'; at: 'start' | 'finish'; share: number; severity: CutSeverity }[];
+  cut: readonly VerdictCut[];
 }
 export interface CameraVerdictStepInput {
   key: string;
   join: string;
   where?: 'bench' | 'hand' | 'machine';
   configs?: readonly string[];
-  played: readonly CameraVerdictMeasure[]
+  played: readonly CameraVerdictMeasure[];
+  covers?: readonly { configs: readonly string[]; view: string | null; inside: string | null; cut: readonly VerdictCut[] }[];
+  failed?: readonly { configs: readonly string[]; why: string }[];
 }
 export interface CameraVerdictExpected { key: string; join: string; configs?: readonly string[] }
 export interface CameraVerdictIssue {
@@ -173,7 +180,9 @@ export interface CameraVerdictIssue {
   part?: string;
   at?: 'start' | 'finish';
   share?: number;
-  by?: readonly string[]
+  by?: readonly string[];
+  why?: string;
+  frameMm?: number
 }
 export interface CameraVerdictStep {
   step: string;
@@ -195,7 +204,7 @@ export interface CameraVerdict {
 
 const VERDICT_EXAMPLE_LIMIT = 20;
 
-export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected?: readonly CameraVerdictExpected[]): CameraVerdict {
+export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected?: readonly CameraVerdictExpected[], limit = VERDICT_EXAMPLE_LIMIT): CameraVerdict {
   const problemCounts: Record<string, number> = {};
   const lintCounts: Record<string, number> = {};
   const examples: CameraVerdictIssue[] = [];
@@ -204,7 +213,7 @@ export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected
   const record = (own: Record<string, number>, total: Record<string, number>, bucket: CameraVerdictIssue[], issue: CameraVerdictIssue): void => {
     own[issue.kind] = (own[issue.kind] ?? 0) + 1;
     total[issue.kind] = (total[issue.kind] ?? 0) + 1;
-    if (bucket.length < VERDICT_EXAMPLE_LIMIT) bucket.push(issue);
+    if (bucket.length < limit) bucket.push(issue);
   };
   const measuredByStep = new Map<string, Set<string>>();
   const checkMissing = (step: string, join: string, configs: readonly string[] = [], force = false): void => {
@@ -226,15 +235,31 @@ export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected
       const ownLint: Record<string, number> = {};
       const view = p.direction?.view ?? null;
       if (p.belowBench && benchGround) record(ownProblems, problemCounts, examples, { kind: 'below-bench', step: s.key, join: s.join, configs: p.configs, view });
+      const own = { step: s.key, join: s.join, configs: p.configs, view };
+      if (p.inside) record(ownProblems, problemCounts, examples, { kind: 'camera-inside', ...own, part: p.inside });
+      for (const part of p.bare ?? []) record(ownProblems, problemCounts, examples, { kind: 'part-without-shape', ...own, part });
+      for (const { part, at, share } of p.aside ?? []) record(ownLint, lintCounts, lint, { kind: 'mover-off-centre', ...own, part, at, share });
       for (const h of p.hidden) record(ownProblems, problemCounts, examples, { kind: h.role === 'mover' ? (h.at === 'start' ? 'mover-hidden-start' : 'mover-hidden-finish') : 'receiver-hidden', step: s.key, join: s.join, configs: p.configs, part: h.part, at: h.at, share: h.share, by: h.by });
       for (const c of p.cut) {
-        const issue: CameraVerdictIssue = { kind: c.role === 'mover' ? 'mover-cut' : 'receiver-cut', step: s.key, join: s.join, configs: p.configs, part: c.part, at: c.at, share: c.share };
+        const issue: CameraVerdictIssue = { kind: `${c.role}-cut`, step: s.key, join: s.join, configs: p.configs, part: c.part, at: c.at, share: c.share };
         if (c.severity === 'error') record(ownProblems, problemCounts, examples, issue);
         else record(ownLint, lintCounts, lint, issue);
       }
       stepRows.push({ step: s.key, join: s.join, view, configs: p.configs, verdict: Object.keys(ownProblems).length ? 'fail' : 'pass', problems: ownProblems, lint: ownLint });
     }
-    checkMissing(s.key, s.join, s.configs, !s.played.length);
+    for (const c of s.covers ?? []) {
+      const problems: Record<string, number> = {}, lints: Record<string, number> = {}, own = { step: s.key, join: s.join, configs: c.configs, view: c.view };
+      if (c.inside) record(problems, problemCounts, examples, { kind: 'cover-inside', ...own, part: c.inside });
+      for (const { part, at, share } of c.cut) record(lints, lintCounts, lint, { kind: 'cover-cut', ...own, part, at, share });
+      if (c.inside || c.cut.length) stepRows.push({ step: s.key, join: s.join, view: c.view, configs: c.configs, verdict: c.inside ? 'fail' : 'pass', problems, lint: lints });
+    }
+    for (const { configs, why } of s.failed ?? []) {
+      const problems: Record<string, number> = {};
+      for (const c of configs) covered.add(c);
+      record(problems, problemCounts, examples, { kind: 'unmeasured', step: s.key, join: s.join, configs, why });
+      stepRows.push({ step: s.key, join: s.join, view: null, configs, verdict: 'fail', problems, lint: {} });
+    }
+    checkMissing(s.key, s.join, s.configs, !s.played.length && !s.failed?.length);
   }
   for (const exp of expected ?? []) checkMissing(exp.key, exp.join, exp.configs);
   return { verdict: Object.keys(problemCounts).length ? 'fail' : 'pass', steps: stepRows, problemCounts, lintCounts, examples, lint };

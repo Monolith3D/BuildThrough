@@ -75,6 +75,19 @@ test('a part that turns in on a thread is looked for where it ends, however long
   for (const how of [{ screw: true }, { screw: true, thread: { pitchMm: 0.8, travelMm: 12 } }] as const) assert.deepEqual(look(camera, [{ moves: [{ of: 2, from: [0, 0, 100], to: [0, 0, 0], how }] }]), ['p0'], JSON.stringify(how));
 });
 
+test('a part that waits in a row is looked for where it waits, not where its own move begins', () => {
+  // Two 4 mm blocks come in from 100 mm, one after the other, 200 mm apart in the row: the second waits 304 mm out.
+  const parts = ['occ|cube', 'occ|first', 'occ|second'], found = (seat: Vec3): string[] => {
+    const own = guideOf([{ id: 'p0', stage: 'Work', view: { r: NO_TURN, z: 0.2 }, focus: 0, shows: parts, moving: parts.slice(1), ms: 500 }]), move = (of: number, cart: string): PageMove => ({ of, start: 0, ms: 500, from: [0, 0, 100], to: [0, 0, 0], pool: 'row', cart, how: { queue: true, gap: 200, stagger: 500, order: 3 } });
+    const guide: Guide = { ...own, parts, lists: [[0], [1], [2], [1, 2], [0, 1, 2]] }, boxes = new Map<string, Box>([['cube', cube], ...(['first', 'second'] as const).map((id): [string, Box] => [id, { min: seat.map(v => v - 2) as Vec3, max: seat.map(v => v + 2) as Vec3 }])]);
+    Object.assign(must(guide.pages[0], 'the page'), { shows: 4, opens: 4, moving: 3, lay: [{ of: 3, at: [0, 0, 100] }], moves: [move(1, 'one'), move(2, 'two')] });
+    return camerasInside(guide, { occ: new Map() }, [{ sample: { label: 'one', params: {}, occIds: new Set(boxes.keys()), seat: (id: string) => ({ box: boxes.get(id), world: [] }) }, nodes: new Map() } as unknown as SampleModel], new Map()).map(p => p.message.replace(/^.* stands inside (\w+),.*$/, '$1'));
+  };
+  assert.deepEqual(found([camera[0], camera[1], camera[2] - 304]), ['second']);
+  assert.deepEqual(found([camera[0], camera[1], camera[2] - 100]), ['first'], 'the first one begins its move there, the second never stands there');
+  assert.deepEqual(found([camera[0], camera[1], camera[2] - 600]), []);
+});
+
 test('a blocker turned half about its pivot contains the camera', () => {
   assert.deepEqual(look([-camera[0], -camera[1], camera[2]], [{ lies: { turn: [0, 0, 1, 0] } }]), ['p0']);
 });
