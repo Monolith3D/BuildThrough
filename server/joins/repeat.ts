@@ -308,7 +308,6 @@ function workedDiffers(node: NodeModel, a: Instance, b: Instance, mapping: Reado
 }
 
 interface Alike { classes: string[][]; instances: Map<string, Witness>; grouped: boolean }
-const alike = new WeakMap<GraphModel, Map<NodeModel, Alike>>();
 function alikeIn(model: GraphModel, sm: SampleModel, node: NodeModel, lastArrival: ReadonlyMap<string, Arrival>): Alike {
   const id = node.join.id, inUnit = inspectsUnit(node.join);
   const idle = (i: Instance): boolean => ((node.join.verb === 'actuate' || node.join.verb === 'unscrew' || node.join.verb === 'retighten') && !i.arrivals.length)
@@ -353,7 +352,7 @@ export function copiesOf(model: GraphModel, sm: SampleModel): Copies {
       }
     }
     if (!node?.exists || node.join.verb === 'given' || node.join.verb === 'reference') continue;
-    const own = into(memoWeak(alike, model, () => new Map<NodeModel, Alike>()), node, () => alikeIn(model, sm, node, lastArrival));
+    const own = alikeIn(model, sm, node, lastArrival);
     copies.classes.set(id, own.classes);
     for (const [key, witness] of own.instances) copies.instances.set(key, witness);
     if (!own.grouped) continue;

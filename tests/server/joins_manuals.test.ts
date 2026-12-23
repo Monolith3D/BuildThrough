@@ -21,6 +21,7 @@ import { guideScenes, playedOperations } from '../../server/joins/guide.ts';
 import { buildModel, resolveSelector } from '../../server/joins/resolve.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import type { Operation } from '../../server/joins/operations.ts';
+import { copiesOf } from '../../server/joins/repeat.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { checkMotion, checkOffsets, checkVisibility, gateContext } from '../../server/joins/gate.ts';
@@ -4021,4 +4022,16 @@ test('what a build shows is remembered for its own project only', () => {
   renamed.set('pin', { ...must(renamed.get('pin'), 'pin'), name: 'dowel' });
   assert.deepEqual(named({ ...project, occ: renamed }), []);
   assert.deepEqual(named(project), ['pin']);
+});
+
+test('whether two instances are copies is read from each build, also where the step itself is the same in both', () => {
+  const parts = ['A', 'B'].flatMap((side, i) => [box('corner' + side, 'corner', 100 * i), box('insert' + side, 'insert', 100 * i, 6, [4, 4, 2]), box('cap' + side, 'cap', 100 * i, 10, [20, 20, 6])]);
+  const model = buildModel(design(parts, ['one', 'two'].map(variant => ({ params: { variant }, parts: parts.map(p => p.id) }))), graphOf([
+    { id: 'fit', base: { part: { name: 'corner' } }, inputs: [{ part: { name: 'insert' }, how: { kind: 'place', dir: '+z', distance: 20 } }] },
+    { id: 'close', base: { result: 'fit' }, inputs: [{ part: { name: 'cap' }, how: { kind: 'place', dir: '+z', distance: 30 } }] },
+  ], { fit: { title: 'Fit the inserts' }, close: { title: 'Close the corners' } }));
+  const one = at(model.samples, 0), given = at(model.samples, 1), fit = must(given.nodes.get('fit'), 'fit');
+  const aside = { ...fit, instances: fit.instances.map((inst, i) => i ? { ...inst, arrivals: inst.arrivals.map(a => ({ ...a, dir: [1, 0, 0] as Vec3 })) } : inst) }, two = { ...given, nodes: new Map(given.nodes).set('fit', aside) };
+  assert.equal(one.nodes.get('close'), two.nodes.get('close'), 'the caps go on by one and the same step');
+  assert.deepEqual([one, two, one].map(sm => copiesOf(model, sm).classes.get('close')?.length), [1, 2, 1]);
 });
