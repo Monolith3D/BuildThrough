@@ -9,7 +9,7 @@ import { optExclusions, pickCfgValue } from './config-resolve.js';
 import { cfgDetail, cfgDetailId } from './config-detail.js';
 import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
-import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
+import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type BuildConfig, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
 import { placementProblems } from './build-scene.js';
 import { runCommand } from './app-control.js';
@@ -250,7 +250,7 @@ function wireCfgDetailHint(seg: FusedSegment, b: HTMLButtonElement, key: string,
   });
 }
 
-export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string | undefined, onPick: (value: string) => void, target: CfgTarget = 'cfgSel') {
+export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string | undefined, onPick: (value: string) => void, target: CfgTarget = 'cfgSel', config: BuildConfig = CONFIGURATION_STATE.treeCfg) {
   const seg = mkEl('span', 'seg fused') as FusedSegment;
   watchThumb(seg);
   seg._fsKey = key;
@@ -265,7 +265,7 @@ export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string
     const b = mkEl('button', 'stab' + (o.value === selVal ? ' on' : '') + (o.on === false ? ' bcollapsed bnoanim' : '') + (i === lastOn ? ' blast' : ''), o.label);
     b.type = 'button';
     b.dataset.val = o.value;
-    const lock = MATRIX_STATE.MAT?.constraints?.find(rule => rule.cells[key]?.[o.value] && matches(rule.when,CONFIGURATION_STATE.treeCfg));
+    const lock = MATRIX_STATE.MAT?.constraints?.find(rule => rule.cells[key]?.[o.value] && matches(rule.when, config));
     if (lock) {
       b.classList.remove('bcollapsed');
       b.disabled = true;
