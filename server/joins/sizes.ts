@@ -24,7 +24,7 @@ export function readSizeRecipe(project: Project): SizeRecipe | null {
   return doc as SizeRecipe;
 }
 
-export async function atSize(project: Project, recipe: SizeRecipe, build: Sample, size: Readonly<Record<string, number>>): Promise<Sample> {
+export function atSize(project: Project, recipe: SizeRecipe, build: Sample, size: Readonly<Record<string, number>>): Sample {
   const scene = sizedScene(recipe, build.params, size, id => project.occ.get(id)?.box), seats = new Map<string, Seat>();
   if (!scene) throw new Error(`the size recipe of ${project.dataset} cannot place ${build.label} at ${JSON.stringify(size)}`);
   for (const id of build.occIds) {
@@ -42,7 +42,7 @@ export class Sizes {
   private readonly builds = new Map<string, Sized>();
   private readonly ids = new Map<string, number>();
 
-  static async of({ project, graph, samples, problems }: GraphModel): Promise<Sizes | null> {
+  static of({ project, graph, samples, problems }: GraphModel): Sizes | null {
     const recipe = readSizeRecipe(project), sizes = new Sizes(), keyOf = ({ code, join }: Problem): string => `${code}|${join ?? ''}`, known = new Set([...problems, ...samples.flatMap(sm => sm.problems)].map(keyOf));
     if (!recipe) return null;
     for (const { sample } of samples) {
@@ -53,7 +53,7 @@ export class Sizes {
         sizes.grid[dim] = offered.length ? offered : [family.size[dim] as number];
       }
       const all = dims.reduce<Record<string, number>[]>((list, dim) => list.flatMap(size => (sizes.grid[dim] as number[]).map(value => ({ ...size, [dim]: value }))), [{}]);
-      const model = buildModel(project, graph, [sample, ...await Promise.all(all.map(size => atSize(project, recipe, sample, size)))]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
+      const model = buildModel(project, graph, [sample, ...all.map(size => atSize(project, recipe, sample, size))]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
       for (const { problem, at: size } of [...model.problems.map(problem => ({ problem, at: sample.label })), ...model.samples.flatMap(sm => sm.problems.map(problem => ({ problem, at: sm.sample.label })))]) if (!problem.warning && !known.has(keyOf(problem))) { known.add(keyOf(problem)); sizes.problems.push({ ...problem, sample: size }); }
       for (const { key, join } of model.steps) {
         const odd = own?.samples[0]?.states.get(key)?.active ? undefined : at.find(({ samples: [sm] }) => sm?.states.get(key)?.active)?.samples[0];

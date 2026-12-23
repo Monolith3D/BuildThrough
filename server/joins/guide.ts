@@ -1,7 +1,5 @@
 import { type GizmoFace, groundUp } from '../../core/gizmo-views.ts';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { narrationDuplicateTarget, narrationPatternId } from '../../core/narration-identity.js';
-import type { SceneCells } from '../../core/scene-assets.ts';
 import { numAt } from '../checked.ts';
 import { singularName } from './copy.ts';
 import { fitExtent, screenShift, translatedFitDistance, viewBasis } from './framing.ts';
@@ -11,7 +9,7 @@ import { type Beat, type BeatPlanner, type Operation, type SegmentOf, createBeat
 import { BitBuilder, occTable, partsListed, PartSet, sharingParts } from './part_set.ts';
 import { sampleHasOccurrence } from './project.ts';
 import { instanceKey, windowKey } from './repeat.ts';
-import type { Arrival, ContextAt, GraphModel, Instance, SampleModel } from './resolve.ts';
+import type { Arrival, ContextAt, GraphModel, Instance, NodeModel, SampleModel } from './resolve.ts';
 import { addTo, into, isStandIn, memoWeak, occurrenceTarget, pushTo, realOf, smartDescriptor, smartTarget } from './util.ts';
 import { type Box, type Vec3, boxCorners, cross, dot, hull2, transformBox } from './vec.ts';
 import { transformedBox } from './working.ts';
@@ -57,15 +55,15 @@ export const stepJoin = (model: Pick<GraphModel, 'graph'>, id: string): boolean 
 };
 export const stageKeyOf = (model: Pick<GraphModel, 'chapterOf' | 'chainStart'>, id: string): string => model.chapterOf.get(id) ?? '\u0000' + (model.chainStart.get(id) ?? id);
 
+export const playsIn = (node: NodeModel | undefined): boolean =>
+  !!node && (!!node.context || !!node.preparation?.length || !!node.worked?.size || (node.join.verb === 'state' && node.exists) || node.instances.some(i => i.arrivals.length > 0 || i.startParts.length > 0));
+
 export function guideSteps(model: Pick<GraphModel, 'graph' | 'walk' | 'chapterOf' | 'chainStart'>, samples: readonly SampleModel[]): GuideStep[] {
   const stored = samples.filter(sm => sm.sample.stored);
   const out: GuideStep[] = [];
   const working = new Map<string, SampleModel[]>();
   const copied = new Map<string, boolean>();
-  const workingOf = (id: string): SampleModel[] => into(working, id, () => stored.filter(sm => {
-    const n = sm.nodes.get(id);
-    return !!n?.context || !!n?.preparation?.length || !!n?.worked?.size || (n?.join.verb === 'state' && !!n.exists) || (n?.instances ?? []).some(i => i.arrivals.length || i.startParts.length);
-  }));
+  const workingOf = (id: string): SampleModel[] => into(working, id, () => stored.filter(sm => playsIn(sm.nodes.get(id))));
   const hasCopies = (id: string): boolean => into(copied, id, () =>
     workingOf(id).some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => sm.copies.instances.has(instanceKey(id, i.id)) || i.arrivals.some(a => sm.copies.windows.has(windowKey(id, i.id, a.order))))));
   const consumers = new Map<string, string[]>();
@@ -340,7 +338,6 @@ export interface CopyPattern {
   slot: number
   kind?: 'context';
   clip?: string;
-  buildCells?: SceneCells;
   sources: Set<string>;
   standsFor: Set<string>;
   destinations?: { source: string; target: string }[];
@@ -676,10 +673,9 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
       for (const target of onBench) extras.add(target);
       if (onBench.size) pushTo(benchByStep, step.key, { sm, targets: onBench, extras });
       for (const represented of state.represented ?? []) extras.add(narrationDuplicateTarget(copyPattern(model, sm, step, represented, out.patterns, out.sets, stageKey, faces.get(step.join), copyGeomMemo).id));
-      const contextCells = byId.get(step.join)?.context?.buildCells;
       for (const p of state.context?.participants ?? []) {
         if (p.kind === 'occurrence') {
-          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(contextCells ? { buildCells: contextCells } : {}), ...(p.clip ? { clip: p.clip } : {}) }));
+          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(p.clip ? { clip: p.clip } : {}) }));
           p.sources.forEach(s => pattern.sources.add(occurrenceTarget(s)));
           into(out.sets, step.key, () => new Map()).set(p.id, pattern);
         }
@@ -700,7 +696,7 @@ export function stepAdmission(model: GraphModel): Map<string, Set<string>> {
   const samples = model.samples.filter(sm => sm.sample.stored);
   for (const sm of samples) for (const step of model.steps) if (sm.states.get(step.key)?.active) addTo(out, step.key, sm.sample.key);
   for (const patterns of guideScenes(model).patterns.values()) for (const pt of patterns.values()) for (const sm of samples) {
-    if (cellsSelected(pt.buildCells, sm.sample.params) && [...pt.sources].some(k => sampleHasOccurrence(sm.sample, k.slice('occ|'.length)))) addTo(out, pt.createdAtStepKey, sm.sample.key);
+    if (pt.kind !== 'context' && [...pt.sources].some(k => sampleHasOccurrence(sm.sample, k.slice('occ|'.length)))) addTo(out, pt.createdAtStepKey, sm.sample.key);
   }
   return out;
 }

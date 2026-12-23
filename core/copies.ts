@@ -234,7 +234,7 @@ export function syncCopies(): readonly string[] {
   return errors;
 }
 
-const copiesOn = ({ guide: { guide }, page }: BuildPage): GuideCopy[] => guide.copies.filter(copy => guide.pages[copy.page] === page);
+const copiesOn = ({ guide, page }: BuildPage): GuideCopy[] => guide.guide.copies.filter(copy => guide.guide.pages[copy.page] === page && guide.parts(copy.of).length > 0);
 export const copiedParts = (page: BuildPage): string[] => copiesOn(page).flatMap(copy => page.guide.parts(copy.of));
 export const copiesStandFor = (page: BuildPage): string[] => [...new Set(copiesOn(page).flatMap(copy => copy.standsFor === undefined ? [] : page.guide.parts(copy.standsFor)))];
 export function copyRows(page: BuildPage, nameOf: (key: string) => string): { count: string; name: string; keys: string[] }[] {

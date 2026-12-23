@@ -5,6 +5,8 @@
 // Run: node core/stage-release.test.ts from the Builder root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { must } from './checked.js';
+import type { MatrixDocument } from './matrix-document.js';
 
 globalThis.location=({hostname:'build.example.org',search:'',pathname:'/builder'}) as unknown as Location;
 const store: Record<string,string>={};
@@ -16,18 +18,18 @@ globalThis.localStorage=({
 globalThis.fetch=(async ()=>({ok:false, status:404, json:async()=>({ok:false})})) as unknown as typeof globalThis.fetch;
 
 const { setSettings }=await import('./state-settings.js');
-const { setModel }=await import('./state-model.js');
-const { partialBuild, registryEntries }=await import('./state-doubles.support.ts');
+const { MODEL_STATE, setModel }=await import('./state-model.js');
+const { guideOfPartner }=await import('./open-guide.js');
+const { loadedProject, partial, partialBuild, registryEntries }=await import('./state-doubles.support.ts');
 const { guideOf, openTestGuide }=await import('./guide.support.ts');
 const { normalizeBuilderSettingsDoc }=await import('./builder-settings.js');
-const { currentStageReleaseView, isStageReleased, stageReleaseView, unreleasedParts }=await import('./stage-release.js');
+const { currentStageReleaseView, isStageReleased, partnerStageReleaseView, stageReleaseView, unreleasedParts }=await import('./stage-release.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setProject } = await import('./state-project.js');
 const { GUIDE_STATE } = await import('./state-guide.js');
 const { currentBuildId } = await import('./config-resolve.js');
 const { storeCovers, storedCoversOf } = await import('./consumer-thumbs.js');
-const { must } = await import('./checked.js');
 
 test('the release switch reads real entries only', ()=>{
   const reloaded=normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null,
@@ -58,6 +60,21 @@ test('a site knows from the parts of the open build that more is to come', ()=>{
     setModel('BUILD', partialBuild({out:new Set(['occ|a','occ|b'].filter(key=>key!==keep))}));
     openTestGuide(guide, key=>key===keep);
     assert.equal(currentStageReleaseView('alpha').comingSoon, more);
+  }
+  setModel('BUILD', null);
+});
+
+test('a drawn thing of a stage to come counts in the builds whose matrix has it', ()=>{
+  setSettings('BUILDER_SETTINGS', normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null, unreleasedParts:{alpha:['belt|wide'], beta:['belt|wide']}}));
+  setModel('registry', new Map(registryEntries([['occ|a',{meshes:[]}]])));
+  const guide=guideOf([{stage:'Frame',id:'f1',shows:['occ|a']}]);
+  for(const [out,more] of [[[],true],[['belt|wide'],false]] as const){
+    setModel('BUILD', partialBuild({out:new Set(out)}));
+    openTestGuide(guide);
+    assert.equal(currentStageReleaseView('alpha').comingSoon, more);
+    const row={id:'belt',name:'Belt',section:'S',kind:'part',cells:out.length?{size:{B:'need'}}:{},smartObjects:['belt|wide']}, project=loadedProject('beta',{guide,registry:MODEL_STATE.registry,matrix:partial<MatrixDocument>({axes:[{id:'size',values:[{code:'A'},{code:'B'}]}],rows:[row]})}), member={...project,role:'view' as const,config:{size:'A'},view:{size:'A'}};
+    const partner=must(guideOfPartner({projects:[member],pairs:[],choices:{},size:{},hidden:new Map()},member),'the guide of the partner');
+    assert.equal(partnerStageReleaseView('beta',partner).comingSoon, more, 'and the guide of a partner reads its own matrix');
   }
   setModel('BUILD', null);
 });

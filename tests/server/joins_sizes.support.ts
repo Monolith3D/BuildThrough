@@ -30,10 +30,10 @@ export function withSizes(project: Project, recipe: Omit<SizeRecipe, 'format'>, 
 
 /** The guide of every offered size, what a build of it reads at one of them, and what the compiler makes there. */
 export async function sizedGuide(project: Project, graph: Graph): Promise<{ made: CompileResult; model: GraphModel; at: (size: Size, label?: string, spot?: GuideBuild['spot']) => BuildGuide; compiled: (size: Size, label?: string) => Promise<BuildGuide> }> {
-  const model = buildModel(project, graph), made = compileGraph(model, await Sizes.of(model)), recipe = must(readSizeRecipe(project), 'the size recipe');
+  const model = buildModel(project, graph), made = compileGraph(model, Sizes.of(model)), recipe = must(readSizeRecipe(project), 'the size recipe');
   const buildOf = (label?: string): Sample => must(model.samples.find(({ sample }) => label === undefined || sample.label === label), label ?? 'a build').sample;
   return { made, model, at: (size, label, spot) => openGuide(made.guide, { ...openAt(made.guide, model, label).build, size, spot }), compiled: async (size, label) => {
-    const build = buildOf(label), sample = await atSize(project, recipe, build, size), both = buildModel(project, graph, [build, sample]), own = { ...both, samples: both.samples.slice(1) }, there = compileGraph(own);
+    const build = buildOf(label), sample = atSize(project, recipe, build, size), both = buildModel(project, graph, [build, sample]), own = { ...both, samples: both.samples.slice(1) }, there = compileGraph(own);
     assert.deepEqual(there.errors, []);
     return openAt(there.guide, own);
   } };

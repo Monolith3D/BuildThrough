@@ -5,14 +5,14 @@ import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { placeAt, runMs } from '../../core/motion.ts';
 import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, type CameraFit } from './framing.ts';
 import type { Problem } from './model.ts';
-import type { Project } from './project.ts';
+import type { Project, Seat } from './project.ts';
 import type { SampleModel } from './resolve.ts';
 import { into, occName } from './util.ts';
 import { add, type Box, sub, type Vec3 } from './vec.ts';
 
 export const openBuild = (guide: Guide, { sample }: SampleModel): BuildGuide => new BuildGuide(guide, {
   config: Object.fromEntries(Object.entries(sample.params).map(([axis, value]) => [axis, String(value)])),
-  has: key => !key.startsWith('occ|') || sample.occIds.has(key.slice(4)) || !!sample.narration?.has(key.slice(4)),
+  has: key => key.startsWith('occ|') ? sample.occIds.has(key.slice(4)) || !!sample.narration?.has(key.slice(4)) : !sample.without?.has(key),
 });
 
 export const placed = (corners: readonly Vec3[], { at, turn, about }: PartState): Vec3[] => corners.map(p => add(turn ? add(qrotate(turn, sub(p, about)), about) : p, at));
@@ -40,7 +40,7 @@ class PagePlaces {
   private readonly nameOf: (at: number) => string;
   private readonly shown: PartBits;
   private readonly span: number;
-  constructor(page: BuildPage, shown: PartBits, seat: (key: string) => Place | null, nameOf: (at: number) => string) { this.page = page; this.span = Math.max(page.ms, ...page.moves.map(move => move.start + runMs(move))); this.shown = shown; this.seat = seat; this.nameOf = nameOf; }
+  constructor(page: BuildPage, span: number, shown: PartBits, seat: (key: string) => Place | null, nameOf: (at: number) => string) { this.page = page; this.span = span; this.shown = shown; this.seat = seat; this.nameOf = nameOf; }
   at(part: number, moment: number): Place | null {
     return into(this.places[moment] as Map<number, Place | null>, part, () => { const key = this.nameOf(part), seat = this.seat(key), state = seat && placeAt(this.page, key, this.span * (MOMENTS[moment] as number)); return state && (state.turn || state.at.some(v => v)) ? placeOf(placed(seat.corners, state)) : seat; });
   }
@@ -53,25 +53,31 @@ class PagePlaces {
 
 export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, builds: readonly SampleModel[], joinOf: ReadonlyMap<string, string>, only?: ReadonlySet<string>): Problem[] {
   const count = guide.parts.length, nameOf = (at: number): string => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; }, lists = new Map<number, PartBits>(), listed = (list: number): PartBits => into(lists, list, () => PartBits.of(readList(guide.lists[list] ?? []), count));
-  const alike = new Map<string, { id: number; whole: BuildGuide; seat: (key: string) => Place | null }>(), found: Problem[] = [];
+  const alike = new Map<string, { id: number; whole: BuildGuide; seat: (key: string) => Place | null }>(), found: Problem[] = [], seated = new Map<string, Seat>(), apart: string[] = [];
+  const texts = new Map<Seat, string>(), textOf = (seat: Seat): string => into(texts, seat, () => JSON.stringify([seat.world, seat.local]));
+  for (const id of new Set(guide.parts.map((_, at) => nameOf(at)).filter(key => key.startsWith('occ|')).map(key => key.slice(4)))) {
+    const own = new Set(builds.flatMap(({ sample }) => sample.seat(id) ?? [])), [any] = own;
+    if (any) seated.set(id, any);
+    if (own.size > 1 && new Set([...own].map(textOf)).size > 1) apart.push(id);
+  }
   const opened = builds.map(sm => {
     const { sample } = sm, own = openBuild(guide, sm), { config } = own.build, contexts = new Map(guide.drawn.flatMap(({ key, id }) => { const member = sm.nodes.get(id)?.context?.participants.find(one => one.kind === 'generated' && one.target === key); return member?.kind === 'generated' ? [[key, member.frame.box] as const] : []; }));
-    const same = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], config) ? 1 : 0).join(''), [...sample.narration?.keys() ?? []].map(id => sample.seat(id)?.world), [...contexts]]), () => {
+    const same = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], config) ? 1 : 0).join(''), apart.map(id => { const seat = sample.seat(id); return seat && textOf(seat); }), [...contexts]]), () => {
       const seats = new Map<string, Place | null>();
       return { id: alike.size, whole: new BuildGuide(guide, { config, has: () => true }), seat: key => into(seats, key, () => {
-        const seat = key.startsWith('occ|') ? sample.seat(key.slice(4)) : undefined, local = project.occ.get(key.slice(4))?.local, context = contexts.get(key);
+        const id = key.slice(4), seat = key.startsWith('occ|') ? sample.seat(id) ?? seated.get(id) : undefined, local = seat?.local ?? project.occ.get(id)?.local, context = contexts.get(key);
         return seat ? placeOf(local ? partCorners(local, seat.world, [0, 0, 0]) : boxCorners(seat.box)) : context ? placeOf(boxCorners(context)) : null;
       }) };
     });
     return { own, same, label: sample.label, has: PartBits.of(guide.parts.flatMap((_, at) => own.part(at) === null ? [] : [at]), count), tiled: new Set<string>(), held: null as Camera | null };
   });
   for (const { id, shows: list } of guide.pages) {
-    const pages = new Map<number, PagePlaces>();
+    const pages = new Map<string, PagePlaces>();
     let asked = !only || only.has(id);
     for (const build of opened) {
       const { own, same, has, tiled, label } = build, page = own.find(id), whole = same.whole.find(id);
       if (!page || !whole) continue;
-      const places = into(pages, same.id, () => new PagePlaces(whole, listed(list), same.seat, nameOf)), shown = listed(list).and(has);
+      const span = Math.max(page.ms, ...page.moves.map(move => move.start + runMs(move))), places = into(pages, `${same.id} ${span}`, () => new PagePlaces(whole, span, listed(list), same.seat, nameOf)), shown = listed(list).and(has);
       for (const cover of [false, true]) {
         if (cover && (!page.page.tile || tiled.has(page.stage.id))) continue;
         if (cover) tiled.add(page.stage.id);

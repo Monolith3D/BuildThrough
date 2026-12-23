@@ -1,6 +1,7 @@
 // Every size a project is offered in, played from the one guide (joins_sizes.support.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import type { Guide } from '../../core/guide.ts';
@@ -13,9 +14,11 @@ import { setMatrix } from '../../core/state-matrix.js';
 import { setModel } from '../../core/state-model.js';
 import { must } from '../../server/checked.ts';
 import { compileNow } from '../../server/joins/build.ts';
+import { evaluationsDir } from '../../server/joins/evaluate.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem } from '../../server/joins/model.ts';
-import { loadProject, sameSample } from '../../server/joins/project.ts';
+import { BUILDER_ROOT, loadProject, sameSample } from '../../server/joins/project.ts';
 import { atSize, readSizeRecipe, sizeRecipeFile } from '../../server/joins/sizes.ts';
+import { PROJECTS_ENV, configureProjects } from '../../server/project_files.ts';
 import { box, design, graphOf, type Json, type Part, place, root } from './joins_boxes.support.ts';
 import './enclosure_fixture.support.ts';
 import { readAlike, type Size, sizedGuide, withSizes } from './joins_sizes.support.ts';
@@ -46,7 +49,7 @@ for (const chaptered of [true, false]) test(`the enclosure ${chaptered ? 'in cha
 test('a build made again at its own size is that build, and at another size another', async () => {
   const recipe = must(readSizeRecipe(enclosure), 'the size recipe');
   for (const own of enclosure.checkSamples.values()) {
-    const dims = Object.keys(must(recipe.families[String(own.params[recipe.axis])], own.label).size), again = await atSize(enclosure, recipe, own, Object.fromEntries(dims.map(dim => [dim, Number(own.params[dim])]))), other = await atSize(enclosure, recipe, own, { build_x: 600, build_y: 400, build_z: 300 });
+    const dims = Object.keys(must(recipe.families[String(own.params[recipe.axis])], own.label).size), again = atSize(enclosure, recipe, own, Object.fromEntries(dims.map(dim => [dim, Number(own.params[dim])]))), other = atSize(enclosure, recipe, own, { build_x: 600, build_y: 400, build_z: 300 });
     assert.deepEqual([again !== own, sameSample(again, own), sameSample(other, own)], [true, true, false]);
   }
 });
@@ -139,7 +142,7 @@ for (const chaptered of [true, false]) test(`the copies of a unit that grows sta
 });
 
 test('a compile kept for the next build is made again once the sizes of the project have changed', async () => {
-  const project = rails(), graph = graphOf([{ id: 'prep', chapter: 'Bench', base: { part: { name: 'Rail' } }, inputs: [{ part: { name: 'Insert' }, how: place('+z', 10) }] }]), file = sizeRecipeFile(project), compile = async (): Promise<Guide> => (await compileNow(project, graph, {}, { untitled: 'allow', keep: true, sizes: true })).made.guide;
+  const project = rails(), graph = graphOf([{ id: 'prep', chapter: 'Bench', base: { part: { name: 'Rail' } }, inputs: [{ part: { name: 'Insert' }, how: place('+z', 10) }] }]), file = sizeRecipeFile(project), compile = async (): Promise<Guide> => (compileNow(project, graph, {}, { untitled: 'allow', keep: true, sizes: true })).made.guide;
   const first = await compile(), recipe = JSON.parse(fs.readFileSync(file, 'utf8')) as { stretch: { grow: { x: { build_x: number } } } };
   assert.equal(await compile(), first);
   recipe.stretch.grow.x.build_x = 2;
@@ -152,5 +155,30 @@ test('temporary tools at fixed places need no shift at any size', async () => {
     const sized = await sizedGuide(rails(), graphOf([{ id: 'guide', verb: 'tool', base: { part: { occ: ['rail0'] } }, inputs: [{ part: { occ }, how: place('-z', 40) }] }, { id: 'push', base: { result: 'guide' }, inputs: [{ part: { occ }, how: place('+z', 25) }] }]));
     assert.deepEqual([sized.made.errors, sized.made.guide.copies.map(copy => copy.by)], [[], occ.map(() => undefined)]);
     for (const size of everySize) readAlike(sized.at(size), await sized.compiled(size), 1e-3);
+  }
+});
+
+test('a build at another size, and one its tree names, leave out what the decision matrix leaves out', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sized-build-')), known = process.env[PROJECTS_ENV], dataset = 'sized-build', evaluated = evaluationsDir(BUILDER_ROOT, dataset);
+  const write = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }, own = (file: string, doc: unknown): void => { write(path.join(folder, file), JSON.stringify(doc)); };
+  const axes = [{ id: 'mode', values: [{ code: 'A' }, { code: 'B' }] }], dimensions = [{ id: 'len', min: 100, max: 200, step: 100, default: 100 }];
+  try {
+    own('project.json', { format: 'builder-project-v1', id: dataset, registry: { project: dataset, projectLabel: 'Sized', label: 'Sized', seq: dataset, instanced: true }, settings: {} });
+    own('model/manifest.json', { all: { parts: ['A', 'B'].map(mode => ({ occId: 'part_' + mode, name: 'Part', comp: 'Part', geomId: 'geo', path: `Tree_${mode}:1+Part:1`, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })) } });
+    own('model/derived/bbox_index.json', { geometries: { geo: { bounds: [[0, 0, 0], [10, 10, 10]] } } });
+    own('model/decision_matrix.json', { version: 1, sections: [{ id: 's', label: 'S' }], axes, dimensions, rows: ['A', 'B'].map(mode => ({ id: mode, section: 's', kind: 'part', occurrences: ['part_' + mode], ...(mode === 'A' && { smartObjects: ['belt|loop'] }), cells: { mode: { [mode]: 'need' } } })) });
+    own('guide/joins/configuration.json', { space: { axes: [{ id: 'mode', values: ['A', 'B'] }], dimensions }, samples: ['A', 'B'].map(mode => ({ params: { mode, len: 100 }, ...(mode === 'A' ? { evaluation: { mode } } : { tree: 'Tree_B' }) })), evaluator: { script: 'size.py', rootEnv: 'NO_MODEL', step: 'x.step', measure: 'x.json' } });
+    for (const mode of ['A', 'B']) for (const len of [100, 200]) {
+      const at = path.join(evaluated, `${mode}-${len}`);
+      write(path.join(at, 'params.json'), JSON.stringify({ params: { mode, len }, step: 'x.step', measure: 'x.json' }));
+      write(path.join(at, 'x.step'), '');
+      write(path.join(at, 'x.json'), JSON.stringify({ bodies: [{ name: 'p_1_Part', bbox: { min: [0, 0, 0], max: [len / 10, 10, 10] } }] }));
+    }
+    configureProjects([folder]);
+    const { samples } = await loadProject(dataset);
+    assert.deepEqual(samples.map(({ key, stored, without }) => [key, stored, [...without ?? []]]), [['len=100,mode=A', true, []], ['len=100,mode=B', true, ['belt|loop']], ['len=200,mode=A', false, []], ['len=200,mode=B', false, ['belt|loop']]]);
+  } finally {
+    if (known === undefined) Reflect.deleteProperty(process.env, PROJECTS_ENV); else process.env[PROJECTS_ENV] = known;
+    for (const dir of [folder, evaluated]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });

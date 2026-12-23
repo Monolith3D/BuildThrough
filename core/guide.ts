@@ -153,7 +153,7 @@ export class BuildPage {
     this.text = page.text ?? '';
     this.stage = guide.stageOf(page);
   }
-  get first(): boolean { return this.guide.guide.pages[0] === this.page; }
+  get first(): boolean { return this.index === 0; }
   get ms(): number { return this.page.ms; }
   get lead(): number { return this.page.lead; }
   get shows(): readonly string[] { return this.guide.parts(this.page.shows); }
@@ -219,8 +219,7 @@ export class BuildGuide {
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
     this.build = build;
-    const drawn = new Set(guide.drawn.map(({ key }) => key)), has = (key: string): boolean => drawn.has(key) || build.has(key);
-    this.present = guide.parts.map(entry => typeof entry === 'string' ? (has(entry) ? entry : null) : has(entry[0]) && cellsSelected(entry[1], build.config) ? entry[0] : null);
+    this.present = guide.parts.map(entry => { const [key, cells] = typeof entry === 'string' ? [entry] : entry; return build.has(key) && cellsSelected(cells, build.config) ? key : null; });
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
     const pages: BuildPage[] = [], covered = !guide.covers || guide.covers.some(choices => Object.entries(choices).every(([axis, code]) => build.config[axis] === code));
@@ -239,7 +238,6 @@ export class BuildGuide {
   parts(list: number): readonly string[] {
     return this.read[list] ??= Object.freeze(readList(this.guide.lists[list] ?? []).flatMap(at => this.present[at] ?? []));
   }
-  moves(page: BuildPage): boolean { return (this.guide.lists[page.page.moving] ?? []).length > 0; }
   stageOf(page: GuidePage): GuideStage { return this.guide.stages[page.stage] as GuideStage; }
   find(id: string): BuildPage | null { return this.byId.get(id) ?? null; }
   shift(by: number | null | undefined): Vec | null {
@@ -265,10 +263,10 @@ export class BuildGuide {
     return found ? found as Vec : plus(about.at, by);
   }
   carts(page: BuildPage | null): BuildCart[] {
-    const upTo = page ? this.guide.pages.indexOf(page.page) : -1;
-    return this.guide.carts.flatMap(({ id, name, unit, open, at }) => {
-      const now = at.filter(([from]) => from <= upTo).at(-1);
-      return now ? [{ id, name: name ?? id, unit: unit === true, open: open === true, parts: this.parts(now[1]), inside: now[2] }] : [];
-    });
+    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, carts = this.guide.carts.flatMap(({ id, name, unit, open, at }) => {
+      const now = at.filter(([from]) => from <= upTo).at(-1), parts = now ? this.parts(now[1]) : [];
+      return now && parts.length ? [{ id, name: name ?? id, unit: unit === true, open: open === true, parts, inside: now[2] }] : [];
+    }), here = new Set(carts.map(({ id }) => id));
+    return carts.map(cart => cart.inside !== null && !here.has(cart.inside) ? { ...cart, inside: null } : cart);
   }
 }

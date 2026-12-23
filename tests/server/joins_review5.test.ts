@@ -46,6 +46,25 @@ test('a view that aims at something drawn, which has no size, is fitted to what 
   assert.deepEqual([found(large), found(small), found(large, small)], [[], ['small'], ['small']]);
 });
 
+test('a part one build has, or has in another place, is found around the camera whichever build comes first', () => {
+  const guide = guideOf([{ id: 'p0', stage: 'Work', view: { r: NO_TURN, z: 0.2 }, focus: 3, shows: ['occ|cube', 'occ|blocker'], ms: 500 }]), at = (spot: Vec3): Box => ({ min: spot.map(v => v - 2) as Vec3, max: spot.map(v => v + 2) as Vec3 });
+  guide.lists.push([0]);
+  const build = (label: string, blocker?: Box): SampleModel => { const boxes = new Map([['cube', cube], ...blocker ? [['blocker', blocker] as const] : []]); return { sample: { label, params: {}, occIds: new Set(boxes.keys()), seat: (id: string) => boxes.has(id) ? { box: boxes.get(id), world: [boxes.get(id)?.min] } : undefined }, nodes: new Map() } as unknown as SampleModel; };
+  const near = build('near', at(camera));
+  for (const clear of [build('without'), build('far', at([500, 500, 500]))]) for (const builds of [[clear, near], [near, clear]]) assert.deepEqual(camerasInside(guide, { occ: new Map() }, builds, new Map()).map(p => p.sample), ['near'], builds.map(({ sample }) => sample.label).join());
+});
+
+test('a part longer in one build, and a page longer in another build, are both judged as that build plays them', () => {
+  const guide = guideOf([{ id: 'p0', stage: 'Work', view: { r: NO_TURN, z: 0.2 }, focus: 3, shows: ['occ|cube', 'occ|blocker', 'occ|screw'], ms: 500 }]), seat = { world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], box: cube }, blocker = (half: number) => ({ ...seat, local: { min: [-half, -half, -half], max: [half, half, half] } });
+  guide.lists.push([0], [1], [2]);
+  const build = (label: string, seats: Record<string, unknown>): SampleModel => ({ sample: { label, params: {}, occIds: new Set(Object.keys(seats)), seat: (id: string) => seats[id] }, nodes: new Map() }) as unknown as SampleModel, found = (...builds: SampleModel[]): (string | undefined)[] => camerasInside(guide, { occ: new Map([['blocker', blocker(2)]]) } as unknown as Parameters<typeof camerasInside>[1], builds, new Map()).map(p => p.sample);
+  assert.deepEqual(found(build('short', { cube: seat, blocker: blocker(2) }), build('long', { cube: seat, blocker: blocker(1000) })), ['long']);
+  const through = camera.map(v => v * 2) as Vec, page = must(guide.pages[0], 'the page');
+  Object.assign(page, { moves: [{ of: 4, start: 0, ms: 500, from: [0, 0, 0], to: through }, { of: 5, start: 0, ms: 500, from: [0, 0, 300], to: [0, 0, 0], how: { screw: true, thread: { pitchMm: 0.5, travelMm: 20 } } }] });
+  const small = { cube: seat, blocker: blocker(2) }, screwed = build('screwed', { ...small, screw: blocker(1) });
+  assert.deepEqual([found(build('plain', small)), found(build('plain', small), screwed), found(screwed, build('plain', small))], [['plain'], ['plain'], ['plain']]);
+});
+
 test('a camera that stands inside a part is found on its page, on the join that has it', () => {
   assert.deepEqual(look(camera, [{}]), ['p0']);
   assert.deepEqual(look([500, 500, 500], [{}]), []);

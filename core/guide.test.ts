@@ -12,7 +12,7 @@ const guide: Guide = {
   parts: ['frame', ['motor', { drive: { front: 'need' } }], ['motor', { drive: { all: 'need' } }], 'long', 'short', 'tmpdup|more'],
   lists: [[0], [0, 1, 2], [1], [2], [0, -4], [3, 4], [5], [], [3]],
   atoms: [], hidden: [], drawn: [], stages: [{ id: 's', label: 'Motors' }],
-  carts: [{ id: 'mount', name: 'Mount', unit: true, at: [[0, 0, null], [2, 1, null], [3, 4, 'machine']] }],
+  carts: [{ id: 'mount', name: 'Mount', unit: true, at: [[0, 0, null], [2, 1, null], [3, 4, 'machine']] }, { id: 'machine', name: 'Machine', at: [[3, 8, null]] }],
   copies: [{ id: 'more', of: 5, page: 3, copies: 1, offset: [0, 0, 9] }],
   pages: [
     { id: 'look', stage: 0, title: 'The frame', ms: 500, lead: 0, shows: 0, moving: 7, work: 0 },
@@ -52,9 +52,9 @@ test('a page that goes on from one the build skips starts a step of its own', ()
   assert.deepEqual(new BuildGuide({ ...guide, copies: [], pages: pages.slice(1) }, { config: { drive: 'front' }, has: part => part === 'frame' }).pages.map(page => page.follows), [false, true]);
 });
 
-test('what the guide draws itself is there by its cells, not by the list of parts', () => {
-  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '' }], holds = (drive: string): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: () => false }).holds('belt|x');
-  assert.deepEqual([holds('front'), holds('all')], [true, false]);
+test('what the guide draws itself is there as any part is: the build has it, and its cells fit', () => {
+  const drawn = [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: '', initialState: '' }], holds = (drive: string, out: string[] = []): boolean => new BuildGuide({ ...guide, drawn, parts: [...guide.parts, ['belt|x', { drive: { front: 'need' } }]] }, { config: { drive }, has: key => !out.includes(key) }).holds('belt|x');
+  assert.deepEqual([holds('front'), holds('all'), holds('front', ['belt|x'])], [true, false, false]);
 });
 
 test('a page names nothing the build does not have, copies included', () => {
@@ -66,7 +66,9 @@ test('a page names nothing the build does not have, copies included', () => {
 test('a prepared unit is what it is once the page is done', () => {
   const build = open('all', ['frame', 'motor', 'long']);
   assert.deepEqual(build.carts(build.find('look')).map(({ parts, inside }) => ({ parts, inside })), [{ parts: ['frame'], inside: null }]);
-  assert.deepEqual(build.carts(build.find('screw')).map(({ parts, inside }) => ({ parts, inside })), [{ parts: ['frame', 'motor', 'long'], inside: 'machine' }]);
+  assert.deepEqual(build.carts(build.find('screw')).map(({ parts, inside }) => ({ parts, inside })), [{ parts: ['frame', 'motor', 'long'], inside: 'machine' }, { parts: ['long'], inside: null }]);
+  const short = open('all', ['frame', 'motor', 'short']);
+  assert.deepEqual(short.carts(short.find('screw')).map(({ id, inside }) => [id, inside]), [['mount', null]], 'a unit with no part in this build is not there, and nothing is inside it');
   assert.deepEqual(build.carts(null), []);
 });
 

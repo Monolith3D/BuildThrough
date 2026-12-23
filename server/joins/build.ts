@@ -46,13 +46,13 @@ let kept: { project: Project; of: string; compiled: Compiled } | null = null;
 const joinsOf = ({ pages }: CompileResult): Map<string, string> => new Map([...pages].map(([page, { join }]) => [page, join]));
 export const forgetCompiled = (dataset: string): void => { if (kept?.project.dataset === dataset) kept = null; };
 
-export async function compileNow(project: Project, graph: Graph, timings: Record<string, number>, opts: { untitled?: 'allow'; keep?: true; sizes?: boolean; onProgress?: OnProgress | undefined } = {}): Promise<Compiled> {
+export function compileNow(project: Project, graph: Graph, timings: Record<string, number>, opts: { untitled?: 'allow'; keep?: true; sizes?: boolean; onProgress?: OnProgress | undefined } = {}): Compiled {
   const inputs = proofInputIdentity(project), sized = opts.sizes === true && fileStamp(sizeRecipeFile(project)), of = JSON.stringify([graph, inputs, opts.untitled ?? '', sized]), done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); };
   if (kept?.project === project && kept.of === of) return kept.compiled;
   kept = null;
   const tc = clock(), checked = checkGraph(project, graph), { model } = checked;
   done('check', tc);
-  const ts = clock(), sizes = sized ? await Sizes.of(model) : null;
+  const ts = clock(), sizes = sized ? Sizes.of(model) : null;
   if (sizes) done('sizes', ts);
   const t = clock(), made = compileGraph(model, sizes), partNames = partNamesOf(model), copy = effectiveCopyContext(graph.dataset, partNames, copyContext(project, model));
   done('compile', t);
@@ -72,7 +72,7 @@ export async function compileNow(project: Project, graph: Graph, timings: Record
 
 type Physical = { status: string; findings: PhysicalIssue[]; accepted: { identity: string; projectWide?: unknown }[] };
 export type Report = Json & { steps: Json[]; standing: Problem[]; findings: Finding[]; warnings: Problem[]; physical: Physical; lint: Finding[]; open: string[] };
-let played: { of: string; rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> } | null = null;
+let played: { project: Project; of: string; rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> } | null = null;
 
 export async function reportOf({ project, graph, checked, inputs, made, findings, warnings }: Compiled, timings: Record<string, number>, opts: { scope: AuthoringScope; arrivals?: boolean; onProgress?: OnProgress | undefined }): Promise<Report> {
   const done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); }, { model } = checked, scoped = opts.scope.mode === 'scoped' ? opts.scope : null;
@@ -93,11 +93,11 @@ export async function reportOf({ project, graph, checked, inputs, made, findings
   let play: typeof played = null;
   if (opts.arrivals) {
     const joinOf = joinsOf(made), keys = scoped ? new Set([...joinOf].flatMap(([page, join]) => scoped.joins.has(join) ? [page] : [])) : undefined, codes = (scoped ? scoped.samples : [...project.checkSamples.values()]).filter(sample => sample.stored && covered(graph.covers, sample)).map(sample => sample.code);
-    const of = sha256(JSON.stringify([project.contentHash, made.guide, keys && [...keys], codes]));
-    if (played?.of !== of) {
+    const of = sha256(JSON.stringify([inputs, graph, made.guide, keys && [...keys], codes]));
+    if (played?.project !== project || played.of !== of) {
       const rig = keys && !keys.size ? null : await openPlaybackRig(project, made.guide, { requireLib: true });
       try {
-        played = rig ? { of, rests: await restLint(project, made.guide, codes, joinOf, viewJoinFacts(model), keys, rig), overlaps: await playedOverlaps(project, made.guide, codes, joinOf, keys, rig) } : { of, rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };
+        played = rig ? { project, of, rests: await restLint(project, made.guide, codes, joinOf, viewJoinFacts(model), keys, rig), overlaps: await playedOverlaps(project, made.guide, codes, joinOf, keys, rig) } : { project, of, rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };
       } finally { rig?.close(); }
     }
     play = played;
@@ -146,7 +146,7 @@ export function openFailuresOf(project: Project, graph: Graph, problems: readonl
 }
 
 export async function verifyGuide(project: Project, graph: Graph, graphSha: string | null, scope: AuthoringScope, req: Json, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
-  const { dataset } = graph, limit = Math.max(0, Number(req['limit'] ?? 50)), scopeInputs = proofInputIdentity(project, true), compiled = await compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { scope, onProgress });
+  const { dataset } = graph, limit = Math.max(0, Number(req['limit'] ?? 50)), scopeInputs = proofInputIdentity(project, true), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { scope, onProgress });
   const ti = clock(), invariants = filterInvariants(invariantsOf(compiled.checked, graph), scope), inScope = <T extends Pick<Problem, 'join'>>(list: readonly T[]): T[] => scope.mode === 'scoped' ? list.filter(p => !p.join || scope.joins.has(p.join)) : [...list], findings = inScope(report.findings), { physical } = report;
   timings['invariants'] = ms(ti);
   const acceptedIds = new Set(physical.accepted.map(({ identity }) => identity)), issues = physical.findings.filter(issue => !acceptedIds.has(issue.identity)), open = openFailuresOf(project, graph, [...invariants.violations, ...findings, ...issues]);
@@ -178,10 +178,10 @@ export async function storeGuide(project: Project, graph: Graph, graphSha: strin
     if (!past) refuse('UNKNOWN_REVISION', `${dataset} has no revision ${String(req['rev'])} its history can read back (it is at ${graph.rev})`);
     const known = full ? null : fullReportReceipt(paths.history, 'compile', rev, past.sha256);
     if (known) return { rev, kept: true, ...known };
-    const report = await reportOf(await compileNow(project, { ...past.graph, rev }, timings, { sizes }), timings, { scope, arrivals });
+    const report = await reportOf(compileNow(project, { ...past.graph, rev }, timings, { sizes }), timings, { scope, arrivals });
     return { rev, regenerated: true, ...(full ? report : compileSummary(report)) };
   }
-  const compiled = await compileNow(project, graph, timings, { keep: true, sizes, onProgress }), report = await reportOf(compiled, timings, { scope, arrivals, onProgress }), summary = compileSummary(report), t = clock();
+  const compiled = compileNow(project, graph, timings, { keep: true, sizes, onProgress }), report = await reportOf(compiled, timings, { scope, arrivals, onProgress }), summary = compileSummary(report), t = clock();
   if (req['write'] !== false) withStoreLock(dataset, (current, currentSha) => {
     if (current.rev !== graph.rev || currentSha !== graphSha) refuse('STALE_REVISION', `the graph moved to revision ${current.rev} while revision ${graph.rev} was being compiled: nothing was written`, { alternatives: ['compile again'] });
     atomicWriteFile(paths.sequence, guideText(compiled.made.guide), { sync: true });
@@ -217,7 +217,7 @@ const guideTarget = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR
 
 export async function buildGuide(project: Project, graph: Graph, scope: AuthoringScope, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
   const { dataset } = graph, paths = storePaths(dataset), target = guideTarget(dataset), marker = path.join(paths.dir, 'authority.json'), readRevision = (): { bytes: Buffer | null; rev: number | null; sha: string | null } => { const bytes = readIfFile(target); return { bytes, rev: readGuideRevision(target, dataset).rev, sha: bytes ? sha256(bytes) : null }; };
-  const replaced = readRevision(), compiled = await compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { scope, onProgress }), invariants = filterInvariants(invariantsOf(compiled.checked, graph), scope), { made: { guide, steps }, inputs, partNames } = compiled;
+  const replaced = readRevision(), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { scope, onProgress }), invariants = filterInvariants(invariantsOf(compiled.checked, graph), scope), { made: { guide, steps }, inputs, partNames } = compiled;
   const before = openBefore(paths.report), stillOpen = openAfter(before, report.open, scope, false), t = clock(), written = await withLock(paths.lock.replace(/\.lock$/, '.write-sequence.lock'), async () => {
     const now = readGraph(dataset);
     if (now.rev !== graph.rev) refuse('STALE_REVISION', `the graph moved to revision ${now.rev} while revision ${graph.rev} was being written: nothing was written`, { alternatives: [`build with expectedRev ${now.rev}`] });

@@ -4,7 +4,7 @@ import { MODEL_STATE } from './state-model.js';
 import { asRecord } from './doc-check.js';
 import { currentProjectKey } from './state-project.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
-import { inBuild } from './in-build.js';
+import { buildHas, partsOf } from './in-build.js';
 import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import type { BuildGuide, Guide } from './guide.js';
@@ -27,7 +27,7 @@ export function stageReleaseView(settings: unknown, projectKey: string, stages: 
 
 const inBuildOf = (has: (key: string) => boolean, config: MatrixConfig) => (part: Unreleased): boolean => {
   const [key, cells] = typeof part === 'string' ? [part] : part;
-  return (!key.startsWith('occ|') || has(key)) && (!cells || cellsSelected(cells, config));
+  return has(key) && (!cells || cellsSelected(cells, config));
 };
 
 const NOTHING: StageReleaseView = Object.freeze({ hidden: new Set<string>(), comingSoon: false });
@@ -37,7 +37,7 @@ export function currentStageReleaseView(projectKey: string = currentProjectKey()
   if (localPathsShown()) return NOTHING;
   const settings = SETTINGS_STATE.BUILDER_SETTINGS, review = isLocalReview(), of = [GUIDE_STATE.OPEN, settings, projectKey, review];
   if (memo && of.every((value, i) => value === memo?.of[i])) return memo.view;
-  const view = stageReleaseView(settings, projectKey, review ? pages().map(page => page.stage.id) : [], inBuildOf(key => MODEL_STATE.registry.has(key) && inBuild(key), MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}));
+  const view = stageReleaseView(settings, projectKey, review ? pages().map(page => page.stage.id) : [], inBuildOf(partsOf(MODEL_STATE.registry, key => buildHas(MODEL_STATE.BUILD, key)), MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}));
   memo = { of, view };
   return view;
 }

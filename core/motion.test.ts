@@ -93,4 +93,6 @@ test('a leg goes evenly, eases in and out, or takes the slow last stroke of a sc
 test('only the opening page of a guide, with nothing moving, slides in as a whole', () => {
   assert.equal(planPage(page([], [], { moving: 6, work: 4 }), boxOf).entrance, true);
   assert.equal(planPage(page([down(3, undefined)], up), boxOf).entrance, false);
+  const pages: GuidePage[] = [{ id: 'other', stage: 0, title: '', ms: 500, lead: 0, shows: 0, moving: 0 }, { id: 'own', stage: 0, title: '', ms: 500, lead: 0, shows: 1, moving: 2, work: 1 }], open = (part: string) => new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists: [[0], [1], []], atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages }, { config: {}, has: key => key === part }).pages.map(own => [own.id, own.about.join(), planPage(own, boxOf).entrance]);
+  assert.deepEqual([open('b'), open('a')], [[['own', 'b', true]], [['other', 'a', false]]], 'the first page is the first one this build plays');
 });

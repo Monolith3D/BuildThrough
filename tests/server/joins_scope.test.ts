@@ -222,6 +222,23 @@ test('an actuate sweeps the region its motion travels, a translate or a turn abo
   assert.ok(computeSpatialScope(project, unbounded, editQ(unbounded), { seedJoins: ['fit_q'] }).spatialJoins.has('slide'), 'an unbounded actuate elsewhere is kept in scope');
 });
 
+test('an edit of a move that continues a page is checked in a build that plays the page', () => {
+  const box = (x: number) => ({ min: [x, 0, 0] as [number, number, number], max: [x + 10, 10, 10] as [number, number, number] }), world = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const occ = new Map(['frame', 'plate', 'spacer'].map((id, i) => [id, { occId: id, name: id, path: ['Root:1', id + ':1'], box: box(i * 200), center: [0, 0, 0], world }]));
+  const samples = ['off,a', 'on,a', 'off,b'].map(key => { const occIds = new Set(['frame', 'plate', ...(key.startsWith('on') ? ['spacer'] : [])]); return { key, label: key, family: key, code: key, stored: true, params: { key }, occIds, seat: (id: string) => occIds.has(id) ? occ.get(id) : undefined, seatsHash: key }; });
+  const project = { dataset: 'pages', root: process.cwd(), contentHash: 'c', directionalHash: 'd', space: { axes: [], dimensions: [] }, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), connections: [], connectionsOf: new Map(), omitted: new Set(), references: new Map() } as unknown as Parameters<typeof computeSpatialScope>[0];
+  const graph = (distance: number, continues?: string): Graph => ({
+    format: 'monolith-join-graph-v2', dataset: 'pages', rev: 1, positions: {}, presentation: { steps: continues ? { move: { continues } } : {} },
+    joins: [
+      { id: 'unit', verb: 'join', base: { part: { occ: ['frame'] } }, inputs: [{ part: { occ: ['plate'] }, how: { kind: 'place', dir: '+z', distance: 5 } }] },
+      { id: 'look', verb: 'inspect', base: { result: 'unit' }, parts: [{ occ: ['spacer'] }] },
+      { id: 'move', verb: 'actuate', base: { result: 'unit' }, parts: [{ occ: ['plate'] }], motion: { kind: 'translate', dir: '+z', distance } },
+    ],
+  } as unknown as Graph);
+  const checked = (continues?: string): string[] => { const scope = computeSpatialScope(project, graph(10, continues), graph(15, continues), { seedJoins: ['move'] }); assert.equal(scope.mode, 'scoped', scope.reason); return scope.samples.map(s => s.key).sort(); };
+  assert.deepEqual([checked(), checked('look')], [['off,a'], ['off,a', 'on,a']]);
+});
+
 test('an open failure keeps its family in scope through deduplication, and a failure outside any join or build is global', () => {
   const { project, graph, editQ } = motionFixture();
   const g = graph({ kind: 'translate', dir: '+x', distance: 5 }), plain = computeSpatialScope(project, g, editQ(g), { seedJoins: ['fit_q'] });
@@ -321,10 +338,10 @@ test('a camera edit reaches chapter links, inherited followers and the join it l
   must(mirrored.presentation.steps?.['fit_d']?.camera?.orientationLink, 'link').transform = 'mirror-yz';
   assert.ok(computeSpatialScope(project, linking, mirrored).joins.has('fit_c'), 'the link target of a changed linked camera stays in scope');
 
-  const guarded = boxGraph([...joins.slice(0, 2), { ...joins[2], verb: 'actuate', returns: true, motion: { kind: 'translate', dir: '+z', distance: 1, when: { k: ['s3'] } } }], { steps: { fit_d: { camera: { orientationLink: { join: 'fit_b', transform: 'identity' } } } } });
+  const guarded = boxGraph([...joins.slice(0, 2), { ...joins[2], verb: 'actuate', returns: true, motion: { kind: 'translate', dir: '+z', distance: 1 } }], { steps: { fit_d: { camera: { orientationLink: { join: 'fit_b', transform: 'identity' } } } } });
   const scoped = computeSpatialScope(project, guarded, editB(guarded), { seedJoins: ['fit_b'] });
   assert.equal(scoped.mode, 'scoped');
-  assert.ok(scoped.joins.has('fit_d') && scoped.samples.some(s => s.key === 's3'), 'the linked join keeps the one build its guard plays in');
+  assert.ok(scoped.joins.has('fit_d'), 'a move whose camera is linked to the edited join comes in');
   assert.ok(scoped.samples.length < scoped.totalBuilds);
 });
 

@@ -17,21 +17,19 @@ export class PartBook {
   private readonly builds: readonly FoldedBuild[];
   private readonly table: PartTable;
   private readonly keyOf: (id: string) => string;
-  private readonly given: (key: string) => Cells | undefined;
   private readonly alike: (one: number, other: number) => void;
 
-  constructor(builds: readonly FoldedBuild[], table: PartTable, keyOf: (id: string) => string, given: (key: string) => Cells | undefined, alike: (one: number, other: number) => void) {
+  constructor(builds: readonly FoldedBuild[], table: PartTable, keyOf: (id: string) => string, alike: (one: number, other: number) => void) {
     this.builds = builds;
     this.table = table;
     this.keyOf = keyOf;
-    this.given = given;
     this.alike = alike;
   }
 
   meet(one: string, other: string): boolean { return this.builds.some(({ own }) => own.has(one) && own.has(other)); }
   part(id: string, only?: Cells): number {
-    const key = this.keyOf(id), cells = { ...this.given(key), ...only }, plain = !Object.keys(cells).length;
-    return into(this.partIds, plain ? key : key + JSON.stringify(cells), () => this.parts.push(plain ? key : [key, cells]) - 1);
+    const key = this.keyOf(id), cells = only && Object.keys(only).length ? only : undefined;
+    return into(this.partIds, cells ? key + JSON.stringify(cells) : key, () => this.parts.push(cells ? [key, cells] : key) - 1);
   }
   write(ids: readonly number[]): number {
     const short = writeList(ids);
@@ -78,7 +76,7 @@ export class PartBook {
         this.alike(yes[0] as number, no.find(b => cellsSelected(cells(axes), config(b))) as number);
         return [cells(axes)];
       }
-      return [...codes(axis, yes)].flatMap(code => this.describe(yes.filter(b => (config(b)[axis] ?? '') === code), no));
+      return [...codes(axis, yes)].flatMap(code => { const own = (b: number): boolean => (config(b)[axis] ?? '') === code; return this.describe(yes.filter(own), no.filter(own)).map((only): Cells => ({ ...only, [axis]: { [code]: 'need' } })); });
     }
     let kept = axes;
     for (const axis of axes) { const fewer = kept.filter(a => a !== axis); if (apart(fewer)) kept = fewer; }

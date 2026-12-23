@@ -175,7 +175,7 @@ export class BuildPages {
   }
 
   private page(follows: boolean, shows: PartSet, brings: PartSet, legs: Leg[], callouts: Map<string, BitBuilder>): PlayedPage {
-    const debut = shows.without(this.seen), first = legs.filter(leg => leg.start === 0);
+    const debut = shows.without(this.seen), first = [...legs].sort((a, b) => a.start - b.start);
     this.seen.addAll(shows);
     const [turning, idle] = dealt(first.filter(leg => leg.turn), shows), [moving, still] = dealt(first.filter(leg => leg.from ?? leg.still), shows), lays = this.laysOf(idle.within(still));
     const add = (parts: PartSet, at: Vec | undefined, turn: Quat | undefined, about: Spot | undefined): void => {
@@ -240,21 +240,24 @@ export class BuildPages {
       }
       for (const op of move.ops) {
         const ph = op.phases[move.phase] as Phase, hinge = beat.moves.some(other => other.ops.includes(op) && op.phases[other.phase]?.kind === 'turn') ? op.hinge : undefined;
+        const placed = [...this.byBase(op)].map(([base, parts]) => {
+          const from = rotationFrom(op, base, ph.from), to = rotationFrom(op, base, ph.to), known = base ?? to ?? sm.rotationsBefore?.get(step.join)?.get(op.movers[0] as string);
+          const pivot = known ? hinge && base ? transformPoint(invertRigid(base.matrix), hinge.origin) : (from ?? known).pivot : undefined, shift = pivot ? sub(transformPoint((from?.matrix ?? IDENTITY), pivot), pivot) : ZERO;
+          return { base, parts, from, to, known, pivot, spot: (v: Vec3): Vec => r4(add(v, shift)) };
+        });
         if (op.stack && beat.kind === 'magazine') {
           const shared = trains.get(stackKeyOf(op)), id = shared ? `copies ${shared.pieces[0] ?? ''}` : `${op.input} ${op.stack.screw}`, own = label(op);
           const how: Leg['how'] = { queue: true, gap: shared ? 0 : literalOf(facts.model.graph.joins.find(j => j.id === op.join)?.inputs?.[op.input]?.how.spread) ?? STACK_SPREAD_MM, stagger: facts.beatMs, order: shared ? shared.pieces : op.stack.order, ...(op.screw ? { screw: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}) };
           if (!how.gap) delete how.gap;
-          legs.push({ parts: this.listed(op.movers), start: 0, ms: facts.beatMs, from: r4((shared ? undefined : op.stack.unstaged) ?? ph.from.offset), to: r4(ph.to.offset), pool: `s${id}`, cart: `s${id}`, ...(own ? { name: own } : {}), how });
+          for (const { parts, spot } of placed) legs.push({ parts, start: 0, ms: facts.beatMs, from: spot((shared ? undefined : op.stack.unstaged) ?? ph.from.offset), to: spot(ph.to.offset), pool: `s${id}`, cart: `s${id}`, ...(own ? { name: own } : {}), how });
           continue;
         }
         const apart = /\|held\d*$/.exec(op.key)?.[0].slice(1), ownName = label(op), inputName = ownName ?? name, entry = apart || ownName === undefined || op.entry === undefined ? undefined : `part${op.entry}`, feed = (teaching?.feed?.[String(op.input)] ?? 0) > move.phase, start = (move.at ?? 0) * facts.beatMs;
         const slide: Partial<Leg> = { cart: [cart, apart ?? entry].filter(Boolean).join(' '), ...(apart ? { slot: cart } : {}), ...(!apart && inputName !== undefined ? { name: inputName } : {}), ...(inputName !== undefined ? { owner: `i${entry ?? op.input}` } : {}) };
         const timed: Timing = move.at !== undefined ? { pool: `x${move.train} ${move.at}`, how: { ease: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } } : timing;
         const round = unitThreadHinge(op, ph), { thread } = ph;
-        for (const [base, parts] of this.byBase(op)) {
-          const from = rotationFrom(op, base, ph.from), to = rotationFrom(op, base, ph.to), known = base ?? to ?? sm.rotationsBefore?.get(step.join)?.get(op.movers[0] as string);
-          const pivot = known ? hinge && base ? transformPoint(invertRigid(base.matrix), hinge.origin) : (from ?? known).pivot : undefined, shift = pivot ? sub(transformPoint((from?.matrix ?? IDENTITY), pivot), pivot) : ZERO, moves = len(sub(ph.to.offset, ph.from.offset)) > 1e-6;
-          const spot = (v: Vec3): Vec => r4(add(v, shift));
+        for (const { base, parts, from, to, known, pivot, spot } of placed) {
+          const moves = len(sub(ph.to.offset, ph.from.offset)) > 1e-6;
           if (ph.kind === 'line' || moves) legs.push({ parts, start, ms: facts.beatMs, from: spot(ph.from.offset), to: spot(ph.to.offset), ...(round ? { about: this.about(transformPoint(invertRigid(base?.matrix ?? IDENTITY), round.origin), round.part) } : {}), ...slide, ...timedHow(timed, { ...(ph.screwIn ? { screw: true, ...(thread ? { thread } : {}) } : {}), ...(feed ? { feed: true } : {}) }) });
           if (ph.kind === 'turn' && hinge) {
             const angle = (ph.from.angle + ph.to.angle) / 2, half = Math.abs(ph.to.angle - ph.from.angle) >= HALF_TURN_RAD ? quat(rotationFrom(op, base, { angle })) : undefined;

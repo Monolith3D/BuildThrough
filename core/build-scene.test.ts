@@ -46,16 +46,17 @@ test('a build looks the same whichever of its guides is open, at every size', ()
 });
 
 test('a guide has the same pages whether it is the open one or the one of another project', () => {
-  const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }, { stage: 'Foot', id: 'tool', shows: ['occ|occ_narr_key_1'] }]), world = everyAlignment(200);
+  const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }, { stage: 'Foot', id: 'tool', shows: ['occ|occ_narr_key_1'] }, { stage: 'Foot', id: 'jig', shows: ['occ|occ_narr_jig_1'] }]), world = everyAlignment(200), own = tree({ mount: ['M', 'N'] }, ['pad', 'stand']);
+  world.sides.foot = { ...must(world.sides.foot, 'foot'), matrix: { ...own, rows: [...own.rows, { id: 'jig', name: 'Jig', section: 'all', cells: { mount: { N: 'need' } }, occurrences: ['asset|jig'] }] } };
   openBuild('foot', world);
-  openRegistry().set('occ|occ_narr_key_1', { meshes: [], name: 'Key', occId: 'occ_narr_key_1', path: 'Key', narrationOnly: true });
+  for (const id of ['key', 'jig']) openRegistry().set(`occ|occ_narr_${id}_1`, { meshes: [], name: id, occId: `occ_narr_${id}_1`, path: id, narrationOnly: true });
   setModel('BUILD', buildSpecFromMatrix(defCfg()));
   setGuide('GUIDE', guide);
   openGuideOfBuild();
   const open = GUIDE_STATE.OPEN?.pages.map(page => page.id);
   openBuild('chassis', world);
   const build = currentBuild(), foot = must(build.projects.find(({ id }) => id === 'foot'), 'foot');
-  assert.deepEqual(open, ['pad', 'tool'], 'the stand is not on the path the foot is placed by, and a tool needs no path');
+  assert.deepEqual(open, ['pad', 'tool'], 'the stand is not on the path the foot is placed by, a tool needs no path, and the jig belongs to another choice');
   assert.deepEqual(guideOfPartner(build, { ...foot, guide })?.pages.map(page => page.id), open);
 });
 

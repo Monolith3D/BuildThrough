@@ -65,9 +65,9 @@ test('the guide owns smart, borrowed and copy membership and the pages show thos
 
 test('configured smart existence and selected state feed the shared scene without claiming CAD ownership',()=>{
   const f=fixture();try{
-    const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'}};
+    const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'},without:new Set(['belt|belt','belt|lower','belt|upper'])};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',buildCells:{size:{one:'need'}},states:{loose:{},wrapped:{},tight:{}}}}}));
+    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
     const model=buildModel(f.project,f.graph(sceneGuideJoins));
     for(const sm of model.samples){
       const scene=must(scenesOf(model,sm).get('js_guide'),'configured scene');
@@ -83,6 +83,20 @@ test('authored focus uses resolved smart membership in stationary and moving sce
     const graph=f.graph(sceneGuideJoins);
     graph.presentation.steps={...graph.presentation.steps,wrap:{title:'Wrap',camera:{focus:[{result:'belt'}]}},guide:{title:'Guide',camera:{focus:[{result:'belt'}]}}};
     const model=buildModel(f.project,graph);assert.deepEqual(compileGraph(model).errors,[]);
+  }finally{f.close();}
+});
+
+test('a view of a belt is drawn in the builds whose matrix has that belt, and in no other',()=>{
+  const f=fixture();try{
+    const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'},without:new Set(['belt|belt'])};
+    f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
+    const model=buildModel(f.project,f.graph([
+      {id:'belt',verb:'smart',descriptor:'belt',initial:'loose',chapter:'Check'},
+      {id:'see',verb:'inspect',chapter:'Check',context:{participants:[{id:'belt',source:{result:'belt'}},{id:'stock',source:{part:{occ:['donor']}},offset:[0,-6,0]}],reason:'the belt beside the stock part'}},
+    ])),{guide,errors}=compileGraph(model);
+    assert.deepEqual(errors,[]);
+    const see=(label:string)=>{const open=openAt(guide,model,label),page=must(open.find('js_see'),label);return [page.shows.filter(key=>!key.startsWith('tmpdup|')),page.drawn.map(({key})=>key),open.holds('belt|ctx~see~belt')];};
+    assert.deepEqual([see('one'),see('two')],[[['belt|ctx~see~belt'],['belt|ctx~see~belt'],true],[[],[],false]]);
   }finally{f.close();}
 });
 
@@ -116,10 +130,6 @@ test('borrowed context dependencies are read-only, reject cycles and never widen
   const model=buildModel(f.project,graph);assert.deepEqual([...model.problems,...model.samples.flatMap(s=>s.problems)],[],'borrowing does not consume the result');
   const cycle=f.graph([{id:'a',verb:'inspect',context:{participants:[{id:'b',source:{result:'b'}}],reason:'cycle'}},{id:'b',verb:'inspect',context:{participants:[{id:'a',source:{result:'a'}}],reason:'cycle'}}]);
   assert.ok(buildModel(f.project,cycle).problems.some(p=>p.code==='CYCLE'));
-  const unknown=f.graph([{id:'a',verb:'inspect',context:{participants:[{id:'base',source:{part:{occ:['block']}}}],buildCells:{unknown:{X:'need'}},reason:'unknown cell'}}]);
-  assert.ok(buildModel(f.project,unknown).problems.some(p=>p.code==='CONTEXT_CELLS'));
-  const selected=f.graph([{id:'a',verb:'inspect',context:{participants:[{id:'base',source:{part:{occ:['block']}}}],buildCells:{size:{one:'out'}},reason:'not this build'}}]);
-  const absent=buildModel(f.project,selected);assert.equal(absent.steps.length,0,'no selected participants means no scene');
  }finally{f.close();}
 });
 
@@ -206,9 +216,9 @@ test('a state join in a unit\'s chain keeps the whole unit in sight, and the bel
 
 test('a state join in a chain passes its unit on where its belts are absent, and a clamp there changes no belt',()=>{
   const f=fixture();try{
-    const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'}};
+    const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'},without:new Set(['belt|belt','belt|lower','belt|upper'])};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',buildCells:{size:{one:'need'}},states:{loose:{},wrapped:{},tight:{}}}}}));
+    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
     const model=buildModel(f.project,f.graph(carriedBelts())),two=must(model.samples.find(sm=>sm.sample.key==='two'),'two');
     assert.deepEqual([...model.problems,...two.problems],[]);
     assert.ok(two.nodes.get('thread_upper')?.exists,'the unit goes on');
