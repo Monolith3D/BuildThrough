@@ -24,7 +24,7 @@ export interface RetainedData {
   sourceBundle: string
 }
 
-const DATA_SUFFIXES = new Set(['.json', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.hdr', '.txt', '.woff', '.woff2']);
+const DATA_SUFFIXES = new Set(['.json', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.hdr', '.txt', '.woff', '.woff2', '.mp4']);
 const suffixOf = (logical: string): string => /\.[^./]+$/.exec(logical)?.[0] ?? '';
 
 export const isDataPath = (value: string): boolean => !isUnsafeLogicalPath(value) && value.startsWith(DATA_DIR) && DATA_SUFFIXES.has(suffixOf(value).toLowerCase());

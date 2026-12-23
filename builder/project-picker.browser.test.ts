@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
 
 const root = path.resolve(import.meta.dirname, '..');
 const PARTS = ['a','b','c','d','e'].map(id => ({id,label:id.toUpperCase()}));
@@ -20,9 +20,14 @@ const BOOT = `
   const { setSettings } = await import('/core/state-settings.js');
   const { readBuilderRoute } = await import('/core/builder-route.js');
   const picker = await import('/builder/project-picker.js');
-  for (const item of ${JSON.stringify(PARTS)}) PROJECTS[item.id] = {label:item.label,sets:[item.id]};
+  const { DATASETS } = await import('/core/datasets.js');
+  for (const item of ${JSON.stringify(PARTS)}) {
+    PROJECTS[item.id] = {label:item.label,sets:[item.id]};
+    DATASETS[item.id] = {base:'/cards/' + item.id};
+  }
   setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null,
-    phaseSurfaces: { 'a': { 'builder.project-selector': true }, 'r': { 'builder.downloads-only': true } } });
+    phaseSurfaces: { 'a': { 'builder.project-selector': true }, 'r': { 'builder.downloads-only': true } },
+    cardFilms: { a: {}, b: { round: 1 }, e: {} } });
   const items = await picker.installProjectPicker();
   const project = readBuilderRoute(location).project;
   if (project) {
@@ -47,7 +52,7 @@ const BOOT = `
     }
     picker.renderProjectPicker(items);
   }`;
-const html = '<!DOCTYPE html><html><head><script type="importmap">'
+const html = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><script type="importmap">'
   + JSON.stringify({ imports: { three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/' } })
   + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
   + '</head><body class="m-ui-root"><script type="module">' + BOOT + '</script></body></html>';
@@ -69,6 +74,21 @@ const server = http.createServer((request, response) => {
       format: 'builder-download-page-v1', project: 'r', label: 'External Repo',
       intro: 'Hosted in its own repository.', links: [{ label: 'Repository', href: `${base}/repo-target` }],
     }));
+    return;
+  }
+  if (url.pathname === '/framed') {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>');
+    return;
+  }
+  if (url.pathname.startsWith('/cards/')) {
+    response.setHeader('Content-Type', 'image/svg+xml');
+    response.end('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>');
+    return;
+  }
+  if (url.pathname.startsWith('/variants/_films/') && !url.pathname.endsWith('/e.mp4')) {
+    response.setHeader('Content-Type', 'video/mp4');
+    response.end(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'card-film.mp4')));
     return;
   }
   if (url.pathname === '/repo-target') {
@@ -273,4 +293,69 @@ test('a repository-only card uses the same card chrome and layout, opens its lin
     assert.deepEqual(await selected(pickedFromUrl), [], 'a link-only card in ?pick is not added to the selection');
     await pickedFromUrl.close();
   });
+});
+
+async function settle(page: Page | Frame, expected: string[]): Promise<void> {
+  await page.waitForFunction(ids => {
+    const films = [...document.querySelectorAll('.project-film')];
+    return films.length === ids.length && films.every(film => film.classList.contains('is-shown') && ids.includes(film.closest<HTMLElement>('[data-item]')?.dataset.item ?? ''));
+  }, expected);
+}
+
+test('a card plays its film while it is pointed at, runs home when let go, and loads nothing before', async () => {
+  await withContext(async context => {
+    const page = await openPicker(context), films: string[] = [];
+    page.on('request', request => { if (request.url().includes('_films')) films.push(new URL(request.url()).pathname); });
+    for (const id of ['a', 'b']) {
+      await tile(page, id).hover();
+      await settle(page, [id]);
+      await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.project-film')?.currentTime ?? 0) > .25);
+      const before = await page.locator('.project-film').evaluate((film: HTMLVideoElement) => film.currentTime);
+      await page.mouse.move(1, 1);
+      const after = await page.locator('.project-film').evaluate((film: HTMLVideoElement) => ({ time: film.currentTime, rate: film.playbackRate }));
+      assert.ok(after.rate > 1 && Math.abs(after.time - (2 - before)) < .3, `${id}: letting go at ${before} turns to the same picture on the way home, not ${after.time}`);
+      await settle(page, []);
+    }
+    assert.deepEqual(films, ['/variants/_films/a.mp4', '/variants/_films/b.mp4'], 'each film loads once, when its card is pointed at');
+    await tile(page, 'a').hover();
+    await settle(page, ['a']);
+    await tile(page, 'b').hover();
+    await settle(page, ['b']);
+    await page.mouse.move(1, 1);
+    await tile(page, 'c').hover();
+    await settle(page, []);
+    await Promise.all([page.waitForResponse(response => response.url().endsWith('/e.mp4')), tile(page, 'e').hover()]);
+    await settle(page, []);
+  });
+});
+
+test('a card film follows the keyboard, the middle of a scrolled phone, and stays away with reduced motion', async () => {
+  await withContext(async context => {
+    const page = await openPicker(context);
+    await tile(page, 'a').locator('.pv-open').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await settle(page, ['a']);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await settle(page, []);
+    await page.clock.install();
+    await tile(page, 'b').hover();
+    await page.clock.runFor(1000);
+    assert.equal(await page.locator('.project-film').count(), 0, 'nothing plays with reduced motion');
+  });
+  const phone = await browser.newContext({ viewport: { width: 390, height: 500 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await openPicker(phone);
+    await tile(page, 'b').evaluate(card => { card.querySelector('.cover')?.scrollIntoView({ block: 'center' }); });
+    await settle(page, ['b']);
+    await page.goto(base + '/framed');
+    const frame = page.frames()[1];
+    assert.ok(frame);
+    const inner = frame.locator('#buildTiles [data-item="b"] .cover');
+    await inner.waitFor({ state: 'visible' });
+    assert.equal(await frame.locator('.project-film').count(), 0);
+    await inner.evaluate(cover => { cover.scrollIntoView({ block: 'center' }); });
+    await settle(frame, ['b']);
+  } finally { await phone.close(); }
+  assert.deepEqual(pageErrors.splice(0), []);
 });

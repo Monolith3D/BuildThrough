@@ -15,7 +15,7 @@ import { NO_GUIDE } from '../../server/guide_file.ts';
 import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile, projectsRegistry } from '../../server/project_files.ts';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
-import { copyDownloadPages, downloadPageFileProblem } from '../../pipeline/package_builder_deploy.ts';
+import { copyCardFilms, copyDownloadPages, downloadPageFileProblem, selectCardFilms } from '../../pipeline/package_builder_deploy.ts';
 import { chromium, type Page } from 'playwright';
 import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
@@ -70,6 +70,9 @@ test('a profile names its theme, its projects and its switches, and nothing else
     assert.equal(profile({}).libraryPartNames, undefined, 'library part names stay off unless the profile turns them on');
     assert.equal(profile({ libraryPartNames: true }).libraryPartNames, true);
     assert.equal(profile({ libraryPartNames: false }).libraryPartNames, undefined);
+    assert.equal(profile({}).cardFilms, undefined, 'a site shows films only when its profile names their folder');
+    assert.equal(profile({ cardFilms: './films' }).cardFilms, './films');
+    assert.throws(() => profile({ cardFilms: true }), /cardFilms must name a folder/);
     assert.deepEqual(profile({ projectOrder: ['here', 'other'] }).projectOrder, ['here', 'other']);
     assert.throws(() => {
       write(file, { format: 'builder-site-v1', brand: 'acme', projects: [{ path: 'here' }] });
@@ -702,5 +705,22 @@ test('on a phone the Configure options of a page come before its bill of materia
     }));
     assert.deepEqual(heads.map(head => head.tag), ['self-sourced', 'included in another purchase']);
     assert.ok(heads.every(head => head.clear), 'every category tag ends before its count');
+  });
+});
+
+test('a bundle ships the films of the projects it offers, and a listed film that is missing stops it', () => {
+  temporary(dir => {
+    const films = path.join(dir, 'films'), out = path.join(dir, 'out');
+    write(path.join(films, 'films.json'), { tool: {}, widget: { round: 6 }, elsewhere: {} });
+    write(path.join(films, 'tool.mp4'), 'film');
+    write(path.join(films, 'widget.mp4'), 'film');
+    const listed = selectCardFilms(films, ['tool', 'widget', 'plain']);
+    assert.deepEqual(listed, { tool: {}, widget: { round: 6 } });
+    assert.deepEqual(copyCardFilms(out, films, listed), ['variants/_films/tool.mp4', 'variants/_films/widget.mp4']);
+    assert.deepEqual(fs.readdirSync(path.join(out, 'variants', '_films')).sort(), ['tool.mp4', 'widget.mp4']);
+    assert.throws(() => copyCardFilms(out, films, selectCardFilms(films, ['elsewhere'])), /card film elsewhere: .* is missing/);
+    write(path.join(films, 'films.json'), { tool: { round: 0 } });
+    assert.throws(() => selectCardFilms(films, ['tool']), /tool may hold only "round"/);
+    assert.throws(() => selectCardFilms(path.join(dir, 'nowhere'), []), /must map projects to their films/);
   });
 });

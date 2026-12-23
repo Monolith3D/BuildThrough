@@ -12,6 +12,7 @@ import type { ReleasedGuide } from './builder_stage_release.ts';
 import * as quantizeGlb from './quantize_glb.ts';
 import * as deployPolicy from './builder_deploy_policy.ts';
 import * as deployScope from './builder_deploy_scope.ts';
+import { CARD_FILMS_DIR, CARD_FILMS_INDEX, cardFilmPath, cardFilmsProblem, type CardFilm } from '../core/card-films.ts';
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
@@ -723,6 +724,20 @@ export function copyDownloadPages(outDir: string, pagesDir: string): string[] {
     }
   }
   return written;
+}
+
+export function selectCardFilms(folder: string, projects: readonly string[]): Record<string, CardFilm> {
+  const index = path.join(folder, CARD_FILMS_INDEX), films = isRegularFile(index) ? readJsonText(index) : null, problem = cardFilmsProblem(films);
+  if (problem) throw new OperationError(`card films ${index}: ${problem}`);
+  return Object.fromEntries(Object.entries(films as Record<string, CardFilm>).filter(([project]) => projects.includes(project)));
+}
+export function copyCardFilms(outDir: string, folder: string, films: Record<string, CardFilm>): string[] {
+  return objectKeys(films).map(project => {
+    const relative = cardFilmPath(project), from = path.join(folder, path.basename(relative));
+    if (!isRegularFile(from) || isLink(from)) throw new OperationError(`card film ${project}: ${from} is missing`);
+    copyTo(from, path.join(outDir, relative));
+    return relative;
+  });
 }
 
 export function downloadPageFileProblem(outDir: string, relative: string, pages: readonly string[]): string | null {
@@ -1710,6 +1725,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const FORMS_AREA = dataArea(areaFolderRel('form'));
   const BY_SEQUENCE = shippedAreas('seq');
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
+  const films = Object.keys(isObject(bundleSettings.cardFilms) ? bundleSettings.cardFilms : {}).filter(id => projects.has(id) || pages.includes(id)).map(cardFilmPath);
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
     if (!isRegularFile(item)) continue;
     const relative = posixRelative(item, outDir);
@@ -1723,6 +1739,9 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (relative.startsWith(DOWNLOAD_PAGES_DIR)) {
       const problem = downloadPageFileProblem(outDir, relative, pages);
       if (problem) violations.push(problem);
+    }
+    else if (relative.startsWith(CARD_FILMS_DIR)) {
+      if (!films.includes(relative)) violations.push(`card film shipped for a project that does not play it: ${relative}`);
     }
     else if (area === PROJECTS_AREA && parts.length > 2 && !projects.has(at(parts, 2))) violations.push(`withheld project data shipped: ${relative}`);
     else if (surfaceFiles.has(relative) || (derivedPossible.has(relative) && !derivedDeclared.has(relative)) || (area === FORMS_AREA && !forms.has(relative))) violations.push(`withheld surface data shipped: ${relative}`);
@@ -1839,6 +1858,7 @@ export interface BuildOptions {
   theme?: string | null;
   pages?: string | null;
   cards?: string | null;
+  cardFilms?: string | null;
   plugins?: readonly string[] | null
 }
 
@@ -1917,6 +1937,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       const kept = [...new Set(order.filter((id): id is string => typeof id === 'string' && listed.has(id)))];
       if (kept.length) bundleSettings.projectOrder = kept; else delete bundleSettings.projectOrder;
     }
+    if (options.cardFilms) bundleSettings.cardFilms = selectCardFilms(options.cardFilms, [...projects, ...pages]);
     projectLinkIndex([...Object.values(registry.datasets), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
@@ -1952,6 +1973,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, everyStage: includeDisabled });
     data.push(...copyPairs(outDir, projects, await buildsOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
+    if (options.cardFilms) data.push(...copyCardFilms(outDir, options.cardFilms, bundleSettings.cardFilms as Record<string, CardFilm>));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
     const stamp = builderVersion.builderVersion();
     writeJson(path.join(outDir, builderVersion.FILE_NAME), stamp);
@@ -2218,7 +2240,8 @@ export async function main(argv: string[]): Promise<number> {
     .option('--deploy-flags', { help: 'a JSON object of deploy flags set in place of their defaults' })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears (server/theme.ts); without it the site is neutral' })
     .option('--pages', { help: 'a pages folder: the projects this site offers with no 3D model (core/download-page.ts)' })
-    .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' });
+    .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' })
+    .option('--card-films', { help: 'a folder of <project>.mp4 films the project cards play, listed in its films.json (core/card-films.ts)' });
   if (hasLegacyBrandOption(argv)) return usageError(parser, LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
@@ -2234,7 +2257,7 @@ export async function main(argv: string[]): Promise<number> {
     [Boolean(verifyOnly && datasets.length), '--dataset is only valid with --out'],
     [Boolean(verifyOnly && args.include_disabled), '--include-disabled is only valid with --out'],
     [Boolean(verifyOnly && (settingsPath || args.deploy_flags)), '--settings and --deploy-flags are only valid with --out'],
-    [Boolean(verifyOnly && (args.theme || args.pages || args.cards)), '--theme, --pages and --cards are only valid with --out'],
+    [Boolean(verifyOnly && (args.theme || args.pages || args.cards || args.card_films)), '--theme, --pages, --cards and --card-films are only valid with --out'],
     [Boolean(reportPath && outDir && isInside(resolvePath(reportPath), outDir)), '--report must be outside the bundle so it cannot alter verified bytes'],
   ] as [boolean, string][]).find(([failed]) => failed);
   if (bad) return usageError(parser, bad[1]);
@@ -2245,7 +2268,7 @@ export async function main(argv: string[]): Promise<number> {
     const flags = args.deploy_flags ? { ...deployScope.deployFlagDefaults(), ...deployFlagsOf(JSON.parse(String(args.deploy_flags))) } : null;
     result = verifyOnly ? await verify(verifyOnly) : await packageBundle(out as string, datasets.length ? datasets : null, {
       includeDisabled: Boolean(args.include_disabled), settings: parsedSettings as Dict | null, flags,
-      theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null,
+      theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null, cardFilms: args.card_films as string | null,
       plugins: (args.plugins as string[] | null)?.length ? args.plugins as string[] : null,
     });
     receipt = reportPath ? artifactReceipt(outDir, result) : null;

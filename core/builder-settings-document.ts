@@ -1,3 +1,4 @@
+import type { CardFilm } from './card-films.js';
 import type { ProjectLink } from './dataset-schema.js';
 type BoolMap = Record<string, boolean>;
 export interface BuilderSettingsDocument {
@@ -13,6 +14,7 @@ export interface BuilderSettingsDocument {
   stageReleases?: Record<string, BoolMap>;
   unreleasedParts?: unknown;
   projectPresentation?: Record<string, Record<string, unknown>>;
+  cardFilms?: Record<string, CardFilm>;
 }
 
 export function builderSettingsSkeleton(): Pick<BuilderSettingsDocument, 'version' | '_rev' | 'projectAvailability' | 'phaseSurfaces' | 'cfgCameraDir'> {

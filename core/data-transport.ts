@@ -2,7 +2,7 @@ import { at, must } from './checked.js';
 import { trackFetchResponse } from './download-progress.js';
 
 const HEX64 = /^[a-f0-9]{64}$/;
-const DATA_PATH = /^variants\/.+\.(?:json|jpe?g|png|webp|svg|hdr|txt|woff2?)$/;
+const DATA_PATH = /^variants\/.+\.(?:json|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/;
 interface RuntimeIdentity { version: 1; id: string; files: Record<string, string> }
 interface DataIdentity { version: 1 | 2; files: Record<string, string> }
 
