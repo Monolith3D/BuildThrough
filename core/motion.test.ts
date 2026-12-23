@@ -45,6 +45,14 @@ test('a screw held in a unit goes in with that unit', () => {
   assert.deepEqual(['a', 'b', 'c'].map(part => plan.parts.get(part)?.slot), [0, 1, 1]);
 });
 
+test('the screws of one group go in together, also in a build that has no other group of the step', () => {
+  const go = (of: number, cart: string): PageMove => ({ ...down(of, { stagger: 500 }), pool: 'step', cart });
+  const startsOf = (...moves: PageMove[]) => { const { parts } = planPage(page(moves, up), boxOf); return ['a', 'b'].map(part => parts.get(part)?.start); };
+  assert.deepEqual(startsOf(go(7, 'screws'), go(2, 'clamps')), [0, 0]);
+  assert.deepEqual(startsOf(go(7, 'screws'), go(6, 'clamps')), [0, 0], 'this build has no clamps');
+  assert.deepEqual(startsOf(go(7, 'screws')).sort(), [0, 500], 'the only group of a step goes in one by one');
+});
+
 test('a waiting row lines up behind the first part, one gap apart', () => {
   const plan = planPage(page([down(3, { stagger: 500, queue: true, gap: 6, order: 5 })], up), boxOf), rows = ['c', 'a', 'b'].map(part => plan.parts.get(part)?.queue);
   assert.deepEqual(rows.map(row => row?.offset), [0, 10, 20], 'each part is 4 long');

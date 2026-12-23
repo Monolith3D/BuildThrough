@@ -37,7 +37,6 @@ function beatsOf(page: BuildPage): Beat[] {
     let beat = beats.get(name);
     if (!beat) beats.set(name, beat = { pool, part, start, ms, moves: [], groups: [], stagger: 0, queue: false, gap: 0 });
     beat.moves.push(move);
-    if (move.cart && !beat.groups.includes(move.cart)) beat.groups.push(move.cart);
     if (move.how.stagger !== undefined) beat.stagger = move.how.stagger;
     if (move.how.queue) beat.queue = true;
     if (move.how.gap !== undefined) beat.gap = move.how.gap;
@@ -46,9 +45,10 @@ function beatsOf(page: BuildPage): Beat[] {
     const pool = move.pool ? 'xf|' + move.pool : move.cart ? 'set|' + move.cart : null;
     if (pool) add(pool, move.parts[0] as string, move); else for (const part of move.parts) add(null, part, { ...move, parts: [part] });
   }
-  for (const beat of beats.values()) {
-    const riding = new Set(beat.moves.flatMap(move => move.slot && move.cart && move.slot !== move.cart && beat.groups.includes(move.slot) ? [move.cart] : []));
-    if (riding.size) beat.groups = beat.groups.filter(group => !riding.has(group));
+  for (const beat of beats.values()) if (beat.pool?.startsWith('xf|')) {
+    const written = (page.page.moves ?? []).filter(({ pool, start, ms }) => 'xf|' + pool === beat.pool && (start || 0) === beat.start && (ms || 1) === beat.ms), carts = new Set(written.map(({ cart }) => cart));
+    const riding = new Set(written.flatMap(({ slot, cart }) => slot && slot !== cart && carts.has(slot) ? [cart] : []));
+    beat.groups = [...carts].filter((cart): cart is string => !!cart && !riding.has(cart));
   }
   return [...beats.values()].sort((a, b) => a.start - b.start || a.part.localeCompare(b.part));
 }
