@@ -155,14 +155,15 @@ function removeCopies(): void {
   for (const [key] of copies) MODEL_STATE.registry.delete(key);
 }
 
-function windowOf({ clip }: GuideCopy, guide: Guide): GeometryWindow | null | undefined {
+const buildConfig = (): Record<string, string> => ({ ...CONFIGURATION_STATE.treeCfg, ...MODEL_STATE.BUILD?.config });
+function windowOf({ clip }: GuideCopy, guide: Guide, config = buildConfig()): GeometryWindow | null | undefined {
   if (!clip) return undefined;
-  const owner = guide.drawn.find(object => object.key === clip), config = { ...CONFIGURATION_STATE.treeCfg, ...MODEL_STATE.BUILD?.config };
-  return owner && contextGeneratorByKind(owner.kind)?.clipWindow(owner.context, config, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, config)) || null;
+  const owner = guide.drawn.find(object => object.key === clip);
+  return owner && contextGeneratorByKind(owner.kind)?.clipWindow(owner.context, config, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, buildConfig())) || null;
 }
-export function copyFits(key: string): boolean {
-  const { GUIDE: guide } = GUIDE_STATE, copy = guide?.copies.find(({ id }) => COPY_PREFIX + id === key);
-  return !!guide && !!copy && windowOf(copy, guide) !== null;
+export function copyFits(key: string, guide = GUIDE_STATE.GUIDE, config?: Record<string, string>): boolean {
+  const copy = guide?.copies.find(({ id }) => COPY_PREFIX + id === key);
+  return !!guide && !!copy && windowOf(copy, guide, config) !== null;
 }
 
 function spotOfCopy({ offset, columns, rowOffset, slot, by }: GuideCopy, open: BuildGuide, index: number): Vec {

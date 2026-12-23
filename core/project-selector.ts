@@ -11,7 +11,7 @@ export interface SelectorCrumb {
   onClick?: () => void;
   href?: string
 }
-export interface BuildPart { label: string; project: string; guide: boolean; fields: string[] }
+export interface BuildPart { label: string; project: string; guide: boolean }
 interface ProjectSelectorHooks {
   projectsAddress(): string;
   leaveForProjects(replace: boolean): void;

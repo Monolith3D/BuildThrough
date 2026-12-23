@@ -178,10 +178,10 @@ function applyDatumSpan(parts: THREE.Mesh[][], span: 'x' | 'y' | 'z' | undefined
     else for (const mesh of meshes) { mesh.position[span] += move; mesh.userData.compositionDelta = { delta: [span === 'x' ? move : 0, span === 'y' ? move : 0, span === 'z' ? move : 0], pos: mesh.position.toArray() }; }
   }
 }
+interface LocalAlign { align: Alignment; partnerId: string; shiftMatrix: THREE.Matrix4; poses: THREE.Matrix4[] | null; primary: THREE.Matrix4; datum?: { mid: THREE.Vector3; delta: THREE.Vector3 } }
 function resolveAlignments(matrix: MatrixDocument, c: Combination, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined, asDrawn = false, sceneBounds: ReadonlyMap<string, { min: number[]; max: number[] } | null> = new Map(), played = !asDrawn) {
   const all = qualifiedConfig(c,cfg), size = effectiveDimensionValues(matrix,cfgSize,cfg), byId = new Map(slots().map(s => [slotIdOf(c,s), s])), cfgOf = new Map(c.members.map(m => [m.id, memberConfig(c,m,cfg)]));
   const box3 = (min: number[], max: number[]) => new THREE.Box3(new THREE.Vector3().fromArray(min),new THREE.Vector3().fromArray(max));
-  type LocalAlign = { align: Alignment; partnerId: string; shiftMatrix: THREE.Matrix4; poses: THREE.Matrix4[] | null; primary: THREE.Matrix4; datum?: { mid: THREE.Vector3; delta: THREE.Vector3 } };
   const localCache = new Map<string, LocalAlign | null>(), worldCache = new Map<string, THREE.Matrix4>();
   const localOf = (id: string): LocalAlign | null => {
     if (localCache.has(id)) return localCache.get(id) ?? null;
@@ -244,35 +244,46 @@ function unshiftedBounds(meshes: THREE.Mesh[]) {
   }
   return box;
 }
+interface MemberAlignment { poses: THREE.Matrix4[]; paths?: string[]; datumSpan?: DatumSpanShift }
+function memberSpan(c: Combination, cfg: BuildConfig, slot: MemberSlot, local: LocalAlign | null, pairHid: ReadonlySet<string> | undefined): DatumSpanShift | undefined {
+  const span = local?.align.datum?.span;
+  if (!span || !local?.datum || Math.abs(local.datum.delta[span]) <= 0.05) return undefined;
+  const mid = local.datum.mid[span], delta = local.datum.delta[span], offsets = new Map<string, number>();
+  const cell = slot.cells[0]?.group, mEntry = c.members.find(m => m.id === slotIdOf(c,slot)), mMat = mEntry?.matrix ?? slot.MAT, mCfg = mEntry ? memberConfig(c,mEntry,cfg) : (slot.config ?? {});
+  const selected = mMat ? selectedOccurrenceIds(mMat,mCfg) : null, excluded = mMat ? matrixExclusion(mMat,mCfg).excludedOccurrenceIds : new Set<string>(), paths = local.align.paths;
+  slot.registry.forEach((entry, key) => {
+    if (entry.narrationOnly) return;
+    const occ = entry.occId || key.replace(/^occ\|/, '');
+    if (pairHid?.has(occ) || (excluded.has(occ) && !selected?.has(occ)) || (selected && selected.size > 0 && !selected.has(occ))) return;
+    if (paths && !String(entry.path || '').split('+').some(s => paths.includes(s))) return;
+    const meshes = cell ? entry.meshes.filter(m => inGroup(m, cell)) : entry.meshes;
+    const box = slot.ds === PROJECT_STATE.DS && !sizesMember(slot) ? atSeat(meshes,() => bounds(meshes)) : unshiftedBounds(meshes);
+    if (box.isEmpty()) return;
+    if (box.min[span] < mid - 0.05 && box.max[span] > mid + 0.05) throw new Error('A part crosses both ends.');
+    offsets.set(occ, (box.max[span] <= mid + 0.05 ? -1 : 1) * delta / 2);
+  });
+  return { axis: span, mid, delta, offsets };
+}
 export function memberStepAlignments(matrix: MatrixDocument, cfg: BuildConfig, cfgSize: Record<string, number> | null | undefined) {
-  const c = matrix.combination, out = new Map<string, { poses: THREE.Matrix4[]; paths?: string[]; datumSpan?: DatumSpanShift }>();
+  const c = matrix.combination, out = new Map<string, MemberAlignment>();
   if (!c) return out;
   const hidden = hiddenParts(cfg);
   const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,cfgSize), primary = slots().find(s => s.ds === PROJECT_STATE.DS), frameShift = primary ? worldOf(slotIdOf(c,primary)).clone().invert() : new THREE.Matrix4();
   for (const slot of slots()) {
-    const id = slotIdOf(c,slot), local = localOf(id), span = local?.align.datum?.span;
-    let datumSpan: DatumSpanShift | undefined;
-    if (span && local?.datum && Math.abs(local.datum.delta[span]) > 0.05) {
-      const mid = local.datum.mid[span], delta = local.datum.delta[span], offsets = new Map<string, number>();
-      const cell = slot.cells[0]?.group, mEntry = c.members.find(m => m.id === id), mMat = mEntry?.matrix ?? slot.MAT, mCfg = mEntry ? memberConfig(c,mEntry,cfg) : (slot.config ?? {});
-      const selected = mMat ? selectedOccurrenceIds(mMat,mCfg) : null, excluded = mMat ? matrixExclusion(mMat,mCfg).excludedOccurrenceIds : new Set<string>();
-      const pairHid = hidden.get(id), paths = local.align.paths;
-      slot.registry.forEach((entry, key) => {
-        if (entry.narrationOnly) return;
-        const occ = entry.occId || key.replace(/^occ\|/, '');
-        if (pairHid?.has(occ) || (excluded.has(occ) && !selected?.has(occ)) || (selected && selected.size > 0 && !selected.has(occ))) return;
-        if (paths && !String(entry.path || '').split('+').some(s => paths.includes(s))) return;
-        const meshes = cell ? entry.meshes.filter(m => inGroup(m, cell)) : entry.meshes;
-        const box = slot.ds === PROJECT_STATE.DS && !sizesMember(slot) ? atSeat(meshes,() => bounds(meshes)) : unshiftedBounds(meshes);
-        if (box.isEmpty()) return;
-        if (box.min[span] < mid - 0.05 && box.max[span] > mid + 0.05) throw new Error('A part crosses both ends.');
-        offsets.set(occ, (box.max[span] <= mid + 0.05 ? -1 : 1) * delta / 2);
-      });
-      datumSpan = { axis: span, mid, delta, offsets };
-    }
+    const id = slotIdOf(c,slot), local = localOf(id), datumSpan = memberSpan(c,cfg,slot,local,hidden.get(id));
     out.set(id, { poses: local?.poses ? local.poses.map(pose => frameShift.clone().multiply(worldOf(local.partnerId)).multiply(local.shiftMatrix).multiply(pose)) : [frameShift.clone().multiply(worldOf(id))], ...(local?.align.paths ? { paths: local.align.paths } : {}), ...(datumSpan ? { datumSpan } : {}) });
   }
   return out;
+}
+export function memberRefused(id: string): boolean {
+  const { MAT: matrix } = MATRIX_STATE, c = matrix?.combination, cfg = CONFIGURATION_STATE.treeCfg, slot = c && slots().find(s => slotIdOf(c,s) === id);
+  if (!matrix || !c || !slot) return false;
+  try {
+    const { localOf, worldOf } = resolveAlignments(matrix,c,cfg,CONFIGURATION_STATE.cfgSize);
+    worldOf(id);
+    memberSpan(c,cfg,slot,localOf(id),hiddenParts(cfg).get(id));
+    return false;
+  } catch { return true; }
 }
 registerSizingReady(() => { syncMembers(); });
 const problems: string[] = [];

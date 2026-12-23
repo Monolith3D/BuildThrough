@@ -16,7 +16,7 @@ const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { setPartNames } = await import('./part-names.js');
 const { memberSlot, playbackSlot, setSlots, slotOf, slots } = await import('./member-slots.js');
 const { combineMatrices } = await import('./pairs.js');
-const { ensureStageSizing, framesMesh, framesStage, memberProblems, memberRevision, memberStepAlignments, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
+const { ensureStageSizing, framesMesh, framesStage, memberProblems, memberRefused, memberRevision, memberStepAlignments, partnerMesh, setBeside, showStageMembers, stageContext, syncMembers, syncStageMembers } = await import('./members.js');
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, setBomDonor, generatedPackageFiles, packageFolder, setExactBeltLength } = await import('./bom.js');
 const { registerGeneratorPlugin } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
@@ -25,6 +25,7 @@ const { gantryBeltAnswer, ensureSizingDocument, registerSizingEngine, setSizingD
 const { setBuildState } = await import('./boot.js');
 const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const { must } = await import('./checked.js');
+const { projectChoiceRows } = await import('../builder/reader-stages.js');
 import type { MatrixDocument } from './matrix-document.js';
 import type { MemberSlot } from './member-slots.js';
 import type { PairMatrix } from './pairs.js';
@@ -74,8 +75,8 @@ const pair: PairMatrix = {
 const sizing = { schema: 1, baselineMm: 100, containers: {}, parts: {}, belts: {} } as unknown as SizingDocument;
 
 const base = () => ({ sides, pair, config: { supply: 'K', opt: 'O' } });
-interface World { sides: Record<string, Side>; pair: PairMatrix; config: Record<string, string>; more?: PairMatrix[] }
-function openWith(guide: string, { sides: members, pair: rules, config, more = [] }: World = base()) {
+interface World { sides: Record<string, Side>; pair: PairMatrix; config: Record<string, string>; more?: PairMatrix[]; size?: Record<string, number> }
+function openWith(guide: string, { sides: members, pair: rules, config, more = [], size = { build_x: 200, build_y: 200 } }: World = base()) {
   ST.spreadRoot = new THREE.Group();
   ST._m4 = new THREE.Matrix4();
   setModel('registry', new Map());
@@ -99,8 +100,8 @@ function openWith(guide: string, { sides: members, pair: rules, config, more = [
     slot.cells[0] = { group, root: group };
     if (!primary) Object.assign(slot, { MAT: side.matrix, bom: side.bom, partNames: side.names, geometryMeta: side.notes, guide: shown });
     for (const [occId, [min, max]] of Object.entries(side.boxes)) {
-      const low = new THREE.Vector3(...min), high = new THREE.Vector3(...max), size = high.clone().sub(low), seat = low.add(high).multiplyScalar(0.5);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial());
+      const low = new THREE.Vector3(...min), high = new THREE.Vector3(...max), span = high.clone().sub(low), seat = low.add(high).multiplyScalar(0.5);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(span.x, span.y, span.z), new THREE.MeshBasicMaterial());
       mesh.position.copy(seat);
       mesh.userData = { partKey: 'occ|' + occId, cellVi: 0, seat: seat.clone() };
       group.add(mesh);
@@ -112,7 +113,7 @@ function openWith(guide: string, { sides: members, pair: rules, config, more = [
   setMatrix('MAT', combineMatrices(Object.entries(members).map(([id, side]) => ({ id, label: id, matrix: side.matrix })), [rules, ...more], guide));
   const field = must(MATRIX_STATE.MAT?.combination, 'combination').field;
   setConfiguration('treeCfg', Object.fromEntries(Object.entries(config).map(([name, code]) => [name.includes('.') ? field(name) : name, code])));
-  setConfiguration('cfgSize', { build_x: 200, build_y: 200 });
+  setConfiguration('cfgSize', size);
   setBuildState({ config: CONFIGURATION_STATE.treeCfg, rows: [], exclude: new Set(guide === 'carrier' ? ['occ|gone'] : []) });
   return (id: string) => must(list.find(slot => slot.ds.id === id), id);
 }
@@ -138,7 +139,7 @@ test('a combined build has the same size, parts list and placement whichever of 
   setExactBeltLength(() => { const belt = gantryBeltAnswer(); return belt && !('unavailable' in belt) ? belt.purchaseM : belt; });
   installProjectSelectorHooks({
     projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }],
-    buildParts: project => Object.keys(sides).map(id => ({ label: id === 'carrier' ? 'Carrier' : 'Module', project: id, guide: id === project, fields: [] })),
+    buildParts: project => Object.keys(sides).map(id => ({ label: id === 'carrier' ? 'Carrier' : 'Module', project: id, guide: id === project })),
   });
   setSizingDocument(sizing, '');
   try {
@@ -191,7 +192,7 @@ const listed = () => bomSections().map(({ label, categories }) => [label, catego
 const sectioned = (ids: string[]) => {
   installProjectSelectorHooks({
     projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }],
-    buildParts: project => ids.map(id => ({ label: id, project: id, guide: id === project, fields: [] })),
+    buildParts: project => ids.map(id => ({ label: id, project: id, guide: id === project })),
   });
 };
 const reset = () => {
@@ -201,6 +202,27 @@ const reset = () => {
   setGuide('GUIDE', null);
   setSlots([playbackSlot()]);
 };
+
+test('each project lists its own options and sizes as when it stands alone, whichever guide is open', () => {
+  const carrierOnly = (_: string, project = PROJECT_STATE.projKey) => project === 'carrier';
+  setDimensionSurfaceGate({ available: carrierOnly, offered: carrierOnly });
+  const members = { carrier: sides.carrier, module: { ...must(sides.module, 'module'), matrix: tree({ supply: ['S', 'K'], opt: ['O'] }, ['left_end', 'right_end', 'stop']) } } as Record<string, Side>;
+  const config = { 'carrier.supply': 'K', 'module.supply': 'S', opt: 'O' }, said = (project?: string) => projectChoiceRows(project).map(({ label, value }) => [label, value]);
+  for (const guide of ['carrier', 'module']) {
+    openWith(guide, { sides: members, pair, config });
+    const together = Object.fromEntries(Object.keys(members).map(id => [id, said(id)]));
+    for (const [id, own] of Object.entries({ carrier: { supply: 'K' }, module: { supply: 'S', opt: 'O' } })) {
+      setMatrix('MAT', must(members[id], id).matrix);
+      setConfiguration('treeCfg', own);
+      setProject('projKey', id);
+      assert.deepEqual(together[id], said(), `${id} beside its partner with the ${guide} guide open`);
+      assert.ok(together[id]?.length, `${id} has options`);
+    }
+    assert.deepEqual(together, { carrier: [['Build size', '200 \u00d7 200'], ['supply', 'K']], module: [['supply', 'S'], ['opt', 'O']] });
+  }
+  setDimensionSurfaceGate(null);
+  reset();
+});
 
 test('a build opened on its parts list is complete before anything is drawn at the chosen size', () => {
   const module: Side = { ...must(sides['module'], 'module'), matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }), hidden: [] };
@@ -215,9 +237,11 @@ test('a build opened on its parts list is complete before anything is drawn at t
       return { errors: [], write: () => { mesh.scale.x = size.x / 100; return String(size.x); }, undo: () => { mesh.scale.x = 1; } };
     },
     beltLengths: () => null as never,
+    datumBounds: (_doc, _occ, _path, size) => ({ min: [-size.x / 2, 0, 0], max: [size.x / 2, 20, 20] }),
   });
   sectioned(['carrier', 'module']);
   setSizingDocument(sizing, '');
+  const closed = () => Object.keys(world.sides).filter(memberRefused);
   try {
     const bills = Object.keys(world.sides).map(guide => {
       openWith(guide, world);
@@ -226,11 +250,15 @@ test('a build opened on its parts list is complete before anything is drawn at t
       assert.deepEqual(memberProblems(), [], guide);
       syncConfigureSizing(true);
       syncMembers();
-      assert.deepEqual([memberProblems(), listed()], [[], direct], guide);
+      assert.deepEqual([memberProblems(), listed(), closed()], [[], direct, []], guide);
       setConfiguration('cfgSize', { build_x: 100, build_y: 100 });
+      openWith(guide, { ...world, size: { build_x: 100, build_y: 100 } });
+      syncMembers();
+      assert.deepEqual(closed(), ['module'], `opened by its address with ${guide} open`);
       syncConfigureSizing(true);
       syncMembers();
       assert.match(must(memberProblems()[0], 'a size that does not fit is still refused'), /crosses both ends/);
+      assert.deepEqual(closed(), ['module'], `in Configure with ${guide} open`);
       return direct;
     });
     assert.deepEqual(bills[1], bills[0]);
@@ -241,6 +269,20 @@ test('a build opened on its parts list is complete before anything is drawn at t
     setSizingDocument(null);
     reset();
   }
+});
+
+test('a project that stands on one that does not fit is closed with it, whichever guide is open', () => {
+  const block = (part: string): Side => ({ matrix: tree({ size: ['A'] }, [part]), boxes: { [part]: [[0, 0, 0], [10, 10, 10]] }, bom: billOf({ [part]: part }), names: { version: 1, names: {} }, hidden: [], notes: {} });
+  const datum = (part: string) => ({ occurrences: [part], min: [0, 0, 0] as [number, number, number], max: [10, 10, 10] as [number, number, number], span: 'x' as const });
+  const on = (project: string, partner: string, part: string): PairMatrix => ({ projects: [partner, project], rows: [], align: [{ project, datum: datum(part) }] });
+  const members = { base: block('foot'), middle: block('post'), top: block('cap') };
+  for (const [seat, expected] of [['foot', []], ['absent', ['middle', 'top']]] as const) {
+    for (const guide of Object.keys(members)) {
+      openWith(guide, { sides: members, config: { size: 'A' }, pair: on('middle', 'base', seat), more: [on('top', 'middle', 'post')] });
+      assert.deepEqual(Object.keys(members).filter(memberRefused), expected, `${seat} with ${guide} open`);
+    }
+  }
+  reset();
 });
 
 test('repeated, limited, unlisted and generated parts count the same in every guide', () => {
