@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Guide, Vec } from '../../core/guide.ts';
-import { sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
+import { sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
 import { type CopyPattern, copyGridFor, type GuideStep, guideScenes } from './guide.ts';
 import type { Problem } from './model.ts';
 import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
@@ -9,7 +9,7 @@ import { BitBuilder, type PartSet, type PartTable } from './part_set.ts';
 import { type Project, paramsKey, registryRow, resizedSeat, rowFolder, type Sample, type Seat, withSceneAssetSeats } from './project.ts';
 import { type GraphModel, buildModel } from './resolve.ts';
 import { into } from './util.ts';
-import { round, type Vec3 } from './vec.ts';
+import { round } from './vec.ts';
 
 type Shifts = NonNullable<Guide['sizes']>['shifts'];
 type Sized = { dims: string[]; own: GraphModel; at: GraphModel[] };
@@ -25,11 +25,11 @@ export function readSizeRecipe(project: Project): SizeRecipe | null {
 }
 
 export function atSize(project: Project, recipe: SizeRecipe, build: Sample, size: Readonly<Record<string, number>>): Sample {
-  const scene = sizedScene(recipe, build.params, size, id => project.occ.get(id)?.box), seats = new Map<string, Seat>();
+  const scene = sizedScene(recipe, build.params, size), seats = new Map<string, Seat>();
   if (!scene) throw new Error(`the size recipe of ${project.dataset} cannot place ${build.label} at ${JSON.stringify(size)}`);
   for (const id of build.occIds) {
-    const base = build.seat(id), sized = scene.parts.get(id);
-    if (base) seats.set(id, sized ? resizedSeat(base, { min: [...sized.box.min] as Vec3, max: [...sized.box.max] as Vec3 }, sized.shift) : base);
+    const base = build.seat(id), box = project.occ.get(id)?.box, sized = box && scene.part(id);
+    if (base) seats.set(id, sized ? resizedSeat(base, sizedBox(sized, box), sized.shift) : base);
   }
   const params = { ...build.params, ...scene.size }, key = paramsKey(params);
   return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), stored: true, reference: build });

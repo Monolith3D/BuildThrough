@@ -10,7 +10,7 @@ import { memberProfileIds } from './generated-member-specs.js';
 export type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
 export {
   EXTRUSION_BODY_FINISH, EXTRUSION_CUT_END_FINISH, MEMBERS_FILE, RAIL_FINISH_NAME,
-  RAIL_SCREW, RAIL_TNUT, X_RAIL_TNUT, generatedMemberProjects, generatedMembersFor, memberProfileIds, parseMemberSpecs, setGeneratedMembers,
+  RAIL_SCREW, RAIL_TNUT, X_RAIL_TNUT, generatedMembersFor, memberProfileIds, parseMemberSpecs, setGeneratedMembers,
 } from './generated-member-specs.js';
 
 export function memberLibraryKey(spec: MemberSpec) { return sani(spec.comp); }

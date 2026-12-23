@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { holdAt, regionMove, sizeRecipeProblems, sizedScene, stretchCut } from './size-recipe.js';
+import { holdAt, regionMove, sizeRecipeProblems, sizedBox, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
 import { at, must } from './checked.js';
 
@@ -43,12 +43,12 @@ test('the fixture recipe is a size recipe',()=>{
 
 test('the box grows with the build size from the reference tree\'s own, which plays as stored',()=>{
   for(const family of ['FL','FI']){
-    const scene=must(sizedScene(recipe,{family},{build_x:250,build_y:250,build_z:250},referenceBox),family);
+    const scene=must(sizedScene(recipe,{family},{build_x:250,build_y:250,build_z:250}),family);
     assert.ok(scene.reference);
     assert.deepEqual(scene.bounds,scene.referenceBounds);
-    for(const part of scene.parts.values()) assert.deepEqual([...part.lo,...part.hi],[0,0,0,0,0,0]);
+    for(const id of scene.named){ const part=must(scene.part(id),id); assert.deepEqual([...part.lo,...part.hi],[0,0,0,0,0,0]); }
   }
-  const scene=must(sizedScene(recipe,{family:'FI'},{build_x:450,build_y:300,build_z:600},referenceBox),'FI');
+  const scene=must(sizedScene(recipe,{family:'FI'},{build_x:450,build_y:300,build_z:600}),'FI');
   assert.deepEqual(scene.bounds,{min:[-305,-230,0],max:[305,230,850]});
 });
 
@@ -56,12 +56,12 @@ test('at every stored size, every part is within 0.5 mm of where the stored tree
   const report:string[]=[];
   for(const sample of configuration.samples){
     const {family,...size}=sample.params;
-    const scene=sizedScene(recipe,{family},size,referenceBox);
+    const scene=sizedScene(recipe,{family},size);
     assert.ok(scene,sample.tree);
     const stored=parts.filter(p=>p.tree===sample.tree);
     const free=new Set(stored.map(p=>p.occId));
     let seat=0, corner=0, matched=0;
-    const predicted=[...scene.parts].map(([id,p])=>[id,p.box] as const);
+    const predicted=scene.named.map(id=>[id,sizedBox(must(scene.part(id),id),must(referenceBox(id),id))] as const);
     for(const [id,box] of predicted){
       const name=neutral(byId.get(id)!.name);
       let best:Part|null=null, gap=Infinity;
@@ -107,12 +107,12 @@ test('multi-region rules move each region of a part by its own anchor',()=>{
   assert.deepEqual(sizeRecipeProblems(rail),[]);
   const ref=must(referenceBox(occ),'the reference box');
   const base=must(recipe.families[family],'the family').size;
-  const wider=must(sizedScene(rail,{[recipe.axis]:family},{...base,build_x:Number(base['build_x'])+100},referenceBox),'the wider scene');
-  const part=must(wider.parts.get(occ),'the sized rail');
-  const region=must(at(must(part.regions,'the rail regions'),0),'the first region');
+  const wider=must(sizedScene(rail,{[recipe.axis]:family},{...base,build_x:Number(base['build_x'])+100}),'the wider scene');
+  const part=must(wider.part(occ),'the sized rail'), box=sizedBox(part,ref);
+  const region=must(part.regions[0],'the first region');
   assert.deepEqual(region.moves,[-50,-25,0,25,50]);
   for(const [x,move] of [[-80,-50],[-60,-25],[0,0],[60,25],[80,50]] as const) assert.equal(regionMove(region,x),move);
-  assert.ok(Math.abs(at(part.box.min,0)-(at(ref.min,0)-50))<1e-6&&Math.abs(at(part.box.max,0)-(at(ref.max,0)+50))<1e-6);
+  assert.ok(Math.abs(at(box.min,0)-(at(ref.min,0)-50))<1e-6&&Math.abs(at(box.max,0)-(at(ref.max,0)+50))<1e-6);
   assert.equal(part.stretch[0],true);
   const badCuts={...rail,parts:{[family]:{[occ]:{x:{cuts:[10,5],at:['min','mid','max']},y:'mid',z:'min'}}}};
   assert.ok(sizeRecipeProblems(badCuts).some(p=>p.includes('ascending cuts')));
@@ -126,11 +126,11 @@ test('a box held on one face per axis grows by mm per mm of each size axis it na
     stretch:{box:{[family]:{min:[-100,-100,0],max:[100,100,50]}},hold:{x:'mid',y:'min',z:'min'},grow:{x:{build_x:1},y:{build_y:0.5,build_x:0.25}}},
     parts:{[family]:{[occ]:{x:['min','max'],y:'max',z:'min'}}}};
   assert.deepEqual(sizeRecipeProblems(one),[]);
-  const scene=must(sizedScene(one,{family},{build_x:400,build_y:200},id=>id===occ?plate:null),'the scene');
+  const scene=must(sizedScene(one,{family},{build_x:400,build_y:200}),'the scene');
   assert.deepEqual(scene.bounds,{min:[-150,-100,0],max:[150,75,50]});
   assert.deepEqual(scene.referenceBounds,{min:[-100,-100,0],max:[100,100,50]});
-  assert.deepEqual(must(scene.parts.get(occ),'the plate').box,{min:[-100,-45,0],max:[100,-5,4]});
-  assert.equal(sizedScene(one,{family},{build_x:100,build_y:0},()=>plate),null,'a box grown to nothing places nothing');
+  assert.deepEqual(sizedBox(must(scene.part(occ),'the plate'),plate),{min:[-100,-45,0],max:[100,-5,4]});
+  assert.equal(sizedScene(one,{family},{build_x:100,build_y:0}),null,'a box grown to nothing places nothing');
 });
 
 test('validation names what a stretch lacks',()=>{

@@ -7,8 +7,9 @@ import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { setGuide } from './state-guide.js';
 import { listGuide } from './state-doubles.support.ts';
 import { setModel } from './state-model.js';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, setExactBeltLength, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, totalBeltLength, validateBomDocument, validateManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, configTxt, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
+import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { at, must } from './checked.js';
 
 // What pipeline/bom_items.ts actually writes: a BomDocument whose rows carry
@@ -287,18 +288,19 @@ test('configured BOM through a schema-2 document',()=>{
   setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
     {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{size:['large']}}
   ]}}});
+  let answer: SupplyAnswer={unavailable:reason};
+  registerSupplyQuantity('beltLength',()=>answer);
   try{
-  setExactBeltLength(()=>({unavailable:reason}));
   assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Note\r\n'
     +'NEMA17 S45R,1,Parts,,,,\r\n'
     +'"GT2 belt, 9/10 mm",,self-sourced,,,,'+reason+' 3 m for a 250 mm bed.',
     'the belt line says why its length is blank, in the same words as the page');
-  setExactBeltLength(()=>4);
+  answer={quantity:4};
   assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Unit\r\n'
     +'NEMA17 S45R,1,Parts,,,,\r\n'
     +'"GT2 belt, 9/10 mm",4,self-sourced,,,,m',
     'a resolved length has its unit, and the piece row has no amount unit');
-  setExactBeltLength(()=>3.5);
+  answer={quantity:3.5};
   assert.match(bomCsv(),/"GT2 belt, 9\/10 mm",3\.5,self-sourced,,,,m$/,'fractional lengths stay numeric');
   setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
     {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength'},
@@ -310,7 +312,7 @@ test('configured BOM through a schema-2 document',()=>{
     +'Spare adhesive,,self-sourced,,,,,"Buy a roll, labelled ""spare""."',
     'Unit and Note can coexist, with blank cells aligned and quoted text preserved');
   }finally{
-    setExactBeltLength(null);
+    answer={};
     setBuilderDocs('_deliv', {bom:doc2});
     setMatrix('MAT', null);
   }
@@ -386,51 +388,15 @@ test('donor stock covers only what the kit leaves and the selected build needs',
   }
 });
 
-test('belt supply',()=>{
-  // ── BELT: THE ONE PART THE CAD CANNOT CARRY ────────────────────────────────────────────────────────
-  // Every other row here is an occurrence - the model has it, so the BOM has it. Belt is bought by the
-  // metre off a reel and is never modelled, so it was the one thing a builder needs that the list never
-  // mentioned. A supply is a row the CONFIGURATION calls for, not the geometry.
-  setBuilderDocs('_deliv', {bom:{data:rows,rules:{supplies:[
-    {name:'GT2 belt, 6 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{belt:['6']}},
-    {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{belt:['9']}}
-  ]}}});
-  assert.deepEqual(supplyRows(undefined,{belt:'9'}).map(row=>row.name),['GT2 belt, 9/10 mm'],'one width, one row - the other belt is a different build');
-  assert.deepEqual(supplyRows(undefined,{belt:'x'}).map(row=>row.name),[],'a code no supply names brings no row at all');
-  // WITHOUT A SIZE THERE IS NO NUMBER. Bed size is not part of a Builder configuration yet, so the row
-  // carries the rule in words rather than a length nobody can stand behind.
-  setConfiguration('cfgSize', null);
-  assert.deepEqual(supplyRows(undefined,{belt:'9'}),[{category:'self-sourced',name:'GT2 belt, 9/10 mm',note:'3 m for a 250 mm bed.'}]);
-  // And it becomes metres by itself the moment one resolves. The formula is the one the old configurator
-  // used, and it lands on the reference numbers:
-  // a 250 mm bed is a 300 mm rail is 3 m; a 300 mm bed is a 350 mm rail is 4 m.
-  assert.equal(totalBeltLength(300,300),3);
-  assert.equal(totalBeltLength(350,350),4);
-  assert.equal(totalBeltLength(400,400),4);
-  assert.equal(totalBeltLength(0,350),0,'half a size is no size: no number is better than a wrong one');
-  setConfiguration('cfgSize', {xRail:350,yRail:350});
-  assert.deepEqual(supplyRows(undefined,{belt:'9'}),[{category:'self-sourced',name:'GT2 belt, 9/10 mm',quantity:4,unit:'m'}],'the number IS the answer, so the rule in words is dropped with it');
-  setConfiguration('cfgSize', null);
-  // A BUILD WITH A SIZE WHOSE BELT CANNOT BE COMPUTED SAYS SO. The sizing data did not load, or the
-  // path did not solve: the row leads with why the length is unavailable, keeps the rule in words
-  // after it, and never carries a quantity of 0.
-  const reason='Belt length unavailable: the sizing data for this build did not load.';
-  setExactBeltLength(()=>({unavailable:reason}));
-  setConfiguration('cfgSize', {xRail:350,yRail:350});
-  assert.deepEqual(supplyRows(undefined,{belt:'9'}),[{category:'self-sourced',name:'GT2 belt, 9/10 mm',note:reason+' 3 m for a 250 mm bed.'}],
-    'an unsolved sized build is not quietly given the rule of thumb for another bed');
-  setExactBeltLength(()=>({unavailable:''}));
-  assert.equal(must(supplyRows(undefined,{belt:'9'})[0],'the belt row').note,SUPPLY_QUANTITY_UNAVAILABLE+' 3 m for a 250 mm bed.','a reasonless failure still says unavailable');
-  setExactBeltLength(()=>0);
-  setConfiguration('cfgSize', null);
-  setBuilderDocs('_deliv', {bom:{data:rows,rules:{supplies:[
-    {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',when:{belt:['9']}}
-  ]}}});
-  const bare=supplyRows(undefined,{belt:'9'});
-  assert.deepEqual(bare,[{category:'self-sourced',name:'GT2 belt, 9/10 mm',note:SUPPLY_QUANTITY_UNAVAILABLE}],'a supply with no rule of its own and no length says the quantity is unavailable');
-  assert.ok(supplyRows(undefined,{belt:'9'}).every(row=>row.quantity===undefined),'and carries no quantity, never 0');
-  setExactBeltLength(null);
-  setBuilderDocs('_deliv', {bom:{data:rows}});
+test('a supply says how much a build needs of it, or why that is not known',()=>{
+  const supply={category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.'}, name='GT2 belt, 9/10 mm', {category,note}=supply;
+  const supplies=[{...supply,name:'GT2 belt, 6 mm',when:{belt:['6']}},{...supply,name,when:{belt:['9']}}];
+  const of=(answer: SupplyAnswer={},sets=1,rules=supplies)=>supplyRows({data:rows,rules:{supplies:rules}},{belt:'9'},undefined,sets,from=>from==='beltLength'?answer:{});
+  assert.deepEqual(supplyRows({data:rows,rules:{supplies}},{belt:'x'}),[],'a choice no supply names brings no row');
+  assert.deepEqual(of(),[{category,name,note}],'without an answer the row keeps its rule in words');
+  assert.deepEqual([of({quantity:4}),of({quantity:1.5},2)],[4,3].map(quantity=>[{category,name,quantity,unit:'m'}]));
+  assert.deepEqual(of({unavailable:'Not known at this size.'}),[{category,name,note:'Not known at this size. '+note}]);
+  assert.deepEqual(of({quantity:0,preview:['belt|a']},1,[{category,name,quantityFrom:'beltLength'}] as typeof supplies),[{category,name,preview:['belt|a'],note:SUPPLY_QUANTITY_UNAVAILABLE}],'and never a quantity of 0');
 });
 
 test('failed BOM omits supplies and composed members keep owner issue intact',()=>{
@@ -452,8 +418,6 @@ test('failed BOM omits supplies and composed members keep owner issue intact',()
   assert.deepEqual(memberRows.map(row=>[row.project,row.name,row.quantity]),[['sub','Bracket',1],['sub','GT2 belt, 9/10 mm',4]]);
   assert.equal(bomNativeIssue()?.code,'decision-tree-occurrences-missing','a composed member never clears the owner issue');
 
-  assert.equal(totalBeltLength(350,0),0,'zero Y rail gives no belt length');
-  assert.equal(totalBeltLength(-10,350),0);
   const zeroSupply=supplyRows({data:[],rules:{supplies:[{name:'Tape',category:'self-sourced',quantity:0}]}},{});
   assert.equal(zeroSupply[0]?.quantity,undefined);
   assert.equal(zeroSupply[0]?.note,SUPPLY_QUANTITY_UNAVAILABLE);

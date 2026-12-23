@@ -136,27 +136,10 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
     const e = registry.get(occurrenceRegistryKey(id));
     return !!e && !e.narrationOnly && Array.isArray(e.meshes) && e.meshes.length > 0;
   };
-  const rules = source && !Array.isArray(source) && Array.isArray(source.rules?.supplies) ? source.rules.supplies : [];
-  const beltRows = new Set(rules.filter(rule => rule && rule.quantityFrom === 'beltLength' && rule.name).map(rule => String(rule.name)));
-  let beltKey: string | null | undefined;
-  const beltPreviewKey = (): string | null => {
-    if (beltKey !== undefined) return beltKey;
-    beltKey = null;
-    for (const [key, entry] of registry) {
-      if (!entry.narrationOnly && inBuild(key) && entry.smartObject?.instance.previewObject) {
-        beltKey = key;
-        break;
-      }
-    }
-    return beltKey;
-  };
   return {
     unitFor(row) {
       if (row.kit || row.project) return [];
-      if (beltRows.has(String(row.name || ''))) {
-        const key = beltPreviewKey();
-        return key ? [key] : [];
-      }
+      if (row.preview) return row.preview.filter(key => !registry.get(key)?.narrationOnly && inBuild(key)).slice(0, 1);
       const pluginKeys = resolveBomPreviewKeys(row, registry);
       if (pluginKeys !== null) return pluginKeys;
       const keys = new Set([bomIdentity(row), ...(row.mergedFrom || []).map(m => bomIdentity({ componentId: m }))].filter(Boolean));

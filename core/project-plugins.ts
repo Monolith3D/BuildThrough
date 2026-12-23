@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { BuildMatrix } from './build-lanes.js';
+import type { BuildProject } from './build-projects.js';
 import type { DatasetRow } from './datasets.js';
 import type { Guide } from './guide.js';
 import type { BuilderRegistryEntry } from './state.js';
@@ -66,7 +67,7 @@ export interface SceneGeneratorContext extends GeneratorContext {
   guide: Guide | null;
   cell: THREE.Object3D;
   registry: Map<string, BuilderRegistryEntry>;
-  registries: readonly ReadonlyMap<string, BuilderRegistryEntry>[];
+  projects: readonly BuildProject[];
 }
 
 export interface SceneGeneratorPlugin {
@@ -152,11 +153,15 @@ export interface ScenePlacementRule {
   matrix(placement: Readonly<ScenePlacement>, config: Readonly<Record<string, unknown>>): number[];
 }
 
+export interface SupplyAnswer { quantity?: number; unavailable?: string; preview?: readonly string[] }
+type SupplyMeasure = (project: BuildProject, size: Readonly<Record<string, number>>) => SupplyAnswer;
+
 const generators = new Map<string, GeneratorPlugin>();
 const scenes = new Map<string, SceneGeneratorPlugin>();
 const contextsById = new Map<string, ContextGeneratorPlugin>();
 const contextsByKind = new Map<string, ContextGeneratorPlugin>();
 const placements = new Map<string, ScenePlacementRule>();
+const supplies = new Map<string, SupplyMeasure>();
 
 export function registerGeneratorPlugin(plugin: GeneratorPlugin): void {
   generators.set(plugin.id, plugin);
@@ -169,6 +174,11 @@ export function registerSceneGenerator(plugin: SceneGeneratorPlugin): void {
 }
 export const sceneGenerators = (phase?: SceneGeneratorPlugin['phase']): SceneGeneratorPlugin[] =>
   [...scenes.values()].filter(item => !phase || item.phase === phase);
+
+export function registerSupplyQuantity(name: string, measure: SupplyMeasure): void {
+  supplies.set(name, measure);
+}
+export const supplyQuantity = (name: string, project: BuildProject, size: Readonly<Record<string, number>>): SupplyAnswer => supplies.get(name)?.(project, size) ?? {};
 
 export function registerScenePlacement(rule: ScenePlacementRule): void {
   placements.set(rule.kind, rule);

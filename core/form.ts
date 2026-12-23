@@ -31,7 +31,6 @@ export interface FormAnswer {
   route?: FormRoute;
   set?: unknown;
   cardIds?: string[];
-  rail?: number;
   default?: boolean;
   initial?: boolean;
   selected?: boolean;
@@ -58,7 +57,6 @@ export interface FormQuestion {
   showWhen?: GuideCondition;
   fields?: FormField[];
   unit?: string;
-  rail?: { x?: string; y?: string; offset?: number };
   phase?: string;
   answerTagsAll?: string[];
   answerTagsAny?: string[];

@@ -78,7 +78,6 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
 
 export const stationFilesAdapter: StepAdapter = {
   id: 'station-files',
-  size() { return null; },
   async manifest(context) {
     const build = settledBuild(context.config, context.build);
     const recipes = await fetchRowRecipes(context, build);

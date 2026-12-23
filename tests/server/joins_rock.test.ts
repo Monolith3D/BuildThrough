@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { qrotate } from '../../core/gizmo-views.ts';
 import { placeAt } from '../../core/motion.ts';
-import { sizedSpot } from '../../core/parametric-scene.js';
-import { setModel } from '../../core/state-model.js';
+import { spotAtSize } from '../../core/sizing.js';
+import { MODEL_STATE, setModel } from '../../core/state-model.js';
 import { must, numAt } from '../../server/checked.ts';
 import { boxCorners } from '../../server/joins/framing.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
@@ -61,7 +61,7 @@ test('every corner of a rocked part is shown where it is checked, on a turned re
   setModel('registry', new Map([...sample.occIds].map(id => [`occ|${id}`, { meshes: [], name: id, occId: id, m: seatOf(id).world.flat().map((v, i) => [3, 7, 11].includes(i) ? v / 10 : v) }])) as never);
   for (const working of [0, 90, -90]) for (const [part, axis, at] of [[clip, '+x', [0, 0.25, 1]], [other, '-y', [1, 0.25, 0]]] as [string, string, Vec3][]) for (const [angle, coupled] of [[30, false], [90, true], [-150, true], [179, true]] as const) for (const how of [{}, { kind: 'path', via: [[0, 20, 40], [0, 0, 20]] }]) {
     const base = working ? { id: 'receiver', verb: 'given', parts: [{ occ: [sheet] }], workingFrame: { axis: '+x', angle: working, pivot: { part: { occ: [sheet] }, at: [0.2, 0.7, 0] } } } : receiver;
-    const model = fit(part, rockOf(part, axis, angle, at, coupled ? { coupled } : {}), how, base), op = opOf(model, 'fit'), hinge = must(op.hinge, 'the hinge'), held = op.rotations?.get(part)?.matrix ?? IDENTITY, pages = pagesOf(model, 'fit', sizedSpot);
+    const model = fit(part, rockOf(part, axis, angle, at, coupled ? { coupled } : {}), how, base), op = opOf(model, 'fit'), hinge = must(op.hinge, 'the hinge'), held = op.rotations?.get(part)?.matrix ?? IDENTITY, pages = pagesOf(model, 'fit', spotAtSize(MODEL_STATE as never, null));
     assert.deepEqual(pages.map(page => page.follows), op.phases.map((_, i) => i > 0), 'one displayed step');
     op.phases.forEach((phase, i) => { for (const done of [0, 0.25, 0.5, 0.75, 1]) {
       const page = must(pages[i], 'a page for the phase'), { at: shift, turn, about } = placeAt(page, `occ|${part}`, done * page.ms), pose = phasePose(phase, done), turned = turnMatrix(hinge.axis, hinge.origin, pose.angle);
