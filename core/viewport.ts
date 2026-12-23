@@ -102,13 +102,12 @@ export function syncSceneArea(): boolean {
 }
 
 export function scrimFadeEdge(canvas: DOMRect): { side: 'right' | 'bottom'; at: number } | null {
-  if (typeof document === 'undefined' || !document.body?.classList || !hasIslandBody(document.body.classList)) return null;
+  if (sceneAreaActive() || typeof document === 'undefined' || !document.body?.classList || !hasIslandBody(document.body.classList)) return null;
   const island = islandBox();
   const stage = document.querySelector('.stage')?.getBoundingClientRect();
   if (!island || !stage?.width) return null;
-  const fade = scrimFadePx(), sheet = isSheet(island, stage);
-  if (sheet && sceneAreaActive()) return null;
-  return sheet ? { side: 'bottom', at: island.top - canvas.top - fade } : { side: 'right', at: island.left - canvas.left - fade };
+  const fade = scrimFadePx();
+  return isSheet(island, stage) ? { side: 'bottom', at: island.top - canvas.top - fade } : { side: 'right', at: island.left - canvas.left - fade };
 }
 
 export function scrimScissor(canvas: Element | null): SceneRect | null {
