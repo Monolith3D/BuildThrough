@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { must } from '../../core/checked.ts';
 import { test } from 'node:test';
 import { readPlayedOverlaps, PAST_SEAT_MM } from '../../server/joins/played_overlap.ts';
 import type { PlayedRig } from '../../server/joins/played_overlap.ts';
 import { meshTree } from '../../server/frames/mesh_visibility.ts';
+import { cameraRig } from '../../server/frames/camera_path.ts';
 import type { MeshPlacements, Vec3 } from '../../server/frames/camera_path.ts';
 import type { Triangle } from '../../server/frames/check_camera_frames.ts';
 
@@ -12,7 +16,7 @@ const corner = (i: number): Vec3 => [i & 1 ? 5 : -5, i & 2 ? 5 : -5, i & 4 ? 5 :
 const faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
 const triangles: Triangle[] = faces.flatMap(([a = 0, b = 0, c = 0, d = 0]) => [[corner(a), corner(b), corner(c)], [corner(a), corner(c), corner(d)]] as Triangle[]);
 const tris = Float64Array.from(triangles.flat(2));
-const tree = meshTree(triangles);
+const tree = meshTree(tris);
 const library = (id: string) => id === 'cube' ? { tris, min: [-5, -5, -5] as Vec3, max: [5, 5, 5] as Vec3 } : null;
 
 /** A cube placed with its centre at p. */
@@ -28,7 +32,7 @@ function rig(a: { from: Vec3; to: Vec3; window?: [number, number] }, b: { from: 
   return {
     steps: () => [stepAt('js_step')],
     admits: () => true,
-    scene: () => ({ start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] }),
+    moving: () => ['occ|a', 'occ|b'], motionKey: () => null,
     measurable: () => true,
     placements: (_code, _index, t, keys) => new Map([['occ|a', cubeAt(at(a, t))], ['occ|b', cubeAt(at(b, t))]].filter(([k]) => !keys || keys.includes(k as string)) as [string, MeshPlacements][]),
   };
@@ -78,7 +82,7 @@ test('a colliding configuration sharing the same movers as an earlier clear conf
   const multi: PlayedRig = {
     steps: () => [stepAt('js_step')],
     admits: () => true,
-    scene: () => ({ start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] }),
+    moving: () => ['occ|a', 'occ|b'], motionKey: () => null,
     measurable: () => true,
     placements: (code, index, t, keys) => (code === 'COLLIDE' ? collideRig : clearRig).placements(code, index, t, keys),
   };
@@ -97,7 +101,7 @@ test('a sub-rounding matrix difference that turns a clear configuration into a c
   const armCorner = (i: number): Vec3 => [i & 1 ? 5005 : 4995, i & 2 ? 5 : -5, i & 4 ? 5 : -5];
   const armTriangles: Triangle[] = faces.flatMap(([a = 0, b = 0, c = 0, d = 0]) => [[armCorner(a), armCorner(b), armCorner(c)], [armCorner(a), armCorner(c), armCorner(d)]] as Triangle[]);
   const armTris = Float64Array.from(armTriangles.flat(2));
-  const armTree = meshTree(armTriangles);
+  const armTree = meshTree(armTris);
   const armLibrary = (id: string) => id === 'arm'
     ? { tris: armTris, min: [4995, -5, -5] as Vec3, max: [5005, 5, 5] as Vec3 }
     : library(id);
@@ -123,7 +127,7 @@ test('a sub-rounding matrix difference that turns a clear configuration into a c
   const multi: PlayedRig = {
     steps: () => [stepAt('js_step')],
     admits: () => true,
-    scene: () => ({ start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] }),
+    moving: () => ['occ|a', 'occ|b'], motionKey: () => null,
     measurable: () => true,
     placements: (code, _index, t, keys) => {
       const theta = code === 'COLLIDE' ? 0.0004 : 0;
@@ -141,7 +145,7 @@ test('a sub-rounding matrix difference that turns a clear configuration into a c
 
 test('readPlayedOverlaps filters by keys/admits/measurable, ranks multi-pair and multi-step findings, and respects exact seat threshold', async () => {
   const { surfacePoints } = await import('../../server/joins/played_overlap.ts');
-  assert.equal(surfacePoints(undefined).length, 0);
+  assert.equal(surfacePoints(undefined).tris.length, 0);
 
   // Three movers on step 1: a stationary after t=0.5, b grazes a by ~2 mm (y=8), c plunges ~5 mm into a (y=5), plus an unmeasurable ghost.
   // Step 2 has a milder collision (~1.5 mm) so step 1 must rank above step 2.
@@ -149,11 +153,8 @@ test('readPlayedOverlaps filters by keys/admits/measurable, ranks multi-pair and
   const multiStep: PlayedRig = {
     steps: () => ['js_mild', 'js_severe', 'js_unadmitted', 'js_single'].map(stepAt),
     admits: (_c, i) => i !== 2,
-    scene: (_c, i) => i === 3
-      ? { start: ['occ|a'], finish: ['occ|a'], moving: ['occ|a'] }
-      : i === 1
-        ? { start: ['occ|a', 'occ|b', 'occ|c', 'occ|ghost'], finish: ['occ|a', 'occ|b', 'occ|c', 'occ|ghost'], moving: ['occ|a', 'occ|b', 'occ|c', 'occ|ghost'] }
-        : { start: ['occ|a', 'occ|b'], finish: ['occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] },
+    moving: (_c, i) => i === 3 ? ['occ|a'] : i === 1 ? ['occ|a', 'occ|b', 'occ|c', 'occ|ghost'] : ['occ|a', 'occ|b'],
+    motionKey: () => null,
     measurable: k => k !== 'occ|ghost',
     placements: (_c, i, t, keys) => {
       const a = cubeAt(win([0, -30, 0], [0, 0, 0], [0, 0.5], t));
@@ -181,4 +182,25 @@ test('readPlayedOverlaps filters by keys/admits/measurable, ranks multi-pair and
   assert.equal(read(withinThreshold).findings.length, 0, 'staying within PAST_SEAT_MM beyond seat is allowed');
   const pastThreshold: PlayedRig = { ...base, placements: (c, i, t, keys) => { const m = base.placements(c, i, t, keys); if (Math.abs(t - 0.5) < 1e-9) m.set('occ|b', cubeAt([9 - PAST_SEAT_MM - 0.01, 0, 0])); return m; } };
   assert.equal(read(pastThreshold).findings.length, 1, 'passing PAST_SEAT_MM beyond seat is reported');
+});
+
+test('a slot peer listed once per build is seen in each build that shows it', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-played-peer-')), folder = path.join(root, 'variants/projects/fixture');
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.mkdirSync(path.join(root, 'variants/_settings'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'variants/_settings/builder.json'), '{}');
+    const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ 'fixture:1': { parts: ['a', 'b'].map(occId => ({ occId, geomId: 'pin', m, rel: ['Corner:1', `${occId}:1`] })) } }));
+    fs.writeFileSync(path.join(folder, 'decision_matrix.json'), JSON.stringify({ axes: [{ id: 'type', values: ['A', 'B', 'C'].map(code => ({ code })) }], rows: [{ id: 'all', name: 'all', section: 's', kind: 'sub', cells: { type: { A: 'need', B: 'need', C: 'need' } }, occurrences: ['a', 'b'] }] }));
+    const track = { id: 't', target: 'occ|a', channel: 'translation', from: [0, 0, 20], to: [0, 0, 0], startMs: 0, durationMs: 500 };
+    const document = { seq: { timelineVersion: 1, stageOrder: ['work'], steps: [{ key: 'work', id: 'work', stageId: 'work', title: 'Put the pin in' }], groups: [], roleGroup: {}, carts: [], stageTimelines: { work: { version: 1, id: 'work', label: 'Work',
+      initial: { visible: ['occ|a', 'occ|b#build:A', 'occ|b#build:B'], pose: { 'occ|a': [0, 0, 20] }, rotation: {}, rotationPivot: {} }, segments: [{ kind: 'step', stepKey: 'work', durationMs: 500, tracks: [track] }] } } } };
+    const rig = await cameraRig(process.cwd(), root, 'fixture', document);
+    const keys = rig.codes().map(code => rig.motionKey(code, 0));
+    rig.close();
+    assert.equal(keys.length, 3);
+    assert.notEqual(keys[0], keys[2], 'the first build shows the peer, the last does not');
+    assert.notEqual(keys[1], keys[2], 'and so does the second');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

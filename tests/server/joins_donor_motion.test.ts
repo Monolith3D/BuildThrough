@@ -6,6 +6,7 @@
 // Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node --test tests/server/joins_donor_motion.test.ts
+import { displacedOf, presentOf } from '../../server/joins/operations.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -272,10 +273,10 @@ test('the stock brackets are shown on their stock sides, then go home to the sea
   // Each goes home past the other standing where it is, turned as it is: the sweep meets it there.
   const sm = must(model.samples[0], 'sample');
   const left = must(sm.operations.get('left')?.find(op => op.movers.includes('bracket_left')), 'left push');
-  assert.ok(left.present.includes('bracket_right'), left.present.join(','));
-  near(new Map(left.displaced).get('bracket_right'), [44, -60, 0], 'the right bracket stands where it waits');
+  assert.ok(presentOf(left).includes('bracket_right'), presentOf(left).join(','));
+  near(new Map(displacedOf(left)).get('bracket_right'), [44, -60, 0], 'the right bracket stands where it waits');
   sameTurn(matrixQuaternion(must(left.rotations?.get('bracket_right'), 'waiting turn').matrix), halfTurn([0, 0, 1]), 'turned as it waits');
-  assert.ok(must(sm.operations.get('right')?.find(op => op.movers.includes('bracket_right')), 'right push').present.includes('bracket_left'));
+  assert.ok(presentOf(must(sm.operations.get('right')?.find(op => op.movers.includes('bracket_right')), 'right push')).includes('bracket_left'));
   for (const p of both) assert.equal(sm.rotationsAfter?.get('right')?.get(p), undefined, `${p} levelled in its seat`);
 
   // Moving at once, bodies are swept against each other as concurrent trains are. Two carried across each other turned
@@ -325,9 +326,9 @@ test('a body whose way home is done stands where it finished while another of it
   near(new Map(held.displaced).get('cube_first'), [0, 0, 0], 'the first cube stands seated where it finished');
   const points = held.phases.flatMap(ph => [ph.from.offset, ph.to.offset]);
   for (const at of [[-40, 40, 0], [-40, -40, 0]]) assert.ok(points.some(v => v.every((x, i) => Math.abs(x - (at[i] as number)) <= 1e-6)), `the second cube's later legs pass ${JSON.stringify(at)}`);
-  const pieces = testing.piecesOf(op).filter(piece => piece.op.present.includes('cube_first'));
+  const pieces = testing.piecesOf(op).filter(piece => presentOf(piece.op).includes('cube_first'));
   assert.equal(pieces.length, 1, 'the sweep producer sweeps the second cube against the first, seated');
-  near(new Map(must(pieces[0], 'piece').op.displaced).get('cube_first'), [0, 0, 0], 'swept against it seated');
+  near(new Map(displacedOf(must(pieces[0], 'piece').op)).get('cube_first'), [0, 0, 0], 'swept against it seated');
   // Waiting turned a quarter turn and levelled on its way home, the first cube is met levelled: both while they move at
   // once and after it is home, though the second cube's own rotation state still holds it as it waited.
   const quarter = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
@@ -337,7 +338,7 @@ test('a body whose way home is done stands where it finished while another of it
   sameTurn(matrixQuaternion(must(second.op.rotations?.get('cube_first'), 'waiting turn').matrix), quarter, 'the second cube\'s own state holds the first as it waited');
   assert.equal(second.entries.length, 2, 'met once while both move, once while the first stands seated');
   for (const entry of second.entries) sameTurn(matrixQuaternion(must(entry.rotations?.get('cube_first'), 'levelled').matrix), [0, 0, 0, 1], 'met levelled');
-  for (const piece of testing.piecesOf(second.op).filter(piece => piece.op.present.includes('cube_first'))) sameTurn(matrixQuaternion(must(piece.op.rotations?.get('cube_first'), 'swept turn').matrix), [0, 0, 0, 1], 'swept levelled');
+  for (const piece of testing.piecesOf(second.op).filter(piece => presentOf(piece.op).includes('cube_first'))) sameTurn(matrixQuaternion(must(piece.op.rotations?.get('cube_first'), 'swept turn').matrix), [0, 0, 0, 1], 'swept levelled');
 });
 
 test('bodies turning at once are refused where a turn carried away from its seat could meet the other', () => {

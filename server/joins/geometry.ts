@@ -8,8 +8,8 @@ import { familyLabel, modelsAt, withNarrationParticipants, type Project } from '
 import { clearingDistance, dirText, directionsWithHead, partsText, type GraphModel, type Instance, type SampleModel } from './resolve.ts';
 import { playedOperations } from './guide.ts';
 import { instanceKey, windowKey } from './repeat.ts';
-import { beforeLoweredFlexure, checkPhases, ownRotations, phasePose, type Operation, type Phase, type Pose } from './operations.ts';
-import { occTable, PartSet, type PartTable } from './part_set.ts';
+import { beforeLoweredFlexure, checkPhases, displacedOf, ownRotations, phasePose, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
+import { BitBuilder, occTable, partsListed, PartSet, type PartTable } from './part_set.ts';
 import { IDENTITY, transformedBox, type FrameRotation } from './working.ts';
 import { add, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, growBoxBy, invertRigid, len, mul, orthoBasis, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, turnPoint, unionBox, unit, type Box, type Vec3 } from './vec.ts';
 import type { Mat } from '../numeric.ts';
@@ -223,7 +223,7 @@ export interface AdvanceEvent {
 }
 export interface SweepSpec {
   movers: string[];
-  present: string[];
+  present: readonly string[];
   displaced: Map<string, Vec3>;
   phases: Phase[];
   hinge: HingeFrame | null;
@@ -877,9 +877,9 @@ interface SweepKey {
 }
 const EMPTY_DISPLACED = new Map<string, Vec3>();
 function specOf(project: Project, catalog: Catalog, piece: Piece, deadline?: number): SweepSpec {
-  const op = piece.op;
+  const op = piece.op, displaced = displacedOf(op);
   return {
-    movers: piece.movers, present: op.present, displaced: op.displaced.length ? new Map(op.displaced) : EMPTY_DISPLACED, phases: piece.phases,
+    movers: piece.movers, present: presentOf(op), displaced: displaced.length ? new Map(displaced) : EMPTY_DISPLACED, phases: piece.phases,
     hinge: op.hinge ? { axis: op.hinge.axis, origin: op.hinge.origin } : null,
     box: id => {
       const raw = catalogBox(catalog)(id);
@@ -1564,13 +1564,11 @@ const geometrySamples = new WeakMap<SampleModel, SampleModel['sample']>();
 export function geometrySample(sm: SampleModel): SampleModel['sample'] {
   if (!sm.sample.narration?.size) return sm.sample;
   return keptIn(geometrySamples, sm, () => {
-    const parts = new Set<string>();
-    for (const node of sm.nodes.values()) for (const instance of node.instances) for (const id of instance.partsAfter) parts.add(realOf(id));
-    for (const operations of sm.operations.values()) for (const op of operations) {
-      for (const id of op.movers) parts.add(realOf(id));
-      for (const id of op.present) parts.add(realOf(id));
-    }
-    return withNarrationParticipants(sm.sample, parts);
+    const lists = [...[...sm.nodes.values()].flatMap(node => node.instances.map(instance => instance.partsAfter)), ...[...sm.operations.values()].flatMap(ops => ops.map(op => op.movers))];
+    const { table } = [...sm.present?.values() ?? []].find(set => set instanceof PartSet) ?? new PartSet(), parts = new BitBuilder(undefined, table);
+    for (const list of new Set(lists)) parts.addAll(partsListed(list, table));
+    for (const present of new Set([...sm.operations.values()].flatMap(ops => ops.map(op => op.present)))) parts.addAll(present);
+    return withNarrationParticipants(sm.sample, new Set([...parts].map(realOf)));
   });
 }
 
@@ -1801,7 +1799,8 @@ export interface JoinProof {
 const physicalJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => v instanceof Map ? [...v].sort(([a], [b]) => String(a).localeCompare(String(b))) : v instanceof Set ? [...v].sort() : v);
 const physicalHash = (value: unknown): string => sha256(physicalJson(value));
 
-function operationJson(op: Operation, kept: RotationTexts): string {
+function operationJson(given: Operation, kept: RotationTexts): string {
+  const op = { ...given, present: presentOf(given), displaced: displacedOf(given) };
   const maps: Map<string, FrameRotation>[] = [];
   const slot = (m: Map<string, FrameRotation> | undefined): Map<string, FrameRotation> | string | undefined => {
     if (!(m instanceof Map) || m.size < ROTATIONS_KEPT_FROM) return m;
@@ -1845,7 +1844,7 @@ function benchLocal(sm: SampleModel, op: Operation, digits?: number): Operation 
   const weight = (w: number): number => digits === undefined ? w : round(w, digits);
   return {
     ...op, frame: v(sub(op.frame, at)), start: pose(op.start), end: pose(op.end), phases: op.phases.map(ph => ({ ...ph, from: pose(ph.from), to: pose(ph.to), weight: weight(ph.weight) })),
-    ...(digits === undefined ? {} : { displaced: op.displaced.map(([id, x]) => [id, v(x)] as [string, Vec3]) }),
+    ...(digits === undefined ? {} : { displaced: displacedOf(op).map(([id, x]) => [id, v(x)] as [string, Vec3]) }),
     ...(digits !== undefined && op.concurrent ? { concurrent: op.concurrent.map(c => ({ ...c, displaced: c.displaced.map(([id, x]) => [id, v(x)] as [string, Vec3]), phases: c.phases.map(ph => ({ ...ph, from: { ...ph.from, offset: v(ph.from.offset) }, to: { ...ph.to, offset: v(ph.to.offset) }, weight: weight(ph.weight) })) })) } : {}),
     ...(op.stack?.unstaged ? { stack: { ...op.stack, unstaged: v(sub(op.stack.unstaged, at)) } } : {})
   };
@@ -1903,7 +1902,7 @@ export function contactIdentity(project: Project, sm: SampleModel, catalog: Cata
   const pair = new Set([mover, other]);
   const own = <V>(m: Map<string, V> | undefined): Map<string, V> | undefined => m && new Map([...m].filter(([p]) => pair.has(p)));
   const motion = {
-    ...op, movers: op.movers.filter(p => pair.has(p)), present: op.present.filter(p => pair.has(p)), displaced: op.displaced.filter(([p]) => pair.has(p)), rotations: own(op.rotations),
+    ...op, movers: op.movers.filter(p => pair.has(p)), present: presentOf(op).filter(p => pair.has(p)), displaced: displacedOf(op).filter(([p]) => pair.has(p)), rotations: own(op.rotations),
     concurrent: (op.concurrent ?? []).filter(c => c.movers.some(p => pair.has(p)) || c.displaced.some(([p]) => pair.has(p))).map(c => ({ ...c, movers: c.movers.filter(p => pair.has(p)), displaced: c.displaced.filter(([p]) => pair.has(p)), rotations: own(c.rotations) }))
   };
   return physicalHash({ version: 'contact-1', checker: CHECKER_VERSION, family: sm.sample.family, config: sm.sample.key, op: motion, parts: [...pair].sort().map(id => partIdentityObj(project, sm, catalog, id, true, false)) });
@@ -1979,7 +1978,7 @@ export interface IdentityShared {
   staticParts: Map<string, { seat: object; solids: readonly SolidRef[]; d: Uint32Array }>;
   combinedParts: Map<string, WeakMap<object, WeakMap<readonly SolidRef[], Uint32Array>>>;
   nullCatParts: Map<string, WeakMap<object, Uint32Array>>
-  smallPresent: WeakMap<readonly string[], PresentInfo>;
+  smallPresent: WeakMap<object, PresentInfo>;
   setBits: WeakMap<ReadonlySet<string>, { bits: Uint32Array; extra: Set<string> | null }>
   rotationTexts: RotationTexts;
   opPartJson: Map<string, { seat: object; solids: readonly SolidRef[]; text: string }>;
@@ -1997,7 +1996,7 @@ export interface IdentityShared {
   digestScratch?: Uint32Array;
   rotDigestScratch?: Uint32Array
   familyRotMaps?: WeakMap<ReadonlyMap<string, FrameRotation>, RotMapInfo> | undefined;
-  familyPresent?: WeakMap<readonly string[], PresentInfo> | undefined
+  familyPresent?: WeakMap<object, PresentInfo> | undefined
   walk?: Map<string, number>;
   steps?: Map<string, string[]>;
   ground?: Map<string, string>
@@ -2060,8 +2059,9 @@ const rotInvMatOf = (rid: number, shared: IdentityShared): Mat | null => {
   const hit = shared.rotInvMats[rid];
   return hit !== undefined ? hit : (shared.rotInvMats[rid] = cardinalWorkingRotation(shared.rotRefs[rid] as FrameRotation) ? invertRigid((shared.rotRefs[rid] as FrameRotation).matrix) : null);
 };
-const presentInfoOf = (arr: readonly string[], shared: IdentityShared, largeCache: WeakMap<readonly string[], PresentInfo>): PresentInfo =>
-  keptIn(arr.length <= SMALL_PRESENT_MAX ? shared.smallPresent : largeCache, arr, () => {
+const presentInfoOf = (parts: Operation['present'], shared: IdentityShared, largeCache: WeakMap<object, PresentInfo>): PresentInfo =>
+  keptIn((parts instanceof PartSet ? parts.size : parts.length) <= SMALL_PRESENT_MAX ? shared.smallPresent : largeCache, parts, () => {
+    const arr = presentOf({ present: parts });
     const bits = new Uint32Array(shared.wordCount ?? 0);
     const occIdx = shared.occIdx;
     const extra: string[] = [];
@@ -2190,7 +2190,7 @@ interface IdentityMemo {
   parts: Map<string, Uint32Array>;
   partByIdx: (Uint32Array | undefined)[]
   rotMaps: WeakMap<ReadonlyMap<string, FrameRotation>, RotMapInfo>;
-  largePresent: WeakMap<readonly string[], PresentInfo>;
+  largePresent: WeakMap<object, PresentInfo>;
   shared: IdentityShared;
   everyRotation: boolean;
   moverIndex?: MoverIndex
@@ -2259,8 +2259,8 @@ function buildMoverIndex(model: GraphModel, sm: SampleModel, memo: IdentityMemo)
 const hashOpDigest = (sm: SampleModel, op: Operation, memo: IdentityMemo): Uint32Array => keptIn(memo.ops, op, () => {
   const shared = memo.shared;
   const local = benchLocal(sm, op);
-  const { present, rotations, concurrent, ...rest } = local;
-  const h = crypto.createHash('sha256').update(JSON.stringify(rest)).update(NUL_BUF);
+  const { present: _present, rotations, concurrent, ...rest } = local, present = presentOf(local), displaced = displacedOf(local);
+  const h = crypto.createHash('sha256').update(JSON.stringify({ ...rest, displaced })).update(NUL_BUF);
   if (present.length) h.update(present.join('\0'));
   h.update(SEP1_BUF);
   let readBits: Uint32Array | null = null, readExtra: Set<string> | null = null;
@@ -2274,7 +2274,7 @@ const hashOpDigest = (sm: SampleModel, op: Operation, memo: IdentityMemo): Uint3
       else (readExtra ??= new Set()).add(p);
     };
     if (present.length > 16) {
-      const pInfo = presentInfoOf(present, shared, memo.largePresent);
+      const pInfo = presentInfoOf(local.present, shared, memo.largePresent);
       rb.set(pInfo.bits);
       if (pInfo.extra.length) readExtra = new Set(pInfo.extra);
     }
@@ -2283,7 +2283,7 @@ const hashOpDigest = (sm: SampleModel, op: Operation, memo: IdentityMemo): Uint3
       for (let i = 0; i < present.length; i++) addRead(present[i] as string);
     }
     for (const p of local.movers) addRead(p);
-    for (const [p] of local.displaced) addRead(p);
+    for (const [p] of displaced) addRead(p);
     for (const c of concurrent ?? []) {
       for (const p of c.movers) addRead(p);
       for (const [p] of c.displaced) addRead(p);
@@ -2340,27 +2340,14 @@ function identityWith(model: GraphModel, sm: SampleModel, id: string, catalog: C
     if (i !== undefined) setBit(bits, i);
     else (extraSet ??= new Set()).add(p);
   };
-  const addArr = (arr: readonly string[], cacheIt: boolean): void => {
-    if (arr.length <= 16) {
-      for (let i = 0; i < arr.length; i++) addPart(arr[i] as string);
-      return;
-    }
-    const hit = cacheIt ? presentInfoOf(arr, shared, memo.largePresent) : (arr.length <= SMALL_PRESENT_MAX ? shared.smallPresent : memo.largePresent).get(arr);
-    if (!hit) {
-      for (let i = 0; i < arr.length; i++) addPart(arr[i] as string);
-      return;
-    }
-    for (let w = 0; w < wc; w++) bits[w] = (bits[w] as number) | (hit.bits[w] as number);
-    for (let i = 0; i < hit.extra.length; i++) (extraSet ??= new Set()).add(hit.extra[i] as string);
-  };
   for (const op of ops) {
     for (const p of op.movers) addPart(p);
-    if (op.present.length) addArr(op.present, true);
+    const { extra, bits: here } = presentInfoOf(op.present, shared, memo.largePresent);
+    for (let w = 0; w < wc; w++) bits[w] = (bits[w] as number) | (here[w] as number);
+    extra.forEach(addPart);
   }
   for (const inst of node?.instances ?? []) {
-    if (inst.startParts.length) addArr(inst.startParts, false);
-    if (inst.baseParts.length) addArr(inst.baseParts, false);
-    if (inst.partsAfter.length) addArr(inst.partsAfter, false);
+    for (const parts of [inst.startParts, inst.baseParts, inst.partsAfter]) for (const p of parts) addPart(p);
     const present = sm.present?.get(`${id}|${inst.id}`);
     if (present?.size) extraSet = orSetInto(bits, present, shared, extraSet);
   }
@@ -2556,12 +2543,10 @@ const findingIdentity = (issue: PhysicalIssue): string => issue.code !== 'SWEEP_
   : physicalHash(['operation-finding-1', issue.join, issue.sample, issue.operationIdentity, issue.code, issue.parts, issue.operation, issue.phase, issue.at, issue.contactReason ?? null]);
 export function physicalIssues(rows: ReturnType<typeof proofOf>): PhysicalIssue[] {
   return rows.flatMap(f => f.joins.flatMap(j => {
-    const base = { join: j.join, sample: f.checkedAt, proofIdentity: j.identity, motionKeys: j.motionKeys };
-    const make = (issue: Omit<PhysicalIssue, keyof typeof base | 'identity'>): PhysicalIssue => {
-      const result = { ...base, ...issue, identity: '' };
-      const former = j.formerIdentity ? legacyFindingIdentity({ ...result, proofIdentity: j.formerIdentity }) : null;
-      return { ...result, identity: findingIdentity(result), ...(former ? { formerIdentities: [former] } : {}) };
-    };
+    const make = (issue: Pick<PhysicalIssue, 'code' | 'parts' | 'message'> & Partial<PhysicalIssue>): PhysicalIssue => ({
+      join: j.join, sample: f.checkedAt, get proofIdentity() { return j.identity; }, motionKeys: j.motionKeys, ...issue, get identity() { return findingIdentity(this); },
+      ...(j.formerIdentity ? { formerIdentities: [legacyFindingIdentity({ ...issue, join: j.join, sample: f.checkedAt, motionKeys: j.motionKeys, proofIdentity: j.formerIdentity, identity: '' })] } : {}),
+    });
     if (j.status === 'proven') return [];
     if (j.status === 'collision') return [
       ...(j.collisions?.length ? j.collisions : [{ part: '', blocker: '', phase: '', at: 0 }]).map(c => {
@@ -2707,7 +2692,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
           outerScope.present.clear();
         }
         const familyRotMaps = new WeakMap<ReadonlyMap<string, FrameRotation>, RotMapInfo>();
-        const familyPresent = new WeakMap<readonly string[], PresentInfo>();
+        const familyPresent = new WeakMap<object, PresentInfo>();
         shared.familyRotMaps = familyRotMaps;
         shared.familyPresent = familyPresent;
         out.push(proofScope.run({ ...outerScope, boxes: new WeakMap(), turned: new WeakMap() }, () => {
@@ -2718,7 +2703,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
             const n = sm.nodes.get(id);
             return (!wanted || wanted.has(id)) && !!n?.exists && n.join.verb !== 'given' && n.join.verb !== 'reference';
           });
-          if (!catalog) return { family: label, checkedAt: sm.sample.label, joins: steps.map(join => ({ join, identity: identityOf(join), motionKeys: [], status: unchecked.has(`${label}|${join}`) ? 'unchecked' as const : 'pending' as const, why: unchecked.get(`${label}|${join}`) ?? `${sm.sample.label}: its CAD solids have not been read yet (a proof reads them)` })) };
+          if (!catalog) return { family: label, checkedAt: sm.sample.label, joins: steps.map(join => ({ join, get identity() { return identityOf(join); }, motionKeys: [], status: unchecked.has(`${label}|${join}`) ? 'unchecked' as const : 'pending' as const, why: unchecked.get(`${label}|${join}`) ?? `${sm.sample.label}: its CAD solids have not been read yet (a proof reads them)` })) };
           sampleNoSolidBits.fill(0);
           for (let i = 0; i < occNames.length; i++) {
             const sol = catalog.solids.get(realOf(occNames[i] as string));
@@ -2758,7 +2743,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
               for (const ph of piece.phases) u = unionBox(u, sweptBoxOver(mb, hinge, ph));
             }
             const U = growBoxBy(u, SPATIAL_PAD_MM);
-            const dispMap = op.displaced.length ? new Map(op.displaced) : EMPTY_DISPLACED;
+            const present = presentOf(op), displaced = displacedOf(op), dispMap = displaced.length ? new Map(displaced) : EMPTY_DISPLACED;
             const moverSet = piece.movers.length === 1 ? null : new Set(piece.movers);
             const isMover = (c: string): boolean => moverSet ? moverSet.has(c) : c === piece.movers[0];
             const placedBox = (c: string): Box | undefined => {
@@ -2768,8 +2753,8 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
               return d ? shiftBox(b, d) : b;
             };
             const localCandidates: string[] = [], absentInPresent: string[] = [];
-            if (op.present.length <= 32 || wc === 0) {
-              for (const c of op.present) {
+            if (present.length <= 32 || wc === 0) {
+              for (const c of present) {
                 if (isMover(c)) continue;
                 if (!catalog.solids.get(realOf(c))?.length) {
                   absentInPresent.push(c);
@@ -2878,7 +2863,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
                   if (pb && boxesOverlap(pb, U)) candSet.add(c);
                 });
                 forEachBit(absentBits, idx => { absentSet.add(occNames[idx] as string); });
-                if (candSet.size || absentSet.size) for (const c of op.present) {
+                if (candSet.size || absentSet.size) for (const c of present) {
                   if (candSet.has(c)) localCandidates.push(c);
                   else if (absentSet.has(c)) absentInPresent.push(c);
                 }
@@ -2958,13 +2943,9 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
               gap ??= benchUndecided(project, [...bench.undecided.values()]);
             }
             const why = unchecked.get(`${label}|${id}`) ?? gap;
-            const identity = identityOf(id);
-            const old = collisions.length ? formerOf()(id) : identity;
-            const base = { join: id, identity, motionKeys, ...(open ? { motionIncomplete: why ?? 'A required piece has no current motion proof' } : {}) };
-            if (collisions.length) joins.push({ ...base, ...(old !== identity ? { formerIdentity: old } : {}), status: 'collision', collisions });
-            else if (!open) joins.push({ ...base, status: 'proven' });
-            else if (why) joins.push({ ...base, status: 'unchecked', why });
-            else joins.push({ ...base, status: 'pending' });
+            const row = (found: Pick<JoinProof, 'status' | 'collisions' | 'why' | 'formerIdentity'>): JoinProof => ({ join: id, get identity() { return identityOf(id); }, motionKeys, ...(open ? { motionIncomplete: why ?? 'A required piece has no current motion proof' } : {}), ...found });
+            const former = collisions.length ? formerOf()(id) : '';
+            joins.push(row(collisions.length ? { ...(former !== identityOf(id) ? { formerIdentity: former } : {}), status: 'collision', collisions } : !open ? { status: 'proven' } : why ? { status: 'unchecked', why } : { status: 'pending' }));
           }
           return { family: label, checkedAt: sm.sample.label, joins };
         }));

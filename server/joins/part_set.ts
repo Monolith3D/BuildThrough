@@ -247,10 +247,10 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
     for (const part of this) if (!other.has(part)) return false;
     return true;
   }
-  isSubsetOf(other: ReadonlySet<string>): boolean {
+  isSubsetOf(other: ReadonlySet<string> | BitBuilder): boolean {
     if (other === this || this.#size === 0) return true;
     if (this.#size > other.size) return false;
-    if (other instanceof PartSet && other.#table === this.#table) return !spanOutside(this, other);
+    if ((other instanceof PartSet || other instanceof BitBuilder) && other.table === this.#table) return !spanOutside(this, other);
     for (const part of this) if (!other.has(part)) return false;
     return true;
   }
@@ -322,6 +322,10 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
   values(): SetIterator<string> { return iterWords(this.#table.names, this.#bits, this.#base, this.#bits.length); }
   keys(): SetIterator<string> { return this.values(); }
   [Symbol.iterator](): SetIterator<string> { return this.values(); }
+  sorted(): string[] {
+    const parts = [...this];
+    return parts.every((part, i) => !i || (parts[i - 1] as string) < part) ? parts : parts.sort();
+  }
   toJSON(): Record<string, never> { return {}; }
   *entries(): SetIterator<[string, string]> { for (const part of this.values()) yield [part, part]; }
   forEach(each: (value: string, key: string, set: ReadonlySet<string>) => void, self?: unknown): void {
@@ -483,3 +487,10 @@ export class BitBuilder implements BitSpan {
   }
   [Symbol.iterator](): SetIterator<string> { return iterWords(this.table.names, this.#words, 0, this.#hi); }
 }
+
+const listed = new WeakMap<readonly string[], PartSet>();
+export const partsListed = (list: readonly string[], table: PartTable): PartSet => {
+  let set = listed.get(list);
+  if (set?.table !== table) listed.set(list, set = new BitBuilder(list, table).freeze());
+  return set;
+};

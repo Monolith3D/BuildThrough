@@ -1,72 +1,57 @@
-const latest = (at: readonly number[], version: number): number => {
-  const last = at.length - 1;
-  if (last < 0 || version < (at[0] as number)) return -1;
-  if (version >= (at[last] as number)) return last;
-  let lo = 1, hi = last - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if ((at[mid] as number) <= version) lo = mid + 1; else hi = mid - 1;
-  }
-  return hi;
-};
 const readOnly = (): never => { throw new Error('a snapshot is read only'); };
-interface History<V> { at: number[]; values: (V | undefined)[] }
-const currentOf = <V>(h: History<V> | undefined): V | undefined => h ? h.values[h.values.length - 1] : undefined;
 
 export class Timeline<V> {
-  #version = 0; #size = 0; #lastViewVersion = -1; #lastView: ReadonlyMap<string, V> | null = null;
-  readonly #keys = new Map<string, History<V>>();
-  readonly #entries: { key: string; at: number }[] = [];
-  get version(): number { return this.#version; }
+  #size = 0; #view: { version: number; map: ReadonlyMap<string, V> } | null = null;
+  readonly #last = new Map<string, number>(); readonly #values: (V | undefined)[] = [undefined]; readonly #before: number[] = [0]; readonly #entries: { key: string; at: number }[] = [];
+  get version(): number { return this.#values.length - 1; }
   get size(): number { return this.#size; }
-  valueAt(key: string, version: number): V | undefined {
-    const h = this.#keys.get(key);
-    const i = h ? latest(h.at, version) : -1;
-    return i >= 0 ? h?.values[i] : undefined;
+  #atOrBefore(key: string, version: number): number {
+    let at = this.#last.get(key) ?? 0;
+    while (at > version) at = this.#before[at] as number;
+    return at;
   }
-  get(key: string): V | undefined { return currentOf(this.#keys.get(key)); }
+  #put(key: string, value: V | undefined): void {
+    this.#before.push(this.#last.get(key) ?? 0);
+    this.#last.set(key, this.#values.push(value) - 1);
+  }
+  valueAt(key: string, version: number): V | undefined { return this.#values[this.#atOrBefore(key, version)]; }
+  get(key: string): V | undefined { return this.#values[this.#last.get(key) ?? 0]; }
   has(key: string): boolean { return this.get(key) !== undefined; }
   set(key: string, value: V): this {
-    const h: History<V> = this.#keys.get(key) ?? { at: [], values: [] };
-    const was = currentOf(h);
-    if (was !== value) {
-      this.#keys.set(key, h);
-      h.at.push(++this.#version);
-      h.values.push(value);
-      if (was === undefined) {
-        this.#entries.push({ key, at: this.#version });
-        this.#size++;
-      }
+    const was = this.get(key);
+    if (was === value) return this;
+    this.#put(key, value);
+    if (was === undefined) {
+      this.#entries.push({ key, at: this.version });
+      this.#size++;
     }
     return this;
   }
   delete(key: string): boolean {
-    const h = this.#keys.get(key);
-    if (!h || currentOf(h) === undefined) return false;
-    h.at.push(++this.#version);
-    h.values.push(undefined);
+    if (this.get(key) === undefined) return false;
+    this.#put(key, undefined);
     this.#size--;
     return true;
   }
-  clear(): void { for (const key of [...this.keysAt(this.#version)]) this.delete(key); }
-  *keysAt(version: number): Generator<string> {
+  clear(): void { for (const key of this.keysAt(this.version)) this.delete(key); }
+  keysAt(version: number): string[] {
+    const keys: string[] = [];
     for (const { key, at } of this.#entries) {
-      if (at > version) return;
-      const h = this.#keys.get(key);
-      if (!h) continue;
-      let i = latest(h.at, version);
-      if (i < 0 || h.values[i] === undefined) continue;
-      while (i > 0 && h.values[i - 1] !== undefined) i--;
-      if (h.at[i] === at) yield key;
+      if (at > version) break;
+      let i = this.#atOrBefore(key, version);
+      if (this.#values[i] === undefined) continue;
+      while (this.#values[this.#before[i] as number] !== undefined) i = this.#before[i] as number;
+      if (i === at) keys.push(key);
     }
+    return keys;
   }
   *[Symbol.iterator](): Generator<[string, V]> {
-    for (const key of this.keysAt(this.#version)) yield [key, this.get(key) as V];
+    for (const key of this.keysAt(this.version)) yield [key, this.get(key) as V];
   }
   view(): ReadonlyMap<string, V> {
-    if (this.#lastView && this.#lastViewVersion === this.#version) return this.#lastView;
-    const version = this.#lastViewVersion = this.#version;
-    return this.#lastView = new Snapshot(key => this.valueAt(key, version), () => this.keysAt(version), this.#size);
+    const { version } = this;
+    if (this.#view?.version !== version) this.#view = { version, map: new Snapshot(key => this.valueAt(key, version), () => this.keysAt(version), this.#size) };
+    return this.#view.map;
   }
 }
 
@@ -93,7 +78,7 @@ export class Snapshot<V> extends Map<string, V> {
   }
   override[Symbol.iterator](): MapIterator<[string, V]> { return this.entries(); }
   override forEach(each: (value: V, key: string, map: Map<string, V>) => void, self?: unknown): void {
-    for (const [key, value] of this.entries()) each.call(self, value, key, this);
+    for (const key of this.keyList()) each.call(self, this.#read(key) as V, key, this);
   }
   override set(): this { return readOnly(); }
   override delete(): boolean { return readOnly(); }

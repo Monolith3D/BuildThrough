@@ -10,8 +10,8 @@ import { roundHalfEven } from './rounding.ts';
 import { FileSystemError, InputError } from './errors.ts';
 import { commitLock, createTempFile, fileSystemError, makeFolders, pathText, readText, removeFile, replaceFile, resolvePath, writeBytes } from './files.ts';
 import { JsonFloat, dumps, parse, parseBytes, toFloat } from './storage_json.ts';
-import { dot, eigh3, fma, matmul, matvec, mean1d, meanRows, norm, npRound, transformPoints, type Mat } from './numeric.ts';
-import { at, f64At, got, must, numAt } from './checked.ts';
+import { dot, eigh3, fma, matmul, matvec, mean1d, meanRows, norm, npRound, rowIds, transformPoints, type Mat } from './numeric.ts';
+import { at, f64At, got, i32At, must, numAt } from './checked.ts';
 
 type Dict = Record<string, unknown>;
 type Vec = number[];
@@ -180,23 +180,15 @@ export function objectMesh(scene: GlbScene, objectPath: string): [Float64Array, 
     vertices.set(rows, pos);
     pos += rows.length;
   }
-  const vertexKey = new Map<string, number>(), keys = new Int32Array(offset);
-  for (let i = 0; i < offset; i++) keys[i] = getOrSet(vertexKey, `${vertices[i * 3]}|${vertices[i * 3 + 1]}|${vertices[i * 3 + 2]}`, () => vertexKey.size);
-  const faceCount = faceRows.length / 3;
-  const groups = new Map<string, number[]>();
-  const faceGroup: number[][] = [];
-  for (let face = 0; face < faceCount; face++) {
-    const triple = [keys[numAt(faceRows, face * 3)], keys[numAt(faceRows, face * 3 + 1)], keys[numAt(faceRows, face * 3 + 2)]].sort((a, b) => Number(a) - Number(b));
-    const group = getOrSet(groups, triple.join(','), () => []);
-    group.push(face);
-    faceGroup.push(group);
-  }
-  let copies = 0;
-  for (const group of groups.values()) copies = gcd(copies, group.length);
-  if (!groups.size) copies = 1;
+  const keys = rowIds(vertices), faceCount = faceRows.length / 3, triples = new Int32Array(faceRows.length);
+  for (let face = 0; face < faceCount; face++) triples.set([i32At(keys, numAt(faceRows, face * 3)), i32At(keys, numAt(faceRows, face * 3 + 1)), i32At(keys, numAt(faceRows, face * 3 + 2))].sort((a, b) => a - b), face * 3);
+  const group = rowIds(triples), sizes = new Int32Array(faceCount), seen = new Int32Array(faceCount);
+  for (const id of group) sizes[id] = i32At(sizes, id) + 1;
+  const copies = sizes.reduce(gcd, 0) || 1;
   let faces = Int32Array.from(faceRows);
   if (copies > 1) {
-    const retained = faceGroup.flatMap((group, face) => (group.indexOf(face) < group.length / copies ? [face] : []));
+    const retained: number[] = [];
+    group.forEach((id, face) => { if ((seen[id] = i32At(seen, id) + 1) <= i32At(sizes, id) / copies) retained.push(face); });
     faces = new Int32Array(retained.length * 3);
     retained.forEach((face, i) => {
       faces[i * 3] = numAt(faceRows, face * 3);
@@ -270,14 +262,8 @@ export const leadingRadius = (vertices: Float64Array, axis: Vec): number | null 
 };
 
 export function hullArea(plane: readonly Vec[]): number {
-  const seen = new Map<string, Point2>();
-  for (const point of plane) {
-    const r: Point2 = [npRound(numAt(point, 0), 9), npRound(numAt(point, 1), 9)];
-    seen.set(`${r[0]}|${r[1]}`, r);
-  }
-  const unique = [...seen.values()];
-  if (unique.length < 3) return 0;
-  const ordered = unique.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+  const ordered = plane.map((point): Point2 => [npRound(numAt(point, 0), 9), npRound(numAt(point, 1), 9)]).sort((a, b) => (a[0] - b[0]) || (a[1] - b[1])).filter((p, i, all) => !i || p[0] !== all[i - 1]?.[0] || p[1] !== all[i - 1]?.[1]);
+  if (ordered.length < 3) return 0;
   const half = (rows: Point2[]): Point2[] => {
     const stack: Point2[] = [];
     for (const point of rows) {

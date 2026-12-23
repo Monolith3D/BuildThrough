@@ -1819,7 +1819,6 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
   const queue = proofQueue(project.dataset);
   const rows = proofOf(project, checked.model, queue.unchecked, undefined, scoped?.joins, scoped?.families);
   const findings = physicalIssues(rows);
-  const support = supportFromProofRows(rows, queue);
   const accept = acceptanceLookup(checked.model);
   const accepted = findings.flatMap(f => {
     const by = acceptedBy(checked.model, f, accept);
@@ -1874,7 +1873,7 @@ async function finishCompileNow(project: Project, graph: Graph, guide: Guide, do
     lintScope: { model: scoped ? `${scoped.joins.size} of ${scoped.totalJoins} joins in ${scoped.samples.length} of ${scoped.totalBuilds} builds (${scoped.reason})` : 'every join', rests: rests ? { steps: rests.steps, ms: rests.ms, scope: scoped ? 'scoped' : Array.isArray(opts.arrivals) ? 'joins named' : 'all' } : 'not measured', played: played ? { steps: played.steps, pairs: played.pairs, samples: played.samples, ms: played.ms } : 'not measured' },
   };
   if (proofInputIdentity(await loadProject(graph.dataset)) !== inputs) refuse('PROOF_INPUTS_CHANGED', 'Physical inputs changed during compilation, nothing was written');
-  return { doc, meta, checked, support, partNames, copy, inputs, copyViews, cameraSlots: compiled.cameraSlots, guide };
+  return { doc, meta, checked, get support() { return supportFromProofRows(rows, queue); }, partNames, copy, inputs, copyViews, cameraSlots: compiled.cameraSlots, guide };
 }
 
 type ArrivalScope = 'all' | readonly string[];
