@@ -129,6 +129,10 @@ export function installFakeDom(hostId='cfgSel'){
     },
     querySelectorAll:()=>[]
   }) as unknown as Document;
+  globalThis.window=({MonolithUI:{
+    enhance:()=>null,
+    select:(tab:FakeElement)=>{ must(tab.parentNode,'the tab row').children.forEach(item=>{ item.setAttribute('aria-selected', String(item===tab)); }); }
+  }}) as unknown as typeof globalThis.window;
   globalThis.requestAnimationFrame=fn=>{ frames.push(fn as ()=>void); return frames.length; };
   globalThis.cancelAnimationFrame=()=>{};
   return {
@@ -170,11 +174,11 @@ export function stepperCell(host:FakeElement, dimId:string){
 }
 
 /** The tabs in the head's title slot: the pages on offer, in strip order, which one is open, and
- *  what a keyboard can do to them. A tree with no pages leaves that slot empty, so `[]` and `''` are
+ *  a press on them. A tree with no pages leaves that slot empty, so `[]` and `''` are
  *  what "no tabs" looks like from here - `words` is the slot's text. */
 export function tabStrip(slot:FakeElement){
-  const list=slot.querySelector('.cfgtabs');
-  const buttons=slot.querySelectorAll('.cfgtab');
+  const list=slot.querySelector('.m-ui-tabs');
+  const buttons=slot.querySelectorAll('.m-ui-tab');
   const find=(id:string)=>buttons.find(entry=>entry.dataset.val===id);
   return {
     list,
@@ -182,13 +186,9 @@ export function tabStrip(slot:FakeElement){
     labels:buttons.map(button=>button.textContent),
     ids:buttons.map(button=>button.dataset.val),
     roles:buttons.map(button=>button.getAttribute('role')),
-    /** The roving tab order: only the open page is reachable with one Tab press. */
-    tabIndexes:buttons.map(button=>button.tabIndex),
     controls:buttons.map(button=>button.getAttribute('aria-controls')),
     active:buttons.find(button=>button.getAttribute('aria-selected')==='true')?.dataset.val||'',
-    click(id:string){ const button=find(id); if(button&&button.onclick) button.onclick(); },
-    /** A key pressed while standing on one tab. */
-    key(id:string,name:string){ const button=find(id); if(button){ button.focus(); button.dispatch('keydown',{key:name}); } }
+    click(id:string){ const button=find(id); if(button&&button.onclick) button.onclick(); }
   };
 }
 

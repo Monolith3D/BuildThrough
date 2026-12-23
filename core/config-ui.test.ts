@@ -43,15 +43,7 @@ const { installFakeDom } = await import('./config-ui-dom.support.ts');
 const dom = installFakeDom('cfgSel');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { buildConfigPanel, tabRowScrollTo } = await import('./config-ui.js');
-
-test('the open tab scrolls into view clear of the edge fades, moving the row as little as possible', () => {
-  assert.equal(tabRowScrollTo(0, 300, 40, 100, 28), 0, 'a tab in view leaves the row where it is');
-  assert.equal(tabRowScrollTo(0, 300, 400, 470, 28), 198, 'a tab hidden on the right comes in to sit clear of the right fade');
-  assert.equal(tabRowScrollTo(300, 300, 100, 160, 28), 72, 'a tab hidden on the left comes in to sit clear of the left fade');
-  assert.equal(tabRowScrollTo(200, 300, 10, 60, 28), 0, 'never past the start of the row');
-  assert.equal(tabRowScrollTo(0, 100, 200, 400, 28), 172, 'a tab wider than the row shows its start');
-});
+const { buildConfigPanel } = await import('./config-ui.js');
 
 test('the wiring the DOM cannot see', () => {
   const builderApp = builderAppSource;
