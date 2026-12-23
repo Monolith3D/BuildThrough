@@ -920,6 +920,7 @@ export function checkJoins(project: Project, model: GraphModel, joins: string[],
 
 export interface JoinProof {
   join: string;
+  identity: string;
   motionKeys: string[];
   motionIncomplete?: string;
   status: 'proven' | 'collision' | 'unchecked' | 'pending'
@@ -1001,9 +1002,13 @@ const operationNames = (project: Project, sm: SampleModel, catalog: Catalog, op:
     const played = sm.frames?.get(op.instance)?.kind === 'bench' ? (['played', 'unit'] as const).flatMap(way => [of(op, false, way), of(op, true, way), ...(before ? [of(before, true, way)] : [])]) : [];
     return [...new Set([of(op, true), ...(before ? [of(before, true)] : []), ...played])].filter(id => id !== identity);
   };
+  const scope = scopeNow();
   let known: string[] | undefined;
-  return { identity, former: () => known ??= former() };
+  return { identity, former: () => known ??= proofScope.run(scope, former) };
 });
+
+export const physicalIdentity = (model: GraphModel, sm: SampleModel, join: string, motionKeys: readonly string[] = []): string =>
+  physicalHash([CHECKER_VERSION, model.project.dataset, sm.sample.family, join, motionKeys, guidedPieces(sm, join).map(({ op, movers, phases }) => [movers, phases, displacedOf(op)])]);
 
 export interface PhysicalIssue {
   code: 'SWEEP_COLLISION' | 'CAD_GEOMETRY_GAP';
@@ -1030,9 +1035,10 @@ type Unnamed = Omit<PhysicalIssue, 'identity'>;
 const findingName = (issue: Unnamed): string => physicalHash(issue.code === 'SWEEP_COLLISION'
   ? ['operation-finding-1', issue.join, issue.sample, issue.operationIdentity, issue.code, issue.parts, issue.operation, issue.phase, issue.at, issue.contactReason ?? null]
   : [issue.join, issue.sample, issue.proofIdentity, issue.code]);
-export const physicalIssues = (rows: ReturnType<typeof proofOf>): PhysicalIssue[] => rows.flatMap(({ family, checkedAt: sample, joins }) => joins.flatMap(({ join, status, motionKeys, collisions = [], motionIncomplete, why }) => {
+export const physicalIssues = (rows: ReturnType<typeof proofOf>): PhysicalIssue[] => rows.flatMap(({ checkedAt: sample, joins }) => joins.flatMap(proof => {
+  const { join, status, motionKeys, collisions = [], motionIncomplete, why } = proof;
   if (status === 'proven') return [];
-  const at = { join, sample, motionKeys, proofIdentity: physicalHash([CHECKER_VERSION, family, join, motionKeys]) };
+  const at = { join, sample, motionKeys, proofIdentity: proof.identity };
   const gap = (message: string): PhysicalIssue => { const issue: Unnamed = { ...at, code: 'CAD_GEOMETRY_GAP', parts: [], message }; return { ...issue, identity: findingName(issue) }; };
   return [
     ...collisions.map((c): PhysicalIssue => {
@@ -1105,7 +1111,7 @@ function proofOfPiece(project: Project, sm: SampleModel, catalog: Catalog, asked
     };
   });
 }
-function proofOfJoin(project: Project, sm: SampleModel, catalog: Catalog, join: string, bench: ReturnType<typeof benchCrossings>, uncheckedWhy: string | undefined): JoinProof {
+function proofOfJoin(project: Project, sm: SampleModel, catalog: Catalog, join: string, bench: ReturnType<typeof benchCrossings>, uncheckedWhy: string | undefined): Omit<JoinProof, 'identity'> {
   const collisions: NonNullable<JoinProof['collisions']> = [], pieces = guidedPieces(sm, join).map(piece => ({ op: piece.op, ...proofOfPiece(project, sm, catalog, piece) }));
   const add = (op: Operation, c: Omit<(typeof collisions)[number], 'operation' | 'operationIdentity' | 'former'>): void => {
     const { identity, former } = operationNames(project, sm, catalog, op);
@@ -1133,9 +1139,9 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
     });
     return [{
       family, checkedAt: sm.sample.label, joins: joins.map((join): JoinProof => {
-        const why = unchecked.get(`${family}|${join}`);
-        if (!catalog) return { join, motionKeys: [], status: why === undefined ? 'pending' : 'unchecked', why: why ?? `${sm.sample.label}: its CAD solids have not been read yet (a proof reads them)` };
-        return proofOfJoin(project, sm, catalog, join, held.has(join) ? { crossings: [], undecided: new Map() } : benchCrossings(sm, standingIn(sm, catalog), join, grounds.get(join)), why);
+        const why = unchecked.get(`${family}|${join}`), named = (proof: Omit<JoinProof, 'identity'>): JoinProof => ({ ...proof, get identity() { return physicalIdentity(model, sm, join, proof.motionKeys); } });
+        if (!catalog) return named({ join, motionKeys: [], status: why === undefined ? 'pending' : 'unchecked', why: why ?? `${sm.sample.label}: its CAD solids have not been read yet (a proof reads them)` });
+        return named(proofOfJoin(project, sm, catalog, join, held.has(join) ? { crossings: [], undecided: new Map() } : benchCrossings(sm, standingIn(sm, catalog), join, grounds.get(join)), why));
       })
     }];
   }));

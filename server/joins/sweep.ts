@@ -1,4 +1,4 @@
-import { GeometryUnavailable, type DistanceBound } from './engine.ts';
+import { GeometryUnavailable, type DistanceBound } from './solidcraft.ts';
 import { phasePose, type Phase, type Pose } from './operations.ts';
 import { into } from './util.ts';
 import { add, boxCorners, boxDistance, boxOf, boxesOverlap, cross, extentAlong, growBoxBy, len, orthoBasis, round, scale, shiftBox, sub, turnPoint, unionBox, type Box, type Vec3 } from './vec.ts';
