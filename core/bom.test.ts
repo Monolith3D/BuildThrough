@@ -6,7 +6,7 @@ import { setAuthored } from './state-authored.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { setGuide } from './state-guide.js';
 import { listGuide } from './state-doubles.support.ts';
-import { setModel } from './state-model.js';
+import { MODEL_STATE, setModel } from './state-model.js';
 import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
@@ -261,6 +261,7 @@ test('configured BOM through a schema-2 document',()=>{
   // last, only while such a line exists. A resolved belt keeps its numeric quantity and names its unit.
   const reason='Belt length unavailable: the sizing data for this build did not load.';
   let answer: SupplyAnswer={};
+  setModel('registry', new Map());
   registerSupplyQuantity('beltLength',()=>answer);
   const measured=(next: SupplyAnswer)=>{
     answer=next;
@@ -281,6 +282,12 @@ test('configured BOM through a schema-2 document',()=>{
     'a resolved length has its unit, and the piece row has no amount unit');
   measured({quantity:3.5});
   assert.match(bomCsv(),/"GT2 belt, 9\/10 mm",3\.5,self-sourced,,,,m$/,'fractional lengths stay numeric');
+  assert.equal(currentBomRows(),currentBomRows(),'the list of a build is worked out once');
+  answer={quantity:5};
+  MODEL_STATE.registry.set('belt|drawn',{meshes:[],name:'belt'});
+  assert.match(bomCsv(),/"GT2 belt, 9\/10 mm",5,/,'and again when the model has a part more');
+  MODEL_STATE.registry.delete('belt|drawn');
+  answer={quantity:3.5};
   setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
     {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength'},
     {name:'Spare adhesive',category:'self-sourced',note:'Buy a roll, labelled "spare".'}

@@ -110,10 +110,10 @@ function createBuilderEnvironmentTexture(settings: LightSettings) {
 export function applyEnvironment(): void {
   const settings = normalizeLightSettings({ ...ST.L }), key = (ST.environmentSource ? 'hdr' : environmentExhausted ? 'neutral' : 'gradient') + ':' + environmentTintKey(settings, ST.environmentSource?.neutralization);
   if (ST._environmentTintKey === key) return;
+  ST._environmentTintKey = key;
   const previous = ST.environmentTarget;
   ST.environmentTarget = buildBuilderEnvironment<THREE.WebGLRenderTarget>(ST.pmrem, createBuilderEnvironmentTexture(settings));
   ST.scene.environment = ST.environmentTarget.texture;
-  ST._environmentTintKey = key;
   previous?.dispose();
 }
 

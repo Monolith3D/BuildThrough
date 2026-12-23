@@ -40,7 +40,7 @@ test('the incremental stage covers stop and give the live step back when the pro
       beginCapture: () => { calls.push('begin'); return { sCur: 3 }; },
       stageJobs: () => [{ g: 'a' }, { g: 'b' }],
       captureJob: (_session: unknown, job: { g: string }) => { calls.push('capture:' + job.g); return job.g + '.jpg'; },
-      endCapture: (_session: unknown, movedOn = false) => { calls.push(movedOn ? 'end, moved on' : 'end'); },
+      endCapture: () => { calls.push('end'); },
       storeCovers: () => { calls.push('kept'); },
     }) as (cache: Cache) => Promise<void>;
     const done = capture(cache);
@@ -53,7 +53,7 @@ test('the incremental stage covers stop and give the live step back when the pro
     const expected = {
       never: ['begin', 'capture:a', 'capture:b', 'kept', 'end'],
       start: [],
-      between: ['begin', 'capture:a', 'end, moved on'],
+      between: ['begin', 'capture:a', 'end'],
     }[replaceAt];
     assert.deepEqual(calls, expected, 'project replaced: ' + replaceAt);
     assert.deepEqual(shown, expected.filter(call => call.startsWith('capture:')).map(call => call.slice(8)), 'each cover is shown as soon as it is made');

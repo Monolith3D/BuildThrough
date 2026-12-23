@@ -31,19 +31,9 @@ interface ThumbnailSession {
   W: number;
   H: number;
   target: ThumbCaptureTarget;
-  old: THREE.WebGLRenderTarget | null;
   cv: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   fgCtx: CanvasRenderingContext2D;
-  cam: THREE.PerspectiveCamera | null;
-  a0: number | null;
-  fov0: number | null;
-  view0: ViewCopy | null;
-  fitAspect0: number | undefined;
-  sCur: number;
-  t0: number;
-  clearColor: THREE.Color;
-  clearAlpha: number;
 }
 export interface ThumbnailCache {
   key: string | null;
@@ -126,35 +116,35 @@ function stageJobs(): ThumbnailJob[] {
   return [...jobs.values()];
 }
 
-function beginCapture() {
-  const W = 800, H = 450;
-  const target = createThumbCaptureTarget(ST.renderer, W, H);
-  const old = ST.renderer.getRenderTarget();
-  const { cv, ctx } = makeCanvas(W, H), { ctx: fgCtx } = makeCanvas(W, H);
-  const perspectiveCamera = ST.cameraP instanceof THREE.PerspectiveCamera ? ST.cameraP : null;
-  const a0 = perspectiveCamera ? perspectiveCamera.aspect : null;
-  const fov0 = perspectiveCamera ? perspectiveCamera.fov : null;
-  const view0 = perspectiveCamera?.view ? { ...perspectiveCamera.view } : null;
-  const fitAspect0 = ST.fitAspect;
-  const { cur: sCur, t: t0 } = CURSOR_STATE;
+function beginCapture(): ThumbnailSession {
+  const W = 800, H = 450, { cv, ctx } = makeCanvas(W, H), { ctx: fgCtx } = makeCanvas(W, H);
+  return { W, H, target: createThumbCaptureTarget(ST.renderer, W, H), cv, ctx, fgCtx };
+}
+
+function borrowView(aspect: number): () => void {
+  const { renderer, fitAspect } = ST, { cur, t } = CURSOR_STATE, cam = ST.cameraP instanceof THREE.PerspectiveCamera ? ST.cameraP : null;
+  const lens = cam && { aspect: cam.aspect, fov: cam.fov, view: cam.view ? { ...cam.view } : null }, clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha();
   setCursor('t', 1);
-  const clearColor = new THREE.Color();
-  ST.renderer.getClearColor(clearColor);
-  const clearAlpha = ST.renderer.getClearAlpha();
-  ST.fitAspect = W / H;
-  if (perspectiveCamera) {
-    perspectiveCamera.clearViewOffset();
-    perspectiveCamera.aspect = W / H;
-    applyReferenceFov(perspectiveCamera, W / H);
-    perspectiveCamera.updateProjectionMatrix();
+  ST.fitAspect = aspect;
+  if (cam) {
+    cam.clearViewOffset();
+    cam.aspect = aspect;
+    applyReferenceFov(cam, aspect);
+    cam.updateProjectionMatrix();
   }
-  ST.renderer.setClearColor(0x000000, 0);
-  applyLight();
-  return { W, H, target, old, cv, ctx, fgCtx, cam: perspectiveCamera, a0, fov0, view0, fitAspect0, sCur, t0, clearColor, clearAlpha };
+  renderer.setClearColor(0x000000, 0);
+  return () => {
+    ST.fitAspect = fitAspect;
+    setCursor('cur', cur);
+    setCursor('t', t);
+    if (lens) restorePerspective(cam, lens.aspect, lens.fov, lens.view);
+    renderer.setClearColor(clearColor, clearAlpha);
+  };
 }
 
 function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
   const cover = page.page.tile === true, previousCover = !!ST.coverRender;
+  const giveBack = borrowView(session.W / session.H);
   let framed = page.index;
   while (!cover && pages()[framed]?.follows && !pages()[framed]?.page.keyed) framed--;
   setCursor('cur', framed);
@@ -168,18 +158,11 @@ function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
     return session.cv.toDataURL('image/jpeg', 0.82);
   } finally {
     ST.coverRender = previousCover;
+    giveBack();
   }
 }
 
-function endCapture(session: ThumbnailSession, movedOn = false) {
-  ST.fitAspect = session.fitAspect0;
-  if (!movedOn) {
-    setCursor('cur', Math.max(0, Math.min(pages().length - 1, session.sCur)));
-    setCursor('t', session.t0);
-  }
-  restorePerspective(session.cam, session.a0, session.fov0, session.view0);
-  ST.renderer.setRenderTarget(session.old);
-  ST.renderer.setClearColor(session.clearColor, session.clearAlpha);
+function endCapture(session: ThumbnailSession) {
   session.target.dispose();
   resetCells();
   showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
@@ -215,7 +198,7 @@ async function captureIncrementally(cache: ThumbnailCache) {
     cache.error = error instanceof Error ? error.message : String(error);
     console.warn('thumbs', error);
   } finally {
-    if (session) endCapture(session, !project.current() || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn);
+    if (session) endCapture(session);
     if (ST._thumbCache === cache) cache.running = false;
   }
 }

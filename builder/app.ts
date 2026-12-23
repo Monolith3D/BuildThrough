@@ -613,13 +613,13 @@ function wireControls() {
   }
   window.addEventListener('popstate', e => {
     dismissDialogs();
-    if (location.hash) {
+    if (location.hash || !e.state) {
       applyAddressRoute();
       return;
     }
     setSurfaces('_vnav', true);
     try {
-      readerSurfaces.applyView((((e.state as { v?: RoutedView } | null)?.v) || SURFACES_STATE._baseView) as RoutedView);
+      readerSurfaces.applyView((e.state as { v?: RoutedView }).v || SURFACES_STATE._baseView as RoutedView);
     } finally {
       setSurfaces('_vnav', false);
     }

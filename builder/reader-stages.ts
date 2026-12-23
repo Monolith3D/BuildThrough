@@ -174,6 +174,10 @@ function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boo
 }
 
 const coverHTML = (cover: string): string => '<span class="stage-thumb" style="background-image:url(' + cover + ')"></span>';
+export function showCover(host: ParentNode, stage: string, cover: string): void {
+  const tile = [...host.querySelectorAll<HTMLElement>('.stagetile:not([data-guide])')].find(({ dataset }) => dataset.grp === stage);
+  if (!tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
+}
 
 export function runsOf(shown: readonly BuildPage[], hidden: ReadonlySet<string>): StageRun[] {
   const runs = new Map<string, StageRun>();
@@ -467,10 +471,7 @@ export function createStagesScreen(R: ReaderContext) {
       return;
     }
     if (download) appendDeliverablesTile();
-    const thumbs = !pages().length || pathWithheld() || closed(PROJECT_STATE.projKey || '') ? {} : getThumbs((stage, cover) => {
-      const tile = [...host.querySelectorAll<HTMLElement>('.stagetile:not([data-guide])')].find(({ dataset }) => dataset.grp === stage);
-      tile?.querySelector('.stagecover:not(:has(.stage-thumb))')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
-    });
+    const thumbs = !pages().length || pathWithheld() || closed(PROJECT_STATE.projKey || '') ? {} : getThumbs((stage, cover) => { showCover(host, stage, cover); });
     persistReconcile();
     const mustDownload = download === 'open' && !downloadOpened();
     collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
