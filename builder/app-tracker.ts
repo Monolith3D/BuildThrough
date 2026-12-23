@@ -125,8 +125,8 @@ function trackerAssembled(): ReadonlySet<string> {
 }
 
 function trackerCartOwners(page: BuildPage): Map<string, string> {
-  const owners = new Map<string, string>(), units = new Set(page.guide.guide.carts.flatMap(cart => cart.unit ? [cart.id] : []));
-  for (const { id, cart, parts } of page.sets) if (cart && !units.has(id)) for (const key of parts) if (!owners.has(key)) owners.set(key, id);
+  const owners = new Map<string, string>(), { guide: { carts } } = page.guide;
+  for (const { id, cart, parts } of page.sets) if (cart && !carts.some(own => own.unit && own.id === id)) for (const key of parts) if (!owners.has(key)) owners.set(key, id);
   return owners;
 }
 
