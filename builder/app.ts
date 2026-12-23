@@ -193,7 +193,6 @@ bindConfigureShowcaseActivity(configureShowcase, { root: document, controls: ST.
 syncConfigureShowcaseButton($('vcSpin'), configureShowcase);
 
 setModel('BUILD', null);
-setModel('matBuckets', []);
 setGuide('GUIDE', null);
 setGuide('OPEN', null);
 setGuide('guideRev', 0);

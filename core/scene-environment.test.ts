@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LIGHT_SETTINGS, BUILDER_CAMERA_KELVIN_MAX, BUILDER_CAMERA_KELVIN_MIN, BUILDER_CAMERA_LIGHT_CEILING, BUILDER_ENVIRONMENT_FALLBACK_PEAK, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_SIGMA, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, BUILDER_LOOK_VERSION, buildBuilderEnvironment, environmentNeutralizationGain, environmentSourceWhite, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, floatToHalf, kelvinRGB, normalizeLightSettings, normalizedEnvironmentTint, builderEnvironmentLuminance, tintEnvironmentData } from './environment.js';
+import { DEFAULT_LIGHT_SETTINGS, BUILDER_CAMERA_KELVIN_MAX, BUILDER_CAMERA_KELVIN_MIN, BUILDER_CAMERA_LIGHT_CEILING, BUILDER_ENVIRONMENT_FALLBACK_PEAK, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_SIGMA, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentSourceWhite, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, floatToHalf, kelvinRGB, normalizeLightSettings, normalizedEnvironmentTint, builderEnvironmentLuminance, tintEnvironmentData } from './environment.js';
 import { at, must } from './checked.js';
 
 const near=(actual: number, expected: number, epsilon: number, name: string)=>assert.ok(Math.abs(actual-expected)<=epsilon, `${name}: expected ${expected}, got ${actual}`);
@@ -46,7 +46,6 @@ test('the loading fallback and the calibrated look constants',()=>{
   assert.equal(BUILDER_ENVIRONMENT_WIDTH,512,'uses enough horizontal resolution for polished reflections');
   assert.equal(BUILDER_ENVIRONMENT_HEIGHT,256,'uses enough vertical resolution for polished reflections');
   assert.equal(BUILDER_ENVIRONMENT_URL,'assets/environments/studio_small_08_1k.hdr','uses the bundled neutral builder HDRI');
-  assert.equal(BUILDER_LOOK_VERSION,10,'versions the extended camera-light profile');
   assert.equal(BUILDER_LOOK_PROFILE.environment,1,'uses a calibrated environment strength');
   assert.equal(BUILDER_LOOK_PROFILE.exposure,1,'keeps camera exposure at unity');
   assert.equal(BUILDER_LOOK_PROFILE.rig,0.35,'keeps the direct rig subordinate to the light tent');
@@ -166,24 +165,10 @@ test('the loading fallback scales rather than clips',()=>{
   neutral.forEach((value,index)=>near(value,1,1e-6,'zero tint at a neutral camera temperature stays neutral channel '+index));
 });
 
-test('legacy and out-of-range light settings normalize',()=>{
-  const legacy=normalizeLightSettings({warmth:55});
-  assert.equal(legacy.cameraTemperature,6300,'migrates legacy warmth to an exact Kelvin value');
-  assert.equal(legacy.cameraStrength,DEFAULT_LIGHT_SETTINGS.cameraStrength,'adds the calibrated camera strength');
-  assert.equal(legacy.ambientR,DEFAULT_LIGHT_SETTINGS.ambientR,'adds the showroom red tint default');
-  assert.equal(legacy.ambientG,DEFAULT_LIGHT_SETTINGS.ambientG,'adds the showroom green tint default');
-  assert.equal(legacy.ambientB,DEFAULT_LIGHT_SETTINGS.ambientB,'adds the showroom blue tint default');
-  assert.equal(legacy.ambientTint,DEFAULT_LIGHT_SETTINGS.ambientTint,'adds the calibrated tint amount');
-  assert.ok(!('warmth' in legacy),'removes the ambiguous legacy field');
-
-  const split=normalizeLightSettings({ambientR:-1,ambientG:0.4,ambientB:4,ambientTint:2,keyWarmth:20,fillWarmth:70,rimWarmth:140,harsh:14});
-  assert.equal(split.cameraTemperature,4200,'collapses legacy split temperatures to the former key temperature');
-  assert.equal(split.cameraStrength,10,'clamps legacy camera strength to the expanded ceiling');
-  assert.equal(split.ambientR,0,'clamps environment red');
-  assert.equal(split.ambientG,0.4,'keeps environment green independent');
-  assert.equal(split.ambientB,1,'clamps environment blue');
-  assert.equal(split.ambientTint,1,'clamps environment tint amount');
-  assert.ok(!('keyWarmth' in split)&&!('fillWarmth' in split)&&!('rimWarmth' in split)&&!('harsh' in split),'removes legacy camera-light fields');
+test('missing and out-of-range light settings normalize',()=>{
+  assert.deepEqual(normalizeLightSettings({}),{...DEFAULT_LIGHT_SETTINGS,bounce:0},'what is missing is the calibrated default');
+  const far=normalizeLightSettings({ambientR:-1,ambientG:0.4,ambientB:4,ambientTint:2,cameraStrength:14});
+  assert.deepEqual([far.ambientR,far.ambientG,far.ambientB,far.ambientTint,far.cameraStrength],[0,0.4,1,1,10],'each value is kept inside its range');
 
   const extended=normalizeLightSettings({cameraTemperature:900,cameraStrength:-2});
   assert.equal(extended.cameraTemperature,1800,'clamps camera temperature to the warmer floor');

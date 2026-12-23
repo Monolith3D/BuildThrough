@@ -1,14 +1,11 @@
 import type { BuilderSettingsDocument } from './builder-settings.js';
-import type { MaterialReferenceDocument } from './appearance.js';
-import type { MaterialValues } from './materials.js';
+import type { LookDocument } from './appearance.js';
 import { generation, type Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
 
 interface SettingsFields {
   BUILDER_SETTINGS: BuilderSettingsDocument;
-  MATERIAL_REFERENCE_DOC: MaterialReferenceDocument | null;
-  MATERIAL_REFERENCES: Record<string, Partial<MaterialValues>>;
-  MATERIAL_LIBRARY_NAMES: Record<string, string>;
+  MATERIAL_REFERENCE_DOC: LookDocument | null;
   cfgCamDir?: number[];
 }
 

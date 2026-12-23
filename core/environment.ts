@@ -4,7 +4,6 @@ export const BUILDER_ENVIRONMENT_SIGMA = 0;
 export const BUILDER_ENVIRONMENT_WIDTH = 512;
 export const BUILDER_ENVIRONMENT_HEIGHT = 256;
 export const BUILDER_ENVIRONMENT_URL = 'assets/environments/studio_small_08_1k.hdr';
-export const BUILDER_LOOK_VERSION = 10;
 export const BUILDER_LOOK_PROFILE = Object.freeze({ exposure: 1, environment: 1, rig: 0.35 });
 export const BUILDER_CAMERA_LIGHT_CEILING = 10;
 export const BUILDER_BOUNCE_CEILING = BUILDER_CAMERA_LIGHT_CEILING;
@@ -25,13 +24,6 @@ export interface LightSettings {
   cameraStrength?: number;
   cameraTemperature?: number;
   bounce?: number;
-  warmth?: number;
-  cameraWarmth?: number;
-  keyWarmth?: number;
-  fillWarmth?: number;
-  rimWarmth?: number;
-  ambientWarmth?: number;
-  harsh?: number;
 }
 export type NormalizedLightSettings = Required<Pick<LightSettings, 'ambientR' | 'ambientG' | 'ambientB' | 'ambientTint' | 'cameraStrength' | 'cameraTemperature'>> & LightSettings;
 
@@ -49,15 +41,6 @@ export const DEFAULT_LIGHT_SETTINGS = Object.freeze({
   cameraTemperature: 6000,
 });
 
-function clampLegacyWarmth(value: unknown) {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : 50;
-}
-
-function legacyKelvinFromWarmth(value: unknown) {
-  return 3000 + clampLegacyWarmth(value) * 60;
-}
-
 export function clampCameraTemperature(value: unknown) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(BUILDER_CAMERA_KELVIN_MIN, Math.min(BUILDER_CAMERA_KELVIN_MAX, number)) : DEFAULT_LIGHT_SETTINGS.cameraTemperature;
@@ -70,24 +53,13 @@ function clampUnit(value: unknown, fallback: number) {
 
 export function normalizeLightSettings(light: LightSettings | null | undefined): NormalizedLightSettings {
   const target: LightSettings = light && typeof light === 'object' ? light : {};
-  const legacyWarmth = Number.isFinite(target.keyWarmth) ? target.keyWarmth : target.warmth;
-  const legacyTemperature = Number.isFinite(target.cameraWarmth) ? legacyKelvinFromWarmth(target.cameraWarmth) : (Number.isFinite(legacyWarmth) ? legacyKelvinFromWarmth(legacyWarmth) : DEFAULT_LIGHT_SETTINGS.cameraTemperature);
-  if (!Number.isFinite(target.cameraTemperature)) target.cameraTemperature = legacyTemperature;
   target.cameraTemperature = clampCameraTemperature(target.cameraTemperature);
-  if (!Number.isFinite(target.cameraStrength)) target.cameraStrength = typeof target.harsh === 'number' && Number.isFinite(target.harsh) ? target.harsh : DEFAULT_LIGHT_SETTINGS.cameraStrength;
-  target.cameraStrength = Math.max(0, Math.min(BUILDER_CAMERA_LIGHT_CEILING, Number(target.cameraStrength)));
+  target.cameraStrength = Math.max(0, Math.min(BUILDER_CAMERA_LIGHT_CEILING, Number.isFinite(target.cameraStrength) ? Number(target.cameraStrength) : DEFAULT_LIGHT_SETTINGS.cameraStrength));
   target.bounce = Number.isFinite(Number(target.bounce)) ? Math.max(0, Math.min(BUILDER_BOUNCE_CEILING, Number(target.bounce))) : 0;
   target.ambientR = clampUnit(target.ambientR, DEFAULT_LIGHT_SETTINGS.ambientR);
   target.ambientG = clampUnit(target.ambientG, DEFAULT_LIGHT_SETTINGS.ambientG);
   target.ambientB = clampUnit(target.ambientB, DEFAULT_LIGHT_SETTINGS.ambientB);
   target.ambientTint = clampUnit(target.ambientTint, DEFAULT_LIGHT_SETTINGS.ambientTint);
-  delete target.warmth;
-  delete target.cameraWarmth;
-  delete target.keyWarmth;
-  delete target.fillWarmth;
-  delete target.rimWarmth;
-  delete target.ambientWarmth;
-  delete target.harsh;
   return target as NormalizedLightSettings;
 }
 

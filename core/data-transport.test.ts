@@ -30,7 +30,6 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
   const { ST }=await import('./state.js');
   const { BUILDER_DOCS_STATE, setBuilderDocs }=await import('./state-builder-docs.js');
-  const { setModel }=await import('./state-model.js');
   const { setProject }=await import('./state-project.js');
   const { SETTINGS_STATE }=await import('./state-settings.js');
   const { datasetRow, listGuide }=await import('./state-doubles.support.ts');
@@ -87,9 +86,8 @@ test('static transport, cache identity, byte integrity and sealed runtime URLs',
   const { DEFAULT_LIGHT_SETTINGS }=await import('./environment.js');
   ST.renderer={toneMappingExposure:1} as unknown as typeof ST.renderer;
   ST.L={...DEFAULT_LIGHT_SETTINGS} as typeof ST.L;
-  setModel('matBuckets', []);
   globalThis.localStorage=({getItem:()=>null,setItem(){}}) as unknown as Storage;
-  const look={version:2,_rev:1,exposure:1,env:1,mats:{},light:{...DEFAULT_LIGHT_SETTINGS},lightV:10,matV:7};
+  const look={version:2,_rev:1,exposure:1,env:1,mats:{},light:{...DEFAULT_LIGHT_SETTINGS}};
   const lookCalls: string[]=[];
   globalThis.fetch=(async(url: string,options: RequestInit)=>{
     lookCalls.push(url);

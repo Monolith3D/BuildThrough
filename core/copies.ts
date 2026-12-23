@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { at, must } from './checked.js';
 import { effectiveDimensionValues } from './dimensions.js';
 import type { BuildGuide, BuildPage, Guide, GuideCopy, PartState, Vec } from './guide.js';
-import { joinSourceMaterialBuckets, leaveMaterialBuckets } from './materials.js';
+import { dress } from './materials.js';
 import { contextGeneratorByKind } from './project-plugins.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { GUIDE_STATE } from './state-guide.js';
@@ -146,7 +146,6 @@ function removeCopies(): void {
   const copies = [...MODEL_STATE.registry].filter(([key]) => isCopy(key)), meshes = copies.flatMap(([, entry]) => entry.meshes);
   if (!copies.length) return;
   revision++;
-  leaveMaterialBuckets(meshes);
   for (const mesh of meshes) {
     mesh.removeFromParent();
     disposeMaterial(mesh.material);
@@ -183,7 +182,7 @@ function placed(mesh: THREE.Mesh, { at: from, turn, about }: PartState) {
   return { position, quaternion: rotation.multiply(mesh.userData.baseQuat instanceof THREE.Quaternion ? mesh.userData.baseQuat : mesh.quaternion) };
 }
 
-function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[], looks: [THREE.Material, THREE.Material][]): number {
+function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[]): number {
   const target = COPY_PREFIX + copy.id, meshes: THREE.Mesh[] = [], lay = open.lays(copy.lay), window = windowOf(copy, open.guide);
   for (const key of keys) {
     const entry = MODEL_STATE.registry.get(key), state = lay(key);
@@ -199,8 +198,6 @@ function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[], lo
           mesh.geometry = geometryWindow(source.geometry, new THREE.Matrix4().compose(mesh.position, mesh.quaternion, mesh.scale), window);
           if (!mesh.geometry.getAttribute('position').count) { mesh.geometry.dispose(); disposeMaterial(mesh.material); continue; }
         }
-        const own = Array.isArray(source.material) ? source.material : [source.material], materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        looks.push(...own.map((m, k): [THREE.Material, THREE.Material] => [m, materials[k] as THREE.Material]));
         mesh.visible = false;
         mesh.userData = { ...source.userData, partKey: target, narrationSourceKey: key, ...(window ? { narrationOwnedGeometry: true } : {}), seat: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), faceHighlightOverlays: [], faceAppearanceOverlays: [], spun: false };
         source.parent?.add(mesh);
@@ -208,6 +205,7 @@ function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[], lo
       }
     }
   }
+  dress(meshes);
   if (meshes.length) MODEL_STATE.registry.set(target, { meshes, name: copy.id, narrationOnly: true, narrationSourceKeys: [...keys] });
   revision++;
   return meshes.length;
@@ -216,7 +214,7 @@ function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[], lo
 let drawn: { open: BuildGuide | null; registry: typeof MODEL_STATE.registry | null; arrived: number | undefined; errors: string[] } = { open: null, registry: null, arrived: 0, errors: [] };
 
 export function syncCopies(): readonly string[] {
-  const { OPEN: open } = GUIDE_STATE, { registry } = MODEL_STATE, errors: string[] = [], looks: [THREE.Material, THREE.Material][] = [];
+  const { OPEN: open } = GUIDE_STATE, { registry } = MODEL_STATE, errors: string[] = [];
   if (drawn.open === open && drawn.registry === registry && drawn.arrived === MODEL_STATE.arrivals) return drawn.errors;
   removeCopies();
   let room = MAX_COPY_MESHES;
@@ -224,11 +222,10 @@ export function syncCopies(): readonly string[] {
     const keys = open.holds(COPY_PREFIX + copy.id) ? open.parts(copy.of) : [], count = keys.reduce((sum, key) => sum + (registry.get(key)?.meshes.length ?? 0) * copy.copies, 0);
     if (!keys.length) continue;
     if (count > room) { errors.push(`Copy ${copy.id} exceeds the ${MAX_COPY_MESHES} mesh safety limit`); continue; }
-    const meshes = drawCopy(copy, open, keys, looks);
+    const meshes = drawCopy(copy, open, keys);
     if (!meshes) errors.push(`Copy ${copy.id} has nothing to draw`);
     room -= meshes;
   }
-  joinSourceMaterialBuckets(looks);
   if (errors.length) console.warn('[builder] copies left out', errors);
   drawn = { open, registry, arrived: MODEL_STATE.arrivals, errors };
   return errors;
