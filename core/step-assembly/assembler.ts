@@ -160,7 +160,10 @@ export interface AssemblyStats {
 const now = () => (globalThis.performance ? performance.now() : Date.now());
 const dist3 = (a: readonly number[], b: readonly number[]) => Math.hypot(at(a, 0) - at(b, 0), at(a, 1) - at(b, 1), at(a, 2) - at(b, 2));
 const boxMatches = (a: readonly number[], b: readonly number[]) => a.every((v, k) => Math.abs(v - at(b, k)) <= SAME_PART_MM);
-const boxAround = (outer: readonly number[], inner: readonly number[]) => [0, 1, 2].every(k => at(outer, k) <= at(inner, k) + 2 * SAME_PART_MM && at(outer, k + 3) >= at(inner, k + 3) - 2 * SAME_PART_MM);
+const boxAround = (outer: readonly number[], inner: readonly number[]) => {
+  const slack = 2 * SAME_PART_MM + 0.01 * Math.max(...[0, 1, 2].map(k => at(inner, k + 3) - at(inner, k)));
+  return [0, 1, 2].every(k => at(outer, k) <= at(inner, k) + slack && at(outer, k + 3) >= at(inner, k + 3) - slack);
+};
 const boxCentre = (box: readonly number[]) => [(at(box, 0) + at(box, 3)) / 2, (at(box, 1) + at(box, 4)) / 2, (at(box, 2) + at(box, 5)) / 2];
 const pushMap = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
   const list = map.get(key);
