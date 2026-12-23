@@ -175,5 +175,5 @@ test('whether two instances are copies is read from each build, also where the s
   const one = at(model.samples, 0), given = at(model.samples, 1), fit = must(given.nodes.get('fit'), 'fit');
   const aside = { ...fit, instances: fit.instances.map((inst, i) => i ? { ...inst, arrivals: inst.arrivals.map(a => ({ ...a, dir: [1, 0, 0] as Vec3 })) } : inst) }, two = { ...given, nodes: new Map(given.nodes).set('fit', aside) };
   assert.equal(one.nodes.get('close'), two.nodes.get('close'), 'the caps go on by one and the same step');
-  assert.deepEqual([one, two, one].map(sm => copiesOf(model, sm).classes.get('close')?.length), [1, 2, 1]);
+  assert.deepEqual([one, two, one].map(sm => copiesOf(model, sm).get('close')?.classes.length), [1, 2, 1]);
 });

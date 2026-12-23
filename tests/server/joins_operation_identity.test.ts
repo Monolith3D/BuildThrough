@@ -198,7 +198,7 @@ test('a part turned that the join neither moves nor shows leaves its proof stand
   assert.equal(finding.proofIdentity, proof);
   // A part the join shows at its end is turned: its support reads that.
   const shown = must([...got(f.sm.states, must(f.model.steps.find(st => st.join === 'fit'), 'fit step').key).finish][0], 'a shown part');
-  f.sm.rotationsAfter?.set('fit', new Map([...(f.sm.rotationsAfter.get('fit') ?? []), [shown, { ...turned, part: shown }]]));
+  f.sm.rotationsAfter = new Map(f.sm.rotationsAfter).set('fit', new Map([...(f.sm.rotationsAfter?.get('fit') ?? []), [shown, { ...turned, part: shown }]]));
   assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
 });
 
@@ -223,7 +223,7 @@ test('the bench plane reads the turn of every part of the join at its end, shown
   // Out of sight in every step of the join (a copied arrival shown only by a continuation).
   for (const st of f.model.steps.filter(s => s.join === 'fit')) { const state = got(f.sm.states, st.key); state.start = new Set([...state.start].filter(p => p !== member)); state.finish = new Set([...state.finish].filter(p => p !== member)); }
   const proof = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
-  f.sm.rotationsAfter?.set('fit', new Map([...(f.sm.rotationsAfter.get('fit') ?? []), [member, { ...turned, part: member }]]));
+  f.sm.rotationsAfter = new Map(f.sm.rotationsAfter).set('fit', new Map([...(f.sm.rotationsAfter?.get('fit') ?? []), [member, { ...turned, part: member }]]));
   assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
 });
 
@@ -302,7 +302,7 @@ test('merkle physicalIdentity tracks earlier movers, ground faces, solids and pa
   earlierOp.join = 'frame';
   earlierOp.key = 'earlier-frame';
   earlierOp.movers = [at(f.op.present, 0)];
-  f.sm.operations.set('frame', [earlierOp]);
+  f.sm.operations = new Map(f.sm.operations).set('frame', [earlierOp]);
   const withEarlier = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
   assert.notEqual(withEarlier, base, 'an earlier op moving a present part invalidates physicalIdentity');
   at(earlierOp.phases, 0).from.offset[0] += 5;
@@ -311,7 +311,7 @@ test('merkle physicalIdentity tracks earlier movers, ground faces, solids and pa
   unrelatedOp.join = 'frame';
   unrelatedOp.key = 'unrelated';
   unrelatedOp.movers = ['occ_unrelated_part'];
-  f.sm.operations.set('frame', [unrelatedOp]);
+  f.sm.operations = new Map(f.sm.operations).set('frame', [unrelatedOp]);
   assert.equal(physicalIdentity(f.model, f.sm, 'fit', f.catalog), base, 'an earlier op moving an unrelated part leaves physicalIdentity unchanged');
 });
 

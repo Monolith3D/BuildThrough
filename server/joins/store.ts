@@ -102,7 +102,7 @@ export const graphText = (value: unknown): string => JSON.stringify(value, null,
 export const readGraph = (dataset: string, root = BUILDER_ROOT): Graph => readStored(dataset, root).graph;
 
 export function readGraphState(dataset: string, root = BUILDER_ROOT): { graph: Graph; sha256: string | null; missingStore: boolean; splitBrain: boolean; artifacts: string[]; warning?: string } {
-  const stored = readStored(dataset, root);
+  const stored = latestStored(dataset, root);
   if (!stored.missingStore) return { graph: stored.graph, sha256: stored.sha256, missingStore: false, splitBrain: false, artifacts: [] };
   const paths = storePaths(dataset, root);
   const artifacts = [paths.sequence, paths.report, path.join(paths.dir, 'authority.json')].filter(f => fs.existsSync(f));
@@ -143,6 +143,17 @@ function readStored(dataset: string, root: string, locked = false): Stored {
   const format = String((stored.graph as { format?: unknown }).format);
   if (stored.graph.dataset === dataset && format === GRAPH_FORMAT_V1) refuseV1(paths.graph, dataset);
   if (stored.graph.dataset !== dataset || format !== GRAPH_FORMAT) throw new Error(`${paths.graph} is not a ${GRAPH_FORMAT} document of ${dataset}`);
+  return stored;
+}
+
+const latest = new Map<string, { stamp: string; text: string; stored: Stored }>();
+function latestStored(dataset: string, root: string): Stored {
+  const paths = storePaths(dataset, root), stamp = [paths.graph, paths.notes, paths.renumber].map(fileStamp).join(), was = latest.get(paths.graph);
+  if (was?.stamp === stamp) return was.stored;
+  const read = readStored(dataset, root);
+  if (read.missingStore) return read;
+  const text = JSON.stringify(read.graph), stored = was?.text === text ? { ...read, graph: was.stored.graph } : read;
+  latest.set(paths.graph, { stamp: [paths.graph, paths.notes, paths.renumber].map(fileStamp).join() === stamp ? stamp : '', text, stored });
   return stored;
 }
 
@@ -599,7 +610,8 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
       fs.rmSync(paths.renumber, { force: true });
       throw error;
     }
-    return renumbered ? Object.assign(next, { renumbered }) : next;
+    latest.set(paths.graph, { stamp: '', text: JSON.stringify(next), stored: { graph: next, split, write, notes: null, sha256: sha256(storedText) } });
+    return renumbered ? { ...next, renumbered } : next;
   });
 }
 

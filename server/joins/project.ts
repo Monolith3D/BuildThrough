@@ -111,8 +111,9 @@ export interface Sample {
 export const sameSample = (a: Sample, b: Sample): boolean => a === b || (a.key === b.key && (a.params === b.params
   || (Object.keys(a.params).length === Object.keys(b.params).length && Object.entries(a.params).every(([k, v]) => k in b.params && String(b.params[k]) === String(v)))));
 export const modelsAt = <T extends { sample: Sample }>(models: readonly T[], samples: Iterable<Sample>): T[] => {
-  const asked = [...samples];
-  return models.filter(m => asked.some(s => sameSample(s, m.sample)));
+  const asked = new Set(samples), byKey = new Map<string, Sample[]>();
+  for (const sample of asked) pushTo(byKey, sample.key, sample);
+  return models.filter(({ sample }) => asked.has(sample) || byKey.get(sample.key)?.some(s => sameSample(s, sample)));
 };
 
 interface FamilyReference {

@@ -7,6 +7,7 @@ import { covered, guideSamples, type Project } from './project.ts';
 import { buildMechanics, closeNames, finishModel, type GraphModel, type MechanicsModel, resolveSelector, selectorText } from './resolve.ts';
 import type { AuthoringScope } from './scope.ts';
 import { resolveMechanics } from './vars.ts';
+import { memoWeak } from './util.ts';
 import { presentationProblems } from './views.ts';
 
 export const graphProblems = (model: GraphModel): Problem[] => overBuilds([...model.problems, ...model.samples.flatMap(sm => sm.problems)]);
@@ -58,8 +59,11 @@ export interface Checked {
   raw: Problem[];
   kept: { invariants?: ReturnType<typeof modelInvariants> }
 }
-let lastChecked: { dataset: string; content: string; directional: string; text: string; base: MechanicsModel; own: Problem[]; kept: Checked['kept']; graph: Graph; checked: Checked } | null = null;
-const mechanicalKey = (graph: Graph): string => JSON.stringify([physicalOf(resolveMechanics(graph).graph), graph.presentation?.chapterOrder ?? null, Object.entries(graph.presentation?.steps ?? {}).flatMap(([id, s]) => s.continues ? [[id, s.continues]] : [])]);
+const STATES_KEPT = 2;
+interface KnownState { dataset: string; content: string; directional: string; text: string; base: MechanicsModel; own: Problem[]; kept: Checked['kept']; graph: Graph; checked: Checked }
+let known: KnownState[] = [];
+const mechanicalKeys = new WeakMap<Graph, string>();
+const mechanicalKey = (graph: Graph): string => memoWeak(mechanicalKeys, graph, () => JSON.stringify([physicalOf(resolveMechanics(graph).graph), graph.presentation?.chapterOrder ?? null, Object.entries(graph.presentation?.steps ?? {}).flatMap(([id, s]) => s.continues || s.labels ? [[id, s.continues, s.labels]] : [])]));
 function finishChecked(base: MechanicsModel, own: Problem[], kept: Checked['kept'], graph: Graph): Checked {
   const model = finishModel(base, graph);
   const cameraProblems = [...presentationProblems(model.graph, groundFacesOf(model)), ...unreasoned(model.graph)];
@@ -70,23 +74,21 @@ function finishChecked(base: MechanicsModel, own: Problem[], kept: Checked['kept
 const cloneChecked = (checked: Checked): Checked => ({ ...checked, problems: [...checked.problems], errors: [...checked.errors], warnings: [...checked.warnings], raw: [...checked.raw] });
 
 export function cachedCheckedOf(project: Project, graph: Graph, text = mechanicalKey(graph)): Checked | null {
-  if (!lastChecked || lastChecked.dataset !== project.dataset || lastChecked.content !== project.contentHash || lastChecked.directional !== (project.directionalHash ?? '') || lastChecked.text !== text) return null;
-  if (lastChecked.graph !== graph) {
-    lastChecked.graph = graph;
-    lastChecked.checked = finishChecked(lastChecked.base, lastChecked.own, lastChecked.kept, graph);
-  }
-  return cloneChecked(lastChecked.checked);
+  const state = known.find(one => one.dataset === project.dataset && one.content === project.contentHash && one.directional === (project.directionalHash ?? '') && one.text === text);
+  if (!state) return null;
+  if (state.graph !== graph) Object.assign(state, { graph, checked: finishChecked(state.base, state.own, state.kept, graph) });
+  known = [state, ...known.filter(one => one !== state)];
+  return cloneChecked(state.checked);
 }
 export function checkGraph(project: Project, graph: Graph): Checked {
   const text = mechanicalKey(graph), hit = cachedCheckedOf(project, graph, text);
   if (hit) return hit;
-  lastChecked = null;
   checkCounters.fresh++;
   const base = sharingParts(() => buildMechanics(project, graph), occTable(project));
   const own = [...unknownParts(project, graph), ...omittedInUse(base.model)];
   const kept: Checked['kept'] = {};
   const checked = finishChecked(base, own, kept, graph);
-  lastChecked = { dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, checked };
+  known = [{ dataset: project.dataset, content: project.contentHash, directional: project.directionalHash ?? '', text, base, own, kept, graph, checked }, ...known.filter(one => one.dataset === project.dataset && one.content === project.contentHash)].slice(0, STATES_KEPT);
   return cloneChecked(checked);
 }
 export const checkCounters = { fresh: 0 };

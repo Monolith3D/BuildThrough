@@ -21,7 +21,7 @@ import { type Params, type Project, type Sample, BUILDER_ROOT, Unevaluated, cove
 import { backgroundProofEnabled, proofIdle, proofQueue, runProof, scheduleProof } from './proof.ts';
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
 import { differences, instanceKey, windowKey } from './repeat.ts';
-import { type GraphModel, type SampleModel, closeNames, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, suppliedFormOf } from './resolve.ts';
+import { type GraphModel, type SampleModel, closeNames, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
 import { type AuthoringScope, computeSpatialScope, diffBaselineSamples, parseScope, readScopeBaseline } from './scope.ts';
 import { occtPython } from './solidcraft.ts';
 import { StaleRevision, commitGraph, graphAt, preserveIntent, projectRevisionFloor, readGraph, readGraphState, seedRevisionMark, storedGraphSha } from './store.ts';
@@ -787,8 +787,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const supplied = (j: Join): string[] => suppliedFormOf(project, applied.graph, j);
   const tr = clock();
   const standingForward = forwardIdentities(graph);
-  const standingMembers = before ? forwardMemberIdentities(before.model) : [];
-  const migrating = standingForward.length > 0 || standingMembers.length > 0;
+  const migrating = standingForward.length > 0 || (!!before && startsLoose(before.model)), modelBefore = before?.model;
   const collected = findingCollector();
   const forwardJoins = newForwardProblems(standingForward, forwardIdentities(applied.graph), () => reverseAuthoringProblems(applied.graph, supplied), migrating);
   collected.add('forward', forwardJoins);
@@ -821,7 +820,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   }
   else {
     const tl = clock();
-    collected.add('forward', newForwardProblems(standingMembers, forwardMemberIdentities(checked.model), () => [...reverseAuthoringProblems(applied.graph, supplied), ...looseInstanceProblems(checked.model)], migrating).filter(p => !forwardJoins.some(f => f.join === p.join)));
+    collected.add('forward', newForwardProblems(modelBefore ? forwardMemberIdentities(modelBefore, checked.model) : [], forwardMemberIdentities(checked.model, modelBefore), () => [...reverseAuthoringProblems(applied.graph, supplied), ...looseInstanceProblems(checked.model)], migrating).filter(p => !forwardJoins.some(f => f.join === p.join)));
     timings['reverse'] += ms(tl);
     collected.add('graph', checked.raw.filter(p => !standing.has(problemKey(p))));
     addViolations(freshViolationsOf(invariantsAt(checked, applied.graph)).filter(x => x.invariant !== 5));
