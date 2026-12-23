@@ -11,7 +11,7 @@ globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Lo
 
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { pages } = await import('./state-guide.js');
-const { isTrackerCartKey, landingParts, namedParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFold, trackerIntroductions, trackerLegendCopies, trackerLegendRows, trackerOutermostOwners, trackerParts, trackerRowsSame, trackerTintAfter } = await import('./stage-tracker.js');
+const { isTrackerCartKey, landingParts, namedParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFittedOwners, trackerFold, trackerIntroductions, trackerLegendCopies, trackerLegendRows, trackerParts, trackerRowsSame, trackerTintAfter } = await import('./stage-tracker.js');
 
 // A stage shaped like Installing the mounts: T-nuts first, then the mount bodies, then the screws
 // that hold them, then more of the same T-nuts and screws on the other side.
@@ -130,13 +130,14 @@ test('a row standing for a different cart under the same label is a different ro
   assert.equal(trackerRowsSame(row('cart|a', 'cart|b'), row('cart|b')), false);
 });
 
-test('a part is named by the outermost unit holding it', () => {
-  const door = { id: 'door', parts: ['straight|a', 'hinge|body', 'hinge|pin'], inside: null }, hinge = { id: 'hinge', parts: ['hinge|body', 'hinge|pin'], inside: 'door' };
-  for (const units of [[door, hinge], [hinge, door]]) assert.deepEqual([...trackerOutermostOwners(units)].sort(), [['hinge|body', 'door'], ['hinge|pin', 'door'], ['straight|a', 'door']]);
-  assert.equal(trackerOutermostOwners([door, { ...hinge, parts: ['hinge|b'], inside: null }]).get('hinge|b'), 'hinge', 'a unit not yet installed keeps its own name');
-  // Outermost by nesting, not size: a frame with no parts of its own holds the child nested in it.
-  const child = { id: 'child', parts: ['body'], inside: 'frame' }, frame = { id: 'frame', parts: ['body'], inside: null };
-  for (const units of [[child, frame], [frame, child]]) assert.deepEqual([...trackerOutermostOwners(units)], [['body', 'frame']]);
+test('a part is listed under the outermost assembly that was fitted, and as itself while its assembly is built', () => {
+  const cart = (id: string, parts: string[], inside: string | null, unit = true) => ({ id, unit, parts, inside }), sorted = (...carts: ReturnType<typeof cart>[]) => [carts, [...carts].reverse()].map(own => [...trackerFittedOwners(own)].sort());
+  const hinge = ['hinge|body', 'hinge|pin'], door = ['straight|a', ...hinge], frame = [...door, 'rail'], rows = (id: string, parts: string[]) => parts.map(part => [part, id]).sort();
+  const both = (...carts: ReturnType<typeof cart>[]) => { const [one, other] = sorted(...carts); assert.deepEqual(one, other, 'in whichever order they come'); return one; };
+  assert.deepEqual(both(cart('door', ['straight|a'], null), cart('hinge', hinge, null)), [], 'nothing is fitted yet');
+  assert.deepEqual(both(cart('door', door, null), cart('hinge', hinge, 'door')), rows('hinge', hinge));
+  assert.deepEqual(both(cart('frame', frame, null), cart('door', door, 'frame'), cart('hinge', hinge, 'door')), rows('door', door));
+  assert.deepEqual(both(cart('frame', frame, null), cart('door', door, 'frame'), cart('loose', [...hinge, 'nut'], 'door', false), cart('hinge', hinge, 'loose')), rows('door', door), 'an assembly without a name is no row, and what it holds is still inside the next one');
 });
 
 test('a unit put together before a step that comes into sight whole is that unit, not its pieces', () => {

@@ -334,7 +334,7 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
     }
     case 'set-presentation': {
       const value = op['presentation'];
-      if (!isRecord(value) || Object.keys(value).some(k => !['title', 'home', 'chapters', 'chapterOrder', 'openUnits', 'steps'].includes(k))) refuse('BAD_SHAPE', 'set-presentation needs presentation: {title?, home?, chapters?, chapterOrder?: [chapter names], openUnits?: true, steps?: {join: {spacing?, layout?}}} (null removes one). A step\'s own presentation has its own operation: set-text for its titles, set-camera for its camera, set-teaching for its batches');
+      if (!isRecord(value) || Object.keys(value).some(k => !['title', 'home', 'chapters', 'chapterOrder', 'steps'].includes(k))) refuse('BAD_SHAPE', 'set-presentation needs presentation: {title?, home?, chapters?, chapterOrder?: [chapter names], steps?: {join: {spacing?, layout?}}} (null removes one). A step\'s own presentation has its own operation: set-text for its titles, set-camera for its camera, set-teaching for its batches');
       const { steps, ...guide } = value, stepped: string[] = [];
       let graph2: Graph = next;
       const presentation = withProblems(problems => {
@@ -377,7 +377,7 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
       });
       graph2 = { ...graph2, presentation };
       preserve(graph2);
-      return { graph: graph2, touched: [], presentation: [...['title', 'home', 'chapters', 'chapterOrder', 'openUnits'].filter(k => k in guide), ...stepped] };
+      return { graph: graph2, touched: [], presentation: [...['title', 'home', 'chapters', 'chapterOrder'].filter(k => k in guide), ...stepped] };
     }
     case 'set-position': {
       const name = String(op['name'] ?? '');

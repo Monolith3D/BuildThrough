@@ -68,7 +68,7 @@ export interface GuidePage {
   cover?: { view?: PageView; focus?: number };
 }
 export interface GuideStage { id: string; label: string; phase?: string; graph?: true }
-export interface GuideCart { id: string; name?: string; unit?: true; open?: true; at: [page: number, of: number, inside: string | null][] }
+export interface GuideCart { id: string; name?: string; unit?: true; at: [page: number, of: number, inside: string | null][] }
 export interface GuideCopy {
   id: string;
   of: number;
@@ -125,7 +125,7 @@ export interface GuideBuild {
 }
 export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
-export interface BuildCart { id: string; name: string; unit: boolean; open: boolean; parts: readonly string[]; inside: string | null }
+export interface BuildCart { id: string; name: string; unit: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
 
 const ZERO: Vec = Object.freeze([0, 0, 0]) as unknown as Vec;
@@ -272,9 +272,9 @@ export class BuildGuide {
     return found ? found as Vec : plus(about.at, by);
   }
   carts(page: BuildPage | null): BuildCart[] {
-    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, carts = this.guide.carts.flatMap(({ id, name, unit, open, at }) => {
+    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, carts = this.guide.carts.flatMap(({ id, name, unit, at }) => {
       const now = at.filter(([from]) => from <= upTo).at(-1), parts = now ? this.parts(now[1]) : [];
-      return now && parts.length ? [{ id, name: name ?? id, unit: unit === true, open: open === true, parts, inside: now[2] }] : [];
+      return now && parts.length ? [{ id, name: name ?? id, unit: unit === true, parts, inside: now[2] }] : [];
     }), here = new Set(carts.map(({ id }) => id));
     return carts.map(cart => cart.inside !== null && !here.has(cart.inside) ? { ...cart, inside: null } : cart);
   }

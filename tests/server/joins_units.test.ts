@@ -41,6 +41,19 @@ test('a unit installed whole is listed inside the unit it joins', () => {
   assert.deepEqual(cartsOn(guide, 'js_fit'), [['Hinge C', ['hinge', 'pin'], 'Left door'], ['Left door', ['hinge', 'pin', 'straight', 'vhb'], null]]);
 });
 
+test('a unit fitted into one without a name is inside that one, which has no name and is no row', () => {
+  const guide = played(modelOf(design(doorParts), [unit('hinge', 'hinge', 'pin', { name: 'Hinge C' }), unit('door', 'straight', 'vhb'), { id: 'fit', chapter: 'Build', base: { result: 'door' }, inputs: [{ result: 'hinge', how: place('+z', 30) }] }]));
+  const on = (id: string) => guide.carts(pageOf(guide, id)).map(({ unit: named, parts, inside }) => [named, bare(parts), inside]), door = guide.guide.carts.find(cart => !cart.unit);
+  assert.deepEqual(on('js_door'), [[true, ['hinge', 'pin'], null], [false, ['straight', 'vhb'], null]]);
+  assert.deepEqual(on('js_fit'), [[true, ['hinge', 'pin'], door?.id], [false, ['hinge', 'pin', 'straight', 'vhb'], null]]);
+  assert.equal(door?.name, undefined);
+});
+
+test('looking at the parts first leaves the units built from them their names', () => {
+  const guide = played(modelOf(design(doorParts), [{ id: 'look', verb: 'inspect', chapter: 'Build', parts: [{ occ: doorParts.map(({ id }) => id) }] }, unit('hinge', 'hinge', 'pin', { name: 'Hinge C' }), unit('door', 'straight', 'vhb', { name: 'Left door' })]));
+  assert.deepEqual(guide.guide.carts.map(cart => cart.name).sort(), ['Hinge C', 'Left door']);
+});
+
 test('a unit without a name is no cart, and names that differ by a sign stay two', () => {
   const guide = played(modelOf(design(doorParts), [{ id: 'fixture', verb: 'given', chapter: 'Build', parts: [{ occ: ['straight'] }] }, unit('pinned', 'hinge', 'pin'),
     { id: 'frame', name: 'Frame', chapter: 'Build', base: { result: 'fixture' }, inputs: [{ result: 'pinned', how: place('+z', 30) }] }, { id: 'host', name: 'Host', chapter: 'Build', base: { part: { occ: ['vhb'] } }, inputs: [{ result: 'frame', how: place('+z', 30) }] }]));

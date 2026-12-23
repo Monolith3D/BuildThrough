@@ -385,7 +385,7 @@ class Compiler {
 
   private nameCopies(carts: readonly GuideCart[]): void {
     const { book } = this, named = (list: number | undefined): string => JSON.stringify([...new Set(readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; }))].sort());
-    const units = carts.map(({ name, at }) => ({ name, parts: named(at[0]?.[1]) }));
+    const units = carts.flatMap(({ name, at }) => name ? [{ name, parts: named(at[0]?.[1]) }] : []);
     for (const { copy } of this.copies) if (copy.standsFor !== undefined) {
       const parts = named(copy.standsFor), names = new Set(units.flatMap(unit => unit.parts === parts ? [unit.name] : []));
       if (names.size === 1) copy.title = [...names][0] as string;
@@ -411,7 +411,9 @@ class Compiler {
       });
       for (const unit of touched) into(carts, unit, () => []).push([at, this.book.fold(now.map(own => own.get(unit)?.freeze())), inside.get(unit) ?? null]);
     }
-    return [...carts].flatMap(([unit, at]) => labels.has(unit) && at.some(([, of]) => this.book.lists[of]?.length) ? [{ id: unitCartId(unit), name: labels.get(unit) as string, unit: true as const, ...(model.graph.presentation?.openUnits ? { open: true as const } : {}), at: at.filter(([, of, parent], i) => i === 0 || of !== at[i - 1]?.[1] || parent !== at[i - 1]?.[2]).map(([page, of, parent]) => [page, of, parent && labels.has(parent) ? unitCartId(parent) : null] as GuideCart['at'][number]) }] : []);
+    const kept = new Set([...carts].flatMap(([unit, at]) => labels.has(unit) && at.some(([, of]) => this.book.lists[of]?.length) ? [unit] : []));
+    for (const unit of kept) for (const [, , parent] of carts.get(unit) ?? []) if (parent) kept.add(parent);
+    return [...carts].flatMap(([unit, at]) => kept.has(unit) ? [{ id: unitCartId(unit), ...(labels.has(unit) ? { name: labels.get(unit) as string, unit: true as const } : {}), at: at.filter(([, of, parent], i) => i === 0 || of !== at[i - 1]?.[1] || parent !== at[i - 1]?.[2]).map(([page, of, parent]) => [page, of, parent && unitCartId(parent)] as GuideCart['at'][number]) }] : []);
   }
 
   private atoms(): Guide['atoms'] {
