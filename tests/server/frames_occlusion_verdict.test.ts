@@ -1,171 +1,94 @@
+// Whether the parts that matter on a page can be seen, as rays from the camera to their surfaces tell, and what hides them.
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
-import {CameraAnalyzer, CameraFrame, FOV_DEGREES, FIT_MARGIN, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, OCC_PREFIX, classifyMetric, rayForFrame} from '../../server/frames/check_camera_frames.ts';
+import { test } from 'node:test';
+import * as camera from '../../server/frames/check_camera_frames.ts';
 import { numberValueOf as num } from '../../server/json_value.ts';
-import type {Triangle} from '../../server/frames/check_camera_frames.ts';
 
-const view = new CameraFrame({target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1], aspect: REFERENCE_FRAME_ASPECT, fovDegrees: FOV_DEGREES, tanVertical: REFERENCE_TAN_HALF_V, tanHorizontal: REFERENCE_TAN_HALF_H, distance: 200, zoom: 1, margin: FIT_MARGIN});
-type Rect = [number, number, number, number];
 type Point = [number, number, number];
-const point = (x: number, y: number, z: number): Point => {
-  const [eye, direction] = rayForFrame(view, x, y), t = (z - eye[2]) / direction[2];
-  return [eye[0] + t * direction[0], eye[1] + t * direction[1], z];
-};
-const quad = ([x0, y0, x1, y1]: Rect, z = 0): Triangle[] => {
-  const a = point(x0, y0, z), b = point(x1, y0, z), c = point(x1, y1, z), d = point(x0, y1, z);
+type Rect = [number, number, number, number];
+const view = new camera.CameraFrame({ target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1], aspect: camera.REFERENCE_FRAME_ASPECT, fovDegrees: camera.FOV_DEGREES, tanVertical: camera.REFERENCE_TAN_HALF_V, tanHorizontal: camera.REFERENCE_TAN_HALF_H, distance: 200, zoom: 1, margin: camera.FIT_MARGIN });
+/** A flat sheet that fills these parts of the picture, this near to the camera. */
+function sheet([x0, y0, x1, y1]: Rect, z = 0): camera.Triangle[] {
+  const at = (x: number, y: number): Point => { const [eye, way] = camera.rayForFrame(view, x, y), t = (z - eye[2]) / way[2]; return [eye[0] + t * way[0], eye[1] + t * way[1], z]; };
+  const [a, b, c, d] = [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
   return [[a, b, c], [a, c, d]];
-};
-const frame = (): Triangle[] => [[0, 0, 1, .05], [0, .95, 1, 1], [0, .05, .05, .95], [.95, .05, 1, .95]].flatMap(r => quad(r as Rect, 10));
-
-function scene(blocked: boolean, missing = false, solid = false, duplicate = false) {
-  const analyzer = Object.create(CameraAnalyzer.prototype) as CameraAnalyzer;
-  const rectangles = new Map<string, Rect>(solid ? [['a', [.1, .1, .9, .9]]] : [['a', [.1, .1, .14, .14]], ['b', [.86, .86, .9, .9]]]);
-  if (duplicate) {
-    rectangles.set('b', [.1, .1, .14, .14]);
-    rectangles.set('c', [.86, .86, .9, .9]);
-  }
-  const members = new Set(rectangles.keys()), reads = new Map<string, number>();
-  const meshes = new Map([...rectangles].map(([id, rect]) => [id, missing ? [] : quad(rect)]));
-  meshes.set('wall', blocked ? quad([0, 0, 1, 1], 10) : frame());
-  let boundsReads = 0;
-  const offRay = Array.from({length: 4}, () => quad([1.1, 1.1, 1.2, 1.2], 10)).flat();
-  for (const p of new Set(offRay.flat())) for (const a of [0, 1, 2] as const) { const value = p[a]; Object.defineProperty(p, a, {get() { boundsReads++; return value; }}); }
-  meshes.set('off-ray', offRay);
-  analyzer.parts = new Map([...meshes.keys()].map(id => [id, {}]));
-  Object.assign(analyzer, {boundsCache: new Map(), displayTriangles: (id: string): Triangle[] => { reads.set(id, (reads.get(id) ?? 0) + 1); return meshes.get(id) ?? []; }});
-  const records = [...rectangles].map(([id, rect]) => ({occurrence: OCC_PREFIX + id, clippedScreenBox: rect, depth: 200}));
-  records.push({occurrence: OCC_PREFIX + 'wall', clippedScreenBox: [0, 0, 1, 1], depth: 190}, {occurrence: OCC_PREFIX + 'off-ray', clippedScreenBox: [0, 0, 1, 1], depth: 190});
-  const measure = () => analyzer.occlusion(members, {clippedScreenBox: [.1, .1, .9, .9], depth: 200}, records, [], view);
-  return {result: measure(), reads, boundsReads: () => { measure(); return boundsReads; }, coordinates: offRay.length * 9};
 }
-
-test('a sparse unit the first grid misses is read by a finer grid', () => {
-  const {result} = scene(false);
-  assert.equal(result.occlusionTested, true);
-  assert.equal(result.meshConfirmed, false);
-  assert.equal(num(result.meshOcclusionFraction), 0);
-});
-
-test('the same sparse unit behind a real wall is confirmed occluded', () => {
-  const {result} = scene(true);
-  assert.equal(result.occlusionTested, true);
-  assert.equal(result.meshConfirmed, true);
-  assert.equal(num(result.meshOcclusionFraction), 1);
-});
-
-test('a missing target mesh still has no occlusion verdict', () => {
-  const {result} = scene(false, true);
-  assert.equal(result.occlusionTested, false);
-  assert.equal(result.meshOcclusionFraction, null);
-});
-
-test('a solid unit is measured on the first grid, its triangles read once', () => {
-  const {result, reads, boundsReads, coordinates} = scene(false, false, true);
-  assert.equal(result.occlusionTested, true);
-  assert.equal(result.validRaySamples, 25);
-  assert.equal(reads.get('a'), 1);
-  assert.ok((reads.get('wall') ?? Infinity) <= 2, 'one bounds pass and one tree cover all rays through the blocker');
-  assert.ok(boundsReads() <= 2 * coordinates, 'an off-ray blocker needs only a bounds pass, not a tree');
-});
-
-test('overlapping member boxes do not count the same rays twice', () => {
-  const {result} = scene(false, false, false, true);
-  assert.equal(result.occlusionTested, true);
-  assert.equal(result.validRaySamples, scene(false).result.validRaySamples);
-});
-
-function thinScene(blocked: boolean, missing = false, clipped = false) {
-  const analyzer = Object.create(CameraAnalyzer.prototype) as CameraAnalyzer;
-  const ring = [[.1,.1,.9,.104],[.1,.896,.9,.9],[.1,.104,.104,.896],[.896,.104,.9,.896]];
-  const meshes = new Map<string, Triangle[]>([
-    ['loop', missing ? [] : ring.flatMap(r => quad(r as Rect, clipped ? 201 : 0))],
-    ['wall', blocked ? quad([0,0,1,1],10) : frame()],
-  ]);
-  analyzer.parts = new Map([...meshes.keys()].map(id => [id, {}]));
-  Object.assign(analyzer, {boundsCache: new Map(), displayTriangles: (id: string): Triangle[] => meshes.get(id) ?? []});
-  return analyzer.occlusion(new Set(['loop']), {clippedScreenBox:[.1,.1,.9,.9],depth:200}, [
-    {occurrence:OCC_PREFIX+'loop',clippedScreenBox:[.1,.1,.9,.9],depth:200},
-    {occurrence:OCC_PREFIX+'wall',clippedScreenBox:[0,0,1,1],depth:190, name:'wall'},
-  ], [], view);
+interface Part { mesh: camera.Triangle[]; box: Rect | [Point, Point]; depth?: number }
+const flat = (box: Rect, z = 0): Part => ({ mesh: sheet(box, z), box, depth: 200 - z });
+function solid(lo: Point, hi: Point, mesh?: camera.Triangle[]): Part {
+  const c = camera.bboxCorners([lo, hi]), quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]].map(side => side.map(i => c[i] as Point));
+  return { box: [lo, hi], mesh: mesh ?? quads.flatMap(([a, b, d, e]) => [[a, b, d], [a, d, e]] as camera.Triangle[]) };
 }
+/** What is said about the parts named in `asks`, and how often each surface was read. The report knows the box of every part, the rays its surface. */
+function look(parts: Record<string, Part>, asks: string[], reads: Record<string, number> = {}) {
+  const rows = Object.entries(parts).map(([name, { box, depth }]): Record<string, unknown> => {
+    const own = { occurrence: camera.OCC_PREFIX + name, name };
+    if (box.length === 4) return { ...own, clippedScreenBox: box, screenBox: box, depth };
+    const cornersNormalized = camera.projectPoints(camera.bboxCorners(box), view);
+    return { ...own, cornersNormalized, ...camera.projectedMetrics(cornersNormalized) };
+  });
+  const analyzer = Object.create(camera.CameraAnalyzer.prototype) as camera.CameraAnalyzer;
+  Object.assign(analyzer, { parts: new Map(Object.keys(parts).map(name => [name, {}])), boundsCache: new Map(), displayTriangles: (name: string) => { reads[name] = (reads[name] ?? 0) + 1; return parts[name]?.mesh ?? []; } });
+  const metric = camera.aggregateMetrics(rows.filter(({ name }) => asks.includes(String(name)))), said = analyzer.occlusion(new Set(asks), metric, rows, [], view);
+  return { ...said, hidden: said.meshOcclusionFraction === null ? null : num(said.meshOcclusionFraction), cover: said.boxCoverageFraction === null ? null : num(said.boxCoverageFraction), depths: Object.fromEntries(rows.map(({ name, depth }) => [String(name), num(depth)])) as Record<string, number>,
+    by: (said.hiddenBy ?? []).map(({ occurrence, name, rays }): [string, number] => { assert.equal(occurrence, camera.OCC_PREFIX + name); return [name, rays]; }),
+    kinds: camera.classifyMetric({ ...metric, occlusion: said }, 0).map(([kind]) => kind).filter(kind => kind.startsWith('mover-occlu')) };
+}
+const brief = ({ occlusionTested, meshConfirmed, hidden, kinds }: Pick<ReturnType<typeof look>, 'occlusionTested' | 'meshConfirmed' | 'hidden' | 'kinds'>) => [occlusionTested, meshConfirmed, hidden, kinds], CLEAR = [true, false, 0, []], HIDDEN = [true, true, 1, ['mover-occluded']];
 
-test('a connected thin loop the grids miss is read by rays over its triangles', () => {
-  const answer = thinScene(false);
-  assert.equal(answer.occlusionTested, true);
-  assert.equal(answer.meshConfirmed, false);
-  assert.equal(num(answer.meshOcclusionFraction), 0);
-});
+const WALL = flat([0, 0, 1, 1], 10), WINDOW: Part = { ...WALL, mesh: ([[0, 0, 1, 0.05], [0, 0.95, 1, 1], [0, 0.05, 0.05, 0.95], [0.95, 0.05, 1, 0.95]] as Rect[]).flatMap(bar => sheet(bar, 10)) };
+const CORNERS = { a: flat([0.1, 0.1, 0.14, 0.14]), b: flat([0.86, 0.86, 0.9, 0.9]) }, ring = (z: number): Part => ({ box: [0.1, 0.1, 0.9, 0.9], depth: 200, mesh: ([[0.1, 0.1, 0.9, 0.104], [0.1, 0.896, 0.9, 0.9], [0.1, 0.104, 0.104, 0.896], [0.896, 0.104, 0.9, 0.896]] as Rect[]).flatMap(side => sheet(side, z)) });
 
-test('a wall in front hides the same thin loop, and the verdict names it', () => {
-  const answer = thinScene(true);
-  assert.equal(answer.occlusionTested, true);
-  assert.equal(answer.meshConfirmed, true);
-  assert.equal(num(answer.meshOcclusionFraction), 1);
-  assert.deepEqual(answer.hiddenBy, [{occurrence: OCC_PREFIX + 'wall', name: 'wall', rays: num(answer.validRaySamples)}]);
-});
-
-test('a missing loop mesh remains unknown', () => {
-  const answer = thinScene(false, true);
-  assert.equal(answer.occlusionTested, false);
-  assert.equal(answer.meshOcclusionFraction, null);
-});
-
-test('triangles behind the camera cannot make an unknown subject clear', () => {
-  const answer = thinScene(false, false, true);
-  assert.equal(answer.occlusionTested, false);
-  assert.equal(answer.meshOcclusionFraction, null);
-});
-
-test('seated screw heads under a chain: the verdict names each part that hides them, nearest the camera first', () => {
-  const analyzer = Object.create(CameraAnalyzer.prototype) as CameraAnalyzer;
-  const meshes = new Map<string, Triangle[]>([
-    ['screw', quad([.4, .4, .6, .6])], ['chain', quad([.35, .35, .65, .65], 5)], ['cover', quad([.38, .38, .5, .62], 10)], ['plate', quad([0, 0, 1, 1], -5)],
-  ]);
-  analyzer.parts = new Map([...meshes.keys()].map(id => [id, {}]));
-  Object.assign(analyzer, {boundsCache: new Map(), displayTriangles: (id: string): Triangle[] => meshes.get(id) ?? []});
-  const row = (id: string, rect: Rect, depth: number) => ({occurrence: OCC_PREFIX + id, name: id, clippedScreenBox: rect, depth});
-  const answer = analyzer.occlusion(new Set(['screw']), {clippedScreenBox: [.4, .4, .6, .6], depth: 200}, [
-    row('screw', [.4, .4, .6, .6], 200), row('chain', [.35, .35, .65, .65], 195), row('cover', [.38, .38, .5, .62], 190), row('plate', [0, 0, 1, 1], 205),
-  ], [], view);
-  assert.equal(answer.meshConfirmed, true);
-  const by = answer.hiddenBy as {name: string; rays: number}[];
-  assert.deepEqual(by.map(b => b.name).sort(), ['chain', 'cover'], 'the plate behind the screw hides nothing');
-  assert.ok(by.every(b => b.rays > 0));
-  assert.deepEqual(by, [...by].sort((a, b) => b.rays - a.rays || (a.name < b.name ? -1 : 1)), 'the part stopping the most rays first');
-  assert.equal(by.reduce((n, b) => n + b.rays, 0), answer.occludedRaySamples);
-  // Two blockers over the whole unit: every ray goes to the one nearer the camera, whichever is nominated first.
-  for (const order of [['chain', 'cover'], ['cover', 'chain']]) {
-    meshes.set('chain', quad([.35, .35, .65, .65], 5)).set('cover', quad([.3, .3, .7, .7], 10)); Object.assign(analyzer, {boundsCache: new Map()});
-    const rows = order.map(id => id === 'chain' ? row('chain', [.35, .35, .65, .65], 195) : row('cover', [.3, .3, .7, .7], 190));
-    const both = analyzer.occlusion(new Set(['screw']), {clippedScreenBox: [.4, .4, .6, .6], depth: 200}, [row('screw', [.4, .4, .6, .6], 200), ...rows], [], view);
-    assert.deepEqual(both.hiddenBy, [{occurrence: OCC_PREFIX + 'cover', name: 'cover', rays: num(both.validRaySamples)}], `nominated ${order.join(', ')}`);
+test('small parts far apart, and a thin ring, are found by finer rays: clear behind a window, hidden behind a wall', () => {
+  for (const [parts, asks] of [[CORNERS, ['a', 'b']], [{ ring: ring(0) }, ['ring']]] as const) {
+    const open = look({ ...parts, wall: WINDOW }, [...asks]), shut = look({ ...parts, wall: WALL }, [...asks]);
+    assert.deepEqual([brief(open), brief(shut), shut.by], [CLEAR, HIDDEN, [['wall', shut.validRaySamples]]]);
   }
+  const twice = look({ ...CORNERS, b: CORNERS.a, c: CORNERS.b, wall: WINDOW }, ['a', 'b', 'c']);
+  assert.deepEqual([brief(twice), twice.validRaySamples], [CLEAR, look({ ...CORNERS, wall: WINDOW }, ['a', 'b']).validRaySamples], 'parts in one place do not count twice');
 });
-
-test('a unit a nearer part covers in part is measured and named', () => {
-  const analyzer = Object.create(CameraAnalyzer.prototype) as CameraAnalyzer;
-  const meshes = new Map<string, Triangle[]>([['unit', quad([.1, .1, .9, .9])], ['panel', quad([.1, .1, .5, .9], 10)]]);
-  analyzer.parts = new Map([...meshes.keys()].map(id => [id, {}]));
-  Object.assign(analyzer, {boundsCache: new Map(), displayTriangles: (id: string): Triangle[] => meshes.get(id) ?? []});
-  const measure = (cover: Rect) => {
-    meshes.set('panel', quad(cover, 10)); Object.assign(analyzer, {boundsCache: new Map()});
-    return analyzer.occlusion(new Set(['unit']), {clippedScreenBox: [.1, .1, .9, .9], depth: 200}, [
-      {occurrence: OCC_PREFIX + 'unit', name: 'unit', clippedScreenBox: [.1, .1, .9, .9], depth: 200}, {occurrence: OCC_PREFIX + 'panel', name: 'panel', clippedScreenBox: cover, depth: 190},
-    ], [], view);
-  };
-  const half = measure([.1, .1, .5, .9]);
-  assert.equal(num(half.boxCoverageFraction), .5);
-  assert.equal(half.occlusionTested, true);
-  assert.equal(half.meshConfirmed, false);
-  const hidden = num(half.meshOcclusionFraction);
-  assert.ok(hidden > .4 && hidden < .7, `half the unit is hidden (${hidden})`);
-  assert.deepEqual(half.hiddenBy, [{occurrence: OCC_PREFIX + 'panel', name: 'panel', rays: num(half.occludedRaySamples)}]);
-  // Confirmed high ray occlusion (>= MESH_OCCLUSION_CONFIRM over sufficient samples) is never discarded
-  // merely because projected AABB box coverage was slightly below 98%.
-  const most = measure([.1, .1, .86, .9]);
-  assert.ok(num(most.boxCoverageFraction) < .98);
-  assert.equal(num(most.meshOcclusionFraction), 1);
-  assert.equal(most.meshConfirmed, true);
-  const findings = classifyMetric({ inFrameFraction: 1, screenAreaFraction: 0.2, centerOffset: { norm: 0 }, occlusion: most }, null);
-  assert.ok(findings.some(([kind]) => kind === 'mover-occluded'), 'confirmed high ray occlusion emits mover-occluded');
+test('without a surface, or behind the camera, nothing is said', () => {
+  for (const parts of [{ ring: { ...ring(0), mesh: [] }, wall: WINDOW }, { ring: ring(201), wall: WINDOW }] as Record<string, Part>[]) assert.deepEqual(brief(look(parts, ['ring'])), [false, false, null, ['mover-occlusion-untested']]);
+  const { boxTested, occlusionTested, hidden, cover } = look({}, []);
+  assert.deepEqual([boxTested, occlusionTested, hidden, cover], [false, false, null, null]);
+});
+test('a plain part is read once, and what no ray passes is only measured', () => {
+  const reads: Record<string, number> = {}, far = Array.from({ length: 4 }, () => sheet([1.1, 1.1, 1.2, 1.2], 10)).flat(), touched = { count: 0 };
+  for (const point of new Set(far.flat())) for (const axis of [0, 1, 2] as const) { const value = point[axis]; Object.defineProperty(point, axis, { get() { touched.count++; return value; } }); }
+  const { validRaySamples, occlusionTested } = look({ part: flat([0.1, 0.1, 0.9, 0.9]), wall: WINDOW, far: { ...WALL, mesh: far } }, ['part'], reads);
+  assert.deepEqual([occlusionTested, validRaySamples, reads.part, Number(reads.wall) <= 2, touched.count <= far.length * 9], [true, 25, 1, true, true]);
+});
+test('what hides a part is named, the one that stops most rays first, and of two in a row the nearer one', () => {
+  const screw = flat([0.4, 0.4, 0.6, 0.6]), parts = { screw, chain: flat([0.35, 0.35, 0.65, 0.65], 5), cover: flat([0.38, 0.38, 0.5, 0.62], 10), plate: flat([0, 0, 1, 1], -5) };
+  const both = look(parts, ['screw']), rays = both.by.map(([, count]) => count);
+  assert.deepEqual([brief(both), both.by.map(([name]) => name).sort(), [...rays].sort((a, b) => b - a), rays.reduce((sum, count) => sum + count, 0)], [HIDDEN, ['chain', 'cover'], rays, both.occludedRaySamples], 'the plate behind it hides nothing');
+  const cover = flat([0.3, 0.3, 0.7, 0.7], 10);
+  for (const order of [{ screw, chain: parts.chain, cover }, { screw, cover, chain: parts.chain }]) { const one = look(order, ['screw']); assert.deepEqual(one.by, [['cover', one.validRaySamples]]); }
+});
+test('a part covered in part is measured, and hidden once nearly all rays are stopped, whatever its box says', () => {
+  const behind = (cover: Rect) => look({ unit: flat([0.1, 0.1, 0.9, 0.9]), panel: flat(cover, 10) }, ['unit']), half = behind([0.1, 0.1, 0.5, 0.9]), most = behind([0.1, 0.1, 0.86, 0.9]);
+  assert.deepEqual([half.cover, half.meshConfirmed, Number(half.hidden) > 0.4 && Number(half.hidden) < 0.7, half.by, half.kinds], [0.5, false, true, [['panel', half.occludedRaySamples]], []]);
+  assert.deepEqual([Number(most.cover) < 0.98, brief(most)], [true, HIDDEN]);
+  const corner = look({ part: solid([-2, -2, 0], [2, 2, 2]), corner: solid([0, 0, 50], [3, 3, 52]) }, ['part']);
+  assert.deepEqual([corner.boxTested, corner.boxSuspect, corner.occlusionTested, corner.meshConfirmed, Number(corner.hidden) > 0 && Number(corner.hidden) < 0.5, corner.by, corner.kinds], [true, false, true, false, true, [['corner', corner.occludedRaySamples]], []]);
+});
+test('a copy inside the part around it is hidden, and its twin beside it is not', () => {
+  const parts = { body: solid([-20, -20, -20], [20, 20, 20]), inside: solid([-2, -2, 5], [2, 2, 15]), beside: solid([-2, 30, 5], [2, 34, 15]) }, inside = look(parts, ['inside']);
+  assert.ok(Number(inside.depths.body) > Number(inside.depths.inside), 'though the body is farther by its middle');
+  assert.deepEqual([brief(inside), look(parts, ['beside']).kinds, look(parts, ['beside']).meshConfirmed], [HIDDEN, [], false]);
+});
+test('a box before a part is only a suspicion: the rays pass an opening, and what is too near to be drawn', () => {
+  const part = solid([-2, -2, 0], [2, 2, 2]), bars = ([[[-20, 15, 50], [20, 20, 52]], [[-20, -20, 50], [20, -15, 52]], [[-20, -15, 50], [-15, 15, 52]], [[15, -15, 50], [20, 15, 52]]] as [Point, Point][]).flatMap(([lo, hi]) => solid(lo, hi).mesh);
+  assert.equal(view.near, camera.NEAR);
+  for (const before of [solid([-20, -20, 50], [20, 20, 52], bars), solid([-20, -20, -20], [20, 20, 199.95])]) { const { boxSuspect, occlusionTested, occludedRaySamples, kinds } = look({ part, before }, ['part']); assert.deepEqual([boxSuspect, occlusionTested, occludedRaySamples, kinds], [true, true, 0, []]); }
+});
+test('a part that reaches behind the camera still hides what is behind it', () => {
+  const at = (x: number, y: number): Point => [x, y, 100 + (8 / 3) * y], sloped = solid([-20, -30, 20], [20, 60, 260], [[at(-20, -30), at(20, -30), at(20, 60)], [at(-20, -30), at(20, 60), at(-20, 60)]]);
+  assert.ok(camera.projectPoints(camera.bboxCorners(sloped.box as [Point, Point]), view).some(([, , depth]) => depth < 0));
+  const { meshConfirmed, kinds } = look({ part: solid([-2, -2, 0], [2, 2, 2]), sloped }, ['part']);
+  assert.deepEqual([meshConfirmed, kinds], [true, ['mover-occluded']]);
+});
+test('a part in the middle that can be seen is no finding, one beside the frame or its middle is', () => {
+  const seen = { boxSuspect: true, occlusionTested: true, meshConfirmed: false, meshOcclusionFraction: 0, validRaySamples: 25 }, kinds = (inFrameFraction: number, norm: number) => camera.classifyMetric({ inFrameFraction, screenAreaFraction: 1, centerOffset: { norm }, occlusion: seen }, 0).map(([kind]) => kind);
+  assert.deepEqual([kinds(1, 0), kinds(0, 0), kinds(1, 1)], [[], ['mover-out-of-frame'], ['mover-center-far-off-frame']]);
 });
