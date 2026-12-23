@@ -19,8 +19,9 @@ import { hiddenParts, type ConfigureHidden } from '../configure-hidden.js';
 import { standsOf, type DatumSpanShift } from '../build-scene.js';
 import { stepAdapterFor } from './adapters/index.js';
 import { RECIPE_LINK, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
-import { sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type Matrix16, type RailPart, type StepSource } from './assembler.js';
-import { IDENTITY16, multiply, toRowMajorClean } from './step-structure.js';
+import { sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type RailPart, type StepSource } from './assembler.js';
+import { IDENTITY16, multiply, type Matrix16 } from '../matrix.js';
+import { toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
 
 export const STEP_DOWNLOAD_SURFACE = 'builder.step-download';

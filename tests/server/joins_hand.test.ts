@@ -17,7 +17,7 @@ import { checkGraph } from '../../server/joins/check.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import type { CompileResult } from '../../server/joins/compile.ts';
-import { checkJoins, physicalIdentity, proofOf, testing } from '../../server/joins/geometry.ts';
+import { checkJoins, proofOf, testing } from '../../server/joins/geometry.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
 import { groundFacesOf, handFace, handJoins, restFaces } from '../../server/joins/ground.ts';
 import { cameraCells } from '../../server/joins/camera_data.ts';
@@ -201,11 +201,8 @@ test('the held unit is seen with its axis level: its ground and its pages agree'
   assert.deepEqual(grounds(compiled, 'shaft'), ['FRONT', 'FRONT', 'FRONT']);
 });
 
-test('held in the hand is part of the physical identity, and a supplied unit is held as any unit', () => {
-  const held = fixture(), bench = fixture({ rests: { face: 'BOTTOM', reason: 'stands on the pin end' } }), floor = fixture({ rests: null });
-  const id = (f: ReturnType<typeof fixture>) => physicalIdentity(f.model, f.sm, 'shaft', f.catalog);
-  assert.notEqual(id(held), id(bench));
-  assert.notEqual(id(held), id(floor));
+test('a supplied unit is held in the hand as any unit', () => {
+  const held = fixture();
   const from = (verb: 'given' | 'reference') => {
     const problems: Problem[] = [];
     const graph = emptyGraph('hand-fixture');
@@ -344,10 +341,9 @@ test('an explicit held-work view keeps the chosen up direction without adding a 
   assert.deepEqual(problems,[]);
   assert.deepEqual(join?.rests,{hand:true,viewFace:'BOTTOM',reason:raw.rests.reason});
   assert.deepEqual(normalizeJoin(JSON.parse(JSON.stringify(join)),problems)?.rests,join?.rests,'saved source keeps the preference');
-  const explicit = fixture({rests:{...HAND,viewFace:'BOTTOM'}}), ordinary=fixture();
+  const explicit = fixture({rests:{...HAND,viewFace:'BOTTOM'}});
   assert.equal(groundFacesOf(explicit.model).get('shaft'),'BOTTOM');
   assert.equal(restFaces(explicit.graph,explicit.model.chapterOf).has('shaft'),false);
-  assert.equal(physicalIdentity(explicit.model,explicit.sm,'shaft',explicit.catalog),physicalIdentity(ordinary.model,ordinary.sm,'shaft',ordinary.catalog));
   const compiled=compileGraph(explicit.model);
   assert.deepEqual(compiled.errors,[]);
   assert.deepEqual([...new Set(grounds(compiled,'shaft'))],['BOTTOM']);

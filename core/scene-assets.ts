@@ -53,11 +53,7 @@ export function rigidMatrix(value: unknown): number[] {
   if (Math.abs(det - 1) > EPS) throw new Error('occurrence matrix is not a proper rigid transform');
   return (value as number[]).slice();
 }
-const sceneMatrix = rigidMatrix;
 
-function sceneMultiply(a: number[], b: number[]): number[] {
-  return Array.from({ length: 16 }, (_, n) => [0, 1, 2, 3].reduce((s, k) => s + (a[Math.floor(n / 4) * 4 + k] as number) * (b[k * 4 + n % 4] as number), 0));
-}
 export function sceneAssetDescriptors(doc: unknown): Record<string, SceneAssetDescriptor> {
   if (!isRecord(doc) || !isRecord(doc.descriptors)) return {};
   const out: Record<string, SceneAssetDescriptor> = {};
@@ -66,7 +62,7 @@ export function sceneAssetDescriptors(doc: unknown): Record<string, SceneAssetDe
     if (!isRecord(raw) || raw.kind !== 'asset') continue;
     if (Object.keys(raw).some(key => !['kind', 'role', 'asset', 'label', 'registration', 'placement'].includes(key))) throw new Error(`${id}: unknown scene asset field`);
     if (!slug.test(id) || raw.role !== 'narration' || !sceneAssetPath(raw.asset) || !String(raw.asset).endsWith('.json') || typeof raw.label !== 'string' || !raw.label.trim()) throw new Error(`scene asset descriptor ${id} is invalid`);
-    sceneMatrix(raw.registration);
+    rigidMatrix(raw.registration);
     if (raw.placement !== undefined && (!isRecord(raw.placement) || typeof raw.placement.kind !== 'string' || !raw.placement.kind)) throw new Error(`${id}: a scene placement names its kind`);
     out[id] = raw as unknown as SceneAssetDescriptor;
   }
@@ -82,7 +78,7 @@ export function readSceneAsset(value: unknown): SceneAsset {
   for (const p of value.parts) {
     if (!isRecord(p) || typeof p.id !== 'string' || !/^occ_[a-f0-9]+$/.test(p.id) || ids.has(p.id) || !['geomId', 'comp', 'name', 'path'].every(k => typeof p[k] === 'string' && !!p[k])) throw new Error('scene asset has invalid or repeated part identity');
     ids.add(p.id);
-    sceneMatrix(p.m);
+    rigidMatrix(p.m);
     if (p.fastener !== undefined) {
       const f = p.fastener;
       const axis = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n)) && Math.abs((v as number[]).reduce((sum, n) => sum + n * n, 0) - 1) < 1e-6;
@@ -114,22 +110,10 @@ export function openSceneAsset(value: unknown, modelOf: (project: string) => Par
     if (part.meshFrame) throw new Error(`scene asset ${asset.id}: ${id} is resized by ${asset.project} and cannot be shared`);
     const bounds = boundsOf ? boundsOf(geomId) : [[0, 0, 0], [0, 0, 0]] as SceneAssetPart['bounds'];
     if (!bounds) throw new Error(`scene asset ${asset.id}: ${asset.project} records no bounds for ${id}`);
-    return { id, geomId, comp: asset.project + '__' + String(part.comp || part.componentId || geomId), name: String(part.name || id), path: String(part.path || part.name || id), m: sceneMatrix(part.m), bounds };
+    return { id, geomId, comp: asset.project + '__' + String(part.comp || part.componentId || geomId), name: String(part.name || id), path: String(part.path || part.name || id), m: rigidMatrix(part.m), bounds };
   });
   return { format: 'monolith-scene-asset-v1', id: asset.id, label: asset.label, project: asset.project, library, parts };
 }
 export const sceneTarget = (descriptor: string): string => 'asset|' + descriptor;
 export const sceneOccurrenceId = (descriptor: string, part: string) => `occ_narr_${descriptor}_${part}`;
 export const sceneOf = (key: string): string | undefined => key.startsWith('occ|occ_narr_') ? sceneTarget(key.slice(13).split('_', 1)[0] ?? '') : undefined;
-export function sceneOccurrences(id: string, d: SceneAssetDescriptor, asset: SceneAsset, placementMatrix?: number[]): SceneOccurrence[] {
-  const registration = sceneMatrix(d.registration);
-  if (d.placement && !placementMatrix) throw new Error(`${id}: its placement matrix is required`);
-  const root = placementMatrix ? sceneMultiply(sceneMatrix(placementMatrix), registration) : registration;
-  return asset.parts.map(p => {
-    const local = sceneMatrix(p.m);
-    for (const i of [3, 7, 11]) local[i] = (local[i] as number) * 10;
-    const m = sceneMultiply(root, local);
-    for (const i of [3, 7, 11]) m[i] = (m[i] as number) / 10;
-    return { ...p, occId: sceneOccurrenceId(id, p.id), m, descriptor: id, ...(asset.credit ? { credit: asset.credit } : {}), ...(asset.source ? { assetSource: asset.source } : {}), ...(asset.project ? { project: asset.project } : {}), sourceTransform: root };
-  });
-}

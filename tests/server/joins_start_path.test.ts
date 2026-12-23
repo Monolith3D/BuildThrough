@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placeAt } from '../../core/motion.ts';
 import { must, numAt } from '../../server/checked.ts';
-import { physicalIdentity, testing } from '../../server/joins/geometry.ts';
+import { operationIdentity, testing } from '../../server/joins/geometry.ts';
 import { checkPhases, displacedOf, type Operation, operationSignature, type Phase, presentOf } from '../../server/joins/operations.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { add, type Box, sub, type Vec3 } from '../../server/joins/vec.ts';
@@ -48,7 +48,7 @@ test('in a mixed batch every part is checked against all that still wait, whiche
   assert.ok(ops.slice(0, -1).every(op => presentOf(op).includes('cover')));
   assert.deepEqual(round(waitsAt(clamp, 'cover')), round(must(ops.at(-1), 'the cover').start.offset));
   assert.equal(await sweep(id => must(sampleOf(model).sample.seat(id), id).box, clamp.movers, ['member0'], checkPhases(clamp), new Map(displacedOf(clamp))), 'collision', 'a part that waits in the way is met');
-  const identities = [queued(3, { spread: 3 }), queued(3), queued(3, { mixed: true })].map(own => physicalIdentity(own.model, sampleOf(own.model), 'load', null));
+  const identities = [queued(3, { spread: 3 }), queued(3), queued(3, { mixed: true })].map(own => own.ops.map(op => operationIdentity(own.model.project, sampleOf(own.model), { key: 'test', solids: new Map(), missing: new Map() }, op)).join());
   assert.equal(new Set(identities).size, 3, 'how the parts wait is part of what was proven');
 });
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { testing } from '../../server/joins/geometry.ts';
-import type { Probe, SweepSpec } from '../../server/joins/geometry.ts';
+import type { Probe, SweepSpec } from '../../server/joins/sweep.ts';
 
 const spec = (): SweepSpec => ({ movers: ['plate'], present: ['support'], displaced: new Map(), hinge: null,
   phases: [{ kind: 'line', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [10, 0, 0], angle: 0 },
