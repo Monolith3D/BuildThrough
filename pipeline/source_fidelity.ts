@@ -13,7 +13,7 @@ import { sani } from '../server/text.ts';
 import { loadObjMeshes } from './obj_mesh_reader.ts';
 import * as placement from './placement.ts';
 
-export { manifestParts, sha256File as sha256 };
+export { sha256File as sha256 };
 
 type Dict = Record<string, unknown>;
 export const VERSION = 1;
