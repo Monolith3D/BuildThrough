@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { at, must } from '../server/checked.ts';
-import { cameraOf, compareCameras, coverOf, differenceLines, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
+import { cameraOf, compareCameras, coverOf, differenceLines, inTurns, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
 import { RELEASED_ENV } from '../tests/released.support.ts';
 import { BUILDER_FILES, PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
 import { combinationsOf, compare as comparePlayback, configurationDifferences, coverSample, SAMPLE_TIMES } from './compare-playback.ts';
@@ -101,6 +101,12 @@ test('a projection-only change produces a pin diff while legacy perspective-only
   });
   assert.equal(pin.cameras['s1']?.length, 2);
   assert.deepEqual(playedOf(pin)['B-1'], [['s1', orthoSamePose]]);
+});
+
+test('many builds are played side by side, neighbours together, and few of them in one process', () => {
+  const codes = Array.from({ length: 40 }, (_, i) => String(i));
+  assert.deepEqual(inTurns(codes, 4).map(group => [group[0], group.length]), [['0', 10], ['10', 10], ['20', 10], ['30', 10]]);
+  assert.deepEqual([inTurns(codes, 4).flat(), inTurns(codes.slice(0, 8), 4).length, inTurns(codes, 1).length, inTurns([], 4)], [codes, 1, 1, [[]]]);
 });
 
 test('a small decision tree plays whole, a large one plays the cover of every step under every value', () => {

@@ -64,6 +64,7 @@ export interface CameraRig {
 }
 interface Solid { meshes: THREE.Mesh[]; box: THREE.Box3; geomId: string }
 
+const NOWHERE = {} as BuildPage;
 const drawnOn = (mesh: THREE.Mesh): boolean => !(mesh as THREE.InstancedMesh).isInstancedMesh && [mesh.material].flat().some(material => material.visible);
 
 export async function cameraRig(root: string, project: string, guide: Guide, onRead?: (file: string) => void): Promise<CameraRig> {
@@ -91,7 +92,10 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   };
   const enter = (code: string): BuildGuide => {
     const guide = open(code);
-    if (seated !== code) boot.seatBuild(code);
+    if (seated !== code) {
+      if (posed) fresh(NOWHERE);
+      boot.seatBuild(code);
+    }
     seated = code;
     return guide;
   };
@@ -114,9 +118,10 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   const namedOn = new Map<string, ReturnType<typeof placesOn>>();
   const chosen = ({ guide: own, page }: BuildPage, code: string, aim?: 'page' | 'cover'): string => {
     const { parts, byBuild } = into(namedOn, `${page.id}|${aim ?? ''}`, () => placesOn(page, aim));
+    if (byBuild) return page.id + code;
     let out = page.id + '|', bits = 0;
     parts.forEach((at, i) => { bits = bits << 1 | (own.part(at) === null ? 0 : 1); if (i % 15 === 14) { out += String.fromCharCode(bits); bits = 0; } });
-    return out + String.fromCharCode(bits) + (byBuild ? code : '');
+    return out + String.fromCharCode(bits);
   };
   const known = (code: string, index: number, aim?: 'page' | 'cover'): string => {
     const page = pageOf(code, index), pages = page?.guide.pages ?? [];
@@ -128,16 +133,23 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   const picture = (code: string, index: number): string => known(code, index);
 
   const stops = new Map<string, CameraStop>();
-  const rotated = (focus: readonly string[]): boolean => { const own = new Set(focus); return [...ownDrawn].some(key => MODEL_STATE.registry.get(key)?.smartObject?.instance.drivenRotations?.().some(({ key: turned }) => own.has(turned))); };
+  const driven = (): string[] => [...ownDrawn].flatMap(key => MODEL_STATE.registry.get(key)?.smartObject?.instance.drivenRotations?.().map(({ key: turned }) => turned) ?? []);
+  let posed: BuildPage | null = null;
+  const fresh = (page: BuildPage): void => {
+    if (posed && posed !== page) for (const key of driven()) for (const { quaternion, userData: { drivenRotation: turned } } of MODEL_STATE.registry.get(key)?.meshes ?? []) if (turned?.live) { quaternion.copy(turned.made); turned.live = false; }
+    posed = page;
+  };
   const once = (code: string, name: string, look: () => CameraStop): CameraStop => {
     const same = stops.get(name) ?? stops.get(name + code);
     if (same) return same;
     const stop = look();
-    stops.set(rotated(stop.focus) ? name + code : name, stop);
+    const aims = new Set(stop.focus);
+    stops.set(driven().some(key => aims.has(key)) ? name + code : name, stop);
     return stop;
   };
   const looked = (code: string, page: BuildPage): CameraStop => {
     enter(code);
+    fresh(page);
     setCursor('cur', page.index);
     setCursor('t', 0);
     applyPageView();
@@ -223,6 +235,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     const page = pageOf(code, index), same = still?.page === page && still.build === code ? still.places : null;
     if (!page) return new Map<string, MeshPlacements>();
     enter(code);
+    fresh(page);
     setCursor('cur', page.index);
     const shown = showPage(page.index, at), out = new Map(keys ? [] : same);
     cell.updateWorldMatrix(true, false);
