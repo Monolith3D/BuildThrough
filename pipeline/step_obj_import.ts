@@ -32,6 +32,7 @@ type Rgb255 = [number, number, number];
 
 const APPEARANCE_RGB_255 = new Map<string, Rgb255>([['_unmapped', [128, 128, 128]]]);
 const AXES = [0, 1, 2] as const;
+const DEFAULT_BODY_NAME = 'Body';
 const OBJ_MESH_SHRINK = 0.02;
 const OBJ_MESH_SHRINK_MIN_MM = 0.05;
 const RIGID_MEAN_TOL = 2e-4;
@@ -211,7 +212,7 @@ export function leafProductsByPath(document: sx.StepDocument): [Map<string, stri
   sx.walkLabels(document.free, undefined, ({ label, product, productName, base, route, isLeaf }) => {
     if (!isLeaf || product.shape.IsNull()) return undefined;
     const joined = route.join('+');
-    raw.push({ path: joined, base_comp: cleanName(productName || base), unnamed: [sx.UNNAMED, shapeTypeName(product.shape)].some(word => lower(word) === lower(cleanName(productName || base))), hint: parentHint(joined), shape: product.shape, shape_key: product.entry, product_id: trimText(product.productId), color: sx.occurrenceColor(label) });
+    raw.push({ path: joined, base_comp: cleanName(productName || base), unnamed: [sx.UNNAMED, DEFAULT_BODY_NAME, shapeTypeName(product.shape)].some(word => lower(word) === lower(cleanName(productName || base))), hint: parentHint(joined), shape: product.shape, shape_key: product.entry, product_id: trimText(product.productId), color: sx.occurrenceColor(label) });
     return undefined;
   });
   const baseKeys = new Map<string, Set<string>>();

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FileSystemError, InputError, NotAnObjectError, OperationError, errorText } from '../server/errors.ts';
 import { copyWithTimes, createTempFolder, isInside, makeFolders, readText, removeFile, removeTree, replaceFile, resolvePath, samePath, sha256File as sha256, slashRelative } from '../server/files.ts';
-import { compareCodePoints, isFilled, isObject, jsonEquals, kindOf, manifestParts, show, storedText } from '../server/json_value.ts';
+import { compareCodePoints, isFilled, isObject, jsonEquals, kindOf, manifestParts as readManifestParts, show, storedText } from '../server/json_value.ts';
 import { trimText } from '../server/text.ts';
 import { runtime, strftime } from '../server/runtime.ts';
 import { dumps, parse } from '../server/storage_json.ts';
@@ -48,12 +48,12 @@ export function relToBuilder(target: string): string {
   return isInside(named, BUILDER_ROOT) ? slashRelative(named, BUILDER_ROOT) : isInside(resolved, BUILDER_ROOT) ? slashRelative(resolved, BUILDER_ROOT) : resolved.split(path.sep).join('/');
 }
 
-const wholeManifestParts = (manifest: unknown): Dict[] => manifestParts(manifest, {
+export const manifestParts = (manifest: unknown): Dict[] => readManifestParts(manifest, {
   onInvalidRoot: empty => { if (!empty) throw new RefreshError('manifest root must be an object'); },
   onInvalidEntry: id => { throw new RefreshError(`manifest entry ${show(id)} must contain a parts array`); },
   onInvalidPart: id => { throw new RefreshError(`manifest entry ${show(id)} contains a non-object part`); },
 });
-export const bomDocument = (manifest: unknown, rules: BomRules = new BomRules()): Dict => bomItemsDocument(wholeManifestParts(manifest), rules);
+export const bomDocument = (manifest: unknown, rules: BomRules = new BomRules()): Dict => bomItemsDocument(manifestParts(manifest), rules);
 
 function bomRulesFor(manifestPath: string, bomPath: string | null = null): BomRules {
   if (fs.existsSync(rulesPathFor(manifestPath))) return loadRules(manifestPath);

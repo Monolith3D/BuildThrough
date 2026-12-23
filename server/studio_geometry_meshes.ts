@@ -103,8 +103,10 @@ export function indexedSourceName(file: string, root: string = BUILDER_ROOT): st
 }
 
 export const SCREW_AXIS_MIN_SCORE = 0.9;
-const STATED_AXIS_MIN_SCORE = 0.8;
-export const T_NUT_THICKNESS_RATIO = 0.8;
+const HEXAGON_MIN_SCORE = 0.8;
+const FLAT_END_MM = 0.02;
+const FLAT_END_SHARE = 0.02;
+const T_NUT_THICKNESS_RATIO = 0.8;
 export const DIRECTIONAL_RADIUS_RATIO = 1.05;
 export const DIRECTIONAL_MINIMUM_MM = 0.15;
 export const HEAD_END_FRACTION = 0.25;
@@ -325,25 +327,39 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
   };
 }
 
-export function tNutAxisCandidate(vertices: Float64Array): Dict | null {
-  if (vertices.length < 12 || !vertices.every(Number.isFinite)) return null;
-  const extents = extentsOf(boundsOf(vertices));
-  const order = [0, 1, 2].sort((a, b) => numAt(extents, a) - numAt(extents, b));
-  const thin = numAt(extents, at(order, 0)), next = numAt(extents, at(order, 1));
-  if (!(thin > EPS) || thin > T_NUT_THICKNESS_RATIO * next) return null;
-  return { local: [0, 1, 2].map(axis => pf(axis === at(order, 0) ? 1 : 0)), score: pf(roundHalfEven(1 - thin / next, 6)) };
+const CARDINAL_PLANES: [number, number][] = [[1, 2], [0, 2], [0, 1]];
+const cardinal = (axis: number): Vec => [0, 1, 2].map(k => k === axis ? 1 : 0);
+function facesAcross(rows: readonly Vec[], axis: number): boolean {
+  const plane = projectPlane(rows, at(CARDINAL_PLANES, axis)), along = rows.map(row => numAt(row, axis)), least = FLAT_END_SHARE * hullArea(plane);
+  return rangeOf(along).every(end => hullArea(plane.filter((_, i) => Math.abs(numAt(along, i) - end) <= FLAT_END_MM)) > least);
 }
 
-function hexAxisCandidate(vertices: Float64Array): Dict | null {
-  const [low, high] = boundsOf(vertices), middle = low.map((v, k) => (v + numAt(high, k)) / 2), rows = vertexPoints(vertices).map(point => sub(point, middle));
-  const scores = ([[1, 2], [0, 2], [0, 1]] as [number, number][]).map(keep => roundnessScore(projectPlane(rows, keep))), score = Math.max(...scores), axis = scores.indexOf(score);
-  return score < STATED_AXIS_MIN_SCORE ? null : { local: [0, 1, 2].map(k => pf(k === axis ? 1 : 0)), score: pf(roundHalfEven(score, 6)) };
+function ownDirections(rows: readonly Vec[], axis: number): [Vec, Vec] {
+  const [a, b] = at(CARDINAL_PLANES, axis), plane = centered(projectPlane(rows, [a, b])), sum = (i: number, j: number): number => plane.reduce((total, row) => total + numAt(row, i) * numAt(row, j), 0);
+  const angle = Math.atan2(2 * sum(0, 1), sum(0, 0) - sum(1, 1)) / 2, turned = (c: number, d: number): Vec => [0, 1, 2].map(k => k === a ? c : k === b ? d : 0);
+  return [turned(Math.cos(angle), Math.sin(angle)), turned(-Math.sin(angle), Math.cos(angle))];
+}
+
+function nutAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
+  const extents = extentsOf(boundsOf(vertices)), [axis, next] = [0, 1, 2].sort((a, b) => numAt(extents, a) - numAt(extents, b)) as [number, number, number];
+  const thin = numAt(extents, axis), ratio = thin / numAt(extents, next);
+  if (!(thin > EPS) || ratio > T_NUT_THICKNESS_RATIO || !facesAcross(rows, axis)) return null;
+  const across = ownDirections(rows, axis), widths = across.map(direction => rangeOf(rows.map(row => dot(row, direction)))).map(([low, high]) => high - low);
+  if (widths.some(width => thin > T_NUT_THICKNESS_RATIO * width) || headDirection(vertices, at(across, numAt(widths, 0) >= numAt(widths, 1) ? 0 : 1))) return null;
+  return { local: cardinal(axis).map(pf), score: pf(roundHalfEven(1 - ratio, 6)) };
+}
+
+function hexAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
+  const [low, high] = boundsOf(vertices), middle = low.map((v, k) => (v + numAt(high, k)) / 2), moved = rows.map(point => sub(point, middle));
+  const scores = CARDINAL_PLANES.map(keep => roundnessScore(projectPlane(moved, keep))), score = Math.max(...scores), axis = scores.indexOf(score);
+  return score < HEXAGON_MIN_SCORE || !facesAcross(rows, axis) ? null : { local: cardinal(axis).map(pf), score: pf(roundHalfEven(score, 6)) };
 }
 
 export function partAxis(vertices: Float64Array): Dict | null {
-  const round = screwAxisCandidate(vertices), score = round === null ? 0 : n(round.score as StoredNumber);
-  if (score >= SCREW_AXIS_MIN_SCORE) return round;
-  return tNutAxisCandidate(vertices) ?? (score >= STATED_AXIS_MIN_SCORE ? round : round && hexAxisCandidate(vertices));
+  const round = screwAxisCandidate(vertices);
+  const score = round === null ? 0 : n(round.score as StoredNumber), rows = vertexPoints(vertices);
+  if (round === null || score >= SCREW_AXIS_MIN_SCORE) return round;
+  return nutAxis(rows, vertices) ?? hexAxis(rows, vertices) ?? (score >= HEXAGON_MIN_SCORE ? round : null);
 }
 
 export const componentBaseName = (name: unknown): string => filledText(name).split('__geo_')[0] ?? '';

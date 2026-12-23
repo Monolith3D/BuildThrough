@@ -50,7 +50,7 @@ interface PartFactsOptions {
   factsDir: string;
   known: { manifestFile: string; factsDir: string };
   libraryFasteners?: ReadonlySet<string>;
-  say?: (component: string) => SaidKind | null;
+  say?: (components: readonly string[]) => SaidKind | null;
 }
 export interface WrittenPartFacts {
   factsFile: string;
@@ -71,8 +71,7 @@ const recordAt = (value: unknown, ...keys: string[]): JsonRecord => {
   for (const key of keys) at = isRecord(at) ? at[key] : null;
   return isRecord(at) ? at : {};
 };
-const shortName = (component: string): string => component.split('__')[0] || component;
-export const partNames = (component: string): string[] => [component, shortName(component)];
+export const shortName = (component: string): string => component.split('__')[0] || component;
 export function namesToSay(parts: GeometryCatalog['parts']): Map<string, string[]> {
   const shapes = new Map<string, Set<string>>(), names = new Map<string, Map<string, string>>();
   for (const part of parts) {
@@ -82,7 +81,6 @@ export function namesToSay(parts: GeometryCatalog['parts']): Map<string, string[
   }
   return new Map([...names].map(([geomId, shown]) => [geomId, [...shown].map(([short, component]) => got(shapes, short).size > 1 ? component : short)]));
 }
-const isHeadless = (fact: unknown): boolean => typeof fact === 'object' && fact !== null && 'head' in fact && fact.head === null;
 const roundAcross = (bounds: LocalMesh['bounds']): boolean => {
   const [a, b, c] = extentsOf(bounds) as [number, number, number], same = (x: number, y: number): boolean => Math.abs(x - y) <= 0.02 * Math.max(x, y);
   return same(a, b) || same(b, c) || same(a, c);
@@ -101,17 +99,21 @@ function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, know
   const fasteners: Record<string, unknown> = {}, directional: Record<string, unknown> = {}, unmeasured: string[] = [], unsaid: string[] = [], sayable = namesToSay(catalog.parts);
   for (const geomId of [...partsOf.keys()].sort()) {
     const { names: found, were } = got(partsOf, geomId), names = [...found].sort(), { vertices, bounds } = got(catalog.entries, geomId);
-    const said = names.map(name => options.say?.(name) ?? null).find(kind => kind !== null) ?? null;
+    const said = options.say?.(names) ?? null;
     const isNew = known.facts === null || !were.size, kind = said ?? (isNew && names.some(name => options.libraryFasteners?.has(name)) ? 'fastener' : null);
-    const kept = (entries: JsonRecord): boolean => said === null && [geomId, ...were].some(id => id in entries);
-    const factOf = <T>(entries: JsonRecord, measure: () => T): T | JsonValue => entries[geomId] ?? (said === null && geomId in entries ? null : measure());
-    const fastens = kind === 'fastener' || kept(priorFasteners), fact = fastens ? factOf(priorFasteners, () => fastenerFact(vertices)) : null;
-    const insert = isHeadless(fact) && (kind === 'fastener' || ![geomId, ...were].some(id => isRecord(priorFasteners[id]))), pressesIn = kind === 'press-in' || kept(priorDirectional);
-    const turned = pressesIn || insert ? factOf(priorDirectional, () => directionalEntry(vertices)) as DirectionalEntry | null : null;
-    if (fastens) fasteners[geomId] = fact;
-    if (pressesIn || turned?.trailing) directional[geomId] = turned;
-    if (fastens ? !fact : pressesIn && !turned) unmeasured.push(...got(sayable, geomId));
-    if ((isNew || options.say) && kind === null && !fastens && !pressesIn && roundAcross(bounds) && directionalEntry(vertices)) unsaid.push(...got(sayable, geomId));
+    const kept = (entries: JsonRecord): boolean => said === null && [geomId, ...were].some(id => isRecord(entries[id]));
+    const measured = (entries: JsonRecord): JsonRecord | null => {
+      const entry = entries[geomId];
+      return isRecord(entry) && (entry['axis'] || said === null) ? entry : null;
+    };
+    const fastens = kind === 'fastener' || kept(priorFasteners), pressesIn = kind === 'press-in' || kept(priorDirectional);
+    const fact = fastens ? measured(priorFasteners) ?? fastenerFact(vertices) ?? { axis: null, head: null } : null;
+    const insert = !!fact?.['axis'] && fact['head'] === null && (said === 'fastener' || !measured(priorFasteners));
+    const turned = pressesIn || insert ? measured(priorDirectional) ?? directionalEntry(vertices) ?? { axis: null, trailing: null } : null;
+    if (fact) fasteners[geomId] = fact;
+    if (turned && (pressesIn || turned['trailing'])) directional[geomId] = turned;
+    if (fact ? !fact['axis'] : pressesIn && !turned?.['axis']) unmeasured.push(...got(sayable, geomId));
+    if ((isNew || options.say) && kind === null && !fact && !pressesIn && roundAcross(bounds) && directionalEntry(vertices)) unsaid.push(...got(sayable, geomId));
   }
   return { fasteners, directional, unmeasured: unmeasured.sort(), unsaid: unsaid.sort() };
 }

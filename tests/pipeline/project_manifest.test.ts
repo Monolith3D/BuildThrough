@@ -251,6 +251,18 @@ test('a renamed root still matches by the path tier, with no container rename', 
   assert.equal(report.containerRenames, undefined);
 });
 
+test('a part on its real path goes before one that only fits below a renamed root', () => {
+  const ones = Array.from({ length: 16 }, () => 1.0), identities = { bolt: { geomHash: 'new' } }, objects = { bolt: 'bolt.obj' };
+  const ids = (old: [string, string, number][], next: [string, number][]): Record<string, string> => {
+    const [manifest] = buildManifest('demo', next.map(([route, x]) => ({ path: route, comp: 'bolt', c: [x, 0, 0], m: ones })), identities, objects, { oldManifest: { 'demo:1': { parts: old.map(([occId, route, x]) => ({ occId, geomId: 'geo_old', path: route, c: [x, 0, 0] })) } } });
+    return Object.fromEntries(must((manifest as Manifest)['demo:1'], 'the entry').parts.map(part => [part.path, part.occId]));
+  };
+  const wrapped = ids([['frame_bolt', 'Frame:1+Bolt:1', 10]], [['Printer:1+Frame:1+Bolt:1', 10], ['Printer:1+Bolt:1', 500]]);
+  assert.equal(wrapped['Printer:1+Frame:1+Bolt:1'], 'frame_bolt', 'the frame was exported alone before');
+  assert.notEqual(wrapped['Printer:1+Bolt:1'], 'frame_bolt');
+  assert.deepEqual(ids([['frame_bolt', 'Printer:1+Frame:1+Bolt:1', 10], ['other_bolt', 'Printer:1+Bolt:1', 500]], [['Frame:1+Bolt:1', 10]]), { 'Frame:1+Bolt:1': 'frame_bolt' }, 'and the other way round');
+});
+
 test('a component the sidecar shows was replaced keeps no identity in any later tier', () => {
   // Review round 2 of 3ca5ad64: the sidecar tier refused Original -> Replacement at one CAD path, and the renamed
   // container tier then joined them anyway. Conflicting component evidence binds every tier.

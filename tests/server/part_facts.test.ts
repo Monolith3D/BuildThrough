@@ -11,6 +11,7 @@ import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects } fro
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { seedMatrixFromManifest } from '../../server/studio_matrix_seed.ts';
+import { at, must } from '../../server/checked.ts';
 import { box, writeGlb, type Mesh } from './glb.support.ts';
 
 /** A turned profile about z: [z, radius] stations, each a ring of `segments` vertices. */
@@ -240,7 +241,7 @@ test('a part keeps its kind when the CAD renames it or draws it anew, and the pa
     const screw = turned([[0, 1.5], [10, 1.5], [10, 2.75], [13, 2.75]]), longer = turned([[0, 1.5], [16, 1.5], [16, 2.75], [19, 2.75]]), bearing = turned([[0, 6.5], [3, 6.5], [3, 7.5], [4, 7.5]]);
     const facts = (folder: string) => factsIn(path.join(root, folder));
     const manifestFile = path.join(root, 'manifest.json'), first = project([['occ_a', 'geo_screw', 'M3x10 SHCS', screw], ['occ_b', 'geo_bearing', 'F695', bearing]]);
-    writePartFacts(first, { dataset: 'demo', factsDir: path.join(root, 'one'), known: { manifestFile, factsDir: path.join(root, 'none') }, say: name => name === 'F695' ? 'press-in' : 'fastener' });
+    writePartFacts(first, { dataset: 'demo', factsDir: path.join(root, 'one'), known: { manifestFile, factsDir: path.join(root, 'none') }, say: names => names.includes('F695') ? 'press-in' : 'fastener' });
     assert.deepEqual([Object.keys(facts('one').fasteners), Object.keys(facts('one').directional)], [['geo_screw'], ['geo_bearing']]);
     fs.writeFileSync(manifestFile, JSON.stringify({ 'demo:1': { parts: first.parts } }));
     const next = project([['occ_a', 'geo_longer', 'Schraube', longer], ['occ_b', 'geo_bearing', 'Kugellager', bearing], ['occ_c', 'geo_library', 'Stift', screw], ['occ_d', 'geo_round', 'M3x10 SHCS__Arm', turned([[0, 2], [9, 2]])], ['occ_e', 'geo_round2', 'M3x10 SHCS__Fuss', turned([[0, 2], [8, 2]])]]);
@@ -257,14 +258,14 @@ test('what an author said outlives a shape that shows no axis', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'part-facts-axisless-'));
   try {
     const manifestFile = path.join(root, 'manifest.json'), screw = turned([[0, 1.5], [10, 1.5], [10, 2.75], [13, 2.75]]), bearing = turned([[0, 6.5], [3, 6.5], [3, 7.5], [4, 7.5]]), cube = Float64Array.from(box([10, 10, 10]).vertices.flat());
-    const importOf = (from: string, to: string, rows: Parameters<typeof project>[0], say?: (name: string) => 'fastener' | 'press-in') => {
+    const importOf = (from: string, to: string, rows: Parameters<typeof project>[0], say?: (names: readonly string[]) => 'fastener' | 'press-in') => {
       const parts = project(rows), written = writePartFacts(parts, { dataset: 'demo', factsDir: path.join(root, to), known: { manifestFile, factsDir: path.join(root, from) }, ...(say ? { say } : {}) });
       fs.writeFileSync(manifestFile, JSON.stringify({ 'demo:1': { parts: parts.parts } }));
       return { ...factsIn(path.join(root, to)), unmeasured: written.unmeasured };
     };
-    const said = importOf('none', 'one', [['occ_a', 'geo_a', 'Bolzen', screw], ['occ_b', 'geo_b', 'Lager', bearing]], name => name === 'Lager' ? 'press-in' : 'fastener');
+    const said = importOf('none', 'one', [['occ_a', 'geo_a', 'Bolzen', screw], ['occ_b', 'geo_b', 'Lager', bearing]], names => names.includes('Lager') ? 'press-in' : 'fastener');
     const lost = importOf('one', 'two', [['occ_a', 'geo_a2', 'Bolzen', cube], ['occ_b', 'geo_b2', 'Lager', cube]]);
-    assert.deepEqual(lost, { fasteners: { geo_a2: null }, directional: { geo_b2: null }, unmeasured: ['Bolzen', 'Lager'] }, 'the kind stays, without an axis');
+    assert.deepEqual(lost, { fasteners: { geo_a2: { axis: null, head: null } }, directional: { geo_b2: { axis: null, trailing: null } }, unmeasured: ['Bolzen', 'Lager'] }, 'the kind stays, without an axis');
     assert.deepEqual(importOf('two', 'same', [['occ_a', 'geo_a2', 'Bolzen', cube], ['occ_b', 'geo_b2', 'Lager', cube]]), lost, 'an import of the same shape changes nothing');
     assert.deepEqual(importOf('same', 'three', [['occ_a', 'geo_a', 'Bolzen', screw], ['occ_b', 'geo_b', 'Lager', bearing]]), said, 'the first shape brings the axis back');
   } finally {
@@ -279,7 +280,18 @@ test('a hex bolt gets its axis once it is said to be a fastener', () => {
     const corner = across / Math.sqrt(3), bolt = Float64Array.from([...ring(size / 2, 24, 0), ...ring(size / 2, 24, shank), ...ring(corner, 6, shank), ...ring(corner, 6, shank + head), ...Array.from({ length: 200 }, () => [corner / 2, 0, shank + head]).flat()]);
     const fact = fastenerFact(bolt);
     assert.deepEqual([fact?.axis, fact?.head], [[0, 0, 1], [0, 0, 1]], `M${size} x ${shank}`);
+    for (const mesh of [bolt.slice(0, -600), bolt]) for (const degrees of [15, 30, 45, 70]) {
+      const [c, s] = [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)];
+      const tilted = Float64Array.from(mesh, (value, i) => i % 3 === 0 ? value : i % 3 === 1 ? value * c - at(mesh, i + 1) * s : at(mesh, i - 1) * s + value * c), found = fastenerFact(tilted)?.axis;
+      if (mesh !== bolt || found) assert.ok(Math.abs(at(must(found, 'the axis'), 1) * -s + at(must(found, 'the axis'), 2) * c) > 0.995, `M${size} x ${shank} drawn at ${degrees} degrees`);
+    }
   }
+});
+
+test('a T-bolt says that its axis is not found, a T-nut has one', () => {
+  const slab = (a: number, b: number, z: number): number[] => [a, b, z, -a, b, z, -a, -b, z, a, -b, z], hole = (r: number, z: number): number[] => Array.from({ length: 24 }, (_, k) => [r * Math.cos(Math.PI * k / 12), r * Math.sin(Math.PI * k / 12), z]).flat();
+  assert.equal(fastenerFact(Float64Array.from([...hole(2.5, 0), ...hole(2.5, 16), ...slab(5, 2.9, 16), ...slab(5, 2.9, 21)])), null);
+  assert.deepEqual(fastenerFact(Float64Array.from([...slab(6.5, 3.85, 0), ...slab(6.5, 3.85, 4.3), ...hole(2.5, 0), ...hole(2.5, 4.3)]))?.axis, [0, 0, 1]);
 });
 
 test('parts that share a short name are shown and answered by their full names', () => {
@@ -300,10 +312,30 @@ test('parts that share a short name are shown and answered by their full names',
     assert.deepEqual(partFacts(), []);
     assert.match(output, /says nothing about: Lamp__SOLID_2\n/);
     assert.deepEqual(partFacts('--fastener', 'Lamp__SOLID_2'), ['geo_screw'], 'the plate beside it is left alone');
-    assert.deepEqual(partFacts('--fastener', 'Lamp', '--neither', 'Lamp__SOLID'), ['geo_screw'], 'a full name goes before a short one');
+    for (const wide of ['Lamp', 'Lamp*', '*']) assert.deepEqual(partFacts('--fastener', wide, '--neither', 'Lamp__SOLID'), ['geo_screw'], `the full name goes before ${wide}`);
+    assert.equal(partFactsMain(['--projects', folder, 'lamp', '--fastener', 'L*', '--neither', '*SOLID']), 1, 'two answers of one rank are refused');
+    assert.deepEqual(Object.keys(factsIn(path.join(folder, 'guide', 'joins')).fasteners), ['geo_screw'], 'and nothing is written');
+    fs.writeFileSync(path.join(folder, 'model', 'manifest.json'), fs.readFileSync(path.join(folder, 'model', 'manifest.json'), 'utf8').replaceAll('Lamp__SOLID_2', 'Lamp').replaceAll('components/Lamp.obj', 'components/Lamp__SOLID_2.obj'));
+    assert.deepEqual(partFacts('--neither', '*'), []);
+    assert.deepEqual(partFacts('--fastener', 'Lamp'), ['geo_screw'], 'a name that is a full name speaks for that part alone');
   } finally {
     if (saved === undefined) delete process.env[PROJECTS_ENV];
     else process.env[PROJECTS_ENV] = saved;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an old empty entry is no statement, and an insert drawn anew gets its narrow end', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'part-facts-empty-'));
+  try {
+    const manifestFile = path.join(root, 'manifest.json'), plain = turned([[0, 2.5], [4, 2.5]]), knurled = turned([[0, 2.15], [1.1, 2.15], [1.3, 2.5], [4, 2.5]]);
+    fs.writeFileSync(manifestFile, JSON.stringify({ 'demo:1': { parts: [{ occId: 'occ_a', geomId: 'geo_a' }, { occId: 'occ_b', geomId: 'geo_b' }] } }));
+    fs.mkdirSync(path.join(root, 'old'));
+    fs.writeFileSync(path.join(root, 'old', 'facts.json'), JSON.stringify({ parts: { fasteners: { geometries: { geo_a: null, geo_b: { axis: [0, 0, 1], score: 1, head: null } } } } }));
+    writePartFacts(project([['occ_a', 'geo_a2', 'Distanzstück', plain], ['occ_b', 'geo_b2', 'Einsatz', knurled]]), { dataset: 'demo', factsDir: path.join(root, 'new'), known: { manifestFile, factsDir: path.join(root, 'old') } });
+    const facts = factsIn(path.join(root, 'new'));
+    assert.deepEqual([Object.keys(facts.fasteners), Object.keys(facts.directional)], [['geo_b2'], ['geo_b2']]);
+  } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

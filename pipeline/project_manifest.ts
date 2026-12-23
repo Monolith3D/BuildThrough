@@ -20,6 +20,7 @@ const TRANSLATION_INDEXES = new Set([3, 7, 11]);
 const OBJECTS_FIELD = 'objects';
 const MANIFEST_SEPARATORS = [',', ': '] as const;
 const CONTAINER_EXPLAINS = 0.5;
+const RENAMED_ROOT_DELTA = 2;
 const BREP_EPSILON = 1e-6;
 
 export const CONFIRMATIONS_FILE = 'identity_confirmations.json';
@@ -158,13 +159,15 @@ function pathAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld:
   const oldParts = manifestParts(oldManifest);
   const oldByPath = new Map<string, Dict[]>();
   const oldBySubpath = new Map<string, Dict[]>();
+  const oldUnderRoot = new Map<string, Dict[]>();
   const root = sharedRoot(oldParts, occurrences);
   for (const part of oldParts) {
     const occId = filledText(part.occId);
     const sourcePath = partSource(part);
     const segs = pathSegments(sourcePath);
     if (!occId || !segs.length || reservedOld.has(occId)) continue;
-    for (const known of new Set([sourcePath, rerooted(segs, root).join('+')])) pushTo(oldByPath, known, part);
+    pushTo(oldByPath, sourcePath, part);
+    if (segs.length > 1) pushTo(oldUnderRoot, rerooted(segs, root).join('+'), part);
     for (let s = 0; s < segs.length; s++) for (let e = s + 1; e <= segs.length; e++) if (s !== 0 || e !== segs.length) pushTo(oldBySubpath, segs.slice(s, e).join('+'), part);
   }
   const under = new Map<string, number>();
@@ -190,6 +193,7 @@ function pathAssignments(occurrences: Dict[], oldManifest: unknown, reservedOld:
       for (const p of oldByPath.get(segs.slice(s, e).join('+')) ?? []) offer(storedText(p.occId), segs.length - (e - s), p);
     }
     for (const p of oldBySubpath.get(occPath) ?? []) offer(storedText(p.occId), pathSegments(partSource(p)).length - segs.length, p);
+    for (const p of oldUnderRoot.get(occPath) ?? []) offer(storedText(p.occId), RENAMED_ROOT_DELTA, p);
     for (const [occId, [delta, part]] of candidates) pairs.push({ score: [delta, roundHalfEven(distance(isObject(occ) ? occ.c : null, part.c), 9)], path: occPath, occId, part });
   }
   const byNew = new Map<string, Score[]>();
