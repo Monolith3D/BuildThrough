@@ -71,7 +71,7 @@ test('shared runtime assets follow included projects and all owners', () => {
 });
 
 test('the project selector ships while a shipped project turns it on, or the site has no projects home to leave for', () => {
-  const modules = ['builder/project-picker.js'];
+  const modules = ['builder/project-picker.js', 'builder/card-film.js', 'core/card-films.js'];
   assert.deepEqual(deployScope.SURFACE_RUNTIME_FILES['builder.project-selector'], modules);
   assert.deepEqual(deployScope.surfaceRuntimeModules(), [...modules, 'builder/downloads-entry.js'], 'the only runtime modules a surface owns');
   const shipped = (settings: Dict): string[] => Object.entries(deployScope.runtimeAssetState(['alpha', 'beta'], settings))
@@ -120,7 +120,7 @@ test('the runtime asset scope verifier uses the artifact settings', temporary(di
   let violations: string[] = [];
   const report = packager.verifyScope(root, violations);
   assert.deepEqual(violations, []);
-  assert.deepEqual(report.runtimeAssets, { 'builder/downloads-entry.js': false, 'builder/project-picker.js': false });
+  assert.deepEqual(report.runtimeAssets, { 'builder/card-film.js': false, 'builder/downloads-entry.js': false, 'builder/project-picker.js': false, 'core/card-films.js': false });
   // A shipped project selector module is withheld data shipped, like the downloads-only module.
   fs.writeFileSync(path.join(root, 'builder/project-picker.js'), 'export {};');
   violations = [];
