@@ -16,7 +16,7 @@ const { arrangePages } = await import('./build-scene.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { recipeSizer } = await import('./recipe-sizer.js');
 const { forgetOpenGuide, openGuideOfBuild } = await import('./open-guide.js');
-const { boxAsLoaded, readSizes, registerSizer, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
+const { boxAsLoaded, readSizes, registerSizer, sizedBoxKey, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
 const { ST } = await import('./state.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setConfiguration } = await import('./state-configuration.js');
@@ -62,6 +62,12 @@ test('a chosen size moves some parts and stretches others, and the standard size
   choose();
   assert.deepEqual(now(), standard);
   assert.deepEqual(['post', 'beam'].map(id => part(id).geometry), shapes);
+});
+
+test('Configure can tell how far the model reaches at the chosen size', () => {
+  sized();
+  const boxes = [{}, { build_x: 350 }, { build_x: 350 }, { build_x: 400 }, {}].map(size => { choose(size); return sizedBoxKey(); });
+  assert.deepEqual(boxes.map((box, i) => boxes.indexOf(box) === i), [true, true, false, true, false]);
 });
 
 test('a part that is on its way when the size changes keeps its distance from its seat', () => {

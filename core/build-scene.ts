@@ -14,7 +14,6 @@ import { atSize, boxAround, boxAsLoaded, drawSizes, type View } from './sizing.j
 import { applySmartObjectsConfigureState } from './smart-objects.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { GUIDE_STATE } from './state-guide.js';
-import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { occurrenceRegistryKey } from './util.js';
 
@@ -211,13 +210,12 @@ export function arrangeConfigure(sized: boolean): void {
   arrange(currentBuild(), sized ? 'configure' : 'picture');
 }
 export function arrangePages(): void {
-  const partners = allPartners(), inputs = [MODEL_STATE.registry, MODEL_STATE.cells?.[0]?.group, MATRIX_STATE.MAT, MATRIX_STATE.SIZES, MODEL_STATE.BUILD, GUIDE_STATE.OPEN, partners, MODEL_STATE.arrivals];
+  const build = stageBuild(), inputs = [build, MODEL_STATE.BUILD, GUIDE_STATE.OPEN, MODEL_STATE.arrivals], together = build.projects.length > 1;
   if (arranged?.every((input, i) => input === inputs[i])) return;
-  const build = stageBuild();
-  if (partners.length || accompanied) revision++;
+  if (together || accompanied) revision++;
   arrange(build, 'pages');
   arranged = inputs;
-  accompanied = partners.length > 0;
+  accompanied = together;
 }
 
 export interface PageContext { readonly partners: ReadonlySet<string>; readonly replaced: ReadonlySet<string>; readonly seated: boolean }

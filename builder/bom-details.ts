@@ -132,18 +132,18 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
     const part = parts?.get(id), item = part ? bomIdentity(part) : '';
     if (item) add(item, id, id);
   }
-  const drawn = (id: string): boolean => {
-    const e = registry.get(occurrenceRegistryKey(id));
+  const drawn = (key: string): boolean => {
+    const e = registry.get(key);
     return !!e && !e.narrationOnly && Array.isArray(e.meshes) && e.meshes.length > 0;
   };
   return {
     unitFor(row) {
       if (row.kit || row.project) return [];
-      if (row.preview) return row.preview.filter(key => !registry.get(key)?.narrationOnly && inBuild(key)).slice(0, 1);
+      if (row.preview) return row.preview.filter(key => drawn(key) && inBuild(key)).slice(0, 1);
       const pluginKeys = resolveBomPreviewKeys(row, registry);
       if (pluginKeys !== null) return pluginKeys;
       const keys = new Set([bomIdentity(row), ...(row.mergedFrom || []).map(m => bomIdentity({ componentId: m }))].filter(Boolean));
-      for (const key of keys) for (const bodies of byItem.get(key)?.values() || []) if (bodies.length && bodies.every(drawn)) return bodies;
+      for (const key of keys) for (const bodies of byItem.get(key)?.values() || []) if (bodies.length && bodies.every(id => drawn(occurrenceRegistryKey(id)))) return bodies;
       return [];
     },
   };

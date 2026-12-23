@@ -75,9 +75,9 @@ test('a preview turns ONE native unit: every body of one stepper, one screw of m
 });
 
 test('a supplied row is shown by the drawn part its quantity names, the first one the build has', () => {
-  const index=bomPreviewIndex(setModel('registry', new Map(registryEntries(['belt|a','belt|b','belt|c'].map(key=>[key,{meshes:[],smartObject:{}}])))));
+  const index=bomPreviewIndex(setModel('registry', new Map(registryEntries(['belt|a','belt|b','belt|c','belt|empty'].map(key=>[key,{meshes:key==='belt|empty'?[]:[{}],smartObject:{}}])))));
   setGuide('OPEN', {holds:(key:string)=>key!=='belt|a'} as never);
-  assert.deepEqual([['belt|a','belt|b','belt|c'],[]].map(preview=>index.unitFor({name:'Belt',preview})), [['belt|b'],[]]);
+  assert.deepEqual([['belt|a','belt|b','belt|c'],['belt|nowhere','belt|empty','belt|c'],['belt|nowhere'],[]].map(preview=>index.unitFor({name:'Belt',preview})), [['belt|b'],['belt|c'],[],[]]);
 });
 
 test('only loaded geometry is drawn, and only the configured build is read', () => {

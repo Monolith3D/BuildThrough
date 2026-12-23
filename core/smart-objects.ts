@@ -57,7 +57,7 @@ export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, r
     const entry = registry.get(row.key);
     if (!entry) continue;
     for (const mesh of entry.meshes) {
-      const memo = mesh.userData.drivenRotation ??= { made: mesh.quaternion.clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), live: false };
+      const memo = mesh.userData.drivenRotation ??= { made: (mesh.userData.baseQuat ?? mesh.quaternion).clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), live: false };
       if (!memo.live || !memo.written.equals(mesh.quaternion)) memo.base.copy(mesh.quaternion);
       if (!row.angle) {
         if (memo.live) {

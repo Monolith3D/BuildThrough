@@ -61,6 +61,7 @@ test('a guide has the same pages whether it is the open one or the one of anothe
   assert.deepEqual(guideOfPartner(build, { ...foot, guide })?.pages.map(page => page.id), open);
   const again = (config = foot.config) => guideOfPartner(currentBuild(), { ...foot, guide, config });
   assert.equal(again(), again(), 'the same choice opens it once');
+  assert.notEqual(guideOfPartner(currentBuild(), { ...foot, guide, registry: new Map(foot.registry) }), again(), 'and again when its parts were loaded anew');
   assert.notEqual(again({ ...foot.config, mount: 'N' }), again());
 });
 
@@ -316,8 +317,8 @@ test('the pages are arranged once, and again after a failure or when the tree, i
   openBuild('slider', { sides: { rail: { ...rail, sizes: { sizer, doc: {} } }, slider }, pairs: [beside], size: { length: 200 } });
   assert.throws(arrangePages, /no drawing/);
   fails = false;
-  const turns = [() => undefined, () => undefined, () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setMatrix('SIZES', beamSizes), () => setGuide('OPEN', null), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
-  assert.deepEqual(turns.map((turn, i) => turn === turns[i - 1]), [false, true, false, false, false, false]);
+  const turns = [() => undefined, () => undefined, () => setMatrix('MAT', { ...must(MATRIX_STATE.MAT, 'tree') }), () => setMatrix('SIZES', beamSizes), () => setGuide('OPEN', null), () => setConfiguration('cfgSize', { length: 100 }), () => setPartners([])].map(turn => { turn(); arrangePages(); return stageRevision(); });
+  assert.deepEqual(turns.map((turn, i) => turn === turns[i - 1]), [false, true, false, false, false, false, false]);
 });
 
 test('a guide opened alone plays beside the fixed build of its partner, and Configure shows the project alone', () => {

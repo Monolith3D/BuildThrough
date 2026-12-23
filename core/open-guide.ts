@@ -27,13 +27,13 @@ export function openGuideOfBuild(): void {
   setCursor('cur', Math.max(0, GUIDE_STATE.OPEN?.find(at)?.index ?? 0));
 }
 
-const openedPartners = new WeakMap<Guide, { of: string; open: BuildGuide }>();
+const openedPartners = new WeakMap<Guide, { of: string; registry: BuildProject['registry']; open: BuildGuide }>();
 export function guideOfPartner(build: Build, project: BuildProject): BuildGuide | null {
   const { guide, config, registry } = project;
   if (!guide) return null;
   const out = leftOut(build, project), of = JSON.stringify([config, registry.size, ...out]), known = openedPartners.get(guide);
-  if (known?.of === of) return known.open;
+  if (known?.of === of && known.registry === registry) return known.open;
   const open = openedFor(guide, config, registry, key => !isLeftOut(out, key));
-  openedPartners.set(guide, { of, open });
+  openedPartners.set(guide, { of, registry, open });
   return open;
 }

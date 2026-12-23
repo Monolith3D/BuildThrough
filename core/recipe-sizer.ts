@@ -53,7 +53,7 @@ function draw(scene: SizedScene, registry: BuildProject['registry']): Drawing {
     return rows;
   });
   return {
-    write() { place(moved); return ''; },
+    write() { place(moved); return JSON.stringify(scene.bounds); },
     undo() { for (const { mesh, from, geometry, shape } of moved) { put(mesh, from, geometry); if (shape !== geometry) shape.dispose(); } },
   };
 }

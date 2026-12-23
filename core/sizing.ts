@@ -101,5 +101,5 @@ export function drawSizes(build: Build, view: View): void {
     drawn.set(id, { ...now, drawing: sized.draw() });
     changed();
   }
-  boxKey = [...drawn.values()].map(({ drawing }) => drawing.write()).join('');
+  boxKey = [...drawn.values()].map(({ drawing }) => drawing.write()).join(';');
 }
