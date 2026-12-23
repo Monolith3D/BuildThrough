@@ -160,6 +160,7 @@ export interface AssemblyStats {
 const now = () => (globalThis.performance ? performance.now() : Date.now());
 const dist3 = (a: readonly number[], b: readonly number[]) => Math.hypot(at(a, 0) - at(b, 0), at(a, 1) - at(b, 1), at(a, 2) - at(b, 2));
 const boxMatches = (a: readonly number[], b: readonly number[]) => a.every((v, k) => Math.abs(v - at(b, k)) <= SAME_PART_MM);
+const boxAround = (outer: readonly number[], inner: readonly number[]) => [0, 1, 2].every(k => at(outer, k) <= at(inner, k) + 2 * SAME_PART_MM && at(outer, k + 3) >= at(inner, k + 3) - 2 * SAME_PART_MM);
 const boxCentre = (box: readonly number[]) => [(at(box, 0) + at(box, 3)) / 2, (at(box, 1) + at(box, 4)) / 2, (at(box, 2) + at(box, 5)) / 2];
 const pushMap = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
   const list = map.get(key);
@@ -338,11 +339,12 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
     const place = (parent: TDF_Label, part: TDF_Label, name: string, matrix: Matrix16) => {
       setName(o(shapes.AddComponent(parent, part, location(matrix))), name);
     };
-    const worldBox = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[]): number[] | null => {
+    const worldBox = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[], rough = false): number[] | null => {
       const box = o(new oc.Bnd_Box());
       for (const { shape, matrix } of placed) {
         if (!shape) return null;
-        oc.BRepBndLib.AddOptimal(o(shape.Moved(location(matrix), false)), box, false, false);
+        const moved = o(shape.Moved(location(matrix), false));
+        if (rough) oc.BRepBndLib.Add(moved, box, false); else oc.BRepBndLib.AddOptimal(moved, box, false, false);
       }
       return box.IsVoid() ? null : [box.GetXMin(), box.GetYMin(), box.GetZMin(), box.GetXMax(), box.GetYMax(), box.GetZMax()];
     };
@@ -476,30 +478,31 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         }
       }
     }
-    mark('matchFiles', t);
 
     const covered = new Set<number>();
-    const seatedBoxes: number[][] = [];
-    const seatedCentres: { key: string; centre: number[] }[] = [];
+    const seated: { key: string; shape: TopoDS_Shape | null; matrix: Matrix16; rough: number[]; box?: number[] | null }[] = [];
+    const exactBox = (part: typeof seated[number]): number[] | null => part.box === undefined ? part.box = boxOf(part.shape, part.matrix) : part.box;
+    const seatedAt = (box: readonly number[]): boolean => seated.some(part => {
+      const exact = boxAround(part.rough, box) ? exactBox(part) : null;
+      return !!exact && boxMatches(exact, box);
+    });
     sources.forEach(read => {
       const seatAt = read.source.seatAt;
       if (!read.source.seats || !seatAt || !read.bytes) return;
       read.leaves.forEach((leaf, l) => {
         if (at(read.matched, l) >= 0) return;
-        const box = boxOf(shapeOf(read, leaf), multiply(seatAt, leaf.matrix));
-        if (!box) return;
-        seatedBoxes.push(box);
-        seatedCentres.push({ key: leafKey(leaf), centre: boxCentre(box) });
+        const shape = shapeOf(read, leaf), matrix = multiply(seatAt, leaf.matrix), rough = worldBox([{ shape, matrix }], true);
+        if (rough) seated.push({ key: leafKey(leaf), shape, matrix, rough });
       });
     });
-    if (seatedBoxes.length) sources.forEach(read => {
+    if (seated.length) sources.forEach(read => {
       if (read.source.seats || !read.bytes || !read.frame) return;
       const frame = read.frame;
       read.leaves.forEach((leaf, l) => {
         const i = at(read.matched, l);
         if (i < 0) return;
         const box = boxOf(shapeOf(read, leaf), multiply(frame, leaf.matrix));
-        if (!box || !seatedBoxes.some(other => boxMatches(other, box))) return;
+        if (!box || !seatedAt(box)) return;
         read.matched[l] = -1;
         covered.add(i);
         read.stat.covered = (read.stat.covered || 0) + 1;
@@ -569,13 +572,16 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         return;
       }
       const from = named?.[0], centre = part.center;
-      if (centre && seatedCentres.some(seated => seated.key === part.key && dist3(seated.centre, centre) <= MATCH_TOLERANCE_MM)) {
+      if (centre && seated.some(other => {
+        const box = other.key === part.key ? exactBox(other) : null;
+        return !!box && dist3(boxCentre(box), centre) <= MATCH_TOLERANCE_MM;
+      })) {
         covered.add(i);
         return;
       }
-      if (from && part.at && seatedBoxes.length) {
+      if (from && part.at && seated.length) {
         const box = boxOf(shapeOf(from.read, from.leaf), part.at);
-        if (box && seatedBoxes.some(other => boxMatches(other, box))) {
+        if (box && seatedAt(box)) {
           covered.add(i);
           return;
         }
@@ -583,6 +589,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       if (from) reuse.set(i, from); else stats.unplaced.push(i);
     });
     if (unfitted.length) stats.unfitted = unfitted;
+    mark('matchFiles', t);
 
     const subShapes = (shape: TopoDS_Shape, kind: 'TopAbs_SOLID' | 'TopAbs_FACE') => {
       const out: TopoDS_Shape[] = [];
@@ -1023,7 +1030,7 @@ function cloudBoxCentre(pts: Float64Array): [number, number, number] {
   }
   return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
 }
-function cloudNearest(a: Float64Array, t: readonly [number, number, number], b: Float64Array) {
+function cloudNearest(a: Float64Array, t: readonly [number, number, number], b: Float64Array, limit = Infinity) {
   let worst = 0;
   let sum = 0;
   let px = 0;
@@ -1050,6 +1057,7 @@ function cloudNearest(a: Float64Array, t: readonly [number, number, number], b: 
       }
     }
     if (best > worst) worst = best;
+    if (Math.sqrt(worst) > limit) break;
     sum += Math.sqrt(best);
     px += bx;
     py += by;
@@ -1069,15 +1077,17 @@ export function registerRigid(moving: Float64Array, fixed: Float64Array, toleran
     const turnedSample = rotateCloud(movingSample, r);
     const centre = cloudBoxCentre(turned);
     const t: [number, number, number] = [target[0] - centre[0], target[1] - centre[1], target[2] - centre[2]];
-    if (best && cloudNearest(turnedSample, t, fixedSample).worst > best.deviationMm * 4 + 1) continue;
+    const near = best ? best.deviationMm * 4 + 1 : Infinity;
+    if (best && cloudNearest(turnedSample, t, fixedSample, near).worst > near) continue;
     for (let pass = 0; pass < 8; pass++) {
       const { pull } = cloudNearest(turnedSample, t, fixedSample);
       t[0] += pull[0];
       t[1] += pull[1];
       t[2] += pull[2];
     }
-    const there = cloudNearest(turned, t, fixed);
-    const back = cloudNearest(fixed, [-t[0], -t[1], -t[2]], turned);
+    const there = cloudNearest(turned, t, fixed, toleranceMm);
+    if (there.worst > toleranceMm) continue;
+    const back = cloudNearest(fixed, [-t[0], -t[1], -t[2]], turned, toleranceMm);
     const deviationMm = Math.max(there.worst, back.worst);
     if (deviationMm > toleranceMm) continue;
     const meanMm = (there.mean + back.mean) / 2;
