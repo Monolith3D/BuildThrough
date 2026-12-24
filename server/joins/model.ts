@@ -334,7 +334,7 @@ export const movesInUnit = (verb: Verb | undefined): boolean => !!verb && IN_UNI
 export const inspectsUnit = (join: Pick<Join, 'verb' | 'base'> | undefined): boolean => join?.verb === 'inspect' && !!join.base;
 export const benchInspection = (join: Pick<Join, 'verb' | 'base'> | undefined): boolean => join?.verb === 'inspect' && !join.base;
 export const statesUnit = (join: Pick<Join, 'verb' | 'base'> | undefined): boolean => join?.verb === 'state' && !!join.base;
-export function borrowsScene(join: Pick<Join, 'id' | 'verb' | 'base'> | undefined, byId: ReadonlyMap<string, Pick<Join, 'id' | 'verb' | 'base'>>): boolean {
+export function borrowsScene(join: Pick<Join, 'id' | 'verb' | 'base'> | undefined, byId: Pick<ReadonlyMap<string, Pick<Join, 'id' | 'verb' | 'base'>>, 'get'>): boolean {
   for (let at = join, seen = new Set<string>(); at && !seen.has(at.id); at = at.base && 'result' in at.base ? byId.get(at.base.result) : undefined) {
     if (benchInspection(at)) return true;
     if (at.verb !== 'actuate') return false;
@@ -1238,7 +1238,10 @@ export function presentationReferences(graph: Pick<Graph, 'presentation'>): { fr
   for (const [name, chapter] of Object.entries(graph.presentation?.chapters ?? {})) for (const choice of coverChoices(chapter.cover)) out.push({ from: `presentation.chapters.${name}.cover`, join: choice.join });
   return out;
 }
-export function physicalOf(graph: Graph): Json {
-  const teaching = Object.fromEntries(Object.entries(graph.presentation?.steps ?? {}).flatMap(([id, s]) => s.teaching ? [[id, s.teaching]] : []));
-  return { dataset: graph.dataset, positions: graph.positions, joins: graph.joins.map(({ intent: _i, ...r }) => r.rests ? { ...r, rests: heldInHand(r.rests) ? { hand: true } : { face: r.rests.face } } : r), teaching, ...(graph.covers ? { covers: graph.covers } : {}) };
+export function physicalOf({ dataset, positions, joins, covers, presentation: { chapterOrder, steps } }: Graph): Graph {
+  const plays = Object.entries(steps ?? {}).flatMap(([id, { teaching, continues, labels }]): [string, StepPresentation][] => teaching || continues || labels ? [[id, { ...(teaching ? { teaching } : {}), ...(continues ? { continues } : {}), ...(labels ? { labels } : {}) }]] : []);
+  return {
+    ...emptyGraph(dataset), positions, ...(covers ? { covers } : {}), presentation: { ...(chapterOrder ? { chapterOrder } : {}), ...(plays.length ? { steps: Object.fromEntries(plays) } : {}) },
+    joins: joins.map(({ intent: _why, ...join }) => join.rests ? { ...join, rests: heldInHand(join.rests) ? { hand: true, reason: '' } : { face: join.rests.face, reason: '' } } : join),
+  };
 }

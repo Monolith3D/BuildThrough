@@ -83,7 +83,7 @@ test('building a project writes one guide that carries its sizes', async () => {
   await write({ op: 'build' });
   const written = JSON.parse(fs.readFileSync(path.join(store, 'written', 'enclosure.json'), 'utf8')) as Guide;
   assert.deepEqual([written.rev, Object.keys(written.sizes?.grid ?? {})], [rev, ['build_x', 'build_y', 'build_z']]);
-  const [compiled, gate] = [await fixtureHandle({ op: 'compile', dataset: 'enclosure' }), await fixtureHandle({ op: 'gate', dataset: 'enclosure', scope: 'full' })] as unknown as [{ sequence: string }, { admitted: boolean; findings: { byCode: Record<string, number> } }];
+  const [compiled, gate] = [await fixtureHandle({ op: 'compile', dataset: 'enclosure' }), await fixtureHandle({ op: 'gate', dataset: 'enclosure' })] as unknown as [{ sequence: string }, { admitted: boolean; findings: { byCode: Record<string, number> } }];
   assert.deepEqual([JSON.parse(fs.readFileSync(compiled.sequence, 'utf8')), gate.admitted, gate.findings.byCode['SIZE_CHANGES_STEP']], [written, false, 1], 'a compile stores the same guide, and the gate judges it at every size');
 });
 

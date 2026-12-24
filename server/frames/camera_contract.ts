@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cameraOf, type Camera, type Graph, type Join, type StepPresentation } from '../joins/model.ts';
 import type { LintFinding } from '../joins/hardware_lint.ts';
+import { covers, setText } from '../joins/part_set.ts';
+import { memoWeak } from '../joins/util.ts';
 
 export const HIDDEN_PART = 0.5;
 export const START_HIDDEN_PART = 0.10;
@@ -368,19 +370,15 @@ export interface StageDigest extends CameraGraphModel {
   breaks: StageContinuityBreak[]
 }
 
+const shownTexts = new WeakMap<StageStepState, string>();
 export function stageDigest(model: StageModelSnapshot | null): StageDigest | null {
   if (!model) return null;
-  const rows = new Map<string, crypto.Hash>(), sorted = new WeakMap<ReadonlySet<string>, string>();
-  const partText = (set: ReadonlySet<string>): string => {
-    let t = sorted.get(set);
-    if (t === undefined) sorted.set(set, t = [...set].sort().join(','));
-    return t;
-  };
+  const rows = new Map<string, crypto.Hash>();
   const steps = (model.steps ?? []).map(step => ({ key: step.key, stage: stageMetaOf(step.join, model).key }));
   for (const sm of steps.length ? (model.samples ?? []).filter(s => s.sample.stored) : []) for (const step of steps) {
     const st = sm.states.get(step.key);
     if (!st?.active) continue;
-    const row = `${sm.sample.key}|${step.key}|${st.bench ? 'b' : 'm'}|${partText(st.start)}|${partText(st.finish)}`;
+    const row = `${sm.sample.key}|${step.key}|${memoWeak(shownTexts, st, () => crypto.createHash('sha256').update(`${st.bench ? 'b' : 'm'}|${setText(st.start)}|${setText(st.finish)}`).digest('base64'))}`;
     const hash = rows.get(step.stage);
     if (hash) hash.update('\n' + row); else rows.set(step.stage, crypto.createHash('sha256').update(row));
   }
@@ -464,7 +462,7 @@ function continuityBreaks(model: StageModelSnapshot): StageContinuityBreak[] {
     for (const step of model.steps) {
       const st = sm.states.get(step.key);
       if (!st?.active || st.bench) continue;
-      if (prev && prev.step.stage !== step.stage) {
+      if (prev && prev.step.stage !== step.stage && !covers(prev.visible, st.start, st.away)) {
         const prevGone = prev.gone;
         const missing = [...prev.visible].filter(p => !prevGone?.has(p) && !st.start.has(p) && !st.away?.has(p)).sort();
         if (missing.length) {

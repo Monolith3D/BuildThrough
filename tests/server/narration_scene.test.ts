@@ -176,8 +176,8 @@ for(const part of ['donor','pin'])test(`an inspected ${part} can carry into a st
   assert.ok(must(sm.states.get('js_wrap'),'inspection carry').finish.has(part));
   assert.deepEqual(checkInvariants(model,graph).violations.filter(v=>v.code==='SHOWN_BEFORE_NAMED'),[]);
   if(part==='donor'){
-   const outside=must(sm.states.get('js_tighten'),'new stage');assert.ok(!outside.finish.has(part));outside.start=new Set([...outside.start,part]);outside.finish=new Set([...outside.finish,part]);
-   assert.ok(checkInvariants(model,graph).violations.some(v=>v.code==='SHOWN_BEFORE_NAMED'&&v.step==='js_tighten'),'an earlier scene does not globally name unrelated source visibility');
+   const broken=buildModel({...f.project},graph),outside=must(must(broken.samples[0],'sample').states.get('js_tighten'),'new stage');assert.ok(!outside.finish.has(part));outside.start=new Set([...outside.start,part]);outside.finish=new Set([...outside.finish,part]);
+   assert.ok(checkInvariants(broken,graph).violations.some(v=>v.code==='SHOWN_BEFORE_NAMED'&&v.step==='js_tighten'),'an earlier scene does not globally name unrelated source visibility');
   }
  }finally{f.close();}
 });

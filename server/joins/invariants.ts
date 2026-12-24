@@ -1,11 +1,13 @@
 import { benchInspection, isRest, restJoinOf, type Graph, type Problem } from './model.ts';
-import type { Arrival, GraphModel, Instance, SampleModel } from './resolve.ts';
-import { playedArrivals, stepAdmission, type GuideStep } from './guide.ts';
-import { instanceKey, windowKey } from './repeat.ts';
+import type { GraphModel } from './resolve.ts';
+import { type ShapedArrival, type ShapedInstance, instanceText, type ShapedNode, shapeText } from './shape.ts';
+import { playedArrivals, stepAdmission, type GuideStep, type StepState } from './guide.ts';
+import type { Project, Sample } from './project.ts';
+import { instanceKey, windowKey, type Copies } from './repeat.ts';
 import { readReceipts } from './history.ts';
-import { into, isStandIn, occName, pushTo as pushMap, toolOf } from './util.ts';
-import type { Operation } from './operations.ts';
-import { BitBuilder, EMPTY_SPAN, occTable, PartSet, spanFrom, spanHasId, spanOutside, spansOverlap, spanWord, type BitSpan } from './part_set.ts';
+import { into, isStandIn, memoWeak, occName, pushTo as pushMap, sha256, toolOf } from './util.ts';
+import type { Beat, Move, Operation } from './operations.ts';
+import { BitBuilder, EMPTY_SPAN, occTable, PartSet, setText, spanFrom, spanHasId, spanOutside, spansOverlap, spanWord, type BitSpan } from './part_set.ts';
 
 export type Invariant = 1 | 2 | 3 | 4 | 5 | 6;
 export interface Violation {
@@ -43,11 +45,11 @@ type FixtureGroup = { idx: number; parts: string[] };
 type BeatPlan = { continues?: boolean; workingSet: readonly string[]; moves: readonly { ops: readonly { kind: string; movers: readonly string[] }[] }[] };
 
 const EMPTY_ARR: readonly string[] = [], EMPTY_SET: ReadonlySet<string> = new Set();
-const EMPTY_INSTS: readonly Instance[] = [];
-const EMPTY_ARRIVALS: readonly Arrival[] = [];
+const EMPTY_INSTS: readonly ShapedInstance[] = [];
+const EMPTY_ARRIVALS: readonly ShapedArrival[] = [];
 const EMPTY_CLASSES: readonly string[][] = [];
 const EMPTY_INFO: UnitInfo = { span: EMPTY_SPAN, realSpan: EMPTY_SPAN, ids: new Int32Array(0), m0: 0, m1: 0 };
-const mechanism = (sm: SampleModel, op: Operation): boolean => op.kind === 'actuate' && !!sm.nodes.get(op.join)?.join.parts?.length;
+const mechanism = (sm: Pick<CheckedBuild, 'nodes'>, op: CheckedOperation): boolean => op.kind === 'actuate' && !!sm.nodes.get(op.join)?.join.parts?.length;
 
 const hasSplitCandidate = (units: readonly ActiveUnit[], shown: BitSpan, away: BitSpan): boolean => {
   const sb = shown.words;
@@ -110,7 +112,7 @@ const hasNewMasked = (src: BitSpan, mask: BitSpan, dst: BitSpan): boolean => {
   for (let w = Math.max(src.base, mask.base), hi = Math.min(src.base + src.len, mask.base + mask.len); w < hi; w++) if ((spanWord(src, w) & spanWord(mask, w) & ~spanWord(dst, w)) !== 0) return true;
   return false;
 };
-const ownPartsOf = (rep: Instance | undefined, kind: GuideStep['kind'], away: ReadonlySet<string>): string[] => rep && kind === 'taught' ? [...rep.startParts, ...rep.baseParts].filter(p => !away.has(p)) : [];
+const ownPartsOf = (rep: ShapedInstance | undefined, kind: GuideStep['kind'], away: ReadonlySet<string>): string[] => rep && kind === 'taught' ? [...rep.startParts, ...rep.baseParts].filter(p => !away.has(p)) : [];
 const missingOf = (shown: ReadonlySet<string>, feed: (add: (p: string) => void) => void): string[] => {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -143,34 +145,62 @@ const collectDue = (plan: readonly BeatPlan[], k: number): string[] => {
   return due;
 };
 
-export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'violations' | 'information'> {
-  const violations: Violation[] = [];
-  const information: Violation[] = [];
-  const walk = model.walk;
-  const steps = model.steps;
-  const name = (p: string): string => occName(model.project, p);
-  const few = (ids: readonly string[]): string => ids.slice(0, 3).map(name).join(', ');
-  const walkAt = new Map(walk.map((id, i) => [id, i]));
-  const stored = model.samples.filter(sm => sm.sample.stored);
-  const admission = stepAdmission(model);
-  const arrivingCache = new Map<string, boolean>();
-  const rest = restJoinOf(model.graph);
-  const arrivesSomewhere = (id: string): boolean => into(arrivingCache, id, () => stored.some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => i.arrivals.length)));
+type CheckedOperation = Pick<Operation, 'copy' | 'instance' | 'join' | 'kind' | 'input' | 'order' | 'sub' | 'movers'>;
+type CheckedMove = Pick<Move, 'kind' | 'phase' | 'train' | 'at'> & { ops: readonly CheckedOperation[] };
+type CheckedBeat = Pick<Beat, 'kind' | 'continues' | 'workingSet'> & { moves: readonly CheckedMove[] };
+type CheckedState = Pick<StepState, 'start' | 'finish' | 'away' | 'hiddenInstalled' | 'beats' | 'active' | 'bench' | 'represented' | 'smart'> & { played: ShapedInstance | null; finished: readonly ShapedInstance[]; plan: readonly CheckedBeat[] };
+interface CheckedGuide { walk: readonly string[]; steps: readonly GuideStep[]; rest: boolean; arrives: readonly string[]; omitted: readonly string[] }
+interface CheckedBuild {
+  sample: Pick<Sample, 'label' | 'occIds'>; admitted: readonly boolean[]; copies: Copies; frames: ReadonlyMap<string, { kind: string }>; owner: ReadonlyMap<string, { join: string }>;
+  nodes: ReadonlyMap<string, ShapedNode>; states: ReadonlyMap<string, CheckedState>; operations: ReadonlyMap<string, readonly CheckedOperation[]>
+}
+const stateTexts = new WeakMap<CheckedState, string>(), listTexts = new WeakMap<readonly CheckedOperation[], string>(), copyTexts = new WeakMap<Copies, string>();
+const operationsText = (list: readonly CheckedOperation[]): string => memoWeak(listTexts, list, () => sha256(JSON.stringify(list.map(({ copy, instance, join, kind, input, order, sub, movers }) => [copy, instance, join, kind, input, order, sub, movers]))));
+const beatText = ({ kind, continues, workingSet, moves }: CheckedBeat): unknown => [kind, continues, workingSet, moves.map(({ kind, phase, train, at, ops }) => [kind, phase, train, at, operationsText(ops)])];
+export const stateText = (state: CheckedState | undefined): string => state ? memoWeak(stateTexts, state, () => {
+  const { start, finish, away, hiddenInstalled, beats, plan, active, bench, played, finished, represented, smart } = state;
+  return sha256(JSON.stringify([[start, finish, ...away ? [away] : [], '|', ...hiddenInstalled ? [hiddenInstalled] : [], '|', ...beats].map(set => typeof set === 'string' ? set : setText(set)), plan.map(beatText), active, bench, played && instanceText(played), finished.map(instanceText), represented, smart]));
+}) : '';
+const copiesText = (copies: Copies): string => memoWeak(copyTexts, copies, () => sha256(JSON.stringify([[...copies.classes], [...copies.instances].map(([key, { of, mapping }]) => [key, of, ...mapping]), [...copies.windows].map(([key, { of, mapping }]) => [key, of, ...mapping])])));
+const buildText = (guide: string, walk: readonly string[], { sample, admitted, copies, frames, owner, nodes, states, operations }: CheckedBuild): string => sha256(JSON.stringify([
+  guide, sample.label, setText(sample.occIds), admitted, copiesText(copies), [...frames].map(([id, { kind }]) => [id, kind]), [...owner].map(([part, { join }]) => [part, join]), walk.map(id => shapeText(nodes.get(id))), [...states].map(([key, state]) => [key, stateText(state)]), walk.map(id => operationsText(operations.get(id) ?? NO_OPERATIONS)),
+]));
+const NO_OPERATIONS: readonly CheckedOperation[] = [];
+type Found = Pick<InvariantReport, 'violations' | 'information'>;
+const checkedBuilds = new WeakMap<Project, Map<string, { text: string; found: Found }>>();
+
+export function modelInvariants(model: GraphModel): Found {
+  const stored = model.samples.filter(sm => sm.sample.stored), admission = stepAdmission(model), out: Found = { violations: [], information: [] };
   for (const sm of model.samples) for (const p of sm.problems) {
-    if (p.code === 'TRAY_RESULT') violations.push({ invariant: 2, code: p.code, join: p.join, sample: sm.sample.label, message: p.message, ...(p.subject ? { part: p.subject } : {}) });
-    if (p.code === 'JOINED_TWICE') violations.push({ invariant: 3, code: p.code, join: p.join, sample: sm.sample.label, message: p.message });
+    if (p.code === 'TRAY_RESULT') out.violations.push({ invariant: 2, code: p.code, join: p.join, sample: sm.sample.label, message: p.message, ...(p.subject ? { part: p.subject } : {}) });
+    if (p.code === 'JOINED_TWICE') out.violations.push({ invariant: 3, code: p.code, join: p.join, sample: sm.sample.label, message: p.message });
   }
+  const guide: CheckedGuide = { walk: model.walk, steps: model.steps, rest: !!restJoinOf(model.graph), arrives: model.walk.filter(id => stored.some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => i.arrivals.length))), omitted: [...model.project.omitted].sort() };
+  const known = memoWeak(checkedBuilds, model.project, () => new Map<string, { text: string; found: Found }>()), text = sha256(JSON.stringify(guide)), check = buildChecker(model.project, guide);
+  for (const { sample, copies, frames, owner, nodes, states, operations } of stored) {
+    const build: CheckedBuild = { sample, admitted: model.steps.map(step => !!admission.get(step.key)?.has(sample.key)), copies, frames, owner, nodes, states, operations }, own = buildText(text, model.walk, build), was = known.get(sample.key), now = was?.text === own ? was : { text: own, found: check(build) };
+    known.set(sample.key, now);
+    for (const one of now.found.violations) out.violations.push(one);
+    for (const one of now.found.information) out.information.push(one);
+  }
+  return out;
+}
+
+function buildChecker(project: Pick<Project, 'occ'>, { walk, steps, rest, arrives, omitted }: CheckedGuide): (build: CheckedBuild) => Found {
+  let violations: Violation[] = [], information: Violation[] = [];
+  const name = (p: string): string => occName(project, p);
+  const few = (ids: readonly string[]): string => ids.slice(0, 3).map(name).join(', ');
+  const walkAt = new Map(walk.map((id, i) => [id, i])), arriving = new Set(arrives), leftOut = new Set(omitted);
   const stepsOf = new Map<string, GuideStep[]>();
   const taughtByJoin = new Map<string, (GuideStep | undefined)[]>();
   const copiesByStage = new Map<string, { at: number; key: string }[]>();
-  const stepAdmitted = steps.map(st => admission.get(st.key));
   const stepWalkAt = steps.map(st => walkAt.get(st.join) ?? 0);
   for (const step of steps) {
     pushMap(stepsOf, step.join, step);
     if (step.kind === 'taught') into(taughtByJoin, step.join, () => [])[step.cls] = step;
     if (step.kind === 'copies') pushMap(copiesByStage, step.stage, { at: walkAt.get(step.join) ?? -1, key: step.key });
   }
-  const table = occTable(model.project);
+  const table = occTable(project);
   const unitCache = new Map<readonly string[], UnitInfo>();
   const spanOf = (set: ReadonlySet<string> | null | undefined): BitSpan => !set || set.size === 0 ? EMPTY_SPAN : set instanceof PartSet && set.table === table ? set : spanFrom(table, set);
   const buildUnitInfo = (arr: readonly string[], from: number, seed: UnitInfo | null): UnitInfo => {
@@ -201,7 +231,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
     return info;
   };
   const unitInfoOf = (arr: readonly string[]): UnitInfo => !arr.length ? EMPTY_INFO : (unitCache.get(arr) ?? buildUnitInfo(arr, 0, null));
-  const unitInfoForInst = (inst: Instance): UnitInfo => {
+  const unitInfoForInst = (inst: ShapedInstance): UnitInfo => {
     const arr = inst.partsAfter, hit = unitCache.get(arr);
     if (hit) return hit;
     const base = inst.baseParts;
@@ -239,7 +269,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
     dueBits.add(p);
   };
 
-  function checkSample(sm: SampleModel): void {
+  function checkSample(sm: CheckedBuild): void {
     let sampleOccCache: BitSpan | null = null;
     let walkCursor = 0;
     let namedCursor = -1;
@@ -250,7 +280,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
     const sample = sm.sample.label;
     const activeUnits: ActiveUnit[] = [];
     const unitIdx = new Map<string, number>();
-    const shortArrivals: Arrival[] = [];
+    const shortArrivals: ShapedArrival[] = [];
     shownEver.clear();
     namedBits.clear();
     activeAny.clear();
@@ -328,7 +358,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
         }
       }
     };
-    const mayOweCopy = (join: string, inst: Instance): boolean => {
+    const mayOweCopy = (join: string, inst: ShapedInstance): boolean => {
       if (sm.copies.instances.has(instanceKey(join, inst.id))) return spanOutside(unitInfoForInst(inst).span, standInBits);
       return sm.copies.windows.size > 0 && inst.arrivals.some(a => sm.copies.windows.has(windowKey(join, inst.id, a.order)));
     };
@@ -340,7 +370,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
       if (parts.length) fixtureGroups.push({ idx, parts });
     }
     let previousScene: { stage: string; finishSpan: BitSpan; sceneNamed: BitBuilder } | undefined;
-    const sampleKey = sm.sample.key, sampleOccIds = sm.sample.occIds;
+    const sampleOccIds = sm.sample.occIds;
 
     for (let stepIndex = 0; stepIndex < steps.length; stepIndex++) {
       const step = steps[stepIndex] as GuideStep, state = sm.states.get(step.key);
@@ -348,7 +378,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
         stepFail(2, 'STEP_MISSING', step, `${step.key} has no state at ${sample}`);
         continue;
       }
-      const displayed = !!stepAdmitted[stepIndex]?.has(sampleKey), at = stepWalkAt[stepIndex] as number;
+      const displayed = !!sm.admitted[stepIndex], at = stepWalkAt[stepIndex] as number;
       if (at < walkCursor) {
         activeUnits.length = 0;
         unitIdx.clear();
@@ -504,7 +534,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
           ownSpan = ownBits;
         }
       }
-      let playedRep: readonly Arrival[] = EMPTY_ARRIVALS;
+      let playedRep: readonly ShapedArrival[] = EMPTY_ARRIVALS;
       if (rep && step.kind === 'taught') playedRep = rep.arrivals.length && sm.copies.windows.size ? playedArrivals(sm, step.join, rep) : rep.arrivals;
       standInBits.clear();
       if (displayed) {
@@ -688,7 +718,7 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
         }
         if (ins.startParts.length) hasAny = true;
       }
-      if (!hasAny || (node.join.verb === 'join' && !hasArr && !node.preparation?.length && !node.worked?.size && arrivesSomewhere(id))) continue;
+      if (!hasAny || (node.join.verb === 'join' && !hasArr && !node.preparation?.length && !node.worked?.size && arriving.has(id))) continue;
       const classes = sm.copies.classes.get(id) ?? EMPTY_CLASSES;
       const taughtSteps = taughtByJoin.get(id);
       const multiMap = playedMulti.size ? playedMulti.get(id) : undefined;
@@ -730,13 +760,17 @@ export function modelInvariants(model: GraphModel): Pick<InvariantReport, 'viola
     }
     for (const p of sampleOccIds) {
       const owner = sm.owner.get(p);
-      if (!owner && !model.project.omitted.has(p) && !rest) violations.push({ invariant: 3, code: 'PART_UNACCOUNTED', sample, part: p, message: `${name(p)} (${p}) is named by no join and declared by no omission` });
+      if (!owner && !leftOut.has(p) && !rest) violations.push({ invariant: 3, code: 'PART_UNACCOUNTED', sample, part: p, message: `${name(p)} (${p}) is named by no join and declared by no omission` });
       else if (owner && !shownEver.has(p) && !isRest(sm.nodes.get(owner.join)?.join)) violations.push({ invariant: 3, code: 'NEVER_SHOWN', join: owner.join, sample, part: p, message: `${name(p)} (${p}) is named by ${owner.join} and shown by no step` });
     }
   }
 
-  for (let i = 0; i < stored.length; i++) checkSample(stored[i] as SampleModel);
-  return { violations, information };
+  return build => {
+    violations = [];
+    information = [];
+    checkSample(build);
+    return { violations, information };
+  };
 }
 
 export function checkInvariants(model: GraphModel, graph: Graph = model.graph, options: InvariantOptions = {}, own = modelInvariants(model)): InvariantReport {
