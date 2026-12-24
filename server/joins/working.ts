@@ -1,6 +1,6 @@
 import { at, numAt } from '../checked.ts';
 import type { Mat } from '../numeric.ts';
-import { invertRigid, mul, sub, transformBox, transformDir, transformPoint, type Box, type Vec3 } from './vec.ts';
+import { invertRigid, mul, shiftBox, sub, transformBox, transformDir, transformPoint, type Box, type Vec3 } from './vec.ts';
 import type { Operation, Pose } from './operations.ts';
 
 export const HALF_TURN_RAD = Math.PI - 1e-2;
@@ -25,6 +25,10 @@ export function turnMatrix(axis: Vec3, origin: Vec3, angle: number): Mat {
 }
 
 export const transformedBox = (box: Box, matrix: Mat): Box => transformBox(matrix, box);
+export const standingBox = (seat: Box, turn: FrameRotation | undefined, offset: Vec3 | undefined): Box => {
+  const box = turn ? transformBox(turn.matrix, seat) : seat;
+  return offset ? shiftBox(box, offset) : box;
+};
 const sameMat = (a: FrameRotation | undefined, b: FrameRotation | undefined, n: number): boolean => {
   const x = a?.matrix ?? IDENTITY, y = b?.matrix ?? IDENTITY;
   if (x === y) return true;

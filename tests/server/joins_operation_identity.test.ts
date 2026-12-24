@@ -7,8 +7,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { at, got, must } from '../../server/checked.ts';
 import { loadProject } from '../../server/joins/project.ts';
-import { buildModel } from '../../server/joins/resolve.ts';
-import { acceptedPhysicalIssue, physicalIdentities, physicalIdentity, physicalIssues, proofOf, testing } from '../../server/joins/geometry.ts';
+import { buildModel, type GraphModel } from '../../server/joins/resolve.ts';
+import { acceptanceLookup, acceptedPhysicalIssue, physicalIssues, proofOf, testing, type PhysicalIssue } from '../../server/joins/geometry.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
 import { commitGraph, readGraph, storePaths, writeOutput } from '../../server/joins/store.ts';
 import type { Graph } from '../../server/joins/model.ts';
@@ -39,25 +39,21 @@ function fixture() {
   }
   const made = at(got(sm.operations, 'fit'), 0), op = Object.assign(made, { present: [...presentOf(made)], displaced: displacedOf(made) });
   got(sm.operations, 'fit').push({ ...structuredClone(op), key: 'sibling' });
-  const issue = () => {
+  const issue = (where = 14.01) => {
     const piece = at(testing.piecesOf(op), 0);
     const key = must(testing.keyOf(project, sm, catalog, op, piece.movers), 'fixture value');
     assert.ok(key.partners.length);
-    writeAnswer('enclosure', key.key, { status: 'collision', probes: 1, findings: [{ m: 0, p: 0, phase: 0, at: 14.01 }], seat: [], deflection: [], thread: [], contact: [], excusedNames: [], order: key.order });
+    writeAnswer('enclosure', key.key, { status: 'collision', probes: 1, findings: [{ m: 0, p: 0, phase: 0, at: where }], seat: [], deflection: [], thread: [], contact: [], excusedNames: [], order: key.order });
     return must(physicalIssues(proofOf(project, model, new Map(), s => s === sm ? catalog : null)).find(i => i.operation === op.key), 'fixture value');
   };
   return { model, sm, catalog, op, issue };
 }
-const legacy = (issue: ReturnType<ReturnType<typeof fixture>['issue']>) => {
-  const old = issue;
-  return must(physicalIssues([{ family: 'FI', checkedAt: old.sample, joins: [{ join: old.join, identity: old.proofIdentity, motionKeys: old.motionKeys, status: 'collision', collisions: [{ part: '', blocker: '', mover: at(old.parts, 0), other: at(old.parts, 1), operation: must(old.operation, 'fixture value'), phase: must(old.phase, 'fixture value'), at: must(old.at, 'fixture value') }] }] }])[0], 'fixture value');
-};
+const seenBefore = (model: GraphModel, ...issues: PhysicalIssue[]) => ({ ...acceptanceLookup(model), witnesses: () => testing.byName(issues) });
 
-test('sibling route changes preserve the finding while whole-join freshness changes', () => {
-  const f = fixture(), before = f.issue(), whole = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
+test('sibling route changes preserve the finding while the motion of the join is measured afresh', () => {
+  const f = fixture(), before = f.issue();
   at(at(got(f.sm.operations, 'fit'), 1).phases, 0).from.offset[1] -= 25;
   const after = f.issue();
-  assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), whole);
   assert.notDeepEqual(after.motionKeys, before.motionKeys);
   assert.equal(after.identity, before.identity);
 });
@@ -90,24 +86,23 @@ test('own route, receiver state, solids, facts and permissions each invalidate t
 });
 
 test('legacy acceptance requires the same scoped finding and survives a history read without graph edits', () => {
-  const f = fixture(), before = f.issue(), old = legacy(before);
-  at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: old.code as 'SWEEP_COLLISION', identity: old.identity, decision: 'sanction' }] };
+  const f = fixture(), before = f.issue(), earliest = testing.earliestName(before);
+  at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: 'SWEEP_COLLISION', identity: earliest, decision: 'sanction' }] };
   const untouched = JSON.stringify(at(f.model.graph.joins, 2).intent);
-  assert.ok(acceptedPhysicalIssue(f.model, before));
+  assert.ok(acceptedPhysicalIssue(f.model, before, seenBefore(f.model, before)));
   at(at(got(f.sm.operations, 'fit'), 1).phases, 0).from.offset[1] -= 25;
   const after = f.issue();
   assert.equal(acceptedPhysicalIssue(f.model, after), null, 'an acceptance alone cannot bridge a legacy hash');
-  const accepted = acceptedPhysicalIssue(f.model, after, [before]);
+  const accepted = acceptedPhysicalIssue(f.model, after, seenBefore(f.model, before));
   assert.deepEqual(accepted?.acceptanceEvidence, before);
-  assert.equal(acceptedPhysicalIssue(f.model, { ...after, at: 15 }, [before]), null);
-  assert.equal(acceptedPhysicalIssue(f.model, { ...after, parts: [...after.parts].reverse() }, [before]), null);
+  assert.equal(acceptedPhysicalIssue(f.model, f.issue(15), seenBefore(f.model, before)), null);
   writeOutput(storePaths('enclosure').graph, f.model.graph);
   commitGraph('enclosure', 1, current => current, { physical: { accepted: [{ ...after, acceptanceEvidence: must(accepted, 'accepted finding').acceptanceEvidence }] } });
   const reopened = { ...f.model, graph: readGraph('enclosure') };
   assert.ok(acceptedPhysicalIssue(reopened, after));
   assert.equal(JSON.stringify(at(reopened.graph.joins, 2).intent), untouched);
   at(f.op.phases, 0).from.offset[1] -= 1;
-  assert.equal(acceptedPhysicalIssue(reopened, f.issue(), [before]), null, 'changed own motion cannot inherit the acceptance');
+  assert.equal(acceptedPhysicalIssue(reopened, f.issue(), seenBefore(reopened, before)), null, 'changed own motion cannot inherit the acceptance');
   fs.rmSync(storePaths('enclosure').history);
   assert.equal(acceptedPhysicalIssue(reopened, after), null, 'missing evidence fails closed');
 });
@@ -119,14 +114,13 @@ test('a stored acceptance still names its finding once lowering held tilted excu
   leg.label = 'lowered, held tilted';
   leg.permits = { seat: false, deflection: false, thread: false };
   const before = f.issue();
-  const serialized = legacy({ ...before, proofIdentity: physicalIdentities(f.model, f.sm, f.catalog, true)('fit') }).identity;
-  assert.deepEqual(before.formerIdentities, [serialized], 'nothing to bridge before the change but the proof serialization');
+  assert.deepEqual(testing.olderNamesOf(before), [], 'nothing to bridge before the change');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: before.code as 'SWEEP_COLLISION', identity: before.identity, decision: 'sanction' }] };
   // The same leg now excuses a declared flexure within its bound: the operation, and so the finding, has a new identity.
   leg.permits = { seat: false, deflection: true, thread: false, boundedFlexure: true };
   const after = f.issue();
   assert.notEqual(after.identity, before.identity);
-  assert.ok(after.formerIdentities?.includes(before.identity), 'the finding remembers the identity it had');
+  assert.ok(testing.olderNamesOf(after).includes(before.identity), 'the finding remembers the identity it had');
   assert.ok(acceptedPhysicalIssue(f.model, after), 'its stored acceptance still accepts it');
   // A changed contact is a new finding, bridged or not.
   leg.from.offset[1] -= 1;
@@ -138,14 +132,14 @@ test('a legacy acceptance whose witness was measured before lowering excused a f
   const leg = at(f.op.phases, 0);
   leg.label = 'lowered, held tilted';
   leg.permits = { seat: false, deflection: false, thread: false };
-  const before = f.issue(), old = legacy(before);
-  at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: old.code as 'SWEEP_COLLISION', identity: old.identity, decision: 'sanction' }] };
-  assert.ok(acceptedPhysicalIssue(f.model, before), 'accepted by its witness before the change');
+  const before = f.issue(), earliest = testing.earliestName(before);
+  at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: 'SWEEP_COLLISION', identity: earliest, decision: 'sanction' }] };
+  assert.ok(acceptedPhysicalIssue(f.model, before, seenBefore(f.model, before)), 'accepted by its witness before the change');
   leg.permits = { seat: false, deflection: true, thread: false, boundedFlexure: true };
   const after = f.issue();
-  assert.ok(after.formerIdentities?.includes(before.identity));
-  assert.deepEqual(acceptedPhysicalIssue(f.model, after, [before])?.acceptanceEvidence, before, 'the witness names the finding by the identity it had');
-  assert.equal(acceptedPhysicalIssue(f.model, { ...after, at: 15 }, [before]), null, 'a changed contact is not bridged');
+  assert.ok(testing.olderNamesOf(after).includes(before.identity));
+  assert.deepEqual(acceptedPhysicalIssue(f.model, after, seenBefore(f.model, before))?.acceptanceEvidence, before, 'the witness names the finding by the identity it had');
+  assert.equal(acceptedPhysicalIssue(f.model, f.issue(15), seenBefore(f.model, before)), null, 'a changed contact is not bridged');
 });
 
 test('a rotation of a part the operation does not read leaves its finding standing, and one stored before still accepts it', () => {
@@ -156,7 +150,7 @@ test('a rotation of a part the operation does not read leaves its finding standi
   const after = f.issue();
   assert.equal(after.identity, before.identity, 'the unchanged contact keeps its identity');
   // An acceptance stored when every rotation of the build was read still names it.
-  const legacy = must(after.formerIdentities?.[0], 'the identity it had with every rotation');
+  const legacy = must(testing.olderNamesOf(after)[0], 'the identity it had with every rotation');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: after.code as 'SWEEP_COLLISION', identity: legacy, decision: 'sanction' }] };
   assert.ok(acceptedPhysicalIssue(f.model, after));
   // Turning a part the operation reads is a new finding.
@@ -168,91 +162,24 @@ test('an acceptance bound through an earlier identity outlives later unrelated e
   const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'elsewhere', local: [0, 0, 0] as [number, number, number] };
   f.op.rotations = new Map([...(f.op.rotations ?? []), ['elsewhere', turned]]);
   const bound = f.issue();
-  const legacy = must(bound.formerIdentities?.[0], 'the identity it had with every rotation');
+  const legacy = must(testing.olderNamesOf(bound)[0], 'the identity it had with every rotation');
   at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: bound.code as 'SWEEP_COLLISION', identity: legacy, decision: 'sanction' }] };
   const first = must(acceptedPhysicalIssue(f.model, bound), 'accepted through its earlier identity');
-  assert.deepEqual(first.acceptanceEvidence, bound, 'the finding itself is the witness');
+  assert.deepEqual(first.acceptanceEvidence, { ...bound, formerIdentities: testing.olderNamesOf(bound) }, 'the finding itself is the witness');
   // Another part elsewhere is turned: the every-rotation identity moves on, the finding does not.
   f.op.rotations = new Map([...f.op.rotations, ['farther', { ...turned, part: 'farther' }]]);
   const later = f.issue();
   assert.equal(later.identity, bound.identity);
-  assert.ok(!later.formerIdentities?.includes(legacy));
+  assert.ok(!testing.olderNamesOf(later).includes(legacy));
   assert.equal(acceptedPhysicalIssue(f.model, later), null, 'nothing binds it without a witness');
-  assert.ok(acceptedPhysicalIssue(f.model, later, [bound]), 'the write before it is the witness');
+  assert.ok(acceptedPhysicalIssue(f.model, later, seenBefore(f.model, must(first.acceptanceEvidence, 'its witness'))), 'the write before it is the witness');
   // A reload reads the witness its write kept.
   writeOutput(storePaths('enclosure').graph, f.model.graph);
-  commitGraph('enclosure', readGraph('enclosure').rev, current => current, { physical: { accepted: [{ ...bound, acceptanceEvidence: bound }] } });
+  commitGraph('enclosure', readGraph('enclosure').rev, current => current, { physical: { accepted: [{ ...bound, acceptanceEvidence: first.acceptanceEvidence }] } });
   assert.ok(acceptedPhysicalIssue({ ...f.model, graph: readGraph('enclosure') }, later), 'history is the witness');
   // A changed contact is still a new finding.
   at(f.op.phases, 0).from.offset[1] -= 1;
-  assert.equal(acceptedPhysicalIssue({ ...f.model, graph: readGraph('enclosure') }, f.issue(), [bound]), null);
-});
-
-test('a part turned that the join neither moves nor shows leaves its proof standing, and one it shows does not', () => {
-  const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'elsewhere', local: [0, 0, 0] as [number, number, number] };
-  const proof = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
-  // A part not built yet is turned (a later join's nut corrected): no input of this join's proof.
-  f.op.rotations = new Map([...(f.op.rotations ?? []), ['elsewhere', turned]]);
-  assert.equal(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
-  const finding = f.issue();
-  assert.equal(finding.proofIdentity, proof);
-  // A part the join shows at its end is turned: its support reads that.
-  const shown = must([...got(f.sm.states, must(f.model.steps.find(st => st.join === 'fit'), 'fit step').key).finish][0], 'a shown part');
-  f.sm.rotationsAfter = new Map(f.sm.rotationsAfter).set('fit', new Map([...(f.sm.rotationsAfter?.get('fit') ?? []), [shown, { ...turned, part: shown }]]));
-  assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
-});
-
-test('a finding named by its proof identity is still accepted by the one its join had with every rotation', () => {
-  const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'elsewhere', local: [0, 0, 0] as [number, number, number] };
-  f.op.rotations = new Map([...(f.op.rotations ?? []), ['elsewhere', turned]]);
-  const now = f.issue();
-  // The finding as an acceptance stored before named it: by its join's proof identity with every rotation read.
-  const before = legacy({ ...now, proofIdentity: physicalIdentities(f.model, f.sm, f.catalog, true)('fit') });
-  assert.notEqual(before.identity, legacy(now).identity, 'the two serializations differ here');
-  assert.ok(now.formerIdentities?.includes(before.identity), 'the finding remembers the identity it had');
-  at(f.model.graph.joins, 2).intent = { decisions: ['sanction'], acceptances: [{ code: before.code as 'SWEEP_COLLISION', identity: before.identity, decision: 'sanction' }] };
-  assert.deepEqual(acceptedPhysicalIssue(f.model, now)?.acceptanceEvidence, now, 'the finding itself is the witness');
-  // A changed contact changes both serializations: nothing bridges it.
-  at(f.op.phases, 0).from.offset[1] -= 1;
-  assert.equal(acceptedPhysicalIssue(f.model, f.issue()), null);
-});
-
-test('the bench plane reads the turn of every part of the join at its end, shown or not', () => {
-  const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'member', local: [0, 0, 0] as [number, number, number] };
-  const member = must(at(must(f.sm.nodes.get('fit'), 'fit node').instances, 0).partsAfter[0], 'an instance member');
-  // Out of sight in every step of the join (a copied arrival shown only by a continuation).
-  for (const st of f.model.steps.filter(s => s.join === 'fit')) { const state = got(f.sm.states, st.key); state.start = new Set([...state.start].filter(p => p !== member)); state.finish = new Set([...state.finish].filter(p => p !== member)); }
-  const proof = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
-  f.sm.rotationsAfter = new Map(f.sm.rotationsAfter).set('fit', new Map([...(f.sm.rotationsAfter?.get('fit') ?? []), [member, { ...turned, part: member }]]));
-  assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), proof);
-});
-
-test('a contact reads the operation own motion and the two parts that meet, not the rest of its scene', () => {
-  const f = fixture(), turned = { matrix: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], pivot: [0, 0, 0] as [number, number, number], part: 'elsewhere', local: [0, 0, 0] as [number, number, number] };
-  const first = f.issue(), contact = must(first.contactIdentity, 'contact identity');
-  // Another part present is turned (a nut corrected in the same scene): the same contact.
-  const other = at(f.issue().parts, 1), bystander = must(f.op.present.find(p => p !== other), 'another part present');
-  f.op.rotations = new Map([...(f.op.rotations ?? []), [bystander, { ...turned, part: bystander }]]);
-  assert.notEqual(f.issue().operationIdentity, first.operationIdentity, 'the operation reads the part it holds present');
-  assert.equal(f.issue().contactIdentity, contact);
-  // A part carried along in the same move (a nut that now travels with its unit): the same contact.
-  const opNow = f.op as { movers: string[] };
-  opNow.movers.push(bystander);
-  assert.equal(f.issue().contactIdentity, contact);
-  opNow.movers.pop();
-  // A concurrent train neither part is in, rerouted: the same contact.
-  f.op.concurrent = [{ movers: [bystander], displaced: [], phases: structuredClone(f.op.phases) }];
-  assert.equal(f.issue().contactIdentity, contact);
-  at(at(f.op.concurrent, 0).phases, 0).from.offset[1] -= 5;
-  assert.equal(f.issue().contactIdentity, contact);
-  delete f.op.concurrent;
-  // The part met is turned: another contact.
-  f.op.rotations = new Map([...f.op.rotations, [other, { ...turned, part: other }]]);
-  const turnedOther = must(f.issue().contactIdentity, 'contact identity');
-  assert.notEqual(turnedOther, contact);
-  // The mover's own route changes: another contact.
-  at(f.op.phases, 0).from.offset[1] -= 1;
-  assert.notEqual(f.issue().contactIdentity, turnedOther);
+  assert.equal(acceptedPhysicalIssue({ ...f.model, graph: readGraph('enclosure') }, f.issue(), seenBefore({ ...f.model, graph: readGraph('enclosure') }, bound)), null);
 });
 
 test('the streamed operation identity is the hash of the whole record it always was, in both rotation ways', async () => {
@@ -293,42 +220,6 @@ test('a timeline reads back like the map it replaces at every snapshot, and part
   assert.deepEqual([parts.size, parts.has('a'), parts.has('d'), JSON.stringify(parts)], [3, true, false, '{}']);
   sharingParts(() => assert.equal(PartSet.of(['x', 'y']), PartSet.of(['x', 'y'])));
   assert.notEqual(PartSet.of(['x', 'y']), PartSet.of(['x', 'y']));
-});
-
-test('merkle physicalIdentity tracks earlier movers, ground faces, solids and parts without false invalidation', () => {
-  const f = fixture(), base = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
-  assert.equal(physicalIdentities(f.model, f.sm, f.catalog)('fit'), base);
-  const earlierOp = structuredClone(f.op);
-  earlierOp.join = 'frame';
-  earlierOp.key = 'earlier-frame';
-  earlierOp.movers = [at(f.op.present, 0)];
-  f.sm.operations = new Map(f.sm.operations).set('frame', [earlierOp]);
-  const withEarlier = physicalIdentity(f.model, f.sm, 'fit', f.catalog);
-  assert.notEqual(withEarlier, base, 'an earlier op moving a present part invalidates physicalIdentity');
-  at(earlierOp.phases, 0).from.offset[0] += 5;
-  assert.notEqual(physicalIdentity(f.model, f.sm, 'fit', f.catalog), withEarlier, 'editing an earlier op invalidates physicalIdentity');
-  const unrelatedOp = structuredClone(f.op);
-  unrelatedOp.join = 'frame';
-  unrelatedOp.key = 'unrelated';
-  unrelatedOp.movers = ['occ_unrelated_part'];
-  f.sm.operations = new Map(f.sm.operations).set('frame', [unrelatedOp]);
-  assert.equal(physicalIdentity(f.model, f.sm, 'fit', f.catalog), base, 'an earlier op moving an unrelated part leaves physicalIdentity unchanged');
-});
-
-test('a catalog without a content hash reads moved and resized solids, not only their shape hashes', () => {
-  const f = fixture(), id = at(f.op.present, 0), solid = at(got(f.catalog.solids, id), 0), before = physicalIdentities(f.model, f.sm, f.catalog)('fit');
-  assert.equal(f.catalog.contentSha, undefined);
-  solid.world = solid.world.map((row, r) => row.map((v, c) => c === 3 && r === 0 ? v + 7 : v));
-  const moved = physicalIdentities(f.model, f.sm, f.catalog)('fit');
-  assert.equal(moved, physicalIdentity(f.model, f.sm, 'fit', f.catalog));
-  assert.notEqual(moved, before);
-  solid.box = { min: [solid.box.min[0] - 3, solid.box.min[1], solid.box.min[2]], max: solid.box.max };
-  const resized = physicalIdentities(f.model, f.sm, f.catalog)('fit');
-  assert.notEqual(resized, moved);
-  assert.equal(resized, physicalIdentity(f.model, f.sm, 'fit', f.catalog));
-  assert.equal(physicalIdentities(f.model, f.sm, f.catalog)('fit'), physicalIdentity(f.model, f.sm, 'fit', f.catalog));
-  f.catalog.missing.set('occ_missing', 'no solid');
-  assert.equal(physicalIdentities(f.model, f.sm, f.catalog)('fit'), physicalIdentity(f.model, f.sm, 'fit', f.catalog));
 });
 
 test('a part set built while another is still reading its parts keeps both exact, and a throwing reader leaves none behind', () => {

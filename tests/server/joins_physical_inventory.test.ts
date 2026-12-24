@@ -4,10 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { physicalIdentity, physicalIdentities } from '../../server/joins/geometry.ts';
+import { geometrySample } from '../../server/joins/geometry.ts';
 import { withNarrationParticipants } from '../../server/joins/project.ts';
 import type { Project, Sample } from '../../server/joins/project.ts';
-import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
+import type { SampleModel } from '../../server/joins/resolve.ts';
 import { knownCatalog, testingWorker } from '../../server/joins/solidcraft.ts';
 
 function fixture(t:TestContext) {
@@ -35,13 +35,11 @@ function fixture(t:TestContext) {
     occIds:new Set(['a']),narration:new Map([['b',{}],['unused',{}]]),seat:()=>null} as unknown as Sample;
   const join={id:'fit',verb:'join',chapter:'Build',base:{part:{occ:['a']}},
     inputs:[{part:{occ:['b']},how:{kind:'place',dir:'+z',distance:5}}]};
-  const graph={format:'monolith-join-graph-v2',dataset:'fixture',rev:1,presentation:{},positions:{},joins:[join]};
   const project={root,projectId:'fixture',dataset:'fixture',checkSamples:new Map([['fixture',sample]]),
     occ:new Map([['a',{name:'Body'}],['b',{name:'Source part'}]]),space:{axes:[],dimensions:[]}} as unknown as Project;
   const sm={sample,nodes:new Map([['fit',{exists:true,join,instances:[{id:'fit#0',origin:['a'],
     startParts:['a'],baseParts:['a'],partsAfter:['a','b'],arrivals:[{occ:['b']}]}]}]]),
     operations:new Map()} as unknown as SampleModel;
-  const model={project,graph,walk:['fit'],steps:[],samples:[sm]} as unknown as GraphModel;
   const expanded=withNarrationParticipants(sample,['a','b']),file=testingWorker.catalogFile(project,expanded);
   const matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
   fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -51,11 +49,11 @@ function fixture(t:TestContext) {
   },why:{}}));
   const catalog=knownCatalog(project,expanded);
   assert.ok(catalog);
-  const expected=physicalIdentity(model,sm,'fit',catalog);
-  return {model,sm,expected};
+  return {project,sm,catalog};
 }
 
-test('the identity of a proof covers only the solids the step uses, asked for alone or for all steps',t=>{
-  const f=fixture(t);
-  assert.deepEqual([physicalIdentity(f.model,f.sm,'fit'),physicalIdentities(f.model,f.sm)('fit')],[f.expected,f.expected]);
+test('a proof reads only the solids the step uses',t=>{
+  const {project,sm,catalog}=fixture(t),sample=geometrySample(sm);
+  assert.deepEqual([...sample.occIds].sort(),['a','b'],'not the source part nothing uses');
+  assert.deepEqual(knownCatalog(project,sample)?.solids,catalog.solids);
 });

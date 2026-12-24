@@ -13,7 +13,7 @@ import type { Authored } from '../../server/joins/declarations.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import type { Project } from '../../server/joins/project.ts';
-import type { SweepSpec } from '../../server/joins/geometry.ts';
+import type { SweepSpec } from '../../server/joins/sweep.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-deflection-bound-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { testing } from '../../server/joins/geometry.ts';
-import type { Probe, SweepSpec } from '../../server/joins/geometry.ts';
+import type { Probe, SweepSpec } from '../../server/joins/sweep.ts';
 
 for(const collision of [false,true])test(`unfinished bounds still establish an exact ${collision?'collision':'clear route'}`,async()=>{
   const moving={min:[9.9,9.9,-0.1] as [number,number,number],max:[10.1,10.1,0.1] as [number,number,number]};
