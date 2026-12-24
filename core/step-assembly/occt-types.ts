@@ -282,7 +282,7 @@ export interface OpenCascade {
     LinearProperties(S: TopoDS_Shape, LProps: GProp_GProps, SkipShared: boolean, UseTriangulation: boolean): void;
     VolumeProperties(S: TopoDS_Shape, VProps: GProp_GProps, OnlyClosed: boolean, SkipShared: boolean, UseTriangulation: boolean): void;
   };
-  BRepBndLib: { AddOptimal(S: TopoDS_Shape, B: Bnd_Box, useTriangulation: boolean, useShapeTolerance: boolean): void };
+  BRepBndLib: { Add(S: TopoDS_Shape, B: Bnd_Box, useTriangulation: boolean): void; AddOptimal(S: TopoDS_Shape, B: Bnd_Box, useTriangulation: boolean, useShapeTolerance: boolean): void };
   BRepLib_ToolTriangulatedShape: { ComputeNormals(theFace: TopoDS_Face, theTris: Poly_Triangulation): void };
   BRepTools: { Clean(theShape: TopoDS_Shape, theForce?: boolean): void };
   BRep_Tool: {

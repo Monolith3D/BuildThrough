@@ -143,6 +143,11 @@ test('an earlier project list stays for open tabs only while every project it na
   assert.equal(assets.retentionPlan(grown, first, 'a'.repeat(64)).length, 1, 'a list whose projects are all still served is kept');
   const [shrunk] = fixture(path.join(directory, 'shrunk'), list('beta'), registry);
   assert.deepEqual(assets.retentionPlan(shrunk, grown, 'b'.repeat(64)), [], 'a list naming a withdrawn project is not');
+  const models = (...names: string[]) => JSON.stringify({ schemaVersion: 3, datasets: { alpha: { modelChunks: Object.fromEntries(names.map(name => [name, [name]])) } } });
+  const jig = (digit: string) => `variants/library/jig/shared.${digit.repeat(64)}.glb`;
+  const [before] = fixture(path.join(directory, 'before'), models(jig('1')), registry), [updated] = fixture(path.join(directory, 'updated'), models(jig('2')), registry), [without] = fixture(path.join(directory, 'without'), models('variants/library/lid/shared.glb'), registry);
+  assert.equal(assets.retentionPlan(updated, before, 'd'.repeat(64)).length, 1, 'a model with new content is the same model');
+  assert.deepEqual(assets.retentionPlan(without, updated, 'e'.repeat(64)), [], 'a list naming a withdrawn model is not');
   const [other] = fixture(path.join(directory, 'other'), '{"value":5}');
   assert.equal(assets.retentionPlan(other, path.join(directory, 'missing'), 'c'.repeat(64)).length, 0);
 }));

@@ -155,6 +155,17 @@ test('the sizes of a project are read by the sizer its dimensions name, and a mi
   assert.deepEqual([await read('wrong'), await read('broken'), told.mock.callCount()], [['own.json', null, true], ['own.json', null, true], 2]);
 });
 
+test('a part whose file is still to come keeps its own shape until its triangles are there', () => {
+  const beam = sized()('beam'), shape = beam.geometry, index = shape.index;
+  shape.setIndex([]);
+  choose({ build_x: 350 });
+  assert.equal(beam.geometry, shape, 'the file fills the shape the part shows');
+  shape.setIndex(index);
+  geometryArrived();
+  arrangePages();
+  assert.deepEqual(reach(beam, 'x'), [-200, 200]);
+});
+
 test('a point on a part follows the size before the triangles of the part are there', () => {
   const nut = sized()('nut'), entry = must(MODEL_STATE.registry.get('occ|nut'), 'nut'), shape = must(entry.shapes?.[0], 'its shape'), triangles = shape.getAttribute('position');
   choose({ build_x: 350 });

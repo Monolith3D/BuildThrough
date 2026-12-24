@@ -1,5 +1,4 @@
 import { at, must } from './checked.js';
-import { trackFetchResponse } from './download-progress.js';
 
 const HEX64 = /^[a-f0-9]{64}$/;
 const DATA_PATH = /^variants\/.+\.(?:json|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/;
@@ -114,18 +113,17 @@ export function fetchData(path: string, fetchImpl: typeof fetch = globalThis.fet
   const hash = dataHash(path);
   const integrity = hash ? 'sha256-' + btoa(String.fromCharCode(...must(hash.match(/../g), 'data hash bytes').map(b => parseInt(b, 16)))) : undefined;
   return fetchImpl(dataResourceURL(path), { cache: staticBundleId() ? 'default' : 'no-store', ...(integrity ? { integrity } : {}) })
-    .then(r => trackFetchResponse(path, r))
     .catch((error: unknown) => {
       if (hash && (error as Error | null | undefined)?.name !== 'AbortError') throw new Error('Builder data could not be loaded or verified. Reload the current release.');
       throw error;
     });
 }
 
+export const sha256Hex = (bytes: ArrayBuffer): Promise<string | null> => globalThis.crypto?.subtle
+  ? crypto.subtle.digest('SHA-256', bytes).then(hash => Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')).catch(() => null) : Promise.resolve(null);
 const sourceHashes = new WeakMap<object, Promise<string | null>>();
 export async function readJsonSnapshot(response: Response): Promise<unknown> {
-  const hash = globalThis.crypto?.subtle && typeof response.clone === 'function'
-    ? response.clone().arrayBuffer().then(bytes => crypto.subtle.digest('SHA-256', bytes)).then(bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')).catch(() => null)
-    : Promise.resolve(null);
+  const hash = typeof response.clone === 'function' ? response.clone().arrayBuffer().then(sha256Hex).catch(() => null) : Promise.resolve(null);
   const value: unknown = await response.json();
   if (value && typeof value === 'object') sourceHashes.set(value, hash);
   return value;
