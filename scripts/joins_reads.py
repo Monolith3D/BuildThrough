@@ -348,6 +348,8 @@ def cast_solids(sa, ra, ta, sb, rb, tb, w, eps=1e-4):
 
     def _middle_pass(V, topo, sol, facing, clear_h, sol_t, Vt, Pt, ht, n_t, topo_t, sign):
         own = np.nonzero(facing > 1e-9)[0]
+        if not len(own):
+            return
         M = V[topo['tw'][own]].mean(axis=1)
         P, h = M @ uv, M @ d
         _vf_pass(M, P, h, np.all((P >= lo) & (P <= hi), axis=1) & ((h - clear_h) * sign <= 1e-6), sol.mesh.defl[own], sol_t, Vt, Pt, ht, n_t, topo_t, sign, 'face-face', own)

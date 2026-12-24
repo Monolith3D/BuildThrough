@@ -258,7 +258,7 @@ function partsNamed(project: Project, model: () => GraphModel, sample: Sample, v
   const out: string[] = [];
   for (const item of Array.isArray(value) ? value : [value]) {
     let ids: string[];
-    if (typeof item === 'string' && project.occ.has(realOf(item))) ids = sampleHasOccurrence(sample, realOf(item)) ? [item] : [];
+    if (typeof item === 'string' && project.occ.has(scene ? realOf(item) : item)) ids = sampleHasOccurrence(sample, realOf(item)) ? [item] : [];
     else {
       const problems: Problem[] = [], sel = normalizeSelector(item, where, problems);
       if (!sel || problems.length) throw new Refused(problems.length ? problems : [{ code: 'BAD_SHAPE', message: `${where} is not a part selector` }]);
@@ -721,7 +721,7 @@ async function featuresRead(ctx: Ctx): Promise<Json> {
     seatBox: seat ? { min: roundVec(seat.box.min, 3), max: roundVec(seat.box.max, 3) } : null, ...fastenerInfo(seat),
     ...(near.length ? { near: near.map(id => named(project, id)) } : {}),
     faceKinds: answer['faceKinds'], triangles: answer['triangles'],
-    reading: `${String(project.occ.get(part)?.name)}: ${plural(bores.length, 'bore')}${near.length ? ` near ${near.map(id => occName(project, id)).join(', ')}` : ''}`,
+    reading: `${occName(project, part)}: ${plural(bores.length, 'bore')}${near.length ? ` near ${near.map(id => occName(project, id)).join(', ')}` : ''}`,
     features,
   };
 }
