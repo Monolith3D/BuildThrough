@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { MatrixDocument } from './matrix-document.js';
+import type { PairMatrix } from './pairs.js';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 const { configCode, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey } = await import('./build-lanes.js');
@@ -112,17 +113,18 @@ test('a link from before an option opens the same build without a notice, alone 
   };
   assert.deepEqual(open(grown, 'A-Y-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
   assert.deepEqual(open(grown, 'A-Y-B-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
-  assert.deepEqual(open(sized, 'A-Y-B-400-350-300-0'), [true, false, 'A-Y-400-350-300-0'], 'an option this site does not offer says so');
-  const beside=(carrier: typeof plain, rows: object[] = []) => combineMatrices([{id:'carrier',label:'Carrier',matrix:carrier},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:rows as never}],'carrier');
+  assert.deepEqual(open(sized, 'A-Y-B-400-350-300-0'), [true, false, 'A-Y-350-400-350-300'], 'an option this site does not offer is read as today and says so');
+  const beside=(carrier: typeof plain, rows: object[] = [], sizes: PairMatrix['sizes'] = []) => combineMatrices([{id:'carrier',label:'Carrier',matrix:carrier},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:rows as never,sizes}],'carrier');
   const combined=beside(grown);
   assert.deepEqual(open(combined, 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-B-400-350-300-0+O']);
   assert.deepEqual(open(combined, 'A-Y-400-350-300-1+O').slice(1), [true, 'A-Y-B-400-350-300-1+O']);
-  assert.deepEqual(open(combined, 'A-Y-9000-350-300-0+O').slice(1), [false, 'A-Y-B-1000-350-300-0+O'], 'a size out of range says so');
+  assert.deepEqual(open(combined, 'A-Y-B-9000-350-300-0+O').slice(1), [false, 'A-Y-B-1000-350-300-0+O'], 'a size out of range says so');
   assert.deepEqual(open(beside(grown, [{cells:{'carrier.finish':{B:'out'}}}]), 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-N-400-350-300-0+O'], 'the other project rules the default out, so the new option gives way');
-  assert.deepEqual(open(beside(sized), 'A-Y-B-400-350-300-0+O'), [true, false, 'A-Y-400-350-300-0+O'], 'an option this site does not offer opens the nearest build and says so');
+  assert.deepEqual(open(beside(sized), 'A-Y-B-400-350-300-0+O'), [true, false, 'A-Y-350-400-350-300+O'], 'an option this site does not offer opens the nearest build and says so');
   setDimensionSurfaceGate({available:() => false, offered:() => false});
   try {
-    const fixed=beside({...grown, dimensions:SIZES.map(d => ({...d, surface:'builder.size'}))} as typeof grown), own='A-Y-B-350-350-250-0+O';
-    assert.deepEqual([own, 'A-Y-350-350-250-0+O', 'A-Y-B-400-350-250-0+O'].map(code => open(fixed, code)), [[true, true, own], [true, true, own], [true, false, own]], 'sizes a site does not offer stay at their default');
+    const fixed=beside({...grown, dimensions:SIZES.map(d => ({...d, surface:'builder.size'}))} as typeof grown, [], [{dim:'x', min:400, max:1000}]), own='A-Y-B-350-350-250-0+O';
+    for (const code of [own, own.toLowerCase(), 'A-Y-350-350-250-0+O']) assert.deepEqual([...open(fixed, code), CONFIGURATION_STATE.cfgSize], [true, true, own, null], 'a size this site does not offer is not set, whatever the pair asks for');
+    assert.deepEqual(open(fixed, 'A-Y-B-400-350-250-0+O'), [true, false, own]);
   } finally { setDimensionSurfaceGate(null); }
 });

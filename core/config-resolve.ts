@@ -69,14 +69,15 @@ export function applyCfgCode(code: unknown) {
   if (!matrix || !read) return false;
   forgetCfgIntent();
   Object.assign(CONFIGURATION_STATE.treeCfg, read.config);
-  const chosen = resolveBuildConfig(matrix, CONFIGURATION_STATE.treeCfg), offered = matrixDimensions(matrix), sizes = (matrix.dimensions ?? []).filter(dim => offered.includes(dim) || dim.id in read.size);
-  if (sizes.length) setConfiguration('cfgSize', { ...CONFIGURATION_STATE.cfgSize, ...Object.fromEntries(sizes.map(dim => [dim.id, clampDimension(dim, offered.includes(dim) ? read.size[dim.id] : undefined, chosen)])) });
+  const chosen = resolveBuildConfig(matrix, CONFIGURATION_STATE.treeCfg), offered = matrixDimensions(matrix);
+  if (offered.length) setConfiguration('cfgSize', { ...CONFIGURATION_STATE.cfgSize, ...Object.fromEntries(offered.map(dim => [dim.id, clampDimension(dim, read.size[dim.id], chosen)])) });
   normalizeCfg();
   return true;
 }
 export function cfgCodeHonoured(code: unknown) {
   if (code === cfgCode()) return true;
-  const read = readInput(code), { treeCfg, cfgSize } = CONFIGURATION_STATE;
-  return !!read?.exact && Object.entries(read.config).every(([axis, value]) => treeCfg[axis] === value) && Object.entries(read.size).every(([id, mm]) => cfgSize?.[id] === Math.round(mm));
+  const matrix = MATRIX_STATE.MAT, read = readInput(code), { treeCfg, cfgSize } = CONFIGURATION_STATE, offered = matrixDimensions(matrix), own = readInput(cfgCode())?.size;
+  return !!read?.exact && Object.entries(read.config).every(([axis, value]) => treeCfg[axis] === value)
+    && (matrix?.dimensions ?? []).every(dim => !(dim.id in read.size) || Math.round(read.size[dim.id] ?? NaN) === (offered.includes(dim) ? cfgSize?.[dim.id] : own?.[dim.id] ?? dim.default));
 }
 export const currentBuildId = () => (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.dsKey || '';

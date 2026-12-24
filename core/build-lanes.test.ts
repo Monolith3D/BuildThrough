@@ -140,31 +140,24 @@ test('a code without its last options, its last sizes or both opens with their d
   for (const code of ['300-350', 'X-9', 'P-X', 'P-2-9_9']) assert.equal(readCode(both, code), null, code);
 });
 
-test('nothing after ALL is an option, also when the first option has numbers for codes', () => {
-  const numbered = project([option('width', '250* 300')]);
-  assert.deepEqual(['ALL-300-400', 'ALL-300', 'ALL-N-300-400'].map(code => read(numbered, code)), [['250', '300 400', true], ['250', '300', true], ['250', '300 400', false]]);
-});
-
-test('a code that can be read as two builds says so, and a full one is always itself', () => {
-  const tight = project([MATERIAL, option('supply', '0* V')], [size('riser', 0, 300), size('span')]);
-  assert.deepEqual(['P-0-300', 'P-0-50-300', 'P-50-300', 'P-V-50-300'].map(code => read(tight, code)?.at(-1)), [false, true, true, true]);
-});
-
-test('a part nobody knows leaves the sizes at their places and is never silent', () => {
-  for (const [code, build, sizes] of [
-    ['P-4-300-350', 'P', '300 350'], ['P-2-2_1-300', 'P 2', '300'], ['P-2-0-300-350', 'P 2', '300 350'], ['P-2-0-B-300-350', 'P 2', '300 350'], ['P-2-20X20-300-350', 'P 2', '300 350'], ['P-2-2_1-300-350', 'P 2', '300 350'],
-    ['P-2-300-350-FOO', 'P 2', '300 350'], ['P-2-300-350-400', 'P 2', '300 350'], ['P-2--FOO', 'P 2', ''], ['P-2-9000-350', 'P 2', '9000 350'],
-  ] as const) assert.deepEqual(read(old, code), [build, sizes, false], code);
-  assert.deepEqual([read(project([MATERIAL, SHAFT], []), 'P-2-0'), read(old, 'P-4-300'), read(project([MATERIAL, SHAFT, EDITION]), 'P-2-9000-350')], [['P 2', '', false], ['P', '', false], ['P 2', '', false]], 'when it can not be told which size the number is, none is taken');
-});
-
-test('a size that stands for several counts as one part, in the form the project lists', () => {
-  const keyed = project([MATERIAL, option('plate', '250X250.5* 300X300', { fromDimensions: ['x', 'y'] })]);
-  assert.deepEqual(['P-250X250.5', 'P-250X250', 'P-300X300-FOO'].map(code => read(keyed, code)), [['P', '250 250.5', true], ['P', '', false], ['P', '300 300', false]]);
-});
-
-test('an option of two letters is written whole or not at all', () => {
-  assert.deepEqual(read(project([MATERIAL, GUARD]), 'P-L-300'), ['P TT', '300', false]);
+const plate = option('plate', '250X250.5* 300X300', { fromDimensions: ['x', 'y'] }), supply = option('supply', '0* V'), LIMITED = [size('x', 150, 350), size('y', 150, 350), size('z', 150, 350)];
+test('a code with a doubt says so and is read place by place, each size held at its nearest limit', () => {
+  for (const [why, matrix, code, build, sizes, exact] of [
+    ['nothing after ALL is an option', project([option('width', '250* 300')]), 'ALL-300-400', '250', '300 400', true],
+    ['ALL with a part nobody knows', project([option('width', '250* 300')]), 'ALL-N-300', '250', 'N 300', false],
+    ['all options and a size, or the last option missing', project([MATERIAL, supply], [size('riser', 0, 300), size('span')]), 'P-0-300', 'P 0', '300', false],
+    ['all options and no size, or the last option missing', project([MATERIAL, option('width', '50* 425')], [size('x', 150, 600)]), 'P-425', 'P 425', '', false],
+    ['two readings that are the same build', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }, { ...size('b', 0, 300), default: 0 }]), 'P-0-0', 'P 0', '0', true],
+    ['an option value this site does not offer', old, 'P-4-300', 'P', '300', false],
+    ['an option this site does not have, with a number for its code', project([MATERIAL, SHAFT], []), 'P-2-0', 'P 2', '', false],
+    ['the same in front of the sizes', old, 'P-2-0-300-350', 'P 2', '0 300', false],
+    ['a size key this project does not have', old, 'P-2-20X20-300', 'P 2', '20X20 300', false],
+    ['something after the last size', old, 'P-2-300-350-FOO', 'P 2', '300 350', false],
+    ['a size key with a fraction', project([MATERIAL, plate]), 'P-250X250.5', 'P', '250 250.5', true],
+    ['a size key that is not listed', project([MATERIAL, plate]), 'P-250X250', 'P', '250X250', false],
+    ['half an option of two letters', project([MATERIAL, GUARD]), 'P-L-300', 'P LL', '', false],
+    ['sizes out of their limits', project([MATERIAL], LIMITED), 'P-500-500-500', 'P', '500 500 500', false],
+  ] as const) assert.deepEqual(read(matrix, code), [build, sizes, exact], why);
 });
 
 test('when an older choice rules out the default of a new option, the new option gives way, whichever side the rule stands on', () => {
