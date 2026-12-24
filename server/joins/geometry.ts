@@ -7,7 +7,7 @@ import { deflectionMaxMm, deflectionPattern, type DeflectionFact } from '../part
 import { familyLabel, modelsAt, withNarrationParticipants, type Project, type Seat } from './project.ts';
 import { partsText, type GraphModel, type SampleModel } from './resolve.ts';
 import { playedOperations } from './guide.ts';
-import { checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
+import { alongThread, checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
 import { BitBuilder, partsListed, PartSet } from './part_set.ts';
 import { IDENTITY, standingBox, transformedBox, type FrameRotation } from './working.ts';
 import { add, boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
@@ -509,11 +509,11 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
   return started(swept, swept.status === 'unchecked' ? null : keptNow());
 }
 
-export function checkFromSeat(project: Project, sm: SampleModel, op: Operation, movers: string[], touched: string[], out: Vec3, until: number): Promise<PieceResult> {
+export function checkFromSeat(project: Project, sm: SampleModel, op: Operation, movers: string[], touched: string[], offsets: ReadonlyMap<string, Vec3>, out: Vec3, until: number): Promise<PieceResult> {
   return withProofScope(async () => {
-    const catalog = await solidCatalog(project, geometrySample(sm), until), near = new Set(touched), end: Pose = { offset: op.frame, angle: 0 }, start: Pose = { offset: add(op.frame, out), angle: 0 };
-    const phase: Phase = { kind: 'line', from: start, to: end, permits: { seat: true, deflection: true, thread: op.screw }, label: 'into the seat', weight: 1 };
-    const way: Operation = { ...op, movers, present: touched, displaced: displacedOf(op).filter(([id]) => near.has(id)), hinge: null, start, end, phases: [phase], returns: false };
+    const catalog = await solidCatalog(project, geometrySample(sm), until), thread = op.screw && alongThread(op, sm, op.movers[0] ?? '', out, op.threadAxis), end: Pose = { offset: op.frame, angle: 0 }, start: Pose = { offset: add(op.frame, out), angle: 0 };
+    const phase: Phase = { kind: 'line', from: start, to: end, permits: { seat: true, deflection: true, thread }, label: 'into the seat', weight: 1 };
+    const way: Operation = { ...op, kind: 'leave', movers, present: touched, displaced: touched.flatMap(id => { const at = offsets.get(id); return at ? [[id, at] as [string, Vec3]] : []; }), hinge: null, start, end, phases: [phase], returns: false };
     return runPiece(project, sm, catalog, { op: way, movers, phases: checkPhases(way) }, until);
   });
 }

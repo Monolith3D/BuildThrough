@@ -151,6 +151,32 @@ test('a way out the movement check cannot confirm from the seat stays free and s
   assert.deepEqual(read['directions'], brief?.directions);
 });
 
+test('an error while one part of a join is confirmed leaves the answers of its other parts', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_one', 'Nut one', [0, 0, 0], [2, 2, 2]), makeBoxOcc('occ_two', 'Nut two', [0, 20, 0], [2, 22, 2]), makeBoxOcc('occ_base', 'Slot', [-5, -5, -1], [5, 25, 3])]);
+  const nut = (name: string) => ({ part: { name }, how: { kind: 'place', dir: '+z', distance: 60 } });
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins: [must(normalizeJoin({ id: 'fit', verb: 'join', base: { part: { name: 'Slot' } }, inputs: [nut('Nut one'), nut('Nut two')] }, []), 'fit')] });
+  let mover = '', confirmed = 0;
+  const engine: GeometryEngine = {
+    ...mockReadsEngine(sample, body => {
+      if ('load' in body) return { ok: true, loaded: ['occ_one', 'occ_two', 'occ_base'], placed: {}, boxes: {} };
+      const { movers, paths } = body as unknown as { movers: string[]; paths: unknown[] };
+      mover = movers[0] ?? '';
+      return { ok: true, paths: paths.map(() => ({ hits: {} })), seat: { occ_base: { movers: [mover], overlap: false } } };
+    }, 9010),
+    solidCatalog: () => Promise.reject(confirmed++ < 6 ? new GeometryUnavailable('request budget expired during CAD geometry work') : new Error('the answers folder cannot be written')),
+  };
+  const [one, two] = await withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'fit')) as unknown as { directions: Json[]; status?: string; reason?: string }[];
+  assert.deepEqual([one?.directions.length, one?.status], [6, undefined], JSON.stringify(one));
+  assert.deepEqual([two?.directions, two?.status, two?.reason], [[], 'unchecked', 'the answers folder cannot be written']);
+});
+
+test('a free-directions read without anything to confirm does not work out the graph', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_mover', 'Nut', [0, 0, 0], [2, 2, 2]), makeBoxOcc('occ_base', 'Slot', [-5, -5, -1], [5, 5, 3])]);
+  const engine = mockReadsEngine(sample, body => 'load' in body ? { ok: true, loaded: ['occ_mover', 'occ_base'], placed: {}, boxes: {} } : { ok: true, paths: (body as unknown as { paths: unknown[] }).paths.map(() => ({ hits: {} })), seat: { occ_base: { movers: ['occ_mover'], overlap: false } } }, 9011);
+  const read = await withGeometryEngine(engine, () => geometryRead(project, () => { throw new Error('the graph was worked out'); }, { op: 'free-directions', config: 'cfg', part: 'occ_mover' }, {}));
+  assert.ok((read['directions'] as Json[]).every(d => d['clear'] === true && d['seatConfirmed'] === false), JSON.stringify(read['directions']));
+});
+
 test('a budget that runs out while the CAD loads is refused before the worker is asked again', async t => {
   const { project, sample } = syntheticProject([makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
   const join = must(normalizeJoin({ id: 'fit', verb: 'join', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Screw' }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), 'fit');

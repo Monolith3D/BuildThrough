@@ -21,6 +21,7 @@ type Project = import('../../server/joins/project.ts').Project;
 type Occurrence = import('../../server/joins/project.ts').Occurrence;
 type Join = import('../../server/joins/model.ts').Join;
 type Vec3 = [number, number, number];
+const STEP = 1000;
 interface Way { dir: string; clear: boolean; blockedBy?: string; freeMm?: number; seatConfirmed?: boolean }
 test.after(async () => { await closeSession(); closeReads(); fs.rmSync(scratch, { recursive: true, force: true }); });
 
@@ -29,21 +30,32 @@ function scene(): { project: Project; model: ReturnType<typeof buildModel>; name
   const made = spawnSync(python, ['-I', '-B', path.join(import.meta.dirname, 'joins_seat_ways_shapes.py'), root], { encoding: 'utf8', timeout: 60000, windowsHide: true });
   assert.equal(made.status, 0, made.stderr);
   const shapes = JSON.parse(made.stdout.trim().split('\n').at(-1) ?? '') as Record<string, Record<string, { file: string; min: Vec3; max: Vec3 }>>, names = Object.keys(shapes);
-  const occ = new Map<string, Occurrence>(), files: Record<string, unknown> = {}, occurrences: Record<string, unknown> = {}, joins: Join[] = [];
+  const occ = new Map<string, Occurrence>(), connectionsOf = new Map<string, unknown[]>(), files: Record<string, unknown> = {}, occurrences: Record<string, unknown> = {}, joins: Join[] = [];
   names.forEach((name, k) => {
-    const world = [[1, 0, 0, 0], [0, 1, 0, 100 * k], [0, 0, 1, 0], [0, 0, 0, 1]];
+    const world = [[1, 0, 0, 0], [0, 1, 0, STEP * k], [0, 0, 1, 0], [0, 0, 0, 1]];
     for (const [role, { file, min, max }] of Object.entries(shapes[name] ?? {})) {
-      const id = `${role}_${k}`, at = ([x, y, z]: Vec3): Vec3 => [x, y + 100 * k, z], label = `${name} ${role}`;
-      occ.set(id, { key: `occ|${id}`, occId: id, geomId: file, name: label, path: ['Root', `${label}:1`], scope: ['Root'], world, box: { min: at(min), max: at(max) }, local: { min, max }, center: at([0, 1, 2].map(i => ((min[i] ?? 0) + (max[i] ?? 0)) / 2) as Vec3), fastener: null, deflection: null });
+      const id = `${role}_${k}`, at = ([x, y, z]: Vec3): Vec3 => [x, y + STEP * k, z], label = `${name} ${role}`;
+      occ.set(id, { key: `occ|${id}`, occId: id, geomId: file, name: label, path: ['Root', `${label}:1`], scope: ['Root'], world, box: { min: at(min), max: at(max) }, local: { min, max }, center: at([0, 1, 2].map(i => ((min[i] ?? 0) + (max[i] ?? 0)) / 2) as Vec3), fastener: label === 'threaded screw mover' ? { axis: [0, 0, 1], head: null } as unknown as Occurrence['fastener'] : null, deflection: null });
       files[file] = { name: file, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex') };
       occurrences[id] = { file, path: '', part: true };
     }
-    joins.push(normalizeJoin({ id: `fit_${k}`, verb: 'join', base: { part: { name: `${name} receiver` } }, inputs: [{ part: { name: `${name} mover` }, how: { kind: 'place', dir: '+y', distance: 60 } }] }, []) as Join);
+    const bench = name === 'nut on the bench', part = (role: string) => ({ part: { name: `${name} ${role}` } });
+    joins.push(normalizeJoin({
+      id: `fit_${k}`, verb: 'join', base: part(bench ? 'floor' : 'receiver'), inputs: [
+        // On the bench the slot itself is set down first, and stands 20 mm short of its place.
+        ...(bench ? [{ ...part('receiver'), short: 20, how: { kind: 'place', dir: '+z', distance: 60 } }] : []),
+        { ...part('mover'), how: name === 'threaded screw' ? { kind: 'screw', dir: '+z', distance: 20 } : { kind: 'place', dir: '+y', distance: 60 } },
+      ],
+    }, []) as Join);
+    if (name === 'threaded screw') {
+      const thread = { kind: 'threaded', members: [{ occId: `mover_${k}`, role: 'fastener' }, { occId: `receiver_${k}`, role: 'threaded-into' }] };
+      for (const { occId } of thread.members) connectionsOf.set(occId, [thread]);
+    }
   });
   fs.mkdirSync(path.join(root, 'variants', 'projects', 'seat-ways'), { recursive: true });
   fs.writeFileSync(path.join(root, 'variants', 'projects', 'seat-ways', 'cad_sources.json'), JSON.stringify({ schema: 'studio-cad-sources-v1', files, occurrences }));
   const sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: (id: string) => occ.get(id) };
-  const project = { dataset: 'seat-ways', projectId: 'seat-ways', root, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', contentHash: 'one', connections: [], connectionsOf: new Map(), references: new Map(), background: new Set(), omitted: new Set(), sceneAssets: [], partners: new Map(), evaluator: null } as unknown as Project;
+  const project = { dataset: 'seat-ways', projectId: 'seat-ways', root, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', contentHash: 'one', connections: [], connectionsOf, references: new Map(), background: new Set(), omitted: new Set(), sceneAssets: [], partners: new Map(), evaluator: null } as unknown as Project;
   return { project, names, model: buildModel(project, { ...emptyGraph('seat-ways'), joins }) };
 }
 
@@ -68,6 +80,14 @@ test('a part leaves its seat only where nothing it touches stands in its way', {
     assert.deepEqual([way?.clear, way?.seatConfirmed], [true, undefined], `${name}: ${JSON.stringify(way)}`);
   }
   assert.equal((await read('thin shims'))['-z']?.clear, false);
+  const threaded = await read('threaded screw');
+  for (const dir of ['+x', '-x', '+y', '-y']) assert.equal(threaded[dir]?.clear, false, `a screw goes ${dir} through its tapped collar: ${JSON.stringify(threaded[dir])}`);
+  for (const dir of ['+z', '-z']) assert.deepEqual([threaded[dir]?.clear, threaded[dir]?.seatConfirmed], [true, undefined], `along its thread ${dir}: ${JSON.stringify(threaded[dir])}`);
+  const long = await read('nut in a long slot');
+  assert.deepEqual([long['+y']?.clear, long['+y']?.seatConfirmed, long['+z']?.clear], [true, undefined, false], JSON.stringify(long));
+  // Seen on the bench nothing is displaced: the slot is around the nut, as the cast looks at it.
+  const onBench = await freeDirections(project, model, must(model.samples[0], 'the build'), `fit_${names.indexOf('nut on the bench')}`, { bench: true }) as unknown as { directions: Way[] }[];
+  assert.equal(onBench.at(-1)?.directions.find(way => way.dir === '+z')?.clear, false, JSON.stringify(onBench.at(-1)));
   const [brief] = await freeDirections(project, model, must(model.samples[0], 'the build'), 'fit_0') as unknown as { directions: Way[] }[];
   assert.deepEqual(brief?.directions, Object.values(await read('nut 0.8')), 'the brief says the same');
 });

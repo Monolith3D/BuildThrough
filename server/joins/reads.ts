@@ -640,12 +640,12 @@ async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<
 }
 
 async function confirmFromSeat({ project, model, sample, until = 0 }: Ctx, scene: Scene, movers: string[], { rows, cast, along }: Ways): Promise<void> {
-  const touched = cast.seat.map(t => String(t['occ'])), beside: Scene = { ...scene, parts: new Set([...touched, ...movers]) }, [sm] = modelsAt(model().samples, [sample]);
+  const touched = cast.seat.map(t => String(t['occ'])), beside: Scene = { ...scene, parts: new Set([...touched, ...movers]) }, sm = scene.op && touched.length ? modelsAt(model().samples, [sample])[0] : undefined;
   for (const [k, row] of rows.entries()) {
     const d = along[k] as Vec3, { reach, clearByBoxes } = reachAlong(beside, movers, d);
     if (row['clear'] !== true || clearByBoxes) continue;
     let checked: Awaited<ReturnType<typeof checkFromSeat>> | null = null;
-    try { if (sm && scene.op) checked = await checkFromSeat(project, sm, scene.op, movers, touched, scale(d, reach), until); } catch (error) { if (!(error instanceof GeometryUnavailable)) throw error; }
+    try { if (sm && scene.op) checked = await checkFromSeat(project, sm, scene.op, movers, touched, scene.offsets, scale(d, reach), until); } catch (error) { if (!(error instanceof GeometryUnavailable)) throw error; }
     const hit = checked?.status === 'collision' ? checked.findings[0] : undefined;
     if (hit) rows[k] = { dir: row['dir'], ...(row['headSide'] ? { headSide: true } : {}), clear: false, freeMm: hit.atMm, blockedBy: occName(project, hit.blocker), occ: hit.blocker, by: 'the movement check, from the seat' };
     else if (checked?.status !== 'clear') row['seatConfirmed'] = false;
@@ -663,7 +663,7 @@ export async function freeDirections(project: Project, model: GraphModel, sm: Sa
       remainingMs(until);
       const ways = await directionsOut(ctx, scene, op.movers), at = out.push(about) - 1;
       confirms.push(async () => {
-        await confirmFromSeat(ctx, scene, op.movers, ways);
+        try { await confirmFromSeat(ctx, scene, op.movers, ways); } catch (error) { out[at] = { ...about, directions: [], status: 'unchecked', reason: errMsg(error) }; return; }
         const { rows, cast } = ways, driver = rows.find(row => row['headSide']);
         out[at] = { ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) };
       });

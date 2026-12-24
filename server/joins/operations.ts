@@ -208,16 +208,15 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
 const shortUnitPush = (a: Pick<Arrival, 'kind' | 'unit'>): boolean => a.kind === 'push' && !!a.unit;
 export const carries = (a: Pick<Arrival, 'kind' | 'unit'>): boolean => a.kind === 'unit' || a.kind === 'actuate' || shortUnitPush(a);
 
+export function alongThread(op: Operation, sm: { sample: Pick<SeenBuild['sample'], 'seat'> }, part: string, way: Vec3, axis = sm.sample.seat(part)?.fastener?.axis): boolean {
+  if (!axis) return false;
+  const travel = unit(way), along = unit(transformDir(op.rotations?.get(part)?.matrix ?? IDENTITY, axis));
+  return Math.min(len(sub(travel, along)), len(add(travel, along))) < 1e-6;
+}
 function retainedThreadContact(op: Operation, sm: SeenBuild): void {
   if (!looseFastener(op.fastenerState) || op.screw) return;
   const last = op.phases.at(-1);
-  const axial = last?.kind === 'line' && op.movers.every(p => {
-    const axis = sm.sample.seat(p)?.fastener?.axis;
-    if (!axis) return false;
-    const travel = unit(sub(last.to.offset, last.from.offset));
-    const along = unit(transformDir(op.rotations?.get(p)?.matrix ?? IDENTITY, axis));
-    return Math.min(len(sub(travel, along)), len(add(travel, along))) < 1e-6;
-  });
+  const axial = last?.kind === 'line' && op.movers.every(p => alongThread(op, sm, p, sub(last.to.offset, last.from.offset)));
   for (const ph of op.phases) ph.permits = { ...ph.permits, thread: ph === last && axial === true };
 }
 

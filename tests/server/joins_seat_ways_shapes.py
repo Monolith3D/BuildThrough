@@ -25,13 +25,16 @@ def cut(shape, *tools):
     return shape
 
 
-def slot(lips):
-    return cut(block((-7.5, -20, -6), (7.5, 20, 6)), block((-3, -21, -1), (3, 21, 6 - lips)), block((-1.7, -21, 0), (1.7, 21, 7)))
+def slot(lips, far=4):
+    return cut(block((-7.5, -4, -6), (7.5, far, 6)), block((-3, -5, -1), (3, far + 1, 6 - lips)), block((-1.7, -5, 0), (1.7, far + 1, 7)))
 
 
 X, bore = (1., 0., 0.), cut(rod(6, 0, 8), rod(2.5, -1, 9))
 pairs = {f'nut {lips}': (block((-2.75, -2.75, 4.2 - lips), (2.75, 2.75, 6 - lips)), slot(lips)) for lips in (0.8, 1.1, 1.5, 2, 3)}
 pairs |= {
+    'nut in a long slot': (block((-2.75, -2.75, 3.4), (2.75, 2.75, 5.2)), slot(0.8, 496)),
+    'nut on the bench': (block((-2.75, -2.75, 3.4), (2.75, 2.75, 5.2)), slot(0.8), block((-9, -9, -8), (9, 9, -6))),
+    'threaded screw': (rod(1.5, -2, 2), cut(rod(2.05, -2, 2), rod(1.25, -3, 3))),
     'set screw': (rod(2, 2.2, 4.7, X), cut(rod(5, -6, 6), rod(2, 0, 6, X))),
     'sliding shaft': (rod(2.5, -5, 15), bore), 'pressed shaft': (rod(2.6, -5, 15), bore),
     'block on a plate': (block((-3, -3, 0), (3, 3, 4)), block((-8, -8, -3), (8, 8, 0))),
@@ -39,7 +42,7 @@ pairs |= {
 }
 boxes = {}
 for name, shapes in pairs.items():
-    for role, shape in zip(('mover', 'receiver'), shapes):
+    for role, shape in zip(('mover', 'receiver', 'floor'), shapes):
         writer, box, file = STEPControl_Writer(), Bnd_Box(), f'{name} {role}.step'.replace(' ', '-')
         writer.Transfer(shape, STEPControl_AsIs)
         writer.Write(os.path.join(sys.argv[1], file))
