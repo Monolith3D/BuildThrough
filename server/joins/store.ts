@@ -271,6 +271,14 @@ export function nextNotes(dataset: string, settled: ReadonlyMap<string, string>,
   return { format: NOTES_FORMAT, dataset, base, write, notes: out };
 }
 
+export function storePlan(file: string, graph: Graph): void {
+  const write = randomUUID(), { stored, notes } = splitNotes(graph, write);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  atomicWrite(path.join(path.dirname(file), NOTES_FILE), graphText(nextNotes(graph.dataset, new Map(), notes, null, write)));
+  atomicWrite(file, graphText(stored));
+}
+export const readPlan = (file: string): Graph => readGraphParts(file, null, false).graph;
+
 export class StaleRevision extends Error {
   readonly current: number;
   constructor(current: number, expected: number) {
