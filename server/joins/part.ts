@@ -147,7 +147,6 @@ export function partOf(model: GraphModel, graph: Graph, ids: readonly string[], 
   const facts = {
     fastener: fastener.length ? fastener : null, directional: directional.length ? directional : null,
     deflection: declared.length ? declared.map(d => ({ component: d.component, deflects: d.deflects, into: d.into, ...(d.maxMm !== undefined ? { maxMm: d.maxMm } : {}), reason: d.reason })) : null,
-    ...(first?.deflection?.kind === 'spring-named' && !declared.length ? { inferredSpring: 'named a spring: the checks excuse nothing for it until it is declared (joins_edit op:"declare-deflection")' } : {}),
     omitted: ids.every(id => project.omitted.has(id)), connections: head([...connections.values()].sort((a, b) => b.n - a.n), limit),
   };
   const configurations = project.samples.map(s => ({ sample: s.label, code: s.code, count: ids.filter(id => sampleHasOccurrence(s, id)).length })).filter(r => r.count);
@@ -194,11 +193,10 @@ export function partOf(model: GraphModel, graph: Graph, ids: readonly string[], 
   };
 }
 
-function reading(names: string[], count: number, facts: { deflection: unknown; fastener: unknown; omitted: boolean; connections: { count: number }; inferredSpring?: string }, configs: number, samples: number, joins: number, acceptances: { reason: string; findings: number; with: string }[]): string {
+function reading(names: string[], count: number, facts: { deflection: unknown; fastener: unknown; omitted: boolean; connections: { count: number } }, configs: number, samples: number, joins: number, acceptances: { reason: string; findings: number; with: string }[]): string {
   const out = [`${names.join(', ')}: ${count} occurrence${count === 1 ? '' : 's'}, in ${configs} of ${samples} configurations, taken by ${joins} join${joins === 1 ? '' : 's'}.`];
   if (facts.omitted) out.push('Declared an omitted duplicate representation.');
   if (facts.deflection) out.push('Declared to deflect into its seat: the checks excuse it against its declared partners, within any declared bound.');
-  else if (facts.inferredSpring) out.push('Named a spring, not declared: the checks excuse nothing for it.');
   if (facts.fastener) out.push('A fastener: its axis and head side are known.');
   if (facts.connections.count) out.push(`${facts.connections.count} kind${facts.connections.count === 1 ? '' : 's'} of connection.`);
   const byReason = new Map<string, number>();

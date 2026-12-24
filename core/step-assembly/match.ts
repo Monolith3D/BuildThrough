@@ -1,4 +1,4 @@
-import { invertRigid, multiply, type Matrix16 } from './step-structure.js';
+import { invertRigid, multiply, type Matrix16 } from '../matrix.js';
 import { at } from '../checked.js';
 
 export const MATCH_TOLERANCE_MM = 0.5, POSE_TOLERANCE_MM = 0.05;

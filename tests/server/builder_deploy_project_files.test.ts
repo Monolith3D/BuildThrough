@@ -124,6 +124,7 @@ test('the real runtime closure keeps downloads', () => {
       { file: 'core/datasets.js', expression: 'NODE_REGISTRY' },
       { file: 'core/project-plugins.js', expression: 'moduleUrl' },
       { file: 'core/step-assembly/kernel.js', expression: 'options.moduleUrl' },
+      { file: 'vendor/three/addons/libs/meshopt_decoder.module.js', expression: 'new Worker(url)' },
     ],
   );
 });

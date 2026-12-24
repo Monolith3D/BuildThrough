@@ -1,7 +1,7 @@
 // Project material integrity: capture material checks on fixtures.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalMaterialKey } from '../../pipeline/normalize_materials.ts';
+import { canonicalMaterialKey } from '../../core/material-identity.ts';
 const materialId = (value: unknown): string => { const key = canonicalMaterialKey(value); return key ? `n:${key}` : ''; };
 import { at, must, numAt } from '../../server/checked.ts';
 import { numberValueOf } from '../../server/json_value.ts';

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { at } from '../checked.js';
+import { IDENTITY16 } from '../matrix.js';
 import { SmartBeltSolver, type ArcPrimitive, type BeltPath, type Primitive } from './path_solver.js';
 import { PATH_BELT_MODEL, PATH_BELT_MAX_LENGTH_MM, PATH_BELT_PROFILE, PATH_BELT_SAMPLE_SPACING_MM, PATH_BELT_TOOTH_PITCH_MM, pathBeltFollowsCarriers, pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor, type PathBeltDescriptor, type PathBeltPose } from './path_belt_model.js';
 import type { BuilderRegistryEntry } from '../state.js';
@@ -72,7 +73,6 @@ interface RibbonUpdateSpec {
 }
 
 const DESCRIPTOR_FORMAT = 'monolith-smart-objects-v1';
-const IDENTITY16 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const END_MARKER_MM = 10;
 const TOOTH_LENGTH_MM = 1.05;
 const TOOTH_ROOT_OVERLAP_MM = 0.05;

@@ -286,6 +286,7 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
     { partNames: false, stepAdapter: 'part-library', geometry: 'part-library' },
     { libParts: [base + 'shared.b.glb'], modelChunks: { [base + 'preview.glb']: [base + 'preview.a.glb', base + 'preview.b.glb'] } },
     { modelChunks: { [base + 'hardware.glb']: [base + 'hardware.a.glb'] } },
+    { modelChunks: { [`variants/library/sample-asset/shared.${'0'.repeat(64)}.glb`]: [`variants/library/sample-asset/shared.${'1'.repeat(64)}.glb`] } },
     { sceneLibraries: [`variants/library/sample-asset/shared.${'0'.repeat(64)}.glb`] },
   ];
   for (const fields of valid) assert.deepEqual(judged(fields).slice(0, 2), [true, true], JSON.stringify(fields) + ' ' + judged(fields)[2]);
@@ -298,6 +299,7 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
     [{ matrix: 'variants/projects/other/decision_matrix.json' }, /decision tree must be project-local/],
     [{ libParts: ['variants/projects/other/shared.b.glb'] }, /mesh library parts must be project-local/],
     [{ modelChunks: { [base + 'preview.glb']: [] } }, /a model and its addressed files/],
+    [{ modelChunks: { [`variants/library/sample-asset/shared.${'0'.repeat(64)}.glb`]: [`variants/library/other-asset/shared.${'1'.repeat(64)}.glb`] } }, /a model and its addressed files/],
     [{ sceneLibraries: ['variants/library/sample-asset/shared.glb'] }, /sceneLibraries must name content-addressed/],
     [{ partNames: 'false' }, /partNames must be boolean/],
     [{ instanced: false }, /instanced must be true/],

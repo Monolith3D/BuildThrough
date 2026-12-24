@@ -25,7 +25,7 @@ type Dict = Record<string, unknown>;
 // The fixture rows and contract in the shape the tests below read and edit. Type aliases, not
 // interfaces, so they stay assignable to the app's Record<string, unknown> parameters.
 type MeshFrame = { schemaVersion: number; derivation: string; geometryId: string; geometryHash: string; referenceHash: string; matrixMm: number[] };
-type Row = { path: string; sourcePath: string; comp: string; occId: string; geomId: string; componentId: string; m: number[]; c: number[]; meshFrame?: MeshFrame | null };
+type Row = { path: string; comp: string; occId: string; geomId: string; componentId: string; m: number[]; c: number[]; meshFrame?: MeshFrame | null };
 type SourceRow = Row & { bbox: [number[], number[]]; product_entry: string };
 type Contract = {
   schemaVersion: number; kind: string; inputs: { step: { sha256: string } }; occurrences: SourceRow[];
@@ -47,7 +47,7 @@ function fixture(comp = 'Fastener', shift = 0.0): [Contract, Row[], Library] {
   const box = mesh(BOX_VERTICES, BOX_FACES);
   const m = [1, 0, 0, shift / 10.0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const row: Row = {
-    path: 'Assembly:1+Part:1', sourcePath: 'Assembly:1+Part:1', comp,
+    path: 'Assembly:1+Part:1', comp,
     occId: 'occ_first', geomId: 'geo_first', componentId: 'cmp_first', m, c: [shift, 0, 0],
   };
   const source: SourceRow = { ...deepCopy(row), bbox: [[-1 + shift, -2, -4], [1 + shift, 2, 4]], product_entry: '0:1:1' };
@@ -151,7 +151,7 @@ test('missing hardware is never ignored', { skip }, () => {
 test('extra and duplicate occurrences', { skip }, () => {
   const [contract, rows, library] = fixture();
   assert.throws(() => fidelity.validate(contract, [...rows, ...rows], library), /duplicate source paths/);
-  const extra = { ...deepCopy(at(rows, 0)), path: 'Other:1', sourcePath: 'Other:1', occId: 'occ_other' };
+  const extra = { ...deepCopy(at(rows, 0)), path: 'Other:1', occId: 'occ_other' };
   assert.equal(fidelity.validate(contract, [...rows, extra], library).ok, false);
 });
 

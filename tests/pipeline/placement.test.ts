@@ -71,7 +71,7 @@ test('an invalid frame is rejected instead of silently falling back', () => {
 
 test('an import never replays an old mesh frame', () => {
   const occurrence: Dict = { path: 'Assembly:1+Part:1', comp: 'Fixture', m: eye(), c: [0, 0, 0] };
-  const old = { 'demo:1': { parts: [{ ...occurrence, occId: 'occ_keep', sourcePath: occurrence.path, geomId: 'geo_fixture', meshFrame: frame() }] } };
+  const old = { 'demo:1': { parts: [{ ...occurrence, occId: 'occ_keep', geomId: 'geo_fixture', meshFrame: frame() }] } };
   const identities = { Fixture: { geomHash: 'fixture' } };
   const objects = { Fixture: 'Fixture.obj' };
   let [result] = buildManifest('demo', [occurrence], identities, objects, { oldManifest: old });

@@ -13,7 +13,6 @@ const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configur
 const { chosenParts, combinedMatrix, currentBuild, drawnParts, ownerOf, partnerOf, setPartners, stageBuild } = await import('./build-projects.js');
 const { loadPartners } = await import('./boot.js');
 const { setPairs } = await import('./project-selector.js');
-const { registerSceneGenerator } = await import('./project-plugins.js');
 const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
 const { DATASETS } = await import('./datasets.js');
 const { PROJECTS } = await import('./projects.js');
@@ -110,6 +109,7 @@ test('a partner with a fixed build stands on the stage only, at its own size', (
   setPartners([loadedProject('base', { matrix: tree('kind', ['K']), manifest: parts('plate', 'old'), fixed: { config: { kind: 'K' }, size: {} } })]);
   setModel('MANIFEST', parts('bulb', 'stand'));
   assert.deepEqual([...drawnParts({ colour: 'R' })], [['lamp', new Set(['bulb', 'stand'])], ['base', new Set(['plate'])]], 'both the parts of Configure and those of the pages are drawn');
+  assert.deepEqual([...drawnParts({ colour: 'R' }, [], false).keys()], ['lamp'], 'and Configure alone does not ask for the surroundings');
   setModel('MANIFEST', null);
 });
 
@@ -117,8 +117,8 @@ const documents: Record<string, unknown> = {
   'p/base/manifest.json': { _main: { parts: [{ occId: 'occ_aa', comp: 'plate', name: 'Plate' }] } }, 'p/base/bindings.json': { bindings: { Steel: 'steel' } },
   'p/base/matrix.json': tree('kind', ['K'], ['occ_aa'], { dimensions: [width] }), 'p/gen/matrix.json': tree('mode', ['A']),
 };
-async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<string[]> {
-  const drawn: string[] = [], saved = { fetch: globalThis.fetch, location: globalThis.location }, rows = {
+async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<void> {
+  const saved = { fetch: globalThis.fetch, location: globalThis.location }, rows = {
     lamp: datasetRow({ id: 'lamp', project: 'lamp' }),
     base: datasetRow({ id: 'base', project: 'base', seq: 'base', base: 'p/base/', lib: 'p/base/shared.glb', manifest: 'p/base/manifest.json', materialBindings: 'p/base/bindings.json', smartObjects: 'p/base/smart.json', matrix: 'p/base/matrix.json', derivedPaths: {} }),
     gen: { ...datasetRow({ id: 'gen', project: 'gen', seq: 'gen', generated: 'frame', base: 'p/gen/', matrix: 'p/gen/matrix.json', derivedPaths: {} }), empty: true },
@@ -128,7 +128,6 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
   ST.spreadRoot = new THREE.Group();
   ST._m4 = new THREE.Matrix4();
   setPairs(pairs);
-  registerSceneGenerator({ id: 'frame', phase: 'before-contributors', applies: ds => ds?.generated === 'frame', load({ ds }) { drawn.push(ds.id); return Promise.resolve(); }, sync: () => ({ registryChanged: false }), dispose() {} });
   globalThis.location = { search: '', pathname: '/builder.html', hash: address } as unknown as Location;
   globalThis.fetch = ((url: string | URL) => {
     const path = String(url), doc = path.includes('_builder_project') ? { version: 1, sourceRevision: 0, geometryRoles: {}, geometryMeta: { plate: { note: path.includes('base') ? 'kept' : '' } }, geometryAppearances: {}, phases: {} } : path === broken ? undefined : documents[path];
@@ -139,15 +138,15 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
     Object.assign(globalThis, saved);
     for (const id of Object.keys(rows)) { delete DATASETS[id]; delete PROJECTS[id]; }
   }
-  return drawn;
 }
 
 test('the projects of an address load beside the open one, each with its own parts and documents', async () => {
-  const drawn = await load('#base+gen+lamp', [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base' }] }]), base = must(partnerOf('base'), 'base'), gen = must(partnerOf('gen'), 'gen');
+  await load('#base+gen+lamp', [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base' }] }]);
+  const base = must(partnerOf('base'), 'base'), gen = must(partnerOf('gen'), 'gen');
   assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.geometryMeta], [['occ|occ_aa'], { Steel: 'steel' }, { plate: { note: 'kept' } }]);
   assert.equal(MODEL_STATE.registry.size, 0, 'the open project keeps its own parts');
   assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and a generated project has no part in a guide');
-  assert.deepEqual([base.cell?.visible, gen.cell?.visible, drawn], [false, false, ['gen']]);
+  assert.deepEqual([base.cell?.visible, gen.cell?.visible], [false, false]);
 });
 
 test('what the guide borrows it draws itself, so every project of the build that has the part leaves it out', async () => {

@@ -1,25 +1,15 @@
-// Headless tests for the project payload sidecar and the asset download progress it seeds.
+// Headless tests for the project payload sidecar, the models it sizes and the download progress.
 // Run: node core/download-progress.test.ts from the Builder root.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchProjectPayload, normalizePayload, payloadUrl } from './project-payload.js';
-import {
-  activeDownloadTracker,
-  createDownloadTracker,
-  createTrackedGltfLoader,
-  expectedBootAssetKeys,
-  followDownloads,
-  formatByteProgress,
-  normalizeAssetKey,
-  readResponseBytes,
-  setActiveDownloadTracker,
-  trackFetchResponse,
-  uncompressedContentLength,
-} from './download-progress.js';
-import { fetchData, readJsonSnapshot } from './data-transport.js';
-import { updateLoadingOverlayProgress } from './status-chrome.js';
-import { datasetRow } from './state-doubles.support.ts';
+import { formatByteProgress } from './download-progress.js';
+import { updateAssetDownloadPill, updateLoadingOverlayProgress } from './status-chrome.js';
+import { hideLoadOverlayAfterSettled } from './boot.js';
+import { ST } from './state.js';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { must } from './checked.js';
 
 const eq=(actual:unknown, expected:unknown, msg:string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
@@ -43,16 +33,90 @@ function chunkedResponse(chunks:Uint8Array[], headers:Record<string,string>={}, 
   return new Response(body, {status, headers});
 }
 
-function failingResponse(first:Uint8Array):Response{
-  let sent=false;
-  const body=new ReadableStream<Uint8Array>({
-    pull(controller){
-      if(!sent){ sent=true; controller.enqueue(first); return; }
-      controller.error(new Error('connection reset'));
-    },
-  });
-  return new Response(body, {status:200});
+globalThis.location={href:'https://example.test/builder.html', search:'', pathname:'/builder.html'} as unknown as Location;
+const kept=new Map<string, Response>();
+globalThis.caches={open:async()=>({
+  match:async(key:string)=>kept.get(key)?.clone(), put:async(key:string, response:Response)=>{ kept.set(key, response); },
+  keys:async()=>[...kept.keys()].map(url=>({url})), delete:async(request:{url:string})=>kept.delete(request.url),
+})} as unknown as CacheStorage;
+const { followModels, forgetOldModels, modelBytes, modelName }=await import('./model-files.js');
+const { DATASETS }=await import('./datasets.js');
+const addressed=(stem:string, bytes:Uint8Array)=>`variants/projects/${stem}.${createHash('sha256').update(bytes).digest('hex')}.glb`;
+const settled=()=>new Promise(resolve=>setImmediate(resolve));
+
+async function served<T>(files:Record<string, Uint8Array[]>, run:(asked:string[])=>Promise<T>):Promise<T>{
+  const savedFetch=globalThis.fetch, asked:string[]=[];
+  globalThis.fetch=(async(url:string)=>{ asked.push(url); return files[url]?chunkedResponse(files[url]):new Response(null, {status:404}); }) as unknown as typeof fetch;
+  try{ return await run(asked); }finally{ globalThis.fetch=savedFetch; kept.clear(); }
 }
+
+test('a model is fetched once, unpacked, and kept for the next page', async () => {
+  const packed=new Uint8Array(gzipSync(bytesOf(500))), first=addressed('alpha/shared', packed), same=addressed('beta/shared', packed);
+  await served({[first]:[packed.slice(0, 9), packed.slice(9)]}, async asked=>{
+    const [one, two]=await Promise.all([modelBytes(first), modelBytes(first)]);
+    assert.equal(one, two);
+    assert.deepEqual(new Uint8Array(one), bytesOf(500));
+    await settled();
+    assert.deepEqual(new Uint8Array(await modelBytes(same)), bytesOf(500), 'the same content in another project is the same file');
+    assert.deepEqual(asked, [first]);
+  });
+  await served({'variants/projects/alpha/shared.glb':[bytesOf(7)]}, async asked=>{
+    assert.deepEqual(new Uint8Array(await modelBytes('variants/projects/alpha/shared.glb')), bytesOf(7), 'an unpackaged model is read as it is');
+    await modelBytes('variants/projects/alpha/shared.glb');
+    assert.equal(asked.length, 2, 'and never kept, because its name does not say which bytes it has');
+  });
+});
+
+test('a model with other bytes than its name says is refused and not kept', async () => {
+  const path=addressed('alpha/shared', bytesOf(20));
+  await served({[path]:[bytesOf(20, 1)]}, async()=>{
+    await assert.rejects(modelBytes(path), /could not be verified/);
+    await settled();
+    assert.equal(kept.size, 0);
+  });
+  await served({}, async()=>{ await assert.rejects(modelBytes(path), /HTTP 404/); });
+});
+
+test('the total is fixed before the first byte and leaves out what is here', async () => {
+  const here=addressed('alpha/here', bytesOf(400)), a=addressed('alpha/a', bytesOf(100, 1)), b=addressed('alpha/b', bytesOf(50, 2)), later=addressed('alpha/later', bytesOf(900, 3));
+  const sizes=new Map([[modelName(a), 100], [modelName(b), 50], [modelName(here), 400]]);
+  await served({[here]:[bytesOf(400)], [a]:[bytesOf(60, 1), bytesOf(40, 1)], [b]:[bytesOf(50, 2)], [later]:[bytesOf(900, 3)]}, async()=>{
+    await modelBytes(here);
+    await settled();
+    const seen:{loaded:number;total:number|null}[]=[], stop=await followModels([here, a, b, a], name=>sizes.get(name), progress=>seen.push(progress));
+    eq(seen, [{loaded:0, total:150}], 'the goal stands before anything is asked for');
+    await Promise.all([modelBytes(here), modelBytes(a), modelBytes(b), modelBytes(later)]);
+    stop();
+    assert.ok(seen.every(({total})=>total===150), 'what is found later does not move the goal');
+    eq(seen.map(({loaded})=>loaded), seen.map(({loaded})=>loaded).sort((x, y)=>x-y), 'the bar never moves back');
+    eq(seen.at(-1), {loaded:150, total:150}, 'and it ends at the goal');
+    const unknown:unknown[]=[];
+    kept.clear();
+    const follow=async(paths:string[])=>{ (await followModels(paths, name=>sizes.get(name), progress=>unknown.push(progress.total)))(); };
+    await follow([a, later]);
+    eq(unknown, [], 'a file whose bytes came before is not promised again, even when the browser keeps nothing');
+    await follow([a, addressed('alpha/new', bytesOf(900, 4))]);
+    eq(unknown, [null], 'without a size there is no total to promise');
+  });
+});
+
+test('two projects whose models share a plain file name each get their own', async () => {
+  const one='projects/one/shared.glb', two='projects/two/shared.glb';
+  await served({[one]:[bytesOf(3, 1)], [two]:[bytesOf(5, 2)]}, async()=>{
+    assert.deepEqual((await Promise.all([one, two].map(modelBytes))).map(bytes=>bytes.byteLength), [3, 5]);
+  });
+});
+
+test('models no project names any more are given back', async () => {
+  const lib=addressed('alpha/shared', bytesOf(3)), part=addressed('alpha/part', bytesOf(4)), jig=addressed('alpha/jig', bytesOf(5)), old=addressed('alpha/old', bytesOf(6));
+  await served(Object.fromEntries([lib, part, jig, old].map((path, i)=>[path, [bytesOf(3+i)]])), async()=>{
+    for(const path of [lib, part, jig, old]) await modelBytes(path);
+    await settled();
+    DATASETS.alpha={lib, libParts:[part], modelChunks:{jig:[jig]}} as unknown as typeof DATASETS[string];
+    try{ await forgetOldModels(); }finally{ delete DATASETS.alpha; }
+    assert.deepEqual([...kept.keys()].map(modelName).sort(), [lib, part, jig].map(modelName).sort());
+  });
+});
 
 test('sidecar reading', () => {
   eq(payloadUrl('variants/projects/alpha'), 'variants/projects/alpha/payload.json', 'the sidecar sits beside the project');
@@ -102,245 +166,6 @@ test('byte progress copy', () => {
   eq(formatByteProgress(0, null), '', 'nothing downloaded and no total reads as nothing');
   eq(formatByteProgress(0, 0), '', 'a zero total reads as nothing');
   eq(formatByteProgress(1*MB, 2*MB, 'Downloading Sample'), 'Downloading Sample · 1.0 / 2.0 MB', 'the label is the caller\'s');
-});
-
-test('asset keys', () => {
-  const runtime='a'.repeat(64);
-  eq(normalizeAssetKey(`./_runtime/${runtime}/${GLB}`), GLB, 'a sealed runtime URL matches its logical path');
-  eq(normalizeAssetKey('./'+GLB), GLB, 'a leading ./ is dropped');
-  eq(normalizeAssetKey('/'+GLB), GLB, 'a leading / is dropped');
-  eq(normalizeAssetKey(MANIFEST+'?v='+runtime+'#x'), MANIFEST, 'query and fragment are dropped');
-  eq(normalizeAssetKey('_runtime/short/'+GLB), '_runtime/short/'+GLB, 'only a real runtime id is stripped');
-});
-
-test('content length is trusted only for uncompressed bodies', () => {
-  const headers=(entries:Record<string,string>)=>({headers:new Headers(entries)});
-  eq(uncompressedContentLength(headers({'content-length':'2048'})), 2048, 'a plain body length is its size');
-  eq(uncompressedContentLength(headers({'content-length':'2048', 'content-encoding':'identity'})), 2048, 'identity encoding is plain');
-  eq(uncompressedContentLength(headers({'content-length':'2048', 'content-encoding':' BR '})), null, 'a brotli length counts wire bytes, not the bytes read');
-  eq(uncompressedContentLength(headers({'content-length':'2048', 'content-encoding':'gzip'})), null, 'a gzip length counts wire bytes too');
-  eq(uncompressedContentLength(headers({})), null, 'no length is unknown');
-  eq(uncompressedContentLength(headers({'content-length':'0'})), null, 'a zero length is unknown');
-  eq(uncompressedContentLength(headers({'content-length':'nope'})), null, 'a broken length is unknown');
-  eq(uncompressedContentLength({} as Response), null, 'a response without headers is unknown');
-});
-
-test('expected boot assets', () => {
-  const ds=datasetRow({
-    base:'variants/projects/alpha/', seq:'alpha', instanced:true, lib:GLB, libParts:['variants/projects/alpha/shared.part1.bin'],
-    manifest:MANIFEST, appearances:'variants/projects/alpha/appearances.json', materialBindings:'variants/projects/alpha/material_bindings.json',
-    faceGroups:'variants/projects/alpha/face_groups.json', smartObjects:'variants/projects/alpha/smart_objects.json',
-    matrix:'variants/projects/alpha/decision_matrix.json', sceneLibraries:['variants/projects/alpha/scene.glb'],
-    modelChunks:{'variants/projects/alpha/big.glb':['variants/projects/alpha/big.0.bin', 'variants/projects/alpha/big.1.bin']},
-  });
-  const keys=expectedBootAssetKeys(ds, true);
-  for(const key of [GLB, 'variants/projects/alpha/shared.part1.bin', MANIFEST,
-    'variants/projects/alpha/material_bindings.json', 'variants/projects/alpha/face_groups.json', 'variants/projects/alpha/smart_objects.json',
-    'variants/_builder_project/alpha.json', 'variants/_builder_copy/alpha.json', 'variants/_look/alpha.json', 'variants/_sequence/alpha.json',
-    'variants/projects/alpha/decision_matrix.json', 'variants/projects/alpha/scene.glb', 'variants/projects/alpha/big.0.bin', 'variants/projects/alpha/big.1.bin'])
-    assert.ok(keys.has(key), 'boot waits for '+key);
-  for(const key of ['variants/projects/alpha/thumbnail.jpg', 'variants/projects/alpha/derived/bom.json', 'variants/projects/alpha/derived/provenance.json',
-    'variants/_forms/alpha.json', 'variants/_configure/alpha.json'])
-    assert.ok(!keys.has(key), 'boot never waits for '+key);
-  assert.ok(!expectedBootAssetKeys(ds, false).has('variants/_sequence/alpha.json'), 'a local page reads its guide from the server');
-});
-
-test('a payload seeds the bar before bytes arrive, without backwards jumps', () => {
-  const tracker=createDownloadTracker();
-  const seen:number[]=[];
-  tracker.subscribe(snap=>{ if(snap.fraction!==null) seen.push(snap.fraction); });
-  tracker.seed(DOC.assets, new Set([GLB, MANIFEST]));
-  let snap=tracker.snapshot();
-  eq([snap.loaded, snap.total, snap.fraction, snap.started, snap.active], [0, 64773932, 0, 0, false], 'the full total is known before anything starts');
-  const glb=tracker.begin('./_runtime/'+'b'.repeat(64)+'/'+GLB, null);
-  glb.advance(32000000);
-  snap=tracker.snapshot();
-  eq([snap.total, snap.started, snap.active], [64773932, 1, true], 'a compressed transfer still has its payload size');
-  const manifest=tracker.begin(MANIFEST+'?v=1', 5);
-  manifest.advance(773932);
-  manifest.finish();
-  glb.advance(32000000);
-  glb.finish();
-  snap=tracker.snapshot();
-  eq([snap.loaded, snap.total, snap.fraction, snap.active], [64773932, 64773932, 1, false], 'every expected byte arrived');
-  assert.ok(seen.every((value, index)=>index===0||value>=must(seen[index-1], 'previous')), 'the bar never moves backwards');
-});
-
-test('a fetch that starts before the payload resolves keeps its bytes', () => {
-  const tracker=createDownloadTracker();
-  const glb=tracker.begin(GLB, null);
-  glb.advance(1000);
-  eq(tracker.snapshot().total, null, 'an unknown compressed size is indeterminate');
-  eq(tracker.snapshot().loaded, 1000, 'but its bytes are counted');
-  tracker.seed(DOC.assets, new Set([GLB, MANIFEST]));
-  const snap=tracker.snapshot();
-  eq([snap.loaded, snap.total], [1000, 64773932], 'the late payload upgrades the running transfer and adds the pending one');
-  glb.advance(64000000-1000);
-  glb.finish();
-  tracker.pruneSeeded();
-  eq(tracker.snapshot().fraction, 1, 'a file never fetched is pruned and the bar completes');
-});
-
-test('a live uncompressed Content-Length outranks a stale payload size', () => {
-  const stale=[{path:MANIFEST, bytes:100}];
-  const before=createDownloadTracker();
-  before.seed(stale, new Set([MANIFEST]));
-  before.begin(MANIFEST, 1000).advance(100);
-  eq([before.snapshot().total, before.snapshot().fraction], [1000, 0.1], 'a stale payload seen first does not shrink the header total');
-  const after=createDownloadTracker();
-  const live=after.begin(MANIFEST, 1000);
-  after.seed(stale, new Set([MANIFEST]));
-  live.advance(100);
-  eq([after.snapshot().total, after.snapshot().fraction], [1000, 0.1], 'a stale payload seen later does not overwrite the header total');
-});
-
-test('a late payload sizes a running compressed transfer even outside the expected keys', () => {
-  const tracker=createDownloadTracker();
-  const glb=tracker.begin(GLB, null);
-  glb.advance(1000);
-  tracker.seed(DOC.assets, new Set([MANIFEST]));
-  const snap=tracker.snapshot();
-  eq([snap.loaded, snap.total], [1000, 64773932], 'the running transfer takes its payload size and keeps its bytes');
-});
-
-test('totals from headers, compression and failures', () => {
-  const brotli=createDownloadTracker();
-  brotli.begin(GLB, uncompressedContentLength({headers:new Headers({'content-length':'100', 'content-encoding':'br'})})).advance(400);
-  eq([brotli.snapshot().total, brotli.snapshot().fraction, brotli.snapshot().loaded], [null, null, 400], 'brotli without a payload is indeterminate but counts');
-
-  const known=createDownloadTracker();
-  known.seed(DOC.assets);
-  const handle=known.begin(GLB, null);
-  handle.advance(1000);
-  eq(known.snapshot().total, 64000000+773932, 'every payload row seeds the total when no keys are named');
-  eq(known.snapshot().fraction, 1000/(64000000+773932), 'brotli with a payload is exact');
-
-  const plain=createDownloadTracker();
-  const half=plain.begin(MANIFEST, 2000);
-  half.advance(1000);
-  eq([plain.snapshot().total, plain.snapshot().fraction], [2000, 0.5], 'a plain Content-Length is a real total');
-  half.advance(3000);
-  eq([plain.snapshot().total, plain.snapshot().fraction], [4000, 1], 'a body longer than its header grows the total, never past 100%');
-
-  const failing=createDownloadTracker();
-  failing.seed(DOC.assets, new Set([GLB, MANIFEST]));
-  const broken=failing.begin(MANIFEST, null);
-  broken.advance(10);
-  broken.fail();
-  broken.advance(10);
-  const glb=failing.begin(GLB, null);
-  glb.advance(64000000);
-  glb.finish();
-  eq(failing.snapshot().fraction, 1, 'a failed optional file does not hold the bar back');
-  eq(failing.snapshot().loaded, 64000010, 'nothing is counted after a transfer settles');
-
-  const absent=createDownloadTracker();
-  absent.seed(DOC.assets, new Set([GLB, MANIFEST]));
-  absent.begin(GLB, null).finish();
-  assert.ok(must(absent.snapshot().fraction, 'fraction')<1, 'a seeded file not yet fetched holds the bar');
-  absent.pruneSeeded();
-  eq(absent.snapshot().fraction, null, 'an empty transfer leaves nothing to measure');
-
-  const repeat=createDownloadTracker();
-  const first=repeat.begin(MANIFEST, 10), second=repeat.begin(MANIFEST, 10);
-  first.advance(10); second.advance(10); first.finish(); second.finish();
-  eq([repeat.snapshot().loaded, repeat.snapshot().started], [20, 2], 'two reads of one path are two transfers');
-});
-
-test('updates are coalesced to one render per frame', () => {
-  const frames=new Map<number,()=>void>();
-  let last=0;
-  const drawFrame=():void=>{ const due=[...frames.values()]; frames.clear(); for(const run of due) run(); };
-  const scope=globalThis as {requestAnimationFrame?:unknown;cancelAnimationFrame?:unknown};
-  scope.requestAnimationFrame=(run:()=>void):number=>{ frames.set(++last, run); return last; };
-  scope.cancelAnimationFrame=(id:number):void=>{ frames.delete(id); };
-  try{
-    const tracker=createDownloadTracker();
-    const renders:number[]=[];
-    const stop=followDownloads(tracker, snap=>{ renders.push(snap.loaded); });
-    const handle=tracker.begin(GLB, 100);
-    handle.advance(10); handle.advance(10); handle.advance(10);
-    eq(renders, [], 'nothing renders before the frame');
-    drawFrame();
-    eq(renders, [30], 'one render carries the latest bytes');
-    handle.advance(10);
-    stop();
-    drawFrame();
-    eq(renders, [30], 'a stopped follower renders nothing more');
-  }finally{ delete scope.requestAnimationFrame; delete scope.cancelAnimationFrame; }
-});
-
-test('streamed reads count every byte once', async () => {
-  const tracker=createDownloadTracker();
-  const bytes=await readResponseBytes(chunkedResponse([bytesOf(3, 1), bytesOf(5, 2)], {'content-length':'8'}), GLB, tracker);
-  eq([...bytes], [1, 1, 1, 2, 2, 2, 2, 2], 'the chunks are joined in order');
-  const snap=tracker.snapshot();
-  eq([snap.loaded, snap.total, snap.fraction, snap.active], [8, 8, 1, false], 'the transfer settles at its exact size');
-  eq([...await readResponseBytes(chunkedResponse([bytesOf(2)]), GLB, null)], [7, 7], 'without a tracker the body is read whole');
-  const failing=createDownloadTracker();
-  await assert.rejects(readResponseBytes(failingResponse(bytesOf(4)), GLB, failing), /connection reset/);
-  eq([failing.snapshot().active, failing.snapshot().loaded, failing.snapshot().fraction], [false, 4, 1], 'a broken stream settles without pinning the bar');
-});
-
-test('tracked fetches through the data transport', async () => {
-  const savedFetch=globalThis.fetch;
-  const tracker=createDownloadTracker();
-  const json=new TextEncoder().encode(JSON.stringify({parts:[1, 2, 3]}));
-  try{
-    globalThis.fetch=(async()=>chunkedResponse([json.slice(0, 5), json.slice(5)], {'content-type':'application/json'}));
-    eq(await (await fetchData(MANIFEST)).json(), {parts:[1, 2, 3]}, 'with no tracker the transport is untouched');
-    eq(tracker.snapshot().started, 0, 'and nothing is counted');
-    setActiveDownloadTracker(tracker);
-    assert.equal(activeDownloadTracker(), tracker, 'the active tracker is registered');
-    const tracked=await fetchData(MANIFEST);
-    eq([tracked.status, tracked.headers.get('content-type')], [200, 'application/json'], 'status and headers pass through');
-    eq(await readJsonSnapshot(tracked), {parts:[1, 2, 3]}, 'the hashed manifest read still parses');
-    const snap=tracker.snapshot();
-    eq([snap.loaded, snap.started, snap.active], [json.byteLength, 1, false], 'a cloned body is counted once');
-    globalThis.fetch=(async()=>chunkedResponse([json]));
-    await (await fetchData('variants/projects/alpha/payload.json')).json();
-    eq(tracker.snapshot().started, 1, 'the payload sidecar itself is not counted');
-    globalThis.fetch=(async()=>chunkedResponse([json], {}, 404));
-    eq((await fetchData(MANIFEST)).status, 404, 'a failed status passes through');
-    eq(tracker.snapshot().started, 1, 'and is not counted');
-    const plain={ok:true, status:200, json:async()=>({})} as unknown as Response;
-    assert.equal(trackFetchResponse(MANIFEST, plain, tracker), plain, 'a response without a stream passes through');
-    globalThis.fetch=(async()=>failingResponse(bytesOf(3)));
-    await assert.rejects((await fetchData(MANIFEST)).arrayBuffer());
-    eq(tracker.snapshot().active, false, 'a broken body settles its transfer');
-    globalThis.fetch=(async()=>chunkedResponse([bytesOf(3), bytesOf(3)]));
-    await (await fetchData(MANIFEST)).body?.cancel();
-    eq(tracker.snapshot().active, false, 'a cancelled body settles its transfer');
-  }finally{
-    setActiveDownloadTracker(null);
-    globalThis.fetch=savedFetch;
-  }
-});
-
-test('tracked model loading', async () => {
-  const calls:string[]=[];
-  const gltf={
-    loadAsync:async(url:string)=>{ calls.push('load '+url); return {scene:url}; },
-    parseAsync:async(data:ArrayBuffer, path:string)=>{ calls.push('parse '+data.byteLength+' '+path); return {scene:path}; },
-  };
-  const url='./_runtime/'+'c'.repeat(64)+'/'+GLB;
-  const fetchImpl=(async(requested:string)=>{ calls.push('fetch '+requested); return chunkedResponse([bytesOf(6), bytesOf(4)]); }) as unknown as typeof fetch;
-  const loader=createTrackedGltfLoader(gltf, fetchImpl);
-  eq(await loader.loadAsync(url), {scene:url}, 'without a tracker the model loader is used as is');
-  eq(calls.splice(0), ['load '+url], 'and nothing is fetched beside it');
-  const tracker=createDownloadTracker();
-  setActiveDownloadTracker(tracker);
-  try{
-    eq(await loader.loadAsync(url), {scene:'./_runtime/'+'c'.repeat(64)+'/variants/projects/alpha/'}, 'a tracked model parses beside its own folder');
-    eq(calls.splice(0), ['fetch '+url, 'parse 10 ./_runtime/'+'c'.repeat(64)+'/variants/projects/alpha/'], 'the streamed bytes are parsed once');
-    eq([tracker.snapshot().loaded, tracker.snapshot().fraction], [10, 1], 'the model bytes are counted');
-    const missing=createTrackedGltfLoader(gltf, (async()=>new Response(null, {status:404})));
-    await assert.rejects(missing.loadAsync(GLB), /Model variants\/projects\/alpha\/shared\.glb: HTTP 404/, 'an HTTP failure names the model');
-    await loader.parseAsync(new ArrayBuffer(2), 'p/');
-    eq(calls.splice(0), ['parse 2 p/'], 'parsing passes straight through');
-  }finally{
-    setActiveDownloadTracker(null);
-  }
 });
 
 interface FakeNode {
@@ -410,6 +235,47 @@ test('the loading cover counts bytes', () => {
     eq(bar.style.width, '100%', 'the bar never overflows');
     updateLoadingOverlayProgress({text:'Downloading 3D assets · 3.3 MB', fraction:null});
     eq([bar.classList.contains('counted'), bar.style.width, track.getAttribute('aria-valuenow')], [false, '', null], 'an unknown total slides');
+  }finally{
+    globalThis.document=savedDocument;
+  }
+});
+
+test('the free area is measured once more before the loading cover leaves', async () => {
+  const savedDocument=globalThis.document, savedFrame=globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame=run=>{ setImmediate(run); return 0; };
+  const doc=fakeDocument(), overlay=fakeNode('div');
+  overlay.id='loadOverlay';doc.body.appendChild(overlay);
+  globalThis.document=doc as unknown as Document;
+  try{
+    ST._resizeDirty=false;
+    const left=hideLoadOverlayAfterSettled();
+    eq([ST._resizeDirty, overlay.classList.contains('done')], [true, false], 'the bars shown at the end of the start count while the cover is up');
+    await left;
+    eq(overlay.classList.contains('done'), true, 'then the cover leaves');
+  }finally{
+    globalThis.document=savedDocument;
+    globalThis.requestAnimationFrame=savedFrame;
+  }
+});
+
+test('the download pill', () => {
+  const savedDocument=globalThis.document;
+  const doc=fakeDocument();
+  globalThis.document=doc as unknown as Document;
+  try{
+    updateAssetDownloadPill(null);
+    eq(doc.body.children.length, 0, 'clearing an absent pill is harmless');
+    updateAssetDownloadPill({text:'Downloading Sample · 1.0 / 2.0 MB', fraction:0.5});
+    const pill=must(doc.getElementById('assetDownloadStatus'), 'pill');
+    eq([pill.className, pill.getAttribute('role'), pill.getAttribute('aria-live')], ['asset-dl-status', 'status', 'polite'], 'the pill is a polite status');
+    const text=must(pill.querySelector('.lo-txt'), 'text'), track=must(pill.querySelector('.lo-bar'), 'track'), bar=must(track.querySelector('span'), 'bar');
+    eq(text.textContent, 'Downloading Sample · 1.0 / 2.0 MB', 'the pill names the bytes');
+    eq([track.getAttribute('role'), track.getAttribute('aria-valuenow'), bar.classList.contains('counted'), bar.style.width], ['progressbar', '50', true, '50%'], 'the pill bar is counted');
+    updateAssetDownloadPill({text:'Downloading 3D assets · 3.0 MB', fraction:null});
+    eq(doc.body.children.length, 1, 'one pill is reused');
+    eq([text.textContent, bar.classList.contains('counted'), track.getAttribute('aria-valuenow')], ['Downloading 3D assets · 3.0 MB', false, null], 'an unknown total slides');
+    updateAssetDownloadPill(null);
+    eq(doc.getElementById('assetDownloadStatus'), null, 'the pill leaves when the downloads finish');
   }finally{
     globalThis.document=savedDocument;
   }

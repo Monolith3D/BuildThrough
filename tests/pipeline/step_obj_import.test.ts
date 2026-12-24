@@ -186,7 +186,7 @@ function body(faceMaterials: string[], transform: number[][] | null = null): Bod
   };
 }
 
-test('component materials: fallback, alias recovery and placeholders', { skip }, () => withTemp('builder-step-materials-', root => {
+test('a component without a colour in the STEP takes the material most of its bodies have', { skip }, () => withTemp('builder-step-materials-', root => {
   const out = path.join(root, 'Hybrid.obj');
   const [, record, , fallback] = stepImport.writeObjComponent('Hybrid', [
     body(['_unmapped']),
@@ -200,20 +200,6 @@ test('component materials: fallback, alias recovery and placeholders', { skip },
   assert.equal(record.fallback_appearance, 'Stainless Steel - Satin');
   assert.equal(record.fallback_source, 'obj_material');
   assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin', '_unmapped']);
-
-  const quarterTurn = [[0, -1, 0, 4], [1, 0, 0, -2], [0, 0, 1, 1], [0, 0, 0, 1]];
-  const aliases = new Map([
-    ['Bearing', [body(['Rubber - Hard'])]],
-    ['Bearing__geo_deadbeef', [body(['material 0'], quarterTurn)]],
-  ]);
-  assert.equal(stepImport.recoverPlaceholderAliasMaterials(aliases), 1, 'rigid alias material was not recovered');
-  assert.deepEqual(at(got(aliases, 'Bearing__geo_deadbeef'), 0).face_materials, ['Rubber - Hard']);
-
-  const placeholders = new Map([['Extrusion', [body(['material 0'])]]]);
-  assert.equal(stepImport.replacePlaceholderMaterials(placeholders, new Map([['Extrusion', 'Aluminum - Bead Blasted']])), 1,
-    'component fallback did not replace placeholder material');
-  assert.deepEqual(at(got(placeholders, 'Extrusion'), 0).face_materials, ['Aluminum - Bead Blasted']);
-  assert.equal(stepImport.materialScore(['material 0']), 0, 'placeholder material scored as trustworthy');
 }));
 
 // Component keys. The runtime library is keyed by source_fidelity.componentKey of each component name, so two
@@ -696,12 +682,13 @@ test('a part its source names by library id or Fusion lineage is the library par
   const byLineage = must((await meta({ lineage: String(record.source?.lineage) }))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
   assert.equal(byLineage.source, 'library');
   assert.equal(byLineage.library, 'm5-2020-drop-in-t-nut');
-  assert.deepEqual(byLineage.materials, ['Steel - Black Nickel'], 'its looks are the library record\'s');
+  assert.deepEqual(byLineage.materials, record.appearances, 'its looks are the library record\'s');
   assert.ok(numberValueOf(byLineage.box_offset_mm) <= fidelity.BOUNDS_MM && numberValueOf(byLineage.volume_offset_mm) <= fidelity.BOUNDS_MM);
   const byId = must((await meta({ library: 'm5-2020-drop-in-t-nut' }))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
   assert.equal(byId.library, 'm5-2020-drop-in-t-nut');
   const named = must((await meta(null))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
   assert.equal(named.source, 'step', 'a name alone places no library part');
+  assert.equal(named.library_kind, 'fastener', 'the library says what kind of part it is');
   assert.ok(((named.library_candidate as Dict).ids as string[]).includes('m5-2020-drop-in-t-nut'));
   const uncleared = must((await meta({ library: 'm5x40-shcs' }))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
   assert.equal(uncleared.source, 'step', 'an entry without cleared terms is never placed');

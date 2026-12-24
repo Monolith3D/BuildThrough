@@ -40,7 +40,7 @@ function fixture(holeOffset=0,shift=0,meshPresent=true){
     occ.set(id,{key:'occ|'+id,occId:id,geomId,name:geomId,path:[id],scope:[],world,box:{min,max},local,center:min.map((v,i)=>(v+(max[i]??0))/2) as Vec3,fastener:null,deflection:null});
   }
   fs.mkdirSync(path.join(root,'core'));fs.writeFileSync(path.join(root,'core/datasets.registry.json'),JSON.stringify({datasets:{fixture:{manifest:'manifest.json',lib:'library.glb'}}}));
-  fs.writeFileSync(path.join(root,'manifest.json'),JSON.stringify({parts:[...occ.values()].map(p=>({occId:p.occId,geomId:p.geomId,comp:p.geomId,obj:'components/'+p.geomId+'.obj'}))}));
+  fs.writeFileSync(path.join(root,'manifest.json'),JSON.stringify({'model:1':{objects:Object.fromEntries([...occ.values()].map(p=>[p.geomId,'components/'+p.geomId+'.obj'])),parts:[...occ.values()].map(p=>({occId:p.occId,geomId:p.geomId,comp:p.geomId}))}}));
   if(meshPresent)fs.writeFileSync(path.join(root,'library.glb'),writeGlb([['body',box([20,20,2])],['tube',mesh]]));
   const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:id=>occ.get(id)};
   const project={dataset:'fixture',projectId:'fixture',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},references:new Map(),connections:[],connectionsOf:new Map(),omitted:new Set(),contentHash:'one',factsHash:'one',evaluator:null} as unknown as Project;

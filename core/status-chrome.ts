@@ -30,6 +30,32 @@ export function updateLoadingOverlayProgress(opts: ByteProgressView): void {
   paintProgress(text, track, track.querySelector('span'), opts);
 }
 
+export function updateAssetDownloadPill(opts: ByteProgressView | null): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  let pill = document.getElementById('assetDownloadStatus');
+  if (!opts) {
+    pill?.remove();
+    return;
+  }
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'assetDownloadStatus';
+    pill.className = 'asset-dl-status';
+    pill.setAttribute('role', 'status');
+    pill.setAttribute('aria-live', 'polite');
+    const t = document.createElement('div');
+    t.className = 'lo-txt';
+    const b = document.createElement('div');
+    b.className = 'lo-bar';
+    b.appendChild(document.createElement('span'));
+    pill.appendChild(t);
+    pill.appendChild(b);
+    document.body.appendChild(pill);
+  }
+  const text = pill.querySelector('.lo-txt'), track = pill.querySelector('.lo-bar');
+  if (text && track) paintProgress(text, track, track.querySelector('span'), opts);
+}
+
 export function showNotice(text: string | null): void {
   if (typeof document === 'undefined') return;
   let line = document.getElementById('buildNotice');

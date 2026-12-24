@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { at, numAt } from '../server/checked.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
-import { identity4, matmul, type Mat } from '../server/numeric.ts';
+import { mul, rowsOf } from '../server/joins/vec.ts';
+import { identity4, type Mat } from '../server/numeric.ts';
 import { OperationError } from '../server/errors.ts';
 import { numberValueOf, show, storedText } from '../server/json_value.ts';
 import { roundHalfEven, toFixedHalfEven } from '../server/rounding.ts';
@@ -91,6 +92,7 @@ export interface BodyColours {
   faces: { face: TopoDS_Shape; surf: Rgb }[]
 }
 
+export const UNNAMED = 'unnamed';
 const PRODUCT_DEFINITIONS = new Set(['PRODUCT_DEFINITION', 'PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS']);
 const SHAPE_REPRESENTATIONS = new Set([
   'SHAPE_REPRESENTATION', 'ADVANCED_BREP_SHAPE_REPRESENTATION', 'MANIFOLD_SURFACE_SHAPE_REPRESENTATION',
@@ -400,8 +402,7 @@ function readColors(
 export const children = (label: XLabel): XLabel[] => (label.assembly ? label.components : []);
 
 function labelMatrix(label: XLabel): Mat {
-  const v = locationValues(label.location ?? label.shape.Location());
-  return [v.slice(0, 4), v.slice(4, 8), v.slice(8, 12), [0, 0, 0, 1]];
+  return rowsOf([...locationValues(label.location ?? label.shape.Location()), 0, 0, 0, 1]);
 }
 
 export function occurrenceColor(label: XLabel): number[] | null {
@@ -450,7 +451,7 @@ export function walkLabels<T>(roots: readonly XLabel[], initial: T, visit: (node
     const product = label.referred ?? label;
     const instanceName = label.name || '';
     const productName = product.name || '';
-    const base = instanceName || productName || 'unnamed', count = (siblingCounts.get(base) ?? 0) + 1;
+    const base = instanceName || productName || UNNAMED, count = (siblingCounts.get(base) ?? 0) + 1;
     siblingCounts.set(base, count);
     const segment = /:\d+$/.test(base) ? (count === 1 ? base : `${base}#${count}`) : `${base}:${count}`;
     const kids = children(product), route = [...parentPath, segment];
@@ -471,7 +472,7 @@ export function extractDocument(document: StepDocument, stem: string): Dict {
   const bump = (key: string): void => { stats.set(key, (stats.get(key) ?? 0) + 1); };
   walkLabels(document.free, identity4(), ({ label, product, instanceName, productName, base, route, isLeaf }, parentWorld) => {
     bump(instanceName ? 'named_instance' : 'synthesized_from_product');
-    const world = matmul(parentWorld, labelMatrix(label));
+    const world = mul(parentWorld, labelMatrix(label));
     const shape = product.shape;
     const rgb = occurrenceColor(label);
     const rec: Dict = { path: route.join('+'), name: base, comp: productName || base, product_entry: product.entry, m: floats(builderM(world)), color: rgb ? floats(rgb) : null, is_leaf: isLeaf, depth: route.length, c: null, bbox: null };

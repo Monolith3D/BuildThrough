@@ -274,7 +274,7 @@ const onePart = (project: Project, ids: string[], where: string, sample: Sample)
 function declaredPair(project: Project, a: string, b: string): string | null {
   const one = (x: string, y: string): string | null => {
     const fact = project.occ.get(x)?.deflection, other = project.occ.get(y)?.name ?? '';
-    return fact && fact.kind !== 'spring-named' && fact.into !== null && fact.into.includes(other) ? `${occName(project, x)} is declared a ${fact.kind} into ${other}` : null;
+    return fact && fact.into !== null && fact.into.includes(other) ? `${occName(project, x)} is declared a ${fact.kind} into ${other}` : null;
   };
   return one(a, b) ?? one(b, a);
 }

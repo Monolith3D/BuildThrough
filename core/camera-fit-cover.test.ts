@@ -22,12 +22,12 @@ interface Box { left:number; top:number; width:number; height:number }
 type FakeElement = ReturnType<typeof el>;
 const overlays: FakeElement[]=[];
 const canvasBox={left:0, top:0, width:1440, height:900};
-function el(box:Box, {display='block', visibility='visible', opacity='1'}={}){
-  return {getBoundingClientRect:()=>({...box, right:box.left+box.width, bottom:box.top+box.height}), _style:{display, visibility, opacity}};
+function el(box:Box, {display='block', visibility='visible', opacity='1'}={}, selector=''){
+  return {selector, getBoundingClientRect:()=>({...box, right:box.left+box.width, bottom:box.top+box.height}), _style:{display, visibility, opacity}};
 }
 globalThis.document = {
   body:{classList:({contains:()=>false}) as unknown as DOMTokenList},
-  querySelectorAll:()=>overlays,
+  querySelectorAll:(list:string)=>overlays.filter(o=>!o.selector||list.split(',').includes(o.selector)),
   querySelector:()=>null,
   documentElement:{style:({setProperty(){}}) as unknown as CSSStyleDeclaration, dataset:{}}
 } as unknown as Document;
@@ -190,6 +190,20 @@ test('the composition inset', async () => {
   overlays.length=0;
   refreshViewComposition();
   ok(compositionFrame()===null, 'with nothing over the canvas the frame is the canvas again');
+});
+
+test('the breadcrumb over Configure leaves the model on a touch screen where it was', async () => {
+  overlays.length=0;
+  overlays.push(el({left:0, top:0, width:1440, height:54}, {}, '.builder-page-top'));
+  overlays.push(el({left:16, top:60, width:1000, height:41}, {}, '#cfgHd'));
+  const top=()=>{ refreshViewComposition(); return must(compositionFrame(), 'the composition frame').sy; };
+  const root=document.documentElement as unknown as {classList?:unknown};
+  near(top(), 101, 'with a mouse the model stands below the breadcrumb', 0.5);
+  root.classList={contains:(name:string)=>name==='dev-touch'};
+  near(top(), 54, 'on a touch screen it stands below the header', 0.5);
+  delete root.classList;
+  overlays.length=0;
+  refreshViewComposition();
 });
 
 // --- 4. the swept envelope the Configure spin needs -------------------------------------------------
