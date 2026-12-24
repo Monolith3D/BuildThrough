@@ -13,10 +13,11 @@ let opened: Promise<Cache | null> | undefined;
 const store = (): Promise<Cache | null> => opened ??= typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(STORE).catch(() => null);
 const kept = async (name: string): Promise<Response | undefined> => ADDRESSED.test(name) ? (await store())?.match(address(name)) : undefined;
 
-const coming = new Map<string, Promise<ArrayBuffer>>(), received = new Map<string, number>(), followers = new Set<() => void>();
+const coming = new Map<string, Promise<ArrayBuffer>>(), received = new Map<string, number>(), taken = new Set<string>(), followers = new Set<() => void>();
 
 async function fetched(path: string, name: string): Promise<ArrayBuffer> {
   received.set(name, 0);
+  taken.delete(name);
   const response = await fetch(runtimeResourceURL(path)), chunks: Uint8Array<ArrayBuffer>[] = [], digest = ADDRESSED.exec(name)?.[1];
   if (!response.ok) throw new Error('Model ' + path + ': HTTP ' + String(response.status));
   let size = 0;
@@ -29,6 +30,7 @@ async function fetched(path: string, name: string): Promise<ArrayBuffer> {
   }
   const bytes = await new Blob(chunks).arrayBuffer(), hash = digest ? await sha256Hex(bytes) : null;
   if (hash && hash !== digest) throw new Error('Model ' + path + ' could not be verified. Reload the page.');
+  taken.add(name);
   if (hash) void store().then(cache => cache?.put(address(name), new Response(bytes))).catch(() => {});
   return bytes;
 }
@@ -49,7 +51,7 @@ export function modelBytes(path: string): Promise<ArrayBuffer> {
 
 export interface Download { loaded: number; total: number | null }
 export async function followModels(paths: readonly string[], sizeOf: (name: string) => number | undefined, show: (progress: Download) => void): Promise<() => void> {
-  const names = [...new Set(paths.map(modelName))], here = await Promise.all(names.map(kept)), missing = names.filter((_, i) => !here[i]);
+  const names = [...new Set(paths.map(modelName))], here = await Promise.all(names.map(kept)), missing = names.filter((name, i) => !here[i] && !taken.has(name));
   if (!missing.length) return () => {};
   const sizes = missing.map(sizeOf), total = sizes.every(size => size !== undefined) ? sizes.reduce((sum, size) => sum + size, 0) : null;
   missing.forEach(name => { if (!coming.has(name)) received.delete(name); });

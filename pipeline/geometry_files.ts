@@ -123,8 +123,8 @@ const scaleOf = (accessor: Dict): number => accessor.normalized !== true ? 1 : m
 function open(data: Buffer, label: string): { document: Dict; binary: Buffer; nodes: Dict[]; plain: boolean } {
   const [document, binary] = readGlbBytes(data, label), required = rows(document.extensionsRequired) as unknown as string[];
   const whole = ({ mode, targets, indices, attributes }: Dict): boolean => {
-    const corners = Number(rows(document.accessors)[Number(indices ?? (attributes as Dict).POSITION)]?.count ?? 0);
-    return (mode ?? 4) === 4 && !targets && corners > 0 && corners % 3 === 0;
+    const points = (attributes as Dict).POSITION, count = (accessor: unknown): number => Number(rows(document.accessors)[Number(accessor)]?.count ?? 0), corners = count(indices ?? points);
+    return (mode ?? 4) === 4 && !targets && count(points) > 0 && corners > 0 && corners % 3 === 0;
   };
   const plain = rows(document.scenes).length > 0 && required.every(name => name === QUANTIZED) && !NOT_SPLIT.some(field => rows(document[field]).length) && !rows(document.accessors).some(accessor => accessor.sparse !== undefined)
     && rows(document.meshes).every(mesh => rows(mesh.primitives).every(whole));

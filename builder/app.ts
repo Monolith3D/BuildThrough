@@ -234,7 +234,9 @@ setProject('_manPath', PROJECT_STATE.DS.manifest);
 const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const loader: ModelLoader = { loadAsync: async path => gltf.parseAsync(await modelBytes(path), THREE.LoaderUtils.extractUrlBase(path)) };
 
+let shownCode = '';
 function setBuild(spec: BuildSpec | null): void {
+  if (spec !== MODEL_STATE.BUILD) shownCode = spec ? configCodeNow() : '';
   setBuildState(spec);
   syncCameraLayers(ST.camera);
   const stage = SURFACES_STATE.builderPreview ? readerSurfaces.stageRuns().find(run => run.g === PLAYER_STATE.builderPlayGroup) : undefined;
@@ -285,7 +287,11 @@ const drawn = (run: () => void, use: ShapesFor, undo: () => void): boolean => wh
 }, use);
 const playGroup: typeof startGroup = (...stage) => {
   const navigation = supersedeRoute();
-  drawn(() => { if (navigation.current()) startGroup(...stage); }, 'guide', () => { if (navigation.current()) histReplace(readerSurfaces.curView(), curDepth()); });
+  drawn(() => { if (navigation.current()) startGroup(...stage); }, 'guide', () => {
+    if (!navigation.current()) return;
+    if (!SURFACES_STATE.builderOn) readerSurfaces.openProject();
+    histReplace(readerSurfaces.curView(), curDepth());
+  });
 };
 const tileThumbs: typeof ensureConsumerBuildThumbs = redraw => {
   if (!thumbsDrawable(() => redraw?.({}))) return {};
@@ -296,7 +302,7 @@ const tileThumbs: typeof ensureConsumerBuildThumbs = redraw => {
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
   enterConfig, exitConfig: abandonConfig, exitGroupPreview, playGroup,
-  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: captureConfiguredBuildThumb,
+  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: () => thumbsDrawable() ? captureConfiguredBuildThumb() : '',
   setDocTitle, syncBuildUrl, showError, historyEnabled: true,
   buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || DS_LABELS[PROJECT_STATE.dsKey || ''] || '',
   projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), DS_LABELS[PROJECT_STATE.dsKey || ''] || 'Build'),
@@ -327,7 +333,6 @@ function enterConfig() {
     setSurfaces('delivOn', false);
     setSurfaces('guideOn', false);
     setConfiguration('_cfgEntryCode', configCodeNow());
-    shownCode = '';
     forgetCfgIntent();
     setConfiguration('_cfgEntryConfigured', !!CONFIGURATION_STATE.configured);
     enterSurface('config', configModeKey);
@@ -361,7 +366,14 @@ function exitConfig(configured = true, openBuilder = true) {
   }
 }
 
-let waitingFit: boolean | null = null, shownCode = '';
+let waitingFit: boolean | null = null;
+function backToShownBuild(): void {
+  if (shownCode) {
+    waitingFit = null;
+    applyCfgCode(shownCode);
+  }
+  buildCfgBar();
+}
 function applyCfgPreview(fit = false): void {
   clearFaceHighlights();
   if (!MATRIX_STATE.MAT) return;
@@ -370,14 +382,8 @@ function applyCfgPreview(fit = false): void {
     const frame = waitingFit === true;
     waitingFit = null;
     drawCfgPreview(frame);
-    shownCode = configCodeNow();
     void loadLikely();
-  }, 'configure', () => {
-    if (!shownCode) return;
-    waitingFit = null;
-    applyCfgCode(shownCode);
-    buildCfgBar();
-  });
+  }, 'configure', backToShownBuild);
 }
 function drawCfgPreview(fit: boolean): void {
   const framedBox = sceneGeneratorBoxKey(), sizedBox = sizedBoxKey();
@@ -490,16 +496,17 @@ function abandonConfig(): void {
   if (configCodeNow() !== CONFIGURATION_STATE._cfgEntryCode) discardConfigChanges();
   stopWaiting();
   settleConfigBuild();
-  if (!wasConfigured) setBuild(null);
+  if (wasConfigured) thumbsDrawable(); else setBuild(null);
   exitConfig(wasConfigured, false);
 }
 function applyConfigExit(act: 'go' | 'switch' | 'discard' | 'keep'): void {
   if (act === 'keep') return;
-  if (act === 'switch') switchProgressToCurrentBuild(); else if (act === 'discard') discardConfigChanges();
+  if (act === 'discard') discardConfigChanges();
   drawn(() => {
     settleConfigBuild();
+    if (act === 'switch') switchProgressToCurrentBuild();
     exitConfig();
-  }, 'guide', buildCfgBar);
+  }, 'guide', backToShownBuild);
 }
 function togglePlayerFlag(flag: 'repeatAll' | 'animOn' | 'substepsOn', buttonId: string): void {
   const next = !PLAYER_STATE[flag];

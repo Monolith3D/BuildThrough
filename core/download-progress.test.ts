@@ -92,7 +92,10 @@ test('the total is fixed before the first byte and leaves out what is here', asy
     eq(seen.at(-1), {loaded:150, total:150}, 'and it ends at the goal');
     const unknown:unknown[]=[];
     kept.clear();
-    (await followModels([a, later], name=>sizes.get(name), progress=>unknown.push(progress.total)))();
+    const follow=async(paths:string[])=>{ (await followModels(paths, name=>sizes.get(name), progress=>unknown.push(progress.total)))(); };
+    await follow([a, later]);
+    eq(unknown, [], 'a file whose bytes came before is not promised again, even when the browser keeps nothing');
+    await follow([a, addressed('alpha/new', bytesOf(900, 4))]);
     eq(unknown, [null], 'without a size there is no total to promise');
   });
 });

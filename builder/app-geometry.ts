@@ -40,7 +40,7 @@ export function stopWaiting(): void {
 
 export function thumbsDrawable(redraw?: () => void): boolean {
   const files = missingShapes('guide');
-  if (files.length) loadShapes(files, () => {}).then(() => { redraw?.(); }, (error: unknown) => { console.warn('The stage pictures wait for a model that did not load', error); });
+  if (files.length) loadShapes(files, () => {}).then(redraw ?? settle, (error: unknown) => { console.warn('The stage pictures wait for a model that did not load', error); });
   else settle();
   return !files.length;
 }

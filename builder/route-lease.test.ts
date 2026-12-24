@@ -97,18 +97,25 @@ test('finishConfig applies the exit after the question only while nobody navigat
 
 test('a choice whose files do not come puts the shown build back, and leaving Configure waits for nothing', () => {
   const calls: string[] = [], state = { code: 'A' };
-  let run = () => {}, undo = () => {};
+  let run = () => {}, undo = () => {}, wanted = '';
   const context = {
-    ...owners, MATRIX_STATE: { MAT: {} }, waitingFit: null, shownCode: '', clearFaceHighlights: () => {}, loadLikely: () => {}, drawCfgPreview: () => { calls.push('draw ' + state.code); },
+    ...owners, MATRIX_STATE: { MAT: {} }, waitingFit: null, shownCode: 'A', clearFaceHighlights: () => {}, loadLikely: () => {}, drawCfgPreview: () => { calls.push('draw ' + state.code); },
     configCodeNow: () => state.code, applyCfgCode: (code: string) => { state.code = code; }, buildCfgBar: () => { calls.push('bar ' + state.code); },
-    drawn: (done: () => void, _: string, failed: () => void) => { run = done; undo = failed; }, progressForCode: () => true, otherBuildsProgress: () => [],
+    drawn: (done: () => void, use: string, failed: () => void) => { run = done; undo = failed; wanted = use; }, progressForCode: () => true, otherBuildsProgress: () => [],
+    thumbsDrawable: () => { calls.push('bring files'); }, switchProgressToCurrentBuild: () => { calls.push('clear progress'); },
     stopWaiting: () => { calls.push('stop'); }, applyMatrixBuild: () => { calls.push('build ' + state.code); }, setBuild: () => { calls.push('no build'); }, exitConfig: () => { calls.push('exit'); },
   };
-  const { preview, leave } = runInNewContext(['applyCfgPreview', 'discardConfigChanges', 'settleConfigBuild', 'abandonConfig'].map(shipped).join('\n') + '\n({ preview: applyCfgPreview, leave: abandonConfig })', context) as Record<'preview' | 'leave', () => void>;
+  const { preview, leave, finish } = runInNewContext(['backToShownBuild', 'applyCfgPreview', 'discardConfigChanges', 'settleConfigBuild', 'abandonConfig', 'applyConfigExit'].map(shipped).join('\n') + '\n({ preview: applyCfgPreview, leave: abandonConfig, finish: applyConfigExit })', context) as Record<'preview' | 'leave', () => void> & { finish: (act: string) => void };
   surfaces(); setSurfaces('configOn', true); setConfiguration('_cfgEntryCode', 'A'); setConfiguration('_cfgEntryConfigured', true);
   preview(); run();
   state.code = 'B'; preview(); undo();
   assert.deepEqual(calls.splice(0), ['draw A', 'bar A']);
   state.code = 'B'; preview(); leave();
-  assert.deepEqual(calls, ['stop', 'build A', 'exit']);
+  assert.deepEqual(calls.splice(0), ['stop', 'build A', 'bring files', 'exit'], 'the files of the build it goes back to come as well');
+  state.code = 'B'; preview(); finish('switch');
+  assert.deepEqual([wanted, ...calls], ['guide'], 'the progress of the other build stays until this one is here');
+  undo();
+  assert.deepEqual(calls.splice(0), ['bar A']);
+  state.code = 'B'; preview(); finish('switch'); run();
+  assert.deepEqual(calls, ['build B', 'clear progress', 'exit']);
 });

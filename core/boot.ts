@@ -28,7 +28,7 @@ import { showNotice } from './status-chrome.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
-import { DATASETS, type DatasetRow } from './datasets.js';
+import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
 import { PROJECTS } from './projects.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
@@ -38,6 +38,7 @@ import { refreshTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
 import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
+import { isPhaseSurfaceAvailable } from './phase-surfaces.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
@@ -172,7 +173,7 @@ async function fetchProjectJson<T>(path: string, label: string, validate: Docume
 }
 
 async function overlayProjectMembers(library: MeshLibrary, ds: DatasetRow): Promise<void> {
-  const key = String(ds.project), root = String(ds.base ?? '');
+  const key = sourceProjectOf(ds), root = String(ds.base ?? '');
   let specs = generatedMembersFor(key);
   if (!specs.length && root) {
     const loaded = parseMemberSpecs(await fetchOptionalJson<unknown>(root + MEMBERS_FILE, 'Project members', null));
@@ -259,7 +260,8 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   setupLight();
   await hooks.loadGuide();
   owned();
-  const { view } = readBuilderRoute(), use = view === 'intro' ? 'everything' : view === 'config' && configurableMatrix(MATRIX_STATE.MAT) ? 'configure' : 'guide';
+  const { view, code } = readBuilderRoute(), open = configurableMatrix(MATRIX_STATE.MAT) && (view === 'config' || !code);
+  const use = view === 'intro' && isPhaseSurfaceAvailable('builder.introduction') ? 'everything' : open ? 'configure' : 'guide';
   const generated = [ds, ...allPartners().map(partner => partner.ds)].filter(own => sceneGenerators().some(generator => generator.applies(own)));
   const others = generated.flatMap(({ base, modelChunks }) => Object.entries(modelChunks ?? {}).flatMap(([path, files]) => path.startsWith(base) ? files : []));
   await loadShapes(missingShapes(use), hooks.downloading ?? (() => {}), others, async () => {
