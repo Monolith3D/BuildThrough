@@ -36,6 +36,7 @@ SURFACE = {ST.GeomAbs_Plane: 'plane', ST.GeomAbs_Cylinder: 'cylinder', ST.GeomAb
 CURVE = {CT.GeomAbs_Line: 'line', CT.GeomAbs_Circle: 'circle', CT.GeomAbs_Ellipse: 'ellipse', CT.GeomAbs_Hyperbola: 'hyperbola',
          CT.GeomAbs_Parabola: 'parabola', CT.GeomAbs_BezierCurve: 'freeform', CT.GeomAbs_BSplineCurve: 'freeform', CT.GeomAbs_OffsetCurve: 'offset'}
 CONTACT_MM, POINT_MM, EDGE_SAMPLES, SETTLE_SHARE, SETTLE_MIN_MM = 0.02, 0.05, 32, 0.03, 0.2
+SEAT_FIT_MM, FACING_WIDTH_MM, FACING_SLOPE = 0.5, 0.05, 0.02
 FACING_COS, FLAT_COS = np.cos(np.radians(1.0)), np.cos(np.radians(0.1))
 
 def point_of(p): return np.array([p.X(), p.Y(), p.Z()])
@@ -228,18 +229,21 @@ def nearby(state, request):
     return _ok(near=rows)
 
 
+def spread(count):
+    return np.arange(int(count.sum())) - np.repeat(np.cumsum(count) - count, count)
+
+
 def grid_pairs(alo, ahi, blo, bhi, rlo, rhi, n=48):
     if not len(alo) or not len(blo):
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
     cell = np.maximum(rhi - rlo, 1e-9) / n
-    offs = lambda c: np.arange(int(c.sum())) - np.repeat(np.cumsum(c) - c, c)
     idx_of = lambda x: np.clip(np.floor((x - rlo) / cell).astype(np.int64), 0, n - 1)
 
     def expand(i0, i1):
         wx = i1[:, 0] - i0[:, 0] + 1
         cnt = wx * (i1[:, 1] - i0[:, 1] + 1)
         item = np.repeat(np.arange(len(cnt)), cnt)
-        k, w = offs(cnt), wx[item]
+        k, w = spread(cnt), wx[item]
         return item, (i0[item, 0] + k % w) + (i0[item, 1] + k // w) * n
 
     a0, a1, b0, b1 = idx_of(alo), idx_of(ahi), idx_of(blo), idx_of(bhi)
@@ -249,7 +253,7 @@ def grid_pairs(alo, ahi, blo, bhi, rlo, rhi, n=48):
     cb, ib = cb[order], ib[order]
     left, right = np.searchsorted(cb, ca, 'left'), np.searchsorted(cb, ca, 'right')
     cnt = right - left
-    pa, pb = np.repeat(ia, cnt), ib[np.repeat(left, cnt) + offs(cnt)]
+    pa, pb = np.repeat(ia, cnt), ib[np.repeat(left, cnt) + spread(cnt)]
     keep = np.repeat(ca, cnt) == (np.maximum(a0[pa, 0], b0[pb, 0]) + np.maximum(a0[pa, 1], b0[pb, 1]) * n)
     return pa[keep], pb[keep]
 
@@ -394,6 +398,104 @@ def seat_contact(pa, ra, ta, pb, rb, tb, touch):
     return {'touch': bool(ub <= touch or over), 'overlap': bool(over), 'lb': float(max(lb, 0.0)), 'ub': float(ub)}
 
 
+def shared_areas(P, Q):
+    Q = np.where((cross2(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]) < 0)[:, None, None], Q[:, ::-1], Q)
+    poly, live, rows = P, np.ones(P.shape[:2], dtype=bool), np.arange(len(P))[:, None]
+    for k in range(3):
+        a, e = Q[:, k, None], (Q[:, (k + 1) % 3] - Q[:, k])[:, None]
+        last = np.maximum(live.sum(axis=1) - 1, 0)
+        before = np.where(np.arange(poly.shape[1]) == 0, last[:, None], np.arange(poly.shape[1]) - 1)
+        side, prev = cross2(e, poly - a), poly[rows, before]
+        was = side[rows, before]
+        with np.errstate(divide='ignore', invalid='ignore'):
+            crossing = prev + (poly - prev) * (was / (was - side))[..., None]
+        both = np.stack([crossing, poly], axis=2).reshape(len(P), -1, 2)
+        keep = np.stack([live & ((side >= 0) != (was >= 0)), live & (side >= 0)], axis=2).reshape(len(P), -1)
+        order = np.argsort(~keep, axis=1, kind='stable')[:, :max(int(keep.sum(axis=1).max(initial=0)), 1)]
+        poly, live = both[rows, order], keep[rows, order]
+    return np.where(live[..., None], poly, poly[:, :1]), live.sum(axis=1)
+
+
+def heights_over(points, T, H, region):
+    i, j = grid_pairs(points, points, T.min(axis=1), T.max(axis=1), *region)
+    p, a, b, c = points[i], T[j, 0], T[j, 1], T[j, 2]
+    whole = cross2(b - a, c - a)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        parts = np.stack([cross2(b - p, c - p), cross2(c - p, a - p), cross2(a - p, b - p)], axis=1) / whole[:, None]
+    keep = np.isfinite(parts).all(axis=1) & (parts >= -1e-9).all(axis=1)
+    order = np.argsort(i[keep], kind='stable')
+    return i[keep][order], _dot(parts, H[j])[keep][order]
+
+
+def disc_in_contact(centres, ways, radius, P, h, Q, g, region):
+    turn = np.arange(8) * np.pi / 4
+    rim = (centres[:, None] + radius * np.column_stack([np.cos(turn), np.sin(turn)])).reshape(-1, 2)
+    (ia, ha), (ib, hb) = heights_over(rim, P, h, region), heights_over(rim, Q, g, region)
+    left, right = np.searchsorted(ib, ia, 'left'), np.searchsorted(ib, ia, 'right')
+    count = right - left
+    at, way = np.repeat(ia, count), hb[np.repeat(left, count) + spread(count)] - np.repeat(ha, count)
+    met = np.zeros(len(rim), dtype=bool)
+    met[at[(way > -SEAT_FIT_MM) & (way < ways[at // 8] + SEAT_FIT_MM + 4 * radius)]] = True
+    return met.reshape(-1, 8).all(axis=1)
+
+
+def facing_contact(sa, ra, ta, sb, rb, tb, w):
+    L = float(np.linalg.norm(w))
+    d, uv = w / L, np.column_stack(basis(w / L))
+
+    def facing(sol, rot, move, sign):
+        n = (sol.mesh.normal @ rot.T) @ d
+        solid = np.array([sol.face(k)['kind'] not in ('freeform', 'offset') for k in range(len(sol.faces))], dtype=bool)
+        t = np.nonzero((n * sign > FACING_SLOPE) & solid[sol.face_of])[0]
+        v = _pose_tris(sol.mesh.vertices, rot, move)[sol.mesh.triangles[t]]
+        return t, v @ uv, v @ d, n[t]
+
+    (_, P, h, _), (tb_, Q, g, nb) = facing(sa, ra, ta, 1.0), facing(sb, rb, tb, -1.0)
+    if not len(P) or not len(Q):
+        return None
+    lo, hi = np.maximum(P.min(axis=(0, 1)), Q.min(axis=(0, 1))) - 1e-6, np.minimum(P.max(axis=(0, 1)), Q.max(axis=(0, 1))) + 1e-6
+    if np.any(lo > hi):
+        return None
+    i, j = grid_pairs(P.min(axis=1), P.max(axis=1), Q.min(axis=1), Q.max(axis=1), lo, hi)
+    first, last = g.min(axis=1)[j] - h.max(axis=1)[i], g.max(axis=1)[j] - h.min(axis=1)[i]
+    across = np.minimum(P.max(axis=1)[i], Q.max(axis=1)[j]) - np.maximum(P.min(axis=1)[i], Q.min(axis=1)[j])
+    keep = (last > -SEAT_FIT_MM) & (first <= L) & (across.min(axis=1) > 1e-4)
+    if not keep.any():
+        return None
+    turn, move = F.rel_pose(ra, ta, rb, tb)
+    radius = max(FACING_WIDTH_MM / 2, 1.1 * mesh_deepest(sa.mesh, sb.mesh, turn, move, tries=96))
+    i, j, first = i[keep], j[keep], first[keep]
+    order, best = np.argsort(first, kind='stable'), None
+
+    def heights(T, H, at):
+        a, b, u, v = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0], (H[:, 1] - H[:, 0])[:, None], (H[:, 2] - H[:, 0])[:, None]
+        rel = at - T[:, :1]
+        with np.errstate(divide='ignore', invalid='ignore'):
+            return H[:, :1] + (cross2(rel, b[:, None]) * u + cross2(a[:, None], rel) * v) / cross2(a, b)[:, None]
+
+    for part in (order[n:n + 4096] for n in range(0, len(order), 4096)):
+        if best is not None and first[part[0]] >= best[0]:
+            break
+        ia, jb = i[part], j[part]
+        shared, corners = shared_areas(P[ia], Q[jb])
+        ways = heights(Q[jb], g[jb], shared) - heights(P[ia], h[ia], shared)
+        way = np.where((corners >= 3) & np.isfinite(ways).all(axis=1), ways.min(axis=1), np.inf)
+        meets = np.nonzero((way > -SEAT_FIT_MM) & (way <= (L if best is None else best[0])))[0]
+        if not len(meets):
+            continue
+        real = np.arange(shared.shape[1]) < corners[meets, None]
+        middles = (shared[meets] * real[..., None]).sum(axis=1) / corners[meets, None]
+        wide = disc_in_contact(middles, way[meets], radius, P, h, Q, g, (lo, hi))
+        if wide.any():
+            k = int(np.nonzero(wide)[0][np.argmin(way[meets][wide])])
+            middle, k = middles[k], int(meets[k])
+            best = (float(way[k]), middle @ uv.T + float(heights(Q[jb[k:k + 1]], g[jb[k:k + 1]], middle[None, None])[0, 0]) * d, int(jb[k]))
+    if best is None:
+        return None
+    s, point, k = best
+    return {'s': max(s, 0.0), 'kind': 'facing-at-seat', 'point': r3(point), 'face': face_posed(sb.face(int(sb.face_of[tb_[k]])), rb, tb), 'band': 0, 'slope': round(float(abs(nb[k])), 4)}
+
+
 def seat_departure(pa, ra, ta, pb, rb, tb, w, touch):
     L = float(np.linalg.norm(w))
     d, r, hair = w / L, ra.T @ rb, min(0.3, L)
@@ -409,9 +511,9 @@ def seat_departure(pa, ra, ta, pb, rb, tb, w, touch):
     follow = min(0.25, max(touch, min(along(pa, ra), along(pb, rb))) / 2)
     s = min(L, follow)
     while True:
-        if depth(s) > baseline + 0.5:
+        if depth(s) > baseline + SEAT_FIT_MM:
             fine = follow / 4
-            looks = [(x, depth(x) > baseline + 0.5) for x in (s + n * fine for n in range(-3, 4)) if 0 < x <= L + 1e-12]
+            looks = [(x, depth(x) > baseline + SEAT_FIT_MM) for x in (s + n * fine for n in range(-3, 4)) if 0 < x <= L + 1e-12]
             for (x, deep), (_, next_deep) in zip(looks, looks[1:]):
                 if deep and next_deep:
                     return x, {'s': x, 'kind': 'deeper-than-seated-fit', 'slope': 1, 'band': 0}
@@ -439,6 +541,10 @@ def cast_path(parts, request, movers, others, legs, boxes, start, other_info, al
                 rm, tm0 = start[mv]
                 tm, released = tm0 + at, 0.0
                 if (mv, o) in seated:
+                    for sa in parts[mv].solids:
+                        for sb in parts[o].solids:
+                            if (h := facing_contact(sa, rm, tm, sb, ro, to, w)) and (best is None or h['s'] < best['s']):
+                                best = {**h, 'mover': mv}
                     released, entry = seat_departure(parts[mv], rm, tm, parts[o], ro, to, w, touch)
                     if entry is not None:
                         if best is None or entry['s'] < best['s']:

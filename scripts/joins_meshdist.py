@@ -388,7 +388,7 @@ def _inside_distances(A, pts, tries=8, deadline=None):
 
 def _inside(A, pts, tries=8, deadline=None): return any(d > A.dmax + 1e-4 for d in _inside_distances(A, pts, tries, deadline))
 def _deepest_inside(A, pts, tries=8): return max(0.0, max((d - A.dmax for d in _inside_distances(A, pts, tries)), default=0.0))
-def deepest(A, B, R, t): return max(_deepest_inside(A, _pose_tris(B.vertices, R, t)), _deepest_inside(B, (A.vertices - t) @ R))
+def deepest(A, B, R, t, tries=8): return max(_deepest_inside(A, _pose_tris(B.vertices, R, t), tries), _deepest_inside(B, (A.vertices - t) @ R, tries))
 def overlap(A, B, R, t, deadline=None): return _inside(A, _pose_tris(B.vertices, R, t), deadline=deadline) or _inside(B, (A.vertices - t) @ R, deadline=deadline)
 
 
