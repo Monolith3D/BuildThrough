@@ -72,9 +72,10 @@ export interface PlaybackRig {
 }
 
 export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>, guide: Guide, opts: { requireLib?: boolean; requireLibrary?: boolean } = {}): Promise<PlaybackRig | null> {
-  const { matrixFileOf, registryRow, BUILDER_ROOT } = await import('./project.ts');
+  const { matrixFileOf, registryRow } = await import('./project.ts');
   const row = registryRow(project.dataset, project.root);
-  if (!row.manifest || ((opts.requireLib || opts.requireLibrary) && !row.lib)) return null;
+  const shapes = !!row.lib && fs.existsSync(sourceFile(project.root, row.lib));
+  if (!row.manifest || ((opts.requireLib || opts.requireLibrary) && !shapes)) return null;
   const { configCode, parseConfigCode } = await import('../../core/build-lanes.js');
   const matrix = JSON.parse(fs.readFileSync(matrixFileOf(row, project.root), 'utf8')) as Parameters<typeof configCode>[0];
   const rigCode = (code: string): string | null => {
@@ -82,9 +83,7 @@ export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>
     return parsed ? configCode(matrix, parsed) : null;
   };
   const rigCodes = (codes: readonly string[]): string[] => [...new Set(codes.map(rigCode).filter((c): c is string => !!c))];
-  const library = row.lib ? geometryMeshes(project, row.manifest, row.lib) : null;
-  if (opts.requireLibrary && !library) return null;
   const pathTool = await import('../frames/camera_path.ts');
-  const rig = await pathTool.cameraRig(BUILDER_ROOT, project.root, project.dataset, guide);
-  return { rig, library, rigCode, rigCodes, close: () => { rig.close(); } };
+  const rig = await pathTool.cameraRig(project.root, project.dataset, guide);
+  return { rig, library: shapes ? geomId => rig.mesh(geomId) : null, rigCode, rigCodes, close: () => { rig.close(); } };
 }

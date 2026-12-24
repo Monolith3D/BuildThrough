@@ -1,6 +1,6 @@
 // The builder environment after the HDR light tent could not load (core/appearance.ts).
 // The synthetic gradient is a load-time placeholder only. An exhausted load commits a neutral, even
-// environment in its place, at once, and puts a notice on the page that blocks nothing.
+// environment in its place with the next picture, and puts a notice on the page that blocks nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -31,7 +31,7 @@ console.error=(...args:unknown[])=>{ logged.push(args.map(String).join(' ')); };
 console.warn=()=>{};
 
 const { ST }=await import('./state.js');
-const { applyEnvironmentTint, ENVIRONMENT_FAILED_NOTICE, loadBuilderEnvironment }=await import('./appearance.js');
+const { applyEnvironment, ENVIRONMENT_FAILED_NOTICE, loadBuilderEnvironment }=await import('./appearance.js');
 const { DEFAULT_LIGHT_SETTINGS, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_FALLBACK_PEAK }=await import('./environment.js');
 
 let committed:Uint8Array|null=null;
@@ -39,6 +39,7 @@ ST.pmrem={fromEquirectangular(texture:{image:{data:Uint8Array}}){
   committed=texture.image.data.slice();
   return {texture:{}, dispose(){}};
 }} as unknown as typeof ST.pmrem;
+ST.needsRender=0;
 ST.scene={environment:null} as unknown as typeof ST.scene;
 ST.L={...DEFAULT_LIGHT_SETTINGS} as unknown as typeof ST.L;
 
@@ -50,23 +51,27 @@ const distinctLuminance=(data:Uint8Array)=>{
 
 test('an exhausted HDR load rests on a neutral environment and says so', async ()=>{
   try{
-    applyEnvironmentTint(true);
+    applyEnvironment();
     const placeholder=committed;
+    applyEnvironment();
+    assert.equal(committed,placeholder,'a picture under the same light takes the environment that is there');
     assert.ok(placeholder&&distinctLuminance(placeholder)>1,'while loading, the placeholder is the gradient');
 
     const loaded=await loadBuilderEnvironment('http://localhost/assets/environments/missing.hdr');
     assert.equal(loaded,false,'the load reports failure');
     assert.equal(requests,2,'one retry, then exhausted');
     assert.equal(document.documentElement.dataset.environmentSource,'hdr-failed');
-    assert.notEqual(committed,placeholder,'a new environment is committed at once, not left to the next light change');
+    applyEnvironment();
+    assert.notEqual(committed,placeholder,'the next picture gets a new environment, without waiting for a light change');
     const neutral=committed!;
     assert.equal(distinctLuminance(neutral),1,'the resting environment is an even field, not the gradient');
     // The same mean as the placeholder, so the model keeps its exposure.
     assert.ok(BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE>0&&BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE<BUILDER_ENVIRONMENT_FALLBACK_PEAK);
 
     // A later light change re-tints the neutral field, never the placeholder.
+    assert.ok(ST.needsRender>0,'and that picture is asked for');
     ST.L={...DEFAULT_LIGHT_SETTINGS, cameraTemperature:4200} as unknown as typeof ST.L;
-    applyEnvironmentTint(true);
+    applyEnvironment();
     assert.equal(distinctLuminance(committed!),1,'a re-tint after the failure stays neutral');
 
     const notice=appended.find(el=>el.id==='environmentNotice');

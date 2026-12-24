@@ -44,7 +44,6 @@ import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
 interface BootHooks {
   loadProjectData: () => Promise<void>;
-  fitAll: () => void;
   loadGuide: () => Promise<void>;
   downloading?: (progress: ShownDownload) => void;
 }
@@ -114,36 +113,20 @@ export function hideLoadOverlayNow() {
   if (typeof document !== 'undefined') document.getElementById('loadOverlay')?.remove();
 }
 
-export async function hideLoadOverlayAfterSettled(opts: { frames?: number; delay?: number; timeout?: number; fadeMs?: number } = {}) {
-  const frames = Math.max(0, Number.isFinite(Number(opts.frames)) ? (Number(opts.frames) | 0) : 4);
-  const delay = Math.max(0, Number.isFinite(Number(opts.delay)) ? Number(opts.delay) : 220);
-  const timeout = Math.max(delay + 80, Number.isFinite(Number(opts.timeout)) ? Number(opts.timeout) : 1200);
-  await new Promise<void>(resolve => {
-    let done = false, left = frames;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(fail);
-      resolve();
-    };
-    const afterFrames = () => {
+const FRAMES_TO_SETTLE = 3, SETTLE_LIMIT_MS = 1200, OVERLAY_FADE_MS = 200;
+export async function hideLoadOverlayAfterSettled(): Promise<void> {
+  await new Promise<void>(settled => {
+    const limit = setTimeout(settled, SETTLE_LIMIT_MS), next = (left: number): void => {
+      if (!left) { clearTimeout(limit); settled(); return; }
       ST._resizeDirty = true;
       invalidate();
-      if (delay) setTimeout(finish, delay); else finish();
+      requestAnimationFrame(() => next(left - 1));
     };
-    const fail = setTimeout(finish, timeout);
-    if (typeof requestAnimationFrame !== 'function') {
-      afterFrames();
-      return;
-    }
-    const tick = () => { if (left-- <= 0) afterFrames(); else requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
+    next(FRAMES_TO_SETTLE);
   });
-  const element = typeof document !== 'undefined' ? document.getElementById('loadOverlay') : null;
-  if (!element) return;
-  element.classList.add('done');
-  const fadeMs = Number(opts.fadeMs);
-  setTimeout(() => { if (element.parentNode) element.remove(); }, Number.isFinite(fadeMs) ? fadeMs : 200);
+  const overlay = document.getElementById('loadOverlay');
+  overlay?.classList.add('done');
+  setTimeout(() => overlay?.remove(), OVERLAY_FADE_MS);
 }
 
 export const fetchRequiredJson = <T>(path: string, label: string, validate?: DocumentValidator): Promise<T> => fetchProjectJson<T>(path, label, validate, null);
@@ -256,7 +239,6 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   await loadLook({ requireMaterialReferences: true });
   owned();
   applyMaterials();
-  hooks.fitAll();
   setupLight();
   await hooks.loadGuide();
   owned();

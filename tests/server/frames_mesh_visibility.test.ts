@@ -5,16 +5,15 @@
 // Run from the repository root: node tests/server/frames_mesh_visibility.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EXPOSED_END_ASPECT, VISIBILITY_GRID, VISIBILITY_HITS, exposedEnd, framedShare, meshHiddenShare, meshTree, nearestHit, partHit, stopCamera } from '../../server/frames/mesh_visibility.ts';
+import { EXPOSED_END_ASPECT, VISIBILITY_GRID, VISIBILITY_HITS, exposedEnd, framed, meshHiddenShare, meshTree, nearestHit, partHit, stopCamera } from '../../server/frames/mesh_visibility.ts';
 import type { MeshScene, PlacedMesh } from '../../server/frames/mesh_visibility.ts';
 import { HIDDEN_PART } from '../../server/frames/camera_contract.ts';
-import { rayTriangleDistance } from '../../server/frames/check_camera_frames.ts';
-import type { Triangle } from '../../server/frames/check_camera_frames.ts';
-import { ISO, unit } from '../../server/frames/camera_path.ts';
-import type { Quat, Vec3 } from '../../server/frames/camera_path.ts';
+import { CameraFrame, FAR, ISO, NEAR, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, bboxCorners, framedPoints, projectPoints, rayForFrame, rayTriangleDistance, transformPoint, unit, upOf, type Vec3 } from '../../server/frames/camera_frame.ts';
+import type { Quat } from '../../server/frames/camera_path.ts';
 import { gizmoView, groundViews } from '../../core/gizmo-views.ts';
-import { CameraFrame, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V } from '../../server/frames/check_camera_frames.ts';
 import * as THREE from 'three';
+
+type Triangle = [Vec3, Vec3, Vec3];
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 /** The faces of a box as triangles, two each, without the faces named in `open` (+x -x +y -y +z -z). */
@@ -108,8 +107,8 @@ test('the camera is the Builder\'s: its basis carried into the model by the stop
   // The model-up basis (its vertical, or +Y looking along it) stands a quarter turn from the Builder's here.
   const o = camera.outward, hint: Vec3 = Math.abs(o[2]) < 0.99 ? [0, 0, 1] : [0, 1, 0], modelRight = unit([hint[1] * o[2] - hint[2] * o[1], hint[2] * o[0] - hint[0] * o[2], hint[0] * o[1] - hint[1] * o[0]]);
   assert.ok(Math.abs(modelRight[0] * camera.right[0] + modelRight[1] * camera.right[1] + modelRight[2] * camera.right[2]) < 1e-6);
-  const { target, position, outward, aspect, fovDegrees, tanVertical, tanHorizontal, distance, zoom, margin } = camera;
-  const rolled = new CameraFrame({ target, position, outward, aspect, fovDegrees, tanVertical, tanHorizontal, distance, zoom, margin, right: camera.up, up: camera.right.map(v => -v) as Vec3 });
+  const { target, position, outward, distance } = camera;
+  const rolled = new CameraFrame({ target, position, outward, distance, right: camera.up, up: camera.right.map(v => -v) as Vec3 });
   assert.ok((meshHiddenShare(rolled, 'bar', ['plate'], strip)?.share ?? 0) > 0, 'a quarter turn frames the bar end under the plate');
 });
 
@@ -195,12 +194,13 @@ function cornered(parts: Record<string, ReturnType<typeof cuboid>>, withCorners 
   const base = scene(parts);
   return withCorners ? { ...base, corners: key => parts[key]?.corners ?? null } : base;
 }
-test('framedShare measures what the 4:3 frame holds on placed corners', () => {
+const framedShare = (camera: CameraFrame, key: string, own: MeshScene): number => framed(camera, key, own)?.share ?? 0;
+test('what the 4:3 frame holds is measured on placed corners', () => {
   const parts = { plate: cuboid([-20, -15, -1], [20, 15, 1]), sleeve: cuboid([-10, -2, 1], [10, 2, 5]), insert: cuboid([200, -3, -3], [206, 3, 3]) };
   assert.equal(framedShare(eye, 'insert', cornered(parts)), 0);
   const strip = cornered({ strip: cuboid([-150, -3, -1], [150, 3, 1]) });
-  const framed = framedShare(eye, 'strip', strip);
-  assert.ok(framed > 0.5 && framed < 0.6, `${framed}`);
+  const share = framedShare(eye, 'strip', strip);
+  assert.ok(share > 0.5 && share < 0.6, `${share}`);
   // A 141 x 4 x 4 mm rod turned 45 degrees toward the eye, off the target to the left: its placed corners are all in
   // the frame (its far end 0.12 of the frame from the left edge), but its model-frame box reaches a near corner the rod
   // does not have, which the frame would cut.
@@ -280,131 +280,39 @@ test('orthographic stops measure depth-offset parts with orthographic projection
   assert.ok(perspHidden && perspHidden.share < 0.2, `perspective diverging rays look past the aligned front blocker: ${JSON.stringify(perspHidden)}`);
 });
 
-test('camera frame math covers aspect parsing, FOV scaling, projection metrics, aggregate fallbacks, rect unions, and rays', async () => {
-  const cf = await import('../../server/frames/camera_frame.ts');
-  const { numberValueOf } = await import('../../server/json_value.ts');
-  const n = (v: unknown): number => numberValueOf(v);
+test('several parts are one subject: hidden and framed as one, and none of them hides another', () => {
+  const left = cuboid([-30, -5, 0], [-20, 5, 10]), right = cuboid([20, -5, 0], [30, 5, 10]), wall = cuboid([10, -20, 20], [40, 20, 22]), parts = cornered({ left, right, wall });
+  const share = (subject: string | string[]): number => meshHiddenShare(eye, subject, ['left', 'right', 'wall'], parts)?.share ?? -1;
+  assert.deepEqual([share('left'), share('right')], [0, 1]);
+  assert.ok(share(['left', 'right']) > 0.4 && share(['left', 'right']) < 0.6);
+  assert.ok((framed(eye, ['left', 'right'], parts)?.offCentre ?? 1) < 0.01 && (framed(eye, 'right', parts)?.offCentre ?? 0) > 0.1);
+});
 
-  assert.deepEqual(cf.upOf([]), [0, 1, 0]);
-  const qx90 = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
-  const upX = cf.upOf(qx90);
-  assert.ok(Math.abs(upX[0]) < 1e-12 && Math.abs(upX[1]) < 1e-12 && Math.abs(upX[2] + 1) < 1e-12);
-  const qy90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
-  const upY = cf.upOf(qy90);
-  assert.ok(Math.abs(upY[1] - 1) < 1e-12);
-  const qz90 = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
-  const upZ = cf.upOf(qz90);
-  assert.ok(Math.abs(upZ[0] - 1) < 1e-12 && Math.abs(upZ[1]) < 1e-12);
-  const qMix = [0.2, 0.3, 0.4, Math.sqrt(1 - 0.04 - 0.09 - 0.16)];
-  const upMix = cf.upOf(qMix);
-  assert.ok(Math.abs(Math.hypot(...upMix) - 1) < 1e-12);
+test('a tree is split where a ray goes, and whole once its triangles are asked for', () => {
+  const tris = Array.from({ length: 64 }, (_, i) => box([i * 4, 0, 0], [i * 4 + 2, 2, 2]).flat(2)).flat(), lazy = meshTree(tris), whole = meshTree(tris);
+  assert.equal(whole.tris.length, tris.length);
+  for (let i = 0; i < 64; i++) for (const y of [1, 3]) assert.equal(nearestHit([i * 4 + 0.7, y, 50], [0, 0, -1], lazy), nearestHit([i * 4 + 0.7, y, 50], [0, 0, -1], whole));
+  assert.deepEqual(lazy.tris, whole.tris);
+});
 
-  assert.ok(Math.abs(cf.parseAspect(' 16:9 ') - 16 / 9) < 1e-12);
-  assert.ok(Math.abs(cf.parseAspect('9:19.5') - 9 / 19.5) < 1e-12);
-  assert.equal(cf.parseAspect('0.3'), 0.3);
-  assert.equal(cf.parseAspect('8'), 8);
-  for (const bad of ['0:9', '9:0', '-1:2', '1:-2', '16:9:4', 'abc']) {
-    assert.throws(() => cf.parseAspect(bad), err => err instanceof cf.ArgumentTypeError && err.message.includes('--aspect must be W:H'));
+test('the frame, its rays and what is behind it', () => {
+  const upright = (over = {}): CameraFrame => new CameraFrame({ target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1], distance: 200, ...over }), close = (a: number, b: number): void => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+  assert.deepEqual(upOf([]), [0, 1, 0]);
+  close(upOf([Math.SQRT1_2, 0, 0, Math.SQRT1_2])[2], -1);
+  close(upOf([0, 0, Math.SQRT1_2, Math.SQRT1_2])[0], 1);
+  assert.deepEqual(transformPoint([1, 2, 3], [2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 0, 10, 20, 30, 1]), [12, 26, 42]);
+  assert.deepEqual([bboxCorners([[1, 2, 3], [4, 5, 6]]).length, bboxCorners([[1, 2, 3], [4, 5, 6]])[7]], [8, [4, 5, 6]]);
+  close(upright().frameHeightMm, 400 * REFERENCE_TAN_HALF_V);
+  const edge = 200 * REFERENCE_TAN_HALF_H, at = (x0: number, x1: number, camera = upright()) => framedPoints([[x0, -10, 0], [x1, 10, 0]], camera);
+  close(at(edge - 20, edge + 20)?.share ?? 0, 0.5);
+  close(at(-30, 30)?.share ?? 0, 1);
+  close(at(edge / 2, edge / 2)?.offCentre ?? 0, 0.25);
+  assert.equal(framedPoints([[0, 0, 200 - NEAR / 2]], upright()), null);
+  const point: Vec3 = [edge * 0.6, -25, -40];
+  for (const camera of [upright(), upright({ orthographic: true })]) {
+    const [[x, y, depth] = [0, 0, 0]] = projectPoints([point], camera), [origin, direction] = rayForFrame(camera, x, y), t = (point[2] - origin[2]) / direction[2];
+    close(origin[0] + t * direction[0], point[0]);
+    close(origin[1] + t * direction[1], point[1]);
+    if (camera.orthographic) { close(t, depth); close(origin[2], 200 + FAR); }
   }
-  for (const outOfRange of ['0.29', '8.01', 'Infinity', 'NaN']) {
-    assert.throws(() => cf.parseAspect(outOfRange), err => err instanceof cf.ArgumentTypeError && err.message.includes('between 0.3 and 8'));
-  }
-
-  assert.ok(Math.abs(cf.referenceFovDegrees(16 / 9) - cf.FOV_DEGREES) < 1e-9);
-  const portraitFov = cf.referenceFovDegrees(9 / 19.5);
-  assert.ok(portraitFov > cf.FOV_DEGREES + 20);
-
-  const m = [2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 0, 10, 20, 30, 1];
-  assert.deepEqual(cf.transformPoint([1, 2, 3], m), [12, 26, 42]);
-  const corners = cf.bboxCorners([[1, 2, 3], [4, 5, 6]]);
-  assert.equal(corners.length, 8);
-  assert.deepEqual(corners[0], [1, 2, 3]);
-  assert.deepEqual(corners[7], [4, 5, 6]);
-
-  const wide = new cf.CameraFrame({
-    target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1],
-    aspect: 16 / 9, fovDegrees: cf.FOV_DEGREES, tanVertical: cf.REFERENCE_TAN_HALF_V, tanHorizontal: cf.REFERENCE_TAN_HALF_V * (16 / 9),
-    distance: 200, zoom: 1, margin: cf.FIT_MARGIN,
-  });
-  const wideJson = wide.toJson();
-  assert.equal(wideJson['projection'], 'perspective');
-  assert.ok(n(wideJson['extraWidthMm']) > 0);
-  assert.equal(n(wideJson['extraHeightMm']), 0);
-  const tallTanV = Math.tan(cf.radians(portraitFov * 0.5));
-  const tallOrtho = new cf.CameraFrame({
-    target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1],
-    aspect: 9 / 19.5, fovDegrees: portraitFov, tanVertical: tallTanV, tanHorizontal: tallTanV * (9 / 19.5),
-    distance: 200, zoom: 1, margin: cf.FIT_MARGIN, orthographic: true,
-  });
-  const tallJson = tallOrtho.toJson();
-  assert.equal(tallJson['projection'], 'orthographic');
-  assert.ok(n(tallJson['extraHeightMm']) > 0);
-  assert.equal(n(tallJson['extraWidthMm']), 0);
-
-  assert.equal(cf.inFrameShare([0.2, 0.3, 0.8, 0.9]), 1);
-  assert.equal(cf.inFrameShare([-0.5, 0, 0.5, 1]), 0.5);
-  assert.equal(cf.inFrameShare([1.5, 0, 2, 1]), 0);
-  assert.equal(cf.inFrameShare([0.5, 0.5, 0.5, 0.5]), 1);
-  assert.equal(cf.inFrameShare([-0.1, 0.5, -0.1, 0.5]), 0);
-  assert.equal(cf.inFrameShare([0, 1.1, 0, 1.1]), 0);
-  assert.equal(cf.inFrameShare([0, 0, 0, 1]), 1);
-
-  assert.equal(cf.projectedMetrics([])['screenBox'], null);
-  assert.equal(cf.projectedMetrics([[0.5, 0.5, cf.NEAR], [Number.NaN, 0.5, 10]])['screenBox'], null);
-  const oddMetrics = cf.projectedMetrics([[-0.5, 0.2, 30], [0.5, 0.8, 10], [1.2, 0.5, 20]]);
-  assert.equal(n(oddMetrics['depth']), 20);
-  assert.ok(Math.abs(n(oddMetrics['cornerInFrameFraction']) - 1 / 3) < 1e-6);
-  assert.ok(n(oddMetrics['inFrameFraction']) > 0 && n(oddMetrics['inFrameFraction']) < 1);
-  const evenMetrics = cf.projectedMetrics([[0.2, 0.2, 10], [0.4, 0.4, 20], [0.6, 0.6, 40], [0.8, 0.8, 30]]);
-  assert.equal(n(evenMetrics['depth']), 25);
-  const flatLine = cf.projectedMetrics([[0.5, 0.2, 10], [0.5, 0.8, 10]]);
-  assert.equal(n(flatLine['inFrameFraction']), 0);
-  const outsideBox = cf.projectedMetrics([[2, 2, 10], [3, 3, 20]]);
-  assert.equal(outsideBox['clippedScreenBox'], null);
-
-  assert.equal(cf.aggregateMetrics([])['screenBox'], null);
-  assert.equal(cf.aggregateMetrics([{ screenBox: null }])['screenBox'], null);
-  const agg = cf.aggregateMetrics([
-    { screenBox: [0.1, 0.2, 0.5, 0.6], depth: 10, depthRank: 3 },
-    { screenBox: [0.3, 0.1, 0.9, 0.8], depth: 30, depthRank: 1 },
-  ]);
-  assert.deepEqual((agg['screenBox'] as unknown[]).map(n), [0.1, 0.1, 0.9, 0.8]);
-  assert.equal(n(agg['depth']), 20);
-  assert.equal(agg['depthRank'], 2);
-  assert.equal(agg['nearestDepthRank'], 1);
-  const noDepthAgg = cf.aggregateMetrics([{ screenBox: [0.2, 0.2, 0.4, 0.4] }]);
-  assert.equal(noDepthAgg['depth'], null);
-  assert.equal(noDepthAgg['depthRank'], null);
-  assert.equal(noDepthAgg['nearestDepthRank'], null);
-
-  assert.equal(cf.rectUnionArea([]), 0);
-  assert.equal(cf.rectUnionArea([[2, 2, 3, 3]], [0, 0, 1, 1]), 0);
-  assert.ok(Math.abs(cf.rectUnionArea([
-    [0, 0, 2, 2],
-    [1, 0.5, 3, 1.5],
-    [0, 3, 2, 4],
-    [5, 0, 6, 1],
-  ]) - (4 + 1 + 2 + 1)) < 1e-12);
-  assert.ok(Math.abs(cf.rectUnionArea([[-1, -1, 0.5, 2], [0, 0, 2, 0.5]], [0, 0, 1, 1]) - 0.75) < 1e-12);
-
-  const [perspOrigin, perspDir] = cf.rayForFrame(wide, 0.75, 0.25);
-  assert.deepEqual(perspOrigin, [0, 0, 200]);
-  assert.ok(Math.abs(Math.hypot(...perspDir) - 1) < 1e-12);
-  assert.ok(perspDir[0] > 0 && perspDir[1] > 0 && perspDir[2] < 0);
-  const orthoOut: Vec3 = [1 / 3, 2 / 3, 2 / 3];
-  const orthoRight: Vec3 = [0, -Math.SQRT1_2, Math.SQRT1_2];
-  const orthoUp: Vec3 = [4 / (3 * Math.SQRT2), -1 / (3 * Math.SQRT2), -1 / (3 * Math.SQRT2)];
-  const obliqueOrtho = new cf.CameraFrame({
-    target: [0, 0, 0], position: [100, 200, 200], right: orthoRight, up: orthoUp, outward: orthoOut,
-    aspect: 9 / 19.5, fovDegrees: portraitFov, tanVertical: tallTanV, tanHorizontal: tallTanV * (9 / 19.5),
-    distance: 200, zoom: 1, margin: cf.FIT_MARGIN, orthographic: true,
-  });
-  const [orthoOrigin, orthoDir] = cf.rayForFrame(obliqueOrtho, 0.75, 0.25);
-  assert.deepEqual(orthoDir, [-1 / 3, -2 / 3, -2 / 3]);
-  const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  assert.ok(dot(orthoOrigin, orthoRight) > 0 && dot(orthoOrigin, orthoUp) > 0);
-  assert.ok(Math.abs(dot(orthoOrigin, orthoOut) - (200 + cf.FAR)) < 1e-6);
-
-  assert.equal(cf.cornerDepths({ cornersNormalized: [[0, 0, 5], [0, 0, Number.NaN], [0, 0, 2]], depth: 9 }, Math.min), 2);
-  assert.equal(cf.cornerDepths({ cornersNormalized: [], depth: 9 }, Math.min), 9);
 });

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { at, must } from '../server/checked.ts';
-import { cameraOf, cameraPathModule, compareCameras, coverOf, differenceLines, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
+import { cameraOf, compareCameras, coverOf, differenceLines, inTurns, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
 import { RELEASED_ENV } from '../tests/released.support.ts';
 import { BUILDER_FILES, PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
 import { combinationsOf, compare as comparePlayback, configurationDifferences, coverSample, SAMPLE_TIMES } from './compare-playback.ts';
@@ -103,6 +103,12 @@ test('a projection-only change produces a pin diff while legacy perspective-only
   assert.deepEqual(playedOf(pin)['B-1'], [['s1', orthoSamePose]]);
 });
 
+test('many builds are played side by side, neighbours together, and few of them in one process', () => {
+  const codes = Array.from({ length: 40 }, (_, i) => String(i));
+  assert.deepEqual(inTurns(codes, 4).map(group => [group[0], group.length]), [['0', 10], ['10', 10], ['20', 10], ['30', 10]]);
+  assert.deepEqual([inTurns(codes, 4).flat(), inTurns(codes.slice(0, 8), 4).length, inTurns(codes, 1).length, inTurns([], 4)], [codes, 1, 1, [[]]]);
+});
+
 test('a small decision tree plays whole, a large one plays the cover of every step under every value', () => {
   assert.deepEqual(coverOf(['A-1', 'B-1'], () => ['s1']), ['A-1', 'B-1']);
   // 60 codes over three positions: each step plays in some of them, and the cover holds every step under every value it plays under.
@@ -178,23 +184,6 @@ test('two playback records compare one configuration at a time, and a changed co
   assert.deepEqual(lines, ['1 configuration and 1 played step compared. Playback identical']);
   assert.equal(comparePlayback(base, write(false, 0), () => {}), true);
   assert.equal(comparePlayback(base, write(true, 0.25), () => {}), true);
-});
-
-test('cameraPathModule resolves server/frames on new checkouts and falls back to scripts/frames on older refs', t => {
-  const current = fs.mkdtempSync(path.join(os.tmpdir(), 'played-cam-new-'));
-  const legacy = fs.mkdtempSync(path.join(os.tmpdir(), 'played-cam-old-'));
-  t.after(() => {
-    fs.rmSync(current, { recursive: true, force: true });
-    fs.rmSync(legacy, { recursive: true, force: true });
-  });
-  const moved = path.join(current, 'server', 'frames', 'camera_path.ts');
-  fs.mkdirSync(path.dirname(moved), { recursive: true });
-  fs.writeFileSync(moved, '');
-  const old = path.join(legacy, 'scripts', 'frames', 'camera_path.ts');
-  fs.mkdirSync(path.dirname(old), { recursive: true });
-  fs.writeFileSync(old, '');
-  assert.equal(cameraPathModule(current), moved);
-  assert.equal(cameraPathModule(legacy), old);
 });
 
 test('releasedDatasets reads only caller-named projects and check with no projects exits 0', async t => {

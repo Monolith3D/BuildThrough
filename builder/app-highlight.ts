@@ -9,10 +9,11 @@ import type { BuildPage } from '../core/guide.js';
 import { REACHED } from '../core/motion.js';
 import { heldUnit, spanOf, unitAt, unitsOf } from '../core/page-player.js';
 import { builderCalloutName, manualPartName } from '../core/callout-name.js';
-import { copyRows } from '../core/copies.js';
-import { selEmissive, setPartHighlight } from '../core/appearance.js';
+import { copiesRevision, copyRows } from '../core/copies.js';
+import { setPartHighlight } from '../core/appearance.js';
+import { returnToSharedFinish, takeOwnFinish } from '../core/part-mesh.js';
 import { $ } from './app.js';
-import { invalidate } from './app-frame-loop.js';
+import { invalidate, requestBuilderFrame } from './app-frame-loop.js';
 import { onTrackerBomArrived, trackerAttachContents, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerRowDecorate } from './app-tracker.js';
 import { TRACKER_SINGLE_COUNT, namedParts, trackerLegendCopies, trackerLegendRows, trackerParts } from '../core/stage-tracker.js';
 import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playback.js';
@@ -22,6 +23,7 @@ export interface HighlightUnit { keys: string[]; win: [number, number]; name: st
 let _hlHold: HighlightUnit | null = null;
 let _installsBomHooked = false;
 let _installsMarked = -1;
+let _litCopies = -1;
 
 const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? currentPage() : null;
 
@@ -113,15 +115,17 @@ function markInstalls(index: number, pulse: number): void {
 }
 
 const setKeyHighlight = (key: string, iv: number): void => {
-  MODEL_STATE.registry.get(key)?.meshes.forEach((m: THREE.Mesh) => (Array.isArray(m.material) ? m.material : [m.material]).forEach((mat: THREE.Material) => {
-    if (mat instanceof THREE.MeshStandardMaterial) setPartHighlight(mat, iv);
-  }));
+  MODEL_STATE.registry.get(key)?.meshes.forEach((m: THREE.Mesh) => {
+    if (iv > 0) takeOwnFinish(m);
+    for (const mat of [m.material].flat()) if (mat instanceof THREE.MeshStandardMaterial) setPartHighlight(mat, iv);
+    returnToSharedFinish(m);
+  });
 };
 
 export function clearMoveHighlight(): void {
-  PLAYER_STATE._hlPrev?.forEach((k: string) => setKeyHighlight(k, 0));
+  PLAYER_STATE._hlPrev?.forEach((_iv: number, k: string) => setKeyHighlight(k, 0));
   PLAYER_STATE._fade?.forEach((_v: number, k: string) => setKeyHighlight(k, 0));
-  setPlayer('_hlPrev', new Set());
+  setPlayer('_hlPrev', new Map());
   setPlayer('_fade', new Map());
   _hlHold = null;
   markInstalls(-1, 0);
@@ -141,7 +145,6 @@ export function updateMoveHighlight(): void {
     barName = unit.name || '';
     barUnit = unit;
     barIv = pulse;
-    invalidate();
   };
   if (inPv && manualJobsActive()) PLAYER_STATE.manualJobs.filter((j: ManualMotionJob) => j.step === CURSOR_STATE.cur).forEach((j: ManualMotionJob) => pick(j, j.highlightKeys || j.keys || []));
   else if (inPv && CURSOR_STATE.t < REACHED && PLAYER_STATE.hlUnits?.length && !rewinding()) {
@@ -149,20 +152,19 @@ export function updateMoveHighlight(): void {
     if (target) pick(target);
   }
   else if (live && CURSOR_STATE.t >= REACHED && _hlHold && !manualJobsActive()) pick(_hlHold);
-  PLAYER_STATE._hlPrev.forEach((k: string) => {
+  PLAYER_STATE._hlPrev.forEach((_iv: number, k: string) => {
     if (!want.has(k) && !PLAYER_STATE._fade.has(k)) PLAYER_STATE._fade.set(k, now);
   });
   PLAYER_STATE._fade.forEach((st: number, k: string) => {
     const f = want.has(k) ? 0 : 1 - (now - st) / 150;
     if (f <= 0) PLAYER_STATE._fade.delete(k);
-    else {
-      want.set(k, pulse * f);
-      invalidate();
-    }
+    else want.set(k, pulse * f);
   });
-  const accent = want.size ? selEmissive() : null;
   markInstalls(barName ? installsIndex(barUnit) : -1, barIv);
-  if (accent) want.forEach((iv: number, k: string) => setKeyHighlight(k, iv));
-  PLAYER_STATE._hlPrev.forEach((k: string) => { if (!want.has(k)) setKeyHighlight(k, 0); });
-  setPlayer('_hlPrev', new Set(want.keys()));
+  const lit = PLAYER_STATE._hlPrev, redrawn = _litCopies !== copiesRevision(), changed = [...want].filter(([k, iv]) => redrawn || lit.get(k) !== iv), gone = [...lit.keys()].filter(k => !want.has(k));
+  for (const [k, iv] of changed) setKeyHighlight(k, iv);
+  for (const k of gone) setKeyHighlight(k, 0);
+  setPlayer('_hlPrev', want);
+  _litCopies = copiesRevision();
+  if (changed.length || gone.length) invalidate(); else if (want.size) requestBuilderFrame();
 }

@@ -11,11 +11,11 @@ import type { PlayedRig } from '../../server/joins/played_overlap.ts';
 import { meshTree } from '../../server/frames/mesh_visibility.ts';
 import { cameraRig } from '../../server/frames/camera_path.ts';
 import type { MeshPlacements, Vec3 } from '../../server/frames/camera_path.ts';
-import type { Triangle } from '../../server/frames/check_camera_frames.ts';
 
 // A 10 mm cube about its origin, as display triangles.
 const corner = (i: number): Vec3 => [i & 1 ? 5 : -5, i & 2 ? 5 : -5, i & 4 ? 5 : -5];
 const faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+type Triangle = [Vec3, Vec3, Vec3];
 const triangles: Triangle[] = faces.flatMap(([a = 0, b = 0, c = 0, d = 0]) => [[corner(a), corner(b), corner(c)], [corner(a), corner(c), corner(d)]] as Triangle[]);
 const tris = Float64Array.from(triangles.flat(2));
 const tree = meshTree(tris);
@@ -199,7 +199,7 @@ test('a slot peer listed once per build is seen in each build that shows it', as
       ...NO_GUIDE, parts: ['occ|a', ['occ|b', { type: { A: 'need' } }], ['occ|b', { type: { B: 'need' } }]], lists: [[0], [0, 1, 2]], stages: [{ id: 'work', label: 'Work' }],
       pages: [{ id: 'work', stage: 0, title: 'Put the pin in', ms: 500, lead: 0, shows: 1, moving: 0, lay: [{ of: 0, at: [0, 0, 20] }], moves: [{ of: 0, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 0] }] }],
     };
-    const rig = await cameraRig(process.cwd(), root, 'fixture', guide);
+    const rig = await cameraRig(root, 'fixture', guide);
     const keys = rig.codes().map(code => rig.motionKey(code, 0));
     rig.close();
     assert.equal(keys.length, 3);

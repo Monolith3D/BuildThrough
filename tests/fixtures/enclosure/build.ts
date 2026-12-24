@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { box, writeGlb } from '../../server/glb.support.ts';
+import { sani } from '../../../server/text.ts';
 import type { Mesh } from '../../server/glb.support.ts';
 
 type Json = Record<string, unknown>;
@@ -345,7 +346,8 @@ for (const family of ['FL', 'FI'] as const) {
 // ── The documents ──────────────────────────────────────────────────────────
 const objects: Record<string, string> = {};
 for (const name of [...components.keys()].sort()) objects[name] = `components/${name.replace(/[^A-Za-z0-9_.-]/g, '_')}.obj`;
-const meshName = (name: string): string => path.posix.basename(objects[name] as string, '.obj');
+/** The name a part's shape has in the library, as the import writes it. */
+const meshName = (name: string): string => sani(name);
 /** Row-major, translation in cm (the manifest's unit), as the CAD export writes it. */
 const matrix = (p: Part): number[] => [...p.rot[0], p.at[0] / 10, ...p.rot[1], p.at[1] / 10, ...p.rot[2], p.at[2] / 10, 0, 0, 0, 1].map(round);
 const manifest = { [`${DATASET}:1`]: {

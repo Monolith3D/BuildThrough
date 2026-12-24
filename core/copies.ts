@@ -165,7 +165,7 @@ export function copyFits(key: string, guide = GUIDE_STATE.GUIDE, config?: Record
   return !!guide && !!copy && windowOf(copy, guide, config) !== null;
 }
 
-function spotOfCopy(copy: GuideCopy, open: BuildGuide, index: number): Vec {
+export function spotOfCopy(copy: GuideCopy, open: BuildGuide, index: number): Vec {
   const { offset, columns, rowOffset, slot } = copy, [along, across] = open.copyShift(copy), plus = (v: Vec, shift: readonly number[] | null | undefined): Vec => shift ? v.map((n, i) => n + (shift[i] ?? 0)) as Vec : v, o = plus(offset, along), r = plus(rowOffset ?? [0, 0, 0], across);
   const place = columns ? (slot ?? 1) + index - 1 : index, col = columns ? place % columns : index, row = columns ? Math.floor(place / columns) : 0;
   return [o[0] * col + r[0] * row, o[1] * col + r[1] * row, o[2] * col + r[2] * row];

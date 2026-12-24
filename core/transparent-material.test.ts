@@ -9,7 +9,7 @@ const { ST }=await import('./state.js');
 const { setModel }=await import('./state-model.js');
 const { setSettings }=await import('./state-settings.js');
 const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.js');
-const { environmentTintKey, normalizeLightSettings }=await import('./environment.js');
+const { normalizeLightSettings }=await import('./environment.js');
 const { meshOpacity }=await import('./util.js');
 const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.js');
 
@@ -155,7 +155,6 @@ test('the Builder shadow catcher cannot depth-occlude transparent sheets or thei
   ST.L={...LIGHT0};
   normalizeLightSettings(ST.L);
   ST.environmentSource=null as never;   // no HDR loaded: the field is unset until one is, which its type does not model
-  ST._environmentTintKey=environmentTintKey(ST.L,null);
   ST._envQ=new THREE.Quaternion();
   ST.envSign=1;
   ST.groundMat=null;

@@ -23,6 +23,7 @@ const BOOT = `
     const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
     for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'builderPreview']) state.setSurfaces(key, false);
     document.body.className = 'm-ui-root';
+    localStorage.clear(); localStorage.setItem('monolith.allpaths', '0');
     window.log.length = 0; state.setSurfaces('_navTok', 0);
     window.MONOLITH_DEPLOY_FLAGS = flags;
     project.setProject('projKey', 'demo'); project.setProject('dsKey', 'demo');
@@ -60,7 +61,7 @@ async function page(): Promise<Page> {
   if (!shared) {
     shared = await at.browser.newPage();
     shared.on('pageerror', error => { thrown.push(String(error)); });
-    await shared.addInitScript({ content: `localStorage.setItem('monolith.allpaths', '0'); window.seen = ${seen.toString()};` });
+    await shared.addInitScript({ content: `window.seen = ${seen.toString()};` });
     await shared.goto(at.base + '/builder.html');
     await shared.locator('body[data-ready="1"]').waitFor({ state: 'attached' });
   }

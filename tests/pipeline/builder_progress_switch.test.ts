@@ -185,6 +185,7 @@ const rests = (page: Page, step: string) => page.waitForFunction(at => document.
 test('a guide page names its stage and step, marks the part that moves, lists what is in, and ends on the next stage', async () => {
   const page = await buildWithProgress()
   try {
+    await page.clock.install()
     await page.locator('#buildTiles .stagetile').first().click()
     await rests(page, '1 / 2')
     const first = {head: ['1', 'Frame', '1 / 2', 'Place the sheet'], says: ['Set the sheet in position.'], moves: ['1xFL 250 seal tape back', '1xFL 250 back sheet'], list: [], next: ''}
@@ -200,8 +201,8 @@ test('a guide page names its stage and step, marks the part that moves, lists wh
     await page.locator('#pvNext .btile').click()
     await rests(page, '1 / 1')
     assert.deepEqual((await island(page)).head, ['2', 'Latches', '1 / 1', 'Push the pins in'])
-    // Its three moves take 400 ms each, on a clock that only goes on when it is told to.
-    await page.clock.install()
+    // Its three moves take 400 ms each, on a clock that stands still until it is told to go on.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
     await page.locator('#next').click()
     const marks: (string[] | undefined)[] = []
     for (const ms of [200, 400, 400, 400]) { await page.clock.runFor(ms); marks.push((await island(page)).marked) }
@@ -229,15 +230,20 @@ const troubles = (page: Page) => page.evaluate(() => {
   const shown = (id: string) => { const el = document.getElementById(id); return !!el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' }
   return {banner: [...document.querySelectorAll('.err-banner')].map(el => /This build could not load: \S+|Real trouble/.exec(el.textContent)?.[0]), model: shown('c'), header: shown('pvTop'), cover: shown('loadOverlay')}
 })
-test('the page of a build is uncovered once its stages have their pictures', async () => {
+test('the page of a build is uncovered with its header and its stages, and each stage gets its picture', async () => {
   const page = await newPage()
   try {
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        const {uncovered} = window as unknown as {uncovered?: object}
+        if (!uncovered && document.querySelector('#loadOverlay.done')) Object.assign(window, {uncovered: {header: document.body.classList.contains('booted'), tiles: document.querySelectorAll('.stagetile').length}})
+      }).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']})
+    })
     await page.goto(server.base + '/builder.html#enclosure/FL-0')
-    const pictures = await page.waitForFunction(() => {
-      const cover = document.getElementById('loadOverlay')
-      return document.querySelector('.stagetile') && (!cover || getComputedStyle(cover).display === 'none') && {tiles: document.querySelectorAll('.stagetile').length, pictures: document.querySelectorAll('.stagetile .stage-thumb').length}
-    }, undefined, {polling: 'raf'})
-    assert.deepEqual(await pictures.jsonValue(), {tiles: 2, pictures: 2})
+    const uncovered = await page.waitForFunction(() => (window as unknown as {uncovered?: object}).uncovered)
+    assert.deepEqual(await uncovered.jsonValue(), {header: true, tiles: 2})
+    await page.locator('.stagetile .stage-thumb').nth(1).waitFor()
+    assert.deepEqual(await page.locator('.stagetile').evaluateAll(tiles => tiles.map(tile => tile.querySelectorAll('.stage-thumb').length)), [1, 1])
   } finally { await page.context().close() }
 })
 
