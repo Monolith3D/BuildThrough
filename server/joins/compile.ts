@@ -405,7 +405,7 @@ class Compiler {
           if (node.join.name) labels.set(unit.id, node.join.name);
           const own = now[b] as Map<string, BitBuilder>, parts = into(own, unit.id, () => this.bits(restOf(sm, unit.id).filter(part => owners[b]?.get(part) === unit.id)));
           for (const part of [...unit.startParts, ...unit.arrivals.flatMap(arrival => arrival.kind === 'unit' || stateMove(arrival) ? [] : arrival.occ)]) if (owners[b]?.get(part) === unit.id) parts.add(part);
-          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) landings.push({ page: pages.filter(page => arrival.occ.some(part => this.rows[page]?.moving[b]?.has(part))).at(-1) ?? at, own, unit: arrival.unit, receiver: unit.id });
+          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) landings.push({ page: pages.find(page => arrival.occ.some(part => this.rows[page]?.moving[b]?.has(part))) ?? at, own, unit: arrival.unit, receiver: unit.id });
           started.add(unit.id);
         }
       });

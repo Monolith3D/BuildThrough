@@ -79,13 +79,14 @@ test('a unit goes into another one in each build, and is inside the one it has t
   assert.deepEqual(['l', 'r'].map(side => hingeIn(model, side, side)), [['js_fit', 'js_fit_2'], ['js_fit_2']]);
 });
 
-test('a unit that goes in over several pages is inside the next one from the last of them', () => {
+// It is one row on the pages that go on with the same step, never its loose parts again for a moment.
+test('a unit that goes in over several pages is inside the next one from the first of them', () => {
   const quarter = (part: string): Json => ({ axis: '+z', angle: 90, pivot: { part: { occ: [part] }, at: [0.5, 0.5, 0.5] } });
   const guide = played(modelOf(design([box('carrier', 'carrier', 0, 0, [200, 200, 20]), box('hub', 'hub', 0, 0, [20, 20, 10]), box('pin', 'pin', 80, 0, [4, 4, 12])]), [
     { id: 'prep', name: 'Hub', chapter: 'Bench', base: { part: { occ: ['hub'] } }, workingFrame: { offset: [15, 0, 0], ...quarter('hub') }, inputs: [{ part: { occ: ['pin'] }, how: place('+z', 15) }] },
     { id: 'install', name: 'Carrier', chapter: 'Bench', base: { part: { occ: ['carrier'] } }, workingFrame: quarter('carrier'), inputs: [{ result: 'prep', how: { ...place('+z', 40), open: { axis: '+z', angle: 45, through: { occ: ['pin'] } } } }] },
   ]));
-  assert.deepEqual(guide.pages.map(page => [page.id, cartsOn(guide, page.id)[0]?.[2]]), [['js_prep', null], ['js_install', null], ['js_install_b2', null], ['js_install_b3', null], ['js_install_b4', 'Carrier']]);
+  assert.deepEqual(guide.pages.map(page => [page.id, cartsOn(guide, page.id)[0]?.[2]]), [['js_prep', null], ['js_install', 'Carrier'], ['js_install_b2', 'Carrier'], ['js_install_b3', 'Carrier'], ['js_install_b4', 'Carrier']]);
 });
 
 test('looking at the parts first leaves the units built from them their names', () => {
