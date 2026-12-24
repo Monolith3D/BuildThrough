@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { geometryEngine, withGeometryEngine } from '../../server/joins/engine.ts';
 import type { GeometryEngine, GeometryReadRequest } from '../../server/joins/engine.ts';
 import { freeDirections, geometryRead, testingReads } from '../../server/joins/reads.ts';
-import { emptyGraph, normalizeJoin, type Join } from '../../server/joins/model.ts';
+import { Refused, emptyGraph, normalizeJoin, type Join } from '../../server/joins/model.ts';
 import { at, must } from '../../server/checked.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { turnMatrix } from '../../server/joins/working.ts';
@@ -175,6 +175,12 @@ test('reads at a join with a tool in the scene know the tool: as the part that m
   assert.deepEqual((near['neighbours'] as Json[]).map(n => [n['part'], n['occ']]), [['Pin', tool]]);
   // The tool itself, by the name of the part it stands in for and by its own id.
   for (const part of ['Pin', tool]) assert.deepEqual((await read({ op: 'free-directions', part, at: 'guide' }))['moving'], [{ part: 'Pin', occ: tool }], part);
+  // Without a join, or in a read that has none, there is no tool.
+  for (const req of [...['free-directions', 'obstruction', 'neighbours'].map(op => ({ op, dir: '+z' })), { op: 'distance', a: tool, b: 'Base' }, ...['features', 'rest-faces', 'brep', 'faces'].map(op => ({ op }))]) {
+    await assert.rejects(read({ part: tool, ...req }), (e: unknown) => e instanceof Refused && e.problems[0]?.code === 'UNKNOWN_PART', req.op);
+  }
+  await assert.rejects(read({ op: 'features', part: tool, at: 'guide' }), (e: unknown) => e instanceof Refused && e.problems[0]?.code === 'UNKNOWN_PART');
+  await assert.rejects(read({ op: 'neighbours', part: 'occ_screw~guide', at: 'fit' }), Refused, 'a tool that is not there');
 });
 
 test('a neighbour a part is declared to flex into is named as declared, with a limit or without one', async () => {
