@@ -38,7 +38,7 @@ import { refreshTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
 import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
 import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
-import { isPhaseSurfaceAvailable } from './phase-surfaces.js';
+import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
@@ -260,8 +260,8 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   setupLight();
   await hooks.loadGuide();
   owned();
-  const { view, code } = readBuilderRoute(), open = configurableMatrix(MATRIX_STATE.MAT) && (view === 'config' || !code);
-  const use = view === 'intro' && isPhaseSurfaceAvailable('builder.introduction') ? 'everything' : open ? 'configure' : 'guide';
+  const { view, code } = readBuilderRoute(), free = configurableMatrix(MATRIX_STATE.MAT), intro = view === 'intro';
+  const use = intro && free && BUILDER_DOCS_STATE.INTRO ? 'everything' : free && (intro || view === 'config' || !code) ? 'configure' : 'guide';
   const generated = [ds, ...allPartners().map(partner => partner.ds)].filter(own => sceneGenerators().some(generator => generator.applies(own)));
   const others = generated.flatMap(({ base, modelChunks }) => Object.entries(modelChunks ?? {}).flatMap(([path, files]) => path.startsWith(base) ? files : []));
   await loadShapes(missingShapes(use), hooks.downloading ?? (() => {}), others, async () => {

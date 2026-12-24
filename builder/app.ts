@@ -269,6 +269,7 @@ export const exitSurface = (id: SurfaceId): void => {
   exitSurfaceMode(id, { className: SURFACE_CLASSES[id], flag: SURFACE_FLAGS[id] });
 };
 export const enterSurface = (id: SurfaceId, onKey: ModeKeyHandler): void => {
+  stopWaiting();
   enterSurfaceMode(id, SURFACE_IDS, {
     classes: [SURFACE_CLASSES[id]], flag: SURFACE_FLAGS[id], onKey: event => {
       const r = onKey(event);
@@ -302,7 +303,7 @@ const tileThumbs: typeof ensureConsumerBuildThumbs = redraw => {
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
   enterConfig, exitConfig: abandonConfig, exitGroupPreview, playGroup,
-  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: () => thumbsDrawable() ? captureConfiguredBuildThumb() : '',
+  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: () => missingShapes('configure').length ? '' : captureConfiguredBuildThumb(),
   setDocTitle, syncBuildUrl, showError, historyEnabled: true,
   buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || DS_LABELS[PROJECT_STATE.dsKey || ''] || '',
   projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), DS_LABELS[PROJECT_STATE.dsKey || ''] || 'Build'),
@@ -496,7 +497,7 @@ function abandonConfig(): void {
   if (configCodeNow() !== CONFIGURATION_STATE._cfgEntryCode) discardConfigChanges();
   stopWaiting();
   settleConfigBuild();
-  if (wasConfigured) thumbsDrawable(); else setBuild(null);
+  if (wasConfigured) thumbsDrawable(() => { if (!SURFACES_STATE.builderPreview) refreshBuild(); }); else setBuild(null);
   exitConfig(wasConfigured, false);
 }
 function applyConfigExit(act: 'go' | 'switch' | 'discard' | 'keep'): void {
